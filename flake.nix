@@ -1,5 +1,5 @@
 {
-  description = "noctis - a Servo-based web browser";
+  description = "noctis - a WebKit-based web browser for macOS";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
@@ -19,32 +19,21 @@
       };
       # rust-toolchain.toml を唯一のバージョン指定元にする
       rustToolchain = pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
-      llvm = pkgs.llvmPackages_23; # Servo 0.6 LTS の要求は clang-19 以上
     in
     {
-      devShells.${system}.default = pkgs.mkShell.override { stdenv = pkgs.overrideCC pkgs.stdenv llvm.clang; } {
-        packages = [
-          rustToolchain
-          llvm.clang
-          llvm.libclang
-          llvm.lld
-          pkgs.python3
-          pkgs.cmake
-          pkgs.pkg-config
-          pkgs.gnumake
-          pkgs.m4
-          pkgs.apple-sdk_14
-          (pkgs.darwinMinVersionHook "14.0")
+      devShells.${system}.default = pkgs.mkShell {
+        packages = [ rustToolchain ];
+
+        # SDK と最低対応バージョンは buildInputs に置く（packages だと stdenv 既定の SDK と衝突する）
+        buildInputs = [
+          pkgs.apple-sdk_15
+          # WKWebExtension（拡張機能）が macOS 15.4 以降のため
+          (pkgs.darwinMinVersionHook "15.4")
         ];
 
-        # bindgen（mozjs など）が参照する
-        LIBCLANG_PATH = "${llvm.libclang.lib}/lib";
-
         shellHook = ''
-          # rustup（~/.cargo/bin）や、rust-overlay が連れてくる既定の clang より
-          # このプロジェクトの toolchain を優先する
-          export PATH="${llvm.clang}/bin:${rustToolchain}/bin:$PATH"
-          export CC=clang CXX=clang++
+          # rustup（~/.cargo/bin）よりこのプロジェクトの toolchain を優先する
+          export PATH="${rustToolchain}/bin:$PATH"
         '';
       };
 

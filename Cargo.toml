@@ -10,27 +10,12 @@ rust-version = "1.100"
 publish = false
 
 [workspace.dependencies]
-# Servo LTS (0.6 系)。完全一致で固定する。
-# git main へ切り替える場合: servo = { git = "https://github.com/servo/servo", rev = "<commit>" }
-servo = "=0.6.0"
-
 url = "2.5"
-dpi = "0.1"
-euclid = "0.22"
-raw-window-handle = "0.6"
-rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std"] }
-log = "0.4"
 objc2 = "0.6"
 objc2-foundation = "0.3"
-objc2-app-kit = { version = "0.3", features = ["objc2-quartz-core"] }
-objc2-quartz-core = { version = "0.3", features = ["CADisplayLink"] }
-dispatch2 = "0.3"
+objc2-app-kit = "0.3"
+objc2-web-kit = "0.3"
 block2 = "0.6"
 
-noctis-engine = { path = "crates/engine" }
 noctis-core = { path = "crates/core" }
 noctis-storage = { path = "crates/storage" }
-
-# 開発ビルドでも Servo などの依存ライブラリは最適化する（自前のクレートは最適化せず、ビルドを速く保つ）
-[profile.dev.package."*"]
-opt-level = 3

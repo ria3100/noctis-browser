@@ -2,46 +2,34 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! macOS（AppKit）版のシェル。
+//! macOS（AppKit + WebKit）版のブラウザ。
+//!
+//! タブごとに WKWebView を 1 つ持ち、表示中のタブ以外は非表示にする。
+//! キー入力・IME・スクロール・カーソル・コンテキストメニュー・`<select>` などは WKWebView が処理する。
 
-mod cursor;
-mod display_link;
-mod keymap;
 mod prompts;
 
-use std::cell::{Cell, OnceCell, Ref, RefCell};
-use std::collections::HashMap;
-use std::path::PathBuf;
-use std::ptr::NonNull;
-use std::rc::Rc;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::cell::{Cell, OnceCell, RefCell};
+use std::ffi::c_void;
 
-use dispatch2::{DispatchObject, DispatchQueue, DispatchSource};
-use display_link::DisplayLinkClock;
-use noctis_engine::keyboard::{Code, Key, Location, Modifiers};
-use noctis_engine::{
-    Browser, BrowserConfig, BrowserEvents, CursorKind, EditAction, ImeComposition, KeyInput,
-    MouseButton, PhysicalSize, Point, Prompt, PromptId, Rect, ScrollUnit, TabId, Url, Waker,
-};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSAutoresizingMaskOptions,
-    NSBackingStoreType, NSCursor, NSEvent, NSEventModifierFlags, NSMenu, NSMenuItem,
-    NSSegmentDistribution, NSSegmentSwitchTracking, NSSegmentedControl, NSTextField,
-    NSTextInputClient, NSTrackingArea, NSTrackingAreaOptions, NSView, NSWindow, NSWindowDelegate,
-    NSWindowStyleMask,
+    NSBackingStoreType, NSEventModifierFlags, NSMenu, NSMenuItem, NSSegmentDistribution,
+    NSSegmentSwitchTracking, NSSegmentedControl, NSTextField, NSView, NSWindow, NSWindowStyleMask,
 };
 use objc2_foundation::{
-    NSArray, NSAttributedString, NSAttributedStringKey, NSNotFound, NSNotification, NSObject,
-    NSObjectProtocol, NSPoint, NSRange, NSRect, NSSize, NSString, NSUInteger,
+    NSBundle, NSError, NSKeyValueObservingOptions, NSNotification, NSNumber, NSObject,
+    NSObjectNSKeyValueCoding, NSObjectNSKeyValueObserverRegistration, NSObjectProtocol, NSPoint,
+    NSRect, NSSize, NSString, NSURL, NSURLRequest,
 };
-use raw_window_handle::{
-    AppKitDisplayHandle, AppKitWindowHandle, DisplayHandle, RawDisplayHandle, RawWindowHandle,
-    WindowHandle,
+use objc2_web_kit::{
+    WKNavigation, WKNavigationAction, WKNavigationDelegate, WKUIDelegate, WKWebView,
+    WKWebViewConfiguration, WKWebsiteDataStore, WKWindowFeatures,
 };
+use url::Url;
 
 const INITIAL_WIDTH: f64 = 1200.0;
 const INITIAL_HEIGHT: f64 = 800.0;
@@ -50,9 +38,23 @@ const TAB_BAR_HEIGHT: f64 = 28.0;
 const ADDRESS_BAR_HEIGHT: f64 = 24.0;
 const MARGIN: f64 = 8.0;
 
+/// KVO で監視する WKWebView のプロパティ
+const OBSERVED_KEYS: [&str; 2] = ["title", "URL"];
+
+/// ページの拡大率の段階（Safari と同じ）
+const ZOOM_LEVELS: [f64; 13] = [
+    0.5, 0.63, 0.75, 0.85, 1.0, 1.15, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0,
+];
+
 thread_local! {
-    /// Servo からの wake をメインスレッドで受け取るための参照。
     static APP_DELEGATE: RefCell<Option<Retained<AppDelegate>>> = const { RefCell::new(None) };
+}
+
+type TabId = u64;
+
+struct Tab {
+    id: TabId,
+    web_view: Retained<WKWebView>,
 }
 
 #[derive(Default)]
@@ -60,23 +62,16 @@ struct Ivars {
     window: OnceCell<Retained<NSWindow>>,
     address_bar: OnceCell<Retained<NSTextField>>,
     tab_bar: OnceCell<Retained<NSSegmentedControl>>,
-    /// タブの表示順と、タブバー・アドレスバーに出す情報
-    tabs: RefCell<Vec<TabInfo>>,
+    /// WKWebView を並べる領域（ツールバーとタブバーの下）
+    container: OnceCell<Retained<NSView>>,
+    /// 全タブで共有する設定（Cookie などの保存先を含む）
+    configuration: OnceCell<Retained<WKWebViewConfiguration>>,
+    /// タブ（表示順）
+    tabs: RefCell<Vec<Tab>>,
     active_tab: Cell<Option<TabId>>,
-    content_view: OnceCell<Retained<ContentView>>,
-    browser: RefCell<Option<Browser>>,
-    /// ページが最後に要求したカーソル
-    cursor: Cell<CursorKind>,
-    /// NSCursor::hide を呼んだ状態か（hide / unhide は対にする必要がある）
-    cursor_hidden: Cell<bool>,
-    /// マウスが描画領域の中にあるか
-    mouse_inside: Cell<bool>,
-    /// 編集可能な要素にフォーカスがあるときの要素の位置（IME の有効化と候補ウィンドウの位置に使う）
-    input_method_area: Cell<Option<Rect>>,
-    /// ポップアップメニューで選ばれた項目の tag
-    menu_choice: Cell<Option<isize>>,
-    /// 表示中のシート（ページ側から取り消されたときに閉じる）
-    sheets: RefCell<HashMap<PromptId, Retained<NSWindow>>>,
+    next_tab_id: Cell<TabId>,
+    /// 表示中のシート（ページからのダイアログ）。タブを閉じるときに応答する
+    sheets: RefCell<Vec<Retained<NSWindow>>>,
 }
 
 define_class!(
@@ -94,74 +89,168 @@ define_class!(
             self.open_window();
         }
 
-        #[unsafe(method(applicationWillTerminate:))]
-        fn will_terminate(&self, _notification: &NSNotification) {
-            // Servo の終了処理（Cookie などの書き出し）を完了させる
-            let browser = self.ivars().browser.borrow_mut().take();
-            if let Some(browser) = browser {
-                browser.shutdown();
-            }
-        }
-
         #[unsafe(method(applicationShouldTerminateAfterLastWindowClosed:))]
         fn should_terminate_after_last_window_closed(&self, _app: &NSApplication) -> bool {
             true
         }
     }
 
-    unsafe impl NSWindowDelegate for AppDelegate {
-        #[unsafe(method(windowDidResize:))]
-        fn window_did_resize(&self, _notification: &NSNotification) {
-            self.sync_size();
+    unsafe impl WKNavigationDelegate for AppDelegate {
+        #[unsafe(method(webView:didFailProvisionalNavigation:withError:))]
+        fn did_fail_provisional_navigation(
+            &self,
+            web_view: &WKWebView,
+            _navigation: Option<&WKNavigation>,
+            error: &NSError,
+        ) {
+            show_error_page(web_view, error);
         }
 
-        #[unsafe(method(windowDidChangeBackingProperties:))]
-        fn window_did_change_backing_properties(&self, _notification: &NSNotification) {
-            if let (Some(browser), Some(window)) = (self.browser(), self.ivars().window.get()) {
-                browser.set_hidpi_scale(window.backingScaleFactor() as f32);
+        #[unsafe(method(webView:didFailNavigation:withError:))]
+        fn did_fail_navigation(
+            &self,
+            web_view: &WKWebView,
+            _navigation: Option<&WKNavigation>,
+            error: &NSError,
+        ) {
+            show_error_page(web_view, error);
+        }
+
+        /// Web コンテンツのプロセスが落ちた。タブを残したまま再読み込みする。
+        #[unsafe(method(webViewWebContentProcessDidTerminate:))]
+        fn web_content_process_did_terminate(&self, web_view: &WKWebView) {
+            unsafe { web_view.reload() };
+        }
+    }
+
+    unsafe impl WKUIDelegate for AppDelegate {
+        /// target=_blank や window.open。渡された設定で WKWebView を作り、新しいタブとして前面に開く。
+        #[unsafe(method_id(webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:))]
+        fn create_web_view(
+            &self,
+            _web_view: &WKWebView,
+            configuration: &WKWebViewConfiguration,
+            _navigation_action: &WKNavigationAction,
+            _window_features: &WKWindowFeatures,
+        ) -> Option<Retained<WKWebView>> {
+            let web_view = self.add_tab(configuration, None);
+            Some(web_view)
+        }
+
+        /// window.close()
+        #[unsafe(method(webViewDidClose:))]
+        fn web_view_did_close(&self, web_view: &WKWebView) {
+            if let Some(tab) = self.tab_of(web_view) {
+                self.close_tab_by_id(tab);
             }
-            self.sync_size();
+        }
+
+        #[unsafe(method(webView:runJavaScriptAlertPanelWithMessage:initiatedByFrame:completionHandler:))]
+        fn run_alert(
+            &self,
+            _web_view: &WKWebView,
+            message: &NSString,
+            _frame: &objc2_web_kit::WKFrameInfo,
+            completion_handler: &block2::DynBlock<dyn Fn()>,
+        ) {
+            self.present_alert(message, completion_handler.copy());
+        }
+
+        #[unsafe(method(webView:runJavaScriptConfirmPanelWithMessage:initiatedByFrame:completionHandler:))]
+        fn run_confirm(
+            &self,
+            _web_view: &WKWebView,
+            message: &NSString,
+            _frame: &objc2_web_kit::WKFrameInfo,
+            completion_handler: &block2::DynBlock<dyn Fn(objc2::runtime::Bool)>,
+        ) {
+            self.present_confirm(message, completion_handler.copy());
+        }
+
+        #[unsafe(method(webView:runJavaScriptTextInputPanelWithPrompt:defaultText:initiatedByFrame:completionHandler:))]
+        fn run_text_input(
+            &self,
+            _web_view: &WKWebView,
+            prompt: &NSString,
+            default_text: Option<&NSString>,
+            _frame: &objc2_web_kit::WKFrameInfo,
+            completion_handler: &block2::DynBlock<dyn Fn(*mut NSString)>,
+        ) {
+            self.present_text_input(prompt, default_text, completion_handler.copy());
+        }
+
+        #[unsafe(method(webView:runOpenPanelWithParameters:initiatedByFrame:completionHandler:))]
+        fn run_open_panel(
+            &self,
+            _web_view: &WKWebView,
+            parameters: &objc2_web_kit::WKOpenPanelParameters,
+            _frame: &objc2_web_kit::WKFrameInfo,
+            completion_handler: &block2::DynBlock<dyn Fn(*mut objc2_foundation::NSArray<NSURL>)>,
+        ) {
+            self.present_open_panel(parameters, completion_handler.copy());
         }
     }
 
     impl AppDelegate {
+        /// WKWebView のタイトル・URL の変化（KVO）
+        #[unsafe(method(observeValueForKeyPath:ofObject:change:context:))]
+        fn observe_value(
+            &self,
+            _key_path: Option<&NSString>,
+            object: Option<&AnyObject>,
+            _change: Option<&AnyObject>,
+            _context: *mut c_void,
+        ) {
+            let Some(object) = object else { return };
+            let tab = self
+                .ivars()
+                .tabs
+                .borrow()
+                .iter()
+                .find(|t| std::ptr::eq(&*t.web_view as *const WKWebView as *const AnyObject, object))
+                .map(|t| t.id);
+            if let Some(tab) = tab {
+                self.refresh_tab_bar();
+                if self.ivars().active_tab.get() == Some(tab) {
+                    self.refresh_active_tab_info(false);
+                }
+            }
+        }
+
         #[unsafe(method(addressEntered:))]
         fn address_entered(&self, sender: &NSTextField) {
             let input = sender.stringValue().to_string();
-            if let (Some(url), Some(browser)) =
-                (noctis_core::resolve_location(&input), self.browser())
-            {
+            let Some(url) = noctis_core::resolve_location(&input) else {
+                return;
+            };
+            if self.active_web_view().is_none() {
+                self.open_blank_tab();
+            }
+            if let Some(web_view) = self.active_web_view() {
                 sender.setStringValue(&NSString::from_str(url.as_str()));
-                browser.load(url);
-                if let (Some(window), Some(view)) = (self.ivars().window.get(), self.ivars().content_view.get()) {
-                    window.makeFirstResponder(Some(view));
+                load(&web_view, &url);
+                if let Some(window) = self.ivars().window.get() {
+                    window.makeFirstResponder(Some(&web_view));
                 }
             }
         }
 
         #[unsafe(method(newTab:))]
         fn new_tab(&self, _sender: Option<&AnyObject>) {
-            if let Some(browser) = self.browser() {
-                browser.open_tab(Url::parse("about:blank").expect("valid URL"));
-            }
-            if let Some(field) = self.ivars().address_bar.get() {
-                // SAFETY: メインスレッドから、ウィンドウに追加済みのテキストフィールドに対して呼ぶ。
-                unsafe { field.selectText(None) };
-            }
+            self.open_blank_tab();
+            self.select_address_bar();
         }
 
         #[unsafe(method(closeTab:))]
         fn close_tab(&self, _sender: Option<&AnyObject>) {
-            let active = self.ivars().active_tab.get();
-            if let (Some(browser), Some(tab)) = (self.browser(), active) {
-                browser.close_tab(tab);
+            if let Some(tab) = self.ivars().active_tab.get() {
+                self.close_tab_by_id(tab);
             }
         }
 
         #[unsafe(method(tabSelected:))]
         fn tab_selected(&self, sender: &NSSegmentedControl) {
-            let index = sender.selectedSegment();
-            self.activate_tab_at(index);
+            self.activate_tab_at(sender.selectedSegment());
         }
 
         /// ⌘1〜⌘9（tag が 1〜9。9 は最後のタブ）
@@ -183,37 +272,53 @@ define_class!(
             self.activate_relative_tab(-1);
         }
 
-        #[unsafe(method(promptMenuItemChosen:))]
-        fn prompt_menu_item_chosen(&self, sender: &NSMenuItem) {
-            self.ivars().menu_choice.set(Some(sender.tag()));
-        }
-
         #[unsafe(method(focusAddressBar:))]
         fn focus_address_bar(&self, _sender: Option<&AnyObject>) {
-            if let Some(field) = self.ivars().address_bar.get() {
-                // SAFETY: メインスレッドから、ウィンドウに追加済みのテキストフィールドに対して呼ぶ。
-                unsafe { field.selectText(None) };
-            }
+            self.select_address_bar();
         }
 
         #[unsafe(method(goBack:))]
         fn go_back(&self, _sender: Option<&AnyObject>) {
-            if let Some(browser) = self.browser() {
-                browser.go_back();
+            if let Some(web_view) = self.active_web_view() {
+                unsafe { web_view.goBack() };
             }
         }
 
         #[unsafe(method(goForward:))]
         fn go_forward(&self, _sender: Option<&AnyObject>) {
-            if let Some(browser) = self.browser() {
-                browser.go_forward();
+            if let Some(web_view) = self.active_web_view() {
+                unsafe { web_view.goForward() };
             }
         }
 
         #[unsafe(method(reloadPage:))]
         fn reload_page(&self, _sender: Option<&AnyObject>) {
-            if let Some(browser) = self.browser() {
-                browser.reload();
+            if let Some(web_view) = self.active_web_view() {
+                unsafe { web_view.reload() };
+            }
+        }
+
+        #[unsafe(method(zoomIn:))]
+        fn zoom_in(&self, _sender: Option<&AnyObject>) {
+            self.step_zoom(1);
+        }
+
+        #[unsafe(method(zoomOut:))]
+        fn zoom_out(&self, _sender: Option<&AnyObject>) {
+            self.step_zoom(-1);
+        }
+
+        #[unsafe(method(actualSize:))]
+        fn actual_size(&self, _sender: Option<&AnyObject>) {
+            if let Some(web_view) = self.active_web_view() {
+                unsafe { web_view.setPageZoom(1.0) };
+            }
+        }
+
+        #[unsafe(method(showWebInspector:))]
+        fn show_web_inspector(&self, _sender: Option<&AnyObject>) {
+            if let Some(web_view) = self.active_web_view() {
+                show_inspector(&web_view);
             }
         }
     }
@@ -247,7 +352,6 @@ impl AppDelegate {
         };
         unsafe { window.setReleasedWhenClosed(false) };
         window.setTitle(&NSString::from_str("noctis"));
-        window.setDelegate(Some(ProtocolObject::from_ref(self)));
         window.center();
 
         let root = window.contentView().expect("window has a content view");
@@ -291,11 +395,10 @@ impl AppDelegate {
             tab_bar.setAction(Some(sel!(tabSelected:)));
         }
         root.addSubview(&tab_bar);
-        let _ = ivars.tab_bar.set(tab_bar);
 
-        // Servo の描画先（残りの領域すべて）
-        let content_view = ContentView::new(
-            mtm,
+        // WKWebView を並べる領域（残りすべて）
+        let container = NSView::initWithFrame(
+            NSView::alloc(mtm),
             NSRect::new(
                 NSPoint::new(0.0, 0.0),
                 NSSize::new(
@@ -304,11 +407,18 @@ impl AppDelegate {
                 ),
             ),
         );
-        content_view.setAutoresizingMask(
+        container.setAutoresizingMask(
             NSAutoresizingMaskOptions::ViewWidthSizable
                 | NSAutoresizingMaskOptions::ViewHeightSizable,
         );
-        root.addSubview(&content_view);
+        root.addSubview(&container);
+
+        let _ = ivars.window.set(window.clone());
+        let _ = ivars.address_bar.set(address_bar);
+        let _ = ivars.tab_bar.set(tab_bar);
+        let _ = ivars.container.set(container);
+        let configuration = make_configuration(mtm);
+        let _ = ivars.configuration.set(configuration.clone());
 
         window.makeKeyAndOrderFront(None);
 
@@ -316,91 +426,110 @@ impl AppDelegate {
             .nth(1)
             .and_then(|arg| noctis_core::resolve_location(&arg))
             .unwrap_or_else(|| Url::parse(noctis_core::DEFAULT_HOME).expect("valid default URL"));
-        address_bar.setStringValue(&NSString::from_str(initial_url.as_str()));
+        let web_view = self.add_tab(&configuration, Some(&initial_url));
+        window.makeFirstResponder(Some(&web_view));
+    }
 
-        let _ = ivars.window.set(window.clone());
-        let _ = ivars.address_bar.set(address_bar.clone());
-        let events = Rc::new(UiEvents);
-
-        // SAFETY: content_view はウィンドウに追加済みで、self（ひいては Browser）より長く生存する。
-        let display_handle = unsafe {
-            DisplayHandle::borrow_raw(RawDisplayHandle::AppKit(AppKitDisplayHandle::new()))
-        };
-        let window_handle = unsafe {
-            WindowHandle::borrow_raw(RawWindowHandle::AppKit(AppKitWindowHandle::new(
-                NonNull::from(&*content_view).cast(),
-            )))
-        };
-
-        let browser = Browser::new(
-            display_handle,
-            window_handle,
-            BrowserConfig {
-                size: backing_size(&content_view),
-                hidpi_scale: window.backingScaleFactor() as f32,
-                waker: Arc::new(MainQueueWaker::default()),
-                frame_clock: Some(DisplayLinkClock::new(&content_view, pump_app)),
-                events,
-                url: initial_url,
-                data_dir: data_dir(),
-                devtools: devtools_address(),
-            },
-        )
-        .unwrap_or_else(|e| panic!("{e}"));
-
-        let _ = ivars.content_view.set(content_view);
-        *ivars.browser.borrow_mut() = Some(browser);
-        // 起動時はページにフォーカスを置く（アドレスバーにあると「入力中」扱いで URL が更新されない）
-        if let Some(view) = ivars.content_view.get() {
-            window.makeFirstResponder(Some(view));
+    fn select_address_bar(&self) {
+        if let Some(field) = self.ivars().address_bar.get() {
+            // SAFETY: メインスレッドから、ウィンドウに追加済みのテキストフィールドに対して呼ぶ。
+            unsafe { field.selectText(None) };
         }
-        self.refresh_active_tab_info(true);
-
-        self.pump();
     }
 
     // --- タブ ---
 
-    fn activate_tab_at(&self, index: isize) {
-        let tab = usize::try_from(index)
-            .ok()
-            .and_then(|i| self.ivars().tabs.borrow().get(i).map(|t| t.id));
-        if let (Some(tab), Some(browser)) = (tab, self.browser()) {
-            browser.activate_tab(tab);
+    /// 何も読み込まない新しいタブを前面に開く。
+    fn open_blank_tab(&self) {
+        if let Some(configuration) = self.ivars().configuration.get().cloned() {
+            self.add_tab(&configuration, None);
         }
     }
 
-    fn activate_relative_tab(&self, offset: isize) {
-        let tabs = self.ivars().tabs.borrow();
-        let count = tabs.len() as isize;
-        let current = self
-            .ivars()
-            .active_tab
-            .get()
-            .and_then(|id| tabs.iter().position(|t| t.id == id));
-        drop(tabs);
-        if let Some(current) = current
-            && count > 0
-        {
-            self.activate_tab_at((current as isize + offset).rem_euclid(count));
+    /// タブを追加して前面に出す。`url` が `None` なら何も読み込まない（ページ側から開かれたタブや新規タブ）。
+    fn add_tab(
+        &self,
+        configuration: &WKWebViewConfiguration,
+        url: Option<&Url>,
+    ) -> Retained<WKWebView> {
+        let mtm = self.mtm();
+        let container = self.ivars().container.get().expect("window is open");
+        let web_view = unsafe {
+            WKWebView::initWithFrame_configuration(
+                WKWebView::alloc(mtm),
+                container.bounds(),
+                configuration,
+            )
+        };
+        web_view.setAutoresizingMask(
+            NSAutoresizingMaskOptions::ViewWidthSizable
+                | NSAutoresizingMaskOptions::ViewHeightSizable,
+        );
+        unsafe {
+            web_view.setNavigationDelegate(Some(ProtocolObject::from_ref(self)));
+            web_view.setUIDelegate(Some(ProtocolObject::from_ref(self)));
+            // 2 本指スワイプで戻る / 進む、ピンチで拡大
+            web_view.setAllowsBackForwardNavigationGestures(true);
+            web_view.setAllowsMagnification(true);
+            // Safari の「開発」メニューや showWebInspector から検査できるようにする
+            web_view.setInspectable(true);
+            for key in OBSERVED_KEYS {
+                web_view.addObserver_forKeyPath_options_context(
+                    self,
+                    &NSString::from_str(key),
+                    NSKeyValueObservingOptions::New,
+                    std::ptr::null_mut(),
+                );
+            }
         }
-    }
+        web_view.setHidden(true);
+        container.addSubview(&web_view);
 
-    fn tab_opened(&self, tab: TabId) {
-        self.ivars().tabs.borrow_mut().push(TabInfo {
-            id: tab,
-            title: None,
-            url: None,
+        let id = self.ivars().next_tab_id.get() + 1;
+        self.ivars().next_tab_id.set(id);
+        self.ivars().tabs.borrow_mut().push(Tab {
+            id,
+            web_view: web_view.clone(),
         });
-        self.refresh_tab_bar();
+        if let Some(url) = url {
+            load(&web_view, url);
+        }
+        self.activate_tab(id);
+        web_view
     }
 
-    fn tab_closed(&self, tab: TabId) {
-        self.ivars().tabs.borrow_mut().retain(|t| t.id != tab);
-        if self.ivars().active_tab.get() == Some(tab) {
+    fn close_tab_by_id(&self, id: TabId) {
+        let (index, tab) = {
+            let mut tabs = self.ivars().tabs.borrow_mut();
+            let Some(index) = tabs.iter().position(|t| t.id == id) else {
+                return;
+            };
+            (index, tabs.remove(index))
+        };
+        unsafe {
+            for key in OBSERVED_KEYS {
+                tab.web_view
+                    .removeObserver_forKeyPath(self, &NSString::from_str(key));
+            }
+            tab.web_view.setNavigationDelegate(None);
+            tab.web_view.setUIDelegate(None);
+        }
+        tab.web_view.removeFromSuperview();
+
+        if self.ivars().active_tab.get() == Some(id) {
             self.ivars().active_tab.set(None);
+            let next = {
+                let tabs = self.ivars().tabs.borrow();
+                tabs.get(index)
+                    .or_else(|| tabs.get(index.wrapping_sub(1)))
+                    .map(|t| t.id)
+            };
+            if let Some(next) = next {
+                self.activate_tab(next);
+            }
         }
         self.refresh_tab_bar();
+
         // 最後のタブを閉じたらウィンドウを閉じる（アプリも終了する）
         if self.ivars().tabs.borrow().is_empty()
             && let Some(window) = self.ivars().window.get()
@@ -409,42 +538,68 @@ impl AppDelegate {
         }
     }
 
-    fn tab_activated(&self, tab: TabId) {
-        self.ivars().active_tab.set(Some(tab));
+    fn activate_tab(&self, id: TabId) {
+        let mut active = None;
+        for tab in self.ivars().tabs.borrow().iter() {
+            let is_active = tab.id == id;
+            tab.web_view.setHidden(!is_active);
+            if is_active {
+                active = Some(tab.web_view.clone());
+            }
+        }
+        let Some(web_view) = active else { return };
+        self.ivars().active_tab.set(Some(id));
+        if let Some(window) = self.ivars().window.get() {
+            window.makeFirstResponder(Some(&web_view));
+        }
         self.refresh_tab_bar();
         // タブを切り替えたら、入力中でもアドレスバーをそのタブの URL にする
         self.refresh_active_tab_info(true);
     }
 
-    fn tab_url_changed(&self, tab: TabId, url: &Url) {
-        if let Some(info) = self
-            .ivars()
-            .tabs
-            .borrow_mut()
-            .iter_mut()
-            .find(|t| t.id == tab)
-        {
-            info.url = Some(url.clone());
-        }
-        if self.ivars().active_tab.get() == Some(tab) {
-            self.refresh_active_tab_info(false);
+    fn activate_tab_at(&self, index: isize) {
+        let id = usize::try_from(index)
+            .ok()
+            .and_then(|i| self.ivars().tabs.borrow().get(i).map(|t| t.id));
+        if let Some(id) = id {
+            self.activate_tab(id);
         }
     }
 
-    fn tab_title_changed(&self, tab: TabId, title: Option<&str>) {
-        if let Some(info) = self
-            .ivars()
-            .tabs
-            .borrow_mut()
-            .iter_mut()
-            .find(|t| t.id == tab)
+    fn activate_relative_tab(&self, offset: isize) {
+        let (current, count) = {
+            let tabs = self.ivars().tabs.borrow();
+            let current = self
+                .ivars()
+                .active_tab
+                .get()
+                .and_then(|id| tabs.iter().position(|t| t.id == id));
+            (current, tabs.len() as isize)
+        };
+        if let Some(current) = current
+            && count > 0
         {
-            info.title = title.filter(|t| !t.is_empty()).map(str::to_owned);
+            self.activate_tab_at((current as isize + offset).rem_euclid(count));
         }
-        self.refresh_tab_bar();
-        if self.ivars().active_tab.get() == Some(tab) {
-            self.refresh_active_tab_info(false);
-        }
+    }
+
+    fn tab_of(&self, web_view: &WKWebView) -> Option<TabId> {
+        self.ivars()
+            .tabs
+            .borrow()
+            .iter()
+            .find(|t| std::ptr::eq(&*t.web_view, web_view))
+            .map(|t| t.id)
+    }
+
+    fn active_web_view(&self) -> Option<Retained<WKWebView>> {
+        let active = self.ivars().active_tab.get()?;
+        self.ivars()
+            .tabs
+            .borrow()
+            .iter()
+            .find(|t| t.id == active)
+            .map(|t| t.web_view.clone())
     }
 
     fn refresh_tab_bar(&self) {
@@ -453,10 +608,10 @@ impl AppDelegate {
         };
         let tabs = self.ivars().tabs.borrow();
         tab_bar.setSegmentCount(tabs.len() as isize);
-        for (i, info) in tabs.iter().enumerate() {
-            let label = info.label();
-            tab_bar.setLabel_forSegment(&NSString::from_str(&label), i as isize);
-            tab_bar.setToolTip_forSegment(Some(&NSString::from_str(&label)), i as isize);
+        for (i, tab) in tabs.iter().enumerate() {
+            let label = NSString::from_str(&tab_label(&tab.web_view));
+            tab_bar.setLabel_forSegment(&label, i as isize);
+            tab_bar.setToolTip_forSegment(Some(&label), i as isize);
         }
         if let Some(index) = self
             .ivars()
@@ -471,741 +626,153 @@ impl AppDelegate {
     /// 表示中のタブの URL とタイトルをアドレスバーとウィンドウタイトルに反映する。
     /// `force` が false のときは、入力中のアドレスバーを上書きしない。
     fn refresh_active_tab_info(&self, force: bool) {
-        let Some(active) = self.ivars().active_tab.get() else {
+        let Some(web_view) = self.active_web_view() else {
             return;
         };
-        let (url, title) = {
-            let tabs = self.ivars().tabs.borrow();
-            let Some(info) = tabs.iter().find(|t| t.id == active) else {
-                return;
-            };
-            (info.url.clone(), info.title.clone())
-        };
-        // ページから開かれたタブは、最初の読み込みで URL 変更が通知されないことがあるため WebView に問い合わせる
-        let url = self
-            .browser()
-            .and_then(|browser| browser.tab_url(active))
-            .or(url);
+        let title = unsafe { web_view.title() }
+            .map(|t| t.to_string())
+            .filter(|t| !t.is_empty());
         if let Some(window) = self.ivars().window.get() {
             window.setTitle(&NSString::from_str(title.as_deref().unwrap_or("noctis")));
         }
         if let Some(address_bar) = self.ivars().address_bar.get()
             && (force || address_bar.currentEditor().is_none())
         {
-            let text = url
-                .as_ref()
-                .filter(|u| u.as_str() != "about:blank")
-                .map(|u| u.to_string())
+            let url = unsafe { web_view.URL() }
+                .and_then(|u| u.absoluteString())
+                .map(|s| s.to_string())
+                .filter(|s| s != "about:blank")
                 .unwrap_or_default();
-            address_bar.setStringValue(&NSString::from_str(&text));
+            address_bar.setStringValue(&NSString::from_str(&url));
         }
     }
 
-    fn set_cursor(&self, kind: CursorKind) {
-        self.ivars().cursor.set(kind);
-        if self.ivars().mouse_inside.get() {
-            self.apply_cursor();
-        }
-    }
-
-    fn apply_cursor(&self) {
-        let ivars = self.ivars();
-        match cursor::ns_cursor(ivars.cursor.get()) {
-            Some(cursor) => {
-                if ivars.cursor_hidden.replace(false) {
-                    NSCursor::unhide();
-                }
-                cursor.set();
-            }
-            None => {
-                if !ivars.cursor_hidden.replace(true) {
-                    NSCursor::hide();
-                }
-            }
-        }
-    }
-
-    fn set_mouse_inside(&self, inside: bool) {
-        self.ivars().mouse_inside.set(inside);
-        if !inside && self.ivars().cursor_hidden.replace(false) {
-            NSCursor::unhide();
-        }
-    }
-
-    fn set_input_method_area(&self, area: Option<Rect>) {
-        self.ivars().input_method_area.set(area);
-        if area.is_none()
-            && let Some(view) = self.ivars().content_view.get()
-        {
-            // フォーカスが外れたら変換中の文字列を破棄する
-            view.ivars().marked_text.borrow_mut().clear();
-            if let Some(context) = view.inputContext() {
-                context.discardMarkedText();
-            }
-        }
-    }
-
-    fn browser(&self) -> Option<Ref<'_, Browser>> {
-        Ref::filter_map(self.ivars().browser.borrow(), Option::as_ref).ok()
-    }
-
-    fn sync_size(&self) {
-        if let (Some(browser), Some(view)) = (self.browser(), self.ivars().content_view.get()) {
-            browser.resize(backing_size(view));
-        }
-    }
-
-    fn pump(&self) {
-        if let Some(browser) = self.browser() {
-            browser.pump();
-        }
-    }
-}
-
-define_class!(
-    /// Servo の描画先。マウス・スクロール入力を Servo へ渡す。
-    #[unsafe(super(NSView))]
-    #[thread_kind = MainThreadOnly]
-    #[name = "NoctisContentView"]
-    #[ivars = ContentIvars]
-    struct ContentView;
-
-    impl ContentView {
-        /// 左上原点にして Servo の座標系と揃える
-        #[unsafe(method(isFlipped))]
-        fn is_flipped(&self) -> bool {
-            true
-        }
-
-        #[unsafe(method(acceptsFirstResponder))]
-        fn accepts_first_responder(&self) -> bool {
-            true
-        }
-
-        /// 非アクティブなウィンドウでも最初のクリックをページへ渡す
-        #[unsafe(method(acceptsFirstMouse:))]
-        fn accepts_first_mouse(&self, _event: Option<&NSEvent>) -> bool {
-            true
-        }
-
-        #[unsafe(method(mouseDown:))]
-        fn mouse_down(&self, event: &NSEvent) {
-            if let Some(window) = self.window() {
-                window.makeFirstResponder(Some(self));
-            }
-            self.send_button(event, MouseButton::Primary, true);
-        }
-
-        #[unsafe(method(mouseUp:))]
-        fn mouse_up(&self, event: &NSEvent) {
-            self.send_button(event, MouseButton::Primary, false);
-        }
-
-        #[unsafe(method(rightMouseDown:))]
-        fn right_mouse_down(&self, event: &NSEvent) {
-            self.send_button(event, MouseButton::Secondary, true);
-        }
-
-        #[unsafe(method(rightMouseUp:))]
-        fn right_mouse_up(&self, event: &NSEvent) {
-            self.send_button(event, MouseButton::Secondary, false);
-        }
-
-        #[unsafe(method(otherMouseDown:))]
-        fn other_mouse_down(&self, event: &NSEvent) {
-            self.send_button(event, other_button(event), true);
-        }
-
-        #[unsafe(method(otherMouseUp:))]
-        fn other_mouse_up(&self, event: &NSEvent) {
-            self.send_button(event, other_button(event), false);
-        }
-
-        #[unsafe(method(becomeFirstResponder))]
-        fn become_first_responder(&self) -> bool {
-            with_browser(|browser| browser.set_focused(true));
-            true
-        }
-
-        #[unsafe(method(resignFirstResponder))]
-        fn resign_first_responder(&self) -> bool {
-            with_browser(|browser| browser.set_focused(false));
-            true
-        }
-
-        #[unsafe(method(keyDown:))]
-        fn key_down(&self, event: &NSEvent) {
-            let ivars = self.ivars();
-            ivars.suppress_key_up.set(false);
-            if ime_enabled() {
-                // IME に渡し、変換・確定に使われたかを insertText: / setMarkedText: で記録する
-                let was_composing = !ivars.marked_text.borrow().is_empty();
-                ivars.ime_handled.set(false);
-                *ivars.current_key_event.borrow_mut() = Some(event.retain());
-                self.interpretKeyEvents(&NSArray::from_slice(&[event]));
-                ivars.current_key_event.borrow_mut().take();
-                let composing = !ivars.marked_text.borrow().is_empty();
-                if ivars.ime_handled.get() || was_composing || composing {
-                    // 変換中のキー操作はページへ送らない（キーアップも送らない）
-                    ivars.suppress_key_up.set(was_composing || composing);
-                    return;
-                }
-            }
-            self.send_key(event, true);
-        }
-
-        #[unsafe(method(keyUp:))]
-        fn key_up(&self, event: &NSEvent) {
-            if self.ivars().suppress_key_up.replace(false) {
-                return;
-            }
-            self.send_key(event, false);
-        }
-
-        #[unsafe(method(flagsChanged:))]
-        fn flags_changed(&self, event: &NSEvent) {
-            if let Some((key, pressed)) = keymap::modifier_key_state(event) {
-                let key_code = event.keyCode();
-                let input = KeyInput {
-                    pressed,
-                    key,
-                    code: keymap::code(key_code),
-                    location: keymap::location(key_code),
-                    modifiers: keymap::modifiers(event.modifierFlags()),
-                    repeat: false,
-                };
-                with_browser(|browser| browser.key(input));
-            }
-        }
-
-        // 編集メニュー（レスポンダチェーン経由で呼ばれる）
-        #[unsafe(method(copy:))]
-        fn copy(&self, _sender: Option<&AnyObject>) {
-            with_browser(|browser| browser.edit(EditAction::Copy));
-        }
-
-        #[unsafe(method(cut:))]
-        fn cut(&self, _sender: Option<&AnyObject>) {
-            with_browser(|browser| browser.edit(EditAction::Cut));
-        }
-
-        #[unsafe(method(paste:))]
-        fn paste(&self, _sender: Option<&AnyObject>) {
-            with_browser(|browser| browser.edit(EditAction::Paste));
-        }
-
-        // Servo 0.6 の EditingAction は Copy / Cut / Paste のみのため、
-        // 全選択・取り消し・やり直しは対応するショートカットキーとして送る
-        #[unsafe(method(selectAll:))]
-        fn select_all(&self, _sender: Option<&AnyObject>) {
-            send_shortcut("a", Code::KeyA, Modifiers::META);
-        }
-
-        #[unsafe(method(undo:))]
-        fn undo(&self, _sender: Option<&AnyObject>) {
-            send_shortcut("z", Code::KeyZ, Modifiers::META);
-        }
-
-        #[unsafe(method(redo:))]
-        fn redo(&self, _sender: Option<&AnyObject>) {
-            send_shortcut("z", Code::KeyZ, Modifiers::META | Modifiers::SHIFT);
-        }
-
-        #[unsafe(method(mouseMoved:))]
-        fn mouse_moved(&self, event: &NSEvent) {
-            self.send_move(event);
-        }
-
-        #[unsafe(method(mouseEntered:))]
-        fn mouse_entered(&self, event: &NSEvent) {
-            if let Some(delegate) = app_delegate() {
-                delegate.set_mouse_inside(true);
-            }
-            self.send_move(event);
-        }
-
-        #[unsafe(method(mouseExited:))]
-        fn mouse_exited(&self, _event: &NSEvent) {
-            if let Some(delegate) = app_delegate() {
-                delegate.set_mouse_inside(false);
-            }
-            with_browser(|browser| browser.mouse_left());
-        }
-
-        /// トラッキング領域に入ったときなど、AppKit がカーソルの再設定を求めてくる
-        #[unsafe(method(cursorUpdate:))]
-        fn cursor_update(&self, _event: &NSEvent) {
-            if let Some(delegate) = app_delegate() {
-                delegate.apply_cursor();
-            }
-        }
-
-        #[unsafe(method(magnifyWithEvent:))]
-        fn magnify_with_event(&self, event: &NSEvent) {
-            let point = self.device_point(event);
-            let magnification = event.magnification() as f32;
-            with_browser(|browser| browser.pinch_zoom(point, magnification));
-        }
-
-        #[unsafe(method(smartMagnifyWithEvent:))]
-        fn smart_magnify_with_event(&self, event: &NSEvent) {
-            let point = self.device_point(event);
-            with_browser(|browser| browser.toggle_smart_zoom(point));
-        }
-
-        /// 3 本指スワイプ（トラックパッド）・Magic Mouse のスワイプで戻る / 進む
-        #[unsafe(method(swipeWithEvent:))]
-        fn swipe_with_event(&self, event: &NSEvent) {
-            let dx = event.deltaX();
-            with_browser(|browser| {
-                if dx > 0.0 {
-                    browser.go_back();
-                } else if dx < 0.0 {
-                    browser.go_forward();
-                }
-            });
-        }
-
-        #[unsafe(method(mouseDragged:))]
-        fn mouse_dragged(&self, event: &NSEvent) {
-            self.send_move(event);
-        }
-
-        #[unsafe(method(rightMouseDragged:))]
-        fn right_mouse_dragged(&self, event: &NSEvent) {
-            self.send_move(event);
-        }
-
-        #[unsafe(method(otherMouseDragged:))]
-        fn other_mouse_dragged(&self, event: &NSEvent) {
-            self.send_move(event);
-        }
-
-        #[unsafe(method(scrollWheel:))]
-        fn scroll_wheel(&self, event: &NSEvent) {
-            let point = self.device_point(event);
-            let (dx, dy) = (event.scrollingDeltaX(), event.scrollingDeltaY());
-            let (dx, dy, unit) = if event.hasPreciseScrollingDeltas() {
-                // scrollingDelta はポイント単位なのでデバイスピクセルへ換算する
-                let scale = self.scale();
-                (dx * scale, dy * scale, ScrollUnit::Pixel)
-            } else {
-                (dx, dy, ScrollUnit::Line)
-            };
-            with_browser(|browser| browser.scroll(point, dx, dy, unit));
-        }
-    }
-
-    /// IME とのやり取り。変換中の文字列は Servo の composition イベントとして送る。
-    unsafe impl NSTextInputClient for ContentView {
-        #[unsafe(method(insertText:replacementRange:))]
-        fn insert_text(&self, string: &AnyObject, _replacement_range: NSRange) {
-            let text = text_of(string);
-            let ivars = self.ivars();
-            let was_composing = !ivars.marked_text.borrow().is_empty();
-            ivars.marked_text.borrow_mut().clear();
-            ivars.ime_handled.set(true);
-
-            if was_composing {
-                with_browser(|browser| browser.ime(ImeComposition::End(text)));
-            } else if let Some(event) = ivars.current_key_event.borrow().clone() {
-                // 変換を経ない入力（直接入力・Option 併用の記号など）は、確定文字を持つキー入力として送る
-                let key_code = event.keyCode();
-                let input = KeyInput {
-                    pressed: true,
-                    key: Key::Character(text),
-                    code: keymap::code(key_code),
-                    location: keymap::location(key_code),
-                    modifiers: keymap::modifiers(event.modifierFlags()),
-                    repeat: event.isARepeat(),
-                };
-                with_browser(|browser| browser.key(input));
-            } else {
-                // 文字ビューアなど、キー入力を伴わない挿入
-                with_browser(|browser| {
-                    browser.ime(ImeComposition::Start);
-                    browser.ime(ImeComposition::End(text));
-                });
-            }
-        }
-
-        #[unsafe(method(doCommandBySelector:))]
-        fn do_command_by_selector(&self, _selector: Sel) {
-            // Enter・矢印・Backspace など。ime_handled を立てないことで、keyDown: が通常のキー入力として送る
-        }
-
-        #[unsafe(method(setMarkedText:selectedRange:replacementRange:))]
-        fn set_marked_text(
-            &self,
-            string: &AnyObject,
-            _selected_range: NSRange,
-            _replacement_range: NSRange,
-        ) {
-            let text = text_of(string);
-            let ivars = self.ivars();
-            let was_composing = !ivars.marked_text.borrow().is_empty();
-            ivars.ime_handled.set(true);
-            if text.is_empty() {
-                ivars.marked_text.borrow_mut().clear();
-                if was_composing {
-                    with_browser(|browser| browser.ime(ImeComposition::End(String::new())));
-                }
-                return;
-            }
-            *ivars.marked_text.borrow_mut() = text.clone();
-            with_browser(|browser| {
-                if !was_composing {
-                    browser.ime(ImeComposition::Start);
-                }
-                browser.ime(ImeComposition::Update(text));
-            });
-        }
-
-        #[unsafe(method(unmarkText))]
-        fn unmark_text(&self) {
-            let text = std::mem::take(&mut *self.ivars().marked_text.borrow_mut());
-            if !text.is_empty() {
-                with_browser(|browser| browser.ime(ImeComposition::End(text)));
-            }
-        }
-
-        #[unsafe(method(selectedRange))]
-        fn selected_range(&self) -> NSRange {
-            let len = self.ivars().marked_text.borrow().encode_utf16().count();
-            NSRange::new(len, 0)
-        }
-
-        #[unsafe(method(markedRange))]
-        fn marked_range(&self) -> NSRange {
-            let len = self.ivars().marked_text.borrow().encode_utf16().count();
-            if len == 0 {
-                NSRange::new(NSNotFound as usize, 0)
-            } else {
-                NSRange::new(0, len)
-            }
-        }
-
-        #[unsafe(method(hasMarkedText))]
-        fn has_marked_text(&self) -> bool {
-            !self.ivars().marked_text.borrow().is_empty()
-        }
-
-        #[unsafe(method_id(attributedSubstringForProposedRange:actualRange:))]
-        fn attributed_substring(
-            &self,
-            _range: NSRange,
-            _actual_range: *mut NSRange,
-        ) -> Option<Retained<NSAttributedString>> {
-            None
-        }
-
-        #[unsafe(method_id(validAttributesForMarkedText))]
-        fn valid_attributes_for_marked_text(&self) -> Retained<NSArray<NSAttributedStringKey>> {
-            NSArray::new()
-        }
-
-        /// 変換候補ウィンドウの位置。編集中の要素の位置（スクリーン座標）を返す。
-        #[unsafe(method(firstRectForCharacterRange:actualRange:))]
-        fn first_rect_for_character_range(
-            &self,
-            _range: NSRange,
-            _actual_range: *mut NSRange,
-        ) -> NSRect {
-            let Some(area) = app_delegate().and_then(|d| d.ivars().input_method_area.get()) else {
-                return NSRect::ZERO;
-            };
-            let scale = self.scale();
-            let local = NSRect::new(
-                NSPoint::new(area.x as f64 / scale, area.y as f64 / scale),
-                NSSize::new(area.width as f64 / scale, area.height as f64 / scale),
-            );
-            let in_window = self.convertRect_toView(local, None);
-            match self.window() {
-                Some(window) => window.convertRectToScreen(in_window),
-                None => NSRect::ZERO,
-            }
-        }
-
-        #[unsafe(method(characterIndexForPoint:))]
-        fn character_index_for_point(&self, _point: NSPoint) -> NSUInteger {
-            NSNotFound as NSUInteger
-        }
-    }
-);
-
-/// IME（NSTextInputClient）の状態。
-#[derive(Default)]
-struct ContentIvars {
-    /// 変換中の文字列（空なら変換していない）
-    marked_text: RefCell<String>,
-    /// keyDown: の処理中に IME が文字の確定・変換を行ったか
-    ime_handled: Cell<bool>,
-    /// 変換に使われたキーの keyUp: を送らない
-    suppress_key_up: Cell<bool>,
-    /// interpretKeyEvents: に渡している keyDown: のイベント
-    current_key_event: RefCell<Option<Retained<NSEvent>>>,
-}
-
-impl ContentView {
-    fn new(mtm: MainThreadMarker, frame: NSRect) -> Retained<Self> {
-        let this = Self::alloc(mtm).set_ivars(ContentIvars::default());
-        let view: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
-        // ホバー（mouseMoved:）・出入り・カーソル更新を受け取る。
-        // InVisibleRect によりリサイズしても領域を作り直す必要はない。
-        let options = NSTrackingAreaOptions::MouseMoved
-            | NSTrackingAreaOptions::MouseEnteredAndExited
-            | NSTrackingAreaOptions::CursorUpdate
-            | NSTrackingAreaOptions::ActiveInKeyWindow
-            | NSTrackingAreaOptions::InVisibleRect;
-        let area = unsafe {
-            NSTrackingArea::initWithRect_options_owner_userInfo(
-                <NSTrackingArea as objc2::AnyThread>::alloc(),
-                NSRect::ZERO,
-                options,
-                Some(&view),
-                None,
-            )
+    fn step_zoom(&self, direction: isize) {
+        let Some(web_view) = self.active_web_view() else {
+            return;
         };
-        view.addTrackingArea(&area);
-        view
-    }
-
-    fn scale(&self) -> f64 {
-        self.window().map_or(1.0, |w| w.backingScaleFactor())
-    }
-
-    fn device_point(&self, event: &NSEvent) -> Point {
-        let local = self.convertPoint_fromView(event.locationInWindow(), None);
-        let scale = self.scale();
-        Point {
-            x: (local.x * scale) as f32,
-            y: (local.y * scale) as f32,
-        }
-    }
-
-    fn send_key(&self, event: &NSEvent, pressed: bool) {
-        let key_code = event.keyCode();
-        let input = KeyInput {
-            pressed,
-            key: keymap::key(event),
-            code: keymap::code(key_code),
-            location: keymap::location(key_code),
-            modifiers: keymap::modifiers(event.modifierFlags()),
-            repeat: pressed && event.isARepeat(),
+        let current = unsafe { web_view.pageZoom() };
+        let next = if direction > 0 {
+            ZOOM_LEVELS.iter().copied().find(|z| *z > current + 0.001)
+        } else {
+            ZOOM_LEVELS
+                .iter()
+                .rev()
+                .copied()
+                .find(|z| *z < current - 0.001)
         };
-        with_browser(|browser| browser.key(input));
-    }
-
-    fn send_move(&self, event: &NSEvent) {
-        let point = self.device_point(event);
-        with_browser(|browser| browser.mouse_move(point));
-    }
-
-    fn send_button(&self, event: &NSEvent, button: MouseButton, pressed: bool) {
-        let point = self.device_point(event);
-        with_browser(|browser| {
-            // Servo 側のホバー位置をクリック位置に合わせてからボタンを送る
-            browser.mouse_move(point);
-            browser.mouse_button(point, button, pressed);
-        });
-    }
-}
-
-fn other_button(event: &NSEvent) -> MouseButton {
-    match event.buttonNumber() {
-        2 => MouseButton::Auxiliary,
-        3 => MouseButton::Back,
-        4 => MouseButton::Forward,
-        n => MouseButton::Other(n.clamp(0, u16::MAX as isize) as u16),
-    }
-}
-
-/// メニュー操作を、対応するショートカットキーの押下・解放としてページへ送る。
-fn send_shortcut(character: &str, code: Code, modifiers: Modifiers) {
-    with_browser(|browser| {
-        for pressed in [true, false] {
-            browser.key(KeyInput {
-                pressed,
-                key: Key::Character(character.to_owned()),
-                code,
-                location: Location::Standard,
-                modifiers,
-                repeat: false,
-            });
+        if let Some(zoom) = next {
+            unsafe { web_view.setPageZoom(zoom) };
         }
-    });
+    }
 }
 
-/// ページの編集可能な要素にフォーカスがあり、IME に入力を渡すべきか。
-fn ime_enabled() -> bool {
-    app_delegate().is_some_and(|d| d.ivars().input_method_area.get().is_some())
+/// 全タブで共有する WKWebView の設定。
+fn make_configuration(mtm: MainThreadMarker) -> Retained<WKWebViewConfiguration> {
+    unsafe {
+        let configuration = WKWebViewConfiguration::new(mtm);
+        // NOCTIS_TEMPORARY_PROFILE=1 なら Cookie などを保存しない一時プロファイル
+        let store = if std::env::var_os("NOCTIS_TEMPORARY_PROFILE").is_some() {
+            WKWebsiteDataStore::nonPersistentDataStore(mtm)
+        } else {
+            WKWebsiteDataStore::defaultDataStore(mtm)
+        };
+        configuration.setWebsiteDataStore(&store);
+        // Web インスペクタを開くのに必要（非公開の設定項目。show_inspector を参照）
+        configuration.preferences().setValue_forKey(
+            Some(&NSNumber::new_bool(true)),
+            &NSString::from_str("developerExtrasEnabled"),
+        );
+        // 既定の UA には Safari の識別子が付かず、簡易版のページを返すサイトがあるため付ける
+        configuration.setApplicationNameForUserAgent(Some(&NSString::from_str(&format!(
+            "Version/{} Safari/605.1.15",
+            safari_version()
+        ))));
+        configuration
+    }
 }
 
-/// insertText: / setMarkedText: に渡される NSString または NSAttributedString の文字列。
-fn text_of(object: &AnyObject) -> String {
-    if let Some(attributed) = object.downcast_ref::<NSAttributedString>() {
-        attributed.string().to_string()
-    } else if let Some(string) = object.downcast_ref::<NSString>() {
-        string.to_string()
-    } else {
-        String::new()
+/// インストールされている Safari のバージョン（UA に使う）。
+fn safari_version() -> String {
+    NSBundle::bundleWithPath(&NSString::from_str("/Applications/Safari.app"))
+        .and_then(|bundle| {
+            bundle.objectForInfoDictionaryKey(&NSString::from_str("CFBundleShortVersionString"))
+        })
+        .and_then(|value| value.downcast::<NSString>().ok())
+        .map(|v| v.to_string())
+        .unwrap_or_else(|| "18.0".to_owned())
+}
+
+fn load(web_view: &WKWebView, url: &Url) {
+    if let Some(ns_url) = NSURL::URLWithString(&NSString::from_str(url.as_str())) {
+        let request = NSURLRequest::requestWithURL(&ns_url);
+        unsafe { web_view.loadRequest(&request) };
+    }
+}
+
+/// タブバーに出す名前。
+fn tab_label(web_view: &WKWebView) -> String {
+    if let Some(title) = unsafe { web_view.title() }.map(|t| t.to_string())
+        && !title.is_empty()
+    {
+        return title;
+    }
+    unsafe { web_view.URL() }
+        .and_then(|u| u.host())
+        .map(|h| h.to_string())
+        .unwrap_or_else(|| "新しいタブ".to_owned())
+}
+
+/// 読み込みに失敗したときの簡易エラーページ。
+fn show_error_page(web_view: &WKWebView, error: &NSError) {
+    // 利用者やページによる中断（NSURLErrorCancelled）、ダウンロードへの切り替え（WebKitErrorFrameLoadInterruptedByPolicyChange）は除く
+    let code = error.code();
+    if code == -999 || code == 102 {
+        return;
+    }
+    let failing_url = error
+        .userInfo()
+        .objectForKey(&NSString::from_str("NSErrorFailingURLKey"))
+        .and_then(|value| value.downcast::<NSURL>().ok());
+    let description = escape_html(&error.localizedDescription().to_string());
+    let html = format!(
+        "<!doctype html><meta charset=utf-8><title>ページを開けません</title>\
+         <style>body{{font:15px -apple-system,sans-serif;color:#555;max-width:560px;margin:15vh auto;padding:0 24px}}\
+         h1{{font-size:22px;color:#222}}@media(prefers-color-scheme:dark){{body{{background:#1e1e1e;color:#aaa}}h1{{color:#eee}}}}</style>\
+         <h1>ページを開けません</h1><p>{description}</p>"
+    );
+    unsafe { web_view.loadHTMLString_baseURL(&NSString::from_str(&html), failing_url.as_deref()) };
+}
+
+fn escape_html(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+/// Web インスペクタを noctis の中に開く（非公開 API `_inspector`）。
+///
+/// 非公開 API のため Mac App Store には出せず、OS の更新で使えなくなる可能性がある。
+/// 使えない場合は何もしない（Safari の「開発」メニューからは引き続き検査できる）。
+fn show_inspector(web_view: &WKWebView) {
+    unsafe {
+        let responds: bool = msg_send![web_view, respondsToSelector: sel!(_inspector)];
+        if !responds {
+            return;
+        }
+        let inspector: *mut AnyObject = msg_send![web_view, _inspector];
+        let Some(inspector) = inspector.as_ref() else {
+            return;
+        };
+        let responds: bool = msg_send![inspector, respondsToSelector: sel!(show)];
+        if responds {
+            let _: () = msg_send![inspector, show];
+        }
     }
 }
 
 fn app_delegate() -> Option<Retained<AppDelegate>> {
     APP_DELEGATE.with(|d| d.borrow().clone())
-}
-
-fn with_browser(f: impl FnOnce(&Browser)) {
-    if let Some(delegate) = app_delegate()
-        && let Some(browser) = delegate.browser()
-    {
-        f(&browser);
-    }
-}
-
-/// 環境変数 `NOCTIS_DEVTOOLS` があれば devtools サーバーを起動する。
-/// 値が空か `1` なら既定の 127.0.0.1:7000、それ以外は待ち受けアドレス（例: `127.0.0.1:6000`）。
-fn devtools_address() -> Option<String> {
-    let value = std::env::var("NOCTIS_DEVTOOLS").ok()?;
-    Some(if value.is_empty() || value == "1" {
-        String::new()
-    } else {
-        value
-    })
-}
-
-/// プロファイルの保存先。バンドル ID が決まるまでは `noctis` ディレクトリを使う。
-/// `NOCTIS_TEMPORARY_PROFILE=1` で一時プロファイル（終了時に破棄）になる。
-fn data_dir() -> Option<PathBuf> {
-    if std::env::var_os("NOCTIS_TEMPORARY_PROFILE").is_some() {
-        return None;
-    }
-    std::env::home_dir().map(|home| home.join("Library/Application Support/noctis"))
-}
-
-fn backing_size(view: &NSView) -> PhysicalSize<u32> {
-    let rect = view.convertRectToBacking(view.bounds());
-    PhysicalSize::new(
-        rect.size.width.max(1.0) as u32,
-        rect.size.height.max(1.0) as u32,
-    )
-}
-
-/// タブの表示用情報。
-struct TabInfo {
-    id: TabId,
-    title: Option<String>,
-    url: Option<Url>,
-}
-
-impl TabInfo {
-    fn label(&self) -> String {
-        if let Some(title) = &self.title {
-            return title.clone();
-        }
-        match &self.url {
-            Some(url) if url.as_str() != "about:blank" => {
-                url.host_str().unwrap_or(url.as_str()).to_owned()
-            }
-            _ => "新しいタブ".to_owned(),
-        }
-    }
-}
-
-/// engine からの通知を AppDelegate へ渡す。
-struct UiEvents;
-
-impl BrowserEvents for UiEvents {
-    fn url_changed(&self, tab: TabId, url: &Url) {
-        if let Some(delegate) = app_delegate() {
-            delegate.tab_url_changed(tab, url);
-        }
-    }
-
-    fn title_changed(&self, tab: TabId, title: Option<&str>) {
-        if let Some(delegate) = app_delegate() {
-            delegate.tab_title_changed(tab, title);
-        }
-    }
-
-    fn tab_opened(&self, tab: TabId) {
-        if let Some(delegate) = app_delegate() {
-            delegate.tab_opened(tab);
-        }
-    }
-
-    fn tab_closed(&self, tab: TabId) {
-        if let Some(delegate) = app_delegate() {
-            delegate.tab_closed(tab);
-        }
-    }
-
-    fn tab_activated(&self, tab: TabId) {
-        if let Some(delegate) = app_delegate() {
-            delegate.tab_activated(tab);
-        }
-    }
-
-    fn devtools_started(&self, port: u16) {
-        eprintln!("devtools: Firefox の about:debugging から localhost:{port} に接続できます");
-    }
-
-    fn show_prompt(&self, id: PromptId, prompt: Prompt) {
-        // Servo の処理中にシートやメニュー（入れ子のランループ）を開かないよう、処理が戻ってから表示する
-        DispatchQueue::main().exec_async(move || {
-            if let Some(delegate) = app_delegate() {
-                delegate.present_prompt(id, prompt);
-            }
-        });
-    }
-
-    fn input_method_changed(&self, area: Option<Rect>) {
-        if let Some(delegate) = app_delegate() {
-            delegate.set_input_method_area(area);
-        }
-    }
-
-    fn hide_prompt(&self, id: PromptId) {
-        DispatchQueue::main().exec_async(move || {
-            if let Some(delegate) = app_delegate() {
-                delegate.dismiss_prompt(id);
-            }
-        });
-    }
-
-    fn cursor_changed(&self, cursor: CursorKind) {
-        if let Some(delegate) = app_delegate() {
-            delegate.set_cursor(cursor);
-        }
-    }
-}
-
-/// Servo の wake をメインキューへ転送する。連続した wake は 1 回にまとめる。
-#[derive(Default)]
-struct MainQueueWaker {
-    pending: Arc<AtomicBool>,
-}
-
-impl Waker for MainQueueWaker {
-    fn wake(&self) {
-        if self.pending.swap(true, Ordering::AcqRel) {
-            return;
-        }
-        let pending = self.pending.clone();
-        DispatchQueue::main().exec_async(move || {
-            pending.store(false, Ordering::Release);
-            pump_app();
-        });
-    }
-}
-
-/// メインスレッドで Servo のイベント処理と描画を進める。
-fn pump_app() {
-    let delegate = APP_DELEGATE.with(|d| d.borrow().clone());
-    if let Some(delegate) = delegate {
-        delegate.pump();
-    }
 }
 
 fn build_main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
@@ -1225,6 +792,14 @@ fn build_main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
         }
     }
 
+    fn with_modifiers(
+        item: Retained<NSMenuItem>,
+        mask: NSEventModifierFlags,
+    ) -> Retained<NSMenuItem> {
+        item.setKeyEquivalentModifierMask(mask);
+        item
+    }
+
     fn submenu(
         mtm: MainThreadMarker,
         title: &str,
@@ -1239,24 +814,37 @@ fn build_main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
         holder
     }
 
+    let command_shift = NSEventModifierFlags::Command | NSEventModifierFlags::Shift;
+    let command_option = NSEventModifierFlags::Command | NSEventModifierFlags::Option;
+
     let main = NSMenu::new(mtm);
     main.addItem(&submenu(
         mtm,
         "noctis",
-        &[item(mtm, "noctis を終了", Some(sel!(terminate:)), "q")],
+        &[
+            item(mtm, "noctis を隠す", Some(sel!(hide:)), "h"),
+            with_modifiers(
+                item(mtm, "ほかを隠す", Some(sel!(hideOtherApplications:)), "h"),
+                command_option,
+            ),
+            item(mtm, "すべてを表示", Some(sel!(unhideAllApplications:)), ""),
+            NSMenuItem::separatorItem(mtm),
+            item(mtm, "noctis を終了", Some(sel!(terminate:)), "q"),
+        ],
     ));
-    let next_tab = item(mtm, "次のタブを表示", Some(sel!(selectNextTab:)), "]");
-    next_tab
-        .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Shift);
-    let previous_tab = item(mtm, "前のタブを表示", Some(sel!(selectPreviousTab:)), "[");
-    previous_tab
-        .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Shift);
-    let mut tab_items = vec![
+
+    let mut file_items = vec![
         item(mtm, "新規タブ", Some(sel!(newTab:)), "t"),
         item(mtm, "タブを閉じる", Some(sel!(closeTab:)), "w"),
         NSMenuItem::separatorItem(mtm),
-        next_tab,
-        previous_tab,
+        with_modifiers(
+            item(mtm, "次のタブを表示", Some(sel!(selectNextTab:)), "]"),
+            command_shift,
+        ),
+        with_modifiers(
+            item(mtm, "前のタブを表示", Some(sel!(selectPreviousTab:)), "["),
+            command_shift,
+        ),
         NSMenuItem::separatorItem(mtm),
     ];
     for number in 1..=9 {
@@ -1272,9 +860,11 @@ fn build_main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
             &number.to_string(),
         );
         entry.setTag(number);
-        tab_items.push(entry);
+        file_items.push(entry);
     }
-    main.addItem(&submenu(mtm, "ファイル", &tab_items));
+    main.addItem(&submenu(mtm, "ファイル", &file_items));
+
+    // 編集操作はファーストレスポンダ（WKWebView やアドレスバー）が処理する
     main.addItem(&submenu(
         mtm,
         "編集",
@@ -1297,51 +887,30 @@ fn build_main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
             NSMenuItem::separatorItem(mtm),
             item(mtm, "戻る", Some(sel!(goBack:)), "["),
             item(mtm, "進む", Some(sel!(goForward:)), "]"),
+            NSMenuItem::separatorItem(mtm),
+            item(mtm, "拡大", Some(sel!(zoomIn:)), "+"),
+            item(mtm, "縮小", Some(sel!(zoomOut:)), "-"),
+            item(mtm, "実際のサイズ", Some(sel!(actualSize:)), "0"),
         ],
+    ));
+    main.addItem(&submenu(
+        mtm,
+        "開発",
+        &[with_modifiers(
+            item(
+                mtm,
+                "Web インスペクタを表示",
+                Some(sel!(showWebInspector:)),
+                "i",
+            ),
+            command_option,
+        )],
     ));
     main
 }
 
-/// SIGTERM / SIGINT を受けたら通常のアプリ終了（applicationWillTerminate: を経由）に回す。
-/// 直接プロセスが終わると Servo の終了処理が走らず、Cookie などが保存されないため。
-fn install_termination_signal_handlers() {
-    const SIGINT: i32 = 2;
-    const SIGTERM: i32 = 15;
-    const SIG_IGN: usize = 1;
-    unsafe extern "C" {
-        fn signal(signum: i32, handler: usize) -> usize;
-    }
-
-    extern "C" fn on_signal(_context: *mut std::ffi::c_void) {
-        if let Some(mtm) = MainThreadMarker::new() {
-            if let Some(delegate) = app_delegate() {
-                delegate.dismiss_all_prompts();
-            }
-            NSApplication::sharedApplication(mtm).terminate(None);
-        }
-    }
-
-    for signum in [SIGINT, SIGTERM] {
-        // SAFETY: 既定の動作（即時終了）を無効にし、dispatch source で受け取る。
-        unsafe { signal(signum, SIG_IGN) };
-        let source = unsafe {
-            DispatchSource::new(
-                (&raw const dispatch2::_dispatch_source_type_signal).cast_mut(),
-                signum as usize,
-                0,
-                Some(DispatchQueue::main()),
-            )
-        };
-        source.set_event_handler_f(on_signal);
-        source.resume();
-        // アプリの生存期間中ずっと使うため解放しない
-        std::mem::forget(source);
-    }
-}
-
 fn main() {
     let mtm = MainThreadMarker::new().expect("must run on the main thread");
-    install_termination_signal_handlers();
     let app = NSApplication::sharedApplication(mtm);
     app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
     app.setMainMenu(Some(&build_main_menu(mtm)));
@@ -1350,6 +919,7 @@ fn main() {
     APP_DELEGATE.with(|d| *d.borrow_mut() = Some(delegate.clone()));
     app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
 
-    app.activate();
+    #[allow(deprecated)]
+    app.activateIgnoringOtherApps(true);
     app.run();
 }

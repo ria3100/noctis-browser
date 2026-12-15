@@ -8,10 +8,10 @@ use url::Url;
 
 /// アドレスバーに URL が入力されなかった場合の検索 URL。
 /// 設定項目化するまでの暫定値。
-const SEARCH_URL: &str = "https://duckduckgo.com/html/";
+const SEARCH_URL: &str = "https://duckduckgo.com/";
 
 /// 起動時に表示するページ。
-pub const DEFAULT_HOME: &str = "https://servo.org/";
+pub const DEFAULT_HOME: &str = "https://duckduckgo.com/";
 
 /// アドレスバーの入力を開く URL に変換する。
 ///
@@ -95,9 +95,9 @@ mod tests {
     fn falls_back_to_search() {
         assert_eq!(
             resolve("rust servo"),
-            "https://duckduckgo.com/html/?q=rust+servo"
+            "https://duckduckgo.com/?q=rust+servo"
         );
-        assert_eq!(resolve("servo"), "https://duckduckgo.com/html/?q=servo");
+        assert_eq!(resolve("servo"), "https://duckduckgo.com/?q=servo");
     }
 
     #[test]
