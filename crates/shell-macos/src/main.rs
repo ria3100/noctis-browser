@@ -8,6 +8,7 @@
 //! キー入力・IME・スクロール・カーソル・コンテキストメニュー・`<select>` などは WKWebView が処理する。
 
 mod downloads;
+mod find_bar;
 mod prompts;
 mod terminal;
 
@@ -24,11 +25,12 @@ use objc2::{
 use objc2::{ClassType, Message};
 use objc2_app_kit::{
     NSAnimationContext, NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate,
-    NSAutoresizingMaskOptions, NSBackingStoreType, NSBox, NSBoxType, NSButton, NSColor,
-    NSControlStateValueOff, NSControlStateValueOn, NSEvent, NSEventModifierFlags, NSFocusRingType,
-    NSImage, NSImageScaling, NSImageView, NSLayoutAttribute, NSLayoutConstraintOrientation,
-    NSLineBreakMode, NSMenu, NSMenuDelegate, NSMenuItem, NSMenuToolbarItem, NSResponder,
-    NSScrollView, NSStackView, NSTextAlignment, NSTextField, NSTitlePosition, NSToolbar,
+    NSAutoresizingMaskOptions, NSBackingStoreType, NSBox, NSBoxType, NSButton, NSColor, NSControl,
+    NSControlStateValueOff, NSControlStateValueOn, NSControlTextEditingDelegate, NSEvent,
+    NSEventModifierFlags, NSFocusRingType, NSImage, NSImageScaling, NSImageView, NSLayoutAttribute,
+    NSLayoutConstraintOrientation, NSLineBreakMode, NSMenu, NSMenuDelegate, NSMenuItem,
+    NSMenuToolbarItem, NSResponder, NSScrollView, NSSearchFieldDelegate, NSStackView,
+    NSTextAlignment, NSTextField, NSTextFieldDelegate, NSTextView, NSTitlePosition, NSToolbar,
     NSToolbarDelegate, NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem,
     NSToolbarItemValidation, NSToolbarItemVisibilityPriorityHigh, NSUserInterfaceLayoutOrientation,
     NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState,
@@ -42,9 +44,10 @@ use objc2_foundation::{
     NSURLSessionConfiguration, NSUserDefaults,
 };
 use objc2_web_kit::{
-    WKDownload, WKNavigation, WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate,
-    WKNavigationResponse, WKNavigationResponsePolicy, WKUIDelegate, WKWebView,
-    WKWebViewConfiguration, WKWebsiteDataStore, WKWindowFeatures,
+    WKDownload, WKFindConfiguration, WKFindResult, WKNavigation, WKNavigationAction,
+    WKNavigationActionPolicy, WKNavigationDelegate, WKNavigationResponse,
+    WKNavigationResponsePolicy, WKUIDelegate, WKWebView, WKWebViewConfiguration,
+    WKWebsiteDataStore, WKWindowFeatures,
 };
 use url::Url;
 
@@ -170,6 +173,11 @@ struct Ivars {
     terminal_view: OnceCell<Retained<terminal::TerminalView>>,
     terminal_visible: Cell<bool>,
     terminal_height: Cell<f64>,
+    /// ページ内検索のバー
+    find_bar: OnceCell<find_bar::FindBar>,
+    /// 何件目の一致を選んでいるか（1 から）と、一致の数
+    find_index: Cell<usize>,
+    find_count: Cell<usize>,
 }
 
 /// サイドバーのタブ 1 行（背景・ファビコン・タイトル・閉じるボタン）。
@@ -321,6 +329,33 @@ define_class!(
             self.refresh_zoom_label();
         }
     }
+
+    unsafe impl NSControlTextEditingDelegate for AppDelegate {
+        /// ページ内検索の入力欄で、Enter（⇧ 付きなら前へ）と esc を受け取る
+        #[unsafe(method(control:textView:doCommandBySelector:))]
+        fn control_do_command(
+            &self,
+            _control: &NSControl,
+            _text_view: &NSTextView,
+            command: Sel,
+        ) -> bool {
+            if command == sel!(insertNewline:) {
+                let shift = NSApplication::sharedApplication(self.mtm())
+                    .currentEvent()
+                    .is_some_and(|e| e.modifierFlags().contains(NSEventModifierFlags::Shift));
+                self.find(shift, false);
+                true
+            } else if command == sel!(cancelOperation:) {
+                self.close_find_bar();
+                true
+            } else {
+                false
+            }
+        }
+    }
+
+    unsafe impl NSTextFieldDelegate for AppDelegate {}
+    unsafe impl NSSearchFieldDelegate for AppDelegate {}
 
     unsafe impl NSToolbarItemValidation for AppDelegate {
         /// 戻る・進むの可否と、再読み込み / 中止の切り替え
@@ -694,6 +729,40 @@ define_class!(
             }
         }
 
+        #[unsafe(method(showFindBar:))]
+        fn show_find_bar(&self, _sender: Option<&AnyObject>) {
+            let (Some(find_bar), Some(window)) =
+                (self.ivars().find_bar.get(), self.ivars().window.get())
+            else {
+                return;
+            };
+            find_bar.view.setHidden(false);
+            window.makeFirstResponder(Some(&find_bar.field));
+            // SAFETY: メインスレッドから、ウィンドウに追加済みの入力欄に対して呼ぶ。
+            unsafe { find_bar.field.selectText(None) };
+        }
+
+        #[unsafe(method(findNext:))]
+        fn find_next(&self, _sender: Option<&AnyObject>) {
+            self.find(false, false);
+        }
+
+        #[unsafe(method(findPrevious:))]
+        fn find_previous(&self, _sender: Option<&AnyObject>) {
+            self.find(true, false);
+        }
+
+        /// 検索する文字が変わった（入力するたびに呼ばれる）
+        #[unsafe(method(findFieldChanged:))]
+        fn find_field_changed(&self, _sender: Option<&AnyObject>) {
+            self.find(false, true);
+        }
+
+        #[unsafe(method(closeFindBar:))]
+        fn close_find_bar_action(&self, _sender: Option<&AnyObject>) {
+            self.close_find_bar();
+        }
+
         #[unsafe(method(showDownloads:))]
         fn show_downloads(&self, _sender: Option<&AnyObject>) {
             downloads::manager(self.mtm()).show_window();
@@ -858,6 +927,10 @@ impl AppDelegate {
         root.addSubview(&sidebar);
         let _ = ivars.sidebar.set(sidebar);
         let _ = ivars.tab_list.set(tab_list);
+
+        let find_bar = find_bar::make(mtm, self, ProtocolObject::from_ref(self));
+        root.addSubview(&find_bar.view);
+        let _ = ivars.find_bar.set(find_bar);
 
         let _ = ivars.window.set(window.clone());
         // ツールバーの高さの変化（全画面など）を受けて、サイドバーとページの配置を更新する
@@ -1141,8 +1214,159 @@ impl AppDelegate {
                 ),
             ));
         }
+        if let Some(find_bar) = ivars.find_bar.get() {
+            // ページの右上（ツールバーの下）に浮かべる
+            find_bar.view.setFrame(NSRect::new(
+                NSPoint::new(
+                    bounds.size.width - find_bar::WIDTH - find_bar::MARGIN,
+                    bounds.size.height - top - find_bar::HEIGHT - find_bar::MARGIN,
+                ),
+                NSSize::new(find_bar::WIDTH, find_bar::HEIGHT),
+            ));
+        }
         for tab in ivars.tabs.borrow().iter() {
             set_obscured_top_inset(&tab.web_view, top);
+        }
+    }
+
+    // --- ページ内検索 ---
+
+    /// 表示中のタブで、検索バーの文字の次（`backwards` なら前）の一致を選ぶ。
+    /// `restart` が true（文字が変わった）ならページの先頭から探し、一致の数を数え直す
+    fn find(&self, backwards: bool, restart: bool) {
+        let ivars = self.ivars();
+        let (Some(find_bar), Some(web_view)) = (ivars.find_bar.get(), self.active_web_view())
+        else {
+            return;
+        };
+        if find_bar.view.isHidden() {
+            return;
+        }
+        let query = find_bar.field.stringValue();
+        if query.length() == 0 {
+            ivars.find_index.set(0);
+            ivars.find_count.set(0);
+            find_bar.count.setStringValue(&NSString::from_str(""));
+            return;
+        }
+        let search = RcBlock::new(move |_result: *mut AnyObject, _error: *mut NSError| {
+            let Some(app) = app_delegate() else {
+                return;
+            };
+            let Some(web_view) = app.active_web_view() else {
+                return;
+            };
+            let configuration = unsafe { WKFindConfiguration::new(app.mtm()) };
+            unsafe {
+                configuration.setBackwards(backwards);
+                configuration.setWraps(true);
+                configuration.setCaseSensitive(false);
+            }
+            let done = RcBlock::new(move |result: NonNull<WKFindResult>| {
+                // SAFETY: WebKit がメインスレッドで有効な結果を渡す。
+                let found = unsafe { result.as_ref().matchFound() };
+                if let Some(app) = app_delegate() {
+                    app.after_find(found, backwards, restart);
+                }
+            });
+            let query = app
+                .ivars()
+                .find_bar
+                .get()
+                .map(|f| f.field.stringValue())
+                .unwrap_or_default();
+            unsafe {
+                web_view.findString_withConfiguration_completionHandler(
+                    &query,
+                    Some(&configuration),
+                    &done,
+                )
+            };
+        });
+        if restart {
+            // 選択を外してから探すと、ページの先頭から（1 件目から）見つかる
+            unsafe {
+                web_view.evaluateJavaScript_completionHandler(
+                    &NSString::from_str("window.getSelection().removeAllRanges()"),
+                    Some(&search),
+                )
+            };
+        } else {
+            search.call((std::ptr::null_mut(), std::ptr::null_mut()));
+        }
+    }
+
+    fn after_find(&self, found: bool, backwards: bool, restart: bool) {
+        let ivars = self.ivars();
+        let Some(find_bar) = ivars.find_bar.get() else {
+            return;
+        };
+        if !found {
+            ivars.find_index.set(0);
+            ivars.find_count.set(0);
+            find_bar
+                .count
+                .setStringValue(&NSString::from_str("見つかりません"));
+            return;
+        }
+        if restart {
+            ivars.find_index.set(1);
+            let Some(web_view) = self.active_web_view() else {
+                return;
+            };
+            let script = find_bar::count_script(&find_bar.field.stringValue().to_string());
+            let counted = RcBlock::new(|result: *mut AnyObject, _error: *mut NSError| {
+                // SAFETY: WebKit がメインスレッドで、数値（または nil）を渡して呼ぶ。
+                let count = unsafe { result.as_ref() }
+                    .and_then(|r| r.downcast_ref::<NSNumber>())
+                    .map_or(0, |n| n.integerValue().max(0) as usize);
+                if let Some(app) = app_delegate() {
+                    // 数え方の違い（非表示の文字など）で 0 になっても、見つかった 1 件は数える
+                    app.ivars().find_count.set(count.max(1));
+                    app.refresh_find_count();
+                }
+            });
+            unsafe {
+                web_view.evaluateJavaScript_completionHandler(
+                    &NSString::from_str(&script),
+                    Some(&counted),
+                )
+            };
+            return;
+        }
+        let count = ivars.find_count.get().max(1);
+        let index = ivars.find_index.get();
+        let next = if backwards {
+            if index <= 1 { count } else { index - 1 }
+        } else if index >= count {
+            1
+        } else {
+            index + 1
+        };
+        ivars.find_index.set(next);
+        self.refresh_find_count();
+    }
+
+    fn refresh_find_count(&self) {
+        let ivars = self.ivars();
+        if let Some(find_bar) = ivars.find_bar.get() {
+            let text = format!("{} / {}", ivars.find_index.get(), ivars.find_count.get());
+            find_bar.count.setStringValue(&NSString::from_str(&text));
+        }
+    }
+
+    /// 検索バーを閉じる（入力中ならページに戻る）
+    fn close_find_bar(&self) {
+        let ivars = self.ivars();
+        let Some(find_bar) = ivars.find_bar.get() else {
+            return;
+        };
+        if find_bar.view.isHidden() {
+            return;
+        }
+        find_bar.view.setHidden(true);
+        if let (Some(window), Some(web_view)) = (ivars.window.get(), self.active_web_view()) {
+            window.makeFirstResponder(Some(&web_view));
         }
     }
 
@@ -1925,6 +2149,10 @@ impl AppDelegate {
     }
 
     fn activate_tab(&self, id: TabId) {
+        // 検索はタブごとなので、切り替えたら閉じる
+        if let Some(find_bar) = self.ivars().find_bar.get() {
+            find_bar.view.setHidden(true);
+        }
         let mut active = None;
         for tab in self.ivars().tabs.borrow().iter() {
             let is_active = tab.id == id;
@@ -2361,6 +2589,13 @@ fn build_main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
             item(mtm, "コピー", Some(sel!(copy:)), "c"),
             item(mtm, "ペースト", Some(sel!(paste:)), "v"),
             item(mtm, "すべてを選択", Some(sel!(selectAll:)), "a"),
+            NSMenuItem::separatorItem(mtm),
+            item(mtm, "検索…", Some(sel!(showFindBar:)), "f"),
+            item(mtm, "次を検索", Some(sel!(findNext:)), "g"),
+            with_modifiers(
+                item(mtm, "前を検索", Some(sel!(findPrevious:)), "g"),
+                command_shift,
+            ),
         ],
     ));
     main.addItem(&submenu(
