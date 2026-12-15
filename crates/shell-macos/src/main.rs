@@ -64,6 +64,8 @@ const DEFAULTS_SIDEBAR_COMPACT: &str = "SidebarCompact";
 const DEFAULTS_SIDEBAR_HIDDEN: &str = "SidebarHidden";
 /// 下部ターミナルの高さ（NSUserDefaults のキー）
 const DEFAULTS_TERMINAL_HEIGHT: &str = "TerminalHeight";
+/// ⌘⇧T で開き直せる閉じたタブの数
+const MAX_CLOSED_TABS: usize = 20;
 const TERMINAL_DEFAULT_HEIGHT: f64 = 280.0;
 const TERMINAL_MIN_HEIGHT: f64 = 80.0;
 const TERMINAL_ANIMATION_DURATION: f64 = 0.25;
@@ -169,6 +171,8 @@ struct Ivars {
     tabs: RefCell<Vec<Tab>>,
     active_tab: Cell<Option<TabId>>,
     next_tab_id: Cell<TabId>,
+    /// 閉じたタブ（新しいものが末尾）と閉じたときの位置。⌘⇧T で開き直す
+    closed_tabs: RefCell<Vec<(usize, session::SavedTab)>>,
     /// 表示中のシート（ページからのダイアログ）。タブを閉じるときに応答する
     sheets: RefCell<Vec<Retained<NSWindow>>>,
     /// 下部ターミナルの枠（初めて開くときに作る）
@@ -667,6 +671,31 @@ define_class!(
             }
         }
 
+        /// 最後に閉じたタブを、閉じたときの位置に開き直す（戻る / 進むの履歴も戻す）
+        #[unsafe(method(reopenClosedTab:))]
+        fn reopen_closed_tab(&self, _sender: Option<&AnyObject>) {
+            let Some((index, saved)) = self.ivars().closed_tabs.borrow_mut().pop() else {
+                return;
+            };
+            let Some(configuration) = self.ivars().configuration.get().cloned() else {
+                return;
+            };
+            let (id, _) = self.insert_tab(&configuration, None, Some(saved), false);
+            {
+                let mut tabs = self.ivars().tabs.borrow_mut();
+                if let Some(tab) = tabs.pop() {
+                    let index = index.min(tabs.len());
+                    tabs.insert(index, tab);
+                }
+            }
+            self.activate_tab(id);
+            if let Some(window) = self.ivars().window.get()
+                && let Some(web_view) = self.active_web_view()
+            {
+                window.makeFirstResponder(Some(&web_view));
+            }
+        }
+
         /// サイドバーの行の閉じるボタンが押された（tag がタブの ID）
         #[unsafe(method(closeTabRow:))]
         fn close_tab_row(&self, sender: &NSButton) {
@@ -1044,30 +1073,8 @@ impl AppDelegate {
         let mut saved = Vec::new();
         let mut active_index = 0;
         for tab in tabs.iter() {
-            let entry = match &tab.pending {
-                Some(pending) => session::SavedTab {
-                    url: pending.url.clone(),
-                    title: pending.title.clone(),
-                    state: pending.state.clone(),
-                },
-                None => {
-                    let url = unsafe { tab.web_view.URL() }
-                        .and_then(|u| u.absoluteString())
-                        .map(|u| u.to_string())
-                        .unwrap_or_default();
-                    // 何も開いていないタブは保存しない
-                    if url.is_empty() || url == "about:blank" {
-                        continue;
-                    }
-                    session::SavedTab {
-                        url,
-                        title: unsafe { tab.web_view.title() }
-                            .map(|t| t.to_string())
-                            .unwrap_or_default(),
-                        state: unsafe { tab.web_view.interactionState() }
-                            .and_then(|s| s.downcast::<NSData>().ok()),
-                    }
-                }
+            let Some(entry) = snapshot_tab(tab) else {
+                continue;
             };
             if Some(tab.id) == active {
                 active_index = saved.len();
@@ -2258,6 +2265,14 @@ impl AppDelegate {
             };
             (index, tabs.remove(index))
         };
+        if let Some(saved) = snapshot_tab(&tab) {
+            let mut closed = self.ivars().closed_tabs.borrow_mut();
+            closed.push((index, saved));
+            // 古いものから捨てる
+            if closed.len() > MAX_CLOSED_TABS {
+                closed.remove(0);
+            }
+        }
         unsafe {
             for key in OBSERVED_KEYS {
                 tab.web_view
@@ -2564,6 +2579,31 @@ fn tab_label(web_view: &WKWebView) -> String {
         .unwrap_or_else(|| "新しいタブ".to_owned())
 }
 
+/// タブを保存できる形にする。何も開いていないタブは None
+fn snapshot_tab(tab: &Tab) -> Option<session::SavedTab> {
+    if let Some(pending) = &tab.pending {
+        return Some(session::SavedTab {
+            url: pending.url.clone(),
+            title: pending.title.clone(),
+            state: pending.state.clone(),
+        });
+    }
+    let url = unsafe { tab.web_view.URL() }
+        .and_then(|u| u.absoluteString())
+        .map(|u| u.to_string())
+        .unwrap_or_default();
+    if url.is_empty() || url == "about:blank" {
+        return None;
+    }
+    Some(session::SavedTab {
+        url,
+        title: unsafe { tab.web_view.title() }
+            .map(|t| t.to_string())
+            .unwrap_or_default(),
+        state: unsafe { tab.web_view.interactionState() }.and_then(|s| s.downcast::<NSData>().ok()),
+    })
+}
+
 /// 起動時の引数で渡された URL。`-キー 値` の組（NSUserDefaults の設定の上書き）は飛ばす
 fn location_argument() -> Option<String> {
     let mut args = std::env::args().skip(1);
@@ -2742,6 +2782,15 @@ fn build_main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     let mut file_items = vec![
         item(mtm, "新規タブ", Some(sel!(newTab:)), "t"),
         item(mtm, "タブを閉じる", Some(sel!(closeTab:)), "w"),
+        with_modifiers(
+            item(
+                mtm,
+                "閉じたタブを開き直す",
+                Some(sel!(reopenClosedTab:)),
+                "t",
+            ),
+            command_shift,
+        ),
         NSMenuItem::separatorItem(mtm),
         with_modifiers(
             item(mtm, "次のタブを表示", Some(sel!(selectNextTab:)), "]"),
