@@ -8,7 +8,7 @@ use std::cell::{Cell, OnceCell};
 
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
+use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
     NSApplication, NSApplicationDelegate, NSApplicationTerminateReply, NSMenu, NSMenuDelegate,
 };
@@ -16,6 +16,7 @@ use objc2_foundation::{NSNotification, NSObject, NSObjectProtocol};
 use url::Url;
 
 use crate::session;
+use crate::window::WindowKind;
 use crate::window::{WindowController, all_controllers, front_controller, register};
 
 define_class!(
@@ -36,13 +37,13 @@ define_class!(
             let url = location_argument().and_then(|arg| noctis_core::resolve_location(&arg));
             let saved = session::load();
             if saved.is_empty() {
-                open_browser_window(mtm, None, url, false);
+                open_browser_window(mtm, None, url, WindowKind::Normal);
                 return;
             }
             let last = saved.len() - 1;
             for (index, window) in saved.into_iter().enumerate() {
                 let url = if index == last { url.clone() } else { None };
-                open_browser_window(mtm, Some(window), url, false);
+                open_browser_window(mtm, Some(window), url, WindowKind::Normal);
             }
         }
 
@@ -63,7 +64,7 @@ define_class!(
         #[unsafe(method(applicationShouldHandleReopen:hasVisibleWindows:))]
         fn should_handle_reopen(&self, _app: &NSApplication, _visible: bool) -> bool {
             if all_controllers().is_empty() {
-                open_browser_window(self.mtm(), None, None, false);
+                open_browser_window(self.mtm(), None, None, WindowKind::Normal);
             }
             true
         }
@@ -82,12 +83,12 @@ define_class!(
     impl AppController {
         #[unsafe(method(newWindow:))]
         fn new_window(&self, _sender: Option<&AnyObject>) {
-            open_browser_window(self.mtm(), None, None, false);
+            open_browser_window(self.mtm(), None, None, WindowKind::Normal);
         }
 
         #[unsafe(method(newPrivateWindow:))]
         fn new_private_window(&self, _sender: Option<&AnyObject>) {
-            open_browser_window(self.mtm(), None, None, true);
+            open_browser_window(self.mtm(), None, None, WindowKind::Private);
         }
 
         /// 履歴や設定のウィンドウが手前にあるときも、メニューの操作（⌘T など）を
@@ -136,10 +137,9 @@ pub(crate) fn open_browser_window(
     mtm: MainThreadMarker,
     saved: Option<session::SavedWindow>,
     url: Option<Url>,
-    private: bool,
+    kind: WindowKind,
 ) -> Retained<WindowController> {
-    let controller = WindowController::new(mtm);
-    controller.ivars().private.set(private);
+    let controller = WindowController::new(mtm, kind);
     register(&controller);
     controller.open_window(saved, url);
     controller

@@ -40,7 +40,7 @@ fn path() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("NOCTIS_SESSION_FILE") {
         return Some(PathBuf::from(path));
     }
-    if std::env::var_os("NOCTIS_TEMPORARY_PROFILE").is_some() {
+    if crate::profile::is_temporary() {
         return None;
     }
     let home = std::env::var_os("HOME")?;

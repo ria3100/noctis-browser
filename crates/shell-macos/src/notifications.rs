@@ -18,7 +18,7 @@ use block2::RcBlock;
 use objc2::encode::{Encoding, RefEncode};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Bool, ProtocolObject};
-use objc2::{AnyThread, DefinedClass, MainThreadMarker, define_class, msg_send, sel};
+use objc2::{AnyThread, MainThreadMarker, define_class, msg_send, sel};
 use objc2_app_kit::NSApplication;
 use objc2_foundation::{
     NSArray, NSBundle, NSDictionary, NSMutableDictionary, NSNumber, NSObject, NSObjectProtocol,
@@ -233,7 +233,7 @@ pub(crate) fn set_permission(origin: &str, allowed: bool) {
     with_permissions(|permissions| {
         permissions.insert(origin.to_owned(), allowed);
     });
-    if std::env::var_os("NOCTIS_TEMPORARY_PROFILE").is_none() {
+    if !crate::profile::is_temporary() {
         let dictionary = NSMutableDictionary::<NSString, NSNumber>::new();
         with_permissions(|permissions| {
             for (origin, allowed) in permissions.iter() {
@@ -277,7 +277,7 @@ fn with_permissions<R>(f: impl FnOnce(&mut HashMap<String, bool>) -> R) -> R {
 
 fn load_permissions() -> HashMap<String, bool> {
     let mut permissions = HashMap::new();
-    if std::env::var_os("NOCTIS_TEMPORARY_PROFILE").is_some() {
+    if crate::profile::is_temporary() {
         return permissions;
     }
     let Some(dictionary) = NSUserDefaults::standardUserDefaults()
@@ -428,17 +428,8 @@ fn notification_clicked(id: u64) {
         return;
     };
     for controller in crate::window::all_controllers() {
-        let tab = controller
-            .ivars()
-            .tabs
-            .borrow()
-            .iter()
-            .find_map(|tab| (page_ref(&tab.web_view) as usize == page).then_some(tab.id));
-        if let Some(tab) = tab {
-            if let Some(window) = controller.ivars().window.get() {
-                window.makeKeyAndOrderFront(None);
-            }
-            controller.activate_tab(tab);
+        if let Some(tab) = controller.find_tab(|web_view| page_ref(web_view) as usize == page) {
+            controller.bring_tab_to_front(tab);
             break;
         }
     }

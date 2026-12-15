@@ -30,13 +30,13 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAppearance, NSAppearanceCustomization, NSAppearanceNameDarkAqua, NSApplication,
+    NSAlert, NSAppearance, NSAppearanceCustomization, NSAppearanceNameDarkAqua, NSApplication,
     NSAutoresizingMaskOptions, NSBackingStoreType, NSBox, NSBoxType, NSButton, NSColor, NSControl,
     NSControlTextEditingDelegate, NSEvent, NSEventModifierFlags, NSFocusRingType, NSImage,
     NSLayoutConstraint, NSLineBreakMode, NSMenu, NSMenuDelegate, NSMenuItem, NSModalResponse,
-    NSModalResponseOK, NSResponder, NSSavePanel, NSSearchFieldDelegate, NSStackView, NSTextField,
-    NSTextFieldDelegate, NSTextView, NSTitlePosition, NSToolbar, NSToolbarDelegate,
-    NSToolbarDisplayMode, NSToolbarItem, NSToolbarItemValidation, NSView,
+    NSModalResponseAbort, NSModalResponseOK, NSResponder, NSSavePanel, NSSearchFieldDelegate,
+    NSStackView, NSTextField, NSTextFieldDelegate, NSTextView, NSTitlePosition, NSToolbar,
+    NSToolbarDelegate, NSToolbarDisplayMode, NSToolbarItem, NSToolbarItemValidation, NSView,
     NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
     NSWindow, NSWindowDelegate, NSWindowStyleMask, NSWindowTitleVisibility, NSWindowToolbarStyle,
 };
@@ -56,6 +56,7 @@ use crate::app::{open_browser_window, save_all_sessions};
 use crate::menu::BOOKMARKS_MENU_TITLE;
 use crate::pdf::{pdf_file_stem, write_pdf};
 use crate::ui::{FlippedView, symbol_image};
+use crate::ui::{is_same_object, secondary_symbol_button};
 use crate::webkit::{
     is_attachment, is_muted, link_new_tab_disposition, load, make_configuration,
     permission_decision, set_muted, shared_configuration, show_inspector,
@@ -96,79 +97,87 @@ pub(crate) const OBSERVED_KEYS: [&str; 7] = [
 pub(crate) type TabId = u64;
 
 pub(crate) struct Tab {
-    pub(crate) id: TabId,
-    pub(crate) web_view: Retained<WKWebView>,
+    id: TabId,
+    web_view: Retained<WKWebView>,
     /// ページのファビコン（読み込めていなければ None）
-    pub(crate) favicon: Option<Retained<NSImage>>,
+    favicon: Option<Retained<NSImage>>,
     /// 前回から復元したまま、まだ読み込んでいないページ（初めて表示するときに読み込む）
-    pub(crate) pending: Option<session::SavedTab>,
+    pending: Option<session::SavedTab>,
+}
+
+/// ウィンドウの種類
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum WindowKind {
+    #[default]
+    Normal,
+    /// プライベートウィンドウ（Cookie などを保存せず、履歴にもタブの保存にも残さない）
+    Private,
 }
 
 #[derive(Default)]
 pub(crate) struct Ivars {
-    /// プライベートウィンドウ（Cookie などを保存せず、履歴にもタブの保存にも残さない）
-    pub(crate) private: Cell<bool>,
-    pub(crate) window: OnceCell<Retained<NSWindow>>,
-    pub(crate) address_bar: OnceCell<Retained<NSTextField>>,
+    kind: WindowKind,
+    window: OnceCell<Retained<NSWindow>>,
+    address_bar: OnceCell<Retained<NSTextField>>,
     /// アドレスバーの背景（ツールバーにはこれを置く）
-    pub(crate) address_box: OnceCell<Retained<NSBox>>,
+    address_box: OnceCell<Retained<NSBox>>,
     /// アドレスバーの右端の星（ブックマークに追加 / 削除）
-    pub(crate) bookmark_button: OnceCell<Retained<NSButton>>,
+    bookmark_button: OnceCell<Retained<NSButton>>,
     /// アドレスバーの左端の鍵と、文字欄の左端の制約（鍵なし / 鍵あり）
-    pub(crate) security_button: OnceCell<(
+    security_button: OnceCell<(
         Retained<NSButton>,
         Retained<NSLayoutConstraint>,
         Retained<NSLayoutConstraint>,
     )>,
     /// 読み込み中のエラーページ（履歴に残さないために見分ける）
-    pub(crate) error_pages: RefCell<Vec<Retained<WKNavigation>>>,
+    error_pages: RefCell<Vec<Retained<WKNavigation>>>,
     /// アドレスバーの入力中に出す候補（初めて使うときに作る）
-    pub(crate) suggestions: OnceCell<suggestions::SuggestionsPopup>,
-    pub(crate) toolbar: OnceCell<Retained<NSToolbar>>,
+    suggestions: OnceCell<suggestions::SuggestionsPopup>,
+    toolbar: OnceCell<Retained<NSToolbar>>,
     /// ツールバーの背面に敷く、ウィンドウの後ろ（デスクトップ）を透かすぼかし
-    pub(crate) toolbar_backdrop: OnceCell<Retained<NSVisualEffectView>>,
+    toolbar_backdrop: OnceCell<Retained<NSVisualEffectView>>,
     /// 垂直タブのサイドバー（ツールバーの下、ウィンドウの左端）
-    pub(crate) sidebar: OnceCell<Retained<NSVisualEffectView>>,
+    sidebar: OnceCell<Retained<NSVisualEffectView>>,
     /// サイドバーのタブの行を縦に並べるビュー
-    pub(crate) tab_list: OnceCell<Retained<NSStackView>>,
+    tab_list: OnceCell<Retained<NSStackView>>,
     /// tab_list を載せるスクロールビューの中身（ドラッグ中の行の写しもここに置く）
-    pub(crate) tab_list_document: OnceCell<Retained<FlippedView>>,
+    tab_list_document: OnceCell<Retained<FlippedView>>,
     /// サイドバー上端の「新しいタブ」の文字（ファビコンだけの表示では消す）
-    pub(crate) sidebar_new_tab_title: OnceCell<Retained<NSButton>>,
+    sidebar_new_tab_title: OnceCell<Retained<NSButton>>,
     /// サイドバーのタブの行（tabs と同じ順。足りない分は作り、余った分は外す）
-    pub(crate) tab_rows: RefCell<Vec<TabRow>>,
+    tab_rows: RefCell<Vec<TabRow>>,
     /// サイドバーでドラッグ中のタブ
-    pub(crate) tab_drag: RefCell<Option<TabDrag>>,
-    pub(crate) sidebar_hidden: Cell<bool>,
+    tab_drag: RefCell<Option<TabDrag>>,
+    sidebar_hidden: Cell<bool>,
     /// サイドバーをファビコンだけの細い表示にしているか（設定。NSUserDefaults に保存する）
-    pub(crate) sidebar_compact: Cell<bool>,
-    pub(crate) settings_window: OnceCell<Retained<NSWindow>>,
+    sidebar_compact: Cell<bool>,
+    settings_window: OnceCell<Retained<NSWindow>>,
     /// 「…」メニューのズームの倍率表示
-    pub(crate) zoom_label: OnceCell<Retained<NSTextField>>,
+    zoom_label: OnceCell<Retained<NSTextField>>,
     /// ファビコンを取得するセッション（完了処理はメインスレッドで動く）
-    pub(crate) favicon_session: OnceCell<Retained<NSURLSession>>,
+    favicon_session: OnceCell<Retained<NSURLSession>>,
     /// WKWebView を並べる領域（サイドバーの右。上端はツールバーの下に潜る）
-    pub(crate) container: OnceCell<Retained<NSView>>,
+    container: OnceCell<Retained<NSView>>,
     /// 全タブで共有する設定（Cookie などの保存先を含む）
-    pub(crate) configuration: OnceCell<Retained<WKWebViewConfiguration>>,
+    configuration: OnceCell<Retained<WKWebViewConfiguration>>,
     /// タブ（表示順）
-    pub(crate) tabs: RefCell<Vec<Tab>>,
-    pub(crate) active_tab: Cell<Option<TabId>>,
-    pub(crate) next_tab_id: Cell<TabId>,
+    tabs: RefCell<Vec<Tab>>,
+    active_tab: Cell<Option<TabId>>,
+    next_tab_id: Cell<TabId>,
     /// 閉じたタブ（新しいものが末尾）と閉じたときの位置。⌘⇧T で開き直す
-    pub(crate) closed_tabs: RefCell<Vec<(usize, session::SavedTab)>>,
+    closed_tabs: RefCell<Vec<(usize, session::SavedTab)>>,
     /// 表示中のシート（ページからのダイアログなど）。閉じるまで保持する
-    pub(crate) sheets: RefCell<Vec<Retained<NSWindow>>>,
+    sheets: RefCell<Vec<Retained<NSWindow>>>,
     /// 下部ターミナルの枠（初めて開くときに作る）
-    pub(crate) terminal_panel: OnceCell<Retained<NSView>>,
-    pub(crate) terminal_view: OnceCell<Retained<terminal::TerminalView>>,
-    pub(crate) terminal_visible: Cell<bool>,
-    pub(crate) terminal_height: Cell<f64>,
+    terminal_panel: OnceCell<Retained<NSView>>,
+    terminal_view: OnceCell<Retained<terminal::TerminalView>>,
+    terminal_visible: Cell<bool>,
+    terminal_height: Cell<f64>,
     /// ページ内検索のバー
-    pub(crate) find_bar: OnceCell<find_bar::FindBar>,
+    find_bar: OnceCell<find_bar::FindBar>,
     /// 何件目の一致を選んでいるか（1 から）と、一致の数
-    pub(crate) find_index: Cell<usize>,
-    pub(crate) find_count: Cell<usize>,
+    find_index: Cell<usize>,
+    find_count: Cell<usize>,
 }
 
 define_class!(
@@ -452,7 +461,7 @@ define_class!(
             });
             // エラーページとプライベートウィンドウは履歴に残さない
             if !is_error_page
-                && !self.ivars().private.get()
+                && self.is_recording_history()
                 && let Some(url) = unsafe { web_view.URL() }.and_then(|u| u.absoluteString()) {
                 let title = unsafe { web_view.title() }.map(|t| t.to_string()).unwrap_or_default();
                 library::record_visit(&url.to_string(), &title);
@@ -569,7 +578,7 @@ define_class!(
         ) {
             let Some(object) = object else { return };
             if self.ivars().window.get().is_some_and(|w| {
-                std::ptr::eq(&**w as *const NSWindow as *const AnyObject, object)
+                is_same_object(&**w, object)
             }) {
                 // ツールバーの高さが変わった（全画面など）
                 self.layout_content();
@@ -580,12 +589,12 @@ define_class!(
                 .tabs
                 .borrow()
                 .iter()
-                .find(|t| std::ptr::eq(&*t.web_view as *const WKWebView as *const AnyObject, object))
+                .find(|t| is_same_object(&*t.web_view, object))
                 .map(|t| (t.id, t.web_view.clone()));
             if let Some((tab, web_view)) = tab {
                 // 読み込み後にタイトルが変わった（SPA など）。履歴のタイトルを更新する
                 if key_path.is_some_and(|k| k.to_string() == "title")
-                    && !self.ivars().private.get()
+                    && self.is_recording_history()
                     && let Some(url) = unsafe { web_view.URL() }.and_then(|u| u.absoluteString())
                     && let Some(title) = unsafe { web_view.title() }
                 {
@@ -628,7 +637,7 @@ define_class!(
             decision_handler: &block2::DynBlock<dyn Fn(objc2::runtime::Bool)>,
         ) {
             let done = decision_handler.copy();
-            if self.ivars().private.get() || !notifications::available() {
+            if self.is_private() || !notifications::available() {
                 done.call((objc2::runtime::Bool::NO,));
                 return;
             }
@@ -692,7 +701,7 @@ define_class!(
                 .and_then(|url| url.absoluteString())
                 .and_then(|url| Url::parse(&url.to_string()).ok());
             if let Some(url) = url {
-                open_browser_window(self.mtm(), None, Some(url), self.ivars().private.get());
+                open_browser_window(self.mtm(), None, Some(url), self.ivars().kind);
             }
         }
 
@@ -726,12 +735,12 @@ define_class!(
 
         #[unsafe(method(newWindow:))]
         fn new_window(&self, _sender: Option<&AnyObject>) {
-            open_browser_window(self.mtm(), None, None, false);
+            open_browser_window(self.mtm(), None, None, WindowKind::Normal);
         }
 
         #[unsafe(method(newPrivateWindow:))]
         fn new_private_window(&self, _sender: Option<&AnyObject>) {
-            open_browser_window(self.mtm(), None, None, true);
+            open_browser_window(self.mtm(), None, None, WindowKind::Private);
         }
 
         #[unsafe(method(newTab:))]
@@ -1062,8 +1071,68 @@ define_class!(
 );
 
 impl WindowController {
-    pub(crate) fn new(mtm: MainThreadMarker) -> Retained<Self> {
-        let this = Self::alloc(mtm).set_ivars(Ivars::default());
+    /// プライベートウィンドウか
+    pub(crate) fn is_private(&self) -> bool {
+        self.ivars().kind == WindowKind::Private
+    }
+
+    /// 開いたページを履歴に残すか（プライベートウィンドウでは残さない）
+    fn is_recording_history(&self) -> bool {
+        !self.is_private()
+    }
+
+    /// このコントローラの NSWindow（open_window の前は None）
+    pub(crate) fn window(&self) -> Option<&NSWindow> {
+        self.ivars().window.get().map(|w| &**w)
+    }
+
+    /// ウィンドウを前面に出し、`id` のタブに切り替える
+    pub(crate) fn bring_tab_to_front(&self, id: TabId) {
+        if let Some(window) = self.window() {
+            window.makeKeyAndOrderFront(None);
+        }
+        self.activate_tab(id);
+    }
+
+    /// `matches` に当てはまる Web ビューを持つタブ
+    pub(crate) fn find_tab(&self, matches: impl Fn(&WKWebView) -> bool) -> Option<TabId> {
+        self.ivars()
+            .tabs
+            .borrow()
+            .iter()
+            .find_map(|tab| matches(&tab.web_view).then_some(tab.id))
+    }
+
+    /// NSAlert をこのウィンドウのシートで出し、閉じたら押されたボタンで `on_response` を呼ぶ。
+    /// ウィンドウがなければすぐに `NSModalResponseAbort` で呼ぶ。
+    /// シートは閉じるまで sheets に入れておく
+    pub(crate) fn present_alert_sheet(
+        &self,
+        alert: &NSAlert,
+        on_response: impl Fn(NSModalResponse) + 'static,
+    ) {
+        let Some(window) = self.window() else {
+            on_response(NSModalResponseAbort);
+            return;
+        };
+        let sheet: Retained<NSWindow> = alert.window();
+        self.ivars().sheets.borrow_mut().push(sheet.clone());
+        let this = self.retain();
+        let handler = RcBlock::new(move |response: NSModalResponse| {
+            this.ivars()
+                .sheets
+                .borrow_mut()
+                .retain(|s| !std::ptr::eq(&**s, &*sheet));
+            on_response(response);
+        });
+        alert.beginSheetModalForWindow_completionHandler(window, Some(&handler));
+    }
+
+    pub(crate) fn new(mtm: MainThreadMarker, kind: WindowKind) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(Ivars {
+            kind,
+            ..Ivars::default()
+        });
         unsafe { msg_send![super(this), init] }
     }
 
@@ -1150,7 +1219,7 @@ impl WindowController {
         address_box
             .setFillColor(&NSColor::labelColor().colorWithAlphaComponent(ADDRESS_BAR_FILL_ALPHA));
         // プライベートウィンドウは、ダーク表示と紫がかったアドレスバーで見分けられるようにする
-        if ivars.private.get() {
+        if self.is_private() {
             window.setAppearance(
                 NSAppearance::appearanceNamed(unsafe { NSAppearanceNameDarkAqua }).as_deref(),
             );
@@ -1166,17 +1235,13 @@ impl WindowController {
         let content = address_box.contentView().expect("NSBox has a content view");
         content.addSubview(&address_bar);
         // 左端の鍵（接続の安全性。押すと説明と証明書を出す）
-        let security_button = unsafe {
-            NSButton::buttonWithImage_target_action(
-                &symbol_image("lock.fill", "安全な接続").expect("SF Symbol exists"),
-                Some(self),
-                Some(sel!(showSecurityInfo:)),
-                mtm,
-            )
-        };
-        security_button.setBordered(false);
-        security_button.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
-        security_button.setTranslatesAutoresizingMaskIntoConstraints(false);
+        let security_button = secondary_symbol_button(
+            mtm,
+            "lock.fill",
+            "安全な接続",
+            self,
+            sel!(showSecurityInfo:),
+        );
         security_button.setHidden(true);
         content.addSubview(&security_button);
         security_button
@@ -1188,17 +1253,13 @@ impl WindowController {
             .constraintEqualToAnchor(&content.centerYAnchor())
             .setActive(true);
         // 右端の星（ブックマーク）
-        let bookmark_button = unsafe {
-            NSButton::buttonWithImage_target_action(
-                &symbol_image("star", "ブックマークに追加").expect("SF Symbol exists"),
-                Some(self),
-                Some(sel!(toggleBookmark:)),
-                mtm,
-            )
-        };
-        bookmark_button.setBordered(false);
-        bookmark_button.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
-        bookmark_button.setTranslatesAutoresizingMaskIntoConstraints(false);
+        let bookmark_button = secondary_symbol_button(
+            mtm,
+            "star",
+            "ブックマークに追加",
+            self,
+            sel!(toggleBookmark:),
+        );
         bookmark_button.setHidden(true);
         content.addSubview(&bookmark_button);
         bookmark_button
@@ -1301,8 +1362,8 @@ impl WindowController {
         }
         let _ = ivars.container.set(container);
         // プライベートウィンドウは、ほかのウィンドウと Cookie などを共有しない設定にする
-        let configuration = if ivars.private.get() {
-            make_configuration(mtm, true)
+        let configuration = if self.is_private() {
+            make_configuration(mtm, WindowKind::Private)
         } else {
             shared_configuration(mtm)
         };
@@ -1343,7 +1404,7 @@ impl WindowController {
     pub(crate) fn saved_window(&self) -> Option<session::SavedWindow> {
         let ivars = self.ivars();
         // プライベートウィンドウは保存しない
-        if ivars.private.get() {
+        if self.is_private() {
             return None;
         }
         let tabs = ivars.tabs.borrow();

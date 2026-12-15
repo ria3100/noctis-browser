@@ -5,8 +5,9 @@
 //! AppKit の部品を作る小さな処理。
 
 use objc2::rc::Retained;
-use objc2::{MainThreadOnly, define_class};
-use objc2_app_kit::{NSImage, NSResponder, NSView};
+use objc2::runtime::{AnyObject, Sel};
+use objc2::{MainThreadMarker, MainThreadOnly, Message, define_class};
+use objc2_app_kit::{NSButton, NSColor, NSImage, NSResponder, NSView};
 use objc2_foundation::{NSObject, NSString};
 
 define_class!(
@@ -30,4 +31,40 @@ pub(crate) fn symbol_image(name: &str, description: &str) -> Option<Retained<NSI
         &NSString::from_str(name),
         Some(&NSString::from_str(description)),
     )
+}
+
+/// SF Symbols の画像だけの、枠のないボタン。押すと `target` の `action` を呼ぶ
+pub(crate) fn symbol_button(
+    mtm: MainThreadMarker,
+    symbol: &str,
+    description: &str,
+    target: &AnyObject,
+    action: Sel,
+) -> Retained<NSButton> {
+    let image = symbol_image(symbol, description)
+        .unwrap_or_else(|| panic!("SF Symbol {symbol} が見つからない"));
+    // SAFETY: target はボタンより長く生きるコントローラ（AppKit は target を弱参照で持つ）
+    let button =
+        unsafe { NSButton::buttonWithImage_target_action(&image, Some(target), Some(action), mtm) };
+    button.setBordered(false);
+    button
+}
+
+/// 自動レイアウトで置く、控えめな色の SF Symbols のボタン（サイドバーやアドレスバーの中のもの）
+pub(crate) fn secondary_symbol_button(
+    mtm: MainThreadMarker,
+    symbol: &str,
+    description: &str,
+    target: &AnyObject,
+    action: Sel,
+) -> Retained<NSButton> {
+    let button = symbol_button(mtm, symbol, description, target, action);
+    button.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
+    button.setTranslatesAutoresizingMaskIntoConstraints(false);
+    button
+}
+
+/// 2 つの参照が同じ Objective-C のオブジェクトを指しているか（型が違っても比べられる）
+pub(crate) fn is_same_object<A: Message, B: Message>(a: &A, b: &B) -> bool {
+    std::ptr::addr_eq(std::ptr::from_ref(a), std::ptr::from_ref(b))
 }

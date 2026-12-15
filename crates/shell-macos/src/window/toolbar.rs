@@ -8,8 +8,8 @@ use objc2::rc::Retained;
 use objc2::runtime::{ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadOnly, sel};
 use objc2_app_kit::{
-    NSBox, NSBoxType, NSButton, NSEventModifierFlags, NSMenu, NSMenuItem, NSMenuToolbarItem,
-    NSTextAlignment, NSTextField, NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem,
+    NSBox, NSBoxType, NSEventModifierFlags, NSMenu, NSMenuItem, NSMenuToolbarItem, NSTextAlignment,
+    NSTextField, NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem,
     NSToolbarItemVisibilityPriorityHigh, NSView,
 };
 use objc2_foundation::{NSArray, NSCopying, NSPoint, NSRect, NSSize, NSString};
@@ -217,15 +217,7 @@ impl WindowController {
         view.addSubview(&label);
 
         let symbol_button = |symbol: &str, description: &str, action: Sel, x: f64| {
-            let button = unsafe {
-                NSButton::buttonWithImage_target_action(
-                    &symbol_image(symbol, description).expect("SF Symbol exists"),
-                    Some(self),
-                    Some(action),
-                    mtm,
-                )
-            };
-            button.setBordered(false);
+            let button = crate::ui::symbol_button(mtm, symbol, description, self, action);
             button.setToolTip(Some(&NSString::from_str(description)));
             button.setFrame(NSRect::new(NSPoint::new(x, 6.0), NSSize::new(28.0, 24.0)));
             view.addSubview(&button);

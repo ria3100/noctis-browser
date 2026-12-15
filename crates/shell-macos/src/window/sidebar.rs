@@ -16,6 +16,7 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSSize, NSString};
 
+use crate::ui::secondary_symbol_button;
 use crate::ui::{FlippedView, symbol_image};
 use crate::webkit::{is_muted, is_playing_audio, tab_label};
 use crate::window::address_bar::{ADDRESS_BAR_CORNER_RADIUS, ADDRESS_BAR_FILL_ALPHA};
@@ -111,18 +112,8 @@ impl WindowController {
         sidebar.setClipsToBounds(true);
 
         // 「新しいタブ」（＋ のアイコンと文字。アイコンはタブの行のファビコンと同じ位置）
-        let new_tab_icon = unsafe {
-            NSButton::buttonWithImage_target_action(
-                &symbol_image("plus", "新しいタブ").expect("SF Symbol exists"),
-                Some(self),
-                Some(sel!(newTab:)),
-                mtm,
-            )
-        };
-        new_tab_icon.setBordered(false);
-        new_tab_icon.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
+        let new_tab_icon = secondary_symbol_button(mtm, "plus", "新しいタブ", self, sel!(newTab:));
         new_tab_icon.setToolTip(Some(&NSString::from_str("新しいタブ")));
-        new_tab_icon.setTranslatesAutoresizingMaskIntoConstraints(false);
         sidebar.addSubview(&new_tab_icon);
         let new_tab = unsafe {
             NSButton::buttonWithTitle_target_action(
@@ -250,31 +241,17 @@ impl WindowController {
         );
         title.setTranslatesAutoresizingMaskIntoConstraints(false);
 
-        let close = unsafe {
-            NSButton::buttonWithImage_target_action(
-                &symbol_image("xmark", "タブを閉じる").expect("SF Symbol exists"),
-                Some(self),
-                Some(sel!(closeTabRow:)),
-                mtm,
-            )
-        };
-        close.setBordered(false);
-        close.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
+        let close = secondary_symbol_button(mtm, "xmark", "タブを閉じる", self, sel!(closeTabRow:));
         close.setToolTip(Some(&NSString::from_str("タブを閉じる")));
-        close.setTranslatesAutoresizingMaskIntoConstraints(false);
 
-        let audio = unsafe {
-            NSButton::buttonWithImage_target_action(
-                &symbol_image("speaker.wave.2.fill", "タブの音を消す").expect("SF Symbol exists"),
-                Some(self),
-                Some(sel!(toggleTabMute:)),
-                mtm,
-            )
-        };
-        audio.setBordered(false);
-        audio.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
+        let audio = secondary_symbol_button(
+            mtm,
+            "speaker.wave.2.fill",
+            "タブの音を消す",
+            self,
+            sel!(toggleTabMute:),
+        );
         audio.setHidden(true);
-        audio.setTranslatesAutoresizingMaskIntoConstraints(false);
 
         let content = background.contentView().expect("NSBox has a content view");
         content.addSubview(&icon);

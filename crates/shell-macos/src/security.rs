@@ -10,12 +10,11 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::c_void;
 
-use block2::RcBlock;
 use objc2::encode::{Encoding, RefEncode};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Sel};
-use objc2::{DefinedClass, MainThreadOnly, Message, msg_send};
-use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSModalResponse, NSWindow};
+use objc2::{MainThreadOnly, Message, msg_send};
+use objc2_app_kit::{NSAlert, NSAlertSecondButtonReturn, NSAlertStyle};
 use objc2_foundation::{
     NSArray, NSData, NSError, NSString, NSURL, NSURLAuthenticationChallenge, NSURLCredential,
 };
@@ -280,9 +279,6 @@ impl WindowController {
                 "この Web サイトの証明書を確認できませんでした。",
             ),
         };
-        let Some(window) = self.ivars().window.get().cloned() else {
-            return;
-        };
         let alert = NSAlert::new(self.mtm());
         alert.setAlertStyle(NSAlertStyle::Informational);
         alert.setMessageText(&NSString::from_str(&title));
@@ -293,25 +289,18 @@ impl WindowController {
         if can_show_certificate {
             alert.addButtonWithTitle(&NSString::from_str("証明書を表示"));
         }
-        let sheet: Retained<NSWindow> = alert.window();
-        self.ivars().sheets.borrow_mut().push(sheet.clone());
         let this = self.retain();
         let web_view = web_view.retain();
-        let handler = RcBlock::new(move |response: NSModalResponse| {
-            this.ivars()
-                .sheets
-                .borrow_mut()
-                .retain(|s| !std::ptr::eq(&**s, &*sheet));
-            if can_show_certificate && response != NSAlertFirstButtonReturn {
+        self.present_alert_sheet(&alert, move |response| {
+            if can_show_certificate && response == NSAlertSecondButtonReturn {
                 this.show_certificate(&web_view);
             }
         });
-        alert.beginSheetModalForWindow_completionHandler(&window, Some(&handler));
     }
 
     /// 表示中のページの証明書をシートで表示する（SecurityInterface の SFCertificatePanel）
     fn show_certificate(&self, web_view: &WKWebView) {
-        let Some(window) = self.ivars().window.get() else {
+        let Some(window) = self.window() else {
             return;
         };
         let trust: *const OpaqueSecTrust = unsafe { msg_send![web_view, serverTrust] };
@@ -325,7 +314,7 @@ impl WindowController {
             let panel: Retained<AnyObject> = msg_send![class, sharedCertificatePanel];
             let _: () = msg_send![
                 &*panel,
-                beginSheetForWindow: &**window,
+                beginSheetForWindow: window,
                 modalDelegate: Option::<&AnyObject>::None,
                 didEndSelector: Option::<Sel>::None,
                 contextInfo: std::ptr::null_mut::<c_void>(),

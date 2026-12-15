@@ -14,6 +14,7 @@ mod library;
 mod menu;
 mod notifications;
 mod pdf;
+mod profile;
 mod prompts;
 mod security;
 mod session;

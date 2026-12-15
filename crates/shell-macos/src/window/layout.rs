@@ -4,16 +4,15 @@
 
 //! ウィンドウの中の配置と、サイドバー・下部ターミナルの開閉。
 
-use std::ffi::c_void;
 use std::ptr::NonNull;
 
 use block2::RcBlock;
 use objc2::Message;
-use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadOnly};
 use objc2_app_kit::NSAnimationContext;
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString, NSUserDefaults};
 
+use crate::ui::is_same_object;
 use crate::webkit::set_obscured_top_inset;
 use crate::window::WindowController;
 use crate::window::sidebar::{SIDEBAR_COMPACT_WIDTH, SIDEBAR_WIDTH};
@@ -181,10 +180,7 @@ impl WindowController {
         };
         // ターミナルに入力中だったら、表示中のページに戻す
         let focused_terminal = match (window.firstResponder(), ivars.terminal_view.get()) {
-            (Some(responder), Some(view)) => std::ptr::eq(
-                Retained::as_ptr(&responder).cast::<c_void>(),
-                Retained::as_ptr(view).cast::<c_void>(),
-            ),
+            (Some(responder), Some(view)) => is_same_object(&*responder, &**view),
             _ => false,
         };
         if focused_terminal {

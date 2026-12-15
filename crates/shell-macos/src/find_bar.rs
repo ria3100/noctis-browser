@@ -8,9 +8,8 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{MainThreadMarker, MainThreadOnly, sel};
 use objc2_app_kit::{
-    NSBox, NSBoxType, NSButton, NSColor, NSFont, NSLayoutAttribute, NSSearchField,
-    NSSearchFieldDelegate, NSStackView, NSTextField, NSTitlePosition,
-    NSUserInterfaceLayoutOrientation, NSView,
+    NSBox, NSBoxType, NSColor, NSFont, NSLayoutAttribute, NSSearchField, NSSearchFieldDelegate,
+    NSStackView, NSTextField, NSTitlePosition, NSUserInterfaceLayoutOrientation, NSView,
 };
 use objc2_foundation::{NSArray, NSEdgeInsets, NSPoint, NSRect, NSSize, NSString};
 
@@ -76,15 +75,7 @@ pub fn make(
         .setActive(true);
 
     let button = |symbol: &str, label: &str, action| {
-        let button = unsafe {
-            NSButton::buttonWithImage_target_action(
-                &crate::ui::symbol_image(symbol, label).expect("SF Symbol exists"),
-                Some(target),
-                Some(action),
-                mtm,
-            )
-        };
-        button.setBordered(false);
+        let button = crate::ui::symbol_button(mtm, symbol, label, target, action);
         button.setToolTip(Some(&NSString::from_str(label)));
         Retained::into_super(Retained::into_super(button))
     };

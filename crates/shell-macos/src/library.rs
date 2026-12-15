@@ -48,7 +48,7 @@ thread_local! {
 
 /// 保存先（None ならメモリ上）
 fn path() -> Option<PathBuf> {
-    if std::env::var_os("NOCTIS_TEMPORARY_PROFILE").is_some() {
+    if crate::profile::is_temporary() {
         return None;
     }
     let home = std::env::var_os("HOME")?;
@@ -508,7 +508,7 @@ impl LibraryWindow {
                 app.open_in_new_tab(&url);
             }
             // 開いたページを見られるようにブラウザのウィンドウを前面に出す
-            if let Some(window) = app.ivars().window.get() {
+            if let Some(window) = app.window() {
                 window.makeKeyAndOrderFront(None);
             }
         }

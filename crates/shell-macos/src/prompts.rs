@@ -8,13 +8,13 @@
 //! 2 回呼ぶと WebKit が例外を投げる）。
 
 use block2::RcBlock;
+use objc2::MainThreadOnly;
 use objc2::rc::Retained;
 use objc2::runtime::Bool;
-use objc2::{DefinedClass, MainThreadOnly, Message};
 use objc2_app_kit::{
     NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSModalResponse, NSModalResponseOK,
     NSOpenPanel, NSSecureTextField, NSStackView, NSTextField, NSUserInterfaceLayoutOrientation,
-    NSView, NSWindow,
+    NSView,
 };
 use objc2_foundation::{
     NSArray, NSPoint, NSRect, NSSize, NSString, NSURL, NSURLAuthenticationChallenge,
@@ -85,7 +85,7 @@ impl WindowController {
         parameters: &WKOpenPanelParameters,
         done: RcBlock<dyn Fn(*mut NSArray<NSURL>)>,
     ) {
-        let Some(window) = self.ivars().window.get().cloned() else {
+        let Some(window) = self.window() else {
             done.call((std::ptr::null_mut(),));
             return;
         };
@@ -272,10 +272,6 @@ impl WindowController {
         accessory: Option<&NSView>,
         on_close: impl Fn(bool) + 'static,
     ) {
-        let Some(window) = self.ivars().window.get().cloned() else {
-            on_close(false);
-            return;
-        };
         let alert = NSAlert::new(self.mtm());
         alert.setAlertStyle(NSAlertStyle::Informational);
         alert.setMessageText(&ns(title));
@@ -294,21 +290,9 @@ impl WindowController {
             alert.window().setInitialFirstResponder(Some(accessory));
         }
 
-        let sheet: Retained<NSWindow> = alert.window();
-        self.ivars().sheets.borrow_mut().push(sheet.clone());
-        let this = self.retain();
-        let handler = RcBlock::new(move |response: NSModalResponse| {
-            {
-                let delegate = &this;
-                delegate
-                    .ivars()
-                    .sheets
-                    .borrow_mut()
-                    .retain(|s| !std::ptr::eq(&**s, &*sheet));
-            }
+        self.present_alert_sheet(&alert, move |response| {
             on_close(response == NSAlertFirstButtonReturn);
         });
-        alert.beginSheetModalForWindow_completionHandler(&window, Some(&handler));
     }
 }
 

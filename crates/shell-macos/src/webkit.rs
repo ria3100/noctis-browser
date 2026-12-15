@@ -22,6 +22,7 @@ use objc2_web_kit::{
 use url::Url;
 
 use crate::security;
+use crate::window::WindowKind;
 
 thread_local! {
     /// 全ウィンドウで共有する Web ビューの設定（Cookie などの保存先を含む）
@@ -30,18 +31,21 @@ thread_local! {
 
 /// 全ウィンドウで共有する Web ビューの設定
 pub(crate) fn shared_configuration(mtm: MainThreadMarker) -> Retained<WKWebViewConfiguration> {
-    CONFIGURATION.with(|c| c.get_or_init(|| make_configuration(mtm, false)).clone())
+    CONFIGURATION.with(|c| {
+        c.get_or_init(|| make_configuration(mtm, WindowKind::Normal))
+            .clone()
+    })
 }
 
-/// Web ビューの設定。`private` なら Cookie などを保存しない（プライベートウィンドウ）
+/// Web ビューの設定。プライベートウィンドウなら Cookie などを保存しない
 pub(crate) fn make_configuration(
     mtm: MainThreadMarker,
-    private: bool,
+    kind: WindowKind,
 ) -> Retained<WKWebViewConfiguration> {
     unsafe {
         let configuration = WKWebViewConfiguration::new(mtm);
-        // NOCTIS_TEMPORARY_PROFILE=1 なら Cookie などを保存しない一時プロファイル
-        let store = if private || std::env::var_os("NOCTIS_TEMPORARY_PROFILE").is_some() {
+        // 一時プロファイルでも Cookie などを保存しない
+        let store = if kind == WindowKind::Private || crate::profile::is_temporary() {
             WKWebsiteDataStore::nonPersistentDataStore(mtm)
         } else {
             WKWebsiteDataStore::defaultDataStore(mtm)

@@ -10,6 +10,7 @@ use objc2_app_kit::{NSControl, NSTextView};
 use objc2_foundation::NSString;
 use url::Url;
 
+use crate::ui::is_same_object;
 use crate::ui::symbol_image;
 use crate::webkit::load;
 use crate::window::WindowController;
@@ -47,7 +48,7 @@ impl WindowController {
         self.ivars()
             .address_bar
             .get()
-            .is_some_and(|a| std::ptr::eq(&***a as *const NSControl, control))
+            .is_some_and(|a| is_same_object(&**a, control))
     }
 
     /// アドレスバーの入力中のキー操作。↑↓ で候補を選び、esc で候補を閉じる。処理したら true
