@@ -6,6 +6,7 @@
 
 mod cursor;
 mod display_link;
+mod keymap;
 
 use std::cell::{Cell, OnceCell, Ref, RefCell};
 use std::path::PathBuf;
@@ -16,9 +17,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use dispatch2::{DispatchObject, DispatchQueue, DispatchSource};
 use display_link::DisplayLinkClock;
+use noctis_engine::keyboard::{Code, Key, Location, Modifiers};
 use noctis_engine::{
-    Browser, BrowserConfig, BrowserEvents, CursorKind, MouseButton, PhysicalSize, Point,
-    ScrollUnit, Url, Waker,
+    Browser, BrowserConfig, BrowserEvents, CursorKind, EditAction, KeyInput, MouseButton,
+    PhysicalSize, Point, ScrollUnit, Url, Waker,
 };
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
@@ -371,6 +373,77 @@ define_class!(
             self.send_button(event, other_button(event), false);
         }
 
+        #[unsafe(method(becomeFirstResponder))]
+        fn become_first_responder(&self) -> bool {
+            with_browser(|browser| browser.set_focused(true));
+            true
+        }
+
+        #[unsafe(method(resignFirstResponder))]
+        fn resign_first_responder(&self) -> bool {
+            with_browser(|browser| browser.set_focused(false));
+            true
+        }
+
+        #[unsafe(method(keyDown:))]
+        fn key_down(&self, event: &NSEvent) {
+            self.send_key(event, true);
+        }
+
+        #[unsafe(method(keyUp:))]
+        fn key_up(&self, event: &NSEvent) {
+            self.send_key(event, false);
+        }
+
+        #[unsafe(method(flagsChanged:))]
+        fn flags_changed(&self, event: &NSEvent) {
+            if let Some((key, pressed)) = keymap::modifier_key_state(event) {
+                let key_code = event.keyCode();
+                let input = KeyInput {
+                    pressed,
+                    key,
+                    code: keymap::code(key_code),
+                    location: keymap::location(key_code),
+                    modifiers: keymap::modifiers(event.modifierFlags()),
+                    repeat: false,
+                };
+                with_browser(|browser| browser.key(input));
+            }
+        }
+
+        // 編集メニュー（レスポンダチェーン経由で呼ばれる）
+        #[unsafe(method(copy:))]
+        fn copy(&self, _sender: Option<&AnyObject>) {
+            with_browser(|browser| browser.edit(EditAction::Copy));
+        }
+
+        #[unsafe(method(cut:))]
+        fn cut(&self, _sender: Option<&AnyObject>) {
+            with_browser(|browser| browser.edit(EditAction::Cut));
+        }
+
+        #[unsafe(method(paste:))]
+        fn paste(&self, _sender: Option<&AnyObject>) {
+            with_browser(|browser| browser.edit(EditAction::Paste));
+        }
+
+        // Servo 0.6 の EditingAction は Copy / Cut / Paste のみのため、
+        // 全選択・取り消し・やり直しは対応するショートカットキーとして送る
+        #[unsafe(method(selectAll:))]
+        fn select_all(&self, _sender: Option<&AnyObject>) {
+            send_shortcut("a", Code::KeyA, Modifiers::META);
+        }
+
+        #[unsafe(method(undo:))]
+        fn undo(&self, _sender: Option<&AnyObject>) {
+            send_shortcut("z", Code::KeyZ, Modifiers::META);
+        }
+
+        #[unsafe(method(redo:))]
+        fn redo(&self, _sender: Option<&AnyObject>) {
+            send_shortcut("z", Code::KeyZ, Modifiers::META | Modifiers::SHIFT);
+        }
+
         #[unsafe(method(mouseMoved:))]
         fn mouse_moved(&self, event: &NSEvent) {
             self.send_move(event);
@@ -493,6 +566,19 @@ impl ContentView {
         }
     }
 
+    fn send_key(&self, event: &NSEvent, pressed: bool) {
+        let key_code = event.keyCode();
+        let input = KeyInput {
+            pressed,
+            key: keymap::key(event),
+            code: keymap::code(key_code),
+            location: keymap::location(key_code),
+            modifiers: keymap::modifiers(event.modifierFlags()),
+            repeat: pressed && event.isARepeat(),
+        };
+        with_browser(|browser| browser.key(input));
+    }
+
     fn send_move(&self, event: &NSEvent) {
         let point = self.device_point(event);
         with_browser(|browser| browser.mouse_move(point));
@@ -515,6 +601,22 @@ fn other_button(event: &NSEvent) -> MouseButton {
         4 => MouseButton::Forward,
         n => MouseButton::Other(n.clamp(0, u16::MAX as isize) as u16),
     }
+}
+
+/// メニュー操作を、対応するショートカットキーの押下・解放としてページへ送る。
+fn send_shortcut(character: &str, code: Code, modifiers: Modifiers) {
+    with_browser(|browser| {
+        for pressed in [true, false] {
+            browser.key(KeyInput {
+                pressed,
+                key: Key::Character(character.to_owned()),
+                code,
+                location: Location::Standard,
+                modifiers,
+                repeat: false,
+            });
+        }
+    });
 }
 
 fn app_delegate() -> Option<Retained<AppDelegate>> {

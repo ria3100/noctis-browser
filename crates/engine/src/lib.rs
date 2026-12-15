@@ -15,15 +15,40 @@ use std::sync::{Arc, Once};
 use euclid::Scale;
 use log::{info, warn};
 use servo::{
-    Cursor, DevicePoint, EventLoopWaker, InputEvent, LoadStatus, MouseButtonAction,
-    MouseButtonEvent, MouseLeftViewportEvent, MouseMoveEvent, Opts, RefreshDriver,
-    RenderingContext, Servo, ServoBuilder, WebView, WebViewBuilder, WebViewDelegate, WheelDelta,
-    WheelEvent, WheelMode, WindowRenderingContext,
+    Cursor, DevicePoint, EditingActionEvent, EventLoopWaker, InputEvent, KeyState, KeyboardEvent,
+    LoadStatus, MouseButtonAction, MouseButtonEvent, MouseLeftViewportEvent, MouseMoveEvent, Opts,
+    RefreshDriver, RenderingContext, Servo, ServoBuilder, WebView, WebViewBuilder, WebViewDelegate,
+    WheelDelta, WheelEvent, WheelMode, WindowRenderingContext,
 };
 
 pub use dpi::PhysicalSize;
 pub use raw_window_handle::{DisplayHandle, WindowHandle};
 pub use url::Url;
+
+/// キーボード入力の型。W3C UI Events に対応する keyboard-types の型をそのまま使う
+/// （Servo 固有の型ではなく、Servo の更新で変わりにくいため engine の外へ出してよいとする）。
+pub mod keyboard {
+    pub use servo::{Code, Key, Location, Modifiers, NamedKey};
+}
+
+/// キー入力 1 回分。
+#[derive(Clone, Debug)]
+pub struct KeyInput {
+    pub pressed: bool,
+    pub key: keyboard::Key,
+    pub code: keyboard::Code,
+    pub location: keyboard::Location,
+    pub modifiers: keyboard::Modifiers,
+    pub repeat: bool,
+}
+
+/// 編集メニューから送る操作。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EditAction {
+    Copy,
+    Cut,
+    Paste,
+}
 
 /// Servo が別スレッドからイベントループを起こすための口。
 /// 実装側は UI のメインスレッドで [`Browser::pump`] を呼ぶ。
@@ -348,6 +373,43 @@ impl Browser {
                 button,
                 device_point(point).into(),
             )));
+    }
+
+    pub fn key(&self, input: KeyInput) {
+        let state = if input.pressed {
+            KeyState::Down
+        } else {
+            KeyState::Up
+        };
+        self.webview
+            .notify_input_event(InputEvent::Keyboard(KeyboardEvent::new_without_event(
+                state,
+                input.key,
+                input.code,
+                input.location,
+                input.modifiers,
+                input.repeat,
+                false,
+            )));
+    }
+
+    pub fn edit(&self, action: EditAction) {
+        let action = match action {
+            EditAction::Copy => EditingActionEvent::Copy,
+            EditAction::Cut => EditingActionEvent::Cut,
+            EditAction::Paste => EditingActionEvent::Paste,
+        };
+        self.webview
+            .notify_input_event(InputEvent::EditingAction(action));
+    }
+
+    /// ページにキーボードフォーカスがあるか（アドレスバー編集中などは false）。
+    pub fn set_focused(&self, focused: bool) {
+        if focused {
+            self.webview.focus();
+        } else {
+            self.webview.blur();
+        }
     }
 
     /// マウスカーソルが描画領域の外に出た。
