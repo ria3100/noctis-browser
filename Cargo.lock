@@ -3377,7 +3377,6 @@ dependencies = [
  "dispatch2",
  "noctis-core",
  "noctis-engine",
- "noctis-storage",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",

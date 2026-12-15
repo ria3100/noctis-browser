@@ -19,10 +19,10 @@
       };
       # rust-toolchain.toml を唯一のバージョン指定元にする
       rustToolchain = pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
-      llvm = pkgs.llvmPackages_21; # Servo 0.6 LTS の要求は clang-19 以上。darwin stdenv の clang と揃える
+      llvm = pkgs.llvmPackages_23; # Servo 0.6 LTS の要求は clang-19 以上
     in
     {
-      devShells.${system}.default = pkgs.mkShell.override { stdenv = llvm.stdenv; } {
+      devShells.${system}.default = pkgs.mkShell.override { stdenv = pkgs.overrideCC pkgs.stdenv llvm.clang; } {
         packages = [
           rustToolchain
           llvm.clang
@@ -41,8 +41,10 @@
         LIBCLANG_PATH = "${llvm.libclang.lib}/lib";
 
         shellHook = ''
-          # rustup（~/.cargo/bin）より Nix の toolchain を優先する
-          export PATH="${rustToolchain}/bin:$PATH"
+          # rustup（~/.cargo/bin）や、rust-overlay が連れてくる既定の clang より
+          # このプロジェクトの toolchain を優先する
+          export PATH="${llvm.clang}/bin:${rustToolchain}/bin:$PATH"
+          export CC=clang CXX=clang++
         '';
       };
 

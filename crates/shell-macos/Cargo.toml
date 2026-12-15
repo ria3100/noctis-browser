@@ -13,7 +13,6 @@ path = "src/main.rs"
 [dependencies]
 noctis-engine.workspace = true
 noctis-core.workspace = true
-noctis-storage.workspace = true
 url.workspace = true
 raw-window-handle.workspace = true
 objc2.workspace = true
