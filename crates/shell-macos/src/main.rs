@@ -32,12 +32,14 @@ use objc2_app_kit::{
     NSControlStateValueOff, NSControlStateValueOn, NSControlTextEditingDelegate, NSEvent,
     NSEventModifierFlags, NSFocusRingType, NSImage, NSImageScaling, NSImageView, NSLayoutAttribute,
     NSLayoutConstraintOrientation, NSLineBreakMode, NSMenu, NSMenuDelegate, NSMenuItem,
-    NSMenuToolbarItem, NSResponder, NSScrollView, NSSearchFieldDelegate, NSStackView,
-    NSTextAlignment, NSTextField, NSTextFieldDelegate, NSTextView, NSTitlePosition, NSToolbar,
-    NSToolbarDelegate, NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem,
-    NSToolbarItemValidation, NSToolbarItemVisibilityPriorityHigh, NSUserInterfaceLayoutOrientation,
-    NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState,
-    NSVisualEffectView, NSWindow, NSWindowStyleMask, NSWindowTitleVisibility, NSWindowToolbarStyle,
+    NSMenuToolbarItem, NSModalResponse, NSModalResponseOK, NSPrintInfo, NSPrintJobSavingURL,
+    NSPrintSaveJob, NSPrintingPaginationMode, NSResponder, NSSavePanel, NSScrollView,
+    NSSearchFieldDelegate, NSStackView, NSTextAlignment, NSTextField, NSTextFieldDelegate,
+    NSTextView, NSTitlePosition, NSToolbar, NSToolbarDelegate, NSToolbarDisplayMode,
+    NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem, NSToolbarItemValidation,
+    NSToolbarItemVisibilityPriorityHigh, NSUserInterfaceLayoutOrientation, NSView,
+    NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
+    NSWindow, NSWindowStyleMask, NSWindowTitleVisibility, NSWindowToolbarStyle,
 };
 use objc2_foundation::{
     NSArray, NSBundle, NSCopying, NSData, NSEdgeInsets, NSError, NSKeyValueObservingOptions,
@@ -747,6 +749,42 @@ define_class!(
         fn new_tab(&self, _sender: Option<&AnyObject>) {
             self.open_blank_tab();
             self.select_address_bar();
+        }
+
+        /// 表示中のページを、用紙の大きさで区切った PDF に書き出す（印刷の代わり）
+        #[unsafe(method(exportPDF:))]
+        fn export_pdf(&self, _sender: Option<&AnyObject>) {
+            let (Some(window), Some(web_view)) =
+                (self.ivars().window.get().cloned(), self.active_web_view())
+            else {
+                return;
+            };
+            let mtm = self.mtm();
+            let panel = NSSavePanel::savePanel(mtm);
+            #[allow(deprecated)]
+            panel.setAllowedFileTypes(Some(&NSArray::from_retained_slice(&[NSString::from_str(
+                "pdf",
+            )])));
+            panel.setCanCreateDirectories(true);
+            let title = unsafe { web_view.title() }
+                .map(|t| t.to_string())
+                .filter(|t| !t.trim().is_empty())
+                .unwrap_or_else(|| "ページ".to_owned());
+            panel.setNameFieldStringValue(&NSString::from_str(&format!(
+                "{}.pdf",
+                pdf_file_stem(&title)
+            )));
+            let panel_for_handler = panel.clone();
+            let window_for_handler = window.clone();
+            let handler = RcBlock::new(move |response: NSModalResponse| {
+                if response != NSModalResponseOK {
+                    return;
+                }
+                if let Some(url) = panel_for_handler.URL() {
+                    write_pdf(&web_view, &window_for_handler, &url);
+                }
+            });
+            panel.beginSheetModalForWindow_completionHandler(&window, &handler);
         }
 
         #[unsafe(method(showHistory:))]
@@ -2998,6 +3036,60 @@ fn location_argument() -> Option<String> {
     None
 }
 
+/// ページを PDF に書き出す。印刷の仕組み（印刷用の CSS が効く）で用紙の大きさに区切る
+fn write_pdf(web_view: &WKWebView, window: &NSWindow, url: &NSURL) {
+    let info = NSPrintInfo::sharedPrintInfo();
+    // 共有の設定を変えないように複製する
+    let info: Retained<NSPrintInfo> = unsafe { msg_send![&*info, copy] };
+    info.setJobDisposition(unsafe { NSPrintSaveJob });
+    unsafe {
+        info.dictionary()
+            .setObject_forKey(url, ProtocolObject::from_ref(NSPrintJobSavingURL));
+    }
+    // 横は用紙の幅に合わせて縮め、縦は複数ページに分ける
+    info.setHorizontalPagination(NSPrintingPaginationMode::Fit);
+    info.setVerticalPagination(NSPrintingPaginationMode::Automatic);
+    info.setHorizontallyCentered(false);
+    info.setVerticallyCentered(false);
+    let operation = unsafe { web_view.printOperationWithPrintInfo(&info) };
+    operation.setShowsPrintPanel(false);
+    operation.setShowsProgressPanel(true);
+    // WKWebView の印刷用のビューは大きさが 0 のままだと何も描かれない
+    if let Some(view) = operation.view() {
+        view.setFrame(web_view.bounds());
+    }
+    unsafe {
+        operation.runOperationModalForWindow_delegate_didRunSelector_contextInfo(
+            window,
+            None,
+            None,
+            std::ptr::null_mut(),
+        );
+    }
+}
+
+/// PDF のファイル名に使えるようにしたページのタイトル
+fn pdf_file_stem(title: &str) -> String {
+    let stem: String = title
+        .chars()
+        .map(|c| {
+            if c == '/' || c == ':' || c.is_control() {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let stem = stem.trim().trim_start_matches('.');
+    // 長すぎる名前は保存できないので切り詰める
+    let stem: String = stem.chars().take(120).collect();
+    if stem.is_empty() {
+        "ページ".to_owned()
+    } else {
+        stem
+    }
+}
+
 /// ⌘ クリック・中クリックでリンクを開くとき、新しいタブを前面に出すか（⇧ も押していれば出す）。
 /// それ以外の操作なら None
 fn link_new_tab_disposition(action: &WKNavigationAction) -> Option<bool> {
@@ -3178,6 +3270,8 @@ fn build_main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     let mut file_items = vec![
         item(mtm, "新規タブ", Some(sel!(newTab:)), "t"),
         item(mtm, "タブを閉じる", Some(sel!(closeTab:)), "w"),
+        NSMenuItem::separatorItem(mtm),
+        item(mtm, "PDF として書き出す…", Some(sel!(exportPDF:)), ""),
         with_modifiers(
             item(
                 mtm,
