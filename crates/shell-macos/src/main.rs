@@ -22,15 +22,17 @@ use display_link::DisplayLinkClock;
 use noctis_engine::keyboard::{Code, Key, Location, Modifiers};
 use noctis_engine::{
     Browser, BrowserConfig, BrowserEvents, CursorKind, EditAction, ImeComposition, KeyInput,
-    MouseButton, PhysicalSize, Point, Prompt, PromptId, Rect, ScrollUnit, Url, Waker,
+    MouseButton, PhysicalSize, Point, Prompt, PromptId, Rect, ScrollUnit, TabId, Url, Waker,
 };
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSAutoresizingMaskOptions,
-    NSBackingStoreType, NSCursor, NSEvent, NSMenu, NSMenuItem, NSTextField, NSTextInputClient,
-    NSTrackingArea, NSTrackingAreaOptions, NSView, NSWindow, NSWindowDelegate, NSWindowStyleMask,
+    NSBackingStoreType, NSCursor, NSEvent, NSEventModifierFlags, NSMenu, NSMenuItem,
+    NSSegmentDistribution, NSSegmentSwitchTracking, NSSegmentedControl, NSTextField,
+    NSTextInputClient, NSTrackingArea, NSTrackingAreaOptions, NSView, NSWindow, NSWindowDelegate,
+    NSWindowStyleMask,
 };
 use objc2_foundation::{
     NSArray, NSAttributedString, NSAttributedStringKey, NSNotFound, NSNotification, NSObject,
@@ -44,6 +46,7 @@ use raw_window_handle::{
 const INITIAL_WIDTH: f64 = 1200.0;
 const INITIAL_HEIGHT: f64 = 800.0;
 const TOOLBAR_HEIGHT: f64 = 36.0;
+const TAB_BAR_HEIGHT: f64 = 28.0;
 const ADDRESS_BAR_HEIGHT: f64 = 24.0;
 const MARGIN: f64 = 8.0;
 
@@ -56,6 +59,10 @@ thread_local! {
 struct Ivars {
     window: OnceCell<Retained<NSWindow>>,
     address_bar: OnceCell<Retained<NSTextField>>,
+    tab_bar: OnceCell<Retained<NSSegmentedControl>>,
+    /// タブの表示順と、タブバー・アドレスバーに出す情報
+    tabs: RefCell<Vec<TabInfo>>,
+    active_tab: Cell<Option<TabId>>,
     content_view: OnceCell<Retained<ContentView>>,
     browser: RefCell<Option<Browser>>,
     /// ページが最後に要求したカーソル
@@ -130,6 +137,50 @@ define_class!(
                     window.makeFirstResponder(Some(view));
                 }
             }
+        }
+
+        #[unsafe(method(newTab:))]
+        fn new_tab(&self, _sender: Option<&AnyObject>) {
+            if let Some(browser) = self.browser() {
+                browser.open_tab(Url::parse("about:blank").expect("valid URL"));
+            }
+            if let Some(field) = self.ivars().address_bar.get() {
+                // SAFETY: メインスレッドから、ウィンドウに追加済みのテキストフィールドに対して呼ぶ。
+                unsafe { field.selectText(None) };
+            }
+        }
+
+        #[unsafe(method(closeTab:))]
+        fn close_tab(&self, _sender: Option<&AnyObject>) {
+            let active = self.ivars().active_tab.get();
+            if let (Some(browser), Some(tab)) = (self.browser(), active) {
+                browser.close_tab(tab);
+            }
+        }
+
+        #[unsafe(method(tabSelected:))]
+        fn tab_selected(&self, sender: &NSSegmentedControl) {
+            let index = sender.selectedSegment();
+            self.activate_tab_at(index);
+        }
+
+        /// ⌘1〜⌘9（tag が 1〜9。9 は最後のタブ）
+        #[unsafe(method(selectTabByNumber:))]
+        fn select_tab_by_number(&self, sender: &NSMenuItem) {
+            let count = self.ivars().tabs.borrow().len() as isize;
+            let number = sender.tag();
+            let index = if number == 9 { count - 1 } else { number - 1 };
+            self.activate_tab_at(index);
+        }
+
+        #[unsafe(method(selectNextTab:))]
+        fn select_next_tab(&self, _sender: Option<&AnyObject>) {
+            self.activate_relative_tab(1);
+        }
+
+        #[unsafe(method(selectPreviousTab:))]
+        fn select_previous_tab(&self, _sender: Option<&AnyObject>) {
+            self.activate_relative_tab(-1);
         }
 
         #[unsafe(method(promptMenuItemChosen:))]
@@ -221,12 +272,36 @@ impl AppDelegate {
         }
         root.addSubview(&address_bar);
 
+        // タブバー（アドレスバーの下）
+        let tab_bar = NSSegmentedControl::new(mtm);
+        tab_bar.setFrame(NSRect::new(
+            NSPoint::new(
+                MARGIN,
+                bounds.size.height - TOOLBAR_HEIGHT - TAB_BAR_HEIGHT + 2.0,
+            ),
+            NSSize::new(bounds.size.width - MARGIN * 2.0, TAB_BAR_HEIGHT - 4.0),
+        ));
+        tab_bar.setAutoresizingMask(
+            NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewMinYMargin,
+        );
+        tab_bar.setTrackingMode(NSSegmentSwitchTracking::SelectOne);
+        tab_bar.setSegmentDistribution(NSSegmentDistribution::FillEqually);
+        unsafe {
+            tab_bar.setTarget(Some(self));
+            tab_bar.setAction(Some(sel!(tabSelected:)));
+        }
+        root.addSubview(&tab_bar);
+        let _ = ivars.tab_bar.set(tab_bar);
+
         // Servo の描画先（残りの領域すべて）
         let content_view = ContentView::new(
             mtm,
             NSRect::new(
                 NSPoint::new(0.0, 0.0),
-                NSSize::new(bounds.size.width, bounds.size.height - TOOLBAR_HEIGHT),
+                NSSize::new(
+                    bounds.size.width,
+                    bounds.size.height - TOOLBAR_HEIGHT - TAB_BAR_HEIGHT,
+                ),
             ),
         );
         content_view.setAutoresizingMask(
@@ -243,10 +318,9 @@ impl AppDelegate {
             .unwrap_or_else(|| Url::parse(noctis_core::DEFAULT_HOME).expect("valid default URL"));
         address_bar.setStringValue(&NSString::from_str(initial_url.as_str()));
 
-        let events = Rc::new(UiEvents {
-            window: window.clone(),
-            address_bar: address_bar.clone(),
-        });
+        let _ = ivars.window.set(window.clone());
+        let _ = ivars.address_bar.set(address_bar.clone());
+        let events = Rc::new(UiEvents);
 
         // SAFETY: content_view はウィンドウに追加済みで、self（ひいては Browser）より長く生存する。
         let display_handle = unsafe {
@@ -273,12 +347,157 @@ impl AppDelegate {
         )
         .unwrap_or_else(|e| panic!("{e}"));
 
-        let _ = ivars.window.set(window);
-        let _ = ivars.address_bar.set(address_bar);
         let _ = ivars.content_view.set(content_view);
         *ivars.browser.borrow_mut() = Some(browser);
+        // 起動時はページにフォーカスを置く（アドレスバーにあると「入力中」扱いで URL が更新されない）
+        if let Some(view) = ivars.content_view.get() {
+            window.makeFirstResponder(Some(view));
+        }
+        self.refresh_active_tab_info(true);
 
         self.pump();
+    }
+
+    // --- タブ ---
+
+    fn activate_tab_at(&self, index: isize) {
+        let tab = usize::try_from(index)
+            .ok()
+            .and_then(|i| self.ivars().tabs.borrow().get(i).map(|t| t.id));
+        if let (Some(tab), Some(browser)) = (tab, self.browser()) {
+            browser.activate_tab(tab);
+        }
+    }
+
+    fn activate_relative_tab(&self, offset: isize) {
+        let tabs = self.ivars().tabs.borrow();
+        let count = tabs.len() as isize;
+        let current = self
+            .ivars()
+            .active_tab
+            .get()
+            .and_then(|id| tabs.iter().position(|t| t.id == id));
+        drop(tabs);
+        if let Some(current) = current
+            && count > 0
+        {
+            self.activate_tab_at((current as isize + offset).rem_euclid(count));
+        }
+    }
+
+    fn tab_opened(&self, tab: TabId) {
+        self.ivars().tabs.borrow_mut().push(TabInfo {
+            id: tab,
+            title: None,
+            url: None,
+        });
+        self.refresh_tab_bar();
+    }
+
+    fn tab_closed(&self, tab: TabId) {
+        self.ivars().tabs.borrow_mut().retain(|t| t.id != tab);
+        if self.ivars().active_tab.get() == Some(tab) {
+            self.ivars().active_tab.set(None);
+        }
+        self.refresh_tab_bar();
+        // 最後のタブを閉じたらウィンドウを閉じる（アプリも終了する）
+        if self.ivars().tabs.borrow().is_empty()
+            && let Some(window) = self.ivars().window.get()
+        {
+            window.performClose(None);
+        }
+    }
+
+    fn tab_activated(&self, tab: TabId) {
+        self.ivars().active_tab.set(Some(tab));
+        self.refresh_tab_bar();
+        // タブを切り替えたら、入力中でもアドレスバーをそのタブの URL にする
+        self.refresh_active_tab_info(true);
+    }
+
+    fn tab_url_changed(&self, tab: TabId, url: &Url) {
+        if let Some(info) = self
+            .ivars()
+            .tabs
+            .borrow_mut()
+            .iter_mut()
+            .find(|t| t.id == tab)
+        {
+            info.url = Some(url.clone());
+        }
+        if self.ivars().active_tab.get() == Some(tab) {
+            self.refresh_active_tab_info(false);
+        }
+    }
+
+    fn tab_title_changed(&self, tab: TabId, title: Option<&str>) {
+        if let Some(info) = self
+            .ivars()
+            .tabs
+            .borrow_mut()
+            .iter_mut()
+            .find(|t| t.id == tab)
+        {
+            info.title = title.filter(|t| !t.is_empty()).map(str::to_owned);
+        }
+        self.refresh_tab_bar();
+        if self.ivars().active_tab.get() == Some(tab) {
+            self.refresh_active_tab_info(false);
+        }
+    }
+
+    fn refresh_tab_bar(&self) {
+        let Some(tab_bar) = self.ivars().tab_bar.get() else {
+            return;
+        };
+        let tabs = self.ivars().tabs.borrow();
+        tab_bar.setSegmentCount(tabs.len() as isize);
+        for (i, info) in tabs.iter().enumerate() {
+            let label = info.label();
+            tab_bar.setLabel_forSegment(&NSString::from_str(&label), i as isize);
+            tab_bar.setToolTip_forSegment(Some(&NSString::from_str(&label)), i as isize);
+        }
+        if let Some(index) = self
+            .ivars()
+            .active_tab
+            .get()
+            .and_then(|id| tabs.iter().position(|t| t.id == id))
+        {
+            tab_bar.setSelectedSegment(index as isize);
+        }
+    }
+
+    /// 表示中のタブの URL とタイトルをアドレスバーとウィンドウタイトルに反映する。
+    /// `force` が false のときは、入力中のアドレスバーを上書きしない。
+    fn refresh_active_tab_info(&self, force: bool) {
+        let Some(active) = self.ivars().active_tab.get() else {
+            return;
+        };
+        let (url, title) = {
+            let tabs = self.ivars().tabs.borrow();
+            let Some(info) = tabs.iter().find(|t| t.id == active) else {
+                return;
+            };
+            (info.url.clone(), info.title.clone())
+        };
+        // ページから開かれたタブは、最初の読み込みで URL 変更が通知されないことがあるため WebView に問い合わせる
+        let url = self
+            .browser()
+            .and_then(|browser| browser.tab_url(active))
+            .or(url);
+        if let Some(window) = self.ivars().window.get() {
+            window.setTitle(&NSString::from_str(title.as_deref().unwrap_or("noctis")));
+        }
+        if let Some(address_bar) = self.ivars().address_bar.get()
+            && (force || address_bar.currentEditor().is_none())
+        {
+            let text = url
+                .as_ref()
+                .filter(|u| u.as_str() != "about:blank")
+                .map(|u| u.to_string())
+                .unwrap_or_default();
+            address_bar.setStringValue(&NSString::from_str(&text));
+        }
     }
 
     fn set_cursor(&self, kind: CursorKind) {
@@ -861,26 +1080,59 @@ fn backing_size(view: &NSView) -> PhysicalSize<u32> {
     )
 }
 
-struct UiEvents {
-    window: Retained<NSWindow>,
-    address_bar: Retained<NSTextField>,
+/// タブの表示用情報。
+struct TabInfo {
+    id: TabId,
+    title: Option<String>,
+    url: Option<Url>,
 }
 
+impl TabInfo {
+    fn label(&self) -> String {
+        if let Some(title) = &self.title {
+            return title.clone();
+        }
+        match &self.url {
+            Some(url) if url.as_str() != "about:blank" => {
+                url.host_str().unwrap_or(url.as_str()).to_owned()
+            }
+            _ => "新しいタブ".to_owned(),
+        }
+    }
+}
+
+/// engine からの通知を AppDelegate へ渡す。
+struct UiEvents;
+
 impl BrowserEvents for UiEvents {
-    fn url_changed(&self, url: &Url) {
-        // 入力中のアドレスバーは上書きしない
-        if self.address_bar.currentEditor().is_none() {
-            self.address_bar
-                .setStringValue(&NSString::from_str(url.as_str()));
+    fn url_changed(&self, tab: TabId, url: &Url) {
+        if let Some(delegate) = app_delegate() {
+            delegate.tab_url_changed(tab, url);
         }
     }
 
-    fn title_changed(&self, title: Option<&str>) {
-        let title = match title {
-            Some(t) if !t.is_empty() => t,
-            _ => "noctis",
-        };
-        self.window.setTitle(&NSString::from_str(title));
+    fn title_changed(&self, tab: TabId, title: Option<&str>) {
+        if let Some(delegate) = app_delegate() {
+            delegate.tab_title_changed(tab, title);
+        }
+    }
+
+    fn tab_opened(&self, tab: TabId) {
+        if let Some(delegate) = app_delegate() {
+            delegate.tab_opened(tab);
+        }
+    }
+
+    fn tab_closed(&self, tab: TabId) {
+        if let Some(delegate) = app_delegate() {
+            delegate.tab_closed(tab);
+        }
+    }
+
+    fn tab_activated(&self, tab: TabId) {
+        if let Some(delegate) = app_delegate() {
+            delegate.tab_activated(tab);
+        }
     }
 
     fn show_prompt(&self, id: PromptId, prompt: Prompt) {
@@ -977,6 +1229,36 @@ fn build_main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
         "noctis",
         &[item(mtm, "noctis を終了", Some(sel!(terminate:)), "q")],
     ));
+    let next_tab = item(mtm, "次のタブを表示", Some(sel!(selectNextTab:)), "]");
+    next_tab
+        .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Shift);
+    let previous_tab = item(mtm, "前のタブを表示", Some(sel!(selectPreviousTab:)), "[");
+    previous_tab
+        .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Shift);
+    let mut tab_items = vec![
+        item(mtm, "新規タブ", Some(sel!(newTab:)), "t"),
+        item(mtm, "タブを閉じる", Some(sel!(closeTab:)), "w"),
+        NSMenuItem::separatorItem(mtm),
+        next_tab,
+        previous_tab,
+        NSMenuItem::separatorItem(mtm),
+    ];
+    for number in 1..=9 {
+        let title = if number == 9 {
+            "最後のタブを表示".to_owned()
+        } else {
+            format!("{number} 番目のタブを表示")
+        };
+        let entry = item(
+            mtm,
+            &title,
+            Some(sel!(selectTabByNumber:)),
+            &number.to_string(),
+        );
+        entry.setTag(number);
+        tab_items.push(entry);
+    }
+    main.addItem(&submenu(mtm, "ファイル", &tab_items));
     main.addItem(&submenu(
         mtm,
         "編集",

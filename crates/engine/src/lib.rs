@@ -5,22 +5,23 @@
 //! Servo 呼び出しの集約層。
 //!
 //! Servo の API はリリースごとに変わるため、Servo の型はこのクレートの外へ出さない。
-//! UI 層は [`Browser`]・[`Waker`]・[`FrameClock`]・[`BrowserEvents`] と入力用の型だけを使う。
+//! UI 層は [`Browser`]・[`Waker`]・[`FrameClock`]・[`BrowserEvents`] と入力・要求用の型だけを使う。
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::sync::{Arc, Once};
 
 use euclid::Scale;
 use log::{info, warn};
 use servo::{
-    AllowOrDenyRequest, AuthenticationRequest, CompositionEvent, CompositionState, Cursor,
-    DeviceIntRect, DevicePoint, EditingActionEvent, EmbedderControl, EmbedderControlId,
-    EventLoopWaker, ImeEvent, InputEvent, KeyState, KeyboardEvent, LoadStatus, MouseButtonAction,
-    MouseButtonEvent, MouseLeftViewportEvent, MouseMoveEvent, Opts, PermissionRequest,
-    RefreshDriver, RenderingContext, Servo, ServoBuilder, WebView, WebViewBuilder, WebViewDelegate,
-    WheelDelta, WheelEvent, WheelMode, WindowRenderingContext,
+    AllowOrDenyRequest, AuthenticationRequest, CompositionEvent, CompositionState,
+    CreateNewWebViewRequest, Cursor, DeviceIntRect, DevicePoint, EditingActionEvent,
+    EmbedderControl, EmbedderControlId, EventLoopWaker, ImeEvent, InputEvent, KeyState,
+    KeyboardEvent, LoadStatus, MouseButtonAction, MouseButtonEvent, MouseLeftViewportEvent,
+    MouseMoveEvent, Opts, PermissionRequest, RefreshDriver, RenderingContext, Servo, ServoBuilder,
+    WebView, WebViewBuilder, WebViewDelegate, WheelDelta, WheelEvent, WheelMode,
+    WindowRenderingContext,
 };
 
 mod prompt;
@@ -72,9 +73,15 @@ pub trait FrameClock {
 
 /// ページ側の状態変化を UI 層へ伝える。すべてメインスレッドから呼ばれる。
 pub trait BrowserEvents {
-    fn url_changed(&self, _url: &Url) {}
-    fn title_changed(&self, _title: Option<&str>) {}
-    fn loading_changed(&self, _loading: bool) {}
+    fn url_changed(&self, _tab: TabId, _url: &Url) {}
+    fn title_changed(&self, _tab: TabId, _title: Option<&str>) {}
+    fn loading_changed(&self, _tab: TabId, _loading: bool) {}
+    /// タブが追加された（[`Browser::open_tab`] またはページからの要求）。
+    fn tab_opened(&self, _tab: TabId) {}
+    /// タブが閉じられた（[`Browser::close_tab`] またはページの window.close()）。
+    fn tab_closed(&self, _tab: TabId) {}
+    /// 表示中のタブが変わった。
+    fn tab_activated(&self, _tab: TabId) {}
     fn cursor_changed(&self, _cursor: CursorKind) {}
     /// ページからの要求を表示する。表示後、[`Browser::respond`] で応答すること。
     /// Servo の処理中に呼ばれるため、モーダルなど入れ子のランループを回す UI はここで直接開かず、
@@ -253,17 +260,23 @@ pub struct BrowserConfig {
     pub data_dir: Option<PathBuf>,
 }
 
-/// 1 つの描画先（NSView など）に 1 つの WebView を表示するブラウザ。
+/// タブの識別子。
+pub type TabId = u64;
+
+/// 1 つの描画先（NSView など）を複数のタブ（WebView）で共有するブラウザ。
+///
+/// 描画先は 1 つだけ作り、表示中のタブだけを描く（Servo は描画先ごとに描画エンジンを
+/// 持つため、タブごとに描画先を作るとメモリ消費が大きい）。
+/// 入力やナビゲーションの操作は表示中のタブに対して行う。
 pub struct Browser {
     servo: Servo,
     rendering_context: Rc<WindowRenderingContext>,
-    webview: WebView,
-    needs_paint: Rc<Cell<bool>>,
     delegate: Rc<Delegate>,
 }
 
 impl Browser {
-    /// `window_handle` が指す描画先に Servo を描画する。メインスレッドで呼ぶこと。
+    /// `window_handle` が指す描画先に Servo を描画し、`config.url` を開いたタブを 1 つ作る。
+    /// メインスレッドで呼ぶこと。
     pub fn new(
         display_handle: DisplayHandle<'_>,
         window_handle: WindowHandle<'_>,
@@ -314,28 +327,27 @@ impl Browser {
             .build();
         servo.setup_logging();
 
-        let needs_paint = Rc::new(Cell::new(false));
-        let delegate = Rc::new(Delegate {
+        let delegate = Rc::new_cyclic(|weak| Delegate {
             events,
-            needs_paint: needs_paint.clone(),
+            needs_paint: Cell::new(false),
             prompts: Default::default(),
             input_method: Cell::new(None),
+            rendering_context: rendering_context.clone(),
+            weak_self: weak.clone(),
+            tabs: RefCell::new(Vec::new()),
+            active: Cell::new(None),
+            next_tab: Cell::new(0),
+            hidpi_scale: Cell::new(hidpi_scale),
+            page_focused: Cell::new(true),
         });
 
-        let webview = WebViewBuilder::new(&servo, rendering_context.clone())
-            .url(url)
-            .hidpi_scale_factor(Scale::new(hidpi_scale))
-            .delegate(delegate.clone())
-            .build();
-        webview.focus();
-
-        Ok(Self {
+        let browser = Self {
             servo,
             rendering_context,
-            webview,
-            needs_paint,
             delegate,
-        })
+        };
+        browser.open_tab(url);
+        Ok(browser)
     }
 
     /// Servo を終了する。Cookie などの書き出しが終わるまで戻らない。
@@ -345,14 +357,12 @@ impl Browser {
         let Self {
             servo,
             rendering_context,
-            webview,
-            needs_paint: _,
             delegate,
         } = self;
-        // 応答待ちの要求を先に破棄する（Servo の既定動作で応答される）
+        // 応答待ちの要求とタブを先に破棄する（要求は Servo の既定動作で応答される）
+        delegate.tabs.borrow_mut().clear();
         drop(delegate);
         info!("shutting down servo");
-        drop(webview);
         drop(servo);
         drop(rendering_context);
         info!("servo shut down");
@@ -361,30 +371,98 @@ impl Browser {
     /// Servo のイベントを処理し、新しいフレームがあれば描画する。
     pub fn pump(&self) {
         self.servo.spin_event_loop();
-        if self.needs_paint.replace(false) {
-            self.webview.paint();
+        if self.delegate.needs_paint.replace(false)
+            && let Some(webview) = self.active()
+        {
+            webview.paint();
             self.rendering_context.present();
         }
     }
 
+    // --- タブ ---
+
+    /// 新しいタブで `url` を開き、表示中のタブにする。
+    pub fn open_tab(&self, url: Url) -> TabId {
+        let webview = WebViewBuilder::new(&self.servo, self.rendering_context.clone())
+            .url(url)
+            .hidpi_scale_factor(Scale::new(self.delegate.hidpi_scale.get()))
+            .delegate(self.delegate.clone())
+            .build();
+        let id = self.delegate.add_tab(webview);
+        self.delegate.activate(id);
+        id
+    }
+
+    /// タブを閉じる。表示中のタブだった場合は隣のタブを表示する。
+    pub fn close_tab(&self, id: TabId) {
+        self.delegate.close_tab(id);
+    }
+
+    pub fn activate_tab(&self, id: TabId) {
+        self.delegate.activate(id);
+        self.pump();
+    }
+
+    pub fn active_tab(&self) -> Option<TabId> {
+        self.delegate.active.get()
+    }
+
+    /// 開いているタブ（表示順）。
+    pub fn tabs(&self) -> Vec<TabId> {
+        self.delegate
+            .tabs
+            .borrow()
+            .iter()
+            .map(|(id, _)| *id)
+            .collect()
+    }
+
+    pub fn tab_url(&self, id: TabId) -> Option<Url> {
+        self.delegate.webview(id).and_then(|w| w.url())
+    }
+
+    pub fn tab_title(&self, id: TabId) -> Option<String> {
+        self.delegate.webview(id).and_then(|w| w.page_title())
+    }
+
+    fn active(&self) -> Option<WebView> {
+        self.delegate.active_webview()
+    }
+
+    fn send(&self, event: InputEvent) {
+        if let Some(webview) = self.active() {
+            webview.notify_input_event(event);
+        }
+    }
+
+    // --- 表示中のタブへの操作 ---
+
     pub fn load(&self, url: Url) {
-        self.webview.load(url);
+        if let Some(webview) = self.active() {
+            webview.load(url);
+        }
         self.pump();
     }
 
     pub fn reload(&self) {
-        self.webview.reload();
+        if let Some(webview) = self.active() {
+            webview.reload();
+        }
     }
 
     pub fn go_back(&self) {
-        if self.webview.can_go_back() {
-            self.webview.go_back(1);
+        if let Some(webview) = self.active()
+            && webview.can_go_back()
+        {
+            webview.go_back(1);
         }
     }
 
     pub fn go_forward(&self) {
-        if self.webview.can_go_forward() {
-            self.webview.go_forward(1);
+        if let Some(webview) = self.active()
+            && webview.can_go_forward()
+        {
+            webview.go_forward(1);
         }
     }
 
@@ -392,16 +470,18 @@ impl Browser {
         if size.width == 0 || size.height == 0 || size == self.rendering_context.size() {
             return;
         }
-        self.webview.resize(size);
-        self.needs_paint.set(true);
+        // 同じ描画先を使うすべての WebView がリサイズされる
+        if let Some(webview) = self.active() {
+            webview.resize(size);
+        }
+        self.delegate.needs_paint.set(true);
         self.pump();
     }
 
     pub fn mouse_move(&self, point: Point) {
-        self.webview
-            .notify_input_event(InputEvent::MouseMove(MouseMoveEvent::new(
-                device_point(point).into(),
-            )));
+        self.send(InputEvent::MouseMove(MouseMoveEvent::new(
+            device_point(point).into(),
+        )));
     }
 
     pub fn mouse_button(&self, point: Point, button: MouseButton, pressed: bool) {
@@ -418,12 +498,11 @@ impl Browser {
             MouseButton::Forward => servo::MouseButton::Forward,
             MouseButton::Other(n) => servo::MouseButton::Other(n),
         };
-        self.webview
-            .notify_input_event(InputEvent::MouseButton(MouseButtonEvent::new(
-                action,
-                button,
-                device_point(point).into(),
-            )));
+        self.send(InputEvent::MouseButton(MouseButtonEvent::new(
+            action,
+            button,
+            device_point(point).into(),
+        )));
     }
 
     /// [`BrowserEvents::show_prompt`] で表示した要求に応答する。
@@ -437,16 +516,15 @@ impl Browser {
         } else {
             KeyState::Up
         };
-        self.webview
-            .notify_input_event(InputEvent::Keyboard(KeyboardEvent::new_without_event(
-                state,
-                input.key,
-                input.code,
-                input.location,
-                input.modifiers,
-                input.repeat,
-                false,
-            )));
+        self.send(InputEvent::Keyboard(KeyboardEvent::new_without_event(
+            state,
+            input.key,
+            input.code,
+            input.location,
+            input.modifiers,
+            input.repeat,
+            false,
+        )));
     }
 
     pub fn ime(&self, composition: ImeComposition) {
@@ -455,17 +533,15 @@ impl Browser {
             ImeComposition::Update(text) => (CompositionState::Update, text),
             ImeComposition::End(text) => (CompositionState::End, text),
         };
-        self.webview
-            .notify_input_event(InputEvent::Ime(ImeEvent::Composition(CompositionEvent {
-                state,
-                data,
-            })));
+        self.send(InputEvent::Ime(ImeEvent::Composition(CompositionEvent {
+            state,
+            data,
+        })));
     }
 
     /// 利用者が IME の変換を取り消した。
     pub fn ime_dismissed(&self) {
-        self.webview
-            .notify_input_event(InputEvent::Ime(ImeEvent::Dismissed));
+        self.send(InputEvent::Ime(ImeEvent::Dismissed));
     }
 
     pub fn edit(&self, action: EditAction) {
@@ -474,25 +550,26 @@ impl Browser {
             EditAction::Cut => EditingActionEvent::Cut,
             EditAction::Paste => EditingActionEvent::Paste,
         };
-        self.webview
-            .notify_input_event(InputEvent::EditingAction(action));
+        self.send(InputEvent::EditingAction(action));
     }
 
     /// ページにキーボードフォーカスがあるか（アドレスバー編集中などは false）。
     pub fn set_focused(&self, focused: bool) {
-        if focused {
-            self.webview.focus();
-        } else {
-            self.webview.blur();
+        self.delegate.page_focused.set(focused);
+        if let Some(webview) = self.active() {
+            if focused {
+                webview.focus();
+            } else {
+                webview.blur();
+            }
         }
     }
 
     /// マウスカーソルが描画領域の外に出た。
     pub fn mouse_left(&self) {
-        self.webview
-            .notify_input_event(InputEvent::MouseLeftViewport(MouseLeftViewportEvent {
-                focus_moving_to_another_iframe: false,
-            }));
+        self.send(InputEvent::MouseLeftViewport(MouseLeftViewportEvent {
+            focus_moving_to_another_iframe: false,
+        }));
     }
 
     /// `dx`/`dy` は macOS の scrollingDelta と同じ向き（正の dy で上方向へスクロール）。
@@ -503,37 +580,42 @@ impl Browser {
             ScrollUnit::Pixel => (dx, dy),
             ScrollUnit::Line => (dx * LINE_HEIGHT, dy * LINE_HEIGHT),
         };
-        self.webview
-            .notify_input_event(InputEvent::Wheel(WheelEvent::new(
-                WheelDelta {
-                    x,
-                    y,
-                    z: 0.0,
-                    mode: WheelMode::DeltaPixel,
-                },
-                device_point(point).into(),
-            )));
+        self.send(InputEvent::Wheel(WheelEvent::new(
+            WheelDelta {
+                x,
+                y,
+                z: 0.0,
+                mode: WheelMode::DeltaPixel,
+            },
+            device_point(point).into(),
+        )));
     }
 
     /// ピンチ操作。`magnification` は macOS の NSEvent.magnification と同じ（0.0 で変化なし）。
     pub fn pinch_zoom(&self, point: Point, magnification: f32) {
-        self.webview
-            .adjust_pinch_zoom(1.0 + magnification, device_point(point));
+        if let Some(webview) = self.active() {
+            webview.adjust_pinch_zoom(1.0 + magnification, device_point(point));
+        }
     }
 
     /// スマートズーム（2 本指ダブルタップ）。等倍と 2 倍を切り替える。
     pub fn toggle_smart_zoom(&self, point: Point) {
-        let current = self.webview.pinch_zoom();
-        let factor = if current > 1.0 {
-            1.0 / current
-        } else {
-            SMART_ZOOM_SCALE
-        };
-        self.webview.adjust_pinch_zoom(factor, device_point(point));
+        if let Some(webview) = self.active() {
+            let current = webview.pinch_zoom();
+            let factor = if current > 1.0 {
+                1.0 / current
+            } else {
+                SMART_ZOOM_SCALE
+            };
+            webview.adjust_pinch_zoom(factor, device_point(point));
+        }
     }
 
     pub fn set_hidpi_scale(&self, scale: f32) {
-        self.webview.set_hidpi_scale_factor(Scale::new(scale));
+        self.delegate.hidpi_scale.set(scale);
+        for (_, webview) in self.delegate.tabs.borrow().iter() {
+            webview.set_hidpi_scale_factor(Scale::new(scale));
+        }
     }
 }
 
@@ -575,31 +657,161 @@ impl EventLoopWaker for WakerAdapter {
 
 struct Delegate {
     events: Rc<dyn BrowserEvents>,
-    needs_paint: Rc<Cell<bool>>,
+    needs_paint: Cell<bool>,
     prompts: prompt::Prompts,
     /// 表示中の IME 要求
     input_method: Cell<Option<EmbedderControlId>>,
+    rendering_context: Rc<WindowRenderingContext>,
+    /// 新しいタブの WebView に自分自身を delegate として渡すための参照
+    weak_self: Weak<Delegate>,
+    tabs: RefCell<Vec<(TabId, WebView)>>,
+    active: Cell<Option<TabId>>,
+    next_tab: Cell<TabId>,
+    hidpi_scale: Cell<f32>,
+    /// 描画領域にキーボードフォーカスがあるか（タブ切り替え時に新しいタブへ引き継ぐ）
+    page_focused: Cell<bool>,
+}
+
+impl Delegate {
+    fn tab_of(&self, webview: &WebView) -> Option<TabId> {
+        let id = webview.id();
+        self.tabs
+            .borrow()
+            .iter()
+            .find(|(_, w)| w.id() == id)
+            .map(|(tab, _)| *tab)
+    }
+
+    fn webview(&self, tab: TabId) -> Option<WebView> {
+        self.tabs
+            .borrow()
+            .iter()
+            .find(|(id, _)| *id == tab)
+            .map(|(_, w)| w.clone())
+    }
+
+    fn active_webview(&self) -> Option<WebView> {
+        self.active.get().and_then(|tab| self.webview(tab))
+    }
+
+    fn is_active(&self, webview: &WebView) -> bool {
+        self.active.get().is_some() && self.tab_of(webview) == self.active.get()
+    }
+
+    fn add_tab(&self, webview: WebView) -> TabId {
+        let id = self.next_tab.get() + 1;
+        self.next_tab.set(id);
+        // 作成直後は非表示にし、activate で表示する
+        webview.hide();
+        self.tabs.borrow_mut().push((id, webview));
+        self.events.tab_opened(id);
+        id
+    }
+
+    fn activate(&self, tab: TabId) {
+        if self.webview(tab).is_none() {
+            return;
+        }
+        let previous = self.active.replace(Some(tab));
+        // 借用中に Servo を呼ぶと delegate 経由で再入しうるため、先に複製する
+        let tabs: Vec<(TabId, WebView)> = self.tabs.borrow().clone();
+        for (id, webview) in &tabs {
+            if *id == tab {
+                webview.set_throttled(false);
+                webview.show();
+                if self.page_focused.get() {
+                    webview.focus();
+                }
+            } else if previous == Some(*id) || previous.is_none() {
+                webview.blur();
+                webview.hide();
+                // 非表示のタブはタイマーやアニメーションの頻度を落とす
+                webview.set_throttled(true);
+            }
+        }
+        self.needs_paint.set(true);
+        self.events.tab_activated(tab);
+    }
+
+    fn close_tab(&self, tab: TabId) {
+        let (index, removed) = {
+            let mut tabs = self.tabs.borrow_mut();
+            let Some(index) = tabs.iter().position(|(id, _)| *id == tab) else {
+                return;
+            };
+            (index, tabs.remove(index))
+        };
+        // WebView の最後の参照が破棄されると Servo 側でも閉じられる
+        drop(removed);
+        self.events.tab_closed(tab);
+
+        if self.active.get() == Some(tab) {
+            self.active.set(None);
+            let next = {
+                let tabs = self.tabs.borrow();
+                tabs.get(index)
+                    .or_else(|| tabs.get(index.wrapping_sub(1)))
+                    .map(|(id, _)| *id)
+            };
+            if let Some(next) = next {
+                self.activate(next);
+            }
+        }
+    }
 }
 
 impl WebViewDelegate for Delegate {
-    fn notify_new_frame_ready(&self, _webview: WebView) {
-        self.needs_paint.set(true);
+    fn notify_new_frame_ready(&self, webview: WebView) {
+        if self.is_active(&webview) {
+            self.needs_paint.set(true);
+        }
     }
 
-    fn notify_url_changed(&self, _webview: WebView, url: Url) {
-        self.events.url_changed(&url);
+    fn notify_url_changed(&self, webview: WebView, url: Url) {
+        if let Some(tab) = self.tab_of(&webview) {
+            self.events.url_changed(tab, &url);
+        }
     }
 
-    fn notify_page_title_changed(&self, _webview: WebView, title: Option<String>) {
-        self.events.title_changed(title.as_deref());
+    fn notify_page_title_changed(&self, webview: WebView, title: Option<String>) {
+        if let Some(tab) = self.tab_of(&webview) {
+            self.events.title_changed(tab, title.as_deref());
+        }
     }
 
-    fn notify_load_status_changed(&self, _webview: WebView, status: LoadStatus) {
-        self.events.loading_changed(status != LoadStatus::Complete);
+    fn notify_load_status_changed(&self, webview: WebView, status: LoadStatus) {
+        if let Some(tab) = self.tab_of(&webview) {
+            self.events
+                .loading_changed(tab, status != LoadStatus::Complete);
+        }
     }
 
-    fn show_embedder_control(&self, _webview: WebView, control: EmbedderControl) {
+    /// target=_blank や window.open による新しいタブの要求。新しいタブを前面に開く。
+    fn request_create_new(&self, _parent: WebView, request: CreateNewWebViewRequest) {
+        let Some(this) = self.weak_self.upgrade() else {
+            return;
+        };
+        let webview = request
+            .builder(self.rendering_context.clone())
+            .hidpi_scale_factor(Scale::new(self.hidpi_scale.get()))
+            .delegate(this)
+            .build();
+        let id = self.add_tab(webview);
+        self.activate(id);
+    }
+
+    /// window.close() などでページ側からタブが閉じられた。
+    fn notify_closed(&self, webview: WebView) {
+        if let Some(tab) = self.tab_of(&webview) {
+            self.close_tab(tab);
+        }
+    }
+
+    fn show_embedder_control(&self, webview: WebView, control: EmbedderControl) {
         if let EmbedderControl::InputMethod(input_method) = &control {
+            if !self.is_active(&webview) {
+                return;
+            }
             self.input_method.set(Some(input_method.id()));
             self.events
                 .input_method_changed(Some(Rect::from(input_method.position())));
@@ -636,8 +848,10 @@ impl WebViewDelegate for Delegate {
         self.events.show_prompt(id, prompt);
     }
 
-    fn notify_cursor_changed(&self, _webview: WebView, cursor: Cursor) {
-        self.events.cursor_changed(cursor.into());
+    fn notify_cursor_changed(&self, webview: WebView, cursor: Cursor) {
+        if self.is_active(&webview) {
+            self.events.cursor_changed(cursor.into());
+        }
     }
 
     fn notify_crashed(&self, _webview: WebView, reason: String, _backtrace: Option<String>) {
