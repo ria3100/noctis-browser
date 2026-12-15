@@ -6,13 +6,14 @@
 
 mod display_link;
 
-use std::cell::{OnceCell, RefCell};
+use std::cell::{OnceCell, Ref, RefCell};
+use std::path::PathBuf;
 use std::ptr::NonNull;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use dispatch2::DispatchQueue;
+use dispatch2::{DispatchObject, DispatchQueue, DispatchSource};
 use display_link::DisplayLinkClock;
 use noctis_engine::{
     Browser, BrowserConfig, BrowserEvents, MouseButton, PhysicalSize, Point, ScrollUnit, Url, Waker,
@@ -49,7 +50,7 @@ struct Ivars {
     window: OnceCell<Retained<NSWindow>>,
     address_bar: OnceCell<Retained<NSTextField>>,
     content_view: OnceCell<Retained<ContentView>>,
-    browser: OnceCell<Browser>,
+    browser: RefCell<Option<Browser>>,
 }
 
 define_class!(
@@ -67,6 +68,15 @@ define_class!(
             self.open_window();
         }
 
+        #[unsafe(method(applicationWillTerminate:))]
+        fn will_terminate(&self, _notification: &NSNotification) {
+            // Servo の終了処理（Cookie などの書き出し）を完了させる
+            let browser = self.ivars().browser.borrow_mut().take();
+            if let Some(browser) = browser {
+                browser.shutdown();
+            }
+        }
+
         #[unsafe(method(applicationShouldTerminateAfterLastWindowClosed:))]
         fn should_terminate_after_last_window_closed(&self, _app: &NSApplication) -> bool {
             true
@@ -81,7 +91,7 @@ define_class!(
 
         #[unsafe(method(windowDidChangeBackingProperties:))]
         fn window_did_change_backing_properties(&self, _notification: &NSNotification) {
-            if let (Some(browser), Some(window)) = (self.ivars().browser.get(), self.ivars().window.get()) {
+            if let (Some(browser), Some(window)) = (self.browser(), self.ivars().window.get()) {
                 browser.set_hidpi_scale(window.backingScaleFactor() as f32);
             }
             self.sync_size();
@@ -93,7 +103,7 @@ define_class!(
         fn address_entered(&self, sender: &NSTextField) {
             let input = sender.stringValue().to_string();
             if let (Some(url), Some(browser)) =
-                (noctis_core::resolve_location(&input), self.ivars().browser.get())
+                (noctis_core::resolve_location(&input), self.browser())
             {
                 sender.setStringValue(&NSString::from_str(url.as_str()));
                 browser.load(url);
@@ -113,21 +123,21 @@ define_class!(
 
         #[unsafe(method(goBack:))]
         fn go_back(&self, _sender: Option<&AnyObject>) {
-            if let Some(browser) = self.ivars().browser.get() {
+            if let Some(browser) = self.browser() {
                 browser.go_back();
             }
         }
 
         #[unsafe(method(goForward:))]
         fn go_forward(&self, _sender: Option<&AnyObject>) {
-            if let Some(browser) = self.ivars().browser.get() {
+            if let Some(browser) = self.browser() {
                 browser.go_forward();
             }
         }
 
         #[unsafe(method(reloadPage:))]
         fn reload_page(&self, _sender: Option<&AnyObject>) {
-            if let Some(browser) = self.ivars().browser.get() {
+            if let Some(browser) = self.browser() {
                 browser.reload();
             }
         }
@@ -234,6 +244,7 @@ impl AppDelegate {
                 frame_clock: Some(DisplayLinkClock::new(&content_view, pump_app)),
                 events,
                 url: initial_url,
+                data_dir: data_dir(),
             },
         )
         .unwrap_or_else(|e| panic!("{e}"));
@@ -241,21 +252,23 @@ impl AppDelegate {
         let _ = ivars.window.set(window);
         let _ = ivars.address_bar.set(address_bar);
         let _ = ivars.content_view.set(content_view);
-        let _ = ivars.browser.set(browser);
+        *ivars.browser.borrow_mut() = Some(browser);
 
         self.pump();
     }
 
+    fn browser(&self) -> Option<Ref<'_, Browser>> {
+        Ref::filter_map(self.ivars().browser.borrow(), Option::as_ref).ok()
+    }
+
     fn sync_size(&self) {
-        if let (Some(browser), Some(view)) =
-            (self.ivars().browser.get(), self.ivars().content_view.get())
-        {
+        if let (Some(browser), Some(view)) = (self.browser(), self.ivars().content_view.get()) {
             browser.resize(backing_size(view));
         }
     }
 
     fn pump(&self) {
-        if let Some(browser) = self.ivars().browser.get() {
+        if let Some(browser) = self.browser() {
             browser.pump();
         }
     }
@@ -394,9 +407,20 @@ fn other_button(event: &NSEvent) -> MouseButton {
 
 fn with_browser(f: impl FnOnce(&Browser)) {
     let delegate = APP_DELEGATE.with(|d| d.borrow().clone());
-    if let Some(browser) = delegate.as_ref().and_then(|d| d.ivars().browser.get()) {
-        f(browser);
+    if let Some(delegate) = delegate
+        && let Some(browser) = delegate.browser()
+    {
+        f(&browser);
     }
+}
+
+/// プロファイルの保存先。バンドル ID が決まるまでは `noctis` ディレクトリを使う。
+/// `NOCTIS_TEMPORARY_PROFILE=1` で一時プロファイル（終了時に破棄）になる。
+fn data_dir() -> Option<PathBuf> {
+    if std::env::var_os("NOCTIS_TEMPORARY_PROFILE").is_some() {
+        return None;
+    }
+    std::env::home_dir().map(|home| home.join("Library/Application Support/noctis"))
 }
 
 fn backing_size(view: &NSView) -> PhysicalSize<u32> {
@@ -521,8 +545,43 @@ fn build_main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     main
 }
 
+/// SIGTERM / SIGINT を受けたら通常のアプリ終了（applicationWillTerminate: を経由）に回す。
+/// 直接プロセスが終わると Servo の終了処理が走らず、Cookie などが保存されないため。
+fn install_termination_signal_handlers() {
+    const SIGINT: i32 = 2;
+    const SIGTERM: i32 = 15;
+    const SIG_IGN: usize = 1;
+    unsafe extern "C" {
+        fn signal(signum: i32, handler: usize) -> usize;
+    }
+
+    extern "C" fn on_signal(_context: *mut std::ffi::c_void) {
+        if let Some(mtm) = MainThreadMarker::new() {
+            NSApplication::sharedApplication(mtm).terminate(None);
+        }
+    }
+
+    for signum in [SIGINT, SIGTERM] {
+        // SAFETY: 既定の動作（即時終了）を無効にし、dispatch source で受け取る。
+        unsafe { signal(signum, SIG_IGN) };
+        let source = unsafe {
+            DispatchSource::new(
+                (&raw const dispatch2::_dispatch_source_type_signal).cast_mut(),
+                signum as usize,
+                0,
+                Some(DispatchQueue::main()),
+            )
+        };
+        source.set_event_handler_f(on_signal);
+        source.resume();
+        // アプリの生存期間中ずっと使うため解放しない
+        std::mem::forget(source);
+    }
+}
+
 fn main() {
     let mtm = MainThreadMarker::new().expect("must run on the main thread");
+    install_termination_signal_handlers();
     let app = NSApplication::sharedApplication(mtm);
     app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
     app.setMainMenu(Some(&build_main_menu(mtm)));

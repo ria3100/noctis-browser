@@ -8,15 +8,16 @@
 //! UI 層は [`Browser`]・[`Waker`]・[`FrameClock`]・[`BrowserEvents`] と入力用の型だけを使う。
 
 use std::cell::Cell;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::{Arc, Once};
 
 use euclid::Scale;
-use log::warn;
+use log::{info, warn};
 use servo::{
     DevicePoint, EventLoopWaker, InputEvent, LoadStatus, MouseButtonAction, MouseButtonEvent,
-    MouseMoveEvent, RefreshDriver, RenderingContext, Servo, ServoBuilder, WebView, WebViewBuilder,
-    WebViewDelegate, WheelDelta, WheelEvent, WheelMode, WindowRenderingContext,
+    MouseMoveEvent, Opts, RefreshDriver, RenderingContext, Servo, ServoBuilder, WebView,
+    WebViewBuilder, WebViewDelegate, WheelDelta, WheelEvent, WheelMode, WindowRenderingContext,
 };
 
 pub use dpi::PhysicalSize;
@@ -98,6 +99,8 @@ pub struct BrowserConfig {
     pub frame_clock: Option<Rc<dyn FrameClock>>,
     pub events: Rc<dyn BrowserEvents>,
     pub url: Url,
+    /// Cookie・キャッシュ・ストレージの保存先。`None` なら終了時に破棄する一時プロファイル。
+    pub data_dir: Option<PathBuf>,
 }
 
 /// 1 つの描画先（NSView など）に 1 つの WebView を表示するブラウザ。
@@ -122,8 +125,22 @@ impl Browser {
             frame_clock,
             events,
             url,
+            data_dir,
         } = config;
         install_crypto_provider();
+
+        if let Some(dir) = &data_dir
+            && let Err(e) = std::fs::create_dir_all(dir)
+        {
+            warn!("failed to create data directory {}: {e}", dir.display());
+        }
+        let opts = Opts {
+            // 既定の true だと、1 つのページのスクリプトスレッドが落ちただけでプロセスごと終了する
+            hard_fail: false,
+            temporary_storage: data_dir.is_none(),
+            config_dir: data_dir,
+            ..Default::default()
+        };
 
         let rendering_context = match frame_clock {
             Some(clock) => WindowRenderingContext::new_with_refresh_driver(
@@ -141,6 +158,7 @@ impl Browser {
             .map_err(|e| Error::RenderingContext(format!("{e:?}")))?;
 
         let servo = ServoBuilder::default()
+            .opts(opts)
             .event_loop_waker(Box::new(WakerAdapter(waker)))
             .build();
         servo.setup_logging();
@@ -164,6 +182,23 @@ impl Browser {
             webview,
             needs_paint,
         })
+    }
+
+    /// Servo を終了する。Cookie などの書き出しが終わるまで戻らない。
+    ///
+    /// 終了処理は Servo の Drop で行われるため、アプリ終了時に必ず呼ぶ（drop する）こと。
+    pub fn shutdown(self) {
+        let Self {
+            servo,
+            rendering_context,
+            webview,
+            needs_paint: _,
+        } = self;
+        info!("shutting down servo");
+        drop(webview);
+        drop(servo);
+        drop(rendering_context);
+        info!("servo shut down");
     }
 
     /// Servo のイベントを処理し、新しいフレームがあれば描画する。
