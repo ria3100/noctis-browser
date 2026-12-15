@@ -6,6 +6,13 @@
 <dict>
 	<key>CFBundleName</key>
 	<string>noctis</string>
+	<!-- ブラウザなので、Web ページの通信には App Transport Security をかけない
+	     （HTTP のサイトや、利用者が表示を選んだ証明書エラーのサイトを開くため） -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoadsInWebContent</key>
+		<true/>
+	</dict>
 	<key>NSCameraUsageDescription</key>
 	<string>Web ページがカメラを使うために必要です。</string>
 	<key>NSMicrophoneUsageDescription</key>

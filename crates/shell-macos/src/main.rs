@@ -12,6 +12,7 @@ mod find_bar;
 mod library;
 mod notifications;
 mod prompts;
+mod security;
 mod session;
 mod suggestions;
 mod terminal;
@@ -33,16 +34,16 @@ use objc2_app_kit::{
     NSApplicationTerminateReply, NSAutoresizingMaskOptions, NSBackingStoreType, NSBox, NSBoxType,
     NSButton, NSColor, NSControl, NSControlStateValueOff, NSControlStateValueOn,
     NSControlTextEditingDelegate, NSEvent, NSEventModifierFlags, NSFocusRingType, NSImage,
-    NSImageScaling, NSImageView, NSLayoutAttribute, NSLayoutConstraintOrientation, NSLineBreakMode,
-    NSMenu, NSMenuDelegate, NSMenuItem, NSMenuToolbarItem, NSModalResponse, NSModalResponseOK,
-    NSPrintInfo, NSPrintJobSavingURL, NSPrintSaveJob, NSPrintingPaginationMode, NSResponder,
-    NSSavePanel, NSScrollView, NSSearchFieldDelegate, NSStackView, NSTextAlignment, NSTextField,
-    NSTextFieldDelegate, NSTextView, NSTitlePosition, NSToolbar, NSToolbarDelegate,
-    NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem,
-    NSToolbarItemValidation, NSToolbarItemVisibilityPriorityHigh, NSUserInterfaceLayoutOrientation,
-    NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState,
-    NSVisualEffectView, NSWindow, NSWindowDelegate, NSWindowStyleMask, NSWindowTitleVisibility,
-    NSWindowToolbarStyle,
+    NSImageScaling, NSImageView, NSLayoutAttribute, NSLayoutConstraint,
+    NSLayoutConstraintOrientation, NSLineBreakMode, NSMenu, NSMenuDelegate, NSMenuItem,
+    NSMenuToolbarItem, NSModalResponse, NSModalResponseOK, NSPrintInfo, NSPrintJobSavingURL,
+    NSPrintSaveJob, NSPrintingPaginationMode, NSResponder, NSSavePanel, NSScrollView,
+    NSSearchFieldDelegate, NSStackView, NSTextAlignment, NSTextField, NSTextFieldDelegate,
+    NSTextView, NSTitlePosition, NSToolbar, NSToolbarDelegate, NSToolbarDisplayMode,
+    NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem, NSToolbarItemValidation,
+    NSToolbarItemVisibilityPriorityHigh, NSUserInterfaceLayoutOrientation, NSView,
+    NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
+    NSWindow, NSWindowDelegate, NSWindowStyleMask, NSWindowTitleVisibility, NSWindowToolbarStyle,
 };
 use objc2_foundation::{
     NSArray, NSBundle, NSCopying, NSData, NSEdgeInsets, NSError, NSKeyValueObservingOptions,
@@ -128,7 +129,14 @@ const ITEM_RELOAD: &str = "noctis.reload";
 const ITEM_MORE: &str = "noctis.more";
 
 /// KVO で監視する WKWebView のプロパティ
-const OBSERVED_KEYS: [&str; 5] = ["title", "URL", "canGoBack", "canGoForward", "loading"];
+const OBSERVED_KEYS: [&str; 6] = [
+    "title",
+    "URL",
+    "canGoBack",
+    "canGoForward",
+    "loading",
+    "hasOnlySecureContent",
+];
 
 /// ページの拡大率の段階（Safari と同じ）
 const ZOOM_LEVELS: [f64; 13] = [
@@ -277,6 +285,12 @@ struct Ivars {
     address_box: OnceCell<Retained<NSBox>>,
     /// アドレスバーの右端の星（ブックマークに追加 / 削除）
     bookmark_button: OnceCell<Retained<NSButton>>,
+    /// アドレスバーの左端の鍵と、文字欄の左端の制約（鍵なし / 鍵あり）
+    security_button: OnceCell<(
+        Retained<NSButton>,
+        Retained<NSLayoutConstraint>,
+        Retained<NSLayoutConstraint>,
+    )>,
     /// 読み込み中のエラーページ（履歴に残さないために見分ける）
     error_pages: RefCell<Vec<Retained<WKNavigation>>>,
     /// アドレスバーの入力中に出す候補（初めて使うときに作る）
@@ -581,10 +595,19 @@ define_class!(
         #[unsafe(method(webView:decidePolicyForNavigationAction:decisionHandler:))]
         fn decide_policy_for_navigation_action(
             &self,
-            _web_view: &WKWebView,
+            web_view: &WKWebView,
             navigation_action: &WKNavigationAction,
             decision_handler: &block2::DynBlock<dyn Fn(WKNavigationActionPolicy)>,
         ) {
+            // 証明書エラーのページの「それでも表示する」
+            let is_proceed = unsafe { navigation_action.request().URL() }
+                .and_then(|url| url.scheme())
+                .is_some_and(|scheme| scheme.to_string() == security::PROCEED_SCHEME);
+            if is_proceed {
+                decision_handler.call((WKNavigationActionPolicy::Cancel,));
+                security::proceed(web_view, navigation_action);
+                return;
+            }
             // ⌘ クリック・中クリックしたリンクは新しいタブで開く（⇧ も押していれば前面に出す）
             if let Some(activate) = link_new_tab_disposition(navigation_action) {
                 decision_handler.call((WKNavigationActionPolicy::Cancel,));
@@ -655,6 +678,14 @@ define_class!(
                 ),
             >,
         ) {
+            // 証明書エラーで利用者が表示を選んだサイトは、その証明書のまま接続を続ける
+            if let Some(credential) = security::server_trust_credential(challenge) {
+                completion_handler.call((
+                    objc2_foundation::NSURLSessionAuthChallengeDisposition::UseCredential,
+                    Retained::as_ptr(&credential) as *mut _,
+                ));
+                return;
+            }
             self.present_authentication(challenge, completion_handler.copy());
         }
 
@@ -881,6 +912,14 @@ define_class!(
         }
 
         /// 右クリックメニューの「リンクを新しいタブで開く」など（representedObject に URL）
+        /// アドレスバーの鍵が押された
+        #[unsafe(method(showSecurityInfo:))]
+        fn show_security_info(&self, _sender: Option<&AnyObject>) {
+            if let Some(web_view) = self.active_web_view() {
+                self.present_security_info(&web_view);
+            }
+        }
+
         #[unsafe(method(openURLInNewTab:))]
         fn open_url_in_new_tab(&self, sender: &NSMenuItem) {
             let Some(url) = sender.representedObject().and_then(|o| o.downcast::<NSURL>().ok()) else {
@@ -1341,6 +1380,28 @@ impl WindowController {
         address_box.setTranslatesAutoresizingMaskIntoConstraints(false);
         let content = address_box.contentView().expect("NSBox has a content view");
         content.addSubview(&address_bar);
+        // 左端の鍵（接続の安全性。押すと説明と証明書を出す）
+        let security_button = unsafe {
+            NSButton::buttonWithImage_target_action(
+                &symbol_image("lock.fill", "安全な接続").expect("SF Symbol exists"),
+                Some(self),
+                Some(sel!(showSecurityInfo:)),
+                mtm,
+            )
+        };
+        security_button.setBordered(false);
+        security_button.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
+        security_button.setTranslatesAutoresizingMaskIntoConstraints(false);
+        security_button.setHidden(true);
+        content.addSubview(&security_button);
+        security_button
+            .leadingAnchor()
+            .constraintEqualToAnchor_constant(&content.leadingAnchor(), BOOKMARK_BUTTON_INSET)
+            .setActive(true);
+        security_button
+            .centerYAnchor()
+            .constraintEqualToAnchor(&content.centerYAnchor())
+            .setActive(true);
         // 右端の星（ブックマーク）
         let bookmark_button = unsafe {
             NSButton::buttonWithImage_target_action(
@@ -1363,10 +1424,14 @@ impl WindowController {
             .centerYAnchor()
             .constraintEqualToAnchor(&content.centerYAnchor())
             .setActive(true);
-        address_bar
+        // 鍵を出すときと出さないときで、文字欄の左端を切り替える（refresh_security_button）
+        let leading_plain = address_bar
             .leadingAnchor()
-            .constraintEqualToAnchor_constant(&content.leadingAnchor(), ADDRESS_BAR_PADDING)
-            .setActive(true);
+            .constraintEqualToAnchor_constant(&content.leadingAnchor(), ADDRESS_BAR_PADDING);
+        leading_plain.setActive(true);
+        let leading_with_icon = address_bar
+            .leadingAnchor()
+            .constraintEqualToAnchor_constant(&security_button.trailingAnchor(), 4.0);
         address_bar
             .trailingAnchor()
             .constraintEqualToAnchor_constant(&bookmark_button.leadingAnchor(), -4.0)
@@ -1389,6 +1454,9 @@ impl WindowController {
             .setActive(true);
         let _ = ivars.address_box.set(address_box);
         let _ = ivars.bookmark_button.set(bookmark_button);
+        let _ = ivars
+            .security_button
+            .set((security_button, leading_plain, leading_with_icon));
         let _ = ivars.address_bar.set(address_bar);
 
         let toolbar = NSToolbar::initWithIdentifier(
@@ -3009,6 +3077,7 @@ impl WindowController {
             address_bar.setStringValue(&NSString::from_str(&url));
         }
         self.refresh_bookmark_button();
+        self.refresh_security_button();
     }
 
     fn show_error_page(&self, web_view: &WKWebView, error: &NSError) {
@@ -3119,6 +3188,31 @@ impl WindowController {
             .map(|t| t.to_string())
             .unwrap_or_default();
         Some((url, title))
+    }
+
+    /// アドレスバーの鍵を、表示中のページの接続の安全性に合わせる
+    fn refresh_security_button(&self) {
+        let Some((button, leading_plain, leading_with_icon)) = self.ivars().security_button.get()
+        else {
+            return;
+        };
+        let symbol = self
+            .active_web_view()
+            .and_then(|web_view| security::symbol(security::state(&web_view)));
+        match symbol {
+            Some((name, label)) => {
+                button.setImage(symbol_image(name, label).as_deref());
+                button.setToolTip(Some(&NSString::from_str(label)));
+                button.setHidden(false);
+                leading_plain.setActive(false);
+                leading_with_icon.setActive(true);
+            }
+            None => {
+                button.setHidden(true);
+                leading_with_icon.setActive(false);
+                leading_plain.setActive(true);
+            }
+        }
     }
 
     /// アドレスバーの星を、表示中のページがブックマークにあるかに合わせる
@@ -3483,6 +3577,12 @@ fn show_error_page(web_view: &WKWebView, error: &NSError) -> Option<Retained<WKN
         .userInfo()
         .objectForKey(&NSString::from_str("NSErrorFailingURLKey"))
         .and_then(|value| value.downcast::<NSURL>().ok());
+    // 証明書のエラーは、理由と「それでも表示する」を出す
+    if let Some(html) = security::certificate_error_page(web_view, error) {
+        return unsafe {
+            web_view.loadHTMLString_baseURL(&NSString::from_str(&html), failing_url.as_deref())
+        };
+    }
     let description = escape_html(&error.localizedDescription().to_string());
     let html = format!(
         "<!doctype html><meta charset=utf-8><title>ページを開けません</title>\
