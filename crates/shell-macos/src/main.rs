@@ -17,13 +17,17 @@ use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSAutoresizingMaskOptions,
-    NSBackingStoreType, NSEventModifierFlags, NSMenu, NSMenuItem, NSSegmentDistribution,
-    NSSegmentSwitchTracking, NSSegmentedControl, NSTextField, NSView, NSWindow, NSWindowStyleMask,
+    NSBackingStoreType, NSEvent, NSEventModifierFlags, NSImage, NSMenu, NSMenuItem, NSResponder,
+    NSSegmentDistribution, NSSegmentSwitchTracking, NSSegmentedControl, NSTextField,
+    NSTextFieldBezelStyle, NSToolbar, NSToolbarDelegate, NSToolbarDisplayMode,
+    NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem, NSToolbarItemValidation,
+    NSToolbarItemVisibilityPriorityHigh, NSView, NSWindow, NSWindowStyleMask,
+    NSWindowTitleVisibility, NSWindowToolbarStyle,
 };
 use objc2_foundation::{
-    NSBundle, NSError, NSKeyValueObservingOptions, NSNotification, NSNumber, NSObject,
-    NSObjectNSKeyValueCoding, NSObjectNSKeyValueObserverRegistration, NSObjectProtocol, NSPoint,
-    NSRect, NSSize, NSString, NSURL, NSURLRequest,
+    NSArray, NSBundle, NSCopying, NSError, NSKeyValueObservingOptions, NSNotification, NSNumber,
+    NSObject, NSObjectNSKeyValueCoding, NSObjectNSKeyValueObserverRegistration, NSObjectProtocol,
+    NSPoint, NSRect, NSSet, NSSize, NSString, NSURL, NSURLRequest,
 };
 use objc2_web_kit::{
     WKNavigation, WKNavigationAction, WKNavigationDelegate, WKUIDelegate, WKWebView,
@@ -33,13 +37,20 @@ use url::Url;
 
 const INITIAL_WIDTH: f64 = 1200.0;
 const INITIAL_HEIGHT: f64 = 800.0;
-const TOOLBAR_HEIGHT: f64 = 36.0;
 const TAB_BAR_HEIGHT: f64 = 28.0;
-const ADDRESS_BAR_HEIGHT: f64 = 24.0;
+const ADDRESS_BAR_MIN_WIDTH: f64 = 240.0;
+const ADDRESS_BAR_MAX_WIDTH: f64 = 640.0;
 const MARGIN: f64 = 8.0;
 
+// ツールバーの項目
+const ITEM_BACK: &str = "noctis.back";
+const ITEM_FORWARD: &str = "noctis.forward";
+const ITEM_ADDRESS: &str = "noctis.address";
+const ITEM_RELOAD: &str = "noctis.reload";
+const ITEM_NEW_TAB: &str = "noctis.newTab";
+
 /// KVO で監視する WKWebView のプロパティ
-const OBSERVED_KEYS: [&str; 2] = ["title", "URL"];
+const OBSERVED_KEYS: [&str; 5] = ["title", "URL", "canGoBack", "canGoForward", "loading"];
 
 /// ページの拡大率の段階（Safari と同じ）
 const ZOOM_LEVELS: [f64; 13] = [
@@ -61,6 +72,7 @@ struct Tab {
 struct Ivars {
     window: OnceCell<Retained<NSWindow>>,
     address_bar: OnceCell<Retained<NSTextField>>,
+    toolbar: OnceCell<Retained<NSToolbar>>,
     tab_bar: OnceCell<Retained<NSSegmentedControl>>,
     /// WKWebView を並べる領域（ツールバーとタブバーの下）
     container: OnceCell<Retained<NSView>>,
@@ -73,6 +85,29 @@ struct Ivars {
     /// 表示中のシート（ページからのダイアログ）。タブを閉じるときに応答する
     sheets: RefCell<Vec<Retained<NSWindow>>>,
 }
+
+define_class!(
+    /// ⌘ 付きのキーを、ページより先にメニューのショートカットに照合するウィンドウ。
+    ///
+    /// AppKit の既定ではキーウィンドウのビュー（WKWebView）が先に受け取るため、
+    /// ページがキーを処理済みにすると ⌘T や ⌘W が効かなくなる（Safari ではページより
+    /// ブラウザのショートカットが優先される）。
+    #[unsafe(super(NSWindow, NSResponder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "NoctisWindow"]
+    struct BrowserWindow;
+
+    impl BrowserWindow {
+        #[unsafe(method(performKeyEquivalent:))]
+        fn perform_key_equivalent(&self, event: &NSEvent) -> bool {
+            let handled_by_menu = event.modifierFlags().contains(NSEventModifierFlags::Command)
+                && NSApplication::sharedApplication(self.mtm())
+                    .mainMenu()
+                    .is_some_and(|menu| menu.performKeyEquivalent(event));
+            handled_by_menu || unsafe { msg_send![super(self), performKeyEquivalent: event] }
+        }
+    }
+);
 
 define_class!(
     #[unsafe(super(NSObject))]
@@ -92,6 +127,52 @@ define_class!(
         #[unsafe(method(applicationShouldTerminateAfterLastWindowClosed:))]
         fn should_terminate_after_last_window_closed(&self, _app: &NSApplication) -> bool {
             true
+        }
+    }
+
+    unsafe impl NSToolbarDelegate for AppDelegate {
+        #[unsafe(method_id(toolbar:itemForItemIdentifier:willBeInsertedIntoToolbar:))]
+        fn toolbar_item(
+            &self,
+            _toolbar: &NSToolbar,
+            identifier: &NSString,
+            _will_be_inserted: bool,
+        ) -> Option<Retained<NSToolbarItem>> {
+            self.make_toolbar_item(identifier)
+        }
+
+        #[unsafe(method_id(toolbarDefaultItemIdentifiers:))]
+        fn toolbar_default_items(&self, _toolbar: &NSToolbar) -> Retained<NSArray<NSString>> {
+            toolbar_identifiers()
+        }
+
+        #[unsafe(method_id(toolbarAllowedItemIdentifiers:))]
+        fn toolbar_allowed_items(&self, _toolbar: &NSToolbar) -> Retained<NSArray<NSString>> {
+            toolbar_identifiers()
+        }
+    }
+
+    unsafe impl NSToolbarItemValidation for AppDelegate {
+        /// 戻る・進むの可否と、再読み込み / 中止の切り替え
+        #[unsafe(method(validateToolbarItem:))]
+        fn validate_toolbar_item(&self, item: &NSToolbarItem) -> bool {
+            let web_view = self.active_web_view();
+            match item.itemIdentifier().to_string().as_str() {
+                ITEM_BACK => web_view.is_some_and(|w| unsafe { w.canGoBack() }),
+                ITEM_FORWARD => web_view.is_some_and(|w| unsafe { w.canGoForward() }),
+                ITEM_RELOAD => {
+                    let loading = web_view.as_ref().is_some_and(|w| unsafe { w.isLoading() });
+                    let (symbol, label) = if loading {
+                        ("xmark", "読み込みを中止")
+                    } else {
+                        ("arrow.clockwise", "再読み込み")
+                    };
+                    item.setImage(symbol_image(symbol, label).as_deref());
+                    item.setToolTip(Some(&NSString::from_str(label)));
+                    web_view.is_some()
+                }
+                _ => true,
+            }
         }
     }
 
@@ -210,6 +291,9 @@ define_class!(
                 .find(|t| std::ptr::eq(&*t.web_view as *const WKWebView as *const AnyObject, object))
                 .map(|t| t.id);
             if let Some(tab) = tab {
+                if let Some(toolbar) = self.ivars().toolbar.get() {
+                    toolbar.validateVisibleItems();
+                }
                 self.refresh_tab_bar();
                 if self.ivars().active_tab.get() == Some(tab) {
                     self.refresh_active_tab_info(false);
@@ -298,6 +382,20 @@ define_class!(
             }
         }
 
+        /// ツールバーの再読み込みボタン（読み込み中は中止）
+        #[unsafe(method(reloadOrStop:))]
+        fn reload_or_stop(&self, _sender: Option<&AnyObject>) {
+            if let Some(web_view) = self.active_web_view() {
+                unsafe {
+                    if web_view.isLoading() {
+                        web_view.stopLoading();
+                    } else {
+                        web_view.reload();
+                    }
+                }
+            }
+        }
+
         #[unsafe(method(zoomIn:))]
         fn zoom_in(&self, _sender: Option<&AnyObject>) {
             self.step_zoom(1);
@@ -338,51 +436,69 @@ impl AppDelegate {
             | NSWindowStyleMask::Closable
             | NSWindowStyleMask::Miniaturizable
             | NSWindowStyleMask::Resizable;
-        let window = unsafe {
-            NSWindow::initWithContentRect_styleMask_backing_defer(
-                NSWindow::alloc(mtm),
-                NSRect::new(
+        let window: Retained<BrowserWindow> = unsafe {
+            msg_send![
+                BrowserWindow::alloc(mtm),
+                initWithContentRect: NSRect::new(
                     NSPoint::new(0.0, 0.0),
                     NSSize::new(INITIAL_WIDTH, INITIAL_HEIGHT),
                 ),
-                style,
-                NSBackingStoreType::Buffered,
-                false,
-            )
+                styleMask: style,
+                backing: NSBackingStoreType::Buffered,
+                defer: false,
+            ]
         };
+        let window: Retained<NSWindow> = Retained::into_super(window);
         unsafe { window.setReleasedWhenClosed(false) };
         window.setTitle(&NSString::from_str("noctis"));
+        // Safari と同じく、タイトルバーとツールバーを一体にしてタイトル文字は出さない
+        // （タイトルはウィンドウメニューや Mission Control で使われる）
+        window.setTitleVisibility(NSWindowTitleVisibility::Hidden);
+        window.setToolbarStyle(NSWindowToolbarStyle::Unified);
         window.center();
 
-        let root = window.contentView().expect("window has a content view");
-        let bounds = root.bounds();
-
-        // アドレスバー（上端に固定、横方向に伸縮）
+        // アドレスバー（ツールバー中央に置く。幅はツールバーの空きに合わせて伸縮）
         let address_bar = NSTextField::textFieldWithString(&NSString::from_str(""), mtm);
-        address_bar.setFrame(NSRect::new(
-            NSPoint::new(
-                MARGIN,
-                bounds.size.height - TOOLBAR_HEIGHT + (TOOLBAR_HEIGHT - ADDRESS_BAR_HEIGHT) / 2.0,
-            ),
-            NSSize::new(bounds.size.width - MARGIN * 2.0, ADDRESS_BAR_HEIGHT),
-        ));
-        address_bar.setAutoresizingMask(
-            NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewMinYMargin,
-        );
-        address_bar.setPlaceholderString(Some(&NSString::from_str("URL を入力、または検索")));
+        address_bar.setBezelStyle(NSTextFieldBezelStyle::RoundedBezel);
+        address_bar
+            .setPlaceholderString(Some(&NSString::from_str("検索または Web サイト名を入力")));
+        address_bar.setTranslatesAutoresizingMaskIntoConstraints(false);
+        let width = address_bar.widthAnchor();
+        width
+            .constraintGreaterThanOrEqualToConstant(ADDRESS_BAR_MIN_WIDTH)
+            .setActive(true);
+        width
+            .constraintLessThanOrEqualToConstant(ADDRESS_BAR_MAX_WIDTH)
+            .setActive(true);
+        let preferred = width.constraintEqualToConstant(ADDRESS_BAR_MAX_WIDTH);
+        // 空きが足りないときは最小幅まで縮める
+        preferred.setPriority(250.0);
+        preferred.setActive(true);
         unsafe {
             address_bar.setTarget(Some(self));
             address_bar.setAction(Some(sel!(addressEntered:)));
         }
-        root.addSubview(&address_bar);
+        let _ = ivars.address_bar.set(address_bar);
 
-        // タブバー（アドレスバーの下）
+        let toolbar = NSToolbar::initWithIdentifier(
+            NSToolbar::alloc(mtm),
+            &NSString::from_str("noctis.main"),
+        );
+        toolbar.setDelegate(Some(ProtocolObject::from_ref(self)));
+        toolbar.setDisplayMode(NSToolbarDisplayMode::IconOnly);
+        toolbar.setCenteredItemIdentifiers(&NSSet::from_retained_slice(&[NSString::from_str(
+            ITEM_ADDRESS,
+        )]));
+        window.setToolbar(Some(&toolbar));
+        let _ = ivars.toolbar.set(toolbar);
+
+        let root = window.contentView().expect("window has a content view");
+        let bounds = root.bounds();
+
+        // タブバー（ツールバーの下。タブが 1 つのときは隠す）
         let tab_bar = NSSegmentedControl::new(mtm);
         tab_bar.setFrame(NSRect::new(
-            NSPoint::new(
-                MARGIN,
-                bounds.size.height - TOOLBAR_HEIGHT - TAB_BAR_HEIGHT + 2.0,
-            ),
+            NSPoint::new(MARGIN, bounds.size.height - TAB_BAR_HEIGHT + 2.0),
             NSSize::new(bounds.size.width - MARGIN * 2.0, TAB_BAR_HEIGHT - 4.0),
         ));
         tab_bar.setAutoresizingMask(
@@ -390,6 +506,7 @@ impl AppDelegate {
         );
         tab_bar.setTrackingMode(NSSegmentSwitchTracking::SelectOne);
         tab_bar.setSegmentDistribution(NSSegmentDistribution::FillEqually);
+        tab_bar.setHidden(true);
         unsafe {
             tab_bar.setTarget(Some(self));
             tab_bar.setAction(Some(sel!(tabSelected:)));
@@ -397,16 +514,7 @@ impl AppDelegate {
         root.addSubview(&tab_bar);
 
         // WKWebView を並べる領域（残りすべて）
-        let container = NSView::initWithFrame(
-            NSView::alloc(mtm),
-            NSRect::new(
-                NSPoint::new(0.0, 0.0),
-                NSSize::new(
-                    bounds.size.width,
-                    bounds.size.height - TOOLBAR_HEIGHT - TAB_BAR_HEIGHT,
-                ),
-            ),
-        );
+        let container = NSView::initWithFrame(NSView::alloc(mtm), bounds);
         container.setAutoresizingMask(
             NSAutoresizingMaskOptions::ViewWidthSizable
                 | NSAutoresizingMaskOptions::ViewHeightSizable,
@@ -414,7 +522,6 @@ impl AppDelegate {
         root.addSubview(&container);
 
         let _ = ivars.window.set(window.clone());
-        let _ = ivars.address_bar.set(address_bar);
         let _ = ivars.tab_bar.set(tab_bar);
         let _ = ivars.container.set(container);
         let configuration = make_configuration(mtm);
@@ -428,6 +535,64 @@ impl AppDelegate {
             .unwrap_or_else(|| Url::parse(noctis_core::DEFAULT_HOME).expect("valid default URL"));
         let web_view = self.add_tab(&configuration, Some(&initial_url));
         window.makeFirstResponder(Some(&web_view));
+    }
+
+    fn make_toolbar_item(&self, identifier: &NSString) -> Option<Retained<NSToolbarItem>> {
+        let item =
+            NSToolbarItem::initWithItemIdentifier(NSToolbarItem::alloc(self.mtm()), identifier);
+        let button = |symbol: &str, label: &str, action: Sel| {
+            item.setImage(symbol_image(symbol, label).as_deref());
+            item.setLabel(&NSString::from_str(label));
+            item.setToolTip(Some(&NSString::from_str(label)));
+            item.setBordered(true);
+            unsafe {
+                item.setTarget(Some(self));
+                item.setAction(Some(action));
+            }
+        };
+        match identifier.to_string().as_str() {
+            ITEM_BACK => {
+                button("chevron.left", "戻る", sel!(goBack:));
+                item.setNavigational(true);
+            }
+            ITEM_FORWARD => {
+                button("chevron.right", "進む", sel!(goForward:));
+                item.setNavigational(true);
+            }
+            ITEM_RELOAD => button("arrow.clockwise", "再読み込み", sel!(reloadOrStop:)),
+            ITEM_NEW_TAB => button("plus", "新規タブ", sel!(newTab:)),
+            ITEM_ADDRESS => {
+                let field = self.ivars().address_bar.get()?;
+                item.setView(Some(field));
+                item.setLabel(&NSString::from_str("アドレス"));
+                item.setVisibilityPriority(NSToolbarItemVisibilityPriorityHigh);
+            }
+            _ => return None,
+        }
+        Some(item)
+    }
+
+    /// タブが 2 つ以上のときだけタブバーを出し、残りを WKWebView の領域にする。
+    fn layout_content(&self) {
+        let ivars = self.ivars();
+        let (Some(window), Some(tab_bar), Some(container)) = (
+            ivars.window.get(),
+            ivars.tab_bar.get(),
+            ivars.container.get(),
+        ) else {
+            return;
+        };
+        let Some(root) = window.contentView() else {
+            return;
+        };
+        let bounds = root.bounds();
+        let show_tab_bar = ivars.tabs.borrow().len() > 1;
+        tab_bar.setHidden(!show_tab_bar);
+        let tab_bar_height = if show_tab_bar { TAB_BAR_HEIGHT } else { 0.0 };
+        container.setFrame(NSRect::new(
+            NSPoint::new(0.0, 0.0),
+            NSSize::new(bounds.size.width, bounds.size.height - tab_bar_height),
+        ));
     }
 
     fn select_address_bar(&self) {
@@ -606,6 +771,7 @@ impl AppDelegate {
         let Some(tab_bar) = self.ivars().tab_bar.get() else {
             return;
         };
+        self.layout_content();
         let tabs = self.ivars().tabs.borrow();
         tab_bar.setSegmentCount(tabs.len() as isize);
         for (i, tab) in tabs.iter().enumerate() {
@@ -665,6 +831,28 @@ impl AppDelegate {
             unsafe { web_view.setPageZoom(zoom) };
         }
     }
+}
+
+fn toolbar_identifiers() -> Retained<NSArray<NSString>> {
+    // SAFETY: AppKit が定義する定数を読むだけ。
+    let flexible_space = unsafe { NSToolbarFlexibleSpaceItemIdentifier }.copy();
+    NSArray::from_retained_slice(&[
+        NSString::from_str(ITEM_BACK),
+        NSString::from_str(ITEM_FORWARD),
+        flexible_space.clone(),
+        NSString::from_str(ITEM_ADDRESS),
+        flexible_space,
+        NSString::from_str(ITEM_RELOAD),
+        NSString::from_str(ITEM_NEW_TAB),
+    ])
+}
+
+/// SF Symbols の画像。
+fn symbol_image(name: &str, description: &str) -> Option<Retained<NSImage>> {
+    NSImage::imageWithSystemSymbolName_accessibilityDescription(
+        &NSString::from_str(name),
+        Some(&NSString::from_str(description)),
+    )
 }
 
 /// 全タブで共有する WKWebView の設定。
