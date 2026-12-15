@@ -41,7 +41,7 @@ impl WindowController {
 
     pub(crate) fn present_confirm(&self, message: &NSString, done: RcBlock<dyn Fn(Bool)>) {
         self.alert_sheet(&message.to_string(), &[OK, CANCEL], None, move |ok| {
-            done.call((Bool::new(ok),))
+            done.call((Bool::new(ok),));
         });
     }
 
@@ -53,7 +53,7 @@ impl WindowController {
     ) {
         let field = NSTextField::textFieldWithString(
             default_text
-                .map(|t| t.to_string())
+                .map(std::string::ToString::to_string)
                 .as_deref()
                 .map(ns)
                 .as_deref()
@@ -104,7 +104,7 @@ impl WindowController {
                 done.call((std::ptr::null_mut(),));
             }
         });
-        panel.beginSheetModalForWindow_completionHandler(&window, &handler);
+        panel.beginSheetModalForWindow_completionHandler(window, &handler);
     }
 
     /// ベーシック認証などのログイン。ユーザー名とパスワードを尋ね、キャンセルされたら
@@ -302,7 +302,7 @@ pub(crate) fn forwarding_target<T: objc2::Message>(
     object: &T,
     probe: objc2::runtime::Sel,
 ) -> Retained<T> {
-    let any: &objc2::runtime::AnyObject = unsafe { &*(object as *const T).cast() };
+    let any: &objc2::runtime::AnyObject = unsafe { &*std::ptr::from_ref::<T>(object).cast() };
     if any.class().responds_to(probe) {
         return object.retain();
     }

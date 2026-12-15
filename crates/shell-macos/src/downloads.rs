@@ -16,14 +16,14 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSBackingStoreType, NSButton, NSColor, NSFont, NSImageView, NSLayoutAttribute, NSLineBreakMode,
+    NSButton, NSColor, NSFont, NSImageView, NSLayoutAttribute, NSLineBreakMode,
     NSProgressIndicator, NSProgressIndicatorStyle, NSScrollView, NSStackView, NSTextField,
     NSUserInterfaceLayoutOrientation, NSView, NSWindow, NSWindowStyleMask, NSWorkspace,
 };
 use objc2_foundation::{
     NSArray, NSByteCountFormatter, NSByteCountFormatterCountStyle, NSData,
-    NSDistributedNotificationCenter, NSError, NSObject, NSObjectProtocol, NSPoint, NSProgress,
-    NSRect, NSSize, NSString, NSTimer, NSURL, NSURLResponse,
+    NSDistributedNotificationCenter, NSError, NSObject, NSObjectProtocol, NSProgress, NSSize,
+    NSString, NSTimer, NSURL, NSURLResponse,
 };
 use objc2_web_kit::{WKDownload, WKDownloadDelegate};
 
@@ -107,7 +107,7 @@ define_class!(
                 item.state = State::Running;
             });
             self.refresh_all();
-            completion_handler.call((Retained::as_ptr(&url) as *mut NSURL,));
+            completion_handler.call((Retained::as_ptr(&url).cast_mut(),));
         }
 
         #[unsafe(method(downloadDidFinish:))]
@@ -160,7 +160,9 @@ define_class!(
         /// 行のボタン（実行中は中止、完了後は Finder で表示）。tag が項目の ID
         #[unsafe(method(rowButtonPressed:))]
         fn row_button_pressed(&self, sender: &NSButton) {
-            let id = sender.tag() as u64;
+            let Ok(id) = u64::try_from(sender.tag()) else {
+                return;
+            };
             let (download, state, destination) = {
                 let items = self.ivars().items.borrow();
                 let Some(item) = items.iter().find(|i| i.id == id) else {
@@ -236,7 +238,7 @@ impl DownloadManager {
             state: State::Starting,
             row,
         };
-        self.refresh_row(&item);
+        Self::refresh_row(&item);
         self.ivars().items.borrow_mut().push(item);
         self.ensure_timer();
         self.show_window();
@@ -252,7 +254,7 @@ impl DownloadManager {
         let mut items = self.ivars().items.borrow_mut();
         let item = items
             .iter_mut()
-            .find(|i| std::ptr::eq(&*i.download, download))?;
+            .find(|i| std::ptr::eq(&raw const *i.download, download))?;
         Some(f(item))
     }
 
@@ -288,16 +290,18 @@ impl DownloadManager {
             .iter()
             .filter_map(|i| i.destination.clone())
             .collect();
-        (1..)
-            .map(|n| {
-                if n == 1 {
-                    dir.join(&name)
-                } else {
-                    dir.join(format!("{stem} {n}{extension}"))
-                }
-            })
-            .find(|path| !path.exists() && !reserved.contains(path))
-            .expect("unbounded")
+        // 1 番目は元の名前、2 番目からは「名前 2.拡張子」のように番号を付ける
+        for n in 1.. {
+            let path = if n == 1 {
+                dir.join(&name)
+            } else {
+                dir.join(format!("{stem} {n}{extension}"))
+            };
+            if !path.exists() && !reserved.contains(&path) {
+                return path;
+            }
+        }
+        unreachable!("使われていない名前はいずれ必ず見つかる")
     }
 
     /// 実行中のダウンロードがある間だけ、進み具合の表示を定期的に更新する
@@ -319,7 +323,7 @@ impl DownloadManager {
         let running = {
             let items = self.ivars().items.borrow();
             for item in items.iter() {
-                self.refresh_row(item);
+                Self::refresh_row(item);
             }
             items
                 .iter()
@@ -330,7 +334,7 @@ impl DownloadManager {
         }
     }
 
-    fn refresh_row(&self, item: &Item) {
+    fn refresh_row(item: &Item) {
         let row = &item.row;
         row.name.setStringValue(&NSString::from_str(&item.name));
         let progress: Retained<NSProgress> = unsafe { msg_send![&*item.download, progress] };
@@ -373,18 +377,17 @@ impl DownloadManager {
                 .setToolTip(Some(&NSString::from_str(button_label)));
         }
         let workspace = NSWorkspace::sharedWorkspace();
-        let icon = match (&item.destination, item.state) {
-            (Some(path), State::Finished) => {
-                workspace.iconForFile(&NSString::from_str(&path.to_string_lossy()))
-            }
-            _ => {
-                let extension = Path::new(&item.name)
-                    .extension()
-                    .map(|e| e.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                #[allow(deprecated)]
-                workspace.iconForFileType(&NSString::from_str(&extension))
-            }
+        let icon = if let (Some(path), State::Finished) = (&item.destination, item.state) {
+            workspace.iconForFile(&NSString::from_str(&path.to_string_lossy()))
+        } else {
+            let extension = Path::new(&item.name)
+                .extension()
+                .map_or_default(|e| e.to_string_lossy().into_owned());
+            #[expect(
+                deprecated,
+                reason = "置き換えの iconForContentType は UTType が必要になるため"
+            )]
+            workspace.iconForFileType(&NSString::from_str(&extension))
         };
         row.icon.setImage(Some(&icon));
     }
@@ -442,7 +445,7 @@ impl DownloadManager {
 
         let button = NSButton::new(mtm);
         button.setBordered(false);
-        button.setTag(id as isize);
+        button.setTag(isize::try_from(id).expect("ダウンロードの ID は isize に収まる"));
         unsafe {
             button.setTarget(Some(self));
             button.setAction(Some(sel!(rowButtonPressed:)));
@@ -479,22 +482,12 @@ impl DownloadManager {
 
     fn make_window(&self) -> Retained<NSWindow> {
         let mtm = self.mtm();
-        let window = unsafe {
-            NSWindow::initWithContentRect_styleMask_backing_defer(
-                NSWindow::alloc(mtm),
-                NSRect::new(
-                    NSPoint::new(0.0, 0.0),
-                    NSSize::new(WINDOW_WIDTH, WINDOW_HEIGHT),
-                ),
-                NSWindowStyleMask::Titled
-                    | NSWindowStyleMask::Closable
-                    | NSWindowStyleMask::Resizable,
-                NSBackingStoreType::Buffered,
-                false,
-            )
-        };
-        unsafe { window.setReleasedWhenClosed(false) };
-        window.setTitle(&NSString::from_str("ダウンロード"));
+        let window = crate::ui::make_panel_window(
+            mtm,
+            NSSize::new(WINDOW_WIDTH, WINDOW_HEIGHT),
+            NSWindowStyleMask::Titled | NSWindowStyleMask::Closable | NSWindowStyleMask::Resizable,
+            "ダウンロード",
+        );
         window.setFrameAutosaveName(&NSString::from_str("noctis.downloads"));
         window.center();
 
@@ -505,7 +498,7 @@ impl DownloadManager {
         list.setTranslatesAutoresizingMaskIntoConstraints(false);
         // 既にある項目（ウィンドウを閉じていた間に始まったもの）を新しい順に並べる
         for (index, item) in self.ivars().items.borrow().iter().rev().enumerate() {
-            attach_row(&list, &item.row, index as isize);
+            attach_row(&list, &item.row, index.cast_signed());
         }
 
         let document: Retained<crate::ui::FlippedView> =
@@ -600,8 +593,7 @@ fn attach_row(list: &NSStackView, row: &Row, index: isize) {
 
 fn file_name(path: &Path) -> String {
     path.file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default()
+        .map_or_default(|n| n.to_string_lossy().into_owned())
 }
 
 fn byte_count(bytes: i64) -> String {

@@ -32,6 +32,14 @@ pub(crate) const SIDEBAR_ANIMATION_DURATION: f64 = 0.25;
 /// 下部ターミナルの高さ（NSUserDefaults のキー）
 pub(crate) const DEFAULTS_TERMINAL_HEIGHT: &str = "TerminalHeight";
 
+/// ターミナルの高さを、最小の高さとページに残す高さの間に収める（`available` はツールバーの下の高さ）。
+/// ウィンドウが低すぎて両方を満たせないときは最小の高さにする（clamp は下限が上限を超えると panic する）
+fn clamped_terminal_height(height: f64, available: f64) -> f64 {
+    height
+        .min(available - TERMINAL_MIN_PAGE_HEIGHT)
+        .max(TERMINAL_MIN_HEIGHT)
+}
+
 impl WindowController {
     /// サイドバーとページの領域を、ツールバーの高さとサイドバーの表示状態に合わせて配置する。
     pub(crate) fn layout_content(&self) {
@@ -68,7 +76,7 @@ impl WindowController {
         }
         // 開いているときの高さ。閉じているときは枠の高さを 0 にする（開閉はこの高さのアニメーション）
         let full_terminal_height =
-            self.clamped_terminal_height(ivars.terminal_height.get(), bounds.size.height - top);
+            clamped_terminal_height(ivars.terminal_height.get(), bounds.size.height - top);
         let terminal_height = if ivars.terminal_visible.get() {
             full_terminal_height
         } else {
@@ -112,13 +120,6 @@ impl WindowController {
         for tab in ivars.tabs.borrow().iter() {
             set_obscured_top_inset(&tab.web_view, top);
         }
-    }
-
-    /// ターミナルの高さを、最小の高さとページに残す高さの間に収める（`available` はツールバーの下の高さ）
-    pub(crate) fn clamped_terminal_height(&self, height: f64, available: f64) -> f64 {
-        height
-            .min(available - TERMINAL_MIN_PAGE_HEIGHT)
-            .max(TERMINAL_MIN_HEIGHT)
     }
 
     /// 下部ターミナルを開く（初めてなら作り、シェルが終了していれば起動し直す）。
@@ -222,7 +223,7 @@ impl WindowController {
         let root = window.contentView()?;
         let bounds = root.bounds();
         let top = (bounds.size.height - window.contentLayoutRect().size.height).max(0.0);
-        let height = self.clamped_terminal_height(bottom_to_top, bounds.size.height - top);
+        let height = clamped_terminal_height(bottom_to_top, bounds.size.height - top);
         ivars.terminal_height.set(height);
         self.layout_content();
         Some(height)

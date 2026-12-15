@@ -80,8 +80,7 @@ pub(crate) fn safari_version() -> String {
             bundle.objectForInfoDictionaryKey(&NSString::from_str("CFBundleShortVersionString"))
         })
         .and_then(|value| value.downcast::<NSString>().ok())
-        .map(|v| v.to_string())
-        .unwrap_or_else(|| "18.0".to_owned())
+        .map_or_else(|| "18.0".to_owned(), |v| v.to_string())
 }
 
 pub(crate) fn load(web_view: &WKWebView, url: &Url) {
@@ -100,8 +99,7 @@ pub(crate) fn tab_label(web_view: &WKWebView) -> String {
     }
     unsafe { web_view.URL() }
         .and_then(|u| u.host())
-        .map(|h| h.to_string())
-        .unwrap_or_else(|| "新しいタブ".to_owned())
+        .map_or_else(|| "新しいタブ".to_owned(), |h| h.to_string())
 }
 
 /// `_WKMediaMutedState` の、音を消している状態

@@ -4,6 +4,7 @@
 
 //! タブの追加・切り替え・閉じる・開き直す。
 
+use noctis_core::tabs::{self, Neighbor};
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2::{DefinedClass, MainThreadOnly};
@@ -14,6 +15,7 @@ use objc2_foundation::{
 use objc2_web_kit::{WKWebView, WKWebViewConfiguration};
 use url::Url;
 
+use crate::app::save_all_sessions;
 use crate::webkit::{load, set_obscured_top_inset, show_error_page};
 use crate::window::{OBSERVED_KEYS, Tab, TabId, WindowController};
 use crate::{notifications, session};
@@ -50,16 +52,13 @@ pub(crate) fn snapshot_tab(tab: &Tab) -> Option<session::SavedTab> {
     }
     let url = unsafe { tab.web_view.URL() }
         .and_then(|u| u.absoluteString())
-        .map(|u| u.to_string())
-        .unwrap_or_default();
+        .map_or_default(|u| u.to_string());
     if url.is_empty() || url == "about:blank" {
         return None;
     }
     Some(session::SavedTab {
         url,
-        title: unsafe { tab.web_view.title() }
-            .map(|t| t.to_string())
-            .unwrap_or_default(),
+        title: unsafe { tab.web_view.title() }.map_or_default(|t| t.to_string()),
         state: unsafe { tab.web_view.interactionState() }.and_then(|s| s.downcast::<NSData>().ok()),
     })
 }
@@ -148,7 +147,7 @@ impl WindowController {
             Activation::Foreground => self.activate_tab(id),
             Activation::Background => {
                 self.refresh_tab_list();
-                self.save_session();
+                save_all_sessions();
             }
         }
         web_view
@@ -202,7 +201,7 @@ impl WindowController {
             set_obscured_top_inset(&web_view, top);
         }
 
-        let id = self.ivars().next_tab_id.get() + 1;
+        let id = self.ivars().next_tab_id.get().next();
         self.ivars().next_tab_id.set(id);
         self.ivars().tabs.borrow_mut().push(Tab {
             id,
@@ -251,7 +250,7 @@ impl WindowController {
             }
         }
         self.refresh_tab_list();
-        self.save_session();
+        save_all_sessions();
 
         // 最後のタブを閉じたらウィンドウを閉じる（アプリも終了する）
         if self.ivars().tabs.borrow().is_empty()
@@ -301,32 +300,35 @@ impl WindowController {
         self.refresh_tab_list();
         // タブを切り替えたら、入力中でもアドレスバーをそのタブの URL にする
         self.refresh_active_tab_info(AddressText::Replace);
-        self.save_session();
+        save_all_sessions();
     }
 
-    pub(crate) fn activate_tab_at(&self, index: isize) {
-        let id = usize::try_from(index)
-            .ok()
-            .and_then(|i| self.ivars().tabs.borrow().get(i).map(|t| t.id));
+    pub(crate) fn activate_tab_at(&self, index: usize) {
+        let id = self.ivars().tabs.borrow().get(index).map(|t| t.id);
         if let Some(id) = id {
             self.activate_tab(id);
         }
     }
 
-    pub(crate) fn activate_relative_tab(&self, offset: isize) {
-        let (current, count) = {
+    /// ⌘1〜⌘9 の番号のタブに切り替える（⌘9 は最後のタブ）
+    pub(crate) fn activate_tab_number(&self, number: usize) {
+        let count = self.ivars().tabs.borrow().len();
+        if let Some(index) = tabs::index_for_number(number, count) {
+            self.activate_tab_at(index);
+        }
+    }
+
+    pub(crate) fn activate_neighbor_tab(&self, neighbor: Neighbor) {
+        let index = {
             let tabs = self.ivars().tabs.borrow();
-            let current = self
-                .ivars()
+            self.ivars()
                 .active_tab
                 .get()
-                .and_then(|id| tabs.iter().position(|t| t.id == id));
-            (current, tabs.len() as isize)
+                .and_then(|id| tabs.iter().position(|t| t.id == id))
+                .and_then(|current| tabs::neighbor_index(current, tabs.len(), neighbor))
         };
-        if let Some(current) = current
-            && count > 0
-        {
-            self.activate_tab_at((current as isize + offset).rem_euclid(count));
+        if let Some(index) = index {
+            self.activate_tab_at(index);
         }
     }
 
@@ -335,7 +337,7 @@ impl WindowController {
             .tabs
             .borrow()
             .iter()
-            .find(|t| std::ptr::eq(&*t.web_view, web_view))
+            .find(|t| std::ptr::eq(&raw const *t.web_view, web_view))
             .map(|t| t.id)
     }
 
@@ -390,9 +392,7 @@ impl WindowController {
     pub(crate) fn current_page(&self) -> Option<(String, String)> {
         let web_view = self.active_web_view()?;
         let url = unsafe { web_view.URL() }?.absoluteString()?.to_string();
-        let title = unsafe { web_view.title() }
-            .map(|t| t.to_string())
-            .unwrap_or_default();
+        let title = unsafe { web_view.title() }.map_or_default(|t| t.to_string());
         Some((url, title))
     }
 }

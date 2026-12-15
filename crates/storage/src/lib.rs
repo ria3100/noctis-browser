@@ -127,15 +127,17 @@ impl Storage {
              WHERE ?1 = '' OR url LIKE ?2 ESCAPE '\\' OR title LIKE ?2 ESCAPE '\\'
              ORDER BY last_visit DESC LIMIT ?3",
         )?;
-        let rows =
-            statement.query_map(params![query, like_pattern(query), limit as i64], |row| {
+        let rows = statement.query_map(
+            params![query, like_pattern(query), sql_limit(limit)],
+            |row| {
                 Ok(HistoryEntry {
                     url: row.get(0)?,
                     title: row.get(1)?,
                     last_visit: row.get(2)?,
                     visit_count: row.get(3)?,
                 })
-            })?;
+            },
+        )?;
         rows.collect()
     }
 
@@ -234,7 +236,7 @@ impl Storage {
                 format!("https://{prefix}%"),
                 format!("http://www.{prefix}%"),
                 format!("https://www.{prefix}%"),
-                limit as i64
+                sql_limit(limit)
             ],
             |row| {
                 Ok(Suggestion {
@@ -263,6 +265,11 @@ fn escape_like(text: &str) -> String {
 /// `text` を含むものに一致する LIKE のパターン
 fn like_pattern(text: &str) -> String {
     format!("%{}%", escape_like(text))
+}
+
+/// 件数の上限を SQLite の整数にする（収まらないほど大きければ上限なしと同じ）
+fn sql_limit(limit: usize) -> i64 {
+    i64::try_from(limit).unwrap_or(i64::MAX)
 }
 
 #[cfg(test)]
@@ -311,10 +318,10 @@ mod tests {
         s.clear_history(Some(15)).unwrap();
         assert_eq!(s.history("", 10).unwrap().len(), 1);
         s.delete_history("https://a.example/").unwrap();
-        assert!(s.history("", 10).unwrap().is_empty());
+        assert_eq!(s.history("", 10).unwrap(), [] as [HistoryEntry; 0]);
         s.record_visit("https://c.example/", "", 30).unwrap();
         s.clear_history(None).unwrap();
-        assert!(s.history("", 10).unwrap().is_empty());
+        assert_eq!(s.history("", 10).unwrap(), [] as [HistoryEntry; 0]);
     }
 
     #[test]
@@ -358,7 +365,7 @@ mod tests {
                 "https://example.com/rust",
             ]
         );
-        assert!(s.suggestions("  ", 10).unwrap().is_empty());
+        assert_eq!(s.suggestions("  ", 10).unwrap(), [] as [Suggestion; 0]);
         // ブックマークは履歴と重複しない
         s.record_visit("https://doc.rust-lang.org/", "Rust docs", 4)
             .unwrap();

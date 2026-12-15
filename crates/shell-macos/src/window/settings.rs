@@ -7,8 +7,8 @@
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadOnly, sel};
 use objc2_app_kit::{
-    NSBackingStoreType, NSButton, NSControlStateValueOff, NSControlStateValueOn, NSTextAlignment,
-    NSTextField, NSWindow, NSWindowStyleMask,
+    NSButton, NSControlStateValueOff, NSControlStateValueOn, NSTextAlignment, NSTextField,
+    NSWindow, NSWindowStyleMask,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
@@ -20,21 +20,24 @@ pub(crate) const DEFAULTS_SIDEBAR_COMPACT: &str = "SidebarCompact";
 /// タブ（サイドバー）を隠しているか（NSUserDefaults のキー）
 pub(crate) const DEFAULTS_SIDEBAR_HIDDEN: &str = "SidebarHidden";
 
+/// 設定ウィンドウの大きさ
+const SETTINGS_WIDTH: f64 = 420.0;
+const SETTINGS_HEIGHT: f64 = 190.0;
+
+/// 設定ウィンドウの「タブの表示」のラジオボタンの tag
+const TAB_STYLE_NORMAL_TAG: isize = 0;
+pub(crate) const TAB_STYLE_COMPACT_TAG: isize = 1;
+
 impl WindowController {
     /// 設定ウィンドウ（タブの表示: 通常 / コンパクト）を作る。
     pub(crate) fn make_settings_window(&self) -> Retained<NSWindow> {
         let mtm = self.mtm();
-        let window = unsafe {
-            NSWindow::initWithContentRect_styleMask_backing_defer(
-                NSWindow::alloc(mtm),
-                NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(420.0, 190.0)),
-                NSWindowStyleMask::Titled | NSWindowStyleMask::Closable,
-                NSBackingStoreType::Buffered,
-                false,
-            )
-        };
-        unsafe { window.setReleasedWhenClosed(false) };
-        window.setTitle(&NSString::from_str("設定"));
+        let window = crate::ui::make_panel_window(
+            mtm,
+            NSSize::new(SETTINGS_WIDTH, SETTINGS_HEIGHT),
+            NSWindowStyleMask::Titled | NSWindowStyleMask::Closable,
+            "設定",
+        );
         let content = window.contentView().expect("window has a content view");
 
         let label = NSTextField::labelWithString(&NSString::from_str("タブの表示:"), mtm);
@@ -47,8 +50,18 @@ impl WindowController {
 
         let compact = self.ivars().sidebar_compact.get();
         let options = [
-            (0, "通常（ファビコンとタイトル）", !compact, 144.0),
-            (1, "コンパクト（ファビコンのみ）", compact, 118.0),
+            (
+                TAB_STYLE_NORMAL_TAG,
+                "通常（ファビコンとタイトル）",
+                !compact,
+                144.0,
+            ),
+            (
+                TAB_STYLE_COMPACT_TAG,
+                "コンパクト（ファビコンのみ）",
+                compact,
+                118.0,
+            ),
         ];
         for (tag, title, selected, y) in options {
             // 同じ親・同じアクションのラジオボタンは、AppKit が 1 つだけ選べるようにまとめる

@@ -12,6 +12,7 @@ use objc2::{AllocAnyThread, DefinedClass, MainThreadOnly, Message};
 use objc2_app_kit::{NSAnimationContext, NSEvent, NSImage, NSImageView};
 use objc2_foundation::NSPoint;
 
+use crate::app::save_all_sessions;
 use crate::window::sidebar::TabRowView;
 use crate::window::{TabId, WindowController};
 
@@ -40,7 +41,7 @@ impl WindowController {
             .tab_rows
             .borrow()
             .iter()
-            .position(|r| std::ptr::eq(&*r.background, row));
+            .position(|r| std::ptr::eq(&raw const *r.background, row));
         let Some(id) = index.and_then(|i| self.ivars().tabs.borrow().get(i).map(|t| t.id)) else {
             return;
         };
@@ -151,7 +152,7 @@ impl WindowController {
             let mut rows = self.ivars().tab_rows.borrow_mut();
             let row = rows.remove(from);
             tab_list.removeArrangedSubview(&row.background);
-            tab_list.insertArrangedSubview_atIndex(&row.background, to as isize);
+            tab_list.insertArrangedSubview_atIndex(&row.background, to.cast_signed());
             rows.insert(to, row);
         }
         let tab_list_for_animation = tab_list.retain();
@@ -210,6 +211,6 @@ impl WindowController {
         });
         NSAnimationContext::runAnimationGroup_completionHandler(&changes, Some(&completion));
         // 並べ替えた順で保存する
-        self.save_session();
+        save_all_sessions();
     }
 }

@@ -4,6 +4,7 @@
 
 //! アドレスバー（入力・候補・鍵の表示）。
 
+use objc2::rc::Retained;
 use objc2::runtime::{ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadOnly, sel};
 use objc2_app_kit::{
@@ -41,10 +42,9 @@ pub(crate) const BOOKMARK_BUTTON_INSET: f64 = 6.0;
 impl WindowController {
     /// アドレスバーを作る（ツールバーの左右中央に置く。幅は空きに合わせて最小〜最大の間で伸縮）。
     /// 見た目は Zen ブラウザに合わせ、枠なしの文字欄を半透明の角丸の背景（NSBox）に載せる
-    pub(super) fn make_address_bar(&self) {
-        let mtm = self.mtm();
-        let ivars = self.ivars();
-        let address_bar = NSTextField::textFieldWithString(&NSString::from_str(""), mtm);
+    /// アドレスバーの文字欄（枠と背景のない 1 行の入力欄）
+    fn make_address_field(&self) -> Retained<NSTextField> {
+        let address_bar = NSTextField::textFieldWithString(&NSString::from_str(""), self.mtm());
         address_bar.setBezeled(false);
         address_bar.setDrawsBackground(false);
         address_bar.setFocusRingType(NSFocusRingType::None);
@@ -53,12 +53,20 @@ impl WindowController {
         address_bar
             .setPlaceholderString(Some(&NSString::from_str("検索または Web サイト名を入力")));
         address_bar.setTranslatesAutoresizingMaskIntoConstraints(false);
+        // SAFETY: self はウィンドウが閉じるまで生きている（target と delegate は弱参照）
         unsafe {
             address_bar.setTarget(Some(self));
             address_bar.setAction(Some(sel!(addressEntered:)));
             // 入力中の候補（controlTextDidChange: など）を受け取る
             address_bar.setDelegate(Some(ProtocolObject::from_ref(self)));
         }
+        address_bar
+    }
+
+    pub(super) fn make_address_bar(&self) {
+        let mtm = self.mtm();
+        let ivars = self.ivars();
+        let address_bar = self.make_address_field();
 
         let address_box = NSBox::new(mtm);
         address_box.setBoxType(NSBoxType::Custom);
@@ -199,10 +207,10 @@ impl WindowController {
         ) else {
             return;
         };
-        let typed = address_bar
-            .currentEditor()
-            .map(|editor| editor.string().to_string())
-            .unwrap_or_else(|| address_bar.stringValue().to_string());
+        let typed = address_bar.currentEditor().map_or_else(
+            || address_bar.stringValue().to_string(),
+            |editor| editor.string().to_string(),
+        );
         let items = if typed.trim().is_empty() {
             Vec::new()
         } else {
@@ -258,19 +266,16 @@ impl WindowController {
         let symbol = self
             .active_web_view()
             .and_then(|web_view| security::symbol(security::state(&web_view)));
-        match symbol {
-            Some((name, label)) => {
-                button.setImage(symbol_image(name, label).as_deref());
-                button.setToolTip(Some(&NSString::from_str(label)));
-                button.setHidden(false);
-                leading_plain.setActive(false);
-                leading_with_icon.setActive(true);
-            }
-            None => {
-                button.setHidden(true);
-                leading_with_icon.setActive(false);
-                leading_plain.setActive(true);
-            }
+        if let Some((name, label)) = symbol {
+            button.setImage(symbol_image(name, label).as_deref());
+            button.setToolTip(Some(&NSString::from_str(label)));
+            button.setHidden(false);
+            leading_plain.setActive(false);
+            leading_with_icon.setActive(true);
+        } else {
+            button.setHidden(true);
+            leading_with_icon.setActive(false);
+            leading_plain.setActive(true);
         }
     }
 }

@@ -70,9 +70,9 @@ fn runtime_app() -> Option<gt::ghostty_app_t> {
 
 fn create_runtime() -> Option<Runtime> {
     unsafe {
-        let mut arg0 = *b"noctis\0";
-        let mut argv = [arg0.as_mut_ptr().cast::<c_char>(), ptr::null_mut()];
-        if gt::ghostty_init(1, argv.as_mut_ptr()) != gt::GHOSTTY_SUCCESS as i32 {
+        let mut program_name = *b"noctis\0";
+        let mut argv = [program_name.as_mut_ptr().cast::<c_char>(), ptr::null_mut()];
+        if gt::ghostty_init(1, argv.as_mut_ptr()) != gt::GHOSTTY_SUCCESS.cast_signed() {
             eprintln!("noctis: libghostty の初期化に失敗しました");
             return None;
         }
@@ -100,7 +100,7 @@ fn create_runtime() -> Option<Runtime> {
             write_clipboard_cb: Some(write_clipboard),
             close_surface_cb: Some(close_surface),
         };
-        let app = gt::ghostty_app_new(&runtime, config);
+        let app = gt::ghostty_app_new(&raw const runtime, config);
         if app.is_null() {
             eprintln!("noctis: libghostty のアプリを作れませんでした");
             return None;
@@ -237,7 +237,7 @@ fn complete_clipboard(
         confirmed,
         remember: false,
     };
-    unsafe { gt::ghostty_surface_complete_clipboard_request(surface, &complete, state) };
+    unsafe { gt::ghostty_surface_complete_clipboard_request(surface, &raw const complete, state) };
 }
 
 /// 改行を含むなど、そのまま貼ると危険な内容の貼り付けを確認する
@@ -520,7 +520,7 @@ define_class!(
             } else {
                 gt::GHOSTTY_MOUSE_MOMENTUM_NONE
             };
-            let mods = (precise as i32) | ((momentum as i32) << 1);
+            let mods = i32::from(precise) | (momentum.cast_signed() << 1);
             unsafe { gt::ghostty_surface_mouse_scroll(surface, x, y, mods) };
         }
 
@@ -586,7 +586,7 @@ define_class!(
         fn marked_range(&self) -> NSRange {
             let marked = self.ivars().marked.borrow();
             if marked.is_empty() {
-                NSRange::new(NSNotFound as usize, 0)
+                NSRange::new(NSNotFound.cast_unsigned(), 0)
             } else {
                 NSRange::new(0, marked.encode_utf16().count())
             }
@@ -618,7 +618,7 @@ define_class!(
 
         #[unsafe(method(characterIndexForPoint:))]
         fn character_index_for_point(&self, _point: NSPoint) -> usize {
-            NSNotFound as usize
+            NSNotFound.cast_unsigned()
         }
     }
 );
@@ -663,12 +663,12 @@ impl TerminalView {
         let surface = unsafe {
             let mut config = gt::ghostty_surface_config_new();
             config.platform_tag = gt::GHOSTTY_PLATFORM_MACOS;
-            config.platform.macos.nsview = self as *const Self as *mut c_void;
-            config.userdata = self as *const Self as *mut c_void;
+            config.platform.macos.nsview = std::ptr::from_ref::<Self>(self) as *mut c_void;
+            config.userdata = std::ptr::from_ref::<Self>(self) as *mut c_void;
             config.scale_factor = scale;
             config.working_directory = home.as_ref().map_or(ptr::null(), |h| h.as_ptr());
             config.context = gt::GHOSTTY_SURFACE_CONTEXT_WINDOW;
-            gt::ghostty_surface_new(app, &config)
+            gt::ghostty_surface_new(app, &raw const config)
         };
         if surface.is_null() {
             eprintln!("noctis: ターミナルを作れませんでした");
@@ -682,8 +682,8 @@ impl TerminalView {
             .and_then(|w| w.firstResponder())
             .is_some_and(|r| {
                 ptr::eq(
-                    &*r as *const NSResponder as *const c_void,
-                    self as *const Self as *const c_void,
+                    (&raw const *r).cast::<c_void>(),
+                    std::ptr::from_ref::<Self>(self).cast::<c_void>(),
                 )
             });
         self.set_focus(focused);
@@ -711,8 +711,14 @@ impl TerminalView {
             return;
         }
         let backing = self.convertSizeToBacking(size);
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "ビューの大きさ（ピクセル）は 0 以上で u32 に収まる"
+        )]
+        let (width, height) = (backing.width as u32, backing.height as u32);
         unsafe {
-            gt::ghostty_surface_set_size(surface, backing.width as u32, backing.height as u32)
+            gt::ghostty_surface_set_size(surface, width, height);
         };
     }
 
@@ -749,7 +755,7 @@ impl TerminalView {
                 surface,
                 backing.width / frame.size.width,
                 backing.height / frame.size.height,
-            )
+            );
         };
         self.update_size(frame.size);
     }
@@ -854,7 +860,7 @@ impl TerminalView {
             action,
             mods: ghostty_mods(flags),
             consumed_mods: ghostty_mods(consumed),
-            keycode: event.keyCode() as u32,
+            keycode: u32::from(event.keyCode()),
             text: text.as_ref().map_or(ptr::null(), |t| t.as_ptr()),
             unshifted_codepoint: unshifted,
             composing,
@@ -881,7 +887,11 @@ impl TerminalView {
         let surface = self.ivars().surface.get();
         let (mut x, mut y, mut w, mut h) = (0.0, 0.0, 0.0, 0.0);
         if !surface.is_null() {
-            unsafe { gt::ghostty_surface_ime_point(surface, &mut x, &mut y, &mut w, &mut h) };
+            unsafe {
+                gt::ghostty_surface_ime_point(
+                    surface, &raw mut x, &raw mut y, &raw mut w, &raw mut h,
+                );
+            }
         }
         let frame = self.frame();
         // libghostty は左上原点なので、AppKit の左下原点に直す
@@ -903,7 +913,7 @@ impl TerminalView {
                 point.x,
                 self.frame().size.height - point.y,
                 ghostty_mods(event.modifierFlags()),
-            )
+            );
         };
     }
 
@@ -945,7 +955,8 @@ fn text_of(string: &AnyObject) -> String {
         let string: Retained<NSString> = if attributed {
             msg_send![string, string]
         } else {
-            Retained::retain(string as *const AnyObject as *mut NSString).expect("non-null")
+            Retained::retain(std::ptr::from_ref::<AnyObject>(string) as *mut NSString)
+                .expect("non-null")
         };
         string.to_string()
     }

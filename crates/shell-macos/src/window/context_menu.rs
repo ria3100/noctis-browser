@@ -52,10 +52,9 @@ impl WindowController {
         let image = url_of("absoluteImageURL");
         let mtm = self.mtm();
         let items = menu.itemArray();
-        for item in items.iter() {
+        for item in &items {
             let identifier = objc2_app_kit::NSUserInterfaceItemIdentification::identifier(&*item)
-                .map(|i| i.to_string())
-                .unwrap_or_default();
+                .map_or_default(|i| i.to_string());
             if identifier == "WKMenuItemIdentifierOpenLinkInNewWindow"
                 && let Some(link) = &link
             {

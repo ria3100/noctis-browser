@@ -21,15 +21,12 @@ thread_local! {
 pub(crate) fn front_controller() -> Option<Retained<WindowController>> {
     let controllers = all_controllers();
     let mtm = MainThreadMarker::new()?;
-    for window in NSApplication::sharedApplication(mtm)
-        .orderedWindows()
-        .iter()
-    {
+    for window in &NSApplication::sharedApplication(mtm).orderedWindows() {
         if let Some(controller) = controllers.iter().find(|c| {
             c.ivars()
                 .window
                 .get()
-                .is_some_and(|w| std::ptr::eq(&**w, &*window))
+                .is_some_and(|w| std::ptr::eq(&raw const **w, &raw const *window))
         }) {
             return Some(controller.clone());
         }
@@ -43,7 +40,7 @@ pub(crate) fn controller_for_window(window: &NSWindow) -> Option<Retained<Window
         c.ivars()
             .window
             .get()
-            .is_some_and(|w| std::ptr::eq(&**w, window))
+            .is_some_and(|w| std::ptr::eq(&raw const **w, window))
     })
 }
 
@@ -63,5 +60,8 @@ pub(crate) fn register(controller: &Retained<WindowController>) {
 
 /// 閉じたウィンドウを一覧から外す
 pub(crate) fn unregister(controller: &WindowController) {
-    CONTROLLERS.with(|c| c.borrow_mut().retain(|c| !std::ptr::eq(&**c, controller)));
+    CONTROLLERS.with(|c| {
+        c.borrow_mut()
+            .retain(|c| !std::ptr::eq(&raw const **c, controller));
+    });
 }

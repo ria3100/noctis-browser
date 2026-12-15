@@ -87,7 +87,10 @@ unsafe extern "C" {
 const RTLD_DEFAULT: *mut c_void = -2isize as *mut c_void;
 
 // 関数の型は Api の各フィールドの宣言から決まる
-#[allow(clippy::missing_transmute_annotations)]
+#[expect(
+    clippy::missing_transmute_annotations,
+    reason = "関数の型は Api の各フィールドの宣言から決まる"
+)]
 fn api() -> Option<&'static Api> {
     static API: OnceLock<Option<Api>> = OnceLock::new();
     API.get_or_init(|| {
@@ -198,7 +201,7 @@ pub(crate) fn install(web_view: &WKWebView) {
         notification_permissions,
         clear_notifications,
     };
-    (api.manager_set_provider)(manager, &provider);
+    (api.manager_set_provider)(manager, &raw const provider);
 
     let delegate = NotificationCenterDelegate::new();
     UNUserNotificationCenter::currentNotificationCenter()
@@ -305,9 +308,7 @@ fn take_string(api: &Api, string: Ref) -> String {
     let ns = (api.string_copy_cf_string)(std::ptr::null(), string);
     (api.release)(string);
     // SAFETY: WKStringCopyCFString は所有権付きの CFString（NSString と同じ）を返す
-    unsafe { Retained::from_raw(ns) }
-        .map(|s| s.to_string())
-        .unwrap_or_default()
+    unsafe { Retained::from_raw(ns) }.map_or_default(|s| s.to_string())
 }
 
 extern "C" fn show(page: Ref, notification: Ref, _client_info: *const c_void) {
@@ -346,8 +347,7 @@ extern "C" fn show(page: Ref, notification: Ref, _client_info: *const c_void) {
     );
     // SAFETY: キーと値の型を消すだけ（NSDictionary<NSString, _> は NSDictionary と同じオブジェクト）
     unsafe {
-        let user_info: &NSDictionary =
-            &*(&*user_info as *const NSDictionary<NSString> as *const NSDictionary);
+        let user_info: &NSDictionary = &*(&raw const *user_info).cast::<NSDictionary>();
         content.setUserInfo(user_info);
     }
     let request = UNNotificationRequest::requestWithIdentifier_content_trigger(

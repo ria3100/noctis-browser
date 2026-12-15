@@ -16,9 +16,10 @@ use objc2::runtime::{AnyClass, AnyObject, Sel};
 use objc2::{MainThreadOnly, Message, msg_send};
 use objc2_app_kit::{NSAlert, NSAlertSecondButtonReturn, NSAlertStyle};
 use objc2_foundation::{
-    NSArray, NSData, NSError, NSString, NSURL, NSURLAuthenticationChallenge, NSURLCredential,
-    NSURLErrorServerCertificateHasBadDate, NSURLErrorServerCertificateHasUnknownRoot,
-    NSURLErrorServerCertificateNotYetValid, NSURLErrorServerCertificateUntrusted,
+    NSArray, NSData, NSError, NSInteger, NSString, NSURL, NSURLAuthenticationChallenge,
+    NSURLCredential, NSURLErrorServerCertificateHasBadDate,
+    NSURLErrorServerCertificateHasUnknownRoot, NSURLErrorServerCertificateNotYetValid,
+    NSURLErrorServerCertificateUntrusted,
 };
 use objc2_web_kit::{WKNavigationAction, WKNavigationType, WKWebView};
 
@@ -94,7 +95,7 @@ fn host_key(url: &str) -> Option<String> {
 }
 
 fn web_view_key(web_view: &WKWebView) -> usize {
-    web_view as *const WKWebView as usize
+    std::ptr::from_ref::<WKWebView>(web_view) as usize
 }
 
 fn current_url(web_view: &WKWebView) -> Option<String> {
@@ -111,21 +112,35 @@ fn leaf_certificate(trust: *const OpaqueSecTrust) -> Option<Vec<u8>> {
     // SAFETY: 所有権付きの CFArray / CFData を受け取る（NSArray / NSData と同じオブジェクト）
     let chain = unsafe { Retained::from_raw(SecTrustCopyCertificateChain(trust)) }?;
     let leaf = chain.firstObject()?;
-    let data = unsafe { Retained::from_raw(SecCertificateCopyData(&*leaf)) }?;
+    let data = unsafe { Retained::from_raw(SecCertificateCopyData(&raw const *leaf)) }?;
     Some(data.to_vec())
 }
 
+/// 利用者が表示を選べる証明書のエラーと、エラーページに出す理由
+const CERTIFICATE_ERRORS: [(NSInteger, &str); 4] = [
+    (
+        NSURLErrorServerCertificateHasBadDate,
+        "証明書の有効期限が切れています。",
+    ),
+    (
+        NSURLErrorServerCertificateUntrusted,
+        "証明書を信頼できません（自己署名の証明書や、別のサイトの証明書など）。",
+    ),
+    (
+        NSURLErrorServerCertificateHasUnknownRoot,
+        "証明書の発行元を信頼できません。",
+    ),
+    (
+        NSURLErrorServerCertificateNotYetValid,
+        "証明書がまだ有効になっていません。",
+    ),
+];
+
 /// 読み込みのエラーが証明書のエラーなら、そのページの HTML（利用者が表示を選べるものだけ）
 pub(crate) fn certificate_error_page(web_view: &WKWebView, error: &NSError) -> Option<String> {
-    let reason = match error.code() {
-        NSURLErrorServerCertificateHasBadDate => "証明書の有効期限が切れています。",
-        NSURLErrorServerCertificateUntrusted => {
-            "証明書を信頼できません（自己署名の証明書や、別のサイトの証明書など）。"
-        }
-        NSURLErrorServerCertificateHasUnknownRoot => "証明書の発行元を信頼できません。",
-        NSURLErrorServerCertificateNotYetValid => "証明書がまだ有効になっていません。",
-        _ => return None,
-    };
+    let reason = CERTIFICATE_ERRORS
+        .iter()
+        .find_map(|(code, reason)| (*code == error.code()).then_some(*reason))?;
     let user_info = error.userInfo();
     let url = user_info
         .objectForKey(&NSString::from_str("NSErrorFailingURLKey"))

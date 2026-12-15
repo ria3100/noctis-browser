@@ -28,10 +28,9 @@ mod window;
 use objc2::MainThreadMarker;
 use objc2::runtime::ProtocolObject;
 use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
-use objc2_foundation::NSString;
 
 use crate::app::{APP_CONTROLLER, AppController};
-use crate::menu::{BOOKMARKS_MENU_TITLE, build_main_menu};
+use crate::menu::build_main_menu;
 
 fn main() {
     terminal::prepare_environment();
@@ -47,15 +46,14 @@ fn main() {
     });
     app.setDelegate(Some(ProtocolObject::from_ref(&*controller)));
     // 「ブックマーク」メニューは開く前にブックマークを並べ直す
-    if let Some(menu) = app
-        .mainMenu()
-        .and_then(|m| m.itemWithTitle(&NSString::from_str(BOOKMARKS_MENU_TITLE)))
-        .and_then(|item| item.submenu())
-    {
+    if let Some(menu) = menu::bookmarks_menu() {
         menu.setDelegate(Some(ProtocolObject::from_ref(&*controller)));
     }
 
-    #[allow(deprecated)]
+    #[expect(
+        deprecated,
+        reason = "activate() では他のアプリの前に出ないことがあるため"
+    )]
     app.activateIgnoringOtherApps(true);
     app.run();
 }

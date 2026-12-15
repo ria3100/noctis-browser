@@ -7,8 +7,11 @@
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{MainThreadMarker, MainThreadOnly, Message, define_class};
-use objc2_app_kit::{NSButton, NSColor, NSImage, NSResponder, NSView};
-use objc2_foundation::{NSObject, NSString};
+use objc2_app_kit::{
+    NSBackingStoreType, NSButton, NSColor, NSImage, NSResponder, NSView, NSWindow,
+    NSWindowStyleMask,
+};
+use objc2_foundation::{NSObject, NSPoint, NSRect, NSSize, NSString};
 
 define_class!(
     /// 上端を原点にするビュー（スクロールビューの中身を上から詰めるため）。
@@ -67,4 +70,27 @@ pub(crate) fn secondary_symbol_button(
 /// 2 つの参照が同じ Objective-C のオブジェクトを指しているか（型が違っても比べられる）
 pub(crate) fn is_same_object<A: Message, B: Message>(a: &A, b: &B) -> bool {
     std::ptr::addr_eq(std::ptr::from_ref(a), std::ptr::from_ref(b))
+}
+
+/// ブラウザ以外の補助のウィンドウ（設定・履歴・ダウンロードなど）。閉じても解放せず、開き直せる
+pub(crate) fn make_panel_window(
+    mtm: MainThreadMarker,
+    size: NSSize,
+    style: NSWindowStyleMask,
+    title: &str,
+) -> Retained<NSWindow> {
+    // SAFETY: 作ったばかりのウィンドウを、閉じても解放しない設定にしてから返す
+    let window = unsafe {
+        NSWindow::initWithContentRect_styleMask_backing_defer(
+            NSWindow::alloc(mtm),
+            NSRect::new(NSPoint::new(0.0, 0.0), size),
+            style,
+            NSBackingStoreType::Buffered,
+            false,
+        )
+    };
+    // SAFETY: 呼び出し側がウィンドウを持ち続ける（AppKit に解放させない）
+    unsafe { window.setReleasedWhenClosed(false) };
+    window.setTitle(&NSString::from_str(title));
+    window
 }

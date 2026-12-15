@@ -268,8 +268,7 @@ impl WindowController {
         };
         let zoom = self
             .active_web_view()
-            .map(|w| unsafe { w.pageZoom() })
-            .unwrap_or(1.0);
+            .map_or(1.0, |w| unsafe { w.pageZoom() });
         label.setStringValue(&NSString::from_str(&format!("{:.0}%", zoom * 100.0)));
     }
 

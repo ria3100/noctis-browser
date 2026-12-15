@@ -2,12 +2,13 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! OS に依存しない処理（アドレスバーの入力の解釈、ページ内検索・ズームの段階、エラーページ）。
+//! OS に依存しない処理（アドレスバーの入力の解釈、タブの位置、ページ内検索・ズームの段階、エラーページ）。
 
 #![forbid(unsafe_code)]
 
 pub mod find;
 pub mod page;
+pub mod tabs;
 pub mod zoom;
 
 use url::Url;

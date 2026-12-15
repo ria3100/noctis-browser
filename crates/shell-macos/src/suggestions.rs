@@ -248,12 +248,13 @@ impl SuggestionsPopup {
             return;
         }
         let mtm = MainThreadMarker::from(&*self.panel);
-        *self.typed.borrow_mut() = typed.to_owned();
+        typed.clone_into(&mut self.typed.borrow_mut());
         self.selected.set(None);
 
         let in_window = anchor.convertRect_toView(anchor.bounds(), None);
         let on_screen = window.convertRectToScreen(in_window);
         let width = on_screen.size.width;
+        #[expect(clippy::cast_precision_loss, reason = "候補は多くても十数件")]
         let height = PADDING * 2.0 + ROW_HEIGHT * items.len() as f64;
 
         for row in self.rows.borrow_mut().drain(..) {

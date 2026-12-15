@@ -4,6 +4,8 @@
 
 //! ページ内検索のバー（ページの右上に浮かべる）。動作は main.rs の WindowController が受け持つ。
 
+use std::fmt::Write;
+
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{MainThreadMarker, MainThreadOnly, sel};
@@ -126,7 +128,9 @@ pub fn js_string(text: &str) -> String {
             '\t' => out.push_str("\\t"),
             '\u{2028}' => out.push_str("\\u2028"),
             '\u{2029}' => out.push_str("\\u2029"),
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c if (c as u32) < 0x20 => {
+                let _ = write!(out, "\\u{:04x}", c as u32);
+            }
             c => out.push(c),
         }
     }

@@ -86,10 +86,7 @@ pub fn save(windows: &[SavedWindow]) {
                 .collect();
             dictionary(vec![
                 ("tabs", object(NSArray::from_retained_slice(&tabs))),
-                (
-                    "active",
-                    object(NSNumber::new_isize(window.active as isize)),
-                ),
+                ("active", object(NSNumber::new_usize(window.active))),
             ])
         })
         .collect();
@@ -150,15 +147,14 @@ pub fn load() -> Vec<SavedWindow> {
                     let url = get(&tab, "url")?.downcast::<NSString>().ok()?.to_string();
                     let title = get(&tab, "title")
                         .and_then(|t| t.downcast::<NSString>().ok())
-                        .map(|t| t.to_string())
-                        .unwrap_or_default();
+                        .map_or_default(|t| t.to_string());
                     let state = get(&tab, "state").and_then(|s| s.downcast::<NSData>().ok());
                     Some(SavedTab { url, title, state })
                 })
                 .collect();
             let active = get(&window, "active")
                 .and_then(|a| a.downcast::<NSNumber>().ok())
-                .map_or(0, |a| a.integerValue().max(0) as usize);
+                .map_or(0, |a| usize::try_from(a.integerValue()).unwrap_or(0));
             (!tabs.is_empty()).then(|| SavedWindow {
                 active: active.min(tabs.len() - 1),
                 tabs,

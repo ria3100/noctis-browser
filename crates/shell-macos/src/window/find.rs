@@ -65,14 +65,13 @@ impl WindowController {
                 .ivars()
                 .find_bar
                 .get()
-                .map(|f| f.field.stringValue())
-                .unwrap_or_default();
+                .map_or_default(|f| f.field.stringValue());
             unsafe {
                 web_view.findString_withConfiguration_completionHandler(
                     &query,
                     Some(&configuration),
                     &done,
-                )
+                );
             };
         });
         if mode == FindMode::NewQuery {
@@ -81,7 +80,7 @@ impl WindowController {
                 web_view.evaluateJavaScript_completionHandler(
                     &NSString::from_str("window.getSelection().removeAllRanges()"),
                     Some(&search),
-                )
+                );
             };
         } else {
             search.call((std::ptr::null_mut(), std::ptr::null_mut()));
@@ -112,7 +111,7 @@ impl WindowController {
                 // SAFETY: WebKit がメインスレッドで、数値（または nil）を渡して呼ぶ。
                 let count = unsafe { result.as_ref() }
                     .and_then(|r| r.downcast_ref::<NSNumber>())
-                    .map_or(0, |n| n.integerValue().max(0) as usize);
+                    .map_or(0, |n| usize::try_from(n.integerValue()).unwrap_or(0));
                 {
                     let app = &this;
                     // 数え方の違い（非表示の文字など）で 0 になっても、見つかった 1 件は数える
@@ -124,7 +123,7 @@ impl WindowController {
                 web_view.evaluateJavaScript_completionHandler(
                     &NSString::from_str(&script),
                     Some(&counted),
-                )
+                );
             };
             return;
         }

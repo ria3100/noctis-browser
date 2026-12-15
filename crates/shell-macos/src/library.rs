@@ -16,12 +16,11 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAlert, NSAlertStyle, NSAutoresizingMaskOptions, NSBackingStoreType, NSBezelStyle, NSButton,
-    NSColor, NSControlTextEditingDelegate, NSFont, NSLineBreakMode, NSMenu, NSMenuItem,
-    NSModalResponse, NSPasteboard, NSPasteboardTypeString, NSPopUpButton, NSScrollView,
-    NSSearchField, NSTableColumn, NSTableView, NSTableViewDataSource, NSTableViewDelegate,
-    NSTableViewStyle, NSTextField, NSUserInterfaceItemIdentification, NSView, NSWindow,
-    NSWindowStyleMask,
+    NSAlert, NSAlertStyle, NSAutoresizingMaskOptions, NSBezelStyle, NSButton, NSColor,
+    NSControlTextEditingDelegate, NSFont, NSLineBreakMode, NSMenu, NSMenuItem, NSModalResponse,
+    NSPasteboard, NSPasteboardTypeString, NSPopUpButton, NSScrollView, NSSearchField,
+    NSTableColumn, NSTableView, NSTableViewDataSource, NSTableViewDelegate, NSTableViewStyle,
+    NSTextField, NSUserInterfaceItemIdentification, NSView, NSWindow, NSWindowStyleMask,
 };
 use objc2_foundation::{
     NSCalendar, NSDate, NSDateFormatter, NSDateFormatterStyle, NSIndexSet, NSInteger, NSObject,
@@ -74,7 +73,7 @@ pub fn with_storage<R>(f: impl FnOnce(&Storage) -> R) -> Option<R> {
 pub fn now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
 }
 
 /// 履歴に残すページか（about:blank や data: などは残さない）
@@ -215,7 +214,7 @@ define_class!(
     unsafe impl NSTableViewDataSource for LibraryWindow {
         #[unsafe(method(numberOfRowsInTableView:))]
         fn number_of_rows(&self, _table_view: &NSTableView) -> NSInteger {
-            self.ivars().rows.borrow().len() as NSInteger
+            self.ivars().rows.borrow().len().cast_signed()
         }
     }
 
@@ -450,8 +449,7 @@ impl LibraryWindow {
             .ivars()
             .search
             .get()
-            .map(|s| s.stringValue().to_string())
-            .unwrap_or_default();
+            .map_or_default(|s| s.stringValue().to_string());
         let query = query.trim();
         let rows = match self.ivars().kind {
             Kind::History => with_storage(|s| s.history(query, HISTORY_LIMIT))
@@ -486,10 +484,9 @@ impl LibraryWindow {
         };
         let clicked = table.clickedRow();
         let selected = table.selectedRowIndexes();
-        if clicked < 0 || selected.containsIndex(clicked as usize) {
-            index_set_to_vec(&selected)
-        } else {
-            vec![clicked as usize]
+        match usize::try_from(clicked) {
+            Ok(clicked) if !selected.containsIndex(clicked) => vec![clicked],
+            _ => index_set_to_vec(&selected),
         }
     }
 
@@ -522,8 +519,52 @@ impl LibraryWindow {
             formatter.setDoesRelativeDateFormatting(true);
             formatter
         });
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "UNIX 時間の秒は f64 で正確に表せる"
+        )]
         let date = NSDate::dateWithTimeIntervalSince1970(time as f64);
         formatter.stringFromDate(&date).to_string()
+    }
+
+    /// 一覧の表（列は種類ごと。列の幅と並びは `autosave` の名前で保存する）
+    fn make_table(&self, autosave: &str) -> Retained<NSTableView> {
+        let mtm = self.mtm();
+        let table = NSTableView::initWithFrame(NSTableView::alloc(mtm), NSRect::ZERO);
+        table.setStyle(NSTableViewStyle::FullWidth);
+        table.setUsesAlternatingRowBackgroundColors(true);
+        table.setAllowsMultipleSelection(true);
+        table.setRowHeight(22.0);
+        let columns: &[(&str, &str, f64)] = match self.ivars().kind {
+            Kind::History => &[
+                (COLUMN_TITLE, "タイトル", 300.0),
+                (COLUMN_URL, "URL", 220.0),
+                (COLUMN_TIME, "日時", 130.0),
+            ],
+            Kind::Bookmarks => &[(COLUMN_TITLE, "名前", 300.0), (COLUMN_URL, "URL", 350.0)],
+        };
+        for &(identifier, title, width) in columns {
+            let column = NSTableColumn::initWithIdentifier(
+                NSTableColumn::alloc(mtm),
+                &NSString::from_str(identifier),
+            );
+            column.setTitle(&NSString::from_str(title));
+            column.setWidth(width);
+            column.setMinWidth(60.0);
+            table.addTableColumn(&column);
+        }
+        table.setAutosaveName(Some(&NSString::from_str(&format!("{autosave}.table"))));
+        table.setAutosaveTableColumns(true);
+        // SAFETY: self はウィンドウと同じだけ生きる（data source・delegate・target は弱参照）
+        unsafe {
+            table.setDataSource(Some(ProtocolObject::from_ref(self)));
+            table.setDelegate(Some(ProtocolObject::from_ref(self)));
+            table.setTarget(Some(self));
+            table.setDoubleAction(Some(sel!(openClickedRow:)));
+        }
+        // SAFETY: メニューは作ったばかりの有効なもの
+        unsafe { table.setMenu(Some(&self.make_context_menu())) };
+        table
     }
 
     fn make_window(&self) -> Retained<NSWindow> {
@@ -538,23 +579,15 @@ impl LibraryWindow {
             Kind::History => BOTTOM_BAR_HEIGHT,
             Kind::Bookmarks => 0.0,
         };
-        let window = unsafe {
-            NSWindow::initWithContentRect_styleMask_backing_defer(
-                NSWindow::alloc(mtm),
-                NSRect::new(
-                    NSPoint::new(0.0, 0.0),
-                    NSSize::new(WINDOW_WIDTH, WINDOW_HEIGHT),
-                ),
-                NSWindowStyleMask::Titled
-                    | NSWindowStyleMask::Closable
-                    | NSWindowStyleMask::Miniaturizable
-                    | NSWindowStyleMask::Resizable,
-                NSBackingStoreType::Buffered,
-                false,
-            )
-        };
-        unsafe { window.setReleasedWhenClosed(false) };
-        window.setTitle(&NSString::from_str(title));
+        let window = crate::ui::make_panel_window(
+            mtm,
+            NSSize::new(WINDOW_WIDTH, WINDOW_HEIGHT),
+            NSWindowStyleMask::Titled
+                | NSWindowStyleMask::Closable
+                | NSWindowStyleMask::Miniaturizable
+                | NSWindowStyleMask::Resizable,
+            title,
+        );
         window.setMinSize(NSSize::new(360.0, 240.0));
         window.center();
         window.setFrameAutosaveName(&NSString::from_str(autosave));
@@ -580,38 +613,7 @@ impl LibraryWindow {
         content.addSubview(&search);
 
         // 一覧
-        let table = NSTableView::initWithFrame(NSTableView::alloc(mtm), NSRect::ZERO);
-        table.setStyle(NSTableViewStyle::FullWidth);
-        table.setUsesAlternatingRowBackgroundColors(true);
-        table.setAllowsMultipleSelection(true);
-        table.setRowHeight(22.0);
-        let columns: &[(&str, &str, f64)] = match kind {
-            Kind::History => &[
-                (COLUMN_TITLE, "タイトル", 300.0),
-                (COLUMN_URL, "URL", 220.0),
-                (COLUMN_TIME, "日時", 130.0),
-            ],
-            Kind::Bookmarks => &[(COLUMN_TITLE, "名前", 300.0), (COLUMN_URL, "URL", 350.0)],
-        };
-        for &(identifier, title, width) in columns {
-            let column = NSTableColumn::initWithIdentifier(
-                NSTableColumn::alloc(mtm),
-                &NSString::from_str(identifier),
-            );
-            column.setTitle(&NSString::from_str(title));
-            column.setWidth(width);
-            column.setMinWidth(60.0);
-            table.addTableColumn(&column);
-        }
-        table.setAutosaveName(Some(&NSString::from_str(&format!("{autosave}.table"))));
-        table.setAutosaveTableColumns(true);
-        unsafe {
-            table.setDataSource(Some(ProtocolObject::from_ref(self)));
-            table.setDelegate(Some(ProtocolObject::from_ref(self)));
-            table.setTarget(Some(self));
-            table.setDoubleAction(Some(sel!(openClickedRow:)));
-        }
-        unsafe { table.setMenu(Some(&self.make_context_menu())) };
+        let table = self.make_table(autosave);
 
         let scroll = NSScrollView::initWithFrame(
             NSScrollView::alloc(mtm),
@@ -697,7 +699,12 @@ impl LibraryWindow {
 fn start_of_day(days: i64) -> i64 {
     let calendar = NSCalendar::currentCalendar();
     let today = calendar.startOfDayForDate(&NSDate::now());
-    today.timeIntervalSince1970() as i64 + days * 24 * 60 * 60
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "0 時ちょうどの秒なので小数部はない"
+    )]
+    let today = today.timeIntervalSince1970() as i64;
+    today + days * 24 * 60 * 60
 }
 
 fn index_set_to_vec(set: &NSIndexSet) -> Vec<usize> {

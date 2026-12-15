@@ -4,63 +4,108 @@
 
 //! メニューバー。
 
+use std::cell::OnceCell;
+
 use objc2::rc::Retained;
 use objc2::runtime::Sel;
 use objc2::{MainThreadMarker, MainThreadOnly, sel};
 use objc2_app_kit::{NSEventModifierFlags, NSMenu, NSMenuItem};
 use objc2_foundation::NSString;
 
+/// 「ブックマーク」メニューの、先頭の固定の項目の数（後ろにブックマークを並べる）
+pub(crate) const BOOKMARKS_MENU_FIXED_ITEMS: isize = 3;
+
+/// 「ブックマーク」メニューに並べる最大数
+pub(crate) const BOOKMARKS_MENU_LIMIT: usize = 50;
+
+const COMMAND_SHIFT: NSEventModifierFlags =
+    NSEventModifierFlags(NSEventModifierFlags::Command.0 | NSEventModifierFlags::Shift.0);
+const COMMAND_OPTION: NSEventModifierFlags =
+    NSEventModifierFlags(NSEventModifierFlags::Command.0 | NSEventModifierFlags::Option.0);
+
+thread_local! {
+    /// 「ブックマーク」メニュー（開く前にブックマークを並べ直す）
+    static BOOKMARKS_MENU: OnceCell<Retained<NSMenu>> = const { OnceCell::new() };
+}
+
+/// メニューバーを作る
 pub(crate) fn build_main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
-    fn item(
-        mtm: MainThreadMarker,
-        title: &str,
-        action: Option<Sel>,
-        key: &str,
-    ) -> Retained<NSMenuItem> {
-        unsafe {
-            NSMenuItem::initWithTitle_action_keyEquivalent(
-                NSMenuItem::alloc(mtm),
-                &NSString::from_str(title),
-                action,
-                &NSString::from_str(key),
-            )
-        }
-    }
-
-    fn with_modifiers(
-        item: Retained<NSMenuItem>,
-        mask: NSEventModifierFlags,
-    ) -> Retained<NSMenuItem> {
-        item.setKeyEquivalentModifierMask(mask);
-        item
-    }
-
-    fn submenu(
-        mtm: MainThreadMarker,
-        title: &str,
-        items: &[Retained<NSMenuItem>],
-    ) -> Retained<NSMenuItem> {
-        let menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str(title));
-        for i in items {
-            menu.addItem(i);
-        }
-        let holder = item(mtm, title, None, "");
-        holder.setSubmenu(Some(&menu));
-        holder
-    }
-
-    let command_shift = NSEventModifierFlags::Command | NSEventModifierFlags::Shift;
-    let command_option = NSEventModifierFlags::Command | NSEventModifierFlags::Option;
-
     let main = NSMenu::new(mtm);
-    main.addItem(&submenu(
+    main.addItem(&app_menu(mtm));
+    main.addItem(&file_menu(mtm));
+    main.addItem(&edit_menu(mtm));
+    main.addItem(&view_menu(mtm));
+    main.addItem(&history_menu(mtm));
+    let bookmarks = bookmarks_menu_item(mtm);
+    if let Some(menu) = bookmarks.submenu() {
+        BOOKMARKS_MENU.with(|m| {
+            let _ = m.set(menu);
+        });
+    }
+    main.addItem(&bookmarks);
+    main.addItem(&develop_menu(mtm));
+    main
+}
+
+/// 「ブックマーク」メニュー（build_main_menu の前は None）
+pub(crate) fn bookmarks_menu() -> Option<Retained<NSMenu>> {
+    BOOKMARKS_MENU.with(|m| m.get().cloned())
+}
+
+/// `menu` が「ブックマーク」メニューか
+pub(crate) fn is_bookmarks_menu(menu: &NSMenu) -> bool {
+    BOOKMARKS_MENU.with(|m| {
+        m.get()
+            .is_some_and(|b| crate::ui::is_same_object(&**b, menu))
+    })
+}
+
+fn item(
+    mtm: MainThreadMarker,
+    title: &str,
+    action: Option<Sel>,
+    key: &str,
+) -> Retained<NSMenuItem> {
+    // SAFETY: action は WindowController / AppController（またはファーストレスポンダ）が持つメソッド
+    unsafe {
+        NSMenuItem::initWithTitle_action_keyEquivalent(
+            NSMenuItem::alloc(mtm),
+            &NSString::from_str(title),
+            action,
+            &NSString::from_str(key),
+        )
+    }
+}
+
+fn with_modifiers(item: Retained<NSMenuItem>, mask: NSEventModifierFlags) -> Retained<NSMenuItem> {
+    item.setKeyEquivalentModifierMask(mask);
+    item
+}
+
+fn submenu(
+    mtm: MainThreadMarker,
+    title: &str,
+    items: &[Retained<NSMenuItem>],
+) -> Retained<NSMenuItem> {
+    let menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str(title));
+    for i in items {
+        menu.addItem(i);
+    }
+    let holder = item(mtm, title, None, "");
+    holder.setSubmenu(Some(&menu));
+    holder
+}
+
+/// アプリのメニュー
+fn app_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
+    submenu(
         mtm,
         "noctis",
         &[
             item(mtm, "noctis を隠す", Some(sel!(hide:)), "h"),
             with_modifiers(
                 item(mtm, "ほかを隠す", Some(sel!(hideOtherApplications:)), "h"),
-                command_option,
+                COMMAND_OPTION,
             ),
             item(mtm, "すべてを表示", Some(sel!(unhideAllApplications:)), ""),
             NSMenuItem::separatorItem(mtm),
@@ -68,9 +113,12 @@ pub(crate) fn build_main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
             NSMenuItem::separatorItem(mtm),
             item(mtm, "noctis を終了", Some(sel!(terminate:)), "q"),
         ],
-    ));
+    )
+}
 
-    let mut file_items = vec![
+/// 「ファイル」メニュー（タブとウィンドウ）
+fn file_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
+    let mut items = vec![
         item(mtm, "新規タブ", Some(sel!(newTab:)), "t"),
         item(mtm, "新規ウィンドウ", Some(sel!(newWindow:)), "n"),
         with_modifiers(
@@ -80,7 +128,7 @@ pub(crate) fn build_main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
                 Some(sel!(newPrivateWindow:)),
                 "n",
             ),
-            command_shift,
+            COMMAND_SHIFT,
         ),
         item(mtm, "タブを閉じる", Some(sel!(closeTab:)), "w"),
         NSMenuItem::separatorItem(mtm),
@@ -92,16 +140,16 @@ pub(crate) fn build_main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
                 Some(sel!(reopenClosedTab:)),
                 "t",
             ),
-            command_shift,
+            COMMAND_SHIFT,
         ),
         NSMenuItem::separatorItem(mtm),
         with_modifiers(
             item(mtm, "次のタブを表示", Some(sel!(selectNextTab:)), "]"),
-            command_shift,
+            COMMAND_SHIFT,
         ),
         with_modifiers(
             item(mtm, "前のタブを表示", Some(sel!(selectPreviousTab:)), "["),
-            command_shift,
+            COMMAND_SHIFT,
         ),
         NSMenuItem::separatorItem(mtm),
     ];
@@ -118,12 +166,14 @@ pub(crate) fn build_main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
             &number.to_string(),
         );
         entry.setTag(number);
-        file_items.push(entry);
+        items.push(entry);
     }
-    main.addItem(&submenu(mtm, "ファイル", &file_items));
+    submenu(mtm, "ファイル", &items)
+}
 
-    // 編集操作はファーストレスポンダ（WKWebView やアドレスバー）が処理する
-    main.addItem(&submenu(
+/// 「編集」メニュー。編集操作はファーストレスポンダ（WKWebView やアドレスバー）が処理する
+fn edit_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
+    submenu(
         mtm,
         "編集",
         &[
@@ -139,11 +189,15 @@ pub(crate) fn build_main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
             item(mtm, "次を検索", Some(sel!(findNext:)), "g"),
             with_modifiers(
                 item(mtm, "前を検索", Some(sel!(findPrevious:)), "g"),
-                command_shift,
+                COMMAND_SHIFT,
             ),
         ],
-    ));
-    main.addItem(&submenu(
+    )
+}
+
+/// 「表示」メニュー
+fn view_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
+    submenu(
         mtm,
         "表示",
         &[
@@ -167,8 +221,12 @@ pub(crate) fn build_main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
             item(mtm, "縮小", Some(sel!(zoomOut:)), "-"),
             item(mtm, "実際のサイズ", Some(sel!(actualSize:)), "0"),
         ],
-    ));
-    main.addItem(&submenu(
+    )
+}
+
+/// 「履歴」メニュー
+fn history_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
+    submenu(
         mtm,
         "履歴",
         &[item(
@@ -177,10 +235,14 @@ pub(crate) fn build_main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
             Some(sel!(showHistory:)),
             "y",
         )],
-    ));
-    main.addItem(&submenu(
+    )
+}
+
+/// 「ブックマーク」メニュー（固定の項目の後ろに、開くたびにブックマークを並べる）
+fn bookmarks_menu_item(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
+    submenu(
         mtm,
-        BOOKMARKS_MENU_TITLE,
+        "ブックマーク",
         &[
             item(
                 mtm,
@@ -195,12 +257,16 @@ pub(crate) fn build_main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
                     Some(sel!(showBookmarks:)),
                     "b",
                 ),
-                command_option,
+                COMMAND_OPTION,
             ),
             NSMenuItem::separatorItem(mtm),
         ],
-    ));
-    main.addItem(&submenu(
+    )
+}
+
+/// 「開発」メニュー
+fn develop_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
+    submenu(
         mtm,
         "開発",
         &[
@@ -211,7 +277,7 @@ pub(crate) fn build_main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
                     Some(sel!(showWebInspector:)),
                     "i",
                 ),
-                command_option,
+                COMMAND_OPTION,
             ),
             with_modifiers(
                 item(
@@ -223,14 +289,5 @@ pub(crate) fn build_main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
                 NSEventModifierFlags::Control,
             ),
         ],
-    ));
-    main
+    )
 }
-
-/// メニューバーの「ブックマーク」メニュー。先頭の固定の項目の数（後ろにブックマークを並べる）
-pub(crate) const BOOKMARKS_MENU_TITLE: &str = "ブックマーク";
-
-pub(crate) const BOOKMARKS_MENU_FIXED_ITEMS: isize = 3;
-
-/// 「ブックマーク」メニューに並べる最大数
-pub(crate) const BOOKMARKS_MENU_LIMIT: usize = 50;

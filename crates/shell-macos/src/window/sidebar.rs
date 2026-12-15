@@ -5,7 +5,9 @@
 //! 垂直タブのサイドバーとタブの行。
 
 use objc2::rc::Retained;
-use objc2::{ClassType, DefinedClass, MainThreadOnly, Message, define_class, msg_send, sel};
+use objc2::{
+    ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel,
+};
 use objc2_app_kit::{
     NSAutoresizingMaskOptions, NSBox, NSBoxType, NSButton, NSColor, NSEvent, NSImage,
     NSImageScaling, NSImageView, NSLayoutAttribute, NSLayoutConstraintOrientation, NSLineBreakMode,
@@ -96,6 +98,34 @@ pub(crate) fn default_favicon() -> Retained<NSImage> {
     symbol_image("globe", "Web ページ").expect("SF Symbol exists")
 }
 
+/// タブの行を縦に並べる一覧と、それを載せるスクロールビュー（タブが多いときはスクロールする）。
+/// 一覧はスクロールビューの中身（上端を原点にするビュー）に置き、上から詰める
+fn make_tab_list(
+    mtm: MainThreadMarker,
+) -> (
+    Retained<NSScrollView>,
+    Retained<FlippedView>,
+    Retained<NSStackView>,
+) {
+    let tab_list = NSStackView::new(mtm);
+    tab_list.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
+    tab_list.setAlignment(NSLayoutAttribute::Leading);
+    tab_list.setSpacing(2.0);
+    tab_list.setTranslatesAutoresizingMaskIntoConstraints(false);
+
+    // SAFETY: FlippedView は NSView の子クラスで、init で使える状態になる
+    let document: Retained<FlippedView> = unsafe { msg_send![FlippedView::alloc(mtm), init] };
+    document.setTranslatesAutoresizingMaskIntoConstraints(false);
+    document.addSubview(&tab_list);
+    let scroll = NSScrollView::new(mtm);
+    scroll.setDrawsBackground(false);
+    scroll.setHasVerticalScroller(true);
+    scroll.setAutohidesScrollers(true);
+    scroll.setDocumentView(Some(&document));
+    scroll.setTranslatesAutoresizingMaskIntoConstraints(false);
+    (scroll, document, tab_list)
+}
+
 impl WindowController {
     /// 垂直タブのサイドバーを作る（上に「新しいタブ」、その下にタブの一覧）。
     pub(crate) fn make_sidebar(&self) -> (Retained<NSVisualEffectView>, Retained<NSStackView>) {
@@ -131,23 +161,8 @@ impl WindowController {
         new_tab.setTranslatesAutoresizingMaskIntoConstraints(false);
         sidebar.addSubview(&new_tab);
 
-        let tab_list = NSStackView::new(mtm);
-        tab_list.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-        tab_list.setAlignment(NSLayoutAttribute::Leading);
-        tab_list.setSpacing(2.0);
-        tab_list.setTranslatesAutoresizingMaskIntoConstraints(false);
-
-        // タブが多いときはスクロールする。中身は上から詰める
-        let document: Retained<FlippedView> = unsafe { msg_send![FlippedView::alloc(mtm), init] };
-        document.setTranslatesAutoresizingMaskIntoConstraints(false);
-        document.addSubview(&tab_list);
+        let (scroll, document, tab_list) = make_tab_list(mtm);
         let _ = self.ivars().tab_list_document.set(document.clone());
-        let scroll = NSScrollView::new(mtm);
-        scroll.setDrawsBackground(false);
-        scroll.setHasVerticalScroller(true);
-        scroll.setAutohidesScrollers(true);
-        scroll.setDocumentView(Some(&document));
-        scroll.setTranslatesAutoresizingMaskIntoConstraints(false);
         sidebar.addSubview(&scroll);
 
         let clip = scroll.contentView();
@@ -348,7 +363,7 @@ impl WindowController {
             let is_active = active == Some(tab.id);
             row.title.setStringValue(&label);
             row.background.setToolTip(Some(&label));
-            row.close.setTag(tab.id as isize);
+            row.close.setTag(tab.id.tag());
             match &tab.favicon {
                 Some(image) => row.icon.setImage(Some(image)),
                 None => row.icon.setImage(Some(&default_favicon())),
@@ -360,7 +375,7 @@ impl WindowController {
             let playing = tab.pending.is_none() && is_playing_audio(&tab.web_view);
             row.audio.setHidden(!(muted || playing));
             row.audio.setAlphaValue(text_alpha);
-            row.audio.setTag(tab.id as isize);
+            row.audio.setTag(tab.id.tag());
             let (symbol, label) = if muted {
                 ("speaker.slash.fill", "タブの音を出す")
             } else {

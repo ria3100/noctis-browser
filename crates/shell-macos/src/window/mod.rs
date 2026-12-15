@@ -27,6 +27,7 @@ use std::ffi::c_void;
 
 use block2::RcBlock;
 use noctis_core::find::Direction;
+use noctis_core::tabs::Neighbor;
 use noctis_core::zoom;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
@@ -54,7 +55,6 @@ use objc2_web_kit::{
 use url::Url;
 
 use crate::app::{open_browser_window, save_all_sessions};
-use crate::menu::BOOKMARKS_MENU_TITLE;
 use crate::pdf::write_pdf;
 use crate::ui::{FlippedView, is_same_object, symbol_image};
 use crate::webkit::{
@@ -63,13 +63,15 @@ use crate::webkit::{
 };
 use crate::window::find::FindMode;
 use crate::window::layout::{DEFAULTS_TERMINAL_HEIGHT, TERMINAL_DEFAULT_HEIGHT};
-use crate::window::settings::{DEFAULTS_SIDEBAR_COMPACT, DEFAULTS_SIDEBAR_HIDDEN};
+use crate::window::settings::{
+    DEFAULTS_SIDEBAR_COMPACT, DEFAULTS_SIDEBAR_HIDDEN, TAB_STYLE_COMPACT_TAG,
+};
 use crate::window::sidebar::TabRow;
 use crate::window::tab_drag::TabDrag;
 use crate::window::tabs::snapshot_tab;
 use crate::window::toolbar::{ITEM_BACK, ITEM_FORWARD, ITEM_RELOAD, toolbar_identifiers};
 use crate::{
-    downloads, find_bar, library, notifications, prompts, security, session, site_data,
+    downloads, find_bar, library, menu, notifications, prompts, security, session, site_data,
     suggestions, terminal,
 };
 
@@ -89,7 +91,26 @@ pub(crate) const OBSERVED_KEYS: [&str; 7] = [
     "_isPlayingAudio",
 ];
 
-pub(crate) type TabId = u64;
+/// タブの ID（ウィンドウの中で一意。閉じたタブの ID は使い回さない）
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub(crate) struct TabId(u64);
+
+impl TabId {
+    /// 次に開くタブの ID
+    fn next(self) -> Self {
+        Self(self.0 + 1)
+    }
+
+    /// ボタンの tag に入れる値
+    pub(crate) fn tag(self) -> isize {
+        isize::try_from(self.0).expect("タブの ID は isize に収まる")
+    }
+
+    /// ボタンの tag から戻す（タブの ID でない値なら None）
+    pub(crate) fn from_tag(tag: isize) -> Option<Self> {
+        u64::try_from(tag).ok().map(Self)
+    }
+}
 
 pub(crate) struct Tab {
     id: TabId,
@@ -240,7 +261,7 @@ define_class!(
     unsafe impl NSMenuDelegate for WindowController {
         #[unsafe(method(menuWillOpen:))]
         fn menu_will_open(&self, menu: &NSMenu) {
-            if menu.title().to_string() == BOOKMARKS_MENU_TITLE {
+            if menu::is_bookmarks_menu(menu) {
                 self.rebuild_bookmarks_menu(menu);
             } else {
                 self.refresh_zoom_label();
@@ -441,7 +462,7 @@ define_class!(
             if let Some(credential) = security::server_trust_credential(challenge) {
                 completion_handler.call((
                     objc2_foundation::NSURLSessionAuthChallengeDisposition::UseCredential,
-                    Retained::as_ptr(&credential) as *mut _,
+                    Retained::as_ptr(&credential).cast_mut(),
                 ));
                 return;
             }
@@ -454,17 +475,17 @@ define_class!(
             // エラーページは履歴に残さない
             let is_error_page = navigation.is_some_and(|navigation| {
                 let mut pages = self.ivars().error_pages.borrow_mut();
-                let found = pages.iter().position(|n| std::ptr::eq(&**n, navigation));
+                let found = pages.iter().position(|n| std::ptr::eq(&raw const **n, navigation));
                 found.map(|i| pages.swap_remove(i)).is_some()
             });
             // エラーページとプライベートウィンドウは履歴に残さない
             if !is_error_page
                 && self.is_recording_history()
                 && let Some(url) = unsafe { web_view.URL() }.and_then(|u| u.absoluteString()) {
-                let title = unsafe { web_view.title() }.map(|t| t.to_string()).unwrap_or_default();
+                let title = unsafe { web_view.title() }.map_or_default(|t| t.to_string());
                 library::record_visit(&url.to_string(), &title);
             }
-            self.save_session();
+            save_all_sessions();
         }
 
         /// Web コンテンツのプロセスが落ちた。タブを残したまま再読み込みする。
@@ -668,7 +689,7 @@ define_class!(
             completion_handler: &block2::DynBlock<dyn Fn(*mut NSMenu)>,
         ) {
             self.adjust_context_menu(menu, element);
-            completion_handler.call((menu as *const NSMenu as *mut NSMenu,));
+            completion_handler.call((std::ptr::from_ref::<NSMenu>(menu).cast_mut(),));
         }
 
         /// アドレスバーの鍵が押された
@@ -762,7 +783,7 @@ define_class!(
             };
             let mtm = self.mtm();
             let panel = NSSavePanel::savePanel(mtm);
-            #[allow(deprecated)]
+            #[expect(deprecated, reason = "置き換えの setAllowedContentTypes は UTType が必要になるため")]
             panel.setAllowedFileTypes(Some(&NSArray::from_retained_slice(&[NSString::from_str(
                 "pdf",
             )])));
@@ -810,7 +831,7 @@ define_class!(
         #[unsafe(method(openBookmark:))]
         fn open_bookmark(&self, sender: Option<&NSMenuItem>) {
             let Some(url) = sender
-                .and_then(|item| item.representedObject())
+                .and_then(objc2_app_kit::NSMenuItem::representedObject)
                 .and_then(|o| o.downcast::<NSString>().ok())
                 .and_then(|u| Url::parse(&u.to_string()).ok())
             else {
@@ -862,7 +883,9 @@ define_class!(
         /// タブの行のスピーカーが押された。そのタブの音を消す / 出す
         #[unsafe(method(toggleTabMute:))]
         fn toggle_tab_mute(&self, sender: &NSButton) {
-            let id = sender.tag() as TabId;
+            let Some(id) = TabId::from_tag(sender.tag()) else {
+                return;
+            };
             let web_view = self
                 .ivars()
                 .tabs
@@ -879,13 +902,15 @@ define_class!(
         /// サイドバーの行の閉じるボタンが押された（tag がタブの ID）
         #[unsafe(method(closeTabRow:))]
         fn close_tab_row(&self, sender: &NSButton) {
-            self.close_tab_by_id(sender.tag() as TabId);
+            if let Some(id) = TabId::from_tag(sender.tag()) {
+                self.close_tab_by_id(id);
+            }
         }
 
         /// 設定ウィンドウで、タブの表示（tag 0: 通常 / 1: コンパクト）が選ばれた
         #[unsafe(method(tabStyleChanged:))]
         fn tab_style_changed(&self, sender: &NSButton) {
-            let compact = sender.tag() == 1;
+            let compact = sender.tag() == TAB_STYLE_COMPACT_TAG;
             NSUserDefaults::standardUserDefaults()
                 .setBool_forKey(compact, &NSString::from_str(DEFAULTS_SIDEBAR_COMPACT));
             for controller in all_controllers() {
@@ -931,20 +956,19 @@ define_class!(
         /// ⌘1〜⌘9（tag が 1〜9。9 は最後のタブ）
         #[unsafe(method(selectTabByNumber:))]
         fn select_tab_by_number(&self, sender: &NSMenuItem) {
-            let count = self.ivars().tabs.borrow().len() as isize;
-            let number = sender.tag();
-            let index = if number == 9 { count - 1 } else { number - 1 };
-            self.activate_tab_at(index);
+            if let Ok(number) = usize::try_from(sender.tag()) {
+                self.activate_tab_number(number);
+            }
         }
 
         #[unsafe(method(selectNextTab:))]
         fn select_next_tab(&self, _sender: Option<&AnyObject>) {
-            self.activate_relative_tab(1);
+            self.activate_neighbor_tab(Neighbor::Next);
         }
 
         #[unsafe(method(selectPreviousTab:))]
         fn select_previous_tab(&self, _sender: Option<&AnyObject>) {
-            self.activate_relative_tab(-1);
+            self.activate_neighbor_tab(Neighbor::Previous);
         }
 
         #[unsafe(method(focusAddressBar:))]
@@ -1121,7 +1145,7 @@ impl WindowController {
             this.ivars()
                 .sheets
                 .borrow_mut()
-                .retain(|s| !std::ptr::eq(&**s, &*sheet));
+                .retain(|s| !std::ptr::eq(&raw const **s, &raw const *sheet));
             on_response(response);
         });
         alert.beginSheetModalForWindow_completionHandler(window, Some(&handler));
@@ -1269,11 +1293,6 @@ impl WindowController {
         }
         window.setDelegate(Some(ProtocolObject::from_ref(self)));
         window
-    }
-
-    /// 開いているタブを保存する（全ウィンドウ分をまとめて保存する）
-    pub(crate) fn save_session(&self) {
-        save_all_sessions();
     }
 
     /// 保存するこのウィンドウのタブ（保存するタブがなければ None）
