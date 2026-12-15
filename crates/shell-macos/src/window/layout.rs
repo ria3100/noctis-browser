@@ -215,21 +215,22 @@ impl WindowController {
     }
 
     /// 境界線のドラッグで高さを変える（`bottom_to_top` はウィンドウの下端から境界線までの高さ）。
-    /// `save` が true なら（ドラッグの終わり）高さを保存する
-    pub(crate) fn set_terminal_height(&self, bottom_to_top: f64, save: bool) {
+    /// 合わせた高さを返す（ウィンドウがなければ None）
+    pub(crate) fn resize_terminal(&self, bottom_to_top: f64) -> Option<f64> {
         let ivars = self.ivars();
-        let Some(window) = ivars.window.get() else {
-            return;
-        };
-        let Some(root) = window.contentView() else {
-            return;
-        };
+        let window = ivars.window.get()?;
+        let root = window.contentView()?;
         let bounds = root.bounds();
         let top = (bounds.size.height - window.contentLayoutRect().size.height).max(0.0);
         let height = self.clamped_terminal_height(bottom_to_top, bounds.size.height - top);
         ivars.terminal_height.set(height);
         self.layout_content();
-        if save {
+        Some(height)
+    }
+
+    /// ドラッグし終えた。高さを合わせ、次に開くときのために保存する
+    pub(crate) fn finish_terminal_resize(&self, bottom_to_top: f64) {
+        if let Some(height) = self.resize_terminal(bottom_to_top) {
             NSUserDefaults::standardUserDefaults()
                 .setDouble_forKey(height, &NSString::from_str(DEFAULTS_TERMINAL_HEIGHT));
         }

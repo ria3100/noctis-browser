@@ -4,6 +4,7 @@
 
 //! ツールバーの項目と「…」メニュー（ズームを含む）。
 
+use noctis_core::zoom;
 use objc2::rc::Retained;
 use objc2::runtime::{ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadOnly, sel};
@@ -33,11 +34,6 @@ pub(crate) const ITEM_MORE: &str = "noctis.more";
 pub(crate) const ZOOM_MENU_WIDTH: f64 = 320.0;
 
 pub(crate) const ZOOM_MENU_TITLE_X: f64 = 35.0;
-
-/// ページの拡大率の段階（Safari と同じ）
-pub(crate) const ZOOM_LEVELS: [f64; 13] = [
-    0.5, 0.63, 0.75, 0.85, 1.0, 1.15, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0,
-];
 
 pub(crate) fn toolbar_identifiers() -> Retained<NSArray<NSString>> {
     // SAFETY: AppKit が定義する定数を読むだけ。
@@ -277,21 +273,12 @@ impl WindowController {
         label.setStringValue(&NSString::from_str(&format!("{:.0}%", zoom * 100.0)));
     }
 
-    pub(crate) fn step_zoom(&self, direction: isize) {
+    pub(crate) fn step_zoom(&self, step: zoom::Step) {
         let Some(web_view) = self.active_web_view() else {
             return;
         };
         let current = unsafe { web_view.pageZoom() };
-        let next = if direction > 0 {
-            ZOOM_LEVELS.iter().copied().find(|z| *z > current + 0.001)
-        } else {
-            ZOOM_LEVELS
-                .iter()
-                .rev()
-                .copied()
-                .find(|z| *z < current - 0.001)
-        };
-        if let Some(zoom) = next {
+        if let Some(zoom) = zoom::next_level(current, step) {
             unsafe { web_view.setPageZoom(zoom) };
         }
         self.refresh_zoom_label();

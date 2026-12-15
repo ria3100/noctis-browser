@@ -12,7 +12,7 @@ use objc2::{MainThreadMarker, Message, msg_send, sel};
 use objc2_app_kit::NSEventModifierFlags;
 use objc2_foundation::{
     NSBundle, NSEdgeInsets, NSError, NSNumber, NSObjectNSKeyValueCoding, NSString, NSURL,
-    NSURLRequest, NSURLResponse,
+    NSURLErrorCancelled, NSURLRequest, NSURLResponse,
 };
 use objc2_web_kit::{
     WKNavigation, WKNavigationAction, WKNavigationType, WKPermissionDecision, WKWebView,
@@ -21,7 +21,7 @@ use objc2_web_kit::{
 use url::Url;
 
 use crate::security;
-use crate::window::WindowKind;
+use crate::window::{Activation, WindowKind};
 
 thread_local! {
     /// 全ウィンドウで共有する Web ビューの設定（Cookie などの保存先を含む）
@@ -178,7 +178,7 @@ pub(crate) fn show_inspector(web_view: &WKWebView) {
 
 /// ⌘ クリック・中クリックでリンクを開くとき、新しいタブを前面に出すか（⇧ も押していれば出す）。
 /// それ以外の操作なら None
-pub(crate) fn link_new_tab_disposition(action: &WKNavigationAction) -> Option<bool> {
+pub(crate) fn link_new_tab_disposition(action: &WKNavigationAction) -> Option<Activation> {
     if unsafe { action.navigationType() } != WKNavigationType::LinkActivated {
         return None;
     }
@@ -188,7 +188,11 @@ pub(crate) fn link_new_tab_disposition(action: &WKNavigationAction) -> Option<bo
     if !(flags.contains(NSEventModifierFlags::Command) || middle) {
         return None;
     }
-    Some(flags.contains(NSEventModifierFlags::Shift))
+    Some(if flags.contains(NSEventModifierFlags::Shift) {
+        Activation::Foreground
+    } else {
+        Activation::Background
+    })
 }
 
 pub(crate) fn permission_decision(granted: bool) -> WKPermissionDecision {
@@ -222,9 +226,10 @@ pub(crate) fn show_error_page(
     web_view: &WKWebView,
     error: &NSError,
 ) -> Option<Retained<WKNavigation>> {
-    // 利用者やページによる中断（NSURLErrorCancelled）、ダウンロードへの切り替え（WebKitErrorFrameLoadInterruptedByPolicyChange）は除く
+    // 利用者やページによる中断と、ダウンロードへの切り替えは除く
     let code = error.code();
-    if code == -999 || code == 102 {
+    if code == NSURLErrorCancelled || code == WEB_KIT_ERROR_FRAME_LOAD_INTERRUPTED_BY_POLICY_CHANGE
+    {
         return None;
     }
     let failing_url = error
@@ -237,18 +242,10 @@ pub(crate) fn show_error_page(
             web_view.loadHTMLString_baseURL(&NSString::from_str(&html), failing_url.as_deref())
         };
     }
-    let description = escape_html(&error.localizedDescription().to_string());
-    let html = format!(
-        "<!doctype html><meta charset=utf-8><title>ページを開けません</title>\
-         <style>body{{font:15px -apple-system,sans-serif;color:#555;max-width:560px;margin:15vh auto;padding:0 24px}}\
-         h1{{font-size:22px;color:#222}}@media(prefers-color-scheme:dark){{body{{background:#1e1e1e;color:#aaa}}h1{{color:#eee}}}}</style>\
-         <h1>ページを開けません</h1><p>{description}</p>"
-    );
+    let html = noctis_core::page::error_page(&error.localizedDescription().to_string());
     unsafe { web_view.loadHTMLString_baseURL(&NSString::from_str(&html), failing_url.as_deref()) }
 }
 
-pub(crate) fn escape_html(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-}
+/// WebKit のエラー `WebKitErrorFrameLoadInterruptedByPolicyChange`（WebKitErrors.h）。
+/// 読み込みがダウンロードに切り替わったときに来る
+const WEB_KIT_ERROR_FRAME_LOAD_INTERRUPTED_BY_POLICY_CHANGE: isize = 102;

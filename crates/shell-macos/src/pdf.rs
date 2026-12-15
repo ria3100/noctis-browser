@@ -44,25 +44,3 @@ pub(crate) fn write_pdf(web_view: &WKWebView, window: &NSWindow, url: &NSURL) {
         );
     }
 }
-
-/// PDF のファイル名に使えるようにしたページのタイトル
-pub(crate) fn pdf_file_stem(title: &str) -> String {
-    let stem: String = title
-        .chars()
-        .map(|c| {
-            if c == '/' || c == ':' || c.is_control() {
-                '_'
-            } else {
-                c
-            }
-        })
-        .collect();
-    let stem = stem.trim().trim_start_matches('.');
-    // 長すぎる名前は保存できないので切り詰める
-    let stem: String = stem.chars().take(120).collect();
-    if stem.is_empty() {
-        "ページ".to_owned()
-    } else {
-        stem
-    }
-}

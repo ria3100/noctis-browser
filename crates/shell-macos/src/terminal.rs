@@ -1033,7 +1033,7 @@ define_class!(
             };
             let point = root.convertPoint_fromView(event.locationInWindow(), None);
             if let Some(delegate) = crate::window::controller_for_view(self) {
-                delegate.set_terminal_height(point.y, false);
+                delegate.resize_terminal(point.y);
             }
         }
 
@@ -1044,7 +1044,7 @@ define_class!(
             };
             let point = root.convertPoint_fromView(event.locationInWindow(), None);
             if let Some(delegate) = crate::window::controller_for_view(self) {
-                delegate.set_terminal_height(point.y, true);
+                delegate.finish_terminal_resize(point.y);
             }
         }
     }

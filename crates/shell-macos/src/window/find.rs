@@ -7,6 +7,7 @@
 use std::ptr::NonNull;
 
 use block2::RcBlock;
+use noctis_core::find::{Direction, next_match_index};
 use objc2::runtime::AnyObject;
 use objc2::{DefinedClass, MainThreadOnly, Message};
 use objc2_foundation::{NSError, NSNumber, NSString};
@@ -15,10 +16,18 @@ use objc2_web_kit::{WKFindConfiguration, WKFindResult};
 use crate::find_bar;
 use crate::window::WindowController;
 
+/// 検索の始め方
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FindMode {
+    /// 今の一致の次（前）を探す
+    Next,
+    /// 検索する文字が変わった。ページの先頭から探し、一致の数を数え直す
+    NewQuery,
+}
+
 impl WindowController {
-    /// 表示中のタブで、検索バーの文字の次（`backwards` なら前）の一致を選ぶ。
-    /// `restart` が true（文字が変わった）ならページの先頭から探し、一致の数を数え直す
-    pub(crate) fn find(&self, backwards: bool, restart: bool) {
+    /// 表示中のタブで、検索バーの文字の `direction` 側の一致を選ぶ
+    pub(crate) fn find(&self, direction: Direction, mode: FindMode) {
         let ivars = self.ivars();
         let (Some(find_bar), Some(web_view)) = (ivars.find_bar.get(), self.active_web_view())
         else {
@@ -42,7 +51,7 @@ impl WindowController {
             };
             let configuration = unsafe { WKFindConfiguration::new(app.mtm()) };
             unsafe {
-                configuration.setBackwards(backwards);
+                configuration.setBackwards(direction == Direction::Backward);
                 configuration.setWraps(true);
                 configuration.setCaseSensitive(false);
             }
@@ -50,7 +59,7 @@ impl WindowController {
             let done = RcBlock::new(move |result: NonNull<WKFindResult>| {
                 // SAFETY: WebKit がメインスレッドで有効な結果を渡す。
                 let found = unsafe { result.as_ref().matchFound() };
-                app_for_done.after_find(found, backwards, restart);
+                app_for_done.after_find(found, direction, mode);
             });
             let query = app
                 .ivars()
@@ -66,7 +75,7 @@ impl WindowController {
                 )
             };
         });
-        if restart {
+        if mode == FindMode::NewQuery {
             // 選択を外してから探すと、ページの先頭から（1 件目から）見つかる
             unsafe {
                 web_view.evaluateJavaScript_completionHandler(
@@ -79,7 +88,7 @@ impl WindowController {
         }
     }
 
-    pub(crate) fn after_find(&self, found: bool, backwards: bool, restart: bool) {
+    fn after_find(&self, found: bool, direction: Direction, mode: FindMode) {
         let ivars = self.ivars();
         let Some(find_bar) = ivars.find_bar.get() else {
             return;
@@ -92,7 +101,7 @@ impl WindowController {
                 .setStringValue(&NSString::from_str("見つかりません"));
             return;
         }
-        if restart {
+        if mode == FindMode::NewQuery {
             ivars.find_index.set(1);
             let Some(web_view) = self.active_web_view() else {
                 return;
@@ -119,16 +128,11 @@ impl WindowController {
             };
             return;
         }
-        let count = ivars.find_count.get().max(1);
-        let index = ivars.find_index.get();
-        let next = if backwards {
-            if index <= 1 { count } else { index - 1 }
-        } else if index >= count {
-            1
-        } else {
-            index + 1
-        };
-        ivars.find_index.set(next);
+        ivars.find_index.set(next_match_index(
+            ivars.find_index.get(),
+            ivars.find_count.get(),
+            direction,
+        ));
         self.refresh_find_count();
     }
 

@@ -2,9 +2,13 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! OS 非依存の状態管理（タブ、ナビゲーション、設定）。
+//! OS に依存しない処理（アドレスバーの入力の解釈、ページ内検索・ズームの段階、エラーページ）。
 
 #![forbid(unsafe_code)]
+
+pub mod find;
+pub mod page;
+pub mod zoom;
 
 use url::Url;
 

@@ -17,6 +17,8 @@ use objc2::{MainThreadOnly, Message, msg_send};
 use objc2_app_kit::{NSAlert, NSAlertSecondButtonReturn, NSAlertStyle};
 use objc2_foundation::{
     NSArray, NSData, NSError, NSString, NSURL, NSURLAuthenticationChallenge, NSURLCredential,
+    NSURLErrorServerCertificateHasBadDate, NSURLErrorServerCertificateHasUnknownRoot,
+    NSURLErrorServerCertificateNotYetValid, NSURLErrorServerCertificateUntrusted,
 };
 use objc2_web_kit::{WKNavigationAction, WKNavigationType, WKWebView};
 
@@ -116,10 +118,12 @@ fn leaf_certificate(trust: *const OpaqueSecTrust) -> Option<Vec<u8>> {
 /// 読み込みのエラーが証明書のエラーなら、そのページの HTML（利用者が表示を選べるものだけ）
 pub(crate) fn certificate_error_page(web_view: &WKWebView, error: &NSError) -> Option<String> {
     let reason = match error.code() {
-        -1201 => "証明書の有効期限が切れています。",
-        -1202 => "証明書を信頼できません（自己署名の証明書や、別のサイトの証明書など）。",
-        -1203 => "証明書の発行元を信頼できません。",
-        -1204 => "証明書がまだ有効になっていません。",
+        NSURLErrorServerCertificateHasBadDate => "証明書の有効期限が切れています。",
+        NSURLErrorServerCertificateUntrusted => {
+            "証明書を信頼できません（自己署名の証明書や、別のサイトの証明書など）。"
+        }
+        NSURLErrorServerCertificateHasUnknownRoot => "証明書の発行元を信頼できません。",
+        NSURLErrorServerCertificateNotYetValid => "証明書がまだ有効になっていません。",
         _ => return None,
     };
     let user_info = error.userInfo();
@@ -143,18 +147,10 @@ pub(crate) fn certificate_error_page(web_view: &WKWebView, error: &NSError) -> O
             },
         )
     });
-    let host = crate::webkit::escape_html(&display_host);
-    Some(format!(
-        "<!doctype html><meta charset=utf-8><title>接続は安全ではありません</title>\
-         <style>body{{font:15px -apple-system,sans-serif;color:#555;max-width:560px;margin:15vh auto;padding:0 24px}}\
-         h1{{font-size:22px;color:#222}}a{{color:#06c}}.actions{{margin-top:28px;display:flex;gap:16px;align-items:center}}\
-         .back{{font:inherit;padding:6px 16px;border-radius:6px;border:0;background:#06c;color:#fff;cursor:pointer}}\
-         @media(prefers-color-scheme:dark){{body{{background:#1e1e1e;color:#aaa}}h1{{color:#eee}}a{{color:#4af}}}}</style>\
-         <h1>接続は安全ではありません</h1>\
-         <p>「{host}」の証明書を確認できませんでした。{reason}</p>\
-         <p>第三者がこのサイトになりすまし、パスワードやクレジットカード番号などを盗もうとしている可能性があります。</p>\
-         <div class=actions><button class=back onclick=\"history.back()\">戻る</button>\
-         <a href=\"{PROCEED_SCHEME}:\">危険性を理解した上で表示する</a></div>"
+    Some(noctis_core::page::certificate_error_page(
+        &display_host,
+        reason,
+        &format!("{PROCEED_SCHEME}:"),
     ))
 }
 

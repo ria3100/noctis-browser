@@ -20,11 +20,14 @@ mod toolbar;
 pub(crate) use registry::{
     all_controllers, controller_for_view, controller_for_window, front_controller, register,
 };
+pub(crate) use tabs::{Activation, AddressText};
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::ffi::c_void;
 
 use block2::RcBlock;
+use noctis_core::find::Direction;
+use noctis_core::zoom;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
@@ -52,12 +55,13 @@ use url::Url;
 
 use crate::app::{open_browser_window, save_all_sessions};
 use crate::menu::BOOKMARKS_MENU_TITLE;
-use crate::pdf::{pdf_file_stem, write_pdf};
+use crate::pdf::write_pdf;
 use crate::ui::{FlippedView, is_same_object, symbol_image};
 use crate::webkit::{
     is_attachment, is_muted, link_new_tab_disposition, load, make_configuration,
     permission_decision, set_muted, shared_configuration, show_inspector,
 };
+use crate::window::find::FindMode;
 use crate::window::layout::{DEFAULTS_TERMINAL_HEIGHT, TERMINAL_DEFAULT_HEIGHT};
 use crate::window::settings::{DEFAULTS_SIDEBAR_COMPACT, DEFAULTS_SIDEBAR_HIDDEN};
 use crate::window::sidebar::TabRow;
@@ -284,7 +288,10 @@ define_class!(
                 let shift = NSApplication::sharedApplication(self.mtm())
                     .currentEvent()
                     .is_some_and(|e| e.modifierFlags().contains(NSEventModifierFlags::Shift));
-                self.find(shift, false);
+                self.find(
+                    if shift { Direction::Backward } else { Direction::Forward },
+                    FindMode::Next,
+                );
                 true
             } else if command == sel!(cancelOperation:) {
                 self.close_find_bar();
@@ -361,11 +368,11 @@ define_class!(
                 return;
             }
             // ⌘ クリック・中クリックしたリンクは新しいタブで開く（⇧ も押していれば前面に出す）
-            if let Some(activate) = link_new_tab_disposition(navigation_action) {
+            if let Some(activation) = link_new_tab_disposition(navigation_action) {
                 decision_handler.call((WKNavigationActionPolicy::Cancel,));
                 let request = unsafe { navigation_action.request() };
                 if let Some(configuration) = self.ivars().configuration.get().cloned() {
-                    let web_view = self.insert_tab_after_active(&configuration, activate);
+                    let web_view = self.insert_tab_after_active(&configuration, activation);
                     unsafe { web_view.loadRequest(&request) };
                 }
                 return;
@@ -478,8 +485,9 @@ define_class!(
             _window_features: &WKWindowFeatures,
         ) -> Option<Retained<WKWebView>> {
             // target="_blank" のリンクなど。⌘ クリック・中クリックなら後ろに開く
-            let activate = link_new_tab_disposition(navigation_action).unwrap_or(true);
-            Some(self.insert_tab_after_active(configuration, activate))
+            let activation =
+                link_new_tab_disposition(navigation_action).unwrap_or(Activation::Foreground);
+            Some(self.insert_tab_after_active(configuration, activation))
         }
 
         /// window.close()
@@ -596,7 +604,7 @@ define_class!(
                 }
                 self.refresh_tab_list();
                 if self.ivars().active_tab.get() == Some(tab) {
-                    self.refresh_active_tab_info(false);
+                    self.refresh_active_tab_info(AddressText::KeepWhileEditing);
                 }
             }
         }
@@ -678,7 +686,7 @@ define_class!(
                 return;
             };
             if let Some(configuration) = self.ivars().configuration.get().cloned() {
-                let web_view = self.insert_tab_after_active(&configuration, false);
+                let web_view = self.insert_tab_after_active(&configuration, Activation::Background);
                 unsafe { web_view.loadRequest(&NSURLRequest::requestWithURL(&url)) };
             }
         }
@@ -765,7 +773,7 @@ define_class!(
                 .unwrap_or_else(|| "ページ".to_owned());
             panel.setNameFieldStringValue(&NSString::from_str(&format!(
                 "{}.pdf",
-                pdf_file_stem(&title)
+                noctis_core::page::file_stem(&title)
             )));
             let panel_for_handler = panel.clone();
             let window_for_handler = window.clone();
@@ -835,7 +843,7 @@ define_class!(
             let Some(configuration) = self.ivars().configuration.get().cloned() else {
                 return;
             };
-            let (id, _) = self.insert_tab(&configuration, None, Some(saved), false);
+            let (id, _) = self.insert_tab(&configuration, None, Some(saved), Activation::Background);
             {
                 let mut tabs = self.ivars().tabs.borrow_mut();
                 if let Some(tab) = tabs.pop() {
@@ -981,12 +989,12 @@ define_class!(
 
         #[unsafe(method(zoomIn:))]
         fn zoom_in(&self, _sender: Option<&AnyObject>) {
-            self.step_zoom(1);
+            self.step_zoom(zoom::Step::In);
         }
 
         #[unsafe(method(zoomOut:))]
         fn zoom_out(&self, _sender: Option<&AnyObject>) {
-            self.step_zoom(-1);
+            self.step_zoom(zoom::Step::Out);
         }
 
         #[unsafe(method(actualSize:))]
@@ -1026,18 +1034,18 @@ define_class!(
 
         #[unsafe(method(findNext:))]
         fn find_next(&self, _sender: Option<&AnyObject>) {
-            self.find(false, false);
+            self.find(Direction::Forward, FindMode::Next);
         }
 
         #[unsafe(method(findPrevious:))]
         fn find_previous(&self, _sender: Option<&AnyObject>) {
-            self.find(true, false);
+            self.find(Direction::Backward, FindMode::Next);
         }
 
         /// 検索する文字が変わった（入力するたびに呼ばれる）
         #[unsafe(method(findFieldChanged:))]
         fn find_field_changed(&self, _sender: Option<&AnyObject>) {
-            self.find(false, true);
+            self.find(Direction::Forward, FindMode::NewQuery);
         }
 
         #[unsafe(method(closeFindBar:))]

@@ -18,6 +18,24 @@ use crate::webkit::{load, set_obscured_top_inset, show_error_page};
 use crate::window::{OBSERVED_KEYS, Tab, TabId, WindowController};
 use crate::{notifications, session};
 
+/// 新しく開くタブをすぐ表示するか
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Activation {
+    /// 開いたタブに切り替える
+    Foreground,
+    /// 今のタブのまま、後ろに開く
+    Background,
+}
+
+/// 表示中のタブの情報を出し直すときに、アドレスバーの文字をどうするか
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AddressText {
+    /// 入力中なら書き換えない
+    KeepWhileEditing,
+    /// 入力中でも表示中のページの URL にする（タブを切り替えたとき）
+    Replace,
+}
+
 /// ⌘⇧T で開き直せる閉じたタブの数
 pub(crate) const MAX_CLOSED_TABS: usize = 20;
 
@@ -60,7 +78,10 @@ impl WindowController {
             let ids: Vec<TabId> = saved
                 .tabs
                 .into_iter()
-                .map(|tab| self.insert_tab(configuration, None, Some(tab), false).0)
+                .map(|tab| {
+                    self.insert_tab(configuration, None, Some(tab), Activation::Background)
+                        .0
+                })
                 .collect();
             if let Some(id) = ids.get(active) {
                 self.activate_tab(*id);
@@ -98,14 +119,15 @@ impl WindowController {
         configuration: &WKWebViewConfiguration,
         url: Option<&Url>,
     ) -> Retained<WKWebView> {
-        self.insert_tab(configuration, url, None, true).1
+        self.insert_tab(configuration, url, None, Activation::Foreground)
+            .1
     }
 
     /// 表示中のタブのすぐ後ろに空のタブを追加する（リンクから開くタブ）
     pub(crate) fn insert_tab_after_active(
         &self,
         configuration: &WKWebViewConfiguration,
-        activate: bool,
+        activation: Activation,
     ) -> Retained<WKWebView> {
         let active_index = self.ivars().active_tab.get().and_then(|active| {
             self.ivars()
@@ -114,7 +136,7 @@ impl WindowController {
                 .iter()
                 .position(|t| t.id == active)
         });
-        let (id, web_view) = self.insert_tab(configuration, None, None, false);
+        let (id, web_view) = self.insert_tab(configuration, None, None, Activation::Background);
         if let Some(index) = active_index {
             let mut tabs = self.ivars().tabs.borrow_mut();
             if let Some(tab) = tabs.pop() {
@@ -122,11 +144,12 @@ impl WindowController {
                 tabs.insert(index, tab);
             }
         }
-        if activate {
-            self.activate_tab(id);
-        } else {
-            self.refresh_tab_list();
-            self.save_session();
+        match activation {
+            Activation::Foreground => self.activate_tab(id),
+            Activation::Background => {
+                self.refresh_tab_list();
+                self.save_session();
+            }
         }
         web_view
     }
@@ -137,7 +160,7 @@ impl WindowController {
         configuration: &WKWebViewConfiguration,
         url: Option<&Url>,
         pending: Option<session::SavedTab>,
-        activate: bool,
+        activation: Activation,
     ) -> (TabId, Retained<WKWebView>) {
         let mtm = self.mtm();
         let container = self.ivars().container.get().expect("window is open");
@@ -190,10 +213,9 @@ impl WindowController {
         if let Some(url) = url {
             load(&web_view, url);
         }
-        if activate {
-            self.activate_tab(id);
-        } else {
-            self.refresh_tab_list();
+        match activation {
+            Activation::Foreground => self.activate_tab(id),
+            Activation::Background => self.refresh_tab_list(),
         }
         (id, web_view)
     }
@@ -278,7 +300,7 @@ impl WindowController {
         }
         self.refresh_tab_list();
         // タブを切り替えたら、入力中でもアドレスバーをそのタブの URL にする
-        self.refresh_active_tab_info(true);
+        self.refresh_active_tab_info(AddressText::Replace);
         self.save_session();
     }
 
@@ -329,7 +351,7 @@ impl WindowController {
 
     /// 表示中のタブの URL とタイトルをアドレスバーとウィンドウタイトルに反映する。
     /// `force` が false のときは、入力中のアドレスバーを上書きしない。
-    pub(crate) fn refresh_active_tab_info(&self, force: bool) {
+    pub(crate) fn refresh_active_tab_info(&self, address_text: AddressText) {
         let Some(web_view) = self.active_web_view() else {
             return;
         };
@@ -340,7 +362,7 @@ impl WindowController {
             window.setTitle(&NSString::from_str(title.as_deref().unwrap_or("noctis")));
         }
         if let Some(address_bar) = self.ivars().address_bar.get()
-            && (force || address_bar.currentEditor().is_none())
+            && (address_text == AddressText::Replace || address_bar.currentEditor().is_none())
         {
             let url = unsafe { web_view.URL() }
                 .and_then(|u| u.absoluteString())
