@@ -11,6 +11,7 @@ mod prompts;
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::ffi::c_void;
+use std::ptr::NonNull;
 
 use block2::RcBlock;
 use objc2::rc::Retained;
@@ -19,16 +20,16 @@ use objc2::{
     AllocAnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
 };
 use objc2_app_kit::{
-    NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSAutoresizingMaskOptions,
-    NSBackingStoreType, NSBox, NSBoxType, NSButton, NSCellImagePosition, NSColor, NSEvent,
+    NSAnimationContext, NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate,
+    NSAutoresizingMaskOptions, NSBackingStoreType, NSBox, NSBoxType, NSButton, NSColor, NSEvent,
     NSEventModifierFlags, NSFocusRingType, NSImage, NSImageScaling, NSLayoutAttribute,
-    NSLayoutConstraint, NSLayoutConstraintOrientation, NSLineBreakMode, NSMenu, NSMenuItem,
-    NSMenuToolbarItem, NSResponder, NSScrollView, NSStackView, NSTextAlignment, NSTextField,
-    NSTitlePosition, NSToolbar, NSToolbarDelegate, NSToolbarDisplayMode,
-    NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem, NSToolbarItemValidation,
-    NSToolbarItemVisibilityPriorityHigh, NSUserInterfaceLayoutOrientation, NSView,
-    NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
-    NSWindow, NSWindowStyleMask, NSWindowTitleVisibility, NSWindowToolbarStyle,
+    NSLayoutConstraintOrientation, NSLineBreakMode, NSMenu, NSMenuItem, NSMenuToolbarItem,
+    NSResponder, NSScrollView, NSStackView, NSTextAlignment, NSTextField, NSTitlePosition,
+    NSToolbar, NSToolbarDelegate, NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier,
+    NSToolbarItem, NSToolbarItemValidation, NSToolbarItemVisibilityPriorityHigh,
+    NSUserInterfaceLayoutOrientation, NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial,
+    NSVisualEffectState, NSVisualEffectView, NSWindow, NSWindowStyleMask, NSWindowTitleVisibility,
+    NSWindowToolbarStyle,
 };
 use objc2_foundation::{
     NSArray, NSBundle, NSCopying, NSData, NSEdgeInsets, NSError, NSKeyValueObservingOptions,
@@ -49,6 +50,8 @@ const INITIAL_HEIGHT: f64 = 800.0;
 const SIDEBAR_WIDTH: f64 = 240.0;
 /// ファビコンだけを表示するときのサイドバーの幅
 const SIDEBAR_COMPACT_WIDTH: f64 = 52.0;
+/// サイドバーの切り替えアニメーションの長さ（秒）
+const SIDEBAR_ANIMATION_DURATION: f64 = 0.25;
 /// ファビコンの表示サイズ
 const FAVICON_SIZE: f64 = 16.0;
 /// ページのファビコンの URL を返す JavaScript（指定がなければ /favicon.ico）
@@ -114,10 +117,8 @@ struct Ivars {
     sidebar: OnceCell<Retained<NSVisualEffectView>>,
     /// サイドバーのタブの行を縦に並べるビュー
     tab_list: OnceCell<Retained<NSStackView>>,
-    /// サイドバー上端の「新しいタブ」ボタン
-    sidebar_new_tab: OnceCell<Retained<NSButton>>,
-    /// 「新しいタブ」ボタンの左端の位置（ファビコンだけの表示では中央に寄せる）
-    sidebar_new_tab_leading: OnceCell<Retained<NSLayoutConstraint>>,
+    /// サイドバー上端の「新しいタブ」の文字（ファビコンだけの表示では消す）
+    sidebar_new_tab_title: OnceCell<Retained<NSButton>>,
     /// サイドバーのタブの行（tabs と同じ順。足りない分は作り、余った分は外す）
     tab_rows: RefCell<Vec<TabRow>>,
     sidebar_hidden: Cell<bool>,
@@ -144,10 +145,6 @@ struct TabRow {
     icon: Retained<NSButton>,
     title: Retained<NSButton>,
     close: Retained<NSButton>,
-    /// タイトルと閉じるボタンを並べる通常表示の配置
-    expanded_constraints: Vec<Retained<NSLayoutConstraint>>,
-    /// ファビコンだけを中央に置く配置
-    compact_constraints: Vec<Retained<NSLayoutConstraint>>,
 }
 
 define_class!(
@@ -442,14 +439,14 @@ define_class!(
             self.ivars().sidebar_compact.set(compact);
             // 隠しているときに押されたら出す
             self.ivars().sidebar_hidden.set(false);
-            self.refresh_tab_list();
+            self.animate_sidebar();
         }
 
         #[unsafe(method(toggleTabSidebar:))]
         fn toggle_tab_sidebar(&self, _sender: Option<&AnyObject>) {
             let hidden = !self.ivars().sidebar_hidden.get();
             self.ivars().sidebar_hidden.set(hidden);
-            self.layout_content();
+            self.animate_sidebar();
         }
 
         /// ⌘1〜⌘9（tag が 1〜9。9 は最後のタブ）
@@ -804,11 +801,12 @@ impl AppDelegate {
         };
         let sidebar_width = if hidden { 0.0 } else { full_width };
         if let Some(sidebar) = ivars.sidebar.get() {
-            sidebar.setHidden(hidden);
+            // 隠すときは左へずらしてウィンドウの外に出す（アニメーションで滑らせるため）
             sidebar.setFrame(NSRect::new(
-                NSPoint::new(0.0, 0.0),
+                NSPoint::new(if hidden { -full_width } else { 0.0 }, 0.0),
                 NSSize::new(full_width, bounds.size.height - top),
             ));
+            sidebar.layoutSubtreeIfNeeded();
         }
         if let Some(container) = ivars.container.get() {
             container.setFrame(NSRect::new(
@@ -821,6 +819,20 @@ impl AppDelegate {
         }
     }
 
+    /// サイドバーの幅・位置と文字の表示を、アニメーションで切り替える。
+    fn animate_sidebar(&self) {
+        let changes = RcBlock::new(|context: NonNull<NSAnimationContext>| {
+            // SAFETY: AppKit がアニメーション中だけ有効なコンテキストを渡す。
+            let context = unsafe { context.as_ref() };
+            context.setDuration(SIDEBAR_ANIMATION_DURATION);
+            context.setAllowsImplicitAnimation(true);
+            if let Some(app) = app_delegate() {
+                app.refresh_tab_list();
+            }
+        });
+        NSAnimationContext::runAnimationGroup(&changes);
+    }
+
     /// 垂直タブのサイドバーを作る（上に「新しいタブ」、その下にタブの一覧）。
     fn make_sidebar(&self) -> (Retained<NSVisualEffectView>, Retained<NSStackView>) {
         let mtm = self.mtm();
@@ -830,7 +842,23 @@ impl AppDelegate {
         sidebar.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
         sidebar.setState(NSVisualEffectState::FollowsWindowActiveState);
         sidebar.setAutoresizingMask(NSAutoresizingMaskOptions::ViewHeightSizable);
+        // 細くするアニメーションの途中で、はみ出した文字がページの上に描かれないようにする
+        sidebar.setClipsToBounds(true);
 
+        // 「新しいタブ」（＋ のアイコンと文字。アイコンはタブの行のファビコンと同じ位置）
+        let new_tab_icon = unsafe {
+            NSButton::buttonWithImage_target_action(
+                &symbol_image("plus", "新しいタブ").expect("SF Symbol exists"),
+                Some(self),
+                Some(sel!(newTab:)),
+                mtm,
+            )
+        };
+        new_tab_icon.setBordered(false);
+        new_tab_icon.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
+        new_tab_icon.setToolTip(Some(&NSString::from_str("新しいタブ")));
+        new_tab_icon.setTranslatesAutoresizingMaskIntoConstraints(false);
+        sidebar.addSubview(&new_tab_icon);
         let new_tab = unsafe {
             NSButton::buttonWithTitle_target_action(
                 &NSString::from_str("新しいタブ"),
@@ -839,11 +867,13 @@ impl AppDelegate {
                 mtm,
             )
         };
-        new_tab.setImage(symbol_image("plus", "新しいタブ").as_deref());
-        new_tab.setImagePosition(NSCellImagePosition::ImageLeading);
         new_tab.setBordered(false);
         new_tab.setAlignment(NSTextAlignment::Left);
         new_tab.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
+        new_tab.setContentCompressionResistancePriority_forOrientation(
+            1.0,
+            NSLayoutConstraintOrientation::Horizontal,
+        );
         new_tab.setTranslatesAutoresizingMaskIntoConstraints(false);
         sidebar.addSubview(&new_tab);
 
@@ -866,18 +896,22 @@ impl AppDelegate {
         sidebar.addSubview(&scroll);
 
         let clip = scroll.contentView();
-        let new_tab_leading = new_tab
-            .leadingAnchor()
-            .constraintEqualToAnchor_constant(&sidebar.leadingAnchor(), NEW_TAB_LEADING);
-        new_tab_leading.setActive(true);
-        let _ = self.ivars().sidebar_new_tab_leading.set(new_tab_leading);
         let constraints = [
             new_tab
                 .topAnchor()
                 .constraintEqualToAnchor_constant(&sidebar.topAnchor(), SIDEBAR_PADDING),
+            new_tab_icon
+                .leadingAnchor()
+                .constraintEqualToAnchor_constant(&sidebar.leadingAnchor(), NEW_TAB_LEADING),
+            new_tab_icon
+                .centerYAnchor()
+                .constraintEqualToAnchor(&new_tab.centerYAnchor()),
+            new_tab_icon
+                .widthAnchor()
+                .constraintEqualToConstant(FAVICON_SIZE),
             new_tab
-                .trailingAnchor()
-                .constraintEqualToAnchor_constant(&sidebar.trailingAnchor(), -SIDEBAR_PADDING),
+                .leadingAnchor()
+                .constraintEqualToAnchor_constant(&new_tab_icon.trailingAnchor(), 8.0),
             new_tab
                 .heightAnchor()
                 .constraintEqualToConstant(TAB_ROW_HEIGHT),
@@ -918,7 +952,12 @@ impl AppDelegate {
         for constraint in constraints {
             constraint.setActive(true);
         }
-        let _ = self.ivars().sidebar_new_tab.set(new_tab);
+        let new_tab_trailing = new_tab
+            .trailingAnchor()
+            .constraintEqualToAnchor_constant(&sidebar.trailingAnchor(), -SIDEBAR_PADDING);
+        new_tab_trailing.setPriority(500.0);
+        new_tab_trailing.setActive(true);
+        let _ = self.ivars().sidebar_new_tab_title.set(new_tab);
         (sidebar, tab_list)
     }
 
@@ -1006,7 +1045,9 @@ impl AppDelegate {
         for constraint in common {
             constraint.setActive(true);
         }
-        let expanded_constraints = vec![
+        // 幅が狭くなる（ファビコンだけの表示）とタイトルと閉じるボタンは右にはみ出して隠れる。
+        // ファビコンは行の左端から一定の位置なので、細い表示ではちょうど中央に来る
+        let layout = [
             icon.leadingAnchor()
                 .constraintEqualToAnchor_constant(&content.leadingAnchor(), 10.0),
             title
@@ -1015,21 +1056,20 @@ impl AppDelegate {
             title
                 .trailingAnchor()
                 .constraintEqualToAnchor_constant(&close.leadingAnchor(), -4.0),
-            close
-                .trailingAnchor()
-                .constraintEqualToAnchor_constant(&content.trailingAnchor(), -8.0),
         ];
-        let compact_constraints = vec![
-            icon.centerXAnchor()
-                .constraintEqualToAnchor(&content.centerXAnchor()),
-        ];
+        for constraint in layout {
+            constraint.setActive(true);
+        }
+        let close_trailing = close
+            .trailingAnchor()
+            .constraintEqualToAnchor_constant(&content.trailingAnchor(), -8.0);
+        close_trailing.setPriority(500.0);
+        close_trailing.setActive(true);
         TabRow {
             background,
             icon,
             title,
             close,
-            expanded_constraints,
-            compact_constraints,
         }
     }
 
@@ -1298,20 +1338,10 @@ impl AppDelegate {
         }
         let active = self.ivars().active_tab.get();
         let compact = self.ivars().sidebar_compact.get();
-        if let Some(new_tab) = self.ivars().sidebar_new_tab.get() {
-            new_tab.setImagePosition(if compact {
-                NSCellImagePosition::ImageOnly
-            } else {
-                NSCellImagePosition::ImageLeading
-            });
-        }
-        if let Some(leading) = self.ivars().sidebar_new_tab_leading.get() {
-            // ファビコンだけの表示では左右の余白をそろえて中央に置く
-            leading.setConstant(if compact {
-                SIDEBAR_PADDING
-            } else {
-                NEW_TAB_LEADING
-            });
+        // 細い表示では文字を消す（アニメーション中はフェードする）
+        let text_alpha = if compact { 0.0 } else { 1.0 };
+        if let Some(new_tab) = self.ivars().sidebar_new_tab_title.get() {
+            new_tab.setAlphaValue(text_alpha);
         }
         for (tab, row) in tabs.iter().zip(rows.iter()) {
             let label = NSString::from_str(&tab_label(&tab.web_view));
@@ -1326,21 +1356,10 @@ impl AppDelegate {
                 Some(image) => row.icon.setImage(Some(image)),
                 None => row.icon.setImage(Some(&default_favicon())),
             }
-            // 配置を切り替える（外してから付けて、制約がぶつからないようにする）
-            let (off, on) = if compact {
-                (&row.expanded_constraints, &row.compact_constraints)
-            } else {
-                (&row.compact_constraints, &row.expanded_constraints)
-            };
-            for constraint in off {
-                constraint.setActive(false);
-            }
-            for constraint in on {
-                constraint.setActive(true);
-            }
-            row.title.setHidden(compact);
-            // 閉じるボタンは表示中のタブだけに出す（ファビコンだけの表示では出さない）
-            row.close.setHidden(!is_active || compact);
+            row.title.setAlphaValue(text_alpha);
+            row.close.setAlphaValue(text_alpha);
+            // 閉じるボタンは表示中のタブだけに出す
+            row.close.setHidden(!is_active);
             let fill = if is_active {
                 NSColor::labelColor().colorWithAlphaComponent(ADDRESS_BAR_FILL_ALPHA)
             } else {
