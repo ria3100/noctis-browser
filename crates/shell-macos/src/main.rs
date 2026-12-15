@@ -25,9 +25,9 @@ use objc2_app_kit::{
     NSAutoresizingMaskOptions, NSBackingStoreType, NSBox, NSBoxType, NSButton, NSColor,
     NSControlStateValueOff, NSControlStateValueOn, NSEvent, NSEventModifierFlags, NSFocusRingType,
     NSImage, NSImageScaling, NSImageView, NSLayoutAttribute, NSLayoutConstraintOrientation,
-    NSLineBreakMode, NSMenu, NSMenuItem, NSMenuToolbarItem, NSResponder, NSScrollView, NSStackView,
-    NSTextAlignment, NSTextField, NSTitlePosition, NSToolbar, NSToolbarDelegate,
-    NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem,
+    NSLineBreakMode, NSMenu, NSMenuDelegate, NSMenuItem, NSMenuToolbarItem, NSResponder,
+    NSScrollView, NSStackView, NSTextAlignment, NSTextField, NSTitlePosition, NSToolbar,
+    NSToolbarDelegate, NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem,
     NSToolbarItemValidation, NSToolbarItemVisibilityPriorityHigh, NSUserInterfaceLayoutOrientation,
     NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState,
     NSVisualEffectView, NSWindow, NSWindowStyleMask, NSWindowTitleVisibility, NSWindowToolbarStyle,
@@ -61,6 +61,9 @@ const SIDEBAR_ANIMATION_DURATION: f64 = 0.25;
 const TAB_DRAG_THRESHOLD: f64 = 4.0;
 /// ドラッグ中にほかのタブが詰める・離したタブが収まるアニメーションの長さ（秒）
 const TAB_MOVE_ANIMATION_DURATION: f64 = 0.15;
+/// 「…」メニューのズームの行の幅と、「ズーム」の文字の位置（ほかの項目のタイトルにそろえる）
+const ZOOM_MENU_WIDTH: f64 = 320.0;
+const ZOOM_MENU_TITLE_X: f64 = 35.0;
 /// ファビコンの表示サイズ
 const FAVICON_SIZE: f64 = 16.0;
 /// ページのファビコンの URL を返す JavaScript（指定がなければ /favicon.ico）
@@ -138,6 +141,8 @@ struct Ivars {
     /// サイドバーをファビコンだけの細い表示にしているか（設定。NSUserDefaults に保存する）
     sidebar_compact: Cell<bool>,
     settings_window: OnceCell<Retained<NSWindow>>,
+    /// 「…」メニューのズームの倍率表示
+    zoom_label: OnceCell<Retained<NSTextField>>,
     /// ファビコンを取得するセッション（完了処理はメインスレッドで動く）
     favicon_session: OnceCell<Retained<NSURLSession>>,
     /// WKWebView を並べる領域（サイドバーの右。上端はツールバーの下に潜る）
@@ -292,6 +297,13 @@ define_class!(
         #[unsafe(method_id(toolbarAllowedItemIdentifiers:))]
         fn toolbar_allowed_items(&self, _toolbar: &NSToolbar) -> Retained<NSArray<NSString>> {
             toolbar_identifiers()
+        }
+    }
+
+    unsafe impl NSMenuDelegate for AppDelegate {
+        #[unsafe(method(menuWillOpen:))]
+        fn menu_will_open(&self, _menu: &NSMenu) {
+            self.refresh_zoom_label();
         }
     }
 
@@ -595,6 +607,14 @@ define_class!(
             if let Some(web_view) = self.active_web_view() {
                 unsafe { web_view.setPageZoom(1.0) };
             }
+            self.refresh_zoom_label();
+        }
+
+        #[unsafe(method(toggleWindowFullScreen:))]
+        fn toggle_window_full_screen(&self, _sender: Option<&AnyObject>) {
+            if let Some(window) = self.ivars().window.get() {
+                window.toggleFullScreen(None);
+            }
         }
 
         #[unsafe(method(showWebInspector:))]
@@ -819,31 +839,62 @@ impl AppDelegate {
     fn make_more_menu_item(&self, identifier: &NSString) -> Retained<NSToolbarItem> {
         let mtm = self.mtm();
         let menu = NSMenu::new(mtm);
-        let entries: [Option<(&str, Sel)>; 7] = [
-            Some(("新規タブ", sel!(newTab:))),
-            None,
-            Some(("拡大", sel!(zoomIn:))),
-            Some(("縮小", sel!(zoomOut:))),
-            Some(("実際のサイズ", sel!(actualSize:))),
-            None,
-            Some(("Web インスペクタを表示", sel!(showWebInspector:))),
-        ];
-        for entry in entries {
-            let Some((title, action)) = entry else {
-                menu.addItem(&NSMenuItem::separatorItem(mtm));
-                continue;
-            };
+        // 開くたびにズームの倍率を表示中のタブに合わせる
+        menu.setDelegate(Some(ProtocolObject::from_ref(self)));
+        // 未実装の項目を確実に押せない表示にするため、有効・無効は自分で決める
+        menu.setAutoenablesItems(false);
+        let command = NSEventModifierFlags::Command;
+        let command_option = NSEventModifierFlags::Command | NSEventModifierFlags::Option;
+        // (タイトル, アイコン, アクション, キー, 修飾キー)。アクションが None の項目は未実装で、押せない表示になる
+        let entry = |title: &str,
+                     symbol: &str,
+                     action: Option<Sel>,
+                     key: &str,
+                     modifiers: NSEventModifierFlags| {
             let menu_item = unsafe {
                 NSMenuItem::initWithTitle_action_keyEquivalent(
                     NSMenuItem::alloc(mtm),
                     &NSString::from_str(title),
-                    Some(action),
-                    &NSString::from_str(""),
+                    action,
+                    &NSString::from_str(key),
                 )
             };
-            unsafe { menu_item.setTarget(Some(self)) };
+            menu_item.setKeyEquivalentModifierMask(modifiers);
+            menu_item.setImage(symbol_image(symbol, title).as_deref());
+            if action.is_some() {
+                unsafe { menu_item.setTarget(Some(self)) };
+            }
+            menu_item.setEnabled(action.is_some());
             menu.addItem(&menu_item);
-        }
+        };
+        entry("新しいタブ", "plus", Some(sel!(newTab:)), "t", command);
+        entry("新しいウィンドウ", "macwindow", None, "", command);
+        menu.addItem(&NSMenuItem::separatorItem(mtm));
+        entry("履歴", "clock.arrow.circlepath", None, "", command);
+        entry("ブックマーク", "bookmark", None, "", command);
+        entry("ダウンロード", "arrow.down.circle", None, "", command);
+        menu.addItem(&NSMenuItem::separatorItem(mtm));
+        let zoom = NSMenuItem::new(mtm);
+        zoom.setView(Some(&self.make_zoom_menu_view()));
+        menu.addItem(&zoom);
+        menu.addItem(&NSMenuItem::separatorItem(mtm));
+        entry("設定", "gearshape", Some(sel!(showSettings:)), ",", command);
+        menu.addItem(&NSMenuItem::separatorItem(mtm));
+        entry(
+            "レスポンシブデザインモード",
+            "rectangle.and.hand.point.up.left",
+            None,
+            "",
+            command,
+        );
+        entry(
+            "DevTools",
+            "wrench.and.screwdriver",
+            Some(sel!(showWebInspector:)),
+            "i",
+            command_option,
+        );
+
         let item =
             NSMenuToolbarItem::initWithItemIdentifier(NSMenuToolbarItem::alloc(mtm), identifier);
         item.setMenu(&menu);
@@ -852,6 +903,73 @@ impl AppDelegate {
         item.setLabel(&NSString::from_str("その他"));
         item.setToolTip(Some(&NSString::from_str("その他")));
         Retained::into_super(item)
+    }
+
+    /// 「…」メニューのズームの行（ズーム − 100% + | 全画面）。押してもメニューは閉じない。
+    fn make_zoom_menu_view(&self) -> Retained<NSView> {
+        let mtm = self.mtm();
+        let view = NSView::initWithFrame(
+            NSView::alloc(mtm),
+            NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(ZOOM_MENU_WIDTH, 36.0)),
+        );
+        let label = NSTextField::labelWithString(&NSString::from_str("ズーム"), mtm);
+        label.setFrame(NSRect::new(
+            NSPoint::new(ZOOM_MENU_TITLE_X, 8.0),
+            NSSize::new(80.0, 20.0),
+        ));
+        view.addSubview(&label);
+
+        let symbol_button = |symbol: &str, description: &str, action: Sel, x: f64| {
+            let button = unsafe {
+                NSButton::buttonWithImage_target_action(
+                    &symbol_image(symbol, description).expect("SF Symbol exists"),
+                    Some(self),
+                    Some(action),
+                    mtm,
+                )
+            };
+            button.setBordered(false);
+            button.setToolTip(Some(&NSString::from_str(description)));
+            button.setFrame(NSRect::new(NSPoint::new(x, 6.0), NSSize::new(28.0, 24.0)));
+            view.addSubview(&button);
+        };
+        symbol_button("minus", "縮小", sel!(zoomOut:), 140.0);
+        let percent = NSTextField::labelWithString(&NSString::from_str("100%"), mtm);
+        percent.setAlignment(NSTextAlignment::Center);
+        percent.setFrame(NSRect::new(
+            NSPoint::new(170.0, 8.0),
+            NSSize::new(56.0, 20.0),
+        ));
+        view.addSubview(&percent);
+        let _ = self.ivars().zoom_label.set(percent);
+        symbol_button("plus", "拡大", sel!(zoomIn:), 228.0);
+
+        let divider = NSBox::new(mtm);
+        divider.setBoxType(NSBoxType::Separator);
+        divider.setFrame(NSRect::new(
+            NSPoint::new(268.0, 6.0),
+            NSSize::new(1.0, 24.0),
+        ));
+        view.addSubview(&divider);
+        symbol_button(
+            "arrow.up.left.and.arrow.down.right",
+            "フルスクリーン",
+            sel!(toggleWindowFullScreen:),
+            280.0,
+        );
+        view
+    }
+
+    /// ズームの行の倍率を、表示中のタブの倍率に合わせる。
+    fn refresh_zoom_label(&self) {
+        let Some(label) = self.ivars().zoom_label.get() else {
+            return;
+        };
+        let zoom = self
+            .active_web_view()
+            .map(|w| unsafe { w.pageZoom() })
+            .unwrap_or(1.0);
+        label.setStringValue(&NSString::from_str(&format!("{:.0}%", zoom * 100.0)));
     }
 
     /// サイドバーとページの領域を、ツールバーの高さとサイドバーの表示状態に合わせて配置する。
@@ -1684,6 +1802,7 @@ impl AppDelegate {
         if let Some(zoom) = next {
             unsafe { web_view.setPageZoom(zoom) };
         }
+        self.refresh_zoom_label();
     }
 }
 
