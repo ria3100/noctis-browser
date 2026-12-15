@@ -94,6 +94,7 @@ define_class!(
         /// 手前のブラウザのウィンドウで行う（応答の連鎖の最後にあるこのオブジェクトから回す）
         #[unsafe(method(respondsToSelector:))]
         fn responds_to_selector(&self, selector: Sel) -> bool {
+            // SAFETY: 親クラス（NSObject）の respondsToSelector: は SEL を受け取り BOOL を返す
             let responds: bool = unsafe { msg_send![super(self), respondsToSelector: selector] };
             responds
                 || (is_menu_action(selector)
@@ -116,6 +117,7 @@ define_class!(
 impl AppController {
     pub(crate) fn new(mtm: MainThreadMarker) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(());
+        // SAFETY: ivars を設定した直後の、まだ init していないオブジェクトを NSObject の init で初期化する
         unsafe { msg_send![super(this), init] }
     }
 }

@@ -121,6 +121,7 @@ define_class!(
             self.refresh_all();
             // Dock のダウンロードスタックを跳ねさせる（Safari と同じ通知）
             if let Some(path) = destination {
+                // SAFETY: 通知名・オブジェクト（パスの文字列）・userInfo（なし）はどれも有効な値
                 unsafe {
                     NSDistributedNotificationCenter::defaultCenter()
                         .postNotificationName_object_userInfo_deliverImmediately(
@@ -179,6 +180,7 @@ define_class!(
                             let _ = std::fs::remove_file(path);
                         }
                     });
+                    // SAFETY: download は WebKit が渡した有効な WKDownload。完了ハンドラはメインスレッドで呼ばれる
                     unsafe { download.cancel(Some(&done)) };
                     self.item_mut(&download, |item| item.state = State::Cancelled);
                     self.refresh_all();
@@ -211,12 +213,15 @@ define_class!(
 impl DownloadManager {
     fn new(mtm: MainThreadMarker) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(Ivars::default());
+        // SAFETY: ivars を設定した直後の、まだ init していないオブジェクトを NSObject の init で初期化する
         unsafe { msg_send![super(this), init] }
     }
 
     /// ページの読み込みがダウンロードに変わった。保存先を決めて一覧に出す
     pub fn start(&self, download: &WKDownload) {
+        // SAFETY: self は終了まで解放しない共有の DownloadManager なので、弱参照の delegate が先に消えることはない
         unsafe { download.setDelegate(Some(ProtocolObject::from_ref(self))) };
+        // SAFETY: WKDownload の originalRequest は引数のない getter
         let name = unsafe { download.originalRequest() }
             .and_then(|r| r.URL())
             .and_then(|u| u.lastPathComponent())
@@ -313,6 +318,7 @@ impl DownloadManager {
             let manager = manager(MainThreadMarker::new().expect("timer runs on the main thread"));
             manager.refresh_all();
         });
+        // SAFETY: ブロックはメインスレッドのランループで呼ばれ、タイマーは ivars に入れて止めるまで持つ
         let timer = unsafe {
             NSTimer::scheduledTimerWithTimeInterval_repeats_block(REFRESH_INTERVAL, true, &block)
         };
@@ -337,6 +343,7 @@ impl DownloadManager {
     fn refresh_row(item: &Item) {
         let row = &item.row;
         row.name.setStringValue(&NSString::from_str(&item.name));
+        // SAFETY: WKDownload は NSProgressReporting に準拠し、progress は NSProgress を返す
         let progress: Retained<NSProgress> = unsafe { msg_send![&*item.download, progress] };
         let completed = progress.completedUnitCount();
         let total = progress.totalUnitCount();
@@ -366,6 +373,7 @@ impl DownloadManager {
                 row.progress.setDoubleValue(progress.fractionCompleted());
             } else {
                 row.progress.setIndeterminate(true);
+                // SAFETY: 不確定表示の NSProgressIndicator のアニメーションを始めるだけ（引数は sender で None でよい）
                 unsafe { row.progress.startAnimation(None) };
             }
         }
@@ -446,6 +454,7 @@ impl DownloadManager {
         let button = NSButton::new(mtm);
         button.setBordered(false);
         button.setTag(isize::try_from(id).expect("ダウンロードの ID は isize に収まる"));
+        // SAFETY: target の self は終了まで解放しない共有の DownloadManager（target は弱参照）
         unsafe {
             button.setTarget(Some(self));
             button.setAction(Some(sel!(rowButtonPressed:)));
@@ -502,6 +511,7 @@ impl DownloadManager {
         }
 
         let document: Retained<crate::ui::FlippedView> =
+            // SAFETY: FlippedView は NSView の子クラスで、init で使える状態になる
             unsafe { msg_send![crate::ui::FlippedView::alloc(mtm), init] };
         document.setTranslatesAutoresizingMaskIntoConstraints(false);
         document.addSubview(&list);
@@ -536,6 +546,7 @@ impl DownloadManager {
             .constraintEqualToAnchor(&document.bottomAnchor())
             .setActive(true);
 
+        // SAFETY: target の self は終了まで解放しない共有の DownloadManager（target は弱参照）
         let clear = unsafe {
             NSButton::buttonWithTitle_target_action(
                 &NSString::from_str("消去"),

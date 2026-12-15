@@ -24,6 +24,7 @@ pub(crate) fn context_menu_item(
     target: &AnyObject,
     url: &NSURL,
 ) -> Retained<NSMenuItem> {
+    // SAFETY: action は target が持つメソッド（openURLInNewTab: など）。項目は作ったばかり
     let item = unsafe {
         NSMenuItem::initWithTitle_action_keyEquivalent(
             NSMenuItem::alloc(mtm),
@@ -32,7 +33,9 @@ pub(crate) fn context_menu_item(
             &NSString::new(),
         )
     };
+    // SAFETY: target は弱参照。target（WindowController）はメニューを出しているウィンドウより長く生きる
     unsafe { item.setTarget(Some(target)) };
+    // SAFETY: representedObject は NSURL で、action 側が downcast で確かめて読む
     unsafe { item.setRepresentedObject(Some(url)) };
     item
 }
@@ -41,10 +44,12 @@ impl WindowController {
     /// 右クリックメニューの、新規ウインドウで開く項目を作り替える。
     /// WebKit の既定ではどれも createWebView（noctis ではタブ）になり、項目名と動きが合わないため
     pub(crate) fn adjust_context_menu(&self, menu: &NSMenu, element: &AnyObject) {
+        // SAFETY: 非公開 API。_WKContextMenuElementInfo の `- (_WKHitTestResult *)hitTestResult` を想定し、nil も Option で受ける
         let hit_test: Option<Retained<AnyObject>> = unsafe { msg_send![element, hitTestResult] };
         let url_of = |key: &str| -> Option<Retained<NSURL>> {
             let hit_test = hit_test.as_ref()?;
             let value: Option<Retained<AnyObject>> =
+                // SAFETY: KVC の valueForKey: はオブジェクトか nil を返す（_WKHitTestResult の absoluteLinkURL / absoluteImageURL は NSURL）。型は downcast で確かめる
                 unsafe { msg_send![&**hit_test, valueForKey: &*NSString::from_str(key)] };
             value?.downcast::<NSURL>().ok()
         };
@@ -68,20 +73,24 @@ impl WindowController {
                 tab_item.setImage(symbol_image(NEW_TAB_SYMBOL, "新しいタブ").as_deref());
                 let index = menu.indexOfItem(&item);
                 menu.insertItem_atIndex(&tab_item, index);
+                // SAFETY: target は弱参照。self（WindowController）はウィンドウが閉じるまで一覧（registry）が持っている。openURLInNewWindow: は self が持つメソッド
                 unsafe {
                     item.setTarget(Some(self));
                     item.setAction(Some(sel!(openURLInNewWindow:)));
                 }
+                // SAFETY: representedObject は NSURL で、openURLInNewWindow: が downcast で確かめて読む
                 unsafe { item.setRepresentedObject(Some(link)) };
             } else if identifier == "WKMenuItemIdentifierOpenImageInNewWindow"
                 && let Some(image) = &image
             {
                 item.setTitle(&NSString::from_str("画像を新しいタブで開く"));
                 item.setImage(symbol_image(NEW_TAB_SYMBOL, "新しいタブ").as_deref());
+                // SAFETY: target は弱参照。self（WindowController）はウィンドウが閉じるまで一覧（registry）が持っている。openURLInNewTab: は self が持つメソッド
                 unsafe {
                     item.setTarget(Some(self));
                     item.setAction(Some(sel!(openURLInNewTab:)));
                 }
+                // SAFETY: representedObject は NSURL で、openURLInNewTab: が downcast で確かめて読む
                 unsafe { item.setRepresentedObject(Some(image)) };
             }
         }

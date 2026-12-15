@@ -75,6 +75,7 @@ impl WindowController {
             } else {
                 bookmark.title.clone()
             };
+            // SAFETY: action（openBookmark:）は self が持つメソッド。項目は作ったばかりで、ほかから参照されていない
             let item = unsafe {
                 NSMenuItem::initWithTitle_action_keyEquivalent(
                     NSMenuItem::alloc(mtm),
@@ -83,6 +84,7 @@ impl WindowController {
                     &NSString::new(),
                 )
             };
+            // SAFETY: target は弱参照。self（WindowController）はウィンドウが閉じるまで一覧（registry）が持っている。representedObject は NSString で、openBookmark: が downcast で確かめて読む
             unsafe {
                 item.setTarget(Some(self));
                 item.setRepresentedObject(Some(&NSString::from_str(&bookmark.url)));

@@ -82,6 +82,7 @@ impl WindowController {
             item.setLabel(&NSString::from_str(label));
             item.setToolTip(Some(&NSString::from_str(label)));
             item.setBordered(true);
+            // SAFETY: target は弱参照。self（WindowController）はウィンドウが閉じるまで一覧（registry）が持っている。action は self が持つメソッド
             unsafe {
                 item.setTarget(Some(self));
                 item.setAction(Some(action));
@@ -129,6 +130,7 @@ impl WindowController {
                      action: Option<Sel>,
                      key: &str,
                      modifiers: NSEventModifierFlags| {
+            // SAFETY: action は self が持つメソッド（または None）。項目は作ったばかり
             let menu_item = unsafe {
                 NSMenuItem::initWithTitle_action_keyEquivalent(
                     NSMenuItem::alloc(mtm),
@@ -140,6 +142,7 @@ impl WindowController {
             menu_item.setKeyEquivalentModifierMask(modifiers);
             menu_item.setImage(symbol_image(symbol, title).as_deref());
             if action.is_some() {
+                // SAFETY: target は弱参照。self（WindowController）はウィンドウが閉じるまで一覧（registry）が持っている
                 unsafe { menu_item.setTarget(Some(self)) };
             }
             menu_item.setEnabled(action.is_some());
@@ -268,6 +271,7 @@ impl WindowController {
         };
         let zoom = self
             .active_web_view()
+            // SAFETY: メインスレッドで、生きている WKWebView のプロパティを読むだけ（objc2 では unsafe と宣言されている）
             .map_or(1.0, |w| unsafe { w.pageZoom() });
         label.setStringValue(&NSString::from_str(&format!("{:.0}%", zoom * 100.0)));
     }
@@ -276,8 +280,10 @@ impl WindowController {
         let Some(web_view) = self.active_web_view() else {
             return;
         };
+        // SAFETY: メインスレッドで、生きている WKWebView のプロパティを読むだけ（objc2 では unsafe と宣言されている）
         let current = unsafe { web_view.pageZoom() };
         if let Some(zoom) = zoom::next_level(current, step) {
+            // SAFETY: メインスレッドで、表示中のタブの Web ビューの倍率を変えるだけ
             unsafe { web_view.setPageZoom(zoom) };
         }
         self.refresh_zoom_label();

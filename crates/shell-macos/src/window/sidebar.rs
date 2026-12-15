@@ -51,6 +51,7 @@ define_class!(
     impl TabRowView {
         #[unsafe(method_id(hitTest:))]
         fn hit_test(&self, point: NSPoint) -> Option<Retained<NSView>> {
+            // SAFETY: 親クラスの hitTest: を同じ引数で呼ぶ（戻り値はビューまたは nil）
             let hit: Option<Retained<NSView>> = unsafe { msg_send![super(self), hitTest: point] };
             match hit {
                 Some(hit) if hit.isKindOfClass(NSButton::class()) => Some(hit),
@@ -143,6 +144,7 @@ impl WindowController {
         let new_tab_icon = secondary_symbol_button(mtm, "plus", "新しいタブ", self, sel!(newTab:));
         new_tab_icon.setToolTip(Some(&NSString::from_str("新しいタブ")));
         sidebar.addSubview(&new_tab_icon);
+        // SAFETY: target は弱参照。self（WindowController）はウィンドウが閉じるまで一覧（registry）が持っている
         let new_tab = unsafe {
             NSButton::buttonWithTitle_target_action(
                 &NSString::from_str("新しいタブ"),
@@ -234,6 +236,7 @@ impl WindowController {
     /// サイドバーのタブ 1 行を作る。
     pub(crate) fn make_tab_row(&self, tab_list: &NSStackView) -> TabRow {
         let mtm = self.mtm();
+        // SAFETY: TabRowView は NSBox の子クラスで、init で使える状態になる
         let background: Retained<TabRowView> = unsafe { msg_send![TabRowView::alloc(mtm), init] };
         background.setBoxType(NSBoxType::Custom);
         background.setTitlePosition(NSTitlePosition::NoTitle);

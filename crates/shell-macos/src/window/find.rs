@@ -49,7 +49,9 @@ impl WindowController {
             let Some(web_view) = app.active_web_view() else {
                 return;
             };
+            // SAFETY: メインスレッドで新しい設定を作るだけ
             let configuration = unsafe { WKFindConfiguration::new(app.mtm()) };
+            // SAFETY: 作ったばかりの、ほかから参照されていない設定を変えるだけ
             unsafe {
                 configuration.setBackwards(direction == Direction::Backward);
                 configuration.setWraps(true);
@@ -66,6 +68,7 @@ impl WindowController {
                 .find_bar
                 .get()
                 .map_or_default(|f| f.field.stringValue());
+            // SAFETY: メインスレッドで呼ぶ。完了ハンドラは WebKit がメインスレッドで、有効な WKFindResult を渡して呼ぶ
             unsafe {
                 web_view.findString_withConfiguration_completionHandler(
                     &query,
@@ -76,6 +79,7 @@ impl WindowController {
         });
         if mode == FindMode::NewQuery {
             // 選択を外してから探すと、ページの先頭から（1 件目から）見つかる
+            // SAFETY: メインスレッドで呼ぶ。完了ハンドラは WebKit がメインスレッドで、結果（または nil）を渡して呼ぶ
             unsafe {
                 web_view.evaluateJavaScript_completionHandler(
                     &NSString::from_str("window.getSelection().removeAllRanges()"),
@@ -119,6 +123,7 @@ impl WindowController {
                     app.refresh_find_count();
                 }
             });
+            // SAFETY: メインスレッドで呼ぶ。完了ハンドラは WebKit がメインスレッドで、結果（数値または nil）を渡して呼ぶ
             unsafe {
                 web_view.evaluateJavaScript_completionHandler(
                     &NSString::from_str(&script),

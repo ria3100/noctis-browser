@@ -41,6 +41,7 @@ impl WindowController {
             };
             this.download_favicon(id, href);
         });
+        // SAFETY: メインスレッドで呼ぶ。完了ハンドラは WebKit がメインスレッドで 1 回だけ呼ぶ
         unsafe {
             web_view.evaluateJavaScript_completionHandler(
                 &NSString::from_str(FAVICON_SCRIPT),
@@ -53,6 +54,7 @@ impl WindowController {
         let Some(url) = NSURL::URLWithString(href) else {
             return;
         };
+        // SAFETY: delegate なしのセッション。完了ハンドラはメインキューで呼ばれるので、中でメインスレッド専用のものを触れる
         let session = self.ivars().favicon_session.get_or_init(|| unsafe {
             // Cookie などを残さないセッション。完了処理はメインキューで呼ばれる
             NSURLSession::sessionWithConfiguration_delegate_delegateQueue(
@@ -85,6 +87,7 @@ impl WindowController {
                 app.refresh_tab_list();
             },
         );
+        // SAFETY: 完了ハンドラは NSURLSession がメインキュー（セッションの delegateQueue）で呼ぶ
         let task = unsafe { session.dataTaskWithURL_completionHandler(&url, &handler) };
         task.resume();
     }

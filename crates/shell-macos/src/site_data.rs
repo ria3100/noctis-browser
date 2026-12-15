@@ -54,6 +54,7 @@ impl Kind {
                     WKWebsiteDataTypeOfflineWebApplicationCache,
                 ])
             },
+            // SAFETY: WebKit が定義するデータの種類の一覧を受け取るだけ
             Kind::All => unsafe { WKWebsiteDataStore::allWebsiteDataTypes(mtm) },
         }
     }
@@ -78,6 +79,7 @@ impl WindowController {
                 return;
             }
             let mtm = this.mtm();
+            // SAFETY: 共有の設定のデータストアの getter を読むだけ
             let store = unsafe { crate::webkit::shared_configuration(mtm).websiteDataStore() };
             let window = window.clone();
             let done = RcBlock::new(move || {
@@ -85,6 +87,7 @@ impl WindowController {
                 alert.setMessageText(&NSString::from_str(done_message));
                 alert.beginSheetModalForWindow_completionHandler(&window, None);
             });
+            // SAFETY: 完了ハンドラはメインスレッドで呼ばれ、持つのはメインスレッドのウィンドウだけ
             unsafe {
                 store.removeDataOfTypes_modifiedSince_completionHandler(
                     &kind.data_types(mtm),

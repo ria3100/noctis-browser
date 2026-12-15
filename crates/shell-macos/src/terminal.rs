@@ -69,6 +69,7 @@ fn runtime_app() -> Option<gt::ghostty_app_t> {
 }
 
 fn create_runtime() -> Option<Runtime> {
+    // SAFETY: ghostty_init に渡す argv は NUL 終端の文字列と null で終わる配列で、この関数の間だけ生きていればよい。config と app は libghostty が返したものをそのまま渡し、診断メッセージは null を確認してから読む
     unsafe {
         let mut program_name = *b"noctis\0";
         let mut argv = [program_name.as_mut_ptr().cast::<c_char>(), ptr::null_mut()];
@@ -134,6 +135,7 @@ unsafe extern "C" fn wakeup(_userdata: *mut c_void) {
     on_main(|| {
         let app = APP.load(std::sync::atomic::Ordering::Acquire);
         if !app.is_null() {
+            // SAFETY: app は ghostty_app_new が返した null でないポインタで、終了まで解放しない。tick はメインスレッドで呼ぶ（on_main の中）
             unsafe { gt::ghostty_app_tick(app) };
         }
     });
@@ -147,10 +149,12 @@ unsafe extern "C" fn action(
     match action.tag {
         // ⌘ クリックしたリンクは noctis の新しいタブで開く
         gt::GHOSTTY_ACTION_OPEN_URL => {
+            // SAFETY: tag が GHOSTTY_ACTION_OPEN_URL なので、共用体の open_url が有効
             let open = unsafe { action.action.open_url };
             if open.url.is_null() {
                 return false;
             }
+            // SAFETY: url は null でないことを確認済みで、libghostty は len バイトの文字列をこのコールバックの間だけ渡す
             let bytes = unsafe { std::slice::from_raw_parts(open.url.cast::<u8>(), open.len) };
             let url = String::from_utf8_lossy(bytes).into_owned();
             on_main(move || {
@@ -167,6 +171,7 @@ unsafe extern "C" fn action(
 /// surface の userdata（TerminalView）を引く
 unsafe fn view_from<'a>(userdata: *mut c_void) -> Option<&'a TerminalView> {
     MainThreadMarker::new()?;
+    // SAFETY: userdata は ensure_surface で渡した TerminalView へのポインタで、surface を解放するまで（ビューが生きている間）有効。メインスレッドであることを確認済み
     unsafe { userdata.cast::<TerminalView>().as_ref() }
 }
 
@@ -178,6 +183,7 @@ unsafe extern "C" fn read_clipboard(
     mimes_len: usize,
     list: bool,
 ) -> gt::ghostty_clipboard_read_result_e {
+    // SAFETY: userdata は libghostty が surface の userdata として渡すもの（view_from を参照）
     let Some(view) = (unsafe { view_from(userdata) }) else {
         return gt::GHOSTTY_CLIPBOARD_READ_UNSUPPORTED;
     };
@@ -186,10 +192,13 @@ unsafe extern "C" fn read_clipboard(
         return gt::GHOSTTY_CLIPBOARD_READ_UNSUPPORTED;
     }
     let text = NSPasteboard::generalPasteboard()
+        // SAFETY: AppKit が定義する定数を読むだけ
         .stringForType(unsafe { NSPasteboardTypeString })
         .map(|s| s.to_string());
     let wants_text = (0..mimes_len).any(|i| {
+        // SAFETY: mimes は libghostty が mimes_len 個の要素を持つ配列として渡す
         let mime = unsafe { *mimes.add(i) };
+        // SAFETY: mime は null でないことを確認済みで、libghostty が渡す NUL 終端の文字列
         !mime.is_null() && unsafe { CStr::from_ptr(mime) }.to_bytes() == b"text/plain"
     });
     let content = if wants_text { text.clone() } else { None };
@@ -237,6 +246,7 @@ fn complete_clipboard(
         confirmed,
         remember: false,
     };
+    // SAFETY: surface と state は libghostty から受け取ったもの。complete と、それが指す配列（contents・available_ptrs とその中の CString）はこの呼び出しの間生きている
     unsafe { gt::ghostty_surface_complete_clipboard_request(surface, &raw const complete, state) };
 }
 
@@ -247,6 +257,7 @@ unsafe extern "C" fn confirm_read_clipboard(
     state: *mut c_void,
     _request: gt::ghostty_clipboard_request_e,
 ) {
+    // SAFETY: userdata は libghostty が surface の userdata として渡すもの（view_from を参照）
     let Some(view) = (unsafe { view_from(userdata) }) else {
         return;
     };
@@ -254,20 +265,26 @@ unsafe extern "C" fn confirm_read_clipboard(
     if surface.is_null() {
         return;
     }
+    // SAFETY: confirm は libghostty が渡すポインタで、null なら None になる
     let Some(confirm) = (unsafe { confirm.as_ref() }) else {
+        // SAFETY: surface は null でないことを確認済み。state はこのリクエストで libghostty から受け取ったもの
         unsafe { gt::ghostty_surface_deny_clipboard_request(surface, state) };
         return;
     };
     let mut text = None;
     for i in 0..confirm.contents_len {
+        // SAFETY: contents は libghostty が contents_len 個の要素を持つ配列として渡す
         let content = unsafe { &*confirm.contents.add(i) };
+        // SAFETY: mime は libghostty が渡す NUL 終端の文字列
         if unsafe { CStr::from_ptr(content.mime) }.to_bytes() == b"text/plain" {
+            // SAFETY: data は libghostty が len バイトの内容として渡す（このコールバックの間有効）
             let bytes =
                 unsafe { std::slice::from_raw_parts(content.data.cast::<u8>(), content.len) };
             text = Some(String::from_utf8_lossy(bytes).into_owned());
         }
     }
     let Some(text) = text else {
+        // SAFETY: surface は null でないことを確認済み。state はこのリクエストで libghostty から受け取ったもの
         unsafe { gt::ghostty_surface_deny_clipboard_request(surface, state) };
         return;
     };
@@ -291,6 +308,7 @@ unsafe extern "C" fn confirm_read_clipboard(
         if alert.runModal() == NSAlertFirstButtonReturn {
             complete_clipboard(surface, state, Some(&text), &[], true);
         } else {
+            // SAFETY: surface は直前に null でないことを確かめた。state は確認待ちのリクエストのもので、まだ完了も拒否もしていない
             unsafe { gt::ghostty_surface_deny_clipboard_request(surface, state) };
         }
     });
@@ -307,18 +325,23 @@ unsafe extern "C" fn write_clipboard(
     if confirm || location != gt::GHOSTTY_CLIPBOARD_STANDARD || content.is_null() {
         return;
     }
+    // SAFETY: userdata は libghostty が surface の userdata として渡すもの（view_from を参照）
     if unsafe { view_from(userdata) }.is_none() {
         return;
     }
     for i in 0..len {
+        // SAFETY: content は null でないことを確認済みで、libghostty が len 個の要素を持つ配列として渡す
         let item = unsafe { &*content.add(i) };
+        // SAFETY: mime は null でないことを確認済みで、libghostty が渡す NUL 終端の文字列
         if item.mime.is_null() || unsafe { CStr::from_ptr(item.mime) }.to_bytes() != b"text/plain" {
             continue;
         }
+        // SAFETY: data は libghostty が len バイトの内容として渡す（このコールバックの間有効）
         let bytes = unsafe { std::slice::from_raw_parts(item.data.cast::<u8>(), item.len) };
         let text = String::from_utf8_lossy(bytes);
         let pasteboard = NSPasteboard::generalPasteboard();
         pasteboard.clearContents();
+        // SAFETY: AppKit が定義する定数を読むだけ
         pasteboard.setString_forType(&NSString::from_str(&text), unsafe {
             NSPasteboardTypeString
         });
@@ -328,6 +351,7 @@ unsafe extern "C" fn write_clipboard(
 
 /// シェルが終了した（exit など）
 unsafe extern "C" fn close_surface(userdata: *mut c_void, _process_alive: bool) {
+    // SAFETY: userdata は libghostty が surface の userdata として渡すもの（view_from を参照）
     let Some(view) = (unsafe { view_from(userdata) }) else {
         return;
     };
@@ -373,6 +397,7 @@ define_class!(
 
         #[unsafe(method(becomeFirstResponder))]
         fn become_first_responder(&self) -> bool {
+            // SAFETY: NSView の becomeFirstResponder をそのまま呼ぶ（戻り値は BOOL）
             let accepted: bool = unsafe { msg_send![super(self), becomeFirstResponder] };
             if accepted {
                 self.set_focus(true);
@@ -382,6 +407,7 @@ define_class!(
 
         #[unsafe(method(resignFirstResponder))]
         fn resign_first_responder(&self) -> bool {
+            // SAFETY: NSView の resignFirstResponder をそのまま呼ぶ（戻り値は BOOL）
             let accepted: bool = unsafe { msg_send![super(self), resignFirstResponder] };
             if accepted {
                 self.set_focus(false);
@@ -391,18 +417,21 @@ define_class!(
 
         #[unsafe(method(setFrameSize:))]
         fn set_frame_size(&self, size: NSSize) {
+            // SAFETY: NSView の setFrameSize: をそのまま呼ぶ（引数は NSSize）
             let _: () = unsafe { msg_send![super(self), setFrameSize: size] };
             self.update_size(size);
         }
 
         #[unsafe(method(viewDidChangeBackingProperties))]
         fn view_did_change_backing_properties(&self) {
+            // SAFETY: NSView の viewDidChangeBackingProperties をそのまま呼ぶ
             let _: () = unsafe { msg_send![super(self), viewDidChangeBackingProperties] };
             self.update_scale();
         }
 
         #[unsafe(method(viewDidMoveToWindow))]
         fn view_did_move_to_window(&self) {
+            // SAFETY: NSView の viewDidMoveToWindow をそのまま呼ぶ
             let _: () = unsafe { msg_send![super(self), viewDidMoveToWindow] };
             self.update_display();
             self.update_scale();
@@ -521,6 +550,7 @@ define_class!(
                 gt::GHOSTTY_MOUSE_MOMENTUM_NONE
             };
             let mods = i32::from(precise) | (momentum.cast_signed() << 1);
+            // SAFETY: surface は null でないことを確認済みで、TerminalView が持っている間は有効（解放は destroy_surface と Drop だけ）。メインスレッドで呼ぶ
             unsafe { gt::ghostty_surface_mouse_scroll(surface, x, y, mods) };
         }
 
@@ -553,6 +583,7 @@ define_class!(
             // keyDown の外（音声入力など）で確定した文字はそのまま送る
             let surface = self.ivars().surface.get();
             if !surface.is_null() && !text.is_empty() {
+                // SAFETY: surface は null でないことを確認済みで、TerminalView が持っている間は有効（解放は destroy_surface と Drop だけ）。メインスレッドで呼ぶ。text はこの呼び出しの間生きている
                 unsafe { gt::ghostty_surface_text(surface, text.as_ptr().cast(), text.len()) };
             }
         }
@@ -626,8 +657,10 @@ define_class!(
 impl TerminalView {
     fn new(mtm: MainThreadMarker, frame: NSRect) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(TerminalIvars::default());
+        // SAFETY: NSView の initWithFrame: を、alloc したばかりの自分に対して一度だけ呼ぶ
         let this: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
         // マウスの移動（リンクの強調やマウス操作対応のアプリ用）を受け取る
+        // SAFETY: owner はこのビュー自身で、ビューが追跡領域を持つので owner より長く残らない
         let tracking = unsafe {
             NSTrackingArea::initWithRect_options_owner_userInfo(
                 NSTrackingArea::alloc(),
@@ -660,6 +693,7 @@ impl TerminalView {
             .ok()
             .and_then(|h| CString::new(h).ok());
         let scale = self.window().map_or(2.0, |w| w.backingScaleFactor());
+        // SAFETY: config は ghostty_surface_config_new の既定値に必要な欄を入れたもの。nsview と userdata はこのビューで、surface を解放するまでビューは生きている。working_directory の CString（home）はこの呼び出しの間生きている
         let surface = unsafe {
             let mut config = gt::ghostty_surface_config_new();
             config.platform_tag = gt::GHOSTTY_PLATFORM_MACOS;
@@ -693,6 +727,7 @@ impl TerminalView {
     pub fn destroy_surface(&self) {
         let surface = self.ivars().surface.replace(ptr::null_mut());
         if !surface.is_null() {
+            // SAFETY: surface は null でないことを確認済みで、ivars から外したので二重に解放しない
             unsafe { gt::ghostty_surface_free(surface) };
         }
         self.ivars().marked.borrow_mut().clear();
@@ -701,6 +736,7 @@ impl TerminalView {
     fn set_focus(&self, focused: bool) {
         let surface = self.ivars().surface.get();
         if !surface.is_null() {
+            // SAFETY: surface は null でないことを確認済みで、TerminalView が持っている間は有効（解放は destroy_surface と Drop だけ）。メインスレッドで呼ぶ
             unsafe { gt::ghostty_surface_set_focus(surface, focused) };
         }
     }
@@ -717,6 +753,7 @@ impl TerminalView {
             reason = "ビューの大きさ（ピクセル）は 0 以上で u32 に収まる"
         )]
         let (width, height) = (backing.width as u32, backing.height as u32);
+        // SAFETY: surface は null でないことを確認済みで、TerminalView が持っている間は有効（解放は destroy_surface と Drop だけ）。メインスレッドで呼ぶ
         unsafe {
             gt::ghostty_surface_set_size(surface, width, height);
         };
@@ -727,6 +764,7 @@ impl TerminalView {
             return;
         };
         // 合成時に拡大縮小されないよう、libghostty が置いたレイヤーの倍率を合わせる
+        // SAFETY: layer は NSView の layer（null なら何もしない）。CATransaction のクラスメソッドと setContentsScale: は宣言どおりの型で呼ぶ
         unsafe {
             let layer: *mut AnyObject = msg_send![self, layer];
             if let Some(layer) = layer.as_ref() {
@@ -750,6 +788,7 @@ impl TerminalView {
             return;
         }
         let backing = self.convertSizeToBacking(frame.size);
+        // SAFETY: surface は null でないことを確認済みで、TerminalView が持っている間は有効（解放は destroy_surface と Drop だけ）。メインスレッドで呼ぶ
         unsafe {
             gt::ghostty_surface_set_content_scale(
                 surface,
@@ -774,12 +813,14 @@ impl TerminalView {
             .objectForKey(&NSString::from_str("NSScreenNumber"))
             .and_then(|n| n.downcast::<NSNumber>().ok())
             .map_or(0, |n| n.unsignedIntValue());
+        // SAFETY: surface は null でないことを確認済みで、TerminalView が持っている間は有効（解放は destroy_surface と Drop だけ）。メインスレッドで呼ぶ
         unsafe { gt::ghostty_surface_set_display_id(surface, id) };
     }
 
     fn binding_action(&self, action: &str) {
         let surface = self.ivars().surface.get();
         if !surface.is_null() {
+            // SAFETY: surface は null でないことを確認済みで、TerminalView が持っている間は有効（解放は destroy_surface と Drop だけ）。メインスレッドで呼ぶ。action はこの呼び出しの間生きている
             unsafe {
                 gt::ghostty_surface_binding_action(surface, action.as_ptr().cast(), action.len())
             };
@@ -812,6 +853,7 @@ impl TerminalView {
                 if is_control_text(&text) {
                     continue;
                 }
+                // SAFETY: surface は関数の最初に null でないことを確認済み（interpretKeyEvents の中で surface は解放しない）。text はこの呼び出しの間生きている
                 unsafe { gt::ghostty_surface_text(surface, text.as_ptr().cast(), text.len()) };
             }
             return;
@@ -865,6 +907,7 @@ impl TerminalView {
             unshifted_codepoint: unshifted,
             composing,
         };
+        // SAFETY: surface は null でないことを確認済みで、TerminalView が持っている間は有効（解放は destroy_surface と Drop だけ）。メインスレッドで呼ぶ。key.text の CString はこの呼び出しの間生きている
         unsafe { gt::ghostty_surface_key(surface, key) }
     }
 
@@ -876,8 +919,10 @@ impl TerminalView {
         }
         let marked = self.ivars().marked.borrow();
         if !marked.is_empty() {
+            // SAFETY: surface は null でないことを確認済みで、TerminalView が持っている間は有効（解放は destroy_surface と Drop だけ）。メインスレッドで呼ぶ。marked はこの呼び出しの間借りている
             unsafe { gt::ghostty_surface_preedit(surface, marked.as_ptr().cast(), marked.len()) };
         } else if clear_if_needed {
+            // SAFETY: surface は null でないことを確認済みで、TerminalView が持っている間は有効（解放は destroy_surface と Drop だけ）。メインスレッドで呼ぶ
             unsafe { gt::ghostty_surface_preedit(surface, ptr::null(), 0) };
         }
     }
@@ -887,6 +932,7 @@ impl TerminalView {
         let surface = self.ivars().surface.get();
         let (mut x, mut y, mut w, mut h) = (0.0, 0.0, 0.0, 0.0);
         if !surface.is_null() {
+            // SAFETY: surface は null でないことを確認済みで、TerminalView が持っている間は有効（解放は destroy_surface と Drop だけ）。メインスレッドで呼ぶ。結果を書き込む先はこの関数のローカル変数
             unsafe {
                 gt::ghostty_surface_ime_point(
                     surface, &raw mut x, &raw mut y, &raw mut w, &raw mut h,
@@ -907,6 +953,7 @@ impl TerminalView {
             return;
         }
         let point = self.convertPoint_fromView(event.locationInWindow(), None);
+        // SAFETY: surface は null でないことを確認済みで、TerminalView が持っている間は有効（解放は destroy_surface と Drop だけ）。メインスレッドで呼ぶ
         unsafe {
             gt::ghostty_surface_mouse_pos(
                 surface,
@@ -928,6 +975,7 @@ impl TerminalView {
             return;
         }
         self.mouse_position(event);
+        // SAFETY: surface は null でないことを確認済みで、TerminalView が持っている間は有効（解放は destroy_surface と Drop だけ）。メインスレッドで呼ぶ
         unsafe {
             gt::ghostty_surface_mouse_button(
                 surface,
@@ -943,6 +991,7 @@ impl Drop for TerminalIvars {
     fn drop(&mut self) {
         let surface = self.surface.replace(ptr::null_mut());
         if !surface.is_null() {
+            // SAFETY: surface は null でないことを確認済みで、ivars から外したので二重に解放しない
             unsafe { gt::ghostty_surface_free(surface) };
         }
     }
@@ -950,6 +999,7 @@ impl Drop for TerminalIvars {
 
 /// insertText / setMarkedText に渡される文字（NSString か NSAttributedString）
 fn text_of(string: &AnyObject) -> String {
+    // SAFETY: NSTextInputClient の insertText / setMarkedText には NSString か NSAttributedString が渡される（AppKit の約束）。どちらかを isKindOfClass で見分けてから扱う
     unsafe {
         let attributed: bool = msg_send![string, isKindOfClass: NSAttributedString::class()];
         let string: Retained<NSString> = if attributed {
@@ -1092,6 +1142,7 @@ pub fn make_panel(
     );
     panel.addSubview(&line);
 
+    // SAFETY: TerminalDivider は NSView の子クラスで、initWithFrame: で使える状態になる
     let divider: Retained<TerminalDivider> = unsafe {
         msg_send![
             TerminalDivider::alloc(mtm),

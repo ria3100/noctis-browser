@@ -41,6 +41,8 @@ pub(crate) fn make_configuration(
     mtm: MainThreadMarker,
     kind: WindowKind,
 ) -> Retained<WKWebViewConfiguration> {
+    // SAFETY: メインスレッドで作ったばかりの設定に値を入れるだけ。非公開の設定項目は
+    // setValue:forKey: で NSNumber（BOOL）を入れる（WKPreferences が持つキー）
     unsafe {
         let configuration = WKWebViewConfiguration::new(mtm);
         // 一時プロファイルでも Cookie などを保存しない
@@ -86,17 +88,20 @@ pub(crate) fn safari_version() -> String {
 pub(crate) fn load(web_view: &WKWebView, url: &Url) {
     if let Some(ns_url) = NSURL::URLWithString(&NSString::from_str(url.as_str())) {
         let request = NSURLRequest::requestWithURL(&ns_url);
+        // SAFETY: 有効な NSURLRequest を読み込むだけ
         unsafe { web_view.loadRequest(&request) };
     }
 }
 
 /// タブバーに出す名前。
 pub(crate) fn tab_label(web_view: &WKWebView) -> String {
+    // SAFETY: WKWebView の title は引数のない getter
     if let Some(title) = unsafe { web_view.title() }.map(|t| t.to_string())
         && !title.is_empty()
     {
         return title;
     }
+    // SAFETY: WKWebView の URL は引数のない getter
     unsafe { web_view.URL() }
         .and_then(|u| u.host())
         .map_or_else(|| "新しいタブ".to_owned(), |h| h.to_string())
@@ -107,23 +112,27 @@ pub(crate) const MEDIA_AUDIO_MUTED: usize = 1 << 0;
 
 /// ページの音が鳴っているか（非公開のプロパティ `_isPlayingAudio`）
 pub(crate) fn is_playing_audio(web_view: &WKWebView) -> bool {
+    // SAFETY: 非公開のプロパティ。BOOL を返す getter（WebKit の挙動に依存）
     unsafe { msg_send![web_view, _isPlayingAudio] }
 }
 
 /// ページの音を消しているか（非公開のプロパティ `_mediaMutedState`）
 pub(crate) fn is_muted(web_view: &WKWebView) -> bool {
+    // SAFETY: 非公開のプロパティ。_WKMediaMutedState（NSUInteger のビット）を返す getter
     let state: usize = unsafe { msg_send![web_view, _mediaMutedState] };
     state & MEDIA_AUDIO_MUTED != 0
 }
 
 /// ページの音を消す / 出す（非公開のメソッド `_setPageMuted:`。カメラなどの状態は変えない）
 pub(crate) fn set_muted(web_view: &WKWebView, muted: bool) {
+    // SAFETY: 非公開のプロパティ。_WKMediaMutedState（NSUInteger のビット）を返す getter
     let state: usize = unsafe { msg_send![web_view, _mediaMutedState] };
     let state = if muted {
         state | MEDIA_AUDIO_MUTED
     } else {
         state & !MEDIA_AUDIO_MUTED
     };
+    // SAFETY: 非公開のメソッド。_WKMediaMutedState（NSUInteger のビット）を受け取り何も返さない
     unsafe {
         let _: () = msg_send![web_view, _setPageMuted: state];
     }
@@ -140,6 +149,7 @@ pub(crate) fn set_obscured_top_inset(web_view: &WKWebView, top: f64) {
         bottom: 0.0,
         right: 0.0,
     };
+    // SAFETY: respondsToSelector で確かめてから呼ぶ。_setObscuredInsets: は NSEdgeInsets を受け取る
     unsafe {
         let public: bool = msg_send![web_view, respondsToSelector: sel!(setObscuredContentInsets:)];
         if public {
@@ -158,6 +168,8 @@ pub(crate) fn set_obscured_top_inset(web_view: &WKWebView, top: f64) {
 /// 非公開 API のため Mac App Store には出せず、OS の更新で使えなくなる可能性がある。
 /// 使えない場合は何もしない（Safari の「開発」メニューからは引き続き検査できる）。
 pub(crate) fn show_inspector(web_view: &WKWebView) {
+    // SAFETY: respondsToSelector で確かめてから呼ぶ。_inspector は WKInspector（なければ nil）を返し、
+    // show は引数も戻り値もない
     unsafe {
         let responds: bool = msg_send![web_view, respondsToSelector: sel!(_inspector)];
         if !responds {
@@ -177,11 +189,14 @@ pub(crate) fn show_inspector(web_view: &WKWebView) {
 /// ⌘ クリック・中クリックでリンクを開くとき、新しいタブを前面に出すか（⇧ も押していれば出す）。
 /// それ以外の操作なら None
 pub(crate) fn link_new_tab_disposition(action: &WKNavigationAction) -> Option<Activation> {
+    // SAFETY: WebKit が渡した有効な WKNavigationAction の getter を読むだけ
     if unsafe { action.navigationType() } != WKNavigationType::LinkActivated {
         return None;
     }
+    // SAFETY: WebKit が渡した有効な WKNavigationAction の getter を読むだけ
     let flags = unsafe { action.modifierFlags() };
     // buttonNumber: 0 が左、1 が右、2 が中ボタン
+    // SAFETY: WebKit が渡した有効な WKNavigationAction の getter を読むだけ
     let middle = unsafe { action.buttonNumber() } == 2;
     if !(flags.contains(NSEventModifierFlags::Command) || middle) {
         return None;
@@ -236,11 +251,13 @@ pub(crate) fn show_error_page(
         .and_then(|value| value.downcast::<NSURL>().ok());
     // 証明書のエラーは、理由と「それでも表示する」を出す
     if let Some(html) = security::certificate_error_page(web_view, error) {
+        // SAFETY: HTML の文字列と基準の URL（なければ None）はどちらも有効な値
         return unsafe {
             web_view.loadHTMLString_baseURL(&NSString::from_str(&html), failing_url.as_deref())
         };
     }
     let html = noctis_core::page::error_page(&error.localizedDescription().to_string());
+    // SAFETY: HTML の文字列と基準の URL（なければ None）はどちらも有効な値
     unsafe { web_view.loadHTMLString_baseURL(&NSString::from_str(&html), failing_url.as_deref()) }
 }
 

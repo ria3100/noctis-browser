@@ -90,6 +90,7 @@ impl WindowController {
             return;
         };
         let panel = NSOpenPanel::openPanel(self.mtm());
+        // SAFETY: WebKit が渡した有効な WKOpenPanelParameters の getter を読み、パネルに設定するだけ
         unsafe {
             panel.setCanChooseFiles(true);
             panel.setCanChooseDirectories(parameters.allowsDirectories());
@@ -220,6 +221,7 @@ impl WindowController {
         done: impl Fn(bool) + 'static,
     ) {
         let origin = forwarding_target(origin, objc2::sel!(host));
+        // SAFETY: forwarding_target で host に応答する実体（WKSecurityOrigin）にしてから getter を呼ぶ
         let host = unsafe { origin.host() }.to_string();
         let host = if host.is_empty() {
             "このページ".to_owned()
@@ -242,6 +244,7 @@ impl WindowController {
         done: impl Fn(bool) + 'static,
     ) {
         let origin = forwarding_target(origin, objc2::sel!(host));
+        // SAFETY: forwarding_target で host に応答する実体（WKSecurityOrigin）にしてから getter を呼ぶ
         let host = unsafe { origin.host() }.to_string();
         self.alert_sheet_titled(
             &format!("「{host}」が通知の送信を求めています"),
@@ -302,6 +305,7 @@ pub(crate) fn forwarding_target<T: objc2::Message>(
     object: &T,
     probe: objc2::runtime::Sel,
 ) -> Retained<T> {
+    // SAFETY: T は Message（Objective-C のオブジェクト）なので、同じポインタを AnyObject として参照できる
     let any: &objc2::runtime::AnyObject = unsafe { &*std::ptr::from_ref::<T>(object).cast() };
     if any.class().responds_to(probe) {
         return object.retain();

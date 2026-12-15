@@ -99,6 +99,7 @@ fn web_view_key(web_view: &WKWebView) -> usize {
 }
 
 fn current_url(web_view: &WKWebView) -> Option<String> {
+    // SAFETY: WKWebView の URL は引数のない getter
     unsafe { web_view.URL() }
         .and_then(|u| u.absoluteString())
         .map(|s| s.to_string())
@@ -112,6 +113,7 @@ fn leaf_certificate(trust: *const OpaqueSecTrust) -> Option<Vec<u8>> {
     // SAFETY: 所有権付きの CFArray / CFData を受け取る（NSArray / NSData と同じオブジェクト）
     let chain = unsafe { Retained::from_raw(SecTrustCopyCertificateChain(trust)) }?;
     let leaf = chain.firstObject()?;
+    // SAFETY: 所有権付きの CFData を受け取る（NSData と同じオブジェクト）。leaf は連鎖の中の有効な証明書
     let data = unsafe { Retained::from_raw(SecCertificateCopyData(&raw const *leaf)) }?;
     Some(data.to_vec())
 }
@@ -177,7 +179,9 @@ pub(crate) fn forget(web_view: &WKWebView) {
 /// エラーのページの「それでも表示する」が押された。証明書を例外に加えて、開こうとしたページを開く。
 /// エラーのページを出している Web ビューの、メインフレームのリンクのクリックだけを受け付ける
 pub(crate) fn proceed(web_view: &WKWebView, action: &WKNavigationAction) {
+    // SAFETY: WebKit が渡した有効な WKNavigationAction の getter を読むだけ
     let clicked = unsafe { action.navigationType() } == WKNavigationType::LinkActivated
+        // SAFETY: targetFrame の getter を読み、isMainFrame に応答する実体（WKFrameInfo）で呼ぶ
         && unsafe { action.targetFrame() }.is_some_and(|frame| unsafe {
             forwarding_target(&*frame, objc2::sel!(isMainFrame)).isMainFrame()
         });
@@ -198,6 +202,7 @@ pub(crate) fn proceed(web_view: &WKWebView, action: &WKNavigationAction) {
             .insert(pending.host.clone(), pending.certificate)
     });
     if let Some(url) = NSURL::URLWithString(&NSString::from_str(&pending.url)) {
+        // SAFETY: 有効な NSURLRequest を読み込むだけ
         unsafe { web_view.loadRequest(&objc2_foundation::NSURLRequest::requestWithURL(&url)) };
     }
 }
@@ -210,16 +215,19 @@ pub(crate) fn server_trust_credential(
     let space = challenge.protectionSpace();
     let space = forwarding_target(&*space, objc2::sel!(host));
     let method = space.authenticationMethod();
+    // SAFETY: Foundation が定義する定数を読むだけ
     if !method.isEqualToString(unsafe { objc2_foundation::NSURLAuthenticationMethodServerTrust }) {
         return None;
     }
     let host = format!("{}:{}", space.host(), space.port());
     let expected = EXCEPTIONS.with(|exceptions| exceptions.borrow().get(&host).cloned())?;
+    // SAFETY: NSURLProtectionSpace の serverTrust は SecTrustRef（所有権を移さない）を返す
     let trust: *const OpaqueSecTrust = unsafe { msg_send![&*space, serverTrust] };
     if leaf_certificate(trust)? != expected {
         return None;
     }
     let class = AnyClass::get(c"NSURLCredential")?;
+    // SAFETY: trust は上で証明書を取り出せた有効な SecTrustRef。credentialForTrust: は NSURLCredential を返す
     unsafe { msg_send![class, credentialForTrust: trust] }
 }
 
@@ -246,6 +254,7 @@ pub(crate) fn state(web_view: &WKWebView) -> State {
     if host_key(&url).is_some_and(|host| EXCEPTIONS.with(|e| e.borrow().contains_key(&host))) {
         return State::CertificateError;
     }
+    // SAFETY: WKWebView の hasOnlySecureContent は引数のない getter
     if unsafe { web_view.hasOnlySecureContent() } {
         State::Secure
     } else {
@@ -295,6 +304,7 @@ impl WindowController {
         alert.setMessageText(&NSString::from_str(&title));
         alert.setInformativeText(&NSString::from_str(message));
         alert.addButtonWithTitle(&NSString::from_str("OK"));
+        // SAFETY: WKWebView の serverTrust は SecTrustRef（所有権を移さない。なければ NULL）を返す
         let trust: *const OpaqueSecTrust = unsafe { msg_send![web_view, serverTrust] };
         let can_show_certificate = state != State::NotEncrypted && !trust.is_null();
         if can_show_certificate {
@@ -314,6 +324,7 @@ impl WindowController {
         let Some(window) = self.window() else {
             return;
         };
+        // SAFETY: WKWebView の serverTrust は SecTrustRef（所有権を移さない。なければ NULL）を返す
         let trust: *const OpaqueSecTrust = unsafe { msg_send![web_view, serverTrust] };
         let Some(class) = AnyClass::get(c"SFCertificatePanel") else {
             return;
@@ -321,6 +332,8 @@ impl WindowController {
         if trust.is_null() {
             return;
         }
+        // SAFETY: SFCertificatePanel のクラスがあることは確認済みで、trust は NULL でない。引数の型は
+        // SecurityInterface の宣言（delegate と didEndSelector はなし、contextInfo は NULL）に合わせている
         unsafe {
             let panel: Retained<AnyObject> = msg_send![class, sharedCertificatePanel];
             let _: () = msg_send![

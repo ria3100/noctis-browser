@@ -214,6 +214,7 @@ define_class!(
                 && NSApplication::sharedApplication(self.mtm())
                     .mainMenu()
                     .is_some_and(|menu| menu.performKeyEquivalent(event));
+            // SAFETY: 親クラス NSWindow の performKeyEquivalent: を同じ引数で呼ぶ（戻り値は BOOL）
             handled_by_menu || unsafe { msg_send![super(self), performKeyEquivalent: event] }
         }
     }
@@ -332,9 +333,12 @@ define_class!(
         fn validate_toolbar_item(&self, item: &NSToolbarItem) -> bool {
             let web_view = self.active_web_view();
             match item.itemIdentifier().to_string().as_str() {
+                // SAFETY: メインスレッドで、生きている WKWebView のプロパティを読むだけ（objc2 では unsafe と宣言されている）
                 ITEM_BACK => web_view.is_some_and(|w| unsafe { w.canGoBack() }),
+                // SAFETY: メインスレッドで、生きている WKWebView のプロパティを読むだけ（objc2 では unsafe と宣言されている）
                 ITEM_FORWARD => web_view.is_some_and(|w| unsafe { w.canGoForward() }),
                 ITEM_RELOAD => {
+                    // SAFETY: メインスレッドで、生きている WKWebView のプロパティを読むだけ（objc2 では unsafe と宣言されている）
                     let loading = web_view.as_ref().is_some_and(|w| unsafe { w.isLoading() });
                     let (symbol, label) = if loading {
                         ("xmark", "読み込みを中止")
@@ -380,6 +384,7 @@ define_class!(
             decision_handler: &block2::DynBlock<dyn Fn(WKNavigationActionPolicy)>,
         ) {
             // 証明書エラーのページの「それでも表示する」
+            // SAFETY: WebKit がデリゲートに渡した有効な WKNavigationAction の要求を読むだけ
             let is_proceed = unsafe { navigation_action.request().URL() }
                 .and_then(|url| url.scheme())
                 .is_some_and(|scheme| scheme.to_string() == security::PROCEED_SCHEME);
@@ -391,13 +396,16 @@ define_class!(
             // ⌘ クリック・中クリックしたリンクは新しいタブで開く（⇧ も押していれば前面に出す）
             if let Some(activation) = link_new_tab_disposition(navigation_action) {
                 decision_handler.call((WKNavigationActionPolicy::Cancel,));
+                // SAFETY: WebKit がデリゲートに渡した有効な WKNavigationAction の要求を読むだけ
                 let request = unsafe { navigation_action.request() };
                 if let Some(configuration) = self.ivars().configuration.get().cloned() {
                     let web_view = self.insert_tab_after_active(&configuration, activation);
+                    // SAFETY: 作ったばかりのタブの Web ビューに、メインスレッドで要求を渡すだけ
                     unsafe { web_view.loadRequest(&request) };
                 }
                 return;
             }
+            // SAFETY: WebKit がデリゲートに渡した有効な WKNavigationAction のプロパティを読むだけ
             let policy = if unsafe { navigation_action.shouldPerformDownload() } {
                 WKNavigationActionPolicy::Download
             } else {
@@ -414,8 +422,11 @@ define_class!(
             navigation_response: &WKNavigationResponse,
             decision_handler: &block2::DynBlock<dyn Fn(WKNavigationResponsePolicy)>,
         ) {
+            // SAFETY: WebKit がデリゲートに渡した有効な WKNavigationResponse のプロパティを読むだけ
             let download = unsafe { navigation_response.isForMainFrame() }
+                // SAFETY: WebKit がデリゲートに渡した有効な WKNavigationResponse のプロパティを読むだけ
                 && (!unsafe { navigation_response.canShowMIMEType() }
+                    // SAFETY: WebKit がデリゲートに渡した有効な WKNavigationResponse の応答を読むだけ
                     || is_attachment(&*unsafe { navigation_response.response() }));
             let policy = if download {
                 WKNavigationResponsePolicy::Download
@@ -481,7 +492,9 @@ define_class!(
             // エラーページとプライベートウィンドウは履歴に残さない
             if !is_error_page
                 && self.is_recording_history()
+                // SAFETY: メインスレッドで、生きている WKWebView のプロパティを読むだけ（objc2 では unsafe と宣言されている）
                 && let Some(url) = unsafe { web_view.URL() }.and_then(|u| u.absoluteString()) {
+                // SAFETY: メインスレッドで、生きている WKWebView のプロパティを読むだけ（objc2 では unsafe と宣言されている）
                 let title = unsafe { web_view.title() }.map_or_default(|t| t.to_string());
                 library::record_visit(&url.to_string(), &title);
             }
@@ -491,6 +504,7 @@ define_class!(
         /// Web コンテンツのプロセスが落ちた。タブを残したまま再読み込みする。
         #[unsafe(method(webViewWebContentProcessDidTerminate:))]
         fn web_content_process_did_terminate(&self, web_view: &WKWebView) {
+            // SAFETY: WebKit がデリゲートに渡した Web ビューを、メインスレッドで読み込み直すだけ
             unsafe { web_view.reload() };
         }
     }
@@ -615,7 +629,9 @@ define_class!(
                 // 読み込み後にタイトルが変わった（SPA など）。履歴のタイトルを更新する
                 if key_path.is_some_and(|k| k.to_string() == "title")
                     && self.is_recording_history()
+                    // SAFETY: メインスレッドで、生きている WKWebView のプロパティを読むだけ（objc2 では unsafe と宣言されている）
                     && let Some(url) = unsafe { web_view.URL() }.and_then(|u| u.absoluteString())
+                    // SAFETY: メインスレッドで、生きている WKWebView のプロパティを読むだけ（objc2 では unsafe と宣言されている）
                     && let Some(title) = unsafe { web_view.title() }
                 {
                     library::update_title(&url.to_string(), &title.to_string());
@@ -640,6 +656,7 @@ define_class!(
             decision_handler: &block2::DynBlock<dyn Fn(objc2::runtime::Bool)>,
         ) {
             let frame = prompts::forwarding_target(frame, sel!(securityOrigin));
+            // SAFETY: forwarding_target で securityOrigin に応答する実体（WKFrameInfo）を得てから呼ぶ
             let origin = unsafe { frame.securityOrigin() };
             let done = decision_handler.copy();
             self.present_permission(&origin, "位置情報", move |granted| {
@@ -708,6 +725,7 @@ define_class!(
             };
             if let Some(configuration) = self.ivars().configuration.get().cloned() {
                 let web_view = self.insert_tab_after_active(&configuration, Activation::Background);
+                // SAFETY: 作ったばかりのタブの Web ビューに、メインスレッドで要求を渡すだけ
                 unsafe { web_view.loadRequest(&NSURLRequest::requestWithURL(&url)) };
             }
         }
@@ -741,6 +759,7 @@ define_class!(
                 if let Some(window) = self.ivars().window.get() {
                     // この Enter キーの処理が終わってからページにフォーカスを移す。すぐに移すと、
                     // 同じ Enter がページの自動でフォーカスされた入力欄に届いてフォームを送信してしまう
+                    // SAFETY: NSObject の `- performSelector:withObject:afterDelay:`（戻り値なし、遅延は NSTimeInterval = f64）。web_view は呼ぶまで run loop が保持する
                     unsafe {
                         let _: () = msg_send![
                             &**window,
@@ -788,6 +807,7 @@ define_class!(
                 "pdf",
             )])));
             panel.setCanCreateDirectories(true);
+            // SAFETY: メインスレッドで、生きている WKWebView のプロパティを読むだけ（objc2 では unsafe と宣言されている）
             let title = unsafe { web_view.title() }
                 .map(|t| t.to_string())
                 .filter(|t| !t.trim().is_empty())
@@ -979,6 +999,7 @@ define_class!(
         #[unsafe(method(goBack:))]
         fn go_back(&self, _sender: Option<&AnyObject>) {
             if let Some(web_view) = self.active_web_view() {
+                // SAFETY: メインスレッドで、表示中のタブの Web ビューを操作するだけ
                 unsafe { web_view.goBack() };
             }
         }
@@ -986,6 +1007,7 @@ define_class!(
         #[unsafe(method(goForward:))]
         fn go_forward(&self, _sender: Option<&AnyObject>) {
             if let Some(web_view) = self.active_web_view() {
+                // SAFETY: メインスレッドで、表示中のタブの Web ビューを操作するだけ
                 unsafe { web_view.goForward() };
             }
         }
@@ -993,6 +1015,7 @@ define_class!(
         #[unsafe(method(reloadPage:))]
         fn reload_page(&self, _sender: Option<&AnyObject>) {
             if let Some(web_view) = self.active_web_view() {
+                // SAFETY: メインスレッドで、表示中のタブの Web ビューを操作するだけ
                 unsafe { web_view.reload() };
             }
         }
@@ -1001,6 +1024,7 @@ define_class!(
         #[unsafe(method(reloadOrStop:))]
         fn reload_or_stop(&self, _sender: Option<&AnyObject>) {
             if let Some(web_view) = self.active_web_view() {
+                // SAFETY: メインスレッドで、表示中のタブの Web ビューの状態を読み、操作するだけ
                 unsafe {
                     if web_view.isLoading() {
                         web_view.stopLoading();
@@ -1024,6 +1048,7 @@ define_class!(
         #[unsafe(method(actualSize:))]
         fn actual_size(&self, _sender: Option<&AnyObject>) {
             if let Some(web_view) = self.active_web_view() {
+                // SAFETY: メインスレッドで、表示中のタブの Web ビューの倍率を変えるだけ
                 unsafe { web_view.setPageZoom(1.0) };
             }
             self.refresh_zoom_label();
@@ -1156,6 +1181,7 @@ impl WindowController {
             kind,
             ..Ivars::default()
         });
+        // SAFETY: ivars を設定した直後に、親クラス NSObject の init を 1 回だけ呼ぶ
         unsafe { msg_send![super(this), init] }
     }
 
@@ -1167,6 +1193,7 @@ impl WindowController {
         // プライベートウィンドウは、ダーク表示と紫がかったアドレスバーで見分けられるようにする
         if self.is_private() {
             window.setAppearance(
+                // SAFETY: AppKit が定義する定数を読むだけ
                 NSAppearance::appearanceNamed(unsafe { NSAppearanceNameDarkAqua }).as_deref(),
             );
         }
@@ -1208,6 +1235,7 @@ impl WindowController {
 
         let _ = ivars.window.set(window.clone());
         // ツールバーの高さの変化（全画面など）を受けて、サイドバーとページの配置を更新する
+        // SAFETY: 監視の解除は window_closed で、同じ self とキーで行う。context は使わない（null）
         unsafe {
             window.addObserver_forKeyPath_options_context(
                 self,
@@ -1260,6 +1288,7 @@ impl WindowController {
             | NSWindowStyleMask::Resizable
             // ページをツールバーの下まで広げ、ツールバーを半透明にする（Safari と同じ）
             | NSWindowStyleMask::FullSizeContentView;
+        // SAFETY: NSWindow の指定イニシャライザ initWithContentRect:styleMask:backing:defer: を、宣言どおりの型の引数で呼ぶ
         let window: Retained<BrowserWindow> = unsafe {
             msg_send![
                 BrowserWindow::alloc(mtm),
@@ -1273,6 +1302,7 @@ impl WindowController {
             ]
         };
         let window: Retained<NSWindow> = Retained::into_super(window);
+        // SAFETY: ウィンドウは ivars（と AppKit）が持ち続け、閉じても AppKit に解放させない
         unsafe { window.setReleasedWhenClosed(false) };
         window.setTitle(&NSString::from_str("noctis"));
         // タイトルバーとツールバーを一体にしてタイトル文字は出さない。
@@ -1331,6 +1361,7 @@ impl WindowController {
         }
         self.hide_suggestions();
         if let Some(window) = self.ivars().window.get() {
+            // SAFETY: open_window で同じ self とキーで始めた監視を解除する
             unsafe {
                 window.removeObserver_forKeyPath(self, &NSString::from_str("contentLayoutRect"));
             }

@@ -271,6 +271,7 @@ define_class!(
             }
             let pasteboard = NSPasteboard::generalPasteboard();
             pasteboard.clearContents();
+            // SAFETY: AppKit が定義する定数を読むだけ
             pasteboard.setString_forType(&NSString::from_str(&urls.join("\n")), unsafe {
                 NSPasteboardTypeString
             });
@@ -408,6 +409,7 @@ impl LibraryWindow {
             COLUMN_TIME => self.format_time(row.time),
             _ => return None,
         };
+        // SAFETY: 表の中で使い回すビューを identifier で引くだけ（owner はなし）
         let label = unsafe { table_view.makeViewWithIdentifier_owner(&identifier, None) }
             .and_then(|view| view.downcast::<NSTextField>().ok())
             .unwrap_or_else(|| {
@@ -428,6 +430,7 @@ impl LibraryWindow {
             kind,
             ..Ivars::default()
         });
+        // SAFETY: ivars を設定した直後の、まだ init していないオブジェクトを NSObject の init で初期化する
         unsafe { msg_send![super(this), init] }
     }
 
@@ -606,6 +609,7 @@ impl LibraryWindow {
         search.setAutoresizingMask(
             NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewMinYMargin,
         );
+        // SAFETY: target の self はこのウィンドウを持つ LibraryWindow で、終了まで解放しない（target は弱参照）
         unsafe {
             search.setTarget(Some(self));
             search.setAction(Some(sel!(searchChanged:)));
@@ -640,6 +644,7 @@ impl LibraryWindow {
         }
 
         // 下端の「履歴を消去…」
+        // SAFETY: target の self はこのウィンドウを持つ LibraryWindow で、終了まで解放しない（target は弱参照）
         let clear = unsafe {
             NSButton::buttonWithTitle_target_action(
                 &NSString::from_str("履歴を消去…"),
@@ -680,6 +685,7 @@ impl LibraryWindow {
             ],
         };
         for &(title, action) in items {
+            // SAFETY: action は LibraryWindow が持つメソッド
             let item = unsafe {
                 NSMenuItem::initWithTitle_action_keyEquivalent(
                     NSMenuItem::alloc(mtm),
@@ -688,6 +694,7 @@ impl LibraryWindow {
                     &NSString::new(),
                 )
             };
+            // SAFETY: target の self は終了まで解放しない LibraryWindow（target は弱参照）
             unsafe { item.setTarget(Some(self)) };
             menu.addItem(&item);
         }

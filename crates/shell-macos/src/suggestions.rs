@@ -75,6 +75,7 @@ impl SuggestionRow {
             background: RefCell::new(None),
         });
         let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(width, ROW_HEIGHT));
+        // SAFETY: ivars を設定した直後の、まだ初期化していない NSView の子クラスを initWithFrame: で初期化する
         let this: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
         this.setTranslatesAutoresizingMaskIntoConstraints(false);
         this.heightAnchor()
@@ -191,6 +192,7 @@ impl SuggestionsPopup {
             NSBackingStoreType::Buffered,
             false,
         );
+        // SAFETY: パネルは SuggestionsPopup が持ち続ける（AppKit に解放させない）
         unsafe { panel.setReleasedWhenClosed(false) };
         panel.setOpaque(false);
         panel.setBackgroundColor(Some(&NSColor::clearColor()));
@@ -281,6 +283,7 @@ impl SuggestionsPopup {
             true,
         );
         if !self.panel.isVisible() || self.panel.parentWindow().is_none() {
+            // SAFETY: window と panel はどちらも有効で、panel は子ウィンドウにしても SuggestionsPopup が持つ
             unsafe { window.addChildWindow_ordered(&self.panel, NSWindowOrderingMode::Above) };
         }
         self.panel.orderFront(None);

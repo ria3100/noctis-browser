@@ -50,6 +50,7 @@ pub(crate) fn snapshot_tab(tab: &Tab) -> Option<session::SavedTab> {
             state: pending.state.clone(),
         });
     }
+    // SAFETY: メインスレッドで、生きている WKWebView のプロパティを読むだけ（objc2 では unsafe と宣言されている）
     let url = unsafe { tab.web_view.URL() }
         .and_then(|u| u.absoluteString())
         .map_or_default(|u| u.to_string());
@@ -58,7 +59,9 @@ pub(crate) fn snapshot_tab(tab: &Tab) -> Option<session::SavedTab> {
     }
     Some(session::SavedTab {
         url,
+        // SAFETY: メインスレッドで、生きている WKWebView のプロパティを読むだけ（objc2 では unsafe と宣言されている）
         title: unsafe { tab.web_view.title() }.map_or_default(|t| t.to_string()),
+        // SAFETY: メインスレッドで、生きている WKWebView のプロパティを読むだけ（objc2 では unsafe と宣言されている）
         state: unsafe { tab.web_view.interactionState() }.and_then(|s| s.downcast::<NSData>().ok()),
     })
 }
@@ -163,6 +166,7 @@ impl WindowController {
     ) -> (TabId, Retained<WKWebView>) {
         let mtm = self.mtm();
         let container = self.ivars().container.get().expect("window is open");
+        // SAFETY: WKWebView の指定イニシャライザを、ウィンドウで共有する設定で呼ぶ
         let web_view = unsafe {
             WKWebView::initWithFrame_configuration(
                 WKWebView::alloc(mtm),
@@ -174,6 +178,7 @@ impl WindowController {
             NSAutoresizingMaskOptions::ViewWidthSizable
                 | NSAutoresizingMaskOptions::ViewHeightSizable,
         );
+        // SAFETY: デリゲートは弱参照で、タブを閉じるとき（detach_web_view）に外す。KVO も同じ self とキーで detach_web_view で解除する
         unsafe {
             web_view.setNavigationDelegate(Some(ProtocolObject::from_ref(self)));
             web_view.setUIDelegate(Some(ProtocolObject::from_ref(self)));
@@ -276,6 +281,7 @@ impl WindowController {
             .and_then(|t| t.pending.take().map(|p| (t.web_view.clone(), p)));
         if let Some((web_view, pending)) = pending {
             match &pending.state {
+                // SAFETY: 保存しておいた interactionState（NSData）を、まだ読み込んでいない Web ビューに戻すだけ
                 Some(state) => unsafe { web_view.setInteractionState(Some(state)) },
                 None => {
                     if let Ok(url) = Url::parse(&pending.url) {
@@ -357,6 +363,7 @@ impl WindowController {
         let Some(web_view) = self.active_web_view() else {
             return;
         };
+        // SAFETY: メインスレッドで、生きている WKWebView のプロパティを読むだけ（objc2 では unsafe と宣言されている）
         let title = unsafe { web_view.title() }
             .map(|t| t.to_string())
             .filter(|t| !t.is_empty());
@@ -366,6 +373,7 @@ impl WindowController {
         if let Some(address_bar) = self.ivars().address_bar.get()
             && (address_text == AddressText::Replace || address_bar.currentEditor().is_none())
         {
+            // SAFETY: メインスレッドで、生きている WKWebView のプロパティを読むだけ（objc2 では unsafe と宣言されている）
             let url = unsafe { web_view.URL() }
                 .and_then(|u| u.absoluteString())
                 .map(|s| s.to_string())
@@ -391,7 +399,9 @@ impl WindowController {
     /// 表示中のページの URL とタイトル（何も開いていなければ None）
     pub(crate) fn current_page(&self) -> Option<(String, String)> {
         let web_view = self.active_web_view()?;
+        // SAFETY: メインスレッドで、生きている WKWebView のプロパティを読むだけ（objc2 では unsafe と宣言されている）
         let url = unsafe { web_view.URL() }?.absoluteString()?.to_string();
+        // SAFETY: メインスレッドで、生きている WKWebView のプロパティを読むだけ（objc2 では unsafe と宣言されている）
         let title = unsafe { web_view.title() }.map_or_default(|t| t.to_string());
         Some((url, title))
     }

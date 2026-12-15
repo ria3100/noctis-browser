@@ -53,6 +53,7 @@ pub fn make(
     field.setPlaceholderString(Some(&NSString::from_str("ページ内を検索")));
     // 入力するたびに検索する（Enter は次の一致へ）
     field.setSendsSearchStringImmediately(true);
+    // SAFETY: target は検索バーを持つ WindowController で、検索バーより長く生きる（target は弱参照）
     unsafe {
         field.setTarget(Some(target));
         field.setAction(Some(sel!(findFieldChanged:)));

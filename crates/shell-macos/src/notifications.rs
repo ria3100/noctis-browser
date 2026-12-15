@@ -97,6 +97,7 @@ fn api() -> Option<&'static Api> {
         macro_rules! sym {
             ($name:literal) => {{
                 let name = CStr::from_bytes_with_nul(concat!($name, "\0").as_bytes()).ok()?;
+                // SAFETY: name は NUL 終端の C 文字列。RTLD_DEFAULT で読み込み済みの WebKit から探すだけ
                 let f = unsafe { dlsym(RTLD_DEFAULT, name.as_ptr()) };
                 if f.is_null() {
                     return None;
@@ -146,6 +147,7 @@ unsafe impl RefEncode for OpaqueWKPage {
 /// Web ビューの WKPageRef（非公開のメソッド）
 fn page_ref(web_view: &WKWebView) -> Ref {
     let page: *const OpaqueWKPage =
+        // SAFETY: 非公開のメソッド。WKPageRef（不透明なポインタ）を返し、所有権は移らない（WebKit の挙動に依存）
         unsafe { msg_send![web_view, _pageRefForTransitionToWKWebView] };
     page.cast()
 }
@@ -212,6 +214,7 @@ pub(crate) fn install(web_view: &WKWebView) {
 /// 許可の保存に使うオリジンの文字列（例: `https://example.com`、既定以外のポートは `:8080` を付ける）
 pub(crate) fn origin_key(origin: &WKSecurityOrigin) -> String {
     let origin = forwarding_target(origin, sel!(host));
+    // SAFETY: forwarding_target で host に応答する実体（WKSecurityOrigin）にしてから getter を呼ぶ
     let (protocol, host, port) = unsafe {
         (
             origin.protocol().to_string(),
@@ -243,6 +246,7 @@ pub(crate) fn set_permission(origin: &str, allowed: bool) {
                 dictionary.insert(&*NSString::from_str(origin), &*NSNumber::new_bool(*allowed));
             }
         });
+        // SAFETY: NSDictionary<NSString, NSNumber> はプロパティリストとして保存できる値
         unsafe {
             NSUserDefaults::standardUserDefaults()
                 .setObject_forKey(Some(&dictionary), &NSString::from_str(PERMISSIONS_KEY));
@@ -486,6 +490,7 @@ define_class!(
                     }
                 }
             });
+            // SAFETY: ブロックはメインキューでメインスレッドに動き、持つのは通知の ID（u64）だけ
             unsafe { NSOperationQueue::mainQueue().addOperationWithBlock(&block) };
             completion_handler.call(());
         }
@@ -495,6 +500,7 @@ define_class!(
 impl NotificationCenterDelegate {
     fn new() -> Retained<Self> {
         let this = Self::alloc().set_ivars(());
+        // SAFETY: ivars を設定した直後の、まだ init していないオブジェクトを NSObject の init で初期化する
         unsafe { msg_send![super(this), init] }
     }
 }

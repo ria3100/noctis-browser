@@ -94,6 +94,7 @@ pub fn save(windows: &[SavedWindow]) {
         ("version", object(NSNumber::new_i64(VERSION))),
         ("windows", object(NSArray::from_retained_slice(&windows))),
     ]);
+    // SAFETY: root は NSString・NSNumber・NSData・NSArray・NSDictionary だけでできたプロパティリスト
     let data = match unsafe {
         NSPropertyListSerialization::dataWithPropertyList_format_options_error(
             &root,
@@ -124,6 +125,7 @@ pub fn load() -> Vec<SavedWindow> {
     else {
         return Vec::new();
     };
+    // SAFETY: 読み込んだファイルの中身を、変更しないプロパティリストとして読むだけ
     let Ok(root) = (unsafe {
         NSPropertyListSerialization::propertyListWithData_options_format_error(
             &data,

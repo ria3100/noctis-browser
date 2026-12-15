@@ -65,6 +65,7 @@ impl WindowController {
         ];
         for (tag, title, selected, y) in options {
             // 同じ親・同じアクションのラジオボタンは、AppKit が 1 つだけ選べるようにまとめる
+            // SAFETY: target は弱参照。設定ウィンドウを開いた WindowController は設定ウィンドウより長く生きる（閉じたら作り直す）
             let radio = unsafe {
                 NSButton::radioButtonWithTitle_target_action(
                     &NSString::from_str(title),
@@ -99,6 +100,7 @@ impl WindowController {
             ("Cookie とサイトのデータを消去…", sel!(clearSiteData:), 30.0),
         ];
         for (title, action, y) in buttons {
+            // SAFETY: target は弱参照。設定ウィンドウを開いた WindowController は設定ウィンドウより長く生きる（閉じたら作り直す）
             let button = unsafe {
                 NSButton::buttonWithTitle_target_action(
                     &NSString::from_str(title),
