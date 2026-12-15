@@ -140,7 +140,11 @@ impl Prompts {
     }
 
     /// 表示が必要なら `Some((id, prompt))`。
-    pub(crate) fn add_control(&self, control: EmbedderControl) -> Option<(PromptId, Prompt)> {
+    pub(crate) fn add_control(
+        &self,
+        control: EmbedderControl,
+        hidpi_scale: f32,
+    ) -> Option<(PromptId, Prompt)> {
         let control_id = control.id();
         let (pending, prompt) = match control {
             EmbedderControl::SimpleDialog(dialog) => {
@@ -163,7 +167,7 @@ impl Prompts {
                     entries: select.options().iter().map(select_entry).collect(),
                     selected: select.selected_options(),
                     multiple: select.allow_select_multiple(),
-                    rect: Rect::from(select.position()),
+                    rect: Rect::from_control_position(select.position(), hidpi_scale),
                 };
                 (Pending::Select(select), prompt)
             }
@@ -202,7 +206,7 @@ impl Prompts {
                 let info = menu.element_info();
                 let prompt = Prompt::ContextMenu {
                     entries,
-                    rect: Rect::from(menu.position()),
+                    rect: Rect::from_control_position(menu.position(), hidpi_scale),
                     link_url: info.link_url.clone(),
                     image_url: info.image_url.clone(),
                 };

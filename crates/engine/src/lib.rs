@@ -212,13 +212,17 @@ pub struct Rect {
     pub height: f32,
 }
 
-impl From<DeviceIntRect> for Rect {
-    fn from(rect: DeviceIntRect) -> Self {
+impl Rect {
+    /// Servo 0.6 の EmbedderControl の位置を、描画先のデバイスピクセルに換算する。
+    ///
+    /// 型は DeviceIntRect だが、実際は CSS ピクセルで渡される（Servo 側の FIXME）。
+    /// ページのズームやスクロール中の iframe 内の位置は考慮しない。
+    pub(crate) fn from_control_position(rect: DeviceIntRect, hidpi_scale: f32) -> Self {
         Self {
-            x: rect.min.x as f32,
-            y: rect.min.y as f32,
-            width: rect.width() as f32,
-            height: rect.height() as f32,
+            x: rect.min.x as f32 * hidpi_scale,
+            y: rect.min.y as f32 * hidpi_scale,
+            width: rect.width() as f32 * hidpi_scale,
+            height: rect.height() as f32 * hidpi_scale,
         }
     }
 }
@@ -814,10 +818,13 @@ impl WebViewDelegate for Delegate {
             }
             self.input_method.set(Some(input_method.id()));
             self.events
-                .input_method_changed(Some(Rect::from(input_method.position())));
+                .input_method_changed(Some(Rect::from_control_position(
+                    input_method.position(),
+                    self.hidpi_scale.get(),
+                )));
             return;
         }
-        if let Some((id, prompt)) = self.prompts.add_control(control) {
+        if let Some((id, prompt)) = self.prompts.add_control(control, self.hidpi_scale.get()) {
             self.events.show_prompt(id, prompt);
         }
     }
