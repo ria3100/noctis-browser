@@ -17,11 +17,12 @@ use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSAutoresizingMaskOptions,
-    NSBackingStoreType, NSEvent, NSEventModifierFlags, NSImage, NSLayoutAttribute, NSMenu,
-    NSMenuItem, NSMenuToolbarItem, NSResponder, NSSegmentDistribution, NSSegmentSwitchTracking,
-    NSSegmentedControl, NSTextField, NSTextFieldBezelStyle, NSTitlebarAccessoryViewController,
-    NSToolbar, NSToolbarDelegate, NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier,
-    NSToolbarItem, NSToolbarItemValidation, NSToolbarItemVisibilityPriorityHigh, NSView,
+    NSBackingStoreType, NSBox, NSBoxType, NSColor, NSEvent, NSEventModifierFlags, NSFocusRingType,
+    NSImage, NSLayoutAttribute, NSLineBreakMode, NSMenu, NSMenuItem, NSMenuToolbarItem,
+    NSResponder, NSSegmentDistribution, NSSegmentSwitchTracking, NSSegmentedControl, NSTextField,
+    NSTitlePosition, NSTitlebarAccessoryViewController, NSToolbar, NSToolbarDelegate,
+    NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem,
+    NSToolbarItemValidation, NSToolbarItemVisibilityPriorityHigh, NSView,
     NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
     NSWindow, NSWindowStyleMask, NSWindowTitleVisibility, NSWindowToolbarStyle,
 };
@@ -42,6 +43,12 @@ const INITIAL_HEIGHT: f64 = 800.0;
 const TAB_BAR_HEIGHT: f64 = 28.0;
 const ADDRESS_BAR_MIN_WIDTH: f64 = 240.0;
 const ADDRESS_BAR_MAX_WIDTH: f64 = 640.0;
+const ADDRESS_BAR_HEIGHT: f64 = 28.0;
+const ADDRESS_BAR_CORNER_RADIUS: f64 = 8.0;
+/// アドレスバー背景の濃さ（文字色に対する不透明度）
+const ADDRESS_BAR_FILL_ALPHA: f64 = 0.1;
+/// アドレスバーの左右の内側の余白
+const ADDRESS_BAR_PADDING: f64 = 10.0;
 const MARGIN: f64 = 8.0;
 
 // ツールバーの項目
@@ -74,6 +81,8 @@ struct Tab {
 struct Ivars {
     window: OnceCell<Retained<NSWindow>>,
     address_bar: OnceCell<Retained<NSTextField>>,
+    /// アドレスバーの背景（ツールバーにはこれを置く）
+    address_box: OnceCell<Retained<NSBox>>,
     toolbar: OnceCell<Retained<NSToolbar>>,
     tab_bar: OnceCell<Retained<NSSegmentedControl>>,
     /// タブバーを載せるタイトルバー下端のアクセサリ（ツールバーと一緒に半透明になる）
@@ -475,23 +484,59 @@ impl AppDelegate {
         window.setTitlebarAppearsTransparent(true);
         window.center();
 
-        // アドレスバー（ツールバーの左右中央に置く。幅は空きに合わせて最小〜最大の間で伸縮）
+        // アドレスバー（ツールバーの左右中央に置く。幅は空きに合わせて最小〜最大の間で伸縮）。
+        // 見た目は Zen ブラウザに合わせ、枠なしの文字欄を半透明の角丸の背景（NSBox）に載せる
         let address_bar = NSTextField::textFieldWithString(&NSString::from_str(""), mtm);
-        address_bar.setBezelStyle(NSTextFieldBezelStyle::RoundedBezel);
+        address_bar.setBezeled(false);
+        address_bar.setDrawsBackground(false);
+        address_bar.setFocusRingType(NSFocusRingType::None);
+        address_bar.setUsesSingleLineMode(true);
+        address_bar.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
         address_bar
             .setPlaceholderString(Some(&NSString::from_str("検索または Web サイト名を入力")));
         address_bar.setTranslatesAutoresizingMaskIntoConstraints(false);
-        let width = address_bar.widthAnchor();
+        unsafe {
+            address_bar.setTarget(Some(self));
+            address_bar.setAction(Some(sel!(addressEntered:)));
+        }
+
+        let address_box = NSBox::new(mtm);
+        address_box.setBoxType(NSBoxType::Custom);
+        address_box.setTitlePosition(NSTitlePosition::NoTitle);
+        address_box.setBorderWidth(0.0);
+        address_box.setCornerRadius(ADDRESS_BAR_CORNER_RADIUS);
+        // 文字色を薄くした色なので、ダーク / ライトどちらでも背景より少し明るく（暗く）なる
+        address_box
+            .setFillColor(&NSColor::labelColor().colorWithAlphaComponent(ADDRESS_BAR_FILL_ALPHA));
+        address_box.setContentViewMargins(NSSize::new(0.0, 0.0));
+        address_box.setTranslatesAutoresizingMaskIntoConstraints(false);
+        let content = address_box.contentView().expect("NSBox has a content view");
+        content.addSubview(&address_bar);
+        address_bar
+            .leadingAnchor()
+            .constraintEqualToAnchor_constant(&content.leadingAnchor(), ADDRESS_BAR_PADDING)
+            .setActive(true);
+        address_bar
+            .trailingAnchor()
+            .constraintEqualToAnchor_constant(&content.trailingAnchor(), -ADDRESS_BAR_PADDING)
+            .setActive(true);
+        address_bar
+            .centerYAnchor()
+            .constraintEqualToAnchor(&content.centerYAnchor())
+            .setActive(true);
+        let height = address_box
+            .heightAnchor()
+            .constraintEqualToConstant(ADDRESS_BAR_HEIGHT);
+        height.setPriority(750.0);
+        height.setActive(true);
+        let width = address_box.widthAnchor();
         width
             .constraintGreaterThanOrEqualToConstant(ADDRESS_BAR_MIN_WIDTH)
             .setActive(true);
         width
             .constraintLessThanOrEqualToConstant(ADDRESS_BAR_MAX_WIDTH)
             .setActive(true);
-        unsafe {
-            address_bar.setTarget(Some(self));
-            address_bar.setAction(Some(sel!(addressEntered:)));
-        }
+        let _ = ivars.address_box.set(address_box);
         let _ = ivars.address_bar.set(address_bar);
 
         let toolbar = NSToolbar::initWithIdentifier(
@@ -610,8 +655,8 @@ impl AppDelegate {
             }
             ITEM_RELOAD => button("arrow.clockwise", "再読み込み", sel!(reloadOrStop:)),
             ITEM_ADDRESS => {
-                let field = self.ivars().address_bar.get()?;
-                item.setView(Some(field));
+                let address_box = self.ivars().address_box.get()?;
+                item.setView(Some(address_box));
                 item.setLabel(&NSString::from_str("アドレス"));
                 item.setVisibilityPriority(NSToolbarItemVisibilityPriorityHigh);
             }
