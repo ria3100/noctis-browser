@@ -3149,6 +3149,10 @@ fn make_configuration(mtm: MainThreadMarker, private: bool) -> Retained<WKWebVie
             Some(&NSNumber::new_bool(true)),
             &NSString::from_str("mediaDevicesEnabled"),
         );
+        // 動画などの全画面表示（Fullscreen API）。WKWebView では既定で無効
+        configuration
+            .preferences()
+            .setElementFullscreenEnabled(true);
         // 既定の UA には Safari の識別子が付かず、簡易版のページを返すサイトがあるため付ける
         configuration.setApplicationNameForUserAgent(Some(&NSString::from_str(&format!(
             "Version/{} Safari/605.1.15",
