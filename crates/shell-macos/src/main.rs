@@ -457,6 +457,22 @@ define_class!(
             downloads::manager(self.mtm()).start(download);
         }
 
+        /// ベーシック認証などでログインを求められた
+        #[unsafe(method(webView:didReceiveAuthenticationChallenge:completionHandler:))]
+        fn did_receive_authentication_challenge(
+            &self,
+            _web_view: &WKWebView,
+            challenge: &objc2_foundation::NSURLAuthenticationChallenge,
+            completion_handler: &block2::DynBlock<
+                dyn Fn(
+                    objc2_foundation::NSURLSessionAuthChallengeDisposition,
+                    *mut objc2_foundation::NSURLCredential,
+                ),
+            >,
+        ) {
+            self.present_authentication(challenge, completion_handler.copy());
+        }
+
         #[unsafe(method(webView:didFinishNavigation:))]
         fn did_finish_navigation(&self, web_view: &WKWebView, _navigation: Option<&WKNavigation>) {
             self.fetch_favicon(web_view);

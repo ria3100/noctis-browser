@@ -13,9 +13,15 @@ use objc2::runtime::Bool;
 use objc2::{DefinedClass, MainThreadOnly};
 use objc2_app_kit::{
     NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSModalResponse, NSModalResponseOK,
-    NSOpenPanel, NSTextField, NSView, NSWindow,
+    NSOpenPanel, NSSecureTextField, NSStackView, NSTextField, NSUserInterfaceLayoutOrientation,
+    NSView, NSWindow,
 };
-use objc2_foundation::{NSArray, NSPoint, NSRect, NSSize, NSString, NSURL};
+use objc2_foundation::{
+    NSArray, NSPoint, NSRect, NSSize, NSString, NSURL, NSURLAuthenticationChallenge,
+    NSURLAuthenticationMethodDefault, NSURLAuthenticationMethodHTTPBasic,
+    NSURLAuthenticationMethodHTTPDigest, NSURLAuthenticationMethodNTLM, NSURLCredential,
+    NSURLCredentialPersistence, NSURLSessionAuthChallengeDisposition,
+};
 use objc2_web_kit::WKOpenPanelParameters;
 
 use crate::AppDelegate;
@@ -101,9 +107,126 @@ impl AppDelegate {
         panel.beginSheetModalForWindow_completionHandler(&window, &handler);
     }
 
+    /// ベーシック認証などのログイン。ユーザー名とパスワードを尋ね、キャンセルされたら
+    /// 既定の処理（サーバーが返した 401 のページを表示する）にする。
+    /// それ以外の認証（サーバー証明書の確認など）は WebKit の既定の処理に任せる。
+    pub(crate) fn present_authentication(
+        &self,
+        challenge: &NSURLAuthenticationChallenge,
+        done: RcBlock<dyn Fn(NSURLSessionAuthChallengeDisposition, *mut NSURLCredential)>,
+    ) {
+        // WebKit が渡すのは中身を転送する代理のオブジェクト（WKObject）で、objc2 のデバッグ時の
+        // メソッドの確認に通らないため、転送先の実体を使う
+        let challenge = forwarding_target(challenge, objc2::sel!(protectionSpace));
+        let space = challenge.protectionSpace();
+        let space = forwarding_target(&*space, objc2::sel!(host));
+        let method = space.authenticationMethod();
+        // SAFETY: Foundation が定義する定数を読むだけ。
+        let asks_password = unsafe {
+            [
+                NSURLAuthenticationMethodHTTPBasic,
+                NSURLAuthenticationMethodHTTPDigest,
+                NSURLAuthenticationMethodNTLM,
+                NSURLAuthenticationMethodDefault,
+            ]
+        }
+        .iter()
+        .any(|m| method.isEqualToString(m));
+        if !asks_password {
+            done.call((
+                NSURLSessionAuthChallengeDisposition::PerformDefaultHandling,
+                std::ptr::null_mut(),
+            ));
+            return;
+        }
+
+        let mtm = self.mtm();
+        let user = NSTextField::textFieldWithString(
+            &challenge
+                .proposedCredential()
+                .and_then(|c| c.user())
+                .unwrap_or_else(|| ns("")),
+            mtm,
+        );
+        user.setPlaceholderString(Some(&ns("ユーザー名")));
+        let password: Retained<NSSecureTextField> = NSSecureTextField::new(mtm);
+        password.setPlaceholderString(Some(&ns("パスワード")));
+        for field in [&*user, &**password] {
+            field
+                .widthAnchor()
+                .constraintEqualToConstant(260.0)
+                .setActive(true);
+        }
+        let fields = NSStackView::stackViewWithViews(
+            &NSArray::from_retained_slice(&[
+                Retained::into_super(Retained::into_super(user.clone())),
+                Retained::into_super(Retained::into_super(Retained::into_super(password.clone()))),
+            ]),
+            mtm,
+        );
+        fields.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
+        fields.setSpacing(8.0);
+        fields.setFrame(NSRect::new(
+            NSPoint::new(0.0, 0.0),
+            NSSize::new(260.0, 56.0),
+        ));
+
+        let host = space.host().to_string();
+        let mut message = match space.realm().map(|r| r.to_string()) {
+            Some(realm) if !realm.is_empty() => format!("「{realm}」へのログインが必要です。"),
+            _ => "ログインが必要です。".to_owned(),
+        };
+        if challenge.previousFailureCount() > 0 {
+            message.push_str("\nユーザー名またはパスワードが正しくありません。");
+        }
+        if !space.receivesCredentialSecurely() {
+            message.push_str(
+                "\nこの接続は暗号化されていないため、パスワードが盗み見られるおそれがあります。",
+            );
+        }
+        let user_for_handler = user.clone();
+        let password_for_handler = password.clone();
+        self.alert_sheet_titled(
+            &format!("{host} にログイン"),
+            &message,
+            &["ログイン", CANCEL],
+            Some(&fields),
+            move |ok| {
+                if ok {
+                    let credential = NSURLCredential::credentialWithUser_password_persistence(
+                        &user_for_handler.stringValue(),
+                        &password_for_handler.stringValue(),
+                        NSURLCredentialPersistence::ForSession,
+                    );
+                    done.call((
+                        NSURLSessionAuthChallengeDisposition::UseCredential,
+                        Retained::as_ptr(&credential).cast_mut(),
+                    ));
+                } else {
+                    done.call((
+                        NSURLSessionAuthChallengeDisposition::PerformDefaultHandling,
+                        std::ptr::null_mut(),
+                    ));
+                }
+            },
+        );
+    }
+
     /// NSAlert をシートで表示し、閉じたら `on_close(最初のボタンが押されたか)` を呼ぶ。
     fn alert_sheet(
         &self,
+        message: &str,
+        buttons: &[&str],
+        accessory: Option<&NSView>,
+        on_close: impl Fn(bool) + 'static,
+    ) {
+        self.alert_sheet_titled(ALERT_TITLE, message, buttons, accessory, on_close);
+    }
+
+    /// 見出し付きの NSAlert をシートで表示する（alert_sheet を参照）。
+    fn alert_sheet_titled(
+        &self,
+        title: &str,
         message: &str,
         buttons: &[&str],
         accessory: Option<&NSView>,
@@ -115,10 +238,14 @@ impl AppDelegate {
         };
         let alert = NSAlert::new(self.mtm());
         alert.setAlertStyle(NSAlertStyle::Informational);
-        alert.setMessageText(&ns(ALERT_TITLE));
+        alert.setMessageText(&ns(title));
         alert.setInformativeText(&ns(message));
-        for button in buttons {
-            alert.addButtonWithTitle(&ns(button));
+        for title in buttons {
+            let button = alert.addButtonWithTitle(&ns(title));
+            // 英語以外の「キャンセル」には esc が自動で割り当てられないため
+            if *title == CANCEL {
+                button.setKeyEquivalent(&ns("\u{1b}"));
+            }
         }
         if let Some(accessory) = accessory {
             alert.setAccessoryView(Some(accessory));
@@ -139,5 +266,27 @@ impl AppDelegate {
             on_close(response == NSAlertFirstButtonReturn);
         });
         alert.beginSheetModalForWindow_completionHandler(&window, Some(&handler));
+    }
+}
+
+/// `object` が `probe` を自分では持たず、別のオブジェクトに転送している（WebKit の WKObject などの
+/// 代理）なら、転送先の実体を返す。そうでなければ `object` 自身を返す。
+fn forwarding_target<T: objc2::Message>(object: &T, probe: objc2::runtime::Sel) -> Retained<T> {
+    let any: &objc2::runtime::AnyObject = unsafe { &*(object as *const T).cast() };
+    if any.class().responds_to(probe) {
+        return object.retain();
+    }
+    // forwardingTargetForSelector: も代理のクラスの一覧には出てこないことがあるので、
+    // メソッドの確認をしない objc_msgSend で直接呼ぶ
+    let send: unsafe extern "C-unwind" fn(
+        *const objc2::runtime::AnyObject,
+        objc2::runtime::Sel,
+        objc2::runtime::Sel,
+    ) -> *mut objc2::runtime::AnyObject =
+        unsafe { std::mem::transmute(objc2::ffi::objc_msgSend as unsafe extern "C-unwind" fn()) };
+    let target = unsafe { send(any, objc2::sel!(forwardingTargetForSelector:), probe) };
+    match unsafe { Retained::retain(target.cast::<T>()) } {
+        Some(target) => target,
+        None => object.retain(),
     }
 }
