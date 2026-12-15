@@ -19,17 +19,18 @@ use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{
     AllocAnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
 };
+use objc2::{ClassType, Message};
 use objc2_app_kit::{
     NSAnimationContext, NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate,
     NSAutoresizingMaskOptions, NSBackingStoreType, NSBox, NSBoxType, NSButton, NSColor,
     NSControlStateValueOff, NSControlStateValueOn, NSEvent, NSEventModifierFlags, NSFocusRingType,
-    NSImage, NSImageScaling, NSLayoutAttribute, NSLayoutConstraintOrientation, NSLineBreakMode,
-    NSMenu, NSMenuItem, NSMenuToolbarItem, NSResponder, NSScrollView, NSStackView, NSTextAlignment,
-    NSTextField, NSTitlePosition, NSToolbar, NSToolbarDelegate, NSToolbarDisplayMode,
-    NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem, NSToolbarItemValidation,
-    NSToolbarItemVisibilityPriorityHigh, NSUserInterfaceLayoutOrientation, NSView,
-    NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
-    NSWindow, NSWindowStyleMask, NSWindowTitleVisibility, NSWindowToolbarStyle,
+    NSImage, NSImageScaling, NSImageView, NSLayoutAttribute, NSLayoutConstraintOrientation,
+    NSLineBreakMode, NSMenu, NSMenuItem, NSMenuToolbarItem, NSResponder, NSScrollView, NSStackView,
+    NSTextAlignment, NSTextField, NSTitlePosition, NSToolbar, NSToolbarDelegate,
+    NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem,
+    NSToolbarItemValidation, NSToolbarItemVisibilityPriorityHigh, NSUserInterfaceLayoutOrientation,
+    NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState,
+    NSVisualEffectView, NSWindow, NSWindowStyleMask, NSWindowTitleVisibility, NSWindowToolbarStyle,
 };
 use objc2_foundation::{
     NSArray, NSBundle, NSCopying, NSData, NSEdgeInsets, NSError, NSKeyValueObservingOptions,
@@ -56,6 +57,8 @@ const DEFAULTS_SIDEBAR_COMPACT: &str = "SidebarCompact";
 const DEFAULTS_SIDEBAR_HIDDEN: &str = "SidebarHidden";
 /// サイドバーの切り替えアニメーションの長さ（秒）
 const SIDEBAR_ANIMATION_DURATION: f64 = 0.25;
+/// 押してからこれ以上上下に動かしたらドラッグとみなす（pt）
+const TAB_DRAG_THRESHOLD: f64 = 4.0;
 /// ファビコンの表示サイズ
 const FAVICON_SIZE: f64 = 16.0;
 /// ページのファビコンの URL を返す JavaScript（指定がなければ /favicon.ico）
@@ -125,6 +128,8 @@ struct Ivars {
     sidebar_new_tab_title: OnceCell<Retained<NSButton>>,
     /// サイドバーのタブの行（tabs と同じ順。足りない分は作り、余った分は外す）
     tab_rows: RefCell<Vec<TabRow>>,
+    /// サイドバーでドラッグ中のタブ
+    tab_drag: RefCell<Option<TabDrag>>,
     sidebar_hidden: Cell<bool>,
     /// サイドバーをファビコンだけの細い表示にしているか（設定。NSUserDefaults に保存する）
     sidebar_compact: Cell<bool>,
@@ -143,14 +148,65 @@ struct Ivars {
     sheets: RefCell<Vec<Retained<NSWindow>>>,
 }
 
-/// サイドバーのタブ 1 行（背景・タイトル・閉じるボタン）。
-/// ボタンの tag にタブの ID を入れ、押されたときにどのタブかを引く。
+/// サイドバーのタブ 1 行（背景・ファビコン・タイトル・閉じるボタン）。
+/// 行は tabs と同じ順に並べ、押された行の位置からタブを引く。閉じるボタンは tag にタブの ID を入れる。
 struct TabRow {
-    background: Retained<NSBox>,
-    icon: Retained<NSButton>,
-    title: Retained<NSButton>,
+    background: Retained<TabRowView>,
+    icon: Retained<NSImageView>,
+    title: Retained<NSTextField>,
     close: Retained<NSButton>,
 }
+
+/// サイドバーでドラッグ中のタブ。
+struct TabDrag {
+    id: TabId,
+    /// 押し始めた位置（ウィンドウ座標の y）
+    start_y: f64,
+    /// 少し動いてドラッグとみなしたか
+    moved: bool,
+}
+
+define_class!(
+    /// サイドバーのタブ 1 行。押すとそのタブに切り替え、上下にドラッグすると並べ替える。
+    /// 閉じるボタン以外の場所（ファビコン・タイトル）の操作はこの行で受け取る。
+    #[unsafe(super(NSBox, NSView, NSResponder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "NoctisTabRowView"]
+    struct TabRowView;
+
+    impl TabRowView {
+        #[unsafe(method_id(hitTest:))]
+        fn hit_test(&self, point: NSPoint) -> Option<Retained<NSView>> {
+            let hit: Option<Retained<NSView>> = unsafe { msg_send![super(self), hitTest: point] };
+            match hit {
+                Some(hit) if hit.isKindOfClass(NSButton::class()) => Some(hit),
+                Some(_) => Some(Retained::into_super(Retained::into_super(self.retain()))),
+                None => None,
+            }
+        }
+
+        #[unsafe(method(mouseDown:))]
+        fn mouse_down(&self, event: &NSEvent) {
+            if let Some(app) = app_delegate() {
+                app.begin_tab_drag(self, event);
+            }
+        }
+
+        #[unsafe(method(mouseDragged:))]
+        fn mouse_dragged(&self, event: &NSEvent) {
+            if let Some(app) = app_delegate() {
+                app.continue_tab_drag(event);
+            }
+        }
+
+        #[unsafe(method(mouseUp:))]
+        fn mouse_up(&self, _event: &NSEvent) {
+            if let Some(app) = app_delegate() {
+                app.ivars().tab_drag.replace(None);
+            }
+        }
+    }
+);
 
 define_class!(
     /// 上端を原点にするビュー（スクロールビューの中身を上から詰めるため）。
@@ -423,12 +479,6 @@ define_class!(
             if let Some(tab) = self.ivars().active_tab.get() {
                 self.close_tab_by_id(tab);
             }
-        }
-
-        /// サイドバーのタブの行が押された（tag がタブの ID）
-        #[unsafe(method(tabRowClicked:))]
-        fn tab_row_clicked(&self, sender: &NSButton) {
-            self.activate_tab(sender.tag() as TabId);
         }
 
         /// サイドバーの行の閉じるボタンが押された（tag がタブの ID）
@@ -1042,7 +1092,7 @@ impl AppDelegate {
     /// サイドバーのタブ 1 行を作る。
     fn make_tab_row(&self, tab_list: &NSStackView) -> TabRow {
         let mtm = self.mtm();
-        let background = NSBox::new(mtm);
+        let background: Retained<TabRowView> = unsafe { msg_send![TabRowView::alloc(mtm), init] };
         background.setBoxType(NSBoxType::Custom);
         background.setTitlePosition(NSTitlePosition::NoTitle);
         background.setBorderWidth(0.0);
@@ -1050,29 +1100,11 @@ impl AppDelegate {
         background.setContentViewMargins(NSSize::new(0.0, 0.0));
         background.setTranslatesAutoresizingMaskIntoConstraints(false);
 
-        // ファビコン（ファビコンだけの表示ではこれを押してタブを切り替える）
-        let icon = unsafe {
-            NSButton::buttonWithImage_target_action(
-                &default_favicon(),
-                Some(self),
-                Some(sel!(tabRowClicked:)),
-                mtm,
-            )
-        };
-        icon.setBordered(false);
+        let icon = NSImageView::imageViewWithImage(&default_favicon(), mtm);
         icon.setImageScaling(NSImageScaling::ScaleProportionallyDown);
         icon.setTranslatesAutoresizingMaskIntoConstraints(false);
 
-        let title = unsafe {
-            NSButton::buttonWithTitle_target_action(
-                &NSString::from_str(""),
-                Some(self),
-                Some(sel!(tabRowClicked:)),
-                mtm,
-            )
-        };
-        title.setBordered(false);
-        title.setAlignment(NSTextAlignment::Left);
+        let title = NSTextField::labelWithString(&NSString::from_str(""), mtm);
         title.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
         title.setContentCompressionResistancePriority_forOrientation(
             1.0,
@@ -1110,11 +1142,8 @@ impl AppDelegate {
             icon.centerYAnchor()
                 .constraintEqualToAnchor(&content.centerYAnchor()),
             title
-                .topAnchor()
-                .constraintEqualToAnchor(&content.topAnchor()),
-            title
-                .bottomAnchor()
-                .constraintEqualToAnchor(&content.bottomAnchor()),
+                .centerYAnchor()
+                .constraintEqualToAnchor(&content.centerYAnchor()),
             close
                 .centerYAnchor()
                 .constraintEqualToAnchor(&content.centerYAnchor()),
@@ -1148,6 +1177,78 @@ impl AppDelegate {
             icon,
             title,
             close,
+        }
+    }
+
+    // --- タブのドラッグ ---
+
+    /// サイドバーの行が押された。そのタブに切り替え、ドラッグに備える。
+    fn begin_tab_drag(&self, row: &TabRowView, event: &NSEvent) {
+        let index = self
+            .ivars()
+            .tab_rows
+            .borrow()
+            .iter()
+            .position(|r| std::ptr::eq(&*r.background, row));
+        let Some(id) = index.and_then(|i| self.ivars().tabs.borrow().get(i).map(|t| t.id)) else {
+            return;
+        };
+        self.ivars().tab_drag.replace(Some(TabDrag {
+            id,
+            start_y: event.locationInWindow().y,
+            moved: false,
+        }));
+        self.activate_tab(id);
+    }
+
+    /// ドラッグ中。カーソルにいちばん近い行の位置へタブを移す。
+    fn continue_tab_drag(&self, event: &NSEvent) {
+        let Some(tab_list) = self.ivars().tab_list.get() else {
+            return;
+        };
+        let id = {
+            let mut drag = self.ivars().tab_drag.borrow_mut();
+            let Some(drag) = drag.as_mut() else {
+                return;
+            };
+            if !drag.moved && (event.locationInWindow().y - drag.start_y).abs() < TAB_DRAG_THRESHOLD
+            {
+                return;
+            }
+            drag.moved = true;
+            drag.id
+        };
+        // タブが多くてスクロールするときは、端に寄せると自動でスクロールする
+        tab_list.autoscroll(event);
+        let point = tab_list.convertPoint_fromView(event.locationInWindow(), None);
+        let target = {
+            let rows = self.ivars().tab_rows.borrow();
+            let tab_count = self.ivars().tabs.borrow().len();
+            rows.iter()
+                .take(tab_count)
+                .enumerate()
+                .min_by(|(_, a), (_, b)| {
+                    let distance = |row: &TabRow| {
+                        let frame = row.background.frame();
+                        (frame.origin.y + frame.size.height / 2.0 - point.y).abs()
+                    };
+                    distance(a).total_cmp(&distance(b))
+                })
+                .map(|(i, _)| i)
+        };
+        let moved = {
+            let mut tabs = self.ivars().tabs.borrow_mut();
+            match (tabs.iter().position(|t| t.id == id), target) {
+                (Some(from), Some(to)) if from != to => {
+                    let tab = tabs.remove(from);
+                    tabs.insert(to, tab);
+                    true
+                }
+                _ => false,
+            }
+        };
+        if moved {
+            self.refresh_tab_list();
         }
     }
 
@@ -1424,11 +1525,8 @@ impl AppDelegate {
         for (tab, row) in tabs.iter().zip(rows.iter()) {
             let label = NSString::from_str(&tab_label(&tab.web_view));
             let is_active = active == Some(tab.id);
-            row.title.setTitle(&label);
-            row.title.setToolTip(Some(&label));
-            row.icon.setToolTip(Some(&label));
-            row.title.setTag(tab.id as isize);
-            row.icon.setTag(tab.id as isize);
+            row.title.setStringValue(&label);
+            row.background.setToolTip(Some(&label));
             row.close.setTag(tab.id as isize);
             match &tab.favicon {
                 Some(image) => row.icon.setImage(Some(image)),
