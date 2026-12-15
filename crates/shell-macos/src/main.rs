@@ -44,10 +44,10 @@ use objc2_foundation::{
     NSURLSessionConfiguration, NSUserDefaults,
 };
 use objc2_web_kit::{
-    WKDownload, WKFindConfiguration, WKFindResult, WKNavigation, WKNavigationAction,
-    WKNavigationActionPolicy, WKNavigationDelegate, WKNavigationResponse,
-    WKNavigationResponsePolicy, WKUIDelegate, WKWebView, WKWebViewConfiguration,
-    WKWebsiteDataStore, WKWindowFeatures,
+    WKDownload, WKFindConfiguration, WKFindResult, WKMediaCaptureType, WKNavigation,
+    WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate, WKNavigationResponse,
+    WKNavigationResponsePolicy, WKPermissionDecision, WKSecurityOrigin, WKUIDelegate, WKWebView,
+    WKWebViewConfiguration, WKWebsiteDataStore, WKWindowFeatures,
 };
 use url::Url;
 
@@ -541,6 +541,27 @@ define_class!(
             self.present_text_input(prompt, default_text, completion_handler.copy());
         }
 
+        /// getUserMedia などでカメラ・マイクを使おうとした
+        #[unsafe(method(webView:requestMediaCapturePermissionForOrigin:initiatedByFrame:type:decisionHandler:))]
+        fn request_media_capture_permission(
+            &self,
+            _web_view: &WKWebView,
+            origin: &WKSecurityOrigin,
+            _frame: &objc2_web_kit::WKFrameInfo,
+            capture_type: WKMediaCaptureType,
+            decision_handler: &block2::DynBlock<dyn Fn(WKPermissionDecision)>,
+        ) {
+            let what = match capture_type {
+                WKMediaCaptureType::Camera => "カメラ",
+                WKMediaCaptureType::Microphone => "マイク",
+                _ => "カメラとマイク",
+            };
+            let done = decision_handler.copy();
+            self.present_permission(origin, what, move |granted| {
+                done.call((permission_decision(granted),));
+            });
+        }
+
         #[unsafe(method(webView:runOpenPanelWithParameters:initiatedByFrame:completionHandler:))]
         fn run_open_panel(
             &self,
@@ -587,6 +608,23 @@ define_class!(
                     self.refresh_active_tab_info(false);
                 }
             }
+        }
+
+        /// 位置情報（navigator.geolocation）を使おうとした。WebKit の非公開の UI デリゲートメソッド
+        /// （WKUIDelegatePrivate）で、実装しないと常に拒否される
+        #[unsafe(method(_webView:requestGeolocationPermissionForFrame:decisionHandler:))]
+        fn request_geolocation_permission(
+            &self,
+            _web_view: &WKWebView,
+            frame: &objc2_web_kit::WKFrameInfo,
+            decision_handler: &block2::DynBlock<dyn Fn(objc2::runtime::Bool)>,
+        ) {
+            let frame = prompts::forwarding_target(frame, sel!(securityOrigin));
+            let origin = unsafe { frame.securityOrigin() };
+            let done = decision_handler.copy();
+            self.present_permission(&origin, "位置情報", move |granted| {
+                done.call((objc2::runtime::Bool::new(granted),));
+            });
         }
 
         #[unsafe(method(addressEntered:))]
@@ -2368,6 +2406,11 @@ fn make_configuration(mtm: MainThreadMarker) -> Retained<WKWebViewConfiguration>
             Some(&NSNumber::new_bool(true)),
             &NSString::from_str("developerExtrasEnabled"),
         );
+        // getUserMedia（カメラ・マイク）を使えるようにする（非公開の設定項目。WKWebView では既定で無効）
+        configuration.preferences().setValue_forKey(
+            Some(&NSNumber::new_bool(true)),
+            &NSString::from_str("mediaDevicesEnabled"),
+        );
         // 既定の UA には Safari の識別子が付かず、簡易版のページを返すサイトがあるため付ける
         configuration.setApplicationNameForUserAgent(Some(&NSString::from_str(&format!(
             "Version/{} Safari/605.1.15",
@@ -2406,6 +2449,14 @@ fn tab_label(web_view: &WKWebView) -> String {
         .and_then(|u| u.host())
         .map(|h| h.to_string())
         .unwrap_or_else(|| "新しいタブ".to_owned())
+}
+
+fn permission_decision(granted: bool) -> WKPermissionDecision {
+    if granted {
+        WKPermissionDecision::Grant
+    } else {
+        WKPermissionDecision::Deny
+    }
 }
 
 /// Content-Disposition: attachment で送られてきた（ダウンロードとして保存すべき）応答か

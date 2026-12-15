@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- 実行ファイルに埋め込む Info.plist（build.rs を参照）。
+     カメラ・マイク・位置情報は、使う理由の説明がないと macOS がアプリを終了させる -->
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key>
+	<string>noctis</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Web ページがカメラを使うために必要です。</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Web ページがマイクを使うために必要です。</string>
+	<key>NSLocationUsageDescription</key>
+	<string>Web ページが位置情報を使うために必要です。</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Web ページが位置情報を使うために必要です。</string>
+</dict>
+</plist>

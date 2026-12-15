@@ -22,7 +22,7 @@ use objc2_foundation::{
     NSURLAuthenticationMethodHTTPDigest, NSURLAuthenticationMethodNTLM, NSURLCredential,
     NSURLCredentialPersistence, NSURLSessionAuthChallengeDisposition,
 };
-use objc2_web_kit::WKOpenPanelParameters;
+use objc2_web_kit::{WKOpenPanelParameters, WKSecurityOrigin};
 
 use crate::AppDelegate;
 
@@ -212,6 +212,29 @@ impl AppDelegate {
         );
     }
 
+    /// カメラ・マイク・位置情報などの使用の許可を尋ねる。`done(許可されたか)` を必ず 1 回呼ぶ
+    pub(crate) fn present_permission(
+        &self,
+        origin: &WKSecurityOrigin,
+        what: &str,
+        done: impl Fn(bool) + 'static,
+    ) {
+        let origin = forwarding_target(origin, objc2::sel!(host));
+        let host = unsafe { origin.host() }.to_string();
+        let host = if host.is_empty() {
+            "このページ".to_owned()
+        } else {
+            format!("「{host}」")
+        };
+        self.alert_sheet_titled(
+            &format!("{host}が{what}の使用を求めています"),
+            &format!("許可すると、このページで{what}が使われます。"),
+            &["許可", "許可しない"],
+            None,
+            done,
+        );
+    }
+
     /// NSAlert をシートで表示し、閉じたら `on_close(最初のボタンが押されたか)` を呼ぶ。
     fn alert_sheet(
         &self,
@@ -240,10 +263,11 @@ impl AppDelegate {
         alert.setAlertStyle(NSAlertStyle::Informational);
         alert.setMessageText(&ns(title));
         alert.setInformativeText(&ns(message));
-        for title in buttons {
+        for (index, title) in buttons.iter().enumerate() {
             let button = alert.addButtonWithTitle(&ns(title));
-            // 英語以外の「キャンセル」には esc が自動で割り当てられないため
-            if *title == CANCEL {
+            // 2 番目のボタン（キャンセル・許可しない）に esc を割り当てる
+            // （英語以外の「キャンセル」には自動で割り当てられない）
+            if index == 1 {
                 button.setKeyEquivalent(&ns("\u{1b}"));
             }
         }
@@ -271,7 +295,10 @@ impl AppDelegate {
 
 /// `object` が `probe` を自分では持たず、別のオブジェクトに転送している（WebKit の WKObject などの
 /// 代理）なら、転送先の実体を返す。そうでなければ `object` 自身を返す。
-fn forwarding_target<T: objc2::Message>(object: &T, probe: objc2::runtime::Sel) -> Retained<T> {
+pub(crate) fn forwarding_target<T: objc2::Message>(
+    object: &T,
+    probe: objc2::runtime::Sel,
+) -> Retained<T> {
     let any: &objc2::runtime::AnyObject = unsafe { &*(object as *const T).cast() };
     if any.class().responds_to(probe) {
         return object.retain();
