@@ -18,18 +18,18 @@ use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_se
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSAutoresizingMaskOptions,
     NSBackingStoreType, NSEvent, NSEventModifierFlags, NSImage, NSLayoutAttribute, NSMenu,
-    NSMenuItem, NSResponder, NSSegmentDistribution, NSSegmentSwitchTracking, NSSegmentedControl,
-    NSTextField, NSTextFieldBezelStyle, NSTitlebarAccessoryViewController, NSToolbar,
-    NSToolbarDelegate, NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem,
-    NSToolbarItemValidation, NSToolbarItemVisibilityPriorityHigh, NSView,
+    NSMenuItem, NSMenuToolbarItem, NSResponder, NSSegmentDistribution, NSSegmentSwitchTracking,
+    NSSegmentedControl, NSTextField, NSTextFieldBezelStyle, NSTitlebarAccessoryViewController,
+    NSToolbar, NSToolbarDelegate, NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier,
+    NSToolbarItem, NSToolbarItemValidation, NSToolbarItemVisibilityPriorityHigh, NSView,
     NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
     NSWindow, NSWindowStyleMask, NSWindowTitleVisibility, NSWindowToolbarStyle,
 };
 use objc2_foundation::{
     NSArray, NSBundle, NSCopying, NSEdgeInsets, NSError, NSKeyValueObservingOptions,
     NSNotification, NSNumber, NSObject, NSObjectNSKeyValueCoding,
-    NSObjectNSKeyValueObserverRegistration, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString,
-    NSURL, NSURLRequest,
+    NSObjectNSKeyValueObserverRegistration, NSObjectProtocol, NSPoint, NSRect, NSSet, NSSize,
+    NSString, NSURL, NSURLRequest,
 };
 use objc2_web_kit::{
     WKNavigation, WKNavigationAction, WKNavigationDelegate, WKUIDelegate, WKWebView,
@@ -49,7 +49,7 @@ const ITEM_BACK: &str = "noctis.back";
 const ITEM_FORWARD: &str = "noctis.forward";
 const ITEM_ADDRESS: &str = "noctis.address";
 const ITEM_RELOAD: &str = "noctis.reload";
-const ITEM_NEW_TAB: &str = "noctis.newTab";
+const ITEM_MORE: &str = "noctis.more";
 
 /// KVO で監視する WKWebView のプロパティ
 const OBSERVED_KEYS: [&str; 5] = ["title", "URL", "canGoBack", "canGoForward", "loading"];
@@ -475,7 +475,7 @@ impl AppDelegate {
         window.setTitlebarAppearsTransparent(true);
         window.center();
 
-        // アドレスバー（再読み込みボタンの右に置く。幅は空きに合わせて最小〜最大の間で伸縮）
+        // アドレスバー（ツールバーの左右中央に置く。幅は空きに合わせて最小〜最大の間で伸縮）
         let address_bar = NSTextField::textFieldWithString(&NSString::from_str(""), mtm);
         address_bar.setBezelStyle(NSTextFieldBezelStyle::RoundedBezel);
         address_bar
@@ -500,6 +500,9 @@ impl AppDelegate {
         );
         toolbar.setDelegate(Some(ProtocolObject::from_ref(self)));
         toolbar.setDisplayMode(NSToolbarDisplayMode::IconOnly);
+        toolbar.setCenteredItemIdentifiers(&NSSet::from_retained_slice(&[NSString::from_str(
+            ITEM_ADDRESS,
+        )]));
         window.setToolbar(Some(&toolbar));
         let _ = ivars.toolbar.set(toolbar);
 
@@ -581,6 +584,9 @@ impl AppDelegate {
     }
 
     fn make_toolbar_item(&self, identifier: &NSString) -> Option<Retained<NSToolbarItem>> {
+        if identifier.to_string() == ITEM_MORE {
+            return Some(self.make_more_menu_item(identifier));
+        }
         let item =
             NSToolbarItem::initWithItemIdentifier(NSToolbarItem::alloc(self.mtm()), identifier);
         let button = |symbol: &str, label: &str, action: Sel| {
@@ -603,7 +609,6 @@ impl AppDelegate {
                 item.setNavigational(true);
             }
             ITEM_RELOAD => button("arrow.clockwise", "再読み込み", sel!(reloadOrStop:)),
-            ITEM_NEW_TAB => button("plus", "新規タブ", sel!(newTab:)),
             ITEM_ADDRESS => {
                 let field = self.ivars().address_bar.get()?;
                 item.setView(Some(field));
@@ -613,6 +618,45 @@ impl AppDelegate {
             _ => return None,
         }
         Some(item)
+    }
+
+    /// 右端の「…」ボタン（押すとメニューを出す）。
+    fn make_more_menu_item(&self, identifier: &NSString) -> Retained<NSToolbarItem> {
+        let mtm = self.mtm();
+        let menu = NSMenu::new(mtm);
+        let entries: [Option<(&str, Sel)>; 7] = [
+            Some(("新規タブ", sel!(newTab:))),
+            None,
+            Some(("拡大", sel!(zoomIn:))),
+            Some(("縮小", sel!(zoomOut:))),
+            Some(("実際のサイズ", sel!(actualSize:))),
+            None,
+            Some(("Web インスペクタを表示", sel!(showWebInspector:))),
+        ];
+        for entry in entries {
+            let Some((title, action)) = entry else {
+                menu.addItem(&NSMenuItem::separatorItem(mtm));
+                continue;
+            };
+            let menu_item = unsafe {
+                NSMenuItem::initWithTitle_action_keyEquivalent(
+                    NSMenuItem::alloc(mtm),
+                    &NSString::from_str(title),
+                    Some(action),
+                    &NSString::from_str(""),
+                )
+            };
+            unsafe { menu_item.setTarget(Some(self)) };
+            menu.addItem(&menu_item);
+        }
+        let item =
+            NSMenuToolbarItem::initWithItemIdentifier(NSMenuToolbarItem::alloc(mtm), identifier);
+        item.setMenu(&menu);
+        item.setShowsIndicator(false);
+        item.setImage(symbol_image("ellipsis", "その他").as_deref());
+        item.setLabel(&NSString::from_str("その他"));
+        item.setToolTip(Some(&NSString::from_str("その他")));
+        Retained::into_super(item)
     }
 
     /// タブが 2 つ以上のときだけタブバーを出す。
@@ -896,13 +940,14 @@ fn toolbar_identifiers() -> Retained<NSArray<NSString>> {
     // SAFETY: AppKit が定義する定数を読むだけ。
     let flexible_space = unsafe { NSToolbarFlexibleSpaceItemIdentifier }.copy();
     NSArray::from_retained_slice(&[
-        // 並びは Zen ブラウザに合わせる（戻る・進む・再読み込み・アドレスバー … 右端に新規タブ）
+        // 左に戻る・進む・再読み込み、中央にアドレスバー、右端に「…」メニュー
         NSString::from_str(ITEM_BACK),
         NSString::from_str(ITEM_FORWARD),
         NSString::from_str(ITEM_RELOAD),
+        flexible_space.clone(),
         NSString::from_str(ITEM_ADDRESS),
         flexible_space,
-        NSString::from_str(ITEM_NEW_TAB),
+        NSString::from_str(ITEM_MORE),
     ])
 }
 
