@@ -20,15 +20,16 @@ use objc2_app_kit::{
     NSBackingStoreType, NSEvent, NSEventModifierFlags, NSImage, NSLayoutAttribute, NSMenu,
     NSMenuItem, NSResponder, NSSegmentDistribution, NSSegmentSwitchTracking, NSSegmentedControl,
     NSTextField, NSTextFieldBezelStyle, NSTitlebarAccessoryViewController, NSToolbar,
-    NSToolbarDelegate, NSToolbarDisplayMode, NSToolbarItem, NSToolbarItemValidation,
-    NSToolbarItemVisibilityPriorityHigh, NSView, NSVisualEffectBlendingMode,
-    NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView, NSWindow, NSWindowStyleMask,
-    NSWindowTitleVisibility, NSWindowToolbarStyle,
+    NSToolbarDelegate, NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem,
+    NSToolbarItemValidation, NSToolbarItemVisibilityPriorityHigh, NSView,
+    NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
+    NSWindow, NSWindowStyleMask, NSWindowTitleVisibility, NSWindowToolbarStyle,
 };
 use objc2_foundation::{
-    NSArray, NSBundle, NSEdgeInsets, NSError, NSKeyValueObservingOptions, NSNotification, NSNumber,
-    NSObject, NSObjectNSKeyValueCoding, NSObjectNSKeyValueObserverRegistration, NSObjectProtocol,
-    NSPoint, NSRect, NSSize, NSString, NSURL, NSURLRequest,
+    NSArray, NSBundle, NSCopying, NSEdgeInsets, NSError, NSKeyValueObservingOptions,
+    NSNotification, NSNumber, NSObject, NSObjectNSKeyValueCoding,
+    NSObjectNSKeyValueObserverRegistration, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString,
+    NSURL, NSURLRequest,
 };
 use objc2_web_kit::{
     WKNavigation, WKNavigationAction, WKNavigationDelegate, WKUIDelegate, WKWebView,
@@ -40,8 +41,7 @@ const INITIAL_WIDTH: f64 = 1200.0;
 const INITIAL_HEIGHT: f64 = 800.0;
 const TAB_BAR_HEIGHT: f64 = 28.0;
 const ADDRESS_BAR_MIN_WIDTH: f64 = 240.0;
-/// 幅の上限（ツールバーは最小〜最大の間で空きいっぱいに広げる）
-const ADDRESS_BAR_MAX_WIDTH: f64 = 4000.0;
+const ADDRESS_BAR_MAX_WIDTH: f64 = 640.0;
 const MARGIN: f64 = 8.0;
 
 // ツールバーの項目
@@ -475,7 +475,7 @@ impl AppDelegate {
         window.setTitlebarAppearsTransparent(true);
         window.center();
 
-        // アドレスバー（Zen ブラウザと同じく、再読み込みボタンの右からツールバーの空きいっぱいに広げる）
+        // アドレスバー（再読み込みボタンの右に置く。幅は空きに合わせて最小〜最大の間で伸縮）
         let address_bar = NSTextField::textFieldWithString(&NSString::from_str(""), mtm);
         address_bar.setBezelStyle(NSTextFieldBezelStyle::RoundedBezel);
         address_bar
@@ -893,12 +893,15 @@ impl AppDelegate {
 }
 
 fn toolbar_identifiers() -> Retained<NSArray<NSString>> {
+    // SAFETY: AppKit が定義する定数を読むだけ。
+    let flexible_space = unsafe { NSToolbarFlexibleSpaceItemIdentifier }.copy();
     NSArray::from_retained_slice(&[
         // 並びは Zen ブラウザに合わせる（戻る・進む・再読み込み・アドレスバー … 右端に新規タブ）
         NSString::from_str(ITEM_BACK),
         NSString::from_str(ITEM_FORWARD),
         NSString::from_str(ITEM_RELOAD),
         NSString::from_str(ITEM_ADDRESS),
+        flexible_space,
         NSString::from_str(ITEM_NEW_TAB),
     ])
 }
