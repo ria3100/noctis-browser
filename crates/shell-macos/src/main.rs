@@ -7,6 +7,7 @@
 //! タブごとに WKWebView を 1 つ持ち、表示中のタブ以外は非表示にする。
 //! キー入力・IME・スクロール・カーソル・コンテキストメニュー・`<select>` などは WKWebView が処理する。
 
+mod downloads;
 mod prompts;
 mod terminal;
 
@@ -41,7 +42,8 @@ use objc2_foundation::{
     NSURLSessionConfiguration, NSUserDefaults,
 };
 use objc2_web_kit::{
-    WKNavigation, WKNavigationAction, WKNavigationDelegate, WKUIDelegate, WKWebView,
+    WKDownload, WKNavigation, WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate,
+    WKNavigationResponse, WKNavigationResponsePolicy, WKUIDelegate, WKWebView,
     WKWebViewConfiguration, WKWebsiteDataStore, WKWindowFeatures,
 };
 use url::Url;
@@ -365,6 +367,61 @@ define_class!(
             show_error_page(web_view, error);
         }
 
+        /// リンクの download 属性など、ページがダウンロードを求めたら保存する
+        #[unsafe(method(webView:decidePolicyForNavigationAction:decisionHandler:))]
+        fn decide_policy_for_navigation_action(
+            &self,
+            _web_view: &WKWebView,
+            navigation_action: &WKNavigationAction,
+            decision_handler: &block2::DynBlock<dyn Fn(WKNavigationActionPolicy)>,
+        ) {
+            let policy = if unsafe { navigation_action.shouldPerformDownload() } {
+                WKNavigationActionPolicy::Download
+            } else {
+                WKNavigationActionPolicy::Allow
+            };
+            decision_handler.call((policy,));
+        }
+
+        /// 表示できない種類のファイルや、添付ファイルとして送られてきたものは保存する
+        #[unsafe(method(webView:decidePolicyForNavigationResponse:decisionHandler:))]
+        fn decide_policy_for_navigation_response(
+            &self,
+            _web_view: &WKWebView,
+            navigation_response: &WKNavigationResponse,
+            decision_handler: &block2::DynBlock<dyn Fn(WKNavigationResponsePolicy)>,
+        ) {
+            let download = unsafe { navigation_response.isForMainFrame() }
+                && (!unsafe { navigation_response.canShowMIMEType() }
+                    || is_attachment(&*unsafe { navigation_response.response() }));
+            let policy = if download {
+                WKNavigationResponsePolicy::Download
+            } else {
+                WKNavigationResponsePolicy::Allow
+            };
+            decision_handler.call((policy,));
+        }
+
+        #[unsafe(method(webView:navigationAction:didBecomeDownload:))]
+        fn navigation_action_did_become_download(
+            &self,
+            _web_view: &WKWebView,
+            _navigation_action: &WKNavigationAction,
+            download: &WKDownload,
+        ) {
+            downloads::manager(self.mtm()).start(download);
+        }
+
+        #[unsafe(method(webView:navigationResponse:didBecomeDownload:))]
+        fn navigation_response_did_become_download(
+            &self,
+            _web_view: &WKWebView,
+            _navigation_response: &WKNavigationResponse,
+            download: &WKDownload,
+        ) {
+            downloads::manager(self.mtm()).start(download);
+        }
+
         #[unsafe(method(webView:didFinishNavigation:))]
         fn did_finish_navigation(&self, web_view: &WKWebView, _navigation: Option<&WKNavigation>) {
             self.fetch_favicon(web_view);
@@ -637,6 +694,11 @@ define_class!(
             }
         }
 
+        #[unsafe(method(showDownloads:))]
+        fn show_downloads(&self, _sender: Option<&AnyObject>) {
+            downloads::manager(self.mtm()).show_window();
+        }
+
         #[unsafe(method(toggleTerminal:))]
         fn toggle_terminal(&self, _sender: Option<&AnyObject>) {
             if self.ivars().terminal_visible.get() {
@@ -900,7 +962,13 @@ impl AppDelegate {
         menu.addItem(&NSMenuItem::separatorItem(mtm));
         entry("履歴", "clock.arrow.circlepath", None, "", command);
         entry("ブックマーク", "bookmark", None, "", command);
-        entry("ダウンロード", "arrow.down.circle", None, "", command);
+        entry(
+            "ダウンロード",
+            "arrow.down.circle",
+            Some(sel!(showDownloads:)),
+            "l",
+            command_option,
+        );
         menu.addItem(&NSMenuItem::separatorItem(mtm));
         let zoom = NSMenuItem::new(mtm);
         zoom.setView(Some(&self.make_zoom_menu_view()));
@@ -2094,6 +2162,24 @@ fn tab_label(web_view: &WKWebView) -> String {
         .and_then(|u| u.host())
         .map(|h| h.to_string())
         .unwrap_or_else(|| "新しいタブ".to_owned())
+}
+
+/// Content-Disposition: attachment で送られてきた（ダウンロードとして保存すべき）応答か
+fn is_attachment(response: &NSURLResponse) -> bool {
+    let Ok(http) = response
+        .retain()
+        .downcast::<objc2_foundation::NSHTTPURLResponse>()
+    else {
+        return false;
+    };
+    http.valueForHTTPHeaderField(&NSString::from_str("Content-Disposition"))
+        .is_some_and(|value| {
+            value
+                .to_string()
+                .trim_start()
+                .to_ascii_lowercase()
+                .starts_with("attachment")
+        })
 }
 
 /// 読み込みに失敗したときの簡易エラーページ。
