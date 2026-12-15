@@ -4,6 +4,7 @@
 
 //! タブのファビコンの取得。
 
+use crate::cocoa::WebViewExt;
 use block2::RcBlock;
 use objc2::runtime::AnyObject;
 use objc2::{AllocAnyThread, DefinedClass, Message};
@@ -41,13 +42,7 @@ impl WindowController {
             };
             this.download_favicon(id, href);
         });
-        // SAFETY: メインスレッドで呼ぶ。完了ハンドラは WebKit がメインスレッドで 1 回だけ呼ぶ
-        unsafe {
-            web_view.evaluateJavaScript_completionHandler(
-                &NSString::from_str(FAVICON_SCRIPT),
-                Some(&handler),
-            );
-        }
+        web_view.evaluate_script(FAVICON_SCRIPT, Some(&handler));
     }
 
     pub(crate) fn download_favicon(&self, id: TabId, href: &NSString) {

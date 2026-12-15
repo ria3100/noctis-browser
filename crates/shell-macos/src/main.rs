@@ -8,6 +8,7 @@
 //! キー入力・IME・スクロール・カーソル・コンテキストメニュー・`<select>` などは WKWebView が処理する。
 
 mod app;
+mod cocoa;
 mod downloads;
 mod find_bar;
 mod library;

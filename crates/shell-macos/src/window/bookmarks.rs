@@ -4,6 +4,7 @@
 
 //! ブックマークの星と「ブックマーク」メニュー。
 
+use crate::cocoa::{TargetAction, menu_item, set_represented_object};
 use objc2::{DefinedClass, MainThreadOnly, sel};
 use objc2_app_kit::{NSColor, NSMenu, NSMenuItem};
 use objc2_foundation::NSString;
@@ -75,20 +76,9 @@ impl WindowController {
             } else {
                 bookmark.title.clone()
             };
-            // SAFETY: action（openBookmark:）は self が持つメソッド。項目は作ったばかりで、ほかから参照されていない
-            let item = unsafe {
-                NSMenuItem::initWithTitle_action_keyEquivalent(
-                    NSMenuItem::alloc(mtm),
-                    &NSString::from_str(&title),
-                    Some(sel!(openBookmark:)),
-                    &NSString::new(),
-                )
-            };
-            // SAFETY: target は弱参照。self（WindowController）はウィンドウが閉じるまで一覧（registry）が持っている。representedObject は NSString で、openBookmark: が downcast で確かめて読む
-            unsafe {
-                item.setTarget(Some(self));
-                item.setRepresentedObject(Some(&NSString::from_str(&bookmark.url)));
-            }
+            let item = menu_item(mtm, &title, None, "");
+            item.set_target_action(self, sel!(openBookmark:));
+            set_represented_object(&item, &NSString::from_str(&bookmark.url));
             item.setToolTip(Some(&NSString::from_str(&bookmark.url)));
             item.setImage(Some(&default_favicon()));
             menu.addItem(&item);

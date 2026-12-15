@@ -4,6 +4,7 @@
 
 //! ツールバーの項目と「…」メニュー（ズームを含む）。
 
+use crate::cocoa::{TargetAction, WebViewExt, menu_item};
 use noctis_core::zoom;
 use objc2::rc::Retained;
 use objc2::runtime::{ProtocolObject, Sel};
@@ -82,11 +83,7 @@ impl WindowController {
             item.setLabel(&NSString::from_str(label));
             item.setToolTip(Some(&NSString::from_str(label)));
             item.setBordered(true);
-            // SAFETY: target は弱参照。self（WindowController）はウィンドウが閉じるまで一覧（registry）が持っている。action は self が持つメソッド
-            unsafe {
-                item.setTarget(Some(self));
-                item.setAction(Some(action));
-            }
+            item.set_target_action(self, action);
         };
         match identifier.to_string().as_str() {
             ITEM_SIDEBAR => {
@@ -130,20 +127,11 @@ impl WindowController {
                      action: Option<Sel>,
                      key: &str,
                      modifiers: NSEventModifierFlags| {
-            // SAFETY: action は self が持つメソッド（または None）。項目は作ったばかり
-            let menu_item = unsafe {
-                NSMenuItem::initWithTitle_action_keyEquivalent(
-                    NSMenuItem::alloc(mtm),
-                    &NSString::from_str(title),
-                    action,
-                    &NSString::from_str(key),
-                )
-            };
+            let menu_item = menu_item(mtm, title, action, key);
             menu_item.setKeyEquivalentModifierMask(modifiers);
             menu_item.setImage(symbol_image(symbol, title).as_deref());
-            if action.is_some() {
-                // SAFETY: target は弱参照。self（WindowController）はウィンドウが閉じるまで一覧（registry）が持っている
-                unsafe { menu_item.setTarget(Some(self)) };
+            if let Some(action) = action {
+                menu_item.set_target_action(self, action);
             }
             menu_item.setEnabled(action.is_some());
             menu.addItem(&menu_item);
@@ -269,10 +257,7 @@ impl WindowController {
         let Some(label) = self.ivars().zoom_label.get() else {
             return;
         };
-        let zoom = self
-            .active_web_view()
-            // SAFETY: メインスレッドで、生きている WKWebView のプロパティを読むだけ（objc2 では unsafe と宣言されている）
-            .map_or(1.0, |w| unsafe { w.pageZoom() });
+        let zoom = self.active_web_view().map_or(1.0, |w| w.page_zoom());
         label.setStringValue(&NSString::from_str(&format!("{:.0}%", zoom * 100.0)));
     }
 
@@ -280,11 +265,9 @@ impl WindowController {
         let Some(web_view) = self.active_web_view() else {
             return;
         };
-        // SAFETY: メインスレッドで、生きている WKWebView のプロパティを読むだけ（objc2 では unsafe と宣言されている）
-        let current = unsafe { web_view.pageZoom() };
+        let current = web_view.page_zoom();
         if let Some(zoom) = zoom::next_level(current, step) {
-            // SAFETY: メインスレッドで、表示中のタブの Web ビューの倍率を変えるだけ
-            unsafe { web_view.setPageZoom(zoom) };
+            web_view.set_page_zoom(zoom);
         }
         self.refresh_zoom_label();
     }

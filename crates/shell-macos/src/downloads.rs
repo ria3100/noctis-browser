@@ -7,6 +7,7 @@
 //! ダウンロードはすべて ~/Downloads に保存する（同じ名前があれば「名前 2.拡張子」のように番号を付ける）。
 //! アプリ全体で 1 つの DownloadManager が受け持つ。
 
+use crate::cocoa::{TargetAction, button};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::path::{Path, PathBuf};
 use std::ptr::NonNull;
@@ -454,11 +455,7 @@ impl DownloadManager {
         let button = NSButton::new(mtm);
         button.setBordered(false);
         button.setTag(isize::try_from(id).expect("ダウンロードの ID は isize に収まる"));
-        // SAFETY: target の self は終了まで解放しない共有の DownloadManager（target は弱参照）
-        unsafe {
-            button.setTarget(Some(self));
-            button.setAction(Some(sel!(rowButtonPressed:)));
-        }
+        button.set_target_action(self, sel!(rowButtonPressed:));
 
         let view = NSStackView::stackViewWithViews(
             &NSArray::from_retained_slice(&[
@@ -546,15 +543,7 @@ impl DownloadManager {
             .constraintEqualToAnchor(&document.bottomAnchor())
             .setActive(true);
 
-        // SAFETY: target の self は終了まで解放しない共有の DownloadManager（target は弱参照）
-        let clear = unsafe {
-            NSButton::buttonWithTitle_target_action(
-                &NSString::from_str("消去"),
-                Some(self),
-                Some(sel!(clearFinished:)),
-                mtm,
-            )
-        };
+        let clear = button(mtm, "消去", self, sel!(clearFinished:));
         clear.setToolTip(Some(&NSString::from_str(
             "終わったダウンロードを一覧から消します（ファイルは残ります）",
         )));

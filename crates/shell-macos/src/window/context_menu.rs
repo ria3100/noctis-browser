@@ -4,6 +4,7 @@
 
 //! ページの右クリックメニューの調整。
 
+use crate::cocoa::{TargetAction, menu_item, set_represented_object};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{MainThreadMarker, MainThreadOnly, msg_send, sel};
@@ -25,19 +26,9 @@ pub(crate) fn context_menu_item(
     target: &AnyObject,
     url: &NSURL,
 ) -> Retained<NSMenuItem> {
-    // SAFETY: action は target が持つメソッド（openURLInNewTab: など）。項目は作ったばかり
-    let item = unsafe {
-        NSMenuItem::initWithTitle_action_keyEquivalent(
-            NSMenuItem::alloc(mtm),
-            &NSString::from_str(title),
-            Some(action),
-            &NSString::new(),
-        )
-    };
-    // SAFETY: target は弱参照。target（WindowController）はメニューを出しているウィンドウより長く生きる
-    unsafe { item.setTarget(Some(target)) };
-    // SAFETY: representedObject は NSURL で、action 側が downcast で確かめて読む
-    unsafe { item.setRepresentedObject(Some(url)) };
+    let item = menu_item(mtm, title, None, "");
+    item.set_target_action(target, action);
+    set_represented_object(&item, url);
     item
 }
 
@@ -84,25 +75,15 @@ impl WindowController {
                 tab_item.setImage(symbol_image(NEW_TAB_SYMBOL, "新しいタブ").as_deref());
                 let index = menu.indexOfItem(&item);
                 menu.insertItem_atIndex(&tab_item, index);
-                // SAFETY: target は弱参照。self（WindowController）はウィンドウが閉じるまで一覧（registry）が持っている。openURLInNewWindow: は self が持つメソッド
-                unsafe {
-                    item.setTarget(Some(self));
-                    item.setAction(Some(sel!(openURLInNewWindow:)));
-                }
-                // SAFETY: representedObject は NSURL で、openURLInNewWindow: が downcast で確かめて読む
-                unsafe { item.setRepresentedObject(Some(link)) };
+                item.set_target_action(self, sel!(openURLInNewWindow:));
+                set_represented_object(&item, link);
             } else if identifier == "WKMenuItemIdentifierOpenImageInNewWindow"
                 && let Some(image) = &image
             {
                 item.setTitle(&NSString::from_str("画像を新しいタブで開く"));
                 item.setImage(symbol_image(NEW_TAB_SYMBOL, "新しいタブ").as_deref());
-                // SAFETY: target は弱参照。self（WindowController）はウィンドウが閉じるまで一覧（registry）が持っている。openURLInNewTab: は self が持つメソッド
-                unsafe {
-                    item.setTarget(Some(self));
-                    item.setAction(Some(sel!(openURLInNewTab:)));
-                }
-                // SAFETY: representedObject は NSURL で、openURLInNewTab: が downcast で確かめて読む
-                unsafe { item.setRepresentedObject(Some(image)) };
+                item.set_target_action(self, sel!(openURLInNewTab:));
+                set_represented_object(&item, image);
             }
         }
     }

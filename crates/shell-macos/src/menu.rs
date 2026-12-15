@@ -4,6 +4,7 @@
 
 //! メニューバー。
 
+use crate::cocoa::menu_item;
 use std::cell::OnceCell;
 
 use objc2::rc::Retained;
@@ -66,15 +67,7 @@ fn item(
     action: Option<Sel>,
     key: &str,
 ) -> Retained<NSMenuItem> {
-    // SAFETY: action は WindowController / AppController（またはファーストレスポンダ）が持つメソッド
-    unsafe {
-        NSMenuItem::initWithTitle_action_keyEquivalent(
-            NSMenuItem::alloc(mtm),
-            &NSString::from_str(title),
-            action,
-            &NSString::from_str(key),
-        )
-    }
+    menu_item(mtm, title, action, key)
 }
 
 fn with_modifiers(item: Retained<NSMenuItem>, mask: NSEventModifierFlags) -> Retained<NSMenuItem> {

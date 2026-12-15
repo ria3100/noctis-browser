@@ -7,6 +7,7 @@
 //! ~/Library/Application Support/noctis/library.sqlite3 に保存する。
 //! NOCTIS_TEMPORARY_PROFILE のときはメモリ上に保存する（終了すると消える）。
 
+use crate::cocoa::{TargetAction, button, menu_item};
 use std::cell::{OnceCell, RefCell};
 use std::path::PathBuf;
 
@@ -16,11 +17,11 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAlert, NSAlertStyle, NSAutoresizingMaskOptions, NSBezelStyle, NSButton, NSColor,
-    NSControlTextEditingDelegate, NSFont, NSLineBreakMode, NSMenu, NSMenuItem, NSModalResponse,
-    NSPasteboard, NSPasteboardTypeString, NSPopUpButton, NSScrollView, NSSearchField,
-    NSTableColumn, NSTableView, NSTableViewDataSource, NSTableViewDelegate, NSTableViewStyle,
-    NSTextField, NSUserInterfaceItemIdentification, NSView, NSWindow, NSWindowStyleMask,
+    NSAlert, NSAlertStyle, NSAutoresizingMaskOptions, NSBezelStyle, NSColor,
+    NSControlTextEditingDelegate, NSFont, NSLineBreakMode, NSMenu, NSModalResponse, NSPasteboard,
+    NSPasteboardTypeString, NSPopUpButton, NSScrollView, NSSearchField, NSTableColumn, NSTableView,
+    NSTableViewDataSource, NSTableViewDelegate, NSTableViewStyle, NSTextField,
+    NSUserInterfaceItemIdentification, NSView, NSWindow, NSWindowStyleMask,
 };
 use objc2_foundation::{
     NSCalendar, NSDate, NSDateFormatter, NSDateFormatterStyle, NSIndexSet, NSInteger, NSObject,
@@ -609,11 +610,7 @@ impl LibraryWindow {
         search.setAutoresizingMask(
             NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewMinYMargin,
         );
-        // SAFETY: target の self はこのウィンドウを持つ LibraryWindow で、終了まで解放しない（target は弱参照）
-        unsafe {
-            search.setTarget(Some(self));
-            search.setAction(Some(sel!(searchChanged:)));
-        }
+        search.set_target_action(self, sel!(searchChanged:));
         content.addSubview(&search);
 
         // 一覧
@@ -644,15 +641,7 @@ impl LibraryWindow {
         }
 
         // 下端の「履歴を消去…」
-        // SAFETY: target の self はこのウィンドウを持つ LibraryWindow で、終了まで解放しない（target は弱参照）
-        let clear = unsafe {
-            NSButton::buttonWithTitle_target_action(
-                &NSString::from_str("履歴を消去…"),
-                Some(self),
-                Some(sel!(clearHistory:)),
-                mtm,
-            )
-        };
+        let clear = button(mtm, "履歴を消去…", self, sel!(clearHistory:));
         clear.setBezelStyle(NSBezelStyle::Push);
         clear.setFont(Some(&NSFont::systemFontOfSize(NSFont::systemFontSize())));
         clear.sizeToFit();
@@ -685,17 +674,8 @@ impl LibraryWindow {
             ],
         };
         for &(title, action) in items {
-            // SAFETY: action は LibraryWindow が持つメソッド
-            let item = unsafe {
-                NSMenuItem::initWithTitle_action_keyEquivalent(
-                    NSMenuItem::alloc(mtm),
-                    &NSString::from_str(title),
-                    Some(action),
-                    &NSString::new(),
-                )
-            };
-            // SAFETY: target の self は終了まで解放しない LibraryWindow（target は弱参照）
-            unsafe { item.setTarget(Some(self)) };
+            let item = menu_item(mtm, title, None, "");
+            item.set_target_action(self, action);
             menu.addItem(&item);
         }
         menu

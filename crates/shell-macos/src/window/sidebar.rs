@@ -4,6 +4,7 @@
 
 //! 垂直タブのサイドバーとタブの行。
 
+use crate::cocoa::button;
 use objc2::rc::Retained;
 use objc2::{
     ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel,
@@ -144,15 +145,7 @@ impl WindowController {
         let new_tab_icon = secondary_symbol_button(mtm, "plus", "新しいタブ", self, sel!(newTab:));
         new_tab_icon.setToolTip(Some(&NSString::from_str("新しいタブ")));
         sidebar.addSubview(&new_tab_icon);
-        // SAFETY: target は弱参照。self（WindowController）はウィンドウが閉じるまで一覧（registry）が持っている
-        let new_tab = unsafe {
-            NSButton::buttonWithTitle_target_action(
-                &NSString::from_str("新しいタブ"),
-                Some(self),
-                Some(sel!(newTab:)),
-                mtm,
-            )
-        };
+        let new_tab = button(mtm, "新しいタブ", self, sel!(newTab:));
         new_tab.setBordered(false);
         new_tab.setAlignment(NSTextAlignment::Left);
         new_tab.setContentTintColor(Some(&NSColor::secondaryLabelColor()));

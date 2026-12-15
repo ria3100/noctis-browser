@@ -4,6 +4,7 @@
 
 //! アドレスバー（入力・候補・鍵の表示）。
 
+use crate::cocoa::select_all_text;
 use objc2::rc::Retained;
 use objc2::runtime::{ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadOnly, sel};
@@ -163,8 +164,7 @@ impl WindowController {
 
     pub(crate) fn select_address_bar(&self) {
         if let Some(field) = self.ivars().address_bar.get() {
-            // SAFETY: メインスレッドから、ウィンドウに追加済みのテキストフィールドに対して呼ぶ。
-            unsafe { field.selectText(None) };
+            select_all_text(field);
         }
     }
 

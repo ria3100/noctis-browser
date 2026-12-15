@@ -7,6 +7,7 @@
 //! メインウィンドウの子ウィンドウ（キーにならないパネル）に候補の行を縦に並べる。
 //! 入力欄からフォーカスを移さないまま、↑↓ で選び、クリックか Enter で開く。
 
+use crate::cocoa::keep_when_closed;
 use std::cell::{Cell, RefCell};
 
 use noctis_storage::Suggestion;
@@ -192,8 +193,7 @@ impl SuggestionsPopup {
             NSBackingStoreType::Buffered,
             false,
         );
-        // SAFETY: パネルは SuggestionsPopup が持ち続ける（AppKit に解放させない）
-        unsafe { panel.setReleasedWhenClosed(false) };
+        keep_when_closed(&panel);
         panel.setOpaque(false);
         panel.setBackgroundColor(Some(&NSColor::clearColor()));
         panel.setHasShadow(true);

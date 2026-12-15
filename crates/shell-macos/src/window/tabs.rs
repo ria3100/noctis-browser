@@ -4,6 +4,7 @@
 
 //! タブの追加・切り替え・閉じる・開き直す。
 
+use crate::cocoa::WebViewExt;
 use noctis_core::tabs::{self, Neighbor};
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
@@ -51,8 +52,9 @@ pub(crate) fn snapshot_tab(tab: &Tab) -> Option<session::SavedTab> {
             state: pending.state.clone(),
         });
     }
-    // SAFETY: メインスレッドで、生きている WKWebView のプロパティを読むだけ（objc2 では unsafe と宣言されている）
-    let url = unsafe { tab.web_view.URL() }
+    let url = tab
+        .web_view
+        .url()
         .and_then(|u| u.absoluteString())
         .map_or_default(|u| u.to_string());
     if url.is_empty() || url == "about:blank" {
@@ -60,10 +62,11 @@ pub(crate) fn snapshot_tab(tab: &Tab) -> Option<session::SavedTab> {
     }
     Some(session::SavedTab {
         url,
-        // SAFETY: メインスレッドで、生きている WKWebView のプロパティを読むだけ（objc2 では unsafe と宣言されている）
-        title: unsafe { tab.web_view.title() }.map_or_default(|t| t.to_string()),
-        // SAFETY: メインスレッドで、生きている WKWebView のプロパティを読むだけ（objc2 では unsafe と宣言されている）
-        state: unsafe { tab.web_view.interactionState() }.and_then(|s| s.downcast::<NSData>().ok()),
+        title: tab.web_view.page_title().map_or_default(|t| t.to_string()),
+        state: tab
+            .web_view
+            .interaction_state()
+            .and_then(|s| s.downcast::<NSData>().ok()),
     })
 }
 
@@ -364,8 +367,8 @@ impl WindowController {
         let Some(web_view) = self.active_web_view() else {
             return;
         };
-        // SAFETY: メインスレッドで、生きている WKWebView のプロパティを読むだけ（objc2 では unsafe と宣言されている）
-        let title = unsafe { web_view.title() }
+        let title = web_view
+            .page_title()
             .map(|t| t.to_string())
             .filter(|t| !t.is_empty());
         if let Some(window) = self.ivars().window.get() {
@@ -374,8 +377,8 @@ impl WindowController {
         if let Some(address_bar) = self.ivars().address_bar.get()
             && (address_text == AddressText::Replace || address_bar.currentEditor().is_none())
         {
-            // SAFETY: メインスレッドで、生きている WKWebView のプロパティを読むだけ（objc2 では unsafe と宣言されている）
-            let url = unsafe { web_view.URL() }
+            let url = web_view
+                .url()
                 .and_then(|u| u.absoluteString())
                 .map(|s| s.to_string())
                 .filter(|s| s != "about:blank")
@@ -405,10 +408,8 @@ impl WindowController {
     /// 表示中のページの URL とタイトル（何も開いていなければ None）
     pub(crate) fn current_page(&self) -> Option<(String, String)> {
         let web_view = self.active_web_view()?;
-        // SAFETY: メインスレッドで、生きている WKWebView のプロパティを読むだけ（objc2 では unsafe と宣言されている）
-        let url = unsafe { web_view.URL() }?.absoluteString()?.to_string();
-        // SAFETY: メインスレッドで、生きている WKWebView のプロパティを読むだけ（objc2 では unsafe と宣言されている）
-        let title = unsafe { web_view.title() }.map_or_default(|t| t.to_string());
+        let url = web_view.url()?.absoluteString()?.to_string();
+        let title = web_view.page_title().map_or_default(|t| t.to_string());
         Some((url, title))
     }
 }

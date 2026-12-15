@@ -4,6 +4,7 @@
 
 //! AppKit の部品を作る小さな処理。
 
+use crate::cocoa::keep_when_closed;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{MainThreadMarker, MainThreadOnly, Message, define_class};
@@ -89,8 +90,7 @@ pub(crate) fn make_panel_window(
             false,
         )
     };
-    // SAFETY: 呼び出し側がウィンドウを持ち続ける（AppKit に解放させない）
-    unsafe { window.setReleasedWhenClosed(false) };
+    keep_when_closed(&window);
     window.setTitle(&NSString::from_str(title));
     window
 }

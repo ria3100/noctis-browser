@@ -8,6 +8,7 @@
 //! キー入力（IME を含む）・マウス・クリップボードの受け渡しをする。
 //! 実装は Ghostty の macOS 版（macos/Sources/Ghostty/Surface View/SurfaceView_AppKit.swift）に倣う。
 
+use crate::cocoa::pasteboard_string_type;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::ptr;
@@ -191,8 +192,7 @@ unsafe extern "C" fn read_clipboard(
         return gt::GHOSTTY_CLIPBOARD_READ_UNSUPPORTED;
     }
     let text = NSPasteboard::generalPasteboard()
-        // SAFETY: AppKit が定義する定数を読むだけ
-        .stringForType(unsafe { NSPasteboardTypeString })
+        .stringForType(pasteboard_string_type())
         .map(|s| s.to_string());
     let wants_text = (0..mimes_len).any(|i| {
         // SAFETY: mimes は libghostty が mimes_len 個の要素を持つ配列として渡す

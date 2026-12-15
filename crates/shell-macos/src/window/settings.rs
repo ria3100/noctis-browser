@@ -4,11 +4,12 @@
 
 //! 設定ウィンドウ。
 
+use crate::cocoa::{button, radio_button};
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadOnly, sel};
 use objc2_app_kit::{
-    NSButton, NSControlStateValueOff, NSControlStateValueOn, NSTextAlignment, NSTextField,
-    NSWindow, NSWindowStyleMask,
+    NSControlStateValueOff, NSControlStateValueOn, NSTextAlignment, NSTextField, NSWindow,
+    NSWindowStyleMask,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
@@ -65,15 +66,7 @@ impl WindowController {
         ];
         for (tag, title, selected, y) in options {
             // 同じ親・同じアクションのラジオボタンは、AppKit が 1 つだけ選べるようにまとめる
-            // SAFETY: target は弱参照。設定ウィンドウを開いた WindowController は設定ウィンドウより長く生きる（閉じたら作り直す）
-            let radio = unsafe {
-                NSButton::radioButtonWithTitle_target_action(
-                    &NSString::from_str(title),
-                    Some(self),
-                    Some(sel!(tabStyleChanged:)),
-                    mtm,
-                )
-            };
+            let radio = radio_button(mtm, title, self, sel!(tabStyleChanged:));
             radio.setTag(tag);
             radio.setState(if selected {
                 NSControlStateValueOn
@@ -100,15 +93,7 @@ impl WindowController {
             ("Cookie とサイトのデータを消去…", sel!(clearSiteData:), 30.0),
         ];
         for (title, action, y) in buttons {
-            // SAFETY: target は弱参照。設定ウィンドウを開いた WindowController は設定ウィンドウより長く生きる（閉じたら作り直す）
-            let button = unsafe {
-                NSButton::buttonWithTitle_target_action(
-                    &NSString::from_str(title),
-                    Some(self),
-                    Some(action),
-                    mtm,
-                )
-            };
+            let button = button(mtm, title, self, action);
             button.sizeToFit();
             button.setFrameOrigin(NSPoint::new(134.0, y));
             content.addSubview(&button);

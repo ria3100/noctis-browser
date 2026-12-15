@@ -4,6 +4,7 @@
 
 //! ページ内検索。
 
+use crate::cocoa::WebViewExt;
 use std::ptr::NonNull;
 
 use block2::RcBlock;
@@ -90,13 +91,7 @@ impl WindowController {
         });
         if mode == FindMode::NewQuery {
             // 選択を外してから探すと、ページの先頭から（1 件目から）見つかる
-            // SAFETY: メインスレッドで呼ぶ。完了ハンドラは WebKit がメインスレッドで、結果（または nil）を渡して呼ぶ
-            unsafe {
-                web_view.evaluateJavaScript_completionHandler(
-                    &NSString::from_str("window.getSelection().removeAllRanges()"),
-                    Some(&search),
-                );
-            };
+            web_view.evaluate_script("window.getSelection().removeAllRanges()", Some(&search));
         } else {
             search.call((std::ptr::null_mut(), std::ptr::null_mut()));
         }
@@ -143,13 +138,7 @@ impl WindowController {
                     app.refresh_find_count();
                 }
             });
-            // SAFETY: メインスレッドで呼ぶ。完了ハンドラは WebKit がメインスレッドで、結果（数値または nil）を渡して呼ぶ
-            unsafe {
-                web_view.evaluateJavaScript_completionHandler(
-                    &NSString::from_str(&script),
-                    Some(&counted),
-                );
-            };
+            web_view.evaluate_script(&script, Some(&counted));
             return;
         }
         ivars.find_index.set(next_match_index(

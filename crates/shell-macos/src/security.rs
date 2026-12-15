@@ -6,6 +6,7 @@
 //!
 //! 例外は「そのホストの、そのとき見せた証明書」だけを認め、アプリを終了すると消える。
 
+use crate::cocoa::{NavigationActionExt, WebViewExt};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -99,8 +100,8 @@ fn web_view_key(web_view: &WKWebView) -> usize {
 }
 
 fn current_url(web_view: &WKWebView) -> Option<String> {
-    // SAFETY: WKWebView の URL は引数のない getter
-    unsafe { web_view.URL() }
+    web_view
+        .url()
         .and_then(|u| u.absoluteString())
         .map(|s| s.to_string())
 }
@@ -179,8 +180,7 @@ pub(crate) fn forget(web_view: &WKWebView) {
 /// エラーのページの「それでも表示する」が押された。証明書を例外に加えて、開こうとしたページを開く。
 /// エラーのページを出している Web ビューの、メインフレームのリンクのクリックだけを受け付ける
 pub(crate) fn proceed(web_view: &WKWebView, action: &WKNavigationAction) {
-    // SAFETY: WebKit が渡した有効な WKNavigationAction の getter を読むだけ
-    let clicked = unsafe { action.navigationType() } == WKNavigationType::LinkActivated
+    let clicked = action.navigation_type() == WKNavigationType::LinkActivated
         // SAFETY: targetFrame の getter を読み、isMainFrame に応答する実体（WKFrameInfo）で呼ぶ
         && unsafe { action.targetFrame() }.is_some_and(|frame| unsafe {
             forwarding_target(&*frame, objc2::sel!(isMainFrame)).isMainFrame()
@@ -202,8 +202,7 @@ pub(crate) fn proceed(web_view: &WKWebView, action: &WKNavigationAction) {
             .insert(pending.host.clone(), pending.certificate)
     });
     if let Some(url) = NSURL::URLWithString(&NSString::from_str(&pending.url)) {
-        // SAFETY: 有効な NSURLRequest を読み込むだけ
-        unsafe { web_view.loadRequest(&objc2_foundation::NSURLRequest::requestWithURL(&url)) };
+        web_view.load_url(&url);
     }
 }
 

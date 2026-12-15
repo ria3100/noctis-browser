@@ -4,6 +4,7 @@
 
 //! ページ内検索のバー（ページの右上に浮かべる）。動作は main.rs の WindowController が受け持つ。
 
+use crate::cocoa::TargetAction;
 use std::fmt::Write;
 
 use objc2::rc::Retained;
@@ -53,11 +54,7 @@ pub fn make(
     field.setPlaceholderString(Some(&NSString::from_str("ページ内を検索")));
     // 入力するたびに検索する（Enter は次の一致へ）
     field.setSendsSearchStringImmediately(true);
-    // SAFETY: target は検索バーを持つ WindowController で、検索バーより長く生きる（target は弱参照）
-    unsafe {
-        field.setTarget(Some(target));
-        field.setAction(Some(sel!(findFieldChanged:)));
-    }
+    field.set_target_action(target, sel!(findFieldChanged:));
     // SAFETY: delegate（WindowController）はアプリが終わるまで生きている
     unsafe { field.setDelegate(Some(delegate)) };
     field

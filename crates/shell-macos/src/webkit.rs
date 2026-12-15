@@ -4,6 +4,7 @@
 
 //! WKWebView の設定と、WebKit の非公開 API を含む Web ビューまわりの小さな処理。
 
+use crate::cocoa::{NavigationActionExt, WebViewExt};
 use objc2::runtime::Sel;
 use std::cell::OnceCell;
 
@@ -89,21 +90,19 @@ pub(crate) fn safari_version() -> String {
 pub(crate) fn load(web_view: &WKWebView, url: &Url) {
     if let Some(ns_url) = NSURL::URLWithString(&NSString::from_str(url.as_str())) {
         let request = NSURLRequest::requestWithURL(&ns_url);
-        // SAFETY: 有効な NSURLRequest を読み込むだけ
-        unsafe { web_view.loadRequest(&request) };
+        web_view.load_request(&request);
     }
 }
 
 /// タブバーに出す名前。
 pub(crate) fn tab_label(web_view: &WKWebView) -> String {
-    // SAFETY: WKWebView の title は引数のない getter
-    if let Some(title) = unsafe { web_view.title() }.map(|t| t.to_string())
+    if let Some(title) = web_view.page_title().map(|t| t.to_string())
         && !title.is_empty()
     {
         return title;
     }
-    // SAFETY: WKWebView の URL は引数のない getter
-    unsafe { web_view.URL() }
+    web_view
+        .url()
         .and_then(|u| u.host())
         .map_or_else(|| "新しいタブ".to_owned(), |h| h.to_string())
 }
@@ -210,15 +209,12 @@ pub(crate) fn show_inspector(web_view: &WKWebView) {
 /// ⌘ クリック・中クリックでリンクを開くとき、新しいタブを前面に出すか（⇧ も押していれば出す）。
 /// それ以外の操作なら None
 pub(crate) fn link_new_tab_disposition(action: &WKNavigationAction) -> Option<Activation> {
-    // SAFETY: WebKit が渡した有効な WKNavigationAction の getter を読むだけ
-    if unsafe { action.navigationType() } != WKNavigationType::LinkActivated {
+    if action.navigation_type() != WKNavigationType::LinkActivated {
         return None;
     }
-    // SAFETY: WebKit が渡した有効な WKNavigationAction の getter を読むだけ
-    let flags = unsafe { action.modifierFlags() };
+    let flags = action.modifier_flags();
     // buttonNumber: 0 が左、1 が右、2 が中ボタン
-    // SAFETY: WebKit が渡した有効な WKNavigationAction の getter を読むだけ
-    let middle = unsafe { action.buttonNumber() } == 2;
+    let middle = action.button_number() == 2;
     if !(flags.contains(NSEventModifierFlags::Command) || middle) {
         return None;
     }
@@ -288,14 +284,10 @@ pub(crate) fn show_error_page(
         .and_then(|value| value.downcast::<NSURL>().ok());
     // 証明書のエラーは、理由と「それでも表示する」を出す
     if let Some(html) = security::certificate_error_page(web_view, error) {
-        // SAFETY: HTML の文字列と基準の URL（なければ None）はどちらも有効な値
-        return unsafe {
-            web_view.loadHTMLString_baseURL(&NSString::from_str(&html), failing_url.as_deref())
-        };
+        return web_view.load_html(&html, failing_url.as_deref());
     }
     let html = noctis_core::page::error_page(&error.localizedDescription().to_string());
-    // SAFETY: HTML の文字列と基準の URL（なければ None）はどちらも有効な値
-    unsafe { web_view.loadHTMLString_baseURL(&NSString::from_str(&html), failing_url.as_deref()) }
+    web_view.load_html(&html, failing_url.as_deref())
 }
 
 /// WebKit のエラー `WebKitErrorFrameLoadInterruptedByPolicyChange`（WebKitErrors.h）。
@@ -304,14 +296,10 @@ const WEB_KIT_ERROR_FRAME_LOAD_INTERRUPTED_BY_POLICY_CHANGE: isize = 102;
 
 /// メインフレームの、禁止されているポートへの移動なら、その URL とポート
 pub(crate) fn blocked_port_of(action: &WKNavigationAction) -> Option<(Retained<NSURL>, u16)> {
-    // SAFETY: WebKit がデリゲートに渡した有効な WKNavigationAction のプロパティを読むだけ
-    let main_frame =
-        unsafe { action.targetFrame() }.is_some_and(|frame| unsafe { frame.isMainFrame() });
-    if !main_frame {
+    if !action.targets_main_frame() {
         return None;
     }
-    // SAFETY: 同上
-    let url = unsafe { action.request().URL() }?;
+    let url = action.request_url()?;
     let parsed = Url::parse(&url.absoluteString()?.to_string()).ok()?;
     let port = noctis_core::page::blocked_port(&parsed)?;
     Some((url, port))
