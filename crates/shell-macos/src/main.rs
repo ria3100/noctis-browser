@@ -12,6 +12,7 @@ mod find_bar;
 mod library;
 mod prompts;
 mod session;
+mod suggestions;
 mod terminal;
 
 use std::cell::{Cell, OnceCell, RefCell};
@@ -150,6 +151,10 @@ struct Ivars {
     address_box: OnceCell<Retained<NSBox>>,
     /// アドレスバーの右端の星（ブックマークに追加 / 削除）
     bookmark_button: OnceCell<Retained<NSButton>>,
+    /// 読み込み中のエラーページ（履歴に残さないために見分ける）
+    error_pages: RefCell<Vec<Retained<WKNavigation>>>,
+    /// アドレスバーの入力中に出す候補（初めて使うときに作る）
+    suggestions: OnceCell<suggestions::SuggestionsPopup>,
     toolbar: OnceCell<Retained<NSToolbar>>,
     /// ツールバーの背面に敷く、ウィンドウの後ろ（デスクトップ）を透かすぼかし
     toolbar_backdrop: OnceCell<Retained<NSVisualEffectView>>,
@@ -357,15 +362,42 @@ define_class!(
     }
 
     unsafe impl NSControlTextEditingDelegate for AppDelegate {
-        /// ページ内検索の入力欄で、Enter（⇧ 付きなら前へ）と esc を受け取る
+        /// アドレスバーに入力した。候補を出し直す
+        #[unsafe(method(controlTextDidChange:))]
+        fn control_text_did_change(&self, notification: &NSNotification) {
+            if let Some(control) = notification
+                .object()
+                .and_then(|o| o.downcast::<NSControl>().ok())
+                && self.is_address_bar(&control)
+            {
+                self.update_suggestions();
+            }
+        }
+
+        /// アドレスバーからフォーカスが外れた。候補を閉じる
+        #[unsafe(method(controlTextDidEndEditing:))]
+        fn control_text_did_end_editing(&self, notification: &NSNotification) {
+            if let Some(control) = notification
+                .object()
+                .and_then(|o| o.downcast::<NSControl>().ok())
+                && self.is_address_bar(&control)
+            {
+                self.hide_suggestions();
+            }
+        }
+
+        /// ページ内検索の入力欄で、Enter（⇧ 付きなら前へ）と esc を受け取る。
+        /// アドレスバーでは ↑↓ で候補を選び、esc で候補を閉じる
         #[unsafe(method(control:textView:doCommandBySelector:))]
         fn control_do_command(
             &self,
-            _control: &NSControl,
-            _text_view: &NSTextView,
+            control: &NSControl,
+            text_view: &NSTextView,
             command: Sel,
         ) -> bool {
-            if command == sel!(insertNewline:) {
+            if self.is_address_bar(control) {
+                self.address_bar_command(text_view, command)
+            } else if command == sel!(insertNewline:) {
                 let shift = NSApplication::sharedApplication(self.mtm())
                     .currentEvent()
                     .is_some_and(|e| e.modifierFlags().contains(NSEventModifierFlags::Shift));
@@ -415,7 +447,7 @@ define_class!(
             _navigation: Option<&WKNavigation>,
             error: &NSError,
         ) {
-            show_error_page(web_view, error);
+            self.show_error_page(web_view, error);
         }
 
         #[unsafe(method(webView:didFailNavigation:withError:))]
@@ -425,7 +457,7 @@ define_class!(
             _navigation: Option<&WKNavigation>,
             error: &NSError,
         ) {
-            show_error_page(web_view, error);
+            self.show_error_page(web_view, error);
         }
 
         /// リンクの download 属性など、ページがダウンロードを求めたら保存する
@@ -500,9 +532,16 @@ define_class!(
         }
 
         #[unsafe(method(webView:didFinishNavigation:))]
-        fn did_finish_navigation(&self, web_view: &WKWebView, _navigation: Option<&WKNavigation>) {
+        fn did_finish_navigation(&self, web_view: &WKWebView, navigation: Option<&WKNavigation>) {
             self.fetch_favicon(web_view);
-            if let Some(url) = unsafe { web_view.URL() }.and_then(|u| u.absoluteString()) {
+            // エラーページは履歴に残さない
+            let is_error_page = navigation.is_some_and(|navigation| {
+                let mut pages = self.ivars().error_pages.borrow_mut();
+                let found = pages.iter().position(|n| std::ptr::eq(&**n, navigation));
+                found.map(|i| pages.swap_remove(i)).is_some()
+            });
+            if !is_error_page
+                && let Some(url) = unsafe { web_view.URL() }.and_then(|u| u.absoluteString()) {
                 let title = unsafe { web_view.title() }.map(|t| t.to_string()).unwrap_or_default();
                 library::record_visit(&url.to_string(), &title);
             }
@@ -667,6 +706,7 @@ define_class!(
 
         #[unsafe(method(addressEntered:))]
         fn address_entered(&self, sender: &NSTextField) {
+            self.hide_suggestions();
             let input = sender.stringValue().to_string();
             let Some(url) = noctis_core::resolve_location(&input) else {
                 return;
@@ -678,7 +718,16 @@ define_class!(
                 sender.setStringValue(&NSString::from_str(url.as_str()));
                 load(&web_view, &url);
                 if let Some(window) = self.ivars().window.get() {
-                    window.makeFirstResponder(Some(&web_view));
+                    // この Enter キーの処理が終わってからページにフォーカスを移す。すぐに移すと、
+                    // 同じ Enter がページの自動でフォーカスされた入力欄に届いてフォームを送信してしまう
+                    unsafe {
+                        let _: () = msg_send![
+                            &**window,
+                            performSelector: sel!(makeFirstResponder:),
+                            withObject: &*web_view,
+                            afterDelay: 0.0f64
+                        ];
+                    }
                 }
             }
         }
@@ -1002,6 +1051,8 @@ impl AppDelegate {
         unsafe {
             address_bar.setTarget(Some(self));
             address_bar.setAction(Some(sel!(addressEntered:)));
+            // 入力中の候補（controlTextDidChange: など）を受け取る
+            address_bar.setDelegate(Some(ProtocolObject::from_ref(self)));
         }
 
         let address_box = NSBox::new(mtm);
@@ -2410,6 +2461,7 @@ impl AppDelegate {
         if let Some(find_bar) = self.ivars().find_bar.get() {
             find_bar.view.setHidden(true);
         }
+        self.hide_suggestions();
         // 復元したまま読み込んでいないタブなら、ここで読み込む
         let pending = self
             .ivars()
@@ -2566,6 +2618,106 @@ impl AppDelegate {
             address_bar.setStringValue(&NSString::from_str(&url));
         }
         self.refresh_bookmark_button();
+    }
+
+    fn show_error_page(&self, web_view: &WKWebView, error: &NSError) {
+        if let Some(navigation) = show_error_page(web_view, error) {
+            let mut pages = self.ivars().error_pages.borrow_mut();
+            // 読み込みが終わらなかったものが溜まらないようにする
+            if pages.len() >= 16 {
+                pages.remove(0);
+            }
+            pages.push(navigation);
+        }
+    }
+
+    fn is_address_bar(&self, control: &NSControl) -> bool {
+        self.ivars()
+            .address_bar
+            .get()
+            .is_some_and(|a| std::ptr::eq(&***a as *const NSControl, control))
+    }
+
+    /// アドレスバーの入力中のキー操作。↑↓ で候補を選び、esc で候補を閉じる。処理したら true
+    fn address_bar_command(&self, text_view: &NSTextView, command: Sel) -> bool {
+        let Some(popup) = self.ivars().suggestions.get().filter(|p| p.is_visible()) else {
+            return false;
+        };
+        let delta = if command == sel!(moveDown:) {
+            1
+        } else if command == sel!(moveUp:) {
+            -1
+        } else if command == sel!(cancelOperation:) {
+            // 選ぶ前の入力に戻して候補を閉じる
+            text_view.setString(&NSString::from_str(&popup.typed()));
+            self.hide_suggestions();
+            return true;
+        } else {
+            return false;
+        };
+        if let Some(text) = popup.move_selection(delta) {
+            text_view.setString(&NSString::from_str(&text));
+        }
+        true
+    }
+
+    /// アドレスバーの入力に合う候補（ブックマークと履歴）を出す
+    fn update_suggestions(&self) {
+        let (Some(window), Some(address_bar), Some(anchor)) = (
+            self.ivars().window.get(),
+            self.ivars().address_bar.get(),
+            self.ivars().address_box.get(),
+        ) else {
+            return;
+        };
+        let typed = address_bar
+            .currentEditor()
+            .map(|editor| editor.string().to_string())
+            .unwrap_or_else(|| address_bar.stringValue().to_string());
+        let items = if typed.trim().is_empty() {
+            Vec::new()
+        } else {
+            library::with_storage(|s| s.suggestions(&typed, suggestions::LIMIT))
+                .and_then(Result::ok)
+                .unwrap_or_default()
+        };
+        let popup = self
+            .ivars()
+            .suggestions
+            .get_or_init(|| suggestions::SuggestionsPopup::new(self.mtm()));
+        popup.show(window, anchor, &typed, items);
+    }
+
+    fn hide_suggestions(&self) {
+        if let Some(popup) = self.ivars().suggestions.get() {
+            popup.hide();
+        }
+    }
+
+    /// 候補をクリックした。表示中のタブで開く
+    pub fn suggestion_clicked(&self, index: usize) {
+        let url = self
+            .ivars()
+            .suggestions
+            .get()
+            .and_then(|p| p.url_at(index))
+            .and_then(|u| Url::parse(&u).ok());
+        self.hide_suggestions();
+        let Some(url) = url else {
+            return;
+        };
+        if self.active_web_view().is_none() {
+            self.open_blank_tab();
+        }
+        if let Some(web_view) = self.active_web_view() {
+            if let Some(address_bar) = self.ivars().address_bar.get() {
+                address_bar.setStringValue(&NSString::from_str(url.as_str()));
+            }
+            load(&web_view, &url);
+            if let Some(window) = self.ivars().window.get() {
+                window.makeFirstResponder(Some(&web_view));
+            }
+        }
     }
 
     /// 表示中のページの URL とタイトル（何も開いていなければ None）
@@ -2831,12 +2983,12 @@ fn is_attachment(response: &NSURLResponse) -> bool {
         })
 }
 
-/// 読み込みに失敗したときの簡易エラーページ。
-fn show_error_page(web_view: &WKWebView, error: &NSError) {
+/// 読み込みに失敗したときの簡易エラーページ。エラーページを読み込んだらその読み込みを返す
+fn show_error_page(web_view: &WKWebView, error: &NSError) -> Option<Retained<WKNavigation>> {
     // 利用者やページによる中断（NSURLErrorCancelled）、ダウンロードへの切り替え（WebKitErrorFrameLoadInterruptedByPolicyChange）は除く
     let code = error.code();
     if code == -999 || code == 102 {
-        return;
+        return None;
     }
     let failing_url = error
         .userInfo()
@@ -2849,7 +3001,7 @@ fn show_error_page(web_view: &WKWebView, error: &NSError) {
          h1{{font-size:22px;color:#222}}@media(prefers-color-scheme:dark){{body{{background:#1e1e1e;color:#aaa}}h1{{color:#eee}}}}</style>\
          <h1>ページを開けません</h1><p>{description}</p>"
     );
-    unsafe { web_view.loadHTMLString_baseURL(&NSString::from_str(&html), failing_url.as_deref()) };
+    unsafe { web_view.loadHTMLString_baseURL(&NSString::from_str(&html), failing_url.as_deref()) }
 }
 
 fn escape_html(text: &str) -> String {
