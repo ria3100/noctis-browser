@@ -24,7 +24,7 @@ use objc2_foundation::{
 };
 use objc2_web_kit::{WKOpenPanelParameters, WKSecurityOrigin};
 
-use crate::WindowController;
+use crate::window::WindowController;
 
 const ALERT_TITLE: &str = "このページからのメッセージ";
 const OK: &str = "OK";

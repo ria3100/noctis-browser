@@ -55,7 +55,7 @@ define_class!(
             if let Some(app) = self
                 .window()
                 .and_then(|w| w.parentWindow())
-                .and_then(|w| crate::controller_for_window(&w))
+                .and_then(|w| crate::window::controller_for_window(&w))
             {
                 app.suggestion_clicked(self.ivars().index);
             }
@@ -102,7 +102,7 @@ impl SuggestionRow {
             ("clock", "履歴")
         };
         let icon = NSImageView::imageViewWithImage(
-            &crate::symbol_image(symbol, description).expect("SF Symbol exists"),
+            &crate::ui::symbol_image(symbol, description).expect("SF Symbol exists"),
             mtm,
         );
         icon.setContentTintColor(Some(&NSColor::secondaryLabelColor()));

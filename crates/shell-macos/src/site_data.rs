@@ -15,7 +15,7 @@ use objc2_web_kit::{
     WKWebsiteDataTypeMemoryCache, WKWebsiteDataTypeOfflineWebApplicationCache,
 };
 
-use crate::WindowController;
+use crate::window::WindowController;
 
 /// 消すデータ
 #[derive(Clone, Copy)]
@@ -78,7 +78,7 @@ impl WindowController {
                 return;
             }
             let mtm = this.mtm();
-            let store = unsafe { crate::shared_configuration(mtm).websiteDataStore() };
+            let store = unsafe { crate::webkit::shared_configuration(mtm).websiteDataStore() };
             let window = window.clone();
             let done = RcBlock::new(move || {
                 let alert = NSAlert::new(mtm);

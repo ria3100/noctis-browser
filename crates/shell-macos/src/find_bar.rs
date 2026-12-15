@@ -78,7 +78,7 @@ pub fn make(
     let button = |symbol: &str, label: &str, action| {
         let button = unsafe {
             NSButton::buttonWithImage_target_action(
-                &crate::symbol_image(symbol, label).expect("SF Symbol exists"),
+                &crate::ui::symbol_image(symbol, label).expect("SF Symbol exists"),
                 Some(target),
                 Some(action),
                 mtm,

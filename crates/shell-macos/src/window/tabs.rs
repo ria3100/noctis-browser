@@ -1,0 +1,348 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! タブの追加・切り替え・閉じる・開き直す。
+
+use objc2::rc::Retained;
+use objc2::runtime::ProtocolObject;
+use objc2::{DefinedClass, MainThreadOnly};
+use objc2_app_kit::NSAutoresizingMaskOptions;
+use objc2_foundation::{
+    NSData, NSError, NSKeyValueObservingOptions, NSObjectNSKeyValueObserverRegistration, NSString,
+};
+use objc2_web_kit::{WKWebView, WKWebViewConfiguration};
+use url::Url;
+
+use crate::webkit::{load, set_obscured_top_inset, show_error_page};
+use crate::window::{OBSERVED_KEYS, Tab, TabId, WindowController};
+use crate::{notifications, session};
+
+/// ⌘⇧T で開き直せる閉じたタブの数
+pub(crate) const MAX_CLOSED_TABS: usize = 20;
+
+/// タブを保存できる形にする。何も開いていないタブは None
+pub(crate) fn snapshot_tab(tab: &Tab) -> Option<session::SavedTab> {
+    if let Some(pending) = &tab.pending {
+        return Some(session::SavedTab {
+            url: pending.url.clone(),
+            title: pending.title.clone(),
+            state: pending.state.clone(),
+        });
+    }
+    let url = unsafe { tab.web_view.URL() }
+        .and_then(|u| u.absoluteString())
+        .map(|u| u.to_string())
+        .unwrap_or_default();
+    if url.is_empty() || url == "about:blank" {
+        return None;
+    }
+    Some(session::SavedTab {
+        url,
+        title: unsafe { tab.web_view.title() }
+            .map(|t| t.to_string())
+            .unwrap_or_default(),
+        state: unsafe { tab.web_view.interactionState() }.and_then(|s| s.downcast::<NSData>().ok()),
+    })
+}
+
+impl WindowController {
+    /// ターミナルで ⌘ クリックしたリンクなどを新しいタブで開く
+    pub(crate) fn open_in_new_tab(&self, text: &str) {
+        let Some(url) = noctis_core::resolve_location(text) else {
+            return;
+        };
+        if let Some(configuration) = self.ivars().configuration.get().cloned() {
+            self.add_tab(&configuration, Some(&url));
+        }
+    }
+
+    /// 何も読み込まない新しいタブを前面に開く。
+    pub(crate) fn open_blank_tab(&self) {
+        if let Some(configuration) = self.ivars().configuration.get().cloned() {
+            self.add_tab(&configuration, None);
+        }
+    }
+
+    /// タブを追加して前面に出す。`url` が `None` なら何も読み込まない（ページ側から開かれたタブや新規タブ）。
+    pub(crate) fn add_tab(
+        &self,
+        configuration: &WKWebViewConfiguration,
+        url: Option<&Url>,
+    ) -> Retained<WKWebView> {
+        self.insert_tab(configuration, url, None, true).1
+    }
+
+    /// 表示中のタブのすぐ後ろに空のタブを追加する（リンクから開くタブ）
+    pub(crate) fn insert_tab_after_active(
+        &self,
+        configuration: &WKWebViewConfiguration,
+        activate: bool,
+    ) -> Retained<WKWebView> {
+        let active_index = self.ivars().active_tab.get().and_then(|active| {
+            self.ivars()
+                .tabs
+                .borrow()
+                .iter()
+                .position(|t| t.id == active)
+        });
+        let (id, web_view) = self.insert_tab(configuration, None, None, false);
+        if let Some(index) = active_index {
+            let mut tabs = self.ivars().tabs.borrow_mut();
+            if let Some(tab) = tabs.pop() {
+                let index = (index + 1).min(tabs.len());
+                tabs.insert(index, tab);
+            }
+        }
+        if activate {
+            self.activate_tab(id);
+        } else {
+            self.refresh_tab_list();
+            self.save_session();
+        }
+        web_view
+    }
+
+    /// タブを末尾に追加する。`pending` があれば、初めて表示するときにそのページを読み込む。
+    pub(crate) fn insert_tab(
+        &self,
+        configuration: &WKWebViewConfiguration,
+        url: Option<&Url>,
+        pending: Option<session::SavedTab>,
+        activate: bool,
+    ) -> (TabId, Retained<WKWebView>) {
+        let mtm = self.mtm();
+        let container = self.ivars().container.get().expect("window is open");
+        let web_view = unsafe {
+            WKWebView::initWithFrame_configuration(
+                WKWebView::alloc(mtm),
+                container.bounds(),
+                configuration,
+            )
+        };
+        web_view.setAutoresizingMask(
+            NSAutoresizingMaskOptions::ViewWidthSizable
+                | NSAutoresizingMaskOptions::ViewHeightSizable,
+        );
+        unsafe {
+            web_view.setNavigationDelegate(Some(ProtocolObject::from_ref(self)));
+            web_view.setUIDelegate(Some(ProtocolObject::from_ref(self)));
+            // 2 本指スワイプで戻る / 進む、ピンチで拡大
+            web_view.setAllowsBackForwardNavigationGestures(true);
+            web_view.setAllowsMagnification(true);
+            // Safari の「開発」メニューや showWebInspector から検査できるようにする
+            web_view.setInspectable(true);
+            notifications::install(&web_view);
+            for key in OBSERVED_KEYS {
+                web_view.addObserver_forKeyPath_options_context(
+                    self,
+                    &NSString::from_str(key),
+                    NSKeyValueObservingOptions::New,
+                    std::ptr::null_mut(),
+                );
+            }
+        }
+        web_view.setHidden(true);
+        container.addSubview(&web_view);
+        if let Some(window) = self.ivars().window.get()
+            && let Some(root) = window.contentView()
+        {
+            let top = (root.bounds().size.height - window.contentLayoutRect().size.height).max(0.0);
+            set_obscured_top_inset(&web_view, top);
+        }
+
+        let id = self.ivars().next_tab_id.get() + 1;
+        self.ivars().next_tab_id.set(id);
+        self.ivars().tabs.borrow_mut().push(Tab {
+            id,
+            web_view: web_view.clone(),
+            favicon: None,
+            pending,
+        });
+        if let Some(url) = url {
+            load(&web_view, url);
+        }
+        if activate {
+            self.activate_tab(id);
+        } else {
+            self.refresh_tab_list();
+        }
+        (id, web_view)
+    }
+
+    pub(crate) fn close_tab_by_id(&self, id: TabId) {
+        let (index, tab) = {
+            let mut tabs = self.ivars().tabs.borrow_mut();
+            let Some(index) = tabs.iter().position(|t| t.id == id) else {
+                return;
+            };
+            (index, tabs.remove(index))
+        };
+        if let Some(saved) = snapshot_tab(&tab) {
+            let mut closed = self.ivars().closed_tabs.borrow_mut();
+            closed.push((index, saved));
+            // 古いものから捨てる
+            if closed.len() > MAX_CLOSED_TABS {
+                closed.remove(0);
+            }
+        }
+        self.detach_web_view(&tab.web_view);
+
+        if self.ivars().active_tab.get() == Some(id) {
+            self.ivars().active_tab.set(None);
+            let next = {
+                let tabs = self.ivars().tabs.borrow();
+                tabs.get(index)
+                    .or_else(|| tabs.get(index.wrapping_sub(1)))
+                    .map(|t| t.id)
+            };
+            if let Some(next) = next {
+                self.activate_tab(next);
+            }
+        }
+        self.refresh_tab_list();
+        self.save_session();
+
+        // 最後のタブを閉じたらウィンドウを閉じる（アプリも終了する）
+        if self.ivars().tabs.borrow().is_empty()
+            && let Some(window) = self.ivars().window.get()
+        {
+            window.performClose(None);
+        }
+    }
+
+    pub(crate) fn activate_tab(&self, id: TabId) {
+        // 検索はタブごとなので、切り替えたら閉じる
+        if let Some(find_bar) = self.ivars().find_bar.get() {
+            find_bar.view.setHidden(true);
+        }
+        self.hide_suggestions();
+        // 復元したまま読み込んでいないタブなら、ここで読み込む
+        let pending = self
+            .ivars()
+            .tabs
+            .borrow_mut()
+            .iter_mut()
+            .find(|t| t.id == id)
+            .and_then(|t| t.pending.take().map(|p| (t.web_view.clone(), p)));
+        if let Some((web_view, pending)) = pending {
+            match &pending.state {
+                Some(state) => unsafe { web_view.setInteractionState(Some(state)) },
+                None => {
+                    if let Ok(url) = Url::parse(&pending.url) {
+                        load(&web_view, &url);
+                    }
+                }
+            }
+        }
+        let mut active = None;
+        for tab in self.ivars().tabs.borrow().iter() {
+            let is_active = tab.id == id;
+            tab.web_view.setHidden(!is_active);
+            if is_active {
+                active = Some(tab.web_view.clone());
+            }
+        }
+        let Some(web_view) = active else { return };
+        self.ivars().active_tab.set(Some(id));
+        if let Some(window) = self.ivars().window.get() {
+            window.makeFirstResponder(Some(&web_view));
+        }
+        self.refresh_tab_list();
+        // タブを切り替えたら、入力中でもアドレスバーをそのタブの URL にする
+        self.refresh_active_tab_info(true);
+        self.save_session();
+    }
+
+    pub(crate) fn activate_tab_at(&self, index: isize) {
+        let id = usize::try_from(index)
+            .ok()
+            .and_then(|i| self.ivars().tabs.borrow().get(i).map(|t| t.id));
+        if let Some(id) = id {
+            self.activate_tab(id);
+        }
+    }
+
+    pub(crate) fn activate_relative_tab(&self, offset: isize) {
+        let (current, count) = {
+            let tabs = self.ivars().tabs.borrow();
+            let current = self
+                .ivars()
+                .active_tab
+                .get()
+                .and_then(|id| tabs.iter().position(|t| t.id == id));
+            (current, tabs.len() as isize)
+        };
+        if let Some(current) = current
+            && count > 0
+        {
+            self.activate_tab_at((current as isize + offset).rem_euclid(count));
+        }
+    }
+
+    pub(crate) fn tab_of(&self, web_view: &WKWebView) -> Option<TabId> {
+        self.ivars()
+            .tabs
+            .borrow()
+            .iter()
+            .find(|t| std::ptr::eq(&*t.web_view, web_view))
+            .map(|t| t.id)
+    }
+
+    pub(crate) fn active_web_view(&self) -> Option<Retained<WKWebView>> {
+        let active = self.ivars().active_tab.get()?;
+        self.ivars()
+            .tabs
+            .borrow()
+            .iter()
+            .find(|t| t.id == active)
+            .map(|t| t.web_view.clone())
+    }
+
+    /// 表示中のタブの URL とタイトルをアドレスバーとウィンドウタイトルに反映する。
+    /// `force` が false のときは、入力中のアドレスバーを上書きしない。
+    pub(crate) fn refresh_active_tab_info(&self, force: bool) {
+        let Some(web_view) = self.active_web_view() else {
+            return;
+        };
+        let title = unsafe { web_view.title() }
+            .map(|t| t.to_string())
+            .filter(|t| !t.is_empty());
+        if let Some(window) = self.ivars().window.get() {
+            window.setTitle(&NSString::from_str(title.as_deref().unwrap_or("noctis")));
+        }
+        if let Some(address_bar) = self.ivars().address_bar.get()
+            && (force || address_bar.currentEditor().is_none())
+        {
+            let url = unsafe { web_view.URL() }
+                .and_then(|u| u.absoluteString())
+                .map(|s| s.to_string())
+                .filter(|s| s != "about:blank")
+                .unwrap_or_default();
+            address_bar.setStringValue(&NSString::from_str(&url));
+        }
+        self.refresh_bookmark_button();
+        self.refresh_security_button();
+    }
+
+    pub(crate) fn show_error_page(&self, web_view: &WKWebView, error: &NSError) {
+        if let Some(navigation) = show_error_page(web_view, error) {
+            let mut pages = self.ivars().error_pages.borrow_mut();
+            // 読み込みが終わらなかったものが溜まらないようにする
+            if pages.len() >= 16 {
+                pages.remove(0);
+            }
+            pages.push(navigation);
+        }
+    }
+
+    /// 表示中のページの URL とタイトル（何も開いていなければ None）
+    pub(crate) fn current_page(&self) -> Option<(String, String)> {
+        let web_view = self.active_web_view()?;
+        let url = unsafe { web_view.URL() }?.absoluteString()?.to_string();
+        let title = unsafe { web_view.title() }
+            .map(|t| t.to_string())
+            .unwrap_or_default();
+        Some((url, title))
+    }
+}

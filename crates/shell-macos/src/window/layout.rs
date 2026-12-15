@@ -1,0 +1,262 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! ウィンドウの中の配置と、サイドバー・下部ターミナルの開閉。
+
+use std::ffi::c_void;
+use std::ptr::NonNull;
+
+use block2::RcBlock;
+use objc2::Message;
+use objc2::rc::Retained;
+use objc2::{DefinedClass, MainThreadOnly};
+use objc2_app_kit::NSAnimationContext;
+use objc2_foundation::{NSPoint, NSRect, NSSize, NSString, NSUserDefaults};
+
+use crate::webkit::set_obscured_top_inset;
+use crate::window::WindowController;
+use crate::window::sidebar::{SIDEBAR_COMPACT_WIDTH, SIDEBAR_WIDTH};
+use crate::{find_bar, terminal};
+
+pub(crate) const TERMINAL_DEFAULT_HEIGHT: f64 = 280.0;
+
+pub(crate) const TERMINAL_MIN_HEIGHT: f64 = 80.0;
+
+pub(crate) const TERMINAL_ANIMATION_DURATION: f64 = 0.25;
+
+/// ターミナルを広げても、ページの表示に最低限残す高さ
+pub(crate) const TERMINAL_MIN_PAGE_HEIGHT: f64 = 120.0;
+
+/// サイドバーの切り替えアニメーションの長さ（秒）
+pub(crate) const SIDEBAR_ANIMATION_DURATION: f64 = 0.25;
+
+/// 下部ターミナルの高さ（NSUserDefaults のキー）
+pub(crate) const DEFAULTS_TERMINAL_HEIGHT: &str = "TerminalHeight";
+
+impl WindowController {
+    /// サイドバーとページの領域を、ツールバーの高さとサイドバーの表示状態に合わせて配置する。
+    pub(crate) fn layout_content(&self) {
+        let ivars = self.ivars();
+        let Some(window) = ivars.window.get() else {
+            return;
+        };
+        let Some(root) = window.contentView() else {
+            return;
+        };
+        let bounds = root.bounds();
+        // ツールバーに隠れる上端の高さ
+        let top = (bounds.size.height - window.contentLayoutRect().size.height).max(0.0);
+        if let Some(backdrop) = ivars.toolbar_backdrop.get() {
+            backdrop.setFrame(NSRect::new(
+                NSPoint::new(0.0, bounds.size.height - top),
+                NSSize::new(bounds.size.width, top),
+            ));
+        }
+        let hidden = ivars.sidebar_hidden.get();
+        let full_width = if ivars.sidebar_compact.get() {
+            SIDEBAR_COMPACT_WIDTH
+        } else {
+            SIDEBAR_WIDTH
+        };
+        let sidebar_width = if hidden { 0.0 } else { full_width };
+        if let Some(sidebar) = ivars.sidebar.get() {
+            // 隠すときは左へずらしてウィンドウの外に出す（アニメーションで滑らせるため）
+            sidebar.setFrame(NSRect::new(
+                NSPoint::new(if hidden { -full_width } else { 0.0 }, 0.0),
+                NSSize::new(full_width, bounds.size.height - top),
+            ));
+            sidebar.layoutSubtreeIfNeeded();
+        }
+        // 開いているときの高さ。閉じているときは枠の高さを 0 にする（開閉はこの高さのアニメーション）
+        let full_terminal_height =
+            self.clamped_terminal_height(ivars.terminal_height.get(), bounds.size.height - top);
+        let terminal_height = if ivars.terminal_visible.get() {
+            full_terminal_height
+        } else {
+            0.0
+        };
+        if let Some(panel) = ivars.terminal_panel.get() {
+            panel.setFrame(NSRect::new(
+                NSPoint::new(sidebar_width, 0.0),
+                NSSize::new(bounds.size.width - sidebar_width, terminal_height),
+            ));
+        }
+        if let Some(view) = ivars.terminal_view.get() {
+            // ターミナルは常に開いたときの大きさで、枠の上端に付ける（上端の 1pt は境界線）
+            view.setFrame(NSRect::new(
+                NSPoint::new(0.0, terminal_height - full_terminal_height),
+                NSSize::new(
+                    bounds.size.width - sidebar_width,
+                    full_terminal_height - 1.0,
+                ),
+            ));
+        }
+        if let Some(container) = ivars.container.get() {
+            container.setFrame(NSRect::new(
+                NSPoint::new(sidebar_width, terminal_height),
+                NSSize::new(
+                    bounds.size.width - sidebar_width,
+                    bounds.size.height - terminal_height,
+                ),
+            ));
+        }
+        if let Some(find_bar) = ivars.find_bar.get() {
+            // ページの右上（ツールバーの下）に浮かべる
+            find_bar.view.setFrame(NSRect::new(
+                NSPoint::new(
+                    bounds.size.width - find_bar::WIDTH - find_bar::MARGIN,
+                    bounds.size.height - top - find_bar::HEIGHT - find_bar::MARGIN,
+                ),
+                NSSize::new(find_bar::WIDTH, find_bar::HEIGHT),
+            ));
+        }
+        for tab in ivars.tabs.borrow().iter() {
+            set_obscured_top_inset(&tab.web_view, top);
+        }
+    }
+
+    /// ターミナルの高さを、最小の高さとページに残す高さの間に収める（`available` はツールバーの下の高さ）
+    pub(crate) fn clamped_terminal_height(&self, height: f64, available: f64) -> f64 {
+        height
+            .min(available - TERMINAL_MIN_PAGE_HEIGHT)
+            .max(TERMINAL_MIN_HEIGHT)
+    }
+
+    /// 下部ターミナルを開く（初めてなら作り、シェルが終了していれば起動し直す）。
+    pub(crate) fn show_terminal(&self) {
+        let ivars = self.ivars();
+        let Some(window) = ivars.window.get() else {
+            return;
+        };
+        let Some(root) = window.contentView() else {
+            return;
+        };
+        if ivars.terminal_panel.get().is_none() {
+            let (panel, view) = terminal::make_panel(
+                self.mtm(),
+                NSRect::new(
+                    NSPoint::new(0.0, 0.0),
+                    NSSize::new(root.bounds().size.width, ivars.terminal_height.get()),
+                ),
+            );
+            // サイドバーより奥（サイドバーを出し入れするアニメーションで上に重ならないように）
+            if let Some(sidebar) = ivars.sidebar.get() {
+                root.addSubview_positioned_relativeTo(
+                    &panel,
+                    objc2_app_kit::NSWindowOrderingMode::Below,
+                    Some(sidebar),
+                );
+            } else {
+                root.addSubview(&panel);
+            }
+            let _ = ivars.terminal_panel.set(panel);
+            let _ = ivars.terminal_view.set(view);
+            // 閉じた状態（高さ 0）から開くアニメーションを始める
+            self.layout_content();
+        }
+        ivars.terminal_visible.set(true);
+        if let Some(panel) = ivars.terminal_panel.get() {
+            panel.setHidden(false);
+        }
+        // シェルの起動（libghostty の描画の準備）はアニメーションの前に済ませる。
+        // アニメーション中に作ると、初回に描画されないため
+        let started = ivars
+            .terminal_view
+            .get()
+            .is_some_and(|view| view.ensure_surface());
+        self.animate_terminal();
+        if started && let Some(view) = ivars.terminal_view.get() {
+            window.makeFirstResponder(Some(view));
+        }
+    }
+
+    /// 下部ターミナルを閉じる（シェルは動かしたままにし、次に開いたときに続きから使える）。
+    pub(crate) fn hide_terminal(&self) {
+        let ivars = self.ivars();
+        ivars.terminal_visible.set(false);
+        self.animate_terminal();
+        let Some(window) = ivars.window.get() else {
+            return;
+        };
+        // ターミナルに入力中だったら、表示中のページに戻す
+        let focused_terminal = match (window.firstResponder(), ivars.terminal_view.get()) {
+            (Some(responder), Some(view)) => std::ptr::eq(
+                Retained::as_ptr(&responder).cast::<c_void>(),
+                Retained::as_ptr(view).cast::<c_void>(),
+            ),
+            _ => false,
+        };
+        if focused_terminal {
+            match self.active_web_view() {
+                Some(web_view) => window.makeFirstResponder(Some(&web_view)),
+                None => window.makeFirstResponder(None),
+            };
+        }
+    }
+
+    /// ターミナルの開閉をアニメーションで反映する。閉じ終わったら枠を隠す（描画を止める）
+    pub(crate) fn animate_terminal(&self) {
+        let this = self.retain();
+        let changes = RcBlock::new(move |context: NonNull<NSAnimationContext>| {
+            // SAFETY: AppKit がアニメーション中だけ有効なコンテキストを渡す。
+            let context = unsafe { context.as_ref() };
+            context.setDuration(TERMINAL_ANIMATION_DURATION);
+            context.setAllowsImplicitAnimation(true);
+            this.layout_content();
+        });
+        let this = self.retain();
+        let completion = RcBlock::new(move || {
+            let app = &this;
+            let ivars = app.ivars();
+            // 閉じている途中で開き直していなければ隠す
+            if !ivars.terminal_visible.get()
+                && let Some(panel) = ivars.terminal_panel.get()
+            {
+                panel.setHidden(true);
+            }
+        });
+        NSAnimationContext::runAnimationGroup_completionHandler(&changes, Some(&completion));
+    }
+
+    /// 境界線のドラッグで高さを変える（`bottom_to_top` はウィンドウの下端から境界線までの高さ）。
+    /// `save` が true なら（ドラッグの終わり）高さを保存する
+    pub(crate) fn set_terminal_height(&self, bottom_to_top: f64, save: bool) {
+        let ivars = self.ivars();
+        let Some(window) = ivars.window.get() else {
+            return;
+        };
+        let Some(root) = window.contentView() else {
+            return;
+        };
+        let bounds = root.bounds();
+        let top = (bounds.size.height - window.contentLayoutRect().size.height).max(0.0);
+        let height = self.clamped_terminal_height(bottom_to_top, bounds.size.height - top);
+        ivars.terminal_height.set(height);
+        self.layout_content();
+        if save {
+            NSUserDefaults::standardUserDefaults()
+                .setDouble_forKey(height, &NSString::from_str(DEFAULTS_TERMINAL_HEIGHT));
+        }
+    }
+
+    /// シェルが終了した（ターミナルを閉じる。次に開くと新しいシェルを起動する）
+    pub(crate) fn terminal_closed(&self) {
+        if self.ivars().terminal_visible.get() {
+            self.hide_terminal();
+        }
+    }
+
+    /// サイドバーの幅・位置と文字の表示を、アニメーションで切り替える。
+    pub(crate) fn animate_sidebar(&self) {
+        let this = self.retain();
+        let changes = RcBlock::new(move |context: NonNull<NSAnimationContext>| {
+            // SAFETY: AppKit がアニメーション中だけ有効なコンテキストを渡す。
+            let context = unsafe { context.as_ref() };
+            context.setDuration(SIDEBAR_ANIMATION_DURATION);
+            context.setAllowsImplicitAnimation(true);
+            this.refresh_tab_list();
+        });
+        NSAnimationContext::runAnimationGroup(&changes);
+    }
+}

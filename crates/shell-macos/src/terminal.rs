@@ -154,7 +154,7 @@ unsafe extern "C" fn action(
             let bytes = unsafe { std::slice::from_raw_parts(open.url.cast::<u8>(), open.len) };
             let url = String::from_utf8_lossy(bytes).into_owned();
             on_main(move || {
-                if let Some(delegate) = crate::front_controller() {
+                if let Some(delegate) = crate::window::front_controller() {
                     delegate.open_in_new_tab(&url);
                 }
             });
@@ -333,7 +333,7 @@ unsafe extern "C" fn close_surface(userdata: *mut c_void, _process_alive: bool) 
     };
     let view = view.retain();
     later_on_main(view.mtm(), move || {
-        let delegate = crate::controller_for_view(&view);
+        let delegate = crate::window::controller_for_view(&view);
         view.destroy_surface();
         if let Some(delegate) = delegate {
             delegate.terminal_closed();
@@ -1032,7 +1032,7 @@ define_class!(
                 return;
             };
             let point = root.convertPoint_fromView(event.locationInWindow(), None);
-            if let Some(delegate) = crate::controller_for_view(self) {
+            if let Some(delegate) = crate::window::controller_for_view(self) {
                 delegate.set_terminal_height(point.y, false);
             }
         }
@@ -1043,7 +1043,7 @@ define_class!(
                 return;
             };
             let point = root.convertPoint_fromView(event.locationInWindow(), None);
-            if let Some(delegate) = crate::controller_for_view(self) {
+            if let Some(delegate) = crate::window::controller_for_view(self) {
                 delegate.set_terminal_height(point.y, true);
             }
         }

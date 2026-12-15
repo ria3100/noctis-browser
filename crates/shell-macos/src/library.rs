@@ -137,7 +137,7 @@ fn bookmarks_changed() {
     if let Some(window) = BOOKMARKS_WINDOW.with(|cell| cell.get().cloned()) {
         window.reload();
     }
-    for app in crate::all_controllers() {
+    for app in crate::window::all_controllers() {
         app.refresh_bookmark_button();
     }
 }
@@ -503,7 +503,7 @@ impl LibraryWindow {
         if urls.is_empty() {
             return;
         }
-        if let Some(app) = crate::front_controller() {
+        if let Some(app) = crate::window::front_controller() {
             for url in urls {
                 app.open_in_new_tab(&url);
             }

@@ -368,7 +368,7 @@ impl DownloadManager {
         row.button.setHidden(button_symbol.is_empty());
         if !button_symbol.is_empty() {
             row.button
-                .setImage(crate::symbol_image(button_symbol, button_label).as_deref());
+                .setImage(crate::ui::symbol_image(button_symbol, button_label).as_deref());
             row.button
                 .setToolTip(Some(&NSString::from_str(button_label)));
         }
@@ -508,8 +508,8 @@ impl DownloadManager {
             attach_row(&list, &item.row, index as isize);
         }
 
-        let document: Retained<crate::FlippedView> =
-            unsafe { msg_send![crate::FlippedView::alloc(mtm), init] };
+        let document: Retained<crate::ui::FlippedView> =
+            unsafe { msg_send![crate::ui::FlippedView::alloc(mtm), init] };
         document.setTranslatesAutoresizingMaskIntoConstraints(false);
         document.addSubview(&list);
         let scroll = NSScrollView::new(mtm);

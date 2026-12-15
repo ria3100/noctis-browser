@@ -427,7 +427,7 @@ fn notification_clicked(id: u64) {
     let Some(page) = SHOWN.with(|shown| shown.borrow().get(&id).map(|s| s.page)) else {
         return;
     };
-    for controller in crate::all_controllers() {
+    for controller in crate::window::all_controllers() {
         let tab = controller
             .ivars()
             .tabs

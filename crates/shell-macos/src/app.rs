@@ -1,0 +1,180 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! アプリ全体の処理（起動・終了・ウィンドウを開く・タブの保存）。
+
+use std::cell::{Cell, OnceCell};
+
+use objc2::rc::Retained;
+use objc2::runtime::{AnyObject, Sel};
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
+use objc2_app_kit::{
+    NSApplication, NSApplicationDelegate, NSApplicationTerminateReply, NSMenu, NSMenuDelegate,
+};
+use objc2_foundation::{NSNotification, NSObject, NSObjectProtocol};
+use url::Url;
+
+use crate::session;
+use crate::window::{WindowController, all_controllers, front_controller, register};
+
+define_class!(
+    /// アプリ全体の処理（起動・終了・タブの保存・「ブックマーク」メニュー）。
+    /// ウィンドウごとの処理は WindowController が受け持つ。
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "NoctisAppController"]
+    pub(crate) struct AppController;
+
+    unsafe impl NSObjectProtocol for AppController {}
+
+    unsafe impl NSApplicationDelegate for AppController {
+        /// 前回のウィンドウとタブを復元する。引数の URL は最後のウィンドウに新しいタブで開く
+        #[unsafe(method(applicationDidFinishLaunching:))]
+        fn did_finish_launching(&self, _notification: &NSNotification) {
+            let mtm = self.mtm();
+            let url = location_argument().and_then(|arg| noctis_core::resolve_location(&arg));
+            let saved = session::load();
+            if saved.is_empty() {
+                open_browser_window(mtm, None, url, false);
+                return;
+            }
+            let last = saved.len() - 1;
+            for (index, window) in saved.into_iter().enumerate() {
+                let url = if index == last { url.clone() } else { None };
+                open_browser_window(mtm, Some(window), url, false);
+            }
+        }
+
+        /// 終了する前（ウィンドウが閉じられる前）に、全ウィンドウのタブを保存する
+        #[unsafe(method(applicationShouldTerminate:))]
+        fn should_terminate(&self, _app: &NSApplication) -> NSApplicationTerminateReply {
+            save_all_sessions();
+            TERMINATING.with(|t| t.set(true));
+            NSApplicationTerminateReply::TerminateNow
+        }
+
+        #[unsafe(method(applicationShouldTerminateAfterLastWindowClosed:))]
+        fn should_terminate_after_last_window_closed(&self, _app: &NSApplication) -> bool {
+            true
+        }
+
+        /// Dock のアイコンを押したとき、ブラウザのウィンドウがなければ開く
+        #[unsafe(method(applicationShouldHandleReopen:hasVisibleWindows:))]
+        fn should_handle_reopen(&self, _app: &NSApplication, _visible: bool) -> bool {
+            if all_controllers().is_empty() {
+                open_browser_window(self.mtm(), None, None, false);
+            }
+            true
+        }
+    }
+
+    unsafe impl NSMenuDelegate for AppController {
+        /// 「ブックマーク」メニューを開く前に、ブックマークを並べ直す
+        #[unsafe(method(menuWillOpen:))]
+        fn menu_will_open(&self, menu: &NSMenu) {
+            if let Some(controller) = front_controller() {
+                controller.rebuild_bookmarks_menu(menu);
+            }
+        }
+    }
+
+    impl AppController {
+        #[unsafe(method(newWindow:))]
+        fn new_window(&self, _sender: Option<&AnyObject>) {
+            open_browser_window(self.mtm(), None, None, false);
+        }
+
+        #[unsafe(method(newPrivateWindow:))]
+        fn new_private_window(&self, _sender: Option<&AnyObject>) {
+            open_browser_window(self.mtm(), None, None, true);
+        }
+
+        /// 履歴や設定のウィンドウが手前にあるときも、メニューの操作（⌘T など）を
+        /// 手前のブラウザのウィンドウで行う（応答の連鎖の最後にあるこのオブジェクトから回す）
+        #[unsafe(method(respondsToSelector:))]
+        fn responds_to_selector(&self, selector: Sel) -> bool {
+            let responds: bool = unsafe { msg_send![super(self), respondsToSelector: selector] };
+            responds
+                || (is_menu_action(selector)
+                    && front_controller().is_some_and(|c| c.respondsToSelector(selector)))
+        }
+
+        #[unsafe(method(forwardingTargetForSelector:))]
+        fn forwarding_target_for_selector(&self, selector: Sel) -> *mut AnyObject {
+            match front_controller() {
+                Some(controller) if is_menu_action(selector) => {
+                    // 一覧（CONTROLLERS）が持っているので、返したあとも解放されない
+                    Retained::as_ptr(&controller) as *mut AnyObject
+                }
+                _ => std::ptr::null_mut(),
+            }
+        }
+    }
+);
+
+impl AppController {
+    pub(crate) fn new(mtm: MainThreadMarker) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(());
+        unsafe { msg_send![super(this), init] }
+    }
+}
+
+/// メニューの操作（`newTab:` のように引数 1 つで、delegate のメソッドではないもの）か
+pub(crate) fn is_menu_action(selector: Sel) -> bool {
+    let name = selector.name().to_string_lossy();
+    name.matches(':').count() == 1
+        && name.ends_with(':')
+        && !name.starts_with("application")
+        && !name.starts_with("menu")
+}
+
+/// 新しいブラウザのウィンドウを開く。`saved` があればそのタブを復元し、`url` があれば新しいタブで開く。
+/// どちらもなければホームを開く
+/// `private` ならプライベートウィンドウ（Cookie などを保存せず、履歴にもタブの保存にも残さない）
+pub(crate) fn open_browser_window(
+    mtm: MainThreadMarker,
+    saved: Option<session::SavedWindow>,
+    url: Option<Url>,
+    private: bool,
+) -> Retained<WindowController> {
+    let controller = WindowController::new(mtm);
+    controller.ivars().private.set(private);
+    register(&controller);
+    controller.open_window(saved, url);
+    controller
+}
+
+/// 全ウィンドウのタブを保存する（次に起動したときに復元する）。終了中は保存し直さない
+pub(crate) fn save_all_sessions() {
+    if TERMINATING.with(Cell::get) {
+        return;
+    }
+    let windows: Vec<session::SavedWindow> = all_controllers()
+        .iter()
+        .filter_map(|c| c.saved_window())
+        .collect();
+    session::save(&windows);
+}
+
+/// 起動時の引数で渡された URL。`-キー 値` の組（NSUserDefaults の設定の上書き）は飛ばす
+pub(crate) fn location_argument() -> Option<String> {
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        if arg.starts_with('-') {
+            args.next();
+            continue;
+        }
+        return Some(arg);
+    }
+    None
+}
+
+thread_local! {
+    pub(crate) static APP_CONTROLLER: OnceCell<Retained<AppController>> = const { OnceCell::new() };
+}
+
+thread_local! {
+    /// 終了中（終了時に閉じられるウィンドウで、保存したタブを消さないため）
+    pub(crate) static TERMINATING: Cell<bool> = const { Cell::new(false) };
+}

@@ -1,0 +1,158 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! ページ内検索。
+
+use std::ptr::NonNull;
+
+use block2::RcBlock;
+use objc2::Message;
+use objc2::runtime::AnyObject;
+use objc2::{DefinedClass, MainThreadOnly};
+use objc2_foundation::{NSError, NSNumber, NSString};
+use objc2_web_kit::{WKFindConfiguration, WKFindResult};
+
+use crate::find_bar;
+use crate::window::WindowController;
+
+impl WindowController {
+    /// 表示中のタブで、検索バーの文字の次（`backwards` なら前）の一致を選ぶ。
+    /// `restart` が true（文字が変わった）ならページの先頭から探し、一致の数を数え直す
+    pub(crate) fn find(&self, backwards: bool, restart: bool) {
+        let ivars = self.ivars();
+        let (Some(find_bar), Some(web_view)) = (ivars.find_bar.get(), self.active_web_view())
+        else {
+            return;
+        };
+        if find_bar.view.isHidden() {
+            return;
+        }
+        let query = find_bar.field.stringValue();
+        if query.length() == 0 {
+            ivars.find_index.set(0);
+            ivars.find_count.set(0);
+            find_bar.count.setStringValue(&NSString::from_str(""));
+            return;
+        }
+        let this = self.retain();
+        let search = RcBlock::new(move |_result: *mut AnyObject, _error: *mut NSError| {
+            let app = this.clone();
+            let Some(web_view) = app.active_web_view() else {
+                return;
+            };
+            let configuration = unsafe { WKFindConfiguration::new(app.mtm()) };
+            unsafe {
+                configuration.setBackwards(backwards);
+                configuration.setWraps(true);
+                configuration.setCaseSensitive(false);
+            }
+            let app_for_done = app.clone();
+            let done = RcBlock::new(move |result: NonNull<WKFindResult>| {
+                // SAFETY: WebKit がメインスレッドで有効な結果を渡す。
+                let found = unsafe { result.as_ref().matchFound() };
+                app_for_done.after_find(found, backwards, restart);
+            });
+            let query = app
+                .ivars()
+                .find_bar
+                .get()
+                .map(|f| f.field.stringValue())
+                .unwrap_or_default();
+            unsafe {
+                web_view.findString_withConfiguration_completionHandler(
+                    &query,
+                    Some(&configuration),
+                    &done,
+                )
+            };
+        });
+        if restart {
+            // 選択を外してから探すと、ページの先頭から（1 件目から）見つかる
+            unsafe {
+                web_view.evaluateJavaScript_completionHandler(
+                    &NSString::from_str("window.getSelection().removeAllRanges()"),
+                    Some(&search),
+                )
+            };
+        } else {
+            search.call((std::ptr::null_mut(), std::ptr::null_mut()));
+        }
+    }
+
+    pub(crate) fn after_find(&self, found: bool, backwards: bool, restart: bool) {
+        let ivars = self.ivars();
+        let Some(find_bar) = ivars.find_bar.get() else {
+            return;
+        };
+        if !found {
+            ivars.find_index.set(0);
+            ivars.find_count.set(0);
+            find_bar
+                .count
+                .setStringValue(&NSString::from_str("見つかりません"));
+            return;
+        }
+        if restart {
+            ivars.find_index.set(1);
+            let Some(web_view) = self.active_web_view() else {
+                return;
+            };
+            let script = find_bar::count_script(&find_bar.field.stringValue().to_string());
+            let this = self.retain();
+            let counted = RcBlock::new(move |result: *mut AnyObject, _error: *mut NSError| {
+                // SAFETY: WebKit がメインスレッドで、数値（または nil）を渡して呼ぶ。
+                let count = unsafe { result.as_ref() }
+                    .and_then(|r| r.downcast_ref::<NSNumber>())
+                    .map_or(0, |n| n.integerValue().max(0) as usize);
+                {
+                    let app = &this;
+                    // 数え方の違い（非表示の文字など）で 0 になっても、見つかった 1 件は数える
+                    app.ivars().find_count.set(count.max(1));
+                    app.refresh_find_count();
+                }
+            });
+            unsafe {
+                web_view.evaluateJavaScript_completionHandler(
+                    &NSString::from_str(&script),
+                    Some(&counted),
+                )
+            };
+            return;
+        }
+        let count = ivars.find_count.get().max(1);
+        let index = ivars.find_index.get();
+        let next = if backwards {
+            if index <= 1 { count } else { index - 1 }
+        } else if index >= count {
+            1
+        } else {
+            index + 1
+        };
+        ivars.find_index.set(next);
+        self.refresh_find_count();
+    }
+
+    pub(crate) fn refresh_find_count(&self) {
+        let ivars = self.ivars();
+        if let Some(find_bar) = ivars.find_bar.get() {
+            let text = format!("{} / {}", ivars.find_index.get(), ivars.find_count.get());
+            find_bar.count.setStringValue(&NSString::from_str(&text));
+        }
+    }
+
+    /// 検索バーを閉じる（入力中ならページに戻る）
+    pub(crate) fn close_find_bar(&self) {
+        let ivars = self.ivars();
+        let Some(find_bar) = ivars.find_bar.get() else {
+            return;
+        };
+        if find_bar.view.isHidden() {
+            return;
+        }
+        find_bar.view.setHidden(true);
+        if let (Some(window), Some(web_view)) = (ivars.window.get(), self.active_web_view()) {
+            window.makeFirstResponder(Some(&web_view));
+        }
+    }
+}

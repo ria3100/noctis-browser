@@ -1,0 +1,406 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! 垂直タブのサイドバーとタブの行。
+
+use objc2::rc::Retained;
+use objc2::{ClassType, Message};
+use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
+use objc2_app_kit::{
+    NSAutoresizingMaskOptions, NSBox, NSBoxType, NSButton, NSColor, NSEvent, NSImage,
+    NSImageScaling, NSImageView, NSLayoutAttribute, NSLayoutConstraintOrientation, NSLineBreakMode,
+    NSResponder, NSScrollView, NSStackView, NSTextAlignment, NSTextField, NSTitlePosition,
+    NSUserInterfaceLayoutOrientation, NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial,
+    NSVisualEffectState, NSVisualEffectView,
+};
+use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSSize, NSString};
+
+use crate::ui::{FlippedView, symbol_image};
+use crate::webkit::{is_muted, is_playing_audio, tab_label};
+use crate::window::address_bar::{ADDRESS_BAR_CORNER_RADIUS, ADDRESS_BAR_FILL_ALPHA};
+use crate::window::{WindowController, controller_for_view};
+
+/// 垂直タブのサイドバーの幅
+pub(crate) const SIDEBAR_WIDTH: f64 = 240.0;
+
+/// ファビコンだけを表示するときのサイドバーの幅
+pub(crate) const SIDEBAR_COMPACT_WIDTH: f64 = 52.0;
+
+/// サイドバーの内側の余白
+pub(crate) const SIDEBAR_PADDING: f64 = 8.0;
+
+/// 「新しいタブ」ボタンの左端（タブの行のファビコンと位置をそろえる）
+pub(crate) const NEW_TAB_LEADING: f64 = SIDEBAR_PADDING + 10.0;
+
+/// サイドバーのタブ 1 行の高さ
+pub(crate) const TAB_ROW_HEIGHT: f64 = 32.0;
+
+/// ファビコンの表示サイズ
+pub(crate) const FAVICON_SIZE: f64 = 16.0;
+
+define_class!(
+    /// サイドバーのタブ 1 行。押すとそのタブに切り替え、上下にドラッグすると並べ替える。
+    /// 閉じるボタン以外の場所（ファビコン・タイトル）の操作はこの行で受け取る。
+    #[unsafe(super(NSBox, NSView, NSResponder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "NoctisTabRowView"]
+    pub(crate) struct TabRowView;
+
+    impl TabRowView {
+        #[unsafe(method_id(hitTest:))]
+        fn hit_test(&self, point: NSPoint) -> Option<Retained<NSView>> {
+            let hit: Option<Retained<NSView>> = unsafe { msg_send![super(self), hitTest: point] };
+            match hit {
+                Some(hit) if hit.isKindOfClass(NSButton::class()) => Some(hit),
+                Some(_) => Some(Retained::into_super(Retained::into_super(self.retain()))),
+                None => None,
+            }
+        }
+
+        #[unsafe(method(mouseDown:))]
+        fn mouse_down(&self, event: &NSEvent) {
+            if let Some(app) = controller_for_view(self) {
+                app.begin_tab_drag(self, event);
+            }
+        }
+
+        #[unsafe(method(mouseDragged:))]
+        fn mouse_dragged(&self, event: &NSEvent) {
+            if let Some(app) = controller_for_view(self) {
+                app.continue_tab_drag(event);
+            }
+        }
+
+        #[unsafe(method(mouseUp:))]
+        fn mouse_up(&self, _event: &NSEvent) {
+            if let Some(app) = controller_for_view(self) {
+                app.end_tab_drag();
+            }
+        }
+    }
+);
+
+/// サイドバーのタブ 1 行（背景・ファビコン・タイトル・閉じるボタン）。
+/// 行は tabs と同じ順に並べ、押された行の位置からタブを引く。閉じるボタンは tag にタブの ID を入れる。
+pub(crate) struct TabRow {
+    pub(crate) background: Retained<TabRowView>,
+    pub(crate) icon: Retained<NSImageView>,
+    pub(crate) title: Retained<NSTextField>,
+    /// 音が鳴っている（またはミュートした）タブのスピーカー。押すとミュートを切り替える
+    pub(crate) audio: Retained<NSButton>,
+    pub(crate) close: Retained<NSButton>,
+}
+
+/// ファビコンがないときのアイコン。
+pub(crate) fn default_favicon() -> Retained<NSImage> {
+    symbol_image("globe", "Web ページ").expect("SF Symbol exists")
+}
+
+impl WindowController {
+    /// 垂直タブのサイドバーを作る（上に「新しいタブ」、その下にタブの一覧）。
+    pub(crate) fn make_sidebar(&self) -> (Retained<NSVisualEffectView>, Retained<NSStackView>) {
+        let mtm = self.mtm();
+        // ツールバーと同じぼかしにして、ツールバーとひと続きに見せる
+        let sidebar = NSVisualEffectView::new(mtm);
+        sidebar.setMaterial(NSVisualEffectMaterial::Popover);
+        sidebar.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
+        sidebar.setState(NSVisualEffectState::FollowsWindowActiveState);
+        sidebar.setAutoresizingMask(NSAutoresizingMaskOptions::ViewHeightSizable);
+        // 細くするアニメーションの途中で、はみ出した文字がページの上に描かれないようにする
+        sidebar.setClipsToBounds(true);
+
+        // 「新しいタブ」（＋ のアイコンと文字。アイコンはタブの行のファビコンと同じ位置）
+        let new_tab_icon = unsafe {
+            NSButton::buttonWithImage_target_action(
+                &symbol_image("plus", "新しいタブ").expect("SF Symbol exists"),
+                Some(self),
+                Some(sel!(newTab:)),
+                mtm,
+            )
+        };
+        new_tab_icon.setBordered(false);
+        new_tab_icon.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
+        new_tab_icon.setToolTip(Some(&NSString::from_str("新しいタブ")));
+        new_tab_icon.setTranslatesAutoresizingMaskIntoConstraints(false);
+        sidebar.addSubview(&new_tab_icon);
+        let new_tab = unsafe {
+            NSButton::buttonWithTitle_target_action(
+                &NSString::from_str("新しいタブ"),
+                Some(self),
+                Some(sel!(newTab:)),
+                mtm,
+            )
+        };
+        new_tab.setBordered(false);
+        new_tab.setAlignment(NSTextAlignment::Left);
+        new_tab.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
+        new_tab.setContentCompressionResistancePriority_forOrientation(
+            1.0,
+            NSLayoutConstraintOrientation::Horizontal,
+        );
+        new_tab.setTranslatesAutoresizingMaskIntoConstraints(false);
+        sidebar.addSubview(&new_tab);
+
+        let tab_list = NSStackView::new(mtm);
+        tab_list.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
+        tab_list.setAlignment(NSLayoutAttribute::Leading);
+        tab_list.setSpacing(2.0);
+        tab_list.setTranslatesAutoresizingMaskIntoConstraints(false);
+
+        // タブが多いときはスクロールする。中身は上から詰める
+        let document: Retained<FlippedView> = unsafe { msg_send![FlippedView::alloc(mtm), init] };
+        document.setTranslatesAutoresizingMaskIntoConstraints(false);
+        document.addSubview(&tab_list);
+        let _ = self.ivars().tab_list_document.set(document.clone());
+        let scroll = NSScrollView::new(mtm);
+        scroll.setDrawsBackground(false);
+        scroll.setHasVerticalScroller(true);
+        scroll.setAutohidesScrollers(true);
+        scroll.setDocumentView(Some(&document));
+        scroll.setTranslatesAutoresizingMaskIntoConstraints(false);
+        sidebar.addSubview(&scroll);
+
+        let clip = scroll.contentView();
+        let constraints = [
+            new_tab
+                .topAnchor()
+                .constraintEqualToAnchor_constant(&sidebar.topAnchor(), SIDEBAR_PADDING),
+            new_tab_icon
+                .leadingAnchor()
+                .constraintEqualToAnchor_constant(&sidebar.leadingAnchor(), NEW_TAB_LEADING),
+            new_tab_icon
+                .centerYAnchor()
+                .constraintEqualToAnchor(&new_tab.centerYAnchor()),
+            new_tab_icon
+                .widthAnchor()
+                .constraintEqualToConstant(FAVICON_SIZE),
+            new_tab
+                .leadingAnchor()
+                .constraintEqualToAnchor_constant(&new_tab_icon.trailingAnchor(), 8.0),
+            new_tab
+                .heightAnchor()
+                .constraintEqualToConstant(TAB_ROW_HEIGHT),
+            scroll
+                .topAnchor()
+                .constraintEqualToAnchor_constant(&new_tab.bottomAnchor(), 4.0),
+            scroll
+                .leadingAnchor()
+                .constraintEqualToAnchor(&sidebar.leadingAnchor()),
+            scroll
+                .trailingAnchor()
+                .constraintEqualToAnchor(&sidebar.trailingAnchor()),
+            scroll
+                .bottomAnchor()
+                .constraintEqualToAnchor(&sidebar.bottomAnchor()),
+            document
+                .topAnchor()
+                .constraintEqualToAnchor(&clip.topAnchor()),
+            document
+                .leadingAnchor()
+                .constraintEqualToAnchor(&clip.leadingAnchor()),
+            document
+                .widthAnchor()
+                .constraintEqualToAnchor(&clip.widthAnchor()),
+            tab_list
+                .topAnchor()
+                .constraintEqualToAnchor(&document.topAnchor()),
+            tab_list
+                .leadingAnchor()
+                .constraintEqualToAnchor_constant(&document.leadingAnchor(), SIDEBAR_PADDING),
+            tab_list
+                .trailingAnchor()
+                .constraintEqualToAnchor_constant(&document.trailingAnchor(), -SIDEBAR_PADDING),
+            document
+                .bottomAnchor()
+                .constraintEqualToAnchor_constant(&tab_list.bottomAnchor(), SIDEBAR_PADDING),
+        ];
+        for constraint in constraints {
+            constraint.setActive(true);
+        }
+        let new_tab_trailing = new_tab
+            .trailingAnchor()
+            .constraintEqualToAnchor_constant(&sidebar.trailingAnchor(), -SIDEBAR_PADDING);
+        new_tab_trailing.setPriority(500.0);
+        new_tab_trailing.setActive(true);
+        let _ = self.ivars().sidebar_new_tab_title.set(new_tab);
+        (sidebar, tab_list)
+    }
+
+    /// サイドバーのタブ 1 行を作る。
+    pub(crate) fn make_tab_row(&self, tab_list: &NSStackView) -> TabRow {
+        let mtm = self.mtm();
+        let background: Retained<TabRowView> = unsafe { msg_send![TabRowView::alloc(mtm), init] };
+        background.setBoxType(NSBoxType::Custom);
+        background.setTitlePosition(NSTitlePosition::NoTitle);
+        background.setBorderWidth(0.0);
+        background.setCornerRadius(ADDRESS_BAR_CORNER_RADIUS);
+        background.setContentViewMargins(NSSize::new(0.0, 0.0));
+        background.setTranslatesAutoresizingMaskIntoConstraints(false);
+
+        let icon = NSImageView::imageViewWithImage(&default_favicon(), mtm);
+        icon.setImageScaling(NSImageScaling::ScaleProportionallyDown);
+        icon.setTranslatesAutoresizingMaskIntoConstraints(false);
+
+        let title = NSTextField::labelWithString(&NSString::from_str(""), mtm);
+        title.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
+        title.setContentCompressionResistancePriority_forOrientation(
+            1.0,
+            NSLayoutConstraintOrientation::Horizontal,
+        );
+        title.setTranslatesAutoresizingMaskIntoConstraints(false);
+
+        let close = unsafe {
+            NSButton::buttonWithImage_target_action(
+                &symbol_image("xmark", "タブを閉じる").expect("SF Symbol exists"),
+                Some(self),
+                Some(sel!(closeTabRow:)),
+                mtm,
+            )
+        };
+        close.setBordered(false);
+        close.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
+        close.setToolTip(Some(&NSString::from_str("タブを閉じる")));
+        close.setTranslatesAutoresizingMaskIntoConstraints(false);
+
+        let audio = unsafe {
+            NSButton::buttonWithImage_target_action(
+                &symbol_image("speaker.wave.2.fill", "タブの音を消す").expect("SF Symbol exists"),
+                Some(self),
+                Some(sel!(toggleTabMute:)),
+                mtm,
+            )
+        };
+        audio.setBordered(false);
+        audio.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
+        audio.setHidden(true);
+        audio.setTranslatesAutoresizingMaskIntoConstraints(false);
+
+        let content = background.contentView().expect("NSBox has a content view");
+        content.addSubview(&icon);
+        content.addSubview(&title);
+        content.addSubview(&audio);
+        content.addSubview(&close);
+        tab_list.addArrangedSubview(&background);
+        let common = [
+            background
+                .heightAnchor()
+                .constraintEqualToConstant(TAB_ROW_HEIGHT),
+            background
+                .widthAnchor()
+                .constraintEqualToAnchor(&tab_list.widthAnchor()),
+            icon.widthAnchor().constraintEqualToConstant(FAVICON_SIZE),
+            icon.heightAnchor().constraintEqualToConstant(FAVICON_SIZE),
+            icon.centerYAnchor()
+                .constraintEqualToAnchor(&content.centerYAnchor()),
+            title
+                .centerYAnchor()
+                .constraintEqualToAnchor(&content.centerYAnchor()),
+            close
+                .centerYAnchor()
+                .constraintEqualToAnchor(&content.centerYAnchor()),
+            close.widthAnchor().constraintEqualToConstant(16.0),
+            audio
+                .centerYAnchor()
+                .constraintEqualToAnchor(&content.centerYAnchor()),
+            audio.widthAnchor().constraintEqualToConstant(18.0),
+        ];
+        for constraint in common {
+            constraint.setActive(true);
+        }
+        // 幅が狭くなる（ファビコンだけの表示）とタイトルと閉じるボタンは右にはみ出して隠れる。
+        // ファビコンは行の左端から一定の位置なので、細い表示ではちょうど中央に来る
+        let layout = [
+            icon.leadingAnchor()
+                .constraintEqualToAnchor_constant(&content.leadingAnchor(), 10.0),
+            title
+                .leadingAnchor()
+                .constraintEqualToAnchor_constant(&icon.trailingAnchor(), 8.0),
+            title
+                .trailingAnchor()
+                .constraintEqualToAnchor_constant(&audio.leadingAnchor(), -4.0),
+            audio
+                .trailingAnchor()
+                .constraintEqualToAnchor_constant(&close.leadingAnchor(), -4.0),
+        ];
+        for constraint in layout {
+            constraint.setActive(true);
+        }
+        let close_trailing = close
+            .trailingAnchor()
+            .constraintEqualToAnchor_constant(&content.trailingAnchor(), -8.0);
+        close_trailing.setPriority(500.0);
+        close_trailing.setActive(true);
+        TabRow {
+            background,
+            icon,
+            title,
+            audio,
+            close,
+        }
+    }
+
+    /// サイドバーのタブの一覧を、タブの並び・タイトル・表示中のタブに合わせて更新する。
+    pub(crate) fn refresh_tab_list(&self) {
+        let Some(tab_list) = self.ivars().tab_list.get() else {
+            return;
+        };
+        self.layout_content();
+        let tabs = self.ivars().tabs.borrow();
+        let mut rows = self.ivars().tab_rows.borrow_mut();
+        while rows.len() < tabs.len() {
+            let row = self.make_tab_row(tab_list);
+            rows.push(row);
+        }
+        for row in rows.drain(tabs.len()..) {
+            tab_list.removeArrangedSubview(&row.background);
+            row.background.removeFromSuperview();
+        }
+        let active = self.ivars().active_tab.get();
+        let compact = self.ivars().sidebar_compact.get();
+        // 細い表示では文字を消す（アニメーション中はフェードする）
+        let text_alpha = if compact { 0.0 } else { 1.0 };
+        if let Some(new_tab) = self.ivars().sidebar_new_tab_title.get() {
+            new_tab.setAlphaValue(text_alpha);
+        }
+        for (tab, row) in tabs.iter().zip(rows.iter()) {
+            let label = match &tab.pending {
+                Some(pending) if !pending.title.is_empty() => pending.title.clone(),
+                Some(pending) => pending.url.clone(),
+                None => tab_label(&tab.web_view),
+            };
+            let label = NSString::from_str(&label);
+            let is_active = active == Some(tab.id);
+            row.title.setStringValue(&label);
+            row.background.setToolTip(Some(&label));
+            row.close.setTag(tab.id as isize);
+            match &tab.favicon {
+                Some(image) => row.icon.setImage(Some(image)),
+                None => row.icon.setImage(Some(&default_favicon())),
+            }
+            row.title.setAlphaValue(text_alpha);
+            row.close.setAlphaValue(text_alpha);
+            // 音が鳴っているか、ミュートしたタブだけにスピーカーを出す
+            let muted = is_muted(&tab.web_view);
+            let playing = tab.pending.is_none() && is_playing_audio(&tab.web_view);
+            row.audio.setHidden(!(muted || playing));
+            row.audio.setAlphaValue(text_alpha);
+            row.audio.setTag(tab.id as isize);
+            let (symbol, label) = if muted {
+                ("speaker.slash.fill", "タブの音を出す")
+            } else {
+                ("speaker.wave.2.fill", "タブの音を消す")
+            };
+            row.audio.setImage(symbol_image(symbol, label).as_deref());
+            row.audio.setToolTip(Some(&NSString::from_str(label)));
+            // 閉じるボタンは表示中のタブだけに出す
+            row.close.setHidden(!is_active);
+            let fill = if is_active {
+                NSColor::labelColor().colorWithAlphaComponent(ADDRESS_BAR_FILL_ALPHA)
+            } else {
+                NSColor::clearColor()
+            };
+            row.background.setFillColor(&fill);
+        }
+    }
+}

@@ -21,8 +21,8 @@ use objc2_foundation::{
 };
 use objc2_web_kit::{WKNavigationAction, WKNavigationType, WKWebView};
 
-use crate::WindowController;
 use crate::prompts::forwarding_target;
+use crate::window::WindowController;
 
 /// 証明書エラーのページの「それでも表示する」のリンク先（ページからは開けず、noctis が受け取る）
 pub(crate) const PROCEED_SCHEME: &str = "noctis-proceed-insecure";
@@ -144,7 +144,7 @@ pub(crate) fn certificate_error_page(web_view: &WKWebView, error: &NSError) -> O
             },
         )
     });
-    let host = crate::escape_html(&display_host);
+    let host = crate::webkit::escape_html(&display_host);
     Some(format!(
         "<!doctype html><meta charset=utf-8><title>接続は安全ではありません</title>\
          <style>body{{font:15px -apple-system,sans-serif;color:#555;max-width:560px;margin:15vh auto;padding:0 24px}}\
