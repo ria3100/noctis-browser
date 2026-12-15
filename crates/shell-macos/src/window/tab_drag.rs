@@ -7,9 +7,8 @@
 use std::ptr::NonNull;
 
 use block2::RcBlock;
-use objc2::Message;
 use objc2::rc::Retained;
-use objc2::{AllocAnyThread, DefinedClass, MainThreadOnly};
+use objc2::{AllocAnyThread, DefinedClass, MainThreadOnly, Message};
 use objc2_app_kit::{NSAnimationContext, NSEvent, NSImage, NSImageView};
 use objc2_foundation::NSPoint;
 

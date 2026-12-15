@@ -47,6 +47,34 @@ pub(crate) fn snapshot_tab(tab: &Tab) -> Option<session::SavedTab> {
 }
 
 impl WindowController {
+    /// 前回のタブを復元し、`url` を新しいタブで開く。何も開いていなければホームを開く
+    pub(super) fn restore_tabs(
+        &self,
+        saved: Option<session::SavedWindow>,
+        url: Option<Url>,
+        configuration: &WKWebViewConfiguration,
+    ) {
+        // 前回のタブを復元する（表示中だったタブ以外は、表示するまで読み込まない）
+        if let Some(saved) = saved {
+            let active = saved.active;
+            let ids: Vec<TabId> = saved
+                .tabs
+                .into_iter()
+                .map(|tab| self.insert_tab(configuration, None, Some(tab), false).0)
+                .collect();
+            if let Some(id) = ids.get(active) {
+                self.activate_tab(*id);
+            }
+        }
+        // URL は新しいタブで開く。何も開いていなければホームを開く
+        if url.is_some() || self.ivars().tabs.borrow().is_empty() {
+            let url = url.unwrap_or_else(|| {
+                Url::parse(noctis_core::DEFAULT_HOME).expect("valid default URL")
+            });
+            self.add_tab(configuration, Some(&url));
+        }
+    }
+
     /// ターミナルで ⌘ クリックしたリンクなどを新しいタブで開く
     pub(crate) fn open_in_new_tab(&self, text: &str) {
         let Some(url) = noctis_core::resolve_location(text) else {

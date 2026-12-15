@@ -5,9 +5,8 @@
 //! タブのファビコンの取得。
 
 use block2::RcBlock;
-use objc2::Message;
 use objc2::runtime::AnyObject;
-use objc2::{AllocAnyThread, DefinedClass};
+use objc2::{AllocAnyThread, DefinedClass, Message};
 use objc2_app_kit::NSImage;
 use objc2_foundation::{
     NSData, NSError, NSOperationQueue, NSSize, NSString, NSURL, NSURLResponse, NSURLSession,

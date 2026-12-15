@@ -16,8 +16,7 @@ use objc2_foundation::{NSNotification, NSObject, NSObjectProtocol};
 use url::Url;
 
 use crate::session;
-use crate::window::WindowKind;
-use crate::window::{WindowController, all_controllers, front_controller, register};
+use crate::window::{WindowController, WindowKind, all_controllers, front_controller, register};
 
 define_class!(
     /// アプリ全体の処理（起動・終了・タブの保存・「ブックマーク」メニュー）。

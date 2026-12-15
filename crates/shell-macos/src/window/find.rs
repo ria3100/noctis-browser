@@ -7,9 +7,8 @@
 use std::ptr::NonNull;
 
 use block2::RcBlock;
-use objc2::Message;
 use objc2::runtime::AnyObject;
-use objc2::{DefinedClass, MainThreadOnly};
+use objc2::{DefinedClass, MainThreadOnly, Message};
 use objc2_foundation::{NSError, NSNumber, NSString};
 use objc2_web_kit::{WKFindConfiguration, WKFindResult};
 

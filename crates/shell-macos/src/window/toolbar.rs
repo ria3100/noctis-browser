@@ -9,10 +9,10 @@ use objc2::runtime::{ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadOnly, sel};
 use objc2_app_kit::{
     NSBox, NSBoxType, NSEventModifierFlags, NSMenu, NSMenuItem, NSMenuToolbarItem, NSTextAlignment,
-    NSTextField, NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem,
-    NSToolbarItemVisibilityPriorityHigh, NSView,
+    NSTextField, NSToolbar, NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier,
+    NSToolbarItem, NSToolbarItemVisibilityPriorityHigh, NSView, NSWindow,
 };
-use objc2_foundation::{NSArray, NSCopying, NSPoint, NSRect, NSSize, NSString};
+use objc2_foundation::{NSArray, NSCopying, NSPoint, NSRect, NSSet, NSSize, NSString};
 
 use crate::ui::symbol_image;
 use crate::window::WindowController;
@@ -56,6 +56,22 @@ pub(crate) fn toolbar_identifiers() -> Retained<NSArray<NSString>> {
 }
 
 impl WindowController {
+    /// ツールバーを作ってウィンドウに付ける（項目は make_toolbar_item で作る）
+    pub(super) fn make_toolbar(&self, window: &NSWindow) {
+        let mtm = self.mtm();
+        let toolbar = NSToolbar::initWithIdentifier(
+            NSToolbar::alloc(mtm),
+            &NSString::from_str("noctis.main"),
+        );
+        toolbar.setDelegate(Some(ProtocolObject::from_ref(self)));
+        toolbar.setDisplayMode(NSToolbarDisplayMode::IconOnly);
+        toolbar.setCenteredItemIdentifiers(&NSSet::from_retained_slice(&[NSString::from_str(
+            ITEM_ADDRESS,
+        )]));
+        window.setToolbar(Some(&toolbar));
+        let _ = self.ivars().toolbar.set(toolbar);
+    }
+
     pub(crate) fn make_toolbar_item(
         &self,
         identifier: &NSString,

@@ -5,8 +5,7 @@
 //! 垂直タブのサイドバーとタブの行。
 
 use objc2::rc::Retained;
-use objc2::{ClassType, Message};
-use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
+use objc2::{ClassType, DefinedClass, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAutoresizingMaskOptions, NSBox, NSBoxType, NSButton, NSColor, NSEvent, NSImage,
     NSImageScaling, NSImageView, NSLayoutAttribute, NSLayoutConstraintOrientation, NSLineBreakMode,
@@ -16,8 +15,7 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSSize, NSString};
 
-use crate::ui::secondary_symbol_button;
-use crate::ui::{FlippedView, symbol_image};
+use crate::ui::{FlippedView, secondary_symbol_button, symbol_image};
 use crate::webkit::{is_muted, is_playing_audio, tab_label};
 use crate::window::address_bar::{ADDRESS_BAR_CORNER_RADIUS, ADDRESS_BAR_FILL_ALPHA};
 use crate::window::{WindowController, controller_for_view};

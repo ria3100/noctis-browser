@@ -4,14 +4,16 @@
 
 //! アドレスバー（入力・候補・鍵の表示）。
 
-use objc2::runtime::Sel;
+use objc2::runtime::{ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadOnly, sel};
-use objc2_app_kit::{NSControl, NSTextView};
-use objc2_foundation::NSString;
+use objc2_app_kit::{
+    NSBox, NSBoxType, NSColor, NSControl, NSFocusRingType, NSLineBreakMode, NSTextField,
+    NSTextView, NSTitlePosition,
+};
+use objc2_foundation::{NSSize, NSString};
 use url::Url;
 
-use crate::ui::is_same_object;
-use crate::ui::symbol_image;
+use crate::ui::{is_same_object, secondary_symbol_button, symbol_image};
 use crate::webkit::load;
 use crate::window::WindowController;
 use crate::{library, security, suggestions};
@@ -37,6 +39,120 @@ pub(crate) const PRIVATE_ADDRESS_BAR_ALPHA: f64 = 0.35;
 pub(crate) const BOOKMARK_BUTTON_INSET: f64 = 6.0;
 
 impl WindowController {
+    /// アドレスバーを作る（ツールバーの左右中央に置く。幅は空きに合わせて最小〜最大の間で伸縮）。
+    /// 見た目は Zen ブラウザに合わせ、枠なしの文字欄を半透明の角丸の背景（NSBox）に載せる
+    pub(super) fn make_address_bar(&self) {
+        let mtm = self.mtm();
+        let ivars = self.ivars();
+        let address_bar = NSTextField::textFieldWithString(&NSString::from_str(""), mtm);
+        address_bar.setBezeled(false);
+        address_bar.setDrawsBackground(false);
+        address_bar.setFocusRingType(NSFocusRingType::None);
+        address_bar.setUsesSingleLineMode(true);
+        address_bar.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
+        address_bar
+            .setPlaceholderString(Some(&NSString::from_str("検索または Web サイト名を入力")));
+        address_bar.setTranslatesAutoresizingMaskIntoConstraints(false);
+        unsafe {
+            address_bar.setTarget(Some(self));
+            address_bar.setAction(Some(sel!(addressEntered:)));
+            // 入力中の候補（controlTextDidChange: など）を受け取る
+            address_bar.setDelegate(Some(ProtocolObject::from_ref(self)));
+        }
+
+        let address_box = NSBox::new(mtm);
+        address_box.setBoxType(NSBoxType::Custom);
+        address_box.setTitlePosition(NSTitlePosition::NoTitle);
+        address_box.setBorderWidth(0.0);
+        address_box.setCornerRadius(ADDRESS_BAR_CORNER_RADIUS);
+        // 文字色を薄くした色なので、ダーク / ライトどちらでも背景より少し明るく（暗く）なる
+        address_box
+            .setFillColor(&NSColor::labelColor().colorWithAlphaComponent(ADDRESS_BAR_FILL_ALPHA));
+        // プライベートウィンドウは、ダーク表示と紫がかったアドレスバーで見分けられるようにする
+        if self.is_private() {
+            address_box.setFillColor(
+                &NSColor::systemPurpleColor().colorWithAlphaComponent(PRIVATE_ADDRESS_BAR_ALPHA),
+            );
+            address_bar.setPlaceholderString(Some(&NSString::from_str(
+                "プライベートブラウズ — 検索または Web サイト名を入力",
+            )));
+        }
+        address_box.setContentViewMargins(NSSize::new(0.0, 0.0));
+        address_box.setTranslatesAutoresizingMaskIntoConstraints(false);
+        let content = address_box.contentView().expect("NSBox has a content view");
+        content.addSubview(&address_bar);
+        // 左端の鍵（接続の安全性。押すと説明と証明書を出す）
+        let security_button = secondary_symbol_button(
+            mtm,
+            "lock.fill",
+            "安全な接続",
+            self,
+            sel!(showSecurityInfo:),
+        );
+        security_button.setHidden(true);
+        content.addSubview(&security_button);
+        security_button
+            .leadingAnchor()
+            .constraintEqualToAnchor_constant(&content.leadingAnchor(), BOOKMARK_BUTTON_INSET)
+            .setActive(true);
+        security_button
+            .centerYAnchor()
+            .constraintEqualToAnchor(&content.centerYAnchor())
+            .setActive(true);
+        // 右端の星（ブックマーク）
+        let bookmark_button = secondary_symbol_button(
+            mtm,
+            "star",
+            "ブックマークに追加",
+            self,
+            sel!(toggleBookmark:),
+        );
+        bookmark_button.setHidden(true);
+        content.addSubview(&bookmark_button);
+        bookmark_button
+            .trailingAnchor()
+            .constraintEqualToAnchor_constant(&content.trailingAnchor(), -BOOKMARK_BUTTON_INSET)
+            .setActive(true);
+        bookmark_button
+            .centerYAnchor()
+            .constraintEqualToAnchor(&content.centerYAnchor())
+            .setActive(true);
+        // 鍵を出すときと出さないときで、文字欄の左端を切り替える（refresh_security_button）
+        let leading_plain = address_bar
+            .leadingAnchor()
+            .constraintEqualToAnchor_constant(&content.leadingAnchor(), ADDRESS_BAR_PADDING);
+        leading_plain.setActive(true);
+        let leading_with_icon = address_bar
+            .leadingAnchor()
+            .constraintEqualToAnchor_constant(&security_button.trailingAnchor(), 4.0);
+        address_bar
+            .trailingAnchor()
+            .constraintEqualToAnchor_constant(&bookmark_button.leadingAnchor(), -4.0)
+            .setActive(true);
+        address_bar
+            .centerYAnchor()
+            .constraintEqualToAnchor(&content.centerYAnchor())
+            .setActive(true);
+        let height = address_box
+            .heightAnchor()
+            .constraintEqualToConstant(ADDRESS_BAR_HEIGHT);
+        height.setPriority(750.0);
+        height.setActive(true);
+        let width = address_box.widthAnchor();
+        width
+            .constraintGreaterThanOrEqualToConstant(ADDRESS_BAR_MIN_WIDTH)
+            .setActive(true);
+        width
+            .constraintLessThanOrEqualToConstant(ADDRESS_BAR_MAX_WIDTH)
+            .setActive(true);
+        let _ = ivars.address_box.set(address_box);
+        let _ = ivars.bookmark_button.set(bookmark_button);
+        let _ = ivars
+            .security_button
+            .set((security_button, leading_plain, leading_with_icon));
+        let _ = ivars.address_bar.set(address_bar);
+    }
+
     pub(crate) fn select_address_bar(&self) {
         if let Some(field) = self.ivars().address_bar.get() {
             // SAFETY: メインスレッドから、ウィンドウに追加済みのテキストフィールドに対して呼ぶ。

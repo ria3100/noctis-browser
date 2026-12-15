@@ -7,8 +7,7 @@
 use std::ptr::NonNull;
 
 use block2::RcBlock;
-use objc2::Message;
-use objc2::{DefinedClass, MainThreadOnly};
+use objc2::{DefinedClass, MainThreadOnly, Message};
 use objc2_app_kit::NSAnimationContext;
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString, NSUserDefaults};
 

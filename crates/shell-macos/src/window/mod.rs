@@ -25,25 +25,23 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::ffi::c_void;
 
 use block2::RcBlock;
-use objc2::Message;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAlert, NSAppearance, NSAppearanceCustomization, NSAppearanceNameDarkAqua, NSApplication,
-    NSAutoresizingMaskOptions, NSBackingStoreType, NSBox, NSBoxType, NSButton, NSColor, NSControl,
-    NSControlTextEditingDelegate, NSEvent, NSEventModifierFlags, NSFocusRingType, NSImage,
-    NSLayoutConstraint, NSLineBreakMode, NSMenu, NSMenuDelegate, NSMenuItem, NSModalResponse,
-    NSModalResponseAbort, NSModalResponseOK, NSResponder, NSSavePanel, NSSearchFieldDelegate,
-    NSStackView, NSTextField, NSTextFieldDelegate, NSTextView, NSTitlePosition, NSToolbar,
-    NSToolbarDelegate, NSToolbarDisplayMode, NSToolbarItem, NSToolbarItemValidation, NSView,
+    NSAutoresizingMaskOptions, NSBackingStoreType, NSBox, NSButton, NSControl,
+    NSControlTextEditingDelegate, NSEvent, NSEventModifierFlags, NSImage, NSLayoutConstraint,
+    NSMenu, NSMenuDelegate, NSMenuItem, NSModalResponse, NSModalResponseAbort, NSModalResponseOK,
+    NSResponder, NSSavePanel, NSSearchFieldDelegate, NSStackView, NSTextField, NSTextFieldDelegate,
+    NSTextView, NSToolbar, NSToolbarDelegate, NSToolbarItem, NSToolbarItemValidation, NSView,
     NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
     NSWindow, NSWindowDelegate, NSWindowStyleMask, NSWindowTitleVisibility, NSWindowToolbarStyle,
 };
 use objc2_foundation::{
     NSArray, NSError, NSKeyValueObservingOptions, NSNotification, NSObject,
-    NSObjectNSKeyValueObserverRegistration, NSObjectProtocol, NSPoint, NSRect, NSSet, NSSize,
-    NSString, NSURL, NSURLRequest, NSURLSession, NSUserDefaults,
+    NSObjectNSKeyValueObserverRegistration, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString,
+    NSURL, NSURLRequest, NSURLSession, NSUserDefaults,
 };
 use objc2_web_kit::{
     WKDownload, WKMediaCaptureType, WKNavigation, WKNavigationAction, WKNavigationActionPolicy,
@@ -55,24 +53,17 @@ use url::Url;
 use crate::app::{open_browser_window, save_all_sessions};
 use crate::menu::BOOKMARKS_MENU_TITLE;
 use crate::pdf::{pdf_file_stem, write_pdf};
-use crate::ui::{FlippedView, symbol_image};
-use crate::ui::{is_same_object, secondary_symbol_button};
+use crate::ui::{FlippedView, is_same_object, symbol_image};
 use crate::webkit::{
     is_attachment, is_muted, link_new_tab_disposition, load, make_configuration,
     permission_decision, set_muted, shared_configuration, show_inspector,
-};
-use crate::window::address_bar::{
-    ADDRESS_BAR_CORNER_RADIUS, ADDRESS_BAR_FILL_ALPHA, ADDRESS_BAR_HEIGHT, ADDRESS_BAR_MAX_WIDTH,
-    ADDRESS_BAR_MIN_WIDTH, ADDRESS_BAR_PADDING, BOOKMARK_BUTTON_INSET, PRIVATE_ADDRESS_BAR_ALPHA,
 };
 use crate::window::layout::{DEFAULTS_TERMINAL_HEIGHT, TERMINAL_DEFAULT_HEIGHT};
 use crate::window::settings::{DEFAULTS_SIDEBAR_COMPACT, DEFAULTS_SIDEBAR_HIDDEN};
 use crate::window::sidebar::TabRow;
 use crate::window::tab_drag::TabDrag;
 use crate::window::tabs::snapshot_tab;
-use crate::window::toolbar::{
-    ITEM_ADDRESS, ITEM_BACK, ITEM_FORWARD, ITEM_RELOAD, toolbar_identifiers,
-};
+use crate::window::toolbar::{ITEM_BACK, ITEM_FORWARD, ITEM_RELOAD, toolbar_identifiers};
 use crate::{
     downloads, find_bar, library, notifications, prompts, security, session, site_data,
     suggestions, terminal,
@@ -1139,183 +1130,16 @@ impl WindowController {
     pub(crate) fn open_window(&self, saved: Option<session::SavedWindow>, url: Option<Url>) {
         let mtm = self.mtm();
         let ivars = self.ivars();
-        let defaults = NSUserDefaults::standardUserDefaults();
-        ivars
-            .sidebar_compact
-            .set(defaults.boolForKey(&NSString::from_str(DEFAULTS_SIDEBAR_COMPACT)));
-        ivars
-            .sidebar_hidden
-            .set(defaults.boolForKey(&NSString::from_str(DEFAULTS_SIDEBAR_HIDDEN)));
-        let terminal_height = defaults.doubleForKey(&NSString::from_str(DEFAULTS_TERMINAL_HEIGHT));
-        ivars.terminal_height.set(if terminal_height > 0.0 {
-            terminal_height
-        } else {
-            TERMINAL_DEFAULT_HEIGHT
-        });
-
-        let style = NSWindowStyleMask::Titled
-            | NSWindowStyleMask::Closable
-            | NSWindowStyleMask::Miniaturizable
-            | NSWindowStyleMask::Resizable
-            // ページをツールバーの下まで広げ、ツールバーを半透明にする（Safari と同じ）
-            | NSWindowStyleMask::FullSizeContentView;
-        let window: Retained<BrowserWindow> = unsafe {
-            msg_send![
-                BrowserWindow::alloc(mtm),
-                initWithContentRect: NSRect::new(
-                    NSPoint::new(0.0, 0.0),
-                    NSSize::new(INITIAL_WIDTH, INITIAL_HEIGHT),
-                ),
-                styleMask: style,
-                backing: NSBackingStoreType::Buffered,
-                defer: false,
-            ]
-        };
-        let window: Retained<NSWindow> = Retained::into_super(window);
-        unsafe { window.setReleasedWhenClosed(false) };
-        window.setTitle(&NSString::from_str("noctis"));
-        // タイトルバーとツールバーを一体にしてタイトル文字は出さない。
-        // 高さは薄い Compact（Zen ブラウザに近い約38pt。NSToolbar ではこれより薄くできない）
-        // （タイトルはウィンドウメニューや Mission Control で使われる）
-        window.setTitleVisibility(NSWindowTitleVisibility::Hidden);
-        window.setToolbarStyle(NSWindowToolbarStyle::UnifiedCompact);
-        // 標準のタイトルバー背景は消し、デスクトップを透かすぼかし（toolbar_backdrop）を自前で敷く
-        window.setTitlebarAppearsTransparent(true);
-        // 2 枚目からは手前のウィンドウから少しずらして重ねる
-        match front_controller().and_then(|c| c.ivars().window.get().cloned()) {
-            Some(front) => {
-                let frame = front.frame();
-                let top_left = NSPoint::new(frame.origin.x, frame.origin.y + frame.size.height);
-                window.cascadeTopLeftFromPoint(window.cascadeTopLeftFromPoint(top_left));
-            }
-            None => window.center(),
-        }
-        window.setDelegate(Some(ProtocolObject::from_ref(self)));
-
-        // アドレスバー（ツールバーの左右中央に置く。幅は空きに合わせて最小〜最大の間で伸縮）。
-        // 見た目は Zen ブラウザに合わせ、枠なしの文字欄を半透明の角丸の背景（NSBox）に載せる
-        let address_bar = NSTextField::textFieldWithString(&NSString::from_str(""), mtm);
-        address_bar.setBezeled(false);
-        address_bar.setDrawsBackground(false);
-        address_bar.setFocusRingType(NSFocusRingType::None);
-        address_bar.setUsesSingleLineMode(true);
-        address_bar.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
-        address_bar
-            .setPlaceholderString(Some(&NSString::from_str("検索または Web サイト名を入力")));
-        address_bar.setTranslatesAutoresizingMaskIntoConstraints(false);
-        unsafe {
-            address_bar.setTarget(Some(self));
-            address_bar.setAction(Some(sel!(addressEntered:)));
-            // 入力中の候補（controlTextDidChange: など）を受け取る
-            address_bar.setDelegate(Some(ProtocolObject::from_ref(self)));
-        }
-
-        let address_box = NSBox::new(mtm);
-        address_box.setBoxType(NSBoxType::Custom);
-        address_box.setTitlePosition(NSTitlePosition::NoTitle);
-        address_box.setBorderWidth(0.0);
-        address_box.setCornerRadius(ADDRESS_BAR_CORNER_RADIUS);
-        // 文字色を薄くした色なので、ダーク / ライトどちらでも背景より少し明るく（暗く）なる
-        address_box
-            .setFillColor(&NSColor::labelColor().colorWithAlphaComponent(ADDRESS_BAR_FILL_ALPHA));
+        self.load_preferences();
+        let window = self.make_browser_window();
         // プライベートウィンドウは、ダーク表示と紫がかったアドレスバーで見分けられるようにする
         if self.is_private() {
             window.setAppearance(
                 NSAppearance::appearanceNamed(unsafe { NSAppearanceNameDarkAqua }).as_deref(),
             );
-            address_box.setFillColor(
-                &NSColor::systemPurpleColor().colorWithAlphaComponent(PRIVATE_ADDRESS_BAR_ALPHA),
-            );
-            address_bar.setPlaceholderString(Some(&NSString::from_str(
-                "プライベートブラウズ — 検索または Web サイト名を入力",
-            )));
         }
-        address_box.setContentViewMargins(NSSize::new(0.0, 0.0));
-        address_box.setTranslatesAutoresizingMaskIntoConstraints(false);
-        let content = address_box.contentView().expect("NSBox has a content view");
-        content.addSubview(&address_bar);
-        // 左端の鍵（接続の安全性。押すと説明と証明書を出す）
-        let security_button = secondary_symbol_button(
-            mtm,
-            "lock.fill",
-            "安全な接続",
-            self,
-            sel!(showSecurityInfo:),
-        );
-        security_button.setHidden(true);
-        content.addSubview(&security_button);
-        security_button
-            .leadingAnchor()
-            .constraintEqualToAnchor_constant(&content.leadingAnchor(), BOOKMARK_BUTTON_INSET)
-            .setActive(true);
-        security_button
-            .centerYAnchor()
-            .constraintEqualToAnchor(&content.centerYAnchor())
-            .setActive(true);
-        // 右端の星（ブックマーク）
-        let bookmark_button = secondary_symbol_button(
-            mtm,
-            "star",
-            "ブックマークに追加",
-            self,
-            sel!(toggleBookmark:),
-        );
-        bookmark_button.setHidden(true);
-        content.addSubview(&bookmark_button);
-        bookmark_button
-            .trailingAnchor()
-            .constraintEqualToAnchor_constant(&content.trailingAnchor(), -BOOKMARK_BUTTON_INSET)
-            .setActive(true);
-        bookmark_button
-            .centerYAnchor()
-            .constraintEqualToAnchor(&content.centerYAnchor())
-            .setActive(true);
-        // 鍵を出すときと出さないときで、文字欄の左端を切り替える（refresh_security_button）
-        let leading_plain = address_bar
-            .leadingAnchor()
-            .constraintEqualToAnchor_constant(&content.leadingAnchor(), ADDRESS_BAR_PADDING);
-        leading_plain.setActive(true);
-        let leading_with_icon = address_bar
-            .leadingAnchor()
-            .constraintEqualToAnchor_constant(&security_button.trailingAnchor(), 4.0);
-        address_bar
-            .trailingAnchor()
-            .constraintEqualToAnchor_constant(&bookmark_button.leadingAnchor(), -4.0)
-            .setActive(true);
-        address_bar
-            .centerYAnchor()
-            .constraintEqualToAnchor(&content.centerYAnchor())
-            .setActive(true);
-        let height = address_box
-            .heightAnchor()
-            .constraintEqualToConstant(ADDRESS_BAR_HEIGHT);
-        height.setPriority(750.0);
-        height.setActive(true);
-        let width = address_box.widthAnchor();
-        width
-            .constraintGreaterThanOrEqualToConstant(ADDRESS_BAR_MIN_WIDTH)
-            .setActive(true);
-        width
-            .constraintLessThanOrEqualToConstant(ADDRESS_BAR_MAX_WIDTH)
-            .setActive(true);
-        let _ = ivars.address_box.set(address_box);
-        let _ = ivars.bookmark_button.set(bookmark_button);
-        let _ = ivars
-            .security_button
-            .set((security_button, leading_plain, leading_with_icon));
-        let _ = ivars.address_bar.set(address_bar);
-
-        let toolbar = NSToolbar::initWithIdentifier(
-            NSToolbar::alloc(mtm),
-            &NSString::from_str("noctis.main"),
-        );
-        toolbar.setDelegate(Some(ProtocolObject::from_ref(self)));
-        toolbar.setDisplayMode(NSToolbarDisplayMode::IconOnly);
-        toolbar.setCenteredItemIdentifiers(&NSSet::from_retained_slice(&[NSString::from_str(
-            ITEM_ADDRESS,
-        )]));
-        window.setToolbar(Some(&toolbar));
-        let _ = ivars.toolbar.set(toolbar);
+        self.make_address_bar();
+        self.make_toolbar(&window);
 
         let root = window.contentView().expect("window has a content view");
         let bounds = root.bounds();
@@ -1371,28 +1195,72 @@ impl WindowController {
 
         window.makeKeyAndOrderFront(None);
 
-        // 前回のタブを復元する（表示中だったタブ以外は、表示するまで読み込まない）
-        if let Some(saved) = saved {
-            let active = saved.active;
-            let ids: Vec<TabId> = saved
-                .tabs
-                .into_iter()
-                .map(|tab| self.insert_tab(&configuration, None, Some(tab), false).0)
-                .collect();
-            if let Some(id) = ids.get(active) {
-                self.activate_tab(*id);
-            }
-        }
-        // URL は新しいタブで開く。何も開いていなければホームを開く
-        if url.is_some() || self.ivars().tabs.borrow().is_empty() {
-            let url = url.unwrap_or_else(|| {
-                Url::parse(noctis_core::DEFAULT_HOME).expect("valid default URL")
-            });
-            self.add_tab(&configuration, Some(&url));
-        }
+        self.restore_tabs(saved, url, &configuration);
         if let Some(web_view) = self.active_web_view() {
             window.makeFirstResponder(Some(&web_view));
         }
+    }
+
+    /// 設定（サイドバーの表示とターミナルの高さ）を読む
+    fn load_preferences(&self) {
+        let ivars = self.ivars();
+        let defaults = NSUserDefaults::standardUserDefaults();
+        ivars
+            .sidebar_compact
+            .set(defaults.boolForKey(&NSString::from_str(DEFAULTS_SIDEBAR_COMPACT)));
+        ivars
+            .sidebar_hidden
+            .set(defaults.boolForKey(&NSString::from_str(DEFAULTS_SIDEBAR_HIDDEN)));
+        let terminal_height = defaults.doubleForKey(&NSString::from_str(DEFAULTS_TERMINAL_HEIGHT));
+        ivars.terminal_height.set(if terminal_height > 0.0 {
+            terminal_height
+        } else {
+            TERMINAL_DEFAULT_HEIGHT
+        });
+    }
+
+    /// ブラウザのウィンドウを作る（2 枚目からは手前のウィンドウから少しずらす）
+    fn make_browser_window(&self) -> Retained<NSWindow> {
+        let mtm = self.mtm();
+        let style = NSWindowStyleMask::Titled
+            | NSWindowStyleMask::Closable
+            | NSWindowStyleMask::Miniaturizable
+            | NSWindowStyleMask::Resizable
+            // ページをツールバーの下まで広げ、ツールバーを半透明にする（Safari と同じ）
+            | NSWindowStyleMask::FullSizeContentView;
+        let window: Retained<BrowserWindow> = unsafe {
+            msg_send![
+                BrowserWindow::alloc(mtm),
+                initWithContentRect: NSRect::new(
+                    NSPoint::new(0.0, 0.0),
+                    NSSize::new(INITIAL_WIDTH, INITIAL_HEIGHT),
+                ),
+                styleMask: style,
+                backing: NSBackingStoreType::Buffered,
+                defer: false,
+            ]
+        };
+        let window: Retained<NSWindow> = Retained::into_super(window);
+        unsafe { window.setReleasedWhenClosed(false) };
+        window.setTitle(&NSString::from_str("noctis"));
+        // タイトルバーとツールバーを一体にしてタイトル文字は出さない。
+        // 高さは薄い Compact（Zen ブラウザに近い約38pt。NSToolbar ではこれより薄くできない）
+        // （タイトルはウィンドウメニューや Mission Control で使われる）
+        window.setTitleVisibility(NSWindowTitleVisibility::Hidden);
+        window.setToolbarStyle(NSWindowToolbarStyle::UnifiedCompact);
+        // 標準のタイトルバー背景は消し、デスクトップを透かすぼかし（toolbar_backdrop）を自前で敷く
+        window.setTitlebarAppearsTransparent(true);
+        // 2 枚目からは手前のウィンドウから少しずらして重ねる
+        match front_controller().and_then(|c| c.ivars().window.get().cloned()) {
+            Some(front) => {
+                let frame = front.frame();
+                let top_left = NSPoint::new(frame.origin.x, frame.origin.y + frame.size.height);
+                window.cascadeTopLeftFromPoint(window.cascadeTopLeftFromPoint(top_left));
+            }
+            None => window.center(),
+        }
+        window.setDelegate(Some(ProtocolObject::from_ref(self)));
+        window
     }
 
     /// 開いているタブを保存する（全ウィンドウ分をまとめて保存する）
