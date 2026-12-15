@@ -30,3 +30,7 @@ block2 = "0.6"
 noctis-engine = { path = "crates/engine" }
 noctis-core = { path = "crates/core" }
 noctis-storage = { path = "crates/storage" }
+
+# 開発ビルドでも Servo などの依存ライブラリは最適化する（自前のクレートは最適化せず、ビルドを速く保つ）
+[profile.dev.package."*"]
+opt-level = 3

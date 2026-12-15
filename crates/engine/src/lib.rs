@@ -15,12 +15,12 @@ use std::sync::{Arc, Once};
 use euclid::Scale;
 use log::{info, warn};
 use servo::{
-    AllowOrDenyRequest, AuthenticationRequest, CompositionEvent, CompositionState,
+    AllowOrDenyRequest, AuthenticationRequest, CompositionEvent, CompositionState, ConsoleLogLevel,
     CreateNewWebViewRequest, Cursor, DeviceIntRect, DevicePoint, EditingActionEvent,
     EmbedderControl, EmbedderControlId, EventLoopWaker, ImeEvent, InputEvent, KeyState,
     KeyboardEvent, LoadStatus, MouseButtonAction, MouseButtonEvent, MouseLeftViewportEvent,
-    MouseMoveEvent, Opts, PermissionRequest, RefreshDriver, RenderingContext, Servo, ServoBuilder,
-    WebView, WebViewBuilder, WebViewDelegate, WheelDelta, WheelEvent, WheelMode,
+    MouseMoveEvent, Opts, PermissionRequest, RefreshDriver, RenderingContext, Servo,
+    ServoBuilder, WebView, WebViewBuilder, WebViewDelegate, WheelDelta, WheelEvent, WheelMode,
     WindowRenderingContext,
 };
 
@@ -859,6 +859,12 @@ impl WebViewDelegate for Delegate {
         if self.is_active(&webview) {
             self.events.cursor_changed(cursor.into());
         }
+    }
+
+    /// ページの console 出力。RUST_LOG=console=debug などで表示できる。
+    fn show_console_message(&self, webview: WebView, level: ConsoleLogLevel, message: String) {
+        let url = webview.url().map(|u| u.to_string()).unwrap_or_default();
+        log::log!(target: "console", log::Level::from(level), "[{url}] {message}");
     }
 
     fn notify_crashed(&self, _webview: WebView, reason: String, _backtrace: Option<String>) {
