@@ -10,7 +10,7 @@
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::Bool;
-use objc2::{DefinedClass, MainThreadOnly};
+use objc2::{DefinedClass, MainThreadOnly, Message};
 use objc2_app_kit::{
     NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSModalResponse, NSModalResponseOK,
     NSOpenPanel, NSSecureTextField, NSStackView, NSTextField, NSUserInterfaceLayoutOrientation,
@@ -24,7 +24,7 @@ use objc2_foundation::{
 };
 use objc2_web_kit::{WKOpenPanelParameters, WKSecurityOrigin};
 
-use crate::AppDelegate;
+use crate::WindowController;
 
 const ALERT_TITLE: &str = "このページからのメッセージ";
 const OK: &str = "OK";
@@ -34,7 +34,7 @@ fn ns(text: &str) -> Retained<NSString> {
     NSString::from_str(text)
 }
 
-impl AppDelegate {
+impl WindowController {
     pub(crate) fn present_alert(&self, message: &NSString, done: RcBlock<dyn Fn()>) {
         self.alert_sheet(&message.to_string(), &[OK], None, move |_| done.call(()));
     }
@@ -279,8 +279,10 @@ impl AppDelegate {
 
         let sheet: Retained<NSWindow> = alert.window();
         self.ivars().sheets.borrow_mut().push(sheet.clone());
+        let this = self.retain();
         let handler = RcBlock::new(move |response: NSModalResponse| {
-            if let Some(delegate) = crate::app_delegate() {
+            {
+                let delegate = &this;
                 delegate
                     .ivars()
                     .sheets

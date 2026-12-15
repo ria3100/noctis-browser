@@ -51,7 +51,12 @@ define_class!(
 
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, _event: &NSEvent) {
-            if let Some(app) = crate::app_delegate() {
+            // 一覧は子ウィンドウなので、親のブラウザのウィンドウに知らせる
+            if let Some(app) = self
+                .window()
+                .and_then(|w| w.parentWindow())
+                .and_then(|w| crate::controller_for_window(&w))
+            {
                 app.suggestion_clicked(self.ivars().index);
             }
         }

@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! ページ内検索のバー（ページの右上に浮かべる）。動作は main.rs の AppDelegate が受け持つ。
+//! ページ内検索のバー（ページの右上に浮かべる）。動作は main.rs の WindowController が受け持つ。
 
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
@@ -29,7 +29,7 @@ pub struct FindBar {
     pub count: Retained<NSTextField>,
 }
 
-/// 検索バーを作る。ボタンと入力欄は `target`（AppDelegate）の
+/// 検索バーを作る。ボタンと入力欄は `target`（WindowController）の
 /// findFieldChanged: / findPrevious: / findNext: / closeFindBar: を呼ぶ。
 pub fn make(
     mtm: MainThreadMarker,
@@ -56,7 +56,7 @@ pub fn make(
         field.setTarget(Some(target));
         field.setAction(Some(sel!(findFieldChanged:)));
     }
-    // SAFETY: delegate（AppDelegate）はアプリが終わるまで生きている
+    // SAFETY: delegate（WindowController）はアプリが終わるまで生きている
     unsafe { field.setDelegate(Some(delegate)) };
     field
         .widthAnchor()

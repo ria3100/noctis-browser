@@ -28,18 +28,19 @@ use objc2::{
 use objc2::{ClassType, Message};
 use objc2_app_kit::{
     NSAnimationContext, NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate,
-    NSAutoresizingMaskOptions, NSBackingStoreType, NSBox, NSBoxType, NSButton, NSColor, NSControl,
-    NSControlStateValueOff, NSControlStateValueOn, NSControlTextEditingDelegate, NSEvent,
-    NSEventModifierFlags, NSFocusRingType, NSImage, NSImageScaling, NSImageView, NSLayoutAttribute,
-    NSLayoutConstraintOrientation, NSLineBreakMode, NSMenu, NSMenuDelegate, NSMenuItem,
-    NSMenuToolbarItem, NSModalResponse, NSModalResponseOK, NSPrintInfo, NSPrintJobSavingURL,
-    NSPrintSaveJob, NSPrintingPaginationMode, NSResponder, NSSavePanel, NSScrollView,
-    NSSearchFieldDelegate, NSStackView, NSTextAlignment, NSTextField, NSTextFieldDelegate,
-    NSTextView, NSTitlePosition, NSToolbar, NSToolbarDelegate, NSToolbarDisplayMode,
-    NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem, NSToolbarItemValidation,
-    NSToolbarItemVisibilityPriorityHigh, NSUserInterfaceLayoutOrientation, NSView,
-    NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
-    NSWindow, NSWindowStyleMask, NSWindowTitleVisibility, NSWindowToolbarStyle,
+    NSApplicationTerminateReply, NSAutoresizingMaskOptions, NSBackingStoreType, NSBox, NSBoxType,
+    NSButton, NSColor, NSControl, NSControlStateValueOff, NSControlStateValueOn,
+    NSControlTextEditingDelegate, NSEvent, NSEventModifierFlags, NSFocusRingType, NSImage,
+    NSImageScaling, NSImageView, NSLayoutAttribute, NSLayoutConstraintOrientation, NSLineBreakMode,
+    NSMenu, NSMenuDelegate, NSMenuItem, NSMenuToolbarItem, NSModalResponse, NSModalResponseOK,
+    NSPrintInfo, NSPrintJobSavingURL, NSPrintSaveJob, NSPrintingPaginationMode, NSResponder,
+    NSSavePanel, NSScrollView, NSSearchFieldDelegate, NSStackView, NSTextAlignment, NSTextField,
+    NSTextFieldDelegate, NSTextView, NSTitlePosition, NSToolbar, NSToolbarDelegate,
+    NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem,
+    NSToolbarItemValidation, NSToolbarItemVisibilityPriorityHigh, NSUserInterfaceLayoutOrientation,
+    NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState,
+    NSVisualEffectView, NSWindow, NSWindowDelegate, NSWindowStyleMask, NSWindowTitleVisibility,
+    NSWindowToolbarStyle,
 };
 use objc2_foundation::{
     NSArray, NSBundle, NSCopying, NSData, NSEdgeInsets, NSError, NSKeyValueObservingOptions,
@@ -131,7 +132,119 @@ const ZOOM_LEVELS: [f64; 13] = [
 ];
 
 thread_local! {
-    static APP_DELEGATE: RefCell<Option<Retained<AppDelegate>>> = const { RefCell::new(None) };
+    /// 開いているブラウザのウィンドウ（開いた順）
+    static CONTROLLERS: RefCell<Vec<Retained<WindowController>>> = const { RefCell::new(Vec::new()) };
+    /// 全ウィンドウで共有する Web ビューの設定（Cookie などの保存先を含む）
+    static CONFIGURATION: OnceCell<Retained<WKWebViewConfiguration>> = const { OnceCell::new() };
+    static APP_CONTROLLER: OnceCell<Retained<AppController>> = const { OnceCell::new() };
+    /// 終了中（終了時に閉じられるウィンドウで、保存したタブを消さないため）
+    static TERMINATING: Cell<bool> = const { Cell::new(false) };
+}
+
+define_class!(
+    /// アプリ全体の処理（起動・終了・タブの保存・「ブックマーク」メニュー）。
+    /// ウィンドウごとの処理は WindowController が受け持つ。
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "NoctisAppController"]
+    struct AppController;
+
+    unsafe impl NSObjectProtocol for AppController {}
+
+    unsafe impl NSApplicationDelegate for AppController {
+        /// 前回のウィンドウとタブを復元する。引数の URL は最後のウィンドウに新しいタブで開く
+        #[unsafe(method(applicationDidFinishLaunching:))]
+        fn did_finish_launching(&self, _notification: &NSNotification) {
+            let mtm = self.mtm();
+            let url = location_argument().and_then(|arg| noctis_core::resolve_location(&arg));
+            let saved = session::load();
+            if saved.is_empty() {
+                open_browser_window(mtm, None, url);
+                return;
+            }
+            let last = saved.len() - 1;
+            for (index, window) in saved.into_iter().enumerate() {
+                let url = if index == last { url.clone() } else { None };
+                open_browser_window(mtm, Some(window), url);
+            }
+        }
+
+        /// 終了する前（ウィンドウが閉じられる前）に、全ウィンドウのタブを保存する
+        #[unsafe(method(applicationShouldTerminate:))]
+        fn should_terminate(&self, _app: &NSApplication) -> NSApplicationTerminateReply {
+            save_all_sessions();
+            TERMINATING.with(|t| t.set(true));
+            NSApplicationTerminateReply::TerminateNow
+        }
+
+        #[unsafe(method(applicationShouldTerminateAfterLastWindowClosed:))]
+        fn should_terminate_after_last_window_closed(&self, _app: &NSApplication) -> bool {
+            true
+        }
+
+        /// Dock のアイコンを押したとき、ブラウザのウィンドウがなければ開く
+        #[unsafe(method(applicationShouldHandleReopen:hasVisibleWindows:))]
+        fn should_handle_reopen(&self, _app: &NSApplication, _visible: bool) -> bool {
+            if all_controllers().is_empty() {
+                open_browser_window(self.mtm(), None, None);
+            }
+            true
+        }
+    }
+
+    unsafe impl NSMenuDelegate for AppController {
+        /// 「ブックマーク」メニューを開く前に、ブックマークを並べ直す
+        #[unsafe(method(menuWillOpen:))]
+        fn menu_will_open(&self, menu: &NSMenu) {
+            if let Some(controller) = front_controller() {
+                controller.rebuild_bookmarks_menu(menu);
+            }
+        }
+    }
+
+    impl AppController {
+        #[unsafe(method(newWindow:))]
+        fn new_window(&self, _sender: Option<&AnyObject>) {
+            open_browser_window(self.mtm(), None, None);
+        }
+
+        /// 履歴や設定のウィンドウが手前にあるときも、メニューの操作（⌘T など）を
+        /// 手前のブラウザのウィンドウで行う（応答の連鎖の最後にあるこのオブジェクトから回す）
+        #[unsafe(method(respondsToSelector:))]
+        fn responds_to_selector(&self, selector: Sel) -> bool {
+            let responds: bool = unsafe { msg_send![super(self), respondsToSelector: selector] };
+            responds
+                || (is_menu_action(selector)
+                    && front_controller().is_some_and(|c| c.respondsToSelector(selector)))
+        }
+
+        #[unsafe(method(forwardingTargetForSelector:))]
+        fn forwarding_target_for_selector(&self, selector: Sel) -> *mut AnyObject {
+            match front_controller() {
+                Some(controller) if is_menu_action(selector) => {
+                    // 一覧（CONTROLLERS）が持っているので、返したあとも解放されない
+                    Retained::as_ptr(&controller) as *mut AnyObject
+                }
+                _ => std::ptr::null_mut(),
+            }
+        }
+    }
+);
+
+impl AppController {
+    fn new(mtm: MainThreadMarker) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(());
+        unsafe { msg_send![super(this), init] }
+    }
+}
+
+/// メニューの操作（`newTab:` のように引数 1 つで、delegate のメソッドではないもの）か
+fn is_menu_action(selector: Sel) -> bool {
+    let name = selector.name().to_string_lossy();
+    name.matches(':').count() == 1
+        && name.ends_with(':')
+        && !name.starts_with("application")
+        && !name.starts_with("menu")
 }
 
 type TabId = u64;
@@ -245,21 +358,21 @@ define_class!(
 
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, event: &NSEvent) {
-            if let Some(app) = app_delegate() {
+            if let Some(app) = controller_for_view(self) {
                 app.begin_tab_drag(self, event);
             }
         }
 
         #[unsafe(method(mouseDragged:))]
         fn mouse_dragged(&self, event: &NSEvent) {
-            if let Some(app) = app_delegate() {
+            if let Some(app) = controller_for_view(self) {
                 app.continue_tab_drag(event);
             }
         }
 
         #[unsafe(method(mouseUp:))]
         fn mouse_up(&self, _event: &NSEvent) {
-            if let Some(app) = app_delegate() {
+            if let Some(app) = controller_for_view(self) {
                 app.end_tab_drag();
             }
         }
@@ -307,30 +420,21 @@ define_class!(
 define_class!(
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "NoctisAppDelegate"]
+    #[name = "NoctisWindowController"]
     #[ivars = Ivars]
-    struct AppDelegate;
+    struct WindowController;
 
-    unsafe impl NSObjectProtocol for AppDelegate {}
+    unsafe impl NSObjectProtocol for WindowController {}
 
-    unsafe impl NSApplicationDelegate for AppDelegate {
-        #[unsafe(method(applicationDidFinishLaunching:))]
-        fn did_finish_launching(&self, _notification: &NSNotification) {
-            self.open_window();
-        }
-
-        #[unsafe(method(applicationWillTerminate:))]
-        fn will_terminate(&self, _notification: &NSNotification) {
-            self.save_session();
-        }
-
-        #[unsafe(method(applicationShouldTerminateAfterLastWindowClosed:))]
-        fn should_terminate_after_last_window_closed(&self, _app: &NSApplication) -> bool {
-            true
+    unsafe impl NSWindowDelegate for WindowController {
+        /// ウィンドウを閉じた。タブを片付けて、保存するタブから外す
+        #[unsafe(method(windowWillClose:))]
+        fn window_will_close(&self, _notification: &NSNotification) {
+            self.window_closed();
         }
     }
 
-    unsafe impl NSToolbarDelegate for AppDelegate {
+    unsafe impl NSToolbarDelegate for WindowController {
         #[unsafe(method_id(toolbar:itemForItemIdentifier:willBeInsertedIntoToolbar:))]
         fn toolbar_item(
             &self,
@@ -352,7 +456,7 @@ define_class!(
         }
     }
 
-    unsafe impl NSMenuDelegate for AppDelegate {
+    unsafe impl NSMenuDelegate for WindowController {
         #[unsafe(method(menuWillOpen:))]
         fn menu_will_open(&self, menu: &NSMenu) {
             if menu.title().to_string() == BOOKMARKS_MENU_TITLE {
@@ -363,7 +467,7 @@ define_class!(
         }
     }
 
-    unsafe impl NSControlTextEditingDelegate for AppDelegate {
+    unsafe impl NSControlTextEditingDelegate for WindowController {
         /// アドレスバーに入力した。候補を出し直す
         #[unsafe(method(controlTextDidChange:))]
         fn control_text_did_change(&self, notification: &NSNotification) {
@@ -414,10 +518,10 @@ define_class!(
         }
     }
 
-    unsafe impl NSTextFieldDelegate for AppDelegate {}
-    unsafe impl NSSearchFieldDelegate for AppDelegate {}
+    unsafe impl NSTextFieldDelegate for WindowController {}
+    unsafe impl NSSearchFieldDelegate for WindowController {}
 
-    unsafe impl NSToolbarItemValidation for AppDelegate {
+    unsafe impl NSToolbarItemValidation for WindowController {
         /// 戻る・進むの可否と、再読み込み / 中止の切り替え
         #[unsafe(method(validateToolbarItem:))]
         fn validate_toolbar_item(&self, item: &NSToolbarItem) -> bool {
@@ -441,7 +545,7 @@ define_class!(
         }
     }
 
-    unsafe impl WKNavigationDelegate for AppDelegate {
+    unsafe impl WKNavigationDelegate for WindowController {
         #[unsafe(method(webView:didFailProvisionalNavigation:withError:))]
         fn did_fail_provisional_navigation(
             &self,
@@ -567,7 +671,7 @@ define_class!(
         }
     }
 
-    unsafe impl WKUIDelegate for AppDelegate {
+    unsafe impl WKUIDelegate for WindowController {
         /// target=_blank や window.open。渡された設定で WKWebView を作り、新しいタブとして前面に開く。
         #[unsafe(method_id(webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:))]
         fn create_web_view(
@@ -657,7 +761,7 @@ define_class!(
         }
     }
 
-    impl AppDelegate {
+    impl WindowController {
         /// WKWebView のタイトル・URL の変化（KVO）
         #[unsafe(method(observeValueForKeyPath:ofObject:change:context:))]
         fn observe_value(
@@ -745,8 +849,17 @@ define_class!(
             }
         }
 
+        #[unsafe(method(newWindow:))]
+        fn new_window(&self, _sender: Option<&AnyObject>) {
+            open_browser_window(self.mtm(), None, None);
+        }
+
         #[unsafe(method(newTab:))]
         fn new_tab(&self, _sender: Option<&AnyObject>) {
+            // 履歴などのウィンドウが手前にあるときも、このウィンドウを前面に出して入力できるようにする
+            if let Some(window) = self.ivars().window.get() {
+                window.makeKeyAndOrderFront(None);
+            }
             self.open_blank_tab();
             self.select_address_bar();
         }
@@ -870,8 +983,10 @@ define_class!(
             let compact = sender.tag() == 1;
             NSUserDefaults::standardUserDefaults()
                 .setBool_forKey(compact, &NSString::from_str(DEFAULTS_SIDEBAR_COMPACT));
-            self.ivars().sidebar_compact.set(compact);
-            self.animate_sidebar();
+            for controller in all_controllers() {
+                controller.ivars().sidebar_compact.set(compact);
+                controller.animate_sidebar();
+            }
         }
 
         #[unsafe(method(showSettings:))]
@@ -1033,13 +1148,13 @@ define_class!(
     }
 );
 
-impl AppDelegate {
+impl WindowController {
     fn new(mtm: MainThreadMarker) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(Ivars::default());
         unsafe { msg_send![super(this), init] }
     }
 
-    fn open_window(&self) {
+    fn open_window(&self, saved: Option<session::SavedWindow>, url: Option<Url>) {
         let mtm = self.mtm();
         let ivars = self.ivars();
         let defaults = NSUserDefaults::standardUserDefaults();
@@ -1084,7 +1199,16 @@ impl AppDelegate {
         window.setToolbarStyle(NSWindowToolbarStyle::UnifiedCompact);
         // 標準のタイトルバー背景は消し、デスクトップを透かすぼかし（toolbar_backdrop）を自前で敷く
         window.setTitlebarAppearsTransparent(true);
-        window.center();
+        // 2 枚目からは手前のウィンドウから少しずらして重ねる
+        match front_controller().and_then(|c| c.ivars().window.get().cloned()) {
+            Some(front) => {
+                let frame = front.frame();
+                let top_left = NSPoint::new(frame.origin.x, frame.origin.y + frame.size.height);
+                window.cascadeTopLeftFromPoint(window.cascadeTopLeftFromPoint(top_left));
+            }
+            None => window.center(),
+        }
+        window.setDelegate(Some(ProtocolObject::from_ref(self)));
 
         // アドレスバー（ツールバーの左右中央に置く。幅は空きに合わせて最小〜最大の間で伸縮）。
         // 見た目は Zen ブラウザに合わせ、枠なしの文字欄を半透明の角丸の背景（NSBox）に載せる
@@ -1222,13 +1346,13 @@ impl AppDelegate {
             );
         }
         let _ = ivars.container.set(container);
-        let configuration = make_configuration(mtm);
+        let configuration = shared_configuration(mtm);
         let _ = ivars.configuration.set(configuration.clone());
 
         window.makeKeyAndOrderFront(None);
 
         // 前回のタブを復元する（表示中だったタブ以外は、表示するまで読み込まない）
-        if let Some(saved) = session::load().into_iter().next() {
+        if let Some(saved) = saved {
             let active = saved.active;
             let ids: Vec<TabId> = saved
                 .tabs
@@ -1239,10 +1363,9 @@ impl AppDelegate {
                 self.activate_tab(*id);
             }
         }
-        // 引数の URL は新しいタブで開く。何も開いていなければホームを開く
-        let argument = location_argument().and_then(|arg| noctis_core::resolve_location(&arg));
-        if argument.is_some() || self.ivars().tabs.borrow().is_empty() {
-            let url = argument.unwrap_or_else(|| {
+        // URL は新しいタブで開く。何も開いていなければホームを開く
+        if url.is_some() || self.ivars().tabs.borrow().is_empty() {
+            let url = url.unwrap_or_else(|| {
                 Url::parse(noctis_core::DEFAULT_HOME).expect("valid default URL")
             });
             self.add_tab(&configuration, Some(&url));
@@ -1252,8 +1375,13 @@ impl AppDelegate {
         }
     }
 
-    /// 開いているタブを保存する（次に起動したときに復元する）
+    /// 開いているタブを保存する（全ウィンドウ分をまとめて保存する）
     fn save_session(&self) {
+        save_all_sessions();
+    }
+
+    /// 保存するこのウィンドウのタブ（保存するタブがなければ None）
+    fn saved_window(&self) -> Option<session::SavedWindow> {
         let ivars = self.ivars();
         let tabs = ivars.tabs.borrow();
         let active = ivars.active_tab.get();
@@ -1268,10 +1396,35 @@ impl AppDelegate {
             }
             saved.push(entry);
         }
-        session::save(&[session::SavedWindow {
+        (!saved.is_empty()).then_some(session::SavedWindow {
             tabs: saved,
             active: active_index,
-        }]);
+        })
+    }
+
+    /// ウィンドウを閉じた。タブの監視を外して、保存するウィンドウから外す
+    fn window_closed(&self) {
+        let tabs: Vec<Tab> = self.ivars().tabs.borrow_mut().drain(..).collect();
+        for tab in tabs {
+            unsafe {
+                for key in OBSERVED_KEYS {
+                    tab.web_view
+                        .removeObserver_forKeyPath(self, &NSString::from_str(key));
+                }
+                tab.web_view.setNavigationDelegate(None);
+                tab.web_view.setUIDelegate(None);
+            }
+            tab.web_view.removeFromSuperview();
+        }
+        self.hide_suggestions();
+        if let Some(window) = self.ivars().window.get() {
+            unsafe {
+                window.removeObserver_forKeyPath(self, &NSString::from_str("contentLayoutRect"));
+            }
+            window.setDelegate(None);
+        }
+        CONTROLLERS.with(|c| c.borrow_mut().retain(|c| !std::ptr::eq(&**c, self)));
+        save_all_sessions();
     }
 
     fn make_toolbar_item(&self, identifier: &NSString) -> Option<Retained<NSToolbarItem>> {
@@ -1349,7 +1502,13 @@ impl AppDelegate {
             menu.addItem(&menu_item);
         };
         entry("新しいタブ", "plus", Some(sel!(newTab:)), "t", command);
-        entry("新しいウィンドウ", "macwindow", None, "", command);
+        entry(
+            "新しいウィンドウ",
+            "macwindow",
+            Some(sel!(newWindow:)),
+            "n",
+            command,
+        );
         menu.addItem(&NSMenuItem::separatorItem(mtm));
         entry(
             "履歴",
@@ -1579,10 +1738,9 @@ impl AppDelegate {
             find_bar.count.setStringValue(&NSString::from_str(""));
             return;
         }
+        let this = self.retain();
         let search = RcBlock::new(move |_result: *mut AnyObject, _error: *mut NSError| {
-            let Some(app) = app_delegate() else {
-                return;
-            };
+            let app = this.clone();
             let Some(web_view) = app.active_web_view() else {
                 return;
             };
@@ -1592,12 +1750,11 @@ impl AppDelegate {
                 configuration.setWraps(true);
                 configuration.setCaseSensitive(false);
             }
+            let app_for_done = app.clone();
             let done = RcBlock::new(move |result: NonNull<WKFindResult>| {
                 // SAFETY: WebKit がメインスレッドで有効な結果を渡す。
                 let found = unsafe { result.as_ref().matchFound() };
-                if let Some(app) = app_delegate() {
-                    app.after_find(found, backwards, restart);
-                }
+                app_for_done.after_find(found, backwards, restart);
             });
             let query = app
                 .ivars()
@@ -1645,12 +1802,14 @@ impl AppDelegate {
                 return;
             };
             let script = find_bar::count_script(&find_bar.field.stringValue().to_string());
-            let counted = RcBlock::new(|result: *mut AnyObject, _error: *mut NSError| {
+            let this = self.retain();
+            let counted = RcBlock::new(move |result: *mut AnyObject, _error: *mut NSError| {
                 // SAFETY: WebKit がメインスレッドで、数値（または nil）を渡して呼ぶ。
                 let count = unsafe { result.as_ref() }
                     .and_then(|r| r.downcast_ref::<NSNumber>())
                     .map_or(0, |n| n.integerValue().max(0) as usize);
-                if let Some(app) = app_delegate() {
+                {
+                    let app = &this;
                     // 数え方の違い（非表示の文字など）で 0 になっても、見つかった 1 件は数える
                     app.ivars().find_count.set(count.max(1));
                     app.refresh_find_count();
@@ -1781,19 +1940,17 @@ impl AppDelegate {
 
     /// ターミナルの開閉をアニメーションで反映する。閉じ終わったら枠を隠す（描画を止める）
     fn animate_terminal(&self) {
-        let changes = RcBlock::new(|context: NonNull<NSAnimationContext>| {
+        let this = self.retain();
+        let changes = RcBlock::new(move |context: NonNull<NSAnimationContext>| {
             // SAFETY: AppKit がアニメーション中だけ有効なコンテキストを渡す。
             let context = unsafe { context.as_ref() };
             context.setDuration(TERMINAL_ANIMATION_DURATION);
             context.setAllowsImplicitAnimation(true);
-            if let Some(app) = app_delegate() {
-                app.layout_content();
-            }
+            this.layout_content();
         });
-        let completion = RcBlock::new(|| {
-            let Some(app) = app_delegate() else {
-                return;
-            };
+        let this = self.retain();
+        let completion = RcBlock::new(move || {
+            let app = &this;
             let ivars = app.ivars();
             // 閉じている途中で開き直していなければ隠す
             if !ivars.terminal_visible.get()
@@ -1900,14 +2057,13 @@ impl AppDelegate {
 
     /// サイドバーの幅・位置と文字の表示を、アニメーションで切り替える。
     fn animate_sidebar(&self) {
-        let changes = RcBlock::new(|context: NonNull<NSAnimationContext>| {
+        let this = self.retain();
+        let changes = RcBlock::new(move |context: NonNull<NSAnimationContext>| {
             // SAFETY: AppKit がアニメーション中だけ有効なコンテキストを渡す。
             let context = unsafe { context.as_ref() };
             context.setDuration(SIDEBAR_ANIMATION_DURATION);
             context.setAllowsImplicitAnimation(true);
-            if let Some(app) = app_delegate() {
-                app.refresh_tab_list();
-            }
+            this.refresh_tab_list();
         });
         NSAnimationContext::runAnimationGroup(&changes);
     }
@@ -2244,16 +2400,13 @@ impl AppDelegate {
             tab_list.insertArrangedSubview_atIndex(&row.background, to as isize);
             rows.insert(to, row);
         }
-        let changes = RcBlock::new(|context: NonNull<NSAnimationContext>| {
+        let tab_list_for_animation = tab_list.retain();
+        let changes = RcBlock::new(move |context: NonNull<NSAnimationContext>| {
             // SAFETY: AppKit がアニメーション中だけ有効なコンテキストを渡す。
             let context = unsafe { context.as_ref() };
             context.setDuration(TAB_MOVE_ANIMATION_DURATION);
             context.setAllowsImplicitAnimation(true);
-            if let Some(tab_list) =
-                app_delegate().and_then(|app| app.ivars().tab_list.get().cloned())
-            {
-                tab_list.layoutSubtreeIfNeeded();
-            }
+            tab_list_for_animation.layoutSubtreeIfNeeded();
         });
         NSAnimationContext::runAnimationGroup(&changes);
     }
@@ -2304,6 +2457,7 @@ impl AppDelegate {
         let Some(id) = self.tab_of(web_view) else {
             return;
         };
+        let this = self.retain();
         let handler = RcBlock::new(move |result: *mut AnyObject, _error: *mut NSError| {
             // SAFETY: WebKit はメインスレッドで、文字列（または nil）を渡して呼ぶ。
             let Some(result) = (unsafe { result.as_ref() }) else {
@@ -2312,9 +2466,7 @@ impl AppDelegate {
             let Some(href) = result.downcast_ref::<NSString>() else {
                 return;
             };
-            if let Some(app) = app_delegate() {
-                app.download_favicon(id, href);
-            }
+            this.download_favicon(id, href);
         });
         unsafe {
             web_view.evaluateJavaScript_completionHandler(
@@ -2336,6 +2488,7 @@ impl AppDelegate {
                 Some(&NSOperationQueue::mainQueue()),
             )
         });
+        let this = self.retain();
         let handler = RcBlock::new(
             move |data: *mut NSData, _response: *mut NSURLResponse, _error: *mut NSError| {
                 // SAFETY: メインキューで呼ばれ、data は nil か NSData。
@@ -2346,9 +2499,7 @@ impl AppDelegate {
                     return;
                 };
                 image.setSize(NSSize::new(FAVICON_SIZE, FAVICON_SIZE));
-                let Some(app) = app_delegate() else {
-                    return;
-                };
+                let app = &this;
                 if let Some(tab) = app
                     .ivars()
                     .tabs
@@ -3203,8 +3354,73 @@ fn show_inspector(web_view: &WKWebView) {
     }
 }
 
-fn app_delegate() -> Option<Retained<AppDelegate>> {
-    APP_DELEGATE.with(|d| d.borrow().clone())
+/// いちばん手前のブラウザのウィンドウ（履歴や設定のウィンドウが手前にあっても、その後ろのもの）
+fn front_controller() -> Option<Retained<WindowController>> {
+    let controllers = all_controllers();
+    let mtm = MainThreadMarker::new()?;
+    for window in NSApplication::sharedApplication(mtm)
+        .orderedWindows()
+        .iter()
+    {
+        if let Some(controller) = controllers.iter().find(|c| {
+            c.ivars()
+                .window
+                .get()
+                .is_some_and(|w| std::ptr::eq(&**w, &*window))
+        }) {
+            return Some(controller.clone());
+        }
+    }
+    controllers.last().cloned()
+}
+
+/// `window` を受け持つブラウザのウィンドウ
+fn controller_for_window(window: &NSWindow) -> Option<Retained<WindowController>> {
+    all_controllers().into_iter().find(|c| {
+        c.ivars()
+            .window
+            .get()
+            .is_some_and(|w| std::ptr::eq(&**w, window))
+    })
+}
+
+/// `view` を載せているブラウザのウィンドウ
+fn controller_for_view(view: &NSView) -> Option<Retained<WindowController>> {
+    controller_for_window(&*view.window()?)
+}
+
+fn all_controllers() -> Vec<Retained<WindowController>> {
+    CONTROLLERS.with(|c| c.borrow().clone())
+}
+
+/// 全ウィンドウで共有する Web ビューの設定
+fn shared_configuration(mtm: MainThreadMarker) -> Retained<WKWebViewConfiguration> {
+    CONFIGURATION.with(|c| c.get_or_init(|| make_configuration(mtm)).clone())
+}
+
+/// 新しいブラウザのウィンドウを開く。`saved` があればそのタブを復元し、`url` があれば新しいタブで開く。
+/// どちらもなければホームを開く
+fn open_browser_window(
+    mtm: MainThreadMarker,
+    saved: Option<session::SavedWindow>,
+    url: Option<Url>,
+) -> Retained<WindowController> {
+    let controller = WindowController::new(mtm);
+    CONTROLLERS.with(|c| c.borrow_mut().push(controller.clone()));
+    controller.open_window(saved, url);
+    controller
+}
+
+/// 全ウィンドウのタブを保存する（次に起動したときに復元する）。終了中は保存し直さない
+fn save_all_sessions() {
+    if TERMINATING.with(Cell::get) {
+        return;
+    }
+    let windows: Vec<session::SavedWindow> = all_controllers()
+        .iter()
+        .filter_map(|c| c.saved_window())
+        .collect();
+    session::save(&windows);
 }
 
 fn build_main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
@@ -3269,6 +3485,7 @@ fn build_main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
 
     let mut file_items = vec![
         item(mtm, "新規タブ", Some(sel!(newTab:)), "t"),
+        item(mtm, "新規ウィンドウ", Some(sel!(newWindow:)), "n"),
         item(mtm, "タブを閉じる", Some(sel!(closeTab:)), "w"),
         NSMenuItem::separatorItem(mtm),
         item(mtm, "PDF として書き出す…", Some(sel!(exportPDF:)), ""),
@@ -3421,16 +3638,19 @@ fn main() {
     app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
     app.setMainMenu(Some(&build_main_menu(mtm)));
 
-    let delegate = AppDelegate::new(mtm);
-    APP_DELEGATE.with(|d| *d.borrow_mut() = Some(delegate.clone()));
-    app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+    let controller = AppController::new(mtm);
+    // NSApplication の delegate は弱参照なので、終了まで持っておく
+    APP_CONTROLLER.with(|c| {
+        let _ = c.set(controller.clone());
+    });
+    app.setDelegate(Some(ProtocolObject::from_ref(&*controller)));
     // 「ブックマーク」メニューは開く前にブックマークを並べ直す
     if let Some(menu) = app
         .mainMenu()
         .and_then(|m| m.itemWithTitle(&NSString::from_str(BOOKMARKS_MENU_TITLE)))
         .and_then(|item| item.submenu())
     {
-        menu.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+        menu.setDelegate(Some(ProtocolObject::from_ref(&*controller)));
     }
 
     #[allow(deprecated)]
