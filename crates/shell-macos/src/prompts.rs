@@ -235,6 +235,23 @@ impl WindowController {
         );
     }
 
+    /// ページが通知を出す許可を求めたときのシート。`done(許可したか)` を呼ぶ
+    pub(crate) fn present_notification_permission(
+        &self,
+        origin: &WKSecurityOrigin,
+        done: impl Fn(bool) + 'static,
+    ) {
+        let origin = forwarding_target(origin, objc2::sel!(host));
+        let host = unsafe { origin.host() }.to_string();
+        self.alert_sheet_titled(
+            &format!("「{host}」が通知の送信を求めています"),
+            "許可すると、このサイトからの通知が macOS の通知として表示されます。",
+            &["許可", "許可しない"],
+            None,
+            done,
+        );
+    }
+
     /// NSAlert をシートで表示し、閉じたら `on_close(最初のボタンが押されたか)` を呼ぶ。
     fn alert_sheet(
         &self,

@@ -10,6 +10,7 @@
 mod downloads;
 mod find_bar;
 mod library;
+mod notifications;
 mod prompts;
 mod session;
 mod suggestions;
@@ -831,6 +832,31 @@ define_class!(
             let done = decision_handler.copy();
             self.present_permission(&origin, "位置情報", move |granted| {
                 done.call((objc2::runtime::Bool::new(granted),));
+            });
+        }
+
+        /// ページが通知（Notification API）を出す許可を求めた。プライベートウィンドウと、
+        /// .app から起動していない（通知を出せない）ときは尋ねずに拒否する
+        #[unsafe(method(_webView:requestNotificationPermissionForSecurityOrigin:decisionHandler:))]
+        fn request_notification_permission(
+            &self,
+            _web_view: &WKWebView,
+            origin: &WKSecurityOrigin,
+            decision_handler: &block2::DynBlock<dyn Fn(objc2::runtime::Bool)>,
+        ) {
+            let done = decision_handler.copy();
+            if self.ivars().private.get() || !notifications::available() {
+                done.call((objc2::runtime::Bool::NO,));
+                return;
+            }
+            let key = notifications::origin_key(origin);
+            if let Some(allowed) = notifications::permission(&key) {
+                done.call((objc2::runtime::Bool::new(allowed),));
+                return;
+            }
+            self.present_notification_permission(origin, move |allowed| {
+                notifications::set_permission(&key, allowed);
+                done.call((objc2::runtime::Bool::new(allowed),));
             });
         }
 
@@ -2639,6 +2665,7 @@ impl WindowController {
             web_view.setAllowsMagnification(true);
             // Safari の「開発」メニューや showWebInspector から検査できるようにする
             web_view.setInspectable(true);
+            notifications::install(&web_view);
             for key in OBSERVED_KEYS {
                 web_view.addObserver_forKeyPath_options_context(
                     self,
