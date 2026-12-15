@@ -860,6 +860,51 @@ define_class!(
             });
         }
 
+        /// 右クリックメニューの「画像をダウンロード」「リンク先のファイルをダウンロード」（非公開のデリゲート）
+        #[unsafe(method(_webView:contextMenuDidCreateDownload:))]
+        fn context_menu_did_create_download(&self, _web_view: &WKWebView, download: &WKDownload) {
+            downloads::manager(self.mtm()).start(download);
+        }
+
+        /// 右クリックメニューを出す前に、新しいタブ・ウィンドウで開く項目を noctis の動きに合わせる
+        #[unsafe(method(_webView:getContextMenuFromProposedMenu:forElement:userInfo:completionHandler:))]
+        fn get_context_menu(
+            &self,
+            _web_view: &WKWebView,
+            menu: &NSMenu,
+            element: &AnyObject,
+            _user_info: Option<&AnyObject>,
+            completion_handler: &block2::DynBlock<dyn Fn(*mut NSMenu)>,
+        ) {
+            self.adjust_context_menu(menu, element);
+            completion_handler.call((menu as *const NSMenu as *mut NSMenu,));
+        }
+
+        /// 右クリックメニューの「リンクを新しいタブで開く」など（representedObject に URL）
+        #[unsafe(method(openURLInNewTab:))]
+        fn open_url_in_new_tab(&self, sender: &NSMenuItem) {
+            let Some(url) = sender.representedObject().and_then(|o| o.downcast::<NSURL>().ok()) else {
+                return;
+            };
+            if let Some(configuration) = self.ivars().configuration.get().cloned() {
+                let web_view = self.insert_tab_after_active(&configuration, false);
+                unsafe { web_view.loadRequest(&NSURLRequest::requestWithURL(&url)) };
+            }
+        }
+
+        /// 右クリックメニューの「リンクを新規ウインドウで開く」（プライベートウィンドウからはプライベートで開く）
+        #[unsafe(method(openURLInNewWindow:))]
+        fn open_url_in_new_window(&self, sender: &NSMenuItem) {
+            let url = sender
+                .representedObject()
+                .and_then(|o| o.downcast::<NSURL>().ok())
+                .and_then(|url| url.absoluteString())
+                .and_then(|url| Url::parse(&url.to_string()).ok());
+            if let Some(url) = url {
+                open_browser_window(self.mtm(), None, Some(url), self.ivars().private.get());
+            }
+        }
+
         #[unsafe(method(addressEntered:))]
         fn address_entered(&self, sender: &NSTextField) {
             self.hide_suggestions();
@@ -2607,6 +2652,56 @@ impl WindowController {
     }
 
     /// 表示中のタブのすぐ後ろに空のタブを追加する（リンクから開くタブ）
+    /// 右クリックメニューの、新規ウインドウで開く項目を作り替える。
+    /// WebKit の既定ではどれも createWebView（noctis ではタブ）になり、項目名と動きが合わないため
+    fn adjust_context_menu(&self, menu: &NSMenu, element: &AnyObject) {
+        let hit_test: Option<Retained<AnyObject>> = unsafe { msg_send![element, hitTestResult] };
+        let url_of = |key: &str| -> Option<Retained<NSURL>> {
+            let hit_test = hit_test.as_ref()?;
+            let value: Option<Retained<AnyObject>> =
+                unsafe { msg_send![&**hit_test, valueForKey: &*NSString::from_str(key)] };
+            value?.downcast::<NSURL>().ok()
+        };
+        let link = url_of("absoluteLinkURL");
+        let image = url_of("absoluteImageURL");
+        let mtm = self.mtm();
+        let items = menu.itemArray();
+        for item in items.iter() {
+            let identifier = objc2_app_kit::NSUserInterfaceItemIdentification::identifier(&*item)
+                .map(|i| i.to_string())
+                .unwrap_or_default();
+            if identifier == "WKMenuItemIdentifierOpenLinkInNewWindow"
+                && let Some(link) = &link
+            {
+                let tab_item = context_menu_item(
+                    mtm,
+                    "リンクを新しいタブで開く",
+                    sel!(openURLInNewTab:),
+                    self,
+                    link,
+                );
+                tab_item.setImage(symbol_image(NEW_TAB_SYMBOL, "新しいタブ").as_deref());
+                let index = menu.indexOfItem(&item);
+                menu.insertItem_atIndex(&tab_item, index);
+                unsafe {
+                    item.setTarget(Some(self));
+                    item.setAction(Some(sel!(openURLInNewWindow:)));
+                }
+                unsafe { item.setRepresentedObject(Some(link)) };
+            } else if identifier == "WKMenuItemIdentifierOpenImageInNewWindow"
+                && let Some(image) = &image
+            {
+                item.setTitle(&NSString::from_str("画像を新しいタブで開く"));
+                item.setImage(symbol_image(NEW_TAB_SYMBOL, "新しいタブ").as_deref());
+                unsafe {
+                    item.setTarget(Some(self));
+                    item.setAction(Some(sel!(openURLInNewTab:)));
+                }
+                unsafe { item.setRepresentedObject(Some(image)) };
+            }
+        }
+    }
+
     fn insert_tab_after_active(
         &self,
         configuration: &WKWebViewConfiguration,
@@ -3144,6 +3239,30 @@ fn toolbar_identifiers() -> Retained<NSArray<NSString>> {
 /// ファビコンがないときのアイコン。
 fn default_favicon() -> Retained<NSImage> {
     symbol_image("globe", "Web ページ").expect("SF Symbol exists")
+}
+
+/// 右クリックメニューの「新しいタブで開く」のアイコン
+const NEW_TAB_SYMBOL: &str = "plus.square.on.square";
+
+/// 右クリックメニューに足す項目（`url` を representedObject に持つ）
+fn context_menu_item(
+    mtm: MainThreadMarker,
+    title: &str,
+    action: Sel,
+    target: &AnyObject,
+    url: &NSURL,
+) -> Retained<NSMenuItem> {
+    let item = unsafe {
+        NSMenuItem::initWithTitle_action_keyEquivalent(
+            NSMenuItem::alloc(mtm),
+            &NSString::from_str(title),
+            Some(action),
+            &NSString::new(),
+        )
+    };
+    unsafe { item.setTarget(Some(target)) };
+    unsafe { item.setRepresentedObject(Some(url)) };
+    item
 }
 
 /// SF Symbols の画像。
