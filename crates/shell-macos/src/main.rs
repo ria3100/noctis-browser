@@ -17,14 +17,15 @@ use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSAutoresizingMaskOptions,
-    NSBackingStoreType, NSBox, NSBoxType, NSColor, NSEvent, NSEventModifierFlags, NSFocusRingType,
-    NSImage, NSLayoutAttribute, NSLineBreakMode, NSMenu, NSMenuItem, NSMenuToolbarItem,
-    NSResponder, NSSegmentDistribution, NSSegmentSwitchTracking, NSSegmentedControl, NSTextField,
-    NSTitlePosition, NSTitlebarAccessoryViewController, NSToolbar, NSToolbarDelegate,
-    NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem,
-    NSToolbarItemValidation, NSToolbarItemVisibilityPriorityHigh, NSView,
-    NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
-    NSWindow, NSWindowStyleMask, NSWindowTitleVisibility, NSWindowToolbarStyle,
+    NSBackingStoreType, NSBox, NSBoxType, NSButton, NSCellImagePosition, NSColor, NSEvent,
+    NSEventModifierFlags, NSFocusRingType, NSImage, NSLayoutAttribute,
+    NSLayoutConstraintOrientation, NSLineBreakMode, NSMenu, NSMenuItem, NSMenuToolbarItem,
+    NSResponder, NSScrollView, NSStackView, NSTextAlignment, NSTextField, NSTitlePosition,
+    NSToolbar, NSToolbarDelegate, NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier,
+    NSToolbarItem, NSToolbarItemValidation, NSToolbarItemVisibilityPriorityHigh,
+    NSUserInterfaceLayoutOrientation, NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial,
+    NSVisualEffectState, NSVisualEffectView, NSWindow, NSWindowStyleMask, NSWindowTitleVisibility,
+    NSWindowToolbarStyle,
 };
 use objc2_foundation::{
     NSArray, NSBundle, NSCopying, NSEdgeInsets, NSError, NSKeyValueObservingOptions,
@@ -40,7 +41,10 @@ use url::Url;
 
 const INITIAL_WIDTH: f64 = 1200.0;
 const INITIAL_HEIGHT: f64 = 800.0;
-const TAB_BAR_HEIGHT: f64 = 28.0;
+/// 垂直タブのサイドバーの幅
+const SIDEBAR_WIDTH: f64 = 240.0;
+/// サイドバーのタブ 1 行の高さ
+const TAB_ROW_HEIGHT: f64 = 32.0;
 const ADDRESS_BAR_MIN_WIDTH: f64 = 240.0;
 const ADDRESS_BAR_MAX_WIDTH: f64 = 640.0;
 const ADDRESS_BAR_HEIGHT: f64 = 28.0;
@@ -49,9 +53,11 @@ const ADDRESS_BAR_CORNER_RADIUS: f64 = 8.0;
 const ADDRESS_BAR_FILL_ALPHA: f64 = 0.1;
 /// アドレスバーの左右の内側の余白
 const ADDRESS_BAR_PADDING: f64 = 10.0;
-const MARGIN: f64 = 8.0;
+/// サイドバーの内側の余白
+const SIDEBAR_PADDING: f64 = 8.0;
 
 // ツールバーの項目
+const ITEM_SIDEBAR: &str = "noctis.sidebar";
 const ITEM_BACK: &str = "noctis.back";
 const ITEM_FORWARD: &str = "noctis.forward";
 const ITEM_ADDRESS: &str = "noctis.address";
@@ -84,12 +90,16 @@ struct Ivars {
     /// アドレスバーの背景（ツールバーにはこれを置く）
     address_box: OnceCell<Retained<NSBox>>,
     toolbar: OnceCell<Retained<NSToolbar>>,
-    tab_bar: OnceCell<Retained<NSSegmentedControl>>,
-    /// タブバーを載せるタイトルバー下端のアクセサリ（ツールバーと一緒に半透明になる）
-    tab_bar_accessory: OnceCell<Retained<NSTitlebarAccessoryViewController>>,
-    /// ツールバーとタブバーの背面に敷く、ウィンドウの後ろ（デスクトップ）を透かすぼかし
+    /// ツールバーの背面に敷く、ウィンドウの後ろ（デスクトップ）を透かすぼかし
     toolbar_backdrop: OnceCell<Retained<NSVisualEffectView>>,
-    /// WKWebView を並べる領域（ウィンドウ全体。上端はツールバーとタブバーの下に潜る）
+    /// 垂直タブのサイドバー（ツールバーの下、ウィンドウの左端）
+    sidebar: OnceCell<Retained<NSVisualEffectView>>,
+    /// サイドバーのタブの行を縦に並べるビュー
+    tab_list: OnceCell<Retained<NSStackView>>,
+    /// サイドバーのタブの行（tabs と同じ順。足りない分は作り、余った分は外す）
+    tab_rows: RefCell<Vec<TabRow>>,
+    sidebar_hidden: Cell<bool>,
+    /// WKWebView を並べる領域（サイドバーの右。上端はツールバーの下に潜る）
     container: OnceCell<Retained<NSView>>,
     /// 全タブで共有する設定（Cookie などの保存先を含む）
     configuration: OnceCell<Retained<WKWebViewConfiguration>>,
@@ -100,6 +110,29 @@ struct Ivars {
     /// 表示中のシート（ページからのダイアログ）。タブを閉じるときに応答する
     sheets: RefCell<Vec<Retained<NSWindow>>>,
 }
+
+/// サイドバーのタブ 1 行（背景・タイトル・閉じるボタン）。
+/// ボタンの tag にタブの ID を入れ、押されたときにどのタブかを引く。
+struct TabRow {
+    background: Retained<NSBox>,
+    title: Retained<NSButton>,
+    close: Retained<NSButton>,
+}
+
+define_class!(
+    /// 上端を原点にするビュー（スクロールビューの中身を上から詰めるため）。
+    #[unsafe(super(NSView, NSResponder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "NoctisFlippedView"]
+    struct FlippedView;
+
+    impl FlippedView {
+        #[unsafe(method(isFlipped))]
+        fn is_flipped(&self) -> bool {
+            true
+        }
+    }
+);
 
 define_class!(
     /// ⌘ 付きのキーを、ページより先にメニューのショートカットに照合するウィンドウ。
@@ -301,8 +334,8 @@ define_class!(
             if self.ivars().window.get().is_some_and(|w| {
                 std::ptr::eq(&**w as *const NSWindow as *const AnyObject, object)
             }) {
-                // ツールバー・タブバーの高さが変わった（タブバーの表示切り替えや全画面）
-                self.apply_obscured_insets();
+                // ツールバーの高さが変わった（全画面など）
+                self.layout_content();
                 return;
             }
             let tab = self
@@ -316,7 +349,7 @@ define_class!(
                 if let Some(toolbar) = self.ivars().toolbar.get() {
                     toolbar.validateVisibleItems();
                 }
-                self.refresh_tab_bar();
+                self.refresh_tab_list();
                 if self.ivars().active_tab.get() == Some(tab) {
                     self.refresh_active_tab_info(false);
                 }
@@ -354,9 +387,23 @@ define_class!(
             }
         }
 
-        #[unsafe(method(tabSelected:))]
-        fn tab_selected(&self, sender: &NSSegmentedControl) {
-            self.activate_tab_at(sender.selectedSegment());
+        /// サイドバーのタブの行が押された（tag がタブの ID）
+        #[unsafe(method(tabRowClicked:))]
+        fn tab_row_clicked(&self, sender: &NSButton) {
+            self.activate_tab(sender.tag() as TabId);
+        }
+
+        /// サイドバーの行の閉じるボタンが押された（tag がタブの ID）
+        #[unsafe(method(closeTabRow:))]
+        fn close_tab_row(&self, sender: &NSButton) {
+            self.close_tab_by_id(sender.tag() as TabId);
+        }
+
+        #[unsafe(method(toggleTabSidebar:))]
+        fn toggle_tab_sidebar(&self, _sender: Option<&AnyObject>) {
+            let hidden = !self.ivars().sidebar_hidden.get();
+            self.ivars().sidebar_hidden.set(hidden);
+            self.layout_content();
         }
 
         /// ⌘1〜⌘9（tag が 1〜9。9 は最後のタブ）
@@ -554,33 +601,6 @@ impl AppDelegate {
         let root = window.contentView().expect("window has a content view");
         let bounds = root.bounds();
 
-        // タブバー（タイトルバー下端のアクセサリとしてツールバーの下に置く。タブが 1 つのときは隠す）
-        let tab_bar_host = NSView::initWithFrame(
-            NSView::alloc(mtm),
-            NSRect::new(
-                NSPoint::new(0.0, 0.0),
-                NSSize::new(bounds.size.width, TAB_BAR_HEIGHT),
-            ),
-        );
-        let tab_bar = NSSegmentedControl::new(mtm);
-        tab_bar.setFrame(NSRect::new(
-            NSPoint::new(MARGIN, 2.0),
-            NSSize::new(bounds.size.width - MARGIN * 2.0, TAB_BAR_HEIGHT - 4.0),
-        ));
-        tab_bar.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable);
-        tab_bar.setTrackingMode(NSSegmentSwitchTracking::SelectOne);
-        tab_bar.setSegmentDistribution(NSSegmentDistribution::FillEqually);
-        unsafe {
-            tab_bar.setTarget(Some(self));
-            tab_bar.setAction(Some(sel!(tabSelected:)));
-        }
-        tab_bar_host.addSubview(&tab_bar);
-        let tab_bar_accessory = NSTitlebarAccessoryViewController::new(mtm);
-        tab_bar_accessory.setView(&tab_bar_host);
-        tab_bar_accessory.setLayoutAttribute(NSLayoutAttribute::Bottom);
-        tab_bar_accessory.setHidden(true);
-        window.addTitlebarAccessoryViewController(&tab_bar_accessory);
-
         // WKWebView を並べる領域（残りすべて）
         let container = NSView::initWithFrame(NSView::alloc(mtm), bounds);
         container.setAutoresizingMask(
@@ -602,10 +622,13 @@ impl AppDelegate {
         root.addSubview(&backdrop);
         let _ = ivars.toolbar_backdrop.set(backdrop);
 
+        let (sidebar, tab_list) = self.make_sidebar();
+        root.addSubview(&sidebar);
+        let _ = ivars.sidebar.set(sidebar);
+        let _ = ivars.tab_list.set(tab_list);
+
         let _ = ivars.window.set(window.clone());
-        let _ = ivars.tab_bar.set(tab_bar);
-        let _ = ivars.tab_bar_accessory.set(tab_bar_accessory);
-        // ツールバーとタブバーの高さの変化を受けて、ページの隠れる範囲を更新する
+        // ツールバーの高さの変化（全画面など）を受けて、サイドバーとページの配置を更新する
         unsafe {
             window.addObserver_forKeyPath_options_context(
                 self,
@@ -645,6 +668,11 @@ impl AppDelegate {
             }
         };
         match identifier.to_string().as_str() {
+            ITEM_SIDEBAR => {
+                button("sidebar.left", "サイドバー", sel!(toggleTabSidebar:));
+                // 戻る・進むと同じ先頭のまとまりに入れ、その左端に置く
+                item.setNavigational(true);
+            }
             ITEM_BACK => {
                 button("chevron.left", "戻る", sel!(goBack:));
                 item.setNavigational(true);
@@ -704,36 +732,221 @@ impl AppDelegate {
         Retained::into_super(item)
     }
 
-    /// タブが 2 つ以上のときだけタブバーを出す。
+    /// サイドバーとページの領域を、ツールバーの高さとサイドバーの表示状態に合わせて配置する。
     fn layout_content(&self) {
         let ivars = self.ivars();
-        if let Some(accessory) = ivars.tab_bar_accessory.get() {
-            let show_tab_bar = ivars.tabs.borrow().len() > 1;
-            if accessory.isHidden() == show_tab_bar {
-                accessory.setHidden(!show_tab_bar);
-            }
-        }
-        self.apply_obscured_insets();
-    }
-
-    /// ツールバーとタブバーに隠れるページ上端の高さを、各 WKWebView に伝える。
-    fn apply_obscured_insets(&self) {
-        let Some(window) = self.ivars().window.get() else {
+        let Some(window) = ivars.window.get() else {
             return;
         };
         let Some(root) = window.contentView() else {
             return;
         };
         let bounds = root.bounds();
+        // ツールバーに隠れる上端の高さ
         let top = (bounds.size.height - window.contentLayoutRect().size.height).max(0.0);
-        if let Some(backdrop) = self.ivars().toolbar_backdrop.get() {
+        if let Some(backdrop) = ivars.toolbar_backdrop.get() {
             backdrop.setFrame(NSRect::new(
                 NSPoint::new(0.0, bounds.size.height - top),
                 NSSize::new(bounds.size.width, top),
             ));
         }
-        for tab in self.ivars().tabs.borrow().iter() {
+        let hidden = ivars.sidebar_hidden.get();
+        let sidebar_width = if hidden { 0.0 } else { SIDEBAR_WIDTH };
+        if let Some(sidebar) = ivars.sidebar.get() {
+            sidebar.setHidden(hidden);
+            sidebar.setFrame(NSRect::new(
+                NSPoint::new(0.0, 0.0),
+                NSSize::new(SIDEBAR_WIDTH, bounds.size.height - top),
+            ));
+        }
+        if let Some(container) = ivars.container.get() {
+            container.setFrame(NSRect::new(
+                NSPoint::new(sidebar_width, 0.0),
+                NSSize::new(bounds.size.width - sidebar_width, bounds.size.height),
+            ));
+        }
+        for tab in ivars.tabs.borrow().iter() {
             set_obscured_top_inset(&tab.web_view, top);
+        }
+    }
+
+    /// 垂直タブのサイドバーを作る（上に「新しいタブ」、その下にタブの一覧）。
+    fn make_sidebar(&self) -> (Retained<NSVisualEffectView>, Retained<NSStackView>) {
+        let mtm = self.mtm();
+        // ツールバーと同じぼかしにして、ツールバーとひと続きに見せる
+        let sidebar = NSVisualEffectView::new(mtm);
+        sidebar.setMaterial(NSVisualEffectMaterial::Popover);
+        sidebar.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
+        sidebar.setState(NSVisualEffectState::FollowsWindowActiveState);
+        sidebar.setAutoresizingMask(NSAutoresizingMaskOptions::ViewHeightSizable);
+
+        let new_tab = unsafe {
+            NSButton::buttonWithTitle_target_action(
+                &NSString::from_str("新しいタブ"),
+                Some(self),
+                Some(sel!(newTab:)),
+                mtm,
+            )
+        };
+        new_tab.setImage(symbol_image("plus", "新しいタブ").as_deref());
+        new_tab.setImagePosition(NSCellImagePosition::ImageLeading);
+        new_tab.setBordered(false);
+        new_tab.setAlignment(NSTextAlignment::Left);
+        new_tab.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
+        new_tab.setTranslatesAutoresizingMaskIntoConstraints(false);
+        sidebar.addSubview(&new_tab);
+
+        let tab_list = NSStackView::new(mtm);
+        tab_list.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
+        tab_list.setAlignment(NSLayoutAttribute::Leading);
+        tab_list.setSpacing(2.0);
+        tab_list.setTranslatesAutoresizingMaskIntoConstraints(false);
+
+        // タブが多いときはスクロールする。中身は上から詰める
+        let document: Retained<FlippedView> = unsafe { msg_send![FlippedView::alloc(mtm), init] };
+        document.setTranslatesAutoresizingMaskIntoConstraints(false);
+        document.addSubview(&tab_list);
+        let scroll = NSScrollView::new(mtm);
+        scroll.setDrawsBackground(false);
+        scroll.setHasVerticalScroller(true);
+        scroll.setAutohidesScrollers(true);
+        scroll.setDocumentView(Some(&document));
+        scroll.setTranslatesAutoresizingMaskIntoConstraints(false);
+        sidebar.addSubview(&scroll);
+
+        let clip = scroll.contentView();
+        let constraints = [
+            new_tab
+                .topAnchor()
+                .constraintEqualToAnchor_constant(&sidebar.topAnchor(), SIDEBAR_PADDING),
+            new_tab
+                .leadingAnchor()
+                .constraintEqualToAnchor_constant(&sidebar.leadingAnchor(), SIDEBAR_PADDING + 10.0),
+            new_tab
+                .trailingAnchor()
+                .constraintEqualToAnchor_constant(&sidebar.trailingAnchor(), -SIDEBAR_PADDING),
+            new_tab
+                .heightAnchor()
+                .constraintEqualToConstant(TAB_ROW_HEIGHT),
+            scroll
+                .topAnchor()
+                .constraintEqualToAnchor_constant(&new_tab.bottomAnchor(), 4.0),
+            scroll
+                .leadingAnchor()
+                .constraintEqualToAnchor(&sidebar.leadingAnchor()),
+            scroll
+                .trailingAnchor()
+                .constraintEqualToAnchor(&sidebar.trailingAnchor()),
+            scroll
+                .bottomAnchor()
+                .constraintEqualToAnchor(&sidebar.bottomAnchor()),
+            document
+                .topAnchor()
+                .constraintEqualToAnchor(&clip.topAnchor()),
+            document
+                .leadingAnchor()
+                .constraintEqualToAnchor(&clip.leadingAnchor()),
+            document
+                .widthAnchor()
+                .constraintEqualToAnchor(&clip.widthAnchor()),
+            tab_list
+                .topAnchor()
+                .constraintEqualToAnchor(&document.topAnchor()),
+            tab_list
+                .leadingAnchor()
+                .constraintEqualToAnchor_constant(&document.leadingAnchor(), SIDEBAR_PADDING),
+            tab_list
+                .trailingAnchor()
+                .constraintEqualToAnchor_constant(&document.trailingAnchor(), -SIDEBAR_PADDING),
+            document
+                .bottomAnchor()
+                .constraintEqualToAnchor_constant(&tab_list.bottomAnchor(), SIDEBAR_PADDING),
+        ];
+        for constraint in constraints {
+            constraint.setActive(true);
+        }
+        (sidebar, tab_list)
+    }
+
+    /// サイドバーのタブ 1 行を作る。
+    fn make_tab_row(&self, tab_list: &NSStackView) -> TabRow {
+        let mtm = self.mtm();
+        let background = NSBox::new(mtm);
+        background.setBoxType(NSBoxType::Custom);
+        background.setTitlePosition(NSTitlePosition::NoTitle);
+        background.setBorderWidth(0.0);
+        background.setCornerRadius(ADDRESS_BAR_CORNER_RADIUS);
+        background.setContentViewMargins(NSSize::new(0.0, 0.0));
+        background.setTranslatesAutoresizingMaskIntoConstraints(false);
+
+        let title = unsafe {
+            NSButton::buttonWithTitle_target_action(
+                &NSString::from_str(""),
+                Some(self),
+                Some(sel!(tabRowClicked:)),
+                mtm,
+            )
+        };
+        title.setBordered(false);
+        title.setAlignment(NSTextAlignment::Left);
+        title.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
+        title.setContentCompressionResistancePriority_forOrientation(
+            1.0,
+            NSLayoutConstraintOrientation::Horizontal,
+        );
+        title.setTranslatesAutoresizingMaskIntoConstraints(false);
+
+        let close = unsafe {
+            NSButton::buttonWithImage_target_action(
+                &symbol_image("xmark", "タブを閉じる").expect("SF Symbol exists"),
+                Some(self),
+                Some(sel!(closeTabRow:)),
+                mtm,
+            )
+        };
+        close.setBordered(false);
+        close.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
+        close.setToolTip(Some(&NSString::from_str("タブを閉じる")));
+        close.setTranslatesAutoresizingMaskIntoConstraints(false);
+
+        let content = background.contentView().expect("NSBox has a content view");
+        content.addSubview(&title);
+        content.addSubview(&close);
+        tab_list.addArrangedSubview(&background);
+        let constraints = [
+            background
+                .heightAnchor()
+                .constraintEqualToConstant(TAB_ROW_HEIGHT),
+            background
+                .widthAnchor()
+                .constraintEqualToAnchor(&tab_list.widthAnchor()),
+            title
+                .leadingAnchor()
+                .constraintEqualToAnchor_constant(&content.leadingAnchor(), 10.0),
+            title
+                .topAnchor()
+                .constraintEqualToAnchor(&content.topAnchor()),
+            title
+                .bottomAnchor()
+                .constraintEqualToAnchor(&content.bottomAnchor()),
+            title
+                .trailingAnchor()
+                .constraintEqualToAnchor_constant(&close.leadingAnchor(), -4.0),
+            close
+                .trailingAnchor()
+                .constraintEqualToAnchor_constant(&content.trailingAnchor(), -8.0),
+            close
+                .centerYAnchor()
+                .constraintEqualToAnchor(&content.centerYAnchor()),
+            close.widthAnchor().constraintEqualToConstant(16.0),
+        ];
+        for constraint in constraints {
+            constraint.setActive(true);
+        }
+        TabRow {
+            background,
+            title,
+            close,
         }
     }
 
@@ -841,7 +1054,7 @@ impl AppDelegate {
                 self.activate_tab(next);
             }
         }
-        self.refresh_tab_bar();
+        self.refresh_tab_list();
 
         // 最後のタブを閉じたらウィンドウを閉じる（アプリも終了する）
         if self.ivars().tabs.borrow().is_empty()
@@ -865,7 +1078,7 @@ impl AppDelegate {
         if let Some(window) = self.ivars().window.get() {
             window.makeFirstResponder(Some(&web_view));
         }
-        self.refresh_tab_bar();
+        self.refresh_tab_list();
         // タブを切り替えたら、入力中でもアドレスバーをそのタブの URL にする
         self.refresh_active_tab_info(true);
     }
@@ -915,25 +1128,38 @@ impl AppDelegate {
             .map(|t| t.web_view.clone())
     }
 
-    fn refresh_tab_bar(&self) {
-        let Some(tab_bar) = self.ivars().tab_bar.get() else {
+    /// サイドバーのタブの一覧を、タブの並び・タイトル・表示中のタブに合わせて更新する。
+    fn refresh_tab_list(&self) {
+        let Some(tab_list) = self.ivars().tab_list.get() else {
             return;
         };
         self.layout_content();
         let tabs = self.ivars().tabs.borrow();
-        tab_bar.setSegmentCount(tabs.len() as isize);
-        for (i, tab) in tabs.iter().enumerate() {
-            let label = NSString::from_str(&tab_label(&tab.web_view));
-            tab_bar.setLabel_forSegment(&label, i as isize);
-            tab_bar.setToolTip_forSegment(Some(&label), i as isize);
+        let mut rows = self.ivars().tab_rows.borrow_mut();
+        while rows.len() < tabs.len() {
+            let row = self.make_tab_row(tab_list);
+            rows.push(row);
         }
-        if let Some(index) = self
-            .ivars()
-            .active_tab
-            .get()
-            .and_then(|id| tabs.iter().position(|t| t.id == id))
-        {
-            tab_bar.setSelectedSegment(index as isize);
+        for row in rows.drain(tabs.len()..) {
+            tab_list.removeArrangedSubview(&row.background);
+            row.background.removeFromSuperview();
+        }
+        let active = self.ivars().active_tab.get();
+        for (tab, row) in tabs.iter().zip(rows.iter()) {
+            let label = NSString::from_str(&tab_label(&tab.web_view));
+            let is_active = active == Some(tab.id);
+            row.title.setTitle(&label);
+            row.title.setToolTip(Some(&label));
+            row.title.setTag(tab.id as isize);
+            row.close.setTag(tab.id as isize);
+            // 閉じるボタンは表示中のタブだけに出す
+            row.close.setHidden(!is_active);
+            let fill = if is_active {
+                NSColor::labelColor().colorWithAlphaComponent(ADDRESS_BAR_FILL_ALPHA)
+            } else {
+                NSColor::clearColor()
+            };
+            row.background.setFillColor(&fill);
         }
     }
 
@@ -985,7 +1211,8 @@ fn toolbar_identifiers() -> Retained<NSArray<NSString>> {
     // SAFETY: AppKit が定義する定数を読むだけ。
     let flexible_space = unsafe { NSToolbarFlexibleSpaceItemIdentifier }.copy();
     NSArray::from_retained_slice(&[
-        // 左に戻る・進む・再読み込み、中央にアドレスバー、右端に「…」メニュー
+        // 左にサイドバー・戻る・進む・再読み込み、中央にアドレスバー、右端に「…」メニュー
+        NSString::from_str(ITEM_SIDEBAR),
         NSString::from_str(ITEM_BACK),
         NSString::from_str(ITEM_FORWARD),
         NSString::from_str(ITEM_RELOAD),
@@ -1243,6 +1470,16 @@ fn build_main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
         mtm,
         "表示",
         &[
+            with_modifiers(
+                item(
+                    mtm,
+                    "サイドバーの表示を切り替える",
+                    Some(sel!(toggleTabSidebar:)),
+                    "s",
+                ),
+                NSEventModifierFlags::Command | NSEventModifierFlags::Control,
+            ),
+            NSMenuItem::separatorItem(mtm),
             item(mtm, "場所を開く", Some(sel!(focusAddressBar:)), "l"),
             item(mtm, "再読み込み", Some(sel!(reloadPage:)), "r"),
             NSMenuItem::separatorItem(mtm),
