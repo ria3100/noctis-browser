@@ -17,17 +17,18 @@ use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSAutoresizingMaskOptions,
-    NSBackingStoreType, NSEvent, NSEventModifierFlags, NSImage, NSMenu, NSMenuItem, NSResponder,
-    NSSegmentDistribution, NSSegmentSwitchTracking, NSSegmentedControl, NSTextField,
-    NSTextFieldBezelStyle, NSToolbar, NSToolbarDelegate, NSToolbarDisplayMode,
-    NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem, NSToolbarItemValidation,
-    NSToolbarItemVisibilityPriorityHigh, NSView, NSWindow, NSWindowStyleMask,
-    NSWindowTitleVisibility, NSWindowToolbarStyle,
+    NSBackingStoreType, NSEvent, NSEventModifierFlags, NSImage, NSLayoutAttribute, NSMenu,
+    NSMenuItem, NSResponder, NSSegmentDistribution, NSSegmentSwitchTracking, NSSegmentedControl,
+    NSTextField, NSTextFieldBezelStyle, NSTitlebarAccessoryViewController, NSToolbar,
+    NSToolbarDelegate, NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem,
+    NSToolbarItemValidation, NSToolbarItemVisibilityPriorityHigh, NSView, NSWindow,
+    NSWindowStyleMask, NSWindowTitleVisibility, NSWindowToolbarStyle,
 };
 use objc2_foundation::{
-    NSArray, NSBundle, NSCopying, NSError, NSKeyValueObservingOptions, NSNotification, NSNumber,
-    NSObject, NSObjectNSKeyValueCoding, NSObjectNSKeyValueObserverRegistration, NSObjectProtocol,
-    NSPoint, NSRect, NSSet, NSSize, NSString, NSURL, NSURLRequest,
+    NSArray, NSBundle, NSCopying, NSEdgeInsets, NSError, NSKeyValueObservingOptions,
+    NSNotification, NSNumber, NSObject, NSObjectNSKeyValueCoding,
+    NSObjectNSKeyValueObserverRegistration, NSObjectProtocol, NSPoint, NSRect, NSSet, NSSize,
+    NSString, NSURL, NSURLRequest,
 };
 use objc2_web_kit::{
     WKNavigation, WKNavigationAction, WKNavigationDelegate, WKUIDelegate, WKWebView,
@@ -74,7 +75,9 @@ struct Ivars {
     address_bar: OnceCell<Retained<NSTextField>>,
     toolbar: OnceCell<Retained<NSToolbar>>,
     tab_bar: OnceCell<Retained<NSSegmentedControl>>,
-    /// WKWebView を並べる領域（ツールバーとタブバーの下）
+    /// タブバーを載せるタイトルバー下端のアクセサリ（ツールバーと一緒に半透明になる）
+    tab_bar_accessory: OnceCell<Retained<NSTitlebarAccessoryViewController>>,
+    /// WKWebView を並べる領域（ウィンドウ全体。上端はツールバーとタブバーの下に潜る）
     container: OnceCell<Retained<NSView>>,
     /// 全タブで共有する設定（Cookie などの保存先を含む）
     configuration: OnceCell<Retained<WKWebViewConfiguration>>,
@@ -283,6 +286,13 @@ define_class!(
             _context: *mut c_void,
         ) {
             let Some(object) = object else { return };
+            if self.ivars().window.get().is_some_and(|w| {
+                std::ptr::eq(&**w as *const NSWindow as *const AnyObject, object)
+            }) {
+                // ツールバー・タブバーの高さが変わった（タブバーの表示切り替えや全画面）
+                self.apply_obscured_insets();
+                return;
+            }
             let tab = self
                 .ivars()
                 .tabs
@@ -435,7 +445,9 @@ impl AppDelegate {
         let style = NSWindowStyleMask::Titled
             | NSWindowStyleMask::Closable
             | NSWindowStyleMask::Miniaturizable
-            | NSWindowStyleMask::Resizable;
+            | NSWindowStyleMask::Resizable
+            // ページをツールバーの下まで広げ、ツールバーを半透明にする（Safari と同じ）
+            | NSWindowStyleMask::FullSizeContentView;
         let window: Retained<BrowserWindow> = unsafe {
             msg_send![
                 BrowserWindow::alloc(mtm),
@@ -496,23 +508,32 @@ impl AppDelegate {
         let root = window.contentView().expect("window has a content view");
         let bounds = root.bounds();
 
-        // タブバー（ツールバーの下。タブが 1 つのときは隠す）
+        // タブバー（タイトルバー下端のアクセサリとしてツールバーの下に置く。タブが 1 つのときは隠す）
+        let tab_bar_host = NSView::initWithFrame(
+            NSView::alloc(mtm),
+            NSRect::new(
+                NSPoint::new(0.0, 0.0),
+                NSSize::new(bounds.size.width, TAB_BAR_HEIGHT),
+            ),
+        );
         let tab_bar = NSSegmentedControl::new(mtm);
         tab_bar.setFrame(NSRect::new(
-            NSPoint::new(MARGIN, bounds.size.height - TAB_BAR_HEIGHT + 2.0),
+            NSPoint::new(MARGIN, 2.0),
             NSSize::new(bounds.size.width - MARGIN * 2.0, TAB_BAR_HEIGHT - 4.0),
         ));
-        tab_bar.setAutoresizingMask(
-            NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewMinYMargin,
-        );
+        tab_bar.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable);
         tab_bar.setTrackingMode(NSSegmentSwitchTracking::SelectOne);
         tab_bar.setSegmentDistribution(NSSegmentDistribution::FillEqually);
-        tab_bar.setHidden(true);
         unsafe {
             tab_bar.setTarget(Some(self));
             tab_bar.setAction(Some(sel!(tabSelected:)));
         }
-        root.addSubview(&tab_bar);
+        tab_bar_host.addSubview(&tab_bar);
+        let tab_bar_accessory = NSTitlebarAccessoryViewController::new(mtm);
+        tab_bar_accessory.setView(&tab_bar_host);
+        tab_bar_accessory.setLayoutAttribute(NSLayoutAttribute::Bottom);
+        tab_bar_accessory.setHidden(true);
+        window.addTitlebarAccessoryViewController(&tab_bar_accessory);
 
         // WKWebView を並べる領域（残りすべて）
         let container = NSView::initWithFrame(NSView::alloc(mtm), bounds);
@@ -524,6 +545,16 @@ impl AppDelegate {
 
         let _ = ivars.window.set(window.clone());
         let _ = ivars.tab_bar.set(tab_bar);
+        let _ = ivars.tab_bar_accessory.set(tab_bar_accessory);
+        // ツールバーとタブバーの高さの変化を受けて、ページの隠れる範囲を更新する
+        unsafe {
+            window.addObserver_forKeyPath_options_context(
+                self,
+                &NSString::from_str("contentLayoutRect"),
+                NSKeyValueObservingOptions::New,
+                std::ptr::null_mut(),
+            );
+        }
         let _ = ivars.container.set(container);
         let configuration = make_configuration(mtm);
         let _ = ivars.configuration.set(configuration.clone());
@@ -573,27 +604,30 @@ impl AppDelegate {
         Some(item)
     }
 
-    /// タブが 2 つ以上のときだけタブバーを出し、残りを WKWebView の領域にする。
+    /// タブが 2 つ以上のときだけタブバーを出す。
     fn layout_content(&self) {
         let ivars = self.ivars();
-        let (Some(window), Some(tab_bar), Some(container)) = (
-            ivars.window.get(),
-            ivars.tab_bar.get(),
-            ivars.container.get(),
-        ) else {
+        if let Some(accessory) = ivars.tab_bar_accessory.get() {
+            let show_tab_bar = ivars.tabs.borrow().len() > 1;
+            if accessory.isHidden() == show_tab_bar {
+                accessory.setHidden(!show_tab_bar);
+            }
+        }
+        self.apply_obscured_insets();
+    }
+
+    /// ツールバーとタブバーに隠れるページ上端の高さを、各 WKWebView に伝える。
+    fn apply_obscured_insets(&self) {
+        let Some(window) = self.ivars().window.get() else {
             return;
         };
         let Some(root) = window.contentView() else {
             return;
         };
-        let bounds = root.bounds();
-        let show_tab_bar = ivars.tabs.borrow().len() > 1;
-        tab_bar.setHidden(!show_tab_bar);
-        let tab_bar_height = if show_tab_bar { TAB_BAR_HEIGHT } else { 0.0 };
-        container.setFrame(NSRect::new(
-            NSPoint::new(0.0, 0.0),
-            NSSize::new(bounds.size.width, bounds.size.height - tab_bar_height),
-        ));
+        let top = (root.bounds().size.height - window.contentLayoutRect().size.height).max(0.0);
+        for tab in self.ivars().tabs.borrow().iter() {
+            set_obscured_top_inset(&tab.web_view, top);
+        }
     }
 
     fn select_address_bar(&self) {
@@ -650,6 +684,12 @@ impl AppDelegate {
         }
         web_view.setHidden(true);
         container.addSubview(&web_view);
+        if let Some(window) = self.ivars().window.get()
+            && let Some(root) = window.contentView()
+        {
+            let top = (root.bounds().size.height - window.contentLayoutRect().size.height).max(0.0);
+            set_obscured_top_inset(&web_view, top);
+        }
 
         let id = self.ivars().next_tab_id.get() + 1;
         self.ivars().next_tab_id.set(id);
@@ -943,6 +983,30 @@ fn escape_html(text: &str) -> String {
 ///
 /// 非公開 API のため Mac App Store には出せず、OS の更新で使えなくなる可能性がある。
 /// 使えない場合は何もしない（Safari の「開発」メニューからは引き続き検査できる）。
+/// ページ上端の `top` pt がツールバーの下に隠れていることを WKWebView に伝える。
+/// 先頭は隠れずに表示され、スクロールするとツールバーの下に潜る。
+///
+/// macOS 26 以降は公開 API、それより前は非公開 API（`_setObscuredInsets:`）を使う。
+fn set_obscured_top_inset(web_view: &WKWebView, top: f64) {
+    let insets = NSEdgeInsets {
+        top,
+        left: 0.0,
+        bottom: 0.0,
+        right: 0.0,
+    };
+    unsafe {
+        let public: bool = msg_send![web_view, respondsToSelector: sel!(setObscuredContentInsets:)];
+        if public {
+            web_view.setObscuredContentInsets(insets);
+            return;
+        }
+        let private: bool = msg_send![web_view, respondsToSelector: sel!(_setObscuredInsets:)];
+        if private {
+            let _: () = msg_send![web_view, _setObscuredInsets: insets];
+        }
+    }
+}
+
 fn show_inspector(web_view: &WKWebView) {
     unsafe {
         let responds: bool = msg_send![web_view, respondsToSelector: sel!(_inspector)];
