@@ -12,26 +12,30 @@ mod prompts;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::ffi::c_void;
 
+use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+use objc2::{
+    AllocAnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
+};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSAutoresizingMaskOptions,
     NSBackingStoreType, NSBox, NSBoxType, NSButton, NSCellImagePosition, NSColor, NSEvent,
-    NSEventModifierFlags, NSFocusRingType, NSImage, NSLayoutAttribute,
-    NSLayoutConstraintOrientation, NSLineBreakMode, NSMenu, NSMenuItem, NSMenuToolbarItem,
-    NSResponder, NSScrollView, NSStackView, NSTextAlignment, NSTextField, NSTitlePosition,
-    NSToolbar, NSToolbarDelegate, NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier,
-    NSToolbarItem, NSToolbarItemValidation, NSToolbarItemVisibilityPriorityHigh,
-    NSUserInterfaceLayoutOrientation, NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial,
-    NSVisualEffectState, NSVisualEffectView, NSWindow, NSWindowStyleMask, NSWindowTitleVisibility,
-    NSWindowToolbarStyle,
+    NSEventModifierFlags, NSFocusRingType, NSImage, NSImageScaling, NSLayoutAttribute,
+    NSLayoutConstraint, NSLayoutConstraintOrientation, NSLineBreakMode, NSMenu, NSMenuItem,
+    NSMenuToolbarItem, NSResponder, NSScrollView, NSStackView, NSTextAlignment, NSTextField,
+    NSTitlePosition, NSToolbar, NSToolbarDelegate, NSToolbarDisplayMode,
+    NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem, NSToolbarItemValidation,
+    NSToolbarItemVisibilityPriorityHigh, NSUserInterfaceLayoutOrientation, NSView,
+    NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
+    NSWindow, NSWindowStyleMask, NSWindowTitleVisibility, NSWindowToolbarStyle,
 };
 use objc2_foundation::{
-    NSArray, NSBundle, NSCopying, NSEdgeInsets, NSError, NSKeyValueObservingOptions,
+    NSArray, NSBundle, NSCopying, NSData, NSEdgeInsets, NSError, NSKeyValueObservingOptions,
     NSNotification, NSNumber, NSObject, NSObjectNSKeyValueCoding,
-    NSObjectNSKeyValueObserverRegistration, NSObjectProtocol, NSPoint, NSRect, NSSet, NSSize,
-    NSString, NSURL, NSURLRequest,
+    NSObjectNSKeyValueObserverRegistration, NSObjectProtocol, NSOperationQueue, NSPoint, NSRect,
+    NSSet, NSSize, NSString, NSURL, NSURLRequest, NSURLResponse, NSURLSession,
+    NSURLSessionConfiguration,
 };
 use objc2_web_kit::{
     WKNavigation, WKNavigationAction, WKNavigationDelegate, WKUIDelegate, WKWebView,
@@ -43,6 +47,18 @@ const INITIAL_WIDTH: f64 = 1200.0;
 const INITIAL_HEIGHT: f64 = 800.0;
 /// 垂直タブのサイドバーの幅
 const SIDEBAR_WIDTH: f64 = 240.0;
+/// ファビコンだけを表示するときのサイドバーの幅
+const SIDEBAR_COMPACT_WIDTH: f64 = 52.0;
+/// ファビコンの表示サイズ
+const FAVICON_SIZE: f64 = 16.0;
+/// ページのファビコンの URL を返す JavaScript（指定がなければ /favicon.ico）
+const FAVICON_SCRIPT: &str = r#"(() => {
+  const links = [...document.querySelectorAll('link[rel~="icon"], link[rel="apple-touch-icon"]')];
+  const link = links.find(l => /(^|\s)icon(\s|$)/i.test(l.rel)) || links[0];
+  return link ? link.href : new URL('/favicon.ico', location.href).href;
+})()"#;
+/// 「新しいタブ」ボタンの左端（タブの行のファビコンと位置をそろえる）
+const NEW_TAB_LEADING: f64 = SIDEBAR_PADDING + 10.0;
 /// サイドバーのタブ 1 行の高さ
 const TAB_ROW_HEIGHT: f64 = 32.0;
 const ADDRESS_BAR_MIN_WIDTH: f64 = 240.0;
@@ -81,6 +97,8 @@ type TabId = u64;
 struct Tab {
     id: TabId,
     web_view: Retained<WKWebView>,
+    /// ページのファビコン（読み込めていなければ None）
+    favicon: Option<Retained<NSImage>>,
 }
 
 #[derive(Default)]
@@ -96,9 +114,17 @@ struct Ivars {
     sidebar: OnceCell<Retained<NSVisualEffectView>>,
     /// サイドバーのタブの行を縦に並べるビュー
     tab_list: OnceCell<Retained<NSStackView>>,
+    /// サイドバー上端の「新しいタブ」ボタン
+    sidebar_new_tab: OnceCell<Retained<NSButton>>,
+    /// 「新しいタブ」ボタンの左端の位置（ファビコンだけの表示では中央に寄せる）
+    sidebar_new_tab_leading: OnceCell<Retained<NSLayoutConstraint>>,
     /// サイドバーのタブの行（tabs と同じ順。足りない分は作り、余った分は外す）
     tab_rows: RefCell<Vec<TabRow>>,
     sidebar_hidden: Cell<bool>,
+    /// サイドバーをファビコンだけの細い表示にしているか
+    sidebar_compact: Cell<bool>,
+    /// ファビコンを取得するセッション（完了処理はメインスレッドで動く）
+    favicon_session: OnceCell<Retained<NSURLSession>>,
     /// WKWebView を並べる領域（サイドバーの右。上端はツールバーの下に潜る）
     container: OnceCell<Retained<NSView>>,
     /// 全タブで共有する設定（Cookie などの保存先を含む）
@@ -115,8 +141,13 @@ struct Ivars {
 /// ボタンの tag にタブの ID を入れ、押されたときにどのタブかを引く。
 struct TabRow {
     background: Retained<NSBox>,
+    icon: Retained<NSButton>,
     title: Retained<NSButton>,
     close: Retained<NSButton>,
+    /// タイトルと閉じるボタンを並べる通常表示の配置
+    expanded_constraints: Vec<Retained<NSLayoutConstraint>>,
+    /// ファビコンだけを中央に置く配置
+    compact_constraints: Vec<Retained<NSLayoutConstraint>>,
 }
 
 define_class!(
@@ -243,6 +274,11 @@ define_class!(
             error: &NSError,
         ) {
             show_error_page(web_view, error);
+        }
+
+        #[unsafe(method(webView:didFinishNavigation:))]
+        fn did_finish_navigation(&self, web_view: &WKWebView, _navigation: Option<&WKNavigation>) {
+            self.fetch_favicon(web_view);
         }
 
         /// Web コンテンツのプロセスが落ちた。タブを残したまま再読み込みする。
@@ -397,6 +433,16 @@ define_class!(
         #[unsafe(method(closeTabRow:))]
         fn close_tab_row(&self, sender: &NSButton) {
             self.close_tab_by_id(sender.tag() as TabId);
+        }
+
+        /// サイドバーの通常表示とファビコンだけの表示を切り替える
+        #[unsafe(method(toggleSidebarCompact:))]
+        fn toggle_sidebar_compact(&self, _sender: Option<&AnyObject>) {
+            let compact = !self.ivars().sidebar_compact.get();
+            self.ivars().sidebar_compact.set(compact);
+            // 隠しているときに押されたら出す
+            self.ivars().sidebar_hidden.set(false);
+            self.refresh_tab_list();
         }
 
         #[unsafe(method(toggleTabSidebar:))]
@@ -669,7 +715,7 @@ impl AppDelegate {
         };
         match identifier.to_string().as_str() {
             ITEM_SIDEBAR => {
-                button("sidebar.left", "サイドバー", sel!(toggleTabSidebar:));
+                button("sidebar.left", "サイドバー", sel!(toggleSidebarCompact:));
                 // 戻る・進むと同じ先頭のまとまりに入れ、その左端に置く
                 item.setNavigational(true);
             }
@@ -751,12 +797,17 @@ impl AppDelegate {
             ));
         }
         let hidden = ivars.sidebar_hidden.get();
-        let sidebar_width = if hidden { 0.0 } else { SIDEBAR_WIDTH };
+        let full_width = if ivars.sidebar_compact.get() {
+            SIDEBAR_COMPACT_WIDTH
+        } else {
+            SIDEBAR_WIDTH
+        };
+        let sidebar_width = if hidden { 0.0 } else { full_width };
         if let Some(sidebar) = ivars.sidebar.get() {
             sidebar.setHidden(hidden);
             sidebar.setFrame(NSRect::new(
                 NSPoint::new(0.0, 0.0),
-                NSSize::new(SIDEBAR_WIDTH, bounds.size.height - top),
+                NSSize::new(full_width, bounds.size.height - top),
             ));
         }
         if let Some(container) = ivars.container.get() {
@@ -815,13 +866,15 @@ impl AppDelegate {
         sidebar.addSubview(&scroll);
 
         let clip = scroll.contentView();
+        let new_tab_leading = new_tab
+            .leadingAnchor()
+            .constraintEqualToAnchor_constant(&sidebar.leadingAnchor(), NEW_TAB_LEADING);
+        new_tab_leading.setActive(true);
+        let _ = self.ivars().sidebar_new_tab_leading.set(new_tab_leading);
         let constraints = [
             new_tab
                 .topAnchor()
                 .constraintEqualToAnchor_constant(&sidebar.topAnchor(), SIDEBAR_PADDING),
-            new_tab
-                .leadingAnchor()
-                .constraintEqualToAnchor_constant(&sidebar.leadingAnchor(), SIDEBAR_PADDING + 10.0),
             new_tab
                 .trailingAnchor()
                 .constraintEqualToAnchor_constant(&sidebar.trailingAnchor(), -SIDEBAR_PADDING),
@@ -865,6 +918,7 @@ impl AppDelegate {
         for constraint in constraints {
             constraint.setActive(true);
         }
+        let _ = self.ivars().sidebar_new_tab.set(new_tab);
         (sidebar, tab_list)
     }
 
@@ -878,6 +932,19 @@ impl AppDelegate {
         background.setCornerRadius(ADDRESS_BAR_CORNER_RADIUS);
         background.setContentViewMargins(NSSize::new(0.0, 0.0));
         background.setTranslatesAutoresizingMaskIntoConstraints(false);
+
+        // ファビコン（ファビコンだけの表示ではこれを押してタブを切り替える）
+        let icon = unsafe {
+            NSButton::buttonWithImage_target_action(
+                &default_favicon(),
+                Some(self),
+                Some(sel!(tabRowClicked:)),
+                mtm,
+            )
+        };
+        icon.setBordered(false);
+        icon.setImageScaling(NSImageScaling::ScaleProportionallyDown);
+        icon.setTranslatesAutoresizingMaskIntoConstraints(false);
 
         let title = unsafe {
             NSButton::buttonWithTitle_target_action(
@@ -910,44 +977,128 @@ impl AppDelegate {
         close.setTranslatesAutoresizingMaskIntoConstraints(false);
 
         let content = background.contentView().expect("NSBox has a content view");
+        content.addSubview(&icon);
         content.addSubview(&title);
         content.addSubview(&close);
         tab_list.addArrangedSubview(&background);
-        let constraints = [
+        let common = [
             background
                 .heightAnchor()
                 .constraintEqualToConstant(TAB_ROW_HEIGHT),
             background
                 .widthAnchor()
                 .constraintEqualToAnchor(&tab_list.widthAnchor()),
-            title
-                .leadingAnchor()
-                .constraintEqualToAnchor_constant(&content.leadingAnchor(), 10.0),
+            icon.widthAnchor().constraintEqualToConstant(FAVICON_SIZE),
+            icon.heightAnchor().constraintEqualToConstant(FAVICON_SIZE),
+            icon.centerYAnchor()
+                .constraintEqualToAnchor(&content.centerYAnchor()),
             title
                 .topAnchor()
                 .constraintEqualToAnchor(&content.topAnchor()),
             title
                 .bottomAnchor()
                 .constraintEqualToAnchor(&content.bottomAnchor()),
+            close
+                .centerYAnchor()
+                .constraintEqualToAnchor(&content.centerYAnchor()),
+            close.widthAnchor().constraintEqualToConstant(16.0),
+        ];
+        for constraint in common {
+            constraint.setActive(true);
+        }
+        let expanded_constraints = vec![
+            icon.leadingAnchor()
+                .constraintEqualToAnchor_constant(&content.leadingAnchor(), 10.0),
+            title
+                .leadingAnchor()
+                .constraintEqualToAnchor_constant(&icon.trailingAnchor(), 8.0),
             title
                 .trailingAnchor()
                 .constraintEqualToAnchor_constant(&close.leadingAnchor(), -4.0),
             close
                 .trailingAnchor()
                 .constraintEqualToAnchor_constant(&content.trailingAnchor(), -8.0),
-            close
-                .centerYAnchor()
-                .constraintEqualToAnchor(&content.centerYAnchor()),
-            close.widthAnchor().constraintEqualToConstant(16.0),
         ];
-        for constraint in constraints {
-            constraint.setActive(true);
-        }
+        let compact_constraints = vec![
+            icon.centerXAnchor()
+                .constraintEqualToAnchor(&content.centerXAnchor()),
+        ];
         TabRow {
             background,
+            icon,
             title,
             close,
+            expanded_constraints,
+            compact_constraints,
         }
+    }
+
+    // --- ファビコン ---
+
+    /// 読み込みが終わったページのファビコンを取得して、サイドバーに出す。
+    fn fetch_favicon(&self, web_view: &WKWebView) {
+        let Some(id) = self.tab_of(web_view) else {
+            return;
+        };
+        let handler = RcBlock::new(move |result: *mut AnyObject, _error: *mut NSError| {
+            // SAFETY: WebKit はメインスレッドで、文字列（または nil）を渡して呼ぶ。
+            let Some(result) = (unsafe { result.as_ref() }) else {
+                return;
+            };
+            let Some(href) = result.downcast_ref::<NSString>() else {
+                return;
+            };
+            if let Some(app) = app_delegate() {
+                app.download_favicon(id, href);
+            }
+        });
+        unsafe {
+            web_view.evaluateJavaScript_completionHandler(
+                &NSString::from_str(FAVICON_SCRIPT),
+                Some(&handler),
+            );
+        }
+    }
+
+    fn download_favicon(&self, id: TabId, href: &NSString) {
+        let Some(url) = NSURL::URLWithString(href) else {
+            return;
+        };
+        let session = self.ivars().favicon_session.get_or_init(|| unsafe {
+            // Cookie などを残さないセッション。完了処理はメインキューで呼ばれる
+            NSURLSession::sessionWithConfiguration_delegate_delegateQueue(
+                &NSURLSessionConfiguration::ephemeralSessionConfiguration(),
+                None,
+                Some(&NSOperationQueue::mainQueue()),
+            )
+        });
+        let handler = RcBlock::new(
+            move |data: *mut NSData, _response: *mut NSURLResponse, _error: *mut NSError| {
+                // SAFETY: メインキューで呼ばれ、data は nil か NSData。
+                let Some(data) = (unsafe { data.as_ref() }) else {
+                    return;
+                };
+                let Some(image) = NSImage::initWithData(NSImage::alloc(), data) else {
+                    return;
+                };
+                image.setSize(NSSize::new(FAVICON_SIZE, FAVICON_SIZE));
+                let Some(app) = app_delegate() else {
+                    return;
+                };
+                if let Some(tab) = app
+                    .ivars()
+                    .tabs
+                    .borrow_mut()
+                    .iter_mut()
+                    .find(|t| t.id == id)
+                {
+                    tab.favicon = Some(image);
+                }
+                app.refresh_tab_list();
+            },
+        );
+        let task = unsafe { session.dataTaskWithURL_completionHandler(&url, &handler) };
+        task.resume();
     }
 
     fn select_address_bar(&self) {
@@ -1016,6 +1167,7 @@ impl AppDelegate {
         self.ivars().tabs.borrow_mut().push(Tab {
             id,
             web_view: web_view.clone(),
+            favicon: None,
         });
         if let Some(url) = url {
             load(&web_view, url);
@@ -1145,15 +1297,50 @@ impl AppDelegate {
             row.background.removeFromSuperview();
         }
         let active = self.ivars().active_tab.get();
+        let compact = self.ivars().sidebar_compact.get();
+        if let Some(new_tab) = self.ivars().sidebar_new_tab.get() {
+            new_tab.setImagePosition(if compact {
+                NSCellImagePosition::ImageOnly
+            } else {
+                NSCellImagePosition::ImageLeading
+            });
+        }
+        if let Some(leading) = self.ivars().sidebar_new_tab_leading.get() {
+            // ファビコンだけの表示では左右の余白をそろえて中央に置く
+            leading.setConstant(if compact {
+                SIDEBAR_PADDING
+            } else {
+                NEW_TAB_LEADING
+            });
+        }
         for (tab, row) in tabs.iter().zip(rows.iter()) {
             let label = NSString::from_str(&tab_label(&tab.web_view));
             let is_active = active == Some(tab.id);
             row.title.setTitle(&label);
             row.title.setToolTip(Some(&label));
+            row.icon.setToolTip(Some(&label));
             row.title.setTag(tab.id as isize);
+            row.icon.setTag(tab.id as isize);
             row.close.setTag(tab.id as isize);
-            // 閉じるボタンは表示中のタブだけに出す
-            row.close.setHidden(!is_active);
+            match &tab.favicon {
+                Some(image) => row.icon.setImage(Some(image)),
+                None => row.icon.setImage(Some(&default_favicon())),
+            }
+            // 配置を切り替える（外してから付けて、制約がぶつからないようにする）
+            let (off, on) = if compact {
+                (&row.expanded_constraints, &row.compact_constraints)
+            } else {
+                (&row.compact_constraints, &row.expanded_constraints)
+            };
+            for constraint in off {
+                constraint.setActive(false);
+            }
+            for constraint in on {
+                constraint.setActive(true);
+            }
+            row.title.setHidden(compact);
+            // 閉じるボタンは表示中のタブだけに出す（ファビコンだけの表示では出さない）
+            row.close.setHidden(!is_active || compact);
             let fill = if is_active {
                 NSColor::labelColor().colorWithAlphaComponent(ADDRESS_BAR_FILL_ALPHA)
             } else {
@@ -1221,6 +1408,11 @@ fn toolbar_identifiers() -> Retained<NSArray<NSString>> {
         flexible_space,
         NSString::from_str(ITEM_MORE),
     ])
+}
+
+/// ファビコンがないときのアイコン。
+fn default_favicon() -> Retained<NSImage> {
+    symbol_image("globe", "Web ページ").expect("SF Symbol exists")
 }
 
 /// SF Symbols の画像。
@@ -1478,6 +1670,12 @@ fn build_main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
                     "s",
                 ),
                 NSEventModifierFlags::Command | NSEventModifierFlags::Control,
+            ),
+            item(
+                mtm,
+                "サイドバーをファビコンだけにする / 戻す",
+                Some(sel!(toggleSidebarCompact:)),
+                "",
             ),
             NSMenuItem::separatorItem(mtm),
             item(mtm, "場所を開く", Some(sel!(focusAddressBar:)), "l"),
