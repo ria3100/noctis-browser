@@ -14,6 +14,7 @@ mod notifications;
 mod prompts;
 mod security;
 mod session;
+mod site_data;
 mod suggestions;
 mod terminal;
 
@@ -1126,6 +1127,22 @@ define_class!(
             window.makeKeyAndOrderFront(None);
         }
 
+        /// 設定の「キャッシュを消去…」
+        #[unsafe(method(clearCache:))]
+        fn clear_cache(&self, _sender: Option<&AnyObject>) {
+            if let Some(window) = self.ivars().settings_window.get() {
+                self.confirm_clear_site_data(window, site_data::Kind::Cache);
+            }
+        }
+
+        /// 設定の「Cookie とサイトのデータを消去…」
+        #[unsafe(method(clearSiteData:))]
+        fn clear_site_data(&self, _sender: Option<&AnyObject>) {
+            if let Some(window) = self.ivars().settings_window.get() {
+                self.confirm_clear_site_data(window, site_data::Kind::All);
+            }
+        }
+
         #[unsafe(method(toggleTabSidebar:))]
         fn toggle_tab_sidebar(&self, _sender: Option<&AnyObject>) {
             let hidden = !self.ivars().sidebar_hidden.get();
@@ -2184,7 +2201,7 @@ impl WindowController {
         let window = unsafe {
             NSWindow::initWithContentRect_styleMask_backing_defer(
                 NSWindow::alloc(mtm),
-                NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(420.0, 110.0)),
+                NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(420.0, 190.0)),
                 NSWindowStyleMask::Titled | NSWindowStyleMask::Closable,
                 NSBackingStoreType::Buffered,
                 false,
@@ -2196,7 +2213,7 @@ impl WindowController {
 
         let label = NSTextField::labelWithString(&NSString::from_str("タブの表示:"), mtm);
         label.setFrame(NSRect::new(
-            NSPoint::new(20.0, 64.0),
+            NSPoint::new(20.0, 144.0),
             NSSize::new(110.0, 20.0),
         ));
         label.setAlignment(NSTextAlignment::Right);
@@ -2204,8 +2221,8 @@ impl WindowController {
 
         let compact = self.ivars().sidebar_compact.get();
         let options = [
-            (0, "通常（ファビコンとタイトル）", !compact, 64.0),
-            (1, "コンパクト（ファビコンのみ）", compact, 38.0),
+            (0, "通常（ファビコンとタイトル）", !compact, 144.0),
+            (1, "コンパクト（ファビコンのみ）", compact, 118.0),
         ];
         for (tag, title, selected, y) in options {
             // 同じ親・同じアクションのラジオボタンは、AppKit が 1 つだけ選べるようにまとめる
@@ -2228,6 +2245,32 @@ impl WindowController {
                 NSSize::new(260.0, 20.0),
             ));
             content.addSubview(&radio);
+        }
+
+        // 閲覧データ（キャッシュ、Cookie とサイトのデータ）の消去
+        let data_label = NSTextField::labelWithString(&NSString::from_str("閲覧データ:"), mtm);
+        data_label.setFrame(NSRect::new(
+            NSPoint::new(20.0, 72.0),
+            NSSize::new(110.0, 20.0),
+        ));
+        data_label.setAlignment(NSTextAlignment::Right);
+        content.addSubview(&data_label);
+        let buttons = [
+            ("キャッシュを消去…", sel!(clearCache:), 64.0),
+            ("Cookie とサイトのデータを消去…", sel!(clearSiteData:), 30.0),
+        ];
+        for (title, action, y) in buttons {
+            let button = unsafe {
+                NSButton::buttonWithTitle_target_action(
+                    &NSString::from_str(title),
+                    Some(self),
+                    Some(action),
+                    mtm,
+                )
+            };
+            button.sizeToFit();
+            button.setFrameOrigin(NSPoint::new(134.0, y));
+            content.addSubview(&button);
         }
         window.center();
         window
