@@ -52,6 +52,8 @@ const SIDEBAR_WIDTH: f64 = 240.0;
 const SIDEBAR_COMPACT_WIDTH: f64 = 52.0;
 /// 設定「タブの表示」をコンパクト（ファビコンのみ）にしているか（NSUserDefaults のキー）
 const DEFAULTS_SIDEBAR_COMPACT: &str = "SidebarCompact";
+/// タブ（サイドバー）を隠しているか（NSUserDefaults のキー）
+const DEFAULTS_SIDEBAR_HIDDEN: &str = "SidebarHidden";
 /// サイドバーの切り替えアニメーションの長さ（秒）
 const SIDEBAR_ANIMATION_DURATION: f64 = 0.25;
 /// ファビコンの表示サイズ
@@ -458,6 +460,8 @@ define_class!(
         fn toggle_tab_sidebar(&self, _sender: Option<&AnyObject>) {
             let hidden = !self.ivars().sidebar_hidden.get();
             self.ivars().sidebar_hidden.set(hidden);
+            NSUserDefaults::standardUserDefaults()
+                .setBool_forKey(hidden, &NSString::from_str(DEFAULTS_SIDEBAR_HIDDEN));
             self.animate_sidebar();
         }
 
@@ -555,10 +559,13 @@ impl AppDelegate {
     fn open_window(&self) {
         let mtm = self.mtm();
         let ivars = self.ivars();
-        ivars.sidebar_compact.set(
-            NSUserDefaults::standardUserDefaults()
-                .boolForKey(&NSString::from_str(DEFAULTS_SIDEBAR_COMPACT)),
-        );
+        let defaults = NSUserDefaults::standardUserDefaults();
+        ivars
+            .sidebar_compact
+            .set(defaults.boolForKey(&NSString::from_str(DEFAULTS_SIDEBAR_COMPACT)));
+        ivars
+            .sidebar_hidden
+            .set(defaults.boolForKey(&NSString::from_str(DEFAULTS_SIDEBAR_HIDDEN)));
 
         let style = NSWindowStyleMask::Titled
             | NSWindowStyleMask::Closable
