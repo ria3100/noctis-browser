@@ -4,9 +4,10 @@
 
 //! macOS（AppKit）版のシェル。
 
+mod cursor;
 mod display_link;
 
-use std::cell::{OnceCell, Ref, RefCell};
+use std::cell::{Cell, OnceCell, Ref, RefCell};
 use std::path::PathBuf;
 use std::ptr::NonNull;
 use std::rc::Rc;
@@ -16,15 +17,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use dispatch2::{DispatchObject, DispatchQueue, DispatchSource};
 use display_link::DisplayLinkClock;
 use noctis_engine::{
-    Browser, BrowserConfig, BrowserEvents, MouseButton, PhysicalSize, Point, ScrollUnit, Url, Waker,
+    Browser, BrowserConfig, BrowserEvents, CursorKind, MouseButton, PhysicalSize, Point,
+    ScrollUnit, Url, Waker,
 };
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSAutoresizingMaskOptions,
-    NSBackingStoreType, NSEvent, NSMenu, NSMenuItem, NSTextField, NSView, NSWindow,
-    NSWindowDelegate, NSWindowStyleMask,
+    NSBackingStoreType, NSCursor, NSEvent, NSMenu, NSMenuItem, NSTextField, NSTrackingArea,
+    NSTrackingAreaOptions, NSView, NSWindow, NSWindowDelegate, NSWindowStyleMask,
 };
 use objc2_foundation::{
     NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString,
@@ -51,6 +53,12 @@ struct Ivars {
     address_bar: OnceCell<Retained<NSTextField>>,
     content_view: OnceCell<Retained<ContentView>>,
     browser: RefCell<Option<Browser>>,
+    /// ページが最後に要求したカーソル
+    cursor: Cell<CursorKind>,
+    /// NSCursor::hide を呼んだ状態か（hide / unhide は対にする必要がある）
+    cursor_hidden: Cell<bool>,
+    /// マウスが描画領域の中にあるか
+    mouse_inside: Cell<bool>,
 }
 
 define_class!(
@@ -257,6 +265,37 @@ impl AppDelegate {
         self.pump();
     }
 
+    fn set_cursor(&self, kind: CursorKind) {
+        self.ivars().cursor.set(kind);
+        if self.ivars().mouse_inside.get() {
+            self.apply_cursor();
+        }
+    }
+
+    fn apply_cursor(&self) {
+        let ivars = self.ivars();
+        match cursor::ns_cursor(ivars.cursor.get()) {
+            Some(cursor) => {
+                if ivars.cursor_hidden.replace(false) {
+                    NSCursor::unhide();
+                }
+                cursor.set();
+            }
+            None => {
+                if !ivars.cursor_hidden.replace(true) {
+                    NSCursor::hide();
+                }
+            }
+        }
+    }
+
+    fn set_mouse_inside(&self, inside: bool) {
+        self.ivars().mouse_inside.set(inside);
+        if !inside && self.ivars().cursor_hidden.replace(false) {
+            NSCursor::unhide();
+        }
+    }
+
     fn browser(&self) -> Option<Ref<'_, Browser>> {
         Ref::filter_map(self.ivars().browser.borrow(), Option::as_ref).ok()
     }
@@ -332,6 +371,61 @@ define_class!(
             self.send_button(event, other_button(event), false);
         }
 
+        #[unsafe(method(mouseMoved:))]
+        fn mouse_moved(&self, event: &NSEvent) {
+            self.send_move(event);
+        }
+
+        #[unsafe(method(mouseEntered:))]
+        fn mouse_entered(&self, event: &NSEvent) {
+            if let Some(delegate) = app_delegate() {
+                delegate.set_mouse_inside(true);
+            }
+            self.send_move(event);
+        }
+
+        #[unsafe(method(mouseExited:))]
+        fn mouse_exited(&self, _event: &NSEvent) {
+            if let Some(delegate) = app_delegate() {
+                delegate.set_mouse_inside(false);
+            }
+            with_browser(|browser| browser.mouse_left());
+        }
+
+        /// トラッキング領域に入ったときなど、AppKit がカーソルの再設定を求めてくる
+        #[unsafe(method(cursorUpdate:))]
+        fn cursor_update(&self, _event: &NSEvent) {
+            if let Some(delegate) = app_delegate() {
+                delegate.apply_cursor();
+            }
+        }
+
+        #[unsafe(method(magnifyWithEvent:))]
+        fn magnify_with_event(&self, event: &NSEvent) {
+            let point = self.device_point(event);
+            let magnification = event.magnification() as f32;
+            with_browser(|browser| browser.pinch_zoom(point, magnification));
+        }
+
+        #[unsafe(method(smartMagnifyWithEvent:))]
+        fn smart_magnify_with_event(&self, event: &NSEvent) {
+            let point = self.device_point(event);
+            with_browser(|browser| browser.toggle_smart_zoom(point));
+        }
+
+        /// 3 本指スワイプ（トラックパッド）・Magic Mouse のスワイプで戻る / 進む
+        #[unsafe(method(swipeWithEvent:))]
+        fn swipe_with_event(&self, event: &NSEvent) {
+            let dx = event.deltaX();
+            with_browser(|browser| {
+                if dx > 0.0 {
+                    browser.go_back();
+                } else if dx < 0.0 {
+                    browser.go_forward();
+                }
+            });
+        }
+
         #[unsafe(method(mouseDragged:))]
         fn mouse_dragged(&self, event: &NSEvent) {
             self.send_move(event);
@@ -365,7 +459,25 @@ define_class!(
 
 impl ContentView {
     fn new(mtm: MainThreadMarker, frame: NSRect) -> Retained<Self> {
-        unsafe { msg_send![Self::alloc(mtm), initWithFrame: frame] }
+        let view: Retained<Self> = unsafe { msg_send![Self::alloc(mtm), initWithFrame: frame] };
+        // ホバー（mouseMoved:）・出入り・カーソル更新を受け取る。
+        // InVisibleRect によりリサイズしても領域を作り直す必要はない。
+        let options = NSTrackingAreaOptions::MouseMoved
+            | NSTrackingAreaOptions::MouseEnteredAndExited
+            | NSTrackingAreaOptions::CursorUpdate
+            | NSTrackingAreaOptions::ActiveInKeyWindow
+            | NSTrackingAreaOptions::InVisibleRect;
+        let area = unsafe {
+            NSTrackingArea::initWithRect_options_owner_userInfo(
+                <NSTrackingArea as objc2::AnyThread>::alloc(),
+                NSRect::ZERO,
+                options,
+                Some(&view),
+                None,
+            )
+        };
+        view.addTrackingArea(&area);
+        view
     }
 
     fn scale(&self) -> f64 {
@@ -405,9 +517,12 @@ fn other_button(event: &NSEvent) -> MouseButton {
     }
 }
 
+fn app_delegate() -> Option<Retained<AppDelegate>> {
+    APP_DELEGATE.with(|d| d.borrow().clone())
+}
+
 fn with_browser(f: impl FnOnce(&Browser)) {
-    let delegate = APP_DELEGATE.with(|d| d.borrow().clone());
-    if let Some(delegate) = delegate
+    if let Some(delegate) = app_delegate()
         && let Some(browser) = delegate.browser()
     {
         f(&browser);
@@ -451,6 +566,12 @@ impl BrowserEvents for UiEvents {
             _ => "noctis",
         };
         self.window.setTitle(&NSString::from_str(title));
+    }
+
+    fn cursor_changed(&self, cursor: CursorKind) {
+        if let Some(delegate) = app_delegate() {
+            delegate.set_cursor(cursor);
+        }
     }
 }
 

@@ -15,9 +15,10 @@ use std::sync::{Arc, Once};
 use euclid::Scale;
 use log::{info, warn};
 use servo::{
-    DevicePoint, EventLoopWaker, InputEvent, LoadStatus, MouseButtonAction, MouseButtonEvent,
-    MouseMoveEvent, Opts, RefreshDriver, RenderingContext, Servo, ServoBuilder, WebView,
-    WebViewBuilder, WebViewDelegate, WheelDelta, WheelEvent, WheelMode, WindowRenderingContext,
+    Cursor, DevicePoint, EventLoopWaker, InputEvent, LoadStatus, MouseButtonAction,
+    MouseButtonEvent, MouseLeftViewportEvent, MouseMoveEvent, Opts, RefreshDriver,
+    RenderingContext, Servo, ServoBuilder, WebView, WebViewBuilder, WebViewDelegate, WheelDelta,
+    WheelEvent, WheelMode, WindowRenderingContext,
 };
 
 pub use dpi::PhysicalSize;
@@ -44,6 +45,86 @@ pub trait BrowserEvents {
     fn url_changed(&self, _url: &Url) {}
     fn title_changed(&self, _title: Option<&str>) {}
     fn loading_changed(&self, _loading: bool) {}
+    fn cursor_changed(&self, _cursor: CursorKind) {}
+}
+
+/// ページが要求するマウスカーソルの形。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CursorKind {
+    Hidden,
+    #[default]
+    Default,
+    Pointer,
+    Text,
+    VerticalText,
+    Crosshair,
+    Move,
+    Grab,
+    Grabbing,
+    NotAllowed,
+    ContextMenu,
+    Copy,
+    Alias,
+    Help,
+    Wait,
+    Progress,
+    Cell,
+    ZoomIn,
+    ZoomOut,
+    ResizeLeftRight,
+    ResizeUpDown,
+    ResizeLeft,
+    ResizeRight,
+    ResizeUp,
+    ResizeDown,
+    ResizeNeSw,
+    ResizeNwSe,
+    ResizeNe,
+    ResizeNw,
+    ResizeSe,
+    ResizeSw,
+    ResizeColumn,
+    ResizeRow,
+}
+
+impl From<Cursor> for CursorKind {
+    fn from(cursor: Cursor) -> Self {
+        match cursor {
+            Cursor::None => Self::Hidden,
+            Cursor::Default => Self::Default,
+            Cursor::Pointer => Self::Pointer,
+            Cursor::ContextMenu => Self::ContextMenu,
+            Cursor::Help => Self::Help,
+            Cursor::Progress => Self::Progress,
+            Cursor::Wait => Self::Wait,
+            Cursor::Cell => Self::Cell,
+            Cursor::Crosshair => Self::Crosshair,
+            Cursor::Text => Self::Text,
+            Cursor::VerticalText => Self::VerticalText,
+            Cursor::Alias => Self::Alias,
+            Cursor::Copy => Self::Copy,
+            Cursor::Move | Cursor::AllScroll => Self::Move,
+            Cursor::NoDrop | Cursor::NotAllowed => Self::NotAllowed,
+            Cursor::Grab => Self::Grab,
+            Cursor::Grabbing => Self::Grabbing,
+            Cursor::EResize => Self::ResizeRight,
+            Cursor::WResize => Self::ResizeLeft,
+            Cursor::NResize => Self::ResizeUp,
+            Cursor::SResize => Self::ResizeDown,
+            Cursor::NeResize => Self::ResizeNe,
+            Cursor::NwResize => Self::ResizeNw,
+            Cursor::SeResize => Self::ResizeSe,
+            Cursor::SwResize => Self::ResizeSw,
+            Cursor::EwResize => Self::ResizeLeftRight,
+            Cursor::NsResize => Self::ResizeUpDown,
+            Cursor::NeswResize => Self::ResizeNeSw,
+            Cursor::NwseResize => Self::ResizeNwSe,
+            Cursor::ColResize => Self::ResizeColumn,
+            Cursor::RowResize => Self::ResizeRow,
+            Cursor::ZoomIn => Self::ZoomIn,
+            Cursor::ZoomOut => Self::ZoomOut,
+        }
+    }
 }
 
 /// マウスボタン。
@@ -269,18 +350,49 @@ impl Browser {
             )));
     }
 
+    /// マウスカーソルが描画領域の外に出た。
+    pub fn mouse_left(&self) {
+        self.webview
+            .notify_input_event(InputEvent::MouseLeftViewport(MouseLeftViewportEvent {
+                focus_moving_to_another_iframe: false,
+            }));
+    }
+
     /// `dx`/`dy` は macOS の scrollingDelta と同じ向き（正の dy で上方向へスクロール）。
     pub fn scroll(&self, point: Point, dx: f64, dy: f64, unit: ScrollUnit) {
-        let (x, y, mode) = match unit {
-            ScrollUnit::Pixel => (dx, dy, WheelMode::DeltaPixel),
-            // servo 同梱の winit サンプルと同じ換算
-            ScrollUnit::Line => (dx * LINE_HEIGHT, dy * LINE_HEIGHT, WheelMode::DeltaLine),
+        // Servo は mode に関係なく値をピクセルとしてスクロールするため、常にピクセルで送る
+        // （DeltaLine で送ると JS の WheelEvent.deltaMode と値の単位が食い違う）
+        let (x, y) = match unit {
+            ScrollUnit::Pixel => (dx, dy),
+            ScrollUnit::Line => (dx * LINE_HEIGHT, dy * LINE_HEIGHT),
         };
         self.webview
             .notify_input_event(InputEvent::Wheel(WheelEvent::new(
-                WheelDelta { x, y, z: 0.0, mode },
+                WheelDelta {
+                    x,
+                    y,
+                    z: 0.0,
+                    mode: WheelMode::DeltaPixel,
+                },
                 device_point(point).into(),
             )));
+    }
+
+    /// ピンチ操作。`magnification` は macOS の NSEvent.magnification と同じ（0.0 で変化なし）。
+    pub fn pinch_zoom(&self, point: Point, magnification: f32) {
+        self.webview
+            .adjust_pinch_zoom(1.0 + magnification, device_point(point));
+    }
+
+    /// スマートズーム（2 本指ダブルタップ）。等倍と 2 倍を切り替える。
+    pub fn toggle_smart_zoom(&self, point: Point) {
+        let current = self.webview.pinch_zoom();
+        let factor = if current > 1.0 {
+            1.0 / current
+        } else {
+            SMART_ZOOM_SCALE
+        };
+        self.webview.adjust_pinch_zoom(factor, device_point(point));
     }
 
     pub fn set_hidpi_scale(&self, scale: f32) {
@@ -288,7 +400,9 @@ impl Browser {
     }
 }
 
+/// 行単位のスクロール 1 行あたりのピクセル数（servo 同梱の winit サンプルと同じ値）
 const LINE_HEIGHT: f64 = 76.0;
+const SMART_ZOOM_SCALE: f32 = 2.0;
 
 fn device_point(point: Point) -> DevicePoint {
     DevicePoint::new(point.x, point.y)
@@ -342,6 +456,10 @@ impl WebViewDelegate for Delegate {
 
     fn notify_load_status_changed(&self, _webview: WebView, status: LoadStatus) {
         self.events.loading_changed(status != LoadStatus::Complete);
+    }
+
+    fn notify_cursor_changed(&self, _webview: WebView, cursor: Cursor) {
+        self.events.cursor_changed(cursor.into());
     }
 
     fn notify_crashed(&self, _webview: WebView, reason: String, _backtrace: Option<String>) {
