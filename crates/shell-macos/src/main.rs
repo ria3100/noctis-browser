@@ -21,22 +21,22 @@ use objc2::{
 };
 use objc2_app_kit::{
     NSAnimationContext, NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate,
-    NSAutoresizingMaskOptions, NSBackingStoreType, NSBox, NSBoxType, NSButton, NSColor, NSEvent,
-    NSEventModifierFlags, NSFocusRingType, NSImage, NSImageScaling, NSLayoutAttribute,
-    NSLayoutConstraintOrientation, NSLineBreakMode, NSMenu, NSMenuItem, NSMenuToolbarItem,
-    NSResponder, NSScrollView, NSStackView, NSTextAlignment, NSTextField, NSTitlePosition,
-    NSToolbar, NSToolbarDelegate, NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier,
-    NSToolbarItem, NSToolbarItemValidation, NSToolbarItemVisibilityPriorityHigh,
-    NSUserInterfaceLayoutOrientation, NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial,
-    NSVisualEffectState, NSVisualEffectView, NSWindow, NSWindowStyleMask, NSWindowTitleVisibility,
-    NSWindowToolbarStyle,
+    NSAutoresizingMaskOptions, NSBackingStoreType, NSBox, NSBoxType, NSButton, NSColor,
+    NSControlStateValueOff, NSControlStateValueOn, NSEvent, NSEventModifierFlags, NSFocusRingType,
+    NSImage, NSImageScaling, NSLayoutAttribute, NSLayoutConstraintOrientation, NSLineBreakMode,
+    NSMenu, NSMenuItem, NSMenuToolbarItem, NSResponder, NSScrollView, NSStackView, NSTextAlignment,
+    NSTextField, NSTitlePosition, NSToolbar, NSToolbarDelegate, NSToolbarDisplayMode,
+    NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem, NSToolbarItemValidation,
+    NSToolbarItemVisibilityPriorityHigh, NSUserInterfaceLayoutOrientation, NSView,
+    NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
+    NSWindow, NSWindowStyleMask, NSWindowTitleVisibility, NSWindowToolbarStyle,
 };
 use objc2_foundation::{
     NSArray, NSBundle, NSCopying, NSData, NSEdgeInsets, NSError, NSKeyValueObservingOptions,
     NSNotification, NSNumber, NSObject, NSObjectNSKeyValueCoding,
     NSObjectNSKeyValueObserverRegistration, NSObjectProtocol, NSOperationQueue, NSPoint, NSRect,
     NSSet, NSSize, NSString, NSURL, NSURLRequest, NSURLResponse, NSURLSession,
-    NSURLSessionConfiguration,
+    NSURLSessionConfiguration, NSUserDefaults,
 };
 use objc2_web_kit::{
     WKNavigation, WKNavigationAction, WKNavigationDelegate, WKUIDelegate, WKWebView,
@@ -50,6 +50,8 @@ const INITIAL_HEIGHT: f64 = 800.0;
 const SIDEBAR_WIDTH: f64 = 240.0;
 /// ファビコンだけを表示するときのサイドバーの幅
 const SIDEBAR_COMPACT_WIDTH: f64 = 52.0;
+/// 設定「タブの表示」をコンパクト（ファビコンのみ）にしているか（NSUserDefaults のキー）
+const DEFAULTS_SIDEBAR_COMPACT: &str = "SidebarCompact";
 /// サイドバーの切り替えアニメーションの長さ（秒）
 const SIDEBAR_ANIMATION_DURATION: f64 = 0.25;
 /// ファビコンの表示サイズ
@@ -122,8 +124,9 @@ struct Ivars {
     /// サイドバーのタブの行（tabs と同じ順。足りない分は作り、余った分は外す）
     tab_rows: RefCell<Vec<TabRow>>,
     sidebar_hidden: Cell<bool>,
-    /// サイドバーをファビコンだけの細い表示にしているか
+    /// サイドバーをファビコンだけの細い表示にしているか（設定。NSUserDefaults に保存する）
     sidebar_compact: Cell<bool>,
+    settings_window: OnceCell<Retained<NSWindow>>,
     /// ファビコンを取得するセッション（完了処理はメインスレッドで動く）
     favicon_session: OnceCell<Retained<NSURLSession>>,
     /// WKWebView を並べる領域（サイドバーの右。上端はツールバーの下に潜る）
@@ -432,14 +435,23 @@ define_class!(
             self.close_tab_by_id(sender.tag() as TabId);
         }
 
-        /// サイドバーの通常表示とファビコンだけの表示を切り替える
-        #[unsafe(method(toggleSidebarCompact:))]
-        fn toggle_sidebar_compact(&self, _sender: Option<&AnyObject>) {
-            let compact = !self.ivars().sidebar_compact.get();
+        /// 設定ウィンドウで、タブの表示（tag 0: 通常 / 1: コンパクト）が選ばれた
+        #[unsafe(method(tabStyleChanged:))]
+        fn tab_style_changed(&self, sender: &NSButton) {
+            let compact = sender.tag() == 1;
+            NSUserDefaults::standardUserDefaults()
+                .setBool_forKey(compact, &NSString::from_str(DEFAULTS_SIDEBAR_COMPACT));
             self.ivars().sidebar_compact.set(compact);
-            // 隠しているときに押されたら出す
-            self.ivars().sidebar_hidden.set(false);
             self.animate_sidebar();
+        }
+
+        #[unsafe(method(showSettings:))]
+        fn show_settings(&self, _sender: Option<&AnyObject>) {
+            let window = self
+                .ivars()
+                .settings_window
+                .get_or_init(|| self.make_settings_window());
+            window.makeKeyAndOrderFront(None);
         }
 
         #[unsafe(method(toggleTabSidebar:))]
@@ -543,6 +555,10 @@ impl AppDelegate {
     fn open_window(&self) {
         let mtm = self.mtm();
         let ivars = self.ivars();
+        ivars.sidebar_compact.set(
+            NSUserDefaults::standardUserDefaults()
+                .boolForKey(&NSString::from_str(DEFAULTS_SIDEBAR_COMPACT)),
+        );
 
         let style = NSWindowStyleMask::Titled
             | NSWindowStyleMask::Closable
@@ -712,7 +728,7 @@ impl AppDelegate {
         };
         match identifier.to_string().as_str() {
             ITEM_SIDEBAR => {
-                button("sidebar.left", "サイドバー", sel!(toggleSidebarCompact:));
+                button("sidebar.left", "タブを表示 / 隠す", sel!(toggleTabSidebar:));
                 // 戻る・進むと同じ先頭のまとまりに入れ、その左端に置く
                 item.setNavigational(true);
             }
@@ -817,6 +833,61 @@ impl AppDelegate {
         for tab in ivars.tabs.borrow().iter() {
             set_obscured_top_inset(&tab.web_view, top);
         }
+    }
+
+    /// 設定ウィンドウ（タブの表示: 通常 / コンパクト）を作る。
+    fn make_settings_window(&self) -> Retained<NSWindow> {
+        let mtm = self.mtm();
+        let window = unsafe {
+            NSWindow::initWithContentRect_styleMask_backing_defer(
+                NSWindow::alloc(mtm),
+                NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(420.0, 110.0)),
+                NSWindowStyleMask::Titled | NSWindowStyleMask::Closable,
+                NSBackingStoreType::Buffered,
+                false,
+            )
+        };
+        unsafe { window.setReleasedWhenClosed(false) };
+        window.setTitle(&NSString::from_str("設定"));
+        let content = window.contentView().expect("window has a content view");
+
+        let label = NSTextField::labelWithString(&NSString::from_str("タブの表示:"), mtm);
+        label.setFrame(NSRect::new(
+            NSPoint::new(20.0, 64.0),
+            NSSize::new(110.0, 20.0),
+        ));
+        label.setAlignment(NSTextAlignment::Right);
+        content.addSubview(&label);
+
+        let compact = self.ivars().sidebar_compact.get();
+        let options = [
+            (0, "通常（ファビコンとタイトル）", !compact, 64.0),
+            (1, "コンパクト（ファビコンのみ）", compact, 38.0),
+        ];
+        for (tag, title, selected, y) in options {
+            // 同じ親・同じアクションのラジオボタンは、AppKit が 1 つだけ選べるようにまとめる
+            let radio = unsafe {
+                NSButton::radioButtonWithTitle_target_action(
+                    &NSString::from_str(title),
+                    Some(self),
+                    Some(sel!(tabStyleChanged:)),
+                    mtm,
+                )
+            };
+            radio.setTag(tag);
+            radio.setState(if selected {
+                NSControlStateValueOn
+            } else {
+                NSControlStateValueOff
+            });
+            radio.setFrame(NSRect::new(
+                NSPoint::new(140.0, y),
+                NSSize::new(260.0, 20.0),
+            ));
+            content.addSubview(&radio);
+        }
+        window.center();
+        window
     }
 
     /// サイドバーの幅・位置と文字の表示を、アニメーションで切り替える。
@@ -1628,6 +1699,8 @@ fn build_main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
             ),
             item(mtm, "すべてを表示", Some(sel!(unhideAllApplications:)), ""),
             NSMenuItem::separatorItem(mtm),
+            item(mtm, "設定…", Some(sel!(showSettings:)), ","),
+            NSMenuItem::separatorItem(mtm),
             item(mtm, "noctis を終了", Some(sel!(terminate:)), "q"),
         ],
     ));
@@ -1689,12 +1762,6 @@ fn build_main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
                     "s",
                 ),
                 NSEventModifierFlags::Command | NSEventModifierFlags::Control,
-            ),
-            item(
-                mtm,
-                "サイドバーをファビコンだけにする / 戻す",
-                Some(sel!(toggleSidebarCompact:)),
-                "",
             ),
             NSMenuItem::separatorItem(mtm),
             item(mtm, "場所を開く", Some(sel!(focusAddressBar:)), "l"),
