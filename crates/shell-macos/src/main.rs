@@ -331,7 +331,7 @@ struct Ivars {
     next_tab_id: Cell<TabId>,
     /// 閉じたタブ（新しいものが末尾）と閉じたときの位置。⌘⇧T で開き直す
     closed_tabs: RefCell<Vec<(usize, session::SavedTab)>>,
-    /// 表示中のシート（ページからのダイアログ）。タブを閉じるときに応答する
+    /// 表示中のシート（ページからのダイアログなど）。閉じるまで保持する
     sheets: RefCell<Vec<Retained<NSWindow>>>,
     /// 下部ターミナルの枠（初めて開くときに作る）
     terminal_panel: OnceCell<Retained<NSView>>,
@@ -916,7 +916,6 @@ define_class!(
             completion_handler.call((menu as *const NSMenu as *mut NSMenu,));
         }
 
-        /// 右クリックメニューの「リンクを新しいタブで開く」など（representedObject に URL）
         /// アドレスバーの鍵が押された
         #[unsafe(method(showSecurityInfo:))]
         fn show_security_info(&self, _sender: Option<&AnyObject>) {
@@ -925,6 +924,7 @@ define_class!(
             }
         }
 
+        /// 右クリックメニューの「リンクを新しいタブで開く」など（representedObject に URL）
         #[unsafe(method(openURLInNewTab:))]
         fn open_url_in_new_tab(&self, sender: &NSMenuItem) {
             let Some(url) = sender.representedObject().and_then(|o| o.downcast::<NSURL>().ok()) else {
@@ -1620,17 +1620,11 @@ impl WindowController {
 
     /// ウィンドウを閉じた。タブの監視を外して、保存するウィンドウから外す
     fn window_closed(&self) {
+        // CONTROLLERS から外すと最後の強参照がなくなるので、この関数を抜けるまで自分を保つ
+        let _keep = self.retain();
         let tabs: Vec<Tab> = self.ivars().tabs.borrow_mut().drain(..).collect();
         for tab in tabs {
-            unsafe {
-                for key in OBSERVED_KEYS {
-                    tab.web_view
-                        .removeObserver_forKeyPath(self, &NSString::from_str(key));
-                }
-                tab.web_view.setNavigationDelegate(None);
-                tab.web_view.setUIDelegate(None);
-            }
-            tab.web_view.removeFromSuperview();
+            self.detach_web_view(&tab.web_view);
         }
         self.hide_suggestions();
         if let Some(window) = self.ivars().window.get() {
@@ -1641,6 +1635,20 @@ impl WindowController {
         }
         CONTROLLERS.with(|c| c.borrow_mut().retain(|c| !std::ptr::eq(&**c, self)));
         save_all_sessions();
+    }
+
+    /// 閉じるタブの Web ビューを外す（insert_tab で始めた監視とデリゲートを解く）
+    fn detach_web_view(&self, web_view: &WKWebView) {
+        // SAFETY: insert_tab で同じキーを self が監視し、デリゲートに self を設定している
+        unsafe {
+            for key in OBSERVED_KEYS {
+                web_view.removeObserver_forKeyPath(self, &NSString::from_str(key));
+            }
+            web_view.setNavigationDelegate(None);
+            web_view.setUIDelegate(None);
+        }
+        web_view.removeFromSuperview();
+        security::forget(web_view);
     }
 
     fn make_toolbar_item(&self, identifier: &NSString) -> Option<Retained<NSToolbarItem>> {
@@ -2600,10 +2608,11 @@ impl WindowController {
         else {
             return;
         };
+        // 行は tabs と同じ数だけある約束だが、ずれていても panic しないように get で引く
         let row_frame = |index: usize| {
             let rows = self.ivars().tab_rows.borrow();
-            let row = &rows[index].background;
-            row.convertRect_toView(row.bounds(), Some(document))
+            let row = &rows.get(index)?.background;
+            Some(row.convertRect_toView(row.bounds(), Some(document)))
         };
 
         if drag.snapshot.is_none() {
@@ -2611,9 +2620,13 @@ impl WindowController {
                 return;
             }
             // 動き始めた。行の見た目を写して浮かせ、元の行は空けておく
-            let frame = row_frame(from);
+            let Some(frame) = row_frame(from) else {
+                return;
+            };
             let rows = self.ivars().tab_rows.borrow();
-            let row = &rows[from].background;
+            let Some(row) = rows.get(from).map(|r| &r.background) else {
+                return;
+            };
             let bounds = row.bounds();
             let Some(bitmap) = row.bitmapImageRepForCachingDisplayInRect(bounds) else {
                 return;
@@ -2634,9 +2647,14 @@ impl WindowController {
 
         // 写しをカーソルについて動かす（一覧の上端と下端の間に収める）
         let count = self.ivars().tabs.borrow().len();
-        let first = row_frame(0);
-        let last = row_frame(count - 1);
-        let y = (point.y - drag.grab_offset).clamp(first.origin.y, last.origin.y);
+        let (Some(first), Some(last)) = (row_frame(0), count.checked_sub(1).and_then(row_frame))
+        else {
+            return;
+        };
+        // clamp は下限が上限を超えると panic するので max / min で収める
+        let y = (point.y - drag.grab_offset)
+            .max(first.origin.y)
+            .min(last.origin.y);
         snapshot.setFrameOrigin(NSPoint::new(first.origin.x, y));
 
         // 写しの中心にいちばん近い行の位置へ移す
@@ -2644,8 +2662,9 @@ impl WindowController {
         let to = (0..count)
             .min_by(|a, b| {
                 let distance = |i: usize| {
-                    let frame = row_frame(i);
-                    (frame.origin.y + frame.size.height / 2.0 - center).abs()
+                    row_frame(i).map_or(f64::INFINITY, |frame| {
+                        (frame.origin.y + frame.size.height / 2.0 - center).abs()
+                    })
                 };
                 distance(*a).total_cmp(&distance(*b))
             })
@@ -2695,7 +2714,16 @@ impl WindowController {
             snapshot.removeFromSuperview();
             return;
         };
-        let row = self.ivars().tab_rows.borrow()[index].background.clone();
+        let Some(row) = self
+            .ivars()
+            .tab_rows
+            .borrow()
+            .get(index)
+            .map(|r| r.background.clone())
+        else {
+            snapshot.removeFromSuperview();
+            return;
+        };
         let target = row.convertRect_toView(row.bounds(), Some(document));
         let snapshot_for_animation = snapshot.clone();
         let changes = RcBlock::new(move |context: NonNull<NSAnimationContext>| {
@@ -2805,7 +2833,6 @@ impl WindowController {
         self.insert_tab(configuration, url, None, true).1
     }
 
-    /// 表示中のタブのすぐ後ろに空のタブを追加する（リンクから開くタブ）
     /// 右クリックメニューの、新規ウインドウで開く項目を作り替える。
     /// WebKit の既定ではどれも createWebView（noctis ではタブ）になり、項目名と動きが合わないため
     fn adjust_context_menu(&self, menu: &NSMenu, element: &AnyObject) {
@@ -2856,6 +2883,7 @@ impl WindowController {
         }
     }
 
+    /// 表示中のタブのすぐ後ろに空のタブを追加する（リンクから開くタブ）
     fn insert_tab_after_active(
         &self,
         configuration: &WKWebViewConfiguration,
@@ -2968,15 +2996,7 @@ impl WindowController {
                 closed.remove(0);
             }
         }
-        unsafe {
-            for key in OBSERVED_KEYS {
-                tab.web_view
-                    .removeObserver_forKeyPath(self, &NSString::from_str(key));
-            }
-            tab.web_view.setNavigationDelegate(None);
-            tab.web_view.setUIDelegate(None);
-        }
-        tab.web_view.removeFromSuperview();
+        self.detach_web_view(&tab.web_view);
 
         if self.ivars().active_tab.get() == Some(id) {
             self.ivars().active_tab.set(None);
@@ -3493,7 +3513,6 @@ fn symbol_image(name: &str, description: &str) -> Option<Retained<NSImage>> {
     )
 }
 
-/// 全タブで共有する WKWebView の設定。
 /// Web ビューの設定。`private` なら Cookie などを保存しない（プライベートウィンドウ）
 fn make_configuration(mtm: MainThreadMarker, private: bool) -> Retained<WKWebViewConfiguration> {
     unsafe {
@@ -3725,10 +3744,6 @@ fn escape_html(text: &str) -> String {
         .replace('>', "&gt;")
 }
 
-/// Web インスペクタを noctis の中に開く（非公開 API `_inspector`）。
-///
-/// 非公開 API のため Mac App Store には出せず、OS の更新で使えなくなる可能性がある。
-/// 使えない場合は何もしない（Safari の「開発」メニューからは引き続き検査できる）。
 /// ページ上端の `top` pt がツールバーの下に隠れていることを WKWebView に伝える。
 /// 先頭は隠れずに表示され、スクロールするとツールバーの下に潜る。
 ///
@@ -3753,6 +3768,10 @@ fn set_obscured_top_inset(web_view: &WKWebView, top: f64) {
     }
 }
 
+/// Web インスペクタを noctis の中に開く（非公開 API `_inspector`）。
+///
+/// 非公開 API のため Mac App Store には出せず、OS の更新で使えなくなる可能性がある。
+/// 使えない場合は何もしない（Safari の「開発」メニューからは引き続き検査できる）。
 fn show_inspector(web_view: &WKWebView) {
     unsafe {
         let responds: bool = msg_send![web_view, respondsToSelector: sel!(_inspector)];

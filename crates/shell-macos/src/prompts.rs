@@ -329,8 +329,17 @@ pub(crate) fn forwarding_target<T: objc2::Message>(
         objc2::runtime::Sel,
         objc2::runtime::Sel,
     ) -> *mut objc2::runtime::AnyObject =
+        // SAFETY: objc_msgSend は呼び出す側が実際の引数と戻り値の型で呼ぶ関数
         unsafe { std::mem::transmute(objc2::ffi::objc_msgSend as unsafe extern "C-unwind" fn()) };
+    // SAFETY: forwardingTargetForSelector: は SEL を受け取りオブジェクト（または nil）を返す
     let target = unsafe { send(any, objc2::sel!(forwardingTargetForSelector:), probe) };
+    // 転送先が `probe` に応答しなければ、型が合わないものとして使わない
+    // SAFETY: nil でなければ有効なオブジェクト
+    let responds = unsafe { target.as_ref() }.is_some_and(|t| t.class().responds_to(probe));
+    if !responds {
+        return object.retain();
+    }
+    // SAFETY: 転送先は代理が中継している実体で、`probe` に応答する同じ種類のオブジェクト
     match unsafe { Retained::retain(target.cast::<T>()) } {
         Some(target) => target,
         None => object.retain(),

@@ -110,9 +110,22 @@ fn create_runtime() -> Option<Runtime> {
     }
 }
 
-/// メインスレッドで後から動かす（libghostty のコールバックの中で AppKit を触らないため）
-fn on_main(work: impl Fn() + 'static) {
+/// メインスレッドで後から動かす（libghostty のコールバックの中で AppKit を触らないため）。
+/// どのスレッドからも呼ばれるので、`work` は別のスレッドへ送れるものに限る
+fn on_main(work: impl Fn() + Send + 'static) {
+    enqueue_on_main(work);
+}
+
+/// メインスレッドから、いまの処理を抜けた後に動かす（`mtm` がメインスレッドである証拠）。
+/// メインスレッドだけで使えるオブジェクトを `work` に持たせてよい
+fn later_on_main(_mtm: MainThreadMarker, work: impl Fn() + 'static) {
+    enqueue_on_main(work);
+}
+
+fn enqueue_on_main(work: impl Fn() + 'static) {
     let block = RcBlock::new(work);
+    // SAFETY: メインキューはブロックをメインスレッドで動かす。メインスレッド以外から渡す
+    // ブロックは on_main が Send に限っている
     unsafe { NSOperationQueue::mainQueue().addOperationWithBlock(&block) };
 }
 
@@ -152,7 +165,7 @@ unsafe extern "C" fn action(
 }
 
 /// surface の userdata（TerminalView）を引く
-unsafe fn view_from(userdata: *mut c_void) -> Option<&'static TerminalView> {
+unsafe fn view_from<'a>(userdata: *mut c_void) -> Option<&'a TerminalView> {
     MainThreadMarker::new()?;
     unsafe { userdata.cast::<TerminalView>().as_ref() }
 }
@@ -261,7 +274,7 @@ unsafe extern "C" fn confirm_read_clipboard(
     // 確認ダイアログはコールバックを抜けてから出す
     let view = view.retain();
     let state = state as usize;
-    on_main(move || {
+    later_on_main(view.mtm(), move || {
         let surface = view.ivars().surface.get();
         if surface.is_null() {
             return;
@@ -319,7 +332,7 @@ unsafe extern "C" fn close_surface(userdata: *mut c_void, _process_alive: bool) 
         return;
     };
     let view = view.retain();
-    on_main(move || {
+    later_on_main(view.mtm(), move || {
         let delegate = crate::controller_for_view(&view);
         view.destroy_surface();
         if let Some(delegate) = delegate {

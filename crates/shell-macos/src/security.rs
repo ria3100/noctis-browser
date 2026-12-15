@@ -159,6 +159,11 @@ pub(crate) fn certificate_error_page(web_view: &WKWebView, error: &NSError) -> O
     ))
 }
 
+/// 閉じる Web ビューの、表示中の証明書エラーを忘れる
+pub(crate) fn forget(web_view: &WKWebView) {
+    PENDING.with(|pending| pending.borrow_mut().remove(&web_view_key(web_view)));
+}
+
 /// エラーのページの「それでも表示する」が押された。証明書を例外に加えて、開こうとしたページを開く。
 /// エラーのページを出している Web ビューの、メインフレームのリンクのクリックだけを受け付ける
 pub(crate) fn proceed(web_view: &WKWebView, action: &WKNavigationAction) {
