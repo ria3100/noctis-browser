@@ -130,13 +130,15 @@ const ITEM_RELOAD: &str = "noctis.reload";
 const ITEM_MORE: &str = "noctis.more";
 
 /// KVO で監視する WKWebView のプロパティ
-const OBSERVED_KEYS: [&str; 6] = [
+const OBSERVED_KEYS: [&str; 7] = [
     "title",
     "URL",
     "canGoBack",
     "canGoForward",
     "loading",
     "hasOnlySecureContent",
+    // 音が鳴っているか（非公開のプロパティ。タブの行のスピーカーに使う）
+    "_isPlayingAudio",
 ];
 
 /// ページの拡大率の段階（Safari と同じ）
@@ -349,6 +351,8 @@ struct TabRow {
     background: Retained<TabRowView>,
     icon: Retained<NSImageView>,
     title: Retained<NSTextField>,
+    /// 音が鳴っている（またはミュートした）タブのスピーカー。押すとミュートを切り替える
+    audio: Retained<NSButton>,
     close: Retained<NSButton>,
 }
 
@@ -1097,6 +1101,23 @@ define_class!(
                 && let Some(web_view) = self.active_web_view()
             {
                 window.makeFirstResponder(Some(&web_view));
+            }
+        }
+
+        /// タブの行のスピーカーが押された。そのタブの音を消す / 出す
+        #[unsafe(method(toggleTabMute:))]
+        fn toggle_tab_mute(&self, sender: &NSButton) {
+            let id = sender.tag() as TabId;
+            let web_view = self
+                .ivars()
+                .tabs
+                .borrow()
+                .iter()
+                .find(|t| t.id == id)
+                .map(|t| t.web_view.clone());
+            if let Some(web_view) = web_view {
+                set_muted(&web_view, !is_muted(&web_view));
+                self.refresh_tab_list();
             }
         }
 
@@ -2454,9 +2475,23 @@ impl WindowController {
         close.setToolTip(Some(&NSString::from_str("タブを閉じる")));
         close.setTranslatesAutoresizingMaskIntoConstraints(false);
 
+        let audio = unsafe {
+            NSButton::buttonWithImage_target_action(
+                &symbol_image("speaker.wave.2.fill", "タブの音を消す").expect("SF Symbol exists"),
+                Some(self),
+                Some(sel!(toggleTabMute:)),
+                mtm,
+            )
+        };
+        audio.setBordered(false);
+        audio.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
+        audio.setHidden(true);
+        audio.setTranslatesAutoresizingMaskIntoConstraints(false);
+
         let content = background.contentView().expect("NSBox has a content view");
         content.addSubview(&icon);
         content.addSubview(&title);
+        content.addSubview(&audio);
         content.addSubview(&close);
         tab_list.addArrangedSubview(&background);
         let common = [
@@ -2477,6 +2512,10 @@ impl WindowController {
                 .centerYAnchor()
                 .constraintEqualToAnchor(&content.centerYAnchor()),
             close.widthAnchor().constraintEqualToConstant(16.0),
+            audio
+                .centerYAnchor()
+                .constraintEqualToAnchor(&content.centerYAnchor()),
+            audio.widthAnchor().constraintEqualToConstant(18.0),
         ];
         for constraint in common {
             constraint.setActive(true);
@@ -2490,6 +2529,9 @@ impl WindowController {
                 .leadingAnchor()
                 .constraintEqualToAnchor_constant(&icon.trailingAnchor(), 8.0),
             title
+                .trailingAnchor()
+                .constraintEqualToAnchor_constant(&audio.leadingAnchor(), -4.0),
+            audio
                 .trailingAnchor()
                 .constraintEqualToAnchor_constant(&close.leadingAnchor(), -4.0),
         ];
@@ -2505,6 +2547,7 @@ impl WindowController {
             background,
             icon,
             title,
+            audio,
             close,
         }
     }
@@ -3086,6 +3129,19 @@ impl WindowController {
             }
             row.title.setAlphaValue(text_alpha);
             row.close.setAlphaValue(text_alpha);
+            // 音が鳴っているか、ミュートしたタブだけにスピーカーを出す
+            let muted = is_muted(&tab.web_view);
+            let playing = tab.pending.is_none() && is_playing_audio(&tab.web_view);
+            row.audio.setHidden(!(muted || playing));
+            row.audio.setAlphaValue(text_alpha);
+            row.audio.setTag(tab.id as isize);
+            let (symbol, label) = if muted {
+                ("speaker.slash.fill", "タブの音を出す")
+            } else {
+                ("speaker.wave.2.fill", "タブの音を消す")
+            };
+            row.audio.setImage(symbol_image(symbol, label).as_deref());
+            row.audio.setToolTip(Some(&NSString::from_str(label)));
             // 閉じるボタンは表示中のタブだけに出す
             row.close.setHidden(!is_active);
             let fill = if is_active {
@@ -3376,6 +3432,33 @@ fn toolbar_identifiers() -> Retained<NSArray<NSString>> {
 /// ファビコンがないときのアイコン。
 fn default_favicon() -> Retained<NSImage> {
     symbol_image("globe", "Web ページ").expect("SF Symbol exists")
+}
+
+/// `_WKMediaMutedState` の、音を消している状態
+const MEDIA_AUDIO_MUTED: usize = 1 << 0;
+
+/// ページの音が鳴っているか（非公開のプロパティ `_isPlayingAudio`）
+fn is_playing_audio(web_view: &WKWebView) -> bool {
+    unsafe { msg_send![web_view, _isPlayingAudio] }
+}
+
+/// ページの音を消しているか（非公開のプロパティ `_mediaMutedState`）
+fn is_muted(web_view: &WKWebView) -> bool {
+    let state: usize = unsafe { msg_send![web_view, _mediaMutedState] };
+    state & MEDIA_AUDIO_MUTED != 0
+}
+
+/// ページの音を消す / 出す（非公開のメソッド `_setPageMuted:`。カメラなどの状態は変えない）
+fn set_muted(web_view: &WKWebView, muted: bool) {
+    let state: usize = unsafe { msg_send![web_view, _mediaMutedState] };
+    let state = if muted {
+        state | MEDIA_AUDIO_MUTED
+    } else {
+        state & !MEDIA_AUDIO_MUTED
+    };
+    unsafe {
+        let _: () = msg_send![web_view, _setPageMuted: state];
+    }
 }
 
 /// 右クリックメニューの「新しいタブで開く」のアイコン
