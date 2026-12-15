@@ -1,0 +1,51 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! scripts/build-libghostty.sh で作った libghostty（静的ライブラリ）にリンクする。
+
+use std::path::PathBuf;
+
+fn main() {
+    println!("cargo:rerun-if-env-changed=NOCTIS_LIBGHOSTTY_DIR");
+    let dir = match std::env::var_os("NOCTIS_LIBGHOSTTY_DIR") {
+        Some(dir) => PathBuf::from(dir),
+        None => PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/libghostty"),
+    };
+    let lib = dir.join("lib");
+    let archive = lib.join("libghostty.a");
+    println!("cargo:rerun-if-changed={}", archive.display());
+    assert!(
+        archive.exists(),
+        "libghostty が見つかりません（{}）。scripts/build-libghostty.sh を実行してください",
+        archive.display()
+    );
+    let dir = dir.canonicalize().expect("libghostty directory");
+
+    println!(
+        "cargo:rustc-link-search=native={}",
+        dir.join("lib").display()
+    );
+    println!("cargo:rustc-link-lib=static=ghostty");
+    println!("cargo:rustc-link-lib=c++");
+    for framework in [
+        "AppKit",
+        "Carbon",
+        "CoreFoundation",
+        "CoreGraphics",
+        "CoreText",
+        "CoreVideo",
+        "Foundation",
+        "IOSurface",
+        "Metal",
+        "QuartzCore",
+        "UniformTypeIdentifiers",
+    ] {
+        println!("cargo:rustc-link-lib=framework={framework}");
+    }
+    // シェル統合・terminfo の場所（実行時に GHOSTTY_RESOURCES_DIR として渡す）
+    println!(
+        "cargo:rustc-env=NOCTIS_GHOSTTY_RESOURCES_DIR={}",
+        dir.join("share/ghostty").display()
+    );
+}

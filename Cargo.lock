@@ -169,11 +169,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "noctis-ghostty-sys"
+version = "0.1.0"
+
+[[package]]
 name = "noctis-shell-macos"
 version = "0.1.0"
 dependencies = [
  "block2",
  "noctis-core",
+ "noctis-ghostty-sys",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",

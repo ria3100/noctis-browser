@@ -8,6 +8,7 @@
 //! キー入力・IME・スクロール・カーソル・コンテキストメニュー・`<select>` などは WKWebView が処理する。
 
 mod prompts;
+mod terminal;
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::ffi::c_void;
@@ -55,6 +56,12 @@ const SIDEBAR_COMPACT_WIDTH: f64 = 52.0;
 const DEFAULTS_SIDEBAR_COMPACT: &str = "SidebarCompact";
 /// タブ（サイドバー）を隠しているか（NSUserDefaults のキー）
 const DEFAULTS_SIDEBAR_HIDDEN: &str = "SidebarHidden";
+/// 下部ターミナルの高さ（NSUserDefaults のキー）
+const DEFAULTS_TERMINAL_HEIGHT: &str = "TerminalHeight";
+const TERMINAL_DEFAULT_HEIGHT: f64 = 280.0;
+const TERMINAL_MIN_HEIGHT: f64 = 80.0;
+/// ターミナルを広げても、ページの表示に最低限残す高さ
+const TERMINAL_MIN_PAGE_HEIGHT: f64 = 120.0;
 /// サイドバーの切り替えアニメーションの長さ（秒）
 const SIDEBAR_ANIMATION_DURATION: f64 = 0.25;
 /// 押してからこれ以上上下に動かしたらドラッグとみなす（pt）
@@ -155,6 +162,11 @@ struct Ivars {
     next_tab_id: Cell<TabId>,
     /// 表示中のシート（ページからのダイアログ）。タブを閉じるときに応答する
     sheets: RefCell<Vec<Retained<NSWindow>>>,
+    /// 下部ターミナルの枠（初めて開くときに作る）
+    terminal_panel: OnceCell<Retained<NSView>>,
+    terminal_view: OnceCell<Retained<terminal::TerminalView>>,
+    terminal_visible: Cell<bool>,
+    terminal_height: Cell<f64>,
 }
 
 /// サイドバーのタブ 1 行（背景・ファビコン・タイトル・閉じるボタン）。
@@ -623,6 +635,15 @@ define_class!(
                 show_inspector(&web_view);
             }
         }
+
+        #[unsafe(method(toggleTerminal:))]
+        fn toggle_terminal(&self, _sender: Option<&AnyObject>) {
+            if self.ivars().terminal_visible.get() {
+                self.hide_terminal();
+            } else {
+                self.show_terminal();
+            }
+        }
     }
 );
 
@@ -642,6 +663,12 @@ impl AppDelegate {
         ivars
             .sidebar_hidden
             .set(defaults.boolForKey(&NSString::from_str(DEFAULTS_SIDEBAR_HIDDEN)));
+        let terminal_height = defaults.doubleForKey(&NSString::from_str(DEFAULTS_TERMINAL_HEIGHT));
+        ivars.terminal_height.set(if terminal_height > 0.0 {
+            terminal_height
+        } else {
+            TERMINAL_DEFAULT_HEIGHT
+        });
 
         let style = NSWindowStyleMask::Titled
             | NSWindowStyleMask::Closable
@@ -894,6 +921,13 @@ impl AppDelegate {
             "i",
             command_option,
         );
+        entry(
+            "ターミナル",
+            "terminal",
+            Some(sel!(toggleTerminal:)),
+            "`",
+            NSEventModifierFlags::Control,
+        );
 
         let item =
             NSMenuToolbarItem::initWithItemIdentifier(NSMenuToolbarItem::alloc(mtm), identifier);
@@ -1005,14 +1039,142 @@ impl AppDelegate {
             ));
             sidebar.layoutSubtreeIfNeeded();
         }
+        let terminal_height = if ivars.terminal_visible.get() {
+            self.clamped_terminal_height(ivars.terminal_height.get(), bounds.size.height - top)
+        } else {
+            0.0
+        };
+        if let Some(panel) = ivars.terminal_panel.get() {
+            panel.setFrame(NSRect::new(
+                NSPoint::new(sidebar_width, 0.0),
+                NSSize::new(bounds.size.width - sidebar_width, terminal_height),
+            ));
+        }
         if let Some(container) = ivars.container.get() {
             container.setFrame(NSRect::new(
-                NSPoint::new(sidebar_width, 0.0),
-                NSSize::new(bounds.size.width - sidebar_width, bounds.size.height),
+                NSPoint::new(sidebar_width, terminal_height),
+                NSSize::new(
+                    bounds.size.width - sidebar_width,
+                    bounds.size.height - terminal_height,
+                ),
             ));
         }
         for tab in ivars.tabs.borrow().iter() {
             set_obscured_top_inset(&tab.web_view, top);
+        }
+    }
+
+    /// ターミナルの高さを、最小の高さとページに残す高さの間に収める（`available` はツールバーの下の高さ）
+    fn clamped_terminal_height(&self, height: f64, available: f64) -> f64 {
+        height
+            .min(available - TERMINAL_MIN_PAGE_HEIGHT)
+            .max(TERMINAL_MIN_HEIGHT)
+    }
+
+    /// 下部ターミナルを開く（初めてなら作り、シェルが終了していれば起動し直す）。
+    fn show_terminal(&self) {
+        let ivars = self.ivars();
+        let Some(window) = ivars.window.get() else {
+            return;
+        };
+        let Some(root) = window.contentView() else {
+            return;
+        };
+        if ivars.terminal_panel.get().is_none() {
+            let (panel, view) = terminal::make_panel(
+                self.mtm(),
+                NSRect::new(
+                    NSPoint::new(0.0, 0.0),
+                    NSSize::new(root.bounds().size.width, ivars.terminal_height.get()),
+                ),
+            );
+            // サイドバーより奥（サイドバーを出し入れするアニメーションで上に重ならないように）
+            if let Some(sidebar) = ivars.sidebar.get() {
+                root.addSubview_positioned_relativeTo(
+                    &panel,
+                    objc2_app_kit::NSWindowOrderingMode::Below,
+                    Some(sidebar),
+                );
+            } else {
+                root.addSubview(&panel);
+            }
+            let _ = ivars.terminal_panel.set(panel);
+            let _ = ivars.terminal_view.set(view);
+        }
+        ivars.terminal_visible.set(true);
+        if let Some(panel) = ivars.terminal_panel.get() {
+            panel.setHidden(false);
+        }
+        self.layout_content();
+        if let Some(view) = ivars.terminal_view.get()
+            && view.ensure_surface()
+        {
+            window.makeFirstResponder(Some(view));
+        }
+    }
+
+    /// 下部ターミナルを閉じる（シェルは動かしたままにし、次に開いたときに続きから使える）。
+    fn hide_terminal(&self) {
+        let ivars = self.ivars();
+        ivars.terminal_visible.set(false);
+        if let Some(panel) = ivars.terminal_panel.get() {
+            panel.setHidden(true);
+        }
+        self.layout_content();
+        let Some(window) = ivars.window.get() else {
+            return;
+        };
+        // ターミナルに入力中だったら、表示中のページに戻す
+        let focused_terminal = match (window.firstResponder(), ivars.terminal_view.get()) {
+            (Some(responder), Some(view)) => std::ptr::eq(
+                Retained::as_ptr(&responder).cast::<c_void>(),
+                Retained::as_ptr(view).cast::<c_void>(),
+            ),
+            _ => false,
+        };
+        if focused_terminal {
+            match self.active_web_view() {
+                Some(web_view) => window.makeFirstResponder(Some(&web_view)),
+                None => window.makeFirstResponder(None),
+            };
+        }
+    }
+
+    /// 境界線のドラッグで高さを変える（`bottom_to_top` はウィンドウの下端から境界線までの高さ）。
+    /// `save` が true なら（ドラッグの終わり）高さを保存する
+    pub fn set_terminal_height(&self, bottom_to_top: f64, save: bool) {
+        let ivars = self.ivars();
+        let Some(window) = ivars.window.get() else {
+            return;
+        };
+        let Some(root) = window.contentView() else {
+            return;
+        };
+        let bounds = root.bounds();
+        let top = (bounds.size.height - window.contentLayoutRect().size.height).max(0.0);
+        let height = self.clamped_terminal_height(bottom_to_top, bounds.size.height - top);
+        ivars.terminal_height.set(height);
+        self.layout_content();
+        if save {
+            NSUserDefaults::standardUserDefaults()
+                .setDouble_forKey(height, &NSString::from_str(DEFAULTS_TERMINAL_HEIGHT));
+        }
+    }
+
+    /// シェルが終了した（ターミナルを閉じる。次に開くと新しいシェルを起動する）
+    pub fn terminal_closed(&self) {
+        if self.ivars().terminal_visible.get() {
+            self.hide_terminal();
+        }
+    }
+
+    /// ターミナルで ⌘ クリックしたリンクなどを新しいタブで開く
+    pub fn open_in_new_tab(&self, text: &str) {
+        let Some(url) = noctis_core::resolve_location(text) else {
+            return;
+        };
+        if let Some(configuration) = self.ivars().configuration.get().cloned() {
+            self.add_tab(&configuration, Some(&url));
         }
     }
 
@@ -2100,20 +2262,32 @@ fn build_main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     main.addItem(&submenu(
         mtm,
         "開発",
-        &[with_modifiers(
-            item(
-                mtm,
-                "Web インスペクタを表示",
-                Some(sel!(showWebInspector:)),
-                "i",
+        &[
+            with_modifiers(
+                item(
+                    mtm,
+                    "Web インスペクタを表示",
+                    Some(sel!(showWebInspector:)),
+                    "i",
+                ),
+                command_option,
             ),
-            command_option,
-        )],
+            with_modifiers(
+                item(
+                    mtm,
+                    "ターミナルの表示を切り替える",
+                    Some(sel!(toggleTerminal:)),
+                    "`",
+                ),
+                NSEventModifierFlags::Control,
+            ),
+        ],
     ));
     main
 }
 
 fn main() {
+    terminal::prepare_environment();
     let mtm = MainThreadMarker::new().expect("must run on the main thread");
     let app = NSApplication::sharedApplication(mtm);
     app.setActivationPolicy(NSApplicationActivationPolicy::Regular);

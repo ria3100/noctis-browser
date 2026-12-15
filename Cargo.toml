@@ -19,3 +19,4 @@ block2 = "0.6"
 
 noctis-core = { path = "crates/core" }
 noctis-storage = { path = "crates/storage" }
+noctis-ghostty-sys = { path = "crates/ghostty-sys" }

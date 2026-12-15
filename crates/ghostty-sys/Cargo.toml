@@ -1,0 +1,10 @@
+[package]
+name = "noctis-ghostty-sys"
+description = "libghostty（Ghostty の埋め込み用 C API）への FFI"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+links = "ghostty"
+build = "build.rs"
