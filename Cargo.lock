@@ -3374,6 +3374,7 @@ dependencies = [
 name = "noctis-shell-macos"
 version = "0.1.0"
 dependencies = [
+ "block2",
  "dispatch2",
  "noctis-core",
  "noctis-engine",

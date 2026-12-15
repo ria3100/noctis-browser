@@ -7,8 +7,10 @@
 mod cursor;
 mod display_link;
 mod keymap;
+mod prompts;
 
 use std::cell::{Cell, OnceCell, Ref, RefCell};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::ptr::NonNull;
 use std::rc::Rc;
@@ -20,7 +22,7 @@ use display_link::DisplayLinkClock;
 use noctis_engine::keyboard::{Code, Key, Location, Modifiers};
 use noctis_engine::{
     Browser, BrowserConfig, BrowserEvents, CursorKind, EditAction, KeyInput, MouseButton,
-    PhysicalSize, Point, ScrollUnit, Url, Waker,
+    PhysicalSize, Point, Prompt, PromptId, ScrollUnit, Url, Waker,
 };
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
@@ -61,6 +63,10 @@ struct Ivars {
     cursor_hidden: Cell<bool>,
     /// マウスが描画領域の中にあるか
     mouse_inside: Cell<bool>,
+    /// ポップアップメニューで選ばれた項目の tag
+    menu_choice: Cell<Option<isize>>,
+    /// 表示中のシート（ページ側から取り消されたときに閉じる）
+    sheets: RefCell<HashMap<PromptId, Retained<NSWindow>>>,
 }
 
 define_class!(
@@ -121,6 +127,11 @@ define_class!(
                     window.makeFirstResponder(Some(view));
                 }
             }
+        }
+
+        #[unsafe(method(promptMenuItemChosen:))]
+        fn prompt_menu_item_chosen(&self, sender: &NSMenuItem) {
+            self.ivars().menu_choice.set(Some(sender.tag()));
         }
 
         #[unsafe(method(focusAddressBar:))]
@@ -670,6 +681,23 @@ impl BrowserEvents for UiEvents {
         self.window.setTitle(&NSString::from_str(title));
     }
 
+    fn show_prompt(&self, id: PromptId, prompt: Prompt) {
+        // Servo の処理中にシートやメニュー（入れ子のランループ）を開かないよう、処理が戻ってから表示する
+        DispatchQueue::main().exec_async(move || {
+            if let Some(delegate) = app_delegate() {
+                delegate.present_prompt(id, prompt);
+            }
+        });
+    }
+
+    fn hide_prompt(&self, id: PromptId) {
+        DispatchQueue::main().exec_async(move || {
+            if let Some(delegate) = app_delegate() {
+                delegate.dismiss_prompt(id);
+            }
+        });
+    }
+
     fn cursor_changed(&self, cursor: CursorKind) {
         if let Some(delegate) = app_delegate() {
             delegate.set_cursor(cursor);
@@ -780,6 +808,9 @@ fn install_termination_signal_handlers() {
 
     extern "C" fn on_signal(_context: *mut std::ffi::c_void) {
         if let Some(mtm) = MainThreadMarker::new() {
+            if let Some(delegate) = app_delegate() {
+                delegate.dismiss_all_prompts();
+            }
             NSApplication::sharedApplication(mtm).terminate(None);
         }
     }

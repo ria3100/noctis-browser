@@ -15,13 +15,18 @@ use std::sync::{Arc, Once};
 use euclid::Scale;
 use log::{info, warn};
 use servo::{
-    Cursor, DevicePoint, EditingActionEvent, EventLoopWaker, InputEvent, KeyState, KeyboardEvent,
-    LoadStatus, MouseButtonAction, MouseButtonEvent, MouseLeftViewportEvent, MouseMoveEvent, Opts,
-    RefreshDriver, RenderingContext, Servo, ServoBuilder, WebView, WebViewBuilder, WebViewDelegate,
-    WheelDelta, WheelEvent, WheelMode, WindowRenderingContext,
+    AllowOrDenyRequest, AuthenticationRequest, Cursor, DeviceIntRect, DevicePoint,
+    EditingActionEvent, EmbedderControl, EmbedderControlId, EventLoopWaker, InputEvent, KeyState,
+    KeyboardEvent, LoadStatus, MouseButtonAction, MouseButtonEvent, MouseLeftViewportEvent,
+    MouseMoveEvent, Opts, PermissionRequest, RefreshDriver, RenderingContext, Servo, ServoBuilder,
+    WebView, WebViewBuilder, WebViewDelegate, WheelDelta, WheelEvent, WheelMode,
+    WindowRenderingContext,
 };
 
+mod prompt;
+
 pub use dpi::PhysicalSize;
+pub use prompt::{MenuEntry, Prompt, PromptId, PromptResponse, SelectEntry};
 pub use raw_window_handle::{DisplayHandle, WindowHandle};
 pub use url::Url;
 
@@ -71,6 +76,12 @@ pub trait BrowserEvents {
     fn title_changed(&self, _title: Option<&str>) {}
     fn loading_changed(&self, _loading: bool) {}
     fn cursor_changed(&self, _cursor: CursorKind) {}
+    /// ページからの要求を表示する。表示後、[`Browser::respond`] で応答すること。
+    /// Servo の処理中に呼ばれるため、モーダルなど入れ子のランループを回す UI はここで直接開かず、
+    /// 処理が戻ってから開くこと。
+    fn show_prompt(&self, _id: PromptId, _prompt: Prompt) {}
+    /// ページ側の都合で要求が取り消された。表示中なら閉じる。
+    fn hide_prompt(&self, _id: PromptId) {}
 }
 
 /// ページが要求するマウスカーソルの形。
@@ -172,6 +183,26 @@ pub enum ScrollUnit {
     Line,
 }
 
+/// 描画先の左上を原点とする矩形（デバイスピクセル）。
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Rect {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+impl From<DeviceIntRect> for Rect {
+    fn from(rect: DeviceIntRect) -> Self {
+        Self {
+            x: rect.min.x as f32,
+            y: rect.min.y as f32,
+            width: rect.width() as f32,
+            height: rect.height() as f32,
+        }
+    }
+}
+
 /// 座標はすべて描画先の左上を原点とするデバイスピクセル。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Point {
@@ -215,6 +246,7 @@ pub struct Browser {
     rendering_context: Rc<WindowRenderingContext>,
     webview: WebView,
     needs_paint: Rc<Cell<bool>>,
+    delegate: Rc<Delegate>,
 }
 
 impl Browser {
@@ -273,12 +305,13 @@ impl Browser {
         let delegate = Rc::new(Delegate {
             events,
             needs_paint: needs_paint.clone(),
+            prompts: Default::default(),
         });
 
         let webview = WebViewBuilder::new(&servo, rendering_context.clone())
             .url(url)
             .hidpi_scale_factor(Scale::new(hidpi_scale))
-            .delegate(delegate)
+            .delegate(delegate.clone())
             .build();
         webview.focus();
 
@@ -287,6 +320,7 @@ impl Browser {
             rendering_context,
             webview,
             needs_paint,
+            delegate,
         })
     }
 
@@ -299,7 +333,10 @@ impl Browser {
             rendering_context,
             webview,
             needs_paint: _,
+            delegate,
         } = self;
+        // 応答待ちの要求を先に破棄する（Servo の既定動作で応答される）
+        drop(delegate);
         info!("shutting down servo");
         drop(webview);
         drop(servo);
@@ -373,6 +410,11 @@ impl Browser {
                 button,
                 device_point(point).into(),
             )));
+    }
+
+    /// [`BrowserEvents::show_prompt`] で表示した要求に応答する。
+    pub fn respond(&self, id: PromptId, response: PromptResponse) {
+        self.delegate.prompts.respond(id, response);
     }
 
     pub fn key(&self, input: KeyInput) {
@@ -501,6 +543,7 @@ impl EventLoopWaker for WakerAdapter {
 struct Delegate {
     events: Rc<dyn BrowserEvents>,
     needs_paint: Rc<Cell<bool>>,
+    prompts: prompt::Prompts,
 }
 
 impl WebViewDelegate for Delegate {
@@ -518,6 +561,33 @@ impl WebViewDelegate for Delegate {
 
     fn notify_load_status_changed(&self, _webview: WebView, status: LoadStatus) {
         self.events.loading_changed(status != LoadStatus::Complete);
+    }
+
+    fn show_embedder_control(&self, _webview: WebView, control: EmbedderControl) {
+        if let Some((id, prompt)) = self.prompts.add_control(control) {
+            self.events.show_prompt(id, prompt);
+        }
+    }
+
+    fn hide_embedder_control(&self, _webview: WebView, control_id: EmbedderControlId) {
+        if let Some(id) = self.prompts.remove_control(control_id) {
+            self.events.hide_prompt(id);
+        }
+    }
+
+    fn request_authentication(&self, _webview: WebView, request: AuthenticationRequest) {
+        let (id, prompt) = self.prompts.add_authentication(request);
+        self.events.show_prompt(id, prompt);
+    }
+
+    fn request_permission(&self, _webview: WebView, request: PermissionRequest) {
+        let (id, prompt) = self.prompts.add_permission(request);
+        self.events.show_prompt(id, prompt);
+    }
+
+    fn request_unload(&self, _webview: WebView, request: AllowOrDenyRequest) {
+        let (id, prompt) = self.prompts.add_unload(request);
+        self.events.show_prompt(id, prompt);
     }
 
     fn notify_cursor_changed(&self, _webview: WebView, cursor: Cursor) {
