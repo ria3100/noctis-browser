@@ -551,7 +551,8 @@ impl AppDelegate {
         // ツールバーの背面のぼかし（ページより手前。高さは apply_obscured_insets で合わせる）。
         // ウィンドウの後ろ（デスクトップや他のウィンドウ）をぼかして透かす
         let backdrop = NSVisualEffectView::new(mtm);
-        backdrop.setMaterial(NSVisualEffectMaterial::Titlebar);
+        // マテリアルは Zen ブラウザと同程度に透ける Popover（Titlebar は色が沈みすぎる）
+        backdrop.setMaterial(NSVisualEffectMaterial::Popover);
         backdrop.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
         backdrop.setState(NSVisualEffectState::FollowsWindowActiveState);
         backdrop.setAutoresizingMask(
