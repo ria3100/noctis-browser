@@ -27,7 +27,8 @@ use objc2::{
 };
 use objc2::{ClassType, Message};
 use objc2_app_kit::{
-    NSAnimationContext, NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate,
+    NSAnimationContext, NSAppearance, NSAppearanceCustomization, NSAppearanceNameDarkAqua,
+    NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate,
     NSApplicationTerminateReply, NSAutoresizingMaskOptions, NSBackingStoreType, NSBox, NSBoxType,
     NSButton, NSColor, NSControl, NSControlStateValueOff, NSControlStateValueOn,
     NSControlTextEditingDelegate, NSEvent, NSEventModifierFlags, NSFocusRingType, NSImage,
@@ -105,6 +106,8 @@ const ADDRESS_BAR_CORNER_RADIUS: f64 = 8.0;
 const ADDRESS_BAR_FILL_ALPHA: f64 = 0.1;
 /// アドレスバーの左右の内側の余白
 const ADDRESS_BAR_PADDING: f64 = 10.0;
+/// プライベートウィンドウのアドレスバーの背景（紫）の濃さ
+const PRIVATE_ADDRESS_BAR_ALPHA: f64 = 0.35;
 /// アドレスバーの右端から星（ブックマーク）までの間隔
 const BOOKMARK_BUTTON_INSET: f64 = 6.0;
 /// メニューバーの「ブックマーク」メニュー。先頭の固定の項目の数（後ろにブックマークを並べる）
@@ -159,13 +162,13 @@ define_class!(
             let url = location_argument().and_then(|arg| noctis_core::resolve_location(&arg));
             let saved = session::load();
             if saved.is_empty() {
-                open_browser_window(mtm, None, url);
+                open_browser_window(mtm, None, url, false);
                 return;
             }
             let last = saved.len() - 1;
             for (index, window) in saved.into_iter().enumerate() {
                 let url = if index == last { url.clone() } else { None };
-                open_browser_window(mtm, Some(window), url);
+                open_browser_window(mtm, Some(window), url, false);
             }
         }
 
@@ -186,7 +189,7 @@ define_class!(
         #[unsafe(method(applicationShouldHandleReopen:hasVisibleWindows:))]
         fn should_handle_reopen(&self, _app: &NSApplication, _visible: bool) -> bool {
             if all_controllers().is_empty() {
-                open_browser_window(self.mtm(), None, None);
+                open_browser_window(self.mtm(), None, None, false);
             }
             true
         }
@@ -205,7 +208,12 @@ define_class!(
     impl AppController {
         #[unsafe(method(newWindow:))]
         fn new_window(&self, _sender: Option<&AnyObject>) {
-            open_browser_window(self.mtm(), None, None);
+            open_browser_window(self.mtm(), None, None, false);
+        }
+
+        #[unsafe(method(newPrivateWindow:))]
+        fn new_private_window(&self, _sender: Option<&AnyObject>) {
+            open_browser_window(self.mtm(), None, None, true);
         }
 
         /// 履歴や設定のウィンドウが手前にあるときも、メニューの操作（⌘T など）を
@@ -260,6 +268,8 @@ struct Tab {
 
 #[derive(Default)]
 struct Ivars {
+    /// プライベートウィンドウ（Cookie などを保存せず、履歴にもタブの保存にも残さない）
+    private: Cell<bool>,
     window: OnceCell<Retained<NSWindow>>,
     address_bar: OnceCell<Retained<NSTextField>>,
     /// アドレスバーの背景（ツールバーにはこれを置く）
@@ -656,7 +666,9 @@ define_class!(
                 let found = pages.iter().position(|n| std::ptr::eq(&**n, navigation));
                 found.map(|i| pages.swap_remove(i)).is_some()
             });
+            // エラーページとプライベートウィンドウは履歴に残さない
             if !is_error_page
+                && !self.ivars().private.get()
                 && let Some(url) = unsafe { web_view.URL() }.and_then(|u| u.absoluteString()) {
                 let title = unsafe { web_view.title() }.map(|t| t.to_string()).unwrap_or_default();
                 library::record_visit(&url.to_string(), &title);
@@ -789,6 +801,7 @@ define_class!(
             if let Some((tab, web_view)) = tab {
                 // 読み込み後にタイトルが変わった（SPA など）。履歴のタイトルを更新する
                 if key_path.is_some_and(|k| k.to_string() == "title")
+                    && !self.ivars().private.get()
                     && let Some(url) = unsafe { web_view.URL() }.and_then(|u| u.absoluteString())
                     && let Some(title) = unsafe { web_view.title() }
                 {
@@ -851,7 +864,12 @@ define_class!(
 
         #[unsafe(method(newWindow:))]
         fn new_window(&self, _sender: Option<&AnyObject>) {
-            open_browser_window(self.mtm(), None, None);
+            open_browser_window(self.mtm(), None, None, false);
+        }
+
+        #[unsafe(method(newPrivateWindow:))]
+        fn new_private_window(&self, _sender: Option<&AnyObject>) {
+            open_browser_window(self.mtm(), None, None, true);
         }
 
         #[unsafe(method(newTab:))]
@@ -1236,6 +1254,18 @@ impl WindowController {
         // 文字色を薄くした色なので、ダーク / ライトどちらでも背景より少し明るく（暗く）なる
         address_box
             .setFillColor(&NSColor::labelColor().colorWithAlphaComponent(ADDRESS_BAR_FILL_ALPHA));
+        // プライベートウィンドウは、ダーク表示と紫がかったアドレスバーで見分けられるようにする
+        if ivars.private.get() {
+            window.setAppearance(
+                NSAppearance::appearanceNamed(unsafe { NSAppearanceNameDarkAqua }).as_deref(),
+            );
+            address_box.setFillColor(
+                &NSColor::systemPurpleColor().colorWithAlphaComponent(PRIVATE_ADDRESS_BAR_ALPHA),
+            );
+            address_bar.setPlaceholderString(Some(&NSString::from_str(
+                "プライベートブラウズ — 検索または Web サイト名を入力",
+            )));
+        }
         address_box.setContentViewMargins(NSSize::new(0.0, 0.0));
         address_box.setTranslatesAutoresizingMaskIntoConstraints(false);
         let content = address_box.contentView().expect("NSBox has a content view");
@@ -1346,7 +1376,12 @@ impl WindowController {
             );
         }
         let _ = ivars.container.set(container);
-        let configuration = shared_configuration(mtm);
+        // プライベートウィンドウは、ほかのウィンドウと Cookie などを共有しない設定にする
+        let configuration = if ivars.private.get() {
+            make_configuration(mtm, true)
+        } else {
+            shared_configuration(mtm)
+        };
         let _ = ivars.configuration.set(configuration.clone());
 
         window.makeKeyAndOrderFront(None);
@@ -1383,6 +1418,10 @@ impl WindowController {
     /// 保存するこのウィンドウのタブ（保存するタブがなければ None）
     fn saved_window(&self) -> Option<session::SavedWindow> {
         let ivars = self.ivars();
+        // プライベートウィンドウは保存しない
+        if ivars.private.get() {
+            return None;
+        }
         let tabs = ivars.tabs.borrow();
         let active = ivars.active_tab.get();
         let mut saved = Vec::new();
@@ -3089,11 +3128,12 @@ fn symbol_image(name: &str, description: &str) -> Option<Retained<NSImage>> {
 }
 
 /// 全タブで共有する WKWebView の設定。
-fn make_configuration(mtm: MainThreadMarker) -> Retained<WKWebViewConfiguration> {
+/// Web ビューの設定。`private` なら Cookie などを保存しない（プライベートウィンドウ）
+fn make_configuration(mtm: MainThreadMarker, private: bool) -> Retained<WKWebViewConfiguration> {
     unsafe {
         let configuration = WKWebViewConfiguration::new(mtm);
         // NOCTIS_TEMPORARY_PROFILE=1 なら Cookie などを保存しない一時プロファイル
-        let store = if std::env::var_os("NOCTIS_TEMPORARY_PROFILE").is_some() {
+        let store = if private || std::env::var_os("NOCTIS_TEMPORARY_PROFILE").is_some() {
             WKWebsiteDataStore::nonPersistentDataStore(mtm)
         } else {
             WKWebsiteDataStore::defaultDataStore(mtm)
@@ -3395,17 +3435,20 @@ fn all_controllers() -> Vec<Retained<WindowController>> {
 
 /// 全ウィンドウで共有する Web ビューの設定
 fn shared_configuration(mtm: MainThreadMarker) -> Retained<WKWebViewConfiguration> {
-    CONFIGURATION.with(|c| c.get_or_init(|| make_configuration(mtm)).clone())
+    CONFIGURATION.with(|c| c.get_or_init(|| make_configuration(mtm, false)).clone())
 }
 
 /// 新しいブラウザのウィンドウを開く。`saved` があればそのタブを復元し、`url` があれば新しいタブで開く。
 /// どちらもなければホームを開く
+/// `private` ならプライベートウィンドウ（Cookie などを保存せず、履歴にもタブの保存にも残さない）
 fn open_browser_window(
     mtm: MainThreadMarker,
     saved: Option<session::SavedWindow>,
     url: Option<Url>,
+    private: bool,
 ) -> Retained<WindowController> {
     let controller = WindowController::new(mtm);
+    controller.ivars().private.set(private);
     CONTROLLERS.with(|c| c.borrow_mut().push(controller.clone()));
     controller.open_window(saved, url);
     controller
@@ -3486,6 +3529,15 @@ fn build_main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     let mut file_items = vec![
         item(mtm, "新規タブ", Some(sel!(newTab:)), "t"),
         item(mtm, "新規ウィンドウ", Some(sel!(newWindow:)), "n"),
+        with_modifiers(
+            item(
+                mtm,
+                "新規プライベートウィンドウ",
+                Some(sel!(newPrivateWindow:)),
+                "n",
+            ),
+            command_shift,
+        ),
         item(mtm, "タブを閉じる", Some(sel!(closeTab:)), "w"),
         NSMenuItem::separatorItem(mtm),
         item(mtm, "PDF として書き出す…", Some(sel!(exportPDF:)), ""),
