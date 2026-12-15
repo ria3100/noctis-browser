@@ -60,6 +60,7 @@ const DEFAULTS_SIDEBAR_HIDDEN: &str = "SidebarHidden";
 const DEFAULTS_TERMINAL_HEIGHT: &str = "TerminalHeight";
 const TERMINAL_DEFAULT_HEIGHT: f64 = 280.0;
 const TERMINAL_MIN_HEIGHT: f64 = 80.0;
+const TERMINAL_ANIMATION_DURATION: f64 = 0.25;
 /// ターミナルを広げても、ページの表示に最低限残す高さ
 const TERMINAL_MIN_PAGE_HEIGHT: f64 = 120.0;
 /// サイドバーの切り替えアニメーションの長さ（秒）
@@ -1039,8 +1040,11 @@ impl AppDelegate {
             ));
             sidebar.layoutSubtreeIfNeeded();
         }
+        // 開いているときの高さ。閉じているときは枠の高さを 0 にする（開閉はこの高さのアニメーション）
+        let full_terminal_height =
+            self.clamped_terminal_height(ivars.terminal_height.get(), bounds.size.height - top);
         let terminal_height = if ivars.terminal_visible.get() {
-            self.clamped_terminal_height(ivars.terminal_height.get(), bounds.size.height - top)
+            full_terminal_height
         } else {
             0.0
         };
@@ -1048,6 +1052,16 @@ impl AppDelegate {
             panel.setFrame(NSRect::new(
                 NSPoint::new(sidebar_width, 0.0),
                 NSSize::new(bounds.size.width - sidebar_width, terminal_height),
+            ));
+        }
+        if let Some(view) = ivars.terminal_view.get() {
+            // ターミナルは常に開いたときの大きさで、枠の上端に付ける（上端の 1pt は境界線）
+            view.setFrame(NSRect::new(
+                NSPoint::new(0.0, terminal_height - full_terminal_height),
+                NSSize::new(
+                    bounds.size.width - sidebar_width,
+                    full_terminal_height - 1.0,
+                ),
             ));
         }
         if let Some(container) = ivars.container.get() {
@@ -1100,15 +1114,21 @@ impl AppDelegate {
             }
             let _ = ivars.terminal_panel.set(panel);
             let _ = ivars.terminal_view.set(view);
+            // 閉じた状態（高さ 0）から開くアニメーションを始める
+            self.layout_content();
         }
         ivars.terminal_visible.set(true);
         if let Some(panel) = ivars.terminal_panel.get() {
             panel.setHidden(false);
         }
-        self.layout_content();
-        if let Some(view) = ivars.terminal_view.get()
-            && view.ensure_surface()
-        {
+        // シェルの起動（libghostty の描画の準備）はアニメーションの前に済ませる。
+        // アニメーション中に作ると、初回に描画されないため
+        let started = ivars
+            .terminal_view
+            .get()
+            .is_some_and(|view| view.ensure_surface());
+        self.animate_terminal();
+        if started && let Some(view) = ivars.terminal_view.get() {
             window.makeFirstResponder(Some(view));
         }
     }
@@ -1117,10 +1137,7 @@ impl AppDelegate {
     fn hide_terminal(&self) {
         let ivars = self.ivars();
         ivars.terminal_visible.set(false);
-        if let Some(panel) = ivars.terminal_panel.get() {
-            panel.setHidden(true);
-        }
-        self.layout_content();
+        self.animate_terminal();
         let Some(window) = ivars.window.get() else {
             return;
         };
@@ -1138,6 +1155,32 @@ impl AppDelegate {
                 None => window.makeFirstResponder(None),
             };
         }
+    }
+
+    /// ターミナルの開閉をアニメーションで反映する。閉じ終わったら枠を隠す（描画を止める）
+    fn animate_terminal(&self) {
+        let changes = RcBlock::new(|context: NonNull<NSAnimationContext>| {
+            // SAFETY: AppKit がアニメーション中だけ有効なコンテキストを渡す。
+            let context = unsafe { context.as_ref() };
+            context.setDuration(TERMINAL_ANIMATION_DURATION);
+            context.setAllowsImplicitAnimation(true);
+            if let Some(app) = app_delegate() {
+                app.layout_content();
+            }
+        });
+        let completion = RcBlock::new(|| {
+            let Some(app) = app_delegate() else {
+                return;
+            };
+            let ivars = app.ivars();
+            // 閉じている途中で開き直していなければ隠す
+            if !ivars.terminal_visible.get()
+                && let Some(panel) = ivars.terminal_panel.get()
+            {
+                panel.setHidden(true);
+            }
+        });
+        NSAnimationContext::runAnimationGroup_completionHandler(&changes, Some(&completion));
     }
 
     /// 境界線のドラッグで高さを変える（`bottom_to_top` はウィンドウの下端から境界線までの高さ）。

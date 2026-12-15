@@ -1049,10 +1049,13 @@ pub fn make_panel(
         mtm,
         NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(width, height - 1.0)),
     );
-    terminal.setAutoresizingMask(
-        NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable,
-    );
+    // 高さは main.rs の layout_content が決める。開閉のアニメーション中は枠の高さだけが変わり、
+    // ターミナルは上端に付いたまま大きさを変えない（シェルに大きさの変化を何度も送らないため）
+    // （位置と大きさは layout_content が毎回決めるので、自動の伸縮はしない）
+    terminal.setAutoresizingMask(NSAutoresizingMaskOptions::empty());
     panel.addSubview(&terminal);
+    // 閉じかけのときにはみ出す部分はウィンドウの下端より下になるので、切り取りは要らない
+    // （切り取ると、初めて開いたときに libghostty の描画が出なかった）
 
     let line = NSBox::initWithFrame(
         NSBox::alloc(mtm),
