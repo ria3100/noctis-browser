@@ -15,12 +15,12 @@ use std::sync::{Arc, Once};
 use euclid::Scale;
 use log::{info, warn};
 use servo::{
-    AllowOrDenyRequest, AuthenticationRequest, Cursor, DeviceIntRect, DevicePoint,
-    EditingActionEvent, EmbedderControl, EmbedderControlId, EventLoopWaker, InputEvent, KeyState,
-    KeyboardEvent, LoadStatus, MouseButtonAction, MouseButtonEvent, MouseLeftViewportEvent,
-    MouseMoveEvent, Opts, PermissionRequest, RefreshDriver, RenderingContext, Servo, ServoBuilder,
-    WebView, WebViewBuilder, WebViewDelegate, WheelDelta, WheelEvent, WheelMode,
-    WindowRenderingContext,
+    AllowOrDenyRequest, AuthenticationRequest, CompositionEvent, CompositionState, Cursor,
+    DeviceIntRect, DevicePoint, EditingActionEvent, EmbedderControl, EmbedderControlId,
+    EventLoopWaker, ImeEvent, InputEvent, KeyState, KeyboardEvent, LoadStatus, MouseButtonAction,
+    MouseButtonEvent, MouseLeftViewportEvent, MouseMoveEvent, Opts, PermissionRequest,
+    RefreshDriver, RenderingContext, Servo, ServoBuilder, WebView, WebViewBuilder, WebViewDelegate,
+    WheelDelta, WheelEvent, WheelMode, WindowRenderingContext,
 };
 
 mod prompt;
@@ -82,6 +82,19 @@ pub trait BrowserEvents {
     fn show_prompt(&self, _id: PromptId, _prompt: Prompt) {}
     /// ページ側の都合で要求が取り消された。表示中なら閉じる。
     fn hide_prompt(&self, _id: PromptId) {}
+    /// 編集可能な要素にフォーカスが移った（`Some`、要素の位置）／外れた（`None`）。
+    /// IME を有効にするかどうかの判断に使う。
+    fn input_method_changed(&self, _area: Option<Rect>) {}
+}
+
+/// IME の変換状態の変化。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ImeComposition {
+    Start,
+    /// 変換中の文字列
+    Update(String),
+    /// 確定した文字列
+    End(String),
 }
 
 /// ページが要求するマウスカーソルの形。
@@ -306,6 +319,7 @@ impl Browser {
             events,
             needs_paint: needs_paint.clone(),
             prompts: Default::default(),
+            input_method: Cell::new(None),
         });
 
         let webview = WebViewBuilder::new(&servo, rendering_context.clone())
@@ -435,6 +449,25 @@ impl Browser {
             )));
     }
 
+    pub fn ime(&self, composition: ImeComposition) {
+        let (state, data) = match composition {
+            ImeComposition::Start => (CompositionState::Start, String::new()),
+            ImeComposition::Update(text) => (CompositionState::Update, text),
+            ImeComposition::End(text) => (CompositionState::End, text),
+        };
+        self.webview
+            .notify_input_event(InputEvent::Ime(ImeEvent::Composition(CompositionEvent {
+                state,
+                data,
+            })));
+    }
+
+    /// 利用者が IME の変換を取り消した。
+    pub fn ime_dismissed(&self) {
+        self.webview
+            .notify_input_event(InputEvent::Ime(ImeEvent::Dismissed));
+    }
+
     pub fn edit(&self, action: EditAction) {
         let action = match action {
             EditAction::Copy => EditingActionEvent::Copy,
@@ -544,6 +577,8 @@ struct Delegate {
     events: Rc<dyn BrowserEvents>,
     needs_paint: Rc<Cell<bool>>,
     prompts: prompt::Prompts,
+    /// 表示中の IME 要求
+    input_method: Cell<Option<EmbedderControlId>>,
 }
 
 impl WebViewDelegate for Delegate {
@@ -564,12 +599,23 @@ impl WebViewDelegate for Delegate {
     }
 
     fn show_embedder_control(&self, _webview: WebView, control: EmbedderControl) {
+        if let EmbedderControl::InputMethod(input_method) = &control {
+            self.input_method.set(Some(input_method.id()));
+            self.events
+                .input_method_changed(Some(Rect::from(input_method.position())));
+            return;
+        }
         if let Some((id, prompt)) = self.prompts.add_control(control) {
             self.events.show_prompt(id, prompt);
         }
     }
 
     fn hide_embedder_control(&self, _webview: WebView, control_id: EmbedderControlId) {
+        if self.input_method.get() == Some(control_id) {
+            self.input_method.set(None);
+            self.events.input_method_changed(None);
+            return;
+        }
         if let Some(id) = self.prompts.remove_control(control_id) {
             self.events.hide_prompt(id);
         }

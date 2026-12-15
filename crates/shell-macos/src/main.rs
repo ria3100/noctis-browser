@@ -21,19 +21,20 @@ use dispatch2::{DispatchObject, DispatchQueue, DispatchSource};
 use display_link::DisplayLinkClock;
 use noctis_engine::keyboard::{Code, Key, Location, Modifiers};
 use noctis_engine::{
-    Browser, BrowserConfig, BrowserEvents, CursorKind, EditAction, KeyInput, MouseButton,
-    PhysicalSize, Point, Prompt, PromptId, ScrollUnit, Url, Waker,
+    Browser, BrowserConfig, BrowserEvents, CursorKind, EditAction, ImeComposition, KeyInput,
+    MouseButton, PhysicalSize, Point, Prompt, PromptId, Rect, ScrollUnit, Url, Waker,
 };
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSAutoresizingMaskOptions,
-    NSBackingStoreType, NSCursor, NSEvent, NSMenu, NSMenuItem, NSTextField, NSTrackingArea,
-    NSTrackingAreaOptions, NSView, NSWindow, NSWindowDelegate, NSWindowStyleMask,
+    NSBackingStoreType, NSCursor, NSEvent, NSMenu, NSMenuItem, NSTextField, NSTextInputClient,
+    NSTrackingArea, NSTrackingAreaOptions, NSView, NSWindow, NSWindowDelegate, NSWindowStyleMask,
 };
 use objc2_foundation::{
-    NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString,
+    NSArray, NSAttributedString, NSAttributedStringKey, NSNotFound, NSNotification, NSObject,
+    NSObjectProtocol, NSPoint, NSRange, NSRect, NSSize, NSString, NSUInteger,
 };
 use raw_window_handle::{
     AppKitDisplayHandle, AppKitWindowHandle, DisplayHandle, RawDisplayHandle, RawWindowHandle,
@@ -63,6 +64,8 @@ struct Ivars {
     cursor_hidden: Cell<bool>,
     /// マウスが描画領域の中にあるか
     mouse_inside: Cell<bool>,
+    /// 編集可能な要素にフォーカスがあるときの要素の位置（IME の有効化と候補ウィンドウの位置に使う）
+    input_method_area: Cell<Option<Rect>>,
     /// ポップアップメニューで選ばれた項目の tag
     menu_choice: Cell<Option<isize>>,
     /// 表示中のシート（ページ側から取り消されたときに閉じる）
@@ -309,6 +312,19 @@ impl AppDelegate {
         }
     }
 
+    fn set_input_method_area(&self, area: Option<Rect>) {
+        self.ivars().input_method_area.set(area);
+        if area.is_none()
+            && let Some(view) = self.ivars().content_view.get()
+        {
+            // フォーカスが外れたら変換中の文字列を破棄する
+            view.ivars().marked_text.borrow_mut().clear();
+            if let Some(context) = view.inputContext() {
+                context.discardMarkedText();
+            }
+        }
+    }
+
     fn browser(&self) -> Option<Ref<'_, Browser>> {
         Ref::filter_map(self.ivars().browser.borrow(), Option::as_ref).ok()
     }
@@ -331,6 +347,7 @@ define_class!(
     #[unsafe(super(NSView))]
     #[thread_kind = MainThreadOnly]
     #[name = "NoctisContentView"]
+    #[ivars = ContentIvars]
     struct ContentView;
 
     impl ContentView {
@@ -398,11 +415,30 @@ define_class!(
 
         #[unsafe(method(keyDown:))]
         fn key_down(&self, event: &NSEvent) {
+            let ivars = self.ivars();
+            ivars.suppress_key_up.set(false);
+            if ime_enabled() {
+                // IME に渡し、変換・確定に使われたかを insertText: / setMarkedText: で記録する
+                let was_composing = !ivars.marked_text.borrow().is_empty();
+                ivars.ime_handled.set(false);
+                *ivars.current_key_event.borrow_mut() = Some(event.retain());
+                self.interpretKeyEvents(&NSArray::from_slice(&[event]));
+                ivars.current_key_event.borrow_mut().take();
+                let composing = !ivars.marked_text.borrow().is_empty();
+                if ivars.ime_handled.get() || was_composing || composing {
+                    // 変換中のキー操作はページへ送らない（キーアップも送らない）
+                    ivars.suppress_key_up.set(was_composing || composing);
+                    return;
+                }
+            }
             self.send_key(event, true);
         }
 
         #[unsafe(method(keyUp:))]
         fn key_up(&self, event: &NSEvent) {
+            if self.ivars().suppress_key_up.replace(false) {
+                return;
+            }
             self.send_key(event, false);
         }
 
@@ -539,11 +575,161 @@ define_class!(
             with_browser(|browser| browser.scroll(point, dx, dy, unit));
         }
     }
+
+    /// IME とのやり取り。変換中の文字列は Servo の composition イベントとして送る。
+    unsafe impl NSTextInputClient for ContentView {
+        #[unsafe(method(insertText:replacementRange:))]
+        fn insert_text(&self, string: &AnyObject, _replacement_range: NSRange) {
+            let text = text_of(string);
+            let ivars = self.ivars();
+            let was_composing = !ivars.marked_text.borrow().is_empty();
+            ivars.marked_text.borrow_mut().clear();
+            ivars.ime_handled.set(true);
+
+            if was_composing {
+                with_browser(|browser| browser.ime(ImeComposition::End(text)));
+            } else if let Some(event) = ivars.current_key_event.borrow().clone() {
+                // 変換を経ない入力（直接入力・Option 併用の記号など）は、確定文字を持つキー入力として送る
+                let key_code = event.keyCode();
+                let input = KeyInput {
+                    pressed: true,
+                    key: Key::Character(text),
+                    code: keymap::code(key_code),
+                    location: keymap::location(key_code),
+                    modifiers: keymap::modifiers(event.modifierFlags()),
+                    repeat: event.isARepeat(),
+                };
+                with_browser(|browser| browser.key(input));
+            } else {
+                // 文字ビューアなど、キー入力を伴わない挿入
+                with_browser(|browser| {
+                    browser.ime(ImeComposition::Start);
+                    browser.ime(ImeComposition::End(text));
+                });
+            }
+        }
+
+        #[unsafe(method(doCommandBySelector:))]
+        fn do_command_by_selector(&self, _selector: Sel) {
+            // Enter・矢印・Backspace など。ime_handled を立てないことで、keyDown: が通常のキー入力として送る
+        }
+
+        #[unsafe(method(setMarkedText:selectedRange:replacementRange:))]
+        fn set_marked_text(
+            &self,
+            string: &AnyObject,
+            _selected_range: NSRange,
+            _replacement_range: NSRange,
+        ) {
+            let text = text_of(string);
+            let ivars = self.ivars();
+            let was_composing = !ivars.marked_text.borrow().is_empty();
+            ivars.ime_handled.set(true);
+            if text.is_empty() {
+                ivars.marked_text.borrow_mut().clear();
+                if was_composing {
+                    with_browser(|browser| browser.ime(ImeComposition::End(String::new())));
+                }
+                return;
+            }
+            *ivars.marked_text.borrow_mut() = text.clone();
+            with_browser(|browser| {
+                if !was_composing {
+                    browser.ime(ImeComposition::Start);
+                }
+                browser.ime(ImeComposition::Update(text));
+            });
+        }
+
+        #[unsafe(method(unmarkText))]
+        fn unmark_text(&self) {
+            let text = std::mem::take(&mut *self.ivars().marked_text.borrow_mut());
+            if !text.is_empty() {
+                with_browser(|browser| browser.ime(ImeComposition::End(text)));
+            }
+        }
+
+        #[unsafe(method(selectedRange))]
+        fn selected_range(&self) -> NSRange {
+            let len = self.ivars().marked_text.borrow().encode_utf16().count();
+            NSRange::new(len, 0)
+        }
+
+        #[unsafe(method(markedRange))]
+        fn marked_range(&self) -> NSRange {
+            let len = self.ivars().marked_text.borrow().encode_utf16().count();
+            if len == 0 {
+                NSRange::new(NSNotFound as usize, 0)
+            } else {
+                NSRange::new(0, len)
+            }
+        }
+
+        #[unsafe(method(hasMarkedText))]
+        fn has_marked_text(&self) -> bool {
+            !self.ivars().marked_text.borrow().is_empty()
+        }
+
+        #[unsafe(method_id(attributedSubstringForProposedRange:actualRange:))]
+        fn attributed_substring(
+            &self,
+            _range: NSRange,
+            _actual_range: *mut NSRange,
+        ) -> Option<Retained<NSAttributedString>> {
+            None
+        }
+
+        #[unsafe(method_id(validAttributesForMarkedText))]
+        fn valid_attributes_for_marked_text(&self) -> Retained<NSArray<NSAttributedStringKey>> {
+            NSArray::new()
+        }
+
+        /// 変換候補ウィンドウの位置。編集中の要素の位置（スクリーン座標）を返す。
+        #[unsafe(method(firstRectForCharacterRange:actualRange:))]
+        fn first_rect_for_character_range(
+            &self,
+            _range: NSRange,
+            _actual_range: *mut NSRange,
+        ) -> NSRect {
+            let Some(area) = app_delegate().and_then(|d| d.ivars().input_method_area.get()) else {
+                return NSRect::ZERO;
+            };
+            let scale = self.scale();
+            let local = NSRect::new(
+                NSPoint::new(area.x as f64 / scale, area.y as f64 / scale),
+                NSSize::new(area.width as f64 / scale, area.height as f64 / scale),
+            );
+            let in_window = self.convertRect_toView(local, None);
+            match self.window() {
+                Some(window) => window.convertRectToScreen(in_window),
+                None => NSRect::ZERO,
+            }
+        }
+
+        #[unsafe(method(characterIndexForPoint:))]
+        fn character_index_for_point(&self, _point: NSPoint) -> NSUInteger {
+            NSNotFound as NSUInteger
+        }
+    }
 );
+
+/// IME（NSTextInputClient）の状態。
+#[derive(Default)]
+struct ContentIvars {
+    /// 変換中の文字列（空なら変換していない）
+    marked_text: RefCell<String>,
+    /// keyDown: の処理中に IME が文字の確定・変換を行ったか
+    ime_handled: Cell<bool>,
+    /// 変換に使われたキーの keyUp: を送らない
+    suppress_key_up: Cell<bool>,
+    /// interpretKeyEvents: に渡している keyDown: のイベント
+    current_key_event: RefCell<Option<Retained<NSEvent>>>,
+}
 
 impl ContentView {
     fn new(mtm: MainThreadMarker, frame: NSRect) -> Retained<Self> {
-        let view: Retained<Self> = unsafe { msg_send![Self::alloc(mtm), initWithFrame: frame] };
+        let this = Self::alloc(mtm).set_ivars(ContentIvars::default());
+        let view: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
         // ホバー（mouseMoved:）・出入り・カーソル更新を受け取る。
         // InVisibleRect によりリサイズしても領域を作り直す必要はない。
         let options = NSTrackingAreaOptions::MouseMoved
@@ -630,6 +816,22 @@ fn send_shortcut(character: &str, code: Code, modifiers: Modifiers) {
     });
 }
 
+/// ページの編集可能な要素にフォーカスがあり、IME に入力を渡すべきか。
+fn ime_enabled() -> bool {
+    app_delegate().is_some_and(|d| d.ivars().input_method_area.get().is_some())
+}
+
+/// insertText: / setMarkedText: に渡される NSString または NSAttributedString の文字列。
+fn text_of(object: &AnyObject) -> String {
+    if let Some(attributed) = object.downcast_ref::<NSAttributedString>() {
+        attributed.string().to_string()
+    } else if let Some(string) = object.downcast_ref::<NSString>() {
+        string.to_string()
+    } else {
+        String::new()
+    }
+}
+
 fn app_delegate() -> Option<Retained<AppDelegate>> {
     APP_DELEGATE.with(|d| d.borrow().clone())
 }
@@ -688,6 +890,12 @@ impl BrowserEvents for UiEvents {
                 delegate.present_prompt(id, prompt);
             }
         });
+    }
+
+    fn input_method_changed(&self, area: Option<Rect>) {
+        if let Some(delegate) = app_delegate() {
+            delegate.set_input_method_area(area);
+        }
     }
 
     fn hide_prompt(&self, id: PromptId) {
