@@ -4,6 +4,8 @@
 
 //! macOS（AppKit）版のシェル。
 
+mod display_link;
+
 use std::cell::{OnceCell, RefCell};
 use std::ptr::NonNull;
 use std::rc::Rc;
@@ -11,8 +13,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use dispatch2::DispatchQueue;
+use display_link::DisplayLinkClock;
 use noctis_engine::{
-    Browser, BrowserEvents, MouseButton, PhysicalSize, Point, ScrollUnit, Url, Waker,
+    Browser, BrowserConfig, BrowserEvents, MouseButton, PhysicalSize, Point, ScrollUnit, Url, Waker,
 };
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
@@ -224,11 +227,14 @@ impl AppDelegate {
         let browser = Browser::new(
             display_handle,
             window_handle,
-            backing_size(&content_view),
-            window.backingScaleFactor() as f32,
-            Arc::new(MainQueueWaker::default()),
-            events,
-            initial_url,
+            BrowserConfig {
+                size: backing_size(&content_view),
+                hidpi_scale: window.backingScaleFactor() as f32,
+                waker: Arc::new(MainQueueWaker::default()),
+                frame_clock: Some(DisplayLinkClock::new(&content_view, pump_app)),
+                events,
+                url: initial_url,
+            },
         )
         .unwrap_or_else(|e| panic!("{e}"));
 
@@ -438,11 +444,16 @@ impl Waker for MainQueueWaker {
         let pending = self.pending.clone();
         DispatchQueue::main().exec_async(move || {
             pending.store(false, Ordering::Release);
-            let delegate = APP_DELEGATE.with(|d| d.borrow().clone());
-            if let Some(delegate) = delegate {
-                delegate.pump();
-            }
+            pump_app();
         });
+    }
+}
+
+/// メインスレッドで Servo のイベント処理と描画を進める。
+fn pump_app() {
+    let delegate = APP_DELEGATE.with(|d| d.borrow().clone());
+    if let Some(delegate) = delegate {
+        delegate.pump();
     }
 }
 

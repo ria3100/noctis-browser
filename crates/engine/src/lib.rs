@@ -5,7 +5,7 @@
 //! Servo 呼び出しの集約層。
 //!
 //! Servo の API はリリースごとに変わるため、Servo の型はこのクレートの外へ出さない。
-//! UI 層は [`Browser`]・[`Waker`]・[`BrowserEvents`] と入力用の型だけを使う。
+//! UI 層は [`Browser`]・[`Waker`]・[`FrameClock`]・[`BrowserEvents`] と入力用の型だけを使う。
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -15,7 +15,7 @@ use euclid::Scale;
 use log::warn;
 use servo::{
     DevicePoint, EventLoopWaker, InputEvent, LoadStatus, MouseButtonAction, MouseButtonEvent,
-    MouseMoveEvent, RenderingContext, Servo, ServoBuilder, WebView, WebViewBuilder,
+    MouseMoveEvent, RefreshDriver, RenderingContext, Servo, ServoBuilder, WebView, WebViewBuilder,
     WebViewDelegate, WheelDelta, WheelEvent, WheelMode, WindowRenderingContext,
 };
 
@@ -27,6 +27,15 @@ pub use url::Url;
 /// 実装側は UI のメインスレッドで [`Browser::pump`] を呼ぶ。
 pub trait Waker: Send + Sync + 'static {
     fn wake(&self);
+}
+
+/// 画面のリフレッシュ（vsync）を通知する口。
+///
+/// Servo は次のフレームを描きたいときに [`FrameClock::request_frame`] を呼ぶ。
+/// 実装側は次の vsync で、それまでに登録されたコールバックをすべて呼ぶ。
+/// 登録がない間は vsync の監視を止めてよい。
+pub trait FrameClock {
+    fn request_frame(&self, callback: Box<dyn Fn() + Send + 'static>);
 }
 
 /// ページ側の状態変化を UI 層へ伝える。すべてメインスレッドから呼ばれる。
@@ -78,6 +87,19 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+/// [`Browser::new`] に渡す設定。
+pub struct BrowserConfig {
+    /// 描画先のサイズ（デバイスピクセル）
+    pub size: PhysicalSize<u32>,
+    /// デバイスピクセル / 論理ピクセル（Retina では 2.0）
+    pub hidpi_scale: f32,
+    pub waker: Arc<dyn Waker>,
+    /// `None` の場合は Servo 内蔵のタイマー（固定間隔）で描画する
+    pub frame_clock: Option<Rc<dyn FrameClock>>,
+    pub events: Rc<dyn BrowserEvents>,
+    pub url: Url,
+}
+
 /// 1 つの描画先（NSView など）に 1 つの WebView を表示するブラウザ。
 pub struct Browser {
     servo: Servo,
@@ -91,18 +113,29 @@ impl Browser {
     pub fn new(
         display_handle: DisplayHandle<'_>,
         window_handle: WindowHandle<'_>,
-        size: PhysicalSize<u32>,
-        hidpi_scale: f32,
-        waker: Arc<dyn Waker>,
-        events: Rc<dyn BrowserEvents>,
-        url: Url,
+        config: BrowserConfig,
     ) -> Result<Self, Error> {
+        let BrowserConfig {
+            size,
+            hidpi_scale,
+            waker,
+            frame_clock,
+            events,
+            url,
+        } = config;
         install_crypto_provider();
 
-        let rendering_context = Rc::new(
-            WindowRenderingContext::new(display_handle, window_handle, size)
-                .map_err(|e| Error::RenderingContext(format!("{e:?}")))?,
-        );
+        let rendering_context = match frame_clock {
+            Some(clock) => WindowRenderingContext::new_with_refresh_driver(
+                display_handle,
+                window_handle,
+                size,
+                Rc::new(FrameClockAdapter(clock)),
+            ),
+            None => WindowRenderingContext::new(display_handle, window_handle, size),
+        };
+        let rendering_context =
+            Rc::new(rendering_context.map_err(|e| Error::RenderingContext(format!("{e:?}")))?);
         rendering_context
             .make_current()
             .map_err(|e| Error::RenderingContext(format!("{e:?}")))?;
@@ -232,6 +265,14 @@ fn install_crypto_provider() {
         // 既に別の箇所で設定済みなら何もしない
         let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     });
+}
+
+struct FrameClockAdapter(Rc<dyn FrameClock>);
+
+impl RefreshDriver for FrameClockAdapter {
+    fn observe_next_frame(&self, start_frame_callback: Box<dyn Fn() + Send + 'static>) {
+        self.0.request_frame(start_frame_callback);
+    }
 }
 
 struct WakerAdapter(Arc<dyn Waker>);
