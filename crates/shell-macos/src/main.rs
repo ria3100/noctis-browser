@@ -21,8 +21,9 @@ use objc2_app_kit::{
     NSMenuItem, NSResponder, NSSegmentDistribution, NSSegmentSwitchTracking, NSSegmentedControl,
     NSTextField, NSTextFieldBezelStyle, NSTitlebarAccessoryViewController, NSToolbar,
     NSToolbarDelegate, NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem,
-    NSToolbarItemValidation, NSToolbarItemVisibilityPriorityHigh, NSView, NSWindow,
-    NSWindowStyleMask, NSWindowTitleVisibility, NSWindowToolbarStyle,
+    NSToolbarItemValidation, NSToolbarItemVisibilityPriorityHigh, NSView,
+    NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
+    NSWindow, NSWindowStyleMask, NSWindowTitleVisibility, NSWindowToolbarStyle,
 };
 use objc2_foundation::{
     NSArray, NSBundle, NSCopying, NSEdgeInsets, NSError, NSKeyValueObservingOptions,
@@ -77,6 +78,8 @@ struct Ivars {
     tab_bar: OnceCell<Retained<NSSegmentedControl>>,
     /// タブバーを載せるタイトルバー下端のアクセサリ（ツールバーと一緒に半透明になる）
     tab_bar_accessory: OnceCell<Retained<NSTitlebarAccessoryViewController>>,
+    /// ツールバーとタブバーの背面に敷く、ウィンドウの後ろ（デスクトップ）を透かすぼかし
+    toolbar_backdrop: OnceCell<Retained<NSVisualEffectView>>,
     /// WKWebView を並べる領域（ウィンドウ全体。上端はツールバーとタブバーの下に潜る）
     container: OnceCell<Retained<NSView>>,
     /// 全タブで共有する設定（Cookie などの保存先を含む）
@@ -468,6 +471,8 @@ impl AppDelegate {
         // （タイトルはウィンドウメニューや Mission Control で使われる）
         window.setTitleVisibility(NSWindowTitleVisibility::Hidden);
         window.setToolbarStyle(NSWindowToolbarStyle::UnifiedCompact);
+        // 標準のタイトルバー背景は消し、デスクトップを透かすぼかし（toolbar_backdrop）を自前で敷く
+        window.setTitlebarAppearsTransparent(true);
         window.center();
 
         // アドレスバー（ツールバー中央に置く。幅はツールバーの空きに合わせて伸縮）
@@ -542,6 +547,18 @@ impl AppDelegate {
                 | NSAutoresizingMaskOptions::ViewHeightSizable,
         );
         root.addSubview(&container);
+
+        // ツールバーの背面のぼかし（ページより手前。高さは apply_obscured_insets で合わせる）。
+        // ウィンドウの後ろ（デスクトップや他のウィンドウ）をぼかして透かす
+        let backdrop = NSVisualEffectView::new(mtm);
+        backdrop.setMaterial(NSVisualEffectMaterial::Titlebar);
+        backdrop.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
+        backdrop.setState(NSVisualEffectState::FollowsWindowActiveState);
+        backdrop.setAutoresizingMask(
+            NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewMinYMargin,
+        );
+        root.addSubview(&backdrop);
+        let _ = ivars.toolbar_backdrop.set(backdrop);
 
         let _ = ivars.window.set(window.clone());
         let _ = ivars.tab_bar.set(tab_bar);
@@ -624,7 +641,14 @@ impl AppDelegate {
         let Some(root) = window.contentView() else {
             return;
         };
-        let top = (root.bounds().size.height - window.contentLayoutRect().size.height).max(0.0);
+        let bounds = root.bounds();
+        let top = (bounds.size.height - window.contentLayoutRect().size.height).max(0.0);
+        if let Some(backdrop) = self.ivars().toolbar_backdrop.get() {
+            backdrop.setFrame(NSRect::new(
+                NSPoint::new(0.0, bounds.size.height - top),
+                NSSize::new(bounds.size.width, top),
+            ));
+        }
         for tab in self.ivars().tabs.borrow().iter() {
             set_obscured_top_inset(&tab.web_view, top);
         }
