@@ -7,6 +7,8 @@
 //! SQLite（rusqlite に同梱のもの）の 1 つのファイルに保存する。
 //! 保存しないプロファイル（一時プロファイル）ではメモリ上のデータベースを使う。
 
+#![forbid(unsafe_code)]
+
 use std::path::Path;
 
 pub use rusqlite::Error;
