@@ -9,6 +9,7 @@
 
 mod downloads;
 mod find_bar;
+mod library;
 mod prompts;
 mod session;
 mod terminal;
@@ -488,6 +489,10 @@ define_class!(
         #[unsafe(method(webView:didFinishNavigation:))]
         fn did_finish_navigation(&self, web_view: &WKWebView, _navigation: Option<&WKNavigation>) {
             self.fetch_favicon(web_view);
+            if let Some(url) = unsafe { web_view.URL() }.and_then(|u| u.absoluteString()) {
+                let title = unsafe { web_view.title() }.map(|t| t.to_string()).unwrap_or_default();
+                library::record_visit(&url.to_string(), &title);
+            }
             self.save_session();
         }
 
@@ -592,7 +597,7 @@ define_class!(
         #[unsafe(method(observeValueForKeyPath:ofObject:change:context:))]
         fn observe_value(
             &self,
-            _key_path: Option<&NSString>,
+            key_path: Option<&NSString>,
             object: Option<&AnyObject>,
             _change: Option<&AnyObject>,
             _context: *mut c_void,
@@ -611,8 +616,15 @@ define_class!(
                 .borrow()
                 .iter()
                 .find(|t| std::ptr::eq(&*t.web_view as *const WKWebView as *const AnyObject, object))
-                .map(|t| t.id);
-            if let Some(tab) = tab {
+                .map(|t| (t.id, t.web_view.clone()));
+            if let Some((tab, web_view)) = tab {
+                // 読み込み後にタイトルが変わった（SPA など）。履歴のタイトルを更新する
+                if key_path.is_some_and(|k| k.to_string() == "title")
+                    && let Some(url) = unsafe { web_view.URL() }.and_then(|u| u.absoluteString())
+                    && let Some(title) = unsafe { web_view.title() }
+                {
+                    library::update_title(&url.to_string(), &title.to_string());
+                }
                 if let Some(toolbar) = self.ivars().toolbar.get() {
                     toolbar.validateVisibleItems();
                 }
@@ -662,6 +674,11 @@ define_class!(
         fn new_tab(&self, _sender: Option<&AnyObject>) {
             self.open_blank_tab();
             self.select_address_bar();
+        }
+
+        #[unsafe(method(showHistory:))]
+        fn show_history(&self, _sender: Option<&AnyObject>) {
+            library::show_history(self.mtm());
         }
 
         #[unsafe(method(closeTab:))]
@@ -1164,7 +1181,13 @@ impl AppDelegate {
         entry("新しいタブ", "plus", Some(sel!(newTab:)), "t", command);
         entry("新しいウィンドウ", "macwindow", None, "", command);
         menu.addItem(&NSMenuItem::separatorItem(mtm));
-        entry("履歴", "clock.arrow.circlepath", None, "", command);
+        entry(
+            "履歴",
+            "clock.arrow.circlepath",
+            Some(sel!(showHistory:)),
+            "y",
+            command,
+        );
         entry("ブックマーク", "bookmark", None, "", command);
         entry(
             "ダウンロード",
@@ -2864,6 +2887,16 @@ fn build_main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
             item(mtm, "縮小", Some(sel!(zoomOut:)), "-"),
             item(mtm, "実際のサイズ", Some(sel!(actualSize:)), "0"),
         ],
+    ));
+    main.addItem(&submenu(
+        mtm,
+        "履歴",
+        &[item(
+            mtm,
+            "すべての履歴を表示",
+            Some(sel!(showHistory:)),
+            "y",
+        )],
     ));
     main.addItem(&submenu(
         mtm,

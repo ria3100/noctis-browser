@@ -1,0 +1,556 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! 履歴の保存（noctis-storage）と、一覧のウィンドウ。
+//!
+//! ~/Library/Application Support/noctis/library.sqlite3 に保存する。
+//! NOCTIS_TEMPORARY_PROFILE のときはメモリ上に保存する（終了すると消える）。
+
+use std::cell::{OnceCell, RefCell};
+use std::path::PathBuf;
+
+use block2::RcBlock;
+use noctis_storage::Storage;
+use objc2::rc::Retained;
+use objc2::runtime::{AnyObject, ProtocolObject};
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
+use objc2_app_kit::{
+    NSAlert, NSAlertStyle, NSAutoresizingMaskOptions, NSBackingStoreType, NSBezelStyle, NSButton,
+    NSColor, NSControlTextEditingDelegate, NSFont, NSLineBreakMode, NSMenu, NSMenuItem,
+    NSModalResponse, NSPasteboard, NSPasteboardTypeString, NSPopUpButton, NSScrollView,
+    NSSearchField, NSTableColumn, NSTableView, NSTableViewDataSource, NSTableViewDelegate,
+    NSTableViewStyle, NSTextField, NSUserInterfaceItemIdentification, NSView, NSWindow,
+    NSWindowStyleMask,
+};
+use objc2_foundation::{
+    NSCalendar, NSDate, NSDateFormatter, NSDateFormatterStyle, NSIndexSet, NSInteger, NSObject,
+    NSObjectProtocol, NSPoint, NSRect, NSSize, NSString,
+};
+
+const WINDOW_WIDTH: f64 = 680.0;
+const WINDOW_HEIGHT: f64 = 460.0;
+const MARGIN: f64 = 12.0;
+const SEARCH_HEIGHT: f64 = 24.0;
+const BOTTOM_BAR_HEIGHT: f64 = 44.0;
+/// 一覧に出す履歴の最大数
+const HISTORY_LIMIT: usize = 2000;
+
+const COLUMN_TITLE: &str = "title";
+const COLUMN_URL: &str = "url";
+const COLUMN_TIME: &str = "time";
+
+thread_local! {
+    static STORAGE: OnceCell<Option<Storage>> = const { OnceCell::new() };
+    static HISTORY_WINDOW: OnceCell<Retained<LibraryWindow>> = const { OnceCell::new() };
+}
+
+/// 保存先（None ならメモリ上）
+fn path() -> Option<PathBuf> {
+    if std::env::var_os("NOCTIS_TEMPORARY_PROFILE").is_some() {
+        return None;
+    }
+    let home = std::env::var_os("HOME")?;
+    Some(PathBuf::from(home).join("Library/Application Support/noctis/library.sqlite3"))
+}
+
+/// 保存先のデータベースで `f` を実行する（開けなければ None）
+pub fn with_storage<R>(f: impl FnOnce(&Storage) -> R) -> Option<R> {
+    STORAGE.with(|cell| {
+        cell.get_or_init(|| match Storage::open(path().as_deref()) {
+            Ok(storage) => Some(storage),
+            Err(error) => {
+                eprintln!("noctis: 履歴を開けませんでした: {error}");
+                None
+            }
+        })
+        .as_ref()
+        .map(f)
+    })
+}
+
+/// 現在時刻（UNIX 時間の秒）
+pub fn now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
+/// 履歴に残すページか（about:blank や data: などは残さない）
+fn is_recordable(url: &str) -> bool {
+    url.starts_with("http://") || url.starts_with("https://") || url.starts_with("file://")
+}
+
+/// ページを訪れたことを履歴に記録する
+pub fn record_visit(url: &str, title: &str) {
+    if !is_recordable(url) {
+        return;
+    }
+    with_storage(|s| {
+        if let Err(error) = s.record_visit(url, title, now()) {
+            eprintln!("noctis: 履歴を保存できませんでした: {error}");
+        }
+    });
+    refresh_history_window();
+}
+
+/// 読み込み後に分かったタイトルを履歴に記録する
+pub fn update_title(url: &str, title: &str) {
+    if !is_recordable(url) {
+        return;
+    }
+    with_storage(|s| {
+        if let Err(error) = s.update_title(url, title) {
+            eprintln!("noctis: 履歴を保存できませんでした: {error}");
+        }
+    });
+    refresh_history_window();
+}
+
+/// 履歴のウィンドウを出す
+pub fn show_history(mtm: MainThreadMarker) {
+    let window = HISTORY_WINDOW.with(|cell| cell.get_or_init(|| LibraryWindow::new(mtm)).clone());
+    window.show();
+}
+
+fn refresh_history_window() {
+    if let Some(window) = HISTORY_WINDOW.with(|cell| cell.get().cloned()) {
+        window.reload();
+    }
+}
+
+struct Row {
+    url: String,
+    title: String,
+    /// 最後に訪れた時刻（UNIX 時間の秒）
+    time: i64,
+}
+
+#[derive(Default)]
+pub struct Ivars {
+    window: OnceCell<Retained<NSWindow>>,
+    table: OnceCell<Retained<NSTableView>>,
+    search: OnceCell<Retained<NSSearchField>>,
+    rows: RefCell<Vec<Row>>,
+    date_formatter: OnceCell<Retained<NSDateFormatter>>,
+}
+
+define_class!(
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "NoctisLibraryWindow"]
+    #[ivars = Ivars]
+    pub struct LibraryWindow;
+
+    unsafe impl NSObjectProtocol for LibraryWindow {}
+
+    unsafe impl NSTableViewDataSource for LibraryWindow {
+        #[unsafe(method(numberOfRowsInTableView:))]
+        fn number_of_rows(&self, _table_view: &NSTableView) -> NSInteger {
+            self.ivars().rows.borrow().len() as NSInteger
+        }
+    }
+
+    unsafe impl NSControlTextEditingDelegate for LibraryWindow {}
+
+    unsafe impl NSTableViewDelegate for LibraryWindow {
+        #[unsafe(method_id(tableView:viewForTableColumn:row:))]
+        fn view_for_cell(
+            &self,
+            table_view: &NSTableView,
+            column: Option<&NSTableColumn>,
+            row: NSInteger,
+        ) -> Option<Retained<NSView>> {
+            self.cell_view(table_view, column, row)
+        }
+    }
+
+    impl LibraryWindow {
+        /// 一覧をダブルクリックした
+        #[unsafe(method(openClickedRow:))]
+        fn open_clicked_row(&self, _sender: Option<&AnyObject>) {
+            let Some(table) = self.ivars().table.get() else {
+                return;
+            };
+            if let Ok(row) = usize::try_from(table.clickedRow()) {
+                self.open_rows(&[row]);
+            }
+        }
+
+        #[unsafe(method(searchChanged:))]
+        fn search_changed(&self, _sender: Option<&AnyObject>) {
+            self.reload();
+        }
+
+        /// 右クリックのメニュー: 新しいタブで開く
+        #[unsafe(method(openInNewTab:))]
+        fn open_in_new_tab(&self, _sender: Option<&AnyObject>) {
+            let rows = self.target_rows();
+            self.open_rows(&rows);
+        }
+
+        /// 右クリックのメニュー: URL をコピー
+        #[unsafe(method(copyURL:))]
+        fn copy_url(&self, _sender: Option<&AnyObject>) {
+            let urls: Vec<String> = {
+                let rows = self.ivars().rows.borrow();
+                self.target_rows()
+                    .into_iter()
+                    .filter_map(|i| rows.get(i).map(|r| r.url.clone()))
+                    .collect()
+            };
+            if urls.is_empty() {
+                return;
+            }
+            let pasteboard = NSPasteboard::generalPasteboard();
+            pasteboard.clearContents();
+            pasteboard.setString_forType(&NSString::from_str(&urls.join("\n")), unsafe {
+                NSPasteboardTypeString
+            });
+        }
+
+        /// 右クリックのメニュー: 履歴から削除
+        #[unsafe(method(deleteRows:))]
+        fn delete_rows(&self, _sender: Option<&AnyObject>) {
+            let urls: Vec<String> = {
+                let rows = self.ivars().rows.borrow();
+                self.target_rows()
+                    .into_iter()
+                    .filter_map(|i| rows.get(i).map(|r| r.url.clone()))
+                    .collect()
+            };
+            with_storage(|s| {
+                for url in &urls {
+                    let _ = s.delete_history(url);
+                }
+            });
+            self.reload();
+        }
+
+        /// 「履歴を消去…」: 期間を選んで消す
+        #[unsafe(method(clearHistory:))]
+        fn clear_history(&self, _sender: Option<&AnyObject>) {
+            let Some(window) = self.ivars().window.get() else {
+                return;
+            };
+            let mtm = self.mtm();
+            let alert = NSAlert::new(mtm);
+            alert.setAlertStyle(NSAlertStyle::Warning);
+            alert.setMessageText(&NSString::from_str("履歴を消去しますか？"));
+            alert.setInformativeText(&NSString::from_str(
+                "選んだ期間に訪れたページを履歴から消去します。",
+            ));
+            let periods = NSPopUpButton::initWithFrame_pullsDown(
+                NSPopUpButton::alloc(mtm),
+                NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(200.0, 26.0)),
+                false,
+            );
+            for title in ["過去 1 時間", "今日", "今日と昨日", "すべての履歴"] {
+                periods.addItemWithTitle(&NSString::from_str(title));
+            }
+            periods.selectItemAtIndex(1);
+            alert.setAccessoryView(Some(&periods));
+            alert.addButtonWithTitle(&NSString::from_str("消去"));
+            alert.addButtonWithTitle(&NSString::from_str("キャンセル"))
+                .setKeyEquivalent(&NSString::from_str("\u{1b}"));
+            let this = self.retain();
+            let handler = RcBlock::new(move |response: NSModalResponse| {
+                // 最初のボタン（消去）は NSAlertFirstButtonReturn = 1000
+                if response != 1000 {
+                    return;
+                }
+                let since = match periods.indexOfSelectedItem() {
+                    0 => Some(now() - 60 * 60),
+                    1 => Some(start_of_day(0)),
+                    2 => Some(start_of_day(-1)),
+                    _ => None,
+                };
+                with_storage(|s| {
+                    if let Err(error) = s.clear_history(since) {
+                        eprintln!("noctis: 履歴を消去できませんでした: {error}");
+                    }
+                });
+                this.reload();
+            });
+            alert.beginSheetModalForWindow_completionHandler(window, Some(&handler));
+        }
+    }
+);
+
+impl LibraryWindow {
+    fn cell_view(
+        &self,
+        table_view: &NSTableView,
+        column: Option<&NSTableColumn>,
+        row: NSInteger,
+    ) -> Option<Retained<NSView>> {
+        let column = column?;
+        let identifier = column.identifier();
+        let rows = self.ivars().rows.borrow();
+        let row = rows.get(usize::try_from(row).ok()?)?;
+        let text = match identifier.to_string().as_str() {
+            COLUMN_TITLE if row.title.is_empty() => row.url.clone(),
+            COLUMN_TITLE => row.title.clone(),
+            COLUMN_URL => row.url.clone(),
+            COLUMN_TIME => self.format_time(row.time),
+            _ => return None,
+        };
+        let label = unsafe { table_view.makeViewWithIdentifier_owner(&identifier, None) }
+            .and_then(|view| view.downcast::<NSTextField>().ok())
+            .unwrap_or_else(|| {
+                let label = NSTextField::labelWithString(&NSString::new(), self.mtm());
+                label.setIdentifier(Some(&identifier));
+                label.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
+                if identifier.to_string() != COLUMN_TITLE {
+                    label.setTextColor(Some(&NSColor::secondaryLabelColor()));
+                }
+                label
+            });
+        label.setStringValue(&NSString::from_str(&text));
+        Some(Retained::into_super(Retained::into_super(label)))
+    }
+
+    fn new(mtm: MainThreadMarker) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(Ivars::default());
+        unsafe { msg_send![super(this), init] }
+    }
+
+    fn show(&self) {
+        let window = self.ivars().window.get_or_init(|| self.make_window());
+        self.reload();
+        window.makeKeyAndOrderFront(None);
+        if let Some(search) = self.ivars().search.get() {
+            window.makeFirstResponder(Some(search));
+        }
+    }
+
+    /// 検索欄の文字で一覧を読み直す
+    fn reload(&self) {
+        let Some(table) = self.ivars().table.get() else {
+            return;
+        };
+        let query = self
+            .ivars()
+            .search
+            .get()
+            .map(|s| s.stringValue().to_string())
+            .unwrap_or_default();
+        let query = query.trim();
+        let rows = with_storage(|s| s.history(query, HISTORY_LIMIT))
+            .and_then(Result::ok)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|entry| Row {
+                url: entry.url,
+                title: entry.title,
+                time: entry.last_visit,
+            })
+            .collect();
+        *self.ivars().rows.borrow_mut() = rows;
+        table.reloadData();
+    }
+
+    /// 右クリックした行（それが選択中なら選択中のすべての行）
+    fn target_rows(&self) -> Vec<usize> {
+        let Some(table) = self.ivars().table.get() else {
+            return Vec::new();
+        };
+        let clicked = table.clickedRow();
+        let selected = table.selectedRowIndexes();
+        if clicked < 0 || selected.containsIndex(clicked as usize) {
+            index_set_to_vec(&selected)
+        } else {
+            vec![clicked as usize]
+        }
+    }
+
+    fn open_rows(&self, rows: &[usize]) {
+        let urls: Vec<String> = {
+            let all = self.ivars().rows.borrow();
+            rows.iter()
+                .filter_map(|&i| all.get(i).map(|r| r.url.clone()))
+                .collect()
+        };
+        if urls.is_empty() {
+            return;
+        }
+        if let Some(app) = crate::app_delegate() {
+            for url in urls {
+                app.open_in_new_tab(&url);
+            }
+            // 開いたページを見られるようにブラウザのウィンドウを前面に出す
+            if let Some(window) = app.ivars().window.get() {
+                window.makeKeyAndOrderFront(None);
+            }
+        }
+    }
+
+    fn format_time(&self, time: i64) -> String {
+        let formatter = self.ivars().date_formatter.get_or_init(|| {
+            let formatter = NSDateFormatter::new();
+            formatter.setDateStyle(NSDateFormatterStyle::MediumStyle);
+            formatter.setTimeStyle(NSDateFormatterStyle::ShortStyle);
+            formatter.setDoesRelativeDateFormatting(true);
+            formatter
+        });
+        let date = NSDate::dateWithTimeIntervalSince1970(time as f64);
+        formatter.stringFromDate(&date).to_string()
+    }
+
+    fn make_window(&self) -> Retained<NSWindow> {
+        let mtm = self.mtm();
+        let window = unsafe {
+            NSWindow::initWithContentRect_styleMask_backing_defer(
+                NSWindow::alloc(mtm),
+                NSRect::new(
+                    NSPoint::new(0.0, 0.0),
+                    NSSize::new(WINDOW_WIDTH, WINDOW_HEIGHT),
+                ),
+                NSWindowStyleMask::Titled
+                    | NSWindowStyleMask::Closable
+                    | NSWindowStyleMask::Miniaturizable
+                    | NSWindowStyleMask::Resizable,
+                NSBackingStoreType::Buffered,
+                false,
+            )
+        };
+        unsafe { window.setReleasedWhenClosed(false) };
+        window.setTitle(&NSString::from_str("履歴"));
+        window.setMinSize(NSSize::new(360.0, 240.0));
+        window.center();
+        window.setFrameAutosaveName(&NSString::from_str("noctis.history"));
+        let content = window.contentView().expect("window has a content view");
+        let size = content.bounds().size;
+
+        // 上端の検索欄
+        let search = NSSearchField::initWithFrame(
+            NSSearchField::alloc(mtm),
+            NSRect::new(
+                NSPoint::new(MARGIN, size.height - MARGIN - SEARCH_HEIGHT),
+                NSSize::new(size.width - MARGIN * 2.0, SEARCH_HEIGHT),
+            ),
+        );
+        search.setPlaceholderString(Some(&NSString::from_str("履歴を検索")));
+        search.setAutoresizingMask(
+            NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewMinYMargin,
+        );
+        unsafe {
+            search.setTarget(Some(self));
+            search.setAction(Some(sel!(searchChanged:)));
+        }
+        content.addSubview(&search);
+
+        // 一覧
+        let table = NSTableView::initWithFrame(NSTableView::alloc(mtm), NSRect::ZERO);
+        table.setStyle(NSTableViewStyle::FullWidth);
+        table.setUsesAlternatingRowBackgroundColors(true);
+        table.setAllowsMultipleSelection(true);
+        table.setRowHeight(22.0);
+        for (identifier, title, width) in [
+            (COLUMN_TITLE, "タイトル", 300.0),
+            (COLUMN_URL, "URL", 220.0),
+            (COLUMN_TIME, "日時", 130.0),
+        ] {
+            let column = NSTableColumn::initWithIdentifier(
+                NSTableColumn::alloc(mtm),
+                &NSString::from_str(identifier),
+            );
+            column.setTitle(&NSString::from_str(title));
+            column.setWidth(width);
+            column.setMinWidth(60.0);
+            table.addTableColumn(&column);
+        }
+        table.setAutosaveName(Some(&NSString::from_str("noctis.history.table")));
+        table.setAutosaveTableColumns(true);
+        unsafe {
+            table.setDataSource(Some(ProtocolObject::from_ref(self)));
+            table.setDelegate(Some(ProtocolObject::from_ref(self)));
+            table.setTarget(Some(self));
+            table.setDoubleAction(Some(sel!(openClickedRow:)));
+        }
+        unsafe { table.setMenu(Some(&self.make_context_menu())) };
+
+        let scroll = NSScrollView::initWithFrame(
+            NSScrollView::alloc(mtm),
+            NSRect::new(
+                NSPoint::new(0.0, BOTTOM_BAR_HEIGHT),
+                NSSize::new(
+                    size.width,
+                    size.height - BOTTOM_BAR_HEIGHT - MARGIN * 2.0 - SEARCH_HEIGHT,
+                ),
+            ),
+        );
+        scroll.setHasVerticalScroller(true);
+        scroll.setDocumentView(Some(&table));
+        scroll.setAutoresizingMask(
+            NSAutoresizingMaskOptions::ViewWidthSizable
+                | NSAutoresizingMaskOptions::ViewHeightSizable,
+        );
+        content.addSubview(&scroll);
+
+        // 下端の「履歴を消去…」
+        let clear = unsafe {
+            NSButton::buttonWithTitle_target_action(
+                &NSString::from_str("履歴を消去…"),
+                Some(self),
+                Some(sel!(clearHistory:)),
+                mtm,
+            )
+        };
+        clear.setBezelStyle(NSBezelStyle::Push);
+        clear.setFont(Some(&NSFont::systemFontOfSize(NSFont::systemFontSize())));
+        clear.sizeToFit();
+        let button_size = clear.frame().size;
+        clear.setFrameOrigin(NSPoint::new(
+            size.width - MARGIN - button_size.width,
+            (BOTTOM_BAR_HEIGHT - button_size.height) / 2.0,
+        ));
+        clear.setAutoresizingMask(
+            NSAutoresizingMaskOptions::ViewMinXMargin | NSAutoresizingMaskOptions::ViewMaxYMargin,
+        );
+        content.addSubview(&clear);
+
+        let _ = self.ivars().table.set(table);
+        let _ = self.ivars().search.set(search);
+        window
+    }
+
+    fn make_context_menu(&self) -> Retained<NSMenu> {
+        let mtm = self.mtm();
+        let menu = NSMenu::new(mtm);
+        for (title, action) in [
+            ("新しいタブで開く", sel!(openInNewTab:)),
+            ("URL をコピー", sel!(copyURL:)),
+            ("履歴から削除", sel!(deleteRows:)),
+        ] {
+            let item = unsafe {
+                NSMenuItem::initWithTitle_action_keyEquivalent(
+                    NSMenuItem::alloc(mtm),
+                    &NSString::from_str(title),
+                    Some(action),
+                    &NSString::new(),
+                )
+            };
+            unsafe { item.setTarget(Some(self)) };
+            menu.addItem(&item);
+        }
+        menu
+    }
+}
+
+/// 今日から `days` 日ずらした日の 0 時（UNIX 時間の秒）
+fn start_of_day(days: i64) -> i64 {
+    let calendar = NSCalendar::currentCalendar();
+    let today = calendar.startOfDayForDate(&NSDate::now());
+    today.timeIntervalSince1970() as i64 + days * 24 * 60 * 60
+}
+
+fn index_set_to_vec(set: &NSIndexSet) -> Vec<usize> {
+    let mut indexes = Vec::new();
+    let mut index = set.firstIndex();
+    while index != usize::MAX {
+        indexes.push(index);
+        index = set.indexGreaterThanIndex(index);
+    }
+    indexes
+}
