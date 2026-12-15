@@ -49,8 +49,8 @@ use objc2_foundation::{
 use objc2_web_kit::{
     WKDownload, WKFindConfiguration, WKFindResult, WKMediaCaptureType, WKNavigation,
     WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate, WKNavigationResponse,
-    WKNavigationResponsePolicy, WKPermissionDecision, WKSecurityOrigin, WKUIDelegate, WKWebView,
-    WKWebViewConfiguration, WKWebsiteDataStore, WKWindowFeatures,
+    WKNavigationResponsePolicy, WKNavigationType, WKPermissionDecision, WKSecurityOrigin,
+    WKUIDelegate, WKWebView, WKWebViewConfiguration, WKWebsiteDataStore, WKWindowFeatures,
 };
 use url::Url;
 
@@ -468,6 +468,16 @@ define_class!(
             navigation_action: &WKNavigationAction,
             decision_handler: &block2::DynBlock<dyn Fn(WKNavigationActionPolicy)>,
         ) {
+            // ⌘ クリック・中クリックしたリンクは新しいタブで開く（⇧ も押していれば前面に出す）
+            if let Some(activate) = link_new_tab_disposition(navigation_action) {
+                decision_handler.call((WKNavigationActionPolicy::Cancel,));
+                let request = unsafe { navigation_action.request() };
+                if let Some(configuration) = self.ivars().configuration.get().cloned() {
+                    let web_view = self.insert_tab_after_active(&configuration, activate);
+                    unsafe { web_view.loadRequest(&request) };
+                }
+                return;
+            }
             let policy = if unsafe { navigation_action.shouldPerformDownload() } {
                 WKNavigationActionPolicy::Download
             } else {
@@ -562,11 +572,12 @@ define_class!(
             &self,
             _web_view: &WKWebView,
             configuration: &WKWebViewConfiguration,
-            _navigation_action: &WKNavigationAction,
+            navigation_action: &WKNavigationAction,
             _window_features: &WKWindowFeatures,
         ) -> Option<Retained<WKWebView>> {
-            let web_view = self.add_tab(configuration, None);
-            Some(web_view)
+            // target="_blank" のリンクなど。⌘ クリック・中クリックなら後ろに開く
+            let activate = link_new_tab_disposition(navigation_action).unwrap_or(true);
+            Some(self.insert_tab_after_active(configuration, activate))
         }
 
         /// window.close()
@@ -2341,6 +2352,36 @@ impl AppDelegate {
         self.insert_tab(configuration, url, None, true).1
     }
 
+    /// 表示中のタブのすぐ後ろに空のタブを追加する（リンクから開くタブ）
+    fn insert_tab_after_active(
+        &self,
+        configuration: &WKWebViewConfiguration,
+        activate: bool,
+    ) -> Retained<WKWebView> {
+        let active_index = self.ivars().active_tab.get().and_then(|active| {
+            self.ivars()
+                .tabs
+                .borrow()
+                .iter()
+                .position(|t| t.id == active)
+        });
+        let (id, web_view) = self.insert_tab(configuration, None, None, false);
+        if let Some(index) = active_index {
+            let mut tabs = self.ivars().tabs.borrow_mut();
+            if let Some(tab) = tabs.pop() {
+                let index = (index + 1).min(tabs.len());
+                tabs.insert(index, tab);
+            }
+        }
+        if activate {
+            self.activate_tab(id);
+        } else {
+            self.refresh_tab_list();
+            self.save_session();
+        }
+        web_view
+    }
+
     /// タブを末尾に追加する。`pending` があれば、初めて表示するときにそのページを読み込む。
     fn insert_tab(
         &self,
@@ -2955,6 +2996,21 @@ fn location_argument() -> Option<String> {
         return Some(arg);
     }
     None
+}
+
+/// ⌘ クリック・中クリックでリンクを開くとき、新しいタブを前面に出すか（⇧ も押していれば出す）。
+/// それ以外の操作なら None
+fn link_new_tab_disposition(action: &WKNavigationAction) -> Option<bool> {
+    if unsafe { action.navigationType() } != WKNavigationType::LinkActivated {
+        return None;
+    }
+    let flags = unsafe { action.modifierFlags() };
+    // buttonNumber: 0 が左、1 が右、2 が中ボタン
+    let middle = unsafe { action.buttonNumber() } == 2;
+    if !(flags.contains(NSEventModifierFlags::Command) || middle) {
+        return None;
+    }
+    Some(flags.contains(NSEventModifierFlags::Shift))
 }
 
 fn permission_decision(granted: bool) -> WKPermissionDecision {
