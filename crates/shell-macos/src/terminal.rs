@@ -17,8 +17,7 @@ use noctis_ghostty_sys as gt;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{
-    AllocAnyThread, ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, Message,
-    define_class, msg_send,
+    AllocAnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send,
 };
 use objc2_app_kit::{
     NSAlert, NSAlertFirstButtonReturn, NSAutoresizingMaskOptions, NSBox, NSBoxType, NSCursor,
@@ -288,14 +287,20 @@ unsafe extern "C" fn confirm_read_clipboard(
         unsafe { gt::ghostty_surface_deny_clipboard_request(surface, state) };
         return;
     };
-    // 確認ダイアログはコールバックを抜けてから出す
+    // 確認ダイアログはコールバックを抜けてから出す。
+    // それまでに surface が作り直されたら、古いリクエストは古い surface とともに破棄されているので何もしない
     let view = view.retain();
+    let generation = view.ivars().surface_generation.get();
     let state = state as usize;
     later_on_main(view.mtm(), move || {
-        let surface = view.ivars().surface.get();
-        if surface.is_null() {
+        let is_same_surface = || {
+            let ivars = view.ivars();
+            ivars.surface_generation.get() == generation && !ivars.surface.get().is_null()
+        };
+        if !is_same_surface() {
             return;
         }
+        let surface = view.ivars().surface.get();
         let state = state as *mut c_void;
         let alert = NSAlert::new(view.mtm());
         alert.setMessageText(&NSString::from_str("この内容を貼り付けますか？"));
@@ -305,10 +310,15 @@ unsafe extern "C" fn confirm_read_clipboard(
         )));
         alert.addButtonWithTitle(&NSString::from_str("貼り付ける"));
         alert.addButtonWithTitle(&NSString::from_str("キャンセル"));
-        if alert.runModal() == NSAlertFirstButtonReturn {
+        let paste = alert.runModal() == NSAlertFirstButtonReturn;
+        // ダイアログを出している間にシェルが終了していることもあるので、確かめ直す
+        if !is_same_surface() {
+            return;
+        }
+        if paste {
             complete_clipboard(surface, state, Some(&text), &[], true);
         } else {
-            // SAFETY: surface は直前に null でないことを確かめた。state は確認待ちのリクエストのもので、まだ完了も拒否もしていない
+            // SAFETY: surface はリクエストを受けたときと同じで、解放されていない。state は確認待ちのリクエストのもので、まだ完了も拒否もしていない
             unsafe { gt::ghostty_surface_deny_clipboard_request(surface, state) };
         }
     });
@@ -368,6 +378,8 @@ unsafe extern "C" fn close_surface(userdata: *mut c_void, _process_alive: bool) 
 #[derive(Default)]
 pub struct TerminalIvars {
     surface: Cell<gt::ghostty_surface_t>,
+    /// surface を作るたびに増やす番号（作り直す前のリクエストを見分けるため）
+    surface_generation: Cell<u64>,
     /// IME で変換中の文字
     marked: RefCell<String>,
     /// keyDown の中で IME が確定した文字（keyDown の外では None）
@@ -709,6 +721,8 @@ impl TerminalView {
             return false;
         }
         self.ivars().surface.set(surface);
+        let generation = &self.ivars().surface_generation;
+        generation.set(generation.get() + 1);
         self.update_display();
         self.update_scale();
         let focused = self
@@ -848,12 +862,16 @@ impl TerminalView {
 
         if marked_before && !committed.is_empty() {
             // 変換の確定（Enter など）。確定した文字だけを送り、キー自体は送らない
+            // IME の処理の中でシェルが終了して surface が解放されることもあるので、取り直して確かめる
             let surface = ivars.surface.get();
+            if surface.is_null() {
+                return;
+            }
             for text in committed {
                 if is_control_text(&text) {
                     continue;
                 }
-                // SAFETY: surface は関数の最初に null でないことを確認済み（interpretKeyEvents の中で surface は解放しない）。text はこの呼び出しの間生きている
+                // SAFETY: surface は直前に null でないことを確かめた。text はこの呼び出しの間生きている
                 unsafe { gt::ghostty_surface_text(surface, text.as_ptr().cast(), text.len()) };
             }
             return;
@@ -999,16 +1017,13 @@ impl Drop for TerminalIvars {
 
 /// insertText / setMarkedText に渡される文字（NSString か NSAttributedString）
 fn text_of(string: &AnyObject) -> String {
-    // SAFETY: NSTextInputClient の insertText / setMarkedText には NSString か NSAttributedString が渡される（AppKit の約束）。どちらかを isKindOfClass で見分けてから扱う
-    unsafe {
-        let attributed: bool = msg_send![string, isKindOfClass: NSAttributedString::class()];
-        let string: Retained<NSString> = if attributed {
-            msg_send![string, string]
-        } else {
-            Retained::retain(std::ptr::from_ref::<AnyObject>(string) as *mut NSString)
-                .expect("non-null")
-        };
+    // NSTextInputClient の insertText / setMarkedText には NSString か NSAttributedString が渡される
+    if let Some(attributed) = string.downcast_ref::<NSAttributedString>() {
+        attributed.string().to_string()
+    } else if let Some(string) = string.downcast_ref::<NSString>() {
         string.to_string()
+    } else {
+        String::new()
     }
 }
 

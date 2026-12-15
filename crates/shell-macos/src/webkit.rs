@@ -4,6 +4,7 @@
 
 //! WKWebView の設定と、WebKit の非公開 API を含む Web ビューまわりの小さな処理。
 
+use objc2::runtime::Sel;
 use std::cell::OnceCell;
 
 use objc2::rc::Retained;
@@ -111,28 +112,48 @@ pub(crate) fn tab_label(web_view: &WKWebView) -> String {
 pub(crate) const MEDIA_AUDIO_MUTED: usize = 1 << 0;
 
 /// ページの音が鳴っているか（非公開のプロパティ `_isPlayingAudio`）
+/// `object` が `selector` のメソッドを持つか。
+/// 非公開 API は OS の更新でなくなることがあり、ないものを呼ぶと例外で落ちるので、呼ぶ前に確かめる
+pub(crate) fn responds_to<T: Message>(object: &T, selector: Sel) -> bool {
+    // SAFETY: respondsToSelector: は NSObject のメソッドで、SEL を受け取り BOOL を返す
+    unsafe { msg_send![object, respondsToSelector: selector] }
+}
+
 pub(crate) fn is_playing_audio(web_view: &WKWebView) -> bool {
-    // SAFETY: 非公開のプロパティ。BOOL を返す getter（WebKit の挙動に依存）
+    if !responds_to(web_view, sel!(_isPlayingAudio)) {
+        return false;
+    }
+    // SAFETY: 確かめた非公開のプロパティ。BOOL を返す getter
     unsafe { msg_send![web_view, _isPlayingAudio] }
+}
+
+/// 非公開のミュートの状態（_WKMediaMutedState）。使えなければ None
+fn media_muted_state(web_view: &WKWebView) -> Option<usize> {
+    if !responds_to(web_view, sel!(_mediaMutedState))
+        || !responds_to(web_view, sel!(_setPageMuted:))
+    {
+        return None;
+    }
+    // SAFETY: 確かめた非公開のプロパティ。_WKMediaMutedState（NSUInteger のビット）を返す getter
+    Some(unsafe { msg_send![web_view, _mediaMutedState] })
 }
 
 /// ページの音を消しているか（非公開のプロパティ `_mediaMutedState`）
 pub(crate) fn is_muted(web_view: &WKWebView) -> bool {
-    // SAFETY: 非公開のプロパティ。_WKMediaMutedState（NSUInteger のビット）を返す getter
-    let state: usize = unsafe { msg_send![web_view, _mediaMutedState] };
-    state & MEDIA_AUDIO_MUTED != 0
+    media_muted_state(web_view).is_some_and(|state| state & MEDIA_AUDIO_MUTED != 0)
 }
 
 /// ページの音を消す / 出す（非公開のメソッド `_setPageMuted:`。カメラなどの状態は変えない）
 pub(crate) fn set_muted(web_view: &WKWebView, muted: bool) {
-    // SAFETY: 非公開のプロパティ。_WKMediaMutedState（NSUInteger のビット）を返す getter
-    let state: usize = unsafe { msg_send![web_view, _mediaMutedState] };
+    let Some(state) = media_muted_state(web_view) else {
+        return;
+    };
     let state = if muted {
         state | MEDIA_AUDIO_MUTED
     } else {
         state & !MEDIA_AUDIO_MUTED
     };
-    // SAFETY: 非公開のメソッド。_WKMediaMutedState（NSUInteger のビット）を受け取り何も返さない
+    // SAFETY: media_muted_state で確かめた非公開のメソッド。_WKMediaMutedState（NSUInteger のビット）を受け取り何も返さない
     unsafe {
         let _: () = msg_send![web_view, _setPageMuted: state];
     }
@@ -239,15 +260,15 @@ pub(crate) fn show_blocked_port_page(
     web_view: &WKWebView,
     url: &NSURL,
     port: u16,
-) -> Option<Retained<WKNavigation>> {
+) -> Retained<WKNavigation> {
     let html = noctis_core::page::error_page(&noctis_core::page::blocked_port_description(port));
     // 基準の URL を禁止されているポートにすると、HTML の読み込みも止められる。
     // 応答を作って渡す読み込みなら通信はせず、アドレスバーには開こうとした URL が出る
     let request = NSURLRequest::requestWithURL(url);
     // SAFETY: メインスレッドで、有効な要求と HTML の文字列を渡すだけ
-    Some(unsafe {
+    unsafe {
         web_view.loadSimulatedRequest_responseHTMLString(&request, &NSString::from_str(&html))
-    })
+    }
 }
 
 /// 読み込みに失敗したときの簡易エラーページ。エラーページを読み込んだらその読み込みを返す

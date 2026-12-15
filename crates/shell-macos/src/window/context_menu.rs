@@ -11,6 +11,7 @@ use objc2_app_kit::{NSMenu, NSMenuItem};
 use objc2_foundation::{NSString, NSURL};
 
 use crate::ui::symbol_image;
+use crate::webkit::responds_to;
 use crate::window::WindowController;
 
 /// 右クリックメニューの「新しいタブで開く」のアイコン
@@ -44,17 +45,27 @@ impl WindowController {
     /// 右クリックメニューの、新規ウインドウで開く項目を作り替える。
     /// WebKit の既定ではどれも createWebView（noctis ではタブ）になり、項目名と動きが合わないため
     pub(crate) fn adjust_context_menu(&self, menu: &NSMenu, element: &AnyObject) {
-        // SAFETY: 非公開 API。_WKContextMenuElementInfo の `- (_WKHitTestResult *)hitTestResult` を想定し、nil も Option で受ける
-        let hit_test: Option<Retained<AnyObject>> = unsafe { msg_send![element, hitTestResult] };
-        let url_of = |key: &str| -> Option<Retained<NSURL>> {
+        let hit_test: Option<Retained<AnyObject>> = if responds_to(element, sel!(hitTestResult)) {
+            // SAFETY: 確かめた非公開 API。_WKContextMenuElementInfo の
+            // `- (_WKHitTestResult *)hitTestResult` を想定し、nil も Option で受ける
+            unsafe { msg_send![element, hitTestResult] }
+        } else {
+            None
+        };
+        // 非公開の getter（absoluteLinkURL / absoluteImageURL）。ないキーの valueForKey: は例外になるので、
+        // メソッドがあるときだけ呼ぶ
+        let url_of = |selector: Sel| -> Option<Retained<NSURL>> {
             let hit_test = hit_test.as_ref()?;
+            if !responds_to(&**hit_test, selector) {
+                return None;
+            }
+            // SAFETY: 確かめた getter。オブジェクト（NSURL）か nil を返す。型は downcast で確かめる
             let value: Option<Retained<AnyObject>> =
-                // SAFETY: KVC の valueForKey: はオブジェクトか nil を返す（_WKHitTestResult の absoluteLinkURL / absoluteImageURL は NSURL）。型は downcast で確かめる
-                unsafe { msg_send![&**hit_test, valueForKey: &*NSString::from_str(key)] };
+                unsafe { msg_send![&**hit_test, performSelector: selector] };
             value?.downcast::<NSURL>().ok()
         };
-        let link = url_of("absoluteLinkURL");
-        let image = url_of("absoluteImageURL");
+        let link = url_of(sel!(absoluteLinkURL));
+        let image = url_of(sel!(absoluteImageURL));
         let mtm = self.mtm();
         let items = menu.itemArray();
         for item in &items {

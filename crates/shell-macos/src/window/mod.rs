@@ -415,7 +415,7 @@ define_class!(
             // 開く前に見分けてエラーページを出す（サブフレームは WebKit に任せる）
             if let Some((url, port)) = blocked_port_of(navigation_action) {
                 let mut pages = self.ivars().blocked_port_pages.borrow_mut();
-                if let Some(index) = pages.iter().position(|w| std::ptr::eq(&**w, web_view)) {
+                if let Some(index) = pages.iter().position(|w| is_same_object(&**w, web_view)) {
                     // noctis が出すエラーページの読み込み
                     pages.swap_remove(index);
                     drop(pages);
@@ -424,7 +424,7 @@ define_class!(
                     pages.push(web_view.retain());
                     drop(pages);
                     decision_handler.call((WKNavigationActionPolicy::Cancel,));
-                    self.remember_error_page(show_blocked_port_page(web_view, &url, port));
+                    self.remember_error_page(Some(show_blocked_port_page(web_view, &url, port)));
                 }
                 return;
             }
@@ -1409,6 +1409,6 @@ impl WindowController {
         self.ivars()
             .blocked_port_pages
             .borrow_mut()
-            .retain(|w| !std::ptr::eq(&**w, web_view));
+            .retain(|w| !is_same_object(&**w, web_view));
     }
 }

@@ -146,8 +146,11 @@ unsafe impl RefEncode for OpaqueWKPage {
 
 /// Web ビューの WKPageRef（非公開のメソッド）
 fn page_ref(web_view: &WKWebView) -> Ref {
+    if !crate::webkit::responds_to(web_view, sel!(_pageRefForTransitionToWKWebView)) {
+        return std::ptr::null();
+    }
     let page: *const OpaqueWKPage =
-        // SAFETY: 非公開のメソッド。WKPageRef（不透明なポインタ）を返し、所有権は移らない（WebKit の挙動に依存）
+        // SAFETY: 確かめた非公開のメソッド。WKPageRef（不透明なポインタ）を返し、所有権は移らない
         unsafe { msg_send![web_view, _pageRefForTransitionToWKWebView] };
     page.cast()
 }
