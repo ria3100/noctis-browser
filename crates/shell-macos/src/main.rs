@@ -59,6 +59,8 @@ const DEFAULTS_SIDEBAR_HIDDEN: &str = "SidebarHidden";
 const SIDEBAR_ANIMATION_DURATION: f64 = 0.25;
 /// 押してからこれ以上上下に動かしたらドラッグとみなす（pt）
 const TAB_DRAG_THRESHOLD: f64 = 4.0;
+/// ドラッグ中にほかのタブが詰める・離したタブが収まるアニメーションの長さ（秒）
+const TAB_MOVE_ANIMATION_DURATION: f64 = 0.15;
 /// ファビコンの表示サイズ
 const FAVICON_SIZE: f64 = 16.0;
 /// ページのファビコンの URL を返す JavaScript（指定がなければ /favicon.ico）
@@ -124,6 +126,8 @@ struct Ivars {
     sidebar: OnceCell<Retained<NSVisualEffectView>>,
     /// サイドバーのタブの行を縦に並べるビュー
     tab_list: OnceCell<Retained<NSStackView>>,
+    /// tab_list を載せるスクロールビューの中身（ドラッグ中の行の写しもここに置く）
+    tab_list_document: OnceCell<Retained<FlippedView>>,
     /// サイドバー上端の「新しいタブ」の文字（ファビコンだけの表示では消す）
     sidebar_new_tab_title: OnceCell<Retained<NSButton>>,
     /// サイドバーのタブの行（tabs と同じ順。足りない分は作り、余った分は外す）
@@ -162,8 +166,10 @@ struct TabDrag {
     id: TabId,
     /// 押し始めた位置（ウィンドウ座標の y）
     start_y: f64,
-    /// 少し動いてドラッグとみなしたか
-    moved: bool,
+    /// ドラッグ中にカーソルについて動く、行の見た目の写し（動き始めるまでは None）
+    snapshot: Option<Retained<NSImageView>>,
+    /// 写しの上端からつかんだ位置までの距離（一覧の座標）
+    grab_offset: f64,
 }
 
 define_class!(
@@ -202,7 +208,7 @@ define_class!(
         #[unsafe(method(mouseUp:))]
         fn mouse_up(&self, _event: &NSEvent) {
             if let Some(app) = app_delegate() {
-                app.ivars().tab_drag.replace(None);
+                app.end_tab_drag();
             }
         }
     }
@@ -1015,6 +1021,7 @@ impl AppDelegate {
         let document: Retained<FlippedView> = unsafe { msg_send![FlippedView::alloc(mtm), init] };
         document.setTranslatesAutoresizingMaskIntoConstraints(false);
         document.addSubview(&tab_list);
+        let _ = self.ivars().tab_list_document.set(document.clone());
         let scroll = NSScrollView::new(mtm);
         scroll.setDrawsBackground(false);
         scroll.setHasVerticalScroller(true);
@@ -1196,60 +1203,151 @@ impl AppDelegate {
         self.ivars().tab_drag.replace(Some(TabDrag {
             id,
             start_y: event.locationInWindow().y,
-            moved: false,
+            snapshot: None,
+            grab_offset: 0.0,
         }));
         self.activate_tab(id);
     }
 
-    /// ドラッグ中。カーソルにいちばん近い行の位置へタブを移す。
+    /// ドラッグ中。行の写しをカーソルに合わせて動かし、写しの中心にいちばん近い位置へタブを移す。
+    /// ほかの行はアニメーションで空いた場所へ詰める。
     fn continue_tab_drag(&self, event: &NSEvent) {
-        let Some(tab_list) = self.ivars().tab_list.get() else {
+        let (Some(tab_list), Some(document)) = (
+            self.ivars().tab_list.get(),
+            self.ivars().tab_list_document.get(),
+        ) else {
             return;
         };
-        let id = {
-            let mut drag = self.ivars().tab_drag.borrow_mut();
-            let Some(drag) = drag.as_mut() else {
+        // タブが多くてスクロールするときは、端に寄せると自動でスクロールする
+        document.autoscroll(event);
+        let point = document.convertPoint_fromView(event.locationInWindow(), None);
+
+        let mut drag = self.ivars().tab_drag.borrow_mut();
+        let Some(drag) = drag.as_mut() else {
+            return;
+        };
+        let Some(from) = self
+            .ivars()
+            .tabs
+            .borrow()
+            .iter()
+            .position(|t| t.id == drag.id)
+        else {
+            return;
+        };
+        let row_frame = |index: usize| {
+            let rows = self.ivars().tab_rows.borrow();
+            let row = &rows[index].background;
+            row.convertRect_toView(row.bounds(), Some(document))
+        };
+
+        if drag.snapshot.is_none() {
+            if (event.locationInWindow().y - drag.start_y).abs() < TAB_DRAG_THRESHOLD {
+                return;
+            }
+            // 動き始めた。行の見た目を写して浮かせ、元の行は空けておく
+            let frame = row_frame(from);
+            let rows = self.ivars().tab_rows.borrow();
+            let row = &rows[from].background;
+            let bounds = row.bounds();
+            let Some(bitmap) = row.bitmapImageRepForCachingDisplayInRect(bounds) else {
                 return;
             };
-            if !drag.moved && (event.locationInWindow().y - drag.start_y).abs() < TAB_DRAG_THRESHOLD
-            {
-                return;
-            }
-            drag.moved = true;
-            drag.id
-        };
-        // タブが多くてスクロールするときは、端に寄せると自動でスクロールする
-        tab_list.autoscroll(event);
-        let point = tab_list.convertPoint_fromView(event.locationInWindow(), None);
-        let target = {
-            let rows = self.ivars().tab_rows.borrow();
-            let tab_count = self.ivars().tabs.borrow().len();
-            rows.iter()
-                .take(tab_count)
-                .enumerate()
-                .min_by(|(_, a), (_, b)| {
-                    let distance = |row: &TabRow| {
-                        let frame = row.background.frame();
-                        (frame.origin.y + frame.size.height / 2.0 - point.y).abs()
-                    };
-                    distance(a).total_cmp(&distance(b))
-                })
-                .map(|(i, _)| i)
-        };
-        let moved = {
-            let mut tabs = self.ivars().tabs.borrow_mut();
-            match (tabs.iter().position(|t| t.id == id), target) {
-                (Some(from), Some(to)) if from != to => {
-                    let tab = tabs.remove(from);
-                    tabs.insert(to, tab);
-                    true
-                }
-                _ => false,
-            }
-        };
-        if moved {
-            self.refresh_tab_list();
+            row.cacheDisplayInRect_toBitmapImageRep(bounds, &bitmap);
+            let image = NSImage::initWithSize(NSImage::alloc(), bounds.size);
+            image.addRepresentation(&bitmap);
+            let snapshot = NSImageView::imageViewWithImage(&image, self.mtm());
+            snapshot.setFrame(frame);
+            document.addSubview(&snapshot);
+            row.setAlphaValue(0.0);
+            drag.grab_offset = point.y - frame.origin.y;
+            drag.snapshot = Some(snapshot);
         }
+        let Some(snapshot) = &drag.snapshot else {
+            return;
+        };
+
+        // 写しをカーソルについて動かす（一覧の上端と下端の間に収める）
+        let count = self.ivars().tabs.borrow().len();
+        let first = row_frame(0);
+        let last = row_frame(count - 1);
+        let y = (point.y - drag.grab_offset).clamp(first.origin.y, last.origin.y);
+        snapshot.setFrameOrigin(NSPoint::new(first.origin.x, y));
+
+        // 写しの中心にいちばん近い行の位置へ移す
+        let center = y + first.size.height / 2.0;
+        let to = (0..count)
+            .min_by(|a, b| {
+                let distance = |i: usize| {
+                    let frame = row_frame(i);
+                    (frame.origin.y + frame.size.height / 2.0 - center).abs()
+                };
+                distance(*a).total_cmp(&distance(*b))
+            })
+            .unwrap_or(from);
+        if to == from {
+            return;
+        }
+        // タブと行を一緒に動かす（行は tabs と同じ順に並べる約束）
+        {
+            let mut tabs = self.ivars().tabs.borrow_mut();
+            let tab = tabs.remove(from);
+            tabs.insert(to, tab);
+            let mut rows = self.ivars().tab_rows.borrow_mut();
+            let row = rows.remove(from);
+            tab_list.removeArrangedSubview(&row.background);
+            tab_list.insertArrangedSubview_atIndex(&row.background, to as isize);
+            rows.insert(to, row);
+        }
+        let changes = RcBlock::new(|context: NonNull<NSAnimationContext>| {
+            // SAFETY: AppKit がアニメーション中だけ有効なコンテキストを渡す。
+            let context = unsafe { context.as_ref() };
+            context.setDuration(TAB_MOVE_ANIMATION_DURATION);
+            context.setAllowsImplicitAnimation(true);
+            if let Some(tab_list) =
+                app_delegate().and_then(|app| app.ivars().tab_list.get().cloned())
+            {
+                tab_list.layoutSubtreeIfNeeded();
+            }
+        });
+        NSAnimationContext::runAnimationGroup(&changes);
+    }
+
+    /// ドラッグを終えた。写しを行の位置へ戻してから消す。
+    fn end_tab_drag(&self) {
+        let Some(drag) = self.ivars().tab_drag.replace(None) else {
+            return;
+        };
+        let (Some(snapshot), Some(document)) =
+            (drag.snapshot, self.ivars().tab_list_document.get())
+        else {
+            return;
+        };
+        let Some(index) = self
+            .ivars()
+            .tabs
+            .borrow()
+            .iter()
+            .position(|t| t.id == drag.id)
+        else {
+            snapshot.removeFromSuperview();
+            return;
+        };
+        let row = self.ivars().tab_rows.borrow()[index].background.clone();
+        let target = row.convertRect_toView(row.bounds(), Some(document));
+        let snapshot_for_animation = snapshot.clone();
+        let changes = RcBlock::new(move |context: NonNull<NSAnimationContext>| {
+            // SAFETY: AppKit がアニメーション中だけ有効なコンテキストを渡す。
+            let context = unsafe { context.as_ref() };
+            context.setDuration(TAB_MOVE_ANIMATION_DURATION);
+            context.setAllowsImplicitAnimation(true);
+            snapshot_for_animation.setFrame(target);
+        });
+        let completion = RcBlock::new(move || {
+            snapshot.removeFromSuperview();
+            row.setAlphaValue(1.0);
+        });
+        NSAnimationContext::runAnimationGroup_completionHandler(&changes, Some(&completion));
     }
 
     // --- ファビコン ---
