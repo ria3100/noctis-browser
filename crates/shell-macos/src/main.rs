@@ -17,9 +17,9 @@ use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSAutoresizingMaskOptions,
-    NSBackingStoreType, NSEvent, NSEventModifierFlags, NSImage, NSMenu, NSMenuItem, NSResponder,
-    NSSegmentDistribution, NSSegmentSwitchTracking, NSSegmentedControl, NSTextField,
-    NSTextFieldBezelStyle, NSToolbar, NSToolbarDelegate, NSToolbarDisplayMode,
+    NSBackingStoreType, NSControlSize, NSEvent, NSEventModifierFlags, NSFont, NSImage, NSMenu,
+    NSMenuItem, NSResponder, NSSegmentDistribution, NSSegmentSwitchTracking, NSSegmentedControl,
+    NSTextField, NSTextFieldBezelStyle, NSToolbar, NSToolbarDelegate, NSToolbarDisplayMode,
     NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem, NSToolbarItemValidation,
     NSToolbarItemVisibilityPriorityHigh, NSView, NSWindow, NSWindowStyleMask,
     NSWindowTitleVisibility, NSWindowToolbarStyle,
@@ -460,6 +460,11 @@ impl AppDelegate {
         // アドレスバー（ツールバー中央に置く。幅はツールバーの空きに合わせて伸縮）
         let address_bar = NSTextField::textFieldWithString(&NSString::from_str(""), mtm);
         address_bar.setBezelStyle(NSTextFieldBezelStyle::RoundedBezel);
+        // 高さを抑える（小さいコントロールと、それに合う文字サイズ）
+        address_bar.setControlSize(NSControlSize::Small);
+        address_bar.setFont(Some(&NSFont::systemFontOfSize(
+            NSFont::systemFontSizeForControlSize(NSControlSize::Small),
+        )));
         address_bar
             .setPlaceholderString(Some(&NSString::from_str("検索または Web サイト名を入力")));
         address_bar.setTranslatesAutoresizingMaskIntoConstraints(false);
