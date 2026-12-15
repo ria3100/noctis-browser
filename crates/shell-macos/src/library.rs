@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! 履歴の保存（noctis-storage）と、一覧のウィンドウ。
+//! 履歴・ブックマークの保存（noctis-storage）と、それぞれの一覧のウィンドウ。
 //!
 //! ~/Library/Application Support/noctis/library.sqlite3 に保存する。
 //! NOCTIS_TEMPORARY_PROFILE のときはメモリ上に保存する（終了すると消える）。
@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use block2::RcBlock;
 use noctis_storage::Storage;
 use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, ProtocolObject};
+use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAlert, NSAlertStyle, NSAutoresizingMaskOptions, NSBackingStoreType, NSBezelStyle, NSButton,
@@ -43,6 +43,7 @@ const COLUMN_TIME: &str = "time";
 thread_local! {
     static STORAGE: OnceCell<Option<Storage>> = const { OnceCell::new() };
     static HISTORY_WINDOW: OnceCell<Retained<LibraryWindow>> = const { OnceCell::new() };
+    static BOOKMARKS_WINDOW: OnceCell<Retained<LibraryWindow>> = const { OnceCell::new() };
 }
 
 /// 保存先（None ならメモリ上）
@@ -109,7 +110,19 @@ pub fn update_title(url: &str, title: &str) {
 
 /// 履歴のウィンドウを出す
 pub fn show_history(mtm: MainThreadMarker) {
-    let window = HISTORY_WINDOW.with(|cell| cell.get_or_init(|| LibraryWindow::new(mtm)).clone());
+    let window = HISTORY_WINDOW.with(|cell| {
+        cell.get_or_init(|| LibraryWindow::new(mtm, Kind::History))
+            .clone()
+    });
+    window.show();
+}
+
+/// ブックマークのウィンドウを出す
+pub fn show_bookmarks(mtm: MainThreadMarker) {
+    let window = BOOKMARKS_WINDOW.with(|cell| {
+        cell.get_or_init(|| LibraryWindow::new(mtm, Kind::Bookmarks))
+            .clone()
+    });
     window.show();
 }
 
@@ -117,6 +130,60 @@ fn refresh_history_window() {
     if let Some(window) = HISTORY_WINDOW.with(|cell| cell.get().cloned()) {
         window.reload();
     }
+}
+
+/// ブックマークが変わった。一覧とアドレスバーの星を更新する
+fn bookmarks_changed() {
+    if let Some(window) = BOOKMARKS_WINDOW.with(|cell| cell.get().cloned()) {
+        window.reload();
+    }
+    if let Some(app) = crate::app_delegate() {
+        app.refresh_bookmark_button();
+    }
+}
+
+/// ブックマークできるページか
+pub fn is_bookmarkable(url: &str) -> bool {
+    is_recordable(url)
+}
+
+pub fn is_bookmarked(url: &str) -> bool {
+    with_storage(|s| s.is_bookmarked(url))
+        .and_then(Result::ok)
+        .unwrap_or(false)
+}
+
+/// ブックマークに追加する（すでにあれば外す）
+pub fn toggle_bookmark(url: &str, title: &str) {
+    if !is_bookmarkable(url) {
+        return;
+    }
+    let result = with_storage(|s| -> Result<(), noctis_storage::Error> {
+        if s.is_bookmarked(url)? {
+            s.remove_bookmark(url)
+        } else {
+            s.add_bookmark(url, title, now())
+        }
+    });
+    if let Some(Err(error)) = result {
+        eprintln!("noctis: ブックマークを保存できませんでした: {error}");
+    }
+    bookmarks_changed();
+}
+
+/// ブックマーク（追加した順）
+pub fn bookmarks() -> Vec<noctis_storage::Bookmark> {
+    with_storage(|s| s.bookmarks(""))
+        .and_then(Result::ok)
+        .unwrap_or_default()
+}
+
+/// 一覧の種類
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Kind {
+    #[default]
+    History,
+    Bookmarks,
 }
 
 struct Row {
@@ -128,6 +195,7 @@ struct Row {
 
 #[derive(Default)]
 pub struct Ivars {
+    kind: Kind,
     window: OnceCell<Retained<NSWindow>>,
     table: OnceCell<Retained<NSTableView>>,
     search: OnceCell<Retained<NSSearchField>>,
@@ -219,12 +287,58 @@ define_class!(
                     .filter_map(|i| rows.get(i).map(|r| r.url.clone()))
                     .collect()
             };
+            let kind = self.ivars().kind;
             with_storage(|s| {
                 for url in &urls {
-                    let _ = s.delete_history(url);
+                    let _ = match kind {
+                        Kind::History => s.delete_history(url),
+                        Kind::Bookmarks => s.remove_bookmark(url),
+                    };
                 }
             });
-            self.reload();
+            match kind {
+                Kind::History => self.reload(),
+                Kind::Bookmarks => bookmarks_changed(),
+            }
+        }
+
+        /// 右クリックのメニュー: 名前を変更…（ブックマークだけ）
+        #[unsafe(method(renameRow:))]
+        fn rename_row(&self, _sender: Option<&AnyObject>) {
+            let (Some(window), Some(&index)) =
+                (self.ivars().window.get(), self.target_rows().first())
+            else {
+                return;
+            };
+            let Some((url, title)) = self
+                .ivars()
+                .rows
+                .borrow()
+                .get(index)
+                .map(|r| (r.url.clone(), r.title.clone()))
+            else {
+                return;
+            };
+            let mtm = self.mtm();
+            let alert = NSAlert::new(mtm);
+            alert.setMessageText(&NSString::from_str("ブックマークの名前を変更"));
+            let field = NSTextField::textFieldWithString(&NSString::from_str(&title), mtm);
+            field.setFrameSize(NSSize::new(280.0, 22.0));
+            alert.setAccessoryView(Some(&field));
+            alert.addButtonWithTitle(&NSString::from_str("変更"));
+            alert
+                .addButtonWithTitle(&NSString::from_str("キャンセル"))
+                .setKeyEquivalent(&NSString::from_str("\u{1b}"));
+            alert.window().setInitialFirstResponder(Some(&field));
+            let handler = RcBlock::new(move |response: NSModalResponse| {
+                if response != 1000 {
+                    return;
+                }
+                let title = field.stringValue().to_string();
+                with_storage(|s| s.add_bookmark(&url, title.trim(), now()));
+                bookmarks_changed();
+            });
+            alert.beginSheetModalForWindow_completionHandler(window, Some(&handler));
         }
 
         /// 「履歴を消去…」: 期間を選んで消す
@@ -310,8 +424,11 @@ impl LibraryWindow {
         Some(Retained::into_super(Retained::into_super(label)))
     }
 
-    fn new(mtm: MainThreadMarker) -> Retained<Self> {
-        let this = Self::alloc(mtm).set_ivars(Ivars::default());
+    fn new(mtm: MainThreadMarker, kind: Kind) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(Ivars {
+            kind,
+            ..Ivars::default()
+        });
         unsafe { msg_send![super(this), init] }
     }
 
@@ -336,16 +453,28 @@ impl LibraryWindow {
             .map(|s| s.stringValue().to_string())
             .unwrap_or_default();
         let query = query.trim();
-        let rows = with_storage(|s| s.history(query, HISTORY_LIMIT))
-            .and_then(Result::ok)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|entry| Row {
-                url: entry.url,
-                title: entry.title,
-                time: entry.last_visit,
-            })
-            .collect();
+        let rows = match self.ivars().kind {
+            Kind::History => with_storage(|s| s.history(query, HISTORY_LIMIT))
+                .and_then(Result::ok)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|entry| Row {
+                    url: entry.url,
+                    title: entry.title,
+                    time: entry.last_visit,
+                })
+                .collect(),
+            Kind::Bookmarks => with_storage(|s| s.bookmarks(query))
+                .and_then(Result::ok)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|bookmark| Row {
+                    url: bookmark.url,
+                    title: bookmark.title,
+                    time: bookmark.created,
+                })
+                .collect(),
+        };
         *self.ivars().rows.borrow_mut() = rows;
         table.reloadData();
     }
@@ -399,6 +528,16 @@ impl LibraryWindow {
 
     fn make_window(&self) -> Retained<NSWindow> {
         let mtm = self.mtm();
+        let kind = self.ivars().kind;
+        let (title, autosave, placeholder) = match kind {
+            Kind::History => ("履歴", "noctis.history", "履歴を検索"),
+            Kind::Bookmarks => ("ブックマーク", "noctis.bookmarks", "ブックマークを検索"),
+        };
+        // 履歴だけ下端に「履歴を消去…」を置く
+        let bottom = match kind {
+            Kind::History => BOTTOM_BAR_HEIGHT,
+            Kind::Bookmarks => 0.0,
+        };
         let window = unsafe {
             NSWindow::initWithContentRect_styleMask_backing_defer(
                 NSWindow::alloc(mtm),
@@ -415,10 +554,10 @@ impl LibraryWindow {
             )
         };
         unsafe { window.setReleasedWhenClosed(false) };
-        window.setTitle(&NSString::from_str("履歴"));
+        window.setTitle(&NSString::from_str(title));
         window.setMinSize(NSSize::new(360.0, 240.0));
         window.center();
-        window.setFrameAutosaveName(&NSString::from_str("noctis.history"));
+        window.setFrameAutosaveName(&NSString::from_str(autosave));
         let content = window.contentView().expect("window has a content view");
         let size = content.bounds().size;
 
@@ -430,7 +569,7 @@ impl LibraryWindow {
                 NSSize::new(size.width - MARGIN * 2.0, SEARCH_HEIGHT),
             ),
         );
-        search.setPlaceholderString(Some(&NSString::from_str("履歴を検索")));
+        search.setPlaceholderString(Some(&NSString::from_str(placeholder)));
         search.setAutoresizingMask(
             NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewMinYMargin,
         );
@@ -446,11 +585,15 @@ impl LibraryWindow {
         table.setUsesAlternatingRowBackgroundColors(true);
         table.setAllowsMultipleSelection(true);
         table.setRowHeight(22.0);
-        for (identifier, title, width) in [
-            (COLUMN_TITLE, "タイトル", 300.0),
-            (COLUMN_URL, "URL", 220.0),
-            (COLUMN_TIME, "日時", 130.0),
-        ] {
+        let columns: &[(&str, &str, f64)] = match kind {
+            Kind::History => &[
+                (COLUMN_TITLE, "タイトル", 300.0),
+                (COLUMN_URL, "URL", 220.0),
+                (COLUMN_TIME, "日時", 130.0),
+            ],
+            Kind::Bookmarks => &[(COLUMN_TITLE, "名前", 300.0), (COLUMN_URL, "URL", 350.0)],
+        };
+        for &(identifier, title, width) in columns {
             let column = NSTableColumn::initWithIdentifier(
                 NSTableColumn::alloc(mtm),
                 &NSString::from_str(identifier),
@@ -460,7 +603,7 @@ impl LibraryWindow {
             column.setMinWidth(60.0);
             table.addTableColumn(&column);
         }
-        table.setAutosaveName(Some(&NSString::from_str("noctis.history.table")));
+        table.setAutosaveName(Some(&NSString::from_str(&format!("{autosave}.table"))));
         table.setAutosaveTableColumns(true);
         unsafe {
             table.setDataSource(Some(ProtocolObject::from_ref(self)));
@@ -473,10 +616,10 @@ impl LibraryWindow {
         let scroll = NSScrollView::initWithFrame(
             NSScrollView::alloc(mtm),
             NSRect::new(
-                NSPoint::new(0.0, BOTTOM_BAR_HEIGHT),
+                NSPoint::new(0.0, bottom),
                 NSSize::new(
                     size.width,
-                    size.height - BOTTOM_BAR_HEIGHT - MARGIN * 2.0 - SEARCH_HEIGHT,
+                    size.height - bottom - MARGIN * 2.0 - SEARCH_HEIGHT,
                 ),
             ),
         );
@@ -487,6 +630,12 @@ impl LibraryWindow {
                 | NSAutoresizingMaskOptions::ViewHeightSizable,
         );
         content.addSubview(&scroll);
+
+        let _ = self.ivars().table.set(table);
+        let _ = self.ivars().search.set(search);
+        if kind != Kind::History {
+            return window;
+        }
 
         // 下端の「履歴を消去…」
         let clear = unsafe {
@@ -509,20 +658,26 @@ impl LibraryWindow {
             NSAutoresizingMaskOptions::ViewMinXMargin | NSAutoresizingMaskOptions::ViewMaxYMargin,
         );
         content.addSubview(&clear);
-
-        let _ = self.ivars().table.set(table);
-        let _ = self.ivars().search.set(search);
         window
     }
 
     fn make_context_menu(&self) -> Retained<NSMenu> {
         let mtm = self.mtm();
         let menu = NSMenu::new(mtm);
-        for (title, action) in [
-            ("新しいタブで開く", sel!(openInNewTab:)),
-            ("URL をコピー", sel!(copyURL:)),
-            ("履歴から削除", sel!(deleteRows:)),
-        ] {
+        let items: &[(&str, Sel)] = match self.ivars().kind {
+            Kind::History => &[
+                ("新しいタブで開く", sel!(openInNewTab:)),
+                ("URL をコピー", sel!(copyURL:)),
+                ("履歴から削除", sel!(deleteRows:)),
+            ],
+            Kind::Bookmarks => &[
+                ("新しいタブで開く", sel!(openInNewTab:)),
+                ("URL をコピー", sel!(copyURL:)),
+                ("名前を変更…", sel!(renameRow:)),
+                ("ブックマークから削除", sel!(deleteRows:)),
+            ],
+        };
+        for &(title, action) in items {
             let item = unsafe {
                 NSMenuItem::initWithTitle_action_keyEquivalent(
                     NSMenuItem::alloc(mtm),

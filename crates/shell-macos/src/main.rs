@@ -101,6 +101,13 @@ const ADDRESS_BAR_CORNER_RADIUS: f64 = 8.0;
 const ADDRESS_BAR_FILL_ALPHA: f64 = 0.1;
 /// アドレスバーの左右の内側の余白
 const ADDRESS_BAR_PADDING: f64 = 10.0;
+/// アドレスバーの右端から星（ブックマーク）までの間隔
+const BOOKMARK_BUTTON_INSET: f64 = 6.0;
+/// メニューバーの「ブックマーク」メニュー。先頭の固定の項目の数（後ろにブックマークを並べる）
+const BOOKMARKS_MENU_TITLE: &str = "ブックマーク";
+const BOOKMARKS_MENU_FIXED_ITEMS: isize = 3;
+/// 「ブックマーク」メニューに並べる最大数
+const BOOKMARKS_MENU_LIMIT: usize = 50;
 /// サイドバーの内側の余白
 const SIDEBAR_PADDING: f64 = 8.0;
 
@@ -141,6 +148,8 @@ struct Ivars {
     address_bar: OnceCell<Retained<NSTextField>>,
     /// アドレスバーの背景（ツールバーにはこれを置く）
     address_box: OnceCell<Retained<NSBox>>,
+    /// アドレスバーの右端の星（ブックマークに追加 / 削除）
+    bookmark_button: OnceCell<Retained<NSButton>>,
     toolbar: OnceCell<Retained<NSToolbar>>,
     /// ツールバーの背面に敷く、ウィンドウの後ろ（デスクトップ）を透かすぼかし
     toolbar_backdrop: OnceCell<Retained<NSVisualEffectView>>,
@@ -338,8 +347,12 @@ define_class!(
 
     unsafe impl NSMenuDelegate for AppDelegate {
         #[unsafe(method(menuWillOpen:))]
-        fn menu_will_open(&self, _menu: &NSMenu) {
-            self.refresh_zoom_label();
+        fn menu_will_open(&self, menu: &NSMenu) {
+            if menu.title().to_string() == BOOKMARKS_MENU_TITLE {
+                self.rebuild_bookmarks_menu(menu);
+            } else {
+                self.refresh_zoom_label();
+            }
         }
     }
 
@@ -681,6 +694,40 @@ define_class!(
             library::show_history(self.mtm());
         }
 
+        #[unsafe(method(showBookmarks:))]
+        fn show_bookmarks(&self, _sender: Option<&AnyObject>) {
+            library::show_bookmarks(self.mtm());
+        }
+
+        /// 表示中のページをブックマークに追加する（すでにあれば外す）
+        #[unsafe(method(toggleBookmark:))]
+        fn toggle_bookmark(&self, _sender: Option<&AnyObject>) {
+            if let Some((url, title)) = self.current_page() {
+                library::toggle_bookmark(&url, &title);
+            }
+        }
+
+        /// 「ブックマーク」メニューの項目を選んだ（representedObject が URL）。表示中のタブで開く
+        #[unsafe(method(openBookmark:))]
+        fn open_bookmark(&self, sender: Option<&NSMenuItem>) {
+            let Some(url) = sender
+                .and_then(|item| item.representedObject())
+                .and_then(|o| o.downcast::<NSString>().ok())
+                .and_then(|u| Url::parse(&u.to_string()).ok())
+            else {
+                return;
+            };
+            match self.active_web_view() {
+                Some(web_view) => {
+                    load(&web_view, &url);
+                    if let Some(window) = self.ivars().window.get() {
+                        window.makeFirstResponder(Some(&web_view));
+                    }
+                }
+                None => self.open_in_new_tab(url.as_str()),
+            }
+        }
+
         #[unsafe(method(closeTab:))]
         fn close_tab(&self, _sender: Option<&AnyObject>) {
             if let Some(tab) = self.ivars().active_tab.get() {
@@ -969,13 +1016,35 @@ impl AppDelegate {
         address_box.setTranslatesAutoresizingMaskIntoConstraints(false);
         let content = address_box.contentView().expect("NSBox has a content view");
         content.addSubview(&address_bar);
+        // 右端の星（ブックマーク）
+        let bookmark_button = unsafe {
+            NSButton::buttonWithImage_target_action(
+                &symbol_image("star", "ブックマークに追加").expect("SF Symbol exists"),
+                Some(self),
+                Some(sel!(toggleBookmark:)),
+                mtm,
+            )
+        };
+        bookmark_button.setBordered(false);
+        bookmark_button.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
+        bookmark_button.setTranslatesAutoresizingMaskIntoConstraints(false);
+        bookmark_button.setHidden(true);
+        content.addSubview(&bookmark_button);
+        bookmark_button
+            .trailingAnchor()
+            .constraintEqualToAnchor_constant(&content.trailingAnchor(), -BOOKMARK_BUTTON_INSET)
+            .setActive(true);
+        bookmark_button
+            .centerYAnchor()
+            .constraintEqualToAnchor(&content.centerYAnchor())
+            .setActive(true);
         address_bar
             .leadingAnchor()
             .constraintEqualToAnchor_constant(&content.leadingAnchor(), ADDRESS_BAR_PADDING)
             .setActive(true);
         address_bar
             .trailingAnchor()
-            .constraintEqualToAnchor_constant(&content.trailingAnchor(), -ADDRESS_BAR_PADDING)
+            .constraintEqualToAnchor_constant(&bookmark_button.leadingAnchor(), -4.0)
             .setActive(true);
         address_bar
             .centerYAnchor()
@@ -994,6 +1063,7 @@ impl AppDelegate {
             .constraintLessThanOrEqualToConstant(ADDRESS_BAR_MAX_WIDTH)
             .setActive(true);
         let _ = ivars.address_box.set(address_box);
+        let _ = ivars.bookmark_button.set(bookmark_button);
         let _ = ivars.address_bar.set(address_bar);
 
         let toolbar = NSToolbar::initWithIdentifier(
@@ -1188,7 +1258,13 @@ impl AppDelegate {
             "y",
             command,
         );
-        entry("ブックマーク", "bookmark", None, "", command);
+        entry(
+            "ブックマーク",
+            "bookmark",
+            Some(sel!(showBookmarks:)),
+            "b",
+            command_option,
+        );
         entry(
             "ダウンロード",
             "arrow.down.circle",
@@ -2489,6 +2565,95 @@ impl AppDelegate {
                 .unwrap_or_default();
             address_bar.setStringValue(&NSString::from_str(&url));
         }
+        self.refresh_bookmark_button();
+    }
+
+    /// 表示中のページの URL とタイトル（何も開いていなければ None）
+    fn current_page(&self) -> Option<(String, String)> {
+        let web_view = self.active_web_view()?;
+        let url = unsafe { web_view.URL() }?.absoluteString()?.to_string();
+        let title = unsafe { web_view.title() }
+            .map(|t| t.to_string())
+            .unwrap_or_default();
+        Some((url, title))
+    }
+
+    /// アドレスバーの星を、表示中のページがブックマークにあるかに合わせる
+    pub fn refresh_bookmark_button(&self) {
+        let Some(button) = self.ivars().bookmark_button.get() else {
+            return;
+        };
+        let url = self
+            .current_page()
+            .map(|(url, _)| url)
+            .filter(|url| library::is_bookmarkable(url));
+        let Some(url) = url else {
+            button.setHidden(true);
+            return;
+        };
+        let bookmarked = library::is_bookmarked(&url);
+        let (symbol, label) = if bookmarked {
+            ("star.fill", "ブックマークから削除")
+        } else {
+            ("star", "ブックマークに追加")
+        };
+        button.setImage(symbol_image(symbol, label).as_deref());
+        button.setToolTip(Some(&NSString::from_str(label)));
+        let tint = if bookmarked {
+            NSColor::systemYellowColor()
+        } else {
+            NSColor::secondaryLabelColor()
+        };
+        button.setContentTintColor(Some(&tint));
+        button.setHidden(false);
+    }
+
+    /// メニューバーの「ブックマーク」メニューを開く前に、ブックマークを並べ直す
+    fn rebuild_bookmarks_menu(&self, menu: &NSMenu) {
+        let mtm = self.mtm();
+        while menu.numberOfItems() > BOOKMARKS_MENU_FIXED_ITEMS {
+            menu.removeItemAtIndex(BOOKMARKS_MENU_FIXED_ITEMS);
+        }
+        if let Some(toggle) = menu.itemAtIndex(0) {
+            let bookmarked = self
+                .current_page()
+                .is_some_and(|(url, _)| library::is_bookmarked(&url));
+            toggle.setTitle(&NSString::from_str(if bookmarked {
+                "このページをブックマークから削除"
+            } else {
+                "このページをブックマークに追加"
+            }));
+        }
+        let bookmarks = library::bookmarks();
+        if bookmarks.is_empty() {
+            let empty = NSMenuItem::new(mtm);
+            empty.setTitle(&NSString::from_str("ブックマークはありません"));
+            empty.setEnabled(false);
+            menu.addItem(&empty);
+            return;
+        }
+        for bookmark in bookmarks.into_iter().take(BOOKMARKS_MENU_LIMIT) {
+            let title = if bookmark.title.is_empty() {
+                bookmark.url.clone()
+            } else {
+                bookmark.title.clone()
+            };
+            let item = unsafe {
+                NSMenuItem::initWithTitle_action_keyEquivalent(
+                    NSMenuItem::alloc(mtm),
+                    &NSString::from_str(&title),
+                    Some(sel!(openBookmark:)),
+                    &NSString::new(),
+                )
+            };
+            unsafe {
+                item.setTarget(Some(self));
+                item.setRepresentedObject(Some(&NSString::from_str(&bookmark.url)));
+            }
+            item.setToolTip(Some(&NSString::from_str(&bookmark.url)));
+            item.setImage(Some(&default_favicon()));
+            menu.addItem(&item);
+        }
     }
 
     fn step_zoom(&self, direction: isize) {
@@ -2900,6 +3065,28 @@ fn build_main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     ));
     main.addItem(&submenu(
         mtm,
+        BOOKMARKS_MENU_TITLE,
+        &[
+            item(
+                mtm,
+                "このページをブックマークに追加",
+                Some(sel!(toggleBookmark:)),
+                "d",
+            ),
+            with_modifiers(
+                item(
+                    mtm,
+                    "すべてのブックマークを表示",
+                    Some(sel!(showBookmarks:)),
+                    "b",
+                ),
+                command_option,
+            ),
+            NSMenuItem::separatorItem(mtm),
+        ],
+    ));
+    main.addItem(&submenu(
+        mtm,
         "開発",
         &[
             with_modifiers(
@@ -2935,6 +3122,14 @@ fn main() {
     let delegate = AppDelegate::new(mtm);
     APP_DELEGATE.with(|d| *d.borrow_mut() = Some(delegate.clone()));
     app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+    // 「ブックマーク」メニューは開く前にブックマークを並べ直す
+    if let Some(menu) = app
+        .mainMenu()
+        .and_then(|m| m.itemWithTitle(&NSString::from_str(BOOKMARKS_MENU_TITLE)))
+        .and_then(|item| item.submenu())
+    {
+        menu.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+    }
 
     #[allow(deprecated)]
     app.activateIgnoringOtherApps(true);
