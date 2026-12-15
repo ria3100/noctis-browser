@@ -1,0 +1,30 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MPL-2.0"
+rust-version = "1.88"
+publish = false
+
+[workspace.dependencies]
+# Servo LTS (0.6 系)。完全一致で固定する。
+# git main へ切り替える場合: servo = { git = "https://github.com/servo/servo", rev = "<commit>" }
+servo = "=0.6.0"
+
+url = "2.5"
+dpi = "0.1"
+euclid = "0.22"
+raw-window-handle = "0.6"
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std"] }
+log = "0.4"
+objc2 = "0.6"
+objc2-foundation = "0.3"
+objc2-app-kit = "0.3"
+dispatch2 = "0.3"
+
+noctis-engine = { path = "crates/engine" }
+noctis-core = { path = "crates/core" }
+noctis-storage = { path = "crates/storage" }

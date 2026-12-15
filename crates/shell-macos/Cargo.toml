@@ -1,0 +1,22 @@
+[package]
+name = "noctis-shell-macos"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "noctis"
+path = "src/main.rs"
+
+[dependencies]
+noctis-engine.workspace = true
+noctis-core.workspace = true
+noctis-storage.workspace = true
+url.workspace = true
+raw-window-handle.workspace = true
+objc2.workspace = true
+objc2-foundation.workspace = true
+objc2-app-kit.workspace = true
+dispatch2.workspace = true
