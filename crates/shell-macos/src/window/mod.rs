@@ -57,6 +57,7 @@ use url::Url;
 use crate::app::{open_browser_window, save_all_sessions};
 use crate::pdf::write_pdf;
 use crate::ui::{FlippedView, is_same_object, symbol_image};
+use crate::webkit::{blocked_port_of, show_blocked_port_page};
 use crate::webkit::{
     is_attachment, is_muted, link_new_tab_disposition, load, make_configuration,
     permission_decision, set_muted, shared_configuration, show_inspector,
@@ -194,6 +195,11 @@ pub(crate) struct Ivars {
     /// 何件目の一致を選んでいるか（1 から）と、一致の数
     find_index: Cell<usize>,
     find_count: Cell<usize>,
+    /// 検索する文字が変わるたびに増やす番号（古い文字の検索の続きを捨てるため）
+    find_generation: Cell<u64>,
+    /// 禁止されているポートのエラーページを読み込み中の Web ビュー
+    /// （エラーページの読み込みも同じ URL なので、これだけは通す）
+    blocked_port_pages: RefCell<Vec<Retained<WKWebView>>>,
 }
 
 define_class!(
@@ -402,6 +408,23 @@ define_class!(
                     let web_view = self.insert_tab_after_active(&configuration, activation);
                     // SAFETY: 作ったばかりのタブの Web ビューに、メインスレッドで要求を渡すだけ
                     unsafe { web_view.loadRequest(&request) };
+                }
+                return;
+            }
+            // WebKit は禁止されているポートへの読み込みを、失敗を知らせずに止めるので、
+            // 開く前に見分けてエラーページを出す（サブフレームは WebKit に任せる）
+            if let Some((url, port)) = blocked_port_of(navigation_action) {
+                let mut pages = self.ivars().blocked_port_pages.borrow_mut();
+                if let Some(index) = pages.iter().position(|w| std::ptr::eq(&**w, web_view)) {
+                    // noctis が出すエラーページの読み込み
+                    pages.swap_remove(index);
+                    drop(pages);
+                    decision_handler.call((WKNavigationActionPolicy::Allow,));
+                } else {
+                    pages.push(web_view.retain());
+                    drop(pages);
+                    decision_handler.call((WKNavigationActionPolicy::Cancel,));
+                    self.remember_error_page(show_blocked_port_page(web_view, &url, port));
                 }
                 return;
             }
@@ -1383,5 +1406,9 @@ impl WindowController {
         }
         web_view.removeFromSuperview();
         security::forget(web_view);
+        self.ivars()
+            .blocked_port_pages
+            .borrow_mut()
+            .retain(|w| !std::ptr::eq(&**w, web_view));
     }
 }

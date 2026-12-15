@@ -48,6 +48,32 @@ pub fn certificate_error_page(host: &str, reason: &str, proceed_href: &str) -> S
     )
 }
 
+/// WebKit が接続を禁止しているポート（Fetch 仕様の bad port と同じ一覧）。
+/// WebKit はこれらへの読み込みを、失敗の通知を出さずに止める
+const BLOCKED_PORTS: &[u16] = &[
+    0, 1, 7, 9, 11, 13, 15, 17, 19, 20, 21, 22, 23, 25, 37, 42, 43, 53, 69, 77, 79, 87, 95, 101,
+    102, 103, 104, 109, 110, 111, 113, 115, 117, 119, 123, 135, 137, 139, 143, 161, 179, 389, 427,
+    465, 512, 513, 514, 515, 526, 530, 531, 532, 540, 548, 554, 556, 563, 587, 601, 636, 989, 990,
+    993, 995, 1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667,
+    6668, 6669, 6679, 6697, 10080,
+];
+
+/// `url` が、WebKit が接続を禁止しているポートの http / https の URL なら、そのポート
+#[must_use]
+pub fn blocked_port(url: &url::Url) -> Option<u16> {
+    if !matches!(url.scheme(), "http" | "https") {
+        return None;
+    }
+    let port = url.port()?;
+    BLOCKED_PORTS.contains(&port).then_some(port)
+}
+
+/// 禁止されているポートを開こうとしたときのページの説明
+#[must_use]
+pub fn blocked_port_description(port: u16) -> String {
+    format!("ポート {port} への接続は、安全のため禁止されています。")
+}
+
 /// ページの題名から、保存するファイルの名前（拡張子なし）を作る。
 /// パスの区切りや制御文字は `_` にし、先頭の `.` と前後の空白を除く。空なら「ページ」
 #[must_use]
@@ -93,6 +119,17 @@ mod tests {
             certificate_error_page("example.com", "期限切れです。", "noctis-proceed-insecure:");
         assert!(page.contains("「example.com」"), "{page}");
         assert!(page.contains("href=\"noctis-proceed-insecure:\""), "{page}");
+    }
+
+    #[test]
+    fn detects_blocked_ports() {
+        let url = |s: &str| url::Url::parse(s).unwrap();
+        assert_eq!(blocked_port(&url("http://localhost:1/")), Some(1));
+        assert_eq!(blocked_port(&url("https://example.com:6667/")), Some(6667));
+        assert_eq!(blocked_port(&url("http://localhost:8000/")), None);
+        // 既定のポート（80 / 443）は url::Url::port が None を返す
+        assert_eq!(blocked_port(&url("https://example.com/")), None);
+        assert_eq!(blocked_port(&url("file:///tmp/a.html")), None);
     }
 
     #[test]

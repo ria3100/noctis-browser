@@ -43,9 +43,18 @@ impl WindowController {
             find_bar.count.setStringValue(&NSString::from_str(""));
             return;
         }
+        // 文字を打つたびに検索が走り、終わる順序も決まっていない。古い文字の検索が後から
+        // 選択を動かすと、表示する番号と選ばれている一致がずれるので、文字が変わったら古い検索の続きは捨てる
+        if mode == FindMode::NewQuery {
+            ivars.find_generation.set(ivars.find_generation.get() + 1);
+        }
+        let generation = ivars.find_generation.get();
         let this = self.retain();
         let search = RcBlock::new(move |_result: *mut AnyObject, _error: *mut NSError| {
             let app = this.clone();
+            if !app.is_current_find(generation) {
+                return;
+            }
             let Some(web_view) = app.active_web_view() else {
                 return;
             };
@@ -61,7 +70,9 @@ impl WindowController {
             let done = RcBlock::new(move |result: NonNull<WKFindResult>| {
                 // SAFETY: WebKit がメインスレッドで有効な結果を渡す。
                 let found = unsafe { result.as_ref().matchFound() };
-                app_for_done.after_find(found, direction, mode);
+                if app_for_done.is_current_find(generation) {
+                    app_for_done.after_find(found, direction, mode);
+                }
             });
             let query = app
                 .ivars()
@@ -91,6 +102,11 @@ impl WindowController {
         }
     }
 
+    /// `generation` の検索が、今の文字の検索か
+    fn is_current_find(&self, generation: u64) -> bool {
+        self.ivars().find_generation.get() == generation
+    }
+
     fn after_find(&self, found: bool, direction: Direction, mode: FindMode) {
         let ivars = self.ivars();
         let Some(find_bar) = ivars.find_bar.get() else {
@@ -111,7 +127,11 @@ impl WindowController {
             };
             let script = find_bar::count_script(&find_bar.field.stringValue().to_string());
             let this = self.retain();
+            let generation = ivars.find_generation.get();
             let counted = RcBlock::new(move |result: *mut AnyObject, _error: *mut NSError| {
+                if !this.is_current_find(generation) {
+                    return;
+                }
                 // SAFETY: WebKit がメインスレッドで、数値（または nil）を渡して呼ぶ。
                 let count = unsafe { result.as_ref() }
                     .and_then(|r| r.downcast_ref::<NSNumber>())

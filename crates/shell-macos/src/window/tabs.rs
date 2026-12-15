@@ -12,6 +12,7 @@ use objc2_app_kit::NSAutoresizingMaskOptions;
 use objc2_foundation::{
     NSData, NSError, NSKeyValueObservingOptions, NSObjectNSKeyValueObserverRegistration, NSString,
 };
+use objc2_web_kit::WKNavigation;
 use objc2_web_kit::{WKWebView, WKWebViewConfiguration};
 use url::Url;
 
@@ -386,7 +387,12 @@ impl WindowController {
     }
 
     pub(crate) fn show_error_page(&self, web_view: &WKWebView, error: &NSError) {
-        if let Some(navigation) = show_error_page(web_view, error) {
+        self.remember_error_page(show_error_page(web_view, error));
+    }
+
+    /// 読み込み中のエラーページを覚えておく（読み込みが終わっても履歴に残さないため）
+    pub(crate) fn remember_error_page(&self, navigation: Option<Retained<WKNavigation>>) {
+        if let Some(navigation) = navigation {
             let mut pages = self.ivars().error_pages.borrow_mut();
             // 読み込みが終わらなかったものが溜まらないようにする
             if pages.len() >= 16 {

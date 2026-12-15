@@ -234,6 +234,22 @@ pub(crate) fn is_attachment(response: &NSURLResponse) -> bool {
         })
 }
 
+/// 禁止されているポートを開こうとしたときのエラーページを出す（URL は開こうとしたものにする）
+pub(crate) fn show_blocked_port_page(
+    web_view: &WKWebView,
+    url: &NSURL,
+    port: u16,
+) -> Option<Retained<WKNavigation>> {
+    let html = noctis_core::page::error_page(&noctis_core::page::blocked_port_description(port));
+    // 基準の URL を禁止されているポートにすると、HTML の読み込みも止められる。
+    // 応答を作って渡す読み込みなら通信はせず、アドレスバーには開こうとした URL が出る
+    let request = NSURLRequest::requestWithURL(url);
+    // SAFETY: メインスレッドで、有効な要求と HTML の文字列を渡すだけ
+    Some(unsafe {
+        web_view.loadSimulatedRequest_responseHTMLString(&request, &NSString::from_str(&html))
+    })
+}
+
 /// 読み込みに失敗したときの簡易エラーページ。エラーページを読み込んだらその読み込みを返す
 pub(crate) fn show_error_page(
     web_view: &WKWebView,
@@ -264,3 +280,18 @@ pub(crate) fn show_error_page(
 /// WebKit のエラー `WebKitErrorFrameLoadInterruptedByPolicyChange`（WebKitErrors.h）。
 /// 読み込みがダウンロードに切り替わったときに来る
 const WEB_KIT_ERROR_FRAME_LOAD_INTERRUPTED_BY_POLICY_CHANGE: isize = 102;
+
+/// メインフレームの、禁止されているポートへの移動なら、その URL とポート
+pub(crate) fn blocked_port_of(action: &WKNavigationAction) -> Option<(Retained<NSURL>, u16)> {
+    // SAFETY: WebKit がデリゲートに渡した有効な WKNavigationAction のプロパティを読むだけ
+    let main_frame =
+        unsafe { action.targetFrame() }.is_some_and(|frame| unsafe { frame.isMainFrame() });
+    if !main_frame {
+        return None;
+    }
+    // SAFETY: 同上
+    let url = unsafe { action.request().URL() }?;
+    let parsed = Url::parse(&url.absoluteString()?.to_string()).ok()?;
+    let port = noctis_core::page::blocked_port(&parsed)?;
+    Some((url, port))
+}
