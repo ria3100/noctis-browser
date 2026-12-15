@@ -154,6 +154,23 @@ impl AppDelegate {
                     },
                 );
             }
+            Prompt::Devtools => {
+                self.alert_sheet(
+                    id,
+                    "開発者ツールからの接続を許可しますか？",
+                    "許可すると、接続したツールから開いているページの内容を読み取り・操作できます。\
+                     自分で接続した覚えがない場合は許可しないでください。",
+                    &["許可", "許可しない"],
+                    None,
+                    |_, ok| {
+                        if ok {
+                            PromptResponse::Accept
+                        } else {
+                            PromptResponse::Dismiss
+                        }
+                    },
+                );
+            }
             Prompt::File { multiple, filters } => self.open_panel(id, multiple, &filters),
             Prompt::Select {
                 entries,

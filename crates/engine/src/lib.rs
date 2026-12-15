@@ -19,9 +19,9 @@ use servo::{
     CreateNewWebViewRequest, Cursor, DeviceIntRect, DevicePoint, EditingActionEvent,
     EmbedderControl, EmbedderControlId, EventLoopWaker, ImeEvent, InputEvent, KeyState,
     KeyboardEvent, LoadStatus, MouseButtonAction, MouseButtonEvent, MouseLeftViewportEvent,
-    MouseMoveEvent, Opts, PermissionRequest, RefreshDriver, RenderingContext, Servo,
-    ServoBuilder, WebView, WebViewBuilder, WebViewDelegate, WheelDelta, WheelEvent, WheelMode,
-    WindowRenderingContext,
+    MouseMoveEvent, Opts, PermissionRequest, Preferences, RefreshDriver, RenderingContext, Servo,
+    ServoBuilder, ServoDelegate, ServoError, WebView, WebViewBuilder, WebViewDelegate, WheelDelta,
+    WheelEvent, WheelMode, WindowRenderingContext,
 };
 
 mod prompt;
@@ -82,6 +82,8 @@ pub trait BrowserEvents {
     fn tab_closed(&self, _tab: TabId) {}
     /// 表示中のタブが変わった。
     fn tab_activated(&self, _tab: TabId) {}
+    /// devtools サーバーが `port` で待ち受けを始めた。
+    fn devtools_started(&self, _port: u16) {}
     fn cursor_changed(&self, _cursor: CursorKind) {}
     /// ページからの要求を表示する。表示後、[`Browser::respond`] で応答すること。
     /// Servo の処理中に呼ばれるため、モーダルなど入れ子のランループを回す UI はここで直接開かず、
@@ -262,6 +264,9 @@ pub struct BrowserConfig {
     pub url: Url,
     /// Cookie・キャッシュ・ストレージの保存先。`None` なら終了時に破棄する一時プロファイル。
     pub data_dir: Option<PathBuf>,
+    /// devtools サーバー（Firefox の開発者ツールから接続できる）の待ち受けアドレス。
+    /// `Some("")` なら既定の 127.0.0.1:7000、`None` なら起動しない。
+    pub devtools: Option<String>,
 }
 
 /// タブの識別子。
@@ -294,6 +299,7 @@ impl Browser {
             events,
             url,
             data_dir,
+            devtools,
         } = config;
         install_crypto_provider();
 
@@ -325,7 +331,13 @@ impl Browser {
             .make_current()
             .map_err(|e| Error::RenderingContext(format!("{e:?}")))?;
 
+        let preferences = Preferences {
+            devtools_server_enabled: devtools.is_some(),
+            devtools_server_listen_address: devtools.unwrap_or_default(),
+            ..Default::default()
+        };
         let servo = ServoBuilder::default()
+            .preferences(preferences)
             .opts(opts)
             .event_loop_waker(Box::new(WakerAdapter(waker)))
             .build();
@@ -344,6 +356,8 @@ impl Browser {
             hidpi_scale: Cell::new(hidpi_scale),
             page_focused: Cell::new(true),
         });
+
+        servo.set_delegate(delegate.clone());
 
         let browser = Self {
             servo,
@@ -869,5 +883,22 @@ impl WebViewDelegate for Delegate {
 
     fn notify_crashed(&self, _webview: WebView, reason: String, _backtrace: Option<String>) {
         warn!("webview crashed: {reason}");
+    }
+}
+
+impl ServoDelegate for Delegate {
+    fn notify_error(&self, error: ServoError) {
+        warn!("servo error: {error:?}");
+    }
+
+    fn notify_devtools_server_started(&self, port: u16, _token: String) {
+        info!("devtools server listening on port {port}");
+        self.events.devtools_started(port);
+    }
+
+    /// 開発者ツールからの接続要求。許可するとページを読み取り・操作できるため、利用者に確認する。
+    fn request_devtools_connection(&self, request: AllowOrDenyRequest) {
+        let (id, prompt) = self.prompts.add_devtools(request);
+        self.events.show_prompt(id, prompt);
     }
 }

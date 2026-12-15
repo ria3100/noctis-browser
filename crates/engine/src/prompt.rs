@@ -88,6 +88,8 @@ pub enum Prompt {
     },
     /// ページ離脱の確認（beforeunload）
     Unload,
+    /// 開発者ツール（devtools クライアント）からの接続要求
+    Devtools,
 }
 
 #[derive(Clone, Debug)]
@@ -117,6 +119,7 @@ enum Pending {
     Authentication(AuthenticationRequest),
     Permission(PermissionRequest),
     Unload(AllowOrDenyRequest),
+    Devtools(AllowOrDenyRequest),
 }
 
 #[derive(Default)]
@@ -242,6 +245,13 @@ impl Prompts {
         (self.insert(Pending::Unload(request), None), Prompt::Unload)
     }
 
+    pub(crate) fn add_devtools(&self, request: AllowOrDenyRequest) -> (PromptId, Prompt) {
+        (
+            self.insert(Pending::Devtools(request), None),
+            Prompt::Devtools,
+        )
+    }
+
     /// Servo 側から閉じられた要求。UI に閉じるよう伝える id を返す。
     pub(crate) fn remove_control(&self, control: EmbedderControlId) -> Option<PromptId> {
         let id = {
@@ -296,6 +306,8 @@ impl Prompts {
             (Pending::Permission(request), _) => request.deny(),
             (Pending::Unload(request), PromptResponse::Accept) => request.allow(),
             (Pending::Unload(request), _) => request.deny(),
+            (Pending::Devtools(request), PromptResponse::Accept) => request.allow(),
+            (Pending::Devtools(request), _) => request.deny(),
         }
     }
 }

@@ -343,6 +343,7 @@ impl AppDelegate {
                 events,
                 url: initial_url,
                 data_dir: data_dir(),
+                devtools: devtools_address(),
             },
         )
         .unwrap_or_else(|e| panic!("{e}"));
@@ -1063,6 +1064,17 @@ fn with_browser(f: impl FnOnce(&Browser)) {
     }
 }
 
+/// 環境変数 `NOCTIS_DEVTOOLS` があれば devtools サーバーを起動する。
+/// 値が空か `1` なら既定の 127.0.0.1:7000、それ以外は待ち受けアドレス（例: `127.0.0.1:6000`）。
+fn devtools_address() -> Option<String> {
+    let value = std::env::var("NOCTIS_DEVTOOLS").ok()?;
+    Some(if value.is_empty() || value == "1" {
+        String::new()
+    } else {
+        value
+    })
+}
+
 /// プロファイルの保存先。バンドル ID が決まるまでは `noctis` ディレクトリを使う。
 /// `NOCTIS_TEMPORARY_PROFILE=1` で一時プロファイル（終了時に破棄）になる。
 fn data_dir() -> Option<PathBuf> {
@@ -1133,6 +1145,10 @@ impl BrowserEvents for UiEvents {
         if let Some(delegate) = app_delegate() {
             delegate.tab_activated(tab);
         }
+    }
+
+    fn devtools_started(&self, port: u16) {
+        eprintln!("devtools: Firefox の about:debugging から localhost:{port} に接続できます");
     }
 
     fn show_prompt(&self, id: PromptId, prompt: Prompt) {
