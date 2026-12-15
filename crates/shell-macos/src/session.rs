@@ -1,0 +1,175 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! 開いているタブの保存と復元（次に起動したときに同じタブを開く）。
+//!
+//! ~/Library/Application Support/noctis/session.plist に、ウィンドウごとのタブ
+//! （URL・タイトル・戻る / 進むの履歴）と表示中のタブを保存する。
+//! 履歴は WKWebView の interactionState（WebKit が作る NSData）をそのまま保存する。
+//!
+//! NOCTIS_TEMPORARY_PROFILE のときは保存も復元もしない（NOCTIS_SESSION_FILE で保存先を指定したときを除く）。
+
+use std::path::PathBuf;
+
+use objc2::Message;
+use objc2::rc::Retained;
+use objc2::runtime::AnyObject;
+use objc2_foundation::{
+    NSArray, NSData, NSDataWritingOptions, NSDictionary, NSNumber, NSPropertyListFormat,
+    NSPropertyListMutabilityOptions, NSPropertyListSerialization, NSString, NSURL,
+};
+
+const VERSION: i64 = 1;
+
+pub struct SavedTab {
+    pub url: String,
+    pub title: String,
+    /// 戻る / 進むの履歴（WKWebView の interactionState）
+    pub state: Option<Retained<NSData>>,
+}
+
+pub struct SavedWindow {
+    pub tabs: Vec<SavedTab>,
+    /// 表示中のタブの位置
+    pub active: usize,
+}
+
+/// 保存先（保存しないときは None）
+fn path() -> Option<PathBuf> {
+    if let Some(path) = std::env::var_os("NOCTIS_SESSION_FILE") {
+        return Some(PathBuf::from(path));
+    }
+    if std::env::var_os("NOCTIS_TEMPORARY_PROFILE").is_some() {
+        return None;
+    }
+    let home = std::env::var_os("HOME")?;
+    Some(PathBuf::from(home).join("Library/Application Support/noctis/session.plist"))
+}
+
+fn key(name: &str) -> Retained<NSString> {
+    NSString::from_str(name)
+}
+
+fn object<T: objc2::Message>(value: Retained<T>) -> Retained<AnyObject> {
+    // SAFETY: どの Objective-C のオブジェクトも AnyObject として扱える。
+    unsafe { Retained::cast_unchecked(value) }
+}
+
+fn dictionary(entries: Vec<(&str, Retained<AnyObject>)>) -> Retained<AnyObject> {
+    let keys: Vec<Retained<NSString>> = entries.iter().map(|(k, _)| key(k)).collect();
+    let key_refs: Vec<&NSString> = keys.iter().map(|k| &**k).collect();
+    let values: Vec<Retained<AnyObject>> = entries.into_iter().map(|(_, v)| v).collect();
+    object(NSDictionary::from_retained_objects(&key_refs, &values))
+}
+
+pub fn save(windows: &[SavedWindow]) {
+    let Some(path) = path() else {
+        return;
+    };
+    let windows: Vec<Retained<AnyObject>> = windows
+        .iter()
+        .map(|window| {
+            let tabs: Vec<Retained<AnyObject>> = window
+                .tabs
+                .iter()
+                .map(|tab| {
+                    let mut entries = vec![
+                        ("url", object(NSString::from_str(&tab.url))),
+                        ("title", object(NSString::from_str(&tab.title))),
+                    ];
+                    if let Some(state) = &tab.state {
+                        entries.push(("state", object(state.clone())));
+                    }
+                    dictionary(entries)
+                })
+                .collect();
+            dictionary(vec![
+                ("tabs", object(NSArray::from_retained_slice(&tabs))),
+                (
+                    "active",
+                    object(NSNumber::new_isize(window.active as isize)),
+                ),
+            ])
+        })
+        .collect();
+    let root = dictionary(vec![
+        ("version", object(NSNumber::new_i64(VERSION))),
+        ("windows", object(NSArray::from_retained_slice(&windows))),
+    ]);
+    let data = match unsafe {
+        NSPropertyListSerialization::dataWithPropertyList_format_options_error(
+            &root,
+            NSPropertyListFormat::BinaryFormat_v1_0,
+            0,
+        )
+    } {
+        Ok(data) => data,
+        Err(error) => {
+            eprintln!("noctis: タブを保存できませんでした: {error:?}");
+            return;
+        }
+    };
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
+    if let Err(error) = data.writeToURL_options_error(&url, NSDataWritingOptions::Atomic) {
+        eprintln!("noctis: タブを保存できませんでした: {error:?}");
+    }
+}
+
+pub fn load() -> Vec<SavedWindow> {
+    let Some(path) = path() else {
+        return Vec::new();
+    };
+    let Some(data) = NSData::dataWithContentsOfFile(&NSString::from_str(&path.to_string_lossy()))
+    else {
+        return Vec::new();
+    };
+    let Ok(root) = (unsafe {
+        NSPropertyListSerialization::propertyListWithData_options_format_error(
+            &data,
+            NSPropertyListMutabilityOptions::Immutable,
+            std::ptr::null_mut(),
+        )
+    }) else {
+        return Vec::new();
+    };
+    let Some(windows) = get(&root, "windows").and_then(|w| w.downcast::<NSArray>().ok()) else {
+        return Vec::new();
+    };
+    windows
+        .iter()
+        .filter_map(|window| {
+            let tabs: Vec<SavedTab> = get(&window, "tabs")?
+                .downcast::<NSArray>()
+                .ok()?
+                .iter()
+                .filter_map(|tab| {
+                    let url = get(&tab, "url")?.downcast::<NSString>().ok()?.to_string();
+                    let title = get(&tab, "title")
+                        .and_then(|t| t.downcast::<NSString>().ok())
+                        .map(|t| t.to_string())
+                        .unwrap_or_default();
+                    let state = get(&tab, "state").and_then(|s| s.downcast::<NSData>().ok());
+                    Some(SavedTab { url, title, state })
+                })
+                .collect();
+            let active = get(&window, "active")
+                .and_then(|a| a.downcast::<NSNumber>().ok())
+                .map_or(0, |a| a.integerValue().max(0) as usize);
+            (!tabs.is_empty()).then(|| SavedWindow {
+                active: active.min(tabs.len() - 1),
+                tabs,
+            })
+        })
+        .collect()
+}
+
+/// 辞書（NSDictionary）の値。辞書でなければ None
+fn get(dictionary: &AnyObject, name: &str) -> Option<Retained<AnyObject>> {
+    let dictionary = dictionary.retain().downcast::<NSDictionary>().ok()?;
+    let key = key(name);
+    dictionary.objectForKey(&object(key))
+}

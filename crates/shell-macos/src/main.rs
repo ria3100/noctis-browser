@@ -10,6 +10,7 @@
 mod downloads;
 mod find_bar;
 mod prompts;
+mod session;
 mod terminal;
 
 use std::cell::{Cell, OnceCell, RefCell};
@@ -127,6 +128,8 @@ struct Tab {
     web_view: Retained<WKWebView>,
     /// ページのファビコン（読み込めていなければ None）
     favicon: Option<Retained<NSImage>>,
+    /// 前回から復元したまま、まだ読み込んでいないページ（初めて表示するときに読み込む）
+    pending: Option<session::SavedTab>,
 }
 
 #[derive(Default)]
@@ -293,6 +296,11 @@ define_class!(
         #[unsafe(method(applicationDidFinishLaunching:))]
         fn did_finish_launching(&self, _notification: &NSNotification) {
             self.open_window();
+        }
+
+        #[unsafe(method(applicationWillTerminate:))]
+        fn will_terminate(&self, _notification: &NSNotification) {
+            self.save_session();
         }
 
         #[unsafe(method(applicationShouldTerminateAfterLastWindowClosed:))]
@@ -476,6 +484,7 @@ define_class!(
         #[unsafe(method(webView:didFinishNavigation:))]
         fn did_finish_navigation(&self, web_view: &WKWebView, _navigation: Option<&WKNavigation>) {
             self.fetch_favicon(web_view);
+            self.save_session();
         }
 
         /// Web コンテンツのプロセスが落ちた。タブを残したまま再読み込みする。
@@ -1002,12 +1011,73 @@ impl AppDelegate {
 
         window.makeKeyAndOrderFront(None);
 
-        let initial_url = std::env::args()
-            .nth(1)
-            .and_then(|arg| noctis_core::resolve_location(&arg))
-            .unwrap_or_else(|| Url::parse(noctis_core::DEFAULT_HOME).expect("valid default URL"));
-        let web_view = self.add_tab(&configuration, Some(&initial_url));
-        window.makeFirstResponder(Some(&web_view));
+        // 前回のタブを復元する（表示中だったタブ以外は、表示するまで読み込まない）
+        if let Some(saved) = session::load().into_iter().next() {
+            let active = saved.active;
+            let ids: Vec<TabId> = saved
+                .tabs
+                .into_iter()
+                .map(|tab| self.insert_tab(&configuration, None, Some(tab), false).0)
+                .collect();
+            if let Some(id) = ids.get(active) {
+                self.activate_tab(*id);
+            }
+        }
+        // 引数の URL は新しいタブで開く。何も開いていなければホームを開く
+        let argument = location_argument().and_then(|arg| noctis_core::resolve_location(&arg));
+        if argument.is_some() || self.ivars().tabs.borrow().is_empty() {
+            let url = argument.unwrap_or_else(|| {
+                Url::parse(noctis_core::DEFAULT_HOME).expect("valid default URL")
+            });
+            self.add_tab(&configuration, Some(&url));
+        }
+        if let Some(web_view) = self.active_web_view() {
+            window.makeFirstResponder(Some(&web_view));
+        }
+    }
+
+    /// 開いているタブを保存する（次に起動したときに復元する）
+    fn save_session(&self) {
+        let ivars = self.ivars();
+        let tabs = ivars.tabs.borrow();
+        let active = ivars.active_tab.get();
+        let mut saved = Vec::new();
+        let mut active_index = 0;
+        for tab in tabs.iter() {
+            let entry = match &tab.pending {
+                Some(pending) => session::SavedTab {
+                    url: pending.url.clone(),
+                    title: pending.title.clone(),
+                    state: pending.state.clone(),
+                },
+                None => {
+                    let url = unsafe { tab.web_view.URL() }
+                        .and_then(|u| u.absoluteString())
+                        .map(|u| u.to_string())
+                        .unwrap_or_default();
+                    // 何も開いていないタブは保存しない
+                    if url.is_empty() || url == "about:blank" {
+                        continue;
+                    }
+                    session::SavedTab {
+                        url,
+                        title: unsafe { tab.web_view.title() }
+                            .map(|t| t.to_string())
+                            .unwrap_or_default(),
+                        state: unsafe { tab.web_view.interactionState() }
+                            .and_then(|s| s.downcast::<NSData>().ok()),
+                    }
+                }
+            };
+            if Some(tab.id) == active {
+                active_index = saved.len();
+            }
+            saved.push(entry);
+        }
+        session::save(&[session::SavedWindow {
+            tabs: saved,
+            active: active_index,
+        }]);
     }
 
     fn make_toolbar_item(&self, identifier: &NSString) -> Option<Retained<NSToolbarItem>> {
@@ -2017,6 +2087,8 @@ impl AppDelegate {
             row.setAlphaValue(1.0);
         });
         NSAnimationContext::runAnimationGroup_completionHandler(&changes, Some(&completion));
+        // 並べ替えた順で保存する
+        self.save_session();
     }
 
     // --- ファビコン ---
@@ -2109,6 +2181,17 @@ impl AppDelegate {
         configuration: &WKWebViewConfiguration,
         url: Option<&Url>,
     ) -> Retained<WKWebView> {
+        self.insert_tab(configuration, url, None, true).1
+    }
+
+    /// タブを末尾に追加する。`pending` があれば、初めて表示するときにそのページを読み込む。
+    fn insert_tab(
+        &self,
+        configuration: &WKWebViewConfiguration,
+        url: Option<&Url>,
+        pending: Option<session::SavedTab>,
+        activate: bool,
+    ) -> (TabId, Retained<WKWebView>) {
         let mtm = self.mtm();
         let container = self.ivars().container.get().expect("window is open");
         let web_view = unsafe {
@@ -2154,12 +2237,17 @@ impl AppDelegate {
             id,
             web_view: web_view.clone(),
             favicon: None,
+            pending,
         });
         if let Some(url) = url {
             load(&web_view, url);
         }
-        self.activate_tab(id);
-        web_view
+        if activate {
+            self.activate_tab(id);
+        } else {
+            self.refresh_tab_list();
+        }
+        (id, web_view)
     }
 
     fn close_tab_by_id(&self, id: TabId) {
@@ -2193,6 +2281,7 @@ impl AppDelegate {
             }
         }
         self.refresh_tab_list();
+        self.save_session();
 
         // 最後のタブを閉じたらウィンドウを閉じる（アプリも終了する）
         if self.ivars().tabs.borrow().is_empty()
@@ -2206,6 +2295,24 @@ impl AppDelegate {
         // 検索はタブごとなので、切り替えたら閉じる
         if let Some(find_bar) = self.ivars().find_bar.get() {
             find_bar.view.setHidden(true);
+        }
+        // 復元したまま読み込んでいないタブなら、ここで読み込む
+        let pending = self
+            .ivars()
+            .tabs
+            .borrow_mut()
+            .iter_mut()
+            .find(|t| t.id == id)
+            .and_then(|t| t.pending.take().map(|p| (t.web_view.clone(), p)));
+        if let Some((web_view, pending)) = pending {
+            match &pending.state {
+                Some(state) => unsafe { web_view.setInteractionState(Some(state)) },
+                None => {
+                    if let Ok(url) = Url::parse(&pending.url) {
+                        load(&web_view, &url);
+                    }
+                }
+            }
         }
         let mut active = None;
         for tab in self.ivars().tabs.borrow().iter() {
@@ -2223,6 +2330,7 @@ impl AppDelegate {
         self.refresh_tab_list();
         // タブを切り替えたら、入力中でもアドレスバーをそのタブの URL にする
         self.refresh_active_tab_info(true);
+        self.save_session();
     }
 
     fn activate_tab_at(&self, index: isize) {
@@ -2294,7 +2402,12 @@ impl AppDelegate {
             new_tab.setAlphaValue(text_alpha);
         }
         for (tab, row) in tabs.iter().zip(rows.iter()) {
-            let label = NSString::from_str(&tab_label(&tab.web_view));
+            let label = match &tab.pending {
+                Some(pending) if !pending.title.is_empty() => pending.title.clone(),
+                Some(pending) => pending.url.clone(),
+                None => tab_label(&tab.web_view),
+            };
+            let label = NSString::from_str(&label);
             let is_active = active == Some(tab.id);
             row.title.setStringValue(&label);
             row.background.setToolTip(Some(&label));
@@ -2449,6 +2562,19 @@ fn tab_label(web_view: &WKWebView) -> String {
         .and_then(|u| u.host())
         .map(|h| h.to_string())
         .unwrap_or_else(|| "新しいタブ".to_owned())
+}
+
+/// 起動時の引数で渡された URL。`-キー 値` の組（NSUserDefaults の設定の上書き）は飛ばす
+fn location_argument() -> Option<String> {
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        if arg.starts_with('-') {
+            args.next();
+            continue;
+        }
+        return Some(arg);
+    }
+    None
 }
 
 fn permission_decision(granted: bool) -> WKPermissionDecision {
