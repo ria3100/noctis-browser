@@ -321,11 +321,7 @@ impl WindowController {
                 let hidden = collapsed.contains(&space.id);
                 // ピン留め → フォルダ（見出しと中のタブ）→ そのほかの順に並べる
                 let folders = tab_groups::folders(Some(&space.id));
-                let in_space: Vec<(&Tab, &TabRow)> = tabs
-                    .iter()
-                    .zip(rows.iter())
-                    .filter(|(tab, _)| tab.space.as_deref() == Some(space.id.as_str()))
-                    .collect();
+                let in_space = split_ordered(&tabs, &rows, &space.id, ivars.split.get());
                 let row_view = |row: &TabRow| {
                     Retained::into_super(Retained::into_super(row.background.clone()))
                 };
@@ -777,4 +773,33 @@ fn remove_site_data(mtm: MainThreadMarker, id: &str) {
             }
         }
     }
+}
+
+/// サイドバーに並べる順。分割表示の右のタブ（`split` の 2 つ目）を、左のタブのすぐ後ろに移す。
+/// 右のタブの行は、左のタブと同じところ（ピン留め・フォルダ）に並ぶよう、左のタブと組にして返す
+fn split_ordered<'a>(
+    tabs: &'a [Tab],
+    rows: &'a [TabRow],
+    space: &str,
+    split: Option<(TabId, TabId)>,
+) -> Vec<(&'a Tab, &'a TabRow)> {
+    let mut entries: Vec<(&Tab, &TabRow)> = tabs
+        .iter()
+        .zip(rows.iter())
+        .filter(|(tab, _)| tab.space.as_deref() == Some(space))
+        .collect();
+    let Some((left, right)) = split else {
+        return entries;
+    };
+    let (Some(l), Some(r)) = (
+        entries.iter().position(|(t, _)| t.id == left),
+        entries.iter().position(|(t, _)| t.id == right),
+    ) else {
+        return entries;
+    };
+    let (_, right_row) = entries.remove(r);
+    let l = if r < l { l - 1 } else { l };
+    let left_tab = entries[l].0;
+    entries.insert(l + 1, (left_tab, right_row));
+    entries
 }

@@ -59,6 +59,13 @@ const TAB_ROW_CORNER_RADIUS: f64 = 8.0;
 /// タブの行の左端からファビコンまでの余白
 const TAB_ICON_LEADING: f64 = 10.0;
 
+/// 分割表示の右のタブの行の字下げ
+const SPLIT_INDENT: f64 = 14.0;
+
+/// 分割表示の 2 つのタブの行の後ろに敷く背景の濃さ（文字色に対する不透明度）と、行からはみ出す幅
+const SPLIT_GROUP_FILL_ALPHA: f64 = 0.05;
+const SPLIT_GROUP_OUTSET: f64 = 2.0;
+
 /// スリープしている（読み込んでいない）タブの題名の濃さ
 const SLEEPING_TITLE_ALPHA: f64 = 0.55;
 
@@ -416,7 +423,7 @@ impl WindowController {
         self.set_space_header_text_alpha(text_alpha);
         let tabs = self.ivars().tabs.borrow();
         let rows = self.ivars().tab_rows.borrow();
-        let partner = self.split_partner();
+        let split = self.ivars().split.get();
         for (tab, row) in tabs.iter().zip(rows.iter()) {
             let label = match &tab.pending {
                 Some(pending) if !pending.title.is_empty() => pending.title.clone(),
@@ -447,12 +454,8 @@ impl WindowController {
             row.title.setAlphaValue(title_alpha);
             row.close.setAlphaValue(text_alpha);
             // フォルダに入れたタブは字下げする（細い表示では字下げしない）
-            let indented = tab.folder.is_some() && !tab.pinned && !compact;
-            row.indent.setConstant(if indented {
-                TAB_ICON_LEADING + super::tab_groups::FOLDER_INDENT
-            } else {
-                TAB_ICON_LEADING
-            });
+            row.indent
+                .setConstant(row_indent(&tabs, tab, split, compact));
             // 音が鳴っているか、ミュートしたタブだけにスピーカーを出す
             let muted = is_muted(&tab.web_view);
             let playing = tab.pending.is_none() && is_playing_audio(&tab.web_view);
@@ -485,16 +488,75 @@ impl WindowController {
             // 右クリックで、並べて表示などを選べる
             // SAFETY: 行のビューが右クリックで出すメニューを入れるだけ（行が持つ）
             unsafe { row.background.setMenu(Some(&self.tab_context_menu(tab.id))) };
-            // 並べて表示しているもう一方のタブは、薄く塗る
-            let is_partner = partner == Some(tab.id);
+            // 表示中のタブを塗る（分割表示のもう一方は、組の背景だけになる）
             let fill = if is_active {
                 NSColor::labelColor().colorWithAlphaComponent(ADDRESS_BAR_FILL_ALPHA)
-            } else if is_partner {
-                NSColor::labelColor().colorWithAlphaComponent(ADDRESS_BAR_FILL_ALPHA / 2.0)
             } else {
                 NSColor::clearColor()
             };
             row.background.setFillColor(&fill);
+        }
+        drop(rows);
+        drop(tabs);
+        self.layout_split_group(tab_list);
+    }
+
+    /// 分割表示の 2 つのタブの行の後ろに、共通の背景を敷く（組がなければ隠す）
+    fn layout_split_group(&self, tab_list: &NSStackView) {
+        let ivars = self.ivars();
+        let rows = ivars.tab_rows.borrow();
+        let tabs = ivars.tabs.borrow();
+        let row_of = |id: super::TabId| {
+            tabs.iter()
+                .position(|t| t.id == id)
+                .and_then(|i| rows.get(i))
+                .filter(|r| !r.background.isHidden())
+                .map(|r| r.background.clone())
+        };
+        let pair = ivars
+            .split
+            .get()
+            .and_then(|(left, right)| Some((row_of(left)?, row_of(right)?)));
+        let mut group = ivars.split_group.borrow_mut();
+        if group.is_none() {
+            let mtm = self.mtm();
+            let view = NSBox::new(mtm);
+            view.setBoxType(NSBoxType::Custom);
+            view.setBorderWidth(0.0);
+            view.setCornerRadius(TAB_ROW_CORNER_RADIUS + SPLIT_GROUP_OUTSET);
+            view.setTranslatesAutoresizingMaskIntoConstraints(false);
+            // タブの行より奥に置く
+            tab_list.addSubview_positioned_relativeTo(
+                &view,
+                objc2_app_kit::NSWindowOrderingMode::Below,
+                None,
+            );
+            *group = Some((view, Vec::new()));
+        }
+        let Some((view, constraints)) = group.as_mut() else {
+            return;
+        };
+        for constraint in constraints.drain(..) {
+            constraint.setActive(false);
+        }
+        let Some((left, right)) = pair else {
+            view.setHidden(true);
+            return;
+        };
+        view.setFillColor(&NSColor::labelColor().colorWithAlphaComponent(SPLIT_GROUP_FILL_ALPHA));
+        view.setHidden(false);
+        *constraints = vec![
+            view.topAnchor()
+                .constraintEqualToAnchor_constant(&left.topAnchor(), -SPLIT_GROUP_OUTSET),
+            view.bottomAnchor()
+                .constraintEqualToAnchor_constant(&right.bottomAnchor(), SPLIT_GROUP_OUTSET),
+            view.leadingAnchor()
+                .constraintEqualToAnchor_constant(&left.leadingAnchor(), -SPLIT_GROUP_OUTSET),
+            view.trailingAnchor()
+                .constraintEqualToAnchor_constant(&left.trailingAnchor(), SPLIT_GROUP_OUTSET),
+        ];
+        for constraint in constraints.iter() {
+            constraint.setActive(true);
         }
     }
 
@@ -598,4 +660,28 @@ impl WindowController {
             &NSString::from_str(crate::window::settings::DEFAULTS_SIDEBAR_WIDTH),
         );
     }
+}
+
+/// タブの行のファビコンの左の余白。フォルダに入れたタブは字下げし、分割表示の右のタブは
+/// 左のタブ（の置き場所）に合わせたうえで、さらに字下げする（細い表示では字下げしない）
+fn row_indent(
+    tabs: &[super::Tab],
+    tab: &super::Tab,
+    split: Option<(super::TabId, super::TabId)>,
+    compact: bool,
+) -> f64 {
+    if compact {
+        return TAB_ICON_LEADING;
+    }
+    let split_right = split.is_some_and(|(_, right)| right == tab.id);
+    let lead = split
+        .filter(|_| split_right)
+        .and_then(|(left, _)| tabs.iter().find(|t| t.id == left))
+        .unwrap_or(tab);
+    let folder = if lead.folder.is_some() && !lead.pinned {
+        super::tab_groups::FOLDER_INDENT
+    } else {
+        0.0
+    };
+    TAB_ICON_LEADING + folder + if split_right { SPLIT_INDENT } else { 0.0 }
 }

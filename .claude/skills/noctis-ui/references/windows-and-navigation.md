@@ -78,8 +78,10 @@
   フォルダの見出しは `FOLDER_HEADER_HEIGHT`（28pt。フォルダのアイコン・名前・矢印）で、中のタブは
   `FOLDER_INDENT`（14pt）字下げする（コンパクトでは字下げしない）。フォルダの一覧は NSUserDefaults の `TabFolders.<スペース>`。
 - スリープ（`window/tab_sleep.rs`）: 読み込んでいないタブ（`pending`）の題名は `SLEEPING_TITLE_ALPHA` で薄くする。
-- タブの行の右クリック（`tab_context_menu`、`window/split.rs`）: 並べて表示、ピン留め、フォルダ、スリープ、閉じる。
-- 左右に並べて表示（`window/split.rs`）: 板を `SPLIT_GAP`（8pt）で分け、それぞれの Web ビューの角を丸める。
+- タブの行の右クリック（`tab_context_menu`、`window/split.rs`）: 分割表示、ピン留め、フォルダ、スリープ、閉じる。
+- 分割表示（`window/split.rs`）: 始めると表示中のタブの右に新しいタブを開いて組にする（新しいタブのページは右の側だけに重ねる）。
+  サイドバーでは右のタブを左のタブのすぐ下に `SPLIT_INDENT` だけ字下げして並べ（`spaces.rs` の `split_ordered`）、
+  2 行の後ろに共通の背景（`layout_split_group`）を敷く。板を `SPLIT_GAP`（8pt）で分け、それぞれの Web ビューの角を丸める。
   表示中のほうは、板の後ろに置いたアクセントカラーの縁取り（`RIM_WIDTH` 2pt）で示す。
   境目は板の上に置いた `SplitDivider`（つかめる幅 `DIVIDER_GRAB_WIDTH`、カーソルは左右の矢印）で、ドラッグで左の割合を変える。
   片側は `MIN_PANE_WIDTH`（200pt）以上、中央から `SNAP_DISTANCE`（20pt）以内なら 50:50 に吸い付く。

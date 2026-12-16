@@ -610,9 +610,20 @@ impl TileButton {
 }
 
 impl WindowController {
-    /// 新しいタブのページから開く（表示中のタブで読み込み、ページを入力の対象にする）
+    /// 新しいタブのページから開く（ページを出しているタブで読み込み、そのページを入力の対象にする）
     pub(crate) fn open_from_new_tab_page(&self, url: &url::Url) {
-        if let Some(web_view) = self.active_web_view() {
+        let shown = self.ivars().new_tab_page_tab.get();
+        let web_view = shown
+            .and_then(|id| {
+                self.ivars()
+                    .tabs
+                    .borrow()
+                    .iter()
+                    .find(|t| t.id == id)
+                    .map(|t| t.web_view.clone())
+            })
+            .or_else(|| self.active_web_view());
+        if let Some(web_view) = web_view {
             crate::webkit::load(&web_view, url);
             if let Some(window) = self.ivars().window.get() {
                 window.makeFirstResponder(Some(&web_view));
@@ -620,14 +631,14 @@ impl WindowController {
         }
     }
 
-    /// 表示中のタブが何も読み込んでいなければ、新しいタブのページを重ねる
+    /// 表示中のタブ（分割表示ならもう一方のタブも）が何も読み込んでいなければ、新しいタブのページを重ねる
     pub(crate) fn refresh_new_tab_page(&self) {
         let ivars = self.ivars();
+        let candidates = [ivars.active_tab.get(), self.split_partner()];
         let blank = {
-            let active = ivars.active_tab.get();
             let tabs = ivars.tabs.borrow();
-            tabs.iter().find(|t| Some(t.id) == active).map(|tab| {
-                let space = tab.space.clone();
+            candidates.into_iter().flatten().find_map(|id| {
+                let tab = tabs.iter().find(|t| t.id == id)?;
                 let empty = tab.pending.is_none()
                     && !tab.web_view.is_loading()
                     && tab
@@ -635,15 +646,22 @@ impl WindowController {
                         .url()
                         .and_then(|u| u.absoluteString())
                         .is_none_or(|u| u.to_string() == "about:blank");
-                (empty, space)
+                empty.then(|| (id, tab.space.clone()))
             })
         };
-        let Some((true, space)) = blank else {
+        let previous = ivars
+            .new_tab_page_tab
+            .replace(blank.as_ref().map(|(id, _)| *id));
+        let Some((id, space)) = blank else {
             if let Some(page) = ivars.new_tab_page.get() {
                 page.view().setHidden(true);
             }
             return;
         };
+        // 分割表示で出す側が変わったら、置き直す
+        if previous != Some(id) && ivars.new_tab_page.get().is_some() {
+            self.layout_content();
+        }
         let page = self.new_tab_page();
         page.show_space(space.as_deref());
         page.view().setHidden(false);
@@ -692,9 +710,23 @@ impl WindowController {
         }
     }
 
-    /// 新しいタブのページを置く（`frame` はツールバーの下のページの領域）
+    /// 新しいタブのページを置く（`frame` はツールバーの下のページの領域。分割表示ならそのタブの側だけ）
     pub(crate) fn layout_new_tab_page(&self, frame: NSRect) {
         if let Some(page) = self.ivars().new_tab_page.get() {
+            let pane = self
+                .ivars()
+                .new_tab_page_tab
+                .get()
+                .and_then(|id| self.split_frame(id, frame.size));
+            let frame = pane.map_or(frame, |pane| {
+                NSRect::new(
+                    NSPoint::new(
+                        frame.origin.x + pane.origin.x,
+                        frame.origin.y + pane.origin.y,
+                    ),
+                    pane.size,
+                )
+            });
             page.view().setFrame(frame);
             page.layout();
         }

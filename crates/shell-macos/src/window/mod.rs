@@ -198,6 +198,12 @@ pub(crate) enum WindowKind {
     Private,
 }
 
+/// サイドバーの分割表示の組の背景と、その位置の制約
+type SplitGroup = (
+    Retained<NSBox>,
+    Vec<Retained<objc2_app_kit::NSLayoutConstraint>>,
+);
+
 #[derive(Default)]
 pub(crate) struct Ivars {
     kind: WindowKind,
@@ -257,6 +263,10 @@ pub(crate) struct Ivars {
     split: Cell<Option<(TabId, TabId)>>,
     /// 並べているとき、表示中のほうを示す縁取り
     split_rim: OnceCell<Retained<NSBox>>,
+    /// サイドバーで、分割表示している 2 つのタブの行の後ろに敷く背景と、その位置の制約
+    split_group: RefCell<Option<SplitGroup>>,
+    /// 新しいタブのページを出しているタブ（分割表示では、表示中でない側のこともある）
+    new_tab_page_tab: Cell<Option<TabId>>,
     /// 並べたタブの境目（ドラッグで幅を変える）
     split_divider: OnceCell<Retained<NSView>>,
     /// 並べたタブの、左の幅の割合（0〜1）
@@ -1663,7 +1673,7 @@ define_class!(
                 self.active_web_view().is_some()
                     && self.active_translation() == translation::Translation::Original
             } else if is_split {
-                self.ivars().tabs.borrow().len() >= 2
+                self.active_web_view().is_some()
             } else if is_space {
                 !self.is_private()
             } else {

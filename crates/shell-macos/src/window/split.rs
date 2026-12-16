@@ -2,7 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! タブを左右に並べて表示する（スプリットビュー）。
+//! タブを左右に分割して表示する（分割表示）。
+//! 「分割表示」を始めると、表示中のタブ（左）の右に新しいタブを開いて組にする。サイドバーでは、
+//! 右のタブを左のタブのすぐ下に字下げして並べ、2 行の後ろに共通の背景を敷いて 1 つの組に見せる。
 //!
 //! 2 つのタブを 1 組にして、どちらかを表示しているあいだは板を左右に分けて両方を出す。
 //! クリックしたほうが表示中のタブ（アドレスバーやメニューの対象）になり、縁取りで示す。
@@ -190,26 +192,35 @@ impl WindowController {
         }
     }
 
-    /// 「表示」>「タブを並べて表示」。並べていれば戻し、並べていなければ次のタブ（なければ前のタブ）と並べる
+    /// 「表示」>「分割表示」。分割していればやめ、していなければ表示中のタブの右に新しいタブを開いて組にする
+    /// （新しいタブのページの入力欄を入力の対象にする）
     pub(crate) fn toggle_split_view(&self) {
         if self.split_partner().is_some() {
             self.unsplit();
             return;
         }
-        let next = {
-            let tabs = self.ivars().tabs.borrow();
-            let active = self.ivars().active_tab.get();
-            tabs.iter()
-                .position(|t| Some(t.id) == active)
-                .and_then(|index| {
-                    tabs.get(index + 1)
-                        .or_else(|| index.checked_sub(1).and_then(|i| tabs.get(i)))
-                        .map(|t| t.id)
-                })
+        let Some(left) = self.ivars().active_tab.get() else {
+            return;
         };
-        if let Some(next) = next {
-            self.split_with(next);
-        }
+        let space = self
+            .ivars()
+            .tabs
+            .borrow()
+            .iter()
+            .find(|t| t.id == left)
+            .and_then(|t| t.space.clone());
+        let configuration = self.configuration_for(space.as_deref());
+        let web_view = self.insert_tab_after_active(
+            space,
+            &configuration,
+            super::tabs::Activation::Background,
+        );
+        let Some(right) = self.tab_of(&web_view) else {
+            return;
+        };
+        self.ivars().split.set(Some((left, right)));
+        self.activate_tab(right);
+        self.select_address_bar();
     }
 
     /// 並べたタブの片方をクリックしたら、そちらを表示中のタブにする
@@ -321,7 +332,7 @@ impl WindowController {
                 divider.setAccessibilityElement(true);
                 // SAFETY: AppKit が定義する定数を読むだけ
                 divider.setAccessibilityRole(Some(unsafe { NSAccessibilitySplitterRole }));
-                divider.setAccessibilityLabel(Some(&NSString::from_str("並べたタブの幅")));
+                divider.setAccessibilityLabel(Some(&NSString::from_str("分割表示の幅")));
                 let divider: Retained<NSView> = Retained::into_super(divider);
                 root.addSubview_positioned_relativeTo(
                     &divider,
@@ -416,16 +427,19 @@ impl WindowController {
         let menu = NSMenu::new(mtm);
         let active = self.ivars().active_tab.get();
         if self.split_partner_of(id).is_some() {
-            let item = menu_item(
-                mtm,
-                "並べて表示をやめる",
-                Some(objc2::sel!(unsplitTabs:)),
-                "",
-            );
+            let item = menu_item(mtm, "分割表示をやめる", Some(objc2::sel!(unsplitTabs:)), "");
             crate::cocoa::TargetAction::set_target_action(&*item, self, objc2::sel!(unsplitTabs:));
             menu.addItem(&item);
-        } else if active.is_some() && active != Some(id) {
-            let item = menu_item(mtm, "表示中のタブと並べて表示", None, "");
+        } else if active == Some(id) {
+            let item = menu_item(mtm, "分割表示", None, "");
+            crate::cocoa::TargetAction::set_target_action(
+                &*item,
+                self,
+                objc2::sel!(toggleSplitView:),
+            );
+            menu.addItem(&item);
+        } else if active.is_some() {
+            let item = menu_item(mtm, "表示中のタブと分割表示", None, "");
             crate::cocoa::TargetAction::set_target_action(&*item, self, objc2::sel!(splitWithTab:));
             item.setTag(id.tag());
             menu.addItem(&item);
