@@ -26,6 +26,10 @@ use crate::cocoa::{
     NavigationActionExt, NavigationResponseExt, WebViewExt, keep_when_closed, select_all_text,
 };
 use objc2_app_kit::NSGlassEffectView;
+use objc2_app_kit::NSVisualEffectBlendingMode;
+use objc2_app_kit::NSVisualEffectMaterial;
+use objc2_app_kit::NSVisualEffectState;
+use objc2_app_kit::NSVisualEffectView;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::ffi::c_void;
 
@@ -156,6 +160,7 @@ pub(crate) struct Ivars {
     toolbar: OnceCell<Retained<NSToolbar>>,
     /// ツールバーの背面に敷く、ウィンドウの後ろ（デスクトップ）を透かすぼかし
     /// 垂直タブのサイドバー（ツールバーの下、ウィンドウの左端）
+    toolbar_backdrop: OnceCell<Retained<NSVisualEffectView>>,
     sidebar: OnceCell<Retained<NSGlassEffectView>>,
     /// サイドバーの中身の上端の制約（ツールバーの高さに合わせて、layout_content で値を変える）
     sidebar_top: OnceCell<Retained<NSLayoutConstraint>>,
@@ -1213,6 +1218,19 @@ impl WindowController {
         );
         root.addSubview(&container);
 
+        // ツールバーの背面のぼかし（ページより手前。高さは layout_content で合わせる）。
+        // ウィンドウの後ろ（デスクトップや他のウィンドウ）をぼかして透かす
+        let backdrop = NSVisualEffectView::new(mtm);
+        // マテリアルは Zen ブラウザと同程度に透ける Popover（Titlebar は色が沈みすぎる）
+        backdrop.setMaterial(NSVisualEffectMaterial::Popover);
+        backdrop.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
+        backdrop.setState(NSVisualEffectState::FollowsWindowActiveState);
+        backdrop.setAutoresizingMask(
+            NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewMinYMargin,
+        );
+        root.addSubview(&backdrop);
+        let _ = ivars.toolbar_backdrop.set(backdrop);
+
         let (sidebar, tab_list) = self.make_sidebar();
         root.addSubview(&sidebar);
         let _ = ivars.sidebar.set(sidebar);
@@ -1298,7 +1316,7 @@ impl WindowController {
         // （タイトルはウィンドウメニューや Mission Control で使われる）
         window.setTitleVisibility(NSWindowTitleVisibility::Hidden);
         window.setToolbarStyle(NSWindowToolbarStyle::UnifiedCompact);
-        // 標準のタイトルバー背景は消し、ページをツールバーの下まで見せる（ボタンは Liquid Glass で浮かぶ）
+        // 標準のタイトルバー背景は消し、デスクトップを透かすぼかし（toolbar_backdrop）を自前で敷く
         window.setTitlebarAppearsTransparent(true);
         // 2 枚目からは手前のウィンドウから少しずらして重ねる
         match front_controller().and_then(|c| c.ivars().window.get().cloned()) {

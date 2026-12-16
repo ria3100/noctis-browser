@@ -56,6 +56,12 @@ impl WindowController {
         let bounds = root.bounds();
         // ツールバーに隠れる上端の高さ
         let top = (bounds.size.height - window.contentLayoutRect().size.height).max(0.0);
+        if let Some(backdrop) = ivars.toolbar_backdrop.get() {
+            backdrop.setFrame(NSRect::new(
+                NSPoint::new(0.0, bounds.size.height - top),
+                NSSize::new(bounds.size.width, top),
+            ));
+        }
         let hidden = ivars.sidebar_hidden.get();
         let full_width = if ivars.sidebar_compact.get() {
             SIDEBAR_COMPACT_WIDTH
