@@ -82,7 +82,8 @@ impl WindowController {
             item.setImage(symbol_image(symbol, label).as_deref());
             item.setLabel(&NSString::from_str(label));
             item.setToolTip(Some(&NSString::from_str(label)));
-            item.setBordered(true);
+            // macOS 26 では枠付きにすると Liquid Glass の台が付くので、アイコンだけを出す
+            item.setBordered(false);
             item.set_target_action(self, action);
         };
         match identifier.to_string().as_str() {
@@ -205,6 +206,8 @@ impl WindowController {
             NSMenuToolbarItem::initWithItemIdentifier(NSMenuToolbarItem::alloc(mtm), identifier);
         item.setMenu(&menu);
         item.setShowsIndicator(false);
+        // 左のボタンと同じく、Liquid Glass の台を付けない（アイコンだけを出す）
+        item.setBordered(false);
         item.setImage(symbol_image("ellipsis", "その他").as_deref());
         item.setLabel(&NSString::from_str("その他"));
         item.setToolTip(Some(&NSString::from_str("その他")));
