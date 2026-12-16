@@ -363,6 +363,7 @@ impl WindowController {
             pinned,
             folder,
             last_active: std::time::Instant::now(),
+            has_password_field: false,
         });
         self.sort_tabs_by_space();
         if let Some(url) = url {
@@ -636,6 +637,7 @@ impl WindowController {
         self.refresh_responsive_bar();
         self.refresh_blocker_button();
         self.refresh_translate_button();
+        self.refresh_password_button();
         let Some(web_view) = self.active_web_view() else {
             return;
         };

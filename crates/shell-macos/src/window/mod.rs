@@ -15,6 +15,7 @@ mod layout;
 mod new_tab_page;
 mod page_web_view;
 mod palette;
+mod passwords;
 mod peek;
 mod registry;
 mod responsive;
@@ -189,6 +190,8 @@ pub(crate) struct Tab {
     folder: Option<String>,
     /// 最後に表示していた時刻（使っていないタブをスリープするときに見る）
     last_active: std::time::Instant,
+    /// 読み込んだページにパスワードの欄があったか（アドレスバーに鍵のボタンを出す）
+    has_password_field: bool,
 }
 
 /// ウィンドウの種類
@@ -259,6 +262,8 @@ pub(crate) struct Ivars {
     /// アドレスバーの中の、広告ブロックと翻訳のボタン
     blocker_button: OnceCell<Retained<NSButton>>,
     translate_button: OnceCell<Retained<NSButton>>,
+    /// アドレスバーの鍵のボタン（パスワードアプリを開く）
+    password_button: OnceCell<Retained<NSButton>>,
     /// ツールバーのチャットのボタン
     chat_button: OnceCell<Retained<toolbar_button::ToolbarButton>>,
     /// 左右に並べている 2 つのタブ（左・右）
@@ -713,12 +718,14 @@ define_class!(
             if let Some(tab) = self.tab_of(web_view) {
                 self.set_translation(tab, translation::Translation::Original);
                 crate::agent::translate::forget_page(tab.raw());
+                self.set_has_password_field(tab, false);
             }
         }
 
         #[unsafe(method(webView:didFinishNavigation:))]
         fn did_finish_navigation(&self, web_view: &WKWebView, navigation: Option<&WKNavigation>) {
             self.fetch_favicon(web_view);
+            self.check_password_field(web_view);
             // エラーページは履歴に残さない
             let is_error_page = navigation.is_some_and(|navigation| {
                 let mut pages = self.ivars().error_pages.borrow_mut();
@@ -1202,6 +1209,12 @@ define_class!(
         }
 
         /// サイドバーの行の閉じるボタンが押された（tag がタブの ID）
+        /// 「編集」>「パスワードアプリを開く」、アドレスバーの鍵のボタン
+        #[unsafe(method(openPasswordsApp:))]
+        fn open_passwords_app_action(&self, _sender: Option<&AnyObject>) {
+            passwords::open_passwords_app();
+        }
+
         #[unsafe(method(closeTabRow:))]
         fn close_tab_row(&self, sender: &NSButton) {
             if let Some(id) = TabId::from_tag(sender.tag()) {

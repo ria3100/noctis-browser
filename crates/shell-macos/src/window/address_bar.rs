@@ -128,6 +128,9 @@ pub(crate) const BOOKMARK_BUTTON_INSET: f64 = 6.0;
 /// アドレスバーの右端に並べるボタン（翻訳・広告ブロック・星）の間隔
 const TRAILING_BUTTON_SPACING: f64 = 6.0;
 
+/// パスワードアプリを開くボタンのアイコン（パスワードの欄があるページでだけ出す）
+const PASSWORD_SYMBOL: &str = "key";
+
 /// 翻訳のボタンのアイコン（訳してあるときは、アクセントカラーで塗る）
 const TRANSLATE_SYMBOL: &str = "translate";
 
@@ -165,8 +168,16 @@ impl WindowController {
     }
 
     /// アドレスバーの右端に並べるボタン（翻訳・広告ブロック・星）と、それを並べた NSStackView
-    fn make_trailing_buttons(&self) -> (Retained<NSStackView>, [Retained<NSButton>; 3]) {
+    fn make_trailing_buttons(&self) -> (Retained<NSStackView>, [Retained<NSButton>; 4]) {
         let mtm = self.mtm();
+        let password_button = secondary_symbol_button(
+            mtm,
+            PASSWORD_SYMBOL,
+            "パスワードアプリを開く",
+            self,
+            sel!(openPasswordsApp:),
+        );
+        password_button.setToolTip(Some(&NSString::from_str("パスワードアプリを開く")));
         let translate_button =
             secondary_symbol_button(mtm, TRANSLATE_SYMBOL, "翻訳", self, sel!(translatePage:));
         let blocker_button = secondary_symbol_button(
@@ -185,6 +196,7 @@ impl WindowController {
         );
         let trailing = NSStackView::stackViewWithViews(
             &NSArray::from_slice(&[
+                password_button.as_super().as_super(),
                 translate_button.as_super().as_super(),
                 blocker_button.as_super().as_super(),
                 bookmark_button.as_super().as_super(),
@@ -193,12 +205,22 @@ impl WindowController {
         );
         trailing.setSpacing(TRAILING_BUTTON_SPACING);
         trailing.setTranslatesAutoresizingMaskIntoConstraints(false);
-        for button in [&translate_button, &blocker_button, &bookmark_button] {
+        for button in [
+            &password_button,
+            &translate_button,
+            &blocker_button,
+            &bookmark_button,
+        ] {
             button.setHidden(true);
         }
         (
             trailing,
-            [translate_button, blocker_button, bookmark_button],
+            [
+                password_button,
+                translate_button,
+                blocker_button,
+                bookmark_button,
+            ],
         )
     }
 
@@ -241,9 +263,16 @@ impl WindowController {
             .centerYAnchor()
             .constraintEqualToAnchor(&content.centerYAnchor())
             .setActive(true);
-        // 右端に翻訳・広告ブロック・星（ブックマーク）を並べる（隠したボタンは詰める）
-        let (trailing, [translate_button, blocker_button, bookmark_button]) =
-            self.make_trailing_buttons();
+        // 右端に鍵（パスワード）・翻訳・広告ブロック・星（ブックマーク）を並べる（隠したボタンは詰める）
+        let (
+            trailing,
+            [
+                password_button,
+                translate_button,
+                blocker_button,
+                bookmark_button,
+            ],
+        ) = self.make_trailing_buttons();
         content.addSubview(&trailing);
         trailing
             .trailingAnchor()
@@ -279,6 +308,7 @@ impl WindowController {
         let _ = ivars.address_box.set(address_box);
         let _ = ivars.bookmark_button.set(bookmark_button);
         let _ = ivars.translate_button.set(translate_button);
+        let _ = ivars.password_button.set(password_button);
         let _ = ivars.blocker_button.set(blocker_button);
         let _ = ivars
             .security_button

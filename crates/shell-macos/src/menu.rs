@@ -188,6 +188,13 @@ fn edit_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
             item(mtm, "ペースト", Some(sel!(paste:)), "v"),
             item(mtm, "すべてを選択", Some(sel!(selectAll:)), "a"),
             NSMenuItem::separatorItem(mtm),
+            item(
+                mtm,
+                "パスワードアプリを開く",
+                Some(sel!(openPasswordsApp:)),
+                "",
+            ),
+            NSMenuItem::separatorItem(mtm),
             item(mtm, "検索…", Some(sel!(showFindBar:)), "f"),
             item(mtm, "次を検索", Some(sel!(findNext:)), "g"),
             with_modifiers(
