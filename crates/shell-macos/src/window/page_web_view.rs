@@ -51,6 +51,7 @@ define_class!(
             // SAFETY: WKWebView の同名のメソッドを、受け取った引数のまま呼ぶ
             let _: () = unsafe { msg_send![super(self), willOpenMenu: menu, withEvent: event] };
             if let Some(controller) = self.window().and_then(|w| controller_for_window(&w)) {
+                controller.add_peek_menu_item(menu);
                 controller.add_ai_menu_items(menu);
             }
         }
@@ -91,6 +92,10 @@ impl WindowController {
         if selected {
             entries.insert(
                 0,
+                ("選択した部分をその場で解説", sel!(explainSelectionInline:)),
+            );
+            entries.insert(
+                1,
                 (
                     "選択した部分を AI に説明してもらう",
                     sel!(explainSelection:),

@@ -10,10 +10,12 @@ mod chat_column;
 mod context_menu;
 mod favicon;
 mod find;
+mod inline_explain;
 mod layout;
 mod new_tab_page;
 mod page_web_view;
 mod palette;
+mod peek;
 mod registry;
 mod responsive;
 mod settings;
@@ -257,6 +259,12 @@ pub(crate) struct Ivars {
     split_ratio: Cell<f64>,
     /// 並べたタブの境目の操作の状態
     split_drag: Cell<split::SplitDrag>,
+    /// リンクのプレビュー（開いていなければ None）
+    peek: RefCell<Option<peek::Peek>>,
+    /// カーソルの下のリンク（右クリックの「リンクをプレビュー」で使う）
+    hovered_link: RefCell<Option<String>>,
+    /// 選んだ文字のそばに出している解説（ポップオーバーと、選んだ文章）
+    inline_explanation: RefCell<Option<(Retained<objc2_app_kit::NSPopover>, String)>>,
     /// サイドバーのフォルダの見出し
     folder_headers: RefCell<Vec<tab_groups::FolderHeader>>,
     /// チャットのカラムの左端の、幅を変えるためにつかむ部分
@@ -574,6 +582,14 @@ define_class!(
             if is_proceed {
                 decision_handler.call((WKNavigationActionPolicy::Cancel,));
                 security::proceed(web_view, navigation_action);
+                return;
+            }
+            // ⇧ クリックしたリンクは、プレビューで開く
+            if crate::webkit::is_peek_click(navigation_action)
+                && let Some(url) = navigation_action.request_url()
+            {
+                decision_handler.call((WKNavigationActionPolicy::Cancel,));
+                self.show_peek(&url);
                 return;
             }
             // ⌘ クリック・中クリックしたリンクは新しいタブで開く（⇧ も押していれば前面に出す）
@@ -909,7 +925,7 @@ define_class!(
             {
                 return;
             }
-            let url = element
+            let link = element
                 .filter(|element| responds_to(*element, sel!(absoluteLinkURL)))
                 .and_then(|element| {
                     // SAFETY: 確かめた非公開の getter（_WKHitTestResult の absoluteLinkURL）。
@@ -918,7 +934,9 @@ define_class!(
                         unsafe { msg_send![element, absoluteLinkURL] };
                     value?.downcast::<NSURL>().ok()
                 })
-                .and_then(|url| url.absoluteString())
+                .and_then(|url| url.absoluteString());
+            self.ivars().hovered_link.replace(link.as_ref().map(ToString::to_string));
+            let url = link
                 .map(|url| {
                     // %E3%81%82 のような部分は読める文字に戻して出す
                     url.stringByRemovingPercentEncoding()
@@ -1171,6 +1189,36 @@ define_class!(
             if let Some(id) = TabId::from_tag(sender.tag()) {
                 self.close_tab_by_id(id);
             }
+        }
+
+        /// 右クリックの「選択した部分をその場で解説」
+        #[unsafe(method(explainSelectionInline:))]
+        fn explain_selection_inline_action(&self, _sender: Option<&AnyObject>) {
+            self.explain_selection_inline();
+        }
+
+        /// その場の解説の「チャットで続ける」
+        #[unsafe(method(continueInlineExplanation:))]
+        fn continue_inline_explanation_action(&self, _sender: Option<&AnyObject>) {
+            self.continue_inline_explanation();
+        }
+
+        /// プレビューの「タブで開く」
+        #[unsafe(method(openPeekInTab:))]
+        fn open_peek_in_tab_action(&self, _sender: Option<&AnyObject>) {
+            self.open_peek_in_tab();
+        }
+
+        /// プレビューを閉じる（Esc）
+        #[unsafe(method(closePeek:))]
+        fn close_peek_action(&self, _sender: Option<&AnyObject>) {
+            self.close_peek();
+        }
+
+        /// 右クリックの「リンクをプレビュー」
+        #[unsafe(method(peekHoveredLink:))]
+        fn peek_hovered_link_action(&self, _sender: Option<&AnyObject>) {
+            self.peek_hovered_link();
         }
 
         /// タブの右クリックの「タブを閉じる」
@@ -1515,6 +1563,12 @@ define_class!(
             crate::content_blocker::set_enabled(sender.state() == objc2_app_kit::NSControlStateValueOn);
         }
 
+        /// 「表示」>「原文と訳文を並べて翻訳」
+        #[unsafe(method(translatePageBilingual:))]
+        fn translate_page_bilingual(&self, _sender: Option<&AnyObject>) {
+            self.toggle_bilingual_translation();
+        }
+
         /// 「表示」>「ページを翻訳」（訳してあれば原文に戻す）
         #[unsafe(method(translatePage:))]
         fn translate_page_action(&self, _sender: Option<&AnyObject>) {
@@ -1532,10 +1586,12 @@ define_class!(
                 .iter()
                 .any(|a| action == Some(*a));
             // AI に頼む項目は、通常のウィンドウで表示中のタブがあるときだけ
-            let is_ai_page = [sel!(summarizePage:), sel!(askAboutPage:), sel!(explainSelection:)]
+            let is_ai_page = [sel!(summarizePage:), sel!(askAboutPage:), sel!(explainSelection:), sel!(explainSelectionInline:)]
                 .iter()
                 .any(|a| action == Some(*a));
             let is_translate = action == Some(sel!(translatePage:));
+            // 並べる翻訳は、訳していないときだけ（原文に戻すのは「原文を表示」で行う）
+            let is_bilingual = action == Some(sel!(translatePageBilingual:));
             let is_site_blocking = action == Some(sel!(toggleSiteContentBlocking:));
             if is_site_blocking {
                 let off = self.active_host().is_some_and(|h| {
@@ -1587,6 +1643,9 @@ define_class!(
                 !self.is_private() && self.active_web_view().is_some()
             } else if is_site_blocking {
                 crate::content_blocker::enabled() && self.active_host().is_some()
+            } else if is_bilingual {
+                self.active_web_view().is_some()
+                    && self.active_translation() == translation::Translation::Original
             } else if is_split {
                 self.ivars().tabs.borrow().len() >= 2
             } else if is_space {

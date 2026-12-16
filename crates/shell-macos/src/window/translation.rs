@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! ページの翻訳。ページの文字を集め、macOS の翻訳（端末の中で訳す）で訳して置き換える。
+//! 「原文と訳文を並べて翻訳」では、段落ごとに訳文を原文のすぐ下に足す（原文は残す）。
 //!
 //! スクリプトは専用の WKContentWorld で動かし、ページのスクリプトから見えないようにする
 //! （DOM は共有するので、文字の置き換えはページに反映される）。
@@ -75,8 +76,71 @@ const COLLECT_SCRIPT: &str = r#"(() => {
   return texts;
 })()"#;
 
-/// 原文に戻すスクリプト
-const RESTORE_SCRIPT: &str = "globalThis.noctisTranslation?.restore()";
+/// 原文と訳文を並べるときに、訳す段落を集めて返すスクリプト。apply で段落の下に訳文を足し、restore で消す
+const BILINGUAL_COLLECT_SCRIPT: &str = r#"(() => {
+  const state = globalThis.noctisBilingual ??= {
+    blocks: [],
+    apply(start, texts) {
+      texts.forEach((text, i) => {
+        const block = this.blocks[start + i];
+        if (!block || !block.isConnected) return;
+        const line = document.createElement('noctis-translation');
+        line.setAttribute('translate', 'no');
+        line.style.cssText = 'display:block;margin-top:0.3em;opacity:0.72;font-size:0.95em;';
+        line.textContent = text;
+        block.appendChild(line);
+      });
+    },
+    restore() {
+      document.querySelectorAll('noctis-translation').forEach((line) => line.remove());
+      this.blocks = [];
+    },
+  };
+  state.restore();
+  // 段落にあたる要素のうち、中に別の段落を含まないもの
+  const selector = 'p, li, h1, h2, h3, h4, h5, h6, blockquote, dt, dd, td, th, figcaption, summary, caption';
+  const skip = 'script, style, noscript, template, textarea, code, pre, svg, math, '
+    + '[translate="no"], .notranslate, [contenteditable]:not([contenteditable="false"])';
+  const texts = [];
+  for (const block of (document.body ?? document.documentElement).querySelectorAll(selector)) {
+    if (block.closest(skip) || block.querySelector(selector)) continue;
+    const text = block.innerText.trim().replace(/\s+/g, ' ');
+    if (!/\p{L}/u.test(text)) continue;
+    state.blocks.push(block);
+    texts.push(text);
+  }
+  return texts;
+})()"#;
+
+/// 原文に戻すスクリプト（置き換えた文字を戻し、並べた訳文を消す）
+const RESTORE_SCRIPT: &str =
+    "globalThis.noctisTranslation?.restore(); globalThis.noctisBilingual?.restore()";
+
+/// 訳し方
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Mode {
+    /// 原文を訳文に置き換える
+    Replace,
+    /// 段落ごとに、原文の下に訳文を並べる
+    Bilingual,
+}
+
+impl Mode {
+    fn collect_script(self) -> &'static str {
+        match self {
+            Self::Replace => COLLECT_SCRIPT,
+            Self::Bilingual => BILINGUAL_COLLECT_SCRIPT,
+        }
+    }
+
+    /// 訳文をページに反映するスクリプトの関数
+    fn apply_function(self) -> &'static str {
+        match self {
+            Self::Replace => "globalThis.noctisTranslation?.apply",
+            Self::Bilingual => "globalThis.noctisBilingual?.apply",
+        }
+    }
+}
 
 /// タブの翻訳の状態
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -97,6 +161,7 @@ struct Job {
     texts: Vec<String>,
     source: String,
     target: String,
+    mode: Mode,
 }
 
 impl WindowController {
@@ -106,7 +171,18 @@ impl WindowController {
             return;
         };
         match self.translation_of(tab) {
-            Translation::Original => self.translate_page(tab),
+            Translation::Original => self.translate_page(tab, Mode::Replace),
+            Translation::Translating(_) | Translation::Translated => self.show_original(tab),
+        }
+    }
+
+    /// 「原文と訳文を並べて翻訳」（訳してあれば原文に戻す）
+    pub(crate) fn toggle_bilingual_translation(&self) {
+        let Some(tab) = self.ivars().active_tab.get() else {
+            return;
+        };
+        match self.translation_of(tab) {
+            Translation::Original => self.translate_page(tab, Mode::Bilingual),
             Translation::Translating(_) | Translation::Translated => self.show_original(tab),
         }
     }
@@ -180,7 +256,7 @@ impl WindowController {
         }
     }
 
-    fn translate_page(&self, tab: TabId) {
+    fn translate_page(&self, tab: TabId, mode: Mode) {
         let Some(web_view) = self.web_view_of(tab) else {
             return;
         };
@@ -201,12 +277,12 @@ impl WindowController {
                         })
                         .collect()
                 });
-            this.start_translation(tab, generation, texts);
+            this.start_translation(tab, generation, texts, mode);
         });
-        Self::run_translation_script(&web_view, COLLECT_SCRIPT, Some(&collected));
+        Self::run_translation_script(&web_view, mode.collect_script(), Some(&collected));
     }
 
-    fn start_translation(&self, tab: TabId, generation: u64, texts: Vec<String>) {
+    fn start_translation(&self, tab: TabId, generation: u64, texts: Vec<String>, mode: Mode) {
         if self.translation_of(tab) != Translation::Translating(generation) {
             return;
         }
@@ -235,6 +311,7 @@ impl WindowController {
                 texts,
                 source,
                 target,
+                mode,
             }),
             0,
         );
@@ -261,7 +338,8 @@ impl WindowController {
                     Ok(translated) => {
                         let list: Vec<String> = translated.iter().map(|t| js_string(t)).collect();
                         let script = format!(
-                            "globalThis.noctisTranslation?.apply({start}, [{}])",
+                            "{}({start}, [{}])",
+                            job.mode.apply_function(),
                             list.join(",")
                         );
                         Self::run_translation_script(&web_view, &script, None);

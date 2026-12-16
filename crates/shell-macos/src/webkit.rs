@@ -288,6 +288,19 @@ pub(crate) fn link_new_tab_disposition(action: &WKNavigationAction) -> Option<Ac
     })
 }
 
+/// ⇧ だけを押して左クリックしたリンク（プレビューで開く）か
+pub(crate) fn is_peek_click(action: &WKNavigationAction) -> bool {
+    let flags = action.modifier_flags();
+    action.navigation_type() == WKNavigationType::LinkActivated
+        && action.button_number() == 0
+        && flags.contains(NSEventModifierFlags::Shift)
+        && !flags.intersects(
+            NSEventModifierFlags::Command
+                | NSEventModifierFlags::Option
+                | NSEventModifierFlags::Control,
+        )
+}
+
 pub(crate) fn permission_decision(granted: bool) -> WKPermissionDecision {
     if granted {
         WKPermissionDecision::Grant

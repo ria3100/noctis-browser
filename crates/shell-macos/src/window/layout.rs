@@ -152,9 +152,7 @@ impl WindowController {
                 NSAnimationContext::endGrouping();
             }
         }
-        self.layout_split(page);
-        self.layout_new_tab_page(page);
-        self.layout_responsive(page);
+        self.layout_page_overlays(page);
         if let Some(link_status) = ivars.link_status.get() {
             link_status.layout(self.page_area());
         }
@@ -216,7 +214,15 @@ impl WindowController {
     }
 
     /// ページを並べる領域（サイドバーの右、ターミナルの上）
-    fn page_area(&self) -> NSRect {
+    /// ページの領域（page）の上に重ねるもの（並べて表示・プレビュー・新しいタブのページ・レスポンシブ）を置く
+    fn layout_page_overlays(&self, page: NSRect) {
+        self.layout_split(page);
+        self.layout_peek(page);
+        self.layout_new_tab_page(page);
+        self.layout_responsive(page);
+    }
+
+    pub(super) fn page_area(&self) -> NSRect {
         self.ivars()
             .container
             .get()

@@ -38,7 +38,7 @@ unsafe extern "C" {
 }
 
 /// 文字列の NUL を取り除いて C の文字列にする
-fn c_string(text: &str) -> CString {
+pub(crate) fn c_string(text: &str) -> CString {
     CString::new(text.replace('\0', "")).unwrap_or_default()
 }
 

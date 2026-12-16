@@ -257,6 +257,12 @@ fn view_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
             item(mtm, "ページを翻訳", Some(sel!(translatePage:)), ""),
             item(
                 mtm,
+                "原文と訳文を並べて翻訳",
+                Some(sel!(translatePageBilingual:)),
+                "",
+            ),
+            item(
+                mtm,
                 "このサイトで広告をブロックしない",
                 Some(sel!(toggleSiteContentBlocking:)),
                 "",

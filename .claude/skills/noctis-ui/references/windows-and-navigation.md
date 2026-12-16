@@ -143,6 +143,14 @@
   Web ビューを端末の大きさにして中央に置く。板より大きい端末は `_setViewScale:` で縮めて見せ、
   縮めた分は `_setOverrideDeviceScaleFactor:` で devicePixelRatio を戻す（どちらも非公開 API）。
 
+### リンクのプレビュー（`window/peek.rs`）
+- ページの領域に暗い膜（`PeekOverlay`、`DIM_ALPHA`）を重ね、`CARD_INSET`（36pt）内側に角丸の板を置く。
+  板の上に `HEADER_HEIGHT`（40pt、`HeaderView` 素材）の帯（URL・「タブで開く」・閉じる）。閉じるボタンは Esc。
+
+### その場の解説（`window/inline_explain.rs`）
+- `NSPopover`（Transient）を選んだ部分の下に出す。中身は `Popover` 素材の背景に、文章・スピナー・「チャットで続ける」。
+  幅 `POPOVER_WIDTH`（360pt）。答えは Apple Intelligence（`assistant.rs`、`swift/Assistant.swift`）。
+
 ### 新しいタブのページ（`window/new_tab_page.rs`）
 
 - 何も読み込んでいないタブ（URL がない・about:blank、読み込み中でない、復元待ちでない）の上に重ねる。

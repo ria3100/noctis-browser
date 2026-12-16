@@ -10,7 +10,7 @@ use std::path::Path;
 use std::process::Command;
 
 /// Swift の橋渡しのソース
-const SWIFT_SOURCES: &[&str] = &["swift/Translate.swift"];
+const SWIFT_SOURCES: &[&str] = &["swift/Translate.swift", "swift/Assistant.swift"];
 
 /// 対応する macOS の最低バージョン（flake.nix の darwinMinVersionHook と同じ）
 const SWIFT_TARGET: &str = "arm64-apple-macos26.0";

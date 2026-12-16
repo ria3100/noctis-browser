@@ -9,6 +9,7 @@
 
 mod agent;
 mod app;
+mod assistant;
 mod chat;
 mod cocoa;
 mod content_blocker;
