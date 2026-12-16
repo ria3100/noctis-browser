@@ -246,6 +246,13 @@ fn view_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
             item(mtm, "縮小", Some(sel!(zoomOut:)), "-"),
             item(mtm, "実際のサイズ", Some(sel!(actualSize:)), "0"),
             NSMenuItem::separatorItem(mtm),
+            item(
+                mtm,
+                "コマンドパレット",
+                Some(sel!(showCommandPalette:)),
+                "k",
+            ),
+            NSMenuItem::separatorItem(mtm),
             item(mtm, "ページを翻訳", Some(sel!(translatePage:)), ""),
             item(
                 mtm,

@@ -13,6 +13,7 @@ mod find;
 mod layout;
 mod new_tab_page;
 mod page_web_view;
+mod palette;
 mod registry;
 mod responsive;
 mod settings;
@@ -232,6 +233,8 @@ pub(crate) struct Ivars {
     new_tab_page: OnceCell<Retained<new_tab_page::NewTabPage>>,
     /// レスポンシブデザインモードの端末を選ぶバー（初めて入るときに作る）
     responsive_bar: OnceCell<responsive::Bar>,
+    /// コマンドパレット（初めて開くときに作る）
+    palette: OnceCell<Retained<palette::Palette>>,
     /// チャットのカラムの左端の、幅を変えるためにつかむ部分
     chat_divider: OnceCell<Retained<NSView>>,
     chat_visible: Cell<bool>,
@@ -1144,6 +1147,12 @@ define_class!(
             if let Some(id) = TabId::from_tag(sender.tag()) {
                 self.close_tab_by_id(id);
             }
+        }
+
+        /// 「表示」>「コマンドパレット」
+        #[unsafe(method(showCommandPalette:))]
+        fn show_command_palette(&self, _sender: Option<&AnyObject>) {
+            self.show_palette();
         }
 
         /// 「開発」>「レスポンシブデザインモード」
