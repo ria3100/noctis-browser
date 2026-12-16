@@ -6,16 +6,21 @@
 //!
 //! 2 つのタブを 1 組にして、どちらかを表示しているあいだは板を左右に分けて両方を出す。
 //! クリックしたほうが表示中のタブ（アドレスバーやメニューの対象）になり、縁取りで示す。
-//! 組にないタブに切り替えると 1 枚の表示に戻り、組のタブに戻るとまた並ぶ。組はセッションに保存する。
+//! 組にないタブに切り替えると 1 枚の表示に戻り、組のタブに戻るとまた並ぶ。
+//! 間の境目をドラッグすると左右の幅を変えられ、中央（50:50）の近くでは中央に吸い付く。
+//! 組と左右の割合はセッションに保存する。
 
 use objc2::rc::Retained;
-use objc2::{DefinedClass, MainThreadOnly, msg_send};
-use objc2_app_kit::{NSBox, NSBoxType, NSColor, NSMenu, NSTitlePosition, NSWindowOrderingMode};
-use objc2_foundation::{NSPoint, NSRect, NSSize};
+use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send};
+use objc2_app_kit::{
+    NSAccessibility, NSAccessibilitySplitterRole, NSBox, NSBoxType, NSColor, NSCursor, NSEvent,
+    NSMenu, NSResponder, NSTitlePosition, NSView, NSWindowOrderingMode,
+};
+use objc2_foundation::{NSObject, NSPoint, NSRect, NSSize, NSString};
 use objc2_web_kit::WKWebView;
 
 use super::layout::{PAGE_CORNER_RADIUS, PAGE_MARGIN};
-use super::{AddressText, TabId, WindowController};
+use super::{AddressText, TabId, WindowController, controller_for_view, save_all_sessions};
 use crate::cocoa::menu_item;
 use crate::ui::{is_same_object, round_corners};
 
@@ -25,6 +30,76 @@ const SPLIT_GAP: f64 = PAGE_MARGIN;
 /// 表示中のほうの縁取りの太さと濃さ
 const RIM_WIDTH: f64 = 2.0;
 const RIM_ALPHA: f64 = 0.8;
+
+/// 左の幅の割合の初期値（中央）
+pub(crate) const DEFAULT_SPLIT_RATIO: f64 = 0.5;
+
+/// 片側の最小の幅
+const MIN_PANE_WIDTH: f64 = 200.0;
+
+/// 境目を中央に吸い付かせる距離（中央からこれより近ければ 50:50 にする）
+const SNAP_DISTANCE: f64 = 12.0;
+
+/// 境目をつかめる幅（間の幅より少し広げて、つかみやすくする）
+const DIVIDER_GRAB_WIDTH: f64 = SPLIT_GAP + 4.0;
+
+define_class!(
+    /// 並べた 2 つのタブの境目（ドラッグで左右の幅を変える）
+    #[unsafe(super(NSView, NSResponder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "NoctisSplitDivider"]
+    struct SplitDivider;
+
+    impl SplitDivider {
+        #[unsafe(method(resetCursorRects))]
+        fn reset_cursor_rects(&self) {
+            self.addCursorRect_cursor(self.bounds(), &NSCursor::columnResizeCursor());
+        }
+
+        #[unsafe(method(mouseDown:))]
+        fn mouse_down(&self, _event: &NSEvent) {}
+
+        #[unsafe(method(mouseDragged:))]
+        fn mouse_dragged(&self, event: &NSEvent) {
+            if let Some(app) = controller_for_view(self) {
+                app.drag_split_divider(event);
+            }
+        }
+
+        #[unsafe(method(mouseUp:))]
+        fn mouse_up(&self, event: &NSEvent) {
+            if let Some(app) = controller_for_view(self) {
+                app.drag_split_divider(event);
+                save_all_sessions();
+            }
+        }
+    }
+);
+
+/// 境目の位置（板の左端からの距離）から、左の幅の割合を決める。中央の近くなら中央に吸い付く
+fn ratio_for(x: f64, width: f64) -> f64 {
+    let usable = width - SPLIT_GAP;
+    if usable <= MIN_PANE_WIDTH * 2.0 {
+        return DEFAULT_SPLIT_RATIO;
+    }
+    let left = (x - SPLIT_GAP / 2.0).clamp(MIN_PANE_WIDTH, usable - MIN_PANE_WIDTH);
+    if (left - usable / 2.0).abs() <= SNAP_DISTANCE {
+        DEFAULT_SPLIT_RATIO
+    } else {
+        left / usable
+    }
+}
+
+/// 左の幅（割合と板の幅から。両側の最小の幅を守る）
+fn left_width(ratio: f64, width: f64) -> f64 {
+    let usable = width - SPLIT_GAP;
+    if usable <= MIN_PANE_WIDTH * 2.0 {
+        return (usable / 2.0).floor();
+    }
+    (usable * ratio)
+        .round()
+        .clamp(MIN_PANE_WIDTH, usable - MIN_PANE_WIDTH)
+}
 
 /// Web ビューの角の丸みを変える（並べているときは丸め、戻したら 0 にする）
 fn set_corner_radius(web_view: &WKWebView, rounded: bool) {
@@ -136,17 +211,18 @@ impl WindowController {
     pub(super) fn split_frame(&self, id: TabId, size: NSSize) -> Option<NSRect> {
         let (left, right) = self.ivars().split.get()?;
         self.split_partner()?;
-        let width = ((size.width - SPLIT_GAP) / 2.0).floor();
-        let pane = |x: f64| {
+        let left_w = left_width(self.ivars().split_ratio.get(), size.width);
+        let right_w = size.width - SPLIT_GAP - left_w;
+        let pane = |x: f64, w: f64| {
             Some(NSRect::new(
                 NSPoint::new(x, 0.0),
-                NSSize::new(width, size.height),
+                NSSize::new(w, size.height),
             ))
         };
         if id == left {
-            pane(0.0)
+            pane(0.0, left_w)
         } else if id == right {
-            pane(size.width - width)
+            pane(size.width - right_w, right_w)
         } else {
             None
         }
@@ -156,6 +232,75 @@ impl WindowController {
     pub(super) fn layout_split(&self, page: NSRect) {
         self.apply_split_corners();
         self.layout_split_rim(page);
+        self.layout_split_divider(page);
+    }
+
+    /// 左の幅の割合（保存・復元用）
+    pub(crate) fn split_ratio(&self) -> f64 {
+        self.ivars().split_ratio.get()
+    }
+
+    pub(crate) fn set_split_ratio(&self, ratio: f64) {
+        self.ivars().split_ratio.set(ratio.clamp(0.05, 0.95));
+    }
+
+    /// 境目をドラッグした（カーソルの位置に境目を動かす）
+    fn drag_split_divider(&self, event: &NSEvent) {
+        let Some(container) = self.ivars().container.get() else {
+            return;
+        };
+        let point = container.convertPoint_fromView(event.locationInWindow(), None);
+        let width = container.frame().size.width;
+        self.ivars().split_ratio.set(ratio_for(point.x, width));
+        self.layout_content();
+    }
+
+    /// 境目のつかむ部分を、間に合わせて置く（並べていなければ隠す）
+    fn layout_split_divider(&self, page: NSRect) {
+        let shown = self.split_partner().is_some();
+        let divider = match self.ivars().split_divider.get() {
+            Some(divider) => divider,
+            None if !shown => return,
+            None => {
+                let Some(container) = self.ivars().container.get() else {
+                    return;
+                };
+                // SAFETY: 板の親のビュー（ウィンドウの中身）を引くだけ
+                let Some(root) = (unsafe { container.superview() }) else {
+                    return;
+                };
+                // SAFETY: SplitDivider は NSView の子クラスで、init で使える状態になる
+                let divider: Retained<SplitDivider> =
+                    unsafe { msg_send![SplitDivider::alloc(self.mtm()), init] };
+                divider.setAccessibilityElement(true);
+                // SAFETY: AppKit が定義する定数を読むだけ
+                divider.setAccessibilityRole(Some(unsafe { NSAccessibilitySplitterRole }));
+                divider.setAccessibilityLabel(Some(&NSString::from_str("並べたタブの幅")));
+                let divider: Retained<NSView> = Retained::into_super(divider);
+                root.addSubview_positioned_relativeTo(
+                    &divider,
+                    NSWindowOrderingMode::Above,
+                    Some(container),
+                );
+                let _ = self.ivars().split_divider.set(divider);
+                let Some(divider) = self.ivars().split_divider.get() else {
+                    return;
+                };
+                divider
+            }
+        };
+        divider.setHidden(!shown);
+        if shown {
+            let left_w = left_width(self.ivars().split_ratio.get(), page.size.width);
+            let center = page.origin.x + left_w + SPLIT_GAP / 2.0;
+            divider.setFrame(NSRect::new(
+                NSPoint::new(center - DIVIDER_GRAB_WIDTH / 2.0, page.origin.y),
+                NSSize::new(DIVIDER_GRAB_WIDTH, page.size.height),
+            ));
+            if let Some(window) = divider.window() {
+                window.invalidateCursorRectsForView(divider);
+            }
+        }
     }
 
     /// Web ビューの角を、並べているかに合わせる
@@ -254,5 +399,24 @@ impl WindowController {
         item.setTag(id.tag());
         menu.addItem(&item);
         menu
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn snaps_to_center() {
+        let width = 1000.0 + SPLIT_GAP;
+        assert!((ratio_for(500.0 + SPLIT_GAP / 2.0 + 10.0, width) - 0.5).abs() < f64::EPSILON);
+        assert!((ratio_for(700.0 + SPLIT_GAP / 2.0, width) - 0.7).abs() < 1e-9);
+    }
+
+    #[test]
+    fn keeps_minimum_width() {
+        let width = 1000.0 + SPLIT_GAP;
+        assert!((left_width(ratio_for(0.0, width), width) - MIN_PANE_WIDTH).abs() < f64::EPSILON);
+        assert!((left_width(0.99, width) - (1000.0 - MIN_PANE_WIDTH)).abs() < f64::EPSILON);
     }
 }

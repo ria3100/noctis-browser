@@ -110,6 +110,9 @@ impl WindowController {
         if let Some(saved) = saved {
             let active = saved.active;
             let split = saved.split;
+            if let Some(ratio) = saved.split_ratio {
+                self.set_split_ratio(ratio);
+            }
             self.ivars()
                 .collapsed_spaces
                 .borrow_mut()

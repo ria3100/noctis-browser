@@ -251,6 +251,10 @@ pub(crate) struct Ivars {
     split: Cell<Option<(TabId, TabId)>>,
     /// 並べているとき、表示中のほうを示す縁取り
     split_rim: OnceCell<Retained<NSBox>>,
+    /// 並べたタブの境目（ドラッグで幅を変える）
+    split_divider: OnceCell<Retained<NSView>>,
+    /// 並べたタブの、左の幅の割合（0〜1）
+    split_ratio: Cell<f64>,
     /// サイドバーのフォルダの見出し
     folder_headers: RefCell<Vec<tab_groups::FolderHeader>>,
     /// チャットのカラムの左端の、幅を変えるためにつかむ部分
@@ -1802,6 +1806,7 @@ impl WindowController {
     pub(crate) fn new(mtm: MainThreadMarker, kind: WindowKind) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(Ivars {
             kind,
+            split_ratio: Cell::new(split::DEFAULT_SPLIT_RATIO),
             ..Ivars::default()
         });
         // SAFETY: ivars を設定した直後に、親クラス NSObject の init を 1 回だけ呼ぶ
@@ -2079,6 +2084,7 @@ impl WindowController {
             chat_width: Some(ivars.chat_width.get()),
             terminal_height: Some(ivars.terminal_height.get()),
             split,
+            split_ratio: split.map(|_| self.split_ratio()),
         })
     }
 

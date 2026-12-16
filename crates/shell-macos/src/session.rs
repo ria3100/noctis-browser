@@ -53,6 +53,8 @@ pub struct SavedWindow {
     pub terminal_height: Option<f64>,
     /// 左右に並べて表示していたタブの位置（左・右。並べていなければ None）
     pub split: Option<(usize, usize)>,
+    /// 並べて表示していたときの、左の幅の割合
+    pub split_ratio: Option<f64>,
 }
 
 /// 保存先（保存しないときは None）
@@ -130,6 +132,9 @@ pub fn save(windows: &[SavedWindow]) {
             if let Some((left, right)) = window.split {
                 let pair = [NSNumber::new_usize(left), NSNumber::new_usize(right)];
                 entries.push(("split", object(NSArray::from_retained_slice(&pair))));
+            }
+            if let Some(ratio) = window.split_ratio {
+                entries.push(("splitRatio", object(NSNumber::new_f64(ratio))));
             }
             entries.push((
                 "terminal",
@@ -261,6 +266,7 @@ pub fn load() -> Vec<SavedWindow> {
             let chat_width = number("chatWidth");
             let terminal_height = number("terminalHeight");
             let split = split_pair(&window, tabs.len());
+            let split_ratio = number("splitRatio").filter(|r| *r < 1.0);
             let sidebar_hidden = get(&window, "sidebarHidden")
                 .and_then(|v| v.downcast::<NSNumber>().ok())
                 .map(|v| v.boolValue());
@@ -275,6 +281,7 @@ pub fn load() -> Vec<SavedWindow> {
                 chat_width,
                 terminal_height,
                 split,
+                split_ratio,
             })
         })
         .collect()
