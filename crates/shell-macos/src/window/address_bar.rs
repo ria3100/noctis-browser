@@ -75,8 +75,14 @@ define_class!(
             let caret_only = self
                 .currentEditor()
                 .is_some_and(|e| e.selectedRange().length == 0);
-            if SELECT_ALL_ON_CLICK.replace(false) && caret_only {
-                select_all_text(self);
+            if SELECT_ALL_ON_CLICK.replace(false)
+                && caret_only
+                && let Some(editor) = self.currentEditor()
+            {
+                // 編集中の文字だけを選ぶ（selectText は編集を終えて始め直すので、決定の操作が送られ、
+                // ページを読み込み直してしまう）
+                // SAFETY: sender は使われず、nil でよい
+                unsafe { editor.selectAll(None) };
             }
         }
     }
