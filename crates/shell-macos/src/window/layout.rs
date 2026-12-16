@@ -127,6 +127,14 @@ impl WindowController {
                 ),
             ));
         }
+        // 新しいタブのページは、ページの領域のうちツールバーの下に置く
+        self.layout_new_tab_page(NSRect::new(
+            NSPoint::new(sidebar_width, terminal_height),
+            NSSize::new(
+                bounds.size.width - sidebar_width - chat_width,
+                (bounds.size.height - terminal_height - top).max(0.0),
+            ),
+        ));
         if let Some(link_status) = ivars.link_status.get() {
             link_status.layout(self.page_area());
         }

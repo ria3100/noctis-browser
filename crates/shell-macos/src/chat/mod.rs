@@ -1081,7 +1081,7 @@ impl ChatPanel {
         let busy = ivars.session.get().is_some_and(agent::is_busy);
         // 外部のエージェントのチャットには送れない（指示は外部のエージェントの側でする）
         let external =
-            ivars.session.get().and_then(|id| Self::session_kind(id)) == Some(AgentKind::External);
+            ivars.session.get().and_then(Self::session_kind) == Some(AgentKind::External);
         self.input().setEditable(!external);
         if let Some(attach) = ivars.attach.get() {
             attach.setHidden(external);

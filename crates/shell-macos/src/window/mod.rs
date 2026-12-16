@@ -11,6 +11,7 @@ mod context_menu;
 mod favicon;
 mod find;
 mod layout;
+mod new_tab_page;
 mod page_web_view;
 mod registry;
 mod settings;
@@ -22,6 +23,7 @@ mod toolbar;
 mod toolbar_button;
 mod translation;
 
+pub(crate) use new_tab_page::shortcuts_changed;
 pub(crate) use registry::{
     all_controllers, controller_for_view, controller_for_window, front_controller, register,
 };
@@ -213,6 +215,8 @@ pub(crate) struct Ivars {
     sidebar_divider: OnceCell<Retained<NSView>>,
     /// 右側のチャットのカラム（初めて開くときに作る）
     chat_panel: OnceCell<Retained<crate::chat::ChatPanel>>,
+    /// 新しいタブのページ（何も読み込んでいないタブの上に重ねる。初めて要るときに作る）
+    new_tab_page: OnceCell<Retained<new_tab_page::NewTabPage>>,
     /// チャットのカラムの左端の、幅を変えるためにつかむ部分
     chat_divider: OnceCell<Retained<NSView>>,
     chat_visible: Cell<bool>,
@@ -1486,6 +1490,7 @@ impl WindowController {
         if let Some(panel) = self.chat_panel() {
             panel.set_active(active);
         }
+        self.set_new_tab_page_active(active);
         if let Some(panel) = ivars.terminal_panel.get() {
             crate::terminal::set_panel_active(panel, active);
         }

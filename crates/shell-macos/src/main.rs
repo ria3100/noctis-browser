@@ -22,6 +22,7 @@ mod profile;
 mod prompts;
 mod security;
 mod session;
+mod shortcuts;
 mod site_data;
 mod site_permissions;
 mod site_permissions_window;

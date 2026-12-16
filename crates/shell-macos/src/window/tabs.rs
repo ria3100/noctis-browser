@@ -560,6 +560,7 @@ impl WindowController {
     /// 表示中のタブの URL とタイトルをアドレスバーとウィンドウタイトルに反映する。
     /// `force` が false のときは、入力中のアドレスバーを上書きしない。
     pub(crate) fn refresh_active_tab_info(&self, address_text: AddressText) {
+        self.refresh_new_tab_page();
         let Some(web_view) = self.active_web_view() else {
             return;
         };

@@ -17,6 +17,9 @@ use url::Url;
 /// 設定項目化するまでの暫定値。
 const SEARCH_URL: &str = "https://duckduckgo.com/";
 
+/// 既定の検索エンジンの名前（新しいタブのページの入力欄の案内に使う）。
+pub const SEARCH_ENGINE_NAME: &str = "DuckDuckGo";
+
 /// 起動時に表示するページ。
 pub const DEFAULT_HOME: &str = "https://duckduckgo.com/";
 
