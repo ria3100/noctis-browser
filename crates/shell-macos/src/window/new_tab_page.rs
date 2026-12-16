@@ -165,6 +165,7 @@ impl NewTabPage {
         let mtm = self.mtm();
         // 背景はチャットのカラムと同じ（デスクトップを透かすぼかしに色を重ね、アクティブかどうかで濃さを変える）
         let root = crate::ui::chrome_backdrop(mtm);
+        crate::ui::round_corners(&root, crate::window::layout::PAGE_CORNER_RADIUS);
         let content = flipped_view(mtm);
         content.setAutoresizingMask(
             objc2_app_kit::NSAutoresizingMaskOptions::ViewWidthSizable

@@ -18,9 +18,7 @@ use objc2_web_kit::{WKWebView, WKWebViewConfiguration};
 use url::Url;
 
 use crate::app::save_all_sessions;
-use crate::webkit::{
-    load, private_configuration, set_obscured_top_inset, show_error_page, space_configuration,
-};
+use crate::webkit::{load, private_configuration, show_error_page, space_configuration};
 use crate::window::page_web_view::PageWebView;
 use crate::window::{OBSERVED_KEYS, Tab, TabId, WindowController};
 use crate::{notifications, session, space};
@@ -309,12 +307,6 @@ impl WindowController {
         }
         web_view.setHidden(true);
         container.addSubview(&web_view);
-        if let Some(window) = self.ivars().window.get()
-            && let Some(root) = window.contentView()
-        {
-            let top = (root.bounds().size.height - window.contentLayoutRect().size.height).max(0.0);
-            set_obscured_top_inset(&web_view, top);
-        }
 
         let id = TabId::allocate();
         self.ivars().tabs.borrow_mut().push(Tab {

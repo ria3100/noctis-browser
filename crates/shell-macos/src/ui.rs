@@ -174,6 +174,20 @@ pub(crate) fn set_chrome_backdrop_tint(backdrop: &NSVisualEffectView, alpha: f64
     }
 }
 
+/// ビューの角を丸め、はみ出した中身を切る
+pub(crate) fn round_corners(view: &NSView, radius: f64) {
+    view.setWantsLayer(true);
+    if let Some(layer) = view.layer() {
+        // SAFETY: CALayer の cornerRadius（CGFloat）、cornerCurve（NSString の定数 continuous）、masksToBounds（BOOL）を設定する
+        unsafe {
+            let _: () = objc2::msg_send![&*layer, setCornerRadius: radius];
+            let _: () =
+                objc2::msg_send![&*layer, setCornerCurve: &*NSString::from_str("continuous")];
+            let _: () = objc2::msg_send![&*layer, setMasksToBounds: true];
+        }
+    }
+}
+
 /// ツールバーとサイドバーの背面に敷く、ウィンドウの後ろ（デスクトップや他のウィンドウ）を
 /// ぼかして透かすビュー。アクティブなときだけ透け、非アクティブなときは不透明な灰色になる
 /// （重ねる色の濃さは set_chrome_backdrop_active で切り替える）。

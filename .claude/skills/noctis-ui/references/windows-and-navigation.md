@@ -3,13 +3,15 @@
 ## 1. ブラウザのウィンドウ
 
 **考え方**: ウィンドウの面積はできるだけ Web ページに渡す。タイトルバーとツールバーは 1 段にまとめ、
-ページはツールバーの下まで広げて、スクロールしたら潜らせる。
+ページはウィンドウより一回り小さい角丸の板にして、まわりをツールバー・サイドバーと同じぼかしで囲む（Zen と同じ）。
 
 **noctis の作り**（`window/mod.rs` の `make_browser_window`）
 - スタイル: `Titled | Closable | Miniaturizable | Resizable | FullSizeContentView`
 - `setTitleVisibility(Hidden)`、`setTitlebarAppearsTransparent(true)`、`setToolbarStyle(UnifiedCompact)`
-- ページの上端がツールバーに隠れる分は `webkit::set_obscured_top_inset`
-  （`WKWebView::setObscuredContentInsets`）で WebKit に伝える。先頭は隠れず、スクロールすると潜る。
+- ページの板（`container`）はツールバーの下に置き、右・下・チャット・ターミナルとの間に `layout::PAGE_MARGIN`（8pt）を空け、
+  角を `layout::PAGE_CORNER_RADIUS`（10pt、`ui::round_corners`）で丸める。サイドバーとの間は、サイドバーを隠したときだけ空ける。
+  まわりは `frame_backdrop`（`ui::chrome_backdrop`）で埋める。チャットとターミナルは板にせず、まわりの部品として置く。
+  新しいタブのページ・リンクの URL・ページ内検索バーは板の中に収める。
 - 初期の大きさは `INITIAL_WIDTH` × `INITIAL_HEIGHT`（1200 × 800）。
 
 **制約**

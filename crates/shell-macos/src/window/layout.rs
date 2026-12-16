@@ -13,10 +13,15 @@ use objc2_foundation::{NSPoint, NSRect, NSSize, NSString, NSUserDefaults};
 
 use crate::ui::animation_duration;
 use crate::ui::is_same_object;
-use crate::webkit::set_obscured_top_inset;
 use crate::window::WindowController;
 use crate::window::sidebar::{SIDEBAR_COMPACT_WIDTH, SIDEBAR_DIVIDER_WIDTH};
 use crate::{find_bar, terminal};
+
+/// ページの板とウィンドウの端・チャット・ターミナルの間の余白
+pub(crate) const PAGE_MARGIN: f64 = 8.0;
+
+/// ページの板の角の丸み
+pub(crate) const PAGE_CORNER_RADIUS: f64 = 10.0;
 
 pub(crate) const TERMINAL_DEFAULT_HEIGHT: f64 = 280.0;
 
@@ -118,23 +123,11 @@ impl WindowController {
                 ),
             ));
         }
+        let page = self.layout_page_frame(bounds, top, sidebar_width, terminal_height, chat_width);
         if let Some(container) = ivars.container.get() {
-            container.setFrame(NSRect::new(
-                NSPoint::new(sidebar_width, terminal_height),
-                NSSize::new(
-                    bounds.size.width - sidebar_width - chat_width,
-                    bounds.size.height - terminal_height,
-                ),
-            ));
+            container.setFrame(page);
         }
-        // 新しいタブのページは、ページの領域のうちツールバーの下に置く
-        self.layout_new_tab_page(NSRect::new(
-            NSPoint::new(sidebar_width, terminal_height),
-            NSSize::new(
-                bounds.size.width - sidebar_width - chat_width,
-                (bounds.size.height - terminal_height - top).max(0.0),
-            ),
-        ));
+        self.layout_new_tab_page(page);
         if let Some(link_status) = ivars.link_status.get() {
             link_status.layout(self.page_area());
         }
@@ -142,15 +135,49 @@ impl WindowController {
             // ページの右上（ツールバーの下）に浮かべる
             find_bar.view.setFrame(NSRect::new(
                 NSPoint::new(
-                    bounds.size.width - chat_width - find_bar::WIDTH - find_bar::MARGIN,
-                    bounds.size.height - top - find_bar::HEIGHT - find_bar::MARGIN,
+                    page.origin.x + page.size.width - find_bar::WIDTH - find_bar::MARGIN,
+                    page.origin.y + page.size.height - find_bar::HEIGHT - find_bar::MARGIN,
                 ),
                 NSSize::new(find_bar::WIDTH, find_bar::HEIGHT),
             ));
         }
-        for tab in ivars.tabs.borrow().iter() {
-            set_obscured_top_inset(&tab.web_view, top);
+    }
+
+    /// ページの板のまわりのぼかしを置き、ページの板の位置を返す
+    fn layout_page_frame(
+        &self,
+        bounds: NSRect,
+        top: f64,
+        sidebar_width: f64,
+        terminal_height: f64,
+        chat_width: f64,
+    ) -> NSRect {
+        let ivars = self.ivars();
+        if let Some(backdrop) = ivars.frame_backdrop.get() {
+            backdrop.setFrame(NSRect::new(
+                NSPoint::new(sidebar_width, 0.0),
+                NSSize::new(
+                    (bounds.size.width - sidebar_width).max(0.0),
+                    (bounds.size.height - top).max(0.0),
+                ),
+            ));
         }
+        // ページの板（ツールバーの下、サイドバーの右。右と下とチャット・ターミナルとの間は余白を空ける。
+        // サイドバーとの間はサイドバーの中の余白で足りるので、サイドバーを隠したときだけ空ける）
+        let left = sidebar_width
+            + if self.ivars().sidebar_hidden.get() {
+                PAGE_MARGIN
+            } else {
+                0.0
+            };
+        let bottom = terminal_height + PAGE_MARGIN;
+        NSRect::new(
+            NSPoint::new(left, bottom),
+            NSSize::new(
+                (bounds.size.width - chat_width - PAGE_MARGIN - left).max(0.0),
+                (bounds.size.height - top - bottom).max(0.0),
+            ),
+        )
     }
 
     /// ページを並べる領域（サイドバーの右、ターミナルの上）

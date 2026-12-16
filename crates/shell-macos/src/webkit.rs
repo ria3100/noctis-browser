@@ -14,8 +14,8 @@ use objc2::runtime::AnyObject;
 use objc2::{AllocAnyThread, MainThreadMarker, Message, msg_send, sel};
 use objc2_app_kit::NSEventModifierFlags;
 use objc2_foundation::{
-    NSBundle, NSEdgeInsets, NSError, NSNumber, NSObjectNSKeyValueCoding, NSString, NSURL,
-    NSURLErrorCancelled, NSURLRequest, NSURLResponse, NSUUID,
+    NSBundle, NSError, NSNumber, NSObjectNSKeyValueCoding, NSString, NSURL, NSURLErrorCancelled,
+    NSURLRequest, NSURLResponse, NSUUID,
 };
 use objc2_web_kit::{
     WKNavigation, WKNavigationAction, WKNavigationType, WKPermissionDecision, WKWebView,
@@ -196,19 +196,6 @@ pub(crate) fn set_muted(web_view: &WKWebView, muted: bool) {
     unsafe {
         let _: () = msg_send![web_view, _setPageMuted: state];
     }
-}
-
-/// ページ上端の `top` pt がツールバーの下に隠れていることを WKWebView に伝える。
-/// 先頭は隠れずに表示され、スクロールするとツールバーの下に潜る。
-pub(crate) fn set_obscured_top_inset(web_view: &WKWebView, top: f64) {
-    let insets = NSEdgeInsets {
-        top,
-        left: 0.0,
-        bottom: 0.0,
-        right: 0.0,
-    };
-    // SAFETY: macOS 26 の公開 API。NSEdgeInsets の値を渡すだけ
-    unsafe { web_view.setObscuredContentInsets(insets) };
 }
 
 /// エージェントが裏で操作する Web ビューの扱いを切り替える（非公開 API）。

@@ -228,6 +228,8 @@ pub(crate) struct Ivars {
     favicon_session: OnceCell<Retained<NSURLSession>>,
     /// WKWebView を並べる領域（サイドバーの右。上端はツールバーの下に潜る）
     container: OnceCell<Retained<NSView>>,
+    /// ページの板のまわり（サイドバーの右、ツールバーの下）に敷く、ツールバーと同じぼかし
+    frame_backdrop: OnceCell<Retained<NSVisualEffectView>>,
     /// プライベートウィンドウのタブで共有する設定（通常のウィンドウはスペースごとの設定を使う）
     configuration: OnceCell<Retained<WKWebViewConfiguration>>,
     /// タブ（表示順）
@@ -1494,9 +1496,13 @@ impl WindowController {
             return;
         };
         let active = window.isKeyWindow() || window.isMainWindow();
-        for backdrop in [ivars.toolbar_backdrop.get(), ivars.sidebar.get()]
-            .into_iter()
-            .flatten()
+        for backdrop in [
+            ivars.toolbar_backdrop.get(),
+            ivars.sidebar.get(),
+            ivars.frame_backdrop.get(),
+        ]
+        .into_iter()
+        .flatten()
         {
             ui::set_chrome_backdrop_active(backdrop, active);
         }
@@ -1630,12 +1636,14 @@ impl WindowController {
         let root = window.contentView().expect("window has a content view");
         let bounds = root.bounds();
 
-        // WKWebView を並べる領域（残りすべて）
+        // ページの板のまわりのぼかし（いちばん奥。位置は layout_content で合わせる）
+        let frame_backdrop = ui::chrome_backdrop(mtm);
+        root.addSubview(&frame_backdrop);
+        let _ = ivars.frame_backdrop.set(frame_backdrop);
+
+        // WKWebView を並べる領域。ウィンドウより一回り小さい角丸の板にする（位置は layout_content で合わせる）
         let container = NSView::initWithFrame(NSView::alloc(mtm), bounds);
-        container.setAutoresizingMask(
-            NSAutoresizingMaskOptions::ViewWidthSizable
-                | NSAutoresizingMaskOptions::ViewHeightSizable,
-        );
+        ui::round_corners(&container, layout::PAGE_CORNER_RADIUS);
         root.addSubview(&container);
 
         // ツールバーの背面のぼかし（ページより手前。高さは layout_content で合わせる）
