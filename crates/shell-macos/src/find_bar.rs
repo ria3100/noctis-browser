@@ -7,12 +7,13 @@
 use crate::cocoa::TargetAction;
 use std::fmt::Write;
 
+use crate::ui::FloatingGlass;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{MainThreadMarker, MainThreadOnly, sel};
 use objc2_app_kit::{
-    NSColor, NSFont, NSGlassEffectView, NSGlassEffectViewStyle, NSLayoutAttribute, NSSearchField,
-    NSSearchFieldDelegate, NSStackView, NSTextField, NSUserInterfaceLayoutOrientation, NSView,
+    NSColor, NSFont, NSLayoutAttribute, NSSearchField, NSSearchFieldDelegate, NSStackView,
+    NSTextField, NSUserInterfaceLayoutOrientation, NSView,
 };
 use objc2_foundation::{NSArray, NSEdgeInsets, NSPoint, NSRect, NSSize, NSString};
 
@@ -28,7 +29,8 @@ const COUNT_WIDTH: f64 = 64.0;
 pub const NOT_FOUND_LABEL: &str = "Not found";
 
 pub struct FindBar {
-    pub view: Retained<NSGlassEffectView>,
+    pub glass: FloatingGlass,
+    pub view: Retained<NSView>,
     pub field: Retained<NSSearchField>,
     /// 「3 / 12」「Not found」
     pub count: Retained<NSTextField>,
@@ -44,11 +46,10 @@ pub fn make(
     let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(WIDTH, HEIGHT));
     // ページの上に浮かぶ操作の部品なので Liquid Glass にする。
     // Glass に入ると保証されるのは contentView だけなので、部品はすべて content の中に置く
-    let view = NSGlassEffectView::initWithFrame(NSGlassEffectView::alloc(mtm), frame);
-    view.setStyle(NSGlassEffectViewStyle::Regular);
-    view.setCornerRadius(CORNER_RADIUS);
+    let glass = FloatingGlass::new(mtm, frame, CORNER_RADIUS);
+    let view = glass.view.clone();
     let content = NSView::initWithFrame(NSView::alloc(mtm), frame);
-    view.setContentView(Some(&content));
+    glass.glass.setContentView(Some(&content));
 
     let field = NSSearchField::new(mtm);
     field.setPlaceholderString(Some(&NSString::from_str("ページ内を検索")));
@@ -109,7 +110,12 @@ pub fn make(
         .constraintEqualToAnchor(&content.centerYAnchor())
         .setActive(true);
     view.setHidden(true);
-    FindBar { view, field, count }
+    FindBar {
+        glass,
+        view,
+        field,
+        count,
+    }
 }
 
 /// JavaScript の文字列リテラル（"..."）にする

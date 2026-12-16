@@ -4,12 +4,10 @@
 
 //! カーソルを乗せたリンクの URL を、ページの左下に Liquid Glass で出す表示。
 
+use crate::ui::FloatingGlass;
 use objc2::rc::Retained;
 use objc2::{MainThreadMarker, MainThreadOnly};
-use objc2_app_kit::{
-    NSColor, NSFont, NSGlassEffectView, NSGlassEffectViewStyle, NSLineBreakMode, NSTextField,
-    NSView,
-};
+use objc2_app_kit::{NSColor, NSFont, NSLineBreakMode, NSTextField, NSView};
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
 /// 高さ
@@ -28,7 +26,8 @@ const PADDING: f64 = 12.0;
 const CORNER_RADIUS: f64 = HEIGHT / 2.0;
 
 pub struct LinkStatus {
-    pub view: Retained<NSGlassEffectView>,
+    pub glass: FloatingGlass,
+    pub view: Retained<NSView>,
     label: Retained<NSTextField>,
 }
 
@@ -37,12 +36,11 @@ impl LinkStatus {
         let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(HEIGHT, HEIGHT));
         // ページの上に浮かぶ表示なので Liquid Glass にする。
         // Glass に入ると保証されるのは contentView だけなので、文字は content の中に置く
-        let view = NSGlassEffectView::initWithFrame(NSGlassEffectView::alloc(mtm), frame);
-        view.setStyle(NSGlassEffectViewStyle::Regular);
-        view.setCornerRadius(CORNER_RADIUS);
+        let glass = FloatingGlass::new(mtm, frame, CORNER_RADIUS);
+        let view = glass.view.clone();
         view.setHidden(true);
         let content = NSView::initWithFrame(NSView::alloc(mtm), frame);
-        view.setContentView(Some(&content));
+        glass.glass.setContentView(Some(&content));
 
         let label = NSTextField::labelWithString(&NSString::from_str(""), mtm);
         label.setFont(Some(&NSFont::systemFontOfSize(
@@ -66,7 +64,7 @@ impl LinkStatus {
         ] {
             constraint.setActive(true);
         }
-        Self { view, label }
+        Self { glass, view, label }
     }
 
     /// URL を出す（None なら隠す）
@@ -74,6 +72,9 @@ impl LinkStatus {
         match url {
             Some(url) => {
                 self.label.setStringValue(&NSString::from_str(url));
+                if self.view.isHidden() {
+                    self.glass.refresh_theme();
+                }
                 self.view.setHidden(false);
             }
             None => self.view.setHidden(true),

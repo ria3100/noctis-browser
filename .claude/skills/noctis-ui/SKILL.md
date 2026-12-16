@@ -53,6 +53,7 @@ noctis の決まりを添えたもの。HIG の本文は写さず、根拠はリ
 | 文字のボタン、ラジオボタン | `cocoa::button`、`cocoa::radio_button` |
 | SF Symbols の画像、画像だけのボタン | `ui::symbol_image`、`ui::symbol_button`、`ui::secondary_symbol_button` |
 | ツールバーのアイコン（13pt）とボタン | `toolbar::toolbar_symbol`、`toolbar_button::ToolbarButton`（項目は `ButtonToolbarItem`） |
+| ページの上に浮かべる Glass（ダークテーマでは白いページの上でも黒いまま） | `ui::FloatingGlass`（`refresh_theme` を表示するたびに呼ぶ） |
 | ツールバー・サイドバーの背面（デスクトップを透かす） | `ui::chrome_backdrop`、`ui::set_chrome_backdrop_active` |
 | 補助のウィンドウ（設定・履歴・ダウンロード） | `ui::make_panel_window` |
 | 上から詰めるスクロールの中身 | `ui::FlippedView` |

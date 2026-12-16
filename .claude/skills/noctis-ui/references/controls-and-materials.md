@@ -67,6 +67,9 @@ SDK や objc2 を上げたら確かめ直す。
 | スクロール端のぼかし | `NSScrollEdgeEffectStyle`、`preferredScrollEdgeEffectStyle`。objc2-app-kit 0.3.2 には**ない** | 26.1 |
 | 従来の半透明の素材 | `NSVisualEffectView`（`setMaterial`、`setBlendingMode`、`setState`） | — |
 
+- Glass は後ろのページの明るさに合わせて明るく・暗くなる。白いページの上では、ダークテーマでも白い Glass になる。
+  ダークテーマで黒いままにしたいときは `ui::FloatingGlass` を使う（後ろに暗い下地を敷き、黒を 40% 重ねる。
+  `tintColor` だけでは中の文字が暗い色のままで、灰色にしかならない）。
 - `NSGlassEffectView` で Glass に入ると保証されるのは `contentView` だけ。ほかに `addSubview` したビューの
   重なり順は保証されない。中身は 1 つのビューにまとめて `contentView` に入れる。
 - `NSGlassEffectContainerView` の `spacing` は既定 0。0 でも描画はまとめられ、形は融合しない。
@@ -82,8 +85,8 @@ SDK や objc2 を上げたら確かめ直す。
 | `window/sidebar.rs` サイドバー | 同上 | — |
 | `window/toolbar_button.rs` ツールバーのボタン | 枠なしの `NSButton` に、ホバーの角丸の背景を自前で描く（Glass の台は付けない） | — |
 | `window/address_bar.rs` アドレスバー | `NSGlassEffectView`（カプセル形、プライベートは紫の `tintColor`） | — |
-| `find_bar.rs` ページ内検索のバー | `NSGlassEffectView`（`Regular`、カプセル形）に移行済み | — |
-| `link_status.rs` リンクの URL（ページの左下） | `NSGlassEffectView`（`Regular`、カプセル形、高さ 26pt）。非公開のデリゲート `_webView:mouseDidMoveOverElement:withFlags:userInfo:` で受ける | — |
+| `find_bar.rs` ページ内検索のバー | `ui::FloatingGlass`（`Regular`、カプセル形） | — |
+| `link_status.rs` リンクの URL（ページの左下） | `ui::FloatingGlass`（`Regular`、カプセル形、高さ 26pt）。非公開のデリゲート `_webView:mouseDidMoveOverElement:withFlags:userInfo:` で受ける | — |
 | `suggestions.rs` アドレスバーの候補 | 子ウィンドウに `NSVisualEffectView`（`Menu`）、角の丸み 10pt | 同上 |
 
 ## 5. 色

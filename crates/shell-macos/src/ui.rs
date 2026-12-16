@@ -9,11 +9,13 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};
 use objc2_app_kit::{
-    NSAutoresizingMaskOptions, NSBackingStoreType, NSBox, NSBoxType, NSButton, NSColor, NSImage,
-    NSResponder, NSTitlePosition, NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial,
-    NSVisualEffectState, NSVisualEffectView, NSWindow, NSWindowStyleMask, NSWorkspace,
+    NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
+    NSAutoresizingMaskOptions, NSBackingStoreType, NSBox, NSBoxType, NSButton, NSColor,
+    NSGlassEffectView, NSGlassEffectViewStyle, NSImage, NSResponder, NSTitlePosition, NSView,
+    NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
+    NSWindow, NSWindowStyleMask, NSWorkspace,
 };
-use objc2_foundation::{NSObject, NSPoint, NSRect, NSSize, NSString};
+use objc2_foundation::{NSArray, NSObject, NSPoint, NSRect, NSSize, NSString};
 
 define_class!(
     /// 上端を原点にするビュー（スクロールビューの中身を上から詰めるため）。
@@ -154,6 +156,71 @@ pub(crate) fn chrome_backdrop(mtm: MainThreadMarker) -> Retained<NSVisualEffectV
     );
     backdrop.addSubview(&tint);
     backdrop
+}
+
+/// ダークテーマのときに Glass の後ろに敷く下地の明るさ（暗いページの上と同じ見え方になる）
+const DARK_GLASS_BACKING_WHITE: f64 = 0.07;
+
+/// ダークテーマのときに Glass に重ねる黒の濃さ
+const DARK_GLASS_TINT_ALPHA: f64 = 0.4;
+
+/// ページの上に浮かべる Liquid Glass。ダークテーマのときは、明るいページの上でも黒いままにする。
+///
+/// Glass は後ろの明るさに合わせて明るく・暗くなるので、ダークテーマのときは後ろに暗い下地を敷き、
+/// 黒を少し重ねる（tintColor だけでは、白いページの上で文字が暗い色になり、灰色にしかならない）。
+/// 位置と大きさは `view` に設定する。中身は `glass` の contentView に置く。
+pub(crate) struct FloatingGlass {
+    pub(crate) view: Retained<NSView>,
+    pub(crate) glass: Retained<NSGlassEffectView>,
+    backing: Retained<NSBox>,
+}
+
+impl FloatingGlass {
+    pub(crate) fn new(mtm: MainThreadMarker, frame: NSRect, corner_radius: f64) -> Self {
+        let view = NSView::initWithFrame(NSView::alloc(mtm), frame);
+        let fill = NSAutoresizingMaskOptions::ViewWidthSizable
+            | NSAutoresizingMaskOptions::ViewHeightSizable;
+        let bounds = view.bounds();
+        let backing = NSBox::initWithFrame(NSBox::alloc(mtm), bounds);
+        backing.setBoxType(NSBoxType::Custom);
+        backing.setTitlePosition(NSTitlePosition::NoTitle);
+        backing.setBorderWidth(0.0);
+        backing.setCornerRadius(corner_radius);
+        backing.setFillColor(&NSColor::colorWithWhite_alpha(
+            DARK_GLASS_BACKING_WHITE,
+            1.0,
+        ));
+        backing.setAutoresizingMask(fill);
+        backing.setHidden(true);
+        view.addSubview(&backing);
+        let glass = NSGlassEffectView::initWithFrame(NSGlassEffectView::alloc(mtm), bounds);
+        glass.setStyle(NSGlassEffectViewStyle::Regular);
+        glass.setCornerRadius(corner_radius);
+        glass.setAutoresizingMask(fill);
+        view.addSubview(&glass);
+        Self {
+            view,
+            glass,
+            backing,
+        }
+    }
+
+    /// ウィンドウのテーマに合わせて、下地を出す・隠す（表示するたびと、ウィンドウが前面になったときに呼ぶ）
+    pub(crate) fn refresh_theme(&self) {
+        // SAFETY: AppKit が定義する定数を読むだけ
+        let (aqua, dark) = unsafe { (NSAppearanceNameAqua, NSAppearanceNameDarkAqua) };
+        let names = NSArray::from_slice(&[aqua, dark]);
+        let is_dark = self
+            .view
+            .effectiveAppearance()
+            .bestMatchFromAppearancesWithNames(&names)
+            .is_some_and(|name| name.isEqualToString(dark));
+        self.backing.setHidden(!is_dark);
+        // 下地だけでは、まわりの明るいページを拾って灰色に寄るので、黒を少し重ねる
+        let tint =
+            is_dark.then(|| NSColor::blackColor().colorWithAlphaComponent(DARK_GLASS_TINT_ALPHA));
+        self.glass.setTintColor(tint.as_deref());
+    }
 }
 
 /// アニメーションの時間。「視差効果を減らす」が入っていたら 0（アニメーションせずにすぐ切り替える）

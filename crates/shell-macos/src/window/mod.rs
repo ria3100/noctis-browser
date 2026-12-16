@@ -1136,6 +1136,7 @@ define_class!(
             else {
                 return;
             };
+            find_bar.glass.refresh_theme();
             find_bar.view.setHidden(false);
             window.makeFirstResponder(Some(&find_bar.field));
             select_all_text(&find_bar.field);
@@ -1214,6 +1215,13 @@ impl WindowController {
             .flatten()
         {
             ui::set_chrome_backdrop_active(backdrop, active);
+        }
+        // テーマを変えるとウィンドウは前面から外れるので、ここで浮かべた Glass の下地も合わせる
+        if let Some(find_bar) = ivars.find_bar.get() {
+            find_bar.glass.refresh_theme();
+        }
+        if let Some(link_status) = ivars.link_status.get() {
+            link_status.glass.refresh_theme();
         }
     }
 
