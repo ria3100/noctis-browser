@@ -25,10 +25,6 @@ pub(crate) use tabs::{Activation, AddressText};
 use crate::cocoa::{
     NavigationActionExt, NavigationResponseExt, WebViewExt, keep_when_closed, select_all_text,
 };
-use objc2_app_kit::NSBox;
-use objc2_app_kit::NSBoxType;
-use objc2_app_kit::NSColor;
-use objc2_app_kit::NSTitlePosition;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::ffi::c_void;
 
@@ -46,9 +42,8 @@ use objc2_app_kit::{
     NSLayoutConstraint, NSMenu, NSMenuDelegate, NSMenuItem, NSModalResponse, NSModalResponseAbort,
     NSModalResponseOK, NSResponder, NSSavePanel, NSSearchFieldDelegate, NSStackView, NSTextField,
     NSTextFieldDelegate, NSTextView, NSToolbar, NSToolbarDelegate, NSToolbarItem,
-    NSToolbarItemValidation, NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial,
-    NSVisualEffectState, NSVisualEffectView, NSWindow, NSWindowDelegate, NSWindowStyleMask,
-    NSWindowTitleVisibility, NSWindowToolbarStyle,
+    NSToolbarItemValidation, NSView, NSVisualEffectView, NSWindow, NSWindowDelegate,
+    NSWindowStyleMask, NSWindowTitleVisibility, NSWindowToolbarStyle,
 };
 use objc2_foundation::{
     NSArray, NSError, NSKeyValueObservingOptions, NSNotification, NSObject,
@@ -64,7 +59,7 @@ use url::Url;
 
 use crate::app::{open_browser_window, save_all_sessions};
 use crate::pdf::write_pdf;
-use crate::ui::{FlippedView, is_same_object, symbol_image};
+use crate::ui::{self, FlippedView, is_same_object, symbol_image};
 use crate::webkit::{blocked_port_of, show_blocked_port_page};
 use crate::webkit::{
     is_attachment, is_muted, link_new_tab_disposition, load, make_configuration,
@@ -138,10 +133,6 @@ pub(crate) enum WindowKind {
     /// プライベートウィンドウ（Cookie などを保存せず、履歴にもタブの保存にも残さない）
     Private,
 }
-
-/// ツールバーの背面のぼかしに重ねる、ウィンドウの背景色の濃さ。
-/// Zen のツールバーを測ると、後ろの壁紙の色が 2 割ほど透けていたので、それに近づける
-const TOOLBAR_BACKDROP_TINT_ALPHA: f64 = 0.7;
 
 #[derive(Default)]
 pub(crate) struct Ivars {
@@ -1221,30 +1212,11 @@ impl WindowController {
         );
         root.addSubview(&container);
 
-        // ツールバーの背面のぼかし（ページより手前。高さは layout_content で合わせる）。
-        // ウィンドウの後ろ（デスクトップや他のウィンドウ）をぼかして透かす
-        let backdrop = NSVisualEffectView::new(mtm);
-        // マテリアルは Zen ブラウザと同程度に透ける Popover（Titlebar は色が沈みすぎる）
-        backdrop.setMaterial(NSVisualEffectMaterial::Popover);
-        backdrop.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
-        backdrop.setState(NSVisualEffectState::FollowsWindowActiveState);
+        // ツールバーの背面のぼかし（ページより手前。高さは layout_content で合わせる）
+        let backdrop = ui::chrome_backdrop(mtm);
         backdrop.setAutoresizingMask(
             NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewMinYMargin,
         );
-        // ぼかしだけでは後ろが透けすぎるので、ウィンドウの背景色を重ねて Zen と同じくらいに抑える
-        let tint = NSBox::new(mtm);
-        tint.setBoxType(NSBoxType::Custom);
-        tint.setTitlePosition(NSTitlePosition::NoTitle);
-        tint.setBorderWidth(0.0);
-        tint.setFillColor(
-            &NSColor::windowBackgroundColor().colorWithAlphaComponent(TOOLBAR_BACKDROP_TINT_ALPHA),
-        );
-        tint.setFrame(backdrop.bounds());
-        tint.setAutoresizingMask(
-            NSAutoresizingMaskOptions::ViewWidthSizable
-                | NSAutoresizingMaskOptions::ViewHeightSizable,
-        );
-        backdrop.addSubview(&tint);
         root.addSubview(&backdrop);
         let _ = ivars.toolbar_backdrop.set(backdrop);
 

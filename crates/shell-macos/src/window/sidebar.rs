@@ -17,13 +17,12 @@ use objc2_app_kit::{
     NSAutoresizingMaskOptions, NSBox, NSBoxType, NSButton, NSColor, NSEvent, NSImage,
     NSImageScaling, NSImageView, NSLayoutAttribute, NSLayoutConstraintOrientation, NSLineBreakMode,
     NSResponder, NSScrollView, NSStackView, NSTextAlignment, NSTextField, NSTitlePosition,
-    NSUserInterfaceLayoutOrientation, NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial,
-    NSVisualEffectState, NSVisualEffectView,
+    NSUserInterfaceLayoutOrientation, NSView, NSVisualEffectView,
 };
 use objc2_foundation::NSNumber;
 use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSSize, NSString};
 
-use crate::ui::{FlippedView, secondary_symbol_button, symbol_image};
+use crate::ui::{self, FlippedView, secondary_symbol_button, symbol_image};
 use crate::webkit::{is_muted, is_playing_audio, tab_label};
 use crate::window::address_bar::ADDRESS_BAR_FILL_ALPHA;
 use crate::window::{WindowController, controller_for_view};
@@ -147,10 +146,7 @@ impl WindowController {
     pub(crate) fn make_sidebar(&self) -> (Retained<NSVisualEffectView>, Retained<NSStackView>) {
         let mtm = self.mtm();
         // ツールバーと同じぼかしにして、ツールバーとひと続きに見せる
-        let sidebar = NSVisualEffectView::new(mtm);
-        sidebar.setMaterial(NSVisualEffectMaterial::Popover);
-        sidebar.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
-        sidebar.setState(NSVisualEffectState::FollowsWindowActiveState);
+        let sidebar = ui::chrome_backdrop(mtm);
         sidebar.setAutoresizingMask(NSAutoresizingMaskOptions::ViewHeightSizable);
         // 細くするアニメーションの途中で、はみ出した文字がページの上に描かれないようにする
         sidebar.setClipsToBounds(true);

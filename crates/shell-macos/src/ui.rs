@@ -9,8 +9,9 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{MainThreadMarker, MainThreadOnly, Message, define_class};
 use objc2_app_kit::{
-    NSBackingStoreType, NSButton, NSColor, NSImage, NSResponder, NSView, NSWindow,
-    NSWindowStyleMask, NSWorkspace,
+    NSAutoresizingMaskOptions, NSBackingStoreType, NSBox, NSBoxType, NSButton, NSColor, NSImage,
+    NSResponder, NSTitlePosition, NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial,
+    NSVisualEffectState, NSVisualEffectView, NSWindow, NSWindowStyleMask, NSWorkspace,
 };
 use objc2_foundation::{NSObject, NSPoint, NSRect, NSSize, NSString};
 
@@ -69,6 +70,35 @@ pub(crate) fn secondary_symbol_button(
 }
 
 /// アニメーションの時間。「視差効果を減らす」が入っていたら 0（アニメーションせずにすぐ切り替える）
+/// ツールバーとサイドバーの背面のぼかしに重ねる、ウィンドウの背景色の濃さ。
+/// Zen と同じ色の背景の上で測り、アクティブのときの透け具合が近くなる値にした
+const CHROME_BACKDROP_TINT_ALPHA: f64 = 0.25;
+
+/// ツールバーとサイドバーの背面に敷く、ウィンドウの後ろ（デスクトップや他のウィンドウ）を
+/// ぼかして透かすビュー。アクティブなときだけ透け、非アクティブなときは不透明な灰色になる。
+///
+/// マテリアルは、色を残して透ける FullScreenUI（Popover は色が抜けて灰色寄りになる）。
+/// そのままでは Zen より明るく透けるので、ウィンドウの背景色を薄く重ねて抑える。
+pub(crate) fn chrome_backdrop(mtm: MainThreadMarker) -> Retained<NSVisualEffectView> {
+    let backdrop = NSVisualEffectView::new(mtm);
+    backdrop.setMaterial(NSVisualEffectMaterial::FullScreenUI);
+    backdrop.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
+    backdrop.setState(NSVisualEffectState::FollowsWindowActiveState);
+    let tint = NSBox::new(mtm);
+    tint.setBoxType(NSBoxType::Custom);
+    tint.setTitlePosition(NSTitlePosition::NoTitle);
+    tint.setBorderWidth(0.0);
+    tint.setFillColor(
+        &NSColor::windowBackgroundColor().colorWithAlphaComponent(CHROME_BACKDROP_TINT_ALPHA),
+    );
+    tint.setFrame(backdrop.bounds());
+    tint.setAutoresizingMask(
+        NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable,
+    );
+    backdrop.addSubview(&tint);
+    backdrop
+}
+
 pub(crate) fn animation_duration(duration: f64) -> f64 {
     if NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion() {
         0.0
