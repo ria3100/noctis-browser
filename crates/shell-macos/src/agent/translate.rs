@@ -7,6 +7,9 @@
 //! 文字のかたまりを JSON の配列にして、軽いモデル（Claude Code は Haiku、agy は Gemini 4 Hydrogen Low）に
 //! 1 回ずつの実行（`-p`）で訳してもらい、同じ数の JSON の配列で受け取る。道具・MCP・設定ファイルは読ませず、
 //! 空の作業用フォルダで動かす（プロジェクトの指示などを読み込まないため）。
+//!
+//! 訳文はアプリを動かしている間だけメモリに覚え、同じ文はエージェントに送らない
+//! （翻訳 → 原文 → 翻訳と切り替えても、トークンを使わないように）。
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -26,11 +29,22 @@ const AGY_MODEL: &str = "gemini-4-hydrogen-low";
 pub(crate) const MAX_TEXTS: usize = 40;
 pub(crate) const MAX_CHARS: usize = 6000;
 
+/// 覚えておく訳文の数の上限（超えたら全部忘れる）
+const CACHE_LIMIT: usize = 50_000;
+
 type Done = Box<dyn FnOnce(Result<Vec<String>, String>)>;
 
 thread_local! {
     /// 返事を待っている翻訳（番号ごと。メインスレッドだけで使う）
     static PENDING: RefCell<(u64, HashMap<u64, Done>)> = RefCell::new((0, HashMap::new()));
+    /// 覚えている訳文（鍵はエージェント・訳す先の言語・原文。メインスレッドだけで使う）
+    static CACHE: RefCell<HashMap<CacheKey, String>> = RefCell::new(HashMap::new());
+}
+
+type CacheKey = (&'static str, String, String);
+
+fn cache_key(kind: AgentKind, target: &str, text: &str) -> CacheKey {
+    (kind.key(), target.to_owned(), text.to_owned())
 }
 
 /// 頼む文章（訳す先の言語の名前と、訳す文字のかたまり）。番号を鍵にした JSON のオブジェクトで渡す
@@ -72,8 +86,12 @@ pub(crate) fn parse(output: &str, count: usize) -> Result<Vec<Option<String>>, S
     }
 }
 
-/// texts を訳す。抜けた文はもう一度だけ頼み、それでも抜けたものは原文のままにする
-fn translate_all(kind: AgentKind, texts: &[String], target: &str) -> Result<Vec<String>, String> {
+/// texts を訳す。抜けた文はもう一度だけ頼む（それでも抜けたものは None）
+fn translate_all(
+    kind: AgentKind,
+    texts: &[String],
+    target: &str,
+) -> Result<Vec<Option<String>>, String> {
     let mut list = parse(&run(kind, &prompt(target, texts))?, texts.len())?;
     let missing: Vec<usize> = (0..texts.len()).filter(|&i| list[i].is_none()).collect();
     if !missing.is_empty() {
@@ -84,11 +102,7 @@ fn translate_all(kind: AgentKind, texts: &[String], target: &str) -> Result<Vec<
             }
         }
     }
-    Ok(list
-        .into_iter()
-        .zip(texts)
-        .map(|(translated, original)| translated.unwrap_or_else(|| original.clone()))
-        .collect())
+    Ok(list)
 }
 
 /// 起動の引数
@@ -156,7 +170,8 @@ fn run(kind: AgentKind, prompt: &str) -> Result<String, String> {
     }
 }
 
-/// texts を target（言語の名前）に訳す。終わったら done をメインスレッドで呼ぶ（訳文は texts と同じ順）
+/// texts を target（言語の名前）に訳す。終わったら done をメインスレッドで呼ぶ（訳文は texts と同じ順）。
+/// 覚えている訳文はそのまま使い、残りだけをエージェントに頼む。訳せなかった文は原文のままにする
 pub(crate) fn translate(
     kind: AgentKind,
     texts: &[String],
@@ -170,17 +185,54 @@ pub(crate) fn translate(
         pending.1.insert(id, Box::new(done));
         id
     });
-    let texts = texts.to_vec();
+    let mut list: Vec<Option<String>> = CACHE.with(|cache| {
+        let cache = cache.borrow();
+        texts
+            .iter()
+            .map(|text| cache.get(&cache_key(kind, target, text)).cloned())
+            .collect()
+    });
+    let missing: Vec<usize> = (0..texts.len()).filter(|&i| list[i].is_none()).collect();
+    let originals = texts.to_vec();
     let target = target.to_owned();
+    if missing.is_empty() {
+        // すべて覚えていた。呼び出し側の流れをそろえるため、done は後で呼ぶ
+        on_main(move || finish(id, Ok(list.into_iter().flatten().collect())));
+        return;
+    }
+    let request: Vec<String> = missing.iter().map(|&i| texts[i].clone()).collect();
     std::thread::spawn(move || {
-        let result = translate_all(kind, &texts, &target);
+        let result = translate_all(kind, &request, &target);
         on_main(move || {
-            let done = PENDING.with(|pending| pending.borrow_mut().1.remove(&id));
-            if let Some(done) = done {
-                done(result);
-            }
+            let result = result.map(|translated| {
+                CACHE.with(|cache| {
+                    let mut cache = cache.borrow_mut();
+                    if cache.len() > CACHE_LIMIT {
+                        cache.clear();
+                    }
+                    for (&i, text) in missing.iter().zip(translated) {
+                        if let Some(text) = &text {
+                            cache.insert(cache_key(kind, &target, &originals[i]), text.clone());
+                        }
+                        list[i] = text;
+                    }
+                });
+                list.into_iter()
+                    .zip(originals)
+                    .map(|(translated, original)| translated.unwrap_or(original))
+                    .collect()
+            });
+            finish(id, result);
         });
     });
+}
+
+/// 待っていた done を呼ぶ
+fn finish(id: u64, result: Result<Vec<String>, String>) {
+    let done = PENDING.with(|pending| pending.borrow_mut().1.remove(&id));
+    if let Some(done) = done {
+        done(result);
+    }
 }
 
 #[cfg(test)]
