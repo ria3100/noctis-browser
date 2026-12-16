@@ -33,30 +33,62 @@ thread_local! {
     static PENDING: RefCell<(u64, HashMap<u64, Done>)> = RefCell::new((0, HashMap::new()));
 }
 
-/// 頼む文章（訳す先の言語の名前と、訳す文字のかたまり）
+/// 頼む文章（訳す先の言語の名前と、訳す文字のかたまり）。番号を鍵にした JSON のオブジェクトで渡す
+/// （返事を番号で照らし合わせ、抜けた文を見つけられるように）
 pub(crate) fn prompt(target: &str, texts: &[String]) -> String {
-    let list = serde_json::to_string(texts).unwrap_or_else(|_| "[]".to_owned());
+    let map: serde_json::Map<String, serde_json::Value> = texts
+        .iter()
+        .enumerate()
+        .map(|(i, t)| (i.to_string(), serde_json::Value::String(t.clone())))
+        .collect();
+    let list = serde_json::Value::Object(map).to_string();
     format!(
-        "次の JSON 配列の各要素を{target}に翻訳してください。\
-         出力は、訳文を同じ順序・同じ要素数で並べた JSON 配列だけにしてください。\
+        "次の JSON オブジェクトの各値を{target}に翻訳してください。\
+         出力は、同じ鍵（番号）に訳文を入れた JSON オブジェクトだけにしてください。\
+         鍵は 1 つも省かず、要素どうしをまとめないでください（文の途中で切れている要素も、その部分だけを訳します）。\
          説明やコードブロックは付けないでください。訳せない要素（固有名詞や記号だけのもの）はそのまま返してください。\n\n{list}"
     )
 }
 
-/// 返事から訳文の配列を読む（数が合わなければエラー）
-pub(crate) fn parse(output: &str, count: usize) -> Result<Vec<String>, String> {
-    let start = output.find('[').ok_or("返事に訳文がありません")?;
-    let end = output.rfind(']').ok_or("返事に訳文がありません")?;
-    let list: Vec<String> = serde_json::from_str(output.get(start..=end).unwrap_or_default())
-        .map_err(|_| "返事を読めません".to_owned())?;
-    if list.len() == count {
+/// 返事から訳文を読む（番号ごと。返事になかった番号は None）。何も読めなければエラー
+pub(crate) fn parse(output: &str, count: usize) -> Result<Vec<Option<String>>, String> {
+    let start = output.find('{').ok_or("返事に訳文がありません")?;
+    let end = output.rfind('}').ok_or("返事に訳文がありません")?;
+    let value: serde_json::Value =
+        serde_json::from_str(output.get(start..=end).unwrap_or_default())
+            .map_err(|_| "返事を読めません".to_owned())?;
+    let map = value.as_object().ok_or("返事を読めません")?;
+    let list: Vec<Option<String>> = (0..count)
+        .map(|i| {
+            map.get(&i.to_string())
+                .and_then(|v| v.as_str())
+                .map(str::to_owned)
+        })
+        .collect();
+    if list.iter().any(Option::is_some) {
         Ok(list)
     } else {
-        Err(format!(
-            "訳文の数が合いません（{count} 件のうち {} 件）",
-            list.len()
-        ))
+        Err("返事に訳文がありません".to_owned())
     }
+}
+
+/// texts を訳す。抜けた文はもう一度だけ頼み、それでも抜けたものは原文のままにする
+fn translate_all(kind: AgentKind, texts: &[String], target: &str) -> Result<Vec<String>, String> {
+    let mut list = parse(&run(kind, &prompt(target, texts))?, texts.len())?;
+    let missing: Vec<usize> = (0..texts.len()).filter(|&i| list[i].is_none()).collect();
+    if !missing.is_empty() {
+        let retry: Vec<String> = missing.iter().map(|&i| texts[i].clone()).collect();
+        if let Ok(again) = run(kind, &prompt(target, &retry)).and_then(|o| parse(&o, retry.len())) {
+            for (&i, text) in missing.iter().zip(again) {
+                list[i] = text;
+            }
+        }
+    }
+    Ok(list
+        .into_iter()
+        .zip(texts)
+        .map(|(translated, original)| translated.unwrap_or_else(|| original.clone()))
+        .collect())
 }
 
 /// 起動の引数
@@ -138,10 +170,10 @@ pub(crate) fn translate(
         pending.1.insert(id, Box::new(done));
         id
     });
-    let prompt = prompt(target, texts);
-    let count = texts.len();
+    let texts = texts.to_vec();
+    let target = target.to_owned();
     std::thread::spawn(move || {
-        let result = run(kind, &prompt).and_then(|output| parse(&output, count));
+        let result = translate_all(kind, &texts, &target);
         on_main(move || {
             let done = PENDING.with(|pending| pending.borrow_mut().1.remove(&id));
             if let Some(done) = done {
@@ -157,9 +189,17 @@ mod tests {
 
     #[test]
     fn parses_translated_array() {
-        let output = "Warning: something\n[\"一\",\"二\"]\n";
-        assert_eq!(parse(output, 2), Ok(vec!["一".to_owned(), "二".to_owned()]));
-        assert!(parse("[\"一\"]", 2).is_err());
+        let output = "Warning: something\n{\"0\":\"一\",\"1\":\"二\"}\n";
+        assert_eq!(
+            parse(output, 2),
+            Ok(vec![Some("一".to_owned()), Some("二".to_owned())])
+        );
+        // 抜けた番号は None
+        assert_eq!(
+            parse("{\"1\":\"二\"}", 2),
+            Ok(vec![None, Some("二".to_owned())])
+        );
+        assert!(parse("{}", 1).is_err());
         assert!(parse("訳せません", 1).is_err());
     }
 
