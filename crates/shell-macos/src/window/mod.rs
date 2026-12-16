@@ -214,6 +214,8 @@ pub(crate) struct Ivars {
     address_box: OnceCell<Retained<NSGlassEffectView>>,
     /// アドレスバーの入れ物（ツールバーの項目の中身。分割表示のときは左右に分ける）
     address_holder: OnceCell<split_address::AddressHolder>,
+    /// ツールバーの左のボタン（サイドバー・戻る・進む・再読み込み）。分割表示のアドレスバーが重ならないように使う
+    navigation_stack: OnceCell<Retained<objc2_app_kit::NSStackView>>,
     /// アドレスバーの右端の星（ブックマークに追加 / 削除）
     bookmark_button: OnceCell<Retained<NSButton>>,
     /// アドレスバーの左端の鍵と、文字欄の左端の制約（鍵なし / 鍵あり）

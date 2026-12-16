@@ -29,7 +29,7 @@ use crate::cocoa::menu_item;
 use crate::ui::{is_same_object, round_corners};
 
 /// 並べた 2 つのタブの間の幅
-const SPLIT_GAP: f64 = PAGE_MARGIN;
+pub(super) const SPLIT_GAP: f64 = PAGE_MARGIN;
 
 /// 表示中のほうの縁取りの太さと濃さ
 const RIM_WIDTH: f64 = 2.0;

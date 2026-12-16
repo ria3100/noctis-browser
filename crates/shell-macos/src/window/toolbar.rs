@@ -124,6 +124,8 @@ impl WindowController {
             // （入れ物はツールバーが決めた高さになり、アドレスバーはその中央に置く）
             let holder = self.ivars().address_holder.get()?;
             item.setView(Some(&holder.view));
+            // 枠を付けない（分割表示でカプセルの間が空いたとき、項目の台が見えないように）
+            item.setBordered(false);
             item.setLabel(&NSString::from_str("アドレス"));
             item.setVisibilityPriority(NSToolbarItemVisibilityPriorityHigh);
             return Some(item);
@@ -169,6 +171,7 @@ impl WindowController {
             }
             labels.push(label);
         }
+        let _ = self.ivars().navigation_stack.set(stack.clone());
         let item = ButtonToolbarItem::new(mtm, identifier, &stack);
         item.setLabel(&NSString::from_str(&labels.join("・")));
         // 枠を付けない（付けると、まとめた全体に Liquid Glass の台が付く）

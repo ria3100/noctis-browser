@@ -6,7 +6,8 @@
 //!
 //! 操作の対象のタブの側には、いつものアドレスバー（入力できる）を置き、もう一方の側には
 //! そのタブの URL を出すだけのカプセル（[`PeerAddress`]）を置く。カプセルを押すと、そちらのタブが
-//! 操作の対象になり、アドレスバーがその側へ移る。幅は左右のページの割合に合わせる。
+//! 操作の対象になり、アドレスバーがその側へ移る。左右のページを 50:50 とみなし、それぞれのカプセルを
+//! そのページの真上（中央）に置く（境目を動かしても、カプセルの位置は変えない）。
 
 use std::cell::{Cell, RefCell};
 
@@ -27,8 +28,17 @@ use super::{TabId, WindowController};
 use crate::cocoa::WebViewExt;
 use crate::ui::OverflowView;
 
-/// 分割表示のときの、左右のアドレスバーの間
-const SPLIT_ADDRESS_GAP: f64 = 8.0;
+/// 分割表示のときの、カプセルの左右とページの端との間
+const SPLIT_ADDRESS_INSET: f64 = 16.0;
+
+/// 分割表示のときの、カプセルとツールバーの左右のボタンとの間
+const SPLIT_ADDRESS_BUTTON_MARGIN: f64 = 12.0;
+
+/// ツールバーの右のボタンの位置がわからないとき（チャットのボタンがない）に空けておく幅
+const TOOLBAR_TRAILING_RESERVE: f64 = 60.0;
+
+/// 分割表示のときの、カプセルの幅の下限
+const SPLIT_ADDRESS_MIN_WIDTH: f64 = 120.0;
 
 define_class!(
     /// 分割表示の、操作の対象でない側のタブの URL を出すカプセル。押すとそのタブを操作の対象にする
@@ -77,8 +87,13 @@ pub(crate) struct AddressHolder {
 enum Layout {
     /// 分割していない（アドレスバーだけ）
     Single,
-    /// 分割表示（アドレスバーが左か、と左の割合）
-    Split { address_left: bool, ratio: f64 },
+    /// 分割表示。アドレスバーが左か、入れ物の中央から左右のカプセルの中央までのずれ、カプセルの幅
+    Split {
+        address_left: bool,
+        left_offset: f64,
+        right_offset: f64,
+        width: f64,
+    },
 }
 
 impl WindowController {
@@ -156,16 +171,64 @@ impl WindowController {
         };
         let active = self.ivars().active_tab.get();
         let split = self.ivars().split.get().zip(self.split_partner());
-        let layout = split.map_or(Layout::Single, |((left, _), _)| Layout::Split {
-            address_left: active == Some(left),
-            ratio: self.split_ratio(),
-        });
+        let layout = match (split, self.split_address_geometry()) {
+            (Some(((left, _), _)), Some((left_offset, right_offset, width))) => Layout::Split {
+                address_left: active == Some(left),
+                left_offset,
+                right_offset,
+                width,
+            },
+            _ => Layout::Single,
+        };
         if let Some((_, partner)) = split {
             let url = self.tab_url(partner).unwrap_or_default();
             holder.peer_label.setStringValue(&NSString::from_str(&url));
             holder.peer.setToolTip(Some(&NSString::from_str(&url)));
         }
         arrange_address_holder(holder, address_box, layout);
+    }
+
+    /// 左右のページを 50:50 とみなしたときの、入れ物の中央から左右のページの中央までのずれと、
+    /// カプセルの幅。入れ物はツールバーの中央（ウィンドウの中央）にある
+    fn split_address_geometry(&self) -> Option<(f64, f64, f64)> {
+        let window = self.ivars().window.get()?;
+        let center = window.frame().size.width / 2.0;
+        let page = self.page_area();
+        let pane_width = (page.size.width - super::split::SPLIT_GAP) / 2.0;
+        let left = page.origin.x + pane_width / 2.0;
+        let right = page.origin.x + page.size.width - pane_width / 2.0;
+        // ツールバーの左右のボタンに重なるなら、中央を保ったまま幅を縮める
+        let (start, end) = self.toolbar_free_range(window.frame().size.width);
+        let width = (pane_width - SPLIT_ADDRESS_INSET * 2.0)
+            .min((left - start) * 2.0)
+            .min((end - right) * 2.0)
+            .clamp(SPLIT_ADDRESS_MIN_WIDTH, ADDRESS_BAR_MAX_WIDTH);
+        Some((left - center, right - center, width))
+    }
+
+    /// ツールバーで、左右のボタンに挟まれた空き（ウィンドウの座標の x の範囲）
+    fn toolbar_free_range(&self, window_width: f64) -> (f64, f64) {
+        let edges = |view: &NSView| {
+            let frame = view.convertRect_toView(view.bounds(), None);
+            (frame.origin.x, frame.origin.x + frame.size.width)
+        };
+        let start = self
+            .ivars()
+            .navigation_stack
+            .get()
+            .map_or(0.0, |stack| edges(stack).1);
+        let end = self
+            .ivars()
+            .chat_button
+            .get()
+            .filter(|button| button.window().is_some())
+            .map_or(window_width - TOOLBAR_TRAILING_RESERVE, |button| {
+                edges(button).0
+            });
+        (
+            start + SPLIT_ADDRESS_BUTTON_MARGIN,
+            end - SPLIT_ADDRESS_BUTTON_MARGIN,
+        )
     }
 
     /// `id` のタブの URL（何も開いていなければ None）
@@ -220,31 +283,24 @@ fn arrange_address_holder(holder: &AddressHolder, address_box: &NSGlassEffectVie
         ],
         Layout::Split {
             address_left,
-            ratio,
+            left_offset,
+            right_offset,
+            width,
         } => {
-            let (first, second): (&NSView, &NSView) = if address_left {
+            let (left, right): (&NSView, &NSView) = if address_left {
                 (address_box, peer)
             } else {
                 (peer, address_box)
             };
-            // 左の幅 = (全体 - 間) × 左の割合
+            // 入れ物の外にはみ出してもよい（OverflowView が押されたことを中身に届ける）
             vec![
-                first
-                    .leadingAnchor()
-                    .constraintEqualToAnchor(&view.leadingAnchor()),
-                second
-                    .leadingAnchor()
-                    .constraintEqualToAnchor_constant(&first.trailingAnchor(), SPLIT_ADDRESS_GAP),
-                second
-                    .trailingAnchor()
-                    .constraintEqualToAnchor(&view.trailingAnchor()),
-                first
-                    .widthAnchor()
-                    .constraintEqualToAnchor_multiplier_constant(
-                        &view.widthAnchor(),
-                        ratio,
-                        -SPLIT_ADDRESS_GAP * ratio,
-                    ),
+                left.centerXAnchor()
+                    .constraintEqualToAnchor_constant(&view.centerXAnchor(), left_offset),
+                right
+                    .centerXAnchor()
+                    .constraintEqualToAnchor_constant(&view.centerXAnchor(), right_offset),
+                left.widthAnchor().constraintEqualToConstant(width),
+                right.widthAnchor().constraintEqualToConstant(width),
             ]
         }
     };
