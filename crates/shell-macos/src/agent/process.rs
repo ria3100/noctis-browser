@@ -199,7 +199,8 @@ pub(super) fn spawn(
 fn run(session: SessionId, kind: AgentKind, args: &[String], cwd: &Path, log: &Path) {
     let Some(program) = find_program(kind.program()) else {
         let message = format!(
-            "{} was not found. Install it and sign in, then try again.",
+            "{}（{}）が見つかりません。インストールしてサインインしてから、もう一度送ってください。",
+            kind.title(),
             kind.program()
         );
         on_main(move || failed(session, message));

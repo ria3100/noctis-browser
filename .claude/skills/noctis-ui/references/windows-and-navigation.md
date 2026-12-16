@@ -81,7 +81,26 @@
   ページは最低 `TERMINAL_MIN_PAGE_HEIGHT`（120pt）残す。境目は `DIVIDER_HIT_HEIGHT`（5pt）でつかめる。
 - 開閉は `TERMINAL_ANIMATION_DURATION`（0.25 秒）。高さは設定に保存する。
 
-## 5. 補助のウィンドウ・シート・ポップオーバー
+## 5. AI チャットのカラム（右側）
+
+- `window/chat_column.rs`（カラムの開閉・幅・境目）と `chat/mod.rs`（中身の `ChatPanel`）。
+  「表示 > AI チャット」（⌃⌘A、`toggleChat:`）で開閉し、プライベートウィンドウでは使えない。
+- 幅は左端（`ChatDivider`）のドラッグで `CHAT_MIN_WIDTH`〜`CHAT_MAX_WIDTH`（280〜640pt、既定 360pt）。
+  NSUserDefaults の `ChatWidth` に保存する。開閉は 0.25 秒で右から出入りする。
+  ターミナルとページ内検索バーは、カラムの幅を除いた範囲に置く（`layout.rs` の `chat_width`）。
+- 構成は上から、見出し（`HEADER_HEIGHT` 36pt。セッションの `NSPopUpButton`、新しいチャット、「…」）、
+  区切り、会話の表示、入力欄（`INPUT_HEIGHT` 72pt）。背景はサイドバーと同じ `ui::chrome_backdrop`。
+- セッションの選択は、全ワークスペースのセッションをワークスペースの見出しごとに並べる。
+- 会話の表示は WKWebView（`chat/chat.html`。保存しないデータストア、CSP で外部の読み込みを禁止、背景は透かす）。
+  Markdown は HTML をエスケープしてから書式を付け、リンクは http(s) だけにする。
+  リンクはセッションのワークスペースの新しいタブで開く。確認のカードの答えは `noctis-approval:` のリンクで受け取る。
+  文字色・背景は `prefers-color-scheme` の CSS 変数で、ライトとダークを作り分ける。
+- 入力欄は AppKit の `NSTextView`（Enter で送信、Shift+Enter で改行）。背景は `labelColor` を
+  `INPUT_FILL_ALPHA`（アドレスバーと同じ 0.1）で塗った `NSBox`（Custom）。Writing Tools は右クリックのメニューからだけ使う。
+- エージェントが操作中のタブは隠さずに、表示中のタブの下に重ねる（`set_agent_operating`）。
+  タブを `setHidden` で隠すと WebKit が処理を絞るため。
+
+## 6. 補助のウィンドウ・シート・ポップオーバー
 
 | 種類 | 使うとき | noctis の例 |
 |---|---|---|

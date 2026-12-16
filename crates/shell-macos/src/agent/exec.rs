@@ -91,7 +91,17 @@ impl Call {
             outcome.as_ref().err(),
         );
         let text = match outcome {
-            Ok(contents) => mcp::tool_result(&self.id, &contents, false),
+            Ok(contents) => {
+                // 結果にはページの題名や本文など Web から来た文字が入るので、信頼できない内容として包む
+                let contents: Vec<Content> = contents
+                    .into_iter()
+                    .map(|content| match content {
+                        Content::Text(text) => Content::Text(mcp::mark_untrusted(&text)),
+                        other @ Content::Jpeg(_) => other,
+                    })
+                    .collect();
+                mcp::tool_result(&self.id, &contents, false)
+            }
             Err(message) => mcp::tool_result(&self.id, &[Content::Text(message)], true),
         };
         let _ = self.reply.0.send(text);

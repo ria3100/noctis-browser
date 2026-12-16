@@ -22,7 +22,7 @@ noctis の決まりを添えたもの。HIG の本文は写さず、根拠はリ
 
 | 作業 | 読むもの |
 |---|---|
-| ウィンドウ、ツールバー、サイドバー、分割、補助ウィンドウ、シート | [references/windows-and-navigation.md](references/windows-and-navigation.md) |
+| ウィンドウ、ツールバー、サイドバー、AI チャットのカラム、分割、補助ウィンドウ、シート | [references/windows-and-navigation.md](references/windows-and-navigation.md) |
 | ボタン、メニュー、入力欄、色、文字、SF Symbols、素材、Liquid Glass | [references/controls-and-materials.md](references/controls-and-materials.md) |
 | キーボード操作、VoiceOver、アクセシビリティの設定、アニメーション | [references/accessibility.md](references/accessibility.md) |
 | UI のレビュー | 下の「レビューの確認項目」と、関係する references |
@@ -95,7 +95,7 @@ UI を変えたら、ビルドして `.app` を起動し、画面で確かめる
 
 - [ ] ライト／ダーク × 通常／プライベートの 4 通りで、文字が読め、区切りが見える
 - [ ] ウィンドウが非アクティブのときの見た目が不自然でない
-- [ ] サイドバーの表示／非表示／コンパクト、ターミナルの表示／非表示、ウィンドウの縮小で崩れない
+- [ ] サイドバーの表示／非表示／コンパクト、ターミナルと AI チャットの表示／非表示、ウィンドウの縮小で崩れない
 - [ ] 文言が欄に収まる（切れない）
 - [ ] メニューバーから同じ操作ができ、ショートカットが効く。キーボードだけで操作できる
 - [ ] 画像だけのボタンに説明があり、VoiceOver で読み上げられる
