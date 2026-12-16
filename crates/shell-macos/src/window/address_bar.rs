@@ -11,8 +11,8 @@ use objc2::{
     ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
 };
 use objc2_app_kit::{
-    NSButton, NSColor, NSControl, NSFocusRingType, NSFont, NSGlassEffectView, NSLineBreakMode,
-    NSResponder, NSStackView, NSTextField, NSTextView, NSView,
+    NSApplication, NSButton, NSColor, NSControl, NSEvent, NSEventType, NSFocusRingType, NSFont,
+    NSGlassEffectView, NSLineBreakMode, NSResponder, NSStackView, NSTextField, NSTextView, NSView,
 };
 use objc2_foundation::{NSArray, NSObject, NSObjectProtocol, NSPoint, NSString};
 use url::Url;
@@ -46,6 +46,46 @@ define_class!(
         }
     }
 );
+
+define_class!(
+    /// アドレスバーの文字欄。編集していないときにクリックしたら、全体を選ぶ
+    /// （すぐに打ち直せるように。ドラッグして一部を選んだときは、その選択のままにする）
+    #[unsafe(super(NSTextField, NSControl, NSView, NSResponder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "NoctisAddressField"]
+    struct AddressField;
+
+    impl AddressField {
+        /// クリックで入力の対象になったら、そのクリックの終わりに全体を選ぶ印を付ける
+        #[unsafe(method(becomeFirstResponder))]
+        fn become_first_responder(&self) -> bool {
+            // SAFETY: NSTextField の同名のメソッドを呼ぶだけ
+            let became: bool = unsafe { msg_send![super(self), becomeFirstResponder] };
+            let by_click = NSApplication::sharedApplication(self.mtm())
+                .currentEvent()
+                .is_some_and(|e| e.r#type() == NSEventType::LeftMouseDown);
+            SELECT_ALL_ON_CLICK.set(became && by_click);
+            became
+        }
+
+        #[unsafe(method(mouseDown:))]
+        fn mouse_down(&self, event: &NSEvent) {
+            // SAFETY: NSTextField の同名のメソッドを呼ぶだけ（編集を始め、マウスを離すまで追う）
+            let _: () = unsafe { msg_send![super(self), mouseDown: event] };
+            let caret_only = self
+                .currentEditor()
+                .is_some_and(|e| e.selectedRange().length == 0);
+            if SELECT_ALL_ON_CLICK.replace(false) && caret_only {
+                select_all_text(self);
+            }
+        }
+    }
+);
+
+thread_local! {
+    /// アドレスバーがクリックで入力の対象になったところ（そのクリックの終わりに全体を選ぶ）
+    static SELECT_ALL_ON_CLICK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 
 impl AddressBarContent {
     fn new(mtm: MainThreadMarker) -> Retained<Self> {
@@ -94,7 +134,11 @@ impl WindowController {
     /// 見た目は Zen ブラウザに合わせ、枠なしの文字欄を半透明の角丸の背景（NSBox）に載せる
     /// アドレスバーの文字欄（枠と背景のない 1 行の入力欄）
     fn make_address_field(&self) -> Retained<NSTextField> {
-        let address_bar = NSTextField::textFieldWithString(&NSString::from_str(""), self.mtm());
+        // SAFETY: NSTextField のクラスメソッドを、子クラスに対して呼ぶだけ（子クラスのインスタンスが返る）
+        let address_bar: Retained<AddressField> = unsafe {
+            msg_send![AddressField::class(), textFieldWithString: &*NSString::from_str("")]
+        };
+        let address_bar = Retained::into_super(address_bar);
         address_bar.setBezeled(false);
         address_bar.setDrawsBackground(false);
         address_bar.setFocusRingType(NSFocusRingType::None);

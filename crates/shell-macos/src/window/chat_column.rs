@@ -145,6 +145,7 @@ impl WindowController {
             self.layout_content();
         }
         ivars.chat_visible.set(true);
+        self.refresh_chat_button();
         // 開閉の状態は次の起動のために保存する
         crate::app::save_all_sessions();
         if let Some(panel) = ivars.chat_panel.get() {
@@ -158,6 +159,7 @@ impl WindowController {
     pub(crate) fn hide_chat(&self) {
         let ivars = self.ivars();
         ivars.chat_visible.set(false);
+        self.refresh_chat_button();
         crate::app::save_all_sessions();
         self.animate_chat();
         let Some(window) = ivars.window.get() else {

@@ -10,7 +10,7 @@ use objc2::rc::Retained;
 use objc2::runtime::{ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadOnly, sel};
 use objc2_app_kit::{
-    NSBox, NSBoxType, NSEventModifierFlags, NSFontWeightRegular, NSImage,
+    NSBox, NSBoxType, NSColor, NSEventModifierFlags, NSFontWeightRegular, NSImage,
     NSImageSymbolConfiguration, NSLayoutAttribute, NSMenu, NSMenuItem, NSStackView,
     NSTextAlignment, NSTextField, NSToolbar, NSToolbarDisplayMode,
     NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem, NSToolbarItemVisibilityPriorityHigh,
@@ -62,22 +62,32 @@ pub(crate) const ITEM_RELOAD: &str = "noctis.reload";
 
 pub(crate) const ITEM_MORE: &str = "noctis.more";
 
+pub(crate) const ITEM_CHAT: &str = "noctis.chat";
+
+/// チャットのボタンのアイコン（開いているときは、アクセントカラーで塗る）
+const CHAT_SYMBOL: &str = "bubble.left.and.text.bubble.right";
+
 /// 「…」メニューのズームの行の幅と、「ズーム」の文字の位置（ほかの項目のタイトルにそろえる）
 pub(crate) const ZOOM_MENU_WIDTH: f64 = 320.0;
 
 pub(crate) const ZOOM_MENU_TITLE_X: f64 = 35.0;
 
-pub(crate) fn toolbar_identifiers() -> Retained<NSArray<NSString>> {
+/// ツールバーの項目。`chat` が false（プライベートウィンドウ）ならチャットのボタンを置かない
+pub(crate) fn toolbar_identifiers(chat: bool) -> Retained<NSArray<NSString>> {
     // SAFETY: AppKit が定義する定数を読むだけ。
     let flexible_space = unsafe { NSToolbarFlexibleSpaceItemIdentifier }.copy();
-    NSArray::from_retained_slice(&[
-        // 左にサイドバー・戻る・進む・再読み込み、中央にアドレスバー、右端に「…」メニュー
+    // 左にサイドバー・戻る・進む・再読み込み、中央にアドレスバー、右端にチャットと「…」メニュー
+    let mut items = vec![
         NSString::from_str(ITEM_NAVIGATION),
         flexible_space.clone(),
         NSString::from_str(ITEM_ADDRESS),
         flexible_space,
-        NSString::from_str(ITEM_MORE),
-    ])
+    ];
+    if chat {
+        items.push(NSString::from_str(ITEM_CHAT));
+    }
+    items.push(NSString::from_str(ITEM_MORE));
+    NSArray::from_retained_slice(&items)
 }
 
 impl WindowController {
@@ -103,6 +113,9 @@ impl WindowController {
     ) -> Option<Retained<NSToolbarItem>> {
         if identifier.to_string() == ITEM_MORE {
             return Some(self.make_more_menu_item(identifier));
+        }
+        if identifier.to_string() == ITEM_CHAT {
+            return Some(self.make_chat_item(identifier));
         }
         if identifier.to_string() == ITEM_ADDRESS {
             let item =
@@ -176,6 +189,40 @@ impl WindowController {
         // 枠を付けない（付けると、まとめた全体に Liquid Glass の台が付く）
         item.setBordered(false);
         Some(Retained::into_super(item))
+    }
+
+    /// チャットのボタン（押すと右のチャットのカラムを開く / 閉じる）
+    fn make_chat_item(&self, identifier: &NSString) -> Retained<NSToolbarItem> {
+        let mtm = self.mtm();
+        let label = "AI チャット";
+        let image = toolbar_symbol(CHAT_SYMBOL, label);
+        let button = ToolbarButton::new(
+            mtm,
+            ITEM_CHAT,
+            image.as_deref(),
+            label,
+            self,
+            sel!(toggleChat:),
+        );
+        let item = ButtonToolbarItem::new(mtm, identifier, &button);
+        item.setLabel(&NSString::from_str(label));
+        let _ = self.ivars().chat_button.set(button);
+        self.refresh_chat_button();
+        Retained::into_super(item)
+    }
+
+    /// チャットのボタンを、カラムを開いているかに合わせる
+    pub(crate) fn refresh_chat_button(&self) {
+        let Some(button) = self.ivars().chat_button.get() else {
+            return;
+        };
+        let (tint, tip) = if self.chat_visible() {
+            (Some(NSColor::controlAccentColor()), "AI チャットを閉じる")
+        } else {
+            (None, "AI チャットを開く")
+        };
+        button.setContentTintColor(tint.as_deref());
+        button.setToolTip(Some(&NSString::from_str(tip)));
     }
 
     /// 右端の「…」ボタン（押すとメニューを出す）。

@@ -251,6 +251,8 @@ pub(crate) struct Ivars {
     /// アドレスバーの中の、広告ブロックと翻訳のボタン
     blocker_button: OnceCell<Retained<NSButton>>,
     translate_button: OnceCell<Retained<NSButton>>,
+    /// ツールバーのチャットのボタン
+    chat_button: OnceCell<Retained<toolbar_button::ToolbarButton>>,
     /// 左右に並べている 2 つのタブ（左・右）
     split: Cell<Option<(TabId, TabId)>>,
     /// 並べているとき、表示中のほうを示す縁取り
@@ -462,12 +464,12 @@ define_class!(
 
         #[unsafe(method_id(toolbarDefaultItemIdentifiers:))]
         fn toolbar_default_items(&self, _toolbar: &NSToolbar) -> Retained<NSArray<NSString>> {
-            toolbar_identifiers()
+            toolbar_identifiers(!self.is_private())
         }
 
         #[unsafe(method_id(toolbarAllowedItemIdentifiers:))]
         fn toolbar_allowed_items(&self, _toolbar: &NSToolbar) -> Retained<NSArray<NSString>> {
-            toolbar_identifiers()
+            toolbar_identifiers(!self.is_private())
         }
     }
 

@@ -27,7 +27,7 @@
 
 **noctis の作り**（`window/toolbar.rs`）
 - 項目: `ITEM_NAVIGATION`（左。サイドバー・戻る・進む・再読み込みのボタンを `NSStackView` に並べた 1 項目）、
-  `ITEM_ADDRESS`（中央、`setCenteredItemIdentifiers`）、`ITEM_MORE`（右端。押すとボタンの下にメニューを出す）。
+  `ITEM_ADDRESS`（中央、`setCenteredItemIdentifiers`）、`ITEM_CHAT`（AI チャットの開閉。開いているときはアクセントカラー。プライベートウィンドウには置かない）、`ITEM_MORE`（右端。押すとボタンの下にメニューを出す）。
 - アドレスバー（`window/address_bar.rs`）の右端には、翻訳・広告ブロックの盾・星（ブックマーク）を `NSStackView` で並べる
   （`secondary_symbol_button`。使えないページでは隠し、スタックが詰める）。翻訳は訳している間と訳した後に
   アクセントカラーで塗る。盾は表示中のページのドメインで切り替え、止めているときは `shield.slash`。
