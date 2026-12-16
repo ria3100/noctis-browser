@@ -4,13 +4,14 @@
 
 //! 設定ウィンドウ。
 
-use crate::cocoa::{button, radio_button};
+use crate::cocoa::{TargetAction, button, radio_button};
+use noctis_core::SearchEngine;
 use objc2::rc::Retained;
 use objc2::{MainThreadMarker, MainThreadOnly, sel};
 use objc2_app_kit::{
     NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication,
-    NSControlStateValueOff, NSControlStateValueOn, NSTextAlignment, NSTextField, NSWindow,
-    NSWindowStyleMask,
+    NSControlStateValueOff, NSControlStateValueOn, NSPopUpButton, NSTextAlignment, NSTextField,
+    NSWindow, NSWindowStyleMask,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString, NSUserDefaults};
 
@@ -28,9 +29,12 @@ pub(crate) const DEFAULTS_SIDEBAR_HIDDEN: &str = "SidebarHidden";
 /// 設定「テーマ」（NSUserDefaults のキー。値は Theme::key）
 const DEFAULTS_THEME: &str = "Theme";
 
+/// 設定「検索エンジン」（NSUserDefaults のキー。値は SearchEngine::key）
+const DEFAULTS_SEARCH_ENGINE: &str = "SearchEngine";
+
 /// 設定ウィンドウの大きさ
 const SETTINGS_WIDTH: f64 = 420.0;
-const SETTINGS_HEIGHT: f64 = 150.0;
+const SETTINGS_HEIGHT: f64 = 186.0;
 
 /// テーマ（ライト / ダーク / システムに合わせる）。プライベートウィンドウは常にダーク
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -112,6 +116,24 @@ impl Theme {
 /// 設定ウィンドウの「テーマ」のラジオボタンの左端
 const THEME_RADIO_X: f64 = 140.0;
 
+/// 保存した検索エンジン（保存していなければ Google）
+pub(crate) fn search_engine() -> SearchEngine {
+    NSUserDefaults::standardUserDefaults()
+        .stringForKey(&NSString::from_str(DEFAULTS_SEARCH_ENGINE))
+        .and_then(|value| SearchEngine::from_key(&value.to_string()))
+        .unwrap_or_default()
+}
+
+pub(crate) fn save_search_engine(engine: SearchEngine) {
+    // SAFETY: NSString を値として保存するだけ
+    unsafe {
+        NSUserDefaults::standardUserDefaults().setObject_forKey(
+            Some(&NSString::from_str(engine.key())),
+            &NSString::from_str(DEFAULTS_SEARCH_ENGINE),
+        );
+    }
+}
+
 /// 設定ウィンドウの「テーマ」のラジオボタン 1 つ分の幅
 const THEME_RADIO_WIDTH: f64 = 86.0;
 
@@ -126,6 +148,31 @@ impl WindowController {
             "設定",
         );
         let content = window.contentView().expect("window has a content view");
+
+        let engine_label = NSTextField::labelWithString(&NSString::from_str("検索エンジン:"), mtm);
+        engine_label.setFrame(NSRect::new(
+            NSPoint::new(20.0, 144.0),
+            NSSize::new(110.0, 20.0),
+        ));
+        engine_label.setAlignment(NSTextAlignment::Right);
+        content.addSubview(&engine_label);
+        let engines = NSPopUpButton::initWithFrame_pullsDown(
+            NSPopUpButton::alloc(mtm),
+            NSRect::new(
+                NSPoint::new(THEME_RADIO_X - 3.0, 139.0),
+                NSSize::new(180.0, 28.0),
+            ),
+            false,
+        );
+        let current_engine = search_engine();
+        for (index, engine) in SearchEngine::ALL.into_iter().enumerate() {
+            engines.addItemWithTitle(&NSString::from_str(engine.name()));
+            if engine == current_engine {
+                engines.selectItemAtIndex(isize::try_from(index).unwrap_or(0));
+            }
+        }
+        engines.set_target_action(self, sel!(searchEngineChanged:));
+        content.addSubview(&engines);
 
         let theme_label = NSTextField::labelWithString(&NSString::from_str("テーマ:"), mtm);
         theme_label.setFrame(NSRect::new(

@@ -93,7 +93,7 @@ define_class!(
         #[unsafe(method(search:))]
         fn search(&self, sender: &NSTextField) {
             let text = sender.stringValue().to_string();
-            if let Some(url) = noctis_core::resolve_location(&text)
+            if let Some(url) = noctis_core::resolve_location(&text, crate::window::search_engine())
                 && let Some(controller) = controller_for_view(self.view())
             {
                 sender.setStringValue(&NSString::from_str(""));
@@ -193,10 +193,6 @@ impl NewTabPage {
         field.setDrawsBackground(false);
         field.setFocusRingType(NSFocusRingType::None);
         field.setFont(Some(&NSFont::systemFontOfSize(SEARCH_FONT_SIZE)));
-        field.setPlaceholderString(Some(&NSString::from_str(&format!(
-            "{} で検索、または URL を入力",
-            noctis_core::SEARCH_ENGINE_NAME
-        ))));
         field.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
         field.cell().inspect(|cell| cell.setScrollable(true));
         field.set_target_action(self, sel!(search:));
@@ -223,6 +219,12 @@ impl NewTabPage {
     /// ショートカットを並べ直す
     fn rebuild(&self) {
         let ivars = self.ivars();
+        if let Some(field) = ivars.field.get() {
+            field.setPlaceholderString(Some(&NSString::from_str(&format!(
+                "{} で検索、または URL を入力",
+                crate::window::search_engine().name()
+            ))));
+        }
         let Some(grid) = ivars.grid.get() else {
             return;
         };
@@ -414,9 +416,11 @@ impl NewTabPage {
             if response != NSAlertFirstButtonReturn {
                 return;
             }
-            let Some(url) = noctis_core::resolve_location(&address.stringValue().to_string())
-                .filter(|u| matches!(u.scheme(), "http" | "https"))
-            else {
+            let Some(url) = noctis_core::resolve_location(
+                &address.stringValue().to_string(),
+                crate::window::search_engine(),
+            )
+            .filter(|u| matches!(u.scheme(), "http" | "https")) else {
                 return;
             };
             let title = name.stringValue().to_string();

@@ -37,7 +37,7 @@ define_class!(
             let mtm = self.mtm();
             // 保存したテーマ（ライト / ダーク / システム）を、ウィンドウを開く前に当てる
             Theme::load().apply(mtm);
-            let url = location_argument().and_then(|arg| noctis_core::resolve_location(&arg));
+            let url = location_argument().and_then(|arg| noctis_core::resolve_location(&arg, crate::window::search_engine()));
             let saved = session::load();
             crate::agent::load_sessions();
             crate::chat::install();

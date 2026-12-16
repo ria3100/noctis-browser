@@ -13,22 +13,84 @@ pub mod zoom;
 
 use url::Url;
 
-/// アドレスバーに URL が入力されなかった場合の検索 URL。
-/// 設定項目化するまでの暫定値。
-const SEARCH_URL: &str = "https://duckduckgo.com/";
+/// 検索エンジン（アドレスバーなどに URL でないものを入力したときに使う）
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SearchEngine {
+    #[default]
+    Google,
+    Bing,
+    DuckDuckGo,
+    YahooJapan,
+    Brave,
+}
 
-/// 既定の検索エンジンの名前（新しいタブのページの入力欄の案内に使う）。
-pub const SEARCH_ENGINE_NAME: &str = "DuckDuckGo";
+impl SearchEngine {
+    pub const ALL: [SearchEngine; 5] = [
+        SearchEngine::Google,
+        SearchEngine::Bing,
+        SearchEngine::DuckDuckGo,
+        SearchEngine::YahooJapan,
+        SearchEngine::Brave,
+    ];
 
-/// 起動時に表示するページ。
-pub const DEFAULT_HOME: &str = "https://duckduckgo.com/";
+    /// 保存に使う名前
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Google => "google",
+            Self::Bing => "bing",
+            Self::DuckDuckGo => "duckduckgo",
+            Self::YahooJapan => "yahoo-japan",
+            Self::Brave => "brave",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|engine| engine.key() == key)
+    }
+
+    /// 画面に出す名前
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Google => "Google",
+            Self::Bing => "Bing",
+            Self::DuckDuckGo => "DuckDuckGo",
+            Self::YahooJapan => "Yahoo! JAPAN",
+            Self::Brave => "Brave Search",
+        }
+    }
+
+    /// トップページ（起動して開くタブがないときに開く）
+    pub fn home(self) -> &'static str {
+        match self {
+            Self::Google => "https://www.google.com/",
+            Self::Bing => "https://www.bing.com/",
+            Self::DuckDuckGo => "https://duckduckgo.com/",
+            Self::YahooJapan => "https://www.yahoo.co.jp/",
+            Self::Brave => "https://search.brave.com/",
+        }
+    }
+
+    /// `query` を検索する URL
+    pub fn search_url(self, query: &str) -> Option<Url> {
+        let (base, key) = match self {
+            Self::Google => ("https://www.google.com/search", "q"),
+            Self::Bing => ("https://www.bing.com/search", "q"),
+            Self::DuckDuckGo => ("https://duckduckgo.com/", "q"),
+            Self::YahooJapan => ("https://search.yahoo.co.jp/search", "p"),
+            Self::Brave => ("https://search.brave.com/search", "q"),
+        };
+        let mut url = Url::parse(base).ok()?;
+        url.query_pairs_mut().append_pair(key, query);
+        Some(url)
+    }
+}
 
 /// アドレスバーの入力を開く URL に変換する。
 ///
 /// - スキーム付きの URL はそのまま使う
 /// - `example.com` や `localhost:8000` のようなホスト名らしき入力は https（localhost は http）を補う
-/// - それ以外は検索クエリとして扱う
-pub fn resolve_location(input: &str) -> Option<Url> {
+/// - それ以外は `engine` で検索する
+pub fn resolve_location(input: &str, engine: SearchEngine) -> Option<Url> {
     let input = input.trim();
     if input.is_empty() {
         return None;
@@ -49,9 +111,7 @@ pub fn resolve_location(input: &str) -> Option<Url> {
         }
     }
 
-    let mut url = Url::parse(SEARCH_URL).ok()?;
-    url.query_pairs_mut().append_pair("q", input);
-    Some(url)
+    engine.search_url(input)
 }
 
 fn host_part(input: &str) -> &str {
@@ -82,7 +142,9 @@ mod tests {
     use super::*;
 
     fn resolve(input: &str) -> String {
-        resolve_location(input).unwrap().to_string()
+        resolve_location(input, SearchEngine::DuckDuckGo)
+            .unwrap()
+            .to_string()
     }
 
     #[test]
@@ -112,6 +174,27 @@ mod tests {
 
     #[test]
     fn rejects_empty() {
-        assert!(resolve_location("   ").is_none());
+        assert!(resolve_location("   ", SearchEngine::Google).is_none());
+    }
+
+    #[test]
+    fn searches_with_the_chosen_engine() {
+        let search = |engine| resolve_location("rust servo", engine).unwrap().to_string();
+        assert_eq!(
+            search(SearchEngine::Google),
+            "https://www.google.com/search?q=rust+servo"
+        );
+        assert_eq!(
+            search(SearchEngine::YahooJapan),
+            "https://search.yahoo.co.jp/search?p=rust+servo"
+        );
+        assert_eq!(SearchEngine::default(), SearchEngine::Google, "default");
+        for engine in SearchEngine::ALL {
+            assert_eq!(
+                SearchEngine::from_key(engine.key()),
+                Some(engine),
+                "key round trip"
+            );
+        }
     }
 }

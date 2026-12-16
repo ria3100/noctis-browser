@@ -135,7 +135,7 @@ impl WindowController {
         // URL は新しいタブで開く。何も開いていなければホームを開く
         if url.is_some() || self.ivars().tabs.borrow().is_empty() {
             let url = url.unwrap_or_else(|| {
-                Url::parse(noctis_core::DEFAULT_HOME).expect("valid default URL")
+                Url::parse(crate::window::search_engine().home()).expect("valid home URL")
             });
             self.add_tab(self.current_space(), Some(&url));
         }
@@ -231,7 +231,7 @@ impl WindowController {
 
     /// ターミナルで ⌘ クリックしたリンクなどを新しいタブで開く
     pub(crate) fn open_in_new_tab(&self, text: &str) {
-        let Some(url) = noctis_core::resolve_location(text) else {
+        let Some(url) = noctis_core::resolve_location(text, crate::window::search_engine()) else {
             return;
         };
         self.add_tab(self.current_space(), Some(&url));

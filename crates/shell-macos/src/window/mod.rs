@@ -27,7 +27,7 @@ pub(crate) use new_tab_page::shortcuts_changed;
 pub(crate) use registry::{
     all_controllers, controller_for_view, controller_for_window, front_controller, register,
 };
-pub(crate) use settings::Theme;
+pub(crate) use settings::{Theme, search_engine};
 pub(crate) use tabs::{Activation, AddressText, AgentTab};
 pub(crate) use toolbar::toolbar_symbol;
 pub(crate) use toolbar_button::ToolbarButton;
@@ -942,7 +942,7 @@ define_class!(
         fn address_entered(&self, sender: &NSTextField) {
             self.hide_suggestions();
             let input = sender.stringValue().to_string();
-            let Some(url) = noctis_core::resolve_location(&input) else {
+            let Some(url) = noctis_core::resolve_location(&input, search_engine()) else {
                 return;
             };
             if self.active_web_view().is_none() {
@@ -1126,6 +1126,19 @@ define_class!(
         fn close_tab_row(&self, sender: &NSButton) {
             if let Some(id) = TabId::from_tag(sender.tag()) {
                 self.close_tab_by_id(id);
+            }
+        }
+
+        /// 設定の「検索エンジン」
+        #[unsafe(method(searchEngineChanged:))]
+        fn search_engine_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
+            if let Some(engine) = usize::try_from(sender.indexOfSelectedItem())
+                .ok()
+                .and_then(|index| noctis_core::SearchEngine::ALL.get(index))
+            {
+                settings::save_search_engine(*engine);
+                // 新しいタブのページの入力欄の案内を変える
+                shortcuts_changed();
             }
         }
 
