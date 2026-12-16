@@ -238,6 +238,8 @@ pub(crate) struct Ivars {
     tab_rows: RefCell<Vec<TabRow>>,
     /// サイドバーでドラッグ中のタブ
     tab_drag: RefCell<Option<TabDrag>>,
+    /// サイドバーでカーソルが乗っているタブの行（閉じるボタンを出す）
+    hovered_tab: Cell<Option<TabId>>,
     sidebar_hidden: Cell<bool>,
     /// サイドバーをファビコンだけの細い表示にしているか（右端のドラッグで切り替わる）
     sidebar_compact: Cell<bool>,

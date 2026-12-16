@@ -6,6 +6,7 @@
 
 use crate::cocoa::{TargetAction, button};
 use crate::ui::is_same_object;
+use objc2::AllocAnyThread;
 use objc2::rc::Retained;
 use objc2::{
     ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel,
@@ -16,12 +17,15 @@ use objc2_app_kit::{
 };
 use objc2_app_kit::{
     NSAutoresizingMaskOptions, NSBox, NSBoxType, NSButton, NSColor, NSEvent, NSImage,
-    NSImageScaling, NSImageView, NSLayoutAttribute, NSLayoutConstraintOrientation, NSLineBreakMode,
-    NSResponder, NSScrollView, NSStackView, NSTextAlignment, NSTextField, NSTitlePosition,
+    NSImageScaling, NSImageSymbolConfiguration, NSImageView, NSLayoutAttribute,
+    NSLayoutConstraintOrientation, NSLineBreakMode, NSResponder, NSScrollView, NSStackView,
+    NSTextAlignment, NSTextField, NSTitlePosition, NSTrackingArea, NSTrackingAreaOptions,
     NSUserInterfaceLayoutOrientation, NSView, NSVisualEffectView,
 };
 use objc2_foundation::NSNumber;
-use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSSize, NSString, NSUserDefaults};
+use objc2_foundation::{
+    NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSUserDefaults,
+};
 
 use crate::ui::{self, FlippedView, secondary_symbol_button, symbol_image};
 use crate::webkit::{is_muted, is_playing_audio, tab_label};
@@ -65,6 +69,10 @@ const SLEEPING_TITLE_ALPHA: f64 = 0.55;
 /// ファビコンの表示サイズ
 pub(crate) const FAVICON_SIZE: f64 = 16.0;
 
+/// 細い表示で、カーソルが乗ったタブのファビコンの左上に出す閉じるボタンの大きさと、× の大きさ
+const COMPACT_CLOSE_SIZE: f64 = 14.0;
+const COMPACT_CLOSE_SYMBOL_SIZE: f64 = 7.0;
+
 define_class!(
     /// サイドバーのタブ 1 行。押すとそのタブに切り替え、上下にドラッグすると並べ替える。
     /// 閉じるボタン以外の場所（ファビコン・タイトル）の操作はこの行で受け取る。
@@ -106,6 +114,20 @@ define_class!(
             }
         }
 
+        #[unsafe(method(mouseEntered:))]
+        fn mouse_entered(&self, _event: &NSEvent) {
+            if let Some(app) = controller_for_view(self) {
+                app.set_tab_row_hovered(self, true);
+            }
+        }
+
+        #[unsafe(method(mouseExited:))]
+        fn mouse_exited(&self, _event: &NSEvent) {
+            if let Some(app) = controller_for_view(self) {
+                app.set_tab_row_hovered(self, false);
+            }
+        }
+
         /// VoiceOver などの「押す」操作。クリックと同じく、そのタブに切り替える
         #[unsafe(method(accessibilityPerformPress))]
         fn accessibility_perform_press(&self) -> bool {
@@ -123,6 +145,9 @@ pub(crate) struct TabRow {
     /// 音が鳴っている（またはミュートした）タブのスピーカー。押すとミュートを切り替える
     pub(crate) audio: Retained<NSButton>,
     pub(crate) close: Retained<NSButton>,
+    /// 細い表示で、カーソルが乗ったときにファビコンの左上に出す閉じるボタン（丸い台の上の ×）
+    pub(crate) compact_close: Retained<NSBox>,
+    compact_close_button: Retained<NSButton>,
     /// ファビコンの左の余白（フォルダに入れたタブは字下げする）
     pub(crate) indent: Retained<objc2_app_kit::NSLayoutConstraint>,
 }
@@ -376,14 +401,123 @@ impl WindowController {
             constraint.setActive(true);
         }
         let indent = layout_tab_row_horizontally(&content, &icon, &title, &audio, &close);
+        let (compact_close, compact_close_button) = self.make_compact_close(&content, &icon);
+        // カーソルが乗ったら閉じるボタンを出す（行の大きさが変わっても追う）
+        // SAFETY: 持ち主は行のビュー（追跡の範囲は行が持つので、行より長く生きない）。userInfo は使わない
+        let tracking = unsafe {
+            NSTrackingArea::initWithRect_options_owner_userInfo(
+                NSTrackingArea::alloc(),
+                NSRect::ZERO,
+                NSTrackingAreaOptions::MouseEnteredAndExited
+                    | NSTrackingAreaOptions::ActiveAlways
+                    | NSTrackingAreaOptions::InVisibleRect,
+                Some(&background),
+                None,
+            )
+        };
+        background.addTrackingArea(&tracking);
         TabRow {
             background,
             icon,
             title,
             audio,
             close,
+            compact_close,
+            compact_close_button,
             indent,
         }
+    }
+
+    /// 細い表示の閉じるボタン。ファビコンの左上の角に中心を置く丸い台の上に × を載せる
+    fn make_compact_close(
+        &self,
+        content: &NSView,
+        icon: &NSView,
+    ) -> (Retained<NSBox>, Retained<NSButton>) {
+        let mtm = self.mtm();
+        let badge = NSBox::new(mtm);
+        badge.setBoxType(NSBoxType::Custom);
+        badge.setTitlePosition(NSTitlePosition::NoTitle);
+        badge.setBorderWidth(0.5);
+        badge.setBorderColor(&NSColor::separatorColor());
+        badge.setFillColor(&NSColor::windowBackgroundColor());
+        badge.setCornerRadius(COMPACT_CLOSE_SIZE / 2.0);
+        badge.setContentViewMargins(NSSize::new(0.0, 0.0));
+        badge.setTranslatesAutoresizingMaskIntoConstraints(false);
+        badge.setHidden(true);
+        let button = ui::symbol_button(mtm, "xmark", "タブを閉じる", self, sel!(closeTabRow:));
+        let configuration = NSImageSymbolConfiguration::configurationWithPointSize_weight(
+            COMPACT_CLOSE_SYMBOL_SIZE,
+            // SAFETY: AppKit が定義する変更されない定数を読むだけ
+            unsafe { objc2_app_kit::NSFontWeightBold },
+        );
+        button.setSymbolConfiguration(Some(&configuration));
+        button.setContentTintColor(Some(&NSColor::labelColor()));
+        button.setToolTip(Some(&NSString::from_str("タブを閉じる")));
+        button.setTranslatesAutoresizingMaskIntoConstraints(false);
+        let inner = badge.contentView().expect("NSBox has a content view");
+        inner.addSubview(&button);
+        content.addSubview(&badge);
+        for constraint in [
+            badge
+                .widthAnchor()
+                .constraintEqualToConstant(COMPACT_CLOSE_SIZE),
+            badge
+                .heightAnchor()
+                .constraintEqualToConstant(COMPACT_CLOSE_SIZE),
+            badge
+                .centerXAnchor()
+                .constraintEqualToAnchor(&icon.leadingAnchor()),
+            badge
+                .centerYAnchor()
+                .constraintEqualToAnchor(&icon.topAnchor()),
+            button
+                .leadingAnchor()
+                .constraintEqualToAnchor(&inner.leadingAnchor()),
+            button
+                .trailingAnchor()
+                .constraintEqualToAnchor(&inner.trailingAnchor()),
+            button
+                .topAnchor()
+                .constraintEqualToAnchor(&inner.topAnchor()),
+            button
+                .bottomAnchor()
+                .constraintEqualToAnchor(&inner.bottomAnchor()),
+        ] {
+            constraint.setActive(true);
+        }
+        (badge, button)
+    }
+
+    /// タブの行にカーソルが乗った / 離れた。その行の閉じるボタンを出し入れする
+    pub(crate) fn set_tab_row_hovered(&self, row: &TabRowView, hovered: bool) {
+        let rows = self.ivars().tab_rows.borrow();
+        let tabs = self.ivars().tabs.borrow();
+        let Some((tab, row)) = tabs
+            .iter()
+            .zip(rows.iter())
+            .find(|(_, r)| std::ptr::eq(&raw const *r.background, row))
+        else {
+            return;
+        };
+        let current = &self.ivars().hovered_tab;
+        if hovered {
+            current.set(Some(tab.id));
+        } else if current.get() == Some(tab.id) {
+            current.set(None);
+        }
+        let is_active = self.ivars().active_tab.get() == Some(tab.id);
+        self.refresh_row_close(tab, row, is_active);
+    }
+
+    /// 閉じるボタンを出すか。表示中のタブとカーソルが乗ったタブに出す（ピン留めは代わりのピンを常に出す）。
+    /// 細い表示では、カーソルが乗ったタブのファビコンの左上に出す
+    fn refresh_row_close(&self, tab: &super::Tab, row: &TabRow, is_active: bool) {
+        let hovered = self.ivars().hovered_tab.get() == Some(tab.id);
+        let compact = self.ivars().sidebar_compact.get();
+        row.close.setHidden(!(tab.pinned || is_active || hovered));
+        row.compact_close
+            .setHidden(!(compact && hovered && !tab.pinned));
     }
 
     /// サイドバーのタブの一覧を、タブの並び・タイトル・表示中のタブに合わせて更新する。
@@ -434,6 +568,7 @@ impl WindowController {
             // SAFETY: タブのボタン（ラジオボタンの役割）の値は NSNumber
             unsafe { row.background.setAccessibilityValue(Some(&selected)) };
             row.close.setTag(tab.id.tag());
+            row.compact_close_button.setTag(tab.id.tag());
             match &tab.favicon {
                 Some(image) => row.icon.setImage(Some(image)),
                 None => row.icon.setImage(Some(&default_favicon())),
@@ -469,15 +604,14 @@ impl WindowController {
                 row.close
                     .setToolTip(Some(&NSString::from_str("ピン留めを外す")));
                 row.close.set_target_action(self, sel!(unpinTabRow:));
-                row.close.setHidden(false);
             } else {
                 row.close
                     .setImage(symbol_image("xmark", "タブを閉じる").as_deref());
                 row.close
                     .setToolTip(Some(&NSString::from_str("タブを閉じる")));
                 row.close.set_target_action(self, sel!(closeTabRow:));
-                row.close.setHidden(!is_active);
             }
+            self.refresh_row_close(tab, row, is_active);
             // 右クリックで、並べて表示などを選べる
             // SAFETY: 行のビューが右クリックで出すメニューを入れるだけ（行が持つ）
             unsafe { row.background.setMenu(Some(&self.tab_context_menu(tab.id))) };

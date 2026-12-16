@@ -67,6 +67,8 @@
   幅は NSUserDefaults の `SidebarWidth` に保存する（設定ウィンドウには置かない）。
   表示・非表示・コンパクトの切り替えは `SIDEBAR_ANIMATION_DURATION`（0.25 秒）でアニメーションする。
 - 行は `TAB_ROW_HEIGHT`（32pt）。選択中の行は `labelColor` を `ADDRESS_BAR_FILL_ALPHA` で薄く塗る。
+  閉じるボタンは、選択中の行とカーソルが乗った行（`NSTrackingArea` の `InVisibleRect`、`hovered_tab`）に出す（`refresh_row_close`）。
+  コンパクトでは、カーソルが乗った行のファビコンの左上の角に、丸い台（`COMPACT_CLOSE_SIZE` 14pt、`windowBackgroundColor`）の上の × を出す。
 - タブはスペースごとにまとめる（`window/spaces.rs`）。全スペースの見出し
   （`SPACE_HEADER_HEIGHT` 28pt。色付きのアイコン・名前・矢印・「＋」）を並べ、その下にそのスペースのタブを置く。
   見出しを押すとたたむ。末尾に「スペースを追加」。プライベートウィンドウには見出しを出さない。
