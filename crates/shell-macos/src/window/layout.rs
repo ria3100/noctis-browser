@@ -131,10 +131,17 @@ impl WindowController {
             // いるとき（タブ以外のビューがあるとき）は、WebKit が Web ビューの大きさを決めるので触らない
             let tabs = ivars.tabs.borrow();
             if container.subviews().len() == tabs.len() {
-                let bounds = container.bounds();
+                // container.bounds() はアニメーション中（チャットの開閉など）は動く前の大きさを返すので、行き先の大きさを使う。
+                // Web ビューの大きさはアニメーションさせると元に戻ることがあるので、アニメーションの外ですぐに変える
+                let bounds = NSRect::new(NSPoint::new(0.0, 0.0), page.size);
+                NSAnimationContext::beginGrouping();
+                let context = NSAnimationContext::currentContext();
+                context.setDuration(0.0);
+                context.setAllowsImplicitAnimation(false);
                 for tab in tabs.iter() {
                     tab.web_view.setFrame(bounds);
                 }
+                NSAnimationContext::endGrouping();
             }
         }
         self.layout_new_tab_page(page);
