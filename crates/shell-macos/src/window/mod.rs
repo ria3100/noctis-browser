@@ -25,6 +25,7 @@ pub(crate) use tabs::{Activation, AddressText};
 use crate::cocoa::{
     NavigationActionExt, NavigationResponseExt, WebViewExt, keep_when_closed, select_all_text,
 };
+use objc2_app_kit::NSGlassEffectView;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::ffi::c_void;
 
@@ -37,12 +38,11 @@ use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAlert, NSAppearance, NSAppearanceCustomization, NSAppearanceNameDarkAqua, NSApplication,
-    NSAutoresizingMaskOptions, NSBackingStoreType, NSBox, NSButton, NSControl,
+    NSAutoresizingMaskOptions, NSBackingStoreType, NSButton, NSControl,
     NSControlTextEditingDelegate, NSEvent, NSEventModifierFlags, NSImage, NSLayoutConstraint,
     NSMenu, NSMenuDelegate, NSMenuItem, NSModalResponse, NSModalResponseAbort, NSModalResponseOK,
     NSResponder, NSSavePanel, NSSearchFieldDelegate, NSStackView, NSTextField, NSTextFieldDelegate,
     NSTextView, NSToolbar, NSToolbarDelegate, NSToolbarItem, NSToolbarItemValidation, NSView,
-    NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
     NSWindow, NSWindowDelegate, NSWindowStyleMask, NSWindowTitleVisibility, NSWindowToolbarStyle,
 };
 use objc2_foundation::{
@@ -140,7 +140,7 @@ pub(crate) struct Ivars {
     window: OnceCell<Retained<NSWindow>>,
     address_bar: OnceCell<Retained<NSTextField>>,
     /// アドレスバーの背景（ツールバーにはこれを置く）
-    address_box: OnceCell<Retained<NSBox>>,
+    address_box: OnceCell<Retained<NSGlassEffectView>>,
     /// アドレスバーの右端の星（ブックマークに追加 / 削除）
     bookmark_button: OnceCell<Retained<NSButton>>,
     /// アドレスバーの左端の鍵と、文字欄の左端の制約（鍵なし / 鍵あり）
@@ -155,9 +155,10 @@ pub(crate) struct Ivars {
     suggestions: OnceCell<suggestions::SuggestionsPopup>,
     toolbar: OnceCell<Retained<NSToolbar>>,
     /// ツールバーの背面に敷く、ウィンドウの後ろ（デスクトップ）を透かすぼかし
-    toolbar_backdrop: OnceCell<Retained<NSVisualEffectView>>,
     /// 垂直タブのサイドバー（ツールバーの下、ウィンドウの左端）
-    sidebar: OnceCell<Retained<NSVisualEffectView>>,
+    sidebar: OnceCell<Retained<NSGlassEffectView>>,
+    /// サイドバーの中身の上端の制約（ツールバーの高さに合わせて、layout_content で値を変える）
+    sidebar_top: OnceCell<Retained<NSLayoutConstraint>>,
     /// サイドバーのタブの行を縦に並べるビュー
     tab_list: OnceCell<Retained<NSStackView>>,
     /// tab_list を載せるスクロールビューの中身（ドラッグ中の行の写しもここに置く）
@@ -1212,19 +1213,6 @@ impl WindowController {
         );
         root.addSubview(&container);
 
-        // ツールバーの背面のぼかし（ページより手前。高さは apply_obscured_insets で合わせる）。
-        // ウィンドウの後ろ（デスクトップや他のウィンドウ）をぼかして透かす
-        let backdrop = NSVisualEffectView::new(mtm);
-        // マテリアルは Zen ブラウザと同程度に透ける Popover（Titlebar は色が沈みすぎる）
-        backdrop.setMaterial(NSVisualEffectMaterial::Popover);
-        backdrop.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
-        backdrop.setState(NSVisualEffectState::FollowsWindowActiveState);
-        backdrop.setAutoresizingMask(
-            NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewMinYMargin,
-        );
-        root.addSubview(&backdrop);
-        let _ = ivars.toolbar_backdrop.set(backdrop);
-
         let (sidebar, tab_list) = self.make_sidebar();
         root.addSubview(&sidebar);
         let _ = ivars.sidebar.set(sidebar);
@@ -1310,7 +1298,7 @@ impl WindowController {
         // （タイトルはウィンドウメニューや Mission Control で使われる）
         window.setTitleVisibility(NSWindowTitleVisibility::Hidden);
         window.setToolbarStyle(NSWindowToolbarStyle::UnifiedCompact);
-        // 標準のタイトルバー背景は消し、デスクトップを透かすぼかし（toolbar_backdrop）を自前で敷く
+        // 標準のタイトルバー背景は消し、ページをツールバーの下まで見せる（ボタンは Liquid Glass で浮かぶ）
         window.setTitlebarAppearsTransparent(true);
         // 2 枚目からは手前のウィンドウから少しずらして重ねる
         match front_controller().and_then(|c| c.ivars().window.get().cloned()) {

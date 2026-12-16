@@ -8,11 +8,12 @@ use crate::cocoa::select_all_text;
 use objc2::rc::Retained;
 use objc2::runtime::{ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadOnly, sel};
+use objc2_app_kit::NSGlassEffectView;
+use objc2_app_kit::NSView;
 use objc2_app_kit::{
-    NSBox, NSBoxType, NSColor, NSControl, NSFocusRingType, NSFont, NSLineBreakMode, NSTextField,
-    NSTextView, NSTitlePosition,
+    NSColor, NSControl, NSFocusRingType, NSFont, NSLineBreakMode, NSTextField, NSTextView,
 };
-use objc2_foundation::{NSSize, NSString};
+use objc2_foundation::NSString;
 use url::Url;
 
 use crate::ui::{is_same_object, secondary_symbol_button, symbol_image};
@@ -74,26 +75,21 @@ impl WindowController {
         let ivars = self.ivars();
         let address_bar = self.make_address_field();
 
-        let address_box = NSBox::new(mtm);
-        address_box.setBoxType(NSBoxType::Custom);
-        address_box.setTitlePosition(NSTitlePosition::NoTitle);
-        address_box.setBorderWidth(0.0);
+        // ページの上に浮かぶので Liquid Glass にする（下のページの色に合わせて読みやすさを保つ）
+        let address_box = NSGlassEffectView::new(mtm);
         address_box.setCornerRadius(ADDRESS_BAR_CORNER_RADIUS);
-        // 文字色を薄くした色なので、ダーク / ライトどちらでも背景より少し明るく（暗く）なる
-        address_box
-            .setFillColor(&NSColor::labelColor().colorWithAlphaComponent(ADDRESS_BAR_FILL_ALPHA));
         // プライベートウィンドウは、ダーク表示と紫がかったアドレスバーで見分けられるようにする
         if self.is_private() {
-            address_box.setFillColor(
+            address_box.setTintColor(Some(
                 &NSColor::systemPurpleColor().colorWithAlphaComponent(PRIVATE_ADDRESS_BAR_ALPHA),
-            );
+            ));
             address_bar.setPlaceholderString(Some(&NSString::from_str(
                 "プライベートブラウズ — 検索または Web サイト名を入力",
             )));
         }
-        address_box.setContentViewMargins(NSSize::new(0.0, 0.0));
         address_box.setTranslatesAutoresizingMaskIntoConstraints(false);
-        let content = address_box.contentView().expect("NSBox has a content view");
+        let content = NSView::new(mtm);
+        address_box.setContentView(Some(&content));
         content.addSubview(&address_bar);
         // 左端の鍵（接続の安全性。押すと説明と証明書を出す）
         let security_button = secondary_symbol_button(
@@ -159,6 +155,10 @@ impl WindowController {
         width
             .constraintLessThanOrEqualToConstant(ADDRESS_BAR_MAX_WIDTH)
             .setActive(true);
+        // Glass のビューは自分の大きさを持たないので、余裕があれば最大の幅まで広げる
+        let preferred = width.constraintEqualToConstant(ADDRESS_BAR_MAX_WIDTH);
+        preferred.setPriority(250.0);
+        preferred.setActive(true);
         let _ = ivars.address_box.set(address_box);
         let _ = ivars.bookmark_button.set(bookmark_button);
         let _ = ivars
