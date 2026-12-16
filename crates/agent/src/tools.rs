@@ -213,6 +213,138 @@ pub const TOOLS: &[Tool] = &[
         takes_tab: TabParam::Optional,
     },
     Tool {
+        name: "page_html",
+        kind: ToolKind::Read,
+        description: "Get HTML of the page, like the Web Inspector's Elements view. By default returns the current DOM (after scripts ran). Set source to get the original HTML the server sent (like view-source). Give ref or selector to get one element's outerHTML. Long results are cut; use offset to read further.",
+        params: &[
+            p(
+                "source",
+                "boolean",
+                "Return the original HTML from the server instead of the current DOM.",
+                false,
+            ),
+            p(
+                "ref",
+                "string",
+                "Element reference from page_snapshot or find_elements.",
+                false,
+            ),
+            p(
+                "selector",
+                "string",
+                "CSS selector; returns the first match.",
+                false,
+            ),
+            p(
+                "offset",
+                "integer",
+                "Character offset to start from (default 0).",
+                false,
+            ),
+            p(
+                "max_chars",
+                "integer",
+                "Maximum characters to return (default 30000).",
+                false,
+            ),
+        ],
+        takes_tab: TabParam::Optional,
+    },
+    Tool {
+        name: "find_elements",
+        kind: ToolKind::Read,
+        description: "Find elements by CSS selector. Returns up to 50 matches with tag, key attributes, text and a ref usable with click, type, inspect_element and page_html.",
+        params: &[
+            p(
+                "selector",
+                "string",
+                "CSS selector (e.g. \"form input[type=password]\").",
+                true,
+            ),
+            p("limit", "integer", "Maximum matches (default 50).", false),
+        ],
+        takes_tab: TabParam::Optional,
+    },
+    Tool {
+        name: "inspect_element",
+        kind: ToolKind::Read,
+        description: "Inspect one element like the Web Inspector: attributes, a CSS path, box position and size, key computed styles, and the start of its outerHTML.",
+        params: &[
+            p(
+                "ref",
+                "string",
+                "Element reference from page_snapshot or find_elements.",
+                false,
+            ),
+            p(
+                "selector",
+                "string",
+                "CSS selector; inspects the first match.",
+                false,
+            ),
+            p(
+                "styles",
+                "array",
+                "Extra computed style property names to include.",
+                false,
+            ),
+        ],
+        takes_tab: TabParam::Optional,
+    },
+    Tool {
+        name: "console_logs",
+        kind: ToolKind::Read,
+        description: "Read console messages (log, info, warn, error, debug), uncaught errors and unhandled promise rejections of the page. Capturing starts the first time you call this on a page and must be started again after the page navigates or reloads, so call it once first, then make the page do the thing you want to observe, then call it again.",
+        params: &[
+            p(
+                "level",
+                "string",
+                "Only this level or more severe: \"debug\", \"log\", \"warn\" or \"error\".",
+                false,
+            ),
+            p(
+                "clear",
+                "boolean",
+                "Clear the captured messages after reading.",
+                false,
+            ),
+        ],
+        takes_tab: TabParam::Optional,
+    },
+    Tool {
+        name: "network_requests",
+        kind: ToolKind::Read,
+        description: "List the network requests the page made (the document, scripts, styles, images, fetch/XHR and others), like the Web Inspector's Network view, with type, duration, transfer size and HTTP status when available. Request and response bodies and headers are not included.",
+        params: &[
+            p("filter", "string", "Only URLs containing this text.", false),
+            p(
+                "type",
+                "string",
+                "Only this initiator type (e.g. \"fetch\", \"xmlhttprequest\", \"script\", \"img\", \"css\", \"navigation\").",
+                false,
+            ),
+            p(
+                "limit",
+                "integer",
+                "Maximum entries, newest last (default 100).",
+                false,
+            ),
+        ],
+        takes_tab: TabParam::Optional,
+    },
+    Tool {
+        name: "run_javascript",
+        kind: ToolKind::Action,
+        description: "Run JavaScript in the page, like the Web Inspector's console. The code runs as the body of an async function in the page's own context (it can see the page's variables, localStorage and so on); use return to give back a value, which is converted to JSON. Prefer the other tools when they are enough.",
+        params: &[p(
+            "code",
+            "string",
+            "Function body, e.g. \"return document.querySelectorAll('img').length\".",
+            true,
+        )],
+        takes_tab: TabParam::Optional,
+    },
+    Tool {
         name: "navigate",
         kind: ToolKind::Action,
         description: "Load a URL in the tab.",
@@ -281,10 +413,12 @@ impl Tool {
             }
         }
         for param in self.params {
-            properties.insert(
-                param.name.into(),
-                json!({ "type": param.ty, "description": param.description }),
-            );
+            let mut schema = json!({ "type": param.ty, "description": param.description });
+            // 配列は文字列の配列だけを使う（items がないと受け付けないエージェントがある）
+            if param.ty == "array" {
+                schema["items"] = json!({ "type": "string" });
+            }
+            properties.insert(param.name.into(), schema);
             if param.required {
                 required.push(param.name);
             }

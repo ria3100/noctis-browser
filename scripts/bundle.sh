@@ -31,6 +31,8 @@ version="$(cargo metadata --format-version 1 --no-deps |
 app="$root/target/$profile/noctis.app"
 contents="$app/Contents"
 mkdir -p "$contents/MacOS"
+# 上書きせずに消してから置く（署名済みのファイルを同じ場所で書き換えると、起動したときに OS に止められる）
+rm -f "$contents/MacOS/noctis" "$contents/MacOS/noctis-agent"
 cp "$root/target/$profile/noctis" "$contents/MacOS/noctis"
 # エージェント（Claude Code・agy）が起動する MCP の中継
 cp "$root/target/$profile/noctis-agent" "$contents/MacOS/noctis-agent"

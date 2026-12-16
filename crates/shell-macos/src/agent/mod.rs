@@ -12,6 +12,7 @@
 //! 中継はトークンだけを送る。どのワークスペースを触るかは、トークンからこちらが決める。
 
 mod exec;
+mod inspect;
 mod process;
 mod server;
 

@@ -12,6 +12,13 @@
     "menuitemradio", "option", "combobox", "textbox", "searchbox", "slider", "spinbutton", "treeitem",
   ]);
   let refs = new Map();
+  let lastRef = 0;
+  const remember = (el) => {
+    for (const [ref, weak] of refs) if (weak.deref() === el) return ref;
+    const ref = "e" + ++lastRef;
+    refs.set(ref, new WeakRef(el));
+    return ref;
+  };
 
   const visible = (el) => {
     const rect = el.getBoundingClientRect();
@@ -64,9 +71,9 @@
 
   const snapshot = () => {
     refs = new Map();
+    lastRef = 0;
     const lines = [];
     let count = 0;
-    let lastRef = 0;
     let truncated = false;
     const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_ELEMENT);
     for (let el = walker.currentNode; el; el = walker.nextNode()) {
@@ -93,7 +100,7 @@
       }
       if (r === "textbox" || r === "searchbox" || r === "combobox") {
         const value = tag === "select" ? el.selectedOptions[0]?.innerText : (el.value ?? el.innerText);
-        if (value) line += ` value="${clean(value, 60)}"`;
+        if (value) line += el.type === "password" ? " (password, filled)" : ` value="${clean(value, 60)}"`;
         if (tag === "select") {
           line += " options=[" + Array.from(el.options).slice(0, 30).map((o) => JSON.stringify(clean(o.label, 30))).join(", ") + "]";
         }
@@ -212,10 +219,110 @@
     },
   };
 
+  // ここから Web インスペクタに近い読み取り
+  const target = (ref, selector) => {
+    if (ref) return element(ref);
+    if (selector) {
+      const el = document.querySelector(selector);
+      if (!el) throw new Error(`no element matches ${selector}`);
+      return el;
+    }
+    return null;
+  };
+  const slice = (text, offset, max) => {
+    const start = Math.max(0, offset | 0);
+    const part = text.slice(start, start + max);
+    const result = { length: text.length, offset: start, content: part };
+    if (start + part.length < text.length) result.next_offset = start + part.length;
+    return result;
+  };
+  const doctype = () => {
+    const d = document.doctype;
+    return d ? `<!DOCTYPE ${d.name}${d.publicId ? ` PUBLIC "${d.publicId}"` : ""}${d.systemId ? ` "${d.systemId}"` : ""}>\n` : "";
+  };
+  const html = (ref, selector, offset, max) => {
+    const el = target(ref, selector);
+    const text = el ? el.outerHTML : doctype() + document.documentElement.outerHTML;
+    return { url: location.href, ...slice(text, offset, max) };
+  };
+  const cssPath = (el) => {
+    const parts = [];
+    for (let node = el; node && node.nodeType === 1 && parts.length < 8; node = node.parentElement) {
+      let part = node.tagName.toLowerCase();
+      if (node.id) { parts.unshift(`${part}#${CSS.escape(node.id)}`); break; }
+      const parent = node.parentElement;
+      if (parent) {
+        const same = Array.from(parent.children).filter((c) => c.tagName === node.tagName);
+        if (same.length > 1) part += `:nth-of-type(${same.indexOf(node) + 1})`;
+      }
+      parts.unshift(part);
+    }
+    return parts.join(" > ");
+  };
+  // パスワードの欄の値は返さない
+  const secret = (el, name) => name === "value" && el instanceof HTMLInputElement && el.type === "password";
+  const KEY_ATTRIBUTES = ["id", "class", "name", "type", "href", "src", "action", "method", "role", "aria-label", "placeholder", "value"];
+  const brief = (el) => {
+    const attributes = {};
+    for (const name of KEY_ATTRIBUTES) {
+      const value = name === "value" && "value" in el && typeof el.value === "string" ? el.value : el.getAttribute(name);
+      if (value) attributes[name] = secret(el, name) ? "(hidden)" : clean(value, 120);
+    }
+    return { ref: remember(el), tag: el.tagName.toLowerCase(), attributes, text: clean(el.innerText || el.textContent, 100), visible: visible(el) };
+  };
+  const find = (selector, limit) => {
+    const all = document.querySelectorAll(selector);
+    const max = Math.min(Math.max(1, limit | 0 || 50), 200);
+    return { total: all.length, matches: Array.from(all).slice(0, max).map(brief) };
+  };
+  const STYLES = ["display", "position", "visibility", "opacity", "z-index", "width", "height", "margin", "padding", "color", "background-color", "font-family", "font-size", "font-weight", "line-height", "overflow", "pointer-events", "cursor"];
+  const inspect = (ref, selector, extra) => {
+    const el = target(ref, selector);
+    if (!el) throw new Error("give ref or selector");
+    const attributes = {};
+    for (const a of el.attributes) attributes[a.name] = secret(el, a.name) ? "(hidden)" : clean(a.value, 300);
+    const rect = el.getBoundingClientRect();
+    const computed = getComputedStyle(el);
+    const styles = {};
+    for (const name of STYLES.concat(Array.isArray(extra) ? extra.map(String) : [])) styles[name] = computed.getPropertyValue(name);
+    const outer = el.outerHTML;
+    return {
+      ref: remember(el),
+      tag: el.tagName.toLowerCase(),
+      path: cssPath(el),
+      attributes,
+      box: { x: Math.round(rect.x + scrollX), y: Math.round(rect.y + scrollY), width: Math.round(rect.width), height: Math.round(rect.height), in_viewport: rect.bottom > 0 && rect.top < innerHeight },
+      styles,
+      children: el.children.length,
+      text: clean(el.innerText || el.textContent, 300),
+      outer_html: outer.length > 2000 ? outer.slice(0, 2000) + "…" : outer,
+    };
+  };
+  const network = (filter, type, limit) => {
+    const entries = performance.getEntriesByType("navigation").concat(performance.getEntriesByType("resource"));
+    let list = entries.map((e) => {
+      const item = { url: e.name, type: e.initiatorType || e.entryType, start_ms: Math.round(e.startTime), duration_ms: Math.round(e.duration) };
+      if (e.transferSize) item.transfer_bytes = e.transferSize;
+      if (e.decodedBodySize) item.body_bytes = e.decodedBodySize;
+      if (e.responseStatus) item.status = e.responseStatus;
+      if (e.nextHopProtocol) item.protocol = e.nextHopProtocol;
+      if (e.transferSize === 0 && e.decodedBodySize > 0) item.cached = true;
+      return item;
+    });
+    if (filter) list = list.filter((i) => i.url.includes(filter));
+    if (type) list = list.filter((i) => i.type === type);
+    const max = Math.min(Math.max(1, limit | 0 || 100), 500);
+    return { url: location.href, total: list.length, requests: list.slice(-max) };
+  };
+
   globalThis.__noctisAgent = {
     snapshot,
     element,
     actions,
+    html,
+    find,
+    inspect,
+    network,
     text(max) {
       const text = (document.body?.innerText || "").replace(/\n{3,}/g, "\n\n").trim();
       return { title: document.title, url: location.href, text: text.slice(0, max), truncated: text.length > max };

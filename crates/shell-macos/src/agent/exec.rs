@@ -36,7 +36,7 @@ const PAGE_SCRIPT: &str = include_str!("page.js");
 const CONTENT_WORLD: &str = "noctis-agent";
 
 /// 読み込みを待つ上限（秒）
-const LOAD_TIMEOUT: f64 = 15.0;
+pub(super) const LOAD_TIMEOUT: f64 = 15.0;
 
 /// 操作のあと、結果を返す前に待つ時間（秒。クリックで始まる読み込みなどを拾うため）
 const SETTLE_DELAY: f64 = 0.6;
@@ -71,19 +71,19 @@ impl Reply {
 }
 
 /// ツールの結果
-type Outcome = Result<Vec<Content>, String>;
+pub(super) type Outcome = Result<Vec<Content>, String>;
 
 /// 1 回の呼び出し。終わったら記録を残して返答する
-struct Call {
-    session: SessionId,
+pub(super) struct Call {
+    pub(super) session: SessionId,
     id: Value,
-    tool: String,
-    arguments: Value,
+    pub(super) tool: String,
+    pub(super) arguments: Value,
     reply: Reply,
 }
 
 impl Call {
-    fn finish(self, outcome: Outcome) {
+    pub(super) fn finish(self, outcome: Outcome) {
         super::record_tool_call(
             self.session,
             &self.tool,
@@ -97,7 +97,7 @@ impl Call {
         let _ = self.reply.0.send(text);
     }
 
-    fn text(self, value: &Value) {
+    pub(super) fn text(self, value: &Value) {
         let text = serde_json::to_string_pretty(value).unwrap_or_default();
         self.finish(Ok(vec![Content::Text(text)]));
     }
@@ -309,6 +309,11 @@ fn page_tool(call: Call, controller: &WindowController, tab: AgentTab) {
                 Err(message) => call.finish(Err(message)),
             });
         }
+        "page_html" | "find_elements" | "inspect_element" | "console_logs" | "network_requests" => {
+            when_loaded(web_view, LOAD_TIMEOUT, move |web_view| {
+                super::inspect::run(call, &web_view);
+            });
+        }
         other => {
             let message = format!("{other} is not available yet");
             call.finish(Err(message));
@@ -420,6 +425,7 @@ fn run_action(call: Call, key: u64) {
     }
     let tool = call.tool.clone();
     match tool.as_str() {
+        "run_javascript" => super::inspect::run_javascript(call, &web_view),
         "navigate" => match web_url(&call) {
             Ok(url) => {
                 crate::webkit::load(&web_view, &url);
@@ -559,7 +565,7 @@ fn poll_text(call: Call, web_view: Retained<WKWebView>, text: String, remaining:
 }
 
 /// 読み込みが終わってから（最長 `timeout` 秒待って）`f` を呼ぶ
-fn when_loaded(
+pub(super) fn when_loaded(
     web_view: Retained<WKWebView>,
     timeout: f64,
     f: impl FnOnce(Retained<WKWebView>) + 'static,
@@ -588,7 +594,7 @@ fn after(seconds: f64, f: impl FnOnce() + 'static) {
 }
 
 /// page.js の関数を呼び、その戻り値（JSON）を渡す
-fn run_page_function(
+pub(super) fn run_page_function(
     web_view: &WKWebView,
     expression: &str,
     done: impl FnOnce(Result<Value, String>) + 'static,
@@ -610,35 +616,49 @@ fn run_page_function(
             })
             .clone()
     });
+    evaluate(web_view, &script, &world, done);
+}
+
+/// スクリプトを world で動かし、`{ ok: 値 }` か `{ error: 文 }` の JSON の文字列を結果として受け取る
+pub(super) fn evaluate(
+    web_view: &WKWebView,
+    script: &str,
+    world: &WKContentWorld,
+    done: impl FnOnce(Result<Value, String>) + 'static,
+) {
     let done = Cell::new(Some(done));
     let completion = RcBlock::new(move |result: *mut AnyObject, error: *mut NSError| {
         let Some(done) = done.take() else { return };
         // SAFETY: WebKit がメインスレッドで、結果（または nil）とエラー（または nil）を渡して呼ぶ
         let (result, error) = unsafe { (result.as_ref(), error.as_ref()) };
-        if let Some(error) = error {
-            done(Err(format!(
-                "script failed: {}",
-                error.localizedDescription()
-            )));
-            return;
-        }
-        let text = result
-            .and_then(|r| r.downcast_ref::<NSString>())
-            .map_or_default(ToString::to_string);
-        let value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
-        match value.get("error").and_then(Value::as_str) {
-            Some(message) => done(Err(message.to_owned())),
-            None => done(Ok(value.get("ok").cloned().unwrap_or(Value::Null))),
-        }
+        done(parse_result(result, error));
     });
     // SAFETY: 文字列、メインフレーム（nil）、world、型の合った完了ハンドラを渡すだけ
     unsafe {
         web_view.evaluateJavaScript_inFrame_inContentWorld_completionHandler(
-            &NSString::from_str(&script),
+            &NSString::from_str(script),
             None,
-            &world,
+            world,
             Some(&completion),
         );
+    }
+}
+
+/// スクリプトの結果（`{ ok: 値 }` か `{ error: 文 }` の JSON の文字列）を読む
+pub(super) fn parse_result(
+    result: Option<&AnyObject>,
+    error: Option<&NSError>,
+) -> Result<Value, String> {
+    if let Some(error) = error {
+        return Err(format!("script failed: {}", error.localizedDescription()));
+    }
+    let text = result
+        .and_then(|r| r.downcast_ref::<NSString>())
+        .map_or_default(ToString::to_string);
+    let value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+    match value.get("error").and_then(Value::as_str) {
+        Some(message) => Err(message.to_owned()),
+        None => Ok(value.get("ok").cloned().unwrap_or(Value::Null)),
     }
 }
 
