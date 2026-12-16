@@ -37,6 +37,8 @@ pub struct SavedWindow {
     pub active: usize,
     /// サイドバーでたたんでいるワークスペースの ID
     pub collapsed: Vec<String>,
+    /// ウィンドウの位置と大きさ（NSWindow の stringWithSavedFrame の形）
+    pub frame: Option<String>,
 }
 
 /// 保存先（保存しないときは None）
@@ -96,14 +98,18 @@ pub fn save(windows: &[SavedWindow]) {
                 .iter()
                 .map(|id| NSString::from_str(id))
                 .collect();
-            dictionary(vec![
+            let mut entries = vec![
                 ("tabs", object(NSArray::from_retained_slice(&tabs))),
                 ("active", object(NSNumber::new_usize(window.active))),
                 (
                     "collapsed",
                     object(NSArray::from_retained_slice(&collapsed)),
                 ),
-            ])
+            ];
+            if let Some(frame) = &window.frame {
+                entries.push(("frame", object(NSString::from_str(frame))));
+            }
+            dictionary(entries)
         })
         .collect();
     let root = dictionary(vec![
@@ -188,10 +194,14 @@ pub fn load() -> Vec<SavedWindow> {
                         .filter_map(|id| id.downcast::<NSString>().ok().map(|id| id.to_string()))
                         .collect()
                 });
+            let frame = get(&window, "frame")
+                .and_then(|f| f.downcast::<NSString>().ok())
+                .map(|f| f.to_string());
             (!tabs.is_empty()).then(|| SavedWindow {
                 active: active.min(tabs.len() - 1),
                 tabs,
                 collapsed,
+                frame,
             })
         })
         .collect()

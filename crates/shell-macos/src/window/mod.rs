@@ -89,6 +89,10 @@ use crate::{
     site_data, suggestions, terminal, workspace,
 };
 
+/// 最後に動かした・大きさを変えたウィンドウの位置と大きさ（NSUserDefaults のキー）。
+/// 保存したウィンドウがないとき（初めての起動や、すべて閉じてから開いたとき）に使う
+const DEFAULTS_WINDOW_FRAME: &str = "BrowserWindowFrame";
+
 pub(crate) const INITIAL_WIDTH: f64 = 1200.0;
 
 pub(crate) const INITIAL_HEIGHT: f64 = 800.0;
@@ -337,6 +341,25 @@ define_class!(
     unsafe impl NSObjectProtocol for WindowController {}
 
     unsafe impl NSWindowDelegate for WindowController {
+        /// 大きさを変え終えた（ドラッグを離した）。位置と大きさを保存する
+        #[unsafe(method(windowDidEndLiveResize:))]
+        fn window_did_end_live_resize(&self, _notification: &NSNotification) {
+            self.remember_frame();
+        }
+
+        /// 大きさが変わった（ドラッグ中は終わってから保存する。拡大ボタンなどはここで保存する）
+        #[unsafe(method(windowDidResize:))]
+        fn window_did_resize(&self, _notification: &NSNotification) {
+            if self.ivars().window.get().is_some_and(|w| !w.inLiveResize()) {
+                self.remember_frame();
+            }
+        }
+
+        #[unsafe(method(windowDidMove:))]
+        fn window_did_move(&self, _notification: &NSNotification) {
+            self.remember_frame();
+        }
+
         /// ウィンドウを閉じた。タブを片付けて、保存するタブから外す
         #[unsafe(method(windowWillClose:))]
         fn window_will_close(&self, _notification: &NSNotification) {
@@ -1539,6 +1562,7 @@ impl WindowController {
         }
         self.make_address_bar();
         self.make_toolbar(&window);
+        let saved_frame = saved.as_ref().and_then(|s| s.frame.clone());
 
         let root = window.contentView().expect("window has a content view");
         let bounds = root.bounds();
@@ -1594,6 +1618,8 @@ impl WindowController {
             let _ = ivars.configuration.set(private_configuration(mtm));
         }
 
+        // 位置と大きさは、中身をすべて作ってから決める（先に決めるとツールバーの分だけ高くなる）
+        self.place_window(&window, saved_frame.as_deref());
         window.makeKeyAndOrderFront(None);
 
         self.restore_tabs(saved, url);
@@ -1662,17 +1688,59 @@ impl WindowController {
         window.setToolbarStyle(NSWindowToolbarStyle::UnifiedCompact);
         // 標準のタイトルバー背景は消し、デスクトップを透かすぼかし（toolbar_backdrop）を自前で敷く
         window.setTitlebarAppearsTransparent(true);
-        // 2 枚目からは手前のウィンドウから少しずらして重ねる
-        match front_controller().and_then(|c| c.ivars().window.get().cloned()) {
+        window.setDelegate(Some(ProtocolObject::from_ref(self)));
+        window
+    }
+
+    /// ウィンドウの位置と大きさを決める。保存したウィンドウは閉じたときのとおりにする。
+    /// 2 枚目からは手前のウィンドウと同じ大きさで、少しずらして重ねる。
+    /// 1 枚目は最後に使ったウィンドウの位置と大きさ（なければ画面の中央）
+    fn place_window(&self, window: &NSWindow, saved: Option<&str>) {
+        if let Some(frame) = saved {
+            window.setFrameFromString(&NSString::from_str(frame));
+            return;
+        }
+        let front = front_controller()
+            .filter(|c| !std::ptr::eq(&**c, self))
+            .and_then(|c| c.ivars().window.get().cloned());
+        match front {
             Some(front) => {
                 let frame = front.frame();
+                window.setFrame_display(NSRect::new(window.frame().origin, frame.size), false);
                 let top_left = NSPoint::new(frame.origin.x, frame.origin.y + frame.size.height);
                 window.cascadeTopLeftFromPoint(window.cascadeTopLeftFromPoint(top_left));
             }
-            None => window.center(),
+            None => match NSUserDefaults::standardUserDefaults()
+                .stringForKey(&NSString::from_str(DEFAULTS_WINDOW_FRAME))
+            {
+                Some(frame) => window.setFrameFromString(&frame),
+                None => window.center(),
+            },
         }
-        window.setDelegate(Some(ProtocolObject::from_ref(self)));
-        window
+    }
+
+    /// ウィンドウの位置と大きさが変わった。次に開くときのために保存する
+    fn remember_frame(&self) {
+        let Some(window) = self.ivars().window.get() else {
+            return;
+        };
+        // 表示する前（開くときに位置と大きさを決めている間）と、全画面のときは保存しない
+        if !window.isVisible() {
+            return;
+        }
+        if window.styleMask().contains(NSWindowStyleMask::FullScreen) {
+            return;
+        }
+        if !crate::profile::is_temporary() {
+            // SAFETY: NSString を値として保存するだけ
+            unsafe {
+                NSUserDefaults::standardUserDefaults().setObject_forKey(
+                    Some(&window.stringWithSavedFrame()),
+                    &NSString::from_str(DEFAULTS_WINDOW_FRAME),
+                );
+            }
+        }
+        crate::app::save_all_sessions();
     }
 
     /// 保存するこのウィンドウのタブ（保存するタブがなければ None）
@@ -1701,10 +1769,15 @@ impl WindowController {
             .iter()
             .cloned()
             .collect();
+        let frame = ivars
+            .window
+            .get()
+            .map(|window| window.stringWithSavedFrame().to_string());
         (!saved.is_empty()).then_some(session::SavedWindow {
             tabs: saved,
             active: active_index,
             collapsed,
+            frame,
         })
     }
 
