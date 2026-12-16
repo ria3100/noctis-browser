@@ -347,6 +347,7 @@ impl WindowController {
             }
         }
         self.detach_web_view(&tab.web_view);
+        self.forget_split_tab(id);
 
         if self.ivars().active_tab.get() == Some(id) {
             self.ivars().active_tab.set(None);
@@ -469,11 +470,17 @@ impl WindowController {
         self.show_link_status(None);
         // 復元したまま読み込んでいないタブなら、ここで読み込む
         self.load_pending_tab(id);
+        // 並べているタブの組なら、もう一方も出す
+        let partner = self.split_partner_of(id);
+        if let Some(partner) = partner {
+            self.load_pending_tab(partner);
+        }
         let mut active = None;
         for tab in self.ivars().tabs.borrow().iter() {
             let is_active = tab.id == id;
+            let shown = is_active || Some(tab.id) == partner;
             // エージェントが操作中のタブは、隠すと処理を絞られるので、表示中のタブの下に重ねておく
-            tab.web_view.setHidden(!is_active && !tab.agent_operated);
+            tab.web_view.setHidden(!shown && !tab.agent_operated);
             if is_active {
                 active = Some(tab.web_view.clone());
             } else if tab.agent_operated {
@@ -499,6 +506,10 @@ impl WindowController {
         self.refresh_tab_list();
         // タブを切り替えたら、入力中でもアドレスバーをそのタブの URL にする
         self.refresh_active_tab_info(AddressText::Replace);
+        // 並べるかどうかで Web ビューの枠が変わる
+        if self.ivars().split.get().is_some() {
+            self.layout_content();
+        }
         save_all_sessions();
     }
 

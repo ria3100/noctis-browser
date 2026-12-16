@@ -393,6 +393,7 @@ impl WindowController {
         self.set_space_header_text_alpha(text_alpha);
         let tabs = self.ivars().tabs.borrow();
         let rows = self.ivars().tab_rows.borrow();
+        let partner = self.split_partner();
         for (tab, row) in tabs.iter().zip(rows.iter()) {
             let label = match &tab.pending {
                 Some(pending) if !pending.title.is_empty() => pending.title.clone(),
@@ -431,8 +432,15 @@ impl WindowController {
             row.audio.setToolTip(Some(&NSString::from_str(label)));
             // 閉じるボタンは表示中のタブだけに出す
             row.close.setHidden(!is_active);
+            // 右クリックで、並べて表示などを選べる
+            // SAFETY: 行のビューが右クリックで出すメニューを入れるだけ（行が持つ）
+            unsafe { row.background.setMenu(Some(&self.tab_context_menu(tab.id))) };
+            // 並べて表示しているもう一方のタブは、薄く塗る
+            let is_partner = partner == Some(tab.id);
             let fill = if is_active {
                 NSColor::labelColor().colorWithAlphaComponent(ADDRESS_BAR_FILL_ALPHA)
+            } else if is_partner {
+                NSColor::labelColor().colorWithAlphaComponent(ADDRESS_BAR_FILL_ALPHA / 2.0)
             } else {
                 NSColor::clearColor()
             };

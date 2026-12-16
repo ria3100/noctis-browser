@@ -138,13 +138,21 @@ impl WindowController {
                 context.setDuration(0.0);
                 context.setAllowsImplicitAnimation(false);
                 for tab in tabs.iter() {
-                    let (frame, fit) = Self::web_view_frame(tab.responsive, page.size);
+                    // 並べているタブは、板の左右の半分に置く
+                    let half = self.split_frame(tab.id, page.size);
+                    let area = half.map_or(page.size, |h| h.size);
+                    let (mut frame, fit) = Self::web_view_frame(tab.responsive, area);
+                    if let Some(half) = half {
+                        frame.origin.x += half.origin.x;
+                        frame.origin.y += half.origin.y;
+                    }
                     tab.web_view.setFrame(frame);
                     super::responsive::set_fit_scale(&tab.web_view, tab.responsive, fit);
                 }
                 NSAnimationContext::endGrouping();
             }
         }
+        self.layout_split(page);
         self.layout_new_tab_page(page);
         self.layout_responsive(page);
         if let Some(link_status) = ivars.link_status.get() {

@@ -33,6 +33,19 @@ define_class!(
     pub(crate) struct PageWebView;
 
     impl PageWebView {
+        /// クリックなどで入力の対象になったとき、並べて表示しているならこちらを表示中のタブにする
+        #[unsafe(method(becomeFirstResponder))]
+        fn become_first_responder(&self) -> bool {
+            // SAFETY: WKWebView の同名のメソッドを呼ぶ（引数なし、BOOL を返す）
+            let accepted: bool = unsafe { msg_send![super(self), becomeFirstResponder] };
+            if accepted
+                && let Some(controller) = self.window().and_then(|w| controller_for_window(&w))
+            {
+                controller.focus_split_web_view(self);
+            }
+            accepted
+        }
+
         #[unsafe(method(willOpenMenu:withEvent:))]
         fn will_open_menu(&self, menu: &NSMenu, event: &NSEvent) {
             // SAFETY: WKWebView の同名のメソッドを、受け取った引数のまま呼ぶ

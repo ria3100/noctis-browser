@@ -252,6 +252,7 @@ fn view_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
                 Some(sel!(showCommandPalette:)),
                 "k",
             ),
+            item(mtm, "タブを並べて表示", Some(sel!(toggleSplitView:)), ""),
             NSMenuItem::separatorItem(mtm),
             item(mtm, "ページを翻訳", Some(sel!(translatePage:)), ""),
             item(

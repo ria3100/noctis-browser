@@ -19,6 +19,7 @@ mod responsive;
 mod settings;
 mod sidebar;
 mod spaces;
+mod split;
 mod tab_drag;
 mod tabs;
 mod toolbar;
@@ -60,7 +61,7 @@ use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAlert, NSAppearance, NSAppearanceCustomization, NSAppearanceNameDarkAqua, NSApplication,
-    NSAutoresizingMaskOptions, NSBackingStoreType, NSButton, NSControl,
+    NSAutoresizingMaskOptions, NSBackingStoreType, NSBox, NSButton, NSControl,
     NSControlTextEditingDelegate, NSEvent, NSEventModifierFlags, NSGlassEffectView, NSImage,
     NSLayoutConstraint, NSMenu, NSMenuDelegate, NSMenuItem, NSModalResponse, NSModalResponseAbort,
     NSModalResponseOK, NSResponder, NSSavePanel, NSSearchFieldDelegate, NSStackView, NSTextField,
@@ -238,6 +239,10 @@ pub(crate) struct Ivars {
     palette: OnceCell<Retained<palette::Palette>>,
     /// ツールバーの広告ブロックのボタン
     blocker_button: OnceCell<Retained<toolbar_button::ToolbarButton>>,
+    /// 左右に並べている 2 つのタブ（左・右）
+    split: Cell<Option<(TabId, TabId)>>,
+    /// 並べているとき、表示中のほうを示す縁取り
+    split_rim: OnceCell<Retained<NSBox>>,
     /// チャットのカラムの左端の、幅を変えるためにつかむ部分
     chat_divider: OnceCell<Retained<NSView>>,
     chat_visible: Cell<bool>,
@@ -1152,6 +1157,34 @@ define_class!(
             }
         }
 
+        /// タブの右クリックの「タブを閉じる」
+        #[unsafe(method(closeTabMenuItem:))]
+        fn close_tab_menu_item(&self, sender: &NSMenuItem) {
+            if let Some(id) = TabId::from_tag(sender.tag()) {
+                self.close_tab_by_id(id);
+            }
+        }
+
+        /// タブの右クリックの「表示中のタブと並べて表示」
+        #[unsafe(method(splitWithTab:))]
+        fn split_with_tab(&self, sender: &NSMenuItem) {
+            if let Some(id) = TabId::from_tag(sender.tag()) {
+                self.split_with(id);
+            }
+        }
+
+        /// 「並べて表示をやめる」
+        #[unsafe(method(unsplitTabs:))]
+        fn unsplit_tabs(&self, _sender: Option<&AnyObject>) {
+            self.unsplit();
+        }
+
+        /// 「表示」>「タブを並べて表示」
+        #[unsafe(method(toggleSplitView:))]
+        fn toggle_split_view_action(&self, _sender: Option<&AnyObject>) {
+            self.toggle_split_view();
+        }
+
         /// 「表示」>「コマンドパレット」
         #[unsafe(method(showCommandPalette:))]
         fn show_command_palette(&self, _sender: Option<&AnyObject>) {
@@ -1447,6 +1480,14 @@ define_class!(
                     objc2_app_kit::NSControlStateValueOff
                 });
             }
+            let is_split = action == Some(sel!(toggleSplitView:));
+            if is_split {
+                item.setState(if self.split_partner().is_some() {
+                    objc2_app_kit::NSControlStateValueOn
+                } else {
+                    objc2_app_kit::NSControlStateValueOff
+                });
+            }
             if action == Some(sel!(toggleChat:)) {
                 item.setState(if self.chat_visible() {
                     objc2_app_kit::NSControlStateValueOn
@@ -1472,6 +1513,8 @@ define_class!(
                 !self.is_private() && self.active_web_view().is_some()
             } else if is_site_blocking {
                 crate::content_blocker::enabled() && self.active_host().is_some()
+            } else if is_split {
+                self.ivars().tabs.borrow().len() >= 2
             } else if is_space {
                 !self.is_private()
             } else {
