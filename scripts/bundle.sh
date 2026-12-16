@@ -44,7 +44,7 @@ set_key CFBundlePackageType APPL
 set_key CFBundleShortVersionString "$version"
 set_key CFBundleVersion "$version"
 set_key CFBundleDevelopmentRegion ja
-set_key LSMinimumSystemVersion 15.4
+set_key LSMinimumSystemVersion 26.0
 set_key NSPrincipalClass NSApplication
 plutil -replace NSHighResolutionCapable -bool true "$plist"
 plutil -lint -s "$plist"

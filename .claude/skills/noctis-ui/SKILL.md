@@ -9,8 +9,10 @@ noctis の UI は、Rust から objc2 で AppKit を直接使って作ってい�
 この skill は、Apple の HIG の macOS 向けの原則と、noctis で決めている作り方をまとめたもの。
 
 前提:
-- 対応 OS は **macOS 15.4 以上**（`scripts/bundle.sh` の `LSMinimumSystemVersion`）。
-  ビルドは macOS 26 の SDK で行うので、macOS 26 では標準の部品が自動で Liquid Glass の見た目になる。
+- 対応 OS は **macOS 26 以上**（`flake.nix` の `darwinMinVersionHook` と `scripts/bundle.sh` の
+  `LSMinimumSystemVersion`）。macOS 26 の SDK（`apple-sdk_26`）でビルドするので、標準の部品は自動で
+  Liquid Glass の見た目になる。macOS 26 の API は OS を確かめずに使ってよい。
+  26 より前の macOS の見た目や API の情報（HIG の旧版、古い記事）を混ぜない。
 - バインディングは objc2-app-kit / objc2-web-kit 0.3.2。新しい API は、使う前に
   `~/.cargo/registry/src/*/objc2-app-kit-0.3.2/src/generated/` と SDK のヘッダー
   （`$(xcrun --show-sdk-path)/System/Library/Frameworks/AppKit.framework/Headers`）で名前と型を確かめる。
@@ -55,7 +57,7 @@ objc2 が unsafe にしている呼び出しで、前提が型だけで成り立
   角の丸み 8〜10pt、ファビコン 16pt。新しい部品はこれと揃える。
 - アニメーションは 0.15〜0.25 秒（`SIDEBAR_ANIMATION_DURATION` など）。
 - SF Symbols の名前も定数にする（例: `NEW_TAB_SYMBOL`）。名前は SF Symbols アプリで確かめ、
-  macOS 15 にもある記号を選ぶ（`symbol_image` は見つからないと None、`symbol_button` は panic する）。
+  （`symbol_image` は見つからないと None、`symbol_button` は panic する）。
 
 ### 文言（日本語）
 - UI の言語は日本語。です・ます調は使わず、短い動詞句か名詞にする（「新しいタブ」「履歴を消去…」）。
@@ -76,8 +78,6 @@ objc2 が unsafe にしている呼び出しで、前提が型だけで成り立
   まずは標準の部品に任せ、自前の背景（`NSVisualEffectView` や塗り）がそれを打ち消していないか確かめる。
 - 自前で Glass を使うのは、ウィンドウの内容の上に浮かぶ操作の部品だけ（例: ページ内検索のバー）。
   Glass の上に Glass を重ねない。近くに複数置くなら `NSGlassEffectContainerView` でまとめる。
-- **macOS 15.4 でも動くこと。** macOS 26 の API は `objc2::available!(macos = 26.0)` で分けて呼び、
-  15.x では今までの見た目（`NSVisualEffectView` など）にする。分けずに呼ぶと 15.x でクラスやメソッドがなく落ちる。
 
 ## 4. アクセシビリティの設定
 
@@ -101,5 +101,4 @@ UI を変えたら、ビルドして `.app` を起動し、画面で確かめる
 - [ ] ウィンドウを小さくしても部品が重ならない
 - [ ] メニューバーから同じ操作ができ、ショートカットが効く
 - [ ] 「透明度を下げる」「視差効果を減らす」を入れても使える
-- [ ] macOS 26 の API を使ったなら、`available!` で分けてあり、15.x の見た目も用意してある
 - [ ] `cargo clippy` の警告が 0 件

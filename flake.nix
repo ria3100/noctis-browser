@@ -26,9 +26,9 @@
 
         # SDK と最低対応バージョンは buildInputs に置く（packages だと stdenv 既定の SDK と衝突する）
         buildInputs = [
-          pkgs.apple-sdk_15
-          # WKWebExtension（拡張機能）が macOS 15.4 以降のため
-          (pkgs.darwinMinVersionHook "15.4")
+          pkgs.apple-sdk_26
+          # macOS 26 以降だけを対象にする（Liquid Glass などの新しい API をそのまま使うため）
+          (pkgs.darwinMinVersionHook "26.0")
         ];
 
         shellHook = ''

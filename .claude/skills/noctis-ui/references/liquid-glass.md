@@ -34,32 +34,11 @@ macOS 26 の SDK（26.5）のヘッダーと objc2-app-kit 0.3.2 の生成コー
 `NSGlassEffectContainerView` の `spacing` は既定 0。0 でも描画はまとめられ、形は融合しない。
 近づいたら形を融合させたいときだけ値を大きくする。
 
-## 3. macOS 15.4 との両立
+## 3. 新しい OS の API
 
-noctis は macOS 15.4 以上で動く。macOS 26 の API は、OS を確かめてから呼ぶ。
-
-```rust
-use objc2::available;
-
-if available!(macos = 26.0) {
-    let glass = NSGlassEffectView::new(mtm);
-    glass.setCornerRadius(CORNER_RADIUS);
-    glass.setContentView(Some(&content));
-    container.addSubview(&glass);
-} else {
-    // macOS 15: 今までの見た目
-    let effect = NSVisualEffectView::new(mtm);
-    effect.setMaterial(NSVisualEffectMaterial::Popover);
-    effect.addSubview(&content);
-    container.addSubview(&effect);
-}
-```
-
-- 分岐は 1 か所の関数にまとめ、呼び出し側は OS を気にしなくてよいようにする
-  （例: `ui::make_floating_background(mtm, content) -> Retained<NSView>`）。
-- objc2-app-kit にないメソッド（`preferredScrollEdgeEffectStyle` など）は、
-  `webkit::responds_to` で確かめてから `msg_send!` で呼ぶ。
-- 15.x で崩れないかは手元で確かめにくい。分岐の両側をコードで読み比べ、15.x 側は今までのコードを残す形にする。
+noctis は macOS 26 以上が対象なので、26.0 の API は OS を確かめずに使ってよい。
+26.1 以降の API（`preferredScrollEdgeEffectStyle` など）を使うときだけ、`objc2::available!(macos = 26.1)` で分ける。
+objc2-app-kit にないメソッドは、`webkit::responds_to` で確かめてから `msg_send!` で呼ぶ。
 
 ## 4. noctis でいま自前の背景を使っているところ
 

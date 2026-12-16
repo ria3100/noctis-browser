@@ -160,8 +160,6 @@ pub(crate) fn set_muted(web_view: &WKWebView, muted: bool) {
 
 /// ページ上端の `top` pt がツールバーの下に隠れていることを WKWebView に伝える。
 /// 先頭は隠れずに表示され、スクロールするとツールバーの下に潜る。
-///
-/// macOS 26 以降は公開 API、それより前は非公開 API（`_setObscuredInsets:`）を使う。
 pub(crate) fn set_obscured_top_inset(web_view: &WKWebView, top: f64) {
     let insets = NSEdgeInsets {
         top,
@@ -169,18 +167,8 @@ pub(crate) fn set_obscured_top_inset(web_view: &WKWebView, top: f64) {
         bottom: 0.0,
         right: 0.0,
     };
-    // SAFETY: respondsToSelector で確かめてから呼ぶ。_setObscuredInsets: は NSEdgeInsets を受け取る
-    unsafe {
-        let public: bool = msg_send![web_view, respondsToSelector: sel!(setObscuredContentInsets:)];
-        if public {
-            web_view.setObscuredContentInsets(insets);
-            return;
-        }
-        let private: bool = msg_send![web_view, respondsToSelector: sel!(_setObscuredInsets:)];
-        if private {
-            let _: () = msg_send![web_view, _setObscuredInsets: insets];
-        }
-    }
+    // SAFETY: macOS 26 の公開 API。NSEdgeInsets の値を渡すだけ
+    unsafe { web_view.setObscuredContentInsets(insets) };
 }
 
 /// Web インスペクタを noctis の中に開く（非公開 API `_inspector`）。
