@@ -80,7 +80,7 @@ SDK や objc2 を上げたら確かめ直す。
 |---|---|---|
 | `window/mod.rs` ツールバーの背景 | `NSVisualEffectView`（`Popover`、`FollowsWindowActiveState`） | 自前の背景をやめて標準に任せられないか |
 | `window/sidebar.rs` サイドバー | 同上 | 標準のサイドバーに寄せるか、Glass を背景にするか |
-| `find_bar.rs` ページ内検索のバー | `NSBox` の塗り（`windowBackgroundColor`）と枠（`separatorColor`）、角の丸み 10pt | 浮かぶ部品なので Glass の候補 |
+| `find_bar.rs` ページ内検索のバー | `NSGlassEffectView`（`Regular`、カプセル形）に移行済み | — |
 | `suggestions.rs` アドレスバーの候補 | 子ウィンドウに `NSVisualEffectView`（`Menu`）、角の丸み 10pt | 同上 |
 
 ## 5. 色

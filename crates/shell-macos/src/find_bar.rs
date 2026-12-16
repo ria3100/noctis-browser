@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! ページ内検索のバー（ページの右上に浮かべる）。動作は main.rs の WindowController が受け持つ。
+//! ページ内検索のバー（ページの右上に Liquid Glass で浮かべる）。動作は WindowController が受け持つ。
 
 use crate::cocoa::TargetAction;
 use std::fmt::Write;
@@ -11,8 +11,8 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{MainThreadMarker, MainThreadOnly, sel};
 use objc2_app_kit::{
-    NSBox, NSBoxType, NSColor, NSFont, NSLayoutAttribute, NSSearchField, NSSearchFieldDelegate,
-    NSStackView, NSTextField, NSTitlePosition, NSUserInterfaceLayoutOrientation, NSView,
+    NSColor, NSFont, NSGlassEffectView, NSGlassEffectViewStyle, NSLayoutAttribute, NSSearchField,
+    NSSearchFieldDelegate, NSStackView, NSTextField, NSUserInterfaceLayoutOrientation, NSView,
 };
 use objc2_foundation::{NSArray, NSEdgeInsets, NSPoint, NSRect, NSSize, NSString};
 
@@ -20,14 +20,15 @@ pub const WIDTH: f64 = 360.0;
 pub const HEIGHT: f64 = 40.0;
 /// ページの右上の角からの間隔
 pub const MARGIN: f64 = 10.0;
-const CORNER_RADIUS: f64 = 10.0;
+/// 角の丸み（高さの半分のカプセル形。macOS 26 のツールバーのボタンとそろえる）
+const CORNER_RADIUS: f64 = HEIGHT / 2.0;
 const FIELD_WIDTH: f64 = 190.0;
 const COUNT_WIDTH: f64 = 64.0;
 /// 一致がないときの表示。件数の欄（`COUNT_WIDTH`）に収まるよう、短い英語にする
 pub const NOT_FOUND_LABEL: &str = "Not found";
 
 pub struct FindBar {
-    pub view: Retained<NSBox>,
+    pub view: Retained<NSGlassEffectView>,
     pub field: Retained<NSSearchField>,
     /// 「3 / 12」「Not found」
     pub count: Retained<NSTextField>,
@@ -40,17 +41,14 @@ pub fn make(
     target: &AnyObject,
     delegate: &ProtocolObject<dyn NSSearchFieldDelegate>,
 ) -> FindBar {
-    let view = NSBox::initWithFrame(
-        NSBox::alloc(mtm),
-        NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(WIDTH, HEIGHT)),
-    );
-    view.setBoxType(NSBoxType::Custom);
-    view.setTitlePosition(NSTitlePosition::NoTitle);
+    let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(WIDTH, HEIGHT));
+    // ページの上に浮かぶ操作の部品なので Liquid Glass にする。
+    // Glass に入ると保証されるのは contentView だけなので、部品はすべて content の中に置く
+    let view = NSGlassEffectView::initWithFrame(NSGlassEffectView::alloc(mtm), frame);
+    view.setStyle(NSGlassEffectViewStyle::Regular);
     view.setCornerRadius(CORNER_RADIUS);
-    view.setBorderWidth(1.0);
-    view.setBorderColor(&NSColor::separatorColor());
-    view.setFillColor(&NSColor::windowBackgroundColor());
-    view.setContentViewMargins(NSSize::new(0.0, 0.0));
+    let content = NSView::initWithFrame(NSView::alloc(mtm), frame);
+    view.setContentView(Some(&content));
 
     let field = NSSearchField::new(mtm);
     field.setPlaceholderString(Some(&NSString::from_str("ページ内を検索")));
@@ -94,12 +92,11 @@ pub fn make(
     stack.setSpacing(8.0);
     stack.setEdgeInsets(NSEdgeInsets {
         top: 0.0,
-        left: 8.0,
+        left: 10.0,
         bottom: 0.0,
-        right: 10.0,
+        right: 14.0,
     });
     stack.setTranslatesAutoresizingMaskIntoConstraints(false);
-    let content = view.contentView().expect("NSBox has a content view");
     content.addSubview(&stack);
     for (a, b) in [
         (stack.leadingAnchor(), content.leadingAnchor()),
