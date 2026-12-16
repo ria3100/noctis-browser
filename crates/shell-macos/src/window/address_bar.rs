@@ -30,7 +30,7 @@ pub(crate) const ADDRESS_BAR_HEIGHT: f64 = 28.0;
 const ADDRESS_BAR_CORNER_RADIUS: f64 = ADDRESS_BAR_HEIGHT / 2.0;
 
 /// アドレスバーの文字の大きさ（Zen と同じくらいの大きさ。標準の 13pt では小さく見える）
-const ADDRESS_BAR_FONT_SIZE: f64 = 17.0;
+const ADDRESS_BAR_FONT_SIZE: f64 = 16.0;
 
 /// アドレスバー背景の濃さ（文字色に対する不透明度）
 pub(crate) const ADDRESS_BAR_FILL_ALPHA: f64 = 0.1;
