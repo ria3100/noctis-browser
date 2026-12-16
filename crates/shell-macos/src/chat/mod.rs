@@ -19,9 +19,9 @@ use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAccessibility, NSApplication, NSAutoresizingMaskOptions, NSBox, NSBoxType, NSButton, NSColor,
-    NSControlStateValueOff, NSControlStateValueOn, NSEventModifierFlags, NSFont,
-    NSLayoutConstraint, NSMenu, NSMenuItem, NSPopUpButton, NSTextDelegate, NSTextField, NSTextView,
-    NSTextViewDelegate, NSView, NSVisualEffectView,
+    NSControlStateValueOff, NSControlStateValueOn, NSEventModifierFlags, NSFont, NSImage,
+    NSImageSymbolConfiguration, NSLayoutConstraint, NSMenu, NSMenuItem, NSPopUpButton,
+    NSTextDelegate, NSTextField, NSTextView, NSTextViewDelegate, NSView, NSVisualEffectView,
 };
 use objc2_foundation::{
     NSArray, NSNotification, NSNumber, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize,
@@ -38,7 +38,9 @@ use crate::cocoa::{
     NavigationActionExt, TargetAction, WebViewExt, menu_item, set_represented_object,
 };
 use crate::ui::{self, secondary_symbol_button};
-use crate::window::{WindowController, all_controllers, controller_for_view};
+use crate::window::{
+    ToolbarButton, WindowController, all_controllers, controller_for_view, toolbar_symbol,
+};
 
 /// カラムの幅（既定・最小・最大）
 pub(crate) const CHAT_DEFAULT_WIDTH: f64 = 360.0;
@@ -57,11 +59,21 @@ const INPUT_HEIGHT: f64 = 72.0;
 /// 端の余白
 const PADDING: f64 = 8.0;
 
-/// 入力欄の角の丸み
-const INPUT_CORNER_RADIUS: f64 = 10.0;
+/// 入力欄の外側の余白（左右と下。会話の左右の余白とそろえる）
+const INPUT_MARGIN: f64 = 12.0;
 
-/// 入力欄の背景の濃さ（文字色に対して。アドレスバーと同じ）
-const INPUT_FILL_ALPHA: f64 = 0.1;
+/// 入力欄の中の、文字の左右と上の余白
+const INPUT_TEXT_INSET: f64 = 10.0;
+
+/// 入力欄の角の丸み
+const INPUT_CORNER_RADIUS: f64 = 12.0;
+
+/// 入力欄の背景と枠線の濃さ（文字色に対して）
+const INPUT_FILL_ALPHA: f64 = 0.06;
+const INPUT_BORDER_ALPHA: f64 = 0.14;
+
+/// 送信ボタンのアイコンの大きさ（pt）
+const SEND_SYMBOL_POINT_SIZE: f64 = 22.0;
 
 /// メニューに出す題名の長さの上限（文字数）
 const TITLE_MAX_CHARS: usize = 40;
@@ -316,23 +328,35 @@ impl ChatPanel {
         popup.setBordered(false);
         popup.setFont(Some(&NSFont::systemFontOfSize(NSFont::systemFontSize())));
         popup.setTranslatesAutoresizingMaskIntoConstraints(false);
+        // 題名が長いときは縮めて省略し、右のボタンに重ならないようにする
         popup.setContentCompressionResistancePriority_forOrientation(
             1.0,
             objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
         );
+        popup.setContentHuggingPriority_forOrientation(
+            750.0,
+            objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
+        );
         popup.setAccessibilityLabel(Some(&NSString::from_str("チャット")));
         root.addSubview(&popup);
-        let new_chat = secondary_symbol_button(
+        // 右端のボタンは、ツールバーのボタンと同じ見た目（カーソルを乗せると背景が出る）
+        let new_chat = ToolbarButton::new(
             mtm,
-            "square.and.pencil",
+            "noctis.chat.new",
+            toolbar_symbol("square.and.pencil", "新しいチャット").as_deref(),
             "新しいチャット",
             self,
             sel!(showNewChatMenu:),
         );
-        new_chat.setToolTip(Some(&NSString::from_str("新しいチャット")));
         root.addSubview(&new_chat);
-        let more = secondary_symbol_button(mtm, "ellipsis", "その他", self, sel!(showMoreMenu:));
-        more.setToolTip(Some(&NSString::from_str("その他")));
+        let more = ToolbarButton::new(
+            mtm,
+            "noctis.chat.more",
+            toolbar_symbol("ellipsis", "その他").as_deref(),
+            "その他",
+            self,
+            sel!(showMoreMenu:),
+        );
         root.addSubview(&more);
         let top_line = separator(mtm);
         root.addSubview(&top_line);
@@ -349,10 +373,12 @@ impl ChatPanel {
         let input_fill = NSBox::new(mtm);
         input_fill.setBoxType(NSBoxType::Custom);
         input_fill.setTitlePosition(objc2_app_kit::NSTitlePosition::NoTitle);
-        input_fill.setBorderWidth(0.0);
+        input_fill.setBorderWidth(1.0);
         input_fill.setCornerRadius(INPUT_CORNER_RADIUS);
         // 文字色を薄くした色（外観の切り替えに AppKit が追従する）
         input_fill.setFillColor(&NSColor::labelColor().colorWithAlphaComponent(INPUT_FILL_ALPHA));
+        input_fill
+            .setBorderColor(&NSColor::labelColor().colorWithAlphaComponent(INPUT_BORDER_ALPHA));
         input_fill.setTranslatesAutoresizingMaskIntoConstraints(false);
         input_box.addSubview(&input_fill);
         input_box.setTranslatesAutoresizingMaskIntoConstraints(false);
@@ -368,7 +394,7 @@ impl ChatPanel {
         input.setAllowsUndo(true);
         input.setDrawsBackground(false);
         input.setFont(Some(&NSFont::systemFontOfSize(NSFont::systemFontSize())));
-        input.setTextContainerInset(NSSize::new(2.0, 6.0));
+        input.setTextContainerInset(NSSize::new(0.0, INPUT_TEXT_INSET - 2.0));
         // Writing Tools は右クリックのメニューから使う（入力欄の外に浮かぶボタンは出さない）
         input.setWritingToolsBehavior(objc2_app_kit::NSWritingToolsBehavior::Limited);
         input.setAccessibilityLabel(Some(&NSString::from_str("メッセージ")));
@@ -387,31 +413,30 @@ impl ChatPanel {
             self,
             sel!(sendMessage:),
         );
+        send.setImage(send_symbol("arrow.up.circle.fill", "送信").as_deref());
         send.setToolTip(Some(&NSString::from_str("送信（Enter）")));
         input_box.addSubview(&send);
 
         let constraints = [
             popup
-                .topAnchor()
-                .constraintEqualToAnchor_constant(&root.topAnchor(), PADDING / 2.0),
-            popup
-                .heightAnchor()
-                .constraintEqualToConstant(HEADER_HEIGHT - PADDING),
+                .centerYAnchor()
+                .constraintEqualToAnchor_constant(&root.topAnchor(), HEADER_HEIGHT / 2.0),
             popup
                 .leadingAnchor()
                 .constraintEqualToAnchor_constant(&root.leadingAnchor(), PADDING),
+            popup
+                .trailingAnchor()
+                .constraintLessThanOrEqualToAnchor_constant(&new_chat.leadingAnchor(), -PADDING),
             new_chat
-                .leadingAnchor()
-                .constraintEqualToAnchor_constant(&popup.trailingAnchor(), PADDING),
+                .trailingAnchor()
+                .constraintEqualToAnchor(&more.leadingAnchor()),
             new_chat
                 .centerYAnchor()
                 .constraintEqualToAnchor(&popup.centerYAnchor()),
-            more.leadingAnchor()
-                .constraintEqualToAnchor_constant(&new_chat.trailingAnchor(), PADDING),
             more.centerYAnchor()
                 .constraintEqualToAnchor(&popup.centerYAnchor()),
             more.trailingAnchor()
-                .constraintEqualToAnchor_constant(&root.trailingAnchor(), -PADDING * 1.5),
+                .constraintEqualToAnchor_constant(&root.trailingAnchor(), -PADDING / 2.0),
             top_line
                 .topAnchor()
                 .constraintEqualToAnchor_constant(&root.topAnchor(), HEADER_HEIGHT),
@@ -435,38 +460,56 @@ impl ChatPanel {
                 .constraintEqualToAnchor_constant(&input_box.topAnchor(), -PADDING),
             input_box
                 .leadingAnchor()
-                .constraintEqualToAnchor_constant(&root.leadingAnchor(), PADDING),
+                .constraintEqualToAnchor_constant(&root.leadingAnchor(), INPUT_MARGIN),
             input_box
                 .trailingAnchor()
-                .constraintEqualToAnchor_constant(&root.trailingAnchor(), -PADDING),
+                .constraintEqualToAnchor_constant(&root.trailingAnchor(), -INPUT_MARGIN),
             input_box
                 .bottomAnchor()
-                .constraintEqualToAnchor_constant(&root.bottomAnchor(), -PADDING),
+                .constraintEqualToAnchor_constant(&root.bottomAnchor(), -INPUT_MARGIN),
+            input_fill
+                .topAnchor()
+                .constraintEqualToAnchor(&input_box.topAnchor()),
+            input_fill
+                .bottomAnchor()
+                .constraintEqualToAnchor(&input_box.bottomAnchor()),
+            input_fill
+                .leadingAnchor()
+                .constraintEqualToAnchor(&input_box.leadingAnchor()),
+            input_fill
+                .trailingAnchor()
+                .constraintEqualToAnchor(&input_box.trailingAnchor()),
             input_box
                 .heightAnchor()
                 .constraintEqualToConstant(INPUT_HEIGHT),
             scroll
                 .topAnchor()
                 .constraintEqualToAnchor_constant(&input_box.topAnchor(), 2.0),
-            scroll
-                .leadingAnchor()
-                .constraintEqualToAnchor_constant(&input_box.leadingAnchor(), 4.0),
+            // 文字の左端 = スクロールの左端 + 行の余白（lineFragmentPadding の 5pt）
+            scroll.leadingAnchor().constraintEqualToAnchor_constant(
+                &input_box.leadingAnchor(),
+                INPUT_TEXT_INSET - 5.0,
+            ),
             scroll
                 .trailingAnchor()
-                .constraintEqualToAnchor_constant(&send.leadingAnchor(), -2.0),
+                .constraintEqualToAnchor_constant(&send.leadingAnchor(), -4.0),
             scroll
                 .bottomAnchor()
                 .constraintEqualToAnchor_constant(&input_box.bottomAnchor(), -2.0),
+            // ラベルは文字の左に 2pt の余白を持つので、その分だけ左に置く
             placeholder
                 .leadingAnchor()
-                .constraintEqualToAnchor_constant(&input_box.leadingAnchor(), 11.0),
+                .constraintEqualToAnchor_constant(
+                    &input_box.leadingAnchor(),
+                    INPUT_TEXT_INSET - 2.0,
+                ),
             placeholder
                 .topAnchor()
-                .constraintEqualToAnchor_constant(&input_box.topAnchor(), 8.0),
+                .constraintEqualToAnchor_constant(&input_box.topAnchor(), INPUT_TEXT_INSET),
             send.trailingAnchor()
-                .constraintEqualToAnchor_constant(&input_box.trailingAnchor(), -6.0),
+                .constraintEqualToAnchor_constant(&input_box.trailingAnchor(), -7.0),
             send.bottomAnchor()
-                .constraintEqualToAnchor_constant(&input_box.bottomAnchor(), -6.0),
+                .constraintEqualToAnchor_constant(&input_box.bottomAnchor(), -7.0),
         ];
         NSLayoutConstraint::activateConstraints(&NSArray::from_retained_slice(&constraints));
 
@@ -764,7 +807,7 @@ impl ChatPanel {
             } else {
                 ("arrow.up.circle.fill", "送信")
             };
-            send.setImage(ui::symbol_image(symbol, description).as_deref());
+            send.setImage(send_symbol(symbol, description).as_deref());
             send.setToolTip(Some(&NSString::from_str(if busy {
                 "停止"
             } else {
@@ -960,4 +1003,14 @@ mod tests {
             "shortened with ellipsis"
         );
     }
+}
+
+/// 送信・停止のボタンの画像（少し大きくする）
+fn send_symbol(name: &str, description: &str) -> Option<Retained<NSImage>> {
+    let configuration = NSImageSymbolConfiguration::configurationWithPointSize_weight(
+        SEND_SYMBOL_POINT_SIZE,
+        // SAFETY: AppKit が定義する変更されない定数を読むだけ
+        unsafe { objc2_app_kit::NSFontWeightRegular },
+    );
+    ui::symbol_image(name, description)?.imageWithSymbolConfiguration(&configuration)
 }

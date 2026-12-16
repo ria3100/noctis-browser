@@ -92,15 +92,19 @@
   NSUserDefaults の `ChatWidth` に保存する。開閉は 0.25 秒で右から出入りする。
   下部ターミナルはカラムの下まで全幅に広げ、カラムはターミナルの上に置く。ページ内検索バーはカラムの幅を除いた範囲に置く
   （`layout.rs` の `chat_width`）。
-- 構成は上から、見出し（`HEADER_HEIGHT` 36pt。セッションの `NSPopUpButton`、新しいチャット、「…」）、
-  区切り、会話の表示、入力欄（`INPUT_HEIGHT` 72pt）。背景はサイドバーと同じ `ui::chrome_backdrop`。
+- 構成は上から、見出し（`HEADER_HEIGHT` 36pt）、区切り、会話の表示、入力欄（`INPUT_HEIGHT` 72pt）。
+  背景はサイドバーと同じ `ui::chrome_backdrop`。
+- 見出しは左にセッションの `NSPopUpButton`（長い題名は縮めて省略）、右端に新しいチャットと「…」。
+  右端のボタンはツールバーと同じ `ToolbarButton` と `toolbar_symbol`（カーソルを乗せると背景が出る）。
 - セッションの選択は、全ワークスペースのセッションをワークスペースの見出しごとに並べる。
 - 会話の表示は WKWebView（`chat/chat.html`。保存しないデータストア、CSP で外部の読み込みを禁止、背景は透かす）。
   Markdown は HTML をエスケープしてから書式を付け、リンクは http(s) だけにする。
   リンクはセッションのワークスペースの新しいタブで開く。確認のカードの答えは `noctis-approval:` のリンクで受け取る。
   文字色・背景は `prefers-color-scheme` の CSS 変数で、ライトとダークを作り分ける。
 - 入力欄は AppKit の `NSTextView`（Enter で送信、Shift+Enter で改行）。背景は `labelColor` を
-  `INPUT_FILL_ALPHA`（アドレスバーと同じ 0.1）で塗った `NSBox`（Custom）。Writing Tools は右クリックのメニューからだけ使う。
+  `INPUT_FILL_ALPHA`（0.06）で塗り、`INPUT_BORDER_ALPHA`（0.14）の枠線を付けた `NSBox`（Custom、角の丸み 12pt）。
+  外側の余白は会話の左右の余白にそろえた `INPUT_MARGIN`（12pt）。プレースホルダーは入力した文字と同じ位置に置く。
+  送信ボタンは右下で、入力があるときと停止のときだけアクセントカラーにする。Writing Tools は右クリックのメニューからだけ使う。
 - エージェントが操作中のタブは隠さずに、表示中のタブの下に重ねる（`set_agent_operating`）。
   タブを `setHidden` で隠すと WebKit が処理を絞るため。
 

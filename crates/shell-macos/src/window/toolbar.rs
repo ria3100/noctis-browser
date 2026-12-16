@@ -35,7 +35,7 @@ pub(crate) const MORE_MENU_GAP: f64 = 4.0;
 const TOOLBAR_SYMBOL_POINT_SIZE: f64 = 13.0;
 
 /// ツールバー用の大きさにした SF Symbols の画像
-pub(super) fn toolbar_symbol(name: &str, description: &str) -> Option<Retained<NSImage>> {
+pub(crate) fn toolbar_symbol(name: &str, description: &str) -> Option<Retained<NSImage>> {
     let image = symbol_image(name, description)?;
     // SAFETY: NSFontWeightRegular は AppKit が定義する変更されない定数で、読むだけ
     let weight = unsafe { NSFontWeightRegular };

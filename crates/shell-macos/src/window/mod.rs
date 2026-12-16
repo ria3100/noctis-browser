@@ -26,6 +26,8 @@ pub(crate) use registry::{
 };
 pub(crate) use settings::Theme;
 pub(crate) use tabs::{Activation, AddressText, AgentTab};
+pub(crate) use toolbar::toolbar_symbol;
+pub(crate) use toolbar_button::ToolbarButton;
 
 use crate::cocoa::{
     NavigationActionExt, NavigationResponseExt, WebViewExt, keep_when_closed, select_all_text,
