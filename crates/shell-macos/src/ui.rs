@@ -121,8 +121,17 @@ const WORK_AREA_BACKDROP_TINT_ALPHA: f64 = 0.75;
 
 /// 文字を読み書きする場所の背面の、重ねる色の濃さを切り替える（非アクティブはサイドバーと同じ）
 pub(crate) fn set_work_area_backdrop_active(backdrop: &NSVisualEffectView, active: bool) {
+    set_backdrop_active_tint(backdrop, active, WORK_AREA_BACKDROP_TINT_ALPHA);
+}
+
+/// 背面の重ねる色の濃さを切り替える（アクティブのときは `active_alpha`、非アクティブはサイドバーと同じ）
+pub(crate) fn set_backdrop_active_tint(
+    backdrop: &NSVisualEffectView,
+    active: bool,
+    active_alpha: f64,
+) {
     let alpha = if active {
-        WORK_AREA_BACKDROP_TINT_ALPHA
+        active_alpha
     } else {
         CHROME_BACKDROP_INACTIVE_TINT_ALPHA
     };

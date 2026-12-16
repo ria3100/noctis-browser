@@ -80,7 +80,7 @@
 - `window/layout.rs`。高さは `TERMINAL_DEFAULT_HEIGHT`（280pt）、最小 `TERMINAL_MIN_HEIGHT`（80pt）、
   ページは最低 `TERMINAL_MIN_PAGE_HEIGHT`（120pt）残す。境目は `DIVIDER_HIT_HEIGHT`（5pt）でつかめる。
 - 開閉は `TERMINAL_ANIMATION_DURATION`（0.25 秒）。高さは設定に保存する。
-- 背面は AI チャットと同じぼかし（`ui::set_work_area_backdrop_active`。アクティブのとき透ける割合 25%）。
+- 背面は AI チャットと同じぼかしで、アクティブのとき透ける割合 10%（`terminal.rs` の `BACKDROP_TINT_ALPHA`）。
   ターミナルの配色は Ghostty の設定のもので暗い背景が前提なので、背面はテーマによらずダークの見た目にする。
   noctis の中だけ Ghostty の `background-opacity` を 0 に上書きして、この背面を見せる（ユーザーの設定ファイルは変えない）。
 

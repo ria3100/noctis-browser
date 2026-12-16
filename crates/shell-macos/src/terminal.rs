@@ -1143,7 +1143,10 @@ fn write_overrides() -> Option<std::ffi::CString> {
     std::ffi::CString::new(path.to_str()?).ok()
 }
 
-/// ターミナルの枠の背面に敷くぼかし。AI チャットと同じ透け具合で、テーマによらずダークの見た目にする
+/// ターミナルの背面に重ねる色の濃さ（アクティブのとき）。透ける割合を 10% にする
+const BACKDROP_TINT_ALPHA: f64 = 0.9;
+
+/// ターミナルの枠の背面に敷くぼかし。テーマによらずダークの見た目にする
 /// （ターミナルの配色は Ghostty の設定のもので、暗い背景を前提にしているため）
 fn make_backdrop(
     mtm: MainThreadMarker,
@@ -1159,7 +1162,7 @@ fn make_backdrop(
         objc2_app_kit::NSAppearance::appearanceNamed(objc2_app_kit::NSAppearanceNameDarkAqua)
     };
     objc2_app_kit::NSAppearanceCustomization::setAppearance(&*backdrop, dark.as_deref());
-    crate::ui::set_work_area_backdrop_active(&backdrop, true);
+    crate::ui::set_backdrop_active_tint(&backdrop, true, BACKDROP_TINT_ALPHA);
     backdrop
 }
 
@@ -1170,7 +1173,7 @@ pub fn set_panel_active(panel: &NSView, active: bool) {
         .firstObject()
         .and_then(|view| view.downcast::<objc2_app_kit::NSVisualEffectView>().ok())
     {
-        crate::ui::set_work_area_backdrop_active(&backdrop, active);
+        crate::ui::set_backdrop_active_tint(&backdrop, active, BACKDROP_TINT_ALPHA);
     }
 }
 
