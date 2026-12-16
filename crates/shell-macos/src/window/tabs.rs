@@ -42,6 +42,18 @@ pub(crate) enum AddressText {
     Replace,
 }
 
+/// Web ビューを、同じ親の中でいちばん奥に置く（表示中のタブより下にする。表示中のタブは動かさない）
+fn send_to_back(web_view: &WKWebView) {
+    // SAFETY: 親のビューを読むだけ
+    if let Some(container) = unsafe { web_view.superview() } {
+        container.addSubview_positioned_relativeTo(
+            web_view,
+            objc2_app_kit::NSWindowOrderingMode::Below,
+            None,
+        );
+    }
+}
+
 /// エージェントに見せるタブの情報
 pub(crate) struct AgentTab {
     pub(crate) id: TabId,
@@ -321,6 +333,7 @@ impl WindowController {
             pending,
             translation: crate::window::translation::Translation::default(),
             workspace,
+            agent_operated: false,
         });
         self.sort_tabs_by_workspace();
         if let Some(url) = url {
@@ -396,6 +409,41 @@ impl WindowController {
         }
     }
 
+    /// エージェントが開くタブを、裏（表示中のタブはそのまま）に開く
+    pub(crate) fn open_background_tab(&self, workspace: &str, url: &Url) -> TabId {
+        let configuration = self.configuration_for(Some(workspace));
+        let (id, _) = self.insert_tab(
+            Some(workspace.to_owned()),
+            &configuration,
+            Some(url),
+            None,
+            Activation::Background,
+        );
+        save_all_sessions();
+        id
+    }
+
+    /// エージェントが操作を始めた・終えたタブ。操作中は、表示中でなくても表示中のタブの下に重ね、
+    /// 隠れても処理を絞られず、ページの中でフォーカスが動いてもユーザーの入力の対象を奪わないようにする
+    pub(crate) fn set_agent_operating(&self, id: TabId, operating: bool) {
+        let active = self.ivars().active_tab.get();
+        let mut tabs = self.ivars().tabs.borrow_mut();
+        let Some(tab) = tabs.iter_mut().find(|t| t.id == id) else {
+            return;
+        };
+        if tab.agent_operated == operating {
+            return;
+        }
+        tab.agent_operated = operating;
+        crate::webkit::set_agent_operating(&tab.web_view, operating);
+        if Some(id) != active {
+            if operating {
+                send_to_back(&tab.web_view);
+            }
+            tab.web_view.setHidden(!operating);
+        }
+    }
+
     /// エージェントに見せるタブの情報（このウィンドウのすべてのタブ）
     pub(crate) fn agent_tabs(&self) -> Vec<AgentTab> {
         let active = self.ivars().active_tab.get();
@@ -440,9 +488,12 @@ impl WindowController {
         let mut active = None;
         for tab in self.ivars().tabs.borrow().iter() {
             let is_active = tab.id == id;
-            tab.web_view.setHidden(!is_active);
+            // エージェントが操作中のタブは、隠すと処理を絞られるので、表示中のタブの下に重ねておく
+            tab.web_view.setHidden(!is_active && !tab.agent_operated);
             if is_active {
                 active = Some(tab.web_view.clone());
+            } else if tab.agent_operated {
+                send_to_back(&tab.web_view);
             }
         }
         let Some(web_view) = active else { return };

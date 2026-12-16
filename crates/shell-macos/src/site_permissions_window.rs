@@ -30,7 +30,7 @@ use crate::library::index_set_to_vec;
 use crate::site_permissions::{self, Permission};
 use crate::workspace;
 
-const WINDOW_WIDTH: f64 = 780.0;
+const WINDOW_WIDTH: f64 = 870.0;
 const WINDOW_HEIGHT: f64 = 400.0;
 const MARGIN: f64 = 12.0;
 /// 上端のワークスペースの選択の高さ

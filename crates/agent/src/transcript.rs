@@ -37,6 +37,24 @@ impl NoticeLevel {
     }
 }
 
+/// 操作の確認の状態
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Approval {
+    Pending,
+    Allowed,
+    Denied,
+}
+
+impl Approval {
+    fn key(self) -> &'static str {
+        match self {
+            Self::Pending => "pending",
+            Self::Allowed => "allowed",
+            Self::Denied => "denied",
+        }
+    }
+}
+
 /// 履歴の 1 項目
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Item {
@@ -52,6 +70,13 @@ pub enum Item {
     },
     /// noctis からのお知らせ（拒否した、エラーなど）
     Notice { level: NoticeLevel, text: String },
+    /// サイトでの操作の確認（`site` はオリジン）
+    Approval {
+        id: String,
+        tool: String,
+        site: String,
+        state: Approval,
+    },
 }
 
 impl Item {
@@ -73,6 +98,18 @@ impl Item {
             Self::Notice { level, text } => {
                 json!({ "kind": "notice", "level": level.key(), "text": text })
             }
+            Self::Approval {
+                id,
+                tool,
+                site,
+                state,
+            } => json!({
+                "kind": "approval",
+                "id": id,
+                "tool": tool,
+                "site": site,
+                "state": state.key(),
+            }),
         }
     }
 
@@ -89,6 +126,17 @@ impl Item {
                     ToolStatus::Done
                 } else {
                     ToolStatus::Failed
+                },
+            },
+            "approval" => Self::Approval {
+                id: value["id"].as_str()?.to_owned(),
+                tool: value["tool"].as_str()?.to_owned(),
+                site: value["site"].as_str()?.to_owned(),
+                // 答える前に終わったもの（pending）は、読み込んだときには許可しなかったものとして扱う
+                state: if value["state"] == "allowed" {
+                    Approval::Allowed
+                } else {
+                    Approval::Denied
                 },
             },
             "notice" => Self::Notice {
@@ -191,6 +239,18 @@ impl Transcript {
                 }))
             }
         }
+    }
+
+    /// 操作の確認に答えた。変わった項目の位置を返す
+    pub fn set_approval(&mut self, id: &str, state: Approval) -> Option<Change> {
+        let index = self
+            .items
+            .iter()
+            .rposition(|item| matches!(item, Item::Approval { id: other, .. } if other == id))?;
+        if let Item::Approval { state: old, .. } = &mut self.items[index] {
+            *old = state;
+        }
+        Some(Change::Updated(index))
     }
 
     /// 返答が終わったのに動いたままのツールを、失敗にする（止めたときなど）
@@ -304,6 +364,35 @@ mod tests {
             ),
             "notice"
         );
+    }
+
+    #[test]
+    fn approval_is_updated_and_pending_loads_as_denied() {
+        let mut t = Transcript::default();
+        t.push(Item::Approval {
+            id: "a1".into(),
+            tool: "click".into(),
+            site: "https://x".into(),
+            state: Approval::Pending,
+        });
+        let loaded = Transcript::from_json(&t.to_json());
+        assert!(
+            matches!(
+                loaded.items()[0],
+                Item::Approval {
+                    state: Approval::Denied,
+                    ..
+                }
+            ),
+            "pending loads as denied"
+        );
+        assert_eq!(
+            t.set_approval("a1", Approval::Allowed),
+            Some(Change::Updated(0)),
+            "updated"
+        );
+        assert_eq!(Transcript::from_json(&t.to_json()), t, "allowed round trip");
+        assert_eq!(t.set_approval("zz", Approval::Denied), None, "unknown id");
     }
 
     #[test]

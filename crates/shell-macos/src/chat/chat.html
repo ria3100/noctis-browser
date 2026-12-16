@@ -69,6 +69,13 @@
   .notice { font-size: 12px; margin: 8px 0; padding: 6px 10px; border-radius: 6px; background: var(--bubble); }
   .notice.warning { color: var(--warning); }
   .notice.error { color: var(--error); }
+  .approval { font-size: 12px; margin: 8px 0; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); }
+  .approval .site { font-weight: 600; overflow-wrap: anywhere; }
+  .approval .buttons { display: flex; gap: 8px; margin-top: 8px; }
+  .approval .buttons a { padding: 3px 12px; border-radius: 6px; background: var(--bubble); color: inherit; }
+  .approval .buttons a.allow { background: var(--link); color: #fff; }
+  .approval .buttons a:hover { text-decoration: none; filter: brightness(1.1); }
+  .approval .result { color: var(--secondary); margin-top: 4px; }
   #typing { color: var(--secondary); font-size: 12px; margin: 6px 0; display: none; }
   #typing.on { display: block; }
   #typing span { animation: blink 1.2s infinite; }
@@ -184,6 +191,18 @@ function update(div, item) {
       div.className = "notice " + item.level;
       div.textContent = item.text;
       break;
+    case "approval": {
+      // 答えは noctis-approval: のリンクで返す（会話の Markdown からは http(s) のリンクしか作れない）
+      div.className = "approval " + item.state;
+      const label = escape(TOOL_LABELS[item.tool] || item.tool);
+      const head = `<div>AI が次のサイトで「${label}」をしようとしています</div><div class="site">${escape(item.site)}</div>`;
+      const id = encodeURIComponent(item.id);
+      const tail = item.state === "pending"
+        ? `<div class="buttons"><a class="allow" href="noctis-approval:${id}:allow">このサイトで許可</a><a href="noctis-approval:${id}:deny">許可しない</a></div>`
+        : `<div class="result">${item.state === "allowed" ? "許可しました（サイトの許可で取り消せます）" : "許可しませんでした"}</div>`;
+      div.innerHTML = head + tail;
+      break;
+    }
   }
 }
 

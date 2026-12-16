@@ -21,7 +21,7 @@ use std::io::Read;
 use block2::RcBlock;
 use noctis_agent::adapter::{AgentEvent, AgentKind, uuid_v4};
 use noctis_agent::scope::{SessionScope, TabKey};
-use noctis_agent::transcript::{Change, Item, Transcript};
+use noctis_agent::transcript::{Approval, Change, Item, NoticeLevel, Transcript};
 use objc2_foundation::NSOperationQueue;
 use serde_json::{Value, json};
 
@@ -58,6 +58,13 @@ pub(crate) struct Session {
     /// 最後に使ったタブ（tab を省いたときに使う）
     last_tab: Option<TabKey>,
     transcript: Transcript,
+    /// 確認せずに操作してよいか（セッションごとにユーザーが選ぶ）
+    auto_approve: bool,
+    /// このセッションが操作中のタブ（ほかのセッションは操作できない。返答が終わったら外す）
+    locked_tabs: Vec<TabKey>,
+    /// 答えを待っている操作の確認（ID と、答えを受け取る関数）
+    approvals: Vec<(String, ApprovalReply)>,
+    next_approval: u64,
 }
 
 impl Session {
@@ -129,6 +136,7 @@ pub(crate) fn create_session(workspace: &str, kind: AgentKind) -> Option<Session
         created: crate::library::now(),
         conversation: None,
         transcript: Transcript::default(),
+        auto_approve: false,
     })?;
     save(id);
     notify(Update::List);
@@ -143,6 +151,7 @@ struct SavedSession {
     created: i64,
     conversation: Option<String>,
     transcript: Transcript,
+    auto_approve: bool,
 }
 
 fn insert_session(saved: SavedSession) -> Option<SessionId> {
@@ -166,6 +175,10 @@ fn insert_session(saved: SavedSession) -> Option<SessionId> {
             busy: false,
             last_tab: None,
             transcript: saved.transcript,
+            auto_approve: saved.auto_approve,
+            locked_tabs: Vec::new(),
+            approvals: Vec::new(),
+            next_approval: 0,
         });
     });
     Some(id)
@@ -216,6 +229,7 @@ fn read_saved(dir: &std::path::Path) -> Option<SavedSession> {
         created: meta["created"].as_i64().unwrap_or_default(),
         conversation: meta["conversation"].as_str().map(str::to_owned),
         transcript: Transcript::from_json(&chat),
+        auto_approve: meta["auto_approve"] == true,
     })
 }
 
@@ -231,6 +245,7 @@ fn save(id: SessionId) {
             "kind": session.kind.key(),
             "created": session.created,
             "conversation": session.conversation,
+            "auto_approve": session.auto_approve,
         });
         process::write_session_files(
             &session.key,
@@ -355,12 +370,193 @@ fn agent_event(id: SessionId, event: &AgentEvent) {
     if state_changed {
         notify(Update::State(id));
     }
+    if matches!(event, AgentEvent::TurnEnd { .. } | AgentEvent::Error(_)) {
+        finish_turn(id);
+    }
     if matches!(
         event,
         AgentEvent::Ready { .. } | AgentEvent::TurnEnd { .. } | AgentEvent::Error(_)
     ) {
         save(id);
     }
+}
+
+/// 操作の確認の答えを受け取る関数（許可したら true）
+type ApprovalReply = Box<dyn FnOnce(bool)>;
+
+/// 返答が終わった: 操作中のタブを外し、答えを待っている確認は許可しなかったことにする
+fn finish_turn(id: SessionId) {
+    let (tabs, approvals) = with_session(id, |s| {
+        (
+            std::mem::take(&mut s.locked_tabs),
+            std::mem::take(&mut s.approvals),
+        )
+    })
+    .unwrap_or_default();
+    for key in tabs {
+        exec::set_operating(key, false);
+    }
+    for (approval, done) in approvals {
+        set_approval_state(id, &approval, Approval::Denied);
+        done(false);
+    }
+}
+
+/// タブを操作するために押さえる。ほかのセッションが操作中なら断る
+fn lock_tab(id: SessionId, key: TabKey) -> Result<(), String> {
+    let taken = SESSIONS.with(|sessions| {
+        sessions
+            .borrow()
+            .iter()
+            .any(|s| s.id != id && s.locked_tabs.contains(&key))
+    });
+    if taken {
+        return Err(
+            "another chat is operating this tab right now; use a different tab or open a new one"
+                .into(),
+        );
+    }
+    let newly = with_session(id, |s| {
+        if s.locked_tabs.contains(&key) {
+            false
+        } else {
+            s.locked_tabs.push(key);
+            true
+        }
+    })
+    .unwrap_or(false);
+    if newly {
+        exec::set_operating(key, true);
+    }
+    Ok(())
+}
+
+/// エージェントがタブを閉じる前に、押さえていたタブと識別子を外す
+fn release_closed_tab(id: SessionId, key: TabKey) {
+    with_session(id, |s| {
+        s.locked_tabs.retain(|k| *k != key);
+        s.scope.forget(key);
+        if s.last_tab == Some(key) {
+            s.last_tab = None;
+        }
+    });
+}
+
+/// ユーザーがタブをクリック・入力した。そのタブを操作中のエージェントを止めて、チャットに知らせる
+pub(crate) fn user_interacted(key: TabKey) {
+    let id = SESSIONS.with(|sessions| {
+        sessions
+            .borrow()
+            .iter()
+            .find(|s| s.locked_tabs.contains(&key))
+            .map(|s| s.id)
+    });
+    let Some(id) = id else { return };
+    let busy = is_busy(id);
+    finish_turn(id);
+    if busy {
+        cancel(id);
+        let change = with_session(id, |s| {
+            s.transcript.push(Item::Notice {
+                level: NoticeLevel::Info,
+                text: "操作中のタブを触ったため、エージェントを止めました。続けるときはメッセージを送ってください。".into(),
+            })
+        });
+        if let Some(change) = change {
+            notify(Update::Changed(id, change));
+        }
+        save(id);
+    }
+}
+
+/// サイトでの操作の確認。確認なしでよいか、サイトに許可済みならすぐ `done(true)`、
+/// 許可しないと記録してあれば `done(false)`、どちらでもなければチャットで尋ねて答えを待つ
+fn request_approval(id: SessionId, tool: &str, site: Option<&str>, done: ApprovalReply) {
+    let Some((workspace, auto)) = with_session(id, |s| (s.workspace().to_owned(), s.auto_approve))
+    else {
+        done(false);
+        return;
+    };
+    // 白紙のページなど、守るサイトがないときは尋ねない
+    let Some(site) = site else {
+        done(true);
+        return;
+    };
+    let permission = crate::site_permissions::Permission::AgentActions;
+    let recorded = crate::site_permissions::get(&workspace, permission, site);
+    if auto || recorded.is_some() {
+        if recorded == Some(true) {
+            crate::site_permissions::touch(&workspace, site);
+        }
+        done(auto || recorded == Some(true));
+        return;
+    }
+    let change = with_session(id, |s| {
+        s.next_approval += 1;
+        let approval = format!("a{}", s.next_approval);
+        s.approvals.push((approval.clone(), done));
+        s.transcript.push(Item::Approval {
+            id: approval,
+            tool: tool.to_owned(),
+            site: site.to_owned(),
+            state: Approval::Pending,
+        })
+    });
+    if let Some(change) = change {
+        notify(Update::Changed(id, change));
+    }
+    crate::chat::reveal(id);
+}
+
+/// チャットで確認に答えた（許可したら、ワークスペースにサイトの許可として記録する）
+pub(crate) fn resolve_approval(id: SessionId, approval: &str, allow: bool) {
+    let found = with_session(id, |s| {
+        let index = s.approvals.iter().position(|(a, _)| a == approval)?;
+        let (_, done) = s.approvals.remove(index);
+        let site = s.transcript.items().iter().find_map(|item| match item {
+            Item::Approval { id, site, .. } if id == approval => Some(site.clone()),
+            _ => None,
+        });
+        Some((done, site, s.workspace().to_owned()))
+    })
+    .flatten();
+    let Some((done, site, workspace)) = found else {
+        return;
+    };
+    set_approval_state(
+        id,
+        approval,
+        if allow {
+            Approval::Allowed
+        } else {
+            Approval::Denied
+        },
+    );
+    if allow && let Some(site) = site {
+        let permission = crate::site_permissions::Permission::AgentActions;
+        crate::site_permissions::set(&workspace, permission, &site, true);
+        crate::site_permissions::touch(&workspace, &site);
+    }
+    save(id);
+    done(allow);
+}
+
+fn set_approval_state(id: SessionId, approval: &str, state: Approval) {
+    let change = with_session(id, |s| s.transcript.set_approval(approval, state)).flatten();
+    if let Some(change) = change {
+        notify(Update::Changed(id, change));
+    }
+}
+
+/// 確認せずに操作してよいか
+pub(crate) fn auto_approve(id: SessionId) -> bool {
+    with_session(id, |s| s.auto_approve).unwrap_or(false)
+}
+
+/// 確認せずに操作してよいかを切り替える
+pub(crate) fn set_auto_approve(id: SessionId, auto: bool) {
+    with_session(id, |s| s.auto_approve = auto);
+    save(id);
 }
 
 /// ツールを呼んだ記録をセッションのフォルダに足す（`tools.jsonl`）
@@ -378,6 +574,7 @@ fn record_tool_call(id: SessionId, tool: &str, arguments: &Value, error: Option<
 
 /// 会話を消して最初からにする（/clear）。セッション（ワークスペースとエージェント）は残す
 pub(crate) fn clear_session(id: SessionId) {
+    finish_turn(id);
     let old = with_session(id, |session| {
         if let Some(running) = &mut session.agent {
             running.kill();
@@ -410,6 +607,7 @@ pub(crate) fn delete_session(id: SessionId) {
 /// セッションを閉じる（エージェントを止め、トークンを無効にし、中継との接続を切る）。
 /// `forget` なら会話の記録も消す
 fn close_session(id: SessionId, forget: bool) {
+    finish_turn(id);
     let removed = SESSIONS.with(|sessions| {
         let mut sessions = sessions.borrow_mut();
         let index = sessions.iter().position(|s| s.id == id)?;
@@ -495,6 +693,7 @@ fn on_main(work: impl FnOnce() + Send + 'static) {
 ///
 /// - `NOCTIS_AGENT_DEBUG=<ワークスペース>,…`: セッションを作り、中継の接続先を標準エラーに出す
 /// - `NOCTIS_AGENT_DEBUG_PROMPT=<claude|agy>:<ワークスペース>:<発言>`: エージェントを起動して発言を送る
+/// - `NOCTIS_AGENT_DEBUG_AUTO_APPROVE`: 上の 2 つで作るセッションを、ページの操作を確認しないものにする
 /// - `NOCTIS_AGENT_DEBUG_SHOW_CHAT`: 起動したら手前のウィンドウでチャットを開く
 pub(crate) fn start_debug_session() {
     if let Ok(workspaces) = std::env::var("NOCTIS_AGENT_DEBUG") {
@@ -504,6 +703,9 @@ pub(crate) fn start_debug_session() {
             .filter(|w| !w.is_empty())
         {
             if let Some(id) = create_session(workspace, AgentKind::ClaudeCode) {
+                if std::env::var_os("NOCTIS_AGENT_DEBUG_AUTO_APPROVE").is_some() {
+                    set_auto_approve(id, true);
+                }
                 with_session(id, |s| {
                     eprintln!(
                         "noctis: agent debug session workspace={workspace} NOCTIS_AGENT_SOCKET={} NOCTIS_AGENT_TOKEN={}",
@@ -524,6 +726,9 @@ pub(crate) fn start_debug_session() {
             return;
         };
         if let Some(id) = create_session(workspace, kind) {
+            if std::env::var_os("NOCTIS_AGENT_DEBUG_AUTO_APPROVE").is_some() {
+                set_auto_approve(id, true);
+            }
             send_prompt(id, text);
         }
     }

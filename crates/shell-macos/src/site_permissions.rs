@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! サイトごとの許可（通知・カメラ・マイク・位置情報）。ワークスペースごとに分けて保存する。
+//! サイトごとの許可（通知・カメラ・マイク・位置情報・AI の操作）。ワークスペースごとに分けて保存する。
 //!
 //! NSUserDefaults の `SitePermissions.{ワークスペースの ID}` に `{ "種類 オリジン": 許可したか }` と
 //! `{ "lastUsed オリジン": 最後に許可を使った時刻 }` を保存する。
@@ -30,15 +30,18 @@ pub(crate) enum Permission {
     Camera,
     Microphone,
     Geolocation,
+    /// AI エージェントがサイトのページを操作すること（最初の 1 回だけ確認する）
+    AgentActions,
 }
 
 impl Permission {
     /// すべての種類（一覧の列の順）
-    pub(crate) const ALL: [Self; 4] = [
+    pub(crate) const ALL: [Self; 5] = [
         Self::Notifications,
         Self::Camera,
         Self::Microphone,
         Self::Geolocation,
+        Self::AgentActions,
     ];
 
     /// 画面に出す名前
@@ -48,6 +51,7 @@ impl Permission {
             Self::Camera => "カメラ",
             Self::Microphone => "マイク",
             Self::Geolocation => "位置情報",
+            Self::AgentActions => "AI の操作",
         }
     }
 
@@ -58,6 +62,7 @@ impl Permission {
             Self::Camera => "camera",
             Self::Microphone => "microphone",
             Self::Geolocation => "geolocation",
+            Self::AgentActions => "agent",
         }
     }
 

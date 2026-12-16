@@ -114,9 +114,108 @@
     return el;
   };
 
+  // ここから操作。ユーザーの入力ではなく、スクリプトから作ったイベントで行う（画面やカーソルは使わない）
+  const pointer = (el, type, x, y) => {
+    const init = { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, button: 0, view: window };
+    if (type.startsWith("pointer")) {
+      return el.dispatchEvent(new PointerEvent(type, { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true }));
+    }
+    return el.dispatchEvent(new MouseEvent(type, init));
+  };
+  const keyInit = (key) => {
+    const codes = { Enter: 13, Escape: 27, Tab: 9, Backspace: 8, ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39, " ": 32 };
+    const code = key.length === 1 ? (/[a-z]/i.test(key) ? "Key" + key.toUpperCase() : "") : key;
+    const keyCode = codes[key] ?? (key.length === 1 ? key.toUpperCase().charCodeAt(0) : 0);
+    return { key, code, keyCode, which: keyCode, bubbles: true, cancelable: true, composed: true };
+  };
+  const press = (el, key) => {
+    const init = keyInit(key);
+    const allowed = el.dispatchEvent(new KeyboardEvent("keydown", init));
+    if (allowed && key.length === 1) el.dispatchEvent(new KeyboardEvent("keypress", init));
+    if (allowed && key === "Enter") el.dispatchEvent(new KeyboardEvent("keypress", init));
+    el.dispatchEvent(new KeyboardEvent("keyup", init));
+    return allowed;
+  };
+  const setValue = (el, text) => {
+    if (el.isContentEditable) {
+      el.focus();
+      document.execCommand("selectAll", false);
+      document.execCommand("insertText", false, text);
+      return;
+    }
+    // React などは value のセッターを見張っているので、要素の型の元のセッターで入れる
+    const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype
+      : el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+    const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+    if (setter) setter.call(el, text); else el.value = text;
+    el.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "insertText", data: text }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  const submitFrom = (el) => {
+    const form = el.form || el.closest?.("form");
+    if (form) {
+      if (form.requestSubmit) form.requestSubmit(); else form.submit();
+      return "submitted the form";
+    }
+    return "pressed Enter";
+  };
+
+  const actions = {
+    click(ref) {
+      const el = element(ref);
+      el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+      const rect = el.getBoundingClientRect();
+      const x = rect.left + rect.width / 2;
+      const y = rect.top + rect.height / 2;
+      // 一番上にある要素に送る（ラベルの中の文字などを押したときと同じ）
+      const top = document.elementFromPoint(x, y);
+      const target = top && (el === top || el.contains(top)) ? top : el;
+      pointer(target, "pointerdown", x, y);
+      pointer(target, "mousedown", x, y);
+      if (typeof target.focus === "function") target.focus({ preventScroll: true });
+      pointer(target, "pointerup", x, y);
+      pointer(target, "mouseup", x, y);
+      pointer(target, "click", x, y);
+      return { done: `clicked ${ref}` };
+    },
+    type(ref, text, submit) {
+      const el = element(ref);
+      el.scrollIntoView({ block: "center", behavior: "instant" });
+      if (typeof el.focus === "function") el.focus({ preventScroll: true });
+      setValue(el, text);
+      if (!submit) return { done: `typed into ${ref}` };
+      return { done: press(el, "Enter") ? submitFrom(el) : "pressed Enter (the page handled it)" };
+    },
+    pressKey(key) {
+      const el = document.activeElement || document.body;
+      const allowed = press(el, key);
+      if (allowed && key === "Enter" && (el instanceof HTMLInputElement)) return { done: submitFrom(el) };
+      return { done: `pressed ${key}` };
+    },
+    select(ref, value) {
+      const el = element(ref);
+      if (!(el instanceof HTMLSelectElement)) throw new Error(`${ref} is not a select element; click it instead`);
+      const option = Array.from(el.options).find((o) => o.value === value)
+        || Array.from(el.options).find((o) => o.label.trim() === value.trim());
+      if (!option) throw new Error(`no option "${value}" in ${ref}`);
+      setValue(el, option.value);
+      return { done: `selected "${option.label.trim()}"` };
+    },
+    scroll(direction, ref) {
+      if (ref) {
+        element(ref).scrollIntoView({ block: "center", behavior: "instant" });
+        return { done: `scrolled ${ref} into view` };
+      }
+      const amount = window.innerHeight * 0.8 * (direction === "up" ? -1 : 1);
+      window.scrollBy({ top: amount, behavior: "instant" });
+      return { done: `scrolled ${direction === "up" ? "up" : "down"}`, at_top: window.scrollY <= 0, at_bottom: window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2 };
+    },
+  };
+
   globalThis.__noctisAgent = {
     snapshot,
     element,
+    actions,
     text(max) {
       const text = (document.body?.innerText || "").replace(/\n{3,}/g, "\n\n").trim();
       return { title: document.title, url: location.href, text: text.slice(0, max), truncated: text.length > max };

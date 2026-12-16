@@ -214,6 +214,29 @@ pub(crate) fn set_obscured_top_inset(web_view: &WKWebView, top: f64) {
     unsafe { web_view.setObscuredContentInsets(insets) };
 }
 
+/// エージェントが裏で操作する Web ビューの扱いを切り替える（非公開 API）。
+///
+/// - `_setWindowOcclusionDetectionEnabled:` を切ると、ウィンドウがほかのウィンドウに隠れても処理を絞られない
+/// - `_setShouldSuppressFirstResponderChanges:` を入れると、ページの中でフォーカスが動いても、
+///   ウィンドウの入力の対象（ユーザーが入力中の欄）を奪わない
+///
+/// 使えない OS では何もしない（操作はできるが、隠れている間は遅くなり、入力の対象が移ることがある）。
+pub(crate) fn set_agent_operating(web_view: &WKWebView, operating: bool) {
+    // SAFETY: respondsToSelector で確かめてから、BOOL を 1 つ取るメソッドを呼ぶ
+    unsafe {
+        let responds: bool =
+            msg_send![web_view, respondsToSelector: sel!(_setWindowOcclusionDetectionEnabled:)];
+        if responds {
+            let _: () = msg_send![web_view, _setWindowOcclusionDetectionEnabled: !operating];
+        }
+        let responds: bool =
+            msg_send![web_view, respondsToSelector: sel!(_setShouldSuppressFirstResponderChanges:)];
+        if responds {
+            let _: () = msg_send![web_view, _setShouldSuppressFirstResponderChanges: operating];
+        }
+    }
+}
+
 /// Web インスペクタを noctis の中に開く（非公開 API `_inspector`）。
 ///
 /// 非公開 API のため Mac App Store には出せず、OS の更新で使えなくなる可能性がある。

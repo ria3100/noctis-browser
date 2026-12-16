@@ -38,6 +38,9 @@ const CONTENT_WORLD: &str = "noctis-agent";
 /// 読み込みを待つ上限（秒）
 const LOAD_TIMEOUT: f64 = 15.0;
 
+/// 操作のあと、結果を返す前に待つ時間（秒。クリックで始まる読み込みなどを拾うため）
+const SETTLE_DELAY: f64 = 0.6;
+
 /// 待つときに確かめる間隔（秒）
 const POLL_INTERVAL: f64 = 0.25;
 
@@ -118,8 +121,11 @@ pub(super) fn call(session: SessionId, id: Value, name: &str, arguments: Value, 
         return;
     };
     if tool.kind == ToolKind::Action {
-        // 操作のツールは次の段階で足す
-        call.finish(Err(format!("{name} is not available yet")));
+        if name == "open_tab" {
+            open_tab(call);
+        } else {
+            with_tab(call, action_on_tab);
+        }
         return;
     }
     match name {
@@ -308,6 +314,215 @@ fn page_tool(call: Call, controller: &WindowController, tab: AgentTab) {
             call.finish(Err(message));
         }
     }
+}
+
+/// エージェントが操作を始めた・終えたタブ（表示中のタブの下に重ねる・元に戻す）
+pub(super) fn set_operating(key: u64, operating: bool) {
+    if let Some((controller, tab)) = find_tab(key) {
+        controller.set_agent_operating(tab.id, operating);
+    }
+}
+
+/// 確認に使うサイト（オリジン）。http・https のページでなければ None（守るサイトがない）
+fn site_of(url: &str) -> Option<String> {
+    let url = url::Url::parse(url).ok()?;
+    matches!(url.scheme(), "http" | "https").then(|| url.origin().ascii_serialization())
+}
+
+/// エージェントが開いてよい URL（http・https だけ。ほかのアプリを開く URL などは断る）
+fn web_url(call: &Call) -> Result<url::Url, String> {
+    let text = call.arguments["url"].as_str().unwrap_or_default();
+    let url = url::Url::parse(text).map_err(|_| format!("not a valid URL: {text}"))?;
+    if matches!(url.scheme(), "http" | "https") {
+        Ok(url)
+    } else {
+        Err("only http and https URLs can be opened".into())
+    }
+}
+
+/// タブを操作するツール。タブを押さえ、サイトでの操作の確認を通ってから実行する
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "with_tab に渡す関数の形をそろえる"
+)]
+fn action_on_tab(call: Call, _controller: &WindowController, tab: AgentTab) {
+    let key = tab.id.raw();
+    let site = if call.tool == "navigate" {
+        match web_url(&call) {
+            Ok(url) => site_of(url.as_str()),
+            Err(message) => return call.finish(Err(message)),
+        }
+    } else {
+        site_of(&tab.url)
+    };
+    if let Err(message) = super::lock_tab(call.session, key) {
+        return call.finish(Err(message));
+    }
+    let session = call.session;
+    let tool = call.tool.clone();
+    super::request_approval(
+        session,
+        &tool,
+        site.as_deref(),
+        Box::new(move |allowed| {
+            if allowed {
+                run_action(call, key);
+            } else {
+                call.finish(Err("the user did not allow this action on this site; ask the user what to do instead".into()));
+            }
+        }),
+    );
+}
+
+/// 確認を通った操作を実行する
+fn run_action(call: Call, key: u64) {
+    let Some((controller, tab)) = find_tab(key) else {
+        return call.finish(Err("the tab has been closed".into()));
+    };
+    let web_view = tab.web_view.clone();
+    let string =
+        |name: &str| Value::String(call.arguments[name].as_str().unwrap_or_default().to_owned());
+    let script = match call.tool.as_str() {
+        "click" => Some(format!("actions.click({})", string("ref"))),
+        "type" => Some(format!(
+            "actions.type({}, {}, {})",
+            string("ref"),
+            string("text"),
+            call.arguments["submit"] == true
+        )),
+        "press_key" => Some(format!("actions.pressKey({})", string("key"))),
+        "select_option" => Some(format!(
+            "actions.select({}, {})",
+            string("ref"),
+            string("value")
+        )),
+        "scroll" => Some(format!(
+            "actions.scroll({}, {})",
+            string("direction"),
+            call.arguments["ref"]
+                .as_str()
+                .map_or("null".to_owned(), |r| Value::String(r.to_owned())
+                    .to_string())
+        )),
+        _ => None,
+    };
+    if let Some(script) = script {
+        let target = web_view.clone();
+        run_page_function(&target, &script, move |result| match result {
+            Ok(value) => settle(
+                call,
+                web_view,
+                value["done"].as_str().unwrap_or("done").to_owned(),
+            ),
+            Err(message) => call.finish(Err(message)),
+        });
+        return;
+    }
+    let tool = call.tool.clone();
+    match tool.as_str() {
+        "navigate" => match web_url(&call) {
+            Ok(url) => {
+                crate::webkit::load(&web_view, &url);
+                settle(call, web_view, format!("opened {url}"));
+            }
+            Err(message) => call.finish(Err(message)),
+        },
+        "back" if web_view.can_go_back() => {
+            web_view.go_back();
+            settle(call, web_view, "went back".into());
+        }
+        "forward" if web_view.can_go_forward() => {
+            web_view.go_forward();
+            settle(call, web_view, "went forward".into());
+        }
+        "back" | "forward" => call.finish(Err(format!("cannot go {tool} in this tab"))),
+        "reload" => {
+            web_view.reload_page();
+            settle(call, web_view, "reloaded".into());
+        }
+        "close_tab" => {
+            super::release_closed_tab(call.session, key);
+            controller.close_tab_by_id(tab.id);
+            let closed = json!({ "closed": call.arguments["tab"] });
+            call.text(&closed);
+        }
+        other => call.finish(Err(format!("unknown action {other}"))),
+    }
+}
+
+/// 操作のあと、ページが落ち着くのを待ってから結果を返す（読み込みが始まったら終わるまで待つ）
+fn settle(call: Call, web_view: Retained<WKWebView>, done: String) {
+    after(SETTLE_DELAY, move || {
+        when_loaded(web_view, LOAD_TIMEOUT, move |web_view| {
+            let title = web_view.page_title().map_or_default(|t| t.to_string());
+            let url = web_view
+                .url()
+                .and_then(|u| u.absoluteString())
+                .map_or_default(|u| u.to_string());
+            call.finish(Ok(vec![Content::Text(format!(
+                "Done: {done}. The page is now \"{title}\" ({url}). Element refs may have changed; call page_snapshot before the next action on this page."
+            ))]));
+        });
+    });
+}
+
+/// 裏で新しいタブを開く（ユーザーが見ているタブは前のまま）
+fn open_tab(call: Call) {
+    let url = match web_url(&call) {
+        Ok(url) => url,
+        Err(message) => return call.finish(Err(message)),
+    };
+    let session = call.session;
+    let site = site_of(url.as_str());
+    super::request_approval(
+        session,
+        "open_tab",
+        site.as_deref(),
+        Box::new(move |allowed| {
+            if !allowed {
+                return call.finish(Err(
+                    "the user did not allow opening this site; ask the user what to do instead"
+                        .into(),
+                ));
+            }
+            let Some(workspace) = with_session(session, |s| s.workspace().to_owned()) else {
+                return call.finish(Err("this session has ended".into()));
+            };
+            // そのワークスペースのタブがあるウィンドウ、なければ手前の通常のウィンドウに開く
+            let controllers = all_controllers();
+            let controller = controllers
+                .iter()
+                .find(|c| {
+                    c.agent_tabs()
+                        .iter()
+                        .any(|t| t.workspace.as_deref() == Some(workspace.as_str()))
+                })
+                .or_else(|| controllers.iter().find(|c| !c.is_private()))
+                .cloned();
+            let Some(controller) = controller else {
+                return call.finish(Err("no browser window is open".into()));
+            };
+            let id = controller.open_background_tab(&workspace, &url);
+            let handle =
+                with_session(session, |s| s.scope.handle_for(id.raw(), Some(&workspace))).flatten();
+            let Some(handle) = handle else {
+                return call.finish(Err("could not open the tab".into()));
+            };
+            with_session(session, |s| s.last_tab = Some(id.raw()));
+            if let Err(message) = super::lock_tab(session, id.raw()) {
+                return call.finish(Err(message));
+            }
+            let web_view = find_tab(id.raw()).map(|(_, tab)| tab.web_view);
+            match web_view {
+                Some(web_view) => settle(
+                    call,
+                    web_view,
+                    format!("opened {url} in a new background tab {handle}"),
+                ),
+                None => call.text(&json!({ "tab": handle })),
+            }
+        }),
+    );
 }
 
 /// テキストが出るか、読み込みが終わるまで待つ

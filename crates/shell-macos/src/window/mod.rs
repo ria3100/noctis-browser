@@ -150,6 +150,8 @@ pub(crate) struct Tab {
     translation: translation::Translation,
     /// タブのワークスペースの ID（プライベートウィンドウのタブは None）
     workspace: Option<String>,
+    /// AI エージェントが操作中か（表示中でなくても隠さず、表示中のタブの下に重ねる）
+    agent_operated: bool,
 }
 
 /// ウィンドウの種類
@@ -272,8 +274,58 @@ define_class!(
             // SAFETY: 親クラス NSWindow の performKeyEquivalent: を同じ引数で呼ぶ（戻り値は BOOL）
             handled_by_menu || unsafe { msg_send![super(self), performKeyEquivalent: event] }
         }
+
+        /// ユーザーがページをクリック・入力したら、そのタブを操作中の AI エージェントを止める
+        /// （WebKit に届く前に知らせ、エージェント用の設定を外してから渡す）
+        #[unsafe(method(sendEvent:))]
+        fn send_event(&self, event: &NSEvent) {
+            self.notify_user_interaction(event);
+            // SAFETY: 親クラス NSWindow の sendEvent: を同じ引数で呼ぶ
+            unsafe {
+                let _: () = msg_send![super(self), sendEvent: event];
+            }
+        }
     }
 );
+
+impl BrowserWindow {
+    fn notify_user_interaction(&self, event: &NSEvent) {
+        use objc2_app_kit::NSEventType;
+        let target: Option<Retained<NSView>> = match event.r#type() {
+            NSEventType::LeftMouseDown
+            | NSEventType::RightMouseDown
+            | NSEventType::OtherMouseDown => self
+                .contentView()
+                .and_then(|content| content.hitTest(event.locationInWindow())),
+            NSEventType::KeyDown
+                if !event
+                    .modifierFlags()
+                    .contains(NSEventModifierFlags::Command) =>
+            {
+                self.firstResponder()
+                    .and_then(|responder| responder.downcast::<NSView>().ok())
+            }
+            _ => None,
+        };
+        let Some(mut view) = target else { return };
+        // クリックした部品から親をたどって、ページ（WKWebView）を探す
+        let web_view = loop {
+            if let Ok(web_view) = view.clone().downcast::<WKWebView>() {
+                break web_view;
+            }
+            // SAFETY: 親のビューを読むだけ
+            match unsafe { view.superview() } {
+                Some(parent) => view = parent,
+                None => return,
+            }
+        };
+        if let Some(controller) = controller_for_window(self)
+            && let Some(tab) = controller.tab_of(&web_view)
+        {
+            crate::agent::user_interacted(tab.raw());
+        }
+    }
+}
 
 define_class!(
     #[unsafe(super(NSObject))]

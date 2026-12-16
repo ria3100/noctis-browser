@@ -19,8 +19,9 @@ use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAccessibility, NSApplication, NSAutoresizingMaskOptions, NSBox, NSBoxType, NSButton, NSColor,
-    NSEventModifierFlags, NSFont, NSLayoutConstraint, NSMenu, NSMenuItem, NSPopUpButton,
-    NSTextDelegate, NSTextField, NSTextView, NSTextViewDelegate, NSView, NSVisualEffectView,
+    NSControlStateValueOff, NSControlStateValueOn, NSEventModifierFlags, NSFont,
+    NSLayoutConstraint, NSMenu, NSMenuItem, NSPopUpButton, NSTextDelegate, NSTextField, NSTextView,
+    NSTextViewDelegate, NSView, NSVisualEffectView,
 };
 use objc2_foundation::{
     NSArray, NSNotification, NSNumber, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize,
@@ -151,11 +152,25 @@ define_class!(
             }
         }
 
+        #[unsafe(method(toggleAutoApprove:))]
+        fn toggle_auto_approve(&self, _sender: Option<&AnyObject>) {
+            if let Some(session) = self.ivars().session.get() {
+                agent::set_auto_approve(session, !agent::auto_approve(session));
+            }
+        }
+
         #[unsafe(method(validateMenuItem:))]
         fn validate_menu_item(&self, item: &NSMenuItem) -> bool {
             let action = item.action();
-            let needs_session = action == Some(sel!(clearChat:)) || action == Some(sel!(deleteChat:));
-            !needs_session || self.ivars().session.get().is_some()
+            let session = self.ivars().session.get();
+            if action == Some(sel!(toggleAutoApprove:)) {
+                let on = session.is_some_and(agent::auto_approve);
+                item.setState(if on { NSControlStateValueOn } else { NSControlStateValueOff });
+            }
+            let needs_session = action == Some(sel!(clearChat:))
+                || action == Some(sel!(deleteChat:))
+                || action == Some(sel!(toggleAutoApprove:));
+            !needs_session || session.is_some()
         }
     }
 
@@ -199,7 +214,11 @@ define_class!(
                 && action.navigation_type() == WKNavigationType::LinkActivated
                 && let Some(url) = url.as_deref()
             {
-                self.open_link(url);
+                if let Some(answer) = url.strip_prefix(APPROVAL_SCHEME) {
+                    self.answer_approval(answer);
+                } else {
+                    self.open_link(url);
+                }
             }
             decision_handler.call((if initial {
                 WKNavigationActionPolicy::Allow
@@ -611,6 +630,7 @@ impl ChatPanel {
         let mtm = self.mtm();
         let menu = NSMenu::new(mtm);
         for (title, action) in [
+            ("ページの操作を確認しない", sel!(toggleAutoApprove:)),
             ("会話を消去（/clear）", sel!(clearChat:)),
             ("チャットを削除", sel!(deleteChat:)),
         ] {
@@ -619,6 +639,15 @@ impl ChatPanel {
             menu.addItem(&item);
         }
         menu
+    }
+
+    /// 確認のカードで答えた（`answer` は「確認の ID:allow」か「確認の ID:deny」）
+    fn answer_approval(&self, answer: &str) {
+        if let Some(session) = self.ivars().session.get()
+            && let Some((approval, choice)) = answer.rsplit_once(':')
+        {
+            agent::resolve_approval(session, approval, choice == "allow");
+        }
     }
 
     /// 会話をすべて描き直す
@@ -762,6 +791,42 @@ fn make_chat_web_view(mtm: MainThreadMarker) -> Retained<WKWebView> {
         let _: () = msg_send![&web_view, setValue: &*NSNumber::new_bool(false), forKey: &*NSString::from_str("drawsBackground")];
     }
     web_view
+}
+
+/// 確認のカードの答えを返すリンクの頭
+const APPROVAL_SCHEME: &str = "noctis-approval:";
+
+/// 確認を待っているセッションを見せる。どこかのウィンドウで表示中なら何もしない。
+/// なければセッションのワークスペースを表示中のウィンドウ（なければ手前の通常のウィンドウ）でチャットを開く
+pub(crate) fn reveal(session: SessionId) {
+    let controllers = all_controllers();
+    let shown = controllers.iter().any(|c| {
+        c.chat_visible()
+            && c.chat_panel()
+                .is_some_and(|p| p.ivars().session.get() == Some(session))
+    });
+    if shown {
+        return;
+    }
+    let Some(workspace) = agent::sessions()
+        .into_iter()
+        .find(|s| s.id == session)
+        .map(|s| s.workspace)
+    else {
+        return;
+    };
+    let controller = controllers
+        .iter()
+        .find(|c| c.current_workspace().as_deref() == Some(workspace.as_str()))
+        .or_else(|| controllers.iter().find(|c| !c.is_private()));
+    if let Some(controller) = controller {
+        if !controller.chat_visible() {
+            controller.show_chat();
+        }
+        if let Some(panel) = controller.chat_panel() {
+            panel.show_session(Some(session));
+        }
+    }
 }
 
 /// agent の変化を、すべてのウィンドウのチャットに届ける（起動したときに一度だけ呼ぶ）
