@@ -59,6 +59,9 @@ noctis の決まりを添えたもの。HIG の本文は写さず、根拠はリ
 | 上から詰めるスクロールの中身 | `ui::FlippedView` |
 | シートの警告 | `WindowController::present_alert_sheet` |
 
+Swift 専用の API（Translation など）は、`crates/shell-macos/swift/` の Swift の橋渡しで C の関数にして呼ぶ
+（`build.rs` がビルドする。Rust 側の入口は `translate.rs`）。それ以外は Swift を使わず objc2 で書く。
+
 objc2 が unsafe にしている呼び出しで、前提が型だけで成り立つものは `cocoa.rs` に足して安全な関数にする。
 前提を呼び出し側が守る必要があるもの（KVO、delegate、非公開 API）は、その場で `// SAFETY:` を付けて書く。
 

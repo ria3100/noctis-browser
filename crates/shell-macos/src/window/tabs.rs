@@ -217,6 +217,7 @@ impl WindowController {
             web_view: web_view.clone(),
             favicon: None,
             pending,
+            translation: crate::window::translation::Translation::default(),
         });
         if let Some(url) = url {
             load(&web_view, url);

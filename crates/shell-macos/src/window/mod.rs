@@ -17,6 +17,7 @@ mod tab_drag;
 mod tabs;
 mod toolbar;
 mod toolbar_button;
+mod translation;
 
 pub(crate) use registry::{
     all_controllers, controller_for_view, controller_for_window, front_controller, register,
@@ -127,6 +128,8 @@ pub(crate) struct Tab {
     favicon: Option<Retained<NSImage>>,
     /// 前回から復元したまま、まだ読み込んでいないページ（初めて表示するときに読み込む）
     pending: Option<session::SavedTab>,
+    /// ページの翻訳の状態
+    translation: translation::Translation,
 }
 
 /// ウィンドウの種類
@@ -201,6 +204,8 @@ pub(crate) struct Ivars {
     find_bar: OnceCell<find_bar::FindBar>,
     /// カーソルを乗せたリンクの URL（ページの左下）
     link_status: OnceCell<link_status::LinkStatus>,
+    /// ページの翻訳を始めた回数（途中でページが変わった翻訳の続きを捨てるのに使う）
+    translation_generation: Cell<u64>,
     /// 何件目の一致を選んでいるか（1 から）と、一致の数
     find_index: Cell<usize>,
     find_count: Cell<usize>,
@@ -506,6 +511,14 @@ define_class!(
                 return;
             }
             self.present_authentication(challenge, completion_handler.copy());
+        }
+
+        /// 新しいページに移った。前のページの翻訳の状態を消す
+        #[unsafe(method(webView:didCommitNavigation:))]
+        fn did_commit_navigation(&self, web_view: &WKWebView, _navigation: Option<&WKNavigation>) {
+            if let Some(tab) = self.tab_of(web_view) {
+                self.set_translation(tab, translation::Translation::Original);
+            }
         }
 
         #[unsafe(method(webView:didFinishNavigation:))]
@@ -1110,6 +1123,27 @@ define_class!(
                     web_view.reload_page();
                 }
             }
+        }
+
+        /// 「表示」>「ページを翻訳」（訳してあれば原文に戻す）
+        #[unsafe(method(translatePage:))]
+        fn translate_page_action(&self, _sender: Option<&AnyObject>) {
+            self.toggle_translation();
+        }
+
+        /// メニューの項目を使えるか。「ページを翻訳」は、訳してあれば「原文を表示」にする
+        #[unsafe(method(validateMenuItem:))]
+        fn validate_menu_item(&self, item: &NSMenuItem) -> bool {
+            // define_class! の中では、bool を返す途中の return が使えないので式で書く
+            let is_translate = item.action() == Some(sel!(translatePage:));
+            if is_translate {
+                let title = match self.active_translation() {
+                    translation::Translation::Original => "ページを翻訳",
+                    _ => "原文を表示",
+                };
+                item.setTitle(&NSString::from_str(title));
+            }
+            !is_translate || self.active_web_view().is_some()
         }
 
         #[unsafe(method(zoomIn:))]

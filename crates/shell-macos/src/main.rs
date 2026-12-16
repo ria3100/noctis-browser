@@ -23,6 +23,7 @@ mod session;
 mod site_data;
 mod suggestions;
 mod terminal;
+mod translate;
 mod ui;
 mod webkit;
 mod window;
