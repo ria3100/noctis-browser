@@ -38,9 +38,6 @@ const CONTENT_WORLD: &str = "noctis-agent";
 /// 読み込みを待つ上限（秒）
 pub(super) const LOAD_TIMEOUT: f64 = 15.0;
 
-/// 操作のあと、結果を返す前に待つ時間（秒。クリックで始まる読み込みなどを拾うため）
-const SETTLE_DELAY: f64 = 0.6;
-
 /// 待つときに確かめる間隔（秒）
 const POLL_INTERVAL: f64 = 0.25;
 
@@ -468,16 +465,33 @@ fn run_action(call: Call, key: u64) {
 
 /// 操作のあと、ページが落ち着くのを待ってから結果を返す（読み込みが始まったら終わるまで待つ）
 fn settle(call: Call, web_view: Retained<WKWebView>, done: String) {
-    after(SETTLE_DELAY, move || {
+    // ページの変化が落ち着くのを待つ。移動で元のページが消えたらエラーになるが、そのまま読み込みを待つ
+    let target = web_view.clone();
+    run_page_function_async(&target, "settle()", move |_| {
         when_loaded(web_view, LOAD_TIMEOUT, move |web_view| {
-            let title = web_view.page_title().map_or_default(|t| t.to_string());
-            let url = web_view
-                .url()
-                .and_then(|u| u.absoluteString())
-                .map_or_default(|u| u.to_string());
-            call.finish(Ok(vec![Content::Text(format!(
-                "Done: {done}. The page is now \"{title}\" ({url}). Element refs may have changed; call page_snapshot before the next action on this page."
-            ))]));
+            // 結果に新しいページの outline を付ける（エージェントが page_snapshot を呼び直さずに次へ進める）
+            let target = web_view.clone();
+            run_page_function(&target, "snapshot()", move |result| {
+                let outline = match result {
+                    Ok(value) => format!(
+                        "Title: {}\nURL: {}\n\n{}",
+                        value["title"].as_str().unwrap_or_default(),
+                        value["url"].as_str().unwrap_or_default(),
+                        value["outline"].as_str().unwrap_or_default()
+                    ),
+                    Err(_) => {
+                        let title = web_view.page_title().map_or_default(|t| t.to_string());
+                        let url = web_view
+                            .url()
+                            .and_then(|u| u.absoluteString())
+                            .map_or_default(|u| u.to_string());
+                        format!("Title: {title}\nURL: {url}\n\n(the outline is not available)")
+                    }
+                };
+                call.finish(Ok(vec![Content::Text(format!(
+                    "Done: {done}.\n\nThe page now (same outline as page_snapshot; refs of unchanged elements stay the same):\n{outline}"
+                ))]));
+            });
         });
     });
 }
@@ -613,7 +627,43 @@ pub(super) fn run_page_function(
         "{PAGE_SCRIPT}\n;(() => {{ try {{ return JSON.stringify({{ ok: globalThis.__noctisAgent.{expression} }}); }} \
          catch (e) {{ return JSON.stringify({{ error: String((e && e.message) || e) }}); }} }})()"
     );
-    let world = WORLD.with(|world| {
+    let world = agent_world(web_view);
+    evaluate(web_view, &script, &world, done);
+}
+
+/// ページの中の関数を呼び、Promise が解決するのを待って結果を受け取る（run_page_function の非同期版）
+fn run_page_function_async(
+    web_view: &WKWebView,
+    expression: &str,
+    done: impl FnOnce(Result<Value, String>) + 'static,
+) {
+    let body = format!(
+        "{PAGE_SCRIPT}\n;try {{ return JSON.stringify({{ ok: await globalThis.__noctisAgent.{expression} }}); }} \
+         catch (e) {{ return JSON.stringify({{ error: String((e && e.message) || e) }}); }}"
+    );
+    let world = agent_world(web_view);
+    let done = Cell::new(Some(done));
+    let completion = RcBlock::new(move |result: *mut AnyObject, error: *mut NSError| {
+        let Some(done) = done.take() else { return };
+        // SAFETY: WebKit がメインスレッドで、結果（または nil）とエラー（または nil）を渡して呼ぶ
+        let (result, error) = unsafe { (result.as_ref(), error.as_ref()) };
+        done(parse_result(result, error));
+    });
+    // SAFETY: 関数の本体、引数なし、メインフレーム（nil）、world、型の合った完了ハンドラを渡すだけ
+    unsafe {
+        web_view.callAsyncJavaScript_arguments_inFrame_inContentWorld_completionHandler(
+            &NSString::from_str(&body),
+            None,
+            None,
+            &world,
+            Some(&completion),
+        );
+    }
+}
+
+/// エージェントのスクリプトを動かす world
+fn agent_world(web_view: &WKWebView) -> Retained<WKContentWorld> {
+    WORLD.with(|world| {
         world
             .get_or_init(|| {
                 // SAFETY: 名前の文字列を渡すだけ
@@ -625,8 +675,7 @@ pub(super) fn run_page_function(
                 }
             })
             .clone()
-    });
-    evaluate(web_view, &script, &world, done);
+    })
 }
 
 /// スクリプトを world で動かし、`{ ok: 値 }` か `{ error: 文 }` の JSON の文字列を結果として受け取る

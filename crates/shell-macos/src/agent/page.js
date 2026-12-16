@@ -11,13 +11,23 @@
     "button", "link", "checkbox", "radio", "switch", "tab", "menuitem", "menuitemcheckbox",
     "menuitemradio", "option", "combobox", "textbox", "searchbox", "slider", "spinbutton", "treeitem",
   ]);
-  let refs = new Map();
+  // ref は同じ要素には同じものを使い続ける（スナップショットを取り直しても変わらない）
+  const refs = new Map();
+  let refOf = new WeakMap();
   let lastRef = 0;
   const remember = (el) => {
-    for (const [ref, weak] of refs) if (weak.deref() === el) return ref;
+    const known = refOf.get(el);
+    if (known && refs.get(known)?.deref() === el) return known;
     const ref = "e" + ++lastRef;
     refs.set(ref, new WeakRef(el));
+    refOf.set(el, ref);
     return ref;
+  };
+  const forgetGone = () => {
+    for (const [ref, weak] of refs) {
+      const el = weak.deref();
+      if (!el || !el.isConnected) refs.delete(ref);
+    }
   };
 
   const visible = (el) => {
@@ -70,8 +80,7 @@
   };
 
   const snapshot = () => {
-    refs = new Map();
-    lastRef = 0;
+    forgetGone();
     const lines = [];
     let count = 0;
     let truncated = false;
@@ -91,8 +100,7 @@
       if (!r || !INTERACTIVE_ROLES.has(r) || !visible(el)) continue;
       if (el.closest("[aria-hidden=true]") || el.disabled) continue;
       count++;
-      const ref = "e" + ++lastRef;
-      refs.set(ref, new WeakRef(el));
+      const ref = remember(el);
       let line = `[${ref}] ${r} "${label(el)}"`;
       if (r === "link") {
         const href = el.getAttribute("href");
@@ -117,7 +125,7 @@
 
   const element = (ref) => {
     const el = refs.get(ref)?.deref();
-    if (!el || !el.isConnected) throw new Error(`element ${ref} is gone; take a new page_snapshot`);
+    if (!el || !el.isConnected) throw new Error(`element ${ref} is no longer on the page; use the latest outline`);
     return el;
   };
 
@@ -315,8 +323,19 @@
     return { url: location.href, total: list.length, requests: list.slice(-max) };
   };
 
+  // 操作のあと、ページの変化が落ち着くまで待つ（変化が quietMs 続かなくなるか、maxMs まで）
+  const settle = (quietMs = 150, maxMs = 2000) => new Promise((resolve) => {
+    let timer;
+    const finish = () => { observer.disconnect(); clearTimeout(timer); clearTimeout(limit); resolve(true); };
+    const observer = new MutationObserver(() => { clearTimeout(timer); timer = setTimeout(finish, quietMs); });
+    observer.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+    timer = setTimeout(finish, quietMs);
+    const limit = setTimeout(finish, maxMs);
+  });
+
   globalThis.__noctisAgent = {
     snapshot,
+    settle,
     element,
     actions,
     html,

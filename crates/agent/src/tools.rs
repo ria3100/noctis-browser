@@ -67,7 +67,7 @@ const fn p(
 const REF: Param = p(
     "ref",
     "string",
-    "Element reference from the latest page_snapshot (e.g. \"e12\").",
+    "Element reference from the latest outline (e.g. \"e12\").",
     true,
 );
 
@@ -83,7 +83,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "page_snapshot",
         kind: ToolKind::Read,
-        description: "Get an outline of the page's interactive and text elements. Each element has a ref (e.g. \"e12\") to use with click, type and select_option. Refs are valid until the next snapshot.",
+        description: "Get an outline of the page's headings and interactive elements. Each element has a ref (e.g. \"e12\") to use with click, type and select_option. An element keeps the same ref while it stays on the page. Action tools (click, type, press_key, select_option, scroll, navigate, back, forward, reload, open_tab) already return this outline for the page after the action, so do not call page_snapshot after them.",
         params: &[],
         takes_tab: TabParam::Optional,
     },
