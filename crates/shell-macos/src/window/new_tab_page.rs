@@ -631,7 +631,7 @@ impl WindowController {
         }
     }
 
-    /// 表示中のタブ（分割表示ならもう一方のタブも）が何も読み込んでいなければ、新しいタブのページを重ねる
+    /// 表示中のタブ（Split View ならもう一方のタブも）が何も読み込んでいなければ、新しいタブのページを重ねる
     pub(crate) fn refresh_new_tab_page(&self) {
         let ivars = self.ivars();
         let candidates = [ivars.active_tab.get(), self.split_partner()];
@@ -658,7 +658,7 @@ impl WindowController {
             }
             return;
         };
-        // 分割表示で出す側が変わったら、置き直す
+        // Split View で出す側が変わったら、置き直す
         if previous != Some(id) && ivars.new_tab_page.get().is_some() {
             self.layout_content();
         }
@@ -710,7 +710,7 @@ impl WindowController {
         }
     }
 
-    /// 新しいタブのページを置く（`frame` はツールバーの下のページの領域。分割表示ならそのタブの側だけ）
+    /// 新しいタブのページを置く（`frame` はツールバーの下のページの領域。Split View ならそのタブの側だけ）
     pub(crate) fn layout_new_tab_page(&self, frame: NSRect) {
         if let Some(page) = self.ivars().new_tab_page.get() {
             let pane = self

@@ -2,10 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! サイドバーの分割表示の見出し。
+//! サイドバーの Split View の見出し。
 //!
-//! 分割表示の 2 つのタブを、フォルダと同じ形の見出し「分割表示」の下にまとめて並べる
-//! （中のタブは見出しより字下げする）。見出しを押すとたたむ / 開く。右クリックで分割表示をやめる。
+//! Split View の 2 つのタブを、フォルダと同じ形の見出し「Split View」の下にまとめて並べる
+//! （中のタブは見出しより字下げする）。見出しを押すとたたむ / 開く。右クリックで Split View をやめる。
 //! たたんでいるかはウィンドウの中だけで覚える（保存しない）。
 
 use objc2::rc::Retained;
@@ -19,12 +19,12 @@ use objc2_foundation::{NSArray, NSObject, NSPoint, NSSize, NSString};
 use super::sidebar::TAB_ICON_LEADING;
 use super::sidebar::TabRow;
 use super::tab_groups::{FOLDER_HEADER_HEIGHT, FOLDER_INDENT};
-use super::{Tab, WindowController, controller_for_view};
+use super::{Tab, WindowController, controller_for_view, save_all_sessions};
 use crate::cocoa::{TargetAction, menu_item};
 use crate::ui::symbol_image;
 
 /// 見出しの名前
-const SPLIT_HEADER_TITLE: &str = "分割表示";
+const SPLIT_HEADER_TITLE: &str = "Split View";
 
 /// 見出しのアイコン（SF Symbols）
 const SPLIT_HEADER_SYMBOL: &str = "rectangle.split.2x1";
@@ -36,7 +36,7 @@ const SPLIT_HEADER_SPACING: f64 = 8.0;
 const SPLIT_HEADER_TRAILING: f64 = 8.0;
 
 define_class!(
-    /// サイドバーの分割表示の見出し（押すとたたむ / 開く）
+    /// サイドバーの Split View の見出し（押すとたたむ / 開く）
     #[unsafe(super(NSBox, NSView, NSResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "NoctisSplitHeaderView"]
@@ -60,7 +60,7 @@ define_class!(
     }
 );
 
-/// サイドバーの分割表示の見出し
+/// サイドバーの Split View の見出し
 pub(crate) struct SplitHeader {
     pub(crate) view: Retained<SplitHeaderView>,
     title: Retained<NSTextField>,
@@ -75,9 +75,10 @@ impl WindowController {
         let collapsed = &self.ivars().split_collapsed;
         collapsed.set(!collapsed.get());
         self.refresh_tab_list();
+        save_all_sessions();
     }
 
-    /// サイドバーの一覧にタブの行を加える。分割表示の左のタブ（右のタブも左のタブと組で来る）の前に
+    /// サイドバーの一覧にタブの行を加える。Split View の左のタブ（右のタブも左のタブと組で来る）の前に
     /// 見出しを置き、見出しをたたんでいれば 2 つの行を隠す。`header_shown` は見出しを置いたか
     pub(crate) fn push_tab_row(
         &self,
@@ -105,7 +106,7 @@ impl WindowController {
         )));
     }
 
-    /// 分割表示の見出し（なければ作る）。たたんでいるか・字下げ・文字の濃さを合わせる
+    /// Split View の見出し（なければ作る）。たたんでいるか・字下げ・文字の濃さを合わせる
     fn split_header(&self, tab_list: &NSStackView, in_folder: bool) -> Retained<NSView> {
         let compact = self.ivars().sidebar_compact.get();
         let header = self
@@ -132,7 +133,7 @@ impl WindowController {
         Retained::into_super(Retained::into_super(header.view.clone()))
     }
 
-    /// 分割表示の見出しを隠す（組がないとき）
+    /// Split View の見出しを隠す（組がないとき）
     pub(crate) fn hide_split_header(&self) {
         if let Some(header) = self.ivars().split_header.get() {
             header.view.setHidden(true);
@@ -187,9 +188,9 @@ impl WindowController {
         ] {
             constraint.setActive(true);
         }
-        // 右クリックで、分割表示をやめる
+        // 右クリックで、Split View をやめる
         let menu = NSMenu::new(mtm);
-        let item = menu_item(mtm, "分割表示をやめる", None, "");
+        let item = menu_item(mtm, "Split View をやめる", None, "");
         item.set_target_action(self, sel!(unsplitTabs:));
         menu.addItem(&item);
         // SAFETY: 見出しのビューが右クリックで出すメニューを入れるだけ（見出しが持つ）

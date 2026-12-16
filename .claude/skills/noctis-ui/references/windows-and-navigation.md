@@ -78,14 +78,14 @@
   フォルダの見出しは `FOLDER_HEADER_HEIGHT`（28pt。フォルダのアイコン・名前・矢印）で、中のタブは
   `FOLDER_INDENT`（14pt）字下げする（コンパクトでは字下げしない）。フォルダの一覧は NSUserDefaults の `TabFolders.<スペース>`。
 - スリープ（`window/tab_sleep.rs`）: 読み込んでいないタブ（`pending`）の題名は `SLEEPING_TITLE_ALPHA` で薄くする。
-- タブの行の右クリック（`tab_context_menu`、`window/split.rs`）: 分割表示、ピン留め、フォルダ、スリープ、閉じる。
-- 分割表示（`window/split.rs`）: 始めると表示中のタブの右に新しいタブを開いて組にする（新しいタブのページは右の側だけに重ねる）。
+- タブの行の右クリック（`tab_context_menu`、`window/split.rs`）: Split View、ピン留め、フォルダ、スリープ、閉じる。
+- Split View（`window/split.rs`）: 始めると表示中のタブの右に新しいタブを開いて組にする（新しいタブのページは右の側だけに重ねる）。
   サイドバーでは右のタブを左のタブのすぐ下に並べ（`spaces.rs` の `split_ordered`）、その前にフォルダと同じ形の見出し
-  「分割表示」（`split_sidebar.rs` の `SplitHeaderView`、アイコン `rectangle.split.2x1`）を置いて 2 行を `FOLDER_INDENT` だけ字下げする。
-  見出しを押すとたたむ（ウィンドウの中だけで覚え、保存しない）。右クリックで「分割表示をやめる」。ツールバーのアドレスバーは入れ物（`split_address.rs` の `AddressHolder`）の中で
+  「Split View」（`split_sidebar.rs` の `SplitHeaderView`、アイコン `rectangle.split.2x1`）を置いて 2 行を `FOLDER_INDENT` だけ字下げする。
+  見出しを押すとたたむ（セッションの `splitCollapsed` に保存）。たたんだフォルダや Split View の中のタブに切り替えると開く（`reveal_tab_group`。前回の復元で最初に表示するときは開かない）。右クリックで「Split View をやめる」。ツールバーのアドレスバーは入れ物（`split_address.rs` の `AddressHolder`）の中で
   左右に分け（左右のページを 50:50 とみなし、それぞれのページの真上に置く。ツールバーの左右のボタンに重なるときは中央を保って縮める）、
   操作の対象の側に本物のアドレスバー、もう一方に URL だけのカプセル（`PeerAddress`。押すとそちらに切り替え）を置く。
-  ツールバーの項目の枠の外はクリックが届かないので、分割表示の間は 2 つのカプセルをタイトルバーのビュー（閉じるボタンの親）に移し、
+  ツールバーの項目の枠の外はクリックが届かないので、Split View の間は 2 つのカプセルをタイトルバーのビュー（閉じるボタンの親）に移し、
   縦は閉じるボタンにそろえる。各カプセルのすぐ左に、そのページの戻る・進む・再読み込み（`PaneButtons`、アクション `splitPaneNavigation:`、
   tag で左右と操作を表す）を置き、ボタンとカプセルを合わせた幅をページの中央にそろえる。ツールバーの左の戻る・進む・再読み込みは隠す（サイドバーのボタンは残す）。板を `SPLIT_GAP`（8pt）で分け、それぞれの Web ビューの角を丸める。
   表示中のほうは、板の後ろに置いたアクセントカラーの縁取り（`RIM_WIDTH` 2pt）で示す。

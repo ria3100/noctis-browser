@@ -296,7 +296,7 @@ impl WindowController {
         let mut order: Vec<Retained<NSView>> = Vec::new();
         // フォルダの見出しのうち、残すもの（スペースの ID とフォルダの ID）
         let mut keep_folders = Vec::new();
-        // 分割表示の見出しを並べたか
+        // Split View の見出しを並べたか
         let mut split_header_shown = false;
         let text_alpha = if ivars.sidebar_compact.get() {
             0.0
@@ -797,7 +797,7 @@ fn remove_site_data(mtm: MainThreadMarker, id: &str) {
     }
 }
 
-/// サイドバーに並べる順。分割表示の右のタブ（`split` の 2 つ目）を、左のタブのすぐ後ろに移す。
+/// サイドバーに並べる順。Split View の右のタブ（`split` の 2 つ目）を、左のタブのすぐ後ろに移す。
 /// 右のタブの行は、左のタブと同じところ（ピン留め・フォルダ）に並ぶよう、左のタブと組にして返す
 fn split_ordered<'a>(
     tabs: &'a [Tab],

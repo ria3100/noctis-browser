@@ -2,13 +2,13 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! 分割表示のときに、ツールバーのアドレスバーを左右 2 つに分ける。
+//! Split View のときに、ツールバーのアドレスバーを左右 2 つに分ける。
 //!
 //! 操作の対象のタブの側には、いつものアドレスバー（入力できる）を置き、もう一方の側には
 //! そのタブの URL を出すだけのカプセル（[`PeerAddress`]）を置く。カプセルを押すと、そちらのタブが
 //! 操作の対象になり、アドレスバーがその側へ移る。左右のページを 50:50 とみなし、それぞれのカプセルを
 //! そのページの真上（中央）に置く（境目を動かしても、カプセルの位置は変えない）。
-//! ツールバーの項目の枠の外はクリックが届かないので、分割表示の間は 2 つのカプセルを
+//! ツールバーの項目の枠の外はクリックが届かないので、Split View の間は 2 つのカプセルを
 //! ウィンドウの幅いっぱいのタイトルバーのビュー（閉じるボタンの親）に移して置く。
 //! それぞれのカプセルの左には、そのページの戻る・進む・再読み込みのボタンを置き、
 //! ツールバーの左の戻る・進む・再読み込みは隠す（サイドバーのボタンは残す）。
@@ -34,27 +34,27 @@ use super::{TabId, WindowController};
 use crate::cocoa::WebViewExt;
 use crate::ui::{OverflowView, is_same_object};
 
-/// 分割表示のときの、ページごとのボタン（戻る・進む・再読み込み）とカプセルの間、ボタンどうしの間
+/// Split View のときの、ページごとのボタン（戻る・進む・再読み込み）とカプセルの間、ボタンどうしの間
 const PANE_BUTTONS_GAP: f64 = 4.0;
 const PANE_BUTTON_SPACING: f64 = 2.0;
 
 /// ページごとのボタンの幅（3 つ分）
 const PANE_BUTTONS_WIDTH: f64 = TOOLBAR_BUTTON_SIZE * 3.0 + PANE_BUTTON_SPACING * 2.0;
 
-/// 分割表示のときの、カプセルの左右とページの端との間
+/// Split View のときの、カプセルの左右とページの端との間
 const SPLIT_ADDRESS_INSET: f64 = 16.0;
 
-/// 分割表示のときの、カプセルとツールバーの左右のボタンとの間
+/// Split View のときの、カプセルとツールバーの左右のボタンとの間
 const SPLIT_ADDRESS_BUTTON_MARGIN: f64 = 12.0;
 
 /// ツールバーの右のボタンの位置がわからないとき（チャットのボタンがない）に空けておく幅
 const TOOLBAR_TRAILING_RESERVE: f64 = 60.0;
 
-/// 分割表示のときの、カプセルの幅の下限
+/// Split View のときの、カプセルの幅の下限
 const SPLIT_ADDRESS_MIN_WIDTH: f64 = 120.0;
 
 define_class!(
-    /// 分割表示の、操作の対象でない側のタブの URL を出すカプセル。押すとそのタブを操作の対象にする
+    /// Split View の、操作の対象でない側のタブの URL を出すカプセル。押すとそのタブを操作の対象にする
     #[unsafe(super(NSGlassEffectView, NSView, NSResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "NoctisPeerAddress"]
@@ -97,19 +97,19 @@ impl PeerAddress {
     }
 }
 
-/// アドレスバーの入れ物と、分割表示のときのもう一方のカプセル
+/// アドレスバーの入れ物と、Split View のときのもう一方のカプセル
 pub(crate) struct AddressHolder {
     pub(crate) view: Retained<OverflowView>,
     peer: Retained<PeerAddress>,
     peer_label: Retained<NSTextField>,
-    /// 左右のページの戻る・進む・再読み込み（分割表示のときだけ出す）
+    /// 左右のページの戻る・進む・再読み込み（Split View のときだけ出す）
     panes: [PaneButtons; 2],
     /// いまの並べ方の制約と、その並べ方（None はまだ並べていない）
     constraints: RefCell<Vec<Retained<NSLayoutConstraint>>>,
     state: Cell<Option<Layout>>,
 }
 
-/// 分割表示の、1 つのページの戻る・進む・再読み込み
+/// Split View の、1 つのページの戻る・進む・再読み込み
 struct PaneButtons {
     stack: Retained<NSStackView>,
     back: Retained<ToolbarButton>,
@@ -145,7 +145,7 @@ impl PaneAction {
 enum Layout {
     /// 分割していない（アドレスバーだけ）
     Single,
-    /// 分割表示。アドレスバーが左か、左右のカプセルの中央（ウィンドウの座標の x）、カプセルの幅
+    /// Split View。アドレスバーが左か、左右のカプセルの中央（ウィンドウの座標の x）、カプセルの幅
     Split {
         address_left: bool,
         left_x: f64,
@@ -215,7 +215,7 @@ impl WindowController {
         holder
     }
 
-    /// 分割表示の、1 つのページの戻る・進む・再読み込みのボタン（`side` は左が 0、右が 1）
+    /// Split View の、1 つのページの戻る・進む・再読み込みのボタン（`side` は左が 0、右が 1）
     fn make_pane_buttons(&self, side: usize) -> PaneButtons {
         let mtm = self.mtm();
         let button = |action: PaneAction, id: &str, symbol: &str, label: &str| {
@@ -262,7 +262,7 @@ impl WindowController {
         }
     }
 
-    /// 分割表示の、指定した側（左が 0）のタブのページ
+    /// Split View の、指定した側（左が 0）のタブのページ
     fn split_side_web_view(&self, side: usize) -> Option<Retained<objc2_web_kit::WKWebView>> {
         let (left, right) = self.ivars().split.get()?;
         let id = if side == 0 { left } else { right };
@@ -291,7 +291,7 @@ impl WindowController {
     }
 
     /// ページごとのボタンを、そのページで戻れるか・読み込み中かに合わせる。
-    /// ツールバーの左の戻る・進む・再読み込みは、分割表示の間は隠す
+    /// ツールバーの左の戻る・進む・再読み込みは、Split View の間は隠す
     fn refresh_pane_buttons(&self, holder: &AddressHolder, split: bool) {
         if let Some(stack) = self.ivars().navigation_stack.get() {
             // 先頭はサイドバーのボタン（残す）
@@ -319,7 +319,7 @@ impl WindowController {
         }
     }
 
-    /// 分割表示かどうかに合わせて、アドレスバーを 1 つにするか左右に分ける
+    /// Split View かどうかに合わせて、アドレスバーを 1 つにするか左右に分ける
     pub(crate) fn refresh_split_address(&self) {
         let Some(holder) = self.ivars().address_holder.get() else {
             return;
@@ -384,7 +384,7 @@ impl WindowController {
             let frame = view.convertRect_toView(view.bounds(), None);
             (frame.origin.x, frame.origin.x + frame.size.width)
         };
-        // 分割表示の間、ツールバーの左に残るのはサイドバーのボタンだけ
+        // Split View の間、ツールバーの左に残るのはサイドバーのボタンだけ
         let start = self
             .ivars()
             .navigation_stack
@@ -438,7 +438,7 @@ impl WindowController {
     }
 }
 
-/// `layout` の並べ方にする（同じなら何もしない）。分割表示ではカプセルを `titlebar` に移し、
+/// `layout` の並べ方にする（同じなら何もしない）。Split View ではカプセルを `titlebar` に移し、
 /// 分割していなければアドレスバーを入れ物に戻す
 fn arrange_address_holder(
     holder: &AddressHolder,

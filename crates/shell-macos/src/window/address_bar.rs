@@ -273,7 +273,7 @@ impl WindowController {
             .heightAnchor()
             .constraintEqualToConstant(ADDRESS_BAR_HEIGHT)
             .setActive(true);
-        // 幅の決まりは入れ物に付ける（分割表示のときは、入れ物の中を左右に分ける）
+        // 幅の決まりは入れ物に付ける（Split View のときは、入れ物の中を左右に分ける）
         let holder = self.make_address_holder(&address_box);
         let _ = ivars.address_holder.set(holder);
         let _ = ivars.address_box.set(address_box);

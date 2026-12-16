@@ -2,9 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! タブを左右に分割して表示する（分割表示）。
-//! 「分割表示」を始めると、表示中のタブ（左）の右に新しいタブを開いて組にする。サイドバーでは、
-//! フォルダと同じ形の見出し「分割表示」の下に 2 つのタブを並べる（`split_sidebar.rs`）。
+//! タブを左右に分割して表示する（Split View）。
+//! 「Split View」を始めると、表示中のタブ（左）の右に新しいタブを開いて組にする。サイドバーでは、
+//! フォルダと同じ形の見出し「Split View」の下に 2 つのタブを並べる（`split_sidebar.rs`）。
 //! ツールバーのアドレスバーも左右に分ける（`split_address.rs`）。
 //!
 //! 2 つのタブを 1 組にして、どちらかを表示しているあいだは板を左右に分けて両方を出す。
@@ -193,7 +193,7 @@ impl WindowController {
         }
     }
 
-    /// 「表示」>「分割表示」。分割していればやめ、していなければ表示中のタブの右に新しいタブを開いて組にする
+    /// 「表示」>「Split View」。分割していればやめ、していなければ表示中のタブの右に新しいタブを開いて組にする
     /// （新しいタブのページの入力欄を入力の対象にする）
     pub(crate) fn toggle_split_view(&self) {
         if self.split_partner().is_some() {
@@ -335,7 +335,7 @@ impl WindowController {
                 divider.setAccessibilityElement(true);
                 // SAFETY: AppKit が定義する定数を読むだけ
                 divider.setAccessibilityRole(Some(unsafe { NSAccessibilitySplitterRole }));
-                divider.setAccessibilityLabel(Some(&NSString::from_str("分割表示の幅")));
+                divider.setAccessibilityLabel(Some(&NSString::from_str("Split View の幅")));
                 let divider: Retained<NSView> = Retained::into_super(divider);
                 root.addSubview_positioned_relativeTo(
                     &divider,
@@ -430,11 +430,16 @@ impl WindowController {
         let menu = NSMenu::new(mtm);
         let active = self.ivars().active_tab.get();
         if self.split_partner_of(id).is_some() {
-            let item = menu_item(mtm, "分割表示をやめる", Some(objc2::sel!(unsplitTabs:)), "");
+            let item = menu_item(
+                mtm,
+                "Split View をやめる",
+                Some(objc2::sel!(unsplitTabs:)),
+                "",
+            );
             crate::cocoa::TargetAction::set_target_action(&*item, self, objc2::sel!(unsplitTabs:));
             menu.addItem(&item);
         } else if active == Some(id) {
-            let item = menu_item(mtm, "分割表示", None, "");
+            let item = menu_item(mtm, "Split View", None, "");
             crate::cocoa::TargetAction::set_target_action(
                 &*item,
                 self,
@@ -442,7 +447,7 @@ impl WindowController {
             );
             menu.addItem(&item);
         } else if active.is_some() {
-            let item = menu_item(mtm, "表示中のタブと分割表示", None, "");
+            let item = menu_item(mtm, "表示中のタブと Split View", None, "");
             crate::cocoa::TargetAction::set_target_action(&*item, self, objc2::sel!(splitWithTab:));
             item.setTag(id.tag());
             menu.addItem(&item);

@@ -139,6 +139,7 @@ impl WindowController {
                 && let (Some(left), Some(right)) = (ids.get(left), ids.get(right))
             {
                 self.ivars().split.set(Some((*left, *right)));
+                self.ivars().split_collapsed.set(saved.split_collapsed);
             }
             if let Some(id) = ids.get(active) {
                 self.activate_tab(*id);
@@ -536,7 +537,8 @@ impl WindowController {
         }
         let Some(web_view) = active else { return };
         // 前に表示していたタブは、表示をやめた時刻から数えてスリープする
-        if let Some(previous) = self.ivars().active_tab.get() {
+        let previous = self.ivars().active_tab.get();
+        if let Some(previous) = previous {
             self.touch_tab(previous);
         }
         self.ivars().active_tab.set(Some(id));
@@ -551,6 +553,11 @@ impl WindowController {
             .and_then(|t| t.space.clone());
         if let Some(space) = space {
             self.ivars().collapsed_spaces.borrow_mut().remove(&space);
+        }
+        // たたんだフォルダや Split View のタブに切り替えたら、それを開く
+        // （前回の復元で最初に表示するときは、保存したたたみ方のままにする）
+        if previous.is_some() {
+            self.reveal_tab_group(id);
         }
         if let Some(window) = self.ivars().window.get() {
             window.makeFirstResponder(Some(&web_view));

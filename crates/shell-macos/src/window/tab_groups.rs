@@ -277,6 +277,41 @@ impl WindowController {
             .and_then(|t| t.space.clone())
     }
 
+    /// タブの入ったフォルダと Split View の見出しを、たたんでいれば開く。
+    /// Split View の右のタブは左のタブと並ぶので、左のタブのフォルダを開く
+    pub(crate) fn reveal_tab_group(&self, id: TabId) {
+        let split = self
+            .ivars()
+            .split
+            .get()
+            .filter(|(left, right)| id == *left || id == *right);
+        if split.is_some() {
+            self.ivars().split_collapsed.set(false);
+        }
+        let lead = split.map_or(id, |(left, _)| left);
+        let folder = self
+            .ivars()
+            .tabs
+            .borrow()
+            .iter()
+            .find(|t| t.id == lead && !t.pinned)
+            .and_then(|t| Some((t.space.clone()?, t.folder.clone()?)));
+        let Some((space, folder)) = folder else {
+            return;
+        };
+        let collapsed = folders(Some(&space))
+            .iter()
+            .any(|f| f.id == folder && f.collapsed);
+        if collapsed {
+            update(&space, |list| {
+                if let Some(f) = list.iter_mut().find(|f| f.id == folder) {
+                    f.collapsed = false;
+                }
+            });
+            refresh_all();
+        }
+    }
+
     /// フォルダの見出しを押した
     fn toggle_folder_of_header(&self, view: &FolderHeaderView) {
         let found = self

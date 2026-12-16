@@ -55,6 +55,8 @@ pub struct SavedWindow {
     pub split: Option<(usize, usize)>,
     /// 並べて表示していたときの、左の幅の割合
     pub split_ratio: Option<f64>,
+    /// サイドバーの Split View の見出しをたたんでいたか
+    pub split_collapsed: bool,
 }
 
 /// 保存先（保存しないときは None）
@@ -136,6 +138,8 @@ pub fn save(windows: &[SavedWindow]) {
             if let Some(ratio) = window.split_ratio {
                 entries.push(("splitRatio", object(NSNumber::new_f64(ratio))));
             }
+            let split_collapsed = NSNumber::numberWithBool(window.split_collapsed);
+            entries.push(("splitCollapsed", object(split_collapsed)));
             entries.push((
                 "terminal",
                 object(NSNumber::numberWithBool(window.terminal)),
@@ -183,24 +187,7 @@ pub fn save(windows: &[SavedWindow]) {
 }
 
 pub fn load() -> Vec<SavedWindow> {
-    let Some(path) = path() else {
-        return Vec::new();
-    };
-    let Some(data) = NSData::dataWithContentsOfFile(&NSString::from_str(&path.to_string_lossy()))
-    else {
-        return Vec::new();
-    };
-    // SAFETY: 読み込んだファイルの中身を、変更しないプロパティリストとして読むだけ
-    let Ok(root) = (unsafe {
-        NSPropertyListSerialization::propertyListWithData_options_format_error(
-            &data,
-            NSPropertyListMutabilityOptions::Immutable,
-            std::ptr::null_mut(),
-        )
-    }) else {
-        return Vec::new();
-    };
-    let Some(windows) = get(&root, "windows").and_then(|w| w.downcast::<NSArray>().ok()) else {
+    let Some(windows) = read_windows() else {
         return Vec::new();
     };
     windows
@@ -257,6 +244,7 @@ pub fn load() -> Vec<SavedWindow> {
             };
             let chat = flag("chat");
             let terminal = flag("terminal");
+            let split_collapsed = flag("splitCollapsed");
             let number = |key| {
                 get(&window, key)
                     .and_then(|v| v.downcast::<NSNumber>().ok())
@@ -282,9 +270,26 @@ pub fn load() -> Vec<SavedWindow> {
                 terminal_height,
                 split,
                 split_ratio,
+                split_collapsed,
             })
         })
         .collect()
+}
+
+/// 保存したファイルを読み、ウィンドウの一覧を返す（ないか読めなければ None）
+fn read_windows() -> Option<Retained<NSArray>> {
+    let path = path()?;
+    let data = NSData::dataWithContentsOfFile(&NSString::from_str(&path.to_string_lossy()))?;
+    // SAFETY: 読み込んだファイルの中身を、変更しないプロパティリストとして読むだけ
+    let root = unsafe {
+        NSPropertyListSerialization::propertyListWithData_options_format_error(
+            &data,
+            NSPropertyListMutabilityOptions::Immutable,
+            std::ptr::null_mut(),
+        )
+    }
+    .ok()?;
+    get(&root, "windows").and_then(|w| w.downcast::<NSArray>().ok())
 }
 
 /// 左右に並べて表示していたタブの位置（`count` はタブの数。おかしな値なら None）

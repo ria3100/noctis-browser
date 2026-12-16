@@ -207,9 +207,9 @@ pub(crate) struct Ivars {
     address_bar: OnceCell<Retained<NSTextField>>,
     /// アドレスバーの背景（ツールバーにはこれを置く）
     address_box: OnceCell<Retained<NSGlassEffectView>>,
-    /// アドレスバーの入れ物（ツールバーの項目の中身。分割表示のときは左右に分ける）
+    /// アドレスバーの入れ物（ツールバーの項目の中身。Split View のときは左右に分ける）
     address_holder: OnceCell<split_address::AddressHolder>,
-    /// ツールバーの左のボタン（サイドバー・戻る・進む・再読み込み）。分割表示のアドレスバーが重ならないように使う
+    /// ツールバーの左のボタン（サイドバー・戻る・進む・再読み込み）。Split View のアドレスバーが重ならないように使う
     navigation_stack: OnceCell<Retained<objc2_app_kit::NSStackView>>,
     /// アドレスバーの右端の星（ブックマークに追加 / 削除）
     bookmark_button: OnceCell<Retained<NSButton>>,
@@ -263,10 +263,10 @@ pub(crate) struct Ivars {
     split: Cell<Option<(TabId, TabId)>>,
     /// 並べているとき、表示中のほうを示す縁取り
     split_rim: OnceCell<Retained<NSBox>>,
-    /// サイドバーの分割表示の見出しと、それをたたんでいるか
+    /// サイドバーの Split View の見出しと、それをたたんでいるか
     split_header: OnceCell<split_sidebar::SplitHeader>,
     split_collapsed: Cell<bool>,
-    /// 新しいタブのページを出しているタブ（分割表示では、表示中でない側のこともある）
+    /// 新しいタブのページを出しているタブ（Split View では、表示中でない側のこともある）
     new_tab_page_tab: Cell<Option<TabId>>,
     /// 並べたタブの境目（ドラッグで幅を変える）
     split_divider: OnceCell<Retained<NSView>>,
@@ -2178,6 +2178,7 @@ impl WindowController {
             terminal_height: Some(ivars.terminal_height.get()),
             split,
             split_ratio: split.map(|_| self.split_ratio()),
+            split_collapsed: split.is_some() && ivars.split_collapsed.get(),
         })
     }
 

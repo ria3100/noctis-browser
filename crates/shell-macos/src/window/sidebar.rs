@@ -491,7 +491,7 @@ impl WindowController {
         }
         drop(rows);
         drop(tabs);
-        // 分割表示のもう一方のタブの URL を、アドレスバーの右（左）のカプセルに出す
+        // Split View のもう一方のタブの URL を、アドレスバーの右（左）のカプセルに出す
         self.refresh_split_address();
     }
 
@@ -597,8 +597,8 @@ impl WindowController {
     }
 }
 
-/// タブの行のファビコンの左の余白。フォルダに入れたタブは字下げする。分割表示の 2 つのタブは、
-/// 左のタブの置き場所（フォルダ）に合わせたうえで、分割表示の見出しより字下げする（細い表示では字下げしない）
+/// タブの行のファビコンの左の余白。フォルダに入れたタブは字下げする。Split View の 2 つのタブは、
+/// 左のタブの置き場所（フォルダ）に合わせたうえで、Split View の見出しより字下げする（細い表示では字下げしない）
 fn row_indent(
     tabs: &[super::Tab],
     tab: &super::Tab,

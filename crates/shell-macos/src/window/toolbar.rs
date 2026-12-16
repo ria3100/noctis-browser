@@ -124,7 +124,7 @@ impl WindowController {
             // （入れ物はツールバーが決めた高さになり、アドレスバーはその中央に置く）
             let holder = self.ivars().address_holder.get()?;
             item.setView(Some(&holder.view));
-            // 枠を付けない（分割表示でカプセルの間が空いたとき、項目の台が見えないように）
+            // 枠を付けない（Split View でカプセルの間が空いたとき、項目の台が見えないように）
             item.setBordered(false);
             item.setLabel(&NSString::from_str("アドレス"));
             item.setVisibilityPriority(NSToolbarItemVisibilityPriorityHigh);
