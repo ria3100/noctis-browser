@@ -8,6 +8,8 @@
 //! そのタブの URL を出すだけのカプセル（[`PeerAddress`]）を置く。カプセルを押すと、そちらのタブが
 //! 操作の対象になり、アドレスバーがその側へ移る。左右のページを 50:50 とみなし、それぞれのカプセルを
 //! そのページの真上（中央）に置く（境目を動かしても、カプセルの位置は変えない）。
+//! ツールバーの項目の枠の外はクリックが届かないので、分割表示の間は 2 つのカプセルを
+//! ウィンドウの幅いっぱいのタイトルバーのビュー（閉じるボタンの親）に移して置く。
 
 use std::cell::{Cell, RefCell};
 
@@ -26,7 +28,7 @@ use super::address_bar::{
 use super::registry::controller_for_view;
 use super::{TabId, WindowController};
 use crate::cocoa::WebViewExt;
-use crate::ui::OverflowView;
+use crate::ui::{OverflowView, is_same_object};
 
 /// 分割表示のときの、カプセルの左右とページの端との間
 const SPLIT_ADDRESS_INSET: f64 = 16.0;
@@ -54,6 +56,18 @@ define_class!(
             // SAFETY: NSView の同名のメソッドを呼ぶだけ
             let hit: Option<Retained<NSView>> = unsafe { msg_send![super(self), hitTest: point] };
             hit.map(|_| Retained::into_super(Retained::into_super(self.retain())))
+        }
+
+        /// ウィンドウが前面でなくても、最初のクリックで切り替える
+        #[unsafe(method(acceptsFirstMouse:))]
+        fn accepts_first_mouse(&self, _event: Option<&NSEvent>) -> bool {
+            true
+        }
+
+        /// タイトルバーに置くので、押してもウィンドウを動かさない
+        #[unsafe(method(mouseDownCanMoveWindow))]
+        fn mouse_down_can_move_window(&self) -> bool {
+            false
         }
 
         #[unsafe(method(mouseDown:))]
@@ -87,11 +101,11 @@ pub(crate) struct AddressHolder {
 enum Layout {
     /// 分割していない（アドレスバーだけ）
     Single,
-    /// 分割表示。アドレスバーが左か、入れ物の中央から左右のカプセルの中央までのずれ、カプセルの幅
+    /// 分割表示。アドレスバーが左か、左右のカプセルの中央（ウィンドウの座標の x）、カプセルの幅
     Split {
         address_left: bool,
-        left_offset: f64,
-        right_offset: f64,
+        left_x: f64,
+        right_x: f64,
         width: f64,
     },
 }
@@ -128,11 +142,6 @@ impl WindowController {
             width.constraintGreaterThanOrEqualToConstant(ADDRESS_BAR_MIN_WIDTH),
             width.constraintLessThanOrEqualToConstant(ADDRESS_BAR_MAX_WIDTH),
             preferred,
-            address_box
-                .centerYAnchor()
-                .constraintEqualToAnchor(&view.centerYAnchor()),
-            peer.centerYAnchor()
-                .constraintEqualToAnchor(&view.centerYAnchor()),
             peer.heightAnchor()
                 .constraintEqualToConstant(ADDRESS_BAR_HEIGHT),
             peer_label
@@ -157,25 +166,26 @@ impl WindowController {
             constraints: RefCell::new(Vec::new()),
             state: Cell::new(None),
         };
-        arrange_address_holder(&holder, address_box, Layout::Single);
+        arrange_address_holder(&holder, address_box, Layout::Single, None);
         holder
     }
 
     /// 分割表示かどうかに合わせて、アドレスバーを 1 つにするか左右に分ける
     pub(crate) fn refresh_split_address(&self) {
-        let (Some(holder), Some(address_box)) = (
-            self.ivars().address_holder.get(),
-            self.ivars().address_box.get(),
-        ) else {
+        let Some(holder) = self.ivars().address_holder.get() else {
+            return;
+        };
+        let Some(address_box) = self.ivars().address_box.get() else {
             return;
         };
         let active = self.ivars().active_tab.get();
         let split = self.ivars().split.get().zip(self.split_partner());
-        let layout = match (split, self.split_address_geometry()) {
-            (Some(((left, _), _)), Some((left_offset, right_offset, width))) => Layout::Split {
+        let titlebar = self.titlebar_view();
+        let layout = match (split, self.split_address_geometry(), &titlebar) {
+            (Some(((left, _), _)), Some((left_x, right_x, width)), Some(_)) => Layout::Split {
                 address_left: active == Some(left),
-                left_offset,
-                right_offset,
+                left_x,
+                right_x,
                 width,
             },
             _ => Layout::Single,
@@ -185,14 +195,23 @@ impl WindowController {
             holder.peer_label.setStringValue(&NSString::from_str(&url));
             holder.peer.setToolTip(Some(&NSString::from_str(&url)));
         }
-        arrange_address_holder(holder, address_box, layout);
+        let titlebar = titlebar.as_ref().map(|(view, close)| (&**view, &**close));
+        arrange_address_holder(holder, address_box, layout, titlebar);
     }
 
-    /// 左右のページを 50:50 とみなしたときの、入れ物の中央から左右のページの中央までのずれと、
-    /// カプセルの幅。入れ物はツールバーの中央（ウィンドウの中央）にある
+    /// ウィンドウの幅いっぱいのタイトルバーのビュー（閉じるボタンの親）と、閉じるボタン
+    /// （ツールバーの行の縦の中央にあるので、カプセルの縦の位置をそろえるのに使う）
+    fn titlebar_view(&self) -> Option<(Retained<NSView>, Retained<NSView>)> {
+        let window = self.ivars().window.get()?;
+        let close = window.standardWindowButton(objc2_app_kit::NSWindowButton::CloseButton)?;
+        // SAFETY: 親のビューを読むだけ（保持して制約と配置に使う）
+        let titlebar = unsafe { close.superview() }?;
+        Some((titlebar, Retained::into_super(Retained::into_super(close))))
+    }
+
+    /// 左右のページを 50:50 とみなしたときの、左右のページの中央（ウィンドウの座標の x）とカプセルの幅
     fn split_address_geometry(&self) -> Option<(f64, f64, f64)> {
         let window = self.ivars().window.get()?;
-        let center = window.frame().size.width / 2.0;
         let page = self.page_area();
         let pane_width = (page.size.width - super::split::SPLIT_GAP) / 2.0;
         let left = page.origin.x + pane_width / 2.0;
@@ -203,7 +222,7 @@ impl WindowController {
             .min((left - start) * 2.0)
             .min((end - right) * 2.0)
             .clamp(SPLIT_ADDRESS_MIN_WIDTH, ADDRESS_BAR_MAX_WIDTH);
-        Some((left - center, right - center, width))
+        Some((left, right, width))
     }
 
     /// ツールバーで、左右のボタンに挟まれた空き（ウィンドウの座標の x の範囲）
@@ -255,58 +274,99 @@ impl WindowController {
             .find(|t| t.id == partner)
             .map(|t| t.web_view.clone());
         if let Some(web_view) = web_view {
+            // 編集中の文字（いまのタブの URL）を捨ててから切り替える（残すと、切り替えた先の URL に変わらない）
+            if let Some(field) = self.ivars().address_bar.get() {
+                field.abortEditing();
+            }
             self.focus_split_web_view(&web_view);
             self.select_address_bar();
         }
     }
 }
 
-/// `layout` の並べ方にする（同じなら何もしない）
-fn arrange_address_holder(holder: &AddressHolder, address_box: &NSGlassEffectView, layout: Layout) {
+/// `layout` の並べ方にする（同じなら何もしない）。分割表示ではカプセルを `titlebar` に移し、
+/// 分割していなければアドレスバーを入れ物に戻す
+fn arrange_address_holder(
+    holder: &AddressHolder,
+    address_box: &NSGlassEffectView,
+    layout: Layout,
+    titlebar: Option<(&NSView, &NSView)>,
+) {
     if holder.state.get() == Some(layout) {
         return;
     }
     holder.state.set(Some(layout));
-    for constraint in holder.constraints.borrow_mut().drain(..) {
+    let old: Vec<_> = holder.constraints.borrow_mut().drain(..).collect();
+    for constraint in old {
         constraint.setActive(false);
     }
     let view = &holder.view;
     let peer = &holder.peer;
-    let constraints = match layout {
-        Layout::Single => vec![
+    // 親を移す（同じ親なら何もしない。移すとその親との制約は消える）
+    let move_to = |child: &NSView, parent: &NSView| {
+        // SAFETY: 親のビューを読むだけ
+        let current = unsafe { child.superview() };
+        if !current.is_some_and(|c| is_same_object(&*c, parent)) {
+            parent.addSubview(child);
+        }
+    };
+    let split = match (layout, titlebar) {
+        (
+            Layout::Split {
+                address_left,
+                left_x,
+                right_x,
+                width,
+            },
+            Some(titlebar),
+        ) => Some((address_left, left_x, right_x, width, titlebar.0, titlebar.1)),
+        _ => None,
+    };
+    let constraints = if let Some((address_left, left_x, right_x, width, titlebar, close)) = split {
+        move_to(address_box, titlebar);
+        move_to(peer, titlebar);
+        let (left, right): (&NSView, &NSView) = if address_left {
+            (address_box, peer)
+        } else {
+            (peer, address_box)
+        };
+        vec![
+            left.centerXAnchor()
+                .constraintEqualToAnchor_constant(&titlebar.leadingAnchor(), left_x),
+            right
+                .centerXAnchor()
+                .constraintEqualToAnchor_constant(&titlebar.leadingAnchor(), right_x),
+            left.widthAnchor().constraintEqualToConstant(width),
+            right.widthAnchor().constraintEqualToConstant(width),
+            // 縦は閉じるボタンにそろえる（ツールバーの項目とは別の親の中にあり、制約を結べないことがある）
+            left.centerYAnchor()
+                .constraintEqualToAnchor(&close.centerYAnchor()),
+            right
+                .centerYAnchor()
+                .constraintEqualToAnchor(&close.centerYAnchor()),
+        ]
+    } else {
+        move_to(address_box, view);
+        vec![
             address_box
                 .leadingAnchor()
                 .constraintEqualToAnchor(&view.leadingAnchor()),
             address_box
                 .trailingAnchor()
                 .constraintEqualToAnchor(&view.trailingAnchor()),
-        ],
-        Layout::Split {
-            address_left,
-            left_offset,
-            right_offset,
-            width,
-        } => {
-            let (left, right): (&NSView, &NSView) = if address_left {
-                (address_box, peer)
-            } else {
-                (peer, address_box)
-            };
-            // 入れ物の外にはみ出してもよい（OverflowView が押されたことを中身に届ける）
-            vec![
-                left.centerXAnchor()
-                    .constraintEqualToAnchor_constant(&view.centerXAnchor(), left_offset),
-                right
-                    .centerXAnchor()
-                    .constraintEqualToAnchor_constant(&view.centerXAnchor(), right_offset),
-                left.widthAnchor().constraintEqualToConstant(width),
-                right.widthAnchor().constraintEqualToConstant(width),
-            ]
-        }
+            address_box
+                .centerYAnchor()
+                .constraintEqualToAnchor(&view.centerYAnchor()),
+        ]
     };
-    peer.setHidden(layout == Layout::Single);
+    peer.setHidden(split.is_none());
+    // 有効にする前に覚えておく。有効にするとレイアウトが走り、入れ子で別の並べ方に変わることがあるので、
+    // 変わったら残りは有効にしない（入れ子の呼び出しが、覚えた制約を外して自分の制約に置き換えている）
+    *holder.constraints.borrow_mut() = constraints.clone();
     for constraint in &constraints {
+        if holder.state.get() != Some(layout) {
+            break;
+        }
         constraint.setActive(true);
     }
-    *holder.constraints.borrow_mut() = constraints;
 }
