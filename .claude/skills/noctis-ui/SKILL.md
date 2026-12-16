@@ -52,6 +52,8 @@ noctis の決まりを添えたもの。HIG の本文は写さず、根拠はリ
 | メニュー項目 | `cocoa::menu_item`（メニューバーの項目は `menu.rs` の `item`） |
 | 文字のボタン、ラジオボタン | `cocoa::button`、`cocoa::radio_button` |
 | SF Symbols の画像、画像だけのボタン | `ui::symbol_image`、`ui::symbol_button`、`ui::secondary_symbol_button` |
+| ツールバーのアイコン（13pt）とボタン | `toolbar::toolbar_symbol`、`toolbar_button::ToolbarButton`（項目は `ButtonToolbarItem`） |
+| ツールバー・サイドバーの背面（デスクトップを透かす） | `ui::chrome_backdrop`、`ui::set_chrome_backdrop_active` |
 | 補助のウィンドウ（設定・履歴・ダウンロード） | `ui::make_panel_window` |
 | 上から詰めるスクロールの中身 | `ui::FlippedView` |
 | シートの警告 | `WindowController::present_alert_sheet` |
@@ -62,8 +64,11 @@ objc2 が unsafe にしている呼び出しで、前提が型だけで成り立
 ### 寸法と定数
 - 寸法・時間・透明度・SF Symbols の名前は、使うモジュールの先頭に `const` で置き、doc コメントで意味を書く。
   複数のモジュールで使うなら `pub(crate)` にして共有する。
-- いまの値: サイドバー 240pt（コンパクト 52pt）、タブの行 32pt、アドレスバーの高さ 28pt、
-  角の丸み（ツールバーの中の部品はカプセル形、一覧の行やパネルは 8〜10pt）、ファビコン 16pt、アニメーション 0.15〜0.25 秒。新しい部品はこれにそろえる。
+- いまの値: サイドバー 240pt（コンパクト 52pt）、タブの行 32pt、アドレスバーの高さ 28pt（カプセル形、文字 16pt）、
+  ツールバーのボタン 29pt 四方（アイコン 13pt、ホバーの背景の角 6pt、中心は 31pt おき）、
+  一覧の行やパネルの角の丸み 8〜10pt、ファビコン 16pt、アニメーション 0.15〜0.25 秒。新しい部品はこれにそろえる。
+- ツールバーとサイドバーの見た目（透け具合、アイコンの大きさ・間隔、ホバー）は Zen ブラウザに合わせている。
+  変えるときは Zen と並べて測る。
 
 ### 文言（日本語）
 - UI の言語は日本語。です・ます調にせず、短い動詞句か名詞にする（「新しいタブ」「履歴を消去…」）。

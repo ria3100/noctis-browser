@@ -15,16 +15,23 @@
 **制約**
 - 内容をツールバーの下に伸ばすので、自前のビューを上端に置くときは、ツールバーの高さ
   （`contentLayoutRect` との差。`window/mod.rs` で KVO している）を避ける。
-- macOS 26 では、ツールバーの項目は Liquid Glass の上に乗る。項目の背景を自前で塗らない。
+- macOS 26 では、標準のツールバーの項目は枠付きにすると Liquid Glass の台が付く。noctis は Zen に合わせて
+  台を付けず、自前のボタン（§2）を置いている。
 
 ## 2. ツールバー
 
 **考え方**: よく使う操作だけを置く。どれもメニューバーにもある操作にする。
 
 **noctis の作り**（`window/toolbar.rs`）
-- 項目: `ITEM_SIDEBAR`、`ITEM_BACK`、`ITEM_FORWARD`、`ITEM_ADDRESS`（中央、`setCenteredItemIdentifiers`）、
-  `ITEM_RELOAD`、`ITEM_MORE`（メニュー）。`setDisplayMode(IconOnly)`。
-- macOS 26 では、隣り合う項目（サイドバー・戻る・進む）が自動で 1 つの Glass にまとまる。
+- 項目: `ITEM_NAVIGATION`（左。サイドバー・戻る・進む・再読み込みのボタンを `NSStackView` に並べた 1 項目）、
+  `ITEM_ADDRESS`（中央、`setCenteredItemIdentifiers`）、`ITEM_MORE`（右端。押すとボタンの下にメニューを出す）。
+  `setDisplayMode(IconOnly)`。
+- ボタンは `toolbar_button::ToolbarButton`（29pt 四方、枠なし。カーソルを乗せるとアイコンを中心に角丸の背景を描く）。
+  別々の項目にするとツールバーが項目の間に広い余白を入れるので、左のボタンは 1 項目にまとめて間隔を決めている。
+- ボタンを置いた項目は AppKit が有効・無効を判断しない。`ButtonToolbarItem` の `validate` が
+  ボタンの `identifier`（`ITEM_BACK` など）で `WindowController::toolbar_button_state` に問い合わせる。
+  新しいボタンを足すときは、ここに状態を足す。
+- 項目に `setBordered(false)` を付ける（付けないと、まとめた全体に Glass の台が付く）。
 
 **AppKit の部品**
 
@@ -46,7 +53,9 @@
 
 **noctis の作り**（`window/sidebar.rs`、`window/layout.rs`）
 - `NSSplitView` は使わず、`layout_content` で位置を計算する自前のレイアウト。
-- 背景は `NSVisualEffectView`（`Popover`、`BehindWindow`、`FollowsWindowActiveState`）。
+- 背景はツールバーと同じ `ui::chrome_backdrop`（`NSVisualEffectView` の `FullScreenUI`、`BehindWindow`、
+  `FollowsWindowActiveState` に、ウィンドウの背景色を重ねる）。重ねる濃さはアクティブ 25%、非アクティブ 85%
+  （`windowDidBecomeMain:` などで `set_chrome_backdrop_active` を呼んで切り替える）。
 - 幅は `SIDEBAR_WIDTH`（240pt）、コンパクトは `SIDEBAR_COMPACT_WIDTH`（52pt、アイコンだけ）。
   表示・非表示・コンパクトの切り替えは `SIDEBAR_ANIMATION_DURATION`（0.25 秒）でアニメーションする。
 - 行は `TAB_ROW_HEIGHT`（32pt）。選択中の行は `labelColor` を `ADDRESS_BAR_FILL_ALPHA` で薄く塗る。

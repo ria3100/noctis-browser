@@ -48,7 +48,7 @@ SDK や objc2 を上げたら確かめ直す。
   内容（Web ビュー、一覧の行、設定の本文）には使わない。
 - **重ねない。** Glass の上に Glass を置かない。Glass の中身は文字・記号・普通の部品にする。
 - **色は控えめに。** `tintColor` は主要な操作 1 つを目立たせるときだけ。プライベートウィンドウの紫のように
-  状態を示す色は、今のやり方（アドレスバーの塗り）を保つ。
+  状態を示す色は、今のやり方（アドレスバーの Glass の `tintColor`）を保つ。
 - **標準の部品を先に使う。** ツールバー、メニュー、ポップオーバー、シートは自動で新しい見た目になる。
   自前の Glass は、標準の部品でできないときだけ使う。
 - 「透明度を下げる」が入っていると、標準の Glass は自動で不透明になる。自前の半透明の塗りは自分で対応する
@@ -78,8 +78,10 @@ SDK や objc2 を上げたら確かめ直す。
 
 | 場所 | 今の作り | 方向 |
 |---|---|---|
-| `window/mod.rs` ツールバーの背景 | `NSVisualEffectView`（`Popover`、`FollowsWindowActiveState`） | 自前の背景をやめて標準に任せられないか |
-| `window/sidebar.rs` サイドバー | 同上 | 標準のサイドバーに寄せるか、Glass を背景にするか |
+| `window/mod.rs` ツールバーの背景 | `ui::chrome_backdrop`（`FullScreenUI` に背景色を重ねる。Zen の透け具合に合わせた） | — |
+| `window/sidebar.rs` サイドバー | 同上 | — |
+| `window/toolbar_button.rs` ツールバーのボタン | 枠なしの `NSButton` に、ホバーの角丸の背景を自前で描く（Glass の台は付けない） | — |
+| `window/address_bar.rs` アドレスバー | `NSGlassEffectView`（カプセル形、プライベートは紫の `tintColor`） | — |
 | `find_bar.rs` ページ内検索のバー | `NSGlassEffectView`（`Regular`、カプセル形）に移行済み | — |
 | `suggestions.rs` アドレスバーの候補 | 子ウィンドウに `NSVisualEffectView`（`Menu`）、角の丸み 10pt | 同上 |
 

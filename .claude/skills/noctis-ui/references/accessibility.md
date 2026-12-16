@@ -34,7 +34,7 @@
 
 | 設定 | メソッド | すること |
 |---|---|---|
-| 透明度を下げる | `accessibilityDisplayShouldReduceTransparency` | 自前の半透明の塗りを不透明にする（標準の部品と Glass は自動） |
+| 透明度を下げる | `accessibilityDisplayShouldReduceTransparency` | 自前の半透明の塗りを不透明にする（標準の部品と Glass は自動。`ui::chrome_backdrop` の `NSVisualEffectView` も自動で不透明になる） |
 | 視差効果を減らす | `accessibilityDisplayShouldReduceMotion` | 移動や拡大のアニメーションをやめるか、短いフェードにする |
 | コントラストを上げる | `accessibilityDisplayShouldIncreaseContrast` | 薄い区切り線や淡い塗りを濃くする |
 | 色以外でも区別 | `accessibilityDisplayShouldDifferentiateWithoutColor` | 色だけで状態を表さない（記号や文字を添える） |
