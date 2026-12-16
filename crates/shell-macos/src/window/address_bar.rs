@@ -8,10 +8,9 @@ use crate::cocoa::select_all_text;
 use objc2::rc::Retained;
 use objc2::runtime::{ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadOnly, sel};
-use objc2_app_kit::NSGlassEffectView;
-use objc2_app_kit::NSView;
 use objc2_app_kit::{
-    NSColor, NSControl, NSFocusRingType, NSFont, NSLineBreakMode, NSTextField, NSTextView,
+    NSColor, NSControl, NSFocusRingType, NSFont, NSGlassEffectView, NSLineBreakMode, NSTextField,
+    NSTextView, NSView,
 };
 use objc2_foundation::NSString;
 use url::Url;
