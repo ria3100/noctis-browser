@@ -255,6 +255,8 @@ pub(crate) struct Ivars {
     split_divider: OnceCell<Retained<NSView>>,
     /// 並べたタブの、左の幅の割合（0〜1）
     split_ratio: Cell<f64>,
+    /// 境目をドラッグしている途中か（クリックだけのときに幅を変えないため）
+    split_dragged: Cell<bool>,
     /// サイドバーのフォルダの見出し
     folder_headers: RefCell<Vec<tab_groups::FolderHeader>>,
     /// チャットのカラムの左端の、幅を変えるためにつかむ部分

@@ -80,7 +80,8 @@
 - 左右に並べて表示（`window/split.rs`）: 板を `SPLIT_GAP`（8pt）で分け、それぞれの Web ビューの角を丸める。
   表示中のほうは、板の後ろに置いたアクセントカラーの縁取り（`RIM_WIDTH` 2pt）で示す。
   境目は板の上に置いた `SplitDivider`（つかめる幅 `DIVIDER_GRAB_WIDTH`、カーソルは左右の矢印）で、ドラッグで左の割合を変える。
-  片側は `MIN_PANE_WIDTH`（200pt）以上、中央から `SNAP_DISTANCE`（12pt）以内なら 50:50 に吸い付く。割合はセッションに保存する。
+  片側は `MIN_PANE_WIDTH`（200pt）以上、中央から `SNAP_DISTANCE`（20pt）以内なら 50:50 に吸い付く。
+  ダブルクリックで 50:50 に戻す。割合はセッションに保存する。
 - コマンドパレット（`window/palette.rs`、⌘K）: ウィンドウの上寄りに浮かべる枠なしのパネル（`Menu` 素材、角 14pt）。
 
 **AppKit の標準の作り方との違い**

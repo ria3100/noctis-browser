@@ -8,6 +8,7 @@
 //! クリックしたほうが表示中のタブ（アドレスバーやメニューの対象）になり、縁取りで示す。
 //! 組にないタブに切り替えると 1 枚の表示に戻り、組のタブに戻るとまた並ぶ。
 //! 間の境目をドラッグすると左右の幅を変えられ、中央（50:50）の近くでは中央に吸い付く。
+//! 境目をダブルクリックすると 50:50 に戻る。
 //! 組と左右の割合はセッションに保存する。
 
 use objc2::rc::Retained;
@@ -38,7 +39,7 @@ pub(crate) const DEFAULT_SPLIT_RATIO: f64 = 0.5;
 const MIN_PANE_WIDTH: f64 = 200.0;
 
 /// 境目を中央に吸い付かせる距離（中央からこれより近ければ 50:50 にする）
-const SNAP_DISTANCE: f64 = 12.0;
+const SNAP_DISTANCE: f64 = 20.0;
 
 /// 境目をつかめる幅（間の幅より少し広げて、つかみやすくする）
 const DIVIDER_GRAB_WIDTH: f64 = SPLIT_GAP + 4.0;
@@ -56,8 +57,15 @@ define_class!(
             self.addCursorRect_cursor(self.bounds(), &NSCursor::columnResizeCursor());
         }
 
+        /// ダブルクリックで 50:50 に戻す
         #[unsafe(method(mouseDown:))]
-        fn mouse_down(&self, _event: &NSEvent) {}
+        fn mouse_down(&self, event: &NSEvent) {
+            if event.clickCount() == 2
+                && let Some(app) = controller_for_view(self)
+            {
+                app.reset_split_ratio();
+            }
+        }
 
         #[unsafe(method(mouseDragged:))]
         fn mouse_dragged(&self, event: &NSEvent) {
@@ -66,10 +74,13 @@ define_class!(
             }
         }
 
+        /// ドラッグを終えた（クリックだけなら幅は変えない）
         #[unsafe(method(mouseUp:))]
         fn mouse_up(&self, event: &NSEvent) {
             if let Some(app) = controller_for_view(self) {
-                app.drag_split_divider(event);
+                if app.ivars().split_dragged.replace(false) {
+                    app.drag_split_divider(event);
+                }
                 save_all_sessions();
             }
         }
@@ -251,8 +262,16 @@ impl WindowController {
         };
         let point = container.convertPoint_fromView(event.locationInWindow(), None);
         let width = container.frame().size.width;
+        self.ivars().split_dragged.set(true);
         self.ivars().split_ratio.set(ratio_for(point.x, width));
         self.layout_content();
+    }
+
+    /// 50:50 に戻す（境目のダブルクリック）
+    fn reset_split_ratio(&self) {
+        self.ivars().split_ratio.set(DEFAULT_SPLIT_RATIO);
+        self.layout_content();
+        save_all_sessions();
     }
 
     /// 境目のつかむ部分を、間に合わせて置く（並べていなければ隠す）
@@ -409,7 +428,10 @@ mod tests {
     #[test]
     fn snaps_to_center() {
         let width = 1000.0 + SPLIT_GAP;
-        assert!((ratio_for(500.0 + SPLIT_GAP / 2.0 + 10.0, width) - 0.5).abs() < f64::EPSILON);
+        // 中央から 20pt 以内は 50:50、それより離れていれば吸い付かない
+        assert!((ratio_for(500.0 + SPLIT_GAP / 2.0 + 19.0, width) - 0.5).abs() < f64::EPSILON);
+        assert!((ratio_for(500.0 + SPLIT_GAP / 2.0 - 19.0, width) - 0.5).abs() < f64::EPSILON);
+        assert!((ratio_for(500.0 + SPLIT_GAP / 2.0 + 25.0, width) - 0.525).abs() < 1e-9);
         assert!((ratio_for(700.0 + SPLIT_GAP / 2.0, width) - 0.7).abs() < 1e-9);
     }
 
