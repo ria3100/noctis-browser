@@ -51,6 +51,8 @@ pub struct SavedWindow {
     /// チャットのカラムの幅と、下部ターミナルの高さ（保存していなければ None。NSUserDefaults の値を使う）
     pub chat_width: Option<f64>,
     pub terminal_height: Option<f64>,
+    /// 左右に並べて表示していたタブの位置（左・右。並べていなければ None）
+    pub split: Option<(usize, usize)>,
 }
 
 /// 保存先（保存しないときは None）
@@ -125,6 +127,10 @@ pub fn save(windows: &[SavedWindow]) {
                 ),
             ];
             entries.push(("chat", object(NSNumber::numberWithBool(window.chat))));
+            if let Some((left, right)) = window.split {
+                let pair = [NSNumber::new_usize(left), NSNumber::new_usize(right)];
+                entries.push(("split", object(NSArray::from_retained_slice(&pair))));
+            }
             entries.push((
                 "terminal",
                 object(NSNumber::numberWithBool(window.terminal)),
@@ -254,6 +260,7 @@ pub fn load() -> Vec<SavedWindow> {
             };
             let chat_width = number("chatWidth");
             let terminal_height = number("terminalHeight");
+            let split = split_pair(&window, tabs.len());
             let sidebar_hidden = get(&window, "sidebarHidden")
                 .and_then(|v| v.downcast::<NSNumber>().ok())
                 .map(|v| v.boolValue());
@@ -267,9 +274,20 @@ pub fn load() -> Vec<SavedWindow> {
                 sidebar_hidden,
                 chat_width,
                 terminal_height,
+                split,
             })
         })
         .collect()
+}
+
+/// 左右に並べて表示していたタブの位置（`count` はタブの数。おかしな値なら None）
+fn split_pair(window: &AnyObject, count: usize) -> Option<(usize, usize)> {
+    let pair = get(window, "split")?.downcast::<NSArray>().ok()?;
+    let index = |i: usize| {
+        let n = pair.iter().nth(i)?.downcast::<NSNumber>().ok()?;
+        usize::try_from(n.integerValue()).ok()
+    };
+    Some((index(0)?, index(1)?)).filter(|(l, r)| l != r && *l < count && *r < count)
 }
 
 /// 辞書（NSDictionary）の値。辞書でなければ None

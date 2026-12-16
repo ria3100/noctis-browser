@@ -2042,6 +2042,9 @@ impl WindowController {
         let active = ivars.active_tab.get();
         let mut saved = Vec::new();
         let mut active_index = 0;
+        // 左右に並べているタブの、保存するタブの中での位置
+        let pair = ivars.split.get();
+        let (mut split_left, mut split_right) = (None, None);
         for tab in tabs.iter() {
             let Some(entry) = snapshot_tab(tab) else {
                 continue;
@@ -2049,8 +2052,17 @@ impl WindowController {
             if Some(tab.id) == active {
                 active_index = saved.len();
             }
+            if let Some((left, right)) = pair {
+                if tab.id == left {
+                    split_left = Some(saved.len());
+                } else if tab.id == right {
+                    split_right = Some(saved.len());
+                }
+            }
             saved.push(entry);
         }
+        // 片方が保存されない（空のページ）なら、組も保存しない
+        let split = split_left.zip(split_right);
         let collapsed = ivars.collapsed_spaces.borrow().iter().cloned().collect();
         let frame = ivars
             .window
@@ -2066,6 +2078,7 @@ impl WindowController {
             sidebar_hidden: Some(ivars.sidebar_hidden.get()),
             chat_width: Some(ivars.chat_width.get()),
             terminal_height: Some(ivars.terminal_height.get()),
+            split,
         })
     }
 

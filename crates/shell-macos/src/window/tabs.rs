@@ -109,6 +109,7 @@ impl WindowController {
         // 前回のタブを復元する（表示中だったタブ以外は、表示するまで読み込まない）
         if let Some(saved) = saved {
             let active = saved.active;
+            let split = saved.split;
             self.ivars()
                 .collapsed_spaces
                 .borrow_mut()
@@ -130,6 +131,12 @@ impl WindowController {
                     .0
                 })
                 .collect();
+            // 左右に並べていた組を戻す（表示中のタブが組のどちらかなら、切り替えたときに並ぶ）
+            if let Some((left, right)) = split
+                && let (Some(left), Some(right)) = (ids.get(left), ids.get(right))
+            {
+                self.ivars().split.set(Some((*left, *right)));
+            }
             if let Some(id) = ids.get(active) {
                 self.activate_tab(*id);
             }
