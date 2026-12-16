@@ -91,14 +91,46 @@ impl Running {
     }
 }
 
-/// セッションのフォルダ（`~/Library/Application Support/noctis/agent-sessions/<key>`）
-pub(super) fn session_dir(key: &str) -> Option<PathBuf> {
+/// セッションのフォルダを置く場所（`~/Library/Application Support/noctis/agent-sessions`）
+pub(super) fn sessions_root() -> Option<PathBuf> {
     let home = std::env::var_os("HOME")?;
-    Some(
-        PathBuf::from(home)
-            .join("Library/Application Support/noctis/agent-sessions")
-            .join(key),
-    )
+    Some(PathBuf::from(home).join("Library/Application Support/noctis/agent-sessions"))
+}
+
+/// セッションのフォルダ
+pub(super) fn session_dir(key: &str) -> Option<PathBuf> {
+    Some(sessions_root()?.join(key))
+}
+
+/// セッションの情報と履歴を書く（`session.json`・`chat.json`）
+pub(super) fn write_session_files(key: &str, meta: &str, chat: &str) {
+    let Some(dir) = session_dir(key) else { return };
+    if create_private_dir(&dir).is_err() {
+        return;
+    }
+    for (name, contents) in [("session.json", meta), ("chat.json", chat)] {
+        // 書きかけで落ちても前の内容が残るよう、別の名前に書いてから置き換える
+        let temporary = dir.join(format!(".{name}.tmp"));
+        if write_private_file(&temporary, contents).is_ok() {
+            let _ = std::fs::rename(&temporary, dir.join(name));
+        }
+    }
+}
+
+/// ツールを呼んだ記録を 1 行足す（`tools.jsonl`）
+pub(super) fn append_tool_log(key: &str, line: &str) {
+    let Some(dir) = session_dir(key) else { return };
+    if create_private_dir(&dir).is_err() {
+        return;
+    }
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .mode(0o600)
+        .open(dir.join("tools.jsonl"))
+    {
+        let _ = writeln!(file, "{line}");
+    }
 }
 
 /// エージェントを起動する。`conversation` は続きから始める会話の ID（Claude Code では新しい会話の ID も先に決める）

@@ -1,0 +1,229 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! ウィンドウの右側のチャットのカラムの開閉と幅（中身は `crate::chat`）。
+
+use std::cell::OnceCell;
+use std::ptr::NonNull;
+
+use block2::RcBlock;
+use objc2::rc::Retained;
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};
+use objc2_app_kit::{
+    NSAccessibility, NSAccessibilitySplitterRole, NSAnimationContext, NSCursor, NSEvent, NSView,
+};
+use objc2_foundation::{NSString, NSUserDefaults};
+
+use crate::chat::{
+    CHAT_DEFAULT_WIDTH, CHAT_MAX_WIDTH, CHAT_MIN_WIDTH, ChatPanel, DEFAULTS_CHAT_WIDTH,
+};
+use crate::ui::{animation_duration, is_same_object};
+use crate::window::{WindowController, controller_for_view};
+
+/// 開閉のアニメーションの長さ（秒。サイドバーと同じ）
+const CHAT_ANIMATION_DURATION: f64 = 0.25;
+
+/// 左端の、幅を変えるためにつかむ部分の幅
+pub(crate) const CHAT_DIVIDER_WIDTH: f64 = 6.0;
+
+define_class!(
+    /// チャットのカラムの左端の、幅を変えるためにつかむ部分
+    #[unsafe(super(NSView, objc2_app_kit::NSResponder, objc2_foundation::NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "NoctisChatDivider"]
+    pub(crate) struct ChatDivider;
+
+    impl ChatDivider {
+        #[unsafe(method(resetCursorRects))]
+        fn reset_cursor_rects(&self) {
+            self.addCursorRect_cursor(self.bounds(), &NSCursor::columnResizeCursor());
+        }
+
+        #[unsafe(method(mouseDown:))]
+        fn mouse_down(&self, _event: &NSEvent) {}
+
+        #[unsafe(method(mouseDragged:))]
+        fn mouse_dragged(&self, event: &NSEvent) {
+            if let Some((app, x)) = self.drag_target(event) {
+                app.resize_chat(x);
+            }
+        }
+
+        #[unsafe(method(mouseUp:))]
+        fn mouse_up(&self, event: &NSEvent) {
+            if let Some((app, x)) = self.drag_target(event) {
+                app.resize_chat(x);
+                NSUserDefaults::standardUserDefaults().setDouble_forKey(
+                    app.ivars().chat_width.get(),
+                    &NSString::from_str(DEFAULTS_CHAT_WIDTH),
+                );
+            }
+        }
+    }
+);
+
+impl ChatDivider {
+    /// ドラッグしているウィンドウと、カーソルの左端からの位置
+    fn drag_target(&self, event: &NSEvent) -> Option<(Retained<WindowController>, f64)> {
+        let root = self.window()?.contentView()?;
+        let point = root.convertPoint_fromView(event.locationInWindow(), None);
+        Some((controller_for_view(self)?, point.x))
+    }
+
+    fn make(mtm: MainThreadMarker) -> Retained<NSView> {
+        // SAFETY: ChatDivider は NSView の子クラスで、init で使える状態になる
+        let divider: Retained<ChatDivider> = unsafe { msg_send![ChatDivider::alloc(mtm), init] };
+        divider.setAccessibilityElement(true);
+        // SAFETY: AppKit が定義する定数を読むだけ
+        divider.setAccessibilityRole(Some(unsafe { NSAccessibilitySplitterRole }));
+        divider.setAccessibilityLabel(Some(&NSString::from_str("チャットの幅")));
+        Retained::into_super(divider)
+    }
+}
+
+impl WindowController {
+    pub(crate) fn chat_panel_cell(&self) -> &OnceCell<Retained<ChatPanel>> {
+        &self.ivars().chat_panel
+    }
+
+    /// 保存しておいた幅を読む
+    pub(crate) fn load_chat_width(&self) {
+        let width = NSUserDefaults::standardUserDefaults()
+            .doubleForKey(&NSString::from_str(DEFAULTS_CHAT_WIDTH));
+        self.ivars().chat_width.set(if width > 0.0 {
+            width.clamp(CHAT_MIN_WIDTH, CHAT_MAX_WIDTH)
+        } else {
+            CHAT_DEFAULT_WIDTH
+        });
+    }
+
+    /// 開いているときのカラムの幅（閉じていれば 0）
+    pub(crate) fn chat_column_width(&self) -> f64 {
+        if self.ivars().chat_visible.get() {
+            self.ivars().chat_width.get()
+        } else {
+            0.0
+        }
+    }
+
+    /// 「表示」>「AI チャット」。開いていれば閉じる
+    pub(crate) fn toggle_chat(&self) {
+        if self.ivars().chat_visible.get() {
+            self.hide_chat();
+        } else {
+            self.show_chat();
+        }
+    }
+
+    pub(crate) fn chat_visible(&self) -> bool {
+        self.ivars().chat_visible.get()
+    }
+
+    /// カラムを開き、入力欄を入力の対象にする（初めてなら作る）
+    pub(crate) fn show_chat(&self) {
+        if self.is_private() {
+            return;
+        }
+        let ivars = self.ivars();
+        let Some(window) = ivars.window.get() else {
+            return;
+        };
+        let Some(root) = window.contentView() else {
+            return;
+        };
+        if ivars.chat_panel.get().is_none() {
+            let panel = ChatPanel::new(self.mtm(), self.current_workspace().as_deref());
+            root.addSubview(panel.view());
+            let divider = ChatDivider::make(self.mtm());
+            root.addSubview(&divider);
+            let _ = ivars.chat_panel.set(panel);
+            let _ = ivars.chat_divider.set(divider);
+            // 閉じた状態（右の外）から開くアニメーションを始める
+            self.layout_content();
+        }
+        ivars.chat_visible.set(true);
+        if let Some(panel) = ivars.chat_panel.get() {
+            panel.view().setHidden(false);
+            window.makeFirstResponder(Some(panel.input()));
+        }
+        self.animate_chat();
+    }
+
+    /// カラムを閉じる（会話は続く。入力中ならページに戻す）
+    pub(crate) fn hide_chat(&self) {
+        let ivars = self.ivars();
+        ivars.chat_visible.set(false);
+        self.animate_chat();
+        let Some(window) = ivars.window.get() else {
+            return;
+        };
+        let focused_chat = match (window.firstResponder(), ivars.chat_panel.get()) {
+            (Some(responder), Some(panel)) => is_same_object(&*responder, panel.input()),
+            _ => false,
+        };
+        if focused_chat {
+            match self.active_web_view() {
+                Some(web_view) => window.makeFirstResponder(Some(&web_view)),
+                None => window.makeFirstResponder(None),
+            };
+        }
+    }
+
+    /// 開閉をアニメーションで反映する。閉じ終わったら隠す
+    fn animate_chat(&self) {
+        let this = self.retain();
+        let changes = RcBlock::new(move |context: NonNull<NSAnimationContext>| {
+            // SAFETY: AppKit がアニメーション中だけ有効なコンテキストを渡す
+            let context = unsafe { context.as_ref() };
+            context.setDuration(animation_duration(CHAT_ANIMATION_DURATION));
+            context.setAllowsImplicitAnimation(true);
+            this.layout_content();
+        });
+        let this = self.retain();
+        let completion = RcBlock::new(move || {
+            let ivars = this.ivars();
+            if !ivars.chat_visible.get()
+                && let Some(panel) = ivars.chat_panel.get()
+            {
+                panel.view().setHidden(true);
+            }
+        });
+        NSAnimationContext::runAnimationGroup_completionHandler(&changes, Some(&completion));
+    }
+
+    /// ドラッグ中の幅を、カーソルの位置 `x`（ウィンドウの左端から）に合わせる
+    fn resize_chat(&self, x: f64) {
+        let Some(root) = self.ivars().window.get().and_then(|w| w.contentView()) else {
+            return;
+        };
+        let width = (root.bounds().size.width - x).clamp(CHAT_MIN_WIDTH, CHAT_MAX_WIDTH);
+        self.ivars().chat_width.set(width);
+        self.layout_content();
+    }
+
+    /// layout_content から: カラムと左端のつかむ部分を置く（`right` はウィンドウの右端、`height` はツールバーの下の高さ）
+    pub(crate) fn layout_chat(&self, right: f64, height: f64) {
+        let ivars = self.ivars();
+        let width = ivars.chat_width.get();
+        let visible = ivars.chat_visible.get();
+        if let Some(panel) = ivars.chat_panel.get() {
+            // 閉じるときは右へずらしてウィンドウの外に出す
+            let x = if visible { right - width } else { right };
+            panel.view().setFrame(objc2_foundation::NSRect::new(
+                objc2_foundation::NSPoint::new(x, 0.0),
+                objc2_foundation::NSSize::new(width, height),
+            ));
+        }
+        if let Some(divider) = ivars.chat_divider.get() {
+            divider.setHidden(!visible);
+            divider.setFrame(objc2_foundation::NSRect::new(
+                objc2_foundation::NSPoint::new(right - width - CHAT_DIVIDER_WIDTH / 2.0, 0.0),
+                objc2_foundation::NSSize::new(CHAT_DIVIDER_WIDTH, height),
+            ));
+            if let Some(window) = ivars.window.get() {
+                window.invalidateCursorRectsForView(divider);
+            }
+        }
+    }
+}

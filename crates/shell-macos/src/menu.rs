@@ -219,6 +219,10 @@ fn view_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
                 Some(sel!(toggleCompactSidebar:)),
                 "",
             ),
+            with_modifiers(
+                item(mtm, "AI チャット", Some(sel!(toggleChat:)), "a"),
+                NSEventModifierFlags::Command | NSEventModifierFlags::Control,
+            ),
             NSMenuItem::separatorItem(mtm),
             item(mtm, "場所を開く", Some(sel!(focusAddressBar:)), "l"),
             item(mtm, "再読み込み", Some(sel!(reloadPage:)), "r"),

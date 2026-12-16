@@ -25,7 +25,7 @@ use objc2_foundation::{
 use objc2_web_kit::{WKContentWorld, WKSnapshotConfiguration, WKWebView};
 use serde_json::{Value, json};
 
-use super::{LogEntry, SessionId, with_session};
+use super::{SessionId, with_session};
 use crate::cocoa::WebViewExt;
 use crate::window::{AgentTab, WindowController, all_controllers, front_controller};
 
@@ -81,15 +81,12 @@ struct Call {
 
 impl Call {
     fn finish(self, outcome: Outcome) {
-        let error = outcome.as_ref().err().cloned();
-        with_session(self.session, |session| {
-            session.log.push(LogEntry {
-                time: crate::library::now(),
-                tool: self.tool.clone(),
-                arguments: self.arguments.to_string(),
-                error: error.clone(),
-            });
-        });
+        super::record_tool_call(
+            self.session,
+            &self.tool,
+            &self.arguments,
+            outcome.as_ref().err(),
+        );
         let text = match outcome {
             Ok(contents) => mcp::tool_result(&self.id, &contents, false),
             Err(message) => mcp::tool_result(&self.id, &[Content::Text(message)], true),

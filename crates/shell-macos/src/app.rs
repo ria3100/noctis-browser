@@ -39,9 +39,12 @@ define_class!(
             Theme::load().apply(mtm);
             let url = location_argument().and_then(|arg| noctis_core::resolve_location(&arg));
             let saved = session::load();
+            crate::agent::load_sessions();
+            crate::chat::install();
             crate::agent::start_debug_session();
             if saved.is_empty() {
                 open_browser_window(mtm, None, url, WindowKind::Normal);
+                show_debug_chat();
                 return;
             }
             let last = saved.len() - 1;
@@ -49,6 +52,7 @@ define_class!(
                 let url = if index == last { url.clone() } else { None };
                 open_browser_window(mtm, Some(window), url, WindowKind::Normal);
             }
+            show_debug_chat();
         }
 
         /// 終了する前（ウィンドウが閉じられる前）に、全ウィンドウのタブを保存する
@@ -184,4 +188,17 @@ thread_local! {
 thread_local! {
     /// 終了中（終了時に閉じられるウィンドウで、保存したタブを消さないため）
     pub(crate) static TERMINATING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// 動作確認用: `NOCTIS_AGENT_DEBUG_SHOW_CHAT` を付けて起動したら、手前のウィンドウでチャットを開く
+fn show_debug_chat() {
+    if std::env::var_os("NOCTIS_AGENT_DEBUG_SHOW_CHAT").is_some()
+        && let Some(controller) = crate::window::front_controller()
+    {
+        controller.show_chat();
+        // 画面で確かめるため、アプリを前面にせずにウィンドウだけ手前に出す（隠れていると WebKit が描かない）
+        if let Some(window) = controller.window() {
+            window.orderFrontRegardless();
+        }
+    }
 }

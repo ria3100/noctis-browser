@@ -1,0 +1,325 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! チャットの履歴（画面に出し、ディスクに保存するもの）。
+//!
+//! エージェントからの知らせ（[`AgentEvent`]）を項目にまとめる。返答の文字は少しずつ届くので、
+//! 最後の項目が返答なら、そこに足していく。変わった項目は [`Change`] で画面に伝える。
+
+use serde_json::{Value, json};
+
+use crate::adapter::{AgentEvent, ToolStatus};
+
+/// お知らせの種類
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoticeLevel {
+    Info,
+    Warning,
+    Error,
+}
+
+impl NoticeLevel {
+    fn key(self) -> &'static str {
+        match self {
+            Self::Info => "info",
+            Self::Warning => "warning",
+            Self::Error => "error",
+        }
+    }
+
+    fn from_key(key: &str) -> Self {
+        match key {
+            "warning" => Self::Warning,
+            "error" => Self::Error,
+            _ => Self::Info,
+        }
+    }
+}
+
+/// 履歴の 1 項目
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Item {
+    /// ユーザーの発言
+    User { text: String },
+    /// エージェントの返答（Markdown）
+    Assistant { text: String },
+    /// ツールの呼び出し
+    Tool {
+        id: String,
+        tool: String,
+        status: ToolStatus,
+    },
+    /// noctis からのお知らせ（拒否した、エラーなど）
+    Notice { level: NoticeLevel, text: String },
+}
+
+impl Item {
+    /// 画面と保存に使う JSON
+    pub fn to_json(&self) -> Value {
+        match self {
+            Self::User { text } => json!({ "kind": "user", "text": text }),
+            Self::Assistant { text } => json!({ "kind": "assistant", "text": text }),
+            Self::Tool { id, tool, status } => json!({
+                "kind": "tool",
+                "id": id,
+                "tool": tool,
+                "status": match status {
+                    ToolStatus::Running => "running",
+                    ToolStatus::Done => "done",
+                    ToolStatus::Failed => "failed",
+                },
+            }),
+            Self::Notice { level, text } => {
+                json!({ "kind": "notice", "level": level.key(), "text": text })
+            }
+        }
+    }
+
+    pub fn from_json(value: &Value) -> Option<Self> {
+        let text = || value["text"].as_str().map(str::to_owned);
+        Some(match value["kind"].as_str()? {
+            "user" => Self::User { text: text()? },
+            "assistant" => Self::Assistant { text: text()? },
+            "tool" => Self::Tool {
+                id: value["id"].as_str()?.to_owned(),
+                tool: value["tool"].as_str()?.to_owned(),
+                // 途中で終わったもの（running）は、読み込んだときには失敗として扱う
+                status: if value["status"] == "done" {
+                    ToolStatus::Done
+                } else {
+                    ToolStatus::Failed
+                },
+            },
+            "notice" => Self::Notice {
+                level: NoticeLevel::from_key(value["level"].as_str()?),
+                text: text()?,
+            },
+            _ => return None,
+        })
+    }
+}
+
+/// 履歴の変化（画面に伝える）
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Change {
+    /// 末尾に項目が増えた（その位置）
+    Appended(usize),
+    /// その位置の項目が変わった
+    Updated(usize),
+}
+
+/// チャットの履歴
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Transcript {
+    items: Vec<Item>,
+}
+
+impl Transcript {
+    pub fn items(&self) -> &[Item] {
+        &self.items
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+
+    /// 最初の発言（セッションの題名に使う）
+    pub fn first_user_text(&self) -> Option<&str> {
+        self.items.iter().find_map(|item| match item {
+            Item::User { text } => Some(text.as_str()),
+            _ => None,
+        })
+    }
+
+    pub fn push(&mut self, item: Item) -> Change {
+        self.items.push(item);
+        Change::Appended(self.items.len() - 1)
+    }
+
+    /// エージェントからの知らせを反映する。画面に出すものがなければ None
+    pub fn apply(&mut self, event: &AgentEvent) -> Option<Change> {
+        match event {
+            AgentEvent::Ready { .. } => None,
+            AgentEvent::Text(text) => {
+                if let Some(Item::Assistant { text: last }) = self.items.last_mut() {
+                    last.push_str(text);
+                    return Some(Change::Updated(self.items.len() - 1));
+                }
+                Some(self.push(Item::Assistant { text: text.clone() }))
+            }
+            AgentEvent::Tool { id, tool, status } => {
+                if let Some(index) = self
+                    .items
+                    .iter()
+                    .rposition(|item| matches!(item, Item::Tool { id: other, .. } if other == id))
+                {
+                    if let Item::Tool {
+                        status: old,
+                        tool: old_tool,
+                        ..
+                    } = &mut self.items[index]
+                    {
+                        *old = *status;
+                        if old_tool.is_empty() {
+                            old_tool.clone_from(tool);
+                        }
+                    }
+                    return Some(Change::Updated(index));
+                }
+                Some(self.push(Item::Tool {
+                    id: id.clone(),
+                    tool: tool.clone(),
+                    status: *status,
+                }))
+            }
+            AgentEvent::Denied { tool } => Some(self.push(Item::Notice {
+                level: NoticeLevel::Warning,
+                text: format!(
+                    "noctis が {tool} を拒否しました（ブラウザの外の操作は許可していません）"
+                ),
+            })),
+            AgentEvent::TurnEnd { error: None } => {
+                self.finish_running_tools();
+                None
+            }
+            AgentEvent::TurnEnd { error: Some(error) } | AgentEvent::Error(error) => {
+                self.finish_running_tools();
+                Some(self.push(Item::Notice {
+                    level: NoticeLevel::Error,
+                    text: error.clone(),
+                }))
+            }
+        }
+    }
+
+    /// 返答が終わったのに動いたままのツールを、失敗にする（止めたときなど）
+    fn finish_running_tools(&mut self) {
+        for item in &mut self.items {
+            if let Item::Tool { status, .. } = item
+                && *status == ToolStatus::Running
+            {
+                *status = ToolStatus::Failed;
+            }
+        }
+    }
+
+    pub fn to_json(&self) -> Value {
+        Value::Array(self.items.iter().map(Item::to_json).collect())
+    }
+
+    pub fn from_json(value: &Value) -> Self {
+        Self {
+            items: value
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Item::from_json)
+                .collect(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_chunks_join_into_one_reply() {
+        let mut t = Transcript::default();
+        t.push(Item::User { text: "hi".into() });
+        assert_eq!(
+            t.apply(&AgentEvent::Text("Hel".into())),
+            Some(Change::Appended(1)),
+            "first chunk"
+        );
+        assert_eq!(
+            t.apply(&AgentEvent::Text("lo".into())),
+            Some(Change::Updated(1)),
+            "second chunk"
+        );
+        assert_eq!(
+            t.items()[1],
+            Item::Assistant {
+                text: "Hello".into()
+            },
+            "joined"
+        );
+    }
+
+    #[test]
+    fn tool_status_updates_in_place_and_splits_replies() {
+        let mut t = Transcript::default();
+        t.apply(&AgentEvent::Text("Let me look.".into()));
+        let running = AgentEvent::Tool {
+            id: "a".into(),
+            tool: "page_text".into(),
+            status: ToolStatus::Running,
+        };
+        assert_eq!(
+            t.apply(&running),
+            Some(Change::Appended(1)),
+            "tool appended"
+        );
+        let done = AgentEvent::Tool {
+            id: "a".into(),
+            tool: "page_text".into(),
+            status: ToolStatus::Done,
+        };
+        assert_eq!(t.apply(&done), Some(Change::Updated(1)), "tool updated");
+        assert_eq!(
+            t.apply(&AgentEvent::Text("Done.".into())),
+            Some(Change::Appended(2)),
+            "new reply after tool"
+        );
+    }
+
+    #[test]
+    fn errors_finish_running_tools() {
+        let mut t = Transcript::default();
+        t.apply(&AgentEvent::Tool {
+            id: "a".into(),
+            tool: "click".into(),
+            status: ToolStatus::Running,
+        });
+        t.apply(&AgentEvent::Error("stopped".into()));
+        assert!(
+            matches!(
+                t.items()[0],
+                Item::Tool {
+                    status: ToolStatus::Failed,
+                    ..
+                }
+            ),
+            "tool failed: {:?}",
+            t.items()
+        );
+        assert!(
+            matches!(
+                t.items()[1],
+                Item::Notice {
+                    level: NoticeLevel::Error,
+                    ..
+                }
+            ),
+            "notice"
+        );
+    }
+
+    #[test]
+    fn json_round_trip() {
+        let mut t = Transcript::default();
+        t.push(Item::User { text: "hi".into() });
+        t.apply(&AgentEvent::Text("yo".into()));
+        t.apply(&AgentEvent::Tool {
+            id: "a".into(),
+            tool: "list_tabs".into(),
+            status: ToolStatus::Done,
+        });
+        t.apply(&AgentEvent::Denied {
+            tool: "read_file".into(),
+        });
+        assert_eq!(Transcript::from_json(&t.to_json()), t, "round trip");
+        assert_eq!(t.first_user_text(), Some("hi"), "title");
+    }
+}

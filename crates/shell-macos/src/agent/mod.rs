@@ -21,23 +21,22 @@ use std::io::Read;
 use block2::RcBlock;
 use noctis_agent::adapter::{AgentEvent, AgentKind, uuid_v4};
 use noctis_agent::scope::{SessionScope, TabKey};
+use noctis_agent::transcript::{Change, Item, Transcript};
 use objc2_foundation::NSOperationQueue;
+use serde_json::{Value, json};
 
-/// セッションの ID（アプリの中で一意）
+/// セッションの ID（起動している間だけ一意。1 から）
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct SessionId(u64);
 
-/// ツールを呼んだ記録の 1 件
-#[derive(Debug, Clone)]
-#[expect(dead_code, reason = "チャットの画面で表示する（次の段階）")]
-pub(crate) struct LogEntry {
-    /// UNIX 時間の秒
-    pub(crate) time: i64,
-    pub(crate) tool: String,
-    /// 引数（JSON）
-    pub(crate) arguments: String,
-    /// 失敗したなら、その理由
-    pub(crate) error: Option<String>,
+impl SessionId {
+    pub(crate) fn raw(self) -> u64 {
+        self.0
+    }
+
+    pub(crate) fn from_raw(raw: u64) -> Self {
+        Self(raw)
+    }
 }
 
 /// 1 つの会話
@@ -48,6 +47,8 @@ pub(crate) struct Session {
     kind: AgentKind,
     scope: SessionScope,
     endpoint: Endpoint,
+    /// 作った時刻（UNIX 時間の秒）
+    created: i64,
     /// エージェント側の会話の ID（一度でも始まっていれば Some。次に起動するときは続きから）
     conversation: Option<String>,
     /// 動いているエージェント（止まっていれば None。次の発言で起動し直す）
@@ -56,7 +57,7 @@ pub(crate) struct Session {
     busy: bool,
     /// 最後に使ったタブ（tab を省いたときに使う）
     last_tab: Option<TabKey>,
-    log: Vec<LogEntry>,
+    transcript: Transcript,
 }
 
 impl Session {
@@ -66,10 +67,34 @@ impl Session {
     }
 }
 
+/// 画面に出すセッションの情報
+#[derive(Debug, Clone)]
+pub(crate) struct SessionSummary {
+    pub(crate) id: SessionId,
+    pub(crate) workspace: String,
+    pub(crate) kind: AgentKind,
+    /// 最初の発言（まだなければ空）
+    pub(crate) title: String,
+}
+
+/// 画面に伝える変化
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Update {
+    /// 履歴の項目が増えた・変わった
+    Changed(SessionId, Change),
+    /// 履歴をすべて描き直す（/clear）
+    Reset(SessionId),
+    /// 返答中かどうかが変わった
+    State(SessionId),
+    /// セッションの一覧（数・題名）が変わった
+    List,
+}
+
 thread_local! {
     /// 開いているセッション（メインスレッドだけで使う）
     static SESSIONS: RefCell<Vec<Session>> = const { RefCell::new(Vec::new()) };
     static LAST_SESSION_ID: Cell<u64> = const { Cell::new(0) };
+    static OBSERVER: RefCell<Option<Observer>> = const { RefCell::new(None) };
 }
 
 /// 中継に渡す接続先（ソケットのパスとトークン）
@@ -78,47 +103,191 @@ pub(crate) struct Endpoint {
     pub(crate) token: String,
 }
 
-/// エージェントからの知らせを受け取る関数（チャットの画面が登録する）
-type Observer = Box<dyn Fn(SessionId, &AgentEvent)>;
+/// 変化を受け取る関数（チャットの画面が登録する）
+type Observer = Box<dyn Fn(Update)>;
 
-thread_local! {
-    static OBSERVER: RefCell<Option<Observer>> = const { RefCell::new(None) };
+/// 変化を受け取る関数を登録する
+pub(crate) fn set_observer(observer: impl Fn(Update) + 'static) {
+    OBSERVER.with(|cell| *cell.borrow_mut() = Some(Box::new(observer)));
 }
 
-/// エージェントからの知らせを受け取る関数を登録する
-pub(crate) fn set_observer(observer: impl Fn(SessionId, &AgentEvent) + 'static) {
-    OBSERVER.with(|cell| *cell.borrow_mut() = Some(Box::new(observer)));
+fn notify(update: Update) {
+    OBSERVER.with(|cell| {
+        if let Some(observer) = cell.borrow().as_ref() {
+            observer(update);
+        }
+    });
 }
 
 /// `workspace` に固定したセッションを作る。ソケットを開けなければ None
 pub(crate) fn create_session(workspace: &str, kind: AgentKind) -> Option<SessionId> {
+    let key = uuid_v4(random_bytes()?);
+    let id = insert_session(SavedSession {
+        key,
+        workspace: workspace.to_owned(),
+        kind,
+        created: crate::library::now(),
+        conversation: None,
+        transcript: Transcript::default(),
+    })?;
+    save(id);
+    notify(Update::List);
+    Some(id)
+}
+
+/// 保存しておいたセッション
+struct SavedSession {
+    key: String,
+    workspace: String,
+    kind: AgentKind,
+    created: i64,
+    conversation: Option<String>,
+    transcript: Transcript,
+}
+
+fn insert_session(saved: SavedSession) -> Option<SessionId> {
     let socket = server::start()?;
     let id = SessionId(LAST_SESSION_ID.with(|last| {
         last.set(last.get() + 1);
         last.get()
     }));
     let token = random_token()?;
-    let key = uuid_v4(random_bytes()?);
     server::allow(&token, id);
     SESSIONS.with(|sessions| {
         sessions.borrow_mut().push(Session {
             id,
-            key,
-            kind,
-            scope: SessionScope::new(workspace),
+            key: saved.key,
+            kind: saved.kind,
+            scope: SessionScope::new(saved.workspace),
             endpoint: Endpoint { socket, token },
-            conversation: None,
+            created: saved.created,
+            conversation: saved.conversation,
             agent: None,
             busy: false,
             last_tab: None,
-            log: Vec::new(),
+            transcript: saved.transcript,
         });
     });
     Some(id)
 }
 
+/// 前回のセッションを読み込む（起動したとき）。消えたワークスペースのものは消す
+pub(crate) fn load_sessions() {
+    if crate::profile::is_temporary() {
+        return;
+    }
+    let Some(root) = process::sessions_root() else {
+        return;
+    };
+    let Ok(entries) = std::fs::read_dir(&root) else {
+        return;
+    };
+    let mut saved: Vec<SavedSession> = entries
+        .flatten()
+        .filter_map(|entry| read_saved(&entry.path()))
+        .collect();
+    saved.sort_by_key(|s| s.created);
+    let workspaces: Vec<String> = crate::workspace::all().into_iter().map(|w| w.id).collect();
+    for session in saved {
+        if workspaces.contains(&session.workspace) {
+            insert_session(session);
+        } else {
+            process::remove_data(&session.key, session.kind, session.conversation.as_deref());
+        }
+    }
+}
+
+fn read_saved(dir: &std::path::Path) -> Option<SavedSession> {
+    let meta: Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("session.json")).ok()?).ok()?;
+    let chat: Value = std::fs::read_to_string(dir.join("chat.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or(Value::Null);
+    let key = meta["key"].as_str()?.to_owned();
+    // フォルダの名前と中身が違うものは読まない
+    if dir.file_name()?.to_str()? != key {
+        return None;
+    }
+    Some(SavedSession {
+        key,
+        workspace: meta["workspace"].as_str()?.to_owned(),
+        kind: AgentKind::from_key(meta["kind"].as_str()?)?,
+        created: meta["created"].as_i64().unwrap_or_default(),
+        conversation: meta["conversation"].as_str().map(str::to_owned),
+        transcript: Transcript::from_json(&chat),
+    })
+}
+
+/// セッションを保存する（一時プロファイルでは保存しない）
+fn save(id: SessionId) {
+    if crate::profile::is_temporary() {
+        return;
+    }
+    with_session(id, |session| {
+        let meta = json!({
+            "key": session.key,
+            "workspace": session.workspace(),
+            "kind": session.kind.key(),
+            "created": session.created,
+            "conversation": session.conversation,
+        });
+        process::write_session_files(
+            &session.key,
+            &meta.to_string(),
+            &session.transcript.to_json().to_string(),
+        );
+    });
+}
+
+/// すべてのセッション（作った順）
+pub(crate) fn sessions() -> Vec<SessionSummary> {
+    SESSIONS.with(|sessions| {
+        sessions
+            .borrow()
+            .iter()
+            .map(|s| SessionSummary {
+                id: s.id,
+                workspace: s.workspace().to_owned(),
+                kind: s.kind,
+                title: s
+                    .transcript
+                    .first_user_text()
+                    .unwrap_or_default()
+                    .to_owned(),
+            })
+            .collect()
+    })
+}
+
+/// セッションの履歴（JSON の配列）
+pub(crate) fn transcript_json(id: SessionId) -> Value {
+    with_session(id, |s| s.transcript.to_json()).unwrap_or(Value::Null)
+}
+
+/// 履歴の 1 項目（JSON）
+pub(crate) fn item_json(id: SessionId, index: usize) -> Value {
+    with_session(id, |s| s.transcript.items().get(index).map(Item::to_json))
+        .flatten()
+        .unwrap_or(Value::Null)
+}
+
+/// 返答の途中か
+pub(crate) fn is_busy(id: SessionId) -> bool {
+    with_session(id, |s| s.busy).unwrap_or(false)
+}
+
 /// ユーザーの発言を送る。エージェントが止まっていれば起動する（会話があれば続きから）
 pub(crate) fn send_prompt(id: SessionId, text: &str) {
+    let first = with_session(id, |s| s.transcript.is_empty()).unwrap_or(false);
+    let change = with_session(id, |s| {
+        s.transcript.push(Item::User {
+            text: text.to_owned(),
+        })
+    });
+    if let Some(change) = change {
+        notify(Update::Changed(id, change));
+    }
     let error = with_session(id, |session| {
         if session.agent.is_none() {
             let (conversation, resume) = match &session.conversation {
@@ -144,13 +313,17 @@ pub(crate) fn send_prompt(id: SessionId, text: &str) {
         None
     })
     .flatten();
+    notify(Update::State(id));
+    if first {
+        notify(Update::List);
+    }
+    save(id);
     if let Some(error) = error {
         agent_event(id, &AgentEvent::Error(error));
     }
 }
 
 /// 返答を止める
-#[expect(dead_code, reason = "チャットの画面の停止ボタンで使う（次の段階）")]
 pub(crate) fn cancel(id: SessionId) {
     with_session(id, |session| {
         if let Some(running) = &mut session.agent {
@@ -159,23 +332,84 @@ pub(crate) fn cancel(id: SessionId) {
     });
 }
 
-/// エージェントからの知らせ（メインスレッド）。セッションの状態を進めてから画面に渡す
+/// エージェントからの知らせ（メインスレッド）。セッションの状態と履歴を進めてから画面に伝える
 fn agent_event(id: SessionId, event: &AgentEvent) {
-    with_session(id, |session| match event {
-        AgentEvent::Ready { conversation } => session.conversation = Some(conversation.clone()),
-        AgentEvent::TurnEnd { .. } | AgentEvent::Error(_) => session.busy = false,
-        _ => {}
-    });
-    OBSERVER.with(|cell| {
-        if let Some(observer) = cell.borrow().as_ref() {
-            observer(id, event);
+    let result = with_session(id, |session| {
+        let mut state_changed = false;
+        match event {
+            AgentEvent::Ready { conversation } => session.conversation = Some(conversation.clone()),
+            AgentEvent::TurnEnd { .. } | AgentEvent::Error(_) => {
+                state_changed = session.busy;
+                session.busy = false;
+            }
+            _ => {}
         }
+        (session.transcript.apply(event), state_changed)
+    });
+    let Some((change, state_changed)) = result else {
+        return;
+    };
+    if let Some(change) = change {
+        notify(Update::Changed(id, change));
+    }
+    if state_changed {
+        notify(Update::State(id));
+    }
+    if matches!(
+        event,
+        AgentEvent::Ready { .. } | AgentEvent::TurnEnd { .. } | AgentEvent::Error(_)
+    ) {
+        save(id);
+    }
+}
+
+/// ツールを呼んだ記録をセッションのフォルダに足す（`tools.jsonl`）
+fn record_tool_call(id: SessionId, tool: &str, arguments: &Value, error: Option<&String>) {
+    with_session(id, |session| {
+        let line = json!({
+            "time": crate::library::now(),
+            "tool": tool,
+            "arguments": arguments,
+            "error": error,
+        });
+        process::append_tool_log(&session.key, &line.to_string());
     });
 }
 
+/// 会話を消して最初からにする（/clear）。セッション（ワークスペースとエージェント）は残す
+pub(crate) fn clear_session(id: SessionId) {
+    let old = with_session(id, |session| {
+        if let Some(running) = &mut session.agent {
+            running.kill();
+        }
+        session.agent = None;
+        session.busy = false;
+        session.transcript = Transcript::default();
+        (
+            session.key.clone(),
+            session.kind,
+            session.conversation.take(),
+        )
+    });
+    let Some((key, kind, conversation)) = old else {
+        return;
+    };
+    process::remove_data(&key, kind, conversation.as_deref());
+    save(id);
+    notify(Update::Reset(id));
+    notify(Update::State(id));
+    notify(Update::List);
+}
+
+/// セッションを削除する（会話の記録も消す）
+pub(crate) fn delete_session(id: SessionId) {
+    close_session(id, true);
+    notify(Update::List);
+}
+
 /// セッションを閉じる（エージェントを止め、トークンを無効にし、中継との接続を切る）。
-/// `forget` なら会話の記録も消す（/clear やワークスペースの削除）
-pub(crate) fn close_session(id: SessionId, forget: bool) {
+/// `forget` なら会話の記録も消す
+fn close_session(id: SessionId, forget: bool) {
     let removed = SESSIONS.with(|sessions| {
         let mut sessions = sessions.borrow_mut();
         let index = sessions.iter().position(|s| s.id == id)?;
@@ -191,7 +425,7 @@ pub(crate) fn close_session(id: SessionId, forget: bool) {
     }
 }
 
-/// ワークスペースを消したとき、そのワークスペースのセッションをすべて閉じる
+/// ワークスペースを消したとき、そのワークスペースのセッションをすべて消す
 pub(crate) fn workspace_removed(workspace: &str) {
     let ids: Vec<SessionId> = SESSIONS.with(|sessions| {
         sessions
@@ -204,6 +438,7 @@ pub(crate) fn workspace_removed(workspace: &str) {
     for id in ids {
         close_session(id, true);
     }
+    notify(Update::List);
 }
 
 /// 終了するとき、エージェントを止めてソケットのファイルを消す
@@ -214,12 +449,6 @@ pub(crate) fn shutdown() {
         close_session(id, false);
     }
     server::remove_socket();
-}
-
-/// セッションのツールの記録
-#[expect(dead_code, reason = "チャットの画面で表示する（次の段階）")]
-pub(crate) fn session_log(id: SessionId) -> Vec<LogEntry> {
-    with_session(id, |session| session.log.clone()).unwrap_or_default()
 }
 
 /// 開いているセッションで `f` を実行する（閉じていれば None）
@@ -265,8 +494,8 @@ fn on_main(work: impl FnOnce() + Send + 'static) {
 /// 動作確認用（チャットの画面ができるまでの間）。
 ///
 /// - `NOCTIS_AGENT_DEBUG=<ワークスペース>,…`: セッションを作り、中継の接続先を標準エラーに出す
-/// - `NOCTIS_AGENT_DEBUG_PROMPT=<claude|agy>:<ワークスペース>:<発言>`: エージェントを起動して発言を送り、
-///   届いた知らせを標準エラーに出す
+/// - `NOCTIS_AGENT_DEBUG_PROMPT=<claude|agy>:<ワークスペース>:<発言>`: エージェントを起動して発言を送る
+/// - `NOCTIS_AGENT_DEBUG_SHOW_CHAT`: 起動したら手前のウィンドウでチャットを開く
 pub(crate) fn start_debug_session() {
     if let Ok(workspaces) = std::env::var("NOCTIS_AGENT_DEBUG") {
         for workspace in workspaces
@@ -294,7 +523,6 @@ pub(crate) fn start_debug_session() {
         let Some(kind) = AgentKind::from_key(kind) else {
             return;
         };
-        set_observer(|id, event| eprintln!("noctis: agent {id:?} {event:?}"));
         if let Some(id) = create_session(workspace, kind) {
             send_prompt(id, text);
         }

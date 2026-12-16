@@ -6,6 +6,7 @@
 
 mod address_bar;
 mod bookmarks;
+mod chat_column;
 mod context_menu;
 mod favicon;
 mod find;
@@ -201,6 +202,12 @@ pub(crate) struct Ivars {
     sidebar_width: Cell<f64>,
     /// サイドバーの右端の、幅を変えるためにつかむ部分
     sidebar_divider: OnceCell<Retained<NSView>>,
+    /// 右側のチャットのカラム（初めて開くときに作る）
+    chat_panel: OnceCell<Retained<crate::chat::ChatPanel>>,
+    /// チャットのカラムの左端の、幅を変えるためにつかむ部分
+    chat_divider: OnceCell<Retained<NSView>>,
+    chat_visible: Cell<bool>,
+    chat_width: Cell<f64>,
     settings_window: OnceCell<Retained<NSWindow>>,
     /// 「…」メニューのズームの倍率表示
     zoom_label: OnceCell<Retained<NSTextField>>,
@@ -1116,6 +1123,12 @@ define_class!(
             self.animate_sidebar();
         }
 
+        /// 「表示」>「AI チャット」。右側のカラムを開閉する
+        #[unsafe(method(toggleChat:))]
+        fn toggle_chat_action(&self, _sender: Option<&AnyObject>) {
+            self.toggle_chat();
+        }
+
         /// ⌘1〜⌘9（tag が 1〜9。9 は最後のタブ）
         #[unsafe(method(selectTabByNumber:))]
         fn select_tab_by_number(&self, sender: &NSMenuItem) {
@@ -1215,10 +1228,17 @@ define_class!(
             // define_class! の中では、bool を返す途中の return が使えないので式で書く
             let action = item.action();
             // プライベートウィンドウにはワークスペースがない
-            let is_workspace = [sel!(newWorkspace:), sel!(editWorkspace:), sel!(deleteWorkspace:)]
+            let is_workspace = [sel!(newWorkspace:), sel!(editWorkspace:), sel!(deleteWorkspace:), sel!(toggleChat:)]
                 .iter()
                 .any(|a| action == Some(*a));
             let is_translate = action == Some(sel!(translatePage:));
+            if action == Some(sel!(toggleChat:)) {
+                item.setState(if self.chat_visible() {
+                    objc2_app_kit::NSControlStateValueOn
+                } else {
+                    objc2_app_kit::NSControlStateValueOff
+                });
+            }
             if action == Some(sel!(toggleCompactSidebar:)) {
                 item.setState(if self.ivars().sidebar_compact.get() {
                     objc2_app_kit::NSControlStateValueOn
@@ -1543,6 +1563,7 @@ impl WindowController {
         ivars
             .sidebar_hidden
             .set(defaults.boolForKey(&NSString::from_str(DEFAULTS_SIDEBAR_HIDDEN)));
+        self.load_chat_width();
         let terminal_height = defaults.doubleForKey(&NSString::from_str(DEFAULTS_TERMINAL_HEIGHT));
         ivars.terminal_height.set(if terminal_height > 0.0 {
             terminal_height

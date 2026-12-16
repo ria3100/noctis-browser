@@ -9,6 +9,7 @@
 
 mod agent;
 mod app;
+mod chat;
 mod cocoa;
 mod downloads;
 mod find_bar;

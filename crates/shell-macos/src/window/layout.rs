@@ -67,6 +67,9 @@ impl WindowController {
             ivars.sidebar_width.get()
         };
         let sidebar_width = if hidden { 0.0 } else { full_width };
+        // 右側のチャットのカラム（閉じていれば 0）
+        let chat_width = self.chat_column_width();
+        self.layout_chat(bounds.size.width, bounds.size.height - top);
         if let Some(sidebar) = ivars.sidebar.get() {
             // 隠すときは左へずらしてウィンドウの外に出す（アニメーションで滑らせるため）
             sidebar.setFrame(NSRect::new(
@@ -97,7 +100,10 @@ impl WindowController {
         if let Some(panel) = ivars.terminal_panel.get() {
             panel.setFrame(NSRect::new(
                 NSPoint::new(sidebar_width, 0.0),
-                NSSize::new(bounds.size.width - sidebar_width, terminal_height),
+                NSSize::new(
+                    bounds.size.width - sidebar_width - chat_width,
+                    terminal_height,
+                ),
             ));
         }
         if let Some(view) = ivars.terminal_view.get() {
@@ -105,7 +111,7 @@ impl WindowController {
             view.setFrame(NSRect::new(
                 NSPoint::new(0.0, terminal_height - full_terminal_height),
                 NSSize::new(
-                    bounds.size.width - sidebar_width,
+                    bounds.size.width - sidebar_width - chat_width,
                     full_terminal_height - 1.0,
                 ),
             ));
@@ -114,7 +120,7 @@ impl WindowController {
             container.setFrame(NSRect::new(
                 NSPoint::new(sidebar_width, terminal_height),
                 NSSize::new(
-                    bounds.size.width - sidebar_width,
+                    bounds.size.width - sidebar_width - chat_width,
                     bounds.size.height - terminal_height,
                 ),
             ));
@@ -126,7 +132,7 @@ impl WindowController {
             // ページの右上（ツールバーの下）に浮かべる
             find_bar.view.setFrame(NSRect::new(
                 NSPoint::new(
-                    bounds.size.width - find_bar::WIDTH - find_bar::MARGIN,
+                    bounds.size.width - chat_width - find_bar::WIDTH - find_bar::MARGIN,
                     bounds.size.height - top - find_bar::HEIGHT - find_bar::MARGIN,
                 ),
                 NSSize::new(find_bar::WIDTH, find_bar::HEIGHT),
