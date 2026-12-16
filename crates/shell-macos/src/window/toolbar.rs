@@ -18,7 +18,7 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSArray, NSCopying, NSPoint, NSRect, NSSet, NSSize, NSString};
 
-use crate::ui::{OverflowView, symbol_image};
+use crate::ui::symbol_image;
 use crate::window::WindowController;
 use crate::window::toolbar_button::{ButtonToolbarItem, TOOLBAR_BUTTON_HEIGHT, ToolbarButton};
 
@@ -120,25 +120,10 @@ impl WindowController {
         if identifier.to_string() == ITEM_ADDRESS {
             let item =
                 NSToolbarItem::initWithItemIdentifier(NSToolbarItem::alloc(self.mtm()), identifier);
-            let address_box = self.ivars().address_box.get()?;
             // ツールバーは項目の高さを約 23pt に抑えるので、入れ物に入れて上下にはみ出させる
             // （入れ物はツールバーが決めた高さになり、アドレスバーはその中央に置く）
-            let container = OverflowView::new(self.mtm());
-            container.addSubview(address_box);
-            for constraint in [
-                address_box
-                    .leadingAnchor()
-                    .constraintEqualToAnchor(&container.leadingAnchor()),
-                address_box
-                    .trailingAnchor()
-                    .constraintEqualToAnchor(&container.trailingAnchor()),
-                address_box
-                    .centerYAnchor()
-                    .constraintEqualToAnchor(&container.centerYAnchor()),
-            ] {
-                constraint.setActive(true);
-            }
-            item.setView(Some(&container));
+            let holder = self.ivars().address_holder.get()?;
+            item.setView(Some(&holder.view));
             item.setLabel(&NSString::from_str("アドレス"));
             item.setVisibilityPriority(NSToolbarItemVisibilityPriorityHigh);
             return Some(item);

@@ -59,9 +59,6 @@ const TAB_ROW_CORNER_RADIUS: f64 = 8.0;
 /// タブの行の左端からファビコンまでの余白
 const TAB_ICON_LEADING: f64 = 10.0;
 
-/// 分割表示の右のタブの行の字下げ
-const SPLIT_INDENT: f64 = 14.0;
-
 /// 分割表示の 2 つのタブの行の後ろに敷く背景の濃さ（文字色に対する不透明度）と、行からはみ出す幅
 const SPLIT_GROUP_FILL_ALPHA: f64 = 0.05;
 const SPLIT_GROUP_OUTSET: f64 = 2.0;
@@ -499,6 +496,8 @@ impl WindowController {
         drop(rows);
         drop(tabs);
         self.layout_split_group(tab_list);
+        // 分割表示のもう一方のタブの URL を、アドレスバーの右（左）のカプセルに出す
+        self.refresh_split_address();
     }
 
     /// 分割表示の 2 つのタブの行の後ろに、共通の背景を敷く（組がなければ隠す）
@@ -662,8 +661,8 @@ impl WindowController {
     }
 }
 
-/// タブの行のファビコンの左の余白。フォルダに入れたタブは字下げし、分割表示の右のタブは
-/// 左のタブ（の置き場所）に合わせたうえで、さらに字下げする（細い表示では字下げしない）
+/// タブの行のファビコンの左の余白。フォルダに入れたタブは字下げする。分割表示の右のタブは、
+/// 左のタブ（の置き場所）に合わせる（細い表示では字下げしない）
 fn row_indent(
     tabs: &[super::Tab],
     tab: &super::Tab,
@@ -683,5 +682,5 @@ fn row_indent(
     } else {
         0.0
     };
-    TAB_ICON_LEADING + folder + if split_right { SPLIT_INDENT } else { 0.0 }
+    TAB_ICON_LEADING + folder
 }

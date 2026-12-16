@@ -22,6 +22,7 @@ mod settings;
 mod sidebar;
 mod spaces;
 mod split;
+mod split_address;
 mod tab_drag;
 pub(crate) mod tab_groups;
 pub(crate) mod tab_sleep;
@@ -211,6 +212,8 @@ pub(crate) struct Ivars {
     address_bar: OnceCell<Retained<NSTextField>>,
     /// アドレスバーの背景（ツールバーにはこれを置く）
     address_box: OnceCell<Retained<NSGlassEffectView>>,
+    /// アドレスバーの入れ物（ツールバーの項目の中身。分割表示のときは左右に分ける）
+    address_holder: OnceCell<split_address::AddressHolder>,
     /// アドレスバーの右端の星（ブックマークに追加 / 削除）
     bookmark_button: OnceCell<Retained<NSButton>>,
     /// アドレスバーの左端の鍵と、文字欄の左端の制約（鍵なし / 鍵あり）

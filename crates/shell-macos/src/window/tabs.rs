@@ -652,6 +652,7 @@ impl WindowController {
         }
         self.refresh_bookmark_button();
         self.refresh_security_button();
+        self.refresh_split_address();
     }
 
     pub(crate) fn show_error_page(&self, web_view: &WKWebView, error: &NSError) {

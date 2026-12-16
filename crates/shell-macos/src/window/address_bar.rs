@@ -102,10 +102,10 @@ pub(crate) const ADDRESS_BAR_MAX_WIDTH: f64 = 640.0;
 pub(crate) const ADDRESS_BAR_HEIGHT: f64 = 32.0;
 
 /// 角の丸み（高さの半分のカプセル形。macOS 26 のツールバーのボタンとそろえる）
-const ADDRESS_BAR_CORNER_RADIUS: f64 = ADDRESS_BAR_HEIGHT / 2.0;
+pub(crate) const ADDRESS_BAR_CORNER_RADIUS: f64 = ADDRESS_BAR_HEIGHT / 2.0;
 
 /// アドレスバーの文字の大きさ（Safari のアドレスバーと同じ）
-const ADDRESS_BAR_FONT_SIZE: f64 = 13.0;
+pub(crate) const ADDRESS_BAR_FONT_SIZE: f64 = 13.0;
 
 /// アドレスバー背景の濃さ（文字色に対する不透明度）
 pub(crate) const ADDRESS_BAR_FILL_ALPHA: f64 = 0.1;
@@ -267,17 +267,9 @@ impl WindowController {
             .heightAnchor()
             .constraintEqualToConstant(ADDRESS_BAR_HEIGHT)
             .setActive(true);
-        let width = address_box.widthAnchor();
-        width
-            .constraintGreaterThanOrEqualToConstant(ADDRESS_BAR_MIN_WIDTH)
-            .setActive(true);
-        width
-            .constraintLessThanOrEqualToConstant(ADDRESS_BAR_MAX_WIDTH)
-            .setActive(true);
-        // Glass のビューは自分の大きさを持たないので、余裕があれば最大の幅まで広げる
-        let preferred = width.constraintEqualToConstant(ADDRESS_BAR_MAX_WIDTH);
-        preferred.setPriority(250.0);
-        preferred.setActive(true);
+        // 幅の決まりは入れ物に付ける（分割表示のときは、入れ物の中を左右に分ける）
+        let holder = self.make_address_holder(&address_box);
+        let _ = ivars.address_holder.set(holder);
         let _ = ivars.address_box.set(address_box);
         let _ = ivars.bookmark_button.set(bookmark_button);
         let _ = ivars.translate_button.set(translate_button);
