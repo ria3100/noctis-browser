@@ -58,6 +58,7 @@ define_class!(
                     app.ivars().chat_width.get(),
                     &NSString::from_str(DEFAULTS_CHAT_WIDTH),
                 );
+                crate::app::save_all_sessions();
             }
         }
     }

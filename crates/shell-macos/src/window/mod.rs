@@ -1560,6 +1560,15 @@ impl WindowController {
         if let Some(hidden) = saved.as_ref().and_then(|s| s.sidebar_hidden) {
             ivars.sidebar_hidden.set(hidden);
         }
+        // チャットのカラムの幅と、ターミナルの高さも閉じたときのとおりにする
+        if let Some(width) = saved.as_ref().and_then(|s| s.chat_width) {
+            ivars
+                .chat_width
+                .set(width.clamp(crate::chat::CHAT_MIN_WIDTH, crate::chat::CHAT_MAX_WIDTH));
+        }
+        if let Some(height) = saved.as_ref().and_then(|s| s.terminal_height) {
+            ivars.terminal_height.set(height);
+        }
         let window = self.make_browser_window();
         // プライベートウィンドウは、ダーク表示と紫がかったアドレスバーで見分けられるようにする
         if self.is_private() {
@@ -1799,6 +1808,8 @@ impl WindowController {
             chat: ivars.chat_visible.get(),
             terminal: ivars.terminal_visible.get(),
             sidebar_hidden: Some(ivars.sidebar_hidden.get()),
+            chat_width: Some(ivars.chat_width.get()),
+            terminal_height: Some(ivars.terminal_height.get()),
         })
     }
 

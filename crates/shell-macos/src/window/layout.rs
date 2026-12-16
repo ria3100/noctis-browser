@@ -276,6 +276,7 @@ impl WindowController {
         if let Some(height) = self.resize_terminal(bottom_to_top) {
             NSUserDefaults::standardUserDefaults()
                 .setDouble_forKey(height, &NSString::from_str(DEFAULTS_TERMINAL_HEIGHT));
+            crate::app::save_all_sessions();
         }
     }
 

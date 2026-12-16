@@ -44,6 +44,9 @@ pub struct SavedWindow {
     pub terminal: bool,
     /// サイドバーを隠していたか（保存していなければ None。そのときは NSUserDefaults の値を使う）
     pub sidebar_hidden: Option<bool>,
+    /// チャットのカラムの幅と、下部ターミナルの高さ（保存していなければ None。NSUserDefaults の値を使う）
+    pub chat_width: Option<f64>,
+    pub terminal_height: Option<f64>,
 }
 
 /// 保存先（保存しないときは None）
@@ -116,6 +119,12 @@ pub fn save(windows: &[SavedWindow]) {
                 "terminal",
                 object(NSNumber::numberWithBool(window.terminal)),
             ));
+            if let Some(width) = window.chat_width {
+                entries.push(("chatWidth", object(NSNumber::new_f64(width))));
+            }
+            if let Some(height) = window.terminal_height {
+                entries.push(("terminalHeight", object(NSNumber::new_f64(height))));
+            }
             if let Some(hidden) = window.sidebar_hidden {
                 entries.push(("sidebarHidden", object(NSNumber::numberWithBool(hidden))));
             }
@@ -217,6 +226,14 @@ pub fn load() -> Vec<SavedWindow> {
             };
             let chat = flag("chat");
             let terminal = flag("terminal");
+            let number = |key| {
+                get(&window, key)
+                    .and_then(|v| v.downcast::<NSNumber>().ok())
+                    .map(|v| v.doubleValue())
+                    .filter(|v| *v > 0.0)
+            };
+            let chat_width = number("chatWidth");
+            let terminal_height = number("terminalHeight");
             let sidebar_hidden = get(&window, "sidebarHidden")
                 .and_then(|v| v.downcast::<NSNumber>().ok())
                 .map(|v| v.boolValue());
@@ -228,6 +245,8 @@ pub fn load() -> Vec<SavedWindow> {
                 chat,
                 terminal,
                 sidebar_hidden,
+                chat_width,
+                terminal_height,
             })
         })
         .collect()
