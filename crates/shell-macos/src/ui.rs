@@ -113,19 +113,25 @@ const CHROME_BACKDROP_TINT_ALPHA: f64 = 0.25;
 
 /// 同じく、非アクティブのときの濃さ。OS の非アクティブの灰色は Zen より明るいので、
 /// 濃く重ねて Zen と同じくらいの明るさにする
-const CHROME_BACKDROP_INACTIVE_TINT_ALPHA: f64 = 0.85;
+pub(crate) const CHROME_BACKDROP_INACTIVE_TINT_ALPHA: f64 = 0.85;
 
-/// 背面に重ねる色（濃さはアクティブかどうかで変える）
-fn chrome_backdrop_tint(active: bool) -> Retained<NSColor> {
-    NSColor::windowBackgroundColor().colorWithAlphaComponent(if active {
-        CHROME_BACKDROP_TINT_ALPHA
-    } else {
-        CHROME_BACKDROP_INACTIVE_TINT_ALPHA
-    })
+/// 背面に重ねる色
+fn chrome_backdrop_tint(alpha: f64) -> Retained<NSColor> {
+    NSColor::windowBackgroundColor().colorWithAlphaComponent(alpha)
 }
 
 /// chrome_backdrop で作ったビューの、重ねる色の濃さを切り替える
 pub(crate) fn set_chrome_backdrop_active(backdrop: &NSVisualEffectView, active: bool) {
+    let alpha = if active {
+        CHROME_BACKDROP_TINT_ALPHA
+    } else {
+        CHROME_BACKDROP_INACTIVE_TINT_ALPHA
+    };
+    set_chrome_backdrop_tint(backdrop, alpha);
+}
+
+/// chrome_backdrop で作ったビューに重ねる色の濃さを、`alpha` にする
+pub(crate) fn set_chrome_backdrop_tint(backdrop: &NSVisualEffectView, alpha: f64) {
     // 重ねる色の箱は、chrome_backdrop で最初に入れた子ビュー
     let subviews = backdrop.subviews();
     if let Some(tint) = subviews
@@ -135,7 +141,7 @@ pub(crate) fn set_chrome_backdrop_active(backdrop: &NSVisualEffectView, active: 
         // colorWithAlphaComponent は、その時点の描画の外観で色を決めてしまう。
         // テーマを切り替えた直後でも新しいテーマの色になるよう、このビューの外観で決める
         let color = Cell::new(None);
-        let resolve = RcBlock::new(|| color.set(Some(chrome_backdrop_tint(active))));
+        let resolve = RcBlock::new(|| color.set(Some(chrome_backdrop_tint(alpha))));
         backdrop
             .effectiveAppearance()
             .performAsCurrentDrawingAppearance(&resolve);
@@ -160,7 +166,7 @@ pub(crate) fn chrome_backdrop(mtm: MainThreadMarker) -> Retained<NSVisualEffectV
     tint.setBoxType(NSBoxType::Custom);
     tint.setTitlePosition(NSTitlePosition::NoTitle);
     tint.setBorderWidth(0.0);
-    tint.setFillColor(&chrome_backdrop_tint(true));
+    tint.setFillColor(&chrome_backdrop_tint(CHROME_BACKDROP_TINT_ALPHA));
     tint.setFrame(backdrop.bounds());
     tint.setAutoresizingMask(
         NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable,

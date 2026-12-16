@@ -1431,6 +1431,9 @@ impl WindowController {
         {
             ui::set_chrome_backdrop_active(backdrop, active);
         }
+        if let Some(panel) = self.chat_panel() {
+            panel.set_active(active);
+        }
         // テーマを変えるとウィンドウは前面から外れるので、ここで浮かべた Glass の下地も合わせる
         if let Some(find_bar) = ivars.find_bar.get() {
             find_bar.glass.refresh_theme();
