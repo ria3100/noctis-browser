@@ -12,7 +12,7 @@ SDK や objc2 を上げたら確かめ直す。
 |---|---|---|
 | 記号だけ、枠なし | `NSButton::buttonWithImage_target_action` + `setBordered(false)` | `ui::symbol_button`、`ui::secondary_symbol_button`（控えめな色） |
 | 文字のボタン | `NSButton::buttonWithTitle_target_action` | `cocoa::button` |
-| ラジオボタン | `NSButton::radioButtonWithTitle_target_action`（同じ親・同じ action が 1 組になる） | `cocoa::radio_button` |
+| ラジオボタン | `NSButton::radioButtonWithTitle_target_action`（同じ親・同じ action が 1 組になる） | （いまは使っていない。選ぶものはポップアップにする） |
 | Glass のボタン（macOS 26） | `NSButton::setBezelStyle(NSBezelStyle::Glass)` | なし |
 | ボタンの形（macOS 26） | `NSButton::setBorderShape(NSControlBorderShape::Capsule など)` | なし |
 | 既定のボタン（Enter で押される） | `setKeyEquivalent("\r")` | なし |

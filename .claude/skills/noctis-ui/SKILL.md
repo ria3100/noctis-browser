@@ -51,7 +51,7 @@ noctis の決まりを添えたもの。HIG の本文は写さず、根拠はリ
 |---|---|
 | ボタン・メニュー項目の target / action | `cocoa::TargetAction::set_target_action` |
 | メニュー項目 | `cocoa::menu_item`（メニューバーの項目は `menu.rs` の `item`） |
-| 文字のボタン、ラジオボタン | `cocoa::button`、`cocoa::radio_button` |
+| 文字のボタン | `cocoa::button` |
 | SF Symbols の画像、画像だけのボタン | `ui::symbol_image`、`ui::symbol_button`、`ui::secondary_symbol_button` |
 | ツールバーのアイコン（13pt）とボタン | `toolbar::toolbar_symbol`、`toolbar_button::ToolbarButton`（項目は `ButtonToolbarItem`） |
 | ページの上に浮かべる Glass（ダークテーマでは白いページの上でも黒いまま） | `ui::FloatingGlass`（`refresh_theme` を表示するたびに呼ぶ） |

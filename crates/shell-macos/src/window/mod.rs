@@ -20,6 +20,7 @@ mod peek;
 mod registry;
 mod responsive;
 mod settings;
+mod settings_window;
 mod sidebar;
 mod spaces;
 mod split;
@@ -294,6 +295,8 @@ pub(crate) struct Ivars {
     chat_visible: Cell<bool>,
     chat_width: Cell<f64>,
     settings_window: OnceCell<Retained<NSWindow>>,
+    /// 設定ウィンドウの部品（サイドバーの行と右側の中身）
+    settings_ui: OnceCell<settings_window::SettingsUi>,
     /// 「…」メニューのズームの倍率表示
     zoom_label: OnceCell<Retained<NSTextField>>,
     /// ファビコンを取得するセッション（完了処理はメインスレッドで動く）
@@ -1343,8 +1346,8 @@ define_class!(
 
         /// 設定の「テーマ」
         #[unsafe(method(themeChanged:))]
-        fn theme_changed(&self, sender: &NSButton) {
-            let Some(theme) = Theme::from_tag(sender.tag()) else {
+        fn theme_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
+            let Some(theme) = Theme::from_tag(sender.selectedTag()) else {
                 return;
             };
             theme.save();
@@ -1353,6 +1356,12 @@ define_class!(
             for controller in all_controllers() {
                 controller.refresh_chrome_backdrop();
             }
+        }
+
+        /// 設定ウィンドウのサイドバーで分類を選んだ
+        #[unsafe(method(settingsPaneSelected:))]
+        fn settings_pane_selected(&self, sender: &NSButton) {
+            self.select_settings_pane(sender.tag());
         }
 
         #[unsafe(method(showSettings:))]
@@ -1548,7 +1557,7 @@ define_class!(
 
         /// 設定の「使っていないタブをスリープ」
         #[unsafe(method(tabSleepChanged:))]
-        fn tab_sleep_changed(&self, sender: &NSButton) {
+        fn tab_sleep_changed(&self, sender: &objc2_app_kit::NSSwitch) {
             tab_sleep::set_enabled(sender.state() == objc2_app_kit::NSControlStateValueOn);
         }
 
@@ -1606,7 +1615,7 @@ define_class!(
 
         /// 設定の「広告とトラッカーをブロック」
         #[unsafe(method(contentBlockingChanged:))]
-        fn content_blocking_changed(&self, sender: &NSButton) {
+        fn content_blocking_changed(&self, sender: &objc2_app_kit::NSSwitch) {
             crate::content_blocker::set_enabled(sender.state() == objc2_app_kit::NSControlStateValueOn);
         }
 

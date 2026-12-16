@@ -102,24 +102,6 @@ pub(crate) fn button(
     }
 }
 
-/// ラジオボタン
-pub(crate) fn radio_button(
-    mtm: MainThreadMarker,
-    title: &str,
-    target: &AnyObject,
-    action: Sel,
-) -> Retained<NSButton> {
-    // SAFETY: TargetAction と同じ（target は弱参照、action は送る前に確かめる）
-    unsafe {
-        NSButton::radioButtonWithTitle_target_action(
-            &NSString::from_str(title),
-            Some(target),
-            Some(action),
-            mtm,
-        )
-    }
-}
-
 /// 閉じても解放させない（Retained が持つので、AppKit に解放されると二重に解放してしまう）
 pub(crate) fn keep_when_closed(window: &NSWindow) {
     // SAFETY: false にするのは常に安全（危ないのは true にして Retained と二重に解放すること）
