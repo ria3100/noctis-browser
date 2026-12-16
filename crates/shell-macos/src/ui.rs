@@ -5,6 +5,7 @@
 //! AppKit の部品を作る小さな処理。
 
 use crate::cocoa::keep_when_closed;
+use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};
@@ -16,6 +17,7 @@ use objc2_app_kit::{
     NSWindow, NSWindowStyleMask, NSWorkspace,
 };
 use objc2_foundation::{NSArray, NSObject, NSPoint, NSRect, NSSize, NSString};
+use std::cell::Cell;
 
 define_class!(
     /// 上端を原点にするビュー（スクロールビューの中身を上から詰めるため）。
@@ -130,7 +132,16 @@ pub(crate) fn set_chrome_backdrop_active(backdrop: &NSVisualEffectView, active: 
         .firstObject()
         .and_then(|view| view.downcast::<NSBox>().ok())
     {
-        tint.setFillColor(&chrome_backdrop_tint(active));
+        // colorWithAlphaComponent は、その時点の描画の外観で色を決めてしまう。
+        // テーマを切り替えた直後でも新しいテーマの色になるよう、このビューの外観で決める
+        let color = Cell::new(None);
+        let resolve = RcBlock::new(|| color.set(Some(chrome_backdrop_tint(active))));
+        backdrop
+            .effectiveAppearance()
+            .performAsCurrentDrawingAppearance(&resolve);
+        if let Some(color) = color.take() {
+            tint.setFillColor(&color);
+        }
     }
 }
 

@@ -16,7 +16,9 @@ use objc2_foundation::{NSNotification, NSObject, NSObjectProtocol};
 use url::Url;
 
 use crate::session;
-use crate::window::{WindowController, WindowKind, all_controllers, front_controller, register};
+use crate::window::{
+    Theme, WindowController, WindowKind, all_controllers, front_controller, register,
+};
 
 define_class!(
     /// アプリ全体の処理（起動・終了・タブの保存・「ブックマーク」メニュー）。
@@ -33,6 +35,8 @@ define_class!(
         #[unsafe(method(applicationDidFinishLaunching:))]
         fn did_finish_launching(&self, _notification: &NSNotification) {
             let mtm = self.mtm();
+            // 保存したテーマ（ライト / ダーク / システム）を、ウィンドウを開く前に当てる
+            Theme::load().apply(mtm);
             let url = location_argument().and_then(|arg| noctis_core::resolve_location(&arg));
             let saved = session::load();
             if saved.is_empty() {

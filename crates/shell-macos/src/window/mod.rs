@@ -21,6 +21,7 @@ mod toolbar_button;
 pub(crate) use registry::{
     all_controllers, controller_for_view, controller_for_window, front_controller, register,
 };
+pub(crate) use settings::Theme;
 pub(crate) use tabs::{Activation, AddressText};
 
 use crate::cocoa::{
@@ -991,6 +992,20 @@ define_class!(
             for controller in all_controllers() {
                 controller.ivars().sidebar_compact.set(compact);
                 controller.animate_sidebar();
+            }
+        }
+
+        /// 設定の「テーマ」
+        #[unsafe(method(themeChanged:))]
+        fn theme_changed(&self, sender: &NSButton) {
+            let Some(theme) = Theme::from_tag(sender.tag()) else {
+                return;
+            };
+            theme.save();
+            theme.apply(self.mtm());
+            // 浮かべた Glass の下地など、テーマで作り分けているものを合わせる
+            for controller in all_controllers() {
+                controller.refresh_chrome_backdrop();
             }
         }
 

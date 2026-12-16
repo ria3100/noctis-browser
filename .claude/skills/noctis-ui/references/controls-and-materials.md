@@ -67,6 +67,9 @@ SDK や objc2 を上げたら確かめ直す。
 | スクロール端のぼかし | `NSScrollEdgeEffectStyle`、`preferredScrollEdgeEffectStyle`。objc2-app-kit 0.3.2 には**ない** | 26.1 |
 | 従来の半透明の素材 | `NSVisualEffectView`（`setMaterial`、`setBlendingMode`、`setState`） | — |
 
+- `NSColor::colorWithAlphaComponent` などで作った色は、その時点の描画の外観で決まった固定の色になる
+  （テーマを切り替えても変わらない）。テーマに合わせたい色は、ビューの `effectiveAppearance()` の
+  `performAsCurrentDrawingAppearance` の中で作り、テーマが変わったら作り直す（`ui::set_chrome_backdrop_active`）。
 - Glass は後ろのページの明るさに合わせて明るく・暗くなる。白いページの上では、ダークテーマでも白い Glass になる。
   ダークテーマで黒いままにしたいときは `ui::FloatingGlass` を使う（後ろに暗い下地を敷き、黒を 40% 重ねる。
   `tintColor` だけでは中の文字が暗い色のままで、灰色にしかならない）。

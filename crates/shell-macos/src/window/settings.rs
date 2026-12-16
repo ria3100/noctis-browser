@@ -6,12 +6,13 @@
 
 use crate::cocoa::{button, radio_button};
 use objc2::rc::Retained;
-use objc2::{DefinedClass, MainThreadOnly, sel};
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, sel};
 use objc2_app_kit::{
+    NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication,
     NSControlStateValueOff, NSControlStateValueOn, NSTextAlignment, NSTextField, NSWindow,
     NSWindowStyleMask,
 };
-use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
+use objc2_foundation::{NSPoint, NSRect, NSSize, NSString, NSUserDefaults};
 
 use crate::window::WindowController;
 
@@ -21,16 +22,102 @@ pub(crate) const DEFAULTS_SIDEBAR_COMPACT: &str = "SidebarCompact";
 /// タブ（サイドバー）を隠しているか（NSUserDefaults のキー）
 pub(crate) const DEFAULTS_SIDEBAR_HIDDEN: &str = "SidebarHidden";
 
+/// 設定「テーマ」（NSUserDefaults のキー。値は Theme::key）
+const DEFAULTS_THEME: &str = "Theme";
+
 /// 設定ウィンドウの大きさ
 const SETTINGS_WIDTH: f64 = 420.0;
-const SETTINGS_HEIGHT: f64 = 190.0;
+const SETTINGS_HEIGHT: f64 = 230.0;
+
+/// テーマ（ライト / ダーク / システムに合わせる）。プライベートウィンドウは常にダーク
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Theme {
+    System,
+    Light,
+    Dark,
+}
+
+impl Theme {
+    const ALL: [Theme; 3] = [Theme::System, Theme::Light, Theme::Dark];
+
+    /// 保存するときの値
+    fn key(self) -> &'static str {
+        match self {
+            Theme::System => "system",
+            Theme::Light => "light",
+            Theme::Dark => "dark",
+        }
+    }
+
+    /// 設定ウィンドウのラジオボタンの文言
+    fn title(self) -> &'static str {
+        match self {
+            Theme::System => "システム",
+            Theme::Light => "ライト",
+            Theme::Dark => "ダーク",
+        }
+    }
+
+    /// ラジオボタンの tag
+    pub(crate) fn tag(self) -> isize {
+        match self {
+            Theme::System => 0,
+            Theme::Light => 1,
+            Theme::Dark => 2,
+        }
+    }
+
+    pub(crate) fn from_tag(tag: isize) -> Option<Theme> {
+        Theme::ALL.into_iter().find(|theme| theme.tag() == tag)
+    }
+
+    /// 保存したテーマ（保存していなければシステムに合わせる）
+    pub(crate) fn load() -> Theme {
+        let saved = NSUserDefaults::standardUserDefaults()
+            .stringForKey(&NSString::from_str(DEFAULTS_THEME))
+            .map(|value| value.to_string());
+        Theme::ALL
+            .into_iter()
+            .find(|theme| saved.as_deref() == Some(theme.key()))
+            .unwrap_or(Theme::System)
+    }
+
+    pub(crate) fn save(self) {
+        // SAFETY: NSString を値として保存するだけ
+        unsafe {
+            NSUserDefaults::standardUserDefaults().setObject_forKey(
+                Some(&NSString::from_str(self.key())),
+                &NSString::from_str(DEFAULTS_THEME),
+            );
+        }
+    }
+
+    /// アプリ全体の外観にする（ウィンドウごとに外観を決めているプライベートウィンドウは変わらない）
+    pub(crate) fn apply(self, mtm: MainThreadMarker) {
+        // SAFETY: AppKit が定義する定数を読むだけ
+        let (aqua, dark) = unsafe { (NSAppearanceNameAqua, NSAppearanceNameDarkAqua) };
+        let name = match self {
+            Theme::System => None,
+            Theme::Light => Some(aqua),
+            Theme::Dark => Some(dark),
+        };
+        let appearance = name.and_then(NSAppearance::appearanceNamed);
+        NSApplication::sharedApplication(mtm).setAppearance(appearance.as_deref());
+    }
+}
+
+/// 設定ウィンドウの「テーマ」のラジオボタンの左端
+const THEME_RADIO_X: f64 = 140.0;
+
+/// 設定ウィンドウの「テーマ」のラジオボタン 1 つ分の幅
+const THEME_RADIO_WIDTH: f64 = 86.0;
 
 /// 設定ウィンドウの「タブの表示」のラジオボタンの tag
 const TAB_STYLE_NORMAL_TAG: isize = 0;
 pub(crate) const TAB_STYLE_COMPACT_TAG: isize = 1;
 
 impl WindowController {
-    /// 設定ウィンドウ（タブの表示: 通常 / コンパクト）を作る。
+    /// 設定ウィンドウ（テーマ、タブの表示、閲覧データの消去）を作る。
     pub(crate) fn make_settings_window(&self) -> Retained<NSWindow> {
         let mtm = self.mtm();
         let window = crate::ui::make_panel_window(
@@ -40,6 +127,31 @@ impl WindowController {
             "設定",
         );
         let content = window.contentView().expect("window has a content view");
+
+        let theme_label = NSTextField::labelWithString(&NSString::from_str("テーマ:"), mtm);
+        theme_label.setFrame(NSRect::new(
+            NSPoint::new(20.0, 188.0),
+            NSSize::new(110.0, 20.0),
+        ));
+        theme_label.setAlignment(NSTextAlignment::Right);
+        content.addSubview(&theme_label);
+        let current = Theme::load();
+        let mut x = THEME_RADIO_X;
+        for theme in Theme::ALL {
+            let radio = radio_button(mtm, theme.title(), self, sel!(themeChanged:));
+            radio.setTag(theme.tag());
+            radio.setState(if theme == current {
+                NSControlStateValueOn
+            } else {
+                NSControlStateValueOff
+            });
+            radio.setFrame(NSRect::new(
+                NSPoint::new(x, 188.0),
+                NSSize::new(THEME_RADIO_WIDTH, 20.0),
+            ));
+            content.addSubview(&radio);
+            x += THEME_RADIO_WIDTH;
+        }
 
         let label = NSTextField::labelWithString(&NSString::from_str("タブの表示:"), mtm);
         label.setFrame(NSRect::new(
