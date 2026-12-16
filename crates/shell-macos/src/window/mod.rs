@@ -61,7 +61,7 @@ use url::Url;
 use crate::app::{open_browser_window, save_all_sessions};
 use crate::pdf::write_pdf;
 use crate::ui::{self, FlippedView, is_same_object};
-use crate::webkit::{blocked_port_of, show_blocked_port_page};
+use crate::webkit::{blocked_port_of, responds_to, show_blocked_port_page};
 use crate::webkit::{
     is_attachment, is_muted, link_new_tab_disposition, load, make_configuration,
     permission_decision, set_muted, shared_configuration, show_inspector,
@@ -78,8 +78,8 @@ use crate::window::toolbar::{
     ITEM_BACK, ITEM_FORWARD, ITEM_RELOAD, MORE_MENU_GAP, toolbar_identifiers,
 };
 use crate::{
-    downloads, find_bar, library, menu, notifications, prompts, security, session, site_data,
-    suggestions, terminal,
+    downloads, find_bar, library, link_status, menu, notifications, prompts, security, session,
+    site_data, suggestions, terminal,
 };
 
 pub(crate) const INITIAL_WIDTH: f64 = 1200.0;
@@ -198,6 +198,8 @@ pub(crate) struct Ivars {
     terminal_height: Cell<f64>,
     /// ページ内検索のバー
     find_bar: OnceCell<find_bar::FindBar>,
+    /// カーソルを乗せたリンクの URL（ページの左下）
+    link_status: OnceCell<link_status::LinkStatus>,
     /// 何件目の一致を選んでいるか（1 から）と、一致の数
     find_index: Cell<usize>,
     find_count: Cell<usize>,
@@ -707,6 +709,41 @@ define_class!(
                 notifications::set_permission(&key, allowed);
                 done.call((objc2::runtime::Bool::new(allowed),));
             });
+        }
+
+        /// カーソルの下のリンクが変わった（非公開のデリゲート）。リンクの URL をページの左下に出す
+        #[unsafe(method(_webView:mouseDidMoveOverElement:withFlags:userInfo:))]
+        fn mouse_did_move_over_element(
+            &self,
+            web_view: &WKWebView,
+            element: Option<&AnyObject>,
+            _flags: NSEventModifierFlags,
+            _user_info: Option<&AnyObject>,
+        ) {
+            // 裏のタブのリンクは出さない
+            if !self
+                .active_web_view()
+                .is_some_and(|active| is_same_object(&*active, web_view))
+            {
+                return;
+            }
+            let url = element
+                .filter(|element| responds_to(*element, sel!(absoluteLinkURL)))
+                .and_then(|element| {
+                    // SAFETY: 確かめた非公開の getter（_WKHitTestResult の absoluteLinkURL）。
+                    // NSURL か nil を返す。型は downcast で確かめる
+                    let value: Option<Retained<AnyObject>> =
+                        unsafe { msg_send![element, absoluteLinkURL] };
+                    value?.downcast::<NSURL>().ok()
+                })
+                .and_then(|url| url.absoluteString())
+                .map(|url| {
+                    // %E3%81%82 のような部分は読める文字に戻して出す
+                    url.stringByRemovingPercentEncoding()
+                        .unwrap_or(url)
+                        .to_string()
+                });
+            self.show_link_status(url.as_deref());
         }
 
         /// 右クリックメニューの「画像をダウンロード」「リンク先のファイルをダウンロード」（非公開のデリゲート）
@@ -1288,6 +1325,10 @@ impl WindowController {
         let find_bar = find_bar::make(mtm, self, ProtocolObject::from_ref(self));
         root.addSubview(&find_bar.view);
         let _ = ivars.find_bar.set(find_bar);
+
+        let link_status = link_status::LinkStatus::new(mtm);
+        root.addSubview(&link_status.view);
+        let _ = ivars.link_status.set(link_status);
 
         let _ = ivars.window.set(window.clone());
         // ツールバーの高さの変化（全画面など）を受けて、サイドバーとページの配置を更新する

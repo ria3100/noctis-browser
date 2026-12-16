@@ -108,6 +108,9 @@ impl WindowController {
                 ),
             ));
         }
+        if let Some(link_status) = ivars.link_status.get() {
+            link_status.layout(self.page_area());
+        }
         if let Some(find_bar) = ivars.find_bar.get() {
             // ページの右上（ツールバーの下）に浮かべる
             find_bar.view.setFrame(NSRect::new(
@@ -120,6 +123,22 @@ impl WindowController {
         }
         for tab in ivars.tabs.borrow().iter() {
             set_obscured_top_inset(&tab.web_view, top);
+        }
+    }
+
+    /// ページを並べる領域（サイドバーの右、ターミナルの上）
+    fn page_area(&self) -> NSRect {
+        self.ivars()
+            .container
+            .get()
+            .map_or(NSRect::ZERO, |container| container.frame())
+    }
+
+    /// カーソルを乗せたリンクの URL をページの左下に出す（None なら隠す）
+    pub(crate) fn show_link_status(&self, url: Option<&str>) {
+        if let Some(link_status) = self.ivars().link_status.get() {
+            link_status.set_url(url);
+            link_status.layout(self.page_area());
         }
     }
 

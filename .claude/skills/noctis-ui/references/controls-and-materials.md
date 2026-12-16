@@ -83,6 +83,7 @@ SDK や objc2 を上げたら確かめ直す。
 | `window/toolbar_button.rs` ツールバーのボタン | 枠なしの `NSButton` に、ホバーの角丸の背景を自前で描く（Glass の台は付けない） | — |
 | `window/address_bar.rs` アドレスバー | `NSGlassEffectView`（カプセル形、プライベートは紫の `tintColor`） | — |
 | `find_bar.rs` ページ内検索のバー | `NSGlassEffectView`（`Regular`、カプセル形）に移行済み | — |
+| `link_status.rs` リンクの URL（ページの左下） | `NSGlassEffectView`（`Regular`、カプセル形、高さ 26pt）。非公開のデリゲート `_webView:mouseDidMoveOverElement:withFlags:userInfo:` で受ける | — |
 | `suggestions.rs` アドレスバーの候補 | 子ウィンドウに `NSVisualEffectView`（`Menu`）、角の丸み 10pt | 同上 |
 
 ## 5. 色

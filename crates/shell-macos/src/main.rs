@@ -12,6 +12,7 @@ mod cocoa;
 mod downloads;
 mod find_bar;
 mod library;
+mod link_status;
 mod menu;
 mod notifications;
 mod pdf;

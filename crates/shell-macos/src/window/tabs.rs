@@ -275,6 +275,8 @@ impl WindowController {
             find_bar.view.setHidden(true);
         }
         self.hide_suggestions();
+        // リンクの URL は前のタブのものなので隠す
+        self.show_link_status(None);
         // 復元したまま読み込んでいないタブなら、ここで読み込む
         let pending = self
             .ivars()
