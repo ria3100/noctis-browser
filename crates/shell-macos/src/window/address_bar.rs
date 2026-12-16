@@ -9,7 +9,7 @@ use objc2::rc::Retained;
 use objc2::runtime::{ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadOnly, sel};
 use objc2_app_kit::{
-    NSBox, NSBoxType, NSColor, NSControl, NSFocusRingType, NSLineBreakMode, NSTextField,
+    NSBox, NSBoxType, NSColor, NSControl, NSFocusRingType, NSFont, NSLineBreakMode, NSTextField,
     NSTextView, NSTitlePosition,
 };
 use objc2_foundation::{NSSize, NSString};
@@ -28,6 +28,9 @@ pub(crate) const ADDRESS_BAR_HEIGHT: f64 = 28.0;
 
 /// 角の丸み（高さの半分のカプセル形。macOS 26 のツールバーのボタンとそろえる）
 const ADDRESS_BAR_CORNER_RADIUS: f64 = ADDRESS_BAR_HEIGHT / 2.0;
+
+/// アドレスバーの文字の大きさ（Zen と同じくらいの大きさ。標準の 13pt では小さく見える）
+const ADDRESS_BAR_FONT_SIZE: f64 = 17.0;
 
 /// アドレスバー背景の濃さ（文字色に対する不透明度）
 pub(crate) const ADDRESS_BAR_FILL_ALPHA: f64 = 0.1;
@@ -51,6 +54,7 @@ impl WindowController {
         address_bar.setDrawsBackground(false);
         address_bar.setFocusRingType(NSFocusRingType::None);
         address_bar.setUsesSingleLineMode(true);
+        address_bar.setFont(Some(&NSFont::systemFontOfSize(ADDRESS_BAR_FONT_SIZE)));
         address_bar.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
         address_bar
             .setPlaceholderString(Some(&NSString::from_str("検索または Web サイト名を入力")));
