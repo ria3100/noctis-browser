@@ -1182,6 +1182,7 @@ define_class!(
             self.ivars().sidebar_hidden.set(hidden);
             NSUserDefaults::standardUserDefaults()
                 .setBool_forKey(hidden, &NSString::from_str(DEFAULTS_SIDEBAR_HIDDEN));
+            save_all_sessions();
             self.animate_sidebar();
         }
 
@@ -1195,6 +1196,7 @@ define_class!(
                 ivars.sidebar_hidden.set(false);
                 NSUserDefaults::standardUserDefaults()
                     .setBool_forKey(false, &NSString::from_str(DEFAULTS_SIDEBAR_HIDDEN));
+                save_all_sessions();
             }
             self.save_sidebar_width();
             self.animate_sidebar();
@@ -1554,6 +1556,10 @@ impl WindowController {
         let mtm = self.mtm();
         let ivars = self.ivars();
         self.load_preferences();
+        // 保存したウィンドウは、閉じたときのサイドバーの開閉状態に戻す
+        if let Some(hidden) = saved.as_ref().and_then(|s| s.sidebar_hidden) {
+            ivars.sidebar_hidden.set(hidden);
+        }
         let window = self.make_browser_window();
         // プライベートウィンドウは、ダーク表示と紫がかったアドレスバーで見分けられるようにする
         if self.is_private() {
@@ -1792,6 +1798,7 @@ impl WindowController {
             frame,
             chat: ivars.chat_visible.get(),
             terminal: ivars.terminal_visible.get(),
+            sidebar_hidden: Some(ivars.sidebar_hidden.get()),
         })
     }
 

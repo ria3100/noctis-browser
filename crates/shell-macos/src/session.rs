@@ -42,6 +42,8 @@ pub struct SavedWindow {
     /// AI チャットのカラムと下部ターミナルを開いていたか
     pub chat: bool,
     pub terminal: bool,
+    /// サイドバーを隠していたか（保存していなければ None。そのときは NSUserDefaults の値を使う）
+    pub sidebar_hidden: Option<bool>,
 }
 
 /// 保存先（保存しないときは None）
@@ -114,6 +116,9 @@ pub fn save(windows: &[SavedWindow]) {
                 "terminal",
                 object(NSNumber::numberWithBool(window.terminal)),
             ));
+            if let Some(hidden) = window.sidebar_hidden {
+                entries.push(("sidebarHidden", object(NSNumber::numberWithBool(hidden))));
+            }
             if let Some(frame) = &window.frame {
                 entries.push(("frame", object(NSString::from_str(frame))));
             }
@@ -212,6 +217,9 @@ pub fn load() -> Vec<SavedWindow> {
             };
             let chat = flag("chat");
             let terminal = flag("terminal");
+            let sidebar_hidden = get(&window, "sidebarHidden")
+                .and_then(|v| v.downcast::<NSNumber>().ok())
+                .map(|v| v.boolValue());
             (!tabs.is_empty()).then(|| SavedWindow {
                 active: active.min(tabs.len() - 1),
                 tabs,
@@ -219,6 +227,7 @@ pub fn load() -> Vec<SavedWindow> {
                 frame,
                 chat,
                 terminal,
+                sidebar_hidden,
             })
         })
         .collect()
