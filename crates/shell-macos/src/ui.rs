@@ -70,12 +70,38 @@ pub(crate) fn secondary_symbol_button(
 }
 
 /// アニメーションの時間。「視差効果を減らす」が入っていたら 0（アニメーションせずにすぐ切り替える）
-/// ツールバーとサイドバーの背面のぼかしに重ねる、ウィンドウの背景色の濃さ。
-/// Zen と同じ色の背景の上で測り、アクティブのときの透け具合が近くなる値にした
+/// ツールバーとサイドバーの背面のぼかしに重ねる、ウィンドウの背景色の濃さ（アクティブのとき）。
+/// Zen と同じ色の背景の上で測り、透け具合が近くなる値にした
 const CHROME_BACKDROP_TINT_ALPHA: f64 = 0.25;
 
+/// 同じく、非アクティブのときの濃さ。OS の非アクティブの灰色は Zen より明るいので、
+/// 濃く重ねて Zen と同じくらいの明るさにする
+const CHROME_BACKDROP_INACTIVE_TINT_ALPHA: f64 = 0.85;
+
+/// 背面に重ねる色（濃さはアクティブかどうかで変える）
+fn chrome_backdrop_tint(active: bool) -> Retained<NSColor> {
+    NSColor::windowBackgroundColor().colorWithAlphaComponent(if active {
+        CHROME_BACKDROP_TINT_ALPHA
+    } else {
+        CHROME_BACKDROP_INACTIVE_TINT_ALPHA
+    })
+}
+
+/// chrome_backdrop で作ったビューの、重ねる色の濃さを切り替える
+pub(crate) fn set_chrome_backdrop_active(backdrop: &NSVisualEffectView, active: bool) {
+    // 重ねる色の箱は、chrome_backdrop で最初に入れた子ビュー
+    let subviews = backdrop.subviews();
+    if let Some(tint) = subviews
+        .firstObject()
+        .and_then(|view| view.downcast::<NSBox>().ok())
+    {
+        tint.setFillColor(&chrome_backdrop_tint(active));
+    }
+}
+
 /// ツールバーとサイドバーの背面に敷く、ウィンドウの後ろ（デスクトップや他のウィンドウ）を
-/// ぼかして透かすビュー。アクティブなときだけ透け、非アクティブなときは不透明な灰色になる。
+/// ぼかして透かすビュー。アクティブなときだけ透け、非アクティブなときは不透明な灰色になる
+/// （重ねる色の濃さは set_chrome_backdrop_active で切り替える）。
 ///
 /// マテリアルは、色を残して透ける FullScreenUI（Popover は色が抜けて灰色寄りになる）。
 /// そのままでは Zen より明るく透けるので、ウィンドウの背景色を薄く重ねて抑える。
@@ -88,9 +114,7 @@ pub(crate) fn chrome_backdrop(mtm: MainThreadMarker) -> Retained<NSVisualEffectV
     tint.setBoxType(NSBoxType::Custom);
     tint.setTitlePosition(NSTitlePosition::NoTitle);
     tint.setBorderWidth(0.0);
-    tint.setFillColor(
-        &NSColor::windowBackgroundColor().colorWithAlphaComponent(CHROME_BACKDROP_TINT_ALPHA),
-    );
+    tint.setFillColor(&chrome_backdrop_tint(true));
     tint.setFrame(backdrop.bounds());
     tint.setAutoresizingMask(
         NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable,

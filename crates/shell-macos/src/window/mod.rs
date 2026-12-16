@@ -244,6 +244,27 @@ define_class!(
         fn window_will_close(&self, _notification: &NSNotification) {
             self.window_closed();
         }
+
+        /// 前面のウィンドウになった・外れた（ツールバーとサイドバーの背面の濃さを切り替える）
+        #[unsafe(method(windowDidBecomeMain:))]
+        fn window_did_become_main(&self, _notification: &NSNotification) {
+            self.refresh_chrome_backdrop();
+        }
+
+        #[unsafe(method(windowDidResignMain:))]
+        fn window_did_resign_main(&self, _notification: &NSNotification) {
+            self.refresh_chrome_backdrop();
+        }
+
+        #[unsafe(method(windowDidBecomeKey:))]
+        fn window_did_become_key(&self, _notification: &NSNotification) {
+            self.refresh_chrome_backdrop();
+        }
+
+        #[unsafe(method(windowDidResignKey:))]
+        fn window_did_resign_key(&self, _notification: &NSNotification) {
+            self.refresh_chrome_backdrop();
+        }
     }
 
     unsafe impl NSToolbarDelegate for WindowController {
@@ -1120,6 +1141,21 @@ define_class!(
 );
 
 impl WindowController {
+    /// ツールバーとサイドバーの背面を、ウィンドウがアクティブかどうかに合わせる
+    fn refresh_chrome_backdrop(&self) {
+        let ivars = self.ivars();
+        let Some(window) = ivars.window.get() else {
+            return;
+        };
+        let active = window.isKeyWindow() || window.isMainWindow();
+        for backdrop in [ivars.toolbar_backdrop.get(), ivars.sidebar.get()]
+            .into_iter()
+            .flatten()
+        {
+            ui::set_chrome_backdrop_active(backdrop, active);
+        }
+    }
+
     /// プライベートウィンドウか
     pub(crate) fn is_private(&self) -> bool {
         self.ivars().kind == WindowKind::Private
