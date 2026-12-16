@@ -1089,6 +1089,21 @@ define_class!(
             self.animate_sidebar();
         }
 
+        /// 「表示」>「コンパクトなサイドバー」。ファビコンだけの表示と文字の表示を切り替える
+        /// （サイドバーを隠していれば出す）。右端をドラッグして細くしたときと同じ状態になる
+        #[unsafe(method(toggleCompactSidebar:))]
+        fn toggle_compact_sidebar(&self, _sender: Option<&AnyObject>) {
+            let ivars = self.ivars();
+            ivars.sidebar_compact.set(!ivars.sidebar_compact.get());
+            if ivars.sidebar_hidden.get() {
+                ivars.sidebar_hidden.set(false);
+                NSUserDefaults::standardUserDefaults()
+                    .setBool_forKey(false, &NSString::from_str(DEFAULTS_SIDEBAR_HIDDEN));
+            }
+            self.save_sidebar_width();
+            self.animate_sidebar();
+        }
+
         /// ⌘1〜⌘9（tag が 1〜9。9 は最後のタブ）
         #[unsafe(method(selectTabByNumber:))]
         fn select_tab_by_number(&self, sender: &NSMenuItem) {
@@ -1181,7 +1196,8 @@ define_class!(
             self.toggle_translation();
         }
 
-        /// メニューの項目を使えるか。「ページを翻訳」は、訳してあれば「原文を表示」にする
+        /// メニューの項目を使えるか。「ページを翻訳」は、訳してあれば「原文を表示」にする。
+        /// 「コンパクトなサイドバー」には、いまの状態のチェックを付ける
         #[unsafe(method(validateMenuItem:))]
         fn validate_menu_item(&self, item: &NSMenuItem) -> bool {
             // define_class! の中では、bool を返す途中の return が使えないので式で書く
@@ -1191,6 +1207,13 @@ define_class!(
                 .iter()
                 .any(|a| action == Some(*a));
             let is_translate = action == Some(sel!(translatePage:));
+            if action == Some(sel!(toggleCompactSidebar:)) {
+                item.setState(if self.ivars().sidebar_compact.get() {
+                    objc2_app_kit::NSControlStateValueOn
+                } else {
+                    objc2_app_kit::NSControlStateValueOff
+                });
+            }
             if is_translate {
                 let title = match self.active_translation() {
                     translation::Translation::Original => "ページを翻訳",
