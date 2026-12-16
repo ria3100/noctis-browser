@@ -21,6 +21,7 @@ mod prompts;
 mod security;
 mod session;
 mod site_data;
+mod site_permissions;
 mod suggestions;
 mod terminal;
 mod translate;

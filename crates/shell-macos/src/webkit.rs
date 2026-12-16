@@ -66,15 +66,18 @@ pub(crate) fn workspace_data_store(
     workspace: &str,
 ) -> Retained<WKWebsiteDataStore> {
     // SAFETY: メインスレッドでデータストアを作る・引くだけ
-    unsafe {
+    let store = unsafe {
         if crate::profile::is_temporary() {
-            return WKWebsiteDataStore::nonPersistentDataStore(mtm);
+            WKWebsiteDataStore::nonPersistentDataStore(mtm)
+        } else {
+            match workspace_store_id(workspace) {
+                Some(id) => WKWebsiteDataStore::dataStoreForIdentifier(&id, mtm),
+                None => WKWebsiteDataStore::defaultDataStore(mtm),
+            }
         }
-        match workspace_store_id(workspace) {
-            Some(id) => WKWebsiteDataStore::dataStoreForIdentifier(&id, mtm),
-            None => WKWebsiteDataStore::defaultDataStore(mtm),
-        }
-    }
+    };
+    crate::notifications::attach_data_store(&store, workspace);
+    store
 }
 
 /// プライベートウィンドウの Web ビューの設定（Cookie などを保存しない）

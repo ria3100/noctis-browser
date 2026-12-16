@@ -63,6 +63,7 @@ use url::Url;
 
 use crate::app::{open_browser_window, save_all_sessions};
 use crate::pdf::write_pdf;
+use crate::site_permissions::{self, Permission};
 use crate::ui::{self, FlippedView, is_same_object};
 use crate::webkit::{blocked_port_of, responds_to, show_blocked_port_page};
 use crate::webkit::{
@@ -621,19 +622,19 @@ define_class!(
         #[unsafe(method(webView:requestMediaCapturePermissionForOrigin:initiatedByFrame:type:decisionHandler:))]
         fn request_media_capture_permission(
             &self,
-            _web_view: &WKWebView,
+            web_view: &WKWebView,
             origin: &WKSecurityOrigin,
             _frame: &objc2_web_kit::WKFrameInfo,
             capture_type: WKMediaCaptureType,
             decision_handler: &block2::DynBlock<dyn Fn(WKPermissionDecision)>,
         ) {
-            let what = match capture_type {
-                WKMediaCaptureType::Camera => "カメラ",
-                WKMediaCaptureType::Microphone => "マイク",
-                _ => "カメラとマイク",
+            let (what, permissions): (&str, &[Permission]) = match capture_type {
+                WKMediaCaptureType::Camera => ("カメラ", &[Permission::Camera]),
+                WKMediaCaptureType::Microphone => ("マイク", &[Permission::Microphone]),
+                _ => ("カメラとマイク", &[Permission::Camera, Permission::Microphone]),
             };
             let done = decision_handler.copy();
-            self.present_permission(origin, what, move |granted| {
+            self.ask_site_permission(web_view, origin, what, permissions, move |granted| {
                 done.call((permission_decision(granted),));
             });
         }
@@ -700,7 +701,7 @@ define_class!(
         #[unsafe(method(_webView:requestGeolocationPermissionForFrame:decisionHandler:))]
         fn request_geolocation_permission(
             &self,
-            _web_view: &WKWebView,
+            web_view: &WKWebView,
             frame: &objc2_web_kit::WKFrameInfo,
             decision_handler: &block2::DynBlock<dyn Fn(objc2::runtime::Bool)>,
         ) {
@@ -708,7 +709,7 @@ define_class!(
             // SAFETY: forwarding_target で securityOrigin に応答する実体（WKFrameInfo）を得てから呼ぶ
             let origin = unsafe { frame.securityOrigin() };
             let done = decision_handler.copy();
-            self.present_permission(&origin, "位置情報", move |granted| {
+            self.ask_site_permission(web_view, &origin, "位置情報", &[Permission::Geolocation], move |granted| {
                 done.call((objc2::runtime::Bool::new(granted),));
             });
         }
@@ -718,22 +719,24 @@ define_class!(
         #[unsafe(method(_webView:requestNotificationPermissionForSecurityOrigin:decisionHandler:))]
         fn request_notification_permission(
             &self,
-            _web_view: &WKWebView,
+            web_view: &WKWebView,
             origin: &WKSecurityOrigin,
             decision_handler: &block2::DynBlock<dyn Fn(objc2::runtime::Bool)>,
         ) {
             let done = decision_handler.copy();
-            if self.is_private() || !notifications::available() {
+            let workspace = self.workspace_of(web_view);
+            let Some(workspace) = workspace.filter(|_| notifications::available()) else {
+                // プライベートウィンドウと、通知を出せないときは尋ねずに拒否する
                 done.call((objc2::runtime::Bool::NO,));
                 return;
-            }
-            let key = notifications::origin_key(origin);
-            if let Some(allowed) = notifications::permission(&key) {
+            };
+            let key = site_permissions::origin_key(origin);
+            if let Some(allowed) = site_permissions::get(&workspace, Permission::Notifications, &key) {
                 done.call((objc2::runtime::Bool::new(allowed),));
                 return;
             }
             self.present_notification_permission(origin, move |allowed| {
-                notifications::set_permission(&key, allowed);
+                notifications::set_permission(&workspace, &key, allowed);
                 done.call((objc2::runtime::Bool::new(allowed),));
             });
         }
@@ -1361,6 +1364,19 @@ impl WindowController {
             .find_map(|tab| matches(&tab.web_view).then_some(tab.id))
     }
 
+    /// `matches` に当てはまる Web ビュー
+    pub(crate) fn find_web_view(
+        &self,
+        matches: impl Fn(&WKWebView) -> bool,
+    ) -> Option<Retained<WKWebView>> {
+        self.ivars()
+            .tabs
+            .borrow()
+            .iter()
+            .find(|tab| matches(&tab.web_view))
+            .map(|tab| tab.web_view.clone())
+    }
+
     /// NSAlert をこのウィンドウのシートで出し、閉じたら押されたボタンで `on_response` を呼ぶ。
     /// ウィンドウがなければすぐに `NSModalResponseAbort` で呼ぶ。
     /// シートは閉じるまで sheets に入れておく
@@ -1613,4 +1629,43 @@ fn sender_tag(sender: Option<&AnyObject>) -> Option<isize> {
         sender.downcast_ref::<NSButton>()?.tag()
     };
     (tag >= 0).then_some(tag)
+}
+
+impl WindowController {
+    /// カメラ・マイク・位置情報の許可。ワークスペースに記録があればそれを使い、なければ尋ねて記録する。
+    /// `permissions` が複数（カメラとマイク）なら、すべて許可してあるときだけ許可する。
+    /// プライベートウィンドウでは毎回尋ね、記録しない
+    fn ask_site_permission(
+        &self,
+        web_view: &WKWebView,
+        origin: &WKSecurityOrigin,
+        what: &str,
+        permissions: &[Permission],
+        done: impl Fn(bool) + 'static,
+    ) {
+        let Some(workspace) = self.workspace_of(web_view) else {
+            self.present_permission(origin, what, false, done);
+            return;
+        };
+        let key = site_permissions::origin_key(origin);
+        let saved: Vec<Option<bool>> = permissions
+            .iter()
+            .map(|p| site_permissions::get(&workspace, *p, &key))
+            .collect();
+        if saved.contains(&Some(false)) {
+            done(false);
+            return;
+        }
+        if saved.iter().all(|s| *s == Some(true)) {
+            done(true);
+            return;
+        }
+        let permissions = permissions.to_vec();
+        self.present_permission(origin, what, true, move |granted| {
+            for permission in &permissions {
+                site_permissions::set(&workspace, *permission, &key, granted);
+            }
+            done(granted);
+        });
+    }
 }

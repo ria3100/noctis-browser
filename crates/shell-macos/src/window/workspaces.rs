@@ -720,6 +720,7 @@ fn delete_workspace(mtm: MainThreadMarker, target: &Workspace) {
     }
     webkit::forget_workspace_configuration(&target.id);
     library::remove_workspace(&target.id);
+    crate::site_permissions::remove_workspace(&target.id);
     remove_site_data(mtm, &target.id);
     workspaces_changed();
 }

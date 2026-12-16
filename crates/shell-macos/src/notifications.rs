@@ -7,34 +7,33 @@
 //! WKWebView には Web 通知を受け取る公開 API がないため、WebKit の C API
 //! （WKNotificationManagerSetProvider など。非公開）で通知を受け取り、UNUserNotificationCenter で出す。
 //! UNUserNotificationCenter は .app から起動したときしか使えない（scripts/bundle.sh を参照）。
-//! サイトごとの許可は NSUserDefaults に保存する。
+//! サイトごとの許可はワークスペースごとに site_permissions に保存する。
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::ffi::{CStr, CString, c_char, c_void};
+use std::ffi::{CStr, c_char, c_void};
 use std::sync::OnceLock;
 
 use block2::RcBlock;
 use objc2::encode::{Encoding, RefEncode};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Bool, ProtocolObject};
-use objc2::{AnyThread, MainThreadMarker, define_class, msg_send, sel};
+use objc2::{
+    AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
+};
 use objc2_app_kit::NSApplication;
 use objc2_foundation::{
     NSArray, NSBundle, NSDictionary, NSMutableDictionary, NSNumber, NSObject, NSObjectProtocol,
-    NSOperationQueue, NSString, NSUserDefaults,
+    NSOperationQueue, NSString,
 };
 use objc2_user_notifications::{
     UNAuthorizationOptions, UNMutableNotificationContent, UNNotification,
     UNNotificationPresentationOptions, UNNotificationRequest, UNNotificationResponse,
     UNNotificationSound, UNUserNotificationCenter, UNUserNotificationCenterDelegate,
 };
-use objc2_web_kit::{WKSecurityOrigin, WKWebView};
+use objc2_web_kit::{WKWebView, WKWebsiteDataStore};
 
-use crate::prompts::forwarding_target;
-
-/// サイトごとの通知の許可を保存する NSUserDefaults のキー（値は { オリジン: 許可したか }）
-const PERMISSIONS_KEY: &str = "NotificationPermissions";
+use crate::site_permissions::{self, Permission};
 
 /// WebKit の C API の参照（WKTypeRef など）
 type Ref = *const c_void;
@@ -60,7 +59,6 @@ struct Api {
     manager_set_provider: extern "C" fn(Ref, *const ProviderV0),
     manager_did_show: extern "C" fn(Ref, u64),
     manager_did_click: extern "C" fn(Ref, u64),
-    manager_did_update_policy: extern "C" fn(Ref, Ref, bool),
     notification_get_id: extern "C" fn(Ref) -> u64,
     notification_copy_title: extern "C" fn(Ref) -> Ref,
     notification_copy_body: extern "C" fn(Ref) -> Ref,
@@ -68,10 +66,7 @@ struct Api {
     notification_get_security_origin: extern "C" fn(Ref) -> Ref,
     notification_get_alert: extern "C" fn(Ref) -> u32,
     security_origin_copy_to_string: extern "C" fn(Ref) -> Ref,
-    security_origin_create_from_string: extern "C" fn(Ref) -> Ref,
     string_copy_cf_string: extern "C" fn(Ref, Ref) -> *mut NSString,
-    string_create_with_utf8: extern "C" fn(*const c_char) -> Ref,
-    boolean_create: extern "C" fn(bool) -> Ref,
     dictionary_create: extern "C" fn(*const Ref, *const Ref, usize) -> Ref,
     release: extern "C" fn(Ref),
 }
@@ -112,9 +107,6 @@ fn api() -> Option<&'static Api> {
             manager_set_provider: sym!("WKNotificationManagerSetProvider"),
             manager_did_show: sym!("WKNotificationManagerProviderDidShowNotification"),
             manager_did_click: sym!("WKNotificationManagerProviderDidClickNotification"),
-            manager_did_update_policy: sym!(
-                "WKNotificationManagerProviderDidUpdateNotificationPolicy"
-            ),
             notification_get_id: sym!("WKNotificationGetID"),
             notification_copy_title: sym!("WKNotificationCopyTitle"),
             notification_copy_body: sym!("WKNotificationCopyBody"),
@@ -122,10 +114,7 @@ fn api() -> Option<&'static Api> {
             notification_get_security_origin: sym!("WKNotificationGetSecurityOrigin"),
             notification_get_alert: sym!("WKNotificationGetAlert"),
             security_origin_copy_to_string: sym!("WKSecurityOriginCopyToString"),
-            security_origin_create_from_string: sym!("WKSecurityOriginCreateFromString"),
             string_copy_cf_string: sym!("WKStringCopyCFString"),
-            string_create_with_utf8: sym!("WKStringCreateWithUTF8CString"),
-            boolean_create: sym!("WKBooleanCreate"),
             dictionary_create: sym!("WKDictionaryCreate"),
             release: sym!("WKRelease"),
         })
@@ -168,8 +157,9 @@ thread_local! {
     static MANAGER: Cell<usize> = const { Cell::new(0) };
     /// WebKit の通知 ID ごとの、表示中の通知
     static SHOWN: RefCell<HashMap<u64, Shown>> = RefCell::new(HashMap::new());
-    /// サイトごとの許可（NSUserDefaults から読む。一時プロファイルでは保存しない）
-    static PERMISSIONS: RefCell<Option<HashMap<String, bool>>> = const { RefCell::new(None) };
+    /// ワークスペースの ID ごとの、データストアのデリゲート（データストアはデリゲートを弱参照で持つ）
+    static STORE_DELEGATES: RefCell<HashMap<String, Retained<DataStoreDelegate>>> =
+        RefCell::new(HashMap::new());
     static CENTER_DELEGATE: RefCell<Option<Retained<NotificationCenterDelegate>>> =
         const { RefCell::new(None) };
 }
@@ -214,59 +204,12 @@ pub(crate) fn install(web_view: &WKWebView) {
     CENTER_DELEGATE.with(|d| *d.borrow_mut() = Some(delegate));
 }
 
-/// 許可の保存に使うオリジンの文字列（例: `https://example.com`、既定以外のポートは `:8080` を付ける）
-pub(crate) fn origin_key(origin: &WKSecurityOrigin) -> String {
-    let origin = forwarding_target(origin, sel!(host));
-    // SAFETY: forwarding_target で host に応答する実体（WKSecurityOrigin）にしてから getter を呼ぶ
-    let (protocol, host, port) = unsafe {
-        (
-            origin.protocol().to_string(),
-            origin.host().to_string(),
-            origin.port(),
-        )
-    };
-    if port == 0 {
-        format!("{protocol}://{host}")
-    } else {
-        format!("{protocol}://{host}:{port}")
-    }
-}
-
-/// サイトの通知の許可（まだ尋ねていなければ None）
-pub(crate) fn permission(origin: &str) -> Option<bool> {
-    with_permissions(|permissions| permissions.get(origin).copied())
-}
-
-/// サイトの通知の許可を記録する。許可したら macOS にも通知を出す許可を求める
-pub(crate) fn set_permission(origin: &str, allowed: bool) {
-    with_permissions(|permissions| {
-        permissions.insert(origin.to_owned(), allowed);
-    });
-    if !crate::profile::is_temporary() {
-        let dictionary = NSMutableDictionary::<NSString, NSNumber>::new();
-        with_permissions(|permissions| {
-            for (origin, allowed) in permissions.iter() {
-                dictionary.insert(&*NSString::from_str(origin), &*NSNumber::new_bool(*allowed));
-            }
-        });
-        // SAFETY: NSDictionary<NSString, NSNumber> はプロパティリストとして保存できる値
-        unsafe {
-            NSUserDefaults::standardUserDefaults()
-                .setObject_forKey(Some(&dictionary), &NSString::from_str(PERMISSIONS_KEY));
-        }
-    }
-    // 同じサイトを開いているほかのページにも伝える
-    if let Some(api) = api()
-        && let manager = MANAGER.with(Cell::get)
-        && manager != 0
-        && let Ok(origin) = CString::new(origin)
-    {
-        let string = (api.string_create_with_utf8)(origin.as_ptr());
-        let security_origin = (api.security_origin_create_from_string)(string);
-        (api.manager_did_update_policy)(manager as Ref, security_origin, allowed);
-        (api.release)(security_origin);
-        (api.release)(string);
-    }
+/// ワークスペースで、サイトの通知の許可を記録する。許可したら macOS にも通知を出す許可を求める。
+///
+/// 開いているほかのページには伝えない（WebKit の通知マネージャはアプリ全体で 1 つなので、
+/// 伝えるとほかのワークスペースのページにも許可が伝わる）。尋ねたページには WebKit が伝える
+pub(crate) fn set_permission(workspace: &str, origin: &str, allowed: bool) {
+    site_permissions::set(workspace, Permission::Notifications, origin, allowed);
     if allowed {
         let done = RcBlock::new(|_granted: Bool, _error: *mut objc2_foundation::NSError| {});
         UNUserNotificationCenter::currentNotificationCenter()
@@ -277,34 +220,31 @@ pub(crate) fn set_permission(origin: &str, allowed: bool) {
     }
 }
 
-fn with_permissions<R>(f: impl FnOnce(&mut HashMap<String, bool>) -> R) -> R {
-    PERMISSIONS.with(|permissions| {
-        let mut permissions = permissions.borrow_mut();
-        let permissions = permissions.get_or_insert_with(load_permissions);
-        f(permissions)
-    })
+/// ワークスペースのデータストアに、そのワークスペースの通知の許可を WebKit に渡すデリゲートを付ける
+pub(crate) fn attach_data_store(store: &WKWebsiteDataStore, workspace: &str) {
+    if !crate::webkit::responds_to(store, sel!(set_delegate:)) {
+        return;
+    }
+    let delegate = STORE_DELEGATES.with(|delegates| {
+        delegates
+            .borrow_mut()
+            .entry(workspace.to_owned())
+            .or_insert_with(|| DataStoreDelegate::new(workspace))
+            .clone()
+    });
+    // SAFETY: 確かめた非公開のセッター（_delegate は弱参照）。delegate は STORE_DELEGATES が持ち続ける
+    let () = unsafe { msg_send![store, set_delegate: &*delegate] };
 }
 
-fn load_permissions() -> HashMap<String, bool> {
-    let mut permissions = HashMap::new();
-    if crate::profile::is_temporary() {
-        return permissions;
-    }
-    let Some(dictionary) = NSUserDefaults::standardUserDefaults()
-        .dictionaryForKey(&NSString::from_str(PERMISSIONS_KEY))
-    else {
-        return permissions;
-    };
-    for key in dictionary.allKeys() {
-        let Some(value) = dictionary
-            .objectForKey(&key)
-            .and_then(|v| v.downcast::<NSNumber>().ok())
-        else {
-            continue;
-        };
-        permissions.insert(key.to_string(), value.boolValue());
-    }
-    permissions
+/// 通知を出したページのワークスペース（プライベートウィンドウや見つからないときは None）
+fn workspace_of_page(page: usize) -> Option<String> {
+    crate::window::all_controllers()
+        .into_iter()
+        .find_map(|controller| {
+            let web_view =
+                controller.find_web_view(|web_view| page_ref(web_view) as usize == page)?;
+            controller.workspace_of(&web_view)
+        })
 }
 
 /// WKStringRef を NSString にする（`string` は解放する）
@@ -328,6 +268,13 @@ extern "C" fn show(page: Ref, notification: Ref, _client_info: *const c_void) {
         api,
         (api.security_origin_copy_to_string)((api.notification_get_security_origin)(notification)),
     );
+    // 許可していないワークスペースのページからの通知は出さない
+    let allowed = workspace_of_page(page as usize).is_some_and(|workspace| {
+        site_permissions::get(&workspace, Permission::Notifications, &origin) == Some(true)
+    });
+    if !allowed {
+        return;
+    }
     let silent = (api.notification_get_alert)(notification) == ALERT_SILENT;
     // 同じタグの通知は置き換える（Notification API の仕様）
     let identifier = if tag.is_empty() {
@@ -399,30 +346,13 @@ extern "C" fn remove_notification_manager(_manager: Ref, _client_info: *const c_
 
 extern "C" fn clear_notifications(_ids: Ref, _client_info: *const c_void) {}
 
-/// 保存してあるサイトごとの許可（WebKit が WKDictionary を受け取って解放する）
+/// アプリ全体の許可の一覧。ワークスペースごとの許可はデータストアのデリゲートで渡すので、ここでは空にする
+/// （WebKit が WKDictionary を受け取って解放する）
 extern "C" fn notification_permissions(_client_info: *const c_void) -> Ref {
     let Some(api) = api() else {
         return std::ptr::null();
     };
-    let entries: Vec<(CString, bool)> = with_permissions(|permissions| {
-        permissions
-            .iter()
-            .filter_map(|(origin, allowed)| Some((CString::new(origin.as_str()).ok()?, *allowed)))
-            .collect()
-    });
-    let keys: Vec<Ref> = entries
-        .iter()
-        .map(|(origin, _)| (api.string_create_with_utf8)(origin.as_ptr()))
-        .collect();
-    let values: Vec<Ref> = entries
-        .iter()
-        .map(|(_, allowed)| (api.boolean_create)(*allowed))
-        .collect();
-    let dictionary = (api.dictionary_create)(keys.as_ptr(), values.as_ptr(), keys.len());
-    for item in keys.into_iter().chain(values) {
-        (api.release)(item);
-    }
-    dictionary
+    (api.dictionary_create)(std::ptr::null(), std::ptr::null(), 0)
 }
 
 /// 通知が押されたら、そのページのタブを前面に出してページに伝える（`click` イベント）
@@ -503,6 +433,51 @@ define_class!(
 impl NotificationCenterDelegate {
     fn new() -> Retained<Self> {
         let this = Self::alloc().set_ivars(());
+        // SAFETY: ivars を設定した直後の、まだ init していないオブジェクトを NSObject の init で初期化する
+        unsafe { msg_send![super(this), init] }
+    }
+}
+
+/// データストアのデリゲート（WebKit の非公開の _WKWebsiteDataStoreDelegate）。
+/// そのワークスペースの通知の許可を WebKit に渡す
+struct DataStoreDelegateIvars {
+    workspace: String,
+}
+
+define_class!(
+    // SAFETY: NSObject を継承するだけで、dealloc などは上書きしない
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "NoctisDataStoreDelegate"]
+    #[ivars = DataStoreDelegateIvars]
+    struct DataStoreDelegate;
+
+    unsafe impl NSObjectProtocol for DataStoreDelegate {}
+
+    impl DataStoreDelegate {
+        /// Web コンテンツのプロセスを始めるときに、WebKit がこのデータストアの通知の許可を尋ねる
+        #[unsafe(method_id(notificationPermissionsForWebsiteDataStore:))]
+        fn notification_permissions_for_store(
+            &self,
+            _store: &AnyObject,
+        ) -> Retained<NSDictionary<NSString, NSNumber>> {
+            let dictionary = NSMutableDictionary::<NSString, NSNumber>::new();
+            for (origin, allowed) in
+                site_permissions::list(&self.ivars().workspace, Permission::Notifications)
+            {
+                dictionary.insert(&*NSString::from_str(&origin), &*NSNumber::new_bool(allowed));
+            }
+            Retained::into_super(dictionary)
+        }
+    }
+);
+
+impl DataStoreDelegate {
+    fn new(workspace: &str) -> Retained<Self> {
+        let mtm = MainThreadMarker::new().expect("データストアはメインスレッドで作る");
+        let this = Self::alloc(mtm).set_ivars(DataStoreDelegateIvars {
+            workspace: workspace.to_owned(),
+        });
         // SAFETY: ivars を設定した直後の、まだ init していないオブジェクトを NSObject の init で初期化する
         unsafe { msg_send![super(this), init] }
     }
