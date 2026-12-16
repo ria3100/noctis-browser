@@ -249,9 +249,9 @@ impl WindowController {
         entry(
             "レスポンシブデザインモード",
             "rectangle.and.hand.point.up.left",
-            None,
-            "",
-            command,
+            Some(sel!(toggleResponsiveDesignMode:)),
+            "r",
+            command_option,
         );
         entry(
             "Web インスペクタを表示",

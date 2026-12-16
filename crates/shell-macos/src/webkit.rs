@@ -244,6 +244,31 @@ pub(crate) fn show_inspector(web_view: &WKWebView) {
     }
 }
 
+/// ページを縮小・拡大して表示する（非公開のメソッド `_setViewScale:`。レスポンシブデザインモードで、
+/// 画面より大きい端末の大きさを縮めて見せるのに使う）。レイアウトの幅は、Web ビューの幅をこの倍率で割ったものになる
+pub(crate) fn set_view_scale(web_view: &WKWebView, scale: f64) {
+    // SAFETY: respondsToSelector で確かめてから呼ぶ。_setViewScale: は CGFloat を受け取り何も返さない
+    unsafe {
+        let responds: bool = msg_send![web_view, respondsToSelector: sel!(_setViewScale:)];
+        if responds {
+            let _: () = msg_send![web_view, _setViewScale: scale];
+        }
+    }
+}
+
+/// ページから見える画面の倍率（devicePixelRatio）を変える（非公開のメソッド `_setOverrideDeviceScaleFactor:`。
+/// 0 なら上書きをやめる）
+pub(crate) fn set_device_scale_override(web_view: &WKWebView, scale: f64) {
+    // SAFETY: respondsToSelector で確かめてから呼ぶ。_setOverrideDeviceScaleFactor: は CGFloat を受け取り何も返さない
+    unsafe {
+        let responds: bool =
+            msg_send![web_view, respondsToSelector: sel!(_setOverrideDeviceScaleFactor:)];
+        if responds {
+            let _: () = msg_send![web_view, _setOverrideDeviceScaleFactor: scale];
+        }
+    }
+}
+
 /// ⌘ クリック・中クリックでリンクを開くとき、新しいタブを前面に出すか（⇧ も押していれば出す）。
 /// それ以外の操作なら None
 pub(crate) fn link_new_tab_disposition(action: &WKNavigationAction) -> Option<Activation> {

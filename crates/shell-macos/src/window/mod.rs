@@ -14,6 +14,7 @@ mod layout;
 mod new_tab_page;
 mod page_web_view;
 mod registry;
+mod responsive;
 mod settings;
 mod sidebar;
 mod spaces;
@@ -162,6 +163,8 @@ pub(crate) struct Tab {
     space: Option<String>,
     /// AI エージェントが操作中か（表示中でなくても隠さず、表示中のタブの下に重ねる）
     agent_operated: bool,
+    /// レスポンシブデザインモードの状態（入っていなければ None）
+    responsive: Option<responsive::Emulation>,
 }
 
 /// ウィンドウの種類
@@ -218,6 +221,8 @@ pub(crate) struct Ivars {
     chat_panel: OnceCell<Retained<crate::chat::ChatPanel>>,
     /// 新しいタブのページ（何も読み込んでいないタブの上に重ねる。初めて要るときに作る）
     new_tab_page: OnceCell<Retained<new_tab_page::NewTabPage>>,
+    /// レスポンシブデザインモードの端末を選ぶバー（初めて入るときに作る）
+    responsive_bar: OnceCell<responsive::Bar>,
     /// チャットのカラムの左端の、幅を変えるためにつかむ部分
     chat_divider: OnceCell<Retained<NSView>>,
     chat_visible: Cell<bool>,
@@ -1132,6 +1137,37 @@ define_class!(
             }
         }
 
+        /// 「開発」>「レスポンシブデザインモード」
+        #[unsafe(method(toggleResponsiveDesignMode:))]
+        fn toggle_responsive_design_mode_action(&self, _sender: Option<&AnyObject>) {
+            self.toggle_responsive_design_mode();
+        }
+
+        #[unsafe(method(responsiveDeviceSelected:))]
+        fn responsive_device_selected_action(&self, sender: &objc2_app_kit::NSPopUpButton) {
+            self.responsive_device_selected(sender);
+        }
+
+        #[unsafe(method(responsiveSizeEntered:))]
+        fn responsive_size_entered_action(&self, _sender: Option<&AnyObject>) {
+            self.responsive_size_entered();
+        }
+
+        #[unsafe(method(responsiveRotate:))]
+        fn responsive_rotate_action(&self, _sender: Option<&AnyObject>) {
+            self.responsive_rotate();
+        }
+
+        #[unsafe(method(responsiveScaleSelected:))]
+        fn responsive_scale_selected_action(&self, sender: &objc2_app_kit::NSPopUpButton) {
+            self.responsive_scale_selected(sender);
+        }
+
+        #[unsafe(method(responsiveToggleMobile:))]
+        fn responsive_toggle_mobile_action(&self, _sender: Option<&AnyObject>) {
+            self.responsive_toggle_mobile();
+        }
+
         /// 設定の「検索エンジン」
         #[unsafe(method(searchEngineChanged:))]
         fn search_engine_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
@@ -1354,6 +1390,13 @@ define_class!(
                 .iter()
                 .any(|a| action == Some(*a));
             let is_translate = action == Some(sel!(translatePage:));
+            if action == Some(sel!(toggleResponsiveDesignMode:)) {
+                item.setState(if self.responsive_active() {
+                    objc2_app_kit::NSControlStateValueOn
+                } else {
+                    objc2_app_kit::NSControlStateValueOff
+                });
+            }
             if action == Some(sel!(toggleChat:)) {
                 item.setState(if self.chat_visible() {
                     objc2_app_kit::NSControlStateValueOn

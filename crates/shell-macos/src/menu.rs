@@ -343,6 +343,15 @@ fn develop_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
             with_modifiers(
                 item(
                     mtm,
+                    "レスポンシブデザインモード",
+                    Some(sel!(toggleResponsiveDesignMode:)),
+                    "r",
+                ),
+                COMMAND_OPTION,
+            ),
+            with_modifiers(
+                item(
+                    mtm,
                     "ターミナルの表示を切り替える",
                     Some(sel!(toggleTerminal:)),
                     "`",

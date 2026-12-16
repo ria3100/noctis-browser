@@ -132,18 +132,21 @@ impl WindowController {
             if container.subviews().len() == tabs.len() {
                 // container.bounds() はアニメーション中（チャットの開閉など）は動く前の大きさを返すので、行き先の大きさを使う。
                 // Web ビューの大きさはアニメーションさせると元に戻ることがあるので、アニメーションの外ですぐに変える
-                let bounds = NSRect::new(NSPoint::new(0.0, 0.0), page.size);
+                // レスポンシブデザインモードのタブは、端末の大きさにして中央に置く
                 NSAnimationContext::beginGrouping();
                 let context = NSAnimationContext::currentContext();
                 context.setDuration(0.0);
                 context.setAllowsImplicitAnimation(false);
                 for tab in tabs.iter() {
-                    tab.web_view.setFrame(bounds);
+                    let (frame, fit) = Self::web_view_frame(tab.responsive, page.size);
+                    tab.web_view.setFrame(frame);
+                    super::responsive::set_fit_scale(&tab.web_view, tab.responsive, fit);
                 }
                 NSAnimationContext::endGrouping();
             }
         }
         self.layout_new_tab_page(page);
+        self.layout_responsive(page);
         if let Some(link_status) = ivars.link_status.get() {
             link_status.layout(self.page_area());
         }

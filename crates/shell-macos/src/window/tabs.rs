@@ -316,6 +316,7 @@ impl WindowController {
             translation: crate::window::translation::Translation::default(),
             space,
             agent_operated: false,
+            responsive: None,
         });
         self.sort_tabs_by_space();
         if let Some(url) = url {
@@ -552,6 +553,7 @@ impl WindowController {
     /// `force` が false のときは、入力中のアドレスバーを上書きしない。
     pub(crate) fn refresh_active_tab_info(&self, address_text: AddressText) {
         self.refresh_new_tab_page();
+        self.refresh_responsive_bar();
         let Some(web_view) = self.active_web_view() else {
             return;
         };
