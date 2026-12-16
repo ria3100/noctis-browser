@@ -10,7 +10,7 @@ use objc2::rc::Retained;
 use objc2::runtime::{ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadOnly, sel};
 use objc2_app_kit::{
-    NSBox, NSBoxType, NSEventModifierFlags, NSFontWeightRegular, NSImage,
+    NSBox, NSBoxType, NSColor, NSEventModifierFlags, NSFontWeightRegular, NSImage,
     NSImageSymbolConfiguration, NSLayoutAttribute, NSMenu, NSMenuItem, NSStackView,
     NSTextAlignment, NSTextField, NSToolbar, NSToolbarDisplayMode,
     NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem, NSToolbarItemVisibilityPriorityHigh,
@@ -64,6 +64,11 @@ pub(crate) const ITEM_MORE: &str = "noctis.more";
 
 pub(crate) const ITEM_BLOCKER: &str = "noctis.blocker";
 
+pub(crate) const ITEM_TRANSLATE: &str = "noctis.translate";
+
+/// 翻訳のボタンのアイコン（訳してあるときは、アクセントカラーで塗る）
+const TRANSLATE_SYMBOL: &str = "translate";
+
 /// 広告ブロックのボタンのアイコン（ブロックしている / このサイトでは止めている）
 const BLOCKER_ON_SYMBOL: &str = "shield.lefthalf.filled";
 const BLOCKER_OFF_SYMBOL: &str = "shield.slash";
@@ -82,6 +87,7 @@ pub(crate) fn toolbar_identifiers() -> Retained<NSArray<NSString>> {
         flexible_space.clone(),
         NSString::from_str(ITEM_ADDRESS),
         flexible_space,
+        NSString::from_str(ITEM_TRANSLATE),
         NSString::from_str(ITEM_BLOCKER),
         NSString::from_str(ITEM_MORE),
     ])
@@ -110,6 +116,9 @@ impl WindowController {
     ) -> Option<Retained<NSToolbarItem>> {
         if identifier.to_string() == ITEM_MORE {
             return Some(self.make_more_menu_item(identifier));
+        }
+        if identifier.to_string() == ITEM_TRANSLATE {
+            return Some(self.make_translate_item(identifier));
         }
         if identifier.to_string() == ITEM_BLOCKER {
             return Some(self.make_blocker_item(identifier));
@@ -186,6 +195,47 @@ impl WindowController {
         // 枠を付けない（付けると、まとめた全体に Liquid Glass の台が付く）
         item.setBordered(false);
         Some(Retained::into_super(item))
+    }
+
+    /// 翻訳のボタン（表示中のページを訳す / 原文に戻す）
+    fn make_translate_item(&self, identifier: &NSString) -> Retained<NSToolbarItem> {
+        let mtm = self.mtm();
+        let label = "翻訳";
+        let image = toolbar_symbol(TRANSLATE_SYMBOL, label);
+        let button = ToolbarButton::new(
+            mtm,
+            ITEM_TRANSLATE,
+            image.as_deref(),
+            label,
+            self,
+            sel!(translatePage:),
+        );
+        let item = ButtonToolbarItem::new(mtm, identifier, &button);
+        item.setLabel(&NSString::from_str(label));
+        let _ = self.ivars().translate_button.set(button);
+        self.refresh_translate_button();
+        Retained::into_super(item)
+    }
+
+    /// 翻訳のボタンを、表示中のタブの翻訳の状態に合わせる
+    pub(crate) fn refresh_translate_button(&self) {
+        let Some(button) = self.ivars().translate_button.get() else {
+            return;
+        };
+        let usable = self.active_web_view().is_some();
+        let (tint, tip) = match self.active_translation() {
+            super::translation::Translation::Original => (None, "ページを翻訳"),
+            super::translation::Translation::Translating(_) => (
+                Some(NSColor::controlAccentColor()),
+                "翻訳しています（押すと原文に戻す）",
+            ),
+            super::translation::Translation::Translated => {
+                (Some(NSColor::controlAccentColor()), "原文を表示")
+            }
+        };
+        button.setContentTintColor(tint.as_deref());
+        button.setToolTip(Some(&NSString::from_str(tip)));
+        button.setEnabled(usable);
     }
 
     /// 広告ブロックのボタン（表示中のページのドメインで、ブロックするかを切り替える）

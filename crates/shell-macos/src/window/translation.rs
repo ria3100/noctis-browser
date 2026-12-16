@@ -239,6 +239,7 @@ impl WindowController {
         {
             t.translation = translation;
         }
+        self.refresh_translate_button();
     }
 
     fn web_view_of(&self, tab: TabId) -> Option<Retained<WKWebView>> {

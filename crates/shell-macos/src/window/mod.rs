@@ -249,6 +249,7 @@ pub(crate) struct Ivars {
     palette: OnceCell<Retained<palette::Palette>>,
     /// ツールバーの広告ブロックのボタン
     blocker_button: OnceCell<Retained<toolbar_button::ToolbarButton>>,
+    translate_button: OnceCell<Retained<toolbar_button::ToolbarButton>>,
     /// 左右に並べている 2 つのタブ（左・右）
     split: Cell<Option<(TabId, TabId)>>,
     /// 並べているとき、表示中のほうを示す縁取り

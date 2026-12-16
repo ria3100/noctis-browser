@@ -627,6 +627,7 @@ impl WindowController {
         self.refresh_new_tab_page();
         self.refresh_responsive_bar();
         self.refresh_blocker_button();
+        self.refresh_translate_button();
         let Some(web_view) = self.active_web_view() else {
             return;
         };

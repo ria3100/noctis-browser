@@ -27,7 +27,7 @@
 
 **noctis の作り**（`window/toolbar.rs`）
 - 項目: `ITEM_NAVIGATION`（左。サイドバー・戻る・進む・再読み込みのボタンを `NSStackView` に並べた 1 項目）、
-  `ITEM_ADDRESS`（中央、`setCenteredItemIdentifiers`）、`ITEM_BLOCKER`（広告ブロックの盾。表示中のページのドメインで切り替え、
+  `ITEM_ADDRESS`（中央、`setCenteredItemIdentifiers`）、`ITEM_TRANSLATE`（翻訳。押すと訳す / 原文に戻す。訳している間と訳した後はアクセントカラーで塗る）、`ITEM_BLOCKER`（広告ブロックの盾。表示中のページのドメインで切り替え、
   止めているときは `shield.slash`）、`ITEM_MORE`（右端。押すとボタンの下にメニューを出す）。
   `setDisplayMode(IconOnly)`。
 - ボタンは `toolbar_button::ToolbarButton`（29pt 四方、枠なし。カーソルを乗せるとアイコンを中心に角丸の背景を描く）。
