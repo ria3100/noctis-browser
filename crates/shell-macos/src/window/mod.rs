@@ -1455,6 +1455,11 @@ define_class!(
             self.select_address_bar();
         }
 
+        #[unsafe(method(splitPaneNavigation:))]
+        fn split_pane_navigation_action(&self, sender: &NSButton) {
+            self.split_pane_navigation(sender.tag());
+        }
+
         #[unsafe(method(goBack:))]
         fn go_back(&self, _sender: Option<&AnyObject>) {
             if let Some(web_view) = self.active_web_view() {
