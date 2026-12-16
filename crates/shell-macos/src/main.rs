@@ -11,6 +11,7 @@ mod agent;
 mod app;
 mod chat;
 mod cocoa;
+mod content_blocker;
 mod downloads;
 mod find_bar;
 mod library;

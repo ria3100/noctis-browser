@@ -305,6 +305,7 @@ impl WindowController {
             }
         }
         web_view.setHidden(true);
+        crate::content_blocker::install(&web_view);
         container.addSubview(&web_view);
 
         let id = TabId::allocate();
@@ -537,6 +538,15 @@ impl WindowController {
             .iter()
             .find(|t| std::ptr::eq(&raw const *t.web_view, web_view))
             .map(|t| t.id)
+    }
+
+    /// 表示中のタブのページのホスト（http・https のページだけ）
+    pub(crate) fn active_host(&self) -> Option<String> {
+        let url = self.active_web_view()?.url()?.absoluteString()?.to_string();
+        let url = Url::parse(&url).ok()?;
+        matches!(url.scheme(), "http" | "https")
+            .then(|| url.host_str().map(str::to_owned))
+            .flatten()
     }
 
     pub(crate) fn active_web_view(&self) -> Option<Retained<WKWebView>> {

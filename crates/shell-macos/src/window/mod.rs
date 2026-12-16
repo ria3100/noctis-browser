@@ -26,6 +26,15 @@ mod translation;
 
 pub(crate) use layout::PAGE_CORNER_RADIUS;
 pub(crate) use new_tab_page::shortcuts_changed;
+
+/// 広告とトラッカーの規則が変わった。すべてのウィンドウのタブに入れ直す
+pub(crate) fn refresh_content_blocking() {
+    for controller in all_controllers() {
+        for tab in controller.ivars().tabs.borrow().iter() {
+            crate::content_blocker::install(&tab.web_view);
+        }
+    }
+}
 pub(crate) use registry::{
     all_controllers, controller_for_view, controller_for_window, front_controller, register,
 };
@@ -1369,6 +1378,23 @@ define_class!(
             }
         }
 
+        /// 「表示」>「このサイトで広告をブロックしない」
+        #[unsafe(method(toggleSiteContentBlocking:))]
+        fn toggle_site_content_blocking(&self, _sender: Option<&AnyObject>) {
+            if let Some(host) = self.active_host() {
+                crate::content_blocker::toggle_exception(&host);
+                if let Some(web_view) = self.active_web_view() {
+                    web_view.reload_page();
+                }
+            }
+        }
+
+        /// 設定の「広告とトラッカーをブロック」
+        #[unsafe(method(contentBlockingChanged:))]
+        fn content_blocking_changed(&self, sender: &NSButton) {
+            crate::content_blocker::set_enabled(sender.state() == objc2_app_kit::NSControlStateValueOn);
+        }
+
         /// 「表示」>「ページを翻訳」（訳してあれば原文に戻す）
         #[unsafe(method(translatePage:))]
         fn translate_page_action(&self, _sender: Option<&AnyObject>) {
@@ -1390,6 +1416,15 @@ define_class!(
                 .iter()
                 .any(|a| action == Some(*a));
             let is_translate = action == Some(sel!(translatePage:));
+            let is_site_blocking = action == Some(sel!(toggleSiteContentBlocking:));
+            if is_site_blocking {
+                let off = self.active_host().is_some_and(|h| crate::content_blocker::is_exception(&h));
+                item.setState(if off {
+                    objc2_app_kit::NSControlStateValueOn
+                } else {
+                    objc2_app_kit::NSControlStateValueOff
+                });
+            }
             if action == Some(sel!(toggleResponsiveDesignMode:)) {
                 item.setState(if self.responsive_active() {
                     objc2_app_kit::NSControlStateValueOn
@@ -1420,6 +1455,8 @@ define_class!(
             }
             if is_ai_page {
                 !self.is_private() && self.active_web_view().is_some()
+            } else if is_site_blocking {
+                crate::content_blocker::enabled() && self.active_host().is_some()
             } else if is_space {
                 !self.is_private()
             } else {

@@ -34,7 +34,7 @@ const DEFAULTS_SEARCH_ENGINE: &str = "SearchEngine";
 
 /// 設定ウィンドウの大きさ
 const SETTINGS_WIDTH: f64 = 420.0;
-const SETTINGS_HEIGHT: f64 = 186.0;
+const SETTINGS_HEIGHT: f64 = 222.0;
 
 /// テーマ（ライト / ダーク / システムに合わせる）。プライベートウィンドウは常にダーク
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -149,6 +149,8 @@ impl WindowController {
         );
         let content = window.contentView().expect("window has a content view");
 
+        self.add_content_blocking_row(&content);
+
         let engine_label = NSTextField::labelWithString(&NSString::from_str("検索エンジン:"), mtm);
         engine_label.setFrame(NSRect::new(
             NSPoint::new(20.0, 144.0),
@@ -219,5 +221,38 @@ impl WindowController {
         }
         window.center();
         window
+    }
+    /// 設定ウィンドウの「広告とトラッカーをブロック」の行
+    fn add_content_blocking_row(&self, content: &objc2_app_kit::NSView) {
+        let mtm = self.mtm();
+        // 広告とトラッカーのブロック
+        let blocking_label =
+            NSTextField::labelWithString(&NSString::from_str("プライバシー:"), mtm);
+        blocking_label.setFrame(NSRect::new(
+            NSPoint::new(20.0, 180.0),
+            NSSize::new(110.0, 20.0),
+        ));
+        blocking_label.setAlignment(NSTextAlignment::Right);
+        content.addSubview(&blocking_label);
+        // SAFETY: target と action は渡さず（nil）、すぐ下で set_target_action で設定する
+        let blocking = unsafe {
+            objc2_app_kit::NSButton::checkboxWithTitle_target_action(
+                &NSString::from_str("広告とトラッカーをブロック"),
+                None,
+                None,
+                mtm,
+            )
+        };
+        blocking.setState(if crate::content_blocker::enabled() {
+            NSControlStateValueOn
+        } else {
+            NSControlStateValueOff
+        });
+        blocking.set_target_action(self, sel!(contentBlockingChanged:));
+        blocking.setFrame(NSRect::new(
+            NSPoint::new(THEME_RADIO_X, 179.0),
+            NSSize::new(240.0, 22.0),
+        ));
+        content.addSubview(&blocking);
     }
 }

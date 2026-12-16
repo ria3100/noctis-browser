@@ -247,6 +247,12 @@ fn view_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
             item(mtm, "実際のサイズ", Some(sel!(actualSize:)), "0"),
             NSMenuItem::separatorItem(mtm),
             item(mtm, "ページを翻訳", Some(sel!(translatePage:)), ""),
+            item(
+                mtm,
+                "このサイトで広告をブロックしない",
+                Some(sel!(toggleSiteContentBlocking:)),
+                "",
+            ),
             NSMenuItem::separatorItem(mtm),
             with_modifiers(
                 item(mtm, "ダウンロードを表示", Some(sel!(showDownloads:)), "l"),
