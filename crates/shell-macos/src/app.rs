@@ -42,7 +42,7 @@ define_class!(
             crate::agent::load_sessions();
             crate::chat::install();
             // 広告とトラッカーの規則を組み立てる（できたらすべての Web ビューに入れる）
-            crate::content_blocker::rebuild();
+            crate::content_blocker::rebuild_all();
             crate::agent::start_debug_session();
             if saved.is_empty() {
                 open_browser_window(mtm, None, url, WindowKind::Normal);
