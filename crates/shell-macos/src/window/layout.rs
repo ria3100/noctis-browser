@@ -4,8 +4,6 @@
 
 //! ウィンドウの中の配置と、サイドバー・下部ターミナルの開閉。
 
-use crate::window::sidebar::SIDEBAR_INSET;
-use crate::window::sidebar::SIDEBAR_PADDING;
 use std::ptr::NonNull;
 
 use block2::RcBlock;
@@ -68,29 +66,13 @@ impl WindowController {
         } else {
             SIDEBAR_WIDTH
         };
-        // サイドバーはウィンドウの縁から SIDEBAR_INSET だけ内側に浮かべ、ページはその右に置く
-        let sidebar_width = if hidden {
-            0.0
-        } else {
-            full_width + 2.0 * SIDEBAR_INSET
-        };
+        let sidebar_width = if hidden { 0.0 } else { full_width };
         if let Some(sidebar) = ivars.sidebar.get() {
             // 隠すときは左へずらしてウィンドウの外に出す（アニメーションで滑らせるため）
             sidebar.setFrame(NSRect::new(
-                NSPoint::new(
-                    if hidden {
-                        -full_width - SIDEBAR_INSET
-                    } else {
-                        SIDEBAR_INSET
-                    },
-                    SIDEBAR_INSET,
-                ),
-                NSSize::new(full_width, bounds.size.height - 2.0 * SIDEBAR_INSET),
+                NSPoint::new(if hidden { -full_width } else { 0.0 }, 0.0),
+                NSSize::new(full_width, bounds.size.height - top),
             ));
-            // 上端はツールバーの横まで伸びるので、中身はツールバーの下から並べる
-            if let Some(constraint) = ivars.sidebar_top.get() {
-                constraint.setConstant((top - SIDEBAR_INSET).max(0.0) + SIDEBAR_PADDING);
-            }
             sidebar.layoutSubtreeIfNeeded();
         }
         // 開いているときの高さ。閉じているときは枠の高さを 0 にする（開閉はこの高さのアニメーション）

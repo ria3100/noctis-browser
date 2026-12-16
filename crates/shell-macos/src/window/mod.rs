@@ -25,11 +25,10 @@ pub(crate) use tabs::{Activation, AddressText};
 use crate::cocoa::{
     NavigationActionExt, NavigationResponseExt, WebViewExt, keep_when_closed, select_all_text,
 };
-use objc2_app_kit::NSGlassEffectView;
-use objc2_app_kit::NSVisualEffectBlendingMode;
-use objc2_app_kit::NSVisualEffectMaterial;
-use objc2_app_kit::NSVisualEffectState;
-use objc2_app_kit::NSVisualEffectView;
+use objc2_app_kit::NSBox;
+use objc2_app_kit::NSBoxType;
+use objc2_app_kit::NSColor;
+use objc2_app_kit::NSTitlePosition;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::ffi::c_void;
 
@@ -43,11 +42,13 @@ use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_clas
 use objc2_app_kit::{
     NSAlert, NSAppearance, NSAppearanceCustomization, NSAppearanceNameDarkAqua, NSApplication,
     NSAutoresizingMaskOptions, NSBackingStoreType, NSButton, NSControl,
-    NSControlTextEditingDelegate, NSEvent, NSEventModifierFlags, NSImage, NSLayoutConstraint,
-    NSMenu, NSMenuDelegate, NSMenuItem, NSModalResponse, NSModalResponseAbort, NSModalResponseOK,
-    NSResponder, NSSavePanel, NSSearchFieldDelegate, NSStackView, NSTextField, NSTextFieldDelegate,
-    NSTextView, NSToolbar, NSToolbarDelegate, NSToolbarItem, NSToolbarItemValidation, NSView,
-    NSWindow, NSWindowDelegate, NSWindowStyleMask, NSWindowTitleVisibility, NSWindowToolbarStyle,
+    NSControlTextEditingDelegate, NSEvent, NSEventModifierFlags, NSGlassEffectView, NSImage,
+    NSLayoutConstraint, NSMenu, NSMenuDelegate, NSMenuItem, NSModalResponse, NSModalResponseAbort,
+    NSModalResponseOK, NSResponder, NSSavePanel, NSSearchFieldDelegate, NSStackView, NSTextField,
+    NSTextFieldDelegate, NSTextView, NSToolbar, NSToolbarDelegate, NSToolbarItem,
+    NSToolbarItemValidation, NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial,
+    NSVisualEffectState, NSVisualEffectView, NSWindow, NSWindowDelegate, NSWindowStyleMask,
+    NSWindowTitleVisibility, NSWindowToolbarStyle,
 };
 use objc2_foundation::{
     NSArray, NSError, NSKeyValueObservingOptions, NSNotification, NSObject,
@@ -138,6 +139,10 @@ pub(crate) enum WindowKind {
     Private,
 }
 
+/// ツールバーの背面のぼかしに重ねる、ウィンドウの背景色の濃さ。
+/// Zen のツールバーを測ると、後ろの壁紙の色が 2 割ほど透けていたので、それに近づける
+const TOOLBAR_BACKDROP_TINT_ALPHA: f64 = 0.7;
+
 #[derive(Default)]
 pub(crate) struct Ivars {
     kind: WindowKind,
@@ -159,11 +164,9 @@ pub(crate) struct Ivars {
     suggestions: OnceCell<suggestions::SuggestionsPopup>,
     toolbar: OnceCell<Retained<NSToolbar>>,
     /// ツールバーの背面に敷く、ウィンドウの後ろ（デスクトップ）を透かすぼかし
-    /// 垂直タブのサイドバー（ツールバーの下、ウィンドウの左端）
     toolbar_backdrop: OnceCell<Retained<NSVisualEffectView>>,
-    sidebar: OnceCell<Retained<NSGlassEffectView>>,
-    /// サイドバーの中身の上端の制約（ツールバーの高さに合わせて、layout_content で値を変える）
-    sidebar_top: OnceCell<Retained<NSLayoutConstraint>>,
+    /// 垂直タブのサイドバー（ツールバーの下、ウィンドウの左端）
+    sidebar: OnceCell<Retained<NSVisualEffectView>>,
     /// サイドバーのタブの行を縦に並べるビュー
     tab_list: OnceCell<Retained<NSStackView>>,
     /// tab_list を載せるスクロールビューの中身（ドラッグ中の行の写しもここに置く）
@@ -1228,6 +1231,20 @@ impl WindowController {
         backdrop.setAutoresizingMask(
             NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewMinYMargin,
         );
+        // ぼかしだけでは後ろが透けすぎるので、ウィンドウの背景色を重ねて Zen と同じくらいに抑える
+        let tint = NSBox::new(mtm);
+        tint.setBoxType(NSBoxType::Custom);
+        tint.setTitlePosition(NSTitlePosition::NoTitle);
+        tint.setBorderWidth(0.0);
+        tint.setFillColor(
+            &NSColor::windowBackgroundColor().colorWithAlphaComponent(TOOLBAR_BACKDROP_TINT_ALPHA),
+        );
+        tint.setFrame(backdrop.bounds());
+        tint.setAutoresizingMask(
+            NSAutoresizingMaskOptions::ViewWidthSizable
+                | NSAutoresizingMaskOptions::ViewHeightSizable,
+        );
+        backdrop.addSubview(&tint);
         root.addSubview(&backdrop);
         let _ = ivars.toolbar_backdrop.set(backdrop);
 

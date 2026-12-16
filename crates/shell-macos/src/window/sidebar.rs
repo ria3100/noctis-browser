@@ -10,7 +10,6 @@ use objc2::rc::Retained;
 use objc2::{
     ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel,
 };
-use objc2_app_kit::NSGlassEffectView;
 use objc2_app_kit::{
     NSAccessibility, NSAccessibilityRadioButtonRole, NSAccessibilityTabButtonSubrole,
 };
@@ -18,7 +17,8 @@ use objc2_app_kit::{
     NSAutoresizingMaskOptions, NSBox, NSBoxType, NSButton, NSColor, NSEvent, NSImage,
     NSImageScaling, NSImageView, NSLayoutAttribute, NSLayoutConstraintOrientation, NSLineBreakMode,
     NSResponder, NSScrollView, NSStackView, NSTextAlignment, NSTextField, NSTitlePosition,
-    NSUserInterfaceLayoutOrientation, NSView,
+    NSUserInterfaceLayoutOrientation, NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial,
+    NSVisualEffectState, NSVisualEffectView,
 };
 use objc2_foundation::NSNumber;
 use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSSize, NSString};
@@ -42,12 +42,6 @@ pub(crate) const NEW_TAB_LEADING: f64 = SIDEBAR_PADDING + 10.0;
 
 /// サイドバーのタブ 1 行の高さ
 pub(crate) const TAB_ROW_HEIGHT: f64 = 32.0;
-
-/// サイドバーの板と、ウィンドウの縁・ページとの間隔
-pub(crate) const SIDEBAR_INSET: f64 = 8.0;
-
-/// サイドバーの板の角の丸み
-const SIDEBAR_CORNER_RADIUS: f64 = 16.0;
 
 /// タブの行の角の丸み
 const TAB_ROW_CORNER_RADIUS: f64 = 8.0;
@@ -150,17 +144,16 @@ fn make_tab_list(
 
 impl WindowController {
     /// 垂直タブのサイドバーを作る（上に「新しいタブ」、その下にタブの一覧）。
-    pub(crate) fn make_sidebar(&self) -> (Retained<NSGlassEffectView>, Retained<NSStackView>) {
+    pub(crate) fn make_sidebar(&self) -> (Retained<NSVisualEffectView>, Retained<NSStackView>) {
         let mtm = self.mtm();
-        // ウィンドウの縁から少し内側に浮かぶ Liquid Glass の板にする（macOS 26 のサイドバーと同じ方向）
-        let glass = NSGlassEffectView::new(mtm);
-        glass.setCornerRadius(SIDEBAR_CORNER_RADIUS);
-        glass.setAutoresizingMask(NSAutoresizingMaskOptions::ViewHeightSizable);
-        // Glass に入ると保証されるのは contentView だけなので、部品はすべてこの中に置く
-        let sidebar = NSView::new(mtm);
-        // 細くするアニメーションの途中で、はみ出した文字が板の外に描かれないようにする
+        // ツールバーと同じぼかしにして、ツールバーとひと続きに見せる
+        let sidebar = NSVisualEffectView::new(mtm);
+        sidebar.setMaterial(NSVisualEffectMaterial::Popover);
+        sidebar.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
+        sidebar.setState(NSVisualEffectState::FollowsWindowActiveState);
+        sidebar.setAutoresizingMask(NSAutoresizingMaskOptions::ViewHeightSizable);
+        // 細くするアニメーションの途中で、はみ出した文字がページの上に描かれないようにする
         sidebar.setClipsToBounds(true);
-        glass.setContentView(Some(&sidebar));
 
         // 「新しいタブ」（＋ のアイコンと文字。アイコンはタブの行のファビコンと同じ位置）
         let new_tab_icon = secondary_symbol_button(mtm, "plus", "新しいタブ", self, sel!(newTab:));
@@ -182,12 +175,10 @@ impl WindowController {
         sidebar.addSubview(&scroll);
 
         let clip = scroll.contentView();
-        let top = new_tab
-            .topAnchor()
-            .constraintEqualToAnchor_constant(&sidebar.topAnchor(), SIDEBAR_PADDING);
-        top.setActive(true);
-        let _ = self.ivars().sidebar_top.set(top);
         let constraints = [
+            new_tab
+                .topAnchor()
+                .constraintEqualToAnchor_constant(&sidebar.topAnchor(), SIDEBAR_PADDING),
             new_tab_icon
                 .leadingAnchor()
                 .constraintEqualToAnchor_constant(&sidebar.leadingAnchor(), NEW_TAB_LEADING),
@@ -246,7 +237,7 @@ impl WindowController {
         new_tab_trailing.setPriority(500.0);
         new_tab_trailing.setActive(true);
         let _ = self.ivars().sidebar_new_tab_title.set(new_tab);
-        (glass, tab_list)
+        (sidebar, tab_list)
     }
 
     /// サイドバーのタブ 1 行を作る。
