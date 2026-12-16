@@ -11,10 +11,10 @@ use objc2::{
     ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
 };
 use objc2_app_kit::{
-    NSColor, NSControl, NSFocusRingType, NSFont, NSGlassEffectView, NSLineBreakMode, NSResponder,
-    NSTextField, NSTextView, NSView,
+    NSButton, NSColor, NSControl, NSFocusRingType, NSFont, NSGlassEffectView, NSLineBreakMode,
+    NSResponder, NSStackView, NSTextField, NSTextView, NSView,
 };
-use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSString};
+use objc2_foundation::{NSArray, NSObject, NSObjectProtocol, NSPoint, NSString};
 use url::Url;
 
 use crate::ui::{is_same_object, secondary_symbol_button, symbol_image};
@@ -79,6 +79,16 @@ pub(crate) const PRIVATE_ADDRESS_BAR_ALPHA: f64 = 0.35;
 /// アドレスバーの右端から星（ブックマーク）までの間隔
 pub(crate) const BOOKMARK_BUTTON_INSET: f64 = 6.0;
 
+/// アドレスバーの右端に並べるボタン（翻訳・広告ブロック・星）の間隔
+const TRAILING_BUTTON_SPACING: f64 = 6.0;
+
+/// 翻訳のボタンのアイコン（訳してあるときは、アクセントカラーで塗る）
+const TRANSLATE_SYMBOL: &str = "translate";
+
+/// 広告ブロックのボタンのアイコン（ブロックしている / このサイトでは止めている）
+const BLOCKER_ON_SYMBOL: &str = "shield.lefthalf.filled";
+const BLOCKER_OFF_SYMBOL: &str = "shield.slash";
+
 impl WindowController {
     /// アドレスバーを作る（ツールバーの左右中央に置く。幅は空きに合わせて最小〜最大の間で伸縮）。
     /// 見た目は Zen ブラウザに合わせ、枠なしの文字欄を半透明の角丸の背景（NSBox）に載せる
@@ -102,6 +112,44 @@ impl WindowController {
             address_bar.setDelegate(Some(ProtocolObject::from_ref(self)));
         }
         address_bar
+    }
+
+    /// アドレスバーの右端に並べるボタン（翻訳・広告ブロック・星）と、それを並べた NSStackView
+    fn make_trailing_buttons(&self) -> (Retained<NSStackView>, [Retained<NSButton>; 3]) {
+        let mtm = self.mtm();
+        let translate_button =
+            secondary_symbol_button(mtm, TRANSLATE_SYMBOL, "翻訳", self, sel!(translatePage:));
+        let blocker_button = secondary_symbol_button(
+            mtm,
+            BLOCKER_ON_SYMBOL,
+            "広告ブロック",
+            self,
+            sel!(toggleSiteContentBlocking:),
+        );
+        let bookmark_button = secondary_symbol_button(
+            mtm,
+            "star",
+            "ブックマークに追加",
+            self,
+            sel!(toggleBookmark:),
+        );
+        let trailing = NSStackView::stackViewWithViews(
+            &NSArray::from_slice(&[
+                translate_button.as_super().as_super(),
+                blocker_button.as_super().as_super(),
+                bookmark_button.as_super().as_super(),
+            ]),
+            mtm,
+        );
+        trailing.setSpacing(TRAILING_BUTTON_SPACING);
+        trailing.setTranslatesAutoresizingMaskIntoConstraints(false);
+        for button in [&translate_button, &blocker_button, &bookmark_button] {
+            button.setHidden(true);
+        }
+        (
+            trailing,
+            [translate_button, blocker_button, bookmark_button],
+        )
     }
 
     pub(super) fn make_address_bar(&self) {
@@ -143,21 +191,15 @@ impl WindowController {
             .centerYAnchor()
             .constraintEqualToAnchor(&content.centerYAnchor())
             .setActive(true);
-        // 右端の星（ブックマーク）
-        let bookmark_button = secondary_symbol_button(
-            mtm,
-            "star",
-            "ブックマークに追加",
-            self,
-            sel!(toggleBookmark:),
-        );
-        bookmark_button.setHidden(true);
-        content.addSubview(&bookmark_button);
-        bookmark_button
+        // 右端に翻訳・広告ブロック・星（ブックマーク）を並べる（隠したボタンは詰める）
+        let (trailing, [translate_button, blocker_button, bookmark_button]) =
+            self.make_trailing_buttons();
+        content.addSubview(&trailing);
+        trailing
             .trailingAnchor()
             .constraintEqualToAnchor_constant(&content.trailingAnchor(), -BOOKMARK_BUTTON_INSET)
             .setActive(true);
-        bookmark_button
+        trailing
             .centerYAnchor()
             .constraintEqualToAnchor(&content.centerYAnchor())
             .setActive(true);
@@ -171,7 +213,7 @@ impl WindowController {
             .constraintEqualToAnchor_constant(&security_button.trailingAnchor(), 4.0);
         address_bar
             .trailingAnchor()
-            .constraintEqualToAnchor_constant(&bookmark_button.leadingAnchor(), -4.0)
+            .constraintEqualToAnchor_constant(&trailing.leadingAnchor(), -4.0)
             .setActive(true);
         address_bar
             .centerYAnchor()
@@ -194,6 +236,8 @@ impl WindowController {
         preferred.setActive(true);
         let _ = ivars.address_box.set(address_box);
         let _ = ivars.bookmark_button.set(bookmark_button);
+        let _ = ivars.translate_button.set(translate_button);
+        let _ = ivars.blocker_button.set(blocker_button);
         let _ = ivars
             .security_button
             .set((security_button, leading_plain, leading_with_icon));
@@ -317,5 +361,57 @@ impl WindowController {
             leading_with_icon.setActive(false);
             leading_plain.setActive(true);
         }
+    }
+}
+
+impl WindowController {
+    /// アドレスバーの翻訳のボタンを、表示中のタブの翻訳の状態に合わせる（Web のページでなければ隠す）
+    pub(crate) fn refresh_translate_button(&self) {
+        let Some(button) = self.ivars().translate_button.get() else {
+            return;
+        };
+        button.setHidden(self.active_host().is_none());
+        let (tint, tip) = match self.active_translation() {
+            super::translation::Translation::Original => {
+                (NSColor::secondaryLabelColor(), "ページを翻訳")
+            }
+            super::translation::Translation::Translating(_) => (
+                NSColor::controlAccentColor(),
+                "翻訳しています（押すと原文に戻す）",
+            ),
+            super::translation::Translation::Translated => {
+                (NSColor::controlAccentColor(), "原文を表示")
+            }
+        };
+        button.setContentTintColor(Some(&tint));
+        button.setToolTip(Some(&NSString::from_str(tip)));
+    }
+
+    /// アドレスバーの広告ブロックのボタンを、表示中のページに合わせる（使えないときは隠す）
+    pub(crate) fn refresh_blocker_button(&self) {
+        let Some(button) = self.ivars().blocker_button.get() else {
+            return;
+        };
+        let host = self.active_host();
+        let usable = crate::content_blocker::enabled() && host.is_some();
+        button.setHidden(!usable);
+        let Some(host) = host.filter(|_| usable) else {
+            return;
+        };
+        let domain = crate::content_blocker::site_domain(&host);
+        let (symbol, tip) =
+            if crate::content_blocker::is_exception(self.current_space().as_deref(), &host) {
+                (
+                    BLOCKER_OFF_SYMBOL,
+                    format!("{domain} ではブロックしていません（押すとブロックする）"),
+                )
+            } else {
+                (
+                    BLOCKER_ON_SYMBOL,
+                    format!("{domain} で広告とトラッカーをブロックしています（押すと止める）"),
+                )
+            };
+        button.setImage(symbol_image(symbol, "広告ブロック").as_deref());
+        button.setToolTip(Some(&NSString::from_str(&tip)));
     }
 }
