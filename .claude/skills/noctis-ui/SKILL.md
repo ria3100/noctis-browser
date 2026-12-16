@@ -1,37 +1,47 @@
 ---
 name: noctis-ui
-description: noctis の macOS UI（crates/shell-macos の AppKit 部分）を作る・変えるときの指針。ウィンドウ、ツールバー、サイドバー、タブ、メニュー、補助パネル、ボタン、色、SF Symbols、ダークモード、アクセシビリティ設定、Liquid Glass（NSGlassEffectView など macOS 26 の API）を扱うときに使う。Web ページの中身や Rust 一般の書き方には使わない（後者は rust-best-practices）。
+description: noctis の macOS UI（crates/shell-macos の AppKit 部分）を新しく設計する・変える・レビューするときの指針。ウィンドウ、ツールバー、サイドバー、タブ、メニュー、補助パネル、ボタン・入力部品、色、SF Symbols、Liquid Glass、キーボード操作・VoiceOver を扱う作業で使う。見た目や操作が変わらない Rust の実装・ロジックの変更、Web ページの中身には使わない。
 ---
 
 # noctis の UI
 
-noctis の UI は、Rust から objc2 で AppKit を直接使って作っている。SwiftUI も Swift もない。
-この skill は、Apple の HIG の macOS 向けの原則と、noctis で決めている作り方をまとめたもの。
+noctis の UI は、Rust から objc2 で AppKit を直接使って作っている（SwiftUI も Swift もない）。
+この skill は、Apple の HIG の考え方を noctis 向けに自分の言葉でまとめ、AppKit での作り方と
+noctis の決まりを添えたもの。HIG の本文は写さず、根拠はリンクで示す。
 
-前提:
-- 対応 OS は **macOS 26 以上**（`flake.nix` の `darwinMinVersionHook` と `scripts/bundle.sh` の
-  `LSMinimumSystemVersion`）。macOS 26 の SDK（`apple-sdk_26`）でビルドするので、標準の部品は自動で
-  Liquid Glass の見た目になる。macOS 26 の API は OS を確かめずに使ってよい。
-  26 より前の macOS の見た目や API の情報（HIG の旧版、古い記事）を混ぜない。
-- バインディングは objc2-app-kit / objc2-web-kit 0.3.2。新しい API は、使う前に
+## 前提
+
+- **対応 OS は macOS 26 以上**（`flake.nix` の `darwinMinVersionHook`、`scripts/bundle.sh` の
+  `LSMinimumSystemVersion`）。macOS 26 の SDK でビルドするので、標準の部品は自動で Liquid Glass の見た目になる。
+  26.0 の API は OS を確かめずに使ってよい。**26 より前の見た目や API の情報（HIG の旧版、古い記事）を混ぜない。**
+- バインディングは objc2-app-kit / objc2-web-kit 0.3.2。API を使う前に、名前と型を
   `~/.cargo/registry/src/*/objc2-app-kit-0.3.2/src/generated/` と SDK のヘッダー
-  （`$(xcrun --show-sdk-path)/System/Library/Frameworks/AppKit.framework/Headers`）で名前と型を確かめる。
+  （`$(xcrun --show-sdk-path)/System/Library/Frameworks/AppKit.framework/Headers`）で確かめる。
 
-## 1. 原則（HIG の macOS 向け）
+## 使い方
 
-1. **すべての操作をメニューバーに置く。** ツールバー・右クリックメニュー・ボタンだけにある操作を作らない。
-   標準のショートカット（⌘T、⌘W、⌘L、⌘[、⌘]、⌘F、⌘G、⇧⌘G、⌘+、⌘−、⌘0 など）は意味を変えない。
-   新しいショートカットは `menu.rs` で既存のものと重ならないか確かめる。
-2. **内容が主役。** 操作の部品（ツールバー・サイドバー・検索バー）は控えめにし、Web ページの表示を邪魔しない。
-   Liquid Glass は操作の層だけに使い、内容（Web ビュー、一覧の行）には使わない（[references/liquid-glass.md](references/liquid-glass.md)）。
-3. **システムの部品と色を使う。** 自前で描く前に、AppKit の標準の部品で済まないか考える。
-   色は意味で指定する（`labelColor`、`secondaryLabelColor`、`separatorColor`、`controlAccentColor`、
-   `windowBackgroundColor`、`selectedContentBackgroundColor` など）。RGB の直書きはしない。
-   ダークモード、アクセントカラー、ウィンドウが非アクティブのときの見た目は、これでシステムに合わせられる。
-4. **キーボードだけで使える。** 入力欄の Enter / Esc、Tab での移動、メニューからの操作を確かめる。
-5. **ユーザーの設定に従う。** 「透明度を下げる」「視差効果を減らす」「コントラストを上げる」に従う（§4）。
+| 作業 | 読むもの |
+|---|---|
+| ウィンドウ、ツールバー、サイドバー、分割、補助ウィンドウ、シート | [references/windows-and-navigation.md](references/windows-and-navigation.md) |
+| ボタン、メニュー、入力欄、色、文字、SF Symbols、素材、Liquid Glass | [references/controls-and-materials.md](references/controls-and-materials.md) |
+| キーボード操作、VoiceOver、アクセシビリティの設定、アニメーション | [references/accessibility.md](references/accessibility.md) |
+| UI のレビュー | 下の「レビューの確認項目」と、関係する references |
 
-## 2. noctis の作り方
+提案や実装には、次をそろえて書く: **何をどう見せるか → AppKit での作り方（API 名、objc2 での名前）→ 制約 → noctis の該当箇所**。
+
+## 原則
+
+1. **内容が主役。** 操作の部品（ツールバー、サイドバー、検索バー）は控えめにし、Web ページの表示を邪魔しない。
+   Liquid Glass は内容の上に浮かぶ操作の層だけに使う。
+2. **標準の部品を先に使う。** 自前で描く前に、AppKit の部品で済まないか考える。標準の部品は OS の更新や
+   ユーザーの設定（ダークモード、アクセントカラー、透明度、文字の大きさ）に自動で追従する。
+3. **すべての操作をメニューバーに置く。** ツールバー・右クリックメニュー・ボタンにしかない操作を作らない。
+   標準のショートカットの意味は変えない。
+4. **キーボードだけで使える。** 入力欄の Enter / Esc、Tab での移動、メニューとショートカットからの操作。
+5. **ユーザーの設定に従う。** 「透明度を下げる」「視差効果を減らす」「コントラストを上げる」を尊重する。
+6. **一貫させる。** 寸法・角の丸み・余白・アニメーションの時間は、既存の値にそろえる。
+
+## noctis の決まり
 
 ### 部品を作る関数
 新しく書く前に、既にある関数を使う。
@@ -50,55 +60,39 @@ objc2 が unsafe にしている呼び出しで、前提が型だけで成り立
 前提を呼び出し側が守る必要があるもの（KVO、delegate、非公開 API）は、その場で `// SAFETY:` を付けて書く。
 
 ### 寸法と定数
-- 寸法・時間・透明度は、使うモジュールの先頭に `const` で置き、doc コメントで意味を書く
-  （例: `window/sidebar.rs` の `SIDEBAR_WIDTH`、`window/address_bar.rs` の `ADDRESS_BAR_HEIGHT`）。
-  同じ値を別のモジュールで使うなら、`pub(crate)` にして共有する。
-- 寸法の目安（いまの値）: サイドバー 240pt（コンパクト 52pt）、タブの行 32pt、アドレスバーの高さ 28pt、
-  角の丸み 8〜10pt、ファビコン 16pt。新しい部品はこれと揃える。
-- アニメーションは 0.15〜0.25 秒（`SIDEBAR_ANIMATION_DURATION` など）。
-- SF Symbols の名前も定数にする（例: `NEW_TAB_SYMBOL`）。名前は SF Symbols アプリで確かめ、
-  （`symbol_image` は見つからないと None、`symbol_button` は panic する）。
+- 寸法・時間・透明度・SF Symbols の名前は、使うモジュールの先頭に `const` で置き、doc コメントで意味を書く。
+  複数のモジュールで使うなら `pub(crate)` にして共有する。
+- いまの値: サイドバー 240pt（コンパクト 52pt）、タブの行 32pt、アドレスバーの高さ 28pt、
+  角の丸み 8〜10pt、ファビコン 16pt、アニメーション 0.15〜0.25 秒。新しい部品はこれにそろえる。
 
 ### 文言（日本語）
-- UI の言語は日本語。です・ます調は使わず、短い動詞句か名詞にする（「新しいタブ」「履歴を消去…」）。
+- UI の言語は日本語。です・ます調にせず、短い動詞句か名詞にする（「新しいタブ」「履歴を消去…」）。
 - 押すとさらに入力や確認を求める項目は、末尾に「…」（三点リーダー 1 文字）を付ける。
-- 画像だけのボタンには、必ず `accessibilityDescription`（`symbol_image` の第 2 引数）とツールチップを付ける。
-- 確認のシートは、何が起きるかを題名に書き、取り消せない操作はボタン名に動詞を使う（「消去」など）。
+- 画像だけのボタンには、`accessibilityDescription`（`symbol_image` の第 2 引数）とツールチップを付ける。
+- 確認のシートは、題名に何が起きるかを書き、取り消せない操作のボタンは動詞にする（「消去」）。
+- 欄の幅に収まるか、いちばん長い文言で確かめる（収まらないなら幅か文言を変える）。
 
 ### ウィンドウの種類
-- 通常のウィンドウとプライベートウィンドウ（`WindowKind`）。プライベートは暗い外観と紫のアドレスバーで
-  見分けられるようにしている。新しい部品も `is_private()` を見て、見分けが崩れないか確かめる。
-- 補助のウィンドウは閉じても解放しない（`keep_when_closed`）。開き直すときは前面に出す。
+- 通常とプライベート（`WindowKind`）。プライベートは暗い外観と紫のアドレスバーで見分ける。
+  新しい部品も `is_private()` を見て、見分けが崩れないか確かめる。
 
-## 3. Liquid Glass（macOS 26 以降）
-
-詳細と API の対応は [references/liquid-glass.md](references/liquid-glass.md)。要点だけ書く。
-
-- 標準のツールバー、メニュー、ポップオーバー、シートは、何もしなくても macOS 26 で新しい見た目になる。
-  まずは標準の部品に任せ、自前の背景（`NSVisualEffectView` や塗り）がそれを打ち消していないか確かめる。
-- 自前で Glass を使うのは、ウィンドウの内容の上に浮かぶ操作の部品だけ（例: ページ内検索のバー）。
-  Glass の上に Glass を重ねない。近くに複数置くなら `NSGlassEffectContainerView` でまとめる。
-
-## 4. アクセシビリティの設定
-
-`NSWorkspace::sharedWorkspace()` で読み、変わったら
-`NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification`（`NSWorkspace` の通知センター）で受けて見直す。
-
-| 設定 | メソッド | すること |
-|---|---|---|
-| 透明度を下げる | `accessibilityDisplayShouldReduceTransparency` | 半透明の背景を不透明にする（標準の部品は自動） |
-| 視差効果を減らす | `accessibilityDisplayShouldReduceMotion` | 移動や拡大のアニメーションをやめるか、短いフェードにする |
-| コントラストを上げる | `accessibilityDisplayShouldIncreaseContrast` | 薄い区切り線や淡い塗りを濃くする |
-| 色以外でも区別 | `accessibilityDisplayShouldDifferentiateWithoutColor` | 色だけで状態を表さない（記号や文字を添える） |
-
-## 5. 変えたら確かめること
+## レビューの確認項目
 
 UI を変えたら、ビルドして `.app` を起動し、画面で確かめる（スクリーンショットはウィンドウだけを撮る）。
 
-- [ ] ライト／ダーク、通常／プライベートの 4 通りで、文字が読め、区切りが見える
-- [ ] ウィンドウを非アクティブにしたときの見た目が不自然でない
-- [ ] サイドバーの表示／非表示／コンパクト、ターミナルの表示／非表示でレイアウトが崩れない
-- [ ] ウィンドウを小さくしても部品が重ならない
-- [ ] メニューバーから同じ操作ができ、ショートカットが効く
-- [ ] 「透明度を下げる」「視差効果を減らす」を入れても使える
+- [ ] ライト／ダーク × 通常／プライベートの 4 通りで、文字が読め、区切りが見える
+- [ ] ウィンドウが非アクティブのときの見た目が不自然でない
+- [ ] サイドバーの表示／非表示／コンパクト、ターミナルの表示／非表示、ウィンドウの縮小で崩れない
+- [ ] 文言が欄に収まる（切れない）
+- [ ] メニューバーから同じ操作ができ、ショートカットが効く。キーボードだけで操作できる
+- [ ] 画像だけのボタンに説明があり、VoiceOver で読み上げられる
+- [ ] 「透明度を下げる」「視差効果を減らす」「コントラストを上げる」を入れても使える
+- [ ] Liquid Glass を内容の上に使っていない、Glass を重ねていない
 - [ ] `cargo clippy` の警告が 0 件
+
+## HIG（根拠）
+
+- [Designing for macOS](https://developer.apple.com/design/human-interface-guidelines/designing-for-macos)
+- [Layout](https://developer.apple.com/design/human-interface-guidelines/layout)、
+  [Writing](https://developer.apple.com/design/human-interface-guidelines/writing)
+- 各分野のページは references の末尾に挙げる
