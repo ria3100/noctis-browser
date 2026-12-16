@@ -5,10 +5,12 @@
 //! 広告とトラッカーのブロック（WebKit の WKContentRuleList）。
 //!
 //! よく知られた広告・トラッカーのドメインへの、ほかのサイトからの読み込み（third-party）を止める。
-//! 設定でまとめて切り替えられ、サイトごとに「このサイトではブロックしない」にできる（全スペース共通）。
-//! 規則は変わるたびに WebKit で組み立て直し、すべての Web ビューに入れ直す。
+//! 設定でまとめて切り替えられ、開いたページのドメインごとに「ブロックしない」にできる。
+//! 「ブロックしない」はスペースごとに保存する（プライベートウィンドウと一時プロファイルでは、起動している間だけ覚える）。
+//! 規則はスペースごとに WebKit で組み立て、そのスペースのタブの Web ビューに入れる。
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 
 use block2::RcBlock;
 use objc2::MainThreadMarker;
@@ -19,11 +21,14 @@ use objc2_web_kit::{WKContentRuleList, WKContentRuleListStore, WKWebView};
 /// 設定「広告とトラッカーをブロック」（NSUserDefaults のキー。保存していなければ有効）
 const DEFAULTS_ENABLED: &str = "ContentBlocking";
 
-/// 「このサイトではブロックしない」にしたホスト（NSUserDefaults のキー）
-const DEFAULTS_EXCEPTIONS: &str = "ContentBlockingExceptions";
+/// 「ブロックしない」にしたドメイン（NSUserDefaults のキーの頭。後ろにスペースの ID を付ける）
+const DEFAULTS_EXCEPTIONS: &str = "ContentBlockingExceptions.";
 
-/// WebKit に保存する規則の名前
-const RULE_LIST_ID: &str = "noctis-content-blocker";
+/// WebKit に保存する規則の名前の頭（後ろにスペースの ID を付ける）
+const RULE_LIST_ID: &str = "noctis-content-blocker.";
+
+/// プライベートウィンドウの、スペースの ID の代わり
+const PRIVATE_KEY: &str = "private";
 
 /// 止めるドメイン（広告の配信・計測・トラッカー）。サブドメインも含む
 const BLOCKED_DOMAINS: &[&str] = &[
@@ -137,10 +142,28 @@ const BLOCKED_DOMAINS: &[&str] = &[
     "addthis.com",
     "sharethis.com",
 ];
-
 thread_local! {
-    /// 組み立てた規則（組み立て中・無効なら None）
-    static RULE_LIST: RefCell<Option<Retained<WKContentRuleList>>> = const { RefCell::new(None) };
+    /// スペースごとに組み立てた規則（組み立て中・無効なら入っていない）
+    static RULE_LISTS: RefCell<HashMap<String, Retained<WKContentRuleList>>> =
+        RefCell::new(HashMap::new());
+    /// 保存しない「ブロックしない」（プライベートウィンドウと、一時プロファイルのスペース）
+    static MEMORY_EXCEPTIONS: RefCell<HashMap<String, Vec<String>>> =
+        RefCell::new(HashMap::new());
+}
+
+/// 規則と「ブロックしない」を分ける名前（スペースの ID。プライベートウィンドウは PRIVATE_KEY）
+fn key(space: Option<&str>) -> &str {
+    space.unwrap_or(PRIVATE_KEY)
+}
+
+/// 「ブロックしない」を保存しないか
+fn in_memory(space: Option<&str>) -> bool {
+    space.is_none() || crate::profile::is_temporary()
+}
+
+/// 切り替えの単位にするドメイン（ホストから先頭の www. を除いたもの）
+pub(crate) fn site_domain(host: &str) -> String {
+    host.strip_prefix("www.").unwrap_or(host).to_owned()
 }
 
 /// 広告とトラッカーをブロックするか
@@ -153,43 +176,70 @@ pub(crate) fn enabled() -> bool {
 pub(crate) fn set_enabled(enabled: bool) {
     NSUserDefaults::standardUserDefaults()
         .setBool_forKey(enabled, &NSString::from_str(DEFAULTS_ENABLED));
-    rebuild();
+    rebuild_all();
 }
 
-/// 「このサイトではブロックしない」にしたホスト
-fn exceptions() -> Vec<String> {
+/// スペースで「ブロックしない」にしたドメイン
+fn exceptions(space: Option<&str>) -> Vec<String> {
+    if in_memory(space) {
+        return MEMORY_EXCEPTIONS.with(|e| e.borrow().get(key(space)).cloned().unwrap_or_default());
+    }
     NSUserDefaults::standardUserDefaults()
-        .stringArrayForKey(&NSString::from_str(DEFAULTS_EXCEPTIONS))
+        .stringArrayForKey(&NSString::from_str(&format!(
+            "{DEFAULTS_EXCEPTIONS}{}",
+            key(space)
+        )))
         .map_or_else(Vec::new, |hosts| {
             hosts.iter().map(|h| h.to_string()).collect()
         })
 }
 
-/// `host` で「ブロックしない」にしているか
-pub(crate) fn is_exception(host: &str) -> bool {
-    exceptions().iter().any(|h| h == host)
-}
-
-/// `host` の「ブロックしない」を切り替える
-pub(crate) fn toggle_exception(host: &str) {
-    let mut hosts = exceptions();
-    if let Some(index) = hosts.iter().position(|h| h == host) {
-        hosts.remove(index);
-    } else {
-        hosts.push(host.to_owned());
+fn save_exceptions(space: Option<&str>, domains: Vec<String>) {
+    if in_memory(space) {
+        MEMORY_EXCEPTIONS.with(|e| e.borrow_mut().insert(key(space).to_owned(), domains));
+        return;
     }
     let array = NSArray::from_retained_slice(
-        &hosts
+        &domains
             .iter()
             .map(|h| NSString::from_str(h))
             .collect::<Vec<_>>(),
     );
     // SAFETY: NSString の配列（プロパティリストとして保存できる値）を入れる
     unsafe {
-        NSUserDefaults::standardUserDefaults()
-            .setObject_forKey(Some(&array), &NSString::from_str(DEFAULTS_EXCEPTIONS));
+        NSUserDefaults::standardUserDefaults().setObject_forKey(
+            Some(&array),
+            &NSString::from_str(&format!("{DEFAULTS_EXCEPTIONS}{}", key(space))),
+        );
     }
-    rebuild();
+}
+
+/// スペースで、`host` のページのブロックを止めているか
+pub(crate) fn is_exception(space: Option<&str>, host: &str) -> bool {
+    let domain = site_domain(host);
+    exceptions(space).contains(&domain)
+}
+
+/// スペースで、`host` のページのブロックを切り替える
+pub(crate) fn toggle_exception(space: Option<&str>, host: &str) {
+    let domain = site_domain(host);
+    let mut domains = exceptions(space);
+    if let Some(index) = domains.iter().position(|h| *h == domain) {
+        domains.remove(index);
+    } else {
+        domains.push(domain);
+    }
+    save_exceptions(space, domains);
+    rebuild(space);
+}
+
+/// スペースを消したとき、そのスペースの「ブロックしない」と規則も消す
+pub(crate) fn remove_space(space: &str) {
+    NSUserDefaults::standardUserDefaults().removeObjectForKey(&NSString::from_str(&format!(
+        "{DEFAULTS_EXCEPTIONS}{space}"
+    )));
+    MEMORY_EXCEPTIONS.with(|e| e.borrow_mut().remove(space));
+    RULE_LISTS.with(|lists| lists.borrow_mut().remove(space));
 }
 
 /// ドメイン（サブドメインを含む）に当たる、WebKit の url-filter の正規表現
@@ -218,13 +268,22 @@ fn rules_json(exceptions: &[String]) -> String {
     serde_json::Value::Array(rules).to_string()
 }
 
-/// 規則を組み立て直し、すべての Web ビューに入れ直す（無効なら外す）
-pub(crate) fn rebuild() {
+/// すべてのスペースの規則を組み立て直す（起動したときと、設定を変えたとき）
+pub(crate) fn rebuild_all() {
+    for space in crate::space::all() {
+        rebuild(Some(&space.id));
+    }
+    rebuild(None);
+}
+
+/// スペースの規則を組み立て直し、そのスペースのタブに入れ直す（無効なら外す）
+pub(crate) fn rebuild(space: Option<&str>) {
     let Some(mtm) = MainThreadMarker::new() else {
         return;
     };
+    let list_key = key(space).to_owned();
     if !enabled() {
-        RULE_LIST.with(|list| list.replace(None));
+        RULE_LISTS.with(|lists| lists.borrow_mut().remove(&list_key));
         crate::window::refresh_content_blocking();
         return;
     }
@@ -232,34 +291,42 @@ pub(crate) fn rebuild() {
     let Some(store) = (unsafe { WKContentRuleListStore::defaultStore(mtm) }) else {
         return;
     };
-    let done = RcBlock::new(|list: *mut WKContentRuleList, error: *mut NSError| {
+    let identifier = NSString::from_str(&format!("{RULE_LIST_ID}{list_key}"));
+    let done = RcBlock::new(move |list: *mut WKContentRuleList, error: *mut NSError| {
         // SAFETY: WebKit がメインスレッドで、組み立てた規則（または nil）を渡して呼ぶ
         let list = unsafe { list.as_ref() }.map(objc2::Message::retain);
         // SAFETY: 同じく、エラー（または nil）
         if let Some(error) = unsafe { error.as_ref() } {
             eprintln!("noctis: content blocker: {}", error.localizedDescription());
         }
-        RULE_LIST.with(|current| current.replace(list));
+        RULE_LISTS.with(|lists| match list {
+            Some(list) => {
+                lists.borrow_mut().insert(list_key.clone(), list);
+            }
+            None => {
+                lists.borrow_mut().remove(&list_key);
+            }
+        });
         crate::window::refresh_content_blocking();
     });
     // SAFETY: 名前と JSON の文字列、型の合った完了ハンドラを渡すだけ
     unsafe {
         store.compileContentRuleListForIdentifier_encodedContentRuleList_completionHandler(
-            Some(&NSString::from_str(RULE_LIST_ID)),
-            Some(&NSString::from_str(&rules_json(&exceptions()))),
+            Some(&identifier),
+            Some(&NSString::from_str(&rules_json(&exceptions(space)))),
             Some(&done),
         );
     }
 }
 
-/// Web ビューに、いまの規則を入れる（作ったときと、規則が変わったときに呼ぶ）
-pub(crate) fn install(web_view: &WKWebView) {
+/// Web ビューに、スペースのいまの規則を入れる（作ったときと、規則が変わったときに呼ぶ）
+pub(crate) fn install(web_view: &WKWebView, space: Option<&str>) {
     // SAFETY: Web ビューの設定の userContentController に規則を出し入れするだけ（この規則のほかは入れていない）
     unsafe {
         let controller = web_view.configuration().userContentController();
         controller.removeAllContentRuleLists();
-        RULE_LIST.with(|list| {
-            if let Some(list) = list.borrow().as_ref() {
+        RULE_LISTS.with(|lists| {
+            if let Some(list) = lists.borrow().get(key(space)) {
                 controller.addContentRuleList(list);
             }
         });

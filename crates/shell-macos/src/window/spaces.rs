@@ -701,6 +701,7 @@ fn delete_space(mtm: MainThreadMarker, target: &Space) {
     library::remove_space(&target.id);
     crate::site_permissions::remove_space(&target.id);
     crate::shortcuts::remove_space(&target.id);
+    crate::content_blocker::remove_space(&target.id);
     crate::agent::space_removed(&target.id);
     remove_site_data(mtm, &target.id);
     spaces_changed();

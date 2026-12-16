@@ -32,8 +32,9 @@ pub(crate) use new_tab_page::shortcuts_changed;
 pub(crate) fn refresh_content_blocking() {
     for controller in all_controllers() {
         for tab in controller.ivars().tabs.borrow().iter() {
-            crate::content_blocker::install(&tab.web_view);
+            crate::content_blocker::install(&tab.web_view, tab.space.as_deref());
         }
+        controller.refresh_blocker_button();
     }
 }
 pub(crate) use registry::{
@@ -235,6 +236,8 @@ pub(crate) struct Ivars {
     responsive_bar: OnceCell<responsive::Bar>,
     /// コマンドパレット（初めて開くときに作る）
     palette: OnceCell<Retained<palette::Palette>>,
+    /// ツールバーの広告ブロックのボタン
+    blocker_button: OnceCell<Retained<toolbar_button::ToolbarButton>>,
     /// チャットのカラムの左端の、幅を変えるためにつかむ部分
     chat_divider: OnceCell<Retained<NSView>>,
     chat_visible: Cell<bool>,
@@ -1391,7 +1394,8 @@ define_class!(
         #[unsafe(method(toggleSiteContentBlocking:))]
         fn toggle_site_content_blocking(&self, _sender: Option<&AnyObject>) {
             if let Some(host) = self.active_host() {
-                crate::content_blocker::toggle_exception(&host);
+                crate::content_blocker::toggle_exception(self.current_space().as_deref(), &host);
+                self.refresh_blocker_button();
                 if let Some(web_view) = self.active_web_view() {
                     web_view.reload_page();
                 }
@@ -1427,7 +1431,9 @@ define_class!(
             let is_translate = action == Some(sel!(translatePage:));
             let is_site_blocking = action == Some(sel!(toggleSiteContentBlocking:));
             if is_site_blocking {
-                let off = self.active_host().is_some_and(|h| crate::content_blocker::is_exception(&h));
+                let off = self.active_host().is_some_and(|h| {
+                    crate::content_blocker::is_exception(self.current_space().as_deref(), &h)
+                });
                 item.setState(if off {
                     objc2_app_kit::NSControlStateValueOn
                 } else {

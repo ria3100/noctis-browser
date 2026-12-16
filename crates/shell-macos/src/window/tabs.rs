@@ -305,7 +305,7 @@ impl WindowController {
             }
         }
         web_view.setHidden(true);
-        crate::content_blocker::install(&web_view);
+        crate::content_blocker::install(&web_view, space.as_deref());
         container.addSubview(&web_view);
 
         let id = TabId::allocate();
@@ -564,6 +564,7 @@ impl WindowController {
     pub(crate) fn refresh_active_tab_info(&self, address_text: AddressText) {
         self.refresh_new_tab_page();
         self.refresh_responsive_bar();
+        self.refresh_blocker_button();
         let Some(web_view) = self.active_web_view() else {
             return;
         };
