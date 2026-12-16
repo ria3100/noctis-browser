@@ -4,8 +4,8 @@
 
 //! 履歴・ブックマークの保存（noctis-storage）と、それぞれの一覧のウィンドウ。
 //!
-//! ワークスペースごとに分け、~/Library/Application Support/noctis/ に保存する。
-//! Personal は library.sqlite3（ワークスペースを入れる前のデータ）、ほかは library-<ID>.sqlite3。
+//! スペースごとに分け、~/Library/Application Support/noctis/ に保存する。
+//! Personal は library.sqlite3（スペースを入れる前のデータ）、ほかは library-<ID>.sqlite3。
 //! NOCTIS_TEMPORARY_PROFILE のときはメモリ上に保存する（終了すると消える）。
 
 use crate::cocoa::{TargetAction, button, menu_item};
@@ -43,22 +43,22 @@ const COLUMN_URL: &str = "url";
 const COLUMN_TIME: &str = "time";
 
 thread_local! {
-    /// ワークスペースごとのデータベース（開けなかったものは None）
+    /// スペースごとのデータベース（開けなかったものは None）
     static STORAGE: RefCell<HashMap<String, Option<Storage>>> = RefCell::new(HashMap::new());
     static HISTORY_WINDOW: OnceCell<Retained<LibraryWindow>> = const { OnceCell::new() };
     static BOOKMARKS_WINDOW: OnceCell<Retained<LibraryWindow>> = const { OnceCell::new() };
 }
 
-/// ワークスペースの保存先（None ならメモリ上）
-fn path(workspace: &str) -> Option<PathBuf> {
+/// スペースの保存先（None ならメモリ上）
+fn path(space: &str) -> Option<PathBuf> {
     if crate::profile::is_temporary() {
         return None;
     }
     let home = std::env::var_os("HOME")?;
-    let name = if workspace == crate::workspace::PERSONAL_ID {
+    let name = if space == crate::space::PERSONAL_ID {
         "library.sqlite3".to_owned()
     } else {
-        format!("library-{workspace}.sqlite3")
+        format!("library-{space}.sqlite3")
     };
     Some(
         PathBuf::from(home)
@@ -67,12 +67,12 @@ fn path(workspace: &str) -> Option<PathBuf> {
     )
 }
 
-/// ワークスペースのデータベースで `f` を実行する（開けなければ None）
-pub fn with_storage<R>(workspace: &str, f: impl FnOnce(&Storage) -> R) -> Option<R> {
+/// スペースのデータベースで `f` を実行する（開けなければ None）
+pub fn with_storage<R>(space: &str, f: impl FnOnce(&Storage) -> R) -> Option<R> {
     STORAGE.with(|cell| {
         cell.borrow_mut()
-            .entry(workspace.to_owned())
-            .or_insert_with(|| match Storage::open(path(workspace).as_deref()) {
+            .entry(space.to_owned())
+            .or_insert_with(|| match Storage::open(path(space).as_deref()) {
                 Ok(storage) => Some(storage),
                 Err(error) => {
                     eprintln!("noctis: 履歴を開けませんでした: {error}");
@@ -84,10 +84,10 @@ pub fn with_storage<R>(workspace: &str, f: impl FnOnce(&Storage) -> R) -> Option
     })
 }
 
-/// ワークスペースの履歴とブックマークを消す（ワークスペースを消すとき）
-pub fn remove_workspace(workspace: &str) {
-    STORAGE.with(|cell| cell.borrow_mut().remove(workspace));
-    if let Some(path) = path(workspace) {
+/// スペースの履歴とブックマークを消す（スペースを消すとき）
+pub fn remove_space(space: &str) {
+    STORAGE.with(|cell| cell.borrow_mut().remove(space));
+    if let Some(path) = path(space) {
         // SQLite の書きかけのファイル（-wal・-shm）も消す
         for suffix in ["", "-wal", "-shm"] {
             let mut file = path.clone().into_os_string();
@@ -95,10 +95,10 @@ pub fn remove_workspace(workspace: &str) {
             let _ = std::fs::remove_file(file);
         }
     }
-    // 開いている一覧がこのワークスペースのものなら閉じる
+    // 開いている一覧がこのスペースのものなら閉じる
     for cell in [&HISTORY_WINDOW, &BOOKMARKS_WINDOW] {
         if let Some(window) = cell.with(|cell| cell.get().cloned())
-            && *window.ivars().workspace.borrow() == workspace
+            && *window.ivars().space.borrow() == space
             && let Some(panel) = window.ivars().window.get()
         {
             panel.close();
@@ -119,11 +119,11 @@ fn is_recordable(url: &str) -> bool {
 }
 
 /// ページを訪れたことを履歴に記録する
-pub fn record_visit(workspace: &str, url: &str, title: &str) {
+pub fn record_visit(space: &str, url: &str, title: &str) {
     if !is_recordable(url) {
         return;
     }
-    with_storage(workspace, |s| {
+    with_storage(space, |s| {
         if let Err(error) = s.record_visit(url, title, now()) {
             eprintln!("noctis: 履歴を保存できませんでした: {error}");
         }
@@ -132,11 +132,11 @@ pub fn record_visit(workspace: &str, url: &str, title: &str) {
 }
 
 /// 読み込み後に分かったタイトルを履歴に記録する
-pub fn update_title(workspace: &str, url: &str, title: &str) {
+pub fn update_title(space: &str, url: &str, title: &str) {
     if !is_recordable(url) {
         return;
     }
-    with_storage(workspace, |s| {
+    with_storage(space, |s| {
         if let Err(error) = s.update_title(url, title) {
             eprintln!("noctis: 履歴を保存できませんでした: {error}");
         }
@@ -144,26 +144,26 @@ pub fn update_title(workspace: &str, url: &str, title: &str) {
     refresh_history_window();
 }
 
-/// ワークスペースの履歴のウィンドウを出す
-pub fn show_history(mtm: MainThreadMarker, workspace: &str) {
+/// スペースの履歴のウィンドウを出す
+pub fn show_history(mtm: MainThreadMarker, space: &str) {
     let window = HISTORY_WINDOW.with(|cell| {
         cell.get_or_init(|| LibraryWindow::new(mtm, Kind::History))
             .clone()
     });
-    window.show(workspace);
+    window.show(space);
 }
 
-/// ワークスペースのブックマークのウィンドウを出す
-pub fn show_bookmarks(mtm: MainThreadMarker, workspace: &str) {
+/// スペースのブックマークのウィンドウを出す
+pub fn show_bookmarks(mtm: MainThreadMarker, space: &str) {
     let window = BOOKMARKS_WINDOW.with(|cell| {
         cell.get_or_init(|| LibraryWindow::new(mtm, Kind::Bookmarks))
             .clone()
     });
-    window.show(workspace);
+    window.show(space);
 }
 
-/// ワークスペースの名前が変わった。開いている一覧の題名を合わせる
-pub fn workspaces_changed() {
+/// スペースの名前が変わった。開いている一覧の題名を合わせる
+pub fn spaces_changed() {
     for cell in [&HISTORY_WINDOW, &BOOKMARKS_WINDOW] {
         if let Some(window) = cell.with(|cell| cell.get().cloned()) {
             window.refresh_title();
@@ -192,18 +192,18 @@ pub fn is_bookmarkable(url: &str) -> bool {
     is_recordable(url)
 }
 
-pub fn is_bookmarked(workspace: &str, url: &str) -> bool {
-    with_storage(workspace, |s| s.is_bookmarked(url))
+pub fn is_bookmarked(space: &str, url: &str) -> bool {
+    with_storage(space, |s| s.is_bookmarked(url))
         .and_then(Result::ok)
         .unwrap_or(false)
 }
 
 /// ブックマークに追加する（すでにあれば外す）
-pub fn toggle_bookmark(workspace: &str, url: &str, title: &str) {
+pub fn toggle_bookmark(space: &str, url: &str, title: &str) {
     if !is_bookmarkable(url) {
         return;
     }
-    let result = with_storage(workspace, |s| -> Result<(), noctis_storage::Error> {
+    let result = with_storage(space, |s| -> Result<(), noctis_storage::Error> {
         if s.is_bookmarked(url)? {
             s.remove_bookmark(url)
         } else {
@@ -217,8 +217,8 @@ pub fn toggle_bookmark(workspace: &str, url: &str, title: &str) {
 }
 
 /// ブックマーク（追加した順）
-pub fn bookmarks(workspace: &str) -> Vec<noctis_storage::Bookmark> {
-    with_storage(workspace, |s| s.bookmarks(""))
+pub fn bookmarks(space: &str) -> Vec<noctis_storage::Bookmark> {
+    with_storage(space, |s| s.bookmarks(""))
         .and_then(Result::ok)
         .unwrap_or_default()
 }
@@ -241,8 +241,8 @@ struct Row {
 #[derive(Default)]
 pub struct Ivars {
     kind: Kind,
-    /// 表示しているワークスペースの ID
-    workspace: RefCell<String>,
+    /// 表示しているスペースの ID
+    space: RefCell<String>,
     window: OnceCell<Retained<NSWindow>>,
     table: OnceCell<Retained<NSTableView>>,
     search: OnceCell<Retained<NSSearchField>>,
@@ -483,8 +483,8 @@ impl LibraryWindow {
         unsafe { msg_send![super(this), init] }
     }
 
-    fn show(&self, workspace: &str) {
-        workspace.clone_into(&mut self.ivars().workspace.borrow_mut());
+    fn show(&self, space: &str) {
+        space.clone_into(&mut self.ivars().space.borrow_mut());
         let window = self.ivars().window.get_or_init(|| self.make_window());
         self.refresh_title();
         self.reload();
@@ -494,12 +494,12 @@ impl LibraryWindow {
         }
     }
 
-    /// 表示しているワークスペースのデータベースで `f` を実行する
+    /// 表示しているスペースのデータベースで `f` を実行する
     fn with_library<R>(&self, f: impl FnOnce(&Storage) -> R) -> Option<R> {
-        with_storage(&self.ivars().workspace.borrow(), f)
+        with_storage(&self.ivars().space.borrow(), f)
     }
 
-    /// 題名を「履歴（ワークスペースの名前）」にする
+    /// 題名を「履歴（スペースの名前）」にする
     fn refresh_title(&self) {
         let Some(window) = self.ivars().window.get() else {
             return;
@@ -508,8 +508,8 @@ impl LibraryWindow {
             Kind::History => "履歴",
             Kind::Bookmarks => "ブックマーク",
         };
-        let title = match crate::workspace::get(&self.ivars().workspace.borrow()) {
-            Some(workspace) => format!("{base}（{}）", workspace.name),
+        let title = match crate::space::get(&self.ivars().space.borrow()) {
+            Some(space) => format!("{base}（{}）", space.name),
             None => base.to_owned(),
         };
         window.setTitle(&NSString::from_str(&title));

@@ -27,56 +27,53 @@ use crate::security;
 use crate::window::Activation;
 
 thread_local! {
-    /// ワークスペースごとの Web ビューの設定（Cookie などの保存先を含む。全ウィンドウで共有する）
+    /// スペースごとの Web ビューの設定（Cookie などの保存先を含む。全ウィンドウで共有する）
     static CONFIGURATIONS: RefCell<HashMap<String, Retained<WKWebViewConfiguration>>> =
         RefCell::new(HashMap::new());
 }
 
-/// ワークスペースの Web ビューの設定（全ウィンドウで共有する）
-pub(crate) fn workspace_configuration(
+/// スペースの Web ビューの設定（全ウィンドウで共有する）
+pub(crate) fn space_configuration(
     mtm: MainThreadMarker,
-    workspace: &str,
+    space: &str,
 ) -> Retained<WKWebViewConfiguration> {
     CONFIGURATIONS.with(|configurations| {
         configurations
             .borrow_mut()
-            .entry(workspace.to_owned())
-            .or_insert_with(|| make_configuration(mtm, &workspace_data_store(mtm, workspace)))
+            .entry(space.to_owned())
+            .or_insert_with(|| make_configuration(mtm, &space_data_store(mtm, space)))
             .clone()
     })
 }
 
-/// ワークスペースの設定を捨てる（ワークスペースを消すとき。データストアを消す前に呼ぶ）
-pub(crate) fn forget_workspace_configuration(workspace: &str) {
-    CONFIGURATIONS.with(|configurations| configurations.borrow_mut().remove(workspace));
+/// スペースの設定を捨てる（スペースを消すとき。データストアを消す前に呼ぶ）
+pub(crate) fn forget_space_configuration(space: &str) {
+    CONFIGURATIONS.with(|configurations| configurations.borrow_mut().remove(space));
 }
 
-/// ワークスペースのサイトのデータの保存先（データストアの ID）。Personal は既定のデータストアなので None
-pub(crate) fn workspace_store_id(workspace: &str) -> Option<Retained<NSUUID>> {
-    if workspace == crate::workspace::PERSONAL_ID {
+/// スペースのサイトのデータの保存先（データストアの ID）。Personal は既定のデータストアなので None
+pub(crate) fn space_store_id(space: &str) -> Option<Retained<NSUUID>> {
+    if space == crate::space::PERSONAL_ID {
         return None;
     }
-    NSUUID::initWithUUIDString(NSUUID::alloc(), &NSString::from_str(workspace))
+    NSUUID::initWithUUIDString(NSUUID::alloc(), &NSString::from_str(space))
 }
 
-/// ワークスペースのデータストア。Personal は既定のデータストア（ワークスペースを入れる前のデータ）。
+/// スペースのデータストア。Personal は既定のデータストア（スペースを入れる前のデータ）。
 /// 一時プロファイルでは保存しないデータストアにする
-pub(crate) fn workspace_data_store(
-    mtm: MainThreadMarker,
-    workspace: &str,
-) -> Retained<WKWebsiteDataStore> {
+pub(crate) fn space_data_store(mtm: MainThreadMarker, space: &str) -> Retained<WKWebsiteDataStore> {
     // SAFETY: メインスレッドでデータストアを作る・引くだけ
     let store = unsafe {
         if crate::profile::is_temporary() {
             WKWebsiteDataStore::nonPersistentDataStore(mtm)
         } else {
-            match workspace_store_id(workspace) {
+            match space_store_id(space) {
                 Some(id) => WKWebsiteDataStore::dataStoreForIdentifier(&id, mtm),
                 None => WKWebsiteDataStore::defaultDataStore(mtm),
             }
         }
     };
-    crate::notifications::attach_data_store(&store, workspace);
+    crate::notifications::attach_data_store(&store, space);
     store
 }
 

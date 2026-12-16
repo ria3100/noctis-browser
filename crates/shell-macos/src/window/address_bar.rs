@@ -252,7 +252,7 @@ impl WindowController {
         let items = if typed.trim().is_empty() {
             Vec::new()
         } else {
-            library::with_storage(&self.library_workspace(), |s| {
+            library::with_storage(&self.library_space(), |s| {
                 s.suggestions(&typed, suggestions::LIMIT)
             })
             .and_then(Result::ok)

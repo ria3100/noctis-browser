@@ -4,7 +4,7 @@
 
 //! ウィンドウの右側のカラムに出す、AI エージェントとのチャット。
 //!
-//! - 上: セッションの選択（全ワークスペースのセッションを、ワークスペースごとに並べる）、新しいチャット、その他の操作
+//! - 上: セッションの選択（全スペースのセッションを、スペースごとに並べる）、新しいチャット、その他の操作
 //! - 中: 会話（ネットワークにつながない WKWebView。`chat.html`）
 //! - 下: 入力欄（Enter で送信、Shift+Enter で改行）と送信・停止のボタン
 //!
@@ -81,7 +81,7 @@ const TITLE_MAX_CHARS: usize = 40;
 /// 会話の表示
 const CHAT_HTML: &str = include_str!("chat.html");
 
-/// 新しいチャットのメニュー項目に持たせる値の区切り（エージェントとワークスペースの ID の間）
+/// 新しいチャットのメニュー項目に持たせる値の区切り（エージェントとスペースの ID の間）
 const NEW_CHAT_SEPARATOR: char = '\u{1f}';
 
 #[derive(Default)]
@@ -133,10 +133,10 @@ define_class!(
                 .and_then(NSMenuItem::representedObject)
                 .and_then(|object| object.downcast::<NSString>().ok())
                 .map_or_default(|s| s.to_string());
-            if let Some((kind, workspace)) = spec.split_once(NEW_CHAT_SEPARATOR)
+            if let Some((kind, space)) = spec.split_once(NEW_CHAT_SEPARATOR)
                 && let Some(kind) = AgentKind::from_key(kind)
             {
-                self.start_new_chat(workspace, kind);
+                self.start_new_chat(space, kind);
             }
         }
 
@@ -230,7 +230,7 @@ define_class!(
     }
 
     unsafe impl WKNavigationDelegate for ChatPanel {
-        /// 会話の表示の中では移動させない。リンクはセッションのワークスペースの新しいタブで開く
+        /// 会話の表示の中では移動させない。リンクはセッションのスペースの新しいタブで開く
         #[unsafe(method(webView:decidePolicyForNavigationAction:decisionHandler:))]
         fn decide_policy(
             &self,
@@ -281,19 +281,19 @@ impl SessionId {
 }
 
 impl ChatPanel {
-    /// カラムを作る（ビューは `view()`）。`workspace` は最初に選ぶセッションのワークスペース
-    pub(crate) fn new(mtm: MainThreadMarker, workspace: Option<&str>) -> Retained<Self> {
+    /// カラムを作る（ビューは `view()`）。`space` は最初に選ぶセッションのスペース
+    pub(crate) fn new(mtm: MainThreadMarker, space: Option<&str>) -> Retained<Self> {
         let this: Retained<Self> = {
             let this = Self::alloc(mtm).set_ivars(ChatPanelIvars::default());
             // SAFETY: NSObject の init を呼ぶだけ
             unsafe { msg_send![super(this), init] }
         };
         this.build();
-        let initial = workspace.and_then(|workspace| {
+        let initial = space.and_then(|space| {
             agent::sessions()
                 .into_iter()
                 .rev()
-                .find(|s| s.workspace == workspace)
+                .find(|s| s.space == space)
                 .map(|s| s.id)
         });
         this.ivars().session.set(initial);
@@ -546,14 +546,14 @@ impl ChatPanel {
             }
             return;
         }
-        // セッションがなければ、ウィンドウのワークスペースに Claude Code で作る
+        // セッションがなければ、ウィンドウのスペースに Claude Code で作る
         let session = if let Some(session) = ivars.session.get() {
             session
         } else {
-            let Some(workspace) = self.window_workspace() else {
+            let Some(space) = self.window_space() else {
                 return;
             };
-            let Some(session) = agent::create_session(&workspace, AgentKind::ClaudeCode) else {
+            let Some(session) = agent::create_session(&space, AgentKind::ClaudeCode) else {
                 return;
             };
             ivars.session.set(Some(session));
@@ -567,8 +567,8 @@ impl ChatPanel {
         agent::send_prompt(session, &text);
     }
 
-    fn start_new_chat(&self, workspace: &str, kind: AgentKind) {
-        if let Some(session) = agent::create_session(workspace, kind) {
+    fn start_new_chat(&self, space: &str, kind: AgentKind) {
+        if let Some(session) = agent::create_session(space, kind) {
             self.show_session(Some(session));
             if let Some(window) = self.view().window() {
                 window.makeFirstResponder(Some(self.input()));
@@ -584,9 +584,9 @@ impl ChatPanel {
         self.refresh_input_state();
     }
 
-    /// ウィンドウで表示中のワークスペース（プライベートウィンドウでは None）
-    fn window_workspace(&self) -> Option<String> {
-        controller_for_view(self.view())?.current_workspace()
+    /// ウィンドウで表示中のスペース（プライベートウィンドウでは None）
+    fn window_space(&self) -> Option<String> {
+        controller_for_view(self.view())?.current_space()
     }
 
     /// agent の変化を反映する
@@ -632,19 +632,16 @@ impl ChatPanel {
             item.setEnabled(false);
             menu.addItem(&item);
         }
-        for workspace in crate::workspace::all() {
-            let in_workspace: Vec<_> = sessions
-                .iter()
-                .filter(|s| s.workspace == workspace.id)
-                .collect();
-            if in_workspace.is_empty() {
+        for space in crate::space::all() {
+            let in_space: Vec<_> = sessions.iter().filter(|s| s.space == space.id).collect();
+            if in_space.is_empty() {
                 continue;
             }
             menu.addItem(&NSMenuItem::sectionHeaderWithTitle(
-                &NSString::from_str(&workspace.name),
+                &NSString::from_str(&space.name),
                 mtm,
             ));
-            for session in in_workspace.into_iter().rev() {
+            for session in in_space.into_iter().rev() {
                 let item = menu_item(
                     mtm,
                     &session_title(&session.title),
@@ -665,23 +662,23 @@ impl ChatPanel {
         popup.selectItemWithTag(tag);
     }
 
-    /// 新しいチャットのメニュー（ワークスペースごとに、エージェントを選ぶ）
+    /// 新しいチャットのメニュー（スペースごとに、エージェントを選ぶ）
     fn new_chat_menu(&self) -> Retained<NSMenu> {
         let mtm = self.mtm();
         let menu = NSMenu::new(mtm);
-        let current = self.window_workspace();
-        let mut workspaces = crate::workspace::all();
-        // ウィンドウで表示中のワークスペースを先頭に
-        workspaces.sort_by_key(|w| Some(&w.id) != current.as_ref());
-        for workspace in workspaces {
+        let current = self.window_space();
+        let mut spaces = crate::space::all();
+        // ウィンドウで表示中のスペースを先頭に
+        spaces.sort_by_key(|w| Some(&w.id) != current.as_ref());
+        for space in spaces {
             menu.addItem(&NSMenuItem::sectionHeaderWithTitle(
-                &NSString::from_str(&workspace.name),
+                &NSString::from_str(&space.name),
                 mtm,
             ));
             for kind in AgentKind::ALL {
                 let item = menu_item(mtm, kind.title(), Some(sel!(newChat:)), "");
                 item.set_target_action(self, sel!(newChat:));
-                let spec = format!("{}{NEW_CHAT_SEPARATOR}{}", kind.key(), workspace.id);
+                let spec = format!("{}{NEW_CHAT_SEPARATOR}{}", kind.key(), space.id);
                 set_represented_object(&item, &NSString::from_str(&spec));
                 menu.addItem(&item);
             }
@@ -781,16 +778,16 @@ impl ChatPanel {
         let summary = session.and_then(|id| agent::sessions().into_iter().find(|s| s.id == id));
         match summary {
             Some(summary) => {
-                let workspace = crate::workspace::all()
+                let space = crate::space::all()
                     .into_iter()
-                    .find(|w| w.id == summary.workspace)
-                    .map_or(summary.workspace.clone(), |w| w.name);
+                    .find(|w| w.id == summary.space)
+                    .map_or(summary.space.clone(), |w| w.name);
                 format!(
-                    "{} が「{workspace}」のタブを読んだり操作したりできます。ほかのワークスペースには触れません。",
+                    "{} が「{space}」のタブを読んだり操作したりできます。ほかのスペースには触れません。",
                     summary.kind.title()
                 )
             }
-            None => "メッセージを送ると、このワークスペースで Claude Code とのチャットを始めます。右上のボタンからエージェントを選んで始めることもできます。".to_owned(),
+            None => "メッセージを送ると、このスペースで Claude Code とのチャットを始めます。右上のボタンからエージェントを選んで始めることもできます。".to_owned(),
         }
     }
 
@@ -836,7 +833,7 @@ impl ChatPanel {
         }
     }
 
-    /// 会話の中のリンクを、セッションのワークスペースの新しいタブで開く
+    /// 会話の中のリンクを、セッションのスペースの新しいタブで開く
     fn open_link(&self, url: &str) {
         let Ok(url) = url::Url::parse(url) else {
             return;
@@ -844,15 +841,15 @@ impl ChatPanel {
         if !matches!(url.scheme(), "http" | "https") {
             return;
         }
-        let workspace = self
+        let space = self
             .ivars()
             .session
             .get()
             .and_then(|id| agent::sessions().into_iter().find(|s| s.id == id))
-            .map(|s| s.workspace);
+            .map(|s| s.space);
         if let Some(controller) = controller_for_view(self.view()) {
-            let workspace = workspace.or_else(|| controller.current_workspace());
-            controller.add_tab(workspace, Some(&url));
+            let space = space.or_else(|| controller.current_space());
+            controller.add_tab(space, Some(&url));
         }
     }
 }
@@ -931,7 +928,7 @@ fn agent_subtitle(session: SessionId, kind: AgentKind) -> String {
 const APPROVAL_SCHEME: &str = "noctis-approval:";
 
 /// 確認を待っているセッションを見せる。どこかのウィンドウで表示中なら何もしない。
-/// なければセッションのワークスペースを表示中のウィンドウ（なければ手前の通常のウィンドウ）でチャットを開く
+/// なければセッションのスペースを表示中のウィンドウ（なければ手前の通常のウィンドウ）でチャットを開く
 pub(crate) fn reveal(session: SessionId) {
     let controllers = all_controllers();
     let shown = controllers.iter().any(|c| {
@@ -942,16 +939,16 @@ pub(crate) fn reveal(session: SessionId) {
     if shown {
         return;
     }
-    let Some(workspace) = agent::sessions()
+    let Some(space) = agent::sessions()
         .into_iter()
         .find(|s| s.id == session)
-        .map(|s| s.workspace)
+        .map(|s| s.space)
     else {
         return;
     };
     let controller = controllers
         .iter()
-        .find(|c| c.current_workspace().as_deref() == Some(workspace.as_str()))
+        .find(|c| c.current_space().as_deref() == Some(space.as_str()))
         .or_else(|| controllers.iter().find(|c| !c.is_private()));
     if let Some(controller) = controller {
         if !controller.chat_visible() {
@@ -988,6 +985,16 @@ impl WindowController {
     }
 }
 
+/// 送信・停止のボタンの画像（少し大きくする）
+fn send_symbol(name: &str, description: &str) -> Option<Retained<NSImage>> {
+    let configuration = NSImageSymbolConfiguration::configurationWithPointSize_weight(
+        SEND_SYMBOL_POINT_SIZE,
+        // SAFETY: AppKit が定義する変更されない定数を読むだけ
+        unsafe { objc2_app_kit::NSFontWeightRegular },
+    );
+    ui::symbol_image(name, description)?.imageWithSymbolConfiguration(&configuration)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1003,14 +1010,4 @@ mod tests {
             "shortened with ellipsis"
         );
     }
-}
-
-/// 送信・停止のボタンの画像（少し大きくする）
-fn send_symbol(name: &str, description: &str) -> Option<Retained<NSImage>> {
-    let configuration = NSImageSymbolConfiguration::configurationWithPointSize_weight(
-        SEND_SYMBOL_POINT_SIZE,
-        // SAFETY: AppKit が定義する変更されない定数を読むだけ
-        unsafe { objc2_app_kit::NSFontWeightRegular },
-    );
-    ui::symbol_image(name, description)?.imageWithSymbolConfiguration(&configuration)
 }

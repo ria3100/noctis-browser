@@ -25,13 +25,13 @@ mod session;
 mod site_data;
 mod site_permissions;
 mod site_permissions_window;
+mod space;
 mod suggestions;
 mod terminal;
 mod translate;
 mod ui;
 mod webkit;
 mod window;
-mod workspace;
 
 use objc2::MainThreadMarker;
 use objc2::runtime::ProtocolObject;

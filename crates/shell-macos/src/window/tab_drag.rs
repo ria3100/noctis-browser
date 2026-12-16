@@ -118,9 +118,9 @@ impl WindowController {
             return;
         };
 
-        // 動かせるのは同じワークスペースの中だけ（ワークスペースごとにデータの保存先が違うため）
-        let group = self.same_workspace_tabs(from);
-        // 写しをカーソルについて動かす（そのワークスペースのタブの上端と下端の間に収める）
+        // 動かせるのは同じスペースの中だけ（スペースごとにデータの保存先が違うため）
+        let group = self.same_space_tabs(from);
+        // 写しをカーソルについて動かす（そのスペースのタブの上端と下端の間に収める）
         let (Some(first), Some(last)) = (
             group.first().copied().and_then(row_frame),
             group.last().copied().and_then(row_frame),
@@ -171,13 +171,13 @@ impl WindowController {
         NSAnimationContext::runAnimationGroup(&changes);
     }
 
-    /// `index` のタブと同じワークスペースのタブの位置（tabs の中の位置。並びの順）
-    fn same_workspace_tabs(&self, index: usize) -> Vec<usize> {
+    /// `index` のタブと同じスペースのタブの位置（tabs の中の位置。並びの順）
+    fn same_space_tabs(&self, index: usize) -> Vec<usize> {
         let tabs = self.ivars().tabs.borrow();
-        let workspace = tabs.get(index).map(|t| t.workspace.clone());
+        let space = tabs.get(index).map(|t| t.space.clone());
         tabs.iter()
             .enumerate()
-            .filter(|(_, t)| Some(&t.workspace) == workspace.as_ref())
+            .filter(|(_, t)| Some(&t.space) == space.as_ref())
             .map(|(i, _)| i)
             .collect()
     }

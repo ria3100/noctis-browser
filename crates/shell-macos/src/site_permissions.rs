@@ -2,9 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! サイトごとの許可（通知・カメラ・マイク・位置情報・AI の操作）。ワークスペースごとに分けて保存する。
+//! サイトごとの許可（通知・カメラ・マイク・位置情報・AI の操作）。スペースごとに分けて保存する。
 //!
-//! NSUserDefaults の `SitePermissions.{ワークスペースの ID}` に `{ "種類 オリジン": 許可したか }` と
+//! NSUserDefaults の `SitePermissions.{スペースの ID}` に `{ "種類 オリジン": 許可したか }` と
 //! `{ "lastUsed オリジン": 最後に許可を使った時刻 }` を保存する。
 //! 一時プロファイルでは保存しない（起動している間だけ覚える）。プライベートウィンドウでは使わない。
 
@@ -17,10 +17,10 @@ use objc2_web_kit::WKSecurityOrigin;
 
 use crate::prompts::forwarding_target;
 
-/// 許可を保存する NSUserDefaults のキーの前半（後ろにワークスペースの ID を付ける）
+/// 許可を保存する NSUserDefaults のキーの前半（後ろにスペースの ID を付ける）
 const DEFAULTS_PREFIX: &str = "SitePermissions.";
 
-/// ワークスペースを入れる前の、通知の許可のキー（Personal に移す）
+/// スペースを入れる前の、通知の許可のキー（Personal に移す）
 const LEGACY_NOTIFICATIONS_KEY: &str = "NotificationPermissions";
 
 /// 許可の種類
@@ -71,7 +71,7 @@ impl Permission {
     }
 }
 
-/// 1 つのワークスペースの許可
+/// 1 つのスペースの許可
 #[derive(Default)]
 struct Permissions {
     /// 種類とオリジンごとの、許可したか
@@ -84,7 +84,7 @@ struct Permissions {
 const LAST_USED_KEY: &str = "lastUsed";
 
 thread_local! {
-    /// ワークスペースの ID ごとの許可（最初に使うときに NSUserDefaults から読む）
+    /// スペースの ID ごとの許可（最初に使うときに NSUserDefaults から読む）
     static CACHE: RefCell<HashMap<String, Permissions>> = RefCell::new(HashMap::new());
 }
 
@@ -106,9 +106,9 @@ pub(crate) fn origin_key(origin: &WKSecurityOrigin) -> String {
     }
 }
 
-/// ワークスペースで、サイトに許可したか（まだ尋ねていなければ None）
-pub(crate) fn get(workspace: &str, permission: Permission, origin: &str) -> Option<bool> {
-    with_workspace(workspace, |permissions| {
+/// スペースで、サイトに許可したか（まだ尋ねていなければ None）
+pub(crate) fn get(space: &str, permission: Permission, origin: &str) -> Option<bool> {
+    with_space(space, |permissions| {
         permissions
             .decisions
             .get(&(permission, origin.to_owned()))
@@ -116,36 +116,36 @@ pub(crate) fn get(workspace: &str, permission: Permission, origin: &str) -> Opti
     })
 }
 
-/// ワークスペースで、サイトに許可したかを記録する
-pub(crate) fn set(workspace: &str, permission: Permission, origin: &str, allowed: bool) {
-    with_workspace(workspace, |permissions| {
+/// スペースで、サイトに許可したかを記録する
+pub(crate) fn set(space: &str, permission: Permission, origin: &str, allowed: bool) {
+    with_space(space, |permissions| {
         permissions
             .decisions
             .insert((permission, origin.to_owned()), allowed);
     });
-    save(workspace);
+    save(space);
 }
 
-/// ワークスペースで、サイトが許可を使った（尋ねた・記録した許可で通した・通知を出した）時刻を今にする
-pub(crate) fn touch(workspace: &str, origin: &str) {
-    with_workspace(workspace, |permissions| {
+/// スペースで、サイトが許可を使った（尋ねた・記録した許可で通した・通知を出した）時刻を今にする
+pub(crate) fn touch(space: &str, origin: &str) {
+    with_space(space, |permissions| {
         permissions
             .last_used
             .insert(origin.to_owned(), crate::library::now());
     });
-    save(workspace);
+    save(space);
 }
 
-/// ワークスペースで、サイトが最後に許可を使った時刻（UNIX 時間の秒。記録がなければ None）
-pub(crate) fn last_used(workspace: &str, origin: &str) -> Option<i64> {
-    with_workspace(workspace, |permissions| {
+/// スペースで、サイトが最後に許可を使った時刻（UNIX 時間の秒。記録がなければ None）
+pub(crate) fn last_used(space: &str, origin: &str) -> Option<i64> {
+    with_space(space, |permissions| {
         permissions.last_used.get(origin).copied()
     })
 }
 
-/// ワークスペースで、種類ごとの許可の一覧（{ オリジン: 許可したか }）
-pub(crate) fn list(workspace: &str, permission: Permission) -> Vec<(String, bool)> {
-    with_workspace(workspace, |permissions| {
+/// スペースで、種類ごとの許可の一覧（{ オリジン: 許可したか }）
+pub(crate) fn list(space: &str, permission: Permission) -> Vec<(String, bool)> {
+    with_space(space, |permissions| {
         permissions
             .decisions
             .iter()
@@ -155,9 +155,9 @@ pub(crate) fn list(workspace: &str, permission: Permission) -> Vec<(String, bool
     })
 }
 
-/// ワークスペースで、記録のあるサイトの一覧（並べ替え済み）
-pub(crate) fn origins(workspace: &str) -> Vec<String> {
-    let mut origins: Vec<String> = with_workspace(workspace, |permissions| {
+/// スペースで、記録のあるサイトの一覧（並べ替え済み）
+pub(crate) fn origins(space: &str) -> Vec<String> {
+    let mut origins: Vec<String> = with_space(space, |permissions| {
         permissions
             .decisions
             .keys()
@@ -169,9 +169,9 @@ pub(crate) fn origins(workspace: &str) -> Vec<String> {
     origins
 }
 
-/// ワークスペースで、サイトの記録を消す（次に求められたら、また尋ねる）
-pub(crate) fn forget(workspace: &str, permission: Permission, origin: &str) {
-    with_workspace(workspace, |permissions| {
+/// スペースで、サイトの記録を消す（次に求められたら、また尋ねる）
+pub(crate) fn forget(space: &str, permission: Permission, origin: &str) {
+    with_space(space, |permissions| {
         permissions
             .decisions
             .remove(&(permission, origin.to_owned()));
@@ -180,47 +180,45 @@ pub(crate) fn forget(workspace: &str, permission: Permission, origin: &str) {
             permissions.last_used.remove(origin);
         }
     });
-    save(workspace);
+    save(space);
 }
 
-/// ワークスペースで、サイトの記録をすべての種類について消す
-pub(crate) fn forget_origin(workspace: &str, origin: &str) {
-    with_workspace(workspace, |permissions| {
+/// スペースで、サイトの記録をすべての種類について消す
+pub(crate) fn forget_origin(space: &str, origin: &str) {
+    with_space(space, |permissions| {
         permissions.decisions.retain(|(_, o), _| o != origin);
         permissions.last_used.remove(origin);
     });
-    save(workspace);
+    save(space);
 }
 
-/// ワークスペースの許可をすべて消す（ワークスペースを消すとき）
-pub(crate) fn remove_workspace(workspace: &str) {
-    CACHE.with(|cache| cache.borrow_mut().remove(workspace));
+/// スペースの許可をすべて消す（スペースを消すとき）
+pub(crate) fn remove_space(space: &str) {
+    CACHE.with(|cache| cache.borrow_mut().remove(space));
     if !crate::profile::is_temporary() {
-        NSUserDefaults::standardUserDefaults().removeObjectForKey(&defaults_key(workspace));
+        NSUserDefaults::standardUserDefaults().removeObjectForKey(&defaults_key(space));
     }
 }
 
-fn defaults_key(workspace: &str) -> objc2::rc::Retained<NSString> {
-    NSString::from_str(&format!("{DEFAULTS_PREFIX}{workspace}"))
+fn defaults_key(space: &str) -> objc2::rc::Retained<NSString> {
+    NSString::from_str(&format!("{DEFAULTS_PREFIX}{space}"))
 }
 
-fn with_workspace<R>(workspace: &str, f: impl FnOnce(&mut Permissions) -> R) -> R {
+fn with_space<R>(space: &str, f: impl FnOnce(&mut Permissions) -> R) -> R {
     CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
-        let permissions = cache
-            .entry(workspace.to_owned())
-            .or_insert_with(|| load(workspace));
+        let permissions = cache.entry(space.to_owned()).or_insert_with(|| load(space));
         f(permissions)
     })
 }
 
-fn load(workspace: &str) -> Permissions {
+fn load(space: &str) -> Permissions {
     let mut permissions = Permissions::default();
     if crate::profile::is_temporary() {
         return permissions;
     }
     let defaults = NSUserDefaults::standardUserDefaults();
-    match defaults.dictionaryForKey(&defaults_key(workspace)) {
+    match defaults.dictionaryForKey(&defaults_key(space)) {
         Some(dictionary) => {
             for key in dictionary.allKeys() {
                 let Some(value) = dictionary
@@ -244,8 +242,8 @@ fn load(workspace: &str) -> Permissions {
                 }
             }
         }
-        // ワークスペースを入れる前の通知の許可は、Personal のものとして読む（次に保存したときに移る）
-        None if workspace == crate::workspace::PERSONAL_ID => {
+        // スペースを入れる前の通知の許可は、Personal のものとして読む（次に保存したときに移る）
+        None if space == crate::space::PERSONAL_ID => {
             if let Some(dictionary) =
                 defaults.dictionaryForKey(&NSString::from_str(LEGACY_NOTIFICATIONS_KEY))
             {
@@ -267,13 +265,13 @@ fn load(workspace: &str) -> Permissions {
     permissions
 }
 
-fn save(workspace: &str) {
-    crate::site_permissions_window::permissions_changed(workspace);
+fn save(space: &str) {
+    crate::site_permissions_window::permissions_changed(space);
     if crate::profile::is_temporary() {
         return;
     }
     let dictionary = NSMutableDictionary::<NSString, NSNumber>::new();
-    with_workspace(workspace, |permissions| {
+    with_space(space, |permissions| {
         for ((permission, origin), allowed) in &permissions.decisions {
             dictionary.insert(
                 &*NSString::from_str(&format!("{} {origin}", permission.key())),
@@ -290,6 +288,6 @@ fn save(workspace: &str) {
     // SAFETY: NSDictionary<NSString, NSNumber> はプロパティリストとして保存できる値
     unsafe {
         NSUserDefaults::standardUserDefaults()
-            .setObject_forKey(Some(&dictionary), &defaults_key(workspace));
+            .setObject_forKey(Some(&dictionary), &defaults_key(space));
     }
 }

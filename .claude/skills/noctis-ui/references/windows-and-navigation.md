@@ -61,11 +61,11 @@
   幅は NSUserDefaults の `SidebarWidth` に保存する（設定ウィンドウには置かない）。
   表示・非表示・コンパクトの切り替えは `SIDEBAR_ANIMATION_DURATION`（0.25 秒）でアニメーションする。
 - 行は `TAB_ROW_HEIGHT`（32pt）。選択中の行は `labelColor` を `ADDRESS_BAR_FILL_ALPHA` で薄く塗る。
-- タブはワークスペースごとにまとめる（`window/workspaces.rs`）。全ワークスペースの見出し
-  （`WORKSPACE_HEADER_HEIGHT` 28pt。色付きのアイコン・名前・矢印・「＋」）を並べ、その下にそのワークスペースのタブを置く。
-  見出しを押すとたたむ。末尾に「ワークスペースを追加」。プライベートウィンドウには見出しを出さない。
+- タブはスペースごとにまとめる（`window/spaces.rs`）。全スペースの見出し
+  （`SPACE_HEADER_HEIGHT` 28pt。色付きのアイコン・名前・矢印・「＋」）を並べ、その下にそのスペースのタブを置く。
+  見出しを押すとたたむ。末尾に「スペースを追加」。プライベートウィンドウには見出しを出さない。
   見出しのアイコンはタブの行のファビコンと同じ位置（左から 10pt、`FAVICON_SIZE`）にそろえ、コンパクトでも中央に来るようにする。
-- `tabs` と `tab_rows` は同じ順で、ワークスペースの順にそろえる（`sort_tabs_by_workspace`）。
+- `tabs` と `tab_rows` は同じ順で、スペースの順にそろえる（`sort_tabs_by_space`）。
   一覧の並べ替えは `arrange_tab_list` にまとめ、行を直接 `insertArrangedSubview` しない。
 
 **AppKit の標準の作り方との違い**
@@ -96,10 +96,10 @@
   背景はサイドバーと同じ `ui::chrome_backdrop`。
 - 見出しは左にセッションの `NSPopUpButton`（長い題名は縮めて省略）、右端に新しいチャットと「…」。
   右端のボタンはツールバーと同じ `ToolbarButton` と `toolbar_symbol`（カーソルを乗せると背景が出る）。
-- セッションの選択は、全ワークスペースのセッションをワークスペースの見出しごとに並べる。
+- セッションの選択は、全スペースのセッションをスペースの見出しごとに並べる。
 - 会話の表示は WKWebView（`chat/chat.html`。保存しないデータストア、CSP で外部の読み込みを禁止、背景は透かす）。
   Markdown は HTML をエスケープしてから書式を付け、リンクは http(s) だけにする。
-  リンクはセッションのワークスペースの新しいタブで開く。確認のカードの答えは `noctis-approval:` のリンクで受け取る。
+  リンクはセッションのスペースの新しいタブで開く。確認のカードの答えは `noctis-approval:` のリンクで受け取る。
   文字色・背景は `prefers-color-scheme` の CSS 変数で、ライトとダークを作り分ける。
 - 入力欄は AppKit の `NSTextView`（Enter で送信、Shift+Enter で改行）。背景は `labelColor` を
   `INPUT_FILL_ALPHA`（0.06）で塗り、`INPUT_BORDER_ALPHA`（0.14）の枠線を付けた `NSBox`（Custom、角の丸み 12pt）。

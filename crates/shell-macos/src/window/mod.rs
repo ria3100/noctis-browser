@@ -14,12 +14,12 @@ mod layout;
 mod registry;
 mod settings;
 mod sidebar;
+mod spaces;
 mod tab_drag;
 mod tabs;
 mod toolbar;
 mod toolbar_button;
 mod translation;
-mod workspaces;
 
 pub(crate) use registry::{
     all_controllers, controller_for_view, controller_for_window, front_controller, register,
@@ -88,7 +88,7 @@ use crate::window::toolbar::{
 };
 use crate::{
     downloads, find_bar, library, link_status, menu, notifications, prompts, security, session,
-    site_data, suggestions, terminal, workspace,
+    site_data, space, suggestions, terminal,
 };
 
 /// 最後に動かした・大きさを変えたウィンドウの位置と大きさ（NSUserDefaults のキー）。
@@ -154,8 +154,8 @@ pub(crate) struct Tab {
     pending: Option<session::SavedTab>,
     /// ページの翻訳の状態
     translation: translation::Translation,
-    /// タブのワークスペースの ID（プライベートウィンドウのタブは None）
-    workspace: Option<String>,
+    /// タブのスペースの ID（プライベートウィンドウのタブは None）
+    space: Option<String>,
     /// AI エージェントが操作中か（表示中でなくても隠さず、表示中のタブの下に重ねる）
     agent_operated: bool,
 }
@@ -223,7 +223,7 @@ pub(crate) struct Ivars {
     favicon_session: OnceCell<Retained<NSURLSession>>,
     /// WKWebView を並べる領域（サイドバーの右。上端はツールバーの下に潜る）
     container: OnceCell<Retained<NSView>>,
-    /// プライベートウィンドウのタブで共有する設定（通常のウィンドウはワークスペースごとの設定を使う）
+    /// プライベートウィンドウのタブで共有する設定（通常のウィンドウはスペースごとの設定を使う）
     configuration: OnceCell<Retained<WKWebViewConfiguration>>,
     /// タブ（表示順）
     tabs: RefCell<Vec<Tab>>,
@@ -241,12 +241,12 @@ pub(crate) struct Ivars {
     find_bar: OnceCell<find_bar::FindBar>,
     /// カーソルを乗せたリンクの URL（ページの左下）
     link_status: OnceCell<link_status::LinkStatus>,
-    /// サイドバーでたたんでいるワークスペースの ID
-    collapsed_workspaces: RefCell<std::collections::HashSet<String>>,
-    /// サイドバーのワークスペースの見出し（ワークスペースの並びの順）
-    workspace_headers: RefCell<Vec<workspaces::WorkspaceHeader>>,
-    /// サイドバーの一覧の末尾の「ワークスペースを追加」
-    add_workspace_row: OnceCell<workspaces::AddWorkspaceRow>,
+    /// サイドバーでたたんでいるスペースの ID
+    collapsed_spaces: RefCell<std::collections::HashSet<String>>,
+    /// サイドバーのスペースの見出し（スペースの並びの順）
+    space_headers: RefCell<Vec<spaces::SpaceHeader>>,
+    /// サイドバーの一覧の末尾の「スペースを追加」
+    add_space_row: OnceCell<spaces::AddSpaceRow>,
     /// ページの翻訳を始めた回数（途中でページが変わった翻訳の続きを捨てるのに使う）
     translation_generation: Cell<u64>,
     /// 何件目の一致を選んでいるか（1 から）と、一致の数
@@ -531,9 +531,9 @@ define_class!(
             if let Some(activation) = link_new_tab_disposition(navigation_action) {
                 decision_handler.call((WKNavigationActionPolicy::Cancel,));
                 let request = navigation_action.url_request();
-                let workspace = self.workspace_of(web_view);
-                let configuration = self.configuration_for(workspace.as_deref());
-                let web_view = self.insert_tab_after_active(workspace, &configuration, activation);
+                let space = self.space_of(web_view);
+                let configuration = self.configuration_for(space.as_deref());
+                let web_view = self.insert_tab_after_active(space, &configuration, activation);
                 web_view.load_request(&request);
                 return;
             }
@@ -647,8 +647,8 @@ define_class!(
                 && self.is_recording_history()
                 && let Some(url) = web_view.url().and_then(|u| u.absoluteString()) {
                 let title = web_view.page_title().map_or_default(|t| t.to_string());
-                let workspace = self.workspace_of(web_view).unwrap_or_else(workspace::first_id);
-                library::record_visit(&workspace, &url.to_string(), &title);
+                let space = self.space_of(web_view).unwrap_or_else(space::first_id);
+                library::record_visit(&space, &url.to_string(), &title);
             }
             save_all_sessions();
         }
@@ -671,11 +671,11 @@ define_class!(
             _window_features: &WKWindowFeatures,
         ) -> Option<Retained<WKWebView>> {
             // target="_blank" のリンクなど。⌘ クリック・中クリックなら後ろに開く。
-            // 開いたページと同じワークスペースのタブにする（設定も開いたページのもの）
+            // 開いたページと同じスペースのタブにする（設定も開いたページのもの）
             let activation =
                 link_new_tab_disposition(navigation_action).unwrap_or(Activation::Foreground);
-            let workspace = self.workspace_of(web_view);
-            Some(self.insert_tab_after_active(workspace, configuration, activation))
+            let space = self.space_of(web_view);
+            Some(self.insert_tab_after_active(space, configuration, activation))
         }
 
         /// window.close()
@@ -785,8 +785,8 @@ define_class!(
                     && let Some(url) = web_view.url().and_then(|u| u.absoluteString())
                     && let Some(title) = web_view.page_title()
                 {
-                    let workspace = self.workspace_of(&web_view).unwrap_or_else(workspace::first_id);
-                    library::update_title(&workspace, &url.to_string(), &title.to_string());
+                    let space = self.space_of(&web_view).unwrap_or_else(space::first_id);
+                    library::update_title(&space, &url.to_string(), &title.to_string());
                 }
                 if let Some(toolbar) = self.ivars().toolbar.get() {
                     toolbar.validateVisibleItems();
@@ -826,20 +826,20 @@ define_class!(
             decision_handler: &block2::DynBlock<dyn Fn(objc2::runtime::Bool)>,
         ) {
             let done = decision_handler.copy();
-            let workspace = self.workspace_of(web_view);
-            let Some(workspace) = workspace.filter(|_| notifications::available()) else {
+            let space = self.space_of(web_view);
+            let Some(space) = space.filter(|_| notifications::available()) else {
                 // プライベートウィンドウと、通知を出せないときは尋ねずに拒否する
                 done.call((objc2::runtime::Bool::NO,));
                 return;
             };
             let key = site_permissions::origin_key(origin);
-            site_permissions::touch(&workspace, &key);
-            if let Some(allowed) = site_permissions::get(&workspace, Permission::Notifications, &key) {
+            site_permissions::touch(&space, &key);
+            if let Some(allowed) = site_permissions::get(&space, Permission::Notifications, &key) {
                 done.call((objc2::runtime::Bool::new(allowed),));
                 return;
             }
             self.present_notification_permission(origin, move |allowed| {
-                notifications::set_permission(&workspace, &key, allowed);
+                notifications::set_permission(&space, &key, allowed);
                 done.call((objc2::runtime::Bool::new(allowed),));
             });
         }
@@ -913,10 +913,10 @@ define_class!(
             let Some(url) = sender.representedObject().and_then(|o| o.downcast::<NSURL>().ok()) else {
                 return;
             };
-            let workspace = self.current_workspace();
-            let configuration = self.configuration_for(workspace.as_deref());
+            let space = self.current_space();
+            let configuration = self.configuration_for(space.as_deref());
             let web_view =
-                self.insert_tab_after_active(workspace, &configuration, Activation::Background);
+                self.insert_tab_after_active(space, &configuration, Activation::Background);
             web_view.load_url(&url);
         }
 
@@ -1020,25 +1020,25 @@ define_class!(
 
         #[unsafe(method(showHistory:))]
         fn show_history(&self, _sender: Option<&AnyObject>) {
-            library::show_history(self.mtm(), &self.library_workspace());
+            library::show_history(self.mtm(), &self.library_space());
         }
 
-        /// 「noctis」>「サイトの許可…」。表示中のタブのワークスペースを出す
+        /// 「noctis」>「サイトの許可…」。表示中のタブのスペースを出す
         #[unsafe(method(showSitePermissions:))]
         fn show_site_permissions(&self, _sender: Option<&AnyObject>) {
-            crate::site_permissions_window::show(self.mtm(), &self.library_workspace());
+            crate::site_permissions_window::show(self.mtm(), &self.library_space());
         }
 
         #[unsafe(method(showBookmarks:))]
         fn show_bookmarks(&self, _sender: Option<&AnyObject>) {
-            library::show_bookmarks(self.mtm(), &self.library_workspace());
+            library::show_bookmarks(self.mtm(), &self.library_space());
         }
 
         /// 表示中のページをブックマークに追加する（すでにあれば外す）
         #[unsafe(method(toggleBookmark:))]
         fn toggle_bookmark(&self, _sender: Option<&AnyObject>) {
             if let Some((url, title)) = self.current_page() {
-                library::toggle_bookmark(&self.library_workspace(), &url, &title);
+                library::toggle_bookmark(&self.library_space(), &url, &title);
             }
         }
 
@@ -1076,10 +1076,10 @@ define_class!(
             let Some((index, saved)) = self.ivars().closed_tabs.borrow_mut().pop() else {
                 return;
             };
-            let workspace = self.workspace_for_new_tab(saved.workspace.as_deref());
-            let configuration = self.configuration_for(workspace.as_deref());
+            let space = self.space_for_new_tab(saved.space.as_deref());
+            let configuration = self.configuration_for(space.as_deref());
             let (id, _) =
-                self.insert_tab(workspace, &configuration, None, Some(saved), Activation::Background);
+                self.insert_tab(space, &configuration, None, Some(saved), Activation::Background);
             {
                 let mut tabs = self.ivars().tabs.borrow_mut();
                 if let Some(from) = tabs.iter().position(|t| t.id == id) {
@@ -1088,7 +1088,7 @@ define_class!(
                     tabs.insert(index, tab);
                 }
             }
-            self.sort_tabs_by_workspace();
+            self.sort_tabs_by_space();
             self.activate_tab(id);
             if let Some(window) = self.ivars().window.get()
                 && let Some(web_view) = self.active_web_view()
@@ -1264,33 +1264,33 @@ define_class!(
             }
         }
 
-        /// 「ワークスペース」>「新規ワークスペース…」
-        #[unsafe(method(newWorkspace:))]
-        fn new_workspace(&self, _sender: Option<&AnyObject>) {
-            self.present_new_workspace();
+        /// 「スペース」>「新規スペース…」
+        #[unsafe(method(newSpace:))]
+        fn new_space(&self, _sender: Option<&AnyObject>) {
+            self.present_new_space();
         }
 
-        /// ワークスペースの見出しの「＋」と右クリックメニューの「新しいタブ」（tag はワークスペースの位置）
-        #[unsafe(method(newTabInWorkspace:))]
-        fn new_tab_in_workspace_action(&self, sender: Option<&AnyObject>) {
-            if let Some(workspace) = self.workspace_for_tag(sender_tag(sender)) {
-                self.new_tab_in_workspace(&workspace);
+        /// スペースの見出しの「＋」と右クリックメニューの「新しいタブ」（tag はスペースの位置）
+        #[unsafe(method(newTabInSpace:))]
+        fn new_tab_in_space_action(&self, sender: Option<&AnyObject>) {
+            if let Some(space) = self.space_for_tag(sender_tag(sender)) {
+                self.new_tab_in_space(&space);
             }
         }
 
-        /// ワークスペースを編集する（メニューバーからは表示中のタブのワークスペース）
-        #[unsafe(method(editWorkspace:))]
-        fn edit_workspace(&self, sender: Option<&AnyObject>) {
-            if let Some(workspace) = self.workspace_for_tag(sender_tag(sender)) {
-                self.present_edit_workspace(&workspace);
+        /// スペースを編集する（メニューバーからは表示中のタブのスペース）
+        #[unsafe(method(editSpace:))]
+        fn edit_space(&self, sender: Option<&AnyObject>) {
+            if let Some(space) = self.space_for_tag(sender_tag(sender)) {
+                self.present_edit_space(&space);
             }
         }
 
-        /// ワークスペースを削除する（メニューバーからは表示中のタブのワークスペース）
-        #[unsafe(method(deleteWorkspace:))]
-        fn delete_workspace(&self, sender: Option<&AnyObject>) {
-            if let Some(workspace) = self.workspace_for_tag(sender_tag(sender)) {
-                self.confirm_delete_workspace(workspace);
+        /// スペースを削除する（メニューバーからは表示中のタブのスペース）
+        #[unsafe(method(deleteSpace:))]
+        fn delete_space(&self, sender: Option<&AnyObject>) {
+            if let Some(space) = self.space_for_tag(sender_tag(sender)) {
+                self.confirm_delete_space(space);
             }
         }
 
@@ -1306,8 +1306,8 @@ define_class!(
         fn validate_menu_item(&self, item: &NSMenuItem) -> bool {
             // define_class! の中では、bool を返す途中の return が使えないので式で書く
             let action = item.action();
-            // プライベートウィンドウにはワークスペースがない
-            let is_workspace = [sel!(newWorkspace:), sel!(editWorkspace:), sel!(deleteWorkspace:), sel!(toggleChat:)]
+            // プライベートウィンドウにはスペースがない
+            let is_space = [sel!(newSpace:), sel!(editSpace:), sel!(deleteSpace:), sel!(toggleChat:)]
                 .iter()
                 .any(|a| action == Some(*a));
             let is_translate = action == Some(sel!(translatePage:));
@@ -1332,7 +1332,7 @@ define_class!(
                 };
                 item.setTitle(&NSString::from_str(title));
             }
-            if is_workspace {
+            if is_space {
                 !self.is_private()
             } else {
                 !is_translate || self.active_web_view().is_some()
@@ -1633,7 +1633,7 @@ impl WindowController {
         }
         let _ = ivars.container.set(container);
         // プライベートウィンドウは、ほかのウィンドウと Cookie などを共有しない設定にする
-        // （通常のウィンドウは、タブのワークスペースごとの設定を使う）
+        // （通常のウィンドウは、タブのスペースごとの設定を使う）
         if self.is_private() {
             let _ = ivars.configuration.set(private_configuration(mtm));
         }
@@ -1728,7 +1728,7 @@ impl WindowController {
             return;
         }
         let front = front_controller()
-            .filter(|c| !std::ptr::eq(&**c, self))
+            .filter(|c| !is_same_object(&**c, self))
             .and_then(|c| c.ivars().window.get().cloned());
         match front {
             Some(front) => {
@@ -1790,12 +1790,7 @@ impl WindowController {
             }
             saved.push(entry);
         }
-        let collapsed = ivars
-            .collapsed_workspaces
-            .borrow()
-            .iter()
-            .cloned()
-            .collect();
+        let collapsed = ivars.collapsed_spaces.borrow().iter().cloned().collect();
         let frame = ivars
             .window
             .get()
@@ -1853,7 +1848,7 @@ impl WindowController {
 }
 
 /// メニュー項目・ボタンの tag（それ以外から呼ばれたら None）。
-/// メニューバーの項目の tag は 0 なので、ワークスペースのメニューバーの項目には -1 を入れて区別する
+/// メニューバーの項目の tag は 0 なので、スペースのメニューバーの項目には -1 を入れて区別する
 fn sender_tag(sender: Option<&AnyObject>) -> Option<isize> {
     let sender = sender?;
     let tag = if let Some(item) = sender.downcast_ref::<NSMenuItem>() {
@@ -1865,7 +1860,7 @@ fn sender_tag(sender: Option<&AnyObject>) -> Option<isize> {
 }
 
 impl WindowController {
-    /// カメラ・マイク・位置情報の許可。ワークスペースに記録があればそれを使い、なければ尋ねて記録する。
+    /// カメラ・マイク・位置情報の許可。スペースに記録があればそれを使い、なければ尋ねて記録する。
     /// `permissions` が複数（カメラとマイク）なら、すべて許可してあるときだけ許可する。
     /// プライベートウィンドウでは毎回尋ね、記録しない
     fn ask_site_permission(
@@ -1876,15 +1871,15 @@ impl WindowController {
         permissions: &[Permission],
         done: impl Fn(bool) + 'static,
     ) {
-        let Some(workspace) = self.workspace_of(web_view) else {
+        let Some(space) = self.space_of(web_view) else {
             self.present_permission(origin, what, false, done);
             return;
         };
         let key = site_permissions::origin_key(origin);
-        site_permissions::touch(&workspace, &key);
+        site_permissions::touch(&space, &key);
         let saved: Vec<Option<bool>> = permissions
             .iter()
-            .map(|p| site_permissions::get(&workspace, *p, &key))
+            .map(|p| site_permissions::get(&space, *p, &key))
             .collect();
         if saved.contains(&Some(false)) {
             done(false);
@@ -1897,7 +1892,7 @@ impl WindowController {
         let permissions = permissions.to_vec();
         self.present_permission(origin, what, true, move |granted| {
             for permission in &permissions {
-                site_permissions::set(&workspace, *permission, &key, granted);
+                site_permissions::set(&space, *permission, &key, granted);
             }
             done(granted);
         });

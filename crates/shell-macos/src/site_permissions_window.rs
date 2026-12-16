@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! 「サイトの許可」のウィンドウ。ワークスペースごとに、サイトの通知・カメラ・マイク・位置情報の
+//! 「サイトの許可」のウィンドウ。スペースごとに、サイトの通知・カメラ・マイク・位置情報の
 //! 許可を一覧にし、変えたり記録を消したりする。
 //!
 //! 1 行が 1 つのサイト（オリジン）。種類ごとの列のポップアップで「確認する（記録なし）／許可／許可しない」を選ぶ。
@@ -28,19 +28,19 @@ use objc2_foundation::{
 use crate::cocoa::{TargetAction, button, menu_item};
 use crate::library::index_set_to_vec;
 use crate::site_permissions::{self, Permission};
-use crate::workspace;
+use crate::space;
 
 const WINDOW_WIDTH: f64 = 870.0;
 const WINDOW_HEIGHT: f64 = 400.0;
 const MARGIN: f64 = 12.0;
-/// 上端のワークスペースの選択の高さ
+/// 上端のスペースの選択の高さ
 const TOP_BAR_HEIGHT: f64 = 26.0;
 /// 下端のボタンを置く帯の高さ
 const BOTTOM_BAR_HEIGHT: f64 = 44.0;
-/// 「ワークスペース:」の幅
-const WORKSPACE_LABEL_WIDTH: f64 = 100.0;
-/// ワークスペースのポップアップの幅
-const WORKSPACE_POPUP_WIDTH: f64 = 220.0;
+/// 「スペース:」の幅
+const SPACE_LABEL_WIDTH: f64 = 100.0;
+/// スペースのポップアップの幅
+const SPACE_POPUP_WIDTH: f64 = 220.0;
 /// 表の行の高さ（ポップアップが収まる高さ）
 const ROW_HEIGHT: f64 = 26.0;
 /// サイトの列の幅
@@ -71,46 +71,46 @@ thread_local! {
     static WINDOW: OnceCell<Retained<SitePermissionsWindow>> = const { OnceCell::new() };
 }
 
-/// 「サイトの許可」のウィンドウを出す。`workspace` のワークスペースを表示する
-pub(crate) fn show(mtm: MainThreadMarker, workspace: &str) {
+/// 「サイトの許可」のウィンドウを出す。`space` のスペースを表示する
+pub(crate) fn show(mtm: MainThreadMarker, space: &str) {
     let window = WINDOW.with(|cell| cell.get_or_init(|| SitePermissionsWindow::new(mtm)).clone());
-    window.show(workspace);
+    window.show(space);
 }
 
-/// 許可の記録が変わった（尋ねて記録したときも）。開いていて、そのワークスペースを表示していれば読み直す
-pub(crate) fn permissions_changed(workspace: &str) {
+/// 許可の記録が変わった（尋ねて記録したときも）。開いていて、そのスペースを表示していれば読み直す
+pub(crate) fn permissions_changed(space: &str) {
     if let Some(window) = WINDOW.with(|cell| cell.get().cloned())
         && window.ivars().window.get().is_some()
-        && *window.ivars().workspace.borrow() == workspace
+        && *window.ivars().space.borrow() == space
     {
         window.reload();
     }
 }
 
-/// ワークスペースの一覧が変わった（名前の変更・削除）。開いていればポップアップを合わせる
-pub(crate) fn workspaces_changed() {
+/// スペースの一覧が変わった（名前の変更・削除）。開いていればポップアップを合わせる
+pub(crate) fn spaces_changed() {
     if let Some(window) = WINDOW.with(|cell| cell.get().cloned())
         && window.ivars().window.get().is_some()
     {
-        let current = window.ivars().workspace.borrow().clone();
-        let current = if workspace::get(&current).is_some() {
+        let current = window.ivars().space.borrow().clone();
+        let current = if space::get(&current).is_some() {
             current
         } else {
-            workspace::first_id()
+            space::first_id()
         };
-        window.select_workspace(&current);
+        window.select_space(&current);
     }
 }
 
 #[derive(Default)]
 pub(crate) struct Ivars {
-    /// 表示しているワークスペースの ID
-    workspace: RefCell<String>,
+    /// 表示しているスペースの ID
+    space: RefCell<String>,
     /// 表示しているサイト（行の順）
     origins: RefCell<Vec<String>>,
     window: OnceCell<Retained<NSWindow>>,
     table: OnceCell<Retained<NSTableView>>,
-    workspaces: OnceCell<Retained<NSPopUpButton>>,
+    spaces: OnceCell<Retained<NSPopUpButton>>,
     /// 一覧が空のときに出す説明
     empty: OnceCell<Retained<NSTextField>>,
     date_formatter: OnceCell<Retained<NSDateFormatter>>,
@@ -154,15 +154,15 @@ define_class!(
     }
 
     impl SitePermissionsWindow {
-        /// 上端のポップアップでワークスペースを選んだ
-        #[unsafe(method(workspaceChanged:))]
-        fn workspace_changed(&self, _sender: Option<&AnyObject>) {
-            let Some(popup) = self.ivars().workspaces.get() else {
+        /// 上端のポップアップでスペースを選んだ
+        #[unsafe(method(spaceChanged:))]
+        fn space_changed(&self, _sender: Option<&AnyObject>) {
+            let Some(popup) = self.ivars().spaces.get() else {
                 return;
             };
             let index = usize::try_from(popup.indexOfSelectedItem()).unwrap_or(0);
-            if let Some(selected) = workspace::all().into_iter().nth(index) {
-                self.select_workspace(&selected.id);
+            if let Some(selected) = space::all().into_iter().nth(index) {
+                self.select_space(&selected.id);
             }
         }
 
@@ -181,26 +181,26 @@ define_class!(
             else {
                 return;
             };
-            let workspace = self.ivars().workspace.borrow().clone();
+            let space = self.ivars().space.borrow().clone();
             let choice = sender.selectedItem().map_or(CHOICE_ASK, |item| item.tag());
             match (choice, permission) {
-                (CHOICE_ASK, _) => site_permissions::forget(&workspace, permission, &origin),
+                (CHOICE_ASK, _) => site_permissions::forget(&space, permission, &origin),
                 // 通知を許可したら、macOS にも通知を出す許可を求める
                 (_, Permission::Notifications) => {
-                    crate::notifications::set_permission(&workspace, &origin, choice == CHOICE_ALLOW);
+                    crate::notifications::set_permission(&space, &origin, choice == CHOICE_ALLOW);
                 }
-                _ => site_permissions::set(&workspace, permission, &origin, choice == CHOICE_ALLOW),
+                _ => site_permissions::set(&space, permission, &origin, choice == CHOICE_ALLOW),
             }
         }
 
         /// 「削除」と右クリックの「記録を削除」: 選んだサイトの記録をすべて消す
         #[unsafe(method(forgetSelected:))]
         fn forget_selected(&self, _sender: Option<&AnyObject>) {
-            let workspace = self.ivars().workspace.borrow().clone();
+            let space = self.ivars().space.borrow().clone();
             let origins = self.ivars().origins.borrow().clone();
             for row in self.target_rows() {
                 if let Some(origin) = origins.get(row) {
-                    site_permissions::forget_origin(&workspace, origin);
+                    site_permissions::forget_origin(&space, origin);
                 }
             }
         }
@@ -219,30 +219,30 @@ impl SitePermissionsWindow {
         unsafe { msg_send![super(this), init] }
     }
 
-    fn show(&self, workspace: &str) {
+    fn show(&self, space: &str) {
         let window = self.ivars().window.get_or_init(|| self.make_window());
-        self.select_workspace(workspace);
+        self.select_space(space);
         window.makeKeyAndOrderFront(None);
     }
 
-    /// ワークスペースを表示する（ポップアップの項目も作り直す）
-    fn select_workspace(&self, id: &str) {
-        id.clone_into(&mut self.ivars().workspace.borrow_mut());
-        if let Some(popup) = self.ivars().workspaces.get() {
+    /// スペースを表示する（ポップアップの項目も作り直す）
+    fn select_space(&self, id: &str) {
+        id.clone_into(&mut self.ivars().space.borrow_mut());
+        if let Some(popup) = self.ivars().spaces.get() {
             popup.removeAllItems();
-            let workspaces = workspace::all();
-            for item in &workspaces {
+            let spaces = space::all();
+            for item in &spaces {
                 popup.addItemWithTitle(&NSString::from_str(&item.name));
             }
-            let index = workspaces.iter().position(|w| w.id == id).unwrap_or(0);
+            let index = spaces.iter().position(|w| w.id == id).unwrap_or(0);
             popup.selectItemAtIndex(index.cast_signed());
         }
         self.reload();
     }
 
     fn reload(&self) {
-        let workspace = self.ivars().workspace.borrow().clone();
-        let mut origins = site_permissions::origins(&workspace);
+        let space = self.ivars().space.borrow().clone();
+        let mut origins = site_permissions::origins(&space);
         // 見出しで選んだ並べ替え（既定はサイトの名前順）
         let sort = self
             .ivars()
@@ -258,9 +258,8 @@ impl SitePermissionsWindow {
         if let Some((key, ascending)) = sort {
             if key == COLUMN_LAST_USED {
                 // 記録のない（古い）サイトは、いちばん古いものとして扱う
-                origins.sort_by_key(|origin| {
-                    site_permissions::last_used(&workspace, origin).unwrap_or(0)
-                });
+                origins
+                    .sort_by_key(|origin| site_permissions::last_used(&space, origin).unwrap_or(0));
             }
             if !ascending {
                 origins.reverse();
@@ -305,7 +304,7 @@ impl SitePermissionsWindow {
         let reused = unsafe { table_view.makeViewWithIdentifier_owner(&identifier, None) };
         let Some(permission) = Permission::from_key(&identifier.to_string()) else {
             let text = if identifier.to_string() == COLUMN_LAST_USED {
-                site_permissions::last_used(&self.ivars().workspace.borrow(), &origin)
+                site_permissions::last_used(&self.ivars().space.borrow(), &origin)
                     .map_or_else(|| "-".to_owned(), |time| self.format_time(time))
             } else {
                 origin.clone()
@@ -351,12 +350,12 @@ impl SitePermissionsWindow {
             .and_then(|view| view.downcast::<NSPopUpButton>().ok())
             .unwrap_or_else(|| self.make_choice_popup(&identifier, permission));
         popup.setTag(row);
-        let choice =
-            match site_permissions::get(&self.ivars().workspace.borrow(), permission, &origin) {
-                None => CHOICE_ASK,
-                Some(true) => CHOICE_ALLOW,
-                Some(false) => CHOICE_DENY,
-            };
+        let choice = match site_permissions::get(&self.ivars().space.borrow(), permission, &origin)
+        {
+            None => CHOICE_ASK,
+            Some(true) => CHOICE_ALLOW,
+            Some(false) => CHOICE_DENY,
+        };
         popup.selectItemWithTag(choice);
         popup.setAccessibilityLabel(Some(&NSString::from_str(&format!(
             "{origin}の{}",
@@ -514,22 +513,22 @@ impl SitePermissionsWindow {
         let size = content.bounds().size;
         let top = size.height - MARGIN - TOP_BAR_HEIGHT;
 
-        // 上端の「ワークスペース:」とポップアップ
-        let label = NSTextField::labelWithString(&NSString::from_str("ワークスペース:"), mtm);
+        // 上端の「スペース:」とポップアップ
+        let label = NSTextField::labelWithString(&NSString::from_str("スペース:"), mtm);
         label.setAlignment(objc2_app_kit::NSTextAlignment::Right);
         label.setFrame(NSRect::new(
             NSPoint::new(MARGIN, top + 4.0),
-            NSSize::new(WORKSPACE_LABEL_WIDTH, 18.0),
+            NSSize::new(SPACE_LABEL_WIDTH, 18.0),
         ));
         label.setAutoresizingMask(NSAutoresizingMaskOptions::ViewMinYMargin);
         content.addSubview(&label);
         let popup = NSPopUpButton::new(mtm);
         popup.setFrame(NSRect::new(
-            NSPoint::new(MARGIN + WORKSPACE_LABEL_WIDTH + 6.0, top),
-            NSSize::new(WORKSPACE_POPUP_WIDTH, TOP_BAR_HEIGHT),
+            NSPoint::new(MARGIN + SPACE_LABEL_WIDTH + 6.0, top),
+            NSSize::new(SPACE_POPUP_WIDTH, TOP_BAR_HEIGHT),
         ));
         popup.setAutoresizingMask(NSAutoresizingMaskOptions::ViewMinYMargin);
-        popup.set_target_action(self, sel!(workspaceChanged:));
+        popup.set_target_action(self, sel!(spaceChanged:));
         content.addSubview(&popup);
 
         // 一覧
@@ -551,7 +550,7 @@ impl SitePermissionsWindow {
 
         // 一覧が空のときの説明
         let empty = NSTextField::labelWithString(
-            &NSString::from_str("このワークスペースには、記録したサイトの許可がありません"),
+            &NSString::from_str("このスペースには、記録したサイトの許可がありません"),
             mtm,
         );
         empty.setTextColor(Some(&NSColor::secondaryLabelColor()));
@@ -574,7 +573,7 @@ impl SitePermissionsWindow {
         self.add_bottom_bar(&content, size);
 
         let _ = self.ivars().table.set(table);
-        let _ = self.ivars().workspaces.set(popup);
+        let _ = self.ivars().spaces.set(popup);
         let _ = self.ivars().empty.set(empty);
         window
     }

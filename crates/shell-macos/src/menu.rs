@@ -37,7 +37,7 @@ pub(crate) fn build_main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     main.addItem(&edit_menu(mtm));
     main.addItem(&view_menu(mtm));
     main.addItem(&history_menu(mtm));
-    main.addItem(&workspace_menu(mtm));
+    main.addItem(&space_menu(mtm));
     let bookmarks = bookmarks_menu_item(mtm);
     if let Some(menu) = bookmarks.submenu() {
         BOOKMARKS_MENU.with(|m| {
@@ -244,24 +244,19 @@ fn view_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     )
 }
 
-/// 「ワークスペース」メニュー。編集・削除は表示中のタブのワークスペースに対して行う
+/// 「スペース」メニュー。編集・削除は表示中のタブのスペースに対して行う
 /// （tag を -1 にして、サイドバーの右クリックメニューの項目と区別する）
-fn workspace_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
+fn space_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     let items = [
-        item(mtm, "新規ワークスペース…", Some(sel!(newWorkspace:)), ""),
+        item(mtm, "新規スペース…", Some(sel!(newSpace:)), ""),
         NSMenuItem::separatorItem(mtm),
-        item(mtm, "ワークスペースを編集…", Some(sel!(editWorkspace:)), ""),
-        item(
-            mtm,
-            "ワークスペースを削除…",
-            Some(sel!(deleteWorkspace:)),
-            "",
-        ),
+        item(mtm, "スペースを編集…", Some(sel!(editSpace:)), ""),
+        item(mtm, "スペースを削除…", Some(sel!(deleteSpace:)), ""),
     ];
     for menu_item in &items {
         menu_item.setTag(-1);
     }
-    submenu(mtm, "ワークスペース", &items)
+    submenu(mtm, "スペース", &items)
 }
 
 /// 「履歴」メニュー

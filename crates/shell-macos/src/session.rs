@@ -25,8 +25,8 @@ const VERSION: i64 = 1;
 pub struct SavedTab {
     pub url: String,
     pub title: String,
-    /// タブのワークスペースの ID（ワークスペースを入れる前に保存したタブは None）
-    pub workspace: Option<String>,
+    /// タブのスペースの ID（スペースを入れる前に保存したタブは None）
+    pub space: Option<String>,
     /// 戻る / 進むの履歴（WKWebView の interactionState）
     pub state: Option<Retained<NSData>>,
 }
@@ -35,7 +35,7 @@ pub struct SavedWindow {
     pub tabs: Vec<SavedTab>,
     /// 表示中のタブの位置
     pub active: usize,
-    /// サイドバーでたたんでいるワークスペースの ID
+    /// サイドバーでたたんでいるスペースの ID
     pub collapsed: Vec<String>,
     /// ウィンドウの位置と大きさ（NSWindow の stringWithSavedFrame の形）
     pub frame: Option<String>,
@@ -95,8 +95,8 @@ pub fn save(windows: &[SavedWindow]) {
                     if let Some(state) = &tab.state {
                         entries.push(("state", object(state.clone())));
                     }
-                    if let Some(workspace) = &tab.workspace {
-                        entries.push(("workspace", object(NSString::from_str(workspace))));
+                    if let Some(space) = &tab.space {
+                        entries.push(("workspace", object(NSString::from_str(space))));
                     }
                     dictionary(entries)
                 })
@@ -195,13 +195,13 @@ pub fn load() -> Vec<SavedWindow> {
                         .and_then(|t| t.downcast::<NSString>().ok())
                         .map_or_default(|t| t.to_string());
                     let state = get(&tab, "state").and_then(|s| s.downcast::<NSData>().ok());
-                    let workspace = get(&tab, "workspace")
+                    let space = get(&tab, "workspace")
                         .and_then(|w| w.downcast::<NSString>().ok())
                         .map(|w| w.to_string());
                     Some(SavedTab {
                         url,
                         title,
-                        workspace,
+                        space,
                         state,
                     })
                 })

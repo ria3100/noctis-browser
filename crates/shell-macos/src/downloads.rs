@@ -385,9 +385,9 @@ impl DownloadManager {
             row.button
                 .setToolTip(Some(&NSString::from_str(button_label)));
         }
-        let workspace = NSWorkspace::sharedWorkspace();
+        let space = NSWorkspace::sharedWorkspace();
         let icon = if let (Some(path), State::Finished) = (&item.destination, item.state) {
-            workspace.iconForFile(&NSString::from_str(&path.to_string_lossy()))
+            space.iconForFile(&NSString::from_str(&path.to_string_lossy()))
         } else {
             let extension = Path::new(&item.name)
                 .extension()
@@ -396,7 +396,7 @@ impl DownloadManager {
                 deprecated,
                 reason = "置き換えの iconForContentType は UTType が必要になるため"
             )]
-            workspace.iconForFileType(&NSString::from_str(&extension))
+            space.iconForFileType(&NSString::from_str(&extension))
         };
         row.icon.setImage(Some(&icon));
     }

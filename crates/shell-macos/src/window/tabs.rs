@@ -19,10 +19,10 @@ use url::Url;
 
 use crate::app::save_all_sessions;
 use crate::webkit::{
-    load, private_configuration, set_obscured_top_inset, show_error_page, workspace_configuration,
+    load, private_configuration, set_obscured_top_inset, show_error_page, space_configuration,
 };
 use crate::window::{OBSERVED_KEYS, Tab, TabId, WindowController};
-use crate::{notifications, session, workspace};
+use crate::{notifications, session, space};
 
 /// 新しく開くタブをすぐ表示するか
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,7 +59,7 @@ pub(crate) struct AgentTab {
     pub(crate) id: TabId,
     pub(crate) web_view: Retained<WKWebView>,
     /// プライベートウィンドウのタブは None
-    pub(crate) workspace: Option<String>,
+    pub(crate) space: Option<String>,
     pub(crate) url: String,
     pub(crate) title: String,
     /// ウィンドウで表示中のタブか
@@ -77,7 +77,7 @@ pub(crate) fn snapshot_tab(tab: &Tab) -> Option<session::SavedTab> {
         return Some(session::SavedTab {
             url: pending.url.clone(),
             title: pending.title.clone(),
-            workspace: tab.workspace.clone(),
+            space: tab.space.clone(),
             state: pending.state.clone(),
         });
     }
@@ -92,7 +92,7 @@ pub(crate) fn snapshot_tab(tab: &Tab) -> Option<session::SavedTab> {
     Some(session::SavedTab {
         url,
         title: tab.web_view.page_title().map_or_default(|t| t.to_string()),
-        workspace: tab.workspace.clone(),
+        space: tab.space.clone(),
         state: tab
             .web_view
             .interaction_state()
@@ -107,18 +107,18 @@ impl WindowController {
         if let Some(saved) = saved {
             let active = saved.active;
             self.ivars()
-                .collapsed_workspaces
+                .collapsed_spaces
                 .borrow_mut()
                 .extend(saved.collapsed);
             let ids: Vec<TabId> = saved
                 .tabs
                 .into_iter()
                 .map(|tab| {
-                    // 消したワークスペースのタブ（と、ワークスペースを入れる前のタブ）は最初のワークスペースに入れる
-                    let workspace = self.workspace_for_new_tab(tab.workspace.as_deref());
-                    let configuration = self.configuration_for(workspace.as_deref());
+                    // 消したスペースのタブ（と、スペースを入れる前のタブ）は最初のスペースに入れる
+                    let space = self.space_for_new_tab(tab.space.as_deref());
+                    let configuration = self.configuration_for(space.as_deref());
                     self.insert_tab(
-                        workspace,
+                        space,
                         &configuration,
                         None,
                         Some(tab),
@@ -136,63 +136,63 @@ impl WindowController {
             let url = url.unwrap_or_else(|| {
                 Url::parse(noctis_core::DEFAULT_HOME).expect("valid default URL")
             });
-            self.add_tab(self.current_workspace(), Some(&url));
+            self.add_tab(self.current_space(), Some(&url));
         }
     }
 
-    /// 表示中のタブのワークスペース（プライベートウィンドウなら None）
-    pub(crate) fn current_workspace(&self) -> Option<String> {
+    /// 表示中のタブのスペース（プライベートウィンドウなら None）
+    pub(crate) fn current_space(&self) -> Option<String> {
         if self.is_private() {
             return None;
         }
         let active = self.ivars().active_tab.get();
-        let workspace = self
+        let space = self
             .ivars()
             .tabs
             .borrow()
             .iter()
             .find(|t| Some(t.id) == active)
-            .and_then(|t| t.workspace.clone());
-        Some(workspace.unwrap_or_else(workspace::first_id))
+            .and_then(|t| t.space.clone());
+        Some(space.unwrap_or_else(space::first_id))
     }
 
-    /// 履歴とブックマークに使うワークスペース（プライベートウィンドウは最初のワークスペース）
-    pub(crate) fn library_workspace(&self) -> String {
-        self.current_workspace().unwrap_or_else(workspace::first_id)
+    /// 履歴とブックマークに使うスペース（プライベートウィンドウは最初のスペース）
+    pub(crate) fn library_space(&self) -> String {
+        self.current_space().unwrap_or_else(space::first_id)
     }
 
-    /// 新しく開くタブのワークスペース。`requested` がなくなっていれば最初のワークスペース。
+    /// 新しく開くタブのスペース。`requested` がなくなっていれば最初のスペース。
     /// プライベートウィンドウなら None
-    pub(crate) fn workspace_for_new_tab(&self, requested: Option<&str>) -> Option<String> {
+    pub(crate) fn space_for_new_tab(&self, requested: Option<&str>) -> Option<String> {
         if self.is_private() {
             return None;
         }
         Some(
             requested
-                .filter(|id| workspace::get(id).is_some())
-                .map_or_else(workspace::first_id, ToOwned::to_owned),
+                .filter(|id| space::get(id).is_some())
+                .map_or_else(space::first_id, ToOwned::to_owned),
         )
     }
 
-    /// `web_view` のタブのワークスペース（見つからなければ表示中のタブのワークスペース）
-    pub(crate) fn workspace_of(&self, web_view: &WKWebView) -> Option<String> {
+    /// `web_view` のタブのスペース（見つからなければ表示中のタブのスペース）
+    pub(crate) fn space_of(&self, web_view: &WKWebView) -> Option<String> {
         let found = self
             .ivars()
             .tabs
             .borrow()
             .iter()
             .find(|t| std::ptr::eq(&raw const *t.web_view, web_view))
-            .map(|t| t.workspace.clone());
-        found.unwrap_or_else(|| self.current_workspace())
+            .map(|t| t.space.clone());
+        found.unwrap_or_else(|| self.current_space())
     }
 
-    /// ワークスペースの Web ビューの設定（None はプライベートウィンドウの設定）
+    /// スペースの Web ビューの設定（None はプライベートウィンドウの設定）
     pub(crate) fn configuration_for(
         &self,
-        workspace: Option<&str>,
+        space: Option<&str>,
     ) -> Retained<WKWebViewConfiguration> {
-        match workspace {
-            Some(id) => workspace_configuration(self.mtm(), id),
+        match space {
+            Some(id) => space_configuration(self.mtm(), id),
             None => self
                 .ivars()
                 .configuration
@@ -202,11 +202,11 @@ impl WindowController {
         }
     }
 
-    /// タブを、サイドバーのワークスペースの並びの順にそろえる（同じワークスペースの中の順は変えない）
-    pub(crate) fn sort_tabs_by_workspace(&self) {
-        let order: Vec<String> = workspace::all().into_iter().map(|w| w.id).collect();
+    /// タブを、サイドバーのスペースの並びの順にそろえる（同じスペースの中の順は変えない）
+    pub(crate) fn sort_tabs_by_space(&self) {
+        let order: Vec<String> = space::all().into_iter().map(|w| w.id).collect();
         let rank = |tab: &Tab| {
-            tab.workspace
+            tab.space
                 .as_ref()
                 .and_then(|id| order.iter().position(|o| o == id))
                 .unwrap_or(0)
@@ -233,37 +233,33 @@ impl WindowController {
         let Some(url) = noctis_core::resolve_location(text) else {
             return;
         };
-        self.add_tab(self.current_workspace(), Some(&url));
+        self.add_tab(self.current_space(), Some(&url));
     }
 
     /// 何も読み込まない新しいタブを前面に開く。
     pub(crate) fn open_blank_tab(&self) {
-        self.add_tab(self.current_workspace(), None);
+        self.add_tab(self.current_space(), None);
     }
 
     /// タブを追加して前面に出す。`url` が `None` なら何も読み込まない（ページ側から開かれたタブや新規タブ）。
-    pub(crate) fn add_tab(
-        &self,
-        workspace: Option<String>,
-        url: Option<&Url>,
-    ) -> Retained<WKWebView> {
-        let configuration = self.configuration_for(workspace.as_deref());
-        self.insert_tab(workspace, &configuration, url, None, Activation::Foreground)
+    pub(crate) fn add_tab(&self, space: Option<String>, url: Option<&Url>) -> Retained<WKWebView> {
+        let configuration = self.configuration_for(space.as_deref());
+        self.insert_tab(space, &configuration, url, None, Activation::Foreground)
             .1
     }
 
     /// 表示中のタブのすぐ後ろに空のタブを追加する（リンクから開くタブ）
-    /// `workspace` のタブにする。`configuration` は WebKit が渡したもの（window.open）を使うこともある
+    /// `space` のタブにする。`configuration` は WebKit が渡したもの（window.open）を使うこともある
     pub(crate) fn insert_tab_after_active(
         &self,
-        workspace: Option<String>,
+        space: Option<String>,
         configuration: &WKWebViewConfiguration,
         activation: Activation,
     ) -> Retained<WKWebView> {
         let (id, web_view) =
-            self.insert_tab(workspace, configuration, None, None, Activation::Background);
+            self.insert_tab(space, configuration, None, None, Activation::Background);
         self.move_tab_after_active(id);
-        self.sort_tabs_by_workspace();
+        self.sort_tabs_by_space();
         match activation {
             Activation::Foreground => self.activate_tab(id),
             Activation::Background => {
@@ -277,7 +273,7 @@ impl WindowController {
     /// タブを末尾に追加する。`pending` があれば、初めて表示するときにそのページを読み込む。
     pub(crate) fn insert_tab(
         &self,
-        workspace: Option<String>,
+        space: Option<String>,
         configuration: &WKWebViewConfiguration,
         url: Option<&Url>,
         pending: Option<session::SavedTab>,
@@ -332,10 +328,10 @@ impl WindowController {
             favicon: None,
             pending,
             translation: crate::window::translation::Translation::default(),
-            workspace,
+            space,
             agent_operated: false,
         });
-        self.sort_tabs_by_workspace();
+        self.sort_tabs_by_space();
         if let Some(url) = url {
             load(&web_view, url);
         }
@@ -410,10 +406,10 @@ impl WindowController {
     }
 
     /// エージェントが開くタブを、裏（表示中のタブはそのまま）に開く
-    pub(crate) fn open_background_tab(&self, workspace: &str, url: &Url) -> TabId {
-        let configuration = self.configuration_for(Some(workspace));
+    pub(crate) fn open_background_tab(&self, space: &str, url: &Url) -> TabId {
+        let configuration = self.configuration_for(Some(space));
         let (id, _) = self.insert_tab(
-            Some(workspace.to_owned()),
+            Some(space.to_owned()),
             &configuration,
             Some(url),
             None,
@@ -465,7 +461,7 @@ impl WindowController {
                 AgentTab {
                     id: tab.id,
                     web_view: tab.web_view.clone(),
-                    workspace: tab.workspace.clone(),
+                    space: tab.space.clone(),
                     url,
                     title,
                     active: Some(tab.id) == active,
@@ -498,19 +494,16 @@ impl WindowController {
         }
         let Some(web_view) = active else { return };
         self.ivars().active_tab.set(Some(id));
-        // たたんだワークスペースのタブに切り替えたら（⌘1 など）、そのワークスペースを開く
-        let workspace = self
+        // たたんだスペースのタブに切り替えたら（⌘1 など）、そのスペースを開く
+        let space = self
             .ivars()
             .tabs
             .borrow()
             .iter()
             .find(|t| t.id == id)
-            .and_then(|t| t.workspace.clone());
-        if let Some(workspace) = workspace {
-            self.ivars()
-                .collapsed_workspaces
-                .borrow_mut()
-                .remove(&workspace);
+            .and_then(|t| t.space.clone());
+        if let Some(space) = space {
+            self.ivars().collapsed_spaces.borrow_mut().remove(&space);
         }
         if let Some(window) = self.ivars().window.get() {
             window.makeFirstResponder(Some(&web_view));

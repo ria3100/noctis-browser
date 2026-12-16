@@ -4,12 +4,12 @@
 
 //! AI エージェント統合（Agent Integration Layer）のうち、アプリ側の部分。
 //!
-//! - セッション: 1 つの会話。作るときに 1 つのワークスペースに固定し、変えられない
+//! - セッション: 1 つの会話。作るときに 1 つのスペースに固定し、変えられない
 //! - `server`: エージェントが起動する中継（`noctis-agent`）からの接続を受けるソケット
-//! - `exec`: ツールの実行（メインスレッドで、セッションのワークスペースの中だけ）
+//! - `exec`: ツールの実行（メインスレッドで、セッションのスペースの中だけ）
 //! - `process`: エージェント（Claude Code・agy）のプロセスの起動と入出力
 //!
-//! 中継はトークンだけを送る。どのワークスペースを触るかは、トークンからこちらが決める。
+//! 中継はトークンだけを送る。どのスペースを触るかは、トークンからこちらが決める。
 
 mod exec;
 mod inspect;
@@ -73,9 +73,9 @@ pub(crate) struct Session {
 }
 
 impl Session {
-    /// セッションのワークスペースの ID
-    pub(crate) fn workspace(&self) -> &str {
-        self.scope.workspace()
+    /// セッションのスペースの ID
+    pub(crate) fn space(&self) -> &str {
+        self.scope.space()
     }
 }
 
@@ -83,7 +83,7 @@ impl Session {
 #[derive(Debug, Clone)]
 pub(crate) struct SessionSummary {
     pub(crate) id: SessionId,
-    pub(crate) workspace: String,
+    pub(crate) space: String,
     pub(crate) kind: AgentKind,
     /// 最初の発言（まだなければ空）
     pub(crate) title: String,
@@ -131,12 +131,12 @@ fn notify(update: Update) {
     });
 }
 
-/// `workspace` に固定したセッションを作る。ソケットを開けなければ None
-pub(crate) fn create_session(workspace: &str, kind: AgentKind) -> Option<SessionId> {
+/// `space` に固定したセッションを作る。ソケットを開けなければ None
+pub(crate) fn create_session(space: &str, kind: AgentKind) -> Option<SessionId> {
     let key = uuid_v4(random_bytes()?);
     let id = insert_session(SavedSession {
         key,
-        workspace: workspace.to_owned(),
+        space: space.to_owned(),
         kind,
         created: crate::library::now(),
         conversation: None,
@@ -152,7 +152,7 @@ pub(crate) fn create_session(workspace: &str, kind: AgentKind) -> Option<Session
 /// 保存しておいたセッション
 struct SavedSession {
     key: String,
-    workspace: String,
+    space: String,
     kind: AgentKind,
     created: i64,
     conversation: Option<String>,
@@ -174,7 +174,7 @@ fn insert_session(saved: SavedSession) -> Option<SessionId> {
             id,
             key: saved.key,
             kind: saved.kind,
-            scope: SessionScope::new(saved.workspace),
+            scope: SessionScope::new(saved.space),
             endpoint: Endpoint { socket, token },
             created: saved.created,
             conversation: saved.conversation,
@@ -193,7 +193,7 @@ fn insert_session(saved: SavedSession) -> Option<SessionId> {
     Some(id)
 }
 
-/// 前回のセッションを読み込む（起動したとき）。消えたワークスペースのものは消す
+/// 前回のセッションを読み込む（起動したとき）。消えたスペースのものは消す
 pub(crate) fn load_sessions() {
     if crate::profile::is_temporary() {
         return;
@@ -209,9 +209,9 @@ pub(crate) fn load_sessions() {
         .filter_map(|entry| read_saved(&entry.path()))
         .collect();
     saved.sort_by_key(|s| s.created);
-    let workspaces: Vec<String> = crate::workspace::all().into_iter().map(|w| w.id).collect();
+    let spaces: Vec<String> = crate::space::all().into_iter().map(|w| w.id).collect();
     for session in saved {
-        if workspaces.contains(&session.workspace) {
+        if spaces.contains(&session.space) {
             insert_session(session);
         } else {
             process::remove_data(&session.key, session.kind, session.conversation.as_deref());
@@ -233,7 +233,7 @@ fn read_saved(dir: &std::path::Path) -> Option<SavedSession> {
     }
     Some(SavedSession {
         key,
-        workspace: meta["workspace"].as_str()?.to_owned(),
+        space: meta["workspace"].as_str()?.to_owned(),
         kind: AgentKind::from_key(meta["kind"].as_str()?)?,
         created: meta["created"].as_i64().unwrap_or_default(),
         conversation: meta["conversation"].as_str().map(str::to_owned),
@@ -254,7 +254,7 @@ fn save(id: SessionId) {
     with_session(id, |session| {
         let meta = json!({
             "key": session.key,
-            "workspace": session.workspace(),
+            "workspace": session.space(),
             "kind": session.kind.key(),
             "created": session.created,
             "conversation": session.conversation,
@@ -278,7 +278,7 @@ pub(crate) fn sessions() -> Vec<SessionSummary> {
             .iter()
             .map(|s| SessionSummary {
                 id: s.id,
-                workspace: s.workspace().to_owned(),
+                space: s.space().to_owned(),
                 kind: s.kind,
                 title: s
                     .transcript
@@ -491,8 +491,7 @@ pub(crate) fn user_interacted(key: TabKey) {
 /// サイトでの操作の確認。確認なしでよいか、サイトに許可済みならすぐ `done(true)`、
 /// 許可しないと記録してあれば `done(false)`、どちらでもなければチャットで尋ねて答えを待つ
 fn request_approval(id: SessionId, tool: &str, site: Option<&str>, done: ApprovalReply) {
-    let Some((workspace, auto)) = with_session(id, |s| (s.workspace().to_owned(), s.auto_approve))
-    else {
+    let Some((space, auto)) = with_session(id, |s| (s.space().to_owned(), s.auto_approve)) else {
         done(false);
         return;
     };
@@ -502,10 +501,10 @@ fn request_approval(id: SessionId, tool: &str, site: Option<&str>, done: Approva
         return;
     };
     let permission = crate::site_permissions::Permission::AgentActions;
-    let recorded = crate::site_permissions::get(&workspace, permission, site);
+    let recorded = crate::site_permissions::get(&space, permission, site);
     if auto || recorded.is_some() {
         if recorded == Some(true) {
-            crate::site_permissions::touch(&workspace, site);
+            crate::site_permissions::touch(&space, site);
         }
         done(auto || recorded == Some(true));
         return;
@@ -527,7 +526,7 @@ fn request_approval(id: SessionId, tool: &str, site: Option<&str>, done: Approva
     crate::chat::reveal(id);
 }
 
-/// チャットで確認に答えた（許可したら、ワークスペースにサイトの許可として記録する）
+/// チャットで確認に答えた（許可したら、スペースにサイトの許可として記録する）
 pub(crate) fn resolve_approval(id: SessionId, approval: &str, allow: bool) {
     let found = with_session(id, |s| {
         let index = s.approvals.iter().position(|(a, _)| a == approval)?;
@@ -536,10 +535,10 @@ pub(crate) fn resolve_approval(id: SessionId, approval: &str, allow: bool) {
             Item::Approval { id, site, .. } if id == approval => Some(site.clone()),
             _ => None,
         });
-        Some((done, site, s.workspace().to_owned()))
+        Some((done, site, s.space().to_owned()))
     })
     .flatten();
-    let Some((done, site, workspace)) = found else {
+    let Some((done, site, space)) = found else {
         return;
     };
     set_approval_state(
@@ -553,8 +552,8 @@ pub(crate) fn resolve_approval(id: SessionId, approval: &str, allow: bool) {
     );
     if allow && let Some(site) = site {
         let permission = crate::site_permissions::Permission::AgentActions;
-        crate::site_permissions::set(&workspace, permission, &site, true);
-        crate::site_permissions::touch(&workspace, &site);
+        crate::site_permissions::set(&space, permission, &site, true);
+        crate::site_permissions::touch(&space, &site);
     }
     save(id);
     done(allow);
@@ -622,7 +621,7 @@ fn record_tool_call(id: SessionId, tool: &str, arguments: &Value, error: Option<
     });
 }
 
-/// 会話を消して最初からにする（/clear）。セッション（ワークスペースとエージェント）は残す
+/// 会話を消して最初からにする（/clear）。セッション（スペースとエージェント）は残す
 pub(crate) fn clear_session(id: SessionId) {
     finish_turn(id);
     let old = with_session(id, |session| {
@@ -673,13 +672,13 @@ fn close_session(id: SessionId, forget: bool) {
     }
 }
 
-/// ワークスペースを消したとき、そのワークスペースのセッションをすべて消す
-pub(crate) fn workspace_removed(workspace: &str) {
+/// スペースを消したとき、そのスペースのセッションをすべて消す
+pub(crate) fn space_removed(space: &str) {
     let ids: Vec<SessionId> = SESSIONS.with(|sessions| {
         sessions
             .borrow()
             .iter()
-            .filter(|s| s.workspace() == workspace)
+            .filter(|s| s.space() == space)
             .map(|s| s.id)
             .collect()
     });
@@ -741,25 +740,21 @@ fn on_main(work: impl FnOnce() + Send + 'static) {
 
 /// 動作確認用（チャットの画面ができるまでの間）。
 ///
-/// - `NOCTIS_AGENT_DEBUG=<ワークスペース>,…`: セッションを作り、中継の接続先を標準エラーに出す
-/// - `NOCTIS_AGENT_DEBUG_PROMPT=<claude|agy>:<ワークスペース>:<発言>`: エージェントを起動して発言を送る
+/// - `NOCTIS_AGENT_DEBUG=<スペース>,…`: セッションを作り、中継の接続先を標準エラーに出す
+/// - `NOCTIS_AGENT_DEBUG_PROMPT=<claude|agy>:<スペース>:<発言>`: エージェントを起動して発言を送る
 /// - `NOCTIS_AGENT_DEBUG_AUTO_APPROVE`: 上の 2 つで作るセッションを、ページの操作を確認しないものにする
 /// - `NOCTIS_AGENT_DEBUG_MODEL=<モデル>:<思考の深さ>`: 上の発言のセッションのモデルを選ぶ
 /// - `NOCTIS_AGENT_DEBUG_SHOW_CHAT`: 起動したら手前のウィンドウでチャットを開く
 pub(crate) fn start_debug_session() {
-    if let Ok(workspaces) = std::env::var("NOCTIS_AGENT_DEBUG") {
-        for workspace in workspaces
-            .split(',')
-            .map(str::trim)
-            .filter(|w| !w.is_empty())
-        {
-            if let Some(id) = create_session(workspace, AgentKind::ClaudeCode) {
+    if let Ok(spaces) = std::env::var("NOCTIS_AGENT_DEBUG") {
+        for space in spaces.split(',').map(str::trim).filter(|w| !w.is_empty()) {
+            if let Some(id) = create_session(space, AgentKind::ClaudeCode) {
                 if std::env::var_os("NOCTIS_AGENT_DEBUG_AUTO_APPROVE").is_some() {
                     set_auto_approve(id, true);
                 }
                 with_session(id, |s| {
                     eprintln!(
-                        "noctis: agent debug session workspace={workspace} NOCTIS_AGENT_SOCKET={} NOCTIS_AGENT_TOKEN={}",
+                        "noctis: agent debug session space={space} NOCTIS_AGENT_SOCKET={} NOCTIS_AGENT_TOKEN={}",
                         s.endpoint.socket.display(),
                         s.endpoint.token
                     );
@@ -769,14 +764,14 @@ pub(crate) fn start_debug_session() {
     }
     if let Ok(spec) = std::env::var("NOCTIS_AGENT_DEBUG_PROMPT") {
         let mut parts = spec.splitn(3, ':');
-        let (Some(kind), Some(workspace), Some(text)) = (parts.next(), parts.next(), parts.next())
+        let (Some(kind), Some(space), Some(text)) = (parts.next(), parts.next(), parts.next())
         else {
             return;
         };
         let Some(kind) = AgentKind::from_key(kind) else {
             return;
         };
-        if let Some(id) = create_session(workspace, kind) {
+        if let Some(id) = create_session(space, kind) {
             if std::env::var_os("NOCTIS_AGENT_DEBUG_AUTO_APPROVE").is_some() {
                 set_auto_approve(id, true);
             }

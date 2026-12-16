@@ -232,7 +232,7 @@ impl WindowController {
         self.alert_sheet_titled(
             &format!("{host}が{what}の使用を求めています"),
             &if remembered {
-                format!("許可すると、このページで{what}が使われます。選んだ内容はこのワークスペースに記録され、次からは尋ねません。")
+                format!("許可すると、このページで{what}が使われます。選んだ内容はこのスペースに記録され、次からは尋ねません。")
             } else {
                 format!("許可すると、このページで{what}が使われます。")
             },
@@ -253,7 +253,7 @@ impl WindowController {
         let host = unsafe { origin.host() }.to_string();
         self.alert_sheet_titled(
             &format!("「{host}」が通知の送信を求めています"),
-            "許可すると、このサイトからの通知が macOS の通知として表示されます。選んだ内容はこのワークスペースに記録されます。",
+            "許可すると、このサイトからの通知が macOS の通知として表示されます。選んだ内容はこのスペースに記録されます。",
             &["許可", "許可しない"],
             None,
             done,

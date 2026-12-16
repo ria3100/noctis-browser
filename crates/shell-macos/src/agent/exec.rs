@@ -5,7 +5,7 @@
 //! ツールの実行（メインスレッド）。
 //!
 //! タブはすべて [`SessionScope`](noctis_agent::scope::SessionScope) を通して引き、
-//! セッションのワークスペースのタブでなければ「知らないタブ」として扱う。
+//! セッションのスペースのタブでなければ「知らないタブ」として扱う。
 //! ページの中のスクリプトは、ページから見えない WKContentWorld で動かす。
 
 use std::cell::{Cell, OnceCell};
@@ -148,9 +148,7 @@ fn list_tabs(call: Call) {
     with_session(call.session, |session| {
         for controller in all_controllers() {
             for tab in controller.agent_tabs() {
-                let Some(handle) = session
-                    .scope
-                    .handle_for(tab.id.raw(), tab.workspace.as_deref())
+                let Some(handle) = session.scope.handle_for(tab.id.raw(), tab.space.as_deref())
                 else {
                     continue;
                 };
@@ -179,10 +177,10 @@ fn search_history(call: Call) {
         .unwrap_or(DEFAULT_HISTORY_LIMIT)
         .clamp(1, MAX_HISTORY_LIMIT);
     let limit = usize::try_from(limit).unwrap_or(usize::MAX);
-    let Some(workspace) = with_session(call.session, |s| s.workspace().to_owned()) else {
+    let Some(space) = with_session(call.session, |s| s.space().to_owned()) else {
         return;
     };
-    let entries = crate::library::with_storage(&workspace, |s| s.history(&query, limit))
+    let entries = crate::library::with_storage(&space, |s| s.history(&query, limit))
         .and_then(Result::ok)
         .unwrap_or_default();
     let list: Vec<Value> = entries
@@ -198,10 +196,10 @@ fn list_bookmarks(call: Call) {
         .unwrap_or_default()
         .trim()
         .to_owned();
-    let Some(workspace) = with_session(call.session, |s| s.workspace().to_owned()) else {
+    let Some(space) = with_session(call.session, |s| s.space().to_owned()) else {
         return;
     };
-    let bookmarks = crate::library::with_storage(&workspace, |s| s.bookmarks(&query))
+    let bookmarks = crate::library::with_storage(&space, |s| s.bookmarks(&query))
         .and_then(Result::ok)
         .unwrap_or_default();
     let list: Vec<Value> = bookmarks
@@ -218,7 +216,7 @@ fn with_tab(call: Call, f: fn(Call, &WindowController, AgentTab)) {
         let key = match &handle {
             Some(handle) => session
                 .scope
-                .resolve(handle, |key| find_tab(key).map(|(_, tab)| tab.workspace))
+                .resolve(handle, |key| find_tab(key).map(|(_, tab)| tab.space))
                 .map_err(|error| error.to_string())?,
             None => default_tab(session)?,
         };
@@ -240,19 +238,17 @@ fn with_tab(call: Call, f: fn(Call, &WindowController, AgentTab)) {
 fn default_tab(session: &mut super::Session) -> Result<u64, String> {
     if let Some(key) = session.last_tab
         && let Some((_, tab)) = find_tab(key)
-        && session.scope.contains(tab.workspace.as_deref())
+        && session.scope.contains(tab.space.as_deref())
     {
         return Ok(key);
     }
     let current = front_controller()
         .and_then(|controller| controller.agent_tabs().into_iter().find(|tab| tab.active))
-        .filter(|tab| session.scope.contains(tab.workspace.as_deref()));
+        .filter(|tab| session.scope.contains(tab.space.as_deref()));
     match current {
         Some(tab) => {
             // 識別子を渡しておく（list_tabs と同じ識別子になる）
-            session
-                .scope
-                .handle_for(tab.id.raw(), tab.workspace.as_deref());
+            session.scope.handle_for(tab.id.raw(), tab.space.as_deref());
             Ok(tab.id.raw())
         }
         None => Err("no tab specified; call list_tabs and pass a tab id".into()),
@@ -514,26 +510,26 @@ fn open_tab(call: Call) {
                         .into(),
                 ));
             }
-            let Some(workspace) = with_session(session, |s| s.workspace().to_owned()) else {
+            let Some(space) = with_session(session, |s| s.space().to_owned()) else {
                 return call.finish(Err("this session has ended".into()));
             };
-            // そのワークスペースのタブがあるウィンドウ、なければ手前の通常のウィンドウに開く
+            // そのスペースのタブがあるウィンドウ、なければ手前の通常のウィンドウに開く
             let controllers = all_controllers();
             let controller = controllers
                 .iter()
                 .find(|c| {
                     c.agent_tabs()
                         .iter()
-                        .any(|t| t.workspace.as_deref() == Some(workspace.as_str()))
+                        .any(|t| t.space.as_deref() == Some(space.as_str()))
                 })
                 .or_else(|| controllers.iter().find(|c| !c.is_private()))
                 .cloned();
             let Some(controller) = controller else {
                 return call.finish(Err("no browser window is open".into()));
             };
-            let id = controller.open_background_tab(&workspace, &url);
+            let id = controller.open_background_tab(&space, &url);
             let handle =
-                with_session(session, |s| s.scope.handle_for(id.raw(), Some(&workspace))).flatten();
+                with_session(session, |s| s.scope.handle_for(id.raw(), Some(&space))).flatten();
             let Some(handle) = handle else {
                 return call.finish(Err("could not open the tab".into()));
             };

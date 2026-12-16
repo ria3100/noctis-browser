@@ -2,9 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! サイドバーのワークスペースの見出しと、ワークスペースの作成・編集・削除。
+//! サイドバーのスペースの見出しと、スペースの作成・編集・削除。
 //!
-//! サイドバーには全ワークスペースを見出しとして並べ、その下にそのワークスペースのタブを並べる。
+//! サイドバーには全スペースを見出しとして並べ、その下にそのスペースのタブを並べる。
 //! 見出しを押すとたたむ・開く。プライベートウィンドウには見出しを出さない。
 
 use block2::RcBlock;
@@ -23,17 +23,17 @@ use objc2_foundation::{NSDate, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSi
 use objc2_web_kit::WKWebsiteDataStore;
 
 use crate::cocoa::{TargetAction, menu_item};
+use crate::space::{self, SYMBOLS, Space, SpaceColor};
 use crate::ui::{is_same_object, secondary_symbol_button, symbol_image};
 use crate::window::sidebar::FAVICON_SIZE;
 use crate::window::{TabId, WindowController, all_controllers, controller_for_view};
-use crate::workspace::{self, SYMBOLS, Workspace, WorkspaceColor};
 use crate::{library, webkit};
 
-/// ワークスペースの見出しの高さ
-pub(crate) const WORKSPACE_HEADER_HEIGHT: f64 = 28.0;
+/// スペースの見出しの高さ
+pub(crate) const SPACE_HEADER_HEIGHT: f64 = 28.0;
 
-/// 見出しの上の余白（前のワークスペースのタブとの間。最初の見出しには付けない）
-const WORKSPACE_HEADER_TOP_GAP: f64 = 6.0;
+/// 見出しの上の余白（前のスペースのタブとの間。最初の見出しには付けない）
+const SPACE_HEADER_TOP_GAP: f64 = 6.0;
 
 /// 作成・編集のシートの入力欄の幅
 const EDITOR_FIELD_WIDTH: f64 = 220.0;
@@ -45,13 +45,13 @@ const EDITOR_LABEL_WIDTH: f64 = 70.0;
 const EDITOR_ROW_HEIGHT: f64 = 30.0;
 
 define_class!(
-    /// サイドバーのワークスペースの見出し。押すとたたむ・開く。右クリックでメニューを出す。
+    /// サイドバーのスペースの見出し。押すとたたむ・開く。右クリックでメニューを出す。
     #[unsafe(super(NSBox, NSView, NSResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "NoctisWorkspaceHeaderView"]
-    pub(crate) struct WorkspaceHeaderView;
+    #[name = "NoctisSpaceHeaderView"]
+    pub(crate) struct SpaceHeaderView;
 
-    impl WorkspaceHeaderView {
+    impl SpaceHeaderView {
         #[unsafe(method_id(hitTest:))]
         fn hit_test(&self, point: NSPoint) -> Option<Retained<NSView>> {
             // SAFETY: 親クラスの hitTest: を同じ引数で呼ぶ（戻り値はビューまたは nil）
@@ -69,7 +69,7 @@ define_class!(
         #[unsafe(method(mouseUp:))]
         fn mouse_up(&self, _event: &NSEvent) {
             if let Some(app) = controller_for_view(self) {
-                app.toggle_workspace_header(self);
+                app.toggle_space_header(self);
             }
         }
 
@@ -80,37 +80,37 @@ define_class!(
         /// VoiceOver などの「押す」操作。クリックと同じく、たたむ・開く
         #[unsafe(method(accessibilityPerformPress))]
         fn accessibility_perform_press(&self) -> bool {
-            controller_for_view(self).is_some_and(|app| app.toggle_workspace_header(self))
+            controller_for_view(self).is_some_and(|app| app.toggle_space_header(self))
         }
     }
 );
 
-/// サイドバーのワークスペースの見出し 1 つ
-pub(crate) struct WorkspaceHeader {
+/// サイドバーのスペースの見出し 1 つ
+pub(crate) struct SpaceHeader {
     pub(crate) id: String,
-    pub(crate) view: Retained<WorkspaceHeaderView>,
+    pub(crate) view: Retained<SpaceHeaderView>,
     icon: Retained<NSImageView>,
     title: Retained<NSTextField>,
     /// たたんでいるか（▸）開いているか（▾）
     chevron: Retained<NSImageView>,
-    /// このワークスペースに新しいタブを開く
+    /// このスペースに新しいタブを開く
     add: Retained<NSButton>,
 }
 
-/// サイドバーの一覧の末尾の「ワークスペースを追加」
-pub(crate) struct AddWorkspaceRow {
+/// サイドバーの一覧の末尾の「スペースを追加」
+pub(crate) struct AddSpaceRow {
     view: Retained<NSView>,
-    /// 「ワークスペースを追加」の文字（細い表示では隠す）
+    /// 「スペースを追加」の文字（細い表示では隠す）
     title: Retained<NSButton>,
 }
 
 impl WindowController {
-    /// ワークスペースの見出しを作る（一覧に並べるのは arrange_tab_list）
-    fn make_workspace_header(&self, id: &str) -> WorkspaceHeader {
+    /// スペースの見出しを作る（一覧に並べるのは arrange_tab_list）
+    fn make_space_header(&self, id: &str) -> SpaceHeader {
         let mtm = self.mtm();
-        // SAFETY: WorkspaceHeaderView は NSBox の子クラスで、init で使える状態になる
-        let view: Retained<WorkspaceHeaderView> =
-            unsafe { msg_send![WorkspaceHeaderView::alloc(mtm), init] };
+        // SAFETY: SpaceHeaderView は NSBox の子クラスで、init で使える状態になる
+        let view: Retained<SpaceHeaderView> =
+            unsafe { msg_send![SpaceHeaderView::alloc(mtm), init] };
         view.setBoxType(NSBoxType::Custom);
         view.setTitlePosition(NSTitlePosition::NoTitle);
         view.setBorderWidth(0.0);
@@ -140,9 +140,9 @@ impl WindowController {
         let add = secondary_symbol_button(
             mtm,
             "plus",
-            "このワークスペースに新しいタブを開く",
+            "このスペースに新しいタブを開く",
             self,
-            sel!(newTabInWorkspace:),
+            sel!(newTabInSpace:),
         );
 
         // VoiceOver では見出し全体を 1 つのボタンとして扱う（名前は refresh で入れる）
@@ -160,7 +160,7 @@ impl WindowController {
         content.addSubview(&add);
         let constraints = [
             view.heightAnchor()
-                .constraintEqualToConstant(WORKSPACE_HEADER_HEIGHT),
+                .constraintEqualToConstant(SPACE_HEADER_HEIGHT),
             // アイコンはタブの行のファビコンと同じ位置（細い表示でも中央に来る）
             icon.leadingAnchor()
                 .constraintEqualToAnchor_constant(&content.leadingAnchor(), 10.0),
@@ -196,7 +196,7 @@ impl WindowController {
             .constraintEqualToAnchor_constant(&content.trailingAnchor(), -8.0);
         add_trailing.setPriority(500.0);
         add_trailing.setActive(true);
-        WorkspaceHeader {
+        SpaceHeader {
             id: id.to_owned(),
             view,
             icon,
@@ -206,28 +206,17 @@ impl WindowController {
         }
     }
 
-    /// 見出しを、ワークスペースの名前・アイコン・色・たたんでいるかに合わせる
-    fn refresh_workspace_header(
-        &self,
-        header: &WorkspaceHeader,
-        workspace: &Workspace,
-        index: usize,
-    ) {
-        let collapsed = self
-            .ivars()
-            .collapsed_workspaces
-            .borrow()
-            .contains(&workspace.id);
-        let name = NSString::from_str(&workspace.name);
+    /// 見出しを、スペースの名前・アイコン・色・たたんでいるかに合わせる
+    fn refresh_space_header(&self, header: &SpaceHeader, space: &Space, index: usize) {
+        let collapsed = self.ivars().collapsed_spaces.borrow().contains(&space.id);
+        let name = NSString::from_str(&space.name);
         header.title.setStringValue(&name);
         header.icon.setImage(
-            symbol_image(&workspace.symbol, &workspace.name)
-                .or_else(|| symbol_image("square.stack", &workspace.name))
+            symbol_image(&space.symbol, &space.name)
+                .or_else(|| symbol_image("square.stack", &space.name))
                 .as_deref(),
         );
-        header
-            .icon
-            .setContentTintColor(Some(&workspace.color.color()));
+        header.icon.setContentTintColor(Some(&space.color.color()));
         let (symbol, state) = if collapsed {
             ("chevron.right", "たたんでいます")
         } else {
@@ -236,37 +225,35 @@ impl WindowController {
         header
             .chevron
             .setImage(symbol_image(symbol, state).as_deref());
-        // 「＋」と右クリックメニューは、ワークスペースの並びの位置を tag で渡す
+        // 「＋」と右クリックメニューは、スペースの並びの位置を tag で渡す
         let tag = isize::try_from(index).unwrap_or(isize::MAX);
         header.add.setTag(tag);
         header.add.setToolTip(Some(&NSString::from_str(&format!(
             "「{}」に新しいタブを開く",
-            workspace.name
+            space.name
         ))));
         header.view.setToolTip(Some(&name));
         header
             .view
             .setAccessibilityLabel(Some(&NSString::from_str(&format!(
-                "{}、ワークスペース、{state}",
-                workspace.name
+                "{}、スペース、{state}",
+                space.name
             ))));
         // SAFETY: メニューは見出しが持ち続ける（項目の target はコントローラで、弱参照）
         unsafe {
-            header
-                .view
-                .setMenu(Some(&self.workspace_context_menu(index)));
+            header.view.setMenu(Some(&self.space_context_menu(index)));
         };
     }
 
     /// 見出しの右クリックメニュー
-    fn workspace_context_menu(&self, index: usize) -> Retained<NSMenu> {
+    fn space_context_menu(&self, index: usize) -> Retained<NSMenu> {
         let mtm = self.mtm();
         let menu = NSMenu::new(mtm);
         let tag = isize::try_from(index).unwrap_or(isize::MAX);
         for (title, action) in [
-            ("新しいタブ", sel!(newTabInWorkspace:)),
-            ("ワークスペースを編集…", sel!(editWorkspace:)),
-            ("ワークスペースを削除…", sel!(deleteWorkspace:)),
+            ("新しいタブ", sel!(newTabInSpace:)),
+            ("スペースを編集…", sel!(editSpace:)),
+            ("スペースを削除…", sel!(deleteSpace:)),
         ] {
             let item = menu_item(mtm, title, None, "");
             item.set_target_action(self, action);
@@ -276,11 +263,11 @@ impl WindowController {
         menu
     }
 
-    /// 見出しを押した。そのワークスペースをたたむ・開く。見出しが見つからなければ false
-    pub(crate) fn toggle_workspace_header(&self, view: &WorkspaceHeaderView) -> bool {
+    /// 見出しを押した。そのスペースをたたむ・開く。見出しが見つからなければ false
+    pub(crate) fn toggle_space_header(&self, view: &SpaceHeaderView) -> bool {
         let id = self
             .ivars()
-            .workspace_headers
+            .space_headers
             .borrow()
             .iter()
             .find(|h| is_same_object(&*h.view, view))
@@ -289,7 +276,7 @@ impl WindowController {
             return false;
         };
         {
-            let mut collapsed = self.ivars().collapsed_workspaces.borrow_mut();
+            let mut collapsed = self.ivars().collapsed_spaces.borrow_mut();
             if !collapsed.remove(&id) {
                 collapsed.insert(id);
             }
@@ -299,8 +286,8 @@ impl WindowController {
         true
     }
 
-    /// サイドバーの一覧を、ワークスペースの見出しとタブの行の順に並べ直す。
-    /// たたんだワークスペースのタブの行は隠す。行は tabs と同じ順（ワークスペースの順にそろえてある）
+    /// サイドバーの一覧を、スペースの見出しとタブの行の順に並べ直す。
+    /// たたんだスペースのタブの行は隠す。行は tabs と同じ順（スペースの順にそろえてある）
     pub(crate) fn arrange_tab_list(&self, tab_list: &NSStackView) {
         let ivars = self.ivars();
         let tabs = ivars.tabs.borrow();
@@ -314,18 +301,18 @@ impl WindowController {
                 )));
             }
         } else {
-            let workspaces = workspace::all();
-            self.sync_workspace_headers(&workspaces);
-            let headers = ivars.workspace_headers.borrow();
-            let collapsed = ivars.collapsed_workspaces.borrow();
-            for (index, (workspace, header)) in workspaces.iter().zip(headers.iter()).enumerate() {
-                self.refresh_workspace_header(header, workspace, index);
+            let spaces = space::all();
+            self.sync_space_headers(&spaces);
+            let headers = ivars.space_headers.borrow();
+            let collapsed = ivars.collapsed_spaces.borrow();
+            for (index, (space, header)) in spaces.iter().zip(headers.iter()).enumerate() {
+                self.refresh_space_header(header, space, index);
                 order.push(Retained::into_super(Retained::into_super(
                     header.view.clone(),
                 )));
-                let hidden = collapsed.contains(&workspace.id);
+                let hidden = collapsed.contains(&space.id);
                 for (tab, row) in tabs.iter().zip(rows.iter()) {
-                    if tab.workspace.as_deref() == Some(workspace.id.as_str()) {
+                    if tab.space.as_deref() == Some(space.id.as_str()) {
                         row.background.setHidden(hidden);
                         order.push(Retained::into_super(Retained::into_super(
                             row.background.clone(),
@@ -335,7 +322,7 @@ impl WindowController {
             }
         }
         if !self.is_private() {
-            order.push(self.add_workspace_row().view.clone());
+            order.push(self.add_space_row().view.clone());
         }
         let current = tab_list.arrangedSubviews();
         let same = current.len() == order.len()
@@ -353,7 +340,7 @@ impl WindowController {
         }
         // 見出しの上に少し間を空ける（最初の見出しを除く）
         if !self.is_private() {
-            for (index, header) in ivars.workspace_headers.borrow().iter().enumerate() {
+            for (index, header) in ivars.space_headers.borrow().iter().enumerate() {
                 let position = order
                     .iter()
                     .position(|v| is_same_object(&**v, &*header.view));
@@ -364,7 +351,7 @@ impl WindowController {
                     let gap = if index == 0 {
                         2.0
                     } else {
-                        WORKSPACE_HEADER_TOP_GAP + 2.0
+                        SPACE_HEADER_TOP_GAP + 2.0
                     };
                     tab_list.setCustomSpacing_afterView(gap, previous);
                 }
@@ -372,23 +359,17 @@ impl WindowController {
         }
     }
 
-    /// 一覧の末尾の「ワークスペースを追加」。「＋」は見出しのアイコンと同じ位置に置く
-    fn add_workspace_row(&self) -> &AddWorkspaceRow {
-        self.ivars().add_workspace_row.get_or_init(|| {
+    /// 一覧の末尾の「スペースを追加」。「＋」は見出しのアイコンと同じ位置に置く
+    fn add_space_row(&self) -> &AddSpaceRow {
+        self.ivars().add_space_row.get_or_init(|| {
             let mtm = self.mtm();
             let view = NSView::new(mtm);
             view.setTranslatesAutoresizingMaskIntoConstraints(false);
-            let icon = secondary_symbol_button(
-                mtm,
-                "plus",
-                "ワークスペースを追加",
-                self,
-                sel!(newWorkspace:),
-            );
+            let icon =
+                secondary_symbol_button(mtm, "plus", "スペースを追加", self, sel!(newSpace:));
             icon.setContentTintColor(Some(&NSColor::tertiaryLabelColor()));
-            icon.setToolTip(Some(&NSString::from_str("ワークスペースを追加")));
-            let title =
-                crate::cocoa::button(mtm, "ワークスペースを追加", self, sel!(newWorkspace:));
+            icon.setToolTip(Some(&NSString::from_str("スペースを追加")));
+            let title = crate::cocoa::button(mtm, "スペースを追加", self, sel!(newSpace:));
             title.setBordered(false);
             title.setContentTintColor(Some(&NSColor::tertiaryLabelColor()));
             title.setFont(Some(&NSFont::systemFontOfSize(
@@ -401,7 +382,7 @@ impl WindowController {
             view.addSubview(&title);
             let constraints = [
                 view.heightAnchor()
-                    .constraintEqualToConstant(WORKSPACE_HEADER_HEIGHT),
+                    .constraintEqualToConstant(SPACE_HEADER_HEIGHT),
                 icon.leadingAnchor()
                     .constraintEqualToAnchor_constant(&view.leadingAnchor(), 10.0),
                 icon.centerYAnchor()
@@ -420,18 +401,18 @@ impl WindowController {
             for constraint in constraints {
                 constraint.setActive(true);
             }
-            AddWorkspaceRow { view, title }
+            AddSpaceRow { view, title }
         })
     }
 
-    /// 見出しを、ワークスペースの一覧と同じ数・順にする（同じ ID の見出しは使い回す）
-    fn sync_workspace_headers(&self, workspaces: &[Workspace]) {
-        let mut headers = self.ivars().workspace_headers.borrow_mut();
-        let mut old: Vec<WorkspaceHeader> = headers.drain(..).collect();
-        for workspace in workspaces {
-            let header = match old.iter().position(|h| h.id == workspace.id) {
+    /// 見出しを、スペースの一覧と同じ数・順にする（同じ ID の見出しは使い回す）
+    fn sync_space_headers(&self, spaces: &[Space]) {
+        let mut headers = self.ivars().space_headers.borrow_mut();
+        let mut old: Vec<SpaceHeader> = headers.drain(..).collect();
+        for space in spaces {
+            let header = match old.iter().position(|h| h.id == space.id) {
                 Some(index) => old.remove(index),
-                None => self.make_workspace_header(&workspace.id),
+                None => self.make_space_header(&space.id),
             };
             headers.push(header);
         }
@@ -441,96 +422,93 @@ impl WindowController {
     }
 
     /// 細い表示に合わせて、見出しの文字を出す・消す
-    pub(crate) fn set_workspace_header_text_alpha(&self, alpha: f64) {
-        if let Some(row) = self.ivars().add_workspace_row.get() {
+    pub(crate) fn set_space_header_text_alpha(&self, alpha: f64) {
+        if let Some(row) = self.ivars().add_space_row.get() {
             // 細い表示では「＋」だけにする（隠れた文字のボタンは押せない）
             row.title.setAlphaValue(alpha);
             row.title.setHidden(alpha == 0.0);
         }
-        for header in self.ivars().workspace_headers.borrow().iter() {
+        for header in self.ivars().space_headers.borrow().iter() {
             header.title.setAlphaValue(alpha);
             header.chevron.setAlphaValue(alpha);
             header.add.setAlphaValue(alpha);
         }
     }
 
-    /// メニューの tag（ワークスペースの並びの位置）のワークスペース。tag がなければ表示中のタブのワークスペース
-    pub(crate) fn workspace_for_tag(&self, tag: Option<isize>) -> Option<Workspace> {
+    /// メニューの tag（スペースの並びの位置）のスペース。tag がなければ表示中のタブのスペース
+    pub(crate) fn space_for_tag(&self, tag: Option<isize>) -> Option<Space> {
         match tag.and_then(|tag| usize::try_from(tag).ok()) {
-            Some(index) => workspace::all().into_iter().nth(index),
-            None => workspace::get(&self.library_workspace()),
+            Some(index) => space::all().into_iter().nth(index),
+            None => space::get(&self.library_space()),
         }
     }
 
-    /// ワークスペースに新しいタブを開く（たたんでいたら開く）
-    pub(crate) fn new_tab_in_workspace(&self, workspace: &Workspace) {
-        self.ivars()
-            .collapsed_workspaces
-            .borrow_mut()
-            .remove(&workspace.id);
-        self.add_tab(Some(workspace.id.clone()), None);
+    /// スペースに新しいタブを開く（たたんでいたら開く）
+    pub(crate) fn new_tab_in_space(&self, space: &Space) {
+        self.ivars().collapsed_spaces.borrow_mut().remove(&space.id);
+        self.add_tab(Some(space.id.clone()), None);
         self.select_address_bar();
     }
 
-    /// ワークスペースを作るシートを出す。作ったら、そのワークスペースに新しいタブを開く
-    pub(crate) fn present_new_workspace(&self) {
-        let used: Vec<WorkspaceColor> = workspace::all().into_iter().map(|w| w.color).collect();
-        let color = WorkspaceColor::ALL
+    /// スペースを作るシートを出す。作ったら、そのスペースに新しいタブを開く
+    pub(crate) fn present_new_space(&self) {
+        let used: Vec<SpaceColor> = space::all().into_iter().map(|w| w.color).collect();
+        let color = SpaceColor::ALL
             .into_iter()
             .find(|c| !used.contains(c))
-            .unwrap_or(WorkspaceColor::Blue);
+            .unwrap_or(SpaceColor::Blue);
         let this = self.retain();
-        self.present_workspace_editor(
-            "新規ワークスペース",
+        self.present_space_editor(
+            "新規スペース",
             "作成",
             "",
             "briefcase",
             color,
             move |name, symbol, color| {
-                let created = workspace::add(name, symbol, color);
-                workspaces_changed();
-                this.new_tab_in_workspace(&created);
+                let created = space::add(name, symbol, color);
+                spaces_changed();
+                this.new_tab_in_space(&created);
             },
         );
     }
 
-    /// ワークスペースの名前・アイコン・色を変えるシートを出す
-    pub(crate) fn present_edit_workspace(&self, workspace: &Workspace) {
-        let original = workspace.clone();
-        self.present_workspace_editor(
-            "ワークスペースを編集",
+    /// スペースの名前・アイコン・色を変えるシートを出す
+    pub(crate) fn present_edit_space(&self, space: &Space) {
+        let original = space.clone();
+        self.present_space_editor(
+            "スペースを編集",
             "保存",
-            &workspace.name,
-            &workspace.symbol,
-            workspace.color,
+            &space.name,
+            &space.symbol,
+            space.color,
             move |name, symbol, color| {
-                workspace::update(&Workspace {
+                space::update(&Space {
                     name: name.to_owned(),
                     symbol: symbol.to_owned(),
                     color,
                     ..original.clone()
                 });
-                workspaces_changed();
+                spaces_changed();
             },
         );
     }
 
     /// 名前・アイコン・色を入れるシート。`done` は名前が空でないときだけ呼ぶ
-    fn present_workspace_editor(
+    fn present_space_editor(
         &self,
         title: &str,
         confirm: &str,
         name: &str,
         symbol: &str,
-        color: WorkspaceColor,
-        done: impl Fn(&str, &str, WorkspaceColor) + 'static,
+        color: SpaceColor,
+        done: impl Fn(&str, &str, SpaceColor) + 'static,
     ) {
         let mtm = self.mtm();
         let alert = NSAlert::new(mtm);
         alert.setAlertStyle(NSAlertStyle::Informational);
         alert.setMessageText(&NSString::from_str(title));
         alert.setInformativeText(&NSString::from_str(
-            "ワークスペースごとに、タブ・Cookie・履歴・ブックマークが分かれます。",
+            "スペースごとに、タブ・Cookie・履歴・ブックマークが分かれます。",
         ));
         alert.addButtonWithTitle(&NSString::from_str(confirm));
         alert
@@ -578,7 +556,7 @@ impl WindowController {
         form.addSubview(&symbols);
 
         let colors = NSPopUpButton::new(mtm);
-        for option in WorkspaceColor::ALL {
+        for option in SpaceColor::ALL {
             colors.addItemWithTitle(&NSString::from_str(option.title()));
             if let Some(item) = colors.lastItem() {
                 // 色の見本（色を付けた丸）
@@ -589,7 +567,7 @@ impl WindowController {
                 item.setImage(swatch.as_deref());
             }
         }
-        let selected = WorkspaceColor::ALL
+        let selected = SpaceColor::ALL
             .iter()
             .position(|c| *c == color)
             .unwrap_or(0);
@@ -615,19 +593,19 @@ impl WindowController {
             let index =
                 |popup: &NSPopUpButton| usize::try_from(popup.indexOfSelectedItem()).unwrap_or(0);
             let symbol = SYMBOLS.get(index(&symbols)).map_or("person", |(n, _)| n);
-            let color = WorkspaceColor::ALL
+            let color = SpaceColor::ALL
                 .get(index(&colors))
                 .copied()
-                .unwrap_or(WorkspaceColor::Blue);
+                .unwrap_or(SpaceColor::Blue);
             done(name, symbol, color);
         });
     }
 
-    /// 確かめてから、ワークスペースとそのデータ（タブ・Cookie・履歴・ブックマーク）を消す
-    pub(crate) fn confirm_delete_workspace(&self, target: Workspace) {
-        if workspace::all().len() <= 1 {
+    /// 確かめてから、スペースとそのデータ（タブ・Cookie・履歴・ブックマーク）を消す
+    pub(crate) fn confirm_delete_space(&self, target: Space) {
+        if space::all().len() <= 1 {
             let alert = NSAlert::new(self.mtm());
-            alert.setMessageText(&NSString::from_str("最後のワークスペースは削除できません"));
+            alert.setMessageText(&NSString::from_str("最後のスペースは削除できません"));
             self.present_alert_sheet(&alert, |_| {});
             return;
         }
@@ -638,7 +616,7 @@ impl WindowController {
             target.name
         )));
         alert.setInformativeText(&NSString::from_str(
-            "このワークスペースのタブを閉じ、Cookie・サイトのデータ・履歴・ブックマークをすべて削除します。\
+            "このスペースのタブを閉じ、Cookie・サイトのデータ・履歴・ブックマークをすべて削除します。\
              この操作は取り消せません。",
         ));
         alert.addButtonWithTitle(&NSString::from_str("削除"));
@@ -648,33 +626,33 @@ impl WindowController {
         let mtm = self.mtm();
         self.present_alert_sheet(&alert, move |response: NSModalResponse| {
             if response == NSAlertFirstButtonReturn {
-                delete_workspace(mtm, &target);
+                delete_space(mtm, &target);
             }
         });
     }
 
-    /// 消したワークスペースのタブを閉じる（⌘⇧T で開き直せる一覧には入れない）。
-    /// タブが 1 つも残らないなら、先に最初のワークスペースに空のタブを開く
-    fn remove_workspace_tabs(&self, id: &str) {
+    /// 消したスペースのタブを閉じる（⌘⇧T で開き直せる一覧には入れない）。
+    /// タブが 1 つも残らないなら、先に最初のスペースに空のタブを開く
+    fn remove_space_tabs(&self, id: &str) {
         let doomed: Vec<TabId> = self
             .ivars()
             .tabs
             .borrow()
             .iter()
-            .filter(|t| t.workspace.as_deref() == Some(id))
+            .filter(|t| t.space.as_deref() == Some(id))
             .map(|t| t.id)
             .collect();
-        self.ivars().collapsed_workspaces.borrow_mut().remove(id);
+        self.ivars().collapsed_spaces.borrow_mut().remove(id);
         self.ivars()
             .closed_tabs
             .borrow_mut()
-            .retain(|(_, saved)| saved.workspace.as_deref() != Some(id));
+            .retain(|(_, saved)| saved.space.as_deref() != Some(id));
         if doomed.is_empty() {
             self.refresh_tab_list();
             return;
         }
         if doomed.len() == self.ivars().tabs.borrow().len() {
-            self.add_tab(Some(workspace::first_id()), None);
+            self.add_tab(Some(space::first_id()), None);
         }
         for id in doomed {
             let removed = {
@@ -700,44 +678,44 @@ impl WindowController {
     }
 }
 
-/// ワークスペースの一覧が変わった。全ウィンドウのサイドバーと、履歴・ブックマークの一覧を合わせる
-pub(crate) fn workspaces_changed() {
+/// スペースの一覧が変わった。全ウィンドウのサイドバーと、履歴・ブックマークの一覧を合わせる
+pub(crate) fn spaces_changed() {
     for controller in all_controllers() {
-        controller.sort_tabs_by_workspace();
+        controller.sort_tabs_by_space();
         controller.refresh_tab_list();
     }
-    library::workspaces_changed();
-    crate::site_permissions_window::workspaces_changed();
+    library::spaces_changed();
+    crate::site_permissions_window::spaces_changed();
     crate::app::save_all_sessions();
 }
 
-/// ワークスペースを消す。タブを閉じ、サイトのデータ・履歴・ブックマークを消す
-fn delete_workspace(mtm: MainThreadMarker, target: &Workspace) {
-    if !workspace::remove(&target.id) {
+/// スペースを消す。タブを閉じ、サイトのデータ・履歴・ブックマークを消す
+fn delete_space(mtm: MainThreadMarker, target: &Space) {
+    if !space::remove(&target.id) {
         return;
     }
     for controller in all_controllers() {
-        controller.remove_workspace_tabs(&target.id);
+        controller.remove_space_tabs(&target.id);
     }
-    webkit::forget_workspace_configuration(&target.id);
-    library::remove_workspace(&target.id);
-    crate::site_permissions::remove_workspace(&target.id);
-    crate::agent::workspace_removed(&target.id);
+    webkit::forget_space_configuration(&target.id);
+    library::remove_space(&target.id);
+    crate::site_permissions::remove_space(&target.id);
+    crate::agent::space_removed(&target.id);
     remove_site_data(mtm, &target.id);
-    workspaces_changed();
+    spaces_changed();
 }
 
-/// ワークスペースのサイトのデータを消す。Personal は既定のデータストアなので、中身だけ消す
+/// スペースのサイトのデータを消す。Personal は既定のデータストアなので、中身だけ消す
 fn remove_site_data(mtm: MainThreadMarker, id: &str) {
     if crate::profile::is_temporary() {
         return;
     }
-    match webkit::workspace_store_id(id) {
+    match webkit::space_store_id(id) {
         Some(store_id) => {
             let done = RcBlock::new(|error: *mut objc2_foundation::NSError| {
                 // SAFETY: WebKit がメインスレッドで、エラー（または nil）を渡して呼ぶ
                 if let Some(error) = unsafe { error.as_ref() } {
-                    eprintln!("noctis: ワークスペースのデータを削除できませんでした: {error:?}");
+                    eprintln!("noctis: スペースのデータを削除できませんでした: {error:?}");
                 }
             });
             // SAFETY: タブを閉じ、設定も捨てたあとのデータストアを消す。完了ハンドラはメインスレッドで呼ばれる

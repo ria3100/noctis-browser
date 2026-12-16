@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! 設定の「閲覧データ」。キャッシュや Cookie などのサイトのデータを消す。
-//! 消すのは全ワークスペースの通常のウィンドウのデータ（プライベートウィンドウはもともと保存しない）。
+//! 消すのは全スペースの通常のウィンドウのデータ（プライベートウィンドウはもともと保存しない）。
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -82,9 +82,9 @@ impl WindowController {
                 return;
             }
             let mtm = this.mtm();
-            // 全ワークスペースのデータストアから消し、全部終わったら知らせる
-            let workspaces = crate::workspace::all();
-            let remaining = Rc::new(Cell::new(workspaces.len()));
+            // 全スペースのデータストアから消し、全部終わったら知らせる
+            let spaces = crate::space::all();
+            let remaining = Rc::new(Cell::new(spaces.len()));
             let window = window.clone();
             let done = RcBlock::new(move || {
                 remaining.set(remaining.get().saturating_sub(1));
@@ -95,8 +95,8 @@ impl WindowController {
                 alert.setMessageText(&NSString::from_str(done_message));
                 alert.beginSheetModalForWindow_completionHandler(&window, None);
             });
-            for workspace in workspaces {
-                let store = crate::webkit::workspace_data_store(mtm, &workspace.id);
+            for space in spaces {
+                let store = crate::webkit::space_data_store(mtm, &space.id);
                 // SAFETY: 完了ハンドラはメインスレッドで呼ばれ、持つのはメインスレッドのウィンドウだけ
                 unsafe {
                     store.removeDataOfTypes_modifiedSince_completionHandler(

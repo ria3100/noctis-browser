@@ -134,7 +134,7 @@ impl WindowController {
             return;
         };
         if ivars.chat_panel.get().is_none() {
-            let panel = ChatPanel::new(self.mtm(), self.current_workspace().as_deref());
+            let panel = ChatPanel::new(self.mtm(), self.current_space().as_deref());
             root.addSubview(panel.view());
             panel.set_active(window.isKeyWindow() || window.isMainWindow());
             let divider = ChatDivider::make(self.mtm());

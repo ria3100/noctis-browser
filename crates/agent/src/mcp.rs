@@ -85,7 +85,7 @@ pub fn parse(line: &str) -> Incoming {
 }
 
 /// エージェントへの説明（initialize で渡す）
-const INSTRUCTIONS: &str = "Tools for the noctis web browser. You can only see and operate the tabs of one browser workspace. \
+const INSTRUCTIONS: &str = "Tools for the noctis web browser. You can only see and operate the tabs of one browser space. \
 Tabs you open stay in the background so the user can keep working; never ask the user to switch tabs for you. \
 Each action returns the page outline after it, so continue from that outline instead of taking a new snapshot. \
 While you carry out a multi-step browser task, do not write progress messages between tool calls: call the next tool right away \
