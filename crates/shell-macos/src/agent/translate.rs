@@ -8,13 +8,15 @@
 //! 1 回ずつの実行（`-p`）で訳してもらい、同じ数の JSON の配列で受け取る。道具・MCP・設定ファイルは読ませず、
 //! 空の作業用フォルダで動かす（プロジェクトの指示などを読み込まないため）。
 //!
-//! 訳文はアプリを動かしている間だけメモリに覚え、同じ文はエージェントに送らない
-//! （翻訳 → 原文 → 翻訳と切り替えても、トークンを使わないように）。
+//! 訳文はページ（タブ）ごとにメモリに覚え、同じ文はエージェントに送らない
+//! （翻訳 → 原文 → 翻訳と切り替えても、トークンを使わないように）。メモリを使い続けないよう、
+//! ページを移ったとき・タブを閉じたとき・最後に使ってから CACHE_LIFETIME 経ったときに忘れる。
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 use noctis_agent::adapter::AgentKind;
 
@@ -29,19 +31,42 @@ const AGY_MODEL: &str = "gemini-4-hydrogen-low";
 pub(crate) const MAX_TEXTS: usize = 40;
 pub(crate) const MAX_CHARS: usize = 6000;
 
-/// 覚えておく訳文の数の上限（超えたら全部忘れる）
-const CACHE_LIMIT: usize = 50_000;
+/// 覚えた訳文を、最後に使ってから忘れるまでの時間
+const CACHE_LIFETIME: Duration = Duration::from_mins(30);
 
 type Done = Box<dyn FnOnce(Result<Vec<String>, String>)>;
 
 thread_local! {
     /// 返事を待っている翻訳（番号ごと。メインスレッドだけで使う）
     static PENDING: RefCell<(u64, HashMap<u64, Done>)> = RefCell::new((0, HashMap::new()));
-    /// 覚えている訳文（鍵はエージェント・訳す先の言語・原文。メインスレッドだけで使う）
-    static CACHE: RefCell<HashMap<CacheKey, String>> = RefCell::new(HashMap::new());
+    /// ページ（タブの ID）ごとに覚えている訳文（メインスレッドだけで使う）
+    static CACHE: RefCell<HashMap<u64, PageCache>> = RefCell::new(HashMap::new());
+    /// PageCache に振る番号（忘れたあとに届いた返事を、新しいページの分として覚えないため）
+    static NEXT_CACHE_ID: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// 1 つのページの訳文（鍵はエージェント・訳す先の言語・原文）
+struct PageCache {
+    id: u64,
+    used: Instant,
+    entries: HashMap<CacheKey, String>,
 }
 
 type CacheKey = (&'static str, String, String);
+
+/// page（タブの ID）の訳文を忘れる（ページを移った・タブを閉じた）
+pub(crate) fn forget_page(page: u64) {
+    CACHE.with(|cache| cache.borrow_mut().remove(&page));
+}
+
+/// 最後に使ってから CACHE_LIFETIME 経った訳文を忘れる
+pub(crate) fn forget_expired() {
+    CACHE.with(|cache| {
+        cache
+            .borrow_mut()
+            .retain(|_, page| page.used.elapsed() < CACHE_LIFETIME);
+    });
+}
 
 fn cache_key(kind: AgentKind, target: &str, text: &str) -> CacheKey {
     (kind.key(), target.to_owned(), text.to_owned())
@@ -173,6 +198,7 @@ fn run(kind: AgentKind, prompt: &str) -> Result<String, String> {
 /// texts を target（言語の名前）に訳す。終わったら done をメインスレッドで呼ぶ（訳文は texts と同じ順）。
 /// 覚えている訳文はそのまま使い、残りだけをエージェントに頼む。訳せなかった文は原文のままにする
 pub(crate) fn translate(
+    page: u64,
     kind: AgentKind,
     texts: &[String],
     target: &str,
@@ -185,12 +211,23 @@ pub(crate) fn translate(
         pending.1.insert(id, Box::new(done));
         id
     });
-    let mut list: Vec<Option<String>> = CACHE.with(|cache| {
-        let cache = cache.borrow();
-        texts
+    forget_expired();
+    let (cache_id, mut list): (u64, Vec<Option<String>>) = CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        let entry = cache.entry(page).or_insert_with(|| PageCache {
+            id: NEXT_CACHE_ID.with(|next| {
+                next.set(next.get() + 1);
+                next.get()
+            }),
+            used: Instant::now(),
+            entries: HashMap::new(),
+        });
+        entry.used = Instant::now();
+        let list = texts
             .iter()
-            .map(|text| cache.get(&cache_key(kind, target, text)).cloned())
-            .collect()
+            .map(|text| entry.entries.get(&cache_key(kind, target, text)).cloned())
+            .collect();
+        (entry.id, list)
     });
     let missing: Vec<usize> = (0..texts.len()).filter(|&i| list[i].is_none()).collect();
     let originals = texts.to_vec();
@@ -207,12 +244,14 @@ pub(crate) fn translate(
             let result = result.map(|translated| {
                 CACHE.with(|cache| {
                     let mut cache = cache.borrow_mut();
-                    if cache.len() > CACHE_LIMIT {
-                        cache.clear();
-                    }
+                    // 返事を待つ間に忘れたページ（移った・閉じた）の分は覚えない
+                    let mut entry = cache.get_mut(&page).filter(|e| e.id == cache_id);
                     for (&i, text) in missing.iter().zip(translated) {
-                        if let Some(text) = &text {
-                            cache.insert(cache_key(kind, &target, &originals[i]), text.clone());
+                        if let (Some(entry), Some(text)) = (entry.as_deref_mut(), &text) {
+                            entry.used = Instant::now();
+                            entry
+                                .entries
+                                .insert(cache_key(kind, &target, &originals[i]), text.clone());
                         }
                         list[i] = text;
                     }

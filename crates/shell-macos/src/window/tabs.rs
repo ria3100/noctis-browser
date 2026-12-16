@@ -392,6 +392,7 @@ impl WindowController {
         }
         self.detach_web_view(&tab.web_view);
         self.forget_split_tab(id);
+        crate::agent::translate::forget_page(id.raw());
 
         if self.ivars().active_tab.get() == Some(id) {
             self.ivars().active_tab.set(None);

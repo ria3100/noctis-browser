@@ -43,6 +43,8 @@ pub(crate) fn set_enabled(enabled: bool) {
 /// 一定の間隔で、使っていないタブを探してスリープする（起動したときに 1 回呼ぶ）
 pub(crate) fn start() {
     let block = block2::RcBlock::new(|_timer: std::ptr::NonNull<NSTimer>| {
+        // 古くなった翻訳の訳文も、ここで忘れる（メモリを使い続けないため）
+        crate::agent::translate::forget_expired();
         if enabled() {
             for controller in all_controllers() {
                 controller.sleep_idle_tabs();

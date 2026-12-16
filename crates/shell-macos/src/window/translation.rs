@@ -403,6 +403,7 @@ impl WindowController {
             let start = range.start;
             let count = range.len();
             crate::agent::translate::translate(
+                job.tab.raw(),
                 kind,
                 &job.texts[range],
                 &target_name,

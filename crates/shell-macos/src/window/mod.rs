@@ -691,11 +691,12 @@ define_class!(
             self.present_authentication(challenge, completion_handler.copy());
         }
 
-        /// 新しいページに移った。前のページの翻訳の状態を消す
+        /// 新しいページに移った。前のページの翻訳の状態と、覚えた訳文を消す
         #[unsafe(method(webView:didCommitNavigation:))]
         fn did_commit_navigation(&self, web_view: &WKWebView, _navigation: Option<&WKNavigation>) {
             if let Some(tab) = self.tab_of(web_view) {
                 self.set_translation(tab, translation::Translation::Original);
+                crate::agent::translate::forget_page(tab.raw());
             }
         }
 
