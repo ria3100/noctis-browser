@@ -61,8 +61,8 @@ const PADDING: f64 = 8.0;
 const INPUT_CORNER_RADIUS: f64 = 10.0;
 
 /// カラムの背面のぼかしに重ねる背景色の濃さ（ウィンドウがアクティブのとき）。
-/// サイドバー（25%）より濃くして、透け具合をその半分にする（透ける割合 75% → 37.5%）
-const BACKDROP_TINT_ALPHA: f64 = 0.625;
+/// サイドバー（25%）より濃くして、透ける割合を 25% にする（サイドバーは 75%）
+const BACKDROP_TINT_ALPHA: f64 = 0.75;
 
 /// 入力欄の背景の濃さ（文字色に対して。アドレスバーと同じ）
 const INPUT_FILL_ALPHA: f64 = 0.1;
