@@ -413,14 +413,14 @@ impl ChatPanel {
             750.0,
             objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
         );
-        popup.setAccessibilityLabel(Some(&NSString::from_str("チャット")));
+        popup.setAccessibilityLabel(Some(&NSString::from_str("エージェント")));
         root.addSubview(&popup);
         // 右端のボタンは、ツールバーのボタンと同じ見た目（カーソルを乗せると背景が出る）
         let new_chat = ToolbarButton::new(
             mtm,
             "noctis.chat.new",
-            toolbar_symbol("square.and.pencil", "新しいチャット").as_deref(),
-            "新しいチャット",
+            toolbar_symbol("square.and.pencil", "新しいエージェント").as_deref(),
+            "新しいエージェント",
             self,
             sel!(showNewChatMenu:),
         );
@@ -891,7 +891,7 @@ impl ChatPanel {
         let sessions = agent::sessions();
         let current = self.ivars().session.get();
         if sessions.is_empty() || current.is_none() {
-            let item = menu_item(mtm, "新しいチャット", None, "");
+            let item = menu_item(mtm, "新しいエージェント", None, "");
             item.setTag(0);
             item.setEnabled(false);
             menu.addItem(&item);
@@ -1020,7 +1020,7 @@ impl ChatPanel {
         for (title, action) in [
             ("ページの操作を確認しない", sel!(toggleAutoApprove:)),
             ("会話を消去（/clear）", sel!(clearChat:)),
-            ("チャットを削除", sel!(deleteChat:)),
+            ("エージェントを削除", sel!(deleteChat:)),
         ] {
             let item = menu_item(mtm, title, Some(action), "");
             item.set_target_action(self, action);
@@ -1083,7 +1083,7 @@ impl ChatPanel {
                     .find(|w| w.id == summary.space)
                     .map_or(summary.space.clone(), |w| w.name);
                 format!(
-                    "noctis の外で動くエージェント（Claude Code の CLI など）から、「{space}」のタブを読んだり操作したりできるようにします。ほかのスペースには触れません。\n\n右上の「…」から接続のコマンドか設定をコピーし、ターミナルで実行するか、MCP クライアントの設定に貼り付けてください。noctis を開いている間だけ接続できます。操作の確認と記録はこのチャットに出ます。接続をやめるときは、このチャットを削除してください。"
+                    "noctis の外で動くエージェント（Claude Code の CLI など）から、「{space}」のタブを読んだり操作したりできるようにします。ほかのスペースには触れません。\n\n右上の「…」から接続のコマンドか設定をコピーし、ターミナルで実行するか、MCP クライアントの設定に貼り付けてください。noctis を開いている間だけ接続できます。操作の確認と記録はこのエージェントに出ます。接続をやめるときは、このエージェントを削除してください。"
                 )
             }
             Some(summary) => {
@@ -1096,7 +1096,7 @@ impl ChatPanel {
                     summary.kind.title()
                 )
             }
-            None => "メッセージを送ると、このスペースで Claude Code とのチャットを始めます。右上のボタンからエージェントを選んで始めることもできます。".to_owned(),
+            None => "メッセージを送ると、このスペースで Claude Code のエージェントを始めます。右上のボタンからエージェントを選んで始めることもできます。".to_owned(),
         }
     }
 
@@ -1180,7 +1180,7 @@ impl ChatPanel {
 fn session_title(title: &str) -> String {
     let title = title.lines().next().unwrap_or_default().trim();
     if title.is_empty() {
-        return "新しいチャット".to_owned();
+        return "新しいエージェント".to_owned();
     }
     truncate(title, TITLE_MAX_CHARS)
 }
@@ -1337,7 +1337,7 @@ mod tests {
 
     #[test]
     fn titles_are_shortened() {
-        assert_eq!(session_title(""), "新しいチャット", "empty");
+        assert_eq!(session_title(""), "新しいエージェント", "empty");
         assert_eq!(session_title("hello\nworld"), "hello", "first line");
         let long = "あ".repeat(TITLE_MAX_CHARS + 5);
         assert_eq!(
