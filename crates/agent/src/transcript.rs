@@ -58,8 +58,8 @@ impl Approval {
 /// 履歴の 1 項目
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Item {
-    /// ユーザーの発言
-    User { text: String },
+    /// ユーザーの発言（`tabs` は添付したタブの題名）
+    User { text: String, tabs: Vec<String> },
     /// エージェントの返答（Markdown）
     Assistant { text: String },
     /// ツールの呼び出し
@@ -70,11 +70,13 @@ pub enum Item {
     },
     /// noctis からのお知らせ（拒否した、エラーなど）
     Notice { level: NoticeLevel, text: String },
-    /// サイトでの操作の確認（`site` はオリジン）
+    /// サイトでの操作の確認（`site` はオリジン）。
+    /// `reason` があれば、取り消せない操作などの恐れがあるので、この 1 回だけを尋ねる（サイトの許可にしない）
     Approval {
         id: String,
         tool: String,
         site: String,
+        reason: Option<String>,
         state: Approval,
     },
 }
@@ -83,7 +85,13 @@ impl Item {
     /// 画面と保存に使う JSON
     pub fn to_json(&self) -> Value {
         match self {
-            Self::User { text } => json!({ "kind": "user", "text": text }),
+            Self::User { text, tabs } => {
+                if tabs.is_empty() {
+                    json!({ "kind": "user", "text": text })
+                } else {
+                    json!({ "kind": "user", "text": text, "tabs": tabs })
+                }
+            }
             Self::Assistant { text } => json!({ "kind": "assistant", "text": text }),
             Self::Tool { id, tool, status } => json!({
                 "kind": "tool",
@@ -102,12 +110,14 @@ impl Item {
                 id,
                 tool,
                 site,
+                reason,
                 state,
             } => json!({
                 "kind": "approval",
                 "id": id,
                 "tool": tool,
                 "site": site,
+                "reason": reason,
                 "state": state.key(),
             }),
         }
@@ -116,7 +126,14 @@ impl Item {
     pub fn from_json(value: &Value) -> Option<Self> {
         let text = || value["text"].as_str().map(str::to_owned);
         Some(match value["kind"].as_str()? {
-            "user" => Self::User { text: text()? },
+            "user" => Self::User {
+                text: text()?,
+                tabs: value["tabs"].as_array().map_or_default(|tabs| {
+                    tabs.iter()
+                        .filter_map(|t| t.as_str().map(str::to_owned))
+                        .collect()
+                }),
+            },
             "assistant" => Self::Assistant { text: text()? },
             "tool" => Self::Tool {
                 id: value["id"].as_str()?.to_owned(),
@@ -132,6 +149,7 @@ impl Item {
                 id: value["id"].as_str()?.to_owned(),
                 tool: value["tool"].as_str()?.to_owned(),
                 site: value["site"].as_str()?.to_owned(),
+                reason: value["reason"].as_str().map(str::to_owned),
                 // 答える前に終わったもの（pending）は、読み込んだときには許可しなかったものとして扱う
                 state: if value["state"] == "allowed" {
                     Approval::Allowed
@@ -175,7 +193,7 @@ impl Transcript {
     /// 最初の発言（セッションの題名に使う）
     pub fn first_user_text(&self) -> Option<&str> {
         self.items.iter().find_map(|item| match item {
-            Item::User { text } => Some(text.as_str()),
+            Item::User { text, .. } => Some(text.as_str()),
             _ => None,
         })
     }
@@ -287,7 +305,10 @@ mod tests {
     #[test]
     fn text_chunks_join_into_one_reply() {
         let mut t = Transcript::default();
-        t.push(Item::User { text: "hi".into() });
+        t.push(Item::User {
+            text: "hi".into(),
+            tabs: Vec::new(),
+        });
         assert_eq!(
             t.apply(&AgentEvent::Text("Hel".into())),
             Some(Change::Appended(1)),
@@ -367,12 +388,23 @@ mod tests {
     }
 
     #[test]
+    fn user_tabs_round_trip() {
+        let mut t = Transcript::default();
+        t.push(Item::User {
+            text: "summarize".into(),
+            tabs: vec!["Example".into()],
+        });
+        assert_eq!(Transcript::from_json(&t.to_json()), t, "round trip");
+    }
+
+    #[test]
     fn approval_is_updated_and_pending_loads_as_denied() {
         let mut t = Transcript::default();
         t.push(Item::Approval {
             id: "a1".into(),
             tool: "click".into(),
             site: "https://x".into(),
+            reason: Some("buy".into()),
             state: Approval::Pending,
         });
         let loaded = Transcript::from_json(&t.to_json());
@@ -398,7 +430,10 @@ mod tests {
     #[test]
     fn json_round_trip() {
         let mut t = Transcript::default();
-        t.push(Item::User { text: "hi".into() });
+        t.push(Item::User {
+            text: "hi".into(),
+            tabs: Vec::new(),
+        });
         t.apply(&AgentEvent::Text("yo".into()));
         t.apply(&AgentEvent::Tool {
             id: "a".into(),

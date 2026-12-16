@@ -164,6 +164,11 @@ pub(super) fn spawn(
         ],
     };
     let (adapter, args) = match kind {
+        AgentKind::External => {
+            return Err(
+                "an external agent connects by itself; it cannot be started from noctis".into(),
+            );
+        }
         AgentKind::ClaudeCode => {
             let config = dir.join("mcp.json");
             write_private_file(&config, &ClaudeAdapter::mcp_config(&bridge))
@@ -353,7 +358,7 @@ pub(super) fn cancel(running: &mut Running) {
 }
 
 /// アプリの中の中継（Contents/MacOS/noctis-agent）
-fn bridge_path() -> Option<String> {
+pub(super) fn bridge_path() -> Option<String> {
     let exe = std::env::current_exe().ok()?;
     let bridge = exe.parent()?.join("noctis-agent");
     bridge.is_file().then(|| bridge.display().to_string())

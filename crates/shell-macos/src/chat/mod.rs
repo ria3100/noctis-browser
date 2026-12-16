@@ -10,7 +10,7 @@
 //!
 //! セッションと履歴は `crate::agent` が持つ。ここはその変化（`agent::Update`）を受けて描くだけ。
 
-use std::cell::{Cell, OnceCell};
+use std::cell::{Cell, OnceCell, RefCell};
 
 use noctis_agent::adapter::{AgentKind, Choice};
 use noctis_agent::transcript::Change;
@@ -20,7 +20,7 @@ use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_se
 use objc2_app_kit::{
     NSAccessibility, NSApplication, NSAutoresizingMaskOptions, NSBox, NSBoxType, NSButton, NSColor,
     NSControlStateValueOff, NSControlStateValueOn, NSEventModifierFlags, NSFont, NSImage,
-    NSImageSymbolConfiguration, NSLayoutConstraint, NSMenu, NSMenuItem, NSPopUpButton,
+    NSImageSymbolConfiguration, NSLayoutConstraint, NSMenu, NSMenuItem, NSPopUpButton, NSStackView,
     NSTextDelegate, NSTextField, NSTextView, NSTextViewDelegate, NSView, NSVisualEffectView,
 };
 use objc2_foundation::{
@@ -54,7 +54,16 @@ pub(crate) const DEFAULTS_CHAT_WIDTH: &str = "ChatWidth";
 const HEADER_HEIGHT: f64 = 36.0;
 
 /// 入力欄の高さ
-const INPUT_HEIGHT: f64 = 72.0;
+const INPUT_HEIGHT: f64 = 88.0;
+
+/// 入力欄の下の行（タブを添付するボタン、添付したタブ、送信ボタン）の高さ
+const INPUT_BOTTOM_ROW_HEIGHT: f64 = 34.0;
+
+/// 添付したタブの題名の長さの上限（文字数）
+const CHIP_TITLE_MAX_CHARS: usize = 16;
+
+/// 「このページを要約」で送る発言
+pub(crate) const SUMMARIZE_PROMPT: &str = "このページを要約してください。";
 
 /// 端の余白
 const PADDING: f64 = 8.0;
@@ -92,6 +101,11 @@ pub(crate) struct ChatPanelIvars {
     input: OnceCell<Retained<NSTextView>>,
     placeholder: OnceCell<Retained<NSTextField>>,
     send: OnceCell<Retained<NSButton>>,
+    attach: OnceCell<Retained<ToolbarButton>>,
+    /// 添付したタブを並べる行
+    chips: OnceCell<Retained<NSStackView>>,
+    /// 次の発言に添付するタブ（タブの値）
+    attached: RefCell<Vec<u64>>,
     /// 表示中のセッション
     session: Cell<Option<SessionId>>,
     /// chat.html を読み込み終えたか（終わるまではスクリプトを呼べない）
@@ -145,6 +159,52 @@ define_class!(
             if let Some(button) = sender {
                 let menu = self.more_menu();
                 pop_up_below(&menu, button);
+            }
+        }
+
+        #[unsafe(method(showAttachMenu:))]
+        fn show_attach_menu(&self, sender: Option<&NSButton>) {
+            if let Some(button) = sender {
+                let menu = self.attach_menu();
+                menu.popUpMenuPositioningItem_atLocation_inView(None, NSPoint::new(0.0, 0.0), Some(button));
+            }
+        }
+
+        #[unsafe(method(toggleAttachment:))]
+        fn toggle_attachment(&self, sender: Option<&NSMenuItem>) {
+            let Some(key) = sender.and_then(|item| u64::try_from(item.tag()).ok()) else {
+                return;
+            };
+            {
+                let mut attached = self.ivars().attached.borrow_mut();
+                if let Some(index) = attached.iter().position(|k| *k == key) {
+                    attached.remove(index);
+                } else {
+                    attached.push(key);
+                }
+            }
+            self.refresh_chips();
+        }
+
+        #[unsafe(method(removeAttachment:))]
+        fn remove_attachment(&self, sender: Option<&NSButton>) {
+            if let Some(key) = sender.and_then(|b| u64::try_from(b.tag()).ok()) {
+                self.ivars().attached.borrow_mut().retain(|k| *k != key);
+                self.refresh_chips();
+            }
+        }
+
+        #[unsafe(method(copyExternalCommand:))]
+        fn copy_external_command(&self, _sender: Option<&AnyObject>) {
+            if let Some((command, _)) = self.ivars().session.get().and_then(agent::external_setup) {
+                copy_to_pasteboard(&command);
+            }
+        }
+
+        #[unsafe(method(copyExternalConfig:))]
+        fn copy_external_config(&self, _sender: Option<&AnyObject>) {
+            if let Some((_, config)) = self.ivars().session.get().and_then(agent::external_setup) {
+                copy_to_pasteboard(&config);
             }
         }
 
@@ -416,6 +476,26 @@ impl ChatPanel {
         send.setImage(send_symbol("arrow.up.circle.fill", "送信").as_deref());
         send.setToolTip(Some(&NSString::from_str("送信（Enter）")));
         input_box.addSubview(&send);
+        // 左下: タブを添付するボタンと、添付したタブ
+        let attach = ToolbarButton::new(
+            mtm,
+            "noctis.chat.attach",
+            toolbar_symbol("paperclip", "タブを添付").as_deref(),
+            "タブを添付",
+            self,
+            sel!(showAttachMenu:),
+        );
+        input_box.addSubview(&attach);
+        let chips = NSStackView::new(mtm);
+        chips.setOrientation(objc2_app_kit::NSUserInterfaceLayoutOrientation::Horizontal);
+        chips.setSpacing(4.0);
+        chips.setTranslatesAutoresizingMaskIntoConstraints(false);
+        // 幅が足りなければ、後ろのタブを切って見せる
+        chips.setClippingResistancePriority_forOrientation(
+            250.0,
+            objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
+        );
+        input_box.addSubview(&chips);
 
         let constraints = [
             popup
@@ -492,10 +572,26 @@ impl ChatPanel {
             ),
             scroll
                 .trailingAnchor()
-                .constraintEqualToAnchor_constant(&send.leadingAnchor(), -4.0),
-            scroll
-                .bottomAnchor()
-                .constraintEqualToAnchor_constant(&input_box.bottomAnchor(), -2.0),
+                .constraintEqualToAnchor_constant(&input_box.trailingAnchor(), -4.0),
+            scroll.bottomAnchor().constraintEqualToAnchor_constant(
+                &input_box.bottomAnchor(),
+                -INPUT_BOTTOM_ROW_HEIGHT,
+            ),
+            attach
+                .leadingAnchor()
+                .constraintEqualToAnchor_constant(&input_box.leadingAnchor(), 3.0),
+            attach
+                .centerYAnchor()
+                .constraintEqualToAnchor(&send.centerYAnchor()),
+            chips
+                .leadingAnchor()
+                .constraintEqualToAnchor_constant(&attach.trailingAnchor(), 2.0),
+            chips
+                .centerYAnchor()
+                .constraintEqualToAnchor(&send.centerYAnchor()),
+            chips
+                .trailingAnchor()
+                .constraintLessThanOrEqualToAnchor_constant(&send.leadingAnchor(), -6.0),
             // ラベルは文字の左に 2pt の余白を持つので、その分だけ左に置く
             placeholder
                 .leadingAnchor()
@@ -520,6 +616,8 @@ impl ChatPanel {
         let _ = ivars.input.set(input);
         let _ = ivars.placeholder.set(placeholder);
         let _ = ivars.send.set(send);
+        let _ = ivars.attach.set(attach);
+        let _ = ivars.chips.set(chips);
         web_view.load_html(CHAT_HTML, None);
     }
 
@@ -561,10 +659,158 @@ impl ChatPanel {
             self.render();
             session
         };
+        if Self::session_kind(session) == Some(AgentKind::External) {
+            return;
+        }
         let text = text.to_owned();
         input.setString(&NSString::from_str(""));
         self.refresh_input_state();
-        agent::send_prompt(session, &text);
+        let tabs = std::mem::take(&mut *ivars.attached.borrow_mut());
+        self.refresh_chips();
+        agent::send_prompt(session, &text, &tabs);
+    }
+
+    /// セッションのエージェントの種類
+    fn session_kind(session: SessionId) -> Option<AgentKind> {
+        agent::sessions()
+            .into_iter()
+            .find(|s| s.id == session)
+            .map(|s| s.kind)
+    }
+
+    /// 添付の対象にするスペース（表示中のセッションのスペース。なければウィンドウのスペース）
+    fn attach_space(&self) -> Option<String> {
+        let session = self.ivars().session.get();
+        session
+            .and_then(|id| agent::sessions().into_iter().find(|s| s.id == id))
+            .map(|s| s.space)
+            .or_else(|| self.window_space())
+    }
+
+    /// タブを添付するメニュー（添付の対象のスペースのタブ。添付したものに印を付ける）
+    fn attach_menu(&self) -> Retained<NSMenu> {
+        let mtm = self.mtm();
+        let menu = NSMenu::new(mtm);
+        let space = self.attach_space();
+        let attached = self.ivars().attached.borrow().clone();
+        let tabs: Vec<_> = all_controllers()
+            .into_iter()
+            .flat_map(|c| c.agent_tabs())
+            .filter(|tab| space.is_some() && tab.space == space)
+            .collect();
+        if tabs.is_empty() {
+            let item = menu_item(mtm, "添付できるタブがありません", None, "");
+            item.setEnabled(false);
+            menu.addItem(&item);
+        }
+        for tab in tabs {
+            let title = if tab.title.trim().is_empty() {
+                tab.url.clone()
+            } else {
+                tab.title.clone()
+            };
+            let item = menu_item(
+                mtm,
+                &truncate(&title, TITLE_MAX_CHARS),
+                Some(sel!(toggleAttachment:)),
+                "",
+            );
+            item.set_target_action(self, sel!(toggleAttachment:));
+            item.setTag(isize::try_from(tab.id.raw()).unwrap_or(-1));
+            if attached.contains(&tab.id.raw()) {
+                item.setState(NSControlStateValueOn);
+            }
+            menu.addItem(&item);
+        }
+        menu
+    }
+
+    /// 添付したタブの行を作り直す（閉じたタブは外す）
+    fn refresh_chips(&self) {
+        let Some(chips) = self.ivars().chips.get() else {
+            return;
+        };
+        let tabs: Vec<_> = all_controllers()
+            .into_iter()
+            .flat_map(|c| c.agent_tabs())
+            .collect();
+        let mut attached = self.ivars().attached.borrow_mut();
+        attached.retain(|key| tabs.iter().any(|t| t.id.raw() == *key));
+        for view in chips.arrangedSubviews() {
+            chips.removeArrangedSubview(&view);
+            view.removeFromSuperview();
+        }
+        let mtm = self.mtm();
+        for key in attached.iter() {
+            let Some(tab) = tabs.iter().find(|t| t.id.raw() == *key) else {
+                continue;
+            };
+            let title = if tab.title.trim().is_empty() {
+                &tab.url
+            } else {
+                &tab.title
+            };
+            let chip = crate::cocoa::button(
+                mtm,
+                &truncate(title, CHIP_TITLE_MAX_CHARS),
+                self,
+                sel!(removeAttachment:),
+            );
+            chip.setBezelStyle(objc2_app_kit::NSBezelStyle::AccessoryBar);
+            chip.setControlSize(objc2_app_kit::NSControlSize::Small);
+            chip.setImage(ui::symbol_image("xmark", "添付を外す").as_deref());
+            chip.setImagePosition(objc2_app_kit::NSCellImagePosition::ImageTrailing);
+            chip.setTag(isize::try_from(*key).unwrap_or(-1));
+            chip.setToolTip(Some(&NSString::from_str(&format!(
+                "{title}（クリックで添付を外す）"
+            ))));
+            chips.addArrangedSubview(&chip);
+        }
+    }
+
+    /// タブについて AI に頼む（「このページを要約」「このページについて質問」）。
+    /// タブのスペースの、表示中か最近のセッションを使う（なければ Claude Code で作る）。
+    /// `prompt` があればすぐ送り、なければタブを添付して入力欄を入力の対象にする
+    pub(crate) fn ask_about_tab(&self, key: u64, space: &str, prompt: Option<&str>) {
+        let sessions = agent::sessions();
+        let usable = |id: SessionId| {
+            sessions
+                .iter()
+                .any(|s| s.id == id && s.space == space && s.kind != AgentKind::External)
+        };
+        let session = self
+            .ivars()
+            .session
+            .get()
+            .filter(|id| usable(*id))
+            .or_else(|| {
+                sessions
+                    .iter()
+                    .rev()
+                    .find(|s| s.space == space && s.kind != AgentKind::External)
+                    .map(|s| s.id)
+            })
+            .or_else(|| agent::create_session(space, AgentKind::ClaudeCode));
+        let Some(session) = session else {
+            return;
+        };
+        if self.ivars().session.get() != Some(session) {
+            self.show_session(Some(session));
+        }
+        // 返答の途中なら送らずに、入力欄に入れておく
+        if let Some(prompt) = prompt.filter(|_| !agent::is_busy(session)) {
+            agent::send_prompt(session, prompt, &[key]);
+            return;
+        }
+        if let Some(prompt) = prompt {
+            self.input().setString(&NSString::from_str(prompt));
+        }
+        self.ivars().attached.replace(vec![key]);
+        self.refresh_chips();
+        self.refresh_input_state();
+        if let Some(window) = self.view().window() {
+            window.makeFirstResponder(Some(self.input()));
+        }
     }
 
     fn start_new_chat(&self, space: &str, kind: AgentKind) {
@@ -576,9 +822,11 @@ impl ChatPanel {
         }
     }
 
-    /// セッションを切り替える
+    /// セッションを切り替える（添付したタブは外す）
     fn show_session(&self, session: Option<SessionId>) {
         self.ivars().session.set(session);
+        self.ivars().attached.borrow_mut().clear();
+        self.refresh_chips();
         self.refresh_sessions();
         self.render();
         self.refresh_input_state();
@@ -642,12 +890,12 @@ impl ChatPanel {
                 mtm,
             ));
             for session in in_space.into_iter().rev() {
-                let item = menu_item(
-                    mtm,
-                    &session_title(&session.title),
-                    Some(sel!(selectSession:)),
-                    "",
-                );
+                let title = if session.kind == AgentKind::External && session.title.is_empty() {
+                    "外部のエージェントの接続".to_owned()
+                } else {
+                    session_title(&session.title)
+                };
+                let item = menu_item(mtm, &title, Some(sel!(selectSession:)), "");
                 item.set_target_action(self, sel!(selectSession:));
                 item.setTag(session.id.tag());
                 item.setSubtitle(Some(&NSString::from_str(&agent_subtitle(
@@ -675,8 +923,13 @@ impl ChatPanel {
                 &NSString::from_str(&space.name),
                 mtm,
             ));
-            for kind in AgentKind::ALL {
-                let item = menu_item(mtm, kind.title(), Some(sel!(newChat:)), "");
+            for kind in AgentKind::ALL.into_iter().chain([AgentKind::External]) {
+                let title = if kind == AgentKind::External {
+                    "外部のエージェントから接続…"
+                } else {
+                    kind.title()
+                };
+                let item = menu_item(mtm, title, Some(sel!(newChat:)), "");
                 item.set_target_action(self, sel!(newChat:));
                 let spec = format!("{}{NEW_CHAT_SEPARATOR}{}", kind.key(), space.id);
                 set_represented_object(&item, &NSString::from_str(&spec));
@@ -696,6 +949,23 @@ impl ChatPanel {
                 .find(|s| s.id == session)
                 .map(|s| s.kind)
         {
+            if kind == AgentKind::External {
+                for (title, action) in [
+                    (
+                        "接続のコマンドをコピー（Claude Code）",
+                        sel!(copyExternalCommand:),
+                    ),
+                    (
+                        "接続の設定をコピー（MCP の JSON）",
+                        sel!(copyExternalConfig:),
+                    ),
+                ] {
+                    let item = menu_item(mtm, title, Some(action), "");
+                    item.set_target_action(self, action);
+                    menu.addItem(&item);
+                }
+                menu.addItem(&NSMenuItem::separatorItem(mtm));
+            }
             let settings = agent::model_settings(session);
             for (title, choices, current, action) in [
                 (
@@ -711,11 +981,16 @@ impl ChatPanel {
                     sel!(selectEffort:),
                 ),
             ] {
+                if choices.is_empty() {
+                    continue;
+                }
                 let item = menu_item(mtm, title, None, "");
                 item.setSubmenu(Some(&self.choice_menu(choices, current, action)));
                 menu.addItem(&item);
             }
-            menu.addItem(&NSMenuItem::separatorItem(mtm));
+            if kind != AgentKind::External {
+                menu.addItem(&NSMenuItem::separatorItem(mtm));
+            }
         }
         for (title, action) in [
             ("ページの操作を確認しない", sel!(toggleAutoApprove:)),
@@ -777,6 +1052,15 @@ impl ChatPanel {
     fn placeholder_text(session: Option<SessionId>) -> String {
         let summary = session.and_then(|id| agent::sessions().into_iter().find(|s| s.id == id));
         match summary {
+            Some(summary) if summary.kind == AgentKind::External => {
+                let space = crate::space::all()
+                    .into_iter()
+                    .find(|w| w.id == summary.space)
+                    .map_or(summary.space.clone(), |w| w.name);
+                format!(
+                    "noctis の外で動くエージェント（Claude Code の CLI など）から、「{space}」のタブを読んだり操作したりできるようにします。ほかのスペースには触れません。\n\n右上の「…」から接続のコマンドか設定をコピーし、ターミナルで実行するか、MCP クライアントの設定に貼り付けてください。noctis を開いている間だけ接続できます。操作の確認と記録はこのチャットに出ます。接続をやめるときは、このチャットを削除してください。"
+                )
+            }
             Some(summary) => {
                 let space = crate::space::all()
                     .into_iter()
@@ -795,7 +1079,19 @@ impl ChatPanel {
     fn refresh_input_state(&self) {
         let ivars = self.ivars();
         let busy = ivars.session.get().is_some_and(agent::is_busy);
+        // 外部のエージェントのチャットには送れない（指示は外部のエージェントの側でする）
+        let external =
+            ivars.session.get().and_then(|id| Self::session_kind(id)) == Some(AgentKind::External);
+        self.input().setEditable(!external);
+        if let Some(attach) = ivars.attach.get() {
+            attach.setHidden(external);
+        }
         if let Some(placeholder) = ivars.placeholder.get() {
+            placeholder.setStringValue(&NSString::from_str(if external {
+                "外部のエージェントの側で指示してください"
+            } else {
+                "メッセージを入力"
+            }));
             placeholder.setHidden(self.input().string().length() > 0);
         }
         if let Some(send) = ivars.send.get() {
@@ -810,6 +1106,7 @@ impl ChatPanel {
             } else {
                 "送信（Enter）"
             })));
+            send.setHidden(external);
             let color = if busy || self.input().string().length() > 0 {
                 NSColor::controlAccentColor()
             } else {
@@ -860,13 +1157,27 @@ fn session_title(title: &str) -> String {
     if title.is_empty() {
         return "新しいチャット".to_owned();
     }
-    let mut chars = title.chars();
-    let short: String = chars.by_ref().take(TITLE_MAX_CHARS).collect();
+    truncate(title, TITLE_MAX_CHARS)
+}
+
+/// `max` 文字より長ければ切って「…」を付ける
+fn truncate(text: &str, max: usize) -> String {
+    let mut chars = text.trim().chars();
+    let short: String = chars.by_ref().take(max).collect();
     if chars.next().is_some() {
         format!("{short}…")
     } else {
         short
     }
+}
+
+/// 文字をクリップボードに入れる
+fn copy_to_pasteboard(text: &str) {
+    let pasteboard = objc2_app_kit::NSPasteboard::generalPasteboard();
+    pasteboard.clearContents();
+    // SAFETY: AppKit が定義する変更されない定数を読むだけ
+    let kind = unsafe { objc2_app_kit::NSPasteboardTypeString };
+    pasteboard.setString_forType(&NSString::from_str(text), kind);
 }
 
 /// 区切り線

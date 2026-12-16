@@ -21,6 +21,7 @@ use crate::app::save_all_sessions;
 use crate::webkit::{
     load, private_configuration, set_obscured_top_inset, show_error_page, space_configuration,
 };
+use crate::window::page_web_view::PageWebView;
 use crate::window::{OBSERVED_KEYS, Tab, TabId, WindowController};
 use crate::{notifications, session, space};
 
@@ -281,14 +282,8 @@ impl WindowController {
     ) -> (TabId, Retained<WKWebView>) {
         let mtm = self.mtm();
         let container = self.ivars().container.get().expect("window is open");
-        // SAFETY: WKWebView の指定イニシャライザを、ウィンドウで共有する設定で呼ぶ
-        let web_view = unsafe {
-            WKWebView::initWithFrame_configuration(
-                WKWebView::alloc(mtm),
-                container.bounds(),
-                configuration,
-            )
-        };
+        // 右クリックのメニューに AI の項目を足す Web ビュー
+        let web_view = PageWebView::make(mtm, container.bounds(), configuration);
         web_view.setAutoresizingMask(
             NSAutoresizingMaskOptions::ViewWidthSizable
                 | NSAutoresizingMaskOptions::ViewHeightSizable,

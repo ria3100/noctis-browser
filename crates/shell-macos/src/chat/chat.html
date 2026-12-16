@@ -40,7 +40,10 @@
     -webkit-user-select: text;
     overflow-wrap: anywhere;
   }
-  #empty { color: var(--secondary); text-align: center; margin-top: 40%; }
+  #empty { color: var(--secondary); text-align: center; margin-top: 40%; white-space: pre-wrap; }
+  .user .tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; white-space: normal; }
+  .user .tabs span { font-size: 11px; color: var(--secondary); border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; }
+  .approval .reason { margin-top: 4px; }
   .user {
     background: var(--bubble);
     border-radius: 10px;
@@ -173,10 +176,22 @@ function element(item) {
 
 function update(div, item) {
   switch (item.kind) {
-    case "user":
+    case "user": {
       div.className = "user";
       div.textContent = item.text;
+      if (item.tabs && item.tabs.length) {
+        // 添付したタブの題名（Web から来た文字なので textContent で入れる）
+        const tabs = document.createElement("div");
+        tabs.className = "tabs";
+        for (const title of item.tabs) {
+          const span = document.createElement("span");
+          span.textContent = title;
+          tabs.appendChild(span);
+        }
+        div.appendChild(tabs);
+      }
       break;
+    }
     case "assistant":
       div.className = "assistant";
       div.innerHTML = markdown(item.text);
@@ -195,11 +210,17 @@ function update(div, item) {
       // 答えは noctis-approval: のリンクで返す（会話の Markdown からは http(s) のリンクしか作れない）
       div.className = "approval " + item.state;
       const label = escape(TOOL_LABELS[item.tool] || item.tool);
-      const head = `<div>AI が次のサイトで「${label}」をしようとしています</div><div class="site">${escape(item.site)}</div>`;
+      const once = !!item.reason;
+      const site = item.site ? `<div class="site">${escape(item.site)}</div>` : "";
+      const head = once
+        ? `<div>AI が次の操作をしようとしています。確かめてから許可してください</div><div class="reason">${escape(item.reason)}</div>${site}`
+        : `<div>AI が次のサイトで「${label}」をしようとしています</div>${site}`;
       const id = encodeURIComponent(item.id);
+      const allowLabel = once ? "今回だけ許可" : "このサイトで許可";
+      const allowedLabel = once ? "許可しました（この 1 回だけ）" : "許可しました（サイトの許可で取り消せます）";
       const tail = item.state === "pending"
-        ? `<div class="buttons"><a class="allow" href="noctis-approval:${id}:allow">このサイトで許可</a><a href="noctis-approval:${id}:deny">許可しない</a></div>`
-        : `<div class="result">${item.state === "allowed" ? "許可しました（サイトの許可で取り消せます）" : "許可しませんでした"}</div>`;
+        ? `<div class="buttons"><a class="allow" href="noctis-approval:${id}:allow">${allowLabel}</a><a href="noctis-approval:${id}:deny">許可しない</a></div>`
+        : `<div class="result">${item.state === "allowed" ? allowedLabel : "許可しませんでした"}</div>`;
       div.innerHTML = head + tail;
       break;
     }

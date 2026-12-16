@@ -19,9 +19,13 @@ pub mod claude;
 pub enum AgentKind {
     ClaudeCode,
     Agy,
+    /// noctis の外で動くエージェント（ユーザーが MCP のサーバーとして `noctis-agent` を登録したもの）。
+    /// noctis はプロセスを起動せず、接続を待つだけ
+    External,
 }
 
 impl AgentKind {
+    /// noctis が起動するエージェント（新しいチャットで選べるもの）
     pub const ALL: [AgentKind; 2] = [AgentKind::ClaudeCode, AgentKind::Agy];
 
     /// 画面に出す名前
@@ -29,6 +33,7 @@ impl AgentKind {
         match self {
             Self::ClaudeCode => "Claude Code",
             Self::Agy => "Antigravity",
+            Self::External => "外部のエージェント",
         }
     }
 
@@ -37,11 +42,15 @@ impl AgentKind {
         match self {
             Self::ClaudeCode => "claude",
             Self::Agy => "agy",
+            Self::External => "external",
         }
     }
 
     pub fn from_key(key: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|kind| kind.key() == key)
+        Self::ALL
+            .into_iter()
+            .chain([Self::External])
+            .find(|kind| kind.key() == key)
     }
 
     /// 実行ファイルの名前
@@ -49,6 +58,7 @@ impl AgentKind {
         match self {
             Self::ClaudeCode => "claude",
             Self::Agy => "agy",
+            Self::External => "",
         }
     }
 }
@@ -93,12 +103,16 @@ impl AgentKind {
         match self {
             Self::ClaudeCode => CLAUDE_MODELS,
             Self::Agy => AGY_MODELS,
+            Self::External => &[],
         }
     }
 
     /// 選べる思考の深さ
     pub fn efforts(self) -> &'static [Choice] {
-        EFFORTS
+        match self {
+            Self::External => &[],
+            Self::ClaudeCode | Self::Agy => EFFORTS,
+        }
     }
 }
 

@@ -20,7 +20,7 @@ use std::cell::{Cell, RefCell};
 use std::io::Read;
 
 use block2::RcBlock;
-use noctis_agent::adapter::{AgentEvent, AgentKind, ModelSettings, uuid_v4};
+use noctis_agent::adapter::{AgentEvent, AgentKind, ModelSettings, ToolStatus, uuid_v4};
 use noctis_agent::scope::{SessionScope, TabKey};
 use noctis_agent::transcript::{Approval, Change, Item, NoticeLevel, Transcript};
 use objc2_foundation::NSOperationQueue;
@@ -143,6 +143,7 @@ pub(crate) fn create_session(space: &str, kind: AgentKind) -> Option<SessionId> 
         transcript: Transcript::default(),
         auto_approve: false,
         settings: ModelSettings::default(),
+        token: None,
     })?;
     save(id);
     notify(Update::List);
@@ -159,6 +160,8 @@ struct SavedSession {
     transcript: Transcript,
     auto_approve: bool,
     settings: ModelSettings,
+    /// 外部のエージェントのトークン（外部のエージェントの設定に書くので、起動し直しても変えない）
+    token: Option<String>,
 }
 
 fn insert_session(saved: SavedSession) -> Option<SessionId> {
@@ -167,7 +170,10 @@ fn insert_session(saved: SavedSession) -> Option<SessionId> {
         last.set(last.get() + 1);
         last.get()
     }));
-    let token = random_token()?;
+    let token = match saved.token {
+        Some(token) => token,
+        None => random_token()?,
+    };
     server::allow(&token, id);
     SESSIONS.with(|sessions| {
         sessions.borrow_mut().push(Session {
@@ -243,6 +249,10 @@ fn read_saved(dir: &std::path::Path) -> Option<SavedSession> {
             model: meta["model"].as_str().map(str::to_owned),
             effort: meta["effort"].as_str().map(str::to_owned),
         },
+        token: meta["token"]
+            .as_str()
+            .filter(|t| t.len() == 64 && t.chars().all(|c| c.is_ascii_hexdigit()))
+            .map(str::to_owned),
     })
 }
 
@@ -252,7 +262,7 @@ fn save(id: SessionId) {
         return;
     }
     with_session(id, |session| {
-        let meta = json!({
+        let mut meta = json!({
             "key": session.key,
             "workspace": session.space(),
             "kind": session.kind.key(),
@@ -262,6 +272,9 @@ fn save(id: SessionId) {
             "model": session.settings.model,
             "effort": session.settings.effort,
         });
+        if session.kind == AgentKind::External {
+            meta["token"] = json!(session.endpoint.token);
+        }
         process::write_session_files(
             &session.key,
             &meta.to_string(),
@@ -307,14 +320,25 @@ pub(crate) fn is_busy(id: SessionId) -> bool {
     with_session(id, |s| s.busy).unwrap_or(false)
 }
 
-/// ユーザーの発言を送る。エージェントが止まっていれば起動する（会話があれば続きから）
-pub(crate) fn send_prompt(id: SessionId, text: &str) {
+/// ユーザーの発言を送る。エージェントが止まっていれば起動する（会話があれば続きから）。
+/// `tabs` は添付したタブ（セッションのスペースのものだけを、識別子と題名・URL でエージェントに伝える）
+pub(crate) fn send_prompt(id: SessionId, text: &str, tabs: &[TabKey]) {
+    if with_session(id, |s| s.kind == AgentKind::External).unwrap_or(true) {
+        return;
+    }
+    let attached: Vec<exec::AttachedTab> = tabs
+        .iter()
+        .filter_map(|key| exec::attach(id, *key))
+        .collect();
     let first = with_session(id, |s| s.transcript.is_empty()).unwrap_or(false);
     let change = with_session(id, |s| {
         s.transcript.push(Item::User {
             text: text.to_owned(),
+            tabs: attached.iter().map(|t| t.title.clone()).collect(),
         })
     });
+    let prompt = exec::prompt_with_tabs(text, &attached);
+    let text = prompt.as_str();
     if let Some(change) = change {
         notify(Update::Changed(id, change));
     }
@@ -490,11 +514,22 @@ pub(crate) fn user_interacted(key: TabKey) {
 
 /// サイトでの操作の確認。確認なしでよいか、サイトに許可済みならすぐ `done(true)`、
 /// 許可しないと記録してあれば `done(false)`、どちらでもなければチャットで尋ねて答えを待つ
-fn request_approval(id: SessionId, tool: &str, site: Option<&str>, done: ApprovalReply) {
+fn request_approval(
+    id: SessionId,
+    tool: &str,
+    site: Option<&str>,
+    reason: Option<String>,
+    done: ApprovalReply,
+) {
     let Some((space, auto)) = with_session(id, |s| (s.space().to_owned(), s.auto_approve)) else {
         done(false);
         return;
     };
+    // 取り消せない操作などの恐れがあれば、確認しない設定やサイトの許可があっても、この 1 回を尋ねる
+    if let Some(reason) = reason {
+        ask_approval(id, tool, site.unwrap_or_default(), Some(reason), done);
+        return;
+    }
     // 白紙のページなど、守るサイトがないときは尋ねない
     let Some(site) = site else {
         done(true);
@@ -509,6 +544,17 @@ fn request_approval(id: SessionId, tool: &str, site: Option<&str>, done: Approva
         done(auto || recorded == Some(true));
         return;
     }
+    ask_approval(id, tool, site, None, done);
+}
+
+/// チャットに確認のカードを出して、答えを待つ
+fn ask_approval(
+    id: SessionId,
+    tool: &str,
+    site: &str,
+    reason: Option<String>,
+    done: ApprovalReply,
+) {
     let change = with_session(id, |s| {
         s.next_approval += 1;
         let approval = format!("a{}", s.next_approval);
@@ -517,6 +563,7 @@ fn request_approval(id: SessionId, tool: &str, site: Option<&str>, done: Approva
             id: approval,
             tool: tool.to_owned(),
             site: site.to_owned(),
+            reason,
             state: Approval::Pending,
         })
     });
@@ -531,8 +578,14 @@ pub(crate) fn resolve_approval(id: SessionId, approval: &str, allow: bool) {
     let found = with_session(id, |s| {
         let index = s.approvals.iter().position(|(a, _)| a == approval)?;
         let (_, done) = s.approvals.remove(index);
+        // この 1 回だけを尋ねたもの（理由付き）は、サイトの許可として記録しない
         let site = s.transcript.items().iter().find_map(|item| match item {
-            Item::Approval { id, site, .. } if id == approval => Some(site.clone()),
+            Item::Approval {
+                id,
+                site,
+                reason: None,
+                ..
+            } if id == approval && !site.is_empty() => Some(site.clone()),
             _ => None,
         });
         Some((done, site, s.space().to_owned()))
@@ -606,6 +659,73 @@ pub(crate) fn auto_approve(id: SessionId) -> bool {
 pub(crate) fn set_auto_approve(id: SessionId, auto: bool) {
     with_session(id, |s| s.auto_approve = auto);
     save(id);
+}
+
+/// ツールの呼び出しが終わった。外部のエージェントには返答の区切りがないので、
+/// 呼び出しごとに操作中のタブを外す（ユーザーがタブを触っても、止める相手がいないため）
+/// 外部のエージェントの呼び出しは、エージェントからの知らせがないので、ここで履歴に残す
+fn finish_call(id: SessionId, tool: &str, failed: bool) {
+    let result = with_session(id, |s| {
+        if s.kind != AgentKind::External {
+            return None;
+        }
+        s.next_approval += 1;
+        let change = s.transcript.push(Item::Tool {
+            id: format!("x{}", s.next_approval),
+            tool: tool.to_owned(),
+            status: if failed {
+                ToolStatus::Failed
+            } else {
+                ToolStatus::Done
+            },
+        });
+        Some((std::mem::take(&mut s.locked_tabs), change))
+    })
+    .flatten();
+    let Some((tabs, change)) = result else {
+        return;
+    };
+    for key in tabs {
+        exec::set_operating(key, false);
+    }
+    notify(Update::Changed(id, change));
+    save(id);
+}
+
+/// 中継との接続が切れた。外部のエージェントなら、答えを待っている確認を許可しなかったことにする
+fn disconnected(id: SessionId) {
+    if with_session(id, |s| s.kind == AgentKind::External).unwrap_or(false) {
+        finish_turn(id);
+        save(id);
+    }
+}
+
+/// 外部のエージェントに登録する設定（Claude Code のコマンドと、ほかの MCP クライアントの JSON）
+pub(crate) fn external_setup(id: SessionId) -> Option<(String, String)> {
+    let token = with_session(id, |s| {
+        (s.kind == AgentKind::External).then(|| s.endpoint.token.clone())
+    })
+    .flatten()?;
+    let bridge = process::bridge_path()?;
+    let command = format!(
+        "claude mcp add noctis -e NOCTIS_AGENT_TOKEN={token} -- {}",
+        shell_quote(&bridge)
+    );
+    let config = serde_json::to_string_pretty(&json!({
+        "mcpServers": {
+            "noctis": {
+                "command": bridge,
+                "env": { "NOCTIS_AGENT_TOKEN": token },
+            }
+        }
+    }))
+    .ok()?;
+    Some((command, config))
+}
+
+/// シェルに渡せるよう、単一引用符で囲む
+fn shell_quote(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "'\\''"))
 }
 
 /// ツールを呼んだ記録をセッションのフォルダに足す（`tools.jsonl`）
@@ -745,7 +865,18 @@ fn on_main(work: impl FnOnce() + Send + 'static) {
 /// - `NOCTIS_AGENT_DEBUG_AUTO_APPROVE`: 上の 2 つで作るセッションを、ページの操作を確認しないものにする
 /// - `NOCTIS_AGENT_DEBUG_MODEL=<モデル>:<思考の深さ>`: 上の発言のセッションのモデルを選ぶ
 /// - `NOCTIS_AGENT_DEBUG_SHOW_CHAT`: 起動したら手前のウィンドウでチャットを開く
+/// - `NOCTIS_AGENT_DEBUG_EXTERNAL=<スペース>`: 外部のエージェントのセッションを作り、トークンを標準エラーに出す
 pub(crate) fn start_debug_session() {
+    if let Ok(space) = std::env::var("NOCTIS_AGENT_DEBUG_EXTERNAL")
+        && let Some(id) = create_session(space.trim(), AgentKind::External)
+    {
+        with_session(id, |s| {
+            eprintln!(
+                "noctis: agent debug external NOCTIS_AGENT_TOKEN={}",
+                s.endpoint.token
+            );
+        });
+    }
     if let Ok(spaces) = std::env::var("NOCTIS_AGENT_DEBUG") {
         for space in spaces.split(',').map(str::trim).filter(|w| !w.is_empty()) {
             if let Some(id) = create_session(space, AgentKind::ClaudeCode) {
@@ -786,7 +917,7 @@ pub(crate) fn start_debug_session() {
                     },
                 );
             }
-            send_prompt(id, text);
+            send_prompt(id, text, &[]);
         }
     }
 }

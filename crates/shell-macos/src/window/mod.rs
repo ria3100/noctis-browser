@@ -11,6 +11,7 @@ mod context_menu;
 mod favicon;
 mod find;
 mod layout;
+mod page_web_view;
 mod registry;
 mod settings;
 mod sidebar;
@@ -1208,6 +1209,24 @@ define_class!(
             self.toggle_chat();
         }
 
+        /// 「表示」>「このページを AI で要約」
+        #[unsafe(method(summarizePage:))]
+        fn summarize_page(&self, _sender: Option<&AnyObject>) {
+            self.ask_ai_about_page(Some(crate::chat::SUMMARIZE_PROMPT));
+        }
+
+        /// 「表示」>「このページについて AI に質問」（タブを添付して入力欄へ）
+        #[unsafe(method(askAboutPage:))]
+        fn ask_about_page(&self, _sender: Option<&AnyObject>) {
+            self.ask_ai_about_page(None);
+        }
+
+        /// 右クリック >「選択した部分を AI に説明してもらう」
+        #[unsafe(method(explainSelection:))]
+        fn explain_selection_action(&self, _sender: Option<&AnyObject>) {
+            self.explain_selection();
+        }
+
         /// ⌘1〜⌘9（tag が 1〜9。9 は最後のタブ）
         #[unsafe(method(selectTabByNumber:))]
         fn select_tab_by_number(&self, sender: &NSMenuItem) {
@@ -1310,6 +1329,10 @@ define_class!(
             let is_space = [sel!(newSpace:), sel!(editSpace:), sel!(deleteSpace:), sel!(toggleChat:)]
                 .iter()
                 .any(|a| action == Some(*a));
+            // AI に頼む項目は、通常のウィンドウで表示中のタブがあるときだけ
+            let is_ai_page = [sel!(summarizePage:), sel!(askAboutPage:), sel!(explainSelection:)]
+                .iter()
+                .any(|a| action == Some(*a));
             let is_translate = action == Some(sel!(translatePage:));
             if action == Some(sel!(toggleChat:)) {
                 item.setState(if self.chat_visible() {
@@ -1332,7 +1355,9 @@ define_class!(
                 };
                 item.setTitle(&NSString::from_str(title));
             }
-            if is_space {
+            if is_ai_page {
+                !self.is_private() && self.active_web_view().is_some()
+            } else if is_space {
                 !self.is_private()
             } else {
                 !is_translate || self.active_web_view().is_some()

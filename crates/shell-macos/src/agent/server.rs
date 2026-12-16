@@ -18,6 +18,9 @@ use noctis_agent::mcp::{self, Incoming};
 
 use super::SessionId;
 
+/// トークンを受け付けたときに最初に返す行（中継はこれを読み捨てる）
+const ACCEPTED: &str = "noctis-agent-accepted";
+
 /// 開いたソケットのパス（一度だけ開く。開けなかったら None のまま）
 static SOCKET: OnceLock<Option<PathBuf>> = OnceLock::new();
 
@@ -152,6 +155,8 @@ fn serve(stream: UnixStream) {
 
     // 返答は 1 本のスレッドから書く（メインスレッドを書き込みで止めない）
     let (reply, replies) = mpsc::channel::<String>();
+    // トークンを受け付けたことを、MCP の行より先に知らせる（中継がソケットを探すときに使う）
+    let _ = reply.send(ACCEPTED.to_owned());
     let mut write_half = stream;
     std::thread::spawn(move || {
         for line in replies {
@@ -192,4 +197,5 @@ fn serve(stream: UnixStream) {
             }
         }
     }
+    super::on_main(move || super::disconnected(session));
 }

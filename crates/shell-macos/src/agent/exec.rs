@@ -87,6 +87,7 @@ impl Call {
             &self.arguments,
             outcome.as_ref().err(),
         );
+        super::finish_call(self.session, &self.tool, outcome.is_err());
         let text = match outcome {
             Ok(contents) => {
                 // 結果にはページの題名や本文など Web から来た文字が入るので、信頼できない内容として包む
@@ -366,20 +367,118 @@ fn action_on_tab(call: Call, _controller: &WindowController, tab: AgentTab) {
     if let Err(message) = super::lock_tab(call.session, key) {
         return call.finish(Err(message));
     }
+    // 取り消せない操作の恐れがあるかを先に調べ、あれば理由を付けて尋ねる
+    let check = match call.tool.as_str() {
+        "click" | "type" | "select_option" | "press_key" => {
+            let submit = match call.tool.as_str() {
+                "type" => call.arguments["submit"] == true,
+                "press_key" => call.arguments["key"] == "Enter",
+                _ => false,
+            };
+            Some(format!(
+                "risk({}, {}, {submit})",
+                Value::String(call.tool.clone()),
+                Value::String(
+                    call.arguments["ref"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned()
+                ),
+            ))
+        }
+        _ => None,
+    };
+    if let Some(expression) = check {
+        run_page_function(&tab.web_view, &expression, move |result| {
+            // 調べられなかったとき（要素が消えたなど）は、操作のほうでエラーになるのでそのまま進める
+            let reason = result
+                .ok()
+                .and_then(|value| value["reason"].as_str().map(str::to_owned));
+            approve_action(call, key, site.as_deref(), reason);
+        });
+    } else {
+        let reason = (call.tool == "run_javascript")
+            .then(|| script_risk(call.arguments["code"].as_str().unwrap_or_default()))
+            .flatten();
+        approve_action(call, key, site.as_deref(), reason);
+    }
+}
+
+/// サイトでの操作の確認を通ってから実行する
+fn approve_action(call: Call, key: u64, site: Option<&str>, reason: Option<String>) {
     let session = call.session;
     let tool = call.tool.clone();
     super::request_approval(
         session,
         &tool,
-        site.as_deref(),
+        site,
+        reason,
         Box::new(move |allowed| {
             if allowed {
                 run_action(call, key);
             } else {
-                call.finish(Err("the user did not allow this action on this site; ask the user what to do instead".into()));
+                call.finish(Err(
+                    "the user did not allow this action; ask the user what to do instead".into(),
+                ));
             }
         }),
     );
+}
+
+/// ページのデータを読み出したり外部に送ったりできるスクリプトか（あれば確認の理由）
+fn script_risk(code: &str) -> Option<String> {
+    const SENSITIVE: [&str; 9] = [
+        "cookie",
+        "localStorage",
+        "sessionStorage",
+        "indexedDB",
+        "fetch(",
+        "XMLHttpRequest",
+        "sendBeacon",
+        "WebSocket",
+        "credentials",
+    ];
+    SENSITIVE
+        .iter()
+        .any(|word| code.contains(word))
+        .then(|| "Cookie や保存データを読んだり、外部と通信したりできるスクリプトの実行".to_owned())
+}
+
+/// チャットに添付したタブ（エージェントに渡す識別子と、題名・URL）
+pub(super) struct AttachedTab {
+    pub(super) handle: String,
+    pub(super) title: String,
+    pub(super) url: String,
+}
+
+/// タブをセッションに添付する（セッションのスペースのタブでなければ None）
+pub(super) fn attach(session: SessionId, key: u64) -> Option<AttachedTab> {
+    let (_, tab) = find_tab(key)?;
+    let handle =
+        with_session(session, |s| s.scope.handle_for(key, tab.space.as_deref())).flatten()?;
+    Some(AttachedTab {
+        handle,
+        title: tab.title,
+        url: tab.url,
+    })
+}
+
+/// 添付したタブを、エージェントへの発言に書き足す
+pub(super) fn prompt_with_tabs(text: &str, tabs: &[AttachedTab]) -> String {
+    if tabs.is_empty() {
+        return text.to_owned();
+    }
+    let list: Vec<String> = tabs
+        .iter()
+        .map(|tab| {
+            let entry = json!({ "tab": tab.handle, "title": tab.title, "url": tab.url });
+            mcp::mark_untrusted(&entry.to_string())
+        })
+        .collect();
+    format!(
+        "{text}\n\nThe user attached these tabs to this message (use the tab ids with the page tools):\n{}",
+        list.join("\n")
+    )
 }
 
 /// 確認を通った操作を実行する
@@ -503,6 +602,7 @@ fn open_tab(call: Call) {
         session,
         "open_tab",
         site.as_deref(),
+        None,
         Box::new(move |allowed| {
             if !allowed {
                 return call.finish(Err(
@@ -762,4 +862,29 @@ fn jpeg_base64(image: &NSImage) -> Option<String> {
         jpeg.base64EncodedStringWithOptions(NSDataBase64EncodingOptions::empty())
             .to_string(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn script_risk_flags_data_access() {
+        assert!(script_risk("document.cookie").is_some(), "cookie");
+        assert!(script_risk("fetch('https://x')").is_some(), "network");
+        assert!(script_risk("document.title").is_none(), "harmless");
+    }
+
+    #[test]
+    fn prompt_lists_attached_tabs() {
+        let tabs = [AttachedTab {
+            handle: "t1".into(),
+            title: "Example".into(),
+            url: "https://example.com/".into(),
+        }];
+        let prompt = prompt_with_tabs("summarize", &tabs);
+        assert!(prompt.starts_with("summarize\n\n"), "{prompt}");
+        assert!(prompt.contains("\"tab\":\"t1\""), "{prompt}");
+        assert_eq!(prompt_with_tabs("hi", &[]), "hi", "no tabs");
+    }
 }

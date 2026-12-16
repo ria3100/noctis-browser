@@ -227,6 +227,39 @@
     },
   };
 
+  // 取り消せない操作の恐れがあるかの判定（あればユーザーに理由を見せて、その 1 回を尋ねる）。
+  // 購入・削除などの言葉が付いたボタン、パスワードやカード情報の入力と、それを含むフォームの送信
+  const RISKY_WORDS = /(購入|注文|支払|決済|送金|振込|振り込|削除|退会|解約|申し込|申込|契約|purchase|buy|place order|checkout|pay|payment|delete|unsubscribe|close account|cancel subscription|transfer|send money)/i;
+  const words = (el) => clean([el.innerText, el.value, el.getAttribute?.("aria-label"), el.title].filter((t) => typeof t === "string" && t).join(" "), 40);
+  const sensitiveForm = (form) => {
+    if (!form) return null;
+    if (form.querySelector('input[type="password"]')) return "パスワードを含むフォームの送信";
+    if (form.querySelector('[autocomplete^="cc-"], input[name*="card" i], input[name*="cvc" i], input[name*="cvv" i]')) {
+      return "カード情報を含むフォームの送信";
+    }
+    const button = form.querySelector('[type="submit"], button:not([type="button"])');
+    if (button && RISKY_WORDS.test(words(button))) return `「${words(button)}」のフォームの送信（購入・削除などの取り消せない操作かもしれません）`;
+    return null;
+  };
+  const risk = (tool, ref, submit) => {
+    const el = tool === "press_key" ? document.activeElement : element(ref);
+    if (!el || el === document.body) return { reason: null };
+    if (tool === "type") {
+      if (el instanceof HTMLInputElement && el.type === "password") return { reason: "パスワード欄への入力" };
+      if ((el.getAttribute("autocomplete") || "").startsWith("cc-")) return { reason: "カード情報の入力" };
+    }
+    if (tool === "select_option" || ((tool === "type" || tool === "press_key") && !submit)) return { reason: null };
+    const form = el.form || el.closest?.("form");
+    if (tool === "click") {
+      const clickable = el.closest?.('button, a, [role="button"], input[type="submit"], input[type="button"]') || el;
+      const text = words(clickable);
+      if (text && RISKY_WORDS.test(text)) return { reason: `「${text}」を押す（購入・削除などの取り消せない操作かもしれません）` };
+      const submits = clickable.form && (clickable.type === "submit" || clickable.type === "image");
+      return { reason: submits ? sensitiveForm(clickable.form) : null };
+    }
+    return { reason: sensitiveForm(form) };
+  };
+
   // ここから Web インスペクタに近い読み取り
   const target = (ref, selector) => {
     if (ref) return element(ref);
@@ -338,6 +371,7 @@
     settle,
     element,
     actions,
+    risk,
     html,
     find,
     inspect,
