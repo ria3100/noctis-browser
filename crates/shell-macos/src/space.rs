@@ -15,7 +15,10 @@ use objc2_app_kit::NSColor;
 use objc2_foundation::{NSArray, NSDictionary, NSString, NSUUID, NSUserDefaults};
 
 /// スペースの一覧を保存する NSUserDefaults のキー
-const DEFAULTS_SPACES: &str = "Workspaces";
+const DEFAULTS_SPACES: &str = "Spaces";
+
+/// 改称（ワークスペース → スペース）の前のキー。読めたら新しいキーに移して消す
+const LEGACY_DEFAULTS_SPACES: &str = "Workspaces";
 
 /// 最初からあるスペースの ID（スペースを入れる前のデータを使う）
 pub(crate) const PERSONAL_ID: &str = "personal";
@@ -221,10 +224,19 @@ fn load() -> Vec<Space> {
     if is_temporary() {
         return vec![Space::personal()];
     }
-    let saved =
-        NSUserDefaults::standardUserDefaults().arrayForKey(&NSString::from_str(DEFAULTS_SPACES));
+    let defaults = NSUserDefaults::standardUserDefaults();
+    let legacy = NSString::from_str(LEGACY_DEFAULTS_SPACES);
+    let (saved, migrated) = match defaults.arrayForKey(&NSString::from_str(DEFAULTS_SPACES)) {
+        Some(array) => (Some(array), false),
+        None => (defaults.arrayForKey(&legacy), true),
+    };
     let spaces: Vec<Space> =
         saved.map_or_default(|array| array.iter().filter_map(|item| decode(&item)).collect());
+    // 古いキーから読めたら、新しいキーに保存し直して古いキーを消す
+    if migrated && !spaces.is_empty() {
+        save(&spaces);
+        defaults.removeObjectForKey(&legacy);
+    }
     if spaces.is_empty() {
         vec![Space::personal()]
     } else {

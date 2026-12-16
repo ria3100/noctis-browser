@@ -96,7 +96,7 @@ pub fn save(windows: &[SavedWindow]) {
                         entries.push(("state", object(state.clone())));
                     }
                     if let Some(space) = &tab.space {
-                        entries.push(("workspace", object(NSString::from_str(space))));
+                        entries.push(("space", object(NSString::from_str(space))));
                     }
                     dictionary(entries)
                 })
@@ -195,7 +195,9 @@ pub fn load() -> Vec<SavedWindow> {
                         .and_then(|t| t.downcast::<NSString>().ok())
                         .map_or_default(|t| t.to_string());
                     let state = get(&tab, "state").and_then(|s| s.downcast::<NSData>().ok());
-                    let space = get(&tab, "workspace")
+                    // 改称（ワークスペース → スペース）の前に保存したものは workspace のキーにある
+                    let space = get(&tab, "space")
+                        .or_else(|| get(&tab, "workspace"))
                         .and_then(|w| w.downcast::<NSString>().ok())
                         .map(|w| w.to_string());
                     Some(SavedTab {

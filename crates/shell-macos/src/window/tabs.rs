@@ -130,12 +130,11 @@ impl WindowController {
                 self.activate_tab(*id);
             }
         }
-        // URL は新しいタブで開く。何も開いていなければホームを開く
-        if url.is_some() || self.ivars().tabs.borrow().is_empty() {
-            let url = url.unwrap_or_else(|| {
-                Url::parse(crate::window::search_engine().home()).expect("valid home URL")
-            });
+        // URL は新しいタブで開く。何も開いていなければ、新しいタブ（新しいタブのページ）を開く
+        if let Some(url) = url {
             self.add_tab(self.current_space(), Some(&url));
+        } else if self.ivars().tabs.borrow().is_empty() {
+            self.add_tab(self.current_space(), None);
         }
     }
 

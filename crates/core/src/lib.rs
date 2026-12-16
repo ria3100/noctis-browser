@@ -59,17 +59,6 @@ impl SearchEngine {
         }
     }
 
-    /// トップページ（起動して開くタブがないときに開く）
-    pub fn home(self) -> &'static str {
-        match self {
-            Self::Google => "https://www.google.com/",
-            Self::Bing => "https://www.bing.com/",
-            Self::DuckDuckGo => "https://duckduckgo.com/",
-            Self::YahooJapan => "https://www.yahoo.co.jp/",
-            Self::Brave => "https://search.brave.com/",
-        }
-    }
-
     /// `query` を検索する URL
     pub fn search_url(self, query: &str) -> Option<Url> {
         let (base, key) = match self {

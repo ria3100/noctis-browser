@@ -1702,7 +1702,10 @@ impl WindowController {
         if saved_chat {
             self.show_chat();
         }
-        if let Some(web_view) = self.active_web_view() {
+        // 新しいタブのページなら、新しいタブを開いたときと同じくアドレスバーを入力の対象にする
+        if self.new_tab_page_shown() {
+            self.select_address_bar();
+        } else if let Some(web_view) = self.active_web_view() {
             window.makeFirstResponder(Some(&web_view));
         }
     }

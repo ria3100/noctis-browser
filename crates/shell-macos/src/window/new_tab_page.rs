@@ -649,6 +649,14 @@ impl WindowController {
         page.view().setHidden(false);
     }
 
+    /// 新しいタブのページを出しているか
+    pub(crate) fn new_tab_page_shown(&self) -> bool {
+        self.ivars()
+            .new_tab_page
+            .get()
+            .is_some_and(|page| !page.view().isHidden())
+    }
+
     /// 新しいタブのページ（初めてなら作り、ページの領域の上に置く）
     fn new_tab_page(&self) -> Retained<NewTabPage> {
         let ivars = self.ivars();

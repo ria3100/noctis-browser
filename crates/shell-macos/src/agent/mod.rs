@@ -239,7 +239,11 @@ fn read_saved(dir: &std::path::Path) -> Option<SavedSession> {
     }
     Some(SavedSession {
         key,
-        space: meta["workspace"].as_str()?.to_owned(),
+        // 改称（ワークスペース → スペース）の前に保存したものは workspace のキーにある
+        space: meta["space"]
+            .as_str()
+            .or_else(|| meta["workspace"].as_str())?
+            .to_owned(),
         kind: AgentKind::from_key(meta["kind"].as_str()?)?,
         created: meta["created"].as_i64().unwrap_or_default(),
         conversation: meta["conversation"].as_str().map(str::to_owned),
@@ -264,7 +268,7 @@ fn save(id: SessionId) {
     with_session(id, |session| {
         let mut meta = json!({
             "key": session.key,
-            "workspace": session.space(),
+            "space": session.space(),
             "kind": session.kind.key(),
             "created": session.created,
             "conversation": session.conversation,
