@@ -27,6 +27,7 @@ mod translate;
 mod ui;
 mod webkit;
 mod window;
+mod workspace;
 
 use objc2::MainThreadMarker;
 use objc2::runtime::ProtocolObject;

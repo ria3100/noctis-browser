@@ -59,6 +59,12 @@
 - 幅は `SIDEBAR_WIDTH`（240pt）、コンパクトは `SIDEBAR_COMPACT_WIDTH`（52pt、アイコンだけ）。
   表示・非表示・コンパクトの切り替えは `SIDEBAR_ANIMATION_DURATION`（0.25 秒）でアニメーションする。
 - 行は `TAB_ROW_HEIGHT`（32pt）。選択中の行は `labelColor` を `ADDRESS_BAR_FILL_ALPHA` で薄く塗る。
+- タブはワークスペースごとにまとめる（`window/workspaces.rs`）。全ワークスペースの見出し
+  （`WORKSPACE_HEADER_HEIGHT` 28pt。色付きのアイコン・名前・矢印・「＋」）を並べ、その下にそのワークスペースのタブを置く。
+  見出しを押すとたたむ。末尾に「ワークスペースを追加」。プライベートウィンドウには見出しを出さない。
+  見出しのアイコンはタブの行のファビコンと同じ位置（左から 10pt、`FAVICON_SIZE`）にそろえ、コンパクトでも中央に来るようにする。
+- `tabs` と `tab_rows` は同じ順で、ワークスペースの順にそろえる（`sort_tabs_by_workspace`）。
+  一覧の並べ替えは `arrange_tab_list` にまとめ、行を直接 `insertArrangedSubview` しない。
 
 **AppKit の標準の作り方との違い**
 - 標準は `NSSplitViewController` と `NSSplitViewItem::sidebarWithViewController`。macOS 26 では

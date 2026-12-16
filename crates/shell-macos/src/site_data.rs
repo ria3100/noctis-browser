@@ -3,7 +3,10 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! 設定の「閲覧データ」。キャッシュや Cookie などのサイトのデータを消す。
-//! 消すのは通常のウィンドウのデータだけ（プライベートウィンドウはもともと保存しない）。
+//! 消すのは全ワークスペースの通常のウィンドウのデータ（プライベートウィンドウはもともと保存しない）。
+
+use std::cell::Cell;
+use std::rc::Rc;
 
 use block2::RcBlock;
 use objc2::rc::Retained;
@@ -79,21 +82,29 @@ impl WindowController {
                 return;
             }
             let mtm = this.mtm();
-            // SAFETY: 共有の設定のデータストアの getter を読むだけ
-            let store = unsafe { crate::webkit::shared_configuration(mtm).websiteDataStore() };
+            // 全ワークスペースのデータストアから消し、全部終わったら知らせる
+            let workspaces = crate::workspace::all();
+            let remaining = Rc::new(Cell::new(workspaces.len()));
             let window = window.clone();
             let done = RcBlock::new(move || {
+                remaining.set(remaining.get().saturating_sub(1));
+                if remaining.get() > 0 {
+                    return;
+                }
                 let alert = NSAlert::new(mtm);
                 alert.setMessageText(&NSString::from_str(done_message));
                 alert.beginSheetModalForWindow_completionHandler(&window, None);
             });
-            // SAFETY: 完了ハンドラはメインスレッドで呼ばれ、持つのはメインスレッドのウィンドウだけ
-            unsafe {
-                store.removeDataOfTypes_modifiedSince_completionHandler(
-                    &kind.data_types(mtm),
-                    &NSDate::distantPast(),
-                    &done,
-                );
+            for workspace in workspaces {
+                let store = crate::webkit::workspace_data_store(mtm, &workspace.id);
+                // SAFETY: 完了ハンドラはメインスレッドで呼ばれ、持つのはメインスレッドのウィンドウだけ
+                unsafe {
+                    store.removeDataOfTypes_modifiedSince_completionHandler(
+                        &kind.data_types(mtm),
+                        &NSDate::distantPast(),
+                        &done,
+                    );
+                }
             }
         });
         alert.beginSheetModalForWindow_completionHandler(window_for_sheet, Some(&handler));

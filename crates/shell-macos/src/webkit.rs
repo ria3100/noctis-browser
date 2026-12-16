@@ -6,15 +6,16 @@
 
 use crate::cocoa::{NavigationActionExt, WebViewExt};
 use objc2::runtime::Sel;
-use std::cell::OnceCell;
+use std::cell::RefCell;
+use std::collections::HashMap;
 
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2::{MainThreadMarker, Message, msg_send, sel};
+use objc2::{AllocAnyThread, MainThreadMarker, Message, msg_send, sel};
 use objc2_app_kit::NSEventModifierFlags;
 use objc2_foundation::{
     NSBundle, NSEdgeInsets, NSError, NSNumber, NSObjectNSKeyValueCoding, NSString, NSURL,
-    NSURLErrorCancelled, NSURLRequest, NSURLResponse,
+    NSURLErrorCancelled, NSURLRequest, NSURLResponse, NSUUID,
 };
 use objc2_web_kit::{
     WKNavigation, WKNavigationAction, WKNavigationType, WKPermissionDecision, WKWebView,
@@ -23,37 +24,76 @@ use objc2_web_kit::{
 use url::Url;
 
 use crate::security;
-use crate::window::{Activation, WindowKind};
+use crate::window::Activation;
 
 thread_local! {
-    /// 全ウィンドウで共有する Web ビューの設定（Cookie などの保存先を含む）
-    pub(crate) static CONFIGURATION: OnceCell<Retained<WKWebViewConfiguration>> = const { OnceCell::new() };
+    /// ワークスペースごとの Web ビューの設定（Cookie などの保存先を含む。全ウィンドウで共有する）
+    static CONFIGURATIONS: RefCell<HashMap<String, Retained<WKWebViewConfiguration>>> =
+        RefCell::new(HashMap::new());
 }
 
-/// 全ウィンドウで共有する Web ビューの設定
-pub(crate) fn shared_configuration(mtm: MainThreadMarker) -> Retained<WKWebViewConfiguration> {
-    CONFIGURATION.with(|c| {
-        c.get_or_init(|| make_configuration(mtm, WindowKind::Normal))
+/// ワークスペースの Web ビューの設定（全ウィンドウで共有する）
+pub(crate) fn workspace_configuration(
+    mtm: MainThreadMarker,
+    workspace: &str,
+) -> Retained<WKWebViewConfiguration> {
+    CONFIGURATIONS.with(|configurations| {
+        configurations
+            .borrow_mut()
+            .entry(workspace.to_owned())
+            .or_insert_with(|| make_configuration(mtm, &workspace_data_store(mtm, workspace)))
             .clone()
     })
 }
 
-/// Web ビューの設定。プライベートウィンドウなら Cookie などを保存しない
-pub(crate) fn make_configuration(
+/// ワークスペースの設定を捨てる（ワークスペースを消すとき。データストアを消す前に呼ぶ）
+pub(crate) fn forget_workspace_configuration(workspace: &str) {
+    CONFIGURATIONS.with(|configurations| configurations.borrow_mut().remove(workspace));
+}
+
+/// ワークスペースのサイトのデータの保存先（データストアの ID）。Personal は既定のデータストアなので None
+pub(crate) fn workspace_store_id(workspace: &str) -> Option<Retained<NSUUID>> {
+    if workspace == crate::workspace::PERSONAL_ID {
+        return None;
+    }
+    NSUUID::initWithUUIDString(NSUUID::alloc(), &NSString::from_str(workspace))
+}
+
+/// ワークスペースのデータストア。Personal は既定のデータストア（ワークスペースを入れる前のデータ）。
+/// 一時プロファイルでは保存しないデータストアにする
+pub(crate) fn workspace_data_store(
     mtm: MainThreadMarker,
-    kind: WindowKind,
+    workspace: &str,
+) -> Retained<WKWebsiteDataStore> {
+    // SAFETY: メインスレッドでデータストアを作る・引くだけ
+    unsafe {
+        if crate::profile::is_temporary() {
+            return WKWebsiteDataStore::nonPersistentDataStore(mtm);
+        }
+        match workspace_store_id(workspace) {
+            Some(id) => WKWebsiteDataStore::dataStoreForIdentifier(&id, mtm),
+            None => WKWebsiteDataStore::defaultDataStore(mtm),
+        }
+    }
+}
+
+/// プライベートウィンドウの Web ビューの設定（Cookie などを保存しない）
+pub(crate) fn private_configuration(mtm: MainThreadMarker) -> Retained<WKWebViewConfiguration> {
+    // SAFETY: 保存しないデータストアを作るだけ
+    let store = unsafe { WKWebsiteDataStore::nonPersistentDataStore(mtm) };
+    make_configuration(mtm, &store)
+}
+
+/// Web ビューの設定。サイトのデータは `store` に保存する
+fn make_configuration(
+    mtm: MainThreadMarker,
+    store: &WKWebsiteDataStore,
 ) -> Retained<WKWebViewConfiguration> {
     // SAFETY: メインスレッドで作ったばかりの設定に値を入れるだけ。非公開の設定項目は
     // setValue:forKey: で NSNumber（BOOL）を入れる（WKPreferences が持つキー）
     unsafe {
         let configuration = WKWebViewConfiguration::new(mtm);
-        // 一時プロファイルでも Cookie などを保存しない
-        let store = if kind == WindowKind::Private || crate::profile::is_temporary() {
-            WKWebsiteDataStore::nonPersistentDataStore(mtm)
-        } else {
-            WKWebsiteDataStore::defaultDataStore(mtm)
-        };
-        configuration.setWebsiteDataStore(&store);
+        configuration.setWebsiteDataStore(store);
         // Web インスペクタを開くのに必要（非公開の設定項目。show_inspector を参照）
         configuration.preferences().setValue_forKey(
             Some(&NSNumber::new_bool(true)),

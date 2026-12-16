@@ -252,9 +252,11 @@ impl WindowController {
         let items = if typed.trim().is_empty() {
             Vec::new()
         } else {
-            library::with_storage(|s| s.suggestions(&typed, suggestions::LIMIT))
-                .and_then(Result::ok)
-                .unwrap_or_default()
+            library::with_storage(&self.library_workspace(), |s| {
+                s.suggestions(&typed, suggestions::LIMIT)
+            })
+            .and_then(Result::ok)
+            .unwrap_or_default()
         };
         let popup = self
             .ivars()

@@ -375,6 +375,13 @@ impl WindowController {
         if let Some(new_tab) = self.ivars().sidebar_new_tab_title.get() {
             new_tab.setAlphaValue(text_alpha);
         }
+        // ワークスペースの見出しとタブの行を、ワークスペースの順に並べる
+        drop(rows);
+        drop(tabs);
+        self.arrange_tab_list(tab_list);
+        self.set_workspace_header_text_alpha(text_alpha);
+        let tabs = self.ivars().tabs.borrow();
+        let rows = self.ivars().tab_rows.borrow();
         for (tab, row) in tabs.iter().zip(rows.iter()) {
             let label = match &tab.pending {
                 Some(pending) if !pending.title.is_empty() => pending.title.clone(),

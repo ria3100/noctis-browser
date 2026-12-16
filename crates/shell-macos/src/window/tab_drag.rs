@@ -118,10 +118,13 @@ impl WindowController {
             return;
         };
 
-        // 写しをカーソルについて動かす（一覧の上端と下端の間に収める）
-        let count = self.ivars().tabs.borrow().len();
-        let (Some(first), Some(last)) = (row_frame(0), count.checked_sub(1).and_then(row_frame))
-        else {
+        // 動かせるのは同じワークスペースの中だけ（ワークスペースごとにデータの保存先が違うため）
+        let group = self.same_workspace_tabs(from);
+        // 写しをカーソルについて動かす（そのワークスペースのタブの上端と下端の間に収める）
+        let (Some(first), Some(last)) = (
+            group.first().copied().and_then(row_frame),
+            group.last().copied().and_then(row_frame),
+        ) else {
             return;
         };
         // clamp は下限が上限を超えると panic するので max / min で収める
@@ -132,7 +135,9 @@ impl WindowController {
 
         // 写しの中心にいちばん近い行の位置へ移す
         let center = y + first.size.height / 2.0;
-        let to = (0..count)
+        let to = group
+            .iter()
+            .copied()
             .min_by(|a, b| {
                 let distance = |i: usize| {
                     row_frame(i).map_or(f64::INFINITY, |frame| {
@@ -152,10 +157,9 @@ impl WindowController {
             tabs.insert(to, tab);
             let mut rows = self.ivars().tab_rows.borrow_mut();
             let row = rows.remove(from);
-            tab_list.removeArrangedSubview(&row.background);
-            tab_list.insertArrangedSubview_atIndex(&row.background, to.cast_signed());
             rows.insert(to, row);
         }
+        self.arrange_tab_list(tab_list);
         let tab_list_for_animation = tab_list.retain();
         let changes = RcBlock::new(move |context: NonNull<NSAnimationContext>| {
             // SAFETY: AppKit がアニメーション中だけ有効なコンテキストを渡す。
@@ -165,6 +169,17 @@ impl WindowController {
             tab_list_for_animation.layoutSubtreeIfNeeded();
         });
         NSAnimationContext::runAnimationGroup(&changes);
+    }
+
+    /// `index` のタブと同じワークスペースのタブの位置（tabs の中の位置。並びの順）
+    fn same_workspace_tabs(&self, index: usize) -> Vec<usize> {
+        let tabs = self.ivars().tabs.borrow();
+        let workspace = tabs.get(index).map(|t| t.workspace.clone());
+        tabs.iter()
+            .enumerate()
+            .filter(|(_, t)| Some(&t.workspace) == workspace.as_ref())
+            .map(|(i, _)| i)
+            .collect()
     }
 
     /// ドラッグを終えた。写しを行の位置へ戻してから消す。

@@ -29,7 +29,7 @@ impl WindowController {
             button.setHidden(true);
             return;
         };
-        let bookmarked = library::is_bookmarked(&url);
+        let bookmarked = library::is_bookmarked(&self.library_workspace(), &url);
         let (symbol, label) = if bookmarked {
             ("star.fill", "ブックマークから削除")
         } else {
@@ -55,14 +55,14 @@ impl WindowController {
         if let Some(toggle) = menu.itemAtIndex(0) {
             let bookmarked = self
                 .current_page()
-                .is_some_and(|(url, _)| library::is_bookmarked(&url));
+                .is_some_and(|(url, _)| library::is_bookmarked(&self.library_workspace(), &url));
             toggle.setTitle(&NSString::from_str(if bookmarked {
                 "このページをブックマークから削除"
             } else {
                 "このページをブックマークに追加"
             }));
         }
-        let bookmarks = library::bookmarks();
+        let bookmarks = library::bookmarks(&self.library_workspace());
         if bookmarks.is_empty() {
             let empty = NSMenuItem::new(mtm);
             empty.setTitle(&NSString::from_str("ブックマークはありません"));

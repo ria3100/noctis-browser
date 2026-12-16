@@ -25,6 +25,8 @@ const VERSION: i64 = 1;
 pub struct SavedTab {
     pub url: String,
     pub title: String,
+    /// タブのワークスペースの ID（ワークスペースを入れる前に保存したタブは None）
+    pub workspace: Option<String>,
     /// 戻る / 進むの履歴（WKWebView の interactionState）
     pub state: Option<Retained<NSData>>,
 }
@@ -33,6 +35,8 @@ pub struct SavedWindow {
     pub tabs: Vec<SavedTab>,
     /// 表示中のタブの位置
     pub active: usize,
+    /// サイドバーでたたんでいるワークスペースの ID
+    pub collapsed: Vec<String>,
 }
 
 /// 保存先（保存しないときは None）
@@ -81,12 +85,24 @@ pub fn save(windows: &[SavedWindow]) {
                     if let Some(state) = &tab.state {
                         entries.push(("state", object(state.clone())));
                     }
+                    if let Some(workspace) = &tab.workspace {
+                        entries.push(("workspace", object(NSString::from_str(workspace))));
+                    }
                     dictionary(entries)
                 })
+                .collect();
+            let collapsed: Vec<Retained<NSString>> = window
+                .collapsed
+                .iter()
+                .map(|id| NSString::from_str(id))
                 .collect();
             dictionary(vec![
                 ("tabs", object(NSArray::from_retained_slice(&tabs))),
                 ("active", object(NSNumber::new_usize(window.active))),
+                (
+                    "collapsed",
+                    object(NSArray::from_retained_slice(&collapsed)),
+                ),
             ])
         })
         .collect();
@@ -151,15 +167,31 @@ pub fn load() -> Vec<SavedWindow> {
                         .and_then(|t| t.downcast::<NSString>().ok())
                         .map_or_default(|t| t.to_string());
                     let state = get(&tab, "state").and_then(|s| s.downcast::<NSData>().ok());
-                    Some(SavedTab { url, title, state })
+                    let workspace = get(&tab, "workspace")
+                        .and_then(|w| w.downcast::<NSString>().ok())
+                        .map(|w| w.to_string());
+                    Some(SavedTab {
+                        url,
+                        title,
+                        workspace,
+                        state,
+                    })
                 })
                 .collect();
             let active = get(&window, "active")
                 .and_then(|a| a.downcast::<NSNumber>().ok())
                 .map_or(0, |a| usize::try_from(a.integerValue()).unwrap_or(0));
+            let collapsed = get(&window, "collapsed")
+                .and_then(|c| c.downcast::<NSArray>().ok())
+                .map_or_default(|c| {
+                    c.iter()
+                        .filter_map(|id| id.downcast::<NSString>().ok().map(|id| id.to_string()))
+                        .collect()
+                });
             (!tabs.is_empty()).then(|| SavedWindow {
                 active: active.min(tabs.len() - 1),
                 tabs,
+                collapsed,
             })
         })
         .collect()
