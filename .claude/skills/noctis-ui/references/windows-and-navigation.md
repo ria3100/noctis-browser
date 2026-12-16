@@ -87,7 +87,8 @@
   「表示 > AI チャット」（⌃⌘A、`toggleChat:`）で開閉し、プライベートウィンドウでは使えない。
 - 幅は左端（`ChatDivider`）のドラッグで `CHAT_MIN_WIDTH`〜`CHAT_MAX_WIDTH`（280〜640pt、既定 360pt）。
   NSUserDefaults の `ChatWidth` に保存する。開閉は 0.25 秒で右から出入りする。
-  ターミナルとページ内検索バーは、カラムの幅を除いた範囲に置く（`layout.rs` の `chat_width`）。
+  下部ターミナルはカラムの下まで全幅に広げ、カラムはターミナルの上に置く。ページ内検索バーはカラムの幅を除いた範囲に置く
+  （`layout.rs` の `chat_width`）。
 - 構成は上から、見出し（`HEADER_HEIGHT` 36pt。セッションの `NSPopUpButton`、新しいチャット、「…」）、
   区切り、会話の表示、入力欄（`INPUT_HEIGHT` 72pt）。背景はサイドバーと同じ `ui::chrome_backdrop`。
 - セッションの選択は、全ワークスペースのセッションをワークスペースの見出しごとに並べる。

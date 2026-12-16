@@ -202,8 +202,9 @@ impl WindowController {
         self.layout_content();
     }
 
-    /// layout_content から: カラムと左端のつかむ部分を置く（`right` はウィンドウの右端、`height` はツールバーの下の高さ）
-    pub(crate) fn layout_chat(&self, right: f64, height: f64) {
+    /// layout_content から: カラムと左端のつかむ部分を置く（`right` はウィンドウの右端、
+    /// `bottom` は下部ターミナルの上端、`height` はそこからツールバーの下までの高さ）
+    pub(crate) fn layout_chat(&self, right: f64, bottom: f64, height: f64) {
         let ivars = self.ivars();
         let width = ivars.chat_width.get();
         let visible = ivars.chat_visible.get();
@@ -211,14 +212,14 @@ impl WindowController {
             // 閉じるときは右へずらしてウィンドウの外に出す
             let x = if visible { right - width } else { right };
             panel.view().setFrame(objc2_foundation::NSRect::new(
-                objc2_foundation::NSPoint::new(x, 0.0),
+                objc2_foundation::NSPoint::new(x, bottom),
                 objc2_foundation::NSSize::new(width, height),
             ));
         }
         if let Some(divider) = ivars.chat_divider.get() {
             divider.setHidden(!visible);
             divider.setFrame(objc2_foundation::NSRect::new(
-                objc2_foundation::NSPoint::new(right - width - CHAT_DIVIDER_WIDTH / 2.0, 0.0),
+                objc2_foundation::NSPoint::new(right - width - CHAT_DIVIDER_WIDTH / 2.0, bottom),
                 objc2_foundation::NSSize::new(CHAT_DIVIDER_WIDTH, height),
             ));
             if let Some(window) = ivars.window.get() {

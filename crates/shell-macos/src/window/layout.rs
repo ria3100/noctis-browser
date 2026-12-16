@@ -67,9 +67,8 @@ impl WindowController {
             ivars.sidebar_width.get()
         };
         let sidebar_width = if hidden { 0.0 } else { full_width };
-        // 右側のチャットのカラム（閉じていれば 0）
+        // 右側のチャットのカラム（閉じていれば 0）。下部ターミナルの上に置く
         let chat_width = self.chat_column_width();
-        self.layout_chat(bounds.size.width, bounds.size.height - top);
         if let Some(sidebar) = ivars.sidebar.get() {
             // 隠すときは左へずらしてウィンドウの外に出す（アニメーションで滑らせるため）
             sidebar.setFrame(NSRect::new(
@@ -97,13 +96,16 @@ impl WindowController {
         } else {
             0.0
         };
+        self.layout_chat(
+            bounds.size.width,
+            terminal_height,
+            bounds.size.height - top - terminal_height,
+        );
         if let Some(panel) = ivars.terminal_panel.get() {
+            // ターミナルはチャットのカラムの下まで広げる
             panel.setFrame(NSRect::new(
                 NSPoint::new(sidebar_width, 0.0),
-                NSSize::new(
-                    bounds.size.width - sidebar_width - chat_width,
-                    terminal_height,
-                ),
+                NSSize::new(bounds.size.width - sidebar_width, terminal_height),
             ));
         }
         if let Some(view) = ivars.terminal_view.get() {
@@ -111,7 +113,7 @@ impl WindowController {
             view.setFrame(NSRect::new(
                 NSPoint::new(0.0, terminal_height - full_terminal_height),
                 NSSize::new(
-                    bounds.size.width - sidebar_width - chat_width,
+                    bounds.size.width - sidebar_width,
                     full_terminal_height - 1.0,
                 ),
             ));
