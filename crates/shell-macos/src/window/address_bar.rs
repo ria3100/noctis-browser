@@ -7,12 +7,14 @@
 use crate::cocoa::select_all_text;
 use objc2::rc::Retained;
 use objc2::runtime::{ProtocolObject, Sel};
-use objc2::{DefinedClass, MainThreadOnly, sel};
-use objc2_app_kit::{
-    NSColor, NSControl, NSFocusRingType, NSFont, NSGlassEffectView, NSLineBreakMode, NSTextField,
-    NSTextView, NSView,
+use objc2::{
+    ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
 };
-use objc2_foundation::NSString;
+use objc2_app_kit::{
+    NSColor, NSControl, NSFocusRingType, NSFont, NSGlassEffectView, NSLineBreakMode, NSResponder,
+    NSTextField, NSTextView, NSView,
+};
+use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSString};
 use url::Url;
 
 use crate::ui::{is_same_object, secondary_symbol_button, symbol_image};
@@ -20,17 +22,50 @@ use crate::webkit::load;
 use crate::window::WindowController;
 use crate::{library, security, suggestions};
 
+define_class!(
+    /// アドレスバーの中身を並べるビュー。文字欄の上下の空いたところを押しても、
+    /// 文字欄を押したことにする（カプセル全体を押せる範囲にする）。
+    #[unsafe(super(NSView, NSResponder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "NoctisAddressBarContent"]
+    struct AddressBarContent;
+
+    impl AddressBarContent {
+        #[unsafe(method_id(hitTest:))]
+        fn hit_test(&self, point: NSPoint) -> Option<Retained<NSView>> {
+            // SAFETY: NSView の同名のメソッドを呼ぶだけ
+            let hit: Option<Retained<NSView>> = unsafe { msg_send![super(self), hitTest: point] };
+            match hit {
+                Some(view) if is_same_object(&*view, self) => self
+                    .subviews()
+                    .to_vec()
+                    .into_iter()
+                    .find(|subview| subview.isKindOfClass(NSTextField::class())),
+                other => other,
+            }
+        }
+    }
+);
+
+impl AddressBarContent {
+    fn new(mtm: MainThreadMarker) -> Retained<Self> {
+        // SAFETY: NSView の init を呼ぶだけ
+        unsafe { msg_send![Self::alloc(mtm), init] }
+    }
+}
+
 pub(crate) const ADDRESS_BAR_MIN_WIDTH: f64 = 240.0;
 
 pub(crate) const ADDRESS_BAR_MAX_WIDTH: f64 = 640.0;
 
-pub(crate) const ADDRESS_BAR_HEIGHT: f64 = 28.0;
+/// 高さ。ツールバーが項目に許す高さ（約 23pt）より高いので、toolbar.rs で入れ物に入れてはみ出させる
+pub(crate) const ADDRESS_BAR_HEIGHT: f64 = 32.0;
 
 /// 角の丸み（高さの半分のカプセル形。macOS 26 のツールバーのボタンとそろえる）
 const ADDRESS_BAR_CORNER_RADIUS: f64 = ADDRESS_BAR_HEIGHT / 2.0;
 
-/// アドレスバーの文字の大きさ（Zen と同じくらいの大きさ。標準の 13pt では小さく見える）
-const ADDRESS_BAR_FONT_SIZE: f64 = 16.0;
+/// アドレスバーの文字の大きさ（Safari のアドレスバーと同じ）
+const ADDRESS_BAR_FONT_SIZE: f64 = 13.0;
 
 /// アドレスバー背景の濃さ（文字色に対する不透明度）
 pub(crate) const ADDRESS_BAR_FILL_ALPHA: f64 = 0.1;
@@ -87,7 +122,7 @@ impl WindowController {
             )));
         }
         address_box.setTranslatesAutoresizingMaskIntoConstraints(false);
-        let content = NSView::new(mtm);
+        let content = AddressBarContent::new(mtm);
         address_box.setContentView(Some(&content));
         content.addSubview(&address_bar);
         // 左端の鍵（接続の安全性。押すと説明と証明書を出す）
@@ -142,11 +177,10 @@ impl WindowController {
             .centerYAnchor()
             .constraintEqualToAnchor(&content.centerYAnchor())
             .setActive(true);
-        let height = address_box
+        address_box
             .heightAnchor()
-            .constraintEqualToConstant(ADDRESS_BAR_HEIGHT);
-        height.setPriority(750.0);
-        height.setActive(true);
+            .constraintEqualToConstant(ADDRESS_BAR_HEIGHT)
+            .setActive(true);
         let width = address_box.widthAnchor();
         width
             .constraintGreaterThanOrEqualToConstant(ADDRESS_BAR_MIN_WIDTH)

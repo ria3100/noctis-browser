@@ -7,7 +7,7 @@
 use crate::cocoa::keep_when_closed;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
-use objc2::{MainThreadMarker, MainThreadOnly, Message, define_class};
+use objc2::{MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};
 use objc2_app_kit::{
     NSAutoresizingMaskOptions, NSBackingStoreType, NSBox, NSBoxType, NSButton, NSColor, NSImage,
     NSResponder, NSTitlePosition, NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial,
@@ -69,7 +69,40 @@ pub(crate) fn secondary_symbol_button(
     button
 }
 
-/// アニメーションの時間。「視差効果を減らす」が入っていたら 0（アニメーションせずにすぐ切り替える）
+define_class!(
+    /// 中身が枠の外にはみ出していても、はみ出した部分のクリックを中身に届けるビュー
+    /// （ツールバーが項目の高さを抑えるので、アドレスバーを上下にはみ出させて置くのに使う）。
+    #[unsafe(super(NSView, NSResponder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "NoctisOverflowView"]
+    pub(crate) struct OverflowView;
+
+    impl OverflowView {
+        #[unsafe(method_id(hitTest:))]
+        fn hit_test(&self, point: NSPoint) -> Option<Retained<NSView>> {
+            // point は親の座標。中身は自分の座標で調べる
+            // SAFETY: 親のビューを読むだけ（保持して座標の変換に使い、すぐ手放す）
+            let superview = unsafe { self.superview() };
+            let local = self.convertPoint_fromView(point, superview.as_deref());
+            let in_subview = self
+                .subviews()
+                .to_vec()
+                .into_iter()
+                .rev()
+                .find_map(|subview| subview.hitTest(local));
+            // SAFETY: NSView の同名のメソッドを呼ぶだけ
+            in_subview.or_else(|| unsafe { msg_send![super(self), hitTest: point] })
+        }
+    }
+);
+
+impl OverflowView {
+    pub(crate) fn new(mtm: MainThreadMarker) -> Retained<Self> {
+        // SAFETY: NSView の init を呼ぶだけ
+        unsafe { msg_send![Self::alloc(mtm), init] }
+    }
+}
+
 /// ツールバーとサイドバーの背面のぼかしに重ねる、ウィンドウの背景色の濃さ（アクティブのとき）。
 /// Zen と同じ色の背景の上で測り、透け具合が近くなる値にした
 const CHROME_BACKDROP_TINT_ALPHA: f64 = 0.25;
@@ -123,6 +156,7 @@ pub(crate) fn chrome_backdrop(mtm: MainThreadMarker) -> Retained<NSVisualEffectV
     backdrop
 }
 
+/// アニメーションの時間。「視差効果を減らす」が入っていたら 0（アニメーションせずにすぐ切り替える）
 pub(crate) fn animation_duration(duration: f64) -> f64 {
     if NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion() {
         0.0
