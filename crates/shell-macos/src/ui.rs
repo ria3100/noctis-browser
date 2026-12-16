@@ -115,7 +115,7 @@ const CHROME_BACKDROP_TINT_ALPHA: f64 = 0.25;
 /// 濃く重ねて Zen と同じくらいの明るさにする
 const CHROME_BACKDROP_INACTIVE_TINT_ALPHA: f64 = 0.85;
 
-/// 文字を読み書きする場所（AI チャット、下部ターミナル）の背面に重ねる濃さ（アクティブのとき）。
+/// 文字を読み書きする場所（エージェントのカラム、下部ターミナル）の背面に重ねる濃さ（アクティブのとき）。
 /// ツールバーやサイドバーより濃くして、透ける割合を 25% にする
 const WORK_AREA_BACKDROP_TINT_ALPHA: f64 = 0.75;
 

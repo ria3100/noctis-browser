@@ -89,7 +89,7 @@ impl WindowController {
         unsafe { spinner.startAnimation(None) };
         let chat = button(
             mtm,
-            "チャットで続ける",
+            "エージェントで続ける",
             self,
             sel!(continueInlineExplanation:),
         );
@@ -152,7 +152,7 @@ impl WindowController {
         if let Err(reason) = assistant::availability() {
             spinner.setHidden(true);
             label.setStringValue(&NSString::from_str(&format!(
-                "{}\n「チャットで続ける」で、右のチャットに解説を頼めます。",
+                "{}\n「エージェントで続ける」で、右のエージェントに解説を頼めます。",
                 reason.message()
             )));
             return;

@@ -386,7 +386,7 @@ impl Palette {
             entries.push(Entry {
                 symbol: "sparkles",
                 title: format!("このページについて AI に質問: {query}"),
-                detail: "AI チャット".to_owned(),
+                detail: "エージェント".to_owned(),
                 action: Action::Ask(query.to_owned()),
             });
         }

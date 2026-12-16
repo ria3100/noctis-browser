@@ -81,7 +81,7 @@ fn create_runtime() -> Option<Runtime> {
         let config = gt::ghostty_config_new();
         gt::ghostty_config_load_default_files(config);
         gt::ghostty_config_load_recursive_files(config);
-        // noctis の中では背景を透明にして、後ろに敷いたぼかし（AI チャットと同じ背景）を見せる
+        // noctis の中では背景を透明にして、後ろに敷いたぼかし（エージェントのカラムと同じ背景）を見せる
         if let Some(path) = write_overrides() {
             gt::ghostty_config_load_file(config, path.as_ptr());
             // 読み込んだら要らない

@@ -1393,7 +1393,7 @@ define_class!(
             self.animate_sidebar();
         }
 
-        /// 「表示」>「AI チャット」。右側のカラムを開閉する
+        /// 「表示」>「エージェント」。右側のカラムを開閉する
         #[unsafe(method(toggleChat:))]
         fn toggle_chat_action(&self, _sender: Option<&AnyObject>) {
             self.toggle_chat();

@@ -191,10 +191,10 @@ impl WindowController {
         Some(Retained::into_super(item))
     }
 
-    /// チャットのボタン（押すと右のチャットのカラムを開く / 閉じる）
+    /// エージェントのボタン（押すと右のエージェントのカラムを開く / 閉じる）
     fn make_chat_item(&self, identifier: &NSString) -> Retained<NSToolbarItem> {
         let mtm = self.mtm();
-        let label = "AI チャット";
+        let label = "エージェント";
         let image = toolbar_symbol(CHAT_SYMBOL, label);
         let button = ToolbarButton::new(
             mtm,
@@ -217,9 +217,9 @@ impl WindowController {
             return;
         };
         let (tint, tip) = if self.chat_visible() {
-            (Some(NSColor::controlAccentColor()), "AI チャットを閉じる")
+            (Some(NSColor::controlAccentColor()), "エージェントを閉じる")
         } else {
-            (None, "AI チャットを開く")
+            (None, "エージェントを開く")
         };
         button.setContentTintColor(tint.as_deref());
         button.setToolTip(Some(&NSString::from_str(tip)));

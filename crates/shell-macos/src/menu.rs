@@ -220,7 +220,7 @@ fn view_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
                 "",
             ),
             with_modifiers(
-                item(mtm, "AI チャット", Some(sel!(toggleChat:)), "a"),
+                item(mtm, "エージェント", Some(sel!(toggleChat:)), "a"),
                 NSEventModifierFlags::Command | NSEventModifierFlags::Control,
             ),
             item(

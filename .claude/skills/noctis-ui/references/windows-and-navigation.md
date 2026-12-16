@@ -27,7 +27,7 @@
 
 **noctis の作り**（`window/toolbar.rs`）
 - 項目: `ITEM_NAVIGATION`（左。サイドバー・戻る・進む・再読み込みのボタンを `NSStackView` に並べた 1 項目）、
-  `ITEM_ADDRESS`（中央、`setCenteredItemIdentifiers`）、`ITEM_CHAT`（AI チャットの開閉。開いているときはアクセントカラー。プライベートウィンドウには置かない）、`ITEM_MORE`（右端。押すとボタンの下にメニューを出す）。
+  `ITEM_ADDRESS`（中央、`setCenteredItemIdentifiers`）、`ITEM_CHAT`（エージェントの開閉。開いているときはアクセントカラー。プライベートウィンドウには置かない）、`ITEM_MORE`（右端。押すとボタンの下にメニューを出す）。
 - アドレスバー（`window/address_bar.rs`）の右端には、翻訳・広告ブロックの盾・星（ブックマーク）を `NSStackView` で並べる
   （`secondary_symbol_button`。使えないページでは隠し、スタックが詰める）。翻訳は訳している間と訳した後に
   アクセントカラーで塗る。盾は表示中のページのドメインで切り替え、止めているときは `shield.slash`。
@@ -98,14 +98,14 @@
 - `window/layout.rs`。高さは `TERMINAL_DEFAULT_HEIGHT`（280pt）、最小 `TERMINAL_MIN_HEIGHT`（80pt）、
   ページは最低 `TERMINAL_MIN_PAGE_HEIGHT`（120pt）残す。境目は `DIVIDER_HIT_HEIGHT`（5pt）でつかめる。
 - 開閉は `TERMINAL_ANIMATION_DURATION`（0.25 秒）。高さは設定に保存する。
-- 背面は AI チャットと同じぼかしで、アクティブのとき透ける割合 10%（`terminal.rs` の `BACKDROP_TINT_ALPHA`）。
+- 背面はエージェントのカラムと同じぼかしで、アクティブのとき透ける割合 10%（`terminal.rs` の `BACKDROP_TINT_ALPHA`）。
   ターミナルの配色は Ghostty の設定のもので暗い背景が前提なので、背面はテーマによらずダークの見た目にする。
   noctis の中だけ Ghostty の `background-opacity` を 0 に上書きして、この背面を見せる（ユーザーの設定ファイルは変えない）。
 
-## 5. AI チャットのカラム（右側）
+## 5. エージェントのカラム（右側）
 
 - `window/chat_column.rs`（カラムの開閉・幅・境目）と `chat/mod.rs`（中身の `ChatPanel`）。
-  「表示 > AI チャット」（⌃⌘A、`toggleChat:`）で開閉し、プライベートウィンドウでは使えない。
+  「表示 > エージェント」（⌃⌘A、`toggleChat:`）で開閉し、プライベートウィンドウでは使えない。
 - 幅は左端（`ChatDivider`）のドラッグで `CHAT_MIN_WIDTH`〜`CHAT_MAX_WIDTH`（280〜640pt、既定 360pt）。
   NSUserDefaults の `ChatWidth` に保存する。開閉は 0.25 秒で右から出入りする。
   下部ターミナルはカラムの下まで全幅に広げ、カラムはターミナルの上に置く。ページ内検索バーはカラムの幅を除いた範囲に置く

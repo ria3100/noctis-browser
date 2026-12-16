@@ -78,7 +78,7 @@ impl ChatDivider {
         divider.setAccessibilityElement(true);
         // SAFETY: AppKit が定義する定数を読むだけ
         divider.setAccessibilityRole(Some(unsafe { NSAccessibilitySplitterRole }));
-        divider.setAccessibilityLabel(Some(&NSString::from_str("チャットの幅")));
+        divider.setAccessibilityLabel(Some(&NSString::from_str("エージェントの幅")));
         Retained::into_super(divider)
     }
 }
@@ -108,7 +108,7 @@ impl WindowController {
         }
     }
 
-    /// 「表示」>「AI チャット」。開いていれば閉じる
+    /// 「表示」>「エージェント」。開いていれば閉じる
     pub(crate) fn toggle_chat(&self) {
         if self.ivars().chat_visible.get() {
             self.hide_chat();

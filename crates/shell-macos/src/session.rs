@@ -43,7 +43,7 @@ pub struct SavedWindow {
     pub collapsed: Vec<String>,
     /// ウィンドウの位置と大きさ（NSWindow の stringWithSavedFrame の形）
     pub frame: Option<String>,
-    /// AI チャットのカラムと下部ターミナルを開いていたか
+    /// エージェントのカラムと下部ターミナルを開いていたか
     pub chat: bool,
     pub terminal: bool,
     /// サイドバーを隠していたか（保存していなければ None。そのときは NSUserDefaults の値を使う）
