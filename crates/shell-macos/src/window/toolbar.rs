@@ -11,15 +11,16 @@ use objc2::runtime::{ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadOnly, sel};
 use objc2_app_kit::{
     NSBox, NSBoxType, NSEventModifierFlags, NSFontWeightRegular, NSImage,
-    NSImageSymbolConfiguration, NSMenu, NSMenuItem, NSStackView, NSTextAlignment, NSTextField,
-    NSToolbar, NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem,
-    NSToolbarItemVisibilityPriorityHigh, NSUserInterfaceLayoutOrientation, NSView, NSWindow,
+    NSImageSymbolConfiguration, NSLayoutAttribute, NSMenu, NSMenuItem, NSStackView,
+    NSTextAlignment, NSTextField, NSToolbar, NSToolbarDisplayMode,
+    NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem, NSToolbarItemVisibilityPriorityHigh,
+    NSUserInterfaceLayoutOrientation, NSView, NSWindow,
 };
 use objc2_foundation::{NSArray, NSCopying, NSPoint, NSRect, NSSet, NSSize, NSString};
 
 use crate::ui::symbol_image;
 use crate::window::WindowController;
-use crate::window::toolbar_button::{ButtonToolbarItem, ToolbarButton};
+use crate::window::toolbar_button::{ButtonToolbarItem, TOOLBAR_BUTTON_HEIGHT, ToolbarButton};
 
 /// 左のボタンどうしの間隔（Zen と同じく、ボタンの中心が 31pt おきになる）
 const TOOLBAR_BUTTON_SPACING: f64 = 2.0;
@@ -121,6 +122,12 @@ impl WindowController {
         let stack = NSStackView::new(mtm);
         stack.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
         stack.setSpacing(TOOLBAR_BUTTON_SPACING);
+        stack.setAlignment(NSLayoutAttribute::CenterY);
+        // 高さをボタンにそろえる（そろえないと、ツールバーが縦に伸ばしてボタンが上に寄る）
+        stack
+            .heightAnchor()
+            .constraintEqualToConstant(TOOLBAR_BUTTON_HEIGHT)
+            .setActive(true);
         let mut labels = Vec::new();
         for (id, symbol, label, action) in [
             (

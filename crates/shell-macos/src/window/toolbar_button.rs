@@ -26,6 +26,10 @@ use crate::window::toolbar::toolbar_symbol;
 /// ボタンの大きさ（正方形の一辺、pt）。Zen のツールバーのボタンと同じ
 pub(crate) const TOOLBAR_BUTTON_SIZE: f64 = 29.0;
 
+/// ボタンの高さ。背景（TOOLBAR_BUTTON_SIZE の正方形）をアイコンの中心に合わせても
+/// はみ出さないよう、上下に少し余裕を持たせる（AppKit はアイコンを中央から少しずらして描く）
+pub(crate) const TOOLBAR_BUTTON_HEIGHT: f64 = 33.0;
+
 /// カーソルを乗せたときの背景の角の丸み
 const TOOLBAR_BUTTON_CORNER_RADIUS: f64 = 6.0;
 
@@ -89,7 +93,7 @@ define_class!(
                 };
                 NSColor::labelColor().colorWithAlphaComponent(alpha).setFill();
                 NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(
-                    self.bounds(),
+                    self.hover_rect(),
                     TOOLBAR_BUTTON_CORNER_RADIUS,
                     TOOLBAR_BUTTON_CORNER_RADIUS,
                 )
@@ -114,7 +118,7 @@ impl ToolbarButton {
         let this = Self::alloc(mtm).set_ivars(Cell::new(false));
         let frame = NSRect::new(
             NSPoint::new(0.0, 0.0),
-            NSSize::new(TOOLBAR_BUTTON_SIZE, TOOLBAR_BUTTON_SIZE),
+            NSSize::new(TOOLBAR_BUTTON_SIZE, TOOLBAR_BUTTON_HEIGHT),
         );
         // SAFETY: NSButton の指定イニシャライザ（NSView から継ぐ）を呼ぶ
         let this: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
@@ -130,9 +134,27 @@ impl ToolbarButton {
             .constraintEqualToConstant(TOOLBAR_BUTTON_SIZE)
             .setActive(true);
         this.heightAnchor()
-            .constraintEqualToConstant(TOOLBAR_BUTTON_SIZE)
+            .constraintEqualToConstant(TOOLBAR_BUTTON_HEIGHT)
             .setActive(true);
         this
+    }
+
+    /// カーソルを乗せたときの背景の範囲（アイコンを中心にした正方形）
+    fn hover_rect(&self) -> NSRect {
+        let bounds = self.bounds();
+        let center_y = self
+            .cell()
+            .map_or(bounds.origin.y + bounds.size.height / 2.0, |cell| {
+                let image = cell.imageRectForBounds(bounds);
+                image.origin.y + image.size.height / 2.0
+            });
+        let size = TOOLBAR_BUTTON_SIZE;
+        let y = (center_y - size / 2.0)
+            .clamp(bounds.origin.y, bounds.origin.y + bounds.size.height - size);
+        NSRect::new(
+            NSPoint::new(bounds.origin.x, y),
+            NSSize::new(bounds.size.width, size),
+        )
     }
 
     /// カーソルが乗ったら、背景を出してアイコンを濃くする
