@@ -118,6 +118,20 @@ fn update(space: &str, change: impl FnOnce(&mut Vec<Folder>)) {
     save(space, list);
 }
 
+/// フォルダをたたんでいれば開く（ほかのウィンドウの一覧は、次に並べ直すときに合う）
+pub(crate) fn expand_folder(space: &str, folder: &str) {
+    let collapsed = folders(Some(space))
+        .iter()
+        .any(|f| f.id == folder && f.collapsed);
+    if collapsed {
+        update(space, |list| {
+            if let Some(f) = list.iter_mut().find(|f| f.id == folder) {
+                f.collapsed = false;
+            }
+        });
+    }
+}
+
 /// スペースを消したとき、そのスペースのフォルダも消す
 pub(crate) fn remove_space(space: &str) {
     NSUserDefaults::standardUserDefaults()
@@ -161,8 +175,8 @@ define_class!(
 
 /// サイドバーのフォルダの見出し
 pub(crate) struct FolderHeader {
-    space: String,
-    id: String,
+    pub(crate) space: String,
+    pub(crate) id: String,
     pub(crate) view: Retained<FolderHeaderView>,
     title: Retained<NSTextField>,
     chevron: Retained<NSImageView>,
@@ -303,11 +317,7 @@ impl WindowController {
             .iter()
             .any(|f| f.id == folder && f.collapsed);
         if collapsed {
-            update(&space, |list| {
-                if let Some(f) = list.iter_mut().find(|f| f.id == folder) {
-                    f.collapsed = false;
-                }
-            });
+            expand_folder(&space, &folder);
             refresh_all();
         }
     }

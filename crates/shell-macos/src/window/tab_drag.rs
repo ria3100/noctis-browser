@@ -2,20 +2,38 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! サイドバーのタブのドラッグによる並べ替え。
+//! サイドバーのタブのドラッグによる並べ替えと、フォルダへの出し入れ。
+//!
+//! ドラッグ中の行の写しの中心にいちばん近いものへ、タブを動かす。
+//! - タブの行: その行の位置へ移し、その行と同じフォルダに入れる（フォルダの外の行ならフォルダから出す）
+//! - フォルダの見出し: そのフォルダの先頭に入れる（たたんでいれば開く）
+//! - 一覧の末尾（最後の行の下）: フォルダから出して、スペースの最後に移す
+//!
+//! ピン留めしたタブは、ピン留めしたタブの中でだけ並べ替える（フォルダには入れない）。
 
 use std::ptr::NonNull;
 
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::{AllocAnyThread, DefinedClass, MainThreadOnly, Message};
-use objc2_app_kit::{NSAnimationContext, NSEvent, NSImage, NSImageView};
+use objc2_app_kit::{NSAnimationContext, NSEvent, NSImage, NSImageView, NSView};
 use objc2_foundation::NSPoint;
 
 use crate::app::save_all_sessions;
 use crate::ui::animation_duration;
-use crate::window::sidebar::TabRowView;
+use crate::window::sidebar::{TAB_ROW_HEIGHT, TabRowView};
 use crate::window::{TabId, WindowController};
+
+/// ドラッグ中のタブを動かす先
+#[derive(Clone, PartialEq, Debug)]
+enum DropTarget {
+    /// その位置（tabs の中の位置）のタブの行
+    Row(usize),
+    /// フォルダの見出し（フォルダの ID）
+    Folder(String),
+    /// 一覧の末尾
+    End,
+}
 
 /// サイドバーでドラッグ中のタブ。
 pub(crate) struct TabDrag {
@@ -68,8 +86,8 @@ impl WindowController {
         document.autoscroll(event);
         let point = document.convertPoint_fromView(event.locationInWindow(), None);
 
-        let mut drag = self.ivars().tab_drag.borrow_mut();
-        let Some(drag) = drag.as_mut() else {
+        let mut guard = self.ivars().tab_drag.borrow_mut();
+        let Some(drag) = guard.as_mut() else {
             return;
         };
         let Some(from) = self
@@ -118,68 +136,141 @@ impl WindowController {
             return;
         };
 
-        // 動かせるのは同じスペースの中だけ（スペースごとにデータの保存先が違うため）
-        let group = self.same_space_tabs(from);
-        // 写しをカーソルについて動かす（そのスペースのタブの上端と下端の間に収める）
-        let (Some(first), Some(last)) = (
-            group.first().copied().and_then(row_frame),
-            group.last().copied().and_then(row_frame),
+        // 写しをカーソルについて動かす（動かせる先のいちばん上と下の間に収める）
+        let targets = self.drop_targets(from, document);
+        let (Some(top), Some(bottom), Some(first)) = (
+            targets.iter().map(|(y, _)| *y).reduce(f64::min),
+            targets.iter().map(|(y, _)| *y).reduce(f64::max),
+            row_frame(from),
         ) else {
             return;
         };
+        let half = first.size.height / 2.0;
         // clamp は下限が上限を超えると panic するので max / min で収める
         let y = (point.y - drag.grab_offset)
-            .max(first.origin.y)
-            .min(last.origin.y);
+            .max(top - half)
+            .min(bottom - half);
         snapshot.setFrameOrigin(NSPoint::new(first.origin.x, y));
 
-        // 写しの中心にいちばん近い行の位置へ移す
-        let center = y + first.size.height / 2.0;
-        let to = group
-            .iter()
-            .copied()
-            .min_by(|a, b| {
-                let distance = |i: usize| {
-                    row_frame(i).map_or(f64::INFINITY, |frame| {
-                        (frame.origin.y + frame.size.height / 2.0 - center).abs()
-                    })
-                };
-                distance(*a).total_cmp(&distance(*b))
-            })
-            .unwrap_or(from);
-        if to == from {
-            return;
-        }
-        // タブと行を一緒に動かす（行は tabs と同じ順に並べる約束）
+        // 写しの中心にいちばん近い先へ動かす
+        let center = y + half;
+        let target = targets
+            .into_iter()
+            .min_by(|a, b| (a.0 - center).abs().total_cmp(&(b.0 - center).abs()))
+            .map(|(_, target)| target);
+        let id = drag.id;
+        // 一覧を並べ直す前に、ドラッグの状態の借用を返す
+        drop(guard);
+        if let Some(target) = target
+            && self.move_dragged_tab(id, from, &target)
         {
-            let mut tabs = self.ivars().tabs.borrow_mut();
-            let tab = tabs.remove(from);
-            tabs.insert(to, tab);
-            let mut rows = self.ivars().tab_rows.borrow_mut();
-            let row = rows.remove(from);
-            rows.insert(to, row);
+            self.refresh_tab_list();
+            let tab_list_for_animation = tab_list.retain();
+            let changes = RcBlock::new(move |context: NonNull<NSAnimationContext>| {
+                // SAFETY: AppKit がアニメーション中だけ有効なコンテキストを渡す。
+                let context = unsafe { context.as_ref() };
+                context.setDuration(animation_duration(TAB_MOVE_ANIMATION_DURATION));
+                context.setAllowsImplicitAnimation(true);
+                tab_list_for_animation.layoutSubtreeIfNeeded();
+            });
+            NSAnimationContext::runAnimationGroup(&changes);
         }
-        self.arrange_tab_list(tab_list);
-        let tab_list_for_animation = tab_list.retain();
-        let changes = RcBlock::new(move |context: NonNull<NSAnimationContext>| {
-            // SAFETY: AppKit がアニメーション中だけ有効なコンテキストを渡す。
-            let context = unsafe { context.as_ref() };
-            context.setDuration(animation_duration(TAB_MOVE_ANIMATION_DURATION));
-            context.setAllowsImplicitAnimation(true);
-            tab_list_for_animation.layoutSubtreeIfNeeded();
-        });
-        NSAnimationContext::runAnimationGroup(&changes);
     }
 
-    /// `index` のタブと同じスペースのタブの位置（tabs の中の位置。並びの順）
-    fn same_space_tabs(&self, index: usize) -> Vec<usize> {
+    /// ドラッグ中のタブ（`from` の位置）を動かせる先と、その中心の y（一覧の座標）。
+    /// 同じスペースの、見えているタブの行（ピン留めしているかが同じもの）と、フォルダの見出しと、一覧の末尾
+    fn drop_targets(&self, from: usize, document: &NSView) -> Vec<(f64, DropTarget)> {
+        let center = |view: &NSView| {
+            let frame = view.convertRect_toView(view.bounds(), Some(document));
+            frame.origin.y + frame.size.height / 2.0
+        };
         let tabs = self.ivars().tabs.borrow();
-        let space = tabs.get(index).map(|t| t.space.clone());
-        tabs.iter()
+        let rows = self.ivars().tab_rows.borrow();
+        let Some(dragged) = tabs.get(from) else {
+            return Vec::new();
+        };
+        let mut targets: Vec<(f64, DropTarget)> = tabs
+            .iter()
+            .zip(rows.iter())
             .enumerate()
-            .filter(|(_, t)| Some(&t.space) == space.as_ref())
-            .map(|(i, _)| i)
-            .collect()
+            .filter(|(_, (tab, row))| {
+                tab.space == dragged.space
+                    && tab.pinned == dragged.pinned
+                    && !row.background.isHidden()
+            })
+            .map(|(index, (_, row))| (center(&row.background), DropTarget::Row(index)))
+            .collect();
+        if dragged.pinned {
+            return targets;
+        }
+        let space = dragged.space.as_deref();
+        for header in self.ivars().folder_headers.borrow().iter() {
+            if Some(header.space.as_str()) == space && !header.view.isHidden() {
+                targets.push((center(&header.view), DropTarget::Folder(header.id.clone())));
+            }
+        }
+        // 末尾は、いちばん下のものの 1 行下
+        if let Some(last) = targets.iter().map(|(y, _)| *y).reduce(f64::max) {
+            targets.push((last + TAB_ROW_HEIGHT, DropTarget::End));
+        }
+        targets
+    }
+
+    /// ドラッグ中のタブ（`from` の位置）を `target` へ動かす。動かしたら true
+    fn move_dragged_tab(&self, id: TabId, from: usize, target: &DropTarget) -> bool {
+        let split = self.ivars().split.get();
+        let mut tabs = self.ivars().tabs.borrow_mut();
+        let Some(dragged) = tabs.get(from) else {
+            return false;
+        };
+        let pinned = dragged.pinned;
+        let space = dragged.space.clone();
+        // 行が並んでいるフォルダ（Split View の右のタブは、左のタブのところに並ぶ）
+        let shown_folder = |index: usize| {
+            let tab = tabs.get(index)?;
+            let lead = split
+                .filter(|(_, right)| *right == tab.id)
+                .and_then(|(left, _)| tabs.iter().find(|t| t.id == left))
+                .unwrap_or(tab);
+            lead.folder.clone().filter(|_| !lead.pinned)
+        };
+        let (to, folder) = match target {
+            DropTarget::Row(index) => (*index, shown_folder(*index)),
+            DropTarget::Folder(folder) => {
+                let first = tabs.iter().position(|t| {
+                    t.id != id && !t.pinned && t.folder.as_deref() == Some(folder.as_str())
+                });
+                (first.unwrap_or(from), Some(folder.clone()))
+            }
+            DropTarget::End => {
+                let last = tabs.iter().rposition(|t| t.space == space);
+                (last.unwrap_or(from), None)
+            }
+        };
+        // ピン留めしたタブはフォルダに入れない
+        let folder = if pinned {
+            tabs[from].folder.clone()
+        } else {
+            folder
+        };
+        if to == from && tabs[from].folder == folder {
+            return false;
+        }
+        let mut tab = tabs.remove(from);
+        let to = to.min(tabs.len());
+        tab.folder.clone_from(&folder);
+        tabs.insert(to, tab);
+        drop(tabs);
+        let mut rows = self.ivars().tab_rows.borrow_mut();
+        let row = rows.remove(from);
+        let to = to.min(rows.len());
+        rows.insert(to, row);
+        drop(rows);
+        // たたんだフォルダに入れたら開く
+        if let (Some(folder), Some(space)) = (&folder, &space) {
+            super::tab_groups::expand_folder(space, folder);
+        }
+        true
     }
 
     /// ドラッグを終えた。写しを行の位置へ戻してから消す。

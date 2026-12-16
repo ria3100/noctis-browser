@@ -77,6 +77,8 @@
 - ピン留めとフォルダ（`window/tab_groups.rs`）: ピン留めの行は閉じるボタンの代わりに `pin.fill`。
   フォルダの見出しは `FOLDER_HEADER_HEIGHT`（28pt。フォルダのアイコン・名前・矢印）で、中のタブは
   `FOLDER_INDENT`（14pt）字下げする（コンパクトでは字下げしない）。フォルダの一覧は NSUserDefaults の `TabFolders.<スペース>`。
+  ドラッグ（`window/tab_drag.rs`）では、写しの中心にいちばん近い先（`DropTarget`: タブの行・フォルダの見出し・一覧の末尾）へ動かし、
+  行ならその行と同じフォルダ、見出しならそのフォルダの先頭、末尾ならフォルダの外に入れる（ピン留めはピン留めの中だけで並べ替える）。
 - スリープ（`window/tab_sleep.rs`）: 読み込んでいないタブ（`pending`）の題名は `SLEEPING_TITLE_ALPHA` で薄くする。
 - タブの行の右クリック（`tab_context_menu`、`window/split.rs`）: Split View、ピン留め、フォルダ、スリープ、閉じる。
 - Split View（`window/split.rs`）: 始めると表示中のタブの右に新しいタブを開いて組にする（新しいタブのページは右の側だけに重ねる）。
