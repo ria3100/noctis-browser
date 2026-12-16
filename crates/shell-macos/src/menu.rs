@@ -154,8 +154,8 @@ fn file_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
             item(mtm, "前のタブを表示", Some(sel!(selectPreviousTab:)), "["),
             COMMAND_SHIFT,
         ),
-        NSMenuItem::separatorItem(mtm),
     ];
+    // ⌘1〜⌘9 は、メニューに出さずにショートカットだけ効かせる
     for number in 1..=9 {
         let title = if number == 9 {
             "最後のタブを表示".to_owned()
@@ -169,6 +169,8 @@ fn file_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
             &number.to_string(),
         );
         entry.setTag(number);
+        entry.setHidden(true);
+        entry.setAllowsKeyEquivalentWhenHidden(true);
         items.push(entry);
     }
     submenu(mtm, "ファイル", &items)
