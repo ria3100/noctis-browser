@@ -126,6 +126,16 @@ impl WindowController {
         let page = self.layout_page_frame(bounds, top, sidebar_width, terminal_height, chat_width);
         if let Some(container) = ivars.container.get() {
             container.setFrame(page);
+            // 板の大きさが変わっても、Web ビューの autoresizing が効かないことがある（起動時に復元したタブで、
+            // 上がはみ出して切れた）ので、Web ビューを板いっぱいに合わせ直す。インスペクタを板の中に開いて
+            // いるとき（タブ以外のビューがあるとき）は、WebKit が Web ビューの大きさを決めるので触らない
+            let tabs = ivars.tabs.borrow();
+            if container.subviews().len() == tabs.len() {
+                let bounds = container.bounds();
+                for tab in tabs.iter() {
+                    tab.web_view.setFrame(bounds);
+                }
+            }
         }
         self.layout_new_tab_page(page);
         if let Some(link_status) = ivars.link_status.get() {
