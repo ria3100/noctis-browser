@@ -29,7 +29,7 @@ use crate::ui::{is_same_object, symbol_image};
 const DEFAULTS_FOLDERS: &str = "TabFolders.";
 
 /// フォルダの見出しの高さと、フォルダに入れたタブの字下げ
-const FOLDER_HEADER_HEIGHT: f64 = 28.0;
+pub(crate) const FOLDER_HEADER_HEIGHT: f64 = 28.0;
 pub(crate) const FOLDER_INDENT: f64 = 14.0;
 
 /// 新しいフォルダの名前の初期値

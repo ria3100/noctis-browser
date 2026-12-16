@@ -296,6 +296,8 @@ impl WindowController {
         let mut order: Vec<Retained<NSView>> = Vec::new();
         // フォルダの見出しのうち、残すもの（スペースの ID とフォルダの ID）
         let mut keep_folders = Vec::new();
+        // 分割表示の見出しを並べたか
+        let mut split_header_shown = false;
         let text_alpha = if ivars.sidebar_compact.get() {
             0.0
         } else {
@@ -322,37 +324,52 @@ impl WindowController {
                 // ピン留め → フォルダ（見出しと中のタブ）→ そのほかの順に並べる
                 let folders = tab_groups::folders(Some(&space.id));
                 let in_space = split_ordered(&tabs, &rows, &space.id, ivars.split.get());
-                let row_view = |row: &TabRow| {
-                    Retained::into_super(Retained::into_super(row.background.clone()))
-                };
                 let in_folder =
                     |tab: &Tab, id: &str| !tab.pinned && tab.folder.as_deref() == Some(id);
                 let loose =
                     |tab: &Tab| !tab.pinned && !folders.iter().any(|f| in_folder(tab, &f.id));
-                for (_, row) in in_space.iter().filter(|(tab, _)| tab.pinned) {
-                    row.background.setHidden(hidden);
-                    order.push(row_view(row));
+                for (tab, row) in in_space.iter().filter(|(tab, _)| tab.pinned) {
+                    self.push_tab_row(
+                        tab_list,
+                        &mut order,
+                        (tab, row),
+                        hidden,
+                        &mut split_header_shown,
+                    );
                 }
                 for folder in &folders {
                     let header = self.folder_header(tab_list, &space.id, folder, text_alpha);
                     header.setHidden(hidden);
                     order.push(Retained::into_super(Retained::into_super(header)));
-                    for (_, row) in in_space
+                    for (tab, row) in in_space
                         .iter()
                         .filter(|(tab, _)| in_folder(tab, &folder.id))
                     {
-                        row.background.setHidden(hidden || folder.collapsed);
-                        order.push(row_view(row));
+                        self.push_tab_row(
+                            tab_list,
+                            &mut order,
+                            (tab, row),
+                            hidden || folder.collapsed,
+                            &mut split_header_shown,
+                        );
                     }
                     keep_folders.push((space.id.clone(), folder.id.clone()));
                 }
-                for (_, row) in in_space.iter().filter(|(tab, _)| loose(tab)) {
-                    row.background.setHidden(hidden);
-                    order.push(row_view(row));
+                for (tab, row) in in_space.iter().filter(|(tab, _)| loose(tab)) {
+                    self.push_tab_row(
+                        tab_list,
+                        &mut order,
+                        (tab, row),
+                        hidden,
+                        &mut split_header_shown,
+                    );
                 }
             }
         }
         self.prune_folder_headers(&keep_folders);
+        if !split_header_shown {
+            self.hide_split_header();
+        }
         if !self.is_private() {
             order.push(self.add_space_row().view.clone());
         }
@@ -372,21 +389,26 @@ impl WindowController {
         }
         // 見出しの上に少し間を空ける（最初の見出しを除く）
         if !self.is_private() {
-            for (index, header) in ivars.space_headers.borrow().iter().enumerate() {
-                let position = order
-                    .iter()
-                    .position(|v| is_same_object(&**v, &*header.view));
-                if let Some(previous) = position
-                    .and_then(|p| p.checked_sub(1))
-                    .and_then(|p| order.get(p))
-                {
-                    let gap = if index == 0 {
-                        2.0
-                    } else {
-                        SPACE_HEADER_TOP_GAP + 2.0
-                    };
-                    tab_list.setCustomSpacing_afterView(gap, previous);
-                }
+            self.space_header_gaps(tab_list, &order);
+        }
+    }
+
+    /// スペースの見出しの上に少し間を空ける（最初の見出しを除く）
+    fn space_header_gaps(&self, tab_list: &NSStackView, order: &[Retained<NSView>]) {
+        for (index, header) in self.ivars().space_headers.borrow().iter().enumerate() {
+            let position = order
+                .iter()
+                .position(|v| is_same_object(&**v, &*header.view));
+            if let Some(previous) = position
+                .and_then(|p| p.checked_sub(1))
+                .and_then(|p| order.get(p))
+            {
+                let gap = if index == 0 {
+                    2.0
+                } else {
+                    SPACE_HEADER_TOP_GAP + 2.0
+                };
+                tab_list.setCustomSpacing_afterView(gap, previous);
             }
         }
     }

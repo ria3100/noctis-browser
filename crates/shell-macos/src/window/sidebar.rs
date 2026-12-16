@@ -57,11 +57,7 @@ pub(crate) const TAB_ROW_HEIGHT: f64 = 32.0;
 const TAB_ROW_CORNER_RADIUS: f64 = 8.0;
 
 /// タブの行の左端からファビコンまでの余白
-const TAB_ICON_LEADING: f64 = 10.0;
-
-/// 分割表示の 2 つのタブの行の後ろに敷く背景の濃さ（文字色に対する不透明度）と、行からはみ出す幅
-const SPLIT_GROUP_FILL_ALPHA: f64 = 0.05;
-const SPLIT_GROUP_OUTSET: f64 = 2.0;
+pub(super) const TAB_ICON_LEADING: f64 = 10.0;
 
 /// スリープしている（読み込んでいない）タブの題名の濃さ
 const SLEEPING_TITLE_ALPHA: f64 = 0.55;
@@ -485,7 +481,7 @@ impl WindowController {
             // 右クリックで、並べて表示などを選べる
             // SAFETY: 行のビューが右クリックで出すメニューを入れるだけ（行が持つ）
             unsafe { row.background.setMenu(Some(&self.tab_context_menu(tab.id))) };
-            // 表示中のタブを塗る（分割表示のもう一方は、組の背景だけになる）
+            // 表示中のタブを塗る
             let fill = if is_active {
                 NSColor::labelColor().colorWithAlphaComponent(ADDRESS_BAR_FILL_ALPHA)
             } else {
@@ -495,68 +491,8 @@ impl WindowController {
         }
         drop(rows);
         drop(tabs);
-        self.layout_split_group(tab_list);
         // 分割表示のもう一方のタブの URL を、アドレスバーの右（左）のカプセルに出す
         self.refresh_split_address();
-    }
-
-    /// 分割表示の 2 つのタブの行の後ろに、共通の背景を敷く（組がなければ隠す）
-    fn layout_split_group(&self, tab_list: &NSStackView) {
-        let ivars = self.ivars();
-        let rows = ivars.tab_rows.borrow();
-        let tabs = ivars.tabs.borrow();
-        let row_of = |id: super::TabId| {
-            tabs.iter()
-                .position(|t| t.id == id)
-                .and_then(|i| rows.get(i))
-                .filter(|r| !r.background.isHidden())
-                .map(|r| r.background.clone())
-        };
-        let pair = ivars
-            .split
-            .get()
-            .and_then(|(left, right)| Some((row_of(left)?, row_of(right)?)));
-        let mut group = ivars.split_group.borrow_mut();
-        if group.is_none() {
-            let mtm = self.mtm();
-            let view = NSBox::new(mtm);
-            view.setBoxType(NSBoxType::Custom);
-            view.setBorderWidth(0.0);
-            view.setCornerRadius(TAB_ROW_CORNER_RADIUS + SPLIT_GROUP_OUTSET);
-            view.setTranslatesAutoresizingMaskIntoConstraints(false);
-            // タブの行より奥に置く
-            tab_list.addSubview_positioned_relativeTo(
-                &view,
-                objc2_app_kit::NSWindowOrderingMode::Below,
-                None,
-            );
-            *group = Some((view, Vec::new()));
-        }
-        let Some((view, constraints)) = group.as_mut() else {
-            return;
-        };
-        for constraint in constraints.drain(..) {
-            constraint.setActive(false);
-        }
-        let Some((left, right)) = pair else {
-            view.setHidden(true);
-            return;
-        };
-        view.setFillColor(&NSColor::labelColor().colorWithAlphaComponent(SPLIT_GROUP_FILL_ALPHA));
-        view.setHidden(false);
-        *constraints = vec![
-            view.topAnchor()
-                .constraintEqualToAnchor_constant(&left.topAnchor(), -SPLIT_GROUP_OUTSET),
-            view.bottomAnchor()
-                .constraintEqualToAnchor_constant(&right.bottomAnchor(), SPLIT_GROUP_OUTSET),
-            view.leadingAnchor()
-                .constraintEqualToAnchor_constant(&left.leadingAnchor(), -SPLIT_GROUP_OUTSET),
-            view.trailingAnchor()
-                .constraintEqualToAnchor_constant(&left.trailingAnchor(), SPLIT_GROUP_OUTSET),
-        ];
-        for constraint in constraints.iter() {
-            constraint.setActive(true);
-        }
     }
 
     /// サイドバーのタブの行 `row` のタブに切り替える。行が見つからなければ false
@@ -661,8 +597,8 @@ impl WindowController {
     }
 }
 
-/// タブの行のファビコンの左の余白。フォルダに入れたタブは字下げする。分割表示の右のタブは、
-/// 左のタブ（の置き場所）に合わせる（細い表示では字下げしない）
+/// タブの行のファビコンの左の余白。フォルダに入れたタブは字下げする。分割表示の 2 つのタブは、
+/// 左のタブの置き場所（フォルダ）に合わせたうえで、分割表示の見出しより字下げする（細い表示では字下げしない）
 fn row_indent(
     tabs: &[super::Tab],
     tab: &super::Tab,
@@ -673,6 +609,7 @@ fn row_indent(
         return TAB_ICON_LEADING;
     }
     let split_right = split.is_some_and(|(_, right)| right == tab.id);
+    let in_split = split.is_some_and(|(left, right)| left == tab.id || right == tab.id);
     let lead = split
         .filter(|_| split_right)
         .and_then(|(left, _)| tabs.iter().find(|t| t.id == left))
@@ -682,5 +619,10 @@ fn row_indent(
     } else {
         0.0
     };
-    TAB_ICON_LEADING + folder
+    let split_indent = if in_split {
+        super::tab_groups::FOLDER_INDENT
+    } else {
+        0.0
+    };
+    TAB_ICON_LEADING + folder + split_indent
 }
