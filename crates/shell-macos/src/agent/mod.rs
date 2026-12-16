@@ -15,6 +15,7 @@ mod exec;
 mod inspect;
 mod process;
 mod server;
+pub(crate) mod translate;
 
 use std::cell::{Cell, RefCell};
 use std::io::Read;
@@ -853,7 +854,7 @@ fn random_token() -> Option<String> {
 }
 
 /// どのスレッドからでも、メインスレッドで `work` を一度だけ動かす
-fn on_main(work: impl FnOnce() + Send + 'static) {
+pub(crate) fn on_main(work: impl FnOnce() + Send + 'static) {
     let work = Cell::new(Some(work));
     let block = RcBlock::new(move || {
         if let Some(work) = work.take() {

@@ -34,7 +34,7 @@ const DEFAULTS_SEARCH_ENGINE: &str = "SearchEngine";
 
 /// 設定ウィンドウの大きさ
 const SETTINGS_WIDTH: f64 = 420.0;
-const SETTINGS_HEIGHT: f64 = 258.0;
+const SETTINGS_HEIGHT: f64 = 294.0;
 
 /// テーマ（ライト / ダーク / システムに合わせる）。プライベートウィンドウは常にダーク
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -134,6 +134,70 @@ pub(crate) fn save_search_engine(engine: SearchEngine) {
     }
 }
 
+/// 設定「翻訳」（NSUserDefaults のキー。値は TranslationEngine::key）
+const DEFAULTS_TRANSLATION_ENGINE: &str = "TranslationEngine";
+
+/// ページの翻訳に使うもの
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(crate) enum TranslationEngine {
+    /// macOS の翻訳（端末の中で訳す）
+    #[default]
+    System,
+    /// Claude Code（Haiku）に頼む
+    ClaudeCode,
+    /// Antigravity（Gemini 4 Hydrogen）に頼む
+    Agy,
+}
+
+impl TranslationEngine {
+    pub(crate) const ALL: [Self; 3] = [Self::System, Self::ClaudeCode, Self::Agy];
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::ClaudeCode => "claude",
+            Self::Agy => "agy",
+        }
+    }
+
+    pub(crate) fn title(self) -> &'static str {
+        match self {
+            Self::System => "macOS の翻訳（端末内）",
+            Self::ClaudeCode => "Claude Code（Haiku）",
+            Self::Agy => "Antigravity（Gemini 4 Hydrogen）",
+        }
+    }
+
+    /// 頼むエージェント（macOS の翻訳なら None）
+    pub(crate) fn agent(self) -> Option<noctis_agent::adapter::AgentKind> {
+        match self {
+            Self::System => None,
+            Self::ClaudeCode => Some(noctis_agent::adapter::AgentKind::ClaudeCode),
+            Self::Agy => Some(noctis_agent::adapter::AgentKind::Agy),
+        }
+    }
+}
+
+pub(crate) fn translation_engine() -> TranslationEngine {
+    let value = NSUserDefaults::standardUserDefaults()
+        .stringForKey(&NSString::from_str(DEFAULTS_TRANSLATION_ENGINE))
+        .map(|v| v.to_string());
+    TranslationEngine::ALL
+        .into_iter()
+        .find(|e| Some(e.key()) == value.as_deref())
+        .unwrap_or_default()
+}
+
+pub(crate) fn save_translation_engine(engine: TranslationEngine) {
+    // SAFETY: NSString を値として保存するだけ
+    unsafe {
+        NSUserDefaults::standardUserDefaults().setObject_forKey(
+            Some(&NSString::from_str(engine.key())),
+            &NSString::from_str(DEFAULTS_TRANSLATION_ENGINE),
+        );
+    }
+}
+
 /// 設定ウィンドウの「テーマ」のラジオボタン 1 つ分の幅
 const THEME_RADIO_WIDTH: f64 = 86.0;
 
@@ -151,6 +215,7 @@ impl WindowController {
 
         self.add_content_blocking_row(&content);
         self.add_tab_sleep_row(&content);
+        self.add_translation_row(&content);
 
         let engine_label = NSTextField::labelWithString(&NSString::from_str("検索エンジン:"), mtm);
         engine_label.setFrame(NSRect::new(
@@ -223,6 +288,35 @@ impl WindowController {
         window.center();
         window
     }
+    /// 設定ウィンドウの「翻訳」の行（ページの翻訳に使うもの）
+    fn add_translation_row(&self, content: &objc2_app_kit::NSView) {
+        let mtm = self.mtm();
+        let label = NSTextField::labelWithString(&NSString::from_str("翻訳:"), mtm);
+        label.setFrame(NSRect::new(
+            NSPoint::new(20.0, 252.0),
+            NSSize::new(110.0, 20.0),
+        ));
+        label.setAlignment(NSTextAlignment::Right);
+        content.addSubview(&label);
+        let popup = NSPopUpButton::initWithFrame_pullsDown(
+            NSPopUpButton::alloc(mtm),
+            NSRect::new(
+                NSPoint::new(THEME_RADIO_X - 3.0, 247.0),
+                NSSize::new(250.0, 28.0),
+            ),
+            false,
+        );
+        let current = translation_engine();
+        for (index, engine) in TranslationEngine::ALL.into_iter().enumerate() {
+            popup.addItemWithTitle(&NSString::from_str(engine.title()));
+            if engine == current {
+                popup.selectItemAtIndex(isize::try_from(index).unwrap_or(0));
+            }
+        }
+        popup.set_target_action(self, sel!(translationEngineChanged:));
+        content.addSubview(&popup);
+    }
+
     /// 設定ウィンドウの「使っていないタブをスリープ」の行
     fn add_tab_sleep_row(&self, content: &objc2_app_kit::NSView) {
         let mtm = self.mtm();

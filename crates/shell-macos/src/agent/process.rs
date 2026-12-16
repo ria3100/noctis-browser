@@ -365,7 +365,7 @@ pub(super) fn bridge_path() -> Option<String> {
 }
 
 /// ログインシェルの PATH（Finder から起動すると PATH が短く、エージェントが見つからないため）
-fn login_path() -> Option<String> {
+pub(super) fn login_path() -> Option<String> {
     static PATH: OnceLock<Option<String>> = OnceLock::new();
     PATH.get_or_init(|| {
         let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
@@ -382,7 +382,7 @@ fn login_path() -> Option<String> {
 }
 
 /// 実行ファイルを PATH（ログインシェルのもの）とよくある場所から探す
-fn find_program(name: &str) -> Option<PathBuf> {
+pub(super) fn find_program(name: &str) -> Option<PathBuf> {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let path = login_path()
         .or_else(|| std::env::var("PATH").ok())

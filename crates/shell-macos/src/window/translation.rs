@@ -4,11 +4,14 @@
 
 //! ページの翻訳。ページの文字を集め、macOS の翻訳（端末の中で訳す）で訳して置き換える。
 //! 「原文と訳文を並べて翻訳」では、段落ごとに訳文を原文のすぐ下に足す（原文は残す）。
+//! 設定の「翻訳」でエージェント（Claude Code・agy）を選んでいれば、軽いモデルに頼んで訳す
+//! （プライベートウィンドウでは、文章を外へ送らないよう macOS の翻訳を使う）。
 //!
 //! スクリプトは専用の WKContentWorld で動かし、ページのスクリプトから見えないようにする
 //! （DOM は共有するので、文字の置き換えはページに反映される）。
 
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell};
+use std::ops::Range;
 use std::rc::Rc;
 
 use block2::RcBlock;
@@ -34,6 +37,9 @@ thread_local! {
 /// 一度に訳す文字のかたまりの数（訳せた分から順にページに反映する）。
 /// macOS の翻訳は 1 件 0.5 秒ほどかかるので、少しずつ頼んで、訳せた分から見せる
 const CHUNK: usize = 10;
+
+/// エージェントに同時に頼む数
+const AGENT_PARALLEL: usize = 3;
 
 /// 言語の判定に使う文字数（ページの先頭から）
 const DETECT_SAMPLE_CHARS: usize = 4000;
@@ -162,6 +168,12 @@ struct Job {
     source: String,
     target: String,
     mode: Mode,
+    /// エージェントに頼むときの、1 回分ずつの範囲
+    ranges: Vec<Range<usize>>,
+    /// 次に頼む範囲の番号と、返事待ちの数、訳し終えた文字のかたまりの数
+    next: Cell<usize>,
+    in_flight: Cell<usize>,
+    finished: Cell<usize>,
 }
 
 impl WindowController {
@@ -304,17 +316,28 @@ impl WindowController {
             self.show_translation_alert(&format!("このページはすでに{name}です"), "");
             return;
         }
-        self.translate_chunk(
-            &Rc::new(Job {
-                tab,
-                generation,
-                texts,
-                source,
-                target,
-                mode,
-            }),
-            0,
-        );
+        // プライベートウィンドウでは、文章を外へ送らない
+        let agent = if self.is_private() {
+            None
+        } else {
+            crate::window::settings::translation_engine().agent()
+        };
+        let job = Rc::new(Job {
+            tab,
+            generation,
+            ranges: agent_ranges(&texts),
+            texts,
+            source,
+            target,
+            mode,
+            next: Cell::new(0),
+            in_flight: Cell::new(0),
+            finished: Cell::new(0),
+        });
+        match agent {
+            Some(kind) => self.request_agent_chunks(&job, kind),
+            None => self.translate_chunk(&job, 0),
+        }
     }
 
     /// texts の start から CHUNK 個を訳してページに反映し、続きを訳す
@@ -336,13 +359,7 @@ impl WindowController {
                 };
                 match result {
                     Ok(translated) => {
-                        let list: Vec<String> = translated.iter().map(|t| js_string(t)).collect();
-                        let script = format!(
-                            "{}({start}, [{}])",
-                            job.mode.apply_function(),
-                            list.join(",")
-                        );
-                        Self::run_translation_script(&web_view, &script, None);
+                        apply_translated(&web_view, job.mode, start, &translated);
                         if end < job.texts.len() {
                             this.translate_chunk(&job, end);
                         } else {
@@ -358,6 +375,55 @@ impl WindowController {
                 }
             },
         );
+    }
+
+    /// エージェントに、まだ頼んでいない範囲を頼む（同時に AGENT_PARALLEL 件まで）
+    fn request_agent_chunks(&self, job: &Rc<Job>, kind: noctis_agent::adapter::AgentKind) {
+        let target_name = translate::language_name(&job.target);
+        while job.in_flight.get() < AGENT_PARALLEL && job.next.get() < job.ranges.len() {
+            let range = job.ranges[job.next.get()].clone();
+            job.next.set(job.next.get() + 1);
+            job.in_flight.set(job.in_flight.get() + 1);
+            let this = self.retain();
+            let next = Rc::clone(job);
+            let start = range.start;
+            let count = range.len();
+            crate::agent::translate::translate(
+                kind,
+                &job.texts[range],
+                &target_name,
+                move |result| {
+                    let job = next;
+                    job.in_flight.set(job.in_flight.get() - 1);
+                    if this.translation_of(job.tab) != Translation::Translating(job.generation) {
+                        return;
+                    }
+                    let Some(web_view) = this.web_view_of(job.tab) else {
+                        return;
+                    };
+                    match result {
+                        Ok(translated) => {
+                            apply_translated(&web_view, job.mode, start, &translated);
+                            job.finished.set(job.finished.get() + count);
+                            if job.finished.get() >= job.texts.len() {
+                                this.set_translation(job.tab, Translation::Translated);
+                            } else {
+                                this.request_agent_chunks(&job, kind);
+                            }
+                        }
+                        Err(message) => {
+                            // 途中まで訳した分も戻す（返事待ちの分は、状態が変わるので捨てられる）
+                            Self::run_translation_script(&web_view, RESTORE_SCRIPT, None);
+                            this.set_translation(job.tab, Translation::Original);
+                            this.show_translation_alert(
+                                &format!("{} でページを翻訳できませんでした", kind.title()),
+                                &message,
+                            );
+                        }
+                    }
+                },
+            );
+        }
     }
 
     fn show_original(&self, tab: TabId) {
@@ -398,6 +464,34 @@ impl WindowController {
     }
 }
 
+/// 訳文をページに反映する
+fn apply_translated(web_view: &WKWebView, mode: Mode, start: usize, translated: &[String]) {
+    let list: Vec<String> = translated.iter().map(|t| js_string(t)).collect();
+    let script = format!("{}({start}, [{}])", mode.apply_function(), list.join(","));
+    WindowController::run_translation_script(web_view, &script, None);
+}
+
+/// エージェントに 1 回ずつ頼む範囲（数と文字数の上限で区切る）
+fn agent_ranges(texts: &[String]) -> Vec<Range<usize>> {
+    use crate::agent::translate::{MAX_CHARS, MAX_TEXTS};
+    let mut ranges = Vec::new();
+    let mut start = 0;
+    let mut chars = 0;
+    for (index, text) in texts.iter().enumerate() {
+        let len = text.chars().count();
+        if index > start && (index - start >= MAX_TEXTS || chars + len > MAX_CHARS) {
+            ranges.push(start..index);
+            start = index;
+            chars = 0;
+        }
+        chars += len;
+    }
+    if start < texts.len() {
+        ranges.push(start..texts.len());
+    }
+    ranges
+}
+
 /// 言語の判定に使う、ページの先頭の文字
 fn sample_text(texts: &[String]) -> String {
     let mut sample = String::new();
@@ -409,4 +503,18 @@ fn sample_text(texts: &[String]) -> String {
         sample.push('\n');
     }
     sample
+}
+
+#[cfg(test)]
+mod tests {
+    use super::agent_ranges;
+
+    #[test]
+    fn splits_by_count_and_length() {
+        let texts: Vec<String> = (0..90).map(|_| "a".to_owned()).collect();
+        assert_eq!(agent_ranges(&texts), vec![0..40, 40..80, 80..90]);
+        let long: Vec<String> = (0..3).map(|_| "a".repeat(4000)).collect();
+        assert_eq!(agent_ranges(&long), vec![0..1, 1..2, 2..3]);
+        assert_eq!(agent_ranges(&[]), Vec::<std::ops::Range<usize>>::new());
+    }
 }

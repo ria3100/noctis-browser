@@ -1287,6 +1287,17 @@ define_class!(
         }
 
         /// 設定の「検索エンジン」
+        /// 設定の「翻訳」
+        #[unsafe(method(translationEngineChanged:))]
+        fn translation_engine_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
+            if let Some(engine) = usize::try_from(sender.indexOfSelectedItem())
+                .ok()
+                .and_then(|index| settings::TranslationEngine::ALL.get(index))
+            {
+                settings::save_translation_engine(*engine);
+            }
+        }
+
         #[unsafe(method(searchEngineChanged:))]
         fn search_engine_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
             if let Some(engine) = usize::try_from(sender.indexOfSelectedItem())
