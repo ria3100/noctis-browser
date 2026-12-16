@@ -240,6 +240,16 @@ define_class!(
             }
         }
 
+        /// 「ブラウザの操作を Haiku に任せる」の切り替え
+        #[unsafe(method(toggleDelegate:))]
+        fn toggle_delegate(&self, _sender: Option<&AnyObject>) {
+            if let Some(session) = self.ivars().session.get() {
+                let mut settings = agent::model_settings(session);
+                settings.delegate = !settings.delegate;
+                agent::set_model_settings(session, settings);
+            }
+        }
+
         #[unsafe(method(selectEffort:))]
         fn select_effort(&self, sender: Option<&NSMenuItem>) {
             if let Some(session) = self.ivars().session.get() {
@@ -255,6 +265,10 @@ define_class!(
             let session = self.ivars().session.get();
             if action == Some(sel!(toggleAutoApprove:)) {
                 let on = session.is_some_and(agent::auto_approve);
+                item.setState(if on { NSControlStateValueOn } else { NSControlStateValueOff });
+            }
+            if action == Some(sel!(toggleDelegate:)) {
+                let on = session.is_some_and(|s| agent::model_settings(s).delegate);
                 item.setState(if on { NSControlStateValueOn } else { NSControlStateValueOff });
             }
             let needs_session = action == Some(sel!(clearChat:))
@@ -988,6 +1002,15 @@ impl ChatPanel {
                 }
                 let item = menu_item(mtm, title, None, "");
                 item.setSubmenu(Some(&self.choice_menu(choices, current, action)));
+                menu.addItem(&item);
+            }
+            if kind.can_delegate() {
+                let action = sel!(toggleDelegate:);
+                let item = menu_item(mtm, "ブラウザの操作を Haiku に任せる", Some(action), "");
+                item.set_target_action(self, action);
+                item.setToolTip(Some(&NSString::from_str(
+                    "会話は選んだモデルのまま、ページの操作は Haiku のサブエージェントに任せます",
+                )));
                 menu.addItem(&item);
             }
             if kind != AgentKind::External {

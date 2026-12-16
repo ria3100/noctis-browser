@@ -114,6 +114,11 @@ impl AgentKind {
             Self::ClaudeCode | Self::Agy => EFFORTS,
         }
     }
+
+    /// ブラウザの操作を Haiku のサブエージェントに任せられるか（Claude Code だけ）
+    pub fn can_delegate(self) -> bool {
+        self == Self::ClaudeCode
+    }
 }
 
 /// セッションごとに選んだモデルと思考の深さ（None はエージェントの既定）
@@ -121,6 +126,8 @@ impl AgentKind {
 pub struct ModelSettings {
     pub model: Option<String>,
     pub effort: Option<String>,
+    /// ブラウザの操作を Haiku のサブエージェントに任せる（Claude Code だけ。会話は選んだモデルのまま）
+    pub delegate: bool,
 }
 
 /// ツールの呼び出しの状態

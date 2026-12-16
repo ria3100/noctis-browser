@@ -252,6 +252,7 @@ fn read_saved(dir: &std::path::Path) -> Option<SavedSession> {
         settings: ModelSettings {
             model: meta["model"].as_str().map(str::to_owned),
             effort: meta["effort"].as_str().map(str::to_owned),
+            delegate: meta["delegate"] == true,
         },
         token: meta["token"]
             .as_str()
@@ -275,6 +276,7 @@ fn save(id: SessionId) {
             "auto_approve": session.auto_approve,
             "model": session.settings.model,
             "effort": session.settings.effort,
+            "delegate": session.settings.delegate,
         });
         if session.kind == AgentKind::External {
             meta["token"] = json!(session.endpoint.token);
@@ -918,6 +920,7 @@ pub(crate) fn start_debug_session() {
                     ModelSettings {
                         model: some(model),
                         effort: some(effort),
+                        delegate: std::env::var_os("NOCTIS_AGENT_DEBUG_DELEGATE").is_some(),
                     },
                 );
             }

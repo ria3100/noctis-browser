@@ -460,6 +460,7 @@ mod tests {
         let settings = ModelSettings {
             model: Some("gemini-4-neon".into()),
             effort: Some("low".into()),
+            ..ModelSettings::default()
         };
         let mut a = AcpAdapter::new("/cwd", bridge, None, settings);
         a.start();
@@ -472,7 +473,7 @@ mod tests {
         assert_eq!(sent[1]["params"]["value"], "low", "effort");
         let later = a.set_settings(ModelSettings {
             model: Some("gemini-4-carbon".into()),
-            effort: None,
+            ..ModelSettings::default()
         });
         assert_eq!(later.len(), 1, "live change");
     }
