@@ -25,7 +25,7 @@ use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSSize, NSString};
 
 use crate::ui::{FlippedView, secondary_symbol_button, symbol_image};
 use crate::webkit::{is_muted, is_playing_audio, tab_label};
-use crate::window::address_bar::{ADDRESS_BAR_CORNER_RADIUS, ADDRESS_BAR_FILL_ALPHA};
+use crate::window::address_bar::ADDRESS_BAR_FILL_ALPHA;
 use crate::window::{WindowController, controller_for_view};
 
 /// 垂直タブのサイドバーの幅
@@ -42,6 +42,9 @@ pub(crate) const NEW_TAB_LEADING: f64 = SIDEBAR_PADDING + 10.0;
 
 /// サイドバーのタブ 1 行の高さ
 pub(crate) const TAB_ROW_HEIGHT: f64 = 32.0;
+
+/// タブの行の角の丸み
+const TAB_ROW_CORNER_RADIUS: f64 = 8.0;
 
 /// ファビコンの表示サイズ
 pub(crate) const FAVICON_SIZE: f64 = 16.0;
@@ -245,7 +248,7 @@ impl WindowController {
         background.setBoxType(NSBoxType::Custom);
         background.setTitlePosition(NSTitlePosition::NoTitle);
         background.setBorderWidth(0.0);
-        background.setCornerRadius(ADDRESS_BAR_CORNER_RADIUS);
+        background.setCornerRadius(TAB_ROW_CORNER_RADIUS);
         background.setContentViewMargins(NSSize::new(0.0, 0.0));
         background.setTranslatesAutoresizingMaskIntoConstraints(false);
 

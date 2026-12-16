@@ -26,7 +26,8 @@ pub(crate) const ADDRESS_BAR_MAX_WIDTH: f64 = 640.0;
 
 pub(crate) const ADDRESS_BAR_HEIGHT: f64 = 28.0;
 
-pub(crate) const ADDRESS_BAR_CORNER_RADIUS: f64 = 8.0;
+/// 角の丸み（高さの半分のカプセル形。macOS 26 のツールバーのボタンとそろえる）
+const ADDRESS_BAR_CORNER_RADIUS: f64 = ADDRESS_BAR_HEIGHT / 2.0;
 
 /// アドレスバー背景の濃さ（文字色に対する不透明度）
 pub(crate) const ADDRESS_BAR_FILL_ALPHA: f64 = 0.1;
