@@ -7,6 +7,7 @@
 //! タブごとに WKWebView を 1 つ持ち、表示中のタブ以外は非表示にする。
 //! キー入力・IME・スクロール・カーソル・コンテキストメニュー・`<select>` などは WKWebView が処理する。
 
+mod agent;
 mod app;
 mod cocoa;
 mod downloads;

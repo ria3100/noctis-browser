@@ -18,9 +18,11 @@ objc2-web-kit = "0.3"
 objc2-user-notifications = "0.3"
 block2 = "0.6"
 rusqlite = { version = "0.38", features = ["bundled"] }
+serde_json = "1"
 
 noctis-core = { path = "crates/core" }
 noctis-storage = { path = "crates/storage" }
+noctis-agent = { path = "crates/agent" }
 noctis-ghostty-sys = { path = "crates/ghostty-sys" }
 
 # clippy の設定（BeautifulRust の lints.toml をアプリ向けに調整したもの）。

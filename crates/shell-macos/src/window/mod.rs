@@ -24,7 +24,7 @@ pub(crate) use registry::{
     all_controllers, controller_for_view, controller_for_window, front_controller, register,
 };
 pub(crate) use settings::Theme;
-pub(crate) use tabs::{Activation, AddressText};
+pub(crate) use tabs::{Activation, AddressText, AgentTab};
 
 use crate::cocoa::{
     NavigationActionExt, NavigationResponseExt, WebViewExt, keep_when_closed, select_all_text,
@@ -104,14 +104,27 @@ pub(crate) const OBSERVED_KEYS: [&str; 7] = [
     "_isPlayingAudio",
 ];
 
-/// タブの ID（ウィンドウの中で一意。閉じたタブの ID は使い回さない）
+/// タブの ID（アプリの中で一意。閉じたタブの ID は使い回さない）
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) struct TabId(u64);
 
+thread_local! {
+    /// 最後に渡したタブの ID（すべてのウィンドウで共有する。エージェントがタブを指すのに使う）
+    static LAST_TAB_ID: Cell<u64> = const { Cell::new(0) };
+}
+
 impl TabId {
-    /// 次に開くタブの ID
-    fn next(self) -> Self {
-        Self(self.0 + 1)
+    /// 新しいタブの ID
+    fn allocate() -> Self {
+        Self(LAST_TAB_ID.with(|last| {
+            last.set(last.get() + 1);
+            last.get()
+        }))
+    }
+
+    /// 値そのもの（エージェントの対応表に使う）
+    pub(crate) fn raw(self) -> u64 {
+        self.0
     }
 
     /// ボタンの tag に入れる値
@@ -200,7 +213,6 @@ pub(crate) struct Ivars {
     /// タブ（表示順）
     tabs: RefCell<Vec<Tab>>,
     active_tab: Cell<Option<TabId>>,
-    next_tab_id: Cell<TabId>,
     /// 閉じたタブ（新しいものが末尾）と閉じたときの位置。⌘⇧T で開き直す
     closed_tabs: RefCell<Vec<(usize, session::SavedTab)>>,
     /// 表示中のシート（ページからのダイアログなど）。閉じるまで保持する

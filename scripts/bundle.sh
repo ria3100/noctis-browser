@@ -23,7 +23,7 @@ if [[ "${1:-}" == "--release" ]]; then
 fi
 
 cd "$root"
-cargo build -q -p noctis-shell-macos "${cargo_args[@]}"
+cargo build -q -p noctis-shell-macos -p noctis-agent-bridge "${cargo_args[@]}"
 
 version="$(cargo metadata --format-version 1 --no-deps |
     python3 -c 'import json, sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"] == "noctis-shell-macos"))')"
@@ -32,6 +32,8 @@ app="$root/target/$profile/noctis.app"
 contents="$app/Contents"
 mkdir -p "$contents/MacOS"
 cp "$root/target/$profile/noctis" "$contents/MacOS/noctis"
+# エージェント（Claude Code・agy）が起動する MCP の中継
+cp "$root/target/$profile/noctis-agent" "$contents/MacOS/noctis-agent"
 
 # 実行ファイルに埋め込んでいる Info.plist に、.app に必要な項目を足す
 plist="$contents/Info.plist"

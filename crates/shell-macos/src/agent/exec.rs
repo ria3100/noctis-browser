@@ -1,0 +1,479 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! ツールの実行（メインスレッド）。
+//!
+//! タブはすべて [`SessionScope`](noctis_agent::scope::SessionScope) を通して引き、
+//! セッションのワークスペースのタブでなければ「知らないタブ」として扱う。
+//! ページの中のスクリプトは、ページから見えない WKContentWorld で動かす。
+
+use std::cell::{Cell, OnceCell};
+use std::ptr::NonNull;
+use std::sync::mpsc;
+
+use block2::RcBlock;
+use noctis_agent::mcp::{self, Content};
+use noctis_agent::tools::{self, ToolKind};
+use objc2::MainThreadMarker;
+use objc2::rc::Retained;
+use objc2::runtime::AnyObject;
+use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSImage, NSImageCompressionFactor};
+use objc2_foundation::{
+    NSData, NSDataBase64EncodingOptions, NSDictionary, NSError, NSNumber, NSString, NSTimer,
+};
+use objc2_web_kit::{WKContentWorld, WKSnapshotConfiguration, WKWebView};
+use serde_json::{Value, json};
+
+use super::{LogEntry, SessionId, with_session};
+use crate::cocoa::WebViewExt;
+use crate::window::{AgentTab, WindowController, all_controllers, front_controller};
+
+/// ページの中で使う関数（ページから見えない world に入れる）
+const PAGE_SCRIPT: &str = include_str!("page.js");
+
+/// エージェントのスクリプトを動かす WKContentWorld の名前
+const CONTENT_WORLD: &str = "noctis-agent";
+
+/// 読み込みを待つ上限（秒）
+const LOAD_TIMEOUT: f64 = 15.0;
+
+/// 待つときに確かめる間隔（秒）
+const POLL_INTERVAL: f64 = 0.25;
+
+/// page_text が返す文字数の既定値
+const DEFAULT_TEXT_CHARS: u64 = 20_000;
+
+/// スクリーンショットの横幅（ピクセル）
+const SCREENSHOT_WIDTH: f64 = 1280.0;
+
+/// スクリーンショットの JPEG の画質（0〜1）
+const SCREENSHOT_QUALITY: f64 = 0.7;
+
+/// 履歴の件数の既定値と上限
+const DEFAULT_HISTORY_LIMIT: u64 = 20;
+const MAX_HISTORY_LIMIT: u64 = 200;
+
+thread_local! {
+    static WORLD: OnceCell<Retained<WKContentWorld>> = const { OnceCell::new() };
+}
+
+/// 呼び出しへの返答の送り先
+pub(super) struct Reply(mpsc::Sender<String>);
+
+impl Reply {
+    pub(super) fn new(sender: mpsc::Sender<String>) -> Self {
+        Self(sender)
+    }
+}
+
+/// ツールの結果
+type Outcome = Result<Vec<Content>, String>;
+
+/// 1 回の呼び出し。終わったら記録を残して返答する
+struct Call {
+    session: SessionId,
+    id: Value,
+    tool: String,
+    arguments: Value,
+    reply: Reply,
+}
+
+impl Call {
+    fn finish(self, outcome: Outcome) {
+        let error = outcome.as_ref().err().cloned();
+        with_session(self.session, |session| {
+            session.log.push(LogEntry {
+                time: crate::library::now(),
+                tool: self.tool.clone(),
+                arguments: self.arguments.to_string(),
+                error: error.clone(),
+            });
+        });
+        let text = match outcome {
+            Ok(contents) => mcp::tool_result(&self.id, &contents, false),
+            Err(message) => mcp::tool_result(&self.id, &[Content::Text(message)], true),
+        };
+        let _ = self.reply.0.send(text);
+    }
+
+    fn text(self, value: &Value) {
+        let text = serde_json::to_string_pretty(value).unwrap_or_default();
+        self.finish(Ok(vec![Content::Text(text)]));
+    }
+}
+
+/// ツールを実行する（server からメインスレッドで呼ばれる）
+pub(super) fn call(session: SessionId, id: Value, name: &str, arguments: Value, reply: Reply) {
+    let call = Call {
+        session,
+        id,
+        tool: name.to_owned(),
+        arguments,
+        reply,
+    };
+    if with_session(session, |_| ()).is_none() {
+        call.finish(Err("this session has ended".into()));
+        return;
+    }
+    let Some(tool) = tools::find(name) else {
+        call.finish(Err(format!("unknown tool: {name}")));
+        return;
+    };
+    if tool.kind == ToolKind::Action {
+        // 操作のツールは次の段階で足す
+        call.finish(Err(format!("{name} is not available yet")));
+        return;
+    }
+    match name {
+        "list_tabs" => list_tabs(call),
+        "search_history" => search_history(call),
+        "list_bookmarks" => list_bookmarks(call),
+        _ => with_tab(call, page_tool),
+    }
+}
+
+fn list_tabs(call: Call) {
+    let mut list = Vec::new();
+    with_session(call.session, |session| {
+        for controller in all_controllers() {
+            for tab in controller.agent_tabs() {
+                let Some(handle) = session
+                    .scope
+                    .handle_for(tab.id.raw(), tab.workspace.as_deref())
+                else {
+                    continue;
+                };
+                let mut entry = json!({ "tab": handle, "title": tab.title, "url": tab.url });
+                if tab.active {
+                    entry["visible_to_user"] = json!(true);
+                }
+                if tab.pending {
+                    entry["loaded"] = json!(false);
+                }
+                list.push(entry);
+            }
+        }
+    });
+    call.text(&json!(list));
+}
+
+fn search_history(call: Call) {
+    let query = call.arguments["query"]
+        .as_str()
+        .unwrap_or_default()
+        .trim()
+        .to_owned();
+    let limit = call.arguments["limit"]
+        .as_u64()
+        .unwrap_or(DEFAULT_HISTORY_LIMIT)
+        .clamp(1, MAX_HISTORY_LIMIT);
+    let limit = usize::try_from(limit).unwrap_or(usize::MAX);
+    let Some(workspace) = with_session(call.session, |s| s.workspace().to_owned()) else {
+        return;
+    };
+    let entries = crate::library::with_storage(&workspace, |s| s.history(&query, limit))
+        .and_then(Result::ok)
+        .unwrap_or_default();
+    let list: Vec<Value> = entries
+        .into_iter()
+        .map(|e| json!({ "title": e.title, "url": e.url, "last_visit_unix": e.last_visit }))
+        .collect();
+    call.text(&json!(list));
+}
+
+fn list_bookmarks(call: Call) {
+    let query = call.arguments["query"]
+        .as_str()
+        .unwrap_or_default()
+        .trim()
+        .to_owned();
+    let Some(workspace) = with_session(call.session, |s| s.workspace().to_owned()) else {
+        return;
+    };
+    let bookmarks = crate::library::with_storage(&workspace, |s| s.bookmarks(&query))
+        .and_then(Result::ok)
+        .unwrap_or_default();
+    let list: Vec<Value> = bookmarks
+        .into_iter()
+        .map(|b| json!({ "title": b.title, "url": b.url }))
+        .collect();
+    call.text(&json!(list));
+}
+
+/// 対象のタブを決めてから `f` を呼ぶ。tab を省いたら、最後に使ったタブか、ユーザーが見ているタブ
+fn with_tab(call: Call, f: fn(Call, &WindowController, AgentTab)) {
+    let handle = call.arguments["tab"].as_str().map(str::to_owned);
+    let resolved = with_session(call.session, |session| {
+        let key = match &handle {
+            Some(handle) => session
+                .scope
+                .resolve(handle, |key| find_tab(key).map(|(_, tab)| tab.workspace))
+                .map_err(|error| error.to_string())?,
+            None => default_tab(session)?,
+        };
+        session.last_tab = Some(key);
+        Ok(key)
+    });
+    let key = match resolved {
+        Some(Ok(key)) => key,
+        Some(Err(message)) => return call.finish(Err(message)),
+        None => return call.finish(Err("this session has ended".into())),
+    };
+    match find_tab(key) {
+        Some((controller, tab)) => f(call, &controller, tab),
+        None => call.finish(Err("the tab has been closed".into())),
+    }
+}
+
+/// tab を省いたときのタブ
+fn default_tab(session: &mut super::Session) -> Result<u64, String> {
+    if let Some(key) = session.last_tab
+        && let Some((_, tab)) = find_tab(key)
+        && session.scope.contains(tab.workspace.as_deref())
+    {
+        return Ok(key);
+    }
+    let current = front_controller()
+        .and_then(|controller| controller.agent_tabs().into_iter().find(|tab| tab.active))
+        .filter(|tab| session.scope.contains(tab.workspace.as_deref()));
+    match current {
+        Some(tab) => {
+            // 識別子を渡しておく（list_tabs と同じ識別子になる）
+            session
+                .scope
+                .handle_for(tab.id.raw(), tab.workspace.as_deref());
+            Ok(tab.id.raw())
+        }
+        None => Err("no tab specified; call list_tabs and pass a tab id".into()),
+    }
+}
+
+/// タブの値から、そのタブとウィンドウを探す
+fn find_tab(key: u64) -> Option<(Retained<WindowController>, AgentTab)> {
+    all_controllers().into_iter().find_map(|controller| {
+        let tab = controller
+            .agent_tabs()
+            .into_iter()
+            .find(|tab| tab.id.raw() == key)?;
+        Some((controller, tab))
+    })
+}
+
+/// ページを読むツール（タブが決まった後）
+fn page_tool(call: Call, controller: &WindowController, tab: AgentTab) {
+    if tab.pending {
+        controller.load_pending_tab(tab.id);
+    }
+    let web_view = tab.web_view;
+    match call.tool.as_str() {
+        "wait_for" => wait_for(call, web_view),
+        "page_screenshot" => when_loaded(web_view, LOAD_TIMEOUT, move |web_view| {
+            screenshot(call, &web_view);
+        }),
+        "page_snapshot" => when_loaded(web_view, LOAD_TIMEOUT, move |web_view| {
+            run_page_function(&web_view, "snapshot()", move |result| match result {
+                Ok(value) => {
+                    let text = format!(
+                        "Title: {}\nURL: {}\n\n{}",
+                        value["title"].as_str().unwrap_or_default(),
+                        value["url"].as_str().unwrap_or_default(),
+                        value["outline"].as_str().unwrap_or_default()
+                    );
+                    call.finish(Ok(vec![Content::Text(text)]));
+                }
+                Err(message) => call.finish(Err(message)),
+            });
+        }),
+        "page_text" => {
+            let max = call.arguments["max_chars"]
+                .as_u64()
+                .unwrap_or(DEFAULT_TEXT_CHARS);
+            when_loaded(web_view, LOAD_TIMEOUT, move |web_view| {
+                run_page_function(
+                    &web_view,
+                    &format!("text({max})"),
+                    move |result| match result {
+                        Ok(value) => call.text(&value),
+                        Err(message) => call.finish(Err(message)),
+                    },
+                );
+            });
+        }
+        "page_selection" => {
+            run_page_function(&web_view, "selection()", move |result| match result {
+                Ok(value) => call.text(&value),
+                Err(message) => call.finish(Err(message)),
+            });
+        }
+        other => {
+            let message = format!("{other} is not available yet");
+            call.finish(Err(message));
+        }
+    }
+}
+
+/// テキストが出るか、読み込みが終わるまで待つ
+fn wait_for(call: Call, web_view: Retained<WKWebView>) {
+    let timeout = call.arguments["timeout_ms"]
+        .as_u64()
+        .unwrap_or(10_000)
+        .min(30_000);
+    #[expect(clippy::cast_precision_loss, reason = "30000 以下の整数")]
+    let timeout = timeout as f64 / 1000.0;
+    let Some(text) = call.arguments["text"].as_str().map(str::to_owned) else {
+        when_loaded(web_view, timeout, move |web_view| {
+            if web_view.is_loading() {
+                call.finish(Err("timed out while the page was still loading".into()));
+            } else {
+                call.text(&json!({ "loaded": true }));
+            }
+        });
+        return;
+    };
+    poll_text(call, web_view, text, timeout);
+}
+
+fn poll_text(call: Call, web_view: Retained<WKWebView>, text: String, remaining: f64) {
+    let script = format!("waitText({})", Value::String(text.clone()));
+    run_page_function(&web_view.clone(), &script, move |result| match result {
+        Ok(value) if value["found"] == json!(true) => call.text(&json!({ "found": true })),
+        Ok(_) if remaining <= 0.0 => call.finish(Err(format!("timed out waiting for \"{text}\""))),
+        Ok(_) => after(POLL_INTERVAL, move || {
+            poll_text(call, web_view, text, remaining - POLL_INTERVAL);
+        }),
+        Err(message) => call.finish(Err(message)),
+    });
+}
+
+/// 読み込みが終わってから（最長 `timeout` 秒待って）`f` を呼ぶ
+fn when_loaded(
+    web_view: Retained<WKWebView>,
+    timeout: f64,
+    f: impl FnOnce(Retained<WKWebView>) + 'static,
+) {
+    if !web_view.is_loading() || timeout <= 0.0 {
+        f(web_view);
+        return;
+    }
+    after(POLL_INTERVAL, move || {
+        when_loaded(web_view, timeout - POLL_INTERVAL, f);
+    });
+}
+
+/// `seconds` 秒後にメインスレッドで `f` を一度だけ呼ぶ
+fn after(seconds: f64, f: impl FnOnce() + 'static) {
+    let f = Cell::new(Some(f));
+    let block = RcBlock::new(move |_timer: NonNull<NSTimer>| {
+        if let Some(f) = f.take() {
+            f();
+        }
+    });
+    // SAFETY: ブロックはメインスレッドのランループで一度だけ呼ばれる。繰り返さないタイマーはランループが持つ
+    unsafe {
+        NSTimer::scheduledTimerWithTimeInterval_repeats_block(seconds, false, &block);
+    }
+}
+
+/// page.js の関数を呼び、その戻り値（JSON）を渡す
+fn run_page_function(
+    web_view: &WKWebView,
+    expression: &str,
+    done: impl FnOnce(Result<Value, String>) + 'static,
+) {
+    let script = format!(
+        "{PAGE_SCRIPT}\n;(() => {{ try {{ return JSON.stringify({{ ok: globalThis.__noctisAgent.{expression} }}); }} \
+         catch (e) {{ return JSON.stringify({{ error: String((e && e.message) || e) }}); }} }})()"
+    );
+    let world = WORLD.with(|world| {
+        world
+            .get_or_init(|| {
+                // SAFETY: 名前の文字列を渡すだけ
+                unsafe {
+                    WKContentWorld::worldWithName(
+                        &NSString::from_str(CONTENT_WORLD),
+                        MainThreadMarker::from(web_view),
+                    )
+                }
+            })
+            .clone()
+    });
+    let done = Cell::new(Some(done));
+    let completion = RcBlock::new(move |result: *mut AnyObject, error: *mut NSError| {
+        let Some(done) = done.take() else { return };
+        // SAFETY: WebKit がメインスレッドで、結果（または nil）とエラー（または nil）を渡して呼ぶ
+        let (result, error) = unsafe { (result.as_ref(), error.as_ref()) };
+        if let Some(error) = error {
+            done(Err(format!(
+                "script failed: {}",
+                error.localizedDescription()
+            )));
+            return;
+        }
+        let text = result
+            .and_then(|r| r.downcast_ref::<NSString>())
+            .map_or_default(ToString::to_string);
+        let value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+        match value.get("error").and_then(Value::as_str) {
+            Some(message) => done(Err(message.to_owned())),
+            None => done(Ok(value.get("ok").cloned().unwrap_or(Value::Null))),
+        }
+    });
+    // SAFETY: 文字列、メインフレーム（nil）、world、型の合った完了ハンドラを渡すだけ
+    unsafe {
+        web_view.evaluateJavaScript_inFrame_inContentWorld_completionHandler(
+            &NSString::from_str(&script),
+            None,
+            &world,
+            Some(&completion),
+        );
+    }
+}
+
+/// 見えている範囲のスクリーンショットを JPEG で返す
+fn screenshot(call: Call, web_view: &WKWebView) {
+    let mtm = MainThreadMarker::from(web_view);
+    let scale = web_view.window().map_or(2.0, |w| w.backingScaleFactor());
+    let width = (SCREENSHOT_WIDTH / scale).min(web_view.bounds().size.width);
+    // SAFETY: 設定のオブジェクトを作って、横幅（ポイント）の NSNumber を渡すだけ
+    let configuration = unsafe {
+        let configuration = WKSnapshotConfiguration::new(mtm);
+        configuration.setSnapshotWidth(Some(&NSNumber::new_f64(width)));
+        configuration
+    };
+    let call = Cell::new(Some(call));
+    let completion = RcBlock::new(move |image: *mut NSImage, error: *mut NSError| {
+        let Some(call) = call.take() else { return };
+        // SAFETY: WebKit がメインスレッドで、画像（または nil）とエラー（または nil）を渡して呼ぶ
+        let (image, error) = unsafe { (image.as_ref(), error.as_ref()) };
+        match image.and_then(jpeg_base64) {
+            Some(data) => call.finish(Ok(vec![Content::Jpeg(data)])),
+            None => call.finish(Err(format!(
+                "could not take a screenshot{}",
+                error.map_or_default(|e| format!(": {}", e.localizedDescription()))
+            ))),
+        }
+    });
+    // SAFETY: 設定と、型の合った完了ハンドラを渡すだけ
+    unsafe {
+        web_view.takeSnapshotWithConfiguration_completionHandler(Some(&configuration), &completion);
+    };
+}
+
+/// 画像を JPEG にして base64 で返す
+fn jpeg_base64(image: &NSImage) -> Option<String> {
+    let tiff: Retained<NSData> = image.TIFFRepresentation()?;
+    let rep = NSBitmapImageRep::imageRepWithData(&tiff)?;
+    // SAFETY: AppKit の定数のキーと NSNumber の値の辞書を渡すだけ
+    let jpeg = unsafe {
+        let properties = NSDictionary::from_slices(
+            &[NSImageCompressionFactor],
+            &[&*NSNumber::new_f64(SCREENSHOT_QUALITY) as &AnyObject],
+        );
+        rep.representationUsingType_properties(NSBitmapImageFileType::JPEG, &properties)?
+    };
+    Some(
+        jpeg.base64EncodedStringWithOptions(NSDataBase64EncodingOptions::empty())
+            .to_string(),
+    )
+}

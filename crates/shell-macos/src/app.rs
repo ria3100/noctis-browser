@@ -39,6 +39,7 @@ define_class!(
             Theme::load().apply(mtm);
             let url = location_argument().and_then(|arg| noctis_core::resolve_location(&arg));
             let saved = session::load();
+            crate::agent::start_debug_session();
             if saved.is_empty() {
                 open_browser_window(mtm, None, url, WindowKind::Normal);
                 return;
@@ -54,6 +55,7 @@ define_class!(
         #[unsafe(method(applicationShouldTerminate:))]
         fn should_terminate(&self, _app: &NSApplication) -> NSApplicationTerminateReply {
             save_all_sessions();
+            crate::agent::shutdown();
             TERMINATING.with(|t| t.set(true));
             NSApplicationTerminateReply::TerminateNow
         }

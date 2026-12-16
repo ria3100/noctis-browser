@@ -42,6 +42,20 @@ pub(crate) enum AddressText {
     Replace,
 }
 
+/// エージェントに見せるタブの情報
+pub(crate) struct AgentTab {
+    pub(crate) id: TabId,
+    pub(crate) web_view: Retained<WKWebView>,
+    /// プライベートウィンドウのタブは None
+    pub(crate) workspace: Option<String>,
+    pub(crate) url: String,
+    pub(crate) title: String,
+    /// ウィンドウで表示中のタブか
+    pub(crate) active: bool,
+    /// 復元したまま読み込んでいないか
+    pub(crate) pending: bool,
+}
+
 /// ⌘⇧T で開き直せる閉じたタブの数
 pub(crate) const MAX_CLOSED_TABS: usize = 20;
 
@@ -299,8 +313,7 @@ impl WindowController {
             set_obscured_top_inset(&web_view, top);
         }
 
-        let id = self.ivars().next_tab_id.get().next();
-        self.ivars().next_tab_id.set(id);
+        let id = TabId::allocate();
         self.ivars().tabs.borrow_mut().push(Tab {
             id,
             web_view: web_view.clone(),
@@ -361,15 +374,8 @@ impl WindowController {
         }
     }
 
-    pub(crate) fn activate_tab(&self, id: TabId) {
-        // 検索はタブごとなので、切り替えたら閉じる
-        if let Some(find_bar) = self.ivars().find_bar.get() {
-            find_bar.view.setHidden(true);
-        }
-        self.hide_suggestions();
-        // リンクの URL は前のタブのものなので隠す
-        self.show_link_status(None);
-        // 復元したまま読み込んでいないタブなら、ここで読み込む
+    /// 復元したまま読み込んでいないタブを読み込む（前面には出さない）
+    pub(crate) fn load_pending_tab(&self, id: TabId) {
         let pending = self
             .ivars()
             .tabs
@@ -388,6 +394,49 @@ impl WindowController {
                 }
             }
         }
+    }
+
+    /// エージェントに見せるタブの情報（このウィンドウのすべてのタブ）
+    pub(crate) fn agent_tabs(&self) -> Vec<AgentTab> {
+        let active = self.ivars().active_tab.get();
+        self.ivars()
+            .tabs
+            .borrow()
+            .iter()
+            .map(|tab| {
+                let (url, title) = match &tab.pending {
+                    Some(pending) => (pending.url.clone(), pending.title.clone()),
+                    None => (
+                        tab.web_view
+                            .url()
+                            .and_then(|u| u.absoluteString())
+                            .map_or_default(|u| u.to_string()),
+                        tab.web_view.page_title().map_or_default(|t| t.to_string()),
+                    ),
+                };
+                AgentTab {
+                    id: tab.id,
+                    web_view: tab.web_view.clone(),
+                    workspace: tab.workspace.clone(),
+                    url,
+                    title,
+                    active: Some(tab.id) == active,
+                    pending: tab.pending.is_some(),
+                }
+            })
+            .collect()
+    }
+
+    pub(crate) fn activate_tab(&self, id: TabId) {
+        // 検索はタブごとなので、切り替えたら閉じる
+        if let Some(find_bar) = self.ivars().find_bar.get() {
+            find_bar.view.setHidden(true);
+        }
+        self.hide_suggestions();
+        // リンクの URL は前のタブのものなので隠す
+        self.show_link_status(None);
+        // 復元したまま読み込んでいないタブなら、ここで読み込む
+        self.load_pending_tab(id);
         let mut active = None;
         for tab in self.ivars().tabs.borrow().iter() {
             let is_active = tab.id == id;
