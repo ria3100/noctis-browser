@@ -13,6 +13,7 @@ use objc2_app_kit::{NSAnimationContext, NSEvent, NSImage, NSImageView};
 use objc2_foundation::NSPoint;
 
 use crate::app::save_all_sessions;
+use crate::ui::animation_duration;
 use crate::window::sidebar::TabRowView;
 use crate::window::{TabId, WindowController};
 
@@ -159,7 +160,7 @@ impl WindowController {
         let changes = RcBlock::new(move |context: NonNull<NSAnimationContext>| {
             // SAFETY: AppKit がアニメーション中だけ有効なコンテキストを渡す。
             let context = unsafe { context.as_ref() };
-            context.setDuration(TAB_MOVE_ANIMATION_DURATION);
+            context.setDuration(animation_duration(TAB_MOVE_ANIMATION_DURATION));
             context.setAllowsImplicitAnimation(true);
             tab_list_for_animation.layoutSubtreeIfNeeded();
         });
@@ -201,7 +202,7 @@ impl WindowController {
         let changes = RcBlock::new(move |context: NonNull<NSAnimationContext>| {
             // SAFETY: AppKit がアニメーション中だけ有効なコンテキストを渡す。
             let context = unsafe { context.as_ref() };
-            context.setDuration(TAB_MOVE_ANIMATION_DURATION);
+            context.setDuration(animation_duration(TAB_MOVE_ANIMATION_DURATION));
             context.setAllowsImplicitAnimation(true);
             snapshot_for_animation.setFrame(target);
         });

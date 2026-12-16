@@ -10,7 +10,7 @@ use objc2::runtime::{AnyObject, Sel};
 use objc2::{MainThreadMarker, MainThreadOnly, Message, define_class};
 use objc2_app_kit::{
     NSBackingStoreType, NSButton, NSColor, NSImage, NSResponder, NSView, NSWindow,
-    NSWindowStyleMask,
+    NSWindowStyleMask, NSWorkspace,
 };
 use objc2_foundation::{NSObject, NSPoint, NSRect, NSSize, NSString};
 
@@ -66,6 +66,15 @@ pub(crate) fn secondary_symbol_button(
     button.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
     button.setTranslatesAutoresizingMaskIntoConstraints(false);
     button
+}
+
+/// アニメーションの時間。「視差効果を減らす」が入っていたら 0（アニメーションせずにすぐ切り替える）
+pub(crate) fn animation_duration(duration: f64) -> f64 {
+    if NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion() {
+        0.0
+    } else {
+        duration
+    }
 }
 
 /// 2 つの参照が同じ Objective-C のオブジェクトを指しているか（型が違っても比べられる）

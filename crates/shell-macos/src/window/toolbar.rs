@@ -136,9 +136,9 @@ impl WindowController {
             menu_item.setEnabled(action.is_some());
             menu.addItem(&menu_item);
         };
-        entry("新しいタブ", "plus", Some(sel!(newTab:)), "t", command);
+        entry("新規タブ", "plus", Some(sel!(newTab:)), "t", command);
         entry(
-            "新しいウィンドウ",
+            "新規ウィンドウ",
             "macwindow",
             Some(sel!(newWindow:)),
             "n",
@@ -171,7 +171,13 @@ impl WindowController {
         zoom.setView(Some(&self.make_zoom_menu_view()));
         menu.addItem(&zoom);
         menu.addItem(&NSMenuItem::separatorItem(mtm));
-        entry("設定", "gearshape", Some(sel!(showSettings:)), ",", command);
+        entry(
+            "設定…",
+            "gearshape",
+            Some(sel!(showSettings:)),
+            ",",
+            command,
+        );
         menu.addItem(&NSMenuItem::separatorItem(mtm));
         entry(
             "レスポンシブデザインモード",
@@ -181,7 +187,7 @@ impl WindowController {
             command,
         );
         entry(
-            "DevTools",
+            "Web インスペクタを表示",
             "wrench.and.screwdriver",
             Some(sel!(showWebInspector:)),
             "i",

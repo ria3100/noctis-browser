@@ -10,7 +10,7 @@ use std::cell::OnceCell;
 use objc2::rc::Retained;
 use objc2::runtime::Sel;
 use objc2::{MainThreadMarker, MainThreadOnly, sel};
-use objc2_app_kit::{NSEventModifierFlags, NSMenu, NSMenuItem};
+use objc2_app_kit::{NSApplication, NSEventModifierFlags, NSMenu, NSMenuItem};
 use objc2_foundation::NSString;
 
 /// 「ブックマーク」メニューの、先頭の固定の項目の数（後ろにブックマークを並べる）
@@ -45,6 +45,14 @@ pub(crate) fn build_main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     }
     main.addItem(&bookmarks);
     main.addItem(&develop_menu(mtm));
+    let window = window_menu(mtm);
+    let help = submenu(mtm, "ヘルプ", &[]);
+    main.addItem(&window);
+    main.addItem(&help);
+    // AppKit に知らせると、ウィンドウの一覧（ウィンドウ）とメニューの検索欄（ヘルプ）を足してくれる
+    let app = NSApplication::sharedApplication(mtm);
+    app.setWindowsMenu(window.submenu().as_deref());
+    app.setHelpMenu(help.submenu().as_deref());
     main
 }
 
@@ -213,6 +221,11 @@ fn view_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
             item(mtm, "拡大", Some(sel!(zoomIn:)), "+"),
             item(mtm, "縮小", Some(sel!(zoomOut:)), "-"),
             item(mtm, "実際のサイズ", Some(sel!(actualSize:)), "0"),
+            NSMenuItem::separatorItem(mtm),
+            with_modifiers(
+                item(mtm, "ダウンロードを表示", Some(sel!(showDownloads:)), "l"),
+                COMMAND_OPTION,
+            ),
         ],
     )
 }
@@ -253,6 +266,20 @@ fn bookmarks_menu_item(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
                 COMMAND_OPTION,
             ),
             NSMenuItem::separatorItem(mtm),
+        ],
+    )
+}
+
+/// 「ウィンドウ」メニュー（開いているウィンドウの一覧は AppKit が後ろに足す）
+fn window_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
+    submenu(
+        mtm,
+        "ウィンドウ",
+        &[
+            item(mtm, "しまう", Some(sel!(performMiniaturize:)), "m"),
+            item(mtm, "拡大／縮小", Some(sel!(performZoom:)), ""),
+            NSMenuItem::separatorItem(mtm),
+            item(mtm, "すべてを手前に移動", Some(sel!(arrangeInFront:)), ""),
         ],
     )
 }

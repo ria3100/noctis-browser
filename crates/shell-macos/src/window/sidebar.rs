@@ -5,9 +5,13 @@
 //! 垂直タブのサイドバーとタブの行。
 
 use crate::cocoa::button;
+use crate::ui::is_same_object;
 use objc2::rc::Retained;
 use objc2::{
     ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel,
+};
+use objc2_app_kit::{
+    NSAccessibility, NSAccessibilityRadioButtonRole, NSAccessibilityTabButtonSubrole,
 };
 use objc2_app_kit::{
     NSAutoresizingMaskOptions, NSBox, NSBoxType, NSButton, NSColor, NSEvent, NSImage,
@@ -16,6 +20,7 @@ use objc2_app_kit::{
     NSUserInterfaceLayoutOrientation, NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial,
     NSVisualEffectState, NSVisualEffectView,
 };
+use objc2_foundation::NSNumber;
 use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSSize, NSString};
 
 use crate::ui::{FlippedView, secondary_symbol_button, symbol_image};
@@ -80,6 +85,12 @@ define_class!(
             if let Some(app) = controller_for_view(self) {
                 app.end_tab_drag();
             }
+        }
+
+        /// VoiceOver などの「押す」操作。クリックと同じく、そのタブに切り替える
+        #[unsafe(method(accessibilityPerformPress))]
+        fn accessibility_perform_press(&self) -> bool {
+            controller_for_view(self).is_some_and(|app| app.activate_tab_row(self))
         }
     }
 );
@@ -262,6 +273,22 @@ impl WindowController {
         );
         audio.setHidden(true);
 
+        // VoiceOver では、行全体を 1 つのタブ（タブのボタン）として扱う。
+        // 名前はタイトル（refresh_tab_list で入れる）なので、文字を隠すコンパクト表示でも読み上げて操作できる。
+        // ファビコンとタイトルは行の名前と重なるので、個別には読ませない
+        background.setAccessibilityElement(true);
+        // SAFETY: AppKit が定義する、変わらない定数を読むだけ
+        let (role, subrole) = unsafe {
+            (
+                NSAccessibilityRadioButtonRole,
+                NSAccessibilityTabButtonSubrole,
+            )
+        };
+        background.setAccessibilityRole(Some(role));
+        background.setAccessibilitySubrole(Some(subrole));
+        icon.setAccessibilityElement(false);
+        title.setAccessibilityElement(false);
+
         let content = background.contentView().expect("NSBox has a content view");
         content.addSubview(&icon);
         content.addSubview(&title);
@@ -359,6 +386,12 @@ impl WindowController {
             let is_active = active == Some(tab.id);
             row.title.setStringValue(&label);
             row.background.setToolTip(Some(&label));
+            row.background.setAccessibilityLabel(Some(&label));
+            row.background.setAccessibilitySelected(is_active);
+            // タブのボタンの値は、選ばれていれば 1
+            let selected = NSNumber::new_bool(is_active);
+            // SAFETY: タブのボタン（ラジオボタンの役割）の値は NSNumber
+            unsafe { row.background.setAccessibilityValue(Some(&selected)) };
             row.close.setTag(tab.id.tag());
             match &tab.favicon {
                 Some(image) => row.icon.setImage(Some(image)),
@@ -388,5 +421,19 @@ impl WindowController {
             };
             row.background.setFillColor(&fill);
         }
+    }
+
+    /// サイドバーのタブの行 `row` のタブに切り替える。行が見つからなければ false
+    pub(crate) fn activate_tab_row(&self, row: &TabRowView) -> bool {
+        let index = self
+            .ivars()
+            .tab_rows
+            .borrow()
+            .iter()
+            .position(|r| is_same_object(&*r.background, row));
+        if let Some(index) = index {
+            self.activate_tab_at(index);
+        }
+        index.is_some()
     }
 }

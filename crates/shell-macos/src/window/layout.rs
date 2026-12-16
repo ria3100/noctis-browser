@@ -11,6 +11,7 @@ use objc2::{DefinedClass, MainThreadOnly, Message};
 use objc2_app_kit::NSAnimationContext;
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString, NSUserDefaults};
 
+use crate::ui::animation_duration;
 use crate::ui::is_same_object;
 use crate::webkit::set_obscured_top_inset;
 use crate::window::WindowController;
@@ -197,7 +198,7 @@ impl WindowController {
         let changes = RcBlock::new(move |context: NonNull<NSAnimationContext>| {
             // SAFETY: AppKit がアニメーション中だけ有効なコンテキストを渡す。
             let context = unsafe { context.as_ref() };
-            context.setDuration(TERMINAL_ANIMATION_DURATION);
+            context.setDuration(animation_duration(TERMINAL_ANIMATION_DURATION));
             context.setAllowsImplicitAnimation(true);
             this.layout_content();
         });
@@ -250,7 +251,7 @@ impl WindowController {
         let changes = RcBlock::new(move |context: NonNull<NSAnimationContext>| {
             // SAFETY: AppKit がアニメーション中だけ有効なコンテキストを渡す。
             let context = unsafe { context.as_ref() };
-            context.setDuration(SIDEBAR_ANIMATION_DURATION);
+            context.setDuration(animation_duration(SIDEBAR_ANIMATION_DURATION));
             context.setAllowsImplicitAnimation(true);
             this.refresh_tab_list();
         });
