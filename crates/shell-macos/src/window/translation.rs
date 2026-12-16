@@ -19,7 +19,7 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{DefinedClass, MainThreadOnly, Message};
 use objc2_app_kit::{NSAlert, NSAlertStyle};
-use objc2_foundation::{NSArray, NSError, NSString};
+use objc2_foundation::{NSError, NSString};
 use objc2_web_kit::{WKContentWorld, WKWebView};
 
 use crate::find_bar::js_string;
@@ -75,11 +75,23 @@ const COLLECT_SCRIPT: &str = r#"(() => {
   });
   state.nodes = [];
   const texts = [];
+  // 文字のノードごとの段落の番号（太字やリンクのような行内の要素の外側の、いちばん近い要素で分ける）
+  const paragraphs = [];
+  const blockIds = new Map();
+  const blockOf = (node) => {
+    let element = node.parentElement;
+    while (element && element.parentElement && getComputedStyle(element).display.startsWith('inline')) {
+      element = element.parentElement;
+    }
+    if (!blockIds.has(element)) blockIds.set(element, blockIds.size);
+    return blockIds.get(element);
+  };
   while (walker.nextNode()) {
     state.nodes.push(walker.currentNode);
     texts.push(walker.currentNode.data.trim().replace(/\s+/g, ' '));
+    paragraphs.push(blockOf(walker.currentNode));
   }
-  return texts;
+  return JSON.stringify({ texts, paragraphs });
 })()"#;
 
 /// 原文と訳文を並べるときに、訳す段落を集めて返すスクリプト。apply で段落の下に訳文を足し、restore で消す
@@ -115,7 +127,8 @@ const BILINGUAL_COLLECT_SCRIPT: &str = r#"(() => {
     state.blocks.push(block);
     texts.push(text);
   }
-  return texts;
+  // 1 つの要素が 1 つの段落
+  return JSON.stringify({ texts, paragraphs: texts.map((_, i) => i) });
 })()"#;
 
 /// 原文に戻すスクリプト（置き換えた文字を戻し、並べた訳文を消す）
@@ -278,23 +291,23 @@ impl WindowController {
         let this = self.retain();
         let collected = RcBlock::new(move |result: *mut AnyObject, _error: *mut NSError| {
             // SAFETY: WebKit がメインスレッドで、文字列の配列（または nil）を渡して呼ぶ
-            let texts: Vec<String> = unsafe { result.as_ref() }
-                .and_then(|r| r.downcast_ref::<NSArray>())
-                .map_or_default(|array| {
-                    array
-                        .iter()
-                        .map(|item| {
-                            item.downcast_ref::<NSString>()
-                                .map_or_default(ToString::to_string)
-                        })
-                        .collect()
-                });
-            this.start_translation(tab, generation, texts, mode);
+            let json = unsafe { result.as_ref() }
+                .and_then(|r| r.downcast_ref::<NSString>())
+                .map_or_default(ToString::to_string);
+            let (texts, paragraphs) = parse_collected(&json);
+            this.start_translation(tab, generation, texts, &paragraphs, mode);
         });
         Self::run_translation_script(&web_view, mode.collect_script(), Some(&collected));
     }
 
-    fn start_translation(&self, tab: TabId, generation: u64, texts: Vec<String>, mode: Mode) {
+    fn start_translation(
+        &self,
+        tab: TabId,
+        generation: u64,
+        texts: Vec<String>,
+        paragraphs: &[usize],
+        mode: Mode,
+    ) {
         if self.translation_of(tab) != Translation::Translating(generation) {
             return;
         }
@@ -325,7 +338,7 @@ impl WindowController {
         let job = Rc::new(Job {
             tab,
             generation,
-            ranges: agent_ranges(&texts),
+            ranges: agent_ranges(&texts, paragraphs),
             texts,
             source,
             target,
@@ -471,20 +484,64 @@ fn apply_translated(web_view: &WKWebView, mode: Mode, start: usize, translated: 
     WindowController::run_translation_script(web_view, &script, None);
 }
 
-/// エージェントに 1 回ずつ頼む範囲（数と文字数の上限で区切る）
-fn agent_ranges(texts: &[String]) -> Vec<Range<usize>> {
+/// 集めた文字のかたまりと、それぞれの段落の番号を読む（読めなければ空）
+fn parse_collected(json: &str) -> (Vec<String>, Vec<usize>) {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(json) else {
+        return (Vec::new(), Vec::new());
+    };
+    let texts: Vec<String> = value
+        .get("texts")
+        .and_then(serde_json::Value::as_array)
+        .map_or_default(|a| {
+            a.iter()
+                .map(|t| t.as_str().unwrap_or_default().to_owned())
+                .collect()
+        });
+    let paragraphs: Vec<usize> = value
+        .get("paragraphs")
+        .and_then(serde_json::Value::as_array)
+        .map_or_default(|a| {
+            a.iter()
+                .map(|p| {
+                    p.as_u64()
+                        .and_then(|p| usize::try_from(p).ok())
+                        .unwrap_or_default()
+                })
+                .collect()
+        });
+    if paragraphs.len() == texts.len() {
+        (texts, paragraphs)
+    } else {
+        // 数が合わなければ、1 つずつを別の段落として扱う
+        let paragraphs = (0..texts.len()).collect();
+        (texts, paragraphs)
+    }
+}
+
+/// エージェントに 1 回ずつ頼む範囲。数と文字数の上限を超えるときは、段落の境目で区切る
+/// （1 つの段落だけで上限を超えるときは、その段落の中で区切る）
+fn agent_ranges(texts: &[String], paragraphs: &[usize]) -> Vec<Range<usize>> {
     use crate::agent::translate::{MAX_CHARS, MAX_TEXTS};
+    let lengths: Vec<usize> = texts.iter().map(|t| t.chars().count()).collect();
+    let is_boundary = |i: usize| i > 0 && paragraphs.get(i) != paragraphs.get(i - 1);
     let mut ranges = Vec::new();
     let mut start = 0;
-    let mut chars = 0;
-    for (index, text) in texts.iter().enumerate() {
-        let len = text.chars().count();
-        if index > start && (index - start >= MAX_TEXTS || chars + len > MAX_CHARS) {
-            ranges.push(start..index);
-            start = index;
-            chars = 0;
+    let mut index = 0;
+    while index < texts.len() {
+        let chars: usize = lengths[start..=index].iter().sum();
+        let over = index - start >= MAX_TEXTS || chars > MAX_CHARS;
+        if over && index > start {
+            // いちばん後ろの段落の境目（なければ、いまの位置）で切る
+            let cut = (start + 1..=index)
+                .rev()
+                .find(|&i| is_boundary(i))
+                .unwrap_or(index);
+            ranges.push(start..cut);
+            start = cut;
+            index = cut;
+            continue;
         }
-        chars += len;
+        index += 1;
     }
     if start < texts.len() {
         ranges.push(start..texts.len());
@@ -507,14 +564,34 @@ fn sample_text(texts: &[String]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::agent_ranges;
+    use super::{agent_ranges, parse_collected};
 
     #[test]
     fn splits_by_count_and_length() {
         let texts: Vec<String> = (0..90).map(|_| "a".to_owned()).collect();
-        assert_eq!(agent_ranges(&texts), vec![0..40, 40..80, 80..90]);
+        let each: Vec<usize> = (0..90).collect();
+        assert_eq!(agent_ranges(&texts, &each), vec![0..40, 40..80, 80..90]);
         let long: Vec<String> = (0..3).map(|_| "a".repeat(4000)).collect();
-        assert_eq!(agent_ranges(&long), vec![0..1, 1..2, 2..3]);
-        assert_eq!(agent_ranges(&[]), Vec::<std::ops::Range<usize>>::new());
+        assert_eq!(agent_ranges(&long, &[0, 1, 2]), vec![0..1, 1..2, 2..3]);
+        assert_eq!(agent_ranges(&[], &[]), Vec::<std::ops::Range<usize>>::new());
+    }
+
+    #[test]
+    fn cuts_at_paragraph_boundaries() {
+        // 段落は 30 個ずつ（0..30 が段落 0、30..60 が段落 1）。40 件目で、段落の境目の 30 で切る
+        let texts: Vec<String> = (0..60).map(|_| "a".to_owned()).collect();
+        let paragraphs: Vec<usize> = (0..60).map(|i| i / 30).collect();
+        assert_eq!(agent_ranges(&texts, &paragraphs), vec![0..30, 30..60]);
+        // 1 つの段落だけで上限を超えるときは、段落の中で切る
+        let one: Vec<usize> = vec![0; 50];
+        assert_eq!(agent_ranges(&texts[..50], &one), vec![0..40, 40..50]);
+    }
+
+    #[test]
+    fn reads_collected_json() {
+        let (texts, paragraphs) = parse_collected(r#"{"texts":["a","b"],"paragraphs":[0,0]}"#);
+        assert_eq!(texts, vec!["a", "b"]);
+        assert_eq!(paragraphs, vec![0, 0]);
+        assert_eq!(parse_collected("null").0, Vec::<String>::new());
     }
 }
