@@ -31,7 +31,8 @@
 - アドレスバー（`window/address_bar.rs`）の右端には、鍵（パスワードアプリを開く）・翻訳・広告ブロックの盾・星（ブックマーク）を `NSStackView` で並べる
   （`secondary_symbol_button`。使えないページでは隠し、スタックが詰める）。翻訳は訳している間と訳した後に
   アクセントカラーで塗る。盾は表示中のページのドメインで切り替え、止めているときは `shield.slash`。
-  鍵（`key`、`window/passwords.rs`）は、読み込み終えたページに `input[type=password]` があるときだけ出す。
+  鍵（`key`、`window/passwords.rs`）は、ページに `input[type=password]` があるときだけ出す。欄はクライアントの世界で動く
+  スクリプト（`MutationObserver`）が見張り、変わったら `noctisPasswordField` で知らせる。読み込み完了時にも調べる（キャッシュから戻ったとき用）。
   `setDisplayMode(IconOnly)`。
 - ボタンは `toolbar_button::ToolbarButton`（29pt 四方、枠なし。カーソルを乗せるとアイコンを中心に角丸の背景を描く）。
   別々の項目にするとツールバーが項目の間に広い余白を入れるので、左のボタンは 1 項目にまとめて間隔を決めている。

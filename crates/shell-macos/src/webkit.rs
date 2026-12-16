@@ -113,6 +113,7 @@ fn make_configuration(
             "Version/{} Safari/605.1.15",
             safari_version()
         ))));
+        crate::window::passwords::install_password_watch(mtm, &configuration);
         configuration
     }
 }
