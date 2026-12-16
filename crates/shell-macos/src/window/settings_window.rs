@@ -78,10 +78,17 @@ enum Pane {
     Appearance,
     Tabs,
     Privacy,
+    Extensions,
 }
 
 impl Pane {
-    const ALL: [Self; 4] = [Self::General, Self::Appearance, Self::Tabs, Self::Privacy];
+    const ALL: [Self; 5] = [
+        Self::General,
+        Self::Appearance,
+        Self::Tabs,
+        Self::Privacy,
+        Self::Extensions,
+    ];
 
     fn title(self) -> &'static str {
         match self {
@@ -89,6 +96,7 @@ impl Pane {
             Self::Appearance => "外観",
             Self::Tabs => "タブ",
             Self::Privacy => "プライバシー",
+            Self::Extensions => "拡張機能",
         }
     }
 
@@ -98,6 +106,7 @@ impl Pane {
             Self::Appearance => "paintpalette",
             Self::Tabs => "square.on.square",
             Self::Privacy => "hand.raised",
+            Self::Extensions => "puzzlepiece.extension",
         }
     }
 
@@ -124,10 +133,10 @@ pub(crate) struct SettingsUi {
 }
 
 /// 枠の中の 1 行
-struct Row {
-    title: &'static str,
-    description: Option<&'static str>,
-    control: Retained<NSView>,
+pub(super) struct Row {
+    pub(super) title: String,
+    pub(super) description: Option<String>,
+    pub(super) control: Retained<NSView>,
 }
 
 impl WindowController {
@@ -332,6 +341,33 @@ impl WindowController {
         (row, button)
     }
 
+    /// 設定ウィンドウを開いて、拡張機能を選ぶ
+    pub(crate) fn show_extension_settings(&self) {
+        let window = self
+            .ivars()
+            .settings_window
+            .get_or_init(|| self.make_settings_window());
+        self.show_settings_pane(Pane::Extensions);
+        window.makeKeyAndOrderFront(None);
+    }
+
+    /// 拡張機能を表示しているなら、作り直す（拡張を入れた・外した・切り替えたとき）
+    pub(crate) fn refresh_extension_settings(&self) {
+        let showing = self
+            .ivars()
+            .settings_ui
+            .get()
+            .is_some_and(|ui| ui.pane.get() == Pane::Extensions);
+        if showing {
+            self.show_settings_pane(Pane::Extensions);
+        }
+    }
+
+    /// 設定ウィンドウ（シートを出す先）
+    pub(crate) fn settings_window(&self) -> Option<Retained<NSWindow>> {
+        self.ivars().settings_window.get().cloned()
+    }
+
     /// サイドバーで分類を選んだ
     pub(crate) fn select_settings_pane(&self, tag: isize) {
         if let Some(pane) = Pane::from_tag(tag) {
@@ -396,7 +432,7 @@ impl WindowController {
         title.setFont(Some(&NSFont::boldSystemFontOfSize(PANE_TITLE_FONT_SIZE)));
         stack.addArrangedSubview(&title);
         for (heading, rows) in self.settings_sections(pane) {
-            let section = self.settings_section(heading, rows);
+            let section = self.settings_section(heading.as_deref(), rows);
             stack.addArrangedSubview(&section);
             section
                 .widthAnchor()
@@ -407,23 +443,23 @@ impl WindowController {
     }
 
     /// 分類ごとの見出しと行
-    fn settings_sections(&self, pane: Pane) -> Vec<(Option<&'static str>, Vec<Row>)> {
+    fn settings_sections(&self, pane: Pane) -> Vec<(Option<String>, Vec<Row>)> {
         match pane {
             Pane::General => vec![
                 (
-                    Some("検索"),
+                    Some("検索".into()),
                     vec![Row {
-                        title: "検索エンジン",
-                        description: Some("アドレスバーに URL 以外を入れたときに使います"),
+                        title: "検索エンジン".into(),
+                        description: Some("アドレスバーに URL 以外を入れたときに使います".into()),
                         control: self.search_engine_popup(),
                     }],
                 ),
                 (
-                    Some("翻訳"),
+                    Some("翻訳".into()),
                     vec![Row {
-                        title: "ページの翻訳",
+                        title: "ページの翻訳".into(),
                         description: Some(
-                            "エージェントを選ぶと、その軽いモデルに頼んで訳します（プライベートウィンドウでは macOS の翻訳）",
+                            "エージェントを選ぶと、その軽いモデルに頼んで訳します（プライベートウィンドウでは macOS の翻訳）".into(),
                         ),
                         control: self.translation_popup(),
                     }],
@@ -432,29 +468,30 @@ impl WindowController {
             Pane::Appearance => vec![(
                 None,
                 vec![Row {
-                    title: "テーマ",
-                    description: Some("プライベートウィンドウは常にダークです"),
+                    title: "テーマ".into(),
+                    description: Some("プライベートウィンドウは常にダークです".into()),
                     control: self.theme_popup(),
                 }],
             )],
             Pane::Tabs => vec![(
                 None,
                 vec![Row {
-                    title: "使っていないタブをスリープ",
+                    title: "使っていないタブをスリープ".into(),
                     description: Some(
-                        "30 分表示していないタブのページを閉じて、メモリを空けます（表示すると読み込み直します）",
+                        "30 分表示していないタブのページを閉じて、メモリを空けます（表示すると読み込み直します）".into(),
                     ),
                     control: self
                         .settings_switch(super::tab_sleep::enabled(), sel!(tabSleepChanged:)),
                 }],
             )],
+            Pane::Extensions => self.extension_sections(),
             Pane::Privacy => vec![
                 (
                     None,
                     vec![Row {
-                        title: "広告とトラッカーをブロック",
+                        title: "広告とトラッカーをブロック".into(),
                         description: Some(
-                            "サイトごとの切り替えは、アドレスバーの盾のボタンでできます",
+                            "サイトごとの切り替えは、アドレスバーの盾のボタンでできます".into(),
                         ),
                         control: self.settings_switch(
                             crate::content_blocker::enabled(),
@@ -463,16 +500,16 @@ impl WindowController {
                     }],
                 ),
                 (
-                    Some("閲覧データ"),
+                    Some("閲覧データ".into()),
                     vec![
                         Row {
-                            title: "キャッシュ",
+                            title: "キャッシュ".into(),
                             description: None,
                             control: self.settings_button("消去…", sel!(clearCache:)),
                         },
                         Row {
-                            title: "Cookie とサイトのデータ",
-                            description: Some("サイトからログアウトします"),
+                            title: "Cookie とサイトのデータ".into(),
+                            description: Some("サイトからログアウトします".into()),
                             control: self.settings_button("消去…", sel!(clearSiteData:)),
                         },
                     ],
@@ -549,13 +586,13 @@ impl WindowController {
     /// 枠の中の 1 行（左に名前と説明、右に操作）
     fn settings_row(&self, row: &Row) -> Retained<NSView> {
         let mtm = self.mtm();
-        let title = NSTextField::labelWithString(&NSString::from_str(row.title), mtm);
+        let title = NSTextField::labelWithString(&NSString::from_str(&row.title), mtm);
         let labels = NSStackView::new(mtm);
         labels.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
         labels.setAlignment(objc2_app_kit::NSLayoutAttribute::Leading);
         labels.setSpacing(2.0);
         labels.addArrangedSubview(&title);
-        if let Some(text) = row.description {
+        if let Some(text) = &row.description {
             let description = NSTextField::wrappingLabelWithString(&NSString::from_str(text), mtm);
             // 折り返す幅を決めておく（決めないと、折り返した後の高さが正しく出ない）
             let width = CARD_WIDTH
@@ -623,7 +660,7 @@ impl WindowController {
     }
 
     /// 入れる・切るのスイッチ
-    fn settings_switch(&self, on: bool, action: Sel) -> Retained<NSView> {
+    pub(super) fn settings_switch(&self, on: bool, action: Sel) -> Retained<NSView> {
         let switch = NSSwitch::new(self.mtm());
         switch.setState(if on {
             NSControlStateValueOn
@@ -635,13 +672,13 @@ impl WindowController {
     }
 
     /// 枠の中のボタン
-    fn settings_button(&self, title: &str, action: Sel) -> Retained<NSView> {
+    pub(super) fn settings_button(&self, title: &str, action: Sel) -> Retained<NSView> {
         let button = button(self.mtm(), title, self, action);
         Retained::into_super(Retained::into_super(button))
     }
 
     /// 項目を並べたポップアップ（`selected` の位置を選んでおく）
-    fn settings_popup(
+    pub(super) fn settings_popup(
         &self,
         items: &[(&str, isize)],
         selected: usize,

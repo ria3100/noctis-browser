@@ -27,6 +27,8 @@ const COMMAND_OPTION: NSEventModifierFlags =
 thread_local! {
     /// 「ブックマーク」メニュー（開く前にブックマークを並べ直す）
     static BOOKMARKS_MENU: OnceCell<Retained<NSMenu>> = const { OnceCell::new() };
+    /// 「拡張機能」メニュー（開く前に、表示中のスペースで有効な拡張を並べ直す）
+    static EXTENSIONS_MENU: OnceCell<Retained<NSMenu>> = const { OnceCell::new() };
 }
 
 /// メニューバーを作る
@@ -45,6 +47,13 @@ pub(crate) fn build_main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
         });
     }
     main.addItem(&bookmarks);
+    let extensions = submenu(mtm, "拡張機能", &[]);
+    if let Some(menu) = extensions.submenu() {
+        EXTENSIONS_MENU.with(|m| {
+            let _ = m.set(menu);
+        });
+    }
+    main.addItem(&extensions);
     main.addItem(&develop_menu(mtm));
     let window = window_menu(mtm);
     let help = submenu(mtm, "ヘルプ", &[]);
@@ -60,6 +69,19 @@ pub(crate) fn build_main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
 /// 「ブックマーク」メニュー（build_main_menu の前は None）
 pub(crate) fn bookmarks_menu() -> Option<Retained<NSMenu>> {
     BOOKMARKS_MENU.with(|m| m.get().cloned())
+}
+
+/// 「拡張機能」メニュー（build_main_menu の前は None）
+pub(crate) fn extensions_menu() -> Option<Retained<NSMenu>> {
+    EXTENSIONS_MENU.with(|m| m.get().cloned())
+}
+
+/// `menu` が「拡張機能」メニューか
+pub(crate) fn is_extensions_menu(menu: &NSMenu) -> bool {
+    EXTENSIONS_MENU.with(|m| {
+        m.get()
+            .is_some_and(|b| crate::ui::is_same_object(&**b, menu))
+    })
 }
 
 /// `menu` が「ブックマーク」メニューか

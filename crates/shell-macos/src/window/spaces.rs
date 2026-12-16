@@ -752,6 +752,7 @@ fn delete_space(mtm: MainThreadMarker, target: &Space) {
         controller.remove_space_tabs(&target.id);
     }
     webkit::forget_space_configuration(&target.id);
+    crate::extensions::forget_space(&target.id);
     library::remove_space(&target.id);
     crate::site_permissions::remove_space(&target.id);
     crate::shortcuts::remove_space(&target.id);

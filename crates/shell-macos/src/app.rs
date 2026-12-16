@@ -41,6 +41,8 @@ define_class!(
             let saved = session::load();
             crate::agent::load_sessions();
             crate::chat::install();
+            // Web 拡張機能を読み込み始める（ウィンドウの Web ビューの設定を作る前に、一覧を読む）
+            crate::extensions::init(mtm);
             // 広告とトラッカーの規則を組み立てる（できたらすべての Web ビューに入れる）
             crate::content_blocker::rebuild_all();
             // 使っていないタブを探してスリープするタイマー
@@ -87,7 +89,12 @@ define_class!(
         /// 「ブックマーク」メニューを開く前に、ブックマークを並べ直す
         #[unsafe(method(menuWillOpen:))]
         fn menu_will_open(&self, menu: &NSMenu) {
-            if let Some(controller) = front_controller() {
+            let Some(controller) = front_controller() else {
+                return;
+            };
+            if crate::menu::is_extensions_menu(menu) {
+                controller.fill_extensions_menu(menu);
+            } else {
                 controller.rebuild_bookmarks_menu(menu);
             }
         }
@@ -157,6 +164,10 @@ pub(crate) fn open_browser_window(
     let controller = WindowController::new(mtm, kind);
     register(&controller);
     controller.open_window(saved, url);
+    WindowController::notify_extension_window(
+        &controller,
+        crate::window::extension_bridge::WindowEvent::Opened,
+    );
     controller
 }
 

@@ -366,6 +366,7 @@ impl WindowController {
             has_password_field: false,
         });
         self.sort_tabs_by_space();
+        self.notify_extension_tab_opened(id);
         if let Some(url) = url {
             load(&web_view, url);
         }
@@ -377,6 +378,7 @@ impl WindowController {
     }
 
     pub(crate) fn close_tab_by_id(&self, id: TabId) {
+        self.notify_extension_tab_closing(id, false);
         let (index, tab) = {
             let mut tabs = self.ivars().tabs.borrow_mut();
             let Some(index) = tabs.iter().position(|t| t.id == id) else {
@@ -544,6 +546,9 @@ impl WindowController {
         }
         self.ivars().active_tab.set(Some(id));
         self.touch_tab(id);
+        self.notify_extension_tab_activated(id, previous);
+        // スペースが変わると、有効な拡張も変わる
+        self.refresh_extension_buttons();
         // たたんだスペースのタブに切り替えたら（⌘1 など）、そのスペースを開く
         let space = self
             .ivars()

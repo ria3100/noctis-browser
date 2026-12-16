@@ -27,7 +27,7 @@
 
 **noctis の作り**（`window/toolbar.rs`）
 - 項目: `ITEM_NAVIGATION`（左。サイドバー・戻る・進む・再読み込みのボタンを `NSStackView` に並べた 1 項目）、
-  `ITEM_ADDRESS`（中央、`setCenteredItemIdentifiers`）、`ITEM_CHAT`（エージェントの開閉。開いているときはアクセントカラー。プライベートウィンドウには置かない）、`ITEM_MORE`（右端。押すとボタンの下にメニューを出す）。
+  `ITEM_ADDRESS`（中央、`setCenteredItemIdentifiers`）、`ITEM_EXTENSIONS`（Web 拡張機能。パズルのボタンと「ツールバーに表示」にした拡張のボタン。拡張が 1 つもなければ項目ごと隠す。`window/extension_toolbar.rs`）、`ITEM_CHAT`（エージェントの開閉。開いているときはアクセントカラー。プライベートウィンドウには置かない）、`ITEM_MORE`（右端。押すとボタンの下にメニューを出す）。
 - アドレスバー（`window/address_bar.rs`）の右端には、鍵（パスワードアプリを開く）・翻訳・広告ブロックの盾・星（ブックマーク）を `NSStackView` で並べる
   （`secondary_symbol_button`。使えないページでは隠し、スタックが詰める）。翻訳は訳している間と訳した後に
   アクセントカラーで塗る。盾は表示中のページのドメインで切り替え、止めているときは `shield.slash`。
@@ -192,6 +192,7 @@
   設定は見出しの下の角丸の枠（`CARD_*`）にまとめ、1 行ずつ名前と説明を左、操作を右に置く。
   入れる・切るは `NSSwitch`、選ぶものはポップアップ、消去などはボタン。別のウィンドウを開く行はサイドバーで ↗ を付ける。
   設定を足すときは `settings_sections` に行を足す（値の読み書きは `window/settings.rs`）。
+  「拡張機能」の画面は `window/extension_settings.rs`。拡張ごとのスイッチとボタンは、どの拡張の何かを identifier に入れる。
 - アプリ全体を止めるモーダル（`runModal`）は避け、シートにする（例外は libghostty のコールバックの中など、シートにできない場合）。
 
 ## HIG

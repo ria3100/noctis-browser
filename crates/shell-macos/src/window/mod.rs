@@ -8,6 +8,9 @@ mod address_bar;
 mod bookmarks;
 mod chat_column;
 mod context_menu;
+pub(crate) mod extension_bridge;
+mod extension_settings;
+mod extension_toolbar;
 mod favicon;
 mod find;
 mod inline_explain;
@@ -45,6 +48,19 @@ pub(crate) fn refresh_content_blocking() {
         }
         controller.refresh_blocker_button();
     }
+}
+
+/// Web 拡張機能を入れた・外した・切り替えた・読み込めた。ツールバーのボタンと設定を作り直す。
+/// 設定のスイッチの action の中からも呼ばれるので、送り手のビューを消さないよう後で作り直す
+pub(crate) fn extensions_changed() {
+    let block = block2::RcBlock::new(|| {
+        for controller in all_controllers() {
+            controller.refresh_extension_buttons();
+            controller.refresh_extension_settings();
+        }
+    });
+    // SAFETY: メインキューはブロックをメインスレッドで動かす（呼ぶのもメインスレッド）
+    unsafe { objc2_foundation::NSOperationQueue::mainQueue().addOperationWithBlock(&block) };
 }
 pub(crate) use registry::{
     all_controllers, controller_for_view, controller_for_window, front_controller, register,
@@ -85,7 +101,8 @@ use objc2_foundation::{
 use objc2_web_kit::{
     WKDownload, WKMediaCaptureType, WKNavigation, WKNavigationAction, WKNavigationActionPolicy,
     WKNavigationDelegate, WKNavigationResponse, WKNavigationResponsePolicy, WKPermissionDecision,
-    WKSecurityOrigin, WKUIDelegate, WKWebView, WKWebViewConfiguration, WKWindowFeatures,
+    WKSecurityOrigin, WKUIDelegate, WKWebExtensionTabChangedProperties, WKWebView,
+    WKWebViewConfiguration, WKWindowFeatures,
 };
 use url::Url;
 
@@ -265,6 +282,15 @@ pub(crate) struct Ivars {
     translate_button: OnceCell<Retained<NSButton>>,
     /// アドレスバーの鍵のボタン（パスワードアプリを開く）
     password_button: OnceCell<Retained<NSButton>>,
+    /// ツールバーの拡張機能のボタンを並べる入れ物と、パズルのボタン
+    extensions_stack: OnceCell<Retained<NSStackView>>,
+    extensions_button: OnceCell<Retained<NSButton>>,
+    /// 拡張機能のボタンの項目（拡張が 1 つもなければ隠す）
+    extensions_item: OnceCell<Retained<NSToolbarItem>>,
+    /// ツールバーに出している拡張のボタン（拡張の ID と組で）
+    extension_buttons: RefCell<Vec<(String, Retained<NSButton>)>>,
+    /// 拡張のボタン・メニューの項目の tag が指す拡張の ID（表示中のスペースで有効な拡張の順）
+    extension_ids: RefCell<Vec<String>>,
     /// ツールバーのチャットのボタン
     chat_button: OnceCell<Retained<toolbar_button::ToolbarButton>>,
     /// 左右に並べている 2 つのタブ（左・右）
@@ -464,6 +490,7 @@ define_class!(
         #[unsafe(method(windowDidBecomeKey:))]
         fn window_did_become_key(&self, _notification: &NSNotification) {
             self.refresh_chrome_backdrop();
+            Self::notify_extension_window(&self.retain(), extension_bridge::WindowEvent::Focused);
         }
 
         #[unsafe(method(windowDidResignKey:))]
@@ -872,6 +899,15 @@ define_class!(
                 .find(|t| is_same_object(&*t.web_view, object))
                 .map(|t| (t.id, t.web_view.clone()));
             if let Some((tab, web_view)) = tab {
+                let changed = match key_path.map(std::string::ToString::to_string).as_deref() {
+                    Some("title") => WKWebExtensionTabChangedProperties::Title,
+                    Some("URL") => WKWebExtensionTabChangedProperties::URL,
+                    Some("loading") => WKWebExtensionTabChangedProperties::Loading,
+                    _ => WKWebExtensionTabChangedProperties::None,
+                };
+                if changed != WKWebExtensionTabChangedProperties::None {
+                    self.notify_extension_tab_changed(&web_view, changed);
+                }
                 // 読み込み後にタイトルが変わった（SPA など）。履歴のタイトルを更新する
                 if key_path.is_some_and(|k| k.to_string() == "title")
                     && self.is_recording_history()
@@ -1211,13 +1247,71 @@ define_class!(
             }
         }
 
-        /// サイドバーの行の閉じるボタンが押された（tag がタブの ID）
         /// 「編集」>「パスワードアプリを開く」、アドレスバーの鍵のボタン
         #[unsafe(method(openPasswordsApp:))]
         fn open_passwords_app_action(&self, _sender: Option<&AnyObject>) {
             passwords::open_passwords_app();
         }
 
+        /// ツールバーのパズルのボタン
+        #[unsafe(method(showExtensionsMenu:))]
+        fn show_extensions_menu_action(&self, sender: &NSView) {
+            self.show_extensions_menu(sender);
+        }
+
+        /// 拡張のボタンか、拡張の一覧のメニューの項目（tag が一覧の位置）
+        #[unsafe(method(performExtensionAction:))]
+        fn perform_extension_action_action(&self, sender: Option<&AnyObject>) {
+            if let Some(tag) = extension_toolbar::sender_tag(sender) {
+                self.perform_extension_action(tag);
+            }
+        }
+
+        /// 拡張の一覧のメニューの「ツールバーに表示」
+        #[unsafe(method(toggleExtensionPinned:))]
+        fn toggle_extension_pinned_action(&self, sender: Option<&AnyObject>) {
+            if let Some(tag) = extension_toolbar::sender_tag(sender) {
+                self.toggle_extension_pinned(tag);
+            }
+        }
+
+        /// 「拡張機能の設定…」（設定ウィンドウの拡張機能を開く）
+        #[unsafe(method(showExtensionSettings:))]
+        fn show_extension_settings_action(&self, _sender: Option<&AnyObject>) {
+            self.show_extension_settings();
+        }
+
+        /// 設定の「Chrome ウェブストアから追加…」
+        #[unsafe(method(addExtensionFromStore:))]
+        fn add_extension_from_store_action(&self, _sender: Option<&AnyObject>) {
+            self.add_extension_from_store();
+        }
+
+        /// 設定の「ファイルから追加…」
+        #[unsafe(method(addExtensionFromFile:))]
+        fn add_extension_from_file_action(&self, _sender: Option<&AnyObject>) {
+            self.add_extension_from_file();
+        }
+
+        /// 設定の「Safari 拡張を追加」のメニューの項目（tag が一覧の位置）
+        #[unsafe(method(addSafariExtension:))]
+        fn add_safari_extension_action(&self, sender: &NSMenuItem) {
+            self.add_safari_extension(sender.tag());
+        }
+
+        /// 設定の拡張ごとのスイッチ（どのスイッチかは identifier に入れてある）
+        #[unsafe(method(extensionSwitchChanged:))]
+        fn extension_switch_changed_action(&self, sender: &objc2_app_kit::NSSwitch) {
+            Self::extension_switch_changed(sender);
+        }
+
+        /// 設定の拡張ごとのボタン（どのボタンかは identifier に入れてある）
+        #[unsafe(method(extensionButtonPressed:))]
+        fn extension_button_pressed_action(&self, sender: &NSButton) {
+            self.extension_button_pressed(sender);
+        }
+
+        /// サイドバーの行の閉じるボタンが押された（tag がタブの ID）
         #[unsafe(method(closeTabRow:))]
         fn close_tab_row(&self, sender: &NSButton) {
             if let Some(id) = TabId::from_tag(sender.tag()) {
@@ -2209,7 +2303,12 @@ impl WindowController {
     /// ウィンドウを閉じた。タブの監視を外して、保存するウィンドウから外す
     pub(crate) fn window_closed(&self) {
         // CONTROLLERS から外すと最後の強参照がなくなるので、この関数を抜けるまで自分を保つ
-        let _keep = self.retain();
+        let keep = self.retain();
+        let ids: Vec<TabId> = self.ivars().tabs.borrow().iter().map(|t| t.id).collect();
+        for id in ids {
+            self.notify_extension_tab_closing(id, true);
+        }
+        Self::notify_extension_window(&keep, extension_bridge::WindowEvent::Closed);
         let tabs: Vec<Tab> = self.ivars().tabs.borrow_mut().drain(..).collect();
         for tab in tabs {
             self.detach_web_view(&tab.web_view);

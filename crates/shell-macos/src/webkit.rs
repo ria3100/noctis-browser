@@ -41,7 +41,12 @@ pub(crate) fn space_configuration(
         configurations
             .borrow_mut()
             .entry(space.to_owned())
-            .or_insert_with(|| make_configuration(mtm, &space_data_store(mtm, space)))
+            .or_insert_with(|| {
+                let store = space_data_store(mtm, space);
+                let configuration = make_configuration(mtm, &store);
+                crate::extensions::attach(mtm, &configuration, space, &store);
+                configuration
+            })
             .clone()
     })
 }
@@ -81,7 +86,9 @@ pub(crate) fn space_data_store(mtm: MainThreadMarker, space: &str) -> Retained<W
 pub(crate) fn private_configuration(mtm: MainThreadMarker) -> Retained<WKWebViewConfiguration> {
     // SAFETY: 保存しないデータストアを作るだけ
     let store = unsafe { WKWebsiteDataStore::nonPersistentDataStore(mtm) };
-    make_configuration(mtm, &store)
+    let configuration = make_configuration(mtm, &store);
+    crate::extensions::attach(mtm, &configuration, crate::extensions::PRIVATE_KEY, &store);
+    configuration
 }
 
 /// Web ビューの設定。サイトのデータは `store` に保存する

@@ -1,0 +1,313 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! ツールバーの Web 拡張機能のボタン。
+//!
+//! パズルのボタン 1 つにまとめ、押すと表示中のスペースで有効な拡張の一覧を出す。
+//! 「ツールバーに表示」にした拡張は、パズルのボタンの左に拡張ごとのボタンを並べる。
+//! 拡張のボタンを押すと、拡張の動作（ポップアップを出すか、拡張に知らせるか）を行う。
+//! 同じ一覧は、メニューバーの「拡張機能」メニューにも出す。
+
+use objc2::rc::Retained;
+use objc2::runtime::AnyObject;
+use objc2::{DefinedClass, MainThreadOnly, sel};
+use objc2_app_kit::{
+    NSButton, NSControlStateValueOff, NSControlStateValueOn, NSImage, NSMenu, NSMenuItem,
+    NSStackView, NSToolbarItem, NSUserInterfaceLayoutOrientation, NSView,
+};
+use objc2_foundation::{NSRectEdge, NSSize, NSString};
+use objc2_web_kit::{WKWebExtensionAction, WKWebExtensionContext};
+
+use super::WindowController;
+use super::extension_bridge::tab_object;
+use super::toolbar::toolbar_symbol;
+use super::toolbar_button::{ButtonToolbarItem, TOOLBAR_BUTTON_HEIGHT, ToolbarButton};
+use crate::cocoa::{TargetAction, menu_item};
+use crate::extensions::{self, Installed, PRIVATE_KEY};
+
+/// ツールバーの項目の ID
+pub(crate) const ITEM_EXTENSIONS: &str = "noctis.extensions";
+
+/// パズルのボタンのアイコン
+const EXTENSIONS_SYMBOL: &str = "puzzlepiece.extension";
+
+/// 拡張のアイコンの大きさ
+const EXTENSION_ICON_SIZE: f64 = 16.0;
+
+/// ボタンどうしの間
+const EXTENSION_BUTTON_SPACING: f64 = 2.0;
+
+impl WindowController {
+    /// 拡張のボタンを並べる項目
+    pub(crate) fn make_extensions_item(&self, identifier: &NSString) -> Retained<NSToolbarItem> {
+        let mtm = self.mtm();
+        let stack = NSStackView::new(mtm);
+        stack.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
+        stack.setSpacing(EXTENSION_BUTTON_SPACING);
+        stack
+            .heightAnchor()
+            .constraintEqualToConstant(TOOLBAR_BUTTON_HEIGHT)
+            .setActive(true);
+        let label = "拡張機能";
+        let image = toolbar_symbol(EXTENSIONS_SYMBOL, label);
+        let button = ToolbarButton::new(
+            mtm,
+            ITEM_EXTENSIONS,
+            image.as_deref(),
+            label,
+            self,
+            sel!(showExtensionsMenu:),
+        );
+        stack.addArrangedSubview(&button);
+        let _ = self
+            .ivars()
+            .extensions_button
+            .set(Retained::into_super(button));
+        let _ = self.ivars().extensions_stack.set(stack.clone());
+        let item = ButtonToolbarItem::new(mtm, identifier, &stack);
+        item.setLabel(&NSString::from_str(label));
+        item.setBordered(false);
+        let _ = self
+            .ivars()
+            .extensions_item
+            .set(Retained::into_super(item.clone()));
+        self.refresh_extension_buttons();
+        Retained::into_super(item)
+    }
+
+    /// 表示中のタブの拡張のコントローラのキー
+    fn current_extension_key(&self) -> Option<String> {
+        if self.is_private() {
+            Some(PRIVATE_KEY.to_owned())
+        } else {
+            self.current_space()
+        }
+    }
+
+    /// 表示中のスペースで有効な拡張（入れた順）
+    fn current_extensions(&self) -> Vec<(Installed, Retained<WKWebExtensionContext>)> {
+        self.current_extension_key()
+            .map_or_default(|key| extensions::contexts(&key))
+    }
+
+    /// 拡張のアイコン（表示中のタブでの、拡張のボタンのアイコン）
+    fn extension_icon(&self, context: &WKWebExtensionContext) -> Option<Retained<NSImage>> {
+        let size = NSSize::new(EXTENSION_ICON_SIZE, EXTENSION_ICON_SIZE);
+        let tab = self.ivars().active_tab.get().map(tab_object);
+        // SAFETY: 読み込んだコンテキストの値を読むだけ
+        unsafe {
+            context
+                .actionForTab(tab.as_deref())
+                .and_then(|action| action.iconForSize(size))
+                .or_else(|| context.webExtension().iconForSize(size))
+        }
+    }
+
+    /// 拡張の名前と、バッジ（拡張が出す短い文字）
+    fn extension_label(&self, context: &WKWebExtensionContext) -> (String, String) {
+        let tab = self.ivars().active_tab.get().map(tab_object);
+        // SAFETY: 読み込んだコンテキストの値を読むだけ
+        unsafe {
+            let action = context.actionForTab(tab.as_deref());
+            let name = action
+                .as_ref()
+                .map(|a| a.label().to_string())
+                .filter(|l| !l.is_empty())
+                .or_else(|| context.webExtension().displayName().map(|n| n.to_string()))
+                .unwrap_or_default();
+            let badge = action.map_or_default(|a| a.badgeText().to_string());
+            (name, badge)
+        }
+    }
+
+    /// ツールバーの拡張のボタンを、表示中のスペースに合わせて並べ直す
+    pub(crate) fn refresh_extension_buttons(&self) {
+        let (Some(stack), Some(menu_button)) = (
+            self.ivars().extensions_stack.get(),
+            self.ivars().extensions_button.get(),
+        ) else {
+            return;
+        };
+        for view in &stack.arrangedSubviews() {
+            if !crate::ui::is_same_object(&*view, &**menu_button) {
+                stack.removeView(&view);
+            }
+        }
+        let current = self.current_extensions();
+        // 拡張が 1 つもなければ、項目ごと隠す（ボタンだけ隠すと、幅のない項目が残る）
+        if let Some(item) = self.ivars().extensions_item.get() {
+            item.setHidden(current.is_empty());
+        }
+        let mut buttons = Vec::new();
+        for (index, (entry, context)) in current.iter().enumerate() {
+            if !entry.pinned {
+                continue;
+            }
+            let (name, badge) = self.extension_label(context);
+            let tip = if badge.is_empty() {
+                name.clone()
+            } else {
+                format!("{name}（{badge}）")
+            };
+            let button = ToolbarButton::new(
+                self.mtm(),
+                ITEM_EXTENSIONS,
+                self.extension_icon(context).as_deref(),
+                &tip,
+                self,
+                sel!(performExtensionAction:),
+            );
+            button.setTag(isize::try_from(index).unwrap_or(0));
+            // 拡張のアイコンは色付きなので、そのままの色で出す
+            button.setContentTintColor(None);
+            stack.insertArrangedSubview_atIndex(
+                &button,
+                isize::try_from(stack.arrangedSubviews().count()).unwrap_or(1) - 1,
+            );
+            buttons.push((entry.id.clone(), Retained::into_super(button)));
+        }
+        *self.ivars().extension_buttons.borrow_mut() = buttons;
+        *self.ivars().extension_ids.borrow_mut() = current.into_iter().map(|(e, _)| e.id).collect();
+    }
+
+    /// 拡張の一覧のメニューの項目を作る（パズルのボタンとメニューバーで共有する）
+    pub(crate) fn fill_extensions_menu(&self, menu: &NSMenu) {
+        let mtm = self.mtm();
+        menu.removeAllItems();
+        let current = self.current_extensions();
+        if current.is_empty() {
+            let empty = NSMenuItem::new(mtm);
+            empty.setTitle(&NSString::from_str(
+                "このスペースで有効な拡張機能はありません",
+            ));
+            empty.setEnabled(false);
+            menu.addItem(&empty);
+        }
+        for (index, (_, context)) in current.iter().enumerate() {
+            let (name, badge) = self.extension_label(context);
+            let title = if badge.is_empty() {
+                name
+            } else {
+                format!("{name}（{badge}）")
+            };
+            let item = menu_item(mtm, &title, None, "");
+            item.set_target_action(self, sel!(performExtensionAction:));
+            item.setTag(isize::try_from(index).unwrap_or(0));
+            item.setImage(self.extension_icon(context).as_deref());
+            menu.addItem(&item);
+        }
+        if !current.is_empty() {
+            menu.addItem(&NSMenuItem::separatorItem(mtm));
+            let pinned = NSMenu::new(mtm);
+            for (index, (entry, context)) in current.iter().enumerate() {
+                let (name, _) = self.extension_label(context);
+                let item = menu_item(mtm, &name, None, "");
+                item.set_target_action(self, sel!(toggleExtensionPinned:));
+                item.setTag(isize::try_from(index).unwrap_or(0));
+                item.setState(if entry.pinned {
+                    NSControlStateValueOn
+                } else {
+                    NSControlStateValueOff
+                });
+                pinned.addItem(&item);
+            }
+            let parent = menu_item(mtm, "ツールバーに表示", None, "");
+            parent.setSubmenu(Some(&pinned));
+            menu.addItem(&parent);
+        }
+        menu.addItem(&NSMenuItem::separatorItem(mtm));
+        let settings = menu_item(mtm, "拡張機能の設定…", None, "");
+        settings.set_target_action(self, sel!(showExtensionSettings:));
+        menu.addItem(&settings);
+        *self.ivars().extension_ids.borrow_mut() = current.into_iter().map(|(e, _)| e.id).collect();
+    }
+
+    /// パズルのボタンを押した。一覧のメニューをボタンの下に出す
+    pub(crate) fn show_extensions_menu(&self, sender: &NSView) {
+        let menu = NSMenu::new(self.mtm());
+        self.fill_extensions_menu(&menu);
+        let bounds = sender.bounds();
+        let point = objc2_foundation::NSPoint::new(
+            bounds.origin.x,
+            if sender.isFlipped() {
+                bounds.size.height
+            } else {
+                0.0
+            },
+        );
+        menu.popUpMenuPositioningItem_atLocation_inView(None, point, Some(sender));
+    }
+
+    /// 一覧の `tag` 番目の拡張の ID
+    fn extension_id_at(&self, tag: isize) -> Option<String> {
+        let index = usize::try_from(tag).ok()?;
+        self.ivars().extension_ids.borrow().get(index).cloned()
+    }
+
+    /// 拡張のボタン（かメニューの項目）を押した。表示中のタブで拡張の動作を行う
+    pub(crate) fn perform_extension_action(&self, tag: isize) {
+        let Some(id) = self.extension_id_at(tag) else {
+            return;
+        };
+        let Some((_, context)) = self
+            .current_extensions()
+            .into_iter()
+            .find(|(e, _)| e.id == id)
+        else {
+            return;
+        };
+        let tab = self.ivars().active_tab.get().map(tab_object);
+        // SAFETY: メインスレッドで、拡張に押されたことを知らせるだけ（ポップアップはデリゲートが出す）
+        unsafe { context.performActionForTab(tab.as_deref()) };
+    }
+
+    /// 「ツールバーに表示」を切り替える
+    pub(crate) fn toggle_extension_pinned(&self, tag: isize) {
+        let Some(id) = self.extension_id_at(tag) else {
+            return;
+        };
+        let pinned = extensions::installed()
+            .iter()
+            .any(|e| e.id == id && e.pinned);
+        extensions::set_pinned(&id, !pinned);
+    }
+
+    /// 拡張のポップアップを出す（ツールバーに出しているならそのボタン、なければパズルのボタンの下）
+    pub(crate) fn present_extension_popup(&self, action: &WKWebExtensionAction, id: &str) {
+        let anchor: Option<Retained<NSView>> = self
+            .ivars()
+            .extension_buttons
+            .borrow()
+            .iter()
+            .find(|(button_id, _)| button_id == id)
+            .map(|(_, button)| Retained::into_super(Retained::into_super(button.clone())))
+            .or_else(|| {
+                self.ivars()
+                    .extensions_button
+                    .get()
+                    .map(|b| Retained::into_super(Retained::into_super(b.clone())))
+            });
+        // SAFETY: WebKit が用意したポップオーバーを出すだけ
+        let popover = unsafe { action.popupPopover() };
+        let (Some(anchor), Some(popover)) = (anchor, popover) else {
+            return;
+        };
+        // ボタンが隠れている（ツールバーが狭い）ときは、ウィンドウの中央の上に出す
+        let edge = if anchor.isFlipped() {
+            NSRectEdge::MaxY
+        } else {
+            NSRectEdge::MinY
+        };
+        popover.showRelativeToRect_ofView_preferredEdge(anchor.bounds(), &anchor, edge);
+    }
+}
+
+/// メニューやボタンの送り手から tag を読む
+pub(crate) fn sender_tag(sender: Option<&AnyObject>) -> Option<isize> {
+    let sender = sender?;
+    if let Some(item) = sender.downcast_ref::<NSMenuItem>() {
+        return Some(item.tag());
+    }
+    sender.downcast_ref::<NSButton>().map(|b| b.tag())
+}

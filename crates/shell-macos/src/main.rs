@@ -7,6 +7,9 @@
 //! タブごとに WKWebView を 1 つ持ち、表示中のタブ以外は非表示にする。
 //! キー入力・IME・スクロール・カーソル・コンテキストメニュー・`<select>` などは WKWebView が処理する。
 
+// WindowController の define_class! はメソッドが多く、マクロの展開が既定の深さ（128）を超える
+#![recursion_limit = "256"]
+
 mod agent;
 mod app;
 mod assistant;
@@ -14,6 +17,7 @@ mod chat;
 mod cocoa;
 mod content_blocker;
 mod downloads;
+mod extensions;
 mod find_bar;
 mod library;
 mod link_status;
@@ -58,6 +62,10 @@ fn main() {
     app.setDelegate(Some(ProtocolObject::from_ref(&*controller)));
     // 「ブックマーク」メニューは開く前にブックマークを並べ直す
     if let Some(menu) = menu::bookmarks_menu() {
+        menu.setDelegate(Some(ProtocolObject::from_ref(&*controller)));
+    }
+    // 「拡張機能」メニューも、開く前に表示中のスペースの拡張を並べ直す
+    if let Some(menu) = menu::extensions_menu() {
         menu.setDelegate(Some(ProtocolObject::from_ref(&*controller)));
     }
 
