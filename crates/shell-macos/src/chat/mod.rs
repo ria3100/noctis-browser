@@ -12,7 +12,7 @@
 
 use std::cell::{Cell, OnceCell};
 
-use noctis_agent::adapter::AgentKind;
+use noctis_agent::adapter::{AgentKind, Choice};
 use noctis_agent::transcript::Change;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
@@ -156,6 +156,24 @@ define_class!(
         fn toggle_auto_approve(&self, _sender: Option<&AnyObject>) {
             if let Some(session) = self.ivars().session.get() {
                 agent::set_auto_approve(session, !agent::auto_approve(session));
+            }
+        }
+
+        #[unsafe(method(selectModel:))]
+        fn select_model(&self, sender: Option<&NSMenuItem>) {
+            if let Some(session) = self.ivars().session.get() {
+                let mut settings = agent::model_settings(session);
+                settings.model = represented_choice(sender);
+                agent::set_model_settings(session, settings);
+            }
+        }
+
+        #[unsafe(method(selectEffort:))]
+        fn select_effort(&self, sender: Option<&NSMenuItem>) {
+            if let Some(session) = self.ivars().session.get() {
+                let mut settings = agent::model_settings(session);
+                settings.effort = represented_choice(sender);
+                agent::set_model_settings(session, settings);
             }
         }
 
@@ -592,7 +610,10 @@ impl ChatPanel {
                 );
                 item.set_target_action(self, sel!(selectSession:));
                 item.setTag(session.id.tag());
-                item.setSubtitle(Some(&NSString::from_str(session.kind.title())));
+                item.setSubtitle(Some(&NSString::from_str(&agent_subtitle(
+                    session.id,
+                    session.kind,
+                ))));
                 menu.addItem(&item);
             }
         }
@@ -629,6 +650,33 @@ impl ChatPanel {
     fn more_menu(&self) -> Retained<NSMenu> {
         let mtm = self.mtm();
         let menu = NSMenu::new(mtm);
+        if let Some(session) = self.ivars().session.get()
+            && let Some(kind) = agent::sessions()
+                .into_iter()
+                .find(|s| s.id == session)
+                .map(|s| s.kind)
+        {
+            let settings = agent::model_settings(session);
+            for (title, choices, current, action) in [
+                (
+                    "モデル",
+                    kind.models(),
+                    settings.model.as_deref(),
+                    sel!(selectModel:),
+                ),
+                (
+                    "思考の深さ",
+                    kind.efforts(),
+                    settings.effort.as_deref(),
+                    sel!(selectEffort:),
+                ),
+            ] {
+                let item = menu_item(mtm, title, None, "");
+                item.setSubmenu(Some(&self.choice_menu(choices, current, action)));
+                menu.addItem(&item);
+            }
+            menu.addItem(&NSMenuItem::separatorItem(mtm));
+        }
         for (title, action) in [
             ("ページの操作を確認しない", sel!(toggleAutoApprove:)),
             ("会話を消去（/clear）", sel!(clearChat:)),
@@ -636,6 +684,31 @@ impl ChatPanel {
         ] {
             let item = menu_item(mtm, title, Some(action), "");
             item.set_target_action(self, action);
+            menu.addItem(&item);
+        }
+        menu
+    }
+
+    /// モデルや思考の深さの選択肢のメニュー（先頭は「既定」。選んでいるものに印を付ける）
+    fn choice_menu(
+        &self,
+        choices: &[Choice],
+        current: Option<&str>,
+        action: Sel,
+    ) -> Retained<NSMenu> {
+        let mtm = self.mtm();
+        let menu = NSMenu::new(mtm);
+        let entries = std::iter::once(("", "既定")).chain(choices.iter().map(|c| (c.id, c.title)));
+        for (id, title) in entries {
+            let item = menu_item(mtm, title, Some(action), "");
+            item.set_target_action(self, action);
+            crate::cocoa::set_represented_object(&item, &NSString::from_str(id));
+            let selected = current.unwrap_or_default() == id;
+            item.setState(if selected {
+                NSControlStateValueOn
+            } else {
+                NSControlStateValueOff
+            });
             menu.addItem(&item);
         }
         menu
@@ -791,6 +864,24 @@ fn make_chat_web_view(mtm: MainThreadMarker) -> Retained<WKWebView> {
         let _: () = msg_send![&web_view, setValue: &*NSNumber::new_bool(false), forKey: &*NSString::from_str("drawsBackground")];
     }
     web_view
+}
+
+/// メニュー項目に入れた選択肢の ID（空なら「既定」で None）
+fn represented_choice(sender: Option<&NSMenuItem>) -> Option<String> {
+    sender
+        .and_then(NSMenuItem::representedObject)
+        .and_then(|object| object.downcast::<NSString>().ok())
+        .map(|s| s.to_string())
+        .filter(|id| !id.is_empty())
+}
+
+/// セッションの選択に出す、エージェントの名前（モデルを選んでいれば「Claude Code · Haiku」）
+fn agent_subtitle(session: SessionId, kind: AgentKind) -> String {
+    let model = agent::model_settings(session).model;
+    match model.and_then(|id| kind.models().iter().find(|c| c.id == id)) {
+        Some(choice) => format!("{} · {}", kind.title(), choice.title),
+        None => kind.title().to_owned(),
+    }
 }
 
 /// 確認のカードの答えを返すリンクの頭

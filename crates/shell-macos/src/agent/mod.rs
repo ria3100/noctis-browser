@@ -20,7 +20,7 @@ use std::cell::{Cell, RefCell};
 use std::io::Read;
 
 use block2::RcBlock;
-use noctis_agent::adapter::{AgentEvent, AgentKind, uuid_v4};
+use noctis_agent::adapter::{AgentEvent, AgentKind, ModelSettings, uuid_v4};
 use noctis_agent::scope::{SessionScope, TabKey};
 use noctis_agent::transcript::{Approval, Change, Item, NoticeLevel, Transcript};
 use objc2_foundation::NSOperationQueue;
@@ -61,6 +61,10 @@ pub(crate) struct Session {
     transcript: Transcript,
     /// 確認せずに操作してよいか（セッションごとにユーザーが選ぶ）
     auto_approve: bool,
+    /// 選んだモデルと思考の深さ
+    settings: ModelSettings,
+    /// モデルを変えたので、返答が終わったら Claude Code を起動し直す
+    restart_after_turn: bool,
     /// このセッションが操作中のタブ（ほかのセッションは操作できない。返答が終わったら外す）
     locked_tabs: Vec<TabKey>,
     /// 答えを待っている操作の確認（ID と、答えを受け取る関数）
@@ -138,6 +142,7 @@ pub(crate) fn create_session(workspace: &str, kind: AgentKind) -> Option<Session
         conversation: None,
         transcript: Transcript::default(),
         auto_approve: false,
+        settings: ModelSettings::default(),
     })?;
     save(id);
     notify(Update::List);
@@ -153,6 +158,7 @@ struct SavedSession {
     conversation: Option<String>,
     transcript: Transcript,
     auto_approve: bool,
+    settings: ModelSettings,
 }
 
 fn insert_session(saved: SavedSession) -> Option<SessionId> {
@@ -177,6 +183,8 @@ fn insert_session(saved: SavedSession) -> Option<SessionId> {
             last_tab: None,
             transcript: saved.transcript,
             auto_approve: saved.auto_approve,
+            settings: saved.settings,
+            restart_after_turn: false,
             locked_tabs: Vec::new(),
             approvals: Vec::new(),
             next_approval: 0,
@@ -231,6 +239,10 @@ fn read_saved(dir: &std::path::Path) -> Option<SavedSession> {
         conversation: meta["conversation"].as_str().map(str::to_owned),
         transcript: Transcript::from_json(&chat),
         auto_approve: meta["auto_approve"] == true,
+        settings: ModelSettings {
+            model: meta["model"].as_str().map(str::to_owned),
+            effort: meta["effort"].as_str().map(str::to_owned),
+        },
     })
 }
 
@@ -247,6 +259,8 @@ fn save(id: SessionId) {
             "created": session.created,
             "conversation": session.conversation,
             "auto_approve": session.auto_approve,
+            "model": session.settings.model,
+            "effort": session.settings.effort,
         });
         process::write_session_files(
             &session.key,
@@ -318,6 +332,7 @@ pub(crate) fn send_prompt(id: SessionId, text: &str) {
                 &session.endpoint,
                 &conversation,
                 resume,
+                &session.settings,
             ) {
                 Ok(running) => session.agent = Some(running),
                 Err(error) => return Some(error),
@@ -388,6 +403,9 @@ type ApprovalReply = Box<dyn FnOnce(bool)>;
 /// 返答が終わった: 操作中のタブを外し、答えを待っている確認は許可しなかったことにする
 fn finish_turn(id: SessionId) {
     let (tabs, approvals) = with_session(id, |s| {
+        if std::mem::take(&mut s.restart_after_turn) {
+            stop_agent(s);
+        }
         (
             std::mem::take(&mut s.locked_tabs),
             std::mem::take(&mut s.approvals),
@@ -549,6 +567,37 @@ fn set_approval_state(id: SessionId, approval: &str, state: Approval) {
     }
 }
 
+/// エージェントを止める（次の発言で、保存した会話の続きから起動し直す）
+fn stop_agent(session: &mut Session) {
+    if let Some(mut running) = session.agent.take() {
+        running.kill();
+    }
+}
+
+/// 選んでいるモデルと思考の深さ
+pub(crate) fn model_settings(id: SessionId) -> ModelSettings {
+    with_session(id, |s| s.settings.clone()).unwrap_or_default()
+}
+
+/// モデルと思考の深さを変える。agy は動いたまま切り替え、Claude Code は起動し直す
+/// （返答の途中なら、終わってから）
+pub(crate) fn set_model_settings(id: SessionId, settings: ModelSettings) {
+    with_session(id, |s| {
+        s.settings = settings.clone();
+        let busy = s.busy;
+        let Some(running) = &mut s.agent else { return };
+        if !process::set_settings(running, settings) {
+            if busy {
+                s.restart_after_turn = true;
+            } else {
+                stop_agent(s);
+            }
+        }
+    });
+    save(id);
+    notify(Update::List);
+}
+
 /// 確認せずに操作してよいか
 pub(crate) fn auto_approve(id: SessionId) -> bool {
     with_session(id, |s| s.auto_approve).unwrap_or(false)
@@ -695,6 +744,7 @@ fn on_main(work: impl FnOnce() + Send + 'static) {
 /// - `NOCTIS_AGENT_DEBUG=<ワークスペース>,…`: セッションを作り、中継の接続先を標準エラーに出す
 /// - `NOCTIS_AGENT_DEBUG_PROMPT=<claude|agy>:<ワークスペース>:<発言>`: エージェントを起動して発言を送る
 /// - `NOCTIS_AGENT_DEBUG_AUTO_APPROVE`: 上の 2 つで作るセッションを、ページの操作を確認しないものにする
+/// - `NOCTIS_AGENT_DEBUG_MODEL=<モデル>:<思考の深さ>`: 上の発言のセッションのモデルを選ぶ
 /// - `NOCTIS_AGENT_DEBUG_SHOW_CHAT`: 起動したら手前のウィンドウでチャットを開く
 pub(crate) fn start_debug_session() {
     if let Ok(workspaces) = std::env::var("NOCTIS_AGENT_DEBUG") {
@@ -729,6 +779,17 @@ pub(crate) fn start_debug_session() {
         if let Some(id) = create_session(workspace, kind) {
             if std::env::var_os("NOCTIS_AGENT_DEBUG_AUTO_APPROVE").is_some() {
                 set_auto_approve(id, true);
+            }
+            if let Ok(spec) = std::env::var("NOCTIS_AGENT_DEBUG_MODEL") {
+                let (model, effort) = spec.split_once(':').unwrap_or((spec.as_str(), ""));
+                let some = |v: &str| (!v.is_empty()).then(|| v.to_owned());
+                set_model_settings(
+                    id,
+                    ModelSettings {
+                        model: some(model),
+                        effort: some(effort),
+                    },
+                );
             }
             send_prompt(id, text);
         }

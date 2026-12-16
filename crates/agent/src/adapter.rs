@@ -53,6 +53,62 @@ impl AgentKind {
     }
 }
 
+/// 選べるモデルや思考の深さの 1 つ（`id` はエージェントに渡す値、`title` は画面に出す名前）
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Choice {
+    pub id: &'static str,
+    pub title: &'static str,
+}
+
+const fn choice(id: &'static str, title: &'static str) -> Choice {
+    Choice { id, title }
+}
+
+/// Claude Code のモデル（`--model` の別名。いつも最新の版になる）
+const CLAUDE_MODELS: &[Choice] = &[
+    choice("opus", "Opus"),
+    choice("sonnet", "Sonnet"),
+    choice("haiku", "Haiku"),
+];
+
+/// agy のモデル（ACP の設定 `model` の値）
+const AGY_MODELS: &[Choice] = &[
+    choice("gemini-4-neon", "Gemini 4 Neon"),
+    choice("gemini-4-carbon", "Gemini 4 Carbon"),
+    choice("gemini-4-hydrogen", "Gemini 4 Hydrogen"),
+    choice("claude-sonnet-5-5", "Claude Sonnet 5.5"),
+    choice("claude-opus-5-5", "Claude Opus 5.5"),
+];
+
+/// 思考の深さ（Claude Code の `--effort`、agy の設定 `thought_level`）
+const EFFORTS: &[Choice] = &[
+    choice("low", "低"),
+    choice("medium", "中"),
+    choice("high", "高"),
+];
+
+impl AgentKind {
+    /// 選べるモデル
+    pub fn models(self) -> &'static [Choice] {
+        match self {
+            Self::ClaudeCode => CLAUDE_MODELS,
+            Self::Agy => AGY_MODELS,
+        }
+    }
+
+    /// 選べる思考の深さ
+    pub fn efforts(self) -> &'static [Choice] {
+        EFFORTS
+    }
+}
+
+/// セッションごとに選んだモデルと思考の深さ（None はエージェントの既定）
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ModelSettings {
+    pub model: Option<String>,
+    pub effort: Option<String>,
+}
+
 /// ツールの呼び出しの状態
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToolStatus {

@@ -17,9 +17,14 @@ use std::sync::OnceLock;
 
 use noctis_agent::adapter::acp::AcpAdapter;
 use noctis_agent::adapter::claude::ClaudeAdapter;
-use noctis_agent::adapter::{AgentEvent, AgentKind, Bridge, Output};
+use noctis_agent::adapter::{AgentEvent, AgentKind, Bridge, ModelSettings, Output};
 
 use super::{Endpoint, SessionId, on_main, with_session};
+
+thread_local! {
+    /// 最後に使った起動の番号
+    static NEXT_SERIAL: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
 
 /// アダプタ（エージェントの種類ごと）
 pub(super) enum Adapter {
@@ -59,6 +64,8 @@ impl Adapter {
 
 /// 動いているエージェント
 pub(super) struct Running {
+    /// 起動ごとの番号（止めた前のプロセスから遅れて届く行や終了を、新しいプロセスのものと取り違えない）
+    serial: u64,
     adapter: Adapter,
     /// 起動が終わるまでは None（その間のプロンプトは `queued` にためる）
     io: Option<(Child, ChildStdin)>,
@@ -141,6 +148,7 @@ pub(super) fn spawn(
     endpoint: &Endpoint,
     conversation: &str,
     resume: bool,
+    settings: &ModelSettings,
 ) -> Result<Running, String> {
     let dir = session_dir(key).ok_or("HOME is not set")?;
     let cwd = dir.join("cwd");
@@ -162,24 +170,43 @@ pub(super) fn spawn(
                 .map_err(|e| format!("cannot write the MCP settings: {e}"))?;
             (
                 Adapter::Claude(ClaudeAdapter::new()),
-                ClaudeAdapter::arguments(&config.display().to_string(), conversation, resume),
+                ClaudeAdapter::arguments(
+                    &config.display().to_string(),
+                    conversation,
+                    resume,
+                    settings,
+                ),
             )
         }
         AgentKind::Agy => {
             let data = dir.join("agy");
-            let settings = data.join("antigravity-cli");
-            create_private_dir(&settings)
+            let agy_settings = data.join("antigravity-cli");
+            create_private_dir(&agy_settings)
                 .map_err(|e| format!("cannot create the agent folder: {e}"))?;
-            write_private_file(&settings.join("settings.json"), AcpAdapter::AGY_SETTINGS)
-                .map_err(|e| format!("cannot write the agent settings: {e}"))?;
+            write_private_file(
+                &agy_settings.join("settings.json"),
+                AcpAdapter::AGY_SETTINGS,
+            )
+            .map_err(|e| format!("cannot write the agent settings: {e}"))?;
             let resume = resume.then(|| conversation.to_owned());
             (
-                Adapter::Acp(AcpAdapter::new(&cwd.display().to_string(), bridge, resume)),
+                Adapter::Acp(AcpAdapter::new(
+                    &cwd.display().to_string(),
+                    bridge,
+                    resume,
+                    settings.clone(),
+                )),
                 AcpAdapter::agy_arguments(&data.display().to_string()),
             )
         }
     };
+    let serial = NEXT_SERIAL.with(|next| {
+        let serial = next.get() + 1;
+        next.set(serial);
+        serial
+    });
     let mut running = Running {
+        serial,
         adapter,
         io: None,
         queued: Vec::new(),
@@ -190,20 +217,20 @@ pub(super) fn spawn(
     let log = dir.join("agent.log");
     std::thread::Builder::new()
         .name("noctis-agent-process".into())
-        .spawn(move || run(session, kind, &args, &cwd, &log))
+        .spawn(move || run(session, serial, kind, &args, &cwd, &log))
         .map_err(|e| e.to_string())?;
     Ok(running)
 }
 
 /// 別のスレッドで: 実行ファイルを探して起動し、標準出力を 1 行ずつメインスレッドへ送る
-fn run(session: SessionId, kind: AgentKind, args: &[String], cwd: &Path, log: &Path) {
+fn run(session: SessionId, serial: u64, kind: AgentKind, args: &[String], cwd: &Path, log: &Path) {
     let Some(program) = find_program(kind.program()) else {
         let message = format!(
             "{}（{}）が見つかりません。インストールしてサインインしてから、もう一度送ってください。",
             kind.title(),
             kind.program()
         );
-        on_main(move || failed(session, message));
+        on_main(move || failed(session, serial, message));
         return;
     };
     let stderr = std::fs::File::create(log).map_or_else(|_| Stdio::null(), Stdio::from);
@@ -224,7 +251,7 @@ fn run(session: SessionId, kind: AgentKind, args: &[String], cwd: &Path, log: &P
         Ok(child) => child,
         Err(error) => {
             let message = format!("could not start {}: {error}", kind.program());
-            on_main(move || failed(session, message));
+            on_main(move || failed(session, serial, message));
             return;
         }
     };
@@ -232,19 +259,19 @@ fn run(session: SessionId, kind: AgentKind, args: &[String], cwd: &Path, log: &P
         let _ = child.kill();
         return;
     };
-    on_main(move || attach(session, child, stdin));
+    on_main(move || attach(session, serial, child, stdin));
     for line in BufReader::new(stdout).lines() {
         let Ok(line) = line else { break };
-        on_main(move || received(session, &line));
+        on_main(move || received(session, serial, &line));
     }
-    on_main(move || exited(session));
+    on_main(move || exited(session, serial));
 }
 
 /// 起動できた（メインスレッド）。ためていた行を送る
-fn attach(session: SessionId, child: Child, stdin: ChildStdin) {
+fn attach(session: SessionId, serial: u64, child: Child, stdin: ChildStdin) {
     let mut io = Some((child, stdin));
     with_session(session, |s| {
-        if let Some(running) = &mut s.agent {
+        if let Some(running) = s.agent.as_mut().filter(|r| r.serial == serial) {
             running.io = io.take();
             let queued = std::mem::take(&mut running.queued);
             running.write(&queued);
@@ -258,9 +285,9 @@ fn attach(session: SessionId, child: Child, stdin: ChildStdin) {
 }
 
 /// 1 行届いた（メインスレッド）
-fn received(session: SessionId, line: &str) {
+fn received(session: SessionId, serial: u64, line: &str) {
     let events = with_session(session, |s| {
-        let running = s.agent.as_mut()?;
+        let running = s.agent.as_mut().filter(|r| r.serial == serial)?;
         let output = running.adapter.handle(line);
         running.write(&output.replies);
         Some(output.events)
@@ -273,18 +300,31 @@ fn received(session: SessionId, line: &str) {
 }
 
 /// 終わった（メインスレッド）
-fn exited(session: SessionId) {
+fn exited(session: SessionId, serial: u64) {
     let was_running = with_session(session, |s| {
-        let running = s.agent.take();
-        running.is_some()
+        if s.agent.as_ref().is_some_and(|r| r.serial == serial) {
+            s.agent = None;
+            true
+        } else {
+            false
+        }
     });
     if was_running == Some(true) {
         super::agent_event(session, &AgentEvent::Error("the agent has stopped".into()));
     }
 }
 
-fn failed(session: SessionId, message: String) {
-    with_session(session, |s| s.agent = None);
+fn failed(session: SessionId, serial: u64, message: String) {
+    let current = with_session(session, |s| {
+        let current = s.agent.as_ref().is_some_and(|r| r.serial == serial);
+        if current {
+            s.agent = None;
+        }
+        current
+    });
+    if current != Some(true) {
+        return;
+    }
     super::agent_event(session, &AgentEvent::Error(message));
 }
 
@@ -292,6 +332,18 @@ fn failed(session: SessionId, message: String) {
 pub(super) fn prompt(running: &mut Running, text: &str) {
     let lines = running.adapter.prompt(text);
     running.write(&lines);
+}
+
+/// 動いたままモデルと思考の深さを変える。起動し直さないと変えられなければ false
+pub(super) fn set_settings(running: &mut Running, settings: ModelSettings) -> bool {
+    match &mut running.adapter {
+        Adapter::Acp(adapter) => {
+            let lines = adapter.set_settings(settings);
+            running.write(&lines);
+            true
+        }
+        Adapter::Claude(_) => false,
+    }
 }
 
 /// 返答を止める

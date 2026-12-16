@@ -472,21 +472,20 @@ fn settle(call: Call, web_view: Retained<WKWebView>, done: String) {
             // 結果に新しいページの outline を付ける（エージェントが page_snapshot を呼び直さずに次へ進める）
             let target = web_view.clone();
             run_page_function(&target, "snapshot()", move |result| {
-                let outline = match result {
-                    Ok(value) => format!(
+                let outline = if let Ok(value) = result {
+                    format!(
                         "Title: {}\nURL: {}\n\n{}",
                         value["title"].as_str().unwrap_or_default(),
                         value["url"].as_str().unwrap_or_default(),
                         value["outline"].as_str().unwrap_or_default()
-                    ),
-                    Err(_) => {
-                        let title = web_view.page_title().map_or_default(|t| t.to_string());
-                        let url = web_view
-                            .url()
-                            .and_then(|u| u.absoluteString())
-                            .map_or_default(|u| u.to_string());
-                        format!("Title: {title}\nURL: {url}\n\n(the outline is not available)")
-                    }
+                    )
+                } else {
+                    let title = web_view.page_title().map_or_default(|t| t.to_string());
+                    let url = web_view
+                        .url()
+                        .and_then(|u| u.absoluteString())
+                        .map_or_default(|u| u.to_string());
+                    format!("Title: {title}\nURL: {url}\n\n(the outline is not available)")
                 };
                 call.finish(Ok(vec![Content::Text(format!(
                     "Done: {done}.\n\nThe page now (same outline as page_snapshot; refs of unchanged elements stay the same):\n{outline}"

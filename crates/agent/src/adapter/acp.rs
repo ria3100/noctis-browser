@@ -13,7 +13,7 @@ use std::collections::VecDeque;
 
 use serde_json::{Value, json};
 
-use super::{AgentEvent, Bridge, Output, ToolStatus};
+use super::{AgentEvent, Bridge, ModelSettings, Output, ToolStatus};
 use crate::mcp::SERVER_NAME;
 
 /// noctis のツールの名前の前に付く文字列（agy は `mcp_<サーバー>_<ツール>` にする）
@@ -47,11 +47,14 @@ pub struct AcpAdapter {
     /// 返事を待っている session/prompt の ID
     prompt_ids: Vec<u64>,
     next_id: u64,
+    /// 選んだモデルと思考の深さ（会話を開いたら送る）
+    settings: ModelSettings,
 }
 
 impl AcpAdapter {
-    pub fn new(cwd: &str, bridge: Bridge, resume: Option<String>) -> Self {
+    pub fn new(cwd: &str, bridge: Bridge, resume: Option<String>, settings: ModelSettings) -> Self {
         Self {
+            settings,
             state: State::Initializing,
             cwd: cwd.to_owned(),
             bridge,
@@ -105,6 +108,39 @@ impl AcpAdapter {
             ],
             None => Vec::new(),
         }
+    }
+
+    /// モデルと思考の深さを変える行（会話を開く前なら、開いたときに送る）
+    pub fn set_settings(&mut self, settings: ModelSettings) -> Vec<String> {
+        self.settings = settings;
+        if self.state == State::Ready {
+            self.settings_lines()
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// 選んだモデルと思考の深さを、ACP の設定（session/set_config_option）で送る行。
+    /// 返事は使わない（失敗してもエージェントの既定のまま続ける）
+    fn settings_lines(&mut self) -> Vec<String> {
+        let Some(session) = self.session.clone() else {
+            return Vec::new();
+        };
+        let mut lines = Vec::new();
+        for (config, value) in [
+            ("model", &self.settings.model),
+            ("thought_level", &self.settings.effort),
+        ] {
+            let Some(value) = value.clone() else { continue };
+            let id = self.next_id;
+            self.next_id += 1;
+            lines.push(request(
+                id,
+                "session/set_config_option",
+                &json!({ "sessionId": session, "configId": config, "value": value }),
+            ));
+        }
+        lines
     }
 
     fn send_prompt(&mut self, text: &str) -> Vec<String> {
@@ -204,6 +240,8 @@ impl AcpAdapter {
                 output.events.push(AgentEvent::Ready {
                     conversation: session,
                 });
+                let lines = self.settings_lines();
+                output.replies.extend(lines);
                 while let Some(text) = self.queued.pop_front() {
                     let lines = self.send_prompt(&text);
                     output.replies.extend(lines);
@@ -260,12 +298,16 @@ impl AcpAdapter {
         let allow = params["toolCall"]["name"]
             .as_str()
             .is_some_and(|name| name.starts_with(TOOL_PREFIX));
-        let wanted = if allow { "allow_once" } else { "reject_once" };
-        let option = params["options"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find(|o| o["kind"] == wanted)
+        // noctis のツールは「常に許可」で答え、2 回目からは尋ねられないようにする（なければ「今回だけ」）
+        let wanted: &[&str] = if allow {
+            &["allow_always", "allow_once"]
+        } else {
+            &["reject_once"]
+        };
+        let options = params["options"].as_array().map_or(&[][..], Vec::as_slice);
+        let option = wanted
+            .iter()
+            .find_map(|kind| options.iter().find(|o| o["kind"] == *kind))
             .and_then(|o| o["optionId"].as_str());
         if !allow {
             output.events.push(AgentEvent::Denied { tool });
@@ -299,7 +341,12 @@ mod tests {
             program: "/x/noctis-agent".into(),
             env: vec![("NOCTIS_AGENT_TOKEN".into(), "t".into())],
         };
-        AcpAdapter::new("/cwd", bridge, resume.map(str::to_owned))
+        AcpAdapter::new(
+            "/cwd",
+            bridge,
+            resume.map(str::to_owned),
+            ModelSettings::default(),
+        )
     }
 
     fn parse(line: &str) -> Value {
@@ -391,6 +438,43 @@ mod tests {
             }],
             "denied event"
         );
+    }
+
+    #[test]
+    fn permission_prefers_allow_always_for_noctis_tools() {
+        let mut a = adapter(None);
+        let out = a.handle(r#"{"jsonrpc":"2.0","id":"9","method":"session/request_permission","params":{"toolCall":{"name":"mcp_noctis_click"},"options":[{"optionId":"once","kind":"allow_once"},{"optionId":"always","kind":"allow_always"},{"optionId":"deny","kind":"reject_once"}]}}"#);
+        assert_eq!(
+            parse(&out.replies[0])["result"]["outcome"]["optionId"],
+            "always",
+            "always"
+        );
+    }
+
+    #[test]
+    fn settings_are_sent_after_the_session_opens() {
+        let bridge = Bridge {
+            program: "/x".into(),
+            env: Vec::new(),
+        };
+        let settings = ModelSettings {
+            model: Some("gemini-4-neon".into()),
+            effort: Some("low".into()),
+        };
+        let mut a = AcpAdapter::new("/cwd", bridge, None, settings);
+        a.start();
+        a.handle(r#"{"jsonrpc":"2.0","id":1,"result":{"agentCapabilities":{}}}"#);
+        let out = a.handle(r#"{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s1"}}"#);
+        let sent: Vec<Value> = out.replies.iter().map(|r| parse(r)).collect();
+        assert_eq!(sent.len(), 2, "two settings");
+        assert_eq!(sent[0]["method"], "session/set_config_option", "method");
+        assert_eq!(sent[0]["params"]["configId"], "model", "model");
+        assert_eq!(sent[1]["params"]["value"], "low", "effort");
+        let later = a.set_settings(ModelSettings {
+            model: Some("gemini-4-carbon".into()),
+            effort: None,
+        });
+        assert_eq!(later.len(), 1, "live change");
     }
 
     #[test]

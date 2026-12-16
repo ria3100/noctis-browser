@@ -13,7 +13,7 @@ use std::collections::HashMap;
 
 use serde_json::{Value, json};
 
-use super::{AgentEvent, Bridge, Output, ToolStatus};
+use super::{AgentEvent, Bridge, ModelSettings, Output, ToolStatus};
 use crate::mcp::SERVER_NAME;
 
 /// noctis のツールの名前の前に付く文字列
@@ -34,7 +34,12 @@ impl ClaudeAdapter {
     }
 
     /// 起動の引数。`conversation` は会話の ID、`resume` なら続きから始める
-    pub fn arguments(mcp_config: &str, conversation: &str, resume: bool) -> Vec<String> {
+    pub fn arguments(
+        mcp_config: &str,
+        conversation: &str,
+        resume: bool,
+        settings: &ModelSettings,
+    ) -> Vec<String> {
         let mut args: Vec<String> = [
             "-p",
             "--input-format",
@@ -60,6 +65,12 @@ impl ClaudeAdapter {
         .collect();
         args.push(if resume { "--resume" } else { "--session-id" }.to_owned());
         args.push(conversation.to_owned());
+        if let Some(model) = &settings.model {
+            args.extend(["--model".to_owned(), model.clone()]);
+        }
+        if let Some(effort) = &settings.effort {
+            args.extend(["--effort".to_owned(), effort.clone()]);
+        }
         args
     }
 
@@ -204,7 +215,7 @@ mod tests {
 
     #[test]
     fn arguments_disable_builtin_tools_and_choose_resume() {
-        let args = ClaudeAdapter::arguments("{}", "abc", false);
+        let args = ClaudeAdapter::arguments("{}", "abc", false, &ModelSettings::default());
         let tools = args.iter().position(|a| a == "--tools").expect("--tools");
         assert_eq!(args[tools + 1], "", "no builtin tools");
         assert!(
@@ -216,8 +227,22 @@ mod tests {
             ["--session-id", "abc"],
             "new conversation"
         );
-        let args = ClaudeAdapter::arguments("{}", "abc", true);
+        let args = ClaudeAdapter::arguments("{}", "abc", true, &ModelSettings::default());
         assert_eq!(&args[args.len() - 2..], ["--resume", "abc"], "resume");
+    }
+
+    #[test]
+    fn arguments_choose_model_and_effort() {
+        let settings = ModelSettings {
+            model: Some("haiku".into()),
+            effort: Some("low".into()),
+        };
+        let args = ClaudeAdapter::arguments("{}", "abc", true, &settings);
+        assert_eq!(
+            &args[args.len() - 4..],
+            ["--model", "haiku", "--effort", "low"],
+            "model and effort"
+        );
     }
 
     #[test]
