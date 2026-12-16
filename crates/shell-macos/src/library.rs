@@ -767,10 +767,11 @@ fn start_of_day(days: i64) -> i64 {
     today + days * 24 * 60 * 60
 }
 
-fn index_set_to_vec(set: &NSIndexSet) -> Vec<usize> {
+pub(crate) fn index_set_to_vec(set: &NSIndexSet) -> Vec<usize> {
     let mut indexes = Vec::new();
     let mut index = set.firstIndex();
-    while index != usize::MAX {
+    // 終わりは NSNotFound（NSIntegerMax。usize::MAX ではない）
+    while index != objc2_foundation::NSNotFound.cast_unsigned() {
         indexes.push(index);
         index = set.indexGreaterThanIndex(index);
     }

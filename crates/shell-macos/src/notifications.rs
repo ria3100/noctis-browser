@@ -269,12 +269,12 @@ extern "C" fn show(page: Ref, notification: Ref, _client_info: *const c_void) {
         (api.security_origin_copy_to_string)((api.notification_get_security_origin)(notification)),
     );
     // 許可していないワークスペースのページからの通知は出さない
-    let allowed = workspace_of_page(page as usize).is_some_and(|workspace| {
-        site_permissions::get(&workspace, Permission::Notifications, &origin) == Some(true)
-    });
-    if !allowed {
+    let Some(workspace) = workspace_of_page(page as usize).filter(|workspace| {
+        site_permissions::get(workspace, Permission::Notifications, &origin) == Some(true)
+    }) else {
         return;
-    }
+    };
+    site_permissions::touch(&workspace, &origin);
     let silent = (api.notification_get_alert)(notification) == ALERT_SILENT;
     // 同じタグの通知は置き換える（Notification API の仕様）
     let identifier = if tag.is_empty() {

@@ -22,6 +22,7 @@ mod security;
 mod session;
 mod site_data;
 mod site_permissions;
+mod site_permissions_window;
 mod suggestions;
 mod terminal;
 mod translate;

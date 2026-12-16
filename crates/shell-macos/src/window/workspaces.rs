@@ -707,6 +707,7 @@ pub(crate) fn workspaces_changed() {
         controller.refresh_tab_list();
     }
     library::workspaces_changed();
+    crate::site_permissions_window::workspaces_changed();
     crate::app::save_all_sessions();
 }
 

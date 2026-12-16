@@ -112,6 +112,7 @@ fn app_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
             item(mtm, "すべてを表示", Some(sel!(unhideAllApplications:)), ""),
             NSMenuItem::separatorItem(mtm),
             item(mtm, "設定…", Some(sel!(showSettings:)), ","),
+            item(mtm, "サイトの許可…", Some(sel!(showSitePermissions:)), ""),
             NSMenuItem::separatorItem(mtm),
             item(mtm, "noctis を終了", Some(sel!(terminate:)), "q"),
         ],

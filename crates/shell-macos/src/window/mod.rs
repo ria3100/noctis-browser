@@ -731,6 +731,7 @@ define_class!(
                 return;
             };
             let key = site_permissions::origin_key(origin);
+            site_permissions::touch(&workspace, &key);
             if let Some(allowed) = site_permissions::get(&workspace, Permission::Notifications, &key) {
                 done.call((objc2::runtime::Bool::new(allowed),));
                 return;
@@ -918,6 +919,12 @@ define_class!(
         #[unsafe(method(showHistory:))]
         fn show_history(&self, _sender: Option<&AnyObject>) {
             library::show_history(self.mtm(), &self.library_workspace());
+        }
+
+        /// 「noctis」>「サイトの許可…」。表示中のタブのワークスペースを出す
+        #[unsafe(method(showSitePermissions:))]
+        fn show_site_permissions(&self, _sender: Option<&AnyObject>) {
+            crate::site_permissions_window::show(self.mtm(), &self.library_workspace());
         }
 
         #[unsafe(method(showBookmarks:))]
@@ -1648,6 +1655,7 @@ impl WindowController {
             return;
         };
         let key = site_permissions::origin_key(origin);
+        site_permissions::touch(&workspace, &key);
         let saved: Vec<Option<bool>> = permissions
             .iter()
             .map(|p| site_permissions::get(&workspace, *p, &key))

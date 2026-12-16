@@ -4,7 +4,8 @@
 
 //! サイトごとの許可（通知・カメラ・マイク・位置情報）。ワークスペースごとに分けて保存する。
 //!
-//! NSUserDefaults の `SitePermissions.{ワークスペースの ID}` に `{ "種類 オリジン": 許可したか }` を保存する。
+//! NSUserDefaults の `SitePermissions.{ワークスペースの ID}` に `{ "種類 オリジン": 許可したか }` と
+//! `{ "lastUsed オリジン": 最後に許可を使った時刻 }` を保存する。
 //! 一時プロファイルでは保存しない（起動している間だけ覚える）。プライベートウィンドウでは使わない。
 
 use std::cell::RefCell;
@@ -32,8 +33,26 @@ pub(crate) enum Permission {
 }
 
 impl Permission {
-    /// 保存に使う名前
-    fn key(self) -> &'static str {
+    /// すべての種類（一覧の列の順）
+    pub(crate) const ALL: [Self; 4] = [
+        Self::Notifications,
+        Self::Camera,
+        Self::Microphone,
+        Self::Geolocation,
+    ];
+
+    /// 画面に出す名前
+    pub(crate) fn title(self) -> &'static str {
+        match self {
+            Self::Notifications => "通知",
+            Self::Camera => "カメラ",
+            Self::Microphone => "マイク",
+            Self::Geolocation => "位置情報",
+        }
+    }
+
+    /// 保存に使う名前（一覧の列の識別子にも使う）
+    pub(crate) fn key(self) -> &'static str {
         match self {
             Self::Notifications => "notifications",
             Self::Camera => "camera",
@@ -42,20 +61,22 @@ impl Permission {
         }
     }
 
-    fn from_key(key: &str) -> Option<Self> {
-        [
-            Self::Notifications,
-            Self::Camera,
-            Self::Microphone,
-            Self::Geolocation,
-        ]
-        .into_iter()
-        .find(|p| p.key() == key)
+    pub(crate) fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|p| p.key() == key)
     }
 }
 
 /// 1 つのワークスペースの許可
-type Permissions = HashMap<(Permission, String), bool>;
+#[derive(Default)]
+struct Permissions {
+    /// 種類とオリジンごとの、許可したか
+    decisions: HashMap<(Permission, String), bool>,
+    /// オリジンごとの、最後に許可を使った時刻（UNIX 時間の秒）
+    last_used: HashMap<String, i64>,
+}
+
+/// 最後に使った時刻を保存するときの、キーの前半（後ろにオリジンを付ける）
+const LAST_USED_KEY: &str = "lastUsed";
 
 thread_local! {
     /// ワークスペースの ID ごとの許可（最初に使うときに NSUserDefaults から読む）
@@ -83,27 +104,87 @@ pub(crate) fn origin_key(origin: &WKSecurityOrigin) -> String {
 /// ワークスペースで、サイトに許可したか（まだ尋ねていなければ None）
 pub(crate) fn get(workspace: &str, permission: Permission, origin: &str) -> Option<bool> {
     with_workspace(workspace, |permissions| {
-        permissions.get(&(permission, origin.to_owned())).copied()
+        permissions
+            .decisions
+            .get(&(permission, origin.to_owned()))
+            .copied()
     })
 }
 
 /// ワークスペースで、サイトに許可したかを記録する
 pub(crate) fn set(workspace: &str, permission: Permission, origin: &str, allowed: bool) {
     with_workspace(workspace, |permissions| {
-        permissions.insert((permission, origin.to_owned()), allowed);
+        permissions
+            .decisions
+            .insert((permission, origin.to_owned()), allowed);
     });
     save(workspace);
+}
+
+/// ワークスペースで、サイトが許可を使った（尋ねた・記録した許可で通した・通知を出した）時刻を今にする
+pub(crate) fn touch(workspace: &str, origin: &str) {
+    with_workspace(workspace, |permissions| {
+        permissions
+            .last_used
+            .insert(origin.to_owned(), crate::library::now());
+    });
+    save(workspace);
+}
+
+/// ワークスペースで、サイトが最後に許可を使った時刻（UNIX 時間の秒。記録がなければ None）
+pub(crate) fn last_used(workspace: &str, origin: &str) -> Option<i64> {
+    with_workspace(workspace, |permissions| {
+        permissions.last_used.get(origin).copied()
+    })
 }
 
 /// ワークスペースで、種類ごとの許可の一覧（{ オリジン: 許可したか }）
 pub(crate) fn list(workspace: &str, permission: Permission) -> Vec<(String, bool)> {
     with_workspace(workspace, |permissions| {
         permissions
+            .decisions
             .iter()
             .filter(|((p, _), _)| *p == permission)
             .map(|((_, origin), allowed)| (origin.clone(), *allowed))
             .collect()
     })
+}
+
+/// ワークスペースで、記録のあるサイトの一覧（並べ替え済み）
+pub(crate) fn origins(workspace: &str) -> Vec<String> {
+    let mut origins: Vec<String> = with_workspace(workspace, |permissions| {
+        permissions
+            .decisions
+            .keys()
+            .map(|(_, origin)| origin.clone())
+            .collect()
+    });
+    origins.sort();
+    origins.dedup();
+    origins
+}
+
+/// ワークスペースで、サイトの記録を消す（次に求められたら、また尋ねる）
+pub(crate) fn forget(workspace: &str, permission: Permission, origin: &str) {
+    with_workspace(workspace, |permissions| {
+        permissions
+            .decisions
+            .remove(&(permission, origin.to_owned()));
+        // 記録がなくなったサイトは、最後に使った時刻も消す
+        if !permissions.decisions.keys().any(|(_, o)| o == origin) {
+            permissions.last_used.remove(origin);
+        }
+    });
+    save(workspace);
+}
+
+/// ワークスペースで、サイトの記録をすべての種類について消す
+pub(crate) fn forget_origin(workspace: &str, origin: &str) {
+    with_workspace(workspace, |permissions| {
+        permissions.decisions.retain(|(_, o), _| o != origin);
+        permissions.last_used.remove(origin);
+    });
+    save(workspace);
 }
 
 /// ワークスペースの許可をすべて消す（ワークスペースを消すとき）
@@ -129,7 +210,7 @@ fn with_workspace<R>(workspace: &str, f: impl FnOnce(&mut Permissions) -> R) -> 
 }
 
 fn load(workspace: &str) -> Permissions {
-    let mut permissions = Permissions::new();
+    let mut permissions = Permissions::default();
     if crate::profile::is_temporary() {
         return permissions;
     }
@@ -137,18 +218,24 @@ fn load(workspace: &str) -> Permissions {
     match defaults.dictionaryForKey(&defaults_key(workspace)) {
         Some(dictionary) => {
             for key in dictionary.allKeys() {
-                let key = key.to_string();
-                let Some((permission, origin)) = key
-                    .split_once(' ')
-                    .and_then(|(p, o)| Some((Permission::from_key(p)?, o.to_owned())))
+                let Some(value) = dictionary
+                    .objectForKey(&key)
+                    .and_then(|v| v.downcast::<NSNumber>().ok())
                 else {
                     continue;
                 };
-                if let Some(value) = dictionary
-                    .objectForKey(&*NSString::from_str(&key))
-                    .and_then(|v| v.downcast::<NSNumber>().ok())
-                {
-                    permissions.insert((permission, origin), value.boolValue());
+                let key = key.to_string();
+                let Some((kind, origin)) = key.split_once(' ') else {
+                    continue;
+                };
+                if kind == LAST_USED_KEY {
+                    permissions
+                        .last_used
+                        .insert(origin.to_owned(), value.longLongValue());
+                } else if let Some(permission) = Permission::from_key(kind) {
+                    permissions
+                        .decisions
+                        .insert((permission, origin.to_owned()), value.boolValue());
                 }
             }
         }
@@ -162,7 +249,7 @@ fn load(workspace: &str) -> Permissions {
                         .objectForKey(&origin)
                         .and_then(|v| v.downcast::<NSNumber>().ok())
                     {
-                        permissions.insert(
+                        permissions.decisions.insert(
                             (Permission::Notifications, origin.to_string()),
                             value.boolValue(),
                         );
@@ -176,15 +263,22 @@ fn load(workspace: &str) -> Permissions {
 }
 
 fn save(workspace: &str) {
+    crate::site_permissions_window::permissions_changed(workspace);
     if crate::profile::is_temporary() {
         return;
     }
     let dictionary = NSMutableDictionary::<NSString, NSNumber>::new();
     with_workspace(workspace, |permissions| {
-        for ((permission, origin), allowed) in permissions.iter() {
+        for ((permission, origin), allowed) in &permissions.decisions {
             dictionary.insert(
                 &*NSString::from_str(&format!("{} {origin}", permission.key())),
                 &*NSNumber::new_bool(*allowed),
+            );
+        }
+        for (origin, time) in &permissions.last_used {
+            dictionary.insert(
+                &*NSString::from_str(&format!("{LAST_USED_KEY} {origin}")),
+                &*NSNumber::new_i64(*time),
             );
         }
     });
