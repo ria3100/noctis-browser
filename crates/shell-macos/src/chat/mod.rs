@@ -60,10 +60,6 @@ const PADDING: f64 = 8.0;
 /// 入力欄の角の丸み
 const INPUT_CORNER_RADIUS: f64 = 10.0;
 
-/// カラムの背面のぼかしに重ねる背景色の濃さ（ウィンドウがアクティブのとき）。
-/// サイドバー（25%）より濃くして、透ける割合を 25% にする（サイドバーは 75%）
-const BACKDROP_TINT_ALPHA: f64 = 0.75;
-
 /// 入力欄の背景の濃さ（文字色に対して。アドレスバーと同じ）
 const INPUT_FILL_ALPHA: f64 = 0.1;
 
@@ -847,12 +843,7 @@ pub(crate) fn install() {
 impl ChatPanel {
     /// ウィンドウがアクティブかどうかに合わせて、背面に重ねる色の濃さを変える
     pub(crate) fn set_active(&self, active: bool) {
-        let alpha = if active {
-            BACKDROP_TINT_ALPHA
-        } else {
-            ui::CHROME_BACKDROP_INACTIVE_TINT_ALPHA
-        };
-        ui::set_chrome_backdrop_tint(self.view(), alpha);
+        ui::set_work_area_backdrop_active(self.view(), active);
     }
 }
 

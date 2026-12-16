@@ -113,7 +113,21 @@ const CHROME_BACKDROP_TINT_ALPHA: f64 = 0.25;
 
 /// 同じく、非アクティブのときの濃さ。OS の非アクティブの灰色は Zen より明るいので、
 /// 濃く重ねて Zen と同じくらいの明るさにする
-pub(crate) const CHROME_BACKDROP_INACTIVE_TINT_ALPHA: f64 = 0.85;
+const CHROME_BACKDROP_INACTIVE_TINT_ALPHA: f64 = 0.85;
+
+/// 文字を読み書きする場所（AI チャット、下部ターミナル）の背面に重ねる濃さ（アクティブのとき）。
+/// ツールバーやサイドバーより濃くして、透ける割合を 25% にする
+const WORK_AREA_BACKDROP_TINT_ALPHA: f64 = 0.75;
+
+/// 文字を読み書きする場所の背面の、重ねる色の濃さを切り替える（非アクティブはサイドバーと同じ）
+pub(crate) fn set_work_area_backdrop_active(backdrop: &NSVisualEffectView, active: bool) {
+    let alpha = if active {
+        WORK_AREA_BACKDROP_TINT_ALPHA
+    } else {
+        CHROME_BACKDROP_INACTIVE_TINT_ALPHA
+    };
+    set_chrome_backdrop_tint(backdrop, alpha);
+}
 
 /// 背面に重ねる色
 fn chrome_backdrop_tint(alpha: f64) -> Retained<NSColor> {

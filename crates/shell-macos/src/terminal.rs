@@ -81,6 +81,12 @@ fn create_runtime() -> Option<Runtime> {
         let config = gt::ghostty_config_new();
         gt::ghostty_config_load_default_files(config);
         gt::ghostty_config_load_recursive_files(config);
+        // noctis の中では背景を透明にして、後ろに敷いたぼかし（AI チャットと同じ背景）を見せる
+        if let Some(path) = write_overrides() {
+            gt::ghostty_config_load_file(config, path.as_ptr());
+            // 読み込んだら要らない
+            let _ = std::fs::remove_file(path.to_string_lossy().as_ref());
+        }
         gt::ghostty_config_finalize(config);
         for i in 0..gt::ghostty_config_diagnostics_count(config) {
             let diagnostic = gt::ghostty_config_get_diagnostic(config, i);
@@ -1127,6 +1133,47 @@ define_class!(
 );
 
 /// 下部ターミナルの枠（上端の境界線と、libghostty が描画するビュー）を作る。
+/// noctis の中だけで Ghostty の設定を上書きする内容（ユーザーの設定ファイルは変えない）
+const CONFIG_OVERRIDES: &str = "background-opacity = 0\n";
+
+/// 上書きする設定を一時ファイルに書き、そのパスを返す
+fn write_overrides() -> Option<std::ffi::CString> {
+    let path = std::env::temp_dir().join(format!("noctis-ghostty-{}.conf", std::process::id()));
+    std::fs::write(&path, CONFIG_OVERRIDES).ok()?;
+    std::ffi::CString::new(path.to_str()?).ok()
+}
+
+/// ターミナルの枠の背面に敷くぼかし。AI チャットと同じ透け具合で、テーマによらずダークの見た目にする
+/// （ターミナルの配色は Ghostty の設定のもので、暗い背景を前提にしているため）
+fn make_backdrop(
+    mtm: MainThreadMarker,
+    frame: NSRect,
+) -> Retained<objc2_app_kit::NSVisualEffectView> {
+    let backdrop = crate::ui::chrome_backdrop(mtm);
+    backdrop.setFrame(frame);
+    backdrop.setAutoresizingMask(
+        NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable,
+    );
+    // SAFETY: AppKit の定数の名前を渡すだけ
+    let dark = unsafe {
+        objc2_app_kit::NSAppearance::appearanceNamed(objc2_app_kit::NSAppearanceNameDarkAqua)
+    };
+    objc2_app_kit::NSAppearanceCustomization::setAppearance(&*backdrop, dark.as_deref());
+    crate::ui::set_work_area_backdrop_active(&backdrop, true);
+    backdrop
+}
+
+/// ターミナルの枠の背面のぼかし（make_panel で最初に入れた子ビュー）を、ウィンドウがアクティブかに合わせる
+pub fn set_panel_active(panel: &NSView, active: bool) {
+    if let Some(backdrop) = panel
+        .subviews()
+        .firstObject()
+        .and_then(|view| view.downcast::<objc2_app_kit::NSVisualEffectView>().ok())
+    {
+        crate::ui::set_work_area_backdrop_active(&backdrop, active);
+    }
+}
+
 pub fn make_panel(
     mtm: MainThreadMarker,
     frame: NSRect,
@@ -1134,6 +1181,10 @@ pub fn make_panel(
     let panel = NSView::initWithFrame(NSView::alloc(mtm), frame);
     let width = frame.size.width;
     let height = frame.size.height;
+    panel.addSubview(&make_backdrop(
+        mtm,
+        NSRect::new(NSPoint::new(0.0, 0.0), frame.size),
+    ));
 
     let terminal = TerminalView::new(
         mtm,
