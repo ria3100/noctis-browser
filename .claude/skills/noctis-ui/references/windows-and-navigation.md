@@ -27,7 +27,8 @@
 
 **noctis の作り**（`window/toolbar.rs`）
 - 項目: `ITEM_NAVIGATION`（左。サイドバー・戻る・進む・再読み込みのボタンを `NSStackView` に並べた 1 項目）、
-  `ITEM_ADDRESS`（中央、`setCenteredItemIdentifiers`）、`ITEM_MORE`（右端。押すとボタンの下にメニューを出す）。
+  `ITEM_ADDRESS`（中央、`setCenteredItemIdentifiers`）、`ITEM_BLOCKER`（広告ブロックの盾。表示中のページのドメインで切り替え、
+  止めているときは `shield.slash`）、`ITEM_MORE`（右端。押すとボタンの下にメニューを出す）。
   `setDisplayMode(IconOnly)`。
 - ボタンは `toolbar_button::ToolbarButton`（29pt 四方、枠なし。カーソルを乗せるとアイコンを中心に角丸の背景を描く）。
   別々の項目にするとツールバーが項目の間に広い余白を入れるので、左のボタンは 1 項目にまとめて間隔を決めている。
@@ -68,8 +69,17 @@
   （`SPACE_HEADER_HEIGHT` 28pt。色付きのアイコン・名前・矢印・「＋」）を並べ、その下にそのスペースのタブを置く。
   見出しを押すとたたむ。末尾に「スペースを追加」。プライベートウィンドウには見出しを出さない。
   見出しのアイコンはタブの行のファビコンと同じ位置（左から 10pt、`FAVICON_SIZE`）にそろえ、コンパクトでも中央に来るようにする。
-- `tabs` と `tab_rows` は同じ順で、スペースの順にそろえる（`sort_tabs_by_space`）。
+- `tabs` と `tab_rows` は同じ順で、スペースの順にそろえる（`sort_tabs_by_space`）。スペースの中は
+  ピン留め → フォルダ（フォルダの順）→ そのほか。
   一覧の並べ替えは `arrange_tab_list` にまとめ、行を直接 `insertArrangedSubview` しない。
+- ピン留めとフォルダ（`window/tab_groups.rs`）: ピン留めの行は閉じるボタンの代わりに `pin.fill`。
+  フォルダの見出しは `FOLDER_HEADER_HEIGHT`（28pt。フォルダのアイコン・名前・矢印）で、中のタブは
+  `FOLDER_INDENT`（14pt）字下げする（コンパクトでは字下げしない）。フォルダの一覧は NSUserDefaults の `TabFolders.<スペース>`。
+- スリープ（`window/tab_sleep.rs`）: 読み込んでいないタブ（`pending`）の題名は `SLEEPING_TITLE_ALPHA` で薄くする。
+- タブの行の右クリック（`tab_context_menu`、`window/split.rs`）: 並べて表示、ピン留め、フォルダ、スリープ、閉じる。
+- 左右に並べて表示（`window/split.rs`）: 板を `SPLIT_GAP`（8pt）で分け、それぞれの Web ビューの角を丸める。
+  表示中のほうは、板の後ろに置いたアクセントカラーの縁取り（`RIM_WIDTH` 2pt）で示す。
+- コマンドパレット（`window/palette.rs`、⌘K）: ウィンドウの上寄りに浮かべる枠なしのパネル（`Menu` 素材、角 14pt）。
 
 **AppKit の標準の作り方との違い**
 - 標準は `NSSplitViewController` と `NSSplitViewItem::sidebarWithViewController`。macOS 26 では

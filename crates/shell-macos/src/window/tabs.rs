@@ -78,6 +78,8 @@ pub(crate) fn snapshot_tab(tab: &Tab) -> Option<session::SavedTab> {
             title: pending.title.clone(),
             space: tab.space.clone(),
             state: pending.state.clone(),
+            pinned: tab.pinned,
+            folder: tab.folder.clone(),
         });
     }
     let url = tab
@@ -96,6 +98,8 @@ pub(crate) fn snapshot_tab(tab: &Tab) -> Option<session::SavedTab> {
             .web_view
             .interaction_state()
             .and_then(|s| s.downcast::<NSData>().ok()),
+        pinned: tab.pinned,
+        folder: tab.folder.clone(),
     })
 }
 
@@ -203,11 +207,35 @@ impl WindowController {
     /// タブを、サイドバーのスペースの並びの順にそろえる（同じスペースの中の順は変えない）
     pub(crate) fn sort_tabs_by_space(&self) {
         let order: Vec<String> = space::all().into_iter().map(|w| w.id).collect();
+        // スペースの中は、ピン留め → フォルダ（フォルダの順）→ そのほかの順にする（サイドバーの並びと同じ）
+        let folders: std::collections::HashMap<String, Vec<String>> = order
+            .iter()
+            .map(|space| {
+                let ids = super::tab_groups::folders(Some(space))
+                    .into_iter()
+                    .map(|f| f.id)
+                    .collect();
+                (space.clone(), ids)
+            })
+            .collect();
         let rank = |tab: &Tab| {
-            tab.space
+            let space = tab
+                .space
                 .as_ref()
                 .and_then(|id| order.iter().position(|o| o == id))
-                .unwrap_or(0)
+                .unwrap_or(0);
+            let group = if tab.pinned {
+                0
+            } else {
+                tab.folder
+                    .as_ref()
+                    .and_then(|folder| {
+                        let ids = folders.get(tab.space.as_deref().unwrap_or_default())?;
+                        ids.iter().position(|id| id == folder)
+                    })
+                    .map_or(usize::MAX, |index| index + 1)
+            };
+            (space, group)
         };
         self.ivars().tabs.borrow_mut().sort_by_key(rank);
     }
@@ -309,6 +337,9 @@ impl WindowController {
         container.addSubview(&web_view);
 
         let id = TabId::allocate();
+        // 復元したタブ（閉じたタブを開き直したときも）は、ピン留めとフォルダを戻す
+        let pinned = pending.as_ref().is_some_and(|p| p.pinned);
+        let folder = pending.as_ref().and_then(|p| p.folder.clone());
         self.ivars().tabs.borrow_mut().push(Tab {
             id,
             web_view: web_view.clone(),
@@ -318,6 +349,9 @@ impl WindowController {
             space,
             agent_operated: false,
             responsive: None,
+            pinned,
+            folder,
+            last_active: std::time::Instant::now(),
         });
         self.sort_tabs_by_space();
         if let Some(url) = url {
@@ -488,7 +522,12 @@ impl WindowController {
             }
         }
         let Some(web_view) = active else { return };
+        // 前に表示していたタブは、表示をやめた時刻から数えてスリープする
+        if let Some(previous) = self.ivars().active_tab.get() {
+            self.touch_tab(previous);
+        }
         self.ivars().active_tab.set(Some(id));
+        self.touch_tab(id);
         // たたんだスペースのタブに切り替えたら（⌘1 など）、そのスペースを開く
         let space = self
             .ivars()

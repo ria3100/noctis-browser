@@ -29,6 +29,10 @@ pub struct SavedTab {
     pub space: Option<String>,
     /// 戻る / 進むの履歴（WKWebView の interactionState）
     pub state: Option<Retained<NSData>>,
+    /// ピン留めしたタブか
+    pub pinned: bool,
+    /// 入れているフォルダの ID
+    pub folder: Option<String>,
 }
 
 pub struct SavedWindow {
@@ -97,6 +101,12 @@ pub fn save(windows: &[SavedWindow]) {
                     }
                     if let Some(space) = &tab.space {
                         entries.push(("space", object(NSString::from_str(space))));
+                    }
+                    if tab.pinned {
+                        entries.push(("pinned", object(NSNumber::numberWithBool(true))));
+                    }
+                    if let Some(folder) = &tab.folder {
+                        entries.push(("folder", object(NSString::from_str(folder))));
                     }
                     dictionary(entries)
                 })
@@ -200,11 +210,19 @@ pub fn load() -> Vec<SavedWindow> {
                         .or_else(|| get(&tab, "workspace"))
                         .and_then(|w| w.downcast::<NSString>().ok())
                         .map(|w| w.to_string());
+                    let pinned = get(&tab, "pinned")
+                        .and_then(|p| p.downcast::<NSNumber>().ok())
+                        .is_some_and(|p| p.boolValue());
+                    let folder = get(&tab, "folder")
+                        .and_then(|f| f.downcast::<NSString>().ok())
+                        .map(|f| f.to_string());
                     Some(SavedTab {
                         url,
                         title,
                         space,
                         state,
+                        pinned,
+                        folder,
                     })
                 })
                 .collect();

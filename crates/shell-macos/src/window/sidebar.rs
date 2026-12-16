@@ -4,7 +4,7 @@
 
 //! 垂直タブのサイドバーとタブの行。
 
-use crate::cocoa::button;
+use crate::cocoa::{TargetAction, button};
 use crate::ui::is_same_object;
 use objc2::rc::Retained;
 use objc2::{
@@ -55,6 +55,12 @@ pub(crate) const TAB_ROW_HEIGHT: f64 = 32.0;
 
 /// タブの行の角の丸み
 const TAB_ROW_CORNER_RADIUS: f64 = 8.0;
+
+/// タブの行の左端からファビコンまでの余白
+const TAB_ICON_LEADING: f64 = 10.0;
+
+/// スリープしている（読み込んでいない）タブの題名の濃さ
+const SLEEPING_TITLE_ALPHA: f64 = 0.55;
 
 /// ファビコンの表示サイズ
 pub(crate) const FAVICON_SIZE: f64 = 16.0;
@@ -117,6 +123,44 @@ pub(crate) struct TabRow {
     /// 音が鳴っている（またはミュートした）タブのスピーカー。押すとミュートを切り替える
     pub(crate) audio: Retained<NSButton>,
     pub(crate) close: Retained<NSButton>,
+    /// ファビコンの左の余白（フォルダに入れたタブは字下げする）
+    pub(crate) indent: Retained<objc2_app_kit::NSLayoutConstraint>,
+}
+
+/// タブの行の中身を横に並べる制約を付け、ファビコンの左の余白の制約を返す
+fn layout_tab_row_horizontally(
+    content: &NSView,
+    icon: &NSView,
+    title: &NSView,
+    audio: &NSView,
+    close: &NSView,
+) -> Retained<objc2_app_kit::NSLayoutConstraint> {
+    // 幅が狭くなる（ファビコンだけの表示）とタイトルと閉じるボタンは右にはみ出して隠れる。
+    // ファビコンは行の左端から一定の位置なので、細い表示ではちょうど中央に来る
+    let indent = icon
+        .leadingAnchor()
+        .constraintEqualToAnchor_constant(&content.leadingAnchor(), TAB_ICON_LEADING);
+    let layout = [
+        indent.clone(),
+        title
+            .leadingAnchor()
+            .constraintEqualToAnchor_constant(&icon.trailingAnchor(), 8.0),
+        title
+            .trailingAnchor()
+            .constraintEqualToAnchor_constant(&audio.leadingAnchor(), -4.0),
+        audio
+            .trailingAnchor()
+            .constraintEqualToAnchor_constant(&close.leadingAnchor(), -4.0),
+    ];
+    for constraint in layout {
+        constraint.setActive(true);
+    }
+    let close_trailing = close
+        .trailingAnchor()
+        .constraintEqualToAnchor_constant(&content.trailingAnchor(), -8.0);
+    close_trailing.setPriority(500.0);
+    close_trailing.setActive(true);
+    indent
 }
 
 /// ファビコンがないときのアイコン。
@@ -331,35 +375,14 @@ impl WindowController {
         for constraint in common {
             constraint.setActive(true);
         }
-        // 幅が狭くなる（ファビコンだけの表示）とタイトルと閉じるボタンは右にはみ出して隠れる。
-        // ファビコンは行の左端から一定の位置なので、細い表示ではちょうど中央に来る
-        let layout = [
-            icon.leadingAnchor()
-                .constraintEqualToAnchor_constant(&content.leadingAnchor(), 10.0),
-            title
-                .leadingAnchor()
-                .constraintEqualToAnchor_constant(&icon.trailingAnchor(), 8.0),
-            title
-                .trailingAnchor()
-                .constraintEqualToAnchor_constant(&audio.leadingAnchor(), -4.0),
-            audio
-                .trailingAnchor()
-                .constraintEqualToAnchor_constant(&close.leadingAnchor(), -4.0),
-        ];
-        for constraint in layout {
-            constraint.setActive(true);
-        }
-        let close_trailing = close
-            .trailingAnchor()
-            .constraintEqualToAnchor_constant(&content.trailingAnchor(), -8.0);
-        close_trailing.setPriority(500.0);
-        close_trailing.setActive(true);
+        let indent = layout_tab_row_horizontally(&content, &icon, &title, &audio, &close);
         TabRow {
             background,
             icon,
             title,
             audio,
             close,
+            indent,
         }
     }
 
@@ -415,8 +438,21 @@ impl WindowController {
                 Some(image) => row.icon.setImage(Some(image)),
                 None => row.icon.setImage(Some(&default_favicon())),
             }
-            row.title.setAlphaValue(text_alpha);
+            // スリープしている（読み込んでいない）タブは、題名を薄くする
+            let title_alpha = if tab.pending.is_some() {
+                text_alpha * SLEEPING_TITLE_ALPHA
+            } else {
+                text_alpha
+            };
+            row.title.setAlphaValue(title_alpha);
             row.close.setAlphaValue(text_alpha);
+            // フォルダに入れたタブは字下げする（細い表示では字下げしない）
+            let indented = tab.folder.is_some() && !tab.pinned && !compact;
+            row.indent.setConstant(if indented {
+                TAB_ICON_LEADING + super::tab_groups::FOLDER_INDENT
+            } else {
+                TAB_ICON_LEADING
+            });
             // 音が鳴っているか、ミュートしたタブだけにスピーカーを出す
             let muted = is_muted(&tab.web_view);
             let playing = tab.pending.is_none() && is_playing_audio(&tab.web_view);
@@ -430,8 +466,22 @@ impl WindowController {
             };
             row.audio.setImage(symbol_image(symbol, label).as_deref());
             row.audio.setToolTip(Some(&NSString::from_str(label)));
-            // 閉じるボタンは表示中のタブだけに出す
-            row.close.setHidden(!is_active);
+            // 閉じるボタンは表示中のタブだけに出す。ピン留めしたタブは、代わりにピンを出す（押すと外す）
+            if tab.pinned {
+                row.close
+                    .setImage(symbol_image("pin.fill", "ピン留めを外す").as_deref());
+                row.close
+                    .setToolTip(Some(&NSString::from_str("ピン留めを外す")));
+                row.close.set_target_action(self, sel!(unpinTabRow:));
+                row.close.setHidden(false);
+            } else {
+                row.close
+                    .setImage(symbol_image("xmark", "タブを閉じる").as_deref());
+                row.close
+                    .setToolTip(Some(&NSString::from_str("タブを閉じる")));
+                row.close.set_target_action(self, sel!(closeTabRow:));
+                row.close.setHidden(!is_active);
+            }
             // 右クリックで、並べて表示などを選べる
             // SAFETY: 行のビューが右クリックで出すメニューを入れるだけ（行が持つ）
             unsafe { row.background.setMenu(Some(&self.tab_context_menu(tab.id))) };

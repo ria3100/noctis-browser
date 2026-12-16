@@ -34,7 +34,7 @@ const DEFAULTS_SEARCH_ENGINE: &str = "SearchEngine";
 
 /// 設定ウィンドウの大きさ
 const SETTINGS_WIDTH: f64 = 420.0;
-const SETTINGS_HEIGHT: f64 = 222.0;
+const SETTINGS_HEIGHT: f64 = 258.0;
 
 /// テーマ（ライト / ダーク / システムに合わせる）。プライベートウィンドウは常にダーク
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -150,6 +150,7 @@ impl WindowController {
         let content = window.contentView().expect("window has a content view");
 
         self.add_content_blocking_row(&content);
+        self.add_tab_sleep_row(&content);
 
         let engine_label = NSTextField::labelWithString(&NSString::from_str("検索エンジン:"), mtm);
         engine_label.setFrame(NSRect::new(
@@ -222,6 +223,38 @@ impl WindowController {
         window.center();
         window
     }
+    /// 設定ウィンドウの「使っていないタブをスリープ」の行
+    fn add_tab_sleep_row(&self, content: &objc2_app_kit::NSView) {
+        let mtm = self.mtm();
+        let label = NSTextField::labelWithString(&NSString::from_str("タブ:"), mtm);
+        label.setFrame(NSRect::new(
+            NSPoint::new(20.0, 216.0),
+            NSSize::new(110.0, 20.0),
+        ));
+        label.setAlignment(NSTextAlignment::Right);
+        content.addSubview(&label);
+        // SAFETY: target と action は渡さず（nil）、すぐ下で set_target_action で設定する
+        let checkbox = unsafe {
+            objc2_app_kit::NSButton::checkboxWithTitle_target_action(
+                &NSString::from_str("使っていないタブを 30 分でスリープ"),
+                None,
+                None,
+                mtm,
+            )
+        };
+        checkbox.setState(if super::tab_sleep::enabled() {
+            NSControlStateValueOn
+        } else {
+            NSControlStateValueOff
+        });
+        checkbox.set_target_action(self, sel!(tabSleepChanged:));
+        checkbox.setFrame(NSRect::new(
+            NSPoint::new(THEME_RADIO_X, 215.0),
+            NSSize::new(260.0, 22.0),
+        ));
+        content.addSubview(&checkbox);
+    }
+
     /// 設定ウィンドウの「広告とトラッカーをブロック」の行
     fn add_content_blocking_row(&self, content: &objc2_app_kit::NSView) {
         let mtm = self.mtm();

@@ -239,6 +239,16 @@ impl WindowController {
             item.setTag(id.tag());
             menu.addItem(&item);
         }
+        menu.addItem(&objc2_app_kit::NSMenuItem::separatorItem(mtm));
+        self.add_tab_group_items(&menu, id);
+        let sleep = menu_item(mtm, "タブをスリープ", None, "");
+        crate::cocoa::TargetAction::set_target_action(&*sleep, self, objc2::sel!(sleepTab:));
+        sleep.setTag(id.tag());
+        // スリープできないタブ（表示中など）では使えなくする
+        sleep.setEnabled(self.can_sleep_tab(id));
+        menu.setAutoenablesItems(false);
+        menu.addItem(&sleep);
+        menu.addItem(&objc2_app_kit::NSMenuItem::separatorItem(mtm));
         let item = menu_item(mtm, "タブを閉じる", None, "");
         crate::cocoa::TargetAction::set_target_action(&*item, self, objc2::sel!(closeTabMenuItem:));
         item.setTag(id.tag());

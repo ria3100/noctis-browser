@@ -21,6 +21,8 @@ mod sidebar;
 mod spaces;
 mod split;
 mod tab_drag;
+pub(crate) mod tab_groups;
+pub(crate) mod tab_sleep;
 mod tabs;
 mod toolbar;
 mod toolbar_button;
@@ -177,6 +179,12 @@ pub(crate) struct Tab {
     agent_operated: bool,
     /// レスポンシブデザインモードの状態（入っていなければ None）
     responsive: Option<responsive::Emulation>,
+    /// ピン留めしたタブか（スペースの先頭に並べる）
+    pinned: bool,
+    /// 入れているフォルダの ID（スペースの中のフォルダ）
+    folder: Option<String>,
+    /// 最後に表示していた時刻（使っていないタブをスリープするときに見る）
+    last_active: std::time::Instant,
 }
 
 /// ウィンドウの種類
@@ -243,6 +251,8 @@ pub(crate) struct Ivars {
     split: Cell<Option<(TabId, TabId)>>,
     /// 並べているとき、表示中のほうを示す縁取り
     split_rim: OnceCell<Retained<NSBox>>,
+    /// サイドバーのフォルダの見出し
+    folder_headers: RefCell<Vec<tab_groups::FolderHeader>>,
     /// チャットのカラムの左端の、幅を変えるためにつかむ部分
     chat_divider: OnceCell<Retained<NSView>>,
     chat_visible: Cell<bool>,
@@ -1432,6 +1442,64 @@ define_class!(
                 if let Some(web_view) = self.active_web_view() {
                     web_view.reload_page();
                 }
+            }
+        }
+
+        /// 設定の「使っていないタブをスリープ」
+        #[unsafe(method(tabSleepChanged:))]
+        fn tab_sleep_changed(&self, sender: &NSButton) {
+            tab_sleep::set_enabled(sender.state() == objc2_app_kit::NSControlStateValueOn);
+        }
+
+        /// タブの右クリックの「ピン留め」/「ピン留めを外す」
+        #[unsafe(method(togglePinTab:))]
+        fn toggle_pin_tab(&self, sender: &NSMenuItem) {
+            self.handle_folder_menu(sender, tab_groups::FolderMenu::Pin);
+        }
+
+        /// ピン留めしたタブの行のピン（押すと外す）
+        #[unsafe(method(unpinTabRow:))]
+        fn unpin_tab_row(&self, sender: &NSButton) {
+            if let Some(id) = TabId::from_tag(sender.tag()) {
+                self.toggle_pin(id);
+            }
+        }
+
+        /// タブの右クリックの「フォルダに入れる」> フォルダ
+        #[unsafe(method(moveTabToFolder:))]
+        fn move_tab_to_folder(&self, sender: &NSMenuItem) {
+            self.handle_folder_menu(sender, tab_groups::FolderMenu::MoveTo);
+        }
+
+        /// タブの右クリックの「フォルダに入れる」>「新しいフォルダ…」
+        #[unsafe(method(newTabFolder:))]
+        fn new_tab_folder(&self, sender: &NSMenuItem) {
+            self.handle_folder_menu(sender, tab_groups::FolderMenu::New);
+        }
+
+        /// タブの右クリックの「フォルダから出す」
+        #[unsafe(method(removeTabFromFolder:))]
+        fn remove_tab_from_folder(&self, sender: &NSMenuItem) {
+            self.handle_folder_menu(sender, tab_groups::FolderMenu::RemoveFrom);
+        }
+
+        /// フォルダの見出しの右クリックの「名前を変更…」
+        #[unsafe(method(renameTabFolder:))]
+        fn rename_tab_folder_action(&self, sender: &NSMenuItem) {
+            self.rename_tab_folder(sender);
+        }
+
+        /// フォルダの見出しの右クリックの「フォルダを削除」
+        #[unsafe(method(deleteTabFolder:))]
+        fn delete_tab_folder_action(&self, sender: &NSMenuItem) {
+            tab_groups::delete_tab_folder(sender);
+        }
+
+        /// タブの右クリックの「タブをスリープ」
+        #[unsafe(method(sleepTab:))]
+        fn sleep_tab_action(&self, sender: &NSMenuItem) {
+            if let Some(id) = TabId::from_tag(sender.tag()) {
+                self.sleep_tab(id);
             }
         }
 

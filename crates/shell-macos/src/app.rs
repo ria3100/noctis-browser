@@ -43,6 +43,8 @@ define_class!(
             crate::chat::install();
             // 広告とトラッカーの規則を組み立てる（できたらすべての Web ビューに入れる）
             crate::content_blocker::rebuild_all();
+            // 使っていないタブを探してスリープするタイマー
+            crate::window::tab_sleep::start();
             crate::agent::start_debug_session();
             if saved.is_empty() {
                 open_browser_window(mtm, None, url, WindowKind::Normal);

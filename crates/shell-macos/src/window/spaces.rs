@@ -25,7 +25,8 @@ use objc2_web_kit::WKWebsiteDataStore;
 use crate::cocoa::{TargetAction, menu_item};
 use crate::space::{self, SYMBOLS, Space, SpaceColor};
 use crate::ui::{is_same_object, secondary_symbol_button, symbol_image};
-use crate::window::sidebar::FAVICON_SIZE;
+use crate::window::sidebar::{FAVICON_SIZE, TabRow};
+use crate::window::{Tab, tab_groups};
 use crate::window::{TabId, WindowController, all_controllers, controller_for_view};
 use crate::{library, webkit};
 
@@ -293,6 +294,13 @@ impl WindowController {
         let tabs = ivars.tabs.borrow();
         let rows = ivars.tab_rows.borrow();
         let mut order: Vec<Retained<NSView>> = Vec::new();
+        // フォルダの見出しのうち、残すもの（スペースの ID とフォルダの ID）
+        let mut keep_folders = Vec::new();
+        let text_alpha = if ivars.sidebar_compact.get() {
+            0.0
+        } else {
+            1.0
+        };
         if self.is_private() {
             for row in rows.iter() {
                 row.background.setHidden(false);
@@ -311,16 +319,44 @@ impl WindowController {
                     header.view.clone(),
                 )));
                 let hidden = collapsed.contains(&space.id);
-                for (tab, row) in tabs.iter().zip(rows.iter()) {
-                    if tab.space.as_deref() == Some(space.id.as_str()) {
-                        row.background.setHidden(hidden);
-                        order.push(Retained::into_super(Retained::into_super(
-                            row.background.clone(),
-                        )));
+                // ピン留め → フォルダ（見出しと中のタブ）→ そのほかの順に並べる
+                let folders = tab_groups::folders(Some(&space.id));
+                let in_space: Vec<(&Tab, &TabRow)> = tabs
+                    .iter()
+                    .zip(rows.iter())
+                    .filter(|(tab, _)| tab.space.as_deref() == Some(space.id.as_str()))
+                    .collect();
+                let row_view = |row: &TabRow| {
+                    Retained::into_super(Retained::into_super(row.background.clone()))
+                };
+                let in_folder =
+                    |tab: &Tab, id: &str| !tab.pinned && tab.folder.as_deref() == Some(id);
+                let loose =
+                    |tab: &Tab| !tab.pinned && !folders.iter().any(|f| in_folder(tab, &f.id));
+                for (_, row) in in_space.iter().filter(|(tab, _)| tab.pinned) {
+                    row.background.setHidden(hidden);
+                    order.push(row_view(row));
+                }
+                for folder in &folders {
+                    let header = self.folder_header(tab_list, &space.id, folder, text_alpha);
+                    header.setHidden(hidden);
+                    order.push(Retained::into_super(Retained::into_super(header)));
+                    for (_, row) in in_space
+                        .iter()
+                        .filter(|(tab, _)| in_folder(tab, &folder.id))
+                    {
+                        row.background.setHidden(hidden || folder.collapsed);
+                        order.push(row_view(row));
                     }
+                    keep_folders.push((space.id.clone(), folder.id.clone()));
+                }
+                for (_, row) in in_space.iter().filter(|(tab, _)| loose(tab)) {
+                    row.background.setHidden(hidden);
+                    order.push(row_view(row));
                 }
             }
         }
+        self.prune_folder_headers(&keep_folders);
         if !self.is_private() {
             order.push(self.add_space_row().view.clone());
         }
@@ -702,6 +738,7 @@ fn delete_space(mtm: MainThreadMarker, target: &Space) {
     crate::site_permissions::remove_space(&target.id);
     crate::shortcuts::remove_space(&target.id);
     crate::content_blocker::remove_space(&target.id);
+    crate::window::tab_groups::remove_space(&target.id);
     crate::agent::space_removed(&target.id);
     remove_site_data(mtm, &target.id);
     spaces_changed();
