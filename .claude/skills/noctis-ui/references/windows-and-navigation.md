@@ -56,7 +56,9 @@
 - 背景はツールバーと同じ `ui::chrome_backdrop`（`NSVisualEffectView` の `FullScreenUI`、`BehindWindow`、
   `FollowsWindowActiveState` に、ウィンドウの背景色を重ねる）。重ねる濃さはアクティブ 25%、非アクティブ 85%
   （`windowDidBecomeMain:` などで `set_chrome_backdrop_active` を呼んで切り替える）。
-- 幅は `SIDEBAR_WIDTH`（240pt）、コンパクトは `SIDEBAR_COMPACT_WIDTH`（52pt、アイコンだけ）。
+- 幅は右端（`SidebarDivider`）のドラッグで `SIDEBAR_MIN_WIDTH`〜`SIDEBAR_MAX_WIDTH`（160〜480pt、既定 240pt）に変わる。
+  `SIDEBAR_COMPACT_THRESHOLD`（110pt）より細くすると、コンパクト（`SIDEBAR_COMPACT_WIDTH` 52pt、アイコンだけ）になる。
+  幅は NSUserDefaults の `SidebarWidth` に保存する（設定ウィンドウには置かない）。
   表示・非表示・コンパクトの切り替えは `SIDEBAR_ANIMATION_DURATION`（0.25 秒）でアニメーションする。
 - 行は `TAB_ROW_HEIGHT`（32pt）。選択中の行は `labelColor` を `ADDRESS_BAR_FILL_ALPHA` で薄く塗る。
 - タブはワークスペースごとにまとめる（`window/workspaces.rs`）。全ワークスペースの見出し

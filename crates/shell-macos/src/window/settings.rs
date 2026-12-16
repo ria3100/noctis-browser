@@ -6,7 +6,7 @@
 
 use crate::cocoa::{button, radio_button};
 use objc2::rc::Retained;
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, sel};
+use objc2::{MainThreadMarker, MainThreadOnly, sel};
 use objc2_app_kit::{
     NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication,
     NSControlStateValueOff, NSControlStateValueOn, NSTextAlignment, NSTextField, NSWindow,
@@ -16,8 +16,11 @@ use objc2_foundation::{NSPoint, NSRect, NSSize, NSString, NSUserDefaults};
 
 use crate::window::WindowController;
 
-/// 設定「タブの表示」をコンパクト（ファビコンのみ）にしているか（NSUserDefaults のキー）
-pub(crate) const DEFAULTS_SIDEBAR_COMPACT: &str = "SidebarCompact";
+/// サイドバーの幅（NSUserDefaults のキー。SIDEBAR_COMPACT_WIDTH ならファビコンだけの表示）
+pub(crate) const DEFAULTS_SIDEBAR_WIDTH: &str = "SidebarWidth";
+
+/// 以前の設定「タブの表示」をコンパクトにしていたか（SidebarWidth がまだないときだけ読む）
+pub(crate) const DEFAULTS_SIDEBAR_COMPACT_LEGACY: &str = "SidebarCompact";
 
 /// タブ（サイドバー）を隠しているか（NSUserDefaults のキー）
 pub(crate) const DEFAULTS_SIDEBAR_HIDDEN: &str = "SidebarHidden";
@@ -27,7 +30,7 @@ const DEFAULTS_THEME: &str = "Theme";
 
 /// 設定ウィンドウの大きさ
 const SETTINGS_WIDTH: f64 = 420.0;
-const SETTINGS_HEIGHT: f64 = 230.0;
+const SETTINGS_HEIGHT: f64 = 150.0;
 
 /// テーマ（ライト / ダーク / システムに合わせる）。プライベートウィンドウは常にダーク
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -112,12 +115,8 @@ const THEME_RADIO_X: f64 = 140.0;
 /// 設定ウィンドウの「テーマ」のラジオボタン 1 つ分の幅
 const THEME_RADIO_WIDTH: f64 = 86.0;
 
-/// 設定ウィンドウの「タブの表示」のラジオボタンの tag
-const TAB_STYLE_NORMAL_TAG: isize = 0;
-pub(crate) const TAB_STYLE_COMPACT_TAG: isize = 1;
-
 impl WindowController {
-    /// 設定ウィンドウ（テーマ、タブの表示、閲覧データの消去）を作る。
+    /// 設定ウィンドウ（テーマ、閲覧データの消去）を作る。
     pub(crate) fn make_settings_window(&self) -> Retained<NSWindow> {
         let mtm = self.mtm();
         let window = crate::ui::make_panel_window(
@@ -130,7 +129,7 @@ impl WindowController {
 
         let theme_label = NSTextField::labelWithString(&NSString::from_str("テーマ:"), mtm);
         theme_label.setFrame(NSRect::new(
-            NSPoint::new(20.0, 188.0),
+            NSPoint::new(20.0, 108.0),
             NSSize::new(110.0, 20.0),
         ));
         theme_label.setAlignment(NSTextAlignment::Right);
@@ -146,50 +145,11 @@ impl WindowController {
                 NSControlStateValueOff
             });
             radio.setFrame(NSRect::new(
-                NSPoint::new(x, 188.0),
+                NSPoint::new(x, 108.0),
                 NSSize::new(THEME_RADIO_WIDTH, 20.0),
             ));
             content.addSubview(&radio);
             x += THEME_RADIO_WIDTH;
-        }
-
-        let label = NSTextField::labelWithString(&NSString::from_str("タブの表示:"), mtm);
-        label.setFrame(NSRect::new(
-            NSPoint::new(20.0, 144.0),
-            NSSize::new(110.0, 20.0),
-        ));
-        label.setAlignment(NSTextAlignment::Right);
-        content.addSubview(&label);
-
-        let compact = self.ivars().sidebar_compact.get();
-        let options = [
-            (
-                TAB_STYLE_NORMAL_TAG,
-                "通常（ファビコンとタイトル）",
-                !compact,
-                144.0,
-            ),
-            (
-                TAB_STYLE_COMPACT_TAG,
-                "コンパクト（ファビコンのみ）",
-                compact,
-                118.0,
-            ),
-        ];
-        for (tag, title, selected, y) in options {
-            // 同じ親・同じアクションのラジオボタンは、AppKit が 1 つだけ選べるようにまとめる
-            let radio = radio_button(mtm, title, self, sel!(tabStyleChanged:));
-            radio.setTag(tag);
-            radio.setState(if selected {
-                NSControlStateValueOn
-            } else {
-                NSControlStateValueOff
-            });
-            radio.setFrame(NSRect::new(
-                NSPoint::new(140.0, y),
-                NSSize::new(260.0, 20.0),
-            ));
-            content.addSubview(&radio);
         }
 
         // 閲覧データ（キャッシュ、Cookie とサイトのデータ）の消去

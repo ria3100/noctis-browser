@@ -11,7 +11,8 @@ use objc2::{
     ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel,
 };
 use objc2_app_kit::{
-    NSAccessibility, NSAccessibilityRadioButtonRole, NSAccessibilityTabButtonSubrole,
+    NSAccessibility, NSAccessibilityRadioButtonRole, NSAccessibilitySplitterRole,
+    NSAccessibilityTabButtonSubrole, NSCursor,
 };
 use objc2_app_kit::{
     NSAutoresizingMaskOptions, NSBox, NSBoxType, NSButton, NSColor, NSEvent, NSImage,
@@ -20,18 +21,28 @@ use objc2_app_kit::{
     NSUserInterfaceLayoutOrientation, NSView, NSVisualEffectView,
 };
 use objc2_foundation::NSNumber;
-use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSSize, NSString};
+use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSSize, NSString, NSUserDefaults};
 
 use crate::ui::{self, FlippedView, secondary_symbol_button, symbol_image};
 use crate::webkit::{is_muted, is_playing_audio, tab_label};
 use crate::window::address_bar::ADDRESS_BAR_FILL_ALPHA;
 use crate::window::{WindowController, controller_for_view};
 
-/// 垂直タブのサイドバーの幅
+/// 垂直タブのサイドバーの幅の既定値
 pub(crate) const SIDEBAR_WIDTH: f64 = 240.0;
 
 /// ファビコンだけを表示するときのサイドバーの幅
 pub(crate) const SIDEBAR_COMPACT_WIDTH: f64 = 52.0;
+
+/// ドラッグで変えられる、文字を出すときの幅の下限と上限
+pub(crate) const SIDEBAR_MIN_WIDTH: f64 = 160.0;
+pub(crate) const SIDEBAR_MAX_WIDTH: f64 = 480.0;
+
+/// ドラッグでこれより細くしたら、ファビコンだけの表示にする
+pub(crate) const SIDEBAR_COMPACT_THRESHOLD: f64 = 110.0;
+
+/// サイドバーの右端の、幅を変えるためにつかめる部分の幅（境目をはさんで左右に半分ずつ）
+pub(crate) const SIDEBAR_DIVIDER_WIDTH: f64 = 6.0;
 
 /// サイドバーの内側の余白
 pub(crate) const SIDEBAR_PADDING: f64 = 8.0;
@@ -441,5 +452,92 @@ impl WindowController {
             self.activate_tab_at(index);
         }
         index.is_some()
+    }
+}
+
+define_class!(
+    /// サイドバーの右端。左右にドラッグして幅を変える（細くしすぎるとファビコンだけの表示になる）
+    #[unsafe(super(NSView, NSResponder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "NoctisSidebarDivider"]
+    pub(crate) struct SidebarDivider;
+
+    impl SidebarDivider {
+        #[unsafe(method(resetCursorRects))]
+        fn reset_cursor_rects(&self) {
+            self.addCursorRect_cursor(self.bounds(), &NSCursor::columnResizeCursor());
+        }
+
+        #[unsafe(method(mouseDown:))]
+        fn mouse_down(&self, _event: &NSEvent) {}
+
+        #[unsafe(method(mouseDragged:))]
+        fn mouse_dragged(&self, event: &NSEvent) {
+            if let Some((app, x)) = self.drag_target(event) {
+                app.resize_sidebar(x);
+            }
+        }
+
+        #[unsafe(method(mouseUp:))]
+        fn mouse_up(&self, event: &NSEvent) {
+            if let Some((app, x)) = self.drag_target(event) {
+                app.resize_sidebar(x);
+                app.save_sidebar_width();
+            }
+        }
+    }
+);
+
+impl SidebarDivider {
+    /// ドラッグしているウィンドウと、カーソルの左端からの位置
+    fn drag_target(&self, event: &NSEvent) -> Option<(Retained<WindowController>, f64)> {
+        let root = self.window()?.contentView()?;
+        let point = root.convertPoint_fromView(event.locationInWindow(), None);
+        Some((controller_for_view(self)?, point.x))
+    }
+}
+
+/// サイドバーの右端の、幅を変えるためにつかむ部分を作る（位置は layout_content が決める）
+pub(crate) fn make_sidebar_divider(mtm: MainThreadMarker) -> Retained<NSView> {
+    // SAFETY: SidebarDivider は NSView の子クラスで、init で使える状態になる
+    let divider: Retained<SidebarDivider> = unsafe { msg_send![SidebarDivider::alloc(mtm), init] };
+    divider.setAccessibilityElement(true);
+    // SAFETY: AppKit が定義する定数を読むだけ
+    divider.setAccessibilityRole(Some(unsafe { NSAccessibilitySplitterRole }));
+    divider.setAccessibilityLabel(Some(&NSString::from_str("サイドバーの幅")));
+    Retained::into_super(divider)
+}
+
+impl WindowController {
+    /// ドラッグ中のサイドバーの幅を、カーソルの位置 `x` に合わせる。
+    /// SIDEBAR_COMPACT_THRESHOLD より細くしたらファビコンだけの表示にし、切り替わるときはアニメーションする
+    pub(crate) fn resize_sidebar(&self, x: f64) {
+        let ivars = self.ivars();
+        let compact = x < SIDEBAR_COMPACT_THRESHOLD;
+        if !compact {
+            ivars
+                .sidebar_width
+                .set(x.clamp(SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH));
+        }
+        if compact == ivars.sidebar_compact.get() {
+            self.layout_content();
+        } else {
+            ivars.sidebar_compact.set(compact);
+            self.animate_sidebar();
+        }
+    }
+
+    /// ドラッグし終えた。次に開くウィンドウのために幅を保存する（ファビコンだけなら SIDEBAR_COMPACT_WIDTH）
+    pub(crate) fn save_sidebar_width(&self) {
+        let ivars = self.ivars();
+        let width = if ivars.sidebar_compact.get() {
+            SIDEBAR_COMPACT_WIDTH
+        } else {
+            ivars.sidebar_width.get()
+        };
+        NSUserDefaults::standardUserDefaults().setDouble_forKey(
+            width,
+            &NSString::from_str(crate::window::settings::DEFAULTS_SIDEBAR_WIDTH),
+        );
     }
 }

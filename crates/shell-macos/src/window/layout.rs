@@ -15,7 +15,7 @@ use crate::ui::animation_duration;
 use crate::ui::is_same_object;
 use crate::webkit::set_obscured_top_inset;
 use crate::window::WindowController;
-use crate::window::sidebar::{SIDEBAR_COMPACT_WIDTH, SIDEBAR_WIDTH};
+use crate::window::sidebar::{SIDEBAR_COMPACT_WIDTH, SIDEBAR_DIVIDER_WIDTH};
 use crate::{find_bar, terminal};
 
 pub(crate) const TERMINAL_DEFAULT_HEIGHT: f64 = 280.0;
@@ -64,7 +64,7 @@ impl WindowController {
         let full_width = if ivars.sidebar_compact.get() {
             SIDEBAR_COMPACT_WIDTH
         } else {
-            SIDEBAR_WIDTH
+            ivars.sidebar_width.get()
         };
         let sidebar_width = if hidden { 0.0 } else { full_width };
         if let Some(sidebar) = ivars.sidebar.get() {
@@ -74,6 +74,17 @@ impl WindowController {
                 NSSize::new(full_width, bounds.size.height - top),
             ));
             sidebar.layoutSubtreeIfNeeded();
+        }
+        if let Some(divider) = ivars.sidebar_divider.get() {
+            // 境目をはさんで左右に半分ずつ。隠しているときはつかめないようにする
+            divider.setHidden(hidden);
+            divider.setFrame(NSRect::new(
+                NSPoint::new(full_width - SIDEBAR_DIVIDER_WIDTH / 2.0, 0.0),
+                NSSize::new(SIDEBAR_DIVIDER_WIDTH, bounds.size.height - top),
+            ));
+            if let Some(window) = ivars.window.get() {
+                window.invalidateCursorRectsForView(divider);
+            }
         }
         // 開いているときの高さ。閉じているときは枠の高さを 0 にする（開閉はこの高さのアニメーション）
         let full_terminal_height =

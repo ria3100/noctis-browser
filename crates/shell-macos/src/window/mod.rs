@@ -73,9 +73,11 @@ use crate::webkit::{
 use crate::window::find::FindMode;
 use crate::window::layout::{DEFAULTS_TERMINAL_HEIGHT, TERMINAL_DEFAULT_HEIGHT};
 use crate::window::settings::{
-    DEFAULTS_SIDEBAR_COMPACT, DEFAULTS_SIDEBAR_HIDDEN, TAB_STYLE_COMPACT_TAG,
+    DEFAULTS_SIDEBAR_COMPACT_LEGACY, DEFAULTS_SIDEBAR_HIDDEN, DEFAULTS_SIDEBAR_WIDTH,
 };
-use crate::window::sidebar::TabRow;
+use crate::window::sidebar::{
+    SIDEBAR_COMPACT_WIDTH, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, SIDEBAR_WIDTH, TabRow,
+};
 use crate::window::tab_drag::TabDrag;
 use crate::window::tabs::snapshot_tab;
 use crate::window::toolbar::{
@@ -180,8 +182,12 @@ pub(crate) struct Ivars {
     /// サイドバーでドラッグ中のタブ
     tab_drag: RefCell<Option<TabDrag>>,
     sidebar_hidden: Cell<bool>,
-    /// サイドバーをファビコンだけの細い表示にしているか（設定。NSUserDefaults に保存する）
+    /// サイドバーをファビコンだけの細い表示にしているか（右端のドラッグで切り替わる）
     sidebar_compact: Cell<bool>,
+    /// 文字を出すときのサイドバーの幅（右端のドラッグで変わる）
+    sidebar_width: Cell<f64>,
+    /// サイドバーの右端の、幅を変えるためにつかむ部分
+    sidebar_divider: OnceCell<Retained<NSView>>,
     settings_window: OnceCell<Retained<NSWindow>>,
     /// 「…」メニューのズームの倍率表示
     zoom_label: OnceCell<Retained<NSTextField>>,
@@ -1022,18 +1028,6 @@ define_class!(
             }
         }
 
-        /// 設定ウィンドウで、タブの表示（tag 0: 通常 / 1: コンパクト）が選ばれた
-        #[unsafe(method(tabStyleChanged:))]
-        fn tab_style_changed(&self, sender: &NSButton) {
-            let compact = sender.tag() == TAB_STYLE_COMPACT_TAG;
-            NSUserDefaults::standardUserDefaults()
-                .setBool_forKey(compact, &NSString::from_str(DEFAULTS_SIDEBAR_COMPACT));
-            for controller in all_controllers() {
-                controller.ivars().sidebar_compact.set(compact);
-                controller.animate_sidebar();
-            }
-        }
-
         /// 設定の「テーマ」
         #[unsafe(method(themeChanged:))]
         fn theme_changed(&self, sender: &NSButton) {
@@ -1456,6 +1450,10 @@ impl WindowController {
         root.addSubview(&sidebar);
         let _ = ivars.sidebar.set(sidebar);
         let _ = ivars.tab_list.set(tab_list);
+        // サイドバーの右端（ページより手前に置いて、ドラッグを受け取る）
+        let divider = sidebar::make_sidebar_divider(mtm);
+        root.addSubview(&divider);
+        let _ = ivars.sidebar_divider.set(divider);
 
         let find_bar = find_bar::make(mtm, self, ProtocolObject::from_ref(self));
         root.addSubview(&find_bar.view);
@@ -1495,9 +1493,18 @@ impl WindowController {
     fn load_preferences(&self) {
         let ivars = self.ivars();
         let defaults = NSUserDefaults::standardUserDefaults();
-        ivars
-            .sidebar_compact
-            .set(defaults.boolForKey(&NSString::from_str(DEFAULTS_SIDEBAR_COMPACT)));
+        let width = defaults.doubleForKey(&NSString::from_str(DEFAULTS_SIDEBAR_WIDTH));
+        let compact = if width > 0.0 {
+            width <= SIDEBAR_COMPACT_WIDTH
+        } else {
+            defaults.boolForKey(&NSString::from_str(DEFAULTS_SIDEBAR_COMPACT_LEGACY))
+        };
+        ivars.sidebar_compact.set(compact);
+        ivars.sidebar_width.set(if width > SIDEBAR_COMPACT_WIDTH {
+            width.clamp(SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH)
+        } else {
+            SIDEBAR_WIDTH
+        });
         ivars
             .sidebar_hidden
             .set(defaults.boolForKey(&NSString::from_str(DEFAULTS_SIDEBAR_HIDDEN)));
