@@ -41,6 +41,22 @@ const MIN_PANE_WIDTH: f64 = 200.0;
 /// 境目を中央に吸い付かせる距離（中央からこれより近ければ 50:50 にする）
 const SNAP_DISTANCE: f64 = 20.0;
 
+/// 押してからこれ以上動かしたら、ドラッグとして扱う（クリックのときのわずかな動きでは幅を変えない）
+const DRAG_THRESHOLD: f64 = 3.0;
+
+/// 境目の操作の状態
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) enum SplitDrag {
+    #[default]
+    Idle,
+    /// 押した（押した位置の x。ウィンドウの座標）
+    Pressed(f64),
+    /// ドラッグしている
+    Dragging,
+    /// ダブルクリックで 50:50 に戻した（離すまでドラッグを無視する）
+    Reset,
+}
+
 /// 境目をつかめる幅（間の幅より少し広げて、つかみやすくする）
 const DIVIDER_GRAB_WIDTH: f64 = SPLIT_GAP + 4.0;
 
@@ -57,13 +73,16 @@ define_class!(
             self.addCursorRect_cursor(self.bounds(), &NSCursor::columnResizeCursor());
         }
 
-        /// ダブルクリックで 50:50 に戻す
+        /// 押した。ダブルクリックなら 50:50 に戻し、離すまでドラッグを無視する
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, event: &NSEvent) {
-            if event.clickCount() == 2
-                && let Some(app) = controller_for_view(self)
-            {
-                app.reset_split_ratio();
+            if let Some(app) = controller_for_view(self) {
+                if event.clickCount() >= 2 {
+                    app.ivars().split_drag.set(SplitDrag::Reset);
+                    app.reset_split_ratio();
+                } else {
+                    app.ivars().split_drag.set(SplitDrag::Pressed(event.locationInWindow().x));
+                }
             }
         }
 
@@ -74,13 +93,14 @@ define_class!(
             }
         }
 
-        /// ドラッグを終えた（クリックだけなら幅は変えない）
+        /// 離した（ドラッグしていなければ幅は変えない）
         #[unsafe(method(mouseUp:))]
         fn mouse_up(&self, event: &NSEvent) {
             if let Some(app) = controller_for_view(self) {
-                if app.ivars().split_dragged.replace(false) {
+                if app.ivars().split_drag.get() == SplitDrag::Dragging {
                     app.drag_split_divider(event);
                 }
+                app.ivars().split_drag.set(SplitDrag::Idle);
                 save_all_sessions();
             }
         }
@@ -260,9 +280,16 @@ impl WindowController {
         let Some(container) = self.ivars().container.get() else {
             return;
         };
-        let point = container.convertPoint_fromView(event.locationInWindow(), None);
+        let location = event.locationInWindow();
+        match self.ivars().split_drag.get() {
+            SplitDrag::Dragging => {}
+            SplitDrag::Pressed(start) if (location.x - start).abs() >= DRAG_THRESHOLD => {
+                self.ivars().split_drag.set(SplitDrag::Dragging);
+            }
+            _ => return,
+        }
+        let point = container.convertPoint_fromView(location, None);
         let width = container.frame().size.width;
-        self.ivars().split_dragged.set(true);
         self.ivars().split_ratio.set(ratio_for(point.x, width));
         self.layout_content();
     }
