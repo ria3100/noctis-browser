@@ -21,8 +21,8 @@ use objc2::{
     AllocAnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send,
 };
 use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSAutoresizingMaskOptions, NSBox, NSBoxType, NSCursor,
-    NSEvent, NSEventModifierFlags, NSEventPhase, NSPasteboard, NSPasteboardTypeString, NSResponder,
+    NSAlert, NSAlertFirstButtonReturn, NSAutoresizingMaskOptions, NSCursor, NSEvent,
+    NSEventModifierFlags, NSEventPhase, NSPasteboard, NSPasteboardTypeString, NSResponder,
     NSTextInputClient, NSTrackingArea, NSTrackingAreaOptions, NSView,
 };
 use objc2_foundation::{
@@ -1182,6 +1182,8 @@ pub fn make_panel(
     frame: NSRect,
 ) -> (Retained<NSView>, Retained<TerminalView>) {
     let panel = NSView::initWithFrame(NSView::alloc(mtm), frame);
+    // ページと同じ角丸の板にする
+    crate::ui::round_corners(&panel, crate::window::PAGE_CORNER_RADIUS);
     let width = frame.size.width;
     let height = frame.size.height;
     panel.addSubview(&make_backdrop(
@@ -1198,18 +1200,8 @@ pub fn make_panel(
     // （位置と大きさは layout_content が毎回決めるので、自動の伸縮はしない）
     terminal.setAutoresizingMask(NSAutoresizingMaskOptions::empty());
     panel.addSubview(&terminal);
-    // 閉じかけのときにはみ出す部分はウィンドウの下端より下になるので、切り取りは要らない
-    // （切り取ると、初めて開いたときに libghostty の描画が出なかった）
-
-    let line = NSBox::initWithFrame(
-        NSBox::alloc(mtm),
-        NSRect::new(NSPoint::new(0.0, height - 1.0), NSSize::new(width, 1.0)),
-    );
-    line.setBoxType(NSBoxType::Separator);
-    line.setAutoresizingMask(
-        NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewMinYMargin,
-    );
-    panel.addSubview(&line);
+    // 閉じかけのときにはみ出す部分は、枠の角丸の切り取り（round_corners）で隠れる
+    // （以前は切り取ると初めて開いたときに libghostty の描画が出なかったが、いまは出ることを確かめた）
 
     // SAFETY: TerminalDivider は NSView の子クラスで、initWithFrame: で使える状態になる
     let divider: Retained<TerminalDivider> = unsafe {

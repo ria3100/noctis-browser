@@ -207,15 +207,19 @@ impl WindowController {
         self.layout_content();
     }
 
-    /// layout_content から: カラムと左端のつかむ部分を置く（`right` はウィンドウの右端、
+    /// layout_content から: カラムと左端のつかむ部分を置く（`right` はカラムの右端（ウィンドウの右端から余白の分内側）、
     /// `bottom` は下部ターミナルの上端、`height` はそこからツールバーの下までの高さ）
     pub(crate) fn layout_chat(&self, right: f64, bottom: f64, height: f64) {
         let ivars = self.ivars();
         let width = ivars.chat_width.get();
         let visible = ivars.chat_visible.get();
         if let Some(panel) = ivars.chat_panel.get() {
-            // 閉じるときは右へずらしてウィンドウの外に出す
-            let x = if visible { right - width } else { right };
+            // 閉じるときは右へずらしてウィンドウの外に出す（`right` の右には余白がある）
+            let x = if visible {
+                right - width
+            } else {
+                right + super::layout::PAGE_MARGIN
+            };
             panel.view().setFrame(objc2_foundation::NSRect::new(
                 objc2_foundation::NSPoint::new(x, bottom),
                 objc2_foundation::NSSize::new(width, height),
@@ -224,7 +228,11 @@ impl WindowController {
         if let Some(divider) = ivars.chat_divider.get() {
             divider.setHidden(!visible);
             divider.setFrame(objc2_foundation::NSRect::new(
-                objc2_foundation::NSPoint::new(right - width - CHAT_DIVIDER_WIDTH / 2.0, bottom),
+                // ページとの間の余白の真ん中
+                objc2_foundation::NSPoint::new(
+                    right - width - f64::midpoint(super::layout::PAGE_MARGIN, CHAT_DIVIDER_WIDTH),
+                    bottom,
+                ),
                 objc2_foundation::NSSize::new(CHAT_DIVIDER_WIDTH, height),
             ));
             if let Some(window) = ivars.window.get() {

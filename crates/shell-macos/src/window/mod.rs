@@ -23,6 +23,7 @@ mod toolbar;
 mod toolbar_button;
 mod translation;
 
+pub(crate) use layout::PAGE_CORNER_RADIUS;
 pub(crate) use new_tab_page::shortcuts_changed;
 pub(crate) use registry::{
     all_controllers, controller_for_view, controller_for_window, front_controller, register,

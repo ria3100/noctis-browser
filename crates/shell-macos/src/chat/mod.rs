@@ -379,6 +379,8 @@ impl ChatPanel {
     fn build(&self) {
         let mtm = self.mtm();
         let root = ui::chrome_backdrop(mtm);
+        // ページと同じ角丸の板にする
+        ui::round_corners(&root, crate::window::PAGE_CORNER_RADIUS);
         root.setAutoresizingMask(NSAutoresizingMaskOptions::ViewHeightSizable);
         root.setClipsToBounds(true);
 

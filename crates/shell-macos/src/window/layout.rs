@@ -20,8 +20,11 @@ use crate::{find_bar, terminal};
 /// ページの板とウィンドウの端・チャット・ターミナルの間の余白
 pub(crate) const PAGE_MARGIN: f64 = 8.0;
 
-/// ページの板の角の丸み
+/// ページ・チャット・ターミナルの板の角の丸み
 pub(crate) const PAGE_CORNER_RADIUS: f64 = 10.0;
+
+/// ターミナルの板の内側の余白（角丸に文字がかからないように）
+const TERMINAL_INSET: f64 = 6.0;
 
 pub(crate) const TERMINAL_DEFAULT_HEIGHT: f64 = 280.0;
 
@@ -101,29 +104,25 @@ impl WindowController {
         } else {
             0.0
         };
-        self.layout_chat(
-            bounds.size.width,
-            terminal_height,
-            bounds.size.height - top - terminal_height,
+        // ページ・チャット・ターミナルは、それぞれ角丸の板にして、ウィンドウの端と互いの間に余白を空ける。
+        // サイドバーとの間はサイドバーの中の余白で足りるので、サイドバーを隠したときだけ空ける
+        let left = sidebar_width + if hidden { PAGE_MARGIN } else { 0.0 };
+        let right = bounds.size.width - PAGE_MARGIN;
+        // ターミナルの上の余白は、開閉のアニメーションで高さと一緒に増減させる
+        let above_terminal = PAGE_MARGIN + terminal_height + terminal_height.min(PAGE_MARGIN);
+        let upper_height = (bounds.size.height - top - above_terminal).max(0.0);
+        self.layout_chat(right, above_terminal, upper_height);
+        self.layout_terminal(left, right, terminal_height, full_terminal_height);
+        let page_right = if chat_width > 0.0 {
+            right - chat_width - PAGE_MARGIN
+        } else {
+            right
+        };
+        let page = NSRect::new(
+            NSPoint::new(left, above_terminal),
+            NSSize::new((page_right - left).max(0.0), upper_height),
         );
-        if let Some(panel) = ivars.terminal_panel.get() {
-            // ターミナルはチャットのカラムの下まで広げる
-            panel.setFrame(NSRect::new(
-                NSPoint::new(sidebar_width, 0.0),
-                NSSize::new(bounds.size.width - sidebar_width, terminal_height),
-            ));
-        }
-        if let Some(view) = ivars.terminal_view.get() {
-            // ターミナルは常に開いたときの大きさで、枠の上端に付ける（上端の 1pt は境界線）
-            view.setFrame(NSRect::new(
-                NSPoint::new(0.0, terminal_height - full_terminal_height),
-                NSSize::new(
-                    bounds.size.width - sidebar_width,
-                    full_terminal_height - 1.0,
-                ),
-            ));
-        }
-        let page = self.layout_page_frame(bounds, top, sidebar_width, terminal_height, chat_width);
+        self.layout_frame_backdrop(bounds, top, sidebar_width);
         if let Some(container) = ivars.container.get() {
             container.setFrame(page);
             // 板の大きさが変わっても、Web ビューの autoresizing が効かないことがある（起動時に復元したタブで、
@@ -160,17 +159,41 @@ impl WindowController {
         }
     }
 
-    /// ページの板のまわりのぼかしを置き、ページの板の位置を返す
-    fn layout_page_frame(
+    /// ターミナルの板を置く（`terminal_height` はいまの高さ、`full_height` は開いたときの高さ）
+    fn layout_terminal(
         &self,
-        bounds: NSRect,
-        top: f64,
-        sidebar_width: f64,
+        left: f64,
+        right: f64,
         terminal_height: f64,
-        chat_width: f64,
-    ) -> NSRect {
+        full_terminal_height: f64,
+    ) {
         let ivars = self.ivars();
-        if let Some(backdrop) = ivars.frame_backdrop.get() {
+        let terminal_width = (right - left).max(0.0);
+        if let Some(panel) = ivars.terminal_panel.get() {
+            // ターミナルはチャットのカラムの下まで広げる
+            panel.setFrame(NSRect::new(
+                NSPoint::new(left, PAGE_MARGIN),
+                NSSize::new(terminal_width, terminal_height),
+            ));
+        }
+        if let Some(view) = ivars.terminal_view.get() {
+            // ターミナルは常に開いたときの大きさで、枠の上端に付ける（角丸に文字がかからないよう内側に余白を空ける）
+            view.setFrame(NSRect::new(
+                NSPoint::new(
+                    TERMINAL_INSET,
+                    terminal_height - full_terminal_height + TERMINAL_INSET,
+                ),
+                NSSize::new(
+                    (terminal_width - 2.0 * TERMINAL_INSET).max(0.0),
+                    (full_terminal_height - 2.0 * TERMINAL_INSET).max(0.0),
+                ),
+            ));
+        }
+    }
+
+    /// ページ・チャット・ターミナルの板のまわりのぼかしを置く
+    fn layout_frame_backdrop(&self, bounds: NSRect, top: f64, sidebar_width: f64) {
+        if let Some(backdrop) = self.ivars().frame_backdrop.get() {
             backdrop.setFrame(NSRect::new(
                 NSPoint::new(sidebar_width, 0.0),
                 NSSize::new(
@@ -179,22 +202,6 @@ impl WindowController {
                 ),
             ));
         }
-        // ページの板（ツールバーの下、サイドバーの右。右と下とチャット・ターミナルとの間は余白を空ける。
-        // サイドバーとの間はサイドバーの中の余白で足りるので、サイドバーを隠したときだけ空ける）
-        let left = sidebar_width
-            + if self.ivars().sidebar_hidden.get() {
-                PAGE_MARGIN
-            } else {
-                0.0
-            };
-        let bottom = terminal_height + PAGE_MARGIN;
-        NSRect::new(
-            NSPoint::new(left, bottom),
-            NSSize::new(
-                (bounds.size.width - chat_width - PAGE_MARGIN - left).max(0.0),
-                (bounds.size.height - top - bottom).max(0.0),
-            ),
-        )
     }
 
     /// ページを並べる領域（サイドバーの右、ターミナルの上）

@@ -10,7 +10,8 @@
 - `setTitleVisibility(Hidden)`、`setTitlebarAppearsTransparent(true)`、`setToolbarStyle(UnifiedCompact)`
 - ページの板（`container`）はツールバーの下に置き、右・下・チャット・ターミナルとの間に `layout::PAGE_MARGIN`（8pt）を空け、
   角を `layout::PAGE_CORNER_RADIUS`（10pt、`ui::round_corners`）で丸める。サイドバーとの間は、サイドバーを隠したときだけ空ける。
-  まわりは `frame_backdrop`（`ui::chrome_backdrop`）で埋める。チャットとターミナルは板にせず、まわりの部品として置く。
+  まわりは `frame_backdrop`（`ui::chrome_backdrop`）で埋める。チャットとターミナルも同じ角の丸みの板にし、
+  ウィンドウの端・ページとの間に同じ余白を空ける（ターミナルの中の文字は板の内側に 6pt 空ける）。
   新しいタブのページ・リンクの URL・ページ内検索バーは板の中に収める。
 - 初期の大きさは `INITIAL_WIDTH` × `INITIAL_HEIGHT`（1200 × 800）。
 
