@@ -1565,6 +1565,9 @@ impl WindowController {
         self.make_address_bar();
         self.make_toolbar(&window);
         let saved_frame = saved.as_ref().and_then(|s| s.frame.clone());
+        let (saved_chat, saved_terminal) = saved
+            .as_ref()
+            .map_or((false, false), |s| (s.chat, s.terminal));
 
         let root = window.contentView().expect("window has a content view");
         let bounds = root.bounds();
@@ -1625,6 +1628,13 @@ impl WindowController {
         window.makeKeyAndOrderFront(None);
 
         self.restore_tabs(saved, url);
+        // 前回開いていたターミナルとチャットを開き直す（入力の対象はページに戻す）
+        if saved_terminal {
+            self.show_terminal();
+        }
+        if saved_chat {
+            self.show_chat();
+        }
         if let Some(web_view) = self.active_web_view() {
             window.makeFirstResponder(Some(&web_view));
         }
@@ -1780,6 +1790,8 @@ impl WindowController {
             active: active_index,
             collapsed,
             frame,
+            chat: ivars.chat_visible.get(),
+            terminal: ivars.terminal_visible.get(),
         })
     }
 

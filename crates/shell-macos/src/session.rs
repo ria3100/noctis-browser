@@ -39,6 +39,9 @@ pub struct SavedWindow {
     pub collapsed: Vec<String>,
     /// ウィンドウの位置と大きさ（NSWindow の stringWithSavedFrame の形）
     pub frame: Option<String>,
+    /// AI チャットのカラムと下部ターミナルを開いていたか
+    pub chat: bool,
+    pub terminal: bool,
 }
 
 /// 保存先（保存しないときは None）
@@ -106,6 +109,11 @@ pub fn save(windows: &[SavedWindow]) {
                     object(NSArray::from_retained_slice(&collapsed)),
                 ),
             ];
+            entries.push(("chat", object(NSNumber::numberWithBool(window.chat))));
+            entries.push((
+                "terminal",
+                object(NSNumber::numberWithBool(window.terminal)),
+            ));
             if let Some(frame) = &window.frame {
                 entries.push(("frame", object(NSString::from_str(frame))));
             }
@@ -197,11 +205,20 @@ pub fn load() -> Vec<SavedWindow> {
             let frame = get(&window, "frame")
                 .and_then(|f| f.downcast::<NSString>().ok())
                 .map(|f| f.to_string());
+            let flag = |key| {
+                get(&window, key)
+                    .and_then(|v| v.downcast::<NSNumber>().ok())
+                    .is_some_and(|v| v.boolValue())
+            };
+            let chat = flag("chat");
+            let terminal = flag("terminal");
             (!tabs.is_empty()).then(|| SavedWindow {
                 active: active.min(tabs.len() - 1),
                 tabs,
                 collapsed,
                 frame,
+                chat,
+                terminal,
             })
         })
         .collect()

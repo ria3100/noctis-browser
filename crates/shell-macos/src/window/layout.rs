@@ -194,6 +194,8 @@ impl WindowController {
             self.layout_content();
         }
         ivars.terminal_visible.set(true);
+        // 開閉の状態は次の起動のために保存する
+        crate::app::save_all_sessions();
         if let Some(panel) = ivars.terminal_panel.get() {
             panel.setHidden(false);
         }
@@ -213,6 +215,7 @@ impl WindowController {
     pub(crate) fn hide_terminal(&self) {
         let ivars = self.ivars();
         ivars.terminal_visible.set(false);
+        crate::app::save_all_sessions();
         self.animate_terminal();
         let Some(window) = ivars.window.get() else {
             return;
