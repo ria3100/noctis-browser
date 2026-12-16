@@ -59,7 +59,7 @@ use url::Url;
 
 use crate::app::{open_browser_window, save_all_sessions};
 use crate::pdf::write_pdf;
-use crate::ui::{self, FlippedView, is_same_object, symbol_image};
+use crate::ui::{self, FlippedView, is_same_object};
 use crate::webkit::{blocked_port_of, show_blocked_port_page};
 use crate::webkit::{
     is_attachment, is_muted, link_new_tab_disposition, load, make_configuration,
@@ -372,7 +372,7 @@ define_class!(
                     } else {
                         ("arrow.clockwise", "再読み込み")
                     };
-                    item.setImage(symbol_image(symbol, label).as_deref());
+                    item.setImage(toolbar::toolbar_symbol(symbol, label).as_deref());
                     item.setToolTip(Some(&NSString::from_str(label)));
                     web_view.is_some()
                 }

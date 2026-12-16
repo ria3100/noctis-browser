@@ -5,12 +5,16 @@
 //! ツールバーの項目と「…」メニュー（ズームを含む）。
 
 use crate::cocoa::{TargetAction, WebViewExt, menu_item};
+use block2::RcBlock;
 use noctis_core::zoom;
+use objc2::Message;
 use objc2::rc::Retained;
+use objc2::runtime::Bool;
 use objc2::runtime::{ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadOnly, sel};
 use objc2_app_kit::{
-    NSBox, NSBoxType, NSEventModifierFlags, NSMenu, NSMenuItem, NSMenuToolbarItem, NSTextAlignment,
+    NSBox, NSBoxType, NSEventModifierFlags, NSFontWeightRegular, NSImage,
+    NSImageSymbolConfiguration, NSMenu, NSMenuItem, NSMenuToolbarItem, NSTextAlignment,
     NSTextField, NSToolbar, NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier,
     NSToolbarItem, NSToolbarItemVisibilityPriorityHigh, NSView, NSWindow,
 };
@@ -18,6 +22,38 @@ use objc2_foundation::{NSArray, NSCopying, NSPoint, NSRect, NSSet, NSSize, NSStr
 
 use crate::ui::symbol_image;
 use crate::window::WindowController;
+
+/// ツールバーのアイコンの大きさ（SF Symbols の pt）。Zen のツールバーのアイコンと同じくらいにする
+const TOOLBAR_SYMBOL_POINT_SIZE: f64 = 13.0;
+
+/// ツールバー用の大きさにした SF Symbols の画像
+pub(super) fn toolbar_symbol(name: &str, description: &str) -> Option<Retained<NSImage>> {
+    let image = symbol_image(name, description)?;
+    // SAFETY: NSFontWeightRegular は AppKit が定義する変更されない定数で、読むだけ
+    let weight = unsafe { NSFontWeightRegular };
+    let configuration = NSImageSymbolConfiguration::configurationWithPointSize_weight(
+        TOOLBAR_SYMBOL_POINT_SIZE,
+        weight,
+    );
+    image.imageWithSymbolConfiguration(&configuration)
+}
+
+/// SF Symbols の画像を、同じ大きさの普通の画像に描き直す。
+/// メニュー付きの項目（NSMenuToolbarItem）は SF Symbols の文字の基準線で位置を揃えるので、
+/// 「…」がほかのアイコンより上に描かれる。描き直すと、画像の中央で揃えられる
+fn redrawn_image(image: &NSImage) -> Retained<NSImage> {
+    let size = image.size();
+    let source = image.retain();
+    let draw = RcBlock::new(move |_rect: NSRect| {
+        source.drawInRect(NSRect::new(NSPoint::new(0.0, 0.0), size));
+        Bool::YES
+    });
+    let redrawn = NSImage::imageWithSize_flipped_drawingHandler(size, false, &draw);
+    // 元の画像と同じく、ツールバーの文字色で塗られるようにする
+    redrawn.setTemplate(true);
+    redrawn.setAccessibilityDescription(image.accessibilityDescription().as_deref());
+    redrawn
+}
 
 pub(crate) const ITEM_SIDEBAR: &str = "noctis.sidebar";
 
@@ -79,7 +115,7 @@ impl WindowController {
         let item =
             NSToolbarItem::initWithItemIdentifier(NSToolbarItem::alloc(self.mtm()), identifier);
         let button = |symbol: &str, label: &str, action: Sel| {
-            item.setImage(symbol_image(symbol, label).as_deref());
+            item.setImage(toolbar_symbol(symbol, label).as_deref());
             item.setLabel(&NSString::from_str(label));
             item.setToolTip(Some(&NSString::from_str(label)));
             // macOS 26 では枠付きにすると Liquid Glass の台が付くので、アイコンだけを出す
@@ -208,7 +244,9 @@ impl WindowController {
         item.setShowsIndicator(false);
         // 左のボタンと同じく、Liquid Glass の台を付けない（アイコンだけを出す）
         item.setBordered(false);
-        item.setImage(symbol_image("ellipsis", "その他").as_deref());
+        if let Some(symbol) = toolbar_symbol("ellipsis", "その他") {
+            item.setImage(Some(&redrawn_image(&symbol)));
+        }
         item.setLabel(&NSString::from_str("その他"));
         item.setToolTip(Some(&NSString::from_str("その他")));
         Retained::into_super(item)
