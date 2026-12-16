@@ -23,11 +23,13 @@ pub const MARGIN: f64 = 10.0;
 const CORNER_RADIUS: f64 = 10.0;
 const FIELD_WIDTH: f64 = 190.0;
 const COUNT_WIDTH: f64 = 64.0;
+/// 一致がないときの表示。件数の欄（`COUNT_WIDTH`）に収まるよう、短い英語にする
+pub const NOT_FOUND_LABEL: &str = "Not found";
 
 pub struct FindBar {
     pub view: Retained<NSBox>,
     pub field: Retained<NSSearchField>,
-    /// 「3 / 12」「見つかりません」
+    /// 「3 / 12」「Not found」
     pub count: Retained<NSTextField>,
 }
 

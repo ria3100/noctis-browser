@@ -39,7 +39,7 @@ SDK や objc2 を上げたら確かめ直す。
 
 - Enter で確定、Esc で取り消し（または閉じる）。入力中の候補は `controlTextDidChange:` で受ける。
 - 欄を前面にしたら文字を全選択する（`cocoa::select_all_text`）。上書きしやすくするため。
-- 件数などの補助の表示は `secondaryLabelColor`。いちばん長い文言（「見つかりません」など）が収まる幅にする。
+- 件数などの補助の表示は `secondaryLabelColor`。いちばん長い文言が収まる幅にする。狭い欄の短い状態の表示は英語でよい（`find_bar::NOT_FOUND_LABEL`）。
 
 ## 4. 素材と Liquid Glass
 

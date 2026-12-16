@@ -112,7 +112,7 @@ impl WindowController {
             ivars.find_count.set(0);
             find_bar
                 .count
-                .setStringValue(&NSString::from_str("見つかりません"));
+                .setStringValue(&NSString::from_str(find_bar::NOT_FOUND_LABEL));
             return;
         }
         if mode == FindMode::NewQuery {
