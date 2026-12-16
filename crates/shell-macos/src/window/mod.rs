@@ -16,6 +16,7 @@ mod sidebar;
 mod tab_drag;
 mod tabs;
 mod toolbar;
+mod toolbar_button;
 
 pub(crate) use registry::{
     all_controllers, controller_for_view, controller_for_window, front_controller, register,
@@ -73,7 +74,9 @@ use crate::window::settings::{
 use crate::window::sidebar::TabRow;
 use crate::window::tab_drag::TabDrag;
 use crate::window::tabs::snapshot_tab;
-use crate::window::toolbar::{ITEM_BACK, ITEM_FORWARD, ITEM_RELOAD, toolbar_identifiers};
+use crate::window::toolbar::{
+    ITEM_BACK, ITEM_FORWARD, ITEM_RELOAD, MORE_MENU_GAP, toolbar_identifiers,
+};
 use crate::{
     downloads, find_bar, library, menu, notifications, prompts, security, session, site_data,
     suggestions, terminal,
@@ -358,26 +361,11 @@ define_class!(
     unsafe impl NSSearchFieldDelegate for WindowController {}
 
     unsafe impl NSToolbarItemValidation for WindowController {
-        /// 戻る・進むの可否と、再読み込み / 中止の切り替え
+        /// ボタンを置いていない項目（アドレスバー）は常に有効。
+        /// ボタンの有効・無効は toolbar_button_state で決める（ButtonToolbarItem が問い合わせる）
         #[unsafe(method(validateToolbarItem:))]
-        fn validate_toolbar_item(&self, item: &NSToolbarItem) -> bool {
-            let web_view = self.active_web_view();
-            match item.itemIdentifier().to_string().as_str() {
-                ITEM_BACK => web_view.is_some_and(|w| w.can_go_back()),
-                ITEM_FORWARD => web_view.is_some_and(|w| w.can_go_forward()),
-                ITEM_RELOAD => {
-                    let loading = web_view.as_ref().is_some_and(|w| w.is_loading());
-                    let (symbol, label) = if loading {
-                        ("xmark", "読み込みを中止")
-                    } else {
-                        ("arrow.clockwise", "再読み込み")
-                    };
-                    item.setImage(toolbar::toolbar_symbol(symbol, label).as_deref());
-                    item.setToolTip(Some(&NSString::from_str(label)));
-                    web_view.is_some()
-                }
-                _ => true,
-            }
+        fn validate_toolbar_item(&self, _item: &NSToolbarItem) -> bool {
+            true
         }
     }
 
@@ -994,6 +982,19 @@ define_class!(
             }
         }
 
+        /// 右端の「…」ボタンを押した。ボタンの下にメニューを出す
+        #[unsafe(method(showMoreMenu:))]
+        fn show_more_menu(&self, sender: Option<&AnyObject>) {
+            let Some(button) = sender.and_then(|s| s.downcast_ref::<NSView>()) else {
+                return;
+            };
+            if let Some(menu) = button.menu() {
+                // ボタンは上端が原点なので、高さ分下げるとボタンのすぐ下になる
+                let below = NSPoint::new(0.0, button.bounds().size.height + MORE_MENU_GAP);
+                menu.popUpMenuPositioningItem_atLocation_inView(None, below, Some(button));
+            }
+        }
+
         #[unsafe(method(toggleTabSidebar:))]
         fn toggle_tab_sidebar(&self, _sender: Option<&AnyObject>) {
             let hidden = !self.ivars().sidebar_hidden.get();
@@ -1141,6 +1142,29 @@ define_class!(
 );
 
 impl WindowController {
+    /// ツールバーのボタンの有効・無効と、出すアイコン（SF Symbols の名前と説明。変えないなら None）。
+    /// 戻る・進むの可否と、再読み込み / 中止の切り替え
+    fn toolbar_button_state(
+        &self,
+        identifier: &str,
+    ) -> (bool, Option<(&'static str, &'static str)>) {
+        let web_view = self.active_web_view();
+        match identifier {
+            ITEM_BACK => (web_view.is_some_and(|w| w.can_go_back()), None),
+            ITEM_FORWARD => (web_view.is_some_and(|w| w.can_go_forward()), None),
+            ITEM_RELOAD => {
+                let loading = web_view.as_ref().is_some_and(|w| w.is_loading());
+                let icon = if loading {
+                    ("xmark", "読み込みを中止")
+                } else {
+                    ("arrow.clockwise", "再読み込み")
+                };
+                (web_view.is_some(), Some(icon))
+            }
+            _ => (true, None),
+        }
+    }
+
     /// ツールバーとサイドバーの背面を、ウィンドウがアクティブかどうかに合わせる
     fn refresh_chrome_backdrop(&self) {
         let ivars = self.ivars();

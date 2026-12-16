@@ -5,23 +5,30 @@
 //! ツールバーの項目と「…」メニュー（ズームを含む）。
 
 use crate::cocoa::{TargetAction, WebViewExt, menu_item};
-use block2::RcBlock;
 use noctis_core::zoom;
-use objc2::Message;
 use objc2::rc::Retained;
-use objc2::runtime::Bool;
 use objc2::runtime::{ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadOnly, sel};
 use objc2_app_kit::{
     NSBox, NSBoxType, NSEventModifierFlags, NSFontWeightRegular, NSImage,
-    NSImageSymbolConfiguration, NSMenu, NSMenuItem, NSMenuToolbarItem, NSTextAlignment,
-    NSTextField, NSToolbar, NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier,
-    NSToolbarItem, NSToolbarItemVisibilityPriorityHigh, NSView, NSWindow,
+    NSImageSymbolConfiguration, NSMenu, NSMenuItem, NSStackView, NSTextAlignment, NSTextField,
+    NSToolbar, NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem,
+    NSToolbarItemVisibilityPriorityHigh, NSUserInterfaceLayoutOrientation, NSView, NSWindow,
 };
 use objc2_foundation::{NSArray, NSCopying, NSPoint, NSRect, NSSet, NSSize, NSString};
 
 use crate::ui::symbol_image;
 use crate::window::WindowController;
+use crate::window::toolbar_button::{ButtonToolbarItem, ToolbarButton};
+
+/// 左のボタンどうしの間隔（Zen と同じく、ボタンの中心が 31pt おきになる）
+const TOOLBAR_BUTTON_SPACING: f64 = 2.0;
+
+/// サイドバーのボタンと戻るボタンの間隔（Zen は少し広い）
+const SIDEBAR_BUTTON_SPACING: f64 = 5.0;
+
+/// 「…」のメニューとボタンの間隔
+pub(crate) const MORE_MENU_GAP: f64 = 4.0;
 
 /// ツールバーのアイコンの大きさ（SF Symbols の pt）。Zen のツールバーのアイコンと同じくらいにする
 const TOOLBAR_SYMBOL_POINT_SIZE: f64 = 13.0;
@@ -38,23 +45,10 @@ pub(super) fn toolbar_symbol(name: &str, description: &str) -> Option<Retained<N
     image.imageWithSymbolConfiguration(&configuration)
 }
 
-/// SF Symbols の画像を、同じ大きさの普通の画像に描き直す。
-/// メニュー付きの項目（NSMenuToolbarItem）は SF Symbols の文字の基準線で位置を揃えるので、
-/// 「…」がほかのアイコンより上に描かれる。描き直すと、画像の中央で揃えられる
-fn redrawn_image(image: &NSImage) -> Retained<NSImage> {
-    let size = image.size();
-    let source = image.retain();
-    let draw = RcBlock::new(move |_rect: NSRect| {
-        source.drawInRect(NSRect::new(NSPoint::new(0.0, 0.0), size));
-        Bool::YES
-    });
-    let redrawn = NSImage::imageWithSize_flipped_drawingHandler(size, false, &draw);
-    // 元の画像と同じく、ツールバーの文字色で塗られるようにする
-    redrawn.setTemplate(true);
-    redrawn.setAccessibilityDescription(image.accessibilityDescription().as_deref());
-    redrawn
-}
+/// 左のボタン（サイドバー・戻る・進む・再読み込み）をまとめた項目
+pub(crate) const ITEM_NAVIGATION: &str = "noctis.navigation";
 
+/// ボタンの名前（有効・無効の問い合わせに使う）
 pub(crate) const ITEM_SIDEBAR: &str = "noctis.sidebar";
 
 pub(crate) const ITEM_BACK: &str = "noctis.back";
@@ -77,10 +71,7 @@ pub(crate) fn toolbar_identifiers() -> Retained<NSArray<NSString>> {
     let flexible_space = unsafe { NSToolbarFlexibleSpaceItemIdentifier }.copy();
     NSArray::from_retained_slice(&[
         // 左にサイドバー・戻る・進む・再読み込み、中央にアドレスバー、右端に「…」メニュー
-        NSString::from_str(ITEM_SIDEBAR),
-        NSString::from_str(ITEM_BACK),
-        NSString::from_str(ITEM_FORWARD),
-        NSString::from_str(ITEM_RELOAD),
+        NSString::from_str(ITEM_NAVIGATION),
         flexible_space.clone(),
         NSString::from_str(ITEM_ADDRESS),
         flexible_space,
@@ -112,40 +103,55 @@ impl WindowController {
         if identifier.to_string() == ITEM_MORE {
             return Some(self.make_more_menu_item(identifier));
         }
-        let item =
-            NSToolbarItem::initWithItemIdentifier(NSToolbarItem::alloc(self.mtm()), identifier);
-        let button = |symbol: &str, label: &str, action: Sel| {
-            item.setImage(toolbar_symbol(symbol, label).as_deref());
-            item.setLabel(&NSString::from_str(label));
-            item.setToolTip(Some(&NSString::from_str(label)));
-            // macOS 26 では枠付きにすると Liquid Glass の台が付くので、アイコンだけを出す
-            item.setBordered(false);
-            item.set_target_action(self, action);
-        };
-        match identifier.to_string().as_str() {
-            ITEM_SIDEBAR => {
-                button("sidebar.left", "タブを表示 / 隠す", sel!(toggleTabSidebar:));
-                // 戻る・進むと同じ先頭のまとまりに入れ、その左端に置く
-                item.setNavigational(true);
-            }
-            ITEM_BACK => {
-                button("chevron.left", "戻る", sel!(goBack:));
-                item.setNavigational(true);
-            }
-            ITEM_FORWARD => {
-                button("chevron.right", "進む", sel!(goForward:));
-                item.setNavigational(true);
-            }
-            ITEM_RELOAD => button("arrow.clockwise", "再読み込み", sel!(reloadOrStop:)),
-            ITEM_ADDRESS => {
-                let address_box = self.ivars().address_box.get()?;
-                item.setView(Some(address_box));
-                item.setLabel(&NSString::from_str("アドレス"));
-                item.setVisibilityPriority(NSToolbarItemVisibilityPriorityHigh);
-            }
-            _ => return None,
+        if identifier.to_string() == ITEM_ADDRESS {
+            let item =
+                NSToolbarItem::initWithItemIdentifier(NSToolbarItem::alloc(self.mtm()), identifier);
+            let address_box = self.ivars().address_box.get()?;
+            item.setView(Some(address_box));
+            item.setLabel(&NSString::from_str("アドレス"));
+            item.setVisibilityPriority(NSToolbarItemVisibilityPriorityHigh);
+            return Some(item);
         }
-        Some(item)
+        if identifier.to_string() != ITEM_NAVIGATION {
+            return None;
+        }
+        let mtm = self.mtm();
+        // 左のボタンを 1 つの項目にまとめ、間隔を Zen にそろえる（別々の項目にすると
+        // ツールバーが項目の間に広い余白を入れる）
+        let stack = NSStackView::new(mtm);
+        stack.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
+        stack.setSpacing(TOOLBAR_BUTTON_SPACING);
+        let mut labels = Vec::new();
+        for (id, symbol, label, action) in [
+            (
+                ITEM_SIDEBAR,
+                "sidebar.left",
+                "タブを表示 / 隠す",
+                sel!(toggleTabSidebar:),
+            ),
+            (ITEM_BACK, "chevron.left", "戻る", sel!(goBack:)),
+            (ITEM_FORWARD, "chevron.right", "進む", sel!(goForward:)),
+            (
+                ITEM_RELOAD,
+                "arrow.clockwise",
+                "再読み込み",
+                sel!(reloadOrStop:),
+            ),
+        ] {
+            let image = toolbar_symbol(symbol, label);
+            let button = ToolbarButton::new(mtm, id, image.as_deref(), label, self, action);
+            stack.addArrangedSubview(&button);
+            if id == ITEM_SIDEBAR {
+                // サイドバーのボタンと戻るボタンの間だけ、少し広げる
+                stack.setCustomSpacing_afterView(SIDEBAR_BUTTON_SPACING, &button);
+            }
+            labels.push(label);
+        }
+        let item = ButtonToolbarItem::new(mtm, identifier, &stack);
+        item.setLabel(&NSString::from_str(&labels.join("・")));
+        // 枠を付けない（付けると、まとめた全体に Liquid Glass の台が付く）
+        item.setBordered(false);
+        Some(Retained::into_super(item))
     }
 
     /// 右端の「…」ボタン（押すとメニューを出す）。
@@ -238,15 +244,20 @@ impl WindowController {
             NSEventModifierFlags::Control,
         );
 
-        let item =
-            NSMenuToolbarItem::initWithItemIdentifier(NSMenuToolbarItem::alloc(mtm), identifier);
-        item.setMenu(&menu);
-        item.setShowsIndicator(false);
-        // 左のボタンと同じく、Liquid Glass の台を付けない（アイコンだけを出す）
-        item.setBordered(false);
-        if let Some(symbol) = toolbar_symbol("ellipsis", "その他") {
-            item.setImage(Some(&redrawn_image(&symbol)));
-        }
+        // 左のボタンと同じ見た目のボタンにし、押したらその下にメニューを出す
+        let image = toolbar_symbol("ellipsis", "その他");
+        let button = ToolbarButton::new(
+            mtm,
+            ITEM_MORE,
+            image.as_deref(),
+            "その他",
+            self,
+            sel!(showMoreMenu:),
+        );
+        // SAFETY: メニューはボタンが保持し、ボタンより先に解放されない
+        unsafe { button.setMenu(Some(&menu)) };
+        let item = ButtonToolbarItem::new(mtm, identifier, &button);
+        item.setImage(image.as_deref());
         item.setLabel(&NSString::from_str("その他"));
         item.setToolTip(Some(&NSString::from_str("その他")));
         Retained::into_super(item)
