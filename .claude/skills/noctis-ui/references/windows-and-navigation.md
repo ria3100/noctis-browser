@@ -133,6 +133,8 @@
   「このタブ」・スペースのターミナル（右クリックで閉じる）・「+」を並べる（`refresh_terminal_strip`）。
   選んでいる間は `SpaceTerminals::open` で、同じスペースのタブに切り替えても枠を開いたままにする（`shown_space_terminal`）。
   枠を閉じると open だけ戻し、開き直すと選んでいたものを出す。プライベートウィンドウは帯を作らない。
+  作業フォルダには `AGENTS.md`・`CLAUDE.md`・`.mcp.json` の雛形を置き（`write_templates`、ないものだけ）、シェルには
+  `agent::space_terminal_environment` の環境変数（ソケット・鍵・中継のパス）を渡す（`TerminalView::set_environment`）。
   新しいタブ（復元でないタブ）は、設定「タブ > 新しいタブ」（NSUserDefaults の `NewTabOpensTerminal`・`NewTabOpensAgent`、既定は切）が
   入ならターミナル・カラムを開いた状態で作る（`insert_tab`。カラムはプライベートウィンドウでは開かない）。
 - `window/layout.rs`。高さは `TERMINAL_DEFAULT_HEIGHT`（280pt）、最小 `TERMINAL_MIN_HEIGHT`（80pt）、

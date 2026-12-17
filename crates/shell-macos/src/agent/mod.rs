@@ -42,6 +42,10 @@ impl SessionId {
 }
 
 /// 1 つの会話
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "返答中・確認なし・再起動待ち・ターミナル用は、別々に変わる状態"
+)]
 pub(crate) struct Session {
     pub(crate) id: SessionId,
     /// 保存に使う ID（UUID。セッションのフォルダの名前にもする）
@@ -71,6 +75,8 @@ pub(crate) struct Session {
     /// 答えを待っている操作の確認（ID と、答えを受け取る関数）
     approvals: Vec<(String, ApprovalReply)>,
     next_approval: u64,
+    /// スペースのターミナルの中のエージェントがつなぐセッションか（外部のエージェント。スペースに 1 つ）
+    terminal: bool,
 }
 
 impl Session {
@@ -134,6 +140,10 @@ fn notify(update: Update) {
 
 /// `space` に固定したセッションを作る。ソケットを開けなければ None
 pub(crate) fn create_session(space: &str, kind: AgentKind) -> Option<SessionId> {
+    create_session_for(space, kind, false)
+}
+
+fn create_session_for(space: &str, kind: AgentKind, terminal: bool) -> Option<SessionId> {
     let key = uuid_v4(random_bytes()?);
     let id = insert_session(SavedSession {
         key,
@@ -145,6 +155,7 @@ pub(crate) fn create_session(space: &str, kind: AgentKind) -> Option<SessionId> 
         auto_approve: false,
         settings: ModelSettings::default(),
         token: None,
+        terminal,
     })?;
     save(id);
     notify(Update::List);
@@ -163,6 +174,8 @@ struct SavedSession {
     settings: ModelSettings,
     /// 外部のエージェントのトークン（外部のエージェントの設定に書くので、起動し直しても変えない）
     token: Option<String>,
+    /// スペースのターミナルの中のエージェントがつなぐセッションか
+    terminal: bool,
 }
 
 fn insert_session(saved: SavedSession) -> Option<SessionId> {
@@ -195,6 +208,7 @@ fn insert_session(saved: SavedSession) -> Option<SessionId> {
             locked_tabs: Vec::new(),
             approvals: Vec::new(),
             next_approval: 0,
+            terminal: saved.terminal,
         });
     });
     Some(id)
@@ -259,6 +273,7 @@ fn read_saved(dir: &std::path::Path) -> Option<SavedSession> {
             .as_str()
             .filter(|t| t.len() == 64 && t.chars().all(|c| c.is_ascii_hexdigit()))
             .map(str::to_owned),
+        terminal: meta["terminal"] == true,
     })
 }
 
@@ -281,6 +296,9 @@ fn save(id: SessionId) {
         });
         if session.kind == AgentKind::External {
             meta["token"] = json!(session.endpoint.token);
+        }
+        if session.terminal {
+            meta["terminal"] = json!(true);
         }
         process::write_session_files(
             &session.key,
@@ -750,6 +768,35 @@ pub(crate) fn external_setup(id: SessionId) -> Option<(String, String)> {
     }))
     .ok()?;
     Some((command, config))
+}
+
+/// スペースのターミナルのシェルに渡す環境変数。中で動かしたエージェント（Claude Code など）が、
+/// 作業フォルダの `.mcp.json` からこれを読んで noctis につなぎ、そのスペースのタブを操作できるようにする。
+/// 鍵はファイルに書かず、ここで渡すだけにする。つなぐ先はスペースに 1 つの外部のエージェントのセッション
+/// （チャットの会話の一覧に出て、操作の確認もそこで行う。なければ作る）
+pub(crate) fn space_terminal_environment(space: &str) -> Option<Vec<(String, String)>> {
+    let existing = SESSIONS.with(|sessions| {
+        sessions
+            .borrow()
+            .iter()
+            .find(|s| s.terminal && s.space() == space)
+            .map(|s| s.id)
+    });
+    let id = match existing {
+        Some(id) => id,
+        None => create_session_for(space, AgentKind::External, true)?,
+    };
+    let (socket, token) = with_session(id, |s| {
+        (
+            s.endpoint.socket.display().to_string(),
+            s.endpoint.token.clone(),
+        )
+    })?;
+    Some(vec![
+        ("NOCTIS_AGENT_SOCKET".to_owned(), socket),
+        ("NOCTIS_AGENT_TOKEN".to_owned(), token),
+        ("NOCTIS_AGENT_BRIDGE".to_owned(), process::bridge_path()?),
+    ])
 }
 
 /// シェルに渡せるよう、単一引用符で囲む

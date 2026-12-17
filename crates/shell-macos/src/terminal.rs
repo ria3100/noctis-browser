@@ -417,6 +417,8 @@ pub struct TerminalIvars {
     working_until: Cell<Option<Instant>>,
     /// シェルを起動するフォルダ（None ならホーム）
     working_directory: RefCell<Option<std::path::PathBuf>>,
+    /// シェルに足す環境変数（名前と値）
+    environment: RefCell<Vec<(CString, CString)>>,
 }
 
 /// 進み具合の報告が、この秒数途絶えたら動いていないとみなす（Ghostty と同じ）
@@ -743,8 +745,16 @@ impl TerminalView {
                 .ok()
                 .and_then(|h| CString::new(h).ok()),
         };
+        let environment = self.ivars().environment.borrow();
+        let mut env_vars: Vec<gt::ghostty_env_var_s> = environment
+            .iter()
+            .map(|(key, value)| gt::ghostty_env_var_s {
+                key: key.as_ptr(),
+                value: value.as_ptr(),
+            })
+            .collect();
         let scale = self.window().map_or(2.0, |w| w.backingScaleFactor());
-        // SAFETY: config は ghostty_surface_config_new の既定値に必要な欄を入れたもの。nsview と userdata はこのビューで、surface を解放するまでビューは生きている。working_directory の CString（home）はこの呼び出しの間生きている
+        // SAFETY: config は ghostty_surface_config_new の既定値に必要な欄を入れたもの。nsview と userdata はこのビューで、surface を解放するまでビューは生きている。working_directory の CString（home）と、env_vars とその指す CString（environment の借用）はこの呼び出しの間生きている
         let surface = unsafe {
             let mut config = gt::ghostty_surface_config_new();
             config.platform_tag = gt::GHOSTTY_PLATFORM_MACOS;
@@ -752,6 +762,10 @@ impl TerminalView {
             config.userdata = std::ptr::from_ref::<Self>(self) as *mut c_void;
             config.scale_factor = scale;
             config.working_directory = home.as_ref().map_or(ptr::null(), |h| h.as_ptr());
+            if !env_vars.is_empty() {
+                config.env_vars = env_vars.as_mut_ptr();
+                config.env_var_count = env_vars.len();
+            }
             config.context = gt::GHOSTTY_SURFACE_CONTEXT_WINDOW;
             gt::ghostty_surface_new(app, &raw const config)
         };
@@ -780,6 +794,15 @@ impl TerminalView {
     /// シェルを起動するフォルダを決める（次に ensure_surface でシェルを起動するときに使う）
     pub fn set_working_directory(&self, dir: std::path::PathBuf) {
         self.ivars().working_directory.replace(Some(dir));
+    }
+
+    /// シェルに足す環境変数を決める（次に ensure_surface でシェルを起動するときに使う。NUL を含むものは捨てる）
+    pub fn set_environment(&self, variables: Vec<(String, String)>) {
+        let variables = variables
+            .into_iter()
+            .filter_map(|(key, value)| Some((CString::new(key).ok()?, CString::new(value).ok()?)))
+            .collect();
+        self.ivars().environment.replace(variables);
     }
 
     /// 中のプログラム（Claude Code など）が動いていると報告しているか

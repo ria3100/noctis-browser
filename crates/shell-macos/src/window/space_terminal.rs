@@ -87,6 +87,76 @@ fn folder_name(id: &str, name: &str) -> String {
     }
 }
 
+/// 作業フォルダに置く、エージェント向けの説明（AGENTS.md）。`{space}` はスペース名に置き換える
+const AGENTS_TEMPLATE: &str = "\
+# {space} スペース
+
+このフォルダは、ブラウザ noctis のスペース「{space}」の作業フォルダです。
+noctis の下部のターミナル（スペースのターミナル）から起動されています。
+
+## 環境
+
+- macOS。シェルは利用者の既定のものです。
+- このフォルダはスペースごとの作業場所です。成果物（メモ、調査結果、スクリプト）はここに置いてください。
+- ほかのスペースのフォルダ（~/noctis/ の下のほかのフォルダ）には触れないでください。
+
+## ブラウザの操作
+
+- noctis の MCP サーバー（`noctis`。設定はこのフォルダの .mcp.json）につながっていれば、このスペースのタブを読んだり操作したりできます。
+  タブの一覧は list_tabs、ページの中身は page_snapshot / page_text、操作は click / type / navigate などです。
+- つなぐための鍵は、スペースのターミナルの環境変数で渡されます。noctis の外のターミナルではつながりません。
+- 操作できるのはこのスペースのタブだけです。
+- ログイン・購入・送信など取り消せない操作の前は、必ず利用者に確認してください。
+
+## このスペースについて
+
+<!-- このスペースの目的、よく見るサイト、決まりごとを書いてください -->
+";
+
+/// Claude Code 向けの説明（CLAUDE.md）。中身は AGENTS.md を読み込む
+const CLAUDE_TEMPLATE: &str = "\
+@AGENTS.md
+
+<!-- Claude Code だけに伝えることがあれば、ここに書いてください -->
+";
+
+/// noctis の MCP サーバーの設定（.mcp.json）。鍵とプログラムの場所は、スペースのターミナルの環境変数から読む
+const MCP_TEMPLATE: &str = r#"{
+  "mcpServers": {
+    "noctis": {
+      "command": "${NOCTIS_AGENT_BRIDGE}",
+      "env": {
+        "NOCTIS_AGENT_SOCKET": "${NOCTIS_AGENT_SOCKET}",
+        "NOCTIS_AGENT_TOKEN": "${NOCTIS_AGENT_TOKEN}"
+      }
+    }
+  }
+}
+"#;
+
+/// 作業フォルダに、エージェント向けの説明と MCP の設定を置く（ないものだけ。利用者が書き換えたものは上書きしない）
+fn write_templates(dir: &std::path::Path, space_name: &str) {
+    let agents = AGENTS_TEMPLATE.replace("{space}", space_name);
+    for (file, contents) in [
+        ("AGENTS.md", agents.as_str()),
+        ("CLAUDE.md", CLAUDE_TEMPLATE),
+        (".mcp.json", MCP_TEMPLATE),
+    ] {
+        let path = dir.join(file);
+        // 既にあれば何もしない（create_new は、あるときに失敗する）
+        let written = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .and_then(|mut f| std::io::Write::write_all(&mut f, contents.as_bytes()));
+        if let Err(error) = written
+            && error.kind() != std::io::ErrorKind::AlreadyExists
+        {
+            eprintln!("noctis: {file} を作れませんでした: {error}");
+        }
+    }
+}
+
 /// スペースの名前を変えた。作業フォルダがあれば、新しい名前に合わせて名前を変える
 /// （新しい名前のフォルダが既にあれば変えない。動いているシェルはそのままフォルダについていく）
 pub(crate) fn rename_space_directory(id: &str, old_name: &str, new_name: &str) {
@@ -182,11 +252,18 @@ impl WindowController {
         let view = terminal::add_terminal_view(self.mtm(), &panel);
         if let Some(dir) = space_directory(&space_id, &name) {
             match std::fs::create_dir_all(&dir) {
-                Ok(()) => view.set_working_directory(dir),
+                Ok(()) => {
+                    write_templates(&dir, &name);
+                    view.set_working_directory(dir);
+                }
                 Err(error) => {
                     eprintln!("noctis: スペースの作業フォルダを作れませんでした: {error}");
                 }
             }
+        }
+        // 中で動かしたエージェントが noctis につなぐための鍵（作業フォルダの .mcp.json が参照する）
+        if let Some(environment) = crate::agent::space_terminal_environment(&space_id) {
+            view.set_environment(environment);
         }
         {
             let mut terminals = self.ivars().space_terminals.borrow_mut();
