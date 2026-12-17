@@ -228,7 +228,7 @@ impl WindowController {
         alert.setAlertStyle(NSAlertStyle::Warning);
         alert.setMessageText(&NSString::from_str(&format!("「{name}」を削除しますか")));
         alert.setInformativeText(&NSString::from_str(
-            "拡張のファイルと、拡張がすべてのスペースに保存した設定を削除します。",
+            "拡張のファイルと、拡張がすべてのスペースに保存した設定とデータを削除します。",
         ));
         alert.addButtonWithTitle(&NSString::from_str("削除"));
         alert

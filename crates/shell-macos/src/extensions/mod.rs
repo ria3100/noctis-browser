@@ -15,6 +15,7 @@
 //! 呼ばれることがあるので、状態（STATE）を借りたまま WebKit を呼ばない。
 
 pub(crate) mod install;
+pub(crate) mod purge;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -636,7 +637,8 @@ pub(crate) fn remove(mtm: MainThreadMarker, id: &str) {
 }
 
 /// 拡張が保存したデータ（chrome.storage など）を、すべてのスペースのコントローラから消す。
-/// 拡張のページのデータ（ローカルストレージなど）は、WebKit が拡張のページの記録を一覧に出さないので消せない。
+/// 拡張のページのデータ（ローカルストレージなど）は API では消せないので、次に起動したときに
+/// `purge::run` が保存ファイルから消す。
 /// 消すのは待たない（終わらなくても、次に同じ拡張を入れるときは新しい ID になる）
 fn remove_data(mtm: MainThreadMarker, id: &str) {
     // まだ作っていないスペースのコントローラは、消すためだけに作る（保存しないものは除く）

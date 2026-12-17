@@ -35,6 +35,8 @@ define_class!(
         #[unsafe(method(applicationDidFinishLaunching:))]
         fn did_finish_launching(&self, _notification: &NSNotification) {
             let mtm = self.mtm();
+            // 削除した拡張のページのデータを消す（WebKit がデータストアを使い始める前に）
+            crate::extensions::purge::run();
             // 保存したテーマ（ライト / ダーク / システム）を、ウィンドウを開く前に当てる
             Theme::load().apply(mtm);
             let url = location_argument().and_then(|arg| noctis_core::resolve_location(&arg, crate::window::search_engine()));
