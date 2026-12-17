@@ -10,6 +10,7 @@ mod bookmarks;
 mod browser_import;
 mod chat_column;
 mod context_menu;
+mod cookie_consent;
 pub(crate) mod extension_bridge;
 mod extension_settings;
 mod extension_toolbar;
@@ -811,6 +812,7 @@ define_class!(
         fn did_finish_navigation(&self, web_view: &WKWebView, navigation: Option<&WKNavigation>) {
             self.fetch_favicon(web_view);
             self.check_password_field(web_view);
+            self.reject_cookie_consent(web_view);
             // エラーページは履歴に残さない
             let is_error_page = navigation.is_some_and(|navigation| {
                 let mut pages = self.ivars().error_pages.borrow_mut();
@@ -1832,6 +1834,12 @@ define_class!(
                     web_view.reload_page();
                 }
             }
+        }
+
+        /// 設定の「Cookie の同意を拒否」
+        #[unsafe(method(rejectCookieConsentChanged:))]
+        fn reject_cookie_consent_changed(&self, sender: &objc2_app_kit::NSSwitch) {
+            cookie_consent::set_enabled(sender.state() == objc2_app_kit::NSControlStateValueOn);
         }
 
         /// 設定の「同じサイトのタブをまとめる」

@@ -849,7 +849,8 @@ impl WindowController {
                             crate::content_blocker::enabled(),
                             sel!(contentBlockingChanged:),
                         ),
-                    }],
+                    },
+                    self.cookie_consent_row()],
                 ),
                 (
                     Some("閲覧データ".into()),
