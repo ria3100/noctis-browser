@@ -47,6 +47,7 @@ settings-clear = Clear…
 settings-development = Development
 settings-use-terminal = Use terminal
 settings-use-terminal-description = Lets you open a terminal at the bottom of the window
+settings-use-terminal-description-closing = Lets you open a terminal at the bottom of the window. Open terminals close when you close Settings
 settings-tour = Tour
 settings-tour-description = The introduction shown on first launch
 settings-tour-show = Show Tour…

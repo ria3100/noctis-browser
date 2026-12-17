@@ -47,6 +47,7 @@ settings-clear = Effacer…
 settings-development = Développement
 settings-use-terminal = Utiliser le terminal
 settings-use-terminal-description = Permet d’ouvrir un terminal en bas de la fenêtre
+settings-use-terminal-description-closing = Permet d’ouvrir un terminal en bas de la fenêtre. Les terminaux ouverts se fermeront à la fermeture des Réglages
 settings-tour = Présentation
 settings-tour-description = L’introduction affichée au premier lancement
 settings-tour-show = Afficher la présentation…

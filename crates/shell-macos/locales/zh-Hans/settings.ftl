@@ -47,6 +47,7 @@ settings-clear = 清除…
 settings-development = 开发
 settings-use-terminal = 使用终端
 settings-use-terminal-description = 可在窗口底部打开终端
+settings-use-terminal-description-closing = 可在窗口底部打开终端。关闭设置后，已打开的终端将被关闭
 settings-tour = 导览
 settings-tour-description = 首次启动时显示的介绍
 settings-tour-show = 显示导览…

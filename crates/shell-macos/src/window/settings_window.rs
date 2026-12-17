@@ -756,14 +756,7 @@ impl WindowController {
                 ),
                 (
                     Some(tr!("settings-development")),
-                    vec![Row {
-                        title: tr!("settings-use-terminal"),
-                        description: Some(tr!("settings-use-terminal-description")),
-                        control: self.settings_switch(
-                            super::settings::terminal_enabled(),
-                            sel!(useTerminalChanged:),
-                        ),
-                    }],
+                    vec![self.use_terminal_row()],
                 ),
                 (
                     None,
@@ -874,6 +867,27 @@ impl WindowController {
     ) -> Retained<NSView> {
         let popup = form::popup(self.mtm(), items, selected, self, action, POPUP_WIDTH);
         Retained::into_super(Retained::into_super(Retained::into_super(popup)))
+    }
+
+    fn use_terminal_row(&self) -> Row {
+        Row {
+            title: tr!("settings-use-terminal"),
+            description: Some(
+                if !super::settings::terminal_enabled()
+                    && super::all_controllers()
+                        .iter()
+                        .any(|c| c.has_open_terminals())
+                {
+                    tr!("settings-use-terminal-description-closing")
+                } else {
+                    tr!("settings-use-terminal-description")
+                },
+            ),
+            control: self.settings_switch(
+                super::settings::terminal_enabled(),
+                sel!(useTerminalChanged:),
+            ),
+        }
     }
 
     fn default_browser_row(&self) -> Row {

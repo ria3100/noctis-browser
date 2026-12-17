@@ -47,6 +47,7 @@ settings-clear = 지우기…
 settings-development = 개발
 settings-use-terminal = 터미널 사용
 settings-use-terminal-description = 윈도우 하단에서 터미널을 열 수 있습니다
+settings-use-terminal-description-closing = 윈도우 하단에서 터미널을 열 수 있습니다. 설정을 닫으면 열려 있는 터미널이 닫힙니다
 settings-tour = 둘러보기
 settings-tour-description = 처음 실행할 때 표시되는 소개
 settings-tour-show = 둘러보기 표시…

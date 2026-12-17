@@ -47,6 +47,7 @@ settings-clear = 消去…
 settings-development = 開発
 settings-use-terminal = ターミナルを使う
 settings-use-terminal-description = ウィンドウの下部にターミナルを開けるようにする
+settings-use-terminal-description-closing = ウィンドウの下部にターミナルを開けるようにする。設定を閉じると、開いているターミナルは閉じられます
 settings-tour = ツアー
 settings-tour-description = 初回起動時に表示する紹介
 settings-tour-show = ツアーを表示…

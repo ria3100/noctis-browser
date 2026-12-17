@@ -47,6 +47,7 @@ settings-clear = Löschen …
 settings-development = Entwicklung
 settings-use-terminal = Terminal verwenden
 settings-use-terminal-description = Ermöglicht das Öffnen eines Terminals unten im Fenster
+settings-use-terminal-description-closing = Ermöglicht das Öffnen eines Terminals unten im Fenster. Offene Terminals werden geschlossen, wenn du die Einstellungen schließt
 settings-tour = Tour
 settings-tour-description = Die Einführung, die beim ersten Start angezeigt wird
 settings-tour-show = Tour anzeigen …

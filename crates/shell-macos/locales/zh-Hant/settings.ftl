@@ -47,6 +47,7 @@ settings-clear = 清除…
 settings-development = 開發
 settings-use-terminal = 使用終端機
 settings-use-terminal-description = 可在視窗底部打開終端機
+settings-use-terminal-description-closing = 可在視窗底部打開終端機。關閉「設定」後，已打開的終端機將會關閉
 settings-tour = 導覽
 settings-tour-description = 首次啟動時顯示的簡介
 settings-tour-show = 顯示導覽…

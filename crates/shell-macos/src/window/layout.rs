@@ -465,6 +465,20 @@ impl WindowController {
         }
         self.refresh_terminal_strip();
         self.refresh_settings_pane(super::settings_window::Pane::Tabs);
+        self.refresh_settings_pane(super::settings_window::Pane::General);
+    }
+
+    /// Whether close_all_terminals would close anything: the panel is open, or a tab or space
+    /// terminal would come back on switching.
+    pub(crate) fn has_open_terminals(&self) -> bool {
+        let ivars = self.ivars();
+        ivars.terminal_visible.get()
+            || ivars.tabs.borrow().iter().any(|tab| tab.terminal_open)
+            || ivars
+                .space_terminals
+                .borrow()
+                .values()
+                .any(|entry| entry.open && entry.selected.is_some())
     }
 
     /// Closes the bottom panel and forgets which tab and space terminals were open, so none
