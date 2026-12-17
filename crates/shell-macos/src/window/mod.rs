@@ -25,7 +25,7 @@ mod responsive;
 mod settings;
 mod settings_window;
 mod sidebar;
-mod space_terminal;
+pub(crate) mod space_terminal;
 mod spaces;
 mod split;
 mod split_address;

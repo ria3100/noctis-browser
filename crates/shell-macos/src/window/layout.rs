@@ -353,6 +353,7 @@ impl WindowController {
         }
         ivars.terminal_view.replace(Some(view.clone()));
         self.refresh_terminal_strip();
+        self.space_terminal_presented(view);
         // 閉じた状態から開くアニメーションを始める（ターミナルを開いたときの大きさに置いてから）
         self.layout_content();
         ivars.terminal_visible.set(true);

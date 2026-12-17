@@ -197,6 +197,29 @@ fn write_templates(dir: &std::path::Path, space_name: &str) {
     }
 }
 
+/// 既にあるスペースの作業フォルダに、無いファイルを置く（起動したときに呼ぶ。作業フォルダは新しく作らない）
+pub(crate) fn fill_space_folders() {
+    for space in crate::space::all() {
+        if let Some(dir) = space_directory(&space.id, &space.name)
+            && dir.is_dir()
+        {
+            write_templates(&dir, &space.name);
+        }
+    }
+}
+
+/// スペースの作業フォルダを作り、無いファイルを置く。作業フォルダを返す（作れなければ None）
+fn prepare_space_folder(space_id: &str) -> Option<PathBuf> {
+    let name = crate::space::get(space_id).map_or_else(String::new, |s| s.name);
+    let dir = space_directory(space_id, &name)?;
+    if let Err(error) = std::fs::create_dir_all(&dir) {
+        eprintln!("noctis: スペースの作業フォルダを作れませんでした: {error}");
+        return None;
+    }
+    write_templates(&dir, &name);
+    Some(dir)
+}
+
 /// スペースの名前を変えた。作業フォルダがあれば、新しい名前に合わせて名前を変える
 /// （新しい名前のフォルダが既にあれば変えない。動いているシェルはそのままフォルダについていく）
 pub(crate) fn rename_space_directory(id: &str, old_name: &str, new_name: &str) {
@@ -265,6 +288,23 @@ impl WindowController {
         }
     }
 
+    /// 枠に `view` を出す。スペースのターミナルなら、作業フォルダに無いファイルを置く
+    /// （消したファイルや、新しい版で増えたファイルを、開くたびに置き直す）
+    pub(crate) fn space_terminal_presented(&self, view: &TerminalView) {
+        let Some(space) = self.terminal_space() else {
+            return;
+        };
+        let owned = self
+            .ivars()
+            .space_terminals
+            .borrow()
+            .get(&space)
+            .is_some_and(|e| e.views.iter().any(|v| is_same_object(&**v, view)));
+        if owned {
+            prepare_space_folder(&space);
+        }
+    }
+
     /// タブのものとスペースのもの、ウィンドウのすべてのターミナル
     pub(crate) fn all_terminal_views(&self) -> Vec<Retained<TerminalView>> {
         let ivars = self.ivars();
@@ -288,18 +328,9 @@ impl WindowController {
         let Some(panel) = self.ensure_terminal_panel() else {
             return;
         };
-        let name = crate::space::get(&space_id).map_or_else(String::new, |s| s.name);
         let view = terminal::add_terminal_view(self.mtm(), &panel);
-        if let Some(dir) = space_directory(&space_id, &name) {
-            match std::fs::create_dir_all(&dir) {
-                Ok(()) => {
-                    write_templates(&dir, &name);
-                    view.set_working_directory(dir);
-                }
-                Err(error) => {
-                    eprintln!("noctis: スペースの作業フォルダを作れませんでした: {error}");
-                }
-            }
+        if let Some(dir) = prepare_space_folder(&space_id) {
+            view.set_working_directory(dir);
         }
         // 中で動かしたエージェントが noctis につなぐための鍵（作業フォルダの .mcp.json が参照する）
         if let Some(environment) = crate::agent::space_terminal_environment(&space_id) {
