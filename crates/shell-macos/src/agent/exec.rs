@@ -9,6 +9,7 @@
 
 use std::cell::{Cell, OnceCell};
 use std::ptr::NonNull;
+use std::rc::Rc;
 use std::sync::mpsc;
 
 use block2::RcBlock;
@@ -36,6 +37,10 @@ pub(super) const LOAD_TIMEOUT: f64 = 15.0;
 
 /// Seconds.
 const POLL_INTERVAL: f64 = 0.25;
+
+/// Seconds to wait for the page's settle script (which gives up after 2 s) before going on
+/// without it: WebKit drops its completion when navigation replaces the page.
+const SETTLE_TIMEOUT: f64 = 2.5;
 
 /// Default page_text length, in characters.
 const DEFAULT_TEXT_CHARS: u32 = 20_000;
@@ -609,9 +614,9 @@ fn run_action(call: Call, key: u64) {
 
 /// Waits for the page to settle (and for any load that started to finish) before replying.
 pub(super) fn settle(call: Call, web_view: Retained<WKWebView>, done: String) {
-    // Navigation may destroy the page and fail this script; still wait for the load.
     let target = web_view.clone();
-    run_page_function_async(&target, &PageCall::Settle, move |_| {
+    // Runs once: after the settle script, or after SETTLE_TIMEOUT if navigation dropped it.
+    let next = Rc::new(Cell::new(Some(move || {
         when_loaded(web_view, LOAD_TIMEOUT, move |web_view| {
             // Attach the new page outline so the agent can continue without calling page_snapshot again.
             let target = web_view.clone();
@@ -631,6 +636,17 @@ pub(super) fn settle(call: Call, web_view: Retained<WKWebView>, done: String) {
                 ))]));
             });
         });
+    })));
+    let after_script = next.clone();
+    run_page_function_async(&target, &PageCall::Settle, move |_| {
+        if let Some(next) = after_script.take() {
+            next();
+        }
+    });
+    after(SETTLE_TIMEOUT, move || {
+        if let Some(next) = next.take() {
+            next();
+        }
     });
 }
 
