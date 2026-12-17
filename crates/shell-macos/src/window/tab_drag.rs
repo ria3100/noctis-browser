@@ -8,6 +8,7 @@
 //! - タブの行: その行の位置へ移し、その行と同じフォルダに入れる（フォルダの外の行ならフォルダから出す）
 //! - フォルダの見出し: そのフォルダの先頭に入れる（たたんでいれば開く）
 //! - 一覧の末尾（最後の行の下）: フォルダから出して、スペースの最後に移す
+//! - Split View の組のもう一方の行: 左右を入れ替える（サイドバーでは上下が入れ替わる）
 //!
 //! ピン留めしたタブは、ピン留めしたタブの中でだけ並べ替える（フォルダには入れない）。
 
@@ -218,6 +219,11 @@ impl WindowController {
 
     /// ドラッグ中のタブ（`from` の位置）を `target` へ動かす。動かしたら true
     fn move_dragged_tab(&self, id: TabId, from: usize, target: &DropTarget) -> bool {
+        if let DropTarget::Row(index) = target
+            && self.swap_split_by_drag(id, from, *index)
+        {
+            return true;
+        }
         let split = self.ivars().split.get();
         let mut tabs = self.ivars().tabs.borrow_mut();
         let Some(dragged) = tabs.get(from) else {
@@ -270,6 +276,37 @@ impl WindowController {
         if let (Some(folder), Some(space)) = (&folder, &space) {
             super::tab_groups::expand_folder(space, folder);
         }
+        true
+    }
+
+    /// Split View の組の片方（`from` の位置）を、もう一方の行（`to` の位置）へドラッグしたら、左右を入れ替える。
+    /// 組の場所（左のタブの位置とフォルダ）は変えないよう、2 つのタブの位置とフォルダも入れ替える。入れ替えたら true
+    fn swap_split_by_drag(&self, id: TabId, from: usize, to: usize) -> bool {
+        let Some((left, right)) = self.ivars().split.get() else {
+            return false;
+        };
+        let partner = if id == left {
+            right
+        } else if id == right {
+            left
+        } else {
+            return false;
+        };
+        {
+            let mut tabs = self.ivars().tabs.borrow_mut();
+            let mut rows = self.ivars().tab_rows.borrow_mut();
+            if from == to || from.max(to) >= tabs.len().min(rows.len()) || tabs[to].id != partner {
+                return false;
+            }
+            let (folder_from, folder_to) = (tabs[from].folder.clone(), tabs[to].folder.clone());
+            tabs.swap(from, to);
+            rows.swap(from, to);
+            tabs[from].folder = folder_from;
+            tabs[to].folder = folder_to;
+        }
+        self.ivars().split.set(Some((right, left)));
+        // 左右のページとアドレスバーを入れ替えた並びに置き直す
+        self.layout_content();
         true
     }
 
