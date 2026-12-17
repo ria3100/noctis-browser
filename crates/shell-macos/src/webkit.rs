@@ -121,6 +121,7 @@ fn make_configuration(
             safari_version()
         ))));
         crate::window::passwords::install_password_watch(mtm, &configuration);
+        crate::window::favicon::install_favicon_watch(mtm, &configuration);
         configuration
     }
 }

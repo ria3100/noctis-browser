@@ -13,7 +13,7 @@ mod context_menu;
 pub(crate) mod extension_bridge;
 mod extension_settings;
 mod extension_toolbar;
-mod favicon;
+pub(crate) mod favicon;
 mod find;
 mod inline_explain;
 mod layout;
@@ -227,6 +227,8 @@ pub(crate) struct Tab {
     web_view: Retained<WKWebView>,
     /// ページのファビコン（読み込めていなければ None）
     favicon: Option<Retained<NSImage>>,
+    /// いちばん新しく取りに行ったファビコンの URL（古い取得の結果で上書きしないため）
+    favicon_href: Option<String>,
     /// 前回から復元したまま、まだ読み込んでいないページ（初めて表示するときに読み込む）
     pending: Option<session::SavedTab>,
     /// ページの翻訳の状態

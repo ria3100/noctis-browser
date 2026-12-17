@@ -396,6 +396,7 @@ impl WindowController {
             id,
             web_view: web_view.clone(),
             favicon: None,
+            favicon_href: None,
             pending,
             translation: crate::window::translation::Translation::default(),
             space,

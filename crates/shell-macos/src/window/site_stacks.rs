@@ -112,57 +112,82 @@ fn title_ends(title: &str) -> Option<(&str, &str)> {
     Some((title[..first.0].trim(), title[last.0 + last.1..].trim()))
 }
 
-/// 見出しの名前。題名の最初か最後の部分のうち、2 つ以上のタブが共通に持つもののいちばん多いもの。なければホスト名
-fn stack_name(titles: &[String], host: &str) -> String {
-    let mut counts: Vec<(&str, usize)> = Vec::new();
-    for title in titles {
-        let Some((first, last)) = title_ends(title) else {
-            continue;
-        };
-        let ends: &[&str] = if first == last {
-            &[first]
-        } else {
-            &[first, last]
-        };
-        for end in ends.iter().filter(|e| !e.is_empty()) {
-            match counts.iter_mut().find(|(e, _)| e == end) {
-                Some((_, count)) => *count += 1,
-                None => counts.push((end, 1)),
-            }
-        }
-    }
-    counts
-        .into_iter()
-        .filter(|(_, count)| *count > 1)
-        // 同じ数なら先に出てきたもの
-        .fold(None::<(&str, usize)>, |best, item| match best {
-            Some(b) if b.1 >= item.1 => Some(b),
-            _ => Some(item),
-        })
-        .map_or_else(|| host.to_owned(), |(name, _)| name.to_owned())
+/// 英数字だけを小文字で残したもの（題名の部分とホスト名を比べるため）
+fn normalized(text: &str) -> String {
+    text.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
 }
 
-/// まとめに入ったタブの題名から、見出しの名前の部分を除いたもの（除くと空になるならそのまま）
+/// 題名の、名前の候補になる部分（区切りがあれば最初と最後の部分、なければ題名そのもの）
+fn title_candidates(title: &str) -> Vec<&str> {
+    match title_ends(title) {
+        Some((first, last)) if first == last => vec![first],
+        Some((first, last)) => vec![first, last],
+        None => vec![title.trim()],
+    }
+}
+
+/// 見出しの名前。次の順に選び、どれもなければホスト名にする。
+/// 1. 題名の部分のうち、ホスト名の一部（github.com の github など。最後のラベルを除く）と同じもの（「GitHub」）
+/// 2. 区切りのある題名の最初か最後の部分のうち、すべてのタブが共通に持つもの
+///    （一部のタブだけに共通する「Pull requests」などは、サイトの名前とは限らないので使わない）
+fn stack_name(titles: &[String], host: &str) -> String {
+    let labels: Vec<String> = {
+        let parts: Vec<&str> = host.split('.').collect();
+        parts[..parts.len().saturating_sub(1)]
+            .iter()
+            .map(|l| normalized(l))
+            .filter(|l| l.len() >= 3)
+            .collect()
+    };
+    let site = titles
+        .iter()
+        .flat_map(|t| title_candidates(t))
+        .find(|c| labels.contains(&normalized(c)));
+    if let Some(site) = site {
+        return site.to_owned();
+    }
+    let ends: Vec<Option<(&str, &str)>> = titles.iter().map(|t| title_ends(t)).collect();
+    // index 0 は最初の部分、1 は最後の部分
+    let shared = |index: usize| -> Option<String> {
+        let pick = |(first, last): (&str, &str)| if index == 0 { first } else { last }.to_owned();
+        let name = pick((*ends.first()?)?);
+        (!name.is_empty() && ends.iter().all(|e| e.is_some_and(|e| pick(e) == name)))
+            .then_some(name)
+    };
+    shared(1)
+        .or_else(|| shared(0))
+        .unwrap_or_else(|| host.to_owned())
+}
+
+/// まとめに入ったタブの題名から、見出しの名前の部分を除いたもの（前後の両方にあれば両方除く。
+/// 除くと空になるならそのまま）
 fn stripped_title(title: &str, name: &str) -> String {
-    let Some((first, last)) = title_ends(title) else {
-        return title.to_owned();
-    };
-    let rest = if last == name {
-        SEPARATORS
+    let mut rest = title.trim();
+    // 最後の部分が名前なら、最後の区切りから後ろを除く
+    if let Some((_, last)) = title_ends(rest)
+        && last == name
+        && let Some(i) = SEPARATORS.iter().filter_map(|s| rest.rfind(s)).max()
+    {
+        rest = rest[..i].trim();
+    }
+    // 最初の部分が名前なら、最初の区切りまでを除く
+    if let Some((first, _)) = title_ends(rest)
+        && first == name
+        && let Some((i, len)) = SEPARATORS
             .iter()
-            .filter_map(|s| title.rfind(s))
-            .max()
-            .map(|i| title[..i].trim())
-    } else if first == name {
-        SEPARATORS
-            .iter()
-            .filter_map(|s| title.find(s).map(|i| title[i + s.len()..].trim()))
-            .min_by_key(|rest| std::cmp::Reverse(rest.len()))
+            .filter_map(|s| rest.find(s).map(|i| (i, s.len())))
+            .min_by_key(|(i, _)| *i)
+    {
+        rest = rest[i + len..].trim();
+    }
+    if rest.is_empty() {
+        title.to_owned()
     } else {
-        None
-    };
-    rest.filter(|r| !r.is_empty())
-        .map_or_else(|| title.to_owned(), str::to_owned)
+        rest.to_owned()
+    }
 }
 
 /// 同じサイトのタブをまとめるか
@@ -676,6 +701,23 @@ mod tests {
         .map(|s| (*s).to_owned())
         .collect();
         assert_eq!(stack_name(&titles, "github.com"), "GitHub");
+        // 一部のタブだけに共通する部分は使わない
+        let titles: Vec<String> = [
+            "Pull requests · ria/noctis",
+            "Pull requests · tricot/kaguya",
+            "ria/noctis: ブラウザ",
+            "tricot",
+        ]
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect();
+        assert_eq!(stack_name(&titles, "github.com"), "github.com");
+        // すべてのタブに共通する部分は使う
+        let titles: Vec<String> = ["記事 A | Example News", "記事 B | Example News"]
+            .iter()
+            .map(|s| (*s).to_owned())
+            .collect();
+        assert_eq!(stack_name(&titles, "news.example.jp"), "Example News");
         assert_eq!(
             stack_name(&["a".into(), "b".into()], "example.com"),
             "example.com"
@@ -685,6 +727,10 @@ mod tests {
             "Issues · ria/noctis"
         );
         assert_eq!(stripped_title("GitHub", "GitHub"), "GitHub");
+        assert_eq!(
+            stripped_title("GitHub - ria/noctis: A web browser · GitHub", "GitHub"),
+            "ria/noctis: A web browser"
+        );
         assert_eq!(stripped_title("Qiita - 記事", "Qiita"), "記事");
     }
 }
