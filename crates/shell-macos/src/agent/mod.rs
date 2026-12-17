@@ -14,6 +14,7 @@
 mod exec;
 mod inspect;
 mod process;
+mod requests;
 mod server;
 pub(crate) mod translate;
 

@@ -50,7 +50,7 @@
   #prompts a.settings svg { width: 15px; height: 15px; }
   .user .tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; white-space: normal; }
   .user .tabs span { font-size: 11px; color: var(--secondary); border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; }
-  .approval .reason { margin-top: 4px; }
+  .approval .reason { margin-top: 4px; white-space: pre-line; overflow-wrap: anywhere; }
   .user {
     background: var(--bubble);
     border-radius: 10px;
@@ -107,6 +107,7 @@ const TOOL_LABELS = {
   list_bookmarks: "ブックマークを見る", click: "クリック", type: "入力", press_key: "キーを押す",
   select_option: "選択", scroll: "スクロール", wait_for: "待つ", navigate: "ページを開く",
   back: "戻る", forward: "進む", reload: "再読み込み", open_tab: "タブを開く", close_tab: "タブを閉じる",
+  fetch: "サイトに問い合わせる", upload_file: "ファイルを渡す", batch: "まとめて操作",
   Agent: "Haiku に操作を任せる", Task: "Haiku に操作を任せる",
 };
 const log = document.getElementById("log");

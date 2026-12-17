@@ -345,6 +345,61 @@ pub const TOOLS: &[Tool] = &[
         takes_tab: TabParam::Optional,
     },
     Tool {
+        name: "fetch",
+        kind: ToolKind::Action,
+        description: "Send an HTTP request from the page, with the page's cookies (like fetch() in the page; the page's CORS rules apply). Use it to call the site's own API directly. GET and HEAD run without asking; other methods ask the user every time. Text responses are returned (binary ones only by type).",
+        params: &[
+            p(
+                "url",
+                "string",
+                "URL, absolute or relative to the page.",
+                true,
+            ),
+            p("method", "string", "HTTP method (default \"GET\").", false),
+            p(
+                "headers",
+                "object",
+                "Request headers, e.g. {\"Content-Type\": \"application/json\"}.",
+                false,
+            ),
+            p("body", "string", "Request body.", false),
+            p(
+                "max_chars",
+                "integer",
+                "Maximum characters of the response body (default 20000).",
+                false,
+            ),
+        ],
+        takes_tab: TabParam::Optional,
+    },
+    Tool {
+        name: "upload_file",
+        kind: ToolKind::Action,
+        description: "Put files from the space's working folder into a file input (<input type=\"file\">), as if the user had chosen them. The user is asked every time.",
+        params: &[
+            REF,
+            p(
+                "paths",
+                "array",
+                "File paths relative to the working folder (the folder the space's terminal starts in).",
+                true,
+            ),
+        ],
+        takes_tab: TabParam::Optional,
+    },
+    Tool {
+        name: "batch",
+        kind: ToolKind::Read,
+        description: "Run several tool calls in order in one go, to save round trips (e.g. type into several fields and click). Each call is checked and asked about like on its own. Stops at the first error. Results are returned in order.",
+        params: &[p(
+            "calls",
+            "object_array",
+            "Up to 20 calls, each {\"tool\": name, \"arguments\": {...}}. batch cannot be nested.",
+            true,
+        )],
+        takes_tab: TabParam::None,
+    },
+    Tool {
         name: "navigate",
         kind: ToolKind::Action,
         description: "Load a URL in the tab.",
@@ -413,7 +468,11 @@ impl Tool {
             }
         }
         for param in self.params {
-            let mut schema = json!({ "type": param.ty, "description": param.description });
+            let mut schema = if param.ty == "object_array" {
+                json!({ "type": "array", "items": { "type": "object" }, "description": param.description })
+            } else {
+                json!({ "type": param.ty, "description": param.description })
+            };
             // 配列は文字列の配列だけを使う（items がないと受け付けないエージェントがある）
             if param.ty == "array" {
                 schema["items"] = json!({ "type": "string" });

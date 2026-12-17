@@ -58,12 +58,26 @@ thread_local! {
     static WORLD: OnceCell<Retained<WKContentWorld>> = const { OnceCell::new() };
 }
 
-/// 呼び出しへの返答の送り先
-pub(super) struct Reply(mpsc::Sender<String>);
+/// 呼び出しへの返答の送り先（MCP の返答の JSON の文字列を渡す）
+pub(super) enum Reply {
+    /// エージェントとの接続へ送る
+    Channel(mpsc::Sender<String>),
+    /// まとめて呼ぶ操作（batch）の中の呼び出し。終わったら関数に渡す
+    Callback(Box<dyn FnOnce(String)>),
+}
 
 impl Reply {
     pub(super) fn new(sender: mpsc::Sender<String>) -> Self {
-        Self(sender)
+        Self::Channel(sender)
+    }
+
+    fn send(self, text: String) {
+        match self {
+            Self::Channel(sender) => {
+                let _ = sender.send(text);
+            }
+            Self::Callback(done) => done(text),
+        }
     }
 }
 
@@ -80,6 +94,22 @@ pub(super) struct Call {
 }
 
 impl Call {
+    /// batch の中の 1 回の呼び出し（返答は `done` に渡す）
+    pub(super) fn nested(
+        session: SessionId,
+        tool: String,
+        arguments: Value,
+        done: Box<dyn FnOnce(String)>,
+    ) -> Self {
+        Self {
+            session,
+            id: Value::Null,
+            tool,
+            arguments,
+            reply: Reply::Callback(done),
+        }
+    }
+
     pub(super) fn finish(self, outcome: Outcome) {
         super::record_tool_call(
             self.session,
@@ -89,6 +119,8 @@ impl Call {
         );
         super::finish_call(self.session, &self.tool, outcome.is_err());
         let text = match outcome {
+            // batch の中身は、それぞれの呼び出しで包んである
+            Ok(contents) if self.tool == "batch" => mcp::tool_result(&self.id, &contents, false),
             Ok(contents) => {
                 // 結果にはページの題名や本文など Web から来た文字が入るので、信頼できない内容として包む
                 let contents: Vec<Content> = contents
@@ -102,7 +134,7 @@ impl Call {
             }
             Err(message) => mcp::tool_result(&self.id, &[Content::Text(message)], true),
         };
-        let _ = self.reply.0.send(text);
+        self.reply.send(text);
     }
 
     pub(super) fn text(self, value: &Value) {
@@ -113,13 +145,23 @@ impl Call {
 
 /// ツールを実行する（server からメインスレッドで呼ばれる）
 pub(super) fn call(session: SessionId, id: Value, name: &str, arguments: Value, reply: Reply) {
-    let call = Call {
+    run(Call {
         session,
         id,
         tool: name.to_owned(),
         arguments,
         reply,
-    };
+    });
+}
+
+/// 呼び出しを実行する（batch の中の呼び出しもここを通る）
+pub(super) fn run(call: Call) {
+    let session = call.session;
+    let name = call.tool.clone();
+    let name = name.as_str();
+    if name == "batch" {
+        return super::requests::batch(call);
+    }
     if with_session(session, |_| ()).is_none() {
         call.finish(Err("this session has ended".into()));
         return;
@@ -388,6 +430,23 @@ fn action_on_tab(call: Call, _controller: &WindowController, tab: AgentTab) {
         }
         _ => None,
     };
+    match call.tool.as_str() {
+        // GET・HEAD は読み取りと同じく尋ねない。ほかは送る中身を見せて毎回尋ねる
+        "fetch" => {
+            return match super::requests::fetch_reason(&call) {
+                None => run_action(call, key),
+                Some(reason) => approve_action(call, key, site.as_deref(), Some(reason)),
+            };
+        }
+        // 渡すファイルを先に確かめ、名前を見せて毎回尋ねる
+        "upload_file" => {
+            return match super::requests::upload_reason(&call) {
+                Ok(reason) => approve_action(call, key, site.as_deref(), Some(reason)),
+                Err(message) => call.finish(Err(message)),
+            };
+        }
+        _ => {}
+    }
     if let Some(expression) = check {
         run_page_function(&tab.web_view, &expression, move |result| {
             // 調べられなかったとき（要素が消えたなど）は、操作のほうでエラーになるのでそのまま進める
@@ -528,6 +587,8 @@ fn run_action(call: Call, key: u64) {
     let tool = call.tool.clone();
     match tool.as_str() {
         "run_javascript" => super::inspect::run_javascript(call, &web_view),
+        "fetch" => super::requests::run_fetch(call, &web_view),
+        "upload_file" => super::requests::run_upload(call, web_view),
         "navigate" => match web_url(&call) {
             Ok(url) => {
                 crate::webkit::load(&web_view, &url);
@@ -559,7 +620,7 @@ fn run_action(call: Call, key: u64) {
 }
 
 /// 操作のあと、ページが落ち着くのを待ってから結果を返す（読み込みが始まったら終わるまで待つ）
-fn settle(call: Call, web_view: Retained<WKWebView>, done: String) {
+pub(super) fn settle(call: Call, web_view: Retained<WKWebView>, done: String) {
     // ページの変化が落ち着くのを待つ。移動で元のページが消えたらエラーになるが、そのまま読み込みを待つ
     let target = web_view.clone();
     run_page_function_async(&target, "settle()", move |_| {
@@ -727,7 +788,7 @@ pub(super) fn run_page_function(
 }
 
 /// ページの中の関数を呼び、Promise が解決するのを待って結果を受け取る（run_page_function の非同期版）
-fn run_page_function_async(
+pub(super) fn run_page_function_async(
     web_view: &WKWebView,
     expression: &str,
     done: impl FnOnce(Result<Value, String>) + 'static,

@@ -9,7 +9,7 @@
   const MAX_ELEMENTS = 600;
   const INTERACTIVE_ROLES = new Set([
     "button", "link", "checkbox", "radio", "switch", "tab", "menuitem", "menuitemcheckbox",
-    "menuitemradio", "option", "combobox", "textbox", "searchbox", "slider", "spinbutton", "treeitem",
+    "menuitemradio", "option", "combobox", "textbox", "file", "searchbox", "slider", "spinbutton", "treeitem",
   ]);
   // ref は同じ要素には同じものを使い続ける（スナップショットを取り直しても変わらない）
   const refs = new Map();
@@ -78,6 +78,8 @@
       if (type === "checkbox" || type === "radio") return type;
       if (type === "search") return "searchbox";
       if (type === "range") return "slider";
+      // ファイルの欄（upload_file で入れる）
+      if (type === "file") return "file";
       return "textbox";
     }
     if (el.isContentEditable && el.parentElement && !el.parentElement.isContentEditable) return "textbox";
@@ -135,6 +137,9 @@
         if (tag === "select") {
           line += " options=[" + Array.from(el.options).slice(0, 30).map((o) => JSON.stringify(clean(o.label, 30))).join(", ") + "]";
         }
+      }
+      if (r === "file" && el.files?.length) {
+        line += ` files=[${Array.from(el.files).map((f) => JSON.stringify(clean(f.name, 40))).join(", ")}]`;
       }
       if ((r === "checkbox" || r === "radio" || r === "switch") && (el.checked || el.getAttribute("aria-checked") === "true")) {
         line += " checked";
@@ -389,7 +394,39 @@
     const limit = setTimeout(finish, maxMs);
   });
 
+  // Cookie を付けた問い合わせ（ページの fetch と同じ。CORS もページと同じ）。文字の応答だけ中身を返す
+  const request = async (url, method, headers, body, max) => {
+    const response = await fetch(new URL(url, location.href).href, {
+      method, headers: headers || {}, body: body ?? undefined, credentials: "include", redirect: "follow",
+    });
+    const type = response.headers.get("content-type") || "";
+    const textual = !type || /^(text\/|application\/(json|xml|javascript|x-www-form-urlencoded))|\+(json|xml)\b/i.test(type);
+    const text = method === "HEAD" ? "" : textual ? await response.text() : `(binary response: ${type})`;
+    return {
+      status: response.status, status_text: response.statusText, url: response.url, redirected: response.redirected,
+      content_type: type, body: text.slice(0, max), truncated: text.length > max,
+    };
+  };
+
+  // ファイルの欄に、ファイルを選んだのと同じ状態を作る（files は { name, type, data: base64 } の配列）
+  const upload = (ref, files) => {
+    const el = element(ref);
+    if (!(el instanceof HTMLInputElement) || el.type !== "file") throw new Error(`${ref} is not a file input`);
+    if (files.length > 1 && !el.multiple) throw new Error(`${ref} accepts only one file`);
+    const transfer = new DataTransfer();
+    for (const file of files) {
+      const bytes = Uint8Array.from(atob(file.data), (c) => c.charCodeAt(0));
+      transfer.items.add(new File([bytes], file.name, { type: file.type }));
+    }
+    el.files = transfer.files;
+    el.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    return { done: `attached ${files.map((f) => f.name).join(", ")} to ${ref}` };
+  };
+
   globalThis.__noctisAgent = {
+    request,
+    upload,
     snapshot,
     settle,
     element,
