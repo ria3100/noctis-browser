@@ -540,6 +540,10 @@ impl WindowController {
     }
 
     pub(crate) fn activate_tab(&self, id: TabId) {
+        // 設定を開いたまま別のタブに切り替えたら、設定を閉じてそのタブを見せる
+        if self.ivars().active_tab.get() != Some(id) {
+            self.close_settings();
+        }
         // 検索はタブごとなので、切り替えたら閉じる
         if let Some(find_bar) = self.ivars().find_bar.get() {
             find_bar.view.setHidden(true);
