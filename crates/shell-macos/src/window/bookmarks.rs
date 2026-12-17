@@ -24,7 +24,7 @@ impl WindowController {
         let url = self
             .current_page()
             .map(|(url, _)| url)
-            .filter(|url| library::is_bookmarkable(url));
+            .filter(|url| library::is_bookmarkable(url) && !self.settings_visible());
         let Some(url) = url else {
             button.setHidden(true);
             return;

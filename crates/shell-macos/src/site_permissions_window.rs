@@ -2,8 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! 「サイトの許可」のウィンドウ。スペースごとに、サイトの通知・カメラ・マイク・位置情報の
-//! 許可を一覧にし、変えたり記録を消したりする。
+//! 「サイトの許可」の一覧。スペースごとに、サイトの通知・カメラ・マイク・位置情報の
+//! 許可を一覧にし、変えたり記録を消したりする。設定（本体のウィンドウの中）の分類の 1 つとして出す。
 //!
 //! 1 行が 1 つのサイト（オリジン）。種類ごとの列のポップアップで「確認する（記録なし）／許可／許可しない」を選ぶ。
 //! 最終使用の列で、しばらく使っていないサイトを見分けて消せるようにする。
@@ -17,8 +17,7 @@ use objc2_app_kit::{
     NSAccessibility, NSAutoresizingMaskOptions, NSBezelStyle, NSColor, NSControlSize,
     NSControlTextEditingDelegate, NSFont, NSLineBreakMode, NSMenu, NSPopUpButton, NSScrollView,
     NSTableCellView, NSTableColumn, NSTableView, NSTableViewDataSource, NSTableViewDelegate,
-    NSTableViewStyle, NSTextField, NSUserInterfaceItemIdentification, NSView, NSWindow,
-    NSWindowStyleMask,
+    NSTableViewStyle, NSTextField, NSUserInterfaceItemIdentification, NSView,
 };
 use objc2_foundation::{
     NSDate, NSDateFormatter, NSDateFormatterStyle, NSInteger, NSObject, NSObjectProtocol, NSPoint,
@@ -30,8 +29,9 @@ use crate::library::index_set_to_vec;
 use crate::site_permissions::{self, Permission};
 use crate::space;
 
-const WINDOW_WIDTH: f64 = 870.0;
-const WINDOW_HEIGHT: f64 = 400.0;
+/// 作るときの大きさ（中の部品は自動の伸縮で、置いた先の大きさに合わせる）
+const PAGE_WIDTH: f64 = 870.0;
+const PAGE_HEIGHT: f64 = 400.0;
 const MARGIN: f64 = 12.0;
 /// 上端のスペースの選択の高さ
 const TOP_BAR_HEIGHT: f64 = 26.0;
@@ -68,38 +68,73 @@ const CHOICES: [(isize, &str); 3] = [
 ];
 
 thread_local! {
-    static WINDOW: OnceCell<Retained<SitePermissionsWindow>> = const { OnceCell::new() };
+    /// 設定に出している一覧（ウィンドウごと。閉じたものは弱参照が切れる）
+    static PAGES: RefCell<Vec<objc2::rc::Weak<SitePermissionsWindow>>> = const { RefCell::new(Vec::new()) };
 }
 
-/// 「サイトの許可」のウィンドウを出す。`space` のスペースを表示する
-pub(crate) fn show(mtm: MainThreadMarker, space: &str) {
-    let window = WINDOW.with(|cell| cell.get_or_init(|| SitePermissionsWindow::new(mtm)).clone());
-    window.show(space);
+/// 設定に出す「サイトの許可」の一覧（中身を管理するオブジェクトと、置くビュー）
+pub(crate) struct SitePermissionsPage {
+    pub(crate) controller: Retained<SitePermissionsWindow>,
+    pub(crate) view: Retained<NSView>,
 }
 
-/// 許可の記録が変わった（尋ねて記録したときも）。開いていて、そのスペースを表示していれば読み直す
-pub(crate) fn permissions_changed(space: &str) {
-    if let Some(window) = WINDOW.with(|cell| cell.get().cloned())
-        && window.ivars().window.get().is_some()
-        && *window.ivars().space.borrow() == space
-    {
-        window.reload();
+/// 一覧を作る（`space` のスペースを表示する）
+pub(crate) fn make_page(mtm: MainThreadMarker, space: &str) -> SitePermissionsPage {
+    let controller = SitePermissionsWindow::new(mtm);
+    let view = NSView::initWithFrame(
+        NSView::alloc(mtm),
+        NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(PAGE_WIDTH, PAGE_HEIGHT)),
+    );
+    controller.build(&view);
+    controller.select_space(space);
+    PAGES.with(|pages| {
+        let mut pages = pages.borrow_mut();
+        pages.retain(|p| p.load().is_some());
+        pages.push(objc2::rc::Weak::from_retained(&controller));
+    });
+    SitePermissionsPage { controller, view }
+}
+
+impl SitePermissionsPage {
+    /// `space` のスペースを表示し直す（設定でこの分類を選んだとき）
+    pub(crate) fn show_space(&self, space: &str) {
+        self.controller.select_space(space);
     }
 }
 
-/// スペースの一覧が変わった（名前の変更・削除）。開いていればポップアップを合わせる
+fn each_page(f: impl Fn(&SitePermissionsWindow)) {
+    let pages: Vec<_> = PAGES.with(|pages| {
+        pages
+            .borrow()
+            .iter()
+            .filter_map(objc2::rc::Weak::load)
+            .collect()
+    });
+    for page in pages {
+        f(&page);
+    }
+}
+
+/// 許可の記録が変わった（尋ねて記録したときも）。そのスペースを表示している一覧を読み直す
+pub(crate) fn permissions_changed(space: &str) {
+    each_page(|page| {
+        if *page.ivars().space.borrow() == space {
+            page.reload();
+        }
+    });
+}
+
+/// スペースの一覧が変わった（名前の変更・削除）。一覧のポップアップを合わせる
 pub(crate) fn spaces_changed() {
-    if let Some(window) = WINDOW.with(|cell| cell.get().cloned())
-        && window.ivars().window.get().is_some()
-    {
-        let current = window.ivars().space.borrow().clone();
+    each_page(|page| {
+        let current = page.ivars().space.borrow().clone();
         let current = if space::get(&current).is_some() {
             current
         } else {
             space::first_id()
         };
-        window.select_space(&current);
-    }
+        page.select_space(&current);
+    });
 }
 
 #[derive(Default)]
@@ -108,7 +143,6 @@ pub(crate) struct Ivars {
     space: RefCell<String>,
     /// 表示しているサイト（行の順）
     origins: RefCell<Vec<String>>,
-    window: OnceCell<Retained<NSWindow>>,
     table: OnceCell<Retained<NSTableView>>,
     spaces: OnceCell<Retained<NSPopUpButton>>,
     /// 一覧が空のときに出す説明
@@ -217,12 +251,6 @@ impl SitePermissionsWindow {
         let this = Self::alloc(mtm).set_ivars(Ivars::default());
         // SAFETY: ivars を設定した直後の、まだ init していないオブジェクトを NSObject の init で初期化する
         unsafe { msg_send![super(this), init] }
-    }
-
-    fn show(&self, space: &str) {
-        let window = self.ivars().window.get_or_init(|| self.make_window());
-        self.select_space(space);
-        window.makeKeyAndOrderFront(None);
     }
 
     /// スペースを表示する（ポップアップの項目も作り直す）
@@ -495,21 +523,9 @@ impl SitePermissionsWindow {
         content.addSubview(&note);
     }
 
-    fn make_window(&self) -> Retained<NSWindow> {
+    /// `content` の中に、スペースの選択・一覧・下端の帯を作る（自動の伸縮で `content` の大きさに合わせる）
+    fn build(&self, content: &NSView) {
         let mtm = self.mtm();
-        let window = crate::ui::make_panel_window(
-            mtm,
-            NSSize::new(WINDOW_WIDTH, WINDOW_HEIGHT),
-            NSWindowStyleMask::Titled
-                | NSWindowStyleMask::Closable
-                | NSWindowStyleMask::Miniaturizable
-                | NSWindowStyleMask::Resizable,
-            "サイトの許可",
-        );
-        window.setMinSize(NSSize::new(WINDOW_WIDTH, 240.0));
-        window.center();
-        window.setFrameAutosaveName(&NSString::from_str("noctis.sitePermissions"));
-        let content = window.contentView().expect("window has a content view");
         let size = content.bounds().size;
         let top = size.height - MARGIN - TOP_BAR_HEIGHT;
 
@@ -570,11 +586,10 @@ impl SitePermissionsWindow {
         );
         content.addSubview(&empty);
 
-        self.add_bottom_bar(&content, size);
+        self.add_bottom_bar(content, size);
 
         let _ = self.ivars().table.set(table);
         let _ = self.ivars().spaces.set(popup);
         let _ = self.ivars().empty.set(empty);
-        window
     }
 }

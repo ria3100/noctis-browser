@@ -2,55 +2,70 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! 設定ウィンドウ（Zen の設定に寄せた形）。
+//! 設定。別のウィンドウにせず、本体のウィンドウの上に重ねて出す。
 //!
-//! 左のサイドバーで分類（一般・外観・タブ・プライバシー）を選び、右にその分類の設定を並べる。
+//! 開くと、ツールバーの下に重ね、サイドバーの位置に設定の分類（一般・外観・タブ・プライバシー・拡張機能・サイトの許可）、
+//! ページの板の位置にその分類の設定を出す。分類の列の右上の × か Esc で閉じて、タブの表示に戻る。
+//! 開いている間、アドレスバーには `noctis://settings/<分類>` を出す。アドレスバーにこの URL を入れても開ける。
 //! 設定は見出しの下の角丸の枠にまとめ、1 行ずつ「名前（と説明）」を左、操作を右に置く。
 //! 入れる・切るはスイッチ、選ぶものはポップアップ、消去などはボタン。
-//! 「サイトの許可」は別のウィンドウなので、サイドバーでは右に ↗ を付けて、押すとそのウィンドウを開く。
+//! 「サイトの許可」は表なので、枠ではなく一覧（`site_permissions_window.rs`）をそのまま出す。
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 use objc2::rc::Retained;
-use objc2::runtime::Sel;
-use objc2::{DefinedClass, MainThreadOnly, msg_send, sel};
+use objc2::runtime::{AnyObject, NSObjectProtocol, Sel};
+use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSBox, NSBoxType, NSButton, NSColor, NSControlStateValueOff, NSControlStateValueOn, NSFont,
-    NSImageView, NSLayoutConstraintOrientation, NSPopUpButton, NSScrollView, NSStackView, NSSwitch,
-    NSTextField, NSTitlePosition, NSUserInterfaceLayoutOrientation, NSView,
-    NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectView, NSWindow,
-    NSWindowStyleMask, NSWindowTitleVisibility,
+    NSAutoresizingMaskOptions, NSBox, NSBoxType, NSButton, NSColor, NSControlStateValueOff,
+    NSControlStateValueOn, NSFont, NSLayoutConstraintOrientation, NSPopUpButton, NSResponder,
+    NSScrollView, NSStackView, NSSwitch, NSTextField, NSTitlePosition,
+    NSUserInterfaceLayoutOrientation, NSView, NSVisualEffectView, NSWindow,
 };
-use objc2_foundation::{NSEdgeInsets, NSSize, NSString};
+use objc2_foundation::{NSEdgeInsets, NSObject, NSSize, NSString};
 
 use super::WindowController;
+use super::address_bar::ADDRESS_BAR_FILL_ALPHA;
+use super::layout::{PAGE_CORNER_RADIUS, PAGE_MARGIN};
 use super::settings::{Theme, TranslationEngine, search_engine, translation_engine};
+use super::sidebar::{ACTIVE_ROW_DARK_FILL_ALPHA, SIDEBAR_WIDTH, TAB_ROW_CORNER_RADIUS};
 use crate::cocoa::{TargetAction, button};
-use crate::ui::{FlippedView, symbol_image};
+use crate::ui::{FlippedView, secondary_symbol_button, symbol_image};
+use objc2_app_kit::NSLayoutConstraint;
 
-/// ウィンドウの大きさ
-const SETTINGS_WIDTH: f64 = 720.0;
-const SETTINGS_HEIGHT: f64 = 500.0;
-
-/// サイドバーの幅と、上の余白（タイトルバーの信号のボタンの下から並べる）、左右の余白
-const NAV_WIDTH: f64 = 210.0;
-const NAV_TOP: f64 = 52.0;
+/// 分類の列の左右の余白（幅は開くときのサイドバーの幅に合わせる）
 const NAV_INSET: f64 = 10.0;
 
-/// サイドバーの 1 行の高さ、角の丸み、行どうしの間
+/// 閉じるボタンの右の余白
+const NAV_CLOSE_TRAILING: f64 = 14.0;
+
+/// 「設定」の題名の上端・左の余白と文字の大きさ
+const NAV_TITLE_TOP: f64 = 14.0;
+const NAV_TITLE_LEADING: f64 = 18.0;
+const NAV_TITLE_FONT_SIZE: f64 = 17.0;
+
+/// 分類の一覧の上端
+const NAV_TOP: f64 = 50.0;
+
+/// 設定の URL の頭（後ろに分類の名前を付ける）
+const SETTINGS_URL_PREFIX: &str = "noctis://settings";
+
+/// 分類の 1 行の高さ、行どうしの間
 const NAV_ROW_HEIGHT: f64 = 30.0;
-const NAV_ROW_CORNER_RADIUS: f64 = 7.0;
 const NAV_ROW_SPACING: f64 = 2.0;
 
 /// 右側の上下左右の余白
-const PANE_INSET: f64 = 24.0;
-const PANE_TOP: f64 = 20.0;
+const PANE_INSET: f64 = 28.0;
+const PANE_TOP: f64 = 24.0;
 
 /// 分類の題名の文字の大きさ、見出しの文字の大きさ、見出しと枠の間、枠どうしの間
 const PANE_TITLE_FONT_SIZE: f64 = 20.0;
 const SECTION_TITLE_FONT_SIZE: f64 = 13.0;
 const SECTION_TITLE_GAP: f64 = 6.0;
 const SECTION_SPACING: f64 = 22.0;
+
+/// 「サイトの許可」の一覧の上端（題名の下）
+const PERMISSIONS_TOP: f64 = 64.0;
 
 /// 枠の塗り（文字色に対する不透明度）と角の丸み
 const CARD_FILL_ALPHA: f64 = 0.05;
@@ -68,26 +83,28 @@ const POPUP_WIDTH: f64 = 200.0;
 /// 行の中の、名前と操作の間
 const ROW_SPACING: f64 = 16.0;
 
-/// 枠の幅（ウィンドウの幅は変えないので決まる）
-const CARD_WIDTH: f64 = SETTINGS_WIDTH - NAV_WIDTH - PANE_INSET * 2.0;
+/// 枠の幅（説明の折り返しの幅を決めるため固定にし、右側の中央に置く）
+const CARD_WIDTH: f64 = 640.0;
 
 /// 設定の分類
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Pane {
+pub(crate) enum Pane {
     General,
     Appearance,
     Tabs,
     Privacy,
     Extensions,
+    SitePermissions,
 }
 
 impl Pane {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 6] = [
         Self::General,
         Self::Appearance,
         Self::Tabs,
         Self::Privacy,
         Self::Extensions,
+        Self::SitePermissions,
     ];
 
     fn title(self) -> &'static str {
@@ -97,6 +114,7 @@ impl Pane {
             Self::Tabs => "タブ",
             Self::Privacy => "プライバシー",
             Self::Extensions => "拡張機能",
+            Self::SitePermissions => "サイトの許可",
         }
     }
 
@@ -107,7 +125,24 @@ impl Pane {
             Self::Tabs => "square.on.square",
             Self::Privacy => "hand.raised",
             Self::Extensions => "puzzlepiece.extension",
+            Self::SitePermissions => "checkmark.shield",
         }
+    }
+
+    /// URL の中の分類の名前（`noctis://settings/<slug>`）
+    fn slug(self) -> &'static str {
+        match self {
+            Self::General => "general",
+            Self::Appearance => "appearance",
+            Self::Tabs => "tabs",
+            Self::Privacy => "privacy",
+            Self::Extensions => "extensions",
+            Self::SitePermissions => "site-permissions",
+        }
+    }
+
+    fn url(self) -> String {
+        format!("{SETTINGS_URL_PREFIX}/{}", self.slug())
     }
 
     fn tag(self) -> isize {
@@ -122,12 +157,73 @@ impl Pane {
     }
 }
 
-/// 設定ウィンドウの部品（選んだ分類で右側を作り直すのに使う）
+/// アドレスバーの入力が設定の URL なら、開く分類を返す（`noctis://settings` だけや、知らない分類は一般）。
+/// 設定の URL でなければ None
+pub(crate) fn parse_settings_url(input: &str) -> Option<Pane> {
+    let input = input.trim();
+    let rest = input
+        .get(..SETTINGS_URL_PREFIX.len())
+        .filter(|head| head.eq_ignore_ascii_case(SETTINGS_URL_PREFIX))
+        .map(|_| &input[SETTINGS_URL_PREFIX.len()..])?;
+    let slug = match rest.strip_prefix('/') {
+        Some(slug) => slug.trim_end_matches('/'),
+        None if rest.is_empty() => "",
+        None => return None,
+    };
+    Some(
+        Pane::ALL
+            .into_iter()
+            .find(|pane| pane.slug().eq_ignore_ascii_case(slug))
+            .unwrap_or(Pane::General),
+    )
+}
+
+define_class!(
+    /// 設定を出すときにウィンドウの中身の上に重ねるビュー（下のタブやページへのクリックを止め、Esc で閉じる）
+    #[unsafe(super(NSView, NSResponder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "NoctisSettingsOverlay"]
+    pub(crate) struct SettingsOverlay;
+
+    unsafe impl NSObjectProtocol for SettingsOverlay {}
+
+    impl SettingsOverlay {
+        #[unsafe(method(acceptsFirstResponder))]
+        fn accepts_first_responder(&self) -> bool {
+            true
+        }
+
+        #[unsafe(method(cancelOperation:))]
+        fn cancel_operation(&self, _sender: Option<&AnyObject>) {
+            if let Some(controller) = super::controller_for_view(self) {
+                controller.close_settings();
+            }
+        }
+    }
+);
+
+/// 設定の部品（選んだ分類で右側を作り直すのに使う）
 pub(crate) struct SettingsUi {
-    /// サイドバーの行（背景と、中のボタン）。Pane::ALL と同じ順
+    overlay: Retained<SettingsOverlay>,
+    /// 重ねたビューの背面（ウィンドウがアクティブかで透け具合を変える）
+    backdrop: Retained<NSVisualEffectView>,
+    /// 分類の列の幅（開くときにサイドバーの幅に合わせる）
+    nav_width: Retained<NSLayoutConstraint>,
+    /// 分類の行（背景と、中のボタン）。Pane::ALL と同じ順
     nav: Vec<(Retained<NSBox>, Retained<NSButton>)>,
+    /// 右側の板の中身
+    plate: Retained<NSView>,
+    /// 右側のスクロール（「サイトの許可」のときは隠す）
+    scroll: Retained<NSScrollView>,
     /// 右側のスクロールの中身
     document: Retained<FlippedView>,
+    /// 「サイトの許可」の題名と一覧（初めて選んだときに作る）
+    permissions: RefCell<
+        Option<(
+            Retained<NSView>,
+            crate::site_permissions_window::SitePermissionsPage,
+        )>,
+    >,
     /// 選んでいる分類
     pane: Cell<Pane>,
 }
@@ -139,64 +235,113 @@ pub(super) struct Row {
     pub(super) control: Retained<NSView>,
 }
 
-impl WindowController {
-    /// 設定ウィンドウを作る
-    pub(crate) fn make_settings_window(&self) -> Retained<NSWindow> {
-        let mtm = self.mtm();
-        let window = crate::ui::make_panel_window(
-            mtm,
-            NSSize::new(SETTINGS_WIDTH, SETTINGS_HEIGHT),
-            NSWindowStyleMask::Titled
-                | NSWindowStyleMask::Closable
-                | NSWindowStyleMask::FullSizeContentView,
-            "設定",
-        );
-        // タイトルバーを透かし、サイドバーを上端まで伸ばす（題名は出さない）
-        window.setTitlebarAppearsTransparent(true);
-        window.setTitleVisibility(NSWindowTitleVisibility::Hidden);
-        let content = window.contentView().expect("window has a content view");
+/// ビューを親の四辺に付ける（`insets` は上・左・下・右の余白）
+fn pin(view: &NSView, parent: &NSView, insets: (f64, f64, f64, f64)) {
+    view.setTranslatesAutoresizingMaskIntoConstraints(false);
+    for constraint in [
+        view.topAnchor()
+            .constraintEqualToAnchor_constant(&parent.topAnchor(), insets.0),
+        view.leadingAnchor()
+            .constraintEqualToAnchor_constant(&parent.leadingAnchor(), insets.1),
+        view.bottomAnchor()
+            .constraintEqualToAnchor_constant(&parent.bottomAnchor(), -insets.2),
+        view.trailingAnchor()
+            .constraintEqualToAnchor_constant(&parent.trailingAnchor(), -insets.3),
+    ] {
+        constraint.setActive(true);
+    }
+}
 
-        let sidebar = NSVisualEffectView::new(mtm);
-        sidebar.setMaterial(NSVisualEffectMaterial::Sidebar);
-        sidebar.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
-        sidebar.setTranslatesAutoresizingMaskIntoConstraints(false);
-        content.addSubview(&sidebar);
-        let nav = self.make_settings_nav(&sidebar);
+impl WindowController {
+    /// 設定を重ねるビューを作る（初めて開くときに 1 回）
+    fn make_settings_ui(&self) -> SettingsUi {
+        let mtm = self.mtm();
+        // SAFETY: SettingsOverlay は NSView の子クラスで、init で使える状態になる
+        let overlay: Retained<SettingsOverlay> =
+            unsafe { msg_send![SettingsOverlay::alloc(mtm), init] };
+        // 背面はツールバーやサイドバーと同じぼかし
+        let backdrop = crate::ui::chrome_backdrop(mtm);
+        overlay.addSubview(&backdrop);
+        pin(&backdrop, &overlay, (0.0, 0.0, 0.0, 0.0));
+
+        // 左: 閉じるボタン・「設定」・分類
+        let nav_column = NSView::new(mtm);
+        nav_column.setTranslatesAutoresizingMaskIntoConstraints(false);
+        overlay.addSubview(&nav_column);
+        let close =
+            secondary_symbol_button(mtm, "xmark", "設定を閉じる", self, sel!(closeSettings:));
+        close.setToolTip(Some(&NSString::from_str("設定を閉じる（Esc）")));
+        nav_column.addSubview(&close);
+        let title = NSTextField::labelWithString(&NSString::from_str("設定"), mtm);
+        title.setFont(Some(&NSFont::boldSystemFontOfSize(NAV_TITLE_FONT_SIZE)));
+        title.setTranslatesAutoresizingMaskIntoConstraints(false);
+        nav_column.addSubview(&title);
+        let nav = self.make_settings_nav(&nav_column);
+
+        // 右: ページの板と同じ角丸の板
+        let plate_box = NSBox::new(mtm);
+        plate_box.setBoxType(NSBoxType::Custom);
+        plate_box.setTitlePosition(NSTitlePosition::NoTitle);
+        plate_box.setBorderWidth(0.0);
+        plate_box.setCornerRadius(PAGE_CORNER_RADIUS);
+        plate_box.setFillColor(&NSColor::windowBackgroundColor());
+        plate_box.setContentViewMargins(NSSize::new(0.0, 0.0));
+        plate_box.setTranslatesAutoresizingMaskIntoConstraints(false);
+        overlay.addSubview(&plate_box);
+        let plate = plate_box.contentView().expect("NSBox has a content view");
 
         let scroll = NSScrollView::new(mtm);
         scroll.setDrawsBackground(false);
         scroll.setHasVerticalScroller(true);
         scroll.setAutohidesScrollers(true);
-        scroll.setTranslatesAutoresizingMaskIntoConstraints(false);
         // SAFETY: FlippedView は NSView の子クラスで、init で使える状態になる
         let document: Retained<FlippedView> = unsafe { msg_send![FlippedView::alloc(mtm), init] };
         document.setTranslatesAutoresizingMaskIntoConstraints(false);
         scroll.setDocumentView(Some(&document));
-        content.addSubview(&scroll);
+        plate.addSubview(&scroll);
+        pin(&scroll, &plate, (0.0, 0.0, 0.0, 0.0));
         let clip = scroll.contentView();
+        let nav_width = nav_column
+            .widthAnchor()
+            .constraintEqualToConstant(SIDEBAR_WIDTH);
+        nav_width.setActive(true);
         for constraint in [
-            sidebar
+            nav_column
                 .leadingAnchor()
-                .constraintEqualToAnchor(&content.leadingAnchor()),
-            sidebar
+                .constraintEqualToAnchor(&overlay.leadingAnchor()),
+            nav_column
                 .topAnchor()
-                .constraintEqualToAnchor(&content.topAnchor()),
-            sidebar
+                .constraintEqualToAnchor(&overlay.topAnchor()),
+            nav_column
                 .bottomAnchor()
-                .constraintEqualToAnchor(&content.bottomAnchor()),
-            sidebar.widthAnchor().constraintEqualToConstant(NAV_WIDTH),
-            scroll
+                .constraintEqualToAnchor(&overlay.bottomAnchor()),
+            close
+                .centerYAnchor()
+                .constraintEqualToAnchor(&title.centerYAnchor()),
+            close.trailingAnchor().constraintEqualToAnchor_constant(
+                &nav_column.trailingAnchor(),
+                -NAV_CLOSE_TRAILING,
+            ),
+            title
+                .topAnchor()
+                .constraintEqualToAnchor_constant(&nav_column.topAnchor(), NAV_TITLE_TOP),
+            title
                 .leadingAnchor()
-                .constraintEqualToAnchor(&sidebar.trailingAnchor()),
-            scroll
+                .constraintEqualToAnchor_constant(&nav_column.leadingAnchor(), NAV_TITLE_LEADING),
+            plate_box
+                .leadingAnchor()
+                .constraintEqualToAnchor(&nav_column.trailingAnchor()),
+            // 上端はページの板と同じく、ツールバーにくっつける
+            plate_box
+                .topAnchor()
+                .constraintEqualToAnchor(&overlay.topAnchor()),
+            plate_box
+                .bottomAnchor()
+                .constraintEqualToAnchor_constant(&overlay.bottomAnchor(), -PAGE_MARGIN),
+            plate_box
                 .trailingAnchor()
-                .constraintEqualToAnchor(&content.trailingAnchor()),
-            scroll
-                .topAnchor()
-                .constraintEqualToAnchor(&content.topAnchor()),
-            scroll
-                .bottomAnchor()
-                .constraintEqualToAnchor(&content.bottomAnchor()),
+                .constraintEqualToAnchor_constant(&overlay.trailingAnchor(), -PAGE_MARGIN),
+            // 中身は枠の幅に決め、右側の中央に置く
             document
                 .leadingAnchor()
                 .constraintEqualToAnchor(&clip.leadingAnchor()),
@@ -209,45 +354,52 @@ impl WindowController {
         ] {
             constraint.setActive(true);
         }
-        let _ = self.ivars().settings_ui.set(SettingsUi {
+        SettingsUi {
+            overlay,
+            backdrop,
+            nav_width,
             nav,
+            plate,
+            scroll,
             document,
+            permissions: RefCell::new(None),
             pane: Cell::new(Pane::General),
-        });
-        self.show_settings_pane(Pane::General);
-        window.center();
-        window
+        }
     }
 
-    /// サイドバーの行（分類と「サイトの許可」）
-    fn make_settings_nav(&self, sidebar: &NSView) -> Vec<(Retained<NSBox>, Retained<NSButton>)> {
+    /// 分類の行（「サイトの許可」の前に区切り線）
+    fn make_settings_nav(&self, column: &NSView) -> Vec<(Retained<NSBox>, Retained<NSButton>)> {
         let mtm = self.mtm();
         let stack = NSStackView::new(mtm);
         stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
         stack.setSpacing(NAV_ROW_SPACING);
         stack.setTranslatesAutoresizingMaskIntoConstraints(false);
-        sidebar.addSubview(&stack);
+        column.addSubview(&stack);
         for constraint in [
             stack
                 .topAnchor()
-                .constraintEqualToAnchor_constant(&sidebar.topAnchor(), NAV_TOP),
+                .constraintEqualToAnchor_constant(&column.topAnchor(), NAV_TOP),
             stack
                 .leadingAnchor()
-                .constraintEqualToAnchor_constant(&sidebar.leadingAnchor(), NAV_INSET),
+                .constraintEqualToAnchor_constant(&column.leadingAnchor(), NAV_INSET),
             stack
                 .trailingAnchor()
-                .constraintEqualToAnchor_constant(&sidebar.trailingAnchor(), -NAV_INSET),
+                .constraintEqualToAnchor_constant(&column.trailingAnchor(), -NAV_INSET),
         ] {
             constraint.setActive(true);
         }
         let mut rows = Vec::new();
         for pane in Pane::ALL {
-            let (row, button) = self.make_nav_row(
-                pane.title(),
-                pane.symbol(),
-                sel!(settingsPaneSelected:),
-                false,
-            );
+            if pane == Pane::SitePermissions {
+                let separator = NSBox::new(mtm);
+                separator.setBoxType(NSBoxType::Separator);
+                stack.addArrangedSubview(&separator);
+                separator
+                    .widthAnchor()
+                    .constraintEqualToAnchor(&stack.widthAnchor())
+                    .setActive(true);
+            }
+            let (row, button) = self.make_nav_row(pane.title(), pane.symbol());
             button.setTag(pane.tag());
             stack.addArrangedSubview(&row);
             row.widthAnchor()
@@ -255,55 +407,31 @@ impl WindowController {
                 .setActive(true);
             rows.push((row, button));
         }
-        // 別のウィンドウを開く行は、区切りの下に ↗ を付けて置く
-        let separator = NSBox::new(mtm);
-        separator.setBoxType(NSBoxType::Separator);
-        stack.addArrangedSubview(&separator);
-        separator
-            .widthAnchor()
-            .constraintEqualToAnchor(&stack.widthAnchor())
-            .setActive(true);
-        let (row, _) = self.make_nav_row(
-            "サイトの許可",
-            "checkmark.shield",
-            sel!(showSitePermissions:),
-            true,
-        );
-        stack.addArrangedSubview(&row);
-        row.widthAnchor()
-            .constraintEqualToAnchor(&stack.widthAnchor())
-            .setActive(true);
         rows
     }
 
-    /// サイドバーの 1 行（選んでいるときにアクセントカラーで塗る背景と、アイコンと名前のボタン）
-    fn make_nav_row(
-        &self,
-        title: &str,
-        symbol: &str,
-        action: Sel,
-        opens_window: bool,
-    ) -> (Retained<NSBox>, Retained<NSButton>) {
+    /// 分類の 1 行（選んでいるときにサイドバーの表示中のタブと同じく塗る背景と、アイコンと名前のボタン）
+    fn make_nav_row(&self, title: &str, symbol: &str) -> (Retained<NSBox>, Retained<NSButton>) {
         let mtm = self.mtm();
         let row = NSBox::new(mtm);
         row.setBoxType(NSBoxType::Custom);
         row.setTitlePosition(NSTitlePosition::NoTitle);
         row.setBorderWidth(0.0);
-        row.setCornerRadius(NAV_ROW_CORNER_RADIUS);
+        row.setCornerRadius(TAB_ROW_CORNER_RADIUS);
         row.setFillColor(&NSColor::clearColor());
         row.setContentViewMargins(NSSize::new(0.0, 0.0));
         row.setTranslatesAutoresizingMaskIntoConstraints(false);
-        let button = button(mtm, title, self, action);
+        let button = button(mtm, title, self, sel!(settingsPaneSelected:));
         button.setBordered(false);
         button.setImage(symbol_image(symbol, title).as_deref());
         button.setImagePosition(objc2_app_kit::NSCellImagePosition::ImageLeading);
         button.setAlignment(objc2_app_kit::NSTextAlignment::Left);
         button.setImageHugsTitle(true);
-        button.setContentTintColor(Some(&NSColor::labelColor()));
+        button.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
         button.setTranslatesAutoresizingMaskIntoConstraints(false);
         let inner = row.contentView().expect("NSBox has a content view");
         inner.addSubview(&button);
-        let mut constraints = vec![
+        for constraint in [
             row.heightAnchor().constraintEqualToConstant(NAV_ROW_HEIGHT),
             button
                 .leadingAnchor()
@@ -317,38 +445,103 @@ impl WindowController {
             button
                 .bottomAnchor()
                 .constraintEqualToAnchor(&inner.bottomAnchor()),
-        ];
-        if opens_window {
-            let arrow = NSImageView::new(mtm);
-            arrow.setImage(symbol_image("arrow.up.right", "別のウィンドウで開く").as_deref());
-            arrow.setContentTintColor(Some(&NSColor::tertiaryLabelColor()));
-            arrow.setTranslatesAutoresizingMaskIntoConstraints(false);
-            inner.addSubview(&arrow);
-            constraints.push(
-                arrow
-                    .trailingAnchor()
-                    .constraintEqualToAnchor_constant(&inner.trailingAnchor(), -8.0),
-            );
-            constraints.push(
-                arrow
-                    .centerYAnchor()
-                    .constraintEqualToAnchor(&inner.centerYAnchor()),
-            );
-        }
-        for constraint in constraints {
+        ] {
             constraint.setActive(true);
         }
         (row, button)
     }
 
-    /// 設定ウィンドウを開いて、拡張機能を選ぶ
+    /// 設定を開いているか
+    pub(crate) fn settings_visible(&self) -> bool {
+        self.ivars().settings_visible.get()
+    }
+
+    /// 設定を開く（ツールバーの下に重ねる）。`pane` を選ぶ（None なら前に選んでいたもの）
+    pub(crate) fn open_settings(&self, pane: Option<Pane>) {
+        let ivars = self.ivars();
+        let Some(window) = ivars.window.get() else {
+            return;
+        };
+        let Some(root) = window.contentView() else {
+            return;
+        };
+        let ui = ivars.settings_ui.get_or_init(|| self.make_settings_ui());
+        if !ivars.settings_visible.get() {
+            ivars.settings_visible.set(true);
+            // 分類の列はサイドバーと同じ幅（コンパクトや隠しているときも、名前が読める幅）
+            ui.nav_width
+                .setConstant(ivars.sidebar_width.get().max(SIDEBAR_WIDTH));
+            // いちばん上に重ねる
+            root.addSubview(&ui.overlay);
+            self.layout_content();
+            self.refresh_chrome_backdrop_for_settings();
+            window.makeFirstResponder(Some(&*ui.overlay));
+        }
+        self.refresh_active_tab_info(super::tabs::AddressText::Replace);
+        self.show_settings_pane(pane.unwrap_or_else(|| ui.pane.get()));
+    }
+
+    /// 設定を閉じて、タブの表示に戻る
+    pub(crate) fn close_settings(&self) {
+        let ivars = self.ivars();
+        if !ivars.settings_visible.get() {
+            return;
+        }
+        ivars.settings_visible.set(false);
+        if let Some(ui) = ivars.settings_ui.get() {
+            ui.overlay.removeFromSuperview();
+        }
+        self.layout_content();
+        self.refresh_active_tab_info(super::tabs::AddressText::Replace);
+        if let Some(window) = ivars.window.get() {
+            match self.active_web_view() {
+                Some(web_view) => window.makeFirstResponder(Some(&web_view)),
+                None => window.makeFirstResponder(None),
+            };
+        }
+    }
+
+    /// 重ねたビューを、ツールバーの下いっぱいに置く（`height` はツールバーの下の高さ）
+    pub(super) fn layout_settings_overlay(&self, width: f64, height: f64) {
+        if !self.settings_visible() {
+            return;
+        }
+        if let Some(ui) = self.ivars().settings_ui.get() {
+            ui.overlay.setFrame(objc2_foundation::NSRect::new(
+                objc2_foundation::NSPoint::new(0.0, 0.0),
+                NSSize::new(width, height),
+            ));
+        }
+    }
+
+    /// 設定を開いている間の、アドレスバーとウィンドウタイトル
+    pub(super) fn show_settings_address(&self) {
+        let Some(ui) = self.ivars().settings_ui.get() else {
+            return;
+        };
+        let pane = ui.pane.get();
+        if let Some(address_bar) = self.ivars().address_bar.get() {
+            address_bar.setStringValue(&NSString::from_str(&pane.url()));
+        }
+        if let Some(window) = self.ivars().window.get() {
+            window.setTitle(&NSString::from_str(&format!("設定 - {}", pane.title())));
+        }
+    }
+
+    /// 重ねたビューの背面を、ウィンドウがアクティブかどうかに合わせる
+    pub(crate) fn refresh_chrome_backdrop_for_settings(&self) {
+        let Some(window) = self.ivars().window.get() else {
+            return;
+        };
+        if let Some(ui) = self.ivars().settings_ui.get() {
+            let active = window.isKeyWindow() || window.isMainWindow();
+            crate::ui::set_chrome_backdrop_active(&ui.backdrop, active);
+        }
+    }
+
+    /// 設定を開いて、拡張機能を選ぶ
     pub(crate) fn show_extension_settings(&self) {
-        let window = self
-            .ivars()
-            .settings_window
-            .get_or_init(|| self.make_settings_window());
-        self.show_settings_pane(Pane::Extensions);
-        window.makeKeyAndOrderFront(None);
+        self.open_settings(Some(Pane::Extensions));
     }
 
     /// 拡張機能を表示しているなら、作り直す（拡張を入れた・外した・切り替えたとき）
@@ -363,33 +556,50 @@ impl WindowController {
         }
     }
 
-    /// 設定ウィンドウ（シートを出す先）
+    /// 設定からシートやパネルを出す先（設定を開いている本体のウィンドウ）
     pub(crate) fn settings_window(&self) -> Option<Retained<NSWindow>> {
-        self.ivars().settings_window.get().cloned()
+        if self.settings_visible() {
+            self.ivars().window.get().cloned()
+        } else {
+            None
+        }
     }
 
-    /// サイドバーで分類を選んだ
+    /// 分類の行を押した
     pub(crate) fn select_settings_pane(&self, tag: isize) {
         if let Some(pane) = Pane::from_tag(tag) {
             self.show_settings_pane(pane);
         }
     }
 
-    /// 分類を選び、サイドバーの行を塗り分けて、右側をその分類の設定で作り直す
+    /// 分類を選び、分類の行を塗り分けて、右側をその分類の設定にする
     fn show_settings_pane(&self, pane: Pane) {
         let Some(ui) = self.ivars().settings_ui.get() else {
             return;
         };
         ui.pane.set(pane);
+        self.show_settings_address();
         for ((row, button), candidate) in ui.nav.iter().zip(Pane::ALL) {
             let selected = candidate == pane;
             let (fill, tint) = if selected {
-                (NSColor::controlAccentColor(), NSColor::whiteColor())
+                (
+                    crate::ui::label_fill_color(ADDRESS_BAR_FILL_ALPHA, ACTIVE_ROW_DARK_FILL_ALPHA),
+                    NSColor::labelColor(),
+                )
             } else {
-                (NSColor::clearColor(), NSColor::labelColor())
+                (NSColor::clearColor(), NSColor::secondaryLabelColor())
             };
             row.setFillColor(&fill);
             button.setContentTintColor(Some(&tint));
+        }
+        let permissions = pane == Pane::SitePermissions;
+        ui.scroll.setHidden(permissions);
+        if permissions {
+            self.show_site_permissions_pane(ui);
+            return;
+        }
+        if let Some((holder, _)) = ui.permissions.borrow().as_ref() {
+            holder.setHidden(true);
         }
         for view in &ui.document.subviews() {
             view.removeFromSuperview();
@@ -401,17 +611,64 @@ impl WindowController {
                 .topAnchor()
                 .constraintEqualToAnchor(&ui.document.topAnchor()),
             stack
-                .leadingAnchor()
-                .constraintEqualToAnchor(&ui.document.leadingAnchor()),
+                .centerXAnchor()
+                .constraintEqualToAnchor(&ui.document.centerXAnchor()),
             stack
-                .trailingAnchor()
-                .constraintEqualToAnchor(&ui.document.trailingAnchor()),
+                .widthAnchor()
+                .constraintEqualToConstant(CARD_WIDTH + PANE_INSET * 2.0),
             stack
                 .bottomAnchor()
                 .constraintEqualToAnchor(&ui.document.bottomAnchor()),
         ] {
             constraint.setActive(true);
         }
+    }
+
+    /// 右側に「サイトの許可」の題名と一覧を出す（初めてなら作る）。表示中のタブのスペースを出す
+    fn show_site_permissions_pane(&self, ui: &SettingsUi) {
+        let space = self.library_space();
+        let mut permissions = ui.permissions.borrow_mut();
+        if let Some((holder, page)) = permissions.as_ref() {
+            holder.setHidden(false);
+            page.show_space(&space);
+            return;
+        }
+        let mtm = self.mtm();
+        let holder = NSView::new(mtm);
+        ui.plate.addSubview(&holder);
+        pin(&holder, &ui.plate, (0.0, 0.0, 0.0, 0.0));
+        let title =
+            NSTextField::labelWithString(&NSString::from_str(Pane::SitePermissions.title()), mtm);
+        title.setFont(Some(&NSFont::boldSystemFontOfSize(PANE_TITLE_FONT_SIZE)));
+        title.setTranslatesAutoresizingMaskIntoConstraints(false);
+        holder.addSubview(&title);
+        let list = NSView::new(mtm);
+        holder.addSubview(&list);
+        pin(
+            &list,
+            &holder,
+            (PERMISSIONS_TOP, PANE_INSET, PANE_INSET, PANE_INSET),
+        );
+        for constraint in [
+            title
+                .topAnchor()
+                .constraintEqualToAnchor_constant(&holder.topAnchor(), PANE_TOP),
+            title
+                .leadingAnchor()
+                .constraintEqualToAnchor_constant(&holder.leadingAnchor(), PANE_INSET),
+        ] {
+            constraint.setActive(true);
+        }
+        // 一覧の中は自動の伸縮で並べるので、置き場所の大きさが決まってから入れる
+        ui.overlay.layoutSubtreeIfNeeded();
+        let page = crate::site_permissions_window::make_page(mtm, &space);
+        page.view.setFrame(list.bounds());
+        page.view.setAutoresizingMask(
+            NSAutoresizingMaskOptions::ViewWidthSizable
+                | NSAutoresizingMaskOptions::ViewHeightSizable,
+        );
+        list.addSubview(&page.view);
+        *permissions = Some((holder, page));
     }
 
     /// 分類の設定を並べたビュー（題名と、見出しごとの枠）
@@ -510,6 +767,8 @@ impl WindowController {
                 ),
             ],
             Pane::Extensions => self.extension_sections(),
+            // 表は show_site_permissions_pane で出す
+            Pane::SitePermissions => Vec::new(),
             Pane::Privacy => vec![
                 (
                     None,
@@ -759,5 +1018,34 @@ impl WindowController {
             .collect();
         let selected = Theme::ALL.iter().position(|t| *t == current).unwrap_or(0);
         self.settings_popup(&items, selected, sel!(themeChanged:))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Pane, parse_settings_url};
+
+    #[test]
+    fn parses_settings_urls() {
+        assert_eq!(parse_settings_url("noctis://settings"), Some(Pane::General));
+        assert_eq!(
+            parse_settings_url("noctis://settings/"),
+            Some(Pane::General)
+        );
+        assert_eq!(
+            parse_settings_url(" NOCTIS://settings/Privacy/ "),
+            Some(Pane::Privacy)
+        );
+        assert_eq!(
+            parse_settings_url("noctis://settings/site-permissions"),
+            Some(Pane::SitePermissions)
+        );
+        assert_eq!(
+            parse_settings_url("noctis://settings/unknown"),
+            Some(Pane::General)
+        );
+        assert_eq!(parse_settings_url("noctis://settingsx"), None);
+        assert_eq!(parse_settings_url("https://example.com"), None);
+        assert_eq!(parse_settings_url("設定"), None);
     }
 }

@@ -685,7 +685,10 @@ impl WindowController {
         if let Some(window) = self.ivars().window.get() {
             window.setTitle(&NSString::from_str(title.as_deref().unwrap_or("noctis")));
         }
-        if let Some(address_bar) = self.ivars().address_bar.get()
+        if self.settings_visible() {
+            // 設定を開いている間は、アドレスバーとタイトルは設定のもの
+            self.show_settings_address();
+        } else if let Some(address_bar) = self.ivars().address_bar.get()
             && (address_text == AddressText::Replace || address_bar.currentEditor().is_none())
         {
             let url = web_view

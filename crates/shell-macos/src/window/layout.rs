@@ -79,6 +79,7 @@ impl WindowController {
                 NSSize::new(bounds.size.width, top),
             ));
         }
+        self.layout_settings_overlay(bounds.size.width, bounds.size.height - top);
         let hidden = ivars.sidebar_hidden.get();
         let full_width = if ivars.sidebar_compact.get() {
             SIDEBAR_COMPACT_WIDTH

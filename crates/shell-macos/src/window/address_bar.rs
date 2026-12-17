@@ -448,8 +448,10 @@ impl WindowController {
         else {
             return;
         };
+        // 設定を開いている間は、ページの鍵を出さない
         let symbol = self
             .active_web_view()
+            .filter(|_| !self.settings_visible())
             .and_then(|web_view| security::symbol(security::state(&web_view)));
         if let Some((name, label)) = symbol {
             button.setImage(symbol_image(name, label).as_deref());
@@ -471,7 +473,7 @@ impl WindowController {
         let Some(button) = self.ivars().translate_button.get() else {
             return;
         };
-        button.setHidden(self.active_host().is_none());
+        button.setHidden(self.active_host().is_none() || self.settings_visible());
         let (tint, tip) = match self.active_translation() {
             super::translation::Translation::Original => {
                 (NSColor::secondaryLabelColor(), "ページを翻訳")
@@ -494,7 +496,8 @@ impl WindowController {
             return;
         };
         let host = self.active_host();
-        let usable = crate::content_blocker::enabled() && host.is_some();
+        let usable =
+            crate::content_blocker::enabled() && host.is_some() && !self.settings_visible();
         button.setHidden(!usable);
         let Some(host) = host.filter(|_| usable) else {
             return;

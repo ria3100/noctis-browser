@@ -333,8 +333,9 @@ pub(crate) struct Ivars {
     chat_divider: OnceCell<Retained<NSView>>,
     chat_visible: Cell<bool>,
     chat_width: Cell<f64>,
-    settings_window: OnceCell<Retained<NSWindow>>,
-    /// 設定ウィンドウの部品（サイドバーの行と右側の中身）
+    /// 設定を開いているか（ウィンドウの中に重ねて出す）
+    settings_visible: Cell<bool>,
+    /// 設定の部品（分類の行と右側の中身）
     settings_ui: OnceCell<settings_window::SettingsUi>,
     /// 「…」メニューのズームの倍率表示
     zoom_label: OnceCell<Retained<NSTextField>>,
@@ -1086,6 +1087,12 @@ define_class!(
         fn address_entered(&self, sender: &NSTextField) {
             self.hide_suggestions();
             let input = sender.stringValue().to_string();
+            if let Some(pane) = settings_window::parse_settings_url(&input) {
+                self.open_settings(Some(pane));
+                return;
+            }
+            // 設定を開いていれば閉じて、表示中のタブで開く
+            self.close_settings();
             let Some(url) = noctis_core::resolve_location(&input, search_engine()) else {
                 return;
             };
@@ -1175,7 +1182,7 @@ define_class!(
         /// 「noctis」>「サイトの許可…」。表示中のタブのスペースを出す
         #[unsafe(method(showSitePermissions:))]
         fn show_site_permissions(&self, _sender: Option<&AnyObject>) {
-            crate::site_permissions_window::show(self.mtm(), &self.library_space());
+            self.open_settings(Some(settings_window::Pane::SitePermissions));
         }
 
         #[unsafe(method(showBookmarks:))]
@@ -1478,26 +1485,28 @@ define_class!(
 
         #[unsafe(method(showSettings:))]
         fn show_settings(&self, _sender: Option<&AnyObject>) {
-            let window = self
-                .ivars()
-                .settings_window
-                .get_or_init(|| self.make_settings_window());
-            window.makeKeyAndOrderFront(None);
+            self.open_settings(None);
+        }
+
+        /// 設定の分類の列の ×
+        #[unsafe(method(closeSettings:))]
+        fn close_settings_action(&self, _sender: Option<&AnyObject>) {
+            self.close_settings();
         }
 
         /// 設定の「キャッシュを消去…」
         #[unsafe(method(clearCache:))]
         fn clear_cache(&self, _sender: Option<&AnyObject>) {
-            if let Some(window) = self.ivars().settings_window.get() {
-                self.confirm_clear_site_data(window, site_data::Kind::Cache);
+            if let Some(window) = self.settings_window() {
+                self.confirm_clear_site_data(&window, site_data::Kind::Cache);
             }
         }
 
         /// 設定の「Cookie とサイトのデータを消去…」
         #[unsafe(method(clearSiteData:))]
         fn clear_site_data(&self, _sender: Option<&AnyObject>) {
-            if let Some(window) = self.ivars().settings_window.get() {
-                self.confirm_clear_site_data(window, site_data::Kind::All);
+            if let Some(window) = self.settings_window() {
+                self.confirm_clear_site_data(&window, site_data::Kind::All);
             }
         }
 
@@ -1982,6 +1991,7 @@ impl WindowController {
         {
             ui::set_chrome_backdrop_active(backdrop, active);
         }
+        self.refresh_chrome_backdrop_for_settings();
         if let Some(panel) = self.chat_panel() {
             panel.set_active(active);
         }
