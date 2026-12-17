@@ -18,14 +18,14 @@ use std::cell::{Cell, RefCell};
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSColor, NSEvent, NSFont, NSGlassEffectView, NSLayoutConstraint, NSLineBreakMode, NSResponder,
-    NSStackView, NSTextField, NSView,
+    NSBox, NSColor, NSEvent, NSFont, NSLayoutConstraint, NSLineBreakMode, NSResponder, NSStackView,
+    NSTextField, NSView,
 };
 use objc2_foundation::{NSArray, NSObject, NSPoint, NSString};
 
 use super::address_bar::{
-    ADDRESS_BAR_CORNER_RADIUS, ADDRESS_BAR_FONT_SIZE, ADDRESS_BAR_HEIGHT, ADDRESS_BAR_MAX_WIDTH,
-    ADDRESS_BAR_MIN_WIDTH, ADDRESS_BAR_PADDING, PRIVATE_ADDRESS_BAR_ALPHA,
+    ADDRESS_BAR_FONT_SIZE, ADDRESS_BAR_HEIGHT, ADDRESS_BAR_MAX_WIDTH, ADDRESS_BAR_MIN_WIDTH,
+    ADDRESS_BAR_PADDING,
 };
 use super::registry::controller_for_view;
 use super::toolbar::toolbar_symbol;
@@ -55,7 +55,7 @@ const SPLIT_ADDRESS_MIN_WIDTH: f64 = 120.0;
 
 define_class!(
     /// Split View の、操作の対象でない側のタブの URL を出すカプセル。押すとそのタブを操作の対象にする
-    #[unsafe(super(NSGlassEffectView, NSView, NSResponder, NSObject))]
+    #[unsafe(super(NSBox, NSView, NSResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "NoctisPeerAddress"]
     pub(crate) struct PeerAddress;
@@ -92,7 +92,7 @@ define_class!(
 
 impl PeerAddress {
     fn new(mtm: MainThreadMarker) -> Retained<Self> {
-        // SAFETY: NSGlassEffectView の init を呼ぶだけ
+        // SAFETY: NSBox の init を呼ぶだけ
         unsafe { msg_send![Self::alloc(mtm), init] }
     }
 }
@@ -156,18 +156,12 @@ enum Layout {
 
 impl WindowController {
     /// アドレスバー（`address_box`）を入れる、ツールバーの項目の中身を作る。幅の決まりは入れ物に付ける
-    pub(super) fn make_address_holder(&self, address_box: &NSGlassEffectView) -> AddressHolder {
+    pub(super) fn make_address_holder(&self, address_box: &NSBox) -> AddressHolder {
         let mtm = self.mtm();
         let view = OverflowView::new(mtm);
         view.addSubview(address_box);
         let peer = PeerAddress::new(mtm);
-        peer.setCornerRadius(ADDRESS_BAR_CORNER_RADIUS);
-        if self.is_private() {
-            peer.setTintColor(Some(
-                &NSColor::systemPurpleColor().colorWithAlphaComponent(PRIVATE_ADDRESS_BAR_ALPHA),
-            ));
-        }
-        peer.setTranslatesAutoresizingMaskIntoConstraints(false);
+        self.style_address_plate(&peer);
         peer.setHidden(true);
         let content = NSView::new(mtm);
         peer.setContentView(Some(&content));
@@ -180,7 +174,7 @@ impl WindowController {
         view.addSubview(&peer);
         let width = view.widthAnchor();
         let preferred = width.constraintEqualToConstant(ADDRESS_BAR_MAX_WIDTH);
-        // Glass のビューは自分の大きさを持たないので、余裕があれば最大の幅まで広げる
+        // 板は自分の大きさを持たないので、余裕があれば最大の幅まで広げる
         preferred.setPriority(250.0);
         for constraint in [
             width.constraintGreaterThanOrEqualToConstant(ADDRESS_BAR_MIN_WIDTH),
@@ -442,7 +436,7 @@ impl WindowController {
 /// 分割していなければアドレスバーを入れ物に戻す
 fn arrange_address_holder(
     holder: &AddressHolder,
-    address_box: &NSGlassEffectView,
+    address_box: &NSBox,
     layout: Layout,
     titlebar: Option<(&NSView, &NSView)>,
 ) {

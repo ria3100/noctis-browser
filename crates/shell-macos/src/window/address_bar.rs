@@ -11,8 +11,9 @@ use objc2::{
     ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
 };
 use objc2_app_kit::{
-    NSApplication, NSButton, NSColor, NSControl, NSEvent, NSEventType, NSFocusRingType, NSFont,
-    NSGlassEffectView, NSLineBreakMode, NSResponder, NSStackView, NSTextField, NSTextView, NSView,
+    NSApplication, NSBox, NSBoxType, NSButton, NSColor, NSControl, NSEvent, NSEventType,
+    NSFocusRingType, NSFont, NSLineBreakMode, NSResponder, NSStackView, NSTextField, NSTextView,
+    NSTitlePosition, NSView,
 };
 use objc2_foundation::{NSArray, NSObject, NSObjectProtocol, NSPoint, NSString};
 use url::Url;
@@ -116,6 +117,9 @@ pub(crate) const ADDRESS_BAR_FONT_SIZE: f64 = 13.0;
 /// アドレスバー背景の濃さ（文字色に対する不透明度）
 pub(crate) const ADDRESS_BAR_FILL_ALPHA: f64 = 0.1;
 
+/// ダークのテーマでのアドレスバーの背景の濃さ（サイドバーの表示中のタブの行と同じ）
+const ADDRESS_BAR_DARK_FILL_ALPHA: f64 = 0.18;
+
 /// アドレスバーの左右の内側の余白
 pub(crate) const ADDRESS_BAR_PADDING: f64 = 10.0;
 
@@ -153,7 +157,7 @@ impl WindowController {
         address_bar.setFocusRingType(NSFocusRingType::None);
         address_bar.setUsesSingleLineMode(true);
         address_bar.setFont(Some(&NSFont::systemFontOfSize(ADDRESS_BAR_FONT_SIZE)));
-        // ダークのテーマでは白にする（標準の文字の色は Glass の上で灰色に寄って見える）
+        // ダークのテーマでは白にする（標準の文字の色は灰色に寄って見える）
         address_bar.setTextColor(Some(&crate::ui::appearance_color(
             NSColor::labelColor(),
             NSColor::whiteColor(),
@@ -229,24 +233,43 @@ impl WindowController {
         )
     }
 
+    /// アドレスバー（Split View のもう一方のカプセルも）の板を整える。角を丸め、テーマに合わせて塗る
+    /// （プライベートウィンドウは紫）
+    pub(super) fn style_address_plate(&self, plate: &NSBox) {
+        plate.setBoxType(NSBoxType::Custom);
+        plate.setTitlePosition(NSTitlePosition::NoTitle);
+        plate.setBorderWidth(0.0);
+        plate.setCornerRadius(ADDRESS_BAR_CORNER_RADIUS);
+        plate.setContentViewMargins(objc2_foundation::NSSize::new(0.0, 0.0));
+        let fill = if self.is_private() {
+            NSColor::systemPurpleColor().colorWithAlphaComponent(PRIVATE_ADDRESS_BAR_ALPHA)
+        } else {
+            crate::ui::label_fill_color(ADDRESS_BAR_FILL_ALPHA, ADDRESS_BAR_DARK_FILL_ALPHA)
+        };
+        plate.setFillColor(&fill);
+        plate.setTranslatesAutoresizingMaskIntoConstraints(false);
+    }
+
+    /// アドレスバーの板
+    fn make_address_plate(&self) -> Retained<NSBox> {
+        let plate = NSBox::new(self.mtm());
+        self.style_address_plate(&plate);
+        plate
+    }
+
     pub(super) fn make_address_bar(&self) {
         let mtm = self.mtm();
         let ivars = self.ivars();
         let address_bar = self.make_address_field();
 
-        // ページの上に浮かぶので Liquid Glass にする（下のページの色に合わせて読みやすさを保つ）
-        let address_box = NSGlassEffectView::new(mtm);
-        address_box.setCornerRadius(ADDRESS_BAR_CORNER_RADIUS);
+        // サイドバーのタブの行と同じく、角を丸めた板を塗る（Liquid Glass は使わない）
+        let address_box = self.make_address_plate();
         // プライベートウィンドウは、ダーク表示と紫がかったアドレスバーで見分けられるようにする
         if self.is_private() {
-            address_box.setTintColor(Some(
-                &NSColor::systemPurpleColor().colorWithAlphaComponent(PRIVATE_ADDRESS_BAR_ALPHA),
-            ));
             address_bar.setPlaceholderString(Some(&NSString::from_str(
                 "プライベートブラウズ — 検索または Web サイト名を入力",
             )));
         }
-        address_box.setTranslatesAutoresizingMaskIntoConstraints(false);
         let content = AddressBarContent::new(mtm);
         address_box.setContentView(Some(&content));
         content.addSubview(&address_bar);

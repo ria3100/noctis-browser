@@ -86,12 +86,12 @@ use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_clas
 use objc2_app_kit::{
     NSAlert, NSAppearance, NSAppearanceCustomization, NSAppearanceNameDarkAqua, NSApplication,
     NSAutoresizingMaskOptions, NSBackingStoreType, NSBox, NSButton, NSControl,
-    NSControlTextEditingDelegate, NSEvent, NSEventModifierFlags, NSGlassEffectView, NSImage,
-    NSLayoutConstraint, NSMenu, NSMenuDelegate, NSMenuItem, NSModalResponse, NSModalResponseAbort,
-    NSModalResponseOK, NSResponder, NSSavePanel, NSSearchFieldDelegate, NSStackView, NSTextField,
-    NSTextFieldDelegate, NSTextView, NSToolbar, NSToolbarDelegate, NSToolbarItem,
-    NSToolbarItemValidation, NSView, NSVisualEffectView, NSWindow, NSWindowDelegate,
-    NSWindowStyleMask, NSWindowTitleVisibility, NSWindowToolbarStyle,
+    NSControlTextEditingDelegate, NSEvent, NSEventModifierFlags, NSImage, NSLayoutConstraint,
+    NSMenu, NSMenuDelegate, NSMenuItem, NSModalResponse, NSModalResponseAbort, NSModalResponseOK,
+    NSResponder, NSSavePanel, NSSearchFieldDelegate, NSStackView, NSTextField, NSTextFieldDelegate,
+    NSTextView, NSToolbar, NSToolbarDelegate, NSToolbarItem, NSToolbarItemValidation, NSView,
+    NSVisualEffectView, NSWindow, NSWindowDelegate, NSWindowStyleMask, NSWindowTitleVisibility,
+    NSWindowToolbarStyle,
 };
 use objc2_foundation::{
     NSArray, NSError, NSKeyValueObservingOptions, NSNotification, NSObject,
@@ -227,7 +227,7 @@ pub(crate) struct Ivars {
     window: OnceCell<Retained<NSWindow>>,
     address_bar: OnceCell<Retained<NSTextField>>,
     /// アドレスバーの背景（ツールバーにはこれを置く）
-    address_box: OnceCell<Retained<NSGlassEffectView>>,
+    address_box: OnceCell<Retained<NSBox>>,
     /// アドレスバーの入れ物（ツールバーの項目の中身。Split View のときは左右に分ける）
     address_holder: OnceCell<split_address::AddressHolder>,
     /// ツールバーの左のボタン（サイドバー・戻る・進む・再読み込み）。Split View のアドレスバーが重ならないように使う
