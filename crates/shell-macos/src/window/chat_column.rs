@@ -308,10 +308,24 @@ impl WindowController {
             } else {
                 right + super::layout::PAGE_MARGIN
             };
-            panel.view().setFrame(objc2_foundation::NSRect::new(
+            let frame = objc2_foundation::NSRect::new(
                 objc2_foundation::NSPoint::new(x, bottom),
                 objc2_foundation::NSSize::new(width, height),
-            ));
+            );
+            let view = panel.view();
+            let current = view.frame();
+            if current.size != frame.size {
+                // 中の Web ビューは、アニメーションの中で大きさを変えると元に戻ることがある
+                // （ターミナルを開いてもカラムの高さが縮まなかった）ので、大きさはアニメーションの外ですぐに変える
+                NSAnimationContext::beginGrouping();
+                let context = NSAnimationContext::currentContext();
+                context.setDuration(0.0);
+                context.setAllowsImplicitAnimation(false);
+                view.setFrame(objc2_foundation::NSRect::new(current.origin, frame.size));
+                NSAnimationContext::endGrouping();
+            }
+            // 位置（開閉で横に滑らせる）はアニメーションさせる
+            view.setFrameOrigin(frame.origin);
         }
         if let Some(divider) = ivars.chat_divider.get() {
             divider.setHidden(!visible);
