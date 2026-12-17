@@ -105,6 +105,8 @@ noctis の下部のターミナル（スペースのターミナル）から起�
 - noctis の MCP サーバー（`noctis`。設定は Claude Code ならこのフォルダの .mcp.json、
   Antigravity なら .agents/plugins/noctis/）につながっていれば、このスペースのタブを読んだり操作したりできます。
   タブの一覧は list_tabs、ページの中身は page_snapshot / page_text、操作は click / type / navigate などです。
+- サーバーの名前はエージェントによって違います。Claude Code では `noctis`（ツールは `mcp__noctis__list_tabs` など）、
+  Antigravity ではプラグイン名とつないだ `noctis_noctis`（ツールは `noctis_noctis/list_tabs` など）です。
 - つなぐための鍵は、スペースのターミナルの環境変数で渡されます。noctis の外のターミナルではつながりません。
 - 操作できるのはこのスペースのタブだけです。
 - ログイン・購入・送信など取り消せない操作の前は、必ず利用者に確認してください。
