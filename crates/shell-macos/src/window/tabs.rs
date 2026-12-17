@@ -9,7 +9,7 @@ use noctis_core::tabs::{self, Neighbor};
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2::{DefinedClass, MainThreadOnly};
-use objc2_app_kit::NSAutoresizingMaskOptions;
+use objc2_app_kit::{NSAutoresizingMaskOptions, NSView};
 use objc2_foundation::{
     NSData, NSError, NSKeyValueObservingOptions, NSObjectNSKeyValueObserverRegistration, NSString,
 };
@@ -41,12 +41,30 @@ pub(crate) enum AddressText {
     Replace,
 }
 
-/// Web ビューを、同じ親の中でいちばん奥に置く（表示中のタブより下にする。表示中のタブは動かさない）
-fn send_to_back(web_view: &WKWebView) {
+/// タブの Web ビューを入れる入れ物（ページの板の中で、タブごとに 1 つ）。
+///
+/// Web インスペクタは Web ビューの親の大きさに合わせて置かれるので、Split View で板の半分に置く
+/// ページでも、その半分の中にインスペクタが収まるよう、Web ビューを入れ物に入れて入れ物を半分に置く
+pub(super) fn tab_host(web_view: &WKWebView) -> Option<Retained<NSView>> {
     // SAFETY: 親のビューを読むだけ
-    if let Some(container) = unsafe { web_view.superview() } {
+    unsafe { web_view.superview() }
+}
+
+/// タブを見せる・隠す（入れ物ごと）
+pub(super) fn set_tab_hidden(web_view: &WKWebView, hidden: bool) {
+    if let Some(host) = tab_host(web_view) {
+        host.setHidden(hidden);
+    }
+}
+
+/// タブを、ページの板の中でいちばん奥に置く（表示中のタブより下にする。表示中のタブは動かさない）
+fn send_to_back(web_view: &WKWebView) {
+    if let Some(host) = tab_host(web_view)
+        // SAFETY: 親のビューを読むだけ
+        && let Some(container) = unsafe { host.superview() }
+    {
         container.addSubview_positioned_relativeTo(
-            web_view,
+            &host,
             objc2_app_kit::NSWindowOrderingMode::Below,
             None,
         );
@@ -348,9 +366,15 @@ impl WindowController {
                 );
             }
         }
-        web_view.setHidden(true);
         crate::content_blocker::install(&web_view, space.as_deref());
-        container.addSubview(&web_view);
+        let host = NSView::initWithFrame(NSView::alloc(mtm), container.bounds());
+        host.setAutoresizingMask(
+            NSAutoresizingMaskOptions::ViewWidthSizable
+                | NSAutoresizingMaskOptions::ViewHeightSizable,
+        );
+        host.setHidden(true);
+        host.addSubview(&web_view);
+        container.addSubview(&host);
 
         let id = TabId::allocate();
         // 復元したタブ（閉じたタブを開き直したときも）は、ピン留めとフォルダを戻す
@@ -501,7 +525,7 @@ impl WindowController {
             if operating {
                 send_to_back(&tab.web_view);
             }
-            tab.web_view.setHidden(!operating);
+            set_tab_hidden(&tab.web_view, !operating);
         }
         drop(tabs);
         // 操作中のタブには、サイドバーで黄色い丸を出す
@@ -565,7 +589,7 @@ impl WindowController {
             let is_active = tab.id == id;
             let shown = is_active || Some(tab.id) == partner;
             // エージェントが操作中のタブは、隠すと処理を絞られるので、表示中のタブの下に重ねておく
-            tab.web_view.setHidden(!shown && !tab.agent_operated);
+            set_tab_hidden(&tab.web_view, !shown && !tab.agent_operated);
             if is_active {
                 active = Some(tab.web_view.clone());
             } else if tab.agent_operated {

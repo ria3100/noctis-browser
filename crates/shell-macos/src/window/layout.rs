@@ -139,32 +139,7 @@ impl WindowController {
         self.layout_frame_backdrop(bounds, top, sidebar_width);
         if let Some(container) = ivars.container.get() {
             container.setFrame(page);
-            // 板の大きさが変わっても、Web ビューの autoresizing が効かないことがある（起動時に復元したタブで、
-            // 上がはみ出して切れた）ので、Web ビューを板いっぱいに合わせ直す。インスペクタを板の中に開いて
-            // いるとき（タブ以外のビューがあるとき）は、WebKit が Web ビューの大きさを決めるので触らない
-            let tabs = ivars.tabs.borrow();
-            if container.subviews().len() == tabs.len() {
-                // container.bounds() はアニメーション中（チャットの開閉など）は動く前の大きさを返すので、行き先の大きさを使う。
-                // Web ビューの大きさはアニメーションさせると元に戻ることがあるので、アニメーションの外ですぐに変える
-                // レスポンシブデザインモードのタブは、端末の大きさにして中央に置く
-                NSAnimationContext::beginGrouping();
-                let context = NSAnimationContext::currentContext();
-                context.setDuration(0.0);
-                context.setAllowsImplicitAnimation(false);
-                for tab in tabs.iter() {
-                    // 並べているタブは、板の左右の半分に置く
-                    let half = self.split_frame(tab.id, page.size);
-                    let area = half.map_or(page.size, |h| h.size);
-                    let (mut frame, fit) = Self::web_view_frame(tab.responsive, area);
-                    if let Some(half) = half {
-                        frame.origin.x += half.origin.x;
-                        frame.origin.y += half.origin.y;
-                    }
-                    tab.web_view.setFrame(frame);
-                    super::responsive::set_fit_scale(&tab.web_view, tab.responsive, fit);
-                }
-                NSAnimationContext::endGrouping();
-            }
+            self.layout_tab_views(page.size);
         }
         self.layout_page_overlays(page);
         if let Some(link_status) = ivars.link_status.get() {
@@ -180,6 +155,36 @@ impl WindowController {
                 NSSize::new(find_bar::WIDTH, find_bar::HEIGHT),
             ));
         }
+    }
+
+    /// タブの入れ物と Web ビューを、ページの板（大きさ `page`）に合わせて置く。
+    /// 板の大きさが変わっても、Web ビューの autoresizing が効かないことがある（起動時に復元したタブで、
+    /// 上がはみ出して切れた）ので、毎回合わせ直す。インスペクタを開いているタブ（入れ物に Web ビュー以外の
+    /// ビューがあるとき）は、WebKit が Web ビューの大きさを決めるので、入れ物だけを置く
+    fn layout_tab_views(&self, page: NSSize) {
+        let tabs = self.ivars().tabs.borrow();
+        // container.bounds() はアニメーション中（チャットの開閉など）は動く前の大きさを返すので、行き先の大きさを使う。
+        // Web ビューの大きさはアニメーションさせると元に戻ることがあるので、アニメーションの外ですぐに変える
+        // レスポンシブデザインモードのタブは、端末の大きさにして中央に置く
+        NSAnimationContext::beginGrouping();
+        let context = NSAnimationContext::currentContext();
+        context.setDuration(0.0);
+        context.setAllowsImplicitAnimation(false);
+        for tab in tabs.iter() {
+            // 並べているタブは、入れ物を板の左右の半分に置く
+            let host_frame = self
+                .split_frame(tab.id, page)
+                .unwrap_or(NSRect::new(NSPoint::new(0.0, 0.0), page));
+            let (frame, fit) = Self::web_view_frame(tab.responsive, host_frame.size);
+            if let Some(host) = super::tabs::tab_host(&tab.web_view) {
+                host.setFrame(host_frame);
+                if host.subviews().len() == 1 {
+                    tab.web_view.setFrame(frame);
+                }
+            }
+            super::responsive::set_fit_scale(&tab.web_view, tab.responsive, fit);
+        }
+        NSAnimationContext::endGrouping();
     }
 
     /// ターミナルの板を置く（`terminal_height` はいまの高さ、`full_height` は開いたときの高さ）

@@ -2510,6 +2510,10 @@ impl WindowController {
             web_view.setNavigationDelegate(None);
             web_view.setUIDelegate(None);
         }
+        // 入れ物ごと外す（Web インスペクタを開いていれば、それも入れ物の中にある）
+        if let Some(host) = tabs::tab_host(web_view) {
+            host.removeFromSuperview();
+        }
         web_view.removeFromSuperview();
         security::forget(web_view);
         self.ivars()

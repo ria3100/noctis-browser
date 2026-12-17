@@ -131,11 +131,15 @@ fn left_width(ratio: f64, width: f64) -> f64 {
         .clamp(MIN_PANE_WIDTH, usable - MIN_PANE_WIDTH)
 }
 
-/// Web ビューの角の丸みを変える（並べているときは丸め、戻したら 0 にする）
+/// タブの角の丸みを変える（並べているときは丸め、戻したら 0 にする）。
+/// Web インスペクタも丸めた中に収まるよう、Web ビューの入れ物を丸める
 fn set_corner_radius(web_view: &WKWebView, rounded: bool) {
+    let Some(host) = super::tabs::tab_host(web_view) else {
+        return;
+    };
     if rounded {
-        round_corners(web_view, PAGE_CORNER_RADIUS);
-    } else if let Some(layer) = web_view.layer() {
+        round_corners(&host, PAGE_CORNER_RADIUS);
+    } else if let Some(layer) = host.layer() {
         // SAFETY: CALayer の cornerRadius（CGFloat）を 0 に戻すだけ
         unsafe {
             let _: () = msg_send![&*layer, setCornerRadius: 0.0_f64];
