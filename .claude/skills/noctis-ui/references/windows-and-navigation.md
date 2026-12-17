@@ -62,8 +62,10 @@
 **noctis の作り**（`window/sidebar.rs`、`window/layout.rs`）
 - `NSSplitView` は使わず、`layout_content` で位置を計算する自前のレイアウト。
 - 背景はツールバーと同じ `ui::chrome_backdrop`（`NSVisualEffectView` の `FullScreenUI`、`BehindWindow`、
-  `FollowsWindowActiveState` に、ウィンドウの背景色を重ねる）。重ねる濃さはアクティブ 25%、非アクティブ 85%
-  （`windowDidBecomeMain:` などで `set_chrome_backdrop_active` を呼んで切り替える）。
+  `Active` に、ウィンドウの背景色を重ねる）。非アクティブのときも不透明にせず透かし、重ねる濃さは
+  アクティブ 40%、非アクティブ 25%（`windowDidBecomeMain:` などで `set_chrome_backdrop_active` を呼んで切り替える。
+  ツールバーとページのまわりも同じ）。macOS の標準（非アクティブは不透明）とは逆で、利用者の判断で決めた。
+  エージェントのカラム・ターミナル・新しいタブは `FollowsWindowActiveState` のまま（非アクティブは不透明）。
 - 幅は右端（`SidebarDivider`）のドラッグで `SIDEBAR_MIN_WIDTH`〜`SIDEBAR_MAX_WIDTH`（160〜480pt、既定 240pt）に変わる。
   `SIDEBAR_COMPACT_THRESHOLD`（110pt）より細くすると、コンパクト（`SIDEBAR_COMPACT_WIDTH` 52pt、アイコンだけ）になる。
   幅は NSUserDefaults の `SidebarWidth` に保存する（設定ウィンドウには置かない）。

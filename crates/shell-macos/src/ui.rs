@@ -107,24 +107,28 @@ impl OverflowView {
     }
 }
 
-/// ツールバーとサイドバーの背面のぼかしに重ねる、ウィンドウの背景色の濃さ（アクティブのとき）。
-/// Zen と同じ色の背景の上で測り、透け具合が近くなる値にした
+/// ツールバー・サイドバー・ページのまわりの背面のぼかしに重ねる、ウィンドウの背景色の濃さ
+/// （非アクティブのとき。作った直後もこの濃さ）。Zen と同じ色の背景の上で測り、透け具合が近くなる値にした
 const CHROME_BACKDROP_TINT_ALPHA: f64 = 0.25;
 
-/// 同じく、非アクティブのときの濃さ。OS の非アクティブの灰色は Zen より明るいので、
-/// 濃く重ねて Zen と同じくらいの明るさにする
-const CHROME_BACKDROP_INACTIVE_TINT_ALPHA: f64 = 0.85;
+/// 同じく、アクティブのときの濃さ。非アクティブより少し濃くして、透け具合を抑える
+const CHROME_BACKDROP_ACTIVE_TINT_ALPHA: f64 = 0.4;
+
+/// 文字を読み書きする場所（エージェントのカラム、下部ターミナル、新しいタブ）の背面の、非アクティブのときの濃さ。
+/// こちらは OS の非アクティブの灰色（不透明）に重ねるので、濃くして Zen と同じくらいの明るさにする
+const WORK_AREA_INACTIVE_TINT_ALPHA: f64 = 0.85;
 
 /// 文字を読み書きする場所（エージェントのカラム、下部ターミナル）の背面に重ねる濃さ（アクティブのとき）。
 /// ツールバーやサイドバーより濃くして、透ける割合を 25% にする
 const WORK_AREA_BACKDROP_TINT_ALPHA: f64 = 0.75;
 
-/// 文字を読み書きする場所の背面の、重ねる色の濃さを切り替える（非アクティブはサイドバーと同じ）
+/// 文字を読み書きする場所の背面の、重ねる色の濃さを切り替える
 pub(crate) fn set_work_area_backdrop_active(backdrop: &NSVisualEffectView, active: bool) {
     set_backdrop_active_tint(backdrop, active, WORK_AREA_BACKDROP_TINT_ALPHA);
 }
 
-/// 背面の重ねる色の濃さを切り替える（アクティブのときは `active_alpha`、非アクティブはサイドバーと同じ）
+/// 文字を読み書きする場所の背面の、重ねる色の濃さを切り替える
+/// （アクティブのときは `active_alpha`、非アクティブは WORK_AREA_INACTIVE_TINT_ALPHA）
 pub(crate) fn set_backdrop_active_tint(
     backdrop: &NSVisualEffectView,
     active: bool,
@@ -133,7 +137,7 @@ pub(crate) fn set_backdrop_active_tint(
     let alpha = if active {
         active_alpha
     } else {
-        CHROME_BACKDROP_INACTIVE_TINT_ALPHA
+        WORK_AREA_INACTIVE_TINT_ALPHA
     };
     set_chrome_backdrop_tint(backdrop, alpha);
 }
@@ -143,12 +147,15 @@ fn chrome_backdrop_tint(alpha: f64) -> Retained<NSColor> {
     NSColor::windowBackgroundColor().colorWithAlphaComponent(alpha)
 }
 
-/// chrome_backdrop で作ったビューの、重ねる色の濃さを切り替える
+/// ツールバー・サイドバー・ページのまわりの背面を、ウィンドウがアクティブかどうかに合わせる。
+/// 非アクティブのときも不透明な灰色にせずぼかして透かし、アクティブのときは少し濃く重ねる
 pub(crate) fn set_chrome_backdrop_active(backdrop: &NSVisualEffectView, active: bool) {
+    // 既定の FollowsWindowActiveState では、非アクティブのときにぼかしが止まって不透明になる
+    backdrop.setState(NSVisualEffectState::Active);
     let alpha = if active {
-        CHROME_BACKDROP_TINT_ALPHA
+        CHROME_BACKDROP_ACTIVE_TINT_ALPHA
     } else {
-        CHROME_BACKDROP_INACTIVE_TINT_ALPHA
+        CHROME_BACKDROP_TINT_ALPHA
     };
     set_chrome_backdrop_tint(backdrop, alpha);
 }
@@ -189,8 +196,8 @@ pub(crate) fn round_corners(view: &NSView, radius: f64) {
 }
 
 /// ツールバーとサイドバーの背面に敷く、ウィンドウの後ろ（デスクトップや他のウィンドウ）を
-/// ぼかして透かすビュー。アクティブなときだけ透け、非アクティブなときは不透明な灰色になる
-/// （重ねる色の濃さは set_chrome_backdrop_active で切り替える）。
+/// ぼかして透かすビュー。作った直後は、アクティブなときだけ透け、非アクティブなときは不透明な灰色になる。
+/// ツールバー・サイドバー・ページのまわりは set_chrome_backdrop_active で、非アクティブでも透かす。
 ///
 /// マテリアルは、色を残して透ける FullScreenUI（Popover は色が抜けて灰色寄りになる）。
 /// そのままでは Zen より明るく透けるので、ウィンドウの背景色を薄く重ねて抑える。
