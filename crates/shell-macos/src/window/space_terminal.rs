@@ -92,7 +92,7 @@ const AGENTS_TEMPLATE: &str = "\
 # {space} space
 
 This folder is the working folder of the \"{space}\" space in the noctis web browser.
-You were started from a space terminal (the terminal at the bottom of the noctis window).
+You were started from a terminal inside noctis (the terminal at the bottom of the noctis window).
 
 ## Environment
 
@@ -107,7 +107,7 @@ You were started from a space terminal (the terminal at the bottom of the noctis
   Use list_tabs to list the tabs, page_snapshot / page_text to read a page, and click / type / navigate to operate it.
 - The server name depends on the agent: `noctis` in Claude Code (tools such as `mcp__noctis__list_tabs`),
   and `noctis_noctis` in Antigravity, which joins the plugin name and the server name (tools such as `noctis_noctis/list_tabs`).
-- The connection key is passed in the environment variables of the space terminal. It does not connect from terminals outside noctis.
+- The connection key is passed in the environment variables of the noctis terminal. It does not connect from terminals outside noctis.
 - You can only operate the tabs of this space.
 - Always ask the user before anything that cannot be undone, such as signing in, buying, or submitting a form.
 
@@ -288,10 +288,18 @@ impl WindowController {
         }
     }
 
-    /// 下部ターミナルのスペースの作業フォルダ（作り、無いファイルを置く。プライベートウィンドウなら None）。
-    /// タブのターミナルも、ここでシェルを起動する
-    pub(crate) fn terminal_space_folder(&self) -> Option<PathBuf> {
-        prepare_space_folder(&self.terminal_space()?)
+    /// タブのターミナルのシェルを、スペースのターミナルと同じく、スペースの作業フォルダで起動し、
+    /// noctis につなぐ鍵の環境変数を渡すようにする（シェルを起動する前に呼ぶ。プライベートウィンドウは何もしない）
+    pub(crate) fn prepare_tab_terminal(&self, view: &TerminalView) {
+        let Some(space) = self.terminal_space() else {
+            return;
+        };
+        if let Some(dir) = prepare_space_folder(&space) {
+            view.set_working_directory(dir);
+        }
+        if let Some(environment) = crate::agent::space_terminal_environment(&space) {
+            view.set_environment(environment);
+        }
     }
 
     /// 枠に `view` を出す。スペースのターミナルなら、作業フォルダに無いファイルを置く

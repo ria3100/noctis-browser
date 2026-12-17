@@ -332,12 +332,10 @@ impl WindowController {
                 .get_or_insert_with(|| terminal::add_terminal_view(self.mtm(), &panel))
                 .clone()
         };
-        // シェルを起動する前なら、スペースの作業フォルダで起動するようにする
+        // シェルを起動する前なら、スペースの作業フォルダで起動し、noctis につなぐ鍵を渡すようにする
         // （プライベートウィンドウはスペースがないのでホーム）
-        if !view.has_surface()
-            && let Some(dir) = self.terminal_space_folder()
-        {
-            view.set_working_directory(dir);
+        if !view.has_surface() {
+            self.prepare_tab_terminal(&view);
         }
         self.present_terminal(&view, change);
     }
