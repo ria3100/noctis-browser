@@ -9,6 +9,7 @@
 //! - フォルダの見出し: そのフォルダの先頭に入れる（たたんでいれば開く）
 //! - 一覧の末尾（最後の行の下）: フォルダから出して、スペースの最後に移す
 //! - Split View の組のもう一方の行: 左右を入れ替える（サイドバーでは上下が入れ替わる）
+//! - Split View の組のタブを、組の外（ほかの行・フォルダ・一覧の末尾）へ動かす: Split View をやめて、そこへ移す
 //! - ほかのタブの行の真ん中に重ねて離す: そのタブと Split View にする（重ねたタブが左、ドラッグしたタブが右）。
 //!   重ねている間は、その行を縁取る。ほかの行は、写しの中心が行の真ん中を越えてから詰める
 //!
@@ -274,6 +275,11 @@ impl WindowController {
         {
             return true;
         }
+        // 組のタブを組の外へ動かしたら、Split View をやめる（表示中のタブだけを残す）
+        let leaves_split = self.split_partner_of(id).is_some() && *target != DropTarget::Row(from);
+        if leaves_split {
+            self.unsplit();
+        }
         let split = self.ivars().split.get();
         let mut tabs = self.ivars().tabs.borrow_mut();
         let Some(dragged) = tabs.get(from) else {
@@ -310,7 +316,8 @@ impl WindowController {
             folder
         };
         if to == from && tabs[from].folder == folder {
-            return false;
+            // 並びは変わらなくても、組から出したなら一覧を並べ直す
+            return leaves_split;
         }
         let mut tab = tabs.remove(from);
         let to = to.min(tabs.len());
