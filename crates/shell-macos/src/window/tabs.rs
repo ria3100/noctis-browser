@@ -496,6 +496,9 @@ impl WindowController {
             }
             tab.web_view.setHidden(!operating);
         }
+        drop(tabs);
+        // 操作中のタブには、サイドバーで黄色い丸を出す
+        self.refresh_busy_dots();
     }
 
     /// エージェントに見せるタブの情報（このウィンドウのすべてのタブ）

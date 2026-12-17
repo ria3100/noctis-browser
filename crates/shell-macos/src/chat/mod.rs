@@ -1327,6 +1327,10 @@ pub(crate) fn install() {
             if let Some(panel) = controller.chat_panel() {
                 panel.handle(update);
             }
+            // 返答しているかが変わったら、その会話のタブの黄色い丸を出し入れする
+            if matches!(update, Update::State(_)) {
+                controller.refresh_busy_dots();
+            }
         }
     });
 }

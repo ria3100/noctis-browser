@@ -29,6 +29,7 @@ mod spaces;
 mod split;
 mod split_address;
 mod split_sidebar;
+mod tab_activity;
 mod tab_drag;
 pub(crate) mod tab_groups;
 pub(crate) mod tab_sleep;

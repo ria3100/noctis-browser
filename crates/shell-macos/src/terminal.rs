@@ -11,7 +11,8 @@
 use crate::cocoa::pasteboard_string_type;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::ffi::{CStr, CString, c_char, c_void};
-use std::ptr;
+use std::ptr::{self, NonNull};
+use std::time::{Duration, Instant};
 
 use block2::RcBlock;
 use noctis_ghostty_sys as gt;
@@ -27,7 +28,7 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{
     NSArray, NSAttributedString, NSNotFound, NSNumber, NSObject, NSObjectProtocol,
-    NSOperationQueue, NSPoint, NSRange, NSRect, NSSize, NSString,
+    NSOperationQueue, NSPoint, NSRange, NSRect, NSSize, NSString, NSTimer,
 };
 
 /// 境界線のつまみ（上下にドラッグして高さを変える）の高さ
@@ -149,10 +150,32 @@ unsafe extern "C" fn wakeup(_userdata: *mut c_void) {
 
 unsafe extern "C" fn action(
     _app: gt::ghostty_app_t,
-    _target: gt::ghostty_target_s,
+    target: gt::ghostty_target_s,
     action: gt::ghostty_action_s,
 ) -> bool {
     match action.tag {
+        // 進み具合の報告（OSC 9;4）。Claude Code などは、動いている間これを送る。タブに黄色い丸を出すのに使う
+        gt::GHOSTTY_ACTION_PROGRESS_REPORT => {
+            if target.tag != gt::GHOSTTY_TARGET_SURFACE {
+                return false;
+            }
+            // SAFETY: tag が GHOSTTY_ACTION_PROGRESS_REPORT なので、共用体の progress_report が有効
+            let state = unsafe { action.action.progress_report }.state;
+            // SAFETY: target の tag が GHOSTTY_TARGET_SURFACE なので、共用体の surface が有効。
+            // userdata は surface を作ったときに渡した TerminalView（view_from を参照）
+            let view = unsafe {
+                let userdata = gt::ghostty_surface_userdata(target.target.surface);
+                view_from(userdata)
+            };
+            let Some(view) = view else {
+                return false;
+            };
+            let view = view.retain();
+            let working = state == gt::GHOSTTY_PROGRESS_STATE_SET
+                || state == gt::GHOSTTY_PROGRESS_STATE_INDETERMINATE;
+            later_on_main(view.mtm(), move || view.set_working(working));
+            true
+        }
         // ⌘ クリックしたリンクは noctis の新しいタブで開く
         gt::GHOSTTY_ACTION_OPEN_URL => {
             // SAFETY: tag が GHOSTTY_ACTION_OPEN_URL なので、共用体の open_url が有効
@@ -390,7 +413,12 @@ pub struct TerminalIvars {
     marked: RefCell<String>,
     /// keyDown の中で IME が確定した文字（keyDown の外では None）
     accumulator: RefCell<Option<Vec<String>>>,
+    /// 中のプログラムが動いていると報告した期限（報告が途絶えたら、この時刻で動いていないとみなす）
+    working_until: Cell<Option<Instant>>,
 }
+
+/// 進み具合の報告が、この秒数途絶えたら動いていないとみなす（Ghostty と同じ）
+const PROGRESS_TIMEOUT: Duration = Duration::from_secs(15);
 
 define_class!(
     /// libghostty が描画するビュー（キー入力・マウス・IME を libghostty に渡す）。
@@ -744,7 +772,56 @@ impl TerminalView {
         true
     }
 
+    /// 中のプログラム（Claude Code など）が動いていると報告しているか
+    pub fn is_working(&self) -> bool {
+        self.has_surface()
+            && self
+                .ivars()
+                .working_until
+                .get()
+                .is_some_and(|until| Instant::now() < until)
+    }
+
+    /// 進み具合の報告を受けた（`working` は動いているか）。タブの黄色い丸を出し入れし、
+    /// 報告が途絶えたときのために、期限を過ぎたらもう一度確かめる
+    fn set_working(&self, working: bool) {
+        self.ivars()
+            .working_until
+            .set(working.then(|| Instant::now() + PROGRESS_TIMEOUT));
+        self.notify_working_changed();
+        if working {
+            let view = self.retain();
+            let block = RcBlock::new(move |_timer: NonNull<NSTimer>| {
+                if view
+                    .ivars()
+                    .working_until
+                    .get()
+                    .is_some_and(|until| Instant::now() >= until)
+                {
+                    view.ivars().working_until.set(None);
+                    view.notify_working_changed();
+                }
+            });
+            // SAFETY: ブロックはメインスレッドのランループで一度だけ呼ばれる。繰り返さないタイマーはランループが持つ
+            unsafe {
+                NSTimer::scheduledTimerWithTimeInterval_repeats_block(
+                    PROGRESS_TIMEOUT.as_secs_f64() + 0.1,
+                    false,
+                    &block,
+                );
+            }
+        }
+    }
+
+    /// 動いているかが変わったことを、ウィンドウ（タブの黄色い丸）に伝える
+    fn notify_working_changed(&self) {
+        if let Some(controller) = crate::window::controller_for_view(self) {
+            controller.refresh_busy_dots();
+        }
+    }
+
     pub fn destroy_surface(&self) {
+        self.ivars().working_until.set(None);
         let surface = self.ivars().surface.replace(ptr::null_mut());
         if !surface.is_null() {
             // SAFETY: surface は null でないことを確認済みで、ivars から外したので二重に解放しない

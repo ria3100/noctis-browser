@@ -69,6 +69,9 @@ pub(super) const TAB_ICON_LEADING: f64 = 10.0;
 /// ファビコンの表示サイズ
 pub(crate) const FAVICON_SIZE: f64 = 16.0;
 
+/// タブの行の閉じるボタン（とピン）の記号の大きさ（pt）
+const TAB_CLOSE_SYMBOL_SIZE: f64 = 10.0;
+
 /// 細い表示で、カーソルが乗ったタブのファビコンの左上に出す閉じるボタンの大きさと、× の大きさ
 const COMPACT_CLOSE_SIZE: f64 = 14.0;
 const COMPACT_CLOSE_SYMBOL_SIZE: f64 = 7.0;
@@ -148,6 +151,8 @@ pub(crate) struct TabRow {
     /// 細い表示で、カーソルが乗ったときにファビコンの左上に出す閉じるボタン（丸い台の上の ×）
     pub(crate) compact_close: Retained<NSBox>,
     compact_close_button: Retained<NSButton>,
+    /// エージェントやターミナルが動いているときに、閉じるボタンの位置に出す点滅する黄色い丸
+    pub(crate) busy: Retained<NSBox>,
     /// ファビコンの左の余白（フォルダに入れたタブは字下げする）
     pub(crate) indent: Retained<objc2_app_kit::NSLayoutConstraint>,
 }
@@ -340,8 +345,7 @@ impl WindowController {
         );
         title.setTranslatesAutoresizingMaskIntoConstraints(false);
 
-        let close = secondary_symbol_button(mtm, "xmark", "タブを閉じる", self, sel!(closeTabRow:));
-        close.setToolTip(Some(&NSString::from_str("タブを閉じる")));
+        let close = self.make_tab_close_button();
 
         let audio = secondary_symbol_button(
             mtm,
@@ -402,6 +406,7 @@ impl WindowController {
         }
         let indent = layout_tab_row_horizontally(&content, &icon, &title, &audio, &close);
         let (compact_close, compact_close_button) = self.make_compact_close(&content, &icon);
+        let busy = super::tab_activity::make_busy_dot(&content, &close);
         // カーソルが乗ったら閉じるボタンを出す（行の大きさが変わっても追う）
         // SAFETY: 持ち主は行のビュー（追跡の範囲は行が持つので、行より長く生きない）。userInfo は使わない
         let tracking = unsafe {
@@ -424,8 +429,29 @@ impl WindowController {
             close,
             compact_close,
             compact_close_button,
+            busy,
             indent,
         }
+    }
+
+    /// タブの行の閉じるボタン（小さめの ×。カーソルが乗ったときだけ出す）
+    fn make_tab_close_button(&self) -> Retained<NSButton> {
+        let close = secondary_symbol_button(
+            self.mtm(),
+            "xmark",
+            "タブを閉じる",
+            self,
+            sel!(closeTabRow:),
+        );
+        close.setToolTip(Some(&NSString::from_str("タブを閉じる")));
+        close.setSymbolConfiguration(Some(
+            &NSImageSymbolConfiguration::configurationWithPointSize_weight(
+                TAB_CLOSE_SYMBOL_SIZE,
+                // SAFETY: AppKit が定義する変更されない定数を読むだけ
+                unsafe { objc2_app_kit::NSFontWeightRegular },
+            ),
+        ));
+        close
     }
 
     /// 細い表示の閉じるボタン。ファビコンの左上の角に中心を置く丸い台の上に × を載せる
@@ -506,16 +532,18 @@ impl WindowController {
         } else if current.get() == Some(tab.id) {
             current.set(None);
         }
-        let is_active = self.ivars().active_tab.get() == Some(tab.id);
-        self.refresh_row_close(tab, row, is_active);
+        self.refresh_row_close(tab, row);
     }
 
-    /// 閉じるボタンを出すか。表示中のタブとカーソルが乗ったタブに出す（ピン留めは代わりのピンを常に出す）。
+    /// 閉じるボタンを出すか。カーソルが乗ったタブだけに出す（ピン留めは代わりのピンを常に出す）。
+    /// エージェントやターミナルが動いているタブは、カーソルが乗っていなければ代わりに黄色い丸を出す。
     /// 細い表示では、カーソルが乗ったタブのファビコンの左上に出す
-    fn refresh_row_close(&self, tab: &super::Tab, row: &TabRow, is_active: bool) {
+    pub(crate) fn refresh_row_close(&self, tab: &super::Tab, row: &TabRow) {
         let hovered = self.ivars().hovered_tab.get() == Some(tab.id);
         let compact = self.ivars().sidebar_compact.get();
-        row.close.setHidden(!(tab.pinned || is_active || hovered));
+        let busy = !hovered && super::tab_activity::tab_busy(tab);
+        row.close.setHidden(!(hovered || (tab.pinned && !busy)));
+        super::tab_activity::show_busy_dot(&row.busy, busy);
         row.compact_close
             .setHidden(!(compact && hovered && !tab.pinned));
     }
@@ -605,7 +633,7 @@ impl WindowController {
                     .setToolTip(Some(&NSString::from_str("タブを閉じる")));
                 row.close.set_target_action(self, sel!(closeTabRow:));
             }
-            self.refresh_row_close(tab, row, is_active);
+            self.refresh_row_close(tab, row);
             // 右クリックで、並べて表示などを選べる
             // SAFETY: 行のビューが右クリックで出すメニューを入れるだけ（行が持つ）
             unsafe { row.background.setMenu(Some(&self.tab_context_menu(tab.id))) };
