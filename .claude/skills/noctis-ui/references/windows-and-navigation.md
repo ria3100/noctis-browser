@@ -128,6 +128,11 @@
   ウィンドウに 1 つで、タブごとの `TerminalView` を入れて、表示中のタブのもの以外は隠す。
   タブを閉じるとシェルを終了し（`discard_tab_terminal`）、会話は残す（チャットの会話の一覧から開き直せる）。
   開閉と会話はタブとともに保存し（session の `chat`・`terminal`・`chatSession`）、次の起動で同じタブに戻す。
+- スペースのターミナル（`window/space_terminal.rs`）: スペースごとに「+」でいくつでも持ち、`~/noctis/<スペース名>`（一時プロファイルでは一時フォルダの下）で起動する。
+  枠の上端に帯（`STRIP_HEIGHT` 24pt の `NSStackView`、ボタンは `NSBezelStyle::AccessoryBar` の小さい切り替え）を置き、
+  「このタブ」・スペースのターミナル（右クリックで閉じる）・「+」を並べる（`refresh_terminal_strip`）。
+  選んでいる間は `SpaceTerminals::open` で、同じスペースのタブに切り替えても枠を開いたままにする（`shown_space_terminal`）。
+  枠を閉じると open だけ戻し、開き直すと選んでいたものを出す。プライベートウィンドウは帯を作らない。
   新しいタブ（復元でないタブ）は、設定「タブ > 新しいタブ」（NSUserDefaults の `NewTabOpensTerminal`・`NewTabOpensAgent`、既定は切）が
   入ならターミナル・カラムを開いた状態で作る（`insert_tab`。カラムはプライベートウィンドウでは開かない）。
 - `window/layout.rs`。高さは `TERMINAL_DEFAULT_HEIGHT`（280pt）、最小 `TERMINAL_MIN_HEIGHT`（80pt）、

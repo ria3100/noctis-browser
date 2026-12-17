@@ -25,6 +25,7 @@ mod responsive;
 mod settings;
 mod settings_window;
 mod sidebar;
+mod space_terminal;
 mod spaces;
 mod split;
 mod split_address;
@@ -357,6 +358,10 @@ pub(crate) struct Ivars {
     terminal_view: RefCell<Option<Retained<terminal::TerminalView>>>,
     terminal_visible: Cell<bool>,
     terminal_height: Cell<f64>,
+    /// 下部ターミナルの上端の、タブのターミナルとスペースのターミナルを切り替える帯
+    terminal_strip: OnceCell<Retained<objc2_app_kit::NSStackView>>,
+    /// スペースのターミナル（スペースの ID ごと）
+    space_terminals: RefCell<std::collections::HashMap<String, space_terminal::SpaceTerminals>>,
     /// ページ内検索のバー
     find_bar: OnceCell<find_bar::FindBar>,
     /// カーソルを乗せたリンクの URL（ページの左下）
@@ -1756,7 +1761,7 @@ define_class!(
             // define_class! の中では、bool を返す途中の return が使えないので式で書く
             let action = item.action();
             // プライベートウィンドウにはスペースがない
-            let is_space = [sel!(newSpace:), sel!(editSpace:), sel!(deleteSpace:), sel!(toggleChat:)]
+            let is_space = [sel!(newSpace:), sel!(editSpace:), sel!(deleteSpace:), sel!(toggleChat:), sel!(newSpaceTerminal:)]
                 .iter()
                 .any(|a| action == Some(*a));
             // AI に頼む項目は、通常のウィンドウで表示中のタブがあるときだけ
@@ -1898,6 +1903,26 @@ define_class!(
         #[unsafe(method(showDownloads:))]
         fn show_downloads(&self, _sender: Option<&AnyObject>) {
             downloads::manager(self.mtm()).show_window();
+        }
+
+        /// 下部ターミナルの帯で、タブのターミナルかスペースのターミナルを選んだ
+        #[unsafe(method(selectTerminal:))]
+        fn select_terminal_action(&self, sender: &NSButton) {
+            self.select_terminal(Self::strip_selection(sender.tag()));
+        }
+
+        /// 帯の「+」・「表示」>「スペースのターミナルを追加」
+        #[unsafe(method(newSpaceTerminal:))]
+        fn new_space_terminal_action(&self, _sender: Option<&AnyObject>) {
+            self.new_space_terminal();
+        }
+
+        /// 帯の右クリックの「ターミナルを閉じる」
+        #[unsafe(method(closeSpaceTerminal:))]
+        fn close_space_terminal_action(&self, sender: &NSMenuItem) {
+            if let Ok(index) = usize::try_from(sender.tag()) {
+                self.close_space_terminal(index);
+            }
         }
 
         #[unsafe(method(toggleTerminal:))]

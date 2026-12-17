@@ -409,6 +409,15 @@ fn develop_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
                 ),
                 NSEventModifierFlags::Control,
             ),
+            with_modifiers(
+                item(
+                    mtm,
+                    "スペースのターミナルを追加",
+                    Some(sel!(newSpaceTerminal:)),
+                    "`",
+                ),
+                NSEventModifierFlags::Control.union(NSEventModifierFlags::Option),
+            ),
         ],
     )
 }

@@ -521,6 +521,12 @@ impl WindowController {
             &space.symbol,
             space.color,
             move |name, symbol, color| {
+                // 作業フォルダ（スペースのターミナル）も新しい名前にする
+                crate::window::space_terminal::rename_space_directory(
+                    &original.id,
+                    &original.name,
+                    name,
+                );
                 space::update(&Space {
                     name: name.to_owned(),
                     symbol: symbol.to_owned(),
@@ -734,6 +740,7 @@ fn delete_space(mtm: MainThreadMarker, target: &Space) {
         return;
     }
     for controller in all_controllers() {
+        controller.discard_space_terminals(&target.id);
         controller.remove_space_tabs(&target.id);
     }
     webkit::forget_space_configuration(&target.id);

@@ -7,10 +7,12 @@
 use std::ptr::NonNull;
 
 use block2::RcBlock;
+use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadOnly, Message};
-use objc2_app_kit::NSAnimationContext;
+use objc2_app_kit::{NSAnimationContext, NSView};
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString, NSUserDefaults};
 
+use super::space_terminal::STRIP_HEIGHT;
 use crate::ui::animation_duration;
 use crate::ui::is_same_object;
 use crate::window::sidebar::{SIDEBAR_COMPACT_WIDTH, SIDEBAR_DIVIDER_WIDTH};
@@ -194,16 +196,26 @@ impl WindowController {
                 NSSize::new(terminal_width, terminal_height),
             ));
         }
+        // 上端に、タブのターミナルとスペースのターミナルを切り替える帯を置く
+        let inner_width = (terminal_width - 2.0 * TERMINAL_INSET).max(0.0);
+        let has_strip = self.layout_terminal_strip(NSRect::new(
+            NSPoint::new(
+                TERMINAL_INSET,
+                terminal_height - TERMINAL_INSET - STRIP_HEIGHT,
+            ),
+            NSSize::new(inner_width, STRIP_HEIGHT),
+        ));
+        let strip_height = if has_strip { STRIP_HEIGHT } else { 0.0 };
         if let Some(view) = ivars.terminal_view.borrow().as_ref() {
-            // ターミナルは常に開いたときの大きさで、枠の上端に付ける（角丸に文字がかからないよう内側に余白を空ける）
+            // ターミナルは常に開いたときの大きさで、帯の下に付ける（角丸に文字がかからないよう内側に余白を空ける）
             view.setFrame(NSRect::new(
                 NSPoint::new(
                     TERMINAL_INSET,
                     terminal_height - full_terminal_height + TERMINAL_INSET,
                 ),
                 NSSize::new(
-                    (terminal_width - 2.0 * TERMINAL_INSET).max(0.0),
-                    (full_terminal_height - 2.0 * TERMINAL_INSET).max(0.0),
+                    inner_width,
+                    (full_terminal_height - 2.0 * TERMINAL_INSET - strip_height).max(0.0),
                 ),
             ));
         }
@@ -259,65 +271,88 @@ impl WindowController {
     }
 
     /// 「表示」>「ターミナル」。表示中のタブ（panel_tab）のターミナルを開き、入力の対象にする
+    /// （スペースのターミナルを選んでいたら、それを出す）
     pub(crate) fn show_terminal(&self) {
+        self.reopen_space_terminal();
         self.open_terminal(PanelChange::User);
     }
 
+    /// 下部ターミナルの枠（初めてなら作る）
+    pub(crate) fn ensure_terminal_panel(&self) -> Option<Retained<NSView>> {
+        let ivars = self.ivars();
+        if let Some(panel) = ivars.terminal_panel.get() {
+            return Some(panel.clone());
+        }
+        let root = ivars.window.get()?.contentView()?;
+        let panel = terminal::make_panel(
+            self.mtm(),
+            NSRect::new(
+                NSPoint::new(0.0, 0.0),
+                NSSize::new(root.bounds().size.width, ivars.terminal_height.get()),
+            ),
+        );
+        // サイドバーより奥（サイドバーを出し入れするアニメーションで上に重ならないように）
+        if let Some(sidebar) = ivars.sidebar.get() {
+            root.addSubview_positioned_relativeTo(
+                &panel,
+                objc2_app_kit::NSWindowOrderingMode::Below,
+                Some(sidebar),
+            );
+        } else {
+            root.addSubview(&panel);
+        }
+        self.make_terminal_strip(&panel);
+        let _ = ivars.terminal_panel.set(panel.clone());
+        Some(panel)
+    }
+
     /// panel_tab のターミナルを開く（初めてなら作り、シェルが終了していれば起動し直す）。
+    /// いまのスペースのターミナルを選んでいたら、そちらを出す。
     /// メニューなどで開くときは入力の対象にしてアニメーションで開き、タブを切り替えて開き直すときは
     /// ページを入力の対象にしたまま、すぐ開く
     fn open_terminal(&self, change: PanelChange) {
-        let ivars = self.ivars();
+        if let Some(view) = self.shown_space_terminal() {
+            self.present_terminal(&view, change);
+            return;
+        }
         let Some(owner) = self.panel_tab() else {
             return;
         };
-        let Some(window) = ivars.window.get() else {
-            return;
-        };
-        let Some(root) = window.contentView() else {
-            return;
-        };
-        if ivars.terminal_panel.get().is_none() {
-            let panel = terminal::make_panel(
-                self.mtm(),
-                NSRect::new(
-                    NSPoint::new(0.0, 0.0),
-                    NSSize::new(root.bounds().size.width, ivars.terminal_height.get()),
-                ),
-            );
-            // サイドバーより奥（サイドバーを出し入れするアニメーションで上に重ならないように）
-            if let Some(sidebar) = ivars.sidebar.get() {
-                root.addSubview_positioned_relativeTo(
-                    &panel,
-                    objc2_app_kit::NSWindowOrderingMode::Below,
-                    Some(sidebar),
-                );
-            } else {
-                root.addSubview(&panel);
-            }
-            let _ = ivars.terminal_panel.set(panel);
-        }
-        let Some(panel) = ivars.terminal_panel.get() else {
+        let Some(panel) = self.ensure_terminal_panel() else {
             return;
         };
         // タブのターミナル（なければ作る）
         let view = {
-            let mut tabs = ivars.tabs.borrow_mut();
+            let mut tabs = self.ivars().tabs.borrow_mut();
             let Some(tab) = tabs.iter_mut().find(|t| t.id == owner) else {
                 return;
             };
             tab.terminal_open = true;
             tab.terminal
-                .get_or_insert_with(|| terminal::add_terminal_view(self.mtm(), panel))
+                .get_or_insert_with(|| terminal::add_terminal_view(self.mtm(), &panel))
                 .clone()
         };
-        // ほかのタブのターミナルは隠す
-        for tab in ivars.tabs.borrow().iter() {
-            if let Some(other) = &tab.terminal {
-                other.setHidden(!is_same_object(&**other, &*view));
-            }
+        self.present_terminal(&view, change);
+    }
+
+    /// 枠に `view` を出して開く（ほかのターミナルは隠す。シェルが終了していれば起動し直す）
+    pub(crate) fn present_terminal(
+        &self,
+        view: &Retained<terminal::TerminalView>,
+        change: PanelChange,
+    ) {
+        let ivars = self.ivars();
+        let Some(window) = ivars.window.get() else {
+            return;
+        };
+        let Some(panel) = self.ensure_terminal_panel() else {
+            return;
+        };
+        for other in self.all_terminal_views() {
+            other.setHidden(!is_same_object(&*other, &**view));
         }
         ivars.terminal_view.replace(Some(view.clone()));
+        self.refresh_terminal_strip();
         // 閉じた状態から開くアニメーションを始める（ターミナルを開いたときの大きさに置いてから）
         self.layout_content();
         ivars.terminal_visible.set(true);
@@ -329,13 +364,27 @@ impl WindowController {
         let started = view.ensure_surface();
         self.apply_terminal(change == PanelChange::User);
         if change == PanelChange::User && started {
-            window.makeFirstResponder(Some(&*view));
+            window.makeFirstResponder(Some(&**view));
         }
+    }
+
+    /// panel_tab でターミナルを開いているか
+    pub(crate) fn panel_tab_terminal_open(&self) -> bool {
+        let Some(owner) = self.panel_tab() else {
+            return false;
+        };
+        self.ivars()
+            .tabs
+            .borrow()
+            .iter()
+            .any(|t| t.id == owner && t.terminal_open)
     }
 
     /// 「表示」>「ターミナル」で閉じる（シェルは動かしたままにし、次に開いたときに続きから使える）。
     pub(crate) fn hide_terminal(&self) {
-        if let Some(owner) = self.panel_tab()
+        // スペースのターミナルを出していたら、タブの開閉の状態は変えない
+        if !self.hide_space_terminal()
+            && let Some(owner) = self.panel_tab()
             && let Some(tab) = self
                 .ivars()
                 .tabs
@@ -349,7 +398,7 @@ impl WindowController {
     }
 
     /// 下部ターミナルの枠を閉じる（タブの開閉の状態は変えない）。`animate` でなければすぐ閉じる
-    fn close_terminal_panel(&self, animate: bool) {
+    pub(crate) fn close_terminal_panel(&self, animate: bool) {
         let ivars = self.ivars();
         ivars.terminal_visible.set(false);
         crate::app::save_all_sessions();
@@ -388,9 +437,13 @@ impl WindowController {
             (tab.chat_open, tab.terminal_open, tab.terminal.clone())
         };
         let ivars = self.ivars();
-        if terminal_open {
+        // スペースのターミナルを選んでいるスペースなら、タブによらず開いたままにする
+        let space_view = self.shown_space_terminal();
+        if space_view.is_some() || terminal_open {
+            let wanted = space_view.or(view);
             let shown = ivars.terminal_view.borrow().clone();
-            let same = matches!((&shown, &view), (Some(a), Some(b)) if is_same_object(&**a, &**b));
+            let same =
+                matches!((&shown, &wanted), (Some(a), Some(b)) if is_same_object(&**a, &**b));
             if !ivars.terminal_visible.get() || !same {
                 self.open_terminal(PanelChange::TabSwitch);
             }
@@ -477,6 +530,9 @@ impl WindowController {
 
     /// `view` のシェルが終了した（そのタブのターミナルを閉じる。次に開くと新しいシェルを起動する）
     pub(crate) fn terminal_closed(&self, view: &terminal::TerminalView) {
+        if self.space_terminal_closed(view) {
+            return;
+        }
         let ivars = self.ivars();
         if let Some(tab) = ivars.tabs.borrow_mut().iter_mut().find(|t| {
             t.terminal

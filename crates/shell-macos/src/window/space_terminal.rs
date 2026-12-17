@@ -1,0 +1,400 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! スペースのターミナル。タブごとのターミナルとは別に、スペースごとに「+」でいくつでも持てる。
+//!
+//! シェルはスペースの作業フォルダ（`~/noctis/<スペース名>`）で起動し、アプリを終了するかスペースを消すまで動かし続ける。
+//! 下部ターミナルの枠の上端の帯で、表示中のタブのターミナル（「このタブ」）とスペースのターミナルを切り替える。
+//! スペースのターミナルを選んでいる間は、同じスペースのタブに切り替えても枠を開いたままにする。
+
+use std::path::PathBuf;
+
+use objc2::rc::Retained;
+use objc2::{DefinedClass, MainThreadOnly, sel};
+use objc2_app_kit::{
+    NSBezelStyle, NSButton, NSButtonType, NSControlSize, NSControlStateValueOff,
+    NSControlStateValueOn, NSMenu, NSStackView, NSUserInterfaceLayoutOrientation, NSView,
+};
+use objc2_foundation::{NSRect, NSString};
+
+use super::WindowController;
+use super::layout::PanelChange;
+use crate::terminal::{self, TerminalView};
+use crate::ui::is_same_object;
+
+/// 切り替えの帯の高さ
+pub(crate) const STRIP_HEIGHT: f64 = 24.0;
+
+/// 帯のボタンの間隔
+const STRIP_SPACING: f64 = 4.0;
+
+/// スペースの作業フォルダを置くフォルダ（ホームの下）
+const WORK_ROOT: &str = "noctis";
+
+/// 一時プロファイルのときに作業フォルダを置くフォルダ（一時フォルダの下。利用者のホームに作らない）
+const TEMPORARY_WORK_ROOT: &str = "noctis-spaces";
+
+/// 帯の「このタブ」のボタンの tag（スペースのターミナルは 0 からの番号）
+const TAB_TERMINAL_TAG: isize = -1;
+
+/// スペース 1 つ分のターミナル
+#[derive(Default)]
+pub(crate) struct SpaceTerminals {
+    /// 作った順
+    views: Vec<Retained<TerminalView>>,
+    /// 帯で選んでいるもの（None なら「このタブ」）
+    selected: Option<usize>,
+    /// 選んでいるものを枠に出しているか（枠を閉じると false。開き直すと選んでいたものを出す）
+    open: bool,
+}
+
+/// スペースの作業フォルダ（作らない）
+pub(crate) fn space_directory(id: &str, name: &str) -> Option<PathBuf> {
+    let root = if crate::profile::is_temporary() {
+        std::env::temp_dir().join(TEMPORARY_WORK_ROOT)
+    } else {
+        PathBuf::from(std::env::var_os("HOME")?).join(WORK_ROOT)
+    };
+    Some(root.join(folder_name(id, name)))
+}
+
+/// スペース名をフォルダ名にする（区切りの文字を置き換え、隠しフォルダにしない。空なら ID）
+fn folder_name(id: &str, name: &str) -> String {
+    let cleaned: String = name
+        .trim()
+        .chars()
+        .map(|c| {
+            if c == '/' || c == ':' || c.is_control() {
+                '-'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let cleaned = cleaned.trim_start_matches('.');
+    if cleaned.is_empty() {
+        id.to_owned()
+    } else {
+        cleaned.to_owned()
+    }
+}
+
+/// スペースの名前を変えた。作業フォルダがあれば、新しい名前に合わせて名前を変える
+/// （新しい名前のフォルダが既にあれば変えない。動いているシェルはそのままフォルダについていく）
+pub(crate) fn rename_space_directory(id: &str, old_name: &str, new_name: &str) {
+    let (Some(old), Some(new)) = (space_directory(id, old_name), space_directory(id, new_name))
+    else {
+        return;
+    };
+    if old == new || !old.is_dir() || new.exists() {
+        return;
+    }
+    if let Err(error) = std::fs::rename(&old, &new) {
+        eprintln!("noctis: スペースの作業フォルダの名前を変えられませんでした: {error}");
+    }
+}
+
+impl WindowController {
+    /// 下部ターミナルのスペース（panel_tab のスペース。プライベートウィンドウなら None）
+    fn terminal_space(&self) -> Option<String> {
+        if self.is_private() {
+            return None;
+        }
+        let owner = self.panel_tab()?;
+        let space = self
+            .ivars()
+            .tabs
+            .borrow()
+            .iter()
+            .find(|t| t.id == owner)
+            .and_then(|t| t.space.clone());
+        Some(space.unwrap_or_else(crate::space::first_id))
+    }
+
+    /// 枠に出すスペースのターミナル（いまのスペースで選んでいて、開いているもの）
+    pub(crate) fn shown_space_terminal(&self) -> Option<Retained<TerminalView>> {
+        let space = self.terminal_space()?;
+        let terminals = self.ivars().space_terminals.borrow();
+        let entry = terminals.get(&space)?;
+        if !entry.open {
+            return None;
+        }
+        entry.views.get(entry.selected?).cloned()
+    }
+
+    /// 「表示」>「ターミナル」で開く。スペースのターミナルを選んでいたら、それを出す
+    pub(crate) fn reopen_space_terminal(&self) {
+        if let Some(space) = self.terminal_space()
+            && let Some(entry) = self.ivars().space_terminals.borrow_mut().get_mut(&space)
+            && entry.selected.is_some()
+        {
+            entry.open = true;
+        }
+    }
+
+    /// 枠を閉じる。スペースのターミナルを出していたら、閉じたことを覚えて true を返す
+    pub(crate) fn hide_space_terminal(&self) -> bool {
+        let Some(space) = self.terminal_space() else {
+            return false;
+        };
+        let mut terminals = self.ivars().space_terminals.borrow_mut();
+        match terminals.get_mut(&space) {
+            Some(entry) if entry.open && entry.selected.is_some() => {
+                entry.open = false;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// タブのものとスペースのもの、ウィンドウのすべてのターミナル
+    pub(crate) fn all_terminal_views(&self) -> Vec<Retained<TerminalView>> {
+        let ivars = self.ivars();
+        let mut views: Vec<_> = ivars
+            .tabs
+            .borrow()
+            .iter()
+            .filter_map(|t| t.terminal.clone())
+            .collect();
+        for entry in ivars.space_terminals.borrow().values() {
+            views.extend(entry.views.iter().cloned());
+        }
+        views
+    }
+
+    /// 帯の「+」・「表示」>「スペースのターミナルを追加」。スペースの作業フォルダで新しいシェルを起動して出す
+    pub(crate) fn new_space_terminal(&self) {
+        let Some(space_id) = self.terminal_space() else {
+            return;
+        };
+        let Some(panel) = self.ensure_terminal_panel() else {
+            return;
+        };
+        let name = crate::space::get(&space_id).map_or_else(String::new, |s| s.name);
+        let view = terminal::add_terminal_view(self.mtm(), &panel);
+        if let Some(dir) = space_directory(&space_id, &name) {
+            match std::fs::create_dir_all(&dir) {
+                Ok(()) => view.set_working_directory(dir),
+                Err(error) => {
+                    eprintln!("noctis: スペースの作業フォルダを作れませんでした: {error}");
+                }
+            }
+        }
+        {
+            let mut terminals = self.ivars().space_terminals.borrow_mut();
+            let entry = terminals.entry(space_id).or_default();
+            entry.views.push(view.clone());
+            entry.selected = Some(entry.views.len() - 1);
+            entry.open = true;
+        }
+        self.present_terminal(&view, PanelChange::User);
+    }
+
+    /// 帯で選んだ。`index` が None なら表示中のタブのターミナル、そうでなければスペースの `index` 番目を出す
+    pub(crate) fn select_terminal(&self, index: Option<usize>) {
+        let Some(space) = self.terminal_space() else {
+            return;
+        };
+        let view = {
+            let mut terminals = self.ivars().space_terminals.borrow_mut();
+            let entry = terminals.entry(space).or_default();
+            let view = index.and_then(|i| entry.views.get(i).cloned());
+            entry.selected = view.is_some().then_some(index).flatten();
+            entry.open = view.is_some();
+            view
+        };
+        match view {
+            Some(view) => self.present_terminal(&view, PanelChange::User),
+            None => self.show_terminal(),
+        }
+    }
+
+    /// 帯の右クリックの「ターミナルを閉じる」。スペースの `index` 番目のシェルを終了する
+    pub(crate) fn close_space_terminal(&self, index: usize) {
+        let view = self.terminal_space().and_then(|space| {
+            self.ivars()
+                .space_terminals
+                .borrow()
+                .get(&space)
+                .and_then(|e| e.views.get(index).cloned())
+        });
+        if let Some(view) = view {
+            view.destroy_surface();
+            self.space_terminal_closed(&view);
+        }
+    }
+
+    /// `view` のシェルが終了した。スペースのターミナルなら帯から外して true を返す
+    /// （出していたなら、同じスペースのほかのターミナルか、表示中のタブのターミナルに切り替える）
+    pub(crate) fn space_terminal_closed(&self, view: &TerminalView) -> bool {
+        let next = {
+            let mut terminals = self.ivars().space_terminals.borrow_mut();
+            let Some((entry, index)) = terminals.values_mut().find_map(|entry| {
+                let index = entry
+                    .views
+                    .iter()
+                    .position(|v| is_same_object(&**v, view))?;
+                Some((entry, index))
+            }) else {
+                return false;
+            };
+            entry.views.remove(index);
+            entry.selected = match entry.selected {
+                Some(selected) if selected > index => Some(selected - 1),
+                Some(selected) if selected == index => {
+                    (!entry.views.is_empty()).then(|| index.min(entry.views.len() - 1))
+                }
+                other => other,
+            };
+            if entry.selected.is_none() {
+                entry.open = false;
+            }
+            entry.selected.and_then(|i| entry.views.get(i).cloned())
+        };
+        view.removeFromSuperview();
+        let shown = self
+            .ivars()
+            .terminal_view
+            .borrow()
+            .as_ref()
+            .is_some_and(|v| is_same_object(&**v, view));
+        if shown {
+            self.ivars().terminal_view.replace(None);
+            match next {
+                Some(next) => self.present_terminal(&next, PanelChange::User),
+                None if self.panel_tab_terminal_open() => self.show_terminal(),
+                None => self.close_terminal_panel(true),
+            }
+        }
+        self.refresh_terminal_strip();
+        true
+    }
+
+    /// スペースを消した。そのスペースのターミナルのシェルを終了する（作業フォルダは消さない）
+    pub(crate) fn discard_space_terminals(&self, space_id: &str) {
+        let Some(entry) = self.ivars().space_terminals.borrow_mut().remove(space_id) else {
+            return;
+        };
+        for view in &entry.views {
+            view.destroy_surface();
+            view.removeFromSuperview();
+            let mut shown = self.ivars().terminal_view.borrow_mut();
+            if shown
+                .as_ref()
+                .is_some_and(|s| is_same_object(&**s, &**view))
+            {
+                *shown = None;
+            }
+        }
+    }
+
+    /// 帯を作る（枠を作るときに 1 回呼ぶ。プライベートウィンドウはスペースがないので作らない）
+    pub(crate) fn make_terminal_strip(&self, panel: &NSView) {
+        if self.is_private() {
+            return;
+        }
+        let strip = NSStackView::new(self.mtm());
+        strip.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
+        strip.setSpacing(STRIP_SPACING);
+        panel.addSubview(&strip);
+        let _ = self.ivars().terminal_strip.set(strip);
+        self.refresh_terminal_strip();
+    }
+
+    /// 帯を置く（`frame` は枠の中の位置）
+    pub(crate) fn layout_terminal_strip(&self, frame: NSRect) -> bool {
+        match self.ivars().terminal_strip.get() {
+            Some(strip) => {
+                strip.setFrame(frame);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// 帯のボタンを、いまのスペースのターミナルと選んでいるものに合わせて作り直す
+    pub(crate) fn refresh_terminal_strip(&self) {
+        let Some(strip) = self.ivars().terminal_strip.get() else {
+            return;
+        };
+        for view in strip.arrangedSubviews() {
+            strip.removeArrangedSubview(&view);
+            view.removeFromSuperview();
+        }
+        let Some(space_id) = self.terminal_space() else {
+            return;
+        };
+        let space_name = crate::space::get(&space_id).map_or_else(String::new, |s| s.name);
+        let (count, selected) = self
+            .ivars()
+            .space_terminals
+            .borrow()
+            .get(&space_id)
+            .map_or((0, None), |e| {
+                (e.views.len(), e.selected.filter(|_| e.open))
+            });
+        let tab_button = self.strip_button("このタブ", TAB_TERMINAL_TAG, selected.is_none());
+        tab_button.setToolTip(Some(&NSString::from_str("表示中のタブのターミナル")));
+        strip.addArrangedSubview(&tab_button);
+        let folder = space_directory(&space_id, &space_name);
+        for index in 0..count {
+            let title = if count > 1 {
+                format!("{space_name} {}", index + 1)
+            } else {
+                space_name.clone()
+            };
+            let tag = isize::try_from(index).unwrap_or(isize::MAX);
+            let button = self.strip_button(&title, tag, selected == Some(index));
+            if let Some(folder) = &folder {
+                button.setToolTip(Some(&NSString::from_str(&folder.display().to_string())));
+            }
+            // 右クリックで閉じる（シェルで exit しても閉じる）
+            let menu = NSMenu::new(self.mtm());
+            let item = crate::cocoa::menu_item(
+                self.mtm(),
+                "ターミナルを閉じる",
+                Some(sel!(closeSpaceTerminal:)),
+                "",
+            );
+            item.setTag(tag);
+            crate::cocoa::TargetAction::set_target_action(&*item, self, sel!(closeSpaceTerminal:));
+            menu.addItem(&item);
+            // SAFETY: メニューはボタンが持ち続ける（項目の target はコントローラで、弱参照）
+            unsafe { button.setMenu(Some(&menu)) };
+            strip.addArrangedSubview(&button);
+        }
+        let add = crate::ui::symbol_button(
+            self.mtm(),
+            "plus",
+            "スペースのターミナルを追加",
+            self,
+            sel!(newSpaceTerminal:),
+        );
+        add.setBezelStyle(NSBezelStyle::AccessoryBarAction);
+        add.setBordered(true);
+        add.setControlSize(NSControlSize::Small);
+        add.setToolTip(Some(&NSString::from_str("スペースのターミナルを追加")));
+        strip.addArrangedSubview(&add);
+    }
+
+    /// 帯の切り替えのボタン（押すと `selectTerminal:`、tag で何を出すかを見分ける）
+    fn strip_button(&self, title: &str, tag: isize, on: bool) -> Retained<NSButton> {
+        let button = crate::cocoa::button(self.mtm(), title, self, sel!(selectTerminal:));
+        button.setBezelStyle(NSBezelStyle::AccessoryBar);
+        button.setButtonType(NSButtonType::PushOnPushOff);
+        button.setControlSize(NSControlSize::Small);
+        button.setTag(tag);
+        button.setState(if on {
+            NSControlStateValueOn
+        } else {
+            NSControlStateValueOff
+        });
+        button
+    }
+
+    /// 帯のボタンの tag から、出すもの（None なら表示中のタブのターミナル）
+    pub(crate) fn strip_selection(tag: isize) -> Option<usize> {
+        usize::try_from(tag).ok()
+    }
+}

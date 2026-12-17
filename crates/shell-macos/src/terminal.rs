@@ -415,6 +415,8 @@ pub struct TerminalIvars {
     accumulator: RefCell<Option<Vec<String>>>,
     /// 中のプログラムが動いていると報告した期限（報告が途絶えたら、この時刻で動いていないとみなす）
     working_until: Cell<Option<Instant>>,
+    /// シェルを起動するフォルダ（None ならホーム）
+    working_directory: RefCell<Option<std::path::PathBuf>>,
 }
 
 /// 進み具合の報告が、この秒数途絶えたら動いていないとみなす（Ghostty と同じ）
@@ -735,9 +737,12 @@ impl TerminalView {
         let Some(app) = runtime_app() else {
             return false;
         };
-        let home = std::env::var("HOME")
-            .ok()
-            .and_then(|h| CString::new(h).ok());
+        let home = match self.ivars().working_directory.borrow().as_ref() {
+            Some(dir) => CString::new(dir.as_os_str().as_encoded_bytes()).ok(),
+            None => std::env::var("HOME")
+                .ok()
+                .and_then(|h| CString::new(h).ok()),
+        };
         let scale = self.window().map_or(2.0, |w| w.backingScaleFactor());
         // SAFETY: config は ghostty_surface_config_new の既定値に必要な欄を入れたもの。nsview と userdata はこのビューで、surface を解放するまでビューは生きている。working_directory の CString（home）はこの呼び出しの間生きている
         let surface = unsafe {
@@ -770,6 +775,11 @@ impl TerminalView {
             });
         self.set_focus(focused);
         true
+    }
+
+    /// シェルを起動するフォルダを決める（次に ensure_surface でシェルを起動するときに使う）
+    pub fn set_working_directory(&self, dir: std::path::PathBuf) {
+        self.ivars().working_directory.replace(Some(dir));
     }
 
     /// 中のプログラム（Claude Code など）が動いていると報告しているか
