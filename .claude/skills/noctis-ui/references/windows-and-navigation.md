@@ -89,9 +89,10 @@
 - スリープ（`window/tab_sleep.rs`）: 読み込んでいないタブ（`pending`）の題名は `SLEEPING_TITLE_ALPHA` で薄くする。
 - タブの行の右クリック（`tab_context_menu`、`window/split.rs`）: Split View、ピン留め、フォルダ、スリープ、閉じる。
 - Split View（`window/split.rs`）: 始めると表示中のタブの右に新しいタブを開いて組にする（新しいタブのページは右の側だけに重ねる）。
-  サイドバーでは右のタブを左のタブのすぐ下に並べ（`spaces.rs` の `split_ordered`）、その前にフォルダと同じ形の見出し
-  「Split View」（`split_sidebar.rs` の `SplitHeaderView`、アイコン `rectangle.split.2x1`）を置いて 2 行を `FOLDER_INDENT` だけ字下げする。
-  見出しを押すとたたむ（セッションの `splitCollapsed` に保存）。たたんだフォルダや Split View の中のタブに切り替えると開く（`reveal_tab_group`。前回の復元で最初に表示するときは開かない）。右クリックで「Split View をやめる」。ツールバーのアドレスバーは入れ物（`split_address.rs` の `AddressHolder`）の中で
+  サイドバーでは右のタブを左のタブのすぐ下に並べ（`spaces.rs` の `split_ordered`。左が上、右が下）、2 行の後ろに
+  背景と枠を 1 枚敷いてひとつのグループに見せる（`split_sidebar.rs` の `refresh_split_group`。一覧の並びには入れない
+  `NSBox` を行より奥に置き、制約で 2 行に合わせる）。見出しや字下げはなく、たたまない。たたんだフォルダの中の組のタブに
+  切り替えるとフォルダを開く（`reveal_tab_group`）。Split View をやめるのは行の右クリック。ツールバーのアドレスバーは入れ物（`split_address.rs` の `AddressHolder`）の中で
   左右に分け（左右のページを 50:50 とみなし、それぞれのページの真上に置く。ツールバーの左右のボタンに重なるときは中央を保って縮める）、
   操作の対象の側に本物のアドレスバー、もう一方に URL だけのカプセル（`PeerAddress`。押すとそちらに切り替え）を置く。
   ツールバーの項目の枠の外はクリックが届かないので、Split View の間は 2 つのカプセルをタイトルバーのビュー（閉じるボタンの親）に移し、

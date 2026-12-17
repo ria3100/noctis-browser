@@ -296,8 +296,8 @@ impl WindowController {
         let mut order: Vec<Retained<NSView>> = Vec::new();
         // フォルダの見出しのうち、残すもの（スペースの ID とフォルダの ID）
         let mut keep_folders = Vec::new();
-        // Split View の見出しを並べたか
-        let mut split_header_shown = false;
+        // Split View の組の行を並べたか
+        let mut split_shown = false;
         let text_alpha = if ivars.sidebar_compact.get() {
             0.0
         } else {
@@ -329,13 +329,7 @@ impl WindowController {
                 let loose =
                     |tab: &Tab| !tab.pinned && !folders.iter().any(|f| in_folder(tab, &f.id));
                 for (tab, row) in in_space.iter().filter(|(tab, _)| tab.pinned) {
-                    self.push_tab_row(
-                        tab_list,
-                        &mut order,
-                        (tab, row),
-                        hidden,
-                        &mut split_header_shown,
-                    );
+                    self.push_tab_row(&mut order, (tab, row), hidden, &mut split_shown);
                 }
                 for folder in &folders {
                     let header = self.folder_header(tab_list, &space.id, folder, text_alpha);
@@ -346,30 +340,21 @@ impl WindowController {
                         .filter(|(tab, _)| in_folder(tab, &folder.id))
                     {
                         self.push_tab_row(
-                            tab_list,
                             &mut order,
                             (tab, row),
                             hidden || folder.collapsed,
-                            &mut split_header_shown,
+                            &mut split_shown,
                         );
                     }
                     keep_folders.push((space.id.clone(), folder.id.clone()));
                 }
                 for (tab, row) in in_space.iter().filter(|(tab, _)| loose(tab)) {
-                    self.push_tab_row(
-                        tab_list,
-                        &mut order,
-                        (tab, row),
-                        hidden,
-                        &mut split_header_shown,
-                    );
+                    self.push_tab_row(&mut order, (tab, row), hidden, &mut split_shown);
                 }
             }
         }
         self.prune_folder_headers(&keep_folders);
-        if !split_header_shown {
-            self.hide_split_header();
-        }
+        self.refresh_split_group(split_shown);
         if !self.is_private() {
             order.push(self.add_space_row().view.clone());
         }

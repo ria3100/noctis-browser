@@ -732,7 +732,7 @@ impl WindowController {
 }
 
 /// タブの行のファビコンの左の余白。フォルダに入れたタブは字下げする。Split View の 2 つのタブは、
-/// 左のタブの置き場所（フォルダ）に合わせたうえで、Split View の見出しより字下げする（細い表示では字下げしない）
+/// 左のタブの置き場所（フォルダ）に合わせて字下げする（細い表示では字下げしない）
 fn row_indent(
     tabs: &[super::Tab],
     tab: &super::Tab,
@@ -743,7 +743,6 @@ fn row_indent(
         return TAB_ICON_LEADING;
     }
     let split_right = split.is_some_and(|(_, right)| right == tab.id);
-    let in_split = split.is_some_and(|(left, right)| left == tab.id || right == tab.id);
     let lead = split
         .filter(|_| split_right)
         .and_then(|(left, _)| tabs.iter().find(|t| t.id == left))
@@ -753,10 +752,5 @@ fn row_indent(
     } else {
         0.0
     };
-    let split_indent = if in_split {
-        super::tab_groups::FOLDER_INDENT
-    } else {
-        0.0
-    };
-    TAB_ICON_LEADING + folder + split_indent
+    TAB_ICON_LEADING + folder
 }

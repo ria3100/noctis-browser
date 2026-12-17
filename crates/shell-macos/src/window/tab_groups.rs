@@ -291,7 +291,7 @@ impl WindowController {
             .and_then(|t| t.space.clone())
     }
 
-    /// タブの入ったフォルダと Split View の見出しを、たたんでいれば開く。
+    /// タブの入ったフォルダを、たたんでいれば開く。
     /// Split View の右のタブは左のタブと並ぶので、左のタブのフォルダを開く
     pub(crate) fn reveal_tab_group(&self, id: TabId) {
         let split = self
@@ -299,9 +299,6 @@ impl WindowController {
             .split
             .get()
             .filter(|(left, right)| id == *left || id == *right);
-        if split.is_some() {
-            self.ivars().split_collapsed.set(false);
-        }
         let lead = split.map_or(id, |(left, _)| left);
         let folder = self
             .ivars()

@@ -297,9 +297,10 @@ pub(crate) struct Ivars {
     split: Cell<Option<(TabId, TabId)>>,
     /// 並べているとき、表示中のほうを示す縁取り
     split_rim: OnceCell<Retained<NSBox>>,
-    /// サイドバーの Split View の見出しと、それをたたんでいるか
-    split_header: OnceCell<split_sidebar::SplitHeader>,
-    split_collapsed: Cell<bool>,
+    /// サイドバーで Split View の 2 つのタブの行の後ろに敷く、背景と枠
+    split_group: OnceCell<Retained<NSBox>>,
+    /// split_group を 2 つの行に合わせる制約（組が変わったら作り直す）
+    split_group_constraints: RefCell<Vec<Retained<NSLayoutConstraint>>>,
     /// 新しいタブのページを出しているタブ（Split View では、表示中でない側のこともある）
     new_tab_page_tab: Cell<Option<TabId>>,
     /// 並べたタブの境目（ドラッグで幅を変える）
@@ -2296,7 +2297,6 @@ impl WindowController {
             terminal_height: Some(ivars.terminal_height.get()),
             split,
             split_ratio: split.map(|_| self.split_ratio()),
-            split_collapsed: split.is_some() && ivars.split_collapsed.get(),
         })
     }
 

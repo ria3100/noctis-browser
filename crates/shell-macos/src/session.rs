@@ -55,8 +55,6 @@ pub struct SavedWindow {
     pub split: Option<(usize, usize)>,
     /// 並べて表示していたときの、左の幅の割合
     pub split_ratio: Option<f64>,
-    /// サイドバーの Split View の見出しをたたんでいたか
-    pub split_collapsed: bool,
 }
 
 /// 保存先（保存しないときは None）
@@ -138,8 +136,6 @@ pub fn save(windows: &[SavedWindow]) {
             if let Some(ratio) = window.split_ratio {
                 entries.push(("splitRatio", object(NSNumber::new_f64(ratio))));
             }
-            let split_collapsed = NSNumber::numberWithBool(window.split_collapsed);
-            entries.push(("splitCollapsed", object(split_collapsed)));
             entries.push((
                 "terminal",
                 object(NSNumber::numberWithBool(window.terminal)),
@@ -244,7 +240,6 @@ pub fn load() -> Vec<SavedWindow> {
             };
             let chat = flag("chat");
             let terminal = flag("terminal");
-            let split_collapsed = flag("splitCollapsed");
             let number = |key| {
                 get(&window, key)
                     .and_then(|v| v.downcast::<NSNumber>().ok())
@@ -270,7 +265,6 @@ pub fn load() -> Vec<SavedWindow> {
                 terminal_height,
                 split,
                 split_ratio,
-                split_collapsed,
             })
         })
         .collect()

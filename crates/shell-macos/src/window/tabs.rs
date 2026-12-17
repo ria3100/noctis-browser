@@ -139,7 +139,6 @@ impl WindowController {
                 && let (Some(left), Some(right)) = (ids.get(left), ids.get(right))
             {
                 self.ivars().split.set(Some((*left, *right)));
-                self.ivars().split_collapsed.set(saved.split_collapsed);
             }
             if let Some(id) = ids.get(active) {
                 self.activate_tab(*id);
