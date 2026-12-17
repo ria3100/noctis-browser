@@ -11,6 +11,7 @@
 //!
 //! 中継はトークンだけを送る。どのスペースを触るかは、トークンからこちらが決める。
 
+mod devtools;
 mod exec;
 mod inspect;
 mod process;
@@ -748,6 +749,7 @@ fn finish_call(id: SessionId, tool: &str, failed: bool) {
 /// 中継との接続が切れた。外部のエージェントなら、答えを待っている確認を許可しなかったことにする
 fn disconnected(id: SessionId) {
     if with_session(id, |s| s.kind == AgentKind::External).unwrap_or(false) {
+        devtools::release(id);
         finish_turn(id);
         save(id);
     }
@@ -859,6 +861,7 @@ pub(crate) fn delete_session(id: SessionId) {
 /// `forget` なら会話の記録も消す
 fn close_session(id: SessionId, forget: bool) {
     finish_turn(id);
+    devtools::release(id);
     let removed = SESSIONS.with(|sessions| {
         let mut sessions = sessions.borrow_mut();
         let index = sessions.iter().position(|s| s.id == id)?;

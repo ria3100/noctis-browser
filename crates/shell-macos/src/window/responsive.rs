@@ -495,6 +495,88 @@ fn scale_popup(mtm: objc2::MainThreadMarker) -> Retained<NSPopUpButton> {
 /// 「カスタム」の項目の tag
 const CUSTOM_TAG: isize = -1;
 
+/// エージェントの emulate で選ぶ画面の大きさ（端末の名前か、幅・高さ）
+pub(crate) struct ViewportRequest {
+    pub(crate) device: Option<String>,
+    pub(crate) width: Option<f64>,
+    pub(crate) height: Option<f64>,
+    pub(crate) scale: Option<f64>,
+    pub(crate) mobile: Option<bool>,
+}
+
+/// エージェントに見せる、登録している端末の名前
+pub(crate) fn device_names() -> Vec<&'static str> {
+    DEVICES.iter().map(|d| d.name).collect()
+}
+
+impl ViewportRequest {
+    /// レスポンシブデザインモードの状態にする（端末の名前が分からなければエラー）
+    fn emulation(&self) -> Result<Emulation, String> {
+        let mut emulation = match &self.device {
+            Some(name) => {
+                let index = DEVICES
+                    .iter()
+                    .position(|d| d.name.eq_ignore_ascii_case(name.trim()))
+                    .ok_or_else(|| {
+                        format!(
+                            "unknown device {name}; known: {}",
+                            device_names().join(", ")
+                        )
+                    })?;
+                Emulation::for_device(index)
+            }
+            None => Emulation {
+                device: None,
+                width: 390.0,
+                height: 844.0,
+                scale: 2.0,
+                mobile: false,
+            },
+        };
+        if let Some(width) = self.width {
+            emulation.width = width.clamp(MIN_SIZE, MAX_SIZE);
+            emulation.device = None;
+        }
+        if let Some(height) = self.height {
+            emulation.height = height.clamp(MIN_SIZE, MAX_SIZE);
+            emulation.device = None;
+        }
+        if let Some(scale) = self.scale {
+            emulation.scale = scale.clamp(1.0, 3.0);
+        }
+        if let Some(mobile) = self.mobile {
+            emulation.mobile = mobile;
+        }
+        Ok(emulation)
+    }
+}
+
+impl WindowController {
+    /// タブをレスポンシブデザインモードにする・やめる（エージェントの emulate。None でやめる）。
+    /// 表示中のタブなら、利用者にもバーと端末の大きさが見える
+    pub(crate) fn emulate_viewport(
+        &self,
+        id: super::TabId,
+        request: Option<&ViewportRequest>,
+    ) -> Result<(), String> {
+        let emulation = request.map(ViewportRequest::emulation).transpose()?;
+        let changed = {
+            let mut tabs = self.ivars().tabs.borrow_mut();
+            let Some(tab) = tabs.iter_mut().find(|t| t.id == id) else {
+                return Err("the tab has been closed".into());
+            };
+            let mobile_before = tab.responsive.is_some_and(|e| e.mobile);
+            tab.responsive = emulation;
+            let mobile_after = emulation.is_some_and(|e| e.mobile);
+            (tab.web_view.clone(), mobile_before != mobile_after)
+        };
+        apply(&changed.0, emulation, changed.1);
+        self.refresh_responsive_bar();
+        self.layout_content();
+        Ok(())
+    }
+}
+
 /// Web ビューに、レスポンシブデザインモードの User Agent と画面の倍率を設定する（None なら元に戻す）。
 /// User Agent を変えたら読み込み直す
 fn apply(web_view: &WKWebView, emulation: Option<Emulation>, user_agent_changed: bool) {

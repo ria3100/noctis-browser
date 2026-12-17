@@ -314,6 +314,9 @@ fn page_tool(call: Call, controller: &WindowController, tab: AgentTab) {
     if tab.pending {
         controller.load_pending_tab(tab.id);
     }
+    if call.tool == "har_export" {
+        return super::devtools::har_export(call, &tab);
+    }
     let web_view = tab.web_view;
     match call.tool.as_str() {
         "wait_for" => wait_for(call, web_view),
@@ -438,6 +441,11 @@ fn action_on_tab(call: Call, _controller: &WindowController, tab: AgentTab) {
                 Some(reason) => approve_action(call, key, site.as_deref(), Some(reason)),
             };
         }
+        // Cookie・保存データ・スクリプトに触れる命令は毎回尋ねる。ほかはサイトごとの確認
+        "devtools_command" => {
+            let reason = super::devtools::command_reason(&call);
+            return approve_action(call, key, site.as_deref(), reason);
+        }
         // 渡すファイルを先に確かめ、名前を見せて毎回尋ねる
         "upload_file" => {
             return match super::requests::upload_reason(&call) {
@@ -545,6 +553,12 @@ fn run_action(call: Call, key: u64) {
     let Some((controller, tab)) = find_tab(key) else {
         return call.finish(Err("the tab has been closed".into()));
     };
+    if matches!(
+        call.tool.as_str(),
+        "devtools_command" | "network_mock" | "emulate"
+    ) {
+        return super::devtools::run_action(call, &controller, &tab);
+    }
     let web_view = tab.web_view.clone();
     let string =
         |name: &str| Value::String(call.arguments[name].as_str().unwrap_or_default().to_owned());

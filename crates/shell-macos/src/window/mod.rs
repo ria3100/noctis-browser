@@ -27,7 +27,7 @@ mod reader;
 mod recipe_settings;
 mod recipes;
 mod registry;
-mod responsive;
+pub(crate) mod responsive;
 mod settings;
 mod settings_window;
 mod sidebar;

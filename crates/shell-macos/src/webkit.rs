@@ -253,6 +253,79 @@ pub(crate) fn show_inspector(web_view: &WKWebView) {
     }
 }
 
+/// タブの Web インスペクタ（非公開の WKInspector。`_inspector`）。使えなければ None
+fn inspector_of(web_view: &WKWebView) -> Option<Retained<AnyObject>> {
+    // SAFETY: respondsToSelector で確かめてから呼ぶ。_inspector は WKInspector（なければ nil）を返す
+    unsafe {
+        let responds: bool = msg_send![web_view, respondsToSelector: sel!(_inspector)];
+        if !responds {
+            return None;
+        }
+        let inspector: *mut AnyObject = msg_send![web_view, _inspector];
+        Retained::retain(inspector)
+    }
+}
+
+/// Web インスペクタの画面（WKWebView）を、窓を出さずにつないで返す（非公開の `inspectorWebView`）。
+/// エージェントの開発者向けツールが、インスペクタのプロトコルを送るのに使う。使えなければ None
+pub(crate) fn connect_inspector_frontend(web_view: &WKWebView) -> Option<Retained<WKWebView>> {
+    let inspector = inspector_of(web_view)?;
+    // SAFETY: respondsToSelector で確かめてから呼ぶ。connect は窓を出さずにインスペクタをつなぎ（引数も戻り値もない）、
+    // inspectorWebView はインスペクタの画面の WKWebView を返す
+    let frontend = unsafe {
+        let responds: bool = msg_send![&*inspector, respondsToSelector: sel!(connect)];
+        if !responds {
+            return None;
+        }
+        let _: () = msg_send![&*inspector, connect];
+        let responds: bool = msg_send![&*inspector, respondsToSelector: sel!(inspectorWebView)];
+        if !responds {
+            return None;
+        }
+        let frontend: *mut AnyObject = msg_send![&*inspector, inspectorWebView];
+        Retained::retain(frontend)?
+    };
+    let frontend = frontend.downcast::<WKWebView>().ok()?;
+    // 窓のないインスペクタの画面は隠れたページとして扱われ、プロトコルの処理を動かすタイマーが絞られる。
+    // 絞らない設定にする（非公開の設定項目。なければ何もしない）
+    // SAFETY: インスペクタの画面の設定と、その WKPreferences を取り出すだけ
+    let preferences = unsafe { frontend.configuration().preferences() };
+    // SAFETY: respondsToSelector で確かめてから、BOOL を 1 つ受け取り何も返さない設定項目を呼ぶ
+    unsafe {
+        if msg_send![&*preferences, respondsToSelector: sel!(_setHiddenPageDOMTimerThrottlingEnabled:)]
+        {
+            let _: () = msg_send![&*preferences, _setHiddenPageDOMTimerThrottlingEnabled: false];
+        }
+        if msg_send![&*preferences, respondsToSelector: sel!(_setHiddenPageDOMTimerThrottlingAutoIncreases:)]
+        {
+            let _: () =
+                msg_send![&*preferences, _setHiddenPageDOMTimerThrottlingAutoIncreases: false];
+        }
+        if msg_send![&*preferences, respondsToSelector: sel!(_setPageVisibilityBasedProcessSuppressionEnabled:)]
+        {
+            let _: () =
+                msg_send![&*preferences, _setPageVisibilityBasedProcessSuppressionEnabled: false];
+        }
+    }
+    Some(frontend)
+}
+
+/// Web インスペクタの窓を出していなければ、つないだインスペクタを閉じる（エージェントが使い終えたとき）
+pub(crate) fn close_hidden_inspector(web_view: &WKWebView) {
+    let Some(inspector) = inspector_of(web_view) else {
+        return;
+    };
+    // SAFETY: respondsToSelector で確かめてから呼ぶ。isVisible は BOOL を返し、close は引数も戻り値もない
+    unsafe {
+        let responds: bool = msg_send![&*inspector, respondsToSelector: sel!(isVisible)];
+        let visible: bool = responds && msg_send![&*inspector, isVisible];
+        let closable: bool = msg_send![&*inspector, respondsToSelector: sel!(close)];
+        if !visible && closable {
+            let _: () = msg_send![&*inspector, close];
+        }
+    }
+}
+
 /// ページを縮小・拡大して表示する（非公開のメソッド `_setViewScale:`。レスポンシブデザインモードで、
 /// 画面より大きい端末の大きさを縮めて見せるのに使う）。レイアウトの幅は、Web ビューの幅をこの倍率で割ったものになる
 pub(crate) fn set_view_scale(web_view: &WKWebView, scale: f64) {
