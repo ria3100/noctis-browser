@@ -10,7 +10,7 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};
 use objc2_app_kit::{
-    NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
+    NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
     NSAutoresizingMaskOptions, NSBackingStoreType, NSBox, NSBoxType, NSButton, NSColor,
     NSGlassEffectView, NSGlassEffectViewStyle, NSImage, NSResponder, NSTitlePosition, NSView,
     NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
@@ -18,6 +18,7 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSArray, NSObject, NSPoint, NSRect, NSSize, NSString};
 use std::cell::Cell;
+use std::ptr::NonNull;
 
 define_class!(
     /// 上端を原点にするビュー（スクロールビューの中身を上から詰めるため）。
@@ -282,6 +283,27 @@ impl FloatingGlass {
             is_dark.then(|| NSColor::blackColor().colorWithAlphaComponent(DARK_GLASS_TINT_ALPHA));
         self.glass.setTintColor(tint.as_deref());
     }
+}
+
+/// 文字の色を、ライトのテーマでは `light_alpha`、ダークのテーマでは `dark_alpha` の濃さにした色。
+/// 描くときの外観で選ぶので、テーマを切り替えても塗り直さずに追従する
+pub(crate) fn label_fill_color(light_alpha: f64, dark_alpha: f64) -> Retained<NSColor> {
+    let light = NSColor::labelColor().colorWithAlphaComponent(light_alpha);
+    let dark = NSColor::labelColor().colorWithAlphaComponent(dark_alpha);
+    let provider = RcBlock::new(move |appearance: NonNull<NSAppearance>| {
+        // SAFETY: AppKit が、色を決めるあいだ有効な外観を渡す
+        let appearance = unsafe { appearance.as_ref() };
+        // SAFETY: AppKit が定義する定数を読むだけ
+        let (aqua, dark_name) = unsafe { (NSAppearanceNameAqua, NSAppearanceNameDarkAqua) };
+        let names = NSArray::from_slice(&[aqua, dark_name]);
+        let is_dark = appearance
+            .bestMatchFromAppearancesWithNames(&names)
+            .is_some_and(|name| name.isEqualToString(dark_name));
+        let color = if is_dark { &dark } else { &light };
+        NonNull::from(&**color)
+    });
+    // SAFETY: 返す色は block が持っているので、block（色が持つ）が生きている間は有効
+    unsafe { NSColor::colorWithName_dynamicProvider(None, &provider) }
 }
 
 /// アニメーションの時間。「視差効果を減らす」が入っていたら 0（アニメーションせずにすぐ切り替える）

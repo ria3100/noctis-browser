@@ -16,8 +16,9 @@ use objc2_app_kit::{
 use super::sidebar::TabRow;
 use super::{Tab, WindowController};
 
-/// グループの背景の濃さ（文字の色に掛ける）
+/// グループの背景の濃さ（文字の色に掛ける。ライトのテーマ / ダークのテーマ）
 const SPLIT_GROUP_FILL_ALPHA: f64 = 0.05;
+const SPLIT_GROUP_DARK_FILL_ALPHA: f64 = 0.1;
 
 /// グループの枠の太さ
 const SPLIT_GROUP_BORDER_WIDTH: f64 = 1.0;
@@ -89,7 +90,10 @@ impl WindowController {
             .borrow_mut()
             .extend(constraints);
         // テーマを切り替えたときも新しい外観の色になるよう、合わせるたびに塗り直す
-        group.setFillColor(&NSColor::labelColor().colorWithAlphaComponent(SPLIT_GROUP_FILL_ALPHA));
+        group.setFillColor(&crate::ui::label_fill_color(
+            SPLIT_GROUP_FILL_ALPHA,
+            SPLIT_GROUP_DARK_FILL_ALPHA,
+        ));
         group.setBorderColor(&NSColor::separatorColor());
         group.setHidden(false);
     }

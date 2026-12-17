@@ -30,6 +30,9 @@ use objc2_foundation::{
 use crate::ui::{self, FlippedView, secondary_symbol_button, symbol_image};
 use crate::webkit::{is_muted, is_playing_audio, tab_label};
 use crate::window::address_bar::ADDRESS_BAR_FILL_ALPHA;
+
+/// 表示中のタブの行の塗りの濃さ（ダークのテーマ。ライトはアドレスバーと同じ ADDRESS_BAR_FILL_ALPHA）
+const ACTIVE_ROW_DARK_FILL_ALPHA: f64 = 0.18;
 use crate::window::{WindowController, controller_for_view};
 
 /// 垂直タブのサイドバーの幅の既定値
@@ -608,7 +611,7 @@ impl WindowController {
             unsafe { row.background.setMenu(Some(&self.tab_context_menu(tab.id))) };
             // 表示中のタブを塗る
             let fill = if is_active {
-                NSColor::labelColor().colorWithAlphaComponent(ADDRESS_BAR_FILL_ALPHA)
+                crate::ui::label_fill_color(ADDRESS_BAR_FILL_ALPHA, ACTIVE_ROW_DARK_FILL_ALPHA)
             } else {
                 NSColor::clearColor()
             };

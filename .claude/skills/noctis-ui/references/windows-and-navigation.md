@@ -71,7 +71,7 @@
   `SIDEBAR_COMPACT_THRESHOLD`（110pt）より細くすると、コンパクト（`SIDEBAR_COMPACT_WIDTH` 52pt、アイコンだけ）になる。
   幅は NSUserDefaults の `SidebarWidth` に保存する（設定ウィンドウには置かない）。
   表示・非表示・コンパクトの切り替えは `SIDEBAR_ANIMATION_DURATION`（0.25 秒）でアニメーションする。
-- 行は `TAB_ROW_HEIGHT`（32pt）。選択中の行は `labelColor` を `ADDRESS_BAR_FILL_ALPHA` で薄く塗る。
+- 行は `TAB_ROW_HEIGHT`（32pt）。選択中の行は `labelColor` を、ライトでは `ADDRESS_BAR_FILL_ALPHA`、ダークでは `ACTIVE_ROW_DARK_FILL_ALPHA`（少し白く）で塗る（`ui::label_fill_color` でテーマに追従。Split View のグループの背景も同じ作り）。
   閉じるボタンは、選択中の行とカーソルが乗った行（`NSTrackingArea` の `InVisibleRect`、`hovered_tab`）に出す（`refresh_row_close`）。
   コンパクトでは、カーソルが乗った行のファビコンの左上の角に、丸い台（`COMPACT_CLOSE_SIZE` 14pt、`windowBackgroundColor`）の上の × を出す。
 - タブはスペースごとにまとめる（`window/spaces.rs`）。全スペースの見出し
