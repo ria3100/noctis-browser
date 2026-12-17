@@ -49,6 +49,15 @@ fn clamped_terminal_height(height: f64, available: f64) -> f64 {
         .max(TERMINAL_MIN_HEIGHT)
 }
 
+/// 下部ターミナルとエージェントのカラムを開く理由
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum PanelChange {
+    /// メニュー・ボタン・ショートカットで開く（入力の対象にし、アニメーションで開く）
+    User,
+    /// タブを切り替えた（入力の対象はページのまま、アニメーションせずにすぐ開く）
+    TabSwitch,
+}
+
 impl WindowController {
     /// サイドバーとページの領域を、ツールバーの高さとサイドバーの表示状態に合わせて配置する。
     pub(crate) fn layout_content(&self) {
@@ -251,13 +260,13 @@ impl WindowController {
 
     /// 「表示」>「ターミナル」。表示中のタブ（panel_tab）のターミナルを開き、入力の対象にする
     pub(crate) fn show_terminal(&self) {
-        self.open_terminal(true, true);
+        self.open_terminal(PanelChange::User);
     }
 
     /// panel_tab のターミナルを開く（初めてなら作り、シェルが終了していれば起動し直す）。
-    /// `focus` なら入力の対象にする（タブを切り替えて開き直すときは、ページのままにする）。
-    /// `animate` でなければ、アニメーションせずにすぐ開く（タブを切り替えたとき）
-    fn open_terminal(&self, focus: bool, animate: bool) {
+    /// メニューなどで開くときは入力の対象にしてアニメーションで開き、タブを切り替えて開き直すときは
+    /// ページを入力の対象にしたまま、すぐ開く
+    fn open_terminal(&self, change: PanelChange) {
         let ivars = self.ivars();
         let Some(owner) = self.panel_tab() else {
             return;
@@ -318,8 +327,8 @@ impl WindowController {
         // シェルの起動（libghostty の描画の準備）はアニメーションの前に済ませる。
         // アニメーション中に作ると、初回に描画されないため
         let started = view.ensure_surface();
-        self.apply_terminal(animate);
-        if focus && started {
+        self.apply_terminal(change == PanelChange::User);
+        if change == PanelChange::User && started {
             window.makeFirstResponder(Some(&*view));
         }
     }
@@ -383,13 +392,13 @@ impl WindowController {
             let shown = ivars.terminal_view.borrow().clone();
             let same = matches!((&shown, &view), (Some(a), Some(b)) if is_same_object(&**a, &**b));
             if !ivars.terminal_visible.get() || !same {
-                self.open_terminal(false, false);
+                self.open_terminal(PanelChange::TabSwitch);
             }
         } else if ivars.terminal_visible.get() {
             self.close_terminal_panel(false);
         }
         if chat_open {
-            self.open_chat(false, false);
+            self.open_chat(PanelChange::TabSwitch);
         } else if self.chat_visible() {
             self.close_chat_column(false);
         }

@@ -20,6 +20,7 @@ use crate::chat::{
     CHAT_DEFAULT_WIDTH, CHAT_MAX_WIDTH, CHAT_MIN_WIDTH, ChatPanel, DEFAULTS_CHAT_WIDTH,
 };
 use crate::ui::{animation_duration, is_same_object};
+use crate::window::layout::PanelChange;
 use crate::window::{TabId, WindowController, controller_for_view};
 
 /// 開閉のアニメーションの長さ（秒。サイドバーと同じ）
@@ -124,12 +125,12 @@ impl WindowController {
 
     /// 「表示」>「エージェント」。表示中のタブ（panel_tab）のカラムを開き、入力欄を入力の対象にする
     pub(crate) fn show_chat(&self) {
-        self.open_chat(true, true);
+        self.open_chat(PanelChange::User);
     }
 
-    /// panel_tab のカラムを開き、そのタブの会話を出す（初めてなら作る）。`focus` なら入力欄を入力の対象にする。
-    /// `animate` でなければ、アニメーションせずにすぐ開く（タブを切り替えたとき）
-    pub(crate) fn open_chat(&self, focus: bool, animate: bool) {
+    /// panel_tab のカラムを開き、そのタブの会話を出す（初めてなら作る）。メニューなどで開くときは入力欄を入力の対象にして
+    /// アニメーションで開き、タブを切り替えたときはすぐ開く
+    pub(crate) fn open_chat(&self, change: PanelChange) {
         if self.is_private() {
             return;
         }
@@ -173,11 +174,11 @@ impl WindowController {
         // 開閉の状態は次の起動のために保存する
         crate::app::save_all_sessions();
         panel.view().setHidden(false);
-        if focus {
+        if change == PanelChange::User {
             window.makeFirstResponder(Some(panel.input()));
         }
         if !was_visible {
-            self.apply_chat(animate);
+            self.apply_chat(change == PanelChange::User);
         }
     }
 
