@@ -10,6 +10,9 @@
 //! - そのタブの会話でエージェントが返答している
 //! - そのタブのターミナルの中のプログラム（Claude Code など）が、動いていると報告している（OSC 9;4）
 //!
+//! スペースの見出しの右端（たたむ矢印の左）にも、そのスペースのターミナルの中のプログラムが動いていると
+//! 報告しているあいだ、同じ丸を出す。
+//!
 //! 「視差効果を減らす」が入っていれば点滅させない。
 
 use objc2::rc::Retained;
@@ -33,8 +36,39 @@ const BUSY_BLINK_MIN_OPACITY: f64 = 0.25;
 /// 点滅のアニメーションの名前（レイヤーに付けるときの鍵）
 const BUSY_BLINK_KEY: &str = "noctisBusyBlink";
 
+/// スペースの見出しの丸と、たたむ矢印の間
+const HEADER_BUSY_DOT_GAP: f64 = 6.0;
+
 /// 黄色い丸を作り、閉じるボタン `close` と同じ位置に置く（隠しておく）
 pub(super) fn make_busy_dot(content: &NSView, close: &NSView) -> Retained<NSBox> {
+    let dot = new_busy_dot(content);
+    for constraint in [
+        dot.centerXAnchor()
+            .constraintEqualToAnchor(&close.centerXAnchor()),
+        dot.centerYAnchor()
+            .constraintEqualToAnchor(&close.centerYAnchor()),
+    ] {
+        constraint.setActive(true);
+    }
+    dot
+}
+
+/// スペースの見出しの黄色い丸を作り、たたむ矢印 `chevron` のすぐ左に置く（隠しておく）
+pub(super) fn make_header_busy_dot(content: &NSView, chevron: &NSView) -> Retained<NSBox> {
+    let dot = new_busy_dot(content);
+    for constraint in [
+        dot.trailingAnchor()
+            .constraintEqualToAnchor_constant(&chevron.leadingAnchor(), -HEADER_BUSY_DOT_GAP),
+        dot.centerYAnchor()
+            .constraintEqualToAnchor(&chevron.centerYAnchor()),
+    ] {
+        constraint.setActive(true);
+    }
+    dot
+}
+
+/// 黄色い丸（大きさだけ決め、位置は呼ぶ側で決める）
+fn new_busy_dot(content: &NSView) -> Retained<NSBox> {
     let dot = NSBox::new(content.mtm());
     dot.setBoxType(NSBoxType::Custom);
     dot.setTitlePosition(NSTitlePosition::NoTitle);
@@ -50,10 +84,6 @@ pub(super) fn make_busy_dot(content: &NSView, close: &NSView) -> Retained<NSBox>
     for constraint in [
         dot.widthAnchor().constraintEqualToConstant(BUSY_DOT_SIZE),
         dot.heightAnchor().constraintEqualToConstant(BUSY_DOT_SIZE),
-        dot.centerXAnchor()
-            .constraintEqualToAnchor(&close.centerXAnchor()),
-        dot.centerYAnchor()
-            .constraintEqualToAnchor(&close.centerYAnchor()),
     ] {
         constraint.setActive(true);
     }
@@ -113,5 +143,7 @@ impl WindowController {
         for (tab, row) in tabs.iter().zip(rows.iter()) {
             self.refresh_row_close(tab, row);
         }
+        drop((tabs, rows));
+        self.refresh_space_busy_dots();
     }
 }

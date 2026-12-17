@@ -319,6 +319,15 @@ impl WindowController {
         }
     }
 
+    /// スペースのターミナルのどれかで、中のプログラム（Claude Code など）が動いていると報告しているか
+    pub(crate) fn space_terminals_working(&self, space_id: &str) -> bool {
+        self.ivars()
+            .space_terminals
+            .borrow()
+            .get(space_id)
+            .is_some_and(|e| e.views.iter().any(|v| v.is_working()))
+    }
+
     /// タブのものとスペースのもの、ウィンドウのすべてのターミナル
     pub(crate) fn all_terminal_views(&self) -> Vec<Retained<TerminalView>> {
         let ivars = self.ivars();
@@ -437,6 +446,8 @@ impl WindowController {
             }
         }
         self.refresh_terminal_strip();
+        // 動いていたターミナルを閉じたら、見出しの丸を消す
+        self.refresh_busy_dots();
         true
     }
 

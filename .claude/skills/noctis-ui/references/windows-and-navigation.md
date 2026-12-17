@@ -78,6 +78,7 @@
   （OSC 9;4。Claude Code が送る。15 秒途絶えたら止まったとみなす）ときは、カーソルが乗っていなければ閉じるボタンの位置に
   黄色い丸（`window/tab_activity.rs`、直径 7pt、`systemYellowColor`）を出し、不透明度を 1 ↔ 0.25 で 0.8 秒ずつ点滅させる
   （「視差効果を減らす」なら点滅させない）。ピン留めの行は、動いている間はピンの代わりに丸を出す。
+  スペースの見出しにも、そのスペースのターミナルが動いている間、たたむ矢印の左に同じ丸を出す（`make_header_busy_dot`、`refresh_space_busy_dots`）。
   コンパクトでは、カーソルが乗った行のファビコンの左上の角に、丸い台（`COMPACT_CLOSE_SIZE` 14pt、`windowBackgroundColor`）の上の × を出す。
 - タブはスペースごとにまとめる（`window/spaces.rs`）。全スペースの見出し
   （`SPACE_HEADER_HEIGHT` 28pt。色付きのアイコン・名前・矢印・「＋」）を並べ、その下にそのスペースのタブを置く。

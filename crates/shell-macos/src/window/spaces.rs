@@ -96,6 +96,8 @@ pub(crate) struct SpaceHeader {
     chevron: Retained<NSImageView>,
     /// このスペースに新しいタブを開く
     add: Retained<NSButton>,
+    /// スペースのターミナルが動いているときに出す、点滅する黄色い丸
+    busy: Retained<NSBox>,
 }
 
 /// サイドバーの一覧の末尾の「スペースを追加」
@@ -159,6 +161,7 @@ impl WindowController {
         content.addSubview(&title);
         content.addSubview(&chevron);
         content.addSubview(&add);
+        let busy = super::tab_activity::make_header_busy_dot(&content, &chevron);
         let constraints = [
             view.heightAnchor()
                 .constraintEqualToConstant(SPACE_HEADER_HEIGHT),
@@ -177,7 +180,7 @@ impl WindowController {
                 .constraintEqualToAnchor(&content.centerYAnchor()),
             title
                 .trailingAnchor()
-                .constraintLessThanOrEqualToAnchor_constant(&chevron.leadingAnchor(), -4.0),
+                .constraintLessThanOrEqualToAnchor_constant(&busy.leadingAnchor(), -4.0),
             chevron
                 .centerYAnchor()
                 .constraintEqualToAnchor(&content.centerYAnchor()),
@@ -204,6 +207,15 @@ impl WindowController {
             title,
             chevron,
             add,
+            busy,
+        }
+    }
+
+    /// スペースの見出しの黄色い丸を、そのスペースのターミナルが動いているかに合わせる
+    pub(crate) fn refresh_space_busy_dots(&self) {
+        for header in self.ivars().space_headers.borrow().iter() {
+            let busy = self.space_terminals_working(&header.id);
+            super::tab_activity::show_busy_dot(&header.busy, busy);
         }
     }
 
@@ -218,6 +230,7 @@ impl WindowController {
                 .as_deref(),
         );
         header.icon.setContentTintColor(Some(&space.color.color()));
+        super::tab_activity::show_busy_dot(&header.busy, self.space_terminals_working(&space.id));
         let (symbol, state) = if collapsed {
             ("chevron.right", "たたんでいます")
         } else {
