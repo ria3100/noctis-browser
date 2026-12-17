@@ -158,6 +158,12 @@ fn file_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
         item(mtm, "タブを閉じる", Some(sel!(closeTab:)), "w"),
         NSMenuItem::separatorItem(mtm),
         item(mtm, "PDF として書き出す…", Some(sel!(exportPDF:)), ""),
+        item(
+            mtm,
+            "Markdown で作業フォルダに保存",
+            Some(sel!(saveMarkdownClip:)),
+            "",
+        ),
         with_modifiers(
             item(
                 mtm,
@@ -285,6 +291,10 @@ fn view_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
             ),
             item(mtm, "Split View", Some(sel!(toggleSplitView:)), ""),
             NSMenuItem::separatorItem(mtm),
+            with_modifiers(
+                item(mtm, "リーダーモード", Some(sel!(toggleReader:)), "r"),
+                COMMAND_SHIFT,
+            ),
             item(mtm, "ページを翻訳", Some(sel!(translatePage:)), ""),
             item(
                 mtm,

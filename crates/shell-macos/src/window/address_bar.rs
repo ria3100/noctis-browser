@@ -178,7 +178,7 @@ impl WindowController {
     }
 
     /// アドレスバーの右端に並べるボタン（翻訳・広告ブロック・星）と、それを並べた NSStackView
-    fn make_trailing_buttons(&self) -> (Retained<NSStackView>, [Retained<NSButton>; 4]) {
+    fn make_trailing_buttons(&self) -> (Retained<NSStackView>, [Retained<NSButton>; 5]) {
         let mtm = self.mtm();
         let password_button = secondary_symbol_button(
             mtm,
@@ -188,6 +188,13 @@ impl WindowController {
             sel!(openPasswordsApp:),
         );
         password_button.setToolTip(Some(&NSString::from_str("パスワードアプリを開く")));
+        let reader_button = secondary_symbol_button(
+            mtm,
+            super::reader::READER_SYMBOL,
+            "リーダーモード",
+            self,
+            sel!(toggleReader:),
+        );
         let translate_button =
             secondary_symbol_button(mtm, TRANSLATE_SYMBOL, "翻訳", self, sel!(translatePage:));
         let blocker_button = secondary_symbol_button(
@@ -207,6 +214,7 @@ impl WindowController {
         let trailing = NSStackView::stackViewWithViews(
             &NSArray::from_slice(&[
                 password_button.as_super().as_super(),
+                reader_button.as_super().as_super(),
                 translate_button.as_super().as_super(),
                 blocker_button.as_super().as_super(),
                 bookmark_button.as_super().as_super(),
@@ -217,6 +225,7 @@ impl WindowController {
         trailing.setTranslatesAutoresizingMaskIntoConstraints(false);
         for button in [
             &password_button,
+            &reader_button,
             &translate_button,
             &blocker_button,
             &bookmark_button,
@@ -227,6 +236,7 @@ impl WindowController {
             trailing,
             [
                 password_button,
+                reader_button,
                 translate_button,
                 blocker_button,
                 bookmark_button,
@@ -297,6 +307,7 @@ impl WindowController {
             trailing,
             [
                 password_button,
+                reader_button,
                 translate_button,
                 blocker_button,
                 bookmark_button,
@@ -337,6 +348,7 @@ impl WindowController {
         let _ = ivars.address_box.set(address_box);
         let _ = ivars.bookmark_button.set(bookmark_button);
         let _ = ivars.translate_button.set(translate_button);
+        let _ = ivars.reader_button.set(reader_button);
         let _ = ivars.password_button.set(password_button);
         let _ = ivars.blocker_button.set(blocker_button);
         let _ = ivars
@@ -488,6 +500,7 @@ impl WindowController {
         };
         button.setContentTintColor(Some(&tint));
         button.setToolTip(Some(&NSString::from_str(tip)));
+        self.refresh_reader_button();
     }
 
     /// アドレスバーの広告ブロックのボタンを、表示中のページに合わせる（使えないときは隠す）

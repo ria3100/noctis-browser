@@ -15,6 +15,7 @@ noctis-core.workspace = true
 noctis-storage.workspace = true
 noctis-agent.workspace = true
 serde_json.workspace = true
+dom_smoothie.workspace = true
 url.workspace = true
 objc2.workspace = true
 objc2-foundation.workspace = true

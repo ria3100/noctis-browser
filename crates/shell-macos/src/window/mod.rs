@@ -21,6 +21,7 @@ mod page_web_view;
 mod palette;
 pub(crate) mod passwords;
 mod peek;
+mod reader;
 mod registry;
 mod responsive;
 mod settings;
@@ -296,6 +297,8 @@ pub(crate) struct Ivars {
     /// アドレスバーの中の、広告ブロックと翻訳のボタン
     blocker_button: OnceCell<Retained<NSButton>>,
     translate_button: OnceCell<Retained<NSButton>>,
+    /// アドレスバーのリーダーモードのボタン
+    reader_button: OnceCell<Retained<NSButton>>,
     /// アドレスバーの鍵のボタン（パスワードアプリを開く）
     password_button: OnceCell<Retained<NSButton>>,
     /// ツールバーの拡張機能のボタンを並べる入れ物と、パズルのボタン
@@ -928,6 +931,9 @@ define_class!(
                     Some("loading") => WKWebExtensionTabChangedProperties::Loading,
                     _ => WKWebExtensionTabChangedProperties::None,
                 };
+                if changed == WKWebExtensionTabChangedProperties::URL {
+                    self.page_url_changed_for_reader(&web_view);
+                }
                 if changed != WKWebExtensionTabChangedProperties::None {
                     self.notify_extension_tab_changed(&web_view, changed);
                 }
@@ -1881,6 +1887,18 @@ define_class!(
             self.toggle_bilingual_translation();
         }
 
+        /// 「表示」>「リーダーモード」とアドレスバーのボタン
+        #[unsafe(method(toggleReader:))]
+        fn toggle_reader_action(&self, _sender: Option<&AnyObject>) {
+            self.toggle_reader();
+        }
+
+        /// 「ファイル」>「Markdown で作業フォルダに保存」
+        #[unsafe(method(saveMarkdownClip:))]
+        fn save_markdown_clip_action(&self, _sender: Option<&AnyObject>) {
+            self.save_markdown_clip();
+        }
+
         /// 「表示」>「ページを翻訳」（訳してあれば原文に戻す）
         #[unsafe(method(translatePage:))]
         fn translate_page_action(&self, _sender: Option<&AnyObject>) {
@@ -1902,6 +1920,15 @@ define_class!(
                 .iter()
                 .any(|a| action == Some(*a));
             let is_translate = action == Some(sel!(translatePage:));
+            let is_reader = action == Some(sel!(toggleReader:));
+            if is_reader {
+                item.setState(if self.reader_active() {
+                    objc2_app_kit::NSControlStateValueOn
+                } else {
+                    objc2_app_kit::NSControlStateValueOff
+                });
+            }
+            let is_clip = action == Some(sel!(saveMarkdownClip:));
             // 並べる翻訳は、訳していないときだけ（原文に戻すのは「原文を表示」で行う）
             let is_bilingual = action == Some(sel!(translatePageBilingual:));
             let is_site_blocking = action == Some(sel!(toggleSiteContentBlocking:));
@@ -1951,8 +1978,10 @@ define_class!(
                 };
                 item.setTitle(&NSString::from_str(title));
             }
-            if is_ai_page {
-                !self.is_private() && self.active_web_view().is_some()
+            if is_ai_page || is_clip {
+                !self.is_private() && self.active_host().is_some()
+            } else if is_reader {
+                self.active_host().is_some()
             } else if is_site_blocking {
                 crate::content_blocker::enabled() && self.active_host().is_some()
             } else if is_bilingual {

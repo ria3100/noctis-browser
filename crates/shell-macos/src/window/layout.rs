@@ -178,7 +178,7 @@ impl WindowController {
             let (frame, fit) = Self::web_view_frame(tab.responsive, host_frame.size);
             if let Some(host) = super::tabs::tab_host(&tab.web_view) {
                 host.setFrame(host_frame);
-                if host.subviews().len() == 1 {
+                if !super::reader::has_inspector(&tab.web_view) {
                     tab.web_view.setFrame(frame);
                 }
             }

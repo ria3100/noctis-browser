@@ -29,7 +29,7 @@
 - 項目: `ITEM_NAVIGATION`（左。サイドバー・戻る・進む・再読み込みのボタンを `NSStackView` に並べた 1 項目）、
   `ITEM_ADDRESS`（中央、`setCenteredItemIdentifiers`）、`ITEM_EXTENSIONS`（Web 拡張機能。パズルのボタンと「ツールバーに表示」にした拡張のボタン。拡張が 1 つもなければ項目ごと隠す。`window/extension_toolbar.rs`）、`ITEM_CHAT`（エージェントの開閉。開いているときはアクセントカラー。プライベートウィンドウには置かない）、`ITEM_MORE`（右端。押すとボタンの下にメニューを出す）。
 - アドレスバーの入力欄の文字は、ダークのテーマでは白（`ui::appearance_color`。標準の色は灰色に寄る）。Split View の操作の対象でない側のカプセルは `secondaryLabelColor` のまま。
-- アドレスバー（`window/address_bar.rs`）の右端には、鍵（パスワードアプリを開く）・翻訳・広告ブロックの盾・星（ブックマーク）を `NSStackView` で並べる
+- アドレスバー（`window/address_bar.rs`）の右端には、鍵（パスワードアプリを開く）・リーダーモード・翻訳・広告ブロックの盾・星（ブックマーク）を `NSStackView` で並べる
   （`secondary_symbol_button`。使えないページでは隠し、スタックが詰める）。翻訳は訳している間と訳した後に
   アクセントカラーで塗る。盾は表示中のページのドメインで切り替え、止めているときは `shield.slash`。
   鍵（`key`、`window/passwords.rs`）は、ページに `input[type=password]` があるときだけ出す。欄はクライアントの世界で動く
@@ -102,6 +102,8 @@
 - Split View（`window/split.rs`）: 始めると表示中のタブの右に新しいタブを開いて組にする（新しいタブのページは右の側だけに重ねる）。
   タブの Web ビューは、タブごとの入れ物（`tabs.rs` の `tab_host`）に入れて板に置き、Split View では入れ物を板の左右の半分に置く
   （Web インスペクタは Web ビューの親の大きさに合わせて置かれるため。見せる・隠す・角の丸みも入れ物に付ける）。
+  リーダーモード（`window/reader.rs`、中身は `reader/mod.rs`）の表示（`ReaderWebView`）も、この入れ物のページの上に重ねる
+  （JavaScript を切った WKWebView。リンクと「保存」「閉じる」は `decidePolicyForNavigationAction` で受け取る）。
   サイドバーでは右のタブを左のタブのすぐ下に並べ（`spaces.rs` の `split_ordered`。左が上、右が下）、2 行の後ろに
   背景と枠を 1 枚敷いてひとつのグループに見せる（`split_sidebar.rs` の `refresh_split_group`。一覧の並びには入れない
   `NSBox` を行より奥に置き、制約で 2 行に合わせる）。見出しや字下げはなく、たたまない。
@@ -235,7 +237,7 @@
 - 設定（`window/settings_window.rs`）は補助のウィンドウにせず、本体のウィンドウの中身のツールバーの下に
   `SettingsOverlay` を重ねて出す（ツールバーは残す）。左はサイドバーと同じ幅・同じ背面の分類の列（右上に × 、
   題名「設定」、選んだ行はサイドバーの表示中のタブと同じ塗り）、右はページの板と同じ角丸の板。Esc と、別のタブへの切り替え（`activate_tab`）でも閉じる。
-  開いている間はアドレスバーに `noctis://settings/<分類>` を出し、鍵・翻訳・広告ブロック・星を隠す。
+  開いている間はアドレスバーに `noctis://settings/<分類>` を出し、鍵・リーダーモード・翻訳・広告ブロック・星を隠す。
   アドレスバーに設定の URL を入れると開き（`parse_settings_url`）、ほかの URL を入れると閉じてそのページを開く。
   設定のシートやパネル（消去の確認、拡張のファイル選択）は本体のウィンドウに出す（`settings_window()`）。
   設定は見出しの下の角丸の枠（`CARD_*`、右の板の幅いっぱい。最小 480pt。幅が変わると説明の折り返し幅を直す）にまとめ、1 行ずつ名前と説明を左、操作を右に置く。

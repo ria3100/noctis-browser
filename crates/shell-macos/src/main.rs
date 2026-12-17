@@ -27,6 +27,7 @@ mod notifications;
 mod pdf;
 mod profile;
 mod prompts;
+mod reader;
 mod security;
 mod session;
 mod shortcuts;
