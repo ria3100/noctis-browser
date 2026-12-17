@@ -156,8 +156,9 @@ impl WindowController {
             NSColor::whiteColor(),
         )));
         address_bar.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
-        address_bar
-            .setPlaceholderString(Some(&NSString::from_str("検索または Web サイト名を入力")));
+        address_bar.setPlaceholderString(Some(&NSString::from_str(&tr!(
+            "window-address-placeholder"
+        ))));
         address_bar.setTranslatesAutoresizingMaskIntoConstraints(false);
         // SAFETY: `self` lives until the window closes; target and delegate are weak.
         unsafe {
@@ -174,31 +175,36 @@ impl WindowController {
         let password_button = secondary_symbol_button(
             mtm,
             PASSWORD_SYMBOL,
-            "パスワードアプリを開く",
+            &tr!("window-open-passwords"),
             self,
             sel!(openPasswordsApp:),
         );
-        password_button.setToolTip(Some(&NSString::from_str("パスワードアプリを開く")));
+        password_button.setToolTip(Some(&NSString::from_str(&tr!("window-open-passwords"))));
         let reader_button = secondary_symbol_button(
             mtm,
             super::reader::READER_SYMBOL,
-            "リーダーモード",
+            &tr!("window-reader-mode"),
             self,
             sel!(toggleReader:),
         );
-        let translate_button =
-            secondary_symbol_button(mtm, TRANSLATE_SYMBOL, "翻訳", self, sel!(translatePage:));
+        let translate_button = secondary_symbol_button(
+            mtm,
+            TRANSLATE_SYMBOL,
+            &tr!("window-translate"),
+            self,
+            sel!(translatePage:),
+        );
         let blocker_button = secondary_symbol_button(
             mtm,
             BLOCKER_ON_SYMBOL,
-            "広告ブロック",
+            &tr!("window-ad-blocking"),
             self,
             sel!(toggleSiteContentBlocking:),
         );
         let bookmark_button = secondary_symbol_button(
             mtm,
             "star",
-            "ブックマークに追加",
+            &tr!("window-add-bookmark"),
             self,
             sel!(toggleBookmark:),
         );
@@ -266,9 +272,9 @@ impl WindowController {
         // A filled rounded plate, matching the sidebar tab rows (no Liquid Glass).
         let address_box = self.make_address_plate();
         if self.is_private() {
-            address_bar.setPlaceholderString(Some(&NSString::from_str(
-                "プライベートブラウズ — 検索または Web サイト名を入力",
-            )));
+            address_bar.setPlaceholderString(Some(&NSString::from_str(&tr!(
+                "window-address-placeholder-private"
+            ))));
         }
         let content = AddressBarContent::new(mtm);
         address_box.setContentView(Some(&content));
@@ -277,7 +283,7 @@ impl WindowController {
         let security_button = secondary_symbol_button(
             mtm,
             "lock.fill",
-            "安全な接続",
+            &tr!("window-secure-connection"),
             self,
             sel!(showSecurityInfo:),
         );
@@ -450,8 +456,8 @@ impl WindowController {
             .filter(|_| !self.settings_visible())
             .and_then(|web_view| security::symbol(security::state(&web_view)));
         if let Some((name, label)) = symbol {
-            button.setImage(symbol_image(name, label).as_deref());
-            button.setToolTip(Some(&NSString::from_str(label)));
+            button.setImage(symbol_image(name, &label).as_deref());
+            button.setToolTip(Some(&NSString::from_str(&label)));
             button.setHidden(false);
             leading_plain.setActive(false);
             leading_with_icon.setActive(true);
@@ -472,18 +478,17 @@ impl WindowController {
         button.setHidden(self.active_host().is_none() || self.settings_visible());
         let (tint, tip) = match self.active_translation() {
             super::translation::Translation::Original => {
-                (NSColor::secondaryLabelColor(), "ページを翻訳")
+                (NSColor::secondaryLabelColor(), tr!("window-translate-page"))
             }
-            super::translation::Translation::Translating(_) => (
-                NSColor::controlAccentColor(),
-                "翻訳しています（押すと原文に戻す）",
-            ),
+            super::translation::Translation::Translating(_) => {
+                (NSColor::controlAccentColor(), tr!("window-translating"))
+            }
             super::translation::Translation::Translated => {
-                (NSColor::controlAccentColor(), "原文を表示")
+                (NSColor::controlAccentColor(), tr!("window-show-original"))
             }
         };
         button.setContentTintColor(Some(&tint));
-        button.setToolTip(Some(&NSString::from_str(tip)));
+        button.setToolTip(Some(&NSString::from_str(&tip)));
         self.refresh_reader_button();
     }
 
@@ -504,15 +509,12 @@ impl WindowController {
             if crate::content_blocker::is_exception(self.current_space().as_deref(), &host) {
                 (
                     BLOCKER_OFF_SYMBOL,
-                    format!("{domain} ではブロックしていません（押すとブロックする）"),
+                    tr!("window-blocker-off", domain = domain),
                 )
             } else {
-                (
-                    BLOCKER_ON_SYMBOL,
-                    format!("{domain} で広告とトラッカーをブロックしています（押すと止める）"),
-                )
+                (BLOCKER_ON_SYMBOL, tr!("window-blocker-on", domain = domain))
             };
-        button.setImage(symbol_image(symbol, "広告ブロック").as_deref());
+        button.setImage(symbol_image(symbol, &tr!("window-ad-blocking")).as_deref());
         button.setToolTip(Some(&NSString::from_str(&tip)));
     }
 }

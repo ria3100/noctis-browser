@@ -1,0 +1,185 @@
+agent-external = 外部のエージェント
+agent-cancel = キャンセル
+agent-list-separator = 、
+agent-not-found = { $agent }（{ $program }）が見つかりません。インストールしてサインインしてから、もう一度送ってください。
+agent-summarize-prompt = このページを要約してください。
+
+agent-chat-picker = エージェント
+agent-chat-new = 新しいエージェント
+agent-chat-more = その他
+agent-chat-width = エージェントの幅
+agent-chat-message = メッセージ
+agent-chat-message-placeholder = メッセージを入力
+agent-chat-external-placeholder = 外部のエージェントの側で指示してください
+agent-chat-send = 送信
+agent-chat-send-tooltip = 送信（Enter）
+agent-chat-stop = 停止
+agent-chat-attach = タブを添付
+agent-chat-attach-none = 添付できるタブがありません
+agent-chat-detach = 添付を外す
+agent-chat-detach-tooltip = { $title }（クリックで添付を外す）
+agent-chat-compare-header = 表示中のタブと比べるタブ
+agent-chat-compare-none = 比べられるタブがありません
+agent-chat-external-session = 外部のエージェントの接続
+agent-chat-connect-external = 外部のエージェントから接続…
+agent-chat-subtitle-model = { $agent } · { $model }
+agent-chat-copy-command = 接続のコマンドをコピー（Claude Code）
+agent-chat-copy-config = 接続の設定をコピー（MCP の JSON）
+agent-chat-model = モデル
+agent-chat-effort = 思考の深さ
+agent-chat-effort-low = 低
+agent-chat-effort-medium = 中
+agent-chat-effort-high = 高
+agent-chat-default-choice = 既定
+agent-chat-delegate = ブラウザの操作を Haiku に任せる
+agent-chat-delegate-tooltip = 会話は選んだモデルのまま、ページの操作は Haiku のサブエージェントに任せます
+agent-chat-save-recipe = この会話をレシピにする…
+agent-chat-auto-approve = ページの操作を確認しない
+agent-chat-clear = 会話を消去（/clear）
+agent-chat-delete = エージェントを削除
+agent-chat-external-intro =
+    noctis の外で動くエージェント（Claude Code の CLI など）から、「{ $space }」のタブを読んだり操作したりできるようにします。ほかのスペースには触れません。
+
+    右上の「…」から接続のコマンドか設定をコピーし、ターミナルで実行するか、MCP クライアントの設定に貼り付けてください。noctis を開いている間だけ接続できます。操作の確認と記録はこのエージェントに出ます。接続をやめるときは、このエージェントを削除してください。
+agent-chat-intro = { $agent } が「{ $space }」のタブを読んだり操作したりできます。ほかのスペースには触れません。
+agent-chat-start = メッセージを送ると、このスペースで Claude Code のエージェントを始めます。右上のボタンからエージェントを選んで始めることもできます。
+agent-chat-typing = 返答を待っています
+agent-chat-prompt-settings = よく使う依頼を設定
+
+agent-notice-denied = noctis が { $tool } を拒否しました（ブラウザの外の操作は許可していません）
+agent-notice-interrupted = 操作中のタブを触ったため、エージェントを止めました。続けるときはメッセージを送ってください。
+
+agent-approval-once = AI が次の操作をしようとしています。確かめてから許可してください
+agent-approval-site = AI が次のサイトで「{ $action }」をしようとしています
+agent-approval-allow-once = 今回だけ許可
+agent-approval-allow-site = このサイトで許可
+agent-approval-allowed-once = 許可しました（この 1 回だけ）
+agent-approval-allowed-site = 許可しました（サイトの許可で取り消せます）
+agent-approval-deny = 許可しない
+agent-approval-denied = 許可しませんでした
+
+agent-risk-password-input = パスワード欄への入力
+agent-risk-card-input = カード情報の入力
+agent-risk-password-form = パスワードを含むフォームの送信
+agent-risk-card-form = カード情報を含むフォームの送信
+agent-risk-form = 「{ $label }」のフォームの送信（購入・削除などの取り消せない操作かもしれません）
+agent-risk-button = 「{ $label }」を押す（購入・削除などの取り消せない操作かもしれません）
+agent-risk-fetch = Cookie を付けた { $method } の送信（{ $url }）
+agent-risk-fetch-body = 送る内容: { $body }
+agent-risk-upload = 作業フォルダのファイル（{ $files }）をページに渡す
+agent-risk-devtools = Web インスペクタの命令 { $method } の実行（Cookie・保存データを読み書きしたり、スクリプトを動かしたりできます）
+agent-risk-script = Cookie や保存データを読んだり、外部と通信したりできるスクリプトの実行
+
+agent-tool-list-tabs = タブの一覧を見る
+agent-tool-page-snapshot = ページの構造を読む
+agent-tool-page-text = ページの文字を読む
+agent-tool-page-selection = 選択した文字を読む
+agent-tool-page-screenshot = 画面を撮る
+agent-tool-search-history = 履歴を検索
+agent-tool-list-bookmarks = ブックマークを見る
+agent-tool-click = クリック
+agent-tool-type = 入力
+agent-tool-press-key = キーを押す
+agent-tool-select-option = 選択
+agent-tool-scroll = スクロール
+agent-tool-wait-for = 待つ
+agent-tool-navigate = ページを開く
+agent-tool-back = 戻る
+agent-tool-forward = 進む
+agent-tool-reload = 再読み込み
+agent-tool-open-tab = タブを開く
+agent-tool-close-tab = タブを閉じる
+agent-tool-fetch = サイトに問い合わせる
+agent-tool-upload-file = ファイルを渡す
+agent-tool-batch = まとめて操作
+agent-tool-devtools-command = インスペクタの命令
+agent-tool-network-mock = 通信のモック
+agent-tool-har-export = 通信を HAR に保存
+agent-tool-emulate = 端末をエミュレート
+agent-tool-delegate = Haiku に操作を任せる
+
+agent-prompts = よく使う依頼
+agent-prompts-row-description = { $text }（{ $target }・{ $delivery }）
+agent-prompts-add = 依頼を追加
+agent-prompts-add-description = 名前・依頼の文・一緒に渡すタブ・送り方を決めて、ボタンを足します
+agent-prompts-add-button = 追加…
+agent-prompts-move-up = 上へ
+agent-prompts-move-down = 下へ
+agent-prompts-edit-button = 編集…
+agent-prompts-delete = 削除
+agent-prompts-add-title = 依頼を追加
+agent-prompts-add-confirm = 追加
+agent-prompts-edit-title = 依頼を編集
+agent-prompts-save = 保存
+agent-prompts-editor-message = ボタンを押すと、依頼の文を対象のタブと一緒にエージェントに渡します。
+agent-prompts-name-label = 名前:
+agent-prompts-text-label = 依頼の文:
+agent-prompts-target-label = 対象:
+agent-prompts-delivery-label = 送り方:
+agent-prompts-name-placeholder = タブを比べて
+agent-prompts-text-placeholder = 添付した 2 つのページを比べて、違いを表にまとめてください。
+
+agent-prompt-target-page = 表示中のページ
+agent-prompt-target-page-and-other = 表示中のページともう 1 つのタブ
+agent-prompt-target-space-tabs = スペースのタブすべて
+agent-prompt-target-none = なし
+agent-prompt-delivery-send = すぐ送る
+agent-prompt-delivery-insert = 入力欄に入れる
+
+agent-prompt-default-summarize-name = このページを要約して
+agent-prompt-default-summarize-text = このページの要点を 3〜5 行で要約してください。ページが日本語でなければ、日本語で要約してください。
+agent-prompt-default-explain-name = わかりやすく説明して
+agent-prompt-default-explain-text = このページの内容を、前提知識がなくてもわかるように、専門用語をかみ砕いて説明してください。
+agent-prompt-default-compare-name = タブを比べて
+agent-prompt-default-compare-text = 添付した 2 つのページを比べて、共通点と違いを表にまとめてください。
+
+agent-clients = 外部のエージェント
+agent-clients-registered = { $file } に登録済み
+agent-clients-unregister = 登録を解除
+agent-clients-registered-elsewhere = { $file } に別の場所の noctis が登録されています
+agent-clients-reregister = 登録し直す
+agent-clients-not-registered = { $file } に noctis を登録します
+agent-clients-register = 登録
+agent-clients-unknown-space = （不明なスペース）
+agent-clients-approved = { $name }（{ $space }）
+agent-clients-revoke = 取り消す
+agent-clients-change-failed = { $client } の設定を変えられませんでした
+agent-clients-registered-title = { $client } に noctis を登録しました
+agent-clients-registered-message = 次に起動したときから使えます。最初につないだときに、接続を許可するかとつなぐスペースを尋ねます。
+agent-clients-revoke-title = 「{ $name }」の接続の許可を取り消しますか？
+agent-clients-revoke-message = つないでいれば切ります。会話の記録は残ります。次につないだときに、もう一度尋ねます。
+
+agent-client-connect-title = 「{ $name }」が noctis に接続しようとしています
+agent-client-connect-message =
+    { $path }
+
+    許可すると、選んだスペースのタブを読んだり操作したりできます（操作の確認は、これまでどおりエージェントのカラムに出ます）。
+agent-client-allow = 許可
+agent-client-deny = 許可しない
+agent-client-bridge-missing = noctis-agent が見つかりません
+agent-client-claude-missing = claude コマンドが見つかりません（Claude Code を入れてください）
+agent-client-home-missing = HOME が設定されていません
+agent-client-unreadable = { $file } を読めませんでした（書き換えていません）
+
+agent-translate-no-translation = 返事に訳文がありません
+agent-translate-unreadable = 返事を読めません
+agent-translate-program-missing = { $program } が見つかりません
+agent-translate-launch-failed = { $program } を起動できません: { $error }
+agent-translate-failed = { $program } が失敗しました: { $error }
+
+agent-assistant-device-not-eligible = この Mac では Apple Intelligence を使えません。
+agent-assistant-not-enabled = Apple Intelligence が切ってあります。システム設定の「Apple Intelligence と Siri」で入れてください。
+agent-assistant-not-ready = Apple Intelligence の準備中です。しばらくしてから試してください。
+agent-assistant-unavailable = Apple Intelligence を使えません。
+
+agent-explain-working = 解説しています…
+agent-explain-continue = エージェントで続ける
+agent-explain-unavailable =
+    { $reason }
+    「エージェントで続ける」で、右のエージェントに解説を頼めます。
+agent-explain-failed = 解説できませんでした。{ $error }
+agent-explain-bullet = ・
+agent-explain-chat-prompt =
+    このページの次の部分を説明してください。
+
+    { $quote }

@@ -147,7 +147,7 @@ pub(crate) fn tab_label(web_view: &WKWebView) -> String {
     web_view
         .url()
         .and_then(|u| u.host())
-        .map_or_else(|| "新しいタブ".to_owned(), |h| h.to_string())
+        .map_or_else(|| tr!("window-new-tab-label"), |h| h.to_string())
 }
 
 /// Audio-muted bit of `_WKMediaMutedState`.
@@ -404,7 +404,7 @@ pub(crate) fn show_blocked_port_page(
     url: &NSURL,
     port: u16,
 ) -> Retained<WKNavigation> {
-    let html = noctis_core::page::error_page(&noctis_core::page::blocked_port_description(port));
+    let html = security::blocked_port_page(port);
     // A blocked-port base URL would block the HTML load too. A simulated response does no network
     // I/O and keeps the requested URL in the address bar.
     let request = NSURLRequest::requestWithURL(url);
@@ -433,7 +433,7 @@ pub(crate) fn show_error_page(
     if let Some(html) = security::certificate_error_page(web_view, error) {
         return web_view.load_html(&html, failing_url.as_deref());
     }
-    let html = noctis_core::page::error_page(&error.localizedDescription().to_string());
+    let html = security::error_page(&error.localizedDescription().to_string());
     web_view.load_html(&html, failing_url.as_deref())
 }
 

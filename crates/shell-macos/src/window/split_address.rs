@@ -219,19 +219,19 @@ impl WindowController {
             PaneAction::Back,
             "noctis.split.back",
             "chevron.left",
-            "戻る",
+            &tr!("window-back"),
         );
         let forward = button(
             PaneAction::Forward,
             "noctis.split.forward",
             "chevron.right",
-            "進む",
+            &tr!("window-forward"),
         );
         let reload = button(
             PaneAction::ReloadOrStop,
             "noctis.split.reload",
             "arrow.clockwise",
-            "再読み込み",
+            &tr!("window-reload"),
         );
         let views: [&NSView; 3] = [&back, &forward, &reload];
         let stack = NSStackView::stackViewWithViews(&NSArray::from_slice(&views), mtm);
@@ -291,13 +291,13 @@ impl WindowController {
             pane.back.setEnabled(web_view.can_go_back());
             pane.forward.setEnabled(web_view.can_go_forward());
             let (symbol, label) = if web_view.is_loading() {
-                ("xmark", "読み込みを中止")
+                ("xmark", tr!("window-stop-loading"))
             } else {
-                ("arrow.clockwise", "再読み込み")
+                ("arrow.clockwise", tr!("window-reload"))
             };
             pane.reload
-                .setImage(toolbar_symbol(symbol, label).as_deref());
-            pane.reload.setToolTip(Some(&NSString::from_str(label)));
+                .setImage(toolbar_symbol(symbol, &label).as_deref());
+            pane.reload.setToolTip(Some(&NSString::from_str(&label)));
         }
     }
 

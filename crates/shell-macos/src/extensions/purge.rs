@@ -129,7 +129,7 @@ fn file_name(path: &Path) -> Option<&str> {
 fn remove(path: &Path) {
     if let Err(error) = std::fs::remove_dir_all(path) {
         eprintln!(
-            "noctis: 拡張のデータを消せませんでした: {}: {error}",
+            "noctis: could not delete extension data: {}: {error}",
             path.display()
         );
     }

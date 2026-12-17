@@ -42,8 +42,10 @@ pub enum Family {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Source {
-    /// Display name, with the profile name appended when there are several.
+    /// Browser name.
     pub name: String,
+    /// Profile name, set when the browser has several profiles.
+    pub profile_name: Option<String>,
     pub family: Family,
     /// Profile folder (`~/Library/Safari` for Safari).
     pub profile: PathBuf,
@@ -82,6 +84,7 @@ pub fn detect(home: &Path) -> Vec<Source> {
     if safari.is_dir() {
         sources.push(Source {
             name: "Safari".into(),
+            profile_name: None,
             family: Family::Safari,
             profile: safari,
         });
@@ -123,11 +126,8 @@ fn chromium_profiles(name: &str, root: &Path) -> Vec<Source> {
                 .unwrap_or(&folder)
                 .to_owned();
             Source {
-                name: if several {
-                    format!("{name}（{label}）")
-                } else {
-                    name.to_owned()
-                },
+                name: name.to_owned(),
+                profile_name: several.then_some(label),
                 family: Family::Chromium,
                 profile: root.join(folder),
             }
@@ -158,11 +158,8 @@ fn firefox_profiles(name: &str, root: &Path) -> Vec<Source> {
                 .map_or(folder.as_str(), |(_, n)| n)
                 .to_owned();
             Source {
-                name: if several {
-                    format!("{name}（{label}）")
-                } else {
-                    name.to_owned()
-                },
+                name: name.to_owned(),
+                profile_name: several.then_some(label),
                 family: Family::Firefox,
                 profile,
             }
@@ -369,6 +366,7 @@ mod tests {
         drop(connection);
         let source = Source {
             name: "Firefox".into(),
+            profile_name: None,
             family: Family::Firefox,
             profile: dir.clone(),
         };
@@ -386,6 +384,7 @@ mod tests {
     fn missing_file_is_not_found() {
         let source = Source {
             name: "Chrome".into(),
+            profile_name: None,
             family: Family::Chromium,
             profile: PathBuf::from("/nonexistent-noctis"),
         };

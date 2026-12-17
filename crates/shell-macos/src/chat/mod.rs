@@ -12,7 +12,7 @@
 
 use std::cell::{Cell, OnceCell, RefCell};
 
-use noctis_agent::adapter::{AgentKind, Choice};
+use noctis_agent::adapter::AgentKind;
 use noctis_agent::transcript::Change;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
@@ -69,8 +69,6 @@ const INPUT_BOTTOM_ROW_HEIGHT: f64 = 34.0;
 /// Maximum attached-tab title length, in characters.
 const CHIP_TITLE_MAX_CHARS: usize = 16;
 
-pub(crate) const SUMMARIZE_PROMPT: &str = "このページを要約してください。";
-
 /// Points.
 const PADDING: f64 = 8.0;
 
@@ -92,6 +90,10 @@ const SEND_SYMBOL_POINT_SIZE: f64 = 22.0;
 const TITLE_MAX_CHARS: usize = 40;
 
 const CHAT_HTML: &str = include_str!("chat.html");
+
+/// Replaced in chat.html with the UI strings (a JSON object) and the UI language.
+const CHAT_STRINGS_MARKER: &str = "/*STRINGS*/{}";
+const CHAT_LANG_MARKER: &str = "/*LANG*/";
 
 /// Separates the agent and space id in a new-chat menu item's represented value.
 const NEW_CHAT_SEPARATOR: char = '\u{1f}';
@@ -428,14 +430,14 @@ impl ChatPanel {
             750.0,
             objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
         );
-        popup.setAccessibilityLabel(Some(&NSString::from_str("エージェント")));
+        popup.setAccessibilityLabel(Some(&NSString::from_str(&tr!("agent-chat-picker"))));
         root.addSubview(&popup);
         // Right-hand buttons look like toolbar buttons (background on hover).
         let new_chat = ToolbarButton::new(
             mtm,
             "noctis.chat.new",
-            toolbar_symbol("square.and.pencil", "新しいエージェント").as_deref(),
-            "新しいエージェント",
+            toolbar_symbol("square.and.pencil", &tr!("agent-chat-new")).as_deref(),
+            &tr!("agent-chat-new"),
             self,
             sel!(showNewChatMenu:),
         );
@@ -443,8 +445,8 @@ impl ChatPanel {
         let more = ToolbarButton::new(
             mtm,
             "noctis.chat.more",
-            toolbar_symbol("ellipsis", "その他").as_deref(),
-            "その他",
+            toolbar_symbol("ellipsis", &tr!("agent-chat-more")).as_deref(),
+            &tr!("agent-chat-more"),
             self,
             sel!(showMoreMenu:),
         );
@@ -488,31 +490,33 @@ impl ChatPanel {
         input.setTextContainerInset(NSSize::new(0.0, INPUT_TEXT_INSET - 2.0));
         // Writing Tools from the context menu only, without the floating button.
         input.setWritingToolsBehavior(objc2_app_kit::NSWritingToolsBehavior::Limited);
-        input.setAccessibilityLabel(Some(&NSString::from_str("メッセージ")));
+        input.setAccessibilityLabel(Some(&NSString::from_str(&tr!("agent-chat-message"))));
         // The delegate is weak; WindowController keeps the ChatPanel alive until the window closes.
         input.setDelegate(Some(ProtocolObject::from_ref(self)));
         input_box.addSubview(&scroll);
-        let placeholder =
-            NSTextField::labelWithString(&NSString::from_str("メッセージを入力"), mtm);
+        let placeholder = NSTextField::labelWithString(
+            &NSString::from_str(&tr!("agent-chat-message-placeholder")),
+            mtm,
+        );
         placeholder.setTextColor(Some(&NSColor::placeholderTextColor()));
         placeholder.setTranslatesAutoresizingMaskIntoConstraints(false);
         input_box.addSubview(&placeholder);
         let send = secondary_symbol_button(
             mtm,
             "arrow.up.circle.fill",
-            "送信",
+            &tr!("agent-chat-send"),
             self,
             sel!(sendMessage:),
         );
-        send.setImage(send_symbol("arrow.up.circle.fill", "送信").as_deref());
-        send.setToolTip(Some(&NSString::from_str("送信（Enter）")));
+        send.setImage(send_symbol("arrow.up.circle.fill", &tr!("agent-chat-send")).as_deref());
+        send.setToolTip(Some(&NSString::from_str(&tr!("agent-chat-send-tooltip"))));
         input_box.addSubview(&send);
         // Bottom left: attach button and attached tabs.
         let attach = ToolbarButton::new(
             mtm,
             "noctis.chat.attach",
-            toolbar_symbol("paperclip", "タブを添付").as_deref(),
-            "タブを添付",
+            toolbar_symbol("paperclip", &tr!("agent-chat-attach")).as_deref(),
+            &tr!("agent-chat-attach"),
             self,
             sel!(showAttachMenu:),
         );
@@ -649,7 +653,7 @@ impl ChatPanel {
         let _ = ivars.send.set(send);
         let _ = ivars.attach.set(attach);
         let _ = ivars.chips.set(chips);
-        web_view.load_html(CHAT_HTML, None);
+        web_view.load_html(&chat_html(), None);
     }
 
     /// Sends, or stops while a reply is in progress.
@@ -730,7 +734,7 @@ impl ChatPanel {
             .filter(|tab| space.is_some() && tab.space == space)
             .collect();
         if tabs.is_empty() {
-            let item = menu_item(mtm, "添付できるタブがありません", None, "");
+            let item = menu_item(mtm, &tr!("agent-chat-attach-none"), None, "");
             item.setEnabled(false);
             menu.addItem(&item);
         }
@@ -789,11 +793,12 @@ impl ChatPanel {
             );
             chip.setBezelStyle(objc2_app_kit::NSBezelStyle::AccessoryBar);
             chip.setControlSize(objc2_app_kit::NSControlSize::Small);
-            chip.setImage(ui::symbol_image("xmark", "添付を外す").as_deref());
+            chip.setImage(ui::symbol_image("xmark", &tr!("agent-chat-detach")).as_deref());
             chip.setImagePosition(objc2_app_kit::NSCellImagePosition::ImageTrailing);
             chip.setTag(isize::try_from(*key).unwrap_or(-1));
-            chip.setToolTip(Some(&NSString::from_str(&format!(
-                "{title}（クリックで添付を外す）"
+            chip.setToolTip(Some(&NSString::from_str(&tr!(
+                "agent-chat-detach-tooltip",
+                title = title.as_str()
             ))));
             chips.addArrangedSubview(&chip);
         }
@@ -914,7 +919,7 @@ impl ChatPanel {
         let mtm = self.mtm();
         let space = self.prompt_space();
         let menu = NSMenu::new(mtm);
-        let header = menu_item(mtm, "表示中のタブと比べるタブ", None, "");
+        let header = menu_item(mtm, &tr!("agent-chat-compare-header"), None, "");
         header.setEnabled(false);
         menu.addItem(&header);
         let tabs: Vec<_> = all_controllers()
@@ -923,7 +928,7 @@ impl ChatPanel {
             .filter(|t| space.is_some() && t.space == space && t.id.raw() != active)
             .collect();
         if tabs.is_empty() {
-            let item = menu_item(mtm, "比べられるタブがありません", None, "");
+            let item = menu_item(mtm, &tr!("agent-chat-compare-none"), None, "");
             item.setEnabled(false);
             menu.addItem(&item);
         }
@@ -1006,7 +1011,8 @@ impl ChatPanel {
                 let index = match change {
                     Change::Appended(index) | Change::Updated(index) => index,
                 };
-                let item = agent::item_json(session, index);
+                let mut item = agent::item_json(session, index);
+                add_display_text(&mut item);
                 self.run_script(&format!("noctis.apply({index}, {item})"));
             }
             Update::Reset(session) if Some(session) == current => self.render(),
@@ -1035,7 +1041,7 @@ impl ChatPanel {
         let sessions = agent::sessions();
         let current = self.ivars().session.get();
         if sessions.is_empty() || current.is_none() {
-            let item = menu_item(mtm, "新しいエージェント", None, "");
+            let item = menu_item(mtm, &tr!("agent-chat-new"), None, "");
             item.setTag(0);
             item.setEnabled(false);
             menu.addItem(&item);
@@ -1051,7 +1057,7 @@ impl ChatPanel {
             ));
             for session in in_space.into_iter().rev() {
                 let title = if session.kind == AgentKind::External && session.title.is_empty() {
-                    "外部のエージェントの接続".to_owned()
+                    tr!("agent-chat-external-session")
                 } else {
                     session_title(&session.title)
                 };
@@ -1085,11 +1091,11 @@ impl ChatPanel {
             ));
             for kind in AgentKind::ALL.into_iter().chain([AgentKind::External]) {
                 let title = if kind == AgentKind::External {
-                    "外部のエージェントから接続…"
+                    tr!("agent-chat-connect-external")
                 } else {
-                    kind.title()
+                    kind.title().to_owned()
                 };
-                let item = menu_item(mtm, title, Some(sel!(newChat:)), "");
+                let item = menu_item(mtm, &title, Some(sel!(newChat:)), "");
                 item.set_target_action(self, sel!(newChat:));
                 let spec = format!("{}{NEW_CHAT_SEPARATOR}{}", kind.key(), space.id);
                 set_represented_object(&item, &NSString::from_str(&spec));
@@ -1110,32 +1116,36 @@ impl ChatPanel {
         {
             if kind == AgentKind::External {
                 for (title, action) in [
-                    (
-                        "接続のコマンドをコピー（Claude Code）",
-                        sel!(copyExternalCommand:),
-                    ),
-                    (
-                        "接続の設定をコピー（MCP の JSON）",
-                        sel!(copyExternalConfig:),
-                    ),
+                    (tr!("agent-chat-copy-command"), sel!(copyExternalCommand:)),
+                    (tr!("agent-chat-copy-config"), sel!(copyExternalConfig:)),
                 ] {
-                    let item = menu_item(mtm, title, Some(action), "");
+                    let item = menu_item(mtm, &title, Some(action), "");
                     item.set_target_action(self, action);
                     menu.addItem(&item);
                 }
                 menu.addItem(&NSMenuItem::separatorItem(mtm));
             }
             let settings = agent::model_settings(session);
+            let models: Vec<(&str, String)> = kind
+                .models()
+                .iter()
+                .map(|c| (c.id, c.title.to_owned()))
+                .collect();
+            let efforts: Vec<(&str, String)> = kind
+                .efforts()
+                .iter()
+                .map(|id| (*id, effort_title(id)))
+                .collect();
             for (title, choices, current, action) in [
                 (
-                    "モデル",
-                    kind.models(),
+                    tr!("agent-chat-model"),
+                    models,
                     settings.model.as_deref(),
                     sel!(selectModel:),
                 ),
                 (
-                    "思考の深さ",
-                    kind.efforts(),
+                    tr!("agent-chat-effort"),
+                    efforts,
                     settings.effort.as_deref(),
                     sel!(selectEffort:),
                 ),
@@ -1143,17 +1153,17 @@ impl ChatPanel {
                 if choices.is_empty() {
                     continue;
                 }
-                let item = menu_item(mtm, title, None, "");
-                item.setSubmenu(Some(&self.choice_menu(choices, current, action)));
+                let item = menu_item(mtm, &title, None, "");
+                item.setSubmenu(Some(&self.choice_menu(&choices, current, action)));
                 menu.addItem(&item);
             }
             if kind.can_delegate() {
                 let action = sel!(toggleDelegate:);
-                let item = menu_item(mtm, "ブラウザの操作を Haiku に任せる", Some(action), "");
+                let item = menu_item(mtm, &tr!("agent-chat-delegate"), Some(action), "");
                 item.set_target_action(self, action);
-                item.setToolTip(Some(&NSString::from_str(
-                    "会話は選んだモデルのまま、ページの操作は Haiku のサブエージェントに任せます",
-                )));
+                item.setToolTip(Some(&NSString::from_str(&tr!(
+                    "agent-chat-delegate-tooltip"
+                ))));
                 menu.addItem(&item);
             }
             if kind != AgentKind::External {
@@ -1166,38 +1176,38 @@ impl ChatPanel {
                 .any(|s| s.id == session && s.kind != AgentKind::External && !s.title.is_empty())
         {
             let action = sel!(saveAsRecipe:);
-            let item = menu_item(mtm, "この会話をレシピにする…", Some(action), "");
+            let item = menu_item(mtm, &tr!("agent-chat-save-recipe"), Some(action), "");
             item.set_target_action(self, action);
             menu.addItem(&item);
             menu.addItem(&NSMenuItem::separatorItem(mtm));
         }
         for (title, action) in [
-            ("ページの操作を確認しない", sel!(toggleAutoApprove:)),
-            ("会話を消去（/clear）", sel!(clearChat:)),
-            ("エージェントを削除", sel!(deleteChat:)),
+            (tr!("agent-chat-auto-approve"), sel!(toggleAutoApprove:)),
+            (tr!("agent-chat-clear"), sel!(clearChat:)),
+            (tr!("agent-chat-delete"), sel!(deleteChat:)),
         ] {
-            let item = menu_item(mtm, title, Some(action), "");
+            let item = menu_item(mtm, &title, Some(action), "");
             item.set_target_action(self, action);
             menu.addItem(&item);
         }
         menu
     }
 
-    /// Model or effort choices; the first is the default and the current one is checked.
+    /// Model or effort choices (id, title) after a default entry; the current one is checked.
     fn choice_menu(
         &self,
-        choices: &[Choice],
+        choices: &[(&str, String)],
         current: Option<&str>,
         action: Sel,
     ) -> Retained<NSMenu> {
         let mtm = self.mtm();
         let menu = NSMenu::new(mtm);
-        let entries = std::iter::once(("", "既定")).chain(choices.iter().map(|c| (c.id, c.title)));
-        for (id, title) in entries {
+        let default = ("", tr!("agent-chat-default-choice"));
+        for (id, title) in std::iter::once(&default).chain(choices) {
             let item = menu_item(mtm, title, Some(action), "");
             item.set_target_action(self, action);
             crate::cocoa::set_represented_object(&item, &NSString::from_str(id));
-            let selected = current.unwrap_or_default() == id;
+            let selected = current.unwrap_or_default() == *id;
             item.setState(if selected {
                 NSControlStateValueOn
             } else {
@@ -1219,7 +1229,10 @@ impl ChatPanel {
 
     fn render(&self) {
         let session = self.ivars().session.get();
-        let items = session.map_or(Value::Array(Vec::new()), agent::transcript_json);
+        let mut items = session.map_or(Value::Array(Vec::new()), agent::transcript_json);
+        if let Value::Array(list) = &mut items {
+            list.iter_mut().for_each(add_display_text);
+        }
         let placeholder = Self::placeholder_text(session);
         // Quick prompt buttons are hidden for external agents and private windows.
         let external = session.and_then(Self::session_kind) == Some(AgentKind::External);
@@ -1251,21 +1264,20 @@ impl ChatPanel {
                     .into_iter()
                     .find(|w| w.id == summary.space)
                     .map_or(summary.space.clone(), |w| w.name);
-                format!(
-                    "noctis の外で動くエージェント（Claude Code の CLI など）から、「{space}」のタブを読んだり操作したりできるようにします。ほかのスペースには触れません。\n\n右上の「…」から接続のコマンドか設定をコピーし、ターミナルで実行するか、MCP クライアントの設定に貼り付けてください。noctis を開いている間だけ接続できます。操作の確認と記録はこのエージェントに出ます。接続をやめるときは、このエージェントを削除してください。"
-                )
+                tr!("agent-chat-external-intro", space = space)
             }
             Some(summary) => {
                 let space = crate::space::all()
                     .into_iter()
                     .find(|w| w.id == summary.space)
                     .map_or(summary.space.clone(), |w| w.name);
-                format!(
-                    "{} が「{space}」のタブを読んだり操作したりできます。ほかのスペースには触れません。",
-                    summary.kind.title()
+                tr!(
+                    "agent-chat-intro",
+                    agent = summary.kind.title(),
+                    space = space
                 )
             }
-            None => "メッセージを送ると、このスペースで Claude Code のエージェントを始めます。右上のボタンからエージェントを選んで始めることもできます。".to_owned(),
+            None => tr!("agent-chat-start"),
         }
     }
 
@@ -1281,25 +1293,29 @@ impl ChatPanel {
             attach.setHidden(external);
         }
         if let Some(placeholder) = ivars.placeholder.get() {
-            placeholder.setStringValue(&NSString::from_str(if external {
-                "外部のエージェントの側で指示してください"
+            placeholder.setStringValue(&NSString::from_str(&if external {
+                tr!("agent-chat-external-placeholder")
             } else {
-                "メッセージを入力"
+                tr!("agent-chat-message-placeholder")
             }));
             placeholder.setHidden(self.input().string().length() > 0);
         }
         if let Some(send) = ivars.send.get() {
-            let (symbol, description) = if busy {
-                ("stop.circle.fill", "停止")
+            let (symbol, description, tooltip) = if busy {
+                (
+                    "stop.circle.fill",
+                    tr!("agent-chat-stop"),
+                    tr!("agent-chat-stop"),
+                )
             } else {
-                ("arrow.up.circle.fill", "送信")
+                (
+                    "arrow.up.circle.fill",
+                    tr!("agent-chat-send"),
+                    tr!("agent-chat-send-tooltip"),
+                )
             };
-            send.setImage(send_symbol(symbol, description).as_deref());
-            send.setToolTip(Some(&NSString::from_str(if busy {
-                "停止"
-            } else {
-                "送信（Enter）"
-            })));
+            send.setImage(send_symbol(symbol, &description).as_deref());
+            send.setToolTip(Some(&NSString::from_str(&tooltip)));
             send.setHidden(external);
             let color = if busy || self.input().string().length() > 0 {
                 NSColor::controlAccentColor()
@@ -1348,7 +1364,7 @@ impl ChatPanel {
 fn session_title(title: &str) -> String {
     let title = title.lines().next().unwrap_or_default().trim();
     if title.is_empty() {
-        return "新しいエージェント".to_owned();
+        return tr!("agent-chat-new");
     }
     truncate(title, TITLE_MAX_CHARS)
 }
@@ -1420,9 +1436,113 @@ fn represented_choice(sender: Option<&NSMenuItem>) -> Option<String> {
 fn agent_subtitle(session: SessionId, kind: AgentKind) -> String {
     let model = agent::model_settings(session).model;
     match model.and_then(|id| kind.models().iter().find(|c| c.id == id)) {
-        Some(choice) => format!("{} · {}", kind.title(), choice.title),
-        None => kind.title().to_owned(),
+        Some(choice) => tr!(
+            "agent-chat-subtitle-model",
+            agent = agent_name(kind),
+            model = choice.title
+        ),
+        None => agent_name(kind),
     }
+}
+
+/// The agent's name: the product name, or a generic one for external agents.
+fn agent_name(kind: AgentKind) -> String {
+    if kind == AgentKind::External {
+        tr!("agent-external")
+    } else {
+        kind.title().to_owned()
+    }
+}
+
+fn effort_title(id: &str) -> String {
+    match id {
+        "low" => tr!("agent-chat-effort-low"),
+        "medium" => tr!("agent-chat-effort-medium"),
+        "high" => tr!("agent-chat-effort-high"),
+        _ => id.to_owned(),
+    }
+}
+
+/// What a tool does, for the conversation; unknown tools show their name.
+fn tool_label(tool: &str) -> String {
+    match tool {
+        "list_tabs" => tr!("agent-tool-list-tabs"),
+        "page_snapshot" => tr!("agent-tool-page-snapshot"),
+        "page_text" => tr!("agent-tool-page-text"),
+        "page_selection" => tr!("agent-tool-page-selection"),
+        "page_screenshot" => tr!("agent-tool-page-screenshot"),
+        "search_history" => tr!("agent-tool-search-history"),
+        "list_bookmarks" => tr!("agent-tool-list-bookmarks"),
+        "click" => tr!("agent-tool-click"),
+        "type" => tr!("agent-tool-type"),
+        "press_key" => tr!("agent-tool-press-key"),
+        "select_option" => tr!("agent-tool-select-option"),
+        "scroll" => tr!("agent-tool-scroll"),
+        "wait_for" => tr!("agent-tool-wait-for"),
+        "navigate" => tr!("agent-tool-navigate"),
+        "back" => tr!("agent-tool-back"),
+        "forward" => tr!("agent-tool-forward"),
+        "reload" => tr!("agent-tool-reload"),
+        "open_tab" => tr!("agent-tool-open-tab"),
+        "close_tab" => tr!("agent-tool-close-tab"),
+        "fetch" => tr!("agent-tool-fetch"),
+        "upload_file" => tr!("agent-tool-upload-file"),
+        "batch" => tr!("agent-tool-batch"),
+        "devtools_command" => tr!("agent-tool-devtools-command"),
+        "network_mock" => tr!("agent-tool-network-mock"),
+        "har_export" => tr!("agent-tool-har-export"),
+        "emulate" => tr!("agent-tool-emulate"),
+        "Agent" | "Task" => tr!("agent-tool-delegate"),
+        _ => tool.to_owned(),
+    }
+}
+
+/// Adds the localized text chat.html shows for a transcript item: tool labels, the approval
+/// prompt, and the wording of notices recorded as events.
+fn add_display_text(item: &mut Value) {
+    let tool = item["tool"].as_str().map(tool_label);
+    match item["kind"].as_str() {
+        Some("tool") => item["label"] = json!(tool),
+        Some("approval") => {
+            item["prompt"] = json!(if item["reason"].is_string() {
+                tr!("agent-approval-once")
+            } else {
+                tr!(
+                    "agent-approval-site",
+                    action = tool.clone().unwrap_or_default()
+                )
+            });
+            item["label"] = json!(tool);
+        }
+        Some("notice") => match item["event"].as_str() {
+            Some("denied") => {
+                let tool = item["tool"].as_str().unwrap_or_default().to_owned();
+                item["text"] = json!(tr!("agent-notice-denied", tool = tool));
+            }
+            Some("interrupted") => item["text"] = json!(tr!("agent-notice-interrupted")),
+            _ => {}
+        },
+        _ => {}
+    }
+}
+
+/// chat.html with its UI strings filled in.
+fn chat_html() -> String {
+    let strings = json!({
+        "typing": tr!("agent-chat-typing"),
+        "promptSettings": tr!("agent-chat-prompt-settings"),
+        "allowOnce": tr!("agent-approval-allow-once"),
+        "allowSite": tr!("agent-approval-allow-site"),
+        "allowedOnce": tr!("agent-approval-allowed-once"),
+        "allowedSite": tr!("agent-approval-allowed-site"),
+        "deny": tr!("agent-approval-deny"),
+        "denied": tr!("agent-approval-denied"),
+    });
+    // Inside a <script> element, "</" could end it early.
+    let strings = strings.to_string().replace("</", "<\\/");
+    CHAT_HTML
+        .replace(CHAT_STRINGS_MARKER, &strings)
+        .replace(CHAT_LANG_MARKER, crate::i18n::language())
 }
 
 /// Link prefix for approval card answers.
@@ -1523,8 +1643,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn chat_html_gets_its_strings() {
+        let html = chat_html();
+        assert!(!html.contains(CHAT_STRINGS_MARKER), "strings");
+        assert!(!html.contains(CHAT_LANG_MARKER), "language");
+    }
+
+    #[test]
+    fn notices_and_tools_get_display_text() {
+        let mut notice = json!({ "kind": "notice", "event": "denied", "tool": "Bash" });
+        add_display_text(&mut notice);
+        assert!(
+            notice["text"].as_str().is_some_and(|t| t.contains("Bash")),
+            "{notice}"
+        );
+        let mut approval = json!({ "kind": "approval", "tool": "click", "reason": null });
+        add_display_text(&mut approval);
+        assert_eq!(approval["label"], "Click", "label");
+        assert!(
+            approval["prompt"]
+                .as_str()
+                .is_some_and(|t| t.contains("Click")),
+            "{approval}"
+        );
+    }
+
+    #[test]
     fn titles_are_shortened() {
-        assert_eq!(session_title(""), "新しいエージェント", "empty");
+        assert_eq!(session_title(""), "New Agent", "empty");
         assert_eq!(session_title("hello\nworld"), "hello", "first line");
         let long = "あ".repeat(TITLE_MAX_CHARS + 5);
         assert_eq!(

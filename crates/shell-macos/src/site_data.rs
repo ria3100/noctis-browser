@@ -30,18 +30,17 @@ pub(crate) enum Kind {
 }
 
 impl Kind {
-    fn texts(self) -> (&'static str, &'static str, &'static str) {
+    fn texts(self) -> (String, String, String) {
         match self {
             Kind::Cache => (
-                "キャッシュを消去しますか？",
-                "読み込んだページや画像の一時的な写しを消します。ログインの状態は残ります。",
-                "キャッシュを消去しました。",
+                tr!("privacy-clear-cache-title"),
+                tr!("privacy-clear-cache-message"),
+                tr!("privacy-clear-cache-done"),
             ),
             Kind::All => (
-                "Cookie とサイトのデータを消去しますか？",
-                "Cookie・ローカルストレージ・キャッシュなど、Web サイトが保存したデータをすべて消します。\
-                 ほとんどのサイトでログインが解除されます。",
-                "Cookie とサイトのデータを消去しました。",
+                tr!("privacy-clear-site-data-title"),
+                tr!("privacy-clear-site-data-message"),
+                tr!("privacy-clear-site-data-done"),
             ),
         }
     }
@@ -69,11 +68,11 @@ impl WindowController {
         let (title, message, done_message) = kind.texts();
         let alert = NSAlert::new(self.mtm());
         alert.setAlertStyle(NSAlertStyle::Warning);
-        alert.setMessageText(&NSString::from_str(title));
-        alert.setInformativeText(&NSString::from_str(message));
-        alert.addButtonWithTitle(&NSString::from_str("消去"));
+        alert.setMessageText(&NSString::from_str(&title));
+        alert.setInformativeText(&NSString::from_str(&message));
+        alert.addButtonWithTitle(&NSString::from_str(&tr!("privacy-clear")));
         alert
-            .addButtonWithTitle(&NSString::from_str("キャンセル"))
+            .addButtonWithTitle(&NSString::from_str(&tr!("privacy-cancel")))
             .setKeyEquivalent(&NSString::from_str("\u{1b}"));
         let this = self.retain();
         let window = window_for_sheet.retain();
@@ -89,13 +88,14 @@ impl WindowController {
             stores.extend(crate::extensions::personal_pages_store(mtm));
             let remaining = Rc::new(Cell::new(stores.len()));
             let window = window.clone();
+            let done_message = done_message.clone();
             let done = RcBlock::new(move || {
                 remaining.set(remaining.get().saturating_sub(1));
                 if remaining.get() > 0 {
                     return;
                 }
                 let alert = NSAlert::new(mtm);
-                alert.setMessageText(&NSString::from_str(done_message));
+                alert.setMessageText(&NSString::from_str(&done_message));
                 alert.beginSheetModalForWindow_completionHandler(&window, None);
             });
             for store in stores {

@@ -223,10 +223,10 @@ pub(super) fn spawn(
 /// Background thread: finds and spawns the executable, then forwards stdout line by line to the main thread.
 fn run(session: SessionId, serial: u64, kind: AgentKind, args: &[String], cwd: &Path, log: &Path) {
     let Some(program) = find_program(kind.program()) else {
-        let message = format!(
-            "{}（{}）が見つかりません。インストールしてサインインしてから、もう一度送ってください。",
-            kind.title(),
-            kind.program()
+        let message = tr!(
+            "agent-not-found",
+            agent = kind.title(),
+            program = kind.program()
         );
         on_main(move || failed(session, serial, message));
         return;

@@ -40,13 +40,13 @@ impl WindowController {
             .heightAnchor()
             .constraintEqualToConstant(TOOLBAR_BUTTON_HEIGHT)
             .setActive(true);
-        let label = "拡張機能";
-        let image = toolbar_symbol(EXTENSIONS_SYMBOL, label);
+        let label = tr!("extensions-toolbar");
+        let image = toolbar_symbol(EXTENSIONS_SYMBOL, &label);
         let button = ToolbarButton::new(
             mtm,
             ITEM_EXTENSIONS,
             image.as_deref(),
-            label,
+            &label,
             self,
             sel!(showExtensionsMenu:),
         );
@@ -57,7 +57,7 @@ impl WindowController {
             .set(Retained::into_super(button));
         let _ = self.ivars().extensions_stack.set(stack.clone());
         let item = ButtonToolbarItem::new(mtm, identifier, &stack);
-        item.setLabel(&NSString::from_str(label));
+        item.setLabel(&NSString::from_str(&label));
         item.setBordered(false);
         let _ = self
             .ivars()
@@ -139,7 +139,11 @@ impl WindowController {
             let tip = if badge.is_empty() {
                 name.clone()
             } else {
-                format!("{name}（{badge}）")
+                tr!(
+                    "extensions-label-badge",
+                    name = name.as_str(),
+                    badge = badge.as_str()
+                )
             };
             let button = ToolbarButton::new(
                 self.mtm(),
@@ -169,9 +173,7 @@ impl WindowController {
         let current = self.current_extensions();
         if current.is_empty() {
             let empty = NSMenuItem::new(mtm);
-            empty.setTitle(&NSString::from_str(
-                "このスペースで有効な拡張機能はありません",
-            ));
+            empty.setTitle(&NSString::from_str(&tr!("extensions-menu-none")));
             empty.setEnabled(false);
             menu.addItem(&empty);
         }
@@ -180,7 +182,11 @@ impl WindowController {
             let title = if badge.is_empty() {
                 name
             } else {
-                format!("{name}（{badge}）")
+                tr!(
+                    "extensions-label-badge",
+                    name = name.as_str(),
+                    badge = badge.as_str()
+                )
             };
             let item = menu_item(mtm, &title, None, "");
             item.set_target_action(self, sel!(performExtensionAction:));
@@ -203,12 +209,12 @@ impl WindowController {
                 });
                 pinned.addItem(&item);
             }
-            let parent = menu_item(mtm, "ツールバーに表示", None, "");
+            let parent = menu_item(mtm, &tr!("extensions-pin"), None, "");
             parent.setSubmenu(Some(&pinned));
             menu.addItem(&parent);
         }
         menu.addItem(&NSMenuItem::separatorItem(mtm));
-        let settings = menu_item(mtm, "拡張機能の設定…", None, "");
+        let settings = menu_item(mtm, &tr!("extensions-menu-settings"), None, "");
         settings.set_target_action(self, sel!(showExtensionSettings:));
         menu.addItem(&settings);
         *self.ivars().extension_ids.borrow_mut() = current.into_iter().map(|(e, _)| e.id).collect();

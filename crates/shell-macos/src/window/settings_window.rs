@@ -1069,10 +1069,8 @@ impl WindowController {
 
     fn translation_popup(&self) -> Retained<NSView> {
         let current = translation_engine();
-        let items: Vec<(&str, isize)> = TranslationEngine::ALL
-            .iter()
-            .map(|engine| (engine.title(), 0))
-            .collect();
+        let titles: Vec<String> = TranslationEngine::ALL.iter().map(|e| e.title()).collect();
+        let items: Vec<(&str, isize)> = titles.iter().map(|title| (title.as_str(), 0)).collect();
         let selected = TranslationEngine::ALL
             .iter()
             .position(|engine| *engine == current)
@@ -1082,10 +1080,11 @@ impl WindowController {
 
     fn theme_popup(&self) -> Retained<NSView> {
         let current = Theme::load();
-        let items: Vec<(&str, isize)> = Theme::ALL
+        let titles: Vec<(String, isize)> = Theme::ALL
             .iter()
             .map(|theme| (theme.title(), theme.tag()))
             .collect();
+        let items: Vec<(&str, isize)> = titles.iter().map(|(t, tag)| (t.as_str(), *tag)).collect();
         let selected = Theme::ALL.iter().position(|t| *t == current).unwrap_or(0);
         self.settings_popup(&items, selected, sel!(themeChanged:))
     }

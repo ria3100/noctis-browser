@@ -83,24 +83,24 @@ impl WindowController {
         });
         menu.addItem(&NSMenuItem::separatorItem(mtm));
         let mut entries = vec![
-            ("このページを AI で要約", sel!(summarizePage:)),
-            ("このページについて AI に質問", sel!(askAboutPage:)),
+            (tr!("window-ai-summarize-page"), sel!(summarizePage:)),
+            (tr!("window-ai-ask-about-page"), sel!(askAboutPage:)),
         ];
         if selected {
             entries.insert(
                 0,
-                ("選択した部分をその場で解説", sel!(explainSelectionInline:)),
+                (
+                    tr!("window-ai-explain-selection-inline"),
+                    sel!(explainSelectionInline:),
+                ),
             );
             entries.insert(
                 1,
-                (
-                    "選択した部分を AI に説明してもらう",
-                    sel!(explainSelection:),
-                ),
+                (tr!("window-ai-explain-selection"), sel!(explainSelection:)),
             );
         }
         for (title, action) in entries {
-            let item = menu_item(mtm, title, Some(action), "");
+            let item = menu_item(mtm, &title, Some(action), "");
             item.set_target_action(self, action);
             menu.addItem(&item);
         }
@@ -148,7 +148,8 @@ impl WindowController {
                 .collect::<Vec<_>>()
                 .join("\n");
             this.ask_ai_about_page(Some(&format!(
-                "このページの次の部分を説明してください。\n\n{quoted}"
+                "{}\n\n{quoted}",
+                tr!("window-ai-explain-selection-prompt")
             )));
         });
         web_view.evaluate_script("String(window.getSelection() || '')", Some(&completion));

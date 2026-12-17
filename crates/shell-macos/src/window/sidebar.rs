@@ -182,7 +182,7 @@ fn layout_tab_row_horizontally(
 }
 
 pub(crate) fn default_favicon() -> Retained<NSImage> {
-    symbol_image("globe", "Web ページ").expect("SF Symbol exists")
+    symbol_image("globe", &tr!("sidebar-web-page")).expect("SF Symbol exists")
 }
 
 fn make_tab_list(
@@ -220,10 +220,12 @@ impl WindowController {
         // Keep overflowing text from drawing over the page during the narrowing animation.
         sidebar.setClipsToBounds(true);
 
-        let new_tab_icon = secondary_symbol_button(mtm, "plus", "新しいタブ", self, sel!(newTab:));
-        new_tab_icon.setToolTip(Some(&NSString::from_str("新しいタブ")));
+        let new_tab_title = tr!("sidebar-new-tab");
+        let new_tab_icon =
+            secondary_symbol_button(mtm, "plus", &new_tab_title, self, sel!(newTab:));
+        new_tab_icon.setToolTip(Some(&NSString::from_str(&new_tab_title)));
         sidebar.addSubview(&new_tab_icon);
-        let new_tab = button(mtm, "新しいタブ", self, sel!(newTab:));
+        let new_tab = button(mtm, &new_tab_title, self, sel!(newTab:));
         new_tab.setBordered(false);
         new_tab.setAlignment(NSTextAlignment::Left);
         new_tab.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
@@ -333,7 +335,7 @@ impl WindowController {
         let audio = secondary_symbol_button(
             mtm,
             "speaker.wave.2.fill",
-            "タブの音を消す",
+            &tr!("sidebar-media-mute"),
             self,
             sel!(toggleTabMute:),
         );
@@ -416,14 +418,9 @@ impl WindowController {
     }
 
     fn make_tab_close_button(&self) -> Retained<NSButton> {
-        let close = secondary_symbol_button(
-            self.mtm(),
-            "xmark",
-            "タブを閉じる",
-            self,
-            sel!(closeTabRow:),
-        );
-        close.setToolTip(Some(&NSString::from_str("タブを閉じる")));
+        let label = tr!("sidebar-close-tab");
+        let close = secondary_symbol_button(self.mtm(), "xmark", &label, self, sel!(closeTabRow:));
+        close.setToolTip(Some(&NSString::from_str(&label)));
         close.setSymbolConfiguration(Some(
             &NSImageSymbolConfiguration::configurationWithPointSize_weight(
                 TAB_CLOSE_SYMBOL_SIZE,
@@ -450,7 +447,8 @@ impl WindowController {
         badge.setContentViewMargins(NSSize::new(0.0, 0.0));
         badge.setTranslatesAutoresizingMaskIntoConstraints(false);
         badge.setHidden(true);
-        let button = ui::symbol_button(mtm, "xmark", "タブを閉じる", self, sel!(closeTabRow:));
+        let label = tr!("sidebar-close-tab");
+        let button = ui::symbol_button(mtm, "xmark", &label, self, sel!(closeTabRow:));
         let configuration = NSImageSymbolConfiguration::configurationWithPointSize_weight(
             COMPACT_CLOSE_SYMBOL_SIZE,
             // SAFETY: Reads an immutable AppKit constant.
@@ -458,7 +456,7 @@ impl WindowController {
         );
         button.setSymbolConfiguration(Some(&configuration));
         button.setContentTintColor(Some(&NSColor::labelColor()));
-        button.setToolTip(Some(&NSString::from_str("タブを閉じる")));
+        button.setToolTip(Some(&NSString::from_str(&label)));
         button.setTranslatesAutoresizingMaskIntoConstraints(false);
         let inner = badge.contentView().expect("NSBox has a content view");
         inner.addSubview(&button);
@@ -590,24 +588,23 @@ impl WindowController {
             row.audio.setAlphaValue(text_alpha);
             row.audio.setTag(tab.id.tag());
             let (symbol, label) = if muted {
-                ("speaker.slash.fill", "タブの音を出す")
+                ("speaker.slash.fill", tr!("sidebar-media-unmute"))
             } else {
-                ("speaker.wave.2.fill", "タブの音を消す")
+                ("speaker.wave.2.fill", tr!("sidebar-media-mute"))
             };
-            row.audio.setImage(symbol_image(symbol, label).as_deref());
-            row.audio.setToolTip(Some(&NSString::from_str(label)));
+            row.audio.setImage(symbol_image(symbol, &label).as_deref());
+            row.audio.setToolTip(Some(&NSString::from_str(&label)));
             // Pinned tabs show a pin (click to unpin) in place of the close button.
             if tab.pinned {
+                let label = tr!("sidebar-unpin-tab");
                 row.close
-                    .setImage(symbol_image("pin.fill", "ピン留めを外す").as_deref());
-                row.close
-                    .setToolTip(Some(&NSString::from_str("ピン留めを外す")));
+                    .setImage(symbol_image("pin.fill", &label).as_deref());
+                row.close.setToolTip(Some(&NSString::from_str(&label)));
                 row.close.set_target_action(self, sel!(unpinTabRow:));
             } else {
-                row.close
-                    .setImage(symbol_image("xmark", "タブを閉じる").as_deref());
-                row.close
-                    .setToolTip(Some(&NSString::from_str("タブを閉じる")));
+                let label = tr!("sidebar-close-tab");
+                row.close.setImage(symbol_image("xmark", &label).as_deref());
+                row.close.setToolTip(Some(&NSString::from_str(&label)));
                 row.close.set_target_action(self, sel!(closeTabRow:));
             }
             self.refresh_row_close(tab, row);
@@ -686,7 +683,7 @@ pub(crate) fn make_sidebar_divider(mtm: MainThreadMarker) -> Retained<NSView> {
     divider.setAccessibilityElement(true);
     // SAFETY: Reads an AppKit-defined constant.
     divider.setAccessibilityRole(Some(unsafe { NSAccessibilitySplitterRole }));
-    divider.setAccessibilityLabel(Some(&NSString::from_str("サイドバーの幅")));
+    divider.setAccessibilityLabel(Some(&NSString::from_str(&tr!("sidebar-width"))));
     Retained::into_super(divider)
 }
 

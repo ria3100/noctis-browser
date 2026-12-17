@@ -96,12 +96,12 @@ impl SuggestionRow {
         this.addSubview(&background);
 
         let (symbol, description) = if suggestion.bookmarked {
-            ("star.fill", "ブックマーク")
+            ("star.fill", tr!("sidebar-suggestion-bookmark"))
         } else {
-            ("clock", "履歴")
+            ("clock", tr!("sidebar-suggestion-history"))
         };
         let icon = NSImageView::imageViewWithImage(
-            &crate::ui::symbol_image(symbol, description).expect("SF Symbol exists"),
+            &crate::ui::symbol_image(symbol, &description).expect("SF Symbol exists"),
             mtm,
         );
         icon.setContentTintColor(Some(&NSColor::secondaryLabelColor()));

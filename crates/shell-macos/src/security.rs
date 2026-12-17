@@ -115,31 +115,25 @@ fn leaf_certificate(trust: *const OpaqueSecTrust) -> Option<Vec<u8>> {
     Some(data.to_vec())
 }
 
-/// Certificate errors the user may bypass, with the reason shown on the error page.
-const CERTIFICATE_ERRORS: [(NSInteger, &str); 4] = [
-    (
-        NSURLErrorServerCertificateHasBadDate,
-        "証明書の有効期限が切れています。",
-    ),
-    (
-        NSURLErrorServerCertificateUntrusted,
-        "証明書を信頼できません（自己署名の証明書や、別のサイトの証明書など）。",
-    ),
-    (
-        NSURLErrorServerCertificateHasUnknownRoot,
-        "証明書の発行元を信頼できません。",
-    ),
-    (
-        NSURLErrorServerCertificateNotYetValid,
-        "証明書がまだ有効になっていません。",
-    ),
-];
+/// The reason shown on the error page if `code` is a certificate error the user may bypass.
+fn certificate_error_reason(code: NSInteger) -> Option<String> {
+    let reason = if code == NSURLErrorServerCertificateHasBadDate {
+        tr!("pages-certificate-expired")
+    } else if code == NSURLErrorServerCertificateUntrusted {
+        tr!("pages-certificate-untrusted")
+    } else if code == NSURLErrorServerCertificateHasUnknownRoot {
+        tr!("pages-certificate-unknown-root")
+    } else if code == NSURLErrorServerCertificateNotYetValid {
+        tr!("pages-certificate-not-yet-valid")
+    } else {
+        return None;
+    };
+    Some(reason)
+}
 
 /// HTML of the error page if `error` is a bypassable certificate error.
 pub(crate) fn certificate_error_page(web_view: &WKWebView, error: &NSError) -> Option<String> {
-    let reason = CERTIFICATE_ERRORS
-        .iter()
-        .find_map(|(code, reason)| (*code == error.code()).then_some(*reason))?;
+    let reason = certificate_error_reason(error.code())?;
     let user_info = error.userInfo();
     let url = user_info
         .objectForKey(&NSString::from_str("NSErrorFailingURLKey"))
@@ -161,11 +155,31 @@ pub(crate) fn certificate_error_page(web_view: &WKWebView, error: &NSError) -> O
             },
         )
     });
+    let text = noctis_core::page::CertificateErrorText {
+        title: tr!("pages-certificate-title"),
+        message: tr!(
+            "pages-certificate-message",
+            host = display_host,
+            reason = reason
+        ),
+        warning: tr!("pages-certificate-warning"),
+        back: tr!("pages-back"),
+        proceed: tr!("pages-certificate-proceed"),
+    };
     Some(noctis_core::page::certificate_error_page(
-        &display_host,
-        reason,
+        &text,
         &format!("{PROCEED_SCHEME}:"),
     ))
+}
+
+/// HTML of the page shown when a load fails with `description`.
+pub(crate) fn error_page(description: &str) -> String {
+    noctis_core::page::error_page(&tr!("pages-error-title"), description)
+}
+
+/// HTML of the page shown for a connection to a port WebKit refuses.
+pub(crate) fn blocked_port_page(port: u16) -> String {
+    error_page(&tr!("pages-blocked-port", port = port))
 }
 
 pub(crate) fn forget(web_view: &WKWebView) {
@@ -257,13 +271,14 @@ pub(crate) fn state(web_view: &WKWebView) -> State {
 }
 
 /// Lock icon for the address bar: SF Symbol name and accessibility description.
-pub(crate) fn symbol(state: State) -> Option<(&'static str, &'static str)> {
+pub(crate) fn symbol(state: State) -> Option<(&'static str, String)> {
     match state {
         State::None => None,
-        State::Secure => Some(("lock.fill", "安全な接続")),
-        State::NotEncrypted | State::MixedContent | State::CertificateError => {
-            Some(("exclamationmark.triangle.fill", "安全ではない接続"))
-        }
+        State::Secure => Some(("lock.fill", tr!("privacy-connection-secure"))),
+        State::NotEncrypted | State::MixedContent | State::CertificateError => Some((
+            "exclamationmark.triangle.fill",
+            tr!("privacy-connection-not-secure"),
+        )),
     }
 }
 
@@ -276,32 +291,32 @@ impl WindowController {
         let (title, message) = match state {
             State::None => return,
             State::Secure => (
-                format!("「{host}」への接続は安全です"),
-                "この Web サイトとの通信は暗号化されていて、証明書も確認できています。",
+                tr!("privacy-security-secure", host = host),
+                tr!("privacy-security-secure-message"),
             ),
             State::NotEncrypted => (
-                format!("「{host}」への接続は安全ではありません"),
-                "この Web サイトとの通信は暗号化されていません。パスワードやクレジットカード番号などを入力しないでください。",
+                tr!("privacy-security-not-secure", host = host),
+                tr!("privacy-security-not-encrypted-message"),
             ),
             State::MixedContent => (
-                format!("「{host}」への接続は完全には安全ではありません"),
-                "このページの一部は暗号化されずに読み込まれています。",
+                tr!("privacy-security-mixed", host = host),
+                tr!("privacy-security-mixed-message"),
             ),
             State::CertificateError => (
-                format!("「{host}」への接続は安全ではありません"),
-                "この Web サイトの証明書を確認できませんでした。",
+                tr!("privacy-security-not-secure", host = host),
+                tr!("privacy-security-certificate-message"),
             ),
         };
         let alert = NSAlert::new(self.mtm());
         alert.setAlertStyle(NSAlertStyle::Informational);
         alert.setMessageText(&NSString::from_str(&title));
-        alert.setInformativeText(&NSString::from_str(message));
-        alert.addButtonWithTitle(&NSString::from_str("OK"));
+        alert.setInformativeText(&NSString::from_str(&message));
+        alert.addButtonWithTitle(&NSString::from_str(&tr!("privacy-ok")));
         // SAFETY: WKWebView's serverTrust returns an unowned SecTrustRef, or NULL.
         let trust: *const OpaqueSecTrust = unsafe { msg_send![web_view, serverTrust] };
         let can_show_certificate = state != State::NotEncrypted && !trust.is_null();
         if can_show_certificate {
-            alert.addButtonWithTitle(&NSString::from_str("証明書を表示"));
+            alert.addButtonWithTitle(&NSString::from_str(&tr!("privacy-show-certificate")));
         }
         let this = self.retain();
         let web_view = web_view.retain();

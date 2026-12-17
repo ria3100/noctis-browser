@@ -1,0 +1,20 @@
+terminal-close = ターミナルを閉じる
+terminal-cancel = キャンセル
+
+terminal-strip-page = Page
+terminal-strip-current-tab = 表示中のタブのターミナル
+terminal-strip-current-tab-named = 表示中のタブ（{ $title }）のターミナル
+terminal-strip-add = スペースのターミナルを追加
+
+terminal-paste-title = この内容を貼り付けますか？
+terminal-paste-warning = コマンドとして実行される可能性があります。
+terminal-paste = 貼り付ける
+
+terminal-command-failed = コマンドが失敗しました（終了コード { $code }）
+terminal-command-finished = コマンドが終わりました
+terminal-notification-body = { $place }・{ $elapsed }
+terminal-of-tab = タブ「{ $title }」のターミナル
+terminal-of-space = スペース「{ $name }」のターミナル
+terminal-elapsed-seconds = { $seconds } 秒
+terminal-elapsed-minutes = { $minutes } 分 { $seconds } 秒
+terminal-elapsed-hours = { $hours } 時間 { $minutes } 分

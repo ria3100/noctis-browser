@@ -154,17 +154,34 @@ fn run_import(source: &Source, space: &str, choice: Choice) -> Result<Imported, 
 }
 
 fn error_message(source: &Source, error: &ImportError) -> String {
+    let browser = display_name(source);
+    let browser = browser.as_str();
     match error {
-        ImportError::NoPermission => format!(
-            "macOS が {} のデータを読ませませんでした。システム設定の「プライバシーとセキュリティ」>「フルディスクアクセス」で noctis を許可してから、もう一度試してください。",
-            source.name
+        ImportError::NoPermission => tr!("library-import-error-permission", browser = browser),
+        ImportError::NotFound => tr!("library-import-error-not-found", browser = browser),
+        ImportError::Format => tr!("library-import-error-format", browser = browser),
+        ImportError::Io(e) => tr!(
+            "library-import-error-read",
+            browser = browser,
+            error = e.to_string()
         ),
-        ImportError::NotFound => format!("{} のデータが見つかりませんでした。", source.name),
-        ImportError::Format => format!("{} のデータの形式を読めませんでした。", source.name),
-        ImportError::Io(e) => format!("{} のデータを読めませんでした（{e}）。", source.name),
-        ImportError::Sqlite(e) => {
-            format!("{} のデータベースを読めませんでした（{e}）。", source.name)
-        }
+        ImportError::Sqlite(e) => tr!(
+            "library-import-error-database",
+            browser = browser,
+            error = e.to_string()
+        ),
+    }
+}
+
+/// The browser name, with the profile name when the browser has several.
+fn display_name(source: &Source) -> String {
+    match &source.profile_name {
+        Some(profile) => tr!(
+            "library-import-browser-profile",
+            browser = source.name.as_str(),
+            profile = profile.as_str()
+        ),
+        None => source.name.clone(),
     }
 }
 
@@ -205,21 +222,17 @@ impl WindowController {
         let sources = home().map_or_default(|h| import::detect(&h));
         if sources.is_empty() {
             let alert = NSAlert::new(mtm);
-            alert.setMessageText(&NSString::from_str("取り込めるブラウザがありません"));
-            alert.setInformativeText(&NSString::from_str(
-                "Safari・Chrome 系（Chrome・Arc・Brave・Edge・Vivaldi・Opera）・Firefox 系（Firefox・Zen）のデータが見つかりませんでした。",
-            ));
+            alert.setMessageText(&NSString::from_str(&tr!("library-import-none")));
+            alert.setInformativeText(&NSString::from_str(&tr!("library-import-none-message")));
             self.present_alert_sheet(&alert, |_| {});
             return;
         }
         let alert = NSAlert::new(mtm);
-        alert.setMessageText(&NSString::from_str("ほかのブラウザから取り込む"));
-        alert.setInformativeText(&NSString::from_str(
-            "選んだスペースに、ブックマークと履歴を足します（同じ URL は重ねません。フォルダは平らにします）。取り込むブラウザは閉じなくてかまいません。",
-        ));
-        alert.addButtonWithTitle(&NSString::from_str("取り込む"));
+        alert.setMessageText(&NSString::from_str(&tr!("library-import-title")));
+        alert.setInformativeText(&NSString::from_str(&tr!("library-import-message")));
+        alert.addButtonWithTitle(&NSString::from_str(&tr!("library-import-confirm")));
         alert
-            .addButtonWithTitle(&NSString::from_str("キャンセル"))
+            .addButtonWithTitle(&NSString::from_str(&tr!("library-cancel")))
             .setKeyEquivalent(&NSString::from_str("\u{1b}"));
         let height = ROW_HEIGHT * 4.0;
         let form = NSView::initWithFrame(
@@ -231,20 +244,21 @@ impl WindowController {
         );
         let x = LABEL_WIDTH + 8.0;
         let row = |n: f64| height - ROW_HEIGHT * n;
-        add_label(&form, "ブラウザ:", row(1.0));
-        add_label(&form, "取り込む:", row(2.0));
-        add_label(&form, "スペース:", row(4.0));
+        add_label(&form, &tr!("library-import-field-browser"), row(1.0));
+        add_label(&form, &tr!("library-import-field-items"), row(2.0));
+        add_label(&form, &tr!("library-import-field-space"), row(4.0));
         let popup_frame = |n: f64| {
             NSRect::new(
                 NSPoint::new(x - 3.0, row(n)),
                 NSSize::new(FIELD_WIDTH + 6.0, 26.0),
             )
         };
-        let names: Vec<&str> = sources.iter().map(|s| s.name.as_str()).collect();
+        let names: Vec<String> = sources.iter().map(display_name).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
         let browser: Retained<NSPopUpButton> = choice_popup(mtm, &names, 0, popup_frame(1.0));
         form.addSubview(&browser);
-        let bookmarks = checkbox(&form, "ブックマーク", x, row(2.0));
-        let history = checkbox(&form, "履歴", x, row(3.0));
+        let bookmarks = checkbox(&form, &tr!("library-bookmarks"), x, row(2.0));
+        let history = checkbox(&form, &tr!("library-history"), x, row(3.0));
         let spaces: Vec<(String, String)> = crate::space::all()
             .into_iter()
             .map(|s| (s.id, s.name))
@@ -296,31 +310,37 @@ impl WindowController {
         match run_import(source, space, choice) {
             Ok(imported) => {
                 crate::library::imported();
-                alert.setMessageText(&NSString::from_str(&format!(
-                    "{} から取り込みました",
-                    source.name
+                alert.setMessageText(&NSString::from_str(&tr!(
+                    "library-import-done",
+                    browser = display_name(source)
                 )));
-                let mut parts = Vec::new();
-                if choice.bookmarks {
-                    parts.push(format!(
-                        "ブックマーク {} 件（新しく足したもの）",
-                        imported.bookmarks
-                    ));
-                }
-                if choice.history {
-                    parts.push(format!("履歴 {} 件", imported.history));
-                }
-                alert.setInformativeText(&NSString::from_str(&parts.join("、")));
+                let summary = match (choice.bookmarks, choice.history) {
+                    (true, true) => tr!(
+                        "library-import-done-both",
+                        bookmarks = imported.bookmarks,
+                        history = imported.history
+                    ),
+                    (true, false) => {
+                        tr!(
+                            "library-import-done-bookmarks",
+                            bookmarks = imported.bookmarks
+                        )
+                    }
+                    (false, _) => tr!("library-import-done-history", history = imported.history),
+                };
+                alert.setInformativeText(&NSString::from_str(&summary));
                 self.present_alert_sheet(&alert, |_| {});
             }
             Err(error) => {
-                alert.setMessageText(&NSString::from_str("取り込めませんでした"));
+                alert.setMessageText(&NSString::from_str(&tr!("library-import-failed")));
                 alert.setInformativeText(&NSString::from_str(&error_message(source, &error)));
                 let permission = matches!(error, ImportError::NoPermission);
                 if permission {
-                    alert.addButtonWithTitle(&NSString::from_str("システム設定を開く"));
+                    alert.addButtonWithTitle(&NSString::from_str(&tr!(
+                        "library-import-open-settings"
+                    )));
                     alert
-                        .addButtonWithTitle(&NSString::from_str("閉じる"))
+                        .addButtonWithTitle(&NSString::from_str(&tr!("library-import-close")))
                         .setKeyEquivalent(&NSString::from_str("\u{1b}"));
                 }
                 self.present_alert_sheet(&alert, move |response| {

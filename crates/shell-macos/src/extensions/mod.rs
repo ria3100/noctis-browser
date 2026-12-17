@@ -212,7 +212,7 @@ fn save_registry() {
     if let Err(error) = std::fs::create_dir_all(&directory)
         .and_then(|()| std::fs::write(directory.join(REGISTRY_FILE), text))
     {
-        eprintln!("noctis: 拡張機能の一覧を保存できませんでした: {error}");
+        eprintln!("noctis: could not save the extension list: {error}");
     }
 }
 
@@ -256,7 +256,7 @@ fn load_extension(mtm: MainThreadMarker, entry: &Installed) {
                 crate::window::extensions_changed();
             }
             Err(message) => {
-                eprintln!("noctis: 拡張機能 {id} を読み込めませんでした: {message}");
+                eprintln!("noctis: could not load extension {id}: {message}");
                 STATE.with(|s| s.borrow_mut().failed.insert(id.clone(), message));
                 crate::window::extensions_changed();
             }
@@ -277,7 +277,7 @@ pub(crate) fn open_extension(
         match extension {
             Some(extension) => done(Ok(extension.retain_ref())),
             None => done(Err(
-                error.map_or_else(|| "不明なエラー".to_owned(), error_text)
+                error.map_or_else(|| tr!("extensions-error-unknown"), error_text)
             )),
         }
     });
@@ -499,7 +499,7 @@ fn load_context_if_enabled(controller: &WKWebExtensionController, id: &str, key:
         context.setHasAccessToPrivateData(key == PRIVATE_KEY || crate::profile::is_temporary());
         if let Err(error) = controller.loadExtensionContext_error(&context) {
             eprintln!(
-                "noctis: 拡張機能 {id} を有効にできませんでした: {}",
+                "noctis: could not enable extension {id}: {}",
                 error_text(&error)
             );
         }

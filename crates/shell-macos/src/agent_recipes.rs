@@ -11,7 +11,7 @@
 use std::cell::RefCell;
 
 use noctis_agent::adapter::AgentKind;
-use objc2_foundation::{NSString, NSTimeZone, NSUserDefaults};
+use objc2_foundation::{NSDateFormatter, NSString, NSTimeZone, NSUserDefaults};
 use serde_json::{Value, json};
 
 const DEFAULTS_KEY: &str = "AgentRecipes";
@@ -23,15 +23,16 @@ const EPOCH_WEEKDAY: i64 = 4;
 
 pub(crate) const HOUR_INTERVALS: [u32; 4] = [1, 3, 6, 12];
 
-pub(crate) const WEEKDAYS: [&str; 7] = [
-    "日曜日",
-    "月曜日",
-    "火曜日",
-    "水曜日",
-    "木曜日",
-    "金曜日",
-    "土曜日",
-];
+/// Weekday names in the UI language, starting with Sunday.
+pub(crate) fn weekday_names() -> Vec<String> {
+    let formatter = NSDateFormatter::new();
+    formatter.setLocale(Some(&crate::library::ui_locale()));
+    formatter
+        .standaloneWeekdaySymbols()
+        .iter()
+        .map(|name| name.to_string())
+        .collect()
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Schedule {
@@ -89,13 +90,16 @@ impl Schedule {
         let time = |minute: u32| format!("{}:{:02}", minute / 60, minute % 60);
         match self {
             Self::None => None,
-            Self::Daily { minute } => Some(format!("毎日 {}", time(minute))),
-            Self::Weekly { weekday, minute } => Some(format!(
-                "毎週{} {}",
-                WEEKDAYS[weekday as usize % 7],
-                time(minute)
+            Self::Daily { minute } => Some(tr!("recipes-schedule-daily-at", time = time(minute))),
+            Self::Weekly { weekday, minute } => Some(tr!(
+                "recipes-schedule-weekly-at",
+                weekday = weekday_names()
+                    .get(weekday as usize % 7)
+                    .cloned()
+                    .unwrap_or_default(),
+                time = time(minute)
             )),
-            Self::Every { hours } => Some(format!("{hours} 時間ごと")),
+            Self::Every { hours } => Some(tr!("recipes-schedule-every", hours = hours)),
         }
     }
 
@@ -388,7 +392,11 @@ mod tests {
     #[test]
     fn weekly_slot_uses_the_last_weekday() {
         let day = 20_804;
-        assert_eq!((day + EPOCH_WEEKDAY).rem_euclid(7), 4, "2026-12-17 は木曜");
+        assert_eq!(
+            (day + EPOCH_WEEKDAY).rem_euclid(7),
+            4,
+            "2026-12-17 is a Thursday"
+        );
         let at = |minute: u32| LocalNow {
             unix: 0,
             day,
@@ -432,7 +440,7 @@ mod tests {
             }
             .describe()
             .as_deref(),
-            Some("毎週月曜日 9:05")
+            Some("Every Monday at 9:05")
         );
     }
 }

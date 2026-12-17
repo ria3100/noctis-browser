@@ -66,12 +66,14 @@ impl WindowController {
             {
                 let tab_item = context_menu_item(
                     mtm,
-                    "リンクを新しいタブで開く",
+                    &tr!("window-open-link-in-new-tab"),
                     sel!(openURLInNewTab:),
                     self,
                     link,
                 );
-                tab_item.setImage(symbol_image(NEW_TAB_SYMBOL, "新しいタブ").as_deref());
+                tab_item.setImage(
+                    symbol_image(NEW_TAB_SYMBOL, &tr!("window-new-tab-label")).as_deref(),
+                );
                 let index = menu.indexOfItem(&item);
                 menu.insertItem_atIndex(&tab_item, index);
                 item.set_target_action(self, sel!(openURLInNewWindow:));
@@ -79,8 +81,10 @@ impl WindowController {
             } else if identifier == "WKMenuItemIdentifierOpenImageInNewWindow"
                 && let Some(image) = &image
             {
-                item.setTitle(&NSString::from_str("画像を新しいタブで開く"));
-                item.setImage(symbol_image(NEW_TAB_SYMBOL, "新しいタブ").as_deref());
+                item.setTitle(&NSString::from_str(&tr!("window-open-image-in-new-tab")));
+                item.setImage(
+                    symbol_image(NEW_TAB_SYMBOL, &tr!("window-new-tab-label")).as_deref(),
+                );
                 item.set_target_action(self, sel!(openURLInNewTab:));
                 set_represented_object(&item, image);
             }

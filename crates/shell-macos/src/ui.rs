@@ -50,8 +50,8 @@ pub(crate) fn symbol_button(
     target: &AnyObject,
     action: Sel,
 ) -> Retained<NSButton> {
-    let image = symbol_image(symbol, description)
-        .unwrap_or_else(|| panic!("SF Symbol {symbol} が見つからない"));
+    let image =
+        symbol_image(symbol, description).unwrap_or_else(|| panic!("SF Symbol {symbol} not found"));
     // SAFETY: `target` is a controller that outlives the button (AppKit holds targets weakly).
     let button =
         unsafe { NSButton::buttonWithImage_target_action(&image, Some(target), Some(action), mtm) };

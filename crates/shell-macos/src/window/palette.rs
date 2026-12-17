@@ -194,7 +194,7 @@ impl Palette {
         panel.setContentView(Some(&effect));
 
         let icon = NSImageView::new(mtm);
-        icon.setImage(symbol_image("magnifyingglass", "検索").as_deref());
+        icon.setImage(symbol_image("magnifyingglass", &tr!("window-search")).as_deref());
         icon.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
         icon.setFrame(NSRect::new(
             NSPoint::new(18.0, 0.0),
@@ -207,9 +207,9 @@ impl Palette {
         field.setDrawsBackground(false);
         field.setFocusRingType(NSFocusRingType::None);
         field.setFont(Some(&NSFont::systemFontOfSize(FIELD_FONT_SIZE)));
-        field.setPlaceholderString(Some(&NSString::from_str(
-            "タブ、コマンド、ブックマーク、履歴を検索",
-        )));
+        field.setPlaceholderString(Some(&NSString::from_str(&tr!(
+            "window-palette-placeholder"
+        ))));
         // SAFETY: The delegate is weak; the palette is owned by the window's ivars and outlives the panel.
         unsafe { field.setDelegate(Some(ProtocolObject::from_ref(self))) };
         effect.addSubview(&field);
@@ -289,11 +289,11 @@ impl Palette {
                 if matches(&title) || matches(&url) {
                     let space_name = space
                         .and_then(|s| spaces.iter().find(|x| x.id == s).map(|x| x.name.clone()))
-                        .unwrap_or_else(|| "プライベート".to_owned());
+                        .unwrap_or_else(|| tr!("window-palette-private"));
                     entries.push(Entry {
                         symbol: "square.on.square",
                         title: if title.is_empty() { url.clone() } else { title },
-                        detail: format!("タブ · {space_name}"),
+                        detail: tr!("window-palette-tab", space = space_name),
                         action: Action::Tab(Weak::from(&*controller), id),
                     });
                 }
@@ -354,11 +354,15 @@ impl Palette {
                     "globe"
                 },
                 title: if is_search {
-                    format!("{} で「{query}」を検索", engine.name())
+                    tr!(
+                        "window-palette-search",
+                        engine = engine.name(),
+                        query = query
+                    )
                 } else {
-                    format!("{url} を開く")
+                    tr!("window-palette-open", url = url.to_string())
                 },
-                detail: "新しいタブ".to_owned(),
+                detail: tr!("window-new-tab-label"),
                 action: Action::Open(url),
             });
         }
@@ -368,8 +372,8 @@ impl Palette {
         {
             entries.push(Entry {
                 symbol: "sparkles",
-                title: format!("このページについて AI に質問: {query}"),
-                detail: "エージェント".to_owned(),
+                title: tr!("window-palette-ask", query = query),
+                detail: tr!("window-agent"),
                 action: Action::Ask(query.to_owned()),
             });
         }

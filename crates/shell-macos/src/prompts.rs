@@ -26,21 +26,23 @@ use objc2_web_kit::{WKOpenPanelParameters, WKSecurityOrigin};
 
 use crate::window::WindowController;
 
-const ALERT_TITLE: &str = "このページからのメッセージ";
-const OK: &str = "OK";
-const CANCEL: &str = "キャンセル";
-
 fn ns(text: &str) -> Retained<NSString> {
     NSString::from_str(text)
 }
 
 impl WindowController {
     pub(crate) fn present_alert(&self, message: &NSString, done: RcBlock<dyn Fn()>) {
-        self.alert_sheet(&message.to_string(), &[OK], None, move |_| done.call(()));
+        self.alert_sheet(
+            &message.to_string(),
+            &[tr!("privacy-ok")],
+            None,
+            move |_| done.call(()),
+        );
     }
 
     pub(crate) fn present_confirm(&self, message: &NSString, done: RcBlock<dyn Fn(Bool)>) {
-        self.alert_sheet(&message.to_string(), &[OK, CANCEL], None, move |ok| {
+        let buttons = [tr!("privacy-ok"), tr!("privacy-cancel")];
+        self.alert_sheet(&message.to_string(), &buttons, None, move |ok| {
             done.call((Bool::new(ok),));
         });
     }
@@ -67,7 +69,7 @@ impl WindowController {
         let field_for_handler = field.clone();
         self.alert_sheet(
             &prompt.to_string(),
-            &[OK, CANCEL],
+            &[tr!("privacy-ok"), tr!("privacy-cancel")],
             Some(&field),
             move |ok| {
                 if ok {
@@ -148,9 +150,9 @@ impl WindowController {
                 .unwrap_or_else(|| ns("")),
             mtm,
         );
-        user.setPlaceholderString(Some(&ns("ユーザー名")));
+        user.setPlaceholderString(Some(&ns(&tr!("privacy-login-user-name"))));
         let password: Retained<NSSecureTextField> = NSSecureTextField::new(mtm);
-        password.setPlaceholderString(Some(&ns("パスワード")));
+        password.setPlaceholderString(Some(&ns(&tr!("privacy-login-password"))));
         for field in [&*user, &**password] {
             field
                 .widthAnchor()
@@ -173,23 +175,25 @@ impl WindowController {
 
         let host = space.host().to_string();
         let mut message = match space.realm().map(|r| r.to_string()) {
-            Some(realm) if !realm.is_empty() => format!("「{realm}」へのログインが必要です。"),
-            _ => "ログインが必要です。".to_owned(),
+            Some(realm) if !realm.is_empty() => {
+                tr!("privacy-login-required-realm", realm = realm)
+            }
+            _ => tr!("privacy-login-required"),
         };
         if challenge.previousFailureCount() > 0 {
-            message.push_str("\nユーザー名またはパスワードが正しくありません。");
+            message.push('\n');
+            message.push_str(&tr!("privacy-login-failed"));
         }
         if !space.receivesCredentialSecurely() {
-            message.push_str(
-                "\nこの接続は暗号化されていないため、パスワードが盗み見られるおそれがあります。",
-            );
+            message.push('\n');
+            message.push_str(&tr!("privacy-login-not-encrypted"));
         }
         let user_for_handler = user.clone();
         let password_for_handler = password.clone();
         self.alert_sheet_titled(
-            &format!("{host} にログイン"),
+            &tr!("privacy-login-title", host = host),
             &message,
-            &["ログイン", CANCEL],
+            &[tr!("privacy-login"), tr!("privacy-cancel")],
             Some(&fields),
             move |ok| {
                 if ok {
@@ -223,19 +227,19 @@ impl WindowController {
         let origin = forwarding_target(origin, objc2::sel!(host));
         // SAFETY: `forwarding_target` returned the real WKSecurityOrigin that responds to `host`.
         let host = unsafe { origin.host() }.to_string();
-        let host = if host.is_empty() {
-            "このページ".to_owned()
+        let title = if host.is_empty() {
+            tr!("privacy-permission-request-page", what = what)
         } else {
-            format!("「{host}」")
+            tr!("privacy-permission-request", host = host, what = what)
         };
         self.alert_sheet_titled(
-            &format!("{host}が{what}の使用を求めています"),
+            &title,
             &if remembered {
-                format!("許可すると、このページで{what}が使われます。選んだ内容はこのスペースに記録され、次からは尋ねません。")
+                tr!("privacy-permission-request-remembered", what = what)
             } else {
-                format!("許可すると、このページで{what}が使われます。")
+                tr!("privacy-permission-request-message", what = what)
             },
-            &["許可", "許可しない"],
+            &[tr!("privacy-allow"), tr!("privacy-deny")],
             None,
             done,
         );
@@ -251,9 +255,9 @@ impl WindowController {
         // SAFETY: `forwarding_target` returned the real WKSecurityOrigin that responds to `host`.
         let host = unsafe { origin.host() }.to_string();
         self.alert_sheet_titled(
-            &format!("「{host}」が通知の送信を求めています"),
-            "許可すると、このサイトからの通知が macOS の通知として表示されます。選んだ内容はこのスペースに記録されます。",
-            &["許可", "許可しない"],
+            &tr!("privacy-notification-request", host = host),
+            &tr!("privacy-notification-request-message"),
+            &[tr!("privacy-allow"), tr!("privacy-deny")],
             None,
             done,
         );
@@ -263,11 +267,17 @@ impl WindowController {
     fn alert_sheet(
         &self,
         message: &str,
-        buttons: &[&str],
+        buttons: &[impl AsRef<str>],
         accessory: Option<&NSView>,
         on_close: impl Fn(bool) + 'static,
     ) {
-        self.alert_sheet_titled(ALERT_TITLE, message, buttons, accessory, on_close);
+        self.alert_sheet_titled(
+            &tr!("privacy-page-alert-title"),
+            message,
+            buttons,
+            accessory,
+            on_close,
+        );
     }
 
     /// Like `alert_sheet`, with a title.
@@ -275,7 +285,7 @@ impl WindowController {
         &self,
         title: &str,
         message: &str,
-        buttons: &[&str],
+        buttons: &[impl AsRef<str>],
         accessory: Option<&NSView>,
         on_close: impl Fn(bool) + 'static,
     ) {
@@ -284,7 +294,7 @@ impl WindowController {
         alert.setMessageText(&ns(title));
         alert.setInformativeText(&ns(message));
         for (index, title) in buttons.iter().enumerate() {
-            let button = alert.addButtonWithTitle(&ns(title));
+            let button = alert.addButtonWithTitle(&ns(title.as_ref()));
             // Esc for the second button (Cancel / Deny); AppKit only assigns it for English "Cancel".
             if index == 1 {
                 button.setKeyEquivalent(&ns("\u{1b}"));

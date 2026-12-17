@@ -20,15 +20,29 @@ pub enum Unavailable {
 
 impl Unavailable {
     /// User-facing explanation.
-    pub fn message(self) -> &'static str {
+    pub fn message(self) -> String {
         match self {
-            Self::DeviceNotEligible => "この Mac では Apple Intelligence を使えません。",
-            Self::NotEnabled => {
-                "Apple Intelligence が切ってあります。システム設定の「Apple Intelligence と Siri」で入れてください。"
-            }
-            Self::NotReady => "Apple Intelligence の準備中です。しばらくしてから試してください。",
-            Self::Other => "Apple Intelligence を使えません。",
+            Self::DeviceNotEligible => tr!("agent-assistant-device-not-eligible"),
+            Self::NotEnabled => tr!("agent-assistant-not-enabled"),
+            Self::NotReady => tr!("agent-assistant-not-ready"),
+            Self::Other => tr!("agent-assistant-unavailable"),
         }
+    }
+}
+
+/// English name of the UI language, for telling a model which language to answer in.
+pub(crate) fn output_language() -> &'static str {
+    match crate::i18n::language() {
+        "ja" => "Japanese",
+        "zh-Hans" => "Simplified Chinese",
+        "zh-Hant" => "Traditional Chinese",
+        "ko" => "Korean",
+        "de" => "German",
+        "fr" => "French",
+        "es" => "Spanish",
+        "it" => "Italian",
+        "pt-BR" => "Brazilian Portuguese",
+        _ => "English",
     }
 }
 

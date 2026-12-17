@@ -34,28 +34,28 @@ impl WindowController {
                 let registered = client_config::registered(*client);
                 let (description, title, action) = match &registered {
                     Some(path) if Some(path) == bridge.as_ref() => (
-                        format!("{} に登録済み", client.location()),
-                        "登録を解除",
+                        tr!("agent-clients-registered", file = client.location()),
+                        tr!("agent-clients-unregister"),
                         sel!(unregisterAgentClient:),
                     ),
                     Some(_) => (
-                        format!(
-                            "{} に別の場所の noctis が登録されています",
-                            client.location()
+                        tr!(
+                            "agent-clients-registered-elsewhere",
+                            file = client.location()
                         ),
-                        "登録し直す",
+                        tr!("agent-clients-reregister"),
                         sel!(registerAgentClient:),
                     ),
                     None => (
-                        format!("{} に noctis を登録します", client.location()),
-                        "登録",
+                        tr!("agent-clients-not-registered", file = client.location()),
+                        tr!("agent-clients-register"),
                         sel!(registerAgentClient:),
                     ),
                 };
                 Row {
                     title: client.title().into(),
                     description: Some(description),
-                    control: self.tagged_button(title, action, index),
+                    control: self.tagged_button(&title, action, index),
                 }
             })
             .collect();
@@ -64,14 +64,22 @@ impl WindowController {
             let space = spaces
                 .iter()
                 .find(|s| s.id == approved.space)
-                .map_or("（不明なスペース）", |s| s.name.as_str());
+                .map_or_else(|| tr!("agent-clients-unknown-space"), |s| s.name.clone());
             rows.push(Row {
-                title: format!("{}（{space}）", approved.name),
+                title: tr!(
+                    "agent-clients-approved",
+                    name = approved.name.as_str(),
+                    space = space
+                ),
                 description: Some(approved.path.clone()),
-                control: self.tagged_button("取り消す", sel!(revokeAgentClient:), index),
+                control: self.tagged_button(
+                    &tr!("agent-clients-revoke"),
+                    sel!(revokeAgentClient:),
+                    index,
+                ),
             });
         }
-        (Some("外部のエージェント".into()), rows)
+        (Some(tr!("agent-clients")), rows)
     }
 
     /// Text button carrying `index` in its tag.
@@ -97,21 +105,21 @@ impl WindowController {
         if let Err(error) = result {
             let alert = NSAlert::new(self.mtm());
             alert.setAlertStyle(NSAlertStyle::Warning);
-            alert.setMessageText(&NSString::from_str(&format!(
-                "{} の設定を変えられませんでした",
-                client.title()
+            alert.setMessageText(&NSString::from_str(&tr!(
+                "agent-clients-change-failed",
+                client = client.title()
             )));
             alert.setInformativeText(&NSString::from_str(&error));
             self.present_alert_sheet(&alert, |_| {});
         } else if register {
             let alert = NSAlert::new(self.mtm());
-            alert.setMessageText(&NSString::from_str(&format!(
-                "{} に noctis を登録しました",
-                client.title()
+            alert.setMessageText(&NSString::from_str(&tr!(
+                "agent-clients-registered-title",
+                client = client.title()
             )));
-            alert.setInformativeText(&NSString::from_str(
-                "次に起動したときから使えます。最初につないだときに、接続を許可するかとつなぐスペースを尋ねます。",
-            ));
+            alert.setInformativeText(&NSString::from_str(&tr!(
+                "agent-clients-registered-message"
+            )));
             self.present_alert_sheet(&alert, |_| {});
         }
     }
@@ -124,15 +132,13 @@ impl WindowController {
             return;
         };
         let alert = NSAlert::new(self.mtm());
-        alert.setMessageText(&NSString::from_str(&format!(
-            "「{}」の接続の許可を取り消しますか？",
-            approved.name
+        alert.setMessageText(&NSString::from_str(&tr!(
+            "agent-clients-revoke-title",
+            name = approved.name.as_str()
         )));
-        alert.setInformativeText(&NSString::from_str(
-            "つないでいれば切ります。会話の記録は残ります。次につないだときに、もう一度尋ねます。",
-        ));
-        alert.addButtonWithTitle(&NSString::from_str("取り消す"));
-        alert.addButtonWithTitle(&NSString::from_str("キャンセル"));
+        alert.setInformativeText(&NSString::from_str(&tr!("agent-clients-revoke-message")));
+        alert.addButtonWithTitle(&NSString::from_str(&tr!("agent-clients-revoke")));
+        alert.addButtonWithTitle(&NSString::from_str(&tr!("agent-cancel")));
         self.present_alert_sheet(&alert, move |response| {
             if response == NSAlertFirstButtonReturn {
                 clients::revoke(&approved.key);

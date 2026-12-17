@@ -41,13 +41,13 @@ impl Permission {
         Self::AgentActions,
     ];
 
-    pub(crate) fn title(self) -> &'static str {
+    pub(crate) fn title(self) -> String {
         match self {
-            Self::Notifications => "通知",
-            Self::Camera => "カメラ",
-            Self::Microphone => "マイク",
-            Self::Geolocation => "位置情報",
-            Self::AgentActions => "AI の操作",
+            Self::Notifications => tr!("privacy-permission-notifications"),
+            Self::Camera => tr!("privacy-permission-camera"),
+            Self::Microphone => tr!("privacy-permission-microphone"),
+            Self::Geolocation => tr!("privacy-permission-location"),
+            Self::AgentActions => tr!("privacy-permission-agent-actions"),
         }
     }
 

@@ -76,7 +76,7 @@ fn create_runtime() -> Option<Runtime> {
         let mut program_name = *b"noctis\0";
         let mut argv = [program_name.as_mut_ptr().cast::<c_char>(), ptr::null_mut()];
         if gt::ghostty_init(1, argv.as_mut_ptr()) != gt::GHOSTTY_SUCCESS.cast_signed() {
-            eprintln!("noctis: libghostty の初期化に失敗しました");
+            eprintln!("noctis: could not initialize libghostty");
             return None;
         }
         // Load the user's Ghostty config files (~/.config/ghostty/config, ...).
@@ -93,7 +93,7 @@ fn create_runtime() -> Option<Runtime> {
             let diagnostic = gt::ghostty_config_get_diagnostic(config, i);
             if !diagnostic.message.is_null() {
                 eprintln!(
-                    "noctis: Ghostty の設定: {}",
+                    "noctis: Ghostty configuration: {}",
                     CStr::from_ptr(diagnostic.message).to_string_lossy()
                 );
             }
@@ -110,7 +110,7 @@ fn create_runtime() -> Option<Runtime> {
         };
         let app = gt::ghostty_app_new(&raw const runtime, config);
         if app.is_null() {
-            eprintln!("noctis: libghostty のアプリを作れませんでした");
+            eprintln!("noctis: could not create the libghostty app");
             return None;
         }
         APP.store(app, std::sync::atomic::Ordering::Release);
@@ -355,13 +355,14 @@ unsafe extern "C" fn confirm_read_clipboard(
         let surface = view.ivars().surface.get();
         let state = state as *mut c_void;
         let alert = NSAlert::new(view.mtm());
-        alert.setMessageText(&NSString::from_str("この内容を貼り付けますか？"));
+        alert.setMessageText(&NSString::from_str(&tr!("terminal-paste-title")));
         let preview: String = text.chars().take(600).collect();
         alert.setInformativeText(&NSString::from_str(&format!(
-            "コマンドとして実行される可能性があります。\n\n{preview}"
+            "{}\n\n{preview}",
+            tr!("terminal-paste-warning")
         )));
-        alert.addButtonWithTitle(&NSString::from_str("貼り付ける"));
-        alert.addButtonWithTitle(&NSString::from_str("キャンセル"));
+        alert.addButtonWithTitle(&NSString::from_str(&tr!("terminal-paste")));
+        alert.addButtonWithTitle(&NSString::from_str(&tr!("terminal-cancel")));
         let paste = alert.runModal() == NSAlertFirstButtonReturn;
         // The shell may have exited while the dialog was up; check again.
         if !is_same_surface() {
@@ -793,7 +794,7 @@ impl TerminalView {
             gt::ghostty_surface_new(app, &raw const config)
         };
         if surface.is_null() {
-            eprintln!("noctis: ターミナルを作れませんでした");
+            eprintln!("noctis: could not create the terminal");
             return false;
         }
         self.ivars().surface.set(surface);

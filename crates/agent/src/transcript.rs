@@ -33,6 +33,38 @@ impl NoticeLevel {
     }
 }
 
+/// What a notice says: free text (e.g. an error from the agent) or an event the UI words itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Notice {
+    Text(String),
+    /// A non-noctis tool was requested and refused.
+    Denied {
+        tool: String,
+    },
+    /// The agent was stopped because the user touched a tab it was operating.
+    Interrupted,
+}
+
+impl Notice {
+    fn to_json(&self) -> Value {
+        match self {
+            Self::Text(text) => json!({ "text": text }),
+            Self::Denied { tool } => json!({ "event": "denied", "tool": tool }),
+            Self::Interrupted => json!({ "event": "interrupted" }),
+        }
+    }
+
+    fn from_json(value: &Value) -> Option<Self> {
+        Some(match value["event"].as_str() {
+            Some("denied") => Self::Denied {
+                tool: value["tool"].as_str()?.to_owned(),
+            },
+            Some("interrupted") => Self::Interrupted,
+            _ => Self::Text(value["text"].as_str()?.to_owned()),
+        })
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Approval {
     Pending,
@@ -68,7 +100,7 @@ pub enum Item {
     },
     Notice {
         level: NoticeLevel,
-        text: String,
+        notice: Notice,
     },
     /// Confirmation of an action on `site` (an origin). With a `reason` (e.g. irreversible actions)
     /// only this one action is asked about, without granting the site permission.
@@ -103,8 +135,11 @@ impl Item {
                     ToolStatus::Failed => "failed",
                 },
             }),
-            Self::Notice { level, text } => {
-                json!({ "kind": "notice", "level": level.key(), "text": text })
+            Self::Notice { level, notice } => {
+                let mut value = notice.to_json();
+                value["kind"] = json!("notice");
+                value["level"] = json!(level.key());
+                value
             }
             Self::Approval {
                 id,
@@ -159,7 +194,7 @@ impl Item {
             },
             "notice" => Self::Notice {
                 level: NoticeLevel::from_key(value["level"].as_str()?),
-                text: text()?,
+                notice: Notice::from_json(value)?,
             },
             _ => return None,
         })
@@ -237,9 +272,7 @@ impl Transcript {
             }
             AgentEvent::Denied { tool } => Some(self.push(Item::Notice {
                 level: NoticeLevel::Warning,
-                text: format!(
-                    "noctis が {tool} を拒否しました（ブラウザの外の操作は許可していません）"
-                ),
+                notice: Notice::Denied { tool: tool.clone() },
             })),
             AgentEvent::TurnEnd { error: None } => {
                 self.finish_running_tools();
@@ -249,7 +282,7 @@ impl Transcript {
                 self.finish_running_tools();
                 Some(self.push(Item::Notice {
                     level: NoticeLevel::Error,
-                    text: error.clone(),
+                    notice: Notice::Text(error.clone()),
                 }))
             }
         }
@@ -438,6 +471,11 @@ mod tests {
         t.apply(&AgentEvent::Denied {
             tool: "read_file".into(),
         });
+        t.push(Item::Notice {
+            level: NoticeLevel::Info,
+            notice: Notice::Interrupted,
+        });
+        t.apply(&AgentEvent::Error("failed".into()));
         assert_eq!(Transcript::from_json(&t.to_json()), t, "round trip");
         assert_eq!(t.first_user_text(), Some("hi"), "title");
     }

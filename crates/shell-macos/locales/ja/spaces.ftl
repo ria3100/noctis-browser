@@ -1,0 +1,53 @@
+spaces-personal = Personal
+
+spaces-new-tab = 新しいタブ
+spaces-new-tab-in-space = このスペースに新しいタブを開く
+spaces-new-tab-in-named-space = 「{ $name }」に新しいタブを開く
+spaces-collapsed = たたんでいます
+spaces-expanded = 開いています
+spaces-header-accessibility = { $name }、スペース、{ $state }
+spaces-edit-menu = スペースを編集…
+spaces-delete-menu = スペースを削除…
+spaces-run-recipe = レシピを実行
+spaces-add = スペースを追加
+
+spaces-new-title = 新規スペース
+spaces-create = 作成
+spaces-edit-title = スペースを編集
+spaces-save = 保存
+spaces-cancel = キャンセル
+spaces-editor-description = スペースごとに、タブ・Cookie・履歴・ブックマークが分かれます。
+spaces-editor-name = 名前:
+spaces-editor-name-placeholder = Work
+spaces-editor-icon = アイコン:
+spaces-editor-color = 色:
+
+spaces-delete-last = 最後のスペースは削除できません
+spaces-delete-title = 「{ $name }」を削除しますか？
+spaces-delete-description = このスペースのタブを閉じ、Cookie・サイトのデータ・履歴・ブックマークをすべて削除します。この操作は取り消せません。
+spaces-delete = 削除
+
+spaces-icon-person = 人
+spaces-icon-briefcase = かばん
+spaces-icon-house = 家
+spaces-icon-book = 本
+spaces-icon-graduationcap = 学校
+spaces-icon-hammer = ハンマー
+spaces-icon-paintbrush = 筆
+spaces-icon-flask = フラスコ
+spaces-icon-cart = カート
+spaces-icon-airplane = 飛行機
+spaces-icon-gamecontroller = ゲーム
+spaces-icon-music-note = 音楽
+spaces-icon-heart = ハート
+spaces-icon-star = 星
+
+spaces-color-blue = 青
+spaces-color-purple = 紫
+spaces-color-pink = ピンク
+spaces-color-red = 赤
+spaces-color-orange = オレンジ
+spaces-color-yellow = 黄
+spaces-color-green = 緑
+spaces-color-teal = ティール
+spaces-color-gray = グレー

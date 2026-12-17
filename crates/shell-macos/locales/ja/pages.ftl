@@ -1,0 +1,39 @@
+pages-ok = OK
+pages-back = 戻る
+pages-untitled = ページ
+
+pages-error-title = ページを開けません
+pages-blocked-port = ポート { $port } への接続は、安全のため禁止されています。
+
+pages-certificate-title = 接続は安全ではありません
+pages-certificate-message = 「{ $host }」の証明書を確認できませんでした。{ $reason }
+pages-certificate-warning = 第三者がこのサイトになりすまし、パスワードやクレジットカード番号などを盗もうとしている可能性があります。
+pages-certificate-proceed = 危険性を理解した上で表示する
+pages-certificate-expired = 証明書の有効期限が切れています。
+pages-certificate-untrusted = 証明書を信頼できません（自己署名の証明書や、別のサイトの証明書など）。
+pages-certificate-unknown-root = 証明書の発行元を信頼できません。
+pages-certificate-not-yet-valid = 証明書がまだ有効になっていません。
+
+pages-reader-save = Markdown で作業フォルダに保存
+pages-reader-close = 閉じる
+pages-reader-show-tooltip = リーダーモードで表示
+pages-reader-close-tooltip = リーダーモードを閉じる
+pages-reader-unavailable = リーダーモードで表示できません
+pages-reader-no-article = このページでは本文を見つけられませんでした。
+pages-reader-cannot-save = 保存できません
+pages-reader-private-window = プライベートウィンドウでは、作業フォルダに保存できません。
+pages-reader-save-failed = 保存できませんでした
+pages-reader-saved = 作業フォルダに保存しました
+pages-reader-saved-message =
+    { $path }
+    エージェントからも読めます。
+pages-show-in-finder = Finder で表示
+
+pages-translation-no-text = 翻訳する文章がありません
+pages-translation-unknown-language = ページの言語を判別できません
+pages-translation-already-in-language = このページはすでに{ $language }です
+pages-translation-agent-failed = { $agent } でページを翻訳できませんでした
+pages-translation-not-installed = 翻訳に使う言語のデータがありません
+pages-translation-not-installed-message = システム設定の「一般」>「言語と地域」>「翻訳言語…」で、{ $source }と{ $target }をダウンロードしてください。
+pages-translation-unsupported = { $source }から{ $target }へは翻訳できません
+pages-translation-failed = ページを翻訳できませんでした

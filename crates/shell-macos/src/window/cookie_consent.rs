@@ -32,11 +32,8 @@ pub(crate) fn set_enabled(enabled: bool) {
 impl WindowController {
     pub(super) fn cookie_consent_row(&self) -> super::settings_window::Row {
         super::settings_window::Row {
-            title: "Cookie の同意を拒否".into(),
-            description: Some(
-                "主な同意管理ツール（OneTrust・Didomi・Cookiebot・Usercentrics）のバナーに、すべて拒否すると答えます。すでに選んだサイトと、ブロックを止めたサイトでは答えません"
-                    .into(),
-            ),
+            title: tr!("privacy-cookie-consent"),
+            description: Some(tr!("privacy-cookie-consent-description")),
             control: self.settings_switch(enabled(), objc2::sel!(rejectCookieConsentChanged:)),
         }
     }

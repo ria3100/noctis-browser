@@ -47,8 +47,6 @@ const ITEM_TITLE_MAX_WIDTH: f64 = 180.0;
 /// Tag of the "Page" item; space terminals use their 0-based index.
 const TAB_TERMINAL_TAG: isize = -1;
 
-const TAB_TERMINAL_TITLE: &str = "Page";
-
 #[derive(Default)]
 pub(crate) struct StripItemIvars {
     /// `TAB_TERMINAL_TAG` or a space terminal index.
@@ -207,11 +205,14 @@ impl WindowController {
             tag: TAB_TERMINAL_TAG,
             icon: Some(tab_icon.unwrap_or_else(super::sidebar::default_favicon)),
             icon_tint: None,
-            title: TAB_TERMINAL_TITLE.to_owned(),
+            title: tr!("terminal-strip-page"),
             tooltip: if tab_title.is_empty() {
-                "表示中のタブのターミナル".to_owned()
+                tr!("terminal-strip-current-tab")
             } else {
-                format!("表示中のタブ（{tab_title}）のターミナル")
+                tr!(
+                    "terminal-strip-current-tab-named",
+                    title = tab_title.as_str()
+                )
             },
             selected: selected.is_none(),
             working: tab_working,
@@ -260,11 +261,11 @@ impl WindowController {
         let add = secondary_symbol_button(
             self.mtm(),
             "plus",
-            "スペースのターミナルを追加",
+            &tr!("terminal-strip-add"),
             self,
             sel!(newSpaceTerminal:),
         );
-        add.setToolTip(Some(&NSString::from_str("スペースのターミナルを追加")));
+        add.setToolTip(Some(&NSString::from_str(&tr!("terminal-strip-add"))));
         add.widthAnchor()
             .constraintEqualToConstant(ITEM_ACCESSORY_WIDTH)
             .setActive(true);
@@ -390,7 +391,7 @@ impl WindowController {
         let close = secondary_symbol_button(
             self.mtm(),
             "xmark",
-            "ターミナルを閉じる",
+            &tr!("terminal-close"),
             self,
             sel!(closeSpaceTerminalButton:),
         );
@@ -401,7 +402,7 @@ impl WindowController {
                 unsafe { NSFontWeightRegular },
             ),
         ));
-        close.setToolTip(Some(&NSString::from_str("ターミナルを閉じる")));
+        close.setToolTip(Some(&NSString::from_str(&tr!("terminal-close"))));
         close.setTag(tag);
         close.setHidden(true);
         close
@@ -427,7 +428,7 @@ impl WindowController {
             let menu = NSMenu::new(self.mtm());
             let menu_item = crate::cocoa::menu_item(
                 self.mtm(),
-                "ターミナルを閉じる",
+                &tr!("terminal-close"),
                 Some(sel!(closeSpaceTerminal:)),
                 "",
             );

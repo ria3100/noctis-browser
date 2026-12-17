@@ -22,25 +22,43 @@ const LEGACY_DEFAULTS_SPACES: &str = "Workspaces";
 /// The built-in space, which uses the default data store and history.
 pub(crate) const PERSONAL_ID: &str = "personal";
 
-const PERSONAL_NAME: &str = "Personal";
-
-/// Selectable icons: SF Symbol name and VoiceOver description.
-pub(crate) const SYMBOLS: &[(&str, &str)] = &[
-    ("person", "人"),
-    ("briefcase", "かばん"),
-    ("house", "家"),
-    ("book", "本"),
-    ("graduationcap", "学校"),
-    ("hammer", "ハンマー"),
-    ("paintbrush", "筆"),
-    ("flask", "フラスコ"),
-    ("cart", "カート"),
-    ("airplane", "飛行機"),
-    ("gamecontroller", "ゲーム"),
-    ("music.note", "音楽"),
-    ("heart", "ハート"),
-    ("star", "星"),
+/// Selectable icons (SF Symbol names).
+pub(crate) const SYMBOLS: &[&str] = &[
+    "person",
+    "briefcase",
+    "house",
+    "book",
+    "graduationcap",
+    "hammer",
+    "paintbrush",
+    "flask",
+    "cart",
+    "airplane",
+    "gamecontroller",
+    "music.note",
+    "heart",
+    "star",
 ];
+
+/// Menu title and VoiceOver description of one of [`SYMBOLS`].
+pub(crate) fn symbol_description(symbol: &str) -> String {
+    match symbol {
+        "briefcase" => tr!("spaces-icon-briefcase"),
+        "house" => tr!("spaces-icon-house"),
+        "book" => tr!("spaces-icon-book"),
+        "graduationcap" => tr!("spaces-icon-graduationcap"),
+        "hammer" => tr!("spaces-icon-hammer"),
+        "paintbrush" => tr!("spaces-icon-paintbrush"),
+        "flask" => tr!("spaces-icon-flask"),
+        "cart" => tr!("spaces-icon-cart"),
+        "airplane" => tr!("spaces-icon-airplane"),
+        "gamecontroller" => tr!("spaces-icon-gamecontroller"),
+        "music.note" => tr!("spaces-icon-music-note"),
+        "heart" => tr!("spaces-icon-heart"),
+        "star" => tr!("spaces-icon-star"),
+        _ => tr!("spaces-icon-person"),
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SpaceColor {
@@ -86,17 +104,17 @@ impl SpaceColor {
         Self::ALL.into_iter().find(|color| color.key() == key)
     }
 
-    pub(crate) fn title(self) -> &'static str {
+    pub(crate) fn title(self) -> String {
         match self {
-            SpaceColor::Blue => "青",
-            SpaceColor::Purple => "紫",
-            SpaceColor::Pink => "ピンク",
-            SpaceColor::Red => "赤",
-            SpaceColor::Orange => "オレンジ",
-            SpaceColor::Yellow => "黄",
-            SpaceColor::Green => "緑",
-            SpaceColor::Teal => "ティール",
-            SpaceColor::Gray => "グレー",
+            SpaceColor::Blue => tr!("spaces-color-blue"),
+            SpaceColor::Purple => tr!("spaces-color-purple"),
+            SpaceColor::Pink => tr!("spaces-color-pink"),
+            SpaceColor::Red => tr!("spaces-color-red"),
+            SpaceColor::Orange => tr!("spaces-color-orange"),
+            SpaceColor::Yellow => tr!("spaces-color-yellow"),
+            SpaceColor::Green => tr!("spaces-color-green"),
+            SpaceColor::Teal => tr!("spaces-color-teal"),
+            SpaceColor::Gray => tr!("spaces-color-gray"),
         }
     }
 
@@ -130,7 +148,7 @@ impl Space {
     fn personal() -> Space {
         Space {
             id: PERSONAL_ID.to_owned(),
-            name: PERSONAL_NAME.to_owned(),
+            name: tr!("spaces-personal"),
             symbol: "person".to_owned(),
             color: SpaceColor::Blue,
         }

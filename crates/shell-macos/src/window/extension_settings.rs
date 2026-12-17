@@ -39,7 +39,10 @@ const KIND_REMOVE: &str = "remove";
 
 impl WindowController {
     pub(super) fn extension_sections(&self) -> Vec<(Option<String>, Vec<Row>)> {
-        let mut sections = vec![(Some("追加".to_owned()), self.extension_add_rows())];
+        let mut sections = vec![(
+            Some(tr!("extensions-add-heading")),
+            self.extension_add_rows(),
+        )];
         for entry in extensions::installed() {
             let heading = extension_heading(&entry);
             sections.push((Some(heading), self.extension_rows(&entry)));
@@ -50,20 +53,19 @@ impl WindowController {
     fn extension_add_rows(&self) -> Vec<Row> {
         vec![
             Row {
-                title: "Chrome ウェブストア".into(),
-                description: Some("拡張のページの URL を入れて追加します".into()),
-                control: self.settings_button("追加…", sel!(addExtensionFromStore:)),
+                title: tr!("extensions-store"),
+                description: Some(tr!("extensions-store-description")),
+                control: self.settings_button(&tr!("extensions-add"), sel!(addExtensionFromStore:)),
             },
             Row {
-                title: "ファイル".into(),
-                description: Some(
-                    "Chrome の拡張（.crx）、ZIP、manifest.json の入ったフォルダ".into(),
-                ),
-                control: self.settings_button("選ぶ…", sel!(addExtensionFromFile:)),
+                title: tr!("extensions-file"),
+                description: Some(tr!("extensions-file-description")),
+                control: self
+                    .settings_button(&tr!("extensions-choose"), sel!(addExtensionFromFile:)),
             },
             Row {
-                title: "Safari 拡張".into(),
-                description: Some("インストール済みのアプリに入っている拡張".into()),
+                title: tr!("extensions-safari"),
+                description: Some(tr!("extensions-safari-description")),
                 control: self.safari_extension_popup(),
             },
         ]
@@ -78,10 +80,10 @@ impl WindowController {
             true,
         );
         // In a pull-down menu the first item is the button title.
-        popup.addItemWithTitle(&NSString::from_str("追加"));
+        popup.addItemWithTitle(&NSString::from_str(&tr!("extensions-safari-add")));
         let found = install::safari_extensions();
         if found.is_empty() {
-            popup.addItemWithTitle(&NSString::from_str("見つかりません"));
+            popup.addItemWithTitle(&NSString::from_str(&tr!("extensions-safari-none")));
             if let Some(item) = popup.lastItem() {
                 item.setEnabled(false);
             }
@@ -101,23 +103,26 @@ impl WindowController {
         let extension = extensions::extension(&entry.id);
         let mut info = vec![source_text(&entry.source)];
         if let Some(error) = extensions::failure(&entry.id) {
-            info.push(format!("読み込めませんでした: {error}"));
+            info.push(tr!("extensions-load-failed", error = error));
         }
         if let Some(extension) = &extension {
             let unsupported = extensions::unsupported_permissions(extension);
             if !unsupported.is_empty() {
-                info.push(format!("使えない権限: {}", unsupported.join("、")));
+                info.push(tr!(
+                    "extensions-unsupported-permissions",
+                    permissions = join_list(&unsupported)
+                ));
             }
         }
         // SAFETY: Reads properties of a loaded extension.
         let description = extension
             .as_ref()
             .and_then(|e| unsafe { e.displayDescription() })
-            .map_or_else(|| "説明はありません".to_owned(), |d| d.to_string());
+            .map_or_else(|| tr!("extensions-no-description"), |d| d.to_string());
         let mut rows = vec![Row {
             title: description,
             description: Some(info.join("\n")),
-            control: self.extension_button("削除…", KIND_REMOVE, &entry.id),
+            control: self.extension_button(&tr!("extensions-remove"), KIND_REMOVE, &entry.id),
         }];
         for space in crate::space::all() {
             rows.push(Row {
@@ -130,13 +135,13 @@ impl WindowController {
             });
         }
         rows.push(Row {
-            title: "プライベートウィンドウ".into(),
-            description: Some("プライベートウィンドウのページでも動かします".into()),
+            title: tr!("extensions-private"),
+            description: Some(tr!("extensions-private-description")),
             control: self.extension_switch(entry.private, &format!("{KIND_PRIVATE}:{}", entry.id)),
         });
         rows.push(Row {
-            title: "ツールバーに表示".into(),
-            description: Some("表示しないものは、パズルのボタンから使えます".into()),
+            title: tr!("extensions-pin"),
+            description: Some(tr!("extensions-pin-description")),
             control: self.extension_switch(entry.pinned, &format!("{KIND_PINNED}:{}", entry.id)),
         });
         if extension
@@ -145,9 +150,13 @@ impl WindowController {
             .is_some_and(|e| unsafe { e.hasOptionsPage() })
         {
             rows.push(Row {
-                title: "拡張の設定".into(),
-                description: Some("表示中のスペースのタブで開きます".into()),
-                control: self.extension_button("開く", KIND_OPTIONS, &entry.id),
+                title: tr!("extensions-options"),
+                description: Some(tr!("extensions-options-description")),
+                control: self.extension_button(
+                    &tr!("extensions-options-open"),
+                    KIND_OPTIONS,
+                    &entry.id,
+                ),
             });
         }
         rows
@@ -217,13 +226,14 @@ impl WindowController {
             .map_or_default(extension_heading);
         let alert = NSAlert::new(self.mtm());
         alert.setAlertStyle(NSAlertStyle::Warning);
-        alert.setMessageText(&NSString::from_str(&format!("「{name}」を削除しますか")));
-        alert.setInformativeText(&NSString::from_str(
-            "拡張のファイルと、拡張がすべてのスペースに保存した設定とデータを削除します。",
-        ));
-        alert.addButtonWithTitle(&NSString::from_str("削除"));
+        alert.setMessageText(&NSString::from_str(&tr!(
+            "extensions-remove-title",
+            name = name
+        )));
+        alert.setInformativeText(&NSString::from_str(&tr!("extensions-remove-message")));
+        alert.addButtonWithTitle(&NSString::from_str(&tr!("extensions-remove-confirm")));
         alert
-            .addButtonWithTitle(&NSString::from_str("キャンセル"))
+            .addButtonWithTitle(&NSString::from_str(&tr!("extensions-cancel")))
             .setKeyEquivalent(&NSString::from_str("\u{1b}"));
         let id = id.to_owned();
         let mtm = self.mtm();
@@ -253,8 +263,8 @@ impl WindowController {
             .and_then(|s| url::Url::parse(&s.to_string()).ok());
         let Some(url) = url else {
             self.show_settings_message(
-                "拡張の設定を開けません",
-                "表示中のスペースでこの拡張を有効にしてください。",
+                &tr!("extensions-options-unavailable"),
+                &tr!("extensions-options-unavailable-message"),
             );
             return;
         };
@@ -268,13 +278,11 @@ impl WindowController {
     pub(crate) fn add_extension_from_store(&self) {
         let mtm = self.mtm();
         let alert = NSAlert::new(mtm);
-        alert.setMessageText(&NSString::from_str("Chrome ウェブストアから追加"));
-        alert.setInformativeText(&NSString::from_str(
-            "chromewebstore.google.com の拡張のページの URL を入れてください。",
-        ));
-        alert.addButtonWithTitle(&NSString::from_str("追加"));
+        alert.setMessageText(&NSString::from_str(&tr!("extensions-store-title")));
+        alert.setInformativeText(&NSString::from_str(&tr!("extensions-store-message")));
+        alert.addButtonWithTitle(&NSString::from_str(&tr!("extensions-add-confirm")));
         alert
-            .addButtonWithTitle(&NSString::from_str("キャンセル"))
+            .addButtonWithTitle(&NSString::from_str(&tr!("extensions-cancel")))
             .setKeyEquivalent(&NSString::from_str("\u{1b}"));
         let field = NSTextField::initWithFrame(
             NSTextField::alloc(mtm),
@@ -310,9 +318,7 @@ impl WindowController {
         panel.setCanChooseFiles(true);
         panel.setCanChooseDirectories(true);
         panel.setAllowsMultipleSelection(false);
-        panel.setMessage(Some(&NSString::from_str(
-            "Chrome の拡張（.crx）、ZIP、manifest.json の入ったフォルダを選んでください",
-        )));
+        panel.setMessage(Some(&NSString::from_str(&tr!("extensions-file-message"))));
         let this = self.retain();
         let panel_for_handler = panel.clone();
         let handler = RcBlock::new(move |response: NSModalResponse| {
@@ -348,7 +354,7 @@ impl WindowController {
         let pending = match result {
             Ok(pending) => pending,
             Err(message) => {
-                self.show_settings_message("拡張機能を追加できません", &message);
+                self.show_settings_message(&tr!("extensions-add-failed"), &message);
                 return;
             }
         };
@@ -358,7 +364,7 @@ impl WindowController {
             (
                 extension
                     .displayName()
-                    .map_or_else(|| "拡張機能".to_owned(), |n| n.to_string()),
+                    .map_or_else(|| tr!("extensions-unnamed"), |n| n.to_string()),
                 extension
                     .displayVersion()
                     .map_or_else(String::new, |v| v.to_string()),
@@ -376,25 +382,34 @@ impl WindowController {
         };
         let mut lines = Vec::new();
         if !patterns.is_empty() {
-            lines.push(format!("読み書きするサイト: {}", patterns.join("、")));
+            lines.push(tr!(
+                "extensions-install-sites",
+                sites = join_list(&patterns)
+            ));
         }
         if !permissions.is_empty() {
             let mut permissions = permissions;
             permissions.sort();
-            lines.push(format!("権限: {}", permissions.join("、")));
+            lines.push(tr!(
+                "extensions-install-permissions",
+                permissions = join_list(&permissions)
+            ));
         }
         let unsupported = extensions::unsupported_permissions(extension);
         if !unsupported.is_empty() {
-            lines.push(format!(
-                "使えない権限: {}（この機能を使う部分は動きません）",
-                unsupported.join("、")
+            lines.push(tr!(
+                "extensions-install-unsupported",
+                permissions = join_list(&unsupported)
             ));
         }
-        lines.push("すべてのスペースで有効にします（設定で切り替えられます）。".to_owned());
+        lines.push(tr!("extensions-install-all-spaces"));
         let alert = NSAlert::new(self.mtm());
-        alert.setMessageText(&NSString::from_str(&format!(
-            "「{name}」{version} を追加しますか"
-        )));
+        let title = if version.is_empty() {
+            tr!("extensions-install-title-unversioned", name = name)
+        } else {
+            tr!("extensions-install-title", name = name, version = version)
+        };
+        alert.setMessageText(&NSString::from_str(&title));
         alert.setInformativeText(&NSString::from_str(&lines.join("\n\n")));
         // SAFETY: Reads the loaded extension's icon to use as the sheet icon.
         unsafe {
@@ -402,9 +417,9 @@ impl WindowController {
                 alert.setIcon(Some(&icon));
             }
         }
-        alert.addButtonWithTitle(&NSString::from_str("追加"));
+        alert.addButtonWithTitle(&NSString::from_str(&tr!("extensions-add-confirm")));
         alert
-            .addButtonWithTitle(&NSString::from_str("キャンセル"))
+            .addButtonWithTitle(&NSString::from_str(&tr!("extensions-cancel")))
             .setKeyEquivalent(&NSString::from_str("\u{1b}"));
         // The completion handler is a reusable Fn, so take the pending install only once.
         let pending = Rc::new(std::cell::RefCell::new(Some(pending)));
@@ -418,7 +433,7 @@ impl WindowController {
                 return;
             }
             if let Err(message) = install::commit(&pending) {
-                this.show_settings_message("拡張機能を追加できません", &message);
+                this.show_settings_message(&tr!("extensions-add-failed"), &message);
             }
         });
     }
@@ -428,7 +443,7 @@ fn extension_heading(entry: &Installed) -> String {
     // SAFETY: Reads properties of a loaded extension.
     let name = extensions::extension(&entry.id)
         .and_then(|e| unsafe { e.displayName() })
-        .map_or_else(|| "読み込めない拡張機能".to_owned(), |n| n.to_string());
+        .map_or_else(|| tr!("extensions-unreadable"), |n| n.to_string());
     if entry.version.is_empty() {
         name
     } else {
@@ -438,10 +453,15 @@ fn extension_heading(entry: &Installed) -> String {
 
 fn source_text(source: &Source) -> String {
     match source {
-        Source::Store(_) => "Chrome ウェブストア（1 日 1 回、更新を確かめます）".to_owned(),
-        Source::File => "ファイルから追加".to_owned(),
-        Source::Safari => "Safari 拡張".to_owned(),
+        Source::Store(_) => tr!("extensions-source-store"),
+        Source::File => tr!("extensions-source-file"),
+        Source::Safari => tr!("extensions-safari"),
     }
+}
+
+/// Joins names into one line with the UI language's separator.
+fn join_list(items: &[String]) -> String {
+    items.join(&tr!("extensions-list-separator"))
 }
 
 /// Strong reference that keeps an NSAlert alive until its sheet closes.

@@ -541,7 +541,7 @@ define_class!(
 
 impl DataStoreDelegate {
     fn new(space: &str) -> Retained<Self> {
-        let mtm = MainThreadMarker::new().expect("データストアはメインスレッドで作る");
+        let mtm = MainThreadMarker::new().expect("data stores are created on the main thread");
         let this = Self::alloc(mtm).set_ivars(DataStoreDelegateIvars {
             space: space.to_owned(),
         });

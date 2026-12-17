@@ -206,7 +206,7 @@ impl TabId {
     }
 
     pub(crate) fn tag(self) -> isize {
-        isize::try_from(self.0).expect("タブの ID は isize に収まる")
+        isize::try_from(self.0).expect("tab IDs fit in isize")
     }
 
     /// Returns `None` if the tag is not a tab ID.
@@ -855,13 +855,13 @@ define_class!(
             capture_type: WKMediaCaptureType,
             decision_handler: &block2::DynBlock<dyn Fn(WKPermissionDecision)>,
         ) {
-            let (what, permissions): (&str, &[Permission]) = match capture_type {
-                WKMediaCaptureType::Camera => ("カメラ", &[Permission::Camera]),
-                WKMediaCaptureType::Microphone => ("マイク", &[Permission::Microphone]),
-                _ => ("カメラとマイク", &[Permission::Camera, Permission::Microphone]),
+            let (what, permissions): (String, &[Permission]) = match capture_type {
+                WKMediaCaptureType::Camera => (tr!("window-permission-camera"), &[Permission::Camera]),
+                WKMediaCaptureType::Microphone => (tr!("window-permission-microphone"), &[Permission::Microphone]),
+                _ => (tr!("window-permission-camera-and-microphone"), &[Permission::Camera, Permission::Microphone]),
             };
             let done = decision_handler.copy();
-            self.ask_site_permission(web_view, origin, what, permissions, move |granted| {
+            self.ask_site_permission(web_view, origin, &what, permissions, move |granted| {
                 done.call((permission_decision(granted),));
             });
         }
@@ -945,7 +945,7 @@ define_class!(
             // SAFETY: Called on the WKFrameInfo obtained via forwarding_target, which responds to securityOrigin.
             let origin = unsafe { frame.securityOrigin() };
             let done = decision_handler.copy();
-            self.ask_site_permission(web_view, &origin, "位置情報", &[Permission::Geolocation], move |granted| {
+            self.ask_site_permission(web_view, &origin, &tr!("window-permission-location"), &[Permission::Geolocation], move |granted| {
                 done.call((objc2::runtime::Bool::new(granted),));
             });
         }
@@ -1140,10 +1140,10 @@ define_class!(
             let title = web_view.page_title()
                 .map(|t| t.to_string())
                 .filter(|t| !t.trim().is_empty())
-                .unwrap_or_else(|| "ページ".to_owned());
+                .unwrap_or_else(|| tr!("window-pdf-default-name"));
             panel.setNameFieldStringValue(&NSString::from_str(&format!(
                 "{}.pdf",
-                noctis_core::page::file_stem(&title)
+                noctis_core::page::file_stem(&title, &tr!("pages-untitled"))
             )));
             let panel_for_handler = panel.clone();
             let window_for_handler = window.clone();
@@ -1644,7 +1644,7 @@ define_class!(
 
         #[unsafe(method(summarizePage:))]
         fn summarize_page(&self, _sender: Option<&AnyObject>) {
-            self.ask_ai_about_page(Some(crate::chat::SUMMARIZE_PROMPT));
+            self.ask_ai_about_page(Some(&tr!("agent-summarize-prompt")));
         }
 
         /// Attaches the tab and focuses the input field.
@@ -1987,10 +1987,10 @@ define_class!(
             }
             if is_translate {
                 let title = match self.active_translation() {
-                    translation::Translation::Original => "ページを翻訳",
-                    _ => "原文を表示",
+                    translation::Translation::Original => tr!("menu-translate-page"),
+                    _ => tr!("menu-show-original"),
                 };
-                item.setTitle(&NSString::from_str(title));
+                item.setTitle(&NSString::from_str(&title));
             }
             if is_space_only {
                 !self.is_private()
@@ -2116,10 +2116,7 @@ define_class!(
 impl WindowController {
     /// Enabled state and icon (SF Symbol name and description; `None` to keep) for a toolbar
     /// button: back/forward availability and the reload/stop toggle.
-    fn toolbar_button_state(
-        &self,
-        identifier: &str,
-    ) -> (bool, Option<(&'static str, &'static str)>) {
+    fn toolbar_button_state(&self, identifier: &str) -> (bool, Option<(&'static str, String)>) {
         let web_view = self.active_web_view();
         match identifier {
             ITEM_BACK => (web_view.is_some_and(|w| w.can_go_back()), None),
@@ -2127,9 +2124,9 @@ impl WindowController {
             ITEM_RELOAD => {
                 let loading = web_view.as_ref().is_some_and(|w| w.is_loading());
                 let icon = if loading {
-                    ("xmark", "読み込みを中止")
+                    ("xmark", tr!("window-stop-loading"))
                 } else {
-                    ("arrow.clockwise", "再読み込み")
+                    ("arrow.clockwise", tr!("window-reload"))
                 };
                 (web_view.is_some(), Some(icon))
             }

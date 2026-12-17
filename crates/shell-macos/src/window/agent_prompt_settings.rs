@@ -79,24 +79,22 @@ impl WindowController {
             .enumerate()
             .map(|(index, prompt)| Row {
                 title: prompt.name.clone(),
-                description: Some(format!(
-                    "{}（{}・{}）",
-                    truncate(&prompt.text, DESCRIPTION_MAX_CHARS),
-                    prompt.target.title(),
-                    prompt.delivery.title()
+                description: Some(tr!(
+                    "agent-prompts-row-description",
+                    text = truncate(&prompt.text, DESCRIPTION_MAX_CHARS),
+                    target = prompt.target.title(),
+                    delivery = prompt.delivery.title()
                 )),
                 control: self.agent_prompt_controls(index, last),
             })
             .collect();
         rows.push(Row {
-            title: "依頼を追加".into(),
-            description: Some(
-                "名前・依頼の文・一緒に渡すタブ・送り方を決めて、ボタンを足します".into(),
-            ),
-            control: self.settings_button("追加…", sel!(addAgentPrompt:)),
+            title: tr!("agent-prompts-add"),
+            description: Some(tr!("agent-prompts-add-description")),
+            control: self.settings_button(&tr!("agent-prompts-add-button"), sel!(addAgentPrompt:)),
         });
         vec![
-            (Some("よく使う依頼".into()), rows),
+            (Some(tr!("agent-prompts")), rows),
             self.recipe_settings_section(),
             self.agent_client_settings_section(),
         ]
@@ -108,23 +106,39 @@ impl WindowController {
         let tag = isize::try_from(index).unwrap_or(0);
         let controls = NSStackView::new(mtm);
         controls.setSpacing(6.0);
-        let up = secondary_symbol_button(mtm, "chevron.up", "上へ", self, sel!(agentPromptMoveUp:));
-        up.setToolTip(Some(&NSString::from_str("上へ")));
+        let up = secondary_symbol_button(
+            mtm,
+            "chevron.up",
+            &tr!("agent-prompts-move-up"),
+            self,
+            sel!(agentPromptMoveUp:),
+        );
+        up.setToolTip(Some(&NSString::from_str(&tr!("agent-prompts-move-up"))));
         up.setTag(tag);
         up.setEnabled(index > 0);
         let down = secondary_symbol_button(
             mtm,
             "chevron.down",
-            "下へ",
+            &tr!("agent-prompts-move-down"),
             self,
             sel!(agentPromptMoveDown:),
         );
-        down.setToolTip(Some(&NSString::from_str("下へ")));
+        down.setToolTip(Some(&NSString::from_str(&tr!("agent-prompts-move-down"))));
         down.setTag(tag);
         down.setEnabled(index < last);
-        let edit = button(mtm, "編集…", self, sel!(editAgentPrompt:));
+        let edit = button(
+            mtm,
+            &tr!("agent-prompts-edit-button"),
+            self,
+            sel!(editAgentPrompt:),
+        );
         edit.setTag(tag);
-        let delete = button(mtm, "削除", self, sel!(deleteAgentPrompt:));
+        let delete = button(
+            mtm,
+            &tr!("agent-prompts-delete"),
+            self,
+            sel!(deleteAgentPrompt:),
+        );
         delete.setTag(tag);
         for view in [&up, &down, &edit, &delete] {
             controls.addArrangedSubview(view);
@@ -139,7 +153,11 @@ impl WindowController {
             target: PromptTarget::Page,
             delivery: PromptDelivery::Send,
         };
-        self.edit_agent_prompt_sheet("依頼を追加", "追加", &blank, |prompt| {
+        let (title, confirm) = (
+            tr!("agent-prompts-add-title"),
+            tr!("agent-prompts-add-confirm"),
+        );
+        self.edit_agent_prompt_sheet(&title, &confirm, &blank, |prompt| {
             let mut prompts = agent_prompts::prompts();
             prompts.push(prompt);
             agent_prompts::save(prompts);
@@ -154,7 +172,8 @@ impl WindowController {
         let Some(current) = agent_prompts::prompts().get(index).cloned() else {
             return;
         };
-        self.edit_agent_prompt_sheet("依頼を編集", "保存", &current, move |prompt| {
+        let (title, confirm) = (tr!("agent-prompts-edit-title"), tr!("agent-prompts-save"));
+        self.edit_agent_prompt_sheet(&title, &confirm, &current, move |prompt| {
             let mut prompts = agent_prompts::prompts();
             if let Some(slot) = prompts.get_mut(index) {
                 *slot = prompt;
@@ -176,12 +195,10 @@ impl WindowController {
         let alert = NSAlert::new(mtm);
         alert.setAlertStyle(NSAlertStyle::Informational);
         alert.setMessageText(&NSString::from_str(title));
-        alert.setInformativeText(&NSString::from_str(
-            "ボタンを押すと、依頼の文を対象のタブと一緒にエージェントに渡します。",
-        ));
+        alert.setInformativeText(&NSString::from_str(&tr!("agent-prompts-editor-message")));
         alert.addButtonWithTitle(&NSString::from_str(confirm));
         alert
-            .addButtonWithTitle(&NSString::from_str("キャンセル"))
+            .addButtonWithTitle(&NSString::from_str(&tr!("agent-cancel")))
             .setKeyEquivalent(&NSString::from_str("\u{1b}"));
 
         let EditorFields {
@@ -234,12 +251,16 @@ fn make_editor_fields(mtm: objc2::MainThreadMarker, prompt: &QuickPrompt) -> Edi
     let target_y = text_y - EDITOR_ROW_HEIGHT;
     let delivery_y = target_y - EDITOR_ROW_HEIGHT;
     for (y, text, top) in [
-        (name_y, "名前:", 0.0),
-        (text_y, "依頼の文:", EDITOR_TEXT_HEIGHT - 24.0),
-        (target_y, "対象:", 0.0),
-        (delivery_y, "送り方:", 0.0),
+        (name_y, tr!("agent-prompts-name-label"), 0.0),
+        (
+            text_y,
+            tr!("agent-prompts-text-label"),
+            EDITOR_TEXT_HEIGHT - 24.0,
+        ),
+        (target_y, tr!("agent-prompts-target-label"), 0.0),
+        (delivery_y, tr!("agent-prompts-delivery-label"), 0.0),
     ] {
-        let label = NSTextField::labelWithString(&NSString::from_str(text), mtm);
+        let label = NSTextField::labelWithString(&NSString::from_str(&text), mtm);
         label.setAlignment(NSTextAlignment::Right);
         label.setFrame(NSRect::new(
             NSPoint::new(0.0, y + top + 4.0),
@@ -248,16 +269,18 @@ fn make_editor_fields(mtm: objc2::MainThreadMarker, prompt: &QuickPrompt) -> Edi
         form.addSubview(&label);
     }
     let name = NSTextField::textFieldWithString(&NSString::from_str(&prompt.name), mtm);
-    name.setPlaceholderString(Some(&NSString::from_str("タブを比べて")));
+    name.setPlaceholderString(Some(&NSString::from_str(&tr!(
+        "agent-prompts-name-placeholder"
+    ))));
     name.setFrame(NSRect::new(
         NSPoint::new(field_x, name_y + 2.0),
         NSSize::new(EDITOR_FIELD_WIDTH, 24.0),
     ));
     form.addSubview(&name);
     let text = NSTextField::textFieldWithString(&NSString::from_str(&prompt.text), mtm);
-    text.setPlaceholderString(Some(&NSString::from_str(
-        "添付した 2 つのページを比べて、違いを表にまとめてください。",
-    )));
+    text.setPlaceholderString(Some(&NSString::from_str(&tr!(
+        "agent-prompts-text-placeholder"
+    ))));
     text.setUsesSingleLineMode(false);
     if let Some(cell) = text.cell() {
         cell.setWraps(true);
@@ -306,13 +329,13 @@ fn make_editor_fields(mtm: objc2::MainThreadMarker, prompt: &QuickPrompt) -> Edi
 
 pub(super) fn choice_popup(
     mtm: objc2::MainThreadMarker,
-    titles: &[&str],
+    titles: &[impl AsRef<str>],
     selected: usize,
     frame: NSRect,
 ) -> Retained<NSPopUpButton> {
     let popup = NSPopUpButton::new(mtm);
     for title in titles {
-        popup.addItemWithTitle(&NSString::from_str(title));
+        popup.addItemWithTitle(&NSString::from_str(title.as_ref()));
     }
     popup.selectItemAtIndex(isize::try_from(selected).unwrap_or(0));
     popup.setFrame(frame);

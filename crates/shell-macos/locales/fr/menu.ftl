@@ -1,0 +1,82 @@
+menu-hide-app = Hide noctis
+menu-hide-others = Hide Others
+menu-show-all = Show All
+menu-settings = Settings…
+menu-site-permissions = Site Permissions…
+menu-quit = Quit noctis
+
+menu-file = File
+menu-new-tab = New Tab
+menu-new-window = New Window
+menu-new-private-window = New Private Window
+menu-close-tab = Close Tab
+menu-export-pdf = Export as PDF…
+menu-import-from-browser = Import from Another Browser…
+menu-save-markdown = Save as Markdown to Work Folder
+menu-reopen-closed-tab = Reopen Closed Tab
+menu-next-tab = Show Next Tab
+menu-previous-tab = Show Previous Tab
+menu-last-tab = Show Last Tab
+menu-tab-number = Show Tab { $number }
+
+menu-edit = Edit
+menu-undo = Undo
+menu-redo = Redo
+menu-cut = Cut
+menu-copy = Copy
+menu-paste = Paste
+menu-select-all = Select All
+menu-open-passwords = Open Passwords App
+menu-find = Find…
+menu-find-next = Find Next
+menu-find-previous = Find Previous
+
+menu-view = View
+menu-toggle-sidebar = Show or Hide Sidebar
+menu-compact-sidebar = Compact Sidebar
+menu-agent = Agent
+menu-run-recipe = Run Recipe
+menu-summarize-page = Summarize This Page with AI
+menu-ask-about-page = Ask AI About This Page
+menu-open-location = Open Location
+menu-reload = Reload Page
+menu-back = Back
+menu-forward = Forward
+menu-zoom-in = Zoom In
+menu-zoom-out = Zoom Out
+menu-actual-size = Actual Size
+menu-command-palette = Command Palette
+menu-split-view = Split View
+menu-reader = Reader Mode
+menu-translate-page = Translate Page
+menu-show-original = Show Original
+menu-translate-bilingual = Translate Alongside Original
+menu-allow-ads-on-site = Don’t Block Ads on This Site
+menu-show-downloads = Show Downloads
+
+menu-history = History
+menu-show-all-history = Show All History
+
+menu-space = Space
+menu-new-space = New Space…
+menu-edit-space = Edit Space…
+menu-delete-space = Delete Space…
+
+menu-bookmarks = Bookmarks
+menu-bookmark-page = Bookmark This Page
+menu-show-all-bookmarks = Show All Bookmarks
+
+menu-extensions = Extensions
+
+menu-develop = Develop
+menu-show-web-inspector = Show Web Inspector
+menu-responsive-design-mode = Responsive Design Mode
+menu-toggle-terminal = Show or Hide Terminal
+menu-new-space-terminal = New Space Terminal
+
+menu-window = Window
+menu-minimize = Minimize
+menu-zoom = Zoom
+menu-bring-all-to-front = Bring All to Front
+
+menu-help = Help

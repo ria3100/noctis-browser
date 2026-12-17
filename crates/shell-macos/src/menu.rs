@@ -34,7 +34,7 @@ thread_local! {
 }
 
 fn recipes_menu_item(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
-    let item = submenu(mtm, "レシピを実行", &[]);
+    let item = submenu(mtm, &tr!("menu-run-recipe"), &[]);
     if let Some(menu) = item.submenu() {
         crate::window::fill_recipe_menu(&menu, None, mtm);
         RECIPES_MENU.with(|m| {
@@ -65,7 +65,7 @@ pub(crate) fn build_main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
         });
     }
     main.addItem(&bookmarks);
-    let extensions = submenu(mtm, "拡張機能", &[]);
+    let extensions = submenu(mtm, &tr!("menu-extensions"), &[]);
     if let Some(menu) = extensions.submenu() {
         EXTENSIONS_MENU.with(|m| {
             let _ = m.set(menu);
@@ -74,7 +74,7 @@ pub(crate) fn build_main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     main.addItem(&extensions);
     main.addItem(&develop_menu(mtm));
     let window = window_menu(mtm);
-    let help = submenu(mtm, "ヘルプ", &[]);
+    let help = submenu(mtm, &tr!("menu-help"), &[]);
     main.addItem(&window);
     main.addItem(&help);
     // Registering these lets AppKit add the window list (Window) and the menu search field (Help).
@@ -141,53 +141,68 @@ fn app_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
         mtm,
         "noctis",
         &[
-            item(mtm, "noctis を隠す", Some(sel!(hide:)), "h"),
+            item(mtm, &tr!("menu-hide-app"), Some(sel!(hide:)), "h"),
             with_modifiers(
-                item(mtm, "ほかを隠す", Some(sel!(hideOtherApplications:)), "h"),
+                item(
+                    mtm,
+                    &tr!("menu-hide-others"),
+                    Some(sel!(hideOtherApplications:)),
+                    "h",
+                ),
                 COMMAND_OPTION,
             ),
-            item(mtm, "すべてを表示", Some(sel!(unhideAllApplications:)), ""),
+            item(
+                mtm,
+                &tr!("menu-show-all"),
+                Some(sel!(unhideAllApplications:)),
+                "",
+            ),
             NSMenuItem::separatorItem(mtm),
-            item(mtm, "設定…", Some(sel!(showSettings:)), ","),
-            item(mtm, "サイトの許可…", Some(sel!(showSitePermissions:)), ""),
+            item(mtm, &tr!("menu-settings"), Some(sel!(showSettings:)), ","),
+            item(
+                mtm,
+                &tr!("menu-site-permissions"),
+                Some(sel!(showSitePermissions:)),
+                "",
+            ),
             NSMenuItem::separatorItem(mtm),
-            item(mtm, "noctis を終了", Some(sel!(terminate:)), "q"),
+            item(mtm, &tr!("menu-quit"), Some(sel!(terminate:)), "q"),
         ],
     )
 }
 
 fn file_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     let mut items = vec![
-        item(mtm, "新規タブ", Some(sel!(newTab:)), "t"),
-        item(mtm, "新規ウィンドウ", Some(sel!(newWindow:)), "n"),
+        item(mtm, &tr!("menu-new-tab"), Some(sel!(newTab:)), "t"),
+        item(mtm, &tr!("menu-new-window"), Some(sel!(newWindow:)), "n"),
         with_modifiers(
             item(
                 mtm,
-                "新規プライベートウィンドウ",
+                &tr!("menu-new-private-window"),
                 Some(sel!(newPrivateWindow:)),
                 "n",
             ),
             COMMAND_SHIFT,
         ),
-        item(mtm, "タブを閉じる", Some(sel!(closeTab:)), "w"),
+        item(mtm, &tr!("menu-close-tab"), Some(sel!(closeTab:)), "w"),
         NSMenuItem::separatorItem(mtm),
-        item(mtm, "PDF として書き出す…", Some(sel!(exportPDF:)), ""),
+        item(mtm, &tr!("menu-export-pdf"), Some(sel!(exportPDF:)), ""),
         item(
             mtm,
-            "ほかのブラウザから取り込む…",
+            &tr!("menu-import-from-browser"),
             Some(sel!(importFromBrowser:)),
             "",
         ),
         item(
             mtm,
-            "Markdown で作業フォルダに保存",
+            &tr!("menu-save-markdown"),
             Some(sel!(saveMarkdownClip:)),
             "",
         ),
         with_modifiers(
             item(
                 mtm,
-                "閉じたタブを開き直す",
+                &tr!("menu-reopen-closed-tab"),
                 Some(sel!(reopenClosedTab:)),
                 "t",
             ),
@@ -195,20 +210,25 @@ fn file_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
         ),
         NSMenuItem::separatorItem(mtm),
         with_modifiers(
-            item(mtm, "次のタブを表示", Some(sel!(selectNextTab:)), "]"),
+            item(mtm, &tr!("menu-next-tab"), Some(sel!(selectNextTab:)), "]"),
             COMMAND_SHIFT,
         ),
         with_modifiers(
-            item(mtm, "前のタブを表示", Some(sel!(selectPreviousTab:)), "["),
+            item(
+                mtm,
+                &tr!("menu-previous-tab"),
+                Some(sel!(selectPreviousTab:)),
+                "[",
+            ),
             COMMAND_SHIFT,
         ),
     ];
     // ⌘1–⌘9 work as shortcuts without appearing in the menu.
     for number in 1..=9 {
         let title = if number == 9 {
-            "最後のタブを表示".to_owned()
+            tr!("menu-last-tab")
         } else {
-            format!("{number} 番目のタブを表示")
+            tr!("menu-tab-number", number = number)
         };
         let entry = item(
             mtm,
@@ -221,34 +241,39 @@ fn file_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
         entry.setAllowsKeyEquivalentWhenHidden(true);
         items.push(entry);
     }
-    submenu(mtm, "ファイル", &items)
+    submenu(mtm, &tr!("menu-file"), &items)
 }
 
 /// Edit actions are handled by the first responder (WKWebView or the address bar).
 fn edit_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     submenu(
         mtm,
-        "編集",
+        &tr!("menu-edit"),
         &[
-            item(mtm, "取り消す", Some(sel!(undo:)), "z"),
-            item(mtm, "やり直す", Some(sel!(redo:)), "Z"),
+            item(mtm, &tr!("menu-undo"), Some(sel!(undo:)), "z"),
+            item(mtm, &tr!("menu-redo"), Some(sel!(redo:)), "Z"),
             NSMenuItem::separatorItem(mtm),
-            item(mtm, "カット", Some(sel!(cut:)), "x"),
-            item(mtm, "コピー", Some(sel!(copy:)), "c"),
-            item(mtm, "ペースト", Some(sel!(paste:)), "v"),
-            item(mtm, "すべてを選択", Some(sel!(selectAll:)), "a"),
+            item(mtm, &tr!("menu-cut"), Some(sel!(cut:)), "x"),
+            item(mtm, &tr!("menu-copy"), Some(sel!(copy:)), "c"),
+            item(mtm, &tr!("menu-paste"), Some(sel!(paste:)), "v"),
+            item(mtm, &tr!("menu-select-all"), Some(sel!(selectAll:)), "a"),
             NSMenuItem::separatorItem(mtm),
             item(
                 mtm,
-                "パスワードアプリを開く",
+                &tr!("menu-open-passwords"),
                 Some(sel!(openPasswordsApp:)),
                 "",
             ),
             NSMenuItem::separatorItem(mtm),
-            item(mtm, "検索…", Some(sel!(showFindBar:)), "f"),
-            item(mtm, "次を検索", Some(sel!(findNext:)), "g"),
+            item(mtm, &tr!("menu-find"), Some(sel!(showFindBar:)), "f"),
+            item(mtm, &tr!("menu-find-next"), Some(sel!(findNext:)), "g"),
             with_modifiers(
-                item(mtm, "前を検索", Some(sel!(findPrevious:)), "g"),
+                item(
+                    mtm,
+                    &tr!("menu-find-previous"),
+                    Some(sel!(findPrevious:)),
+                    "g",
+                ),
                 COMMAND_SHIFT,
             ),
         ],
@@ -258,12 +283,12 @@ fn edit_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
 fn view_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     submenu(
         mtm,
-        "表示",
+        &tr!("menu-view"),
         &[
             with_modifiers(
                 item(
                     mtm,
-                    "サイドバーの表示を切り替える",
+                    &tr!("menu-toggle-sidebar"),
                     Some(sel!(toggleTabSidebar:)),
                     "s",
                 ),
@@ -271,66 +296,86 @@ fn view_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
             ),
             item(
                 mtm,
-                "コンパクトなサイドバー",
+                &tr!("menu-compact-sidebar"),
                 Some(sel!(toggleCompactSidebar:)),
                 "",
             ),
             with_modifiers(
-                item(mtm, "エージェント", Some(sel!(toggleChat:)), "a"),
+                item(mtm, &tr!("menu-agent"), Some(sel!(toggleChat:)), "a"),
                 NSEventModifierFlags::Command | NSEventModifierFlags::Control,
             ),
             recipes_menu_item(mtm),
             item(
                 mtm,
-                "このページを AI で要約",
+                &tr!("menu-summarize-page"),
                 Some(sel!(summarizePage:)),
                 "",
             ),
             item(
                 mtm,
-                "このページについて AI に質問",
+                &tr!("menu-ask-about-page"),
                 Some(sel!(askAboutPage:)),
                 "",
             ),
             NSMenuItem::separatorItem(mtm),
-            item(mtm, "場所を開く", Some(sel!(focusAddressBar:)), "l"),
-            item(mtm, "再読み込み", Some(sel!(reloadPage:)), "r"),
+            item(
+                mtm,
+                &tr!("menu-open-location"),
+                Some(sel!(focusAddressBar:)),
+                "l",
+            ),
+            item(mtm, &tr!("menu-reload"), Some(sel!(reloadPage:)), "r"),
             NSMenuItem::separatorItem(mtm),
-            item(mtm, "戻る", Some(sel!(goBack:)), "["),
-            item(mtm, "進む", Some(sel!(goForward:)), "]"),
+            item(mtm, &tr!("menu-back"), Some(sel!(goBack:)), "["),
+            item(mtm, &tr!("menu-forward"), Some(sel!(goForward:)), "]"),
             NSMenuItem::separatorItem(mtm),
-            item(mtm, "拡大", Some(sel!(zoomIn:)), "+"),
-            item(mtm, "縮小", Some(sel!(zoomOut:)), "-"),
-            item(mtm, "実際のサイズ", Some(sel!(actualSize:)), "0"),
+            item(mtm, &tr!("menu-zoom-in"), Some(sel!(zoomIn:)), "+"),
+            item(mtm, &tr!("menu-zoom-out"), Some(sel!(zoomOut:)), "-"),
+            item(mtm, &tr!("menu-actual-size"), Some(sel!(actualSize:)), "0"),
             NSMenuItem::separatorItem(mtm),
             item(
                 mtm,
-                "コマンドパレット",
+                &tr!("menu-command-palette"),
                 Some(sel!(showCommandPalette:)),
                 "k",
             ),
-            item(mtm, "Split View", Some(sel!(toggleSplitView:)), ""),
-            NSMenuItem::separatorItem(mtm),
-            with_modifiers(
-                item(mtm, "リーダーモード", Some(sel!(toggleReader:)), "r"),
-                COMMAND_SHIFT,
-            ),
-            item(mtm, "ページを翻訳", Some(sel!(translatePage:)), ""),
             item(
                 mtm,
-                "原文と訳文を並べて翻訳",
+                &tr!("menu-split-view"),
+                Some(sel!(toggleSplitView:)),
+                "",
+            ),
+            NSMenuItem::separatorItem(mtm),
+            with_modifiers(
+                item(mtm, &tr!("menu-reader"), Some(sel!(toggleReader:)), "r"),
+                COMMAND_SHIFT,
+            ),
+            item(
+                mtm,
+                &tr!("menu-translate-page"),
+                Some(sel!(translatePage:)),
+                "",
+            ),
+            item(
+                mtm,
+                &tr!("menu-translate-bilingual"),
                 Some(sel!(translatePageBilingual:)),
                 "",
             ),
             item(
                 mtm,
-                "このサイトで広告をブロックしない",
+                &tr!("menu-allow-ads-on-site"),
                 Some(sel!(toggleSiteContentBlocking:)),
                 "",
             ),
             NSMenuItem::separatorItem(mtm),
             with_modifiers(
-                item(mtm, "ダウンロードを表示", Some(sel!(showDownloads:)), "l"),
+                item(
+                    mtm,
+                    &tr!("menu-show-downloads"),
+                    Some(sel!(showDownloads:)),
+                    "l",
+                ),
                 COMMAND_OPTION,
             ),
         ],
@@ -341,24 +386,24 @@ fn view_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
 /// sidebar context menu's.
 fn space_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     let items = [
-        item(mtm, "新規スペース…", Some(sel!(newSpace:)), ""),
+        item(mtm, &tr!("menu-new-space"), Some(sel!(newSpace:)), ""),
         NSMenuItem::separatorItem(mtm),
-        item(mtm, "スペースを編集…", Some(sel!(editSpace:)), ""),
-        item(mtm, "スペースを削除…", Some(sel!(deleteSpace:)), ""),
+        item(mtm, &tr!("menu-edit-space"), Some(sel!(editSpace:)), ""),
+        item(mtm, &tr!("menu-delete-space"), Some(sel!(deleteSpace:)), ""),
     ];
     for menu_item in &items {
         menu_item.setTag(-1);
     }
-    submenu(mtm, "スペース", &items)
+    submenu(mtm, &tr!("menu-space"), &items)
 }
 
 fn history_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     submenu(
         mtm,
-        "履歴",
+        &tr!("menu-history"),
         &[item(
             mtm,
-            "すべての履歴を表示",
+            &tr!("menu-show-all-history"),
             Some(sel!(showHistory:)),
             "y",
         )],
@@ -368,18 +413,18 @@ fn history_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
 fn bookmarks_menu_item(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     submenu(
         mtm,
-        "ブックマーク",
+        &tr!("menu-bookmarks"),
         &[
             item(
                 mtm,
-                "このページをブックマークに追加",
+                &tr!("menu-bookmark-page"),
                 Some(sel!(toggleBookmark:)),
                 "d",
             ),
             with_modifiers(
                 item(
                     mtm,
-                    "すべてのブックマークを表示",
+                    &tr!("menu-show-all-bookmarks"),
                     Some(sel!(showBookmarks:)),
                     "b",
                 ),
@@ -394,12 +439,22 @@ fn bookmarks_menu_item(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
 fn window_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     submenu(
         mtm,
-        "ウィンドウ",
+        &tr!("menu-window"),
         &[
-            item(mtm, "しまう", Some(sel!(performMiniaturize:)), "m"),
-            item(mtm, "拡大／縮小", Some(sel!(performZoom:)), ""),
+            item(
+                mtm,
+                &tr!("menu-minimize"),
+                Some(sel!(performMiniaturize:)),
+                "m",
+            ),
+            item(mtm, &tr!("menu-zoom"), Some(sel!(performZoom:)), ""),
             NSMenuItem::separatorItem(mtm),
-            item(mtm, "すべてを手前に移動", Some(sel!(arrangeInFront:)), ""),
+            item(
+                mtm,
+                &tr!("menu-bring-all-to-front"),
+                Some(sel!(arrangeInFront:)),
+                "",
+            ),
         ],
     )
 }
@@ -407,12 +462,12 @@ fn window_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
 fn develop_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     submenu(
         mtm,
-        "開発",
+        &tr!("menu-develop"),
         &[
             with_modifiers(
                 item(
                     mtm,
-                    "Web インスペクタを表示",
+                    &tr!("menu-show-web-inspector"),
                     Some(sel!(showWebInspector:)),
                     "i",
                 ),
@@ -421,7 +476,7 @@ fn develop_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
             with_modifiers(
                 item(
                     mtm,
-                    "レスポンシブデザインモード",
+                    &tr!("menu-responsive-design-mode"),
                     Some(sel!(toggleResponsiveDesignMode:)),
                     "r",
                 ),
@@ -430,7 +485,7 @@ fn develop_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
             with_modifiers(
                 item(
                     mtm,
-                    "ターミナルの表示を切り替える",
+                    &tr!("menu-toggle-terminal"),
                     Some(sel!(toggleTerminal:)),
                     "`",
                 ),
@@ -439,7 +494,7 @@ fn develop_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
             with_modifiers(
                 item(
                     mtm,
-                    "スペースのターミナルを追加",
+                    &tr!("menu-new-space-terminal"),
                     Some(sel!(newSpaceTerminal:)),
                     "`",
                 ),

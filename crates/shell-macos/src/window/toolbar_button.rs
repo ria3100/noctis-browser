@@ -196,8 +196,8 @@ define_class!(
                 let (enabled, icon) = controller.toolbar_button_state(&identifier.to_string());
                 button.setEnabled(enabled);
                 if let Some((symbol, label)) = icon {
-                    button.setImage(toolbar_symbol(symbol, label).as_deref());
-                    button.setToolTip(Some(&NSString::from_str(label)));
+                    button.setImage(toolbar_symbol(symbol, &label).as_deref());
+                    button.setToolTip(Some(&NSString::from_str(&label)));
                 }
             }
         }

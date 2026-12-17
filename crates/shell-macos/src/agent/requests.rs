@@ -52,7 +52,7 @@ pub(super) fn fetch_reason(call: &Call) -> Option<String> {
     }
     let url = call.arguments["url"].as_str().unwrap_or_default();
     let body = call.arguments["body"].as_str().unwrap_or_default();
-    let mut reason = format!("Cookie を付けた {method} の送信（{url}）");
+    let mut reason = tr!("agent-risk-fetch", method = method, url = url);
     if !body.is_empty() {
         let shown: String = body.chars().take(REASON_BODY_CHARS).collect();
         let more = if body.chars().count() > REASON_BODY_CHARS {
@@ -60,9 +60,11 @@ pub(super) fn fetch_reason(call: &Call) -> Option<String> {
         } else {
             ""
         };
-        reason.push_str("\n送る内容: ");
-        reason.push_str(&shown);
-        reason.push_str(more);
+        reason.push('\n');
+        reason.push_str(&tr!(
+            "agent-risk-fetch-body",
+            body = format!("{shown}{more}")
+        ));
     }
     Some(reason)
 }
@@ -151,9 +153,9 @@ fn file_name(path: &Path) -> String {
 
 pub(super) fn upload_reason(call: &Call) -> Result<String, String> {
     let names: Vec<String> = upload_paths(call)?.iter().map(|p| file_name(p)).collect();
-    Ok(format!(
-        "作業フォルダのファイル（{}）をページに渡す",
-        names.join("、")
+    Ok(tr!(
+        "agent-risk-upload",
+        files = names.join(&tr!("agent-list-separator"))
     ))
 }
 

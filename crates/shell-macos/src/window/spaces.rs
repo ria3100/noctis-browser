@@ -133,7 +133,7 @@ impl WindowController {
         let add = secondary_symbol_button(
             mtm,
             "plus",
-            "このスペースに新しいタブを開く",
+            &tr!("spaces-new-tab-in-space"),
             self,
             sel!(newTabInSpace:),
         );
@@ -220,26 +220,27 @@ impl WindowController {
         header.icon.setContentTintColor(Some(&space.color.color()));
         super::tab_activity::show_busy_dot(&header.busy, self.space_terminals_working(&space.id));
         let (symbol, state) = if collapsed {
-            ("chevron.right", "たたんでいます")
+            ("chevron.right", tr!("spaces-collapsed"))
         } else {
-            ("chevron.down", "開いています")
+            ("chevron.down", tr!("spaces-expanded"))
         };
         header
             .chevron
-            .setImage(symbol_image(symbol, state).as_deref());
+            .setImage(symbol_image(symbol, &state).as_deref());
         // The + button and context menu receive the space's index via tag.
         let tag = isize::try_from(index).unwrap_or(isize::MAX);
         header.add.setTag(tag);
-        header.add.setToolTip(Some(&NSString::from_str(&format!(
-            "「{}」に新しいタブを開く",
-            space.name
+        header.add.setToolTip(Some(&NSString::from_str(&tr!(
+            "spaces-new-tab-in-named-space",
+            name = space.name.as_str()
         ))));
         header.view.setToolTip(Some(&name));
         header
             .view
-            .setAccessibilityLabel(Some(&NSString::from_str(&format!(
-                "{}、スペース、{state}",
-                space.name
+            .setAccessibilityLabel(Some(&NSString::from_str(&tr!(
+                "spaces-header-accessibility",
+                name = space.name.as_str(),
+                state = state
             ))));
         // SAFETY: The header retains the menu; item targets reference the controller weakly.
         unsafe {
@@ -252,11 +253,11 @@ impl WindowController {
         let menu = NSMenu::new(mtm);
         let tag = isize::try_from(index).unwrap_or(isize::MAX);
         for (title, action) in [
-            ("新しいタブ", sel!(newTabInSpace:)),
-            ("スペースを編集…", sel!(editSpace:)),
-            ("スペースを削除…", sel!(deleteSpace:)),
+            (tr!("spaces-new-tab"), sel!(newTabInSpace:)),
+            (tr!("spaces-edit-menu"), sel!(editSpace:)),
+            (tr!("spaces-delete-menu"), sel!(deleteSpace:)),
         ] {
-            let item = menu_item(mtm, title, None, "");
+            let item = menu_item(mtm, &title, None, "");
             item.set_target_action(self, action);
             item.setTag(tag);
             menu.addItem(&item);
@@ -269,7 +270,7 @@ impl WindowController {
                     item.set_target_action(self, action);
                 }
             }
-            let item = menu_item(mtm, "レシピを実行", None, "");
+            let item = menu_item(mtm, &tr!("spaces-run-recipe"), None, "");
             item.setSubmenu(Some(&recipes));
             menu.addItem(&objc2_app_kit::NSMenuItem::separatorItem(mtm));
             menu.addItem(&item);
@@ -424,11 +425,11 @@ impl WindowController {
             let mtm = self.mtm();
             let view = NSView::new(mtm);
             view.setTranslatesAutoresizingMaskIntoConstraints(false);
-            let icon =
-                secondary_symbol_button(mtm, "plus", "スペースを追加", self, sel!(newSpace:));
+            let label = tr!("spaces-add");
+            let icon = secondary_symbol_button(mtm, "plus", &label, self, sel!(newSpace:));
             icon.setContentTintColor(Some(&NSColor::tertiaryLabelColor()));
-            icon.setToolTip(Some(&NSString::from_str("スペースを追加")));
-            let title = crate::cocoa::button(mtm, "スペースを追加", self, sel!(newSpace:));
+            icon.setToolTip(Some(&NSString::from_str(&label)));
+            let title = crate::cocoa::button(mtm, &label, self, sel!(newSpace:));
             title.setBordered(false);
             title.setContentTintColor(Some(&NSColor::tertiaryLabelColor()));
             title.setFont(Some(&NSFont::systemFontOfSize(
@@ -513,8 +514,8 @@ impl WindowController {
             .unwrap_or(SpaceColor::Blue);
         let this = self.retain();
         self.present_space_editor(
-            "新規スペース",
-            "作成",
+            &tr!("spaces-new-title"),
+            &tr!("spaces-create"),
             "",
             "briefcase",
             color,
@@ -529,8 +530,8 @@ impl WindowController {
     pub(crate) fn present_edit_space(&self, space: &Space) {
         let original = space.clone();
         self.present_space_editor(
-            "スペースを編集",
-            "保存",
+            &tr!("spaces-edit-title"),
+            &tr!("spaces-save"),
             &space.name,
             &space.symbol,
             space.color,
@@ -565,12 +566,10 @@ impl WindowController {
         let alert = NSAlert::new(mtm);
         alert.setAlertStyle(NSAlertStyle::Informational);
         alert.setMessageText(&NSString::from_str(title));
-        alert.setInformativeText(&NSString::from_str(
-            "スペースごとに、タブ・Cookie・履歴・ブックマークが分かれます。",
-        ));
+        alert.setInformativeText(&NSString::from_str(&tr!("spaces-editor-description")));
         alert.addButtonWithTitle(&NSString::from_str(confirm));
         alert
-            .addButtonWithTitle(&NSString::from_str("キャンセル"))
+            .addButtonWithTitle(&NSString::from_str(&tr!("spaces-cancel")))
             .setKeyEquivalent(&NSString::from_str("\u{1b}"));
 
         let height = EDITOR_ROW_HEIGHT * 3.0;
@@ -580,8 +579,12 @@ impl WindowController {
             NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(width, height)),
         );
         let row_y = |row: f64| height - EDITOR_ROW_HEIGHT * (row + 1.0) + 4.0;
-        for (row, text) in [(0.0, "名前:"), (1.0, "アイコン:"), (2.0, "色:")] {
-            let label = NSTextField::labelWithString(&NSString::from_str(text), mtm);
+        for (row, text) in [
+            (0.0, tr!("spaces-editor-name")),
+            (1.0, tr!("spaces-editor-icon")),
+            (2.0, tr!("spaces-editor-color")),
+        ] {
+            let label = NSTextField::labelWithString(&NSString::from_str(&text), mtm);
             label.setAlignment(objc2_app_kit::NSTextAlignment::Right);
             label.setFrame(NSRect::new(
                 NSPoint::new(0.0, row_y(row) + 2.0),
@@ -591,7 +594,9 @@ impl WindowController {
         }
         let field_x = EDITOR_LABEL_WIDTH + 8.0;
         let field = NSTextField::textFieldWithString(&NSString::from_str(name), mtm);
-        field.setPlaceholderString(Some(&NSString::from_str("Work")));
+        field.setPlaceholderString(Some(&NSString::from_str(&tr!(
+            "spaces-editor-name-placeholder"
+        ))));
         field.setFrame(NSRect::new(
             NSPoint::new(field_x, row_y(0.0)),
             NSSize::new(EDITOR_FIELD_WIDTH, 24.0),
@@ -599,13 +604,14 @@ impl WindowController {
         form.addSubview(&field);
 
         let symbols = NSPopUpButton::new(mtm);
-        for (name, description) in SYMBOLS {
-            symbols.addItemWithTitle(&NSString::from_str(description));
+        for name in SYMBOLS {
+            let description = space::symbol_description(name);
+            symbols.addItemWithTitle(&NSString::from_str(&description));
             if let Some(item) = symbols.lastItem() {
-                item.setImage(symbol_image(name, description).as_deref());
+                item.setImage(symbol_image(name, &description).as_deref());
             }
         }
-        let selected = SYMBOLS.iter().position(|(n, _)| *n == symbol).unwrap_or(0);
+        let selected = SYMBOLS.iter().position(|n| *n == symbol).unwrap_or(0);
         symbols.selectItemAtIndex(isize::try_from(selected).unwrap_or(0));
         symbols.setFrame(NSRect::new(
             NSPoint::new(field_x - 3.0, row_y(1.0) - 2.0),
@@ -615,11 +621,12 @@ impl WindowController {
 
         let colors = NSPopUpButton::new(mtm);
         for option in SpaceColor::ALL {
-            colors.addItemWithTitle(&NSString::from_str(option.title()));
+            let title = option.title();
+            colors.addItemWithTitle(&NSString::from_str(&title));
             if let Some(item) = colors.lastItem() {
                 let configuration =
                     NSImageSymbolConfiguration::configurationWithHierarchicalColor(&option.color());
-                let swatch = symbol_image("circle.fill", option.title())
+                let swatch = symbol_image("circle.fill", &title)
                     .and_then(|image| image.imageWithSymbolConfiguration(&configuration));
                 item.setImage(swatch.as_deref());
             }
@@ -649,7 +656,7 @@ impl WindowController {
             }
             let index =
                 |popup: &NSPopUpButton| usize::try_from(popup.indexOfSelectedItem()).unwrap_or(0);
-            let symbol = SYMBOLS.get(index(&symbols)).map_or("person", |(n, _)| n);
+            let symbol = SYMBOLS.get(index(&symbols)).copied().unwrap_or("person");
             let color = SpaceColor::ALL
                 .get(index(&colors))
                 .copied()
@@ -662,23 +669,20 @@ impl WindowController {
     pub(crate) fn confirm_delete_space(&self, target: Space) {
         if space::all().len() <= 1 {
             let alert = NSAlert::new(self.mtm());
-            alert.setMessageText(&NSString::from_str("最後のスペースは削除できません"));
+            alert.setMessageText(&NSString::from_str(&tr!("spaces-delete-last")));
             self.present_alert_sheet(&alert, |_| {});
             return;
         }
         let alert = NSAlert::new(self.mtm());
         alert.setAlertStyle(NSAlertStyle::Warning);
-        alert.setMessageText(&NSString::from_str(&format!(
-            "「{}」を削除しますか？",
-            target.name
+        alert.setMessageText(&NSString::from_str(&tr!(
+            "spaces-delete-title",
+            name = target.name.as_str()
         )));
-        alert.setInformativeText(&NSString::from_str(
-            "このスペースのタブを閉じ、Cookie・サイトのデータ・履歴・ブックマークをすべて削除します。\
-             この操作は取り消せません。",
-        ));
-        alert.addButtonWithTitle(&NSString::from_str("削除"));
+        alert.setInformativeText(&NSString::from_str(&tr!("spaces-delete-description")));
+        alert.addButtonWithTitle(&NSString::from_str(&tr!("spaces-delete")));
         alert
-            .addButtonWithTitle(&NSString::from_str("キャンセル"))
+            .addButtonWithTitle(&NSString::from_str(&tr!("spaces-cancel")))
             .setKeyEquivalent(&NSString::from_str("\u{1b}"));
         let mtm = self.mtm();
         self.present_alert_sheet(&alert, move |response: NSModalResponse| {
@@ -778,7 +782,7 @@ fn remove_site_data(mtm: MainThreadMarker, id: &str) {
             let done = RcBlock::new(|error: *mut objc2_foundation::NSError| {
                 // SAFETY: WebKit calls this on the main thread with an error or nil.
                 if let Some(error) = unsafe { error.as_ref() } {
-                    eprintln!("noctis: スペースのデータを削除できませんでした: {error:?}");
+                    eprintln!("noctis: could not remove the space's data: {error:?}");
                 }
             });
             // SAFETY: Removes the data store after its tabs are closed and configuration dropped; the completion handler runs on the main thread.

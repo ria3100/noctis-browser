@@ -60,8 +60,8 @@ impl WindowController {
         reader::extract(&web_view, move |article| match article {
             Some(article) => this.show_reader(&page, article),
             None => this.show_reader_message(
-                "リーダーモードで表示できません",
-                "このページでは本文を見つけられませんでした。",
+                &tr!("pages-reader-unavailable"),
+                &tr!("pages-reader-no-article"),
             ),
         });
     }
@@ -164,8 +164,8 @@ impl WindowController {
         reader::extract(&web_view, move |article| match article {
             Some(article) => this.save_clip(&page, &article, &url),
             None => this.show_reader_message(
-                "保存できません",
-                "このページでは本文を見つけられませんでした。",
+                &tr!("pages-reader-cannot-save"),
+                &tr!("pages-reader-no-article"),
             ),
         });
     }
@@ -174,31 +174,31 @@ impl WindowController {
     fn save_clip(&self, web_view: &WKWebView, article: &Article, url: &str) {
         let Some(dir) = self.clip_directory(web_view) else {
             self.show_reader_message(
-                "保存できません",
-                "プライベートウィンドウでは、作業フォルダに保存できません。",
+                &tr!("pages-reader-cannot-save"),
+                &tr!("pages-reader-private-window"),
             );
             return;
         };
         match reader::save_clip(&dir, article, url) {
             Ok(path) => self.show_saved_clip(&path),
             Err(error) => {
-                self.show_reader_message("保存できませんでした", &error.to_string());
+                self.show_reader_message(&tr!("pages-reader-save-failed"), &error.to_string());
             }
         }
     }
 
     fn show_saved_clip(&self, path: &std::path::Path) {
         let alert = NSAlert::new(self.mtm());
-        alert.setMessageText(&NSString::from_str("作業フォルダに保存しました"));
+        alert.setMessageText(&NSString::from_str(&tr!("pages-reader-saved")));
         let name = path
             .file_name()
             .map_or_default(|n| n.to_string_lossy().into_owned());
-        alert.setInformativeText(&NSString::from_str(&format!(
-            "{}/{name}\nエージェントからも読めます。",
-            reader::CLIPS_DIR
+        alert.setInformativeText(&NSString::from_str(&tr!(
+            "pages-reader-saved-message",
+            path = format!("{}/{name}", reader::CLIPS_DIR)
         )));
-        alert.addButtonWithTitle(&NSString::from_str("OK"));
-        alert.addButtonWithTitle(&NSString::from_str("Finder で表示"));
+        alert.addButtonWithTitle(&NSString::from_str(&tr!("pages-ok")));
+        alert.addButtonWithTitle(&NSString::from_str(&tr!("pages-show-in-finder")));
         let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
         self.present_alert_sheet(&alert, move |response| {
             if response == objc2_app_kit::NSAlertSecondButtonReturn {
@@ -228,11 +228,17 @@ impl WindowController {
         };
         button.setHidden(self.active_host().is_none() || self.settings_visible());
         let (tint, tip) = if self.reader_active() {
-            (NSColor::controlAccentColor(), "リーダーモードを閉じる")
+            (
+                NSColor::controlAccentColor(),
+                tr!("pages-reader-close-tooltip"),
+            )
         } else {
-            (NSColor::secondaryLabelColor(), "リーダーモードで表示")
+            (
+                NSColor::secondaryLabelColor(),
+                tr!("pages-reader-show-tooltip"),
+            )
         };
         button.setContentTintColor(Some(&tint));
-        button.setToolTip(Some(&NSString::from_str(tip)));
+        button.setToolTip(Some(&NSString::from_str(&tip)));
     }
 }

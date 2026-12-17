@@ -67,7 +67,7 @@ define_class!(
 
 thread_local! {
     static HANDLER: Retained<PasswordFieldHandler> = {
-        let mtm = MainThreadMarker::new().expect("Web ビューの設定はメインスレッドで作る");
+        let mtm = MainThreadMarker::new().expect("web view configurations are created on the main thread");
         // SAFETY: An NSObject subclass that is ready to use after init.
         unsafe { msg_send![PasswordFieldHandler::alloc(mtm), init] }
     };

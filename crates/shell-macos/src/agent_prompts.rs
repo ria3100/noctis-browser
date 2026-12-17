@@ -36,12 +36,12 @@ impl PromptTarget {
         }
     }
 
-    pub(crate) fn title(self) -> &'static str {
+    pub(crate) fn title(self) -> String {
         match self {
-            Self::Page => "表示中のページ",
-            Self::PageAndOther => "表示中のページともう 1 つのタブ",
-            Self::SpaceTabs => "スペースのタブすべて",
-            Self::None => "なし",
+            Self::Page => tr!("agent-prompt-target-page"),
+            Self::PageAndOther => tr!("agent-prompt-target-page-and-other"),
+            Self::SpaceTabs => tr!("agent-prompt-target-space-tabs"),
+            Self::None => tr!("agent-prompt-target-none"),
         }
     }
 }
@@ -63,10 +63,10 @@ impl PromptDelivery {
         }
     }
 
-    pub(crate) fn title(self) -> &'static str {
+    pub(crate) fn title(self) -> String {
         match self {
-            Self::Send => "すぐ送る",
-            Self::Insert => "入力欄に入れる",
+            Self::Send => tr!("agent-prompt-delivery-send"),
+            Self::Insert => tr!("agent-prompt-delivery-insert"),
         }
     }
 }
@@ -111,25 +111,24 @@ impl QuickPrompt {
     }
 }
 
+/// The prompts used until the user saves a list, in the UI language.
 fn default_prompts() -> Vec<QuickPrompt> {
     vec![
         QuickPrompt {
-            name: "このページを要約して".into(),
-            text: "このページの要点を 3〜5 行で要約してください。ページが日本語でなければ、日本語で要約してください。"
-                .into(),
+            name: tr!("agent-prompt-default-summarize-name"),
+            text: tr!("agent-prompt-default-summarize-text"),
             target: PromptTarget::Page,
             delivery: PromptDelivery::Send,
         },
         QuickPrompt {
-            name: "わかりやすく説明して".into(),
-            text: "このページの内容を、前提知識がなくてもわかるように、専門用語をかみ砕いて説明してください。"
-                .into(),
+            name: tr!("agent-prompt-default-explain-name"),
+            text: tr!("agent-prompt-default-explain-text"),
             target: PromptTarget::Page,
             delivery: PromptDelivery::Send,
         },
         QuickPrompt {
-            name: "タブを比べて".into(),
-            text: "添付した 2 つのページを比べて、共通点と違いを表にまとめてください。".into(),
+            name: tr!("agent-prompt-default-compare-name"),
+            text: tr!("agent-prompt-default-compare-text"),
             target: PromptTarget::PageAndOther,
             delivery: PromptDelivery::Send,
         },

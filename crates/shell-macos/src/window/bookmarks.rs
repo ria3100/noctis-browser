@@ -31,12 +31,12 @@ impl WindowController {
         };
         let bookmarked = library::is_bookmarked(&self.library_space(), &url);
         let (symbol, label) = if bookmarked {
-            ("star.fill", "ブックマークから削除")
+            ("star.fill", tr!("sidebar-bookmark-remove"))
         } else {
-            ("star", "ブックマークに追加")
+            ("star", tr!("sidebar-bookmark-add"))
         };
-        button.setImage(symbol_image(symbol, label).as_deref());
-        button.setToolTip(Some(&NSString::from_str(label)));
+        button.setImage(symbol_image(symbol, &label).as_deref());
+        button.setToolTip(Some(&NSString::from_str(&label)));
         let tint = if bookmarked {
             NSColor::systemYellowColor()
         } else {
@@ -56,16 +56,16 @@ impl WindowController {
             let bookmarked = self
                 .current_page()
                 .is_some_and(|(url, _)| library::is_bookmarked(&self.library_space(), &url));
-            toggle.setTitle(&NSString::from_str(if bookmarked {
-                "このページをブックマークから削除"
+            toggle.setTitle(&NSString::from_str(&if bookmarked {
+                tr!("sidebar-bookmark-remove-page")
             } else {
-                "このページをブックマークに追加"
+                tr!("sidebar-bookmark-add-page")
             }));
         }
         let bookmarks = library::bookmarks(&self.library_space());
         if bookmarks.is_empty() {
             let empty = NSMenuItem::new(mtm);
-            empty.setTitle(&NSString::from_str("ブックマークはありません"));
+            empty.setTitle(&NSString::from_str(&tr!("sidebar-bookmarks-empty")));
             empty.setEnabled(false);
             menu.addItem(&empty);
             return;

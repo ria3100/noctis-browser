@@ -127,7 +127,7 @@ impl WindowController {
             item.setView(Some(&holder.view));
             // No border, so the item platter doesn't show between capsules in Split View.
             item.setBordered(false);
-            item.setLabel(&NSString::from_str("アドレス"));
+            item.setLabel(&NSString::from_str(&tr!("window-toolbar-address")));
             item.setVisibilityPriority(NSToolbarItemVisibilityPriorityHigh);
             return Some(item);
         }
@@ -145,34 +145,37 @@ impl WindowController {
             .heightAnchor()
             .constraintEqualToConstant(TOOLBAR_BUTTON_HEIGHT)
             .setActive(true);
-        let mut labels = Vec::new();
         for (id, symbol, label, action) in [
             (
                 ITEM_SIDEBAR,
                 "sidebar.left",
-                "タブを表示 / 隠す",
+                tr!("window-toggle-tabs"),
                 sel!(toggleTabSidebar:),
             ),
-            (ITEM_BACK, "chevron.left", "戻る", sel!(goBack:)),
-            (ITEM_FORWARD, "chevron.right", "進む", sel!(goForward:)),
+            (ITEM_BACK, "chevron.left", tr!("window-back"), sel!(goBack:)),
+            (
+                ITEM_FORWARD,
+                "chevron.right",
+                tr!("window-forward"),
+                sel!(goForward:),
+            ),
             (
                 ITEM_RELOAD,
                 "arrow.clockwise",
-                "再読み込み",
+                tr!("window-reload"),
                 sel!(reloadOrStop:),
             ),
         ] {
-            let image = toolbar_symbol(symbol, label);
-            let button = ToolbarButton::new(mtm, id, image.as_deref(), label, self, action);
+            let image = toolbar_symbol(symbol, &label);
+            let button = ToolbarButton::new(mtm, id, image.as_deref(), &label, self, action);
             stack.addArrangedSubview(&button);
             if id == ITEM_SIDEBAR {
                 stack.setCustomSpacing_afterView(SIDEBAR_BUTTON_SPACING, &button);
             }
-            labels.push(label);
         }
         let _ = self.ivars().navigation_stack.set(stack.clone());
         let item = ButtonToolbarItem::new(mtm, identifier, &stack);
-        item.setLabel(&NSString::from_str(&labels.join("・")));
+        item.setLabel(&NSString::from_str(&tr!("window-toolbar-navigation")));
         // No border; otherwise the whole group gets a Liquid Glass platter.
         item.setBordered(false);
         Some(Retained::into_super(item))
@@ -181,18 +184,18 @@ impl WindowController {
     /// Agent button; toggles the agent column on the right.
     fn make_chat_item(&self, identifier: &NSString) -> Retained<NSToolbarItem> {
         let mtm = self.mtm();
-        let label = "エージェント";
-        let image = toolbar_symbol(CHAT_SYMBOL, label);
+        let label = tr!("window-agent");
+        let image = toolbar_symbol(CHAT_SYMBOL, &label);
         let button = ToolbarButton::new(
             mtm,
             ITEM_CHAT,
             image.as_deref(),
-            label,
+            &label,
             self,
             sel!(toggleChat:),
         );
         let item = ButtonToolbarItem::new(mtm, identifier, &button);
-        item.setLabel(&NSString::from_str(label));
+        item.setLabel(&NSString::from_str(&label));
         let _ = self.ivars().chat_button.set(button);
         self.refresh_chat_button();
         Retained::into_super(item)
@@ -203,15 +206,19 @@ impl WindowController {
             return;
         };
         let (tint, tip) = if self.chat_visible() {
-            (Some(NSColor::controlAccentColor()), "エージェントを閉じる")
+            (
+                Some(NSColor::controlAccentColor()),
+                tr!("window-agent-close"),
+            )
         } else {
-            (None, "エージェントを開く")
+            (None, tr!("window-agent-open"))
         };
         button.setContentTintColor(tint.as_deref());
-        button.setToolTip(Some(&NSString::from_str(tip)));
+        button.setToolTip(Some(&NSString::from_str(&tip)));
     }
 
     /// The "…" button at the right end, which shows the menu.
+    #[expect(clippy::too_many_lines, reason = "one flat list of menu entries")]
     pub(crate) fn make_more_menu_item(&self, identifier: &NSString) -> Retained<NSToolbarItem> {
         let mtm = self.mtm();
         let menu = NSMenu::new(mtm);
@@ -222,23 +229,29 @@ impl WindowController {
         let command = NSEventModifierFlags::Command;
         let command_option = NSEventModifierFlags::Command | NSEventModifierFlags::Option;
         // (title, icon, action, key, modifiers). Items with a `None` action are unimplemented and disabled.
-        let entry = |title: &str,
+        let entry = |title: String,
                      symbol: &str,
                      action: Option<Sel>,
                      key: &str,
                      modifiers: NSEventModifierFlags| {
-            let menu_item = menu_item(mtm, title, action, key);
+            let menu_item = menu_item(mtm, &title, action, key);
             menu_item.setKeyEquivalentModifierMask(modifiers);
-            menu_item.setImage(symbol_image(symbol, title).as_deref());
+            menu_item.setImage(symbol_image(symbol, &title).as_deref());
             if let Some(action) = action {
                 menu_item.set_target_action(self, action);
             }
             menu_item.setEnabled(action.is_some());
             menu.addItem(&menu_item);
         };
-        entry("新規タブ", "plus", Some(sel!(newTab:)), "t", command);
         entry(
-            "新規ウィンドウ",
+            tr!("window-new-tab"),
+            "plus",
+            Some(sel!(newTab:)),
+            "t",
+            command,
+        );
+        entry(
+            tr!("window-new-window"),
             "macwindow",
             Some(sel!(newWindow:)),
             "n",
@@ -246,21 +259,21 @@ impl WindowController {
         );
         menu.addItem(&NSMenuItem::separatorItem(mtm));
         entry(
-            "履歴",
+            tr!("window-history"),
             "clock.arrow.circlepath",
             Some(sel!(showHistory:)),
             "y",
             command,
         );
         entry(
-            "ブックマーク",
+            tr!("window-bookmarks"),
             "bookmark",
             Some(sel!(showBookmarks:)),
             "b",
             command_option,
         );
         entry(
-            "ダウンロード",
+            tr!("window-downloads"),
             "arrow.down.circle",
             Some(sel!(showDownloads:)),
             "l",
@@ -272,7 +285,7 @@ impl WindowController {
         menu.addItem(&zoom);
         menu.addItem(&NSMenuItem::separatorItem(mtm));
         entry(
-            "設定…",
+            tr!("window-settings"),
             "gearshape",
             Some(sel!(showSettings:)),
             ",",
@@ -280,21 +293,21 @@ impl WindowController {
         );
         menu.addItem(&NSMenuItem::separatorItem(mtm));
         entry(
-            "レスポンシブデザインモード",
+            tr!("window-responsive-design-mode"),
             "rectangle.and.hand.point.up.left",
             Some(sel!(toggleResponsiveDesignMode:)),
             "r",
             command_option,
         );
         entry(
-            "Web インスペクタを表示",
+            tr!("window-show-web-inspector"),
             "wrench.and.screwdriver",
             Some(sel!(showWebInspector:)),
             "i",
             command_option,
         );
         entry(
-            "ターミナル",
+            tr!("window-terminal"),
             "terminal",
             Some(sel!(toggleTerminal:)),
             "`",
@@ -302,12 +315,13 @@ impl WindowController {
         );
 
         // Same look as the left buttons; the menu pops up below it.
-        let image = toolbar_symbol("ellipsis", "その他");
+        let more = tr!("window-more");
+        let image = toolbar_symbol("ellipsis", &more);
         let button = ToolbarButton::new(
             mtm,
             ITEM_MORE,
             image.as_deref(),
-            "その他",
+            &more,
             self,
             sel!(showMoreMenu:),
         );
@@ -315,8 +329,8 @@ impl WindowController {
         unsafe { button.setMenu(Some(&menu)) };
         let item = ButtonToolbarItem::new(mtm, identifier, &button);
         item.setImage(image.as_deref());
-        item.setLabel(&NSString::from_str("その他"));
-        item.setToolTip(Some(&NSString::from_str("その他")));
+        item.setLabel(&NSString::from_str(&more));
+        item.setToolTip(Some(&NSString::from_str(&more)));
         Retained::into_super(item)
     }
 
@@ -327,7 +341,7 @@ impl WindowController {
             NSView::alloc(mtm),
             NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(ZOOM_MENU_WIDTH, 36.0)),
         );
-        let label = NSTextField::labelWithString(&NSString::from_str("ズーム"), mtm);
+        let label = NSTextField::labelWithString(&NSString::from_str(&tr!("window-zoom")), mtm);
         label.setFrame(NSRect::new(
             NSPoint::new(ZOOM_MENU_TITLE_X, 8.0),
             NSSize::new(80.0, 20.0),
@@ -340,7 +354,7 @@ impl WindowController {
             button.setFrame(NSRect::new(NSPoint::new(x, 6.0), NSSize::new(28.0, 24.0)));
             view.addSubview(&button);
         };
-        symbol_button("minus", "縮小", sel!(zoomOut:), 140.0);
+        symbol_button("minus", &tr!("window-zoom-out"), sel!(zoomOut:), 140.0);
         let percent = NSTextField::labelWithString(&NSString::from_str("100%"), mtm);
         percent.setAlignment(NSTextAlignment::Center);
         percent.setFrame(NSRect::new(
@@ -349,7 +363,7 @@ impl WindowController {
         ));
         view.addSubview(&percent);
         let _ = self.ivars().zoom_label.set(percent);
-        symbol_button("plus", "拡大", sel!(zoomIn:), 228.0);
+        symbol_button("plus", &tr!("window-zoom-in"), sel!(zoomIn:), 228.0);
 
         let divider = NSBox::new(mtm);
         divider.setBoxType(NSBoxType::Separator);
@@ -360,7 +374,7 @@ impl WindowController {
         view.addSubview(&divider);
         symbol_button(
             "arrow.up.left.and.arrow.down.right",
-            "フルスクリーン",
+            &tr!("window-full-screen"),
             sel!(toggleWindowFullScreen:),
             280.0,
         );

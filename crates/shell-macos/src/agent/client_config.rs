@@ -77,7 +77,7 @@ pub(crate) fn registered(client: Client) -> Option<String> {
 }
 
 pub(crate) fn register(client: Client) -> Result<(), String> {
-    let bridge = super::process::bridge_path().ok_or("noctis-agent が見つかりません")?;
+    let bridge = super::process::bridge_path().ok_or_else(|| tr!("agent-client-bridge-missing"))?;
     match client {
         Client::ClaudeCode => {
             // `add` fails if an entry exists, so remove it first (may not exist).
@@ -110,7 +110,7 @@ fn claude(args: &[&str]) -> Result<(), String> {
     }
     let output = command
         .output()
-        .map_err(|_| "claude コマンドが見つかりません（Claude Code を入れてください）")?;
+        .map_err(|_| tr!("agent-client-claude-missing"))?;
     if output.status.success() {
         Ok(())
     } else {
@@ -121,18 +121,16 @@ fn claude(args: &[&str]) -> Result<(), String> {
 /// Reads, edits and saves the config file, starting from empty if it does not exist.
 /// Writes go through a temp file in the same folder so a failure never corrupts the original.
 fn edit_text(client: Client, change: impl FnOnce(&str) -> Option<String>) -> Result<(), String> {
-    let path = client.path().ok_or("HOME が設定されていません")?;
+    let path = client
+        .path()
+        .ok_or_else(|| tr!("agent-client-home-missing"))?;
     let before = match std::fs::read_to_string(&path) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(error) => return Err(error.to_string()),
     };
-    let after = change(&before).ok_or_else(|| {
-        format!(
-            "{} を読めませんでした（書き換えていません）",
-            client.location()
-        )
-    })?;
+    let after =
+        change(&before).ok_or_else(|| tr!("agent-client-unreadable", file = client.location()))?;
     if after == before {
         return Ok(());
     }

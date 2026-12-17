@@ -213,9 +213,7 @@ pub(super) fn command_reason(call: &Call) -> Option<String> {
     .iter()
     .any(|prefix| method.starts_with(prefix))
         || method.contains("Cookie");
-    sensitive.then(|| {
-        format!("Web インスペクタの命令 {method} の実行（Cookie・保存データを読み書きしたり、スクリプトを動かしたりできます）")
-    })
+    sensitive.then(|| tr!("agent-risk-devtools", method = method))
 }
 
 pub(super) fn run_action(call: Call, controller: &WindowController, tab: &AgentTab) {

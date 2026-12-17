@@ -35,7 +35,7 @@ pub(super) fn start() -> Option<PathBuf> {
         .get_or_init(|| match listen() {
             Ok(path) => Some(path),
             Err(error) => {
-                eprintln!("noctis: エージェントのソケットを開けませんでした: {error}");
+                eprintln!("noctis: could not open the agent socket: {error}");
                 None
             }
         })

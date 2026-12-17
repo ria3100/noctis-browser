@@ -273,19 +273,19 @@ fn tab_title(tab: &Tab) -> String {
 impl WindowController {
     pub(super) fn site_stack_rows(&self) -> Vec<super::settings_window::Row> {
         let mut rows = vec![super::settings_window::Row {
-            title: "同じサイトのタブをまとめる".into(),
-            description: Some(
-                "ピン留めとフォルダの外で、同じサイトのタブが 3 つ以上あれば、見出しの下にまとめます（1 つになると戻します）"
-                    .into(),
-            ),
+            title: tr!("sidebar-site-stacks"),
+            description: Some(tr!("sidebar-site-stacks-description")),
             control: self.settings_switch(enabled(), sel!(tabStacksChanged:)),
         }];
         let never = never_stacked();
         if !never.is_empty() {
             rows.push(super::settings_window::Row {
-                title: "まとめないサイト".into(),
-                description: Some(never.join("、")),
-                control: self.settings_button("すべて解除", sel!(clearNeverStack:)),
+                title: tr!("sidebar-site-stacks-never"),
+                description: Some(never.join(&tr!("sidebar-list-separator"))),
+                control: self.settings_button(
+                    &tr!("sidebar-site-stacks-clear-never"),
+                    sel!(clearNeverStack:),
+                ),
             });
         }
         rows
@@ -540,14 +540,19 @@ impl WindowController {
         }
         header.chevron.setAlphaValue(text_alpha);
         let (symbol, label) = if collapsed {
-            ("chevron.right", "開く")
+            ("chevron.right", tr!("sidebar-expand"))
         } else {
-            ("chevron.down", "たたむ")
+            ("chevron.down", tr!("sidebar-collapse"))
         };
         header
             .chevron
-            .setImage(symbol_image(symbol, label).as_deref());
-        let tooltip = format!("{name}（{} のタブ {count} 個）", header.host);
+            .setImage(symbol_image(symbol, &label).as_deref());
+        let tooltip = tr!(
+            "sidebar-site-stack-tooltip",
+            name = name,
+            host = header.host.as_str(),
+            count = count
+        );
         header.view.setToolTip(Some(&NSString::from_str(&tooltip)));
         header
             .view
@@ -605,11 +610,14 @@ impl WindowController {
         }
         let menu = NSMenu::new(mtm);
         for (title, action) in [
-            ("まとめて閉じる", sel!(closeTabStack:)),
-            ("新しいフォルダに移す", sel!(moveTabStackToFolder:)),
-            ("このサイトはまとめない", sel!(neverStackSite:)),
+            (tr!("sidebar-site-stack-close"), sel!(closeTabStack:)),
+            (
+                tr!("sidebar-site-stack-move-to-folder"),
+                sel!(moveTabStackToFolder:),
+            ),
+            (tr!("sidebar-site-stack-never"), sel!(neverStackSite:)),
         ] {
-            let item = menu_item(mtm, title, None, "");
+            let item = menu_item(mtm, &title, None, "");
             item.set_target_action(self, action);
             set_represented_object(&item, &stack_key(space, host));
             menu.addItem(&item);

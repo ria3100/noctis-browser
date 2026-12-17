@@ -305,7 +305,8 @@ impl WindowController {
                 divider.setAccessibilityElement(true);
                 // SAFETY: Reads a constant defined by AppKit.
                 divider.setAccessibilityRole(Some(unsafe { NSAccessibilitySplitterRole }));
-                divider.setAccessibilityLabel(Some(&NSString::from_str("Split View の幅")));
+                divider
+                    .setAccessibilityLabel(Some(&NSString::from_str(&tr!("window-split-divider"))));
                 let divider: Retained<NSView> = Retained::into_super(divider);
                 root.addSubview_positioned_relativeTo(
                     &divider,
@@ -347,14 +348,14 @@ impl WindowController {
         if self.split_partner_of(id).is_some() {
             let item = menu_item(
                 mtm,
-                "Split View をやめる",
+                &tr!("window-split-stop"),
                 Some(objc2::sel!(unsplitTabs:)),
                 "",
             );
             crate::cocoa::TargetAction::set_target_action(&*item, self, objc2::sel!(unsplitTabs:));
             menu.addItem(&item);
         } else if active == Some(id) {
-            let item = menu_item(mtm, "Split View", None, "");
+            let item = menu_item(mtm, &tr!("window-split-view"), None, "");
             crate::cocoa::TargetAction::set_target_action(
                 &*item,
                 self,
@@ -362,21 +363,21 @@ impl WindowController {
             );
             menu.addItem(&item);
         } else if active.is_some() {
-            let item = menu_item(mtm, "表示中のタブと Split View", None, "");
+            let item = menu_item(mtm, &tr!("window-split-with-current"), None, "");
             crate::cocoa::TargetAction::set_target_action(&*item, self, objc2::sel!(splitWithTab:));
             item.setTag(id.tag());
             menu.addItem(&item);
         }
         menu.addItem(&objc2_app_kit::NSMenuItem::separatorItem(mtm));
         self.add_tab_group_items(&menu, id);
-        let sleep = menu_item(mtm, "タブをスリープ", None, "");
+        let sleep = menu_item(mtm, &tr!("window-sleep-tab"), None, "");
         crate::cocoa::TargetAction::set_target_action(&*sleep, self, objc2::sel!(sleepTab:));
         sleep.setTag(id.tag());
         sleep.setEnabled(self.can_sleep_tab(id));
         menu.setAutoenablesItems(false);
         menu.addItem(&sleep);
         menu.addItem(&objc2_app_kit::NSMenuItem::separatorItem(mtm));
-        let item = menu_item(mtm, "タブを閉じる", None, "");
+        let item = menu_item(mtm, &tr!("window-close-tab"), None, "");
         crate::cocoa::TargetAction::set_target_action(&*item, self, objc2::sel!(closeTabMenuItem:));
         item.setTag(id.tag());
         menu.addItem(&item);

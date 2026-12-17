@@ -162,7 +162,7 @@ fn write_templates(dir: &std::path::Path, space_name: &str) {
         if let Some(parent) = path.parent()
             && let Err(error) = std::fs::create_dir_all(parent)
         {
-            eprintln!("noctis: {file} のフォルダを作れませんでした: {error}");
+            eprintln!("noctis: could not create the folder of {file}: {error}");
             continue;
         }
         // `create_new` fails if the file exists.
@@ -174,7 +174,7 @@ fn write_templates(dir: &std::path::Path, space_name: &str) {
         if let Err(error) = written
             && error.kind() != std::io::ErrorKind::AlreadyExists
         {
-            eprintln!("noctis: {file} を作れませんでした: {error}");
+            eprintln!("noctis: could not create {file}: {error}");
         }
     }
 }
@@ -194,7 +194,7 @@ fn prepare_space_folder(space_id: &str) -> Option<PathBuf> {
     let name = crate::space::get(space_id).map_or_else(String::new, |s| s.name);
     let dir = space_directory(space_id, &name)?;
     if let Err(error) = std::fs::create_dir_all(&dir) {
-        eprintln!("noctis: スペースの作業フォルダを作れませんでした: {error}");
+        eprintln!("noctis: could not create the space's work folder: {error}");
         return None;
     }
     write_templates(&dir, &name);
@@ -212,7 +212,7 @@ pub(crate) fn rename_space_directory(id: &str, old_name: &str, new_name: &str) {
         return;
     }
     if let Err(error) = std::fs::rename(&old, &new) {
-        eprintln!("noctis: スペースの作業フォルダの名前を変えられませんでした: {error}");
+        eprintln!("noctis: could not rename the space's work folder: {error}");
     }
 }
 

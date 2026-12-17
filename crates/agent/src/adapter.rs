@@ -20,11 +20,12 @@ pub enum AgentKind {
 impl AgentKind {
     pub const ALL: [AgentKind; 2] = [AgentKind::ClaudeCode, AgentKind::Agy];
 
+    /// Product name; empty for `External`, which the UI names itself.
     pub fn title(self) -> &'static str {
         match self {
             Self::ClaudeCode => "Claude Code",
             Self::Agy => "Antigravity",
-            Self::External => "外部のエージェント",
+            Self::External => "",
         }
     }
 
@@ -78,12 +79,8 @@ const AGY_MODELS: &[Choice] = &[
     choice("claude-opus-5-5", "Claude Opus 5.5"),
 ];
 
-/// Claude Code `--effort` / agy `thought_level`.
-const EFFORTS: &[Choice] = &[
-    choice("low", "低"),
-    choice("medium", "中"),
-    choice("high", "高"),
-];
+/// Claude Code `--effort` / agy `thought_level` values; the UI names them.
+const EFFORTS: &[&str] = &["low", "medium", "high"];
 
 impl AgentKind {
     pub fn models(self) -> &'static [Choice] {
@@ -94,7 +91,7 @@ impl AgentKind {
         }
     }
 
-    pub fn efforts(self) -> &'static [Choice] {
+    pub fn efforts(self) -> &'static [&'static str] {
         match self {
             Self::External => &[],
             Self::ClaudeCode | Self::Agy => EFFORTS,

@@ -87,10 +87,21 @@ impl WindowController {
         let title = NSTextField::labelWithString(&NSString::from_str(""), mtm);
         title.setLineBreakMode(NSLineBreakMode::ByTruncatingMiddle);
         title.setTextColor(Some(&NSColor::secondaryLabelColor()));
-        let open = button(mtm, "タブで開く", self, sel!(openPeekInTab:));
+        let open = button(
+            mtm,
+            &tr!("window-peek-open-in-tab"),
+            self,
+            sel!(openPeekInTab:),
+        );
         open.sizeToFit();
-        let close = symbol_button(mtm, "xmark", "プレビューを閉じる", self, sel!(closePeek:));
-        close.setToolTip(Some(&NSString::from_str("プレビューを閉じる（Esc）")));
+        let close = symbol_button(
+            mtm,
+            "xmark",
+            &tr!("window-peek-close"),
+            self,
+            sel!(closePeek:),
+        );
+        close.setToolTip(Some(&NSString::from_str(&tr!("window-peek-close-tooltip"))));
         close.setKeyEquivalent(&NSString::from_str("\u{1b}"));
         header.addSubview(&title);
         header.addSubview(&open);
@@ -227,7 +238,7 @@ impl WindowController {
         if !on_link || self.ivars().hovered_link.borrow().is_none() {
             return;
         }
-        let item = crate::cocoa::menu_item(self.mtm(), "リンクをプレビュー", None, "");
+        let item = crate::cocoa::menu_item(self.mtm(), &tr!("window-peek-link"), None, "");
         crate::cocoa::TargetAction::set_target_action(&*item, self, sel!(peekHoveredLink:));
         menu.insertItem_atIndex(&item, 0);
     }

@@ -53,11 +53,15 @@ const COLUMN_LAST_USED: &str = "lastUsed";
 const CHOICE_ASK: isize = 0;
 const CHOICE_ALLOW: isize = 1;
 const CHOICE_DENY: isize = 2;
-const CHOICES: [(isize, &str); 3] = [
-    (CHOICE_ASK, "確認する"),
-    (CHOICE_ALLOW, "許可"),
-    (CHOICE_DENY, "許可しない"),
-];
+const CHOICES: [isize; 3] = [CHOICE_ASK, CHOICE_ALLOW, CHOICE_DENY];
+
+fn choice_title(choice: isize) -> String {
+    match choice {
+        CHOICE_ALLOW => tr!("privacy-allow"),
+        CHOICE_DENY => tr!("privacy-deny"),
+        _ => tr!("privacy-choice-ask"),
+    }
+}
 
 thread_local! {
     /// Lists shown in settings, one per window; closed ones drop out via the weak reference.
@@ -366,9 +370,10 @@ impl SitePermissionsWindow {
             Some(false) => CHOICE_DENY,
         };
         popup.selectItemWithTag(choice);
-        popup.setAccessibilityLabel(Some(&NSString::from_str(&format!(
-            "{origin}の{}",
-            permission.title()
+        popup.setAccessibilityLabel(Some(&NSString::from_str(&tr!(
+            "privacy-permission-for-site",
+            site = origin.as_str(),
+            permission = permission.title()
         ))));
         Some(Retained::into_super(Retained::into_super(
             Retained::into_super(popup),
@@ -403,13 +408,13 @@ impl SitePermissionsWindow {
             NSFont::smallSystemFontSize(),
         )));
         popup.setBordered(false);
-        for (tag, title) in CHOICES {
-            popup.addItemWithTitle(&NSString::from_str(title));
+        for tag in CHOICES {
+            popup.addItemWithTitle(&NSString::from_str(&choice_title(tag)));
             if let Some(item) = popup.lastItem() {
                 item.setTag(tag);
             }
         }
-        popup.setToolTip(Some(&NSString::from_str(permission.title())));
+        popup.setToolTip(Some(&NSString::from_str(&permission.title())));
         popup.set_target_action(self, sel!(permissionChanged:));
         popup
     }
@@ -425,19 +430,23 @@ impl SitePermissionsWindow {
         table.setColumnAutoresizingStyle(
             objc2_app_kit::NSTableViewColumnAutoresizingStyle::FirstColumnOnlyAutoresizingStyle,
         );
-        let mut columns = vec![(COLUMN_SITE, "サイト", SITE_COLUMN_WIDTH)];
+        let mut columns = vec![(COLUMN_SITE, tr!("privacy-column-site"), SITE_COLUMN_WIDTH)];
         columns.extend(
             Permission::ALL
                 .iter()
                 .map(|p| (p.key(), p.title(), PERMISSION_COLUMN_WIDTH)),
         );
-        columns.push((COLUMN_LAST_USED, "最終使用", LAST_USED_COLUMN_WIDTH));
+        columns.push((
+            COLUMN_LAST_USED,
+            tr!("privacy-column-last-used"),
+            LAST_USED_COLUMN_WIDTH,
+        ));
         for (identifier, title, width) in columns {
             let column = NSTableColumn::initWithIdentifier(
                 NSTableColumn::alloc(mtm),
                 &NSString::from_str(identifier),
             );
-            column.setTitle(&NSString::from_str(title));
+            column.setTitle(&NSString::from_str(&title));
             column.setWidth(width);
             column.setMinWidth(60.0);
             // Site and last-used columns are sortable (last-used starts newest first).
@@ -456,7 +465,7 @@ impl SitePermissionsWindow {
             table.setDelegate(Some(ProtocolObject::from_ref(self)));
         }
         let menu = NSMenu::new(mtm);
-        let item = menu_item(mtm, "記録を削除", None, "");
+        let item = menu_item(mtm, &tr!("privacy-forget-record"), None, "");
         item.set_target_action(self, sel!(forgetSelected:));
         menu.addItem(&item);
         // SAFETY: The menu was just created and is valid.
@@ -467,7 +476,7 @@ impl SitePermissionsWindow {
     fn add_bottom_bar(&self, content: &NSView, size: NSSize) {
         let mtm = self.mtm();
         let note = NSTextField::labelWithString(
-            &NSString::from_str("「確認する」にすると、次に求められたときにまた尋ねます"),
+            &NSString::from_str(&tr!("privacy-site-permissions-note")),
             mtm,
         );
         note.setTextColor(Some(&NSColor::secondaryLabelColor()));
@@ -475,12 +484,10 @@ impl SitePermissionsWindow {
             NSFont::smallSystemFontSize(),
         )));
         note.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
-        let forget = button(mtm, "削除", self, sel!(forgetSelected:));
+        let forget = button(mtm, &tr!("privacy-forget"), self, sel!(forgetSelected:));
         forget.setBezelStyle(NSBezelStyle::Push);
         forget.setFont(Some(&NSFont::systemFontOfSize(NSFont::systemFontSize())));
-        forget.setToolTip(Some(&NSString::from_str(
-            "選んだサイトの記録をすべて削除する",
-        )));
+        forget.setToolTip(Some(&NSString::from_str(&tr!("privacy-forget-tooltip"))));
         forget.sizeToFit();
         let button_size = forget.frame().size;
         forget.setFrameOrigin(NSPoint::new(
@@ -506,7 +513,8 @@ impl SitePermissionsWindow {
         let size = content.bounds().size;
         let top = size.height - MARGIN - TOP_BAR_HEIGHT;
 
-        let label = NSTextField::labelWithString(&NSString::from_str("スペース:"), mtm);
+        let label =
+            NSTextField::labelWithString(&NSString::from_str(&tr!("privacy-space-label")), mtm);
         label.setAlignment(objc2_app_kit::NSTextAlignment::Right);
         label.setFrame(NSRect::new(
             NSPoint::new(MARGIN, top + 4.0),
@@ -540,7 +548,7 @@ impl SitePermissionsWindow {
         content.addSubview(&scroll);
 
         let empty = NSTextField::labelWithString(
-            &NSString::from_str("このスペースには、記録したサイトの許可がありません"),
+            &NSString::from_str(&tr!("privacy-site-permissions-empty")),
             mtm,
         );
         empty.setTextColor(Some(&NSColor::secondaryLabelColor()));

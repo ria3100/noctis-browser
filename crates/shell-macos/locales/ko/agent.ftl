@@ -1,0 +1,187 @@
+agent-external = External Agent
+agent-cancel = Cancel
+agent-list-separator = {", "}
+agent-not-found = { $agent } ({ $program }) was not found. Install it and sign in, then send again.
+agent-summarize-prompt = Summarize this page.
+
+agent-chat-picker = Agent
+agent-chat-new = New Agent
+agent-chat-more = More
+agent-chat-width = Agent width
+agent-chat-message = Message
+agent-chat-message-placeholder = Message
+agent-chat-external-placeholder = Give instructions from the external agent
+agent-chat-send = Send
+agent-chat-send-tooltip = Send (Enter)
+agent-chat-stop = Stop
+agent-chat-attach = Attach Tab
+agent-chat-attach-none = No Tabs to Attach
+agent-chat-detach = Remove Attachment
+agent-chat-detach-tooltip = { $title } (click to remove)
+agent-chat-compare-header = Tab to Compare with the Current Tab
+agent-chat-compare-none = No Tabs to Compare
+agent-chat-external-session = External Agent Connection
+agent-chat-connect-external = Connect from External Agent…
+agent-chat-subtitle-model = { $agent } · { $model }
+agent-chat-copy-command = Copy Connection Command (Claude Code)
+agent-chat-copy-config = Copy Connection Settings (MCP JSON)
+agent-chat-model = Model
+agent-chat-effort = Thinking Effort
+agent-chat-effort-low = Low
+agent-chat-effort-medium = Medium
+agent-chat-effort-high = High
+agent-chat-default-choice = Default
+agent-chat-delegate = Let Haiku Operate the Browser
+agent-chat-delegate-tooltip = The conversation stays on the chosen model; page actions are handed to a Haiku subagent
+agent-chat-save-recipe = Make Recipe from Conversation…
+agent-chat-auto-approve = Don’t Confirm Page Actions
+agent-chat-clear = Clear Conversation (/clear)
+agent-chat-delete = Delete Agent
+agent-chat-external-intro =
+    Lets an agent running outside noctis (such as the Claude Code CLI) read and operate the tabs in “{ $space }”. Other spaces are not touched.
+
+    Copy the connection command or settings from “…” at the top right, then run it in Terminal or paste it into your MCP client’s settings. The agent can connect only while noctis is open. Confirmations and the record of actions appear in this agent. To stop the connection, delete this agent.
+agent-chat-intro = { $agent } can read and operate the tabs in “{ $space }”. Other spaces are not touched.
+agent-chat-start = Send a message to start a Claude Code agent in this space. You can also choose an agent with the button at the top right.
+agent-chat-typing = Waiting for a reply
+agent-chat-prompt-settings = Edit quick prompts
+
+agent-notice-denied = noctis refused { $tool } (actions outside the browser are not allowed)
+agent-notice-interrupted = The agent was stopped because you used a tab it was operating. Send a message to continue.
+
+agent-approval-once = The AI wants to do the following. Check it before allowing it.
+agent-approval-site = The AI wants to use “{ $action }” on this site
+agent-approval-allow-once = Allow Once
+agent-approval-allow-site = Allow on This Site
+agent-approval-allowed-once = Allowed (this time only)
+agent-approval-allowed-site = Allowed (you can revoke this in Site Permissions)
+agent-approval-deny = Don’t Allow
+agent-approval-denied = Not allowed
+
+agent-risk-password-input = Typing into a password field
+agent-risk-card-input = Entering card details
+agent-risk-password-form = Submitting a form with a password
+agent-risk-card-form = Submitting a form with card details
+agent-risk-form = Submitting the “{ $label }” form (it may be irreversible, such as a purchase or deletion)
+agent-risk-button = Pressing “{ $label }” (it may be irreversible, such as a purchase or deletion)
+agent-risk-fetch = Sending a { $method } request with cookies ({ $url })
+agent-risk-fetch-body = Content: { $body }
+agent-risk-upload = Passing files from the work folder to the page ({ $files })
+agent-risk-devtools = Running the Web Inspector command { $method } (it can read and write cookies and stored data, or run scripts)
+agent-risk-script = Running a script that can read cookies and stored data or communicate with other sites
+
+agent-tool-list-tabs = List tabs
+agent-tool-page-snapshot = Read the page structure
+agent-tool-page-text = Read the page text
+agent-tool-page-selection = Read the selected text
+agent-tool-page-screenshot = Take a screenshot
+agent-tool-search-history = Search history
+agent-tool-list-bookmarks = View bookmarks
+agent-tool-click = Click
+agent-tool-type = Type
+agent-tool-press-key = Press a key
+agent-tool-select-option = Select
+agent-tool-scroll = Scroll
+agent-tool-wait-for = Wait
+agent-tool-navigate = Open a page
+agent-tool-back = Go back
+agent-tool-forward = Go forward
+agent-tool-reload = Reload
+agent-tool-open-tab = Open a tab
+agent-tool-close-tab = Close a tab
+agent-tool-fetch = Send a request to the site
+agent-tool-upload-file = Pass a file
+agent-tool-batch = Run several actions
+agent-tool-devtools-command = Web Inspector command
+agent-tool-network-mock = Mock network requests
+agent-tool-har-export = Save network traffic as HAR
+agent-tool-emulate = Emulate a device
+agent-tool-delegate = Let Haiku operate
+
+agent-prompts = Quick Prompts
+agent-prompts-row-description = { $text } ({ $target }, { $delivery })
+agent-prompts-add = Add prompt
+agent-prompts-add-description = Choose a name, the prompt, the tabs to pass along and how to send it, and a button is added
+agent-prompts-add-button = Add…
+agent-prompts-move-up = Move Up
+agent-prompts-move-down = Move Down
+agent-prompts-edit-button = Edit…
+agent-prompts-delete = Delete
+agent-prompts-add-title = Add Prompt
+agent-prompts-add-confirm = Add
+agent-prompts-edit-title = Edit Prompt
+agent-prompts-save = Save
+agent-prompts-editor-message = Clicking the button passes the prompt to the agent along with the target tabs.
+agent-prompts-name-label = Name:
+agent-prompts-text-label = Prompt:
+agent-prompts-target-label = Tabs:
+agent-prompts-delivery-label = Action:
+agent-prompts-name-placeholder = Compare tabs
+agent-prompts-text-placeholder = Compare the two attached pages and summarize the differences in a table.
+
+agent-prompt-target-page = Current Page
+agent-prompt-target-page-and-other = Current Page and One More Tab
+agent-prompt-target-space-tabs = All Tabs in the Space
+agent-prompt-target-none = None
+agent-prompt-delivery-send = Send Immediately
+agent-prompt-delivery-insert = Put in the Message Field
+
+# Default quick prompts, created in the UI language. The texts ask for the answer in this language.
+agent-prompt-default-summarize-name = Summarize this page
+agent-prompt-default-summarize-text = Summarize the key points of this page in 3 to 5 lines. If the page is not in English, write the summary in English.
+agent-prompt-default-explain-name = Explain simply
+agent-prompt-default-explain-text = Explain the content of this page so that someone without background knowledge can understand it, breaking down any technical terms.
+agent-prompt-default-compare-name = Compare tabs
+agent-prompt-default-compare-text = Compare the two attached pages and summarize what they have in common and how they differ in a table.
+
+agent-clients = External Agents
+agent-clients-registered = Registered in { $file }
+agent-clients-unregister = Unregister
+agent-clients-registered-elsewhere = A noctis from another location is registered in { $file }
+agent-clients-reregister = Register Again
+agent-clients-not-registered = Registers noctis in { $file }
+agent-clients-register = Register
+agent-clients-unknown-space = Unknown space
+agent-clients-approved = { $name } ({ $space })
+agent-clients-revoke = Revoke
+agent-clients-change-failed = Couldn’t change the settings of { $client }
+agent-clients-registered-title = noctis was registered in { $client }
+agent-clients-registered-message = It can be used from the next launch. When it first connects, you are asked whether to allow the connection and which space to connect to.
+agent-clients-revoke-title = Revoke the connection permission of “{ $name }”?
+agent-clients-revoke-message = It is disconnected if connected. The conversation record is kept. You will be asked again the next time it connects.
+
+agent-client-connect-title = “{ $name }” wants to connect to noctis
+agent-client-connect-message =
+    { $path }
+
+    If you allow it, it can read and operate the tabs in the space you choose (action confirmations still appear in the agent column).
+agent-client-allow = Allow
+agent-client-deny = Don’t Allow
+agent-client-bridge-missing = noctis-agent was not found
+agent-client-claude-missing = The claude command was not found (install Claude Code)
+agent-client-home-missing = HOME is not set
+agent-client-unreadable = Couldn’t read { $file } (it was not changed)
+
+agent-translate-no-translation = The reply has no translation
+agent-translate-unreadable = The reply could not be read
+agent-translate-program-missing = { $program } was not found
+agent-translate-launch-failed = Couldn’t launch { $program }: { $error }
+agent-translate-failed = { $program } failed: { $error }
+
+agent-assistant-device-not-eligible = Apple Intelligence is not available on this Mac.
+agent-assistant-not-enabled = Apple Intelligence is turned off. Turn it on in Apple Intelligence & Siri in System Settings.
+agent-assistant-not-ready = Apple Intelligence is being prepared. Try again later.
+agent-assistant-unavailable = Apple Intelligence is not available.
+
+agent-explain-working = Explaining…
+agent-explain-continue = Continue with Agent
+agent-explain-unavailable =
+    { $reason }
+    Use “Continue with Agent” to ask the agent on the right to explain it.
+agent-explain-failed = Couldn’t explain it. { $error }
+# Replaces list markers in the explanation; include a trailing space if the language uses one.
+agent-explain-bullet = •{" "}
+agent-explain-chat-prompt =
+    Explain the following part of this page.
+
+    { $quote }

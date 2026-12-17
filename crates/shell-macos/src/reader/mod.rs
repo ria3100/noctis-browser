@@ -31,7 +31,7 @@ const HTML_SCRIPT: &str = "document.documentElement.outerHTML";
 const CHAR_THRESHOLD: usize = 300;
 
 /// Name of the content world running the extraction script; also shown in Web Inspector.
-const CONTENT_WORLD: &str = "noctis リーダー";
+const CONTENT_WORLD: &str = "noctis Reader";
 
 /// Prefix of the overlay's action links, followed by `save` or `close`.
 const READER_SCHEME: &str = "noctis-reader:";
@@ -163,19 +163,24 @@ pub(crate) fn reader_html(article: &Article, url: &str, can_save: bool) -> Strin
         format!("<p class=\"byline\">{}</p>", escape_html(&article.byline))
     };
     let save = if can_save {
-        "<a href=\"noctis-reader:save\">Markdown で作業フォルダに保存</a>"
+        format!(
+            "<a href=\"noctis-reader:save\">{}</a>",
+            escape_html(&tr!("pages-reader-save"))
+        )
     } else {
-        ""
+        String::new()
     };
+    // The article's language is unknown without a lang attribute; the UI language would be a
+    // guess. The nav bar holds UI text, so it gets the UI language.
     let lang = if article.lang.is_empty() {
-        "ja"
+        String::new()
     } else {
-        &article.lang
+        format!(" lang=\"{}\"", escape_html(&article.lang))
     };
     let dir = if article.dir == "rtl" { "rtl" } else { "ltr" };
     format!(
         r#"<!DOCTYPE html>
-<html lang="{lang}" dir="{dir}">
+<html{lang} dir="{dir}">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src http: https: data:; media-src http: https:; style-src 'unsafe-inline'">
@@ -183,7 +188,7 @@ pub(crate) fn reader_html(article: &Article, url: &str, can_save: bool) -> Strin
 <style>{style}</style>
 </head>
 <body>
-<nav><span class="site">{site}</span><span class="actions">{save}<a href="noctis-reader:close">閉じる</a></span></nav>
+<nav lang="{ui_lang}"><span class="site">{site}</span><span class="actions">{save}<a href="noctis-reader:close">{close}</a></span></nav>
 <main>
 <h1>{title}</h1>
 {byline}
@@ -195,6 +200,8 @@ pub(crate) fn reader_html(article: &Article, url: &str, can_save: bool) -> Strin
         style = READER_STYLE,
         site = escape_html(&site),
         content = article.html,
+        ui_lang = crate::i18n::language(),
+        close = escape_html(&tr!("pages-reader-close")),
     )
 }
 
@@ -474,6 +481,19 @@ mod tests {
         assert!(html.contains("<h1>&lt;b&gt;x&lt;/b&gt;</h1>"));
         assert!(html.contains("<p>本文</p>"));
         assert!(!html.contains("noctis-reader:save"));
+        assert!(html.contains("<html dir=\"ltr\">"), "{html}");
+    }
+
+    #[test]
+    fn reader_html_keeps_article_language() {
+        let article = Article {
+            lang: "fr".into(),
+            html: "<p>texte</p>".into(),
+            ..Article::default()
+        };
+        let html = reader_html(&article, "https://example.com/", true);
+        assert!(html.contains("<html lang=\"fr\" dir=\"ltr\">"), "{html}");
+        assert!(html.contains("<a href=\"noctis-reader:save\">"), "{html}");
     }
 
     #[test]

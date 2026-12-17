@@ -25,8 +25,8 @@ use objc2_app_kit::{
     NSUserInterfaceItemIdentification, NSView, NSWindow, NSWindowStyleMask,
 };
 use objc2_foundation::{
-    NSCalendar, NSDate, NSDateFormatter, NSDateFormatterStyle, NSIndexSet, NSInteger, NSObject,
-    NSObjectProtocol, NSPoint, NSRect, NSSize, NSString,
+    NSCalendar, NSDate, NSDateFormatter, NSDateFormatterStyle, NSIndexSet, NSInteger, NSLocale,
+    NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString,
 };
 
 const WINDOW_WIDTH: f64 = 680.0;
@@ -72,7 +72,7 @@ pub fn with_storage<R>(space: &str, f: impl FnOnce(&Storage) -> R) -> Option<R> 
             .or_insert_with(|| match Storage::open(path(space).as_deref()) {
                 Ok(storage) => Some(storage),
                 Err(error) => {
-                    eprintln!("noctis: 履歴を開けませんでした: {error}");
+                    eprintln!("noctis: could not open history: {error}");
                     None
                 }
             })
@@ -119,7 +119,7 @@ pub fn record_visit(space: &str, url: &str, title: &str) {
     }
     with_storage(space, |s| {
         if let Err(error) = s.record_visit(url, title, now()) {
-            eprintln!("noctis: 履歴を保存できませんでした: {error}");
+            eprintln!("noctis: could not save history: {error}");
         }
     });
     refresh_history_window();
@@ -132,7 +132,7 @@ pub fn update_title(space: &str, url: &str, title: &str) {
     }
     with_storage(space, |s| {
         if let Err(error) = s.update_title(url, title) {
-            eprintln!("noctis: 履歴を保存できませんでした: {error}");
+            eprintln!("noctis: could not save history: {error}");
         }
     });
     refresh_history_window();
@@ -205,7 +205,7 @@ pub fn toggle_bookmark(space: &str, url: &str, title: &str) {
         }
     });
     if let Some(Err(error)) = result {
-        eprintln!("noctis: ブックマークを保存できませんでした: {error}");
+        eprintln!("noctis: could not save the bookmark: {error}");
     }
     bookmarks_changed();
 }
@@ -356,13 +356,13 @@ define_class!(
             };
             let mtm = self.mtm();
             let alert = NSAlert::new(mtm);
-            alert.setMessageText(&NSString::from_str("ブックマークの名前を変更"));
+            alert.setMessageText(&NSString::from_str(&tr!("library-rename-bookmark")));
             let field = NSTextField::textFieldWithString(&NSString::from_str(&title), mtm);
             field.setFrameSize(NSSize::new(280.0, 22.0));
             alert.setAccessoryView(Some(&field));
-            alert.addButtonWithTitle(&NSString::from_str("変更"));
+            alert.addButtonWithTitle(&NSString::from_str(&tr!("library-rename")));
             alert
-                .addButtonWithTitle(&NSString::from_str("キャンセル"))
+                .addButtonWithTitle(&NSString::from_str(&tr!("library-cancel")))
                 .setKeyEquivalent(&NSString::from_str("\u{1b}"));
             alert.window().setInitialFirstResponder(Some(&field));
             let this = self.retain();
@@ -385,22 +385,27 @@ define_class!(
             let mtm = self.mtm();
             let alert = NSAlert::new(mtm);
             alert.setAlertStyle(NSAlertStyle::Warning);
-            alert.setMessageText(&NSString::from_str("履歴を消去しますか？"));
-            alert.setInformativeText(&NSString::from_str(
-                "選んだ期間に訪れたページを履歴から消去します。",
-            ));
+            alert.setMessageText(&NSString::from_str(&tr!("library-clear-history-title")));
+            alert.setInformativeText(&NSString::from_str(&tr!(
+                "library-clear-history-message"
+            )));
             let periods = NSPopUpButton::initWithFrame_pullsDown(
                 NSPopUpButton::alloc(mtm),
                 NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(200.0, 26.0)),
                 false,
             );
-            for title in ["過去 1 時間", "今日", "今日と昨日", "すべての履歴"] {
-                periods.addItemWithTitle(&NSString::from_str(title));
+            for title in [
+                tr!("library-clear-last-hour"),
+                tr!("library-clear-today"),
+                tr!("library-clear-today-yesterday"),
+                tr!("library-clear-all"),
+            ] {
+                periods.addItemWithTitle(&NSString::from_str(&title));
             }
             periods.selectItemAtIndex(1);
             alert.setAccessoryView(Some(&periods));
-            alert.addButtonWithTitle(&NSString::from_str("消去"));
-            alert.addButtonWithTitle(&NSString::from_str("キャンセル"))
+            alert.addButtonWithTitle(&NSString::from_str(&tr!("library-clear")));
+            alert.addButtonWithTitle(&NSString::from_str(&tr!("library-cancel")))
                 .setKeyEquivalent(&NSString::from_str("\u{1b}"));
             let this = self.retain();
             let handler = RcBlock::new(move |response: NSModalResponse| {
@@ -416,7 +421,7 @@ define_class!(
                 };
                 this.with_library(|s| {
                     if let Err(error) = s.clear_history(since) {
-                        eprintln!("noctis: 履歴を消去できませんでした: {error}");
+                        eprintln!("noctis: could not clear history: {error}");
                     }
                 });
                 this.reload();
@@ -488,13 +493,14 @@ impl LibraryWindow {
         let Some(window) = self.ivars().window.get() else {
             return;
         };
-        let base = match self.ivars().kind {
-            Kind::History => "履歴",
-            Kind::Bookmarks => "ブックマーク",
-        };
-        let title = match crate::space::get(&self.ivars().space.borrow()) {
-            Some(space) => format!("{base}（{}）", space.name),
-            None => base.to_owned(),
+        let space = crate::space::get(&self.ivars().space.borrow());
+        let title = match (self.ivars().kind, space) {
+            (Kind::History, Some(space)) => tr!("library-history-in-space", space = space.name),
+            (Kind::Bookmarks, Some(space)) => {
+                tr!("library-bookmarks-in-space", space = space.name)
+            }
+            (Kind::History, None) => tr!("library-history"),
+            (Kind::Bookmarks, None) => tr!("library-bookmarks"),
         };
         window.setTitle(&NSString::from_str(&title));
     }
@@ -576,6 +582,7 @@ impl LibraryWindow {
             formatter.setDateStyle(NSDateFormatterStyle::MediumStyle);
             formatter.setTimeStyle(NSDateFormatterStyle::ShortStyle);
             formatter.setDoesRelativeDateFormatting(true);
+            formatter.setLocale(Some(&ui_locale()));
             formatter
         });
         #[expect(
@@ -594,20 +601,23 @@ impl LibraryWindow {
         table.setUsesAlternatingRowBackgroundColors(true);
         table.setAllowsMultipleSelection(true);
         table.setRowHeight(22.0);
-        let columns: &[(&str, &str, f64)] = match self.ivars().kind {
-            Kind::History => &[
-                (COLUMN_TITLE, "タイトル", 300.0),
-                (COLUMN_URL, "URL", 220.0),
-                (COLUMN_TIME, "日時", 130.0),
+        let columns = match self.ivars().kind {
+            Kind::History => vec![
+                (COLUMN_TITLE, tr!("library-column-title"), 300.0),
+                (COLUMN_URL, tr!("library-column-url"), 220.0),
+                (COLUMN_TIME, tr!("library-column-time"), 130.0),
             ],
-            Kind::Bookmarks => &[(COLUMN_TITLE, "名前", 300.0), (COLUMN_URL, "URL", 350.0)],
+            Kind::Bookmarks => vec![
+                (COLUMN_TITLE, tr!("library-column-name"), 300.0),
+                (COLUMN_URL, tr!("library-column-url"), 350.0),
+            ],
         };
-        for &(identifier, title, width) in columns {
+        for (identifier, title, width) in columns {
             let column = NSTableColumn::initWithIdentifier(
                 NSTableColumn::alloc(mtm),
                 &NSString::from_str(identifier),
             );
-            column.setTitle(&NSString::from_str(title));
+            column.setTitle(&NSString::from_str(&title));
             column.setWidth(width);
             column.setMinWidth(60.0);
             table.addTableColumn(&column);
@@ -630,8 +640,16 @@ impl LibraryWindow {
         let mtm = self.mtm();
         let kind = self.ivars().kind;
         let (title, autosave, placeholder) = match kind {
-            Kind::History => ("履歴", "noctis.history", "履歴を検索"),
-            Kind::Bookmarks => ("ブックマーク", "noctis.bookmarks", "ブックマークを検索"),
+            Kind::History => (
+                tr!("library-history"),
+                "noctis.history",
+                tr!("library-search-history"),
+            ),
+            Kind::Bookmarks => (
+                tr!("library-bookmarks"),
+                "noctis.bookmarks",
+                tr!("library-search-bookmarks"),
+            ),
         };
         let bottom = match kind {
             Kind::History => BOTTOM_BAR_HEIGHT,
@@ -644,7 +662,7 @@ impl LibraryWindow {
                 | NSWindowStyleMask::Closable
                 | NSWindowStyleMask::Miniaturizable
                 | NSWindowStyleMask::Resizable,
-            title,
+            &title,
         );
         window.setMinSize(NSSize::new(360.0, 240.0));
         window.center();
@@ -659,7 +677,7 @@ impl LibraryWindow {
                 NSSize::new(size.width - MARGIN * 2.0, SEARCH_HEIGHT),
             ),
         );
-        search.setPlaceholderString(Some(&NSString::from_str(placeholder)));
+        search.setPlaceholderString(Some(&NSString::from_str(&placeholder)));
         search.setAutoresizingMask(
             NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewMinYMargin,
         );
@@ -692,7 +710,12 @@ impl LibraryWindow {
             return window;
         }
 
-        let clear = button(mtm, "履歴を消去…", self, sel!(clearHistory:));
+        let clear = button(
+            mtm,
+            &tr!("library-clear-history"),
+            self,
+            sel!(clearHistory:),
+        );
         clear.setBezelStyle(NSBezelStyle::Push);
         clear.setFont(Some(&NSFont::systemFontOfSize(NSFont::systemFontSize())));
         clear.sizeToFit();
@@ -711,21 +734,21 @@ impl LibraryWindow {
     fn make_context_menu(&self) -> Retained<NSMenu> {
         let mtm = self.mtm();
         let menu = NSMenu::new(mtm);
-        let items: &[(&str, Sel)] = match self.ivars().kind {
-            Kind::History => &[
-                ("新しいタブで開く", sel!(openInNewTab:)),
-                ("URL をコピー", sel!(copyURL:)),
-                ("履歴から削除", sel!(deleteRows:)),
+        let items: Vec<(String, Sel)> = match self.ivars().kind {
+            Kind::History => vec![
+                (tr!("library-open-in-new-tab"), sel!(openInNewTab:)),
+                (tr!("library-copy-url"), sel!(copyURL:)),
+                (tr!("library-delete-from-history"), sel!(deleteRows:)),
             ],
-            Kind::Bookmarks => &[
-                ("新しいタブで開く", sel!(openInNewTab:)),
-                ("URL をコピー", sel!(copyURL:)),
-                ("名前を変更…", sel!(renameRow:)),
-                ("ブックマークから削除", sel!(deleteRows:)),
+            Kind::Bookmarks => vec![
+                (tr!("library-open-in-new-tab"), sel!(openInNewTab:)),
+                (tr!("library-copy-url"), sel!(copyURL:)),
+                (tr!("library-rename-row"), sel!(renameRow:)),
+                (tr!("library-delete-from-bookmarks"), sel!(deleteRows:)),
             ],
         };
-        for &(title, action) in items {
-            let item = menu_item(mtm, title, None, "");
+        for (title, action) in items {
+            let item = menu_item(mtm, &title, None, "");
             item.set_target_action(self, action);
             menu.addItem(&item);
         }
@@ -734,6 +757,16 @@ impl LibraryWindow {
 }
 
 /// Midnight of the day `days` from today, in Unix seconds.
+/// The locale for formatting dates and numbers: the UI language with the user's region.
+pub(crate) fn ui_locale() -> Retained<NSLocale> {
+    let language = crate::i18n::language();
+    let identifier = match NSLocale::currentLocale().regionCode() {
+        Some(region) => format!("{language}_{region}"),
+        None => language.to_owned(),
+    };
+    NSLocale::localeWithLocaleIdentifier(&NSString::from_str(&identifier))
+}
+
 fn start_of_day(days: i64) -> i64 {
     let calendar = NSCalendar::currentCalendar();
     let today = calendar.startOfDayForDate(&NSDate::now());

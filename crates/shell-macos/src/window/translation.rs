@@ -27,7 +27,7 @@ use crate::translate::{self, TranslateError};
 use crate::window::{TabId, WindowController};
 
 /// Also the name shown in Web Inspector.
-const CONTENT_WORLD: &str = "noctis 翻訳";
+const CONTENT_WORLD: &str = "noctis Translation";
 
 thread_local! {
     static WORLD: OnceCell<Retained<WKContentWorld>> = const { OnceCell::new() };
@@ -210,20 +210,23 @@ impl WindowController {
         }
         if texts.is_empty() {
             self.set_translation(tab, Translation::Original);
-            self.show_translation_alert("翻訳する文章がありません", "");
+            self.show_translation_alert(&tr!("pages-translation-no-text"), "");
             return;
         }
         let sample = sample_text(&texts);
         let Some(source) = translate::detect_language(&sample) else {
             self.set_translation(tab, Translation::Original);
-            self.show_translation_alert("ページの言語を判別できません", "");
+            self.show_translation_alert(&tr!("pages-translation-unknown-language"), "");
             return;
         };
         let target = translate::preferred_language();
         if translate::same_language(&source, &target) {
             self.set_translation(tab, Translation::Original);
             let name = translate::language_name(&target);
-            self.show_translation_alert(&format!("このページはすでに{name}です"), "");
+            self.show_translation_alert(
+                &tr!("pages-translation-already-in-language", language = name),
+                "",
+            );
             return;
         }
         // Private windows never send text off the device.
@@ -326,7 +329,7 @@ impl WindowController {
                             Self::run_translation_script(&web_view, RESTORE_SCRIPT, None);
                             this.set_translation(job.tab, Translation::Original);
                             this.show_translation_alert(
-                                &format!("{} でページを翻訳できませんでした", kind.title()),
+                                &tr!("pages-translation-agent-failed", agent = kind.title()),
                                 &message,
                             );
                         }
@@ -350,17 +353,23 @@ impl WindowController {
         );
         match error {
             TranslateError::NotInstalled => self.show_translation_alert(
-                "翻訳に使う言語のデータがありません",
-                &format!(
-                    "システム設定の「一般」>「言語と地域」>「翻訳言語…」で、{source}と{target}をダウンロードしてください。"
+                &tr!("pages-translation-not-installed"),
+                &tr!(
+                    "pages-translation-not-installed-message",
+                    source = source,
+                    target = target
                 ),
             ),
             TranslateError::Unsupported => self.show_translation_alert(
-                &format!("{source}から{target}へは翻訳できません"),
+                &tr!(
+                    "pages-translation-unsupported",
+                    source = source,
+                    target = target
+                ),
                 "",
             ),
             TranslateError::Failed(message) => {
-                self.show_translation_alert("ページを翻訳できませんでした", message);
+                self.show_translation_alert(&tr!("pages-translation-failed"), message);
             }
         }
     }

@@ -298,13 +298,13 @@ fn ask(client: &Client) -> Option<String> {
     let spaces = crate::space::all();
     let alert = NSAlert::new(mtm);
     alert.setAlertStyle(NSAlertStyle::Warning);
-    alert.setMessageText(&NSString::from_str(&format!(
-        "「{}」が noctis に接続しようとしています",
-        client.name
+    alert.setMessageText(&NSString::from_str(&tr!(
+        "agent-client-connect-title",
+        name = client.name.as_str()
     )));
-    alert.setInformativeText(&NSString::from_str(&format!(
-        "{}\n\n許可すると、選んだスペースのタブを読んだり操作したりできます（操作の確認は、これまでどおりエージェントのカラムに出ます）。",
-        client.path
+    alert.setInformativeText(&NSString::from_str(&tr!(
+        "agent-client-connect-message",
+        path = client.path.as_str()
     )));
     let popup = NSPopUpButton::initWithFrame_pullsDown(
         NSPopUpButton::alloc(mtm),
@@ -318,9 +318,9 @@ fn ask(client: &Client) -> Option<String> {
         popup.addItemWithTitle(&NSString::from_str(&space.name));
     }
     alert.setAccessoryView(Some(&popup));
-    alert.addButtonWithTitle(&NSString::from_str("許可"));
+    alert.addButtonWithTitle(&NSString::from_str(&tr!("agent-client-allow")));
     alert
-        .addButtonWithTitle(&NSString::from_str("許可しない"))
+        .addButtonWithTitle(&NSString::from_str(&tr!("agent-client-deny")))
         .setKeyEquivalent(&NSString::from_str("\u{1b}"));
     NSApplication::sharedApplication(mtm).activate();
     // The first button (allow) returns NSAlertFirstButtonReturn (1000).

@@ -1,0 +1,82 @@
+menu-hide-app = noctis を隠す
+menu-hide-others = ほかを隠す
+menu-show-all = すべてを表示
+menu-settings = 設定…
+menu-site-permissions = サイトの許可…
+menu-quit = noctis を終了
+
+menu-file = ファイル
+menu-new-tab = 新規タブ
+menu-new-window = 新規ウィンドウ
+menu-new-private-window = 新規プライベートウィンドウ
+menu-close-tab = タブを閉じる
+menu-export-pdf = PDF として書き出す…
+menu-import-from-browser = ほかのブラウザから取り込む…
+menu-save-markdown = Markdown で作業フォルダに保存
+menu-reopen-closed-tab = 閉じたタブを開き直す
+menu-next-tab = 次のタブを表示
+menu-previous-tab = 前のタブを表示
+menu-last-tab = 最後のタブを表示
+menu-tab-number = { $number } 番目のタブを表示
+
+menu-edit = 編集
+menu-undo = 取り消す
+menu-redo = やり直す
+menu-cut = カット
+menu-copy = コピー
+menu-paste = ペースト
+menu-select-all = すべてを選択
+menu-open-passwords = パスワードアプリを開く
+menu-find = 検索…
+menu-find-next = 次を検索
+menu-find-previous = 前を検索
+
+menu-view = 表示
+menu-toggle-sidebar = サイドバーの表示を切り替える
+menu-compact-sidebar = コンパクトなサイドバー
+menu-agent = エージェント
+menu-run-recipe = レシピを実行
+menu-summarize-page = このページを AI で要約
+menu-ask-about-page = このページについて AI に質問
+menu-open-location = 場所を開く
+menu-reload = 再読み込み
+menu-back = 戻る
+menu-forward = 進む
+menu-zoom-in = 拡大
+menu-zoom-out = 縮小
+menu-actual-size = 実際のサイズ
+menu-command-palette = コマンドパレット
+menu-split-view = Split View
+menu-reader = リーダーモード
+menu-translate-page = ページを翻訳
+menu-show-original = 原文を表示
+menu-translate-bilingual = 原文と訳文を並べて翻訳
+menu-allow-ads-on-site = このサイトで広告をブロックしない
+menu-show-downloads = ダウンロードを表示
+
+menu-history = 履歴
+menu-show-all-history = すべての履歴を表示
+
+menu-space = スペース
+menu-new-space = 新規スペース…
+menu-edit-space = スペースを編集…
+menu-delete-space = スペースを削除…
+
+menu-bookmarks = ブックマーク
+menu-bookmark-page = このページをブックマークに追加
+menu-show-all-bookmarks = すべてのブックマークを表示
+
+menu-extensions = 拡張機能
+
+menu-develop = 開発
+menu-show-web-inspector = Web インスペクタを表示
+menu-responsive-design-mode = レスポンシブデザインモード
+menu-toggle-terminal = ターミナルの表示を切り替える
+menu-new-space-terminal = スペースのターミナルを追加
+
+menu-window = ウィンドウ
+menu-minimize = しまう
+menu-zoom = 拡大／縮小
+menu-bring-all-to-front = すべてを手前に移動
+
+menu-help = ヘルプ

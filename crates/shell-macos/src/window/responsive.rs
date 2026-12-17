@@ -52,16 +52,26 @@ enum Family {
 
 /// Sizes are portrait, in points; Macs use the default resolution.
 struct Device {
-    name: &'static str,
+    model: &'static str,
+    /// Screen size in the name, for models sold in several sizes.
+    inches: Option<u8>,
     family: Family,
     width: f64,
     height: f64,
     scale: f64,
 }
 
-const fn device(name: &'static str, family: Family, width: f64, height: f64, scale: f64) -> Device {
+const fn device(
+    model: &'static str,
+    inches: Option<u8>,
+    family: Family,
+    width: f64,
+    height: f64,
+    scale: f64,
+) -> Device {
     Device {
-        name,
+        model,
+        inches,
         family,
         width,
         height,
@@ -69,23 +79,44 @@ const fn device(name: &'static str, family: Family, width: f64, height: f64, sca
     }
 }
 
+impl Device {
+    /// The name the agent uses.
+    fn name(&self) -> String {
+        match self.inches {
+            Some(inches) => format!("{} {inches}-inch", self.model),
+            None => self.model.to_owned(),
+        }
+    }
+
+    fn label(&self) -> String {
+        match self.inches {
+            Some(inches) => tr!(
+                "window-responsive-device-size",
+                model = self.model,
+                inches = inches
+            ),
+            None => self.model.to_owned(),
+        }
+    }
+}
+
 const DEVICES: &[Device] = &[
-    device("iPhone SE", Family::IPhone, 375.0, 667.0, 2.0),
-    device("iPhone 16e", Family::IPhone, 390.0, 844.0, 3.0),
-    device("iPhone 17", Family::IPhone, 402.0, 874.0, 3.0),
-    device("iPhone 17 Pro", Family::IPhone, 402.0, 874.0, 3.0),
-    device("iPhone Air", Family::IPhone, 420.0, 912.0, 3.0),
-    device("iPhone 17 Pro Max", Family::IPhone, 440.0, 956.0, 3.0),
-    device("iPad mini", Family::IPad, 744.0, 1133.0, 2.0),
-    device("iPad", Family::IPad, 820.0, 1180.0, 2.0),
-    device("iPad Air 11 インチ", Family::IPad, 820.0, 1180.0, 2.0),
-    device("iPad Air 13 インチ", Family::IPad, 1024.0, 1366.0, 2.0),
-    device("iPad Pro 11 インチ", Family::IPad, 834.0, 1210.0, 2.0),
-    device("iPad Pro 13 インチ", Family::IPad, 1032.0, 1376.0, 2.0),
-    device("MacBook Air 13 インチ", Family::Mac, 1470.0, 956.0, 2.0),
-    device("MacBook Air 15 インチ", Family::Mac, 1710.0, 1112.0, 2.0),
-    device("MacBook Pro 14 インチ", Family::Mac, 1512.0, 982.0, 2.0),
-    device("MacBook Pro 16 インチ", Family::Mac, 1728.0, 1117.0, 2.0),
+    device("iPhone SE", None, Family::IPhone, 375.0, 667.0, 2.0),
+    device("iPhone 16e", None, Family::IPhone, 390.0, 844.0, 3.0),
+    device("iPhone 17", None, Family::IPhone, 402.0, 874.0, 3.0),
+    device("iPhone 17 Pro", None, Family::IPhone, 402.0, 874.0, 3.0),
+    device("iPhone Air", None, Family::IPhone, 420.0, 912.0, 3.0),
+    device("iPhone 17 Pro Max", None, Family::IPhone, 440.0, 956.0, 3.0),
+    device("iPad mini", None, Family::IPad, 744.0, 1133.0, 2.0),
+    device("iPad", None, Family::IPad, 820.0, 1180.0, 2.0),
+    device("iPad Air", Some(11), Family::IPad, 820.0, 1180.0, 2.0),
+    device("iPad Air", Some(13), Family::IPad, 1024.0, 1366.0, 2.0),
+    device("iPad Pro", Some(11), Family::IPad, 834.0, 1210.0, 2.0),
+    device("iPad Pro", Some(13), Family::IPad, 1032.0, 1376.0, 2.0),
+    device("MacBook Air", Some(13), Family::Mac, 1470.0, 956.0, 2.0),
+    device("MacBook Air", Some(15), Family::Mac, 1710.0, 1112.0, 2.0),
+    device("MacBook Pro", Some(14), Family::Mac, 1512.0, 982.0, 2.0),
+    device("MacBook Pro", Some(16), Family::Mac, 1728.0, 1117.0, 2.0),
 ];
 
 /// iPhone 17.
@@ -339,20 +370,20 @@ impl WindowController {
         let rotate = symbol_button(
             mtm,
             "rotate.right",
-            "縦横を切り替える",
+            &tr!("window-responsive-rotate"),
             self,
             sel!(responsiveRotate:),
         );
-        rotate.setToolTip(Some(&NSString::from_str("縦横を切り替える")));
+        rotate.setToolTip(Some(&NSString::from_str(&tr!("window-responsive-rotate"))));
 
         let scales = scale_popup(mtm);
-        scales.setToolTip(Some(&NSString::from_str("画面の倍率（devicePixelRatio）")));
+        scales.setToolTip(Some(&NSString::from_str(&tr!("window-responsive-scale"))));
         scales.set_target_action(self, sel!(responsiveScaleSelected:));
 
         // SAFETY: Target and action are nil here and set right below with set_target_action.
         let user_agent = unsafe {
             NSButton::checkboxWithTitle_target_action(
-                &NSString::from_str("iPhone の User Agent"),
+                &NSString::from_str(&tr!("window-responsive-iphone-user-agent")),
                 None,
                 None,
                 mtm,
@@ -360,7 +391,12 @@ impl WindowController {
         };
         user_agent.set_target_action(self, sel!(responsiveToggleMobile:));
 
-        let done = crate::cocoa::button(mtm, "終了", self, sel!(toggleResponsiveDesignMode:));
+        let done = crate::cocoa::button(
+            mtm,
+            &tr!("window-responsive-done"),
+            self,
+            sel!(toggleResponsiveDesignMode:),
+        );
         done.setControlSize(NSControlSize::Small);
 
         for popup in [&devices, &scales] {
@@ -457,12 +493,12 @@ fn device_popup(mtm: objc2::MainThreadMarker) -> Retained<NSPopUpButton> {
             menu.addItem(&NSMenuItem::separatorItem(mtm));
         }
         family = Some(device.family);
-        let item = crate::cocoa::menu_item(mtm, device.name, None, "");
+        let item = crate::cocoa::menu_item(mtm, &device.label(), None, "");
         item.setTag(isize::try_from(index).unwrap_or_default());
         menu.addItem(&item);
     }
     menu.addItem(&NSMenuItem::separatorItem(mtm));
-    let custom = crate::cocoa::menu_item(mtm, "カスタム", None, "");
+    let custom = crate::cocoa::menu_item(mtm, &tr!("window-responsive-custom"), None, "");
     custom.setTag(CUSTOM_TAG);
     custom.setEnabled(false);
     menu.addItem(&custom);
@@ -494,8 +530,8 @@ pub(crate) struct ViewportRequest {
 }
 
 /// Device names shown to the agent.
-pub(crate) fn device_names() -> Vec<&'static str> {
-    DEVICES.iter().map(|d| d.name).collect()
+pub(crate) fn device_names() -> Vec<String> {
+    DEVICES.iter().map(Device::name).collect()
 }
 
 impl ViewportRequest {
@@ -505,7 +541,7 @@ impl ViewportRequest {
             Some(name) => {
                 let index = DEVICES
                     .iter()
-                    .position(|d| d.name.eq_ignore_ascii_case(name.trim()))
+                    .position(|d| d.name().eq_ignore_ascii_case(name.trim()))
                     .ok_or_else(|| {
                         format!(
                             "unknown device {name}; known: {}",

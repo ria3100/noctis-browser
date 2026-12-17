@@ -241,7 +241,7 @@ impl DownloadManager {
             .and_then(|u| u.lastPathComponent())
             .map(|n| n.to_string())
             .filter(|n| !n.is_empty() && n != "/")
-            .unwrap_or_else(|| "ダウンロード".to_owned());
+            .unwrap_or_else(|| tr!("library-download-default-name"));
         let id = self.ivars().next_id.get() + 1;
         self.ivars().next_id.set(id);
         let row = self.make_row(id);
@@ -328,7 +328,7 @@ impl DownloadManager {
             .collect();
         let name = name.trim().trim_start_matches('.').to_owned();
         let name = if name.is_empty() {
-            "ダウンロード".to_owned()
+            tr!("library-download-default-name")
         } else {
             name
         };
@@ -354,7 +354,7 @@ impl DownloadManager {
                 return path;
             }
         }
-        unreachable!("使われていない名前はいずれ必ず見つかる")
+        unreachable!("an unused name is always found eventually")
     }
 
     /// Refreshes progress periodically, only while downloads are running.
@@ -398,19 +398,23 @@ impl DownloadManager {
         let (status, button_symbol, button_label) = match item.state {
             State::Starting | State::Running => {
                 let text = if total > 0 {
-                    format!("{} / {}", byte_count(completed), byte_count(total))
+                    tr!(
+                        "library-download-progress",
+                        completed = byte_count(completed),
+                        total = byte_count(total)
+                    )
                 } else {
                     byte_count(completed)
                 };
-                (text, "xmark.circle.fill", "中止")
+                (text, "xmark.circle.fill", tr!("library-download-cancel"))
             }
             State::Finished => (
                 byte_count(completed.max(total)),
                 "magnifyingglass.circle.fill",
-                "Finder で表示",
+                tr!("library-download-show-in-finder"),
             ),
-            State::Failed => ("失敗しました".to_owned(), "", ""),
-            State::Cancelled => ("中止しました".to_owned(), "", ""),
+            State::Failed => (tr!("library-download-failed"), "", String::new()),
+            State::Cancelled => (tr!("library-download-cancelled"), "", String::new()),
         };
         row.status.setStringValue(&NSString::from_str(&status));
         let running = matches!(item.state, State::Starting | State::Running);
@@ -428,9 +432,9 @@ impl DownloadManager {
         row.button.setHidden(button_symbol.is_empty());
         if !button_symbol.is_empty() {
             row.button
-                .setImage(crate::ui::symbol_image(button_symbol, button_label).as_deref());
+                .setImage(crate::ui::symbol_image(button_symbol, &button_label).as_deref());
             row.button
-                .setToolTip(Some(&NSString::from_str(button_label)));
+                .setToolTip(Some(&NSString::from_str(&button_label)));
         }
         let space = NSWorkspace::sharedWorkspace();
         let icon = if let (Some(path), State::Finished) = (&item.destination, item.state) {
@@ -441,7 +445,7 @@ impl DownloadManager {
                 .map_or_default(|e| e.to_string_lossy().into_owned());
             #[expect(
                 deprecated,
-                reason = "置き換えの iconForContentType は UTType が必要になるため"
+                reason = "the replacement, iconForContentType, needs a UTType"
             )]
             space.iconForFileType(&NSString::from_str(&extension))
         };
@@ -501,7 +505,7 @@ impl DownloadManager {
 
         let button = NSButton::new(mtm);
         button.setBordered(false);
-        button.setTag(isize::try_from(id).expect("ダウンロードの ID は isize に収まる"));
+        button.setTag(isize::try_from(id).expect("download IDs fit in isize"));
         button.set_target_action(self, sel!(rowButtonPressed:));
 
         let view = NSStackView::stackViewWithViews(
@@ -539,7 +543,7 @@ impl DownloadManager {
             mtm,
             NSSize::new(WINDOW_WIDTH, WINDOW_HEIGHT),
             NSWindowStyleMask::Titled | NSWindowStyleMask::Closable | NSWindowStyleMask::Resizable,
-            "ダウンロード",
+            &tr!("library-downloads"),
         );
         window.setFrameAutosaveName(&NSString::from_str("noctis.downloads"));
         window.center();
@@ -590,10 +594,15 @@ impl DownloadManager {
             .constraintEqualToAnchor(&document.bottomAnchor())
             .setActive(true);
 
-        let clear = button(mtm, "消去", self, sel!(clearFinished:));
-        clear.setToolTip(Some(&NSString::from_str(
-            "終わったダウンロードを一覧から消します（ファイルは残ります）",
-        )));
+        let clear = button(
+            mtm,
+            &tr!("library-downloads-clear"),
+            self,
+            sel!(clearFinished:),
+        );
+        clear.setToolTip(Some(&NSString::from_str(&tr!(
+            "library-downloads-clear-tooltip"
+        ))));
         clear.setTranslatesAutoresizingMaskIntoConstraints(false);
 
         let content: Retained<NSView> = window.contentView().expect("window has a content view");

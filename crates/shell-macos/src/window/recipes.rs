@@ -103,15 +103,15 @@ fn check_running() {
                 run.approval_notified = true;
                 crate::notifications::notify_agent(
                     run.session.raw(),
-                    &format!("レシピ「{}」", run.name),
-                    "操作の確認を待っています。押すと会話を開きます。",
+                    &tr!("recipes-notification-title", name = run.name.as_str()),
+                    &tr!("recipes-notification-approval"),
                 );
             }
             let finished = !busy && (run.busy_seen || run.started.elapsed() > START_TIMEOUT);
             if finished {
                 crate::notifications::notify_agent(
                     run.session.raw(),
-                    &format!("レシピ「{}」が終わりました", run.name),
+                    &tr!("recipes-notification-finished", name = run.name.as_str()),
                     &last_reply(run.session),
                 );
             }
@@ -132,7 +132,7 @@ fn last_reply(session: SessionId) -> String {
         .and_then(|item| item["text"].as_str())
         .map_or_default(|text| text.split_whitespace().collect::<Vec<_>>().join(" "));
     if reply.is_empty() {
-        return "押すと会話を開きます。".to_owned();
+        return tr!("recipes-notification-open");
     }
     if reply.chars().count() > NOTIFICATION_BODY_CHARS {
         format!(
@@ -194,7 +194,7 @@ pub(crate) fn fill_recipe_menu(menu: &NSMenu, space: Option<&str>, mtm: MainThre
         .filter(|r| space.is_none_or(|s| r.space == s))
         .collect();
     if recipes.is_empty() {
-        let item = menu_item(mtm, "レシピはありません", None, "");
+        let item = menu_item(mtm, &tr!("recipes-menu-none"), None, "");
         item.setEnabled(false);
         menu.addItem(&item);
     }
@@ -206,7 +206,7 @@ pub(crate) fn fill_recipe_menu(menu: &NSMenu, space: Option<&str>, mtm: MainThre
     menu.addItem(&NSMenuItem::separatorItem(mtm));
     menu.addItem(&menu_item(
         mtm,
-        "レシピを管理…",
+        &tr!("recipes-menu-manage"),
         Some(objc2::sel!(showRecipeSettings:)),
         "",
     ));
@@ -242,10 +242,8 @@ impl WindowController {
             open_agent_session(session);
         } else {
             let alert = objc2_app_kit::NSAlert::new(self.mtm());
-            alert.setMessageText(&NSString::from_str("レシピを実行できません"));
-            alert.setInformativeText(&NSString::from_str(
-                "レシピのスペースが見つからないか、エージェントを起動できませんでした。",
-            ));
+            alert.setMessageText(&NSString::from_str(&tr!("recipes-run-failed")));
+            alert.setInformativeText(&NSString::from_str(&tr!("recipes-run-failed-message")));
             self.present_alert_sheet(&alert, |_| {});
         }
     }

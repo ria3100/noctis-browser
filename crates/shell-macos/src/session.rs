@@ -164,7 +164,7 @@ pub fn save(windows: &[SavedWindow]) {
     } {
         Ok(data) => data,
         Err(error) => {
-            eprintln!("noctis: タブを保存できませんでした: {error:?}");
+            eprintln!("noctis: could not save tabs: {error:?}");
             return;
         }
     };
@@ -173,7 +173,7 @@ pub fn save(windows: &[SavedWindow]) {
     }
     let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
     if let Err(error) = data.writeToURL_options_error(&url, NSDataWritingOptions::Atomic) {
-        eprintln!("noctis: タブを保存できませんでした: {error:?}");
+        eprintln!("noctis: could not save tabs: {error:?}");
     }
 }
 

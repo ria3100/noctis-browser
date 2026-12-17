@@ -32,9 +32,15 @@ const POPOVER_PADDING: f64 = 14.0;
 const MAX_CHARS: usize = 2000;
 
 /// System instructions for the model.
-const INSTRUCTIONS: &str = "あなたは Web ページを読む人を助けるアシスタントです。\
-利用者がページの中で選んだ文章を、日本語で短く（3〜5 文）わかりやすく解説してください。\
-専門用語があれば意味を添えてください。前置きや見出しは付けず、Markdown の記号（** や # など）を使わない普通の文章で答えてください。";
+fn instructions() -> String {
+    format!(
+        "You are an assistant that helps people read web pages. Explain the passage the user \
+         selected on the page briefly (3 to 5 sentences) and clearly, in {}. Give the meaning of \
+         any technical terms. Do not add an introduction or headings, and answer in plain prose \
+         without Markdown symbols (such as ** or #).",
+        assistant::output_language()
+    )
+}
 
 struct Selection {
     text: String,
@@ -62,8 +68,10 @@ impl WindowController {
 
     fn show_inline_explanation(&self, web_view: &WKWebView, selection: &Selection) {
         let mtm = self.mtm();
-        let label =
-            NSTextField::wrappingLabelWithString(&NSString::from_str("解説しています…"), mtm);
+        let label = NSTextField::wrappingLabelWithString(
+            &NSString::from_str(&tr!("agent-explain-working")),
+            mtm,
+        );
         label.setSelectable(true);
         label.setFont(Some(&NSFont::systemFontOfSize(NSFont::systemFontSize())));
         label.setPreferredMaxLayoutWidth(POPOVER_WIDTH - POPOVER_PADDING * 2.0);
@@ -78,7 +86,7 @@ impl WindowController {
         unsafe { spinner.startAnimation(None) };
         let chat = button(
             mtm,
-            "エージェントで続ける",
+            &tr!("agent-explain-continue"),
             self,
             sel!(continueInlineExplanation:),
         );
@@ -140,21 +148,21 @@ impl WindowController {
             .replace(Some((popover.clone(), quoted.clone())));
         if let Err(reason) = assistant::availability() {
             spinner.setHidden(true);
-            label.setStringValue(&NSString::from_str(&format!(
-                "{}\n「エージェントで続ける」で、右のエージェントに解説を頼めます。",
-                reason.message()
+            label.setStringValue(&NSString::from_str(&tr!(
+                "agent-explain-unavailable",
+                reason = reason.message()
             )));
             return;
         }
         let title = web_view.page_title().map_or_default(|t| t.to_string());
-        let prompt = format!("ページの題名: {title}\n\n選んだ部分:\n{quoted}");
-        assistant::respond(INSTRUCTIONS, &prompt, move |result| {
+        let prompt = format!("Page title: {title}\n\nSelected passage:\n{quoted}");
+        assistant::respond(&instructions(), &prompt, move |result| {
             // SAFETY: Stops the animation; takes no arguments.
             unsafe { spinner.stopAnimation(None) };
             spinner.setHidden(true);
             let text = match result {
-                Ok(text) => plain_text(&text),
-                Err(message) => format!("解説できませんでした。{message}"),
+                Ok(text) => plain_text(&text, &tr!("agent-explain-bullet")),
+                Err(message) => tr!("agent-explain-failed", error = message),
             };
             label.setStringValue(&NSString::from_str(&text));
             popover.setContentSize(background.fittingSize());
@@ -173,20 +181,19 @@ impl WindowController {
             .map(|line| format!("> {line}"))
             .collect::<Vec<_>>()
             .join("\n");
-        self.ask_ai_about_page(Some(&format!(
-            "このページの次の部分を説明してください。\n\n{quoted}"
-        )));
+        self.ask_ai_about_page(Some(&tr!("agent-explain-chat-prompt", quote = quoted)));
     }
 }
 
-/// Strips Markdown emphasis and heading marks and turns bullets into "・"; the model adds them despite instructions.
-fn plain_text(text: &str) -> String {
+/// Strips Markdown emphasis and heading marks and turns list markers into `bullet`; the model adds
+/// them despite instructions.
+fn plain_text(text: &str, bullet: &str) -> String {
     text.replace("**", "")
         .lines()
         .map(|line| {
             let line = line.trim_start_matches('#').trim_start();
             match line.strip_prefix("* ").or_else(|| line.strip_prefix("- ")) {
-                Some(rest) => format!("・{}", rest.trim_start()),
+                Some(rest) => format!("{bullet}{}", rest.trim_start()),
                 None => line.to_owned(),
             }
         })
@@ -235,9 +242,12 @@ mod tests {
     #[test]
     fn strips_markdown_marks() {
         assert_eq!(
-            plain_text("**見出し**\n## 説明\n本文"),
+            plain_text("**見出し**\n## 説明\n本文", "・"),
             "見出し\n説明\n本文"
         );
-        assert_eq!(plain_text("*   一つ目\n- 二つ目"), "・一つ目\n・二つ目");
+        assert_eq!(
+            plain_text("*   一つ目\n- 二つ目", "・"),
+            "・一つ目\n・二つ目"
+        );
     }
 }

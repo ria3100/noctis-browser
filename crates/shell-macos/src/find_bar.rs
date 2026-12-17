@@ -50,7 +50,7 @@ pub fn make(
     glass.glass.setContentView(Some(&content));
 
     let field = NSSearchField::new(mtm);
-    field.setPlaceholderString(Some(&NSString::from_str("ページ内を検索")));
+    field.setPlaceholderString(Some(&NSString::from_str(&tr!("window-find-placeholder"))));
     // Search on every keystroke; Enter goes to the next match.
     field.setSendsSearchStringImmediately(true);
     field.set_target_action(target, sel!(findFieldChanged:));
@@ -81,9 +81,13 @@ pub fn make(
     let views: [Retained<NSView>; 5] = [
         Retained::into_super(Retained::into_super(Retained::into_super(field.clone()))),
         Retained::into_super(Retained::into_super(count.clone())),
-        button("chevron.up", "前を検索（⇧⌘G）", sel!(findPrevious:)),
-        button("chevron.down", "次を検索（⌘G）", sel!(findNext:)),
-        button("xmark", "閉じる（esc）", sel!(closeFindBar:)),
+        button(
+            "chevron.up",
+            &tr!("window-find-previous"),
+            sel!(findPrevious:),
+        ),
+        button("chevron.down", &tr!("window-find-next"), sel!(findNext:)),
+        button("xmark", &tr!("window-find-close"), sel!(closeFindBar:)),
     ];
     let stack = NSStackView::stackViewWithViews(&NSArray::from_retained_slice(&views), mtm);
     stack.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);

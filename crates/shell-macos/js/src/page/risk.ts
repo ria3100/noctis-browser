@@ -4,8 +4,9 @@
 
 // Detects possibly irreversible actions, which the user is asked to confirm once with the reason
 // shown: buttons labelled purchase/delete etc., password or card input, and submitting forms
-// containing them. Reasons are shown in the (Japanese) UI.
+// containing them. The app words the reasons in the UI language.
 import type { Risk } from "../generated/Risk.ts";
+import type { RiskReason } from "../generated/RiskReason.ts";
 import { isSecretField } from "../shared/secret.ts";
 import { clean } from "../shared/text.ts";
 import { element } from "./refs.ts";
@@ -28,19 +29,19 @@ const words = (el: Element): string => {
   );
 };
 
-const sensitiveForm = (form: HTMLFormElement | null | undefined): string | null => {
+const sensitiveForm = (form: HTMLFormElement | null | undefined): RiskReason | null => {
   if (!form) return null;
-  if (form.querySelector('input[type="password"]')) return "パスワードを含むフォームの送信";
+  if (form.querySelector('input[type="password"]')) return { kind: "password_form" };
   if (
     form.querySelector(
       '[autocomplete^="cc-"], input[name*="card" i], input[name*="cvc" i], input[name*="cvv" i]',
     )
   ) {
-    return "カード情報を含むフォームの送信";
+    return { kind: "card_form" };
   }
   const button = form.querySelector('[type="submit"], button:not([type="button"])');
   if (button && RISKY_WORDS.test(words(button))) {
-    return `「${words(button)}」のフォームの送信（購入・削除などの取り消せない操作かもしれません）`;
+    return { kind: "risky_form", label: words(button) };
   }
   return null;
 };
@@ -50,10 +51,10 @@ export const risk = (tool: string, ref: string, submit: boolean): Risk => {
   if (!el || el === document.body) return { reason: null };
   if (tool === "type") {
     if (el instanceof HTMLInputElement && el.type === "password") {
-      return { reason: "パスワード欄への入力" };
+      return { reason: { kind: "password_input" } };
     }
     if ((el.getAttribute("autocomplete") || "").startsWith("cc-")) {
-      return { reason: "カード情報の入力" };
+      return { reason: { kind: "card_input" } };
     }
   }
   if (tool === "select_option" || ((tool === "type" || tool === "press_key") && !submit)) {
@@ -66,7 +67,7 @@ export const risk = (tool: string, ref: string, submit: boolean): Risk => {
     ) || el) as HTMLInputElement;
     const text = words(clickable);
     if (text && RISKY_WORDS.test(text)) {
-      return { reason: `「${text}」を押す（購入・削除などの取り消せない操作かもしれません）` };
+      return { reason: { kind: "risky_button", label: text } };
     }
     const submits = clickable.form && (clickable.type === "submit" || clickable.type === "image");
     return { reason: submits ? sensitiveForm(clickable.form) : null };

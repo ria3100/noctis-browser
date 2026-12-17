@@ -20,7 +20,7 @@ use super::agent_prompt_settings::{choice_popup, truncate};
 use super::recipes::recipes_changed;
 use super::settings_window::Row;
 use crate::agent::{self, SessionId};
-use crate::agent_recipes::{self, HOUR_INTERVALS, LocalNow, Recipe, Schedule, WEEKDAYS};
+use crate::agent_recipes::{self, HOUR_INTERVALS, LocalNow, Recipe, Schedule};
 use crate::cocoa::button;
 
 /// Prompt length shown in the list description, in characters.
@@ -39,8 +39,16 @@ const KINDS: [AgentKind; 2] = [AgentKind::ClaudeCode, AgentKind::Agy];
 const SCHEDULE_CHOICES: usize = 3 + HOUR_INTERVALS.len();
 
 fn schedule_titles() -> Vec<String> {
-    let mut titles = vec!["しない".to_owned(), "毎日".to_owned(), "毎週".to_owned()];
-    titles.extend(HOUR_INTERVALS.iter().map(|h| format!("{h} 時間ごと")));
+    let mut titles = vec![
+        tr!("recipes-schedule-never"),
+        tr!("recipes-schedule-daily"),
+        tr!("recipes-schedule-weekly"),
+    ];
+    titles.extend(
+        HOUR_INTERVALS
+            .iter()
+            .map(|h| tr!("recipes-schedule-every", hours = *h)),
+    );
     titles
 }
 
@@ -67,15 +75,21 @@ fn schedule_from(index: usize, weekday: u32, minute: u32) -> Schedule {
 }
 
 fn describe(recipe: &Recipe) -> String {
-    let space = crate::space::get(&recipe.space)
-        .map_or_else(|| "（削除したスペース）".to_owned(), |s| s.name);
-    let when = recipe
-        .schedule
-        .describe()
-        .map_or_default(|w| format!("・{w}"));
+    let space =
+        crate::space::get(&recipe.space).map_or_else(|| tr!("recipes-space-removed"), |s| s.name);
+    let agent = recipe.kind.title();
+    let summary = if let Some(schedule) = recipe.schedule.describe() {
+        tr!(
+            "recipes-summary-scheduled",
+            space = space,
+            agent = agent,
+            schedule = schedule
+        )
+    } else {
+        tr!("recipes-summary", space = space, agent = agent)
+    };
     format!(
-        "{space}・{}{when}\n{}",
-        recipe.kind.title(),
+        "{summary}\n{}",
         truncate(&recipe.prompt, DESCRIPTION_MAX_CHARS)
     )
 }
@@ -162,16 +176,16 @@ fn add_text_fields(
 ) -> (Retained<NSTextField>, Retained<NSTextField>) {
     let mtm = form.mtm();
     let name = NSTextField::textFieldWithString(&NSString::from_str(&recipe.name), mtm);
-    name.setPlaceholderString(Some(&NSString::from_str("朝のニュースのまとめ")));
+    name.setPlaceholderString(Some(&NSString::from_str(&tr!("recipes-name-placeholder"))));
     name.setFrame(NSRect::new(
         NSPoint::new(x, name_y + 2.0),
         NSSize::new(EDITOR_FIELD_WIDTH, 24.0),
     ));
     form.addSubview(&name);
     let prompt = NSTextField::textFieldWithString(&NSString::from_str(&recipe.prompt), mtm);
-    prompt.setPlaceholderString(Some(&NSString::from_str(
-        "{{話題=Rust}} の今日のニュースを 5 件探して、要点をまとめてください。",
-    )));
+    prompt.setPlaceholderString(Some(&NSString::from_str(&tr!(
+        "recipes-prompt-placeholder"
+    ))));
     prompt.setUsesSingleLineMode(false);
     if let Some(cell) = prompt.cell() {
         cell.setWraps(true);
@@ -186,7 +200,7 @@ fn add_text_fields(
 }
 
 fn make_editor_fields(recipe: &Recipe, spaces: &[(String, String)]) -> EditorFields {
-    let mtm = objc2::MainThreadMarker::new().expect("設定はメインスレッドで開く");
+    let mtm = objc2::MainThreadMarker::new().expect("settings open on the main thread");
     let height = EDITOR_ROW_HEIGHT * 6.0 + EDITOR_TEXT_HEIGHT + 8.0;
     let width = EDITOR_LABEL_WIDTH + 8.0 + EDITOR_FIELD_WIDTH;
     let form = NSView::initWithFrame(
@@ -197,16 +211,20 @@ fn make_editor_fields(recipe: &Recipe, spaces: &[(String, String)]) -> EditorFie
     let name_y = height - EDITOR_ROW_HEIGHT;
     let prompt_y = name_y - EDITOR_TEXT_HEIGHT - 8.0;
     let row = |n: f64| prompt_y - EDITOR_ROW_HEIGHT * n;
-    add_label(&form, "名前:", name_y);
-    add_label(&form, "依頼の文:", prompt_y + EDITOR_TEXT_HEIGHT - 24.0);
+    add_label(&form, &tr!("recipes-field-name"), name_y);
+    add_label(
+        &form,
+        &tr!("recipes-field-prompt"),
+        prompt_y + EDITOR_TEXT_HEIGHT - 24.0,
+    );
     for (n, text) in [
-        (1.0, "スペース:"),
-        (2.0, "エージェント:"),
-        (3.0, "定期実行:"),
-        (4.0, "曜日:"),
-        (5.0, "時刻:"),
+        (1.0, tr!("recipes-field-space")),
+        (2.0, tr!("recipes-field-agent")),
+        (3.0, tr!("recipes-field-schedule")),
+        (4.0, tr!("recipes-field-weekday")),
+        (5.0, tr!("recipes-field-time")),
     ] {
-        add_label(&form, text, row(n));
+        add_label(&form, &text, row(n));
     }
     let (name, prompt) = add_text_fields(&form, recipe, x, name_y, prompt_y);
     let popup_frame = |n: f64, offset: f64, w: f64| {
@@ -239,13 +257,15 @@ fn make_editor_fields(recipe: &Recipe, spaces: &[(String, String)]) -> EditorFie
         Schedule::Weekly { weekday, minute } => (weekday, minute),
         _ => (1, 9 * 60),
     };
+    let weekdays = agent_recipes::weekday_names();
+    let weekdays: Vec<&str> = weekdays.iter().map(String::as_str).collect();
     let weekday = choice_popup(
         mtm,
-        &WEEKDAYS,
+        &weekdays,
         weekday_value as usize,
         popup_frame(4.0, 0.0, full),
     );
-    let hours: Vec<String> = (0..24).map(|h| format!("{h} 時")).collect();
+    let hours: Vec<String> = (0..24).map(|h| tr!("recipes-hour", hour = h)).collect();
     let hours: Vec<&str> = hours.iter().map(String::as_str).collect();
     let half = (full - 8.0) / 2.0;
     let hour = choice_popup(
@@ -255,7 +275,7 @@ fn make_editor_fields(recipe: &Recipe, spaces: &[(String, String)]) -> EditorFie
         popup_frame(5.0, 0.0, half),
     );
     let minutes: Vec<String> = (0..60 / MINUTE_STEP)
-        .map(|m| format!("{:02} 分", m * MINUTE_STEP))
+        .map(|m| tr!("recipes-minute", minute = format!("{:02}", m * MINUTE_STEP)))
         .collect();
     let minutes: Vec<&str> = minutes.iter().map(String::as_str).collect();
     let minute = choice_popup(
@@ -301,16 +321,11 @@ impl WindowController {
             })
             .collect();
         rows.push(Row {
-            title: "レシピを追加".into(),
-            description: Some(
-                "依頼の文・スペース・エージェントを保存して、いつでも実行し直せます。\
-                 決めた時刻に実行することもできます（noctis を起動している間だけ）。\
-                 エージェントのカラムの「…」の「この会話をレシピにする…」からも作れます"
-                    .into(),
-            ),
-            control: self.settings_button("追加…", sel!(addRecipe:)),
+            title: tr!("recipes-add"),
+            description: Some(tr!("recipes-add-description")),
+            control: self.settings_button(&tr!("recipes-add-button"), sel!(addRecipe:)),
         });
-        (Some("レシピ".into()), rows)
+        (Some(tr!("recipes-heading")), rows)
     }
 
     /// Run, edit and delete buttons for one row; tag is the recipe index.
@@ -320,11 +335,11 @@ impl WindowController {
         let controls = NSStackView::new(mtm);
         controls.setSpacing(6.0);
         for (title, action) in [
-            ("実行", sel!(runRecipeAt:)),
-            ("編集…", sel!(editRecipe:)),
-            ("削除", sel!(deleteRecipe:)),
+            (tr!("recipes-run"), sel!(runRecipeAt:)),
+            (tr!("recipes-edit"), sel!(editRecipe:)),
+            (tr!("recipes-delete"), sel!(deleteRecipe:)),
         ] {
-            let control = button(mtm, title, self, action);
+            let control = button(mtm, &title, self, action);
             control.setTag(tag);
             controls.addArrangedSubview(&control);
         }
@@ -347,7 +362,12 @@ impl WindowController {
             schedule: Schedule::None,
             last_slot: None,
         };
-        self.edit_recipe_sheet("レシピを追加", "追加", blank, true);
+        self.edit_recipe_sheet(
+            &tr!("recipes-add-title"),
+            &tr!("recipes-add-confirm"),
+            blank,
+            true,
+        );
     }
 
     pub(crate) fn edit_recipe(&self, tag: isize) {
@@ -357,7 +377,12 @@ impl WindowController {
         else {
             return;
         };
-        self.edit_recipe_sheet("レシピを編集", "保存", current, false);
+        self.edit_recipe_sheet(
+            &tr!("recipes-edit-title"),
+            &tr!("recipes-save"),
+            current,
+            false,
+        );
     }
 
     /// Opens the recipe sheet prefilled with the conversation's first prompt.
@@ -386,7 +411,12 @@ impl WindowController {
             schedule: Schedule::None,
             last_slot: None,
         };
-        self.edit_recipe_sheet("会話をレシピにする", "保存", recipe, true);
+        self.edit_recipe_sheet(
+            &tr!("recipes-from-conversation-title"),
+            &tr!("recipes-save"),
+            recipe,
+            true,
+        );
     }
 
     /// Appends to the list when `new`.
@@ -394,13 +424,10 @@ impl WindowController {
         let alert = NSAlert::new(self.mtm());
         alert.setAlertStyle(NSAlertStyle::Informational);
         alert.setMessageText(&NSString::from_str(title));
-        alert.setInformativeText(&NSString::from_str(
-            "依頼の文に {{名前}} か {{名前=既定値}} と書くと、実行するときに値を尋ねます\
-             （決めた時刻に実行するときは既定値を使います）。曜日と時刻は、定期実行が「毎日」「毎週」のときに使います。",
-        ));
+        alert.setInformativeText(&NSString::from_str(&tr!("recipes-editor-message")));
         alert.addButtonWithTitle(&NSString::from_str(confirm));
         alert
-            .addButtonWithTitle(&NSString::from_str("キャンセル"))
+            .addButtonWithTitle(&NSString::from_str(&tr!("recipes-cancel")))
             .setKeyEquivalent(&NSString::from_str("\u{1b}"));
         let spaces: Vec<(String, String)> = crate::space::all()
             .into_iter()
@@ -440,14 +467,14 @@ impl WindowController {
     ) {
         let mtm = self.mtm();
         let alert = NSAlert::new(mtm);
-        alert.setMessageText(&NSString::from_str(&format!(
-            "レシピ「{}」を実行",
-            recipe.name
+        alert.setMessageText(&NSString::from_str(&tr!(
+            "recipes-variables-title",
+            name = recipe.name.as_str()
         )));
-        alert.setInformativeText(&NSString::from_str("依頼の文に入れる値を決めてください。"));
-        alert.addButtonWithTitle(&NSString::from_str("実行"));
+        alert.setInformativeText(&NSString::from_str(&tr!("recipes-variables-message")));
+        alert.addButtonWithTitle(&NSString::from_str(&tr!("recipes-run")));
         alert
-            .addButtonWithTitle(&NSString::from_str("キャンセル"))
+            .addButtonWithTitle(&NSString::from_str(&tr!("recipes-cancel")))
             .setKeyEquivalent(&NSString::from_str("\u{1b}"));
         let height = EDITOR_ROW_HEIGHT * row_count(variables.len());
         let form = NSView::initWithFrame(
@@ -460,7 +487,11 @@ impl WindowController {
         let mut fields = Vec::new();
         for (index, (name, default)) in variables.iter().enumerate() {
             let y = height - EDITOR_ROW_HEIGHT * (row_count(index) + 1.0);
-            add_label(&form, &format!("{name}:"), y);
+            add_label(
+                &form,
+                &tr!("recipes-variable-label", name = name.as_str()),
+                y,
+            );
             let field = NSTextField::textFieldWithString(&NSString::from_str(default), mtm);
             field.setFrame(NSRect::new(
                 NSPoint::new(EDITOR_LABEL_WIDTH + 8.0, y + 2.0),

@@ -80,7 +80,7 @@ impl ChatDivider {
         divider.setAccessibilityElement(true);
         // SAFETY: Reads an AppKit-defined constant.
         divider.setAccessibilityRole(Some(unsafe { NSAccessibilitySplitterRole }));
-        divider.setAccessibilityLabel(Some(&NSString::from_str("エージェントの幅")));
+        divider.setAccessibilityLabel(Some(&NSString::from_str(&tr!("agent-chat-width"))));
         Retained::into_super(divider)
     }
 }

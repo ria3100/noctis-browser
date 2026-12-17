@@ -119,7 +119,7 @@ fn pending_path(extension: &str) -> Option<PathBuf> {
 /// Downloads `url`; `done` is called on the main thread.
 fn download(url: &str, done: impl Fn(Result<Vec<u8>, String>) + 'static) {
     let Some(url) = NSURL::URLWithString(&NSString::from_str(url)) else {
-        done(Err("アドレスが正しくありません".to_owned()));
+        done(Err(tr!("extensions-error-invalid-url")));
         return;
     };
     let handler = RcBlock::new(
@@ -129,7 +129,7 @@ fn download(url: &str, done: impl Fn(Result<Vec<u8>, String>) + 'static) {
             match (data, error) {
                 (Some(data), None) => done(Ok(data.to_vec())),
                 (_, Some(error)) => done(Err(error.localizedDescription().to_string())),
-                (None, None) => done(Err("中身が空でした".to_owned())),
+                (None, None) => done(Err(tr!("extensions-error-empty"))),
             }
         },
     );
@@ -147,8 +147,8 @@ fn download(url: &str, done: impl Fn(Result<Vec<u8>, String>) + 'static) {
 }
 
 fn write_crx(bytes: &[u8]) -> Result<PathBuf, String> {
-    let zip = crx_to_zip(bytes).ok_or("Chrome の拡張（.crx）の形式ではありません")?;
-    let path = pending_path(".zip").ok_or("一時ファイルを作れません")?;
+    let zip = crx_to_zip(bytes).ok_or_else(|| tr!("extensions-error-not-crx"))?;
+    let path = pending_path(".zip").ok_or_else(|| tr!("extensions-error-temporary-file"))?;
     std::fs::write(&path, zip).map_err(|e| e.to_string())?;
     Ok(path)
 }
@@ -187,9 +187,7 @@ pub(crate) fn from_store(
     done: impl Fn(Result<Pending, String>) + 'static,
 ) {
     let Some(id) = store_id(input) else {
-        done(Err(
-            "Chrome ウェブストアの拡張のページの URL を入れてください".to_owned(),
-        ));
+        done(Err(tr!("extensions-error-not-store-url")));
         return;
     };
     let done = std::rc::Rc::new(done);
@@ -209,7 +207,7 @@ pub(crate) fn from_file(
 ) {
     let copied = if file.is_dir() {
         pending_path("")
-            .ok_or_else(|| "一時フォルダを作れません".to_owned())
+            .ok_or_else(|| tr!("extensions-error-temporary-folder"))
             .and_then(|to| {
                 copy_dir(file, &to).map_err(|e| e.to_string())?;
                 Ok(to)
@@ -221,7 +219,8 @@ pub(crate) fn from_file(
                 if bytes.starts_with(b"Cr24") {
                     write_crx(&bytes)
                 } else {
-                    let to = pending_path(".zip").ok_or("一時ファイルを作れません")?;
+                    let to = pending_path(".zip")
+                        .ok_or_else(|| tr!("extensions-error-temporary-file"))?;
                     std::fs::write(&to, bytes).map_err(|e| e.to_string())?;
                     Ok(to)
                 }
@@ -326,7 +325,7 @@ pub(crate) fn commit(pending: &Pending) -> Result<(), String> {
     let path = if pending.source == Source::Safari {
         pending.path.clone()
     } else {
-        let directory = super::directory().ok_or("置き場所がありません")?;
+        let directory = super::directory().ok_or_else(|| tr!("extensions-error-no-directory"))?;
         let target = if pending.path.is_dir() {
             directory.join(&id)
         } else {
@@ -352,7 +351,7 @@ pub(crate) fn commit(pending: &Pending) -> Result<(), String> {
         checked_at: now(),
     };
     let Some(mtm) = MainThreadMarker::new() else {
-        return Err("メインスレッドで呼んでください".to_owned());
+        return Err(tr!("extensions-error-unknown"));
     };
     let reopened = entry.clone();
     super::open_extension(
@@ -361,7 +360,7 @@ pub(crate) fn commit(pending: &Pending) -> Result<(), String> {
         &entry.path,
         move |result| match result {
             Ok(extension) => super::add(reopened.clone(), extension),
-            Err(message) => eprintln!("noctis: 拡張機能を読み込めませんでした: {message}"),
+            Err(message) => eprintln!("noctis: could not load the extension: {message}"),
         },
     );
     Ok(())

@@ -45,11 +45,15 @@ pub(crate) fn terminal_command_finished(view: &TerminalView, exit_code: i16, dur
         return;
     }
     let title = if exit_code > 0 {
-        format!("コマンドが失敗しました（終了コード {exit_code}）")
+        tr!("terminal-command-failed", code = exit_code)
     } else {
-        "コマンドが終わりました".to_owned()
+        tr!("terminal-command-finished")
     };
-    let body = format!("{}・{}", place_name(&controller, &place), elapsed(duration));
+    let body = tr!(
+        "terminal-notification-body",
+        place = place_name(&controller, &place),
+        elapsed = elapsed(duration)
+    );
     let serial = SERIAL.with(|s| {
         s.set(s.get() + 1);
         s.get()
@@ -138,22 +142,22 @@ fn place_name(controller: &WindowController, place: &Place) -> String {
                 .iter()
                 .find(|t| t.id == *id)
                 .map_or_default(super::sidebar_widgets::tab_title);
-            format!("タブ「{title}」のターミナル")
+            tr!("terminal-of-tab", title = title)
         }
         Place::Space { space, .. } => {
             let name = crate::space::get(space).map_or_default(|s| s.name);
-            format!("スペース「{name}」のターミナル")
+            tr!("terminal-of-space", name = name)
         }
     }
 }
 
-/// Human-readable duration in Japanese (minutes and seconds).
+/// Human-readable duration (hours and minutes, or minutes and seconds).
 fn elapsed(duration: Duration) -> String {
     let seconds = duration.as_secs();
     match (seconds / 3600, seconds % 3600 / 60, seconds % 60) {
-        (0, 0, s) => format!("{s} 秒"),
-        (0, m, s) => format!("{m} 分 {s} 秒"),
-        (h, m, _) => format!("{h} 時間 {m} 分"),
+        (0, 0, s) => tr!("terminal-elapsed-seconds", seconds = s),
+        (0, m, s) => tr!("terminal-elapsed-minutes", minutes = m, seconds = s),
+        (h, m, _) => tr!("terminal-elapsed-hours", hours = h, minutes = m),
     }
 }
 
@@ -163,8 +167,8 @@ mod tests {
 
     #[test]
     fn formats_elapsed() {
-        assert_eq!(elapsed(Duration::from_secs(12)), "12 秒");
-        assert_eq!(elapsed(Duration::from_secs(125)), "2 分 5 秒");
-        assert_eq!(elapsed(Duration::from_secs(3 * 3600 + 61)), "3 時間 1 分");
+        assert_eq!(elapsed(Duration::from_secs(12)), "12 sec");
+        assert_eq!(elapsed(Duration::from_secs(125)), "2 min 5 sec");
+        assert_eq!(elapsed(Duration::from_secs(3 * 3600 + 61)), "3 hr 1 min");
     }
 }

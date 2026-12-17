@@ -80,21 +80,24 @@ pub(crate) fn prompt(target: &str, texts: &[String]) -> String {
         .collect();
     let list = serde_json::Value::Object(map).to_string();
     format!(
-        "次の JSON オブジェクトの各値を{target}に翻訳してください。\
-         出力は、同じ鍵（番号）に訳文を入れた JSON オブジェクトだけにしてください。\
-         鍵は 1 つも省かず、要素どうしをまとめないでください（文の途中で切れている要素も、その部分だけを訳します）。\
-         説明やコードブロックは付けないでください。訳せない要素（固有名詞や記号だけのもの）はそのまま返してください。\n\n{list}"
+        "Translate each value of the following JSON object into {target}. \
+         Output only a JSON object with the same keys (numbers), each holding its translation. \
+         Do not omit any key and do not merge elements (an element cut off mid-sentence is \
+         translated as just that part). Add no explanations or code blocks. Return elements that \
+         cannot be translated (proper nouns or symbols only) unchanged.\n\n{list}"
     )
 }
 
 /// Returns one entry per index (`None` if missing); an error if nothing could be read.
 pub(crate) fn parse(output: &str, count: usize) -> Result<Vec<Option<String>>, String> {
-    let start = output.find('{').ok_or("返事に訳文がありません")?;
-    let end = output.rfind('}').ok_or("返事に訳文がありません")?;
+    let missing = || tr!("agent-translate-no-translation");
+    let unreadable = || tr!("agent-translate-unreadable");
+    let start = output.find('{').ok_or_else(missing)?;
+    let end = output.rfind('}').ok_or_else(missing)?;
     let value: serde_json::Value =
         serde_json::from_str(output.get(start..=end).unwrap_or_default())
-            .map_err(|_| "返事を読めません".to_owned())?;
-    let map = value.as_object().ok_or("返事を読めません")?;
+            .map_err(|_| unreadable())?;
+    let map = value.as_object().ok_or_else(unreadable)?;
     let list: Vec<Option<String>> = (0..count)
         .map(|i| {
             map.get(&i.to_string())
@@ -105,7 +108,7 @@ pub(crate) fn parse(output: &str, count: usize) -> Result<Vec<Option<String>>, S
     if list.iter().any(Option::is_some) {
         Ok(list)
     } else {
-        Err("返事に訳文がありません".to_owned())
+        Err(missing())
     }
 }
 
@@ -160,7 +163,7 @@ fn work_dir() -> PathBuf {
 
 fn run(kind: AgentKind, prompt: &str) -> Result<String, String> {
     let program = find_program(kind.program())
-        .ok_or_else(|| format!("{} が見つかりません", kind.program()))?;
+        .ok_or_else(|| tr!("agent-translate-program-missing", program = kind.program()))?;
     let mut command = Command::new(program);
     command
         .args(arguments(kind, prompt))
@@ -174,9 +177,13 @@ fn run(kind: AgentKind, prompt: &str) -> Result<String, String> {
     if let Some(path) = login_path() {
         command.env("PATH", path);
     }
-    let output = command
-        .output()
-        .map_err(|error| format!("{} を起動できません: {error}", kind.program()))?;
+    let output = command.output().map_err(|error| {
+        tr!(
+            "agent-translate-launch-failed",
+            program = kind.program(),
+            error = error.to_string()
+        )
+    })?;
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     if output.status.success() {
         Ok(stdout)
@@ -187,7 +194,11 @@ fn run(kind: AgentKind, prompt: &str) -> Result<String, String> {
             .rev()
             .find(|l| !l.trim().is_empty())
             .unwrap_or_default();
-        Err(format!("{} が失敗しました: {message}", kind.program()))
+        Err(tr!(
+            "agent-translate-failed",
+            program = kind.program(),
+            error = message
+        ))
     }
 }
 

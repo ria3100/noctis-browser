@@ -178,7 +178,7 @@ impl NewTabPage {
         content.addSubview(&search_box);
 
         let search_icon = NSImageView::new(mtm);
-        search_icon.setImage(symbol_image("magnifyingglass", "検索").as_deref());
+        search_icon.setImage(symbol_image("magnifyingglass", &tr!("window-search")).as_deref());
         search_icon.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
         search_icon.setImageScaling(NSImageScaling::ScaleProportionallyUpOrDown);
         content.addSubview(&search_icon);
@@ -214,9 +214,9 @@ impl NewTabPage {
     fn rebuild(&self) {
         let ivars = self.ivars();
         if let Some(field) = ivars.field.get() {
-            field.setPlaceholderString(Some(&NSString::from_str(&format!(
-                "{} で検索、または URL を入力",
-                crate::window::search_engine().name()
+            field.setPlaceholderString(Some(&NSString::from_str(&tr!(
+                "window-new-tab-page-placeholder",
+                engine = crate::window::search_engine().name()
             ))));
         }
         let Some(grid) = ivars.grid.get() else {
@@ -246,7 +246,7 @@ impl NewTabPage {
         }
         if list.len() < MAX_SHORTCUTS {
             let icon = composed_icon(None, "plus");
-            let tile = self.make_tile("ショートカットを追加", &icon, ADD_TAG);
+            let tile = self.make_tile(&tr!("window-new-tab-page-add-shortcut"), &icon, ADD_TAG);
             grid.addSubview(&tile);
         }
         self.layout();
@@ -269,12 +269,15 @@ impl NewTabPage {
     fn tile_menu(&self, index: usize) -> Retained<NSMenu> {
         let mtm = self.mtm();
         let menu = NSMenu::new(mtm);
-        let entries: [(&str, Sel); 2] = [
-            ("ショートカットを編集…", sel!(editShortcut:)),
-            ("削除", sel!(removeShortcut:)),
+        let entries: [(String, Sel); 2] = [
+            (
+                tr!("window-new-tab-page-edit-shortcut-menu"),
+                sel!(editShortcut:),
+            ),
+            (tr!("window-new-tab-page-delete"), sel!(removeShortcut:)),
         ];
         for (title, action) in entries {
-            let item = menu_item(mtm, title, Some(action), "");
+            let item = menu_item(mtm, &title, Some(action), "");
             item.set_target_action(self, action);
             item.setTag(isize::try_from(index).unwrap_or(-1));
             menu.addItem(&item);
@@ -373,20 +376,20 @@ impl NewTabPage {
         let mtm = self.mtm();
         let current = index.and_then(|i| shortcuts::list(&space).into_iter().nth(i));
         let alert = NSAlert::new(mtm);
-        alert.setMessageText(&NSString::from_str(if current.is_some() {
-            "ショートカットを編集"
+        alert.setMessageText(&NSString::from_str(&if current.is_some() {
+            tr!("window-new-tab-page-edit-shortcut")
         } else {
-            "ショートカットを追加"
+            tr!("window-new-tab-page-add-shortcut")
         }));
-        alert.addButtonWithTitle(&NSString::from_str("完了"));
-        alert.addButtonWithTitle(&NSString::from_str("キャンセル"));
+        alert.addButtonWithTitle(&NSString::from_str(&tr!("window-new-tab-page-done")));
+        alert.addButtonWithTitle(&NSString::from_str(&tr!("window-new-tab-page-cancel")));
         let accessory = flipped_view(mtm);
         accessory.setFrame(NSRect::new(
             NSPoint::new(0.0, 0.0),
             NSSize::new(280.0, 58.0),
         ));
         let name = NSTextField::new(mtm);
-        name.setPlaceholderString(Some(&NSString::from_str("名前")));
+        name.setPlaceholderString(Some(&NSString::from_str(&tr!("window-new-tab-page-name"))));
         name.setFrame(NSRect::new(
             NSPoint::new(0.0, 0.0),
             NSSize::new(280.0, 24.0),

@@ -27,7 +27,7 @@ use std::io::Read;
 use block2::RcBlock;
 use noctis_agent::adapter::{AgentEvent, AgentKind, ModelSettings, ToolStatus, uuid_v4};
 use noctis_agent::scope::{SessionScope, TabKey};
-use noctis_agent::transcript::{Approval, Change, Item, NoticeLevel, Transcript};
+use noctis_agent::transcript::{Approval, Change, Item, Notice, NoticeLevel, Transcript};
 use objc2_foundation::NSOperationQueue;
 use serde_json::{Value, json};
 
@@ -535,7 +535,7 @@ pub(crate) fn user_interacted(key: TabKey) {
         let change = with_session(id, |s| {
             s.transcript.push(Item::Notice {
                 level: NoticeLevel::Info,
-                text: "操作中のタブを触ったため、エージェントを止めました。続けるときはメッセージを送ってください。".into(),
+                notice: Notice::Interrupted,
             })
         });
         if let Some(change) = change {

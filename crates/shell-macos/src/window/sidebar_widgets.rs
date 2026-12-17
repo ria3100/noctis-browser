@@ -70,8 +70,8 @@ const CLOCK_FONT_SIZES: [f64; 14] = [
     9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 16.0, 18.0, 20.0, 22.0, 24.0, 28.0, 32.0, 40.0,
 ];
 
-/// Locale for clock formats, so weekday and month names are Japanese.
-const CLOCK_LOCALE: &str = "ja_JP";
+/// Date-format templates of the default clock lines (time, then date with weekday).
+const CLOCK_DEFAULT_TEMPLATES: [&str; 2] = ["jmm", "MMMMdEEEE"];
 
 /// NSUserDefaults key; value like "agents,-media,…", where a leading - hides the widget.
 const DEFAULTS_WIDGETS: &str = "SidebarWidgets";
@@ -104,21 +104,21 @@ impl WidgetKind {
         }
     }
 
-    fn title(self) -> &'static str {
+    fn title(self) -> String {
         match self {
-            Self::Agents => "エージェント",
-            Self::Downloads => "ダウンロード",
-            Self::Media => "メディア",
-            Self::Clock => "時計",
+            Self::Agents => tr!("sidebar-widget-agents"),
+            Self::Downloads => tr!("sidebar-widget-downloads"),
+            Self::Media => tr!("sidebar-widget-media"),
+            Self::Clock => tr!("sidebar-widget-clock"),
         }
     }
 
-    fn description(self) -> &'static str {
+    fn description(self) -> String {
         match self {
-            Self::Agents => "エージェントやターミナルが動いている・確認を待っているときに出します",
-            Self::Downloads => "ダウンロード中と、終わってから 5 分のあいだ出します",
-            Self::Media => "音を出しているタブがあるときに出します",
-            Self::Clock => "いつも出します",
+            Self::Agents => tr!("sidebar-widget-agents-description"),
+            Self::Downloads => tr!("sidebar-widget-downloads-description"),
+            Self::Media => tr!("sidebar-widget-media-description"),
+            Self::Clock => tr!("sidebar-widget-clock-description"),
         }
     }
 
@@ -269,12 +269,12 @@ impl ClockWeight {
         }
     }
 
-    fn title(self) -> &'static str {
+    fn title(self) -> String {
         match self {
-            Self::Light => "細い",
-            Self::Regular => "標準",
-            Self::Medium => "中太",
-            Self::Bold => "太い",
+            Self::Light => tr!("sidebar-clock-weight-light"),
+            Self::Regular => tr!("sidebar-clock-weight-regular"),
+            Self::Medium => tr!("sidebar-clock-weight-medium"),
+            Self::Bold => tr!("sidebar-clock-weight-bold"),
         }
     }
 
@@ -311,12 +311,12 @@ impl ClockDesign {
         }
     }
 
-    fn title(self) -> &'static str {
+    fn title(self) -> String {
         match self {
-            Self::Default => "標準",
-            Self::Rounded => "丸み",
-            Self::Monospaced => "等幅",
-            Self::Serif => "セリフ",
+            Self::Default => tr!("sidebar-clock-design-default"),
+            Self::Rounded => tr!("sidebar-clock-design-rounded"),
+            Self::Monospaced => tr!("sidebar-clock-design-monospaced"),
+            Self::Serif => tr!("sidebar-clock-design-serif"),
         }
     }
 }
@@ -337,10 +337,10 @@ impl ClockAlignment {
         }
     }
 
-    fn title(self) -> &'static str {
+    fn title(self) -> String {
         match self {
-            Self::Leading => "左",
-            Self::Center => "中央",
+            Self::Leading => tr!("sidebar-clock-alignment-leading"),
+            Self::Center => tr!("sidebar-clock-alignment-center"),
         }
     }
 }
@@ -363,15 +363,16 @@ struct ClockStyle {
 
 impl Default for ClockStyle {
     fn default() -> Self {
+        let [time, date] = CLOCK_DEFAULT_TEMPLATES.map(clock_format_from_template);
         Self {
             lines: [
                 ClockLine {
-                    format: "H:mm".into(),
+                    format: time,
                     size: 22.0,
                     weight: ClockWeight::Medium,
                 },
                 ClockLine {
-                    format: "M月d日 EEEE".into(),
+                    format: date,
                     size: 11.0,
                     weight: ClockWeight::Regular,
                 },
@@ -449,6 +450,21 @@ impl ClockStyle {
             .and_then(|descriptor| NSFont::fontWithDescriptor_size(&descriptor, line.size))
             .unwrap_or(base)
     }
+}
+
+/// The UI language's locale, so weekday and month names match the UI.
+fn clock_locale() -> Retained<NSLocale> {
+    let identifier = crate::i18n::language().replace('-', "_");
+    NSLocale::localeWithLocaleIdentifier(&NSString::from_str(&identifier))
+}
+
+fn clock_format_from_template(template: &str) -> String {
+    NSDateFormatter::dateFormatFromTemplate_options_locale(
+        &NSString::from_str(template),
+        0,
+        Some(&clock_locale()),
+    )
+    .map_or_else(|| template.to_owned(), |format| format.to_string())
 }
 
 fn clock_style() -> ClockStyle {
@@ -723,7 +739,7 @@ impl WindowController {
         for (kind, on) in &layout {
             let item = menu_item(
                 self.mtm(),
-                kind.title(),
+                &kind.title(),
                 Some(sel!(sidebarWidgetMenuToggled:)),
                 "",
             );
@@ -740,7 +756,7 @@ impl WindowController {
         menu.addItem(&objc2_app_kit::NSMenuItem::separatorItem(self.mtm()));
         let settings = menu_item(
             self.mtm(),
-            "ウィジェットを設定…",
+            &tr!("sidebar-widget-settings"),
             Some(sel!(showWidgetSettings:)),
             "",
         );
@@ -808,7 +824,10 @@ impl WindowController {
         if entries.len() > WIDGET_MAX_ROWS {
             let more = small_label(
                 mtm,
-                &format!("ほか {} 件", entries.len() - WIDGET_MAX_ROWS),
+                &tr!(
+                    "sidebar-widget-more",
+                    count = entries.len() - WIDGET_MAX_ROWS
+                ),
                 &NSFont::systemFontOfSize(WIDGET_DETAIL_FONT_SIZE),
                 &NSColor::tertiaryLabelColor(),
             );
@@ -903,24 +922,24 @@ impl WindowController {
         buttons.setTranslatesAutoresizingMaskIntoConstraints(false);
         if let Some((tab, playing, muted)) = entry.media {
             let (symbol, label) = if playing {
-                ("pause.fill", "一時停止")
+                ("pause.fill", tr!("sidebar-media-pause"))
             } else {
-                ("play.fill", "再生")
+                ("play.fill", tr!("sidebar-media-play"))
             };
             buttons.addArrangedSubview(&self.widget_button(
                 symbol,
-                label,
+                &label,
                 tab.tag(),
                 sel!(sidebarMediaPlayPause:),
             ));
             let (symbol, label) = if muted {
-                ("speaker.slash.fill", "タブの音を出す")
+                ("speaker.slash.fill", tr!("sidebar-media-unmute"))
             } else {
-                ("speaker.wave.2.fill", "タブの音を消す")
+                ("speaker.wave.2.fill", tr!("sidebar-media-mute"))
             };
             buttons.addArrangedSubview(&self.widget_button(
                 symbol,
-                label,
+                &label,
                 tab.tag(),
                 sel!(sidebarMediaMute:),
             ));
@@ -971,7 +990,7 @@ impl WindowController {
             NSLayoutAttribute::Leading
         });
         card.list.setSpacing(CLOCK_LINE_SPACING);
-        let locale = NSLocale::localeWithLocaleIdentifier(&NSString::from_str(CLOCK_LOCALE));
+        let locale = clock_locale();
         let mut lines = Vec::new();
         for line in style.lines.iter().filter(|l| !l.format.is_empty()) {
             let formatter = NSDateFormatter::new();
@@ -1013,25 +1032,25 @@ impl WindowController {
             let (detail, tone, target) = if session.is_some_and(crate::agent::has_pending_approval)
             {
                 (
-                    "操作の確認を待っています",
+                    tr!("sidebar-agent-awaiting-approval"),
                     Tone::Attention,
                     RowTarget::TabChat(tab.id),
                 )
             } else if tab.agent_operated {
                 (
-                    "エージェントが操作しています",
+                    tr!("sidebar-agent-operating"),
                     Tone::Normal,
                     RowTarget::Tab(tab.id),
                 )
             } else if session.is_some_and(crate::agent::is_busy) {
                 (
-                    "エージェントが返答しています",
+                    tr!("sidebar-agent-responding"),
                     Tone::Normal,
                     RowTarget::TabChat(tab.id),
                 )
             } else if tab.terminal.as_ref().is_some_and(|view| view.is_working()) {
                 (
-                    "ターミナルで動いています",
+                    tr!("sidebar-terminal-running"),
                     Tone::Normal,
                     RowTarget::Tab(tab.id),
                 )
@@ -1045,7 +1064,7 @@ impl WindowController {
                         .unwrap_or_else(super::sidebar::default_favicon),
                 ),
                 title: tab_title(tab),
-                detail: detail.to_owned(),
+                detail,
                 tone,
                 target,
                 media: None,
@@ -1063,9 +1082,9 @@ impl WindowController {
         for (space, index) in spaces {
             let name = crate::space::get(&space).map_or_else(String::new, |s| s.name);
             entries.push(Entry {
-                icon: symbol_image("terminal", "ターミナル"),
-                title: format!("{name} のターミナル {}", index + 1),
-                detail: "ターミナルで動いています".to_owned(),
+                icon: symbol_image("terminal", &tr!("sidebar-terminal")),
+                title: tr!("sidebar-space-terminal", space = name, number = index + 1),
+                detail: tr!("sidebar-terminal-running"),
                 tone: Tone::Normal,
                 target: RowTarget::SpaceTerminal { space, index },
                 media: None,
@@ -1082,13 +1101,13 @@ impl WindowController {
             .map(|item| {
                 let (detail, target, icon) = match &item.finished {
                     Some(path) => (
-                        "完了（押すと開く）".to_owned(),
+                        tr!("sidebar-download-finished"),
                         RowTarget::OpenFile(path.clone()),
                         workspace.iconForFile(&NSString::from_str(&path.to_string_lossy())),
                     ),
                     None => (
                         item.fraction.map_or_else(
-                            || "ダウンロードしています".to_owned(),
+                            || tr!("sidebar-download-in-progress"),
                             |f| format!("{}%", (f * 100.0).floor()),
                         ),
                         RowTarget::Downloads,
@@ -1123,15 +1142,12 @@ impl WindowController {
                     return None;
                 }
                 let muted = is_muted(&tab.web_view);
-                let mut detail = if playing {
-                    "再生中"
-                } else {
-                    "一時停止中"
-                }
-                .to_owned();
-                if muted {
-                    detail.push_str("・消音");
-                }
+                let detail = match (playing, muted) {
+                    (true, false) => tr!("sidebar-media-playing"),
+                    (false, false) => tr!("sidebar-media-paused"),
+                    (true, true) => tr!("sidebar-media-playing-muted"),
+                    (false, true) => tr!("sidebar-media-paused-muted"),
+                };
                 Some(Entry {
                     icon: Some(
                         tab.favicon
@@ -1246,14 +1262,14 @@ impl WindowController {
                 controls.setSpacing(6.0);
                 let up = self.widget_button(
                     "chevron.up",
-                    "上へ",
+                    &tr!("sidebar-widget-move-up"),
                     kind.tag(),
                     sel!(sidebarWidgetMoveUp:),
                 );
                 up.setEnabled(index > 0);
                 let down = self.widget_button(
                     "chevron.down",
-                    "下へ",
+                    &tr!("sidebar-widget-move-down"),
                     kind.tag(),
                     sel!(sidebarWidgetMoveDown:),
                 );
@@ -1270,8 +1286,8 @@ impl WindowController {
                 controls.addArrangedSubview(&down);
                 controls.addArrangedSubview(&switch);
                 Row {
-                    title: kind.title().into(),
-                    description: Some(kind.description().into()),
+                    title: kind.title(),
+                    description: Some(kind.description()),
                     control: Retained::into_super(controls),
                 }
             })
@@ -1290,7 +1306,7 @@ impl WindowController {
             .unwrap_or(0);
         let mut rows = vec![
             Row {
-                title: "字体".into(),
+                title: tr!("sidebar-clock-design"),
                 description: None,
                 control: self.widget_popup(
                     &ClockDesign::ALL.map(ClockDesign::title),
@@ -1300,7 +1316,7 @@ impl WindowController {
                 ),
             },
             Row {
-                title: "そろえ方".into(),
+                title: tr!("sidebar-clock-alignment"),
                 description: None,
                 control: self.widget_popup(
                     &ClockAlignment::ALL.map(ClockAlignment::title),
@@ -1312,10 +1328,8 @@ impl WindowController {
         ];
         for (index, line) in style.lines.iter().enumerate() {
             rows.push(Row {
-                title: format!("{} 行目", index + 1),
-                description: (index == 0).then(|| {
-                    "書式の例: H:mm（時刻）、M月d日 (E)、yyyy/MM/dd、EEEE（曜日）。空にした行は出しません".into()
-                }),
+                title: tr!("sidebar-clock-line", number = index + 1),
+                description: (index == 0).then(|| tr!("sidebar-clock-format-description")),
                 control: self.clock_line_controls(index, line),
             });
         }
@@ -1328,7 +1342,9 @@ impl WindowController {
         let controls = NSStackView::new(mtm);
         controls.setSpacing(6.0);
         let field = NSTextField::textFieldWithString(&NSString::from_str(&line.format), mtm);
-        field.setPlaceholderString(Some(&NSString::from_str("書式（空なら出さない）")));
+        field.setPlaceholderString(Some(&NSString::from_str(&tr!(
+            "sidebar-clock-format-placeholder"
+        ))));
         field.setTag(line_tag);
         field.set_target_action(self, sel!(clockFormatChanged:));
         // Also apply when the field loses focus.
@@ -1343,7 +1359,6 @@ impl WindowController {
             .iter()
             .map(|size| format!("{size} pt"))
             .collect();
-        let size_titles: Vec<&str> = sizes.iter().map(String::as_str).collect();
         let size_index = CLOCK_FONT_SIZES
             .iter()
             .position(|s| (*s - line.size).abs() < 0.5)
@@ -1354,7 +1369,7 @@ impl WindowController {
             .unwrap_or(0);
         controls.addArrangedSubview(&field);
         controls.addArrangedSubview(&self.widget_popup(
-            &size_titles,
+            &sizes,
             size_index,
             line_tag,
             sel!(clockSizeChanged:),
@@ -1371,7 +1386,7 @@ impl WindowController {
     /// Item tags are indices; the popup's tag is `tag`.
     fn widget_popup(
         &self,
-        titles: &[&str],
+        titles: &[String],
         selected: usize,
         tag: isize,
         action: Sel,

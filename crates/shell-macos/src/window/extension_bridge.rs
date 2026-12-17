@@ -509,7 +509,8 @@ pub(super) fn tab_object(id: TabId) -> Retained<ProtocolObject<dyn WKWebExtensio
         tabs.borrow_mut()
             .entry(id)
             .or_insert_with(|| {
-                let mtm = MainThreadMarker::new().expect("拡張の処理はメインスレッドで動く");
+                let mtm =
+                    MainThreadMarker::new().expect("extension callbacks run on the main thread");
                 let this = ExtensionTab::alloc(mtm).set_ivars(TabIvars { id });
                 // SAFETY: Calls NSObject's init exactly once, right after setting ivars.
                 unsafe { msg_send![super(this), init] }
@@ -632,13 +633,16 @@ fn ask_permission(
     };
     // SAFETY: Reads the extension name of a loaded context.
     let name = unsafe { context.webExtension().displayName() }
-        .map_or_else(|| "拡張機能".to_owned(), |n| n.to_string());
+        .map_or_else(|| tr!("extensions-unnamed"), |n| n.to_string());
     let alert = NSAlert::new(controller.mtm());
-    alert.setMessageText(&NSString::from_str(&format!("「{name}」に許可しますか")));
+    alert.setMessageText(&NSString::from_str(&tr!(
+        "extensions-permission-title",
+        name = name
+    )));
     alert.setInformativeText(&NSString::from_str(&names.join("\n")));
-    alert.addButtonWithTitle(&NSString::from_str("許可"));
+    alert.addButtonWithTitle(&NSString::from_str(&tr!("extensions-permission-allow")));
     alert
-        .addButtonWithTitle(&NSString::from_str("許可しない"))
+        .addButtonWithTitle(&NSString::from_str(&tr!("extensions-permission-deny")))
         .setKeyEquivalent(&NSString::from_str("\u{1b}"));
     controller.present_alert_sheet(&alert, move |response| {
         done(response == NSAlertFirstButtonReturn);

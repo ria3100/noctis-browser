@@ -442,7 +442,8 @@ fn action_on_tab(call: Call, _controller: &WindowController, tab: AgentTab) {
             let reason = result
                 .and_then(decode::<Risk>)
                 .ok()
-                .and_then(|risk| risk.reason);
+                .and_then(|risk| risk.reason)
+                .map(|reason| reason.text());
             approve_action(call, key, site.as_deref(), reason);
         });
     } else {
@@ -489,7 +490,7 @@ fn script_risk(code: &str) -> Option<String> {
     SENSITIVE
         .iter()
         .any(|word| code.contains(word))
-        .then(|| "Cookie や保存データを読んだり、外部と通信したりできるスクリプトの実行".to_owned())
+        .then(|| tr!("agent-risk-script"))
 }
 
 /// Tab attached to the chat: the id given to the agent, plus title and URL.

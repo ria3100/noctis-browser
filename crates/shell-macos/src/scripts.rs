@@ -148,7 +148,39 @@ pub(crate) struct ActionDone {
 #[derive(Deserialize, Serialize, TS)]
 #[ts(export)]
 pub(crate) struct Risk {
-    pub(crate) reason: Option<String>,
+    pub(crate) reason: Option<RiskReason>,
+}
+
+/// Why an action may be irreversible.
+#[derive(Debug, PartialEq, Eq, Deserialize, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export)]
+pub(crate) enum RiskReason {
+    PasswordInput,
+    CardInput,
+    PasswordForm,
+    CardForm,
+    /// Submitting a form whose submit button reads like a purchase, deletion, etc.
+    RiskyForm {
+        label: String,
+    },
+    /// Pressing a button that reads like a purchase, deletion, etc.
+    RiskyButton {
+        label: String,
+    },
+}
+
+impl RiskReason {
+    pub(crate) fn text(&self) -> String {
+        match self {
+            Self::PasswordInput => tr!("agent-risk-password-input"),
+            Self::CardInput => tr!("agent-risk-card-input"),
+            Self::PasswordForm => tr!("agent-risk-password-form"),
+            Self::CardForm => tr!("agent-risk-card-form"),
+            Self::RiskyForm { label } => tr!("agent-risk-form", label = label.as_str()),
+            Self::RiskyButton { label } => tr!("agent-risk-button", label = label.as_str()),
+        }
+    }
 }
 
 #[derive(Deserialize, Serialize, TS)]

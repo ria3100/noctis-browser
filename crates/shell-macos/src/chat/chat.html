@@ -4,7 +4,7 @@
    - file, You can obtain one at https://mozilla.org/MPL/2.0/. -->
 <!-- Chat transcript view. Makes no network requests (CSP blocks external loads).
      Agent replies are rendered as Markdown after neutralizing HTML, with minimal formatting. -->
-<html lang="ja">
+<html lang="/*LANG*/">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
@@ -97,25 +97,17 @@
 </head>
 <body>
 <div id="log"></div>
-<div id="typing" aria-label="返答を待っています"><span>●</span><span>●</span><span>●</span></div>
+<div id="typing"><span>●</span><span>●</span><span>●</span></div>
 <div id="empty"><div id="emptyText"></div><div id="prompts"></div></div>
 <script>
 "use strict";
-const TOOL_LABELS = {
-  list_tabs: "タブの一覧を見る", page_snapshot: "ページの構造を読む", page_text: "ページの文字を読む",
-  page_selection: "選択した文字を読む", page_screenshot: "画面を撮る", search_history: "履歴を検索",
-  list_bookmarks: "ブックマークを見る", click: "クリック", type: "入力", press_key: "キーを押す",
-  select_option: "選択", scroll: "スクロール", wait_for: "待つ", navigate: "ページを開く",
-  back: "戻る", forward: "進む", reload: "再読み込み", open_tab: "タブを開く", close_tab: "タブを閉じる",
-  fetch: "サイトに問い合わせる", upload_file: "ファイルを渡す", batch: "まとめて操作",
-  devtools_command: "インスペクタの命令", network_mock: "通信のモック", har_export: "通信を HAR に保存",
-  emulate: "端末をエミュレート",
-  Agent: "Haiku に操作を任せる", Task: "Haiku に操作を任せる",
-};
+// UI strings, filled in by the app.
+const STRINGS = /*STRINGS*/{};
 const log = document.getElementById("log");
 const typing = document.getElementById("typing");
 const emptyText = document.getElementById("emptyText");
 const prompts = document.getElementById("prompts");
+typing.setAttribute("aria-label", STRINGS.typing);
 const GEAR_SVG = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">'
   + '<circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1'
   + 'M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1"/><circle cx="8" cy="8" r="4.6"/></svg>';
@@ -136,8 +128,8 @@ function showEmpty(placeholder, list) {
   const settings = document.createElement("a");
   settings.className = "settings";
   settings.href = "noctis-prompt:settings";
-  settings.title = "よく使う依頼を設定";
-  settings.setAttribute("aria-label", "よく使う依頼を設定");
+  settings.title = STRINGS.promptSettings;
+  settings.setAttribute("aria-label", STRINGS.promptSettings);
   settings.innerHTML = GEAR_SVG;
   prompts.replaceChildren(...links, settings);
 }
@@ -236,7 +228,7 @@ function update(div, item) {
     case "tool": {
       div.className = "tool " + item.status;
       const mark = { running: "…", done: "✓", failed: "×" }[item.status] || "";
-      div.innerHTML = `<span class="mark">${mark}</span><span>${escape(TOOL_LABELS[item.tool] || item.tool)}</span>`;
+      div.innerHTML = `<span class="mark">${mark}</span><span>${escape(item.label || item.tool)}</span>`;
       break;
     }
     case "notice":
@@ -246,18 +238,16 @@ function update(div, item) {
     case "approval": {
       // Answers come back as noctis-approval: links; Markdown can only produce http(s) links.
       div.className = "approval " + item.state;
-      const label = escape(TOOL_LABELS[item.tool] || item.tool);
       const once = !!item.reason;
       const site = item.site ? `<div class="site">${escape(item.site)}</div>` : "";
-      const head = once
-        ? `<div>AI が次の操作をしようとしています。確かめてから許可してください</div><div class="reason">${escape(item.reason)}</div>${site}`
-        : `<div>AI が次のサイトで「${label}」をしようとしています</div>${site}`;
+      const reason = once ? `<div class="reason">${escape(item.reason)}</div>` : "";
+      const head = `<div>${escape(item.prompt || "")}</div>${reason}${site}`;
       const id = encodeURIComponent(item.id);
-      const allowLabel = once ? "今回だけ許可" : "このサイトで許可";
-      const allowedLabel = once ? "許可しました（この 1 回だけ）" : "許可しました（サイトの許可で取り消せます）";
+      const allowLabel = escape(once ? STRINGS.allowOnce : STRINGS.allowSite);
+      const allowedLabel = escape(once ? STRINGS.allowedOnce : STRINGS.allowedSite);
       const tail = item.state === "pending"
-        ? `<div class="buttons"><a class="allow" href="noctis-approval:${id}:allow">${allowLabel}</a><a href="noctis-approval:${id}:deny">許可しない</a></div>`
-        : `<div class="result">${item.state === "allowed" ? allowedLabel : "許可しませんでした"}</div>`;
+        ? `<div class="buttons"><a class="allow" href="noctis-approval:${id}:allow">${allowLabel}</a><a href="noctis-approval:${id}:deny">${escape(STRINGS.deny)}</a></div>`
+        : `<div class="result">${item.state === "allowed" ? allowedLabel : escape(STRINGS.denied)}</div>`;
       div.innerHTML = head + tail;
       break;
     }

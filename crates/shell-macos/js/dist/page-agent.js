@@ -568,25 +568,31 @@
 	};
 	const sensitiveForm = (form) => {
 		if (!form) return null;
-		if (form.querySelector("input[type=\"password\"]")) return "パスワードを含むフォームの送信";
-		if (form.querySelector("[autocomplete^=\"cc-\"], input[name*=\"card\" i], input[name*=\"cvc\" i], input[name*=\"cvv\" i]")) return "カード情報を含むフォームの送信";
+		if (form.querySelector("input[type=\"password\"]")) return { kind: "password_form" };
+		if (form.querySelector("[autocomplete^=\"cc-\"], input[name*=\"card\" i], input[name*=\"cvc\" i], input[name*=\"cvv\" i]")) return { kind: "card_form" };
 		const button = form.querySelector("[type=\"submit\"], button:not([type=\"button\"])");
-		if (button && RISKY_WORDS.test(words(button))) return `「${words(button)}」のフォームの送信（購入・削除などの取り消せない操作かもしれません）`;
+		if (button && RISKY_WORDS.test(words(button))) return {
+			kind: "risky_form",
+			label: words(button)
+		};
 		return null;
 	};
 	const risk = (tool, ref, submit) => {
 		const el = tool === "press_key" ? document.activeElement : element(ref);
 		if (!el || el === document.body) return { reason: null };
 		if (tool === "type") {
-			if (el instanceof HTMLInputElement && el.type === "password") return { reason: "パスワード欄への入力" };
-			if ((el.getAttribute("autocomplete") || "").startsWith("cc-")) return { reason: "カード情報の入力" };
+			if (el instanceof HTMLInputElement && el.type === "password") return { reason: { kind: "password_input" } };
+			if ((el.getAttribute("autocomplete") || "").startsWith("cc-")) return { reason: { kind: "card_input" } };
 		}
 		if (tool === "select_option" || (tool === "type" || tool === "press_key") && !submit) return { reason: null };
 		const form = el.form || el.closest?.("form");
 		if (tool === "click") {
 			const clickable = el.closest?.("button, a, [role=\"button\"], input[type=\"submit\"], input[type=\"button\"]") || el;
 			const text = words(clickable);
-			if (text && RISKY_WORDS.test(text)) return { reason: `「${text}」を押す（購入・削除などの取り消せない操作かもしれません）` };
+			if (text && RISKY_WORDS.test(text)) return { reason: {
+				kind: "risky_button",
+				label: text
+			} };
 			return { reason: clickable.form && (clickable.type === "submit" || clickable.type === "image") ? sensitiveForm(clickable.form) : null };
 		}
 		return { reason: sensitiveForm(form) };

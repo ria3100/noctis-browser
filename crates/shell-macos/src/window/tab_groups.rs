@@ -28,8 +28,6 @@ const DEFAULTS_FOLDERS: &str = "TabFolders.";
 pub(crate) const FOLDER_HEADER_HEIGHT: f64 = 28.0;
 pub(crate) const FOLDER_INDENT: f64 = 14.0;
 
-const DEFAULT_FOLDER_NAME: &str = "新しいフォルダ";
-
 const NAME_FIELD_WIDTH: f64 = 260.0;
 
 #[derive(Clone)]
@@ -243,7 +241,7 @@ impl WindowController {
         alert.setAccessoryView(Some(&field));
         alert.addButtonWithTitle(&NSString::from_str("OK"));
         alert
-            .addButtonWithTitle(&NSString::from_str("キャンセル"))
+            .addButtonWithTitle(&NSString::from_str(&tr!("sidebar-cancel")))
             .setKeyEquivalent(&NSString::from_str("\u{1b}"));
         alert.window().setInitialFirstResponder(Some(&field));
         self.present_alert_sheet(&alert, move |response: NSModalResponse| {
@@ -264,18 +262,23 @@ impl WindowController {
             return;
         };
         let this = self.retain();
-        self.ask_folder_name("新しいフォルダ", DEFAULT_FOLDER_NAME, move |name| {
-            let folder = uuid_string();
-            update(&space, |list| {
-                list.push(Folder {
-                    id: folder.clone(),
-                    name,
-                    collapsed: false,
+        let default_name = tr!("sidebar-folder-default-name");
+        self.ask_folder_name(
+            &tr!("sidebar-folder-new-title"),
+            &default_name,
+            move |name| {
+                let folder = uuid_string();
+                update(&space, |list| {
+                    list.push(Folder {
+                        id: folder.clone(),
+                        name,
+                        collapsed: false,
+                    });
                 });
-            });
-            this.set_tab_folder(id, Some(folder));
-            refresh_all();
-        });
+                this.set_tab_folder(id, Some(folder));
+                refresh_all();
+            },
+        );
     }
 
     fn tab_space(&self, id: TabId) -> Option<String> {
@@ -364,13 +367,13 @@ impl WindowController {
         header.title.setAlphaValue(text_alpha);
         header.chevron.setAlphaValue(text_alpha);
         let (symbol, label) = if folder.collapsed {
-            ("chevron.right", "開く")
+            ("chevron.right", tr!("sidebar-expand"))
         } else {
-            ("chevron.down", "たたむ")
+            ("chevron.down", tr!("sidebar-collapse"))
         };
         header
             .chevron
-            .setImage(symbol_image(symbol, label).as_deref());
+            .setImage(symbol_image(symbol, &label).as_deref());
         header
             .view
             .setToolTip(Some(&NSString::from_str(&folder.name)));
@@ -404,7 +407,7 @@ impl WindowController {
         view.setContentViewMargins(NSSize::new(0.0, 0.0));
         view.setTranslatesAutoresizingMaskIntoConstraints(false);
         let icon = NSImageView::new(mtm);
-        icon.setImage(symbol_image("folder", "フォルダ").as_deref());
+        icon.setImage(symbol_image("folder", &tr!("sidebar-folder")).as_deref());
         icon.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
         let title = NSTextField::labelWithString(&NSString::from_str(""), mtm);
         title.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
@@ -442,10 +445,10 @@ impl WindowController {
         }
         let menu = NSMenu::new(mtm);
         for (title, action) in [
-            ("名前を変更…", sel!(renameTabFolder:)),
-            ("フォルダを削除", sel!(deleteTabFolder:)),
+            (tr!("sidebar-folder-rename"), sel!(renameTabFolder:)),
+            (tr!("sidebar-folder-delete"), sel!(deleteTabFolder:)),
         ] {
-            let item = menu_item(mtm, title, None, "");
+            let item = menu_item(mtm, &title, None, "");
             item.set_target_action(self, action);
             set_represented_object(&item, &folder_key(space, folder));
             menu.addItem(&item);
@@ -469,7 +472,7 @@ impl WindowController {
             .into_iter()
             .find(|f| f.id == folder)
             .map_or_else(String::new, |f| f.name);
-        self.ask_folder_name("フォルダの名前を変更", &current, move |name| {
+        self.ask_folder_name(&tr!("sidebar-folder-rename-title"), &current, move |name| {
             update(&space, |list| {
                 if let Some(f) = list.iter_mut().find(|f| f.id == folder) {
                     f.name = name;
@@ -512,10 +515,10 @@ impl WindowController {
         };
         let pin = menu_item(
             mtm,
-            if pinned {
-                "ピン留めを外す"
+            &if pinned {
+                tr!("sidebar-unpin-tab")
             } else {
-                "ピン留め"
+                tr!("sidebar-pin-tab")
             },
             None,
             "",
@@ -540,15 +543,15 @@ impl WindowController {
         if submenu.numberOfItems() > 0 {
             submenu.addItem(&NSMenuItem::separatorItem(mtm));
         }
-        let new_folder = menu_item(mtm, "新しいフォルダ…", None, "");
+        let new_folder = menu_item(mtm, &tr!("sidebar-folder-new"), None, "");
         new_folder.set_target_action(self, sel!(newTabFolder:));
         new_folder.setTag(id.tag());
         submenu.addItem(&new_folder);
-        let parent = menu_item(mtm, "フォルダに入れる", None, "");
+        let parent = menu_item(mtm, &tr!("sidebar-folder-move-into"), None, "");
         parent.setSubmenu(Some(&submenu));
         menu.addItem(&parent);
         if folder.is_some() {
-            let out = menu_item(mtm, "フォルダから出す", None, "");
+            let out = menu_item(mtm, &tr!("sidebar-folder-move-out"), None, "");
             out.set_target_action(self, sel!(removeTabFromFolder:));
             out.setTag(id.tag());
             menu.addItem(&out);
