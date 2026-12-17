@@ -288,8 +288,18 @@ impl FloatingGlass {
 /// 文字の色を、ライトのテーマでは `light_alpha`、ダークのテーマでは `dark_alpha` の濃さにした色。
 /// 描くときの外観で選ぶので、テーマを切り替えても塗り直さずに追従する
 pub(crate) fn label_fill_color(light_alpha: f64, dark_alpha: f64) -> Retained<NSColor> {
-    let light = NSColor::labelColor().colorWithAlphaComponent(light_alpha);
-    let dark = NSColor::labelColor().colorWithAlphaComponent(dark_alpha);
+    appearance_color(
+        NSColor::labelColor().colorWithAlphaComponent(light_alpha),
+        NSColor::labelColor().colorWithAlphaComponent(dark_alpha),
+    )
+}
+
+/// ライトのテーマでは `light`、ダークのテーマでは `dark` になる色。
+/// 描くときの外観で選ぶので、テーマを切り替えても塗り直さずに追従する
+pub(crate) fn appearance_color(
+    light: Retained<NSColor>,
+    dark: Retained<NSColor>,
+) -> Retained<NSColor> {
     let provider = RcBlock::new(move |appearance: NonNull<NSAppearance>| {
         // SAFETY: AppKit が、色を決めるあいだ有効な外観を渡す
         let appearance = unsafe { appearance.as_ref() };

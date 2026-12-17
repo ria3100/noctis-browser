@@ -153,6 +153,11 @@ impl WindowController {
         address_bar.setFocusRingType(NSFocusRingType::None);
         address_bar.setUsesSingleLineMode(true);
         address_bar.setFont(Some(&NSFont::systemFontOfSize(ADDRESS_BAR_FONT_SIZE)));
+        // ダークのテーマでは白にする（標準の文字の色は Glass の上で灰色に寄って見える）
+        address_bar.setTextColor(Some(&crate::ui::appearance_color(
+            NSColor::labelColor(),
+            NSColor::whiteColor(),
+        )));
         address_bar.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
         address_bar
             .setPlaceholderString(Some(&NSString::from_str("検索または Web サイト名を入力")));
