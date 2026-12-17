@@ -18,100 +18,62 @@ use objc2_foundation::{NSData, NSError, NSString};
 use objc2_web_kit::{WKContentWorld, WKWebView};
 use serde_json::{Value, json};
 
-use super::exec::{Call, evaluate, parse_result, run_page_function};
+use super::exec::{Call, evaluate, number, parse_result, run_page_function};
 use crate::cocoa::WebViewExt;
+use crate::scripts::PageCall;
 
-const DEFAULT_HTML_CHARS: u64 = 30_000;
+const DEFAULT_HTML_CHARS: u32 = 30_000;
 
 const MAX_SCRIPT_RESULT_CHARS: usize = 20_000;
 
-/// Starts capturing console output in the page world; a no-op on the second run in a page.
-/// Keeps the latest 500 entries and leaves the page's console behavior unchanged.
-const CONSOLE_CAPTURE: &str = r#"(() => {
-  if (window.__noctisConsole) return false;
-  const buffer = [];
-  const format = (value) => {
-    try {
-      // Skip stacks without locations (lines that are just "@").
-      if (value instanceof Error) return String(value) + (/\d/.test(value.stack || "") ? "\n" + value.stack : "");
-      if (typeof value === "object" && value !== null) return JSON.stringify(value).slice(0, 2000);
-      return String(value);
-    } catch (e) { return String(value); }
-  };
-  const push = (level, values) => {
-    buffer.push({ level, time: new Date().toISOString(), text: Array.from(values).map(format).join(" ").slice(0, 4000) });
-    if (buffer.length > 500) buffer.shift();
-  };
-  for (const level of ["log", "info", "warn", "error", "debug"]) {
-    const original = console[level];
-    console[level] = function (...values) { push(level, values); return original.apply(this, values); };
-  }
-  addEventListener("error", (event) => {
-    if (event.target && event.target !== window) {
-      const el = event.target;
-      push("error", [`Failed to load <${el.tagName?.toLowerCase()}> ${el.src || el.href || ""}`]);
-    } else {
-      const where = event.filename ? ` (${event.filename}:${event.lineno}:${event.colno})` : "";
-      push("error", [`Uncaught ${event.message}${where}`]);
-    }
-  }, true);
-  addEventListener("unhandledrejection", (event) => push("error", ["Unhandled promise rejection: " + format(event.reason)]));
-  Object.defineProperty(window, "__noctisConsole", { value: buffer, enumerable: false });
-  return true;
-})()"#;
-
 /// Call after the page has finished loading.
 pub(super) fn run(call: Call, web_view: &WKWebView) {
-    let string = |name: &str| {
-        call.arguments[name]
-            .as_str()
-            .map_or(Value::Null, |s| Value::String(s.to_owned()))
-    };
+    let optional = |name: &str| call.arguments[name].as_str().map(str::to_owned);
     match call.tool.as_str() {
         "page_html" => {
-            let offset = call.arguments["offset"].as_u64().unwrap_or(0);
-            let max = call.arguments["max_chars"]
-                .as_u64()
-                .unwrap_or(DEFAULT_HTML_CHARS)
-                .max(1);
+            let offset = number(&call.arguments["offset"], 0);
+            let max = number(&call.arguments["max_chars"], DEFAULT_HTML_CHARS).max(1);
             let element =
                 call.arguments["ref"].is_string() || call.arguments["selector"].is_string();
             if call.arguments["source"] == true && !element {
-                return page_source(call, web_view, offset, max);
+                return page_source(call, web_view, offset.into(), max.into());
             }
-            let expression = format!(
-                "html({}, {}, {offset}, {max})",
-                string("ref"),
-                string("selector")
-            );
-            run_page_function(web_view, &expression, move |result| reply(call, result));
+            let html = PageCall::Html {
+                reference: optional("ref"),
+                selector: optional("selector"),
+                offset,
+                max,
+            };
+            run_page_function(web_view, &html, move |result| reply(call, result));
         }
         "find_elements" => {
-            let Some(selector) = call.arguments["selector"].as_str().map(str::to_owned) else {
+            let Some(selector) = optional("selector") else {
                 return call.finish(Err("selector is required".into()));
             };
-            let limit = call.arguments["limit"].as_u64().unwrap_or(50);
-            let expression = format!("find({}, {limit})", Value::String(selector));
-            run_page_function(web_view, &expression, move |result| reply(call, result));
+            let limit = number(&call.arguments["limit"], 50);
+            let find = PageCall::Find { selector, limit };
+            run_page_function(web_view, &find, move |result| reply(call, result));
         }
         "inspect_element" => {
-            let styles = call.arguments["styles"].clone();
-            let styles = if styles.is_array() {
-                styles
-            } else {
-                Value::Null
+            let styles = call.arguments["styles"].as_array().map_or_default(|list| {
+                list.iter()
+                    .map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_owned))
+                    .collect()
+            });
+            let inspect = PageCall::Inspect {
+                reference: optional("ref"),
+                selector: optional("selector"),
+                styles,
             };
-            let expression = format!(
-                "inspect({}, {}, {styles})",
-                string("ref"),
-                string("selector")
-            );
-            run_page_function(web_view, &expression, move |result| reply(call, result));
+            run_page_function(web_view, &inspect, move |result| reply(call, result));
         }
         "network_requests" => {
-            let limit = call.arguments["limit"].as_u64().unwrap_or(100);
-            let expression = format!("network({}, {}, {limit})", string("filter"), string("type"));
-            run_page_function(web_view, &expression, move |result| reply(call, result));
+            let network = PageCall::Network {
+                filter: optional("filter"),
+                kind: optional("type"),
+                limit: number(&call.arguments["limit"], 100),
+            };
+            run_page_function(web_view, &network, move |result| reply(call, result));
         }
         "console_logs" => console_logs(call, web_view),
         other => {
@@ -185,8 +147,9 @@ fn level_rank(level: &str) -> u8 {
 
 fn console_logs(call: Call, web_view: &WKWebView) {
     let clear = call.arguments["clear"] == true;
+    let capture = crate::scripts::CONSOLE_CAPTURE;
     let script = format!(
-        "(() => {{ const started = {CONSOLE_CAPTURE}; const buffer = window.__noctisConsole; \
+        "(() => {{ const started = {capture}; const buffer = window.__noctisConsole; \
          const entries = buffer.slice(); if ({clear}) buffer.length = 0; \
          return JSON.stringify({{ ok: {{ started_now: started, entries }} }}); }})()"
     );

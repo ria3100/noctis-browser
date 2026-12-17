@@ -17,11 +17,14 @@ use objc2_foundation::{NSData, NSDataBase64EncodingOptions};
 use objc2_web_kit::WKWebView;
 use serde_json::{Value, json};
 
-use super::exec::{Call, run_page_function, run_page_function_async, settle};
+use super::exec::{
+    Call, decode, number, run_page_function, run_page_function_async, settle, text_argument,
+};
 use super::with_session;
+use crate::scripts::{ActionDone, PageCall, UploadFile};
 
 /// Default response length returned by fetch, in characters.
-const DEFAULT_FETCH_CHARS: u64 = 20_000;
+const DEFAULT_FETCH_CHARS: u32 = 20_000;
 
 /// Maximum body characters shown on the confirmation card.
 const REASON_BODY_CHARS: usize = 200;
@@ -65,36 +68,31 @@ pub(super) fn fetch_reason(call: &Call) -> Option<String> {
 }
 
 pub(super) fn run_fetch(call: Call, web_view: &WKWebView) {
-    let text = |name: &str| {
-        call.arguments[name]
-            .as_str()
-            .map_or(Value::Null, |s| Value::String(s.to_owned()))
+    let request = PageCall::Request {
+        url: text_argument(&call.arguments, "url"),
+        method: method(&call),
+        headers: string_map(&call.arguments["headers"]),
+        body: call.arguments["body"].as_str().map(str::to_owned),
+        max: number(&call.arguments["max_chars"], DEFAULT_FETCH_CHARS).max(1),
     };
-    let headers = match &call.arguments["headers"] {
-        Value::Object(map) => Value::Object(
-            map.iter()
-                .map(|(k, v)| {
-                    let v = v.as_str().map_or_else(|| v.to_string(), str::to_owned);
-                    (k.clone(), Value::String(v))
-                })
-                .collect(),
-        ),
-        _ => json!({}),
-    };
-    let max = call.arguments["max_chars"]
-        .as_u64()
-        .unwrap_or(DEFAULT_FETCH_CHARS)
-        .max(1);
-    let expression = format!(
-        "request({}, {}, {headers}, {}, {max})",
-        text("url"),
-        Value::String(method(&call)),
-        text("body"),
-    );
-    run_page_function_async(web_view, &expression, move |result| match result {
+    run_page_function_async(web_view, &request, move |result| match result {
         Ok(value) => call.text(&value),
         Err(message) => call.finish(Err(format!("the request failed: {message}"))),
     });
+}
+
+/// An object of header values as strings (non-string values are written as JSON).
+pub(super) fn string_map(value: &Value) -> std::collections::BTreeMap<String, String> {
+    value.as_object().map_or_default(|map| {
+        map.iter()
+            .map(|(k, v)| {
+                (
+                    k.clone(),
+                    v.as_str().map_or_else(|| v.to_string(), str::to_owned),
+                )
+            })
+            .collect()
+    })
 }
 
 /// Work folder of the session's space.
@@ -200,23 +198,22 @@ pub(super) fn run_upload(call: Call, web_view: Retained<WKWebView>) {
         let data = NSData::with_bytes(&bytes)
             .base64EncodedStringWithOptions(NSDataBase64EncodingOptions(0))
             .to_string();
-        files.push(json!({ "name": file_name(path), "type": mime_type(path), "data": data }));
+        files.push(UploadFile {
+            name: file_name(path),
+            mime: mime_type(path).to_owned(),
+            data,
+        });
     }
-    let reference = Value::String(
-        call.arguments["ref"]
-            .as_str()
-            .unwrap_or_default()
-            .to_owned(),
-    );
-    let expression = format!("upload({reference}, {})", Value::Array(files));
+    let upload = PageCall::Upload {
+        reference: text_argument(&call.arguments, "ref"),
+        files,
+    };
     let target = web_view.clone();
-    run_page_function(&target, &expression, move |result| match result {
-        Ok(value) => settle(
-            call,
-            web_view,
-            value["done"].as_str().unwrap_or("attached").to_owned(),
-        ),
-        Err(message) => call.finish(Err(message)),
+    run_page_function(&target, &upload, move |result| {
+        match result.and_then(decode::<ActionDone>) {
+            Ok(done) => settle(call, web_view, done.done),
+            Err(message) => call.finish(Err(message)),
+        }
     });
 }
 

@@ -36,14 +36,6 @@ const INSTRUCTIONS: &str = "あなたは Web ページを読む人を助ける�
 利用者がページの中で選んだ文章を、日本語で短く（3〜5 文）わかりやすく解説してください。\
 専門用語があれば意味を添えてください。前置きや見出しは付けず、Markdown の記号（** や # など）を使わない普通の文章で答えてください。";
 
-/// Returns the selected text and its rect in viewport CSS pixels.
-const SELECTION_SCRIPT: &str = r"(() => {
-  const s = window.getSelection();
-  if (!s || s.isCollapsed || s.rangeCount === 0) return null;
-  const r = s.getRangeAt(0).getBoundingClientRect();
-  return JSON.stringify({ text: String(s), x: r.left, y: r.top, w: r.width, h: r.height });
-})()";
-
 struct Selection {
     text: String,
     rect: NSRect,
@@ -65,7 +57,7 @@ impl WindowController {
                 this.show_inline_explanation(&view, &selection);
             }
         });
-        web_view.evaluate_script(SELECTION_SCRIPT, Some(&completion));
+        web_view.evaluate_script(crate::scripts::SELECTION, Some(&completion));
     }
 
     fn show_inline_explanation(&self, web_view: &WKWebView, selection: &Selection) {
@@ -205,25 +197,19 @@ fn plain_text(text: &str) -> String {
 }
 
 fn parse_selection(json: &str, web_view: &WKWebView) -> Option<Selection> {
-    let value: serde_json::Value = serde_json::from_str(json).ok()?;
-    let text = value.get("text")?.as_str()?.trim().to_owned();
+    let selected: crate::scripts::Selection = serde_json::from_str(json).ok()?;
+    let text = selected.text.trim().to_owned();
     if text.is_empty() {
         return None;
     }
-    let number = |key: &str| {
-        value
-            .get(key)
-            .and_then(serde_json::Value::as_f64)
-            .unwrap_or(0.0)
-    };
     // Convert CSS pixels to view points using page zoom and magnification.
     // SAFETY: Argument-less getter.
     let scale = web_view.page_zoom() * unsafe { web_view.magnification() };
     let (x, y, w, h) = (
-        number("x") * scale,
-        number("y") * scale,
-        number("w") * scale,
-        number("h") * scale,
+        selected.x * scale,
+        selected.y * scale,
+        selected.w * scale,
+        selected.h * scale,
     );
     let bounds = web_view.bounds();
     let y = if web_view.isFlipped() {

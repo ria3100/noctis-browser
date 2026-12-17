@@ -5,7 +5,7 @@
 //! Tab favicon fetching.
 //!
 //! Fetched when loading finishes, and again when page script swaps the icon `<link>` (e.g. a
-//! dark-mode icon), which `FAVICON_WATCH_SCRIPT` reports from an isolated content world.
+//! dark-mode icon), which `scripts::FAVICON_WATCH` reports from an isolated content world.
 //! Fetches can overlap, so only the result for the most recently requested URL is used.
 
 use crate::cocoa::WebViewExt;
@@ -29,35 +29,6 @@ use crate::window::sidebar::FAVICON_SIZE;
 use crate::window::{TabId, WindowController, all_controllers};
 
 const MESSAGE_NAME: &str = "noctisFavicon";
-
-/// Watches icon `<link>`s. Reports the initial URL (page script may already have swapped it),
-/// then, after a short debounce on changes, reports the URL only when it differs.
-const FAVICON_WATCH_SCRIPT: &str = r#"(() => {
-  const current = () => {
-    const links = [...document.querySelectorAll('link[rel~="icon"], link[rel="apple-touch-icon"]')];
-    const link = links.find(l => /(^|\s)icon(\s|$)/i.test(l.rel)) || links[0];
-    return link ? link.href : new URL('/favicon.ico', location.href).href;
-  };
-  let last = current();
-  window.webkit.messageHandlers.noctisFavicon.postMessage(last);
-  let waiting = false;
-  const check = () => {
-    waiting = false;
-    const href = current();
-    if (href !== last) {
-      last = href;
-      window.webkit.messageHandlers.noctisFavicon.postMessage(href);
-    }
-  };
-  new MutationObserver(() => {
-    if (!waiting) {
-      waiting = true;
-      setTimeout(check, 300);
-    }
-  }).observe(document.head || document.documentElement, {
-    childList: true, subtree: true, attributes: true, attributeFilter: ['href', 'rel'],
-  });
-})();"#;
 
 define_class!(
     /// Receives messages from the watch script; one instance shared by all windows.
@@ -105,7 +76,7 @@ pub(crate) fn install_favicon_watch(mtm: MainThreadMarker, configuration: &WKWeb
         let controller = configuration.userContentController();
         let script = WKUserScript::initWithSource_injectionTime_forMainFrameOnly_inContentWorld(
             WKUserScript::alloc(mtm),
-            &NSString::from_str(FAVICON_WATCH_SCRIPT),
+            &NSString::from_str(crate::scripts::FAVICON_WATCH),
             WKUserScriptInjectionTime::AtDocumentEnd,
             true,
             &world,
@@ -120,13 +91,6 @@ pub(crate) fn install_favicon_watch(mtm: MainThreadMarker, configuration: &WKWeb
         });
     }
 }
-
-/// Returns the page's favicon URL, defaulting to /favicon.ico.
-pub(crate) const FAVICON_SCRIPT: &str = r#"(() => {
-  const links = [...document.querySelectorAll('link[rel~="icon"], link[rel="apple-touch-icon"]')];
-  const link = links.find(l => /(^|\s)icon(\s|$)/i.test(l.rel)) || links[0];
-  return link ? link.href : new URL('/favicon.ico', location.href).href;
-})()"#;
 
 impl WindowController {
     /// Fetches the favicon of a page that finished loading and shows it in the sidebar.
@@ -145,7 +109,7 @@ impl WindowController {
             };
             this.download_favicon(id, href);
         });
-        web_view.evaluate_script(FAVICON_SCRIPT, Some(&handler));
+        web_view.evaluate_script(crate::scripts::FAVICON, Some(&handler));
     }
 
     pub(crate) fn download_favicon(&self, id: TabId, href: &NSString) {

@@ -5,12 +5,20 @@ noctis is a web browser for macOS (WebKit, Rust + objc2). See README.md for the 
 ## Build and verify
 
 ```sh
-nix develop -c bash -c 'cargo fmt --all; cargo clippy -q --workspace --all-targets --message-format=short; cargo test -q --workspace; scripts/bundle.sh'
+nix develop -c bash -c 'cargo fmt --all; cargo test -q --workspace; pnpm -C crates/shell-macos/js install --frozen-lockfile --prefer-offline --silent; pnpm -C crates/shell-macos/js --silent verify; cargo clippy -q --workspace --all-targets --message-format=short; scripts/bundle.sh'
 ```
 
 - Keep clippy warnings at zero (pedantic is enabled; configuration is in `[workspace.lints]` in Cargo.toml and in clippy.toml).
 - After changing the UI, launch the `.app` and check it on screen. When testing, launch with `NOCTIS_TEMPORARY_PROFILE=1` so the user's data is not touched.
 - If libghostty is missing, run `scripts/build-libghostty.sh` first.
+- `cargo test` runs first because it exports the ts-rs types that the TypeScript check reads; `pnpm verify` (format, type check, lint, tests, bundle) runs before the Rust build that embeds its output.
+
+## Scripts injected into web views
+
+- Written in TypeScript in `crates/shell-macos/js/` and bundled by Rolldown into IIFEs in `js/dist/`, which `src/scripts.rs` embeds with `include_str!`. `js/dist/` and `js/src/generated/` are committed, so `cargo build` alone works; regenerate them after changing scripts or contract types.
+- Types passed between Rust and the scripts are defined once in `src/scripts.rs` and exported to `js/src/generated/` by ts-rs. Rust calls the agent and devtools scripts with a serialized `PageCall` / `DevtoolsCall`; do not build JS expressions by hand.
+- Entries in `js/src/entries/` are either side-effect scripts or evaluate to their default export (listed in `js/rolldown.config.ts`).
+- Tools: oxlint (type-aware) and oxfmt, `tsc` (TypeScript 7) with `noEmit`, Vitest with happy-dom. Node and pnpm come from the devShell; packages from pnpm.
 
 ## Assumptions
 

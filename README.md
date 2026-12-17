@@ -16,7 +16,7 @@ See [docs/FEATURES.md](docs/FEATURES.md) for the full list of features.
 
 ## Building
 
-The development environment is provided by a Nix flake (Rust toolchain, macOS 26 SDK).
+The development environment is provided by a Nix flake (Rust toolchain, macOS 26 SDK, Node.js and pnpm).
 
 ```sh
 # 1. Build libghostty for the bottom terminal (only the first time, and after updating Ghostty)
@@ -37,6 +37,7 @@ Features such as notifications only work when launched from the .app, so use `sc
 | Crate | Role |
 |---|---|
 | `crates/shell-macos` | The app itself (AppKit UI, WebKit, terminal, AI chat) |
+| `crates/shell-macos/js` | TypeScript for the scripts injected into web views (bundled into `js/dist`) |
 | `crates/core` | OS-independent logic (address bar input parsing, search engines, error pages, etc.) |
 | `crates/storage` | Storage for history, bookmarks and settings (SQLite) |
 | `crates/agent` | UI-independent parts of the AI agent integration (agent communication, MCP) |

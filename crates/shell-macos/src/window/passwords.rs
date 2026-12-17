@@ -8,7 +8,7 @@
 //! killed unless launched by an Apple-approved browser), so pages with a password field show a
 //! key button in the address bar that opens the Passwords app. The app cannot be opened to a
 //! specific site.
-//! `PASSWORD_WATCH_SCRIPT` runs in the default client world and reports when password fields
+//! `scripts::PASSWORD_WATCH` runs in the default client world and reports when password fields
 //! appear or disappear. Back/forward cache restores do not rerun it, so pages are also checked
 //! when loading finishes.
 
@@ -32,30 +32,6 @@ const PASSWORDS_APP_PATH: &str = "/System/Applications/Passwords.app";
 const PASSWORD_FIELD_SCRIPT: &str = "!!document.querySelector('input[type=password]')";
 
 const MESSAGE_NAME: &str = "noctisPasswordField";
-
-/// Rechecks shortly after each DOM change and reports only when the result changes.
-const PASSWORD_WATCH_SCRIPT: &str = r"(() => {
-  let last = null;
-  let waiting = false;
-  const check = () => {
-    waiting = false;
-    const found = !!document.querySelector('input[type=password]');
-    if (found !== last) {
-      last = found;
-      window.webkit.messageHandlers.noctisPasswordField.postMessage(found);
-    }
-  };
-  const later = () => {
-    if (!waiting) {
-      waiting = true;
-      setTimeout(check, 300);
-    }
-  };
-  new MutationObserver(later).observe(document.documentElement, {
-    childList: true, subtree: true, attributes: true, attributeFilter: ['type'],
-  });
-  check();
-})();";
 
 define_class!(
     /// Receives password-field messages; one instance shared by all windows.
@@ -108,7 +84,7 @@ pub(crate) fn install_password_watch(
         let controller = configuration.userContentController();
         let script = WKUserScript::initWithSource_injectionTime_forMainFrameOnly_inContentWorld(
             WKUserScript::alloc(mtm),
-            &NSString::from_str(PASSWORD_WATCH_SCRIPT),
+            &NSString::from_str(crate::scripts::PASSWORD_WATCH),
             WKUserScriptInjectionTime::AtDocumentEnd,
             true,
             &world,

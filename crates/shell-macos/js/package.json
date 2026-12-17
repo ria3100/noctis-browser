@@ -1,0 +1,21 @@
+{
+  "name": "noctis-scripts",
+  "private": true,
+  "license": "MPL-2.0",
+  "type": "module",
+  "scripts": {
+    "build": "rolldown -c",
+    "fmt": "oxfmt",
+    "check": "tsc --noEmit && oxlint --type-aware --deny-warnings && oxfmt --check && vitest run",
+    "verify": "oxfmt && tsc --noEmit && oxlint --type-aware --deny-warnings && vitest run && rolldown -c"
+  },
+  "devDependencies": {
+    "happy-dom": "^21.0.4",
+    "oxfmt": "^0.83.0",
+    "oxlint": "^1.98.0",
+    "oxlint-tsgolint": "^7.0.2009",
+    "rolldown": "^1.5.0",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

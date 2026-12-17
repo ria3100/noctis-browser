@@ -22,7 +22,12 @@
     in
     {
       devShells.${system}.default = pkgs.mkShell {
-        packages = [ rustToolchain ];
+        packages = [
+          rustToolchain
+          # TypeScript tooling for the embedded scripts (crates/shell-macos/js); packages come from pnpm.
+          pkgs.nodejs_24
+          pkgs.pnpm
+        ];
 
         # The SDK and minimum version go in buildInputs; in packages they clash with the stdenv default SDK.
         buildInputs = [

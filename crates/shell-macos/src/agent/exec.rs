@@ -26,9 +26,8 @@ use serde_json::{Value, json};
 
 use super::{SessionId, with_session};
 use crate::cocoa::WebViewExt;
+use crate::scripts::{self, ActionDone, PageCall, Risk, Snapshot, WaitText};
 use crate::window::{AgentTab, WindowController, all_controllers, front_controller};
-
-const PAGE_SCRIPT: &str = include_str!("page.js");
 
 const CONTENT_WORLD: &str = "noctis-agent";
 
@@ -39,7 +38,7 @@ pub(super) const LOAD_TIMEOUT: f64 = 15.0;
 const POLL_INTERVAL: f64 = 0.25;
 
 /// Default page_text length, in characters.
-const DEFAULT_TEXT_CHARS: u64 = 20_000;
+const DEFAULT_TEXT_CHARS: u32 = 20_000;
 
 /// Pixels.
 const SCREENSHOT_WIDTH: f64 = 1280.0;
@@ -315,27 +314,19 @@ fn page_tool(call: Call, controller: &WindowController, tab: AgentTab) {
             screenshot(call, &web_view);
         }),
         "page_snapshot" => when_loaded(web_view, LOAD_TIMEOUT, move |web_view| {
-            run_page_function(&web_view, "snapshot()", move |result| match result {
-                Ok(value) => {
-                    let text = format!(
-                        "Title: {}\nURL: {}\n\n{}",
-                        value["title"].as_str().unwrap_or_default(),
-                        value["url"].as_str().unwrap_or_default(),
-                        value["outline"].as_str().unwrap_or_default()
-                    );
-                    call.finish(Ok(vec![Content::Text(text)]));
+            run_page_function(&web_view, &PageCall::Snapshot, move |result| {
+                match result.and_then(decode::<Snapshot>) {
+                    Ok(page) => call.finish(Ok(vec![Content::Text(outline_text(&page))])),
+                    Err(message) => call.finish(Err(message)),
                 }
-                Err(message) => call.finish(Err(message)),
             });
         }),
         "page_text" => {
-            let max = call.arguments["max_chars"]
-                .as_u64()
-                .unwrap_or(DEFAULT_TEXT_CHARS);
+            let max = number(&call.arguments["max_chars"], DEFAULT_TEXT_CHARS);
             when_loaded(web_view, LOAD_TIMEOUT, move |web_view| {
                 run_page_function(
                     &web_view,
-                    &format!("text({max})"),
+                    &PageCall::Text { max },
                     move |result| match result {
                         Ok(value) => call.text(&value),
                         Err(message) => call.finish(Err(message)),
@@ -344,10 +335,14 @@ fn page_tool(call: Call, controller: &WindowController, tab: AgentTab) {
             });
         }
         "page_selection" => {
-            run_page_function(&web_view, "selection()", move |result| match result {
-                Ok(value) => call.text(&value),
-                Err(message) => call.finish(Err(message)),
-            });
+            run_page_function(
+                &web_view,
+                &PageCall::Selection,
+                move |result| match result {
+                    Ok(value) => call.text(&value),
+                    Err(message) => call.finish(Err(message)),
+                },
+            );
         }
         "page_html" | "find_elements" | "inspect_element" | "console_logs" | "network_requests" => {
             when_loaded(web_view, LOAD_TIMEOUT, move |web_view| {
@@ -411,16 +406,11 @@ fn action_on_tab(call: Call, _controller: &WindowController, tab: AgentTab) {
                 "press_key" => call.arguments["key"] == "Enter",
                 _ => false,
             };
-            Some(format!(
-                "risk({}, {}, {submit})",
-                Value::String(call.tool.clone()),
-                Value::String(
-                    call.arguments["ref"]
-                        .as_str()
-                        .unwrap_or_default()
-                        .to_owned()
-                ),
-            ))
+            Some(PageCall::Risk {
+                tool: call.tool.clone(),
+                reference: text_argument(&call.arguments, "ref"),
+                submit,
+            })
         }
         _ => None,
     };
@@ -446,12 +436,13 @@ fn action_on_tab(call: Call, _controller: &WindowController, tab: AgentTab) {
         }
         _ => {}
     }
-    if let Some(expression) = check {
-        run_page_function(&tab.web_view, &expression, move |result| {
+    if let Some(check) = check {
+        run_page_function(&tab.web_view, &check, move |result| {
             // If the check fails (e.g. the element is gone), proceed; the action itself will report the error.
             let reason = result
+                .and_then(decode::<Risk>)
                 .ok()
-                .and_then(|value| value["reason"].as_str().map(str::to_owned));
+                .and_then(|risk| risk.reason);
             approve_action(call, key, site.as_deref(), reason);
         });
     } else {
@@ -549,41 +540,34 @@ fn run_action(call: Call, key: u64) {
         return super::devtools::run_action(call, &controller, &tab);
     }
     let web_view = tab.web_view.clone();
-    let string =
-        |name: &str| Value::String(call.arguments[name].as_str().unwrap_or_default().to_owned());
-    let script = match call.tool.as_str() {
-        "click" => Some(format!("actions.click({})", string("ref"))),
-        "type" => Some(format!(
-            "actions.type({}, {}, {})",
-            string("ref"),
-            string("text"),
-            call.arguments["submit"] == true
-        )),
-        "press_key" => Some(format!("actions.pressKey({})", string("key"))),
-        "select_option" => Some(format!(
-            "actions.select({}, {})",
-            string("ref"),
-            string("value")
-        )),
-        "scroll" => Some(format!(
-            "actions.scroll({}, {})",
-            string("direction"),
-            call.arguments["ref"]
-                .as_str()
-                .map_or("null".to_owned(), |r| Value::String(r.to_owned())
-                    .to_string())
-        )),
+    let text = |name: &str| text_argument(&call.arguments, name);
+    let action = match call.tool.as_str() {
+        "click" => Some(PageCall::Click {
+            reference: text("ref"),
+        }),
+        "type" => Some(PageCall::Type {
+            reference: text("ref"),
+            text: text("text"),
+            submit: call.arguments["submit"] == true,
+        }),
+        "press_key" => Some(PageCall::PressKey { key: text("key") }),
+        "select_option" => Some(PageCall::Select {
+            reference: text("ref"),
+            value: text("value"),
+        }),
+        "scroll" => Some(PageCall::Scroll {
+            direction: text("direction"),
+            reference: call.arguments["ref"].as_str().map(str::to_owned),
+        }),
         _ => None,
     };
-    if let Some(script) = script {
+    if let Some(action) = action {
         let target = web_view.clone();
-        run_page_function(&target, &script, move |result| match result {
-            Ok(value) => settle(
-                call,
-                web_view,
-                value["done"].as_str().unwrap_or("done").to_owned(),
-            ),
-            Err(message) => call.finish(Err(message)),
+        run_page_function(&target, &action, move |result| {
+            match result.and_then(decode::<ActionDone>) {
+                Ok(done) => settle(call, web_view, done.done),
+                Err(message) => call.finish(Err(message)),
+            }
         });
         return;
     }
@@ -626,18 +610,13 @@ fn run_action(call: Call, key: u64) {
 pub(super) fn settle(call: Call, web_view: Retained<WKWebView>, done: String) {
     // Navigation may destroy the page and fail this script; still wait for the load.
     let target = web_view.clone();
-    run_page_function_async(&target, "settle()", move |_| {
+    run_page_function_async(&target, &PageCall::Settle, move |_| {
         when_loaded(web_view, LOAD_TIMEOUT, move |web_view| {
             // Attach the new page outline so the agent can continue without calling page_snapshot again.
             let target = web_view.clone();
-            run_page_function(&target, "snapshot()", move |result| {
-                let outline = if let Ok(value) = result {
-                    format!(
-                        "Title: {}\nURL: {}\n\n{}",
-                        value["title"].as_str().unwrap_or_default(),
-                        value["url"].as_str().unwrap_or_default(),
-                        value["outline"].as_str().unwrap_or_default()
-                    )
+            run_page_function(&target, &PageCall::Snapshot, move |result| {
+                let outline = if let Ok(page) = result.and_then(decode::<Snapshot>) {
+                    outline_text(&page)
                 } else {
                     let title = web_view.page_title().map_or_default(|t| t.to_string());
                     let url = web_view
@@ -736,14 +715,18 @@ fn wait_for(call: Call, web_view: Retained<WKWebView>) {
 }
 
 fn poll_text(call: Call, web_view: Retained<WKWebView>, text: String, remaining: f64) {
-    let script = format!("waitText({})", Value::String(text.clone()));
-    run_page_function(&web_view.clone(), &script, move |result| match result {
-        Ok(value) if value["found"] == json!(true) => call.text(&json!({ "found": true })),
-        Ok(_) if remaining <= 0.0 => call.finish(Err(format!("timed out waiting for \"{text}\""))),
-        Ok(_) => after(POLL_INTERVAL, move || {
-            poll_text(call, web_view, text, remaining - POLL_INTERVAL);
-        }),
-        Err(message) => call.finish(Err(message)),
+    let check = PageCall::WaitText { text: text.clone() };
+    run_page_function(&web_view.clone(), &check, move |result| {
+        match result.and_then(decode::<WaitText>) {
+            Ok(state) if state.found => call.text(&json!({ "found": true })),
+            Ok(_) if remaining <= 0.0 => {
+                call.finish(Err(format!("timed out waiting for \"{text}\"")));
+            }
+            Ok(_) => after(POLL_INTERVAL, move || {
+                poll_text(call, web_view, text, remaining - POLL_INTERVAL);
+            }),
+            Err(message) => call.finish(Err(message)),
+        }
     });
 }
 
@@ -776,14 +759,40 @@ fn after(seconds: f64, f: impl FnOnce() + 'static) {
     }
 }
 
-/// Calls a page.js function and passes its JSON return value.
+/// Decodes a page helper result into its contract type.
+pub(super) fn decode<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, String> {
+    serde_json::from_value(value).map_err(|e| format!("unexpected result from the page: {e}"))
+}
+
+/// A string argument, or "" when absent.
+pub(super) fn text_argument(arguments: &Value, name: &str) -> String {
+    arguments[name].as_str().unwrap_or_default().to_owned()
+}
+
+/// A count argument, or `default` when absent; capped at u32::MAX.
+pub(super) fn number(value: &Value, default: u32) -> u32 {
+    value
+        .as_u64()
+        .map_or(default, |n| u32::try_from(n).unwrap_or(u32::MAX))
+}
+
+fn outline_text(page: &Snapshot) -> String {
+    format!(
+        "Title: {}\nURL: {}\n\n{}",
+        page.title, page.url, page.outline
+    )
+}
+
+/// Calls an agent page helper and passes its JSON return value.
 pub(super) fn run_page_function(
     web_view: &WKWebView,
-    expression: &str,
+    call: &PageCall,
     done: impl FnOnce(Result<Value, String>) + 'static,
 ) {
+    let page = scripts::PAGE_AGENT;
+    let expression = scripts::page_call(call);
     let script = format!(
-        "{PAGE_SCRIPT}\n;(() => {{ try {{ return JSON.stringify({{ ok: globalThis.__noctisAgent.{expression} }}); }} \
+        "{page}\n;(() => {{ try {{ return JSON.stringify({{ ok: {expression} }}); }} \
          catch (e) {{ return JSON.stringify({{ error: String((e && e.message) || e) }}); }} }})()"
     );
     let world = agent_world(web_view);
@@ -793,11 +802,13 @@ pub(super) fn run_page_function(
 /// Async variant of run_page_function: awaits the returned Promise.
 pub(super) fn run_page_function_async(
     web_view: &WKWebView,
-    expression: &str,
+    call: &PageCall,
     done: impl FnOnce(Result<Value, String>) + 'static,
 ) {
+    let page = scripts::PAGE_AGENT;
+    let expression = scripts::page_call(call);
     let body = format!(
-        "{PAGE_SCRIPT}\n;try {{ return JSON.stringify({{ ok: await globalThis.__noctisAgent.{expression} }}); }} \
+        "{page}\n;try {{ return JSON.stringify({{ ok: await {expression} }}); }} \
          catch (e) {{ return JSON.stringify({{ error: String((e && e.message) || e) }}); }}"
     );
     let world = agent_world(web_view);

@@ -41,92 +41,6 @@ const AGENT_PARALLEL: usize = 3;
 
 const DETECT_SAMPLE_CHARS: usize = 4000;
 
-/// Collects text to translate and remembers the text nodes for apply and restore.
-const COLLECT_SCRIPT: &str = r#"(() => {
-  const state = globalThis.noctisTranslation ??= {
-    nodes: [],
-    originals: new Map(),
-    apply(start, texts) {
-      texts.forEach((text, i) => {
-        const node = this.nodes[start + i];
-        if (!node || !node.isConnected) return;
-        if (!this.originals.has(node)) this.originals.set(node, node.data);
-        // Keep leading and trailing whitespace.
-        const [, lead, trail] = node.data.match(/^(\s*)[\s\S]*?(\s*)$/);
-        node.data = lead + text + trail;
-      });
-    },
-    restore() {
-      for (const [node, text] of this.originals) node.data = text;
-      this.originals.clear();
-      this.nodes = [];
-    },
-  };
-  // Elements not translated (code, inputs, translate="no", etc.).
-  const skip = 'script, style, noscript, template, textarea, code, pre, kbd, samp, var, svg, math, '
-    + '[translate="no"], .notranslate, [contenteditable]:not([contenteditable="false"])';
-  const walker = document.createTreeWalker(document.body ?? document.documentElement, NodeFilter.SHOW_TEXT, {
-    acceptNode: (node) => !/\p{L}/u.test(node.data) || state.originals.has(node) || node.parentElement?.closest(skip)
-      ? NodeFilter.FILTER_REJECT
-      : NodeFilter.FILTER_ACCEPT,
-  });
-  state.nodes = [];
-  const texts = [];
-  // Paragraph index per text node: the nearest ancestor outside inline elements such as bold or links.
-  const paragraphs = [];
-  const blockIds = new Map();
-  const blockOf = (node) => {
-    let element = node.parentElement;
-    while (element && element.parentElement && getComputedStyle(element).display.startsWith('inline')) {
-      element = element.parentElement;
-    }
-    if (!blockIds.has(element)) blockIds.set(element, blockIds.size);
-    return blockIds.get(element);
-  };
-  while (walker.nextNode()) {
-    state.nodes.push(walker.currentNode);
-    texts.push(walker.currentNode.data.trim().replace(/\s+/g, ' '));
-    paragraphs.push(blockOf(walker.currentNode));
-  }
-  return JSON.stringify({ texts, paragraphs });
-})()"#;
-
-/// Bilingual mode: collects paragraphs; apply adds translations below them and restore removes them.
-const BILINGUAL_COLLECT_SCRIPT: &str = r#"(() => {
-  const state = globalThis.noctisBilingual ??= {
-    blocks: [],
-    apply(start, texts) {
-      texts.forEach((text, i) => {
-        const block = this.blocks[start + i];
-        if (!block || !block.isConnected) return;
-        const line = document.createElement('noctis-translation');
-        line.setAttribute('translate', 'no');
-        line.style.cssText = 'display:block;margin-top:0.3em;opacity:0.72;font-size:0.95em;';
-        line.textContent = text;
-        block.appendChild(line);
-      });
-    },
-    restore() {
-      document.querySelectorAll('noctis-translation').forEach((line) => line.remove());
-      this.blocks = [];
-    },
-  };
-  state.restore();
-  // Paragraph elements that contain no other paragraph.
-  const selector = 'p, li, h1, h2, h3, h4, h5, h6, blockquote, dt, dd, td, th, figcaption, summary, caption';
-  const skip = 'script, style, noscript, template, textarea, code, pre, svg, math, '
-    + '[translate="no"], .notranslate, [contenteditable]:not([contenteditable="false"])';
-  const texts = [];
-  for (const block of (document.body ?? document.documentElement).querySelectorAll(selector)) {
-    if (block.closest(skip) || block.querySelector(selector)) continue;
-    const text = block.innerText.trim().replace(/\s+/g, ' ');
-    if (!/\p{L}/u.test(text)) continue;
-    state.blocks.push(block);
-    texts.push(text);
-  }
-  return JSON.stringify({ texts, paragraphs: texts.map((_, i) => i) });
-})()"#;
-
 const RESTORE_SCRIPT: &str =
     "globalThis.noctisTranslation?.restore(); globalThis.noctisBilingual?.restore()";
 
@@ -139,8 +53,8 @@ pub(crate) enum Mode {
 impl Mode {
     fn collect_script(self) -> &'static str {
         match self {
-            Self::Replace => COLLECT_SCRIPT,
-            Self::Bilingual => BILINGUAL_COLLECT_SCRIPT,
+            Self::Replace => crate::scripts::TRANSLATION_COLLECT,
+            Self::Bilingual => crate::scripts::TRANSLATION_BILINGUAL,
         }
     }
 
@@ -467,36 +381,15 @@ fn apply_translated(web_view: &WKWebView, mode: Mode, start: usize, translated: 
 }
 
 fn parse_collected(json: &str) -> (Vec<String>, Vec<usize>) {
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(json) else {
+    let Ok(collected) = serde_json::from_str::<crate::scripts::Collected>(json) else {
         return (Vec::new(), Vec::new());
     };
-    let texts: Vec<String> = value
-        .get("texts")
-        .and_then(serde_json::Value::as_array)
-        .map_or_default(|a| {
-            a.iter()
-                .map(|t| t.as_str().unwrap_or_default().to_owned())
-                .collect()
-        });
-    let paragraphs: Vec<usize> = value
-        .get("paragraphs")
-        .and_then(serde_json::Value::as_array)
-        .map_or_default(|a| {
-            a.iter()
-                .map(|p| {
-                    p.as_u64()
-                        .and_then(|p| usize::try_from(p).ok())
-                        .unwrap_or_default()
-                })
-                .collect()
-        });
-    if paragraphs.len() == texts.len() {
-        (texts, paragraphs)
-    } else {
-        // On a count mismatch, treat each text as its own paragraph.
-        let paragraphs = (0..texts.len()).collect();
-        (texts, paragraphs)
-    }
+    let paragraphs = collected
+        .paragraphs
+        .into_iter()
+        .map(|p| usize::try_from(p).unwrap_or_default())
+        .collect();
+    (collected.texts, paragraphs)
 }
 
 /// Per-request ranges for the agent. Splits at paragraph boundaries when count or length limits

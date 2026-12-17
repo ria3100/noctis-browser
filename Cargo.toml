@@ -18,7 +18,9 @@ objc2-web-kit = "0.3"
 objc2-user-notifications = "0.3"
 block2 = "0.6"
 rusqlite = { version = "0.38", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+ts-rs = { version = "12", features = ["serde-json-impl", "no-serde-warnings"] }
 dom_smoothie = "0.20"
 
 noctis-core = { path = "crates/core" }

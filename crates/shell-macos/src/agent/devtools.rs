@@ -5,8 +5,8 @@
 //! Developer tools: devtools_command, network_mock, har_export, emulate.
 //!
 //! Connects the tab's Web Inspector without a window (private API, see
-//! `webkit::connect_inspector_frontend`) and sends inspector protocol messages by calling
-//! `devtools.js` functions inside the inspector frontend. Viewport size uses responsive design
+//! `webkit::connect_inspector_frontend`) and sends inspector protocol messages by
+//! calling `scripts::DEVTOOLS` inside the inspector frontend. Viewport size uses responsive design
 //! mode; the user agent uses WKWebView's customUserAgent. Changes made by an agent are reverted
 //! when its session closes (or an external agent disconnects).
 
@@ -25,10 +25,9 @@ use serde_json::{Value, json};
 use super::exec::{Call, parse_result};
 use super::{SessionId, with_session};
 use crate::cocoa::WebViewExt;
+use crate::scripts::{self, Appearance, DevtoolsCall, MockSpec};
 use crate::window::responsive::{ViewportRequest, device_names};
 use crate::window::{AgentTab, WindowController, all_controllers};
-
-const DEVTOOLS_SCRIPT: &str = include_str!("devtools.js");
 
 /// Inspector connection polling interval (seconds) and attempt count.
 const CONNECT_INTERVAL: f64 = 0.1;
@@ -83,7 +82,7 @@ pub(super) fn release(session: SessionId) {
         if changed.inspector {
             let web_view = tab.web_view.clone();
             if let Some(frontend) = crate::webkit::connect_inspector_frontend(&web_view) {
-                call_frontend(&frontend, "reset", &json!({}), move |_| {
+                call_frontend(&frontend, &DevtoolsCall::Reset, move |_| {
                     crate::webkit::close_hidden_inspector(&web_view);
                 });
             }
@@ -104,15 +103,15 @@ fn find_tab(key: u64) -> Option<(Retained<WindowController>, AgentTab)> {
 /// Calls a function inside the inspector frontend, injecting the script first if needed.
 fn call_frontend(
     frontend: &WKWebView,
-    function: &str,
-    arguments: &Value,
+    call: &DevtoolsCall,
     done: impl FnOnce(Result<Value, String>) + 'static,
 ) {
+    let script = scripts::DEVTOOLS;
+    let expression = scripts::devtools_call(call);
     let body = format!(
-        "if (!window.__noctisDevtools) {{\n{DEVTOOLS_SCRIPT}\n}}\n\
-         try {{ return JSON.stringify({{ ok: await window.__noctisDevtools[{name}]({arguments}) }}); }} \
-         catch (e) {{ return JSON.stringify({{ error: String((e && e.message) || e) }}); }}",
-        name = Value::String(function.to_owned()),
+        "if (!window.__noctisDevtools) {{\n{script}\n}}\n\
+         try {{ return JSON.stringify({{ ok: await {expression} }}); }} \
+         catch (e) {{ return JSON.stringify({{ error: String((e && e.message) || e) }}); }}"
     );
     let mtm = MainThreadMarker::from(frontend);
     // SAFETY: On the main thread; only obtains the page world.
@@ -160,7 +159,7 @@ fn wait_ready(
     let target = frontend.clone();
     let state = std::rc::Rc::new(Cell::new(Some((frontend, done))));
     let answered = state.clone();
-    call_frontend(&target, "ready", &json!({}), move |result| {
+    call_frontend(&target, &DevtoolsCall::Ready, move |result| {
         let Some((frontend, done)) = answered.take() else {
             return;
         };
@@ -224,22 +223,43 @@ pub(super) fn run_action(call: Call, controller: &WindowController, tab: &AgentT
     let tool = call.tool.clone();
     match tool.as_str() {
         "devtools_command" => {
-            let arguments = json!({
-                "method": call.arguments["method"],
-                "params": call.arguments.get("params").cloned().unwrap_or_else(|| json!({})),
-            });
-            with_frontend_call(call, key, &tab.web_view, "command", arguments);
+            let command = DevtoolsCall::Command {
+                method: call.arguments["method"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned(),
+                params: call
+                    .arguments
+                    .get("params")
+                    .cloned()
+                    .unwrap_or_else(|| json!({})),
+            };
+            with_frontend_call(call, key, &tab.web_view, command);
         }
         "network_mock" => {
             let action = call.arguments["action"]
                 .as_str()
                 .unwrap_or("list")
                 .to_owned();
-            let (function, arguments) = match action.as_str() {
-                "add" => ("addMock", call.arguments.clone()),
-                "remove" => ("removeMock", json!({ "id": call.arguments["id"] })),
-                "clear" => ("clearMocks", json!({})),
-                "list" => ("listMocks", json!({})),
+            let arguments = &call.arguments;
+            let optional = |name: &str| arguments[name].as_str().map(str::to_owned);
+            let request = match action.as_str() {
+                "add" => DevtoolsCall::AddMock(MockSpec {
+                    url: optional("url").unwrap_or_default(),
+                    method: optional("method"),
+                    status: arguments["status"]
+                        .as_u64()
+                        .and_then(|s| u16::try_from(s).ok()),
+                    content_type: optional("content_type"),
+                    headers: super::requests::string_map(&arguments["headers"]),
+                    body: optional("body"),
+                    block: arguments["block"] == true,
+                }),
+                "remove" => DevtoolsCall::RemoveMock {
+                    id: optional("id").unwrap_or_default(),
+                },
+                "clear" => DevtoolsCall::ClearMocks,
+                "list" => DevtoolsCall::ListMocks,
                 other => {
                     return call.finish(Err(format!(
                         "unknown action {other}; use add, remove, list or clear"
@@ -249,36 +269,24 @@ pub(super) fn run_action(call: Call, controller: &WindowController, tab: &AgentT
             if action == "add" && !call.arguments["url"].is_string() {
                 return call.finish(Err("add needs url (a regular expression)".into()));
             }
-            with_frontend_call(call, key, &tab.web_view, function, arguments);
+            with_frontend_call(call, key, &tab.web_view, request);
         }
         "emulate" => emulate(call, controller, tab),
         other => call.finish(Err(format!("unknown action {other}"))),
     }
 }
 
-fn with_frontend_call(
-    call: Call,
-    key: u64,
-    web_view: &WKWebView,
-    function: &str,
-    arguments: Value,
-) {
-    let function = function.to_owned();
+fn with_frontend_call(call: Call, key: u64, web_view: &WKWebView, request: DevtoolsCall) {
     with_inspector(
         call.session,
         key,
         web_view,
         move |frontend| match frontend {
             Ok(frontend) => {
-                call_frontend(
-                    &frontend,
-                    &function,
-                    &arguments,
-                    move |result| match result {
-                        Ok(value) => call.text(&value),
-                        Err(message) => call.finish(Err(message)),
-                    },
-                );
+                call_frontend(&frontend, &request, move |result| match result {
+                    Ok(value) => call.text(&value),
+                    Err(message) => call.finish(Err(message)),
+                });
             }
             Err(message) => call.finish(Err(message)),
         },
@@ -293,8 +301,11 @@ fn emulate(call: Call, controller: &WindowController, tab: &AgentTab) {
         let _ = controller.emulate_viewport(tab.id, None);
         // SAFETY: Passing nil restores the default user agent.
         unsafe { tab.web_view.setCustomUserAgent(None) };
-        let reset = json!({ "color_scheme": null, "media": null });
-        return with_frontend_call(call, key, &tab.web_view, "appearance", reset);
+        let reset = DevtoolsCall::Appearance(Appearance {
+            color_scheme: Some(None),
+            media: Some(None),
+        });
+        return with_frontend_call(call, key, &tab.web_view, reset);
     }
     let mut done = Vec::new();
     let wants_viewport = ["device", "width", "height", "scale", "mobile"]
@@ -325,8 +336,12 @@ fn emulate(call: Call, controller: &WindowController, tab: &AgentTab) {
         mark(session, key, |c| c.user_agent = true);
         done.push("user agent set (the page was reloaded)".to_owned());
     }
-    let appearance =
-        json!({ "color_scheme": arguments["color_scheme"], "media": arguments["media"] });
+    // Absent or null leaves the setting unchanged.
+    let change = |name: &str| arguments[name].as_str().map(|v| Some(v.to_owned()));
+    let appearance = DevtoolsCall::Appearance(Appearance {
+        color_scheme: change("color_scheme"),
+        media: change("media"),
+    });
     let wants_appearance = !arguments["color_scheme"].is_null() || !arguments["media"].is_null();
     if !wants_appearance {
         if done.is_empty() {
@@ -337,29 +352,19 @@ fn emulate(call: Call, controller: &WindowController, tab: &AgentTab) {
         }
         return call.text(&json!({ "done": done }));
     }
-    let mut appearance = appearance;
-    // null means "leave unchanged".
-    if let Some(map) = appearance.as_object_mut() {
-        map.retain(|_, v| !v.is_null());
-    }
     with_inspector(
         session,
         key,
         &tab.web_view,
         move |frontend| match frontend {
             Ok(frontend) => {
-                call_frontend(
-                    &frontend,
-                    "appearance",
-                    &appearance,
-                    move |result| match result {
-                        Ok(_) => {
-                            done.push("appearance set".to_owned());
-                            call.text(&json!({ "done": done }));
-                        }
-                        Err(message) => call.finish(Err(message)),
-                    },
-                );
+                call_frontend(&frontend, &appearance, move |result| match result {
+                    Ok(_) => {
+                        done.push("appearance set".to_owned());
+                        call.text(&json!({ "done": done }));
+                    }
+                    Err(message) => call.finish(Err(message)),
+                });
             }
             Err(message) => call.finish(Err(message)),
         },
@@ -377,7 +382,7 @@ pub(super) fn har_export(call: Call, tab: &AgentTab) {
             .and_then(|tabs| tabs.get(&key))
             .is_some_and(|c| c.inspector)
     });
-    let filter = call.arguments["filter"].clone();
+    let filter = call.arguments["filter"].as_str().map(str::to_owned);
     let host = tab
         .web_view
         .url()
@@ -394,24 +399,19 @@ pub(super) fn har_export(call: Call, tab: &AgentTab) {
                 "message": "Started recording this tab's network traffic now. Reproduce the requests (for example reload the page), then call har_export again.",
             }));
         }
-        call_frontend(
-            &frontend,
-            "har",
-            &json!({ "filter": filter }),
-            move |result| {
-                let value = match result {
-                    Ok(value) => value,
-                    Err(message) => return call.finish(Err(message)),
-                };
-                match save_har(&call, &host, value["har"].as_str().unwrap_or_default()) {
-                    Ok(path) => call.text(&json!({
-                        "saved": path.display().to_string(),
-                        "entries": value["entries"],
-                    })),
-                    Err(message) => call.finish(Err(message)),
-                }
-            },
-        );
+        call_frontend(&frontend, &DevtoolsCall::Har { filter }, move |result| {
+            let value = match result {
+                Ok(value) => value,
+                Err(message) => return call.finish(Err(message)),
+            };
+            match save_har(&call, &host, value["har"].as_str().unwrap_or_default()) {
+                Ok(path) => call.text(&json!({
+                    "saved": path.display().to_string(),
+                    "entries": value["entries"],
+                })),
+                Err(message) => call.finish(Err(message)),
+            }
+        });
     });
 }
 
