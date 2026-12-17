@@ -1,6 +1,6 @@
-# clippy の設定（[workspace.lints] と合わせて使う）
+# Used together with [workspace.lints] in Cargo.toml.
 
-# bool の引数が 2 つ以上ある関数を指摘する（AppKit のデリゲートは bool を 1 つ受け取るものがあるため 1）
+# 1 because some AppKit delegate methods take a single bool.
 max-fn-params-bools = 1
 allow-unwrap-in-tests = true
 allow-print-in-tests = true

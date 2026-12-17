@@ -2,37 +2,33 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// macOS の翻訳（Translation.framework）を Rust から使うための橋渡し。
-// Translation の API は Swift 専用なので、ここで C の関数として出す（Rust 側は src/translate.rs）。
-// 翻訳は端末の中で行い、文章を外へ送らない。
+// C bridge to Translation.framework, whose API is Swift-only (Rust side: src/translate.rs).
+// Translation runs on device; text is never sent off the machine.
 
 import Foundation
 import NaturalLanguage
 import Translation
 
-/// 翻訳の結果
+/// Status codes shared with the Rust side.
 private enum Status: Int32 {
     case ok = 0
-    /// 言語のデータがダウンロードされていない
     case notInstalled = 1
-    /// この言語の組み合わせは翻訳できない
     case unsupported = 2
-    /// 翻訳に失敗した
     case failed = 3
 }
 
-/// 翻訳が終わったときに呼ぶ関数（メインスレッドで呼ぶ）。
-/// 訳文の配列と、失敗したときのメッセージは、呼び出しの間だけ有効
+/// Called on the main thread when translation finishes.
+/// The result array and error message are valid only for the duration of the call.
 public typealias NoctisTranslateDone = @convention(c) (
     UnsafeMutableRawPointer?, Int32, UnsafePointer<UnsafePointer<CChar>?>?, Int, UnsafePointer<CChar>?
 ) -> Void
 
-/// C の文字列の複製を返す（noctis_free_string で解放する）
+/// Free with `noctis_free_string`.
 private func duplicate(_ string: String) -> UnsafeMutablePointer<CChar>? {
     strdup(string)
 }
 
-/// texts（count 個）を source から target へ訳し、終わったら done を呼ぶ
+/// Translates `count` texts from `source` to `target`, then calls `done`.
 @_cdecl("noctis_translate")
 public func noctisTranslate(
     _ texts: UnsafePointer<UnsafePointer<CChar>?>,
@@ -45,7 +41,7 @@ public func noctisTranslate(
     let strings = (0..<count).map { texts[$0].map { String(cString: $0) } ?? "" }
     let source = Locale.Language(identifier: String(cString: source))
     let target = Locale.Language(identifier: String(cString: target))
-    // context は呼び出し側のポインタで、Sendable にできないので数値にして渡す
+    // `context` is not Sendable, so pass it across as an integer.
     let contextBits = UInt(bitPattern: context)
     Task.detached {
         let (status, results, message) = await translate(strings, from: source, to: target)
@@ -92,7 +88,7 @@ private func translate(
     }
 }
 
-/// 文章の言語（"en"、"zh-Hans" など）を返す。分からなければ NULL
+/// Returns the detected language ("en", "zh-Hans", ...), or NULL if unknown.
 @_cdecl("noctis_detect_language")
 public func noctisDetectLanguage(_ text: UnsafePointer<CChar>) -> UnsafeMutablePointer<CChar>? {
     let recognizer = NLLanguageRecognizer()
@@ -103,17 +99,16 @@ public func noctisDetectLanguage(_ text: UnsafePointer<CChar>) -> UnsafeMutableP
     return duplicate(language.rawValue)
 }
 
-/// 訳す先の言語（macOS の優先する言語。"ja" など）を返す
 @_cdecl("noctis_preferred_language")
 public func noctisPreferredLanguage() -> UnsafeMutablePointer<CChar>? {
     let preferred = Locale.preferredLanguages.first ?? "en"
     return duplicate(Locale.Language(identifier: preferred).minimalIdentifier)
 }
 
-/// 2 つの言語が同じか（"ja" と "ja-JP" は同じ。"zh-Hans" と "zh-Hant" は違う）
+/// Whether two codes name the same language ("ja" == "ja-JP", "zh-Hans" != "zh-Hant").
 @_cdecl("noctis_same_language")
 public func noctisSameLanguage(_ a: UnsafePointer<CChar>, _ b: UnsafePointer<CChar>) -> Bool {
-    // 省略された文字体系（ja なら Jpan）も補ってから比べる
+    // Fill in the implied script (e.g. Jpan for ja) before comparing.
     let full = { (code: UnsafePointer<CChar>) in
         Locale.Language(identifier: Locale.Language(identifier: String(cString: code)).maximalIdentifier)
     }
@@ -121,14 +116,13 @@ public func noctisSameLanguage(_ a: UnsafePointer<CChar>, _ b: UnsafePointer<CCh
     return a.languageCode == b.languageCode && a.script == b.script
 }
 
-/// 言語の名前（"英語" など。今の言語で）を返す
 @_cdecl("noctis_language_name")
 public func noctisLanguageName(_ code: UnsafePointer<CChar>) -> UnsafeMutablePointer<CChar>? {
     let code = String(cString: code)
     return duplicate(Locale.current.localizedString(forIdentifier: code) ?? code)
 }
 
-/// このファイルの関数が返した文字列を解放する
+/// Frees a string returned by this file's functions.
 @_cdecl("noctis_free_string")
 public func noctisFreeString(_ string: UnsafeMutablePointer<CChar>?) {
     free(string)

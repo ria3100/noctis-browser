@@ -2,10 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! ダウンロード（WKDownload）の保存先の決定と、一覧のウィンドウ。
+//! Download (WKDownload) destinations and the downloads window.
 //!
-//! ダウンロードはすべて ~/Downloads に保存する（同じ名前があれば「名前 2.拡張子」のように番号を付ける）。
-//! アプリ全体で 1 つの DownloadManager が受け持つ。
+//! Everything is saved to ~/Downloads, numbering duplicates as "name 2.ext". One app-wide
+//! DownloadManager handles all downloads.
 
 use crate::cocoa::{TargetAction, button};
 use std::cell::{Cell, OnceCell, RefCell};
@@ -31,21 +31,20 @@ use objc2_web_kit::{WKDownload, WKDownloadDelegate};
 const WINDOW_WIDTH: f64 = 440.0;
 const WINDOW_HEIGHT: f64 = 320.0;
 const ICON_SIZE: f64 = 32.0;
-/// 進み具合の表示を更新する間隔（秒）
+/// Seconds.
 const REFRESH_INTERVAL: f64 = 0.5;
 
 thread_local! {
     static MANAGER: OnceCell<Retained<DownloadManager>> = const { OnceCell::new() };
 }
 
-/// アプリ全体のダウンロードの管理役。
 pub fn manager(mtm: MainThreadMarker) -> Retained<DownloadManager> {
     MANAGER.with(|cell| cell.get_or_init(|| DownloadManager::new(mtm)).clone())
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum State {
-    /// 保存先を決める前
+    /// Before the destination is decided.
     Starting,
     Running,
     Finished,
@@ -56,28 +55,27 @@ enum State {
 struct Item {
     id: u64,
     download: Retained<WKDownload>,
-    /// 提案されたファイル名（保存先が決まるまでの表示用）
+    /// Suggested file name, shown until the destination is decided.
     name: String,
     destination: Option<PathBuf>,
     state: State,
-    /// 終わった時刻（サイドバーのウィジェットに、しばらく出しておくため）
+    /// Keeps finished downloads in the sidebar widget for a while.
     finished_at: Option<std::time::Instant>,
     row: Row,
 }
 
-/// サイドバーのウィジェットに出す、ダウンロード 1 件の様子
+/// One download as shown in the sidebar widget.
 pub(crate) struct DownloadSummary {
     pub(crate) name: String,
-    /// 進み具合（0〜1。全体の大きさがわからなければ None）。終わっていれば None
+    /// 0–1; `None` when the total size is unknown or the download has finished.
     pub(crate) fraction: Option<f64>,
-    /// 終わっていれば保存先
     pub(crate) finished: Option<PathBuf>,
 }
 
-/// 終わったダウンロードを、サイドバーのウィジェットに出しておく時間（秒）
+/// Seconds a finished download stays in the sidebar widget.
 const RECENT_FINISHED_SECONDS: u64 = 300;
 
-/// 一覧の 1 行（アイコン・ファイル名・進み具合・状態・ボタン）
+/// A list row: icon, file name, progress, status, button.
 struct Row {
     view: Retained<NSStackView>,
     icon: Retained<NSImageView>,
@@ -135,9 +133,9 @@ define_class!(
                 })
                 .flatten();
             self.refresh_all();
-            // Dock のダウンロードスタックを跳ねさせる
+            // Bounce the Dock's Downloads stack.
             if let Some(path) = destination {
-                // SAFETY: 通知名・オブジェクト（パスの文字列）・userInfo（なし）はどれも有効な値
+                // SAFETY: The notification name, object (path string) and userInfo (nil) are all valid.
                 unsafe {
                     NSDistributedNotificationCenter::defaultCenter()
                         .postNotificationName_object_userInfo_deliverImmediately(
@@ -165,7 +163,7 @@ define_class!(
                     item.destination.clone()
                 })
                 .flatten();
-            // 途中まで保存したファイルは残さない
+            // Don't leave partially saved files behind.
             if let Some(path) = partial {
                 let _ = std::fs::remove_file(path);
             }
@@ -174,7 +172,7 @@ define_class!(
     }
 
     impl DownloadManager {
-        /// 行のボタン（実行中は中止、完了後は Finder で表示）。tag が項目の ID
+        /// Row button: cancel while running, reveal in Finder when done. The tag is the item ID.
         #[unsafe(method(rowButtonPressed:))]
         fn row_button_pressed(&self, sender: &NSButton) {
             let Ok(id) = u64::try_from(sender.tag()) else {
@@ -189,14 +187,14 @@ define_class!(
             };
             match state {
                 State::Starting | State::Running => {
-                    // 中止が済んでから、途中まで保存したファイルを消す
+                    // Delete the partial file only after cancellation completes.
                     let partial = destination.clone();
                     let done = RcBlock::new(move |_resume_data: *mut NSData| {
                         if let Some(path) = &partial {
                             let _ = std::fs::remove_file(path);
                         }
                     });
-                    // SAFETY: download は WebKit が渡した有効な WKDownload。完了ハンドラはメインスレッドで呼ばれる
+                    // SAFETY: `download` is a valid WKDownload from WebKit; the completion handler runs on the main thread.
                     unsafe { download.cancel(Some(&done)) };
                     self.item_mut(&download, |item| item.state = State::Cancelled);
                     self.refresh_all();
@@ -210,7 +208,7 @@ define_class!(
             }
         }
 
-        /// 「消去」: 終わったダウンロードを一覧から外す（ファイルは消さない）
+        /// "Clear": removes finished downloads from the list; files are kept.
         #[unsafe(method(clearFinished:))]
         fn clear_finished(&self, _sender: Option<&AnyObject>) {
             let list = self.ivars().list.get().cloned();
@@ -229,15 +227,15 @@ define_class!(
 impl DownloadManager {
     fn new(mtm: MainThreadMarker) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(Ivars::default());
-        // SAFETY: ivars を設定した直後の、まだ init していないオブジェクトを NSObject の init で初期化する
+        // SAFETY: Initializes a freshly allocated object with ivars set via NSObject's init.
         unsafe { msg_send![super(this), init] }
     }
 
-    /// ページの読み込みがダウンロードに変わった。保存先を決めて一覧に出す
+    /// A page load turned into a download: decide the destination and list it.
     pub fn start(&self, download: &WKDownload) {
-        // SAFETY: self は終了まで解放しない共有の DownloadManager なので、弱参照の delegate が先に消えることはない
+        // SAFETY: `self` is the shared DownloadManager, never freed before exit, so the weak delegate reference never dangles.
         unsafe { download.setDelegate(Some(ProtocolObject::from_ref(self))) };
-        // SAFETY: WKDownload の originalRequest は引数のない getter
+        // SAFETY: WKDownload's originalRequest is a getter without arguments.
         let name = unsafe { download.originalRequest() }
             .and_then(|r| r.URL())
             .and_then(|u| u.lastPathComponent())
@@ -248,7 +246,6 @@ impl DownloadManager {
         self.ivars().next_id.set(id);
         let row = self.make_row(id);
         if let Some(list) = self.ivars().list.get() {
-            // 新しいものを上に出す
             attach_row(list, &row, 0);
         }
         let item = Item {
@@ -266,7 +263,7 @@ impl DownloadManager {
         self.show_window();
     }
 
-    /// 進行中のダウンロードと、少し前に終わったダウンロード（新しいものから）
+    /// Running downloads plus recently finished ones, newest first.
     pub(crate) fn summaries(&self) -> Vec<DownloadSummary> {
         let recent = std::time::Duration::from_secs(RECENT_FINISHED_SECONDS);
         self.ivars()
@@ -276,7 +273,7 @@ impl DownloadManager {
             .rev()
             .filter_map(|item| match item.state {
                 State::Starting | State::Running => {
-                    // SAFETY: WKDownload は NSProgressReporting に準拠し、progress は NSProgress を返す
+                    // SAFETY: WKDownload conforms to NSProgressReporting; `progress` returns an NSProgress.
                     let progress: Retained<NSProgress> =
                         unsafe { msg_send![&*item.download, progress] };
                     let fraction =
@@ -306,7 +303,6 @@ impl DownloadManager {
         window.makeKeyAndOrderFront(None);
     }
 
-    /// download の項目を書き換える（見つからなければ None）
     fn item_mut<R>(&self, download: &WKDownload, f: impl FnOnce(&mut Item) -> R) -> Option<R> {
         let mut items = self.ivars().items.borrow_mut();
         let item = items
@@ -315,11 +311,11 @@ impl DownloadManager {
         Some(f(item))
     }
 
-    /// ~/Downloads の中で、既存のファイルや実行中のダウンロードと重ならない保存先
+    /// A path in ~/Downloads that collides with neither existing files nor running downloads.
     fn unique_destination(&self, suggested: &str) -> PathBuf {
         let dir = PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_owned()))
             .join("Downloads");
-        // パスの区切りなどを含む名前は使えないので置き換える
+        // Replace path separators and other characters that can't appear in a file name.
         let name: String = suggested
             .chars()
             .map(|c| {
@@ -347,7 +343,7 @@ impl DownloadManager {
             .iter()
             .filter_map(|i| i.destination.clone())
             .collect();
-        // 1 番目は元の名前、2 番目からは「名前 2.拡張子」のように番号を付ける
+        // First the original name, then "name 2.ext" and so on.
         for n in 1.. {
             let path = if n == 1 {
                 dir.join(&name)
@@ -361,7 +357,7 @@ impl DownloadManager {
         unreachable!("使われていない名前はいずれ必ず見つかる")
     }
 
-    /// 実行中のダウンロードがある間だけ、進み具合の表示を定期的に更新する
+    /// Refreshes progress periodically, only while downloads are running.
     fn ensure_timer(&self) {
         if self.ivars().timer.borrow().is_some() {
             return;
@@ -370,7 +366,7 @@ impl DownloadManager {
             let manager = manager(MainThreadMarker::new().expect("timer runs on the main thread"));
             manager.refresh_all();
         });
-        // SAFETY: ブロックはメインスレッドのランループで呼ばれ、タイマーは ivars に入れて止めるまで持つ
+        // SAFETY: The block runs on the main run loop; the timer is kept in ivars until stopped.
         let timer = unsafe {
             NSTimer::scheduledTimerWithTimeInterval_repeats_block(REFRESH_INTERVAL, true, &block)
         };
@@ -395,7 +391,7 @@ impl DownloadManager {
     fn refresh_row(item: &Item) {
         let row = &item.row;
         row.name.setStringValue(&NSString::from_str(&item.name));
-        // SAFETY: WKDownload は NSProgressReporting に準拠し、progress は NSProgress を返す
+        // SAFETY: WKDownload conforms to NSProgressReporting; `progress` returns an NSProgress.
         let progress: Retained<NSProgress> = unsafe { msg_send![&*item.download, progress] };
         let completed = progress.completedUnitCount();
         let total = progress.totalUnitCount();
@@ -425,7 +421,7 @@ impl DownloadManager {
                 row.progress.setDoubleValue(progress.fractionCompleted());
             } else {
                 row.progress.setIndeterminate(true);
-                // SAFETY: 不確定表示の NSProgressIndicator のアニメーションを始めるだけ（引数は sender で None でよい）
+                // SAFETY: Starts the animation of an indeterminate NSProgressIndicator; the sender may be None.
                 unsafe { row.progress.startAnimation(None) };
             }
         }
@@ -493,7 +489,7 @@ impl DownloadManager {
         texts.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
         texts.setAlignment(NSLayoutAttribute::Leading);
         texts.setSpacing(2.0);
-        // ファイル名の欄を広げ、ボタンを右端に寄せる
+        // Widen the file name column and push the button to the right edge.
         texts.setContentHuggingPriority_forOrientation(
             1.0,
             objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
@@ -517,7 +513,7 @@ impl DownloadManager {
             mtm,
         );
         view.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-        // 既定（gravity areas）では中身が伸びないので、ファイル名の欄を伸ばす Fill にする
+        // The default gravity areas don't stretch content, so use Fill to stretch the file name.
         view.setDistribution(objc2_app_kit::NSStackViewDistribution::Fill);
         view.setAlignment(NSLayoutAttribute::CenterY);
         view.setSpacing(10.0);
@@ -553,13 +549,13 @@ impl DownloadManager {
         list.setAlignment(NSLayoutAttribute::Leading);
         list.setSpacing(0.0);
         list.setTranslatesAutoresizingMaskIntoConstraints(false);
-        // 既にある項目（ウィンドウを閉じていた間に始まったもの）を新しい順に並べる
+        // List existing items (started while the window was closed), newest first.
         for (index, item) in self.ivars().items.borrow().iter().rev().enumerate() {
             attach_row(&list, &item.row, index.cast_signed());
         }
 
         let document: Retained<crate::ui::FlippedView> =
-            // SAFETY: FlippedView は NSView の子クラスで、init で使える状態になる
+            // SAFETY: FlippedView is an NSView subclass that is ready to use after init.
             unsafe { msg_send![crate::ui::FlippedView::alloc(mtm), init] };
         document.setTranslatesAutoresizingMaskIntoConstraints(false);
         document.addSubview(&list);
@@ -633,7 +629,6 @@ impl DownloadManager {
     }
 }
 
-/// 一覧の index の位置に行を入れ、幅を一覧に合わせる
 fn attach_row(list: &NSStackView, row: &Row, index: isize) {
     list.insertArrangedSubview_atIndex(&row.view, index);
     row.view

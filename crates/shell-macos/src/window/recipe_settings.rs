@@ -2,8 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! 設定の「エージェント」の、レシピの一覧と編集のシート。会話をレシピにするシートと、
-//! 実行するときに変数の値を尋ねるシートもここに置く。
+//! Recipe list and editor sheets in the Agent settings pane, plus the "save conversation as
+//! recipe" sheet and the sheet asking for variable values before a run.
 
 use noctis_agent::adapter::AgentKind;
 use objc2::MainThreadOnly;
@@ -23,32 +23,27 @@ use crate::agent::{self, SessionId};
 use crate::agent_recipes::{self, HOUR_INTERVALS, LocalNow, Recipe, Schedule, WEEKDAYS};
 use crate::cocoa::button;
 
-/// 一覧の説明に出す、依頼の文の最大の文字数
+/// Prompt length shown in the list description, in characters.
 const DESCRIPTION_MAX_CHARS: usize = 50;
 
-/// 編集のシートの、見出しの幅・欄の幅・1 行の高さ・依頼の文の欄の高さ
 const EDITOR_LABEL_WIDTH: f64 = 90.0;
 const EDITOR_FIELD_WIDTH: f64 = 320.0;
 const EDITOR_ROW_HEIGHT: f64 = 32.0;
 const EDITOR_TEXT_HEIGHT: f64 = 96.0;
 
-/// 時刻の「分」で選べる刻み
 const MINUTE_STEP: u32 = 5;
 
-/// 選べるエージェント
 const KINDS: [AgentKind; 2] = [AgentKind::ClaudeCode, AgentKind::Agy];
 
-/// 「定期実行」のポップアップの項目の数（なし・毎日・毎週・◯ 時間ごと）
+/// Never, daily, weekly, plus one entry per hour interval.
 const SCHEDULE_CHOICES: usize = 3 + HOUR_INTERVALS.len();
 
-/// 「定期実行」のポップアップの項目の題名
 fn schedule_titles() -> Vec<String> {
     let mut titles = vec!["しない".to_owned(), "毎日".to_owned(), "毎週".to_owned()];
     titles.extend(HOUR_INTERVALS.iter().map(|h| format!("{h} 時間ごと")));
     titles
 }
 
-/// 「定期実行」のポップアップで選ぶ項目の番号
 fn schedule_index(schedule: Schedule) -> usize {
     match schedule {
         Schedule::None => 0,
@@ -60,7 +55,6 @@ fn schedule_index(schedule: Schedule) -> usize {
     }
 }
 
-/// ポップアップで選んだものから、決めた時刻の実行を作る
 fn schedule_from(index: usize, weekday: u32, minute: u32) -> Schedule {
     match index {
         1 => Schedule::Daily { minute },
@@ -72,11 +66,9 @@ fn schedule_from(index: usize, weekday: u32, minute: u32) -> Schedule {
     }
 }
 
-/// 一覧に出す説明（スペース・エージェント・いつ実行するか・依頼の文）
 fn describe(recipe: &Recipe) -> String {
     let space = crate::space::get(&recipe.space)
         .map_or_else(|| "（削除したスペース）".to_owned(), |s| s.name);
-    // 定期実行しないなら、いつ実行するかは書かない
     let when = recipe
         .schedule
         .describe()
@@ -88,17 +80,16 @@ fn describe(recipe: &Recipe) -> String {
     )
 }
 
-/// 行の数を寸法の計算に使う値にする（変数の数は少ないので精度は落ちない）
+/// Converts a row count to f64 for layout; counts are small, so no precision is lost.
 fn row_count(count: usize) -> f64 {
     f64::from(u32::try_from(count).unwrap_or(u32::MAX))
 }
 
-/// 選んだ番号（-1 なら 0）
+/// A selection of -1 maps to 0.
 fn selected(popup: &NSPopUpButton) -> usize {
     usize::try_from(popup.indexOfSelectedItem()).unwrap_or(0)
 }
 
-/// 編集のシートの欄
 struct EditorFields {
     form: Retained<NSView>,
     name: Retained<NSTextField>,
@@ -112,7 +103,7 @@ struct EditorFields {
 }
 
 impl EditorFields {
-    /// 欄の値からレシピを作る（名前か依頼の文が空なら None）。`base` の ID と実行の印を引き継ぐ
+    /// Returns `None` if the name or prompt is empty. Keeps `base`'s ID and last-run slot.
     fn recipe(&self, base: &Recipe, spaces: &[String]) -> Option<Recipe> {
         let name = self.name.stringValue().to_string().trim().to_owned();
         let prompt = self.prompt.stringValue().to_string().trim().to_owned();
@@ -128,7 +119,7 @@ impl EditorFields {
             u32::try_from(selected(&self.weekday)).unwrap_or(0),
             minute,
         );
-        // いつ実行するかを変えたら、いまの回は実行済みにする（保存した直後に動かさない）
+        // When the schedule changes, mark the current slot as done so it doesn't run right after saving.
         let last_slot = if schedule == base.schedule && base.last_slot.is_some() {
             base.last_slot
         } else {
@@ -152,7 +143,6 @@ impl EditorFields {
     }
 }
 
-/// 見出しの文字（右寄せ）を置く
 fn add_label(form: &NSView, text: &str, y: f64) {
     let label = NSTextField::labelWithString(&NSString::from_str(text), form.mtm());
     label.setAlignment(NSTextAlignment::Right);
@@ -163,7 +153,6 @@ fn add_label(form: &NSView, text: &str, y: f64) {
     form.addSubview(&label);
 }
 
-/// 名前と依頼の文の欄を置く
 fn add_text_fields(
     form: &NSView,
     recipe: &Recipe,
@@ -196,7 +185,6 @@ fn add_text_fields(
     (name, prompt)
 }
 
-/// 編集のシートの欄を並べたビュー（`recipe` の値を入れておく）
 fn make_editor_fields(recipe: &Recipe, spaces: &[(String, String)]) -> EditorFields {
     let mtm = objc2::MainThreadMarker::new().expect("設定はメインスレッドで開く");
     let height = EDITOR_ROW_HEIGHT * 6.0 + EDITOR_TEXT_HEIGHT + 8.0;
@@ -292,7 +280,6 @@ fn make_editor_fields(recipe: &Recipe, spaces: &[(String, String)]) -> EditorFie
     }
 }
 
-/// 依頼を消す
 pub(crate) fn delete_recipe(tag: isize) {
     let mut list = agent_recipes::recipes();
     if let Some(index) = usize::try_from(tag).ok().filter(|i| *i < list.len()) {
@@ -303,7 +290,6 @@ pub(crate) fn delete_recipe(tag: isize) {
 }
 
 impl WindowController {
-    /// 設定の「エージェント」の、レシピの見出しと行
     pub(super) fn recipe_settings_section(&self) -> (Option<String>, Vec<Row>) {
         let mut rows: Vec<Row> = agent_recipes::recipes()
             .iter()
@@ -327,7 +313,7 @@ impl WindowController {
         (Some("レシピ".into()), rows)
     }
 
-    /// 一覧の 1 行の、実行・編集・削除のボタン（tag はレシピの番号）
+    /// Run, edit and delete buttons for one row; tag is the recipe index.
     fn recipe_controls(&self, index: usize) -> Retained<NSView> {
         let mtm = self.mtm();
         let tag = isize::try_from(index).unwrap_or(0);
@@ -345,13 +331,11 @@ impl WindowController {
         Retained::into_super(controls)
     }
 
-    /// 一覧の `tag` 番目のレシピの ID
     pub(crate) fn recipe_id_at(tag: isize) -> Option<String> {
         let index = usize::try_from(tag).ok()?;
         agent_recipes::recipes().get(index).map(|r| r.id.clone())
     }
 
-    /// レシピを足すシートを出す
     pub(crate) fn add_recipe(&self) {
         let space = self.current_space().unwrap_or_else(crate::space::first_id);
         let blank = Recipe {
@@ -366,7 +350,6 @@ impl WindowController {
         self.edit_recipe_sheet("レシピを追加", "追加", blank, true);
     }
 
-    /// `tag` 番目のレシピを編集するシートを出す
     pub(crate) fn edit_recipe(&self, tag: isize) {
         let Some(current) = usize::try_from(tag)
             .ok()
@@ -377,7 +360,7 @@ impl WindowController {
         self.edit_recipe_sheet("レシピを編集", "保存", current, false);
     }
 
-    /// 会話の最初の依頼から、レシピを作るシートを出す（エージェントのカラムの「…」）
+    /// Opens the recipe sheet prefilled with the conversation's first prompt.
     pub(crate) fn save_session_as_recipe(&self, session: SessionId) {
         let Some(summary) = agent::sessions().into_iter().find(|s| s.id == session) else {
             return;
@@ -406,7 +389,7 @@ impl WindowController {
         self.edit_recipe_sheet("会話をレシピにする", "保存", recipe, true);
     }
 
-    /// 名前・依頼の文・スペース・エージェント・実行の欄を並べたシート。`new` なら一覧の末尾に足す
+    /// Appends to the list when `new`.
     fn edit_recipe_sheet(&self, title: &str, confirm: &str, recipe: Recipe, new: bool) {
         let alert = NSAlert::new(self.mtm());
         alert.setAlertStyle(NSAlertStyle::Informational);
@@ -448,7 +431,7 @@ impl WindowController {
         });
     }
 
-    /// 実行する前に、依頼の文の変数の値を尋ねる（既定値を入れておく）
+    /// Asks for prompt variable values before running, prefilled with defaults.
     pub(super) fn ask_recipe_variables(
         &self,
         recipe: &Recipe,

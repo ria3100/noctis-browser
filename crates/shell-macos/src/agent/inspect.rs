@@ -2,10 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Web インスペクタに近いツール（HTML、要素の検索・検査、コンソール、ネットワーク、JavaScript の実行）。
+//! Inspector-like tools: HTML, element search and inspection, console, network, JavaScript.
 //!
-//! 要素とネットワークは、ほかのツールと同じくページから見えない world で読む。
-//! コンソールと JavaScript の実行は、ページのスクリプトと同じ world（page world）でないとできない。
+//! Elements and network are read in a world hidden from the page, like the other tools.
+//! Console capture and JavaScript execution must run in the page world.
 
 use std::cell::Cell;
 
@@ -21,20 +21,18 @@ use serde_json::{Value, json};
 use super::exec::{Call, evaluate, parse_result, run_page_function};
 use crate::cocoa::WebViewExt;
 
-/// page_html が返す文字数の既定値
 const DEFAULT_HTML_CHARS: u64 = 30_000;
 
-/// run_javascript の結果の文字数の上限
 const MAX_SCRIPT_RESULT_CHARS: usize = 20_000;
 
-/// コンソールを記録し始めるスクリプト（page world で動かす。同じページで 2 回目は何もしない）。
-/// 最大 500 件まで覚え、ページのコンソールの動きは変えない
+/// Starts capturing console output in the page world; a no-op on the second run in a page.
+/// Keeps the latest 500 entries and leaves the page's console behavior unchanged.
 const CONSOLE_CAPTURE: &str = r#"(() => {
   if (window.__noctisConsole) return false;
   const buffer = [];
   const format = (value) => {
     try {
-      // 場所のない stack（"@" だけの行）は付けない
+      // Skip stacks without locations (lines that are just "@").
       if (value instanceof Error) return String(value) + (/\d/.test(value.stack || "") ? "\n" + value.stack : "");
       if (typeof value === "object" && value !== null) return JSON.stringify(value).slice(0, 2000);
       return String(value);
@@ -62,7 +60,7 @@ const CONSOLE_CAPTURE: &str = r#"(() => {
   return true;
 })()"#;
 
-/// 読み取りのツールを実行する（ページの読み込みが終わってから呼ぶ）
+/// Call after the page has finished loading.
 pub(super) fn run(call: Call, web_view: &WKWebView) {
     let string = |name: &str| {
         call.arguments[name]
@@ -130,14 +128,14 @@ fn reply(call: Call, result: Result<Value, String>) {
     }
 }
 
-/// サーバーが返した元の HTML（非公開 API `_getMainResourceDataWithCompletionHandler:`。
-/// 取り直さずに、読み込んだときのデータを使う）
+/// The original HTML the server returned, via the private `_getMainResourceDataWithCompletionHandler:`,
+/// using the data already loaded instead of refetching.
 fn page_source(call: Call, web_view: &WKWebView, offset: u64, max: u64) {
     let url = web_view
         .url()
         .and_then(|u| u.absoluteString())
         .map_or_default(|u| u.to_string());
-    // SAFETY: respondsToSelector で確かめるだけ
+    // SAFETY: Only checks respondsToSelector.
     let responds: bool = unsafe {
         msg_send![web_view, respondsToSelector: sel!(_getMainResourceDataWithCompletionHandler:)]
     };
@@ -147,7 +145,7 @@ fn page_source(call: Call, web_view: &WKWebView, offset: u64, max: u64) {
     let call = Cell::new(Some(call));
     let completion = RcBlock::new(move |data: *mut NSData, error: *mut NSError| {
         let Some(call) = call.take() else { return };
-        // SAFETY: WebKit がメインスレッドで、データ（または nil）とエラー（または nil）を渡して呼ぶ
+        // SAFETY: WebKit calls this on the main thread with data (or nil) and an error (or nil).
         let (data, error) = unsafe { (data.as_ref(), error.as_ref()) };
         let Some(data) = data.filter(|_| error.is_none()) else {
             return call.finish(Err("could not get the original source; call page_html without source to get the current DOM".into()));
@@ -155,14 +153,13 @@ fn page_source(call: Call, web_view: &WKWebView, offset: u64, max: u64) {
         let text = String::from_utf8_lossy(&data.to_vec()).into_owned();
         call.text(&slice(&text, &url, offset, max));
     });
-    // SAFETY: 非公開 API。respondsToSelector で確かめてあり、引数は (NSData *, NSError *) を受け取る
-    // 完了ハンドラ 1 つで、戻り値はない
+    // SAFETY: Private API, checked with respondsToSelector; it takes a single completion handler
+    // receiving (NSData *, NSError *) and returns nothing.
     unsafe {
         let _: () = msg_send![web_view, _getMainResourceDataWithCompletionHandler: &*completion];
     }
 }
 
-/// 長い文字列の一部（文字単位）と、続きの位置
 fn slice(text: &str, url: &str, offset: u64, max: u64) -> Value {
     let length = text.chars().count();
     let start = usize::try_from(offset).unwrap_or(usize::MAX).min(length);
@@ -176,7 +173,7 @@ fn slice(text: &str, url: &str, offset: u64, max: u64) -> Value {
     value
 }
 
-/// コンソールの重さの順（この順以上を返す）
+/// Console severity rank; entries at or above the requested rank are returned.
 fn level_rank(level: &str) -> u8 {
     match level {
         "debug" => 0,
@@ -186,7 +183,6 @@ fn level_rank(level: &str) -> u8 {
     }
 }
 
-/// コンソールの記録を読む（まだ記録していなければ、今から始める）
 fn console_logs(call: Call, web_view: &WKWebView) {
     let clear = call.arguments["clear"] == true;
     let script = format!(
@@ -218,12 +214,12 @@ fn console_logs(call: Call, web_view: &WKWebView) {
     });
 }
 
-/// JavaScript をページの world で動かす（確認を通ってから呼ぶ）
+/// Runs JavaScript in the page world; call only after user confirmation.
 pub(super) fn run_javascript(call: Call, web_view: &WKWebView) {
     let Some(code) = call.arguments["code"].as_str().map(str::to_owned) else {
         return call.finish(Err("code is required".into()));
     };
-    // 関数の本体として動かし、結果を JSON にして返す（例外はメッセージにする）
+    // Runs as a function body and returns the result as JSON; exceptions become messages.
     let body = format!(
         "try {{ const __noctisResult = await (async () => {{\n{code}\n}})(); \
          let json; try {{ json = JSON.stringify(__noctisResult === undefined ? null : __noctisResult); }} \
@@ -235,7 +231,7 @@ pub(super) fn run_javascript(call: Call, web_view: &WKWebView) {
     let call = Cell::new(Some(call));
     let completion = RcBlock::new(move |result: *mut AnyObject, error: *mut NSError| {
         let Some(call) = call.take() else { return };
-        // SAFETY: WebKit がメインスレッドで、結果（または nil）とエラー（または nil）を渡して呼ぶ
+        // SAFETY: WebKit calls this on the main thread with a result (or nil) and an error (or nil).
         let (result, error) = unsafe { (result.as_ref(), error.as_ref()) };
         match parse_result(result, error) {
             Ok(value) => {
@@ -249,7 +245,7 @@ pub(super) fn run_javascript(call: Call, web_view: &WKWebView) {
             Err(message) => call.finish(Err(message)),
         }
     });
-    // SAFETY: 関数の本体、引数なし、メインフレーム（nil）、world、型の合った完了ハンドラを渡すだけ
+    // SAFETY: Passes a function body, no arguments, the main frame (nil), a world and a correctly typed completion handler.
     unsafe {
         web_view.callAsyncJavaScript_arguments_inFrame_inContentWorld_completionHandler(
             &NSString::from_str(&body),
@@ -262,7 +258,7 @@ pub(super) fn run_javascript(call: Call, web_view: &WKWebView) {
 }
 
 fn page_world(web_view: &WKWebView) -> Retained<WKContentWorld> {
-    // SAFETY: ページの world を取り出すだけ
+    // SAFETY: Only obtains the page world.
     unsafe { WKContentWorld::pageWorld(MainThreadMarker::from(web_view)) }
 }
 

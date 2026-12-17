@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! ページ内検索のバー（ページの右上に Liquid Glass で浮かべる）。動作は WindowController が受け持つ。
+//! In-page find bar, floating in Liquid Glass at the page's top right. Behavior lives in WindowController.
 
 use crate::cocoa::TargetAction;
 use std::fmt::Write;
@@ -19,33 +19,31 @@ use objc2_foundation::{NSArray, NSEdgeInsets, NSPoint, NSRect, NSSize, NSString}
 
 pub const WIDTH: f64 = 360.0;
 pub const HEIGHT: f64 = 40.0;
-/// ページの右上の角からの間隔
+/// Inset from the page's top-right corner.
 pub const MARGIN: f64 = 10.0;
-/// 角の丸み（高さの半分のカプセル形。macOS 26 のツールバーのボタンとそろえる）
+/// Capsule shape, matching macOS 26 toolbar buttons.
 const CORNER_RADIUS: f64 = HEIGHT / 2.0;
 const FIELD_WIDTH: f64 = 190.0;
 const COUNT_WIDTH: f64 = 64.0;
-/// 一致がないときの表示。件数の欄（`COUNT_WIDTH`）に収まるよう、短い英語にする
+/// Short English text so it fits in `COUNT_WIDTH`.
 pub const NOT_FOUND_LABEL: &str = "Not found";
 
 pub struct FindBar {
     pub glass: FloatingGlass,
     pub view: Retained<NSView>,
     pub field: Retained<NSSearchField>,
-    /// 「3 / 12」「Not found」
+    /// e.g. "3 / 12" or "Not found".
     pub count: Retained<NSTextField>,
 }
 
-/// 検索バーを作る。ボタンと入力欄は `target`（WindowController）の
-/// findFieldChanged: / findPrevious: / findNext: / closeFindBar: を呼ぶ。
+/// Controls call `findFieldChanged:` / `findPrevious:` / `findNext:` / `closeFindBar:` on `target` (WindowController).
 pub fn make(
     mtm: MainThreadMarker,
     target: &AnyObject,
     delegate: &ProtocolObject<dyn NSSearchFieldDelegate>,
 ) -> FindBar {
     let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(WIDTH, HEIGHT));
-    // ページの上に浮かぶ操作の部品なので Liquid Glass にする。
-    // Glass に入ると保証されるのは contentView だけなので、部品はすべて content の中に置く
+    // Only the glass's contentView is guaranteed to render inside the glass, so put everything in `content`.
     let glass = FloatingGlass::new(mtm, frame, CORNER_RADIUS);
     let view = glass.view.clone();
     let content = NSView::initWithFrame(NSView::alloc(mtm), frame);
@@ -53,10 +51,10 @@ pub fn make(
 
     let field = NSSearchField::new(mtm);
     field.setPlaceholderString(Some(&NSString::from_str("ページ内を検索")));
-    // 入力するたびに検索する（Enter は次の一致へ）
+    // Search on every keystroke; Enter goes to the next match.
     field.setSendsSearchStringImmediately(true);
     field.set_target_action(target, sel!(findFieldChanged:));
-    // SAFETY: delegate（WindowController）はアプリが終わるまで生きている
+    // SAFETY: The delegate (WindowController) lives until the app exits.
     unsafe { field.setDelegate(Some(delegate)) };
     field
         .widthAnchor()
@@ -118,7 +116,7 @@ pub fn make(
     }
 }
 
-/// JavaScript の文字列リテラル（"..."）にする
+/// Encodes `text` as a double-quoted JavaScript string literal.
 pub fn js_string(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 2);
     out.push('"');
@@ -141,7 +139,7 @@ pub fn js_string(text: &str) -> String {
     out
 }
 
-/// ページの本文に query が何回出てくるか（大文字・小文字は区別しない）を返すスクリプト
+/// Script that returns how many times `query` occurs in the page text, case-insensitively.
 pub fn count_script(query: &str) -> String {
     format!(
         "(q => {{ const t = (document.body ? document.body.innerText : '').toLocaleLowerCase(); \

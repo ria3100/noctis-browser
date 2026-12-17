@@ -2,10 +2,11 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! 中継（`noctis-agent`）からの接続を受ける Unix ドメインソケット。
+//! Unix domain socket that accepts connections from the relay (`noctis-agent`).
 //!
-//! ソケットは本人だけが入れるディレクトリ（0700）に置く。接続の最初の 1 行がトークンで、
-//! 知らないトークンなら切る。以降は MCP の JSON-RPC を 1 行ずつ受け、ツールの呼び出しはメインスレッドで実行する。
+//! The socket lives in an owner-only (0700) directory. The first line of a connection is a
+//! token; unknown tokens are dropped. After that, MCP JSON-RPC arrives one line at a time and
+//! tool calls run on the main thread.
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
@@ -18,19 +19,17 @@ use noctis_agent::mcp::{self, Incoming};
 
 use super::SessionId;
 
-/// トークンを受け付けたときに最初に返す行（中継はこれを読み捨てる）
+/// First line sent after accepting a token; the relay discards it.
 const ACCEPTED: &str = "noctis-agent-accepted";
 
-/// 開いたソケットのパス（一度だけ開く。開けなかったら None のまま）
+/// Opened once; stays `None` if opening failed.
 static SOCKET: OnceLock<Option<PathBuf>> = OnceLock::new();
 
-/// 有効なトークンとそのセッション
 static TOKENS: Mutex<Option<HashMap<String, SessionId>>> = Mutex::new(None);
 
-/// セッションごとの接続（セッションを閉じるときに切る）
+/// Dropped when the session closes.
 static CONNECTIONS: Mutex<Vec<(SessionId, UnixStream)>> = Mutex::new(Vec::new());
 
-/// ソケットを開いてパスを返す（2 回目からは開いたものを返す）
 pub(super) fn start() -> Option<PathBuf> {
     SOCKET
         .get_or_init(|| match listen() {
@@ -43,14 +42,12 @@ pub(super) fn start() -> Option<PathBuf> {
         .clone()
 }
 
-/// ソケットのファイルを消す（終了するとき）
 pub(super) fn remove_socket() {
     if let Some(Some(path)) = SOCKET.get() {
         let _ = std::fs::remove_file(path);
     }
 }
 
-/// ソケットのディレクトリ（`~/Library/Application Support/noctis/agent`）
 fn directory() -> Option<PathBuf> {
     let home = std::env::var_os("HOME")?;
     Some(PathBuf::from(home).join("Library/Application Support/noctis/agent"))
@@ -80,7 +77,7 @@ fn listen() -> std::io::Result<PathBuf> {
     Ok(path)
 }
 
-/// 前に落ちた noctis が残したソケット（つながらないもの）を消す
+/// Removes sockets left by a crashed noctis (ones that refuse connections).
 fn remove_stale_sockets(dir: &std::path::Path) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -93,7 +90,6 @@ fn remove_stale_sockets(dir: &std::path::Path) {
     }
 }
 
-/// トークンを有効にする
 pub(super) fn allow(token: &str, session: SessionId) {
     let mut tokens = TOKENS
         .lock()
@@ -103,7 +99,7 @@ pub(super) fn allow(token: &str, session: SessionId) {
         .insert(token.to_owned(), session);
 }
 
-/// トークンを無効にし、そのセッションの接続を切る
+/// Also drops the session's connections.
 pub(super) fn revoke(token: &str, session: SessionId) {
     if let Some(tokens) = TOKENS
         .lock()
@@ -115,7 +111,6 @@ pub(super) fn revoke(token: &str, session: SessionId) {
     disconnect(session);
 }
 
-/// セッションの中継との接続を切る
 pub(super) fn disconnect(session: SessionId) {
     let mut connections = CONNECTIONS
         .lock()
@@ -139,7 +134,7 @@ fn session_for(token: &str) -> Option<SessionId> {
         .copied()
 }
 
-/// 1 つの接続を受け持つ（接続ごとのスレッドで動く）
+/// Runs on a per-connection thread.
 fn serve(stream: UnixStream) {
     let Ok(read_half) = stream.try_clone() else {
         return;
@@ -150,7 +145,7 @@ fn serve(stream: UnixStream) {
     };
     let token = token.trim();
     let session = if token == super::clients::CLIENT_HELLO {
-        // noctis の外のエージェント（設定に登録したもの）。つないできたプログラムを調べ、承認を待つ
+        // An external agent registered in settings: identify the peer process and wait for approval.
         let Some(client) = super::clients::identify(&stream) else {
             return;
         };
@@ -173,9 +168,9 @@ fn serve(stream: UnixStream) {
             .push((session, clone));
     }
 
-    // 返答は 1 本のスレッドから書く（メインスレッドを書き込みで止めない）
+    // Replies are written from one thread so the main thread never blocks on writes.
     let (reply, replies) = mpsc::channel::<String>();
-    // トークンを受け付けたことを、MCP の行より先に知らせる（中継がソケットを探すときに使う）
+    // Sent before any MCP line; the relay uses it when probing for the socket.
     let _ = reply.send(ACCEPTED.to_owned());
     let mut write_half = stream;
     std::thread::spawn(move || {

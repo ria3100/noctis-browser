@@ -2,10 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! スペース。タブ・Cookie などのサイトのデータ・履歴・ブックマークを、スペースごとに分ける。
+//! Spaces: tabs, site data (cookies etc.), history and bookmarks are separated per space.
 //!
-//! 一覧（名前・アイコン・色・並び）は NSUserDefaults に保存する。
-//! 最初からある「Personal」は、スペースを入れる前のデータ（既定のデータストア・履歴）をそのまま使う。
+//! The list is stored in NSUserDefaults. The built-in "Personal" space uses the default data
+//! store and history.
 
 use std::cell::RefCell;
 
@@ -14,19 +14,17 @@ use objc2::runtime::AnyObject;
 use objc2_app_kit::NSColor;
 use objc2_foundation::{NSArray, NSDictionary, NSString, NSUUID, NSUserDefaults};
 
-/// スペースの一覧を保存する NSUserDefaults のキー
 const DEFAULTS_SPACES: &str = "Spaces";
 
-/// 改称（ワークスペース → スペース）の前のキー。読めたら新しいキーに移して消す
+/// Legacy key, read only for migration: moved to `DEFAULTS_SPACES` and then removed.
 const LEGACY_DEFAULTS_SPACES: &str = "Workspaces";
 
-/// 最初からあるスペースの ID（スペースを入れる前のデータを使う）
+/// The built-in space, which uses the default data store and history.
 pub(crate) const PERSONAL_ID: &str = "personal";
 
-/// 最初からあるスペースの名前
 const PERSONAL_NAME: &str = "Personal";
 
-/// 選べるアイコン（SF Symbols の名前と、VoiceOver で読む説明）
+/// Selectable icons: SF Symbol name and VoiceOver description.
 pub(crate) const SYMBOLS: &[(&str, &str)] = &[
     ("person", "人"),
     ("briefcase", "かばん"),
@@ -44,7 +42,6 @@ pub(crate) const SYMBOLS: &[(&str, &str)] = &[
     ("star", "星"),
 ];
 
-/// スペースの色
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SpaceColor {
     Blue,
@@ -71,7 +68,6 @@ impl SpaceColor {
         SpaceColor::Gray,
     ];
 
-    /// 保存するときの値
     fn key(self) -> &'static str {
         match self {
             SpaceColor::Blue => "blue",
@@ -90,7 +86,6 @@ impl SpaceColor {
         Self::ALL.into_iter().find(|color| color.key() == key)
     }
 
-    /// 色の名前（メニューに出す）
     pub(crate) fn title(self) -> &'static str {
         match self {
             SpaceColor::Blue => "青",
@@ -105,7 +100,7 @@ impl SpaceColor {
         }
     }
 
-    /// システムの色（ダークモードやコントラストの設定に合わせて変わる）
+    /// System colors, which adapt to dark mode and contrast settings.
     pub(crate) fn color(self) -> Retained<NSColor> {
         match self {
             SpaceColor::Blue => NSColor::systemBlueColor(),
@@ -121,13 +116,12 @@ impl SpaceColor {
     }
 }
 
-/// スペース 1 つ
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Space {
-    /// 一意な ID（Personal 以外は UUID。サイトのデータの保存先にも使う）
+    /// UUID except for Personal; also used to locate the space's site data store.
     pub(crate) id: String,
     pub(crate) name: String,
-    /// アイコン（SF Symbols の名前）
+    /// SF Symbol name.
     pub(crate) symbol: String,
     pub(crate) color: SpaceColor,
 }
@@ -144,7 +138,7 @@ impl Space {
 }
 
 thread_local! {
-    /// スペースの一覧（初めて使うときに NSUserDefaults から読む）
+    /// Loaded lazily from NSUserDefaults.
     static SPACES: RefCell<Option<Vec<Space>>> = const { RefCell::new(None) };
 }
 
@@ -155,17 +149,16 @@ fn with_spaces<R>(f: impl FnOnce(&mut Vec<Space>) -> R) -> R {
     })
 }
 
-/// スペースの一覧（並びの順。少なくとも 1 つある）
+/// In display order; never empty.
 pub(crate) fn all() -> Vec<Space> {
     with_spaces(|spaces| spaces.clone())
 }
 
-/// ID のスペース
 pub(crate) fn get(id: &str) -> Option<Space> {
     with_spaces(|spaces| spaces.iter().find(|w| w.id == id).cloned())
 }
 
-/// 最初のスペースの ID（タブのスペースが分からないときに使う）
+/// Fallback when a tab's space is unknown.
 pub(crate) fn first_id() -> String {
     with_spaces(|spaces| {
         spaces
@@ -174,7 +167,6 @@ pub(crate) fn first_id() -> String {
     })
 }
 
-/// スペースを末尾に足す
 pub(crate) fn add(name: &str, symbol: &str, color: SpaceColor) -> Space {
     let space = Space {
         id: NSUUID::UUID().UUIDString().to_string(),
@@ -189,7 +181,6 @@ pub(crate) fn add(name: &str, symbol: &str, color: SpaceColor) -> Space {
     space
 }
 
-/// スペースの名前・アイコン・色を変える
 pub(crate) fn update(space: &Space) {
     with_spaces(|spaces| {
         if let Some(found) = spaces.iter_mut().find(|w| w.id == space.id) {
@@ -199,7 +190,7 @@ pub(crate) fn update(space: &Space) {
     });
 }
 
-/// スペースを一覧から外す（最後の 1 つは外さない）。外したら true
+/// Refuses to remove the last space. Returns whether a space was removed.
 pub(crate) fn remove(id: &str) -> bool {
     with_spaces(|spaces| {
         if spaces.len() <= 1 {
@@ -215,7 +206,7 @@ pub(crate) fn remove(id: &str) -> bool {
     })
 }
 
-/// 保存しないか（一時プロファイルでは一覧も保存しない）
+/// Temporary profiles do not persist the list.
 fn is_temporary() -> bool {
     crate::profile::is_temporary()
 }
@@ -232,7 +223,6 @@ fn load() -> Vec<Space> {
     };
     let spaces: Vec<Space> =
         saved.map_or_default(|array| array.iter().filter_map(|item| decode(&item)).collect());
-    // 古いキーから読めたら、新しいキーに保存し直して古いキーを消す
     if migrated && !spaces.is_empty() {
         save(&spaces);
         defaults.removeObjectForKey(&legacy);
@@ -251,7 +241,7 @@ fn save(spaces: &[Space]) {
     let items: Vec<Retained<NSDictionary<NSString, NSString>>> =
         spaces.iter().map(encode).collect();
     let array = NSArray::from_retained_slice(&items);
-    // SAFETY: NSString だけの辞書の配列（プロパティリストとして保存できる値）を入れる
+    // SAFETY: An array of NSString-only dictionaries is a valid property list value.
     unsafe {
         NSUserDefaults::standardUserDefaults()
             .setObject_forKey(Some(&array), &NSString::from_str(DEFAULTS_SPACES));

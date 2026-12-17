@@ -2,14 +2,13 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Claude Code のアダプタ（`claude -p` の stream-json）。
+//! Claude Code adapter (`claude -p` with stream-json).
 //!
-//! - 組み込みのツールはすべて外し（`--tools ""`）、MCP は noctis だけにする（`--strict-mcp-config`）
-//! - noctis のツールは許可済みにする（確認の方針は noctis 側で守る）。それ以外の許可の依頼は自動で拒否する
-//! - 設定ファイル（フックやプラグイン）は読まない（`--setting-sources ""`）
-//! - 1 つのプロセスを会話の間ずっと使い、標準入力に 1 行ずつユーザーの発言を書く
-//! - 「ブラウザの操作を Haiku に任せる」ときは、サブエージェントを呼ぶ道具（Task）だけ足し、
-//!   noctis のツールを使う Haiku のサブエージェント `browser` を定義して、操作はそれに任せるよう指示する
+//! - Built-in tools are disabled (`--tools ""`) and noctis is the only MCP server (`--strict-mcp-config`).
+//! - noctis tools are pre-approved (noctis enforces confirmation itself); other permission requests are denied.
+//! - No settings files, hooks or plugins are loaded (`--setting-sources ""`).
+//! - One process lives for the whole conversation; each user message is one line on stdin.
+//! - In delegate mode, only the Task tool is added and a Haiku subagent `browser` operates the browser.
 
 use std::collections::HashMap;
 
@@ -18,36 +17,32 @@ use serde_json::{Value, json};
 use super::{AgentEvent, Bridge, ModelSettings, Output, ToolStatus};
 use crate::mcp::SERVER_NAME;
 
-/// noctis のツールの名前の前に付く文字列
 const TOOL_PREFIX: &str = "mcp__noctis__";
 
-/// ブラウザの操作を任せるサブエージェントの名前
 const BROWSER_AGENT: &str = "browser";
 
-/// サブエージェントのモデル
 const BROWSER_AGENT_MODEL: &str = "haiku";
 
-/// サブエージェントの説明（親のエージェントが、任せるかを決めるのに使う）
+/// The parent agent reads this to decide whether to delegate.
 const BROWSER_AGENT_DESCRIPTION: &str = "Operates the noctis web browser with the noctis tools: \
 navigates, clicks, types, fills forms, and reads pages. Give it a concrete, self-contained task \
 (which tab, what to do, what to report back).";
 
-/// サブエージェントへの指示
 const BROWSER_AGENT_PROMPT: &str = "You operate the noctis web browser with the noctis tools to \
 carry out the task you are given. Work quickly: do not narrate between steps. When done, report \
 concisely what you did, the outcome, and any page content the task asked for. If something blocks \
 you (a login, a denied action, an unexpected page), stop and report it instead of guessing.";
 
-/// 親のエージェントへの追加の指示
+/// Appended to the parent agent's system prompt.
 const DELEGATE_INSTRUCTIONS: &str = "Delegate operating the browser (navigating, clicking, typing, \
 filling forms, multi-step page tasks) to the `browser` subagent with the Agent tool, giving it a \
 concrete self-contained task. You may still call the noctis tools yourself to read a page when you \
 need its content to answer or decide.";
 
-/// Claude Code の 1 つの会話
+/// One Claude Code conversation.
 #[derive(Debug, Default)]
 pub struct ClaudeAdapter {
-    /// ツールの呼び出しの ID と名前
+    /// Tool call id to tool name.
     tools: HashMap<String, String>,
     ready: bool,
     next_request: u64,
@@ -58,7 +53,7 @@ impl ClaudeAdapter {
         Self::default()
     }
 
-    /// 起動の引数。`conversation` は会話の ID、`resume` なら続きから始める
+    /// Launch arguments. `conversation` is the session id; `resume` continues it.
     pub fn arguments(
         mcp_config: &str,
         conversation: &str,
@@ -85,7 +80,6 @@ impl ClaudeAdapter {
         .map(str::to_owned)
         .collect();
         if settings.delegate {
-            // サブエージェントを呼ぶ道具だけ足す
             args.extend(
                 ["--tools", "Task", "--allowed-tools", "mcp__noctis,Task"].map(str::to_owned),
             );
@@ -116,7 +110,6 @@ impl ClaudeAdapter {
         args
     }
 
-    /// `--mcp-config` に渡す JSON
     pub fn mcp_config(bridge: &Bridge) -> String {
         let env: serde_json::Map<String, Value> = bridge
             .env
@@ -131,12 +124,12 @@ impl ClaudeAdapter {
         .to_string()
     }
 
-    /// ユーザーの発言を送る行
+    /// Line that sends a user message.
     pub fn prompt(&mut self, text: &str) -> Vec<String> {
         vec![json!({ "type": "user", "message": { "role": "user", "content": text } }).to_string()]
     }
 
-    /// 返答を止める行
+    /// Line that interrupts the reply.
     pub fn cancel(&mut self) -> Vec<String> {
         self.next_request += 1;
         vec![
@@ -149,7 +142,6 @@ impl ClaudeAdapter {
         ]
     }
 
-    /// 届いた 1 行を処理する
     pub fn handle(&mut self, line: &str) -> Output {
         let mut output = Output::default();
         let Ok(message) = serde_json::from_str::<Value>(line) else {
@@ -166,7 +158,7 @@ impl ClaudeAdapter {
             }
             "stream_event" => {
                 let event = &message["event"];
-                // サブエージェントの中の返答は出さない
+                // Hide text streamed from inside the subagent.
                 if message["parent_tool_use_id"].is_null()
                     && event["type"] == "content_block_delta"
                     && event["delta"]["type"] == "text_delta"
@@ -246,7 +238,7 @@ impl ClaudeAdapter {
     }
 }
 
-/// `mcp__noctis__click` を `click` にする（noctis のツールでなければそのまま）
+/// `mcp__noctis__click` -> `click`; other names are returned unchanged.
 fn short_name(name: &str) -> String {
     name.strip_prefix(TOOL_PREFIX).unwrap_or(name).to_owned()
 }

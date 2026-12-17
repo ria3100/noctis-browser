@@ -2,12 +2,11 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! macOS（AppKit + WebKit）版のブラウザ。
+//! macOS (AppKit + WebKit) browser.
 //!
-//! タブごとに WKWebView を 1 つ持ち、表示中のタブ以外は非表示にする。
-//! キー入力・IME・スクロール・カーソル・コンテキストメニュー・`<select>` などは WKWebView が処理する。
+//! Each tab owns one WKWebView; only the selected tab's view is visible.
 
-// WindowController の define_class! はメソッドが多く、マクロの展開が既定の深さ（128）を超える
+// WindowController's define_class! has many methods and exceeds the default macro recursion depth (128).
 #![recursion_limit = "256"]
 
 mod agent;
@@ -59,23 +58,22 @@ fn main() {
     app.setMainMenu(Some(&build_main_menu(mtm)));
 
     let controller = AppController::new(mtm);
-    // NSApplication の delegate は弱参照なので、終了まで持っておく
+    // NSApplication holds its delegate weakly, so keep it alive until exit.
     APP_CONTROLLER.with(|c| {
         let _ = c.set(controller.clone());
     });
     app.setDelegate(Some(ProtocolObject::from_ref(&*controller)));
-    // 「ブックマーク」メニューは開く前にブックマークを並べ直す
+    // Rebuild the Bookmarks and Extensions menus right before they open.
     if let Some(menu) = menu::bookmarks_menu() {
         menu.setDelegate(Some(ProtocolObject::from_ref(&*controller)));
     }
-    // 「拡張機能」メニューも、開く前に表示中のスペースの拡張を並べ直す
     if let Some(menu) = menu::extensions_menu() {
         menu.setDelegate(Some(ProtocolObject::from_ref(&*controller)));
     }
 
     #[expect(
         deprecated,
-        reason = "activate() では他のアプリの前に出ないことがあるため"
+        reason = "activate() sometimes fails to bring the app in front of other apps"
     )]
     app.activateIgnoringOtherApps(true);
     app.run();

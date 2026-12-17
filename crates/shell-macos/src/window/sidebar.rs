@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! 垂直タブのサイドバーとタブの行。
+//! Vertical-tab sidebar and tab rows.
 
 use crate::cocoa::{TargetAction, button};
 use crate::ui::is_same_object;
@@ -31,54 +31,46 @@ use crate::ui::{self, FlippedView, secondary_symbol_button, symbol_image};
 use crate::webkit::{is_muted, is_playing_audio, tab_label};
 use crate::window::address_bar::ADDRESS_BAR_FILL_ALPHA;
 
-/// 表示中のタブの行の塗りの濃さ（ダークのテーマ。ライトはアドレスバーと同じ ADDRESS_BAR_FILL_ALPHA）
+/// Active row fill alpha in dark mode; light mode uses `ADDRESS_BAR_FILL_ALPHA`.
 pub(crate) const ACTIVE_ROW_DARK_FILL_ALPHA: f64 = 0.18;
 use crate::window::{WindowController, controller_for_view};
 
-/// 垂直タブのサイドバーの幅の既定値
 pub(crate) const SIDEBAR_WIDTH: f64 = 240.0;
 
-/// ファビコンだけを表示するときのサイドバーの幅
 pub(crate) const SIDEBAR_COMPACT_WIDTH: f64 = 52.0;
 
-/// ドラッグで変えられる、文字を出すときの幅の下限と上限
+/// Drag-resize limits while titles are shown.
 pub(crate) const SIDEBAR_MIN_WIDTH: f64 = 160.0;
 pub(crate) const SIDEBAR_MAX_WIDTH: f64 = 480.0;
 
-/// ドラッグでこれより細くしたら、ファビコンだけの表示にする
+/// Dragging narrower than this switches to favicon-only.
 pub(crate) const SIDEBAR_COMPACT_THRESHOLD: f64 = 110.0;
 
-/// サイドバーの右端の、幅を変えるためにつかめる部分の幅（境目をはさんで左右に半分ずつ）
+/// Width of the resize handle, centered on the sidebar's right edge.
 pub(crate) const SIDEBAR_DIVIDER_WIDTH: f64 = 6.0;
 
-/// サイドバーの内側の余白
 pub(crate) const SIDEBAR_PADDING: f64 = 8.0;
 
-/// 「新しいタブ」ボタンの左端（タブの行のファビコンと位置をそろえる）
+/// Aligned with the tab rows' favicons.
 pub(crate) const NEW_TAB_LEADING: f64 = SIDEBAR_PADDING + 10.0;
 
-/// サイドバーのタブ 1 行の高さ
 pub(crate) const TAB_ROW_HEIGHT: f64 = 32.0;
 
-/// タブの行の角の丸み
 pub(crate) const TAB_ROW_CORNER_RADIUS: f64 = 8.0;
 
-/// タブの行の左端からファビコンまでの余白
 pub(super) const TAB_ICON_LEADING: f64 = 10.0;
 
-/// ファビコンの表示サイズ
 pub(crate) const FAVICON_SIZE: f64 = 16.0;
 
-/// タブの行の閉じるボタン（とピン）の記号の大きさ（pt）
 pub(crate) const TAB_CLOSE_SYMBOL_SIZE: f64 = 10.0;
 
-/// 細い表示で、カーソルが乗ったタブのファビコンの左上に出す閉じるボタンの大きさと、× の大きさ
+/// Size of the compact-mode close badge at the favicon's top-left, and of its × symbol.
 const COMPACT_CLOSE_SIZE: f64 = 14.0;
 const COMPACT_CLOSE_SYMBOL_SIZE: f64 = 7.0;
 
 define_class!(
-    /// サイドバーのタブ 1 行。押すとそのタブに切り替え、上下にドラッグすると並べ替える。
-    /// 閉じるボタン以外の場所（ファビコン・タイトル）の操作はこの行で受け取る。
+    /// One sidebar tab row: click activates the tab, vertical drag reorders.
+    /// Handles all clicks except those on buttons.
     #[unsafe(super(NSBox, NSView, NSResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "NoctisTabRowView"]
@@ -87,7 +79,7 @@ define_class!(
     impl TabRowView {
         #[unsafe(method_id(hitTest:))]
         fn hit_test(&self, point: NSPoint) -> Option<Retained<NSView>> {
-            // SAFETY: 親クラスの hitTest: を同じ引数で呼ぶ（戻り値はビューまたは nil）
+            // SAFETY: Calls the superclass hitTest: with the same argument; returns a view or nil.
             let hit: Option<Retained<NSView>> = unsafe { msg_send![super(self), hitTest: point] };
             match hit {
                 Some(hit) if hit.isKindOfClass(NSButton::class()) => Some(hit),
@@ -131,7 +123,6 @@ define_class!(
             }
         }
 
-        /// VoiceOver などの「押す」操作。クリックと同じく、そのタブに切り替える
         #[unsafe(method(accessibilityPerformPress))]
         fn accessibility_perform_press(&self) -> bool {
             controller_for_view(self).is_some_and(|app| app.activate_tab_row(self))
@@ -139,25 +130,22 @@ define_class!(
     }
 );
 
-/// サイドバーのタブ 1 行（背景・ファビコン・タイトル・閉じるボタン）。
-/// 行は tabs と同じ順に並べ、押された行の位置からタブを引く。閉じるボタンは tag にタブの ID を入れる。
+/// Views of one tab row. Rows are kept in `tabs` order, so a row's index identifies its tab;
+/// close buttons carry the tab ID in their tag.
 pub(crate) struct TabRow {
     pub(crate) background: Retained<TabRowView>,
     pub(crate) icon: Retained<NSImageView>,
     pub(crate) title: Retained<NSTextField>,
-    /// 音が鳴っている（またはミュートした）タブのスピーカー。押すとミュートを切り替える
     pub(crate) audio: Retained<NSButton>,
     pub(crate) close: Retained<NSButton>,
-    /// 細い表示で、カーソルが乗ったときにファビコンの左上に出す閉じるボタン（丸い台の上の ×）
+    /// Compact-mode close badge shown over the favicon's top-left on hover.
     pub(crate) compact_close: Retained<NSBox>,
     compact_close_button: Retained<NSButton>,
-    /// エージェントやターミナルが動いているときに、閉じるボタンの位置に出す点滅する黄色い丸
     pub(crate) busy: Retained<NSBox>,
-    /// ファビコンの左の余白（フォルダに入れたタブは字下げする）
+    /// Favicon leading inset; tabs in folders are indented.
     pub(crate) indent: Retained<objc2_app_kit::NSLayoutConstraint>,
 }
 
-/// タブの行の中身を横に並べる制約を付け、ファビコンの左の余白の制約を返す
 fn layout_tab_row_horizontally(
     content: &NSView,
     icon: &NSView,
@@ -165,8 +153,8 @@ fn layout_tab_row_horizontally(
     audio: &NSView,
     close: &NSView,
 ) -> Retained<objc2_app_kit::NSLayoutConstraint> {
-    // 幅が狭くなる（ファビコンだけの表示）とタイトルと閉じるボタンは右にはみ出して隠れる。
-    // ファビコンは行の左端から一定の位置なので、細い表示ではちょうど中央に来る
+    // When the row is narrow (favicon-only), the title and close button overflow to the right and are hidden.
+    // The favicon sits at a fixed offset from the leading edge, which centers it in compact mode.
     let indent = icon
         .leadingAnchor()
         .constraintEqualToAnchor_constant(&content.leadingAnchor(), TAB_ICON_LEADING);
@@ -193,13 +181,10 @@ fn layout_tab_row_horizontally(
     indent
 }
 
-/// ファビコンがないときのアイコン。
 pub(crate) fn default_favicon() -> Retained<NSImage> {
     symbol_image("globe", "Web ページ").expect("SF Symbol exists")
 }
 
-/// タブの行を縦に並べる一覧と、それを載せるスクロールビュー（タブが多いときはスクロールする）。
-/// 一覧はスクロールビューの中身（上端を原点にするビュー）に置き、上から詰める
 fn make_tab_list(
     mtm: MainThreadMarker,
 ) -> (
@@ -213,7 +198,7 @@ fn make_tab_list(
     tab_list.setSpacing(2.0);
     tab_list.setTranslatesAutoresizingMaskIntoConstraints(false);
 
-    // SAFETY: FlippedView は NSView の子クラスで、init で使える状態になる
+    // SAFETY: FlippedView subclasses NSView and is usable after init.
     let document: Retained<FlippedView> = unsafe { msg_send![FlippedView::alloc(mtm), init] };
     document.setTranslatesAutoresizingMaskIntoConstraints(false);
     document.addSubview(&tab_list);
@@ -227,16 +212,14 @@ fn make_tab_list(
 }
 
 impl WindowController {
-    /// 垂直タブのサイドバーを作る（上に「新しいタブ」、その下にタブの一覧）。
     pub(crate) fn make_sidebar(&self) -> (Retained<NSVisualEffectView>, Retained<NSStackView>) {
         let mtm = self.mtm();
-        // ツールバーと同じぼかしにして、ツールバーとひと続きに見せる
+        // Same blur as the toolbar so they read as one surface.
         let sidebar = ui::chrome_backdrop(mtm);
         sidebar.setAutoresizingMask(NSAutoresizingMaskOptions::ViewHeightSizable);
-        // 細くするアニメーションの途中で、はみ出した文字がページの上に描かれないようにする
+        // Keep overflowing text from drawing over the page during the narrowing animation.
         sidebar.setClipsToBounds(true);
 
-        // 「新しいタブ」（＋ のアイコンと文字。アイコンはタブの行のファビコンと同じ位置）
         let new_tab_icon = secondary_symbol_button(mtm, "plus", "新しいタブ", self, sel!(newTab:));
         new_tab_icon.setToolTip(Some(&NSString::from_str("新しいタブ")));
         sidebar.addSubview(&new_tab_icon);
@@ -255,7 +238,6 @@ impl WindowController {
         let _ = self.ivars().tab_list_document.set(document.clone());
         sidebar.addSubview(&scroll);
 
-        // 下部のウィジェット（タブの一覧の下端を、その上端に付ける）
         let widgets = self.make_sidebar_widgets(&sidebar, SIDEBAR_PADDING);
         let clip = scroll.contentView();
         let constraints = [
@@ -323,10 +305,9 @@ impl WindowController {
         (sidebar, tab_list)
     }
 
-    /// サイドバーのタブ 1 行を作る。
     pub(crate) fn make_tab_row(&self, tab_list: &NSStackView) -> TabRow {
         let mtm = self.mtm();
-        // SAFETY: TabRowView は NSBox の子クラスで、init で使える状態になる
+        // SAFETY: TabRowView subclasses NSBox and is usable after init.
         let background: Retained<TabRowView> = unsafe { msg_send![TabRowView::alloc(mtm), init] };
         background.setBoxType(NSBoxType::Custom);
         background.setTitlePosition(NSTitlePosition::NoTitle);
@@ -358,11 +339,10 @@ impl WindowController {
         );
         audio.setHidden(true);
 
-        // VoiceOver では、行全体を 1 つのタブ（タブのボタン）として扱う。
-        // 名前はタイトル（refresh_tab_list で入れる）なので、文字を隠すコンパクト表示でも読み上げて操作できる。
-        // ファビコンとタイトルは行の名前と重なるので、個別には読ませない
+        // VoiceOver treats the whole row as one tab button named by the title (set in refresh_tab_list),
+        // so it stays usable in compact mode; the favicon and title are not exposed separately.
         background.setAccessibilityElement(true);
-        // SAFETY: AppKit が定義する、変わらない定数を読むだけ
+        // SAFETY: Reads immutable AppKit constants.
         let (role, subrole) = unsafe {
             (
                 NSAccessibilityRadioButtonRole,
@@ -409,8 +389,7 @@ impl WindowController {
         let indent = layout_tab_row_horizontally(&content, &icon, &title, &audio, &close);
         let (compact_close, compact_close_button) = self.make_compact_close(&content, &icon);
         let busy = super::tab_activity::make_busy_dot(&content, &close);
-        // カーソルが乗ったら閉じるボタンを出す（行の大きさが変わっても追う）
-        // SAFETY: 持ち主は行のビュー（追跡の範囲は行が持つので、行より長く生きない）。userInfo は使わない
+        // SAFETY: The row owns the tracking area, so it never outlives its owner (the row); no userInfo.
         let tracking = unsafe {
             NSTrackingArea::initWithRect_options_owner_userInfo(
                 NSTrackingArea::alloc(),
@@ -436,7 +415,6 @@ impl WindowController {
         }
     }
 
-    /// タブの行の閉じるボタン（小さめの ×。カーソルが乗ったときだけ出す）
     fn make_tab_close_button(&self) -> Retained<NSButton> {
         let close = secondary_symbol_button(
             self.mtm(),
@@ -449,14 +427,13 @@ impl WindowController {
         close.setSymbolConfiguration(Some(
             &NSImageSymbolConfiguration::configurationWithPointSize_weight(
                 TAB_CLOSE_SYMBOL_SIZE,
-                // SAFETY: AppKit が定義する変更されない定数を読むだけ
+                // SAFETY: Reads an immutable AppKit constant.
                 unsafe { objc2_app_kit::NSFontWeightRegular },
             ),
         ));
         close
     }
 
-    /// 細い表示の閉じるボタン。ファビコンの左上の角に中心を置く丸い台の上に × を載せる
     fn make_compact_close(
         &self,
         content: &NSView,
@@ -476,7 +453,7 @@ impl WindowController {
         let button = ui::symbol_button(mtm, "xmark", "タブを閉じる", self, sel!(closeTabRow:));
         let configuration = NSImageSymbolConfiguration::configurationWithPointSize_weight(
             COMPACT_CLOSE_SYMBOL_SIZE,
-            // SAFETY: AppKit が定義する変更されない定数を読むだけ
+            // SAFETY: Reads an immutable AppKit constant.
             unsafe { objc2_app_kit::NSFontWeightBold },
         );
         button.setSymbolConfiguration(Some(&configuration));
@@ -517,7 +494,6 @@ impl WindowController {
         (badge, button)
     }
 
-    /// タブの行にカーソルが乗った / 離れた。その行の閉じるボタンを出し入れする
     pub(crate) fn set_tab_row_hovered(&self, row: &TabRowView, hovered: bool) {
         let rows = self.ivars().tab_rows.borrow();
         let tabs = self.ivars().tabs.borrow();
@@ -537,9 +513,8 @@ impl WindowController {
         self.refresh_row_close(tab, row);
     }
 
-    /// 閉じるボタンを出すか。カーソルが乗ったタブだけに出す（ピン留めは代わりのピンを常に出す）。
-    /// エージェントやターミナルが動いているタブは、カーソルが乗っていなければ代わりに黄色い丸を出す。
-    /// 細い表示では、カーソルが乗ったタブのファビコンの左上に出す
+    /// Close button only on hover (pinned tabs always show their pin); busy tabs show the busy dot
+    /// when not hovered; compact mode uses the badge over the favicon.
     pub(crate) fn refresh_row_close(&self, tab: &super::Tab, row: &TabRow) {
         let hovered = self.ivars().hovered_tab.get() == Some(tab.id);
         let compact = self.ivars().sidebar_compact.get();
@@ -550,7 +525,6 @@ impl WindowController {
             .setHidden(!(compact && hovered && !tab.pinned));
     }
 
-    /// サイドバーのタブの一覧を、タブの並び・タイトル・表示中のタブに合わせて更新する。
     pub(crate) fn refresh_tab_list(&self) {
         let Some(tab_list) = self.ivars().tab_list.get() else {
             return;
@@ -568,12 +542,10 @@ impl WindowController {
         }
         let active = self.ivars().active_tab.get();
         let compact = self.ivars().sidebar_compact.get();
-        // 細い表示では文字を消す（アニメーション中はフェードする）
         let text_alpha = if compact { 0.0 } else { 1.0 };
         if let Some(new_tab) = self.ivars().sidebar_new_tab_title.get() {
             new_tab.setAlphaValue(text_alpha);
         }
-        // スペースの見出しとタブの行を、スペースの順に並べる
         drop(rows);
         drop(tabs);
         self.arrange_tab_list(tab_list);
@@ -587,7 +559,7 @@ impl WindowController {
                 Some(pending) => pending.url.clone(),
                 None => tab_label(&tab.web_view),
             };
-            // 同じサイトのまとめに入ったタブは、見出しの名前の部分を省く
+            // Tabs inside a site stack omit the stack's name from their label.
             let label = self.stacked_label(tab.id, label);
             let stacked = self.site_stack_name(tab.id).is_some();
             let label = NSString::from_str(&label);
@@ -596,9 +568,8 @@ impl WindowController {
             row.background.setToolTip(Some(&label));
             row.background.setAccessibilityLabel(Some(&label));
             row.background.setAccessibilitySelected(is_active);
-            // タブのボタンの値は、選ばれていれば 1
             let selected = NSNumber::new_bool(is_active);
-            // SAFETY: タブのボタン（ラジオボタンの役割）の値は NSNumber
+            // SAFETY: A radio-button-role element's accessibility value is an NSNumber (1 when selected).
             unsafe { row.background.setAccessibilityValue(Some(&selected)) };
             row.close.setTag(tab.id.tag());
             row.compact_close_button.setTag(tab.id.tag());
@@ -608,13 +579,11 @@ impl WindowController {
             }
             row.title.setAlphaValue(text_alpha);
             row.close.setAlphaValue(text_alpha);
-            // フォルダに入れたタブは字下げする（細い表示では字下げしない）
             row.indent.setConstant(if stacked && !compact {
                 TAB_ICON_LEADING + super::tab_groups::FOLDER_INDENT
             } else {
                 row_indent(&tabs, tab, split, compact)
             });
-            // 音が鳴っているか、ミュートしたタブだけにスピーカーを出す
             let muted = is_muted(&tab.web_view);
             let playing = tab.pending.is_none() && is_playing_audio(&tab.web_view);
             row.audio.setHidden(!(muted || playing));
@@ -627,7 +596,7 @@ impl WindowController {
             };
             row.audio.setImage(symbol_image(symbol, label).as_deref());
             row.audio.setToolTip(Some(&NSString::from_str(label)));
-            // 閉じるボタンは表示中のタブだけに出す。ピン留めしたタブは、代わりにピンを出す（押すと外す）
+            // Pinned tabs show a pin (click to unpin) in place of the close button.
             if tab.pinned {
                 row.close
                     .setImage(symbol_image("pin.fill", "ピン留めを外す").as_deref());
@@ -642,10 +611,8 @@ impl WindowController {
                 row.close.set_target_action(self, sel!(closeTabRow:));
             }
             self.refresh_row_close(tab, row);
-            // 右クリックで、並べて表示などを選べる
-            // SAFETY: 行のビューが右クリックで出すメニューを入れるだけ（行が持つ）
+            // SAFETY: Sets the row's context menu; the row retains it.
             unsafe { row.background.setMenu(Some(&self.tab_context_menu(tab.id))) };
-            // 表示中のタブを塗る
             let fill = if is_active {
                 crate::ui::label_fill_color(ADDRESS_BAR_FILL_ALPHA, ACTIVE_ROW_DARK_FILL_ALPHA)
             } else {
@@ -655,11 +622,9 @@ impl WindowController {
         }
         drop(rows);
         drop(tabs);
-        // Split View のもう一方のタブの URL を、アドレスバーの右（左）のカプセルに出す
         self.refresh_split_address();
     }
 
-    /// サイドバーのタブの行 `row` のタブに切り替える。行が見つからなければ false
     pub(crate) fn activate_tab_row(&self, row: &TabRowView) -> bool {
         let index = self
             .ivars()
@@ -675,7 +640,7 @@ impl WindowController {
 }
 
 define_class!(
-    /// サイドバーの右端。左右にドラッグして幅を変える（細くしすぎるとファビコンだけの表示になる）
+    /// Right edge of the sidebar; drag to resize (too narrow switches to favicon-only).
     #[unsafe(super(NSView, NSResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "NoctisSidebarDivider"]
@@ -708,7 +673,6 @@ define_class!(
 );
 
 impl SidebarDivider {
-    /// ドラッグしているウィンドウと、カーソルの左端からの位置
     fn drag_target(&self, event: &NSEvent) -> Option<(Retained<WindowController>, f64)> {
         let root = self.window()?.contentView()?;
         let point = root.convertPoint_fromView(event.locationInWindow(), None);
@@ -716,20 +680,19 @@ impl SidebarDivider {
     }
 }
 
-/// サイドバーの右端の、幅を変えるためにつかむ部分を作る（位置は layout_content が決める）
 pub(crate) fn make_sidebar_divider(mtm: MainThreadMarker) -> Retained<NSView> {
-    // SAFETY: SidebarDivider は NSView の子クラスで、init で使える状態になる
+    // SAFETY: SidebarDivider subclasses NSView and is usable after init.
     let divider: Retained<SidebarDivider> = unsafe { msg_send![SidebarDivider::alloc(mtm), init] };
     divider.setAccessibilityElement(true);
-    // SAFETY: AppKit が定義する定数を読むだけ
+    // SAFETY: Reads an AppKit-defined constant.
     divider.setAccessibilityRole(Some(unsafe { NSAccessibilitySplitterRole }));
     divider.setAccessibilityLabel(Some(&NSString::from_str("サイドバーの幅")));
     Retained::into_super(divider)
 }
 
 impl WindowController {
-    /// ドラッグ中のサイドバーの幅を、カーソルの位置 `x` に合わせる。
-    /// SIDEBAR_COMPACT_THRESHOLD より細くしたらファビコンだけの表示にし、切り替わるときはアニメーションする
+    /// Follows the cursor `x` while dragging. Below `SIDEBAR_COMPACT_THRESHOLD` switches to
+    /// favicon-only, animating the transition.
     pub(crate) fn resize_sidebar(&self, x: f64) {
         let ivars = self.ivars();
         let compact = x < SIDEBAR_COMPACT_THRESHOLD;
@@ -746,7 +709,7 @@ impl WindowController {
         }
     }
 
-    /// ドラッグし終えた。次に開くウィンドウのために幅を保存する（ファビコンだけなら SIDEBAR_COMPACT_WIDTH）
+    /// Persists the width for new windows.
     pub(crate) fn save_sidebar_width(&self) {
         let ivars = self.ivars();
         let width = if ivars.sidebar_compact.get() {
@@ -761,8 +724,8 @@ impl WindowController {
     }
 }
 
-/// タブの行のファビコンの左の余白。フォルダに入れたタブは字下げする。Split View の 2 つのタブは、
-/// 左のタブの置き場所（フォルダ）に合わせて字下げする（細い表示では字下げしない）
+/// Favicon leading inset. Tabs in folders are indented; both Split View tabs follow the left tab's
+/// folder. No indentation in compact mode.
 fn row_indent(
     tabs: &[super::Tab],
     tab: &super::Tab,

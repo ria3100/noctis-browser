@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! ウィンドウの右側のチャットのカラムの開閉と幅（中身は `crate::chat`）。
+//! Opening, closing and resizing the chat column on the right (contents live in `crate::chat`).
 
 use std::cell::OnceCell;
 use std::ptr::NonNull;
@@ -23,14 +23,14 @@ use crate::ui::{animation_duration, is_same_object};
 use crate::window::layout::PanelChange;
 use crate::window::{TabId, WindowController, controller_for_view};
 
-/// 開閉のアニメーションの長さ（秒。サイドバーと同じ）
+/// Open/close animation duration, in seconds.
 const CHAT_ANIMATION_DURATION: f64 = 0.25;
 
-/// 左端の、幅を変えるためにつかむ部分の幅
+/// Width of the drag handle on the column's left edge, in points.
 pub(crate) const CHAT_DIVIDER_WIDTH: f64 = 6.0;
 
 define_class!(
-    /// チャットのカラムの左端の、幅を変えるためにつかむ部分
+    /// Drag handle on the chat column's left edge for resizing.
     #[unsafe(super(NSView, objc2_app_kit::NSResponder, objc2_foundation::NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "NoctisChatDivider"]
@@ -67,7 +67,7 @@ define_class!(
 );
 
 impl ChatDivider {
-    /// ドラッグしているウィンドウと、カーソルの左端からの位置
+    /// The dragged window and the cursor's offset from the column's left edge.
     fn drag_target(&self, event: &NSEvent) -> Option<(Retained<WindowController>, f64)> {
         let root = self.window()?.contentView()?;
         let point = root.convertPoint_fromView(event.locationInWindow(), None);
@@ -75,10 +75,10 @@ impl ChatDivider {
     }
 
     fn make(mtm: MainThreadMarker) -> Retained<NSView> {
-        // SAFETY: ChatDivider は NSView の子クラスで、init で使える状態になる
+        // SAFETY: ChatDivider subclasses NSView and is usable after `init`.
         let divider: Retained<ChatDivider> = unsafe { msg_send![ChatDivider::alloc(mtm), init] };
         divider.setAccessibilityElement(true);
-        // SAFETY: AppKit が定義する定数を読むだけ
+        // SAFETY: Reads an AppKit-defined constant.
         divider.setAccessibilityRole(Some(unsafe { NSAccessibilitySplitterRole }));
         divider.setAccessibilityLabel(Some(&NSString::from_str("エージェントの幅")));
         Retained::into_super(divider)
@@ -90,7 +90,6 @@ impl WindowController {
         &self.ivars().chat_panel
     }
 
-    /// 保存しておいた幅を読む
     pub(crate) fn load_chat_width(&self) {
         let width = NSUserDefaults::standardUserDefaults()
             .doubleForKey(&NSString::from_str(DEFAULTS_CHAT_WIDTH));
@@ -101,7 +100,7 @@ impl WindowController {
         });
     }
 
-    /// 開いているときのカラムの幅（閉じていれば 0）
+    /// Column width while open; 0 when closed.
     pub(crate) fn chat_column_width(&self) -> f64 {
         if self.ivars().chat_visible.get() {
             self.ivars().chat_width.get()
@@ -110,7 +109,7 @@ impl WindowController {
         }
     }
 
-    /// 「表示」>「エージェント」。開いていれば閉じる
+    /// View > Agent: toggles the column.
     pub(crate) fn toggle_chat(&self) {
         if self.ivars().chat_visible.get() {
             self.hide_chat();
@@ -123,13 +122,13 @@ impl WindowController {
         self.ivars().chat_visible.get()
     }
 
-    /// 「表示」>「エージェント」。表示中のタブ（panel_tab）のカラムを開き、入力欄を入力の対象にする
+    /// View > Agent: opens the column for `panel_tab` and focuses the input field.
     pub(crate) fn show_chat(&self) {
         self.open_chat(PanelChange::User);
     }
 
-    /// panel_tab のカラムを開き、そのタブの会話を出す（初めてなら作る）。メニューなどで開くときは入力欄を入力の対象にして
-    /// アニメーションで開き、タブを切り替えたときはすぐ開く
+    /// Opens the column for `panel_tab` with its conversation (created on first use). From menus it
+    /// animates and focuses the input; on tab switches it opens immediately.
     pub(crate) fn open_chat(&self, change: PanelChange) {
         if self.is_private() {
             return;
@@ -152,7 +151,7 @@ impl WindowController {
             tab.chat_open = true;
             tab.chat_session.clone()
         };
-        // 消した会話なら、何も選んでいない状態（次の発言で新しく作る）
+        // A deleted conversation shows the empty state; the next message creates a new one.
         let session = key.as_deref().and_then(agent::session_for_key);
         if ivars.chat_panel.get().is_none() {
             let panel = ChatPanel::new(self.mtm(), session);
@@ -162,7 +161,7 @@ impl WindowController {
             root.addSubview(&divider);
             let _ = ivars.chat_panel.set(panel);
             let _ = ivars.chat_divider.set(divider);
-            // 閉じた状態（右の外）から開くアニメーションを始める
+            // Start the animation from the closed position (off the right edge).
             self.layout_content();
         }
         let Some(panel) = ivars.chat_panel.get() else {
@@ -171,7 +170,7 @@ impl WindowController {
         panel.show_tab_session(session);
         let was_visible = ivars.chat_visible.replace(true);
         self.refresh_chat_button();
-        // 開閉の状態は次の起動のために保存する
+        // Persist the open state for the next launch.
         crate::app::save_all_sessions();
         panel.view().setHidden(false);
         if change == PanelChange::User {
@@ -182,7 +181,7 @@ impl WindowController {
         }
     }
 
-    /// 「表示」>「エージェント」で閉じる（会話は続く。入力中ならページに戻す）
+    /// Closes the column; the conversation continues. Returns focus to the page if the input had it.
     pub(crate) fn hide_chat(&self) {
         if let Some(owner) = self.panel_tab()
             && let Some(tab) = self
@@ -197,7 +196,7 @@ impl WindowController {
         self.close_chat_column(true);
     }
 
-    /// カラムを閉じる（タブの開閉の状態は変えない）。`animate` でなければすぐ閉じる
+    /// Closes the column without changing the tab's open state; closes immediately unless `animate`.
     pub(crate) fn close_chat_column(&self, animate: bool) {
         let ivars = self.ivars();
         ivars.chat_visible.set(false);
@@ -219,7 +218,7 @@ impl WindowController {
         }
     }
 
-    /// カラムで会話を切り替えた・新しく作った。panel_tab の会話として覚える
+    /// Records the conversation selected or created in the column as `panel_tab`'s.
     pub(crate) fn set_tab_chat_session(&self, session: Option<SessionId>) {
         let Some(owner) = self.panel_tab() else {
             return;
@@ -239,7 +238,6 @@ impl WindowController {
         }
     }
 
-    /// 会話 `key` を持つタブ（なければ None）
     pub(crate) fn tab_with_chat_session(&self, key: &str) -> Option<TabId> {
         self.ivars()
             .tabs
@@ -249,7 +247,7 @@ impl WindowController {
             .map(|t| t.id)
     }
 
-    /// 開閉を反映する（`animate` ならアニメーションで。閉じたら隠す）
+    /// Applies the open state; hides the column once closed.
     fn apply_chat(&self, animate: bool) {
         if animate {
             self.animate_chat();
@@ -263,11 +261,10 @@ impl WindowController {
         }
     }
 
-    /// 開閉をアニメーションで反映する。閉じ終わったら隠す
     fn animate_chat(&self) {
         let this = self.retain();
         let changes = RcBlock::new(move |context: NonNull<NSAnimationContext>| {
-            // SAFETY: AppKit がアニメーション中だけ有効なコンテキストを渡す
+            // SAFETY: AppKit passes a context valid for the duration of the animation.
             let context = unsafe { context.as_ref() };
             context.setDuration(animation_duration(CHAT_ANIMATION_DURATION));
             context.setAllowsImplicitAnimation(true);
@@ -285,7 +282,7 @@ impl WindowController {
         NSAnimationContext::runAnimationGroup_completionHandler(&changes, Some(&completion));
     }
 
-    /// ドラッグ中の幅を、カーソルの位置 `x`（ウィンドウの左端から）に合わせる
+    /// Resizes during a drag to cursor position `x`, measured from the window's left edge.
     fn resize_chat(&self, x: f64) {
         let Some(root) = self.ivars().window.get().and_then(|w| w.contentView()) else {
             return;
@@ -295,14 +292,14 @@ impl WindowController {
         self.layout_content();
     }
 
-    /// layout_content から: カラムと左端のつかむ部分を置く（`right` はカラムの右端（ウィンドウの右端から余白の分内側）、
-    /// `bottom` は下部ターミナルの上端、`height` はそこからツールバーの下までの高さ）
+    /// Called from layout_content. `right` is the column's right edge (inset from the window edge),
+    /// `bottom` the top of the bottom terminal, `height` the height from there to the toolbar.
     pub(crate) fn layout_chat(&self, right: f64, bottom: f64, height: f64) {
         let ivars = self.ivars();
         let width = ivars.chat_width.get();
         let visible = ivars.chat_visible.get();
         if let Some(panel) = ivars.chat_panel.get() {
-            // 閉じるときは右へずらしてウィンドウの外に出す（`right` の右には余白がある）
+            // When closed, slide right out of the window (there is margin to the right of `right`).
             let x = if visible {
                 right - width
             } else {
@@ -315,8 +312,8 @@ impl WindowController {
             let view = panel.view();
             let current = view.frame();
             if current.size != frame.size {
-                // 中の Web ビューは、アニメーションの中で大きさを変えると元に戻ることがある
-                // （ターミナルを開いてもカラムの高さが縮まなかった）ので、大きさはアニメーションの外ですぐに変える
+                // Resizing the inner web view inside an animation can snap back to the old size,
+                // so change the size immediately outside the animation.
                 NSAnimationContext::beginGrouping();
                 let context = NSAnimationContext::currentContext();
                 context.setDuration(0.0);
@@ -324,13 +321,13 @@ impl WindowController {
                 view.setFrame(objc2_foundation::NSRect::new(current.origin, frame.size));
                 NSAnimationContext::endGrouping();
             }
-            // 位置（開閉で横に滑らせる）はアニメーションさせる
+            // Animate only the position (the horizontal slide).
             view.setFrameOrigin(frame.origin);
         }
         if let Some(divider) = ivars.chat_divider.get() {
             divider.setHidden(!visible);
             divider.setFrame(objc2_foundation::NSRect::new(
-                // ページとの間の余白の真ん中
+                // Centered in the gap next to the page.
                 objc2_foundation::NSPoint::new(
                     right - width - f64::midpoint(super::layout::PAGE_MARGIN, CHAT_DIVIDER_WIDTH),
                     bottom,

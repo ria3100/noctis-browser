@@ -2,9 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! 接続の安全性。証明書エラーのページ、利用者が認めた証明書の例外、アドレスバーの鍵アイコンと証明書の表示。
-//!
-//! 例外は「そのホストの、そのとき見せた証明書」だけを認め、アプリを終了すると消える。
+//! Connection security: certificate error pages, user-approved certificate exceptions, and the
+//! address bar lock icon. An exception covers only the certificate shown for that host and
+//! lasts until the app quits.
 
 use crate::cocoa::{NavigationActionExt, WebViewExt};
 use std::cell::RefCell;
@@ -27,65 +27,61 @@ use objc2_web_kit::{WKNavigationAction, WKNavigationType, WKWebView};
 use crate::prompts::forwarding_target;
 use crate::window::WindowController;
 
-/// 証明書エラーのページの「それでも表示する」のリンク先（ページからは開けず、noctis が受け取る）
+/// Link target of "show anyway" on the error page. Pages cannot open it; noctis intercepts it.
 pub(crate) const PROCEED_SCHEME: &str = "noctis-proceed-insecure";
 
-/// Security.framework の SecTrustRef の中身（型の確認に使う）
+/// Pointee of Security.framework's `SecTrustRef`, for type checking.
 #[repr(C)]
 struct OpaqueSecTrust {
     _private: [u8; 0],
 }
 
-// SAFETY: Security.framework の宣言（typedef struct __SecTrust *SecTrustRef）と同じエンコーディング
+// SAFETY: Matches the Security.framework declaration `typedef struct __SecTrust *SecTrustRef`.
 unsafe impl RefEncode for OpaqueSecTrust {
     const ENCODING_REF: Encoding = Encoding::Pointer(&Encoding::Struct("__SecTrust", &[]));
 }
 
 #[link(name = "Security", kind = "framework")]
 unsafe extern "C" {
-    /// 証明書の連鎖（CFArray、所有権付き）
+    /// Returns a +1 CFArray.
     fn SecTrustCopyCertificateChain(trust: *const OpaqueSecTrust) -> *mut NSArray<AnyObject>;
-    /// 証明書の DER（CFData、所有権付き）
+    /// Returns a +1 CFData with the DER bytes.
     fn SecCertificateCopyData(certificate: *const AnyObject) -> *mut NSData;
 }
 
-// SFCertificatePanel（証明書を表示するシート）のため
+// For SFCertificatePanel.
 #[link(name = "SecurityInterface", kind = "framework")]
 unsafe extern "C" {}
 
-/// 証明書エラーのページを出している Web ビューの、エラーの内容
+/// Certificate error currently shown in a web view.
 struct PendingError {
-    /// 開こうとしたページ
     url: String,
     /// `host:port`
     host: String,
-    /// サーバーの証明書（DER）
+    /// DER
     certificate: Vec<u8>,
 }
 
 thread_local! {
-    /// Web ビュー（のアドレス）ごとの、表示中の証明書エラー
+    /// Keyed by web view address.
     static PENDING: RefCell<HashMap<usize, PendingError>> = RefCell::new(HashMap::new());
-    /// 利用者が認めた証明書（`host:port` → DER）
+    /// `host:port` → DER of the certificate the user accepted.
     static EXCEPTIONS: RefCell<HashMap<String, Vec<u8>>> = RefCell::new(HashMap::new());
 }
 
-/// 表示中のページの接続の安全性
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum State {
-    /// Web サイトではない（新しいタブ、ファイルなど）
+    /// Not a website (new tab, file, ...).
     None,
-    /// HTTPS で、ページの全体が暗号化されている
     Secure,
-    /// 暗号化されていない（HTTP）
     NotEncrypted,
-    /// HTTPS だが、ページの一部が暗号化されずに読み込まれている
+    /// HTTPS, but some subresources loaded unencrypted.
     MixedContent,
-    /// 証明書を確認できなかった（エラーのページ、または利用者が認めて表示中）
+    /// Certificate not verified: the error page, or a page shown after the user accepted it.
     CertificateError,
 }
 
-/// `url` の `host:port`（既定のポートも付ける）
+/// `host:port`, including the default port.
 fn host_key(url: &str) -> Option<String> {
     let url = url::Url::parse(url).ok()?;
     Some(format!(
@@ -106,20 +102,20 @@ fn current_url(web_view: &WKWebView) -> Option<String> {
         .map(|s| s.to_string())
 }
 
-/// サーバーの証明書（連鎖の先頭）の DER
+/// DER of the server (leaf) certificate.
 fn leaf_certificate(trust: *const OpaqueSecTrust) -> Option<Vec<u8>> {
     if trust.is_null() {
         return None;
     }
-    // SAFETY: 所有権付きの CFArray / CFData を受け取る（NSArray / NSData と同じオブジェクト）
+    // SAFETY: Takes ownership of a +1 CFArray, toll-free bridged to NSArray.
     let chain = unsafe { Retained::from_raw(SecTrustCopyCertificateChain(trust)) }?;
     let leaf = chain.firstObject()?;
-    // SAFETY: 所有権付きの CFData を受け取る（NSData と同じオブジェクト）。leaf は連鎖の中の有効な証明書
+    // SAFETY: Takes ownership of a +1 CFData (bridged to NSData); `leaf` is a valid certificate.
     let data = unsafe { Retained::from_raw(SecCertificateCopyData(&raw const *leaf)) }?;
     Some(data.to_vec())
 }
 
-/// 利用者が表示を選べる証明書のエラーと、エラーページに出す理由
+/// Certificate errors the user may bypass, with the reason shown on the error page.
 const CERTIFICATE_ERRORS: [(NSInteger, &str); 4] = [
     (
         NSURLErrorServerCertificateHasBadDate,
@@ -139,7 +135,7 @@ const CERTIFICATE_ERRORS: [(NSInteger, &str); 4] = [
     ),
 ];
 
-/// 読み込みのエラーが証明書のエラーなら、そのページの HTML（利用者が表示を選べるものだけ）
+/// HTML of the error page if `error` is a bypassable certificate error.
 pub(crate) fn certificate_error_page(web_view: &WKWebView, error: &NSError) -> Option<String> {
     let reason = CERTIFICATE_ERRORS
         .iter()
@@ -172,16 +168,15 @@ pub(crate) fn certificate_error_page(web_view: &WKWebView, error: &NSError) -> O
     ))
 }
 
-/// 閉じる Web ビューの、表示中の証明書エラーを忘れる
 pub(crate) fn forget(web_view: &WKWebView) {
     PENDING.with(|pending| pending.borrow_mut().remove(&web_view_key(web_view)));
 }
 
-/// エラーのページの「それでも表示する」が押された。証明書を例外に加えて、開こうとしたページを開く。
-/// エラーのページを出している Web ビューの、メインフレームのリンクのクリックだけを受け付ける
+/// Handles "show anyway": adds the certificate exception and loads the original page.
+/// Accepts only main-frame link clicks in the web view showing the error page.
 pub(crate) fn proceed(web_view: &WKWebView, action: &WKNavigationAction) {
     let clicked = action.navigation_type() == WKNavigationType::LinkActivated
-        // SAFETY: targetFrame の getter を読み、isMainFrame に応答する実体（WKFrameInfo）で呼ぶ
+        // SAFETY: Reads targetFrame and calls isMainFrame on the WKFrameInfo that responds to it.
         && unsafe { action.targetFrame() }.is_some_and(|frame| unsafe {
             forwarding_target(&*frame, objc2::sel!(isMainFrame)).isMainFrame()
         });
@@ -192,7 +187,7 @@ pub(crate) fn proceed(web_view: &WKWebView, action: &WKNavigationAction) {
     let Some(pending) = PENDING.with(|pending| pending.borrow_mut().remove(&key)) else {
         return;
     };
-    // エラーのページは開こうとしたページの URL で読み込んでいる
+    // The error page is loaded under the original page's URL.
     if current_url(web_view).as_deref() != Some(pending.url.as_str()) {
         return;
     }
@@ -206,7 +201,7 @@ pub(crate) fn proceed(web_view: &WKWebView, action: &WKNavigationAction) {
     }
 }
 
-/// 利用者が認めた証明書なら、それで接続を続けるための資格情報
+/// Credential that continues the connection if the server presents a user-accepted certificate.
 pub(crate) fn server_trust_credential(
     challenge: &NSURLAuthenticationChallenge,
 ) -> Option<Retained<NSURLCredential>> {
@@ -214,23 +209,23 @@ pub(crate) fn server_trust_credential(
     let space = challenge.protectionSpace();
     let space = forwarding_target(&*space, objc2::sel!(host));
     let method = space.authenticationMethod();
-    // SAFETY: Foundation が定義する定数を読むだけ
+    // SAFETY: Reads a constant defined by Foundation.
     if !method.isEqualToString(unsafe { objc2_foundation::NSURLAuthenticationMethodServerTrust }) {
         return None;
     }
     let host = format!("{}:{}", space.host(), space.port());
     let expected = EXCEPTIONS.with(|exceptions| exceptions.borrow().get(&host).cloned())?;
-    // SAFETY: NSURLProtectionSpace の serverTrust は SecTrustRef（所有権を移さない）を返す
+    // SAFETY: NSURLProtectionSpace's serverTrust returns an unowned SecTrustRef.
     let trust: *const OpaqueSecTrust = unsafe { msg_send![&*space, serverTrust] };
     if leaf_certificate(trust)? != expected {
         return None;
     }
     let class = AnyClass::get(c"NSURLCredential")?;
-    // SAFETY: trust は上で証明書を取り出せた有効な SecTrustRef。credentialForTrust: は NSURLCredential を返す
+    // SAFETY: `trust` is a valid SecTrustRef (its certificate was read above);
+    // credentialForTrust: returns an NSURLCredential.
     unsafe { msg_send![class, credentialForTrust: trust] }
 }
 
-/// 表示中のページの接続の安全性
 pub(crate) fn state(web_view: &WKWebView) -> State {
     let Some(url) = current_url(web_view) else {
         return State::None;
@@ -253,7 +248,7 @@ pub(crate) fn state(web_view: &WKWebView) -> State {
     if host_key(&url).is_some_and(|host| EXCEPTIONS.with(|e| e.borrow().contains_key(&host))) {
         return State::CertificateError;
     }
-    // SAFETY: WKWebView の hasOnlySecureContent は引数のない getter
+    // SAFETY: hasOnlySecureContent is a no-argument getter on WKWebView.
     if unsafe { web_view.hasOnlySecureContent() } {
         State::Secure
     } else {
@@ -261,7 +256,7 @@ pub(crate) fn state(web_view: &WKWebView) -> State {
     }
 }
 
-/// アドレスバーの鍵のアイコン（SF Symbols の名前と説明）
+/// Lock icon for the address bar: SF Symbol name and accessibility description.
 pub(crate) fn symbol(state: State) -> Option<(&'static str, &'static str)> {
     match state {
         State::None => None,
@@ -273,7 +268,6 @@ pub(crate) fn symbol(state: State) -> Option<(&'static str, &'static str)> {
 }
 
 impl WindowController {
-    /// アドレスバーの鍵のアイコンが押された。接続の安全性を説明し、HTTPS なら証明書を見られるようにする
     pub(crate) fn present_security_info(&self, web_view: &WKWebView) {
         let state = state(web_view);
         let host = current_url(web_view)
@@ -303,7 +297,7 @@ impl WindowController {
         alert.setMessageText(&NSString::from_str(&title));
         alert.setInformativeText(&NSString::from_str(message));
         alert.addButtonWithTitle(&NSString::from_str("OK"));
-        // SAFETY: WKWebView の serverTrust は SecTrustRef（所有権を移さない。なければ NULL）を返す
+        // SAFETY: WKWebView's serverTrust returns an unowned SecTrustRef, or NULL.
         let trust: *const OpaqueSecTrust = unsafe { msg_send![web_view, serverTrust] };
         let can_show_certificate = state != State::NotEncrypted && !trust.is_null();
         if can_show_certificate {
@@ -318,12 +312,11 @@ impl WindowController {
         });
     }
 
-    /// 表示中のページの証明書をシートで表示する（SecurityInterface の SFCertificatePanel）
     fn show_certificate(&self, web_view: &WKWebView) {
         let Some(window) = self.window() else {
             return;
         };
-        // SAFETY: WKWebView の serverTrust は SecTrustRef（所有権を移さない。なければ NULL）を返す
+        // SAFETY: WKWebView's serverTrust returns an unowned SecTrustRef, or NULL.
         let trust: *const OpaqueSecTrust = unsafe { msg_send![web_view, serverTrust] };
         let Some(class) = AnyClass::get(c"SFCertificatePanel") else {
             return;
@@ -331,8 +324,8 @@ impl WindowController {
         if trust.is_null() {
             return;
         }
-        // SAFETY: SFCertificatePanel のクラスがあることは確認済みで、trust は NULL でない。引数の型は
-        // SecurityInterface の宣言（delegate と didEndSelector はなし、contextInfo は NULL）に合わせている
+        // SAFETY: The SFCertificatePanel class exists and `trust` is non-null. Argument types
+        // follow the SecurityInterface declaration (no delegate/didEndSelector, null contextInfo).
         unsafe {
             let panel: Retained<AnyObject> = msg_send![class, sharedCertificatePanel];
             let _: () = msg_send![

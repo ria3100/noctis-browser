@@ -2,14 +2,15 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! 拡張を入れる・更新する。
+//! Installing and updating extensions.
 //!
-//! - Chrome ウェブストア: ストアのページの URL から拡張の ID を取り出し、Google の更新用の
-//!   アドレスから .crx を落とす。.crx は ZIP の前に署名のヘッダーが付いたものなので、外して ZIP にする。
-//! - ファイル: .crx・ZIP・フォルダ。
-//! - Safari 拡張: インストール済みのアプリの中の .appex（拡張の点が com.apple.Safari.web-extension のもの）。
+//! - Chrome Web Store: takes the extension ID from the store URL and downloads the .crx from
+//!   Google's update endpoint. A .crx is a ZIP with a signature header, which is stripped.
+//! - Files: .crx, ZIP or folder.
+//! - Safari extensions: .appex bundles (point com.apple.Safari.web-extension) in installed apps.
 //!
-//! どれも、いったん読み込んで名前と権限を見せ、同意を得てから一覧に加える（`Pending` → `commit`）。
+//! Each is loaded first to show its name and permissions, and added only after consent
+//! (`Pending` → `commit`).
 
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -25,31 +26,29 @@ use objc2_web_kit::WKWebExtension;
 
 use super::{Installed, Source};
 
-/// Chrome ウェブストアから落とすときに名乗る Chrome の版（古すぎると落とせない拡張がある）
+/// Chrome version reported to the Web Store; some extensions won't download for old versions.
 const CHROME_VERSION: &str = "140.0";
 
-/// 更新を確かめる間隔（秒）
+/// Seconds.
 const UPDATE_INTERVAL: u64 = 24 * 60 * 60;
 
-/// 起動してから更新を確かめ始めるまでの時間（秒。起動の処理と重ねない）
+/// Seconds after launch before the first update check, to stay clear of startup work.
 const UPDATE_DELAY: f64 = 30.0;
 
-/// Safari 拡張を探すフォルダ（ホームの下は HOME を前に付ける）
+/// Where to look for Safari extensions; relative paths are under HOME.
 const APPLICATION_DIRECTORIES: [&str; 2] = ["/Applications", "Applications"];
 
-/// Safari のWeb 拡張の、拡張の点の ID
 const SAFARI_EXTENSION_POINT: &str = "com.apple.Safari.web-extension";
 
-/// 読み込んで確認を待っている拡張
+/// An extension loaded and awaiting the user's confirmation.
 pub(crate) struct Pending {
     pub(crate) source: Source,
-    /// 読み込んだファイル（Safari 拡張以外は、確認の後に置き場所へ移す一時ファイル）
+    /// Loaded file; except for Safari extensions, a temporary file moved into place on commit.
     path: PathBuf,
     pub(crate) extension: Retained<WKWebExtension>,
 }
 
 impl Pending {
-    /// 入れるのをやめる（一時ファイルを消す）
     pub(crate) fn discard(self) {
         if self.source != Source::Safari {
             remove_path(&self.path);
@@ -71,8 +70,7 @@ fn now() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
-/// Chrome ウェブストアの URL（か拡張の ID）から、拡張の ID を取り出す。
-/// ID は a〜p の 32 文字
+/// Extension ID (32 chars of a–p) from a Chrome Web Store URL or a bare ID.
 pub(crate) fn store_id(input: &str) -> Option<String> {
     let is_id = |s: &str| s.len() == 32 && s.bytes().all(|b| (b'a'..=b'p').contains(&b));
     let input = input.trim();
@@ -87,14 +85,13 @@ pub(crate) fn store_id(input: &str) -> Option<String> {
     url.path_segments()?.find(|s| is_id(s)).map(str::to_owned)
 }
 
-/// .crx を落とすアドレス
 fn crx_url(id: &str) -> String {
     format!(
         "https://clients2.google.com/service/update2/crx?response=redirect&prodversion={CHROME_VERSION}&acceptformat=crx2,crx3&x=id%3D{id}%26uc"
     )
 }
 
-/// .crx の中の ZIP（ヘッダーを外したもの）。形式が違えば None
+/// The ZIP inside a .crx, without the header. `None` if the format is wrong.
 pub(crate) fn crx_to_zip(bytes: &[u8]) -> Option<&[u8]> {
     let word = |at: usize| -> Option<usize> {
         let slice: [u8; 4] = bytes.get(at..at + 4)?.try_into().ok()?;
@@ -104,23 +101,22 @@ pub(crate) fn crx_to_zip(bytes: &[u8]) -> Option<&[u8]> {
         return None;
     }
     let start = match word(4)? {
-        // 版 2: 公開鍵と署名の長さが続く
+        // Version 2: public key length and signature length follow.
         2 => 16 + word(8)? + word(12)?,
-        // 版 3: ヘッダーの長さが続く
+        // Version 3: header length follows.
         3 => 12 + word(8)?,
         _ => return None,
     };
     bytes.get(start..)
 }
 
-/// 一時ファイルの置き場所
 fn pending_path(extension: &str) -> Option<PathBuf> {
     let directory = super::directory()?;
     std::fs::create_dir_all(&directory).ok()?;
     Some(directory.join(format!("pending-{}{extension}", super::new_id())))
 }
 
-/// URL の中身を落とす。`done` はメインスレッドで呼ばれる
+/// Downloads `url`; `done` is called on the main thread.
 fn download(url: &str, done: impl Fn(Result<Vec<u8>, String>) + 'static) {
     let Some(url) = NSURL::URLWithString(&NSString::from_str(url)) else {
         done(Err("アドレスが正しくありません".to_owned()));
@@ -128,7 +124,7 @@ fn download(url: &str, done: impl Fn(Result<Vec<u8>, String>) + 'static) {
     };
     let handler = RcBlock::new(
         move |data: *mut NSData, _response: *mut NSURLResponse, error: *mut NSError| {
-            // SAFETY: メインキューで呼ばれ、data と error は nil か有効なオブジェクト
+            // SAFETY: Called on the main queue; `data` and `error` are nil or valid objects.
             let (data, error) = unsafe { (data.as_ref(), error.as_ref()) };
             match (data, error) {
                 (Some(data), None) => done(Ok(data.to_vec())),
@@ -137,7 +133,7 @@ fn download(url: &str, done: impl Fn(Result<Vec<u8>, String>) + 'static) {
             }
         },
     );
-    // SAFETY: delegate なしのセッション。完了ハンドラはメインキューで呼ばれる
+    // SAFETY: Session without a delegate; the completion handler runs on the main queue.
     unsafe {
         let session = NSURLSession::sessionWithConfiguration_delegate_delegateQueue(
             &NSURLSessionConfiguration::ephemeralSessionConfiguration(),
@@ -150,7 +146,6 @@ fn download(url: &str, done: impl Fn(Result<Vec<u8>, String>) + 'static) {
     }
 }
 
-/// .crx の中身を一時ファイルの ZIP にする
 fn write_crx(bytes: &[u8]) -> Result<PathBuf, String> {
     let zip = crx_to_zip(bytes).ok_or("Chrome の拡張（.crx）の形式ではありません")?;
     let path = pending_path(".zip").ok_or("一時ファイルを作れません")?;
@@ -158,7 +153,6 @@ fn write_crx(bytes: &[u8]) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-/// 一時ファイルを読み込んで、確認を待つ拡張にする
 fn open_pending(
     mtm: MainThreadMarker,
     source: Source,
@@ -187,7 +181,6 @@ fn open_pending(
     );
 }
 
-/// Chrome ウェブストアから落として読み込む
 pub(crate) fn from_store(
     mtm: MainThreadMarker,
     input: &str,
@@ -209,7 +202,6 @@ pub(crate) fn from_store(
     });
 }
 
-/// ファイル（.crx・ZIP・フォルダ）から読み込む
 pub(crate) fn from_file(
     mtm: MainThreadMarker,
     file: &Path,
@@ -255,7 +247,6 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Safari 拡張を読み込む
 pub(crate) fn from_safari(
     mtm: MainThreadMarker,
     appex: &Path,
@@ -264,7 +255,7 @@ pub(crate) fn from_safari(
     open_pending(mtm, Source::Safari, appex.to_owned(), done);
 }
 
-/// インストール済みのアプリに入っている Safari 拡張（名前と .appex の場所）
+/// Safari extensions in installed apps: name and .appex path.
 pub(crate) fn safari_extensions() -> Vec<(String, PathBuf)> {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let mut found = Vec::new();
@@ -295,7 +286,6 @@ pub(crate) fn safari_extensions() -> Vec<(String, PathBuf)> {
     found
 }
 
-/// .appex が Safari の Web 拡張なら、その名前
 fn safari_extension_name(path: &Path) -> Option<String> {
     if path.extension()? != "appex" {
         return None;
@@ -327,7 +317,7 @@ fn safari_extension_name(path: &Path) -> Option<String> {
     Some(name)
 }
 
-/// 確認が済んだ拡張を置き場所へ移して、一覧に加える
+/// Moves a confirmed extension into place and adds it to the list.
 pub(crate) fn commit(pending: &Pending) -> Result<(), String> {
     let id = match &pending.source {
         Source::Store(store) => store.clone(),
@@ -342,13 +332,13 @@ pub(crate) fn commit(pending: &Pending) -> Result<(), String> {
         } else {
             directory.join(format!("{id}.zip"))
         };
-        // 同じ拡張を入れ直すときは、前のファイルを消す
+        // Reinstalling the same extension: delete the previous file.
         remove_path(&target);
         std::fs::rename(&pending.path, &target).map_err(|e| e.to_string())?;
         target
     };
-    // 置き場所を移したので、移した先から読み込み直す（WebKit は読み込んだ場所のファイルを使う）
-    // SAFETY: 読み込んだ拡張の値を読むだけ
+    // Reload from the new location, since WebKit reads files from where they were loaded.
+    // SAFETY: Only reads a value of a loaded extension.
     let version =
         unsafe { pending.extension.version() }.map_or_else(String::new, |v| v.to_string());
     let entry = Installed {
@@ -377,13 +367,13 @@ pub(crate) fn commit(pending: &Pending) -> Result<(), String> {
     Ok(())
 }
 
-/// 起動してしばらくしたら、Chrome ウェブストアの拡張の更新を確かめる（1 日 1 回）
+/// Checks Chrome Web Store extensions for updates (at most daily), shortly after launch.
 pub(crate) fn check_updates_later(_mtm: MainThreadMarker) {
     if crate::profile::is_temporary() {
         return;
     }
     let block = RcBlock::new(|_timer: std::ptr::NonNull<NSTimer>| check_updates());
-    // SAFETY: メインスレッドで、1 回だけ動くタイマーを作るだけ
+    // SAFETY: Creates a one-shot timer on the main thread.
     let _ = unsafe {
         NSTimer::scheduledTimerWithTimeInterval_repeats_block(UPDATE_DELAY, false, &block)
     };
@@ -414,14 +404,14 @@ fn check_updates() {
             let path = path.clone();
             open_pending(mtm, Source::Store(String::new()), pending, move |result| {
                 let Ok(pending) = result else { return };
-                // SAFETY: 読み込んだ拡張の値を読むだけ
+                // SAFETY: Only reads a value of a loaded extension.
                 let version = unsafe { pending.extension.version() }
                     .map_or_else(String::new, |v| v.to_string());
                 if version == current {
                     pending.discard();
                     return;
                 }
-                // 新しい版に置き換えて、置いた場所から読み込み直す
+                // Replace with the new version and reload from its location.
                 remove_path(&path);
                 if std::fs::rename(&pending.path, &path).is_err() {
                     return;

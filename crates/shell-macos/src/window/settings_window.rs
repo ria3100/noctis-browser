@@ -2,14 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! 設定。別のウィンドウにせず、本体のウィンドウの上に重ねて出す。
-//!
-//! 開くと、ツールバーの下に重ね、サイドバーの位置に設定の分類（一般・外観・タブ・プライバシー・拡張機能・サイトの許可）、
-//! ページの板の位置にその分類の設定を出す。分類の列の右上の × か Esc で閉じて、タブの表示に戻る。
-//! 開いている間、アドレスバーには `noctis://settings/<分類>` を出す。アドレスバーにこの URL を入れても開ける。
-//! 設定は見出しの下の角丸の枠にまとめ、1 行ずつ「名前（と説明）」を左、操作を右に置く。
-//! 入れる・切るはスイッチ、選ぶものはポップアップ、消去などはボタン。
-//! 「サイトの許可」は表なので、枠ではなく一覧（`site_permissions_window.rs`）をそのまま出す。
+//! Settings, shown as an overlay below the toolbar: the pane list where the sidebar is and the selected
+//! pane where the page is. While open the address bar shows `noctis://settings/<pane>`, which also opens it.
 
 use std::cell::{Cell, RefCell};
 
@@ -33,60 +27,59 @@ use crate::cocoa::{TargetAction, button};
 use crate::ui::{FlippedView, secondary_symbol_button, symbol_image};
 use objc2_app_kit::NSLayoutConstraint;
 
-/// 分類の列の左右の余白（幅は開くときのサイドバーの幅に合わせる）
+/// Horizontal inset of the pane list (its width follows the sidebar width when opened).
 const NAV_INSET: f64 = 10.0;
 
-/// 閉じるボタンの右の余白
+/// Trailing inset of the close button.
 const NAV_CLOSE_TRAILING: f64 = 14.0;
 
-/// 「設定」の題名の上端・左の余白と文字の大きさ
+/// Top/leading inset and font size of the Settings title.
 const NAV_TITLE_TOP: f64 = 14.0;
 const NAV_TITLE_LEADING: f64 = 18.0;
 const NAV_TITLE_FONT_SIZE: f64 = 17.0;
 
-/// 分類の一覧の上端
+/// Top of the pane list.
 const NAV_TOP: f64 = 50.0;
 
-/// 設定の URL の頭（後ろに分類の名前を付ける）
+/// Followed by the pane slug.
 const SETTINGS_URL_PREFIX: &str = "noctis://settings";
 
-/// 分類の 1 行の高さ、行どうしの間
+/// Pane list row height and spacing.
 const NAV_ROW_HEIGHT: f64 = 30.0;
 const NAV_ROW_SPACING: f64 = 2.0;
 
-/// 右側の上下左右の余白
+/// Insets of the right side.
 const PANE_INSET: f64 = 28.0;
 const PANE_TOP: f64 = 24.0;
 
-/// 分類の題名の文字の大きさ、見出しの文字の大きさ、見出しと枠の間、枠どうしの間
+/// Pane title font size, section heading font size, heading-to-card gap, and card spacing.
 const PANE_TITLE_FONT_SIZE: f64 = 20.0;
 const SECTION_TITLE_FONT_SIZE: f64 = 13.0;
 const SECTION_TITLE_GAP: f64 = 6.0;
 const SECTION_SPACING: f64 = 22.0;
 
-/// 「サイトの許可」の一覧の上端（題名の下）
+/// Top of the site permissions list (below the title).
 const PERMISSIONS_TOP: f64 = 64.0;
 
-/// 枠の塗り（文字色に対する不透明度）と角の丸み
+/// Card fill (opacity relative to the label color) and corner radius.
 const CARD_FILL_ALPHA: f64 = 0.05;
 const CARD_CORNER_RADIUS: f64 = 10.0;
 
-/// 枠の中の 1 行の最小の高さと、上下・左右の余白、説明の文字の大きさ
+/// Card row minimum height, vertical/horizontal insets, and description font size.
 const ROW_MIN_HEIGHT: f64 = 44.0;
 const ROW_VERTICAL_INSET: f64 = 10.0;
 const ROW_HORIZONTAL_INSET: f64 = 14.0;
 const ROW_DESCRIPTION_FONT_SIZE: f64 = 11.0;
 
-/// ポップアップの幅
+/// Popup button width.
 const POPUP_WIDTH: f64 = 200.0;
 
-/// 行の中の、名前と操作の間
+/// Gap between a row's label and its control.
 const ROW_SPACING: f64 = 16.0;
 
-/// 枠の最小の幅（枠は右側の板の幅いっぱいに広げる。板が狭くてもこれより縮めない）
+/// Cards fill the right side's width but never shrink below this.
 const CARD_MIN_WIDTH: f64 = 480.0;
 
-/// 設定の分類
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Pane {
     General,
@@ -133,7 +126,7 @@ impl Pane {
         }
     }
 
-    /// URL の中の分類の名前（`noctis://settings/<slug>`）
+    /// Pane name in the URL (`noctis://settings/<slug>`).
     fn slug(self) -> &'static str {
         match self {
             Self::General => "general",
@@ -162,8 +155,8 @@ impl Pane {
     }
 }
 
-/// アドレスバーの入力が設定の URL なら、開く分類を返す（`noctis://settings` だけや、知らない分類は一般）。
-/// 設定の URL でなければ None
+/// The pane to open if the address bar input is a settings URL (bare or unknown panes open General);
+/// `None` if it is not a settings URL.
 pub(crate) fn parse_settings_url(input: &str) -> Option<Pane> {
     let input = input.trim();
     let rest = input
@@ -184,7 +177,7 @@ pub(crate) fn parse_settings_url(input: &str) -> Option<Pane> {
 }
 
 define_class!(
-    /// 設定を出すときにウィンドウの中身の上に重ねるビュー（下のタブやページへのクリックを止め、Esc で閉じる）
+    /// Overlay over the window content while settings are open; blocks clicks to the tabs below and closes on Esc.
     #[unsafe(super(NSView, NSResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "NoctisSettingsOverlay"]
@@ -207,49 +200,42 @@ define_class!(
     }
 );
 
-/// 設定の部品（選んだ分類で右側を作り直すのに使う）
 pub(crate) struct SettingsUi {
     overlay: Retained<SettingsOverlay>,
-    /// 重ねたビューの背面（ウィンドウがアクティブかで透け具合を変える）
+    /// Overlay background; its translucency follows window activity.
     backdrop: Retained<NSVisualEffectView>,
-    /// 分類の列の幅（開くときにサイドバーの幅に合わせる）
+    /// Pane list width, matched to the sidebar width when opened.
     nav_width: Retained<NSLayoutConstraint>,
-    /// 分類の行（背景と、中のボタン）。Pane::ALL と同じ順
+    /// Pane rows (background, button) in `Pane::ALL` order.
     nav: Vec<(Retained<NSBox>, Retained<NSButton>)>,
-    /// 右側の板の中身
     plate: Retained<NSView>,
-    /// 右側のスクロール（「サイトの許可」のときは隠す）
     scroll: Retained<NSScrollView>,
-    /// 右側のスクロールの中身
     document: Retained<FlippedView>,
-    /// 「サイトの許可」の題名と一覧（初めて選んだときに作る）
+    /// Site permissions title and list, created on first selection.
     permissions: RefCell<
         Option<(
             Retained<NSView>,
             crate::site_permissions_window::SitePermissionsPage,
         )>,
     >,
-    /// 選んでいる分類
     pane: Cell<Pane>,
-    /// いまの枠の幅（右側の板の幅から決める）
     card_width: Cell<f64>,
-    /// 行の説明と、その行の操作の幅（枠の幅が変わったら折り返す幅を直す）
+    /// Row descriptions and their control widths, for updating the wrap width when the card resizes.
     descriptions: RefCell<Vec<(Retained<NSTextField>, f64)>>,
 }
 
-/// 枠の中の 1 行
 pub(super) struct Row {
     pub(super) title: String,
     pub(super) description: Option<String>,
     pub(super) control: Retained<NSView>,
 }
 
-/// 行の説明を折り返す幅（枠の幅から、行の左右の余白・名前と操作の間・操作の幅を引く）
+/// Wrap width of a description: card width minus row insets, label-control gap and control width.
 fn description_width(card_width: f64, control_width: f64) -> f64 {
     card_width - ROW_HORIZONTAL_INSET * 2.0 - ROW_SPACING - control_width
 }
 
-/// ビューを親の四辺に付ける（`insets` は上・左・下・右の余白）
+/// Pins `view` to all edges of `parent`; `insets` are top, left, bottom, right.
 fn pin(view: &NSView, parent: &NSView, insets: (f64, f64, f64, f64)) {
     view.setTranslatesAutoresizingMaskIntoConstraints(false);
     for constraint in [
@@ -267,25 +253,21 @@ fn pin(view: &NSView, parent: &NSView, insets: (f64, f64, f64, f64)) {
 }
 
 impl WindowController {
-    /// 設定を重ねるビューを作る（初めて開くときに 1 回）
     fn make_settings_ui(&self) -> SettingsUi {
         let mtm = self.mtm();
-        // SAFETY: SettingsOverlay は NSView の子クラスで、init で使える状態になる
+        // SAFETY: SettingsOverlay is an NSView subclass that is usable after init.
         let overlay: Retained<SettingsOverlay> =
             unsafe { msg_send![SettingsOverlay::alloc(mtm), init] };
-        // 背面はツールバーやサイドバーと同じぼかし
         let backdrop = crate::ui::chrome_backdrop(mtm);
         overlay.addSubview(&backdrop);
         pin(&backdrop, &overlay, (0.0, 0.0, 0.0, 0.0));
 
-        // 左: 閉じるボタン・「設定」・分類
         let nav_column = NSView::new(mtm);
         nav_column.setTranslatesAutoresizingMaskIntoConstraints(false);
         overlay.addSubview(&nav_column);
         self.make_settings_nav_header(&nav_column);
         let nav = self.make_settings_nav(&nav_column);
 
-        // 右: ページの板と同じ角丸の板
         let plate_box = NSBox::new(mtm);
         plate_box.setBoxType(NSBoxType::Custom);
         plate_box.setTitlePosition(NSTitlePosition::NoTitle);
@@ -301,7 +283,7 @@ impl WindowController {
         scroll.setDrawsBackground(false);
         scroll.setHasVerticalScroller(true);
         scroll.setAutohidesScrollers(true);
-        // SAFETY: FlippedView は NSView の子クラスで、init で使える状態になる
+        // SAFETY: FlippedView is an NSView subclass that is usable after init.
         let document: Retained<FlippedView> = unsafe { msg_send![FlippedView::alloc(mtm), init] };
         document.setTranslatesAutoresizingMaskIntoConstraints(false);
         scroll.setDocumentView(Some(&document));
@@ -325,7 +307,6 @@ impl WindowController {
             plate_box
                 .leadingAnchor()
                 .constraintEqualToAnchor(&nav_column.trailingAnchor()),
-            // 上端はページの板と同じく、ツールバーにくっつける
             plate_box
                 .topAnchor()
                 .constraintEqualToAnchor(&overlay.topAnchor()),
@@ -335,7 +316,6 @@ impl WindowController {
             plate_box
                 .trailingAnchor()
                 .constraintEqualToAnchor_constant(&overlay.trailingAnchor(), -PAGE_MARGIN),
-            // 中身は枠の幅に決め、右側の中央に置く
             document
                 .leadingAnchor()
                 .constraintEqualToAnchor(&clip.leadingAnchor()),
@@ -363,7 +343,6 @@ impl WindowController {
         }
     }
 
-    /// 分類の列の上端（「設定」の題名と、右上の閉じるボタン）
     fn make_settings_nav_header(&self, column: &NSView) {
         let mtm = self.mtm();
         let close =
@@ -392,7 +371,6 @@ impl WindowController {
         }
     }
 
-    /// 分類の行（「サイトの許可」の前に区切り線）
     fn make_settings_nav(&self, column: &NSView) -> Vec<(Retained<NSBox>, Retained<NSButton>)> {
         let mtm = self.mtm();
         let stack = NSStackView::new(mtm);
@@ -435,7 +413,6 @@ impl WindowController {
         rows
     }
 
-    /// 分類の 1 行（選んでいるときにサイドバーの表示中のタブと同じく塗る背景と、アイコンと名前のボタン）
     fn make_nav_row(&self, title: &str, symbol: &str) -> (Retained<NSBox>, Retained<NSButton>) {
         let mtm = self.mtm();
         let row = NSBox::new(mtm);
@@ -476,17 +453,15 @@ impl WindowController {
         (row, button)
     }
 
-    /// 設定を開いて「エージェント」を選ぶ（エージェントのカラムの歯車）
     pub(crate) fn open_agent_settings(&self) {
         self.open_settings(Some(Pane::Agent));
     }
 
-    /// 設定を開いているか
     pub(crate) fn settings_visible(&self) -> bool {
         self.ivars().settings_visible.get()
     }
 
-    /// 設定を開く（ツールバーの下に重ねる）。`pane` を選ぶ（None なら前に選んでいたもの）
+    /// Opens settings below the toolbar on `pane`, or the previously selected pane if `None`.
     pub(crate) fn open_settings(&self, pane: Option<Pane>) {
         let ivars = self.ivars();
         let Some(window) = ivars.window.get() else {
@@ -498,10 +473,9 @@ impl WindowController {
         let ui = ivars.settings_ui.get_or_init(|| self.make_settings_ui());
         if !ivars.settings_visible.get() {
             ivars.settings_visible.set(true);
-            // 分類の列はサイドバーと同じ幅（コンパクトや隠しているときも、名前が読める幅）
+            // Same width as the sidebar, but wide enough for names even when compact or hidden.
             ui.nav_width
                 .setConstant(ivars.sidebar_width.get().max(SIDEBAR_WIDTH));
-            // いちばん上に重ねる
             root.addSubview(&ui.overlay);
             self.layout_content();
             self.refresh_chrome_backdrop_for_settings();
@@ -511,7 +485,6 @@ impl WindowController {
         self.show_settings_pane(pane.unwrap_or_else(|| ui.pane.get()));
     }
 
-    /// 設定を閉じて、タブの表示に戻る
     pub(crate) fn close_settings(&self) {
         let ivars = self.ivars();
         if !ivars.settings_visible.get() {
@@ -531,7 +504,7 @@ impl WindowController {
         }
     }
 
-    /// 重ねたビューを、ツールバーの下いっぱいに置く（`height` はツールバーの下の高さ）
+    /// Lays out the overlay below the toolbar (`height` is the height below the toolbar).
     pub(super) fn layout_settings_overlay(&self, width: f64, height: f64) {
         if !self.settings_visible() {
             return;
@@ -552,13 +525,11 @@ impl WindowController {
         }
     }
 
-    /// 右側の板の幅から決めた枠の幅
     fn settings_card_width(ui: &SettingsUi) -> f64 {
         ui.overlay.layoutSubtreeIfNeeded();
         (ui.plate.bounds().size.width - PANE_INSET * 2.0).max(CARD_MIN_WIDTH)
     }
 
-    /// 設定を開いている間の、アドレスバーとウィンドウタイトル
     pub(super) fn show_settings_address(&self) {
         let Some(ui) = self.ivars().settings_ui.get() else {
             return;
@@ -572,7 +543,6 @@ impl WindowController {
         }
     }
 
-    /// 重ねたビューの背面を、ウィンドウがアクティブかどうかに合わせる
     pub(crate) fn refresh_chrome_backdrop_for_settings(&self) {
         let Some(window) = self.ivars().window.get() else {
             return;
@@ -583,17 +553,15 @@ impl WindowController {
         }
     }
 
-    /// 設定を開いて、拡張機能を選ぶ
     pub(crate) fn show_extension_settings(&self) {
         self.open_settings(Some(Pane::Extensions));
     }
 
-    /// 拡張機能を表示しているなら、作り直す（拡張を入れた・外した・切り替えたとき）
     pub(crate) fn refresh_extension_settings(&self) {
         self.refresh_settings_pane(Pane::Extensions);
     }
 
-    /// 設定を開いて `pane` を表示しているなら、作り直す（スクロールの位置は保つ）
+    /// Rebuilds `pane` if it is shown, keeping the scroll position.
     pub(crate) fn refresh_settings_pane(&self, pane: Pane) {
         let Some(ui) = self.ivars().settings_ui.get() else {
             return;
@@ -608,7 +576,6 @@ impl WindowController {
         ui.scroll.reflectScrolledClipView(&ui.scroll.contentView());
     }
 
-    /// 設定からシートやパネルを出す先（設定を開いている本体のウィンドウ）
     pub(crate) fn settings_window(&self) -> Option<Retained<NSWindow>> {
         if self.settings_visible() {
             self.ivars().window.get().cloned()
@@ -617,14 +584,12 @@ impl WindowController {
         }
     }
 
-    /// 分類の行を押した
     pub(crate) fn select_settings_pane(&self, tag: isize) {
         if let Some(pane) = Pane::from_tag(tag) {
             self.show_settings_pane(pane);
         }
     }
 
-    /// 分類を選び、分類の行を塗り分けて、右側をその分類の設定にする
     fn show_settings_pane(&self, pane: Pane) {
         let Some(ui) = self.ivars().settings_ui.get() else {
             return;
@@ -678,7 +643,6 @@ impl WindowController {
         }
     }
 
-    /// 右側に「サイトの許可」の題名と一覧を出す（初めてなら作る）。表示中のタブのスペースを出す
     fn show_site_permissions_pane(&self, ui: &SettingsUi) {
         let space = self.library_space();
         let mut permissions = ui.permissions.borrow_mut();
@@ -713,7 +677,7 @@ impl WindowController {
         ] {
             constraint.setActive(true);
         }
-        // 一覧の中は自動の伸縮で並べるので、置き場所の大きさが決まってから入れる
+        // The list uses Auto Layout, so add it after its container's size is known.
         ui.overlay.layoutSubtreeIfNeeded();
         let page = crate::site_permissions_window::make_page(mtm, &space);
         page.view.setFrame(list.bounds());
@@ -725,7 +689,6 @@ impl WindowController {
         *permissions = Some((holder, page));
     }
 
-    /// 分類の設定を並べたビュー（題名と、見出しごとの枠）
     fn settings_pane_view(&self, pane: Pane) -> Retained<NSStackView> {
         let mtm = self.mtm();
         let stack = NSStackView::new(mtm);
@@ -753,7 +716,6 @@ impl WindowController {
         stack
     }
 
-    /// 「外観」の見出しと行（テーマ・サイドバーのウィジェット・時計）
     fn appearance_sections(&self) -> Vec<(Option<String>, Vec<Row>)> {
         vec![
             (
@@ -772,7 +734,6 @@ impl WindowController {
         ]
     }
 
-    /// 分類ごとの見出しと行
     fn settings_sections(&self, pane: Pane) -> Vec<(Option<String>, Vec<Row>)> {
         match pane {
             Pane::General => vec![
@@ -835,7 +796,7 @@ impl WindowController {
             ],
             Pane::Extensions => self.extension_sections(),
             Pane::Agent => self.agent_settings_sections(),
-            // 表は show_site_permissions_pane で出す
+            // The table is shown by show_site_permissions_pane.
             Pane::SitePermissions => Vec::new(),
             Pane::Privacy => vec![
                 (
@@ -871,7 +832,6 @@ impl WindowController {
         }
     }
 
-    /// 見出しと、行をまとめた角丸の枠
     fn settings_section(&self, heading: Option<&str>, rows: Vec<Row>) -> Retained<NSView> {
         let mtm = self.mtm();
         let section = NSStackView::new(mtm);
@@ -903,7 +863,6 @@ impl WindowController {
             view.widthAnchor()
                 .constraintEqualToAnchor(&list.widthAnchor())
                 .setActive(true);
-            // 行の間に区切り線（左右は行の余白だけ空ける）
             if index + 1 < count {
                 let separator = NSBox::new(mtm);
                 separator.setBoxType(NSBoxType::Separator);
@@ -936,7 +895,6 @@ impl WindowController {
         Retained::into_super(section)
     }
 
-    /// 枠の中の 1 行（左に名前と説明、右に操作）
     fn settings_row(&self, row: &Row) -> Retained<NSView> {
         let mtm = self.mtm();
         let title = NSTextField::labelWithString(&NSString::from_str(&row.title), mtm);
@@ -947,7 +905,7 @@ impl WindowController {
         labels.addArrangedSubview(&title);
         if let Some(text) = &row.description {
             let description = NSTextField::wrappingLabelWithString(&NSString::from_str(text), mtm);
-            // 折り返す幅を決めておく（決めないと、折り返した後の高さが正しく出ない）
+            // Set the wrap width up front, or the wrapped height comes out wrong.
             let control_width = row.control.fittingSize().width;
             let card_width = self
                 .ivars()
@@ -972,7 +930,6 @@ impl WindowController {
             250.0,
             NSLayoutConstraintOrientation::Horizontal,
         );
-        // 行の高さは中身（折り返した説明）に合わせて伸ばし、上下左右に余白を空ける
         let line = NSView::new(mtm);
         line.setTranslatesAutoresizingMaskIntoConstraints(false);
         labels.setTranslatesAutoresizingMaskIntoConstraints(false);
@@ -1019,7 +976,6 @@ impl WindowController {
         line
     }
 
-    /// 入れる・切るのスイッチ
     pub(super) fn settings_switch(&self, on: bool, action: Sel) -> Retained<NSView> {
         let switch = NSSwitch::new(self.mtm());
         switch.setState(if on {
@@ -1031,13 +987,11 @@ impl WindowController {
         Retained::into_super(Retained::into_super(switch))
     }
 
-    /// 枠の中のボタン
     pub(super) fn settings_button(&self, title: &str, action: Sel) -> Retained<NSView> {
         let button = button(self.mtm(), title, self, action);
         Retained::into_super(Retained::into_super(button))
     }
 
-    /// 項目を並べたポップアップ（`selected` の位置を選んでおく）
     pub(super) fn settings_popup(
         &self,
         items: &[(&str, isize)],

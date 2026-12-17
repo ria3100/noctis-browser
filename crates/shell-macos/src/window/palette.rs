@@ -2,11 +2,11 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! コマンドパレット（⌘K）。キーボードだけで、タブの切り替え・メニューの操作・ブックマークと履歴・
-//! 検索・AI への質問をする。
+//! Command palette (⌘K): switch tabs, run menu items, open bookmarks and history, search, or
+//! ask AI from the keyboard.
 //!
-//! ウィンドウの上寄りに浮かべる小さなパネルで、入力に合わせて候補を絞る。↑↓ で選び、Enter で実行、Esc で閉じる。
-//! タブはすべてのウィンドウ・スペースから探す。メニューの項目は、開いたときに使える（有効な）ものだけを出す。
+//! Tabs are searched across all windows and spaces; menu items are limited to those enabled
+//! when the palette opens.
 
 use std::cell::{Cell, OnceCell, RefCell};
 
@@ -29,37 +29,27 @@ use crate::cocoa::{WebViewExt, keep_when_closed};
 use crate::ui::{round_corners, symbol_image};
 use crate::window::{TabId, WindowController, all_controllers};
 
-/// パネルの幅と、入力欄の高さ
 const WIDTH: f64 = 600.0;
 const FIELD_HEIGHT: f64 = 48.0;
 
-/// 候補の 1 行の高さと、出す行の最大数
 const ROW_HEIGHT: f64 = 36.0;
 const MAX_ROWS: usize = 10;
 
-/// ウィンドウの上端からパネルの上端までの距離
 const TOP_OFFSET: f64 = 90.0;
 
-/// パネルの角の丸み
 const CORNER_RADIUS: f64 = 14.0;
 
-/// 入力欄の文字の大きさ
 const FIELD_FONT_SIZE: f64 = 18.0;
 
-/// 種類ごとに出す候補の数
 const MAX_TABS: usize = 6;
 const MAX_COMMANDS: usize = 6;
 const MAX_PAGES: usize = 5;
 
-/// 候補を選んだときにすること
 enum Action {
-    /// タブに切り替える（ほかのウィンドウなら前面に出す）
+    /// Brings another window to the front if needed.
     Tab(Weak<WindowController>, TabId),
-    /// メニューの項目を実行する
     Menu(Retained<NSMenuItem>),
-    /// 新しいタブで開く
     Open(url::Url),
-    /// 表示中のページについて AI に聞く
     Ask(String),
 }
 
@@ -77,14 +67,13 @@ pub(crate) struct PaletteIvars {
     field: OnceCell<Retained<NSTextField>>,
     list: OnceCell<Retained<NSStackView>>,
     entries: RefCell<Vec<Entry>>,
-    /// 開いたときに使えたメニューの項目（題名はメニューの階層つき）
+    /// Menu items enabled when the palette opened; titles include the menu path.
     commands: RefCell<Vec<(String, Retained<NSMenuItem>)>>,
     rows: RefCell<Vec<Retained<NSBox>>>,
     selected: Cell<usize>,
 }
 
 define_class!(
-    /// コマンドパレット（入力欄とパネルの delegate）
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "NoctisCommandPalette"]
@@ -92,7 +81,6 @@ define_class!(
     pub(crate) struct Palette;
 
     impl Palette {
-        /// 候補の行をクリックした
         #[unsafe(method(rowClicked:))]
         fn row_clicked(&self, sender: &NSClickGestureRecognizer) {
             let index = sender.view().and_then(|view| {
@@ -146,7 +134,7 @@ define_class!(
     unsafe impl NSTextFieldDelegate for Palette {}
 
     unsafe impl NSWindowDelegate for Palette {
-        /// ほかをクリックしたら閉じる
+        /// Closes when another window is clicked.
         #[unsafe(method(windowDidResignKey:))]
         fn window_did_resign_key(&self, _notification: &NSNotification) {
             self.close();
@@ -155,7 +143,7 @@ define_class!(
 );
 
 define_class!(
-    /// 枠なしでもキーウィンドウになれるパネル（入力欄に入力するため）
+    /// Borderless panel that can still become key, so the field accepts input.
     #[unsafe(super(NSPanel, NSWindow, NSResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "NoctisPalettePanel"]
@@ -172,7 +160,7 @@ define_class!(
 impl Palette {
     pub(crate) fn new(mtm: MainThreadMarker, owner: &WindowController) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(PaletteIvars::default());
-        // SAFETY: NSObject の init を呼ぶだけ
+        // SAFETY: Calls NSObject's init.
         let this: Retained<Self> = unsafe { msg_send![super(this), init] };
         let _ = this.ivars().owner.set(Weak::from(owner));
         this.build();
@@ -181,7 +169,7 @@ impl Palette {
 
     fn build(&self) {
         let mtm = self.mtm();
-        // SAFETY: PalettePanel は NSPanel の子クラスで、NSPanel の指定イニシャライザで使える状態になる
+        // SAFETY: PalettePanel subclasses NSPanel and is ready after NSPanel's designated initializer.
         let panel: Retained<PalettePanel> = unsafe {
             msg_send![
                 PalettePanel::alloc(mtm),
@@ -222,7 +210,7 @@ impl Palette {
         field.setPlaceholderString(Some(&NSString::from_str(
             "タブ、コマンド、ブックマーク、履歴を検索",
         )));
-        // SAFETY: delegate は弱参照。パレットはウィンドウの ivars が持ち、入力欄（パネル）より長く生きる
+        // SAFETY: The delegate is weak; the palette is owned by the window's ivars and outlives the panel.
         unsafe { field.setDelegate(Some(ProtocolObject::from_ref(self))) };
         effect.addSubview(&field);
 
@@ -241,13 +229,12 @@ impl Palette {
         self.ivars().owner.get().and_then(Weak::load)
     }
 
-    /// ウィンドウの上に開く
     pub(crate) fn show(&self, window: &NSWindow) {
         let ivars = self.ivars();
         let (Some(panel), Some(field)) = (ivars.panel.get(), ivars.field.get()) else {
             return;
         };
-        // メニューの項目は、ブラウザのウィンドウが前面のうちに有効かどうかを決めて集める
+        // Collect menu items while the browser window is still frontmost, so validation reflects it.
         let commands = NSApplication::sharedApplication(self.mtm())
             .mainMenu()
             .map_or_else(Vec::new, |menu| menu_commands(&menu, ""));
@@ -260,7 +247,7 @@ impl Palette {
             frame.origin.x + ((frame.size.width - WIDTH) / 2.0).round(),
             frame.origin.y + frame.size.height - TOP_OFFSET - height,
         ));
-        // SAFETY: パネルはブラウザのウィンドウの子にするだけ（閉じるときに外す）
+        // SAFETY: Only attaches the panel as a child window; it is removed on close.
         unsafe { window.addChildWindow_ordered(panel, objc2_app_kit::NSWindowOrderingMode::Above) };
         panel.makeKeyAndOrderFront(None);
         panel.makeFirstResponder(Some(field));
@@ -277,7 +264,6 @@ impl Palette {
         }
     }
 
-    /// 入力に合わせて候補を作り直す
     fn refresh(&self) {
         let query = self
             .ivars()
@@ -294,7 +280,6 @@ impl Palette {
         let lower = query.to_lowercase();
         let matches = |text: &str| lower.is_empty() || text.to_lowercase().contains(&lower);
         let mut entries = Vec::new();
-        // タブ（すべてのウィンドウ・スペース）
         let spaces = crate::space::all();
         for controller in all_controllers() {
             for (id, title, url, space) in controller.tab_summaries() {
@@ -314,7 +299,7 @@ impl Palette {
                 }
             }
         }
-        // メニューの項目（何か入力したときだけ）
+        // Menu items, only when there is input.
         if !lower.is_empty() {
             for (path, item) in self.ivars().commands.borrow().iter() {
                 if entries
@@ -339,7 +324,6 @@ impl Palette {
             return entries;
         }
         let owner = self.owner();
-        // ブックマークと履歴（表示中のスペース）
         if let Some(space) = owner.as_ref().and_then(|o| o.current_space()) {
             let pages = crate::library::with_storage(&space, |storage| {
                 storage.suggestions(query, MAX_PAGES).unwrap_or_default()
@@ -360,7 +344,6 @@ impl Palette {
                 }
             }
         }
-        // 検索・URL と、AI への質問
         let engine = crate::window::search_engine();
         if let Some(url) = noctis_core::resolve_location(query, engine) {
             let is_search = engine.search_url(query).is_some_and(|s| s == url);
@@ -393,7 +376,6 @@ impl Palette {
         entries
     }
 
-    /// 候補の行を並べ直し、パネルの高さを合わせる
     fn rebuild_rows(&self) {
         let ivars = self.ivars();
         let (Some(panel), Some(field), Some(list)) =
@@ -412,12 +394,12 @@ impl Palette {
             rows.push(row);
         }
         ivars.rows.replace(rows);
-        #[expect(clippy::cast_precision_loss, reason = "行の数は小さい")]
+        #[expect(clippy::cast_precision_loss, reason = "the row count is small")]
         let list_height = ivars.entries.borrow().len().min(MAX_ROWS) as f64 * ROW_HEIGHT;
         let padding = if list_height > 0.0 { 8.0 } else { 0.0 };
         let height = FIELD_HEIGHT + list_height + padding;
         let mut frame = panel.frame();
-        // 上端をそろえたまま高さを変える
+        // Keep the top edge fixed while resizing.
         frame.origin.y += frame.size.height - height;
         frame.size.height = height;
         panel.setFrame_display(frame, true);
@@ -495,7 +477,7 @@ impl Palette {
                 .constraintEqualToAnchor(&content.centerYAnchor())
                 .setActive(true);
         }
-        // SAFETY: target は自分（パレットはパネルより長く生きる）、action は rowClicked:
+        // SAFETY: The target is self, which outlives the panel; the action is rowClicked:.
         let click = unsafe {
             NSClickGestureRecognizer::initWithTarget_action(
                 NSClickGestureRecognizer::alloc(mtm),
@@ -516,7 +498,6 @@ impl Palette {
                 NSColor::clearColor()
             };
             row.setFillColor(&fill);
-            // 選んだ行の文字は白にする
             if let Some(content) = row.contentView()
                 && let Some(stack) = content.subviews().firstObject()
             {
@@ -539,7 +520,6 @@ impl Palette {
         }
     }
 
-    /// 選んでいる候補を実行してパネルを閉じる
     fn run_selected(&self) {
         let index = self.ivars().selected.get();
         let entry = self.ivars().entries.borrow_mut().drain(..).nth(index);
@@ -561,7 +541,7 @@ impl Palette {
                 {
                     window.makeKeyWindow();
                 }
-                // SAFETY: メニューに入っている項目の親のメニューを引くだけ
+                // SAFETY: Only reads the parent menu of an item that is in a menu.
                 if let Some(menu) = unsafe { item.menu() } {
                     let index = menu.indexOfItem(&item);
                     if index >= 0 {
@@ -583,7 +563,7 @@ impl Palette {
     }
 }
 
-/// メニューの中の、いま使える項目（題名はメニューの階層を「›」でつないだもの）
+/// Currently enabled items in the menu; titles join the menu path with "›".
 fn menu_commands(menu: &NSMenu, prefix: &str) -> Vec<(String, Retained<NSMenuItem>)> {
     menu.update();
     let mut commands = Vec::new();
@@ -598,7 +578,7 @@ fn menu_commands(menu: &NSMenu, prefix: &str) -> Vec<(String, Retained<NSMenuIte
             format!("{prefix} › {title}")
         };
         if let Some(submenu) = item.submenu() {
-            // アプリのメニュー（題名が空）は、アプリの名前で示す
+            // The app menu has an empty title; show the app name instead.
             let prefix = if prefix.is_empty() && title.is_empty() {
                 "noctis".to_owned()
             } else {
@@ -613,7 +593,6 @@ fn menu_commands(menu: &NSMenu, prefix: &str) -> Vec<(String, Retained<NSMenuIte
 }
 
 impl WindowController {
-    /// 「表示」>「コマンドパレット」（⌘K）
     pub(crate) fn show_palette(&self) {
         let Some(window) = self.ivars().window.get() else {
             return;
@@ -625,7 +604,7 @@ impl WindowController {
         palette.show(window);
     }
 
-    /// パレットに出すタブ（ID・題名・URL・スペース）
+    /// Tabs for the palette: ID, title, URL, space.
     fn tab_summaries(&self) -> Vec<(TabId, String, String, Option<String>)> {
         self.ivars()
             .tabs

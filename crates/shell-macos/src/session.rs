@@ -2,13 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! 開いているタブの保存と復元（次に起動したときに同じタブを開く）。
-//!
-//! ~/Library/Application Support/noctis/session.plist に、ウィンドウごとのタブ
-//! （URL・タイトル・戻る / 進むの履歴）と表示中のタブを保存する。
-//! 履歴は WKWebView の interactionState（WebKit が作る NSData）をそのまま保存する。
-//!
-//! NOCTIS_TEMPORARY_PROFILE のときは保存も復元もしない（NOCTIS_SESSION_FILE で保存先を指定したときを除く）。
+//! Saves and restores open tabs across launches in ~/Library/Application Support/noctis/session.plist.
+//! Disabled with NOCTIS_TEMPORARY_PROFILE unless NOCTIS_SESSION_FILE is set.
 
 use std::path::PathBuf;
 
@@ -25,41 +20,35 @@ const VERSION: i64 = 1;
 pub struct SavedTab {
     pub url: String,
     pub title: String,
-    /// タブのスペースの ID（スペースを入れる前に保存したタブは None）
+    /// `None` for tabs saved without a space.
     pub space: Option<String>,
-    /// 戻る / 進むの履歴（WKWebView の interactionState）
+    /// Back/forward history (WKWebView `interactionState`).
     pub state: Option<Retained<NSData>>,
-    /// ピン留めしたタブか
     pub pinned: bool,
-    /// 入れているフォルダの ID
     pub folder: Option<String>,
-    /// このタブでエージェントのカラムと下部ターミナルを開いていたか
+    /// Whether the agent column and bottom terminal were open in this tab.
     pub chat: bool,
     pub terminal: bool,
-    /// このタブの会話（エージェントのセッションの保存用の ID）
+    /// Agent session ID of this tab's conversation.
     pub chat_session: Option<String>,
 }
 
 pub struct SavedWindow {
     pub tabs: Vec<SavedTab>,
-    /// 表示中のタブの位置
     pub active: usize,
-    /// サイドバーでたたんでいるスペースの ID
     pub collapsed: Vec<String>,
-    /// ウィンドウの位置と大きさ（NSWindow の stringWithSavedFrame の形）
+    /// In NSWindow `stringWithSavedFrame` format.
     pub frame: Option<String>,
-    /// サイドバーを隠していたか（保存していなければ None。そのときは NSUserDefaults の値を使う）
+    /// `None` if not saved; NSUserDefaults is used instead.
     pub sidebar_hidden: Option<bool>,
-    /// チャットのカラムの幅と、下部ターミナルの高さ（保存していなければ None。NSUserDefaults の値を使う）
+    /// Chat column width and bottom terminal height; `None` falls back to NSUserDefaults.
     pub chat_width: Option<f64>,
     pub terminal_height: Option<f64>,
-    /// 左右に並べて表示していたタブの位置（左・右。並べていなければ None）
+    /// Left and right tab indices of the Split View, if any.
     pub split: Option<(usize, usize)>,
-    /// 並べて表示していたときの、左の幅の割合
     pub split_ratio: Option<f64>,
 }
 
-/// 保存先（保存しないときは None）
 fn path() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("NOCTIS_SESSION_FILE") {
         return Some(PathBuf::from(path));
@@ -76,7 +65,7 @@ fn key(name: &str) -> Retained<NSString> {
 }
 
 fn object<T: objc2::Message>(value: Retained<T>) -> Retained<AnyObject> {
-    // SAFETY: どの Objective-C のオブジェクトも AnyObject として扱える。
+    // SAFETY: Every Objective-C object can be treated as AnyObject.
     unsafe { Retained::cast_unchecked(value) }
 }
 
@@ -165,7 +154,7 @@ pub fn save(windows: &[SavedWindow]) {
         ("version", object(NSNumber::new_i64(VERSION))),
         ("windows", object(NSArray::from_retained_slice(&windows))),
     ]);
-    // SAFETY: root は NSString・NSNumber・NSData・NSArray・NSDictionary だけでできたプロパティリスト
+    // SAFETY: `root` is a property list made only of NSString, NSNumber, NSData, NSArray and NSDictionary.
     let data = match unsafe {
         NSPropertyListSerialization::dataWithPropertyList_format_options_error(
             &root,
@@ -205,7 +194,7 @@ pub fn load() -> Vec<SavedWindow> {
                         .and_then(|t| t.downcast::<NSString>().ok())
                         .map_or_default(|t| t.to_string());
                     let state = get(&tab, "state").and_then(|s| s.downcast::<NSData>().ok());
-                    // 改称（ワークスペース → スペース）の前に保存したものは workspace のキーにある
+                    // Older files store this under the `workspace` key.
                     let space = get(&tab, "space")
                         .or_else(|| get(&tab, "workspace"))
                         .and_then(|w| w.downcast::<NSString>().ok())
@@ -255,7 +244,7 @@ pub fn load() -> Vec<SavedWindow> {
                     .and_then(|v| v.downcast::<NSNumber>().ok())
                     .is_some_and(|v| v.boolValue())
             };
-            // タブごとに持つ前（ウィンドウで 1 つ）に保存したものは、表示中のタブで開いていたことにする
+            // Older files store chat/terminal per window; apply them to the active tab.
             let legacy = tabs.iter().all(|t| !t.chat && !t.terminal);
             let last = tabs.len().saturating_sub(1);
             if legacy && let Some(tab) = tabs.get_mut(active.min(last)) {
@@ -290,11 +279,10 @@ pub fn load() -> Vec<SavedWindow> {
         .collect()
 }
 
-/// 保存したファイルを読み、ウィンドウの一覧を返す（ないか読めなければ None）
 fn read_windows() -> Option<Retained<NSArray>> {
     let path = path()?;
     let data = NSData::dataWithContentsOfFile(&NSString::from_str(&path.to_string_lossy()))?;
-    // SAFETY: 読み込んだファイルの中身を、変更しないプロパティリストとして読むだけ
+    // SAFETY: Only parses the file contents as an immutable property list.
     let root = unsafe {
         NSPropertyListSerialization::propertyListWithData_options_format_error(
             &data,
@@ -306,7 +294,7 @@ fn read_windows() -> Option<Retained<NSArray>> {
     get(&root, "windows").and_then(|w| w.downcast::<NSArray>().ok())
 }
 
-/// 左右に並べて表示していたタブの位置（`count` はタブの数。おかしな値なら None）
+/// Split View tab indices; `None` if out of range for `count` tabs.
 fn split_pair(window: &AnyObject, count: usize) -> Option<(usize, usize)> {
     let pair = get(window, "split")?.downcast::<NSArray>().ok()?;
     let index = |i: usize| {
@@ -316,7 +304,7 @@ fn split_pair(window: &AnyObject, count: usize) -> Option<(usize, usize)> {
     Some((index(0)?, index(1)?)).filter(|(l, r)| l != r && *l < count && *r < count)
 }
 
-/// 辞書（NSDictionary）の値。辞書でなければ None
+/// Value for `name`, or `None` if `dictionary` is not an NSDictionary.
 fn get(dictionary: &AnyObject, name: &str) -> Option<Retained<AnyObject>> {
     let dictionary = dictionary.retain().downcast::<NSDictionary>().ok()?;
     let key = key(name);

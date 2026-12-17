@@ -2,18 +2,19 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! サイドバーのタブのドラッグによる並べ替えと、フォルダへの出し入れ。
+//! Reordering sidebar tabs by drag, and moving them in and out of folders.
 //!
-//! ドラッグ中の行の写しの中心にいちばん近いものへ、タブを動かす。
-//! - タブの行: その行の位置へ移し、その行と同じフォルダに入れる（フォルダの外の行ならフォルダから出す）
-//! - フォルダの見出し: そのフォルダの先頭に入れる（たたんでいれば開く）
-//! - 一覧の末尾（最後の行の下）: フォルダから出して、スペースの最後に移す
-//! - Split View の組のもう一方の行: 左右を入れ替える（サイドバーでは上下が入れ替わる）
-//! - Split View の組のタブを、組の外（ほかの行・フォルダ・一覧の末尾）へ動かす: Split View をやめて、そこへ移す
-//! - ほかのタブの行の真ん中に重ねて離す: そのタブと Split View にする（重ねたタブが左、ドラッグしたタブが右）。
-//!   重ねている間は、その行を縁取る。ほかの行は、写しの中心が行の真ん中を越えてから詰める
+//! The tab moves to whichever target is nearest the center of the dragged row's snapshot:
+//! - a tab row: that position and that row's folder (or out of folders)
+//! - a folder header: the top of that folder, expanding it if collapsed
+//! - the end of the list: out of folders, to the end of the space
+//! - the other row of the Split View pair: swaps left and right
+//! - outside the Split View pair: ends Split View and moves there
+//! - dropped onto the middle of another row: forms a Split View (that tab left, dragged tab
+//!   right). The row is outlined while hovered; other rows shift only once the snapshot's
+//!   center passes their middle.
 //!
-//! ピン留めしたタブは、ピン留めしたタブの中でだけ並べ替える（フォルダには入れない）。
+//! Pinned tabs reorder only among pinned tabs and never enter folders.
 
 use std::ptr::NonNull;
 
@@ -28,44 +29,37 @@ use crate::ui::animation_duration;
 use crate::window::sidebar::{TAB_ROW_HEIGHT, TabRowView};
 use crate::window::{TabId, WindowController};
 
-/// ドラッグ中のタブを動かす先
 #[derive(Clone, PartialEq, Debug)]
 enum DropTarget {
-    /// その位置（tabs の中の位置）のタブの行
+    /// Index into `tabs`.
     Row(usize),
-    /// フォルダの見出し（フォルダの ID）
     Folder(String),
-    /// 一覧の末尾
     End,
 }
 
-/// サイドバーでドラッグ中のタブ。
 pub(crate) struct TabDrag {
     pub(crate) id: TabId,
-    /// 押し始めた位置（ウィンドウ座標の y）
     pub(crate) start_y: f64,
-    /// ドラッグ中にカーソルについて動く、行の見た目の写し（動き始めるまでは None）
+    /// Image of the row that follows the cursor; `None` until the drag starts moving.
     pub(crate) snapshot: Option<Retained<NSImageView>>,
-    /// 写しの上端からつかんだ位置までの距離（一覧の座標）
+    /// Distance from the snapshot's top to the grab point, in list coordinates.
     pub(crate) grab_offset: f64,
-    /// 真ん中に重ねているタブの行（離すとそのタブと Split View にする）
+    /// Row hovered in its middle; dropping forms a Split View with it.
     pub(crate) merge: Option<TabId>,
 }
 
-/// 押してからこれ以上上下に動かしたらドラッグとみなす（pt）
+/// Vertical movement (pt) after which a press becomes a drag.
 pub(crate) const TAB_DRAG_THRESHOLD: f64 = 4.0;
 
-/// ドラッグ中にほかのタブが詰める・離したタブが収まるアニメーションの長さ（秒）
+/// Seconds; used for rows shifting during the drag and the dropped row settling.
 pub(crate) const TAB_MOVE_ANIMATION_DURATION: f64 = 0.15;
 
-/// 写しの中心がほかの行の中心からこの距離（pt）の内にあれば、重ねているとみなす（離すと Split View）
+/// Snapshot center within this distance (pt) of another row's center counts as hovering it.
 const TAB_MERGE_ZONE: f64 = TAB_ROW_HEIGHT / 4.0;
 
-/// 重ねている行の縁取りの太さ
 const TAB_MERGE_BORDER_WIDTH: f64 = 2.0;
 
 impl WindowController {
-    /// サイドバーの行が押された。そのタブに切り替え、ドラッグに備える。
     pub(crate) fn begin_tab_drag(&self, row: &TabRowView, event: &NSEvent) {
         let index = self
             .ivars()
@@ -86,8 +80,8 @@ impl WindowController {
         self.activate_tab(id);
     }
 
-    /// ドラッグ中。行の写しをカーソルに合わせて動かし、写しの中心にいちばん近い位置へタブを移す。
-    /// ほかの行はアニメーションで空いた場所へ詰める。
+    /// Moves the snapshot with the cursor and moves the tab to the nearest target; other rows
+    /// animate into the freed space.
     pub(crate) fn continue_tab_drag(&self, event: &NSEvent) {
         let (Some(tab_list), Some(document)) = (
             self.ivars().tab_list.get(),
@@ -95,7 +89,7 @@ impl WindowController {
         ) else {
             return;
         };
-        // タブが多くてスクロールするときは、端に寄せると自動でスクロールする
+        // Autoscrolls when the cursor nears the edge of a scrolling list.
         document.autoscroll(event);
         let point = document.convertPoint_fromView(event.locationInWindow(), None);
 
@@ -112,7 +106,7 @@ impl WindowController {
         else {
             return;
         };
-        // 行は tabs と同じ数だけある約束だが、ずれていても panic しないように get で引く
+        // Rows should match `tabs` one to one, but use `get` so a mismatch doesn't panic.
         let row_frame = |index: usize| {
             let rows = self.ivars().tab_rows.borrow();
             let row = &rows.get(index)?.background;
@@ -123,7 +117,6 @@ impl WindowController {
             if (event.locationInWindow().y - drag.start_y).abs() < TAB_DRAG_THRESHOLD {
                 return;
             }
-            // 動き始めた。行の見た目を写して浮かせ、元の行は空けておく
             let Some(frame) = row_frame(from) else {
                 return;
             };
@@ -149,7 +142,7 @@ impl WindowController {
             return;
         };
 
-        // 写しをカーソルについて動かす（動かせる先のいちばん上と下の間に収める）
+        // Follow the cursor, clamped to the range of targets.
         let targets = self.drop_targets(from, document);
         let (Some(top), Some(bottom), Some(first)) = (
             targets.iter().map(|(y, _)| *y).reduce(f64::min),
@@ -159,7 +152,7 @@ impl WindowController {
             return;
         };
         let half = first.size.height / 2.0;
-        // clamp は下限が上限を超えると panic するので max / min で収める
+        // `clamp` panics if min > max, so use max/min.
         let y = (point.y - drag.grab_offset)
             .max(top - half)
             .min(bottom - half);
@@ -168,7 +161,6 @@ impl WindowController {
         let id = drag.id;
         let (target, merge) = self.choose_drop(id, from, targets, y + half, first.origin.y + half);
         let previous = std::mem::replace(&mut drag.merge, merge);
-        // 一覧を並べ直す前に、ドラッグの状態の借用を返す
         drop(guard);
         if previous != merge {
             self.mark_merge_target(previous, false);
@@ -180,7 +172,7 @@ impl WindowController {
             self.refresh_tab_list();
             let tab_list_for_animation = tab_list.retain();
             let changes = RcBlock::new(move |context: NonNull<NSAnimationContext>| {
-                // SAFETY: AppKit がアニメーション中だけ有効なコンテキストを渡す。
+                // SAFETY: AppKit passes a context that is valid during the animation.
                 let context = unsafe { context.as_ref() };
                 context.setDuration(animation_duration(TAB_MOVE_ANIMATION_DURATION));
                 context.setAllowsImplicitAnimation(true);
@@ -190,9 +182,9 @@ impl WindowController {
         }
     }
 
-    /// 写しの中心 `center` にいちばん近い先を選ぶ（`slot` はドラッグ中のタブの行の中心）。
-    /// 動かす先と、重ねているタブ（離すと Split View にする）を返す。ほかのタブの行なら、真ん中に重ねている間は
-    /// 動かさずに Split View の候補にし、真ん中を越えてから動かす（Split View の相手の行は、すぐ入れ替える）
+    /// Picks the target nearest the snapshot center `center` (`slot` is the dragged row's center).
+    /// Returns the move target and the hovered tab for a Split View. Over another row's middle the
+    /// tab doesn't move; it moves once past the middle. The Split View partner swaps immediately.
     fn choose_drop(
         &self,
         id: TabId,
@@ -221,7 +213,6 @@ impl WindowController {
         }
     }
 
-    /// 重ねている行（`id` のタブ）を縁取る / 縁取りを外す
     fn mark_merge_target(&self, id: Option<TabId>, on: bool) {
         let Some(id) = id else {
             return;
@@ -237,8 +228,8 @@ impl WindowController {
         }
     }
 
-    /// ドラッグ中のタブ（`from` の位置）を動かせる先と、その中心の y（一覧の座標）。
-    /// 同じスペースの、見えているタブの行（ピン留めしているかが同じもの）と、フォルダの見出しと、一覧の末尾
+    /// Targets for the dragged tab and their center y in list coordinates: visible rows in the same
+    /// space with the same pinned state, folder headers, and the end of the list.
     fn drop_targets(&self, from: usize, document: &NSView) -> Vec<(f64, DropTarget)> {
         let center = |view: &NSView| {
             let frame = view.convertRect_toView(view.bounds(), Some(document));
@@ -269,21 +260,21 @@ impl WindowController {
                 targets.push((center(&header.view), DropTarget::Folder(header.id.clone())));
             }
         }
-        // 末尾は、いちばん下のものの 1 行下
+        // The end target is one row below the lowest target.
         if let Some(last) = targets.iter().map(|(y, _)| *y).reduce(f64::max) {
             targets.push((last + TAB_ROW_HEIGHT, DropTarget::End));
         }
         targets
     }
 
-    /// ドラッグ中のタブ（`from` の位置）を `target` へ動かす。動かしたら true
+    /// Returns true if the tab moved.
     fn move_dragged_tab(&self, id: TabId, from: usize, target: &DropTarget) -> bool {
         if let DropTarget::Row(index) = target
             && self.swap_split_by_drag(id, from, *index)
         {
             return true;
         }
-        // 組のタブを組の外へ動かしたら、Split View をやめる（表示中のタブだけを残す）
+        // Moving a paired tab outside the pair ends Split View, keeping only the active tab.
         let leaves_split = self.split_partner_of(id).is_some() && *target != DropTarget::Row(from);
         if leaves_split {
             self.unsplit();
@@ -295,7 +286,7 @@ impl WindowController {
         };
         let pinned = dragged.pinned;
         let space = dragged.space.clone();
-        // 行が並んでいるフォルダ（Split View の右のタブは、左のタブのところに並ぶ）
+        // Folder a row is shown in; the right tab of a Split View is shown with the left tab.
         let shown_folder = |index: usize| {
             let tab = tabs.get(index)?;
             let lead = split
@@ -317,14 +308,13 @@ impl WindowController {
                 (last.unwrap_or(from), None)
             }
         };
-        // ピン留めしたタブはフォルダに入れない
         let folder = if pinned {
             tabs[from].folder.clone()
         } else {
             folder
         };
         if to == from && tabs[from].folder == folder {
-            // 並びは変わらなくても、組から出したなら一覧を並べ直す
+            // The order is unchanged, but leaving the pair still requires a refresh.
             return leaves_split;
         }
         let mut tab = tabs.remove(from);
@@ -337,15 +327,14 @@ impl WindowController {
         let to = to.min(rows.len());
         rows.insert(to, row);
         drop(rows);
-        // たたんだフォルダに入れたら開く
         if let (Some(folder), Some(space)) = (&folder, &space) {
             super::tab_groups::expand_folder(space, folder);
         }
         true
     }
 
-    /// Split View の組の片方（`from` の位置）を、もう一方の行（`to` の位置）へドラッグしたら、左右を入れ替える。
-    /// 組の場所（左のタブの位置とフォルダ）は変えないよう、2 つのタブの位置とフォルダも入れ替える。入れ替えたら true
+    /// Swaps left and right when a Split View tab is dropped on its partner's row. Positions and
+    /// folders are swapped too, so the pair stays in place. Returns true if swapped.
     fn swap_split_by_drag(&self, id: TabId, from: usize, to: usize) -> bool {
         let Some((left, right)) = self.ivars().split.get() else {
             return false;
@@ -370,19 +359,17 @@ impl WindowController {
             tabs[to].folder = folder_to;
         }
         self.ivars().split.set(Some((right, left)));
-        // 左右のページとアドレスバーを入れ替えた並びに置き直す
         self.layout_content();
-        // ターミナルとエージェントのカラムは左のタブのものを出すので、入れ替わったタブのものにする
+        // The terminal and agent columns follow the left tab, which has changed.
         self.sync_tab_panels();
         true
     }
 
-    /// ドラッグを終えた。写しを行の位置へ戻してから消す。
     pub(crate) fn end_tab_drag(&self) {
         let Some(drag) = self.ivars().tab_drag.replace(None) else {
             return;
         };
-        // 重ねて離したら、重ねたタブ（左）とドラッグしたタブ（右）で Split View にする
+        // Dropped on a row's middle: Split View with that tab left, the dragged tab right.
         if let Some(target) = drag.merge {
             self.mark_merge_target(Some(target), false);
             self.ivars().split.set(Some((target, drag.id)));
@@ -420,7 +407,7 @@ impl WindowController {
         let target = row.convertRect_toView(row.bounds(), Some(document));
         let snapshot_for_animation = snapshot.clone();
         let changes = RcBlock::new(move |context: NonNull<NSAnimationContext>| {
-            // SAFETY: AppKit がアニメーション中だけ有効なコンテキストを渡す。
+            // SAFETY: AppKit passes a context that is valid during the animation.
             let context = unsafe { context.as_ref() };
             context.setDuration(animation_duration(TAB_MOVE_ANIMATION_DURATION));
             context.setAllowsImplicitAnimation(true);
@@ -431,7 +418,6 @@ impl WindowController {
             row.setAlphaValue(1.0);
         });
         NSAnimationContext::runAnimationGroup_completionHandler(&changes, Some(&completion));
-        // 並べ替えた順で保存する
         save_all_sessions();
     }
 }

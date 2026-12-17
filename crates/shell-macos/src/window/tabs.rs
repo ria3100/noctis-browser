@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! タブの追加・切り替え・閉じる・開き直す。
+//! Adding, switching, closing and reopening tabs.
 
 use crate::cocoa::WebViewExt;
 use noctis_core::tabs::{self, Neighbor};
@@ -23,44 +23,41 @@ use crate::window::page_web_view::PageWebView;
 use crate::window::{OBSERVED_KEYS, Tab, TabId, WindowController};
 use crate::{notifications, session, space};
 
-/// 新しく開くタブをすぐ表示するか
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Activation {
-    /// 開いたタブに切り替える
     Foreground,
-    /// 今のタブのまま、後ろに開く
     Background,
 }
 
-/// 表示中のタブの情報を出し直すときに、アドレスバーの文字をどうするか
+/// What to do with the address bar text when refreshing the active tab's info.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum AddressText {
-    /// 入力中なら書き換えない
+    /// Leave it alone while the user is editing.
     KeepWhileEditing,
-    /// 入力中でも表示中のページの URL にする（タブを切り替えたとき）
+    /// Always show the page URL (used on tab switch).
     Replace,
 }
 
-/// タブの Web ビューを入れる入れ物（ページの板の中で、タブごとに 1 つ）。
+/// The per-tab container holding the tab's web view.
 ///
-/// Web インスペクタは Web ビューの親の大きさに合わせて置かれるので、Split View で板の半分に置く
-/// ページでも、その半分の中にインスペクタが収まるよう、Web ビューを入れ物に入れて入れ物を半分に置く
+/// The Web Inspector sizes itself to the web view's superview, so wrapping each web view lets a
+/// Split View pane keep its inspector within its half.
 pub(super) fn tab_host(web_view: &WKWebView) -> Option<Retained<NSView>> {
-    // SAFETY: 親のビューを読むだけ
+    // SAFETY: Only reads the superview.
     unsafe { web_view.superview() }
 }
 
-/// タブを見せる・隠す（入れ物ごと）
+/// Shows or hides the tab together with its container.
 pub(super) fn set_tab_hidden(web_view: &WKWebView, hidden: bool) {
     if let Some(host) = tab_host(web_view) {
         host.setHidden(hidden);
     }
 }
 
-/// タブを、ページの板の中でいちばん奥に置く（表示中のタブより下にする。表示中のタブは動かさない）
+/// Moves the tab to the back of the page area, below the active tab, without moving the active tab.
 fn send_to_back(web_view: &WKWebView) {
     if let Some(host) = tab_host(web_view)
-        // SAFETY: 親のビューを読むだけ
+        // SAFETY: Only reads the superview.
         && let Some(container) = unsafe { host.superview() }
     {
         container.addSubview_positioned_relativeTo(
@@ -71,24 +68,21 @@ fn send_to_back(web_view: &WKWebView) {
     }
 }
 
-/// エージェントに見せるタブの情報
 pub(crate) struct AgentTab {
     pub(crate) id: TabId,
     pub(crate) web_view: Retained<WKWebView>,
-    /// プライベートウィンドウのタブは None
+    /// `None` for private window tabs.
     pub(crate) space: Option<String>,
     pub(crate) url: String,
     pub(crate) title: String,
-    /// ウィンドウで表示中のタブか
     pub(crate) active: bool,
-    /// 復元したまま読み込んでいないか
     pub(crate) pending: bool,
 }
 
-/// ⌘⇧T で開き直せる閉じたタブの数
+/// Number of closed tabs kept for ⌘⇧T.
 pub(crate) const MAX_CLOSED_TABS: usize = 20;
 
-/// タブを保存できる形にする。何も開いていないタブは None
+/// Saveable form of a tab; `None` for a tab with nothing open.
 pub(crate) fn snapshot_tab(tab: &Tab) -> Option<session::SavedTab> {
     if let Some(pending) = &tab.pending {
         return Some(session::SavedTab {
@@ -128,9 +122,7 @@ pub(crate) fn snapshot_tab(tab: &Tab) -> Option<session::SavedTab> {
 }
 
 impl WindowController {
-    /// 前回のタブを復元し、`url` を新しいタブで開く。何も開いていなければホームを開く
     pub(super) fn restore_tabs(&self, saved: Option<session::SavedWindow>, url: Option<Url>) {
-        // 前回のタブを復元する（表示中だったタブ以外は、表示するまで読み込まない）
         if let Some(saved) = saved {
             let active = saved.active;
             let split = saved.split;
@@ -145,7 +137,7 @@ impl WindowController {
                 .tabs
                 .into_iter()
                 .map(|tab| {
-                    // 消したスペースのタブ（と、スペースを入れる前のタブ）は最初のスペースに入れる
+                    // Tabs of deleted spaces (or saved without a space) go to the first space.
                     let space = self.space_for_new_tab(tab.space.as_deref());
                     let configuration = self.configuration_for(space.as_deref());
                     self.insert_tab(
@@ -158,7 +150,7 @@ impl WindowController {
                     .0
                 })
                 .collect();
-            // 左右に並べていた組を戻す（表示中のタブが組のどちらかなら、切り替えたときに並ぶ）
+            // Restore the Split View pair; it appears when one of its tabs becomes active.
             if let Some((left, right)) = split
                 && let (Some(left), Some(right)) = (ids.get(left), ids.get(right))
             {
@@ -168,7 +160,6 @@ impl WindowController {
                 self.activate_tab(*id);
             }
         }
-        // URL は新しいタブで開く。何も開いていなければ、新しいタブ（新しいタブのページ）を開く
         if let Some(url) = url {
             self.add_tab(self.current_space(), Some(&url));
         } else if self.ivars().tabs.borrow().is_empty() {
@@ -176,7 +167,6 @@ impl WindowController {
         }
     }
 
-    /// 表示中のタブのスペース（プライベートウィンドウなら None）
     pub(crate) fn current_space(&self) -> Option<String> {
         if self.is_private() {
             return None;
@@ -192,13 +182,12 @@ impl WindowController {
         Some(space.unwrap_or_else(space::first_id))
     }
 
-    /// 履歴とブックマークに使うスペース（プライベートウィンドウは最初のスペース）
     pub(crate) fn library_space(&self) -> String {
         self.current_space().unwrap_or_else(space::first_id)
     }
 
-    /// 新しく開くタブのスペース。`requested` がなくなっていれば最初のスペース。
-    /// プライベートウィンドウなら None
+    /// Space for a new tab: `requested`, or the first space if it no longer exists.
+    /// `None` in private windows.
     pub(crate) fn space_for_new_tab(&self, requested: Option<&str>) -> Option<String> {
         if self.is_private() {
             return None;
@@ -210,7 +199,7 @@ impl WindowController {
         )
     }
 
-    /// `web_view` のタブのスペース（見つからなければ表示中のタブのスペース）
+    /// Space of `web_view`'s tab, falling back to the active tab's space.
     pub(crate) fn space_of(&self, web_view: &WKWebView) -> Option<String> {
         let found = self
             .ivars()
@@ -222,7 +211,6 @@ impl WindowController {
         found.unwrap_or_else(|| self.current_space())
     }
 
-    /// スペースの Web ビューの設定（None はプライベートウィンドウの設定）
     pub(crate) fn configuration_for(
         &self,
         space: Option<&str>,
@@ -238,10 +226,9 @@ impl WindowController {
         }
     }
 
-    /// タブを、サイドバーのスペースの並びの順にそろえる（同じスペースの中の順は変えない）
     pub(crate) fn sort_tabs_by_space(&self) {
         let order: Vec<String> = space::all().into_iter().map(|w| w.id).collect();
-        // スペースの中は、ピン留め → フォルダ（フォルダの順）→ そのほかの順にする（サイドバーの並びと同じ）
+        // Within a space: pinned, folders (in folder order), then the rest, as in the sidebar.
         let folders: std::collections::HashMap<String, Vec<String>> = order
             .iter()
             .map(|space| {
@@ -274,7 +261,6 @@ impl WindowController {
         self.ivars().tabs.borrow_mut().sort_by_key(rank);
     }
 
-    /// タブ `id` を、表示中のタブのすぐ後ろへ移す
     fn move_tab_after_active(&self, id: TabId) {
         let mut tabs = self.ivars().tabs.borrow_mut();
         let active = self.ivars().active_tab.get();
@@ -288,7 +274,6 @@ impl WindowController {
         tabs.insert(to, tab);
     }
 
-    /// ターミナルで ⌘ クリックしたリンクなどを新しいタブで開く
     pub(crate) fn open_in_new_tab(&self, text: &str) {
         let Some(url) = noctis_core::resolve_location(text, crate::window::search_engine()) else {
             return;
@@ -296,20 +281,18 @@ impl WindowController {
         self.add_tab(self.current_space(), Some(&url));
     }
 
-    /// 何も読み込まない新しいタブを前面に開く。
     pub(crate) fn open_blank_tab(&self) {
         self.add_tab(self.current_space(), None);
     }
 
-    /// タブを追加して前面に出す。`url` が `None` なら何も読み込まない（ページ側から開かれたタブや新規タブ）。
     pub(crate) fn add_tab(&self, space: Option<String>, url: Option<&Url>) -> Retained<WKWebView> {
         let configuration = self.configuration_for(space.as_deref());
         self.insert_tab(space, &configuration, url, None, Activation::Foreground)
             .1
     }
 
-    /// 表示中のタブのすぐ後ろに空のタブを追加する（リンクから開くタブ）
-    /// `space` のタブにする。`configuration` は WebKit が渡したもの（window.open）を使うこともある
+    /// Adds an empty tab in `space` right after the active tab (for links). `configuration` may be
+    /// the one WebKit passed for window.open.
     pub(crate) fn insert_tab_after_active(
         &self,
         space: Option<String>,
@@ -330,7 +313,6 @@ impl WindowController {
         web_view
     }
 
-    /// タブを末尾に追加する。`pending` があれば、初めて表示するときにそのページを読み込む。
     pub(crate) fn insert_tab(
         &self,
         space: Option<String>,
@@ -341,20 +323,18 @@ impl WindowController {
     ) -> (TabId, Retained<WKWebView>) {
         let mtm = self.mtm();
         let container = self.ivars().container.get().expect("window is open");
-        // 右クリックのメニューに AI の項目を足す Web ビュー
         let web_view = PageWebView::make(mtm, container.bounds(), configuration);
         web_view.setAutoresizingMask(
             NSAutoresizingMaskOptions::ViewWidthSizable
                 | NSAutoresizingMaskOptions::ViewHeightSizable,
         );
-        // SAFETY: デリゲートは弱参照で、タブを閉じるとき（detach_web_view）に外す。KVO も同じ self とキーで detach_web_view で解除する
+        // SAFETY: Delegates are weak and removed in detach_web_view on close; KVO with the same observer and key is removed there too.
         unsafe {
             web_view.setNavigationDelegate(Some(ProtocolObject::from_ref(self)));
             web_view.setUIDelegate(Some(ProtocolObject::from_ref(self)));
-            // 2 本指スワイプで戻る / 進む、ピンチで拡大
             web_view.setAllowsBackForwardNavigationGestures(true);
             web_view.setAllowsMagnification(true);
-            // Safari の「開発」メニューや showWebInspector から検査できるようにする
+            // Allow inspection via showWebInspector and remote Web Inspector.
             web_view.setInspectable(true);
             notifications::install(&web_view);
             for key in OBSERVED_KEYS {
@@ -377,11 +357,10 @@ impl WindowController {
         container.addSubview(&host);
 
         let id = TabId::allocate();
-        // 復元したタブ（閉じたタブを開き直したときも）は、ピン留めとフォルダを戻す
         let pinned = pending.as_ref().is_some_and(|p| p.pinned);
         let folder = pending.as_ref().and_then(|p| p.folder.clone());
-        // エージェントのカラム・ターミナルの開閉と会話も戻す。
-        // 新しいタブは、設定「新しいタブ」で開くとしたものを開く（エージェントはプライベートウィンドウでは使えない）
+        // Also restore the agent column, terminal and conversation. New tabs follow the "new tab"
+        // setting (agents are unavailable in private windows).
         let (chat_open, terminal_open, chat_session) = pending.as_ref().map_or_else(
             || {
                 (
@@ -435,13 +414,12 @@ impl WindowController {
         if let Some(saved) = snapshot_tab(&tab) {
             let mut closed = self.ivars().closed_tabs.borrow_mut();
             closed.push((index, saved));
-            // 古いものから捨てる
             if closed.len() > MAX_CLOSED_TABS {
                 closed.remove(0);
             }
         }
         self.detach_web_view(&tab.web_view);
-        // ターミナルのシェルはタブと一緒に終了する（会話は残し、チャットの一覧から開き直せる）
+        // The terminal shell exits with the tab; the conversation is kept and can be reopened from the chat list.
         if let Some(view) = &tab.terminal {
             self.discard_tab_terminal(view);
         }
@@ -460,12 +438,11 @@ impl WindowController {
                 self.activate_tab(next);
             }
         }
-        // Split View の左のタブを閉じると、表示中のタブは変わらなくても、ターミナルとカラムを持つタブが変わる
+        // Closing the left Split View tab changes which tab owns the terminal and column even if the active tab doesn't change.
         self.sync_tab_panels();
         self.refresh_tab_list();
         save_all_sessions();
 
-        // 最後のタブを閉じたらウィンドウを閉じる（アプリも終了する）
         if self.ivars().tabs.borrow().is_empty()
             && let Some(window) = self.ivars().window.get()
         {
@@ -473,7 +450,6 @@ impl WindowController {
         }
     }
 
-    /// 復元したまま読み込んでいないタブを読み込む（前面には出さない）
     pub(crate) fn load_pending_tab(&self, id: TabId) {
         let pending = self
             .ivars()
@@ -484,7 +460,7 @@ impl WindowController {
             .and_then(|t| t.pending.take().map(|p| (t.web_view.clone(), p)));
         if let Some((web_view, pending)) = pending {
             match &pending.state {
-                // SAFETY: 保存しておいた interactionState（NSData）を、まだ読み込んでいない Web ビューに戻すだけ
+                // SAFETY: Restores the saved interactionState (NSData) into a web view that has not loaded yet.
                 Some(state) => unsafe { web_view.setInteractionState(Some(state)) },
                 None => {
                     if let Ok(url) = Url::parse(&pending.url) {
@@ -495,7 +471,6 @@ impl WindowController {
         }
     }
 
-    /// エージェントが開くタブを、裏（表示中のタブはそのまま）に開く
     pub(crate) fn open_background_tab(&self, space: &str, url: &Url) -> TabId {
         let configuration = self.configuration_for(Some(space));
         let (id, _) = self.insert_tab(
@@ -509,8 +484,8 @@ impl WindowController {
         id
     }
 
-    /// エージェントが操作を始めた・終えたタブ。操作中は、表示中でなくても表示中のタブの下に重ね、
-    /// 隠れても処理を絞られず、ページの中でフォーカスが動いてもユーザーの入力の対象を奪わないようにする
+    /// Marks a tab as operated by the agent. While operated, it stays layered under the active tab so it
+    /// isn't throttled when hidden, and focus changes in the page don't steal the user's input focus.
     pub(crate) fn set_agent_operating(&self, id: TabId, operating: bool) {
         let active = self.ivars().active_tab.get();
         let mut tabs = self.ivars().tabs.borrow_mut();
@@ -529,11 +504,9 @@ impl WindowController {
             set_tab_hidden(&tab.web_view, !operating);
         }
         drop(tabs);
-        // 操作中のタブには、サイドバーで黄色い丸を出す
         self.refresh_busy_dots();
     }
 
-    /// エージェントに見せるタブの情報（このウィンドウのすべてのタブ）
     pub(crate) fn agent_tabs(&self) -> Vec<AgentTab> {
         let active = self.ivars().active_tab.get();
         self.ivars()
@@ -565,22 +538,17 @@ impl WindowController {
     }
 
     pub(crate) fn activate_tab(&self, id: TabId) {
-        // 設定を開いたまま別のタブに切り替えたら、設定を閉じてそのタブを見せる
+        // Switching tabs while settings are open closes settings to show the tab.
         if self.ivars().active_tab.get() != Some(id) {
             self.close_settings();
         }
-        // 検索はタブごとなので、切り替えたら閉じる
         if let Some(find_bar) = self.ivars().find_bar.get() {
             find_bar.view.setHidden(true);
         }
         self.hide_suggestions();
-        // プレビューは前のタブのものなので閉じる
         self.close_peek();
-        // リンクの URL は前のタブのものなので隠す
         self.show_link_status(None);
-        // 復元したまま読み込んでいないタブなら、ここで読み込む
         self.load_pending_tab(id);
-        // 並べているタブの組なら、もう一方も出す
         let partner = self.split_partner_of(id);
         if let Some(partner) = partner {
             self.load_pending_tab(partner);
@@ -589,7 +557,7 @@ impl WindowController {
         for tab in self.ivars().tabs.borrow().iter() {
             let is_active = tab.id == id;
             let shown = is_active || Some(tab.id) == partner;
-            // エージェントが操作中のタブは、隠すと処理を絞られるので、表示中のタブの下に重ねておく
+            // Agent-operated tabs would be throttled if hidden, so keep them layered under the active tab.
             set_tab_hidden(&tab.web_view, !shown && !tab.agent_operated);
             if is_active {
                 active = Some(tab.web_view.clone());
@@ -598,7 +566,7 @@ impl WindowController {
             }
         }
         let Some(web_view) = active else { return };
-        // 前に表示していたタブは、表示をやめた時刻から数えてスリープする
+        // The previous tab's sleep timer starts when it stops being shown.
         let previous = self.ivars().active_tab.get();
         if let Some(previous) = previous {
             self.touch_tab(previous);
@@ -606,9 +574,7 @@ impl WindowController {
         self.ivars().active_tab.set(Some(id));
         self.touch_tab(id);
         self.notify_extension_tab_activated(id, previous);
-        // スペースが変わると、有効な拡張も変わる
         self.refresh_extension_buttons();
-        // たたんだスペースのタブに切り替えたら（⌘1 など）、そのスペースを開く
         let space = self
             .ivars()
             .tabs
@@ -619,20 +585,17 @@ impl WindowController {
         if let Some(space) = space {
             self.ivars().collapsed_spaces.borrow_mut().remove(&space);
         }
-        // たたんだフォルダや Split View のタブに切り替えたら、それを開く
-        // （前回の復元で最初に表示するときは、保存したたたみ方のままにする）
+        // Expand a collapsed folder or Split View group containing the tab, except on the first
+        // activation after restore, which keeps the saved collapse state.
         if previous.is_some() {
             self.reveal_tab_group(id);
         }
         if let Some(window) = self.ivars().window.get() {
             window.makeFirstResponder(Some(&web_view));
         }
-        // ターミナルとエージェントのカラムを、このタブで開いていたとおりにする
         self.sync_tab_panels();
         self.refresh_tab_list();
-        // タブを切り替えたら、入力中でもアドレスバーをそのタブの URL にする
         self.refresh_active_tab_info(AddressText::Replace);
-        // 並べるかどうかで Web ビューの枠が変わる
         if self.ivars().split.get().is_some() {
             self.layout_content();
         }
@@ -646,7 +609,6 @@ impl WindowController {
         }
     }
 
-    /// ⌘1〜⌘9 の番号のタブに切り替える（⌘9 は最後のタブ）
     pub(crate) fn activate_tab_number(&self, number: usize) {
         let count = self.ivars().tabs.borrow().len();
         if let Some(index) = tabs::index_for_number(number, count) {
@@ -677,7 +639,6 @@ impl WindowController {
             .map(|t| t.id)
     }
 
-    /// 表示中のタブのページのホスト（http・https のページだけ）
     pub(crate) fn active_host(&self) -> Option<String> {
         let url = self.active_web_view()?.url()?.absoluteString()?.to_string();
         let url = Url::parse(&url).ok()?;
@@ -696,8 +657,7 @@ impl WindowController {
             .map(|t| t.web_view.clone())
     }
 
-    /// 表示中のタブの URL とタイトルをアドレスバーとウィンドウタイトルに反映する。
-    /// `force` が false のときは、入力中のアドレスバーを上書きしない。
+    /// Shows the active tab's URL and title in the address bar and window title.
     pub(crate) fn refresh_active_tab_info(&self, address_text: AddressText) {
         self.refresh_new_tab_page();
         self.refresh_responsive_bar();
@@ -715,7 +675,6 @@ impl WindowController {
             window.setTitle(&NSString::from_str(title.as_deref().unwrap_or("noctis")));
         }
         if self.settings_visible() {
-            // 設定を開いている間は、アドレスバーとタイトルは設定のもの
             self.show_settings_address();
         } else if let Some(address_bar) = self.ivars().address_bar.get()
             && (address_text == AddressText::Replace || address_bar.currentEditor().is_none())
@@ -737,11 +696,11 @@ impl WindowController {
         self.remember_error_page(show_error_page(web_view, error));
     }
 
-    /// 読み込み中のエラーページを覚えておく（読み込みが終わっても履歴に残さないため）
+    /// Remembers an error page navigation so it is not recorded in history when it finishes.
     pub(crate) fn remember_error_page(&self, navigation: Option<Retained<WKNavigation>>) {
         if let Some(navigation) = navigation {
             let mut pages = self.ivars().error_pages.borrow_mut();
-            // 読み込みが終わらなかったものが溜まらないようにする
+            // Bound the set in case navigations never finish.
             if pages.len() >= 16 {
                 pages.remove(0);
             }
@@ -749,7 +708,6 @@ impl WindowController {
         }
     }
 
-    /// 表示中のページの URL とタイトル（何も開いていなければ None）
     pub(crate) fn current_page(&self) -> Option<(String, String)> {
         let web_view = self.active_web_view()?;
         let url = web_view.url()?.absoluteString()?.to_string();

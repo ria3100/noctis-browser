@@ -2,11 +2,11 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! レスポンシブデザインモード（「開発」メニューから、タブごとに入る）。
+//! Responsive design mode (Develop menu, per tab).
 //!
-//! ページの板の上端に端末を選ぶバーを出し、Web ビューを選んだ端末の大きさにして板の中央に置く。
-//! 端末を選ぶと、大きさ・User Agent・画面の倍率（devicePixelRatio）を合わせる。
-//! 板より大きい端末は、非公開 API の `_setViewScale:` で縮めて見せる（レイアウトの幅は端末のまま）。
+//! A device bar sits at the top of the page area and the web view is sized to the chosen device and
+//! centered, with matching user agent and devicePixelRatio. Devices larger than the area are shrunk with
+//! the private `_setViewScale:` while keeping the device's layout width.
 
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadOnly, sel};
@@ -24,24 +24,23 @@ use crate::webkit::{set_device_scale_override, set_view_scale};
 use crate::window::WindowController;
 use crate::window::layout::PAGE_CORNER_RADIUS;
 
-/// 端末を選ぶバーの高さ
+/// Device bar height, in points.
 const BAR_HEIGHT: f64 = 40.0;
 
-/// 端末の画面のまわりの余白
+/// Margin around the device screen, in points.
 const CANVAS_MARGIN: f64 = 16.0;
 
-/// 幅・高さの入力欄の幅
+/// Width of the width/height fields, in points.
 const SIZE_FIELD_WIDTH: f64 = 56.0;
 
-/// 幅・高さの最小と最大（pt）
+/// Width/height limits, in points.
 const MIN_SIZE: f64 = 200.0;
 const MAX_SIZE: f64 = 4000.0;
 
-/// iPhone の Safari の User Agent（iPad と Mac は Mac の Safari と同じなので上書きしない）
+/// iPhone user agent. iPad and Mac already send the default Mac user agent, so they are not overridden.
 const IPHONE_USER_AGENT: &str = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) \
 AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1";
 
-/// 選べる画面の倍率
 const SCALES: [f64; 3] = [1.0, 2.0, 3.0];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -51,7 +50,7 @@ enum Family {
     Mac,
 }
 
-/// 登録している端末（大きさは縦向きの pt。Mac は既定の解像度）
+/// Sizes are portrait, in points; Macs use the default resolution.
 struct Device {
     name: &'static str,
     family: Family,
@@ -89,18 +88,17 @@ const DEVICES: &[Device] = &[
     device("MacBook Pro 16 インチ", Family::Mac, 1728.0, 1117.0, 2.0),
 ];
 
-/// 最初に選ぶ端末（iPhone 17）
+/// iPhone 17.
 const DEFAULT_DEVICE: usize = 2;
 
-/// タブのレスポンシブデザインモードの状態
 #[derive(Clone, Copy)]
 pub(crate) struct Emulation {
-    /// 選んだ端末（大きさを入力したら None）
+    /// `None` once a size is entered manually.
     device: Option<usize>,
     width: f64,
     height: f64,
     scale: f64,
-    /// iPhone の User Agent にしているか
+    /// Whether the iPhone user agent is set.
     mobile: bool,
 }
 
@@ -117,7 +115,6 @@ impl Emulation {
     }
 }
 
-/// 端末を選ぶバーの部品
 pub(crate) struct Bar {
     view: Retained<NSView>,
     devices: Retained<NSPopUpButton>,
@@ -125,12 +122,12 @@ pub(crate) struct Bar {
     height: Retained<NSTextField>,
     scales: Retained<NSPopUpButton>,
     user_agent: Retained<NSButton>,
-    /// 端末のまわり（板の背景）
+    /// Background around the device.
     canvas: Retained<NSBox>,
 }
 
 impl WindowController {
-    /// 「開発」>「レスポンシブデザインモード」。表示中のタブで入る・出る
+    /// Develop menu: toggles the mode for the active tab.
     pub(crate) fn toggle_responsive_design_mode(&self) {
         let Some(active) = self.ivars().active_tab.get() else {
             return;
@@ -151,7 +148,6 @@ impl WindowController {
         self.layout_content();
     }
 
-    /// 表示中のタブがレスポンシブデザインモードか
     pub(crate) fn responsive_active(&self) -> bool {
         self.active_emulation().is_some()
     }
@@ -166,7 +162,6 @@ impl WindowController {
             .and_then(|t| t.responsive)
     }
 
-    /// 表示中のタブのレスポンシブデザインモードの状態を変える
     fn update_emulation(&self, change: impl FnOnce(&mut Emulation)) {
         let Some(active) = self.ivars().active_tab.get() else {
             return;
@@ -194,7 +189,6 @@ impl WindowController {
         self.layout_content();
     }
 
-    /// バーの端末の選択
     pub(crate) fn responsive_device_selected(&self, popup: &NSPopUpButton) {
         let Ok(index) = usize::try_from(popup.selectedTag()) else {
             return;
@@ -204,7 +198,6 @@ impl WindowController {
         }
     }
 
-    /// バーの幅・高さの入力
     pub(crate) fn responsive_size_entered(&self) {
         let Some(bar) = self.ivars().responsive_bar.get() else {
             return;
@@ -230,12 +223,10 @@ impl WindowController {
         });
     }
 
-    /// バーの縦横の切り替え
     pub(crate) fn responsive_rotate(&self) {
         self.update_emulation(|e| std::mem::swap(&mut e.width, &mut e.height));
     }
 
-    /// バーの画面の倍率の選択
     pub(crate) fn responsive_scale_selected(&self, popup: &NSPopUpButton) {
         if let Some(scale) = usize::try_from(popup.selectedTag())
             .ok()
@@ -245,12 +236,11 @@ impl WindowController {
         }
     }
 
-    /// バーの User Agent の切り替え（iPhone / Mac）
     pub(crate) fn responsive_toggle_mobile(&self) {
         self.update_emulation(|e| e.mobile = !e.mobile);
     }
 
-    /// 表示中のタブに合わせて、バーを出す・隠し、選択を合わせる
+    /// Shows or hides the bar and syncs its controls with the active tab.
     pub(crate) fn refresh_responsive_bar(&self) {
         let emulation = self.active_emulation();
         if emulation.is_none() && self.ivars().responsive_bar.get().is_none() {
@@ -289,7 +279,7 @@ impl WindowController {
         }
     }
 
-    /// 端末を選ぶバー（初めてなら作る）
+    /// Device bar, created on first use.
     fn responsive_bar(&self) -> &Bar {
         let ivars = self.ivars();
         ivars.responsive_bar.get_or_init(|| {
@@ -331,7 +321,7 @@ impl WindowController {
             field.setControlSize(NSControlSize::Small);
             field.setFont(Some(&NSFont::monospacedDigitSystemFontOfSize_weight(
                 NSFont::smallSystemFontSize(),
-                // SAFETY: AppKit が定義する変更されない定数を読むだけ
+                // SAFETY: Reads an immutable AppKit-defined constant.
                 unsafe { objc2_app_kit::NSFontWeightRegular },
             )));
             field.set_target_action(self, sel!(responsiveSizeEntered:));
@@ -359,7 +349,7 @@ impl WindowController {
         scales.setToolTip(Some(&NSString::from_str("画面の倍率（devicePixelRatio）")));
         scales.set_target_action(self, sel!(responsiveScaleSelected:));
 
-        // SAFETY: target と action は渡さず（nil）、すぐ下で set_target_action で設定する
+        // SAFETY: Target and action are nil here and set right below with set_target_action.
         let user_agent = unsafe {
             NSButton::checkboxWithTitle_target_action(
                 &NSString::from_str("iPhone の User Agent"),
@@ -394,7 +384,7 @@ impl WindowController {
         stack.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
         stack.setSpacing(8.0);
         stack.setTranslatesAutoresizingMaskIntoConstraints(false);
-        // SAFETY: FlippedView は NSView の子クラスで、init で使える状態になる
+        // SAFETY: FlippedView subclasses NSView and is usable after `init`.
         let flipped: Retained<FlippedView> =
             unsafe { objc2::msg_send![FlippedView::alloc(mtm), init] };
         let view: Retained<NSView> = Retained::into_super(flipped);
@@ -419,7 +409,7 @@ impl WindowController {
         }
     }
 
-    /// ページの板（`page`）の中に、バーと端末のまわりの背景を置く
+    /// Lays out the bar and the device background inside the page area `page`.
     pub(crate) fn layout_responsive(&self, page: NSRect) {
         let ivars = self.ivars();
         if let Some(bar) = ivars.responsive_bar.get() {
@@ -431,12 +421,12 @@ impl WindowController {
         }
     }
 
-    /// タブの Web ビューの枠（板の中の座標。`size` は板の大きさ）。レスポンシブデザインモードでなければ板いっぱい
+    /// Web view frame within the page area of `size`; the whole area outside responsive mode.
     pub(crate) fn web_view_frame(emulation: Option<Emulation>, size: NSSize) -> (NSRect, f64) {
         let Some(emulation) = emulation else {
             return (NSRect::new(NSPoint::new(0.0, 0.0), size), 1.0);
         };
-        // バーの下の、余白を除いた場所に収まるように縮める（大きくはしない）
+        // Shrink (never enlarge) to fit below the bar inside the margins.
         let available = NSSize::new(
             (size.width - 2.0 * CANVAS_MARGIN).max(1.0),
             (size.height - BAR_HEIGHT - 2.0 * CANVAS_MARGIN).max(1.0),
@@ -456,7 +446,7 @@ impl WindowController {
     }
 }
 
-/// 端末を選ぶポップアップ（tag は DEVICES の位置。iPhone・iPad・Mac の間に区切りを入れる）
+/// Tags are indices into DEVICES; separators divide iPhone, iPad and Mac.
 fn device_popup(mtm: objc2::MainThreadMarker) -> Retained<NSPopUpButton> {
     let devices =
         NSPopUpButton::initWithFrame_pullsDown(NSPopUpButton::alloc(mtm), NSRect::ZERO, false);
@@ -479,7 +469,7 @@ fn device_popup(mtm: objc2::MainThreadMarker) -> Retained<NSPopUpButton> {
     devices
 }
 
-/// 画面の倍率を選ぶポップアップ（tag は SCALES の位置）
+/// Tags are indices into SCALES.
 fn scale_popup(mtm: objc2::MainThreadMarker) -> Retained<NSPopUpButton> {
     let scales =
         NSPopUpButton::initWithFrame_pullsDown(NSPopUpButton::alloc(mtm), NSRect::ZERO, false);
@@ -492,10 +482,9 @@ fn scale_popup(mtm: objc2::MainThreadMarker) -> Retained<NSPopUpButton> {
     scales
 }
 
-/// 「カスタム」の項目の tag
 const CUSTOM_TAG: isize = -1;
 
-/// エージェントの emulate で選ぶ画面の大きさ（端末の名前か、幅・高さ）
+/// Viewport requested by the agent's `emulate`: a device name or a width and height.
 pub(crate) struct ViewportRequest {
     pub(crate) device: Option<String>,
     pub(crate) width: Option<f64>,
@@ -504,13 +493,13 @@ pub(crate) struct ViewportRequest {
     pub(crate) mobile: Option<bool>,
 }
 
-/// エージェントに見せる、登録している端末の名前
+/// Device names shown to the agent.
 pub(crate) fn device_names() -> Vec<&'static str> {
     DEVICES.iter().map(|d| d.name).collect()
 }
 
 impl ViewportRequest {
-    /// レスポンシブデザインモードの状態にする（端末の名前が分からなければエラー）
+    /// Errors if the device name is unknown.
     fn emulation(&self) -> Result<Emulation, String> {
         let mut emulation = match &self.device {
             Some(name) => {
@@ -552,8 +541,8 @@ impl ViewportRequest {
 }
 
 impl WindowController {
-    /// タブをレスポンシブデザインモードにする・やめる（エージェントの emulate。None でやめる）。
-    /// 表示中のタブなら、利用者にもバーと端末の大きさが見える
+    /// Agent `emulate`: enters responsive mode for a tab, or leaves it with `None`. For the active tab,
+    /// the user sees the bar and device size too.
     pub(crate) fn emulate_viewport(
         &self,
         id: super::TabId,
@@ -577,8 +566,7 @@ impl WindowController {
     }
 }
 
-/// Web ビューに、レスポンシブデザインモードの User Agent と画面の倍率を設定する（None なら元に戻す）。
-/// User Agent を変えたら読み込み直す
+/// Sets the emulated user agent and device scale, or restores defaults with `None`. Reloads if the user agent changed.
 fn apply(web_view: &WKWebView, emulation: Option<Emulation>, user_agent_changed: bool) {
     set_device_scale_override(web_view, emulation.map_or(0.0, |e| e.scale));
     if emulation.is_none() {
@@ -588,7 +576,7 @@ fn apply(web_view: &WKWebView, emulation: Option<Emulation>, user_agent_changed:
         let user_agent = emulation
             .filter(|e| e.mobile)
             .map(|_| NSString::from_str(IPHONE_USER_AGENT));
-        // SAFETY: User Agent の文字列（または nil で既定に戻す）を渡すだけ
+        // SAFETY: Passes a user agent string, or nil to restore the default.
         unsafe { web_view.setCustomUserAgent(user_agent.as_deref()) };
         if web_view.url().is_some() {
             web_view.reload_page();
@@ -596,11 +584,11 @@ fn apply(web_view: &WKWebView, emulation: Option<Emulation>, user_agent_changed:
     }
 }
 
-/// Web ビューの縮める倍率と、画面の倍率を合わせる（layout_content から）
+/// Applies the fit scale and compensates the device scale. Called from layout_content.
 pub(crate) fn set_fit_scale(web_view: &WKWebView, emulation: Option<Emulation>, fit: f64) {
     if let Some(emulation) = emulation {
         set_view_scale(web_view, fit);
-        // 縮めると devicePixelRatio も同じ割合で小さくなるので、その分を戻す
+        // Shrinking also lowers devicePixelRatio by the same factor, so compensate.
         set_device_scale_override(web_view, emulation.scale / fit);
     }
 }

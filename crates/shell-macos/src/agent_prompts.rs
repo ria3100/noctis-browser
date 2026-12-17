@@ -2,29 +2,25 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! エージェントのカラムに並べる「よく使う依頼」（利用者が追加・編集・並べ替え・削除できる）。
+//! User-editable quick prompts shown in the agent column.
 //!
-//! 1 つの依頼は、ボタンの名前・エージェントに送る文・一緒に渡すタブ（対象）・送り方を持つ。
-//! すべてのスペースで共通の 1 つの一覧で、NSUserDefaults に JSON で保存する。
+//! One list shared by all spaces, stored as JSON in NSUserDefaults.
 
 use std::cell::RefCell;
 
 use objc2_foundation::{NSString, NSUserDefaults};
 use serde_json::{Value, json};
 
-/// 保存するキー（NSUserDefaults。値は JSON の配列）
+/// NSUserDefaults key; the value is a JSON array.
 const DEFAULTS_PROMPTS: &str = "AgentQuickPrompts";
 
-/// 依頼と一緒にエージェントへ渡すタブ
+/// Tabs attached to the prompt.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum PromptTarget {
-    /// 表示中のページ
     Page,
-    /// 表示中のページと、もう 1 つのタブ（Split View なら組のタブ、そうでなければ選ぶ）
+    /// The active page plus one more tab: the Split View partner, otherwise chosen by the user.
     PageAndOther,
-    /// スペースのタブすべて
     SpaceTabs,
-    /// 渡さない
     None,
 }
 
@@ -50,12 +46,10 @@ impl PromptTarget {
     }
 }
 
-/// 依頼の送り方
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum PromptDelivery {
-    /// すぐ送る
     Send,
-    /// 入力欄に入れる（書き足してから送る）
+    /// Put into the input field so the user can extend it before sending.
     Insert,
 }
 
@@ -77,12 +71,9 @@ impl PromptDelivery {
     }
 }
 
-/// よく使う依頼 1 つ
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) struct QuickPrompt {
-    /// ボタンに出す名前
     pub(crate) name: String,
-    /// エージェントに送る文
     pub(crate) text: String,
     pub(crate) target: PromptTarget,
     pub(crate) delivery: PromptDelivery,
@@ -120,7 +111,6 @@ impl QuickPrompt {
     }
 }
 
-/// 初めて使うときの依頼
 fn default_prompts() -> Vec<QuickPrompt> {
     vec![
         QuickPrompt {
@@ -146,7 +136,7 @@ fn default_prompts() -> Vec<QuickPrompt> {
     ]
 }
 
-/// 保存した JSON を読む（読めなければ None。読めない項目は飛ばす）
+/// Returns `None` if the JSON is unreadable; unreadable entries are skipped.
 fn parse_prompts(saved: &str) -> Option<Vec<QuickPrompt>> {
     let value: Value = serde_json::from_str(saved).ok()?;
     Some(
@@ -163,11 +153,11 @@ fn format_prompts(prompts: &[QuickPrompt]) -> String {
 }
 
 thread_local! {
-    /// 読んだ一覧（変えたら入れ直す）
+    /// Cached list, replaced on save.
     static PROMPTS: RefCell<Option<Vec<QuickPrompt>>> = const { RefCell::new(None) };
 }
 
-/// よく使う依頼の一覧（保存していなければ既定の 3 つ）
+/// Falls back to the default prompts when nothing is saved.
 pub(crate) fn prompts() -> Vec<QuickPrompt> {
     PROMPTS.with(|cell| {
         cell.borrow_mut()
@@ -181,9 +171,8 @@ pub(crate) fn prompts() -> Vec<QuickPrompt> {
     })
 }
 
-/// 一覧を保存する
 pub(crate) fn save(prompts: Vec<QuickPrompt>) {
-    // SAFETY: NSString を値として保存するだけ
+    // SAFETY: Stores an NSString value.
     unsafe {
         NSUserDefaults::standardUserDefaults().setObject_forKey(
             Some(&NSString::from_str(&format_prompts(&prompts))),
@@ -193,7 +182,7 @@ pub(crate) fn save(prompts: Vec<QuickPrompt>) {
     PROMPTS.with(|cell| *cell.borrow_mut() = Some(prompts));
 }
 
-/// `index` 番目を 1 つ上（`up`）か下へ動かした一覧（端なら同じ）
+/// Swaps item `index` with its neighbour above (`up`) or below; unchanged at the ends.
 pub(crate) fn moved(mut prompts: Vec<QuickPrompt>, index: usize, up: bool) -> Vec<QuickPrompt> {
     let other = if up {
         index.checked_sub(1)

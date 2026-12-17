@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! カーソルを乗せたリンクの URL を、ページの左下に Liquid Glass で出す表示。
+//! Liquid Glass overlay at the bottom left of the page showing the hovered link's URL.
 
 use crate::ui::FloatingGlass;
 use objc2::rc::Retained;
@@ -10,19 +10,18 @@ use objc2::{MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{NSColor, NSFont, NSLineBreakMode, NSTextField, NSView};
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
-/// 高さ
+/// Height in points.
 pub const HEIGHT: f64 = 26.0;
 
-/// ページの左下の角からの間隔
+/// Inset from the page's bottom-left corner.
 pub const MARGIN: f64 = 8.0;
 
-/// 幅の上限（ページの幅に対する割合）。長い URL は途中を省略する
+/// Maximum width as a fraction of the page width; longer URLs are truncated in the middle.
 pub const MAX_WIDTH_RATIO: f64 = 0.6;
 
-/// 文字の左右の余白
 const PADDING: f64 = 12.0;
 
-/// 角の丸み（高さの半分のカプセル形。ページ内検索のバーとそろえる）
+/// Capsule shape, matching the find bar.
 const CORNER_RADIUS: f64 = HEIGHT / 2.0;
 
 pub struct LinkStatus {
@@ -34,8 +33,7 @@ pub struct LinkStatus {
 impl LinkStatus {
     pub fn new(mtm: MainThreadMarker) -> Self {
         let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(HEIGHT, HEIGHT));
-        // ページの上に浮かぶ表示なので Liquid Glass にする。
-        // Glass に入ると保証されるのは contentView だけなので、文字は content の中に置く
+        // Only the glass's contentView is guaranteed to render inside the glass, so the label goes there.
         let glass = FloatingGlass::new(mtm, frame, CORNER_RADIUS);
         let view = glass.view.clone();
         view.setHidden(true);
@@ -47,7 +45,7 @@ impl LinkStatus {
             NSFont::smallSystemFontSize(),
         )));
         label.setTextColor(Some(&NSColor::secondaryLabelColor()));
-        // 長い URL は、ドメインと末尾が見えるように途中を省略する
+        // Keep the domain and the tail visible.
         label.setLineBreakMode(NSLineBreakMode::ByTruncatingMiddle);
         label.setTranslatesAutoresizingMaskIntoConstraints(false);
         content.addSubview(&label);
@@ -67,7 +65,6 @@ impl LinkStatus {
         Self { glass, view, label }
     }
 
-    /// URL を出す（None なら隠す）
     pub fn set_url(&self, url: Option<&str>) {
         match url {
             Some(url) => {
@@ -81,7 +78,7 @@ impl LinkStatus {
         }
     }
 
-    /// `area`（ページの領域）の左下に置く。幅は文字に合わせ、上限を超えたら途中を省略する
+    /// Places the view at the bottom left of `area`, sized to the text up to the width limit.
     pub fn layout(&self, area: NSRect) {
         let text_width = self.label.intrinsicContentSize().width;
         let max_width = (area.size.width * MAX_WIDTH_RATIO).max(HEIGHT);

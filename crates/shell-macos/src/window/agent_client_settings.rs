@@ -2,10 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! 設定の「エージェント」の、noctis の外のエージェントとの接続。
-//!
-//! 「外部のエージェント」の見出しの下に、Claude Code・Codex・Cursor・Gemini CLI の設定への登録と解除のボタンを並べ、
-//! その下に、承認したプログラム（つなぐスペース）と取り消しのボタンを並べる。
+//! External agent connections in the agent settings pane: register/unregister buttons for
+//! each client's config, followed by approved programs (with their space) and revoke buttons.
 
 use objc2::MainThreadOnly;
 use objc2::rc::Retained;
@@ -19,7 +17,7 @@ use super::settings_window::{Pane, Row};
 use crate::agent::client_config::{self, Client};
 use crate::agent::clients;
 
-/// 開いている設定の「エージェント」を描き直す
+/// Redraws any open agent settings pane.
 pub(crate) fn refresh() {
     for controller in super::all_controllers() {
         controller.refresh_settings_pane(Pane::Agent);
@@ -27,7 +25,6 @@ pub(crate) fn refresh() {
 }
 
 impl WindowController {
-    /// 「外部のエージェント」の見出しと行
     pub(super) fn agent_client_settings_section(&self) -> (Option<String>, Vec<Row>) {
         let bridge = crate::agent::bridge_path();
         let mut rows: Vec<Row> = Client::ALL
@@ -77,14 +74,13 @@ impl WindowController {
         (Some("外部のエージェント".into()), rows)
     }
 
-    /// tag に番号を入れた文字のボタン
+    /// Text button carrying `index` in its tag.
     fn tagged_button(&self, title: &str, action: Sel, index: usize) -> Retained<NSView> {
         let button = crate::cocoa::button(self.mtm(), title, self, action);
         button.setTag(isize::try_from(index).unwrap_or(0));
         Retained::into_super(Retained::into_super(button))
     }
 
-    /// 登録・解除のボタンを押した
     pub(super) fn change_agent_client(&self, index: isize, register: bool) {
         let Some(client) = usize::try_from(index)
             .ok()
@@ -120,7 +116,6 @@ impl WindowController {
         }
     }
 
-    /// 承認の「取り消す」を押した
     pub(super) fn revoke_agent_client(&self, index: isize) {
         let Some(approved) = usize::try_from(index)
             .ok()

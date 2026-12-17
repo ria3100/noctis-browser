@@ -2,12 +2,11 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! タブのファビコンの取得。
+//! Tab favicon fetching.
 //!
-//! 読み込みが終わったときに取得するほか、ページのスクリプトがアイコンの `<link>` を後から差し替えたとき
-//! （GitHub は外観に合わせてダーク用に差し替える）にも取り直す。差し替えは、ページに入れたスクリプト
-//! （`FAVICON_WATCH_SCRIPT`。ページのスクリプトから見えない世界で動かす）が見張って知らせる。
-//! 取得は並んで走ることがあるので、いちばん新しく取りに行った URL の結果だけを使う。
+//! Fetched when loading finishes, and again when page script swaps the icon `<link>` (e.g. a
+//! dark-mode icon), which `FAVICON_WATCH_SCRIPT` reports from an isolated content world.
+//! Fetches can overlap, so only the result for the most recently requested URL is used.
 
 use crate::cocoa::WebViewExt;
 use block2::RcBlock;
@@ -29,12 +28,10 @@ use objc2_web_kit::{
 use crate::window::sidebar::FAVICON_SIZE;
 use crate::window::{TabId, WindowController, all_controllers};
 
-/// ページのスクリプトから知らせを受け取る名前
 const MESSAGE_NAME: &str = "noctisFavicon";
 
-/// アイコンの `<link>` を見張るスクリプト。始めに URL を知らせ、その後は増えた・消えた・href が変わったら、
-/// 少し待ってから URL を求め、前と変わったときだけ知らせる（ページのスクリプトがこれより先に差し替えていることがあるので、
-/// 始めの URL も知らせる）
+/// Watches icon `<link>`s. Reports the initial URL (page script may already have swapped it),
+/// then, after a short debounce on changes, reports the URL only when it differs.
 const FAVICON_WATCH_SCRIPT: &str = r#"(() => {
   const current = () => {
     const links = [...document.querySelectorAll('link[rel~="icon"], link[rel="apple-touch-icon"]')];
@@ -63,7 +60,7 @@ const FAVICON_WATCH_SCRIPT: &str = r#"(() => {
 })();"#;
 
 define_class!(
-    /// アイコンの `<link>` を見張るスクリプトからの知らせを受け取る（全ウィンドウで 1 つ）
+    /// Receives messages from the watch script; one instance shared by all windows.
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "NoctisFaviconHandler"]
@@ -78,7 +75,7 @@ define_class!(
             _controller: &WKUserContentController,
             message: &WKScriptMessage,
         ) {
-            // SAFETY: メインスレッドで呼ばれ、知らせの中身（スクリプトが送った文字列）と Web ビューを読むだけ
+            // SAFETY: Called on the main thread; only reads the message body (a string from the script) and the web view.
             let (body, web_view) = unsafe { (message.body(), message.webView()) };
             if let (Some(href), Some(web_view)) = (body.downcast_ref::<NSString>(), web_view) {
                 for controller in all_controllers() {
@@ -92,18 +89,17 @@ define_class!(
 );
 
 thread_local! {
-    /// 知らせを受け取るオブジェクト（すべての Web ビューの設定で共有する）
+    /// Shared by every web view configuration.
     static HANDLER: Retained<FaviconHandler> = {
         let mtm = MainThreadMarker::new().expect("Web ビューの設定はメインスレッドで作る");
-        // SAFETY: NSObject の子クラスで、init で使える状態になる
+        // SAFETY: An NSObject subclass that is ready to use after init.
         unsafe { msg_send![FaviconHandler::alloc(mtm), init] }
     };
 }
 
-/// Web ビューの設定に、アイコンの `<link>` を見張るスクリプトと、その知らせの受け口を入れる
 pub(crate) fn install_favicon_watch(mtm: MainThreadMarker, configuration: &WKWebViewConfiguration) {
-    // SAFETY: メインスレッドで、作ったばかりの設定の userContentController にスクリプトと受け口を足すだけ。
-    // 受け口は thread_local で保持し、アプリが終わるまで生きる
+    // SAFETY: On the main thread, adds a script and handler to a freshly created configuration.
+    // The handler is kept in a thread_local and lives until the app exits.
     unsafe {
         let world = WKContentWorld::defaultClientWorld(mtm);
         let controller = configuration.userContentController();
@@ -125,7 +121,7 @@ pub(crate) fn install_favicon_watch(mtm: MainThreadMarker, configuration: &WKWeb
     }
 }
 
-/// ページのファビコンの URL を返す JavaScript（指定がなければ /favicon.ico）
+/// Returns the page's favicon URL, defaulting to /favicon.ico.
 pub(crate) const FAVICON_SCRIPT: &str = r#"(() => {
   const links = [...document.querySelectorAll('link[rel~="icon"], link[rel="apple-touch-icon"]')];
   const link = links.find(l => /(^|\s)icon(\s|$)/i.test(l.rel)) || links[0];
@@ -133,14 +129,14 @@ pub(crate) const FAVICON_SCRIPT: &str = r#"(() => {
 })()"#;
 
 impl WindowController {
-    /// 読み込みが終わったページのファビコンを取得して、サイドバーに出す。
+    /// Fetches the favicon of a page that finished loading and shows it in the sidebar.
     pub(crate) fn fetch_favicon(&self, web_view: &WKWebView) {
         let Some(id) = self.tab_of(web_view) else {
             return;
         };
         let this = self.retain();
         let handler = RcBlock::new(move |result: *mut AnyObject, _error: *mut NSError| {
-            // SAFETY: WebKit はメインスレッドで、文字列（または nil）を渡して呼ぶ。
+            // SAFETY: WebKit calls this on the main thread with a string or nil.
             let Some(result) = (unsafe { result.as_ref() }) else {
                 return;
             };
@@ -162,15 +158,14 @@ impl WindowController {
             let Some(tab) = tabs.iter_mut().find(|t| t.id == id) else {
                 return;
             };
-            // 同じ URL を取ったばかりなら取り直さない
+            // Skip if this URL was just fetched.
             if tab.favicon.is_some() && tab.favicon_href.as_deref() == Some(wanted.as_str()) {
                 return;
             }
             tab.favicon_href = Some(wanted.clone());
         }
-        // SAFETY: delegate なしのセッション。完了ハンドラはメインキューで呼ばれるので、中でメインスレッド専用のものを触れる
+        // SAFETY: An ephemeral session without a delegate; completion handlers run on the main queue, so main-thread-only objects may be touched.
         let session = self.ivars().favicon_session.get_or_init(|| unsafe {
-            // Cookie などを残さないセッション。完了処理はメインキューで呼ばれる
             NSURLSession::sessionWithConfiguration_delegate_delegateQueue(
                 &NSURLSessionConfiguration::ephemeralSessionConfiguration(),
                 None,
@@ -181,7 +176,7 @@ impl WindowController {
         let handler =
             RcBlock::new(
                 move |data: *mut NSData, _response: *mut NSURLResponse, _error: *mut NSError| {
-                    // SAFETY: メインキューで呼ばれ、data は nil か NSData。
+                    // SAFETY: Called on the main queue; `data` is nil or an NSData.
                     let Some(data) = (unsafe { data.as_ref() }) else {
                         return;
                     };
@@ -200,7 +195,7 @@ impl WindowController {
                     app.refresh_tab_list();
                 },
             );
-        // SAFETY: 完了ハンドラは NSURLSession がメインキュー（セッションの delegateQueue）で呼ぶ
+        // SAFETY: NSURLSession calls the completion handler on the main queue (the session's delegate queue).
         let task = unsafe { session.dataTaskWithURL_completionHandler(&url, &handler) };
         task.resume();
     }

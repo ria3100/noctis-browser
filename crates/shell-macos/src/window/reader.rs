@@ -2,10 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! リーダーモードの表示の出し入れと、本文の Markdown での保存（中身は `crate::reader`）。
+//! Showing and hiding the reader view, and saving the article as Markdown (logic in `crate::reader`).
 //!
-//! 重ねる表示は、タブの入れ物（`tabs::tab_host`）の中のページの上に置く。
-//! ページが別の URL に移ったら閉じる（フラグメントだけの変化では閉じない）。
+//! The reader view is overlaid on the page inside the tab host (`tabs::tab_host`). It closes when
+//! the page navigates to another URL, but not on fragment-only changes.
 
 use objc2::rc::Retained;
 use objc2::runtime::NSObjectProtocol;
@@ -19,10 +19,8 @@ use super::tabs::tab_host;
 use crate::cocoa::WebViewExt;
 use crate::reader::{self, Article, ReaderWebView};
 
-/// アドレスバーのリーダーモードのボタンの SF Symbols
 pub(super) const READER_SYMBOL: &str = "doc.plaintext";
 
-/// ページの URL（なければ空）
 fn page_url(web_view: &WKWebView) -> String {
     web_view
         .url()
@@ -30,7 +28,6 @@ fn page_url(web_view: &WKWebView) -> String {
         .map_or_default(|u| u.to_string())
 }
 
-/// タブの入れ物に重ねているリーダーモードの表示
 pub(super) fn reader_view_of(web_view: &WKWebView) -> Option<Retained<ReaderWebView>> {
     tab_host(web_view)?
         .subviews()
@@ -38,7 +35,7 @@ pub(super) fn reader_view_of(web_view: &WKWebView) -> Option<Retained<ReaderWebV
         .find_map(|view| view.downcast::<ReaderWebView>().ok())
 }
 
-/// タブの入れ物の中の、リーダーモードの表示でもページでもないビュー（Web インスペクタ）があるか
+/// Whether the tab host holds a view that is neither the reader nor the page (the Web Inspector).
 pub(super) fn has_inspector(web_view: &WKWebView) -> bool {
     tab_host(web_view).is_some_and(|host| {
         host.subviews().iter().any(|view| {
@@ -49,7 +46,7 @@ pub(super) fn has_inspector(web_view: &WKWebView) -> bool {
 }
 
 impl WindowController {
-    /// 「表示」>「リーダーモード」。表示中のタブで出していれば閉じ、なければ本文を取り出して重ねる
+    /// View > Reader Mode: closes the reader if shown, otherwise extracts the article and overlays it.
     pub(crate) fn toggle_reader(&self) {
         let Some(web_view) = self.active_web_view() else {
             return;
@@ -69,7 +66,6 @@ impl WindowController {
         });
     }
 
-    /// `web_view` の上にリーダーモードの表示を重ねる
     fn show_reader(&self, web_view: &WKWebView, article: Article) {
         let Some(host) = tab_host(web_view) else {
             return;
@@ -91,7 +87,6 @@ impl WindowController {
         self.refresh_reader_button();
     }
 
-    /// リーダーモードの表示を閉じて、ページに戻す
     pub(crate) fn close_reader_view(&self, reader: &ReaderWebView) {
         let page = self.page_under_reader(reader);
         reader.removeFromSuperview();
@@ -101,7 +96,7 @@ impl WindowController {
         self.refresh_reader_button();
     }
 
-    /// ページの URL が変わった。別のページに移ったなら、重ねているリーダーモードの表示を閉じる
+    /// Closes the reader if the page navigated to a different document.
     pub(crate) fn page_url_changed_for_reader(&self, web_view: &WKWebView) {
         let Some(reader) = reader_view_of(web_view) else {
             return;
@@ -113,9 +108,8 @@ impl WindowController {
         }
     }
 
-    /// リーダーモードの表示の下のページ
     fn page_under_reader(&self, reader: &ReaderWebView) -> Option<Retained<WKWebView>> {
-        // SAFETY: 親のビューを読むだけ
+        // SAFETY: Only reads the parent view.
         let host = unsafe { reader.superview() }?;
         self.ivars()
             .tabs
@@ -125,7 +119,7 @@ impl WindowController {
             .map(|t| t.web_view.clone())
     }
 
-    /// リーダーモードの表示の中のリンク。⌘ を押していれば新しいタブ、そうでなければそのタブで開く
+    /// Opens a link from the reader: in a new tab when ⌘ is held, otherwise in the same tab.
     pub(crate) fn open_reader_link(&self, reader: &ReaderWebView, url: &url::Url, new_tab: bool) {
         if new_tab {
             self.add_tab(self.current_space(), Some(url));
@@ -138,7 +132,7 @@ impl WindowController {
         }
     }
 
-    /// 本文を保存する作業フォルダ（プライベートウィンドウとスペースのないタブでは None）
+    /// The working folder for clips; `None` for private windows and tabs without a space.
     fn clip_directory(&self, web_view: &WKWebView) -> Option<std::path::PathBuf> {
         if self.is_private() {
             return None;
@@ -148,7 +142,6 @@ impl WindowController {
         super::space_terminal::space_directory(&space, &name)
     }
 
-    /// リーダーモードの表示の「Markdown で作業フォルダに保存」
     pub(crate) fn save_reader_clip(&self, reader: &ReaderWebView) {
         let Some(page) = self.page_under_reader(reader) else {
             return;
@@ -156,8 +149,7 @@ impl WindowController {
         self.save_clip(&page, &reader.article(), &reader.source());
     }
 
-    /// 「ファイル」>「Markdown で作業フォルダに保存」。リーダーモードで出していればその本文を、
-    /// なければ本文を取り出して保存する
+    /// File > Save as Markdown: saves the reader's article if shown, otherwise extracts one first.
     pub(crate) fn save_markdown_clip(&self) {
         let Some(web_view) = self.active_web_view() else {
             return;
@@ -178,7 +170,7 @@ impl WindowController {
         });
     }
 
-    /// 本文を作業フォルダの clips/ に保存し、結果を知らせる
+    /// Saves into the working folder's clips/ and reports the result.
     fn save_clip(&self, web_view: &WKWebView, article: &Article, url: &str) {
         let Some(dir) = self.clip_directory(web_view) else {
             self.show_reader_message(
@@ -195,7 +187,6 @@ impl WindowController {
         }
     }
 
-    /// 保存したことを知らせる（「Finder で表示」も出す）
     fn show_saved_clip(&self, path: &std::path::Path) {
         let alert = NSAlert::new(self.mtm());
         alert.setMessageText(&NSString::from_str("作業フォルダに保存しました"));
@@ -225,13 +216,12 @@ impl WindowController {
         self.present_alert_sheet(&alert, |_| {});
     }
 
-    /// 表示中のタブでリーダーモードを出しているか
     pub(crate) fn reader_active(&self) -> bool {
         self.active_web_view()
             .is_some_and(|web_view| reader_view_of(&web_view).is_some())
     }
 
-    /// アドレスバーのリーダーモードのボタンを、表示中のタブに合わせる（Web のページでなければ隠す）
+    /// Syncs the reader button with the active tab; hidden for non-web pages.
     pub(crate) fn refresh_reader_button(&self) {
         let Some(button) = self.ivars().reader_button.get() else {
             return;

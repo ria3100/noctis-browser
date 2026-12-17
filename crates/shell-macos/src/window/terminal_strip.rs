@@ -2,10 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! 下部ターミナルの上端の帯。表示中のタブのターミナル（「Page」）とスペースのターミナルを切り替える。
-//!
-//! 項目はサイドバーのタブの行と同じ見た目にする（角丸の行、選んでいるものだけ塗る、アイコンと名前、
-//! カーソルが乗ったときだけ出す閉じるボタン、動いているときの黄色い丸）。
+//! Strip along the top of the bottom terminal that switches between the current tab's terminal
+//! ("Page") and the space's terminals. Items use the sidebar tab-row look.
 
 use std::cell::{Cell, OnceCell};
 
@@ -28,53 +26,43 @@ use super::sidebar::{
 };
 use crate::ui::{secondary_symbol_button, symbol_image};
 
-/// 帯の高さ
 pub(crate) const STRIP_HEIGHT: f64 = 24.0;
 
-/// 項目の間隔
 const STRIP_SPACING: f64 = 4.0;
 
-/// 項目の左右の内側の余白
 const ITEM_PADDING: f64 = 8.0;
 
-/// アイコンと名前の間
 const ITEM_ICON_GAP: f64 = 6.0;
 
-/// 名前と、閉じるボタン（黄色い丸）の枠の間
+/// Gap between the title and the close-button/busy-dot slot.
 const ITEM_ACCESSORY_GAP: f64 = 4.0;
 
-/// 閉じるボタン（黄色い丸）の枠の幅
+/// Width of the close-button/busy-dot slot.
 const ITEM_ACCESSORY_WIDTH: f64 = 16.0;
 
-/// 項目の名前の文字の大きさ
 const ITEM_FONT_SIZE: f64 = 12.0;
 
-/// 項目の名前の最大の幅（タブの名前が長いときに切る）
 const ITEM_TITLE_MAX_WIDTH: f64 = 180.0;
 
-/// 「Page」の項目の tag（スペースのターミナルは 0 からの番号）
+/// Tag of the "Page" item; space terminals use their 0-based index.
 const TAB_TERMINAL_TAG: isize = -1;
 
-/// 「Page」の項目の名前（表示中のタブのターミナル）
 const TAB_TERMINAL_TITLE: &str = "Page";
 
 #[derive(Default)]
 pub(crate) struct StripItemIvars {
-    /// 何を出すか（TAB_TERMINAL_TAG か、スペースのターミナルの番号）
+    /// `TAB_TERMINAL_TAG` or a space terminal index.
     tag: Cell<isize>,
-    /// 閉じられるか（スペースのターミナル）
     closable: Cell<bool>,
     hovered: Cell<bool>,
-    /// 中のプログラムが動いているか（黄色い丸を出す）
+    /// A program inside reports progress; shows the busy dot.
     working: Cell<bool>,
     close: OnceCell<Retained<NSButton>>,
     busy: OnceCell<Retained<NSBox>>,
-    /// 閉じるボタン（黄色い丸）の枠の幅（どちらも出さないときは 0）
     accessory_width: OnceCell<Retained<NSLayoutConstraint>>,
 }
 
 define_class!(
-    /// 帯の項目（押すとそのターミナルを出す。カーソルが乗ると閉じるボタンを出す）
     #[unsafe(super(NSBox, NSView, NSResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "NoctisTerminalStripItem"]
@@ -90,9 +78,9 @@ define_class!(
                 return;
             };
             let selection = strip_selection(self.ivars().tag.get());
-            // 切り替えると帯を作り直してこの項目を外すので、マウスの処理を終えてから切り替える
+            // Switching rebuilds the strip and removes this item, so defer until mouse handling finishes.
             let block = RcBlock::new(move || controller.select_terminal(selection));
-            // SAFETY: メインキューはブロックをメインスレッドで動かす（ここもメインスレッド）
+            // SAFETY: The main queue runs the block on the main thread, which is where we are.
             unsafe { NSOperationQueue::mainQueue().addOperationWithBlock(&block) };
         }
 
@@ -116,8 +104,7 @@ define_class!(
 );
 
 impl StripItem {
-    /// 閉じるボタンと黄色い丸を、カーソルが乗っているか・動いているかに合わせる
-    /// （カーソルが乗っていれば閉じるボタン、そうでなく動いていれば丸）
+    /// Shows the close button while hovered, otherwise the busy dot while working.
     fn update_accessories(&self) {
         let ivars = self.ivars();
         let hovered = ivars.hovered.get() && ivars.closable.get();
@@ -145,12 +132,10 @@ impl StripItem {
     }
 }
 
-/// 項目の tag から、出すもの（None なら表示中のタブのターミナル）
 fn strip_selection(tag: isize) -> Option<usize> {
     usize::try_from(tag).ok()
 }
 
-/// 帯に並べる項目 1 つ分の中身
 struct ItemSpec {
     tag: isize,
     icon: Option<Retained<NSImage>>,
@@ -162,7 +147,7 @@ struct ItemSpec {
 }
 
 impl WindowController {
-    /// 帯を作る（枠を作るときに 1 回呼ぶ。プライベートウィンドウはスペースがないので作らない）
+    /// Called once when building the panel. Private windows have no spaces, so they get no strip.
     pub(crate) fn make_terminal_strip(&self, panel: &NSView) {
         if self.is_private() {
             return;
@@ -175,7 +160,6 @@ impl WindowController {
         self.refresh_terminal_strip();
     }
 
-    /// 帯を置く（`frame` は枠の中の位置）。帯があれば true
     pub(crate) fn layout_terminal_strip(&self, frame: NSRect) -> bool {
         match self.ivars().terminal_strip.get() {
             Some(strip) => {
@@ -186,7 +170,6 @@ impl WindowController {
         }
     }
 
-    /// 帯の項目の中身（「Page」と、いまのスペースのターミナル）
     fn strip_items(&self) -> Vec<ItemSpec> {
         let Some(space_id) = self.terminal_space() else {
             return Vec::new();
@@ -209,7 +192,7 @@ impl WindowController {
                 Some((
                     tab.pending.as_ref().map_or_else(
                         || {
-                            // SAFETY: メインスレッドで Web ビューの題名を読むだけ
+                            // SAFETY: Reads the web view's title on the main thread.
                             unsafe { tab.web_view.title() }
                                 .map_or_else(String::new, |s| s.to_string())
                         },
@@ -258,7 +241,6 @@ impl WindowController {
         items
     }
 
-    /// 帯の項目を、いまのスペースのターミナルと選んでいるものに合わせて作り直す
     pub(crate) fn refresh_terminal_strip(&self) {
         let Some(strip) = self.ivars().terminal_strip.get() else {
             return;
@@ -274,7 +256,7 @@ impl WindowController {
             let item = self.make_strip_item(&spec);
             strip.addArrangedSubview(&item);
         }
-        // 「+」はサイドバーの見出しの「+」と同じ、枠のない控えめなボタン
+        // Borderless, low-emphasis button like the sidebar header's "+".
         let add = secondary_symbol_button(
             self.mtm(),
             "plus",
@@ -289,7 +271,6 @@ impl WindowController {
         strip.addArrangedSubview(&add);
     }
 
-    /// 帯の項目の黄色い丸を、いまの動きに合わせる（作り直さない）
     pub(crate) fn refresh_strip_busy(&self) {
         let Some(strip) = self.ivars().terminal_strip.get() else {
             return;
@@ -306,11 +287,10 @@ impl WindowController {
         }
     }
 
-    /// 帯の項目を作る（サイドバーのタブの行と同じ見た目）
     fn make_strip_item(&self, spec: &ItemSpec) -> Retained<StripItem> {
         let mtm = self.mtm();
         let item = StripItem::alloc(mtm).set_ivars(StripItemIvars::default());
-        // SAFETY: NSBox の init を、alloc したばかりの自分に対して一度だけ呼ぶ
+        // SAFETY: Calls NSBox's init exactly once on a freshly allocated instance.
         let item: Retained<StripItem> = unsafe { msg_send![super(item), init] };
         item.setBoxType(NSBoxType::Custom);
         item.setTitlePosition(NSTitlePosition::NoTitle);
@@ -345,7 +325,6 @@ impl WindowController {
             NSLayoutConstraintOrientation::Horizontal,
         );
         title.setTranslatesAutoresizingMaskIntoConstraints(false);
-        // 閉じるボタンと黄色い丸を重ねて置く枠
         let accessory = NSView::new(mtm);
         accessory.setTranslatesAutoresizingMaskIntoConstraints(false);
         let close = self.make_strip_close_button(spec.tag);
@@ -407,7 +386,6 @@ impl WindowController {
         item
     }
 
-    /// 帯の項目の閉じるボタン（小さめの ×。カーソルが乗ったときだけ出す）
     fn make_strip_close_button(&self, tag: isize) -> Retained<NSButton> {
         let close = secondary_symbol_button(
             self.mtm(),
@@ -419,7 +397,7 @@ impl WindowController {
         close.setSymbolConfiguration(Some(
             &NSImageSymbolConfiguration::configurationWithPointSize_weight(
                 TAB_CLOSE_SYMBOL_SIZE,
-                // SAFETY: AppKit が定義する変更されない定数を読むだけ
+                // SAFETY: Reads an immutable AppKit constant.
                 unsafe { NSFontWeightRegular },
             ),
         ));
@@ -429,10 +407,8 @@ impl WindowController {
         close
     }
 
-    /// 帯の項目に、カーソルの出入りの追跡と右クリックのメニューを付ける
     fn attach_strip_item_events(&self, item: &StripItem, tag: isize) {
-        // カーソルが乗ったときに閉じるボタンを出す
-        // SAFETY: owner は項目自身で、項目が追跡領域を持つので owner より長く残らない
+        // SAFETY: The owner is the item itself, which also owns the tracking area, so it never outlives the owner.
         let tracking = unsafe {
             NSTrackingArea::initWithRect_options_owner_userInfo(
                 NSTrackingArea::alloc(),
@@ -446,7 +422,7 @@ impl WindowController {
         };
         item.addTrackingArea(&tracking);
 
-        // スペースのターミナルは右クリックでも閉じられる（シェルで exit しても閉じる）
+        // Space terminals can also be closed from the context menu (or by exiting the shell).
         if tag != TAB_TERMINAL_TAG {
             let menu = NSMenu::new(self.mtm());
             let menu_item = crate::cocoa::menu_item(
@@ -462,7 +438,7 @@ impl WindowController {
                 sel!(closeSpaceTerminal:),
             );
             menu.addItem(&menu_item);
-            // SAFETY: メニューは項目が持ち続ける（メニューの項目の target はコントローラで、弱参照）
+            // SAFETY: The item retains the menu; menu item targets (the controller) are weak.
             unsafe { item.setMenu(Some(&menu)) };
         }
     }

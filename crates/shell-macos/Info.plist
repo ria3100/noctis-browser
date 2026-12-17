@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- 実行ファイルに埋め込む Info.plist（build.rs を参照）。
-     カメラ・マイク・位置情報は、使う理由の説明がないと macOS がアプリを終了させる -->
+<!-- Embedded into the executable (see build.rs). macOS terminates the app on camera,
+     microphone or location access unless a usage description is present. -->
 <plist version="1.0">
 <dict>
 	<key>CFBundleName</key>
 	<string>noctis</string>
-	<!-- ブラウザなので、Web ページの通信には App Transport Security をかけない
-	     （HTTP のサイトや、利用者が表示を選んだ証明書エラーのサイトを開くため） -->
+	<!-- No App Transport Security for web content: HTTP sites and sites the user chose to
+	     open despite certificate errors must load. -->
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoadsInWebContent</key>

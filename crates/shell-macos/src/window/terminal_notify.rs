@@ -2,12 +2,11 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! ターミナルの長いコマンドが終わったときの通知。
+//! Notifies when a long terminal command finishes.
 //!
-//! シェル統合（libghostty）がコマンドの終わりを知らせたら、`NOTIFY_AFTER` 以上かかっていて、
-//! そのターミナルを見ていない（スペースやタブが違う、ターミナルを閉じている、noctis が裏にある）ときだけ
-//! macOS の通知を出す。押すと、そのウィンドウ・タブ・ターミナルを出す。
-//! プライベートウィンドウのターミナルでは出さない（通知センターに履歴を残さないため）。
+//! Posts a macOS notification only when the command took at least `NOTIFY_AFTER` and the
+//! terminal is not being watched; clicking it reveals the terminal. Private windows never
+//! notify, to keep their history out of Notification Center.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -21,24 +20,20 @@ use super::{TabId, WindowController, all_controllers};
 use crate::terminal::TerminalView;
 use crate::ui::is_same_object;
 
-/// 通知する、コマンドにかかった時間の下限
 const NOTIFY_AFTER: Duration = Duration::from_secs(10);
 
-/// ターミナルがウィンドウのどこにあるか
 enum Place {
-    /// タブのターミナル
     Tab(TabId),
-    /// スペースの `index` 番目のターミナル
     Space { space: String, index: usize },
 }
 
 thread_local! {
-    /// 通知の番号ごとの、通知したターミナル（押したときに出すため。閉じたものは引けない）
+    /// Notified terminals by notification serial, so a click can reveal them.
     static NOTIFIED: RefCell<HashMap<u64, Weak<TerminalView>>> = RefCell::new(HashMap::new());
     static SERIAL: Cell<u64> = const { Cell::new(0) };
 }
 
-/// コマンドが終わった（`exit_code` は分からなければ負）
+/// `exit_code` is negative when unknown.
 pub(crate) fn terminal_command_finished(view: &TerminalView, exit_code: i16, duration: Duration) {
     if duration < NOTIFY_AFTER || watched(view) {
         return;
@@ -67,7 +62,6 @@ pub(crate) fn terminal_command_finished(view: &TerminalView, exit_code: i16, dur
     crate::notifications::notify_terminal(serial, &title, &body);
 }
 
-/// 通知を押した。そのターミナルを出す
 pub(crate) fn open_notified_terminal(serial: u64) {
     if let Some(mtm) = MainThreadMarker::new() {
         NSApplication::sharedApplication(mtm).activate();
@@ -90,7 +84,7 @@ pub(crate) fn open_notified_terminal(serial: u64) {
     }
 }
 
-/// いま見えているか（noctis が前面で、ターミナルのウィンドウがキーウィンドウで、ターミナルが隠れていない）
+/// noctis is frontmost, the terminal's window is key, and the terminal is not hidden.
 fn watched(view: &TerminalView) -> bool {
     let Some(mtm) = MainThreadMarker::new() else {
         return false;
@@ -100,7 +94,6 @@ fn watched(view: &TerminalView) -> bool {
         && !view.isHiddenOrHasHiddenAncestor()
 }
 
-/// ターミナルを持つウィンドウと、その中の場所
 fn locate(view: &TerminalView) -> Option<(Retained<WindowController>, Place)> {
     for controller in all_controllers() {
         let ivars = controller.ivars();
@@ -135,7 +128,6 @@ fn locate(view: &TerminalView) -> Option<(Retained<WindowController>, Place)> {
     None
 }
 
-/// 通知の本文に出す、ターミナルの名前
 fn place_name(controller: &WindowController, place: &Place) -> String {
     match place {
         Place::Tab(id) => {
@@ -155,7 +147,7 @@ fn place_name(controller: &WindowController, place: &Place) -> String {
     }
 }
 
-/// かかった時間（「2 分 5 秒」など）
+/// Human-readable duration in Japanese (minutes and seconds).
 fn elapsed(duration: Duration) -> String {
     let seconds = duration.as_secs();
     match (seconds / 3600, seconds % 3600 / 60, seconds % 60) {

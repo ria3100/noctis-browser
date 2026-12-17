@@ -2,9 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! 設定の「閲覧データ」。キャッシュや Cookie などのサイトのデータを消す。
-//! 消すのは全スペースの通常のウィンドウのデータ（プライベートウィンドウはもともと保存しない）と、
-//! Personal スペースの拡張のページ専用のデータストア。
+//! "Browsing data" settings: clears caches, cookies and other site data from regular windows
+//! of every space (private windows never persist it) and the extension pages' data store
+//! of the Personal space.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -21,12 +21,11 @@ use objc2_web_kit::{
 
 use crate::window::WindowController;
 
-/// 消すデータ
 #[derive(Clone, Copy)]
 pub(crate) enum Kind {
-    /// 読み込んだページや画像の写し（ログインの状態などは残る）
+    /// Cached pages and images; login state survives.
     Cache,
-    /// Cookie・ローカルストレージ・キャッシュなど、サイトが保存したすべて（ログインも解除される）
+    /// Everything sites stored, including cookies and local storage; logs the user out.
     All,
 }
 
@@ -49,7 +48,7 @@ impl Kind {
 
     fn data_types(self, mtm: objc2::MainThreadMarker) -> Retained<NSSet<NSString>> {
         match self {
-            // SAFETY: WebKit が定義する定数を読むだけ
+            // SAFETY: Only reads constants defined by WebKit.
             Kind::Cache => unsafe {
                 NSSet::from_slice(&[
                     WKWebsiteDataTypeDiskCache,
@@ -58,14 +57,14 @@ impl Kind {
                     WKWebsiteDataTypeOfflineWebApplicationCache,
                 ])
             },
-            // SAFETY: WebKit が定義するデータの種類の一覧を受け取るだけ
+            // SAFETY: Only obtains WebKit's list of data types.
             Kind::All => unsafe { WKWebsiteDataStore::allWebsiteDataTypes(mtm) },
         }
     }
 }
 
 impl WindowController {
-    /// 確かめてから、通常のウィンドウのサイトのデータを消す（`window` にシートを出す）
+    /// Asks for confirmation on a sheet, then clears site data of regular windows.
     pub(crate) fn confirm_clear_site_data(&self, window_for_sheet: &NSWindow, kind: Kind) {
         let (title, message, done_message) = kind.texts();
         let alert = NSAlert::new(self.mtm());
@@ -83,7 +82,6 @@ impl WindowController {
                 return;
             }
             let mtm = this.mtm();
-            // 全スペースと拡張のページのデータストアから消し、全部終わったら知らせる
             let mut stores: Vec<_> = crate::space::all()
                 .iter()
                 .map(|space| crate::webkit::space_data_store(mtm, &space.id))
@@ -101,7 +99,7 @@ impl WindowController {
                 alert.beginSheetModalForWindow_completionHandler(&window, None);
             });
             for store in stores {
-                // SAFETY: 完了ハンドラはメインスレッドで呼ばれ、持つのはメインスレッドのウィンドウだけ
+                // SAFETY: The completion handler runs on the main thread and only captures main-thread objects.
                 unsafe {
                     store.removeDataOfTypes_modifiedSince_completionHandler(
                         &kind.data_types(mtm),

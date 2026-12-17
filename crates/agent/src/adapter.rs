@@ -2,33 +2,24 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! エージェントごとの違いを吸収するアダプタ。
-//!
-//! 中の取り決めは ACP（Agent Client Protocol）に合わせる: セッション、プロンプト、逐次届く返答、
-//! ツールの呼び出しとその状態。プロセスの起動と入出力はアプリ側が行い、ここでは
-//! 「送る行を作る」「届いた行を [`AgentEvent`] に直す」だけを行う（テストできるように）。
-//!
-//! - [`claude::ClaudeAdapter`]: Claude Code の `-p --input-format stream-json --output-format stream-json`
-//! - [`acp::AcpAdapter`]: ACP を話すエージェント（agy の `agy acp`。Gemini CLI もいずれここで扱う）
+//! Adapters that hide per-agent differences behind ACP-style concepts. The app owns the process and
+//! I/O; adapters only build outgoing lines and turn incoming lines into [`AgentEvent`]s, so they are testable.
 
 pub mod acp;
 pub mod claude;
 
-/// エージェントの種類
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AgentKind {
     ClaudeCode,
     Agy,
-    /// noctis の外で動くエージェント（ユーザーが MCP のサーバーとして `noctis-agent` を登録したもの）。
-    /// noctis はプロセスを起動せず、接続を待つだけ
+    /// An agent running outside noctis that registered `noctis-agent` as an MCP server.
+    /// noctis does not spawn it; it only waits for a connection.
     External,
 }
 
 impl AgentKind {
-    /// noctis が起動するエージェント（新しいチャットで選べるもの）
     pub const ALL: [AgentKind; 2] = [AgentKind::ClaudeCode, AgentKind::Agy];
 
-    /// 画面に出す名前
     pub fn title(self) -> &'static str {
         match self {
             Self::ClaudeCode => "Claude Code",
@@ -37,7 +28,6 @@ impl AgentKind {
         }
     }
 
-    /// 保存に使う名前
     pub fn key(self) -> &'static str {
         match self {
             Self::ClaudeCode => "claude",
@@ -53,7 +43,6 @@ impl AgentKind {
             .find(|kind| kind.key() == key)
     }
 
-    /// 実行ファイルの名前
     pub fn program(self) -> &'static str {
         match self {
             Self::ClaudeCode => "claude",
@@ -63,7 +52,6 @@ impl AgentKind {
     }
 }
 
-/// 選べるモデルや思考の深さの 1 つ（`id` はエージェントに渡す値、`title` は画面に出す名前）
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Choice {
     pub id: &'static str,
@@ -74,14 +62,14 @@ const fn choice(id: &'static str, title: &'static str) -> Choice {
     Choice { id, title }
 }
 
-/// Claude Code のモデル（`--model` の別名。いつも最新の版になる）
+/// `--model` aliases, which always resolve to the latest version.
 const CLAUDE_MODELS: &[Choice] = &[
     choice("opus", "Opus"),
     choice("sonnet", "Sonnet"),
     choice("haiku", "Haiku"),
 ];
 
-/// agy のモデル（ACP の設定 `model` の値）
+/// Values of the ACP config option `model`.
 const AGY_MODELS: &[Choice] = &[
     choice("gemini-4-neon", "Gemini 4 Neon"),
     choice("gemini-4-carbon", "Gemini 4 Carbon"),
@@ -90,7 +78,7 @@ const AGY_MODELS: &[Choice] = &[
     choice("claude-opus-5-5", "Claude Opus 5.5"),
 ];
 
-/// 思考の深さ（Claude Code の `--effort`、agy の設定 `thought_level`）
+/// Claude Code `--effort` / agy `thought_level`.
 const EFFORTS: &[Choice] = &[
     choice("low", "低"),
     choice("medium", "中"),
@@ -98,7 +86,6 @@ const EFFORTS: &[Choice] = &[
 ];
 
 impl AgentKind {
-    /// 選べるモデル
     pub fn models(self) -> &'static [Choice] {
         match self {
             Self::ClaudeCode => CLAUDE_MODELS,
@@ -107,7 +94,6 @@ impl AgentKind {
         }
     }
 
-    /// 選べる思考の深さ
     pub fn efforts(self) -> &'static [Choice] {
         match self {
             Self::External => &[],
@@ -115,22 +101,21 @@ impl AgentKind {
         }
     }
 
-    /// ブラウザの操作を Haiku のサブエージェントに任せられるか（Claude Code だけ）
+    /// Whether browser actions can be delegated to a Haiku subagent (Claude Code only).
     pub fn can_delegate(self) -> bool {
         self == Self::ClaudeCode
     }
 }
 
-/// セッションごとに選んだモデルと思考の深さ（None はエージェントの既定）
+/// Per-session model and effort; `None` means the agent's default.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ModelSettings {
     pub model: Option<String>,
     pub effort: Option<String>,
-    /// ブラウザの操作を Haiku のサブエージェントに任せる（Claude Code だけ。会話は選んだモデルのまま）
+    /// Delegate browser actions to a Haiku subagent; the conversation keeps the chosen model.
     pub delegate: bool,
 }
 
-/// ツールの呼び出しの状態
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToolStatus {
     Running,
@@ -138,45 +123,43 @@ pub enum ToolStatus {
     Failed,
 }
 
-/// エージェントから届いたことを、エージェントの種類によらない形にしたもの
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AgentEvent {
-    /// 会話の ID が決まった（次に起動するときの再開に使う）
-    Ready { conversation: String },
-    /// 返答の文字（少しずつ届く）
+    /// Conversation ID, used to resume on the next launch.
+    Ready {
+        conversation: String,
+    },
     Text(String),
-    /// ツールの呼び出しが始まった、または状態が変わった。`tool` は noctis のツールなら `click` などの名前
+    /// A tool call started or changed state. `tool` is the bare name (e.g. `click`) for noctis tools.
     Tool {
         id: String,
         tool: String,
         status: ToolStatus,
     },
-    /// noctis のツール以外を使おうとしたので拒否した
-    Denied { tool: String },
-    /// 1 回の返答が終わった（`error` は失敗したときの理由）
-    TurnEnd { error: Option<String> },
-    /// 返答とは別のエラー
+    /// A non-noctis tool was requested and refused.
+    Denied {
+        tool: String,
+    },
+    /// End of one reply; `error` is set on failure.
+    TurnEnd {
+        error: Option<String>,
+    },
     Error(String),
 }
 
-/// 届いた 1 行を処理した結果
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Output {
     pub events: Vec<AgentEvent>,
-    /// エージェントに送り返す行（許可の依頼への返事など）
+    /// Lines to send back to the agent (e.g. answers to permission requests).
     pub replies: Vec<String>,
 }
 
-/// 中継（`noctis-agent`）の起動のしかた
 #[derive(Debug, Clone)]
 pub struct Bridge {
-    /// 中継の実行ファイルのパス
     pub program: String,
-    /// 中継に渡す環境変数
     pub env: Vec<(String, String)>,
 }
 
-/// UUID（版 4）の文字列にする
 pub fn uuid_v4(mut bytes: [u8; 16]) -> String {
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;

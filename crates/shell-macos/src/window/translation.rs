@@ -2,13 +2,13 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! ページの翻訳。ページの文字を集め、macOS の翻訳（端末の中で訳す）で訳して置き換える。
-//! 「原文と訳文を並べて翻訳」では、段落ごとに訳文を原文のすぐ下に足す（原文は残す）。
-//! 設定の「翻訳」でエージェント（Claude Code・agy）を選んでいれば、軽いモデルに頼んで訳す
-//! （プライベートウィンドウでは、文章を外へ送らないよう macOS の翻訳を使う）。
+//! Page translation: collects page text, translates it with on-device macOS Translation, and
+//! replaces it. Bilingual mode adds each paragraph's translation below the original.
+//! If an agent (Claude Code, agy) is selected in "Translation" settings, a light model translates
+//! instead, except in private windows, where text never leaves the device.
 //!
-//! スクリプトは専用の WKContentWorld で動かし、ページのスクリプトから見えないようにする
-//! （DOM は共有するので、文字の置き換えはページに反映される）。
+//! Scripts run in a dedicated WKContentWorld hidden from page scripts; the DOM is shared, so
+//! replacements show up in the page.
 
 use std::cell::{Cell, OnceCell};
 use std::ops::Range;
@@ -26,25 +26,22 @@ use crate::find_bar::js_string;
 use crate::translate::{self, TranslateError};
 use crate::window::{TabId, WindowController};
 
-/// 翻訳のスクリプトを動かす WKContentWorld の名前（Web インスペクタにもこの名前で出る）
+/// Also the name shown in Web Inspector.
 const CONTENT_WORLD: &str = "noctis 翻訳";
 
 thread_local! {
-    /// 翻訳のスクリプトを動かす WKContentWorld（メインスレッドだけで使う）
     static WORLD: OnceCell<Retained<WKContentWorld>> = const { OnceCell::new() };
 }
 
-/// 一度に訳す文字のかたまりの数（訳せた分から順にページに反映する）。
-/// macOS の翻訳は 1 件 0.5 秒ほどかかるので、少しずつ頼んで、訳せた分から見せる
+/// Text chunks per request. macOS Translation takes about 0.5 s per item, so results are
+/// applied incrementally.
 const CHUNK: usize = 10;
 
-/// エージェントに同時に頼む数
 const AGENT_PARALLEL: usize = 3;
 
-/// 言語の判定に使う文字数（ページの先頭から）
 const DETECT_SAMPLE_CHARS: usize = 4000;
 
-/// 訳す文字を集めて返すスクリプト。文字のノードを覚えておき、apply で置き換え、restore で戻す
+/// Collects text to translate and remembers the text nodes for apply and restore.
 const COLLECT_SCRIPT: &str = r#"(() => {
   const state = globalThis.noctisTranslation ??= {
     nodes: [],
@@ -54,7 +51,7 @@ const COLLECT_SCRIPT: &str = r#"(() => {
         const node = this.nodes[start + i];
         if (!node || !node.isConnected) return;
         if (!this.originals.has(node)) this.originals.set(node, node.data);
-        // 前後の空白は元のまま残す
+        // Keep leading and trailing whitespace.
         const [, lead, trail] = node.data.match(/^(\s*)[\s\S]*?(\s*)$/);
         node.data = lead + text + trail;
       });
@@ -65,7 +62,7 @@ const COLLECT_SCRIPT: &str = r#"(() => {
       this.nodes = [];
     },
   };
-  // 訳さない要素（コード、入力欄、translate="no" など）
+  // Elements not translated (code, inputs, translate="no", etc.).
   const skip = 'script, style, noscript, template, textarea, code, pre, kbd, samp, var, svg, math, '
     + '[translate="no"], .notranslate, [contenteditable]:not([contenteditable="false"])';
   const walker = document.createTreeWalker(document.body ?? document.documentElement, NodeFilter.SHOW_TEXT, {
@@ -75,7 +72,7 @@ const COLLECT_SCRIPT: &str = r#"(() => {
   });
   state.nodes = [];
   const texts = [];
-  // 文字のノードごとの段落の番号（太字やリンクのような行内の要素の外側の、いちばん近い要素で分ける）
+  // Paragraph index per text node: the nearest ancestor outside inline elements such as bold or links.
   const paragraphs = [];
   const blockIds = new Map();
   const blockOf = (node) => {
@@ -94,7 +91,7 @@ const COLLECT_SCRIPT: &str = r#"(() => {
   return JSON.stringify({ texts, paragraphs });
 })()"#;
 
-/// 原文と訳文を並べるときに、訳す段落を集めて返すスクリプト。apply で段落の下に訳文を足し、restore で消す
+/// Bilingual mode: collects paragraphs; apply adds translations below them and restore removes them.
 const BILINGUAL_COLLECT_SCRIPT: &str = r#"(() => {
   const state = globalThis.noctisBilingual ??= {
     blocks: [],
@@ -115,7 +112,7 @@ const BILINGUAL_COLLECT_SCRIPT: &str = r#"(() => {
     },
   };
   state.restore();
-  // 段落にあたる要素のうち、中に別の段落を含まないもの
+  // Paragraph elements that contain no other paragraph.
   const selector = 'p, li, h1, h2, h3, h4, h5, h6, blockquote, dt, dd, td, th, figcaption, summary, caption';
   const skip = 'script, style, noscript, template, textarea, code, pre, svg, math, '
     + '[translate="no"], .notranslate, [contenteditable]:not([contenteditable="false"])';
@@ -127,20 +124,15 @@ const BILINGUAL_COLLECT_SCRIPT: &str = r#"(() => {
     state.blocks.push(block);
     texts.push(text);
   }
-  // 1 つの要素が 1 つの段落
   return JSON.stringify({ texts, paragraphs: texts.map((_, i) => i) });
 })()"#;
 
-/// 原文に戻すスクリプト（置き換えた文字を戻し、並べた訳文を消す）
 const RESTORE_SCRIPT: &str =
     "globalThis.noctisTranslation?.restore(); globalThis.noctisBilingual?.restore()";
 
-/// 訳し方
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Mode {
-    /// 原文を訳文に置き換える
     Replace,
-    /// 段落ごとに、原文の下に訳文を並べる
     Bilingual,
 }
 
@@ -152,7 +144,6 @@ impl Mode {
         }
     }
 
-    /// 訳文をページに反映するスクリプトの関数
     fn apply_function(self) -> &'static str {
         match self {
             Self::Replace => "globalThis.noctisTranslation?.apply",
@@ -161,19 +152,15 @@ impl Mode {
     }
 }
 
-/// タブの翻訳の状態
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Translation {
-    /// 原文のまま
     #[default]
     Original,
-    /// 訳している途中（数字は何回目の翻訳か。途中でページが変わったら続きを捨てる）
+    /// The number identifies the run; results are discarded if the page changes mid-run.
     Translating(u64),
-    /// 訳し終わった
     Translated,
 }
 
-/// 訳している途中の 1 回分
 struct Job {
     tab: TabId,
     generation: u64,
@@ -181,16 +168,14 @@ struct Job {
     source: String,
     target: String,
     mode: Mode,
-    /// エージェントに頼むときの、1 回分ずつの範囲
     ranges: Vec<Range<usize>>,
-    /// 次に頼む範囲の番号と、返事待ちの数、訳し終えた文字のかたまりの数
+    /// Next range index, requests in flight, and translated chunk count.
     next: Cell<usize>,
     in_flight: Cell<usize>,
     finished: Cell<usize>,
 }
 
 impl WindowController {
-    /// 表示中のタブのページを訳す（訳してあれば原文に戻す）
     pub(crate) fn toggle_translation(&self) {
         let Some(tab) = self.ivars().active_tab.get() else {
             return;
@@ -201,7 +186,6 @@ impl WindowController {
         }
     }
 
-    /// 「原文と訳文を並べて翻訳」（訳してあれば原文に戻す）
     pub(crate) fn toggle_bilingual_translation(&self) {
         let Some(tab) = self.ivars().active_tab.get() else {
             return;
@@ -212,7 +196,6 @@ impl WindowController {
         }
     }
 
-    /// 表示中のタブの翻訳の状態（メニューの文言を決める）
     pub(crate) fn active_translation(&self) -> Translation {
         self.ivars()
             .active_tab
@@ -251,17 +234,16 @@ impl WindowController {
             .map(|t| t.web_view.clone())
     }
 
-    /// 翻訳のスクリプトを、ページから見えない WKContentWorld で動かす
     fn run_translation_script(
         web_view: &WKWebView,
         script: &str,
         completion: Option<&block2::DynBlock<dyn Fn(*mut AnyObject, *mut NSError)>>,
     ) {
-        // world は持ち続ける（解放されると、次は新しい world になり、覚えておいた文字のノードが消える）
+        // Keep the world alive: a new world would lose the remembered text nodes.
         let world = WORLD.with(|world| {
             world
                 .get_or_init(|| {
-                    // SAFETY: 名前の文字列を渡すだけ
+                    // SAFETY: Only passes a name string.
                     unsafe {
                         WKContentWorld::worldWithName(
                             &NSString::from_str(CONTENT_WORLD),
@@ -271,7 +253,7 @@ impl WindowController {
                 })
                 .clone()
         });
-        // SAFETY: 文字列、メインフレーム（nil）、world、型の合った完了ハンドラを渡すだけ
+        // SAFETY: Passes a string, the main frame (nil), a world and a correctly typed completion handler.
         unsafe {
             web_view.evaluateJavaScript_inFrame_inContentWorld_completionHandler(
                 &NSString::from_str(script),
@@ -291,7 +273,7 @@ impl WindowController {
         self.set_translation(tab, Translation::Translating(generation));
         let this = self.retain();
         let collected = RcBlock::new(move |result: *mut AnyObject, _error: *mut NSError| {
-            // SAFETY: WebKit がメインスレッドで、文字列の配列（または nil）を渡して呼ぶ
+            // SAFETY: WebKit calls this on the main thread with a string array (or nil).
             let json = unsafe { result.as_ref() }
                 .and_then(|r| r.downcast_ref::<NSString>())
                 .map_or_default(ToString::to_string);
@@ -330,7 +312,7 @@ impl WindowController {
             self.show_translation_alert(&format!("このページはすでに{name}です"), "");
             return;
         }
-        // プライベートウィンドウでは、文章を外へ送らない
+        // Private windows never send text off the device.
         let agent = if self.is_private() {
             None
         } else {
@@ -354,7 +336,6 @@ impl WindowController {
         }
     }
 
-    /// texts の start から CHUNK 個を訳してページに反映し、続きを訳す
     fn translate_chunk(&self, job: &Rc<Job>, start: usize) {
         let end = (start + CHUNK).min(job.texts.len());
         let this = self.retain();
@@ -381,7 +362,7 @@ impl WindowController {
                         }
                     }
                     Err(error) => {
-                        // 途中まで訳した分も戻す
+                        // Also restore what was already translated.
                         Self::run_translation_script(&web_view, RESTORE_SCRIPT, None);
                         this.set_translation(job.tab, Translation::Original);
                         this.show_translate_error(&error, &job.source, &job.target);
@@ -391,7 +372,7 @@ impl WindowController {
         );
     }
 
-    /// エージェントに、まだ頼んでいない範囲を頼む（同時に AGENT_PARALLEL 件まで）
+    /// Requests untried ranges from the agent, up to `AGENT_PARALLEL` at a time.
     fn request_agent_chunks(&self, job: &Rc<Job>, kind: noctis_agent::adapter::AgentKind) {
         let target_name = translate::language_name(&job.target);
         while job.in_flight.get() < AGENT_PARALLEL && job.next.get() < job.ranges.len() {
@@ -427,7 +408,7 @@ impl WindowController {
                             }
                         }
                         Err(message) => {
-                            // 途中まで訳した分も戻す（返事待ちの分は、状態が変わるので捨てられる）
+                            // Also restore what was already translated; pending replies are discarded since the state changed.
                             Self::run_translation_script(&web_view, RESTORE_SCRIPT, None);
                             this.set_translation(job.tab, Translation::Original);
                             this.show_translation_alert(
@@ -479,14 +460,12 @@ impl WindowController {
     }
 }
 
-/// 訳文をページに反映する
 fn apply_translated(web_view: &WKWebView, mode: Mode, start: usize, translated: &[String]) {
     let list: Vec<String> = translated.iter().map(|t| js_string(t)).collect();
     let script = format!("{}({start}, [{}])", mode.apply_function(), list.join(","));
     WindowController::run_translation_script(web_view, &script, None);
 }
 
-/// 集めた文字のかたまりと、それぞれの段落の番号を読む（読めなければ空）
 fn parse_collected(json: &str) -> (Vec<String>, Vec<usize>) {
     let Ok(value) = serde_json::from_str::<serde_json::Value>(json) else {
         return (Vec::new(), Vec::new());
@@ -514,14 +493,14 @@ fn parse_collected(json: &str) -> (Vec<String>, Vec<usize>) {
     if paragraphs.len() == texts.len() {
         (texts, paragraphs)
     } else {
-        // 数が合わなければ、1 つずつを別の段落として扱う
+        // On a count mismatch, treat each text as its own paragraph.
         let paragraphs = (0..texts.len()).collect();
         (texts, paragraphs)
     }
 }
 
-/// エージェントに 1 回ずつ頼む範囲。数と文字数の上限を超えるときは、段落の境目で区切る
-/// （1 つの段落だけで上限を超えるときは、その段落の中で区切る）
+/// Per-request ranges for the agent. Splits at paragraph boundaries when count or length limits
+/// are exceeded, or within a paragraph that exceeds them alone.
 fn agent_ranges(texts: &[String], paragraphs: &[usize]) -> Vec<Range<usize>> {
     use crate::agent::translate::{MAX_CHARS, MAX_TEXTS};
     let lengths: Vec<usize> = texts.iter().map(|t| t.chars().count()).collect();
@@ -533,7 +512,7 @@ fn agent_ranges(texts: &[String], paragraphs: &[usize]) -> Vec<Range<usize>> {
         let chars: usize = lengths[start..=index].iter().sum();
         let over = index - start >= MAX_TEXTS || chars > MAX_CHARS;
         if over && index > start {
-            // いちばん後ろの段落の境目（なければ、いまの位置）で切る
+            // Cut at the last paragraph boundary, or at the current position if none.
             let cut = (start + 1..=index)
                 .rev()
                 .find(|&i| is_boundary(i))
@@ -551,7 +530,6 @@ fn agent_ranges(texts: &[String], paragraphs: &[usize]) -> Vec<Range<usize>> {
     ranges
 }
 
-/// 言語の判定に使う、ページの先頭の文字
 fn sample_text(texts: &[String]) -> String {
     let mut sample = String::new();
     for text in texts {
@@ -580,11 +558,10 @@ mod tests {
 
     #[test]
     fn cuts_at_paragraph_boundaries() {
-        // 段落は 30 個ずつ（0..30 が段落 0、30..60 が段落 1）。40 件目で、段落の境目の 30 で切る
+        // 30 texts per paragraph (0..30 is paragraph 0, 30..60 is 1); the 40-item limit cuts at boundary 30.
         let texts: Vec<String> = (0..60).map(|_| "a".to_owned()).collect();
         let paragraphs: Vec<usize> = (0..60).map(|i| i / 30).collect();
         assert_eq!(agent_ranges(&texts, &paragraphs), vec![0..30, 30..60]);
-        // 1 つの段落だけで上限を超えるときは、段落の中で切る
         let one: Vec<usize> = vec![0; 50];
         assert_eq!(agent_ranges(&texts[..50], &one), vec![0..40, 40..50]);
     }

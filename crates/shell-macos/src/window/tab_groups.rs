@@ -2,12 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! タブのピン留めとフォルダ。
-//!
-//! ピン留めしたタブはスペースの先頭に並べ、閉じるボタンの代わりにピンを出す（押すと外す）。
-//! フォルダはスペースの中でタブをまとめる見出しで、押すとたたむ。フォルダの一覧（名前・たたんでいるか）は
-//! スペースごとに NSUserDefaults に保存し、タブがどのフォルダに入っているかはセッションに保存する。
-//! プライベートウィンドウではフォルダを使わない。
+//! Pinned tabs and tab folders. Folder lists are saved per space in NSUserDefaults; tab membership
+//! is saved in the session. Private windows have no folders.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -25,17 +21,15 @@ use super::{TabId, WindowController, all_controllers, controller_for_view, save_
 use crate::cocoa::{TargetAction, menu_item, set_represented_object};
 use crate::ui::{is_same_object, symbol_image};
 
-/// フォルダの一覧（NSUserDefaults のキーの頭。後ろにスペースの ID を付ける。値は JSON の文字列）
+/// NSUserDefaults key prefix, followed by the space ID; the value is a JSON string.
 const DEFAULTS_FOLDERS: &str = "TabFolders.";
 
-/// フォルダの見出しの高さと、フォルダに入れたタブの字下げ
+/// Folder header height, also used as the indent of tabs in a folder.
 pub(crate) const FOLDER_HEADER_HEIGHT: f64 = 28.0;
 pub(crate) const FOLDER_INDENT: f64 = 14.0;
 
-/// 新しいフォルダの名前の初期値
 const DEFAULT_FOLDER_NAME: &str = "新しいフォルダ";
 
-/// 名前を入れる欄の幅
 const NAME_FIELD_WIDTH: f64 = 260.0;
 
 #[derive(Clone)]
@@ -46,11 +40,9 @@ pub(crate) struct Folder {
 }
 
 thread_local! {
-    /// 読み込んだフォルダの一覧（スペースの ID ごと）
     static FOLDERS: RefCell<HashMap<String, Vec<Folder>>> = RefCell::new(HashMap::new());
 }
 
-/// スペースのフォルダの一覧（プライベートウィンドウは空）
 pub(crate) fn folders(space: Option<&str>) -> Vec<Folder> {
     let Some(space) = space else {
         return Vec::new();
@@ -100,7 +92,7 @@ fn save(space: &str, list: Vec<Folder>) {
                 )
                 .collect(),
         );
-        // SAFETY: NSString（プロパティリストとして保存できる値）を入れる
+        // SAFETY: Stores an NSString, a valid property list value.
         unsafe {
             NSUserDefaults::standardUserDefaults().setObject_forKey(
                 Some(&NSString::from_str(&json.to_string())),
@@ -111,14 +103,13 @@ fn save(space: &str, list: Vec<Folder>) {
     FOLDERS.with(|cache| cache.borrow_mut().insert(space.to_owned(), list));
 }
 
-/// フォルダの一覧を変える
 fn update(space: &str, change: impl FnOnce(&mut Vec<Folder>)) {
     let mut list = folders(Some(space));
     change(&mut list);
     save(space, list);
 }
 
-/// フォルダをたたんでいれば開く（ほかのウィンドウの一覧は、次に並べ直すときに合う）
+/// Expands the folder if collapsed (other windows catch up on their next rebuild).
 pub(crate) fn expand_folder(space: &str, folder: &str) {
     let collapsed = folders(Some(space))
         .iter()
@@ -132,7 +123,6 @@ pub(crate) fn expand_folder(space: &str, folder: &str) {
     }
 }
 
-/// スペースに `name` のフォルダを作る（開いた状態）。フォルダの ID を返す
 pub(crate) fn create_folder(space: &str, name: &str) -> String {
     let id = uuid_string();
     update(space, |list| {
@@ -145,14 +135,13 @@ pub(crate) fn create_folder(space: &str, name: &str) -> String {
     id
 }
 
-/// スペースを消したとき、そのスペースのフォルダも消す
 pub(crate) fn remove_space(space: &str) {
     NSUserDefaults::standardUserDefaults()
         .removeObjectForKey(&NSString::from_str(&format!("{DEFAULTS_FOLDERS}{space}")));
     FOLDERS.with(|cache| cache.borrow_mut().remove(space));
 }
 
-/// すべてのウィンドウのサイドバーを作り直す（フォルダは同じスペースを開いた別のウィンドウにも出る）
+/// Rebuilds every window's sidebar, since other windows may show the same space.
 fn refresh_all() {
     for controller in all_controllers() {
         controller.sort_tabs_by_space();
@@ -162,7 +151,6 @@ fn refresh_all() {
 }
 
 define_class!(
-    /// サイドバーのフォルダの見出し（押すとたたむ / 開く）
     #[unsafe(super(NSBox, NSView, NSResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "NoctisFolderHeaderView"]
@@ -171,9 +159,9 @@ define_class!(
     impl FolderHeaderView {
         #[unsafe(method_id(hitTest:))]
         fn hit_test(&self, point: NSPoint) -> Option<Retained<NSView>> {
-            // SAFETY: 親クラスの hitTest: を同じ引数で呼ぶ（戻り値はビューまたは nil）
+            // SAFETY: Calls the superclass hitTest: with the same argument; it returns a view or nil.
             let hit: Option<Retained<NSView>> = unsafe { msg_send![super(self), hitTest: point] };
-            // 中のアイコンや名前ではなく、見出しで受け取る
+            // Receive clicks on the header itself, not on its icon or label.
             hit.map(|_| Retained::into_super(Retained::into_super(self.retain())))
         }
 
@@ -186,7 +174,6 @@ define_class!(
     }
 );
 
-/// サイドバーのフォルダの見出し
 pub(crate) struct FolderHeader {
     pub(crate) space: String,
     pub(crate) id: String,
@@ -195,7 +182,7 @@ pub(crate) struct FolderHeader {
     chevron: Retained<NSImageView>,
 }
 
-/// メニューの項目に持たせる、フォルダを示す文字列（スペースの ID とフォルダの ID）
+/// Menu item represented object identifying a folder (space ID and folder ID).
 fn folder_key(space: &str, folder: &str) -> Retained<NSString> {
     NSString::from_str(&format!("{space}\t{folder}"))
 }
@@ -211,7 +198,6 @@ fn parse_folder_key(sender: &NSMenuItem) -> Option<(String, String)> {
 }
 
 impl WindowController {
-    /// タブのピン留めを切り替える（ピン留めしたらフォルダから出す）
     pub(crate) fn toggle_pin(&self, id: TabId) {
         if let Some(tab) = self
             .ivars()
@@ -230,7 +216,6 @@ impl WindowController {
         save_all_sessions();
     }
 
-    /// タブをフォルダに入れる（None ならフォルダから出す）
     pub(crate) fn set_tab_folder(&self, id: TabId, folder: Option<String>) {
         if let Some(tab) = self
             .ivars()
@@ -249,7 +234,6 @@ impl WindowController {
         save_all_sessions();
     }
 
-    /// 名前を聞くシートを出す（OK なら入れた名前で on_name を呼ぶ）
     fn ask_folder_name(&self, message: &str, initial: &str, on_name: impl Fn(String) + 'static) {
         let mtm = self.mtm();
         let alert = NSAlert::new(mtm);
@@ -263,7 +247,7 @@ impl WindowController {
             .setKeyEquivalent(&NSString::from_str("\u{1b}"));
         alert.window().setInitialFirstResponder(Some(&field));
         self.present_alert_sheet(&alert, move |response: NSModalResponse| {
-            // 最初のボタン（OK）は NSAlertFirstButtonReturn（1000）
+            // The first button (OK) returns NSAlertFirstButtonReturn (1000).
             if response != 1000 && response != NSModalResponseOK {
                 return;
             }
@@ -275,7 +259,6 @@ impl WindowController {
         });
     }
 
-    /// 新しいフォルダを作って、タブを入れる
     fn new_folder_with_tab(&self, id: TabId) {
         let Some(space) = self.tab_space(id) else {
             return;
@@ -304,8 +287,8 @@ impl WindowController {
             .and_then(|t| t.space.clone())
     }
 
-    /// タブの入ったフォルダを、たたんでいれば開く。
-    /// Split View の右のタブは左のタブと並ぶので、左のタブのフォルダを開く
+    /// Expands the folder containing the tab. The right tab of a Split View is listed with the left
+    /// tab, so the left tab's folder is used.
     pub(crate) fn reveal_tab_group(&self, id: TabId) {
         self.reveal_tab_stack(id);
         let split = self
@@ -333,7 +316,6 @@ impl WindowController {
         }
     }
 
-    /// フォルダの見出しを押した
     fn toggle_folder_of_header(&self, view: &FolderHeaderView) {
         let found = self
             .ivars()
@@ -350,12 +332,11 @@ impl WindowController {
             });
             refresh_all();
         } else {
-            // 同じサイトのタブのまとめの見出し（同じビューの型を使う）
+            // Site tab stack headers reuse the same view class.
             self.toggle_stack_of_header(view);
         }
     }
 
-    /// サイドバーのフォルダの見出し（なければ作る）。名前と ▸ / ▾ を合わせる
     pub(crate) fn folder_header(
         &self,
         tab_list: &NSStackView,
@@ -396,7 +377,6 @@ impl WindowController {
         header.view.clone()
     }
 
-    /// なくなったフォルダの見出しを外す
     pub(crate) fn prune_folder_headers(&self, keep: &[(String, String)]) {
         self.ivars().folder_headers.borrow_mut().retain(|h| {
             let alive = keep.iter().any(|(s, f)| *s == h.space && *f == h.id);
@@ -414,7 +394,7 @@ impl WindowController {
         folder: &str,
     ) -> FolderHeader {
         let mtm = self.mtm();
-        // SAFETY: FolderHeaderView は NSBox の子クラスで、init で使える状態になる
+        // SAFETY: FolderHeaderView is an NSBox subclass that is usable after init.
         let view: Retained<FolderHeaderView> =
             unsafe { msg_send![FolderHeaderView::alloc(mtm), init] };
         view.setBoxType(NSBoxType::Custom);
@@ -460,7 +440,6 @@ impl WindowController {
         ] {
             constraint.setActive(true);
         }
-        // 右クリックで、名前の変更と削除
         let menu = NSMenu::new(mtm);
         for (title, action) in [
             ("名前を変更…", sel!(renameTabFolder:)),
@@ -471,7 +450,7 @@ impl WindowController {
             set_represented_object(&item, &folder_key(space, folder));
             menu.addItem(&item);
         }
-        // SAFETY: 見出しのビューが右クリックで出すメニューを入れるだけ（見出しが持つ）
+        // SAFETY: Sets the header's right-click menu, which the header retains.
         unsafe { view.setMenu(Some(&menu)) };
         FolderHeader {
             space: space.to_owned(),
@@ -482,7 +461,6 @@ impl WindowController {
         }
     }
 
-    /// 「名前を変更…」（フォルダの見出しの右クリック）
     pub(crate) fn rename_tab_folder(&self, sender: &NSMenuItem) {
         let Some((space, folder)) = parse_folder_key(sender) else {
             return;
@@ -502,7 +480,7 @@ impl WindowController {
     }
 }
 
-/// 「フォルダを削除」。中のタブは閉じずにフォルダから出す
+/// Delete Folder action: tabs inside are kept and moved out of the folder.
 pub(crate) fn delete_tab_folder(sender: &NSMenuItem) {
     {
         let Some((space, folder)) = parse_folder_key(sender) else {
@@ -523,7 +501,6 @@ pub(crate) fn delete_tab_folder(sender: &NSMenuItem) {
 }
 
 impl WindowController {
-    /// タブの右クリックのメニューに、ピン留めとフォルダの項目を足す
     pub(super) fn add_tab_group_items(&self, menu: &NSMenu, id: TabId) {
         let mtm = self.mtm();
         let (pinned, folder, space) = {
@@ -549,7 +526,6 @@ impl WindowController {
         let Some(space) = space else {
             return;
         };
-        // フォルダに入れる（サブメニュー）
         let submenu = NSMenu::new(mtm);
         for f in folders(Some(&space)) {
             let item = menu_item(mtm, &f.name, None, "");
@@ -579,7 +555,6 @@ impl WindowController {
         }
     }
 
-    /// メニューの項目から、フォルダの操作をする
     pub(crate) fn handle_folder_menu(&self, sender: &NSMenuItem, kind: FolderMenu) {
         let Some(id) = TabId::from_tag(sender.tag()) else {
             return;
@@ -599,7 +574,6 @@ impl WindowController {
     }
 }
 
-/// タブの右クリックの、ピン留めとフォルダの操作
 #[derive(Clone, Copy)]
 pub(crate) enum FolderMenu {
     Pin,
@@ -608,7 +582,6 @@ pub(crate) enum FolderMenu {
     RemoveFrom,
 }
 
-/// フォルダの ID（重ならない文字列）
 fn uuid_string() -> String {
     objc2_foundation::NSUUID::UUID().UUIDString().to_string()
 }

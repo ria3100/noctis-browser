@@ -2,10 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! エージェント・レシピの実行（中身は `crate::agent_recipes`）。
+//! Running agent recipes (definitions live in `crate::agent_recipes`).
 //!
-//! 手で実行したら、エージェントのカラムでその会話を開く。決めた時刻の実行は裏で始め、
-//! 返答が終わったときと、操作の確認を待っているときに macOS の通知を出す（押すとその会話を開く）。
+//! Manual runs open the conversation in the agent column. Scheduled runs start in the background
+//! and post a macOS notification when the reply finishes or an approval is pending.
 
 use std::cell::{Cell, RefCell};
 use std::ptr::NonNull;
@@ -22,23 +22,20 @@ use crate::agent::{self, SessionId};
 use crate::agent_recipes::{self, LocalNow, Recipe};
 use crate::cocoa::{menu_item, set_represented_object};
 
-/// 決めた時刻と、実行中のレシピを確かめる間隔（秒）
+/// Interval in seconds for checking schedules and running recipes.
 const TICK_SECONDS: f64 = 5.0;
 
-/// 返答が始まったことを確かめられないまま、終わったとみなすまでの時間
+/// A run is treated as finished if it is never seen busy within this time.
 const START_TIMEOUT: Duration = Duration::from_secs(60);
 
-/// 通知の本文に入れる、返答の最大の文字数
 const NOTIFICATION_BODY_CHARS: usize = 120;
 
-/// 裏で実行しているレシピ
+/// A recipe running in the background.
 struct Running {
     session: SessionId,
     name: String,
     started: Instant,
-    /// 返答中になったのを見たか
     busy_seen: bool,
-    /// 確認を待っていることを知らせたか
     approval_notified: bool,
 }
 
@@ -47,7 +44,7 @@ thread_local! {
     static STARTED: Cell<bool> = const { Cell::new(false) };
 }
 
-/// 決めた時刻の実行を確かめるタイマーを始める（起動したときに 1 回）
+/// Called once at launch.
 pub(crate) fn start_scheduler() {
     if STARTED.with(|s| s.replace(true)) {
         return;
@@ -56,15 +53,15 @@ pub(crate) fn start_scheduler() {
         run_due_recipes();
         check_running();
     });
-    // SAFETY: メインスレッドのランループにタイマーを足すだけ。ブロックは 'static の値しか持たない
+    // SAFETY: Adds a timer to the main run loop; the block captures only 'static values.
     let timer = unsafe {
         NSTimer::scheduledTimerWithTimeInterval_repeats_block(TICK_SECONDS, true, &block)
     };
-    // アプリが終わるまで動かし続ける
+    // Runs until the app quits.
     std::mem::forget(timer);
 }
 
-/// 決めた時刻を過ぎて、まだその回を実行していないレシピを実行する（変数は既定値）
+/// Runs recipes whose scheduled slot has passed and not yet run, with default variable values.
 fn run_due_recipes() {
     let now = LocalNow::current();
     for recipe in agent_recipes::recipes() {
@@ -75,7 +72,7 @@ fn run_due_recipes() {
             continue;
         }
         agent_recipes::update(&recipe.id, |r| r.last_slot = Some(slot));
-        // 印がない（作り直したなど）なら、次の回から
+        // Without a previous slot mark (e.g. a recreated recipe), start from the next slot.
         if recipe.last_slot.is_some() {
             let prompt = agent_recipes::fill(&recipe.prompt, &[]);
             if let Some(session) = start_recipe(&recipe, &prompt) {
@@ -93,7 +90,6 @@ fn run_due_recipes() {
     }
 }
 
-/// 裏で実行しているレシピを確かめ、終わった・確認を待っているなら知らせる
 fn check_running() {
     let sessions = agent::sessions();
     RUNNING.with(|running| {
@@ -124,7 +120,7 @@ fn check_running() {
     });
 }
 
-/// 会話の最後の返答（長ければ切る。なければ案内）
+/// The conversation's last reply, truncated; a hint when there is none.
 fn last_reply(session: SessionId) -> String {
     let transcript = agent::transcript_json(session);
     let reply = transcript
@@ -151,7 +147,7 @@ fn last_reply(session: SessionId) -> String {
     }
 }
 
-/// レシピの会話を作って依頼を送る（スペースがなければ None）
+/// Returns `None` if the recipe's space no longer exists.
 fn start_recipe(recipe: &Recipe, prompt: &str) -> Option<SessionId> {
     crate::space::get(&recipe.space)?;
     let session = agent::create_session(&recipe.space, recipe.kind)?;
@@ -159,7 +155,7 @@ fn start_recipe(recipe: &Recipe, prompt: &str) -> Option<SessionId> {
     Some(session)
 }
 
-/// 会話をエージェントのカラムで開き、そのウィンドウを前に出す（通知を押したときなど）
+/// Opens the conversation in the agent column and brings its window to the front.
 pub(crate) fn open_agent_session(session: SessionId) {
     if let Some(mtm) = MainThreadMarker::new() {
         NSApplication::sharedApplication(mtm).activate();
@@ -178,7 +174,7 @@ pub(crate) fn open_agent_session(session: SessionId) {
     }
 }
 
-/// レシピを変えた。メニューバー・サイドバーの見出しの右クリック・設定の一覧を合わせる
+/// Refreshes the menu bar, the sidebar header context menu and the settings list.
 pub(crate) fn recipes_changed() {
     if let Some(mtm) = MainThreadMarker::new() {
         crate::menu::refresh_recipes_menu(mtm);
@@ -189,8 +185,8 @@ pub(crate) fn recipes_changed() {
     }
 }
 
-/// レシピを実行するメニューの項目（`space` を渡すと、そのスペースのものだけ）。
-/// 項目の action は runRecipe:、representedObject はレシピの ID
+/// Fills `menu` with recipes (only those of `space` when given). Items use the runRecipe:
+/// action with the recipe ID as representedObject.
 pub(crate) fn fill_recipe_menu(menu: &NSMenu, space: Option<&str>, mtm: MainThreadMarker) {
     menu.removeAllItems();
     let recipes: Vec<Recipe> = agent_recipes::recipes()
@@ -216,7 +212,6 @@ pub(crate) fn fill_recipe_menu(menu: &NSMenu, space: Option<&str>, mtm: MainThre
     ));
 }
 
-/// メニューの項目に入れたレシピの ID
 pub(crate) fn recipe_id_of(item: &NSMenuItem) -> Option<String> {
     item.representedObject()
         .and_then(|object| object.downcast::<NSString>().ok())
@@ -224,7 +219,7 @@ pub(crate) fn recipe_id_of(item: &NSMenuItem) -> Option<String> {
 }
 
 impl WindowController {
-    /// `id` のレシピを手で実行する。変数があれば値を尋ねてから、エージェントのカラムで会話を開く
+    /// Asks for variable values first if the prompt has any.
     pub(crate) fn run_recipe(&self, id: &str) {
         let Some(recipe) = agent_recipes::recipes().into_iter().find(|r| r.id == id) else {
             return;

@@ -2,8 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// エージェントのツールがページの中で使う関数。ページから見えない WKContentWorld で動かす。
-// 要素の ref（e1, e2, …）は、この world の中だけに覚える（ページのスクリプトからは見えない）。
+// Page-side helpers for agent tools, run in a WKContentWorld invisible to page scripts.
+// Element refs (e1, e2, ...) live only in this world.
 (() => {
   if (globalThis.__noctisAgent) return;
   const MAX_ELEMENTS = 600;
@@ -11,7 +11,7 @@
     "button", "link", "checkbox", "radio", "switch", "tab", "menuitem", "menuitemcheckbox",
     "menuitemradio", "option", "combobox", "textbox", "file", "searchbox", "slider", "spinbutton", "treeitem",
   ]);
-  // ref は同じ要素には同じものを使い続ける（スナップショットを取り直しても変わらない）
+  // Refs are stable per element across snapshots.
   const refs = new Map();
   let refOf = new WeakMap();
   let lastRef = 0;
@@ -40,8 +40,8 @@
     const t = (text || "").replace(/\s+/g, " ").trim();
     return t.length > max ? t.slice(0, max - 1) + "…" : t;
   };
-  // 値をエージェントに返さない欄（パスワード、カード番号・セキュリティコード・有効期限、ワンタイムコード）。
-  // autocomplete の値と、name・id の名前で見分ける
+  // Fields whose values are never returned to the agent (passwords, card number/CVC/expiry, one-time codes),
+  // identified by autocomplete and by name/id.
   const SECRET_AUTOCOMPLETE = new Set(["current-password", "new-password", "one-time-code", "cc-number", "cc-csc", "cc-exp", "cc-exp-month", "cc-exp-year"]);
   const SECRET_NAME = /card.?num|cc.?num|cvc|cvv|csc|security.?code|otp|one.?time|totp|passcode|verification.?code/i;
   const isSecretField = (el) => {
@@ -50,7 +50,7 @@
     const tokens = (el.getAttribute("autocomplete") || "").toLowerCase().split(/\s+/);
     return tokens.some((t) => SECRET_AUTOCOMPLETE.has(t)) || SECRET_NAME.test(`${el.name} ${el.id}`);
   };
-  // outerHTML から、秘密の欄の value 属性を除いたもの（なければそのまま）
+  // outerHTML with the value attribute of secret fields removed.
   const safeOuterHTML = (el) => {
     const inputs = (root) => (root instanceof HTMLInputElement ? [root] : Array.from(root.querySelectorAll("input")));
     const original = inputs(el);
@@ -78,7 +78,6 @@
       if (type === "checkbox" || type === "radio") return type;
       if (type === "search") return "searchbox";
       if (type === "range") return "slider";
-      // ファイルの欄（upload_file で入れる）
       if (type === "file") return "file";
       return "textbox";
     }
@@ -157,7 +156,7 @@
     return el;
   };
 
-  // ここから操作。ユーザーの入力ではなく、スクリプトから作ったイベントで行う（画面やカーソルは使わない）
+  // Actions: dispatched as synthetic events, without moving the real cursor or using the screen.
   const pointer = (el, type, x, y) => {
     const init = { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, button: 0, view: window };
     if (type.startsWith("pointer")) {
@@ -186,7 +185,7 @@
       document.execCommand("insertText", false, text);
       return;
     }
-    // React などは value のセッターを見張っているので、要素の型の元のセッターで入れる
+  // Frameworks like React watch the value setter, so use the element type's native setter.
     const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype
       : el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
     const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
@@ -210,7 +209,7 @@
       const rect = el.getBoundingClientRect();
       const x = rect.left + rect.width / 2;
       const y = rect.top + rect.height / 2;
-      // 一番上にある要素に送る（ラベルの中の文字などを押したときと同じ）
+      // Dispatch to the topmost element, as a real click on e.g. label text would.
       const top = document.elementFromPoint(x, y);
       const target = top && (el === top || el.contains(top)) ? top : el;
       pointer(target, "pointerdown", x, y);
@@ -255,8 +254,8 @@
     },
   };
 
-  // 取り消せない操作の恐れがあるかの判定（あればユーザーに理由を見せて、その 1 回を尋ねる）。
-  // 購入・削除などの言葉が付いたボタン、パスワードやカード情報の入力と、それを含むフォームの送信
+  // Detects possibly irreversible actions, which the user is asked to confirm once with the reason shown:
+  // buttons labelled purchase/delete etc., password or card input, and submitting forms containing them.
   const RISKY_WORDS = /(購入|注文|支払|決済|送金|振込|振り込|削除|退会|解約|申し込|申込|契約|purchase|buy|place order|checkout|pay|payment|delete|unsubscribe|close account|cancel subscription|transfer|send money)/i;
   const words = (el) => clean([el.innerText, isSecretField(el) ? "" : el.value, el.getAttribute?.("aria-label"), el.title].filter((t) => typeof t === "string" && t).join(" "), 40);
   const sensitiveForm = (form) => {
@@ -288,7 +287,6 @@
     return { reason: sensitiveForm(form) };
   };
 
-  // ここから Web インスペクタに近い読み取り
   const target = (ref, selector) => {
     if (ref) return element(ref);
     if (selector) {
@@ -328,7 +326,7 @@
     }
     return parts.join(" > ");
   };
-  // 秘密の欄の値は返さない
+  // Never return secret field values.
   const secret = (el, name) => name === "value" && isSecretField(el);
   const KEY_ATTRIBUTES = ["id", "class", "name", "type", "href", "src", "action", "method", "role", "aria-label", "placeholder", "value"];
   const brief = (el) => {
@@ -384,7 +382,7 @@
     return { url: location.href, total: list.length, requests: list.slice(-max) };
   };
 
-  // 操作のあと、ページの変化が落ち着くまで待つ（変化が quietMs 続かなくなるか、maxMs まで）
+  // Waits until DOM changes stop for quietMs, or maxMs elapses.
   const settle = (quietMs = 150, maxMs = 2000) => new Promise((resolve) => {
     let timer;
     const finish = () => { observer.disconnect(); clearTimeout(timer); clearTimeout(limit); resolve(true); };
@@ -394,7 +392,7 @@
     const limit = setTimeout(finish, maxMs);
   });
 
-  // Cookie を付けた問い合わせ（ページの fetch と同じ。CORS もページと同じ）。文字の応答だけ中身を返す
+  // Fetch with the page's cookies and CORS rules; the body is returned only for text responses.
   const request = async (url, method, headers, body, max) => {
     const response = await fetch(new URL(url, location.href).href, {
       method, headers: headers || {}, body: body ?? undefined, credentials: "include", redirect: "follow",
@@ -408,7 +406,7 @@
     };
   };
 
-  // ファイルの欄に、ファイルを選んだのと同じ状態を作る（files は { name, type, data: base64 } の配列）
+  // Sets a file input as if the user picked files (`files`: array of { name, type, data: base64 }).
   const upload = (ref, files) => {
     const el = element(ref);
     if (!(el instanceof HTMLInputElement) || el.type !== "file") throw new Error(`${ref} is not a file input`);

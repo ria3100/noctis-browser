@@ -2,11 +2,11 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Cookie を付けた問い合わせ（fetch）、ファイルの欄への受け渡し（upload_file）、まとめて呼ぶ操作（batch）。
+//! Cookie-bearing `fetch`, `upload_file` into file inputs, and `batch`.
 //!
-//! - fetch: ページから送る（Cookie も CORS もページと同じ）。GET・HEAD は尋ねず、ほかは送る中身を見せて毎回尋ねる。
-//! - upload_file: スペースの作業フォルダの中のファイルだけを渡せる。渡すファイルの名前を見せて毎回尋ねる。
-//! - batch: 呼び出しを順に実行する。確認はそれぞれの呼び出しで通す。最初のエラーで止める。
+//! - fetch: sent from the page (same cookies and CORS). GET/HEAD are not confirmed; other methods always are, showing the body.
+//! - upload_file: only files inside the space's work folder; always confirmed, showing the file names.
+//! - batch: runs calls in order, each through its own confirmation; stops at the first error.
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -20,20 +20,19 @@ use serde_json::{Value, json};
 use super::exec::{Call, run_page_function, run_page_function_async, settle};
 use super::with_session;
 
-/// fetch が返す応答の文字数の既定値
+/// Default response length returned by fetch, in characters.
 const DEFAULT_FETCH_CHARS: u64 = 20_000;
 
-/// 確認のカードに見せる、送る中身の文字数の上限
+/// Maximum body characters shown on the confirmation card.
 const REASON_BODY_CHARS: usize = 200;
 
-/// upload_file で一度に渡せるファイルの数と、合計の大きさ（バイト）
+/// Per-call limits for upload_file: file count and total bytes.
 const MAX_UPLOAD_FILES: usize = 10;
 const MAX_UPLOAD_BYTES: u64 = 20 * 1024 * 1024;
 
-/// batch で一度に呼べる数
 const MAX_BATCH_CALLS: usize = 20;
 
-/// fetch の HTTP メソッド（大文字。省いたら GET）
+/// Uppercased; defaults to GET.
 fn method(call: &Call) -> String {
     call.arguments["method"]
         .as_str()
@@ -42,7 +41,7 @@ fn method(call: &Call) -> String {
         .to_ascii_uppercase()
 }
 
-/// fetch で尋ねる理由（GET・HEAD は尋ねないので None）
+/// Confirmation reason for fetch; `None` for GET/HEAD.
 pub(super) fn fetch_reason(call: &Call) -> Option<String> {
     let method = method(call);
     if matches!(method.as_str(), "GET" | "HEAD") {
@@ -65,7 +64,6 @@ pub(super) fn fetch_reason(call: &Call) -> Option<String> {
     Some(reason)
 }
 
-/// 確認を通った fetch を実行する
 pub(super) fn run_fetch(call: Call, web_view: &WKWebView) {
     let text = |name: &str| {
         call.arguments[name]
@@ -99,7 +97,7 @@ pub(super) fn run_fetch(call: Call, web_view: &WKWebView) {
     });
 }
 
-/// セッションのスペースの作業フォルダ
+/// Work folder of the session's space.
 fn work_folder(call: &Call) -> Result<PathBuf, String> {
     let space = with_session(call.session, |s| s.space().to_owned())
         .ok_or_else(|| "this session has ended".to_owned())?;
@@ -108,7 +106,7 @@ fn work_folder(call: &Call) -> Result<PathBuf, String> {
         .ok_or_else(|| "the working folder is not available".to_owned())
 }
 
-/// 渡すファイル（作業フォルダの中のものだけ）。作業フォルダの外を指すもの（.. やリンク）は断る
+/// Rejects paths that resolve outside the work folder (`..` or symlinks).
 fn upload_paths(call: &Call) -> Result<Vec<PathBuf>, String> {
     let folder = work_folder(call)?;
     let folder = folder.canonicalize().map_err(|_| {
@@ -153,7 +151,6 @@ fn file_name(path: &Path) -> String {
         .map_or_else(String::new, |n| n.to_string_lossy().into_owned())
 }
 
-/// upload_file で尋ねる理由（渡すファイルが正しくなければエラー）
 pub(super) fn upload_reason(call: &Call) -> Result<String, String> {
     let names: Vec<String> = upload_paths(call)?.iter().map(|p| file_name(p)).collect();
     Ok(format!(
@@ -162,7 +159,7 @@ pub(super) fn upload_reason(call: &Call) -> Result<String, String> {
     ))
 }
 
-/// 拡張子から MIME タイプを決める（分からなければ application/octet-stream）
+/// Falls back to application/octet-stream.
 fn mime_type(path: &Path) -> &'static str {
     let extension = path
         .extension()
@@ -190,7 +187,6 @@ fn mime_type(path: &Path) -> &'static str {
     }
 }
 
-/// 確認を通った upload_file を実行する
 pub(super) fn run_upload(call: Call, web_view: Retained<WKWebView>) {
     let paths = match upload_paths(&call) {
         Ok(paths) => paths,
@@ -224,7 +220,6 @@ pub(super) fn run_upload(call: Call, web_view: Retained<WKWebView>) {
     });
 }
 
-/// まとめて呼ぶ操作を始める
 pub(super) fn batch(call: Call) {
     let Some(list) = call.arguments["calls"].as_array() else {
         return call.finish(Err("calls must be an array of {tool, arguments}".into()));
@@ -246,7 +241,7 @@ pub(super) fn batch(call: Call) {
     run_step(call, steps, Vec::new());
 }
 
-/// 次の呼び出しを実行する（終わったら、その次へ進む）
+/// Runs the next call, then continues with the rest.
 fn run_step(call: Call, mut rest: VecDeque<(String, Value)>, mut results: Vec<Content>) {
     let Some((tool, arguments)) = rest.pop_front() else {
         return call.finish(Ok(results));
@@ -281,7 +276,7 @@ fn run_step(call: Call, mut rest: VecDeque<(String, Value)>, mut results: Vec<Co
     super::exec::run(inner);
 }
 
-/// MCP の返答の JSON から、中身と、エラーかを取り出す
+/// Extracts the content and the error flag from an MCP tool result.
 fn parse_tool_result(text: &str) -> (Vec<Content>, bool) {
     let value: Value = serde_json::from_str(text).unwrap_or(Value::Null);
     let result = &value["result"];

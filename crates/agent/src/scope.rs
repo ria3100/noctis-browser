@@ -2,25 +2,21 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! セッションのスペースの判定と、タブの識別子の対応表。
+//! Per-session space scoping and tab handle mapping.
 //!
-//! エージェントには内部のタブの値をそのまま渡さず、セッションごとに作った識別子（`t1`, `t2`, …）を渡す。
-//! 識別子からタブを引くときは、必ずそのタブのスペースがセッションのスペースと同じかを確かめる。
+//! Agents never see internal tab keys, only per-session handles (`t1`, `t2`, ...). Resolving a
+//! handle always checks that the tab still belongs to the session's space.
 
 use std::collections::HashMap;
 use std::fmt;
 
-/// ブラウザの中でタブを指す値（shell 側が決める。Web ビューのアドレスなど、タブが開いている間だけ一意なもの）
+/// Shell-defined tab identifier, unique only while the tab is open (e.g. the web view's address).
 pub type TabKey = u64;
 
-/// スペースを跨ごうとした、または存在しないタブを指した
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ScopeError {
-    /// このセッションで渡していない識別子
     UnknownTab(String),
-    /// タブがもう閉じている
     TabClosed(String),
-    /// タブがセッションのスペースに属していない
     OutsideSpace(String),
 }
 
@@ -29,7 +25,7 @@ impl fmt::Display for ScopeError {
         match self {
             Self::UnknownTab(tab) => write!(f, "unknown tab \"{tab}\" (call list_tabs first)"),
             Self::TabClosed(tab) => write!(f, "tab \"{tab}\" has been closed"),
-            // 別のスペースのタブがあることは伝えない（見えないものとして扱う）
+            // Do not reveal that the tab exists in another space.
             Self::OutsideSpace(tab) => write!(f, "unknown tab \"{tab}\""),
         }
     }
@@ -37,7 +33,7 @@ impl fmt::Display for ScopeError {
 
 impl std::error::Error for ScopeError {}
 
-/// 1 つのセッションが触れてよい範囲（スペース）と、タブの識別子の対応表
+/// The space a session may touch, plus its tab handle mapping.
 #[derive(Debug)]
 pub struct SessionScope {
     space: String,
@@ -56,18 +52,16 @@ impl SessionScope {
         }
     }
 
-    /// セッションのスペースの ID
     pub fn space(&self) -> &str {
         &self.space
     }
 
-    /// タブがこのセッションのスペースに属するか（プライベートウィンドウのタブは None で、常に属さない）
+    /// Private-window tabs have no space (`None`) and never belong.
     pub fn contains(&self, tab_space: Option<&str>) -> bool {
         tab_space == Some(self.space.as_str())
     }
 
-    /// タブの識別子。初めて渡すタブなら新しく作る。
-    /// スペースが違うタブには作らない（None）
+    /// Returns the tab's handle, creating one on first use; `None` for tabs outside the space.
     pub fn handle_for(&mut self, key: TabKey, tab_space: Option<&str>) -> Option<String> {
         if !self.contains(tab_space) {
             return None;
@@ -82,8 +76,8 @@ impl SessionScope {
         Some(handle)
     }
 
-    /// 識別子からタブを引く。`lookup` はタブの値からそのタブのスペースを返す
-    /// （タブが閉じていれば None、プライベートウィンドウのタブなら Some(None)）
+    /// `lookup` returns the tab's space: `None` if the tab is closed, `Some(None)` for a
+    /// private-window tab.
     pub fn resolve(
         &self,
         handle: &str,
@@ -101,7 +95,6 @@ impl SessionScope {
         }
     }
 
-    /// 閉じたタブの識別子を忘れる
     pub fn forget(&mut self, key: TabKey) {
         if let Some(handle) = self.by_key.remove(&key) {
             self.by_handle.remove(&handle);

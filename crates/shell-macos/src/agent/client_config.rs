@@ -2,24 +2,18 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! noctis の外のエージェント（Claude Code・Codex・Cursor・Gemini CLI）の設定に、noctis を MCP のサーバーとして登録する。
-//!
-//! 登録するのは中継（`noctis-agent`）のパスだけで、トークンは書かない。つないできたプログラムは、
-//! 最初の接続で利用者が承認する（`clients.rs`）。Claude Code は設定のファイルを動いている間も書き換えるので、
-//! `claude mcp add` で登録する。ほかはファイルの `noctis` の項目だけを書き換え、ほかの内容と並びは残す。
+//! Registers noctis as an MCP server in external agents' configs. Only the relay (`noctis-agent`) path is
+//! written, never a token; each client is approved by the user on first connect (`clients.rs`).
 
 use std::path::PathBuf;
 use std::process::Command;
 
 use serde_json::{Map, Value, json};
 
-/// 設定に書くサーバーの名前
 const SERVER_NAME: &str = "noctis";
 
-/// Codex の設定の、noctis の表の見出し
 const CODEX_TABLE: &str = "[mcp_servers.noctis]";
 
-/// 登録できるエージェント
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Client {
     ClaudeCode,
@@ -45,7 +39,7 @@ impl Client {
         }
     }
 
-    /// 設定のファイル（ホームからの相対パス）
+    /// Config file path relative to the home directory.
     fn file(self) -> &'static str {
         match self {
             Client::ClaudeCode => ".claude.json",
@@ -55,7 +49,6 @@ impl Client {
         }
     }
 
-    /// 利用者に見せる設定の場所
     pub(crate) fn location(self) -> String {
         format!("~/{}", self.file())
     }
@@ -65,7 +58,6 @@ impl Client {
     }
 }
 
-/// 登録されている中継のパス（登録されていなければ None）
 pub(crate) fn registered(client: Client) -> Option<String> {
     let text = std::fs::read_to_string(client.path()?).ok()?;
     if client == Client::Codex {
@@ -84,12 +76,11 @@ pub(crate) fn registered(client: Client) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// 登録する（登録してあれば、いまの中継のパスに書き直す）
 pub(crate) fn register(client: Client) -> Result<(), String> {
     let bridge = super::process::bridge_path().ok_or("noctis-agent が見つかりません")?;
     match client {
         Client::ClaudeCode => {
-            // 前の登録があると add が失敗するので、先に消す（なくてもよい）
+            // `add` fails if an entry exists, so remove it first (may not exist).
             let _ = claude(&["mcp", "remove", "--scope", "user", SERVER_NAME]);
             claude(&["mcp", "add", "--scope", "user", SERVER_NAME, "--", &bridge])
         }
@@ -100,7 +91,6 @@ pub(crate) fn register(client: Client) -> Result<(), String> {
     }
 }
 
-/// 登録を消す
 pub(crate) fn unregister(client: Client) -> Result<(), String> {
     match client {
         Client::ClaudeCode => claude(&["mcp", "remove", "--scope", "user", SERVER_NAME]),
@@ -111,7 +101,7 @@ pub(crate) fn unregister(client: Client) -> Result<(), String> {
     }
 }
 
-/// claude コマンドを動かす（ログインシェルの PATH で探す）
+/// Runs `claude`, looked up via the login shell's PATH.
 fn claude(args: &[&str]) -> Result<(), String> {
     let mut command = Command::new("claude");
     command.args(args);
@@ -128,8 +118,8 @@ fn claude(args: &[&str]) -> Result<(), String> {
     }
 }
 
-/// 設定のファイルを読み、書き換えて保存する（ファイルがなければ空から作る）。
-/// 書き込みは同じフォルダの一時ファイルから置き換え、途中で失敗しても元のファイルを壊さない
+/// Reads, edits and saves the config file, starting from empty if it does not exist.
+/// Writes go through a temp file in the same folder so a failure never corrupts the original.
 fn edit_text(client: Client, change: impl FnOnce(&str) -> Option<String>) -> Result<(), String> {
     let path = client.path().ok_or("HOME が設定されていません")?;
     let before = match std::fs::read_to_string(&path) {
@@ -158,7 +148,6 @@ fn edit_text(client: Client, change: impl FnOnce(&str) -> Option<String>) -> Res
         })
 }
 
-/// JSON の設定の `mcpServers` を書き換える
 fn edit_json(client: Client, change: impl FnOnce(&mut Map<String, Value>)) -> Result<(), String> {
     edit_text(client, |text| {
         let mut config = if text.trim().is_empty() {
@@ -178,7 +167,7 @@ fn edit_json(client: Client, change: impl FnOnce(&mut Map<String, Value>)) -> Re
     })
 }
 
-/// Codex の設定の、noctis の表の範囲（見出しから、次の表の見出しの手前まで）
+/// Byte range of the noctis table in the Codex config, from its header to the next table header.
 fn codex_table(text: &str) -> Option<std::ops::Range<usize>> {
     let mut offset = 0;
     let mut start = None;
@@ -196,7 +185,7 @@ fn codex_table(text: &str) -> Option<std::ops::Range<usize>> {
     start.map(|begin| begin..text.len())
 }
 
-/// Codex の設定の noctis の表を、`bridge` を動かすものに置き換える（None なら消す）
+/// Replaces the noctis table in the Codex config with one running `bridge`, or removes it if `None`.
 fn codex_with(text: &str, bridge: Option<&str>) -> String {
     let table = bridge.map(|bridge| {
         format!(
@@ -204,13 +193,12 @@ fn codex_with(text: &str, bridge: Option<&str>) -> String {
             serde_json::to_string(bridge).unwrap_or_default()
         )
     });
-    // 子の表（[mcp_servers.noctis.env] など）も含めて取り除く
+    // Also removes child tables such as [mcp_servers.noctis.env].
     let mut rest = text.to_owned();
     while let Some(range) = codex_table(&rest) {
         rest.replace_range(range, "");
     }
     let Some(table) = table else {
-        // 取り除いたあとに残る空行をまとめる
         let kept = rest.trim_end();
         return if kept.is_empty() {
             String::new()

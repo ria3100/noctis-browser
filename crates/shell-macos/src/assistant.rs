@@ -2,27 +2,24 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! 端末の中の言語モデル（Apple Intelligence）。Swift の橋渡し（swift/Assistant.swift）を呼ぶ。
-//! 選んだ文字のそばに出す短い解説に使う（文章を外へ送らない）。
+//! On-device language model (Apple Intelligence) via the Swift bridge (swift/Assistant.swift).
+//! Used for short explanations next to selected text; text never leaves the device.
 
 use std::ffi::{CStr, c_char, c_void};
 
 use crate::translate::c_string;
 
-/// 使えないときの理由
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unavailable {
-    /// この Mac では使えない
     DeviceNotEligible,
-    /// Apple Intelligence が切ってある
     NotEnabled,
-    /// モデルの準備中（ダウンロード中など）
+    /// The model is still being prepared (e.g. downloading).
     NotReady,
     Other,
 }
 
 impl Unavailable {
-    /// 利用者に見せる説明
+    /// User-facing explanation.
     pub fn message(self) -> &'static str {
         match self {
             Self::DeviceNotEligible => "この Mac では Apple Intelligence を使えません。",
@@ -49,9 +46,8 @@ unsafe extern "C" {
     );
 }
 
-/// 使えるか（使えなければ理由）
 pub fn availability() -> Result<(), Unavailable> {
-    // SAFETY: 引数なしで状態を返すだけ
+    // SAFETY: Takes no arguments and only returns a status.
     match unsafe { noctis_assistant_availability() } {
         0 => Ok(()),
         1 => Err(Unavailable::DeviceNotEligible),
@@ -61,7 +57,7 @@ pub fn availability() -> Result<(), Unavailable> {
     }
 }
 
-/// instructions のもとで prompt に答える。終わったら done をメインスレッドで呼ぶ（失敗ならメッセージ）
+/// Answers `prompt` under `instructions`; calls `done` on the main thread (with a message on failure).
 pub fn respond(
     instructions: &str,
     prompt: &str,
@@ -69,7 +65,7 @@ pub fn respond(
 ) {
     let (instructions, prompt) = (c_string(instructions), c_string(prompt));
     let context = Box::into_raw(Box::new(Box::new(done) as Done));
-    // SAFETY: 文字列は呼び出しの間だけ使われる（橋渡しはすぐ複製する）。context は finished で 1 回だけ取り戻す
+    // SAFETY: The strings are only used during the call (the bridge copies them); `context` is reclaimed exactly once in `finished`.
     unsafe {
         noctis_assistant_respond(
             instructions.as_ptr(),
@@ -81,12 +77,12 @@ pub fn respond(
 }
 
 extern "C" fn finished(context: *mut c_void, status: i32, text: *const c_char) {
-    // SAFETY: respond で Box::into_raw した Done。橋渡しはこれを 1 回だけ呼ぶ
+    // SAFETY: `context` is the `Done` boxed via `Box::into_raw` in `respond`; the bridge calls this exactly once.
     let done = unsafe { Box::from_raw(context.cast::<Done>()) };
     let text = if text.is_null() {
         String::new()
     } else {
-        // SAFETY: 橋渡しが渡す、呼び出しの間だけ有効な NUL で終わる文字列
+        // SAFETY: The bridge passes a NUL-terminated string valid for the duration of the call.
         unsafe { CStr::from_ptr(text) }
             .to_string_lossy()
             .into_owned()

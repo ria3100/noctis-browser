@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! WKWebView の設定と、WebKit の非公開 API を含む Web ビューまわりの小さな処理。
+//! WKWebView configuration and small web view helpers, including WebKit private APIs.
 
 use crate::cocoa::{NavigationActionExt, WebViewExt};
 use objc2::runtime::Sel;
@@ -27,12 +27,11 @@ use crate::security;
 use crate::window::Activation;
 
 thread_local! {
-    /// スペースごとの Web ビューの設定（Cookie などの保存先を含む。全ウィンドウで共有する）
+    /// Per-space configurations (including the data store), shared by all windows.
     static CONFIGURATIONS: RefCell<HashMap<String, Retained<WKWebViewConfiguration>>> =
         RefCell::new(HashMap::new());
 }
 
-/// スペースの Web ビューの設定（全ウィンドウで共有する）
 pub(crate) fn space_configuration(
     mtm: MainThreadMarker,
     space: &str,
@@ -51,12 +50,12 @@ pub(crate) fn space_configuration(
     })
 }
 
-/// スペースの設定を捨てる（スペースを消すとき。データストアを消す前に呼ぶ）
+/// Call when deleting a space, before removing its data store.
 pub(crate) fn forget_space_configuration(space: &str) {
     CONFIGURATIONS.with(|configurations| configurations.borrow_mut().remove(space));
 }
 
-/// スペースのサイトのデータの保存先（データストアの ID）。Personal は既定のデータストアなので None
+/// Data store ID for a space; `None` for Personal, which uses the default store.
 pub(crate) fn space_store_id(space: &str) -> Option<Retained<NSUUID>> {
     if space == crate::space::PERSONAL_ID {
         return None;
@@ -64,10 +63,9 @@ pub(crate) fn space_store_id(space: &str) -> Option<Retained<NSUUID>> {
     NSUUID::initWithUUIDString(NSUUID::alloc(), &NSString::from_str(space))
 }
 
-/// スペースのデータストア。Personal は既定のデータストア（スペースを入れる前のデータ）。
-/// 一時プロファイルでは保存しないデータストアにする
+/// Personal uses the default data store; the temporary profile uses a non-persistent one.
 pub(crate) fn space_data_store(mtm: MainThreadMarker, space: &str) -> Retained<WKWebsiteDataStore> {
-    // SAFETY: メインスレッドでデータストアを作る・引くだけ
+    // SAFETY: Creates or fetches a data store on the main thread.
     let store = unsafe {
         if crate::profile::is_temporary() {
             WKWebsiteDataStore::nonPersistentDataStore(mtm)
@@ -82,40 +80,38 @@ pub(crate) fn space_data_store(mtm: MainThreadMarker, space: &str) -> Retained<W
     store
 }
 
-/// プライベートウィンドウの Web ビューの設定（Cookie などを保存しない）
 pub(crate) fn private_configuration(mtm: MainThreadMarker) -> Retained<WKWebViewConfiguration> {
-    // SAFETY: 保存しないデータストアを作るだけ
+    // SAFETY: Only creates a non-persistent data store.
     let store = unsafe { WKWebsiteDataStore::nonPersistentDataStore(mtm) };
     let configuration = make_configuration(mtm, &store);
     crate::extensions::attach(mtm, &configuration, crate::extensions::PRIVATE_KEY, &store);
     configuration
 }
 
-/// Web ビューの設定。サイトのデータは `store` に保存する
 fn make_configuration(
     mtm: MainThreadMarker,
     store: &WKWebsiteDataStore,
 ) -> Retained<WKWebViewConfiguration> {
-    // SAFETY: メインスレッドで作ったばかりの設定に値を入れるだけ。非公開の設定項目は
-    // setValue:forKey: で NSNumber（BOOL）を入れる（WKPreferences が持つキー）
+    // SAFETY: Sets values on a freshly created configuration on the main thread. Private preferences
+    // are WKPreferences keys set to NSNumber (BOOL) via setValue:forKey:.
     unsafe {
         let configuration = WKWebViewConfiguration::new(mtm);
         configuration.setWebsiteDataStore(store);
-        // Web インスペクタを開くのに必要（非公開の設定項目。show_inspector を参照）
+        // Private preference required to open the Web Inspector (see show_inspector).
         configuration.preferences().setValue_forKey(
             Some(&NSNumber::new_bool(true)),
             &NSString::from_str("developerExtrasEnabled"),
         );
-        // getUserMedia（カメラ・マイク）を使えるようにする（非公開の設定項目。WKWebView では既定で無効）
+        // Private preference enabling getUserMedia (camera/microphone); off by default in WKWebView.
         configuration.preferences().setValue_forKey(
             Some(&NSNumber::new_bool(true)),
             &NSString::from_str("mediaDevicesEnabled"),
         );
-        // 動画などの全画面表示（Fullscreen API）。WKWebView では既定で無効
+        // Fullscreen API; off by default in WKWebView.
         configuration
             .preferences()
             .setElementFullscreenEnabled(true);
-        // 既定の UA には Safari の識別子が付かず、簡易版のページを返すサイトがあるため付ける
+        // The default UA lacks the Safari token, and some sites then serve a reduced page.
         configuration.setApplicationNameForUserAgent(Some(&NSString::from_str(&format!(
             "Version/{} Safari/605.1.15",
             safari_version()
@@ -126,7 +122,6 @@ fn make_configuration(
     }
 }
 
-/// インストールされている Safari のバージョン（UA に使う）。
 pub(crate) fn safari_version() -> String {
     NSBundle::bundleWithPath(&NSString::from_str("/Applications/Safari.app"))
         .and_then(|bundle| {
@@ -143,7 +138,6 @@ pub(crate) fn load(web_view: &WKWebView, url: &Url) {
     }
 }
 
-/// タブバーに出す名前。
 pub(crate) fn tab_label(web_view: &WKWebView) -> String {
     if let Some(title) = web_view.page_title().map(|t| t.to_string())
         && !title.is_empty()
@@ -156,42 +150,40 @@ pub(crate) fn tab_label(web_view: &WKWebView) -> String {
         .map_or_else(|| "新しいタブ".to_owned(), |h| h.to_string())
 }
 
-/// `_WKMediaMutedState` の、音を消している状態
+/// Audio-muted bit of `_WKMediaMutedState`.
 pub(crate) const MEDIA_AUDIO_MUTED: usize = 1 << 0;
 
-/// ページの音が鳴っているか（非公開のプロパティ `_isPlayingAudio`）
-/// `object` が `selector` のメソッドを持つか。
-/// 非公開 API は OS の更新でなくなることがあり、ないものを呼ぶと例外で落ちるので、呼ぶ前に確かめる
+/// Whether `object` implements `selector`. Private APIs may vanish in OS updates and calling a
+/// missing one throws, so check first.
 pub(crate) fn responds_to<T: Message>(object: &T, selector: Sel) -> bool {
-    // SAFETY: respondsToSelector: は NSObject のメソッドで、SEL を受け取り BOOL を返す
+    // SAFETY: respondsToSelector: is an NSObject method taking a SEL and returning BOOL.
     unsafe { msg_send![object, respondsToSelector: selector] }
 }
 
+/// Whether the page is playing audio (private `_isPlayingAudio`).
 pub(crate) fn is_playing_audio(web_view: &WKWebView) -> bool {
     if !responds_to(web_view, sel!(_isPlayingAudio)) {
         return false;
     }
-    // SAFETY: 確かめた非公開のプロパティ。BOOL を返す getter
+    // SAFETY: A private property checked above; a getter returning BOOL.
     unsafe { msg_send![web_view, _isPlayingAudio] }
 }
 
-/// 非公開のミュートの状態（_WKMediaMutedState）。使えなければ None
 fn media_muted_state(web_view: &WKWebView) -> Option<usize> {
     if !responds_to(web_view, sel!(_mediaMutedState))
         || !responds_to(web_view, sel!(_setPageMuted:))
     {
         return None;
     }
-    // SAFETY: 確かめた非公開のプロパティ。_WKMediaMutedState（NSUInteger のビット）を返す getter
+    // SAFETY: A private property checked above; a getter returning `_WKMediaMutedState` (NSUInteger bits).
     Some(unsafe { msg_send![web_view, _mediaMutedState] })
 }
 
-/// ページの音を消しているか（非公開のプロパティ `_mediaMutedState`）
 pub(crate) fn is_muted(web_view: &WKWebView) -> bool {
     media_muted_state(web_view).is_some_and(|state| state & MEDIA_AUDIO_MUTED != 0)
 }
 
-/// ページの音を消す / 出す（非公開のメソッド `_setPageMuted:`。カメラなどの状態は変えない）
+/// Mutes or unmutes page audio (private `_setPageMuted:`), leaving camera and other capture state alone.
 pub(crate) fn set_muted(web_view: &WKWebView, muted: bool) {
     let Some(state) = media_muted_state(web_view) else {
         return;
@@ -201,21 +193,21 @@ pub(crate) fn set_muted(web_view: &WKWebView, muted: bool) {
     } else {
         state & !MEDIA_AUDIO_MUTED
     };
-    // SAFETY: media_muted_state で確かめた非公開のメソッド。_WKMediaMutedState（NSUInteger のビット）を受け取り何も返さない
+    // SAFETY: A private method checked in media_muted_state; takes `_WKMediaMutedState` (NSUInteger bits) and returns nothing.
     unsafe {
         let _: () = msg_send![web_view, _setPageMuted: state];
     }
 }
 
-/// エージェントが裏で操作する Web ビューの扱いを切り替える（非公開 API）。
+/// Toggles private API settings for web views the agent operates in the background.
 ///
-/// - `_setWindowOcclusionDetectionEnabled:` を切ると、ウィンドウがほかのウィンドウに隠れても処理を絞られない
-/// - `_setShouldSuppressFirstResponderChanges:` を入れると、ページの中でフォーカスが動いても、
-///   ウィンドウの入力の対象（ユーザーが入力中の欄）を奪わない
+/// - Disabling `_setWindowOcclusionDetectionEnabled:` keeps work from being throttled while occluded.
+/// - Enabling `_setShouldSuppressFirstResponderChanges:` keeps in-page focus changes from stealing
+///   the window's first responder (e.g. a field the user is typing in).
 ///
-/// 使えない OS では何もしない（操作はできるが、隠れている間は遅くなり、入力の対象が移ることがある）。
+/// Does nothing where unavailable (it still works, but slower while hidden and may steal focus).
 pub(crate) fn set_agent_operating(web_view: &WKWebView, operating: bool) {
-    // SAFETY: respondsToSelector で確かめてから、BOOL を 1 つ取るメソッドを呼ぶ
+    // SAFETY: Checked with respondsToSelector:, then calls methods taking a single BOOL.
     unsafe {
         let responds: bool =
             msg_send![web_view, respondsToSelector: sel!(_setWindowOcclusionDetectionEnabled:)];
@@ -230,13 +222,12 @@ pub(crate) fn set_agent_operating(web_view: &WKWebView, operating: bool) {
     }
 }
 
-/// Web インスペクタを noctis の中に開く（非公開 API `_inspector`）。
+/// Opens the Web Inspector inside noctis (private `_inspector`).
 ///
-/// 非公開 API のため Mac App Store には出せず、OS の更新で使えなくなる可能性がある。
-/// 使えない場合は何もしない（Safari の「開発」メニューからは引き続き検査できる）。
+/// Private API, so not App Store compatible and may break in OS updates; does nothing if unavailable.
 pub(crate) fn show_inspector(web_view: &WKWebView) {
-    // SAFETY: respondsToSelector で確かめてから呼ぶ。_inspector は WKInspector（なければ nil）を返し、
-    // show は引数も戻り値もない
+    // SAFETY: Checked with respondsToSelector: first. `_inspector` returns a WKInspector or nil;
+    // `show` takes and returns nothing.
     unsafe {
         let responds: bool = msg_send![web_view, respondsToSelector: sel!(_inspector)];
         if !responds {
@@ -253,9 +244,9 @@ pub(crate) fn show_inspector(web_view: &WKWebView) {
     }
 }
 
-/// タブの Web インスペクタ（非公開の WKInspector。`_inspector`）。使えなければ None
+/// The tab's private WKInspector (`_inspector`); `None` if unavailable.
 fn inspector_of(web_view: &WKWebView) -> Option<Retained<AnyObject>> {
-    // SAFETY: respondsToSelector で確かめてから呼ぶ。_inspector は WKInspector（なければ nil）を返す
+    // SAFETY: Checked with respondsToSelector: first; `_inspector` returns a WKInspector or nil.
     unsafe {
         let responds: bool = msg_send![web_view, respondsToSelector: sel!(_inspector)];
         if !responds {
@@ -266,12 +257,12 @@ fn inspector_of(web_view: &WKWebView) -> Option<Retained<AnyObject>> {
     }
 }
 
-/// Web インスペクタの画面（WKWebView）を、窓を出さずにつないで返す（非公開の `inspectorWebView`）。
-/// エージェントの開発者向けツールが、インスペクタのプロトコルを送るのに使う。使えなければ None
+/// Connects the Web Inspector frontend (a WKWebView) without a window, via private `inspectorWebView`.
+/// The agent's developer tools use it to send inspector protocol messages. `None` if unavailable.
 pub(crate) fn connect_inspector_frontend(web_view: &WKWebView) -> Option<Retained<WKWebView>> {
     let inspector = inspector_of(web_view)?;
-    // SAFETY: respondsToSelector で確かめてから呼ぶ。connect は窓を出さずにインスペクタをつなぎ（引数も戻り値もない）、
-    // inspectorWebView はインスペクタの画面の WKWebView を返す
+    // SAFETY: Checked with respondsToSelector: first. `connect` attaches the inspector without a window
+    // (no args, no return); `inspectorWebView` returns the frontend WKWebView.
     let frontend = unsafe {
         let responds: bool = msg_send![&*inspector, respondsToSelector: sel!(connect)];
         if !responds {
@@ -286,11 +277,11 @@ pub(crate) fn connect_inspector_frontend(web_view: &WKWebView) -> Option<Retaine
         Retained::retain(frontend)?
     };
     let frontend = frontend.downcast::<WKWebView>().ok()?;
-    // 窓のないインスペクタの画面は隠れたページとして扱われ、プロトコルの処理を動かすタイマーが絞られる。
-    // 絞らない設定にする（非公開の設定項目。なければ何もしない）
-    // SAFETY: インスペクタの画面の設定と、その WKPreferences を取り出すだけ
+    // A windowless frontend counts as a hidden page, so the timers driving protocol handling get
+    // throttled. Disable that via private preferences when available.
+    // SAFETY: Only reads the frontend's configuration and its WKPreferences.
     let preferences = unsafe { frontend.configuration().preferences() };
-    // SAFETY: respondsToSelector で確かめてから、BOOL を 1 つ受け取り何も返さない設定項目を呼ぶ
+    // SAFETY: Checked with respondsToSelector:, then calls setters taking a single BOOL.
     unsafe {
         if msg_send![&*preferences, respondsToSelector: sel!(_setHiddenPageDOMTimerThrottlingEnabled:)]
         {
@@ -310,12 +301,12 @@ pub(crate) fn connect_inspector_frontend(web_view: &WKWebView) -> Option<Retaine
     Some(frontend)
 }
 
-/// Web インスペクタの窓を出していなければ、つないだインスペクタを閉じる（エージェントが使い終えたとき）
+/// Closes the connected inspector when its window isn't shown (once the agent is done with it).
 pub(crate) fn close_hidden_inspector(web_view: &WKWebView) {
     let Some(inspector) = inspector_of(web_view) else {
         return;
     };
-    // SAFETY: respondsToSelector で確かめてから呼ぶ。isVisible は BOOL を返し、close は引数も戻り値もない
+    // SAFETY: Checked with respondsToSelector: first; `isVisible` returns BOOL, `close` takes and returns nothing.
     unsafe {
         let responds: bool = msg_send![&*inspector, respondsToSelector: sel!(isVisible)];
         let visible: bool = responds && msg_send![&*inspector, isVisible];
@@ -326,10 +317,10 @@ pub(crate) fn close_hidden_inspector(web_view: &WKWebView) {
     }
 }
 
-/// ページを縮小・拡大して表示する（非公開のメソッド `_setViewScale:`。レスポンシブデザインモードで、
-/// 画面より大きい端末の大きさを縮めて見せるのに使う）。レイアウトの幅は、Web ビューの幅をこの倍率で割ったものになる
+/// Scales the page view (private `_setViewScale:`), used by responsive design mode to fit devices
+/// larger than the screen. Layout width becomes the web view width divided by `scale`.
 pub(crate) fn set_view_scale(web_view: &WKWebView, scale: f64) {
-    // SAFETY: respondsToSelector で確かめてから呼ぶ。_setViewScale: は CGFloat を受け取り何も返さない
+    // SAFETY: Checked with respondsToSelector: first; `_setViewScale:` takes a CGFloat and returns nothing.
     unsafe {
         let responds: bool = msg_send![web_view, respondsToSelector: sel!(_setViewScale:)];
         if responds {
@@ -338,10 +329,9 @@ pub(crate) fn set_view_scale(web_view: &WKWebView, scale: f64) {
     }
 }
 
-/// ページから見える画面の倍率（devicePixelRatio）を変える（非公開のメソッド `_setOverrideDeviceScaleFactor:`。
-/// 0 なら上書きをやめる）
+/// Overrides the page's devicePixelRatio (private `_setOverrideDeviceScaleFactor:`); 0 clears it.
 pub(crate) fn set_device_scale_override(web_view: &WKWebView, scale: f64) {
-    // SAFETY: respondsToSelector で確かめてから呼ぶ。_setOverrideDeviceScaleFactor: は CGFloat を受け取り何も返さない
+    // SAFETY: Checked with respondsToSelector: first; `_setOverrideDeviceScaleFactor:` takes a CGFloat and returns nothing.
     unsafe {
         let responds: bool =
             msg_send![web_view, respondsToSelector: sel!(_setOverrideDeviceScaleFactor:)];
@@ -351,14 +341,14 @@ pub(crate) fn set_device_scale_override(web_view: &WKWebView, scale: f64) {
     }
 }
 
-/// ⌘ クリック・中クリックでリンクを開くとき、新しいタブを前面に出すか（⇧ も押していれば出す）。
-/// それ以外の操作なら None
+/// For ⌘-click or middle-click on a link, whether the new tab comes to the front (with ⇧).
+/// `None` for other actions.
 pub(crate) fn link_new_tab_disposition(action: &WKNavigationAction) -> Option<Activation> {
     if action.navigation_type() != WKNavigationType::LinkActivated {
         return None;
     }
     let flags = action.modifier_flags();
-    // buttonNumber: 0 が左、1 が右、2 が中ボタン
+    // buttonNumber: 0 left, 1 right, 2 middle.
     let middle = action.button_number() == 2;
     if !(flags.contains(NSEventModifierFlags::Command) || middle) {
         return None;
@@ -370,7 +360,7 @@ pub(crate) fn link_new_tab_disposition(action: &WKNavigationAction) -> Option<Ac
     })
 }
 
-/// ⇧ だけを押して左クリックしたリンク（プレビューで開く）か
+/// A plain ⇧-left-click on a link, which opens a preview.
 pub(crate) fn is_peek_click(action: &WKNavigationAction) -> bool {
     let flags = action.modifier_flags();
     action.navigation_type() == WKNavigationType::LinkActivated
@@ -391,7 +381,6 @@ pub(crate) fn permission_decision(granted: bool) -> WKPermissionDecision {
     }
 }
 
-/// Content-Disposition: attachment で送られてきた（ダウンロードとして保存すべき）応答か
 pub(crate) fn is_attachment(response: &NSURLResponse) -> bool {
     let Ok(http) = response
         .retain()
@@ -409,28 +398,28 @@ pub(crate) fn is_attachment(response: &NSURLResponse) -> bool {
         })
 }
 
-/// 禁止されているポートを開こうとしたときのエラーページを出す（URL は開こうとしたものにする）
+/// Shows the blocked-port error page while keeping the requested URL.
 pub(crate) fn show_blocked_port_page(
     web_view: &WKWebView,
     url: &NSURL,
     port: u16,
 ) -> Retained<WKNavigation> {
     let html = noctis_core::page::error_page(&noctis_core::page::blocked_port_description(port));
-    // 基準の URL を禁止されているポートにすると、HTML の読み込みも止められる。
-    // 応答を作って渡す読み込みなら通信はせず、アドレスバーには開こうとした URL が出る
+    // A blocked-port base URL would block the HTML load too. A simulated response does no network
+    // I/O and keeps the requested URL in the address bar.
     let request = NSURLRequest::requestWithURL(url);
-    // SAFETY: メインスレッドで、有効な要求と HTML の文字列を渡すだけ
+    // SAFETY: Passes a valid request and HTML string on the main thread.
     unsafe {
         web_view.loadSimulatedRequest_responseHTMLString(&request, &NSString::from_str(&html))
     }
 }
 
-/// 読み込みに失敗したときの簡易エラーページ。エラーページを読み込んだらその読み込みを返す
+/// Simple error page for failed loads; returns the navigation if one was started.
 pub(crate) fn show_error_page(
     web_view: &WKWebView,
     error: &NSError,
 ) -> Option<Retained<WKNavigation>> {
-    // 利用者やページによる中断と、ダウンロードへの切り替えは除く
+    // Skip cancellations by the user or page, and switches to download.
     let code = error.code();
     if code == NSURLErrorCancelled || code == WEB_KIT_ERROR_FRAME_LOAD_INTERRUPTED_BY_POLICY_CHANGE
     {
@@ -440,7 +429,7 @@ pub(crate) fn show_error_page(
         .userInfo()
         .objectForKey(&NSString::from_str("NSErrorFailingURLKey"))
         .and_then(|value| value.downcast::<NSURL>().ok());
-    // 証明書のエラーは、理由と「それでも表示する」を出す
+    // Certificate errors show the reason and a "show anyway" option.
     if let Some(html) = security::certificate_error_page(web_view, error) {
         return web_view.load_html(&html, failing_url.as_deref());
     }
@@ -448,11 +437,10 @@ pub(crate) fn show_error_page(
     web_view.load_html(&html, failing_url.as_deref())
 }
 
-/// WebKit のエラー `WebKitErrorFrameLoadInterruptedByPolicyChange`（WebKitErrors.h）。
-/// 読み込みがダウンロードに切り替わったときに来る
+/// `WebKitErrorFrameLoadInterruptedByPolicyChange` (WebKitErrors.h), sent when a load turns into a download.
 const WEB_KIT_ERROR_FRAME_LOAD_INTERRUPTED_BY_POLICY_CHANGE: isize = 102;
 
-/// メインフレームの、禁止されているポートへの移動なら、その URL とポート
+/// The URL and port if this is a main-frame navigation to a blocked port.
 pub(crate) fn blocked_port_of(action: &WKNavigationAction) -> Option<(Retained<NSURL>, u16)> {
     if !action.targets_main_frame() {
         return None;

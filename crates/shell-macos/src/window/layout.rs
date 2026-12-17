@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! ウィンドウの中の配置と、サイドバー・下部ターミナルの開閉。
+//! Window content layout and opening/closing of the sidebar and bottom terminal.
 
 use std::ptr::NonNull;
 
@@ -19,13 +19,11 @@ use crate::window::sidebar::{SIDEBAR_COMPACT_WIDTH, SIDEBAR_DIVIDER_WIDTH};
 use crate::window::{TabId, WindowController};
 use crate::{find_bar, terminal};
 
-/// ページの板とウィンドウの端・チャット・ターミナルの間の余白
+/// Gap between the page panel and the window edges, chat and terminal.
 pub(crate) const PAGE_MARGIN: f64 = 8.0;
 
-/// ページ・チャット・ターミナルの板の角の丸み
 pub(crate) const PAGE_CORNER_RADIUS: f64 = 10.0;
 
-/// ターミナルの板の内側の余白（角丸に文字がかからないように）
 const TERMINAL_INSET: f64 = 6.0;
 
 pub(crate) const TERMINAL_DEFAULT_HEIGHT: f64 = 280.0;
@@ -34,34 +32,32 @@ pub(crate) const TERMINAL_MIN_HEIGHT: f64 = 80.0;
 
 pub(crate) const TERMINAL_ANIMATION_DURATION: f64 = 0.25;
 
-/// ターミナルを広げても、ページの表示に最低限残す高さ
+/// Minimum page height left when the terminal is enlarged.
 pub(crate) const TERMINAL_MIN_PAGE_HEIGHT: f64 = 120.0;
 
-/// サイドバーの切り替えアニメーションの長さ（秒）
+/// In seconds.
 pub(crate) const SIDEBAR_ANIMATION_DURATION: f64 = 0.25;
 
-/// 下部ターミナルの高さ（NSUserDefaults のキー）
 pub(crate) const DEFAULTS_TERMINAL_HEIGHT: &str = "TerminalHeight";
 
-/// ターミナルの高さを、最小の高さとページに残す高さの間に収める（`available` はツールバーの下の高さ）。
-/// ウィンドウが低すぎて両方を満たせないときは最小の高さにする（clamp は下限が上限を超えると panic する）
+/// Clamps between the minimum height and the space reserved for the page (`available` is the
+/// height below the toolbar). Falls back to the minimum when both cannot be met, since `clamp` panics then.
 fn clamped_terminal_height(height: f64, available: f64) -> f64 {
     height
         .min(available - TERMINAL_MIN_PAGE_HEIGHT)
         .max(TERMINAL_MIN_HEIGHT)
 }
 
-/// 下部ターミナルとエージェントのカラムを開く理由
+/// Why the bottom terminal and agent column are being opened.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum PanelChange {
-    /// メニュー・ボタン・ショートカットで開く（入力の対象にし、アニメーションで開く）
+    /// From a menu, button or shortcut: focuses it and animates.
     User,
-    /// タブを切り替えた（入力の対象はページのまま、アニメーションせずにすぐ開く）
+    /// Tab switch: keeps focus on the page and opens immediately without animation.
     TabSwitch,
 }
 
 impl WindowController {
-    /// サイドバーとページの領域を、ツールバーの高さとサイドバーの表示状態に合わせて配置する。
     pub(crate) fn layout_content(&self) {
         let ivars = self.ivars();
         let Some(window) = ivars.window.get() else {
@@ -71,7 +67,7 @@ impl WindowController {
             return;
         };
         let bounds = root.bounds();
-        // ツールバーに隠れる上端の高さ
+        // Top area hidden under the toolbar.
         let top = (bounds.size.height - window.contentLayoutRect().size.height).max(0.0);
         if let Some(backdrop) = ivars.toolbar_backdrop.get() {
             backdrop.setFrame(NSRect::new(
@@ -80,7 +76,6 @@ impl WindowController {
             ));
         }
         self.layout_settings_overlay(bounds.size.width, bounds.size.height - top);
-        // コンパクト表示と隠しているときは、ウィジェットを出さない
         self.refresh_sidebar_widgets();
         let hidden = ivars.sidebar_hidden.get();
         let full_width = if ivars.sidebar_compact.get() {
@@ -89,10 +84,9 @@ impl WindowController {
             ivars.sidebar_width.get()
         };
         let sidebar_width = if hidden { 0.0 } else { full_width };
-        // 右側のチャットのカラム（閉じていれば 0）。下部ターミナルの上に置く
         let chat_width = self.chat_column_width();
         if let Some(sidebar) = ivars.sidebar.get() {
-            // 隠すときは左へずらしてウィンドウの外に出す（アニメーションで滑らせるため）
+            // Hidden sidebars slide off the left edge so the change can animate.
             sidebar.setFrame(NSRect::new(
                 NSPoint::new(if hidden { -full_width } else { 0.0 }, 0.0),
                 NSSize::new(full_width, bounds.size.height - top),
@@ -100,7 +94,6 @@ impl WindowController {
             sidebar.layoutSubtreeIfNeeded();
         }
         if let Some(divider) = ivars.sidebar_divider.get() {
-            // 境目をはさんで左右に半分ずつ。隠しているときはつかめないようにする
             divider.setHidden(hidden);
             divider.setFrame(NSRect::new(
                 NSPoint::new(full_width - SIDEBAR_DIVIDER_WIDTH / 2.0, 0.0),
@@ -110,7 +103,7 @@ impl WindowController {
                 window.invalidateCursorRectsForView(divider);
             }
         }
-        // 開いているときの高さ。閉じているときは枠の高さを 0 にする（開閉はこの高さのアニメーション）
+        // The frame height animates between 0 (closed) and this full height.
         let full_terminal_height =
             clamped_terminal_height(ivars.terminal_height.get(), bounds.size.height - top);
         let terminal_height = if ivars.terminal_visible.get() {
@@ -118,11 +111,10 @@ impl WindowController {
         } else {
             0.0
         };
-        // ページ・チャット・ターミナルは、それぞれ角丸の板にして、ウィンドウの端と互いの間に余白を空ける。
-        // サイドバーとの間はサイドバーの中の余白で足りるので、サイドバーを隠したときだけ空ける
+        // Page, chat and terminal are rounded panels with margins between them and the window
+        // edges. The sidebar's own padding suffices, so the left margin applies only when it is hidden.
         let left = sidebar_width + if hidden { PAGE_MARGIN } else { 0.0 };
         let right = bounds.size.width - PAGE_MARGIN;
-        // ターミナルの上の余白は、開閉のアニメーションで高さと一緒に増減させる
         let above_terminal = PAGE_MARGIN + terminal_height + terminal_height.min(PAGE_MARGIN);
         let upper_height = (bounds.size.height - top - above_terminal).max(0.0);
         self.layout_chat(right, above_terminal, upper_height);
@@ -146,7 +138,6 @@ impl WindowController {
             link_status.layout(self.page_area());
         }
         if let Some(find_bar) = ivars.find_bar.get() {
-            // ページの右上（ツールバーの下）に浮かべる
             find_bar.view.setFrame(NSRect::new(
                 NSPoint::new(
                     page.origin.x + page.size.width - find_bar::WIDTH - find_bar::MARGIN,
@@ -157,21 +148,20 @@ impl WindowController {
         }
     }
 
-    /// タブの入れ物と Web ビューを、ページの板（大きさ `page`）に合わせて置く。
-    /// 板の大きさが変わっても、Web ビューの autoresizing が効かないことがある（起動時に復元したタブで、
-    /// 上がはみ出して切れた）ので、毎回合わせ直す。インスペクタを開いているタブ（入れ物に Web ビュー以外の
-    /// ビューがあるとき）は、WebKit が Web ビューの大きさを決めるので、入れ物だけを置く
+    /// Places tab containers and web views to fit the page panel (`page`). Re-applied every time
+    /// because web view autoresizing does not always follow (restored tabs could clip at the top).
+    /// For tabs with the inspector open (the container has non-web-view subviews), WebKit sizes the
+    /// web view, so only the container is placed.
     fn layout_tab_views(&self, page: NSSize) {
         let tabs = self.ivars().tabs.borrow();
-        // container.bounds() はアニメーション中（チャットの開閉など）は動く前の大きさを返すので、行き先の大きさを使う。
-        // Web ビューの大きさはアニメーションさせると元に戻ることがあるので、アニメーションの外ですぐに変える
-        // レスポンシブデザインモードのタブは、端末の大きさにして中央に置く
+        // container.bounds() returns the pre-animation size during animations, so use the target size.
+        // Animating web view size can snap back, so resize immediately outside the animation.
+        // Tabs in responsive design mode get the device size, centered.
         NSAnimationContext::beginGrouping();
         let context = NSAnimationContext::currentContext();
         context.setDuration(0.0);
         context.setAllowsImplicitAnimation(false);
         for tab in tabs.iter() {
-            // 並べているタブは、入れ物を板の左右の半分に置く
             let host_frame = self
                 .split_frame(tab.id, page)
                 .unwrap_or(NSRect::new(NSPoint::new(0.0, 0.0), page));
@@ -187,7 +177,7 @@ impl WindowController {
         NSAnimationContext::endGrouping();
     }
 
-    /// ターミナルの板を置く（`terminal_height` はいまの高さ、`full_height` は開いたときの高さ）
+    /// `terminal_height` is the current height; `full_height` is the height when open.
     fn layout_terminal(
         &self,
         left: f64,
@@ -198,13 +188,11 @@ impl WindowController {
         let ivars = self.ivars();
         let terminal_width = (right - left).max(0.0);
         if let Some(panel) = ivars.terminal_panel.get() {
-            // ターミナルはチャットのカラムの下まで広げる
             panel.setFrame(NSRect::new(
                 NSPoint::new(left, PAGE_MARGIN),
                 NSSize::new(terminal_width, terminal_height),
             ));
         }
-        // 上端に、タブのターミナルとスペースのターミナルを切り替える帯を置く
         let inner_width = (terminal_width - 2.0 * TERMINAL_INSET).max(0.0);
         let has_strip = self.layout_terminal_strip(NSRect::new(
             NSPoint::new(
@@ -215,7 +203,7 @@ impl WindowController {
         ));
         let strip_height = if has_strip { STRIP_HEIGHT } else { 0.0 };
         if let Some(view) = ivars.terminal_view.borrow().as_ref() {
-            // ターミナルは常に開いたときの大きさで、帯の下に付ける（角丸に文字がかからないよう内側に余白を空ける）
+            // Always the open size, under the strip, inset so text clears the rounded corners.
             view.setFrame(NSRect::new(
                 NSPoint::new(
                     TERMINAL_INSET,
@@ -229,7 +217,6 @@ impl WindowController {
         }
     }
 
-    /// ページ・チャット・ターミナルの板のまわりのぼかしを置く
     fn layout_frame_backdrop(&self, bounds: NSRect, top: f64, sidebar_width: f64) {
         if let Some(backdrop) = self.ivars().frame_backdrop.get() {
             backdrop.setFrame(NSRect::new(
@@ -242,8 +229,6 @@ impl WindowController {
         }
     }
 
-    /// ページを並べる領域（サイドバーの右、ターミナルの上）
-    /// ページの領域（page）の上に重ねるもの（並べて表示・プレビュー・新しいタブのページ・レスポンシブ）を置く
     fn layout_page_overlays(&self, page: NSRect) {
         self.layout_split(page);
         self.layout_peek(page);
@@ -258,7 +243,6 @@ impl WindowController {
             .map_or(NSRect::ZERO, |container| container.frame())
     }
 
-    /// カーソルを乗せたリンクの URL をページの左下に出す（None なら隠す）
     pub(crate) fn show_link_status(&self, url: Option<&str>) {
         if let Some(link_status) = self.ivars().link_status.get() {
             link_status.set_url(url);
@@ -266,7 +250,7 @@ impl WindowController {
         }
     }
 
-    /// 下部ターミナルとエージェントのカラムを持つタブ（Split View で表示中なら左のタブ、そうでなければ表示中のタブ）
+    /// Tab owning the bottom terminal and agent column: the left tab in Split View, else the current tab.
     pub(crate) fn panel_tab(&self) -> Option<TabId> {
         let active = self.ivars().active_tab.get()?;
         Some(
@@ -278,14 +262,11 @@ impl WindowController {
         )
     }
 
-    /// 「表示」>「ターミナル」。表示中のタブ（panel_tab）のターミナルを開き、入力の対象にする
-    /// （スペースのターミナルを選んでいたら、それを出す）
     pub(crate) fn show_terminal(&self) {
         self.reopen_space_terminal();
         self.open_terminal(PanelChange::User);
     }
 
-    /// 下部ターミナルの枠（初めてなら作る）
     pub(crate) fn ensure_terminal_panel(&self) -> Option<Retained<NSView>> {
         let ivars = self.ivars();
         if let Some(panel) = ivars.terminal_panel.get() {
@@ -299,7 +280,7 @@ impl WindowController {
                 NSSize::new(root.bounds().size.width, ivars.terminal_height.get()),
             ),
         );
-        // サイドバーより奥（サイドバーを出し入れするアニメーションで上に重ならないように）
+        // Below the sidebar so it does not cover it during the sidebar animation.
         if let Some(sidebar) = ivars.sidebar.get() {
             root.addSubview_positioned_relativeTo(
                 &panel,
@@ -314,10 +295,9 @@ impl WindowController {
         Some(panel)
     }
 
-    /// panel_tab のターミナルを開く（初めてなら作り、シェルが終了していれば起動し直す）。
-    /// いまのスペースのターミナルを選んでいたら、そちらを出す。
-    /// メニューなどで開くときは入力の対象にしてアニメーションで開き、タブを切り替えて開き直すときは
-    /// ページを入力の対象にしたまま、すぐ開く
+    /// Opens `panel_tab`'s terminal (creating it, or restarting an exited shell), or the current
+    /// space's terminal if selected. `PanelChange::User` focuses and animates; `TabSwitch` opens
+    /// immediately and leaves focus on the page.
     fn open_terminal(&self, change: PanelChange) {
         if let Some(view) = self.shown_space_terminal() {
             self.present_terminal(&view, change);
@@ -329,7 +309,6 @@ impl WindowController {
         let Some(panel) = self.ensure_terminal_panel() else {
             return;
         };
-        // タブのターミナル（なければ作る）
         let view = {
             let mut tabs = self.ivars().tabs.borrow_mut();
             let Some(tab) = tabs.iter_mut().find(|t| t.id == owner) else {
@@ -340,15 +319,14 @@ impl WindowController {
                 .get_or_insert_with(|| terminal::add_terminal_view(self.mtm(), &panel))
                 .clone()
         };
-        // シェルを起動する前なら、スペースの作業フォルダで起動し、noctis につなぐ鍵を渡すようにする
-        // （プライベートウィンドウはスペースがないのでホーム）
+        // Before the shell starts, launch it in the space's working folder with the key for
+        // connecting to noctis (home in private windows, which have no space).
         if !view.has_surface() {
             self.prepare_tab_terminal(&view);
         }
         self.present_terminal(&view, change);
     }
 
-    /// 枠に `view` を出して開く（ほかのターミナルは隠す。シェルが終了していれば起動し直す）
     pub(crate) fn present_terminal(
         &self,
         view: &Retained<terminal::TerminalView>,
@@ -367,14 +345,12 @@ impl WindowController {
         ivars.terminal_view.replace(Some(view.clone()));
         self.refresh_terminal_strip();
         self.space_terminal_presented(view);
-        // 閉じた状態から開くアニメーションを始める（ターミナルを開いたときの大きさに置いてから）
         self.layout_content();
         ivars.terminal_visible.set(true);
-        // 開閉の状態は次の起動のために保存する
         crate::app::save_all_sessions();
         panel.setHidden(false);
-        // シェルの起動（libghostty の描画の準備）はアニメーションの前に済ませる。
-        // アニメーション中に作ると、初回に描画されないため
+        // Start the shell (libghostty rendering setup) before animating; creating it mid-animation
+        // leaves the first frame undrawn.
         let started = view.ensure_surface();
         self.apply_terminal(change == PanelChange::User);
         if change == PanelChange::User && started {
@@ -382,7 +358,6 @@ impl WindowController {
         }
     }
 
-    /// panel_tab でターミナルを開いているか
     pub(crate) fn panel_tab_terminal_open(&self) -> bool {
         let Some(owner) = self.panel_tab() else {
             return false;
@@ -394,9 +369,8 @@ impl WindowController {
             .any(|t| t.id == owner && t.terminal_open)
     }
 
-    /// 「表示」>「ターミナル」で閉じる（シェルは動かしたままにし、次に開いたときに続きから使える）。
+    /// View > Terminal when open. The shell keeps running so the next open resumes it.
     pub(crate) fn hide_terminal(&self) {
-        // スペースのターミナルを出していたら、タブの開閉の状態は変えない
         if !self.hide_space_terminal()
             && let Some(owner) = self.panel_tab()
             && let Some(tab) = self
@@ -411,7 +385,6 @@ impl WindowController {
         self.close_terminal_panel(true);
     }
 
-    /// 下部ターミナルの枠を閉じる（タブの開閉の状態は変えない）。`animate` でなければすぐ閉じる
     pub(crate) fn close_terminal_panel(&self, animate: bool) {
         let ivars = self.ivars();
         ivars.terminal_visible.set(false);
@@ -420,7 +393,6 @@ impl WindowController {
         let Some(window) = ivars.window.get() else {
             return;
         };
-        // ターミナルに入力中だったら、表示中のページに戻す
         let focused_terminal = match (
             window.firstResponder(),
             ivars.terminal_view.borrow().as_ref(),
@@ -436,9 +408,9 @@ impl WindowController {
         }
     }
 
-    /// タブを切り替えた・Split View の組が変わった。下部ターミナルとエージェントのカラムを、
-    /// panel_tab で開いていたとおりにし、そのタブのターミナルと会話に切り替える
-    /// （ページの大きさが変わるのをアニメーションで見せないよう、すぐ切り替える）
+    /// After a tab switch or Split View change, opens or closes the bottom terminal and agent column
+    /// as `panel_tab` had them and switches to its terminal and conversation, without animation so
+    /// page resizing is not visible.
     pub(crate) fn sync_tab_panels(&self) {
         let Some(owner) = self.panel_tab() else {
             return;
@@ -451,7 +423,7 @@ impl WindowController {
             (tab.chat_open, tab.terminal_open, tab.terminal.clone())
         };
         let ivars = self.ivars();
-        // スペースのターミナルを選んでいるスペースなら、タブによらず開いたままにする
+        // A selected space terminal stays open regardless of the tab.
         let space_view = self.shown_space_terminal();
         if space_view.is_some() || terminal_open {
             let wanted = space_view.or(view);
@@ -464,7 +436,6 @@ impl WindowController {
         } else if ivars.terminal_visible.get() {
             self.close_terminal_panel(false);
         }
-        // 帯の「Page」を、切り替えたタブのものにする
         self.refresh_terminal_strip();
         if chat_open {
             self.open_chat(PanelChange::TabSwitch);
@@ -473,7 +444,6 @@ impl WindowController {
         }
     }
 
-    /// タブを閉じた。そのタブのシェルを終了してターミナルを捨てる
     pub(crate) fn discard_tab_terminal(&self, view: &terminal::TerminalView) {
         view.destroy_surface();
         view.removeFromSuperview();
@@ -483,7 +453,6 @@ impl WindowController {
         }
     }
 
-    /// ターミナルの開閉を反映する（`animate` ならアニメーションで。閉じたら枠を隠す）
     fn apply_terminal(&self, animate: bool) {
         if animate {
             self.animate_terminal();
@@ -497,11 +466,11 @@ impl WindowController {
         }
     }
 
-    /// ターミナルの開閉をアニメーションで反映する。閉じ終わったら枠を隠す（描画を止める）
+    /// Hides the panel after closing so it stops rendering.
     pub(crate) fn animate_terminal(&self) {
         let this = self.retain();
         let changes = RcBlock::new(move |context: NonNull<NSAnimationContext>| {
-            // SAFETY: AppKit がアニメーション中だけ有効なコンテキストを渡す。
+            // SAFETY: AppKit passes a context valid for the duration of the animation.
             let context = unsafe { context.as_ref() };
             context.setDuration(animation_duration(TERMINAL_ANIMATION_DURATION));
             context.setAllowsImplicitAnimation(true);
@@ -511,7 +480,6 @@ impl WindowController {
         let completion = RcBlock::new(move || {
             let app = &this;
             let ivars = app.ivars();
-            // 閉じている途中で開き直していなければ隠す
             if !ivars.terminal_visible.get()
                 && let Some(panel) = ivars.terminal_panel.get()
             {
@@ -521,8 +489,8 @@ impl WindowController {
         NSAnimationContext::runAnimationGroup_completionHandler(&changes, Some(&completion));
     }
 
-    /// 境界線のドラッグで高さを変える（`bottom_to_top` はウィンドウの下端から境界線までの高さ）。
-    /// 合わせた高さを返す（ウィンドウがなければ None）
+    /// Resizes from a divider drag (`bottom_to_top` is the distance from the window bottom to the
+    /// divider). Returns the applied height, or `None` without a window.
     pub(crate) fn resize_terminal(&self, bottom_to_top: f64) -> Option<f64> {
         let ivars = self.ivars();
         let window = ivars.window.get()?;
@@ -535,7 +503,6 @@ impl WindowController {
         Some(height)
     }
 
-    /// ドラッグし終えた。高さを合わせ、次に開くときのために保存する
     pub(crate) fn finish_terminal_resize(&self, bottom_to_top: f64) {
         if let Some(height) = self.resize_terminal(bottom_to_top) {
             NSUserDefaults::standardUserDefaults()
@@ -544,7 +511,6 @@ impl WindowController {
         }
     }
 
-    /// `view` のシェルが終了した（そのタブのターミナルを閉じる。次に開くと新しいシェルを起動する）
     pub(crate) fn terminal_closed(&self, view: &terminal::TerminalView) {
         if self.space_terminal_closed(view) {
             return;
@@ -569,11 +535,10 @@ impl WindowController {
         }
     }
 
-    /// サイドバーの幅・位置と文字の表示を、アニメーションで切り替える。
     pub(crate) fn animate_sidebar(&self) {
         let this = self.retain();
         let changes = RcBlock::new(move |context: NonNull<NSAnimationContext>| {
-            // SAFETY: AppKit がアニメーション中だけ有効なコンテキストを渡す。
+            // SAFETY: AppKit passes a context valid for the duration of the animation.
             let context = unsafe { context.as_ref() };
             context.setDuration(animation_duration(SIDEBAR_ANIMATION_DURATION));
             context.setAllowsImplicitAnimation(true);

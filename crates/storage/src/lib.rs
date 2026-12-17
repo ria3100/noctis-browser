@@ -2,10 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! 履歴・ブックマーク・設定の永続化。
+//! Persistence for history, bookmarks and settings.
 //!
-//! SQLite（rusqlite に同梱のもの）の 1 つのファイルに保存する。
-//! 保存しないプロファイル（一時プロファイル）ではメモリ上のデータベースを使う。
+//! Stored in a single SQLite file (bundled rusqlite); temporary profiles use an in-memory database.
 
 #![forbid(unsafe_code)]
 
@@ -16,7 +15,7 @@ pub mod import;
 pub use rusqlite::Error;
 use rusqlite::{Connection, OptionalExtension, params};
 
-/// スキーマの版（PRAGMA user_version）。変えたら `migrate` に移行を足す
+/// `PRAGMA user_version`. When bumping, add a migration to `migrate`.
 const SCHEMA_VERSION: i32 = 1;
 
 pub struct Storage {
@@ -27,7 +26,7 @@ pub struct Storage {
 pub struct HistoryEntry {
     pub url: String,
     pub title: String,
-    /// 最後に訪れた時刻（UNIX 時間の秒）
+    /// UNIX seconds.
     pub last_visit: i64,
     pub visit_count: i64,
 }
@@ -36,11 +35,11 @@ pub struct HistoryEntry {
 pub struct Bookmark {
     pub url: String,
     pub title: String,
-    /// 追加した時刻（UNIX 時間の秒）
+    /// UNIX seconds.
     pub created: i64,
 }
 
-/// アドレスバーの候補
+/// Address bar suggestion.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Suggestion {
     pub url: String,
@@ -49,7 +48,7 @@ pub struct Suggestion {
 }
 
 impl Storage {
-    /// `path` のデータベースを開く（なければ作る）。`None` ならメモリ上に作る
+    /// Opens or creates the database at `path`; `None` uses an in-memory database.
     pub fn open(path: Option<&Path>) -> Result<Self, Error> {
         let connection = match path {
             Some(path) => {
@@ -91,9 +90,6 @@ impl Storage {
         Ok(())
     }
 
-    // --- 履歴 ---
-
-    /// ページを訪れたことを記録する
     pub fn record_visit(&self, url: &str, title: &str, time: i64) -> Result<(), Error> {
         self.connection.execute(
             "INSERT INTO history (url, title, last_visit, visit_count) VALUES (?1, ?2, ?3, 1)
@@ -106,7 +102,7 @@ impl Storage {
         Ok(())
     }
 
-    /// 読み込み後に分かったタイトルを記録する（訪れた回数は増やさない）
+    /// Sets the title learned after loading without incrementing the visit count.
     pub fn update_title(&self, url: &str, title: &str) -> Result<(), Error> {
         if title.is_empty() {
             return Ok(());
@@ -122,7 +118,7 @@ impl Storage {
         Ok(())
     }
 
-    /// 新しい順の履歴。`query` が空でなければ URL かタイトルに含むものだけ
+    /// Newest first. A non-empty `query` filters by URL or title.
     pub fn history(&self, query: &str, limit: usize) -> Result<Vec<HistoryEntry>, Error> {
         let mut statement = self.connection.prepare(
             "SELECT url, title, last_visit, visit_count FROM history
@@ -149,7 +145,7 @@ impl Storage {
         Ok(())
     }
 
-    /// `since` 以降（UNIX 時間の秒）の履歴を消す。`None` ならすべて
+    /// Deletes history since `since` (UNIX seconds); `None` deletes all.
     pub fn clear_history(&self, since: Option<i64>) -> Result<(), Error> {
         self.connection.execute(
             "DELETE FROM history WHERE last_visit >= ?1",
@@ -158,9 +154,7 @@ impl Storage {
         Ok(())
     }
 
-    // --- ブックマーク ---
-
-    /// ブックマークに追加する（すでにあればタイトルを更新する）
+    /// Adds a bookmark, or updates its title if it exists.
     pub fn add_bookmark(&self, url: &str, title: &str, time: i64) -> Result<(), Error> {
         self.connection.execute(
             "INSERT INTO bookmarks (url, title, created) VALUES (?1, ?2, ?3)
@@ -170,8 +164,8 @@ impl Storage {
         Ok(())
     }
 
-    /// ほかのブラウザから取り込んだ履歴を足す（1 つのトランザクションで）。同じ URL があれば、
-    /// 新しいほうの訪れた時刻と、多いほうの回数にする（同じものを何度取り込んでも増えない）。足した件数を返す
+    /// Merges imported history in one transaction. For an existing URL, keeps the later visit time and
+    /// the larger count, so re-importing is idempotent. Returns the number of entries added.
     pub fn import_history(&self, entries: &[HistoryEntry]) -> Result<usize, Error> {
         let transaction = self.connection.unchecked_transaction()?;
         {
@@ -195,7 +189,7 @@ impl Storage {
         Ok(entries.len())
     }
 
-    /// ほかのブラウザから取り込んだブックマークを足す（既にある URL は変えない）。新しく足した件数を返す
+    /// Adds imported bookmarks, leaving existing URLs unchanged. Returns the number added.
     pub fn import_bookmarks(&self, bookmarks: &[Bookmark]) -> Result<usize, Error> {
         let transaction = self.connection.unchecked_transaction()?;
         let mut added = 0;
@@ -230,7 +224,7 @@ impl Storage {
             .is_some())
     }
 
-    /// 追加した順のブックマーク。`query` が空でなければ URL かタイトルに含むものだけ
+    /// In insertion order. A non-empty `query` filters by URL or title.
     pub fn bookmarks(&self, query: &str) -> Result<Vec<Bookmark>, Error> {
         let mut statement = self.connection.prepare(
             "SELECT url, title, created FROM bookmarks
@@ -247,10 +241,8 @@ impl Storage {
         rows.collect()
     }
 
-    // --- アドレスバーの候補 ---
-
-    /// 入力中の文字に合う候補。ブックマークを先に、履歴はよく・最近訪れたものを先に並べる。
-    /// 入力が URL の先頭（スキームと www. を除く）に一致するものを優先する
+    /// Bookmarks first, then history by frequency and recency; matches at the start of the URL
+    /// (ignoring scheme and `www.`) rank higher.
     pub fn suggestions(&self, query: &str, limit: usize) -> Result<Vec<Suggestion>, Error> {
         let query = query.trim();
         if query.is_empty() {
@@ -294,7 +286,7 @@ impl Storage {
     }
 }
 
-/// LIKE の特殊文字（% _ \）をエスケープする
+/// Escapes LIKE wildcards (`%`, `_`, `\`).
 fn escape_like(text: &str) -> String {
     let mut escaped = String::with_capacity(text.len());
     for c in text.chars() {
@@ -306,12 +298,11 @@ fn escape_like(text: &str) -> String {
     escaped
 }
 
-/// `text` を含むものに一致する LIKE のパターン
 fn like_pattern(text: &str) -> String {
     format!("%{}%", escape_like(text))
 }
 
-/// 件数の上限を SQLite の整数にする（収まらないほど大きければ上限なしと同じ）
+/// Converts to an SQLite integer; values too large mean no limit.
 fn sql_limit(limit: usize) -> i64 {
     i64::try_from(limit).unwrap_or(i64::MAX)
 }
@@ -363,7 +354,7 @@ mod tests {
         let history = s.history("", 10).unwrap();
         assert_eq!(history.len(), 2);
         assert_eq!(history[0].url, "https://example.com/");
-        // 空のタイトルでは上書きしない
+        // An empty title does not overwrite.
         assert_eq!(history[0].title, "Example");
         assert_eq!(history[0].visit_count, 2);
         assert_eq!(history[0].last_visit, 20);
@@ -438,7 +429,7 @@ mod tests {
             ]
         );
         assert_eq!(s.suggestions("  ", 10).unwrap(), [] as [Suggestion; 0]);
-        // ブックマークは履歴と重複しない
+        // Bookmarked URLs are not repeated from history.
         s.record_visit("https://doc.rust-lang.org/", "Rust docs", 4)
             .unwrap();
         assert_eq!(s.suggestions("doc.rust", 10).unwrap().len(), 1);

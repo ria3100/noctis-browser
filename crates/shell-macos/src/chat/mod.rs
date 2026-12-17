@@ -2,13 +2,13 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! ウィンドウの右側のカラムに出す、AI エージェントとのチャット。
+//! Chat with an AI agent in the column on the right of the window.
 //!
-//! - 上: セッションの選択（全スペースのセッションを、スペースごとに並べる）、新しいチャット、その他の操作
-//! - 中: 会話（ネットワークにつながない WKWebView。`chat.html`）
-//! - 下: 入力欄（Enter で送信、Shift+Enter で改行）と送信・停止のボタン
+//! - Top: session picker (sessions of all spaces, grouped by space), new chat, more actions.
+//! - Middle: the conversation in an offline WKWebView (`chat.html`).
+//! - Bottom: input field (Enter sends, Shift+Enter inserts a newline) and the send/stop button.
 //!
-//! セッションと履歴は `crate::agent` が持つ。ここはその変化（`agent::Update`）を受けて描くだけ。
+//! Sessions and history are owned by `crate::agent`; this module only renders its `agent::Update`s.
 
 use std::cell::{Cell, OnceCell, RefCell};
 
@@ -43,62 +43,57 @@ use crate::window::{
     ToolbarButton, WindowController, all_controllers, controller_for_view, toolbar_symbol,
 };
 
-/// カラムの背面のぼかしに重ねる、ウィンドウの背景色の濃さ（アクティブのとき）。
-/// 文字を読みやすくするためサイドバーより濃くし、非アクティブより少し濃くして透け具合を抑える
+/// Alpha of the window background tint over the column's backdrop while active; higher than the sidebar for legibility.
 const BACKDROP_ACTIVE_TINT_ALPHA: f64 = 0.85;
 
-/// 同じく、非アクティブのときの濃さ（透ける割合 25%）
+/// Same, while inactive (25% translucent).
 const BACKDROP_INACTIVE_TINT_ALPHA: f64 = 0.75;
 
-/// カラムの幅（既定・最小・最大）
+/// Column width (default, min, max), in points.
 pub(crate) const CHAT_DEFAULT_WIDTH: f64 = 360.0;
 pub(crate) const CHAT_MIN_WIDTH: f64 = 280.0;
 pub(crate) const CHAT_MAX_WIDTH: f64 = 640.0;
 
-/// カラムの幅（NSUserDefaults のキー）
+/// NSUserDefaults key for the column width.
 pub(crate) const DEFAULTS_CHAT_WIDTH: &str = "ChatWidth";
 
-/// 上のセッションの選択の行の高さ
+/// Height of the session picker row, in points.
 const HEADER_HEIGHT: f64 = 36.0;
 
-/// 入力欄の高さ
+/// Points.
 const INPUT_HEIGHT: f64 = 88.0;
 
-/// 入力欄の下の行（タブを添付するボタン、添付したタブ、送信ボタン）の高さ
+/// Height of the row below the input (attach button, attached tabs, send button), in points.
 const INPUT_BOTTOM_ROW_HEIGHT: f64 = 34.0;
 
-/// 添付したタブの題名の長さの上限（文字数）
+/// Maximum attached-tab title length, in characters.
 const CHIP_TITLE_MAX_CHARS: usize = 16;
 
-/// 「このページを要約」で送る発言
 pub(crate) const SUMMARIZE_PROMPT: &str = "このページを要約してください。";
 
-/// 端の余白
+/// Points.
 const PADDING: f64 = 8.0;
 
-/// 入力欄の外側の余白（左右と下。会話の左右の余白とそろえる）
+/// Outer margin of the input (sides and bottom), matching the conversation's side margin.
 const INPUT_MARGIN: f64 = 12.0;
 
-/// 入力欄の中の、文字の左右と上の余白
+/// Inset of the text inside the input (sides and top), in points.
 const INPUT_TEXT_INSET: f64 = 10.0;
 
-/// 入力欄の角の丸み
 const INPUT_CORNER_RADIUS: f64 = 12.0;
 
-/// 入力欄の背景と枠線の濃さ（文字色に対して）
+/// Input fill and border alpha, relative to the label color.
 const INPUT_FILL_ALPHA: f64 = 0.06;
 const INPUT_BORDER_ALPHA: f64 = 0.14;
 
-/// 送信ボタンのアイコンの大きさ（pt）
 const SEND_SYMBOL_POINT_SIZE: f64 = 22.0;
 
-/// メニューに出す題名の長さの上限（文字数）
+/// Maximum title length in menus, in characters.
 const TITLE_MAX_CHARS: usize = 40;
 
-/// 会話の表示
 const CHAT_HTML: &str = include_str!("chat.html");
 
-/// 新しいチャットのメニュー項目に持たせる値の区切り（エージェントとスペースの ID の間）
+/// Separates the agent and space id in a new-chat menu item's represented value.
 const NEW_CHAT_SEPARATOR: char = '\u{1f}';
 
 #[derive(Default)]
@@ -110,20 +105,18 @@ pub(crate) struct ChatPanelIvars {
     placeholder: OnceCell<Retained<NSTextField>>,
     send: OnceCell<Retained<NSButton>>,
     attach: OnceCell<Retained<ToolbarButton>>,
-    /// 添付したタブを並べる行
     chips: OnceCell<Retained<NSStackView>>,
-    /// 次の発言に添付するタブ（タブの値）
+    /// Tab keys to attach to the next message.
     attached: RefCell<Vec<u64>>,
-    /// 表示中のセッション
     session: Cell<Option<SessionId>>,
-    /// chat.html を読み込み終えたか（終わるまではスクリプトを呼べない）
+    /// Scripts cannot run until chat.html has loaded.
     loaded: Cell<bool>,
-    /// 比べるタブを選んでいる、よく使う依頼の番号と、表示中のタブ（タブの値）
+    /// Quick prompt index and active tab key while the user picks a tab to compare with.
     pending_compare: Cell<Option<(usize, u64)>>,
 }
 
 define_class!(
-    /// 1 つのウィンドウのチャットのカラム
+    /// Chat column of one window.
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "NoctisChatPanel"]
@@ -180,7 +173,7 @@ define_class!(
             }
         }
 
-        /// よく使う依頼の「もう 1 つのタブ」を選んだ
+        /// The user picked the other tab for a comparison quick prompt.
         #[unsafe(method(compareWithTab:))]
         fn compare_with_tab(&self, sender: Option<&NSMenuItem>) {
             let other = sender.and_then(|item| u64::try_from(item.tag()).ok());
@@ -189,7 +182,7 @@ define_class!(
             }
         }
 
-        /// 「…」の「この会話をレシピにする…」
+        /// "…" > save this conversation as a recipe.
         #[unsafe(method(saveAsRecipe:))]
         fn save_as_recipe(&self, _sender: Option<&AnyObject>) {
             if let (Some(session), Some(controller)) =
@@ -269,7 +262,7 @@ define_class!(
             }
         }
 
-        /// 「ブラウザの操作を Haiku に任せる」の切り替え
+        /// Toggles delegating browser operation to Haiku.
         #[unsafe(method(toggleDelegate:))]
         fn toggle_delegate(&self, _sender: Option<&AnyObject>) {
             if let Some(session) = self.ivars().session.get() {
@@ -317,7 +310,7 @@ define_class!(
     }
 
     unsafe impl NSTextViewDelegate for ChatPanel {
-        /// Enter で送信、Shift+Enter（または Option+Enter）で改行
+        /// Enter sends; Shift+Enter (or Option+Enter) inserts a newline.
         #[unsafe(method(textView:doCommandBySelector:))]
         fn text_view_do_command(&self, _text_view: &NSTextView, selector: Sel) -> bool {
             let newline = selector == sel!(insertNewline:);
@@ -333,7 +326,7 @@ define_class!(
     }
 
     unsafe impl WKNavigationDelegate for ChatPanel {
-        /// 会話の表示の中では移動させない。リンクはセッションのスペースの新しいタブで開く
+        /// Blocks navigation inside the conversation view; links open in a new tab in the session's space.
         #[unsafe(method(webView:decidePolicyForNavigationAction:decisionHandler:))]
         fn decide_policy(
             &self,
@@ -372,7 +365,6 @@ define_class!(
 );
 
 impl SessionId {
-    /// メニュー項目の tag に入れる値
     fn tag(self) -> isize {
         isize::try_from(self.raw()).unwrap_or(isize::MAX)
     }
@@ -386,11 +378,11 @@ impl SessionId {
 }
 
 impl ChatPanel {
-    /// カラムを作る（ビューは `view()`）。`initial` は最初に出す会話（表示中のタブの会話）
+    /// Builds the column (see `view()`). `initial` is the conversation to show first (the active tab's).
     pub(crate) fn new(mtm: MainThreadMarker, initial: Option<SessionId>) -> Retained<Self> {
         let this: Retained<Self> = {
             let this = Self::alloc(mtm).set_ivars(ChatPanelIvars::default());
-            // SAFETY: NSObject の init を呼ぶだけ
+            // SAFETY: Calls NSObject's `init`.
             unsafe { msg_send![super(this), init] }
         };
         this.build();
@@ -400,35 +392,34 @@ impl ChatPanel {
         this
     }
 
-    /// カラムのビュー
     pub(crate) fn view(&self) -> &NSVisualEffectView {
         self.ivars().root.get().expect("built in new")
     }
 
-    /// 入力欄（カラムを開いたときに入力の対象にする）
+    /// Focused when the column opens.
     pub(crate) fn input(&self) -> &NSTextView {
         self.ivars().input.get().expect("built in new")
     }
 
     #[expect(
         clippy::too_many_lines,
-        reason = "カラムの部品と制約を 1 か所で組み立てる"
+        reason = "builds the column's views and constraints in one place"
     )]
     fn build(&self) {
         let mtm = self.mtm();
         let root = ui::chrome_backdrop(mtm);
-        // ページと同じ角丸の板にする
+        // Rounded panel matching the page.
         ui::round_corners(&root, crate::window::PAGE_CORNER_RADIUS);
         root.setAutoresizingMask(NSAutoresizingMaskOptions::ViewHeightSizable);
         root.setClipsToBounds(true);
 
-        // 上: セッションの選択と、新しいチャット・その他の操作
+        // Top: session picker, new chat and more actions.
         let popup =
             NSPopUpButton::initWithFrame_pullsDown(NSPopUpButton::alloc(mtm), NSRect::ZERO, false);
         popup.setBordered(false);
         popup.setFont(Some(&NSFont::systemFontOfSize(NSFont::systemFontSize())));
         popup.setTranslatesAutoresizingMaskIntoConstraints(false);
-        // 題名が長いときは縮めて省略し、右のボタンに重ならないようにする
+        // Long titles shrink and truncate instead of overlapping the buttons on the right.
         popup.setContentCompressionResistancePriority_forOrientation(
             1.0,
             objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
@@ -439,7 +430,7 @@ impl ChatPanel {
         );
         popup.setAccessibilityLabel(Some(&NSString::from_str("エージェント")));
         root.addSubview(&popup);
-        // 右端のボタンは、ツールバーのボタンと同じ見た目（カーソルを乗せると背景が出る）
+        // Right-hand buttons look like toolbar buttons (background on hover).
         let new_chat = ToolbarButton::new(
             mtm,
             "noctis.chat.new",
@@ -461,21 +452,21 @@ impl ChatPanel {
         let top_line = separator(mtm);
         root.addSubview(&top_line);
 
-        // 中: 会話
+        // Middle: conversation.
         let web_view = make_chat_web_view(mtm);
-        // SAFETY: デリゲートは弱参照。ChatPanel はウィンドウが閉じるまで WindowController が持つ
+        // SAFETY: The delegate is weak; WindowController keeps the ChatPanel alive until the window closes.
         unsafe { web_view.setNavigationDelegate(Some(ProtocolObject::from_ref(self))) };
         web_view.setTranslatesAutoresizingMaskIntoConstraints(false);
         root.addSubview(&web_view);
 
-        // 下: 入力欄
+        // Bottom: input.
         let input_box = NSView::new(mtm);
         let input_fill = NSBox::new(mtm);
         input_fill.setBoxType(NSBoxType::Custom);
         input_fill.setTitlePosition(objc2_app_kit::NSTitlePosition::NoTitle);
         input_fill.setBorderWidth(1.0);
         input_fill.setCornerRadius(INPUT_CORNER_RADIUS);
-        // 文字色を薄くした色（外観の切り替えに AppKit が追従する）
+        // A faded label color; AppKit follows appearance changes.
         input_fill.setFillColor(&NSColor::labelColor().colorWithAlphaComponent(INPUT_FILL_ALPHA));
         input_fill
             .setBorderColor(&NSColor::labelColor().colorWithAlphaComponent(INPUT_BORDER_ALPHA));
@@ -495,10 +486,10 @@ impl ChatPanel {
         input.setDrawsBackground(false);
         input.setFont(Some(&NSFont::systemFontOfSize(NSFont::systemFontSize())));
         input.setTextContainerInset(NSSize::new(0.0, INPUT_TEXT_INSET - 2.0));
-        // Writing Tools は右クリックのメニューから使う（入力欄の外に浮かぶボタンは出さない）
+        // Writing Tools from the context menu only, without the floating button.
         input.setWritingToolsBehavior(objc2_app_kit::NSWritingToolsBehavior::Limited);
         input.setAccessibilityLabel(Some(&NSString::from_str("メッセージ")));
-        // デリゲートは弱参照。ChatPanel はウィンドウが閉じるまで WindowController が持つ
+        // The delegate is weak; WindowController keeps the ChatPanel alive until the window closes.
         input.setDelegate(Some(ProtocolObject::from_ref(self)));
         input_box.addSubview(&scroll);
         let placeholder =
@@ -516,7 +507,7 @@ impl ChatPanel {
         send.setImage(send_symbol("arrow.up.circle.fill", "送信").as_deref());
         send.setToolTip(Some(&NSString::from_str("送信（Enter）")));
         input_box.addSubview(&send);
-        // 左下: タブを添付するボタンと、添付したタブ
+        // Bottom left: attach button and attached tabs.
         let attach = ToolbarButton::new(
             mtm,
             "noctis.chat.attach",
@@ -530,7 +521,7 @@ impl ChatPanel {
         chips.setOrientation(objc2_app_kit::NSUserInterfaceLayoutOrientation::Horizontal);
         chips.setSpacing(4.0);
         chips.setTranslatesAutoresizingMaskIntoConstraints(false);
-        // 幅が足りなければ、後ろのタブを切って見せる
+        // When space runs out, clip the trailing tabs.
         chips.setClippingResistancePriority_forOrientation(
             250.0,
             objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
@@ -605,7 +596,7 @@ impl ChatPanel {
             scroll
                 .topAnchor()
                 .constraintEqualToAnchor_constant(&input_box.topAnchor(), 2.0),
-            // 文字の左端 = スクロールの左端 + 行の余白（lineFragmentPadding の 5pt）
+            // Text left edge = scroll view left edge + lineFragmentPadding (5 pt).
             scroll.leadingAnchor().constraintEqualToAnchor_constant(
                 &input_box.leadingAnchor(),
                 INPUT_TEXT_INSET - 5.0,
@@ -632,7 +623,7 @@ impl ChatPanel {
             chips
                 .trailingAnchor()
                 .constraintLessThanOrEqualToAnchor_constant(&send.leadingAnchor(), -6.0),
-            // ラベルは文字の左に 2pt の余白を持つので、その分だけ左に置く
+            // The label has a 2 pt inset before its text, so shift it left by that.
             placeholder
                 .leadingAnchor()
                 .constraintEqualToAnchor_constant(
@@ -661,7 +652,7 @@ impl ChatPanel {
         web_view.load_html(CHAT_HTML, None);
     }
 
-    /// 送信（返答中なら停止）
+    /// Sends, or stops while a reply is in progress.
     fn send_or_stop(&self) {
         let ivars = self.ivars();
         if let Some(session) = ivars.session.get()
@@ -684,7 +675,7 @@ impl ChatPanel {
             }
             return;
         }
-        // セッションがなければ、ウィンドウのスペースに Claude Code で作る
+        // Without a session, create a Claude Code session in the window's space.
         let session = if let Some(session) = ivars.session.get() {
             session
         } else {
@@ -711,7 +702,6 @@ impl ChatPanel {
         agent::send_prompt(session, &text, &tabs);
     }
 
-    /// セッションのエージェントの種類
     fn session_kind(session: SessionId) -> Option<AgentKind> {
         agent::sessions()
             .into_iter()
@@ -719,7 +709,7 @@ impl ChatPanel {
             .map(|s| s.kind)
     }
 
-    /// 添付の対象にするスペース（表示中のセッションのスペース。なければウィンドウのスペース）
+    /// Space for attachments: the shown session's space, else the window's.
     fn attach_space(&self) -> Option<String> {
         let session = self.ivars().session.get();
         session
@@ -728,7 +718,7 @@ impl ChatPanel {
             .or_else(|| self.window_space())
     }
 
-    /// タブを添付するメニュー（添付の対象のスペースのタブ。添付したものに印を付ける）
+    /// Tabs in the attachment space, with attached ones checked.
     fn attach_menu(&self) -> Retained<NSMenu> {
         let mtm = self.mtm();
         let menu = NSMenu::new(mtm);
@@ -766,7 +756,7 @@ impl ChatPanel {
         menu
     }
 
-    /// 添付したタブの行を作り直す（閉じたタブは外す）
+    /// Rebuilds the attached-tab row, dropping closed tabs.
     fn refresh_chips(&self) {
         let Some(chips) = self.ivars().chips.get() else {
             return;
@@ -809,15 +799,15 @@ impl ChatPanel {
         }
     }
 
-    /// タブについて AI に頼む（「このページを要約」「このページについて質問」）。
-    /// `prompt` があればすぐ送り、なければタブを添付して入力欄を入力の対象にする
+    /// Summarize-page and ask-about-page actions. Sends `prompt` immediately if given; otherwise attaches
+    /// the tab and focuses the input.
     pub(crate) fn ask_about_tab(&self, key: u64, space: &str, prompt: Option<&str>) {
         self.ask_with_tabs(&[key], space, prompt.unwrap_or_default(), prompt.is_some());
     }
 
-    /// タブ（`keys`）を添えて AI に頼む。表示中の会話（表示中のタブの会話）を使う（なければ Claude Code で作る）。
-    /// `send` ならすぐ送り（返答の途中なら入力欄に入れておく）、そうでなければ `text` を入力欄に入れ、
-    /// タブを添付して入力欄を入力の対象にする
+    /// Asks with tabs `keys` in the shown conversation (creating a Claude Code one if none). If `send`, sends
+    /// immediately (or leaves it in the input while replying); otherwise puts `text` in the input, attaches the
+    /// tabs and focuses the input.
     fn ask_with_tabs(&self, keys: &[u64], space: &str, text: &str, send: bool) {
         let sessions = agent::sessions();
         let usable = |id: SessionId| {
@@ -852,7 +842,7 @@ impl ChatPanel {
         }
     }
 
-    /// 会話の表示の中の、よく使う依頼のボタン（番号）か歯車（settings）を押した
+    /// A quick prompt button (index) or the gear (`settings`) was clicked in the conversation view.
     fn quick_prompt_link(&self, value: &str) {
         let Some(controller) = controller_for_view(self.view()) else {
             return;
@@ -878,7 +868,7 @@ impl ChatPanel {
                 let Some(active) = active else {
                     return;
                 };
-                // Split View ならその組のタブ、そうでなければ比べるタブを選んでもらう
+                // In Split View use the paired tab; otherwise let the user pick one to compare.
                 if let Some(partner) = controller.split_partner() {
                     vec![active.id.raw(), partner.raw()]
                 } else {
@@ -900,7 +890,6 @@ impl ChatPanel {
         self.send_quick_prompt(index, &keys);
     }
 
-    /// よく使う依頼を、`keys` のタブを添えて頼む
     fn send_quick_prompt(&self, index: usize, keys: &[u64]) {
         let Some(prompt) = crate::agent_prompts::prompts().get(index).cloned() else {
             return;
@@ -912,7 +901,7 @@ impl ChatPanel {
         self.ask_with_tabs(keys, &space, &prompt.text, send);
     }
 
-    /// よく使う依頼のスペース（表示中のタブのスペース。なければウィンドウのスペース）
+    /// Space for quick prompts: the active tab's space, else the window's.
     fn prompt_space(&self) -> Option<String> {
         controller_for_view(self.view())
             .and_then(|c| c.agent_tabs().into_iter().find(|t| t.active))
@@ -920,7 +909,7 @@ impl ChatPanel {
             .or_else(|| self.window_space())
     }
 
-    /// 比べるタブを選ぶメニューを、カーソルの位置に出す（表示中のタブのスペースの、ほかのタブ）
+    /// Shows a menu of other tabs in the active tab's space at the cursor.
     fn choose_compare_tab(&self, index: usize, active: u64) {
         let mtm = self.mtm();
         let space = self.prompt_space();
@@ -958,12 +947,11 @@ impl ChatPanel {
         menu.popUpMenuPositioningItem_atLocation_inView(None, NSEvent::mouseLocation(), None);
     }
 
-    /// 表示中の会話
     pub(crate) fn session(&self) -> Option<SessionId> {
         self.ivars().session.get()
     }
 
-    /// よく使う依頼を変えた。会話が空なら、ボタンを描き直す
+    /// Redraws the quick prompt buttons if the conversation is empty.
     pub(crate) fn refresh_prompts(&self) {
         self.render();
     }
@@ -977,27 +965,26 @@ impl ChatPanel {
         }
     }
 
-    /// セッションを切り替え（添付したタブは外す）、表示中のタブの会話として覚えさせる
+    /// Switches sessions (clearing attachments) and records it as the active tab's conversation.
     fn show_session(&self, session: Option<SessionId>) {
         self.display_session(session);
         self.notify_tab_session();
     }
 
-    /// タブを切り替えた。そのタブの会話を出す（同じなら何もしない）
+    /// Shows the conversation of the newly selected tab; no-op if unchanged.
     pub(crate) fn show_tab_session(&self, session: Option<SessionId>) {
         if self.ivars().session.get() != session {
             self.display_session(session);
         }
     }
 
-    /// 表示中の会話を、ウィンドウの表示中のタブの会話として覚えさせる
     fn notify_tab_session(&self) {
         if let Some(controller) = controller_for_view(self.view()) {
             controller.set_tab_chat_session(self.ivars().session.get());
         }
     }
 
-    /// セッションを切り替える（添付したタブは外す）
+    /// Switches sessions and clears attachments.
     fn display_session(&self, session: Option<SessionId>) {
         self.ivars().session.set(session);
         self.ivars().attached.borrow_mut().clear();
@@ -1007,12 +994,11 @@ impl ChatPanel {
         self.refresh_input_state();
     }
 
-    /// ウィンドウで表示中のスペース（プライベートウィンドウでは None）
+    /// `None` in private windows.
     fn window_space(&self) -> Option<String> {
         controller_for_view(self.view())?.current_space()
     }
 
-    /// agent の変化を反映する
     pub(crate) fn handle(&self, update: Update) {
         let current = self.ivars().session.get();
         match update {
@@ -1026,7 +1012,7 @@ impl ChatPanel {
             Update::Reset(session) if Some(session) == current => self.render(),
             Update::State(session) if Some(session) == current => self.refresh_input_state(),
             Update::List => {
-                // 表示中のセッションが消えていたら、何も選んでいない状態にする
+                // Clear the selection if the shown session was deleted.
                 if let Some(session) = current
                     && !agent::sessions().iter().any(|s| s.id == session)
                 {
@@ -1040,7 +1026,6 @@ impl ChatPanel {
         }
     }
 
-    /// セッションの選択を作り直す
     fn refresh_sessions(&self) {
         let Some(popup) = self.ivars().popup.get() else {
             return;
@@ -1085,13 +1070,13 @@ impl ChatPanel {
         popup.selectItemWithTag(tag);
     }
 
-    /// 新しいチャットのメニュー（スペースごとに、エージェントを選ぶ）
+    /// Per space, choose an agent.
     fn new_chat_menu(&self) -> Retained<NSMenu> {
         let mtm = self.mtm();
         let menu = NSMenu::new(mtm);
         let current = self.window_space();
         let mut spaces = crate::space::all();
-        // ウィンドウで表示中のスペースを先頭に
+        // The window's current space first.
         spaces.sort_by_key(|w| Some(&w.id) != current.as_ref());
         for space in spaces {
             menu.addItem(&NSMenuItem::sectionHeaderWithTitle(
@@ -1114,7 +1099,6 @@ impl ChatPanel {
         menu
     }
 
-    /// その他の操作のメニュー
     fn more_menu(&self) -> Retained<NSMenu> {
         let mtm = self.mtm();
         let menu = NSMenu::new(mtm);
@@ -1199,7 +1183,7 @@ impl ChatPanel {
         menu
     }
 
-    /// モデルや思考の深さの選択肢のメニュー（先頭は「既定」。選んでいるものに印を付ける）
+    /// Model or effort choices; the first is the default and the current one is checked.
     fn choice_menu(
         &self,
         choices: &[Choice],
@@ -1224,7 +1208,7 @@ impl ChatPanel {
         menu
     }
 
-    /// 確認のカードで答えた（`answer` は「確認の ID:allow」か「確認の ID:deny」）
+    /// `answer` is "<approval id>:allow" or "<approval id>:deny".
     fn answer_approval(&self, answer: &str) {
         if let Some(session) = self.ivars().session.get()
             && let Some((approval, choice)) = answer.rsplit_once(':')
@@ -1233,12 +1217,11 @@ impl ChatPanel {
         }
     }
 
-    /// 会話をすべて描き直す
     fn render(&self) {
         let session = self.ivars().session.get();
         let items = session.map_or(Value::Array(Vec::new()), agent::transcript_json);
         let placeholder = Self::placeholder_text(session);
-        // よく使う依頼のボタン（外部のエージェントとプライベートウィンドウでは出さない）
+        // Quick prompt buttons are hidden for external agents and private windows.
         let external = session.and_then(Self::session_kind) == Some(AgentKind::External);
         let private = controller_for_view(self.view()).is_none_or(|c| c.is_private());
         let prompts = if external || private {
@@ -1259,7 +1242,7 @@ impl ChatPanel {
         self.run_script(&format!("noctis.setBusy({busy})"));
     }
 
-    /// 会話が空のときの案内
+    /// Guidance shown while the conversation is empty.
     fn placeholder_text(session: Option<SessionId>) -> String {
         let summary = session.and_then(|id| agent::sessions().into_iter().find(|s| s.id == id));
         match summary {
@@ -1286,11 +1269,11 @@ impl ChatPanel {
         }
     }
 
-    /// 入力欄の案内と、送信・停止のボタンを今の状態に合わせる
+    /// Syncs the input placeholder and the send/stop button with the current state.
     fn refresh_input_state(&self) {
         let ivars = self.ivars();
         let busy = ivars.session.get().is_some_and(agent::is_busy);
-        // 外部のエージェントのチャットには送れない（指示は外部のエージェントの側でする）
+        // External agents' chats are read-only; they are driven from the agent's side.
         let external =
             ivars.session.get().and_then(Self::session_kind) == Some(AgentKind::External);
         self.input().setEditable(!external);
@@ -1333,7 +1316,7 @@ impl ChatPanel {
     fn run_script(&self, script: &str) {
         let ivars = self.ivars();
         if !ivars.loaded.get() {
-            // 読み込み終えたら render で描く
+            // render draws everything once loading finishes.
             return;
         }
         if let Some(web_view) = ivars.web_view.get() {
@@ -1341,7 +1324,6 @@ impl ChatPanel {
         }
     }
 
-    /// 会話の中のリンクを、セッションのスペースの新しいタブで開く
     fn open_link(&self, url: &str) {
         let Ok(url) = url::Url::parse(url) else {
             return;
@@ -1362,7 +1344,7 @@ impl ChatPanel {
     }
 }
 
-/// 題名（長ければ切る。まだなければ「新しいチャット」）
+/// Truncates long titles; empty becomes the new-chat placeholder title.
 fn session_title(title: &str) -> String {
     let title = title.lines().next().unwrap_or_default().trim();
     if title.is_empty() {
@@ -1371,7 +1353,7 @@ fn session_title(title: &str) -> String {
     truncate(title, TITLE_MAX_CHARS)
 }
 
-/// `max` 文字より長ければ切って「…」を付ける
+/// Truncates to `max` characters with "…".
 fn truncate(text: &str, max: usize) -> String {
     let mut chars = text.trim().chars();
     let short: String = chars.by_ref().take(max).collect();
@@ -1382,16 +1364,14 @@ fn truncate(text: &str, max: usize) -> String {
     }
 }
 
-/// 文字をクリップボードに入れる
 fn copy_to_pasteboard(text: &str) {
     let pasteboard = objc2_app_kit::NSPasteboard::generalPasteboard();
     pasteboard.clearContents();
-    // SAFETY: AppKit が定義する変更されない定数を読むだけ
+    // SAFETY: Reads an immutable AppKit-defined constant.
     let kind = unsafe { objc2_app_kit::NSPasteboardTypeString };
     pasteboard.setString_forType(&NSString::from_str(text), kind);
 }
 
-/// 区切り線
 fn separator(mtm: MainThreadMarker) -> Retained<NSBox> {
     let line = NSBox::new(mtm);
     line.setBoxType(NSBoxType::Separator);
@@ -1399,7 +1379,6 @@ fn separator(mtm: MainThreadMarker) -> Retained<NSBox> {
     line
 }
 
-/// ボタンの下にメニューを出す
 fn pop_up_below(menu: &NSMenu, button: &NSButton) {
     let bounds = button.bounds();
     menu.popUpMenuPositioningItem_atLocation_inView(
@@ -1409,26 +1388,26 @@ fn pop_up_below(menu: &NSMenu, button: &NSButton) {
     );
 }
 
-/// 会話の表示に使う Web ビュー（保存しないデータストア。背景は透かす）
+/// Conversation web view with a non-persistent data store and a transparent background.
 fn make_chat_web_view(mtm: MainThreadMarker) -> Retained<WKWebView> {
-    // SAFETY: 設定のオブジェクトを作り、保存しないデータストアを入れるだけ
+    // SAFETY: Creates a configuration and sets a non-persistent data store.
     let configuration = unsafe {
         let configuration = WKWebViewConfiguration::new(mtm);
         configuration.setWebsiteDataStore(&WKWebsiteDataStore::nonPersistentDataStore(mtm));
         configuration
     };
-    // SAFETY: WKWebView の指定イニシャライザを呼ぶだけ
+    // SAFETY: Calls WKWebView's designated initializer.
     let web_view = unsafe {
         WKWebView::initWithFrame_configuration(WKWebView::alloc(mtm), NSRect::ZERO, &configuration)
     };
-    // SAFETY: WKWebView が受け付ける drawsBackground に NSNumber の false を入れるだけ（背景を透かす）
+    // SAFETY: Sets the drawsBackground key, which WKWebView accepts, to an NSNumber false.
     unsafe {
         let _: () = msg_send![&web_view, setValue: &*NSNumber::new_bool(false), forKey: &*NSString::from_str("drawsBackground")];
     }
     web_view
 }
 
-/// メニュー項目に入れた選択肢の ID（空なら「既定」で None）
+/// Choice id stored in the menu item; empty means the default (`None`).
 fn represented_choice(sender: Option<&NSMenuItem>) -> Option<String> {
     sender
         .and_then(NSMenuItem::representedObject)
@@ -1437,7 +1416,7 @@ fn represented_choice(sender: Option<&NSMenuItem>) -> Option<String> {
         .filter(|id| !id.is_empty())
 }
 
-/// セッションの選択に出す、エージェントの名前（モデルを選んでいれば「Claude Code · Haiku」）
+/// Agent name in the session picker, with the model if chosen (e.g. "Claude Code · Haiku").
 fn agent_subtitle(session: SessionId, kind: AgentKind) -> String {
     let model = agent::model_settings(session).model;
     match model.and_then(|id| kind.models().iter().find(|c| c.id == id)) {
@@ -1446,15 +1425,15 @@ fn agent_subtitle(session: SessionId, kind: AgentKind) -> String {
     }
 }
 
-/// 確認のカードの答えを返すリンクの頭
+/// Link prefix for approval card answers.
 const APPROVAL_SCHEME: &str = "noctis-approval:";
 
-/// 会話の表示の中の、よく使う依頼のボタンの URL の頭（後ろは依頼の番号か settings）
+/// URL prefix for quick prompt buttons; followed by the index or `settings`.
 const PROMPT_SCHEME: &str = "noctis-prompt:";
 
-/// 確認を待っているセッションを見せる。どこかのウィンドウで表示中なら何もしない。
-/// その会話を持つタブがあれば、そのタブに切り替えてチャットを開く。なければセッションのスペースを
-/// 表示中のウィンドウ（なければ手前の通常のウィンドウ）でチャットを開く（表示中のタブの会話になる）
+/// Brings a session awaiting approval into view. No-op if any window shows it. Otherwise switches to
+/// the tab owning the conversation, or opens the chat in a window showing the session's space (else the
+/// frontmost normal window), where it becomes the active tab's conversation.
 pub(crate) fn reveal(session: SessionId) {
     let controllers = all_controllers();
     let shown = controllers.iter().any(|c| {
@@ -1495,14 +1474,14 @@ pub(crate) fn reveal(session: SessionId) {
     }
 }
 
-/// agent の変化を、すべてのウィンドウのチャットに届ける（起動したときに一度だけ呼ぶ）
+/// Forwards agent updates to every window's chat. Call once at launch.
 pub(crate) fn install() {
     agent::set_observer(|update| {
         for controller in all_controllers() {
             if let Some(panel) = controller.chat_panel() {
                 panel.handle(update);
             }
-            // 返答しているかが変わったら、その会話のタブの黄色い丸を出し入れする
+            // Toggle the yellow dot on the conversation's tab when its replying state changes.
             if matches!(update, Update::State(_)) {
                 controller.refresh_busy_dots();
             }
@@ -1511,7 +1490,7 @@ pub(crate) fn install() {
 }
 
 impl ChatPanel {
-    /// ウィンドウがアクティブかどうかに合わせて、背面に重ねる色の濃さを変える（非アクティブのときも透かす）
+    /// Adjusts the backdrop tint to the window's active state; stays translucent while inactive.
     pub(crate) fn set_active(&self, active: bool) {
         ui::set_translucent_backdrop_active(
             self.view(),
@@ -1523,17 +1502,17 @@ impl ChatPanel {
 }
 
 impl WindowController {
-    /// このウィンドウのチャット（まだ開いたことがなければ None）
+    /// `None` until the chat has been opened in this window.
     pub(crate) fn chat_panel(&self) -> Option<Retained<ChatPanel>> {
         self.chat_panel_cell().get().cloned()
     }
 }
 
-/// 送信・停止のボタンの画像（少し大きくする）
+/// Slightly enlarged send/stop button image.
 fn send_symbol(name: &str, description: &str) -> Option<Retained<NSImage>> {
     let configuration = NSImageSymbolConfiguration::configurationWithPointSize_weight(
         SEND_SYMBOL_POINT_SIZE,
-        // SAFETY: AppKit が定義する変更されない定数を読むだけ
+        // SAFETY: Reads an immutable AppKit-defined constant.
         unsafe { objc2_app_kit::NSFontWeightRegular },
     );
     ui::symbol_image(name, description)?.imageWithSymbolConfiguration(&configuration)

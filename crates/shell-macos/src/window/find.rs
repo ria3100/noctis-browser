@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! ページ内検索。
+//! Find in page.
 
 use crate::cocoa::WebViewExt;
 use std::ptr::NonNull;
@@ -17,17 +17,16 @@ use objc2_web_kit::{WKFindConfiguration, WKFindResult};
 use crate::find_bar;
 use crate::window::WindowController;
 
-/// 検索の始め方
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FindMode {
-    /// 今の一致の次（前）を探す
+    /// Find the next (or previous) match after the current one.
     Next,
-    /// 検索する文字が変わった。ページの先頭から探し、一致の数を数え直す
+    /// The query changed: search from the top of the page and recount matches.
     NewQuery,
 }
 
 impl WindowController {
-    /// 表示中のタブで、検索バーの文字の `direction` 側の一致を選ぶ
+    /// Selects the match in `direction` for the find bar's query in the active tab.
     pub(crate) fn find(&self, direction: Direction, mode: FindMode) {
         let ivars = self.ivars();
         let (Some(find_bar), Some(web_view)) = (ivars.find_bar.get(), self.active_web_view())
@@ -44,8 +43,8 @@ impl WindowController {
             find_bar.count.setStringValue(&NSString::from_str(""));
             return;
         }
-        // 文字を打つたびに検索が走り、終わる順序も決まっていない。古い文字の検索が後から
-        // 選択を動かすと、表示する番号と選ばれている一致がずれるので、文字が変わったら古い検索の続きは捨てる
+        // Searches run on every keystroke and finish in any order; drop stale ones so a late result
+        // cannot move the selection out of sync with the displayed index.
         if mode == FindMode::NewQuery {
             ivars.find_generation.set(ivars.find_generation.get() + 1);
         }
@@ -59,9 +58,9 @@ impl WindowController {
             let Some(web_view) = app.active_web_view() else {
                 return;
             };
-            // SAFETY: メインスレッドで新しい設定を作るだけ
+            // SAFETY: Creates a new configuration on the main thread.
             let configuration = unsafe { WKFindConfiguration::new(app.mtm()) };
-            // SAFETY: 作ったばかりの、ほかから参照されていない設定を変えるだけ
+            // SAFETY: The configuration was just created and is not shared.
             unsafe {
                 configuration.setBackwards(direction == Direction::Backward);
                 configuration.setWraps(true);
@@ -69,7 +68,7 @@ impl WindowController {
             }
             let app_for_done = app.clone();
             let done = RcBlock::new(move |result: NonNull<WKFindResult>| {
-                // SAFETY: WebKit がメインスレッドで有効な結果を渡す。
+                // SAFETY: WebKit passes a valid result on the main thread.
                 let found = unsafe { result.as_ref().matchFound() };
                 if app_for_done.is_current_find(generation) {
                     app_for_done.after_find(found, direction, mode);
@@ -80,7 +79,7 @@ impl WindowController {
                 .find_bar
                 .get()
                 .map_or_default(|f| f.field.stringValue());
-            // SAFETY: メインスレッドで呼ぶ。完了ハンドラは WebKit がメインスレッドで、有効な WKFindResult を渡して呼ぶ
+            // SAFETY: Called on the main thread; WebKit calls the handler on the main thread with a valid WKFindResult.
             unsafe {
                 web_view.findString_withConfiguration_completionHandler(
                     &query,
@@ -90,14 +89,13 @@ impl WindowController {
             };
         });
         if mode == FindMode::NewQuery {
-            // 選択を外してから探すと、ページの先頭から（1 件目から）見つかる
+            // With no selection, the search starts from the top of the page.
             web_view.evaluate_script("window.getSelection().removeAllRanges()", Some(&search));
         } else {
             search.call((std::ptr::null_mut(), std::ptr::null_mut()));
         }
     }
 
-    /// `generation` の検索が、今の文字の検索か
     fn is_current_find(&self, generation: u64) -> bool {
         self.ivars().find_generation.get() == generation
     }
@@ -127,13 +125,13 @@ impl WindowController {
                 if !this.is_current_find(generation) {
                     return;
                 }
-                // SAFETY: WebKit がメインスレッドで、数値（または nil）を渡して呼ぶ。
+                // SAFETY: WebKit calls this on the main thread with an NSNumber or nil.
                 let count = unsafe { result.as_ref() }
                     .and_then(|r| r.downcast_ref::<NSNumber>())
                     .map_or(0, |n| usize::try_from(n.integerValue()).unwrap_or(0));
                 {
                     let app = &this;
-                    // 数え方の違い（非表示の文字など）で 0 になっても、見つかった 1 件は数える
+                    // The script may count 0 (e.g. hidden text), but WebKit did find one.
                     app.ivars().find_count.set(count.max(1));
                     app.refresh_find_count();
                 }
@@ -157,7 +155,7 @@ impl WindowController {
         }
     }
 
-    /// 検索バーを閉じる（入力中ならページに戻る）
+    /// Closes the find bar, returning focus to the page.
     pub(crate) fn close_find_bar(&self) {
         let ivars = self.ivars();
         let Some(find_bar) = ivars.find_bar.get() else {

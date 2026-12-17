@@ -2,16 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! AI エージェント統合（Agent Integration Layer）のうち、AppKit に頼らない部分。
+//! The AppKit-independent part of the AI agent integration.
 //!
-//! - `adapter`: エージェント（Claude Code・agy）ごとの違いを吸収するアダプタ
-//! - `mcp`: エージェントから届く MCP（JSON-RPC）の解釈と、返答の組み立て
-//! - `tools`: エージェントに渡すツールの定義と、確認が要るかどうかの分類
-//! - `transcript`: チャットの履歴（画面に出し、保存するもの）
-//! - `scope`: セッションのスペースの判定と、タブの識別子の対応表
-//!
-//! 1 つのセッションは 1 つのスペースに固定する。スペースを跨ぐ操作は
-//! [`scope::SessionScope`] がすべて拒否する。
+//! A session is pinned to one space; [`scope::SessionScope`] rejects any
+//! cross-space operation.
 
 pub mod adapter;
 pub mod mcp;

@@ -2,11 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! 選んだ文字のそばに出す AI の解説。
+//! Inline AI explanation of the selected text, shown in a popover below the selection.
 //!
-//! 選んだ部分のすぐ下にポップオーバーを出し、端末の中の言語モデル（Apple Intelligence）で短く解説する。
-//! 文章は外へ送らない。続けて聞きたいときは「チャットで続ける」で右のチャットに渡す。
-//! Apple Intelligence を使えない Mac では、理由を出してチャットで解説する道を示す。
+//! Uses the on-device model (Apple Intelligence), so text never leaves the Mac. The continue-in-chat button
+//! hands the selection to the chat; on Macs without Apple Intelligence it shows why and offers the chat instead.
 
 use std::cell::Cell;
 
@@ -25,19 +24,19 @@ use super::WindowController;
 use crate::assistant;
 use crate::cocoa::{WebViewExt, button};
 
-/// ポップオーバーの中身の幅と余白
+/// Popover content width and padding, in points.
 const POPOVER_WIDTH: f64 = 360.0;
 const POPOVER_PADDING: f64 = 14.0;
 
-/// 解説を頼むときに送る文字数の上限
+/// Maximum characters of selection sent to the model.
 const MAX_CHARS: usize = 2000;
 
-/// 言語モデルへの役割の指示
+/// System instructions for the model.
 const INSTRUCTIONS: &str = "あなたは Web ページを読む人を助けるアシスタントです。\
 利用者がページの中で選んだ文章を、日本語で短く（3〜5 文）わかりやすく解説してください。\
 専門用語があれば意味を添えてください。前置きや見出しは付けず、Markdown の記号（** や # など）を使わない普通の文章で答えてください。";
 
-/// 選んだ文章と、その位置（ページの表示領域の座標、CSS のピクセル）を返すスクリプト
+/// Returns the selected text and its rect in viewport CSS pixels.
 const SELECTION_SCRIPT: &str = r"(() => {
   const s = window.getSelection();
   if (!s || s.isCollapsed || s.rangeCount === 0) return null;
@@ -45,14 +44,12 @@ const SELECTION_SCRIPT: &str = r"(() => {
   return JSON.stringify({ text: String(s), x: r.left, y: r.top, w: r.width, h: r.height });
 })()";
 
-/// 選んだ部分
 struct Selection {
     text: String,
     rect: NSRect,
 }
 
 impl WindowController {
-    /// 右クリックの「選択した部分をその場で解説」
     pub(crate) fn explain_selection_inline(&self) {
         let Some(web_view) = self.active_web_view() else {
             return;
@@ -61,7 +58,7 @@ impl WindowController {
         let view = web_view.clone();
         let completion = RcBlock::new(move |result: *mut AnyObject, _error: *mut NSError| {
             let Some(this) = this.take() else { return };
-            // SAFETY: WebKit がメインスレッドで、結果（または nil）を渡して呼ぶ
+            // SAFETY: WebKit calls this on the main thread with the result or nil.
             let json = unsafe { result.as_ref() }
                 .and_then(|r| r.downcast_ref::<NSString>().map(ToString::to_string));
             if let Some(selection) = json.and_then(|json| parse_selection(&json, &view)) {
@@ -85,7 +82,7 @@ impl WindowController {
         let spinner = NSProgressIndicator::new(mtm);
         spinner.setStyle(NSProgressIndicatorStyle::Spinning);
         spinner.setControlSize(objc2_app_kit::NSControlSize::Small);
-        // SAFETY: 引数なしでアニメーションを始めるだけ
+        // SAFETY: Starts the animation; takes no arguments.
         unsafe { spinner.startAnimation(None) };
         let chat = button(
             mtm,
@@ -110,7 +107,7 @@ impl WindowController {
             .constraintEqualToConstant(POPOVER_WIDTH)
             .setActive(true);
 
-        // ページの色に左右されず読めるよう、ポップオーバーの素材の背景を敷く
+        // Popover material background keeps the text readable regardless of page colors.
         let background = NSVisualEffectView::new(mtm);
         background.setMaterial(NSVisualEffectMaterial::Popover);
         background.setState(NSVisualEffectState::Active);
@@ -137,7 +134,7 @@ impl WindowController {
         let popover = NSPopover::new(mtm);
         popover.setBehavior(NSPopoverBehavior::Transient);
         popover.setContentViewController(Some(&controller));
-        // 選んだ部分の下に出す（下は、上下を反転したビューでは MaxY、反転していなければ MinY）
+        // Below the selection: MaxY in a flipped view, MinY otherwise.
         let below = if web_view.isFlipped() {
             NSRectEdge::MaxY
         } else {
@@ -160,7 +157,7 @@ impl WindowController {
         let title = web_view.page_title().map_or_default(|t| t.to_string());
         let prompt = format!("ページの題名: {title}\n\n選んだ部分:\n{quoted}");
         assistant::respond(INSTRUCTIONS, &prompt, move |result| {
-            // SAFETY: 引数なしでアニメーションを止めるだけ
+            // SAFETY: Stops the animation; takes no arguments.
             unsafe { spinner.stopAnimation(None) };
             spinner.setHidden(true);
             let text = match result {
@@ -168,17 +165,16 @@ impl WindowController {
                 Err(message) => format!("解説できませんでした。{message}"),
             };
             label.setStringValue(&NSString::from_str(&text));
-            // 中身の高さが変わったので、ポップオーバーの大きさを合わせ直す
             popover.setContentSize(background.fittingSize());
         });
     }
 
-    /// 「チャットで続ける」: 選んだ部分をチャットに渡して、説明を頼む
+    /// Hands the selection to the chat and asks for an explanation.
     pub(crate) fn continue_inline_explanation(&self) {
         let Some((popover, text)) = self.ivars().inline_explanation.take() else {
             return;
         };
-        // SAFETY: 引数なしでポップオーバーを閉じるだけ
+        // SAFETY: Closes the popover; takes no arguments.
         unsafe { popover.performClose(None) };
         let quoted = text
             .lines()
@@ -191,13 +187,12 @@ impl WindowController {
     }
 }
 
-/// 答えから Markdown の強調と見出しの記号を取り除き、箇条書きを「・」にする（指示しても付けることがある）
+/// Strips Markdown emphasis and heading marks and turns bullets into "・"; the model adds them despite instructions.
 fn plain_text(text: &str) -> String {
     text.replace("**", "")
         .lines()
         .map(|line| {
             let line = line.trim_start_matches('#').trim_start();
-            // 箇条書きの記号は「・」にする
             match line.strip_prefix("* ").or_else(|| line.strip_prefix("- ")) {
                 Some(rest) => format!("・{}", rest.trim_start()),
                 None => line.to_owned(),
@@ -209,7 +204,6 @@ fn plain_text(text: &str) -> String {
         .to_owned()
 }
 
-/// スクリプトの結果から、選んだ文章と Web ビューの中の位置を読む
 fn parse_selection(json: &str, web_view: &WKWebView) -> Option<Selection> {
     let value: serde_json::Value = serde_json::from_str(json).ok()?;
     let text = value.get("text")?.as_str()?.trim().to_owned();
@@ -222,8 +216,8 @@ fn parse_selection(json: &str, web_view: &WKWebView) -> Option<Selection> {
             .and_then(serde_json::Value::as_f64)
             .unwrap_or(0.0)
     };
-    // CSS のピクセルを、ページの拡大率（ページのズームと拡大鏡）でビューの座標にする
-    // SAFETY: 引数のない getter
+    // Convert CSS pixels to view points using page zoom and magnification.
+    // SAFETY: Argument-less getter.
     let scale = web_view.page_zoom() * unsafe { web_view.magnification() };
     let (x, y, w, h) = (
         number("x") * scale,
@@ -237,7 +231,7 @@ fn parse_selection(json: &str, web_view: &WKWebView) -> Option<Selection> {
     } else {
         bounds.size.height - y - h
     };
-    // 画面の外（スクロールで見えない位置）なら、Web ビューの中に収める
+    // Clamp into the web view when the selection is scrolled out of view.
     let rect = NSRect::new(
         NSPoint::new(
             x.clamp(0.0, bounds.size.width),

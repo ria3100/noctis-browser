@@ -2,28 +2,28 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! `noctis-agent`: エージェント（Claude Code・agy）が MCP のサーバーとして起動する小さな中継。
+//! `noctis-agent`: a small relay that agents (Claude Code, agy) launch as an MCP server.
 //!
-//! 標準入出力と noctis のソケットを 1 行ずつつなぐだけで、MCP の中身は解釈しない。
-//! 最初の 1 行でセッションのトークンを送り、noctis はそのトークンからセッションとスペースを決める。
-//! どのスペースを触るかを、エージェントやこのプログラムが選ぶことはできない。
+//! It pipes stdin/stdout to the noctis socket line by line without interpreting MCP.
+//! The first line carries the session token; noctis derives the session and space from it,
+//! so neither the agent nor this program can choose which space it touches.
 //!
-//! 環境変数:
-//! - `NOCTIS_AGENT_TOKEN`: セッションのトークン。省くと（noctis の外のエージェントの設定に登録したとき）、
-//!   トークンの代わりに `noctis-agent-client` を送る。noctis はこのプログラムを起動したプログラムを調べ、
-//!   初めてなら利用者に承認とスペースを尋ねる
-//! - `NOCTIS_AGENT_SOCKET`: noctis のソケットのパス。省くと、
-//!   `~/Library/Application Support/noctis/agent/` のソケットから、受け付けるものを探す
+//! Environment variables:
+//! - `NOCTIS_AGENT_TOKEN`: session token. If unset (registered in an external agent's config),
+//!   sends `noctis-agent-client` instead; noctis inspects the parent process and asks the user
+//!   for approval and a space the first time.
+//! - `NOCTIS_AGENT_SOCKET`: socket path. If unset, tries sockets in
+//!   `~/Library/Application Support/noctis/agent/`.
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-/// noctis がトークンを受け付けたときに最初に返す行
+/// First line noctis sends back when it accepts the token.
 const ACCEPTED: &str = "noctis-agent-accepted";
 
-/// トークンを持たないとき（noctis の外のエージェントの設定から起動したとき）に送る最初の行
+/// First line sent when there is no token (launched from an external agent's config).
 const CLIENT_HELLO: &str = "noctis-agent-client";
 
 fn main() -> ExitCode {
@@ -43,7 +43,7 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     };
 
-    // noctis → 標準出力（noctis が切ったら終わる）
+    // noctis -> stdout; exits when noctis disconnects.
     let upstream = std::thread::spawn(move || {
         let mut stdout = std::io::stdout().lock();
         for line in reader.lines() {
@@ -58,7 +58,7 @@ fn main() -> ExitCode {
         std::process::exit(0);
     });
 
-    // 標準入力 → noctis（エージェントが閉じたら終わる）
+    // stdin -> noctis; ends when the agent closes stdin.
     for line in std::io::stdin().lock().lines() {
         let Ok(line) = line else { break };
         if writeln!(stream, "{line}").is_err() {
@@ -70,8 +70,8 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// ソケットにつなぎ、トークンを送る。受け付けられたら、続きを読むためのリーダーと一緒に返す
-/// （トークンが無効なら、noctis は何も返さずに切る）
+/// Connects and sends the token. Returns the stream and a reader if accepted;
+/// noctis closes the connection silently on an invalid token.
 fn connect(socket: &PathBuf, token: &str) -> Option<(UnixStream, BufReader<UnixStream>)> {
     let mut stream = UnixStream::connect(socket).ok()?;
     writeln!(stream, "{token}").ok()?;
@@ -81,7 +81,6 @@ fn connect(socket: &PathBuf, token: &str) -> Option<(UnixStream, BufReader<UnixS
     (first.trim_end() == ACCEPTED).then_some((stream, reader))
 }
 
-/// 動いている noctis のソケット（新しいものから）
 fn running_sockets() -> Vec<PathBuf> {
     let Some(home) = std::env::var_os("HOME") else {
         return Vec::new();

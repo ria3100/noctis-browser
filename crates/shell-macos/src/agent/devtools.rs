@@ -2,13 +2,13 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! 開発者向けのツール（devtools_command・network_mock・har_export・emulate）。
+//! Developer tools: devtools_command, network_mock, har_export, emulate.
 //!
-//! タブの Web インスペクタを窓を出さずにつなぎ（非公開 API。`webkit::connect_inspector_frontend`）、
-//! インスペクタの画面の中で `devtools.js` の関数を呼んで、インスペクタのプロトコルを送る。
-//! 画面の大きさはレスポンシブデザインモード、User Agent は WKWebView の customUserAgent で変える。
-//! エージェントが変えたもの（モック・外観・画面の大きさ・User Agent）は、セッションを閉じたとき
-//! （外部のエージェントは接続が切れたとき）に元に戻す。
+//! Connects the tab's Web Inspector without a window (private API, see
+//! `webkit::connect_inspector_frontend`) and sends inspector protocol messages by calling
+//! `devtools.js` functions inside the inspector frontend. Viewport size uses responsive design
+//! mode; the user agent uses WKWebView's customUserAgent. Changes made by an agent are reverted
+//! when its session closes (or an external agent disconnects).
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -28,32 +28,28 @@ use crate::cocoa::WebViewExt;
 use crate::window::responsive::{ViewportRequest, device_names};
 use crate::window::{AgentTab, WindowController, all_controllers};
 
-/// インスペクタの画面に入れる関数
 const DEVTOOLS_SCRIPT: &str = include_str!("devtools.js");
 
-/// インスペクタがつながるのを待つ間隔（秒）と回数
+/// Inspector connection polling interval (seconds) and attempt count.
 const CONNECT_INTERVAL: f64 = 0.1;
 const CONNECT_ATTEMPTS: u32 = 30;
 
-/// つながったかを 1 回確かめるときの、答えを待つ上限（秒）
+/// Timeout for one connection probe, in seconds.
 const PROBE_TIMEOUT: f64 = 0.5;
 
-/// HAR を保存する、作業フォルダの中のフォルダ
 const HAR_FOLDER: &str = "har";
 
-/// セッションが変えたタブで、元に戻すもの
+/// What a session changed in a tab, to revert later.
 #[derive(Default, Clone, Copy)]
 struct Changed {
-    /// インスペクタをつないだ（モック・外観を戻し、窓を出していなければ閉じる）
+    /// Reverts mocks and appearance, and closes the inspector unless it was shown.
     inspector: bool,
-    /// レスポンシブデザインモードにした
     viewport: bool,
-    /// User Agent を変えた
     user_agent: bool,
 }
 
 thread_local! {
-    /// セッションごとの、変えたタブ（タブの値 → 変えたもの）
+    /// Per session: tab value → what was changed.
     static CHANGED: RefCell<HashMap<SessionId, HashMap<u64, Changed>>> = RefCell::new(HashMap::new());
 }
 
@@ -69,7 +65,6 @@ fn mark(session: SessionId, key: u64, change: impl FnOnce(&mut Changed)) {
     });
 }
 
-/// セッションを閉じた（接続が切れた）。変えたものを元に戻す
 pub(super) fn release(session: SessionId) {
     let Some(tabs) = CHANGED.with(|all| all.borrow_mut().remove(&session)) else {
         return;
@@ -82,7 +77,7 @@ pub(super) fn release(session: SessionId) {
             let _ = controller.emulate_viewport(tab.id, None);
         }
         if changed.user_agent {
-            // SAFETY: nil を渡して既定の User Agent に戻すだけ
+            // SAFETY: Passing nil restores the default user agent.
             unsafe { tab.web_view.setCustomUserAgent(None) };
         }
         if changed.inspector {
@@ -106,7 +101,7 @@ fn find_tab(key: u64) -> Option<(Retained<WindowController>, AgentTab)> {
     })
 }
 
-/// インスペクタの画面の中で関数を呼ぶ（入っていなければ先に入れる）
+/// Calls a function inside the inspector frontend, injecting the script first if needed.
 fn call_frontend(
     frontend: &WKWebView,
     function: &str,
@@ -120,16 +115,16 @@ fn call_frontend(
         name = Value::String(function.to_owned()),
     );
     let mtm = MainThreadMarker::from(frontend);
-    // SAFETY: メインスレッドで、ページの world を取り出すだけ
+    // SAFETY: On the main thread; only obtains the page world.
     let world = unsafe { WKContentWorld::pageWorld(mtm) };
     let done = Cell::new(Some(done));
     let completion = RcBlock::new(move |result: *mut AnyObject, error: *mut NSError| {
         let Some(done) = done.take() else { return };
-        // SAFETY: WebKit がメインスレッドで、結果（または nil）とエラー（または nil）を渡して呼ぶ
+        // SAFETY: WebKit calls this on the main thread with a result (or nil) and an error (or nil).
         let (result, error) = unsafe { (result.as_ref(), error.as_ref()) };
         done(parse_result(result, error));
     });
-    // SAFETY: 関数の本体、引数なし、メインフレーム（nil）、world、型の合った完了ハンドラを渡すだけ
+    // SAFETY: Passes a function body, no arguments, the main frame (nil), a world and a correctly typed completion handler.
     unsafe {
         frontend.callAsyncJavaScript_arguments_inFrame_inContentWorld_completionHandler(
             &NSString::from_str(&body),
@@ -141,7 +136,6 @@ fn call_frontend(
     }
 }
 
-/// タブのインスペクタをつなぎ、使えるようになってから `done` を呼ぶ
 fn with_inspector(
     session: SessionId,
     key: u64,
@@ -162,7 +156,7 @@ fn wait_ready(
     left: u32,
     done: Box<dyn FnOnce(Result<Retained<WKWebView>, String>)>,
 ) {
-    // つないだ直後は呼び出しが返ってこないことがあるので、1 回ごとに上限を設け、超えたらやり直す
+    // Calls right after connecting may never return, so each probe has a timeout and is retried.
     let target = frontend.clone();
     let state = std::rc::Rc::new(Cell::new(Some((frontend, done))));
     let answered = state.clone();
@@ -181,13 +175,12 @@ fn wait_ready(
             retry(frontend, left, done);
         }
     });
-    // SAFETY: メインスレッドで、1 回だけ動くタイマーを作るだけ（ブロックはタイマーが持つ）
+    // SAFETY: On the main thread; creates a one-shot timer that owns the block.
     unsafe {
         NSTimer::scheduledTimerWithTimeInterval_repeats_block(PROBE_TIMEOUT, false, &block);
     }
 }
 
-/// 少し待ってから、もう一度確かめる（回数を使い切ったらエラー）
 fn retry(
     frontend: Retained<WKWebView>,
     left: u32,
@@ -202,13 +195,13 @@ fn retry(
             wait_ready(frontend, left - 1, done);
         }
     });
-    // SAFETY: メインスレッドで、1 回だけ動くタイマーを作るだけ（ブロックはタイマーが持つ）
+    // SAFETY: On the main thread; creates a one-shot timer that owns the block.
     unsafe {
         NSTimer::scheduledTimerWithTimeInterval_repeats_block(CONNECT_INTERVAL, false, &block);
     }
 }
 
-/// devtools_command で尋ねる理由（Cookie・保存データ・スクリプトの実行に触れる命令。ほかは None）
+/// Confirmation reason for devtools_command methods touching cookies, storage or script execution; `None` otherwise.
 pub(super) fn command_reason(call: &Call) -> Option<String> {
     let method = call.arguments["method"].as_str().unwrap_or_default();
     let sensitive = [
@@ -226,7 +219,6 @@ pub(super) fn command_reason(call: &Call) -> Option<String> {
     })
 }
 
-/// 確認を通った devtools_command・network_mock・emulate を実行する
 pub(super) fn run_action(call: Call, controller: &WindowController, tab: &AgentTab) {
     let key = tab.id.raw();
     let tool = call.tool.clone();
@@ -264,7 +256,6 @@ pub(super) fn run_action(call: Call, controller: &WindowController, tab: &AgentT
     }
 }
 
-/// インスペクタをつないでから関数を呼び、結果を返す
 fn with_frontend_call(
     call: Call,
     key: u64,
@@ -294,14 +285,13 @@ fn with_frontend_call(
     );
 }
 
-/// emulate（画面の大きさ・User Agent・外観・CSS のメディア）
 fn emulate(call: Call, controller: &WindowController, tab: &AgentTab) {
     let key = tab.id.raw();
     let session = call.session;
     let arguments = call.arguments.clone();
     if arguments["reset"] == true {
         let _ = controller.emulate_viewport(tab.id, None);
-        // SAFETY: nil を渡して既定の User Agent に戻すだけ
+        // SAFETY: Passing nil restores the default user agent.
         unsafe { tab.web_view.setCustomUserAgent(None) };
         let reset = json!({ "color_scheme": null, "media": null });
         return with_frontend_call(call, key, &tab.web_view, "appearance", reset);
@@ -329,7 +319,7 @@ fn emulate(call: Call, controller: &WindowController, tab: &AgentTab) {
     }
     if let Some(agent) = arguments["user_agent"].as_str() {
         let value = (!agent.is_empty()).then(|| NSString::from_str(agent));
-        // SAFETY: User Agent の文字列（空なら nil で既定に戻す）を渡すだけ
+        // SAFETY: Passes the user agent string, or nil (when empty) to restore the default.
         unsafe { tab.web_view.setCustomUserAgent(value.as_deref()) };
         tab.web_view.reload_page();
         mark(session, key, |c| c.user_agent = true);
@@ -348,7 +338,7 @@ fn emulate(call: Call, controller: &WindowController, tab: &AgentTab) {
         return call.text(&json!({ "done": done }));
     }
     let mut appearance = appearance;
-    // null は「変えない」なので外す
+    // null means "leave unchanged".
     if let Some(map) = appearance.as_object_mut() {
         map.retain(|_, v| !v.is_null());
     }
@@ -376,8 +366,8 @@ fn emulate(call: Call, controller: &WindowController, tab: &AgentTab) {
     );
 }
 
-/// har_export（読み取り。作業フォルダの har/ に保存する）。
-/// インスペクタをつなぐ前の通信は記録されないので、初めての呼び出しでは記録を始めたことだけを返す
+/// har_export (read-only), saved to har/ in the working folder. Traffic before the inspector
+/// connects is not recorded, so the first call only reports that recording started.
 pub(super) fn har_export(call: Call, tab: &AgentTab) {
     let key = tab.id.raw();
     let session = call.session;
@@ -425,7 +415,6 @@ pub(super) fn har_export(call: Call, tab: &AgentTab) {
     });
 }
 
-/// HAR を作業フォルダの har/ に保存する
 fn save_har(call: &Call, host: &str, har: &str) -> Result<PathBuf, String> {
     let space = with_session(call.session, |s| s.space().to_owned())
         .ok_or_else(|| "this session has ended".to_owned())?;

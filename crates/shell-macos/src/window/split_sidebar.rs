@@ -2,10 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! サイドバーの Split View の組。
-//!
-//! Split View の 2 つのタブの行を上下に並べ（左のタブが上、右のタブが下）、2 行の後ろに
-//! 背景と枠を 1 枚敷いて、ひとつのグループに見せる。Split View をやめるのは、行の右クリックから。
+//! Split View pair in the sidebar: the two tab rows (left tab on top) share one background
+//! and border so they read as a single group.
 
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadOnly, Message};
@@ -16,19 +14,18 @@ use objc2_app_kit::{
 use super::sidebar::TabRow;
 use super::{Tab, WindowController};
 
-/// グループの背景の濃さ（文字の色に掛ける。ライトのテーマ / ダークのテーマ）
+/// Group fill opacity, applied to the label color (light / dark appearance).
 const SPLIT_GROUP_FILL_ALPHA: f64 = 0.05;
 const SPLIT_GROUP_DARK_FILL_ALPHA: f64 = 0.1;
 
-/// グループの枠の太さ
 const SPLIT_GROUP_BORDER_WIDTH: f64 = 1.0;
 
-/// グループの角の丸み（タブの行と同じ）
+/// Matches the tab row corner radius.
 const SPLIT_GROUP_CORNER_RADIUS: f64 = 8.0;
 
 impl WindowController {
-    /// サイドバーの一覧にタブの行を加える。Split View の組の行を（隠さずに）並べたら、
-    /// `split_shown` を立てる（あとで refresh_split_group がグループの背景を合わせる）
+    /// Appends a tab row to the sidebar list. Sets `split_shown` when a visible row belongs to the
+    /// Split View pair, so `refresh_split_group` can show the group background.
     pub(crate) fn push_tab_row(
         &self,
         order: &mut Vec<Retained<NSView>>,
@@ -45,7 +42,7 @@ impl WindowController {
         )));
     }
 
-    /// Split View の 2 つの行の後ろの背景と枠を、いまの組の行に合わせる（`shown` でなければ隠す）
+    /// Fits the group background behind the current Split View rows, or hides it unless `shown`.
     pub(crate) fn refresh_split_group(&self, shown: bool) {
         let ivars = self.ivars();
         let Some(tab_list) = ivars.tab_list.get() else {
@@ -89,7 +86,7 @@ impl WindowController {
             .split_group_constraints
             .borrow_mut()
             .extend(constraints);
-        // テーマを切り替えたときも新しい外観の色になるよう、合わせるたびに塗り直す
+        // Recolor every time so a theme change picks up the new appearance.
         group.setFillColor(&crate::ui::label_fill_color(
             SPLIT_GROUP_FILL_ALPHA,
             SPLIT_GROUP_DARK_FILL_ALPHA,
@@ -99,7 +96,7 @@ impl WindowController {
     }
 }
 
-/// グループの背景と枠を作り、一覧の中の行より奥に置く（一覧の並びには入れない）
+/// Creates the group box behind the rows, outside the stack view's arranged subviews.
 fn make_split_group(tab_list: &NSStackView) -> Retained<NSBox> {
     let group = NSBox::new(tab_list.mtm());
     group.setBoxType(NSBoxType::Custom);

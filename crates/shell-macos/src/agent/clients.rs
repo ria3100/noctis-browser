@@ -2,13 +2,13 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! noctis の外のエージェント（設定に noctis を登録したもの）からの接続の承認。
+//! Authorization of connections from external agents that have noctis in their config.
 //!
-//! 外のエージェントの設定にはトークンを書かない。中継（`noctis-agent`）はトークンの代わりに
-//! `CLIENT_HELLO` を送り、noctis はソケットの相手（中継）の親のプロセスを、つないできたプログラムとして調べる。
-//! 初めてのプログラムは、利用者が承認し、つなぐスペースを選ぶ。承認したプログラムは、
-//! そのスペースの外部のエージェントのセッションにつなぐ（次からは尋ねない。設定の「エージェント」で取り消せる）。
-//! プログラムはパスで見分ける。node などのインタープリタは、動かしているスクリプトのパスも含める。
+//! External configs contain no token. The relay (`noctis-agent`) sends `CLIENT_HELLO` instead, and noctis
+//! identifies the connecting program from the parent process of the socket peer. A new program must be
+//! approved by the user, who picks a space; approved programs then connect to that space's external agent
+//! session without asking again (revocable in the agent settings). Programs are identified by path,
+//! plus the script path for interpreters such as node.
 
 use std::ffi::c_void;
 use std::os::fd::AsRawFd;
@@ -23,34 +23,33 @@ use serde_json::{Value, json};
 
 use super::SessionId;
 
-/// 中継がトークンの代わりに送る最初の行
+/// First line the relay sends in place of a token.
 pub(super) const CLIENT_HELLO: &str = "noctis-agent-client";
 
-/// 承認したプログラム（NSUserDefaults のキー。JSON の配列）
+/// NSUserDefaults key; a JSON array.
 const DEFAULTS_CLIENTS: &str = "AgentClients";
 
-/// スクリプトのパスも見分けに使うインタープリタ
+/// Interpreters whose script path is part of the identity.
 const INTERPRETERS: [&str; 6] = ["node", "bun", "deno", "python", "ruby", "perl"];
 
-/// 間に挟まるだけのプログラム（これらが起動したときは、その親をつないできたプログラムとする）
+/// Pass-through launchers; when one of these is found, its parent is the connecting program.
 const LAUNCHERS: [&str; 6] = ["sh", "bash", "zsh", "dash", "env", "npx"];
 
-/// 親をたどる上限
+/// Maximum number of ancestors to walk.
 const MAX_ANCESTORS: usize = 4;
 
-/// 承認のシートのスペースの選択欄の幅
 const SPACE_POPUP_WIDTH: f64 = 240.0;
 
-/// getsockopt の、Unix ドメインソケットの相手のプロセス ID（sys/un.h の SOL_LOCAL と LOCAL_PEERPID）
+/// getsockopt option for the peer pid of a Unix domain socket (SOL_LOCAL, LOCAL_PEERPID in sys/un.h).
 const SOL_LOCAL: i32 = 0;
 const LOCAL_PEERPID: i32 = 2;
 
-/// proc_pidinfo の PROC_PIDTBSDINFO と、struct proc_bsdinfo の大きさ・pbi_ppid の位置
+/// proc_pidinfo flavor PROC_PIDTBSDINFO, plus the size of struct proc_bsdinfo and the offset of pbi_ppid.
 const PROC_PIDTBSDINFO: i32 = 3;
 const PROC_BSDINFO_SIZE: usize = 136;
 const PBI_PPID_OFFSET: usize = 16;
 
-/// proc_pidpath のパスの長さの上限（PROC_PIDPATHINFO_MAXSIZE）
+/// PROC_PIDPATHINFO_MAXSIZE.
 const PATH_MAX_SIZE: usize = 4096;
 
 unsafe extern "C" {
@@ -59,22 +58,20 @@ unsafe extern "C" {
     fn proc_pidpath(pid: i32, buffer: *mut c_void, size: u32) -> i32;
 }
 
-/// つないできたプログラム
+/// A connecting program.
 #[derive(Clone)]
 pub(super) struct Client {
-    /// 見分けに使う文字列（実行ファイルのパス。インタープリタならスクリプトのパスも）
+    /// Identity: the executable path, plus the script path for interpreters.
     key: String,
-    /// 利用者に見せる名前
     name: String,
-    /// 利用者に見せるパス
     path: String,
 }
 
-/// ソケットの相手（中継）のプロセス ID
+/// Process id of the socket peer (the relay).
 fn peer_pid(stream: &UnixStream) -> Option<i32> {
     let mut pid: i32 = 0;
     let mut len = u32::try_from(std::mem::size_of::<i32>()).ok()?;
-    // SAFETY: 開いているソケットの記述子と、i32 1 つ分の書き込み先とその大きさを渡すだけ
+    // SAFETY: Passes an open socket descriptor and a writable i32 with its size.
     let result = unsafe {
         getsockopt(
             stream.as_raw_fd(),
@@ -87,11 +84,10 @@ fn peer_pid(stream: &UnixStream) -> Option<i32> {
     (result == 0 && pid > 0).then_some(pid)
 }
 
-/// プロセスの親のプロセス ID
 fn parent_pid(pid: i32) -> Option<i32> {
     let mut info = [0u8; PROC_BSDINFO_SIZE];
     let size = i32::try_from(PROC_BSDINFO_SIZE).ok()?;
-    // SAFETY: struct proc_bsdinfo の大きさの書き込み先と、その大きさを渡すだけ
+    // SAFETY: Passes a buffer of struct proc_bsdinfo's size and that size.
     let written = unsafe { proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, info.as_mut_ptr().cast(), size) };
     if written != size {
         return None;
@@ -101,18 +97,17 @@ fn parent_pid(pid: i32) -> Option<i32> {
     (parent > 1).then_some(parent)
 }
 
-/// プロセスの実行ファイルのパス
 fn executable(pid: i32) -> Option<String> {
     let mut buffer = vec![0u8; PATH_MAX_SIZE];
     let size = u32::try_from(PATH_MAX_SIZE).ok()?;
-    // SAFETY: PROC_PIDPATHINFO_MAXSIZE の大きさの書き込み先と、その大きさを渡すだけ
+    // SAFETY: Passes a buffer of PROC_PIDPATHINFO_MAXSIZE bytes and that size.
     let written = unsafe { proc_pidpath(pid, buffer.as_mut_ptr().cast(), size) };
     let written = usize::try_from(written).ok().filter(|n| *n > 0)?;
     buffer.truncate(written);
     String::from_utf8(buffer).ok()
 }
 
-/// インタープリタが動かしているスクリプト（引数のうち、- で始まらない最初のもの）
+/// The interpreter's script: the first argument not starting with `-`.
 fn script_of(pid: i32) -> Option<String> {
     let output = std::process::Command::new("/bin/ps")
         .args(["-o", "args=", "-p", &pid.to_string()])
@@ -125,7 +120,7 @@ fn script_of(pid: i32) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// ソケットの相手から、つないできたプログラムを調べる（接続のスレッドで呼ぶ）
+/// Identifies the connecting program from the socket peer. Runs on the connection thread.
 pub(super) fn identify(stream: &UnixStream) -> Option<Client> {
     let mut parent = parent_pid(peer_pid(stream)?)?;
     let mut path = executable(parent)?;
@@ -138,7 +133,7 @@ pub(super) fn identify(stream: &UnixStream) -> Option<Client> {
         path = executable(parent)?;
     }
     let file = path.rsplit('/').next().unwrap_or(&path).to_owned();
-    // python3.12 のように版の付いた名前も含める
+    // Also match versioned names such as python3.12.
     let interpreter = INTERPRETERS.iter().any(|name| {
         file.strip_prefix(name)
             .is_some_and(|rest| rest.chars().all(|c| c.is_ascii_digit() || c == '.'))
@@ -166,8 +161,8 @@ pub(super) fn identify(stream: &UnixStream) -> Option<Client> {
     })
 }
 
-/// パスのうち版の番号の部分（数字で始まり . を含むもの）を * にする。更新で版のフォルダが変わっても、
-/// 同じプログラムとして扱うため
+/// Replaces version components (starting with a digit and containing `.`) with `*`, so updates
+/// that change versioned folders keep the same identity.
 fn without_versions(path: &str) -> String {
     path.split('/')
         .map(|part| {
@@ -181,23 +176,21 @@ fn without_versions(path: &str) -> String {
         .join("/")
 }
 
-/// 承認したプログラムの記録
 #[derive(Clone)]
 pub(crate) struct Approved {
     pub(crate) key: String,
     pub(crate) name: String,
     pub(crate) path: String,
     pub(crate) space: String,
-    /// つなぐセッション（session_key）
+    /// `session_key` to connect to.
     session: String,
 }
 
 thread_local! {
-    /// 一時的なプロファイルで承認したプログラム（保存しない）
+    /// Approvals made in a temporary profile; never persisted.
     static TEMPORARY: std::cell::RefCell<Vec<Approved>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// 承認したプログラムの一覧
 pub(crate) fn approved() -> Vec<Approved> {
     if crate::profile::is_temporary() {
         return TEMPORARY.with(|t| t.borrow().clone());
@@ -237,7 +230,7 @@ fn save(list: Vec<Approved>) {
             })
             .collect(),
     );
-    // SAFETY: NSString（プロパティリストとして保存できる値）を入れる
+    // SAFETY: Stores an NSString, which is a valid property-list value.
     unsafe {
         NSUserDefaults::standardUserDefaults().setObject_forKey(
             Some(&NSString::from_str(&json.to_string())),
@@ -246,7 +239,7 @@ fn save(list: Vec<Approved>) {
     }
 }
 
-/// 承認を取り消す（つないでいれば切る。会話は残す）
+/// Revokes an approval and disconnects if connected; the conversation is kept.
 pub(crate) fn revoke(key: &str) {
     let mut list = approved();
     let Some(index) = list.iter().position(|a| a.key == key) else {
@@ -259,21 +252,21 @@ pub(crate) fn revoke(key: &str) {
     }
 }
 
-/// スペースを消したとき、そのスペースにつなぐ承認も消す
+/// Removes approvals that connect to a deleted space.
 pub(super) fn space_removed(space: &str) {
     let mut list = approved();
     list.retain(|a| a.space != space);
     save(list);
 }
 
-/// つないできたプログラムを承認済みか確かめ、まだなら利用者に尋ねる（メインスレッド）。
-/// つなぐセッションを `reply` に送る（断ったら None）
+/// Checks approval, asking the user if needed (main thread), and sends the session to connect
+/// to on `reply` (`None` if declined).
 pub(super) fn authorize(client: &Client, reply: &mpsc::Sender<Option<SessionId>>) {
     let mut list = approved();
     if let Some(index) = list.iter().position(|a| a.key == client.key) {
         let record = &mut list[index];
         let session = super::session_for_key(&record.session).or_else(|| {
-            // 会話を消していたら、同じスペースに作り直す
+            // If the conversation was deleted, recreate it in the same space.
             let id = super::create_session(&record.space, AgentKind::External)?;
             record.session = super::session_key(id)?;
             Some(id)
@@ -299,7 +292,7 @@ pub(super) fn authorize(client: &Client, reply: &mpsc::Sender<Option<SessionId>>
     let _ = reply.send(session);
 }
 
-/// 承認を尋ねる。許可したらつなぐスペースの ID
+/// Returns the chosen space id if allowed.
 fn ask(client: &Client) -> Option<String> {
     let mtm = MainThreadMarker::new()?;
     let spaces = crate::space::all();
@@ -330,7 +323,7 @@ fn ask(client: &Client) -> Option<String> {
         .addButtonWithTitle(&NSString::from_str("許可しない"))
         .setKeyEquivalent(&NSString::from_str("\u{1b}"));
     NSApplication::sharedApplication(mtm).activate();
-    // 最初のボタン（許可）は NSAlertFirstButtonReturn（1000）
+    // The first button (allow) returns NSAlertFirstButtonReturn (1000).
     if alert.runModal() != 1000 {
         return None;
     }

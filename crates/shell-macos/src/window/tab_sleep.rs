@@ -2,12 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! 使っていないタブのスリープ。
-//!
-//! しばらく表示していないタブのページを閉じてメモリを空け、次に表示したときに読み込み直す
-//! （起動時に復元したまま読み込んでいないタブと同じ状態にする。戻る / 進むの履歴は残る）。
-//! 表示中・並べて表示中・エージェントが操作中・音が鳴っているタブはスリープしない。
-//! 設定で切り替えられ、タブの右クリックからすぐにスリープすることもできる。
+//! Sleeping idle tabs: unloads pages not shown for a while and reloads them when shown again
+//! (history is kept). Visible, Split View, agent-operated and audible tabs never sleep.
 
 use std::time::{Duration, Instant};
 
@@ -19,16 +15,14 @@ use url::Url;
 use super::tabs::snapshot_tab;
 use super::{TabId, WindowController, all_controllers};
 
-/// 設定「使っていないタブをスリープ」（NSUserDefaults のキー。保存していなければ有効）
+/// `NSUserDefaults` key; enabled when unset.
 const DEFAULTS_ENABLED: &str = "TabSleep";
 
-/// 表示しなくなってからスリープするまでの時間
 const SLEEP_AFTER: Duration = Duration::from_mins(30);
 
-/// スリープするタブを探す間隔（秒）
+/// Seconds.
 const CHECK_INTERVAL: f64 = 60.0;
 
-/// 使っていないタブをスリープするか
 pub(crate) fn enabled() -> bool {
     let defaults = NSUserDefaults::standardUserDefaults();
     let key = NSString::from_str(DEFAULTS_ENABLED);
@@ -40,10 +34,10 @@ pub(crate) fn set_enabled(enabled: bool) {
         .setBool_forKey(enabled, &NSString::from_str(DEFAULTS_ENABLED));
 }
 
-/// 一定の間隔で、使っていないタブを探してスリープする（起動したときに 1 回呼ぶ）
+/// Starts the periodic idle-tab check. Call once at launch.
 pub(crate) fn start() {
     let block = block2::RcBlock::new(|_timer: std::ptr::NonNull<NSTimer>| {
-        // 古くなった翻訳の訳文も、ここで忘れる（メモリを使い続けないため）
+        // Also drop expired translations so they don't hold memory.
         crate::agent::translate::forget_expired();
         if enabled() {
             for controller in all_controllers() {
@@ -51,15 +45,15 @@ pub(crate) fn start() {
             }
         }
     });
-    // タイマーは実行ループが持つので、戻り値は持っておかなくてよい
-    // SAFETY: 繰り返すタイマーに、メインスレッドで呼ばれるブロックを渡すだけ（ブロックはタイマーが持つ）
+    // The run loop retains the timer, so the return value can be dropped.
+    // SAFETY: Schedules a repeating timer on the main thread; the timer retains the block.
     let _: Retained<NSTimer> = unsafe {
         NSTimer::scheduledTimerWithTimeInterval_repeats_block(CHECK_INTERVAL, true, &block)
     };
 }
 
 impl WindowController {
-    /// タブを表示した（または表示をやめた）時刻を記録する
+    /// Records when the tab was shown or hidden.
     pub(super) fn touch_tab(&self, id: TabId) {
         if let Some(tab) = self
             .ivars()
@@ -72,7 +66,6 @@ impl WindowController {
         }
     }
 
-    /// しばらく表示していないタブをスリープする
     fn sleep_idle_tabs(&self) {
         let active = self.ivars().active_tab.get();
         let partner = self.split_partner();
@@ -94,7 +87,6 @@ impl WindowController {
         }
     }
 
-    /// スリープできるタブか（表示中・並べて表示中・エージェントが操作中・音が鳴っている・もうスリープしているタブは不可）
     pub(crate) fn can_sleep_tab(&self, id: TabId) -> bool {
         if Some(id) == self.ivars().active_tab.get() || Some(id) == self.split_partner() {
             return false;
@@ -112,7 +104,7 @@ impl WindowController {
             })
     }
 
-    /// タブをスリープする（ページを閉じ、次に表示したときに読み込み直す）
+    /// Unloads the page; it reloads when the tab is next shown.
     pub(crate) fn sleep_tab(&self, id: TabId) {
         if !self.can_sleep_tab(id) {
             return;
@@ -122,7 +114,7 @@ impl WindowController {
             let Some(tab) = tabs.iter_mut().find(|t| t.id == id) else {
                 return;
             };
-            // 空のページ（about:blank）は残すものがないのでスリープしない
+            // Nothing to restore for about:blank.
             let Some(saved) = snapshot_tab(tab) else {
                 return;
             };

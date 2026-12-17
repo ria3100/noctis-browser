@@ -2,15 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Web 拡張機能と、noctis のタブ・ウィンドウをつなぐ。
-//!
-//! WebKit は拡張の API（tabs・windows）に答えるため、ブラウザにタブとウィンドウを
-//! WKWebExtensionTab / WKWebExtensionWindow の形で尋ねる。ここでは、タブの ID と
-//! ウィンドウ（WindowController の弱参照）だけを持つ代理のオブジェクトを作って渡す。
-//!
-//! 拡張から見えるのは、その拡張のコントローラのスペースのタブだけにする
-//! （スペースごとにコントローラを分けているため）。プライベートのコントローラには、
-//! プライベートウィンドウのタブだけを見せる。
+//! Bridges web extensions to noctis tabs and windows via proxies holding only a tab ID or a weak
+//! WindowController. There is one extension controller per space, so extensions see only that space's
+//! tabs; the private controller sees only private window tabs.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -36,7 +30,6 @@ use super::{TabId, WindowController, WindowKind, all_controllers, front_controll
 use crate::cocoa::WebViewExt;
 use crate::extensions::{self, PRIVATE_KEY};
 
-/// 拡張に渡すタブ（タブの ID だけを持つ）
 pub(crate) struct TabIvars {
     id: TabId,
 }
@@ -113,11 +106,11 @@ define_class!(
             let id = self.ivars().id;
             owner_of(id)
                 .and_then(|c| c.extension_tab_web_view(id))
-                // SAFETY: メインスレッドで Web ビューの状態を読むだけ
+                // SAFETY: Reads web view state on the main thread.
                 .is_none_or(|w| unsafe { !w.isLoading() })
         }
 
-        /// 拡張のボタンを押したタブには、activeTab の権限を一時的に渡す
+        /// Grants activeTab temporarily to the tab where the extension button was pressed.
         #[unsafe(method(shouldGrantPermissionsOnUserGestureForWebExtensionContext:))]
         fn should_grant_on_gesture(&self, _context: &WKWebExtensionContext) -> bool {
             true
@@ -171,7 +164,7 @@ define_class!(
         ) {
             let id = self.ivars().id;
             if let Some(web_view) = owner_of(id).and_then(|c| c.extension_tab_web_view(id)) {
-                // SAFETY: メインスレッドで Web ビューを読み込み直すだけ
+                // SAFETY: Reloads the web view on the main thread.
                 unsafe {
                     if from_origin {
                         web_view.reloadFromOrigin();
@@ -187,7 +180,7 @@ define_class!(
         fn go_back(&self, _context: &WKWebExtensionContext, done: &DynBlock<dyn Fn(*mut NSError)>) {
             let id = self.ivars().id;
             if let Some(web_view) = owner_of(id).and_then(|c| c.extension_tab_web_view(id)) {
-                // SAFETY: メインスレッドで履歴を戻るだけ
+                // SAFETY: Navigates back on the main thread.
                 unsafe { web_view.goBack() };
             }
             done.call((std::ptr::null_mut(),));
@@ -201,7 +194,7 @@ define_class!(
         ) {
             let id = self.ivars().id;
             if let Some(web_view) = owner_of(id).and_then(|c| c.extension_tab_web_view(id)) {
-                // SAFETY: メインスレッドで履歴を進むだけ
+                // SAFETY: Navigates forward on the main thread.
                 unsafe { web_view.goForward() };
             }
             done.call((std::ptr::null_mut(),));
@@ -209,7 +202,6 @@ define_class!(
     }
 );
 
-/// 拡張に渡すウィンドウ（WindowController の弱参照だけを持つ）
 pub(crate) struct WindowIvars {
     owner: Weak<WindowController>,
 }
@@ -355,7 +347,7 @@ define_class!(
             _context: &WKWebExtensionContext,
             done: &DynBlock<dyn Fn(*mut ProtocolObject<dyn WKWebExtensionTab>, *mut NSError)>,
         ) {
-            // SAFETY: WebKit が渡した設定を読むだけ
+            // SAFETY: Reads the configuration WebKit passed in.
             let (url, active) = unsafe { (configuration.url(), configuration.shouldBeActive()) };
             let tab = open_tab(controller, url.as_deref(), active);
             let pointer = tab
@@ -386,7 +378,7 @@ define_class!(
             context: &WKWebExtensionContext,
             done: &DynBlock<dyn Fn(*mut NSError)>,
         ) {
-            // SAFETY: 読み込んだコンテキストの値を読むだけ
+            // SAFETY: Reads a value of a loaded context.
             if let Some(url) = unsafe { context.optionsPageURL() } {
                 open_tab(controller, Some(&url), true);
             }
@@ -449,7 +441,7 @@ define_class!(
             context: &WKWebExtensionContext,
             done: &DynBlock<dyn Fn(NonNull<NSSet<WKWebExtensionMatchPattern>>, *mut NSDate)>,
         ) {
-            // SAFETY: WebKit が渡した値を読むだけ
+            // SAFETY: Reads values WebKit passed in.
             let names: Vec<String> = patterns
                 .iter()
                 .map(|p| unsafe { p.string() }.to_string())
@@ -496,25 +488,22 @@ define_class!(
 
 thread_local! {
     static DELEGATE: RefCell<Option<Retained<ExtensionDelegate>>> = const { RefCell::new(None) };
-    /// タブの代理（タブの ID ごと。同じタブには同じオブジェクトを渡す）
+    /// Tab proxies by tab ID, so the same tab always maps to the same object.
     static TABS: RefCell<HashMap<TabId, Retained<ExtensionTab>>> = RefCell::new(HashMap::new());
-    /// ウィンドウの代理（WindowController のポインタごと）
     static WINDOWS: RefCell<Vec<(usize, Retained<ExtensionWindow>)>> = const { RefCell::new(Vec::new()) };
 }
 
-/// すべてのコントローラで共有するデリゲート
 pub(crate) fn delegate(mtm: MainThreadMarker) -> Retained<ExtensionDelegate> {
     DELEGATE.with(|cell| {
         cell.borrow_mut()
             .get_or_insert_with(|| {
-                // SAFETY: NSObject の子クラスを init するだけ
+                // SAFETY: Initializes an NSObject subclass.
                 unsafe { msg_send![ExtensionDelegate::alloc(mtm), init] }
             })
             .clone()
     })
 }
 
-/// タブ `id` の代理
 pub(super) fn tab_object(id: TabId) -> Retained<ProtocolObject<dyn WKWebExtensionTab>> {
     let tab = TABS.with(|tabs| {
         tabs.borrow_mut()
@@ -522,7 +511,7 @@ pub(super) fn tab_object(id: TabId) -> Retained<ProtocolObject<dyn WKWebExtensio
             .or_insert_with(|| {
                 let mtm = MainThreadMarker::new().expect("拡張の処理はメインスレッドで動く");
                 let this = ExtensionTab::alloc(mtm).set_ivars(TabIvars { id });
-                // SAFETY: ivars を入れた直後に NSObject の init を 1 回だけ呼ぶ
+                // SAFETY: Calls NSObject's init exactly once, right after setting ivars.
                 unsafe { msg_send![super(this), init] }
             })
             .clone()
@@ -530,7 +519,6 @@ pub(super) fn tab_object(id: TabId) -> Retained<ProtocolObject<dyn WKWebExtensio
     ProtocolObject::from_retained(tab)
 }
 
-/// ウィンドウの代理
 fn window_object(
     controller: &Retained<WindowController>,
 ) -> Retained<ProtocolObject<dyn WKWebExtensionWindow>> {
@@ -543,7 +531,7 @@ fn window_object(
         let this = ExtensionWindow::alloc(controller.mtm()).set_ivars(WindowIvars {
             owner: Weak::from_retained(controller),
         });
-        // SAFETY: ivars を入れた直後に NSObject の init を 1 回だけ呼ぶ
+        // SAFETY: Calls NSObject's init exactly once, right after setting ivars.
         let window: Retained<ExtensionWindow> = unsafe { msg_send![super(this), init] };
         windows.push((key, window.clone()));
         window
@@ -551,21 +539,19 @@ fn window_object(
     ProtocolObject::from_retained(window)
 }
 
-/// タブ `id` を持つウィンドウ
 fn owner_of(id: TabId) -> Option<Retained<WindowController>> {
     all_controllers()
         .into_iter()
         .find(|c| c.ivars().tabs.borrow().iter().any(|t| t.id == id))
 }
 
-/// コンテキストのコントローラのキー（スペースの ID か PRIVATE_KEY）
+/// Controller key of a context: a space ID or PRIVATE_KEY.
 fn key_of_context(context: &WKWebExtensionContext) -> Option<String> {
-    // SAFETY: 読み込んだコンテキストのコントローラを引くだけ
+    // SAFETY: Reads the controller of a loaded context.
     let controller = unsafe { context.webExtensionController() }?;
     extensions::key_of_controller(&controller)
 }
 
-/// コントローラに見せるウィンドウ（手前から順に）
 fn windows_for(controller: &WKWebExtensionController) -> Vec<Retained<WindowController>> {
     let private = extensions::key_of_controller(controller).as_deref() == Some(PRIVATE_KEY);
     let Some(mtm) = MainThreadMarker::new() else {
@@ -588,7 +574,7 @@ fn windows_for(controller: &WKWebExtensionController) -> Vec<Retained<WindowCont
         .collect()
 }
 
-/// 拡張から頼まれたタブを開く（コントローラのスペースに、手前のウィンドウで）
+/// Opens a tab requested by an extension, in the controller's space in the frontmost window.
 fn open_tab(
     controller: &WKWebExtensionController,
     url: Option<&NSURL>,
@@ -610,7 +596,6 @@ fn open_tab(
     Some(tab_object(id))
 }
 
-/// 拡張から頼まれたウィンドウを開く（最初の URL を開いたウィンドウ）
 fn open_window(
     controller: &WKWebExtensionController,
     configuration: &WKWebExtensionWindowConfiguration,
@@ -621,7 +606,7 @@ fn open_window(
     } else {
         WindowKind::Normal
     };
-    // SAFETY: WebKit が渡した設定を読むだけ
+    // SAFETY: Reads the configuration WebKit passed in.
     let urls = unsafe { configuration.tabURLs() };
     let mut urls = urls
         .iter()
@@ -635,7 +620,7 @@ fn open_window(
     Some(window_object(&window))
 }
 
-/// 拡張が後から権限を求めたら、手前のウィンドウでシートを出して尋ねる
+/// Asks in a sheet on the frontmost window when an extension requests permissions later.
 fn ask_permission(
     context: &WKWebExtensionContext,
     names: &[String],
@@ -645,7 +630,7 @@ fn ask_permission(
         done(false);
         return;
     };
-    // SAFETY: 読み込んだコンテキストの拡張の名前を読むだけ
+    // SAFETY: Reads the extension name of a loaded context.
     let name = unsafe { context.webExtension().displayName() }
         .map_or_else(|| "拡張機能".to_owned(), |n| n.to_string());
     let alert = NSAlert::new(controller.mtm());
@@ -661,7 +646,7 @@ fn ask_permission(
 }
 
 impl WindowController {
-    /// 拡張から見えるタブ（`key` のスペースのタブ。プライベートウィンドウなら全部）
+    /// Tabs visible to extensions: those in space `key`, or all tabs in a private window.
     pub(crate) fn extension_tab_ids(&self, key: Option<&str>) -> Vec<TabId> {
         let private = self.is_private();
         self.ivars()
@@ -679,7 +664,6 @@ impl WindowController {
             .collect()
     }
 
-    /// タブの値を読む
     pub(crate) fn with_tab<R>(&self, id: TabId, read: impl FnOnce(&super::Tab) -> R) -> Option<R> {
         self.ivars()
             .tabs
@@ -693,11 +677,10 @@ impl WindowController {
         self.with_tab(id, |t| t.web_view.clone())
     }
 
-    /// タブの題名（復元したまま読み込んでいなければ、保存した題名）
     fn extension_tab_title(&self, id: TabId) -> String {
         self.with_tab(id, |t| {
             t.pending.as_ref().map_or_else(
-                // SAFETY: メインスレッドで Web ビューの題名を読むだけ
+                // SAFETY: Reads the web view title on the main thread.
                 || unsafe { t.web_view.title() }.map_or_else(String::new, |s| s.to_string()),
                 |p| p.title.clone(),
             )
@@ -705,17 +688,15 @@ impl WindowController {
         .unwrap_or_default()
     }
 
-    /// タブの URL（復元したまま読み込んでいなければ、保存した URL）
     fn extension_tab_url(&self, id: TabId) -> Option<Retained<NSURL>> {
         self.with_tab(id, |t| match &t.pending {
             Some(p) => NSURL::URLWithString(&NSString::from_str(&p.url)),
-            // SAFETY: メインスレッドで Web ビューの URL を読むだけ
+            // SAFETY: Reads the web view URL on the main thread.
             None => unsafe { t.web_view.URL() },
         })
         .flatten()
     }
 
-    /// タブの拡張のコントローラのキー
     fn extension_key(&self, id: TabId) -> Option<String> {
         if self.is_private() {
             return Some(PRIVATE_KEY.to_owned());
@@ -723,30 +704,28 @@ impl WindowController {
         self.with_tab(id, |t| t.space.clone()).flatten()
     }
 
-    /// 拡張に、タブを開いたことを知らせる
     pub(crate) fn notify_extension_tab_opened(&self, id: TabId) {
         if let Some(controller) = self
             .extension_key(id)
             .and_then(|k| extensions::controller(&k))
         {
-            // SAFETY: メインスレッドで、開いたタブの代理を渡すだけ
+            // SAFETY: Passes the opened tab's proxy on the main thread.
             unsafe { controller.didOpenTab(&tab_object(id)) };
         }
     }
 
-    /// 拡張に、タブを閉じることを知らせる（タブを一覧から外す前に呼ぶ）
+    /// Must be called before the tab is removed from the list.
     pub(crate) fn notify_extension_tab_closing(&self, id: TabId, window_closing: bool) {
         if let Some(controller) = self
             .extension_key(id)
             .and_then(|k| extensions::controller(&k))
         {
-            // SAFETY: メインスレッドで、閉じるタブの代理を渡すだけ
+            // SAFETY: Passes the closing tab's proxy on the main thread.
             unsafe { controller.didCloseTab_windowIsClosing(&tab_object(id), window_closing) };
         }
         TABS.with(|tabs| tabs.borrow_mut().remove(&id));
     }
 
-    /// 拡張に、表示するタブが変わったことを知らせる
     pub(crate) fn notify_extension_tab_activated(&self, id: TabId, previous: Option<TabId>) {
         let Some(key) = self.extension_key(id) else {
             return;
@@ -754,9 +733,9 @@ impl WindowController {
         let Some(controller) = extensions::controller(&key) else {
             return;
         };
-        // 前のタブが別のスペースなら、前のタブは渡さない
+        // Omit the previous tab if it belongs to another space.
         let previous = previous.filter(|p| self.extension_key(*p).as_deref() == Some(&key));
-        // SAFETY: メインスレッドで、タブの代理を渡すだけ
+        // SAFETY: Passes tab proxies on the main thread.
         unsafe {
             controller.didActivateTab_previousActiveTab(
                 &tab_object(id),
@@ -765,7 +744,6 @@ impl WindowController {
         }
     }
 
-    /// 拡張に、タブの URL・題名・読み込み中かが変わったことを知らせる
     pub(crate) fn notify_extension_tab_changed(
         &self,
         web_view: &WKWebView,
@@ -778,12 +756,11 @@ impl WindowController {
             .extension_key(id)
             .and_then(|k| extensions::controller(&k))
         {
-            // SAFETY: メインスレッドで、タブの代理と変わったものを渡すだけ
+            // SAFETY: Passes the tab proxy and changed properties on the main thread.
             unsafe { controller.didChangeTabProperties_forTab(properties, &tab_object(id)) };
         }
     }
 
-    /// 拡張に、ウィンドウを開いた / 前面に出した / 閉じたことを知らせる
     pub(crate) fn notify_extension_window(this: &Retained<Self>, event: WindowEvent) {
         let key = if this.is_private() {
             PRIVATE_KEY.to_owned()
@@ -795,7 +772,7 @@ impl WindowController {
             if (k == PRIVATE_KEY) != (key == PRIVATE_KEY) {
                 continue;
             }
-            // SAFETY: メインスレッドで、ウィンドウの代理を渡すだけ
+            // SAFETY: Passes the window proxy on the main thread.
             unsafe {
                 match event {
                     WindowEvent::Opened => controller.didOpenWindow(&window),
@@ -811,7 +788,6 @@ impl WindowController {
     }
 }
 
-/// ウィンドウの出来事
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum WindowEvent {
     Opened,

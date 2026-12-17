@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! ページを PDF に書き出す。
+//! Exports a page to PDF.
 
 use objc2::msg_send;
 use objc2::rc::Retained;
@@ -13,33 +13,33 @@ use objc2_app_kit::{
 use objc2_foundation::NSURL;
 use objc2_web_kit::WKWebView;
 
-/// ページを PDF に書き出す。印刷の仕組み（印刷用の CSS が効く）で用紙の大きさに区切る
+/// Uses the print path (so print CSS applies) and paginates to the paper size.
 pub(crate) fn write_pdf(web_view: &WKWebView, window: &NSWindow, url: &NSURL) {
     let info = NSPrintInfo::sharedPrintInfo();
-    // 共有の設定を変えないように複製する
-    // SAFETY: NSPrintInfo は NSCopying に準拠し、copy は所有権付きの NSPrintInfo を返す
+    // Copy so the shared print info is not modified.
+    // SAFETY: NSPrintInfo conforms to NSCopying and `copy` returns an owned NSPrintInfo.
     let info: Retained<NSPrintInfo> = unsafe { msg_send![&*info, copy] };
-    // SAFETY: AppKit が定義する定数を読むだけ
+    // SAFETY: Reads an AppKit-defined constant.
     info.setJobDisposition(unsafe { NSPrintSaveJob });
-    // SAFETY: 印刷の設定の辞書に、保存先の NSURL を NSPrintJobSavingURL のキーで入れる（AppKit の定めた型）
+    // SAFETY: NSPrintJobSavingURL expects an NSURL value, as AppKit specifies.
     unsafe {
         info.dictionary()
             .setObject_forKey(url, ProtocolObject::from_ref(NSPrintJobSavingURL));
     }
-    // 横は用紙の幅に合わせて縮め、縦は複数ページに分ける
+    // Shrink to the paper width; split vertically into pages.
     info.setHorizontalPagination(NSPrintingPaginationMode::Fit);
     info.setVerticalPagination(NSPrintingPaginationMode::Automatic);
     info.setHorizontallyCentered(false);
     info.setVerticallyCentered(false);
-    // SAFETY: info は複製した有効な NSPrintInfo
+    // SAFETY: `info` is a valid NSPrintInfo.
     let operation = unsafe { web_view.printOperationWithPrintInfo(&info) };
     operation.setShowsPrintPanel(false);
     operation.setShowsProgressPanel(true);
-    // WKWebView の印刷用のビューは大きさが 0 のままだと何も描かれない
+    // WKWebView's print view draws nothing while its frame is zero-sized.
     if let Some(view) = operation.view() {
         view.setFrame(web_view.bounds());
     }
-    // SAFETY: window は有効なウィンドウ。delegate と didRunSelector はなしなので contextInfo も使われない
+    // SAFETY: `window` is valid; with no delegate or selector, contextInfo is unused.
     unsafe {
         operation.runOperationModalForWindow_delegate_didRunSelector_contextInfo(
             window,

@@ -2,17 +2,15 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! - Info.plist（カメラ・マイク・位置情報を使う理由の説明など）を実行ファイルに埋め込む。
-//!   .app にまとめずに実行しても macOS が読めるように、__TEXT,__info_plist セクションに置く。
-//! - Swift の橋渡し（swift/*.swift。Swift 専用の API を C の関数として出す）をビルドしてリンクする。
+//! - Embeds Info.plist in the `__TEXT,__info_plist` section so macOS can read it even when the binary runs outside a `.app`.
+//! - Builds and links the Swift bridge (`swift/*.swift`), which exposes Swift-only APIs as C functions.
 
 use std::path::Path;
 use std::process::Command;
 
-/// Swift の橋渡しのソース
 const SWIFT_SOURCES: &[&str] = &["swift/Translate.swift", "swift/Assistant.swift"];
 
-/// 対応する macOS の最低バージョン（flake.nix の darwinMinVersionHook と同じ）
+/// Must match `darwinMinVersionHook` in flake.nix.
 const SWIFT_TARGET: &str = "arm64-apple-macos26.0";
 
 fn main() {
@@ -26,7 +24,6 @@ fn main() {
     build_swift(manifest);
 }
 
-/// Swift の橋渡しを静的ライブラリにしてリンクする
 fn build_swift(manifest: &Path) {
     let out = std::env::var("OUT_DIR").expect("cargo sets OUT_DIR");
     let library = Path::new(&out).join("libnoctis_swift.a");
@@ -55,8 +52,8 @@ fn build_swift(manifest: &Path) {
 
     println!("cargo:rustc-link-search=native={out}");
     println!("cargo:rustc-link-lib=static=noctis_swift");
-    // Swift の標準ライブラリは OS に入っている（/usr/lib/swift）。リンクには Xcode の SDK の .tbd を使う
-    // （nix の SDK には libswiftCore などの .tbd が入っていない）
+    // The Swift runtime ships with the OS (/usr/lib/swift); link against the Xcode SDK's .tbd files
+    // because the nix SDK lacks them (e.g. libswiftCore).
     let sdk = xcrun()
         .arg("--show-sdk-path")
         .output()
@@ -72,8 +69,7 @@ fn build_swift(manifest: &Path) {
     }
 }
 
-/// Xcode（または Command Line Tools）の xcrun。
-/// nix の開発環境は SDKROOT と DEVELOPER_DIR を nix の SDK に向けるので、それを外して呼ぶ
+/// Runs Xcode's xcrun with SDKROOT and DEVELOPER_DIR removed, since the nix shell points them at the nix SDK.
 fn xcrun() -> Command {
     let mut command = Command::new("/usr/bin/xcrun");
     command.env_remove("SDKROOT").env_remove("DEVELOPER_DIR");

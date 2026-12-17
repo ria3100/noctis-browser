@@ -3,17 +3,14 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 #
-# 下部ターミナルに組み込む libghostty（Ghostty の埋め込み用ライブラリ）をソースからビルドし、
-# target/libghostty に置く。crates/ghostty-sys がここにリンクする。
+# Builds libghostty (Ghostty's embedding library) from source into target/libghostty,
+# which crates/ghostty-sys links against.
 #
-# 必要なもの:
-# - Xcode と Metal Toolchain（未導入なら `xcodebuild -downloadComponent MetalToolchain`）
-# - Nix（Zig は flake.lock の nixpkgs から取る）
-#
-# 使い方: scripts/build-libghostty.sh
+# Requires Xcode with the Metal Toolchain (`xcodebuild -downloadComponent MetalToolchain`)
+# and Nix (Zig comes from the nixpkgs in flake.lock).
 set -euo pipefail
 
-# Ghostty のバージョン。上げるときは crates/ghostty-sys/src/bindings.rs も作り直す
+# When bumping, regenerate crates/ghostty-sys/src/bindings.rs.
 GHOSTTY_VERSION="v1.4.0"
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -25,11 +22,9 @@ if [ ! -d "$src" ]; then
   git clone --depth 1 --branch "$GHOSTTY_VERSION" https://github.com/ghostty-org/ghostty "$src"
 fi
 
-# Zig は flake.lock の nixpkgs のものを使う
 zig="$(nix build --no-link --print-out-paths --inputs-from "$root" nixpkgs#zig)/bin/zig"
 
-# Nix の開発シェル（apple-sdk）の環境変数や xcrun が残っていると Xcode の SDK を見つけられないため、
-# システム標準の PATH だけの環境で Zig を動かす
+# Leftover Nix dev-shell variables (apple-sdk, xcrun) hide Xcode's SDK, so run Zig with a bare system PATH.
 (
   cd "$src"
   env -i HOME="$HOME" PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
@@ -45,6 +40,6 @@ rm -rf "$out"
 mkdir -p "$out/lib" "$out/include" "$out/share"
 cp "$src/macos/GhosttyKit.xcframework/macos-arm64/libghostty-internal.a" "$out/lib/libghostty.a"
 cp "$src/include/ghostty.h" "$out/include/"
-# シェル統合・terminfo・テーマ（GHOSTTY_RESOURCES_DIR で参照する）
+# Shell integration, terminfo and themes (referenced via GHOSTTY_RESOURCES_DIR).
 cp -R "$src/zig-out/share/ghostty" "$src/zig-out/share/terminfo" "$out/share/"
 echo "libghostty $GHOSTTY_VERSION -> $out"

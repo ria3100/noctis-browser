@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! ブラウザのウィンドウ 1 つ分（タブ・ツールバー・サイドバー・下部ターミナル）。
+//! One browser window: tabs, toolbar, sidebar and bottom terminal.
 
 mod address_bar;
 pub(crate) mod agent_client_settings;
@@ -57,7 +57,7 @@ pub(crate) use recipes::{
 };
 pub(crate) use terminal_notify::{open_notified_terminal, terminal_command_finished};
 
-/// 広告とトラッカーの規則が変わった。すべてのウィンドウのタブに入れ直す
+/// Reinstalls ad/tracker rules in every window's tabs.
 pub(crate) fn refresh_content_blocking() {
     for controller in all_controllers() {
         for tab in controller.ivars().tabs.borrow().iter() {
@@ -67,7 +67,7 @@ pub(crate) fn refresh_content_blocking() {
     }
 }
 
-/// `domain`（先頭の www. を除いたもの）のページを開いているタブを、すべてのウィンドウで読み込み直す
+/// Reloads tabs showing `domain` (without leading www.) in all windows.
 pub(crate) fn reload_tabs_on_domain(domain: &str) {
     for controller in all_controllers() {
         for tab in controller.ivars().tabs.borrow().iter() {
@@ -83,8 +83,8 @@ pub(crate) fn reload_tabs_on_domain(domain: &str) {
     }
 }
 
-/// Web 拡張機能を入れた・外した・切り替えた・読み込めた。ツールバーのボタンと設定を作り直す。
-/// 設定のスイッチの action の中からも呼ばれるので、送り手のビューを消さないよう後で作り直す
+/// Rebuilds extension toolbar buttons and settings. Deferred because it may be called from a
+/// settings switch's action, whose sender view must not be destroyed mid-call.
 pub(crate) fn extensions_changed() {
     let block = block2::RcBlock::new(|| {
         for controller in all_controllers() {
@@ -92,7 +92,7 @@ pub(crate) fn extensions_changed() {
             controller.refresh_extension_settings();
         }
     });
-    // SAFETY: メインキューはブロックをメインスレッドで動かす（呼ぶのもメインスレッド）
+    // SAFETY: The main queue runs the block on the main thread; we are on the main thread too.
     unsafe { objc2_foundation::NSOperationQueue::mainQueue().addOperationWithBlock(&block) };
 }
 pub(crate) use registry::{
@@ -166,15 +166,13 @@ use crate::{
     site_data, space, suggestions, terminal,
 };
 
-/// 最後に動かした・大きさを変えたウィンドウの位置と大きさ（NSUserDefaults のキー）。
-/// 保存したウィンドウがないとき（初めての起動や、すべて閉じてから開いたとき）に使う
+/// NSUserDefaults key for the last moved/resized window frame, used when no saved window exists.
 const DEFAULTS_WINDOW_FRAME: &str = "BrowserWindowFrame";
 
 pub(crate) const INITIAL_WIDTH: f64 = 1200.0;
 
 pub(crate) const INITIAL_HEIGHT: f64 = 800.0;
 
-/// KVO で監視する WKWebView のプロパティ
 pub(crate) const OBSERVED_KEYS: [&str; 7] = [
     "title",
     "URL",
@@ -182,21 +180,20 @@ pub(crate) const OBSERVED_KEYS: [&str; 7] = [
     "canGoForward",
     "loading",
     "hasOnlySecureContent",
-    // 音が鳴っているか（非公開のプロパティ。タブの行のスピーカーに使う）
+    // Private property; drives the speaker icon in tab rows.
     "_isPlayingAudio",
 ];
 
-/// タブの ID（アプリの中で一意。閉じたタブの ID は使い回さない）
+/// Unique within the app; IDs of closed tabs are never reused.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) struct TabId(u64);
 
 thread_local! {
-    /// 最後に渡したタブの ID（すべてのウィンドウで共有する。エージェントがタブを指すのに使う）
+    /// Shared across windows; agents refer to tabs by these IDs.
     static LAST_TAB_ID: Cell<u64> = const { Cell::new(0) };
 }
 
 impl TabId {
-    /// 新しいタブの ID
     fn allocate() -> Self {
         Self(LAST_TAB_ID.with(|last| {
             last.set(last.get() + 1);
@@ -204,17 +201,15 @@ impl TabId {
         }))
     }
 
-    /// 値そのもの（エージェントの対応表に使う）
     pub(crate) fn raw(self) -> u64 {
         self.0
     }
 
-    /// ボタンの tag に入れる値
     pub(crate) fn tag(self) -> isize {
         isize::try_from(self.0).expect("タブの ID は isize に収まる")
     }
 
-    /// ボタンの tag から戻す（タブの ID でない値なら None）
+    /// Returns `None` if the tag is not a tab ID.
     pub(crate) fn from_tag(tag: isize) -> Option<Self> {
         u64::try_from(tag).ok().map(Self)
     }
@@ -222,48 +217,43 @@ impl TabId {
 
 #[expect(
     clippy::struct_excessive_bools,
-    reason = "ピン留め・パスワードの欄・開いているカラムなど、互いに関係しないタブの状態"
+    reason = "independent per-tab flags (pinned, password field, open columns, ...)"
 )]
 pub(crate) struct Tab {
     id: TabId,
     web_view: Retained<WKWebView>,
-    /// ページのファビコン（読み込めていなければ None）
     favicon: Option<Retained<NSImage>>,
-    /// いちばん新しく取りに行ったファビコンの URL（古い取得の結果で上書きしないため）
+    /// URL of the latest favicon request, so stale responses don't overwrite it.
     favicon_href: Option<String>,
-    /// 前回から復元したまま、まだ読み込んでいないページ（初めて表示するときに読み込む）
+    /// Restored but not yet loaded; loaded on first display.
     pending: Option<session::SavedTab>,
-    /// ページの翻訳の状態
     translation: translation::Translation,
-    /// タブのスペースの ID（プライベートウィンドウのタブは None）
+    /// `None` for private-window tabs.
     space: Option<String>,
-    /// AI エージェントが操作中か（表示中でなくても隠さず、表示中のタブの下に重ねる）
+    /// Operated by an agent: kept visible beneath the active tab even when not selected.
     agent_operated: bool,
-    /// レスポンシブデザインモードの状態（入っていなければ None）
     responsive: Option<responsive::Emulation>,
-    /// ピン留めしたタブか（スペースの先頭に並べる）
+    /// Pinned tabs are listed first in their space.
     pinned: bool,
-    /// 入れているフォルダの ID（スペースの中のフォルダ）
     folder: Option<String>,
-    /// 最後に表示していた時刻（使っていないタブをスリープするときに見る）
+    /// Used to put idle tabs to sleep.
     last_active: std::time::Instant,
-    /// 読み込んだページにパスワードの欄があったか（アドレスバーに鍵のボタンを出す）
+    /// Shows the key button in the address bar.
     has_password_field: bool,
-    /// このタブでエージェントのカラムと下部ターミナルを開いているか（タブごとに持つ）
+    /// Whether the agent column and bottom terminal are open for this tab.
     chat_open: bool,
     terminal_open: bool,
-    /// このタブの会話（エージェントのセッションの保存用の ID。まだ話していなければ None）
+    /// Saved agent session ID; `None` until the user has chatted.
     chat_session: Option<String>,
-    /// このタブのターミナル（初めて開いたときに作る。タブを閉じるとシェルを終了する）
+    /// Created on first open; its shell exits when the tab closes.
     terminal: Option<Retained<terminal::TerminalView>>,
 }
 
-/// ウィンドウの種類
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum WindowKind {
     #[default]
     Normal,
-    /// プライベートウィンドウ（Cookie などを保存せず、履歴にもタブの保存にも残さない）
+    /// Saves no cookies and leaves no history or saved tabs.
     Private,
 }
 
@@ -272,163 +262,126 @@ pub(crate) struct Ivars {
     kind: WindowKind,
     window: OnceCell<Retained<NSWindow>>,
     address_bar: OnceCell<Retained<NSTextField>>,
-    /// アドレスバーの背景（ツールバーにはこれを置く）
     address_box: OnceCell<Retained<NSBox>>,
-    /// アドレスバーの入れ物（ツールバーの項目の中身。Split View のときは左右に分ける）
+    /// Toolbar item content; split in two in Split View.
     address_holder: OnceCell<split_address::AddressHolder>,
-    /// ツールバーの左のボタン（サイドバー・戻る・進む・再読み込み）。Split View のアドレスバーが重ならないように使う
+    /// Left toolbar buttons; used to keep the Split View address bars from overlapping them.
     navigation_stack: OnceCell<Retained<objc2_app_kit::NSStackView>>,
-    /// アドレスバーの右端の星（ブックマークに追加 / 削除）
     bookmark_button: OnceCell<Retained<NSButton>>,
-    /// アドレスバーの左端の鍵と、文字欄の左端の制約（鍵なし / 鍵あり）
+    /// Lock button at the left of the address bar, and the text field's leading constraints
+    /// (without / with lock).
     security_button: OnceCell<(
         Retained<NSButton>,
         Retained<NSLayoutConstraint>,
         Retained<NSLayoutConstraint>,
     )>,
-    /// 読み込み中のエラーページ（履歴に残さないために見分ける）
+    /// Error page navigations, tracked to keep them out of history.
     error_pages: RefCell<Vec<Retained<WKNavigation>>>,
-    /// アドレスバーの入力中に出す候補（初めて使うときに作る）
     suggestions: OnceCell<suggestions::SuggestionsPopup>,
     toolbar: OnceCell<Retained<NSToolbar>>,
-    /// ツールバーの背面に敷く、ウィンドウの後ろ（デスクトップ）を透かすぼかし
+    /// Blur showing the desktop behind the toolbar.
     toolbar_backdrop: OnceCell<Retained<NSVisualEffectView>>,
-    /// 垂直タブのサイドバー（ツールバーの下、ウィンドウの左端）
     sidebar: OnceCell<Retained<NSVisualEffectView>>,
-    /// サイドバーのタブの行を縦に並べるビュー
     tab_list: OnceCell<Retained<NSStackView>>,
-    /// tab_list を載せるスクロールビューの中身（ドラッグ中の行の写しもここに置く）
+    /// Document view of the tab list; also hosts the drag image of a dragged row.
     tab_list_document: OnceCell<Retained<FlippedView>>,
-    /// サイドバー上端の「新しいタブ」の文字（ファビコンだけの表示では消す）
+    /// Hidden in the favicon-only sidebar.
     sidebar_new_tab_title: OnceCell<Retained<NSButton>>,
-    /// サイドバーのタブの行（tabs と同じ順。足りない分は作り、余った分は外す）
+    /// Same order as `tabs`; rows are created or removed as needed.
     tab_rows: RefCell<Vec<TabRow>>,
-    /// サイドバーでドラッグ中のタブ
     tab_drag: RefCell<Option<TabDrag>>,
-    /// サイドバーでカーソルが乗っているタブの行（閉じるボタンを出す）
     hovered_tab: Cell<Option<TabId>>,
     sidebar_hidden: Cell<bool>,
-    /// サイドバーをファビコンだけの細い表示にしているか（右端のドラッグで切り替わる）
+    /// Favicon-only narrow sidebar, toggled by dragging its right edge.
     sidebar_compact: Cell<bool>,
-    /// 文字を出すときのサイドバーの幅（右端のドラッグで変わる）
     sidebar_width: Cell<f64>,
-    /// サイドバーの右端の、幅を変えるためにつかむ部分
     sidebar_divider: OnceCell<Retained<NSView>>,
-    /// 右側のチャットのカラム（初めて開くときに作る）
     chat_panel: OnceCell<Retained<crate::chat::ChatPanel>>,
-    /// 新しいタブのページ（何も読み込んでいないタブの上に重ねる。初めて要るときに作る）
+    /// Overlaid on tabs that have loaded nothing.
     new_tab_page: OnceCell<Retained<new_tab_page::NewTabPage>>,
-    /// レスポンシブデザインモードの端末を選ぶバー（初めて入るときに作る）
     responsive_bar: OnceCell<responsive::Bar>,
-    /// コマンドパレット（初めて開くときに作る）
     palette: OnceCell<Retained<palette::Palette>>,
-    /// ツールバーの広告ブロックのボタン
-    /// アドレスバーの中の、広告ブロックと翻訳のボタン
+    /// Ad-block and translation button inside the address bar.
     blocker_button: OnceCell<Retained<NSButton>>,
     translate_button: OnceCell<Retained<NSButton>>,
-    /// アドレスバーのリーダーモードのボタン
     reader_button: OnceCell<Retained<NSButton>>,
-    /// アドレスバーの鍵のボタン（パスワードアプリを開く）
     password_button: OnceCell<Retained<NSButton>>,
-    /// ツールバーの拡張機能のボタンを並べる入れ物と、パズルのボタン
     extensions_stack: OnceCell<Retained<NSStackView>>,
     extensions_button: OnceCell<Retained<NSButton>>,
-    /// 拡張機能のボタンの項目（拡張が 1 つもなければ隠す）
+    /// Hidden when there are no extensions.
     extensions_item: OnceCell<Retained<NSToolbarItem>>,
-    /// ツールバーに出している拡張のボタン（拡張の ID と組で）
     extension_buttons: RefCell<Vec<(String, Retained<NSButton>)>>,
-    /// 拡張のボタン・メニューの項目の tag が指す拡張の ID（表示中のスペースで有効な拡張の順）
+    /// Extension IDs referenced by button/menu tags, in order of extensions enabled in the current space.
     extension_ids: RefCell<Vec<String>>,
-    /// ツールバーのチャットのボタン
     chat_button: OnceCell<Retained<toolbar_button::ToolbarButton>>,
-    /// 左右に並べている 2 つのタブ（左・右）
+    /// The (left, right) tabs in Split View.
     split: Cell<Option<(TabId, TabId)>>,
-    /// サイドバーで Split View の 2 つのタブの行の後ろに敷く、背景と枠
+    /// Background and border drawn behind the two Split View rows in the sidebar.
     split_group: OnceCell<Retained<NSBox>>,
-    /// split_group を 2 つの行に合わせる制約（組が変わったら作り直す）
+    /// Recreated when the pair changes.
     split_group_constraints: RefCell<Vec<Retained<NSLayoutConstraint>>>,
-    /// 新しいタブのページを出しているタブ（Split View では、表示中でない側のこともある）
+    /// In Split View this may be the inactive side.
     new_tab_page_tab: Cell<Option<TabId>>,
-    /// 並べたタブの境目（ドラッグで幅を変える）
     split_divider: OnceCell<Retained<NSView>>,
-    /// 並べたタブの、左の幅の割合（0〜1）
+    /// Fraction of the width taken by the left pane (0-1).
     split_ratio: Cell<f64>,
-    /// 並べたタブの境目の操作の状態
     split_drag: Cell<split::SplitDrag>,
-    /// リンクのプレビュー（開いていなければ None）
     peek: RefCell<Option<peek::Peek>>,
-    /// カーソルの下のリンク（右クリックの「リンクをプレビュー」で使う）
+    /// Used by the "preview link" context menu item.
     hovered_link: RefCell<Option<String>>,
-    /// 選んだ文字のそばに出している解説（ポップオーバーと、選んだ文章）
+    /// Popover shown next to selected text, with the selected text.
     inline_explanation: RefCell<Option<(Retained<objc2_app_kit::NSPopover>, String)>>,
-    /// サイドバーのフォルダの見出し
     folder_headers: RefCell<Vec<tab_groups::FolderHeader>>,
-    /// サイドバーで同じサイトのタブをまとめた状態（見出し・たたんでいるもの）
     site_stacks: RefCell<site_stacks::SiteStacks>,
-    /// チャットのカラムの左端の、幅を変えるためにつかむ部分
     chat_divider: OnceCell<Retained<NSView>>,
     chat_visible: Cell<bool>,
     chat_width: Cell<f64>,
-    /// サイドバーの下部のウィジェット
     sidebar_widgets: OnceCell<sidebar_widgets::SidebarWidgets>,
-    /// 設定を開いているか（ウィンドウの中に重ねて出す）
     settings_visible: Cell<bool>,
-    /// 設定の部品（分類の行と右側の中身）
     settings_ui: OnceCell<settings_window::SettingsUi>,
-    /// 「…」メニューのズームの倍率表示
     zoom_label: OnceCell<Retained<NSTextField>>,
-    /// ファビコンを取得するセッション（完了処理はメインスレッドで動く）
+    /// Completion handlers run on the main thread.
     favicon_session: OnceCell<Retained<NSURLSession>>,
-    /// WKWebView を並べる領域（サイドバーの右。上端はツールバーの下に潜る）
+    /// Area holding the web views, right of the sidebar; its top extends under the toolbar.
     container: OnceCell<Retained<NSView>>,
-    /// ページの板のまわり（サイドバーの右、ツールバーの下）に敷く、ツールバーと同じぼかし
     frame_backdrop: OnceCell<Retained<NSVisualEffectView>>,
-    /// プライベートウィンドウのタブで共有する設定（通常のウィンドウはスペースごとの設定を使う）
+    /// Shared by private-window tabs; normal windows use per-space configurations.
     configuration: OnceCell<Retained<WKWebViewConfiguration>>,
-    /// タブ（表示順）
     tabs: RefCell<Vec<Tab>>,
     active_tab: Cell<Option<TabId>>,
-    /// 閉じたタブ（新しいものが末尾）と閉じたときの位置。⌘⇧T で開き直す
+    /// Closed tabs (newest last) with their former index; reopened with Cmd-Shift-T.
     closed_tabs: RefCell<Vec<(usize, session::SavedTab)>>,
-    /// 表示中のシート（ページからのダイアログなど）。閉じるまで保持する
+    /// Sheets currently shown (e.g. page dialogs), retained until closed.
     sheets: RefCell<Vec<Retained<NSWindow>>>,
-    /// 下部ターミナルの枠（初めて開くときに作る）
     terminal_panel: OnceCell<Retained<NSView>>,
-    /// 下部ターミナルの枠に出しているターミナル（panel_tab のもの。タブごとのターミナルは Tab が持つ）
+    /// Terminal currently in the bottom panel (panel_tab's); per-tab terminals are owned by Tab.
     terminal_view: RefCell<Option<Retained<terminal::TerminalView>>>,
     terminal_visible: Cell<bool>,
     terminal_height: Cell<f64>,
-    /// 下部ターミナルの上端の、タブのターミナルとスペースのターミナルを切り替える帯
+    /// Strip switching between the tab terminal and the space terminals.
     terminal_strip: OnceCell<Retained<objc2_app_kit::NSStackView>>,
-    /// スペースのターミナル（スペースの ID ごと）
     space_terminals: RefCell<std::collections::HashMap<String, space_terminal::SpaceTerminals>>,
-    /// ページ内検索のバー
     find_bar: OnceCell<find_bar::FindBar>,
-    /// カーソルを乗せたリンクの URL（ページの左下）
     link_status: OnceCell<link_status::LinkStatus>,
-    /// サイドバーでたたんでいるスペースの ID
     collapsed_spaces: RefCell<std::collections::HashSet<String>>,
-    /// サイドバーのスペースの見出し（スペースの並びの順）
     space_headers: RefCell<Vec<spaces::SpaceHeader>>,
-    /// サイドバーの一覧の末尾の「スペースを追加」
     add_space_row: OnceCell<spaces::AddSpaceRow>,
-    /// ページの翻訳を始めた回数（途中でページが変わった翻訳の続きを捨てるのに使う）
+    /// Incremented per translation, to discard results for pages that changed meanwhile.
     translation_generation: Cell<u64>,
-    /// 何件目の一致を選んでいるか（1 から）と、一致の数
+    /// Selected match (1-based) and match count.
     find_index: Cell<usize>,
     find_count: Cell<usize>,
-    /// 検索する文字が変わるたびに増やす番号（古い文字の検索の続きを捨てるため）
+    /// Incremented when the query changes, to discard results for old queries.
     find_generation: Cell<u64>,
-    /// 禁止されているポートのエラーページを読み込み中の Web ビュー
-    /// （エラーページの読み込みも同じ URL なので、これだけは通す）
+    /// Web views loading the blocked-port error page, which has the same URL and must be let through.
     blocked_port_pages: RefCell<Vec<Retained<WKWebView>>>,
 }
 
 define_class!(
-    /// ⌘ 付きのキーを、ページより先にメニューのショートカットに照合するウィンドウ。
+    /// Window that matches Cmd-key events against menu shortcuts before the page.
     ///
-    /// AppKit の既定ではキーウィンドウのビュー（WKWebView）が先に受け取るため、
-    /// ページがキーを処理済みにすると ⌘T や ⌘W が効かなくなる。ブラウザのショートカットを優先する。
+    /// By default the key view (WKWebView) gets them first, and a page that handles the key would
+    /// swallow Cmd-T or Cmd-W.
     #[unsafe(super(NSWindow, NSResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "NoctisWindow"]
@@ -441,16 +394,16 @@ define_class!(
                 && NSApplication::sharedApplication(self.mtm())
                     .mainMenu()
                     .is_some_and(|menu| menu.performKeyEquivalent(event));
-            // SAFETY: 親クラス NSWindow の performKeyEquivalent: を同じ引数で呼ぶ（戻り値は BOOL）
+            // SAFETY: Calls NSWindow's performKeyEquivalent: with the same argument; returns BOOL.
             handled_by_menu || unsafe { msg_send![super(self), performKeyEquivalent: event] }
         }
 
-        /// ユーザーがページをクリック・入力したら、そのタブを操作中の AI エージェントを止める
-        /// （WebKit に届く前に知らせ、エージェント用の設定を外してから渡す）
+        /// A user click or keystroke on a page stops the agent operating that tab, before WebKit
+        /// receives the event (agent-specific settings are removed first).
         #[unsafe(method(sendEvent:))]
         fn send_event(&self, event: &NSEvent) {
             self.notify_user_interaction(event);
-            // SAFETY: 親クラス NSWindow の sendEvent: を同じ引数で呼ぶ
+            // SAFETY: Calls NSWindow's sendEvent: with the same argument.
             unsafe {
                 let _: () = msg_send![super(self), sendEvent: event];
             }
@@ -478,12 +431,12 @@ impl BrowserWindow {
             _ => None,
         };
         let Some(mut view) = target else { return };
-        // クリックした部品から親をたどって、ページ（WKWebView）を探す
+        // Walk up from the clicked view to find the WKWebView.
         let web_view = loop {
             if let Ok(web_view) = view.clone().downcast::<WKWebView>() {
                 break web_view;
             }
-            // SAFETY: 親のビューを読むだけ
+            // SAFETY: Only reads the superview.
             match unsafe { view.superview() } {
                 Some(parent) => view = parent,
                 None => return,
@@ -507,13 +460,13 @@ define_class!(
     unsafe impl NSObjectProtocol for WindowController {}
 
     unsafe impl NSWindowDelegate for WindowController {
-        /// 大きさを変え終えた（ドラッグを離した）。位置と大きさを保存する
+        /// Saves the frame when a live resize ends.
         #[unsafe(method(windowDidEndLiveResize:))]
         fn window_did_end_live_resize(&self, _notification: &NSNotification) {
             self.remember_frame();
         }
 
-        /// 大きさが変わった（ドラッグ中は終わってから保存する。拡大ボタンなどはここで保存する）
+        /// Saves here for non-live changes (e.g. zoom button); live resizes save when they end.
         #[unsafe(method(windowDidResize:))]
         fn window_did_resize(&self, _notification: &NSNotification) {
             if self.ivars().window.get().is_some_and(|w| !w.inLiveResize()) {
@@ -526,13 +479,13 @@ define_class!(
             self.remember_frame();
         }
 
-        /// ウィンドウを閉じた。タブを片付けて、保存するタブから外す
+        /// Cleans up tabs and removes the window from the saved session.
         #[unsafe(method(windowWillClose:))]
         fn window_will_close(&self, _notification: &NSNotification) {
             self.window_closed();
         }
 
-        /// 前面のウィンドウになった・外れた（ツールバーとサイドバーの背面の濃さを切り替える）
+        /// Switches toolbar/sidebar background intensity.
         #[unsafe(method(windowDidBecomeMain:))]
         fn window_did_become_main(&self, _notification: &NSNotification) {
             self.refresh_chrome_backdrop();
@@ -589,7 +542,6 @@ define_class!(
     }
 
     unsafe impl NSControlTextEditingDelegate for WindowController {
-        /// アドレスバーに入力した。候補を出し直す
         #[unsafe(method(controlTextDidChange:))]
         fn control_text_did_change(&self, notification: &NSNotification) {
             if let Some(control) = notification
@@ -601,7 +553,6 @@ define_class!(
             }
         }
 
-        /// アドレスバーからフォーカスが外れた。候補を閉じる
         #[unsafe(method(controlTextDidEndEditing:))]
         fn control_text_did_end_editing(&self, notification: &NSNotification) {
             if let Some(control) = notification
@@ -613,8 +564,8 @@ define_class!(
             }
         }
 
-        /// ページ内検索の入力欄で、Enter（⇧ 付きなら前へ）と esc を受け取る。
-        /// アドレスバーでは ↑↓ で候補を選び、esc で候補を閉じる
+        /// Find bar: Enter (Shift for previous) and Esc. Address bar: Up/Down select a
+        /// suggestion, Esc closes the suggestions.
         #[unsafe(method(control:textView:doCommandBySelector:))]
         fn control_do_command(
             &self,
@@ -646,8 +597,8 @@ define_class!(
     unsafe impl NSSearchFieldDelegate for WindowController {}
 
     unsafe impl NSToolbarItemValidation for WindowController {
-        /// ボタンを置いていない項目（アドレスバー）は常に有効。
-        /// ボタンの有効・無効は toolbar_button_state で決める（ButtonToolbarItem が問い合わせる）
+        /// Items without a button (the address bar) are always enabled; button state comes from
+        /// toolbar_button_state, queried by ButtonToolbarItem.
         #[unsafe(method(validateToolbarItem:))]
         fn validate_toolbar_item(&self, _item: &NSToolbarItem) -> bool {
             true
@@ -675,7 +626,7 @@ define_class!(
             self.show_error_page(web_view, error);
         }
 
-        /// リンクの download 属性など、ページがダウンロードを求めたら保存する
+        /// Downloads when the page requests it (e.g. a link's download attribute).
         #[unsafe(method(webView:decidePolicyForNavigationAction:decisionHandler:))]
         fn decide_policy_for_navigation_action(
             &self,
@@ -683,7 +634,7 @@ define_class!(
             navigation_action: &WKNavigationAction,
             decision_handler: &block2::DynBlock<dyn Fn(WKNavigationActionPolicy)>,
         ) {
-            // 証明書エラーのページの「それでも表示する」
+            // "Show anyway" on a certificate error page.
             let is_proceed = navigation_action.request_url()
                 .and_then(|url| url.scheme())
                 .is_some_and(|scheme| scheme.to_string() == security::PROCEED_SCHEME);
@@ -692,7 +643,7 @@ define_class!(
                 security::proceed(web_view, navigation_action);
                 return;
             }
-            // ⇧ クリックしたリンクは、プレビューで開く
+            // Shift-clicked links open in the link preview.
             if crate::webkit::is_peek_click(navigation_action)
                 && let Some(url) = navigation_action.request_url()
             {
@@ -700,7 +651,7 @@ define_class!(
                 self.show_peek(&url);
                 return;
             }
-            // ⌘ クリック・中クリックしたリンクは新しいタブで開く（⇧ も押していれば前面に出す）
+            // Cmd-click and middle-click open a new tab (in front if Shift is also held).
             if let Some(activation) = link_new_tab_disposition(navigation_action) {
                 decision_handler.call((WKNavigationActionPolicy::Cancel,));
                 let request = navigation_action.url_request();
@@ -710,12 +661,12 @@ define_class!(
                 web_view.load_request(&request);
                 return;
             }
-            // WebKit は禁止されているポートへの読み込みを、失敗を知らせずに止めるので、
-            // 開く前に見分けてエラーページを出す（サブフレームは WebKit に任せる）
+            // WebKit silently drops loads to blocked ports, so detect them up front and show an
+            // error page. Subframes are left to WebKit.
             if let Some((url, port)) = blocked_port_of(navigation_action) {
                 let mut pages = self.ivars().blocked_port_pages.borrow_mut();
                 if let Some(index) = pages.iter().position(|w| is_same_object(&**w, web_view)) {
-                    // noctis が出すエラーページの読み込み
+                    // Our own error page load.
                     pages.swap_remove(index);
                     drop(pages);
                     decision_handler.call((WKNavigationActionPolicy::Allow,));
@@ -735,7 +686,7 @@ define_class!(
             decision_handler.call((policy,));
         }
 
-        /// 表示できない種類のファイルや、添付ファイルとして送られてきたものは保存する
+        /// Downloads responses that can't be displayed or are sent as attachments.
         #[unsafe(method(webView:decidePolicyForNavigationResponse:decisionHandler:))]
         fn decide_policy_for_navigation_response(
             &self,
@@ -774,7 +725,7 @@ define_class!(
             downloads::manager(self.mtm()).start(download);
         }
 
-        /// ベーシック認証などでログインを求められた
+        /// Login requests such as HTTP Basic auth.
         #[unsafe(method(webView:didReceiveAuthenticationChallenge:completionHandler:))]
         fn did_receive_authentication_challenge(
             &self,
@@ -787,7 +738,7 @@ define_class!(
                 ),
             >,
         ) {
-            // 証明書エラーで利用者が表示を選んだサイトは、その証明書のまま接続を続ける
+            // Keep using the certificate for sites the user chose to proceed to despite an error.
             if let Some(credential) = security::server_trust_credential(challenge) {
                 completion_handler.call((
                     objc2_foundation::NSURLSessionAuthChallengeDisposition::UseCredential,
@@ -798,7 +749,7 @@ define_class!(
             self.present_authentication(challenge, completion_handler.copy());
         }
 
-        /// 新しいページに移った。前のページの翻訳の状態と、覚えた訳文を消す
+        /// Clears the previous page's translation state and cached translations.
         #[unsafe(method(webView:didCommitNavigation:))]
         fn did_commit_navigation(&self, web_view: &WKWebView, _navigation: Option<&WKNavigation>) {
             if let Some(tab) = self.tab_of(web_view) {
@@ -813,13 +764,12 @@ define_class!(
             self.fetch_favicon(web_view);
             self.check_password_field(web_view);
             self.reject_cookie_consent(web_view);
-            // エラーページは履歴に残さない
             let is_error_page = navigation.is_some_and(|navigation| {
                 let mut pages = self.ivars().error_pages.borrow_mut();
                 let found = pages.iter().position(|n| std::ptr::eq(&raw const **n, navigation));
                 found.map(|i| pages.swap_remove(i)).is_some()
             });
-            // エラーページとプライベートウィンドウは履歴に残さない
+            // Error pages and private windows are not recorded in history.
             if !is_error_page
                 && self.is_recording_history()
                 && let Some(url) = web_view.url().and_then(|u| u.absoluteString()) {
@@ -830,7 +780,7 @@ define_class!(
             save_all_sessions();
         }
 
-        /// Web コンテンツのプロセスが落ちた。タブを残したまま再読み込みする。
+        /// Reloads the tab when its web content process crashes.
         #[unsafe(method(webViewWebContentProcessDidTerminate:))]
         fn web_content_process_did_terminate(&self, web_view: &WKWebView) {
             web_view.reload_page();
@@ -838,7 +788,7 @@ define_class!(
     }
 
     unsafe impl WKUIDelegate for WindowController {
-        /// target=_blank や window.open。渡された設定で WKWebView を作り、新しいタブとして前面に開く。
+        /// target=_blank and window.open: create a WKWebView with the given configuration as a new tab.
         #[unsafe(method_id(webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:))]
         fn create_web_view(
             &self,
@@ -847,15 +797,14 @@ define_class!(
             navigation_action: &WKNavigationAction,
             _window_features: &WKWindowFeatures,
         ) -> Option<Retained<WKWebView>> {
-            // target="_blank" のリンクなど。⌘ クリック・中クリックなら後ろに開く。
-            // 開いたページと同じスペースのタブにする（設定も開いたページのもの）
+            // Cmd-click / middle-click opens in the background. The tab joins the opener's space
+            // (and uses the opener's configuration).
             let activation =
                 link_new_tab_disposition(navigation_action).unwrap_or(Activation::Foreground);
             let space = self.space_of(web_view);
             Some(self.insert_tab_after_active(space, configuration, activation))
         }
 
-        /// window.close()
         #[unsafe(method(webViewDidClose:))]
         fn web_view_did_close(&self, web_view: &WKWebView) {
             if let Some(tab) = self.tab_of(web_view) {
@@ -897,7 +846,6 @@ define_class!(
             self.present_text_input(prompt, default_text, completion_handler.copy());
         }
 
-        /// getUserMedia などでカメラ・マイクを使おうとした
         #[unsafe(method(webView:requestMediaCapturePermissionForOrigin:initiatedByFrame:type:decisionHandler:))]
         fn request_media_capture_permission(
             &self,
@@ -931,7 +879,6 @@ define_class!(
     }
 
     impl WindowController {
-        /// WKWebView のタイトル・URL の変化（KVO）
         #[unsafe(method(observeValueForKeyPath:ofObject:change:context:))]
         fn observe_value(
             &self,
@@ -944,7 +891,6 @@ define_class!(
             if self.ivars().window.get().is_some_and(|w| {
                 is_same_object(&**w, object)
             }) {
-                // ツールバーの高さが変わった（全画面など）
                 self.layout_content();
                 return;
             }
@@ -968,7 +914,7 @@ define_class!(
                 if changed != WKWebExtensionTabChangedProperties::None {
                     self.notify_extension_tab_changed(&web_view, changed);
                 }
-                // 読み込み後にタイトルが変わった（SPA など）。履歴のタイトルを更新する
+                // Title changed after load (e.g. SPAs); update the history entry.
                 if key_path.is_some_and(|k| k.to_string() == "title")
                     && self.is_recording_history()
                     && let Some(url) = web_view.url().and_then(|u| u.absoluteString())
@@ -987,8 +933,7 @@ define_class!(
             }
         }
 
-        /// 位置情報（navigator.geolocation）を使おうとした。WebKit の非公開の UI デリゲートメソッド
-        /// （WKUIDelegatePrivate）で、実装しないと常に拒否される
+        /// Geolocation requests. Private WKUIDelegatePrivate method; without it WebKit always denies.
         #[unsafe(method(_webView:requestGeolocationPermissionForFrame:decisionHandler:))]
         fn request_geolocation_permission(
             &self,
@@ -997,7 +942,7 @@ define_class!(
             decision_handler: &block2::DynBlock<dyn Fn(objc2::runtime::Bool)>,
         ) {
             let frame = prompts::forwarding_target(frame, sel!(securityOrigin));
-            // SAFETY: forwarding_target で securityOrigin に応答する実体（WKFrameInfo）を得てから呼ぶ
+            // SAFETY: Called on the WKFrameInfo obtained via forwarding_target, which responds to securityOrigin.
             let origin = unsafe { frame.securityOrigin() };
             let done = decision_handler.copy();
             self.ask_site_permission(web_view, &origin, "位置情報", &[Permission::Geolocation], move |granted| {
@@ -1005,8 +950,6 @@ define_class!(
             });
         }
 
-        /// ページが通知（Notification API）を出す許可を求めた。プライベートウィンドウと、
-        /// .app から起動していない（通知を出せない）ときは尋ねずに拒否する
         #[unsafe(method(_webView:requestNotificationPermissionForSecurityOrigin:decisionHandler:))]
         fn request_notification_permission(
             &self,
@@ -1017,7 +960,8 @@ define_class!(
             let done = decision_handler.copy();
             let space = self.space_of(web_view);
             let Some(space) = space.filter(|_| notifications::available()) else {
-                // プライベートウィンドウと、通知を出せないときは尋ねずに拒否する
+                // Deny without asking in private windows and when notifications can't be shown
+                // (not launched from the .app).
                 done.call((objc2::runtime::Bool::NO,));
                 return;
             };
@@ -1033,7 +977,7 @@ define_class!(
             });
         }
 
-        /// カーソルの下のリンクが変わった（非公開のデリゲート）。リンクの URL をページの左下に出す
+        /// Private delegate: shows the hovered link's URL at the bottom left.
         #[unsafe(method(_webView:mouseDidMoveOverElement:withFlags:userInfo:))]
         fn mouse_did_move_over_element(
             &self,
@@ -1042,7 +986,7 @@ define_class!(
             _flags: NSEventModifierFlags,
             _user_info: Option<&AnyObject>,
         ) {
-            // 裏のタブのリンクは出さない
+            // Ignore links in background tabs.
             if !self
                 .active_web_view()
                 .is_some_and(|active| is_same_object(&*active, web_view))
@@ -1052,8 +996,8 @@ define_class!(
             let link = element
                 .filter(|element| responds_to(*element, sel!(absoluteLinkURL)))
                 .and_then(|element| {
-                    // SAFETY: 確かめた非公開の getter（_WKHitTestResult の absoluteLinkURL）。
-                    // NSURL か nil を返す。型は downcast で確かめる
+                    // SAFETY: Private getter (_WKHitTestResult absoluteLinkURL) checked with
+                    // respondsToSelector:; returns NSURL or nil, type-checked via downcast.
                     let value: Option<Retained<AnyObject>> =
                         unsafe { msg_send![element, absoluteLinkURL] };
                     value?.downcast::<NSURL>().ok()
@@ -1062,7 +1006,7 @@ define_class!(
             self.ivars().hovered_link.replace(link.as_ref().map(ToString::to_string));
             let url = link
                 .map(|url| {
-                    // %E3%81%82 のような部分は読める文字に戻して出す
+                    // Decode percent-escapes such as %E3%81%82 for display.
                     url.stringByRemovingPercentEncoding()
                         .unwrap_or(url)
                         .to_string()
@@ -1070,13 +1014,13 @@ define_class!(
             self.show_link_status(url.as_deref());
         }
 
-        /// 右クリックメニューの「画像をダウンロード」「リンク先のファイルをダウンロード」（非公開のデリゲート）
+        /// Private delegate: "Download Image" / "Download Linked File" from the context menu.
         #[unsafe(method(_webView:contextMenuDidCreateDownload:))]
         fn context_menu_did_create_download(&self, _web_view: &WKWebView, download: &WKDownload) {
             downloads::manager(self.mtm()).start(download);
         }
 
-        /// 右クリックメニューを出す前に、新しいタブ・ウィンドウで開く項目を noctis の動きに合わせる
+        /// Private delegate: adjusts new tab/window items before the context menu is shown.
         #[unsafe(method(_webView:getContextMenuFromProposedMenu:forElement:userInfo:completionHandler:))]
         fn get_context_menu(
             &self,
@@ -1090,7 +1034,6 @@ define_class!(
             completion_handler.call((std::ptr::from_ref::<NSMenu>(menu).cast_mut(),));
         }
 
-        /// アドレスバーの鍵が押された
         #[unsafe(method(showSecurityInfo:))]
         fn show_security_info(&self, _sender: Option<&AnyObject>) {
             if let Some(web_view) = self.active_web_view() {
@@ -1098,7 +1041,7 @@ define_class!(
             }
         }
 
-        /// 右クリックメニューの「リンクを新しいタブで開く」など（representedObject に URL）
+        /// representedObject is the URL.
         #[unsafe(method(openURLInNewTab:))]
         fn open_url_in_new_tab(&self, sender: &NSMenuItem) {
             let Some(url) = sender.representedObject().and_then(|o| o.downcast::<NSURL>().ok()) else {
@@ -1111,7 +1054,7 @@ define_class!(
             web_view.load_url(&url);
         }
 
-        /// 右クリックメニューの「リンクを新規ウインドウで開く」（プライベートウィンドウからはプライベートで開く）
+        /// Opens a private window when invoked from a private window.
         #[unsafe(method(openURLInNewWindow:))]
         fn open_url_in_new_window(&self, sender: &NSMenuItem) {
             let url = sender
@@ -1132,7 +1075,6 @@ define_class!(
                 self.open_settings(Some(pane));
                 return;
             }
-            // 設定を開いていれば閉じて、表示中のタブで開く
             self.close_settings();
             let Some(url) = noctis_core::resolve_location(&input, search_engine()) else {
                 return;
@@ -1144,9 +1086,10 @@ define_class!(
                 sender.setStringValue(&NSString::from_str(url.as_str()));
                 load(&web_view, &url);
                 if let Some(window) = self.ivars().window.get() {
-                    // この Enter キーの処理が終わってからページにフォーカスを移す。すぐに移すと、
-                    // 同じ Enter がページの自動でフォーカスされた入力欄に届いてフォームを送信してしまう
-                    // SAFETY: NSObject の `- performSelector:withObject:afterDelay:`（戻り値なし、遅延は NSTimeInterval = f64）。web_view は呼ぶまで run loop が保持する
+                    // Focus the page only after this Enter is handled; otherwise the same Enter
+                    // reaches an autofocused input on the page and submits the form.
+                    // SAFETY: NSObject's `- performSelector:withObject:afterDelay:` (no return value,
+                    // delay is an f64 NSTimeInterval); the run loop retains web_view until the call.
                     unsafe {
                         let _: () = msg_send![
                             &**window,
@@ -1171,7 +1114,7 @@ define_class!(
 
         #[unsafe(method(newTab:))]
         fn new_tab(&self, _sender: Option<&AnyObject>) {
-            // 履歴などのウィンドウが手前にあるときも、このウィンドウを前面に出して入力できるようにする
+            // Bring this window to the front even if another window (e.g. History) is in front.
             if let Some(window) = self.ivars().window.get() {
                 window.makeKeyAndOrderFront(None);
             }
@@ -1179,7 +1122,7 @@ define_class!(
             self.select_address_bar();
         }
 
-        /// 表示中のページを、用紙の大きさで区切った PDF に書き出す（印刷の代わり）
+        /// Exports the active page as a paginated PDF (in place of printing).
         #[unsafe(method(exportPDF:))]
         fn export_pdf(&self, _sender: Option<&AnyObject>) {
             let (Some(window), Some(web_view)) =
@@ -1189,7 +1132,7 @@ define_class!(
             };
             let mtm = self.mtm();
             let panel = NSSavePanel::savePanel(mtm);
-            #[expect(deprecated, reason = "置き換えの setAllowedContentTypes は UTType が必要になるため")]
+            #[expect(deprecated, reason = "the replacement setAllowedContentTypes requires UTType")]
             panel.setAllowedFileTypes(Some(&NSArray::from_retained_slice(&[NSString::from_str(
                 "pdf",
             )])));
@@ -1220,7 +1163,6 @@ define_class!(
             library::show_history(self.mtm(), &self.library_space());
         }
 
-        /// 「noctis」>「サイトの許可…」。表示中のタブのスペースを出す
         #[unsafe(method(showSitePermissions:))]
         fn show_site_permissions(&self, _sender: Option<&AnyObject>) {
             self.open_settings(Some(settings_window::Pane::SitePermissions));
@@ -1231,7 +1173,6 @@ define_class!(
             library::show_bookmarks(self.mtm(), &self.library_space());
         }
 
-        /// 表示中のページをブックマークに追加する（すでにあれば外す）
         #[unsafe(method(toggleBookmark:))]
         fn toggle_bookmark(&self, _sender: Option<&AnyObject>) {
             if let Some((url, title)) = self.current_page() {
@@ -1239,7 +1180,7 @@ define_class!(
             }
         }
 
-        /// 「ブックマーク」メニューの項目を選んだ（representedObject が URL）。表示中のタブで開く
+        /// representedObject is the URL; opens in the active tab.
         #[unsafe(method(openBookmark:))]
         fn open_bookmark(&self, sender: Option<&NSMenuItem>) {
             let Some(url) = sender
@@ -1267,7 +1208,7 @@ define_class!(
             }
         }
 
-        /// 最後に閉じたタブを、閉じたときの位置に開き直す（戻る / 進むの履歴も戻す）
+        /// Reopens at its former index, with back/forward history restored.
         #[unsafe(method(reopenClosedTab:))]
         fn reopen_closed_tab(&self, _sender: Option<&AnyObject>) {
             let Some((index, saved)) = self.ivars().closed_tabs.borrow_mut().pop() else {
@@ -1294,7 +1235,6 @@ define_class!(
             }
         }
 
-        /// タブの行のスピーカーが押された。そのタブの音を消す / 出す
         #[unsafe(method(toggleTabMute:))]
         fn toggle_tab_mute(&self, sender: &NSButton) {
             let Some(id) = TabId::from_tag(sender.tag()) else {
@@ -1313,19 +1253,17 @@ define_class!(
             }
         }
 
-        /// 「編集」>「パスワードアプリを開く」、アドレスバーの鍵のボタン
         #[unsafe(method(openPasswordsApp:))]
         fn open_passwords_app_action(&self, _sender: Option<&AnyObject>) {
             passwords::open_passwords_app();
         }
 
-        /// ツールバーのパズルのボタン
         #[unsafe(method(showExtensionsMenu:))]
         fn show_extensions_menu_action(&self, sender: &NSView) {
             self.show_extensions_menu(sender);
         }
 
-        /// 拡張のボタンか、拡張の一覧のメニューの項目（tag が一覧の位置）
+        /// Extension button or extension menu item; the tag is the list index.
         #[unsafe(method(performExtensionAction:))]
         fn perform_extension_action_action(&self, sender: Option<&AnyObject>) {
             if let Some(tag) = extension_toolbar::sender_tag(sender) {
@@ -1333,7 +1271,6 @@ define_class!(
             }
         }
 
-        /// 拡張の一覧のメニューの「ツールバーに表示」
         #[unsafe(method(toggleExtensionPinned:))]
         fn toggle_extension_pinned_action(&self, sender: Option<&AnyObject>) {
             if let Some(tag) = extension_toolbar::sender_tag(sender) {
@@ -1341,43 +1278,40 @@ define_class!(
             }
         }
 
-        /// 「拡張機能の設定…」（設定ウィンドウの拡張機能を開く）
         #[unsafe(method(showExtensionSettings:))]
         fn show_extension_settings_action(&self, _sender: Option<&AnyObject>) {
             self.show_extension_settings();
         }
 
-        /// 設定の「Chrome ウェブストアから追加…」
         #[unsafe(method(addExtensionFromStore:))]
         fn add_extension_from_store_action(&self, _sender: Option<&AnyObject>) {
             self.add_extension_from_store();
         }
 
-        /// 設定の「ファイルから追加…」
         #[unsafe(method(addExtensionFromFile:))]
         fn add_extension_from_file_action(&self, _sender: Option<&AnyObject>) {
             self.add_extension_from_file();
         }
 
-        /// 設定の「Safari 拡張を追加」のメニューの項目（tag が一覧の位置）
+        /// The tag is the list index.
         #[unsafe(method(addSafariExtension:))]
         fn add_safari_extension_action(&self, sender: &NSMenuItem) {
             self.add_safari_extension(sender.tag());
         }
 
-        /// 設定の拡張ごとのスイッチ（どのスイッチかは identifier に入れてある）
+        /// The switch's identifier names the extension.
         #[unsafe(method(extensionSwitchChanged:))]
         fn extension_switch_changed_action(&self, sender: &objc2_app_kit::NSSwitch) {
             Self::extension_switch_changed(sender);
         }
 
-        /// 設定の拡張ごとのボタン（どのボタンかは identifier に入れてある）
+        /// The button's identifier names the extension and action.
         #[unsafe(method(extensionButtonPressed:))]
         fn extension_button_pressed_action(&self, sender: &NSButton) {
             self.extension_button_pressed(sender);
         }
 
-        /// サイドバーの行の閉じるボタンが押された（tag がタブの ID）
+        /// The tag is the tab ID.
         #[unsafe(method(closeTabRow:))]
         fn close_tab_row(&self, sender: &NSButton) {
             if let Some(id) = TabId::from_tag(sender.tag()) {
@@ -1385,37 +1319,31 @@ define_class!(
             }
         }
 
-        /// 右クリックの「選択した部分をその場で解説」
         #[unsafe(method(explainSelectionInline:))]
         fn explain_selection_inline_action(&self, _sender: Option<&AnyObject>) {
             self.explain_selection_inline();
         }
 
-        /// その場の解説の「チャットで続ける」
         #[unsafe(method(continueInlineExplanation:))]
         fn continue_inline_explanation_action(&self, _sender: Option<&AnyObject>) {
             self.continue_inline_explanation();
         }
 
-        /// プレビューの「タブで開く」
         #[unsafe(method(openPeekInTab:))]
         fn open_peek_in_tab_action(&self, _sender: Option<&AnyObject>) {
             self.open_peek_in_tab();
         }
 
-        /// プレビューを閉じる（Esc）
         #[unsafe(method(closePeek:))]
         fn close_peek_action(&self, _sender: Option<&AnyObject>) {
             self.close_peek();
         }
 
-        /// 右クリックの「リンクをプレビュー」
         #[unsafe(method(peekHoveredLink:))]
         fn peek_hovered_link_action(&self, _sender: Option<&AnyObject>) {
             self.peek_hovered_link();
         }
 
-        /// タブの右クリックの「タブを閉じる」
         #[unsafe(method(closeTabMenuItem:))]
         fn close_tab_menu_item(&self, sender: &NSMenuItem) {
             if let Some(id) = TabId::from_tag(sender.tag()) {
@@ -1423,7 +1351,6 @@ define_class!(
             }
         }
 
-        /// タブの右クリックの「表示中のタブと並べて表示」
         #[unsafe(method(splitWithTab:))]
         fn split_with_tab(&self, sender: &NSMenuItem) {
             if let Some(id) = TabId::from_tag(sender.tag()) {
@@ -1431,25 +1358,21 @@ define_class!(
             }
         }
 
-        /// 「並べて表示をやめる」
         #[unsafe(method(unsplitTabs:))]
         fn unsplit_tabs(&self, _sender: Option<&AnyObject>) {
             self.unsplit();
         }
 
-        /// 「表示」>「タブを並べて表示」
         #[unsafe(method(toggleSplitView:))]
         fn toggle_split_view_action(&self, _sender: Option<&AnyObject>) {
             self.toggle_split_view();
         }
 
-        /// 「表示」>「コマンドパレット」
         #[unsafe(method(showCommandPalette:))]
         fn show_command_palette(&self, _sender: Option<&AnyObject>) {
             self.show_palette();
         }
 
-        /// 「開発」>「レスポンシブデザインモード」
         #[unsafe(method(toggleResponsiveDesignMode:))]
         fn toggle_responsive_design_mode_action(&self, _sender: Option<&AnyObject>) {
             self.toggle_responsive_design_mode();
@@ -1480,8 +1403,6 @@ define_class!(
             self.responsive_toggle_mobile();
         }
 
-        /// 設定の「検索エンジン」
-        /// 設定の「翻訳」
         #[unsafe(method(translationEngineChanged:))]
         fn translation_engine_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
             if let Some(engine) = usize::try_from(sender.indexOfSelectedItem())
@@ -1499,12 +1420,11 @@ define_class!(
                 .and_then(|index| noctis_core::SearchEngine::ALL.get(index))
             {
                 settings::save_search_engine(*engine);
-                // 新しいタブのページの入力欄の案内を変える
+                // Update the new tab page's input placeholder.
                 shortcuts_changed();
             }
         }
 
-        /// 設定の「テーマ」
         #[unsafe(method(themeChanged:))]
         fn theme_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
             let Some(theme) = Theme::from_tag(sender.selectedTag()) else {
@@ -1512,13 +1432,12 @@ define_class!(
             };
             theme.save();
             theme.apply(self.mtm());
-            // 浮かべた Glass の下地など、テーマで作り分けているものを合わせる
+                // Refresh theme-dependent surfaces such as floating Glass backgrounds.
             for controller in all_controllers() {
                 controller.refresh_chrome_backdrop();
             }
         }
 
-        /// 設定ウィンドウのサイドバーで分類を選んだ
         #[unsafe(method(settingsPaneSelected:))]
         fn settings_pane_selected(&self, sender: &NSButton) {
             self.select_settings_pane(sender.tag());
@@ -1529,73 +1448,61 @@ define_class!(
             self.open_settings(None);
         }
 
-        /// 設定の「エージェント」の「追加…」
         #[unsafe(method(addAgentPrompt:))]
         fn add_agent_prompt_action(&self, _sender: Option<&AnyObject>) {
             self.add_agent_prompt();
         }
 
-        /// 設定の「エージェント」の依頼の「編集…」
         #[unsafe(method(editAgentPrompt:))]
         fn edit_agent_prompt_action(&self, sender: &NSButton) {
             self.edit_agent_prompt(sender.tag());
         }
 
-        /// 設定の「エージェント」の依頼の「削除」
         #[unsafe(method(deleteAgentPrompt:))]
         fn delete_agent_prompt_action(&self, sender: &NSButton) {
             agent_prompt_settings::delete_prompt(sender.tag());
         }
 
-        /// 設定の「エージェント」の依頼を上へ
         #[unsafe(method(agentPromptMoveUp:))]
         fn agent_prompt_move_up(&self, sender: &NSButton) {
             agent_prompt_settings::move_prompt(sender.tag(), true);
         }
 
-        /// 設定の「エージェント」の依頼を下へ
         #[unsafe(method(agentPromptMoveDown:))]
         fn agent_prompt_move_down(&self, sender: &NSButton) {
             agent_prompt_settings::move_prompt(sender.tag(), false);
         }
 
-        /// 設定の「外部のエージェント」の「登録」
         #[unsafe(method(registerAgentClient:))]
         fn register_agent_client_action(&self, sender: &NSButton) {
             self.change_agent_client(sender.tag(), true);
         }
 
-        /// 設定の「外部のエージェント」の「登録を解除」
         #[unsafe(method(unregisterAgentClient:))]
         fn unregister_agent_client_action(&self, sender: &NSButton) {
             self.change_agent_client(sender.tag(), false);
         }
 
-        /// 設定の「外部のエージェント」の承認の「取り消す」
         #[unsafe(method(revokeAgentClient:))]
         fn revoke_agent_client_action(&self, sender: &NSButton) {
             self.revoke_agent_client(sender.tag());
         }
 
-        /// サイドバーのウィジェットの行を押した
         #[unsafe(method(sidebarWidgetRowClicked:))]
         fn sidebar_widget_row_clicked_action(&self, sender: &NSButton) {
             self.sidebar_widget_row_clicked(sender.tag());
         }
 
-        /// メディアのウィジェットの再生・一時停止
         #[unsafe(method(sidebarMediaPlayPause:))]
         fn sidebar_media_play_pause_action(&self, sender: &NSButton) {
             self.sidebar_media_play_pause(sender.tag());
         }
 
-        /// メディアのウィジェットの消音
         #[unsafe(method(sidebarMediaMute:))]
         fn sidebar_media_mute_action(&self, sender: &NSButton) {
             self.sidebar_media_mute(sender.tag());
         }
 
-        /// ウィジェットの右クリックのメニューで、出す・出さないを切り替えた
         #[unsafe(method(sidebarWidgetMenuToggled:))]
         fn sidebar_widget_menu_toggled(&self, sender: &NSMenuItem) {
             if let Some(kind) = sidebar_widgets::WidgetKind::from_tag(sender.tag()) {
@@ -1603,13 +1510,11 @@ define_class!(
             }
         }
 
-        /// ウィジェットの右クリックの「ウィジェットを設定…」
         #[unsafe(method(showWidgetSettings:))]
         fn show_widget_settings(&self, _sender: Option<&AnyObject>) {
             self.open_settings(Some(settings_window::Pane::Appearance));
         }
 
-        /// 設定の、ウィジェットを出すかのスイッチ
         #[unsafe(method(sidebarWidgetSwitched:))]
         fn sidebar_widget_switched(&self, sender: &objc2_app_kit::NSSwitch) {
             if let Some(kind) = sidebar_widgets::WidgetKind::from_tag(sender.tag()) {
@@ -1620,7 +1525,6 @@ define_class!(
             }
         }
 
-        /// 設定の、ウィジェットを上へ
         #[unsafe(method(sidebarWidgetMoveUp:))]
         fn sidebar_widget_move_up(&self, sender: &NSButton) {
             if let Some(kind) = sidebar_widgets::WidgetKind::from_tag(sender.tag()) {
@@ -1628,7 +1532,6 @@ define_class!(
             }
         }
 
-        /// 設定の、ウィジェットを下へ
         #[unsafe(method(sidebarWidgetMoveDown:))]
         fn sidebar_widget_move_down(&self, sender: &NSButton) {
             if let Some(kind) = sidebar_widgets::WidgetKind::from_tag(sender.tag()) {
@@ -1636,43 +1539,36 @@ define_class!(
             }
         }
 
-        /// 設定の、時計の行の書式
         #[unsafe(method(clockFormatChanged:))]
         fn clock_format_changed(&self, sender: &NSTextField) {
             sidebar_widgets::set_clock_format(sender.tag(), &sender.stringValue().to_string());
         }
 
-        /// 設定の、時計の行の文字の大きさ
         #[unsafe(method(clockSizeChanged:))]
         fn clock_size_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
             sidebar_widgets::set_clock_size(sender.tag(), sender.selectedTag());
         }
 
-        /// 設定の、時計の行の文字の太さ
         #[unsafe(method(clockWeightChanged:))]
         fn clock_weight_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
             sidebar_widgets::set_clock_weight(sender.tag(), sender.selectedTag());
         }
 
-        /// 設定の、時計の字体
         #[unsafe(method(clockDesignChanged:))]
         fn clock_design_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
             sidebar_widgets::set_clock_design(sender.selectedTag());
         }
 
-        /// 設定の、時計のそろえ方
         #[unsafe(method(clockAlignmentChanged:))]
         fn clock_alignment_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
             sidebar_widgets::set_clock_alignment(sender.selectedTag());
         }
 
-        /// 設定の分類の列の ×
         #[unsafe(method(closeSettings:))]
         fn close_settings_action(&self, _sender: Option<&AnyObject>) {
             self.close_settings();
         }
 
-        /// 設定の「キャッシュを消去…」
         #[unsafe(method(clearCache:))]
         fn clear_cache(&self, _sender: Option<&AnyObject>) {
             if let Some(window) = self.settings_window() {
@@ -1680,7 +1576,6 @@ define_class!(
             }
         }
 
-        /// 設定の「Cookie とサイトのデータを消去…」
         #[unsafe(method(clearSiteData:))]
         fn clear_site_data(&self, _sender: Option<&AnyObject>) {
             if let Some(window) = self.settings_window() {
@@ -1688,14 +1583,14 @@ define_class!(
             }
         }
 
-        /// 右端の「…」ボタンを押した。ボタンの下にメニューを出す
+        /// Shows the "..." menu below its button.
         #[unsafe(method(showMoreMenu:))]
         fn show_more_menu(&self, sender: Option<&AnyObject>) {
             let Some(button) = sender.and_then(|s| s.downcast_ref::<NSView>()) else {
                 return;
             };
             if let Some(menu) = button.menu() {
-                // ボタンは上端が原点なので、高さ分下げるとボタンのすぐ下になる
+                // The button is flipped, so offsetting by its height lands just below it.
                 let below = NSPoint::new(0.0, button.bounds().size.height + MORE_MENU_GAP);
                 menu.popUpMenuPositioningItem_atLocation_inView(None, below, Some(button));
             }
@@ -1711,8 +1606,8 @@ define_class!(
             self.animate_sidebar();
         }
 
-        /// 「表示」>「コンパクトなサイドバー」。ファビコンだけの表示と文字の表示を切り替える
-        /// （サイドバーを隠していれば出す）。右端をドラッグして細くしたときと同じ状態になる
+        /// Toggles the favicon-only sidebar (showing the sidebar if hidden); same state as
+        /// narrowing it by dragging its edge.
         #[unsafe(method(toggleCompactSidebar:))]
         fn toggle_compact_sidebar(&self, _sender: Option<&AnyObject>) {
             let ivars = self.ivars();
@@ -1727,31 +1622,28 @@ define_class!(
             self.animate_sidebar();
         }
 
-        /// 「表示」>「エージェント」。右側のカラムを開閉する
         #[unsafe(method(toggleChat:))]
         fn toggle_chat_action(&self, _sender: Option<&AnyObject>) {
             self.toggle_chat();
         }
 
-        /// 「表示」>「このページを AI で要約」
         #[unsafe(method(summarizePage:))]
         fn summarize_page(&self, _sender: Option<&AnyObject>) {
             self.ask_ai_about_page(Some(crate::chat::SUMMARIZE_PROMPT));
         }
 
-        /// 「表示」>「このページについて AI に質問」（タブを添付して入力欄へ）
+        /// Attaches the tab and focuses the input field.
         #[unsafe(method(askAboutPage:))]
         fn ask_about_page(&self, _sender: Option<&AnyObject>) {
             self.ask_ai_about_page(None);
         }
 
-        /// 右クリック >「選択した部分を AI に説明してもらう」
         #[unsafe(method(explainSelection:))]
         fn explain_selection_action(&self, _sender: Option<&AnyObject>) {
             self.explain_selection();
         }
 
-        /// ⌘1〜⌘9（tag が 1〜9。9 は最後のタブ）
+        /// Cmd-1 to Cmd-9 (tag 1-9; 9 is the last tab).
         #[unsafe(method(selectTabByNumber:))]
         fn select_tab_by_number(&self, sender: &NSMenuItem) {
             if let Ok(number) = usize::try_from(sender.tag()) {
@@ -1800,7 +1692,7 @@ define_class!(
             }
         }
 
-        /// ツールバーの再読み込みボタン（読み込み中は中止）
+        /// Stops instead while loading.
         #[unsafe(method(reloadOrStop:))]
         fn reload_or_stop(&self, _sender: Option<&AnyObject>) {
             if let Some(web_view) = self.active_web_view() {
@@ -1812,13 +1704,12 @@ define_class!(
             }
         }
 
-        /// 「スペース」>「新規スペース…」
         #[unsafe(method(newSpace:))]
         fn new_space(&self, _sender: Option<&AnyObject>) {
             self.present_new_space();
         }
 
-        /// スペースの見出しの「＋」と右クリックメニューの「新しいタブ」（tag はスペースの位置）
+        /// The tag is the space index.
         #[unsafe(method(newTabInSpace:))]
         fn new_tab_in_space_action(&self, sender: Option<&AnyObject>) {
             if let Some(space) = self.space_for_tag(sender_tag(sender)) {
@@ -1826,7 +1717,7 @@ define_class!(
             }
         }
 
-        /// スペースを編集する（メニューバーからは表示中のタブのスペース）
+        /// From the menu bar, edits the active tab's space.
         #[unsafe(method(editSpace:))]
         fn edit_space(&self, sender: Option<&AnyObject>) {
             if let Some(space) = self.space_for_tag(sender_tag(sender)) {
@@ -1834,7 +1725,7 @@ define_class!(
             }
         }
 
-        /// スペースを削除する（メニューバーからは表示中のタブのスペース）
+        /// From the menu bar, deletes the active tab's space.
         #[unsafe(method(deleteSpace:))]
         fn delete_space(&self, sender: Option<&AnyObject>) {
             if let Some(space) = self.space_for_tag(sender_tag(sender)) {
@@ -1842,7 +1733,6 @@ define_class!(
             }
         }
 
-        /// 「表示」>「このサイトで広告をブロックしない」
         #[unsafe(method(toggleSiteContentBlocking:))]
         fn toggle_site_content_blocking(&self, _sender: Option<&AnyObject>) {
             if let Some(host) = self.active_host() {
@@ -1854,43 +1744,36 @@ define_class!(
             }
         }
 
-        /// 設定の「Cookie の同意を拒否」
         #[unsafe(method(rejectCookieConsentChanged:))]
         fn reject_cookie_consent_changed(&self, sender: &objc2_app_kit::NSSwitch) {
             cookie_consent::set_enabled(sender.state() == objc2_app_kit::NSControlStateValueOn);
         }
 
-        /// 設定の「同じサイトのタブをまとめる」
         #[unsafe(method(tabStacksChanged:))]
         fn tab_stacks_changed(&self, sender: &objc2_app_kit::NSSwitch) {
             site_stacks::set_enabled(sender.state() == objc2_app_kit::NSControlStateValueOn);
         }
 
-        /// 設定の「まとめないサイト」の「すべて解除」
         #[unsafe(method(clearNeverStack:))]
         fn clear_never_stack(&self, _sender: Option<&AnyObject>) {
             site_stacks::clear_never_stacked();
         }
 
-        /// まとめの見出しの右クリックの「まとめて閉じる」
         #[unsafe(method(closeTabStack:))]
         fn close_tab_stack_action(&self, sender: &NSMenuItem) {
             self.close_tab_stack(sender);
         }
 
-        /// まとめの見出しの右クリックの「新しいフォルダに移す」
         #[unsafe(method(moveTabStackToFolder:))]
         fn move_tab_stack_to_folder_action(&self, sender: &NSMenuItem) {
             self.move_tab_stack_to_folder(sender);
         }
 
-        /// まとめの見出しの右クリックの「このサイトはまとめない」
         #[unsafe(method(neverStackSite:))]
         fn never_stack_site_action(&self, sender: &NSMenuItem) {
             site_stacks::never_stack_site(sender);
         }
 
-        /// 設定の「使っていないタブをスリープ」
         #[unsafe(method(tabSleepChanged:))]
         fn tab_sleep_changed(&self, sender: &objc2_app_kit::NSSwitch) {
             tab_sleep::set_enabled(sender.state() == objc2_app_kit::NSControlStateValueOn);
@@ -1908,13 +1791,12 @@ define_class!(
             settings::set_new_tab_opens_agent(sender.state() == objc2_app_kit::NSControlStateValueOn);
         }
 
-        /// タブの右クリックの「ピン留め」/「ピン留めを外す」
         #[unsafe(method(togglePinTab:))]
         fn toggle_pin_tab(&self, sender: &NSMenuItem) {
             self.handle_folder_menu(sender, tab_groups::FolderMenu::Pin);
         }
 
-        /// ピン留めしたタブの行のピン（押すと外す）
+        /// The pin on a pinned tab's row; clicking unpins.
         #[unsafe(method(unpinTabRow:))]
         fn unpin_tab_row(&self, sender: &NSButton) {
             if let Some(id) = TabId::from_tag(sender.tag()) {
@@ -1922,37 +1804,31 @@ define_class!(
             }
         }
 
-        /// タブの右クリックの「フォルダに入れる」> フォルダ
         #[unsafe(method(moveTabToFolder:))]
         fn move_tab_to_folder(&self, sender: &NSMenuItem) {
             self.handle_folder_menu(sender, tab_groups::FolderMenu::MoveTo);
         }
 
-        /// タブの右クリックの「フォルダに入れる」>「新しいフォルダ…」
         #[unsafe(method(newTabFolder:))]
         fn new_tab_folder(&self, sender: &NSMenuItem) {
             self.handle_folder_menu(sender, tab_groups::FolderMenu::New);
         }
 
-        /// タブの右クリックの「フォルダから出す」
         #[unsafe(method(removeTabFromFolder:))]
         fn remove_tab_from_folder(&self, sender: &NSMenuItem) {
             self.handle_folder_menu(sender, tab_groups::FolderMenu::RemoveFrom);
         }
 
-        /// フォルダの見出しの右クリックの「名前を変更…」
         #[unsafe(method(renameTabFolder:))]
         fn rename_tab_folder_action(&self, sender: &NSMenuItem) {
             self.rename_tab_folder(sender);
         }
 
-        /// フォルダの見出しの右クリックの「フォルダを削除」
         #[unsafe(method(deleteTabFolder:))]
         fn delete_tab_folder_action(&self, sender: &NSMenuItem) {
             tab_groups::delete_tab_folder(sender);
         }
 
-        /// タブの右クリックの「タブをスリープ」
         #[unsafe(method(sleepTab:))]
         fn sleep_tab_action(&self, sender: &NSMenuItem) {
             if let Some(id) = TabId::from_tag(sender.tag()) {
@@ -1960,19 +1836,17 @@ define_class!(
             }
         }
 
-        /// 設定の「広告とトラッカーをブロック」
         #[unsafe(method(contentBlockingChanged:))]
         fn content_blocking_changed(&self, sender: &objc2_app_kit::NSSwitch) {
             crate::content_blocker::set_enabled(sender.state() == objc2_app_kit::NSControlStateValueOn);
         }
 
-        /// 「表示」>「原文と訳文を並べて翻訳」
         #[unsafe(method(translatePageBilingual:))]
         fn translate_page_bilingual(&self, _sender: Option<&AnyObject>) {
             self.toggle_bilingual_translation();
         }
 
-        /// 「表示」>「レシピを実行」・サイドバーの見出しの右クリックのレシピ
+        /// From the menu bar and the sidebar header context menu.
         #[unsafe(method(runRecipe:))]
         fn run_recipe_action(&self, sender: Option<&NSMenuItem>) {
             if let Some(id) = sender.and_then(recipes::recipe_id_of) {
@@ -1980,25 +1854,21 @@ define_class!(
             }
         }
 
-        /// 「ファイル」>「ほかのブラウザから取り込む…」
         #[unsafe(method(importFromBrowser:))]
         fn import_from_browser_action(&self, _sender: Option<&AnyObject>) {
             self.import_from_browser();
         }
 
-        /// 「レシピを管理…」
         #[unsafe(method(showRecipeSettings:))]
         fn show_recipe_settings(&self, _sender: Option<&AnyObject>) {
             self.open_agent_settings();
         }
 
-        /// 設定の「エージェント」のレシピの「追加…」
         #[unsafe(method(addRecipe:))]
         fn add_recipe_action(&self, _sender: Option<&AnyObject>) {
             self.add_recipe();
         }
 
-        /// 設定の「エージェント」のレシピの「実行」
         #[unsafe(method(runRecipeAt:))]
         fn run_recipe_at(&self, sender: &NSButton) {
             if let Some(id) = Self::recipe_id_at(sender.tag()) {
@@ -2006,47 +1876,43 @@ define_class!(
             }
         }
 
-        /// 設定の「エージェント」のレシピの「編集…」
         #[unsafe(method(editRecipe:))]
         fn edit_recipe_action(&self, sender: &NSButton) {
             self.edit_recipe(sender.tag());
         }
 
-        /// 設定の「エージェント」のレシピの「削除」
         #[unsafe(method(deleteRecipe:))]
         fn delete_recipe_action(&self, sender: &NSButton) {
             recipe_settings::delete_recipe(sender.tag());
         }
 
-        /// 「表示」>「リーダーモード」とアドレスバーのボタン
         #[unsafe(method(toggleReader:))]
         fn toggle_reader_action(&self, _sender: Option<&AnyObject>) {
             self.toggle_reader();
         }
 
-        /// 「ファイル」>「Markdown で作業フォルダに保存」
         #[unsafe(method(saveMarkdownClip:))]
         fn save_markdown_clip_action(&self, _sender: Option<&AnyObject>) {
             self.save_markdown_clip();
         }
 
-        /// 「表示」>「ページを翻訳」（訳してあれば原文に戻す）
+        /// Reverts to the original if already translated.
         #[unsafe(method(translatePage:))]
         fn translate_page_action(&self, _sender: Option<&AnyObject>) {
             self.toggle_translation();
         }
 
-        /// メニューの項目を使えるか。「ページを翻訳」は、訳してあれば「原文を表示」にする。
-        /// 「コンパクトなサイドバー」には、いまの状態のチェックを付ける
+        /// "Translate page" becomes "Show original" when translated; "Compact sidebar" gets a
+        /// checkmark reflecting its state.
         #[unsafe(method(validateMenuItem:))]
         fn validate_menu_item(&self, item: &NSMenuItem) -> bool {
-            // define_class! の中では、bool を返す途中の return が使えないので式で書く
+            // Written as one expression: no early bool return inside define_class!.
             let action = item.action();
-            // プライベートウィンドウにはスペースがない
+            // Private windows have no spaces.
             let is_space = [sel!(newSpace:), sel!(editSpace:), sel!(deleteSpace:), sel!(toggleChat:), sel!(newSpaceTerminal:)]
                 .iter()
                 .any(|a| action == Some(*a));
-            // AI に頼む項目は、通常のウィンドウで表示中のタブがあるときだけ
+            // AI items need a normal window with an active tab.
             let is_ai_page = [sel!(summarizePage:), sel!(askAboutPage:), sel!(explainSelection:), sel!(explainSelectionInline:)]
                 .iter()
                 .any(|a| action == Some(*a));
@@ -2060,9 +1926,9 @@ define_class!(
                 });
             }
             let is_clip = action == Some(sel!(saveMarkdownClip:));
-            // ページがなくても使えるが、プライベートウィンドウでは使わないもの
+            // Available without a page, but not in private windows.
             let is_space_only = action == Some(sel!(runRecipe:)) || action == Some(sel!(importFromBrowser:));
-            // 並べる翻訳は、訳していないときだけ（原文に戻すのは「原文を表示」で行う）
+            // Bilingual translation only when not translated; reverting is done via "Show original".
             let is_bilingual = action == Some(sel!(translatePageBilingual:));
             let is_site_blocking = action == Some(sel!(toggleSiteContentBlocking:));
             if is_site_blocking {
@@ -2186,7 +2052,7 @@ define_class!(
             self.find(Direction::Backward, FindMode::Next);
         }
 
-        /// 検索する文字が変わった（入力するたびに呼ばれる）
+        /// Called on every keystroke.
         #[unsafe(method(findFieldChanged:))]
         fn find_field_changed(&self, _sender: Option<&AnyObject>) {
             self.find(Direction::Forward, FindMode::NewQuery);
@@ -2202,15 +2068,11 @@ define_class!(
             downloads::manager(self.mtm()).show_window();
         }
 
-        /// 下部ターミナルの帯で、タブのターミナルかスペースのターミナルを選んだ
-
-        /// 帯の「+」・「表示」>「スペースのターミナルを追加」
         #[unsafe(method(newSpaceTerminal:))]
         fn new_space_terminal_action(&self, _sender: Option<&AnyObject>) {
             self.new_space_terminal();
         }
 
-        /// 帯の項目の閉じるボタン
         #[unsafe(method(closeSpaceTerminalButton:))]
         fn close_space_terminal_button(&self, sender: &NSButton) {
             if let Ok(index) = usize::try_from(sender.tag()) {
@@ -2218,7 +2080,6 @@ define_class!(
             }
         }
 
-        /// 帯の右クリックの「ターミナルを閉じる」
         #[unsafe(method(closeSpaceTerminal:))]
         fn close_space_terminal_action(&self, sender: &NSMenuItem) {
             if let Ok(index) = usize::try_from(sender.tag()) {
@@ -2238,8 +2099,8 @@ define_class!(
 );
 
 impl WindowController {
-    /// ツールバーのボタンの有効・無効と、出すアイコン（SF Symbols の名前と説明。変えないなら None）。
-    /// 戻る・進むの可否と、再読み込み / 中止の切り替え
+    /// Enabled state and icon (SF Symbol name and description; `None` to keep) for a toolbar
+    /// button: back/forward availability and the reload/stop toggle.
     fn toolbar_button_state(
         &self,
         identifier: &str,
@@ -2261,7 +2122,7 @@ impl WindowController {
         }
     }
 
-    /// ツールバーとサイドバーの背面を、ウィンドウがアクティブかどうかに合わせる
+    /// Matches toolbar and sidebar backgrounds to whether the window is active.
     fn refresh_chrome_backdrop(&self) {
         let ivars = self.ivars();
         let Some(window) = ivars.window.get() else {
@@ -2286,7 +2147,7 @@ impl WindowController {
         if let Some(panel) = ivars.terminal_panel.get() {
             crate::terminal::set_panel_active(panel, active);
         }
-        // テーマを変えるとウィンドウは前面から外れるので、ここで浮かべた Glass の下地も合わせる
+        // Changing the theme deactivates the window, so refresh floating Glass backgrounds here too.
         if let Some(find_bar) = ivars.find_bar.get() {
             find_bar.glass.refresh_theme();
         }
@@ -2295,22 +2156,19 @@ impl WindowController {
         }
     }
 
-    /// プライベートウィンドウか
     pub(crate) fn is_private(&self) -> bool {
         self.ivars().kind == WindowKind::Private
     }
 
-    /// 開いたページを履歴に残すか（プライベートウィンドウでは残さない）
     fn is_recording_history(&self) -> bool {
         !self.is_private()
     }
 
-    /// このコントローラの NSWindow（open_window の前は None）
+    /// `None` before open_window.
     pub(crate) fn window(&self) -> Option<&NSWindow> {
         self.ivars().window.get().map(|w| &**w)
     }
 
-    /// ウィンドウを前面に出し、`id` のタブに切り替える
     pub(crate) fn bring_tab_to_front(&self, id: TabId) {
         if let Some(window) = self.window() {
             window.makeKeyAndOrderFront(None);
@@ -2318,7 +2176,6 @@ impl WindowController {
         self.activate_tab(id);
     }
 
-    /// `matches` に当てはまる Web ビューを持つタブ
     pub(crate) fn find_tab(&self, matches: impl Fn(&WKWebView) -> bool) -> Option<TabId> {
         self.ivars()
             .tabs
@@ -2327,7 +2184,6 @@ impl WindowController {
             .find_map(|tab| matches(&tab.web_view).then_some(tab.id))
     }
 
-    /// `matches` に当てはまる Web ビュー
     pub(crate) fn find_web_view(
         &self,
         matches: impl Fn(&WKWebView) -> bool,
@@ -2340,9 +2196,9 @@ impl WindowController {
             .map(|tab| tab.web_view.clone())
     }
 
-    /// NSAlert をこのウィンドウのシートで出し、閉じたら押されたボタンで `on_response` を呼ぶ。
-    /// ウィンドウがなければすぐに `NSModalResponseAbort` で呼ぶ。
-    /// シートは閉じるまで sheets に入れておく
+    /// Shows an NSAlert as a sheet on this window and calls `on_response` with the pressed button;
+    /// without a window, calls it immediately with `NSModalResponseAbort`. The sheet is kept in
+    /// `sheets` until closed.
     pub(crate) fn present_alert_sheet(
         &self,
         alert: &NSAlert,
@@ -2371,7 +2227,7 @@ impl WindowController {
             split_ratio: Cell::new(split::DEFAULT_SPLIT_RATIO),
             ..Ivars::default()
         });
-        // SAFETY: ivars を設定した直後に、親クラス NSObject の init を 1 回だけ呼ぶ
+        // SAFETY: Calls NSObject's init exactly once, right after setting the ivars.
         unsafe { msg_send![super(this), init] }
     }
 
@@ -2379,11 +2235,10 @@ impl WindowController {
         let mtm = self.mtm();
         let ivars = self.ivars();
         self.load_preferences();
-        // 保存したウィンドウは、閉じたときのサイドバーの開閉状態に戻す
+        // Restore sidebar visibility, chat column width and terminal height from the saved window.
         if let Some(hidden) = saved.as_ref().and_then(|s| s.sidebar_hidden) {
             ivars.sidebar_hidden.set(hidden);
         }
-        // チャットのカラムの幅と、ターミナルの高さも閉じたときのとおりにする
         if let Some(width) = saved.as_ref().and_then(|s| s.chat_width) {
             ivars
                 .chat_width
@@ -2393,10 +2248,10 @@ impl WindowController {
             ivars.terminal_height.set(height);
         }
         let window = self.make_browser_window();
-        // プライベートウィンドウは、ダーク表示と紫がかったアドレスバーで見分けられるようにする
+        // Private windows use dark appearance and a purple-tinted address bar to stand out.
         if self.is_private() {
             window.setAppearance(
-                // SAFETY: AppKit が定義する定数を読むだけ
+                // SAFETY: Reads a constant defined by AppKit.
                 NSAppearance::appearanceNamed(unsafe { NSAppearanceNameDarkAqua }).as_deref(),
             );
         }
@@ -2407,17 +2262,17 @@ impl WindowController {
         let root = window.contentView().expect("window has a content view");
         let bounds = root.bounds();
 
-        // ページの板のまわりのぼかし（いちばん奥。位置は layout_content で合わせる）
+        // Blur around the page panel (backmost; positioned in layout_content).
         let frame_backdrop = ui::chrome_backdrop(mtm);
         root.addSubview(&frame_backdrop);
         let _ = ivars.frame_backdrop.set(frame_backdrop);
 
-        // WKWebView を並べる領域。ウィンドウより一回り小さい角丸の板にする（位置は layout_content で合わせる）
+        // Web view area: a rounded panel slightly inset from the window (positioned in layout_content).
         let container = NSView::initWithFrame(NSView::alloc(mtm), bounds);
         ui::round_corners(&container, layout::PAGE_CORNER_RADIUS);
         root.addSubview(&container);
 
-        // ツールバーの背面のぼかし（ページより手前。高さは layout_content で合わせる）
+        // Toolbar background blur, above the page (height set in layout_content).
         let backdrop = ui::chrome_backdrop(mtm);
         backdrop.setAutoresizingMask(
             NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewMinYMargin,
@@ -2429,7 +2284,7 @@ impl WindowController {
         root.addSubview(&sidebar);
         let _ = ivars.sidebar.set(sidebar);
         let _ = ivars.tab_list.set(tab_list);
-        // サイドバーの右端（ページより手前に置いて、ドラッグを受け取る）
+        // Sidebar edge, placed above the page so it receives drags.
         let divider = sidebar::make_sidebar_divider(mtm);
         root.addSubview(&divider);
         let _ = ivars.sidebar_divider.set(divider);
@@ -2443,8 +2298,8 @@ impl WindowController {
         let _ = ivars.link_status.set(link_status);
 
         let _ = ivars.window.set(window.clone());
-        // ツールバーの高さの変化（全画面など）を受けて、サイドバーとページの配置を更新する
-        // SAFETY: 監視の解除は window_closed で、同じ self とキーで行う。context は使わない（null）
+        // Track toolbar height changes (e.g. full screen) to relayout the sidebar and page.
+        // SAFETY: Removed in window_closed with the same self and key; context is unused (null).
         unsafe {
             window.addObserver_forKeyPath_options_context(
                 self,
@@ -2454,19 +2309,19 @@ impl WindowController {
             );
         }
         let _ = ivars.container.set(container);
-        // プライベートウィンドウは、ほかのウィンドウと Cookie などを共有しない設定にする
-        // （通常のウィンドウは、タブのスペースごとの設定を使う）
+        // Private windows get a configuration that shares no cookies etc. with other windows;
+        // normal windows use per-space configurations.
         if self.is_private() {
             let _ = ivars.configuration.set(private_configuration(mtm));
         }
 
-        // 位置と大きさは、中身をすべて作ってから決める（先に決めるとツールバーの分だけ高くなる）
+        // Place the window only after building its content; otherwise it grows by the toolbar height.
         self.place_window(&window, saved_frame.as_deref());
         window.makeKeyAndOrderFront(None);
 
-        // 前回開いていたターミナルとチャットは、表示中のタブに切り替えたとき（sync_tab_panels）に開き直す
+        // Terminal and chat from the previous session reopen when their tab is shown (sync_tab_panels).
         self.restore_tabs(saved, url);
-        // 新しいタブのページなら、新しいタブを開いたときと同じくアドレスバーを入力の対象にする
+        // On a new tab page, focus the address bar as when opening a new tab.
         if self.new_tab_page_shown() {
             self.select_address_bar();
         } else if let Some(web_view) = self.active_web_view() {
@@ -2474,7 +2329,7 @@ impl WindowController {
         }
     }
 
-    /// 設定（サイドバーの表示とターミナルの高さ）を読む
+    /// Reads sidebar visibility and terminal height preferences.
     fn load_preferences(&self) {
         let ivars = self.ivars();
         let defaults = NSUserDefaults::standardUserDefaults();
@@ -2502,16 +2357,16 @@ impl WindowController {
         });
     }
 
-    /// ブラウザのウィンドウを作る（2 枚目からは手前のウィンドウから少しずらす）
+    /// Windows after the first are offset from the front window.
     fn make_browser_window(&self) -> Retained<NSWindow> {
         let mtm = self.mtm();
         let style = NSWindowStyleMask::Titled
             | NSWindowStyleMask::Closable
             | NSWindowStyleMask::Miniaturizable
             | NSWindowStyleMask::Resizable
-            // ページをツールバーの下まで広げ、ツールバーを半透明にする
+            // Extend the page under a translucent toolbar.
             | NSWindowStyleMask::FullSizeContentView;
-        // SAFETY: NSWindow の指定イニシャライザ initWithContentRect:styleMask:backing:defer: を、宣言どおりの型の引数で呼ぶ
+        // SAFETY: NSWindow's designated initializer initWithContentRect:styleMask:backing:defer:, with correctly typed arguments.
         let window: Retained<BrowserWindow> = unsafe {
             msg_send![
                 BrowserWindow::alloc(mtm),
@@ -2527,20 +2382,18 @@ impl WindowController {
         let window: Retained<NSWindow> = Retained::into_super(window);
         keep_when_closed(&window);
         window.setTitle(&NSString::from_str("noctis"));
-        // タイトルバーとツールバーを一体にしてタイトル文字は出さない。
-        // 高さは薄い Compact（約38pt。NSToolbar ではこれより薄くできない）
-        // （タイトルはウィンドウメニューや Mission Control で使われる）
+        // Unified title bar and toolbar without visible title text (the title is still used by the
+        // Window menu and Mission Control). Compact height (~38pt) is the thinnest NSToolbar allows.
         window.setTitleVisibility(NSWindowTitleVisibility::Hidden);
         window.setToolbarStyle(NSWindowToolbarStyle::UnifiedCompact);
-        // 標準のタイトルバー背景は消し、デスクトップを透かすぼかし（toolbar_backdrop）を自前で敷く
+        // Hide the standard title bar background; toolbar_backdrop provides a desktop-revealing blur.
         window.setTitlebarAppearsTransparent(true);
         window.setDelegate(Some(ProtocolObject::from_ref(self)));
         window
     }
 
-    /// ウィンドウの位置と大きさを決める。保存したウィンドウは閉じたときのとおりにする。
-    /// 2 枚目からは手前のウィンドウと同じ大きさで、少しずらして重ねる。
-    /// 1 枚目は最後に使ったウィンドウの位置と大きさ（なければ画面の中央）
+    /// Saved windows restore their frame. Later windows match the front window's size, offset
+    /// slightly; the first uses the last-used frame, or is centered on screen.
     fn place_window(&self, window: &NSWindow, saved: Option<&str>) {
         if let Some(frame) = saved {
             window.setFrameFromString(&NSString::from_str(frame));
@@ -2565,12 +2418,12 @@ impl WindowController {
         }
     }
 
-    /// ウィンドウの位置と大きさが変わった。次に開くときのために保存する
+    /// Saves the frame for the next launch.
     fn remember_frame(&self) {
         let Some(window) = self.ivars().window.get() else {
             return;
         };
-        // 表示する前（開くときに位置と大きさを決めている間）と、全画面のときは保存しない
+        // Don't save before the window is shown (while it is being placed) or in full screen.
         if !window.isVisible() {
             return;
         }
@@ -2578,7 +2431,7 @@ impl WindowController {
             return;
         }
         if !crate::profile::is_temporary() {
-            // SAFETY: NSString を値として保存するだけ
+            // SAFETY: Stores an NSString value.
             unsafe {
                 NSUserDefaults::standardUserDefaults().setObject_forKey(
                     Some(&window.stringWithSavedFrame()),
@@ -2589,10 +2442,9 @@ impl WindowController {
         crate::app::save_all_sessions();
     }
 
-    /// 保存するこのウィンドウのタブ（保存するタブがなければ None）
+    /// `None` when there are no tabs to save.
     pub(crate) fn saved_window(&self) -> Option<session::SavedWindow> {
         let ivars = self.ivars();
-        // プライベートウィンドウは保存しない
         if self.is_private() {
             return None;
         }
@@ -2600,7 +2452,7 @@ impl WindowController {
         let active = ivars.active_tab.get();
         let mut saved = Vec::new();
         let mut active_index = 0;
-        // 左右に並べているタブの、保存するタブの中での位置
+        // Indexes of the Split View tabs among the saved tabs.
         let pair = ivars.split.get();
         let (mut split_left, mut split_right) = (None, None);
         for tab in tabs.iter() {
@@ -2619,7 +2471,7 @@ impl WindowController {
             }
             saved.push(entry);
         }
-        // 片方が保存されない（空のページ）なら、組も保存しない
+        // Drop the pair if either side isn't saved (empty page).
         let split = split_left.zip(split_right);
         let collapsed = ivars.collapsed_spaces.borrow().iter().cloned().collect();
         let frame = ivars
@@ -2639,9 +2491,9 @@ impl WindowController {
         })
     }
 
-    /// ウィンドウを閉じた。タブの監視を外して、保存するウィンドウから外す
+    /// Removes tab observers and drops the window from the saved session.
     pub(crate) fn window_closed(&self) {
-        // CONTROLLERS から外すと最後の強参照がなくなるので、この関数を抜けるまで自分を保つ
+        // Removing from CONTROLLERS drops the last strong reference, so keep self alive until return.
         let keep = self.retain();
         let ids: Vec<TabId> = self.ivars().tabs.borrow().iter().map(|t| t.id).collect();
         for id in ids {
@@ -2654,7 +2506,7 @@ impl WindowController {
         }
         self.hide_suggestions();
         if let Some(window) = self.ivars().window.get() {
-            // SAFETY: open_window で同じ self とキーで始めた監視を解除する
+            // SAFETY: Removes the observer added in open_window with the same self and key.
             unsafe {
                 window.removeObserver_forKeyPath(self, &NSString::from_str("contentLayoutRect"));
             }
@@ -2664,9 +2516,9 @@ impl WindowController {
         save_all_sessions();
     }
 
-    /// 閉じるタブの Web ビューを外す（insert_tab で始めた監視とデリゲートを解く）
+    /// Undoes the observers and delegates set up in insert_tab.
     pub(crate) fn detach_web_view(&self, web_view: &WKWebView) {
-        // SAFETY: insert_tab で同じキーを self が監視し、デリゲートに self を設定している
+        // SAFETY: insert_tab made self observe these keys and set self as delegate.
         unsafe {
             for key in OBSERVED_KEYS {
                 web_view.removeObserver_forKeyPath(self, &NSString::from_str(key));
@@ -2674,7 +2526,7 @@ impl WindowController {
             web_view.setNavigationDelegate(None);
             web_view.setUIDelegate(None);
         }
-        // 入れ物ごと外す（Web インスペクタを開いていれば、それも入れ物の中にある）
+        // Remove the whole host view (it also contains Web Inspector if open).
         if let Some(host) = tabs::tab_host(web_view) {
             host.removeFromSuperview();
         }
@@ -2687,8 +2539,8 @@ impl WindowController {
     }
 }
 
-/// メニュー項目・ボタンの tag（それ以外から呼ばれたら None）。
-/// メニューバーの項目の tag は 0 なので、スペースのメニューバーの項目には -1 を入れて区別する
+/// Tag of the sending menu item or button (`None` otherwise). Menu bar items have tag 0, so
+/// space menu bar items use -1 to tell them apart.
 fn sender_tag(sender: Option<&AnyObject>) -> Option<isize> {
     let sender = sender?;
     let tag = if let Some(item) = sender.downcast_ref::<NSMenuItem>() {
@@ -2700,9 +2552,9 @@ fn sender_tag(sender: Option<&AnyObject>) -> Option<isize> {
 }
 
 impl WindowController {
-    /// カメラ・マイク・位置情報の許可。スペースに記録があればそれを使い、なければ尋ねて記録する。
-    /// `permissions` が複数（カメラとマイク）なら、すべて許可してあるときだけ許可する。
-    /// プライベートウィンドウでは毎回尋ね、記録しない
+    /// Camera, microphone and location permission: uses the space's stored decision, otherwise
+    /// asks and stores it. Multiple `permissions` (camera + mic) are granted only if all are
+    /// allowed. Private windows ask every time and store nothing.
     fn ask_site_permission(
         &self,
         web_view: &WKWebView,

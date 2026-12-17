@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! アドレスバー（入力・候補・鍵の表示）。
+//! Address bar: input, suggestions and the security indicator.
 
 use crate::cocoa::select_all_text;
 use objc2::rc::Retained;
@@ -24,8 +24,8 @@ use crate::window::WindowController;
 use crate::{library, security, suggestions};
 
 define_class!(
-    /// アドレスバーの中身を並べるビュー。文字欄の上下の空いたところを押しても、
-    /// 文字欄を押したことにする（カプセル全体を押せる範囲にする）。
+    /// Container of the address bar contents. Clicks in the empty space above or below the text
+    /// field go to the field, so the whole capsule is clickable.
     #[unsafe(super(NSView, NSResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "NoctisAddressBarContent"]
@@ -34,7 +34,7 @@ define_class!(
     impl AddressBarContent {
         #[unsafe(method_id(hitTest:))]
         fn hit_test(&self, point: NSPoint) -> Option<Retained<NSView>> {
-            // SAFETY: NSView の同名のメソッドを呼ぶだけ
+            // SAFETY: Calls the superclass NSView implementation.
             let hit: Option<Retained<NSView>> = unsafe { msg_send![super(self), hitTest: point] };
             match hit {
                 Some(view) if is_same_object(&*view, self) => self
@@ -49,18 +49,17 @@ define_class!(
 );
 
 define_class!(
-    /// アドレスバーの文字欄。編集していないときにクリックしたら、全体を選ぶ
-    /// （すぐに打ち直せるように。ドラッグして一部を選んだときは、その選択のままにする）
+    /// Address text field. A click that starts editing selects all text so it can be retyped;
+    /// a drag selection is kept as is.
     #[unsafe(super(NSTextField, NSControl, NSView, NSResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "NoctisAddressField"]
     struct AddressField;
 
     impl AddressField {
-        /// クリックで入力の対象になったら、そのクリックの終わりに全体を選ぶ印を付ける
         #[unsafe(method(becomeFirstResponder))]
         fn become_first_responder(&self) -> bool {
-            // SAFETY: NSTextField の同名のメソッドを呼ぶだけ
+            // SAFETY: Calls the superclass NSTextField implementation.
             let became: bool = unsafe { msg_send![super(self), becomeFirstResponder] };
             let by_click = NSApplication::sharedApplication(self.mtm())
                 .currentEvent()
@@ -71,7 +70,7 @@ define_class!(
 
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, event: &NSEvent) {
-            // SAFETY: NSTextField の同名のメソッドを呼ぶだけ（編集を始め、マウスを離すまで追う）
+            // SAFETY: Calls NSTextField's mouseDown:, which edits and tracks until mouse up.
             let _: () = unsafe { msg_send![super(self), mouseDown: event] };
             let caret_only = self
                 .currentEditor()
@@ -80,9 +79,9 @@ define_class!(
                 && caret_only
                 && let Some(editor) = self.currentEditor()
             {
-                // 編集中の文字だけを選ぶ（selectText は編集を終えて始め直すので、決定の操作が送られ、
-                // ページを読み込み直してしまう）
-                // SAFETY: sender は使われず、nil でよい
+                // Select within the editor: selectText restarts editing, which sends the action
+                // and reloads the page.
+                // SAFETY: The sender is unused and may be nil.
                 unsafe { editor.selectAll(None) };
             }
         }
@@ -90,13 +89,13 @@ define_class!(
 );
 
 thread_local! {
-    /// アドレスバーがクリックで入力の対象になったところ（そのクリックの終わりに全体を選ぶ）
+    /// Set when a click focused the address bar; the text is selected when that click ends.
     static SELECT_ALL_ON_CLICK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 impl AddressBarContent {
     fn new(mtm: MainThreadMarker) -> Retained<Self> {
-        // SAFETY: NSView の init を呼ぶだけ
+        // SAFETY: Calls NSView's init.
         unsafe { msg_send![Self::alloc(mtm), init] }
     }
 }
@@ -105,50 +104,43 @@ pub(crate) const ADDRESS_BAR_MIN_WIDTH: f64 = 240.0;
 
 pub(crate) const ADDRESS_BAR_MAX_WIDTH: f64 = 640.0;
 
-/// 高さ。ツールバー（40pt）の上下に 8pt ずつ余白を残す。ツールバーが項目に許す高さ（約 23pt）より高いので、
-/// toolbar.rs で入れ物に入れてはみ出させる
+/// Leaves 8pt above and below in the 40pt toolbar. Taller than the ~23pt the toolbar allows
+/// items, so toolbar.rs puts it in a container it can overflow.
 pub(crate) const ADDRESS_BAR_HEIGHT: f64 = 24.0;
 
-/// 角の丸み（サイドバーのタブの行とそろえる）
+/// Matches the sidebar tab rows.
 pub(crate) const ADDRESS_BAR_CORNER_RADIUS: f64 = super::sidebar::TAB_ROW_CORNER_RADIUS;
 
-/// アドレスバーの文字の大きさ
 pub(crate) const ADDRESS_BAR_FONT_SIZE: f64 = 13.0;
 
-/// アドレスバー背景の濃さ（文字色に対する不透明度）
+/// Background opacity, relative to the label color.
 pub(crate) const ADDRESS_BAR_FILL_ALPHA: f64 = 0.1;
 
-/// ダークのテーマでのアドレスバーの背景の濃さ（サイドバーの表示中のタブの行と同じ）
+/// Dark appearance; matches the active tab row in the sidebar.
 const ADDRESS_BAR_DARK_FILL_ALPHA: f64 = 0.18;
 
-/// アドレスバーの左右の内側の余白
 pub(crate) const ADDRESS_BAR_PADDING: f64 = 10.0;
 
-/// プライベートウィンドウのアドレスバーの背景（紫）の濃さ
 pub(crate) const PRIVATE_ADDRESS_BAR_ALPHA: f64 = 0.35;
 
-/// アドレスバーの右端から星（ブックマーク）までの間隔
+/// Gap between the right edge and the bookmark star.
 pub(crate) const BOOKMARK_BUTTON_INSET: f64 = 6.0;
 
-/// アドレスバーの右端に並べるボタン（翻訳・広告ブロック・星）の間隔
 const TRAILING_BUTTON_SPACING: f64 = 6.0;
 
-/// パスワードアプリを開くボタンのアイコン（パスワードの欄があるページでだけ出す）
+/// Shown only on pages with a password field.
 const PASSWORD_SYMBOL: &str = "key";
 
-/// 翻訳のボタンのアイコン（訳してあるときは、アクセントカラーで塗る）
+/// Tinted with the accent color while translated.
 const TRANSLATE_SYMBOL: &str = "translate";
 
-/// 広告ブロックのボタンのアイコン（ブロックしている / このサイトでは止めている）
+/// Ad blocking active / disabled for this site.
 const BLOCKER_ON_SYMBOL: &str = "shield.lefthalf.filled";
 const BLOCKER_OFF_SYMBOL: &str = "shield.slash";
 
 impl WindowController {
-    /// アドレスバーを作る（ツールバーの左右中央に置く。幅は空きに合わせて最小〜最大の間で伸縮）。
-    /// 枠なしの文字欄を半透明の角丸の背景（NSBox）に載せる
-    /// アドレスバーの文字欄（枠と背景のない 1 行の入力欄）
     fn make_address_field(&self) -> Retained<NSTextField> {
-        // SAFETY: NSTextField のクラスメソッドを、子クラスに対して呼ぶだけ（子クラスのインスタンスが返る）
+        // SAFETY: An NSTextField class method called on the subclass returns a subclass instance.
         let address_bar: Retained<AddressField> = unsafe {
             msg_send![AddressField::class(), textFieldWithString: &*NSString::from_str("")]
         };
@@ -158,7 +150,7 @@ impl WindowController {
         address_bar.setFocusRingType(NSFocusRingType::None);
         address_bar.setUsesSingleLineMode(true);
         address_bar.setFont(Some(&NSFont::systemFontOfSize(ADDRESS_BAR_FONT_SIZE)));
-        // ダークのテーマでは白にする（標準の文字の色は灰色に寄って見える）
+        // White in dark appearance; the standard label color looks grayish.
         address_bar.setTextColor(Some(&crate::ui::appearance_color(
             NSColor::labelColor(),
             NSColor::whiteColor(),
@@ -167,17 +159,16 @@ impl WindowController {
         address_bar
             .setPlaceholderString(Some(&NSString::from_str("検索または Web サイト名を入力")));
         address_bar.setTranslatesAutoresizingMaskIntoConstraints(false);
-        // SAFETY: self はウィンドウが閉じるまで生きている（target と delegate は弱参照）
+        // SAFETY: `self` lives until the window closes; target and delegate are weak.
         unsafe {
             address_bar.setTarget(Some(self));
             address_bar.setAction(Some(sel!(addressEntered:)));
-            // 入力中の候補（controlTextDidChange: など）を受け取る
+            // Receives controlTextDidChange: for suggestions.
             address_bar.setDelegate(Some(ProtocolObject::from_ref(self)));
         }
         address_bar
     }
 
-    /// アドレスバーの右端に並べるボタン（翻訳・広告ブロック・星）と、それを並べた NSStackView
     fn make_trailing_buttons(&self) -> (Retained<NSStackView>, [Retained<NSButton>; 5]) {
         let mtm = self.mtm();
         let password_button = secondary_symbol_button(
@@ -244,8 +235,8 @@ impl WindowController {
         )
     }
 
-    /// アドレスバー（Split View のもう一方のカプセルも）の板を整える。角を丸め、テーマに合わせて塗る
-    /// （プライベートウィンドウは紫）
+    /// Styles an address bar plate (also the second Split View capsule): rounded and filled for the
+    /// current appearance, purple in private windows.
     pub(super) fn style_address_plate(&self, plate: &NSBox) {
         plate.setBoxType(NSBoxType::Custom);
         plate.setTitlePosition(NSTitlePosition::NoTitle);
@@ -261,7 +252,6 @@ impl WindowController {
         plate.setTranslatesAutoresizingMaskIntoConstraints(false);
     }
 
-    /// アドレスバーの板
     fn make_address_plate(&self) -> Retained<NSBox> {
         let plate = NSBox::new(self.mtm());
         self.style_address_plate(&plate);
@@ -273,9 +263,8 @@ impl WindowController {
         let ivars = self.ivars();
         let address_bar = self.make_address_field();
 
-        // サイドバーのタブの行と同じく、角を丸めた板を塗る（Liquid Glass は使わない）
+        // A filled rounded plate, matching the sidebar tab rows (no Liquid Glass).
         let address_box = self.make_address_plate();
-        // プライベートウィンドウは、ダーク表示と紫がかったアドレスバーで見分けられるようにする
         if self.is_private() {
             address_bar.setPlaceholderString(Some(&NSString::from_str(
                 "プライベートブラウズ — 検索または Web サイト名を入力",
@@ -284,7 +273,7 @@ impl WindowController {
         let content = AddressBarContent::new(mtm);
         address_box.setContentView(Some(&content));
         content.addSubview(&address_bar);
-        // 左端の鍵（接続の安全性。押すと説明と証明書を出す）
+        // Leading lock: clicking shows connection details and the certificate.
         let security_button = secondary_symbol_button(
             mtm,
             "lock.fill",
@@ -302,7 +291,6 @@ impl WindowController {
             .centerYAnchor()
             .constraintEqualToAnchor(&content.centerYAnchor())
             .setActive(true);
-        // 右端に鍵（パスワード）・翻訳・広告ブロック・星（ブックマーク）を並べる（隠したボタンは詰める）
         let (
             trailing,
             [
@@ -322,7 +310,7 @@ impl WindowController {
             .centerYAnchor()
             .constraintEqualToAnchor(&content.centerYAnchor())
             .setActive(true);
-        // 鍵を出すときと出さないときで、文字欄の左端を切り替える（refresh_security_button）
+        // The field's leading edge depends on whether the lock is shown (refresh_security_button).
         let leading_plain = address_bar
             .leadingAnchor()
             .constraintEqualToAnchor_constant(&content.leadingAnchor(), ADDRESS_BAR_PADDING);
@@ -342,7 +330,7 @@ impl WindowController {
             .heightAnchor()
             .constraintEqualToConstant(ADDRESS_BAR_HEIGHT)
             .setActive(true);
-        // 幅の決まりは入れ物に付ける（Split View のときは、入れ物の中を左右に分ける）
+        // Width constraints go on the holder, which splits in two in Split View.
         let holder = self.make_address_holder(&address_box);
         let _ = ivars.address_holder.set(holder);
         let _ = ivars.address_box.set(address_box);
@@ -370,7 +358,7 @@ impl WindowController {
             .is_some_and(|a| is_same_object(&**a, control))
     }
 
-    /// アドレスバーの入力中のキー操作。↑↓ で候補を選び、esc で候補を閉じる。処理したら true
+    /// Handles ↑↓ to choose suggestions and esc to close them. Returns true if handled.
     pub(crate) fn address_bar_command(&self, text_view: &NSTextView, command: Sel) -> bool {
         let Some(popup) = self.ivars().suggestions.get().filter(|p| p.is_visible()) else {
             return false;
@@ -380,7 +368,6 @@ impl WindowController {
         } else if command == sel!(moveUp:) {
             -1
         } else if command == sel!(cancelOperation:) {
-            // 選ぶ前の入力に戻して候補を閉じる
             text_view.setString(&NSString::from_str(&popup.typed()));
             self.hide_suggestions();
             return true;
@@ -393,7 +380,6 @@ impl WindowController {
         true
     }
 
-    /// アドレスバーの入力に合う候補（ブックマークと履歴）を出す
     pub(crate) fn update_suggestions(&self) {
         let (Some(window), Some(address_bar), Some(anchor)) = (
             self.ivars().window.get(),
@@ -428,7 +414,6 @@ impl WindowController {
         }
     }
 
-    /// 候補をクリックした。表示中のタブで開く
     pub(crate) fn suggestion_clicked(&self, index: usize) {
         let url = self
             .ivars()
@@ -454,13 +439,12 @@ impl WindowController {
         }
     }
 
-    /// アドレスバーの鍵を、表示中のページの接続の安全性に合わせる
     pub(crate) fn refresh_security_button(&self) {
         let Some((button, leading_plain, leading_with_icon)) = self.ivars().security_button.get()
         else {
             return;
         };
-        // 設定を開いている間は、ページの鍵を出さない
+        // No page lock while settings are shown.
         let symbol = self
             .active_web_view()
             .filter(|_| !self.settings_visible())
@@ -480,7 +464,7 @@ impl WindowController {
 }
 
 impl WindowController {
-    /// アドレスバーの翻訳のボタンを、表示中のタブの翻訳の状態に合わせる（Web のページでなければ隠す）
+    /// Hidden on non-web pages.
     pub(crate) fn refresh_translate_button(&self) {
         let Some(button) = self.ivars().translate_button.get() else {
             return;
@@ -503,7 +487,7 @@ impl WindowController {
         self.refresh_reader_button();
     }
 
-    /// アドレスバーの広告ブロックのボタンを、表示中のページに合わせる（使えないときは隠す）
+    /// Hidden when ad blocking can't apply.
     pub(crate) fn refresh_blocker_button(&self) {
         let Some(button) = self.ivars().blocker_button.get() else {
             return;

@@ -2,8 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! 「ファイル」>「ほかのブラウザから取り込む…」。Safari・Chrome 系・Firefox 系のブックマークと履歴を、
-//! 選んだスペースに足す（読み込みは `noctis_storage::import`。Safari のブックマークだけはここで読む）。
+//! File > Import from Other Browsers: adds bookmarks and history to the chosen space.
+//! Parsing lives in `noctis_storage::import`, except Safari bookmarks, which are read here.
 
 use std::path::{Path, PathBuf};
 
@@ -24,43 +24,39 @@ use objc2_foundation::{
 use super::WindowController;
 use super::agent_prompt_settings::choice_popup;
 
-/// シートの、見出しの幅・欄の幅・1 行の高さ
+/// Sheet layout: label column width, field width, row height.
 const LABEL_WIDTH: f64 = 90.0;
 const FIELD_WIDTH: f64 = 280.0;
 const ROW_HEIGHT: f64 = 30.0;
 
-/// システム設定の「フルディスクアクセス」を開く URL
 const FULL_DISK_ACCESS_URL: &str =
     "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles";
 
-/// Safari のリーディングリストのフォルダ（ブックマークとしては取り込まない）
+/// Safari's Reading List folder, which is not imported as bookmarks.
 const SAFARI_READING_LIST: &str = "com.apple.ReadingList";
 
-/// 取り込むもの
 #[derive(Clone, Copy)]
 struct Choice {
     bookmarks: bool,
     history: bool,
 }
 
-/// 取り込んだ件数
 struct Imported {
     bookmarks: usize,
     history: usize,
 }
 
-/// ホームフォルダ
 fn home() -> Option<PathBuf> {
     std::env::var_os("HOME").map(PathBuf::from)
 }
 
-/// Safari の Bookmarks.plist のブックマーク（フォルダは平らにする。リーディングリストは除く）
+/// Bookmarks from Safari's Bookmarks.plist, flattened, excluding the Reading List.
 fn safari_bookmarks(profile: &Path) -> Result<Vec<Bookmark>, ImportError> {
     let path = profile.join("Bookmarks.plist");
-    // 先に Rust で開いて、読ませてもらえないか（フルディスクアクセスがないなど）を確かめる
+    // Read with Rust first to surface permission errors (e.g. no Full Disk Access).
     let bytes = std::fs::read(&path)?;
     let data = NSData::with_bytes(&bytes);
-    // SAFETY: format に null を渡してよい（形式を受け取らない）。data はこの関数の間生きている
+    // SAFETY: `format` may be null (not requested); `data` outlives the call.
     let root = unsafe {
         NSPropertyListSerialization::propertyListWithData_options_format_error(
             &data,
@@ -74,7 +70,6 @@ fn safari_bookmarks(profile: &Path) -> Result<Vec<Bookmark>, ImportError> {
     Ok(out)
 }
 
-/// plist の辞書の文字列の値
 fn plist_string(dict: &NSDictionary, key: &str) -> Option<String> {
     dict.objectForKey(&NSString::from_str(key))
         .and_then(|v| v.downcast::<NSString>().ok())
@@ -118,7 +113,6 @@ fn walk_safari(node: &AnyObject, out: &mut Vec<Bookmark>) {
     }
 }
 
-/// ブックマークを読む（Safari はここで、ほかは storage で）
 fn read_bookmarks(source: &Source) -> Result<Vec<Bookmark>, ImportError> {
     if source.family == Family::Safari {
         safari_bookmarks(&source.profile)
@@ -127,7 +121,6 @@ fn read_bookmarks(source: &Source) -> Result<Vec<Bookmark>, ImportError> {
     }
 }
 
-/// `source` から `space` に取り込む
 fn run_import(source: &Source, space: &str, choice: Choice) -> Result<Imported, ImportError> {
     let read_marks: Vec<Bookmark> = if choice.bookmarks {
         read_bookmarks(source)?
@@ -140,7 +133,7 @@ fn run_import(source: &Source, space: &str, choice: Choice) -> Result<Imported, 
         Vec::new()
     };
     let now = crate::library::now();
-    // 追加した時刻が分からないものは、いまにする
+    // Bookmarks without a creation time get the current time.
     let read_marks: Vec<Bookmark> = read_marks
         .into_iter()
         .map(|b| Bookmark {
@@ -160,7 +153,6 @@ fn run_import(source: &Source, space: &str, choice: Choice) -> Result<Imported, 
     }
 }
 
-/// 読めなかったときの説明
 fn error_message(source: &Source, error: &ImportError) -> String {
     match error {
         ImportError::NoPermission => format!(
@@ -176,7 +168,6 @@ fn error_message(source: &Source, error: &ImportError) -> String {
     }
 }
 
-/// 見出しを置く
 fn add_label(form: &NSView, text: &str, y: f64) {
     let label = NSTextField::labelWithString(&NSString::from_str(text), form.mtm());
     label.setAlignment(NSTextAlignment::Right);
@@ -187,9 +178,9 @@ fn add_label(form: &NSView, text: &str, y: f64) {
     form.addSubview(&label);
 }
 
-/// チェックボックス（入れた状態）
+/// Checkbox, initially checked.
 fn checkbox(form: &NSView, title: &str, x: f64, y: f64) -> Retained<NSButton> {
-    // SAFETY: target・action は持たせない（値を後で読むだけ）
+    // SAFETY: No target or action; the state is only read later.
     let button = unsafe {
         NSButton::checkboxWithTitle_target_action(
             &NSString::from_str(title),
@@ -208,7 +199,7 @@ fn checkbox(form: &NSView, title: &str, x: f64, y: f64) -> Retained<NSButton> {
 }
 
 impl WindowController {
-    /// 「ファイル」>「ほかのブラウザから取り込む…」。取り込むブラウザ・項目・スペースを選ぶシートを出す
+    /// Shows the sheet for choosing the source browser, items and destination space.
     pub(crate) fn import_from_browser(&self) {
         let mtm = self.mtm();
         let sources = home().map_or_default(|h| import::detect(&h));
@@ -288,19 +279,18 @@ impl WindowController {
             if !choice.bookmarks && !choice.history {
                 return;
             }
-            // シートを閉じてから次のシートを出す
+            // Present the next sheet after this one has closed.
             let this = this.clone();
             let block = block2::RcBlock::new(move || {
                 this.finish_import(&source, &space_id, choice);
             });
-            // SAFETY: メインキューはブロックをメインスレッドで動かす（ここもメインスレッド）
+            // SAFETY: The main queue runs the block on the main thread, which is where we are.
             unsafe {
                 objc2_foundation::NSOperationQueue::mainQueue().addOperationWithBlock(&block);
             };
         });
     }
 
-    /// 取り込んで、結果を見せる
     fn finish_import(&self, source: &Source, space: &str, choice: Choice) {
         let alert = NSAlert::new(self.mtm());
         match run_import(source, space, choice) {

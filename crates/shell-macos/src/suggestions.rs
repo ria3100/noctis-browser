@@ -2,10 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! アドレスバーの入力中に、その下に出す候補（ブックマークと履歴）の一覧。
+//! Address bar suggestions (bookmarks and history) shown below the field while typing.
 //!
-//! メインウィンドウの子ウィンドウ（キーにならないパネル）に候補の行を縦に並べる。
-//! 入力欄からフォーカスを移さないまま、↑↓ で選び、クリックか Enter で開く。
+//! Rows sit in a non-key child panel so focus stays in the field; ↑↓ select, click/Enter opens.
 
 use crate::cocoa::keep_when_closed;
 use std::cell::{Cell, RefCell};
@@ -21,16 +20,15 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
-/// 一度に出す候補の最大数
+/// Maximum number of suggestions shown.
 pub const LIMIT: usize = 8;
 const ROW_HEIGHT: f64 = 30.0;
 const PADDING: f64 = 6.0;
-/// アドレスバーと一覧の間隔
+/// Gap between the address bar and the list.
 const GAP: f64 = 4.0;
 const CORNER_RADIUS: f64 = 10.0;
 const ICON_SIZE: f64 = 16.0;
 
-/// 候補の行（クリックで開く）
 pub struct RowIvars {
     index: usize,
     background: RefCell<Option<Retained<NSBox>>>,
@@ -44,7 +42,7 @@ define_class!(
     struct SuggestionRow;
 
     impl SuggestionRow {
-        /// パネルはキーにならないので、最初のクリックから受け取る
+        /// The panel never becomes key, so accept the first click.
         #[unsafe(method(acceptsFirstMouse:))]
         fn accepts_first_mouse(&self, _event: Option<&NSEvent>) -> bool {
             true
@@ -52,7 +50,7 @@ define_class!(
 
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, _event: &NSEvent) {
-            // 一覧は子ウィンドウなので、親のブラウザのウィンドウに知らせる
+            // The list is a child window; forward the click to the parent browser window.
             if let Some(app) = self
                 .window()
                 .and_then(|w| w.parentWindow())
@@ -76,14 +74,13 @@ impl SuggestionRow {
             background: RefCell::new(None),
         });
         let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(width, ROW_HEIGHT));
-        // SAFETY: ivars を設定した直後の、まだ初期化していない NSView の子クラスを initWithFrame: で初期化する
+        // SAFETY: Initializes a freshly allocated NSView subclass (ivars set) via initWithFrame:.
         let this: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
         this.setTranslatesAutoresizingMaskIntoConstraints(false);
         this.heightAnchor()
             .constraintEqualToConstant(ROW_HEIGHT)
             .setActive(true);
 
-        // 選択中の背景
         let background = NSBox::new(mtm);
         background.setBoxType(NSBoxType::Custom);
         background.setTitlePosition(NSTitlePosition::NoTitle);
@@ -114,7 +111,7 @@ impl SuggestionRow {
         ));
         this.addSubview(&icon);
 
-        // タイトル — URL（URL は薄く）
+        // Title — URL, with the URL dimmed.
         let title = if suggestion.title.is_empty() {
             display_url(&suggestion.url)
         } else {
@@ -139,7 +136,7 @@ impl SuggestionRow {
         );
         text.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
         text.setSpacing(6.0);
-        // 狭いときは URL から縮める
+        // Truncate the URL first when narrow.
         url.setContentCompressionResistancePriority_forOrientation(
             200.0,
             objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
@@ -163,7 +160,7 @@ impl SuggestionRow {
     }
 }
 
-/// スキームと末尾の / を省いた URL（表示用）
+/// URL without scheme, `www.` and trailing slash, for display.
 fn display_url(url: &str) -> String {
     let url = url
         .strip_prefix("https://")
@@ -173,14 +170,13 @@ fn display_url(url: &str) -> String {
     url.strip_suffix('/').unwrap_or(url).to_owned()
 }
 
-/// アドレスバーの下の候補の一覧
 pub struct SuggestionsPopup {
     panel: Retained<NSPanel>,
     list: Retained<NSStackView>,
     rows: RefCell<Vec<Retained<SuggestionRow>>>,
     items: RefCell<Vec<Suggestion>>,
     selected: Cell<Option<usize>>,
-    /// ↑↓ で選ぶ前に入力していた文字（選択を外したら戻す）
+    /// Text typed before selecting with ↑↓, restored when the selection is cleared.
     typed: RefCell<String>,
 }
 
@@ -205,7 +201,7 @@ impl SuggestionsPopup {
         effect.setState(NSVisualEffectState::Active);
         effect.setWantsLayer(true);
         if let Some(layer) = effect.layer() {
-            // SAFETY: CALayer の cornerRadius（CGFloat）と masksToBounds（BOOL）を設定する。
+            // SAFETY: Sets CALayer's cornerRadius (CGFloat) and masksToBounds (BOOL).
             unsafe {
                 let _: () = msg_send![&*layer, setCornerRadius: CORNER_RADIUS];
                 let _: () = msg_send![&*layer, setMasksToBounds: true];
@@ -243,7 +239,7 @@ impl SuggestionsPopup {
         self.panel.isVisible()
     }
 
-    /// 候補を `anchor`（アドレスバー）の下に出す。候補がなければ閉じる
+    /// Shows `items` below `anchor`, or hides the list when empty.
     pub fn show(&self, window: &NSWindow, anchor: &NSView, typed: &str, items: Vec<Suggestion>) {
         if items.is_empty() {
             self.hide();
@@ -256,7 +252,10 @@ impl SuggestionsPopup {
         let in_window = anchor.convertRect_toView(anchor.bounds(), None);
         let on_screen = window.convertRectToScreen(in_window);
         let width = on_screen.size.width;
-        #[expect(clippy::cast_precision_loss, reason = "候補は多くても十数件")]
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "at most a dozen or so suggestions"
+        )]
         let height = PADDING * 2.0 + ROW_HEIGHT * items.len() as f64;
 
         for row in self.rows.borrow_mut().drain(..) {
@@ -283,7 +282,7 @@ impl SuggestionsPopup {
             true,
         );
         if !self.panel.isVisible() || self.panel.parentWindow().is_none() {
-            // SAFETY: window と panel はどちらも有効で、panel は子ウィンドウにしても SuggestionsPopup が持つ
+            // SAFETY: Both windows are valid; `SuggestionsPopup` keeps owning the child panel.
             unsafe { window.addChildWindow_ordered(&self.panel, NSWindowOrderingMode::Above) };
         }
         self.panel.orderFront(None);
@@ -297,7 +296,8 @@ impl SuggestionsPopup {
         self.selected.set(None);
     }
 
-    /// ↑（-1）↓（+1）で選ぶ候補を動かす。選んだ候補の URL（選択を外したら入力していた文字）を返す
+    /// Moves the selection by `delta` (−1 up, +1 down). Returns the selected URL, or the typed
+    /// text when the selection is cleared.
     pub fn move_selection(&self, delta: isize) -> Option<String> {
         let count = self.items.borrow().len();
         if count == 0 {
@@ -308,7 +308,7 @@ impl SuggestionsPopup {
             (None, false) => Some(count - 1),
             (Some(i), true) if i + 1 < count => Some(i + 1),
             (Some(i), false) if i > 0 => Some(i - 1),
-            // 端を越えたら選択を外す
+            // Moving past either end clears the selection.
             _ => None,
         };
         self.select(next);
@@ -325,12 +325,10 @@ impl SuggestionsPopup {
         }
     }
 
-    /// ↑↓ で選ぶ前に入力していた文字
     pub fn typed(&self) -> String {
         self.typed.borrow().clone()
     }
 
-    /// `index` 番目の候補の URL
     pub fn url_at(&self, index: usize) -> Option<String> {
         self.items.borrow().get(index).map(|s| s.url.clone())
     }

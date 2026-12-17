@@ -17,22 +17,21 @@
         inherit system;
         overlays = [ rust-overlay.overlays.default ];
       };
-      # rust-toolchain.toml を唯一のバージョン指定元にする
+      # rust-toolchain.toml is the single source of the toolchain version.
       rustToolchain = pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
     in
     {
       devShells.${system}.default = pkgs.mkShell {
         packages = [ rustToolchain ];
 
-        # SDK と最低対応バージョンは buildInputs に置く（packages だと stdenv 既定の SDK と衝突する）
+        # The SDK and minimum version go in buildInputs; in packages they clash with the stdenv default SDK.
         buildInputs = [
           pkgs.apple-sdk_26
-          # macOS 26 以降だけを対象にする（Liquid Glass などの新しい API をそのまま使うため）
           (pkgs.darwinMinVersionHook "26.0")
         ];
 
         shellHook = ''
-          # rustup（~/.cargo/bin）よりこのプロジェクトの toolchain を優先する
+          # Prefer this project's toolchain over rustup's (~/.cargo/bin).
           export PATH="${rustToolchain}/bin:$PATH"
         '';
       };

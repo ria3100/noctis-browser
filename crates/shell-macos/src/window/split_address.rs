@@ -2,16 +2,15 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Split View のときに、ツールバーのアドレスバーを左右 2 つに分ける。
+//! Splits the toolbar address bar in two during Split View.
 //!
-//! 操作の対象のタブの側には、いつものアドレスバー（入力できる）を置き、もう一方の側には
-//! そのタブの URL を出すだけのカプセル（[`PeerAddress`]）を置く。カプセルを押すと、そちらのタブが
-//! 操作の対象になり、アドレスバーがその側へ移る。左右のページを 50:50 とみなし、それぞれのカプセルを
-//! そのページの真上（中央）に置く（境目を動かしても、カプセルの位置は変えない）。
-//! ツールバーの項目の枠の外はクリックが届かないので、Split View の間は 2 つのカプセルを
-//! ウィンドウの幅いっぱいのタイトルバーのビュー（閉じるボタンの親）に移して置く。
-//! それぞれのカプセルの左には、そのページの戻る・進む・再読み込みのボタンを置き、
-//! ツールバーの左の戻る・進む・再読み込みは隠す（サイドバーのボタンは残す）。
+//! The focused tab's side gets the editable address bar; the other side gets a capsule
+//! ([`PeerAddress`]) that only shows its URL and, when clicked, focuses that tab and moves the
+//! address bar there. Each capsule is centered over its page assuming a 50:50 split (it does not
+//! follow divider drags). Clicks outside a toolbar item's frame are not delivered, so during
+//! Split View the capsules move into the full-width titlebar view (the close button's superview).
+//! Each capsule gets its own back/forward/reload buttons, and the toolbar's are hidden
+//! (the sidebar button stays).
 
 use std::cell::{Cell, RefCell};
 
@@ -34,27 +33,25 @@ use super::{TabId, WindowController};
 use crate::cocoa::WebViewExt;
 use crate::ui::{OverflowView, is_same_object};
 
-/// Split View のときの、ページごとのボタン（戻る・進む・再読み込み）とカプセルの間、ボタンどうしの間
+/// Gap between the per-pane buttons and the capsule; `PANE_BUTTON_SPACING` is between buttons.
 const PANE_BUTTONS_GAP: f64 = 4.0;
 const PANE_BUTTON_SPACING: f64 = 2.0;
 
-/// ページごとのボタンの幅（3 つ分）
 const PANE_BUTTONS_WIDTH: f64 = TOOLBAR_BUTTON_SIZE * 3.0 + PANE_BUTTON_SPACING * 2.0;
 
-/// Split View のときの、カプセルの左右とページの端との間
+/// Between the capsule and the page edges in Split View.
 const SPLIT_ADDRESS_INSET: f64 = 16.0;
 
-/// Split View のときの、カプセルとツールバーの左右のボタンとの間
+/// Between the capsule and the toolbar buttons on either side.
 const SPLIT_ADDRESS_BUTTON_MARGIN: f64 = 12.0;
 
-/// ツールバーの右のボタンの位置がわからないとき（チャットのボタンがない）に空けておく幅
+/// Reserved on the right when the trailing button position is unknown (no chat button).
 const TOOLBAR_TRAILING_RESERVE: f64 = 60.0;
 
-/// Split View のときの、カプセルの幅の下限
 const SPLIT_ADDRESS_MIN_WIDTH: f64 = 120.0;
 
 define_class!(
-    /// Split View の、操作の対象でない側のタブの URL を出すカプセル。押すとそのタブを操作の対象にする
+    /// Shows the URL of the unfocused tab in Split View; clicking it focuses that tab.
     #[unsafe(super(NSBox, NSView, NSResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "NoctisPeerAddress"]
@@ -63,19 +60,19 @@ define_class!(
     impl PeerAddress {
         #[unsafe(method_id(hitTest:))]
         fn hit_test(&self, point: NSPoint) -> Option<Retained<NSView>> {
-            // 中の文字ではなく、カプセル全体で押されたことにする
-            // SAFETY: NSView の同名のメソッドを呼ぶだけ
+            // Treat a hit anywhere, including the label, as a hit on the capsule.
+            // SAFETY: Calls NSView's method of the same name.
             let hit: Option<Retained<NSView>> = unsafe { msg_send![super(self), hitTest: point] };
             hit.map(|_| Retained::into_super(Retained::into_super(self.retain())))
         }
 
-        /// ウィンドウが前面でなくても、最初のクリックで切り替える
+        /// Switch on the first click even when the window is inactive.
         #[unsafe(method(acceptsFirstMouse:))]
         fn accepts_first_mouse(&self, _event: Option<&NSEvent>) -> bool {
             true
         }
 
-        /// タイトルバーに置くので、押してもウィンドウを動かさない
+        /// Lives in the titlebar, so clicks must not drag the window.
         #[unsafe(method(mouseDownCanMoveWindow))]
         fn mouse_down_can_move_window(&self) -> bool {
             false
@@ -92,24 +89,21 @@ define_class!(
 
 impl PeerAddress {
     fn new(mtm: MainThreadMarker) -> Retained<Self> {
-        // SAFETY: NSBox の init を呼ぶだけ
+        // SAFETY: Calls NSBox's init.
         unsafe { msg_send![Self::alloc(mtm), init] }
     }
 }
 
-/// アドレスバーの入れ物と、Split View のときのもう一方のカプセル
 pub(crate) struct AddressHolder {
     pub(crate) view: Retained<OverflowView>,
     peer: Retained<PeerAddress>,
     peer_label: Retained<NSTextField>,
-    /// 左右のページの戻る・進む・再読み込み（Split View のときだけ出す）
     panes: [PaneButtons; 2],
-    /// いまの並べ方の制約と、その並べ方（None はまだ並べていない）
+    /// Constraints of the current layout and the layout itself (`None` until first arranged).
     constraints: RefCell<Vec<Retained<NSLayoutConstraint>>>,
     state: Cell<Option<Layout>>,
 }
 
-/// Split View の、1 つのページの戻る・進む・再読み込み
 struct PaneButtons {
     stack: Retained<NSStackView>,
     back: Retained<ToolbarButton>,
@@ -117,7 +111,7 @@ struct PaneButtons {
     reload: Retained<ToolbarButton>,
 }
 
-/// ページごとのボタンの操作（ボタンの tag は「左右（0 か 1）× 3 + 操作」）
+/// Button tags are `side (0 or 1) × 3 + action`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum PaneAction {
     Back,
@@ -133,19 +127,16 @@ impl PaneAction {
         isize::try_from(side * 3 + index).unwrap_or(0)
     }
 
-    /// tag から左右と操作を読む
     fn from_tag(tag: isize) -> Option<(usize, Self)> {
         let tag = usize::try_from(tag).ok()?;
         Some((tag / 3, *Self::ALL.get(tag % 3)?)).filter(|(side, _)| *side < 2)
     }
 }
 
-/// アドレスバーの並べ方
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Layout {
-    /// 分割していない（アドレスバーだけ）
     Single,
-    /// Split View。アドレスバーが左か、左右のカプセルの中央（ウィンドウの座標の x）、カプセルの幅
+    /// Whether the address bar is on the left, capsule centers (window x), and capsule width.
     Split {
         address_left: bool,
         left_x: f64,
@@ -155,7 +146,7 @@ enum Layout {
 }
 
 impl WindowController {
-    /// アドレスバー（`address_box`）を入れる、ツールバーの項目の中身を作る。幅の決まりは入れ物に付ける
+    /// Builds the toolbar item content holding `address_box`; width constraints go on the container.
     pub(super) fn make_address_holder(&self, address_box: &NSBox) -> AddressHolder {
         let mtm = self.mtm();
         let view = OverflowView::new(mtm);
@@ -174,7 +165,7 @@ impl WindowController {
         view.addSubview(&peer);
         let width = view.widthAnchor();
         let preferred = width.constraintEqualToConstant(ADDRESS_BAR_MAX_WIDTH);
-        // 板は自分の大きさを持たないので、余裕があれば最大の幅まで広げる
+        // The plate has no intrinsic size, so grow to the max width when space allows.
         preferred.setPriority(250.0);
         for constraint in [
             width.constraintGreaterThanOrEqualToConstant(ADDRESS_BAR_MIN_WIDTH),
@@ -209,7 +200,6 @@ impl WindowController {
         holder
     }
 
-    /// Split View の、1 つのページの戻る・進む・再読み込みのボタン（`side` は左が 0、右が 1）
     fn make_pane_buttons(&self, side: usize) -> PaneButtons {
         let mtm = self.mtm();
         let button = |action: PaneAction, id: &str, symbol: &str, label: &str| {
@@ -256,7 +246,6 @@ impl WindowController {
         }
     }
 
-    /// Split View の、指定した側（左が 0）のタブのページ
     fn split_side_web_view(&self, side: usize) -> Option<Retained<objc2_web_kit::WKWebView>> {
         let (left, right) = self.ivars().split.get()?;
         let id = if side == 0 { left } else { right };
@@ -268,7 +257,6 @@ impl WindowController {
             .map(|t| t.web_view.clone())
     }
 
-    /// ページごとのボタンを押した（tag で左右と操作がわかる）
     pub(crate) fn split_pane_navigation(&self, tag: isize) {
         let Some((side, action)) = PaneAction::from_tag(tag) else {
             return;
@@ -284,11 +272,11 @@ impl WindowController {
         }
     }
 
-    /// ページごとのボタンを、そのページで戻れるか・読み込み中かに合わせる。
-    /// ツールバーの左の戻る・進む・再読み込みは、Split View の間は隠す
+    /// Syncs per-page buttons with history and loading state; hides the toolbar's
+    /// back/forward/reload during Split View.
     fn refresh_pane_buttons(&self, holder: &AddressHolder, split: bool) {
         if let Some(stack) = self.ivars().navigation_stack.get() {
-            // 先頭はサイドバーのボタン（残す）
+            // The first item is the sidebar button, which stays.
             for button in stack.arrangedSubviews().iter().skip(1) {
                 button.setHidden(split);
             }
@@ -313,7 +301,6 @@ impl WindowController {
         }
     }
 
-    /// Split View かどうかに合わせて、アドレスバーを 1 つにするか左右に分ける
     pub(crate) fn refresh_split_address(&self) {
         let Some(holder) = self.ivars().address_holder.get() else {
             return;
@@ -343,27 +330,27 @@ impl WindowController {
         arrange_address_holder(holder, address_box, layout, titlebar);
     }
 
-    /// ウィンドウの幅いっぱいのタイトルバーのビュー（閉じるボタンの親）と、閉じるボタン
-    /// （ツールバーの行の縦の中央にあるので、カプセルの縦の位置をそろえるのに使う）
+    /// The full-width titlebar view (the close button's superview) and the close button, which is
+    /// vertically centered in the toolbar row and used to align the capsules.
     fn titlebar_view(&self) -> Option<(Retained<NSView>, Retained<NSView>)> {
         let window = self.ivars().window.get()?;
         let close = window.standardWindowButton(objc2_app_kit::NSWindowButton::CloseButton)?;
-        // SAFETY: 親のビューを読むだけ（保持して制約と配置に使う）
+        // SAFETY: Only reads the superview, retained for constraints and placement.
         let titlebar = unsafe { close.superview() }?;
         Some((titlebar, Retained::into_super(Retained::into_super(close))))
     }
 
-    /// 左右のページを 50:50 とみなしたときの、左右のページの中央（ウィンドウの座標の x）とカプセルの幅
+    /// Page centers (window x) assuming a 50:50 split, and the capsule width.
     fn split_address_geometry(&self) -> Option<(f64, f64, f64)> {
         let window = self.ivars().window.get()?;
         let page = self.page_area();
         let pane_width = (page.size.width - super::split::SPLIT_GAP) / 2.0;
-        // ページごとのボタンとカプセルを合わせた幅を、ページの中央にそろえる
-        // （カプセルの中央は、ボタンの幅の半分だけ右にずれる）
+        // Center buttons plus capsule over the page, so the capsule center shifts right by half
+        // the buttons' width.
         let buttons = PANE_BUTTONS_WIDTH + PANE_BUTTONS_GAP;
         let left = page.origin.x + f64::midpoint(pane_width, buttons);
         let right = page.origin.x + page.size.width - (pane_width - buttons) / 2.0;
-        // ツールバーの左右のボタンに重なるなら、中央を保ったまま幅を縮める
+        // Shrink the width around the same center if it would overlap the toolbar buttons.
         let (start, end) = self.toolbar_free_range(window.frame().size.width);
         let width = (pane_width - SPLIT_ADDRESS_INSET * 2.0 - buttons)
             .min((left - start - buttons) * 2.0)
@@ -372,13 +359,13 @@ impl WindowController {
         Some((left, right, width))
     }
 
-    /// ツールバーで、左右のボタンに挟まれた空き（ウィンドウの座標の x の範囲）
+    /// The free x range in window coordinates between the toolbar's leading and trailing buttons.
     fn toolbar_free_range(&self, window_width: f64) -> (f64, f64) {
         let edges = |view: &NSView| {
             let frame = view.convertRect_toView(view.bounds(), None);
             (frame.origin.x, frame.origin.x + frame.size.width)
         };
-        // Split View の間、ツールバーの左に残るのはサイドバーのボタンだけ
+        // During Split View only the sidebar button remains on the left.
         let start = self
             .ivars()
             .navigation_stack
@@ -398,7 +385,6 @@ impl WindowController {
         )
     }
 
-    /// `id` のタブの URL（何も開いていなければ None）
     fn tab_url(&self, id: TabId) -> Option<String> {
         let tabs = self.ivars().tabs.borrow();
         let tab = tabs.iter().find(|t| t.id == id)?;
@@ -409,7 +395,7 @@ impl WindowController {
         (url != "about:blank").then_some(url)
     }
 
-    /// もう一方のカプセルを押した。そちらのタブを操作の対象にし、アドレスバーを入力の対象にする
+    /// The other capsule was clicked: focus that tab and its address bar.
     fn focus_split_partner_address(&self) {
         let Some(partner) = self.split_partner() else {
             return;
@@ -422,7 +408,7 @@ impl WindowController {
             .find(|t| t.id == partner)
             .map(|t| t.web_view.clone());
         if let Some(web_view) = web_view {
-            // 編集中の文字（いまのタブの URL）を捨ててから切り替える（残すと、切り替えた先の URL に変わらない）
+            // Abort editing first, or the field keeps the old tab's URL instead of switching.
             if let Some(field) = self.ivars().address_bar.get() {
                 field.abortEditing();
             }
@@ -432,8 +418,8 @@ impl WindowController {
     }
 }
 
-/// `layout` の並べ方にする（同じなら何もしない）。Split View ではカプセルを `titlebar` に移し、
-/// 分割していなければアドレスバーを入れ物に戻す
+/// Applies `layout` unless already applied. In Split View the capsules move into `titlebar`;
+/// otherwise the address bar returns to its container.
 fn arrange_address_holder(
     holder: &AddressHolder,
     address_box: &NSBox,
@@ -450,9 +436,9 @@ fn arrange_address_holder(
     }
     let view = &holder.view;
     let peer = &holder.peer;
-    // 親を移す（同じ親なら何もしない。移すとその親との制約は消える）
+    // Reparent if needed; reparenting drops constraints to the old parent.
     let move_to = |child: &NSView, parent: &NSView| {
-        // SAFETY: 親のビューを読むだけ
+        // SAFETY: Only reads the superview.
         let current = unsafe { child.superview() };
         if !current.is_some_and(|c| is_same_object(&*c, parent)) {
             parent.addSubview(child);
@@ -489,13 +475,13 @@ fn arrange_address_holder(
                 .constraintEqualToAnchor_constant(&titlebar.leadingAnchor(), right_x),
             left.widthAnchor().constraintEqualToConstant(width),
             right.widthAnchor().constraintEqualToConstant(width),
-            // 縦は閉じるボタンにそろえる（ツールバーの項目とは別の親の中にあり、制約を結べないことがある）
+            // Align vertically with the close button; toolbar items live under a different parent and may not be constrainable.
             left.centerYAnchor()
                 .constraintEqualToAnchor(&close.centerYAnchor()),
             right
                 .centerYAnchor()
                 .constraintEqualToAnchor(&close.centerYAnchor()),
-            // ページごとのボタンは、それぞれのカプセルのすぐ左
+            // Per-page buttons sit just left of each capsule.
             holder.panes[0]
                 .stack
                 .trailingAnchor()
@@ -531,8 +517,8 @@ fn arrange_address_holder(
     for pane in &holder.panes {
         pane.stack.setHidden(split.is_none());
     }
-    // 有効にする前に覚えておく。有効にするとレイアウトが走り、入れ子で別の並べ方に変わることがあるので、
-    // 変わったら残りは有効にしない（入れ子の呼び出しが、覚えた制約を外して自分の制約に置き換えている）
+    // Record before activating: activation triggers layout, which may re-enter with another layout.
+    // If that happens, stop; the nested call already replaced the recorded constraints with its own.
     holder.constraints.borrow_mut().clone_from(&constraints);
     for constraint in &constraints {
         if holder.state.get() != Some(layout) {

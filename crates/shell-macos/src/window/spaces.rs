@@ -2,10 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! サイドバーのスペースの見出しと、スペースの作成・編集・削除。
-//!
-//! サイドバーには全スペースを見出しとして並べ、その下にそのスペースのタブを並べる。
-//! 見出しを押すとたたむ・開く。プライベートウィンドウには見出しを出さない。
+//! Space headers in the sidebar, and creating, editing and deleting spaces.
 
 use block2::RcBlock;
 use objc2::rc::Retained;
@@ -30,23 +27,22 @@ use crate::window::{Tab, tab_groups};
 use crate::window::{TabId, WindowController, all_controllers, controller_for_view};
 use crate::{library, webkit};
 
-/// スペースの見出しの高さ
+/// Height of a space header.
 pub(crate) const SPACE_HEADER_HEIGHT: f64 = 28.0;
 
-/// 見出しの上の余白（前のスペースのタブとの間。最初の見出しには付けない）
+/// Space above each header except the first.
 const SPACE_HEADER_TOP_GAP: f64 = 6.0;
 
-/// 作成・編集のシートの入力欄の幅
+/// Width of input fields in the create/edit sheet.
 const EDITOR_FIELD_WIDTH: f64 = 220.0;
 
-/// 作成・編集のシートの、項目名の幅
+/// Width of field labels in the create/edit sheet.
 const EDITOR_LABEL_WIDTH: f64 = 70.0;
 
-/// 作成・編集のシートの 1 行の高さ
+/// Row height in the create/edit sheet.
 const EDITOR_ROW_HEIGHT: f64 = 30.0;
 
 define_class!(
-    /// サイドバーのスペースの見出し。押すとたたむ・開く。右クリックでメニューを出す。
     #[unsafe(super(NSBox, NSView, NSResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "NoctisSpaceHeaderView"]
@@ -55,9 +51,9 @@ define_class!(
     impl SpaceHeaderView {
         #[unsafe(method_id(hitTest:))]
         fn hit_test(&self, point: NSPoint) -> Option<Retained<NSView>> {
-            // SAFETY: 親クラスの hitTest: を同じ引数で呼ぶ（戻り値はビューまたは nil）
+            // SAFETY: Calls the superclass hitTest: with the same argument; it returns a view or nil.
             let hit: Option<Retained<NSView>> = unsafe { msg_send![super(self), hitTest: point] };
-            // 「＋」ボタン以外の場所（アイコン・名前）は見出しで受け取る
+            // Everything except the + button (icon, name) is handled by the header.
             hit.map(|hit| {
                 if hit.isKindOfClass(NSButton::class()) {
                     hit
@@ -74,11 +70,11 @@ define_class!(
             }
         }
 
-        // mouseDown: を受けないと mouseUp: が届かない
+        // mouseUp: is not delivered unless mouseDown: is handled.
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, _event: &NSEvent) {}
 
-        /// VoiceOver などの「押す」操作。クリックと同じく、たたむ・開く
+        /// Accessibility press (e.g. VoiceOver) toggles collapse like a click.
         #[unsafe(method(accessibilityPerformPress))]
         fn accessibility_perform_press(&self) -> bool {
             controller_for_view(self).is_some_and(|app| app.toggle_space_header(self))
@@ -86,32 +82,26 @@ define_class!(
     }
 );
 
-/// サイドバーのスペースの見出し 1 つ
 pub(crate) struct SpaceHeader {
     pub(crate) id: String,
     pub(crate) view: Retained<SpaceHeaderView>,
     icon: Retained<NSImageView>,
     title: Retained<NSTextField>,
-    /// たたんでいるか（▸）開いているか（▾）
     chevron: Retained<NSImageView>,
-    /// このスペースに新しいタブを開く
     add: Retained<NSButton>,
-    /// スペースのターミナルが動いているときに出す、点滅する黄色い丸
+    /// Blinking yellow dot shown while the space's terminal is running.
     busy: Retained<NSBox>,
 }
 
-/// サイドバーの一覧の末尾の「スペースを追加」
 pub(crate) struct AddSpaceRow {
     view: Retained<NSView>,
-    /// 「スペースを追加」の文字（細い表示では隠す）
     title: Retained<NSButton>,
 }
 
 impl WindowController {
-    /// スペースの見出しを作る（一覧に並べるのは arrange_tab_list）
     fn make_space_header(&self, id: &str) -> SpaceHeader {
         let mtm = self.mtm();
-        // SAFETY: SpaceHeaderView は NSBox の子クラスで、init で使える状態になる
+        // SAFETY: SpaceHeaderView is an NSBox subclass that is usable after init.
         let view: Retained<SpaceHeaderView> =
             unsafe { msg_send![SpaceHeaderView::alloc(mtm), init] };
         view.setBoxType(NSBoxType::Custom);
@@ -124,7 +114,7 @@ impl WindowController {
         let icon = NSImageView::new(mtm);
         icon.setTranslatesAutoresizingMaskIntoConstraints(false);
         let title = NSTextField::labelWithString(&NSString::new(), mtm);
-        // SAFETY: AppKit が定義する定数を読むだけ
+        // SAFETY: Reads a constant defined by AppKit.
         let weight = unsafe { NSFontWeightSemibold };
         title.setFont(Some(&NSFont::systemFontOfSize_weight(
             NSFont::smallSystemFontSize(),
@@ -148,9 +138,9 @@ impl WindowController {
             sel!(newTabInSpace:),
         );
 
-        // VoiceOver では見出し全体を 1 つのボタンとして扱う（名前は refresh で入れる）
+        // VoiceOver treats the whole header as one button (its label is set in refresh).
         view.setAccessibilityElement(true);
-        // SAFETY: AppKit が定義する定数を読むだけ
+        // SAFETY: Reads a constant defined by AppKit.
         view.setAccessibilityRole(Some(unsafe { NSAccessibilityButtonRole }));
         icon.setAccessibilityElement(false);
         title.setAccessibilityElement(false);
@@ -165,7 +155,7 @@ impl WindowController {
         let constraints = [
             view.heightAnchor()
                 .constraintEqualToConstant(SPACE_HEADER_HEIGHT),
-            // アイコンはタブの行のファビコンと同じ位置（細い表示でも中央に来る）
+            // Same position as tab row favicons, so it stays centered in the narrow sidebar.
             icon.leadingAnchor()
                 .constraintEqualToAnchor_constant(&content.leadingAnchor(), 10.0),
             icon.centerYAnchor()
@@ -194,7 +184,7 @@ impl WindowController {
         for constraint in constraints {
             constraint.setActive(true);
         }
-        // 細い表示では、名前・矢印・「＋」は右にはみ出して隠れる
+        // In the narrow sidebar the name, chevron and + overflow to the right and are clipped.
         let add_trailing = add
             .trailingAnchor()
             .constraintEqualToAnchor_constant(&content.trailingAnchor(), -8.0);
@@ -211,7 +201,6 @@ impl WindowController {
         }
     }
 
-    /// スペースの見出しの黄色い丸を、そのスペースのターミナルが動いているかに合わせる
     pub(crate) fn refresh_space_busy_dots(&self) {
         for header in self.ivars().space_headers.borrow().iter() {
             let busy = self.space_terminals_working(&header.id);
@@ -219,7 +208,6 @@ impl WindowController {
         }
     }
 
-    /// 見出しを、スペースの名前・アイコン・色・たたんでいるかに合わせる
     fn refresh_space_header(&self, header: &SpaceHeader, space: &Space, index: usize) {
         let collapsed = self.ivars().collapsed_spaces.borrow().contains(&space.id);
         let name = NSString::from_str(&space.name);
@@ -239,7 +227,7 @@ impl WindowController {
         header
             .chevron
             .setImage(symbol_image(symbol, state).as_deref());
-        // 「＋」と右クリックメニューは、スペースの並びの位置を tag で渡す
+        // The + button and context menu receive the space's index via tag.
         let tag = isize::try_from(index).unwrap_or(isize::MAX);
         header.add.setTag(tag);
         header.add.setToolTip(Some(&NSString::from_str(&format!(
@@ -253,13 +241,12 @@ impl WindowController {
                 "{}、スペース、{state}",
                 space.name
             ))));
-        // SAFETY: メニューは見出しが持ち続ける（項目の target はコントローラで、弱参照）
+        // SAFETY: The header retains the menu; item targets reference the controller weakly.
         unsafe {
             header.view.setMenu(Some(&self.space_context_menu(index)));
         };
     }
 
-    /// 見出しの右クリックメニュー
     fn space_context_menu(&self, index: usize) -> Retained<NSMenu> {
         let mtm = self.mtm();
         let menu = NSMenu::new(mtm);
@@ -274,7 +261,6 @@ impl WindowController {
             item.setTag(tag);
             menu.addItem(&item);
         }
-        // そのスペースのレシピ
         if let Some(space) = space::all().into_iter().nth(index) {
             let recipes = NSMenu::new(mtm);
             super::recipes::fill_recipe_menu(&recipes, Some(&space.id), mtm);
@@ -291,7 +277,6 @@ impl WindowController {
         menu
     }
 
-    /// 見出しを押した。そのスペースをたたむ・開く。見出しが見つからなければ false
     pub(crate) fn toggle_space_header(&self, view: &SpaceHeaderView) -> bool {
         let id = self
             .ivars()
@@ -314,19 +299,15 @@ impl WindowController {
         true
     }
 
-    /// サイドバーの一覧を、スペースの見出しとタブの行の順に並べ直す。
-    /// たたんだスペースのタブの行は隠す。行は tabs と同じ順（スペースの順にそろえてある）
+    /// Rebuilds the sidebar as space headers followed by their tab rows; rows follow `tabs`, already ordered by space.
     pub(crate) fn arrange_tab_list(&self, tab_list: &NSStackView) {
         let ivars = self.ivars();
         let tabs = ivars.tabs.borrow();
         let rows = ivars.tab_rows.borrow();
         let mut order: Vec<Retained<NSView>> = Vec::new();
-        // フォルダの見出しのうち、残すもの（スペースの ID とフォルダの ID）
         let mut keep_folders = Vec::new();
-        // 同じサイトのタブのまとめの見出しのうち、残すもの（スペースの ID とホスト名）
         let mut keep_stacks = Vec::new();
         self.begin_site_stacks();
-        // Split View の組の行を並べたか
         let mut split_shown = false;
         let text_alpha = if ivars.sidebar_compact.get() {
             0.0
@@ -351,7 +332,6 @@ impl WindowController {
                     header.view.clone(),
                 )));
                 let hidden = collapsed.contains(&space.id);
-                // ピン留め → フォルダ（見出しと中のタブ）→ そのほかの順に並べる
                 let folders = tab_groups::folders(Some(&space.id));
                 let in_space = split_ordered(&tabs, &rows, &space.id, ivars.split.get());
                 let in_folder =
@@ -415,13 +395,11 @@ impl WindowController {
                 tab_list.addArrangedSubview(view);
             }
         }
-        // 見出しの上に少し間を空ける（最初の見出しを除く）
         if !self.is_private() {
             self.space_header_gaps(tab_list, &order);
         }
     }
 
-    /// スペースの見出しの上に少し間を空ける（最初の見出しを除く）
     fn space_header_gaps(&self, tab_list: &NSStackView, order: &[Retained<NSView>]) {
         for (index, header) in self.ivars().space_headers.borrow().iter().enumerate() {
             let position = order
@@ -441,7 +419,6 @@ impl WindowController {
         }
     }
 
-    /// 一覧の末尾の「スペースを追加」。「＋」は見出しのアイコンと同じ位置に置く
     fn add_space_row(&self) -> &AddSpaceRow {
         self.ivars().add_space_row.get_or_init(|| {
             let mtm = self.mtm();
@@ -458,7 +435,7 @@ impl WindowController {
                 NSFont::smallSystemFontSize(),
             )));
             title.setTranslatesAutoresizingMaskIntoConstraints(false);
-            // 「＋」と文字で同じ操作。VoiceOver には文字のボタンだけを見せる
+            // The + and the text do the same thing; expose only the text button to VoiceOver.
             icon.setAccessibilityElement(false);
             view.addSubview(&icon);
             view.addSubview(&title);
@@ -487,7 +464,6 @@ impl WindowController {
         })
     }
 
-    /// 見出しを、スペースの一覧と同じ数・順にする（同じ ID の見出しは使い回す）
     fn sync_space_headers(&self, spaces: &[Space]) {
         let mut headers = self.ivars().space_headers.borrow_mut();
         let mut old: Vec<SpaceHeader> = headers.drain(..).collect();
@@ -503,10 +479,9 @@ impl WindowController {
         }
     }
 
-    /// 細い表示に合わせて、見出しの文字を出す・消す
     pub(crate) fn set_space_header_text_alpha(&self, alpha: f64) {
         if let Some(row) = self.ivars().add_space_row.get() {
-            // 細い表示では「＋」だけにする（隠れた文字のボタンは押せない）
+            // Only the + remains in the narrow sidebar (the hidden text button is not clickable).
             row.title.setAlphaValue(alpha);
             row.title.setHidden(alpha == 0.0);
         }
@@ -517,7 +492,6 @@ impl WindowController {
         }
     }
 
-    /// メニューの tag（スペースの並びの位置）のスペース。tag がなければ表示中のタブのスペース
     pub(crate) fn space_for_tag(&self, tag: Option<isize>) -> Option<Space> {
         match tag.and_then(|tag| usize::try_from(tag).ok()) {
             Some(index) => space::all().into_iter().nth(index),
@@ -525,14 +499,12 @@ impl WindowController {
         }
     }
 
-    /// スペースに新しいタブを開く（たたんでいたら開く）
     pub(crate) fn new_tab_in_space(&self, space: &Space) {
         self.ivars().collapsed_spaces.borrow_mut().remove(&space.id);
         self.add_tab(Some(space.id.clone()), None);
         self.select_address_bar();
     }
 
-    /// スペースを作るシートを出す。作ったら、そのスペースに新しいタブを開く
     pub(crate) fn present_new_space(&self) {
         let used: Vec<SpaceColor> = space::all().into_iter().map(|w| w.color).collect();
         let color = SpaceColor::ALL
@@ -554,7 +526,6 @@ impl WindowController {
         );
     }
 
-    /// スペースの名前・アイコン・色を変えるシートを出す
     pub(crate) fn present_edit_space(&self, space: &Space) {
         let original = space.clone();
         self.present_space_editor(
@@ -564,7 +535,6 @@ impl WindowController {
             &space.symbol,
             space.color,
             move |name, symbol, color| {
-                // 作業フォルダ（スペースのターミナル）も新しい名前にする
                 crate::window::space_terminal::rename_space_directory(
                     &original.id,
                     &original.name,
@@ -581,7 +551,7 @@ impl WindowController {
         );
     }
 
-    /// 名前・アイコン・色を入れるシート。`done` は名前が空でないときだけ呼ぶ
+    /// Sheet for name, icon and color; `done` is called only with a non-empty name.
     fn present_space_editor(
         &self,
         title: &str,
@@ -647,7 +617,6 @@ impl WindowController {
         for option in SpaceColor::ALL {
             colors.addItemWithTitle(&NSString::from_str(option.title()));
             if let Some(item) = colors.lastItem() {
-                // 色の見本（色を付けた丸）
                 let configuration =
                     NSImageSymbolConfiguration::configurationWithHierarchicalColor(&option.color());
                 let swatch = symbol_image("circle.fill", option.title())
@@ -689,7 +658,7 @@ impl WindowController {
         });
     }
 
-    /// 確かめてから、スペースとそのデータ（タブ・Cookie・履歴・ブックマーク）を消す
+    /// After confirmation, deletes the space and its data (tabs, cookies, history, bookmarks).
     pub(crate) fn confirm_delete_space(&self, target: Space) {
         if space::all().len() <= 1 {
             let alert = NSAlert::new(self.mtm());
@@ -719,8 +688,8 @@ impl WindowController {
         });
     }
 
-    /// 消したスペースのタブを閉じる（⌘⇧T で開き直せる一覧には入れない）。
-    /// タブが 1 つも残らないなら、先に最初のスペースに空のタブを開く
+    /// Closes the deleted space's tabs without adding them to the ⌘⇧T reopen list.
+    /// If no tab would remain, first opens an empty tab in the first space.
     fn remove_space_tabs(&self, id: &str) {
         let doomed: Vec<TabId> = self
             .ivars()
@@ -766,7 +735,6 @@ impl WindowController {
     }
 }
 
-/// スペースの一覧が変わった。全ウィンドウのサイドバーと、履歴・ブックマークの一覧を合わせる
 pub(crate) fn spaces_changed() {
     for controller in all_controllers() {
         controller.sort_tabs_by_space();
@@ -777,7 +745,7 @@ pub(crate) fn spaces_changed() {
     crate::app::save_all_sessions();
 }
 
-/// スペースを消す。タブを閉じ、サイトのデータ・履歴・ブックマークを消す
+/// Deletes a space: closes its tabs and removes its site data, history and bookmarks.
 fn delete_space(mtm: MainThreadMarker, target: &Space) {
     if !space::remove(&target.id) {
         return;
@@ -800,7 +768,7 @@ fn delete_space(mtm: MainThreadMarker, target: &Space) {
     spaces_changed();
 }
 
-/// スペースのサイトのデータを消す。Personal は既定のデータストアなので、中身だけ消す
+/// Removes a space's site data. Personal uses the default data store, so only its contents are removed.
 fn remove_site_data(mtm: MainThreadMarker, id: &str) {
     if crate::profile::is_temporary() {
         return;
@@ -808,12 +776,12 @@ fn remove_site_data(mtm: MainThreadMarker, id: &str) {
     match webkit::space_store_id(id) {
         Some(store_id) => {
             let done = RcBlock::new(|error: *mut objc2_foundation::NSError| {
-                // SAFETY: WebKit がメインスレッドで、エラー（または nil）を渡して呼ぶ
+                // SAFETY: WebKit calls this on the main thread with an error or nil.
                 if let Some(error) = unsafe { error.as_ref() } {
                     eprintln!("noctis: スペースのデータを削除できませんでした: {error:?}");
                 }
             });
-            // SAFETY: タブを閉じ、設定も捨てたあとのデータストアを消す。完了ハンドラはメインスレッドで呼ばれる
+            // SAFETY: Removes the data store after its tabs are closed and configuration dropped; the completion handler runs on the main thread.
             unsafe {
                 WKWebsiteDataStore::removeDataStoreForIdentifier_completionHandler(
                     &store_id, &done, mtm,
@@ -821,7 +789,7 @@ fn remove_site_data(mtm: MainThreadMarker, id: &str) {
             }
         }
         None => {
-            // SAFETY: 既定のデータストアから、すべての種類のデータを消すだけ
+            // SAFETY: Removes all data types from the default data store.
             unsafe {
                 let store = WKWebsiteDataStore::defaultDataStore(mtm);
                 let done = RcBlock::new(|| {});
@@ -835,8 +803,8 @@ fn remove_site_data(mtm: MainThreadMarker, id: &str) {
     }
 }
 
-/// サイドバーに並べる順。Split View の右のタブ（`split` の 2 つ目）を、左のタブのすぐ後ろに移す。
-/// 右のタブの行は、左のタブと同じところ（ピン留め・フォルダ）に並ぶよう、左のタブと組にして返す
+/// Sidebar order: the right tab of a Split View (second of `split`) moves right after the left tab
+/// and is returned paired with it, so it lands in the same section (pinned or folder).
 fn split_ordered<'a>(
     tabs: &'a [Tab],
     rows: &'a [TabRow],

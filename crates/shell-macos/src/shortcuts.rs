@@ -2,11 +2,11 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! 新しいタブのページに並べるショートカット（スペースごと）。
+//! Per-space shortcuts on the new tab page.
 //!
-//! NSUserDefaults の `NewTabShortcuts.<スペースの ID>` に、題名・URL・アイコン（画像のデータ）の辞書の配列で保存する。
-//! アイコンは追加・編集したときにサイトから取ってくる（Cookie を残さないセッションで）。
-//! 一時プロファイルでは保存せず、起動している間だけ覚える。
+//! Stored in NSUserDefaults under `NewTabShortcuts.<space id>` as an array of dictionaries
+//! (title, URL, icon data). Icons are fetched from the site with an ephemeral session.
+//! The temporary profile keeps them in memory only.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -21,25 +21,24 @@ use objc2_foundation::{
     NSURLSession, NSURLSessionConfiguration, NSUserDefaults,
 };
 
-/// 並べられる数の上限（5 列 × 2 行）
+/// 5 columns × 2 rows.
 pub(crate) const MAX_SHORTCUTS: usize = 10;
 
-/// NSUserDefaults のキーの頭
 const DEFAULTS_PREFIX: &str = "NewTabShortcuts.";
 
-/// サイトのアイコンを探す場所（大きいものから）
+/// Tried in order, largest first.
 const ICON_PATHS: [&str; 2] = ["/apple-touch-icon.png", "/favicon.ico"];
 
 #[derive(Clone)]
 pub(crate) struct Shortcut {
     pub(crate) title: String,
     pub(crate) url: String,
-    /// サイトのアイコン（取れなければ None。そのときは頭文字を出す）
+    /// `None` shows the title's initial instead.
     pub(crate) icon: Option<Retained<NSData>>,
 }
 
 thread_local! {
-    /// 読み込んだスペースのショートカット（メインスレッドだけで使う）
+    /// Main thread only.
     static CACHE: RefCell<HashMap<String, Vec<Shortcut>>> = RefCell::new(HashMap::new());
     static SESSION: RefCell<Option<Retained<NSURLSession>>> = const { RefCell::new(None) };
 }
@@ -48,7 +47,6 @@ fn defaults_key(space: &str) -> Retained<NSString> {
     NSString::from_str(&format!("{DEFAULTS_PREFIX}{space}"))
 }
 
-/// スペースのショートカット
 pub(crate) fn list(space: &str) -> Vec<Shortcut> {
     CACHE.with(|cache| {
         cache
@@ -89,7 +87,7 @@ fn read(space: &str) -> Vec<Shortcut> {
         .collect()
 }
 
-/// スペースのショートカットを置き換えて保存し、新しいタブのページに反映する
+/// Saves and refreshes the new tab page.
 pub(crate) fn replace(space: &str, shortcuts: Vec<Shortcut>) {
     let shortcuts: Vec<Shortcut> = shortcuts.into_iter().take(MAX_SHORTCUTS).collect();
     if !crate::profile::is_temporary() {
@@ -110,7 +108,7 @@ pub(crate) fn replace(space: &str, shortcuts: Vec<Shortcut>) {
             })
             .collect();
         let array = NSArray::from_retained_slice(&entries);
-        // SAFETY: NSString・NSData の辞書の配列はプロパティリストとして保存できる値
+        // SAFETY: An array of NSString/NSData dictionaries is a valid property list.
         unsafe {
             NSUserDefaults::standardUserDefaults()
                 .setObject_forKey(Some(&array), &defaults_key(space));
@@ -122,7 +120,7 @@ pub(crate) fn replace(space: &str, shortcuts: Vec<Shortcut>) {
     crate::window::shortcuts_changed();
 }
 
-/// ショートカットを足す（上限なら足さない）。アイコンはあとから取ってくる
+/// Does nothing at the limit. The icon is fetched afterwards.
 pub(crate) fn add(space: &str, title: &str, url: &str) {
     let mut shortcuts = list(space);
     if shortcuts.len() >= MAX_SHORTCUTS {
@@ -137,7 +135,7 @@ pub(crate) fn add(space: &str, title: &str, url: &str) {
     fetch_icon(space, url);
 }
 
-/// `index` のショートカットの題名と URL を変える（URL が変わったらアイコンを取り直す）
+/// Refetches the icon if the URL changed.
 pub(crate) fn update(space: &str, index: usize, title: &str, url: &str) {
     let mut shortcuts = list(space);
     let Some(shortcut) = shortcuts.get_mut(index) else {
@@ -155,7 +153,6 @@ pub(crate) fn update(space: &str, index: usize, title: &str, url: &str) {
     }
 }
 
-/// `index` のショートカットを消す
 pub(crate) fn remove(space: &str, index: usize) {
     let mut shortcuts = list(space);
     if index < shortcuts.len() {
@@ -164,7 +161,6 @@ pub(crate) fn remove(space: &str, index: usize) {
     }
 }
 
-/// スペースを消したとき、そのスペースのショートカットも消す
 pub(crate) fn remove_space(space: &str) {
     CACHE.with(|cache| {
         cache.borrow_mut().remove(space);
@@ -172,7 +168,7 @@ pub(crate) fn remove_space(space: &str) {
     NSUserDefaults::standardUserDefaults().removeObjectForKey(&defaults_key(space));
 }
 
-/// サイトのアイコンを取ってきて、同じ URL のショートカットに入れる
+/// Fetches the site icon and stores it in every shortcut with the same URL.
 fn fetch_icon(space: &str, url: &str) {
     let Ok(parsed) = url::Url::parse(url) else {
         return;
@@ -197,7 +193,7 @@ fn try_icon(space: String, url: String, candidates: Vec<String>, index: usize) {
     let session = SESSION.with(|cell| {
         cell.borrow_mut()
             .get_or_insert_with(|| {
-                // SAFETY: delegate なしの、Cookie などを残さないセッション。完了ハンドラはメインキューで呼ばれる
+                // SAFETY: An ephemeral session without a delegate; completion handlers run on the main queue.
                 unsafe {
                     NSURLSession::sessionWithConfiguration_delegate_delegateQueue(
                         &NSURLSessionConfiguration::ephemeralSessionConfiguration(),
@@ -210,7 +206,7 @@ fn try_icon(space: String, url: String, candidates: Vec<String>, index: usize) {
     });
     let handler = RcBlock::new(
         move |data: *mut NSData, _response: *mut NSURLResponse, _error: *mut NSError| {
-            // SAFETY: NSURLSession がメインキューで、データ（または nil）を渡して呼ぶ
+            // SAFETY: NSURLSession calls this on the main queue with data or nil.
             let data = unsafe { data.as_ref() }.map(objc2::Message::retain);
             let image = data
                 .as_ref()
@@ -223,7 +219,7 @@ fn try_icon(space: String, url: String, candidates: Vec<String>, index: usize) {
             }
         },
     );
-    // SAFETY: 有効な NSURL と、型の合った完了ハンドラを渡すだけ
+    // SAFETY: Passes a valid NSURL and a completion handler of the correct type.
     let task = unsafe { session.dataTaskWithURL_completionHandler(&request_url, &handler) };
     task.resume();
 }

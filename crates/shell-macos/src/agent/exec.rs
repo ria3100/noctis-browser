@@ -2,11 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! ツールの実行（メインスレッド）。
+//! Tool execution on the main thread.
 //!
-//! タブはすべて [`SessionScope`](noctis_agent::scope::SessionScope) を通して引き、
-//! セッションのスペースのタブでなければ「知らないタブ」として扱う。
-//! ページの中のスクリプトは、ページから見えない WKContentWorld で動かす。
+//! Tabs are always resolved through [`SessionScope`](noctis_agent::scope::SessionScope); tabs outside the
+//! session's space are treated as unknown. Page scripts run in a WKContentWorld invisible to the page.
 
 use std::cell::{Cell, OnceCell};
 use std::ptr::NonNull;
@@ -29,28 +28,25 @@ use super::{SessionId, with_session};
 use crate::cocoa::WebViewExt;
 use crate::window::{AgentTab, WindowController, all_controllers, front_controller};
 
-/// ページの中で使う関数（ページから見えない world に入れる）
 const PAGE_SCRIPT: &str = include_str!("page.js");
 
-/// エージェントのスクリプトを動かす WKContentWorld の名前
 const CONTENT_WORLD: &str = "noctis-agent";
 
-/// 読み込みを待つ上限（秒）
+/// Seconds.
 pub(super) const LOAD_TIMEOUT: f64 = 15.0;
 
-/// 待つときに確かめる間隔（秒）
+/// Seconds.
 const POLL_INTERVAL: f64 = 0.25;
 
-/// page_text が返す文字数の既定値
+/// Default page_text length, in characters.
 const DEFAULT_TEXT_CHARS: u64 = 20_000;
 
-/// スクリーンショットの横幅（ピクセル）
+/// Pixels.
 const SCREENSHOT_WIDTH: f64 = 1280.0;
 
-/// スクリーンショットの JPEG の画質（0〜1）
+/// JPEG quality, 0 to 1.
 const SCREENSHOT_QUALITY: f64 = 0.7;
 
-/// 履歴の件数の既定値と上限
 const DEFAULT_HISTORY_LIMIT: u64 = 20;
 const MAX_HISTORY_LIMIT: u64 = 200;
 
@@ -58,11 +54,10 @@ thread_local! {
     static WORLD: OnceCell<Retained<WKContentWorld>> = const { OnceCell::new() };
 }
 
-/// 呼び出しへの返答の送り先（MCP の返答の JSON の文字列を渡す）
+/// Destination for the MCP result JSON.
 pub(super) enum Reply {
-    /// エージェントとの接続へ送る
     Channel(mpsc::Sender<String>),
-    /// まとめて呼ぶ操作（batch）の中の呼び出し。終わったら関数に渡す
+    /// A call inside `batch`; the result is passed to the function.
     Callback(Box<dyn FnOnce(String)>),
 }
 
@@ -81,10 +76,9 @@ impl Reply {
     }
 }
 
-/// ツールの結果
 pub(super) type Outcome = Result<Vec<Content>, String>;
 
-/// 1 回の呼び出し。終わったら記録を残して返答する
+/// One call; logs and replies when finished.
 pub(super) struct Call {
     pub(super) session: SessionId,
     id: Value,
@@ -94,7 +88,7 @@ pub(super) struct Call {
 }
 
 impl Call {
-    /// batch の中の 1 回の呼び出し（返答は `done` に渡す）
+    /// A call inside `batch`; the result goes to `done`.
     pub(super) fn nested(
         session: SessionId,
         tool: String,
@@ -119,10 +113,10 @@ impl Call {
         );
         super::finish_call(self.session, &self.tool, outcome.is_err());
         let text = match outcome {
-            // batch の中身は、それぞれの呼び出しで包んである
+            // Batch contents are already wrapped per call.
             Ok(contents) if self.tool == "batch" => mcp::tool_result(&self.id, &contents, false),
             Ok(contents) => {
-                // 結果にはページの題名や本文など Web から来た文字が入るので、信頼できない内容として包む
+                // Results contain web content (titles, text), so wrap them as untrusted.
                 let contents: Vec<Content> = contents
                     .into_iter()
                     .map(|content| match content {
@@ -143,7 +137,7 @@ impl Call {
     }
 }
 
-/// ツールを実行する（server からメインスレッドで呼ばれる）
+/// Runs a tool; called by the server on the main thread.
 pub(super) fn call(session: SessionId, id: Value, name: &str, arguments: Value, reply: Reply) {
     run(Call {
         session,
@@ -154,7 +148,7 @@ pub(super) fn call(session: SessionId, id: Value, name: &str, arguments: Value, 
     });
 }
 
-/// 呼び出しを実行する（batch の中の呼び出しもここを通る）
+/// Runs a call, including calls inside `batch`.
 pub(super) fn run(call: Call) {
     let session = call.session;
     let name = call.tool.clone();
@@ -252,7 +246,7 @@ fn list_bookmarks(call: Call) {
     call.text(&json!(list));
 }
 
-/// 対象のタブを決めてから `f` を呼ぶ。tab を省いたら、最後に使ったタブか、ユーザーが見ているタブ
+/// Resolves the target tab, then calls `f`. Without `tab`, uses the last used tab or the user's current tab.
 fn with_tab(call: Call, f: fn(Call, &WindowController, AgentTab)) {
     let handle = call.arguments["tab"].as_str().map(str::to_owned);
     let resolved = with_session(call.session, |session| {
@@ -277,7 +271,6 @@ fn with_tab(call: Call, f: fn(Call, &WindowController, AgentTab)) {
     }
 }
 
-/// tab を省いたときのタブ
 fn default_tab(session: &mut super::Session) -> Result<u64, String> {
     if let Some(key) = session.last_tab
         && let Some((_, tab)) = find_tab(key)
@@ -290,7 +283,7 @@ fn default_tab(session: &mut super::Session) -> Result<u64, String> {
         .filter(|tab| session.scope.contains(tab.space.as_deref()));
     match current {
         Some(tab) => {
-            // 識別子を渡しておく（list_tabs と同じ識別子になる）
+            // Register a handle so the id matches list_tabs.
             session.scope.handle_for(tab.id.raw(), tab.space.as_deref());
             Ok(tab.id.raw())
         }
@@ -298,7 +291,6 @@ fn default_tab(session: &mut super::Session) -> Result<u64, String> {
     }
 }
 
-/// タブの値から、そのタブとウィンドウを探す
 fn find_tab(key: u64) -> Option<(Retained<WindowController>, AgentTab)> {
     all_controllers().into_iter().find_map(|controller| {
         let tab = controller
@@ -309,7 +301,6 @@ fn find_tab(key: u64) -> Option<(Retained<WindowController>, AgentTab)> {
     })
 }
 
-/// ページを読むツール（タブが決まった後）
 fn page_tool(call: Call, controller: &WindowController, tab: AgentTab) {
     if tab.pending {
         controller.load_pending_tab(tab.id);
@@ -370,20 +361,20 @@ fn page_tool(call: Call, controller: &WindowController, tab: AgentTab) {
     }
 }
 
-/// エージェントが操作を始めた・終えたタブ（表示中のタブの下に重ねる・元に戻す）
+/// Marks a tab as operated by the agent (stacked under the visible tab) or restores it.
 pub(super) fn set_operating(key: u64, operating: bool) {
     if let Some((controller, tab)) = find_tab(key) {
         controller.set_agent_operating(tab.id, operating);
     }
 }
 
-/// 確認に使うサイト（オリジン）。http・https のページでなければ None（守るサイトがない）
+/// Site (origin) for confirmation; `None` for non-http(s) pages, which have no site to protect.
 fn site_of(url: &str) -> Option<String> {
     let url = url::Url::parse(url).ok()?;
     matches!(url.scheme(), "http" | "https").then(|| url.origin().ascii_serialization())
 }
 
-/// エージェントが開いてよい URL（http・https だけ。ほかのアプリを開く URL などは断る）
+/// Only http(s); URLs that open other apps are rejected.
 fn web_url(call: &Call) -> Result<url::Url, String> {
     let text = call.arguments["url"].as_str().unwrap_or_default();
     let url = url::Url::parse(text).map_err(|_| format!("not a valid URL: {text}"))?;
@@ -394,10 +385,10 @@ fn web_url(call: &Call) -> Result<url::Url, String> {
     }
 }
 
-/// タブを操作するツール。タブを押さえ、サイトでの操作の確認を通ってから実行する
+/// Locks the tab and runs the action after site confirmation.
 #[expect(
     clippy::needless_pass_by_value,
-    reason = "with_tab に渡す関数の形をそろえる"
+    reason = "matches the function signature with_tab expects"
 )]
 fn action_on_tab(call: Call, _controller: &WindowController, tab: AgentTab) {
     let key = tab.id.raw();
@@ -412,7 +403,7 @@ fn action_on_tab(call: Call, _controller: &WindowController, tab: AgentTab) {
     if let Err(message) = super::lock_tab(call.session, key) {
         return call.finish(Err(message));
     }
-    // 取り消せない操作の恐れがあるかを先に調べ、あれば理由を付けて尋ねる
+    // Check first whether the action may be irreversible, and ask with a reason if so.
     let check = match call.tool.as_str() {
         "click" | "type" | "select_option" | "press_key" => {
             let submit = match call.tool.as_str() {
@@ -434,19 +425,19 @@ fn action_on_tab(call: Call, _controller: &WindowController, tab: AgentTab) {
         _ => None,
     };
     match call.tool.as_str() {
-        // GET・HEAD は読み取りと同じく尋ねない。ほかは送る中身を見せて毎回尋ねる
+        // GET/HEAD are not confirmed, like reads; other methods always are, showing the body.
         "fetch" => {
             return match super::requests::fetch_reason(&call) {
                 None => run_action(call, key),
                 Some(reason) => approve_action(call, key, site.as_deref(), Some(reason)),
             };
         }
-        // Cookie・保存データ・スクリプトに触れる命令は毎回尋ねる。ほかはサイトごとの確認
+        // Commands touching cookies, storage or scripts are always confirmed; others per site.
         "devtools_command" => {
             let reason = super::devtools::command_reason(&call);
             return approve_action(call, key, site.as_deref(), reason);
         }
-        // 渡すファイルを先に確かめ、名前を見せて毎回尋ねる
+        // Validate the files first and always confirm, showing their names.
         "upload_file" => {
             return match super::requests::upload_reason(&call) {
                 Ok(reason) => approve_action(call, key, site.as_deref(), Some(reason)),
@@ -457,7 +448,7 @@ fn action_on_tab(call: Call, _controller: &WindowController, tab: AgentTab) {
     }
     if let Some(expression) = check {
         run_page_function(&tab.web_view, &expression, move |result| {
-            // 調べられなかったとき（要素が消えたなど）は、操作のほうでエラーになるのでそのまま進める
+            // If the check fails (e.g. the element is gone), proceed; the action itself will report the error.
             let reason = result
                 .ok()
                 .and_then(|value| value["reason"].as_str().map(str::to_owned));
@@ -471,7 +462,6 @@ fn action_on_tab(call: Call, _controller: &WindowController, tab: AgentTab) {
     }
 }
 
-/// サイトでの操作の確認を通ってから実行する
 fn approve_action(call: Call, key: u64, site: Option<&str>, reason: Option<String>) {
     let session = call.session;
     let tool = call.tool.clone();
@@ -492,7 +482,7 @@ fn approve_action(call: Call, key: u64, site: Option<&str>, reason: Option<Strin
     );
 }
 
-/// ページのデータを読み出したり外部に送ったりできるスクリプトか（あれば確認の理由）
+/// Confirmation reason if the script could read page data or send it elsewhere.
 fn script_risk(code: &str) -> Option<String> {
     const SENSITIVE: [&str; 9] = [
         "cookie",
@@ -511,14 +501,14 @@ fn script_risk(code: &str) -> Option<String> {
         .then(|| "Cookie や保存データを読んだり、外部と通信したりできるスクリプトの実行".to_owned())
 }
 
-/// チャットに添付したタブ（エージェントに渡す識別子と、題名・URL）
+/// Tab attached to the chat: the id given to the agent, plus title and URL.
 pub(super) struct AttachedTab {
     pub(super) handle: String,
     pub(super) title: String,
     pub(super) url: String,
 }
 
-/// タブをセッションに添付する（セッションのスペースのタブでなければ None）
+/// `None` if the tab is not in the session's space.
 pub(super) fn attach(session: SessionId, key: u64) -> Option<AttachedTab> {
     let (_, tab) = find_tab(key)?;
     let handle =
@@ -530,7 +520,7 @@ pub(super) fn attach(session: SessionId, key: u64) -> Option<AttachedTab> {
     })
 }
 
-/// 添付したタブを、エージェントへの発言に書き足す
+/// Appends the attached tabs to the agent prompt.
 pub(super) fn prompt_with_tabs(text: &str, tabs: &[AttachedTab]) -> String {
     if tabs.is_empty() {
         return text.to_owned();
@@ -548,7 +538,6 @@ pub(super) fn prompt_with_tabs(text: &str, tabs: &[AttachedTab]) -> String {
     )
 }
 
-/// 確認を通った操作を実行する
 fn run_action(call: Call, key: u64) {
     let Some((controller, tab)) = find_tab(key) else {
         return call.finish(Err("the tab has been closed".into()));
@@ -633,13 +622,13 @@ fn run_action(call: Call, key: u64) {
     }
 }
 
-/// 操作のあと、ページが落ち着くのを待ってから結果を返す（読み込みが始まったら終わるまで待つ）
+/// Waits for the page to settle (and for any load that started to finish) before replying.
 pub(super) fn settle(call: Call, web_view: Retained<WKWebView>, done: String) {
-    // ページの変化が落ち着くのを待つ。移動で元のページが消えたらエラーになるが、そのまま読み込みを待つ
+    // Navigation may destroy the page and fail this script; still wait for the load.
     let target = web_view.clone();
     run_page_function_async(&target, "settle()", move |_| {
         when_loaded(web_view, LOAD_TIMEOUT, move |web_view| {
-            // 結果に新しいページの outline を付ける（エージェントが page_snapshot を呼び直さずに次へ進める）
+            // Attach the new page outline so the agent can continue without calling page_snapshot again.
             let target = web_view.clone();
             run_page_function(&target, "snapshot()", move |result| {
                 let outline = if let Ok(value) = result {
@@ -665,7 +654,7 @@ pub(super) fn settle(call: Call, web_view: Retained<WKWebView>, done: String) {
     });
 }
 
-/// 裏で新しいタブを開く（ユーザーが見ているタブは前のまま）
+/// Opens a tab in the background; the user's current tab stays selected.
 fn open_tab(call: Call) {
     let url = match web_url(&call) {
         Ok(url) => url,
@@ -688,7 +677,7 @@ fn open_tab(call: Call) {
             let Some(space) = with_session(session, |s| s.space().to_owned()) else {
                 return call.finish(Err("this session has ended".into()));
             };
-            // そのスペースのタブがあるウィンドウ、なければ手前の通常のウィンドウに開く
+            // Prefer a window with tabs in that space, else the frontmost normal window.
             let controllers = all_controllers();
             let controller = controllers
                 .iter()
@@ -725,13 +714,13 @@ fn open_tab(call: Call) {
     );
 }
 
-/// テキストが出るか、読み込みが終わるまで待つ
+/// Waits until the text appears or loading finishes.
 fn wait_for(call: Call, web_view: Retained<WKWebView>) {
     let timeout = call.arguments["timeout_ms"]
         .as_u64()
         .unwrap_or(10_000)
         .min(30_000);
-    #[expect(clippy::cast_precision_loss, reason = "30000 以下の整数")]
+    #[expect(clippy::cast_precision_loss, reason = "an integer at most 30000")]
     let timeout = timeout as f64 / 1000.0;
     let Some(text) = call.arguments["text"].as_str().map(str::to_owned) else {
         when_loaded(web_view, timeout, move |web_view| {
@@ -758,7 +747,7 @@ fn poll_text(call: Call, web_view: Retained<WKWebView>, text: String, remaining:
     });
 }
 
-/// 読み込みが終わってから（最長 `timeout` 秒待って）`f` を呼ぶ
+/// Calls `f` once loading finishes, waiting at most `timeout` seconds.
 pub(super) fn when_loaded(
     web_view: Retained<WKWebView>,
     timeout: f64,
@@ -773,7 +762,7 @@ pub(super) fn when_loaded(
     });
 }
 
-/// `seconds` 秒後にメインスレッドで `f` を一度だけ呼ぶ
+/// Calls `f` once on the main thread after `seconds`.
 fn after(seconds: f64, f: impl FnOnce() + 'static) {
     let f = Cell::new(Some(f));
     let block = RcBlock::new(move |_timer: NonNull<NSTimer>| {
@@ -781,13 +770,13 @@ fn after(seconds: f64, f: impl FnOnce() + 'static) {
             f();
         }
     });
-    // SAFETY: ブロックはメインスレッドのランループで一度だけ呼ばれる。繰り返さないタイマーはランループが持つ
+    // SAFETY: The block runs once on the main run loop, which retains the non-repeating timer.
     unsafe {
         NSTimer::scheduledTimerWithTimeInterval_repeats_block(seconds, false, &block);
     }
 }
 
-/// page.js の関数を呼び、その戻り値（JSON）を渡す
+/// Calls a page.js function and passes its JSON return value.
 pub(super) fn run_page_function(
     web_view: &WKWebView,
     expression: &str,
@@ -801,7 +790,7 @@ pub(super) fn run_page_function(
     evaluate(web_view, &script, &world, done);
 }
 
-/// ページの中の関数を呼び、Promise が解決するのを待って結果を受け取る（run_page_function の非同期版）
+/// Async variant of run_page_function: awaits the returned Promise.
 pub(super) fn run_page_function_async(
     web_view: &WKWebView,
     expression: &str,
@@ -815,11 +804,11 @@ pub(super) fn run_page_function_async(
     let done = Cell::new(Some(done));
     let completion = RcBlock::new(move |result: *mut AnyObject, error: *mut NSError| {
         let Some(done) = done.take() else { return };
-        // SAFETY: WebKit がメインスレッドで、結果（または nil）とエラー（または nil）を渡して呼ぶ
+        // SAFETY: WebKit calls this on the main thread with a result or nil and an error or nil.
         let (result, error) = unsafe { (result.as_ref(), error.as_ref()) };
         done(parse_result(result, error));
     });
-    // SAFETY: 関数の本体、引数なし、メインフレーム（nil）、world、型の合った完了ハンドラを渡すだけ
+    // SAFETY: Passes the function body, no arguments, the main frame (nil), the world and a correctly typed handler.
     unsafe {
         web_view.callAsyncJavaScript_arguments_inFrame_inContentWorld_completionHandler(
             &NSString::from_str(&body),
@@ -831,12 +820,11 @@ pub(super) fn run_page_function_async(
     }
 }
 
-/// エージェントのスクリプトを動かす world
 fn agent_world(web_view: &WKWebView) -> Retained<WKContentWorld> {
     WORLD.with(|world| {
         world
             .get_or_init(|| {
-                // SAFETY: 名前の文字列を渡すだけ
+                // SAFETY: Passes a name string.
                 unsafe {
                     WKContentWorld::worldWithName(
                         &NSString::from_str(CONTENT_WORLD),
@@ -848,7 +836,7 @@ fn agent_world(web_view: &WKWebView) -> Retained<WKContentWorld> {
     })
 }
 
-/// スクリプトを world で動かし、`{ ok: 値 }` か `{ error: 文 }` の JSON の文字列を結果として受け取る
+/// Runs a script in the agent world; the result is a JSON string `{ ok: value }` or `{ error: message }`.
 pub(super) fn evaluate(
     web_view: &WKWebView,
     script: &str,
@@ -858,11 +846,11 @@ pub(super) fn evaluate(
     let done = Cell::new(Some(done));
     let completion = RcBlock::new(move |result: *mut AnyObject, error: *mut NSError| {
         let Some(done) = done.take() else { return };
-        // SAFETY: WebKit がメインスレッドで、結果（または nil）とエラー（または nil）を渡して呼ぶ
+        // SAFETY: WebKit calls this on the main thread with a result or nil and an error or nil.
         let (result, error) = unsafe { (result.as_ref(), error.as_ref()) };
         done(parse_result(result, error));
     });
-    // SAFETY: 文字列、メインフレーム（nil）、world、型の合った完了ハンドラを渡すだけ
+    // SAFETY: Passes the source, the main frame (nil), the world and a correctly typed handler.
     unsafe {
         web_view.evaluateJavaScript_inFrame_inContentWorld_completionHandler(
             &NSString::from_str(script),
@@ -873,7 +861,7 @@ pub(super) fn evaluate(
     }
 }
 
-/// スクリプトの結果（`{ ok: 値 }` か `{ error: 文 }` の JSON の文字列）を読む
+/// Parses `{ ok: value }` or `{ error: message }`.
 pub(super) fn parse_result(
     result: Option<&AnyObject>,
     error: Option<&NSError>,
@@ -891,12 +879,12 @@ pub(super) fn parse_result(
     }
 }
 
-/// 見えている範囲のスクリーンショットを JPEG で返す
+/// JPEG screenshot of the visible area.
 fn screenshot(call: Call, web_view: &WKWebView) {
     let mtm = MainThreadMarker::from(web_view);
     let scale = web_view.window().map_or(2.0, |w| w.backingScaleFactor());
     let width = (SCREENSHOT_WIDTH / scale).min(web_view.bounds().size.width);
-    // SAFETY: 設定のオブジェクトを作って、横幅（ポイント）の NSNumber を渡すだけ
+    // SAFETY: Creates a configuration and passes the width in points as an NSNumber.
     let configuration = unsafe {
         let configuration = WKSnapshotConfiguration::new(mtm);
         configuration.setSnapshotWidth(Some(&NSNumber::new_f64(width)));
@@ -905,7 +893,7 @@ fn screenshot(call: Call, web_view: &WKWebView) {
     let call = Cell::new(Some(call));
     let completion = RcBlock::new(move |image: *mut NSImage, error: *mut NSError| {
         let Some(call) = call.take() else { return };
-        // SAFETY: WebKit がメインスレッドで、画像（または nil）とエラー（または nil）を渡して呼ぶ
+        // SAFETY: WebKit calls this on the main thread with an image or nil and an error or nil.
         let (image, error) = unsafe { (image.as_ref(), error.as_ref()) };
         match image.and_then(jpeg_base64) {
             Some(data) => call.finish(Ok(vec![Content::Jpeg(data)])),
@@ -915,17 +903,16 @@ fn screenshot(call: Call, web_view: &WKWebView) {
             ))),
         }
     });
-    // SAFETY: 設定と、型の合った完了ハンドラを渡すだけ
+    // SAFETY: Passes the configuration and a correctly typed handler.
     unsafe {
         web_view.takeSnapshotWithConfiguration_completionHandler(Some(&configuration), &completion);
     };
 }
 
-/// 画像を JPEG にして base64 で返す
 fn jpeg_base64(image: &NSImage) -> Option<String> {
     let tiff: Retained<NSData> = image.TIFFRepresentation()?;
     let rep = NSBitmapImageRep::imageRepWithData(&tiff)?;
-    // SAFETY: AppKit の定数のキーと NSNumber の値の辞書を渡すだけ
+    // SAFETY: Passes a dictionary of AppKit constant keys and NSNumber values.
     let jpeg = unsafe {
         let properties = NSDictionary::from_slices(
             &[NSImageCompressionFactor],

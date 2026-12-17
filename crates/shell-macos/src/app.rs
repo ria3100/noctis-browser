@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! アプリ全体の処理（起動・終了・ウィンドウを開く・タブの保存）。
+//! App-wide handling: launch, quit, opening windows, saving tabs.
 
 use std::cell::{Cell, OnceCell};
 
@@ -21,8 +21,7 @@ use crate::window::{
 };
 
 define_class!(
-    /// アプリ全体の処理（起動・終了・タブの保存・「ブックマーク」メニュー）。
-    /// ウィンドウごとの処理は WindowController が受け持つ。
+    /// App delegate and bookmarks menu delegate; per-window handling lives in WindowController.
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "NoctisAppController"]
@@ -31,27 +30,25 @@ define_class!(
     unsafe impl NSObjectProtocol for AppController {}
 
     unsafe impl NSApplicationDelegate for AppController {
-        /// 前回のウィンドウとタブを復元する。引数の URL は最後のウィンドウに新しいタブで開く
+        /// Restores the previous windows and tabs; a URL argument opens in a new tab of the last window.
         #[unsafe(method(applicationDidFinishLaunching:))]
         fn did_finish_launching(&self, _notification: &NSNotification) {
             let mtm = self.mtm();
-            // 削除した拡張のページのデータを消す（WebKit がデータストアを使い始める前に）
+            // Purge removed extensions' data before WebKit starts using the data stores.
             crate::extensions::purge::run();
-            // 保存したテーマ（ライト / ダーク / システム）を、ウィンドウを開く前に当てる
+            // Apply the saved theme before any window opens.
             Theme::load().apply(mtm);
             let url = location_argument().and_then(|arg| noctis_core::resolve_location(&arg, crate::window::search_engine()));
             let saved = session::load();
             crate::agent::load_sessions();
             crate::chat::install();
-            // Web 拡張機能を読み込み始める（ウィンドウの Web ビューの設定を作る前に、一覧を読む）
+            // Reads the extension list before any web view configuration is created.
             crate::extensions::init(mtm);
-            // 広告とトラッカーの規則を組み立てる（できたらすべての Web ビューに入れる）
+            // Compiles content blocker rules and installs them into every web view when ready.
             crate::content_blocker::rebuild_all();
-            // 使っていないタブを探してスリープするタイマー
             crate::window::tab_sleep::start();
-            // レシピを決めた時刻に実行するタイマー
             crate::window::start_recipe_scheduler();
-            // 新しい版で増えた作業フォルダのファイル（AGENTS.md など）を、既にある作業フォルダに置く
+            // Adds missing template files (e.g. AGENTS.md) to existing space folders.
             crate::window::space_terminal::fill_space_folders();
             crate::agent::start_debug_session();
             if saved.is_empty() {
@@ -67,7 +64,7 @@ define_class!(
             show_debug_chat();
         }
 
-        /// 終了する前（ウィンドウが閉じられる前）に、全ウィンドウのタブを保存する
+        /// Saves every window's tabs before windows start closing.
         #[unsafe(method(applicationShouldTerminate:))]
         fn should_terminate(&self, _app: &NSApplication) -> NSApplicationTerminateReply {
             save_all_sessions();
@@ -81,7 +78,7 @@ define_class!(
             true
         }
 
-        /// Dock のアイコンを押したとき、ブラウザのウィンドウがなければ開く
+        /// Opens a browser window when the Dock icon is clicked and none exists.
         #[unsafe(method(applicationShouldHandleReopen:hasVisibleWindows:))]
         fn should_handle_reopen(&self, _app: &NSApplication, _visible: bool) -> bool {
             if all_controllers().is_empty() {
@@ -92,7 +89,6 @@ define_class!(
     }
 
     unsafe impl NSMenuDelegate for AppController {
-        /// 「ブックマーク」メニューを開く前に、ブックマークを並べ直す
         #[unsafe(method(menuWillOpen:))]
         fn menu_will_open(&self, menu: &NSMenu) {
             let Some(controller) = front_controller() else {
@@ -117,11 +113,11 @@ define_class!(
             open_browser_window(self.mtm(), None, None, WindowKind::Private);
         }
 
-        /// 履歴や設定のウィンドウが手前にあるときも、メニューの操作（⌘T など）を
-        /// 手前のブラウザのウィンドウで行う（応答の連鎖の最後にあるこのオブジェクトから回す）
+        /// Routes menu actions (⌘T etc.) to the front browser window even when a history or settings
+        /// window is key; this object sits at the end of the responder chain.
         #[unsafe(method(respondsToSelector:))]
         fn responds_to_selector(&self, selector: Sel) -> bool {
-            // SAFETY: 親クラス（NSObject）の respondsToSelector: は SEL を受け取り BOOL を返す
+            // SAFETY: NSObject's respondsToSelector: takes a SEL and returns BOOL.
             let responds: bool = unsafe { msg_send![super(self), respondsToSelector: selector] };
             responds
                 || (is_menu_action(selector)
@@ -132,7 +128,7 @@ define_class!(
         fn forwarding_target_for_selector(&self, selector: Sel) -> *mut AnyObject {
             match front_controller() {
                 Some(controller) if is_menu_action(selector) => {
-                    // 一覧（CONTROLLERS）が持っているので、返したあとも解放されない
+                    // CONTROLLERS keeps it alive after returning.
                     Retained::as_ptr(&controller) as *mut AnyObject
                 }
                 _ => std::ptr::null_mut(),
@@ -144,12 +140,12 @@ define_class!(
 impl AppController {
     pub(crate) fn new(mtm: MainThreadMarker) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(());
-        // SAFETY: ivars を設定した直後の、まだ init していないオブジェクトを NSObject の init で初期化する
+        // SAFETY: Initializes a freshly allocated object with ivars set via NSObject's init.
         unsafe { msg_send![super(this), init] }
     }
 }
 
-/// メニューの操作（`newTab:` のように引数 1 つで、delegate のメソッドではないもの）か
+/// A menu action: one argument, and not a delegate method (e.g. `newTab:`).
 pub(crate) fn is_menu_action(selector: Sel) -> bool {
     let name = selector.name().to_string_lossy();
     name.matches(':').count() == 1
@@ -158,9 +154,7 @@ pub(crate) fn is_menu_action(selector: Sel) -> bool {
         && !name.starts_with("menu")
 }
 
-/// 新しいブラウザのウィンドウを開く。`saved` があればそのタブを復元し、`url` があれば新しいタブで開く。
-/// どちらもなければホームを開く
-/// `private` ならプライベートウィンドウ（Cookie などを保存せず、履歴にもタブの保存にも残さない）
+/// Opens a browser window, restoring `saved` and/or opening `url` in a new tab; home otherwise.
 pub(crate) fn open_browser_window(
     mtm: MainThreadMarker,
     saved: Option<session::SavedWindow>,
@@ -177,7 +171,7 @@ pub(crate) fn open_browser_window(
     controller
 }
 
-/// 全ウィンドウのタブを保存する（次に起動したときに復元する）。終了中は保存し直さない
+/// Saves every window's tabs for the next launch; skipped while terminating.
 pub(crate) fn save_all_sessions() {
     if TERMINATING.with(Cell::get) {
         return;
@@ -189,7 +183,7 @@ pub(crate) fn save_all_sessions() {
     session::save(&windows);
 }
 
-/// 起動時の引数で渡された URL。`-キー 値` の組（NSUserDefaults の設定の上書き）は飛ばす
+/// URL given on the command line, skipping `-key value` pairs (NSUserDefaults overrides).
 pub(crate) fn location_argument() -> Option<String> {
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -207,17 +201,17 @@ thread_local! {
 }
 
 thread_local! {
-    /// 終了中（終了時に閉じられるウィンドウで、保存したタブを消さないため）
+    /// Prevents windows closed during termination from erasing the saved tabs.
     pub(crate) static TERMINATING: Cell<bool> = const { Cell::new(false) };
 }
 
-/// 動作確認用: `NOCTIS_AGENT_DEBUG_SHOW_CHAT` を付けて起動したら、手前のウィンドウでチャットを開く
+/// Debug aid: with `NOCTIS_AGENT_DEBUG_SHOW_CHAT`, opens the chat in the front window.
 fn show_debug_chat() {
     if std::env::var_os("NOCTIS_AGENT_DEBUG_SHOW_CHAT").is_some()
         && let Some(controller) = crate::window::front_controller()
     {
         controller.show_chat();
-        // 画面で確かめるため、アプリを前面にせずにウィンドウだけ手前に出す（隠れていると WebKit が描かない）
+        // Bring the window forward without activating the app; WebKit doesn't draw hidden windows.
         if let Some(window) = controller.window() {
             window.orderFrontRegardless();
         }

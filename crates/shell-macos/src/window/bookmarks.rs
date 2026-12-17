@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! ブックマークの星と「ブックマーク」メニュー。
+//! Address bar bookmark star and the Bookmarks menu.
 
 use crate::cocoa::{TargetAction, menu_item, set_represented_object};
 use objc2::{DefinedClass, MainThreadOnly, sel};
@@ -16,7 +16,7 @@ use crate::window::WindowController;
 use crate::window::sidebar::default_favicon;
 
 impl WindowController {
-    /// アドレスバーの星を、表示中のページがブックマークにあるかに合わせる
+    /// Updates the address bar star for whether the current page is bookmarked.
     pub(crate) fn refresh_bookmark_button(&self) {
         let Some(button) = self.ivars().bookmark_button.get() else {
             return;
@@ -46,7 +46,7 @@ impl WindowController {
         button.setHidden(false);
     }
 
-    /// メニューバーの「ブックマーク」メニューを開く前に、ブックマークを並べ直す
+    /// Repopulates the menu bar Bookmarks menu before it opens.
     pub(crate) fn rebuild_bookmarks_menu(&self, menu: &NSMenu) {
         let mtm = self.mtm();
         while menu.numberOfItems() > BOOKMARKS_MENU_FIXED_ITEMS {

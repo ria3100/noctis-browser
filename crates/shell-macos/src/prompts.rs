@@ -2,10 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! ページからのダイアログ（alert / confirm / prompt / ファイル選択）をシートで表示する。
+//! Shows page dialogs (alert / confirm / prompt / file chooser) as sheets.
 //!
-//! WebKit から渡される完了ハンドラは必ず 1 回だけ呼ぶ（呼ばないとページが止まり、
-//! 2 回呼ぶと WebKit が例外を投げる）。
+//! WebKit's completion handlers must be called exactly once: never calling hangs the page,
+//! calling twice makes WebKit throw.
 
 use block2::RcBlock;
 use objc2::MainThreadOnly;
@@ -90,7 +90,7 @@ impl WindowController {
             return;
         };
         let panel = NSOpenPanel::openPanel(self.mtm());
-        // SAFETY: WebKit が渡した有効な WKOpenPanelParameters の getter を読み、パネルに設定するだけ
+        // SAFETY: Reads getters of the valid WKOpenPanelParameters from WebKit and applies them to the panel.
         unsafe {
             panel.setCanChooseFiles(true);
             panel.setCanChooseDirectories(parameters.allowsDirectories());
@@ -108,21 +108,20 @@ impl WindowController {
         panel.beginSheetModalForWindow_completionHandler(window, &handler);
     }
 
-    /// ベーシック認証などのログイン。ユーザー名とパスワードを尋ね、キャンセルされたら
-    /// 既定の処理（サーバーが返した 401 のページを表示する）にする。
-    /// それ以外の認証（サーバー証明書の確認など）は WebKit の既定の処理に任せる。
+    /// HTTP authentication (Basic etc.): asks for credentials; cancelling falls back to default
+    /// handling, which shows the server's 401 page. Other challenges (e.g. server trust) use WebKit's default.
     pub(crate) fn present_authentication(
         &self,
         challenge: &NSURLAuthenticationChallenge,
         done: RcBlock<dyn Fn(NSURLSessionAuthChallengeDisposition, *mut NSURLCredential)>,
     ) {
-        // WebKit が渡すのは中身を転送する代理のオブジェクト（WKObject）で、objc2 のデバッグ時の
-        // メソッドの確認に通らないため、転送先の実体を使う
+        // WebKit passes a forwarding proxy (WKObject) that fails objc2's debug method checks,
+        // so use the real target.
         let challenge = forwarding_target(challenge, objc2::sel!(protectionSpace));
         let space = challenge.protectionSpace();
         let space = forwarding_target(&*space, objc2::sel!(host));
         let method = space.authenticationMethod();
-        // SAFETY: Foundation が定義する定数を読むだけ。
+        // SAFETY: Only reads constants defined by Foundation.
         let asks_password = unsafe {
             [
                 NSURLAuthenticationMethodHTTPBasic,
@@ -213,7 +212,7 @@ impl WindowController {
         );
     }
 
-    /// カメラ・マイク・位置情報などの使用の許可を尋ねる。`done(許可されたか)` を必ず 1 回呼ぶ
+    /// Asks permission for camera, microphone, location, etc. Always calls `done(granted)` once.
     pub(crate) fn present_permission(
         &self,
         origin: &WKSecurityOrigin,
@@ -222,7 +221,7 @@ impl WindowController {
         done: impl Fn(bool) + 'static,
     ) {
         let origin = forwarding_target(origin, objc2::sel!(host));
-        // SAFETY: forwarding_target で host に応答する実体（WKSecurityOrigin）にしてから getter を呼ぶ
+        // SAFETY: `forwarding_target` returned the real WKSecurityOrigin that responds to `host`.
         let host = unsafe { origin.host() }.to_string();
         let host = if host.is_empty() {
             "このページ".to_owned()
@@ -242,14 +241,14 @@ impl WindowController {
         );
     }
 
-    /// ページが通知を出す許可を求めたときのシート。`done(許可したか)` を呼ぶ
+    /// Sheet for a page's notification permission request; calls `done(granted)`.
     pub(crate) fn present_notification_permission(
         &self,
         origin: &WKSecurityOrigin,
         done: impl Fn(bool) + 'static,
     ) {
         let origin = forwarding_target(origin, objc2::sel!(host));
-        // SAFETY: forwarding_target で host に応答する実体（WKSecurityOrigin）にしてから getter を呼ぶ
+        // SAFETY: `forwarding_target` returned the real WKSecurityOrigin that responds to `host`.
         let host = unsafe { origin.host() }.to_string();
         self.alert_sheet_titled(
             &format!("「{host}」が通知の送信を求めています"),
@@ -260,7 +259,7 @@ impl WindowController {
         );
     }
 
-    /// NSAlert をシートで表示し、閉じたら `on_close(最初のボタンが押されたか)` を呼ぶ。
+    /// Shows an NSAlert sheet and calls `on_close(first button pressed)` when it closes.
     fn alert_sheet(
         &self,
         message: &str,
@@ -271,7 +270,7 @@ impl WindowController {
         self.alert_sheet_titled(ALERT_TITLE, message, buttons, accessory, on_close);
     }
 
-    /// 見出し付きの NSAlert をシートで表示する（alert_sheet を参照）。
+    /// Like `alert_sheet`, with a title.
     fn alert_sheet_titled(
         &self,
         title: &str,
@@ -286,8 +285,7 @@ impl WindowController {
         alert.setInformativeText(&ns(message));
         for (index, title) in buttons.iter().enumerate() {
             let button = alert.addButtonWithTitle(&ns(title));
-            // 2 番目のボタン（キャンセル・許可しない）に esc を割り当てる
-            // （英語以外の「キャンセル」には自動で割り当てられない）
+            // Esc for the second button (Cancel / Deny); AppKit only assigns it for English "Cancel".
             if index == 1 {
                 button.setKeyEquivalent(&ns("\u{1b}"));
             }
@@ -304,35 +302,35 @@ impl WindowController {
     }
 }
 
-/// `object` が `probe` を自分では持たず、別のオブジェクトに転送している（WebKit の WKObject などの
-/// 代理）なら、転送先の実体を返す。そうでなければ `object` 自身を返す。
+/// If `object` forwards `probe` to another object (e.g. a WebKit WKObject proxy), returns that
+/// target; otherwise returns `object` itself.
 pub(crate) fn forwarding_target<T: objc2::Message>(
     object: &T,
     probe: objc2::runtime::Sel,
 ) -> Retained<T> {
-    // SAFETY: T は Message（Objective-C のオブジェクト）なので、同じポインタを AnyObject として参照できる
+    // SAFETY: T is an Objective-C object (Message), so the same pointer can be viewed as AnyObject.
     let any: &objc2::runtime::AnyObject = unsafe { &*std::ptr::from_ref::<T>(object).cast() };
     if any.class().responds_to(probe) {
         return object.retain();
     }
-    // forwardingTargetForSelector: も代理のクラスの一覧には出てこないことがあるので、
-    // メソッドの確認をしない objc_msgSend で直接呼ぶ
+    // forwardingTargetForSelector: may not be listed on the proxy class either, so call it
+    // through objc_msgSend without method checks.
     let send: unsafe extern "C-unwind" fn(
         *const objc2::runtime::AnyObject,
         objc2::runtime::Sel,
         objc2::runtime::Sel,
     ) -> *mut objc2::runtime::AnyObject =
-        // SAFETY: objc_msgSend は呼び出す側が実際の引数と戻り値の型で呼ぶ関数
+        // SAFETY: objc_msgSend must be called with the actual argument and return types.
         unsafe { std::mem::transmute(objc2::ffi::objc_msgSend as unsafe extern "C-unwind" fn()) };
-    // SAFETY: forwardingTargetForSelector: は SEL を受け取りオブジェクト（または nil）を返す
+    // SAFETY: forwardingTargetForSelector: takes a SEL and returns an object or nil.
     let target = unsafe { send(any, objc2::sel!(forwardingTargetForSelector:), probe) };
-    // 転送先が `probe` に応答しなければ、型が合わないものとして使わない
-    // SAFETY: nil でなければ有効なオブジェクト
+    // Ignore a target that doesn't respond to `probe`; its type wouldn't match.
+    // SAFETY: A non-nil pointer is a valid object.
     let responds = unsafe { target.as_ref() }.is_some_and(|t| t.class().responds_to(probe));
     if !responds {
         return object.retain();
     }
-    // SAFETY: 転送先は代理が中継している実体で、`probe` に応答する同じ種類のオブジェクト
+    // SAFETY: The target is the real object behind the proxy and responds to `probe`, so it is the same kind.
     match unsafe { Retained::retain(target.cast::<T>()) } {
         Some(target) => target,
         None => object.retain(),

@@ -2,18 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! サイドバーのタブの行に出す、動いていることを示す黄色い丸。
-//!
-//! 次のどれかのとき、閉じるボタンの位置（カーソルが乗っていないので閉じるボタンを出していない）に、
-//! ゆっくり点滅する黄色い丸を出す。
-//! - エージェントがそのタブを操作している
-//! - そのタブの会話でエージェントが返答している
-//! - そのタブのターミナルの中のプログラム（Claude Code など）が、動いていると報告している（OSC 9;4）
-//!
-//! スペースの見出しの右端（たたむ矢印の左）にも、そのスペースのターミナルの中のプログラムが動いていると
-//! 報告しているあいだ、同じ丸を出す。
-//!
-//! 「視差効果を減らす」が入っていれば点滅させない。
+//! Blinking yellow "busy" dot shown in a sidebar tab row in place of the (hidden) close button when
+//! an agent is operating the tab, the tab's agent chat is replying, or a program in the tab's terminal
+//! reports progress (OSC 9;4). Space headers show the same dot while their terminal reports progress.
+//! The dot does not blink when Reduce Motion is on.
 
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject};
@@ -24,22 +16,20 @@ use objc2_foundation::{NSNumber, NSSize, NSString};
 use super::{Tab, WindowController};
 use crate::agent;
 
-/// 丸の直径
 const BUSY_DOT_SIZE: f64 = 7.0;
 
-/// 点滅の片道の時間（秒。明るい → 暗い）
+/// One-way duration in seconds (bright to dim).
 const BUSY_BLINK_DURATION: f64 = 0.8;
 
-/// 点滅でいちばん暗くしたときの不透明度
 const BUSY_BLINK_MIN_OPACITY: f64 = 0.25;
 
-/// 点滅のアニメーションの名前（レイヤーに付けるときの鍵）
+/// Layer animation key.
 const BUSY_BLINK_KEY: &str = "noctisBusyBlink";
 
-/// スペースの見出しの丸と、たたむ矢印の間
+/// Gap between a space header's dot and its collapse chevron.
 const HEADER_BUSY_DOT_GAP: f64 = 6.0;
 
-/// 黄色い丸を作り、閉じるボタン `close` と同じ位置に置く（隠しておく）
+/// Created hidden, centered on the close button `close`.
 pub(super) fn make_busy_dot(content: &NSView, close: &NSView) -> Retained<NSBox> {
     let dot = new_busy_dot(content);
     for constraint in [
@@ -53,7 +43,7 @@ pub(super) fn make_busy_dot(content: &NSView, close: &NSView) -> Retained<NSBox>
     dot
 }
 
-/// スペースの見出しの黄色い丸を作り、たたむ矢印 `chevron` のすぐ左に置く（隠しておく）
+/// Created hidden, just left of the collapse chevron `chevron`.
 pub(super) fn make_header_busy_dot(content: &NSView, chevron: &NSView) -> Retained<NSBox> {
     let dot = new_busy_dot(content);
     for constraint in [
@@ -67,7 +57,7 @@ pub(super) fn make_header_busy_dot(content: &NSView, chevron: &NSView) -> Retain
     dot
 }
 
-/// 黄色い丸（大きさだけ決め、位置は呼ぶ側で決める）
+/// Sets only the size; callers position it.
 fn new_busy_dot(content: &NSView) -> Retained<NSBox> {
     let dot = NSBox::new(content.mtm());
     dot.setBoxType(NSBoxType::Custom);
@@ -78,7 +68,7 @@ fn new_busy_dot(content: &NSView) -> Retained<NSBox> {
     dot.setContentViewMargins(NSSize::new(0.0, 0.0));
     dot.setTranslatesAutoresizingMaskIntoConstraints(false);
     dot.setHidden(true);
-    // 丸は閉じるボタンを隠しているときだけ出す（カーソルが乗ると隠す）ので、閉じるボタンの操作を妨げない
+    // The dot only shows while the close button is hidden (hover hides it), so it never blocks the button.
     dot.setWantsLayer(true);
     content.addSubview(&dot);
     for constraint in [
@@ -90,7 +80,6 @@ fn new_busy_dot(content: &NSView) -> Retained<NSBox> {
     dot
 }
 
-/// 丸を出す・隠す。出すときは点滅を始める（視差効果を減らすなら点滅させない）
 pub(super) fn show_busy_dot(dot: &NSBox, busy: bool) {
     if dot.isHidden() != busy {
         return;
@@ -101,7 +90,7 @@ pub(super) fn show_busy_dot(dot: &NSBox, busy: bool) {
     };
     let key = NSString::from_str(BUSY_BLINK_KEY);
     if !busy || NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion() {
-        // SAFETY: CALayer の removeAnimationForKey: に NSString を渡すだけ
+        // SAFETY: Passes an NSString to CALayer's removeAnimationForKey:.
         let () = unsafe { msg_send![&*layer, removeAnimationForKey: &*key] };
         return;
     }
@@ -109,8 +98,8 @@ pub(super) fn show_busy_dot(dot: &NSBox, busy: bool) {
         return;
     };
     let path = NSString::from_str("opacity");
-    // SAFETY: CABasicAnimation のクラスメソッドと設定のメソッドを、決まった型の引数で呼ぶだけ。
-    // 作ったアニメーションは addAnimation:forKey: でレイヤーが写しを持つ
+    // SAFETY: Calls CABasicAnimation's class and setter methods with correctly typed arguments;
+    // the layer copies the animation in addAnimation:forKey:.
     unsafe {
         let animation: Retained<AnyObject> = msg_send![class, animationWithKeyPath: &*path];
         let from = NSNumber::new_f64(1.0);
@@ -124,7 +113,6 @@ pub(super) fn show_busy_dot(dot: &NSBox, busy: bool) {
     }
 }
 
-/// タブでエージェントやターミナルが動いているか
 pub(super) fn tab_busy(tab: &Tab) -> bool {
     tab.agent_operated
         || tab
@@ -136,7 +124,7 @@ pub(super) fn tab_busy(tab: &Tab) -> bool {
 }
 
 impl WindowController {
-    /// すべてのタブの行の黄色い丸（と閉じるボタン）を、いまの動きに合わせる
+    /// Syncs every tab row's busy dot (and close button) with current activity.
     pub(crate) fn refresh_busy_dots(&self) {
         let tabs = self.ivars().tabs.borrow();
         let rows = self.ivars().tab_rows.borrow();

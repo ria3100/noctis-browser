@@ -2,13 +2,12 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! リーダーモード。ページの HTML（スクリプトが書き換えた後の DOM）を取り出し、dom_smoothie
-//! （Mozilla の Readability.js を Rust に移したもの）で本文を選んで、読みやすい組版の Web ビューを
-//! ページの上に重ねて見せる。本文はスペースの作業フォルダの `clips/` に Markdown で保存できる
-//! （エージェントからも読める）。
+//! Reader mode: extracts the article from the live DOM with dom_smoothie (a Rust port of
+//! Readability.js) and shows it in a web view overlaid on the page. Articles can be saved as
+//! Markdown to the space's working folder under `clips/`, where agents can read them.
 //!
-//! 重ねる Web ビューは JavaScript を切り、外部の読み込みは画像と動画だけにする（CSP）。
-//! リンクは重ねたビューの中では開かず、タブで開く。
+//! The overlay runs without JavaScript, its CSP allows only external images and media, and links
+//! open in tabs instead of inside the overlay.
 
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
@@ -26,25 +25,21 @@ use objc2_web_kit::{
 
 use crate::cocoa::{NavigationActionExt, WebViewExt};
 
-/// ページの HTML を返すスクリプト
 const HTML_SCRIPT: &str = "document.documentElement.outerHTML";
 
-/// 本文の候補にする塊の最小の文字数（Readability.js の既定は 500。日本語は字数が少なく済むので下げる）
+/// Minimum characters for a candidate block (Readability.js default is 500; Japanese needs fewer).
 const CHAR_THRESHOLD: usize = 300;
 
-/// 本文を取り出すスクリプトを動かす WKContentWorld の名前（Web インスペクタにもこの名前で出る）
+/// Name of the content world running the extraction script; also shown in Web Inspector.
 const CONTENT_WORLD: &str = "noctis リーダー";
 
-/// 重ねた表示の中の操作のリンクの頭（後ろは save か close）
+/// Prefix of the overlay's action links, followed by `save` or `close`.
 const READER_SCHEME: &str = "noctis-reader:";
 
-/// 保存する作業フォルダの中のフォルダ名
 pub(crate) const CLIPS_DIR: &str = "clips";
 
-/// ファイル名に使う題名の最大の文字数
 const FILE_TITLE_MAX_CHARS: usize = 50;
 
-/// 取り出した本文
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Article {
     pub(crate) title: String,
@@ -53,13 +48,13 @@ pub(crate) struct Article {
     pub(crate) lang: String,
     pub(crate) dir: String,
     pub(crate) published: String,
-    /// 表示用の HTML
+    /// HTML for display.
     pub(crate) html: String,
     pub(crate) markdown: String,
 }
 
 impl Article {
-    /// ページの HTML から本文を取り出す（見つからなければ None）。`url` は相対の URL を直す基準
+    /// Returns `None` if no article is found. `url` is the base for resolving relative URLs.
     pub(crate) fn parse(html: &str, url: &str) -> Option<Self> {
         let config = dom_smoothie::Config {
             char_threshold: CHAR_THRESHOLD,
@@ -87,8 +82,8 @@ impl Article {
     }
 }
 
-/// Markdown のリンク・画像の行き先（`](…)` の中）に残った `&amp;` を `&` に戻す
-/// （dom_smoothie は属性の値をエスケープしたまま出すことがある）
+/// Turns `&amp;` back into `&` inside Markdown link/image targets (`](...)`); dom_smoothie
+/// sometimes emits attribute values still escaped.
 fn unescape_link_targets(markdown: &str) -> String {
     let mut out = String::with_capacity(markdown.len());
     let mut rest = markdown;
@@ -104,16 +99,15 @@ fn unescape_link_targets(markdown: &str) -> String {
 }
 
 thread_local! {
-    /// 本文を取り出すスクリプトを動かす WKContentWorld（メインスレッドだけで使う）
+    /// Main thread only.
     static WORLD: std::cell::OnceCell<Retained<WKContentWorld>> = const { std::cell::OnceCell::new() };
 }
 
-/// ページの本文を取り出して `done` に渡す（見つからなければ None）
 pub(crate) fn extract(web_view: &WKWebView, done: impl Fn(Option<Article>) + 'static) {
     let world = WORLD.with(|world| {
         world
             .get_or_init(|| {
-                // SAFETY: 名前の文字列を渡すだけ
+                // SAFETY: Only passes a name string.
                 unsafe {
                     WKContentWorld::worldWithName(
                         &NSString::from_str(CONTENT_WORLD),
@@ -128,13 +122,13 @@ pub(crate) fn extract(web_view: &WKWebView, done: impl Fn(Option<Article>) + 'st
         .and_then(|u| u.absoluteString())
         .map_or_default(|u| u.to_string());
     let completion = RcBlock::new(move |result: *mut AnyObject, _error: *mut NSError| {
-        // SAFETY: WebKit がメインスレッドで、結果（文字列か nil）を渡して呼ぶ
+        // SAFETY: WebKit calls this on the main thread with a string or nil.
         let html = unsafe { result.as_ref() }
             .and_then(|r| r.downcast_ref::<NSString>())
             .map(ToString::to_string);
         done(html.and_then(|html| Article::parse(&html, &url)));
     });
-    // SAFETY: 文字列、メインフレーム（nil）、world、型の合った完了ハンドラを渡すだけ
+    // SAFETY: Passes a string, the main frame (nil), the world and a completion handler of the expected type.
     unsafe {
         web_view.evaluateJavaScript_inFrame_inContentWorld_completionHandler(
             &NSString::from_str(HTML_SCRIPT),
@@ -145,7 +139,6 @@ pub(crate) fn extract(web_view: &WKWebView, done: impl Fn(Option<Article>) + 'st
     }
 }
 
-/// HTML の文字列として安全にする
 fn escape_html(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -153,7 +146,7 @@ fn escape_html(text: &str) -> String {
         .replace('"', "&quot;")
 }
 
-/// 重ねて見せる HTML。`can_save` なら見出しに「Markdown で保存」を出す
+/// Shows a "save as Markdown" link in the header when `can_save`.
 pub(crate) fn reader_html(article: &Article, url: &str, can_save: bool) -> String {
     let host = url::Url::parse(url)
         .ok()
@@ -205,7 +198,7 @@ pub(crate) fn reader_html(article: &Article, url: &str, can_save: bool) -> Strin
     )
 }
 
-/// 重ねて見せる表示の組版（ライトとダークを作り分ける）
+/// Overlay stylesheet with light and dark variants.
 const READER_STYLE: &str = r"
 :root { color-scheme: light dark; --text: #1d1d1f; --sub: #6e6e73; --bg: #fbfbfa; --line: rgba(0,0,0,.1); --link: #0a66d8; --code: rgba(0,0,0,.05); }
 @media (prefers-color-scheme: dark) { :root { --text: #e8e8ea; --sub: #9a9aa0; --bg: #1e1e20; --line: rgba(255,255,255,.12); --link: #6cb2ff; --code: rgba(255,255,255,.07); } }
@@ -230,7 +223,7 @@ article th, article td { border: 1px solid var(--line); padding: 6px 10px; }
 article h2, article h3, article h4 { line-height: 1.4; margin-top: 1.8em; }
 ";
 
-/// 保存するファイル名（`2026-12-17-題名.md`。題名の記号は `-` にする）
+/// `2026-12-17-title.md`, with symbols in the title replaced by `-`.
 pub(crate) fn clip_file_name(date: &str, title: &str) -> String {
     let mut slug = String::new();
     for c in title.chars() {
@@ -251,7 +244,7 @@ pub(crate) fn clip_file_name(date: &str, title: &str) -> String {
     }
 }
 
-/// YAML の文字列（ダブルクォート）にする
+/// Double-quoted YAML string.
 fn yaml_string(text: &str) -> String {
     format!(
         "\"{}\"",
@@ -261,7 +254,7 @@ fn yaml_string(text: &str) -> String {
     )
 }
 
-/// 保存する Markdown（先頭に題名・URL・保存した日時の front matter を付ける）
+/// Prefixed with front matter: title, URL and save time.
 pub(crate) fn markdown_document(article: &Article, url: &str, saved: &str) -> String {
     let mut front = vec![
         format!("title: {}", yaml_string(&article.title)),
@@ -285,7 +278,7 @@ pub(crate) fn markdown_document(article: &Article, url: &str, saved: &str) -> St
     )
 }
 
-/// 作業フォルダ `dir` の clips/ に保存する（同じ名前があれば -2 などを付ける）。保存したファイルを返す
+/// Saves into `dir/clips/`, appending `-2`, `-3`, ... on name clashes. Returns the saved path.
 pub(crate) fn save_clip(dir: &Path, article: &Article, url: &str) -> std::io::Result<PathBuf> {
     let clips = dir.join(CLIPS_DIR);
     std::fs::create_dir_all(&clips)?;
@@ -302,7 +295,7 @@ pub(crate) fn save_clip(dir: &Path, article: &Article, url: &str) -> std::io::Re
     Ok(path)
 }
 
-/// 今日の日付（`2026-12-17`）と、いまの日時（ISO 8601、時差つき）
+/// Today's date (`2026-12-17`) and the current time in ISO 8601 with offset.
 fn now_strings() -> (String, String) {
     let formatter = objc2_foundation::NSDateFormatter::new();
     formatter.setLocale(Some(&NSLocale::localeWithLocaleIdentifier(
@@ -316,18 +309,15 @@ fn now_strings() -> (String, String) {
     (date, iso)
 }
 
-/// 重ねた表示の状態
 pub(crate) struct ReaderIvars {
-    /// 取り出した本文
     article: RefCell<Article>,
-    /// 取り出したページの URL（フラグメントを除く。ページが別の URL に移ったら閉じる）
+    /// Source page URL without fragment; the overlay closes when the page moves to another URL.
     source: RefCell<String>,
-    /// 最初の HTML を読み込み終えたか（それ以降の移動はさせない）
+    /// Whether the initial HTML has loaded; later navigations are blocked.
     loaded: Cell<bool>,
 }
 
 define_class!(
-    /// ページの上に重ねるリーダーモードの表示
     #[unsafe(super(WKWebView, NSView, NSResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "NoctisReaderWebView"]
@@ -337,7 +327,7 @@ define_class!(
     unsafe impl NSObjectProtocol for ReaderWebView {}
 
     unsafe impl WKNavigationDelegate for ReaderWebView {
-        /// 最初の表示のほかは移動させない。リンクはタブで開き、noctis-reader: は操作にする
+        /// Only the initial load is allowed; links open in tabs and noctis-reader: links are actions.
         #[unsafe(method(webView:decidePolicyForNavigationAction:decisionHandler:))]
         fn decide_policy(
             &self,
@@ -367,7 +357,7 @@ define_class!(
 );
 
 impl ReaderWebView {
-    /// 重ねる表示を作り、本文を読み込む。`source` は取り出したページの URL
+    /// `source` is the URL of the page the article came from.
     pub(crate) fn make(
         mtm: MainThreadMarker,
         frame: NSRect,
@@ -375,7 +365,7 @@ impl ReaderWebView {
         source: &str,
         can_save: bool,
     ) -> Retained<Self> {
-        // SAFETY: 設定のオブジェクトを作り、保存しないデータストアと、JavaScript を切る設定を入れるだけ
+        // SAFETY: Creates a configuration with a non-persistent data store and JavaScript disabled.
         let configuration = unsafe {
             let configuration = WKWebViewConfiguration::new(mtm);
             configuration.setWebsiteDataStore(&WKWebsiteDataStore::nonPersistentDataStore(mtm));
@@ -390,25 +380,24 @@ impl ReaderWebView {
             source: RefCell::new(without_fragment(source)),
             loaded: Cell::new(false),
         });
-        // SAFETY: WKWebView の指定イニシャライザを、型どおりの引数で呼ぶ
+        // SAFETY: WKWebView's designated initializer, called with correctly typed arguments.
         let this: Retained<Self> =
             unsafe { msg_send![super(this), initWithFrame: frame, configuration: &*configuration] };
-        // SAFETY: デリゲートは弱参照で、自分自身なので先に解放されることはない
+        // SAFETY: The delegate is held weakly and is the view itself, so it cannot be freed first.
         unsafe {
             this.setNavigationDelegate(Some(objc2::runtime::ProtocolObject::from_ref(&*this)));
         }
-        // 相対の URL（画像など）はページの URL を基準にする
+        // Resolve relative URLs (images etc.) against the page URL.
         let base = NSURL::URLWithString(&NSString::from_str(source));
         this.load_html(&html, base.as_deref());
         this
     }
 
-    /// 取り出した本文
     pub(crate) fn article(&self) -> Article {
         self.ivars().article.borrow().clone()
     }
 
-    /// 取り出したページの URL（フラグメントを除く）
+    /// Without fragment.
     pub(crate) fn source(&self) -> String {
         self.ivars().source.borrow().clone()
     }
@@ -437,7 +426,6 @@ impl ReaderWebView {
     }
 }
 
-/// URL からフラグメント（# 以降）を除く
 pub(crate) fn without_fragment(url: &str) -> String {
     url.split('#').next().unwrap_or_default().to_owned()
 }

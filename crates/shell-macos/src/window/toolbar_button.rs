@@ -2,10 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! ツールバーのアイコンボタン（カーソルを乗せると角丸の背景が出る）と、それを置く項目。
+//! Toolbar icon button with a rounded hover background, and the toolbar item that hosts it.
 //!
-//! 標準のツールバーの項目は、macOS 26 では枠付きにすると Liquid Glass の台が付き、
-//! 枠なしにするとカーソルを乗せても何も出ない。台を付けずにホバーを出すため、自前のボタンを置く。
+//! On macOS 26 bordered toolbar items get a Liquid Glass platter and borderless ones show no
+//! hover, so a custom button provides hover feedback without the platter.
 
 use std::cell::Cell;
 
@@ -23,24 +23,22 @@ use crate::cocoa::TargetAction;
 use crate::window::controller_for_window;
 use crate::window::toolbar::toolbar_symbol;
 
-/// ボタンの大きさ（正方形の一辺、pt）
+/// Side of the square button, in points.
 pub(crate) const TOOLBAR_BUTTON_SIZE: f64 = 29.0;
 
-/// ボタンの高さ。背景（TOOLBAR_BUTTON_SIZE の正方形）をアイコンの中心に合わせても
-/// はみ出さないよう、上下に少し余裕を持たせる（AppKit はアイコンを中央から少しずらして描く）
+/// Leaves vertical room so the hover square, centered on the icon, does not clip
+/// (AppKit draws the icon slightly off center).
 pub(crate) const TOOLBAR_BUTTON_HEIGHT: f64 = 33.0;
 
-/// カーソルを乗せたときの背景の角の丸み
 const TOOLBAR_BUTTON_CORNER_RADIUS: f64 = 6.0;
 
-/// カーソルを乗せたとき・押しているときの背景の濃さ（文字色を薄くして使う）
+/// Hover and pressed background alpha, applied to the label color.
 const TOOLBAR_BUTTON_HOVER_ALPHA: f64 = 0.1;
 
 const TOOLBAR_BUTTON_PRESSED_ALPHA: f64 = 0.18;
 
 define_class!(
-    /// カーソルを乗せると角丸の背景が出る、アイコンだけのボタン。
-    /// ivars は、カーソルが乗っているかどうか。
+    /// Icon-only button with a rounded hover background. The ivar tracks hover state.
     #[unsafe(super(NSButton, NSControl, NSView, NSResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "NoctisToolbarButton"]
@@ -53,12 +51,11 @@ define_class!(
             for area in self.trackingAreas() {
                 self.removeTrackingArea(&area);
             }
-            // 大きさが変わっても追従するよう、見えている範囲全体で受け取る
+            // Track the whole visible rect so resizing needs no update.
             let options = NSTrackingAreaOptions::MouseEnteredAndExited
                 | NSTrackingAreaOptions::ActiveInActiveApp
                 | NSTrackingAreaOptions::InVisibleRect;
-            // SAFETY: owner は自分自身で、追跡領域より長く生きる（取り除くのも自分）。
-            // userInfo は渡さない
+            // SAFETY: The owner is self, which outlives the tracking area and removes it; no userInfo is passed.
             let area = unsafe {
                 NSTrackingArea::initWithRect_options_owner_userInfo(
                     NSTrackingArea::alloc(),
@@ -69,7 +66,7 @@ define_class!(
                 )
             };
             self.addTrackingArea(&area);
-            // SAFETY: NSView の同名のメソッドを呼ぶだけ
+            // SAFETY: Calls NSView's implementation of the same method.
             let _: () = unsafe { msg_send![super(self), updateTrackingAreas] };
         }
 
@@ -99,14 +96,14 @@ define_class!(
                 )
                 .fill();
             }
-            // SAFETY: NSButton の同名のメソッドで、アイコンを描く
+            // SAFETY: Calls NSButton's implementation of the same method, which draws the icon.
             let _: () = unsafe { msg_send![super(self), drawRect: rect] };
         }
     }
 );
 
 impl ToolbarButton {
-    /// `identifier` は、有効・無効を問い合わせるときの名前（toolbar の ITEM_*）
+    /// `identifier` is the name used to query enabled state (toolbar's `ITEM_*`).
     pub(crate) fn new(
         mtm: MainThreadMarker,
         identifier: &str,
@@ -120,7 +117,7 @@ impl ToolbarButton {
             NSPoint::new(0.0, 0.0),
             NSSize::new(TOOLBAR_BUTTON_SIZE, TOOLBAR_BUTTON_HEIGHT),
         );
-        // SAFETY: NSButton の指定イニシャライザ（NSView から継ぐ）を呼ぶ
+        // SAFETY: Calls NSButton's designated initializer inherited from NSView.
         let this: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
         this.setIdentifier(Some(&NSString::from_str(identifier)));
         this.setBordered(false);
@@ -139,7 +136,6 @@ impl ToolbarButton {
         this
     }
 
-    /// カーソルを乗せたときの背景の範囲（アイコンを中心にした正方形）
     fn hover_rect(&self) -> NSRect {
         let bounds = self.bounds();
         let center_y = self
@@ -157,7 +153,6 @@ impl ToolbarButton {
         )
     }
 
-    /// カーソルが乗ったら、背景を出してアイコンを濃くする
     fn set_hovered(&self, hovered: bool) {
         self.ivars().set(hovered);
         let tint = if hovered {
@@ -171,9 +166,8 @@ impl ToolbarButton {
 }
 
 define_class!(
-    /// ToolbarButton を置く項目（1 つのボタンか、ボタンを並べた NSStackView）。
-    /// ボタンを置いた項目は AppKit が有効・無効を判断しないので、ボタンごとに
-    /// （ボタンの identifier で）ウィンドウに問い合わせて反映する。
+    /// Item hosting a ToolbarButton or an NSStackView of them. AppKit does not validate items
+    /// with custom views, so each button's enabled state is queried from the window by its identifier.
     #[unsafe(super(NSToolbarItem, NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "NoctisButtonToolbarItem"]
@@ -201,7 +195,6 @@ define_class!(
                 };
                 let (enabled, icon) = controller.toolbar_button_state(&identifier.to_string());
                 button.setEnabled(enabled);
-                // 再読み込み / 中止の切り替え
                 if let Some((symbol, label)) = icon {
                     button.setImage(toolbar_symbol(symbol, label).as_deref());
                     button.setToolTip(Some(&NSString::from_str(label)));
@@ -217,7 +210,7 @@ impl ButtonToolbarItem {
         identifier: &NSString,
         view: &NSView,
     ) -> Retained<Self> {
-        // SAFETY: NSToolbarItem の指定イニシャライザを呼ぶ
+        // SAFETY: Calls NSToolbarItem's designated initializer.
         let this: Retained<Self> =
             unsafe { msg_send![Self::alloc(mtm), initWithItemIdentifier: identifier] };
         this.setView(Some(view));

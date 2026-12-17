@@ -1,10 +1,8 @@
-//! objc2 が unsafe としている Apple の公開 API のうち、前提が型と AppKit / WebKit の約束で
-//! 必ず成り立つものを、安全な関数にまとめる。
+//! Safe wrappers for Apple APIs that objc2 marks unsafe but whose preconditions always hold
+//! given the argument types and AppKit / WebKit guarantees.
 //!
-//! objc2 は、任意のオブジェクト（`AnyObject`）や SEL を引数に取るメソッド、まだ安全か確かめていない
-//! メソッドを一律に unsafe にしている。ここに置くのは、引数の型だけで前提が満たされるものに限る。
-//! 前提を呼び出し側が守らなければならないもの（KVO の登録、delegate の設定、
-//! `setInteractionState` など）はここに置かず、呼び出し側で unsafe のまま扱う。
+//! APIs whose preconditions the caller must uphold (KVO registration, delegates,
+//! `setInteractionState`, ...) don't belong here and stay unsafe at the call site.
 
 use block2::DynBlock;
 use objc2::rc::Retained;
@@ -19,19 +17,18 @@ use objc2_web_kit::{
     WKNavigation, WKNavigationAction, WKNavigationResponse, WKNavigationType, WKWebView,
 };
 
-/// 押されたときに target の action を呼ぶ部品（ボタン・メニュー項目・ツールバー項目など）
+/// Controls that send `action` to `target` when activated (buttons, menu items, toolbar items).
 pub(crate) trait TargetAction {
-    /// 押されたら `target` の `action` を呼ぶようにする。
+    /// Sets `target` and `action`.
     ///
-    /// target は弱参照（AppKit のヘッダーで `weak`）なので、target が先に解放されても
-    /// 宙に浮いたポインタは残らない。action は AppKit が `respondsToSelector:` で確かめてから
-    /// `- (void)action:(id)sender` の形で送るので、どの SEL を渡しても未定義動作にはならない
+    /// Sound for any arguments: AppKit holds the target weakly, so it never dangles, and checks
+    /// `respondsToSelector:` before sending `- (void)action:(id)sender`, so any SEL is fine.
     fn set_target_action(&self, target: &AnyObject, action: Sel);
 }
 
 impl TargetAction for NSControl {
     fn set_target_action(&self, target: &AnyObject, action: Sel) {
-        // SAFETY: 上の説明のとおり、target は弱参照で、action は送る前に AppKit が確かめる
+        // SAFETY: The target is weak and AppKit checks the action before sending (see trait doc).
         unsafe {
             self.setTarget(Some(target));
             self.setAction(Some(action));
@@ -41,7 +38,7 @@ impl TargetAction for NSControl {
 
 impl TargetAction for NSMenuItem {
     fn set_target_action(&self, target: &AnyObject, action: Sel) {
-        // SAFETY: NSControl と同じ（NSMenuItem の target も weak）
+        // SAFETY: As for NSControl; NSMenuItem's target is also weak.
         unsafe {
             self.setTarget(Some(target));
             self.setAction(Some(action));
@@ -51,7 +48,7 @@ impl TargetAction for NSMenuItem {
 
 impl TargetAction for NSToolbarItem {
     fn set_target_action(&self, target: &AnyObject, action: Sel) {
-        // SAFETY: NSControl と同じ（NSToolbarItem の target も weak）
+        // SAFETY: As for NSControl; NSToolbarItem's target is also weak.
         unsafe {
             self.setTarget(Some(target));
             self.setAction(Some(action));
@@ -59,14 +56,14 @@ impl TargetAction for NSToolbarItem {
     }
 }
 
-/// メニュー項目。target がなければ、action はファーストレスポンダから順に探される
+/// Menu item. Without a target, the action is sent along the responder chain.
 pub(crate) fn menu_item(
     mtm: MainThreadMarker,
     title: &str,
     action: Option<Sel>,
     key: &str,
 ) -> Retained<NSMenuItem> {
-    // SAFETY: action は送る前に AppKit が確かめる（TargetAction を参照）
+    // SAFETY: AppKit checks the action before sending it (see `TargetAction`).
     unsafe {
         NSMenuItem::initWithTitle_action_keyEquivalent(
             NSMenuItem::alloc(mtm),
@@ -77,21 +74,20 @@ pub(crate) fn menu_item(
     }
 }
 
-/// メニュー項目に、action 側で読むオブジェクトを持たせる（項目が強参照で持つ）
+/// Attaches an object (retained by the item) for the action to read.
 pub(crate) fn set_represented_object(item: &NSMenuItem, object: &AnyObject) {
-    // SAFETY: representedObject は項目が retain して持つだけで、AppKit は中身を使わない。
-    // 読む側（action）が downcast で型を確かめる
+    // SAFETY: The item only retains representedObject; AppKit never uses it.
+    // Readers check its type with a downcast.
     unsafe { item.setRepresentedObject(Some(object)) };
 }
 
-/// 文字のボタン
 pub(crate) fn button(
     mtm: MainThreadMarker,
     title: &str,
     target: &AnyObject,
     action: Sel,
 ) -> Retained<NSButton> {
-    // SAFETY: TargetAction と同じ（target は弱参照、action は送る前に確かめる）
+    // SAFETY: As for `TargetAction`: weak target, action checked before sending.
     unsafe {
         NSButton::buttonWithTitle_target_action(
             &NSString::from_str(title),
@@ -102,33 +98,29 @@ pub(crate) fn button(
     }
 }
 
-/// 閉じても解放させない（Retained が持つので、AppKit に解放されると二重に解放してしまう）
+/// Prevents AppKit from releasing the window on close, which would double-free with `Retained`.
 pub(crate) fn keep_when_closed(window: &NSWindow) {
-    // SAFETY: false にするのは常に安全（危ないのは true にして Retained と二重に解放すること）
+    // SAFETY: Setting false is always safe; only true risks a double release with `Retained`.
     unsafe { window.setReleasedWhenClosed(false) };
 }
 
-/// 入力欄の文字をすべて選ぶ
 pub(crate) fn select_all_text(field: &NSTextField) {
-    // SAFETY: sender は使われず、nil でよい
+    // SAFETY: The sender is unused and may be nil.
     unsafe { field.selectText(None) };
 }
 
-/// クリップボードの文字列の種類
 pub(crate) fn pasteboard_string_type() -> &'static NSPasteboardType {
-    // SAFETY: AppKit が定義する、変わらない定数を読むだけ
+    // SAFETY: Reads an immutable constant defined by AppKit.
     unsafe { NSPasteboardTypeString }
 }
 
-/// Web ビューの、引数の型だけで前提が満たされる操作
+/// WKWebView operations whose preconditions are met by the argument types alone.
 pub(crate) trait WebViewExt {
-    /// 表示中のページの URL
     fn url(&self) -> Option<Retained<NSURL>>;
-    /// 表示中のページの題名
     fn page_title(&self) -> Option<Retained<NSString>>;
     fn load_request(&self, request: &NSURLRequest) -> Option<Retained<WKNavigation>>;
     fn load_url(&self, url: &NSURL) -> Option<Retained<WKNavigation>>;
-    /// HTML を表示する（`base` は相対 URL の基準と、アドレスバーに出す URL）
+    /// `base` is both the base for relative URLs and the URL shown in the address bar.
     fn load_html(&self, html: &str, base: Option<&NSURL>) -> Option<Retained<WKNavigation>>;
     fn reload_page(&self);
     fn go_back(&self);
@@ -139,79 +131,78 @@ pub(crate) trait WebViewExt {
     fn can_go_forward(&self) -> bool;
     fn page_zoom(&self) -> f64;
     fn set_page_zoom(&self, zoom: f64);
-    /// 戻る・進むの履歴などの状態（セッションの保存用）
+    /// Back/forward history and other state, for session saving.
     fn interaction_state(&self) -> Option<Retained<AnyObject>>;
-    /// ページで JavaScript を実行する。完了ハンドラは WebKit がメインスレッドで、
-    /// 結果（または nil）とエラー（または nil）を渡して呼ぶ
+    /// The completion handler runs on the main thread with the result and error (each may be nil).
     fn evaluate_script(
         &self,
         script: &str,
         completion: Option<&DynBlock<dyn Fn(*mut AnyObject, *mut NSError)>>,
     );
-    /// ページの音や動画の再生をすべて止める（iframe の中も）
+    /// Pauses all audio and video on the page, including iframes.
     fn pause_all_media(&self);
 }
 
-// SAFETY（以下の unsafe ブロックすべて）: WKWebView は MainThreadOnly なので、&self があれば
-// メインスレッドにいる。どのメソッドも、引数は型どおりの値を渡すだけで、ほかに前提はない
+// SAFETY (all unsafe blocks below): WKWebView is MainThreadOnly, so `&self` proves we are on the
+// main thread, and every argument is just a value of the declared type.
 impl WebViewExt for WKWebView {
     fn url(&self) -> Option<Retained<NSURL>> {
-        // SAFETY: 引数のない getter
+        // SAFETY: No-argument getter.
         unsafe { self.URL() }
     }
     fn page_title(&self) -> Option<Retained<NSString>> {
-        // SAFETY: 引数のない getter
+        // SAFETY: No-argument getter.
         unsafe { self.title() }
     }
     fn load_request(&self, request: &NSURLRequest) -> Option<Retained<WKNavigation>> {
-        // SAFETY: 有効な NSURLRequest を渡すだけ
+        // SAFETY: Passes a valid NSURLRequest.
         unsafe { self.loadRequest(request) }
     }
     fn load_url(&self, url: &NSURL) -> Option<Retained<WKNavigation>> {
         self.load_request(&NSURLRequest::requestWithURL(url))
     }
     fn load_html(&self, html: &str, base: Option<&NSURL>) -> Option<Retained<WKNavigation>> {
-        // SAFETY: HTML の文字列と、有効な NSURL（または nil）を渡すだけ
+        // SAFETY: Passes an HTML string and a valid NSURL or nil.
         unsafe { self.loadHTMLString_baseURL(&NSString::from_str(html), base) }
     }
     fn reload_page(&self) {
-        // SAFETY: 引数のないメソッド
+        // SAFETY: No-argument method.
         unsafe { self.reload() };
     }
     fn go_back(&self) {
-        // SAFETY: 引数のないメソッド（戻れないときは何もしない）
+        // SAFETY: No-argument method; does nothing if it can't go back.
         unsafe { self.goBack() };
     }
     fn go_forward(&self) {
-        // SAFETY: 引数のないメソッド（進めないときは何もしない）
+        // SAFETY: No-argument method; does nothing if it can't go forward.
         unsafe { self.goForward() };
     }
     fn stop_loading(&self) {
-        // SAFETY: 引数のないメソッド
+        // SAFETY: No-argument method.
         unsafe { self.stopLoading() };
     }
     fn is_loading(&self) -> bool {
-        // SAFETY: 引数のない getter
+        // SAFETY: No-argument getter.
         unsafe { self.isLoading() }
     }
     fn can_go_back(&self) -> bool {
-        // SAFETY: 引数のない getter
+        // SAFETY: No-argument getter.
         unsafe { self.canGoBack() }
     }
     fn can_go_forward(&self) -> bool {
-        // SAFETY: 引数のない getter
+        // SAFETY: No-argument getter.
         unsafe { self.canGoForward() }
     }
     fn page_zoom(&self) -> f64 {
-        // SAFETY: 引数のない getter
+        // SAFETY: No-argument getter.
         unsafe { self.pageZoom() }
     }
     fn set_page_zoom(&self, zoom: f64) {
-        // SAFETY: 倍率の数値を渡すだけ
+        // SAFETY: Passes a zoom factor.
         unsafe { self.setPageZoom(zoom) };
     }
     fn interaction_state(&self) -> Option<Retained<AnyObject>> {
-        // SAFETY: 引数のない getter
+        // SAFETY: No-argument getter.
         unsafe { self.interactionState() }
     }
     fn evaluate_script(
@@ -219,66 +210,65 @@ impl WebViewExt for WKWebView {
         script: &str,
         completion: Option<&DynBlock<dyn Fn(*mut AnyObject, *mut NSError)>>,
     ) {
-        // SAFETY: 文字列と、型の合った完了ハンドラ（または nil）を渡すだけ
+        // SAFETY: Passes a string and a correctly typed completion handler or nil.
         unsafe {
             self.evaluateJavaScript_completionHandler(&NSString::from_str(script), completion);
         }
     }
     fn pause_all_media(&self) {
-        // SAFETY: 完了ハンドラなし（nil）で呼ぶだけ
+        // SAFETY: Called with no completion handler (nil).
         unsafe { self.pauseAllMediaPlaybackWithCompletionHandler(None) };
     }
 }
 
-/// WebKit がデリゲートに渡す WKNavigationAction の getter
+/// Getters on the WKNavigationAction WebKit passes to delegates.
 pub(crate) trait NavigationActionExt {
     fn navigation_type(&self) -> WKNavigationType;
     fn modifier_flags(&self) -> NSEventModifierFlags;
-    /// 押されたボタン（0 が左、1 が右、2 が中ボタン）
+    /// 0 = left, 1 = right, 2 = middle.
     fn button_number(&self) -> isize;
     fn url_request(&self) -> Retained<NSURLRequest>;
     fn request_url(&self) -> Option<Retained<NSURL>>;
-    /// メインフレームへの移動か
     fn targets_main_frame(&self) -> bool;
     fn should_perform_download(&self) -> bool;
 }
 
-// SAFETY（以下の unsafe ブロックすべて）: WKNavigationAction は MainThreadOnly で、
-// どれも引数のない getter を読むだけ
+// SAFETY (all unsafe blocks below): WKNavigationAction is MainThreadOnly and each block only
+// reads a no-argument getter.
 impl NavigationActionExt for WKNavigationAction {
     fn navigation_type(&self) -> WKNavigationType {
-        // SAFETY: 引数のない getter
+        // SAFETY: No-argument getter.
         unsafe { self.navigationType() }
     }
     fn modifier_flags(&self) -> NSEventModifierFlags {
-        // SAFETY: 引数のない getter
+        // SAFETY: No-argument getter.
         unsafe { self.modifierFlags() }
     }
     fn button_number(&self) -> isize {
-        // SAFETY: 引数のない getter
+        // SAFETY: No-argument getter.
         unsafe { self.buttonNumber() }
     }
     fn url_request(&self) -> Retained<NSURLRequest> {
-        // SAFETY: 引数のない getter
+        // SAFETY: No-argument getter.
         unsafe { self.request() }
     }
     fn request_url(&self) -> Option<Retained<NSURL>> {
         self.url_request().URL()
     }
     fn targets_main_frame(&self) -> bool {
-        // SAFETY: 引数のない getter（新しいウィンドウを開く移動では targetFrame は nil）
+        // SAFETY: No-argument getter; targetFrame is nil for navigations that open a new window.
         unsafe { self.targetFrame() }.is_some_and(|frame| {
-            // SAFETY: 引数のない getter
+            // SAFETY: No-argument getter.
             unsafe { frame.isMainFrame() }
         })
     }
     fn should_perform_download(&self) -> bool {
-        // SAFETY: 引数のない getter
+        // SAFETY: No-argument getter.
         unsafe { self.shouldPerformDownload() }
     }
 }
 
-/// WebKit がデリゲートに渡す WKNavigationResponse の getter
+/// Getters on the WKNavigationResponse WebKit passes to delegates.
 pub(crate) trait NavigationResponseExt {
     fn is_for_main_frame(&self) -> bool;
     fn can_show_mime_type(&self) -> bool;
@@ -287,15 +277,15 @@ pub(crate) trait NavigationResponseExt {
 
 impl NavigationResponseExt for WKNavigationResponse {
     fn is_for_main_frame(&self) -> bool {
-        // SAFETY: MainThreadOnly のオブジェクトの、引数のない getter
+        // SAFETY: No-argument getter on a MainThreadOnly object.
         unsafe { self.isForMainFrame() }
     }
     fn can_show_mime_type(&self) -> bool {
-        // SAFETY: 同上
+        // SAFETY: As above.
         unsafe { self.canShowMIMEType() }
     }
     fn url_response(&self) -> Retained<NSURLResponse> {
-        // SAFETY: 同上
+        // SAFETY: As above.
         unsafe { self.response() }
     }
 }

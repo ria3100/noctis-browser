@@ -2,13 +2,12 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! 広告とトラッカーのブロック（WebKit の WKContentRuleList）。
+//! Ad and tracker blocking with WebKit's WKContentRuleList.
 //!
-//! よく知られた広告・トラッカーのドメインへの、ほかのサイトからの読み込み（third-party）を止める。
-//! 設定でまとめて切り替えられ、開いたページのドメインごとに「ブロックしない」にできる。
-//! 「ブロックしない」はスペースごとに保存する（プライベートウィンドウと一時プロファイルでは、起動している間だけ覚える）。
-//! 規則はスペースごとに WebKit で組み立て、そのスペースのタブの Web ビューに入れる。
-//! これとは別に、フィルタ一覧（EasyList など）の規則を `crate::content_filters` で組み立てて、すべてのタブに入れる。
+//! Blocks third-party loads from well-known ad/tracker domains. Per-site exceptions are stored
+//! per space (in memory only for private windows and temporary profiles); each space gets its own
+//! compiled rule list. Filter-list rules (EasyList etc.) are built separately in
+//! `crate::content_filters` and installed in every tab.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -19,21 +18,21 @@ use objc2::rc::Retained;
 use objc2_foundation::{NSArray, NSError, NSString, NSUserDefaults};
 use objc2_web_kit::{WKContentRuleList, WKContentRuleListStore, WKWebView};
 
-/// 設定「広告とトラッカーをブロック」（NSUserDefaults のキー。保存していなければ有効）
+/// NSUserDefaults key; enabled when unset.
 const DEFAULTS_ENABLED: &str = "ContentBlocking";
 
-/// 「ブロックしない」にしたドメイン（NSUserDefaults のキーの頭。後ろにスペースの ID を付ける）
+/// NSUserDefaults key prefix for exception domains; the space ID is appended.
 const DEFAULTS_EXCEPTIONS: &str = "ContentBlockingExceptions.";
 
-/// WebKit に保存する規則の名前の頭（後ろにスペースの ID を付ける）
+/// Prefix of the rule list identifier stored in WebKit; the space ID is appended.
 const RULE_LIST_ID: &str = "noctis-content-blocker.";
 
-/// プライベートウィンドウの、スペースの ID の代わり
+/// Used in place of a space ID for private windows.
 const PRIVATE_KEY: &str = "private";
 
-/// 止めるドメイン（広告の配信・計測・トラッカー）。サブドメインも含む
+/// Subdomains are blocked too.
 const BLOCKED_DOMAINS: &[&str] = &[
-    // Google の広告と計測
+    // Google ads and analytics
     "doubleclick.net",
     "googlesyndication.com",
     "googleadservices.com",
@@ -42,7 +41,7 @@ const BLOCKED_DOMAINS: &[&str] = &[
     "adservice.google.com",
     "pagead2.googlesyndication.com",
     "imasdk.googleapis.com",
-    // SNS のトラッカー
+    // Social network trackers
     "connect.facebook.net",
     "ads-twitter.com",
     "analytics.twitter.com",
@@ -52,7 +51,7 @@ const BLOCKED_DOMAINS: &[&str] = &[
     "ads.pinterest.com",
     "ct.pinterest.com",
     "sc-static.net",
-    // 広告のネットワーク
+    // Ad networks
     "adnxs.com",
     "adsrvr.org",
     "advertising.com",
@@ -95,7 +94,7 @@ const BLOCKED_DOMAINS: &[&str] = &[
     "unityads.unity3d.com",
     "inmobi.com",
     "yahoo-ads.jp",
-    // 日本の広告のネットワーク
+    // Japanese ad networks
     "i-mobile.co.jp",
     "microad.jp",
     "socdm.com",
@@ -114,7 +113,7 @@ const BLOCKED_DOMAINS: &[&str] = &[
     "adlantis.jp",
     "yads.yahoo.co.jp",
     "yjtag.yahoo.co.jp",
-    // 計測・行動の記録
+    // Analytics and session recording
     "hotjar.com",
     "mouseflow.com",
     "fullstory.com",
@@ -144,30 +143,27 @@ const BLOCKED_DOMAINS: &[&str] = &[
     "sharethis.com",
 ];
 thread_local! {
-    /// スペースごとに組み立てた規則（組み立て中・無効なら入っていない）
+    /// Compiled lists by space; absent while compiling or when disabled.
     static RULE_LISTS: RefCell<HashMap<String, Retained<WKContentRuleList>>> =
         RefCell::new(HashMap::new());
-    /// 保存しない「ブロックしない」（プライベートウィンドウと、一時プロファイルのスペース）
+    /// Unsaved exceptions (private windows and temporary-profile spaces).
     static MEMORY_EXCEPTIONS: RefCell<HashMap<String, Vec<String>>> =
         RefCell::new(HashMap::new());
 }
 
-/// 規則と「ブロックしない」を分ける名前（スペースの ID。プライベートウィンドウは PRIVATE_KEY）
 fn key(space: Option<&str>) -> &str {
     space.unwrap_or(PRIVATE_KEY)
 }
 
-/// 「ブロックしない」を保存しないか
 fn in_memory(space: Option<&str>) -> bool {
     space.is_none() || crate::profile::is_temporary()
 }
 
-/// 切り替えの単位にするドメイン（ホストから先頭の www. を除いたもの）
+/// The host without a leading `www.`; exceptions are toggled per this domain.
 pub(crate) fn site_domain(host: &str) -> String {
     host.strip_prefix("www.").unwrap_or(host).to_owned()
 }
 
-/// 広告とトラッカーをブロックするか
 pub(crate) fn enabled() -> bool {
     let defaults = NSUserDefaults::standardUserDefaults();
     let key = NSString::from_str(DEFAULTS_ENABLED);
@@ -180,7 +176,6 @@ pub(crate) fn set_enabled(enabled: bool) {
     rebuild_all();
 }
 
-/// スペースで「ブロックしない」にしたドメイン
 fn exceptions(space: Option<&str>) -> Vec<String> {
     if in_memory(space) {
         return MEMORY_EXCEPTIONS.with(|e| e.borrow().get(key(space)).cloned().unwrap_or_default());
@@ -206,7 +201,7 @@ fn save_exceptions(space: Option<&str>, domains: Vec<String>) {
             .map(|h| NSString::from_str(h))
             .collect::<Vec<_>>(),
     );
-    // SAFETY: NSString の配列（プロパティリストとして保存できる値）を入れる
+    // SAFETY: An array of NSString is a valid property list value.
     unsafe {
         NSUserDefaults::standardUserDefaults().setObject_forKey(
             Some(&array),
@@ -215,18 +210,16 @@ fn save_exceptions(space: Option<&str>, domains: Vec<String>) {
     }
 }
 
-/// スペース（`space`）で「ブロックしない」にしたドメイン（フィルタ一覧の例外に使う）
+/// Also used as exceptions for the filter lists.
 pub(crate) fn exceptions_of(space: &str) -> Vec<String> {
     exceptions(Some(space))
 }
 
-/// スペースで、`host` のページのブロックを止めているか
 pub(crate) fn is_exception(space: Option<&str>, host: &str) -> bool {
     let domain = site_domain(host);
     exceptions(space).contains(&domain)
 }
 
-/// スペースで、`host` のページのブロックを切り替える
 pub(crate) fn toggle_exception(space: Option<&str>, host: &str) {
     let domain = site_domain(host);
     let mut domains = exceptions(space);
@@ -237,7 +230,7 @@ pub(crate) fn toggle_exception(space: Option<&str>, host: &str) {
     }
     save_exceptions(space, domains);
     rebuild(space);
-    // プライベートウィンドウの「ブロックしない」は、フィルタ一覧には入れない（ディスクに残さないため）
+    // Private-window exceptions stay out of the filter lists so they are never written to disk.
     if space.is_some() {
         crate::content_filters::exceptions_changed(move || {
             crate::window::reload_tabs_on_domain(&domain);
@@ -245,7 +238,7 @@ pub(crate) fn toggle_exception(space: Option<&str>, host: &str) {
     }
 }
 
-/// スペースを消したとき、そのスペースの「ブロックしない」と規則も消す
+/// Removes a deleted space's exceptions and rule list.
 pub(crate) fn remove_space(space: &str) {
     NSUserDefaults::standardUserDefaults().removeObjectForKey(&NSString::from_str(&format!(
         "{DEFAULTS_EXCEPTIONS}{space}"
@@ -254,12 +247,11 @@ pub(crate) fn remove_space(space: &str) {
     RULE_LISTS.with(|lists| lists.borrow_mut().remove(space));
 }
 
-/// ドメイン（サブドメインを含む）に当たる、WebKit の url-filter の正規表現
+/// WebKit url-filter regex matching the domain and its subdomains.
 fn domain_filter(domain: &str) -> String {
     format!("^[a-z]+://([^/:]+\\.)?{}[:/]", domain.replace('.', "\\."))
 }
 
-/// WebKit の規則（JSON）
 fn rules_json(exceptions: &[String]) -> String {
     let mut rules: Vec<serde_json::Value> = BLOCKED_DOMAINS
         .iter()
@@ -270,7 +262,7 @@ fn rules_json(exceptions: &[String]) -> String {
             })
         })
         .collect();
-    // ブロックしないサイトでは、上の規則をすべて無視する（後ろの規則が優先される）
+    // On excepted sites, ignore all rules above (later rules take precedence).
     for host in exceptions {
         rules.push(serde_json::json!({
             "trigger": { "url-filter": ".*", "if-top-url": [domain_filter(host)] },
@@ -280,7 +272,7 @@ fn rules_json(exceptions: &[String]) -> String {
     serde_json::Value::Array(rules).to_string()
 }
 
-/// すべてのスペースの規則を組み立て直す（起動したときと、設定を変えたとき）
+/// Called at launch and when settings change.
 pub(crate) fn rebuild_all() {
     crate::content_filters::start();
     for space in crate::space::all() {
@@ -289,7 +281,7 @@ pub(crate) fn rebuild_all() {
     rebuild(None);
 }
 
-/// スペースの規則を組み立て直し、そのスペースのタブに入れ直す（無効なら外す）
+/// Recompiles the space's rules and reinstalls them in its tabs (removes them when disabled).
 pub(crate) fn rebuild(space: Option<&str>) {
     let Some(mtm) = MainThreadMarker::new() else {
         return;
@@ -300,15 +292,15 @@ pub(crate) fn rebuild(space: Option<&str>) {
         crate::window::refresh_content_blocking();
         return;
     }
-    // SAFETY: メインスレッドで既定の保存先を引くだけ
+    // SAFETY: Fetches the default store on the main thread.
     let Some(store) = (unsafe { WKContentRuleListStore::defaultStore(mtm) }) else {
         return;
     };
     let identifier = NSString::from_str(&format!("{RULE_LIST_ID}{list_key}"));
     let done = RcBlock::new(move |list: *mut WKContentRuleList, error: *mut NSError| {
-        // SAFETY: WebKit がメインスレッドで、組み立てた規則（または nil）を渡して呼ぶ
+        // SAFETY: WebKit calls this on the main thread with the compiled list or nil.
         let list = unsafe { list.as_ref() }.map(objc2::Message::retain);
-        // SAFETY: 同じく、エラー（または nil）
+        // SAFETY: Likewise, the error or nil.
         if let Some(error) = unsafe { error.as_ref() } {
             eprintln!("noctis: content blocker: {}", error.localizedDescription());
         }
@@ -322,7 +314,7 @@ pub(crate) fn rebuild(space: Option<&str>) {
         });
         crate::window::refresh_content_blocking();
     });
-    // SAFETY: 名前と JSON の文字列、型の合った完了ハンドラを渡すだけ
+    // SAFETY: Passes an identifier, a JSON string and a completion handler of the expected type.
     unsafe {
         store.compileContentRuleListForIdentifier_encodedContentRuleList_completionHandler(
             Some(&identifier),
@@ -332,9 +324,10 @@ pub(crate) fn rebuild(space: Option<&str>) {
     }
 }
 
-/// Web ビューに、スペースのいまの規則を入れる（作ったときと、規則が変わったときに呼ぶ）
+/// Installs the space's current rules; called on creation and whenever rules change.
 pub(crate) fn install(web_view: &WKWebView, space: Option<&str>) {
-    // SAFETY: Web ビューの設定の userContentController に規則を出し入れするだけ（この規則のほかは入れていない）
+    // SAFETY: Only adds/removes content rule lists on the web view's userContentController; no
+    // other rule lists are installed there.
     unsafe {
         let controller = web_view.configuration().userContentController();
         controller.removeAllContentRuleLists();

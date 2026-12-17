@@ -2,11 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! ほかのブラウザ（Safari・Chrome 系・Firefox 系）の履歴とブックマークを読む。
-//!
-//! 読むのはそれぞれのブラウザのプロファイルのファイル。動いているブラウザがデータベースを
-//! 使っていても読めるように、一時フォルダに写してから開く。Safari のブックマーク
-//! （バイナリの plist）は、ここでは読まない（呼ぶ側が Foundation で読む）。
+//! Reads history and bookmarks from other browsers' profiles. Safari bookmarks (binary plist) are
+//! read by the caller via Foundation.
 
 use std::path::{Path, PathBuf};
 
@@ -15,13 +12,13 @@ use serde_json::Value;
 
 use crate::{Bookmark, HistoryEntry};
 
-/// Chrome の時刻（1601-01-01 からのマイクロ秒）と UNIX 時間の差（秒）
+/// Seconds between the Chrome epoch (1601-01-01, timestamps in µs) and the UNIX epoch.
 const CHROME_EPOCH_OFFSET: i64 = 11_644_473_600;
 
-/// Safari の時刻（2001-01-01 からの秒）と UNIX 時間の差（秒）
+/// Seconds between the Safari epoch (2001-01-01, timestamps in s) and the UNIX epoch.
 const SAFARI_EPOCH_OFFSET: i64 = 978_307_200;
 
-/// Chrome 系のブラウザ（名前と、`~/Library/Application Support` からのフォルダ）
+/// Chromium-based browsers: name and folder under `~/Library/Application Support`.
 const CHROMIUM_BROWSERS: [(&str, &str); 7] = [
     ("Google Chrome", "Google/Chrome"),
     ("Arc", "Arc/User Data"),
@@ -32,11 +29,10 @@ const CHROMIUM_BROWSERS: [(&str, &str); 7] = [
     ("Chromium", "Chromium"),
 ];
 
-/// Firefox 系のブラウザ（名前と、`~/Library/Application Support` からのプロファイルのフォルダ）
+/// Firefox-based browsers: name and profiles folder under `~/Library/Application Support`.
 const FIREFOX_BROWSERS: [(&str, &str); 2] =
     [("Firefox", "Firefox/Profiles"), ("Zen", "zen/Profiles")];
 
-/// ブラウザの種類（データの形式）
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Family {
     Safari,
@@ -44,26 +40,22 @@ pub enum Family {
     Firefox,
 }
 
-/// 取り込めるブラウザのプロファイル
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Source {
-    /// 一覧に出す名前（プロファイルが複数あれば、その名前を添える）
+    /// Display name, with the profile name appended when there are several.
     pub name: String,
     pub family: Family,
-    /// プロファイルのフォルダ（Safari は `~/Library/Safari`）
+    /// Profile folder (`~/Library/Safari` for Safari).
     pub profile: PathBuf,
 }
 
-/// 読めなかった理由
 #[derive(Debug)]
 pub enum ImportError {
-    /// macOS が読ませない（Safari のデータは、フルディスクアクセスが要る）
+    /// Denied by macOS (Safari data requires Full Disk Access).
     NoPermission,
-    /// ファイルがない
     NotFound,
     Io(std::io::Error),
     Sqlite(rusqlite::Error),
-    /// ファイルの形式が思ったものと違う
     Format,
 }
 
@@ -83,7 +75,6 @@ impl From<rusqlite::Error> for ImportError {
     }
 }
 
-/// `home`（ホームフォルダ）にある、取り込めるブラウザのプロファイル
 pub fn detect(home: &Path) -> Vec<Source> {
     let support = home.join("Library/Application Support");
     let mut sources = Vec::new();
@@ -104,7 +95,7 @@ pub fn detect(home: &Path) -> Vec<Source> {
     sources
 }
 
-/// Chrome 系のブラウザのプロファイル（`Default` と `Profile 1` など。履歴かブックマークがあるもの）
+/// Chromium profiles (`Default`, `Profile 1`, ...) that have history or bookmarks.
 fn chromium_profiles(name: &str, root: &Path) -> Vec<Source> {
     let Ok(entries) = std::fs::read_dir(root) else {
         return Vec::new();
@@ -118,7 +109,7 @@ fn chromium_profiles(name: &str, root: &Path) -> Vec<Source> {
         })
         .collect();
     folders.sort();
-    // プロファイルの名前は Local State の profile.info_cache にある
+    // Profile display names are in Local State under profile.info_cache.
     let names: Value = std::fs::read(root.join("Local State"))
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
@@ -144,7 +135,6 @@ fn chromium_profiles(name: &str, root: &Path) -> Vec<Source> {
         .collect()
 }
 
-/// Firefox 系のブラウザのプロファイル（places.sqlite があるもの）
 fn firefox_profiles(name: &str, root: &Path) -> Vec<Source> {
     let Ok(entries) = std::fs::read_dir(root) else {
         return Vec::new();
@@ -159,7 +149,7 @@ fn firefox_profiles(name: &str, root: &Path) -> Vec<Source> {
     folders
         .into_iter()
         .map(|profile| {
-            // フォルダ名は「ランダムな文字.名前」
+            // Folder names look like `<random>.<name>`.
             let folder = profile
                 .file_name()
                 .map_or_default(|f| f.to_string_lossy().into_owned());
@@ -180,10 +170,9 @@ fn firefox_profiles(name: &str, root: &Path) -> Vec<Source> {
         .collect()
 }
 
-/// 履歴を読む（http・https のものだけ）
 pub fn read_history(source: &Source) -> Result<Vec<HistoryEntry>, ImportError> {
     let result = read_history_file(source);
-    // 履歴のファイルがないプロファイル（ブックマークだけのもの）は 0 件にする
+    // A bookmarks-only profile has no history file; treat it as empty.
     if matches!(result, Err(ImportError::NotFound)) && source.profile.is_dir() {
         return Ok(Vec::new());
     }
@@ -228,12 +217,12 @@ fn read_history_file(source: &Source) -> Result<Vec<HistoryEntry>, ImportError> 
     })
 }
 
-/// ブックマークを読む（フォルダは平らにする。http・https のものだけ）。Safari は読まない
+/// Reads http/https bookmarks with folders flattened. Not for Safari.
 pub fn read_bookmarks(source: &Source) -> Result<Vec<Bookmark>, ImportError> {
     match source.family {
         Family::Safari => Err(ImportError::Format),
         Family::Chromium => {
-            // ブックマークを作ったことがないプロファイルには、ファイルがない
+            // Profiles that never created a bookmark have no file.
             let bytes = match std::fs::read(source.profile.join("Bookmarks")) {
                 Ok(bytes) => bytes,
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -263,7 +252,7 @@ pub fn read_bookmarks(source: &Source) -> Result<Vec<Bookmark>, ImportError> {
     }
 }
 
-/// Chrome 系の Bookmarks（JSON）のブックマーク（ブックマークバー・その他・モバイルの順）
+/// Bookmarks from Chromium's `Bookmarks` JSON, in order: bookmark bar, other, mobile.
 pub fn chromium_bookmarks(root: &Value) -> Vec<Bookmark> {
     fn walk(node: &Value, out: &mut Vec<Bookmark>) {
         match node["type"].as_str() {
@@ -300,18 +289,17 @@ pub fn chromium_bookmarks(root: &Value) -> Vec<Bookmark> {
     out
 }
 
-/// http・https の URL か
 pub fn is_web_url(url: &str) -> bool {
     url.starts_with("http://") || url.starts_with("https://")
 }
 
-/// データベースを一時フォルダに写して開き、`read` に渡す（動いているブラウザが使っていても読めるように。
-/// 書き込み途中の WAL も写す）。写したものは後で消す
+/// Copies the database (and its WAL) to a temp folder, opens it and passes it to `read`, so it
+/// can be read while the browser is using it. The copy is deleted afterwards.
 fn with_copy<T>(
     database: &Path,
     read: impl FnOnce(&Connection) -> Result<T, ImportError>,
 ) -> Result<T, ImportError> {
-    // 先に開いてみて、読ませてもらえないか（フルディスクアクセスがないなど）を確かめる
+    // Open first to detect a permission error (e.g. no Full Disk Access).
     std::fs::File::open(database)?;
     let dir = std::env::temp_dir().join(format!("noctis-import-{}", std::process::id()));
     std::fs::create_dir_all(&dir)?;
@@ -358,7 +346,7 @@ mod tests {
         let bookmarks = chromium_bookmarks(&root);
         assert_eq!(bookmarks.len(), 2);
         assert_eq!(bookmarks[0].title, "Rust");
-        // 13300000000000000 µs（1601 年から）は 2022-06-17 ごろ
+        // 13300000000000000 µs since 1601 is around 2022-06-17.
         assert_eq!(bookmarks[0].created, 13_300_000_000 - CHROME_EPOCH_OFFSET);
         assert_eq!(bookmarks[1].created, 0);
     }

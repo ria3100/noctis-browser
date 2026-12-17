@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! scripts/build-libghostty.sh で作った libghostty（静的ライブラリ）にリンクする。
+//! Links the static libghostty built by scripts/build-libghostty.sh.
 
 use std::path::PathBuf;
 
@@ -43,7 +43,7 @@ fn main() {
     ] {
         println!("cargo:rustc-link-lib=framework={framework}");
     }
-    // シェル統合・terminfo の場所（実行時に GHOSTTY_RESOURCES_DIR として渡す）
+    // Shell integration and terminfo; passed at runtime as GHOSTTY_RESOURCES_DIR.
     println!(
         "cargo:rustc-env=NOCTIS_GHOSTTY_RESOURCES_DIR={}",
         dir.join("share/ghostty").display()

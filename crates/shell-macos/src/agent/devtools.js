@@ -2,14 +2,14 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Web インスペクタの画面（窓なしでつないだもの）の中で動かす、エージェントの開発者向けツールの関数。
-// インスペクタのプロトコルは WI.mainTarget の <Domain>Agent から送る。
-// 通信のモックは、インスペクタの NetworkObserver の requestIntercepted を横取りし、
-// エージェントの規則に合う要求にだけ応え、ほかはインスペクタ（利用者の Local Overrides など）に渡す。
+// Agent developer tools, run inside the windowless Web Inspector frontend.
+// Protocol commands go through WI.mainTarget's <Domain>Agent objects.
+// Network mocks hook NetworkObserver.requestIntercepted: requests matching an agent rule are
+// answered here, everything else goes to the inspector (e.g. the user's Local Overrides).
 (() => {
   if (window.__noctisDevtools) return;
 
-  // 通信のモックの規則（{ id, url, regex, method, status, contentType, headers, body, block, hits }）
+  // { id, url, regex, method, status, contentType, headers, body, block, hits }
   const rules = [];
   let nextRule = 1;
 
@@ -28,7 +28,6 @@
 
   const interception = (rule) => ({ url: rule.url, stage: "request", isRegex: true, caseSensitive: false });
 
-  // 規則に合う要求に応える（合わなければ元の処理に渡す）
   const observer = WI.NetworkObserver.prototype;
   const original = observer.requestIntercepted;
   observer.requestIntercepted = function (requestId, request) {
@@ -47,7 +46,7 @@
         statusText: "",
         headers: { "Content-Type": rule.contentType, ...rule.headers },
       });
-    // 応えられなかったら、ページが止まらないよう通信に流す
+    // If answering fails, let the request through so the page doesn't hang.
     answer.catch(() => agent.interceptContinue.invoke({ requestId, stage: "request" }).catch(() => {}));
   };
 
@@ -57,13 +56,13 @@
   });
 
   window.__noctisDevtools = {
-    // 接続できているか（往復して確かめる）
+    // Round-trips to confirm the connection works.
     async ready() {
       if (!WI.mainTarget?.RuntimeAgent) return false;
       return WI.mainTarget.RuntimeAgent.evaluate.invoke({ expression: "1" }).then(() => true, () => false);
     },
 
-    // インスペクタのプロトコルの命令をそのまま送る
+    // Sends a raw inspector protocol command.
     async command({ method, params }) {
       const [domain, name] = String(method).split(".");
       const agent = agentFor(domain);
@@ -84,7 +83,7 @@
         headers: spec.headers || {}, body: spec.body ?? "", block: !!spec.block, hits: 0,
       };
       const agent = agentFor("Network");
-      // インスペクタ（Local Overrides）が先に有効にしていることがある
+      // The inspector (Local Overrides) may already have enabled interception.
       await agent.setInterceptionEnabled.invoke({ enabled: true }).catch(() => {});
       await agent.addInterception.invoke(interception(rule));
       rules.push(rule);
@@ -95,7 +94,7 @@
       const index = rules.findIndex((r) => r.id === id);
       if (index < 0) throw new Error(`no mock ${id}`);
       const [rule] = rules.splice(index, 1);
-      // 同じ URL の規則が残っていれば、横取りは続ける
+      // Keep intercepting while another rule uses the same URL.
       if (!rules.some((r) => r.url === rule.url)) {
         await agentFor("Network").removeInterception.invoke(interception(rule)).catch(() => {});
       }
@@ -115,7 +114,7 @@
       return { cleared: urls.length };
     },
 
-    // つないでから記録した通信を HAR にする（filter を含む URL だけ）
+    // HAR of traffic recorded since attaching, limited to URLs containing `filter`.
     async har({ filter }) {
       const resources = [];
       for (const frame of WI.networkManager.frames) {
@@ -127,13 +126,13 @@
       return { entries: chosen.length, har: JSON.stringify(archive, null, 1) };
     },
 
-    // 外観（ライト・ダーク）と CSS のメディアを変える（null なら元に戻す）
+    // Overrides color scheme and CSS media; null restores the default.
     async appearance({ color_scheme, media }) {
       const page = agentFor("Page");
       if (color_scheme !== undefined) {
         const value = { light: "Light", dark: "Dark" }[color_scheme];
         if (typeof page.overrideUserPreference?.invoke === "function") {
-          // prefers-color-scheme を上書きする（value を省くと元に戻る）
+          // Omitting `value` restores the default.
           const name = InspectorBackend.Enum?.Page?.UserPreferenceName?.PrefersColorScheme ?? "PrefersColorScheme";
           await page.overrideUserPreference.invoke(value ? { name, value } : { name });
         } else if (typeof page.setForcedAppearance?.invoke === "function") {
@@ -149,7 +148,7 @@
       return true;
     },
 
-    // エージェントが変えたものを元に戻す
+    // Undoes everything the agent changed.
     async reset() {
       await this.clearMocks();
       await this.appearance({ color_scheme: null, media: null }).catch(() => {});

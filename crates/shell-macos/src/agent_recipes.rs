@@ -2,11 +2,11 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! エージェント・レシピ。うまくいった依頼（依頼の文・スペース・エージェント）を保存して、実行し直す。
-//! 依頼の文には `{{名前}}` か `{{名前=既定値}}` の変数を書ける（手で実行するときに値を尋ね、
-//! 決めた時刻に実行するときは既定値を使う）。決めた時刻の実行は noctis を起動している間だけ。
+//! Agent recipes: saved requests (prompt, space, agent) that can be re-run.
+//! Prompts may contain `{{name}}` or `{{name=default}}` variables; manual runs ask for values,
+//! scheduled runs use defaults. Schedules only fire while noctis is running.
 //!
-//! 一覧はすべてのウィンドウで共通で、NSUserDefaults の `AgentRecipes` に JSON で保存する。
+//! The list is shared by all windows and stored as JSON in NSUserDefaults under `AgentRecipes`.
 
 use std::cell::RefCell;
 
@@ -14,19 +14,15 @@ use noctis_agent::adapter::AgentKind;
 use objc2_foundation::{NSString, NSTimeZone, NSUserDefaults};
 use serde_json::{Value, json};
 
-/// 保存する NSUserDefaults のキー
 const DEFAULTS_KEY: &str = "AgentRecipes";
 
-/// 1 日の秒数
 const SECONDS_PER_DAY: i64 = 86_400;
 
-/// 1970-01-01 の曜日（0 が日曜。木曜）
+/// 1970-01-01 was a Thursday (0 = Sunday).
 const EPOCH_WEEKDAY: i64 = 4;
 
-/// 「◯ 時間ごと」で選べる間隔
 pub(crate) const HOUR_INTERVALS: [u32; 4] = [1, 3, 6, 12];
 
-/// 曜日の名前（0 が日曜）
 pub(crate) const WEEKDAYS: [&str; 7] = [
     "日曜日",
     "月曜日",
@@ -37,17 +33,21 @@ pub(crate) const WEEKDAYS: [&str; 7] = [
     "土曜日",
 ];
 
-/// 決めた時刻の実行
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Schedule {
-    /// 手で実行するだけ
     None,
-    /// 毎日 `minute`（0 時からの分）に
-    Daily { minute: u32 },
-    /// 毎週 `weekday`（0 が日曜）の `minute` に
-    Weekly { weekday: u32, minute: u32 },
-    /// `hours` 時間ごとに
-    Every { hours: u32 },
+    /// `minute` is minutes after midnight.
+    Daily {
+        minute: u32,
+    },
+    /// `weekday`: 0 is Sunday.
+    Weekly {
+        weekday: u32,
+        minute: u32,
+    },
+    Every {
+        hours: u32,
+    },
 }
 
 impl Schedule {
@@ -84,7 +84,7 @@ impl Schedule {
         }
     }
 
-    /// 一覧に出す説明（「毎日 9:00」など。手で実行するだけなら None）
+    /// List label such as "daily 9:00"; `None` for manual-only recipes.
     pub(crate) fn describe(self) -> Option<String> {
         let time = |minute: u32| format!("{}:{:02}", minute / 60, minute % 60);
         match self {
@@ -99,8 +99,8 @@ impl Schedule {
         }
     }
 
-    /// いま（`now`）の回の印。前に実行した回の印と違えば、実行する時刻を過ぎている。
-    /// 毎日・毎週は、いちばん近い過去の予定の日（UNIX 時間からの日数）、◯ 時間ごとは区切りの番号
+    /// Identifier of the occurrence due at `now`; a value different from the last run's means a run is due.
+    /// Daily/weekly: the most recent scheduled day (days since the Unix epoch). Every N hours: the interval index.
     pub(crate) fn slot(self, now: LocalNow) -> Option<i64> {
         let minute_of_day = i64::from(now.minute_of_day);
         match self {
@@ -122,19 +122,18 @@ impl Schedule {
     }
 }
 
-/// 時刻の判定に使う、いまの時刻（地域の時刻）
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct LocalNow {
-    /// UNIX 時間（秒）
+    /// Unix seconds.
     pub(crate) unix: i64,
-    /// 地域の時刻での、1970-01-01 からの日数
+    /// Local days since 1970-01-01.
     pub(crate) day: i64,
-    /// 地域の時刻での、0 時からの分
+    /// Local minutes after midnight.
     pub(crate) minute_of_day: u32,
 }
 
 impl LocalNow {
-    /// UNIX 時間と、UTC からの時差（秒）から作る
+    /// `offset` is the UTC offset in seconds.
     pub(crate) fn new(unix: i64, offset: i64) -> Self {
         let local = unix + offset;
         Self {
@@ -144,7 +143,6 @@ impl LocalNow {
         }
     }
 
-    /// いま
     pub(crate) fn current() -> Self {
         let unix = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -154,19 +152,17 @@ impl LocalNow {
     }
 }
 
-/// 1 つのレシピ
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Recipe {
-    /// 保存の ID（作った時刻から作る。一覧の中で一意）
+    /// Derived from the creation time; unique within the list.
     pub(crate) id: String,
     pub(crate) name: String,
-    /// 依頼の文（`{{名前}}`・`{{名前=既定値}}` の変数を含められる）
+    /// May contain `{{name}}` / `{{name=default}}` variables.
     pub(crate) prompt: String,
-    /// 実行するスペースの ID
     pub(crate) space: String,
     pub(crate) kind: AgentKind,
     pub(crate) schedule: Schedule,
-    /// 前に決めた時刻で実行した回の印（`Schedule::slot`）
+    /// `Schedule::slot` of the last scheduled run.
     pub(crate) last_slot: Option<i64>,
 }
 
@@ -201,7 +197,6 @@ impl Recipe {
     }
 }
 
-/// 新しいレシピの ID
 pub(crate) fn new_id() -> String {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -209,7 +204,6 @@ pub(crate) fn new_id() -> String {
     format!("r{nanos:x}")
 }
 
-/// 依頼の文の変数（名前と既定値）。同じ名前は 1 つにまとめる
 pub(crate) fn variables(prompt: &str) -> Vec<(String, String)> {
     let mut found: Vec<(String, String)> = Vec::new();
     for body in placeholders(prompt) {
@@ -221,9 +215,8 @@ pub(crate) fn variables(prompt: &str) -> Vec<(String, String)> {
     found
 }
 
-/// 依頼の文の変数を、`values`（名前と値）で置き換える。値がない変数は既定値にする
 pub(crate) fn fill(prompt: &str, values: &[(String, String)]) -> String {
-    // 既定値は、その変数が最初に出てきたところで決めたもの
+    // The default is the one given at the variable's first occurrence.
     let defaults = variables(prompt);
     let mut out = String::with_capacity(prompt.len());
     let mut rest = prompt;
@@ -252,7 +245,6 @@ pub(crate) fn fill(prompt: &str, values: &[(String, String)]) -> String {
     out
 }
 
-/// `{{` と `}}` の間の文字列
 fn placeholders(prompt: &str) -> Vec<&str> {
     let mut found = Vec::new();
     let mut rest = prompt;
@@ -266,7 +258,6 @@ fn placeholders(prompt: &str) -> Vec<&str> {
     found
 }
 
-/// `名前=既定値` を分ける（前後の空白は除く）
 fn split_placeholder(body: &str) -> (&str, &str) {
     match body.split_once('=') {
         Some((name, default)) => (name.trim(), default.trim()),
@@ -274,7 +265,6 @@ fn split_placeholder(body: &str) -> (&str, &str) {
     }
 }
 
-/// 保存した JSON を読む（壊れた項目は飛ばす）
 pub(crate) fn parse_recipes(json: &str) -> Vec<Recipe> {
     serde_json::from_str::<Value>(json)
         .ok()
@@ -285,17 +275,14 @@ pub(crate) fn parse_recipes(json: &str) -> Vec<Recipe> {
         .collect()
 }
 
-/// 保存する JSON
 pub(crate) fn format_recipes(recipes: &[Recipe]) -> String {
     Value::Array(recipes.iter().map(Recipe::to_json).collect()).to_string()
 }
 
 thread_local! {
-    /// 読み込んだ一覧（初めて使うときに NSUserDefaults から読む）
     static RECIPES: RefCell<Option<Vec<Recipe>>> = const { RefCell::new(None) };
 }
 
-/// レシピの一覧
 pub(crate) fn recipes() -> Vec<Recipe> {
     RECIPES.with(|cell| {
         cell.borrow_mut()
@@ -308,11 +295,10 @@ pub(crate) fn recipes() -> Vec<Recipe> {
     })
 }
 
-/// 一覧を保存する
 pub(crate) fn save(recipes: Vec<Recipe>) {
     let json = format_recipes(&recipes);
     RECIPES.with(|cell| *cell.borrow_mut() = Some(recipes));
-    // SAFETY: NSString は NSUserDefaults に保存できる値（プロパティリストの型）
+    // SAFETY: NSString is a property-list type that NSUserDefaults can store.
     unsafe {
         NSUserDefaults::standardUserDefaults().setObject_forKey(
             Some(&NSString::from_str(&json)),
@@ -321,7 +307,6 @@ pub(crate) fn save(recipes: Vec<Recipe>) {
     }
 }
 
-/// `id` のレシピを `change` で変えて保存する（なければ何もしない）
 pub(crate) fn update(id: &str, change: impl FnOnce(&mut Recipe)) {
     let mut list = recipes();
     if let Some(recipe) = list.iter_mut().find(|r| r.id == id) {
@@ -330,7 +315,6 @@ pub(crate) fn update(id: &str, change: impl FnOnce(&mut Recipe)) {
     }
 }
 
-/// スペースを消した。そのスペースのレシピも消す
 pub(crate) fn space_removed(space: &str) {
     let list = recipes();
     if list.iter().any(|r| r.space == space) {
@@ -389,7 +373,7 @@ mod tests {
 
     #[test]
     fn daily_slot_changes_at_the_time() {
-        // 2026-12-17（木）は 1970-01-01 から 20_804 日目
+        // 2026-12-17 (Thursday) is day 20_804 since 1970-01-01.
         let day = 20_804;
         let at = |minute: u32| LocalNow {
             unix: day * SECONDS_PER_DAY + i64::from(minute) * 60,
@@ -410,13 +394,13 @@ mod tests {
             day,
             minute_of_day: minute,
         };
-        // 月曜 10:00 → 3 日前
+        // Monday 10:00 -> 3 days ago.
         let monday = Schedule::Weekly {
             weekday: 1,
             minute: 600,
         };
         assert_eq!(monday.slot(at(0)), Some(day - 3));
-        // 木曜 10:00 → 10:00 前なら 1 週間前、過ぎたら今日
+        // Thursday 10:00 -> a week ago before 10:00, today from 10:00.
         let thursday = Schedule::Weekly {
             weekday: 4,
             minute: 600,
@@ -427,7 +411,7 @@ mod tests {
 
     #[test]
     fn local_now_applies_offset() {
-        // UTC 2026-12-17 00:30 は、日本時間（+9 時間）で 09:30
+        // UTC 2026-12-17 00:30 is 09:30 at +9 hours.
         let unix = 20_804 * SECONDS_PER_DAY + 30 * 60;
         let now = LocalNow::new(unix, 9 * 3600);
         assert_eq!(now.day, 20_804);

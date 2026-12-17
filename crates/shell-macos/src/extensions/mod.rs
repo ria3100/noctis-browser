@@ -2,17 +2,17 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Web 拡張機能（WebKit の WKWebExtension）。
+//! Web extensions (WebKit's WKWebExtension).
 //!
-//! 入れた拡張の一覧を `~/Library/Application Support/noctis/Extensions/extensions.json` に保存し、
-//! 拡張のファイル（ZIP かフォルダ）も同じ場所に置く（Safari 拡張はアプリの中のものをそのまま読む）。
+//! The installed list is saved to `~/Library/Application Support/noctis/Extensions/extensions.json`,
+//! next to the extension files (ZIP or folder); Safari extensions are read in place from their app.
 //!
-//! 拡張の設定や保存データはスペースごとに分ける。そのため、スペースごとに
-//! WKWebExtensionController を 1 つ作り、そのスペースの Web ビューの設定に付ける。
-//! プライベートウィンドウは、別の 1 つ（保存しない）を共有し、許可した拡張だけを読み込む。
+//! Extension settings and storage are per space, so each space gets its own
+//! WKWebExtensionController attached to its web view configuration. Private windows share one
+//! non-persistent controller that loads only extensions allowed in private windows.
 //!
-//! WebKit の呼び出しの中から、タブやウィンドウを尋ねるデリゲート（`window::extension_bridge`）が
-//! 呼ばれることがあるので、状態（STATE）を借りたまま WebKit を呼ばない。
+//! WebKit calls may re-enter through the tab/window delegate (`window::extension_bridge`), so never
+//! call WebKit while STATE is borrowed.
 
 pub(crate) mod install;
 pub(crate) mod purge;
@@ -33,52 +33,47 @@ use objc2_web_kit::{
 };
 use serde_json::{Value, json};
 
-/// プライベートウィンドウのコントローラのキー（スペースの ID と重ならない）
+/// Controller key for private windows; never collides with a space ID.
 pub(crate) const PRIVATE_KEY: &str = "private";
 
-/// 一覧を保存するファイルの名前
 const REGISTRY_FILE: &str = "extensions.json";
 
-/// 拡張のページの URL のスキーム。拡張ごとに `webkit-extension://<拡張の ID>/` にする
+/// Extension pages are served from `webkit-extension://<extension id>/`.
 const EXTENSION_SCHEME: &str = "webkit-extension";
 
-/// Personal スペースの拡張のページが使うデータストアの ID（固定。変えると拡張のページのデータが引き継がれない）。
-/// Personal のデータストアは既定のデータストアで、そこでは ITP が background の登録を消して止めるため分ける
+/// Data store ID for Personal's extension pages. Must stay fixed or page data is lost. Separate from
+/// Personal's default data store, where ITP removes background registrations and stops them.
 const PERSONAL_PAGES_STORE_ID: &str = "6E6F6374-6973-4578-9065-6E73696F6E73";
 
-/// 拡張の入手元
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Source {
-    /// Chrome ウェブストア（ストアの拡張の ID）
+    /// Chrome Web Store, with the store's extension ID.
     Store(String),
-    /// ファイルから入れたもの（.crx・ZIP・フォルダ）
+    /// .crx, ZIP or folder.
     File,
-    /// インストール済みのアプリに入っている Safari 拡張（`path` はアプリの中の .appex）
+    /// A Safari extension inside an installed app; `path` is the .appex in the app.
     Safari,
 }
 
-/// 入れた拡張
 #[derive(Clone, Debug)]
 pub(crate) struct Installed {
-    /// noctis の中での ID（拡張のデータの置き場所の名前にもなるので、変えない）
+    /// noctis-internal ID; also names the extension's data folder, so it must not change.
     pub(crate) id: String,
     pub(crate) source: Source,
-    /// 拡張のファイル（ZIP・フォルダ・.appex）
     pub(crate) path: PathBuf,
-    /// 入れたときの版（更新を確かめるのに使う）
+    /// Version at install time, used for update checks.
     pub(crate) version: String,
-    /// 無効にしたスペースの ID（新しく作ったスペースでは有効にするため、無効の方を覚える）
+    /// Spaces where it is disabled; storing these keeps it enabled in newly created spaces.
     pub(crate) disabled_spaces: Vec<String>,
-    /// プライベートウィンドウで動かすか
     pub(crate) private: bool,
-    /// ツールバーにボタンを出すか（出さないものはパズルのボタンのメニューから使う）
+    /// Shows a toolbar button; unpinned ones are reached through the puzzle button menu.
     pub(crate) pinned: bool,
-    /// 最後に更新を確かめた時刻（UNIX 時間の秒）
+    /// Last update check, in UNIX seconds.
     pub(crate) checked_at: u64,
 }
 
 impl Installed {
-    /// `key`（スペースの ID か PRIVATE_KEY）で有効か
+    /// `key` is a space ID or PRIVATE_KEY.
     pub(crate) fn is_enabled(&self, key: &str) -> bool {
         if key == PRIVATE_KEY {
             self.private
@@ -144,11 +139,10 @@ impl Installed {
 #[derive(Default)]
 struct State {
     installed: Vec<Installed>,
-    /// 読み込めた拡張（ID ごと）
     loaded: HashMap<String, Retained<WKWebExtension>>,
-    /// 読み込めなかった拡張のエラー（設定に出す）
+    /// Load errors, shown in settings.
     failed: HashMap<String, String>,
-    /// スペースごと（とプライベート）のコントローラ
+    /// Per space, plus private.
     controllers: HashMap<String, Retained<WKWebExtensionController>>,
 }
 
@@ -156,10 +150,10 @@ thread_local! {
     static STATE: RefCell<State> = RefCell::new(State::default());
 }
 
-/// 一時プロファイルの拡張の置き場所（一時フォルダの中の名前。起動するたびに空にする）
+/// Folder name under the temp dir; emptied on every launch.
 const TEMPORARY_DIRECTORY: &str = "noctis-extensions-temporary";
 
-/// 拡張のファイルの置き場所。一時プロファイルでは、利用者のデータに触れないよう一時フォルダにする
+/// Uses a temp folder for the temporary profile so user data is untouched.
 pub(crate) fn directory() -> Option<PathBuf> {
     if crate::profile::is_temporary() {
         return Some(std::env::temp_dir().join(TEMPORARY_DIRECTORY));
@@ -168,9 +162,9 @@ pub(crate) fn directory() -> Option<PathBuf> {
     Some(PathBuf::from(home).join("Library/Application Support/noctis/Extensions"))
 }
 
-/// 起動時に一覧を読み、拡張を読み込み始める（読み込めたものから各スペースで有効にする）
+/// At launch: reads the list and starts loading; each space enables extensions as they finish loading.
 pub(crate) fn init(mtm: MainThreadMarker) {
-    // 一時プロファイルは前回入れた拡張を持ち越さない
+    // The temporary profile doesn't carry over extensions from the previous run.
     if crate::profile::is_temporary()
         && let Some(directory) = directory()
     {
@@ -222,30 +216,27 @@ fn save_registry() {
     }
 }
 
-/// エラーの文言。WebKit が返すエラー（WKNSError）は、objc2 のデバッグビルドの確認で
-/// localizedDescription が見つからないと判定されて止まるので、NSObject の description を使う
+/// Error text. WebKit's errors (WKNSError) trip objc2's debug-build check that localizedDescription
+/// exists, so use NSObject's description instead.
 pub(crate) fn error_text(error: &NSError) -> String {
-    // SAFETY: description は NSObject のメソッドで、NSString を返す
+    // SAFETY: description is an NSObject method returning NSString.
     let text: Retained<NSString> = unsafe { objc2::msg_send![error, description] };
     text.to_string()
 }
 
-/// 入れた拡張の一覧
 pub(crate) fn installed() -> Vec<Installed> {
     STATE.with(|s| s.borrow().installed.clone())
 }
 
-/// 読み込めた拡張
 pub(crate) fn extension(id: &str) -> Option<Retained<WKWebExtension>> {
     STATE.with(|s| s.borrow().loaded.get(id).cloned())
 }
 
-/// 読み込めなかったときのエラー
 pub(crate) fn failure(id: &str) -> Option<String> {
     STATE.with(|s| s.borrow().failed.get(id).cloned())
 }
 
-/// 拡張のファイルを読み込む（読み込めたら、有効にしているスペースのコントローラに入れる）
+/// Once loaded, adds it to the controllers of spaces where it is enabled.
 fn load_extension(mtm: MainThreadMarker, entry: &Installed) {
     let id = entry.id.clone();
     open_extension(
@@ -273,7 +264,7 @@ fn load_extension(mtm: MainThreadMarker, entry: &Installed) {
     );
 }
 
-/// ファイルから WKWebExtension を作る（入れる前の確認にも使う）。`done` はメインスレッドで呼ばれる
+/// Creates a WKWebExtension from a file (also used to inspect before installing). `done` runs on the main thread.
 pub(crate) fn open_extension(
     mtm: MainThreadMarker,
     source: &Source,
@@ -281,7 +272,7 @@ pub(crate) fn open_extension(
     done: impl Fn(Result<Retained<WKWebExtension>, String>) + 'static,
 ) {
     let handler = RcBlock::new(move |extension: *mut WKWebExtension, error: *mut NSError| {
-        // SAFETY: WebKit が渡す、nil か有効なオブジェクト
+        // SAFETY: WebKit passes nil or valid objects.
         let (extension, error) = unsafe { (extension.as_ref(), error.as_ref()) };
         match extension {
             Some(extension) => done(Ok(extension.retain_ref())),
@@ -291,7 +282,7 @@ pub(crate) fn open_extension(
         }
     });
     let path_text = NSString::from_str(&path.to_string_lossy());
-    // SAFETY: 完了ハンドラは WebKit がメインスレッドで呼ぶ（WKWebExtension はメインスレッド専用）
+    // SAFETY: WebKit calls the completion handler on the main thread (WKWebExtension is main-thread only).
     unsafe {
         if *source == Source::Safari {
             let Some(bundle) = NSBundle::bundleWithPath(&path_text) else {
@@ -308,7 +299,6 @@ pub(crate) fn open_extension(
     }
 }
 
-/// `Retained` を作り直す小さな拡張（参照から強参照を得る）
 trait RetainRef {
     fn retain_ref(&self) -> Retained<Self>;
 }
@@ -319,7 +309,6 @@ impl<T: objc2::Message> RetainRef for T {
     }
 }
 
-/// 作ってあるコントローラ（キーと組で）
 pub(crate) fn installed_controllers() -> Vec<(String, Retained<WKWebExtensionController>)> {
     STATE.with(|s| {
         s.borrow()
@@ -330,12 +319,10 @@ pub(crate) fn installed_controllers() -> Vec<(String, Retained<WKWebExtensionCon
     })
 }
 
-/// `key` のコントローラ（まだ作っていなければ None）
 pub(crate) fn controller(key: &str) -> Option<Retained<WKWebExtensionController>> {
     STATE.with(|s| s.borrow().controllers.get(key).cloned())
 }
 
-/// コントローラのキー（スペースの ID か PRIVATE_KEY）
 pub(crate) fn key_of_controller(controller: &WKWebExtensionController) -> Option<String> {
     STATE.with(|s| {
         s.borrow()
@@ -346,13 +333,13 @@ pub(crate) fn key_of_controller(controller: &WKWebExtensionController) -> Option
     })
 }
 
-/// 拡張の中での、noctis の ID（コンテキストの uniqueIdentifier に入れてある）
+/// noctis's ID for the extension, stored in the context's uniqueIdentifier.
 pub(crate) fn id_of_context(context: &WKWebExtensionContext) -> String {
-    // SAFETY: 読み込むときに入れた文字列を読むだけ
+    // SAFETY: Only reads the string set at load time.
     unsafe { context.uniqueIdentifier() }.to_string()
 }
 
-/// `key` で有効にしている拡張のコンテキスト（入れた順）
+/// Contexts of extensions enabled for `key`, in install order.
 pub(crate) fn contexts(key: &str) -> Vec<(Installed, Retained<WKWebExtensionContext>)> {
     let Some(controller) = controller(key) else {
         return Vec::new();
@@ -361,16 +348,16 @@ pub(crate) fn contexts(key: &str) -> Vec<(Installed, Retained<WKWebExtensionCont
         .into_iter()
         .filter_map(|entry| {
             let extension = extension(&entry.id)?;
-            // SAFETY: 読み込んだ拡張のコンテキストを引くだけ
+            // SAFETY: Only looks up the context of a loaded extension.
             let context = unsafe { controller.extensionContextForExtension(&extension) }?;
             Some((entry, context))
         })
         .collect()
 }
 
-/// Web ビューの設定に、`key` のコントローラを付ける（なければ作る）。
-/// `store` はスペースのデータストア。拡張の API が扱うタブの Cookie などと、拡張のページ
-/// （background・ポップアップ・設定のページ）の両方をこのデータストアで扱う
+/// Attaches `key`'s controller (created if needed) to a web view configuration. `store` is the space's
+/// data store, used both for tab data seen by extension APIs (cookies etc.) and for extension pages
+/// (background, popup, options).
 pub(crate) fn attach(
     mtm: MainThreadMarker,
     configuration: &WKWebViewConfiguration,
@@ -378,12 +365,12 @@ pub(crate) fn attach(
     store: &WKWebsiteDataStore,
 ) {
     let controller = controller(key).unwrap_or_else(|| make_controller(mtm, key, store));
-    // SAFETY: メインスレッドで作ったばかりの設定に、コントローラを付けるだけ
+    // SAFETY: Sets the controller on a freshly created configuration on the main thread.
     unsafe { configuration.setWebExtensionController(Some(&controller)) };
 }
 
-/// 拡張のページ（background・ポップアップ・設定のページ）が使うデータストア。
-/// Personal は専用のデータストア、ほかはスペースのデータストアと同じ
+/// Data store for extension pages (background, popup, options): a dedicated one for Personal,
+/// the space's own store otherwise.
 fn pages_store(
     mtm: MainThreadMarker,
     key: &str,
@@ -397,8 +384,8 @@ fn pages_store(
     store.retain()
 }
 
-/// Personal スペースの拡張のページ専用のデータストア（一時プロファイルでは使わないので `None`）。
-/// スペースのデータストアとは別なので、閲覧データを消すときはこれも消す
+/// Dedicated data store for Personal's extension pages (`None` for the temporary profile).
+/// It is separate from the space's store, so clearing browsing data must clear it too.
 pub(crate) fn personal_pages_store(mtm: MainThreadMarker) -> Option<Retained<WKWebsiteDataStore>> {
     if crate::profile::is_temporary() {
         return None;
@@ -407,16 +394,16 @@ pub(crate) fn personal_pages_store(mtm: MainThreadMarker) -> Option<Retained<WKW
         <NSUUID as objc2::AnyThread>::alloc(),
         &NSString::from_str(PERSONAL_PAGES_STORE_ID),
     )?;
-    // SAFETY: メインスレッドで、ID を指定してデータストアを引くだけ
+    // SAFETY: Fetches a data store by ID on the main thread.
     Some(unsafe { WKWebsiteDataStore::dataStoreForIdentifier(&id, mtm) })
 }
 
-/// `key` のコントローラの設定。コントローラの保存データ（chrome.storage など）の置き場所はこれで決まる
+/// Determines where the controller's storage (chrome.storage etc.) lives.
 fn controller_configuration(
     mtm: MainThreadMarker,
     key: &str,
 ) -> Retained<WKWebExtensionControllerConfiguration> {
-    // SAFETY: メインスレッドで設定を作るだけ
+    // SAFETY: Creates a configuration on the main thread.
     unsafe {
         if crate::profile::is_temporary() || key == PRIVATE_KEY {
             WKWebExtensionControllerConfiguration::nonPersistentConfiguration(mtm)
@@ -436,14 +423,13 @@ fn make_controller(
     key: &str,
     store: &WKWebsiteDataStore,
 ) -> Retained<WKWebExtensionController> {
-    // SAFETY: メインスレッドで設定とコントローラを作り、デリゲートを付けるだけ。
-    // デリゲートはアプリが終わるまで持っている（thread_local）
+    // SAFETY: Creates the configuration and controller and sets the delegate on the main thread.
+    // The delegate lives in a thread_local until the app exits.
     let controller = unsafe {
         let configuration = controller_configuration(mtm, key);
         configuration.setDefaultWebsiteDataStore(Some(store));
-        // 拡張のページは、指定しないと既定のデータストア（Personal スペースのもの）で動く。
-        // そこではほかのスペースや一時プロファイル・プライベートウィンドウのデータが混ざり、
-        // ITP が background の登録を消して止める（Dark Reader のポップアップが進まない）
+        // Without this, extension pages run in the default data store (Personal's), mixing data from other
+        // spaces, the temporary profile and private windows, and ITP removes background registrations and stops them.
         let page_configuration = configuration.webViewConfiguration();
         page_configuration.setWebsiteDataStore(&pages_store(mtm, key, store));
         configuration.setWebViewConfiguration(Some(&page_configuration));
@@ -467,7 +453,7 @@ fn make_controller(
     controller
 }
 
-/// 拡張を `key` で有効にしていて、読み込めていれば、コントローラに入れる
+/// Adds the extension to the controller if it is enabled for `key` and loaded.
 fn load_context_if_enabled(controller: &WKWebExtensionController, id: &str, key: &str) {
     let enabled = installed()
         .iter()
@@ -475,7 +461,7 @@ fn load_context_if_enabled(controller: &WKWebExtensionController, id: &str, key:
     let Some(extension) = extension(id) else {
         return;
     };
-    // SAFETY: メインスレッドでコンテキストを作って読み込むだけ
+    // SAFETY: Creates and loads a context on the main thread.
     unsafe {
         if !enabled
             || controller
@@ -486,8 +472,8 @@ fn load_context_if_enabled(controller: &WKWebExtensionController, id: &str, key:
         }
         let context = WKWebExtensionContext::contextForExtension(&extension);
         context.setUniqueIdentifier(&NSString::from_str(id));
-        // 指定しないと起動のたびにランダムな URL になり、拡張のページが保存したデータ
-        // （ローカルストレージなど）を次に起動したときに読めない
+        // Otherwise the base URL is random per launch, and data saved by extension pages (localStorage etc.)
+        // can't be read on the next launch.
         if let Some(base) =
             NSURL::URLWithString(&NSString::from_str(&format!("{EXTENSION_SCHEME}://{id}/")))
         {
@@ -495,7 +481,7 @@ fn load_context_if_enabled(controller: &WKWebExtensionController, id: &str, key:
         }
         context.setInspectable(true);
         context.setInspectionName(extension.displayName().as_deref());
-        // 入れるときに一覧を見せて同意を得ているので、求めている権限とサイトはすべて許可する
+        // The user approved the full list at install time, so grant all requested permissions and sites.
         for permission in &extension.requestedPermissions() {
             context.setPermissionStatus_forPermission(
                 WKWebExtensionContextPermissionStatus::GrantedExplicitly,
@@ -508,8 +494,8 @@ fn load_context_if_enabled(controller: &WKWebExtensionController, id: &str, key:
                 &pattern,
             );
         }
-        // WebKit は保存しないデータストアのページをプライベートとみなす。一時プロファイルは
-        // すべて保存しないデータストアなので、許可しないと content script がどのページにも入らない
+        // WebKit treats pages in non-persistent data stores as private. The temporary profile uses only
+        // non-persistent stores, so without this content scripts would never be injected.
         context.setHasAccessToPrivateData(key == PRIVATE_KEY || crate::profile::is_temporary());
         if let Err(error) = controller.loadExtensionContext_error(&context) {
             eprintln!(
@@ -520,12 +506,11 @@ fn load_context_if_enabled(controller: &WKWebExtensionController, id: &str, key:
     }
 }
 
-/// 拡張を `key` のコントローラから外す
 fn unload_context(controller: &WKWebExtensionController, id: &str) {
     let Some(extension) = extension(id) else {
         return;
     };
-    // SAFETY: メインスレッドで、読み込んだコンテキストを外すだけ
+    // SAFETY: Unloads a loaded context on the main thread.
     unsafe {
         if let Some(context) = controller.extensionContextForExtension(&extension) {
             let _ = controller.unloadExtensionContext_error(&context);
@@ -533,7 +518,6 @@ fn unload_context(controller: &WKWebExtensionController, id: &str) {
     }
 }
 
-/// 拡張の一覧の 1 件を書き換えて保存する
 fn update_entry(id: &str, change: impl FnOnce(&mut Installed)) {
     STATE.with(|s| {
         if let Some(entry) = s.borrow_mut().installed.iter_mut().find(|e| e.id == id) {
@@ -543,7 +527,6 @@ fn update_entry(id: &str, change: impl FnOnce(&mut Installed)) {
     save_registry();
 }
 
-/// 拡張を `key`（スペースの ID か PRIVATE_KEY）で有効 / 無効にする
 pub(crate) fn set_enabled(id: &str, key: &str, enabled: bool) {
     update_entry(id, |entry| {
         if key == PRIVATE_KEY {
@@ -565,16 +548,15 @@ pub(crate) fn set_enabled(id: &str, key: &str, enabled: bool) {
     crate::window::extensions_changed();
 }
 
-/// ツールバーにボタンを出すか
 pub(crate) fn set_pinned(id: &str, pinned: bool) {
     update_entry(id, |entry| entry.pinned = pinned);
     crate::window::extensions_changed();
 }
 
-/// 拡張を加える（`extension` は確認のために読み込んだもの）。全スペースで有効にする
+/// Adds an extension enabled in all spaces; `extension` is the copy loaded for inspection.
 pub(crate) fn add(entry: Installed, extension: Retained<WKWebExtension>) {
     let id = entry.id.clone();
-    // 入れ直すときは、前の版をすべてのコントローラから外してから差し替える
+    // When reinstalling, unload the old version from every controller first.
     for (_, controller) in installed_controllers() {
         unload_context(&controller, &id);
     }
@@ -592,7 +574,7 @@ pub(crate) fn add(entry: Installed, extension: Retained<WKWebExtension>) {
     crate::window::extensions_changed();
 }
 
-/// 拡張を新しい版に差し替える（ファイルは呼ぶ側が置き換えてある）
+/// Swaps in a new version; the caller has already replaced the files.
 pub(crate) fn replace(id: &str, version: &str, extension: Retained<WKWebExtension>) {
     for (_, controller) in installed_controllers() {
         unload_context(&controller, id);
@@ -605,12 +587,11 @@ pub(crate) fn replace(id: &str, version: &str, extension: Retained<WKWebExtensio
     crate::window::extensions_changed();
 }
 
-/// 更新を確かめた時刻を覚える
 pub(crate) fn set_checked_at(id: &str, time: u64) {
     update_entry(id, |entry| entry.checked_at = time);
 }
 
-/// 拡張を外す（noctis が置いたファイルも消す。Safari 拡張はアプリのものなので消さない）
+/// Uninstalls, deleting files noctis placed; Safari extensions belong to their app and are kept.
 pub(crate) fn remove(mtm: MainThreadMarker, id: &str) {
     for (_, controller) in installed_controllers() {
         unload_context(&controller, id);
@@ -636,12 +617,11 @@ pub(crate) fn remove(mtm: MainThreadMarker, id: &str) {
     crate::window::extensions_changed();
 }
 
-/// 拡張が保存したデータ（chrome.storage など）を、すべてのスペースのコントローラから消す。
-/// 拡張のページのデータ（ローカルストレージなど）は API では消せないので、次に起動したときに
-/// `purge::run` が保存ファイルから消す。
-/// 消すのは待たない（終わらなくても、次に同じ拡張を入れるときは新しい ID になる）
+/// Removes the extension's storage (chrome.storage etc.) from every space's controller.
+/// Extension page data (localStorage etc.) can't be removed via the API, so `purge::run` deletes it
+/// from disk on the next launch. Doesn't wait for completion; a reinstall gets a new ID anyway.
 fn remove_data(mtm: MainThreadMarker, id: &str) {
-    // まだ作っていないスペースのコントローラは、消すためだけに作る（保存しないものは除く）
+    // Create controllers for spaces that don't have one yet just to clear them (persistent ones only).
     let mut controllers: Vec<_> = installed_controllers()
         .into_iter()
         .map(|(_, c)| c)
@@ -649,7 +629,7 @@ fn remove_data(mtm: MainThreadMarker, id: &str) {
     if !crate::profile::is_temporary() {
         for space in crate::space::all() {
             if controller(&space.id).is_none() {
-                // SAFETY: メインスレッドで、設定からコントローラを作るだけ（デリゲートは付けない）
+                // SAFETY: Creates a controller from a configuration on the main thread, without a delegate.
                 controllers.push(unsafe {
                     WKWebExtensionController::initWithConfiguration(
                         WKWebExtensionController::alloc(mtm),
@@ -664,18 +644,17 @@ fn remove_data(mtm: MainThreadMarker, id: &str) {
     }
 }
 
-/// コントローラの保存データのうち、拡張 `id` のものを消す
 fn remove_controller_data(mtm: MainThreadMarker, controller: &WKWebExtensionController, id: &str) {
     let id = id.to_owned();
     let target = controller.retain();
     let fetched = RcBlock::new(
         move |records: std::ptr::NonNull<NSArray<WKWebExtensionDataRecord>>| {
-            // SAFETY: WebKit がメインスレッドで、記録の配列を渡して呼ぶ
+            // SAFETY: WebKit calls this on the main thread with an array of records.
             let records = unsafe { records.as_ref() };
             let matching: Vec<_> = records
                 .iter()
                 .filter(|record| {
-                    // SAFETY: 記録の ID を読むだけ
+                    // SAFETY: Only reads the record's ID.
                     unsafe { record.uniqueIdentifier() }.to_string() == id
                 })
                 .collect();
@@ -683,7 +662,7 @@ fn remove_controller_data(mtm: MainThreadMarker, controller: &WKWebExtensionCont
                 return;
             }
             let done = RcBlock::new(|| {});
-            // SAFETY: メインスレッドで、取ってきた記録のデータを消すだけ。コントローラは target が持っている
+            // SAFETY: Removes data of fetched records on the main thread; `target` keeps the controller alive.
             unsafe {
                 target.removeDataOfTypes_fromDataRecords_completionHandler(
                     &WKWebExtensionController::allExtensionDataTypes(mtm),
@@ -693,7 +672,7 @@ fn remove_controller_data(mtm: MainThreadMarker, controller: &WKWebExtensionCont
             }
         },
     );
-    // SAFETY: メインスレッドで、すべての種類の記録を取ってくるだけ
+    // SAFETY: Fetches records of all types on the main thread.
     unsafe {
         controller.fetchDataRecordsOfTypes_completionHandler(
             &WKWebExtensionController::allExtensionDataTypes(mtm),
@@ -702,20 +681,17 @@ fn remove_controller_data(mtm: MainThreadMarker, controller: &WKWebExtensionCont
     }
 }
 
-/// スペースを消したら、そのコントローラを捨てる
 pub(crate) fn forget_space(space: &str) {
     STATE.with(|s| s.borrow_mut().controllers.remove(space));
 }
 
-/// 新しい拡張の ID
 pub(crate) fn new_id() -> String {
     NSUUID::new().UUIDString().to_string().to_lowercase()
 }
 
-/// 拡張が求めているのに WebKit が対応していない権限（manifest.json の permissions のうち、
-/// 受け付けられなかったもの）
+/// Permissions in manifest.json's permissions that the extension requests but WebKit didn't accept.
 pub(crate) fn unsupported_permissions(extension: &WKWebExtension) -> Vec<String> {
-    // SAFETY: 読み込んだ拡張の値を読むだけ
+    // SAFETY: Only reads values of a loaded extension.
     let (manifest, granted, patterns) = unsafe {
         (
             extension.manifest(),
@@ -724,7 +700,7 @@ pub(crate) fn unsupported_permissions(extension: &WKWebExtension) -> Vec<String>
         )
     };
     let granted: Vec<String> = granted.iter().map(|p| p.to_string()).collect();
-    // SAFETY: 読み込んだ拡張の値を読むだけ
+    // SAFETY: Only reads values of a loaded extension.
     let patterns: Vec<String> = patterns
         .iter()
         .map(|p| unsafe { p.string() }.to_string())
@@ -741,10 +717,10 @@ pub(crate) fn unsupported_permissions(extension: &WKWebExtension) -> Vec<String>
             let Some(name) = item.downcast_ref::<NSString>().map(ToString::to_string) else {
                 continue;
             };
-            // サイトの指定（<all_urls> や *://*/*）は権限ではない
+            // Match patterns (<all_urls>, *://*/*) are not permissions.
             let is_pattern = name.contains("://") || name == "<all_urls>";
             if !is_pattern && !granted.contains(&name) && !patterns.contains(&name) {
-                // SAFETY: 読み込んだ拡張の値を読むだけ
+                // SAFETY: Only reads values of a loaded extension.
                 let optional = unsafe { extension.optionalPermissions() };
                 if !optional.iter().any(|p| p.to_string() == name) {
                     unsupported.push(name);

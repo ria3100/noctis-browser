@@ -2,8 +2,8 @@
 <!-- This Source Code Form is subject to the terms of the Mozilla Public
    - License, v. 2.0. If a copy of the MPL was not distributed with this
    - file, You can obtain one at https://mozilla.org/MPL/2.0/. -->
-<!-- チャットの会話の表示。ネットワークには一切つながない（CSP で外部の読み込みを禁止）。
-     エージェントの返答は Markdown として、HTML を無害にしてから最低限の書式だけを付ける。 -->
+<!-- Chat transcript view. Makes no network requests (CSP blocks external loads).
+     Agent replies are rendered as Markdown after neutralizing HTML, with minimal formatting. -->
 <html lang="ja">
 <head>
 <meta charset="utf-8">
@@ -116,12 +116,11 @@ const log = document.getElementById("log");
 const typing = document.getElementById("typing");
 const emptyText = document.getElementById("emptyText");
 const prompts = document.getElementById("prompts");
-// 歯車のアイコン（よく使う依頼の設定へのリンク）
 const GEAR_SVG = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">'
   + '<circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1'
   + 'M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1"/><circle cx="8" cy="8" r="4.6"/></svg>';
 
-/** 会話が空のときの案内と、よく使う依頼のボタン（list が null なら出さない） */
+/** Empty-state hint and quick-prompt buttons (omitted when list is null). */
 function showEmpty(placeholder, list) {
   emptyText.textContent = placeholder;
   prompts.classList.toggle("on", Array.isArray(list));
@@ -145,7 +144,7 @@ function showEmpty(placeholder, list) {
 
 const escape = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-// 1 行の中の書式（エスケープ済みの文字に付ける）
+// Inline formatting; input is already escaped.
 function inline(text) {
   const codes = [];
   let s = text.replace(/`([^`]+)`/g, (_, c) => { codes.push(c); return `\u0000${codes.length - 1}\u0000`; });
@@ -156,7 +155,7 @@ function inline(text) {
   return s.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${codes[Number(i)]}</code>`);
 }
 
-// Markdown を HTML にする（元の文字は先にエスケープするので、HTML は入らない）
+// Markdown to HTML. The source is escaped first, so no raw HTML gets through.
 function markdown(source) {
   const lines = escape(source).split("\n");
   const out = [];
@@ -218,7 +217,7 @@ function update(div, item) {
       div.className = "user";
       div.textContent = item.text;
       if (item.tabs && item.tabs.length) {
-        // 添付したタブの題名（Web から来た文字なので textContent で入れる）
+        // Tab titles come from the web, so insert them via textContent.
         const tabs = document.createElement("div");
         tabs.className = "tabs";
         for (const title of item.tabs) {
@@ -245,7 +244,7 @@ function update(div, item) {
       div.textContent = item.text;
       break;
     case "approval": {
-      // 答えは noctis-approval: のリンクで返す（会話の Markdown からは http(s) のリンクしか作れない）
+      // Answers come back as noctis-approval: links; Markdown can only produce http(s) links.
       div.className = "approval " + item.state;
       const label = escape(TOOL_LABELS[item.tool] || item.tool);
       const once = !!item.reason;
@@ -274,13 +273,12 @@ function scrollToBottom() {
 }
 
 window.noctis = {
-  /** 履歴をすべて描き直す */
   render(items, placeholder, list) {
     log.replaceChildren(...items.map(element));
     showEmpty(items.length ? "" : placeholder, items.length ? null : list);
     scrollToBottom();
   },
-  /** index の項目を足す、または描き直す */
+  /** Appends or re-renders the item at index. */
   apply(index, item) {
     const follow = nearBottom();
     const existing = log.children[index];
@@ -288,7 +286,6 @@ window.noctis = {
     showEmpty("", null);
     if (follow) scrollToBottom();
   },
-  /** 返答を待っている間の表示 */
   setBusy(busy) {
     const follow = nearBottom();
     typing.classList.toggle("on", busy);

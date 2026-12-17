@@ -2,17 +2,16 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// 端末の中の言語モデル（Apple Intelligence の FoundationModels）を Rust から使うための橋渡し。
-// FoundationModels の API は Swift 専用なので、ここで C の関数として出す（Rust 側は src/assistant.rs）。
-// 文章は端末の中で扱い、外へ送らない。
+// Exposes the on-device FoundationModels API (Swift-only) as C functions for src/assistant.rs.
+// Text never leaves the device.
 
 import Foundation
 import FoundationModels
 
-/// 答えが出たときに呼ぶ関数（メインスレッドで呼ぶ）。文字列は呼び出しの間だけ有効
+/// Called on the main thread; the string is valid only during the call.
 public typealias NoctisAssistantDone = @convention(c) (UnsafeMutableRawPointer?, Int32, UnsafePointer<CChar>?) -> Void
 
-/// 使えるか。0: 使える、1: この Mac では使えない、2: Apple Intelligence が切ってある、3: モデルの準備中、4: そのほか
+/// 0: available, 1: device not eligible, 2: Apple Intelligence disabled, 3: model not ready, 4: other.
 @_cdecl("noctis_assistant_availability")
 public func noctisAssistantAvailability() -> Int32 {
     switch SystemLanguageModel.default.availability {
@@ -29,7 +28,7 @@ public func noctisAssistantAvailability() -> Int32 {
     }
 }
 
-/// instructions（役割の指示）のもとで prompt に答え、終わったら done を呼ぶ（status 0 が成功、1 が失敗でメッセージ）
+/// Answers `prompt` under `instructions`, then calls `done` (status 0: success, 1: failure with message).
 @_cdecl("noctis_assistant_respond")
 public func noctisAssistantRespond(
     _ instructions: UnsafePointer<CChar>,
@@ -39,7 +38,7 @@ public func noctisAssistantRespond(
 ) {
     let instructions = String(cString: instructions)
     let prompt = String(cString: prompt)
-    // context は呼び出し側のポインタで、Sendable にできないので数値にして渡す
+    // `context` is not Sendable, so pass it as an integer.
     let contextBits = UInt(bitPattern: context)
     Task.detached {
         var status: Int32 = 0

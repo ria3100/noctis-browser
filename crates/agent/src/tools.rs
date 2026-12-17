@@ -2,46 +2,40 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! エージェントに渡すツールの定義。
+//! Tool definitions exposed to agents.
 //!
-//! 説明文はエージェント（英語で学習したモデル）が読むので英語で書く。
-//! タブの指定はすべて `list_tabs` が返す識別子（`t1` など）で行い、スペースは引数に取らない。
+//! Descriptions are in English because the agent reads them. Tabs are always addressed by
+//! the ids `list_tabs` returns (`t1`, ...); spaces are never a parameter.
 
 use serde_json::{Value, json};
 
-/// ツールの種類（確認の方針に使う）
+/// Determines the confirmation policy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToolKind {
-    /// 読み取るだけ（確認しない）
+    /// Read-only; never confirmed.
     Read,
-    /// ページやタブを変える（サイトごとに最初の 1 回だけ確認する）
+    /// Changes a page or tab; confirmed once per site.
     Action,
 }
 
-/// ツールの定義
 #[derive(Debug, Clone, Copy)]
 pub struct Tool {
     pub name: &'static str,
     pub kind: ToolKind,
     pub description: &'static str,
-    /// 引数（tab 以外）。(名前, JSON Schema の型, 説明, 必須か)
+    /// Parameters other than `tab`.
     pub params: &'static [Param],
-    /// tab の引数を取るか
     pub takes_tab: TabParam,
 }
 
-/// tab の引数の扱い
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TabParam {
-    /// 取らない
     None,
-    /// 取る（省略するとセッションが最後に使ったタブ）
+    /// Defaults to the tab the session used last.
     Optional,
-    /// 必ず取る
     Required,
 }
 
-/// tab 以外の引数
 #[derive(Debug, Clone, Copy)]
 pub struct Param {
     pub name: &'static str,
@@ -71,7 +65,6 @@ const REF: Param = p(
     true,
 );
 
-/// すべてのツール
 pub const TOOLS: &[Tool] = &[
     Tool {
         name: "list_tabs",
@@ -565,13 +558,12 @@ pub const TOOLS: &[Tool] = &[
     },
 ];
 
-/// 名前でツールを引く
 pub fn find(name: &str) -> Option<&'static Tool> {
     TOOLS.iter().find(|tool| tool.name == name)
 }
 
 impl Tool {
-    /// MCP の tools/list に載せる定義
+    /// Definition for MCP `tools/list`.
     pub fn to_mcp(&self) -> Value {
         let mut properties = serde_json::Map::new();
         let mut required = Vec::new();
@@ -595,7 +587,7 @@ impl Tool {
             } else {
                 json!({ "type": param.ty, "description": param.description })
             };
-            // 配列は文字列の配列だけを使う（items がないと受け付けないエージェントがある）
+            // Some agents reject arrays without `items`; only string arrays are used.
             if param.ty == "array" {
                 schema["items"] = json!({ "type": "string" });
             }

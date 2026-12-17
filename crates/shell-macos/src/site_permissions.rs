@@ -2,11 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! サイトごとの許可（通知・カメラ・マイク・位置情報・AI の操作）。スペースごとに分けて保存する。
+//! Per-site permissions (notifications, camera, microphone, location, agent actions), stored per space.
 //!
-//! NSUserDefaults の `SitePermissions.{スペースの ID}` に `{ "種類 オリジン": 許可したか }` と
-//! `{ "lastUsed オリジン": 最後に許可を使った時刻 }` を保存する。
-//! 一時プロファイルでは保存しない（起動している間だけ覚える）。プライベートウィンドウでは使わない。
+//! Stored in NSUserDefaults under `SitePermissions.{space id}` as `{ "kind origin": allowed }` and
+//! `{ "lastUsed origin": unix seconds }`. Kept in memory only for temporary profiles; unused in private windows.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -17,25 +16,23 @@ use objc2_web_kit::WKSecurityOrigin;
 
 use crate::prompts::forwarding_target;
 
-/// 許可を保存する NSUserDefaults のキーの前半（後ろにスペースの ID を付ける）
+/// Followed by the space ID.
 const DEFAULTS_PREFIX: &str = "SitePermissions.";
 
-/// スペースを入れる前の、通知の許可のキー（Personal に移す）
+/// Legacy notification-permission key, read as Personal's and migrated on the next save.
 const LEGACY_NOTIFICATIONS_KEY: &str = "NotificationPermissions";
 
-/// 許可の種類
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum Permission {
     Notifications,
     Camera,
     Microphone,
     Geolocation,
-    /// AI エージェントがサイトのページを操作すること（最初の 1 回だけ確認する）
+    /// An AI agent operating the site's pages; asked only the first time.
     AgentActions,
 }
 
 impl Permission {
-    /// すべての種類（一覧の列の順）
     pub(crate) const ALL: [Self; 5] = [
         Self::Notifications,
         Self::Camera,
@@ -44,7 +41,6 @@ impl Permission {
         Self::AgentActions,
     ];
 
-    /// 画面に出す名前
     pub(crate) fn title(self) -> &'static str {
         match self {
             Self::Notifications => "通知",
@@ -55,7 +51,7 @@ impl Permission {
         }
     }
 
-    /// 保存に使う名前（一覧の列の識別子にも使う）
+    /// Persisted name, also used as the list column identifier.
     pub(crate) fn key(self) -> &'static str {
         match self {
             Self::Notifications => "notifications",
@@ -71,27 +67,23 @@ impl Permission {
     }
 }
 
-/// 1 つのスペースの許可
 #[derive(Default)]
 struct Permissions {
-    /// 種類とオリジンごとの、許可したか
     decisions: HashMap<(Permission, String), bool>,
-    /// オリジンごとの、最後に許可を使った時刻（UNIX 時間の秒）
     last_used: HashMap<String, i64>,
 }
 
-/// 最後に使った時刻を保存するときの、キーの前半（後ろにオリジンを付ける）
+/// Key prefix for last-used times; followed by the origin.
 const LAST_USED_KEY: &str = "lastUsed";
 
 thread_local! {
-    /// スペースの ID ごとの許可（最初に使うときに NSUserDefaults から読む）
     static CACHE: RefCell<HashMap<String, Permissions>> = RefCell::new(HashMap::new());
 }
 
-/// 許可の保存に使うオリジンの文字列（例: `https://example.com`、既定以外のポートは `:8080` を付ける）
+/// e.g. `https://example.com`, with `:8080` appended for non-default ports.
 pub(crate) fn origin_key(origin: &WKSecurityOrigin) -> String {
     let origin = forwarding_target(origin, sel!(host));
-    // SAFETY: forwarding_target で host に応答する実体（WKSecurityOrigin）にしてから getter を呼ぶ
+    // SAFETY: forwarding_target yields the real WKSecurityOrigin that responds to the getters.
     let (protocol, host, port) = unsafe {
         (
             origin.protocol().to_string(),
@@ -106,7 +98,6 @@ pub(crate) fn origin_key(origin: &WKSecurityOrigin) -> String {
     }
 }
 
-/// スペースで、サイトに許可したか（まだ尋ねていなければ None）
 pub(crate) fn get(space: &str, permission: Permission, origin: &str) -> Option<bool> {
     with_space(space, |permissions| {
         permissions
@@ -116,7 +107,6 @@ pub(crate) fn get(space: &str, permission: Permission, origin: &str) -> Option<b
     })
 }
 
-/// スペースで、サイトに許可したかを記録する
 pub(crate) fn set(space: &str, permission: Permission, origin: &str, allowed: bool) {
     with_space(space, |permissions| {
         permissions
@@ -126,7 +116,7 @@ pub(crate) fn set(space: &str, permission: Permission, origin: &str, allowed: bo
     save(space);
 }
 
-/// スペースで、サイトが許可を使った（尋ねた・記録した許可で通した・通知を出した）時刻を今にする
+/// Marks that the site used a permission now (asked, passed by a saved decision, or posted a notification).
 pub(crate) fn touch(space: &str, origin: &str) {
     with_space(space, |permissions| {
         permissions
@@ -136,14 +126,12 @@ pub(crate) fn touch(space: &str, origin: &str) {
     save(space);
 }
 
-/// スペースで、サイトが最後に許可を使った時刻（UNIX 時間の秒。記録がなければ None）
 pub(crate) fn last_used(space: &str, origin: &str) -> Option<i64> {
     with_space(space, |permissions| {
         permissions.last_used.get(origin).copied()
     })
 }
 
-/// スペースで、種類ごとの許可の一覧（{ オリジン: 許可したか }）
 pub(crate) fn list(space: &str, permission: Permission) -> Vec<(String, bool)> {
     with_space(space, |permissions| {
         permissions
@@ -155,7 +143,6 @@ pub(crate) fn list(space: &str, permission: Permission) -> Vec<(String, bool)> {
     })
 }
 
-/// スペースで、記録のあるサイトの一覧（並べ替え済み）
 pub(crate) fn origins(space: &str) -> Vec<String> {
     let mut origins: Vec<String> = with_space(space, |permissions| {
         permissions
@@ -169,13 +156,11 @@ pub(crate) fn origins(space: &str) -> Vec<String> {
     origins
 }
 
-/// スペースで、サイトの記録を消す（次に求められたら、また尋ねる）
 pub(crate) fn forget(space: &str, permission: Permission, origin: &str) {
     with_space(space, |permissions| {
         permissions
             .decisions
             .remove(&(permission, origin.to_owned()));
-        // 記録がなくなったサイトは、最後に使った時刻も消す
         if !permissions.decisions.keys().any(|(_, o)| o == origin) {
             permissions.last_used.remove(origin);
         }
@@ -183,7 +168,6 @@ pub(crate) fn forget(space: &str, permission: Permission, origin: &str) {
     save(space);
 }
 
-/// スペースで、サイトの記録をすべての種類について消す
 pub(crate) fn forget_origin(space: &str, origin: &str) {
     with_space(space, |permissions| {
         permissions.decisions.retain(|(_, o), _| o != origin);
@@ -192,7 +176,6 @@ pub(crate) fn forget_origin(space: &str, origin: &str) {
     save(space);
 }
 
-/// スペースの許可をすべて消す（スペースを消すとき）
 pub(crate) fn remove_space(space: &str) {
     CACHE.with(|cache| cache.borrow_mut().remove(space));
     if !crate::profile::is_temporary() {
@@ -242,7 +225,7 @@ fn load(space: &str) -> Permissions {
                 }
             }
         }
-        // スペースを入れる前の通知の許可は、Personal のものとして読む（次に保存したときに移る）
+        // Legacy notification permissions belong to Personal; they move to the new key on the next save.
         None if space == crate::space::PERSONAL_ID => {
             if let Some(dictionary) =
                 defaults.dictionaryForKey(&NSString::from_str(LEGACY_NOTIFICATIONS_KEY))
@@ -285,7 +268,7 @@ fn save(space: &str) {
             );
         }
     });
-    // SAFETY: NSDictionary<NSString, NSNumber> はプロパティリストとして保存できる値
+    // SAFETY: NSDictionary<NSString, NSNumber> is a valid property-list value.
     unsafe {
         NSUserDefaults::standardUserDefaults()
             .setObject_forKey(Some(&dictionary), &defaults_key(space));

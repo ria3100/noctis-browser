@@ -2,12 +2,11 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Web 通知（Notification API）を macOS の通知センターに出す。
+//! Delivers Web Notifications (Notification API) to the macOS Notification Center.
 //!
-//! WKWebView には Web 通知を受け取る公開 API がないため、WebKit の C API
-//! （WKNotificationManagerSetProvider など。非公開）で通知を受け取り、UNUserNotificationCenter で出す。
-//! UNUserNotificationCenter は .app から起動したときしか使えない（scripts/bundle.sh を参照）。
-//! サイトごとの許可はスペースごとに site_permissions に保存する。
+//! WKWebView has no public API for receiving web notifications, so this uses WebKit's private C API
+//! (WKNotificationManagerSetProvider etc.) and posts them via UNUserNotificationCenter, which only works
+//! when launched from a .app (see scripts/bundle.sh). Per-site permissions are stored per space in site_permissions.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -35,10 +34,9 @@ use objc2_web_kit::{WKWebView, WKWebsiteDataStore};
 
 use crate::site_permissions::{self, Permission};
 
-/// WebKit の C API の参照（WKTypeRef など）
 type Ref = *const c_void;
 
-/// `WKNotificationProviderV0`（WKNotificationProvider.h）
+/// `WKNotificationProviderV0` from WKNotificationProvider.h.
 #[repr(C)]
 struct ProviderV0 {
     version: i32,
@@ -52,7 +50,7 @@ struct ProviderV0 {
     clear_notifications: extern "C" fn(Ref, *const c_void),
 }
 
-/// 使う C API の関数（WebKit.framework から実行時に探す）
+/// C API functions, looked up in WebKit.framework at runtime.
 struct Api {
     page_get_context: extern "C" fn(Ref) -> Ref,
     context_get_notification_manager: extern "C" fn(Ref) -> Ref,
@@ -71,20 +69,19 @@ struct Api {
     release: extern "C" fn(Ref),
 }
 
-/// `WKNotificationAlert` のうち、音を鳴らさない通知
+/// The silent value of `WKNotificationAlert`.
 const ALERT_SILENT: u32 = 1;
 
 unsafe extern "C" {
     fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
 }
 
-/// dlsym の RTLD_DEFAULT（読み込み済みの全ライブラリから探す）
+/// dlsym's RTLD_DEFAULT: search all loaded images.
 const RTLD_DEFAULT: *mut c_void = -2isize as *mut c_void;
 
-// 関数の型は Api の各フィールドの宣言から決まる
 #[expect(
     clippy::missing_transmute_annotations,
-    reason = "関数の型は Api の各フィールドの宣言から決まる"
+    reason = "the function types come from the Api field declarations"
 )]
 fn api() -> Option<&'static Api> {
     static API: OnceLock<Option<Api>> = OnceLock::new();
@@ -92,12 +89,12 @@ fn api() -> Option<&'static Api> {
         macro_rules! sym {
             ($name:literal) => {{
                 let name = CStr::from_bytes_with_nul(concat!($name, "\0").as_bytes()).ok()?;
-                // SAFETY: name は NUL 終端の C 文字列。RTLD_DEFAULT で読み込み済みの WebKit から探すだけ
+                // SAFETY: name is a NUL-terminated C string; looks the symbol up in the already-loaded WebKit.
                 let f = unsafe { dlsym(RTLD_DEFAULT, name.as_ptr()) };
                 if f.is_null() {
                     return None;
                 }
-                // SAFETY: WebKit の C API の宣言（WK*.h）と同じ型にしている
+                // SAFETY: The Api field types match the WebKit C API declarations (WK*.h).
                 unsafe { std::mem::transmute::<*mut c_void, _>(f) }
             }};
         }
@@ -122,62 +119,55 @@ fn api() -> Option<&'static Api> {
     .as_ref()
 }
 
-/// WebKit の WKPageRef の中身（型の確認に使う）
+/// Pointee of WebKit's WKPageRef, used for type encoding checks.
 #[repr(C)]
 struct OpaqueWKPage {
     _private: [u8; 0],
 }
 
-// SAFETY: WebKit の宣言（typedef const struct OpaqueWKPage* WKPageRef）と同じエンコーディング
+// SAFETY: Matches WebKit's declaration `typedef const struct OpaqueWKPage* WKPageRef`.
 unsafe impl RefEncode for OpaqueWKPage {
     const ENCODING_REF: Encoding = Encoding::Pointer(&Encoding::Struct("OpaqueWKPage", &[]));
 }
 
-/// Web ビューの WKPageRef（非公開のメソッド）
+/// The web view's WKPageRef, via a private method; null if unavailable.
 fn page_ref(web_view: &WKWebView) -> Ref {
     if !crate::webkit::responds_to(web_view, sel!(_pageRefForTransitionToWKWebView)) {
         return std::ptr::null();
     }
     let page: *const OpaqueWKPage =
-        // SAFETY: 確かめた非公開のメソッド。WKPageRef（不透明なポインタ）を返し、所有権は移らない
+        // SAFETY: The private method was checked to exist; it returns an opaque, unowned WKPageRef.
         unsafe { msg_send![web_view, _pageRefForTransitionToWKWebView] };
     page.cast()
 }
 
-/// 表示中の通知
 struct Shown {
-    /// 通知センターでの識別子
     identifier: String,
-    /// 通知を出したページ（WKPageRef）
+    /// WKPageRef of the posting page.
     page: usize,
 }
 
 thread_local! {
-    /// 通知を受け取る WebKit の通知マネージャ（WKNotificationManagerRef）
     static MANAGER: Cell<usize> = const { Cell::new(0) };
-    /// WebKit の通知 ID ごとの、表示中の通知
     static SHOWN: RefCell<HashMap<u64, Shown>> = RefCell::new(HashMap::new());
-    /// スペースの ID ごとの、データストアのデリゲート（データストアはデリゲートを弱参照で持つ）
+    /// Keyed by space ID; data stores hold their delegate weakly.
     static STORE_DELEGATES: RefCell<HashMap<String, Retained<DataStoreDelegate>>> =
         RefCell::new(HashMap::new());
     static CENTER_DELEGATE: RefCell<Option<Retained<NotificationCenterDelegate>>> =
         const { RefCell::new(None) };
-    /// エージェントの通知の通し番号（通知の ID を重ねないため）
+    /// Serial number that keeps app notification identifiers unique.
     static AGENT_SERIAL: Cell<u64> = const { Cell::new(0) };
 }
 
-/// エージェントの通知の userInfo に入れる、会話の ID のキー
 const SESSION_KEY: &str = "agentSession";
 
-/// ターミナルの通知の userInfo に入れる、通知の番号のキー
 const TERMINAL_KEY: &str = "terminal";
 
-/// Web 通知を出せるか（.app から起動していて、WebKit の C API が見つかる）
 pub(crate) fn available() -> bool {
     NSBundle::mainBundle().bundleIdentifier().is_some() && api().is_some()
 }
 
-/// Web ビューの通知を受け取り始める（最初の 1 回だけ。全 Web ビューで共通）
+/// Starts receiving web notifications. Runs once; the manager is shared by all web views.
 pub(crate) fn install(web_view: &WKWebView) {
     if MANAGER.with(Cell::get) != 0 || !available() {
         return;
@@ -192,7 +182,7 @@ pub(crate) fn install(web_view: &WKWebView) {
         return;
     }
     MANAGER.with(|m| m.set(manager as usize));
-    // WebKit は渡した構造体を写して持つ
+    // WebKit copies the provider struct.
     let provider = ProviderV0 {
         version: 0,
         client_info: std::ptr::null(),
@@ -209,7 +199,7 @@ pub(crate) fn install(web_view: &WKWebView) {
     ensure_center_delegate();
 }
 
-/// 通知センターのデリゲートを入れる（まだなら。通知を押したときの処理と、前面でも出すため）
+/// Needed for click handling and showing notifications while frontmost.
 fn ensure_center_delegate() {
     if CENTER_DELEGATE.with(|d| d.borrow().is_some()) {
         return;
@@ -220,7 +210,6 @@ fn ensure_center_delegate() {
     CENTER_DELEGATE.with(|d| *d.borrow_mut() = Some(delegate));
 }
 
-/// macOS に通知を出す許可を求める（決めてあれば何も尋ねない）
 pub(crate) fn request_authorization() {
     if NSBundle::mainBundle().bundleIdentifier().is_none() {
         return;
@@ -233,17 +222,17 @@ pub(crate) fn request_authorization() {
         );
 }
 
-/// エージェントの会話についての通知（レシピが終わった・確認を待っているなど）。押すとその会話を開く
+/// Clicking opens the chat.
 pub(crate) fn notify_agent(session: u64, title: &str, body: &str) {
     notify_app(SESSION_KEY, session, title, body);
 }
 
-/// ターミナルのコマンドが終わった通知（`serial` は window::terminal_notify の通知の番号）。押すとそのターミナルを出す
+/// `serial` comes from window::terminal_notify. Clicking shows the terminal.
 pub(crate) fn notify_terminal(serial: u64, title: &str, body: &str) {
     notify_app(TERMINAL_KEY, serial, title, body);
 }
 
-/// noctis 自身の通知を出す。userInfo の `key` に `value` を入れ、押したときに読む
+/// `value` is stored under userInfo `key` and read back on click.
 fn notify_app(key: &str, value: u64, title: &str, body: &str) {
     if NSBundle::mainBundle().bundleIdentifier().is_none() {
         return;
@@ -258,7 +247,7 @@ fn notify_app(key: &str, value: u64, title: &str, body: &str) {
         &[&*NSString::from_str(key)],
         &[NSNumber::new_u64(value).as_ref()],
     );
-    // SAFETY: キーと値の型を消すだけ（NSDictionary<NSString, _> は NSDictionary と同じオブジェクト）
+    // SAFETY: Only erases generic types; NSDictionary<NSString, _> is the same object as NSDictionary.
     unsafe {
         let user_info: &NSDictionary = &*(&raw const *user_info).cast::<NSDictionary>();
         content.setUserInfo(user_info);
@@ -276,10 +265,10 @@ fn notify_app(key: &str, value: u64, title: &str, body: &str) {
         .addNotificationRequest_withCompletionHandler(&request, None);
 }
 
-/// スペースで、サイトの通知の許可を記録する。許可したら macOS にも通知を出す許可を求める。
+/// Records a site's notification permission in a space and, if allowed, requests macOS permission.
 ///
-/// 開いているほかのページには伝えない（WebKit の通知マネージャはアプリ全体で 1 つなので、
-/// 伝えるとほかのスペースのページにも許可が伝わる）。尋ねたページには WebKit が伝える
+/// Other open pages are not told: WebKit's notification manager is app-wide, so that would leak the
+/// permission into other spaces. WebKit informs the requesting page itself.
 pub(crate) fn set_permission(space: &str, origin: &str, allowed: bool) {
     site_permissions::set(space, Permission::Notifications, origin, allowed);
     if allowed {
@@ -292,7 +281,6 @@ pub(crate) fn set_permission(space: &str, origin: &str, allowed: bool) {
     }
 }
 
-/// スペースのデータストアに、そのスペースの通知の許可を WebKit に渡すデリゲートを付ける
 pub(crate) fn attach_data_store(store: &WKWebsiteDataStore, space: &str) {
     if !crate::webkit::responds_to(store, sel!(set_delegate:)) {
         return;
@@ -304,11 +292,10 @@ pub(crate) fn attach_data_store(store: &WKWebsiteDataStore, space: &str) {
             .or_insert_with(|| DataStoreDelegate::new(space))
             .clone()
     });
-    // SAFETY: 確かめた非公開のセッター（_delegate は弱参照）。delegate は STORE_DELEGATES が持ち続ける
+    // SAFETY: Checked private setter (`_delegate` is weak); STORE_DELEGATES keeps the delegate alive.
     let () = unsafe { msg_send![store, set_delegate: &*delegate] };
 }
 
-/// 通知を出したページのスペース（プライベートウィンドウや見つからないときは None）
 fn space_of_page(page: usize) -> Option<String> {
     crate::window::all_controllers()
         .into_iter()
@@ -319,14 +306,14 @@ fn space_of_page(page: usize) -> Option<String> {
         })
 }
 
-/// WKStringRef を NSString にする（`string` は解放する）
+/// Converts a WKStringRef to a String and releases `string`.
 fn take_string(api: &Api, string: Ref) -> String {
     if string.is_null() {
         return String::new();
     }
     let ns = (api.string_copy_cf_string)(std::ptr::null(), string);
     (api.release)(string);
-    // SAFETY: WKStringCopyCFString は所有権付きの CFString（NSString と同じ）を返す
+    // SAFETY: WKStringCopyCFString returns an owned CFString, toll-free bridged to NSString.
     unsafe { Retained::from_raw(ns) }.map_or_default(|s| s.to_string())
 }
 
@@ -340,7 +327,7 @@ extern "C" fn show(page: Ref, notification: Ref, _client_info: *const c_void) {
         api,
         (api.security_origin_copy_to_string)((api.notification_get_security_origin)(notification)),
     );
-    // 許可していないスペースのページからの通知は出さない
+    // Drop notifications from pages whose space has not allowed the origin.
     let Some(space) = space_of_page(page as usize).filter(|space| {
         site_permissions::get(space, Permission::Notifications, &origin) == Some(true)
     }) else {
@@ -348,7 +335,7 @@ extern "C" fn show(page: Ref, notification: Ref, _client_info: *const c_void) {
     };
     site_permissions::touch(&space, &origin);
     let silent = (api.notification_get_alert)(notification) == ALERT_SILENT;
-    // 同じタグの通知は置き換える（Notification API の仕様）
+    // Notifications with the same tag replace each other (Notification API spec).
     let identifier = if tag.is_empty() {
         format!("noctis-{id}")
     } else {
@@ -371,7 +358,7 @@ extern "C" fn show(page: Ref, notification: Ref, _client_info: *const c_void) {
         &[&*NSString::from_str("id")],
         &[NSNumber::new_u64(id).as_ref()],
     );
-    // SAFETY: キーと値の型を消すだけ（NSDictionary<NSString, _> は NSDictionary と同じオブジェクト）
+    // SAFETY: Only erases generic types; NSDictionary<NSString, _> is the same object as NSDictionary.
     unsafe {
         let user_info: &NSDictionary = &*(&raw const *user_info).cast::<NSDictionary>();
         content.setUserInfo(user_info);
@@ -398,7 +385,6 @@ extern "C" fn show(page: Ref, notification: Ref, _client_info: *const c_void) {
     }
 }
 
-/// ページが通知を閉じた（`notification.close()`）
 extern "C" fn cancel(notification: Ref, _client_info: *const c_void) {
     let Some(api) = api() else { return };
     let id = (api.notification_get_id)(notification);
@@ -409,7 +395,7 @@ extern "C" fn cancel(notification: Ref, _client_info: *const c_void) {
     }
 }
 
-/// 通知のオブジェクトが破棄された（通知センターには残す。押されたらページを開く）
+/// Notification object destroyed; keep it in Notification Center so a click can still open the page.
 extern "C" fn did_destroy_notification(_notification: Ref, _client_info: *const c_void) {}
 
 extern "C" fn add_notification_manager(_manager: Ref, _client_info: *const c_void) {}
@@ -418,8 +404,8 @@ extern "C" fn remove_notification_manager(_manager: Ref, _client_info: *const c_
 
 extern "C" fn clear_notifications(_ids: Ref, _client_info: *const c_void) {}
 
-/// アプリ全体の許可の一覧。スペースごとの許可はデータストアのデリゲートで渡すので、ここでは空にする
-/// （WebKit が WKDictionary を受け取って解放する）
+/// App-wide permission list. Kept empty because per-space permissions go through the data store
+/// delegate. WebKit takes ownership of the returned WKDictionary.
 extern "C" fn notification_permissions(_client_info: *const c_void) -> Ref {
     let Some(api) = api() else {
         return std::ptr::null();
@@ -427,7 +413,7 @@ extern "C" fn notification_permissions(_client_info: *const c_void) -> Ref {
     (api.dictionary_create)(std::ptr::null(), std::ptr::null(), 0)
 }
 
-/// 通知が押されたら、そのページのタブを前面に出してページに伝える（`click` イベント）
+/// Brings the page's tab to front and dispatches the `click` event.
 fn notification_clicked(id: u64) {
     let Some(mtm) = MainThreadMarker::new() else {
         return;
@@ -451,9 +437,9 @@ fn notification_clicked(id: u64) {
 }
 
 define_class!(
-    // SAFETY: NSObject を継承するだけで、dealloc などは上書きしない
+    // SAFETY: Subclasses NSObject without overriding dealloc.
     #[unsafe(super(NSObject))]
-    // 通知センターはメインスレッド以外からも呼ぶ
+    // Notification Center may call from any thread.
     #[thread_kind = AnyThread]
     #[name = "NoctisNotificationCenterDelegate"]
     struct NotificationCenterDelegate;
@@ -461,7 +447,6 @@ define_class!(
     unsafe impl NSObjectProtocol for NotificationCenterDelegate {}
 
     unsafe impl UNUserNotificationCenterDelegate for NotificationCenterDelegate {
-        /// noctis が前面にあるときも通知を出す
         #[unsafe(method(userNotificationCenter:willPresentNotification:withCompletionHandler:))]
         fn will_present(
             &self,
@@ -491,7 +476,7 @@ define_class!(
             let id = number("id");
             let session = number(SESSION_KEY);
             let terminal = number(TERMINAL_KEY);
-            // メインスレッドで呼ばれるとは限らないので、メインスレッドで処理する
+            // May be called off the main thread, so dispatch to it.
             let block = RcBlock::new(move || match (session, id) {
                 _ if terminal.is_some() => {
                     crate::window::open_notified_terminal(terminal.unwrap_or_default());
@@ -506,7 +491,7 @@ define_class!(
                     }
                 }
             });
-            // SAFETY: ブロックはメインキューでメインスレッドに動き、持つのは通知の ID（u64）だけ
+            // SAFETY: The block runs on the main thread via the main queue and captures only u64 values.
             unsafe { NSOperationQueue::mainQueue().addOperationWithBlock(&block) };
             completion_handler.call(());
         }
@@ -516,19 +501,18 @@ define_class!(
 impl NotificationCenterDelegate {
     fn new() -> Retained<Self> {
         let this = Self::alloc().set_ivars(());
-        // SAFETY: ivars を設定した直後の、まだ init していないオブジェクトを NSObject の init で初期化する
+        // SAFETY: Initializes the freshly allocated object (ivars already set) with NSObject's init.
         unsafe { msg_send![super(this), init] }
     }
 }
 
-/// データストアのデリゲート（WebKit の非公開の _WKWebsiteDataStoreDelegate）。
-/// そのスペースの通知の許可を WebKit に渡す
+/// Delegate for WebKit's private `_WKWebsiteDataStoreDelegate`; supplies the space's notification permissions.
 struct DataStoreDelegateIvars {
     space: String,
 }
 
 define_class!(
-    // SAFETY: NSObject を継承するだけで、dealloc などは上書きしない
+    // SAFETY: Subclasses NSObject without overriding dealloc.
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "NoctisDataStoreDelegate"]
@@ -538,7 +522,7 @@ define_class!(
     unsafe impl NSObjectProtocol for DataStoreDelegate {}
 
     impl DataStoreDelegate {
-        /// Web コンテンツのプロセスを始めるときに、WebKit がこのデータストアの通知の許可を尋ねる
+        /// WebKit asks for the store's notification permissions when starting a web content process.
         #[unsafe(method_id(notificationPermissionsForWebsiteDataStore:))]
         fn notification_permissions_for_store(
             &self,
@@ -561,7 +545,7 @@ impl DataStoreDelegate {
         let this = Self::alloc(mtm).set_ivars(DataStoreDelegateIvars {
             space: space.to_owned(),
         });
-        // SAFETY: ivars を設定した直後の、まだ init していないオブジェクトを NSObject の init で初期化する
+        // SAFETY: Initializes the freshly allocated object (ivars already set) with NSObject's init.
         unsafe { msg_send![super(this), init] }
     }
 }

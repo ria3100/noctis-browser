@@ -2,11 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! 「サイトの許可」の一覧。スペースごとに、サイトの通知・カメラ・マイク・位置情報の
-//! 許可を一覧にし、変えたり記録を消したりする。設定（本体のウィンドウの中）の分類の 1 つとして出す。
-//!
-//! 1 行が 1 つのサイト（オリジン）。種類ごとの列のポップアップで「確認する（記録なし）／許可／許可しない」を選ぶ。
-//! 最終使用の列で、しばらく使っていないサイトを見分けて消せるようにする。
+//! "Site permissions" list in settings: per space, lists notification, camera, microphone and
+//! location permissions per origin, with a popup per kind to change them and a last-used column
+//! for spotting stale sites to remove.
 
 use std::cell::{OnceCell, RefCell};
 
@@ -29,35 +27,29 @@ use crate::library::index_set_to_vec;
 use crate::site_permissions::{self, Permission};
 use crate::space;
 
-/// 作るときの大きさ（中の部品は自動の伸縮で、置いた先の大きさに合わせる）
+/// Initial size; subviews autoresize to fit the host view.
 const PAGE_WIDTH: f64 = 870.0;
 const PAGE_HEIGHT: f64 = 400.0;
 const MARGIN: f64 = 12.0;
-/// 上端のスペースの選択の高さ
 const TOP_BAR_HEIGHT: f64 = 26.0;
-/// 下端のボタンを置く帯の高さ
 const BOTTOM_BAR_HEIGHT: f64 = 44.0;
-/// 「スペース:」の幅
 const SPACE_LABEL_WIDTH: f64 = 100.0;
-/// スペースのポップアップの幅
 const SPACE_POPUP_WIDTH: f64 = 220.0;
-/// 表の行の高さ（ポップアップが収まる高さ）
+/// Tall enough to fit a popup.
 const ROW_HEIGHT: f64 = 26.0;
-/// サイトの列の幅
 const SITE_COLUMN_WIDTH: f64 = 180.0;
-/// 種類ごとの列の幅（いちばん長い「許可しない」が収まる幅）
+/// Fits the longest choice ("Deny").
 const PERMISSION_COLUMN_WIDTH: f64 = 90.0;
 
-/// 最終使用の列の幅（「2026/12/16 12:34」が収まる幅）
+/// Fits "2026/12/16 12:34".
 const LAST_USED_COLUMN_WIDTH: f64 = 120.0;
 
-/// サイトの列の識別子（種類ごとの列は Permission::key）
+/// Per-kind columns use `Permission::key` as their identifier.
 const COLUMN_SITE: &str = "site";
 
-/// 最終使用の列の識別子
 const COLUMN_LAST_USED: &str = "lastUsed";
 
-/// ポップアップの項目の並び（tag も同じ順）
+/// Popup item order; tags follow the same order.
 const CHOICE_ASK: isize = 0;
 const CHOICE_ALLOW: isize = 1;
 const CHOICE_DENY: isize = 2;
@@ -68,17 +60,15 @@ const CHOICES: [(isize, &str); 3] = [
 ];
 
 thread_local! {
-    /// 設定に出している一覧（ウィンドウごと。閉じたものは弱参照が切れる）
+    /// Lists shown in settings, one per window; closed ones drop out via the weak reference.
     static PAGES: RefCell<Vec<objc2::rc::Weak<SitePermissionsWindow>>> = const { RefCell::new(Vec::new()) };
 }
 
-/// 設定に出す「サイトの許可」の一覧（中身を管理するオブジェクトと、置くビュー）
 pub(crate) struct SitePermissionsPage {
     pub(crate) controller: Retained<SitePermissionsWindow>,
     pub(crate) view: Retained<NSView>,
 }
 
-/// 一覧を作る（`space` のスペースを表示する）
 pub(crate) fn make_page(mtm: MainThreadMarker, space: &str) -> SitePermissionsPage {
     let controller = SitePermissionsWindow::new(mtm);
     let view = NSView::initWithFrame(
@@ -96,7 +86,6 @@ pub(crate) fn make_page(mtm: MainThreadMarker, space: &str) -> SitePermissionsPa
 }
 
 impl SitePermissionsPage {
-    /// `space` のスペースを表示し直す（設定でこの分類を選んだとき）
     pub(crate) fn show_space(&self, space: &str) {
         self.controller.select_space(space);
     }
@@ -115,7 +104,7 @@ fn each_page(f: impl Fn(&SitePermissionsWindow)) {
     }
 }
 
-/// 許可の記録が変わった（尋ねて記録したときも）。そのスペースを表示している一覧を読み直す
+/// Called when permission records change (including after a prompt); reloads lists showing `space`.
 pub(crate) fn permissions_changed(space: &str) {
     each_page(|page| {
         if *page.ivars().space.borrow() == space {
@@ -124,7 +113,6 @@ pub(crate) fn permissions_changed(space: &str) {
     });
 }
 
-/// スペースの一覧が変わった（名前の変更・削除）。一覧のポップアップを合わせる
 pub(crate) fn spaces_changed() {
     each_page(|page| {
         let current = page.ivars().space.borrow().clone();
@@ -139,13 +127,10 @@ pub(crate) fn spaces_changed() {
 
 #[derive(Default)]
 pub(crate) struct Ivars {
-    /// 表示しているスペースの ID
     space: RefCell<String>,
-    /// 表示しているサイト（行の順）
     origins: RefCell<Vec<String>>,
     table: OnceCell<Retained<NSTableView>>,
     spaces: OnceCell<Retained<NSPopUpButton>>,
-    /// 一覧が空のときに出す説明
     empty: OnceCell<Retained<NSTextField>>,
     date_formatter: OnceCell<Retained<NSDateFormatter>>,
 }
@@ -167,7 +152,6 @@ define_class!(
             self.ivars().origins.borrow().len().cast_signed()
         }
 
-        /// 列の見出しを押して、並べ替えを変えた
         #[unsafe(method(tableView:sortDescriptorsDidChange:))]
         fn sort_descriptors_did_change(&self, _table_view: &NSTableView, _old: &AnyObject) {
             self.reload();
@@ -188,7 +172,6 @@ define_class!(
     }
 
     impl SitePermissionsWindow {
-        /// 上端のポップアップでスペースを選んだ
         #[unsafe(method(spaceChanged:))]
         fn space_changed(&self, _sender: Option<&AnyObject>) {
             let Some(popup) = self.ivars().spaces.get() else {
@@ -200,7 +183,7 @@ define_class!(
             }
         }
 
-        /// 表の中のポップアップで、許可を選んだ（identifier は種類、tag は行）
+        /// The identifier is the permission kind; the tag is the row.
         #[unsafe(method(permissionChanged:))]
         fn permission_changed(&self, sender: &NSPopUpButton) {
             let Some(permission) = sender
@@ -219,7 +202,7 @@ define_class!(
             let choice = sender.selectedItem().map_or(CHOICE_ASK, |item| item.tag());
             match (choice, permission) {
                 (CHOICE_ASK, _) => site_permissions::forget(&space, permission, &origin),
-                // 通知を許可したら、macOS にも通知を出す許可を求める
+                // Allowing notifications also requests macOS notification permission.
                 (_, Permission::Notifications) => {
                     crate::notifications::set_permission(&space, &origin, choice == CHOICE_ALLOW);
                 }
@@ -227,7 +210,7 @@ define_class!(
             }
         }
 
-        /// 「削除」と右クリックの「記録を削除」: 選んだサイトの記録をすべて消す
+        /// Delete button and context menu item: forgets all records of the selected sites.
         #[unsafe(method(forgetSelected:))]
         fn forget_selected(&self, _sender: Option<&AnyObject>) {
             let space = self.ivars().space.borrow().clone();
@@ -249,11 +232,10 @@ define_class!(
 impl SitePermissionsWindow {
     fn new(mtm: MainThreadMarker) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(Ivars::default());
-        // SAFETY: ivars を設定した直後の、まだ init していないオブジェクトを NSObject の init で初期化する
+        // SAFETY: Initializes a freshly allocated object with ivars set using NSObject's init.
         unsafe { msg_send![super(this), init] }
     }
 
-    /// スペースを表示する（ポップアップの項目も作り直す）
     fn select_space(&self, id: &str) {
         id.clone_into(&mut self.ivars().space.borrow_mut());
         if let Some(popup) = self.ivars().spaces.get() {
@@ -271,7 +253,6 @@ impl SitePermissionsWindow {
     fn reload(&self) {
         let space = self.ivars().space.borrow().clone();
         let mut origins = site_permissions::origins(&space);
-        // 見出しで選んだ並べ替え（既定はサイトの名前順）
         let sort = self
             .ivars()
             .table
@@ -285,7 +266,7 @@ impl SitePermissionsWindow {
             });
         if let Some((key, ascending)) = sort {
             if key == COLUMN_LAST_USED {
-                // 記録のない（古い）サイトは、いちばん古いものとして扱う
+                // Sites without a record sort as the oldest.
                 origins
                     .sort_by_key(|origin| site_permissions::last_used(&space, origin).unwrap_or(0));
             }
@@ -302,7 +283,7 @@ impl SitePermissionsWindow {
         }
     }
 
-    /// 右クリックした行（それが選択中なら選択中のすべての行）。右クリックでなければ選択中の行
+    /// The right-clicked row (or all selected rows if it is selected); the selected rows otherwise.
     fn target_rows(&self) -> Vec<usize> {
         let Some(table) = self.ivars().table.get() else {
             return Vec::new();
@@ -328,7 +309,7 @@ impl SitePermissionsWindow {
             .get(usize::try_from(row).ok()?)?
             .clone();
         let mtm = self.mtm();
-        // SAFETY: 表の中で使い回すビューを identifier で引くだけ（owner はなし）
+        // SAFETY: Only looks up a reusable view by identifier, with no owner.
         let reused = unsafe { table_view.makeViewWithIdentifier_owner(&identifier, None) };
         let Some(permission) = Permission::from_key(&identifier.to_string()) else {
             let text = if identifier.to_string() == COLUMN_LAST_USED {
@@ -337,7 +318,7 @@ impl SitePermissionsWindow {
             } else {
                 origin.clone()
             };
-            // 行の上下の中央に置くため、NSTableCellView の中に文字を置く
+            // Wrap the text in an NSTableCellView to center it vertically.
             let cell = reused
                 .and_then(|view| view.downcast::<NSTableCellView>().ok())
                 .unwrap_or_else(|| {
@@ -394,7 +375,6 @@ impl SitePermissionsWindow {
         )))
     }
 
-    /// 最終使用の日時（例: 2026/12/16 12:34）
     fn format_time(&self, time: i64) -> String {
         let formatter = self.ivars().date_formatter.get_or_init(|| {
             let formatter = NSDateFormatter::new();
@@ -404,13 +384,12 @@ impl SitePermissionsWindow {
         });
         #[expect(
             clippy::cast_precision_loss,
-            reason = "UNIX 時間の秒は f64 で正確に表せる"
+            reason = "UNIX time in seconds is exactly representable as f64"
         )]
         let date = NSDate::dateWithTimeIntervalSince1970(time as f64);
         formatter.stringFromDate(&date).to_string()
     }
 
-    /// 表の中の「確認する／許可／許可しない」のポップアップ
     fn make_choice_popup(
         &self,
         identifier: &NSString,
@@ -442,7 +421,7 @@ impl SitePermissionsWindow {
         table.setUsesAlternatingRowBackgroundColors(true);
         table.setAllowsMultipleSelection(true);
         table.setRowHeight(ROW_HEIGHT);
-        // ウィンドウの幅を変えたら、サイトの列の幅で合わせる
+        // When the window resizes, absorb the change in the site column.
         table.setColumnAutoresizingStyle(
             objc2_app_kit::NSTableViewColumnAutoresizingStyle::FirstColumnOnlyAutoresizingStyle,
         );
@@ -461,7 +440,7 @@ impl SitePermissionsWindow {
             column.setTitle(&NSString::from_str(title));
             column.setWidth(width);
             column.setMinWidth(60.0);
-            // サイトと最終使用は、見出しを押して並べ替えられる（最終使用は新しい順から）
+            // Site and last-used columns are sortable (last-used starts newest first).
             if identifier == COLUMN_SITE || identifier == COLUMN_LAST_USED {
                 let descriptor = NSSortDescriptor::sortDescriptorWithKey_ascending(
                     Some(&NSString::from_str(identifier)),
@@ -471,7 +450,7 @@ impl SitePermissionsWindow {
             }
             table.addTableColumn(&column);
         }
-        // SAFETY: self はウィンドウと同じだけ生きる（data source・delegate は弱参照）
+        // SAFETY: self lives as long as the window; data source and delegate are weak.
         unsafe {
             table.setDataSource(Some(ProtocolObject::from_ref(self)));
             table.setDelegate(Some(ProtocolObject::from_ref(self)));
@@ -480,12 +459,11 @@ impl SitePermissionsWindow {
         let item = menu_item(mtm, "記録を削除", None, "");
         item.set_target_action(self, sel!(forgetSelected:));
         menu.addItem(&item);
-        // SAFETY: メニューは作ったばかりの有効なもの
+        // SAFETY: The menu was just created and is valid.
         unsafe { table.setMenu(Some(&menu)) };
         table
     }
 
-    /// 下端の説明と「削除」
     fn add_bottom_bar(&self, content: &NSView, size: NSSize) {
         let mtm = self.mtm();
         let note = NSTextField::labelWithString(
@@ -523,13 +501,11 @@ impl SitePermissionsWindow {
         content.addSubview(&note);
     }
 
-    /// `content` の中に、スペースの選択・一覧・下端の帯を作る（自動の伸縮で `content` の大きさに合わせる）
     fn build(&self, content: &NSView) {
         let mtm = self.mtm();
         let size = content.bounds().size;
         let top = size.height - MARGIN - TOP_BAR_HEIGHT;
 
-        // 上端の「スペース:」とポップアップ
         let label = NSTextField::labelWithString(&NSString::from_str("スペース:"), mtm);
         label.setAlignment(objc2_app_kit::NSTextAlignment::Right);
         label.setFrame(NSRect::new(
@@ -547,7 +523,6 @@ impl SitePermissionsWindow {
         popup.set_target_action(self, sel!(spaceChanged:));
         content.addSubview(&popup);
 
-        // 一覧
         let table = self.make_table();
         let scroll = NSScrollView::initWithFrame(
             NSScrollView::alloc(mtm),
@@ -564,7 +539,6 @@ impl SitePermissionsWindow {
         );
         content.addSubview(&scroll);
 
-        // 一覧が空のときの説明
         let empty = NSTextField::labelWithString(
             &NSString::from_str("このスペースには、記録したサイトの許可がありません"),
             mtm,

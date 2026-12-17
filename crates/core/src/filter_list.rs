@@ -2,27 +2,24 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Adblock Plus 形式のフィルタ一覧（EasyList など）を、WebKit の WKContentRuleList の規則に変える。
+//! Converts Adblock Plus filter lists (EasyList, ...) into WebKit content rule list rules.
 //!
-//! WebKit の規則で表せるものだけを変える。表せないもの（正規表現のフィルタ、`$redirect` などの
-//! 書き換え、スクリプトの差し込み、`:has-text()` などの拡張セレクタ、要素の非表示の例外 `#@#`）は捨てる。
-//! 例外（`@@`）は、同じ一覧の後ろに `ignore-previous-rules` として置く（WebKit は後ろの規則を優先する）。
+//! Filters WebKit cannot express are dropped: regex filters, rewrites such as `$redirect`,
+//! scriptlets, extended selectors like `:has-text()`, and element-hiding exceptions (`#@#`).
+//! Exceptions (`@@`) become `ignore-previous-rules` placed last, since later rules win.
 
 use serde_json::{Value, json};
 
-/// 一覧を変えた結果
 #[derive(Debug, Default)]
 pub struct Converted {
-    /// ブロックと非表示の規則
     pub rules: Vec<Value>,
-    /// 例外の規則（`rules` の後ろに置く）
+    /// Must come after `rules`.
     pub exceptions: Vec<Value>,
-    /// 捨てた行の数
     pub skipped: usize,
 }
 
 impl Converted {
-    /// WebKit に渡す順（例外を後ろ）に並べた規則
+    /// Rules in the order WebKit expects, exceptions last.
     pub fn into_rules(self) -> Vec<Value> {
         let mut rules = self.rules;
         rules.extend(self.exceptions);
@@ -30,7 +27,7 @@ impl Converted {
     }
 }
 
-/// 要素の非表示で、WebKit が扱えない拡張セレクタ（uBlock Origin・AdGuard の書き方）
+/// Extended selectors (uBlock Origin / AdGuard syntax) that WebKit cannot handle.
 const UNSUPPORTED_SELECTORS: [&str; 10] = [
     ":-abp-",
     ":has-text(",
@@ -44,7 +41,6 @@ const UNSUPPORTED_SELECTORS: [&str; 10] = [
     ":watch-attr(",
 ];
 
-/// 一覧の全体を変える
 pub fn convert(text: &str) -> Converted {
     let mut out = Converted::default();
     for line in text.lines() {
@@ -72,7 +68,7 @@ pub fn convert(text: &str) -> Converted {
     out
 }
 
-/// 要素の非表示（`example.com,~sub.example.com##.ad`）
+/// Element hiding, e.g. `example.com,~sub.example.com##.ad`.
 fn cosmetic(domains: &str, selector: &str) -> Option<Value> {
     let selector = selector.trim();
     if selector.is_empty()
@@ -93,19 +89,18 @@ fn cosmetic(domains: &str, selector: &str) -> Option<Value> {
     }))
 }
 
-/// 通信のブロック（`||ads.example.com^$third-party,script`）と、その例外（`@@` で始まる）。
-/// 例外なら 2 つめが true
+/// Network blocking (`||ads.example.com^$third-party,script`) or its `@@` exception.
+/// The bool is true for exceptions.
 fn network(line: &str) -> Option<(Value, bool)> {
     let (exception, line) = match line.strip_prefix("@@") {
         Some(rest) => (true, rest),
         None => (false, line),
     };
-    // 正規表現のフィルタは捨てる
     if line.starts_with('/') && line.len() > 1 && line.ends_with('/') {
         return None;
     }
     let (pattern, options) = match line.rfind('$') {
-        // `$` の後ろが選択肢らしい（英小文字・~ で始まる）ときだけ分ける
+        // Split only if what follows `$` looks like options (lowercase letter or `~`).
         Some(index)
             if line[index + 1..].starts_with(|c: char| c.is_ascii_lowercase() || c == '~') =>
         {
@@ -124,7 +119,7 @@ fn network(line: &str) -> Option<(Value, bool)> {
         whole_page = apply_options(&mut trigger, options, exception)?;
     }
     let filter = if whole_page && pattern_domain(pattern).is_some() {
-        // `@@||example.com^$document` などは、そのサイトのページでは何もブロックしない
+        // `@@||example.com^$document` disables all blocking on that site's pages.
         let domain = pattern_domain(pattern)?;
         trigger["if-domain"] = json!([format!("*{domain}")]);
         ".*".to_owned()
@@ -145,8 +140,8 @@ fn network(line: &str) -> Option<(Value, bool)> {
     ))
 }
 
-/// `$` の後ろの選択肢を trigger に入れる。表せない選択肢があれば None。
-/// ページ全体の例外（`document`）なら true
+/// Applies the `$` options to `trigger`; `None` if any option is unsupported.
+/// Returns true for a whole-page (`document`) exception.
 fn apply_options(trigger: &mut Value, options: &str, exception: bool) -> Option<bool> {
     let mut types: Vec<&str> = Vec::new();
     let mut whole_page = false;
@@ -170,11 +165,11 @@ fn apply_options(trigger: &mut Value, options: &str, exception: bool) -> Option<
                 types.push("document");
                 trigger["load-context"] = json!(["child-frame"]);
             }
-            // ページ全体の例外。要素の非表示だけの例外（elemhide・generichide）は WebKit で
-            // 分けられないので捨てる（通信のブロックまで止めないため）
+            // Whole-page exception. Element-hiding-only exceptions (elemhide, generichide) can't be
+            // expressed separately and are dropped so they don't disable network blocking.
             "document" | "doc" if exception => whole_page = true,
             _ => {
-                // ~script などの否定、redirect・csp・removeparam などは表せない
+                // Negations like ~script, and redirect, csp, removeparam, ... are unsupported.
                 let list = option.strip_prefix("domain=")?;
                 let (include, exclude) = split_domains(list.split('|'))?;
                 apply_domains(trigger, &include, &exclude);
@@ -188,7 +183,7 @@ fn apply_options(trigger: &mut Value, options: &str, exception: bool) -> Option<
     Some(whole_page)
 }
 
-/// ドメインの一覧を、含めるものと除くもの（`~` 付き）に分ける。ASCII でないものがあれば None
+/// Splits domains into included and excluded (`~`). `None` if any is non-ASCII or a pattern.
 fn split_domains<'a>(domains: impl Iterator<Item = &'a str>) -> Option<(Vec<String>, Vec<String>)> {
     let mut include = Vec::new();
     let mut exclude = Vec::new();
@@ -204,8 +199,7 @@ fn split_domains<'a>(domains: impl Iterator<Item = &'a str>) -> Option<(Vec<Stri
     Some((include, exclude))
 }
 
-/// trigger にドメインの条件を入れる（WebKit は if-domain と unless-domain を同時に持てないので、
-/// 含めるものがあればそちらだけを使う）
+/// WebKit can't combine if-domain and unless-domain, so includes take precedence.
 fn apply_domains(trigger: &mut Value, include: &[String], exclude: &[String]) {
     if !include.is_empty() {
         trigger["if-domain"] = json!(include);
@@ -214,7 +208,6 @@ fn apply_domains(trigger: &mut Value, include: &[String], exclude: &[String]) {
     }
 }
 
-/// `||example.com^` の形なら、そのドメイン
 fn pattern_domain(pattern: &str) -> Option<&str> {
     let rest = pattern.strip_prefix("||")?;
     let domain = rest.strip_suffix('^').unwrap_or(rest);
@@ -225,7 +218,7 @@ fn pattern_domain(pattern: &str) -> Option<&str> {
     .then_some(domain)
 }
 
-/// フィルタの形を、WebKit の url-filter（正規表現のうち WebKit が扱える部分）にする
+/// Converts a filter pattern to a WebKit url-filter (WebKit's regex subset).
 fn url_filter(pattern: &str) -> Option<String> {
     let mut rest = pattern;
     let mut out = String::new();
@@ -238,14 +231,14 @@ fn url_filter(pattern: &str) -> Option<String> {
     }
     let anchored_end = rest.ends_with('|');
     let rest = rest.strip_suffix('|').unwrap_or(rest);
-    // 短すぎるもの（`*` だけなど）は、ほとんどすべてに当たるので捨てる
+    // Drop near-empty patterns (`*` alone, ...), which would match almost everything.
     if rest.trim_matches('*').trim_matches('^').len() < 3 {
         return None;
     }
     for c in rest.chars() {
         match c {
             '*' => out.push_str(".*"),
-            // 区切り文字（英数字と _ - . % 以外）
+            // Separator: anything but alphanumerics and _ - . %
             '^' => out.push_str("[^-.%a-zA-Z0-9_]"),
             '.' | '+' | '?' | '(' | ')' | '[' | ']' | '{' | '}' | '\\' | '$' | '|' => {
                 out.push('\\');

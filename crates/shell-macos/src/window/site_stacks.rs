@@ -2,15 +2,13 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! サイドバーで、同じサイトのタブを見出しの下にまとめる。
+//! Groups same-site tabs under a header in the sidebar.
 //!
-//! ピン留めとフォルダの外のタブのうち、ホスト名（先頭の www. を除く）が同じものが `STACK_MIN` 以上あれば、
-//! 最初のタブの位置に見出し（ファビコン・名前・件数）を置き、その下に字下げして並べる。
-//! 一度まとめたら、2 つに減ってもまとめたまま（1 つになると戻す。閉じるたびに並びが変わらないように）。
-//! 見出しの名前は、タブの題名が共通に持つサイト名（「… - GitHub」の GitHub）、なければホスト名。
-//! 見出しは押すとたたむ（たたんでいるかはウィンドウごとで、保存しない）。
-//! 設定の「タブ」で切り替えられ（既定は入）、見出しの右クリックの「このサイトはまとめない」で外したサイトは保存する。
-//! プライベートウィンドウではまとめない（フォルダと同じ）。
+//! Tabs outside pins and folders whose host (minus a leading www.) matches are grouped when
+//! there are at least `STACK_MIN`; the header sits at the first tab's position. A group stays
+//! until it drops to one tab, so closing tabs does not reshuffle the list. The header name is
+//! the site name shared by the tab titles, or the host. Collapsed state is per window and not
+//! saved. Sites excluded via the header's context menu are saved. Private windows never group.
 
 use std::collections::{HashMap, HashSet};
 
@@ -28,34 +26,29 @@ use super::{Tab, TabId, WindowController, all_controllers, save_all_sessions};
 use crate::cocoa::{TargetAction, WebViewExt, menu_item, set_represented_object};
 use crate::ui::{is_same_object, symbol_image};
 
-/// まとめ始めるタブの数
+/// Tab count that starts a group.
 const STACK_MIN: usize = 3;
 
-/// 一度まとめたものを、まとめたままにする最小のタブの数
+/// Minimum tab count that keeps an existing group.
 const STACK_KEEP: usize = 2;
 
-/// 設定「同じサイトのタブをまとめる」（NSUserDefaults のキー。保存していなければ入）
+/// NSUserDefaults key; enabled when unset.
 const DEFAULTS_ENABLED: &str = "TabStacks";
 
-/// 「このサイトはまとめない」にしたホスト名（NSUserDefaults のキー。文字列の配列）
+/// NSUserDefaults key: array of excluded host names.
 const DEFAULTS_NEVER: &str = "TabStacksNever";
 
-/// 題名の中で、ページの名前とサイト名を分ける区切り（前後に空白のある | · – — - か、後ろに空白のある :）
 const SEPARATORS: [&str; 6] = [" | ", " · ", " – ", " — ", " - ", ": "];
 
-/// ウィンドウごとの、まとめの状態
 #[derive(Default)]
 pub(crate) struct SiteStacks {
-    /// スペースごとの、いままとめているホスト名（次に並べるときに、2 つまで減ってもまとめたままにするため）
+    /// Currently grouped hosts per space, so groups survive dropping to `STACK_KEEP` tabs.
     stacked: HashMap<String, HashSet<String>>,
-    /// たたんでいるもの（スペースの ID とホスト名）
     collapsed: HashSet<(String, String)>,
     headers: Vec<StackHeader>,
-    /// まとめに入っているタブと、そのまとめ（ホスト名と見出しの名前）
     members: HashMap<TabId, (String, String)>,
 }
 
-/// サイドバーのまとめの見出し
 struct StackHeader {
     space: String,
     host: String,
@@ -66,7 +59,7 @@ struct StackHeader {
     chevron: Retained<NSImageView>,
 }
 
-/// まとめるときに使うホスト名（http・https のページだけ。先頭の www. を除き、小文字にする）
+/// Host used for grouping: http(s) only, lowercased, leading www. removed.
 pub(crate) fn site_host(url: &str) -> Option<String> {
     let parsed = url::Url::parse(url).ok()?;
     if !matches!(parsed.scheme(), "http" | "https") {
@@ -79,7 +72,7 @@ pub(crate) fn site_host(url: &str) -> Option<String> {
     )
 }
 
-/// いままとめるホスト名。`STACK_MIN` 以上あるものと、前にまとめていて `STACK_KEEP` 以上残っているもの
+/// Hosts to group now: those with at least `STACK_MIN` tabs, plus previous groups with at least `STACK_KEEP`.
 fn next_stacked<'a>(
     hosts: impl Iterator<Item = &'a String>,
     previous: &HashSet<String>,
@@ -99,7 +92,6 @@ fn next_stacked<'a>(
         .collect()
 }
 
-/// 題名を、区切りで分けた最初と最後の部分にする（区切りがなければ None）
 fn title_ends(title: &str) -> Option<(&str, &str)> {
     let first = SEPARATORS
         .iter()
@@ -112,7 +104,7 @@ fn title_ends(title: &str) -> Option<(&str, &str)> {
     Some((title[..first.0].trim(), title[last.0 + last.1..].trim()))
 }
 
-/// 英数字だけを小文字で残したもの（題名の部分とホスト名を比べるため）
+/// Lowercase alphanumerics only, for comparing title parts with host names.
 fn normalized(text: &str) -> String {
     text.chars()
         .filter(char::is_ascii_alphanumeric)
@@ -120,7 +112,6 @@ fn normalized(text: &str) -> String {
         .collect()
 }
 
-/// 題名の、名前の候補になる部分（区切りがあれば最初と最後の部分、なければ題名そのもの）
 fn title_candidates(title: &str) -> Vec<&str> {
     match title_ends(title) {
         Some((first, last)) if first == last => vec![first],
@@ -129,10 +120,10 @@ fn title_candidates(title: &str) -> Vec<&str> {
     }
 }
 
-/// 見出しの名前。次の順に選び、どれもなければホスト名にする。
-/// 1. 題名の部分のうち、ホスト名の一部（github.com の github など。最後のラベルを除く）と同じもの（「GitHub」）
-/// 2. 区切りのある題名の最初か最後の部分のうち、すべてのタブが共通に持つもの
-///    （一部のタブだけに共通する「Pull requests」などは、サイトの名前とは限らないので使わない）
+/// Header name, chosen in this order, falling back to the host:
+/// 1. A title part equal to part of the host, excluding the TLD (github.com → "GitHub").
+/// 2. A first or last title part shared by every tab; parts shared by only some tabs
+///    (e.g. "Pull requests") are not necessarily the site name.
 fn stack_name(titles: &[String], host: &str) -> String {
     let labels: Vec<String> = {
         let parts: Vec<&str> = host.split('.').collect();
@@ -150,7 +141,7 @@ fn stack_name(titles: &[String], host: &str) -> String {
         return site.to_owned();
     }
     let ends: Vec<Option<(&str, &str)>> = titles.iter().map(|t| title_ends(t)).collect();
-    // index 0 は最初の部分、1 は最後の部分
+    // index 0 is the first part, 1 the last.
     let shared = |index: usize| -> Option<String> {
         let pick = |(first, last): (&str, &str)| if index == 0 { first } else { last }.to_owned();
         let name = pick((*ends.first()?)?);
@@ -162,18 +153,16 @@ fn stack_name(titles: &[String], host: &str) -> String {
         .unwrap_or_else(|| host.to_owned())
 }
 
-/// まとめに入ったタブの題名から、見出しの名前の部分を除いたもの（前後の両方にあれば両方除く。
-/// 除くと空になるならそのまま）
+/// Title of a grouped tab without the header name, removed from either or both ends;
+/// unchanged if that would leave it empty.
 fn stripped_title(title: &str, name: &str) -> String {
     let mut rest = title.trim();
-    // 最後の部分が名前なら、最後の区切りから後ろを除く
     if let Some((_, last)) = title_ends(rest)
         && last == name
         && let Some(i) = SEPARATORS.iter().filter_map(|s| rest.rfind(s)).max()
     {
         rest = rest[..i].trim();
     }
-    // 最初の部分が名前なら、最初の区切りまでを除く
     if let Some((first, _)) = title_ends(rest)
         && first == name
         && let Some((i, len)) = SEPARATORS
@@ -190,7 +179,6 @@ fn stripped_title(title: &str, name: &str) -> String {
     }
 }
 
-/// 同じサイトのタブをまとめるか
 pub(crate) fn enabled() -> bool {
     let defaults = NSUserDefaults::standardUserDefaults();
     let key = NSString::from_str(DEFAULTS_ENABLED);
@@ -203,7 +191,6 @@ pub(crate) fn set_enabled(enabled: bool) {
     refresh_all();
 }
 
-/// 「このサイトはまとめない」にしたホスト名
 pub(crate) fn never_stacked() -> Vec<String> {
     NSUserDefaults::standardUserDefaults()
         .stringArrayForKey(&NSString::from_str(DEFAULTS_NEVER))
@@ -219,20 +206,18 @@ fn save_never(hosts: &[String]) {
             .map(|h| NSString::from_str(h))
             .collect::<Vec<_>>(),
     );
-    // SAFETY: NSString の配列（プロパティリストとして保存できる値）を入れる
+    // SAFETY: Stores an array of NSString, a valid property list value.
     unsafe {
         NSUserDefaults::standardUserDefaults()
             .setObject_forKey(Some(&array), &NSString::from_str(DEFAULTS_NEVER));
     }
 }
 
-/// 設定の「まとめないサイト」の「すべて解除」
 pub(crate) fn clear_never_stacked() {
     NSUserDefaults::standardUserDefaults().removeObjectForKey(&NSString::from_str(DEFAULTS_NEVER));
     refresh_all();
 }
 
-/// 見出しの右クリックの「このサイトはまとめない」
 pub(crate) fn never_stack_site(sender: &NSMenuItem) {
     if let Some((_, host)) = parse_stack_key(sender) {
         let mut hosts = never_stacked();
@@ -244,7 +229,6 @@ pub(crate) fn never_stack_site(sender: &NSMenuItem) {
     }
 }
 
-/// すべてのウィンドウのサイドバーと設定を作り直す
 fn refresh_all() {
     for controller in all_controllers() {
         controller.refresh_tab_list();
@@ -252,7 +236,6 @@ fn refresh_all() {
     }
 }
 
-/// メニューの項目に持たせる、まとめを示す文字列（スペースの ID とホスト名）
 fn stack_key(space: &str, host: &str) -> Retained<NSString> {
     NSString::from_str(&format!("{space}\t{host}"))
 }
@@ -267,7 +250,7 @@ fn parse_stack_key(sender: &NSMenuItem) -> Option<(String, String)> {
     Some((space.to_owned(), host.to_owned()))
 }
 
-/// タブのページの URL（スリープ中は保存した URL）
+/// Uses the saved URL while the tab sleeps.
 fn tab_url(tab: &Tab) -> String {
     match &tab.pending {
         Some(pending) => pending.url.clone(),
@@ -279,7 +262,7 @@ fn tab_url(tab: &Tab) -> String {
     }
 }
 
-/// タブの題名（スリープ中は保存した題名）
+/// Uses the saved title while the tab sleeps.
 fn tab_title(tab: &Tab) -> String {
     match &tab.pending {
         Some(pending) => pending.title.clone(),
@@ -288,7 +271,6 @@ fn tab_title(tab: &Tab) -> String {
 }
 
 impl WindowController {
-    /// 設定の「タブ」の、同じサイトのタブをまとめる行（まとめないサイトがあれば、その行も）
     pub(super) fn site_stack_rows(&self) -> Vec<super::settings_window::Row> {
         let mut rows = vec![super::settings_window::Row {
             title: "同じサイトのタブをまとめる".into(),
@@ -309,15 +291,13 @@ impl WindowController {
         rows
     }
 
-    /// 並べ直す前に呼ぶ（まとめに入っているタブを数え直す）
     pub(crate) fn begin_site_stacks(&self) {
         self.ivars().site_stacks.borrow_mut().members.clear();
     }
 
-    /// スペースの、ピン留めとフォルダの外のタブ（`loose`）を並べる。同じサイトのものはまとめる
     #[expect(
         clippy::too_many_arguments,
-        reason = "arrange_tab_list の並べる途中の状態をそのまま受け取る"
+        reason = "takes arrange_tab_list's in-progress state as is"
     )]
     pub(crate) fn push_loose_rows(
         &self,
@@ -331,7 +311,7 @@ impl WindowController {
         keep: &mut Vec<(String, String)>,
     ) {
         let on = enabled();
-        // Split View の組のタブは、組のまま並べるのでまとめない
+        // Split View pairs stay together and are not grouped.
         let hosts: Vec<Option<String>> = loose
             .iter()
             .map(|(tab, _)| {
@@ -353,7 +333,7 @@ impl WindowController {
                 self.push_tab_row(order, *entry, hidden, split_shown);
                 continue;
             };
-            // まとめは最初のタブの位置に置き、残りのタブもそこに並べる
+            // The group sits at the first tab's position, with the remaining tabs under it.
             if !shown.insert(host) {
                 continue;
             }
@@ -391,7 +371,6 @@ impl WindowController {
         }
     }
 
-    /// まとめに入っているタブなら、見出しの名前（行の題名から省く）
     pub(crate) fn site_stack_name(&self, id: TabId) -> Option<String> {
         self.ivars()
             .site_stacks
@@ -401,7 +380,6 @@ impl WindowController {
             .map(|(_, name)| name.clone())
     }
 
-    /// まとめに入っているタブの題名（見出しの名前の部分を省く）
     pub(crate) fn stacked_label(&self, id: TabId, label: String) -> String {
         match self.site_stack_name(id) {
             Some(name) => stripped_title(&label, &name),
@@ -409,7 +387,6 @@ impl WindowController {
         }
     }
 
-    /// なくなったまとめの見出しを外す
     pub(crate) fn prune_stack_headers(&self, keep: &[(String, String)]) {
         self.ivars().site_stacks.borrow_mut().headers.retain(|h| {
             let alive = keep
@@ -422,7 +399,7 @@ impl WindowController {
         });
     }
 
-    /// まとめの見出しを押した（フォルダの見出しでなければ呼ばれる）。見つかったら true
+    /// Called for headers that are not folder headers; returns true if a group was found.
     pub(crate) fn toggle_stack_of_header(&self, view: &FolderHeaderView) -> bool {
         let key = {
             let stacks = self.ivars().site_stacks.borrow();
@@ -445,7 +422,6 @@ impl WindowController {
         true
     }
 
-    /// タブの入ったまとめを、たたんでいれば開く（タブに切り替えたとき）
     pub(crate) fn reveal_tab_stack(&self, id: TabId) {
         let opened = {
             let mut stacks = self.ivars().site_stacks.borrow_mut();
@@ -466,7 +442,6 @@ impl WindowController {
         }
     }
 
-    /// まとめに入っているタブ（`space` の、ピン留めとフォルダの外の、`host` のもの）
     fn stack_members(&self, space: &str, host: &str) -> Vec<TabId> {
         self.ivars()
             .site_stacks
@@ -485,7 +460,6 @@ impl WindowController {
             .collect()
     }
 
-    /// 見出しの右クリックの「まとめて閉じる」
     pub(crate) fn close_tab_stack(&self, sender: &NSMenuItem) {
         if let Some((space, host)) = parse_stack_key(sender) {
             for id in self.stack_members(&space, &host) {
@@ -494,7 +468,6 @@ impl WindowController {
         }
     }
 
-    /// 見出しの右クリックの「新しいフォルダに移す」。見出しの名前のフォルダを作って、タブを入れる
     pub(crate) fn move_tab_stack_to_folder(&self, sender: &NSMenuItem) {
         let Some((space, host)) = parse_stack_key(sender) else {
             return;
@@ -517,7 +490,6 @@ impl WindowController {
         save_all_sessions();
     }
 
-    /// まとめの見出し（なければ作る）
     fn stack_header(
         &self,
         tab_list: &NSStackView,
@@ -541,7 +513,6 @@ impl WindowController {
         view
     }
 
-    /// 見出しの名前・件数・ファビコン・▸ / ▾ を合わせる
     fn refresh_stack_header(
         &self,
         view: &FolderHeaderView,
@@ -585,7 +556,7 @@ impl WindowController {
 
     fn make_stack_header(&self, tab_list: &NSStackView, space: &str, host: &str) -> StackHeader {
         let mtm = self.mtm();
-        // SAFETY: FolderHeaderView は NSBox の子クラスで、init で使える状態になる
+        // SAFETY: FolderHeaderView subclasses NSBox and is ready after init.
         let view: Retained<FolderHeaderView> =
             unsafe { msg_send![FolderHeaderView::alloc(mtm), init] };
         view.setBoxType(NSBoxType::Custom);
@@ -643,7 +614,7 @@ impl WindowController {
             set_represented_object(&item, &stack_key(space, host));
             menu.addItem(&item);
         }
-        // SAFETY: 見出しのビューが右クリックで出すメニューを入れるだけ（見出しが持つ）
+        // SAFETY: Only sets the header view's context menu, which the view retains.
         unsafe { view.setMenu(Some(&menu)) };
         StackHeader {
             space: space.to_owned(),
@@ -683,10 +654,9 @@ mod tests {
             .collect();
         let stacked = next_stacked(hosts.iter(), &HashSet::new(), &[]);
         assert_eq!(stacked, HashSet::from(["b.com".to_owned()]));
-        // 前にまとめていた a.com は 2 つでもまとめたまま
+        // a.com was grouped before, so two tabs keep it grouped.
         let previous = HashSet::from(["a.com".to_owned()]);
         assert!(next_stacked(hosts.iter(), &previous, &[]).contains("a.com"));
-        // まとめないサイト
         assert!(next_stacked(hosts.iter(), &HashSet::new(), &["b.com".to_owned()]).is_empty());
     }
 
@@ -701,7 +671,7 @@ mod tests {
         .map(|s| (*s).to_owned())
         .collect();
         assert_eq!(stack_name(&titles, "github.com"), "GitHub");
-        // 一部のタブだけに共通する部分は使わない
+        // Parts shared by only some tabs are not used.
         let titles: Vec<String> = [
             "Pull requests · ria/noctis",
             "Pull requests · tricot/kaguya",
@@ -712,7 +682,6 @@ mod tests {
         .map(|s| (*s).to_owned())
         .collect();
         assert_eq!(stack_name(&titles, "github.com"), "github.com");
-        // すべてのタブに共通する部分は使う
         let titles: Vec<String> = ["記事 A | Example News", "記事 B | Example News"]
             .iter()
             .map(|s| (*s).to_owned())

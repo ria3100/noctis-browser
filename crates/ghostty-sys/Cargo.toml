@@ -1,6 +1,6 @@
 [package]
 name = "noctis-ghostty-sys"
-description = "libghostty（Ghostty の埋め込み用 C API）への FFI"
+description = "FFI bindings to libghostty (the Ghostty embedding C API)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

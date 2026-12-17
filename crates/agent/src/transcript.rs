@@ -2,16 +2,12 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! チャットの履歴（画面に出し、ディスクに保存するもの）。
-//!
-//! エージェントからの知らせ（[`AgentEvent`]）を項目にまとめる。返答の文字は少しずつ届くので、
-//! 最後の項目が返答なら、そこに足していく。変わった項目は [`Change`] で画面に伝える。
+//! Chat history shown on screen and saved to disk, built by folding [`AgentEvent`]s into items.
 
 use serde_json::{Value, json};
 
 use crate::adapter::{AgentEvent, ToolStatus};
 
-/// お知らせの種類
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoticeLevel {
     Info,
@@ -37,7 +33,6 @@ impl NoticeLevel {
     }
 }
 
-/// 操作の確認の状態
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Approval {
     Pending,
@@ -55,23 +50,28 @@ impl Approval {
     }
 }
 
-/// 履歴の 1 項目
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Item {
-    /// ユーザーの発言（`tabs` は添付したタブの題名）
-    User { text: String, tabs: Vec<String> },
-    /// エージェントの返答（Markdown）
-    Assistant { text: String },
-    /// ツールの呼び出し
+    /// `tabs` are the titles of attached tabs.
+    User {
+        text: String,
+        tabs: Vec<String>,
+    },
+    /// Markdown.
+    Assistant {
+        text: String,
+    },
     Tool {
         id: String,
         tool: String,
         status: ToolStatus,
     },
-    /// noctis からのお知らせ（拒否した、エラーなど）
-    Notice { level: NoticeLevel, text: String },
-    /// サイトでの操作の確認（`site` はオリジン）。
-    /// `reason` があれば、取り消せない操作などの恐れがあるので、この 1 回だけを尋ねる（サイトの許可にしない）
+    Notice {
+        level: NoticeLevel,
+        text: String,
+    },
+    /// Confirmation of an action on `site` (an origin). With a `reason` (e.g. irreversible actions)
+    /// only this one action is asked about, without granting the site permission.
     Approval {
         id: String,
         tool: String,
@@ -82,7 +82,7 @@ pub enum Item {
 }
 
 impl Item {
-    /// 画面と保存に使う JSON
+    /// JSON used for both display and persistence.
     pub fn to_json(&self) -> Value {
         match self {
             Self::User { text, tabs } => {
@@ -138,7 +138,7 @@ impl Item {
             "tool" => Self::Tool {
                 id: value["id"].as_str()?.to_owned(),
                 tool: value["tool"].as_str()?.to_owned(),
-                // 途中で終わったもの（running）は、読み込んだときには失敗として扱う
+                // A tool still running when saved is loaded as failed.
                 status: if value["status"] == "done" {
                     ToolStatus::Done
                 } else {
@@ -150,7 +150,7 @@ impl Item {
                 tool: value["tool"].as_str()?.to_owned(),
                 site: value["site"].as_str()?.to_owned(),
                 reason: value["reason"].as_str().map(str::to_owned),
-                // 答える前に終わったもの（pending）は、読み込んだときには許可しなかったものとして扱う
+                // An unanswered confirmation is loaded as denied.
                 state: if value["state"] == "allowed" {
                     Approval::Allowed
                 } else {
@@ -166,16 +166,12 @@ impl Item {
     }
 }
 
-/// 履歴の変化（画面に伝える）
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Change {
-    /// 末尾に項目が増えた（その位置）
     Appended(usize),
-    /// その位置の項目が変わった
     Updated(usize),
 }
 
-/// チャットの履歴
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Transcript {
     items: Vec<Item>,
@@ -190,7 +186,7 @@ impl Transcript {
         self.items.is_empty()
     }
 
-    /// 最初の発言（セッションの題名に使う）
+    /// First user message, used as the session title.
     pub fn first_user_text(&self) -> Option<&str> {
         self.items.iter().find_map(|item| match item {
             Item::User { text, .. } => Some(text.as_str()),
@@ -203,7 +199,7 @@ impl Transcript {
         Change::Appended(self.items.len() - 1)
     }
 
-    /// エージェントからの知らせを反映する。画面に出すものがなければ None
+    /// Applies an agent event; `None` if nothing visible changed.
     pub fn apply(&mut self, event: &AgentEvent) -> Option<Change> {
         match event {
             AgentEvent::Ready { .. } => None,
@@ -259,7 +255,6 @@ impl Transcript {
         }
     }
 
-    /// 操作の確認に答えた。変わった項目の位置を返す
     pub fn set_approval(&mut self, id: &str, state: Approval) -> Option<Change> {
         let index = self
             .items
@@ -271,7 +266,7 @@ impl Transcript {
         Some(Change::Updated(index))
     }
 
-    /// 返答が終わったのに動いたままのツールを、失敗にする（止めたときなど）
+    /// Marks tools still running at the end of a reply (e.g. when stopped) as failed.
     fn finish_running_tools(&mut self) {
         for item in &mut self.items {
             if let Item::Tool { status, .. } = item

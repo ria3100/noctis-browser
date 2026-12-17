@@ -2,16 +2,15 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! macOS のパスワードアプリを開く。
+//! Opens the macOS Passwords app.
 //!
-//! WKWebView を使うブラウザからは、iCloud キーチェーンのパスワードを読めない
-//! （Chrome 拡張が使う補助アプリは、Apple が認めたブラウザから起動しないと強制終了される）。
-//! そこで、パスワードの欄があるページではアドレスバーに鍵のボタンを出し、押すとパスワードアプリを開く。
-//! パスワードアプリにはサイトを指定して開く手段がないので、アプリを開くだけにする。
-//! パスワードの欄があるかは、ページに入れたスクリプト（`PASSWORD_WATCH_SCRIPT`）が見張り、
-//! 欄が出たり消えたりしたら知らせる（後から出てくるログインの画面にも合わせる）。
-//! スクリプトはページのスクリプトから見えない世界（既定のクライアントの世界）で動かす。
-//! 戻る・進むでキャッシュから表示したときはスクリプトが動き直さないので、読み込みが終わったときにも調べる。
+//! WKWebView-based browsers cannot read iCloud Keychain passwords (the extension helper is
+//! killed unless launched by an Apple-approved browser), so pages with a password field show a
+//! key button in the address bar that opens the Passwords app. The app cannot be opened to a
+//! specific site.
+//! `PASSWORD_WATCH_SCRIPT` runs in the default client world and reports when password fields
+//! appear or disappear. Back/forward cache restores do not rerun it, so pages are also checked
+//! when loading finishes.
 
 use block2::RcBlock;
 use objc2::rc::Retained;
@@ -27,17 +26,14 @@ use objc2_web_kit::{
 use super::{TabId, WindowController, all_controllers};
 use crate::cocoa::WebViewExt;
 
-/// パスワードアプリの場所
 const PASSWORDS_APP_PATH: &str = "/System/Applications/Passwords.app";
 
-/// ページにパスワードの欄があるか（iframe の中は見ない）
+/// Top frame only; iframes are not checked.
 const PASSWORD_FIELD_SCRIPT: &str = "!!document.querySelector('input[type=password]')";
 
-/// ページのスクリプトから知らせを受け取る名前
 const MESSAGE_NAME: &str = "noctisPasswordField";
 
-/// パスワードの欄を見張るスクリプト。ページが変わる（要素が増える・減る、type が変わる）たびに、
-/// 少し待ってから欄があるかを調べ、前と変わったときだけ知らせる
+/// Rechecks shortly after each DOM change and reports only when the result changes.
 const PASSWORD_WATCH_SCRIPT: &str = r"(() => {
   let last = null;
   let waiting = false;
@@ -62,7 +58,7 @@ const PASSWORD_WATCH_SCRIPT: &str = r"(() => {
 })();";
 
 define_class!(
-    /// パスワードの欄を見張るスクリプトからの知らせを受け取る（全ウィンドウで 1 つ）
+    /// Receives password-field messages; one instance shared by all windows.
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "NoctisPasswordFieldHandler"]
@@ -77,7 +73,7 @@ define_class!(
             _controller: &WKUserContentController,
             message: &WKScriptMessage,
         ) {
-            // SAFETY: メインスレッドで呼ばれ、知らせの中身（スクリプトが送った真偽値）と Web ビューを読むだけ
+            // SAFETY: Called on the main thread; only reads the message body (a boolean) and the web view.
             let (body, web_view) = unsafe { (message.body(), message.webView()) };
             let found = body
                 .downcast_ref::<NSNumber>()
@@ -94,21 +90,19 @@ define_class!(
 );
 
 thread_local! {
-    /// 知らせを受け取るオブジェクト（すべての Web ビューの設定で共有する）
     static HANDLER: Retained<PasswordFieldHandler> = {
         let mtm = MainThreadMarker::new().expect("Web ビューの設定はメインスレッドで作る");
-        // SAFETY: NSObject の子クラスで、init で使える状態になる
+        // SAFETY: An NSObject subclass that is ready to use after init.
         unsafe { msg_send![PasswordFieldHandler::alloc(mtm), init] }
     };
 }
 
-/// Web ビューの設定に、パスワードの欄を見張るスクリプトと、その知らせの受け口を入れる
 pub(crate) fn install_password_watch(
     mtm: MainThreadMarker,
     configuration: &WKWebViewConfiguration,
 ) {
-    // SAFETY: メインスレッドで、作ったばかりの設定の userContentController にスクリプトと受け口を足すだけ。
-    // 受け口は thread_local で保持し、アプリが終わるまで生きる
+    // SAFETY: On the main thread, adds a script and handler to a fresh configuration's
+    // userContentController. The handler is kept in a thread_local for the app's lifetime.
     unsafe {
         let world = WKContentWorld::defaultClientWorld(mtm);
         let controller = configuration.userContentController();
@@ -130,21 +124,19 @@ pub(crate) fn install_password_watch(
     }
 }
 
-/// パスワードアプリを開く
 pub(crate) fn open_passwords_app() {
     let url = NSURL::fileURLWithPath(&NSString::from_str(PASSWORDS_APP_PATH));
     NSWorkspace::sharedWorkspace().openURL(&url);
 }
 
 impl WindowController {
-    /// 読み込みが終わったページに、パスワードの欄があるか調べる
     pub(crate) fn check_password_field(&self, web_view: &WKWebView) {
         let Some(id) = self.tab_of(web_view) else {
             return;
         };
         let this = self.retain();
         let handler = RcBlock::new(move |result: *mut AnyObject, _error: *mut NSError| {
-            // SAFETY: WebKit はメインスレッドで、NSNumber（真偽値）または nil を渡して呼ぶ
+            // SAFETY: WebKit calls this on the main thread with an NSNumber (boolean) or nil.
             let found = unsafe { result.as_ref() }
                 .and_then(|r| r.downcast_ref::<NSNumber>())
                 .is_some_and(NSNumber::boolValue);
@@ -153,7 +145,6 @@ impl WindowController {
         web_view.evaluate_script(PASSWORD_FIELD_SCRIPT, Some(&handler));
     }
 
-    /// タブのページにパスワードの欄があるかを覚え、アドレスバーの鍵のボタンを合わせる
     pub(crate) fn set_has_password_field(&self, id: TabId, found: bool) {
         if let Some(tab) = self
             .ivars()
@@ -167,7 +158,6 @@ impl WindowController {
         self.refresh_password_button();
     }
 
-    /// アドレスバーの鍵のボタンを、表示中のページにパスワードの欄があるときだけ出す
     pub(crate) fn refresh_password_button(&self) {
         let Some(button) = self.ivars().password_button.get() else {
             return;

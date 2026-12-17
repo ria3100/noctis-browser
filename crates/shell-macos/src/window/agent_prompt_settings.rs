@@ -2,10 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! 設定の「エージェント」の、よく使う依頼の一覧と編集のシート。
-//!
-//! 1 行が 1 つの依頼で、左に名前と依頼の文（対象・送り方）、右に並べ替え・編集・削除のボタンを置く。
-//! 追加と編集は、名前・依頼の文・対象・送り方の欄を並べたシートで行う。
+//! Quick prompt list and editor sheet in the "agent" settings.
 
 use objc2::MainThreadOnly;
 use objc2::rc::Retained;
@@ -22,16 +19,14 @@ use crate::agent_prompts::{self, PromptDelivery, PromptTarget, QuickPrompt};
 use crate::cocoa::button;
 use crate::ui::secondary_symbol_button;
 
-/// 一覧の説明に出す、依頼の文の最大の文字数
 const DESCRIPTION_MAX_CHARS: usize = 60;
 
-/// 編集のシートの、見出しの幅・欄の幅・1 行の高さ・依頼の文の欄の高さ
+/// Editor sheet: label width, field width, row height, prompt text field height.
 const EDITOR_LABEL_WIDTH: f64 = 70.0;
 const EDITOR_FIELD_WIDTH: f64 = 300.0;
 const EDITOR_ROW_HEIGHT: f64 = 32.0;
 const EDITOR_TEXT_HEIGHT: f64 = 72.0;
 
-/// 文字数で切り詰める（切ったら … を付ける）
 pub(super) fn truncate(text: &str, max: usize) -> String {
     let flat = text.replace('\n', " ");
     if flat.chars().count() <= max {
@@ -41,7 +36,7 @@ pub(super) fn truncate(text: &str, max: usize) -> String {
     }
 }
 
-/// よく使う依頼を変えた。開いている設定の「エージェント」と、エージェントのカラムのボタンを合わせる
+/// Syncs open "agent" settings and the agent column buttons after quick prompts change.
 fn prompts_changed() {
     for controller in super::all_controllers() {
         controller.refresh_settings_pane(Pane::Agent);
@@ -51,7 +46,6 @@ fn prompts_changed() {
     }
 }
 
-/// 依頼を 1 つ上（`up`）か下へ動かす
 pub(crate) fn move_prompt(tag: isize, up: bool) {
     if let Ok(index) = usize::try_from(tag) {
         agent_prompts::save(agent_prompts::moved(agent_prompts::prompts(), index, up));
@@ -59,7 +53,6 @@ pub(crate) fn move_prompt(tag: isize, up: bool) {
     }
 }
 
-/// 依頼を消す
 pub(crate) fn delete_prompt(tag: isize) {
     let mut prompts = agent_prompts::prompts();
     if let Some(index) = usize::try_from(tag).ok().filter(|i| *i < prompts.len()) {
@@ -69,7 +62,6 @@ pub(crate) fn delete_prompt(tag: isize) {
     }
 }
 
-/// 編集のシートの欄
 struct EditorFields {
     form: Retained<NSView>,
     name: Retained<NSTextField>,
@@ -79,7 +71,6 @@ struct EditorFields {
 }
 
 impl WindowController {
-    /// 設定の「エージェント」の見出しと行
     pub(super) fn agent_settings_sections(&self) -> Vec<(Option<String>, Vec<Row>)> {
         let prompts = agent_prompts::prompts();
         let last = prompts.len().saturating_sub(1);
@@ -111,7 +102,7 @@ impl WindowController {
         ]
     }
 
-    /// 一覧の 1 行の、上へ・下へ・編集・削除のボタン（tag は依頼の番号）
+    /// Up, down, edit and delete buttons for a row; the tag is the prompt index.
     fn agent_prompt_controls(&self, index: usize, last: usize) -> Retained<NSView> {
         let mtm = self.mtm();
         let tag = isize::try_from(index).unwrap_or(0);
@@ -141,7 +132,6 @@ impl WindowController {
         Retained::into_super(controls)
     }
 
-    /// 依頼を足すシートを出す
     pub(crate) fn add_agent_prompt(&self) {
         let blank = QuickPrompt {
             name: String::new(),
@@ -157,7 +147,6 @@ impl WindowController {
         });
     }
 
-    /// `tag` 番目の依頼を編集するシートを出す
     pub(crate) fn edit_agent_prompt(&self, tag: isize) {
         let Some(index) = usize::try_from(tag).ok() else {
             return;
@@ -175,7 +164,7 @@ impl WindowController {
         });
     }
 
-    /// 名前・依頼の文・対象・送り方の欄を並べたシート。確定したら `done` に渡す（名前が空なら渡さない）
+    /// Calls `done` on confirm, unless the name is empty.
     fn edit_agent_prompt_sheet(
         &self,
         title: &str,
@@ -231,7 +220,6 @@ impl WindowController {
     }
 }
 
-/// 編集のシートの欄を並べたビュー（`prompt` の値を入れておく）
 fn make_editor_fields(mtm: objc2::MainThreadMarker, prompt: &QuickPrompt) -> EditorFields {
     let height = EDITOR_ROW_HEIGHT * 3.0 + EDITOR_TEXT_HEIGHT + 8.0;
     let width = EDITOR_LABEL_WIDTH + 8.0 + EDITOR_FIELD_WIDTH;
@@ -240,7 +228,7 @@ fn make_editor_fields(mtm: objc2::MainThreadMarker, prompt: &QuickPrompt) -> Edi
         NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(width, height)),
     );
     let field_x = EDITOR_LABEL_WIDTH + 8.0;
-    // 上から順の、行の下端（依頼の文の行だけ高い）
+    // Bottom edge of each row, top to bottom; the prompt text row is taller.
     let name_y = height - EDITOR_ROW_HEIGHT;
     let text_y = name_y - EDITOR_TEXT_HEIGHT - 8.0;
     let target_y = text_y - EDITOR_ROW_HEIGHT;
@@ -316,7 +304,6 @@ fn make_editor_fields(mtm: objc2::MainThreadMarker, prompt: &QuickPrompt) -> Edi
     }
 }
 
-/// 項目を並べたポップアップ（`selected` 番目を選んでおく）
 pub(super) fn choice_popup(
     mtm: objc2::MainThreadMarker,
     titles: &[&str],

@@ -2,13 +2,11 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! サイドバーの下部のウィジェット（エージェント・ダウンロード・メディア・時計）。
+//! Sidebar bottom widgets (agents, downloads, media, clock).
 //!
-//! 角丸のカードを縦に並べ、タブの一覧の下に置く。時計のほかは、中身があるときだけ出す
-//! （エージェントやターミナルが動いている・確認を待っている、ダウンロード中か終わって間もない、音を出しているタブがある）。
-//! どれを出すかと並び順は、設定の「外観」とウィジェットの右クリックのメニューで変えられる。
-//! 時計は、行ごとの書式・文字の大きさ・太さと、字体・そろえ方を変えられる。
-//! アイコンだけのコンパクト表示と、サイドバーを隠しているときは出さない。
+//! Rounded cards stacked below the tab list. All but the clock appear only when they have
+//! content. Visibility and order are set in "Appearance" settings or the widgets' context menu.
+//! Hidden in icon-only compact mode and while the sidebar is hidden.
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -39,63 +37,53 @@ use crate::cocoa::{TargetAction, WebViewExt, menu_item};
 use crate::ui::{secondary_symbol_button, symbol_image};
 use crate::webkit::{is_muted, is_playing_audio, set_muted, tab_label};
 
-/// カードどうしの間と、タブの一覧との間
 const WIDGET_SPACING: f64 = 8.0;
 
-/// カードの角の丸みと、塗り（文字色に対する不透明度）
+/// Card corner radius and fill alpha (relative to the label color).
 const WIDGET_CORNER_RADIUS: f64 = 10.0;
 const WIDGET_FILL_ALPHA: f64 = 0.06;
 
-/// カードの中の余白と、行どうしの間
 const WIDGET_INSET: f64 = 10.0;
 const WIDGET_ROW_SPACING: f64 = 6.0;
 
-/// 行の名前・行の説明の文字の大きさ
 const WIDGET_TITLE_FONT_SIZE: f64 = 12.0;
 const WIDGET_DETAIL_FONT_SIZE: f64 = 10.0;
 
-/// 行のアイコンの大きさと、アイコンと名前の間
 const WIDGET_ICON_SIZE: f64 = 16.0;
 const WIDGET_ICON_GAP: f64 = 8.0;
 
-/// 1 つのカードに並べる行の最大の数
 const WIDGET_MAX_ROWS: usize = 4;
 
-/// 中身を確かめ直す間隔（秒。時計とダウンロードの進み具合もこの間隔で更新する）
+/// Content refresh interval in seconds; also drives the clock and download progress.
 const REFRESH_INTERVAL: f64 = 1.0;
 
-/// 行のボタンの tag（カードの番号 × これ + 行の番号）
+/// Row button tag = card index × this + row index.
 const ROW_TAG_STRIDE: isize = 1000;
 
-/// 時計の行の数
 const CLOCK_LINES: usize = 3;
 
-/// 時計の行どうしの間
 const CLOCK_LINE_SPACING: f64 = 2.0;
 
-/// 設定の、時計の書式の欄の幅
 const CLOCK_FORMAT_FIELD_WIDTH: f64 = 150.0;
 
-/// 設定で選べる時計の文字の大きさ
 const CLOCK_FONT_SIZES: [f64; 14] = [
     9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 16.0, 18.0, 20.0, 22.0, 24.0, 28.0, 32.0, 40.0,
 ];
 
-/// 時計の書式の地域（曜日や月の名前を日本語にする）
+/// Locale for clock formats, so weekday and month names are Japanese.
 const CLOCK_LOCALE: &str = "ja_JP";
 
-/// 並び順と出すかどうか（NSUserDefaults のキー。値は「agents,-media,…」。頭に - が付いたものは出さない）
+/// NSUserDefaults key; value like "agents,-media,…", where a leading - hides the widget.
 const DEFAULTS_WIDGETS: &str = "SidebarWidgets";
 
-/// 時計の見た目（NSUserDefaults のキー。値は JSON）
+/// NSUserDefaults key; value is JSON.
 const DEFAULTS_CLOCK: &str = "SidebarClock";
 
-/// ウィジェットから再生し直すときに、ページで動かすスクリプト（止めた途中の音声・動画か、最初のものを再生する）
+/// Resumes the paused media element in the page, or plays the first one.
 const PLAY_SCRIPT: &str = "(() => { const media = [...document.querySelectorAll('video, audio')]; \
      const target = media.find((m) => m.paused && m.currentTime > 0) || media[0]; \
      if (target) { target.play().catch(() => {}); } })();";
 
-/// ウィジェットの種類
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum WidgetKind {
     Agents,
@@ -149,7 +137,7 @@ impl WidgetKind {
     }
 }
 
-/// 保存した文字列から並び順と出すかどうかを読む（知らないものは捨て、足りないものは出す設定で後ろに足す）
+/// Parses the saved order and visibility; unknown kinds are dropped, missing ones appended as visible.
 fn parse_layout(saved: Option<&str>) -> Vec<(WidgetKind, bool)> {
     let mut layout: Vec<(WidgetKind, bool)> = Vec::new();
     for item in saved.unwrap_or_default().split(',') {
@@ -186,7 +174,6 @@ fn format_layout(layout: &[(WidgetKind, bool)]) -> String {
         .join(",")
 }
 
-/// `kind` を 1 つ上（`up`）か下へ動かす（端なら何もしない）
 fn move_in_layout(layout: &mut [(WidgetKind, bool)], kind: WidgetKind, up: bool) {
     let Some(index) = layout.iter().position(|(k, _)| *k == kind) else {
         return;
@@ -202,16 +189,14 @@ fn move_in_layout(layout: &mut [(WidgetKind, bool)], kind: WidgetKind, up: bool)
 }
 
 thread_local! {
-    /// 読んだ並び順（毎秒読み直さないため。変えたら入れ直す）
+    /// Cached so it is not reread every second; replaced on change.
     static LAYOUT: RefCell<Option<Vec<(WidgetKind, bool)>>> = const { RefCell::new(None) };
-    /// 読んだ時計の見た目と、変えた回数（ウィンドウごとの時計が作り直すかを決める）
+    /// Cached clock style; its change count tells each window's clock whether to rebuild.
     static CLOCK: RefCell<Option<ClockStyle>> = const { RefCell::new(None) };
     static CLOCK_VERSION: Cell<u64> = const { Cell::new(0) };
-    /// 中身を確かめ直すタイマー（最初にウィジェットを作ったときに始める）
     static TIMER: RefCell<Option<Retained<NSTimer>>> = const { RefCell::new(None) };
 }
 
-/// 並び順と、それぞれを出すか
 pub(crate) fn widget_layout() -> Vec<(WidgetKind, bool)> {
     LAYOUT.with(|cell| {
         cell.borrow_mut()
@@ -226,7 +211,7 @@ pub(crate) fn widget_layout() -> Vec<(WidgetKind, bool)> {
 }
 
 fn save_layout(layout: Vec<(WidgetKind, bool)>) {
-    // SAFETY: NSString を値として保存するだけ
+    // SAFETY: Only stores an NSString value.
     unsafe {
         NSUserDefaults::standardUserDefaults().setObject_forKey(
             Some(&NSString::from_str(&format_layout(&layout))),
@@ -256,7 +241,6 @@ pub(crate) fn move_widget(kind: WidgetKind, up: bool) {
     save_layout(layout);
 }
 
-/// 並び順か時計の見た目を変えた。すべてのウィンドウのウィジェットと、開いている設定の「外観」を合わせる
 fn widgets_changed() {
     for controller in super::all_controllers() {
         controller.arrange_sidebar_widgets();
@@ -265,7 +249,6 @@ fn widgets_changed() {
     }
 }
 
-/// 時計の文字の太さ
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum ClockWeight {
     Light,
@@ -296,7 +279,7 @@ impl ClockWeight {
     }
 
     fn font_weight(self) -> NSFontWeight {
-        // SAFETY: AppKit が定める定数を読むだけ
+        // SAFETY: Only reads constants defined by AppKit.
         unsafe {
             match self {
                 Self::Light => NSFontWeightLight,
@@ -308,7 +291,6 @@ impl ClockWeight {
     }
 }
 
-/// 時計の字体
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum ClockDesign {
     Default,
@@ -339,7 +321,6 @@ impl ClockDesign {
     }
 }
 
-/// 時計のそろえ方
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum ClockAlignment {
     Leading,
@@ -364,16 +345,15 @@ impl ClockAlignment {
     }
 }
 
-/// 時計の 1 行（書式が空なら出さない）
+/// Hidden when the format is empty.
 #[derive(Clone, PartialEq, Debug)]
 struct ClockLine {
-    /// 日付の書式（NSDateFormatter の dateFormat。例: H:mm、M月d日 (E)）
+    /// NSDateFormatter dateFormat, e.g. H:mm.
     format: String,
     size: f64,
     weight: ClockWeight,
 }
 
-/// 時計の見た目
 #[derive(Clone, PartialEq, Debug)]
 struct ClockStyle {
     lines: [ClockLine; CLOCK_LINES],
@@ -408,7 +388,6 @@ impl Default for ClockStyle {
 }
 
 impl ClockStyle {
-    /// 保存した JSON から読む（読めない値は既定にする）
     fn from_json(value: &Value) -> Self {
         let mut style = Self::default();
         let key_of = |v: &Value, name: &str| v.get(name).and_then(Value::as_str).map(str::to_owned);
@@ -454,10 +433,9 @@ impl ClockStyle {
         })
     }
 
-    /// 行の字体（字体を選んでいれば、その字体のシステムフォント）
     fn font(&self, line: &ClockLine) -> Retained<NSFont> {
         let base = NSFont::systemFontOfSize_weight(line.size, line.weight.font_weight());
-        // SAFETY: AppKit が定める定数を読むだけ
+        // SAFETY: Only reads constants defined by AppKit.
         let design = unsafe {
             match self.design {
                 ClockDesign::Default => return base,
@@ -486,11 +464,10 @@ fn clock_style() -> ClockStyle {
     })
 }
 
-/// 時計の見た目を変えて保存する
 fn update_clock(change: impl FnOnce(&mut ClockStyle)) {
     let mut style = clock_style();
     change(&mut style);
-    // SAFETY: NSString を値として保存するだけ
+    // SAFETY: Only stores an NSString value.
     unsafe {
         NSUserDefaults::standardUserDefaults().setObject_forKey(
             Some(&NSString::from_str(&style.to_json().to_string())),
@@ -550,42 +527,36 @@ pub(crate) fn set_clock_alignment(index: isize) {
     }
 }
 
-/// 行を押したときに移る先
 #[derive(Clone, PartialEq, Debug)]
 enum RowTarget {
-    /// タブに切り替える
     Tab(TabId),
-    /// タブに切り替えて、エージェントのカラムを開く（確認を待っているとき）
+    /// Switches to the tab and opens its agent column (when awaiting confirmation).
     TabChat(TabId),
-    /// スペースのタブに切り替えて、そのスペースの `index` 番目のターミナルを出す
-    SpaceTerminal { space: String, index: usize },
-    /// 終わったダウンロードを開く
+    SpaceTerminal {
+        space: String,
+        index: usize,
+    },
     OpenFile(PathBuf),
-    /// ダウンロードの一覧を出す
     Downloads,
 }
 
-/// 行の説明の色
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Tone {
     Normal,
-    /// 確認を待っているなど、目を向けてほしいもの
     Attention,
 }
 
-/// カードの 1 行の中身
 struct Entry {
     icon: Option<Retained<NSImage>>,
     title: String,
     detail: String,
     tone: Tone,
     target: RowTarget,
-    /// メディアのタブなら、そのタブ（再生・一時停止と消音のボタンを出す）と、再生中か・消音しているか
+    /// For media tabs: the tab (shows play/pause and mute buttons), whether it is playing, and whether it is muted.
     media: Option<(TabId, bool, bool)>,
 }
 
 impl Entry {
-    /// 作り直すかを決めるための要約
     fn signature(&self) -> String {
         format!(
             "{}\u{1}{}\u{1}{:?}\u{1}{:?}\u{1}{:?}",
@@ -594,30 +565,25 @@ impl Entry {
     }
 }
 
-/// 1 枚のカード
 struct Card {
     kind: WidgetKind,
     view: Retained<NSBox>,
     list: Retained<NSStackView>,
-    /// いま並べている中身の要約（同じなら作り直さない）
+    /// Summary of the current content; unchanged means no rebuild.
     signature: RefCell<String>,
-    /// 行を押したときに移る先（行の番号の順）
     targets: RefCell<Vec<RowTarget>>,
 }
 
-/// ウィンドウのサイドバーのウィジェット
 pub(crate) struct SidebarWidgets {
     stack: Retained<NSStackView>,
-    /// WidgetKind::ALL と同じ順
+    /// Same order as `WidgetKind::ALL`.
     cards: Vec<Card>,
-    /// 時計の行（文字と書式）と、作ったときの見た目の版
     clock: RefCell<Vec<(Retained<NSTextField>, Retained<NSDateFormatter>)>>,
     clock_version: Cell<Option<u64>>,
-    /// ウィジェットで一時停止したタブ（再生のボタンで戻せるよう、音が止まっても出しておく）
+    /// Tabs paused from the widget, kept visible after the sound stops so they can be resumed.
     paused: RefCell<Vec<TabId>>,
 }
 
-/// 中身を確かめ直すタイマーを始める（1 回だけ）
 fn start_timer() {
     TIMER.with(|cell| {
         if cell.borrow().is_some() {
@@ -628,7 +594,7 @@ fn start_timer() {
                 controller.refresh_sidebar_widgets();
             }
         });
-        // SAFETY: ブロックはメインスレッドのランループで呼ばれ、タイマーは終了まで持つ
+        // SAFETY: The block runs on the main thread's run loop and the timer lives until exit.
         let timer = unsafe {
             NSTimer::scheduledTimerWithTimeInterval_repeats_block(REFRESH_INTERVAL, true, &block)
         };
@@ -636,7 +602,6 @@ fn start_timer() {
     });
 }
 
-/// 小さい文字のラベル（1 行。はみ出したら末尾を省く）
 fn small_label(
     mtm: MainThreadMarker,
     text: &str,
@@ -655,7 +620,7 @@ fn small_label(
 }
 
 impl WindowController {
-    /// サイドバーの下部にウィジェットを並べる入れ物を作って `sidebar` に置く（返すのは入れ物。タブの一覧の下端を付ける）
+    /// Creates the widget container at the bottom of `sidebar` and returns it, for anchoring the tab list's bottom.
     pub(super) fn make_sidebar_widgets(&self, sidebar: &NSView, padding: f64) -> Retained<NSView> {
         let mtm = self.mtm();
         let stack = NSStackView::new(mtm);
@@ -737,7 +702,6 @@ impl WindowController {
         }
     }
 
-    /// カードを設定の並び順に並べ直し、右クリックのメニューを作り直す
     pub(crate) fn arrange_sidebar_widgets(&self) {
         let Some(widgets) = self.ivars().sidebar_widgets.get() else {
             return;
@@ -763,7 +727,7 @@ impl WindowController {
                 Some(sel!(sidebarWidgetMenuToggled:)),
                 "",
             );
-            // SAFETY: target は弱参照。self はウィンドウが閉じるまで生きている
+            // SAFETY: The target is weak; self lives until the window closes.
             unsafe { item.setTarget(Some(self)) };
             item.setTag(kind.tag());
             item.setState(if *on {
@@ -780,14 +744,14 @@ impl WindowController {
             Some(sel!(showWidgetSettings:)),
             "",
         );
-        // SAFETY: target は弱参照。self はウィンドウが閉じるまで生きている
+        // SAFETY: The target is weak; self lives until the window closes.
         unsafe { settings.setTarget(Some(self)) };
         menu.addItem(&settings);
-        // SAFETY: メニューはビューが持つ（強参照）。項目の target の self はウィンドウが閉じるまで生きている
+        // SAFETY: The view retains the menu; the items' target self lives until the window closes.
         unsafe { widgets.stack.setMenu(Some(&menu)) };
     }
 
-    /// カードの中身を、いまの様子に合わせる（中身がないものと、コンパクト表示のときは隠す）
+    /// Updates card contents, hiding empty cards and all cards in compact mode.
     pub(crate) fn refresh_sidebar_widgets(&self) {
         let ivars = self.ivars();
         let Some(widgets) = ivars.sidebar_widgets.get() else {
@@ -803,7 +767,6 @@ impl WindowController {
         }
     }
 
-    /// カードに中身を入れる。出す中身があれば true
     fn fill_widget_card(&self, widgets: &SidebarWidgets, card: &Card) -> bool {
         let entries = match card.kind {
             WidgetKind::Clock => {
@@ -826,7 +789,6 @@ impl WindowController {
         !entries.is_empty()
     }
 
-    /// 行を並べ直す（見出しは付けない）
     fn rebuild_widget_card(&self, card: &Card, entries: &[Entry]) {
         let mtm = self.mtm();
         for view in &card.list.arrangedSubviews() {
@@ -855,7 +817,6 @@ impl WindowController {
         *card.targets.borrow_mut() = targets;
     }
 
-    /// カードの 1 行（アイコン・名前・説明。押すと移る。メディアなら右に再生と消音のボタン）
     fn make_widget_row(&self, entry: &Entry, tag: isize) -> Retained<NSView> {
         let mtm = self.mtm();
         let row = NSView::new(mtm);
@@ -886,7 +847,7 @@ impl WindowController {
             &detail_color,
         ));
         row.addSubview(&labels);
-        // 行全体を押せるようにする透明のボタン（右のボタンはこの上に置く）
+        // Transparent button covering the row; the right-side buttons sit on top of it.
         let hit = NSButton::new(mtm);
         hit.setBordered(false);
         hit.setTitle(&NSString::from_str(""));
@@ -935,7 +896,6 @@ impl WindowController {
         row
     }
 
-    /// メディアの行の右の、再生・一時停止と消音のボタン（メディアでなければ空）
     fn media_buttons(&self, entry: &Entry) -> Retained<NSStackView> {
         let mtm = self.mtm();
         let buttons = NSStackView::new(mtm);
@@ -981,7 +941,7 @@ impl WindowController {
         button
     }
 
-    /// 時計の行を、いまの時刻にする（見た目を変えていたら作り直す）
+    /// Updates clock lines to the current time, rebuilding them if the style changed.
     fn fill_clock(&self, widgets: &SidebarWidgets, card: &Card) {
         let version = CLOCK_VERSION.with(Cell::get);
         if widgets.clock_version.get() != Some(version) {
@@ -1042,7 +1002,6 @@ impl WindowController {
         *widgets.clock.borrow_mut() = lines;
     }
 
-    /// 動いているエージェント・ターミナルと、確認を待っているタブ
     fn agent_entries(&self) -> Vec<Entry> {
         let ivars = self.ivars();
         let mut entries = Vec::new();
@@ -1115,7 +1074,6 @@ impl WindowController {
         entries
     }
 
-    /// 進行中のダウンロードと、少し前に終わったもの
     fn download_entries(&self) -> Vec<Entry> {
         let workspace = NSWorkspace::sharedWorkspace();
         crate::downloads::manager(self.mtm())
@@ -1134,7 +1092,7 @@ impl WindowController {
                             |f| format!("{}%", (f * 100.0).floor()),
                         ),
                         RowTarget::Downloads,
-                        // 保存先が決まるまでは書類のアイコン
+                        // Generic document icon until the destination is known.
                         workspace.iconForFile(&NSString::from_str("/")),
                     ),
                 };
@@ -1150,7 +1108,7 @@ impl WindowController {
             .collect()
     }
 
-    /// 音を出しているタブと、ウィジェットで一時停止したタブ
+    /// Tabs playing sound, and tabs paused from the widget.
     fn media_entries(&self, widgets: &SidebarWidgets) -> Vec<Entry> {
         let tabs = self.ivars().tabs.borrow();
         widgets
@@ -1190,7 +1148,6 @@ impl WindowController {
             .collect()
     }
 
-    /// ウィジェットの行を押した
     pub(crate) fn sidebar_widget_row_clicked(&self, tag: isize) {
         let Some(widgets) = self.ivars().sidebar_widgets.get() else {
             return;
@@ -1221,7 +1178,6 @@ impl WindowController {
         }
     }
 
-    /// スペースのタブに切り替えて（表示中のタブがそのスペースなら、そのまま）、`index` 番目のターミナルを出す
     pub(super) fn show_space_terminal_of(&self, space: &str, index: usize) {
         let tab = {
             let tabs = self.ivars().tabs.borrow();
@@ -1240,7 +1196,6 @@ impl WindowController {
         }
     }
 
-    /// メディアの行の再生・一時停止
     pub(crate) fn sidebar_media_play_pause(&self, tag: isize) {
         let Some(id) = TabId::from_tag(tag) else {
             return;
@@ -1261,7 +1216,6 @@ impl WindowController {
         }
     }
 
-    /// メディアの行の消音
     pub(crate) fn sidebar_media_mute(&self, tag: isize) {
         let Some(web_view) = TabId::from_tag(tag).and_then(|id| self.tab_web_view(id)) else {
             return;
@@ -1280,7 +1234,6 @@ impl WindowController {
             .map(|t| t.web_view.clone())
     }
 
-    /// 設定の「外観」の、ウィジェットの行（出すかのスイッチと、並べ替えのボタン）
     pub(super) fn widget_settings_rows(&self) -> Vec<Row> {
         let mtm = self.mtm();
         let layout = widget_layout();
@@ -1325,7 +1278,6 @@ impl WindowController {
             .collect()
     }
 
-    /// 設定の「外観」の、時計の行（字体・そろえ方と、行ごとの書式・大きさ・太さ）
     pub(super) fn clock_settings_rows(&self) -> Vec<Row> {
         let style = clock_style();
         let design = ClockDesign::ALL
@@ -1370,7 +1322,6 @@ impl WindowController {
         rows
     }
 
-    /// 時計の 1 行の、書式の欄と大きさ・太さのポップアップ
     fn clock_line_controls(&self, index: usize, line: &ClockLine) -> Retained<NSView> {
         let mtm = self.mtm();
         let line_tag = isize::try_from(index).unwrap_or(0);
@@ -1380,7 +1331,7 @@ impl WindowController {
         field.setPlaceholderString(Some(&NSString::from_str("書式（空なら出さない）")));
         field.setTag(line_tag);
         field.set_target_action(self, sel!(clockFormatChanged:));
-        // 欄から離れたときも反映する
+        // Also apply when the field loses focus.
         if let Some(cell) = field.cell() {
             cell.setSendsActionOnEndEditing(true);
         }
@@ -1417,7 +1368,7 @@ impl WindowController {
         Retained::into_super(controls)
     }
 
-    /// 項目を並べたポップアップ（項目の tag は並びの番号、ポップアップの tag は `tag`）
+    /// Item tags are indices; the popup's tag is `tag`.
     fn widget_popup(
         &self,
         titles: &[&str],
@@ -1439,7 +1390,7 @@ impl WindowController {
     }
 }
 
-/// タブの名前（読み込んでいないタブは保存した題名）
+/// Uses the saved title for unloaded tabs.
 pub(super) fn tab_title(tab: &super::Tab) -> String {
     match &tab.pending {
         Some(pending) => pending.title.clone(),

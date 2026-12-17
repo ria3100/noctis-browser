@@ -2,15 +2,12 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Cookie の同意バナーで「拒否」を送る。
+//! Rejects cookie consent banners through the JavaScript APIs of major consent
+//! management platforms rather than by clicking buttons.
 //!
-//! 主要な同意管理ツール（OneTrust・Didomi・Cookiebot・Usercentrics）は、ページに JavaScript の API を出している。
-//! 読み込みが終わったページで、その API を使ってすべて拒否する（ボタンを探して押すのではない）。
-//! ツールは後から読み込まれることが多いので、`WATCH_SECONDS` の間だけ少しずつ待って探す。
-//! 利用者がすでに選んでいるサイト（同意でも拒否でも）では何もしない。
-//! 対応していないツールのバナーは、これまでどおりフィルタ一覧の見た目の非表示で隠すだけ。
-//! 設定の「プライバシー」で切り替えられ（既定は入）、アドレスバーの盾のボタンでブロックを止めたサイトでは送らない。
-//! API はページのスクリプトの世界にあるので、スクリプトはページの世界で動かす。
+//! The platforms often load late, so the script polls for `WATCH_SECONDS`. Sites where the user
+//! already chose, and sites with blocking disabled, are left alone. The script runs in the page
+//! world because the APIs live there. Other banners are only hidden by cosmetic filters.
 
 use objc2_foundation::{NSString, NSUserDefaults};
 use objc2_web_kit::WKWebView;
@@ -18,20 +15,18 @@ use objc2_web_kit::WKWebView;
 use super::WindowController;
 use crate::cocoa::WebViewExt;
 
-/// 設定「Cookie の同意を拒否」（NSUserDefaults のキー。保存していなければ入）
+/// NSUserDefaults key; enabled when unset.
 const DEFAULTS_ENABLED: &str = "RejectCookieConsent";
 
-/// 同意管理ツールを探す間隔（ミリ秒）と、探す長さ（秒）
 const WATCH_INTERVAL_MS: u32 = 500;
 const WATCH_SECONDS: u32 = 15;
 
-/// 同意管理ツールの API ですべて拒否するスクリプト（`{interval}` と `{times}` を置き換える）。
-/// ツールごとに、使える状態になったら 1 回だけ試す（すでに選んでいれば何もしない）
+/// `{interval}` and `{times}` are substituted. Each platform is tried once, as soon as its API is ready.
 const REJECT_SCRIPT: &str = r"(() => {
   if (window.__noctisConsentWatch) return;
   Object.defineProperty(window, '__noctisConsentWatch', { value: true });
   const done = new Set();
-  // fn は、試し終えたら true、まだ使える状態でなければ false を返す
+  // fn returns true when finished and false when the API is not ready yet.
   const attempt = (name, fn) => {
     if (done.has(name)) return;
     try {
@@ -61,7 +56,7 @@ const REJECT_SCRIPT: &str = r"(() => {
       const c = window.Cookiebot;
       if (!c || typeof c.submitCustomConsent !== 'function') return false;
       if (c.hasResponse) return true;
-      // 設定・統計・マーケティングのどれにも同意しない
+      // Decline preferences, statistics and marketing.
       c.submitCustomConsent(false, false, false);
       return true;
     });
@@ -91,7 +86,6 @@ const REJECT_SCRIPT: &str = r"(() => {
   step();
 })();";
 
-/// Cookie の同意バナーで拒否を送るか
 pub(crate) fn enabled() -> bool {
     let defaults = NSUserDefaults::standardUserDefaults();
     let key = NSString::from_str(DEFAULTS_ENABLED);
@@ -103,7 +97,6 @@ pub(crate) fn set_enabled(enabled: bool) {
         .setBool_forKey(enabled, &NSString::from_str(DEFAULTS_ENABLED));
 }
 
-/// ページに入れるスクリプト
 fn reject_script() -> String {
     REJECT_SCRIPT
         .replace("{interval}", &WATCH_INTERVAL_MS.to_string())
@@ -114,7 +107,6 @@ fn reject_script() -> String {
 }
 
 impl WindowController {
-    /// 設定の「プライバシー」の「Cookie の同意を拒否」の行
     pub(super) fn cookie_consent_row(&self) -> super::settings_window::Row {
         super::settings_window::Row {
             title: "Cookie の同意を拒否".into(),
@@ -126,7 +118,6 @@ impl WindowController {
         }
     }
 
-    /// 読み込みが終わったページで、同意管理ツールの API を使って Cookie の同意を拒否する
     pub(crate) fn reject_cookie_consent(&self, web_view: &WKWebView) {
         if !enabled() {
             return;

@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! タブの Web ビュー。右クリックのメニューに、AI に頼む項目（要約・質問・選択した部分の説明）を足す。
+//! Tab web view that adds AI items (summarize, ask, explain selection) to the context menu.
 
 use std::cell::Cell;
 
@@ -19,24 +19,22 @@ use objc2_web_kit::{WKWebView, WKWebViewConfiguration};
 use crate::cocoa::{TargetAction, WebViewExt, menu_item};
 use crate::window::{WindowController, controller_for_window};
 
-/// WebKit の右クリックのメニューで、文章を選んでいるときに出る「コピー」の項目の名前
+/// Identifier of WebKit's "Copy" context menu item, present only when text is selected.
 const COPY_ITEM_IDENTIFIER: &str = "WKMenuItemIdentifierCopy";
 
-/// 選択した部分を説明してもらうときに送る文字数の上限
 const SELECTION_MAX_CHARS: usize = 4000;
 
 define_class!(
-    /// タブの Web ビュー（右クリックのメニューに AI の項目を足す）
     #[unsafe(super(WKWebView, NSView, NSResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "NoctisPageWebView"]
     pub(crate) struct PageWebView;
 
     impl PageWebView {
-        /// クリックなどで入力の対象になったとき、並べて表示しているならこちらを表示中のタブにする
+        /// When focused while in Split View, make this pane the active tab.
         #[unsafe(method(becomeFirstResponder))]
         fn become_first_responder(&self) -> bool {
-            // SAFETY: WKWebView の同名のメソッドを呼ぶ（引数なし、BOOL を返す）
+            // SAFETY: Calls WKWebView's implementation (no arguments, returns BOOL).
             let accepted: bool = unsafe { msg_send![super(self), becomeFirstResponder] };
             if accepted
                 && let Some(controller) = self.window().and_then(|w| controller_for_window(&w))
@@ -48,7 +46,7 @@ define_class!(
 
         #[unsafe(method(willOpenMenu:withEvent:))]
         fn will_open_menu(&self, menu: &NSMenu, event: &NSEvent) {
-            // SAFETY: WKWebView の同名のメソッドを、受け取った引数のまま呼ぶ
+            // SAFETY: Calls WKWebView's implementation with the received arguments unchanged.
             let _: () = unsafe { msg_send![super(self), willOpenMenu: menu, withEvent: event] };
             if let Some(controller) = self.window().and_then(|w| controller_for_window(&w)) {
                 controller.add_peek_menu_item(menu);
@@ -59,13 +57,12 @@ define_class!(
 );
 
 impl PageWebView {
-    /// タブの Web ビューを作る
     pub(crate) fn make(
         mtm: MainThreadMarker,
         frame: NSRect,
         configuration: &WKWebViewConfiguration,
     ) -> Retained<WKWebView> {
-        // SAFETY: WKWebView の指定イニシャライザを、型どおりの引数で呼ぶ
+        // SAFETY: WKWebView's designated initializer, called with correctly typed arguments.
         let this: Retained<Self> = unsafe {
             msg_send![Self::alloc(mtm), initWithFrame: frame, configuration: configuration]
         };
@@ -74,7 +71,7 @@ impl PageWebView {
 }
 
 impl WindowController {
-    /// 右クリックのメニューに、AI に頼む項目を足す（プライベートウィンドウでは足さない）
+    /// Not added in private windows.
     fn add_ai_menu_items(&self, menu: &NSMenu) {
         if self.is_private() {
             return;
@@ -109,7 +106,7 @@ impl WindowController {
         }
     }
 
-    /// 表示中のタブについて AI に頼む（チャットを開き、タブを添付する。`prompt` があればすぐ送る）
+    /// Opens the chat with the active tab attached; sends `prompt` immediately if given.
     pub(crate) fn ask_ai_about_page(&self, prompt: Option<&str>) {
         if self.is_private() {
             return;
@@ -128,7 +125,7 @@ impl WindowController {
         }
     }
 
-    /// 選んだ文章を読み、説明を頼む（選んでいなければ何もしない）
+    /// Does nothing when no text is selected.
     pub(crate) fn explain_selection(&self) {
         let Some(web_view) = self.active_web_view() else {
             return;
@@ -136,7 +133,7 @@ impl WindowController {
         let this = Cell::new(Some(self.retain()));
         let completion = RcBlock::new(move |result: *mut AnyObject, _error: *mut NSError| {
             let Some(this) = this.take() else { return };
-            // SAFETY: WebKit がメインスレッドで、結果（または nil）を渡して呼ぶ
+            // SAFETY: WebKit calls this on the main thread with the result or nil.
             let text = unsafe { result.as_ref() }
                 .and_then(|r| r.downcast_ref::<NSString>().map(ToString::to_string))
                 .unwrap_or_default();

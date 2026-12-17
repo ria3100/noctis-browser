@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! OS に依存しない処理（アドレスバーの入力の解釈、タブの位置、ページ内検索・ズームの段階、エラーページ）。
+//! Platform-independent logic: address bar input, tab placement, find/zoom steps, error pages.
 
 #![forbid(unsafe_code)]
 
@@ -14,7 +14,7 @@ pub mod zoom;
 
 use url::Url;
 
-/// 検索エンジン（アドレスバーなどに URL でないものを入力したときに使う）
+/// Used when address bar input is not a URL.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SearchEngine {
     #[default]
@@ -34,7 +34,6 @@ impl SearchEngine {
         SearchEngine::Brave,
     ];
 
-    /// 保存に使う名前
     pub fn key(self) -> &'static str {
         match self {
             Self::Google => "google",
@@ -49,7 +48,6 @@ impl SearchEngine {
         Self::ALL.into_iter().find(|engine| engine.key() == key)
     }
 
-    /// 画面に出す名前
     pub fn name(self) -> &'static str {
         match self {
             Self::Google => "Google",
@@ -60,7 +58,6 @@ impl SearchEngine {
         }
     }
 
-    /// `query` を検索する URL
     pub fn search_url(self, query: &str) -> Option<Url> {
         let (base, key) = match self {
             Self::Google => ("https://www.google.com/search", "q"),
@@ -75,11 +72,11 @@ impl SearchEngine {
     }
 }
 
-/// アドレスバーの入力を開く URL に変換する。
+/// Converts address bar input into a URL to open.
 ///
-/// - スキーム付きの URL はそのまま使う
-/// - `example.com` や `localhost:8000` のようなホスト名らしき入力は https（localhost は http）を補う
-/// - それ以外は `engine` で検索する
+/// - Input with a scheme is used as is.
+/// - Host-like input (`example.com`, `localhost:8000`) gets https (http for localhost).
+/// - Anything else is searched with `engine`.
 pub fn resolve_location(input: &str, engine: SearchEngine) -> Option<Url> {
     let input = input.trim();
     if input.is_empty() {

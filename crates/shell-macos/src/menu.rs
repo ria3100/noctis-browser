@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! メニューバー。
+//! The main menu bar.
 
 use crate::cocoa::menu_item;
 use std::cell::OnceCell;
@@ -13,10 +13,10 @@ use objc2::{MainThreadMarker, MainThreadOnly, sel};
 use objc2_app_kit::{NSApplication, NSEventModifierFlags, NSMenu, NSMenuItem};
 use objc2_foundation::NSString;
 
-/// 「ブックマーク」メニューの、先頭の固定の項目の数（後ろにブックマークを並べる）
+/// Number of fixed items at the top of the Bookmarks menu; bookmarks follow them.
 pub(crate) const BOOKMARKS_MENU_FIXED_ITEMS: isize = 3;
 
-/// 「ブックマーク」メニューに並べる最大数
+/// Maximum number of bookmarks listed in the Bookmarks menu.
 pub(crate) const BOOKMARKS_MENU_LIMIT: usize = 50;
 
 const COMMAND_SHIFT: NSEventModifierFlags =
@@ -25,15 +25,14 @@ const COMMAND_OPTION: NSEventModifierFlags =
     NSEventModifierFlags(NSEventModifierFlags::Command.0 | NSEventModifierFlags::Option.0);
 
 thread_local! {
-    /// 「ブックマーク」メニュー（開く前にブックマークを並べ直す）
+    /// Repopulated with bookmarks each time it opens.
     static BOOKMARKS_MENU: OnceCell<Retained<NSMenu>> = const { OnceCell::new() };
-    /// 「拡張機能」メニュー（開く前に、表示中のスペースで有効な拡張を並べ直す）
+    /// Repopulated with the current space's enabled extensions each time it opens.
     static EXTENSIONS_MENU: OnceCell<Retained<NSMenu>> = const { OnceCell::new() };
-    /// 「表示」>「レシピを実行」のメニュー（レシピを変えたら並べ直す）
+    /// View > Run Recipe submenu, repopulated when recipes change.
     static RECIPES_MENU: OnceCell<Retained<NSMenu>> = const { OnceCell::new() };
 }
 
-/// 「表示」>「レシピを実行」（中身は refresh_recipes_menu で並べる）
 fn recipes_menu_item(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     let item = submenu(mtm, "レシピを実行", &[]);
     if let Some(menu) = item.submenu() {
@@ -45,14 +44,12 @@ fn recipes_menu_item(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     item
 }
 
-/// 「表示」>「レシピを実行」を、いまのレシピで並べ直す
 pub(crate) fn refresh_recipes_menu(mtm: MainThreadMarker) {
     if let Some(menu) = RECIPES_MENU.with(|m| m.get().cloned()) {
         crate::window::fill_recipe_menu(&menu, None, mtm);
     }
 }
 
-/// メニューバーを作る
 pub(crate) fn build_main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     let main = NSMenu::new(mtm);
     main.addItem(&app_menu(mtm));
@@ -80,24 +77,23 @@ pub(crate) fn build_main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     let help = submenu(mtm, "ヘルプ", &[]);
     main.addItem(&window);
     main.addItem(&help);
-    // AppKit に知らせると、ウィンドウの一覧（ウィンドウ）とメニューの検索欄（ヘルプ）を足してくれる
+    // Registering these lets AppKit add the window list (Window) and the menu search field (Help).
     let app = NSApplication::sharedApplication(mtm);
     app.setWindowsMenu(window.submenu().as_deref());
     app.setHelpMenu(help.submenu().as_deref());
     main
 }
 
-/// 「ブックマーク」メニュー（build_main_menu の前は None）
+/// `None` before `build_main_menu`.
 pub(crate) fn bookmarks_menu() -> Option<Retained<NSMenu>> {
     BOOKMARKS_MENU.with(|m| m.get().cloned())
 }
 
-/// 「拡張機能」メニュー（build_main_menu の前は None）
+/// `None` before `build_main_menu`.
 pub(crate) fn extensions_menu() -> Option<Retained<NSMenu>> {
     EXTENSIONS_MENU.with(|m| m.get().cloned())
 }
 
-/// `menu` が「拡張機能」メニューか
 pub(crate) fn is_extensions_menu(menu: &NSMenu) -> bool {
     EXTENSIONS_MENU.with(|m| {
         m.get()
@@ -105,7 +101,6 @@ pub(crate) fn is_extensions_menu(menu: &NSMenu) -> bool {
     })
 }
 
-/// `menu` が「ブックマーク」メニューか
 pub(crate) fn is_bookmarks_menu(menu: &NSMenu) -> bool {
     BOOKMARKS_MENU.with(|m| {
         m.get()
@@ -141,7 +136,6 @@ fn submenu(
     holder
 }
 
-/// アプリのメニュー
 fn app_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     submenu(
         mtm,
@@ -162,7 +156,6 @@ fn app_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     )
 }
 
-/// 「ファイル」メニュー（タブとウィンドウ）
 fn file_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     let mut items = vec![
         item(mtm, "新規タブ", Some(sel!(newTab:)), "t"),
@@ -210,7 +203,7 @@ fn file_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
             COMMAND_SHIFT,
         ),
     ];
-    // ⌘1〜⌘9 は、メニューに出さずにショートカットだけ効かせる
+    // ⌘1–⌘9 work as shortcuts without appearing in the menu.
     for number in 1..=9 {
         let title = if number == 9 {
             "最後のタブを表示".to_owned()
@@ -231,7 +224,7 @@ fn file_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     submenu(mtm, "ファイル", &items)
 }
 
-/// 「編集」メニュー。編集操作はファーストレスポンダ（WKWebView やアドレスバー）が処理する
+/// Edit actions are handled by the first responder (WKWebView or the address bar).
 fn edit_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     submenu(
         mtm,
@@ -262,7 +255,6 @@ fn edit_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     )
 }
 
-/// 「表示」メニュー
 fn view_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     submenu(
         mtm,
@@ -345,8 +337,8 @@ fn view_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     )
 }
 
-/// 「スペース」メニュー。編集・削除は表示中のタブのスペースに対して行う
-/// （tag を -1 にして、サイドバーの右クリックメニューの項目と区別する）
+/// Edit and delete act on the current tab's space. Tag -1 distinguishes these items from the
+/// sidebar context menu's.
 fn space_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     let items = [
         item(mtm, "新規スペース…", Some(sel!(newSpace:)), ""),
@@ -360,7 +352,6 @@ fn space_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     submenu(mtm, "スペース", &items)
 }
 
-/// 「履歴」メニュー
 fn history_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     submenu(
         mtm,
@@ -374,7 +365,6 @@ fn history_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     )
 }
 
-/// 「ブックマーク」メニュー（固定の項目の後ろに、開くたびにブックマークを並べる）
 fn bookmarks_menu_item(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     submenu(
         mtm,
@@ -400,7 +390,7 @@ fn bookmarks_menu_item(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     )
 }
 
-/// 「ウィンドウ」メニュー（開いているウィンドウの一覧は AppKit が後ろに足す）
+/// AppKit appends the list of open windows.
 fn window_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     submenu(
         mtm,
@@ -414,7 +404,6 @@ fn window_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     )
 }
 
-/// 「開発」メニュー
 fn develop_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     submenu(
         mtm,

@@ -2,12 +2,12 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! タブの並びの中の位置の計算（キーボードでのタブの切り替え）。
+//! Tab index arithmetic for keyboard tab switching.
 
-/// ⌘9 は、タブの数によらず最後のタブを選ぶ
+/// ⌘9 always selects the last tab, regardless of the tab count.
 const LAST_TAB_NUMBER: usize = 9;
 
-/// ⌘1〜⌘9 の `number` で選ぶタブの位置（0 から）。`count` 個のタブにその位置がなければ None
+/// Zero-based index selected by ⌘`number` among `count` tabs, or `None` if out of range.
 #[must_use]
 pub fn index_for_number(number: usize, count: usize) -> Option<usize> {
     let index = if number == LAST_TAB_NUMBER {
@@ -18,14 +18,13 @@ pub fn index_for_number(number: usize, count: usize) -> Option<usize> {
     (index < count).then_some(index)
 }
 
-/// 次のタブか前のタブか
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Neighbor {
     Next,
     Previous,
 }
 
-/// `count` 個のタブで `current` 番目（0 から）の隣のタブの位置。端からは反対の端に回る
+/// Index of the tab next to `current`, wrapping around at either end.
 #[must_use]
 pub fn neighbor_index(current: usize, count: usize, neighbor: Neighbor) -> Option<usize> {
     if current >= count {

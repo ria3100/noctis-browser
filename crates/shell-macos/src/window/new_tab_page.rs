@@ -2,11 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! 新しいタブのページ（何も読み込んでいないタブの上に重ねる）。
+//! New tab page, overlaid on tabs that have nothing loaded.
 //!
-//! 中央に検索の入力欄（既定の検索エンジン。URL も入力できる）、その下にスペースのショートカットを
-//! アイコンと題名で格子状に並べる。ショートカットは右クリックで編集・削除し、「ショートカットを追加」で足す。
-//! Web ページではなく AppKit の部品で作る（ページから触れられないように）。
+//! A search field (default engine; URLs also accepted) above a grid of the space's shortcuts. Built from
+//! AppKit views rather than a web page so pages cannot reach it.
 
 use std::cell::{Cell, OnceCell, RefCell};
 
@@ -29,41 +28,39 @@ use crate::shortcuts::{self, MAX_SHORTCUTS, Shortcut};
 use crate::ui::{FlippedView, symbol_image};
 use crate::window::{WindowController, all_controllers, controller_for_view};
 
-/// 検索の入力欄の大きさと角の丸み
+/// Search field size, in points.
 const SEARCH_MAX_WIDTH: f64 = 560.0;
 const SEARCH_HEIGHT: f64 = 46.0;
 
-/// 検索の入力欄の文字の大きさ
 const SEARCH_FONT_SIZE: f64 = 16.0;
 
-/// 入力欄の背景と枠線の濃さ（文字色に対して。チャットの入力欄と同じ）
+/// Search field fill and border alpha, relative to the label color.
 const SEARCH_FILL_ALPHA: f64 = 0.06;
 const SEARCH_BORDER_ALPHA: f64 = 0.14;
 
-/// ショートカットの 1 つの大きさと間隔
+/// Shortcut tile size and gap, in points.
 const TILE_WIDTH: f64 = 104.0;
 const TILE_HEIGHT: f64 = 100.0;
 const TILE_GAP: f64 = 8.0;
 
-/// 1 行に並べる数
 const TILE_COLUMNS: usize = 5;
 
-/// アイコンの丸の大きさと、中のサイトのアイコンの大きさ
+/// Icon circle size and the favicon size inside it, in points.
 const TILE_ICON_SIZE: f64 = 48.0;
 const TILE_FAVICON_SIZE: f64 = 26.0;
 
-/// アイコンの丸の濃さと、カーソルを乗せたときの背景の濃さ（文字色に対して）
+/// Icon circle and hover background alpha (relative to the label color), and corner radius.
 const TILE_ICON_FILL_ALPHA: f64 = 0.08;
 const TILE_HOVER_ALPHA: f64 = 0.07;
 const TILE_CORNER_RADIUS: f64 = 10.0;
 
-/// 検索の入力欄とショートカットの間
+/// Gap between the search field and the shortcuts, in points.
 const SEARCH_TO_GRID: f64 = 36.0;
 
-/// 中身（入力欄とショートカット）の上端を、ページの高さのどこに置くか（上からの割合）
+/// Top of the content as a fraction of the page height.
 const CONTENT_TOP_RATIO: f64 = 0.28;
 
-/// 「ショートカットを追加」の tag（ショートカットの位置と区別する）
+/// Distinguishes the add button from shortcut indices.
 const ADD_TAG: isize = -1;
 
 #[derive(Default)]
@@ -74,14 +71,14 @@ pub(crate) struct NewTabPageIvars {
     search_icon: OnceCell<Retained<NSImageView>>,
     field: OnceCell<Retained<NSTextField>>,
     grid: OnceCell<Retained<FlippedView>>,
-    /// 並べているショートカットのスペース（プライベートウィンドウでは None で、ショートカットを出さない）
+    /// `None` in private windows, which show no shortcuts.
     space: RefCell<Option<String>>,
-    /// 並べているショートカットの数（「追加」を含まない）
+    /// Number of shortcuts, excluding the add button.
     count: Cell<usize>,
 }
 
 define_class!(
-    /// 新しいタブのページ（ボタンや入力欄の target）
+    /// Target of the page's buttons and search field.
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "NoctisNewTabPage"]
@@ -89,7 +86,6 @@ define_class!(
     pub(crate) struct NewTabPage;
 
     impl NewTabPage {
-        /// 検索の入力欄で Enter を押した
         #[unsafe(method(search:))]
         fn search(&self, sender: &NSTextField) {
             let text = sender.stringValue().to_string();
@@ -101,7 +97,6 @@ define_class!(
             }
         }
 
-        /// ショートカット（または「ショートカットを追加」）を押した
         #[unsafe(method(openShortcut:))]
         fn open_shortcut(&self, sender: &NSButton) {
             let tag = sender.tag();
@@ -149,21 +144,20 @@ impl NewTabPage {
     pub(crate) fn new(mtm: MainThreadMarker) -> Retained<Self> {
         let this: Retained<Self> = {
             let this = Self::alloc(mtm).set_ivars(NewTabPageIvars::default());
-            // SAFETY: NSObject の init を呼ぶだけ
+            // SAFETY: Calls NSObject's `init`.
             unsafe { msg_send![super(this), init] }
         };
         this.build();
         this
     }
 
-    /// ページ全体のビュー
     pub(crate) fn view(&self) -> &NSVisualEffectView {
         self.ivars().root.get().expect("built in new")
     }
 
     fn build(&self) {
         let mtm = self.mtm();
-        // 背景はチャットのカラムと同じ（デスクトップを透かすぼかしに色を重ね、アクティブかどうかで濃さを変える）
+        // Same backdrop as the chat column: tinted desktop blur whose density follows the window's active state.
         let root = crate::ui::chrome_backdrop(mtm);
         crate::ui::round_corners(&root, crate::window::layout::PAGE_CORNER_RADIUS);
         let content = flipped_view(mtm);
@@ -211,13 +205,12 @@ impl NewTabPage {
         let _ = ivars.grid.set(grid);
     }
 
-    /// `space` のショートカットを並べ直す（None ならショートカットを出さない）
+    /// Rebuilds the shortcuts for `space`; `None` shows none.
     pub(crate) fn show_space(&self, space: Option<&str>) {
         self.ivars().space.replace(space.map(str::to_owned));
         self.rebuild();
     }
 
-    /// ショートカットを並べ直す
     fn rebuild(&self) {
         let ivars = self.ivars();
         if let Some(field) = ivars.field.get() {
@@ -247,7 +240,7 @@ impl NewTabPage {
                 isize::try_from(index).unwrap_or(0),
             );
             tile.setToolTip(Some(&NSString::from_str(&shortcut.url)));
-            // SAFETY: メニューはボタンが持つ（右クリックで出す）。中の項目の target はこのページで、ボタンより長く生きる
+            // SAFETY: The button retains the menu; its items target this page, which outlives the button.
             unsafe { tile.setMenu(Some(&self.tile_menu(index))) };
             grid.addSubview(&tile);
         }
@@ -273,7 +266,6 @@ impl NewTabPage {
         button
     }
 
-    /// ショートカットの右クリックのメニュー
     fn tile_menu(&self, index: usize) -> Retained<NSMenu> {
         let mtm = self.mtm();
         let menu = NSMenu::new(mtm);
@@ -290,7 +282,6 @@ impl NewTabPage {
         menu
     }
 
-    /// 大きさに合わせて並べる
     pub(crate) fn layout(&self) {
         let ivars = self.ivars();
         let (Some(root), Some(search_box), Some(icon), Some(field), Some(grid)) = (
@@ -330,20 +321,23 @@ impl NewTabPage {
             ),
         ));
 
-        // ショートカット（入りきらなければ列を減らす）
+        // Reduce columns when the tiles don't fit.
         let tiles = grid.subviews();
         let count = tiles.len();
         #[expect(
             clippy::cast_possible_truncation,
             clippy::cast_sign_loss,
-            reason = "幅から求める列の数は小さい正の数"
+            reason = "the column count derived from the width is a small positive number"
         )]
         let fit = ((bounds.size.width - 48.0 + TILE_GAP) / (TILE_WIDTH + TILE_GAP))
             .floor()
             .max(1.0) as usize;
         let columns = TILE_COLUMNS.min(fit).min(count.max(1));
         let rows = count.div_ceil(columns);
-        #[expect(clippy::cast_precision_loss, reason = "列と行の数は小さい")]
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "column and row counts are small"
+        )]
         let (grid_width, grid_height) = (
             columns as f64 * (TILE_WIDTH + TILE_GAP) - TILE_GAP,
             rows as f64 * (TILE_HEIGHT + TILE_GAP) - TILE_GAP,
@@ -356,7 +350,7 @@ impl NewTabPage {
             NSSize::new(grid_width.max(0.0), grid_height.max(0.0)),
         ));
         for (index, tile) in tiles.iter().enumerate() {
-            #[expect(clippy::cast_precision_loss, reason = "位置は小さい")]
+            #[expect(clippy::cast_precision_loss, reason = "positions are small")]
             let (column, row) = ((index % columns) as f64, (index / columns) as f64);
             tile.setFrame(NSRect::new(
                 NSPoint::new(
@@ -368,7 +362,7 @@ impl NewTabPage {
         }
     }
 
-    /// ショートカットを追加・編集するシート（`index` が None なら追加）
+    /// Sheet for adding (`index` is `None`) or editing a shortcut.
     fn edit(&self, index: Option<usize>) {
         let Some(space) = self.ivars().space.borrow().clone() else {
             return;
@@ -441,13 +435,12 @@ impl NewTabPage {
     }
 }
 
-/// 上から並べるビュー
 fn flipped_view(mtm: MainThreadMarker) -> Retained<FlippedView> {
-    // SAFETY: FlippedView は NSView の子クラスで、init で使える状態になる
+    // SAFETY: FlippedView subclasses NSView and is usable after `init`.
     unsafe { msg_send![FlippedView::alloc(mtm), init] }
 }
 
-/// ショートカットのアイコン（サイトのアイコンがなければ地球のマーク）
+/// Falls back to a globe symbol when the site has no icon.
 fn shortcut_icon(shortcut: &Shortcut) -> Retained<NSImage> {
     let favicon = shortcut
         .icon
@@ -456,13 +449,13 @@ fn shortcut_icon(shortcut: &Shortcut) -> Retained<NSImage> {
     composed_icon(favicon, "globe")
 }
 
-/// 丸の中にサイトのアイコン（なければ SF Symbols の `symbol`）を描いた画像
+/// The favicon (or SF Symbol `symbol`) drawn inside a circle.
 fn composed_icon(favicon: Option<Retained<NSImage>>, symbol: &str) -> Retained<NSImage> {
     let symbol = symbol_image(symbol, "").map(|image| {
         let configuration =
             objc2_app_kit::NSImageSymbolConfiguration::configurationWithPointSize_weight(
                 18.0,
-                // SAFETY: AppKit が定義する変更されない定数を読むだけ
+                // SAFETY: Reads an immutable AppKit-defined constant.
                 unsafe { objc2_app_kit::NSFontWeightRegular },
             );
         image
@@ -470,7 +463,7 @@ fn composed_icon(favicon: Option<Retained<NSImage>>, symbol: &str) -> Retained<N
             .unwrap_or(image)
     });
     let handler = RcBlock::new(move |rect: NSRect| -> Bool {
-        // 描くときの外観の色になる（ライト・ダークに追従する）
+        // Resolved with the drawing appearance, so it follows light/dark.
         NSColor::labelColor()
             .colorWithAlphaComponent(TILE_ICON_FILL_ALPHA)
             .setFill();
@@ -487,7 +480,7 @@ fn composed_icon(favicon: Option<Retained<NSImage>>, symbol: &str) -> Retained<N
         if let Some(favicon) = &favicon {
             favicon.drawInRect(inner(NSSize::new(TILE_FAVICON_SIZE, TILE_FAVICON_SIZE)));
         } else if let Some(symbol) = &symbol {
-            // SF Symbols はテンプレート画像なので、文字色で塗ってから描く
+            // SF Symbols are template images; tint with the label color before drawing.
             let tinted = tinted(symbol, &NSColor::secondaryLabelColor());
             tinted.drawInRect(inner(symbol.size()));
         }
@@ -500,7 +493,6 @@ fn composed_icon(favicon: Option<Retained<NSImage>>, symbol: &str) -> Retained<N
     )
 }
 
-/// テンプレート画像を `color` で塗った画像
 fn tinted(image: &NSImage, color: &NSColor) -> Retained<NSImage> {
     let image = image.retain_image();
     let color = color.retain_color();
@@ -535,7 +527,7 @@ impl RetainColor for NSColor {
 }
 
 define_class!(
-    /// ショートカットのボタン（カーソルを乗せると角丸の背景が出る）。ivars は、カーソルが乗っているか
+    /// Shortcut button with a rounded hover background; ivars track whether the cursor is over it.
     #[unsafe(super(NSButton, NSControl, NSView, NSResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "NoctisShortcutTile"]
@@ -551,7 +543,7 @@ define_class!(
             let options = NSTrackingAreaOptions::MouseEnteredAndExited
                 | NSTrackingAreaOptions::ActiveInActiveApp
                 | NSTrackingAreaOptions::InVisibleRect;
-            // SAFETY: owner は自分自身で、追跡領域より長く生きる（取り除くのも自分）。userInfo は渡さない
+            // SAFETY: The owner is self, which outlives the tracking area and removes it; no userInfo.
             let area = unsafe {
                 NSTrackingArea::initWithRect_options_owner_userInfo(
                     NSTrackingArea::alloc(),
@@ -562,7 +554,7 @@ define_class!(
                 )
             };
             self.addTrackingArea(&area);
-            // SAFETY: NSView の同名のメソッドを呼ぶだけ
+            // SAFETY: Calls NSView's implementation of the same method.
             let _: () = unsafe { msg_send![super(self), updateTrackingAreas] };
         }
 
@@ -591,7 +583,7 @@ define_class!(
                 )
                 .fill();
             }
-            // SAFETY: NSButton の同名のメソッドで、アイコンと題名を描く
+            // SAFETY: Calls NSButton's implementation, which draws the icon and title.
             let _: () = unsafe { msg_send![super(self), drawRect: rect] };
         }
     }
@@ -600,7 +592,7 @@ define_class!(
 impl TileButton {
     fn new(mtm: MainThreadMarker) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(Cell::new(false));
-        // SAFETY: NSButton の指定イニシャライザ（NSView から継ぐ）を呼ぶ
+        // SAFETY: Calls NSButton's designated initializer (inherited from NSView).
         let this: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: NSRect::ZERO] };
         this.setBordered(false);
         this.setImageScaling(NSImageScaling::ScaleNone);
@@ -610,7 +602,7 @@ impl TileButton {
 }
 
 impl WindowController {
-    /// 新しいタブのページから開く（ページを出しているタブで読み込み、そのページを入力の対象にする）
+    /// Loads `url` in the tab showing the new tab page and focuses the page.
     pub(crate) fn open_from_new_tab_page(&self, url: &url::Url) {
         let shown = self.ivars().new_tab_page_tab.get();
         let web_view = shown
@@ -631,7 +623,7 @@ impl WindowController {
         }
     }
 
-    /// 表示中のタブ（Split View ならもう一方のタブも）が何も読み込んでいなければ、新しいタブのページを重ねる
+    /// Overlays the new tab page if the active tab (or either Split View tab) has nothing loaded.
     pub(crate) fn refresh_new_tab_page(&self) {
         let ivars = self.ivars();
         let candidates = [ivars.active_tab.get(), self.split_partner()];
@@ -658,7 +650,7 @@ impl WindowController {
             }
             return;
         };
-        // Split View で出す側が変わったら、置き直す
+        // Reposition when the Split View side showing the page changes.
         if previous != Some(id) && ivars.new_tab_page.get().is_some() {
             self.layout_content();
         }
@@ -667,7 +659,6 @@ impl WindowController {
         page.view().setHidden(false);
     }
 
-    /// 新しいタブのページを出しているか
     pub(crate) fn new_tab_page_shown(&self) -> bool {
         self.ivars()
             .new_tab_page
@@ -675,7 +666,7 @@ impl WindowController {
             .is_some_and(|page| !page.view().isHidden())
     }
 
-    /// 新しいタブのページ（初めてなら作り、ページの領域の上に置く）
+    /// Creates the page on first use, above the page area.
     fn new_tab_page(&self) -> Retained<NewTabPage> {
         let ivars = self.ivars();
         if let Some(page) = ivars.new_tab_page.get() {
@@ -703,14 +694,14 @@ impl WindowController {
         page
     }
 
-    /// ウィンドウがアクティブかどうかに合わせて、背景に重ねる色の濃さを変える（非アクティブのときも透かす）
+    /// Adjusts the backdrop tint to the window's active state; stays translucent while inactive.
     pub(crate) fn set_new_tab_page_active(&self, active: bool) {
         if let Some(page) = self.ivars().new_tab_page.get() {
             crate::ui::set_new_tab_page_backdrop_active(page.view(), active);
         }
     }
 
-    /// 新しいタブのページを置く（`frame` はツールバーの下のページの領域。Split View ならそのタブの側だけ）
+    /// `frame` is the page area below the toolbar; in Split View, only that tab's side.
     pub(crate) fn layout_new_tab_page(&self, frame: NSRect) {
         if let Some(page) = self.ivars().new_tab_page.get() {
             let pane = self
@@ -733,7 +724,7 @@ impl WindowController {
     }
 }
 
-/// ショートカットが変わった。すべてのウィンドウの新しいタブのページを並べ直す
+/// Rebuilds the new tab page in every window after shortcuts change.
 pub(crate) fn shortcuts_changed() {
     for controller in all_controllers() {
         controller.refresh_new_tab_page();

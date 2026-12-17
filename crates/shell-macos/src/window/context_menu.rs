@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! ページの右クリックメニューの調整。
+//! Adjustments to the page context menu.
 
 use crate::cocoa::{TargetAction, menu_item, set_represented_object};
 use objc2::rc::Retained;
@@ -15,10 +15,9 @@ use crate::ui::symbol_image;
 use crate::webkit::responds_to;
 use crate::window::WindowController;
 
-/// 右クリックメニューの「新しいタブで開く」のアイコン
 pub(crate) const NEW_TAB_SYMBOL: &str = "plus.square.on.square";
 
-/// 右クリックメニューに足す項目（`url` を representedObject に持つ）
+/// A context menu item carrying `url` as its representedObject.
 pub(crate) fn context_menu_item(
     mtm: MainThreadMarker,
     title: &str,
@@ -33,24 +32,24 @@ pub(crate) fn context_menu_item(
 }
 
 impl WindowController {
-    /// 右クリックメニューの、新規ウインドウで開く項目を作り替える。
-    /// WebKit の既定ではどれも createWebView（noctis ではタブ）になり、項目名と動きが合わないため
+    /// Replaces the "open in new window" items. WebKit routes them all through
+    /// createWebView (a tab here), so their titles would not match the behaviour.
     pub(crate) fn adjust_context_menu(&self, menu: &NSMenu, element: &AnyObject) {
         let hit_test: Option<Retained<AnyObject>> = if responds_to(element, sel!(hitTestResult)) {
-            // SAFETY: 確かめた非公開 API。_WKContextMenuElementInfo の
-            // `- (_WKHitTestResult *)hitTestResult` を想定し、nil も Option で受ける
+            // SAFETY: Private API checked with respondsToSelector:; returns
+            // `_WKHitTestResult *` or nil, received as Option.
             unsafe { msg_send![element, hitTestResult] }
         } else {
             None
         };
-        // 非公開の getter（absoluteLinkURL / absoluteImageURL）。ないキーの valueForKey: は例外になるので、
-        // メソッドがあるときだけ呼ぶ
+        // Private getters (absoluteLinkURL / absoluteImageURL). valueForKey: throws on
+        // unknown keys, so only call them when the method exists.
         let url_of = |selector: Sel| -> Option<Retained<NSURL>> {
             let hit_test = hit_test.as_ref()?;
             if !responds_to(&**hit_test, selector) {
                 return None;
             }
-            // SAFETY: 確かめた getter。オブジェクト（NSURL）か nil を返す。型は downcast で確かめる
+            // SAFETY: Getter checked with respondsToSelector:; returns an object or nil, type-checked via downcast.
             let value: Option<Retained<AnyObject>> =
                 unsafe { msg_send![&**hit_test, performSelector: selector] };
             value?.downcast::<NSURL>().ok()

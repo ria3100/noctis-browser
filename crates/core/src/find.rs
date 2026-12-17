@@ -2,17 +2,16 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! ページ内検索で選んでいる一致の番号。
+//! Selected match index for find-in-page.
 
-/// 探す向き
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Direction {
     Forward,
     Backward,
 }
 
-/// `count` 件中の `index` 件目（1 から）を選んでいるときに、`direction` へ 1 つ進めた番号。
-/// 端まで来たら反対の端に戻る。`count` が 0 なら 1 件として扱う
+/// Index after moving one step in `direction` from match `index` (1-based) of `count`.
+/// Wraps around at either end; a `count` of 0 is treated as 1.
 #[must_use]
 pub fn next_match_index(index: usize, count: usize, direction: Direction) -> usize {
     let count = count.max(1);

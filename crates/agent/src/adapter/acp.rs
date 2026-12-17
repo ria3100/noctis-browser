@@ -2,12 +2,13 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! ACP（Agent Client Protocol）を話すエージェントのアダプタ。いまは agy（`agy acp`）に使う。
+//! Adapter for agents speaking ACP (Agent Client Protocol), used for agy (`agy acp`).
 //!
-//! 流れ: initialize → session/new（続きなら session/load）→ session/prompt を繰り返す。
-//! 返答は session/update の通知で少しずつ届き、session/prompt の返事で 1 回の返答が終わる。
-//! エージェントからの許可の依頼（session/request_permission）は、noctis のツールなら許可し
-//! （確認の方針は noctis 側で守る）、それ以外はすべて拒否する。ファイルや端末の要求には応じない。
+//! Flow: initialize → session/new (session/load to resume) → repeated session/prompt.
+//! Replies stream in as session/update notifications; the session/prompt response ends a turn.
+//! Permission requests (session/request_permission) are granted for noctis tools, whose
+//! confirmation policy noctis enforces itself, and denied otherwise. File and terminal requests
+//! are not served.
 
 use std::collections::VecDeque;
 
@@ -16,38 +17,32 @@ use serde_json::{Value, json};
 use super::{AgentEvent, Bridge, ModelSettings, Output, ToolStatus};
 use crate::mcp::SERVER_NAME;
 
-/// noctis のツールの名前の前に付く文字列（agy は `mcp_<サーバー>_<ツール>` にする）
+/// Prefix of noctis tool names (agy names tools `mcp_<server>_<tool>`).
 const TOOL_PREFIX: &str = "mcp_noctis_";
 
-/// 要求の ID（返事をどの要求のものか見分ける）
+/// Request IDs, used to match responses to requests.
 const INITIALIZE: u64 = 1;
 const OPEN_SESSION: u64 = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum State {
-    /// initialize の返事を待っている
     Initializing,
-    /// session/new か session/load の返事を待っている
     Opening,
-    /// プロンプトを受け付ける
     Ready,
 }
 
-/// ACP の 1 つの会話
 #[derive(Debug)]
 pub struct AcpAdapter {
     state: State,
     cwd: String,
     bridge: Bridge,
-    /// 続きから始める会話の ID
     resume: Option<String>,
     session: Option<String>,
-    /// 準備ができる前に受けたプロンプト
     queued: VecDeque<String>,
-    /// 返事を待っている session/prompt の ID
+    /// IDs of session/prompt requests awaiting a response.
     prompt_ids: Vec<u64>,
     next_id: u64,
-    /// 選んだモデルと思考の深さ（会話を開いたら送る）
+    /// Selected model and thinking level, sent once the session opens.
     settings: ModelSettings,
 }
 
@@ -66,7 +61,7 @@ impl AcpAdapter {
         }
     }
 
-    /// agy の起動の引数。`data_dir` は noctis 専用の agy のデータの置き場所
+    /// `data_dir` is the agy data directory dedicated to noctis.
     pub fn agy_arguments(data_dir: &str) -> Vec<String> {
         ["acp", "--gemini-dir", data_dir, "--disable-telemetry"]
             .into_iter()
@@ -74,10 +69,9 @@ impl AcpAdapter {
             .collect()
     }
 
-    /// agy の設定（noctis 専用の置き場所の `antigravity-cli/settings.json`）。作業フォルダの外を読ませない
+    /// agy settings (`antigravity-cli/settings.json` in the dedicated directory); forbids access outside the working folder.
     pub const AGY_SETTINGS: &str = r#"{"allowNonWorkspaceAccess": false}"#;
 
-    /// 起動したらすぐ送る行
     pub fn start(&mut self) -> Vec<String> {
         vec![request(
             INITIALIZE,
@@ -89,7 +83,7 @@ impl AcpAdapter {
         )]
     }
 
-    /// ユーザーの発言を送る行（準備ができていなければ、できてから送る）
+    /// Queued until the session is ready.
     pub fn prompt(&mut self, text: &str) -> Vec<String> {
         if self.state != State::Ready {
             self.queued.push_back(text.to_owned());
@@ -98,7 +92,6 @@ impl AcpAdapter {
         self.send_prompt(text)
     }
 
-    /// 返答を止める行
     pub fn cancel(&mut self) -> Vec<String> {
         self.queued.clear();
         match &self.session {
@@ -110,7 +103,7 @@ impl AcpAdapter {
         }
     }
 
-    /// モデルと思考の深さを変える行（会話を開く前なら、開いたときに送る）
+    /// Sent when the session opens if it is not open yet.
     pub fn set_settings(&mut self, settings: ModelSettings) -> Vec<String> {
         self.settings = settings;
         if self.state == State::Ready {
@@ -120,8 +113,8 @@ impl AcpAdapter {
         }
     }
 
-    /// 選んだモデルと思考の深さを、ACP の設定（session/set_config_option）で送る行。
-    /// 返事は使わない（失敗してもエージェントの既定のまま続ける）
+    /// session/set_config_option lines for the selected model and thinking level. Responses are
+    /// ignored; on failure the agent keeps its defaults.
     fn settings_lines(&mut self) -> Vec<String> {
         let Some(session) = self.session.clone() else {
             return Vec::new();
@@ -167,7 +160,6 @@ impl AcpAdapter {
         json!([{ "name": SERVER_NAME, "command": self.bridge.program, "args": [], "env": env }])
     }
 
-    /// 届いた 1 行を処理する
     pub fn handle(&mut self, line: &str) -> Output {
         let mut output = Output::default();
         let Ok(message) = serde_json::from_str::<Value>(line) else {
@@ -175,19 +167,16 @@ impl AcpAdapter {
         };
         let method = message["method"].as_str();
         match (method, message.get("id")) {
-            // エージェントからの要求
             (Some(method), Some(id)) => {
                 let reply = Self::answer(method, id, &message["params"], &mut output);
                 output.replies.push(reply);
             }
-            // 通知
             (Some("session/update"), None) => {
-                // 続きから始めるときに流れてくる過去のやりとりは出さない（noctis が自分で保存している）
+                // Skip replayed history when resuming; noctis stores it itself.
                 if self.state == State::Ready {
                     Self::update(&message["params"]["update"], &mut output);
                 }
             }
-            // こちらの要求への返事
             (None, Some(id)) => {
                 self.response(id.as_u64().unwrap_or_default(), &message, &mut output);
             }
@@ -288,7 +277,6 @@ impl AcpAdapter {
         }
     }
 
-    /// エージェントからの要求に答える
     fn answer(method: &str, id: &Value, params: &Value, output: &mut Output) -> String {
         if method != "session/request_permission" {
             return json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": "not supported by noctis" } })
@@ -298,7 +286,7 @@ impl AcpAdapter {
         let allow = params["toolCall"]["name"]
             .as_str()
             .is_some_and(|name| name.starts_with(TOOL_PREFIX));
-        // noctis のツールは「常に許可」で答え、2 回目からは尋ねられないようにする（なければ「今回だけ」）
+        // Answer "always allow" for noctis tools so they are not asked again (fall back to "allow once").
         let wanted: &[&str] = if allow {
             &["allow_always", "allow_once"]
         } else {
@@ -320,7 +308,7 @@ impl AcpAdapter {
     }
 }
 
-/// ツールの名前（noctis のツールなら `click` など、それ以外は題名）
+/// `click` etc. for noctis tools, the title otherwise.
 fn tool_name(tool_call: &Value) -> String {
     match tool_call["name"].as_str() {
         Some(name) => name.strip_prefix(TOOL_PREFIX).unwrap_or(name).to_owned(),

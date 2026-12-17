@@ -2,13 +2,11 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! 設定ウィンドウの「拡張機能」。
+//! The Extensions pane of the settings window: a box of install sources (Chrome Web Store, file,
+//! Safari extensions) followed by one box per installed extension with per-space enablement,
+//! private windows, toolbar pinning, options, and removal.
 //!
-//! 上の枠に追加の方法（Chrome ウェブストア・ファイル・Safari 拡張）を並べ、その下に
-//! 入れた拡張ごとの枠を置く。拡張の枠では、スペースごとの有効・無効、プライベートウィンドウ、
-//! ツールバーに表示、拡張の設定、削除を扱う。
-//!
-//! 拡張ごとのスイッチとボタンは、どの拡張の何かを identifier（`種類:拡張の ID[:スペースの ID]`）に入れる。
+//! Per-extension controls encode their target in the identifier as `kind:extension id[:space id]`.
 
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -27,13 +25,12 @@ use super::settings_window::Row;
 use crate::cocoa::TargetAction;
 use crate::extensions::{self, Installed, PRIVATE_KEY, Source, install};
 
-/// Chrome ウェブストアの URL を入れる欄の幅
+/// Width of the Chrome Web Store URL field.
 const STORE_FIELD_WIDTH: f64 = 320.0;
 
-/// 入力欄の高さ
 const STORE_FIELD_HEIGHT: f64 = 24.0;
 
-/// スイッチ・ボタンの identifier の種類
+/// Identifier kinds for per-extension switches and buttons.
 const KIND_SPACE: &str = "space";
 const KIND_PRIVATE: &str = "private";
 const KIND_PINNED: &str = "pinned";
@@ -41,7 +38,6 @@ const KIND_OPTIONS: &str = "options";
 const KIND_REMOVE: &str = "remove";
 
 impl WindowController {
-    /// 「拡張機能」の見出しと行
     pub(super) fn extension_sections(&self) -> Vec<(Option<String>, Vec<Row>)> {
         let mut sections = vec![(Some("追加".to_owned()), self.extension_add_rows())];
         for entry in extensions::installed() {
@@ -73,7 +69,7 @@ impl WindowController {
         ]
     }
 
-    /// Safari 拡張を選ぶプルダウン（項目の tag が一覧の位置）
+    /// Item tags are indices into the found extensions.
     fn safari_extension_popup(&self) -> Retained<NSView> {
         let mtm = self.mtm();
         let popup = NSPopUpButton::initWithFrame_pullsDown(
@@ -81,7 +77,7 @@ impl WindowController {
             NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(0.0, 0.0)),
             true,
         );
-        // プルダウンの最初の項目は、ボタンの題名になる
+        // In a pull-down menu the first item is the button title.
         popup.addItemWithTitle(&NSString::from_str("追加"));
         let found = install::safari_extensions();
         if found.is_empty() {
@@ -101,7 +97,6 @@ impl WindowController {
         Retained::into_super(Retained::into_super(Retained::into_super(popup)))
     }
 
-    /// 拡張の枠の行
     fn extension_rows(&self, entry: &Installed) -> Vec<Row> {
         let extension = extensions::extension(&entry.id);
         let mut info = vec![source_text(&entry.source)];
@@ -114,7 +109,7 @@ impl WindowController {
                 info.push(format!("使えない権限: {}", unsupported.join("、")));
             }
         }
-        // SAFETY: 読み込んだ拡張の値を読むだけ
+        // SAFETY: Reads properties of a loaded extension.
         let description = extension
             .as_ref()
             .and_then(|e| unsafe { e.displayDescription() })
@@ -146,7 +141,7 @@ impl WindowController {
         });
         if extension
             .as_ref()
-            // SAFETY: 読み込んだ拡張の値を読むだけ
+            // SAFETY: Reads properties of a loaded extension.
             .is_some_and(|e| unsafe { e.hasOptionsPage() })
         {
             rows.push(Row {
@@ -170,7 +165,6 @@ impl WindowController {
         view
     }
 
-    /// 拡張ごとのスイッチを切り替えた
     pub(crate) fn extension_switch_changed(sender: &NSSwitch) {
         let on = sender.state() == objc2_app_kit::NSControlStateValueOn;
         let identifier = sender.identifier().map_or_default(|i| i.to_string());
@@ -183,7 +177,6 @@ impl WindowController {
         }
     }
 
-    /// 拡張ごとのボタンを押した
     pub(crate) fn extension_button_pressed(&self, sender: &NSButton) {
         let identifier = sender.identifier().map_or_default(|i| i.to_string());
         match identifier.split_once(':') {
@@ -193,7 +186,6 @@ impl WindowController {
         }
     }
 
-    /// 設定ウィンドウにシートを出す
     fn present_settings_sheet(
         &self,
         alert: &NSAlert,
@@ -202,7 +194,7 @@ impl WindowController {
         let Some(window) = self.settings_window() else {
             return;
         };
-        // シートが閉じるまで NSAlert を保つ（完了ハンドラが持つ）
+        // The completion handler keeps the NSAlert alive until the sheet closes.
         let keep = alert.retain_alert();
         let handler = RcBlock::new(move |response: NSModalResponse| {
             let _ = &keep;
@@ -211,7 +203,6 @@ impl WindowController {
         alert.beginSheetModalForWindow_completionHandler(&window, Some(&handler));
     }
 
-    /// 知らせるだけのシート
     fn show_settings_message(&self, title: &str, message: &str) {
         let alert = NSAlert::new(self.mtm());
         alert.setMessageText(&NSString::from_str(title));
@@ -243,7 +234,7 @@ impl WindowController {
         });
     }
 
-    /// 拡張の設定のページを、手前のウィンドウの表示中のスペースのタブで開く
+    /// Opens the extension's options page in a tab of the front window's current space.
     fn open_extension_options(&self, id: &str) {
         let Some(front) = super::front_controller() else {
             return;
@@ -256,7 +247,7 @@ impl WindowController {
         let url = extensions::contexts(&key)
             .into_iter()
             .find(|(entry, _)| entry.id == id)
-            // SAFETY: 読み込んだコンテキストの値を読むだけ
+            // SAFETY: Reads properties of a loaded extension context.
             .and_then(|(_, context)| unsafe { context.optionsPageURL() })
             .and_then(|u| u.absoluteString())
             .and_then(|s| url::Url::parse(&s.to_string()).ok());
@@ -274,7 +265,6 @@ impl WindowController {
         }
     }
 
-    /// 「Chrome ウェブストアから追加…」。URL を尋ねるシートを出す
     pub(crate) fn add_extension_from_store(&self) {
         let mtm = self.mtm();
         let alert = NSAlert::new(mtm);
@@ -312,7 +302,6 @@ impl WindowController {
         });
     }
 
-    /// 「ファイルから追加…」
     pub(crate) fn add_extension_from_file(&self) {
         let Some(window) = self.settings_window() else {
             return;
@@ -345,7 +334,6 @@ impl WindowController {
         panel.beginSheetModalForWindow_completionHandler(&window, &handler);
     }
 
-    /// Safari 拡張のプルダウンで選んだ
     pub(crate) fn add_safari_extension(&self, index: isize) {
         let found = install::safari_extensions();
         let Some((_, path)) = usize::try_from(index).ok().and_then(|i| found.get(i)) else {
@@ -355,7 +343,7 @@ impl WindowController {
         install::from_safari(self.mtm(), path, move |result| this.confirm_install(result));
     }
 
-    /// 読み込んだ拡張の名前と権限を見せて、入れるか尋ねる
+    /// Shows the loaded extension's name and permissions and asks whether to install it.
     fn confirm_install(&self, result: Result<install::Pending, String>) {
         let pending = match result {
             Ok(pending) => pending,
@@ -365,7 +353,7 @@ impl WindowController {
             }
         };
         let extension = &pending.extension;
-        // SAFETY: 読み込んだ拡張の値を読むだけ
+        // SAFETY: Reads properties of a loaded extension.
         let (name, version, permissions, patterns) = unsafe {
             (
                 extension
@@ -408,7 +396,7 @@ impl WindowController {
             "「{name}」{version} を追加しますか"
         )));
         alert.setInformativeText(&NSString::from_str(&lines.join("\n\n")));
-        // SAFETY: 読み込んだ拡張のアイコンを読み、シートのアイコンにするだけ
+        // SAFETY: Reads the loaded extension's icon to use as the sheet icon.
         unsafe {
             if let Some(icon) = extension.iconForSize(NSSize::new(64.0, 64.0)) {
                 alert.setIcon(Some(&icon));
@@ -418,7 +406,7 @@ impl WindowController {
         alert
             .addButtonWithTitle(&NSString::from_str("キャンセル"))
             .setKeyEquivalent(&NSString::from_str("\u{1b}"));
-        // 完了ハンドラは何度も呼べる Fn なので、取り出すのは 1 回だけにする
+        // The completion handler is a reusable Fn, so take the pending install only once.
         let pending = Rc::new(std::cell::RefCell::new(Some(pending)));
         let this = self.retain();
         self.present_settings_sheet(&alert, move |response| {
@@ -436,9 +424,8 @@ impl WindowController {
     }
 }
 
-/// 拡張の枠の見出し（名前と版）
 fn extension_heading(entry: &Installed) -> String {
-    // SAFETY: 読み込んだ拡張の値を読むだけ
+    // SAFETY: Reads properties of a loaded extension.
     let name = extensions::extension(&entry.id)
         .and_then(|e| unsafe { e.displayName() })
         .map_or_else(|| "読み込めない拡張機能".to_owned(), |n| n.to_string());
@@ -449,7 +436,6 @@ fn extension_heading(entry: &Installed) -> String {
     }
 }
 
-/// 入手元の説明
 fn source_text(source: &Source) -> String {
     match source {
         Source::Store(_) => "Chrome ウェブストア（1 日 1 回、更新を確かめます）".to_owned(),
@@ -458,7 +444,7 @@ fn source_text(source: &Source) -> String {
     }
 }
 
-/// シートが閉じるまで NSAlert を保つための強参照
+/// Strong reference that keeps an NSAlert alive until its sheet closes.
 trait RetainAlert {
     fn retain_alert(&self) -> Retained<NSAlert>;
 }

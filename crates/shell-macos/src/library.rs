@@ -2,11 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! 履歴・ブックマークの保存（noctis-storage）と、それぞれの一覧のウィンドウ。
+//! History and bookmark storage (noctis-storage) and their list windows.
 //!
-//! スペースごとに分け、~/Library/Application Support/noctis/ に保存する。
-//! Personal は library.sqlite3（スペースを入れる前のデータ）、ほかは library-<ID>.sqlite3。
-//! NOCTIS_TEMPORARY_PROFILE のときはメモリ上に保存する（終了すると消える）。
+//! Stored per space in ~/Library/Application Support/noctis/: Personal uses library.sqlite3,
+//! other spaces library-<ID>.sqlite3. With NOCTIS_TEMPORARY_PROFILE the data lives in memory only.
 
 use crate::cocoa::{TargetAction, button, menu_item};
 use std::cell::{OnceCell, RefCell};
@@ -35,7 +34,7 @@ const WINDOW_HEIGHT: f64 = 460.0;
 const MARGIN: f64 = 12.0;
 const SEARCH_HEIGHT: f64 = 24.0;
 const BOTTOM_BAR_HEIGHT: f64 = 44.0;
-/// 一覧に出す履歴の最大数
+/// Maximum history rows shown in the list.
 const HISTORY_LIMIT: usize = 2000;
 
 const COLUMN_TITLE: &str = "title";
@@ -43,13 +42,12 @@ const COLUMN_URL: &str = "url";
 const COLUMN_TIME: &str = "time";
 
 thread_local! {
-    /// スペースごとのデータベース（開けなかったものは None）
     static STORAGE: RefCell<HashMap<String, Option<Storage>>> = RefCell::new(HashMap::new());
     static HISTORY_WINDOW: OnceCell<Retained<LibraryWindow>> = const { OnceCell::new() };
     static BOOKMARKS_WINDOW: OnceCell<Retained<LibraryWindow>> = const { OnceCell::new() };
 }
 
-/// スペースの保存先（None ならメモリ上）
+/// `None` means in-memory.
 fn path(space: &str) -> Option<PathBuf> {
     if crate::profile::is_temporary() {
         return None;
@@ -67,7 +65,6 @@ fn path(space: &str) -> Option<PathBuf> {
     )
 }
 
-/// スペースのデータベースで `f` を実行する（開けなければ None）
 pub fn with_storage<R>(space: &str, f: impl FnOnce(&Storage) -> R) -> Option<R> {
     STORAGE.with(|cell| {
         cell.borrow_mut()
@@ -84,18 +81,16 @@ pub fn with_storage<R>(space: &str, f: impl FnOnce(&Storage) -> R) -> Option<R> 
     })
 }
 
-/// スペースの履歴とブックマークを消す（スペースを消すとき）
 pub fn remove_space(space: &str) {
     STORAGE.with(|cell| cell.borrow_mut().remove(space));
     if let Some(path) = path(space) {
-        // SQLite の書きかけのファイル（-wal・-shm）も消す
+        // Also remove SQLite's WAL and shared-memory files.
         for suffix in ["", "-wal", "-shm"] {
             let mut file = path.clone().into_os_string();
             file.push(suffix);
             let _ = std::fs::remove_file(file);
         }
     }
-    // 開いている一覧がこのスペースのものなら閉じる
     for cell in [&HISTORY_WINDOW, &BOOKMARKS_WINDOW] {
         if let Some(window) = cell.with(|cell| cell.get().cloned())
             && *window.ivars().space.borrow() == space
@@ -106,19 +101,18 @@ pub fn remove_space(space: &str) {
     }
 }
 
-/// 現在時刻（UNIX 時間の秒）
+/// Unix seconds.
 pub fn now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
 }
 
-/// 履歴に残すページか（about:blank や data: などは残さない）
+/// Only http(s) and file URLs are recorded (not about:blank, data:, ...).
 fn is_recordable(url: &str) -> bool {
     url.starts_with("http://") || url.starts_with("https://") || url.starts_with("file://")
 }
 
-/// ページを訪れたことを履歴に記録する
 pub fn record_visit(space: &str, url: &str, title: &str) {
     if !is_recordable(url) {
         return;
@@ -131,7 +125,7 @@ pub fn record_visit(space: &str, url: &str, title: &str) {
     refresh_history_window();
 }
 
-/// 読み込み後に分かったタイトルを履歴に記録する
+/// Records the title learned after the page loads.
 pub fn update_title(space: &str, url: &str, title: &str) {
     if !is_recordable(url) {
         return;
@@ -144,7 +138,6 @@ pub fn update_title(space: &str, url: &str, title: &str) {
     refresh_history_window();
 }
 
-/// スペースの履歴のウィンドウを出す
 pub fn show_history(mtm: MainThreadMarker, space: &str) {
     let window = HISTORY_WINDOW.with(|cell| {
         cell.get_or_init(|| LibraryWindow::new(mtm, Kind::History))
@@ -153,7 +146,6 @@ pub fn show_history(mtm: MainThreadMarker, space: &str) {
     window.show(space);
 }
 
-/// スペースのブックマークのウィンドウを出す
 pub fn show_bookmarks(mtm: MainThreadMarker, space: &str) {
     let window = BOOKMARKS_WINDOW.with(|cell| {
         cell.get_or_init(|| LibraryWindow::new(mtm, Kind::Bookmarks))
@@ -162,7 +154,6 @@ pub fn show_bookmarks(mtm: MainThreadMarker, space: &str) {
     window.show(space);
 }
 
-/// スペースの名前が変わった。開いている一覧の題名を合わせる
 pub fn spaces_changed() {
     for cell in [&HISTORY_WINDOW, &BOOKMARKS_WINDOW] {
         if let Some(window) = cell.with(|cell| cell.get().cloned()) {
@@ -177,7 +168,6 @@ fn refresh_history_window() {
     }
 }
 
-/// ブックマークが変わった。一覧とアドレスバーの星を更新する
 fn bookmarks_changed() {
     if let Some(window) = BOOKMARKS_WINDOW.with(|cell| cell.get().cloned()) {
         window.reload();
@@ -187,13 +177,12 @@ fn bookmarks_changed() {
     }
 }
 
-/// ほかのブラウザから取り込んだ。履歴とブックマークの一覧、アドレスバーの星を更新する
+/// Called after importing browser data; refreshes the lists and the address bar star.
 pub fn imported() {
     refresh_history_window();
     bookmarks_changed();
 }
 
-/// ブックマークできるページか
 pub fn is_bookmarkable(url: &str) -> bool {
     is_recordable(url)
 }
@@ -204,7 +193,6 @@ pub fn is_bookmarked(space: &str, url: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// ブックマークに追加する（すでにあれば外す）
 pub fn toggle_bookmark(space: &str, url: &str, title: &str) {
     if !is_bookmarkable(url) {
         return;
@@ -222,14 +210,13 @@ pub fn toggle_bookmark(space: &str, url: &str, title: &str) {
     bookmarks_changed();
 }
 
-/// ブックマーク（追加した順）
+/// In insertion order.
 pub fn bookmarks(space: &str) -> Vec<noctis_storage::Bookmark> {
     with_storage(space, |s| s.bookmarks(""))
         .and_then(Result::ok)
         .unwrap_or_default()
 }
 
-/// 一覧の種類
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Kind {
     #[default]
@@ -240,14 +227,13 @@ enum Kind {
 struct Row {
     url: String,
     title: String,
-    /// 最後に訪れた時刻（UNIX 時間の秒）
+    /// Last visit, in Unix seconds.
     time: i64,
 }
 
 #[derive(Default)]
 pub struct Ivars {
     kind: Kind,
-    /// 表示しているスペースの ID
     space: RefCell<String>,
     window: OnceCell<Retained<NSWindow>>,
     table: OnceCell<Retained<NSTableView>>,
@@ -287,7 +273,6 @@ define_class!(
     }
 
     impl LibraryWindow {
-        /// 一覧をダブルクリックした
         #[unsafe(method(openClickedRow:))]
         fn open_clicked_row(&self, _sender: Option<&AnyObject>) {
             let Some(table) = self.ivars().table.get() else {
@@ -303,14 +288,12 @@ define_class!(
             self.reload();
         }
 
-        /// 右クリックのメニュー: 新しいタブで開く
         #[unsafe(method(openInNewTab:))]
         fn open_in_new_tab(&self, _sender: Option<&AnyObject>) {
             let rows = self.target_rows();
             self.open_rows(&rows);
         }
 
-        /// 右クリックのメニュー: URL をコピー
         #[unsafe(method(copyURL:))]
         fn copy_url(&self, _sender: Option<&AnyObject>) {
             let urls: Vec<String> = {
@@ -325,13 +308,12 @@ define_class!(
             }
             let pasteboard = NSPasteboard::generalPasteboard();
             pasteboard.clearContents();
-            // SAFETY: AppKit が定義する定数を読むだけ
+            // SAFETY: Reads an AppKit-defined constant.
             pasteboard.setString_forType(&NSString::from_str(&urls.join("\n")), unsafe {
                 NSPasteboardTypeString
             });
         }
 
-        /// 右クリックのメニュー: 履歴から削除
         #[unsafe(method(deleteRows:))]
         fn delete_rows(&self, _sender: Option<&AnyObject>) {
             let urls: Vec<String> = {
@@ -356,7 +338,6 @@ define_class!(
             }
         }
 
-        /// 右クリックのメニュー: 名前を変更…（ブックマークだけ）
         #[unsafe(method(renameRow:))]
         fn rename_row(&self, _sender: Option<&AnyObject>) {
             let (Some(window), Some(&index)) =
@@ -396,7 +377,6 @@ define_class!(
             alert.beginSheetModalForWindow_completionHandler(window, Some(&handler));
         }
 
-        /// 「履歴を消去…」: 期間を選んで消す
         #[unsafe(method(clearHistory:))]
         fn clear_history(&self, _sender: Option<&AnyObject>) {
             let Some(window) = self.ivars().window.get() else {
@@ -424,7 +404,7 @@ define_class!(
                 .setKeyEquivalent(&NSString::from_str("\u{1b}"));
             let this = self.retain();
             let handler = RcBlock::new(move |response: NSModalResponse| {
-                // 最初のボタン（消去）は NSAlertFirstButtonReturn = 1000
+                // 1000 is NSAlertFirstButtonReturn (the Clear button).
                 if response != 1000 {
                     return;
                 }
@@ -464,7 +444,7 @@ impl LibraryWindow {
             COLUMN_TIME => self.format_time(row.time),
             _ => return None,
         };
-        // SAFETY: 表の中で使い回すビューを identifier で引くだけ（owner はなし）
+        // SAFETY: Dequeues a reusable cell view by identifier, with no owner.
         let label = unsafe { table_view.makeViewWithIdentifier_owner(&identifier, None) }
             .and_then(|view| view.downcast::<NSTextField>().ok())
             .unwrap_or_else(|| {
@@ -485,7 +465,7 @@ impl LibraryWindow {
             kind,
             ..Ivars::default()
         });
-        // SAFETY: ivars を設定した直後の、まだ init していないオブジェクトを NSObject の init で初期化する
+        // SAFETY: Initializes the freshly allocated object (ivars already set) with NSObject's init.
         unsafe { msg_send![super(this), init] }
     }
 
@@ -500,12 +480,10 @@ impl LibraryWindow {
         }
     }
 
-    /// 表示しているスペースのデータベースで `f` を実行する
     fn with_library<R>(&self, f: impl FnOnce(&Storage) -> R) -> Option<R> {
         with_storage(&self.ivars().space.borrow(), f)
     }
 
-    /// 題名を「履歴（スペースの名前）」にする
     fn refresh_title(&self) {
         let Some(window) = self.ivars().window.get() else {
             return;
@@ -521,7 +499,6 @@ impl LibraryWindow {
         window.setTitle(&NSString::from_str(&title));
     }
 
-    /// 検索欄の文字で一覧を読み直す
     fn reload(&self) {
         let Some(table) = self.ivars().table.get() else {
             return;
@@ -560,7 +537,7 @@ impl LibraryWindow {
         table.reloadData();
     }
 
-    /// 右クリックした行（それが選択中なら選択中のすべての行）
+    /// The clicked row, or all selected rows if the clicked row is selected.
     fn target_rows(&self) -> Vec<usize> {
         let Some(table) = self.ivars().table.get() else {
             return Vec::new();
@@ -587,7 +564,6 @@ impl LibraryWindow {
             for url in urls {
                 app.open_in_new_tab(&url);
             }
-            // 開いたページを見られるようにブラウザのウィンドウを前面に出す
             if let Some(window) = app.window() {
                 window.makeKeyAndOrderFront(None);
             }
@@ -604,13 +580,13 @@ impl LibraryWindow {
         });
         #[expect(
             clippy::cast_precision_loss,
-            reason = "UNIX 時間の秒は f64 で正確に表せる"
+            reason = "Unix seconds are exactly representable in f64"
         )]
         let date = NSDate::dateWithTimeIntervalSince1970(time as f64);
         formatter.stringFromDate(&date).to_string()
     }
 
-    /// 一覧の表（列は種類ごと。列の幅と並びは `autosave` の名前で保存する）
+    /// Column widths and order are saved under the `autosave` name.
     fn make_table(&self, autosave: &str) -> Retained<NSTableView> {
         let mtm = self.mtm();
         let table = NSTableView::initWithFrame(NSTableView::alloc(mtm), NSRect::ZERO);
@@ -638,14 +614,14 @@ impl LibraryWindow {
         }
         table.setAutosaveName(Some(&NSString::from_str(&format!("{autosave}.table"))));
         table.setAutosaveTableColumns(true);
-        // SAFETY: self はウィンドウと同じだけ生きる（data source・delegate・target は弱参照）
+        // SAFETY: self lives as long as the window; data source, delegate and target are weak references.
         unsafe {
             table.setDataSource(Some(ProtocolObject::from_ref(self)));
             table.setDelegate(Some(ProtocolObject::from_ref(self)));
             table.setTarget(Some(self));
             table.setDoubleAction(Some(sel!(openClickedRow:)));
         }
-        // SAFETY: メニューは作ったばかりの有効なもの
+        // SAFETY: The menu was just created and is valid.
         unsafe { table.setMenu(Some(&self.make_context_menu())) };
         table
     }
@@ -657,7 +633,6 @@ impl LibraryWindow {
             Kind::History => ("履歴", "noctis.history", "履歴を検索"),
             Kind::Bookmarks => ("ブックマーク", "noctis.bookmarks", "ブックマークを検索"),
         };
-        // 履歴だけ下端に「履歴を消去…」を置く
         let bottom = match kind {
             Kind::History => BOTTOM_BAR_HEIGHT,
             Kind::Bookmarks => 0.0,
@@ -677,7 +652,6 @@ impl LibraryWindow {
         let content = window.contentView().expect("window has a content view");
         let size = content.bounds().size;
 
-        // 上端の検索欄
         let search = NSSearchField::initWithFrame(
             NSSearchField::alloc(mtm),
             NSRect::new(
@@ -692,7 +666,6 @@ impl LibraryWindow {
         search.set_target_action(self, sel!(searchChanged:));
         content.addSubview(&search);
 
-        // 一覧
         let table = self.make_table(autosave);
 
         let scroll = NSScrollView::initWithFrame(
@@ -719,7 +692,6 @@ impl LibraryWindow {
             return window;
         }
 
-        // 下端の「履歴を消去…」
         let clear = button(mtm, "履歴を消去…", self, sel!(clearHistory:));
         clear.setBezelStyle(NSBezelStyle::Push);
         clear.setFont(Some(&NSFont::systemFontOfSize(NSFont::systemFontSize())));
@@ -761,13 +733,13 @@ impl LibraryWindow {
     }
 }
 
-/// 今日から `days` 日ずらした日の 0 時（UNIX 時間の秒）
+/// Midnight of the day `days` from today, in Unix seconds.
 fn start_of_day(days: i64) -> i64 {
     let calendar = NSCalendar::currentCalendar();
     let today = calendar.startOfDayForDate(&NSDate::now());
     #[expect(
         clippy::cast_possible_truncation,
-        reason = "0 時ちょうどの秒なので小数部はない"
+        reason = "midnight has no fractional seconds"
     )]
     let today = today.timeIntervalSince1970() as i64;
     today + days * 24 * 60 * 60
@@ -776,7 +748,7 @@ fn start_of_day(days: i64) -> i64 {
 pub(crate) fn index_set_to_vec(set: &NSIndexSet) -> Vec<usize> {
     let mut indexes = Vec::new();
     let mut index = set.firstIndex();
-    // 終わりは NSNotFound（NSIntegerMax。usize::MAX ではない）
+    // The end marker is NSNotFound (NSIntegerMax, not usize::MAX).
     while index != objc2_foundation::NSNotFound.cast_unsigned() {
         indexes.push(index);
         index = set.indexGreaterThanIndex(index);

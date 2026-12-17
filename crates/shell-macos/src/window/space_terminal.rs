@@ -2,11 +2,12 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! スペースのターミナル。タブごとのターミナルとは別に、スペースごとに「+」でいくつでも持てる。
+//! Space terminals: any number per space (via "+"), separate from per-tab terminals.
 //!
-//! シェルはスペースの作業フォルダ（`~/noctis/<スペース名>`（小文字のスネークケース））で起動し、アプリを終了するかスペースを消すまで動かし続ける。
-//! 下部ターミナルの枠の上端の帯で、表示中のタブのターミナル（「Page」）とスペースのターミナルを切り替える。
-//! スペースのターミナルを選んでいる間は、同じスペースのタブに切り替えても枠を開いたままにする。
+//! Shells start in the space's working folder (`~/noctis/<space name in lower snake case>`) and keep
+//! running until the app quits or the space is deleted. The strip atop the bottom terminal panel
+//! switches between the active tab's terminal ("Page") and the space terminals; while a space
+//! terminal is selected, the panel stays open when switching tabs within the space.
 
 use std::path::PathBuf;
 
@@ -18,24 +19,20 @@ use super::layout::PanelChange;
 use crate::terminal::{self, TerminalView};
 use crate::ui::is_same_object;
 
-/// スペースの作業フォルダを置くフォルダ（ホームの下）
 const WORK_ROOT: &str = "noctis";
 
-/// 一時プロファイルのときに作業フォルダを置くフォルダ（一時フォルダの下。利用者のホームに作らない）
+/// Under the temp folder, so the temporary profile never writes to the user's home.
 const TEMPORARY_WORK_ROOT: &str = "noctis-spaces";
 
-/// スペース 1 つ分のターミナル
 #[derive(Default)]
 pub(crate) struct SpaceTerminals {
-    /// 作った順
     pub(super) views: Vec<Retained<TerminalView>>,
-    /// 帯で選んでいるもの（None なら「Page」。表示中のタブのターミナル）
+    /// Selected in the strip; `None` means "Page" (the active tab's terminal).
     pub(super) selected: Option<usize>,
-    /// 選んでいるものを枠に出しているか（枠を閉じると false。開き直すと選んでいたものを出す）
+    /// Whether the selection is shown; closing the panel clears it, reopening shows the selection again.
     pub(super) open: bool,
 }
 
-/// スペースの作業フォルダ（作らない）
 pub(crate) fn space_directory(id: &str, name: &str) -> Option<PathBuf> {
     let root = if crate::profile::is_temporary() {
         std::env::temp_dir().join(TEMPORARY_WORK_ROOT)
@@ -45,14 +42,14 @@ pub(crate) fn space_directory(id: &str, name: &str) -> Option<PathBuf> {
     Some(root.join(folder_name(id, name)))
 }
 
-/// スペース名をフォルダ名にする。macOS のファイルシステムは大文字と小文字を区別しないので、
-/// 小文字のスネークケースにそろえる（文字と数字以外は `_` にし、続く `_` はまとめる。空なら ID）
+/// Space name to folder name in lower snake case, since macOS file systems are case-insensitive.
+/// Non-alphanumerics become a single `_`; an empty result falls back to the ID.
 fn folder_name(id: &str, name: &str) -> String {
     let mut folder = String::new();
     let mut previous_lower = false;
     for c in name.chars() {
         if c.is_alphanumeric() {
-            // 単語の切れ目（MyWork の W）にも `_` を入れる
+            // Also split at word boundaries (the W in MyWork).
             if c.is_uppercase() && previous_lower && !folder.ends_with('_') {
                 folder.push('_');
             }
@@ -73,7 +70,7 @@ fn folder_name(id: &str, name: &str) -> String {
     }
 }
 
-/// 作業フォルダに置く、エージェント向けの説明（AGENTS.md）。`{space}` はスペース名に置き換える（作業フォルダに置くファイルは英語にする）
+/// AGENTS.md for agents; `{space}` is replaced with the space name. Files in the working folder are in English.
 const AGENTS_TEMPLATE: &str = "\
 # {space} space
 
@@ -102,14 +99,13 @@ You were started from a terminal inside noctis (the terminal at the bottom of th
 <!-- Describe the purpose of this space, the sites you often use, and any rules here -->
 ";
 
-/// Claude Code 向けの説明（CLAUDE.md）。中身は AGENTS.md を読み込む
 const CLAUDE_TEMPLATE: &str = "\
 @AGENTS.md
 
 <!-- Add anything only Claude Code needs to know here -->
 ";
 
-/// noctis の MCP サーバーの設定（.mcp.json）。鍵とプログラムの場所は、スペースのターミナルの環境変数から読む
+/// .mcp.json; the token and bridge path come from the space terminal's environment variables.
 const MCP_TEMPLATE: &str = r#"{
   "mcpServers": {
     "noctis": {
@@ -123,14 +119,14 @@ const MCP_TEMPLATE: &str = r#"{
 }
 "#;
 
-/// Claude Code のフォルダの設定（.claude/settings.json）。.mcp.json の noctis を、起動のたびに確かめずに使う
+/// .claude/settings.json: enables the noctis server from .mcp.json without a prompt on every launch.
 const CLAUDE_SETTINGS_TEMPLATE: &str = r#"{
   "enabledMcpjsonServers": ["noctis"]
 }
 "#;
 
-/// Antigravity（agy）のフォルダのプラグイン（.agents/plugins/noctis/plugin.json）。agy は .mcp.json を読まず、
-/// フォルダの `.agents/plugins/` の下のプラグインを読み込む
+/// agy plugin (.agents/plugins/noctis/plugin.json); agy ignores .mcp.json and loads plugins from
+/// the folder's `.agents/plugins/`.
 const AGY_PLUGIN_TEMPLATE: &str = r#"{
   "name": "noctis",
   "displayName": "noctis",
@@ -139,8 +135,8 @@ const AGY_PLUGIN_TEMPLATE: &str = r#"{
 }
 "#;
 
-/// agy のプラグインの MCP サーバーの設定。agy は環境変数をそのまま MCP サーバーに渡すので、
-/// 鍵（NOCTIS_AGENT_TOKEN など）はそのまま届き、中継のプログラムの場所はシェルで環境変数から読む
+/// MCP config for the agy plugin. agy passes its environment to MCP servers as is, so the token
+/// arrives directly and the shell reads the bridge path from the environment.
 const AGY_MCP_TEMPLATE: &str = r#"{
   "mcpServers": {
     "noctis": {
@@ -151,7 +147,7 @@ const AGY_MCP_TEMPLATE: &str = r#"{
 }
 "#;
 
-/// 作業フォルダに、エージェント向けの説明と MCP の設定を置く（ないものだけ。利用者が書き換えたものは上書きしない）
+/// Writes the agent docs and MCP config into the working folder, only where missing; user edits are never overwritten.
 fn write_templates(dir: &std::path::Path, space_name: &str) {
     let agents = AGENTS_TEMPLATE.replace("{space}", space_name);
     for (file, contents) in [
@@ -169,7 +165,7 @@ fn write_templates(dir: &std::path::Path, space_name: &str) {
             eprintln!("noctis: {file} のフォルダを作れませんでした: {error}");
             continue;
         }
-        // 既にあれば何もしない（create_new は、あるときに失敗する）
+        // `create_new` fails if the file exists.
         let written = std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -183,7 +179,7 @@ fn write_templates(dir: &std::path::Path, space_name: &str) {
     }
 }
 
-/// 既にあるスペースの作業フォルダに、無いファイルを置く（起動したときに呼ぶ。作業フォルダは新しく作らない）
+/// Called at launch: adds missing files to existing space folders without creating new folders.
 pub(crate) fn fill_space_folders() {
     for space in crate::space::all() {
         if let Some(dir) = space_directory(&space.id, &space.name)
@@ -194,7 +190,6 @@ pub(crate) fn fill_space_folders() {
     }
 }
 
-/// スペースの作業フォルダを作り、無いファイルを置く。作業フォルダを返す（作れなければ None）
 fn prepare_space_folder(space_id: &str) -> Option<PathBuf> {
     let name = crate::space::get(space_id).map_or_else(String::new, |s| s.name);
     let dir = space_directory(space_id, &name)?;
@@ -206,8 +201,8 @@ fn prepare_space_folder(space_id: &str) -> Option<PathBuf> {
     Some(dir)
 }
 
-/// スペースの名前を変えた。作業フォルダがあれば、新しい名前に合わせて名前を変える
-/// （新しい名前のフォルダが既にあれば変えない。動いているシェルはそのままフォルダについていく）
+/// Renames the working folder to match a renamed space, unless the target already exists.
+/// Running shells follow the folder.
 pub(crate) fn rename_space_directory(id: &str, old_name: &str, new_name: &str) {
     let (Some(old), Some(new)) = (space_directory(id, old_name), space_directory(id, new_name))
     else {
@@ -222,7 +217,7 @@ pub(crate) fn rename_space_directory(id: &str, old_name: &str, new_name: &str) {
 }
 
 impl WindowController {
-    /// 下部ターミナルのスペース（panel_tab のスペース。プライベートウィンドウなら None）
+    /// The space of `panel_tab`; `None` for private windows.
     pub(super) fn terminal_space(&self) -> Option<String> {
         if self.is_private() {
             return None;
@@ -238,7 +233,7 @@ impl WindowController {
         Some(space.unwrap_or_else(crate::space::first_id))
     }
 
-    /// 枠に出すスペースのターミナル（いまのスペースで選んでいて、開いているもの）
+    /// The space terminal to show in the panel: selected in the current space and open.
     pub(crate) fn shown_space_terminal(&self) -> Option<Retained<TerminalView>> {
         let space = self.terminal_space()?;
         let terminals = self.ivars().space_terminals.borrow();
@@ -249,7 +244,7 @@ impl WindowController {
         entry.views.get(entry.selected?).cloned()
     }
 
-    /// 「表示」>「ターミナル」で開く。スペースのターミナルを選んでいたら、それを出す
+    /// View > Terminal: shows the selected space terminal, if any.
     pub(crate) fn reopen_space_terminal(&self) {
         if let Some(space) = self.terminal_space()
             && let Some(entry) = self.ivars().space_terminals.borrow_mut().get_mut(&space)
@@ -259,7 +254,7 @@ impl WindowController {
         }
     }
 
-    /// 枠を閉じる。スペースのターミナルを出していたら、閉じたことを覚えて true を返す
+    /// Returns true (and remembers it was closed) if a space terminal was shown.
     pub(crate) fn hide_space_terminal(&self) -> bool {
         let Some(space) = self.terminal_space() else {
             return false;
@@ -274,8 +269,8 @@ impl WindowController {
         }
     }
 
-    /// タブのターミナルのシェルを、スペースのターミナルと同じく、スペースの作業フォルダで起動し、
-    /// noctis につなぐ鍵の環境変数を渡すようにする（シェルを起動する前に呼ぶ。プライベートウィンドウは何もしない）
+    /// Makes a tab terminal's shell start in the space folder with the noctis connection environment,
+    /// like space terminals. Call before the shell starts; does nothing in private windows.
     pub(crate) fn prepare_tab_terminal(&self, view: &TerminalView) {
         let Some(space) = self.terminal_space() else {
             return;
@@ -288,8 +283,8 @@ impl WindowController {
         }
     }
 
-    /// 枠に `view` を出す。スペースのターミナルなら、作業フォルダに無いファイルを置く
-    /// （消したファイルや、新しい版で増えたファイルを、開くたびに置き直す）
+    /// Called when `view` is shown in the panel; for space terminals, restores missing working folder
+    /// files (deleted ones or newly added templates) every time.
     pub(crate) fn space_terminal_presented(&self, view: &TerminalView) {
         let Some(space) = self.terminal_space() else {
             return;
@@ -305,7 +300,7 @@ impl WindowController {
         }
     }
 
-    /// スペースのターミナルのどれかで、中のプログラム（Claude Code など）が動いていると報告しているか
+    /// Whether a program in any space terminal (e.g. Claude Code) reports it is working.
     pub(crate) fn space_terminals_working(&self, space_id: &str) -> bool {
         self.ivars()
             .space_terminals
@@ -314,7 +309,6 @@ impl WindowController {
             .is_some_and(|e| e.views.iter().any(|v| v.is_working()))
     }
 
-    /// タブのものとスペースのもの、ウィンドウのすべてのターミナル
     pub(crate) fn all_terminal_views(&self) -> Vec<Retained<TerminalView>> {
         let ivars = self.ivars();
         let mut views: Vec<_> = ivars
@@ -329,7 +323,7 @@ impl WindowController {
         views
     }
 
-    /// 帯の「+」・「表示」>「スペースのターミナルを追加」。スペースの作業フォルダで新しいシェルを起動して出す
+    /// Strip "+" and View > Add Space Terminal: starts a new shell in the space folder and shows it.
     pub(crate) fn new_space_terminal(&self) {
         let Some(space_id) = self.terminal_space() else {
             return;
@@ -341,7 +335,7 @@ impl WindowController {
         if let Some(dir) = prepare_space_folder(&space_id) {
             view.set_working_directory(dir);
         }
-        // 中で動かしたエージェントが noctis につなぐための鍵（作業フォルダの .mcp.json が参照する）
+        // Token for agents run inside to connect to noctis (referenced by the folder's .mcp.json).
         if let Some(environment) = crate::agent::space_terminal_environment(&space_id) {
             view.set_environment(environment);
         }
@@ -355,7 +349,7 @@ impl WindowController {
         self.present_terminal(&view, PanelChange::User);
     }
 
-    /// 帯で選んだ。`index` が None なら表示中のタブのターミナル、そうでなければスペースの `index` 番目を出す
+    /// Strip selection: `None` shows the active tab's terminal, otherwise the space's `index`-th one.
     pub(crate) fn select_terminal(&self, index: Option<usize>) {
         let Some(space) = self.terminal_space() else {
             return;
@@ -374,7 +368,7 @@ impl WindowController {
         }
     }
 
-    /// 帯の右クリックの「ターミナルを閉じる」。スペースの `index` 番目のシェルを終了する
+    /// Strip context menu "Close Terminal": ends the space's `index`-th shell.
     pub(crate) fn close_space_terminal(&self, index: usize) {
         let view = self.terminal_space().and_then(|space| {
             self.ivars()
@@ -389,8 +383,8 @@ impl WindowController {
         }
     }
 
-    /// `view` のシェルが終了した。スペースのターミナルなら帯から外して true を返す
-    /// （出していたなら、同じスペースのほかのターミナルか、表示中のタブのターミナルに切り替える）
+    /// Called when `view`'s shell exits. For space terminals, removes it from the strip and returns true;
+    /// if it was shown, switches to another terminal of the space or to the active tab's terminal.
     pub(crate) fn space_terminal_closed(&self, view: &TerminalView) -> bool {
         let next = {
             let mut terminals = self.ivars().space_terminals.borrow_mut();
@@ -432,12 +426,12 @@ impl WindowController {
             }
         }
         self.refresh_terminal_strip();
-        // 動いていたターミナルを閉じたら、見出しの丸を消す
+        // Clear the busy dot if a working terminal was closed.
         self.refresh_busy_dots();
         true
     }
 
-    /// スペースを消した。そのスペースのターミナルのシェルを終了する（作業フォルダは消さない）
+    /// Space deleted: ends its terminal shells; the working folder is kept.
     pub(crate) fn discard_space_terminals(&self, space_id: &str) {
         let Some(entry) = self.ivars().space_terminals.borrow_mut().remove(space_id) else {
             return;

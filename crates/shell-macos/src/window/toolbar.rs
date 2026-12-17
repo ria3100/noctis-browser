@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! ツールバーの項目と「…」メニュー（ズームを含む）。
+//! Toolbar items and the "…" menu (including zoom).
 
 use crate::cocoa::{TargetAction, WebViewExt, menu_item};
 use noctis_core::zoom;
@@ -22,22 +22,21 @@ use crate::ui::symbol_image;
 use crate::window::WindowController;
 use crate::window::toolbar_button::{ButtonToolbarItem, TOOLBAR_BUTTON_HEIGHT, ToolbarButton};
 
-/// 左のボタンどうしの間隔（ボタンの中心が 31pt おきになる）
+/// Spacing between the left buttons, in points (button centers 31 pt apart).
 const TOOLBAR_BUTTON_SPACING: f64 = 2.0;
 
-/// サイドバーのボタンと戻るボタンの間隔（ほかより少し広い）
+/// Slightly wider gap between the sidebar and back buttons, in points.
 const SIDEBAR_BUTTON_SPACING: f64 = 5.0;
 
-/// 「…」のメニューとボタンの間隔
+/// Gap between the "…" button and its menu, in points.
 pub(crate) const MORE_MENU_GAP: f64 = 4.0;
 
-/// ツールバーのアイコンの大きさ（SF Symbols の pt）
+/// SF Symbols point size.
 const TOOLBAR_SYMBOL_POINT_SIZE: f64 = 13.0;
 
-/// ツールバー用の大きさにした SF Symbols の画像
 pub(crate) fn toolbar_symbol(name: &str, description: &str) -> Option<Retained<NSImage>> {
     let image = symbol_image(name, description)?;
-    // SAFETY: NSFontWeightRegular は AppKit が定義する変更されない定数で、読むだけ
+    // SAFETY: Reads an immutable AppKit-defined constant.
     let weight = unsafe { NSFontWeightRegular };
     let configuration = NSImageSymbolConfiguration::configurationWithPointSize_weight(
         TOOLBAR_SYMBOL_POINT_SIZE,
@@ -46,10 +45,10 @@ pub(crate) fn toolbar_symbol(name: &str, description: &str) -> Option<Retained<N
     image.imageWithSymbolConfiguration(&configuration)
 }
 
-/// 左のボタン（サイドバー・戻る・進む・再読み込み）をまとめた項目
+/// Groups the sidebar, back, forward and reload buttons.
 pub(crate) const ITEM_NAVIGATION: &str = "noctis.navigation";
 
-/// ボタンの名前（有効・無効の問い合わせに使う）
+/// Button identifiers, also used for enabled-state validation.
 pub(crate) const ITEM_SIDEBAR: &str = "noctis.sidebar";
 
 pub(crate) const ITEM_BACK: &str = "noctis.back";
@@ -64,19 +63,18 @@ pub(crate) const ITEM_MORE: &str = "noctis.more";
 
 pub(crate) const ITEM_CHAT: &str = "noctis.chat";
 
-/// チャットのボタンのアイコン（開いているときは、アクセントカラーで塗る）
+/// Tinted with the accent color while the column is open.
 const CHAT_SYMBOL: &str = "bubble.left.and.text.bubble.right";
 
-/// 「…」メニューのズームの行の幅と、「ズーム」の文字の位置（ほかの項目のタイトルにそろえる）
+/// Width of the zoom row in the "…" menu, and the x of its label (aligned with other item titles).
 pub(crate) const ZOOM_MENU_WIDTH: f64 = 320.0;
 
 pub(crate) const ZOOM_MENU_TITLE_X: f64 = 35.0;
 
-/// ツールバーの項目。`chat` が false（プライベートウィンドウ）ならチャットのボタンを置かない
+/// `chat` is false for private windows, which have no chat button.
 pub(crate) fn toolbar_identifiers(chat: bool) -> Retained<NSArray<NSString>> {
-    // SAFETY: AppKit が定義する定数を読むだけ。
+    // SAFETY: Reads an AppKit-defined constant.
     let flexible_space = unsafe { NSToolbarFlexibleSpaceItemIdentifier }.copy();
-    // 左にサイドバー・戻る・進む・再読み込み、中央にアドレスバー、右端にチャットと「…」メニュー
     let mut items = vec![
         NSString::from_str(ITEM_NAVIGATION),
         flexible_space.clone(),
@@ -92,7 +90,6 @@ pub(crate) fn toolbar_identifiers(chat: bool) -> Retained<NSArray<NSString>> {
 }
 
 impl WindowController {
-    /// ツールバーを作ってウィンドウに付ける（項目は make_toolbar_item で作る）
     pub(super) fn make_toolbar(&self, window: &NSWindow) {
         let mtm = self.mtm();
         let toolbar = NSToolbar::initWithIdentifier(
@@ -124,11 +121,11 @@ impl WindowController {
         if identifier.to_string() == ITEM_ADDRESS {
             let item =
                 NSToolbarItem::initWithItemIdentifier(NSToolbarItem::alloc(self.mtm()), identifier);
-            // ツールバーは項目の高さを約 23pt に抑えるので、入れ物に入れて上下にはみ出させる
-            // （入れ物はツールバーが決めた高さになり、アドレスバーはその中央に置く）
+            // The toolbar caps item height at about 23 pt, so wrap the address bar in a holder that takes
+            // the toolbar's height and let the bar overflow vertically, centered.
             let holder = self.ivars().address_holder.get()?;
             item.setView(Some(&holder.view));
-            // 枠を付けない（Split View でカプセルの間が空いたとき、項目の台が見えないように）
+            // No border, so the item platter doesn't show between capsules in Split View.
             item.setBordered(false);
             item.setLabel(&NSString::from_str("アドレス"));
             item.setVisibilityPriority(NSToolbarItemVisibilityPriorityHigh);
@@ -138,13 +135,12 @@ impl WindowController {
             return None;
         }
         let mtm = self.mtm();
-        // 左のボタンを 1 つの項目にまとめ、間隔を詰める（別々の項目にすると
-        // ツールバーが項目の間に広い余白を入れる）
+        // One item for the left buttons keeps them tight; separate items get wide toolbar gaps.
         let stack = NSStackView::new(mtm);
         stack.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
         stack.setSpacing(TOOLBAR_BUTTON_SPACING);
         stack.setAlignment(NSLayoutAttribute::CenterY);
-        // 高さをボタンにそろえる（そろえないと、ツールバーが縦に伸ばしてボタンが上に寄る）
+        // Match the buttons' height; otherwise the toolbar stretches it and the buttons shift up.
         stack
             .heightAnchor()
             .constraintEqualToConstant(TOOLBAR_BUTTON_HEIGHT)
@@ -170,7 +166,6 @@ impl WindowController {
             let button = ToolbarButton::new(mtm, id, image.as_deref(), label, self, action);
             stack.addArrangedSubview(&button);
             if id == ITEM_SIDEBAR {
-                // サイドバーのボタンと戻るボタンの間だけ、少し広げる
                 stack.setCustomSpacing_afterView(SIDEBAR_BUTTON_SPACING, &button);
             }
             labels.push(label);
@@ -178,12 +173,12 @@ impl WindowController {
         let _ = self.ivars().navigation_stack.set(stack.clone());
         let item = ButtonToolbarItem::new(mtm, identifier, &stack);
         item.setLabel(&NSString::from_str(&labels.join("・")));
-        // 枠を付けない（付けると、まとめた全体に Liquid Glass の台が付く）
+        // No border; otherwise the whole group gets a Liquid Glass platter.
         item.setBordered(false);
         Some(Retained::into_super(item))
     }
 
-    /// エージェントのボタン（押すと右のエージェントのカラムを開く / 閉じる）
+    /// Agent button; toggles the agent column on the right.
     fn make_chat_item(&self, identifier: &NSString) -> Retained<NSToolbarItem> {
         let mtm = self.mtm();
         let label = "エージェント";
@@ -203,7 +198,6 @@ impl WindowController {
         Retained::into_super(item)
     }
 
-    /// チャットのボタンを、カラムを開いているかに合わせる
     pub(crate) fn refresh_chat_button(&self) {
         let Some(button) = self.ivars().chat_button.get() else {
             return;
@@ -217,17 +211,17 @@ impl WindowController {
         button.setToolTip(Some(&NSString::from_str(tip)));
     }
 
-    /// 右端の「…」ボタン（押すとメニューを出す）。
+    /// The "…" button at the right end, which shows the menu.
     pub(crate) fn make_more_menu_item(&self, identifier: &NSString) -> Retained<NSToolbarItem> {
         let mtm = self.mtm();
         let menu = NSMenu::new(mtm);
-        // 開くたびにズームの倍率を表示中のタブに合わせる
+        // The delegate syncs the zoom level with the active tab each time the menu opens.
         menu.setDelegate(Some(ProtocolObject::from_ref(self)));
-        // 未実装の項目を確実に押せない表示にするため、有効・無効は自分で決める
+        // Enable items manually so unimplemented ones are reliably disabled.
         menu.setAutoenablesItems(false);
         let command = NSEventModifierFlags::Command;
         let command_option = NSEventModifierFlags::Command | NSEventModifierFlags::Option;
-        // (タイトル, アイコン, アクション, キー, 修飾キー)。アクションが None の項目は未実装で、押せない表示になる
+        // (title, icon, action, key, modifiers). Items with a `None` action are unimplemented and disabled.
         let entry = |title: &str,
                      symbol: &str,
                      action: Option<Sel>,
@@ -307,7 +301,7 @@ impl WindowController {
             NSEventModifierFlags::Control,
         );
 
-        // 左のボタンと同じ見た目のボタンにし、押したらその下にメニューを出す
+        // Same look as the left buttons; the menu pops up below it.
         let image = toolbar_symbol("ellipsis", "その他");
         let button = ToolbarButton::new(
             mtm,
@@ -317,7 +311,7 @@ impl WindowController {
             self,
             sel!(showMoreMenu:),
         );
-        // SAFETY: メニューはボタンが保持し、ボタンより先に解放されない
+        // SAFETY: The button retains the menu, so the menu lives at least as long as the button.
         unsafe { button.setMenu(Some(&menu)) };
         let item = ButtonToolbarItem::new(mtm, identifier, &button);
         item.setImage(image.as_deref());
@@ -326,7 +320,7 @@ impl WindowController {
         Retained::into_super(item)
     }
 
-    /// 「…」メニューのズームの行（ズーム − 100% + | 全画面）。押してもメニューは閉じない。
+    /// The zoom row (zoom − 100% + | full screen); clicking it does not close the menu.
     pub(crate) fn make_zoom_menu_view(&self) -> Retained<NSView> {
         let mtm = self.mtm();
         let view = NSView::initWithFrame(
@@ -373,7 +367,7 @@ impl WindowController {
         view
     }
 
-    /// ズームの行の倍率を、表示中のタブの倍率に合わせる。
+    /// Syncs the zoom row's level with the active tab.
     pub(crate) fn refresh_zoom_label(&self) {
         let Some(label) = self.ivars().zoom_label.get() else {
             return;

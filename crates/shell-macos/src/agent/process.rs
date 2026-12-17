@@ -2,12 +2,12 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! エージェント（Claude Code・agy）のプロセスの起動と入出力。
+//! Spawning agent processes (Claude Code, agy) and their I/O.
 //!
-//! セッションごとに専用のフォルダ（本人だけが入れる 0700）を作り、その中の空のフォルダを作業フォルダにする。
-//! エージェントのファイルの道具は外しているが、念のため作業フォルダにも何も置かない。
-//! 起動（ログインシェルでの実行ファイル探しを含む）と標準出力の読み取りは別のスレッドで行い、
-//! 届いた行はメインスレッドでアダプタに渡す。
+//! Each session gets a private (0700) folder whose empty `cwd` subfolder is the working directory;
+//! the agent's file tools are disabled, but nothing is placed there anyway. Spawning (including the
+//! login-shell executable lookup) and stdout reading run on a background thread; lines are handed
+//! to the adapter on the main thread.
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
@@ -22,11 +22,9 @@ use noctis_agent::adapter::{AgentEvent, AgentKind, Bridge, ModelSettings, Output
 use super::{Endpoint, SessionId, on_main, with_session};
 
 thread_local! {
-    /// 最後に使った起動の番号
     static NEXT_SERIAL: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-/// アダプタ（エージェントの種類ごと）
 pub(super) enum Adapter {
     Claude(ClaudeAdapter),
     Acp(AcpAdapter),
@@ -62,12 +60,11 @@ impl Adapter {
     }
 }
 
-/// 動いているエージェント
 pub(super) struct Running {
-    /// 起動ごとの番号（止めた前のプロセスから遅れて届く行や終了を、新しいプロセスのものと取り違えない）
+    /// Per-spawn number, so late lines or exits from a killed process aren't mistaken for the new one's.
     serial: u64,
     adapter: Adapter,
-    /// 起動が終わるまでは None（その間のプロンプトは `queued` にためる）
+    /// `None` until spawned; prompts meanwhile go to `queued`.
     io: Option<(Child, ChildStdin)>,
     queued: Vec<String>,
 }
@@ -88,7 +85,6 @@ impl Running {
         }
     }
 
-    /// プロセスを止める
     pub(super) fn kill(&mut self) {
         if let Some((child, _)) = &mut self.io {
             let _ = child.kill();
@@ -98,25 +94,23 @@ impl Running {
     }
 }
 
-/// セッションのフォルダを置く場所（`~/Library/Application Support/noctis/agent-sessions`）
+/// `~/Library/Application Support/noctis/agent-sessions`
 pub(super) fn sessions_root() -> Option<PathBuf> {
     let home = std::env::var_os("HOME")?;
     Some(PathBuf::from(home).join("Library/Application Support/noctis/agent-sessions"))
 }
 
-/// セッションのフォルダ
 pub(super) fn session_dir(key: &str) -> Option<PathBuf> {
     Some(sessions_root()?.join(key))
 }
 
-/// セッションの情報と履歴を書く（`session.json`・`chat.json`）
 pub(super) fn write_session_files(key: &str, meta: &str, chat: &str) {
     let Some(dir) = session_dir(key) else { return };
     if create_private_dir(&dir).is_err() {
         return;
     }
     for (name, contents) in [("session.json", meta), ("chat.json", chat)] {
-        // 書きかけで落ちても前の内容が残るよう、別の名前に書いてから置き換える
+        // Write to a temporary file and rename, so a crash mid-write keeps the old contents.
         let temporary = dir.join(format!(".{name}.tmp"));
         if write_private_file(&temporary, contents).is_ok() {
             let _ = std::fs::rename(&temporary, dir.join(name));
@@ -124,7 +118,6 @@ pub(super) fn write_session_files(key: &str, meta: &str, chat: &str) {
     }
 }
 
-/// ツールを呼んだ記録を 1 行足す（`tools.jsonl`）
 pub(super) fn append_tool_log(key: &str, line: &str) {
     let Some(dir) = session_dir(key) else { return };
     if create_private_dir(&dir).is_err() {
@@ -140,7 +133,7 @@ pub(super) fn append_tool_log(key: &str, line: &str) {
     }
 }
 
-/// エージェントを起動する。`conversation` は続きから始める会話の ID（Claude Code では新しい会話の ID も先に決める）
+/// `conversation` is the conversation ID to resume (for Claude Code, new conversation IDs are chosen up front too).
 pub(super) fn spawn(
     session: SessionId,
     kind: AgentKind,
@@ -227,7 +220,7 @@ pub(super) fn spawn(
     Ok(running)
 }
 
-/// 別のスレッドで: 実行ファイルを探して起動し、標準出力を 1 行ずつメインスレッドへ送る
+/// Background thread: finds and spawns the executable, then forwards stdout line by line to the main thread.
 fn run(session: SessionId, serial: u64, kind: AgentKind, args: &[String], cwd: &Path, log: &Path) {
     let Some(program) = find_program(kind.program()) else {
         let message = format!(
@@ -246,7 +239,7 @@ fn run(session: SessionId, serial: u64, kind: AgentKind, args: &[String], cwd: &
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(stderr)
-        // noctis を Claude Code の中から起動したときの変数を引き継がない
+        // Don't inherit variables set when noctis itself was launched from Claude Code.
         .env_remove("CLAUDECODE")
         .env_remove("CLAUDE_CODE_ENTRYPOINT");
     if let Some(path) = login_path() {
@@ -272,7 +265,7 @@ fn run(session: SessionId, serial: u64, kind: AgentKind, args: &[String], cwd: &
     on_main(move || exited(session, serial));
 }
 
-/// 起動できた（メインスレッド）。ためていた行を送る
+/// Main thread: the process started; flush queued lines.
 fn attach(session: SessionId, serial: u64, child: Child, stdin: ChildStdin) {
     let mut io = Some((child, stdin));
     with_session(session, |s| {
@@ -282,14 +275,13 @@ fn attach(session: SessionId, serial: u64, child: Child, stdin: ChildStdin) {
             running.write(&queued);
         }
     });
-    // セッションが先に閉じられていたら、起動したプロセスは止める
+    // The session was closed first, so stop the process.
     if let Some((mut child, _)) = io {
         let _ = child.kill();
         let _ = child.wait();
     }
 }
 
-/// 1 行届いた（メインスレッド）
 fn received(session: SessionId, serial: u64, line: &str) {
     let events = with_session(session, |s| {
         let running = s.agent.as_mut().filter(|r| r.serial == serial)?;
@@ -304,7 +296,6 @@ fn received(session: SessionId, serial: u64, line: &str) {
     }
 }
 
-/// 終わった（メインスレッド）
 fn exited(session: SessionId, serial: u64) {
     let was_running = with_session(session, |s| {
         if s.agent.as_ref().is_some_and(|r| r.serial == serial) {
@@ -333,13 +324,12 @@ fn failed(session: SessionId, serial: u64, message: String) {
     super::agent_event(session, &AgentEvent::Error(message));
 }
 
-/// ユーザーの発言を送る
 pub(super) fn prompt(running: &mut Running, text: &str) {
     let lines = running.adapter.prompt(text);
     running.write(&lines);
 }
 
-/// 動いたままモデルと思考の深さを変える。起動し直さないと変えられなければ false
+/// Changes model and thinking depth on the fly; false if a restart is required.
 pub(super) fn set_settings(running: &mut Running, settings: ModelSettings) -> bool {
     match &mut running.adapter {
         Adapter::Acp(adapter) => {
@@ -351,20 +341,18 @@ pub(super) fn set_settings(running: &mut Running, settings: ModelSettings) -> bo
     }
 }
 
-/// 返答を止める
 pub(super) fn cancel(running: &mut Running) {
     let lines = running.adapter.cancel();
     running.write(&lines);
 }
 
-/// アプリの中の中継（Contents/MacOS/noctis-agent）
 pub(super) fn bridge_path() -> Option<String> {
     let exe = std::env::current_exe().ok()?;
     let bridge = exe.parent()?.join("noctis-agent");
     bridge.is_file().then(|| bridge.display().to_string())
 }
 
-/// ログインシェルの PATH（Finder から起動すると PATH が短く、エージェントが見つからないため）
+/// The login shell's PATH; apps launched from Finder get a short PATH that misses the agents.
 pub(super) fn login_path() -> Option<String> {
     static PATH: OnceLock<Option<String>> = OnceLock::new();
     PATH.get_or_init(|| {
@@ -381,7 +369,7 @@ pub(super) fn login_path() -> Option<String> {
     .clone()
 }
 
-/// 実行ファイルを PATH（ログインシェルのもの）とよくある場所から探す
+/// Searches the login shell's PATH and common install locations.
 pub(super) fn find_program(name: &str) -> Option<PathBuf> {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let path = login_path()
@@ -419,7 +407,7 @@ fn write_private_file(path: &Path, contents: &str) -> std::io::Result<()> {
     file.write_all(contents.as_bytes())
 }
 
-/// セッションのデータを消す（専用のフォルダと、Claude Code が自分の場所に残した会話の記録）
+/// Removes the session folder and the conversation log Claude Code keeps in its own directory.
 pub(super) fn remove_data(key: &str, kind: AgentKind, conversation: Option<&str>) {
     if let Some(dir) = session_dir(key) {
         let _ = std::fs::remove_dir_all(dir);
@@ -431,10 +419,10 @@ pub(super) fn remove_data(key: &str, kind: AgentKind, conversation: Option<&str>
     }
 }
 
-/// `~/.claude/projects/*/<会話の ID>.jsonl` と、同じ名前のフォルダを消す。
-/// noctis のセッションのフォルダから起動した会話の置き場所（名前に agent-sessions を含む）だけを探す
+/// Removes `~/.claude/projects/*/<conversation id>.jsonl` and its same-named folder, only in
+/// project folders created for noctis sessions (names containing agent-sessions).
 fn remove_claude_conversation(conversation: &str) {
-    // 会話の ID は noctis が作った UUID だけを受け付ける（パスに使うため）
+    // Accept only UUIDs generated by noctis, since the ID becomes part of a path.
     if conversation.len() != 36
         || !conversation
             .chars()
@@ -462,7 +450,7 @@ fn remove_claude_conversation(conversation: &str) {
         if file.is_file() {
             let _ = std::fs::remove_file(&file);
             let _ = std::fs::remove_dir_all(dir.join(conversation));
-            // 空になったら置き場所ごと消す（noctis のセッション専用なので）
+            // Remove the project folder if now empty; it exists only for noctis sessions.
             let _ = std::fs::remove_dir(&dir);
         }
     }

@@ -2,22 +2,21 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! 削除した拡張のページのデータ（ローカルストレージ・IndexedDB など）を、WebKit の保存ファイルから消す。
+//! Deletes page data (local storage, IndexedDB, ...) of removed extensions from WebKit's files.
 //!
-//! WebKit はデータの一覧に拡張のページ（`webkit-extension://<拡張の ID>`）の分を出さないので、
-//! API では拡張を指定して消せない。そこで起動時、データストアを使い始める前に、
-//! いま入っていない拡張の保存ファイルを直接消す。WebKit の内部の保存形式に頼るので、
-//! 形式が変わったら何も消さない（見つからないだけ）ように、確かめられたものだけを消す。
+//! WebKit's data records omit `webkit-extension://<id>` origins, so the API cannot remove them.
+//! At launch, before the data store is used, the files are deleted directly. This relies on
+//! WebKit's internal layout, so only verified matches are removed.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use objc2_foundation::NSBundle;
 
-/// 拡張のページの URL のスキーム（保存ファイルの中の origin に書かれる）
+/// Extension page scheme, as written in the stored origin files.
 const SCHEME: &str = "webkit-extension";
 
-/// 起動時に呼ぶ。入っていない拡張のページのデータと、拡張ごとの状態のフォルダを消す
+/// Call at launch. Removes page data and per-extension state of extensions no longer installed.
 pub(crate) fn run() {
     if crate::profile::is_temporary() {
         return;
@@ -34,7 +33,7 @@ pub(crate) fn run() {
     for origins in origin_directories(&root) {
         purge_origins(&origins, &is_stale);
     }
-    // 拡張ごとの状態（State.plist など）。WebExtensions/<コントローラの ID>/<拡張の ID>
+    // Per-extension state (State.plist, ...): WebExtensions/<controller ID>/<extension ID>
     for controller in subdirectories(&root.join("WebExtensions")) {
         for extension in subdirectories(&controller) {
             if file_name(&extension).is_some_and(&is_stale) {
@@ -44,15 +43,15 @@ pub(crate) fn run() {
     }
 }
 
-/// このアプリの WebKit のデータの置き場所（~/Library/WebKit/<バンドル ID>）
+/// ~/Library/WebKit/<bundle ID>
 fn webkit_directory() -> Option<PathBuf> {
     let bundle = NSBundle::mainBundle().bundleIdentifier()?.to_string();
     let home = std::env::var_os("HOME")?;
     Some(PathBuf::from(home).join("Library/WebKit").join(bundle))
 }
 
-/// origin ごとのフォルダを持つ場所。既定のデータストアは WebsiteData/Default、
-/// ID を付けたデータストアは WebsiteDataStore/<ID>/Origins
+/// Directories holding per-origin folders: WebsiteData/Default for the default store,
+/// WebsiteDataStore/<ID>/Origins for identified stores.
 fn origin_directories(root: &Path) -> Vec<PathBuf> {
     let mut list = vec![root.join("WebsiteData/Default")];
     list.extend(
@@ -63,8 +62,8 @@ fn origin_directories(root: &Path) -> Vec<PathBuf> {
     list
 }
 
-/// `<最上位の origin>/<origin>/origin` を見て、入っていない拡張のものを消す。
-/// 最上位も同じ origin（拡張のページそのもの）ならフォルダごと、ほかのページに埋め込まれた分はその下だけ
+/// Checks `<top origin>/<origin>/origin` and removes stale extension data: the whole folder when
+/// the top origin is the extension page itself, otherwise only the embedded origin.
 fn purge_origins(origins: &Path, is_stale: &impl Fn(&str) -> bool) {
     for top in subdirectories(origins) {
         let mut remove_top = false;
@@ -87,8 +86,8 @@ fn purge_origins(origins: &Path, is_stale: &impl Fn(&str) -> bool) {
     }
 }
 
-/// origin のファイルに書かれた、拡張のページの origin のホスト（拡張の ID）。
-/// ファイルは長さの付いた文字列の並びで、スキームの次にホストが来る
+/// Extension ID from an origin file. The file is a sequence of length-prefixed strings with
+/// the host following the scheme.
 fn extension_host(path: &Path) -> Option<String> {
     let bytes = std::fs::read(path).ok()?;
     let mut tokens = bytes
@@ -99,7 +98,7 @@ fn extension_host(path: &Path) -> Option<String> {
     looks_like_id(host).then(|| host.to_owned())
 }
 
-/// noctis が付ける拡張の ID の形か（Chrome ウェブストアの 32 文字の a〜p、または UUID）
+/// Extension ID forms noctis assigns: 32 chars of a–p (Chrome Web Store) or a UUID.
 fn looks_like_id(text: &str) -> bool {
     let store = text.len() == 32 && text.bytes().all(|b| (b'a'..=b'p').contains(&b));
     let uuid = text.len() == 36
@@ -149,7 +148,7 @@ mod tests {
         assert!(!looks_like_id("example.com"));
     }
 
-    /// 実際の origin のファイルと同じ形（4 バイトの長さ、1 バイトの印、文字列）を、最上位と自身の 2 組書く
+    /// Mimics a real origin file (4-byte length, 1-byte tag, string) for both top and self.
     fn origin_bytes(scheme: &str, host: &str) -> Vec<u8> {
         let mut bytes = Vec::new();
         for _ in 0..2 {

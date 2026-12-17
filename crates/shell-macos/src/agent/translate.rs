@@ -2,15 +2,14 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! エージェント（Claude Code・agy）に頼むページの翻訳。
+//! Page translation via an agent (Claude Code or agy).
 //!
-//! 文字のかたまりを JSON の配列にして、軽いモデル（Claude Code は Haiku、agy は Gemini 4 Hydrogen Low）に
-//! 1 回ずつの実行（`-p`）で訳してもらい、同じ数の JSON の配列で受け取る。道具・MCP・設定ファイルは読ませず、
-//! 空の作業用フォルダで動かす（プロジェクトの指示などを読み込まないため）。
+//! Text chunks are sent as JSON to a lightweight model in one-shot `-p` runs, with tools, MCP and
+//! settings disabled, from an empty working directory so no project instructions are loaded.
 //!
-//! 訳文はページ（タブ）ごとにメモリに覚え、同じ文はエージェントに送らない
-//! （翻訳 → 原文 → 翻訳と切り替えても、トークンを使わないように）。メモリを使い続けないよう、
-//! ページを移ったとき・タブを閉じたとき・最後に使ってから CACHE_LIFETIME 経ったときに忘れる。
+//! Translations are cached in memory per page (tab) so toggling between original and translated
+//! text costs no tokens. A page's cache is dropped on navigation, tab close, or after
+//! `CACHE_LIFETIME` without use.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -23,29 +22,29 @@ use noctis_agent::adapter::AgentKind;
 use super::on_main;
 use super::process::{find_program, login_path};
 
-/// 翻訳に使うモデル
 const CLAUDE_MODEL: &str = "haiku";
 const AGY_MODEL: &str = "gemini-4-hydrogen-low";
 
-/// 1 回に頼む文字のかたまりの数と、合計の文字数の上限
+/// Per-request limits: number of chunks and total characters.
 pub(crate) const MAX_TEXTS: usize = 40;
 pub(crate) const MAX_CHARS: usize = 6000;
 
-/// 覚えた訳文を、最後に使ってから忘れるまでの時間
+/// Idle time after which a page's cached translations are dropped.
 const CACHE_LIFETIME: Duration = Duration::from_mins(30);
 
 type Done = Box<dyn FnOnce(Result<Vec<String>, String>)>;
 
 thread_local! {
-    /// 返事を待っている翻訳（番号ごと。メインスレッドだけで使う）
+    /// Callbacks awaiting a reply, by request number. Main thread only.
     static PENDING: RefCell<(u64, HashMap<u64, Done>)> = RefCell::new((0, HashMap::new()));
-    /// ページ（タブの ID）ごとに覚えている訳文（メインスレッドだけで使う）
+    /// Cached translations by tab ID. Main thread only.
     static CACHE: RefCell<HashMap<u64, PageCache>> = RefCell::new(HashMap::new());
-    /// PageCache に振る番号（忘れたあとに届いた返事を、新しいページの分として覚えないため）
+    /// Generation number for PageCache, so replies arriving after a cache was dropped are not
+    /// stored in a newer cache for the same tab.
     static NEXT_CACHE_ID: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-/// 1 つのページの訳文（鍵はエージェント・訳す先の言語・原文）
+/// Keyed by (agent, target language, source text).
 struct PageCache {
     id: u64,
     used: Instant,
@@ -54,12 +53,11 @@ struct PageCache {
 
 type CacheKey = (&'static str, String, String);
 
-/// page（タブの ID）の訳文を忘れる（ページを移った・タブを閉じた）
+/// Called on navigation and tab close.
 pub(crate) fn forget_page(page: u64) {
     CACHE.with(|cache| cache.borrow_mut().remove(&page));
 }
 
-/// 最後に使ってから CACHE_LIFETIME 経った訳文を忘れる
 pub(crate) fn forget_expired() {
     CACHE.with(|cache| {
         cache
@@ -72,8 +70,8 @@ fn cache_key(kind: AgentKind, target: &str, text: &str) -> CacheKey {
     (kind.key(), target.to_owned(), text.to_owned())
 }
 
-/// 頼む文章（訳す先の言語の名前と、訳す文字のかたまり）。番号を鍵にした JSON のオブジェクトで渡す
-/// （返事を番号で照らし合わせ、抜けた文を見つけられるように）
+/// Chunks are passed as a JSON object keyed by index, so the reply can be matched by index and
+/// missing entries detected.
 pub(crate) fn prompt(target: &str, texts: &[String]) -> String {
     let map: serde_json::Map<String, serde_json::Value> = texts
         .iter()
@@ -89,7 +87,7 @@ pub(crate) fn prompt(target: &str, texts: &[String]) -> String {
     )
 }
 
-/// 返事から訳文を読む（番号ごと。返事になかった番号は None）。何も読めなければエラー
+/// Returns one entry per index (`None` if missing); an error if nothing could be read.
 pub(crate) fn parse(output: &str, count: usize) -> Result<Vec<Option<String>>, String> {
     let start = output.find('{').ok_or("返事に訳文がありません")?;
     let end = output.rfind('}').ok_or("返事に訳文がありません")?;
@@ -111,7 +109,7 @@ pub(crate) fn parse(output: &str, count: usize) -> Result<Vec<Option<String>>, S
     }
 }
 
-/// texts を訳す。抜けた文はもう一度だけ頼む（それでも抜けたものは None）
+/// Retries missing chunks once; those still missing stay `None`.
 fn translate_all(
     kind: AgentKind,
     texts: &[String],
@@ -130,7 +128,6 @@ fn translate_all(
     Ok(list)
 }
 
-/// 起動の引数
 fn arguments(kind: AgentKind, prompt: &str) -> Vec<String> {
     let args: &[&str] = match kind {
         AgentKind::ClaudeCode => &[
@@ -144,7 +141,7 @@ fn arguments(kind: AgentKind, prompt: &str) -> Vec<String> {
             "--no-session-persistence",
             "-p",
         ],
-        // agy は -p の直後を頼む文章として読むので、-p は最後に置く
+        // agy reads the argument right after -p as the prompt, so -p goes last.
         AgentKind::Agy | AgentKind::External => {
             &["--model", AGY_MODEL, "--disable-slash-commands", "-p"]
         }
@@ -154,14 +151,13 @@ fn arguments(kind: AgentKind, prompt: &str) -> Vec<String> {
     args
 }
 
-/// 空の作業用フォルダ（エージェントがプロジェクトの指示を読まないように）
+/// An empty directory, so the agent does not pick up project instructions.
 fn work_dir() -> PathBuf {
     let dir = std::env::temp_dir().join("noctis-translate");
     let _ = std::fs::create_dir_all(&dir);
     dir
 }
 
-/// エージェントを 1 回動かして、標準出力を返す
 fn run(kind: AgentKind, prompt: &str) -> Result<String, String> {
     let program = find_program(kind.program())
         .ok_or_else(|| format!("{} が見つかりません", kind.program()))?;
@@ -172,7 +168,7 @@ fn run(kind: AgentKind, prompt: &str) -> Result<String, String> {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        // noctis を Claude Code の中から起動したときの変数を引き継がない
+        // Do not inherit variables set when noctis itself was launched from Claude Code.
         .env_remove("CLAUDECODE")
         .env_remove("CLAUDE_CODE_ENTRYPOINT");
     if let Some(path) = login_path() {
@@ -195,8 +191,9 @@ fn run(kind: AgentKind, prompt: &str) -> Result<String, String> {
     }
 }
 
-/// texts を target（言語の名前）に訳す。終わったら done をメインスレッドで呼ぶ（訳文は texts と同じ順）。
-/// 覚えている訳文はそのまま使い、残りだけをエージェントに頼む。訳せなかった文は原文のままにする
+/// Translates `texts` into `target` (a language name) and calls `done` on the main thread with
+/// results in the same order. Cached translations are reused; untranslatable chunks keep the
+/// original text.
 pub(crate) fn translate(
     page: u64,
     kind: AgentKind,
@@ -233,7 +230,7 @@ pub(crate) fn translate(
     let originals = texts.to_vec();
     let target = target.to_owned();
     if missing.is_empty() {
-        // すべて覚えていた。呼び出し側の流れをそろえるため、done は後で呼ぶ
+        // Everything was cached; still call `done` asynchronously for a consistent flow.
         on_main(move || finish(id, Ok(list.into_iter().flatten().collect())));
         return;
     }
@@ -244,7 +241,7 @@ pub(crate) fn translate(
             let result = result.map(|translated| {
                 CACHE.with(|cache| {
                     let mut cache = cache.borrow_mut();
-                    // 返事を待つ間に忘れたページ（移った・閉じた）の分は覚えない
+                    // Do not cache results for a page that was dropped while waiting.
                     let mut entry = cache.get_mut(&page).filter(|e| e.id == cache_id);
                     for (&i, text) in missing.iter().zip(translated) {
                         if let (Some(entry), Some(text)) = (entry.as_deref_mut(), &text) {
@@ -266,7 +263,6 @@ pub(crate) fn translate(
     });
 }
 
-/// 待っていた done を呼ぶ
 fn finish(id: u64, result: Result<Vec<String>, String>) {
     let done = PENDING.with(|pending| pending.borrow_mut().1.remove(&id));
     if let Some(done) = done {
@@ -285,7 +281,6 @@ mod tests {
             parse(output, 2),
             Ok(vec![Some("一".to_owned()), Some("二".to_owned())])
         );
-        // 抜けた番号は None
         assert_eq!(
             parse("{\"1\":\"二\"}", 2),
             Ok(vec![None, Some("二".to_owned())])
