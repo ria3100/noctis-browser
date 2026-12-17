@@ -61,7 +61,7 @@ pub(crate) const NEW_TAB_LEADING: f64 = SIDEBAR_PADDING + 10.0;
 pub(crate) const TAB_ROW_HEIGHT: f64 = 32.0;
 
 /// タブの行の角の丸み
-const TAB_ROW_CORNER_RADIUS: f64 = 8.0;
+pub(crate) const TAB_ROW_CORNER_RADIUS: f64 = 8.0;
 
 /// タブの行の左端からファビコンまでの余白
 pub(super) const TAB_ICON_LEADING: f64 = 10.0;
