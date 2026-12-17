@@ -181,6 +181,12 @@ fn file_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
         item(mtm, "PDF として書き出す…", Some(sel!(exportPDF:)), ""),
         item(
             mtm,
+            "ほかのブラウザから取り込む…",
+            Some(sel!(importFromBrowser:)),
+            "",
+        ),
+        item(
+            mtm,
             "Markdown で作業フォルダに保存",
             Some(sel!(saveMarkdownClip:)),
             "",

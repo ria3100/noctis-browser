@@ -18,6 +18,7 @@ mod assistant;
 mod chat;
 mod cocoa;
 mod content_blocker;
+mod content_filters;
 mod downloads;
 mod extensions;
 mod find_bar;

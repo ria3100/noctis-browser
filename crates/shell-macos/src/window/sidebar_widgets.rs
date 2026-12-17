@@ -1222,7 +1222,7 @@ impl WindowController {
     }
 
     /// スペースのタブに切り替えて（表示中のタブがそのスペースなら、そのまま）、`index` 番目のターミナルを出す
-    fn show_space_terminal_of(&self, space: &str, index: usize) {
+    pub(super) fn show_space_terminal_of(&self, space: &str, index: usize) {
         let tab = {
             let tabs = self.ivars().tabs.borrow();
             let in_space =
@@ -1440,7 +1440,7 @@ impl WindowController {
 }
 
 /// タブの名前（読み込んでいないタブは保存した題名）
-fn tab_title(tab: &super::Tab) -> String {
+pub(super) fn tab_title(tab: &super::Tab) -> String {
     match &tab.pending {
         Some(pending) => pending.title.clone(),
         None => tab_label(&tab.web_view),

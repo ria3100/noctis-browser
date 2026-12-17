@@ -11,6 +11,8 @@
 
 use std::path::Path;
 
+pub mod import;
+
 pub use rusqlite::Error;
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -168,6 +170,48 @@ impl Storage {
         Ok(())
     }
 
+    /// ほかのブラウザから取り込んだ履歴を足す（1 つのトランザクションで）。同じ URL があれば、
+    /// 新しいほうの訪れた時刻と、多いほうの回数にする（同じものを何度取り込んでも増えない）。足した件数を返す
+    pub fn import_history(&self, entries: &[HistoryEntry]) -> Result<usize, Error> {
+        let transaction = self.connection.unchecked_transaction()?;
+        {
+            let mut statement = transaction.prepare(
+                "INSERT INTO history (url, title, last_visit, visit_count) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT (url) DO UPDATE SET
+                     title = CASE WHEN title = '' THEN excluded.title ELSE title END,
+                     last_visit = MAX(last_visit, excluded.last_visit),
+                     visit_count = MAX(visit_count, excluded.visit_count)",
+            )?;
+            for entry in entries {
+                statement.execute(params![
+                    entry.url,
+                    entry.title,
+                    entry.last_visit,
+                    entry.visit_count.max(1)
+                ])?;
+            }
+        }
+        transaction.commit()?;
+        Ok(entries.len())
+    }
+
+    /// ほかのブラウザから取り込んだブックマークを足す（既にある URL は変えない）。新しく足した件数を返す
+    pub fn import_bookmarks(&self, bookmarks: &[Bookmark]) -> Result<usize, Error> {
+        let transaction = self.connection.unchecked_transaction()?;
+        let mut added = 0;
+        {
+            let mut statement = transaction.prepare(
+                "INSERT OR IGNORE INTO bookmarks (url, title, created) VALUES (?1, ?2, ?3)",
+            )?;
+            for bookmark in bookmarks {
+                added +=
+                    statement.execute(params![bookmark.url, bookmark.title, bookmark.created])?;
+            }
+        }
+        transaction.commit()?;
+        Ok(added)
+    }
+
     pub fn remove_bookmark(&self, url: &str) -> Result<(), Error> {
         self.connection
             .execute("DELETE FROM bookmarks WHERE url = ?1", params![url])?;
@@ -278,6 +322,34 @@ mod tests {
 
     fn storage() -> Storage {
         Storage::open(None).expect("in-memory database")
+    }
+
+    #[test]
+    fn import_merges_without_double_counting() {
+        let s = storage();
+        s.record_visit("https://a.example/", "", 100).unwrap();
+        let entry = HistoryEntry {
+            url: "https://a.example/".into(),
+            title: "A".into(),
+            last_visit: 50,
+            visit_count: 4,
+        };
+        s.import_history(std::slice::from_ref(&entry)).unwrap();
+        s.import_history(&[entry]).unwrap();
+        let history = s.history("", 10).unwrap();
+        assert_eq!(history[0].title, "A");
+        assert_eq!(history[0].last_visit, 100);
+        assert_eq!(history[0].visit_count, 4);
+        let bookmark = Bookmark {
+            url: "https://a.example/".into(),
+            title: "A".into(),
+            created: 1,
+        };
+        assert_eq!(
+            s.import_bookmarks(std::slice::from_ref(&bookmark)).unwrap(),
+            1
+        );
+        assert_eq!(s.import_bookmarks(&[bookmark]).unwrap(), 0);
     }
 
     #[test]

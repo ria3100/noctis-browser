@@ -187,6 +187,12 @@ fn bookmarks_changed() {
     }
 }
 
+/// ほかのブラウザから取り込んだ。履歴とブックマークの一覧、アドレスバーの星を更新する
+pub fn imported() {
+    refresh_history_window();
+    bookmarks_changed();
+}
+
 /// ブックマークできるページか
 pub fn is_bookmarkable(url: &str) -> bool {
     is_recordable(url)

@@ -449,6 +449,7 @@ version = "0.1.0"
 name = "noctis-core"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "url",
 ]
 
@@ -480,6 +481,7 @@ name = "noctis-storage"
 version = "0.1.0"
 dependencies = [
  "rusqlite",
+ "serde_json",
 ]
 
 [[package]]

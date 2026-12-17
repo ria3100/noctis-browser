@@ -842,7 +842,7 @@ impl WindowController {
                     vec![Row {
                         title: "広告とトラッカーをブロック".into(),
                         description: Some(
-                            "サイトごとの切り替えは、アドレスバーの盾のボタンでできます".into(),
+                            "広告・トラッカーを止め、Cookie の同意バナーを隠します（EasyList・EasyPrivacy・EasyList Cookie・AdGuard Japanese の一覧を使い、4 日ごとに取得し直します）。サイトごとの切り替えは、アドレスバーの盾のボタンでできます".into(),
                         ),
                         control: self.settings_switch(
                             crate::content_blocker::enabled(),

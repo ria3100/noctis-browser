@@ -169,6 +169,9 @@ thread_local! {
 /// エージェントの通知の userInfo に入れる、会話の ID のキー
 const SESSION_KEY: &str = "agentSession";
 
+/// ターミナルの通知の userInfo に入れる、通知の番号のキー
+const TERMINAL_KEY: &str = "terminal";
+
 /// Web 通知を出せるか（.app から起動していて、WebKit の C API が見つかる）
 pub(crate) fn available() -> bool {
     NSBundle::mainBundle().bundleIdentifier().is_some() && api().is_some()
@@ -232,6 +235,16 @@ pub(crate) fn request_authorization() {
 
 /// エージェントの会話についての通知（レシピが終わった・確認を待っているなど）。押すとその会話を開く
 pub(crate) fn notify_agent(session: u64, title: &str, body: &str) {
+    notify_app(SESSION_KEY, session, title, body);
+}
+
+/// ターミナルのコマンドが終わった通知（`serial` は window::terminal_notify の通知の番号）。押すとそのターミナルを出す
+pub(crate) fn notify_terminal(serial: u64, title: &str, body: &str) {
+    notify_app(TERMINAL_KEY, serial, title, body);
+}
+
+/// noctis 自身の通知を出す。userInfo の `key` に `value` を入れ、押したときに読む
+fn notify_app(key: &str, value: u64, title: &str, body: &str) {
     if NSBundle::mainBundle().bundleIdentifier().is_none() {
         return;
     }
@@ -242,8 +255,8 @@ pub(crate) fn notify_agent(session: u64, title: &str, body: &str) {
     content.setBody(&NSString::from_str(body));
     content.setSound(Some(&UNNotificationSound::defaultSound()));
     let user_info = NSDictionary::<NSString, AnyObject>::from_slices(
-        &[&*NSString::from_str(SESSION_KEY)],
-        &[NSNumber::new_u64(session).as_ref()],
+        &[&*NSString::from_str(key)],
+        &[NSNumber::new_u64(value).as_ref()],
     );
     // SAFETY: キーと値の型を消すだけ（NSDictionary<NSString, _> は NSDictionary と同じオブジェクト）
     unsafe {
@@ -255,7 +268,7 @@ pub(crate) fn notify_agent(session: u64, title: &str, body: &str) {
         s.get()
     });
     let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
-        &NSString::from_str(&format!("noctis-agent-{session}-{serial}")),
+        &NSString::from_str(&format!("noctis-{key}-{value}-{serial}")),
         &content,
         None,
     );
@@ -477,8 +490,12 @@ define_class!(
             };
             let id = number("id");
             let session = number(SESSION_KEY);
+            let terminal = number(TERMINAL_KEY);
             // メインスレッドで呼ばれるとは限らないので、メインスレッドで処理する
             let block = RcBlock::new(move || match (session, id) {
+                _ if terminal.is_some() => {
+                    crate::window::open_notified_terminal(terminal.unwrap_or_default());
+                }
                 (Some(session), _) => {
                     crate::window::open_agent_session(crate::agent::SessionId::from_raw(session));
                 }

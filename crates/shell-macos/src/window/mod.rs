@@ -7,6 +7,7 @@
 mod address_bar;
 mod agent_prompt_settings;
 mod bookmarks;
+mod browser_import;
 mod chat_column;
 mod context_menu;
 pub(crate) mod extension_bridge;
@@ -40,6 +41,7 @@ mod tab_drag;
 pub(crate) mod tab_groups;
 pub(crate) mod tab_sleep;
 mod tabs;
+mod terminal_notify;
 mod terminal_strip;
 mod toolbar;
 mod toolbar_button;
@@ -50,6 +52,7 @@ pub(crate) use new_tab_page::shortcuts_changed;
 pub(crate) use recipes::{
     fill_recipe_menu, open_agent_session, start_scheduler as start_recipe_scheduler,
 };
+pub(crate) use terminal_notify::{open_notified_terminal, terminal_command_finished};
 
 /// 広告とトラッカーの規則が変わった。すべてのウィンドウのタブに入れ直す
 pub(crate) fn refresh_content_blocking() {
@@ -58,6 +61,22 @@ pub(crate) fn refresh_content_blocking() {
             crate::content_blocker::install(&tab.web_view, tab.space.as_deref());
         }
         controller.refresh_blocker_button();
+    }
+}
+
+/// `domain`（先頭の www. を除いたもの）のページを開いているタブを、すべてのウィンドウで読み込み直す
+pub(crate) fn reload_tabs_on_domain(domain: &str) {
+    for controller in all_controllers() {
+        for tab in controller.ivars().tabs.borrow().iter() {
+            let host = tab
+                .web_view
+                .url()
+                .and_then(|url| url.host())
+                .map(|h| h.to_string());
+            if host.is_some_and(|h| crate::content_blocker::site_domain(&h) == domain) {
+                tab.web_view.reload_page();
+            }
+        }
     }
 }
 
@@ -1900,6 +1919,12 @@ define_class!(
             }
         }
 
+        /// 「ファイル」>「ほかのブラウザから取り込む…」
+        #[unsafe(method(importFromBrowser:))]
+        fn import_from_browser_action(&self, _sender: Option<&AnyObject>) {
+            self.import_from_browser();
+        }
+
         /// 「レシピを管理…」
         #[unsafe(method(showRecipeSettings:))]
         fn show_recipe_settings(&self, _sender: Option<&AnyObject>) {
@@ -1974,7 +1999,8 @@ define_class!(
                 });
             }
             let is_clip = action == Some(sel!(saveMarkdownClip:));
-            let is_recipe = action == Some(sel!(runRecipe:));
+            // ページがなくても使えるが、プライベートウィンドウでは使わないもの
+            let is_space_only = action == Some(sel!(runRecipe:)) || action == Some(sel!(importFromBrowser:));
             // 並べる翻訳は、訳していないときだけ（原文に戻すのは「原文を表示」で行う）
             let is_bilingual = action == Some(sel!(translatePageBilingual:));
             let is_site_blocking = action == Some(sel!(toggleSiteContentBlocking:));
@@ -2024,7 +2050,9 @@ define_class!(
                 };
                 item.setTitle(&NSString::from_str(title));
             }
-            if is_ai_page || is_clip || is_recipe {
+            if is_space_only {
+                !self.is_private()
+            } else if is_ai_page || is_clip {
                 !self.is_private() && self.active_host().is_some()
             } else if is_reader {
                 self.active_host().is_some()

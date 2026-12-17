@@ -40,6 +40,29 @@
     const t = (text || "").replace(/\s+/g, " ").trim();
     return t.length > max ? t.slice(0, max - 1) + "…" : t;
   };
+  // 値をエージェントに返さない欄（パスワード、カード番号・セキュリティコード・有効期限、ワンタイムコード）。
+  // autocomplete の値と、name・id の名前で見分ける
+  const SECRET_AUTOCOMPLETE = new Set(["current-password", "new-password", "one-time-code", "cc-number", "cc-csc", "cc-exp", "cc-exp-month", "cc-exp-year"]);
+  const SECRET_NAME = /card.?num|cc.?num|cvc|cvv|csc|security.?code|otp|one.?time|totp|passcode|verification.?code/i;
+  const isSecretField = (el) => {
+    if (!(el instanceof HTMLInputElement)) return false;
+    if (el.type === "password") return true;
+    const tokens = (el.getAttribute("autocomplete") || "").toLowerCase().split(/\s+/);
+    return tokens.some((t) => SECRET_AUTOCOMPLETE.has(t)) || SECRET_NAME.test(`${el.name} ${el.id}`);
+  };
+  // outerHTML から、秘密の欄の value 属性を除いたもの（なければそのまま）
+  const safeOuterHTML = (el) => {
+    const inputs = (root) => (root instanceof HTMLInputElement ? [root] : Array.from(root.querySelectorAll("input")));
+    const original = inputs(el);
+    if (!original.some((i) => isSecretField(i) && i.hasAttribute("value"))) return el.outerHTML;
+    const copy = el.cloneNode(true);
+    const copied = inputs(copy);
+    original.forEach((input, index) => {
+      if (isSecretField(input) && copied[index]) copied[index].setAttribute("value", "(hidden)");
+    });
+    return copy.outerHTML;
+  };
+
   const role = (el) => {
     const explicit = el.getAttribute("role");
     if (explicit) return explicit.split(" ")[0];
@@ -108,7 +131,7 @@
       }
       if (r === "textbox" || r === "searchbox" || r === "combobox") {
         const value = tag === "select" ? el.selectedOptions[0]?.innerText : (el.value ?? el.innerText);
-        if (value) line += el.type === "password" ? " (password, filled)" : ` value="${clean(value, 60)}"`;
+        if (value) line += isSecretField(el) ? ` (${el.type === "password" ? "password" : "secret"}, filled)` : ` value="${clean(value, 60)}"`;
         if (tag === "select") {
           line += " options=[" + Array.from(el.options).slice(0, 30).map((o) => JSON.stringify(clean(o.label, 30))).join(", ") + "]";
         }
@@ -230,7 +253,7 @@
   // 取り消せない操作の恐れがあるかの判定（あればユーザーに理由を見せて、その 1 回を尋ねる）。
   // 購入・削除などの言葉が付いたボタン、パスワードやカード情報の入力と、それを含むフォームの送信
   const RISKY_WORDS = /(購入|注文|支払|決済|送金|振込|振り込|削除|退会|解約|申し込|申込|契約|purchase|buy|place order|checkout|pay|payment|delete|unsubscribe|close account|cancel subscription|transfer|send money)/i;
-  const words = (el) => clean([el.innerText, el.value, el.getAttribute?.("aria-label"), el.title].filter((t) => typeof t === "string" && t).join(" "), 40);
+  const words = (el) => clean([el.innerText, isSecretField(el) ? "" : el.value, el.getAttribute?.("aria-label"), el.title].filter((t) => typeof t === "string" && t).join(" "), 40);
   const sensitiveForm = (form) => {
     if (!form) return null;
     if (form.querySelector('input[type="password"]')) return "パスワードを含むフォームの送信";
@@ -283,7 +306,7 @@
   };
   const html = (ref, selector, offset, max) => {
     const el = target(ref, selector);
-    const text = el ? el.outerHTML : doctype() + document.documentElement.outerHTML;
+    const text = el ? safeOuterHTML(el) : doctype() + safeOuterHTML(document.documentElement);
     return { url: location.href, ...slice(text, offset, max) };
   };
   const cssPath = (el) => {
@@ -300,8 +323,8 @@
     }
     return parts.join(" > ");
   };
-  // パスワードの欄の値は返さない
-  const secret = (el, name) => name === "value" && el instanceof HTMLInputElement && el.type === "password";
+  // 秘密の欄の値は返さない
+  const secret = (el, name) => name === "value" && isSecretField(el);
   const KEY_ATTRIBUTES = ["id", "class", "name", "type", "href", "src", "action", "method", "role", "aria-label", "placeholder", "value"];
   const brief = (el) => {
     const attributes = {};
@@ -326,7 +349,7 @@
     const computed = getComputedStyle(el);
     const styles = {};
     for (const name of STYLES.concat(Array.isArray(extra) ? extra.map(String) : [])) styles[name] = computed.getPropertyValue(name);
-    const outer = el.outerHTML;
+    const outer = safeOuterHTML(el);
     return {
       ref: remember(el),
       tag: el.tagName.toLowerCase(),

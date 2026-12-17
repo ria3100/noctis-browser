@@ -176,6 +176,30 @@ unsafe extern "C" fn action(
             later_on_main(view.mtm(), move || view.set_working(working));
             true
         }
+        // コマンドが終わった（シェル統合）。長くかかったものは、見ていなければ通知する
+        gt::GHOSTTY_ACTION_COMMAND_FINISHED => {
+            if target.tag != gt::GHOSTTY_TARGET_SURFACE {
+                return false;
+            }
+            // SAFETY: tag が GHOSTTY_ACTION_COMMAND_FINISHED なので、共用体の command_finished が有効
+            let finished = unsafe { action.action.command_finished };
+            // SAFETY: target の tag が GHOSTTY_TARGET_SURFACE なので、共用体の surface が有効。
+            // userdata は surface を作ったときに渡した TerminalView（view_from を参照）
+            let view = unsafe {
+                let userdata = gt::ghostty_surface_userdata(target.target.surface);
+                view_from(userdata)
+            };
+            let Some(view) = view else {
+                return false;
+            };
+            let view = view.retain();
+            // duration はナノ秒
+            let duration = std::time::Duration::from_nanos(finished.duration);
+            later_on_main(view.mtm(), move || {
+                crate::window::terminal_command_finished(&view, finished.exit_code, duration);
+            });
+            true
+        }
         // ⌘ クリックしたリンクは noctis の新しいタブで開く
         gt::GHOSTTY_ACTION_OPEN_URL => {
             // SAFETY: tag が GHOSTTY_ACTION_OPEN_URL なので、共用体の open_url が有効

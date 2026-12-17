@@ -139,6 +139,8 @@
   タブを閉じるとシェルを終了し（`discard_tab_terminal`）、会話は残す（チャットの会話の一覧から開き直せる）。
   開閉と会話はタブとともに保存し（session の `chat`・`terminal`・`chatSession`）、次の起動で同じタブに戻す。
 - タブのターミナルも、シェルはそのタブのスペースの作業フォルダで起動し、noctis につなぐ鍵の環境変数を渡す（`prepare_tab_terminal`。プライベートウィンドウはホームで、鍵も渡さない）。
+- ターミナルのコマンドが終わったときの通知は `window/terminal_notify.rs`（libghostty の COMMAND_FINISHED を受ける。押したときは `open_notified_terminal`）。
+- 「ファイル」>「ほかのブラウザから取り込む…」のシートは `window/browser_import.rs`（読み込みは `noctis_storage::import`）。
 - スペースのターミナル（`window/space_terminal.rs`）: スペースごとに「+」でいくつでも持ち、`~/noctis/<スペース名を小文字のスネークケースにしたもの>`（`folder_name`。一時プロファイルでは一時フォルダの下）で起動する。
   枠の上端に帯（`window/terminal_strip.rs`、`STRIP_HEIGHT` 24pt の `NSStackView`）を置き、「Page」（表示中のタブのターミナル。
   ファビコン）・スペースのターミナル（スペースのアイコンと色、「Personal 1」など）・「+」（`secondary_symbol_button`）を並べる

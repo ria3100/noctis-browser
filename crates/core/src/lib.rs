@@ -6,6 +6,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod filter_list;
 pub mod find;
 pub mod page;
 pub mod tabs;

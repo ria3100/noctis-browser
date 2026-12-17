@@ -8,6 +8,7 @@
 //! 設定でまとめて切り替えられ、開いたページのドメインごとに「ブロックしない」にできる。
 //! 「ブロックしない」はスペースごとに保存する（プライベートウィンドウと一時プロファイルでは、起動している間だけ覚える）。
 //! 規則はスペースごとに WebKit で組み立て、そのスペースのタブの Web ビューに入れる。
+//! これとは別に、フィルタ一覧（EasyList など）の規則を `crate::content_filters` で組み立てて、すべてのタブに入れる。
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -214,6 +215,11 @@ fn save_exceptions(space: Option<&str>, domains: Vec<String>) {
     }
 }
 
+/// スペース（`space`）で「ブロックしない」にしたドメイン（フィルタ一覧の例外に使う）
+pub(crate) fn exceptions_of(space: &str) -> Vec<String> {
+    exceptions(Some(space))
+}
+
 /// スペースで、`host` のページのブロックを止めているか
 pub(crate) fn is_exception(space: Option<&str>, host: &str) -> bool {
     let domain = site_domain(host);
@@ -227,10 +233,16 @@ pub(crate) fn toggle_exception(space: Option<&str>, host: &str) {
     if let Some(index) = domains.iter().position(|h| *h == domain) {
         domains.remove(index);
     } else {
-        domains.push(domain);
+        domains.push(domain.clone());
     }
     save_exceptions(space, domains);
     rebuild(space);
+    // プライベートウィンドウの「ブロックしない」は、フィルタ一覧には入れない（ディスクに残さないため）
+    if space.is_some() {
+        crate::content_filters::exceptions_changed(move || {
+            crate::window::reload_tabs_on_domain(&domain);
+        });
+    }
 }
 
 /// スペースを消したとき、そのスペースの「ブロックしない」と規則も消す
@@ -270,6 +282,7 @@ fn rules_json(exceptions: &[String]) -> String {
 
 /// すべてのスペースの規則を組み立て直す（起動したときと、設定を変えたとき）
 pub(crate) fn rebuild_all() {
+    crate::content_filters::start();
     for space in crate::space::all() {
         rebuild(Some(&space.id));
     }
@@ -330,6 +343,11 @@ pub(crate) fn install(web_view: &WKWebView, space: Option<&str>) {
                 controller.addContentRuleList(list);
             }
         });
+        if enabled() {
+            for list in crate::content_filters::rule_lists() {
+                controller.addContentRuleList(&list);
+            }
+        }
     }
 }
 
