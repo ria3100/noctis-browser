@@ -38,21 +38,17 @@ const MINUTE_STEP: u32 = 5;
 /// 選べるエージェント
 const KINDS: [AgentKind; 2] = [AgentKind::ClaudeCode, AgentKind::Agy];
 
-/// 「実行」のポップアップの項目の数（なし・毎日・毎週・◯ 時間ごと）
+/// 「定期実行」のポップアップの項目の数（なし・毎日・毎週・◯ 時間ごと）
 const SCHEDULE_CHOICES: usize = 3 + HOUR_INTERVALS.len();
 
-/// 「実行」のポップアップの項目の題名
+/// 「定期実行」のポップアップの項目の題名
 fn schedule_titles() -> Vec<String> {
-    let mut titles = vec![
-        "手で実行するだけ".to_owned(),
-        "毎日".to_owned(),
-        "毎週".to_owned(),
-    ];
+    let mut titles = vec!["しない".to_owned(), "毎日".to_owned(), "毎週".to_owned()];
     titles.extend(HOUR_INTERVALS.iter().map(|h| format!("{h} 時間ごと")));
     titles
 }
 
-/// 「実行」のポップアップで選ぶ項目の番号
+/// 「定期実行」のポップアップで選ぶ項目の番号
 fn schedule_index(schedule: Schedule) -> usize {
     match schedule {
         Schedule::None => 0,
@@ -80,12 +76,13 @@ fn schedule_from(index: usize, weekday: u32, minute: u32) -> Schedule {
 fn describe(recipe: &Recipe) -> String {
     let space = crate::space::get(&recipe.space)
         .map_or_else(|| "（削除したスペース）".to_owned(), |s| s.name);
+    // 定期実行しないなら、いつ実行するかは書かない
     let when = recipe
         .schedule
         .describe()
-        .unwrap_or_else(|| "手で実行".to_owned());
+        .map_or_default(|w| format!("・{w}"));
     format!(
-        "{space}・{}・{when}\n{}",
+        "{space}・{}{when}\n{}",
         recipe.kind.title(),
         truncate(&recipe.prompt, DESCRIPTION_MAX_CHARS)
     )
@@ -217,7 +214,7 @@ fn make_editor_fields(recipe: &Recipe, spaces: &[(String, String)]) -> EditorFie
     for (n, text) in [
         (1.0, "スペース:"),
         (2.0, "エージェント:"),
-        (3.0, "実行:"),
+        (3.0, "定期実行:"),
         (4.0, "曜日:"),
         (5.0, "時刻:"),
     ] {
@@ -416,7 +413,7 @@ impl WindowController {
         alert.setMessageText(&NSString::from_str(title));
         alert.setInformativeText(&NSString::from_str(
             "依頼の文に {{名前}} か {{名前=既定値}} と書くと、実行するときに値を尋ねます\
-             （決めた時刻に実行するときは既定値を使います）。曜日と時刻は「毎日」「毎週」のときに使います。",
+             （決めた時刻に実行するときは既定値を使います）。曜日と時刻は、定期実行が「毎日」「毎週」のときに使います。",
         ));
         alert.addButtonWithTitle(&NSString::from_str(confirm));
         alert
