@@ -1667,6 +1667,18 @@ define_class!(
             tab_sleep::set_enabled(sender.state() == objc2_app_kit::NSControlStateValueOn);
         }
 
+        #[unsafe(method(newTabTerminalChanged:))]
+        fn new_tab_terminal_changed(&self, sender: &objc2_app_kit::NSSwitch) {
+            settings::set_new_tab_opens_terminal(
+                sender.state() == objc2_app_kit::NSControlStateValueOn,
+            );
+        }
+
+        #[unsafe(method(newTabAgentChanged:))]
+        fn new_tab_agent_changed(&self, sender: &objc2_app_kit::NSSwitch) {
+            settings::set_new_tab_opens_agent(sender.state() == objc2_app_kit::NSControlStateValueOn);
+        }
+
         /// タブの右クリックの「ピン留め」/「ピン留めを外す」
         #[unsafe(method(togglePinTab:))]
         fn toggle_pin_tab(&self, sender: &NSMenuItem) {

@@ -473,17 +473,42 @@ impl WindowController {
                     control: self.theme_popup(),
                 }],
             )],
-            Pane::Tabs => vec![(
-                None,
-                vec![Row {
-                    title: "使っていないタブをスリープ".into(),
-                    description: Some(
-                        "30 分表示していないタブのページを閉じて、メモリを空けます（表示すると読み込み直します）".into(),
-                    ),
-                    control: self
-                        .settings_switch(super::tab_sleep::enabled(), sel!(tabSleepChanged:)),
-                }],
-            )],
+            Pane::Tabs => vec![
+                (
+                    None,
+                    vec![Row {
+                        title: "使っていないタブをスリープ".into(),
+                        description: Some(
+                            "30 分表示していないタブのページを閉じて、メモリを空けます（表示すると読み込み直します）".into(),
+                        ),
+                        control: self
+                            .settings_switch(super::tab_sleep::enabled(), sel!(tabSleepChanged:)),
+                    }],
+                ),
+                (
+                    Some("新しいタブ".into()),
+                    vec![
+                        Row {
+                            title: "ターミナルを開く".into(),
+                            description: Some("新しいタブを開くと、そのタブで下部のターミナルも開きます".into()),
+                            control: self.settings_switch(
+                                super::settings::new_tab_opens_terminal(),
+                                sel!(newTabTerminalChanged:),
+                            ),
+                        },
+                        Row {
+                            title: "エージェントを開く".into(),
+                            description: Some(
+                                "新しいタブを開くと、そのタブでエージェントのカラムも開きます（プライベートウィンドウを除く）".into(),
+                            ),
+                            control: self.settings_switch(
+                                super::settings::new_tab_opens_agent(),
+                                sel!(newTabAgentChanged:),
+                            ),
+                        },
+                    ],
+                ),
+            ],
             Pane::Extensions => self.extension_sections(),
             Pane::Privacy => vec![
                 (

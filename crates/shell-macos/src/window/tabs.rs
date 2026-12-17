@@ -356,11 +356,18 @@ impl WindowController {
         // 復元したタブ（閉じたタブを開き直したときも）は、ピン留めとフォルダを戻す
         let pinned = pending.as_ref().is_some_and(|p| p.pinned);
         let folder = pending.as_ref().and_then(|p| p.folder.clone());
-        // エージェントのカラム・ターミナルの開閉と会話も戻す
-        let (chat_open, terminal_open, chat_session) =
-            pending.as_ref().map_or((false, false, None), |p| {
-                (p.chat, p.terminal, p.chat_session.clone())
-            });
+        // エージェントのカラム・ターミナルの開閉と会話も戻す。
+        // 新しいタブは、設定「新しいタブ」で開くとしたものを開く（エージェントはプライベートウィンドウでは使えない）
+        let (chat_open, terminal_open, chat_session) = pending.as_ref().map_or_else(
+            || {
+                (
+                    !self.is_private() && super::settings::new_tab_opens_agent(),
+                    super::settings::new_tab_opens_terminal(),
+                    None,
+                )
+            },
+            |p| (p.chat, p.terminal, p.chat_session.clone()),
+        );
         self.ivars().tabs.borrow_mut().push(Tab {
             id,
             web_view: web_view.clone(),

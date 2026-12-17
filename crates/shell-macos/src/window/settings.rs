@@ -24,6 +24,31 @@ const DEFAULTS_THEME: &str = "Theme";
 /// 設定「検索エンジン」（NSUserDefaults のキー。値は SearchEngine::key）
 const DEFAULTS_SEARCH_ENGINE: &str = "SearchEngine";
 
+/// 設定「新しいタブでターミナルを開く」「新しいタブでエージェントを開く」（NSUserDefaults のキー。既定は切）
+const DEFAULTS_NEW_TAB_TERMINAL: &str = "NewTabOpensTerminal";
+const DEFAULTS_NEW_TAB_AGENT: &str = "NewTabOpensAgent";
+
+/// 新しいタブを開いたときに、そのタブで下部ターミナルを開くか
+pub(crate) fn new_tab_opens_terminal() -> bool {
+    NSUserDefaults::standardUserDefaults()
+        .boolForKey(&NSString::from_str(DEFAULTS_NEW_TAB_TERMINAL))
+}
+
+/// 新しいタブを開いたときに、そのタブでエージェントのカラムを開くか
+pub(crate) fn new_tab_opens_agent() -> bool {
+    NSUserDefaults::standardUserDefaults().boolForKey(&NSString::from_str(DEFAULTS_NEW_TAB_AGENT))
+}
+
+pub(crate) fn set_new_tab_opens_terminal(on: bool) {
+    NSUserDefaults::standardUserDefaults()
+        .setBool_forKey(on, &NSString::from_str(DEFAULTS_NEW_TAB_TERMINAL));
+}
+
+pub(crate) fn set_new_tab_opens_agent(on: bool) {
+    NSUserDefaults::standardUserDefaults()
+        .setBool_forKey(on, &NSString::from_str(DEFAULTS_NEW_TAB_AGENT));
+}
+
 /// テーマ（ライト / ダーク / システムに合わせる）。プライベートウィンドウは常にダーク
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Theme {
