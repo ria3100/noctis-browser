@@ -1,55 +1,54 @@
-recipes-heading = Recipes
-recipes-add = Add a Recipe
-recipes-add-description = Saves a request, space and agent so you can run them again at any time. Recipes can also run at a set time (only while noctis is running). You can also create one with “Save Conversation as Recipe…” in the “…” menu of the agent column.
-recipes-add-button = Add…
-recipes-run = Run
-recipes-edit = Edit…
-recipes-delete = Delete
-recipes-space-removed = (Deleted space)
+recipes-heading = 配方
+recipes-add = 添加配方
+recipes-add-description = 存储请求、空间和智能体，以便随时再次运行。配方也可以在设定的时间运行（仅在 noctis 运行时）。也可以通过智能体栏“…”菜单中的“将对话制作为配方…”来创建。
+recipes-add-button = 添加…
+recipes-run = 运行
+recipes-edit = 编辑…
+recipes-delete = 删除
+recipes-space-removed = （已删除的空间）
 recipes-summary = { $space } · { $agent }
 recipes-summary-scheduled = { $space } · { $agent } · { $schedule }
 
-recipes-schedule-never = Never
-recipes-schedule-daily = Daily
-recipes-schedule-weekly = Weekly
-recipes-schedule-every =
-    { $hours ->
-        [one] Every hour
-       *[other] Every { $hours } hours
+recipes-schedule-never = 永不
+recipes-schedule-daily = 每天
+recipes-schedule-weekly = 每周
+recipes-schedule-every = { $hours ->
+        [1] 每小时
+       *[other] 每 { $hours } 小时
     }
-recipes-schedule-daily-at = Daily at { $time }
-recipes-schedule-weekly-at = Every { $weekday } at { $time }
-recipes-hour = { $hour } h
-recipes-minute = { $minute } min
+recipes-schedule-daily-at = 每天 { $time }
+recipes-schedule-weekly-at = 每{ $weekday } { $time }
+recipes-hour = { $hour } 时
+recipes-minute = { $minute } 分
 
-recipes-add-title = Add Recipe
-recipes-add-confirm = Add
-recipes-edit-title = Edit Recipe
-recipes-save = Save
-recipes-from-conversation-title = Save Conversation as Recipe
-recipes-cancel = Cancel
+recipes-add-title = 添加配方
+recipes-add-confirm = 添加
+recipes-edit-title = 编辑配方
+recipes-save = 存储
+recipes-from-conversation-title = 将对话存储为配方
+recipes-cancel = 取消
 # {{name}} and {{name=default}} are syntax the user types; keep them as is.
-recipes-editor-message = Write {"{{"}name{"}}"} or {"{{"}name=default{"}}"} in the request to be asked for a value when the recipe runs (scheduled runs use the default). Weekday and time are used when the schedule is Daily or Weekly.
-recipes-name-placeholder = Morning news summary
-recipes-prompt-placeholder = Find 5 of today’s news stories about {"{{"}topic=Rust{"}}"} and summarize the key points.
-recipes-field-name = Name:
-recipes-field-prompt = Request:
-recipes-field-space = Space:
-recipes-field-agent = Agent:
-recipes-field-schedule = Repeat:
-recipes-field-weekday = Weekday:
-recipes-field-time = Time:
+recipes-editor-message = 在请求中写入 {"{{"}name{"}}"} 或 {"{{"}name=default{"}}"}，运行配方时会要求输入值（定时运行使用默认值）。重复方式为“每天”或“每周”时使用星期和时间。
+recipes-name-placeholder = 早间新闻摘要
+recipes-prompt-placeholder = 查找 5 条今天关于 {"{{"}topic=Rust{"}}"} 的新闻，并总结要点。
+recipes-field-name = 名称：
+recipes-field-prompt = 请求：
+recipes-field-space = 空间：
+recipes-field-agent = 智能体：
+recipes-field-schedule = 重复：
+recipes-field-weekday = 星期：
+recipes-field-time = 时间：
 
-recipes-variables-title = Run Recipe “{ $name }”
-recipes-variables-message = Enter the values to put into the request.
-recipes-variable-label = { $name }:
+recipes-variables-title = 运行配方“{ $name }”
+recipes-variables-message = 输入要填入请求的值。
+recipes-variable-label = { $name }：
 
-recipes-notification-title = Recipe “{ $name }”
-recipes-notification-approval = Waiting for you to approve an action. Click to open the conversation.
-recipes-notification-finished = Recipe “{ $name }” finished
-recipes-notification-open = Click to open the conversation.
+recipes-notification-title = 配方“{ $name }”
+recipes-notification-approval = 正在等待你批准操作。点按以打开对话。
+recipes-notification-finished = 配方“{ $name }”已完成
+recipes-notification-open = 点按以打开对话。
 
-recipes-menu-none = No Recipes
-recipes-menu-manage = Manage Recipes…
-recipes-run-failed = Can’t run the recipe
-recipes-run-failed-message = The recipe’s space was not found, or the agent could not be started.
+recipes-menu-none = 无配方
+recipes-menu-manage = 管理配方…
+recipes-run-failed = 无法运行配方
+recipes-run-failed-message = 未找到配方的空间，或无法启动智能体。

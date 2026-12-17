@@ -1,40 +1,40 @@
 pages-ok = OK
-pages-back = Back
-pages-untitled = Page
+pages-back = Zurück
+pages-untitled = Seite
 
-pages-error-title = Can’t Open the Page
-pages-blocked-port = Connections to port { $port } are blocked for security.
+pages-error-title = Seite kann nicht geöffnet werden
+pages-blocked-port = Verbindungen zu Port { $port } sind aus Sicherheitsgründen gesperrt.
 
-pages-certificate-title = Connection Not Secure
+pages-certificate-title = Verbindung nicht sicher
 # { $reason } is one of the pages-certificate-* reasons below.
-pages-certificate-message = The certificate of “{ $host }” couldn’t be verified. { $reason }
-pages-certificate-warning = Someone may be impersonating this site to steal passwords, credit card numbers or other information.
-pages-certificate-proceed = I understand the risks, show the page
-pages-certificate-expired = The certificate has expired.
-pages-certificate-untrusted = The certificate isn’t trusted (for example, it is self-signed or belongs to another site).
-pages-certificate-unknown-root = The issuer of the certificate isn’t trusted.
-pages-certificate-not-yet-valid = The certificate isn’t valid yet.
+pages-certificate-message = Das Zertifikat von „{ $host }“ konnte nicht überprüft werden. { $reason }
+pages-certificate-warning = Möglicherweise gibt sich jemand als diese Website aus, um Passwörter, Kreditkartennummern oder andere Informationen zu stehlen.
+pages-certificate-proceed = Ich verstehe die Risiken, Seite anzeigen
+pages-certificate-expired = Das Zertifikat ist abgelaufen.
+pages-certificate-untrusted = Das Zertifikat ist nicht vertrauenswürdig (es ist z. B. selbst signiert oder gehört zu einer anderen Website).
+pages-certificate-unknown-root = Der Aussteller des Zertifikats ist nicht vertrauenswürdig.
+pages-certificate-not-yet-valid = Das Zertifikat ist noch nicht gültig.
 
-pages-reader-save = Save as Markdown to the Work Folder
-pages-reader-close = Close
-pages-reader-show-tooltip = Show in Reader
-pages-reader-close-tooltip = Close Reader
-pages-reader-unavailable = Can’t show this page in Reader
-pages-reader-no-article = No article was found on this page.
-pages-reader-cannot-save = Can’t save
-pages-reader-private-window = Private windows can’t save to the work folder.
-pages-reader-save-failed = Couldn’t save
-pages-reader-saved = Saved to the work folder
+pages-reader-save = Als Markdown im Arbeitsordner sichern
+pages-reader-close = Schließen
+pages-reader-show-tooltip = Im Reader zeigen
+pages-reader-close-tooltip = Reader schließen
+pages-reader-unavailable = Diese Seite kann nicht im Reader gezeigt werden
+pages-reader-no-article = Auf dieser Seite wurde kein Artikel gefunden.
+pages-reader-cannot-save = Sichern nicht möglich
+pages-reader-private-window = Private Fenster können nicht im Arbeitsordner sichern.
+pages-reader-save-failed = Sichern fehlgeschlagen
+pages-reader-saved = Im Arbeitsordner gesichert
 pages-reader-saved-message =
     { $path }
-    Agents can read it too.
-pages-show-in-finder = Show in Finder
+    Auch Agenten können die Datei lesen.
+pages-show-in-finder = Im Finder zeigen
 
-pages-translation-no-text = There is no text to translate
-pages-translation-unknown-language = Can’t detect the language of this page
-pages-translation-already-in-language = This page is already in { $language }
-pages-translation-agent-failed = { $agent } couldn’t translate the page
-pages-translation-not-installed = The language data for translation isn’t installed
-pages-translation-not-installed-message = Download { $source } and { $target } in System Settings > General > Language & Region > Translation Languages….
-pages-translation-unsupported = Can’t translate from { $source } to { $target }
-pages-translation-failed = Couldn’t translate the page
+pages-translation-no-text = Kein Text zum Übersetzen vorhanden
+pages-translation-unknown-language = Die Sprache dieser Seite kann nicht erkannt werden
+pages-translation-already-in-language = Diese Seite ist bereits auf { $language }
+pages-translation-agent-failed = { $agent } konnte die Seite nicht übersetzen
+pages-translation-not-installed = Die Sprachdaten für die Übersetzung sind nicht installiert
+pages-translation-not-installed-message = Lade { $source } und { $target } unter „Systemeinstellungen“ > „Allgemein“ > „Sprache & Region“ > „Übersetzungssprachen …“ herunter.
+pages-translation-unsupported = Übersetzung von { $source } nach { $target } nicht möglich
+pages-translation-failed = Die Seite konnte nicht übersetzt werden

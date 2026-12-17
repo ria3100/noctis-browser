@@ -1,76 +1,61 @@
-library-history = History
-library-bookmarks = Bookmarks
-library-history-in-space = History ({ $space })
-library-bookmarks-in-space = Bookmarks ({ $space })
-library-search-history = Search History
-library-search-bookmarks = Search Bookmarks
-library-column-title = Title
+library-history = 방문 기록
+library-bookmarks = 책갈피
+library-history-in-space = 방문 기록({ $space })
+library-bookmarks-in-space = 책갈피({ $space })
+library-search-history = 방문 기록 검색
+library-search-bookmarks = 책갈피 검색
+library-column-title = 제목
 library-column-url = URL
-library-column-time = Date
-library-column-name = Name
-library-open-in-new-tab = Open in New Tab
-library-copy-url = Copy URL
-library-delete-from-history = Delete from History
-library-rename-row = Rename…
-library-delete-from-bookmarks = Delete from Bookmarks
-library-cancel = Cancel
+library-column-time = 날짜
+library-column-name = 이름
+library-open-in-new-tab = 새로운 탭에서 열기
+library-copy-url = URL 복사
+library-delete-from-history = 방문 기록에서 삭제
+library-rename-row = 이름 변경…
+library-delete-from-bookmarks = 책갈피에서 삭제
+library-cancel = 취소
 
-library-rename-bookmark = Rename Bookmark
-library-rename = Rename
+library-rename-bookmark = 책갈피 이름 변경
+library-rename = 이름 변경
 
-library-clear-history = Clear History…
-library-clear-history-title = Clear history?
-library-clear-history-message = Removes the pages you visited in the chosen period from your history.
-library-clear-last-hour = The Last Hour
-library-clear-today = Today
-library-clear-today-yesterday = Today and Yesterday
-library-clear-all = All History
-library-clear = Clear
+library-clear-history = 방문 기록 지우기…
+library-clear-history-title = 방문 기록을 지우겠습니까?
+library-clear-history-message = 선택한 기간에 방문한 페이지를 방문 기록에서 제거합니다.
+library-clear-last-hour = 지난 1시간
+library-clear-today = 오늘
+library-clear-today-yesterday = 오늘 및 어제
+library-clear-all = 모든 방문 기록
+library-clear = 지우기
 
-library-downloads = Downloads
-library-downloads-clear = Clear
-library-downloads-clear-tooltip = Removes finished downloads from the list (the files stay)
+library-downloads = 다운로드
+library-downloads-clear = 지우기
+library-downloads-clear-tooltip = 완료된 다운로드를 목록에서 제거합니다(파일은 유지됨)
 # File name used when a download has no name of its own.
-library-download-default-name = download
-library-download-progress = { $completed } of { $total }
-library-download-cancel = Stop
-library-download-show-in-finder = Show in Finder
-library-download-failed = Failed
-library-download-cancelled = Stopped
+library-download-default-name = 다운로드
+library-download-progress = { $completed }/{ $total }
+library-download-cancel = 중단
+library-download-show-in-finder = Finder에서 보기
+library-download-failed = 실패
+library-download-cancelled = 중단됨
 
-library-import-title = Import from Another Browser
-library-import-message = Adds bookmarks and history to the chosen space (URLs already there are skipped, and folders are flattened). You don’t need to quit the other browser.
-library-import-confirm = Import
-library-import-field-browser = Browser:
-library-import-field-items = Import:
-library-import-field-space = Space:
-library-import-none = No browsers to import from
-library-import-none-message = No data was found for Safari, Chromium-based browsers (Chrome, Arc, Brave, Edge, Vivaldi, Opera) or Firefox-based browsers (Firefox, Zen).
-library-import-browser-profile = { $browser } ({ $profile })
-library-import-done = Imported from { $browser }
-library-import-done-bookmarks =
-    { $bookmarks ->
-        [one] 1 new bookmark
-       *[other] { $bookmarks } new bookmarks
-    }
-library-import-done-history =
-    { $history ->
-        [one] 1 history item
-       *[other] { $history } history items
-    }
-library-import-done-both =
-    { $bookmarks ->
-        [one] 1 new bookmark
-       *[other] { $bookmarks } new bookmarks
-    }, { $history ->
-        [one] 1 history item
-       *[other] { $history } history items
-    }
-library-import-failed = Couldn’t import
-library-import-error-permission = macOS did not allow reading { $browser }’s data. Allow noctis in System Settings > Privacy & Security > Full Disk Access, then try again.
-library-import-error-not-found = { $browser }’s data was not found.
-library-import-error-format = The format of { $browser }’s data could not be read.
-library-import-error-read = { $browser }’s data could not be read ({ $error }).
-library-import-error-database = { $browser }’s database could not be read ({ $error }).
-library-import-open-settings = Open System Settings
-library-import-close = Close
+library-import-title = 다른 브라우저에서 가져오기
+library-import-message = 책갈피와 방문 기록을 선택한 스페이스에 추가합니다(이미 있는 URL은 건너뛰고 폴더는 구분 없이 합쳐짐). 다른 브라우저를 종료하지 않아도 됩니다.
+library-import-confirm = 가져오기
+library-import-field-browser = 브라우저:
+library-import-field-items = 가져올 항목:
+library-import-field-space = 스페이스:
+library-import-none = 가져올 브라우저 없음
+library-import-none-message = Safari, Chromium 기반 브라우저(Chrome, Arc, Brave, Edge, Vivaldi, Opera) 또는 Firefox 기반 브라우저(Firefox, Zen)의 데이터를 찾을 수 없습니다.
+library-import-browser-profile = { $browser }({ $profile })
+library-import-done = { $browser }에서 가져왔습니다
+library-import-done-bookmarks = 새로운 책갈피 { $bookmarks }개
+library-import-done-history = 방문 기록 { $history }개
+library-import-done-both = 새로운 책갈피 { $bookmarks }개, 방문 기록 { $history }개
+library-import-failed = 가져올 수 없음
+library-import-error-permission = macOS가 { $browser }의 데이터 읽기를 허용하지 않았습니다. 시스템 설정 > 개인정보 보호 및 보안 > 전체 디스크 접근 권한에서 noctis를 허용한 다음 다시 시도하십시오.
+library-import-error-not-found = { $browser }의 데이터를 찾을 수 없습니다.
+library-import-error-format = { $browser }의 데이터 형식을 읽을 수 없습니다.
+library-import-error-read = { $browser }의 데이터를 읽을 수 없습니다({ $error }).
+library-import-error-database = { $browser }의 데이터베이스를 읽을 수 없습니다({ $error }).
+library-import-open-settings = 시스템 설정 열기
+library-import-close = 닫기

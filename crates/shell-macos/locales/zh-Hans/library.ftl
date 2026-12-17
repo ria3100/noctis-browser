@@ -1,76 +1,61 @@
-library-history = History
-library-bookmarks = Bookmarks
-library-history-in-space = History ({ $space })
-library-bookmarks-in-space = Bookmarks ({ $space })
-library-search-history = Search History
-library-search-bookmarks = Search Bookmarks
-library-column-title = Title
+library-history = 历史记录
+library-bookmarks = 书签
+library-history-in-space = 历史记录（{ $space }）
+library-bookmarks-in-space = 书签（{ $space }）
+library-search-history = 搜索历史记录
+library-search-bookmarks = 搜索书签
+library-column-title = 标题
 library-column-url = URL
-library-column-time = Date
-library-column-name = Name
-library-open-in-new-tab = Open in New Tab
-library-copy-url = Copy URL
-library-delete-from-history = Delete from History
-library-rename-row = Rename…
-library-delete-from-bookmarks = Delete from Bookmarks
-library-cancel = Cancel
+library-column-time = 日期
+library-column-name = 名称
+library-open-in-new-tab = 在新标签页中打开
+library-copy-url = 拷贝 URL
+library-delete-from-history = 从历史记录中删除
+library-rename-row = 重新命名…
+library-delete-from-bookmarks = 从书签中删除
+library-cancel = 取消
 
-library-rename-bookmark = Rename Bookmark
-library-rename = Rename
+library-rename-bookmark = 重新命名书签
+library-rename = 重新命名
 
-library-clear-history = Clear History…
-library-clear-history-title = Clear history?
-library-clear-history-message = Removes the pages you visited in the chosen period from your history.
-library-clear-last-hour = The Last Hour
-library-clear-today = Today
-library-clear-today-yesterday = Today and Yesterday
-library-clear-all = All History
-library-clear = Clear
+library-clear-history = 清除历史记录…
+library-clear-history-title = 要清除历史记录吗？
+library-clear-history-message = 将从历史记录中移除你在所选时间段内访问过的页面。
+library-clear-last-hour = 最近一小时
+library-clear-today = 今天
+library-clear-today-yesterday = 今天和昨天
+library-clear-all = 所有历史记录
+library-clear = 清除
 
-library-downloads = Downloads
-library-downloads-clear = Clear
-library-downloads-clear-tooltip = Removes finished downloads from the list (the files stay)
+library-downloads = 下载项
+library-downloads-clear = 清除
+library-downloads-clear-tooltip = 从列表中移除已完成的下载（文件会保留）
 # File name used when a download has no name of its own.
-library-download-default-name = download
-library-download-progress = { $completed } of { $total }
-library-download-cancel = Stop
-library-download-show-in-finder = Show in Finder
-library-download-failed = Failed
-library-download-cancelled = Stopped
+library-download-default-name = 下载
+library-download-progress = { $completed }/{ $total }
+library-download-cancel = 停止
+library-download-show-in-finder = 在访达中显示
+library-download-failed = 失败
+library-download-cancelled = 已停止
 
-library-import-title = Import from Another Browser
-library-import-message = Adds bookmarks and history to the chosen space (URLs already there are skipped, and folders are flattened). You don’t need to quit the other browser.
-library-import-confirm = Import
-library-import-field-browser = Browser:
-library-import-field-items = Import:
-library-import-field-space = Space:
-library-import-none = No browsers to import from
-library-import-none-message = No data was found for Safari, Chromium-based browsers (Chrome, Arc, Brave, Edge, Vivaldi, Opera) or Firefox-based browsers (Firefox, Zen).
-library-import-browser-profile = { $browser } ({ $profile })
-library-import-done = Imported from { $browser }
-library-import-done-bookmarks =
-    { $bookmarks ->
-        [one] 1 new bookmark
-       *[other] { $bookmarks } new bookmarks
-    }
-library-import-done-history =
-    { $history ->
-        [one] 1 history item
-       *[other] { $history } history items
-    }
-library-import-done-both =
-    { $bookmarks ->
-        [one] 1 new bookmark
-       *[other] { $bookmarks } new bookmarks
-    }, { $history ->
-        [one] 1 history item
-       *[other] { $history } history items
-    }
-library-import-failed = Couldn’t import
-library-import-error-permission = macOS did not allow reading { $browser }’s data. Allow noctis in System Settings > Privacy & Security > Full Disk Access, then try again.
-library-import-error-not-found = { $browser }’s data was not found.
-library-import-error-format = The format of { $browser }’s data could not be read.
-library-import-error-read = { $browser }’s data could not be read ({ $error }).
-library-import-error-database = { $browser }’s database could not be read ({ $error }).
-library-import-open-settings = Open System Settings
-library-import-close = Close
+library-import-title = 从其他浏览器导入
+library-import-message = 将书签和历史记录添加到所选空间（跳过已有的 URL，文件夹会被展平）。无需退出其他浏览器。
+library-import-confirm = 导入
+library-import-field-browser = 浏览器：
+library-import-field-items = 导入：
+library-import-field-space = 空间：
+library-import-none = 没有可导入的浏览器
+library-import-none-message = 未找到 Safari、基于 Chromium 的浏览器（Chrome、Arc、Brave、Edge、Vivaldi、Opera）或基于 Firefox 的浏览器（Firefox、Zen）的数据。
+library-import-browser-profile = { $browser }（{ $profile }）
+library-import-done = 已从 { $browser } 导入
+library-import-done-bookmarks = { $bookmarks } 个新书签
+library-import-done-history = { $history } 条历史记录
+library-import-done-both = { $bookmarks } 个新书签，{ $history } 条历史记录
+library-import-failed = 无法导入
+library-import-error-permission = macOS 不允许读取 { $browser } 的数据。请在“系统设置”>“隐私与安全性”>“完全磁盘访问权限”中允许 noctis，然后重试。
+library-import-error-not-found = 未找到 { $browser } 的数据。
+library-import-error-format = 无法识别 { $browser } 的数据格式。
+library-import-error-read = 无法读取 { $browser } 的数据（{ $error }）。
+library-import-error-database = 无法读取 { $browser } 的数据库（{ $error }）。
+library-import-open-settings = 打开“系统设置”
+library-import-close = 关闭

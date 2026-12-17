@@ -1,40 +1,40 @@
 pages-ok = OK
-pages-back = Back
-pages-untitled = Page
+pages-back = Voltar
+pages-untitled = Página
 
-pages-error-title = Can’t Open the Page
-pages-blocked-port = Connections to port { $port } are blocked for security.
+pages-error-title = Não É Possível Abrir a Página
+pages-blocked-port = Conexões com a porta { $port } são bloqueadas por segurança.
 
-pages-certificate-title = Connection Not Secure
+pages-certificate-title = Conexão Não Segura
 # { $reason } is one of the pages-certificate-* reasons below.
-pages-certificate-message = The certificate of “{ $host }” couldn’t be verified. { $reason }
-pages-certificate-warning = Someone may be impersonating this site to steal passwords, credit card numbers or other information.
-pages-certificate-proceed = I understand the risks, show the page
-pages-certificate-expired = The certificate has expired.
-pages-certificate-untrusted = The certificate isn’t trusted (for example, it is self-signed or belongs to another site).
-pages-certificate-unknown-root = The issuer of the certificate isn’t trusted.
-pages-certificate-not-yet-valid = The certificate isn’t valid yet.
+pages-certificate-message = Não foi possível verificar o certificado de “{ $host }”. { $reason }
+pages-certificate-warning = Alguém pode estar se passando por este site para roubar senhas, números de cartão de crédito ou outras informações.
+pages-certificate-proceed = Entendo os riscos, mostrar a página
+pages-certificate-expired = O certificado expirou.
+pages-certificate-untrusted = O certificado não é confiável (por exemplo, é autoassinado ou pertence a outro site).
+pages-certificate-unknown-root = O emissor do certificado não é confiável.
+pages-certificate-not-yet-valid = O certificado ainda não é válido.
 
-pages-reader-save = Save as Markdown to the Work Folder
-pages-reader-close = Close
-pages-reader-show-tooltip = Show in Reader
-pages-reader-close-tooltip = Close Reader
-pages-reader-unavailable = Can’t show this page in Reader
-pages-reader-no-article = No article was found on this page.
-pages-reader-cannot-save = Can’t save
-pages-reader-private-window = Private windows can’t save to the work folder.
-pages-reader-save-failed = Couldn’t save
-pages-reader-saved = Saved to the work folder
+pages-reader-save = Salvar como Markdown na Pasta de Trabalho
+pages-reader-close = Fechar
+pages-reader-show-tooltip = Mostrar no Leitor
+pages-reader-close-tooltip = Fechar Leitor
+pages-reader-unavailable = Não é possível mostrar esta página no Leitor
+pages-reader-no-article = Nenhum artigo foi encontrado nesta página.
+pages-reader-cannot-save = Não é possível salvar
+pages-reader-private-window = Janelas privadas não podem salvar na pasta de trabalho.
+pages-reader-save-failed = Não foi possível salvar
+pages-reader-saved = Salvo na pasta de trabalho
 pages-reader-saved-message =
     { $path }
-    Agents can read it too.
-pages-show-in-finder = Show in Finder
+    Os agentes também podem lê-lo.
+pages-show-in-finder = Mostrar no Finder
 
-pages-translation-no-text = There is no text to translate
-pages-translation-unknown-language = Can’t detect the language of this page
-pages-translation-already-in-language = This page is already in { $language }
-pages-translation-agent-failed = { $agent } couldn’t translate the page
-pages-translation-not-installed = The language data for translation isn’t installed
-pages-translation-not-installed-message = Download { $source } and { $target } in System Settings > General > Language & Region > Translation Languages….
-pages-translation-unsupported = Can’t translate from { $source } to { $target }
-pages-translation-failed = Couldn’t translate the page
+pages-translation-no-text = Não há texto para traduzir
+pages-translation-unknown-language = Não é possível detectar o idioma desta página
+pages-translation-already-in-language = Esta página já está em { $language }
+pages-translation-agent-failed = { $agent } não conseguiu traduzir a página
+pages-translation-not-installed = Os dados de idioma para tradução não estão instalados
+pages-translation-not-installed-message = Baixe { $source } e { $target } em Ajustes do Sistema > Geral > Idioma e Região > Idiomas de Tradução….
+pages-translation-unsupported = Não é possível traduzir de { $source } para { $target }
+pages-translation-failed = Não foi possível traduzir a página

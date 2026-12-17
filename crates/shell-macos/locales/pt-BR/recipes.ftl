@@ -1,55 +1,55 @@
-recipes-heading = Recipes
-recipes-add = Add a Recipe
-recipes-add-description = Saves a request, space and agent so you can run them again at any time. Recipes can also run at a set time (only while noctis is running). You can also create one with “Save Conversation as Recipe…” in the “…” menu of the agent column.
-recipes-add-button = Add…
-recipes-run = Run
-recipes-edit = Edit…
-recipes-delete = Delete
-recipes-space-removed = (Deleted space)
+recipes-heading = Receitas
+recipes-add = Adicionar uma Receita
+recipes-add-description = Salva um pedido, um espaço e um agente para executá-los de novo a qualquer momento. As receitas também podem ser executadas em um horário definido (somente com o noctis aberto). Você também pode criar uma com “Criar Receita a partir da Conversa…” no menu “…” da coluna do agente.
+recipes-add-button = Adicionar…
+recipes-run = Executar
+recipes-edit = Editar…
+recipes-delete = Apagar
+recipes-space-removed = (Espaço apagado)
 recipes-summary = { $space } · { $agent }
 recipes-summary-scheduled = { $space } · { $agent } · { $schedule }
 
-recipes-schedule-never = Never
-recipes-schedule-daily = Daily
-recipes-schedule-weekly = Weekly
+recipes-schedule-never = Nunca
+recipes-schedule-daily = Diariamente
+recipes-schedule-weekly = Semanalmente
 recipes-schedule-every =
     { $hours ->
-        [one] Every hour
-       *[other] Every { $hours } hours
+        [1] A cada hora
+       *[other] A cada { $hours } horas
     }
-recipes-schedule-daily-at = Daily at { $time }
-recipes-schedule-weekly-at = Every { $weekday } at { $time }
+recipes-schedule-daily-at = Diariamente às { $time }
+recipes-schedule-weekly-at = Semanalmente, { $weekday } às { $time }
 recipes-hour = { $hour } h
 recipes-minute = { $minute } min
 
-recipes-add-title = Add Recipe
-recipes-add-confirm = Add
-recipes-edit-title = Edit Recipe
-recipes-save = Save
-recipes-from-conversation-title = Save Conversation as Recipe
-recipes-cancel = Cancel
+recipes-add-title = Adicionar Receita
+recipes-add-confirm = Adicionar
+recipes-edit-title = Editar Receita
+recipes-save = Salvar
+recipes-from-conversation-title = Salvar Conversa como Receita
+recipes-cancel = Cancelar
 # {{name}} and {{name=default}} are syntax the user types; keep them as is.
-recipes-editor-message = Write {"{{"}name{"}}"} or {"{{"}name=default{"}}"} in the request to be asked for a value when the recipe runs (scheduled runs use the default). Weekday and time are used when the schedule is Daily or Weekly.
-recipes-name-placeholder = Morning news summary
-recipes-prompt-placeholder = Find 5 of today’s news stories about {"{{"}topic=Rust{"}}"} and summarize the key points.
-recipes-field-name = Name:
-recipes-field-prompt = Request:
-recipes-field-space = Space:
-recipes-field-agent = Agent:
-recipes-field-schedule = Repeat:
-recipes-field-weekday = Weekday:
-recipes-field-time = Time:
+recipes-editor-message = Escreva {"{{"}nome{"}}"} ou {"{{"}nome=padrão{"}}"} no pedido para que um valor seja solicitado ao executar a receita (execuções agendadas usam o padrão). O dia da semana e o horário são usados quando a repetição é Diariamente ou Semanalmente.
+recipes-name-placeholder = Resumo das notícias da manhã
+recipes-prompt-placeholder = Encontre 5 notícias de hoje sobre {"{{"}tema=Rust{"}}"} e resuma os pontos principais.
+recipes-field-name = Nome:
+recipes-field-prompt = Pedido:
+recipes-field-space = Espaço:
+recipes-field-agent = Agente:
+recipes-field-schedule = Repetir:
+recipes-field-weekday = Dia da semana:
+recipes-field-time = Horário:
 
-recipes-variables-title = Run Recipe “{ $name }”
-recipes-variables-message = Enter the values to put into the request.
+recipes-variables-title = Executar Receita “{ $name }”
+recipes-variables-message = Digite os valores a inserir no pedido.
 recipes-variable-label = { $name }:
 
-recipes-notification-title = Recipe “{ $name }”
-recipes-notification-approval = Waiting for you to approve an action. Click to open the conversation.
-recipes-notification-finished = Recipe “{ $name }” finished
-recipes-notification-open = Click to open the conversation.
+recipes-notification-title = Receita “{ $name }”
+recipes-notification-approval = Aguardando sua aprovação de uma ação. Clique para abrir a conversa.
+recipes-notification-finished = A receita “{ $name }” foi concluída
+recipes-notification-open = Clique para abrir a conversa.
 
-recipes-menu-none = No Recipes
-recipes-menu-manage = Manage Recipes…
-recipes-run-failed = Can’t run the recipe
-recipes-run-failed-message = The recipe’s space was not found, or the agent could not be started.
+recipes-menu-none = Nenhuma Receita
+recipes-menu-manage = Gerenciar Receitas…
+recipes-run-failed = Não é possível executar a receita
+recipes-run-failed-message = O espaço da receita não foi encontrado ou não foi possível iniciar o agente.

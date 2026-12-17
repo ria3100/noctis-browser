@@ -1,21 +1,21 @@
-terminal-close = Close Terminal
-terminal-cancel = Cancel
+terminal-close = 关闭终端
+terminal-cancel = 取消
 
-terminal-strip-page = Page
-terminal-strip-current-tab = Terminal of the current tab
-terminal-strip-current-tab-named = Terminal of the current tab ({ $title })
-terminal-strip-add = Add Space Terminal
+terminal-strip-page = 页面
+terminal-strip-current-tab = 当前标签页的终端
+terminal-strip-current-tab-named = 当前标签页的终端（{ $title }）
+terminal-strip-add = 添加空间终端
 
-terminal-paste-title = Paste this text?
-terminal-paste-warning = It may be run as a command.
-terminal-paste = Paste
+terminal-paste-title = 要粘贴此文本吗？
+terminal-paste-warning = 它可能会作为命令运行。
+terminal-paste = 粘贴
 
-terminal-command-failed = Command failed (exit code { $code })
-terminal-command-finished = Command finished
+terminal-command-failed = 命令失败（退出代码 { $code }）
+terminal-command-finished = 命令已完成
 # Notification body: where the command ran, and how long it took.
 terminal-notification-body = { $place } · { $elapsed }
-terminal-of-tab = Terminal of tab “{ $title }”
-terminal-of-space = Terminal of space “{ $name }”
-terminal-elapsed-seconds = { $seconds } sec
-terminal-elapsed-minutes = { $minutes } min { $seconds } sec
-terminal-elapsed-hours = { $hours } hr { $minutes } min
+terminal-of-tab = 标签页“{ $title }”的终端
+terminal-of-space = 空间“{ $name }”的终端
+terminal-elapsed-seconds = { $seconds } 秒
+terminal-elapsed-minutes = { $minutes } 分 { $seconds } 秒
+terminal-elapsed-hours = { $hours } 小时 { $minutes } 分

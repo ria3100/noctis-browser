@@ -73,14 +73,16 @@ Calls whose preconditions the caller must uphold (KVO, delegates, private APIs) 
   toolbar buttons 29pt square (13pt icon, 6pt hover-background corner radius, centers 31pt apart),
   list row and panel corner radius 8–10pt, favicons 16pt, animations 0.15–0.25 s. Match these for new controls.
 
-### UI text (Japanese)
-- The UI language is Japanese. Don't use the polite です・ます form; use short verb phrases or nouns (「新しいタブ」 "New Tab", 「履歴を消去…」 "Clear History…").
-- Items that ask for further input or confirmation when clicked end with 「…」 (a single ellipsis character).
-- Image-only buttons get an `accessibilityDescription` (the second argument of `symbol_image`) and a tooltip.
-- Confirmation sheets state in the title what will happen, and the button for an irreversible action is a verb (「消去」 "Clear").
-- Check that text fits its field using the longest string (if it doesn't fit, change the width or the wording).
-- Short status text shown in narrow fields (e.g. "Not found" in the match-count field) may be in English.
-  Menus, buttons, dialogs, and tooltips are in Japanese.
+### UI text
+- Every user-visible string goes through `tr!` and the Fluent catalogs (`crates/shell-macos/locales/<language>/<area>.ftl`; see "UI strings" in CLAUDE.md). English is the source; edit `en`, then every other language.
+- English: Title Case for menu items, buttons and window titles; sentence case for descriptions, tooltips and messages. Short verb phrases or nouns ("New Tab", "Clear History…").
+- Japanese keeps the established wording: no です・ます form, short verb phrases or nouns (「新しいタブ」「履歴を消去…」).
+- Other languages follow Apple's macOS/Safari terminology and capitalization for that language (e.g. sentence case for French, Spanish, Italian and Portuguese menus; German uses a space before "…"). Terms: space, agent, work folder, Split View (Apple's name in each language).
+- Items that ask for further input or confirmation when clicked end with "…" (a single ellipsis character) in every language.
+- Use Fluent variables for inserted values and selectors for plurals, so translations can reorder and inflect; never join translated fragments in code.
+- Image-only buttons get an `accessibilityDescription` (the second argument of `symbol_image`) and a tooltip, both localized.
+- Confirmation sheets state in the title what will happen, and the button for an irreversible action is a verb ("Clear").
+- Check that text fits its field in the longest language (German is usually the longest; check with `-AppleLanguages "(de)"`). If it doesn't fit, let it wrap, widen the field, or shorten the wording in that language.
 
 ### Window kinds
 - The theme (System / Light / Dark) is chosen in settings and applied app-wide by `settings::Theme::apply`.
@@ -95,7 +97,7 @@ After changing the UI, build, launch the `.app`, and check it on screen (screens
 - [ ] In all four combinations of light/dark × normal/private, text is readable and separators are visible
 - [ ] The window looks right when inactive
 - [ ] Nothing breaks with the sidebar shown/hidden/compact, the terminal and agent shown/hidden, or the window shrunk
-- [ ] Text fits its fields (no truncation)
+- [ ] Text fits its fields in English, Japanese and German (no truncation)
 - [ ] The same action is available from the menu bar and its shortcut works; everything works with the keyboard alone
 - [ ] Image-only buttons have a description and are read by VoiceOver
 - [ ] Still usable with "Reduce transparency", "Reduce motion", and "Increase contrast" turned on

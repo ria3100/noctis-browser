@@ -1,91 +1,94 @@
-sidebar-new-tab = New Tab
-sidebar-close-tab = Close Tab
-sidebar-pin-tab = Pin Tab
-sidebar-unpin-tab = Unpin Tab
-sidebar-web-page = Web page
-sidebar-width = Sidebar width
-sidebar-cancel = Cancel
-sidebar-expand = Expand
-sidebar-collapse = Collapse
+sidebar-new-tab = Nuovo pannello
+sidebar-close-tab = Chiudi pannello
+sidebar-pin-tab = Fissa pannello
+sidebar-unpin-tab = Sblocca pannello
+sidebar-web-page = Pagina web
+sidebar-width = Larghezza barra laterale
+sidebar-cancel = Annulla
+sidebar-expand = Espandi
+sidebar-collapse = Comprimi
 
-sidebar-folder = Folder
-sidebar-folder-default-name = New Folder
-sidebar-folder-new = New Folder…
-sidebar-folder-new-title = New Folder
-sidebar-folder-rename = Rename…
-sidebar-folder-rename-title = Rename Folder
-sidebar-folder-delete = Delete Folder
-sidebar-folder-move-into = Move to Folder
-sidebar-folder-move-out = Remove from Folder
+sidebar-folder = Cartella
+sidebar-folder-default-name = Nuova cartella
+sidebar-folder-new = Nuova cartella…
+sidebar-folder-new-title = Nuova cartella
+sidebar-folder-rename = Rinomina…
+sidebar-folder-rename-title = Rinomina cartella
+sidebar-folder-delete = Elimina cartella
+sidebar-folder-move-into = Sposta nella cartella
+sidebar-folder-move-out = Rimuovi dalla cartella
 
-sidebar-site-stacks = Group tabs from the same site
-sidebar-site-stacks-description = Outside pinned tabs and folders, 3 or more tabs from the same site are grouped under a heading (ungrouped again when only 1 is left)
-sidebar-site-stacks-never = Sites never grouped
-sidebar-site-stacks-clear-never = Clear All
+sidebar-site-stacks = Raggruppa i pannelli dello stesso sito
+sidebar-site-stacks-description = Esclusi i pannelli fissati e le cartelle, 3 o più pannelli dello stesso sito vengono raggruppati sotto un’intestazione (separati di nuovo quando ne resta solo 1)
+sidebar-site-stacks-never = Siti mai raggruppati
+sidebar-site-stacks-clear-never = Cancella tutto
 # Separator between site names in a list.
 sidebar-list-separator = {", "}
 sidebar-site-stack-tooltip = { $name } ({ $count ->
-        [one] 1 tab
-       *[other] { $count } tabs
-    } from { $host })
-sidebar-site-stack-close = Close All
-sidebar-site-stack-move-to-folder = Move to New Folder
-sidebar-site-stack-never = Never Group This Site
+        [one] 1 pannello
+       *[other] { $count } pannelli
+    } di { $host })
+sidebar-site-stack-close = Chiudi tutti
+sidebar-site-stack-move-to-folder = Sposta in una nuova cartella
+sidebar-site-stack-never = Non raggruppare mai questo sito
 
-sidebar-bookmark-add = Add Bookmark
-sidebar-bookmark-remove = Remove Bookmark
-sidebar-bookmark-add-page = Bookmark This Page
-sidebar-bookmark-remove-page = Remove Bookmark for This Page
-sidebar-bookmarks-empty = No Bookmarks
+sidebar-bookmark-add = Aggiungi ai preferiti
+sidebar-bookmark-remove = Rimuovi dai preferiti
+sidebar-bookmark-add-page = Aggiungi pagina ai preferiti
+sidebar-bookmark-remove-page = Rimuovi pagina dai preferiti
+sidebar-bookmarks-empty = Nessun preferito
 
-sidebar-suggestion-bookmark = Bookmark
-sidebar-suggestion-history = History
+sidebar-suggestion-bookmark = Preferito
+sidebar-suggestion-history = Cronologia
 
-sidebar-widget-agents = Agents
-sidebar-widget-downloads = Downloads
+sidebar-widget-agents = Agenti
+sidebar-widget-downloads = Download
 sidebar-widget-media = Media
-sidebar-widget-clock = Clock
-sidebar-widget-agents-description = Shown while an agent or terminal is running or waiting for approval
-sidebar-widget-downloads-description = Shown while downloading and for 5 minutes after a download finishes
-sidebar-widget-media-description = Shown when a tab is playing sound
-sidebar-widget-clock-description = Always shown
-sidebar-widget-settings = Widget Settings…
-sidebar-widget-more = { $count } more
-sidebar-widget-move-up = Move up
-sidebar-widget-move-down = Move down
+sidebar-widget-clock = Orologio
+sidebar-widget-agents-description = Mostrato mentre un agente o un terminale è in esecuzione o in attesa di approvazione
+sidebar-widget-downloads-description = Mostrato durante un download e per 5 minuti dopo il suo completamento
+sidebar-widget-media-description = Mostrato quando un pannello riproduce audio
+sidebar-widget-clock-description = Sempre mostrato
+sidebar-widget-settings = Impostazioni widget…
+sidebar-widget-more = { $count ->
+        [one] 1 altro
+       *[other] Altri { $count }
+    }
+sidebar-widget-move-up = Sposta su
+sidebar-widget-move-down = Sposta giù
 
-sidebar-agent-awaiting-approval = Waiting for approval
-sidebar-agent-operating = Agent is working in this tab
-sidebar-agent-responding = Agent is responding
-sidebar-terminal = Terminal
-sidebar-terminal-running = Running in the terminal
-sidebar-space-terminal = { $space } Terminal { $number }
+sidebar-agent-awaiting-approval = In attesa di approvazione
+sidebar-agent-operating = L’agente sta lavorando in questo pannello
+sidebar-agent-responding = L’agente sta rispondendo
+sidebar-terminal = Terminale
+sidebar-terminal-running = In esecuzione nel terminale
+sidebar-space-terminal = Terminale { $number } di { $space }
 
-sidebar-download-finished = Finished (click to open)
-sidebar-download-in-progress = Downloading
+sidebar-download-finished = Completato (fai clic per aprire)
+sidebar-download-in-progress = Download in corso
 
-sidebar-media-play = Play
-sidebar-media-pause = Pause
-sidebar-media-mute = Mute Tab
-sidebar-media-unmute = Unmute Tab
-sidebar-media-playing = Playing
-sidebar-media-paused = Paused
-sidebar-media-playing-muted = Playing, muted
-sidebar-media-paused-muted = Paused, muted
+sidebar-media-play = Riproduci
+sidebar-media-pause = Pausa
+sidebar-media-mute = Disattiva audio pannello
+sidebar-media-unmute = Attiva audio pannello
+sidebar-media-playing = In riproduzione
+sidebar-media-paused = In pausa
+sidebar-media-playing-muted = In riproduzione, silenziato
+sidebar-media-paused-muted = In pausa, silenziato
 
-sidebar-clock-design = Typeface
+sidebar-clock-design = Carattere
 sidebar-clock-design-default = Standard
-sidebar-clock-design-rounded = Rounded
-sidebar-clock-design-monospaced = Monospaced
+sidebar-clock-design-rounded = Arrotondato
+sidebar-clock-design-monospaced = Monospaziato
 sidebar-clock-design-serif = Serif
-sidebar-clock-alignment = Alignment
-sidebar-clock-alignment-leading = Left
-sidebar-clock-alignment-center = Center
-sidebar-clock-weight-light = Light
-sidebar-clock-weight-regular = Regular
-sidebar-clock-weight-medium = Medium
-sidebar-clock-weight-bold = Bold
-sidebar-clock-line = Line { $number }
+sidebar-clock-alignment = Allineamento
+sidebar-clock-alignment-leading = Sinistra
+sidebar-clock-alignment-center = Centro
+sidebar-clock-weight-light = Leggero
+sidebar-clock-weight-regular = Normale
+sidebar-clock-weight-medium = Medio
+sidebar-clock-weight-bold = Grassetto
+sidebar-clock-line = Riga { $number }
 # Date format patterns (Unicode LDML), e.g. "H:mm"; adapt the examples to the language.
-sidebar-clock-format-description = Format examples: H:mm (time), MMM d (date), yyyy-MM-dd, EEEE (weekday). Empty lines are not shown
-sidebar-clock-format-placeholder = Format (empty to hide)
+sidebar-clock-format-description = Esempi di formato: H:mm (ora), d MMM (data), dd/MM/yyyy, EEEE (giorno della settimana). Le righe vuote non vengono mostrate
+sidebar-clock-format-placeholder = Formato (vuoto per nascondere)

@@ -1,40 +1,40 @@
-pages-ok = OK
-pages-back = Back
-pages-untitled = Page
+pages-ok = 확인
+pages-back = 뒤로
+pages-untitled = 페이지
 
-pages-error-title = Can’t Open the Page
-pages-blocked-port = Connections to port { $port } are blocked for security.
+pages-error-title = 페이지를 열 수 없음
+pages-blocked-port = 보안을 위해 포트 { $port }에 대한 연결이 차단되었습니다.
 
-pages-certificate-title = Connection Not Secure
+pages-certificate-title = 안전하지 않은 연결
 # { $reason } is one of the pages-certificate-* reasons below.
-pages-certificate-message = The certificate of “{ $host }” couldn’t be verified. { $reason }
-pages-certificate-warning = Someone may be impersonating this site to steal passwords, credit card numbers or other information.
-pages-certificate-proceed = I understand the risks, show the page
-pages-certificate-expired = The certificate has expired.
-pages-certificate-untrusted = The certificate isn’t trusted (for example, it is self-signed or belongs to another site).
-pages-certificate-unknown-root = The issuer of the certificate isn’t trusted.
-pages-certificate-not-yet-valid = The certificate isn’t valid yet.
+pages-certificate-message = ‘{ $host }’의 인증서를 확인할 수 없습니다. { $reason }
+pages-certificate-warning = 누군가 이 사이트를 사칭하여 암호, 신용카드 번호 또는 기타 정보를 훔치려 할 수 있습니다.
+pages-certificate-proceed = 위험을 이해했으며 페이지를 보겠습니다
+pages-certificate-expired = 인증서가 만료되었습니다.
+pages-certificate-untrusted = 인증서를 신뢰할 수 없습니다(예: 자체 서명되었거나 다른 사이트의 인증서).
+pages-certificate-unknown-root = 인증서 발급자를 신뢰할 수 없습니다.
+pages-certificate-not-yet-valid = 인증서가 아직 유효하지 않습니다.
 
-pages-reader-save = Save as Markdown to the Work Folder
-pages-reader-close = Close
-pages-reader-show-tooltip = Show in Reader
-pages-reader-close-tooltip = Close Reader
-pages-reader-unavailable = Can’t show this page in Reader
-pages-reader-no-article = No article was found on this page.
-pages-reader-cannot-save = Can’t save
-pages-reader-private-window = Private windows can’t save to the work folder.
-pages-reader-save-failed = Couldn’t save
-pages-reader-saved = Saved to the work folder
+pages-reader-save = 작업 폴더에 Markdown으로 저장
+pages-reader-close = 닫기
+pages-reader-show-tooltip = 읽기 도우미로 보기
+pages-reader-close-tooltip = 읽기 도우미 닫기
+pages-reader-unavailable = 이 페이지는 읽기 도우미로 볼 수 없음
+pages-reader-no-article = 이 페이지에서 본문을 찾을 수 없습니다.
+pages-reader-cannot-save = 저장할 수 없음
+pages-reader-private-window = 개인정보 보호 윈도우에서는 작업 폴더에 저장할 수 없습니다.
+pages-reader-save-failed = 저장할 수 없음
+pages-reader-saved = 작업 폴더에 저장됨
 pages-reader-saved-message =
     { $path }
-    Agents can read it too.
-pages-show-in-finder = Show in Finder
+    에이전트도 읽을 수 있습니다.
+pages-show-in-finder = Finder에서 보기
 
-pages-translation-no-text = There is no text to translate
-pages-translation-unknown-language = Can’t detect the language of this page
-pages-translation-already-in-language = This page is already in { $language }
-pages-translation-agent-failed = { $agent } couldn’t translate the page
-pages-translation-not-installed = The language data for translation isn’t installed
-pages-translation-not-installed-message = Download { $source } and { $target } in System Settings > General > Language & Region > Translation Languages….
-pages-translation-unsupported = Can’t translate from { $source } to { $target }
-pages-translation-failed = Couldn’t translate the page
+pages-translation-no-text = 번역할 텍스트가 없습니다
+pages-translation-unknown-language = 이 페이지의 언어를 감지할 수 없습니다
+pages-translation-already-in-language = 이 페이지는 이미 { $language }입니다
+pages-translation-agent-failed = { $agent }이(가) 페이지를 번역하지 못했습니다
+pages-translation-not-installed = 번역용 언어 데이터가 설치되어 있지 않습니다
+pages-translation-not-installed-message = 시스템 설정 > 일반 > 언어 및 지역 > 번역 언어…에서 { $source }와(과) { $target }을(를) 다운로드하십시오.
+pages-translation-unsupported = { $source }에서 { $target }(으)로 번역할 수 없습니다
+pages-translation-failed = 페이지를 번역할 수 없습니다

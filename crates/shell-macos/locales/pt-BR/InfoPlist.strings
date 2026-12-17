@@ -1,4 +1,4 @@
-"NSCameraUsageDescription" = "Needed for web pages to use the camera.";
-"NSMicrophoneUsageDescription" = "Needed for web pages to use the microphone.";
-"NSLocationUsageDescription" = "Needed for web pages to use your location.";
-"NSLocationWhenInUseUsageDescription" = "Needed for web pages to use your location.";
+"NSCameraUsageDescription" = "Necessário para que páginas web usem a câmera.";
+"NSMicrophoneUsageDescription" = "Necessário para que páginas web usem o microfone.";
+"NSLocationUsageDescription" = "Necessário para que páginas web usem sua localização.";
+"NSLocationWhenInUseUsageDescription" = "Necessário para que páginas web usem sua localização.";

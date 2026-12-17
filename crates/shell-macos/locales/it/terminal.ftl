@@ -1,21 +1,21 @@
-terminal-close = Close Terminal
-terminal-cancel = Cancel
+terminal-close = Chiudi terminale
+terminal-cancel = Annulla
 
-terminal-strip-page = Page
-terminal-strip-current-tab = Terminal of the current tab
-terminal-strip-current-tab-named = Terminal of the current tab ({ $title })
-terminal-strip-add = Add Space Terminal
+terminal-strip-page = Pagina
+terminal-strip-current-tab = Terminale del pannello attuale
+terminal-strip-current-tab-named = Terminale del pannello attuale ({ $title })
+terminal-strip-add = Aggiungi terminale dello spazio
 
-terminal-paste-title = Paste this text?
-terminal-paste-warning = It may be run as a command.
-terminal-paste = Paste
+terminal-paste-title = Incollare questo testo?
+terminal-paste-warning = Potrebbe essere eseguito come comando.
+terminal-paste = Incolla
 
-terminal-command-failed = Command failed (exit code { $code })
-terminal-command-finished = Command finished
+terminal-command-failed = Comando non riuscito (codice di uscita { $code })
+terminal-command-finished = Comando completato
 # Notification body: where the command ran, and how long it took.
 terminal-notification-body = { $place } · { $elapsed }
-terminal-of-tab = Terminal of tab “{ $title }”
-terminal-of-space = Terminal of space “{ $name }”
-terminal-elapsed-seconds = { $seconds } sec
-terminal-elapsed-minutes = { $minutes } min { $seconds } sec
-terminal-elapsed-hours = { $hours } hr { $minutes } min
+terminal-of-tab = Terminale del pannello “{ $title }”
+terminal-of-space = Terminale dello spazio “{ $name }”
+terminal-elapsed-seconds = { $seconds } s
+terminal-elapsed-minutes = { $minutes } min { $seconds } s
+terminal-elapsed-hours = { $hours } h { $minutes } min

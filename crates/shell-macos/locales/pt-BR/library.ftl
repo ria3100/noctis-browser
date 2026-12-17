@@ -1,76 +1,76 @@
-library-history = History
-library-bookmarks = Bookmarks
-library-history-in-space = History ({ $space })
-library-bookmarks-in-space = Bookmarks ({ $space })
-library-search-history = Search History
-library-search-bookmarks = Search Bookmarks
-library-column-title = Title
+library-history = Histórico
+library-bookmarks = Favoritos
+library-history-in-space = Histórico ({ $space })
+library-bookmarks-in-space = Favoritos ({ $space })
+library-search-history = Buscar no Histórico
+library-search-bookmarks = Buscar nos Favoritos
+library-column-title = Título
 library-column-url = URL
-library-column-time = Date
-library-column-name = Name
-library-open-in-new-tab = Open in New Tab
-library-copy-url = Copy URL
-library-delete-from-history = Delete from History
-library-rename-row = Rename…
-library-delete-from-bookmarks = Delete from Bookmarks
-library-cancel = Cancel
+library-column-time = Data
+library-column-name = Nome
+library-open-in-new-tab = Abrir em Nova Aba
+library-copy-url = Copiar URL
+library-delete-from-history = Apagar do Histórico
+library-rename-row = Renomear…
+library-delete-from-bookmarks = Apagar dos Favoritos
+library-cancel = Cancelar
 
-library-rename-bookmark = Rename Bookmark
-library-rename = Rename
+library-rename-bookmark = Renomear Favorito
+library-rename = Renomear
 
-library-clear-history = Clear History…
-library-clear-history-title = Clear history?
-library-clear-history-message = Removes the pages you visited in the chosen period from your history.
-library-clear-last-hour = The Last Hour
-library-clear-today = Today
-library-clear-today-yesterday = Today and Yesterday
-library-clear-all = All History
-library-clear = Clear
+library-clear-history = Limpar Histórico…
+library-clear-history-title = Limpar o histórico?
+library-clear-history-message = Remove do histórico as páginas visitadas no período escolhido.
+library-clear-last-hour = A Última Hora
+library-clear-today = Hoje
+library-clear-today-yesterday = Hoje e Ontem
+library-clear-all = Todo o Histórico
+library-clear = Limpar
 
 library-downloads = Downloads
-library-downloads-clear = Clear
-library-downloads-clear-tooltip = Removes finished downloads from the list (the files stay)
+library-downloads-clear = Limpar
+library-downloads-clear-tooltip = Remove da lista os downloads concluídos (os arquivos são mantidos)
 # File name used when a download has no name of its own.
 library-download-default-name = download
-library-download-progress = { $completed } of { $total }
-library-download-cancel = Stop
-library-download-show-in-finder = Show in Finder
-library-download-failed = Failed
-library-download-cancelled = Stopped
+library-download-progress = { $completed } de { $total }
+library-download-cancel = Parar
+library-download-show-in-finder = Mostrar no Finder
+library-download-failed = Falhou
+library-download-cancelled = Interrompido
 
-library-import-title = Import from Another Browser
-library-import-message = Adds bookmarks and history to the chosen space (URLs already there are skipped, and folders are flattened). You don’t need to quit the other browser.
-library-import-confirm = Import
-library-import-field-browser = Browser:
-library-import-field-items = Import:
-library-import-field-space = Space:
-library-import-none = No browsers to import from
-library-import-none-message = No data was found for Safari, Chromium-based browsers (Chrome, Arc, Brave, Edge, Vivaldi, Opera) or Firefox-based browsers (Firefox, Zen).
+library-import-title = Importar de Outro Navegador
+library-import-message = Adiciona favoritos e histórico ao espaço escolhido (URLs já existentes são ignorados e a estrutura de pastas não é mantida). Não é preciso encerrar o outro navegador.
+library-import-confirm = Importar
+library-import-field-browser = Navegador:
+library-import-field-items = Importar:
+library-import-field-space = Espaço:
+library-import-none = Nenhum navegador disponível para importação
+library-import-none-message = Não foram encontrados dados do Safari, de navegadores baseados no Chromium (Chrome, Arc, Brave, Edge, Vivaldi, Opera) nem de navegadores baseados no Firefox (Firefox, Zen).
 library-import-browser-profile = { $browser } ({ $profile })
-library-import-done = Imported from { $browser }
+library-import-done = Importado de { $browser }
 library-import-done-bookmarks =
     { $bookmarks ->
-        [one] 1 new bookmark
-       *[other] { $bookmarks } new bookmarks
+        [1] 1 novo favorito
+       *[other] { $bookmarks } novos favoritos
     }
 library-import-done-history =
     { $history ->
-        [one] 1 history item
-       *[other] { $history } history items
+        [1] 1 item de histórico
+       *[other] { $history } itens de histórico
     }
 library-import-done-both =
     { $bookmarks ->
-        [one] 1 new bookmark
-       *[other] { $bookmarks } new bookmarks
+        [1] 1 novo favorito
+       *[other] { $bookmarks } novos favoritos
     }, { $history ->
-        [one] 1 history item
-       *[other] { $history } history items
+        [1] 1 item de histórico
+       *[other] { $history } itens de histórico
     }
-library-import-failed = Couldn’t import
-library-import-error-permission = macOS did not allow reading { $browser }’s data. Allow noctis in System Settings > Privacy & Security > Full Disk Access, then try again.
-library-import-error-not-found = { $browser }’s data was not found.
-library-import-error-format = The format of { $browser }’s data could not be read.
-library-import-error-read = { $browser }’s data could not be read ({ $error }).
-library-import-error-database = { $browser }’s database could not be read ({ $error }).
-library-import-open-settings = Open System Settings
-library-import-close = Close
+library-import-failed = Não foi possível importar
+library-import-error-permission = O macOS não permitiu ler os dados de { $browser }. Permita o noctis em Ajustes do Sistema > Privacidade e Segurança > Acesso Total ao Disco e tente novamente.
+library-import-error-not-found = Os dados de { $browser } não foram encontrados.
+library-import-error-format = Não foi possível ler o formato dos dados de { $browser }.
+library-import-error-read = Não foi possível ler os dados de { $browser } ({ $error }).
+library-import-error-database = Não foi possível ler o banco de dados de { $browser } ({ $error }).
+library-import-open-settings = Abrir Ajustes do Sistema
+library-import-close = Fechar

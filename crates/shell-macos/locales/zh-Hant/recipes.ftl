@@ -1,55 +1,51 @@
-recipes-heading = Recipes
-recipes-add = Add a Recipe
-recipes-add-description = Saves a request, space and agent so you can run them again at any time. Recipes can also run at a set time (only while noctis is running). You can also create one with “Save Conversation as Recipe…” in the “…” menu of the agent column.
-recipes-add-button = Add…
-recipes-run = Run
-recipes-edit = Edit…
-recipes-delete = Delete
-recipes-space-removed = (Deleted space)
+recipes-heading = 配方
+recipes-add = 加入配方
+recipes-add-description = 儲存要求、空間和代理程式，以便隨時再次執行。配方也可以在指定時間執行（僅限 noctis 執行期間）。你也可以從代理程式欄「…」選單中的「從對話製作配方…」建立配方。
+recipes-add-button = 加入…
+recipes-run = 執行
+recipes-edit = 編輯…
+recipes-delete = 刪除
+recipes-space-removed = （已刪除的空間）
 recipes-summary = { $space } · { $agent }
 recipes-summary-scheduled = { $space } · { $agent } · { $schedule }
 
-recipes-schedule-never = Never
-recipes-schedule-daily = Daily
-recipes-schedule-weekly = Weekly
-recipes-schedule-every =
-    { $hours ->
-        [one] Every hour
-       *[other] Every { $hours } hours
-    }
-recipes-schedule-daily-at = Daily at { $time }
-recipes-schedule-weekly-at = Every { $weekday } at { $time }
-recipes-hour = { $hour } h
-recipes-minute = { $minute } min
+recipes-schedule-never = 永不
+recipes-schedule-daily = 每天
+recipes-schedule-weekly = 每週
+recipes-schedule-every = 每 { $hours } 小時
+recipes-schedule-daily-at = 每天 { $time }
+recipes-schedule-weekly-at = 每{ $weekday } { $time }
+recipes-hour = { $hour } 時
+recipes-minute = { $minute } 分
 
-recipes-add-title = Add Recipe
-recipes-add-confirm = Add
-recipes-edit-title = Edit Recipe
-recipes-save = Save
-recipes-from-conversation-title = Save Conversation as Recipe
-recipes-cancel = Cancel
+recipes-add-title = 加入配方
+recipes-add-confirm = 加入
+recipes-edit-title = 編輯配方
+recipes-save = 儲存
+recipes-from-conversation-title = 將對話儲存為配方
+recipes-cancel = 取消
 # {{name}} and {{name=default}} are syntax the user types; keep them as is.
-recipes-editor-message = Write {"{{"}name{"}}"} or {"{{"}name=default{"}}"} in the request to be asked for a value when the recipe runs (scheduled runs use the default). Weekday and time are used when the schedule is Daily or Weekly.
-recipes-name-placeholder = Morning news summary
-recipes-prompt-placeholder = Find 5 of today’s news stories about {"{{"}topic=Rust{"}}"} and summarize the key points.
-recipes-field-name = Name:
-recipes-field-prompt = Request:
-recipes-field-space = Space:
-recipes-field-agent = Agent:
-recipes-field-schedule = Repeat:
-recipes-field-weekday = Weekday:
-recipes-field-time = Time:
+recipes-editor-message = 在要求中寫入 {"{{"}名稱{"}}"} 或 {"{{"}名稱=預設值{"}}"}，執行配方時就會詢問要填入的值（排程執行時使用預設值）。排程為「每天」或「每週」時，會使用星期和時間。
+recipes-name-placeholder = 早晨新聞摘要
+recipes-prompt-placeholder = 找出 5 則今天關於 {"{{"}主題=Rust{"}}"} 的新聞，並摘要重點。
+recipes-field-name = 名稱：
+recipes-field-prompt = 要求：
+recipes-field-space = 空間：
+recipes-field-agent = 代理程式：
+recipes-field-schedule = 重複：
+recipes-field-weekday = 星期：
+recipes-field-time = 時間：
 
-recipes-variables-title = Run Recipe “{ $name }”
-recipes-variables-message = Enter the values to put into the request.
-recipes-variable-label = { $name }:
+recipes-variables-title = 執行配方「{ $name }」
+recipes-variables-message = 輸入要填入要求的值。
+recipes-variable-label = { $name }：
 
-recipes-notification-title = Recipe “{ $name }”
-recipes-notification-approval = Waiting for you to approve an action. Click to open the conversation.
-recipes-notification-finished = Recipe “{ $name }” finished
-recipes-notification-open = Click to open the conversation.
+recipes-notification-title = 配方「{ $name }」
+recipes-notification-approval = 正在等待你核准操作。按一下以打開對話。
+recipes-notification-finished = 配方「{ $name }」已完成
+recipes-notification-open = 按一下以打開對話。
 
-recipes-menu-none = No Recipes
-recipes-menu-manage = Manage Recipes…
-recipes-run-failed = Can’t run the recipe
-recipes-run-failed-message = The recipe’s space was not found, or the agent could not be started.
+recipes-menu-none = 沒有配方
+recipes-menu-manage = 管理配方…
+recipes-run-failed = 無法執行配方
+recipes-run-failed-message = 找不到配方的空間，或無法啟動代理程式。

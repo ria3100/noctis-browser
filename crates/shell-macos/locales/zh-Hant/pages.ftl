@@ -1,40 +1,40 @@
-pages-ok = OK
-pages-back = Back
-pages-untitled = Page
+pages-ok = 好
+pages-back = 返回
+pages-untitled = 頁面
 
-pages-error-title = Can’t Open the Page
-pages-blocked-port = Connections to port { $port } are blocked for security.
+pages-error-title = 無法打開頁面
+pages-blocked-port = 基於安全考量，已阻擋連往連接埠 { $port } 的連線。
 
-pages-certificate-title = Connection Not Secure
+pages-certificate-title = 連線不安全
 # { $reason } is one of the pages-certificate-* reasons below.
-pages-certificate-message = The certificate of “{ $host }” couldn’t be verified. { $reason }
-pages-certificate-warning = Someone may be impersonating this site to steal passwords, credit card numbers or other information.
-pages-certificate-proceed = I understand the risks, show the page
-pages-certificate-expired = The certificate has expired.
-pages-certificate-untrusted = The certificate isn’t trusted (for example, it is self-signed or belongs to another site).
-pages-certificate-unknown-root = The issuer of the certificate isn’t trusted.
-pages-certificate-not-yet-valid = The certificate isn’t valid yet.
+pages-certificate-message = 無法驗證「{ $host }」的憑證。{ $reason }
+pages-certificate-warning = 可能有人假冒此網站，企圖竊取密碼、信用卡號碼或其他資訊。
+pages-certificate-proceed = 我了解風險，顯示頁面
+pages-certificate-expired = 憑證已過期。
+pages-certificate-untrusted = 憑證不受信任（例如為自行簽署，或屬於其他網站）。
+pages-certificate-unknown-root = 憑證的簽發者不受信任。
+pages-certificate-not-yet-valid = 憑證尚未生效。
 
-pages-reader-save = Save as Markdown to the Work Folder
-pages-reader-close = Close
-pages-reader-show-tooltip = Show in Reader
-pages-reader-close-tooltip = Close Reader
-pages-reader-unavailable = Can’t show this page in Reader
-pages-reader-no-article = No article was found on this page.
-pages-reader-cannot-save = Can’t save
-pages-reader-private-window = Private windows can’t save to the work folder.
-pages-reader-save-failed = Couldn’t save
-pages-reader-saved = Saved to the work folder
+pages-reader-save = 以 Markdown 儲存至工作檔案夾
+pages-reader-close = 關閉
+pages-reader-show-tooltip = 在閱讀器中顯示
+pages-reader-close-tooltip = 關閉閱讀器
+pages-reader-unavailable = 無法在閱讀器中顯示此頁面
+pages-reader-no-article = 此頁面中找不到文章。
+pages-reader-cannot-save = 無法儲存
+pages-reader-private-window = 私密視窗無法儲存至工作檔案夾。
+pages-reader-save-failed = 無法儲存
+pages-reader-saved = 已儲存至工作檔案夾
 pages-reader-saved-message =
     { $path }
-    Agents can read it too.
-pages-show-in-finder = Show in Finder
+    代理程式也可以讀取。
+pages-show-in-finder = 在 Finder 中顯示
 
-pages-translation-no-text = There is no text to translate
-pages-translation-unknown-language = Can’t detect the language of this page
-pages-translation-already-in-language = This page is already in { $language }
-pages-translation-agent-failed = { $agent } couldn’t translate the page
-pages-translation-not-installed = The language data for translation isn’t installed
-pages-translation-not-installed-message = Download { $source } and { $target } in System Settings > General > Language & Region > Translation Languages….
-pages-translation-unsupported = Can’t translate from { $source } to { $target }
-pages-translation-failed = Couldn’t translate the page
+pages-translation-no-text = 沒有可翻譯的文字
+pages-translation-unknown-language = 無法偵測此頁面的語言
+pages-translation-already-in-language = 此頁面已經是{ $language }
+pages-translation-agent-failed = { $agent } 無法翻譯此頁面
+pages-translation-not-installed = 尚未安裝翻譯用的語言資料
+pages-translation-not-installed-message = 請在「系統設定」>「一般」>「語言與地區」>「翻譯語言…」中下載{ $source }和{ $target }。
+pages-translation-unsupported = 無法從{ $source }翻譯為{ $target }
+pages-translation-failed = 無法翻譯此頁面
