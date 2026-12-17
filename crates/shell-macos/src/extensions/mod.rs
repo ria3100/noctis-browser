@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
-use objc2::{MainThreadMarker, MainThreadOnly};
+use objc2::{MainThreadMarker, MainThreadOnly, Message};
 use objc2_foundation::{NSBundle, NSError, NSString, NSURL, NSUUID};
 use objc2_web_kit::{
     WKWebExtension, WKWebExtensionContext, WKWebExtensionContextPermissionStatus,
@@ -37,6 +37,10 @@ pub(crate) const PRIVATE_KEY: &str = "private";
 
 /// 一覧を保存するファイルの名前
 const REGISTRY_FILE: &str = "extensions.json";
+
+/// Personal スペースの拡張のページが使うデータストアの ID（固定。変えると拡張のページのデータが引き継がれない）。
+/// Personal のデータストアは既定のデータストアで、そこでは ITP が background の登録を消して止めるため分ける
+const PERSONAL_PAGES_STORE_ID: &str = "6E6F6374-6973-4578-9065-6E73696F6E73";
 
 /// 拡張の入手元
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -374,6 +378,26 @@ pub(crate) fn attach(
     unsafe { configuration.setWebExtensionController(Some(&controller)) };
 }
 
+/// 拡張のページ（background・ポップアップ・設定のページ）が使うデータストア。
+/// Personal は専用のデータストア、ほかはスペースのデータストアと同じ
+fn pages_store(
+    mtm: MainThreadMarker,
+    key: &str,
+    store: &WKWebsiteDataStore,
+) -> Retained<WKWebsiteDataStore> {
+    if key != crate::space::PERSONAL_ID || crate::profile::is_temporary() {
+        return store.retain();
+    }
+    match NSUUID::initWithUUIDString(
+        <NSUUID as objc2::AnyThread>::alloc(),
+        &NSString::from_str(PERSONAL_PAGES_STORE_ID),
+    ) {
+        // SAFETY: メインスレッドで、ID を指定してデータストアを引くだけ
+        Some(id) => unsafe { WKWebsiteDataStore::dataStoreForIdentifier(&id, mtm) },
+        None => store.retain(),
+    }
+}
+
 fn make_controller(
     mtm: MainThreadMarker,
     key: &str,
@@ -395,9 +419,9 @@ fn make_controller(
         configuration.setDefaultWebsiteDataStore(Some(store));
         // 拡張のページは、指定しないと既定のデータストア（Personal スペースのもの）で動く。
         // そこではほかのスペースや一時プロファイル・プライベートウィンドウのデータが混ざり、
-        // ITP が background の登録を消して止めることもある（Dark Reader のポップアップが進まない）
+        // ITP が background の登録を消して止める（Dark Reader のポップアップが進まない）
         let page_configuration = configuration.webViewConfiguration();
-        page_configuration.setWebsiteDataStore(store);
+        page_configuration.setWebsiteDataStore(&pages_store(mtm, key, store));
         configuration.setWebViewConfiguration(Some(&page_configuration));
         let controller = WKWebExtensionController::initWithConfiguration(
             WKWebExtensionController::alloc(mtm),
