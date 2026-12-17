@@ -87,40 +87,40 @@ fn folder_name(id: &str, name: &str) -> String {
     }
 }
 
-/// 作業フォルダに置く、エージェント向けの説明（AGENTS.md）。`{space}` はスペース名に置き換える
+/// 作業フォルダに置く、エージェント向けの説明（AGENTS.md）。`{space}` はスペース名に置き換える（作業フォルダに置くファイルは英語にする）
 const AGENTS_TEMPLATE: &str = "\
-# {space} スペース
+# {space} space
 
-このフォルダは、ブラウザ noctis のスペース「{space}」の作業フォルダです。
-noctis の下部のターミナル（スペースのターミナル）から起動されています。
+This folder is the working folder of the \"{space}\" space in the noctis web browser.
+You were started from a space terminal (the terminal at the bottom of the noctis window).
 
-## 環境
+## Environment
 
-- macOS。シェルは利用者の既定のものです。
-- このフォルダはスペースごとの作業場所です。成果物（メモ、調査結果、スクリプト）はここに置いてください。
-- ほかのスペースのフォルダ（~/noctis/ の下のほかのフォルダ）には触れないでください。
+- macOS. The shell is the user's default shell.
+- This folder is the working area for this space. Put your output (notes, research, scripts) here.
+- Do not touch the folders of other spaces (the other folders under ~/noctis/).
 
-## ブラウザの操作
+## Browser
 
-- noctis の MCP サーバー（`noctis`。設定は Claude Code ならこのフォルダの .mcp.json、
-  Antigravity なら .agents/plugins/noctis/）につながっていれば、このスペースのタブを読んだり操作したりできます。
-  タブの一覧は list_tabs、ページの中身は page_snapshot / page_text、操作は click / type / navigate などです。
-- サーバーの名前はエージェントによって違います。Claude Code では `noctis`（ツールは `mcp__noctis__list_tabs` など）、
-  Antigravity ではプラグイン名とつないだ `noctis_noctis`（ツールは `noctis_noctis/list_tabs` など）です。
-- つなぐための鍵は、スペースのターミナルの環境変数で渡されます。noctis の外のターミナルではつながりません。
-- 操作できるのはこのスペースのタブだけです。
-- ログイン・購入・送信など取り消せない操作の前は、必ず利用者に確認してください。
+- When you are connected to the noctis MCP server (`noctis`; configured in .mcp.json for Claude Code
+  and in .agents/plugins/noctis/ for Antigravity), you can read and operate the tabs of this space.
+  Use list_tabs to list the tabs, page_snapshot / page_text to read a page, and click / type / navigate to operate it.
+- The server name depends on the agent: `noctis` in Claude Code (tools such as `mcp__noctis__list_tabs`),
+  and `noctis_noctis` in Antigravity, which joins the plugin name and the server name (tools such as `noctis_noctis/list_tabs`).
+- The connection key is passed in the environment variables of the space terminal. It does not connect from terminals outside noctis.
+- You can only operate the tabs of this space.
+- Always ask the user before anything that cannot be undone, such as signing in, buying, or submitting a form.
 
-## このスペースについて
+## About this space
 
-<!-- このスペースの目的、よく見るサイト、決まりごとを書いてください -->
+<!-- Describe the purpose of this space, the sites you often use, and any rules here -->
 ";
 
 /// Claude Code 向けの説明（CLAUDE.md）。中身は AGENTS.md を読み込む
 const CLAUDE_TEMPLATE: &str = "\
 @AGENTS.md
 
-<!-- Claude Code だけに伝えることがあれば、ここに書いてください -->
+<!-- Add anything only Claude Code needs to know here -->
 ";
 
 /// noctis の MCP サーバーの設定（.mcp.json）。鍵とプログラムの場所は、スペースのターミナルの環境変数から読む
@@ -148,7 +148,7 @@ const CLAUDE_SETTINGS_TEMPLATE: &str = r#"{
 const AGY_PLUGIN_TEMPLATE: &str = r#"{
   "name": "noctis",
   "displayName": "noctis",
-  "description": "ブラウザ noctis のこのスペースのタブを読んだり操作したりする",
+  "description": "Read and operate the tabs of this space in the noctis web browser",
   "version": "1.0.0"
 }
 "#;

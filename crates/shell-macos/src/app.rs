@@ -49,6 +49,8 @@ define_class!(
             crate::content_blocker::rebuild_all();
             // 使っていないタブを探してスリープするタイマー
             crate::window::tab_sleep::start();
+            // 新しい版で増えた作業フォルダのファイル（AGENTS.md など）を、既にある作業フォルダに置く
+            crate::window::space_terminal::fill_space_folders();
             crate::agent::start_debug_session();
             if saved.is_empty() {
                 open_browser_window(mtm, None, url, WindowKind::Normal);
