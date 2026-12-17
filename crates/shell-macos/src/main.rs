@@ -42,6 +42,7 @@ mod site_permissions_window;
 mod space;
 mod suggestions;
 mod terminal;
+mod tour;
 mod translate;
 mod ui;
 mod webkit;

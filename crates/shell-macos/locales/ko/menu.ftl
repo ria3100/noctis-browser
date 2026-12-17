@@ -80,3 +80,4 @@ menu-zoom = 확대/축소
 menu-bring-all-to-front = 모두 앞으로 가져오기
 
 menu-help = 도움말
+menu-show-tour = 둘러보기 표시…

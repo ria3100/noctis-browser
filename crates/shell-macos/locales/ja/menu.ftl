@@ -80,3 +80,4 @@ menu-zoom = 拡大／縮小
 menu-bring-all-to-front = すべてを手前に移動
 
 menu-help = ヘルプ
+menu-show-tour = ツアーを表示…

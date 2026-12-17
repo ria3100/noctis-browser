@@ -24,6 +24,28 @@ const DEFAULTS_SEARCH_ENGINE: &str = "SearchEngine";
 const DEFAULTS_NEW_TAB_TERMINAL: &str = "NewTabOpensTerminal";
 const DEFAULTS_NEW_TAB_AGENT: &str = "NewTabOpensAgent";
 
+/// On when unset, so the bottom terminal stays for users from before the setting existed.
+const DEFAULTS_USE_TERMINAL: &str = "UseTerminal";
+
+/// Whether the bottom terminal is available (space terminals always are).
+pub(crate) fn terminal_enabled() -> bool {
+    let defaults = NSUserDefaults::standardUserDefaults();
+    let key = NSString::from_str(DEFAULTS_USE_TERMINAL);
+    defaults.objectForKey(&key).is_none() || defaults.boolForKey(&key)
+}
+
+/// Saves the setting and updates menus and windows; see `WindowController::apply_terminal_setting`.
+pub(crate) fn set_terminal_enabled(on: bool) {
+    NSUserDefaults::standardUserDefaults()
+        .setBool_forKey(on, &NSString::from_str(DEFAULTS_USE_TERMINAL));
+    if let Some(mtm) = MainThreadMarker::new() {
+        crate::menu::apply_terminal_setting(mtm);
+    }
+    for controller in super::all_controllers() {
+        controller.apply_terminal_setting();
+    }
+}
+
 pub(crate) fn new_tab_opens_terminal() -> bool {
     NSUserDefaults::standardUserDefaults()
         .boolForKey(&NSString::from_str(DEFAULTS_NEW_TAB_TERMINAL))

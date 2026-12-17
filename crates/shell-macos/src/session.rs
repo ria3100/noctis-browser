@@ -49,6 +49,11 @@ pub struct SavedWindow {
     pub split_ratio: Option<f64>,
 }
 
+/// Whether tabs were ever saved (noctis was used before).
+pub fn exists() -> bool {
+    path().is_some_and(|p| p.exists())
+}
+
 fn path() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("NOCTIS_SESSION_FILE") {
         return Some(PathBuf::from(path));

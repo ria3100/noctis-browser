@@ -80,3 +80,4 @@ menu-zoom = 縮放
 menu-bring-all-to-front = 將此程式所有視窗移至最前
 
 menu-help = 輔助說明
+menu-show-tour = 顯示導覽…

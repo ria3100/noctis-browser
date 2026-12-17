@@ -762,6 +762,25 @@ impl WindowController {
                         control: self.translation_popup(),
                     }],
                 ),
+                (
+                    Some(tr!("settings-development")),
+                    vec![Row {
+                        title: tr!("settings-use-terminal"),
+                        description: Some(tr!("settings-use-terminal-description")),
+                        control: self.settings_switch(
+                            super::settings::terminal_enabled(),
+                            sel!(useTerminalChanged:),
+                        ),
+                    }],
+                ),
+                (
+                    None,
+                    vec![Row {
+                        title: tr!("settings-tour"),
+                        description: Some(tr!("settings-tour-description")),
+                        control: self.settings_button(&tr!("settings-tour-show"), sel!(showTour:)),
+                    }],
+                ),
             ],
             Pane::Appearance => self.appearance_sections(),
             Pane::Tabs => vec![
@@ -775,27 +794,7 @@ impl WindowController {
                     }],
                 ),
                 (None, self.site_stack_rows()),
-                (
-                    Some(tr!("settings-new-tab")),
-                    vec![
-                        Row {
-                            title: tr!("settings-new-tab-terminal"),
-                            description: Some(tr!("settings-new-tab-terminal-description")),
-                            control: self.settings_switch(
-                                super::settings::new_tab_opens_terminal(),
-                                sel!(newTabTerminalChanged:),
-                            ),
-                        },
-                        Row {
-                            title: tr!("settings-new-tab-agent"),
-                            description: Some(tr!("settings-new-tab-agent-description")),
-                            control: self.settings_switch(
-                                super::settings::new_tab_opens_agent(),
-                                sel!(newTabAgentChanged:),
-                            ),
-                        },
-                    ],
-                ),
+                (Some(tr!("settings-new-tab")), self.new_tab_rows()),
             ],
             Pane::Extensions => self.extension_sections(),
             Pane::Agent => self.agent_settings_sections(),
@@ -1051,6 +1050,30 @@ impl WindowController {
                 control: self.settings_button(&tr!("settings-language-restart"), sel!(restartApp:)),
             });
         }
+        rows
+    }
+
+    /// The terminal row only while the bottom terminal is in use.
+    fn new_tab_rows(&self) -> Vec<Row> {
+        let mut rows = Vec::new();
+        if super::settings::terminal_enabled() {
+            rows.push(Row {
+                title: tr!("settings-new-tab-terminal"),
+                description: Some(tr!("settings-new-tab-terminal-description")),
+                control: self.settings_switch(
+                    super::settings::new_tab_opens_terminal(),
+                    sel!(newTabTerminalChanged:),
+                ),
+            });
+        }
+        rows.push(Row {
+            title: tr!("settings-new-tab-agent"),
+            description: Some(tr!("settings-new-tab-agent-description")),
+            control: self.settings_switch(
+                super::settings::new_tab_opens_agent(),
+                sel!(newTabAgentChanged:),
+            ),
+        });
         rows
     }
 

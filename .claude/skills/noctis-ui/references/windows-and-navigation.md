@@ -156,6 +156,9 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   the environment variables from `agent::space_terminal_environment` (socket, key, relay path) (`TerminalView::set_environment`).
   New tabs (not restored ones) are created with the terminal or agent column open if Settings "Tabs > New Tab" (「タブ > 新しいタブ」; NSUserDefaults `NewTabOpensTerminal` and `NewTabOpensAgent`, default off)
   is on (`insert_tab`; the column never opens in private windows).
+- Settings "General > Development > Use terminal" (「ターミナルを使う」; NSUserDefaults `UseTerminal`, unset = on) hides the tab terminal:
+  `menu::apply_terminal_setting` hides `toggleTerminal:` items, the More menu skips it, the strip drops "Page", `sync_tab_panels`
+  keeps it closed, and the Tabs pane drops the "open the terminal" row (`WindowController::apply_terminal_setting`). Space terminals stay.
 - `window/layout.rs`. Height is `TERMINAL_DEFAULT_HEIGHT` (280pt), minimum `TERMINAL_MIN_HEIGHT` (80pt),
   and at least `TERMINAL_MIN_PAGE_HEIGHT` (120pt) of page is kept. The divider is grabbable over `DIVIDER_HIT_HEIGHT` (5pt).
 - Open/close animates over `TERMINAL_ANIMATION_DURATION` (0.25 s). Height is saved in settings.
@@ -261,6 +264,14 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   "Site Permissions" (「サイトの許可」) is a table, so the list from `site_permissions_window::make_page` is placed directly on the panel instead of in a card.
   To add a setting, add a row to `settings_sections` (value reading/writing is in `window/settings.rs`).
   The "Extensions" pane (「拡張機能」) is `window/extension_settings.rs`. Per-extension switches and buttons encode which extension and which action in their identifier.
+- The tour (`tour/`) is its own window (`make_panel_window`, `WINDOW_WIDTH` × `WINDOW_HEIGHT` = 880 × 600pt,
+  transparent full-size title bar, only the close button, always `NSAppearanceNameDarkAqua`). Step dots at the top (VoiceOver "step n of m"),
+  pages in the middle, and a bottom bar (Back on the left; Skip/Close and Continue with Return on the right) on the middle steps only;
+  the welcome and done pages have a large centered Return button instead. Pages cross-fade over `STEP_FADE_DURATION` (0.2 s, none with Reduce Motion).
+  Rows reuse the settings card look (`tour/pages.rs`: `section`, `Row`), and every control saves the real setting immediately.
+  The appearance step shows a mini window drawn with `NSBox`es (`tour/preview.rs`) that follows the theme, space color, search engine,
+  blocking and cookie choices. On first launch (`Launch::First`) it is shown instead of the browser window, which opens when it closes;
+  from Help > Show Tour… or Settings (`Launch::Later`) Esc and the Skip button close it. `NOCTIS_DEBUG_TOUR=<step>` forces it.
 - Avoid app-modal dialogs (`runModal`); use sheets instead (except where a sheet is impossible, such as inside libghostty callbacks).
 
 ## HIG

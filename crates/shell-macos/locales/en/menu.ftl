@@ -80,3 +80,4 @@ menu-zoom = Zoom
 menu-bring-all-to-front = Bring All to Front
 
 menu-help = Help
+menu-show-tour = Show Tour…

@@ -8,7 +8,7 @@ use std::cell::{Cell, OnceCell};
 
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
-use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send};
+use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSApplication, NSApplicationDelegate, NSApplicationTerminateReply, NSMenu, NSMenuDelegate,
 };
@@ -52,9 +52,11 @@ define_class!(
             crate::window::space_terminal::fill_space_folders();
             crate::agent::start_debug_session();
             if saved.is_empty() {
-                open_browser_window(mtm, None, url, WindowKind::Normal);
-                show_debug_chat();
-                show_debug_settings();
+                if crate::tour::should_show_at_launch() {
+                    crate::tour::show(mtm, crate::tour::Launch::First { url });
+                } else {
+                    open_first_window(mtm, url);
+                }
                 return;
             }
             let last = saved.len() - 1;
@@ -80,10 +82,13 @@ define_class!(
             true
         }
 
-        /// Opens a browser window when the Dock icon is clicked and none exists.
+        /// Opens a browser window when the Dock icon is clicked and none exists (the first-launch
+        /// tour comes forward instead).
         #[unsafe(method(applicationShouldHandleReopen:hasVisibleWindows:))]
         fn should_handle_reopen(&self, _app: &NSApplication, _visible: bool) -> bool {
-            if all_controllers().is_empty() {
+            if crate::tour::first_launch_active() {
+                crate::tour::bring_forward();
+            } else if all_controllers().is_empty() {
                 open_browser_window(self.mtm(), None, None, WindowKind::Normal);
             }
             true
@@ -113,6 +118,20 @@ define_class!(
         #[unsafe(method(newPrivateWindow:))]
         fn new_private_window(&self, _sender: Option<&AnyObject>) {
             open_browser_window(self.mtm(), None, None, WindowKind::Private);
+        }
+
+        #[unsafe(method(showTour:))]
+        fn show_tour(&self, _sender: Option<&AnyObject>) {
+            crate::tour::show(self.mtm(), crate::tour::Launch::Later);
+        }
+
+        /// No new windows while the first-launch tour is shown; the browser window opens after it.
+        #[unsafe(method(validateMenuItem:))]
+        fn validate_menu_item(&self, item: &objc2_app_kit::NSMenuItem) -> bool {
+            let opens_window = [sel!(newWindow:), sel!(newPrivateWindow:)]
+                .iter()
+                .any(|a| item.action() == Some(*a));
+            !(opens_window && crate::tour::first_launch_active())
         }
 
         /// Routes menu actions (⌘T etc.) to the front browser window even when a history or settings
@@ -171,6 +190,13 @@ pub(crate) fn open_browser_window(
         crate::window::extension_bridge::WindowEvent::Opened,
     );
     controller
+}
+
+/// The window opened at launch when there are no saved tabs (after the tour on first launch).
+pub(crate) fn open_first_window(mtm: MainThreadMarker, url: Option<Url>) {
+    open_browser_window(mtm, None, url, WindowKind::Normal);
+    show_debug_chat();
+    show_debug_settings();
 }
 
 /// Saves every window's tabs for the next launch; skipped while terminating.

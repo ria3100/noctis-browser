@@ -303,6 +303,9 @@ impl WindowController {
             self.present_terminal(&view, change);
             return;
         }
+        if !super::settings::terminal_enabled() {
+            return;
+        }
         let Some(owner) = self.panel_tab() else {
             return;
         };
@@ -362,6 +365,9 @@ impl WindowController {
         let Some(owner) = self.panel_tab() else {
             return false;
         };
+        if !super::settings::terminal_enabled() {
+            return false;
+        }
         self.ivars()
             .tabs
             .borrow()
@@ -420,7 +426,11 @@ impl WindowController {
             let Some(tab) = tabs.iter().find(|t| t.id == owner) else {
                 return;
             };
-            (tab.chat_open, tab.terminal_open, tab.terminal.clone())
+            (
+                tab.chat_open,
+                tab.terminal_open && super::settings::terminal_enabled(),
+                tab.terminal.clone(),
+            )
         };
         let ivars = self.ivars();
         // A selected space terminal stays open regardless of the tab.
@@ -442,6 +452,19 @@ impl WindowController {
         } else if self.chat_visible() {
             self.close_chat_column(false);
         }
+    }
+
+    /// After "Use terminal" changes: closes a shown tab terminal when turned off (its shell keeps
+    /// running) and updates the terminal strip and the Tabs settings pane.
+    pub(crate) fn apply_terminal_setting(&self) {
+        if !super::settings::terminal_enabled()
+            && self.ivars().terminal_visible.get()
+            && self.shown_space_terminal().is_none()
+        {
+            self.close_terminal_panel(false);
+        }
+        self.refresh_terminal_strip();
+        self.refresh_settings_pane(super::settings_window::Pane::Tabs);
     }
 
     pub(crate) fn discard_tab_terminal(&self, view: &terminal::TerminalView) {

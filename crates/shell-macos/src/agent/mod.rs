@@ -899,6 +899,14 @@ fn random_token() -> Option<String> {
     )
 }
 
+/// Where `kind`'s program is installed. Slow on first use (asks the login shell for PATH), so
+/// call it off the main thread.
+pub(crate) fn installed_program(
+    kind: noctis_agent::adapter::AgentKind,
+) -> Option<std::path::PathBuf> {
+    process::find_program(kind.program())
+}
+
 /// Runs `work` once on the main thread, from any thread.
 pub(crate) fn on_main(work: impl FnOnce() + Send + 'static) {
     let work = Cell::new(Some(work));

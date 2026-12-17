@@ -201,22 +201,26 @@ impl WindowController {
                 ))
             })
             .unwrap_or_default();
-        let mut items = vec![ItemSpec {
-            tag: TAB_TERMINAL_TAG,
-            icon: Some(tab_icon.unwrap_or_else(super::sidebar::default_favicon)),
-            icon_tint: None,
-            title: tr!("terminal-strip-page"),
-            tooltip: if tab_title.is_empty() {
-                tr!("terminal-strip-current-tab")
-            } else {
-                tr!(
-                    "terminal-strip-current-tab-named",
-                    title = tab_title.as_str()
-                )
-            },
-            selected: selected.is_none(),
-            working: tab_working,
-        }];
+        let mut items = Vec::new();
+        // Without the bottom terminal only the space's terminals are listed.
+        if super::settings::terminal_enabled() {
+            items.push(ItemSpec {
+                tag: TAB_TERMINAL_TAG,
+                icon: Some(tab_icon.unwrap_or_else(super::sidebar::default_favicon)),
+                icon_tint: None,
+                title: tr!("terminal-strip-page"),
+                tooltip: if tab_title.is_empty() {
+                    tr!("terminal-strip-current-tab")
+                } else {
+                    tr!(
+                        "terminal-strip-current-tab-named",
+                        title = tab_title.as_str()
+                    )
+                },
+                selected: selected.is_none(),
+                working: tab_working,
+            });
+        }
         let folder = super::space_terminal::space_directory(&space_id, &space_name);
         let count = views.len();
         for (index, view) in views.iter().enumerate() {

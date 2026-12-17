@@ -80,3 +80,4 @@ menu-zoom = Ridimensiona
 menu-bring-all-to-front = Porta tutto in primo piano
 
 menu-help = Aiuto
+menu-show-tour = Mostra presentazione…

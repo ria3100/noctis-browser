@@ -80,3 +80,4 @@ menu-zoom = 缩放
 menu-bring-all-to-front = 前置全部窗口
 
 menu-help = 帮助
+menu-show-tour = 显示导览…

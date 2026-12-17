@@ -215,6 +215,52 @@ fn checkbox(form: &NSView, title: &str, x: f64, y: f64) -> Retained<NSButton> {
     button
 }
 
+/// Browsers with data to import (for the tour).
+pub(crate) fn detect_sources() -> Vec<Source> {
+    home().map_or_default(|h| import::detect(&h))
+}
+
+/// The name shown for `source`.
+pub(crate) fn source_name(source: &Source) -> String {
+    display_name(source)
+}
+
+/// Why an import from the tour failed.
+pub(crate) struct ImportFailure {
+    pub(crate) message: String,
+    /// macOS refused access; Full Disk Access is needed.
+    pub(crate) needs_permission: bool,
+}
+
+/// Imports bookmarks and history from `source` into `space`; returns the summary to show.
+pub(crate) fn import_everything(source: &Source, space: &str) -> Result<String, ImportFailure> {
+    let choice = Choice {
+        bookmarks: true,
+        history: true,
+    };
+    match run_import(source, space, choice) {
+        Ok(imported) => {
+            crate::library::imported();
+            Ok(tr!(
+                "library-import-done-both",
+                bookmarks = imported.bookmarks,
+                history = imported.history
+            ))
+        }
+        Err(error) => Err(ImportFailure {
+            message: error_message(source, &error),
+            needs_permission: matches!(error, ImportError::NoPermission),
+        }),
+    }
+}
+
+/// Opens Privacy & Security > Full Disk Access in System Settings.
+pub(crate) fn open_full_disk_access() {
+    if let Some(url) = NSURL::URLWithString(&NSString::from_str(FULL_DISK_ACCESS_URL)) {
+        NSWorkspace::sharedWorkspace().openURL(&url);
+    }
+}
+
 impl WindowController {
     /// Shows the sheet for choosing the source browser, items and destination space.
     pub(crate) fn import_from_browser(&self) {
@@ -344,12 +390,8 @@ impl WindowController {
                         .setKeyEquivalent(&NSString::from_str("\u{1b}"));
                 }
                 self.present_alert_sheet(&alert, move |response| {
-                    if permission
-                        && response == NSAlertFirstButtonReturn
-                        && let Some(url) =
-                            NSURL::URLWithString(&NSString::from_str(FULL_DISK_ACCESS_URL))
-                    {
-                        NSWorkspace::sharedWorkspace().openURL(&url);
+                    if permission && response == NSAlertFirstButtonReturn {
+                        open_full_disk_access();
                     }
                 });
             }

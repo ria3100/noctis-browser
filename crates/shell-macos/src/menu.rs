@@ -74,14 +74,46 @@ pub(crate) fn build_main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     main.addItem(&extensions);
     main.addItem(&develop_menu(mtm));
     let window = window_menu(mtm);
-    let help = submenu(mtm, &tr!("menu-help"), &[]);
+    let help = submenu(
+        mtm,
+        &tr!("menu-help"),
+        &[item(mtm, &tr!("menu-show-tour"), Some(sel!(showTour:)), "")],
+    );
     main.addItem(&window);
     main.addItem(&help);
     // Registering these lets AppKit add the window list (Window) and the menu search field (Help).
     let app = NSApplication::sharedApplication(mtm);
     app.setWindowsMenu(window.submenu().as_deref());
     app.setHelpMenu(help.submenu().as_deref());
+    set_action_hidden(
+        &main,
+        sel!(toggleTerminal:),
+        !crate::window::settings::terminal_enabled(),
+    );
     main
+}
+
+/// Hides or shows the main menu's bottom terminal item to match the setting.
+pub(crate) fn apply_terminal_setting(mtm: MainThreadMarker) {
+    if let Some(main) = NSApplication::sharedApplication(mtm).mainMenu() {
+        set_action_hidden(
+            &main,
+            sel!(toggleTerminal:),
+            !crate::window::settings::terminal_enabled(),
+        );
+    }
+}
+
+/// Hides items sending `action` in `menu` and its submenus; hidden items ignore their shortcuts.
+pub(crate) fn set_action_hidden(menu: &NSMenu, action: Sel, hidden: bool) {
+    for item in menu.itemArray() {
+        if item.action() == Some(action) {
+            item.setHidden(hidden);
+        }
+        if let Some(submenu) = item.submenu() {
+            set_action_hidden(&submenu, action, hidden);
+        }
+    }
 }
 
 /// `None` before `build_main_menu`.

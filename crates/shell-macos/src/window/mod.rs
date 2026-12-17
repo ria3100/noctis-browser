@@ -11,7 +11,7 @@ mod bookmarks;
 mod browser_import;
 mod chat_column;
 mod context_menu;
-mod cookie_consent;
+pub(crate) mod cookie_consent;
 pub(crate) mod extension_bridge;
 mod extension_settings;
 mod extension_toolbar;
@@ -29,7 +29,7 @@ mod recipe_settings;
 mod recipes;
 mod registry;
 pub(crate) mod responsive;
-mod settings;
+pub(crate) mod settings;
 pub(crate) mod settings_window;
 mod sidebar;
 mod sidebar_widgets;
@@ -50,11 +50,15 @@ mod toolbar;
 mod toolbar_button;
 mod translation;
 
+pub(crate) use browser_import::{
+    detect_sources, import_everything, open_full_disk_access, source_name,
+};
 pub(crate) use layout::PAGE_CORNER_RADIUS;
 pub(crate) use new_tab_page::shortcuts_changed;
 pub(crate) use recipes::{
     fill_recipe_menu, open_agent_session, start_scheduler as start_recipe_scheduler,
 };
+pub(crate) use spaces::spaces_changed;
 pub(crate) use terminal_notify::{open_notified_terminal, terminal_command_finished};
 
 /// Reinstalls ad/tracker rules in every window's tabs.
@@ -537,6 +541,7 @@ define_class!(
                 self.rebuild_bookmarks_menu(menu);
             } else {
                 self.refresh_zoom_label();
+                menu::set_action_hidden(menu, sel!(toggleTerminal:), !settings::terminal_enabled());
             }
         }
     }
@@ -1430,12 +1435,7 @@ define_class!(
             let Some(theme) = Theme::from_tag(sender.selectedTag()) else {
                 return;
             };
-            theme.save();
-            theme.apply(self.mtm());
-                // Refresh theme-dependent surfaces such as floating Glass backgrounds.
-            for controller in all_controllers() {
-                controller.refresh_chrome_backdrop();
-            }
+            choose_theme(self.mtm(), theme);
         }
 
         #[unsafe(method(languageChanged:))]
@@ -1801,6 +1801,16 @@ define_class!(
             );
         }
 
+        #[unsafe(method(useTerminalChanged:))]
+        fn use_terminal_changed(&self, sender: &objc2_app_kit::NSSwitch) {
+            settings::set_terminal_enabled(sender.state() == objc2_app_kit::NSControlStateValueOn);
+        }
+
+        #[unsafe(method(showTour:))]
+        fn show_tour(&self, _sender: Option<&AnyObject>) {
+            crate::tour::show(self.mtm(), crate::tour::Launch::Later);
+        }
+
         #[unsafe(method(newTabAgentChanged:))]
         fn new_tab_agent_changed(&self, sender: &objc2_app_kit::NSSwitch) {
             settings::set_new_tab_opens_agent(sender.state() == objc2_app_kit::NSControlStateValueOn);
@@ -2106,7 +2116,7 @@ define_class!(
         fn toggle_terminal(&self, _sender: Option<&AnyObject>) {
             if self.ivars().terminal_visible.get() {
                 self.hide_terminal();
-            } else {
+            } else if settings::terminal_enabled() {
                 self.show_terminal();
             }
         }
@@ -2135,7 +2145,7 @@ impl WindowController {
     }
 
     /// Matches toolbar and sidebar backgrounds to whether the window is active.
-    fn refresh_chrome_backdrop(&self) {
+    pub(crate) fn refresh_chrome_backdrop(&self) {
         let ivars = self.ivars();
         let Some(window) = ivars.window.get() else {
             return;
@@ -2600,5 +2610,14 @@ impl WindowController {
             }
             done(granted);
         });
+    }
+}
+
+/// Saves and applies `theme`, then refreshes theme-dependent surfaces such as floating Glass backgrounds.
+pub(crate) fn choose_theme(mtm: MainThreadMarker, theme: Theme) {
+    theme.save();
+    theme.apply(mtm);
+    for controller in all_controllers() {
+        controller.refresh_chrome_backdrop();
     }
 }

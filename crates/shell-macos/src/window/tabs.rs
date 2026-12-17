@@ -365,7 +365,8 @@ impl WindowController {
             || {
                 (
                     !self.is_private() && super::settings::new_tab_opens_agent(),
-                    super::settings::new_tab_opens_terminal(),
+                    super::settings::new_tab_opens_terminal()
+                        && super::settings::terminal_enabled(),
                     None,
                 )
             },
