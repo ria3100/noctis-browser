@@ -63,9 +63,6 @@ const TAB_ROW_CORNER_RADIUS: f64 = 8.0;
 /// タブの行の左端からファビコンまでの余白
 pub(super) const TAB_ICON_LEADING: f64 = 10.0;
 
-/// スリープしている（読み込んでいない）タブの題名の濃さ
-const SLEEPING_TITLE_ALPHA: f64 = 0.55;
-
 /// ファビコンの表示サイズ
 pub(crate) const FAVICON_SIZE: f64 = 16.0;
 
@@ -573,13 +570,7 @@ impl WindowController {
                 Some(image) => row.icon.setImage(Some(image)),
                 None => row.icon.setImage(Some(&default_favicon())),
             }
-            // スリープしている（読み込んでいない）タブは、題名を薄くする
-            let title_alpha = if tab.pending.is_some() {
-                text_alpha * SLEEPING_TITLE_ALPHA
-            } else {
-                text_alpha
-            };
-            row.title.setAlphaValue(title_alpha);
+            row.title.setAlphaValue(text_alpha);
             row.close.setAlphaValue(text_alpha);
             // フォルダに入れたタブは字下げする（細い表示では字下げしない）
             row.indent

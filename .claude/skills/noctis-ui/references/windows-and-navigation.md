@@ -86,7 +86,7 @@
   `FOLDER_INDENT`（14pt）字下げする（コンパクトでは字下げしない）。フォルダの一覧は NSUserDefaults の `TabFolders.<スペース>`。
   ドラッグ（`window/tab_drag.rs`）では、写しの中心にいちばん近い先（`DropTarget`: タブの行・フォルダの見出し・一覧の末尾）へ動かし、
   行ならその行と同じフォルダ、見出しならそのフォルダの先頭、末尾ならフォルダの外に入れる（ピン留めはピン留めの中だけで並べ替える）。
-- スリープ（`window/tab_sleep.rs`）: 読み込んでいないタブ（`pending`）の題名は `SLEEPING_TITLE_ALPHA` で薄くする。
+- スリープ（`window/tab_sleep.rs`）: 読み込んでいないタブ（`pending`）も、題名はほかのタブと同じ濃さで出す。
 - タブの行の右クリック（`tab_context_menu`、`window/split.rs`）: Split View、ピン留め、フォルダ、スリープ、閉じる。
 - Split View（`window/split.rs`）: 始めると表示中のタブの右に新しいタブを開いて組にする（新しいタブのページは右の側だけに重ねる）。
   サイドバーでは右のタブを左のタブのすぐ下に並べ（`spaces.rs` の `split_ordered`。左が上、右が下）、2 行の後ろに
