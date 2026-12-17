@@ -102,7 +102,8 @@ noctis の下部のターミナル（スペースのターミナル）から起�
 
 ## ブラウザの操作
 
-- noctis の MCP サーバー（`noctis`。設定はこのフォルダの .mcp.json）につながっていれば、このスペースのタブを読んだり操作したりできます。
+- noctis の MCP サーバー（`noctis`。設定は Claude Code ならこのフォルダの .mcp.json、
+  Antigravity なら .agents/plugins/noctis/）につながっていれば、このスペースのタブを読んだり操作したりできます。
   タブの一覧は list_tabs、ページの中身は page_snapshot / page_text、操作は click / type / navigate などです。
 - つなぐための鍵は、スペースのターミナルの環境変数で渡されます。noctis の外のターミナルではつながりません。
 - 操作できるのはこのスペースのタブだけです。
@@ -140,6 +141,28 @@ const CLAUDE_SETTINGS_TEMPLATE: &str = r#"{
 }
 "#;
 
+/// Antigravity（agy）のフォルダのプラグイン（.agents/plugins/noctis/plugin.json）。agy は .mcp.json を読まず、
+/// フォルダの `.agents/plugins/` の下のプラグインを読み込む
+const AGY_PLUGIN_TEMPLATE: &str = r#"{
+  "name": "noctis",
+  "displayName": "noctis",
+  "description": "ブラウザ noctis のこのスペースのタブを読んだり操作したりする",
+  "version": "1.0.0"
+}
+"#;
+
+/// agy のプラグインの MCP サーバーの設定。agy は環境変数をそのまま MCP サーバーに渡すので、
+/// 鍵（NOCTIS_AGENT_TOKEN など）はそのまま届き、中継のプログラムの場所はシェルで環境変数から読む
+const AGY_MCP_TEMPLATE: &str = r#"{
+  "mcpServers": {
+    "noctis": {
+      "command": "/bin/sh",
+      "args": ["-c", "exec \"$NOCTIS_AGENT_BRIDGE\""]
+    }
+  }
+}
+"#;
+
 /// 作業フォルダに、エージェント向けの説明と MCP の設定を置く（ないものだけ。利用者が書き換えたものは上書きしない）
 fn write_templates(dir: &std::path::Path, space_name: &str) {
     let agents = AGENTS_TEMPLATE.replace("{space}", space_name);
@@ -148,6 +171,8 @@ fn write_templates(dir: &std::path::Path, space_name: &str) {
         ("CLAUDE.md", CLAUDE_TEMPLATE),
         (".mcp.json", MCP_TEMPLATE),
         (".claude/settings.json", CLAUDE_SETTINGS_TEMPLATE),
+        (".agents/plugins/noctis/plugin.json", AGY_PLUGIN_TEMPLATE),
+        (".agents/plugins/noctis/mcp_config.json", AGY_MCP_TEMPLATE),
     ] {
         let path = dir.join(file);
         if let Some(parent) = path.parent()

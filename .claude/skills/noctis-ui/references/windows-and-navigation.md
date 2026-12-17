@@ -133,7 +133,7 @@
   「このタブ」・スペースのターミナル（右クリックで閉じる）・「+」を並べる（`refresh_terminal_strip`）。
   選んでいる間は `SpaceTerminals::open` で、同じスペースのタブに切り替えても枠を開いたままにする（`shown_space_terminal`）。
   枠を閉じると open だけ戻し、開き直すと選んでいたものを出す。プライベートウィンドウは帯を作らない。
-  作業フォルダには `AGENTS.md`・`CLAUDE.md`・`.mcp.json`・`.claude/settings.json`（`enabledMcpjsonServers`）の雛形を置き（`write_templates`、ないものだけ）、シェルには
+  作業フォルダには `AGENTS.md`・`CLAUDE.md`・`.mcp.json`・`.claude/settings.json`（`enabledMcpjsonServers`）・`.agents/plugins/noctis/`（agy のフォルダのプラグイン。環境変数をそのまま受け継ぐので `/bin/sh -c` で中継を起動）の雛形を置き（`write_templates`、ないものだけ）、シェルには
   `agent::space_terminal_environment` の環境変数（ソケット・鍵・中継のパス）を渡す（`TerminalView::set_environment`）。
   新しいタブ（復元でないタブ）は、設定「タブ > 新しいタブ」（NSUserDefaults の `NewTabOpensTerminal`・`NewTabOpensAgent`、既定は切）が
   入ならターミナル・カラムを開いた状態で作る（`insert_tab`。カラムはプライベートウィンドウでは開かない）。
