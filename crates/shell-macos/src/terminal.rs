@@ -1197,10 +1197,27 @@ pub fn make_panel(mtm: MainThreadMarker, frame: NSRect) -> Retained<NSView> {
     crate::ui::round_corners(&panel, crate::window::PAGE_CORNER_RADIUS);
     let width = frame.size.width;
     let height = frame.size.height;
-    panel.addSubview(&make_backdrop(
-        mtm,
-        NSRect::new(NSPoint::new(0.0, 0.0), frame.size),
-    ));
+    let backdrop = make_backdrop(mtm, NSRect::new(NSPoint::new(0.0, 0.0), frame.size));
+    panel.addSubview(&backdrop);
+    // 枠の四辺に制約で付ける。開閉で枠の高さが 0 との間を行き来すると、自動の伸縮では大きさがずれて
+    // 背面が縮んだままになるため
+    backdrop.setTranslatesAutoresizingMaskIntoConstraints(false);
+    for constraint in [
+        backdrop
+            .topAnchor()
+            .constraintEqualToAnchor(&panel.topAnchor()),
+        backdrop
+            .bottomAnchor()
+            .constraintEqualToAnchor(&panel.bottomAnchor()),
+        backdrop
+            .leadingAnchor()
+            .constraintEqualToAnchor(&panel.leadingAnchor()),
+        backdrop
+            .trailingAnchor()
+            .constraintEqualToAnchor(&panel.trailingAnchor()),
+    ] {
+        constraint.setActive(true);
+    }
 
     // SAFETY: TerminalDivider は NSView の子クラスで、initWithFrame: で使える状態になる
     let divider: Retained<TerminalDivider> = unsafe {
@@ -1212,10 +1229,25 @@ pub fn make_panel(mtm: MainThreadMarker, frame: NSRect) -> Retained<NSView> {
             )
         ]
     };
-    divider.setAutoresizingMask(
-        NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewMinYMargin,
-    );
     panel.addSubview(&divider);
+    // 境界線も、枠の上端に制約で付ける（背面と同じ理由）
+    divider.setTranslatesAutoresizingMaskIntoConstraints(false);
+    for constraint in [
+        divider
+            .topAnchor()
+            .constraintEqualToAnchor(&panel.topAnchor()),
+        divider
+            .leadingAnchor()
+            .constraintEqualToAnchor(&panel.leadingAnchor()),
+        divider
+            .trailingAnchor()
+            .constraintEqualToAnchor(&panel.trailingAnchor()),
+        divider
+            .heightAnchor()
+            .constraintEqualToConstant(DIVIDER_HIT_HEIGHT),
+    ] {
+        constraint.setActive(true);
+    }
     panel
 }
 
