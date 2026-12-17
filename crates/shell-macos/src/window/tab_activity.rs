@@ -145,5 +145,6 @@ impl WindowController {
         }
         drop((tabs, rows));
         self.refresh_space_busy_dots();
+        self.refresh_strip_busy();
     }
 }

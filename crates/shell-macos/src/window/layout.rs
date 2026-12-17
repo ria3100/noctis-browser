@@ -12,7 +12,7 @@ use objc2::{DefinedClass, MainThreadOnly, Message};
 use objc2_app_kit::{NSAnimationContext, NSView};
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString, NSUserDefaults};
 
-use super::space_terminal::STRIP_HEIGHT;
+use super::terminal_strip::STRIP_HEIGHT;
 use crate::ui::animation_duration;
 use crate::ui::is_same_object;
 use crate::window::sidebar::{SIDEBAR_COMPACT_WIDTH, SIDEBAR_DIVIDER_WIDTH};
@@ -456,6 +456,8 @@ impl WindowController {
         } else if ivars.terminal_visible.get() {
             self.close_terminal_panel(false);
         }
+        // 帯の「Page」を、切り替えたタブのものにする
+        self.refresh_terminal_strip();
         if chat_open {
             self.open_chat(PanelChange::TabSwitch);
         } else if self.chat_visible() {

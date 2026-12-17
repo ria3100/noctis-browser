@@ -5,29 +5,18 @@
 //! スペースのターミナル。タブごとのターミナルとは別に、スペースごとに「+」でいくつでも持てる。
 //!
 //! シェルはスペースの作業フォルダ（`~/noctis/<スペース名>`（小文字のスネークケース））で起動し、アプリを終了するかスペースを消すまで動かし続ける。
-//! 下部ターミナルの枠の上端の帯で、表示中のタブのターミナル（「このタブ」）とスペースのターミナルを切り替える。
+//! 下部ターミナルの枠の上端の帯で、表示中のタブのターミナル（「Page」）とスペースのターミナルを切り替える。
 //! スペースのターミナルを選んでいる間は、同じスペースのタブに切り替えても枠を開いたままにする。
 
 use std::path::PathBuf;
 
 use objc2::rc::Retained;
-use objc2::{DefinedClass, MainThreadOnly, sel};
-use objc2_app_kit::{
-    NSBezelStyle, NSButton, NSButtonType, NSControlSize, NSControlStateValueOff,
-    NSControlStateValueOn, NSMenu, NSStackView, NSUserInterfaceLayoutOrientation, NSView,
-};
-use objc2_foundation::{NSRect, NSString};
+use objc2::{DefinedClass, MainThreadOnly};
 
 use super::WindowController;
 use super::layout::PanelChange;
 use crate::terminal::{self, TerminalView};
 use crate::ui::is_same_object;
-
-/// 切り替えの帯の高さ
-pub(crate) const STRIP_HEIGHT: f64 = 24.0;
-
-/// 帯のボタンの間隔
-const STRIP_SPACING: f64 = 4.0;
 
 /// スペースの作業フォルダを置くフォルダ（ホームの下）
 const WORK_ROOT: &str = "noctis";
@@ -35,18 +24,15 @@ const WORK_ROOT: &str = "noctis";
 /// 一時プロファイルのときに作業フォルダを置くフォルダ（一時フォルダの下。利用者のホームに作らない）
 const TEMPORARY_WORK_ROOT: &str = "noctis-spaces";
 
-/// 帯の「このタブ」のボタンの tag（スペースのターミナルは 0 からの番号）
-const TAB_TERMINAL_TAG: isize = -1;
-
 /// スペース 1 つ分のターミナル
 #[derive(Default)]
 pub(crate) struct SpaceTerminals {
     /// 作った順
-    views: Vec<Retained<TerminalView>>,
-    /// 帯で選んでいるもの（None なら「このタブ」）
-    selected: Option<usize>,
+    pub(super) views: Vec<Retained<TerminalView>>,
+    /// 帯で選んでいるもの（None なら「Page」。表示中のタブのターミナル）
+    pub(super) selected: Option<usize>,
     /// 選んでいるものを枠に出しているか（枠を閉じると false。開き直すと選んでいたものを出す）
-    open: bool,
+    pub(super) open: bool,
 }
 
 /// スペースの作業フォルダ（作らない）
@@ -237,7 +223,7 @@ pub(crate) fn rename_space_directory(id: &str, old_name: &str, new_name: &str) {
 
 impl WindowController {
     /// 下部ターミナルのスペース（panel_tab のスペース。プライベートウィンドウなら None）
-    fn terminal_space(&self) -> Option<String> {
+    pub(super) fn terminal_space(&self) -> Option<String> {
         if self.is_private() {
             return None;
         }
@@ -467,115 +453,6 @@ impl WindowController {
                 *shown = None;
             }
         }
-    }
-
-    /// 帯を作る（枠を作るときに 1 回呼ぶ。プライベートウィンドウはスペースがないので作らない）
-    pub(crate) fn make_terminal_strip(&self, panel: &NSView) {
-        if self.is_private() {
-            return;
-        }
-        let strip = NSStackView::new(self.mtm());
-        strip.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-        strip.setSpacing(STRIP_SPACING);
-        panel.addSubview(&strip);
-        let _ = self.ivars().terminal_strip.set(strip);
-        self.refresh_terminal_strip();
-    }
-
-    /// 帯を置く（`frame` は枠の中の位置）
-    pub(crate) fn layout_terminal_strip(&self, frame: NSRect) -> bool {
-        match self.ivars().terminal_strip.get() {
-            Some(strip) => {
-                strip.setFrame(frame);
-                true
-            }
-            None => false,
-        }
-    }
-
-    /// 帯のボタンを、いまのスペースのターミナルと選んでいるものに合わせて作り直す
-    pub(crate) fn refresh_terminal_strip(&self) {
-        let Some(strip) = self.ivars().terminal_strip.get() else {
-            return;
-        };
-        for view in strip.arrangedSubviews() {
-            strip.removeArrangedSubview(&view);
-            view.removeFromSuperview();
-        }
-        let Some(space_id) = self.terminal_space() else {
-            return;
-        };
-        let space_name = crate::space::get(&space_id).map_or_else(String::new, |s| s.name);
-        let (count, selected) = self
-            .ivars()
-            .space_terminals
-            .borrow()
-            .get(&space_id)
-            .map_or((0, None), |e| {
-                (e.views.len(), e.selected.filter(|_| e.open))
-            });
-        let tab_button = self.strip_button("このタブ", TAB_TERMINAL_TAG, selected.is_none());
-        tab_button.setToolTip(Some(&NSString::from_str("表示中のタブのターミナル")));
-        strip.addArrangedSubview(&tab_button);
-        let folder = space_directory(&space_id, &space_name);
-        for index in 0..count {
-            let title = if count > 1 {
-                format!("{space_name} {}", index + 1)
-            } else {
-                space_name.clone()
-            };
-            let tag = isize::try_from(index).unwrap_or(isize::MAX);
-            let button = self.strip_button(&title, tag, selected == Some(index));
-            if let Some(folder) = &folder {
-                button.setToolTip(Some(&NSString::from_str(&folder.display().to_string())));
-            }
-            // 右クリックで閉じる（シェルで exit しても閉じる）
-            let menu = NSMenu::new(self.mtm());
-            let item = crate::cocoa::menu_item(
-                self.mtm(),
-                "ターミナルを閉じる",
-                Some(sel!(closeSpaceTerminal:)),
-                "",
-            );
-            item.setTag(tag);
-            crate::cocoa::TargetAction::set_target_action(&*item, self, sel!(closeSpaceTerminal:));
-            menu.addItem(&item);
-            // SAFETY: メニューはボタンが持ち続ける（項目の target はコントローラで、弱参照）
-            unsafe { button.setMenu(Some(&menu)) };
-            strip.addArrangedSubview(&button);
-        }
-        let add = crate::ui::symbol_button(
-            self.mtm(),
-            "plus",
-            "スペースのターミナルを追加",
-            self,
-            sel!(newSpaceTerminal:),
-        );
-        add.setBezelStyle(NSBezelStyle::AccessoryBarAction);
-        add.setBordered(true);
-        add.setControlSize(NSControlSize::Small);
-        add.setToolTip(Some(&NSString::from_str("スペースのターミナルを追加")));
-        strip.addArrangedSubview(&add);
-    }
-
-    /// 帯の切り替えのボタン（押すと `selectTerminal:`、tag で何を出すかを見分ける）
-    fn strip_button(&self, title: &str, tag: isize, on: bool) -> Retained<NSButton> {
-        let button = crate::cocoa::button(self.mtm(), title, self, sel!(selectTerminal:));
-        button.setBezelStyle(NSBezelStyle::AccessoryBar);
-        button.setButtonType(NSButtonType::PushOnPushOff);
-        button.setControlSize(NSControlSize::Small);
-        button.setTag(tag);
-        button.setState(if on {
-            NSControlStateValueOn
-        } else {
-            NSControlStateValueOff
-        });
-        button
-    }
-
-    /// 帯のボタンの tag から、出すもの（None なら表示中のタブのターミナル）
-    pub(crate) fn strip_selection(tag: isize) -> Option<usize> {
-        usize::try_from(tag).ok()
     }
 }
 

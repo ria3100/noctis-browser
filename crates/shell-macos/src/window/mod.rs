@@ -35,6 +35,7 @@ mod tab_drag;
 pub(crate) mod tab_groups;
 pub(crate) mod tab_sleep;
 mod tabs;
+mod terminal_strip;
 mod toolbar;
 mod toolbar_button;
 mod translation;
@@ -1906,15 +1907,19 @@ define_class!(
         }
 
         /// 下部ターミナルの帯で、タブのターミナルかスペースのターミナルを選んだ
-        #[unsafe(method(selectTerminal:))]
-        fn select_terminal_action(&self, sender: &NSButton) {
-            self.select_terminal(Self::strip_selection(sender.tag()));
-        }
 
         /// 帯の「+」・「表示」>「スペースのターミナルを追加」
         #[unsafe(method(newSpaceTerminal:))]
         fn new_space_terminal_action(&self, _sender: Option<&AnyObject>) {
             self.new_space_terminal();
+        }
+
+        /// 帯の項目の閉じるボタン
+        #[unsafe(method(closeSpaceTerminalButton:))]
+        fn close_space_terminal_button(&self, sender: &NSButton) {
+            if let Ok(index) = usize::try_from(sender.tag()) {
+                self.close_space_terminal(index);
+            }
         }
 
         /// 帯の右クリックの「ターミナルを閉じる」

@@ -32,7 +32,7 @@ use crate::webkit::{is_muted, is_playing_audio, tab_label};
 use crate::window::address_bar::ADDRESS_BAR_FILL_ALPHA;
 
 /// 表示中のタブの行の塗りの濃さ（ダークのテーマ。ライトはアドレスバーと同じ ADDRESS_BAR_FILL_ALPHA）
-const ACTIVE_ROW_DARK_FILL_ALPHA: f64 = 0.18;
+pub(crate) const ACTIVE_ROW_DARK_FILL_ALPHA: f64 = 0.18;
 use crate::window::{WindowController, controller_for_view};
 
 /// 垂直タブのサイドバーの幅の既定値
@@ -70,7 +70,7 @@ pub(super) const TAB_ICON_LEADING: f64 = 10.0;
 pub(crate) const FAVICON_SIZE: f64 = 16.0;
 
 /// タブの行の閉じるボタン（とピン）の記号の大きさ（pt）
-const TAB_CLOSE_SYMBOL_SIZE: f64 = 10.0;
+pub(crate) const TAB_CLOSE_SYMBOL_SIZE: f64 = 10.0;
 
 /// 細い表示で、カーソルが乗ったタブのファビコンの左上に出す閉じるボタンの大きさと、× の大きさ
 const COMPACT_CLOSE_SIZE: f64 = 14.0;

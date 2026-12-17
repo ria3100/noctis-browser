@@ -131,8 +131,11 @@
   開閉と会話はタブとともに保存し（session の `chat`・`terminal`・`chatSession`）、次の起動で同じタブに戻す。
 - タブのターミナルも、シェルはそのタブのスペースの作業フォルダで起動し、noctis につなぐ鍵の環境変数を渡す（`prepare_tab_terminal`。プライベートウィンドウはホームで、鍵も渡さない）。
 - スペースのターミナル（`window/space_terminal.rs`）: スペースごとに「+」でいくつでも持ち、`~/noctis/<スペース名を小文字のスネークケースにしたもの>`（`folder_name`。一時プロファイルでは一時フォルダの下）で起動する。
-  枠の上端に帯（`STRIP_HEIGHT` 24pt の `NSStackView`、ボタンは `NSBezelStyle::AccessoryBar` の小さい切り替え）を置き、
-  「このタブ」・スペースのターミナル（右クリックで閉じる）・「+」を並べる（`refresh_terminal_strip`）。
+  枠の上端に帯（`window/terminal_strip.rs`、`STRIP_HEIGHT` 24pt の `NSStackView`）を置き、「Page」（表示中のタブのターミナル。
+  ファビコン）・スペースのターミナル（スペースのアイコンと色、「Personal 1」など）・「+」（`secondary_symbol_button`）を並べる
+  （`refresh_terminal_strip`）。項目（`StripItem`、`NSBox` の子クラス）はサイドバーのタブの行と同じ見た目で、角丸 8pt、
+  選んでいるものだけ `ACTIVE_ROW_DARK_FILL_ALPHA` で塗り、スペースのターミナルはカーソルが乗ったときだけ 10pt の × を出す。
+  動いている項目には × の位置に黄色い丸（`refresh_strip_busy`）。右クリックでも閉じられる。
   選んでいる間は `SpaceTerminals::open` で、同じスペースのタブに切り替えても枠を開いたままにする（`shown_space_terminal`）。
   枠を閉じると open だけ戻し、開き直すと選んでいたものを出す。プライベートウィンドウは帯を作らない。
   作業フォルダには `AGENTS.md`・`CLAUDE.md`・`.mcp.json`・`.claude/settings.json`（`enabledMcpjsonServers`）・`.agents/plugins/noctis/`（agy のフォルダのプラグイン。環境変数をそのまま受け継ぐので `/bin/sh -c` で中継を起動）の雛形を置き（`write_templates`、ないものだけ。スペースのターミナルを出すたび `space_terminal_presented` と、起動時に既にある作業フォルダへ `fill_space_folders`）、シェルには
