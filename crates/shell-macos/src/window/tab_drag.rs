@@ -165,31 +165,8 @@ impl WindowController {
             .min(bottom - half);
         snapshot.setFrameOrigin(NSPoint::new(first.origin.x, y));
 
-        // 写しの中心にいちばん近い先へ動かす。ほかのタブの行なら、真ん中に重ねている間は動かさずに
-        // Split View の候補にし、真ん中を越えてから動かす（Split View の相手の行は、これまでどおり入れ替える）
-        let center = y + half;
-        let slot = first.origin.y + half;
-        let nearest = targets
-            .into_iter()
-            .min_by(|a, b| (a.0 - center).abs().total_cmp(&(b.0 - center).abs()));
         let id = drag.id;
-        let mut merge = None;
-        let target = match nearest {
-            Some((row_y, DropTarget::Row(index))) if index != from => {
-                let other = self.ivars().tabs.borrow().get(index).map(|t| t.id);
-                let partner = other.is_some() && self.split_partner_of(id) == other;
-                let passed = (row_y - slot).signum() == (center - row_y).signum();
-                if !partner && (center - row_y).abs() <= TAB_MERGE_ZONE {
-                    merge = other;
-                    None
-                } else if partner || passed {
-                    Some(DropTarget::Row(index))
-                } else {
-                    None
-                }
-            }
-            other => other.map(|(_, target)| target),
-        };
+        let (target, merge) = self.choose_drop(id, from, targets, y + half, first.origin.y + half);
         let previous = std::mem::replace(&mut drag.merge, merge);
         // 一覧を並べ直す前に、ドラッグの状態の借用を返す
         drop(guard);
@@ -210,6 +187,37 @@ impl WindowController {
                 tab_list_for_animation.layoutSubtreeIfNeeded();
             });
             NSAnimationContext::runAnimationGroup(&changes);
+        }
+    }
+
+    /// 写しの中心 `center` にいちばん近い先を選ぶ（`slot` はドラッグ中のタブの行の中心）。
+    /// 動かす先と、重ねているタブ（離すと Split View にする）を返す。ほかのタブの行なら、真ん中に重ねている間は
+    /// 動かさずに Split View の候補にし、真ん中を越えてから動かす（Split View の相手の行は、すぐ入れ替える）
+    fn choose_drop(
+        &self,
+        id: TabId,
+        from: usize,
+        targets: Vec<(f64, DropTarget)>,
+        center: f64,
+        slot: f64,
+    ) -> (Option<DropTarget>, Option<TabId>) {
+        let nearest = targets
+            .into_iter()
+            .min_by(|a, b| (a.0 - center).abs().total_cmp(&(b.0 - center).abs()));
+        match nearest {
+            Some((row_y, DropTarget::Row(index))) if index != from => {
+                let other = self.ivars().tabs.borrow().get(index).map(|t| t.id);
+                let partner = other.is_some() && self.split_partner_of(id) == other;
+                let passed = (row_y - slot).signum() == (center - row_y).signum();
+                if !partner && (center - row_y).abs() <= TAB_MERGE_ZONE {
+                    (None, other)
+                } else if partner || passed {
+                    (Some(DropTarget::Row(index)), None)
+                } else {
+                    (None, None)
+                }
+            }
+            other => (other.map(|(_, target)| target), None),
         }
     }
 
