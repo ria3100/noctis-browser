@@ -83,8 +83,8 @@ const POPUP_WIDTH: f64 = 200.0;
 /// 行の中の、名前と操作の間
 const ROW_SPACING: f64 = 16.0;
 
-/// 枠の幅（説明の折り返しの幅を決めるため固定にし、右側の中央に置く）
-const CARD_WIDTH: f64 = 640.0;
+/// 枠の最小の幅（枠は右側の板の幅いっぱいに広げる。板が狭くてもこれより縮めない）
+const CARD_MIN_WIDTH: f64 = 480.0;
 
 /// 設定の分類
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -226,6 +226,10 @@ pub(crate) struct SettingsUi {
     >,
     /// 選んでいる分類
     pane: Cell<Pane>,
+    /// いまの枠の幅（右側の板の幅から決める）
+    card_width: Cell<f64>,
+    /// 行の説明と、その行の操作の幅（枠の幅が変わったら折り返す幅を直す）
+    descriptions: RefCell<Vec<(Retained<NSTextField>, f64)>>,
 }
 
 /// 枠の中の 1 行
@@ -233,6 +237,11 @@ pub(super) struct Row {
     pub(super) title: String,
     pub(super) description: Option<String>,
     pub(super) control: Retained<NSView>,
+}
+
+/// 行の説明を折り返す幅（枠の幅から、行の左右の余白・名前と操作の間・操作の幅を引く）
+fn description_width(card_width: f64, control_width: f64) -> f64 {
+    card_width - ROW_HORIZONTAL_INSET * 2.0 - ROW_SPACING - control_width
 }
 
 /// ビューを親の四辺に付ける（`insets` は上・左・下・右の余白）
@@ -268,14 +277,7 @@ impl WindowController {
         let nav_column = NSView::new(mtm);
         nav_column.setTranslatesAutoresizingMaskIntoConstraints(false);
         overlay.addSubview(&nav_column);
-        let close =
-            secondary_symbol_button(mtm, "xmark", "設定を閉じる", self, sel!(closeSettings:));
-        close.setToolTip(Some(&NSString::from_str("設定を閉じる（Esc）")));
-        nav_column.addSubview(&close);
-        let title = NSTextField::labelWithString(&NSString::from_str("設定"), mtm);
-        title.setFont(Some(&NSFont::boldSystemFontOfSize(NAV_TITLE_FONT_SIZE)));
-        title.setTranslatesAutoresizingMaskIntoConstraints(false);
-        nav_column.addSubview(&title);
+        self.make_settings_nav_header(&nav_column);
         let nav = self.make_settings_nav(&nav_column);
 
         // 右: ページの板と同じ角丸の板
@@ -315,19 +317,6 @@ impl WindowController {
             nav_column
                 .bottomAnchor()
                 .constraintEqualToAnchor(&overlay.bottomAnchor()),
-            close
-                .centerYAnchor()
-                .constraintEqualToAnchor(&title.centerYAnchor()),
-            close.trailingAnchor().constraintEqualToAnchor_constant(
-                &nav_column.trailingAnchor(),
-                -NAV_CLOSE_TRAILING,
-            ),
-            title
-                .topAnchor()
-                .constraintEqualToAnchor_constant(&nav_column.topAnchor(), NAV_TITLE_TOP),
-            title
-                .leadingAnchor()
-                .constraintEqualToAnchor_constant(&nav_column.leadingAnchor(), NAV_TITLE_LEADING),
             plate_box
                 .leadingAnchor()
                 .constraintEqualToAnchor(&nav_column.trailingAnchor()),
@@ -364,6 +353,37 @@ impl WindowController {
             document,
             permissions: RefCell::new(None),
             pane: Cell::new(Pane::General),
+            card_width: Cell::new(CARD_MIN_WIDTH),
+            descriptions: RefCell::new(Vec::new()),
+        }
+    }
+
+    /// 分類の列の上端（「設定」の題名と、右上の閉じるボタン）
+    fn make_settings_nav_header(&self, column: &NSView) {
+        let mtm = self.mtm();
+        let close =
+            secondary_symbol_button(mtm, "xmark", "設定を閉じる", self, sel!(closeSettings:));
+        close.setToolTip(Some(&NSString::from_str("設定を閉じる（Esc）")));
+        column.addSubview(&close);
+        let title = NSTextField::labelWithString(&NSString::from_str("設定"), mtm);
+        title.setFont(Some(&NSFont::boldSystemFontOfSize(NAV_TITLE_FONT_SIZE)));
+        title.setTranslatesAutoresizingMaskIntoConstraints(false);
+        column.addSubview(&title);
+        for constraint in [
+            close
+                .centerYAnchor()
+                .constraintEqualToAnchor(&title.centerYAnchor()),
+            close
+                .trailingAnchor()
+                .constraintEqualToAnchor_constant(&column.trailingAnchor(), -NAV_CLOSE_TRAILING),
+            title
+                .topAnchor()
+                .constraintEqualToAnchor_constant(&column.topAnchor(), NAV_TITLE_TOP),
+            title
+                .leadingAnchor()
+                .constraintEqualToAnchor_constant(&column.leadingAnchor(), NAV_TITLE_LEADING),
+        ] {
+            constraint.setActive(true);
         }
     }
 
@@ -511,7 +531,21 @@ impl WindowController {
                 objc2_foundation::NSPoint::new(0.0, 0.0),
                 NSSize::new(width, height),
             ));
+            let card_width = Self::settings_card_width(ui);
+            if (card_width - ui.card_width.get()).abs() >= 1.0 {
+                ui.card_width.set(card_width);
+                for (description, control_width) in ui.descriptions.borrow().iter() {
+                    description
+                        .setPreferredMaxLayoutWidth(description_width(card_width, *control_width));
+                }
+            }
         }
+    }
+
+    /// 右側の板の幅から決めた枠の幅
+    fn settings_card_width(ui: &SettingsUi) -> f64 {
+        ui.overlay.layoutSubtreeIfNeeded();
+        (ui.plate.bounds().size.width - PANE_INSET * 2.0).max(CARD_MIN_WIDTH)
     }
 
     /// 設定を開いている間の、アドレスバーとウィンドウタイトル
@@ -604,6 +638,8 @@ impl WindowController {
         for view in &ui.document.subviews() {
             view.removeFromSuperview();
         }
+        ui.descriptions.borrow_mut().clear();
+        ui.card_width.set(Self::settings_card_width(ui));
         let stack = self.settings_pane_view(pane);
         ui.document.addSubview(&stack);
         for constraint in [
@@ -611,11 +647,11 @@ impl WindowController {
                 .topAnchor()
                 .constraintEqualToAnchor(&ui.document.topAnchor()),
             stack
-                .centerXAnchor()
-                .constraintEqualToAnchor(&ui.document.centerXAnchor()),
+                .leadingAnchor()
+                .constraintEqualToAnchor(&ui.document.leadingAnchor()),
             stack
-                .widthAnchor()
-                .constraintEqualToConstant(CARD_WIDTH + PANE_INSET * 2.0),
+                .trailingAnchor()
+                .constraintEqualToAnchor(&ui.document.trailingAnchor()),
             stack
                 .bottomAnchor()
                 .constraintEqualToAnchor(&ui.document.bottomAnchor()),
@@ -879,11 +915,18 @@ impl WindowController {
         if let Some(text) = &row.description {
             let description = NSTextField::wrappingLabelWithString(&NSString::from_str(text), mtm);
             // 折り返す幅を決めておく（決めないと、折り返した後の高さが正しく出ない）
-            let width = CARD_WIDTH
-                - ROW_HORIZONTAL_INSET * 2.0
-                - ROW_SPACING
-                - row.control.fittingSize().width;
-            description.setPreferredMaxLayoutWidth(width);
+            let control_width = row.control.fittingSize().width;
+            let card_width = self
+                .ivars()
+                .settings_ui
+                .get()
+                .map_or(CARD_MIN_WIDTH, |ui| ui.card_width.get());
+            description.setPreferredMaxLayoutWidth(description_width(card_width, control_width));
+            if let Some(ui) = self.ivars().settings_ui.get() {
+                ui.descriptions
+                    .borrow_mut()
+                    .push((description.clone(), control_width));
+            }
             description.setFont(Some(&NSFont::systemFontOfSize(ROW_DESCRIPTION_FONT_SIZE)));
             description.setTextColor(Some(&NSColor::secondaryLabelColor()));
             description.setContentCompressionResistancePriority_forOrientation(
