@@ -683,7 +683,7 @@ impl WindowController {
         }
         let page = NewTabPage::new(self.mtm());
         if let Some(window) = ivars.window.get() {
-            crate::ui::set_work_area_backdrop_active(
+            crate::ui::set_new_tab_page_backdrop_active(
                 page.view(),
                 window.isKeyWindow() || window.isMainWindow(),
             );
@@ -703,10 +703,10 @@ impl WindowController {
         page
     }
 
-    /// ウィンドウがアクティブかどうかに合わせて、背景に重ねる色の濃さを変える（チャットのカラムと同じ）
+    /// ウィンドウがアクティブかどうかに合わせて、背景に重ねる色の濃さを変える（非アクティブのときは不透明）
     pub(crate) fn set_new_tab_page_active(&self, active: bool) {
         if let Some(page) = self.ivars().new_tab_page.get() {
-            crate::ui::set_work_area_backdrop_active(page.view(), active);
+            crate::ui::set_new_tab_page_backdrop_active(page.view(), active);
         }
     }
 

@@ -42,6 +42,13 @@ use crate::window::{
     ToolbarButton, WindowController, all_controllers, controller_for_view, toolbar_symbol,
 };
 
+/// カラムの背面のぼかしに重ねる、ウィンドウの背景色の濃さ（アクティブのとき）。
+/// 文字を読みやすくするためサイドバーより濃くし、非アクティブより少し濃くして透け具合を抑える
+const BACKDROP_ACTIVE_TINT_ALPHA: f64 = 0.85;
+
+/// 同じく、非アクティブのときの濃さ（透ける割合 25%）
+const BACKDROP_INACTIVE_TINT_ALPHA: f64 = 0.75;
+
 /// カラムの幅（既定・最小・最大）
 pub(crate) const CHAT_DEFAULT_WIDTH: f64 = 360.0;
 pub(crate) const CHAT_MIN_WIDTH: f64 = 280.0;
@@ -1308,9 +1315,14 @@ pub(crate) fn install() {
 }
 
 impl ChatPanel {
-    /// ウィンドウがアクティブかどうかに合わせて、背面に重ねる色の濃さを変える
+    /// ウィンドウがアクティブかどうかに合わせて、背面に重ねる色の濃さを変える（非アクティブのときも透かす）
     pub(crate) fn set_active(&self, active: bool) {
-        ui::set_work_area_backdrop_active(self.view(), active);
+        ui::set_translucent_backdrop_active(
+            self.view(),
+            active,
+            BACKDROP_ACTIVE_TINT_ALPHA,
+            BACKDROP_INACTIVE_TINT_ALPHA,
+        );
     }
 }
 

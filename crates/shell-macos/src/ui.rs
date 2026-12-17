@@ -114,32 +114,35 @@ const CHROME_BACKDROP_TINT_ALPHA: f64 = 0.25;
 /// 同じく、アクティブのときの濃さ。非アクティブより少し濃くして、透け具合を抑える
 const CHROME_BACKDROP_ACTIVE_TINT_ALPHA: f64 = 0.4;
 
-/// 文字を読み書きする場所（エージェントのカラム、下部ターミナル、新しいタブ）の背面の、非アクティブのときの濃さ。
+/// 新しいタブのページの背面の、非アクティブのときの濃さ。
 /// こちらは OS の非アクティブの灰色（不透明）に重ねるので、濃くして Zen と同じくらいの明るさにする
-const WORK_AREA_INACTIVE_TINT_ALPHA: f64 = 0.85;
+const NEW_TAB_PAGE_INACTIVE_TINT_ALPHA: f64 = 0.85;
 
-/// 文字を読み書きする場所（エージェントのカラム、下部ターミナル）の背面に重ねる濃さ（アクティブのとき）。
+/// 新しいタブのページの背面に重ねる濃さ（アクティブのとき）。
 /// ツールバーやサイドバーより濃くして、透ける割合を 25% にする
-const WORK_AREA_BACKDROP_TINT_ALPHA: f64 = 0.75;
+const NEW_TAB_PAGE_TINT_ALPHA: f64 = 0.75;
 
-/// 文字を読み書きする場所の背面の、重ねる色の濃さを切り替える
-pub(crate) fn set_work_area_backdrop_active(backdrop: &NSVisualEffectView, active: bool) {
-    set_backdrop_active_tint(backdrop, active, WORK_AREA_BACKDROP_TINT_ALPHA);
+/// 新しいタブのページの背面の、重ねる色の濃さを切り替える（非アクティブのときは不透明）
+pub(crate) fn set_new_tab_page_backdrop_active(backdrop: &NSVisualEffectView, active: bool) {
+    let alpha = if active {
+        NEW_TAB_PAGE_TINT_ALPHA
+    } else {
+        NEW_TAB_PAGE_INACTIVE_TINT_ALPHA
+    };
+    set_chrome_backdrop_tint(backdrop, alpha);
 }
 
-/// 文字を読み書きする場所の背面の、重ねる色の濃さを切り替える
-/// （アクティブのときは `active_alpha`、非アクティブは WORK_AREA_INACTIVE_TINT_ALPHA）
-pub(crate) fn set_backdrop_active_tint(
+/// chrome_backdrop で作ったビューを、非アクティブのときも透かすようにして、ウィンドウがアクティブかどうかに
+/// 合わせた濃さ（`active_alpha` / `inactive_alpha`）で色を重ねる
+pub(crate) fn set_translucent_backdrop_active(
     backdrop: &NSVisualEffectView,
     active: bool,
     active_alpha: f64,
+    inactive_alpha: f64,
 ) {
-    let alpha = if active {
-        active_alpha
-    } else {
-        WORK_AREA_INACTIVE_TINT_ALPHA
-    };
-    set_chrome_backdrop_tint(backdrop, alpha);
+    // 既定の FollowsWindowActiveState では、非アクティブのときにぼかしが止まって不透明になる
+    backdrop.setState(NSVisualEffectState::Active);
+    set_chrome_backdrop_tint(backdrop, if active { active_alpha } else { inactive_alpha });
 }
 
 /// 背面に重ねる色
@@ -150,14 +153,12 @@ fn chrome_backdrop_tint(alpha: f64) -> Retained<NSColor> {
 /// ツールバー・サイドバー・ページのまわりの背面を、ウィンドウがアクティブかどうかに合わせる。
 /// 非アクティブのときも不透明な灰色にせずぼかして透かし、アクティブのときは少し濃く重ねる
 pub(crate) fn set_chrome_backdrop_active(backdrop: &NSVisualEffectView, active: bool) {
-    // 既定の FollowsWindowActiveState では、非アクティブのときにぼかしが止まって不透明になる
-    backdrop.setState(NSVisualEffectState::Active);
-    let alpha = if active {
-        CHROME_BACKDROP_ACTIVE_TINT_ALPHA
-    } else {
-        CHROME_BACKDROP_TINT_ALPHA
-    };
-    set_chrome_backdrop_tint(backdrop, alpha);
+    set_translucent_backdrop_active(
+        backdrop,
+        active,
+        CHROME_BACKDROP_ACTIVE_TINT_ALPHA,
+        CHROME_BACKDROP_TINT_ALPHA,
+    );
 }
 
 /// chrome_backdrop で作ったビューに重ねる色の濃さを、`alpha` にする
