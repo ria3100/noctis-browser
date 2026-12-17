@@ -4,7 +4,7 @@
 
 //! スペースのターミナル。タブごとのターミナルとは別に、スペースごとに「+」でいくつでも持てる。
 //!
-//! シェルはスペースの作業フォルダ（`~/noctis/<スペース名>`）で起動し、アプリを終了するかスペースを消すまで動かし続ける。
+//! シェルはスペースの作業フォルダ（`~/noctis/<スペース名>`（小文字のスネークケース））で起動し、アプリを終了するかスペースを消すまで動かし続ける。
 //! 下部ターミナルの枠の上端の帯で、表示中のタブのターミナル（「このタブ」）とスペースのターミナルを切り替える。
 //! スペースのターミナルを選んでいる間は、同じスペースのタブに切り替えても枠を開いたままにする。
 
@@ -59,24 +59,31 @@ pub(crate) fn space_directory(id: &str, name: &str) -> Option<PathBuf> {
     Some(root.join(folder_name(id, name)))
 }
 
-/// スペース名をフォルダ名にする（区切りの文字を置き換え、隠しフォルダにしない。空なら ID）
+/// スペース名をフォルダ名にする。macOS のファイルシステムは大文字と小文字を区別しないので、
+/// 小文字のスネークケースにそろえる（文字と数字以外は `_` にし、続く `_` はまとめる。空なら ID）
 fn folder_name(id: &str, name: &str) -> String {
-    let cleaned: String = name
-        .trim()
-        .chars()
-        .map(|c| {
-            if c == '/' || c == ':' || c.is_control() {
-                '-'
-            } else {
-                c
+    let mut folder = String::new();
+    let mut previous_lower = false;
+    for c in name.chars() {
+        if c.is_alphanumeric() {
+            // 単語の切れ目（MyWork の W）にも `_` を入れる
+            if c.is_uppercase() && previous_lower && !folder.ends_with('_') {
+                folder.push('_');
             }
-        })
-        .collect();
-    let cleaned = cleaned.trim_start_matches('.');
-    if cleaned.is_empty() {
-        id.to_owned()
+            folder.extend(c.to_lowercase());
+            previous_lower = c.is_lowercase() || c.is_numeric();
+        } else {
+            if !folder.is_empty() && !folder.ends_with('_') {
+                folder.push('_');
+            }
+            previous_lower = false;
+        }
+    }
+    let folder = folder.trim_end_matches('_');
+    if folder.is_empty() {
+        id.to_lowercase()
     } else {
-        cleaned.to_owned()
+        folder.to_owned()
     }
 }
 
@@ -396,5 +403,24 @@ impl WindowController {
     /// 帯のボタンの tag から、出すもの（None なら表示中のタブのターミナル）
     pub(crate) fn strip_selection(tag: isize) -> Option<usize> {
         usize::try_from(tag).ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::folder_name;
+
+    #[test]
+    fn folder_name_is_lower_snake_case() {
+        assert_eq!(folder_name("id", "Personal"), "personal");
+        assert_eq!(folder_name("id", "My Work"), "my_work");
+        assert_eq!(folder_name("id", "MyWork"), "my_work");
+        assert_eq!(
+            folder_name("id", "  Side-Project / 2026 "),
+            "side_project_2026"
+        );
+        assert_eq!(folder_name("id", ".hidden"), "hidden");
+        assert_eq!(folder_name("id", "仕事"), "仕事");
+        assert_eq!(folder_name("ABC-1", "///"), "abc-1");
     }
 }
