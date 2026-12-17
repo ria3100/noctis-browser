@@ -50,8 +50,7 @@ const WIDGET_FILL_ALPHA: f64 = 0.06;
 const WIDGET_INSET: f64 = 10.0;
 const WIDGET_ROW_SPACING: f64 = 6.0;
 
-/// カードの見出し・行の名前・行の説明の文字の大きさ
-const WIDGET_HEADER_FONT_SIZE: f64 = 11.0;
+/// 行の名前・行の説明の文字の大きさ
 const WIDGET_TITLE_FONT_SIZE: f64 = 12.0;
 const WIDGET_DETAIL_FONT_SIZE: f64 = 10.0;
 
@@ -827,20 +826,13 @@ impl WindowController {
         !entries.is_empty()
     }
 
-    /// 見出しと行を並べ直す
+    /// 行を並べ直す（見出しは付けない）
     fn rebuild_widget_card(&self, card: &Card, entries: &[Entry]) {
         let mtm = self.mtm();
         for view in &card.list.arrangedSubviews() {
             card.list.removeArrangedSubview(&view);
             view.removeFromSuperview();
         }
-        let header = small_label(
-            mtm,
-            card.kind.title(),
-            &NSFont::boldSystemFontOfSize(WIDGET_HEADER_FONT_SIZE),
-            &NSColor::secondaryLabelColor(),
-        );
-        card.list.addArrangedSubview(&header);
         let mut targets = Vec::new();
         for (index, entry) in entries.iter().take(WIDGET_MAX_ROWS).enumerate() {
             let tag = card.kind.tag() * ROW_TAG_STRIDE + isize::try_from(index).unwrap_or(0);

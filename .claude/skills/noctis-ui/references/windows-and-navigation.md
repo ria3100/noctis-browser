@@ -71,7 +71,7 @@
 - 幅は右端（`SidebarDivider`）のドラッグで `SIDEBAR_MIN_WIDTH`〜`SIDEBAR_MAX_WIDTH`（160〜480pt、既定 240pt）に変わる。
   `SIDEBAR_COMPACT_THRESHOLD`（110pt）より細くすると、コンパクト（`SIDEBAR_COMPACT_WIDTH` 52pt、アイコンだけ）になる。
   幅は NSUserDefaults の `SidebarWidth` に保存する（設定ウィンドウには置かない）。
-- サイドバーの下部のウィジェット（`window/sidebar_widgets.rs`）は、タブの一覧の下に角丸のカード（塗りは文字色の 6%、角 10pt、
+- サイドバーの下部のウィジェット（`window/sidebar_widgets.rs`）は、タブの一覧の下に見出しのない角丸のカード（塗りは文字色の 6%、角 10pt、
   間 8pt）を縦に並べる。時計のほかは中身があるときだけ出し、コンパクト表示とサイドバーを隠しているときは全部隠す。
   中身は 1 秒ごとのタイマー（全ウィンドウ共通）で確かめ、要約が変わったときだけ行を作り直す。行は全体が押せる透明のボタンで、
   メディアの再生・消音のボタンはその上に置く。並び順と出すかは `SidebarWidgets`（「agents,-media,…」）、
