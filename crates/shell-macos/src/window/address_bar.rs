@@ -105,8 +105,9 @@ pub(crate) const ADDRESS_BAR_MIN_WIDTH: f64 = 240.0;
 
 pub(crate) const ADDRESS_BAR_MAX_WIDTH: f64 = 640.0;
 
-/// 高さ。ツールバーが項目に許す高さ（約 23pt）より高いので、toolbar.rs で入れ物に入れてはみ出させる
-pub(crate) const ADDRESS_BAR_HEIGHT: f64 = 32.0;
+/// 高さ。ツールバー（40pt）の上下に 8pt ずつ余白を残す。ツールバーが項目に許す高さ（約 23pt）より高いので、
+/// toolbar.rs で入れ物に入れてはみ出させる
+pub(crate) const ADDRESS_BAR_HEIGHT: f64 = 24.0;
 
 /// 角の丸み（サイドバーのタブの行とそろえる）
 pub(crate) const ADDRESS_BAR_CORNER_RADIUS: f64 = super::sidebar::TAB_ROW_CORNER_RADIUS;
