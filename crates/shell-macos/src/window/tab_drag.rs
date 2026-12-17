@@ -9,6 +9,8 @@
 //! - フォルダの見出し: そのフォルダの先頭に入れる（たたんでいれば開く）
 //! - 一覧の末尾（最後の行の下）: フォルダから出して、スペースの最後に移す
 //! - Split View の組のもう一方の行: 左右を入れ替える（サイドバーでは上下が入れ替わる）
+//! - ほかのタブの行の真ん中に重ねて離す: そのタブと Split View にする（重ねたタブが左、ドラッグしたタブが右）。
+//!   重ねている間は、その行を縁取る。ほかの行は、写しの中心が行の真ん中を越えてから詰める
 //!
 //! ピン留めしたタブは、ピン留めしたタブの中でだけ並べ替える（フォルダには入れない）。
 
@@ -17,7 +19,7 @@ use std::ptr::NonNull;
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::{AllocAnyThread, DefinedClass, MainThreadOnly, Message};
-use objc2_app_kit::{NSAnimationContext, NSEvent, NSImage, NSImageView, NSView};
+use objc2_app_kit::{NSAnimationContext, NSColor, NSEvent, NSImage, NSImageView, NSView};
 use objc2_foundation::NSPoint;
 
 use crate::app::save_all_sessions;
@@ -45,6 +47,8 @@ pub(crate) struct TabDrag {
     pub(crate) snapshot: Option<Retained<NSImageView>>,
     /// 写しの上端からつかんだ位置までの距離（一覧の座標）
     pub(crate) grab_offset: f64,
+    /// 真ん中に重ねているタブの行（離すとそのタブと Split View にする）
+    pub(crate) merge: Option<TabId>,
 }
 
 /// 押してからこれ以上上下に動かしたらドラッグとみなす（pt）
@@ -52,6 +56,12 @@ pub(crate) const TAB_DRAG_THRESHOLD: f64 = 4.0;
 
 /// ドラッグ中にほかのタブが詰める・離したタブが収まるアニメーションの長さ（秒）
 pub(crate) const TAB_MOVE_ANIMATION_DURATION: f64 = 0.15;
+
+/// 写しの中心がほかの行の中心からこの距離（pt）の内にあれば、重ねているとみなす（離すと Split View）
+const TAB_MERGE_ZONE: f64 = TAB_ROW_HEIGHT / 4.0;
+
+/// 重ねている行の縁取りの太さ
+const TAB_MERGE_BORDER_WIDTH: f64 = 2.0;
 
 impl WindowController {
     /// サイドバーの行が押された。そのタブに切り替え、ドラッグに備える。
@@ -70,6 +80,7 @@ impl WindowController {
             start_y: event.locationInWindow().y,
             snapshot: None,
             grab_offset: 0.0,
+            merge: None,
         }));
         self.activate_tab(id);
     }
@@ -153,15 +164,38 @@ impl WindowController {
             .min(bottom - half);
         snapshot.setFrameOrigin(NSPoint::new(first.origin.x, y));
 
-        // 写しの中心にいちばん近い先へ動かす
+        // 写しの中心にいちばん近い先へ動かす。ほかのタブの行なら、真ん中に重ねている間は動かさずに
+        // Split View の候補にし、真ん中を越えてから動かす（Split View の相手の行は、これまでどおり入れ替える）
         let center = y + half;
-        let target = targets
+        let slot = first.origin.y + half;
+        let nearest = targets
             .into_iter()
-            .min_by(|a, b| (a.0 - center).abs().total_cmp(&(b.0 - center).abs()))
-            .map(|(_, target)| target);
+            .min_by(|a, b| (a.0 - center).abs().total_cmp(&(b.0 - center).abs()));
         let id = drag.id;
+        let mut merge = None;
+        let target = match nearest {
+            Some((row_y, DropTarget::Row(index))) if index != from => {
+                let other = self.ivars().tabs.borrow().get(index).map(|t| t.id);
+                let partner = other.is_some() && self.split_partner_of(id) == other;
+                let passed = (row_y - slot).signum() == (center - row_y).signum();
+                if !partner && (center - row_y).abs() <= TAB_MERGE_ZONE {
+                    merge = other;
+                    None
+                } else if partner || passed {
+                    Some(DropTarget::Row(index))
+                } else {
+                    None
+                }
+            }
+            other => other.map(|(_, target)| target),
+        };
+        let previous = std::mem::replace(&mut drag.merge, merge);
         // 一覧を並べ直す前に、ドラッグの状態の借用を返す
         drop(guard);
+        if previous != merge {
+            self.mark_merge_target(previous, false);
+            self.mark_merge_target(merge, true);
+        }
         if let Some(target) = target
             && self.move_dragged_tab(id, from, &target)
         {
@@ -175,6 +209,22 @@ impl WindowController {
                 tab_list_for_animation.layoutSubtreeIfNeeded();
             });
             NSAnimationContext::runAnimationGroup(&changes);
+        }
+    }
+
+    /// 重ねている行（`id` のタブ）を縁取る / 縁取りを外す
+    fn mark_merge_target(&self, id: Option<TabId>, on: bool) {
+        let Some(id) = id else {
+            return;
+        };
+        let Some(index) = self.ivars().tabs.borrow().iter().position(|t| t.id == id) else {
+            return;
+        };
+        if let Some(row) = self.ivars().tab_rows.borrow().get(index) {
+            row.background
+                .setBorderColor(&NSColor::controlAccentColor());
+            row.background
+                .setBorderWidth(if on { TAB_MERGE_BORDER_WIDTH } else { 0.0 });
         }
     }
 
@@ -315,6 +365,16 @@ impl WindowController {
         let Some(drag) = self.ivars().tab_drag.replace(None) else {
             return;
         };
+        // 重ねて離したら、重ねたタブ（左）とドラッグしたタブ（右）で Split View にする
+        if let Some(target) = drag.merge {
+            self.mark_merge_target(Some(target), false);
+            self.ivars().split.set(Some((target, drag.id)));
+            self.activate_tab(drag.id);
+            self.refresh_tab_list();
+            if let Some(tab_list) = self.ivars().tab_list.get() {
+                tab_list.layoutSubtreeIfNeeded();
+            }
+        }
         let (Some(snapshot), Some(document)) =
             (drag.snapshot, self.ivars().tab_list_document.get())
         else {
