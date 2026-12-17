@@ -171,6 +171,9 @@
 - 会話の表示は WKWebView（`chat/chat.html`。保存しないデータストア、CSP で外部の読み込みを禁止、背景は透かす）。
   Markdown は HTML をエスケープしてから書式を付け、リンクは http(s) だけにする。
   リンクはセッションのスペースの新しいタブで開く。確認のカードの答えは `noctis-approval:` のリンクで受け取る。
+  会話が空のときは、案内の文の下によく使う依頼のボタン（丸い枠の `a.prompt`）と歯車（`a.settings`）を縦に並べ、
+  `noctis-prompt:<番号|settings>` のリンクで受け取る（`agent_prompts.rs` が NSUserDefaults の `AgentQuickPrompts` に保存、
+  設定の「エージェント」の一覧と編集のシートは `window/agent_prompt_settings.rs`）。外部のエージェントでは出さない。
   文字色・背景は `prefers-color-scheme` の CSS 変数で、ライトとダークを作り分ける。
 - 入力欄は AppKit の `NSTextView`（Enter で送信、Shift+Enter で改行）。背景は `labelColor` を
   `INPUT_FILL_ALPHA`（0.06）で塗り、`INPUT_BORDER_ALPHA`（0.14）の枠線を付けた `NSBox`（Custom、角の丸み 12pt）。

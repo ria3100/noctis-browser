@@ -41,6 +41,13 @@
     overflow-wrap: anywhere;
   }
   #empty { color: var(--secondary); text-align: center; margin-top: 40%; white-space: pre-wrap; }
+  #prompts { display: none; flex-direction: column; align-items: center; gap: 6px; margin-top: 16px; white-space: normal; }
+  #prompts.on { display: flex; }
+  #prompts a.prompt { color: var(--text); background: var(--bubble); border-radius: 14px; padding: 5px 14px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #prompts a.prompt:hover { text-decoration: none; filter: brightness(1.15); }
+  #prompts a.settings { color: var(--secondary); display: flex; padding: 4px; border-radius: 6px; margin-top: 2px; }
+  #prompts a.settings:hover { background: var(--bubble); }
+  #prompts a.settings svg { width: 15px; height: 15px; }
   .user .tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; white-space: normal; }
   .user .tabs span { font-size: 11px; color: var(--secondary); border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; }
   .approval .reason { margin-top: 4px; }
@@ -91,7 +98,7 @@
 <body>
 <div id="log"></div>
 <div id="typing" aria-label="返答を待っています"><span>●</span><span>●</span><span>●</span></div>
-<div id="empty"></div>
+<div id="empty"><div id="emptyText"></div><div id="prompts"></div></div>
 <script>
 "use strict";
 const TOOL_LABELS = {
@@ -104,7 +111,34 @@ const TOOL_LABELS = {
 };
 const log = document.getElementById("log");
 const typing = document.getElementById("typing");
-const empty = document.getElementById("empty");
+const emptyText = document.getElementById("emptyText");
+const prompts = document.getElementById("prompts");
+// 歯車のアイコン（よく使う依頼の設定へのリンク）
+const GEAR_SVG = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">'
+  + '<circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1'
+  + 'M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1"/><circle cx="8" cy="8" r="4.6"/></svg>';
+
+/** 会話が空のときの案内と、よく使う依頼のボタン（list が null なら出さない） */
+function showEmpty(placeholder, list) {
+  emptyText.textContent = placeholder;
+  prompts.classList.toggle("on", Array.isArray(list));
+  if (!Array.isArray(list)) { prompts.replaceChildren(); return; }
+  const links = list.map((name, i) => {
+    const a = document.createElement("a");
+    a.className = "prompt";
+    a.href = `noctis-prompt:${i}`;
+    a.textContent = name;
+    a.title = name;
+    return a;
+  });
+  const settings = document.createElement("a");
+  settings.className = "settings";
+  settings.href = "noctis-prompt:settings";
+  settings.title = "よく使う依頼を設定";
+  settings.setAttribute("aria-label", "よく使う依頼を設定");
+  settings.innerHTML = GEAR_SVG;
+  prompts.replaceChildren(...links, settings);
+}
 
 const escape = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -238,9 +272,9 @@ function scrollToBottom() {
 
 window.noctis = {
   /** 履歴をすべて描き直す */
-  render(items, placeholder) {
+  render(items, placeholder, list) {
     log.replaceChildren(...items.map(element));
-    empty.textContent = items.length ? "" : placeholder;
+    showEmpty(items.length ? "" : placeholder, items.length ? null : list);
     scrollToBottom();
   },
   /** index の項目を足す、または描き直す */
@@ -248,7 +282,7 @@ window.noctis = {
     const follow = nearBottom();
     const existing = log.children[index];
     if (existing) update(existing, item); else log.appendChild(element(item));
-    empty.textContent = "";
+    showEmpty("", null);
     if (follow) scrollToBottom();
   },
   /** 返答を待っている間の表示 */

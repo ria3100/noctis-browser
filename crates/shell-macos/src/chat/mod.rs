@@ -19,7 +19,7 @@ use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAccessibility, NSApplication, NSAutoresizingMaskOptions, NSBox, NSBoxType, NSButton, NSColor,
-    NSControlStateValueOff, NSControlStateValueOn, NSEventModifierFlags, NSFont, NSImage,
+    NSControlStateValueOff, NSControlStateValueOn, NSEvent, NSEventModifierFlags, NSFont, NSImage,
     NSImageSymbolConfiguration, NSLayoutConstraint, NSMenu, NSMenuItem, NSPopUpButton, NSStackView,
     NSTextDelegate, NSTextField, NSTextView, NSTextViewDelegate, NSView, NSVisualEffectView,
 };
@@ -34,6 +34,7 @@ use objc2_web_kit::{
 use serde_json::{Value, json};
 
 use crate::agent::{self, SessionId, Update};
+use crate::agent_prompts::{PromptDelivery, PromptTarget};
 use crate::cocoa::{
     NavigationActionExt, TargetAction, WebViewExt, menu_item, set_represented_object,
 };
@@ -117,6 +118,8 @@ pub(crate) struct ChatPanelIvars {
     session: Cell<Option<SessionId>>,
     /// chat.html を読み込み終えたか（終わるまではスクリプトを呼べない）
     loaded: Cell<bool>,
+    /// 比べるタブを選んでいる、よく使う依頼の番号と、表示中のタブ（タブの値）
+    pending_compare: Cell<Option<(usize, u64)>>,
 }
 
 define_class!(
@@ -174,6 +177,15 @@ define_class!(
             if let Some(button) = sender {
                 let menu = self.attach_menu();
                 menu.popUpMenuPositioningItem_atLocation_inView(None, NSPoint::new(0.0, 0.0), Some(button));
+            }
+        }
+
+        /// よく使う依頼の「もう 1 つのタブ」を選んだ
+        #[unsafe(method(compareWithTab:))]
+        fn compare_with_tab(&self, sender: Option<&NSMenuItem>) {
+            let other = sender.and_then(|item| u64::try_from(item.tag()).ok());
+            if let (Some((index, active)), Some(other)) = (self.ivars().pending_compare.take(), other) {
+                self.send_quick_prompt(index, &[active, other]);
             }
         }
 
@@ -327,6 +339,8 @@ define_class!(
             {
                 if let Some(answer) = url.strip_prefix(APPROVAL_SCHEME) {
                     self.answer_approval(answer);
+                } else if let Some(prompt) = url.strip_prefix(PROMPT_SCHEME) {
+                    self.quick_prompt_link(prompt);
                 } else {
                     self.open_link(url);
                 }
@@ -786,9 +800,15 @@ impl ChatPanel {
     }
 
     /// タブについて AI に頼む（「このページを要約」「このページについて質問」）。
-    /// 表示中の会話（表示中のタブの会話）を使う（なければ Claude Code で作る）。
     /// `prompt` があればすぐ送り、なければタブを添付して入力欄を入力の対象にする
     pub(crate) fn ask_about_tab(&self, key: u64, space: &str, prompt: Option<&str>) {
+        self.ask_with_tabs(&[key], space, prompt.unwrap_or_default(), prompt.is_some());
+    }
+
+    /// タブ（`keys`）を添えて AI に頼む。表示中の会話（表示中のタブの会話）を使う（なければ Claude Code で作る）。
+    /// `send` ならすぐ送り（返答の途中なら入力欄に入れておく）、そうでなければ `text` を入力欄に入れ、
+    /// タブを添付して入力欄を入力の対象にする
+    fn ask_with_tabs(&self, keys: &[u64], space: &str, text: &str, send: bool) {
         let sessions = agent::sessions();
         let usable = |id: SessionId| {
             sessions
@@ -807,20 +827,130 @@ impl ChatPanel {
         if self.ivars().session.get() != Some(session) {
             self.show_session(Some(session));
         }
-        // 返答の途中なら送らずに、入力欄に入れておく
-        if let Some(prompt) = prompt.filter(|_| !agent::is_busy(session)) {
-            agent::send_prompt(session, prompt, &[key]);
+        if send && !text.is_empty() && !agent::is_busy(session) {
+            agent::send_prompt(session, text, keys);
             return;
         }
-        if let Some(prompt) = prompt {
-            self.input().setString(&NSString::from_str(prompt));
+        if !text.is_empty() {
+            self.input().setString(&NSString::from_str(text));
         }
-        self.ivars().attached.replace(vec![key]);
+        self.ivars().attached.replace(keys.to_vec());
         self.refresh_chips();
         self.refresh_input_state();
         if let Some(window) = self.view().window() {
             window.makeFirstResponder(Some(self.input()));
         }
+    }
+
+    /// 会話の表示の中の、よく使う依頼のボタン（番号）か歯車（settings）を押した
+    fn quick_prompt_link(&self, value: &str) {
+        let Some(controller) = controller_for_view(self.view()) else {
+            return;
+        };
+        if value == "settings" {
+            controller.open_agent_settings();
+            return;
+        }
+        let Some(index) = value.parse::<usize>().ok() else {
+            return;
+        };
+        let Some(prompt) = crate::agent_prompts::prompts().get(index).cloned() else {
+            return;
+        };
+        if controller.is_private() {
+            return;
+        }
+        let tabs = controller.agent_tabs();
+        let active = tabs.iter().find(|t| t.active);
+        let keys = match prompt.target {
+            PromptTarget::Page => active.map_or_default(|t| vec![t.id.raw()]),
+            PromptTarget::PageAndOther => {
+                let Some(active) = active else {
+                    return;
+                };
+                // Split View ならその組のタブ、そうでなければ比べるタブを選んでもらう
+                if let Some(partner) = controller.split_partner() {
+                    vec![active.id.raw(), partner.raw()]
+                } else {
+                    self.choose_compare_tab(index, active.id.raw());
+                    return;
+                }
+            }
+            PromptTarget::SpaceTabs => {
+                let space = self.prompt_space();
+                all_controllers()
+                    .into_iter()
+                    .flat_map(|c| c.agent_tabs())
+                    .filter(|t| space.is_some() && t.space == space)
+                    .map(|t| t.id.raw())
+                    .collect()
+            }
+            PromptTarget::None => Vec::new(),
+        };
+        self.send_quick_prompt(index, &keys);
+    }
+
+    /// よく使う依頼を、`keys` のタブを添えて頼む
+    fn send_quick_prompt(&self, index: usize, keys: &[u64]) {
+        let Some(prompt) = crate::agent_prompts::prompts().get(index).cloned() else {
+            return;
+        };
+        let Some(space) = self.prompt_space() else {
+            return;
+        };
+        let send = prompt.delivery == PromptDelivery::Send;
+        self.ask_with_tabs(keys, &space, &prompt.text, send);
+    }
+
+    /// よく使う依頼のスペース（表示中のタブのスペース。なければウィンドウのスペース）
+    fn prompt_space(&self) -> Option<String> {
+        controller_for_view(self.view())
+            .and_then(|c| c.agent_tabs().into_iter().find(|t| t.active))
+            .and_then(|t| t.space)
+            .or_else(|| self.window_space())
+    }
+
+    /// 比べるタブを選ぶメニューを、カーソルの位置に出す（表示中のタブのスペースの、ほかのタブ）
+    fn choose_compare_tab(&self, index: usize, active: u64) {
+        let mtm = self.mtm();
+        let space = self.prompt_space();
+        let menu = NSMenu::new(mtm);
+        let header = menu_item(mtm, "表示中のタブと比べるタブ", None, "");
+        header.setEnabled(false);
+        menu.addItem(&header);
+        let tabs: Vec<_> = all_controllers()
+            .into_iter()
+            .flat_map(|c| c.agent_tabs())
+            .filter(|t| space.is_some() && t.space == space && t.id.raw() != active)
+            .collect();
+        if tabs.is_empty() {
+            let item = menu_item(mtm, "比べられるタブがありません", None, "");
+            item.setEnabled(false);
+            menu.addItem(&item);
+        }
+        for tab in tabs {
+            let title = if tab.title.trim().is_empty() {
+                tab.url.clone()
+            } else {
+                tab.title.clone()
+            };
+            let item = menu_item(
+                mtm,
+                &truncate(&title, TITLE_MAX_CHARS),
+                Some(sel!(compareWithTab:)),
+                "",
+            );
+            item.set_target_action(self, sel!(compareWithTab:));
+            item.setTag(isize::try_from(tab.id.raw()).unwrap_or(-1));
+            menu.addItem(&item);
+        }
+        self.ivars().pending_compare.set(Some((index, active)));
+        menu.popUpMenuPositioningItem_atLocation_inView(None, NSEvent::mouseLocation(), None);
+    }
+
+    /// よく使う依頼を変えた。会話が空なら、ボタンを描き直す
+    pub(crate) fn refresh_prompts(&self) {
+        self.render();
     }
 
     fn start_new_chat(&self, space: &str, kind: AgentKind) {
@@ -1082,7 +1212,23 @@ impl ChatPanel {
         let session = self.ivars().session.get();
         let items = session.map_or(Value::Array(Vec::new()), agent::transcript_json);
         let placeholder = Self::placeholder_text(session);
-        self.run_script(&format!("noctis.render({items}, {})", json!(placeholder)));
+        // よく使う依頼のボタン（外部のエージェントとプライベートウィンドウでは出さない）
+        let external = session.and_then(Self::session_kind) == Some(AgentKind::External);
+        let private = controller_for_view(self.view()).is_none_or(|c| c.is_private());
+        let prompts = if external || private {
+            Value::Null
+        } else {
+            json!(
+                crate::agent_prompts::prompts()
+                    .into_iter()
+                    .map(|p| p.name)
+                    .collect::<Vec<_>>()
+            )
+        };
+        self.run_script(&format!(
+            "noctis.render({items}, {}, {prompts})",
+            json!(placeholder)
+        ));
         let busy = session.is_some_and(agent::is_busy);
         self.run_script(&format!("noctis.setBusy({busy})"));
     }
@@ -1276,6 +1422,9 @@ fn agent_subtitle(session: SessionId, kind: AgentKind) -> String {
 
 /// 確認のカードの答えを返すリンクの頭
 const APPROVAL_SCHEME: &str = "noctis-approval:";
+
+/// 会話の表示の中の、よく使う依頼のボタンの URL の頭（後ろは依頼の番号か settings）
+const PROMPT_SCHEME: &str = "noctis-prompt:";
 
 /// 確認を待っているセッションを見せる。どこかのウィンドウで表示中なら何もしない。
 /// その会話を持つタブがあれば、そのタブに切り替えてチャットを開く。なければセッションのスペースを

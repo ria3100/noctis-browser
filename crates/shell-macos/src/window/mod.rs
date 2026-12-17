@@ -5,6 +5,7 @@
 //! ブラウザのウィンドウ 1 つ分（タブ・ツールバー・サイドバー・下部ターミナル）。
 
 mod address_bar;
+mod agent_prompt_settings;
 mod bookmarks;
 mod chat_column;
 mod context_menu;
@@ -1489,6 +1490,36 @@ define_class!(
         #[unsafe(method(showSettings:))]
         fn show_settings(&self, _sender: Option<&AnyObject>) {
             self.open_settings(None);
+        }
+
+        /// 設定の「エージェント」の「追加…」
+        #[unsafe(method(addAgentPrompt:))]
+        fn add_agent_prompt_action(&self, _sender: Option<&AnyObject>) {
+            self.add_agent_prompt();
+        }
+
+        /// 設定の「エージェント」の依頼の「編集…」
+        #[unsafe(method(editAgentPrompt:))]
+        fn edit_agent_prompt_action(&self, sender: &NSButton) {
+            self.edit_agent_prompt(sender.tag());
+        }
+
+        /// 設定の「エージェント」の依頼の「削除」
+        #[unsafe(method(deleteAgentPrompt:))]
+        fn delete_agent_prompt_action(&self, sender: &NSButton) {
+            agent_prompt_settings::delete_prompt(sender.tag());
+        }
+
+        /// 設定の「エージェント」の依頼を上へ
+        #[unsafe(method(agentPromptMoveUp:))]
+        fn agent_prompt_move_up(&self, sender: &NSButton) {
+            agent_prompt_settings::move_prompt(sender.tag(), true);
+        }
+
+        /// 設定の「エージェント」の依頼を下へ
+        #[unsafe(method(agentPromptMoveDown:))]
+        fn agent_prompt_move_down(&self, sender: &NSButton) {
+            agent_prompt_settings::move_prompt(sender.tag(), false);
         }
 
         /// サイドバーのウィジェットの行を押した

@@ -92,16 +92,18 @@ pub(crate) enum Pane {
     General,
     Appearance,
     Tabs,
+    Agent,
     Privacy,
     Extensions,
     SitePermissions,
 }
 
 impl Pane {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 7] = [
         Self::General,
         Self::Appearance,
         Self::Tabs,
+        Self::Agent,
         Self::Privacy,
         Self::Extensions,
         Self::SitePermissions,
@@ -112,6 +114,7 @@ impl Pane {
             Self::General => "一般",
             Self::Appearance => "外観",
             Self::Tabs => "タブ",
+            Self::Agent => "エージェント",
             Self::Privacy => "プライバシー",
             Self::Extensions => "拡張機能",
             Self::SitePermissions => "サイトの許可",
@@ -123,6 +126,7 @@ impl Pane {
             Self::General => "gearshape",
             Self::Appearance => "paintpalette",
             Self::Tabs => "square.on.square",
+            Self::Agent => "sparkles",
             Self::Privacy => "hand.raised",
             Self::Extensions => "puzzlepiece.extension",
             Self::SitePermissions => "checkmark.shield",
@@ -135,6 +139,7 @@ impl Pane {
             Self::General => "general",
             Self::Appearance => "appearance",
             Self::Tabs => "tabs",
+            Self::Agent => "agent",
             Self::Privacy => "privacy",
             Self::Extensions => "extensions",
             Self::SitePermissions => "site-permissions",
@@ -469,6 +474,11 @@ impl WindowController {
             constraint.setActive(true);
         }
         (row, button)
+    }
+
+    /// 設定を開いて「エージェント」を選ぶ（エージェントのカラムの歯車）
+    pub(crate) fn open_agent_settings(&self) {
+        self.open_settings(Some(Pane::Agent));
     }
 
     /// 設定を開いているか
@@ -823,6 +833,7 @@ impl WindowController {
                 ),
             ],
             Pane::Extensions => self.extension_sections(),
+            Pane::Agent => self.agent_settings_sections(),
             // 表は show_site_permissions_pane で出す
             Pane::SitePermissions => Vec::new(),
             Pane::Privacy => vec![

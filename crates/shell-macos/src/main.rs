@@ -11,6 +11,7 @@
 #![recursion_limit = "256"]
 
 mod agent;
+mod agent_prompts;
 mod app;
 mod assistant;
 mod chat;
