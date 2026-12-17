@@ -114,22 +114,21 @@ const CHROME_BACKDROP_TINT_ALPHA: f64 = 0.25;
 /// 同じく、アクティブのときの濃さ。非アクティブより少し濃くして、透け具合を抑える
 const CHROME_BACKDROP_ACTIVE_TINT_ALPHA: f64 = 0.4;
 
-/// 新しいタブのページの背面の、非アクティブのときの濃さ。
-/// こちらは OS の非アクティブの灰色（不透明）に重ねるので、濃くして Zen と同じくらいの明るさにする
-const NEW_TAB_PAGE_INACTIVE_TINT_ALPHA: f64 = 0.85;
-
 /// 新しいタブのページの背面に重ねる濃さ（アクティブのとき）。
-/// ツールバーやサイドバーより濃くして、透ける割合を 25% にする
-const NEW_TAB_PAGE_TINT_ALPHA: f64 = 0.75;
+/// 文字を読みやすくするためサイドバーより濃くし、非アクティブより少し濃くして透け具合を抑える
+const NEW_TAB_PAGE_ACTIVE_TINT_ALPHA: f64 = 0.85;
 
-/// 新しいタブのページの背面の、重ねる色の濃さを切り替える（非アクティブのときは不透明）
+/// 同じく、非アクティブのときの濃さ（透ける割合 25%）
+const NEW_TAB_PAGE_INACTIVE_TINT_ALPHA: f64 = 0.75;
+
+/// 新しいタブのページの背面の、重ねる色の濃さを切り替える（非アクティブのときも透かす）
 pub(crate) fn set_new_tab_page_backdrop_active(backdrop: &NSVisualEffectView, active: bool) {
-    let alpha = if active {
-        NEW_TAB_PAGE_TINT_ALPHA
-    } else {
-        NEW_TAB_PAGE_INACTIVE_TINT_ALPHA
-    };
-    set_chrome_backdrop_tint(backdrop, alpha);
+    set_translucent_backdrop_active(
+        backdrop,
+        active,
+        NEW_TAB_PAGE_ACTIVE_TINT_ALPHA,
+        NEW_TAB_PAGE_INACTIVE_TINT_ALPHA,
+    );
 }
 
 /// chrome_backdrop で作ったビューを、非アクティブのときも透かすようにして、ウィンドウがアクティブかどうかに

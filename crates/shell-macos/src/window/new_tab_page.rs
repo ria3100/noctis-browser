@@ -703,7 +703,7 @@ impl WindowController {
         page
     }
 
-    /// ウィンドウがアクティブかどうかに合わせて、背景に重ねる色の濃さを変える（非アクティブのときは不透明）
+    /// ウィンドウがアクティブかどうかに合わせて、背景に重ねる色の濃さを変える（非アクティブのときも透かす）
     pub(crate) fn set_new_tab_page_active(&self, active: bool) {
         if let Some(page) = self.ivars().new_tab_page.get() {
             crate::ui::set_new_tab_page_backdrop_active(page.view(), active);
