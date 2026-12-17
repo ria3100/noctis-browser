@@ -160,6 +160,10 @@ impl WindowController {
             "window-address-placeholder"
         ))));
         address_bar.setTranslatesAutoresizingMaskIntoConstraints(false);
+        // Only Return opens the input: losing focus (e.g. to settings) must not close settings or navigate.
+        if let Some(cell) = address_bar.cell() {
+            cell.setSendsActionOnEndEditing(false);
+        }
         // SAFETY: `self` lives until the window closes; target and delegate are weak.
         unsafe {
             address_bar.setTarget(Some(self));
