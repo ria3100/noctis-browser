@@ -33,6 +33,11 @@ pub struct SavedTab {
     pub pinned: bool,
     /// 入れているフォルダの ID
     pub folder: Option<String>,
+    /// このタブでエージェントのカラムと下部ターミナルを開いていたか
+    pub chat: bool,
+    pub terminal: bool,
+    /// このタブの会話（エージェントのセッションの保存用の ID）
+    pub chat_session: Option<String>,
 }
 
 pub struct SavedWindow {
@@ -43,9 +48,6 @@ pub struct SavedWindow {
     pub collapsed: Vec<String>,
     /// ウィンドウの位置と大きさ（NSWindow の stringWithSavedFrame の形）
     pub frame: Option<String>,
-    /// エージェントのカラムと下部ターミナルを開いていたか
-    pub chat: bool,
-    pub terminal: bool,
     /// サイドバーを隠していたか（保存していなければ None。そのときは NSUserDefaults の値を使う）
     pub sidebar_hidden: Option<bool>,
     /// チャットのカラムの幅と、下部ターミナルの高さ（保存していなければ None。NSUserDefaults の値を使う）
@@ -112,6 +114,15 @@ pub fn save(windows: &[SavedWindow]) {
                     if let Some(folder) = &tab.folder {
                         entries.push(("folder", object(NSString::from_str(folder))));
                     }
+                    if tab.chat {
+                        entries.push(("chat", object(NSNumber::numberWithBool(true))));
+                    }
+                    if tab.terminal {
+                        entries.push(("terminal", object(NSNumber::numberWithBool(true))));
+                    }
+                    if let Some(session) = &tab.chat_session {
+                        entries.push(("chatSession", object(NSString::from_str(session))));
+                    }
                     dictionary(entries)
                 })
                 .collect();
@@ -128,7 +139,6 @@ pub fn save(windows: &[SavedWindow]) {
                     object(NSArray::from_retained_slice(&collapsed)),
                 ),
             ];
-            entries.push(("chat", object(NSNumber::numberWithBool(window.chat))));
             if let Some((left, right)) = window.split {
                 let pair = [NSNumber::new_usize(left), NSNumber::new_usize(right)];
                 entries.push(("split", object(NSArray::from_retained_slice(&pair))));
@@ -136,10 +146,6 @@ pub fn save(windows: &[SavedWindow]) {
             if let Some(ratio) = window.split_ratio {
                 entries.push(("splitRatio", object(NSNumber::new_f64(ratio))));
             }
-            entries.push((
-                "terminal",
-                object(NSNumber::numberWithBool(window.terminal)),
-            ));
             if let Some(width) = window.chat_width {
                 entries.push(("chatWidth", object(NSNumber::new_f64(width))));
             }
@@ -189,7 +195,7 @@ pub fn load() -> Vec<SavedWindow> {
     windows
         .iter()
         .filter_map(|window| {
-            let tabs: Vec<SavedTab> = get(&window, "tabs")?
+            let mut tabs: Vec<SavedTab> = get(&window, "tabs")?
                 .downcast::<NSArray>()
                 .ok()?
                 .iter()
@@ -210,6 +216,14 @@ pub fn load() -> Vec<SavedWindow> {
                     let folder = get(&tab, "folder")
                         .and_then(|f| f.downcast::<NSString>().ok())
                         .map(|f| f.to_string());
+                    let flag = |key| {
+                        get(&tab, key)
+                            .and_then(|v| v.downcast::<NSNumber>().ok())
+                            .is_some_and(|v| v.boolValue())
+                    };
+                    let chat_session = get(&tab, "chatSession")
+                        .and_then(|s| s.downcast::<NSString>().ok())
+                        .map(|s| s.to_string());
                     Some(SavedTab {
                         url,
                         title,
@@ -217,6 +231,9 @@ pub fn load() -> Vec<SavedWindow> {
                         state,
                         pinned,
                         folder,
+                        chat: flag("chat"),
+                        terminal: flag("terminal"),
+                        chat_session,
                     })
                 })
                 .collect();
@@ -238,8 +255,13 @@ pub fn load() -> Vec<SavedWindow> {
                     .and_then(|v| v.downcast::<NSNumber>().ok())
                     .is_some_and(|v| v.boolValue())
             };
-            let chat = flag("chat");
-            let terminal = flag("terminal");
+            // タブごとに持つ前（ウィンドウで 1 つ）に保存したものは、表示中のタブで開いていたことにする
+            let legacy = tabs.iter().all(|t| !t.chat && !t.terminal);
+            let last = tabs.len().saturating_sub(1);
+            if legacy && let Some(tab) = tabs.get_mut(active.min(last)) {
+                tab.chat = flag("chat");
+                tab.terminal = flag("terminal");
+            }
             let number = |key| {
                 get(&window, key)
                     .and_then(|v| v.downcast::<NSNumber>().ok())
@@ -258,8 +280,6 @@ pub fn load() -> Vec<SavedWindow> {
                 tabs,
                 collapsed,
                 frame,
-                chat,
-                terminal,
                 sidebar_hidden,
                 chat_width,
                 terminal_height,

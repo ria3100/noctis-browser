@@ -362,21 +362,14 @@ impl SessionId {
 }
 
 impl ChatPanel {
-    /// カラムを作る（ビューは `view()`）。`space` は最初に選ぶセッションのスペース
-    pub(crate) fn new(mtm: MainThreadMarker, space: Option<&str>) -> Retained<Self> {
+    /// カラムを作る（ビューは `view()`）。`initial` は最初に出す会話（表示中のタブの会話）
+    pub(crate) fn new(mtm: MainThreadMarker, initial: Option<SessionId>) -> Retained<Self> {
         let this: Retained<Self> = {
             let this = Self::alloc(mtm).set_ivars(ChatPanelIvars::default());
             // SAFETY: NSObject の init を呼ぶだけ
             unsafe { msg_send![super(this), init] }
         };
         this.build();
-        let initial = space.and_then(|space| {
-            agent::sessions()
-                .into_iter()
-                .rev()
-                .find(|s| s.space == space)
-                .map(|s| s.id)
-        });
         this.ivars().session.set(initial);
         this.refresh_sessions();
         this.refresh_input_state();
@@ -680,6 +673,7 @@ impl ChatPanel {
             ivars.session.set(Some(session));
             self.refresh_sessions();
             self.render();
+            self.notify_tab_session();
             session
         };
         if Self::session_kind(session) == Some(AgentKind::External) {
@@ -792,7 +786,7 @@ impl ChatPanel {
     }
 
     /// タブについて AI に頼む（「このページを要約」「このページについて質問」）。
-    /// タブのスペースの、表示中か最近のセッションを使う（なければ Claude Code で作る）。
+    /// 表示中の会話（表示中のタブの会話）を使う（なければ Claude Code で作る）。
     /// `prompt` があればすぐ送り、なければタブを添付して入力欄を入力の対象にする
     pub(crate) fn ask_about_tab(&self, key: u64, space: &str, prompt: Option<&str>) {
         let sessions = agent::sessions();
@@ -806,13 +800,6 @@ impl ChatPanel {
             .session
             .get()
             .filter(|id| usable(*id))
-            .or_else(|| {
-                sessions
-                    .iter()
-                    .rev()
-                    .find(|s| s.space == space && s.kind != AgentKind::External)
-                    .map(|s| s.id)
-            })
             .or_else(|| agent::create_session(space, AgentKind::ClaudeCode));
         let Some(session) = session else {
             return;
@@ -845,8 +832,28 @@ impl ChatPanel {
         }
     }
 
-    /// セッションを切り替える（添付したタブは外す）
+    /// セッションを切り替え（添付したタブは外す）、表示中のタブの会話として覚えさせる
     fn show_session(&self, session: Option<SessionId>) {
+        self.display_session(session);
+        self.notify_tab_session();
+    }
+
+    /// タブを切り替えた。そのタブの会話を出す（同じなら何もしない）
+    pub(crate) fn show_tab_session(&self, session: Option<SessionId>) {
+        if self.ivars().session.get() != session {
+            self.display_session(session);
+        }
+    }
+
+    /// 表示中の会話を、ウィンドウの表示中のタブの会話として覚えさせる
+    fn notify_tab_session(&self) {
+        if let Some(controller) = controller_for_view(self.view()) {
+            controller.set_tab_chat_session(self.ivars().session.get());
+        }
+    }
+
+    /// セッションを切り替える（添付したタブは外す）
+    fn display_session(&self, session: Option<SessionId>) {
         self.ivars().session.set(session);
         self.ivars().attached.borrow_mut().clear();
         self.refresh_chips();
@@ -1271,7 +1278,8 @@ fn agent_subtitle(session: SessionId, kind: AgentKind) -> String {
 const APPROVAL_SCHEME: &str = "noctis-approval:";
 
 /// 確認を待っているセッションを見せる。どこかのウィンドウで表示中なら何もしない。
-/// なければセッションのスペースを表示中のウィンドウ（なければ手前の通常のウィンドウ）でチャットを開く
+/// その会話を持つタブがあれば、そのタブに切り替えてチャットを開く。なければセッションのスペースを
+/// 表示中のウィンドウ（なければ手前の通常のウィンドウ）でチャットを開く（表示中のタブの会話になる）
 pub(crate) fn reveal(session: SessionId) {
     let controllers = all_controllers();
     let shown = controllers.iter().any(|c| {
@@ -1281,6 +1289,15 @@ pub(crate) fn reveal(session: SessionId) {
     });
     if shown {
         return;
+    }
+    if let Some(key) = agent::session_key(session) {
+        for controller in &controllers {
+            if let Some(tab) = controller.tab_with_chat_session(&key) {
+                controller.activate_tab(tab);
+                controller.show_chat();
+                return;
+            }
+        }
     }
     let Some(space) = agent::sessions()
         .into_iter()

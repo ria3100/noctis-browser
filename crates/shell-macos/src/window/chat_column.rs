@@ -15,11 +15,12 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSString, NSUserDefaults};
 
+use crate::agent::{self, SessionId};
 use crate::chat::{
     CHAT_DEFAULT_WIDTH, CHAT_MAX_WIDTH, CHAT_MIN_WIDTH, ChatPanel, DEFAULTS_CHAT_WIDTH,
 };
 use crate::ui::{animation_duration, is_same_object};
-use crate::window::{WindowController, controller_for_view};
+use crate::window::{TabId, WindowController, controller_for_view};
 
 /// 開閉のアニメーションの長さ（秒。サイドバーと同じ）
 const CHAT_ANIMATION_DURATION: f64 = 0.25;
@@ -121,20 +122,38 @@ impl WindowController {
         self.ivars().chat_visible.get()
     }
 
-    /// カラムを開き、入力欄を入力の対象にする（初めてなら作る）
+    /// 「表示」>「エージェント」。表示中のタブ（panel_tab）のカラムを開き、入力欄を入力の対象にする
     pub(crate) fn show_chat(&self) {
+        self.open_chat(true);
+    }
+
+    /// panel_tab のカラムを開き、そのタブの会話を出す（初めてなら作る）。`focus` なら入力欄を入力の対象にする
+    pub(crate) fn open_chat(&self, focus: bool) {
         if self.is_private() {
             return;
         }
         let ivars = self.ivars();
+        let Some(owner) = self.panel_tab() else {
+            return;
+        };
         let Some(window) = ivars.window.get() else {
             return;
         };
         let Some(root) = window.contentView() else {
             return;
         };
+        let key = {
+            let mut tabs = ivars.tabs.borrow_mut();
+            let Some(tab) = tabs.iter_mut().find(|t| t.id == owner) else {
+                return;
+            };
+            tab.chat_open = true;
+            tab.chat_session.clone()
+        };
+        // 消した会話なら、何も選んでいない状態（次の発言で新しく作る）
+        let session = key.as_deref().and_then(agent::session_for_key);
         if ivars.chat_panel.get().is_none() {
-            let panel = ChatPanel::new(self.mtm(), self.current_space().as_deref());
+            let panel = ChatPanel::new(self.mtm(), session);
             root.addSubview(panel.view());
             panel.set_active(window.isKeyWindow() || window.isMainWindow());
             let divider = ChatDivider::make(self.mtm());
@@ -144,19 +163,40 @@ impl WindowController {
             // 閉じた状態（右の外）から開くアニメーションを始める
             self.layout_content();
         }
-        ivars.chat_visible.set(true);
+        let Some(panel) = ivars.chat_panel.get() else {
+            return;
+        };
+        panel.show_tab_session(session);
+        let was_visible = ivars.chat_visible.replace(true);
         self.refresh_chat_button();
         // 開閉の状態は次の起動のために保存する
         crate::app::save_all_sessions();
-        if let Some(panel) = ivars.chat_panel.get() {
-            panel.view().setHidden(false);
+        panel.view().setHidden(false);
+        if focus {
             window.makeFirstResponder(Some(panel.input()));
         }
-        self.animate_chat();
+        if !was_visible {
+            self.animate_chat();
+        }
     }
 
-    /// カラムを閉じる（会話は続く。入力中ならページに戻す）
+    /// 「表示」>「エージェント」で閉じる（会話は続く。入力中ならページに戻す）
     pub(crate) fn hide_chat(&self) {
+        if let Some(owner) = self.panel_tab()
+            && let Some(tab) = self
+                .ivars()
+                .tabs
+                .borrow_mut()
+                .iter_mut()
+                .find(|t| t.id == owner)
+        {
+            tab.chat_open = false;
+        }
+        self.close_chat_column();
+    }
+
+    /// カラムを閉じる（タブの開閉の状態は変えない）
+    pub(crate) fn close_chat_column(&self) {
         let ivars = self.ivars();
         ivars.chat_visible.set(false);
         self.refresh_chat_button();
@@ -175,6 +215,36 @@ impl WindowController {
                 None => window.makeFirstResponder(None),
             };
         }
+    }
+
+    /// カラムで会話を切り替えた・新しく作った。panel_tab の会話として覚える
+    pub(crate) fn set_tab_chat_session(&self, session: Option<SessionId>) {
+        let Some(owner) = self.panel_tab() else {
+            return;
+        };
+        let key = session.and_then(agent::session_key);
+        let changed = {
+            let mut tabs = self.ivars().tabs.borrow_mut();
+            let Some(tab) = tabs.iter_mut().find(|t| t.id == owner) else {
+                return;
+            };
+            let changed = tab.chat_session != key;
+            tab.chat_session = key;
+            changed
+        };
+        if changed {
+            crate::app::save_all_sessions();
+        }
+    }
+
+    /// 会話 `key` を持つタブ（なければ None）
+    pub(crate) fn tab_with_chat_session(&self, key: &str) -> Option<TabId> {
+        self.ivars()
+            .tabs
+            .borrow()
+            .iter()
+            .find(|t| t.chat_session.as_deref() == Some(key))
+            .map(|t| t.id)
     }
 
     /// 開閉をアニメーションで反映する。閉じ終わったら隠す

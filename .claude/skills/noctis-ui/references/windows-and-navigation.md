@@ -118,6 +118,12 @@
 
 ## 4. 下部ターミナル
 
+- ターミナルとエージェントのカラムは、タブごとに持つ。開閉の状態・シェル（`Tab::terminal`）・会話（`Tab::chat_session`、
+  セッションの保存用の ID）をタブが持ち、タブを切り替える・Split View の組が変わると `sync_tab_panels` が
+  そのタブのとおりにする。Split View のときは左のタブのもの（`panel_tab`）を出す。枠（`terminal_panel`）は
+  ウィンドウに 1 つで、タブごとの `TerminalView` を入れて、表示中のタブのもの以外は隠す。
+  タブを閉じるとシェルを終了し（`discard_tab_terminal`）、会話は残す（チャットの会話の一覧から開き直せる）。
+  開閉と会話はタブとともに保存し（session の `chat`・`terminal`・`chatSession`）、次の起動で同じタブに戻す。
 - `window/layout.rs`。高さは `TERMINAL_DEFAULT_HEIGHT`（280pt）、最小 `TERMINAL_MIN_HEIGHT`（80pt）、
   ページは最低 `TERMINAL_MIN_PAGE_HEIGHT`（120pt）残す。境目は `DIVIDER_HIT_HEIGHT`（5pt）でつかめる。
 - 開閉は `TERMINAL_ANIMATION_DURATION`（0.25 秒）。高さは設定に保存する。

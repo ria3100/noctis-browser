@@ -80,6 +80,9 @@ pub(crate) fn snapshot_tab(tab: &Tab) -> Option<session::SavedTab> {
             state: pending.state.clone(),
             pinned: tab.pinned,
             folder: tab.folder.clone(),
+            chat: tab.chat_open,
+            terminal: tab.terminal_open,
+            chat_session: tab.chat_session.clone(),
         });
     }
     let url = tab
@@ -100,6 +103,9 @@ pub(crate) fn snapshot_tab(tab: &Tab) -> Option<session::SavedTab> {
             .and_then(|s| s.downcast::<NSData>().ok()),
         pinned: tab.pinned,
         folder: tab.folder.clone(),
+        chat: tab.chat_open,
+        terminal: tab.terminal_open,
+        chat_session: tab.chat_session.clone(),
     })
 }
 
@@ -350,6 +356,11 @@ impl WindowController {
         // 復元したタブ（閉じたタブを開き直したときも）は、ピン留めとフォルダを戻す
         let pinned = pending.as_ref().is_some_and(|p| p.pinned);
         let folder = pending.as_ref().and_then(|p| p.folder.clone());
+        // エージェントのカラム・ターミナルの開閉と会話も戻す
+        let (chat_open, terminal_open, chat_session) =
+            pending.as_ref().map_or((false, false, None), |p| {
+                (p.chat, p.terminal, p.chat_session.clone())
+            });
         self.ivars().tabs.borrow_mut().push(Tab {
             id,
             web_view: web_view.clone(),
@@ -363,6 +374,10 @@ impl WindowController {
             folder,
             last_active: std::time::Instant::now(),
             has_password_field: false,
+            chat_open,
+            terminal_open,
+            chat_session,
+            terminal: None,
         });
         self.sort_tabs_by_space();
         self.notify_extension_tab_opened(id);
@@ -394,6 +409,10 @@ impl WindowController {
             }
         }
         self.detach_web_view(&tab.web_view);
+        // ターミナルのシェルはタブと一緒に終了する（会話は残し、チャットの一覧から開き直せる）
+        if let Some(view) = &tab.terminal {
+            self.discard_tab_terminal(view);
+        }
         self.forget_split_tab(id);
         crate::agent::translate::forget_page(id.raw());
 
@@ -409,6 +428,8 @@ impl WindowController {
                 self.activate_tab(next);
             }
         }
+        // Split View の左のタブを閉じると、表示中のタブは変わらなくても、ターミナルとカラムを持つタブが変わる
+        self.sync_tab_panels();
         self.refresh_tab_list();
         save_all_sessions();
 
@@ -567,6 +588,8 @@ impl WindowController {
         if let Some(window) = self.ivars().window.get() {
             window.makeFirstResponder(Some(&web_view));
         }
+        // ターミナルとエージェントのカラムを、このタブで開いていたとおりにする
+        self.sync_tab_panels();
         self.refresh_tab_list();
         // タブを切り替えたら、入力中でもアドレスバーをそのタブの URL にする
         self.refresh_active_tab_info(AddressText::Replace);

@@ -372,6 +372,8 @@ impl WindowController {
         self.ivars().split.set(Some((right, left)));
         // 左右のページとアドレスバーを入れ替えた並びに置き直す
         self.layout_content();
+        // ターミナルとエージェントのカラムは左のタブのものを出すので、入れ替わったタブのものにする
+        self.sync_tab_panels();
         true
     }
 

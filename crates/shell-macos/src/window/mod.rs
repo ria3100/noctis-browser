@@ -187,6 +187,10 @@ impl TabId {
     }
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "ピン留め・パスワードの欄・開いているカラムなど、互いに関係しないタブの状態"
+)]
 pub(crate) struct Tab {
     id: TabId,
     web_view: Retained<WKWebView>,
@@ -210,6 +214,13 @@ pub(crate) struct Tab {
     last_active: std::time::Instant,
     /// 読み込んだページにパスワードの欄があったか（アドレスバーに鍵のボタンを出す）
     has_password_field: bool,
+    /// このタブでエージェントのカラムと下部ターミナルを開いているか（タブごとに持つ）
+    chat_open: bool,
+    terminal_open: bool,
+    /// このタブの会話（エージェントのセッションの保存用の ID。まだ話していなければ None）
+    chat_session: Option<String>,
+    /// このタブのターミナル（初めて開いたときに作る。タブを閉じるとシェルを終了する）
+    terminal: Option<Retained<terminal::TerminalView>>,
 }
 
 /// ウィンドウの種類
@@ -341,7 +352,8 @@ pub(crate) struct Ivars {
     sheets: RefCell<Vec<Retained<NSWindow>>>,
     /// 下部ターミナルの枠（初めて開くときに作る）
     terminal_panel: OnceCell<Retained<NSView>>,
-    terminal_view: OnceCell<Retained<terminal::TerminalView>>,
+    /// 下部ターミナルの枠に出しているターミナル（panel_tab のもの。タブごとのターミナルは Tab が持つ）
+    terminal_view: RefCell<Option<Retained<terminal::TerminalView>>>,
     terminal_visible: Cell<bool>,
     terminal_height: Cell<f64>,
     /// ページ内検索のバー
@@ -2051,9 +2063,6 @@ impl WindowController {
         self.make_address_bar();
         self.make_toolbar(&window);
         let saved_frame = saved.as_ref().and_then(|s| s.frame.clone());
-        let (saved_chat, saved_terminal) = saved
-            .as_ref()
-            .map_or((false, false), |s| (s.chat, s.terminal));
 
         let root = window.contentView().expect("window has a content view");
         let bounds = root.bounds();
@@ -2115,14 +2124,8 @@ impl WindowController {
         self.place_window(&window, saved_frame.as_deref());
         window.makeKeyAndOrderFront(None);
 
+        // 前回開いていたターミナルとチャットは、表示中のタブに切り替えたとき（sync_tab_panels）に開き直す
         self.restore_tabs(saved, url);
-        // 前回開いていたターミナルとチャットを開き直す（入力の対象はページに戻す）
-        if saved_terminal {
-            self.show_terminal();
-        }
-        if saved_chat {
-            self.show_chat();
-        }
         // 新しいタブのページなら、新しいタブを開いたときと同じくアドレスバーを入力の対象にする
         if self.new_tab_page_shown() {
             self.select_address_bar();
@@ -2288,8 +2291,6 @@ impl WindowController {
             active: active_index,
             collapsed,
             frame,
-            chat: ivars.chat_visible.get(),
-            terminal: ivars.terminal_visible.get(),
             sidebar_hidden: Some(ivars.sidebar_hidden.get()),
             chat_width: Some(ivars.chat_width.get()),
             terminal_height: Some(ivars.terminal_height.get()),

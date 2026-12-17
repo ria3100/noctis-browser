@@ -290,6 +290,28 @@ fn save(id: SessionId) {
     });
 }
 
+/// セッションの保存に使う ID（タブと会話の結び付きを保存するときに使う）
+pub(crate) fn session_key(id: SessionId) -> Option<String> {
+    SESSIONS.with(|sessions| {
+        sessions
+            .borrow()
+            .iter()
+            .find(|s| s.id == id)
+            .map(|s| s.key.clone())
+    })
+}
+
+/// 保存に使う ID のセッション（消したセッションなら None）
+pub(crate) fn session_for_key(key: &str) -> Option<SessionId> {
+    SESSIONS.with(|sessions| {
+        sessions
+            .borrow()
+            .iter()
+            .find(|s| s.key == key)
+            .map(|s| s.id)
+    })
+}
+
 /// すべてのセッション（作った順）
 pub(crate) fn sessions() -> Vec<SessionSummary> {
     SESSIONS.with(|sessions| {

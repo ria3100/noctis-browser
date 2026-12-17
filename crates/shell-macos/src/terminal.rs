@@ -376,7 +376,7 @@ unsafe extern "C" fn close_surface(userdata: *mut c_void, _process_alive: bool) 
         let delegate = crate::window::controller_for_view(&view);
         view.destroy_surface();
         if let Some(delegate) = delegate {
-            delegate.terminal_closed();
+            delegate.terminal_closed(&view);
         }
     });
 }
@@ -1190,10 +1190,8 @@ pub fn set_panel_active(panel: &NSView, active: bool) {
     }
 }
 
-pub fn make_panel(
-    mtm: MainThreadMarker,
-    frame: NSRect,
-) -> (Retained<NSView>, Retained<TerminalView>) {
+/// 下部ターミナルの枠（背面のぼかしと、高さを変える境界線）を作る。ターミナルは `add_terminal_view` で入れる
+pub fn make_panel(mtm: MainThreadMarker, frame: NSRect) -> Retained<NSView> {
     let panel = NSView::initWithFrame(NSView::alloc(mtm), frame);
     // ページと同じ角丸の板にする
     crate::ui::round_corners(&panel, crate::window::PAGE_CORNER_RADIUS);
@@ -1203,18 +1201,6 @@ pub fn make_panel(
         mtm,
         NSRect::new(NSPoint::new(0.0, 0.0), frame.size),
     ));
-
-    let terminal = TerminalView::new(
-        mtm,
-        NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(width, height - 1.0)),
-    );
-    // 高さは main.rs の layout_content が決める。開閉のアニメーション中は枠の高さだけが変わり、
-    // ターミナルは上端に付いたまま大きさを変えない（シェルに大きさの変化を何度も送らないため）
-    // （位置と大きさは layout_content が毎回決めるので、自動の伸縮はしない）
-    terminal.setAutoresizingMask(NSAutoresizingMaskOptions::empty());
-    panel.addSubview(&terminal);
-    // 閉じかけのときにはみ出す部分は、枠の角丸の切り取り（round_corners）で隠れる
-    // （以前は切り取ると初めて開いたときに libghostty の描画が出なかったが、いまは出ることを確かめた）
 
     // SAFETY: TerminalDivider は NSView の子クラスで、initWithFrame: で使える状態になる
     let divider: Retained<TerminalDivider> = unsafe {
@@ -1230,6 +1216,29 @@ pub fn make_panel(
         NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewMinYMargin,
     );
     panel.addSubview(&divider);
+    panel
+}
 
-    (panel, terminal)
+/// 枠 `panel` に、ターミナル（タブ 1 つ分）を入れる。背面のぼかしの上、境界線の下に置く
+pub fn add_terminal_view(mtm: MainThreadMarker, panel: &NSView) -> Retained<TerminalView> {
+    let size = panel.bounds().size;
+    let terminal = TerminalView::new(
+        mtm,
+        NSRect::new(
+            NSPoint::new(0.0, 0.0),
+            NSSize::new(size.width, (size.height - 1.0).max(0.0)),
+        ),
+    );
+    // 高さは layout_content が決める。開閉のアニメーション中は枠の高さだけが変わり、
+    // ターミナルは上端に付いたまま大きさを変えない（シェルに大きさの変化を何度も送らないため）
+    // （位置と大きさは layout_content が毎回決めるので、自動の伸縮はしない）
+    terminal.setAutoresizingMask(NSAutoresizingMaskOptions::empty());
+    // 閉じかけのときにはみ出す部分は、枠の角丸の切り取り（round_corners）で隠れる
+    let backdrop = panel.subviews().firstObject();
+    panel.addSubview_positioned_relativeTo(
+        &terminal,
+        objc2_app_kit::NSWindowOrderingMode::Above,
+        backdrop.as_deref(),
+    );
+    terminal
 }

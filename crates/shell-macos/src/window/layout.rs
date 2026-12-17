@@ -13,8 +13,8 @@ use objc2_foundation::{NSPoint, NSRect, NSSize, NSString, NSUserDefaults};
 
 use crate::ui::animation_duration;
 use crate::ui::is_same_object;
-use crate::window::WindowController;
 use crate::window::sidebar::{SIDEBAR_COMPACT_WIDTH, SIDEBAR_DIVIDER_WIDTH};
+use crate::window::{TabId, WindowController};
 use crate::{find_bar, terminal};
 
 /// ページの板とウィンドウの端・チャット・ターミナルの間の余白
@@ -185,7 +185,7 @@ impl WindowController {
                 NSSize::new(terminal_width, terminal_height),
             ));
         }
-        if let Some(view) = ivars.terminal_view.get() {
+        if let Some(view) = ivars.terminal_view.borrow().as_ref() {
             // ターミナルは常に開いたときの大きさで、枠の上端に付ける（角丸に文字がかからないよう内側に余白を空ける）
             view.setFrame(NSRect::new(
                 NSPoint::new(
@@ -237,9 +237,30 @@ impl WindowController {
         }
     }
 
-    /// 下部ターミナルを開く（初めてなら作り、シェルが終了していれば起動し直す）。
+    /// 下部ターミナルとエージェントのカラムを持つタブ（Split View で表示中なら左のタブ、そうでなければ表示中のタブ）
+    pub(crate) fn panel_tab(&self) -> Option<TabId> {
+        let active = self.ivars().active_tab.get()?;
+        Some(
+            self.ivars()
+                .split
+                .get()
+                .filter(|(left, right)| active == *left || active == *right)
+                .map_or(active, |(left, _)| left),
+        )
+    }
+
+    /// 「表示」>「ターミナル」。表示中のタブ（panel_tab）のターミナルを開き、入力の対象にする
     pub(crate) fn show_terminal(&self) {
+        self.open_terminal(true);
+    }
+
+    /// panel_tab のターミナルを開く（初めてなら作り、シェルが終了していれば起動し直す）。
+    /// `focus` なら入力の対象にする（タブを切り替えて開き直すときは、ページのままにする）
+    fn open_terminal(&self, focus: bool) {
         let ivars = self.ivars();
+        let Some(owner) = self.panel_tab() else {
+            return;
+        };
         let Some(window) = ivars.window.get() else {
             return;
         };
@@ -247,7 +268,7 @@ impl WindowController {
             return;
         };
         if ivars.terminal_panel.get().is_none() {
-            let (panel, view) = terminal::make_panel(
+            let panel = terminal::make_panel(
                 self.mtm(),
                 NSRect::new(
                     NSPoint::new(0.0, 0.0),
@@ -265,30 +286,60 @@ impl WindowController {
                 root.addSubview(&panel);
             }
             let _ = ivars.terminal_panel.set(panel);
-            let _ = ivars.terminal_view.set(view);
-            // 閉じた状態（高さ 0）から開くアニメーションを始める
-            self.layout_content();
         }
+        let Some(panel) = ivars.terminal_panel.get() else {
+            return;
+        };
+        // タブのターミナル（なければ作る）
+        let view = {
+            let mut tabs = ivars.tabs.borrow_mut();
+            let Some(tab) = tabs.iter_mut().find(|t| t.id == owner) else {
+                return;
+            };
+            tab.terminal_open = true;
+            tab.terminal
+                .get_or_insert_with(|| terminal::add_terminal_view(self.mtm(), panel))
+                .clone()
+        };
+        // ほかのタブのターミナルは隠す
+        for tab in ivars.tabs.borrow().iter() {
+            if let Some(other) = &tab.terminal {
+                other.setHidden(!is_same_object(&**other, &*view));
+            }
+        }
+        ivars.terminal_view.replace(Some(view.clone()));
+        // 閉じた状態から開くアニメーションを始める（ターミナルを開いたときの大きさに置いてから）
+        self.layout_content();
         ivars.terminal_visible.set(true);
         // 開閉の状態は次の起動のために保存する
         crate::app::save_all_sessions();
-        if let Some(panel) = ivars.terminal_panel.get() {
-            panel.setHidden(false);
-        }
+        panel.setHidden(false);
         // シェルの起動（libghostty の描画の準備）はアニメーションの前に済ませる。
         // アニメーション中に作ると、初回に描画されないため
-        let started = ivars
-            .terminal_view
-            .get()
-            .is_some_and(|view| view.ensure_surface());
+        let started = view.ensure_surface();
         self.animate_terminal();
-        if started && let Some(view) = ivars.terminal_view.get() {
-            window.makeFirstResponder(Some(view));
+        if focus && started {
+            window.makeFirstResponder(Some(&*view));
         }
     }
 
-    /// 下部ターミナルを閉じる（シェルは動かしたままにし、次に開いたときに続きから使える）。
+    /// 「表示」>「ターミナル」で閉じる（シェルは動かしたままにし、次に開いたときに続きから使える）。
     pub(crate) fn hide_terminal(&self) {
+        if let Some(owner) = self.panel_tab()
+            && let Some(tab) = self
+                .ivars()
+                .tabs
+                .borrow_mut()
+                .iter_mut()
+                .find(|t| t.id == owner)
+        {
+            tab.terminal_open = false;
+        }
+        self.close_terminal_panel();
+    }
+
+    /// 下部ターミナルの枠を閉じる（タブの開閉の状態は変えない）
+    fn close_terminal_panel(&self) {
         let ivars = self.ivars();
         ivars.terminal_visible.set(false);
         crate::app::save_all_sessions();
@@ -297,7 +348,10 @@ impl WindowController {
             return;
         };
         // ターミナルに入力中だったら、表示中のページに戻す
-        let focused_terminal = match (window.firstResponder(), ivars.terminal_view.get()) {
+        let focused_terminal = match (
+            window.firstResponder(),
+            ivars.terminal_view.borrow().as_ref(),
+        ) {
             (Some(responder), Some(view)) => is_same_object(&*responder, &**view),
             _ => false,
         };
@@ -306,6 +360,46 @@ impl WindowController {
                 Some(web_view) => window.makeFirstResponder(Some(&web_view)),
                 None => window.makeFirstResponder(None),
             };
+        }
+    }
+
+    /// タブを切り替えた・Split View の組が変わった。下部ターミナルとエージェントのカラムを、
+    /// panel_tab で開いていたとおりにし、そのタブのターミナルと会話に切り替える
+    pub(crate) fn sync_tab_panels(&self) {
+        let Some(owner) = self.panel_tab() else {
+            return;
+        };
+        let (chat_open, terminal_open, view) = {
+            let tabs = self.ivars().tabs.borrow();
+            let Some(tab) = tabs.iter().find(|t| t.id == owner) else {
+                return;
+            };
+            (tab.chat_open, tab.terminal_open, tab.terminal.clone())
+        };
+        let ivars = self.ivars();
+        if terminal_open {
+            let shown = ivars.terminal_view.borrow().clone();
+            let same = matches!((&shown, &view), (Some(a), Some(b)) if is_same_object(&**a, &**b));
+            if !ivars.terminal_visible.get() || !same {
+                self.open_terminal(false);
+            }
+        } else if ivars.terminal_visible.get() {
+            self.close_terminal_panel();
+        }
+        if chat_open {
+            self.open_chat(false);
+        } else if self.chat_visible() {
+            self.close_chat_column();
+        }
+    }
+
+    /// タブを閉じた。そのタブのシェルを終了してターミナルを捨てる
+    pub(crate) fn discard_tab_terminal(&self, view: &terminal::TerminalView) {
+        view.destroy_surface();
+        view.removeFromSuperview();
+        let mut shown = self.ivars().terminal_view.borrow_mut();
+        if shown.as_ref().is_some_and(|s| is_same_object(&**s, view)) {
+            *shown = None;
         }
     }
 
@@ -356,10 +450,25 @@ impl WindowController {
         }
     }
 
-    /// シェルが終了した（ターミナルを閉じる。次に開くと新しいシェルを起動する）
-    pub(crate) fn terminal_closed(&self) {
-        if self.ivars().terminal_visible.get() {
-            self.hide_terminal();
+    /// `view` のシェルが終了した（そのタブのターミナルを閉じる。次に開くと新しいシェルを起動する）
+    pub(crate) fn terminal_closed(&self, view: &terminal::TerminalView) {
+        let ivars = self.ivars();
+        if let Some(tab) = ivars.tabs.borrow_mut().iter_mut().find(|t| {
+            t.terminal
+                .as_ref()
+                .is_some_and(|v| is_same_object(&**v, view))
+        }) {
+            tab.terminal_open = false;
+        }
+        let shown = ivars
+            .terminal_view
+            .borrow()
+            .as_ref()
+            .is_some_and(|v| is_same_object(&**v, view));
+        if shown && ivars.terminal_visible.get() {
+            self.close_terminal_panel();
+        } else {
+            crate::app::save_all_sessions();
         }
     }
 
