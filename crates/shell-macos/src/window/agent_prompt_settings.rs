@@ -107,6 +107,7 @@ impl WindowController {
         vec![
             (Some("よく使う依頼".into()), rows),
             self.recipe_settings_section(),
+            self.agent_client_settings_section(),
         ]
     }
 

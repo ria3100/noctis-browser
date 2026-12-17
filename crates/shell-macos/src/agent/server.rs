@@ -112,6 +112,11 @@ pub(super) fn revoke(token: &str, session: SessionId) {
     {
         tokens.remove(token);
     }
+    disconnect(session);
+}
+
+/// セッションの中継との接続を切る
+pub(super) fn disconnect(session: SessionId) {
     let mut connections = CONNECTIONS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -143,8 +148,23 @@ fn serve(stream: UnixStream) {
     let Some(Ok(token)) = lines.next() else {
         return;
     };
-    let Some(session) = session_for(token.trim()) else {
-        return;
+    let token = token.trim();
+    let session = if token == super::clients::CLIENT_HELLO {
+        // noctis の外のエージェント（設定に登録したもの）。つないできたプログラムを調べ、承認を待つ
+        let Some(client) = super::clients::identify(&stream) else {
+            return;
+        };
+        let (answer, answered) = mpsc::channel();
+        super::on_main(move || super::clients::authorize(&client, &answer));
+        let Ok(Some(session)) = answered.recv() else {
+            return;
+        };
+        session
+    } else {
+        let Some(session) = session_for(token) else {
+            return;
+        };
+        session
     };
     if let Ok(clone) = stream.try_clone() {
         CONNECTIONS

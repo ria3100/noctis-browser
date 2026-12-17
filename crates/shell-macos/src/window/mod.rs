@@ -5,6 +5,7 @@
 //! ブラウザのウィンドウ 1 つ分（タブ・ツールバー・サイドバー・下部ターミナル）。
 
 mod address_bar;
+pub(crate) mod agent_client_settings;
 mod agent_prompt_settings;
 mod bookmarks;
 mod browser_import;
@@ -1557,6 +1558,24 @@ define_class!(
         #[unsafe(method(agentPromptMoveDown:))]
         fn agent_prompt_move_down(&self, sender: &NSButton) {
             agent_prompt_settings::move_prompt(sender.tag(), false);
+        }
+
+        /// 設定の「外部のエージェント」の「登録」
+        #[unsafe(method(registerAgentClient:))]
+        fn register_agent_client_action(&self, sender: &NSButton) {
+            self.change_agent_client(sender.tag(), true);
+        }
+
+        /// 設定の「外部のエージェント」の「登録を解除」
+        #[unsafe(method(unregisterAgentClient:))]
+        fn unregister_agent_client_action(&self, sender: &NSButton) {
+            self.change_agent_client(sender.tag(), false);
+        }
+
+        /// 設定の「外部のエージェント」の承認の「取り消す」
+        #[unsafe(method(revokeAgentClient:))]
+        fn revoke_agent_client_action(&self, sender: &NSButton) {
+            self.revoke_agent_client(sender.tag());
         }
 
         /// サイドバーのウィジェットの行を押した

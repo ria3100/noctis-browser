@@ -9,9 +9,11 @@
 //! どのスペースを触るかを、エージェントやこのプログラムが選ぶことはできない。
 //!
 //! 環境変数:
-//! - `NOCTIS_AGENT_TOKEN`: セッションのトークン
-//! - `NOCTIS_AGENT_SOCKET`: noctis のソケットのパス。省くと（noctis の外のエージェントに登録したとき）、
-//!   `~/Library/Application Support/noctis/agent/` のソケットから、トークンを受け付けるものを探す
+//! - `NOCTIS_AGENT_TOKEN`: セッションのトークン。省くと（noctis の外のエージェントの設定に登録したとき）、
+//!   トークンの代わりに `noctis-agent-client` を送る。noctis はこのプログラムを起動したプログラムを調べ、
+//!   初めてなら利用者に承認とスペースを尋ねる
+//! - `NOCTIS_AGENT_SOCKET`: noctis のソケットのパス。省くと、
+//!   `~/Library/Application Support/noctis/agent/` のソケットから、受け付けるものを探す
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -21,11 +23,14 @@ use std::process::ExitCode;
 /// noctis がトークンを受け付けたときに最初に返す行
 const ACCEPTED: &str = "noctis-agent-accepted";
 
+/// トークンを持たないとき（noctis の外のエージェントの設定から起動したとき）に送る最初の行
+const CLIENT_HELLO: &str = "noctis-agent-client";
+
 fn main() -> ExitCode {
-    let Some(token) = std::env::var("NOCTIS_AGENT_TOKEN").ok() else {
-        eprintln!("noctis-agent: NOCTIS_AGENT_TOKEN must be set");
-        return ExitCode::FAILURE;
-    };
+    let token = std::env::var("NOCTIS_AGENT_TOKEN")
+        .ok()
+        .filter(|t| !t.is_empty())
+        .unwrap_or_else(|| CLIENT_HELLO.to_owned());
     let sockets = match std::env::var_os("NOCTIS_AGENT_SOCKET") {
         Some(socket) => vec![PathBuf::from(socket)],
         None => running_sockets(),
@@ -33,7 +38,7 @@ fn main() -> ExitCode {
     let Some((mut stream, reader)) = sockets.iter().find_map(|socket| connect(socket, &token))
     else {
         eprintln!(
-            "noctis-agent: noctis did not accept the connection (open noctis, and check that the chat for this connection still exists)"
+            "noctis-agent: noctis did not accept the connection (open noctis and allow this program, or check that the chat for this connection still exists)"
         );
         return ExitCode::FAILURE;
     };

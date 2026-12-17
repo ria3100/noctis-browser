@@ -11,6 +11,8 @@
 //!
 //! 中継はトークンだけを送る。どのスペースを触るかは、トークンからこちらが決める。
 
+pub(crate) mod client_config;
+pub(crate) mod clients;
 mod devtools;
 mod exec;
 mod inspect;
@@ -216,8 +218,10 @@ fn insert_session(saved: SavedSession) -> Option<SessionId> {
     Some(id)
 }
 
-/// 前回のセッションを読み込む（起動したとき）。消えたスペースのものは消す
+/// 前回のセッションを読み込む（起動したとき）。消えたスペースのものは消す。
+/// 設定に noctis を登録した外部のエージェントがいつでもつなげるよう、ソケットもここで開く
 pub(crate) fn load_sessions() {
+    server::start();
     if crate::profile::is_temporary() {
         return;
     }
@@ -755,6 +759,11 @@ fn disconnected(id: SessionId) {
     }
 }
 
+/// 中継（noctis-agent）のパス（見つからなければ None）
+pub(crate) fn bridge_path() -> Option<String> {
+    process::bridge_path()
+}
+
 /// 外部のエージェントに登録する設定（Claude Code のコマンドと、ほかの MCP クライアントの JSON）
 pub(crate) fn external_setup(id: SessionId) -> Option<(String, String)> {
     let token = with_session(id, |s| {
@@ -890,6 +899,7 @@ pub(crate) fn space_removed(space: &str) {
     for id in ids {
         close_session(id, true);
     }
+    clients::space_removed(space);
     notify(Update::List);
 }
 

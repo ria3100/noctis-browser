@@ -188,6 +188,11 @@
   実行する入口は「表示」>「レシピを実行」（`menu.rs` の `RECIPES_MENU`、レシピを変えたら `recipes_changed` で並べ直す。
   コマンドパレットはメニューバーから項目を集めるので、ここにも出る）と、サイドバーのスペースの見出しの右クリックの
   「レシピを実行」（そのスペースのものだけ）。エージェントのカラムの「…」に「この会話をレシピにする…」を置く。
+- 設定の「エージェント」の「外部のエージェント」（`window/agent_client_settings.rs`）。Claude Code・Codex・Cursor・Gemini CLI の
+  行に「登録」／「登録を解除」／「登録し直す」（別の場所の noctis が登録されているとき）を置き、その下に承認したプログラムの行
+  （名前（スペース）・パス・「取り消す」）を並べる。設定の書き込みは `agent/client_config.rs`。
+  初めてつないできたプログラムには、アプリの前面に出して NSAlert のモーダル（つなぐスペースのポップアップつき）で承認を尋ねる
+  （`agent/clients.rs`。NSUserDefaults の `AgentClients` に保存）。
   決めた時刻の実行は 5 秒ごとのタイマーで確かめ、終わったら `notifications::notify_agent` で通知する（押すと会話を開く）。
   文字色・背景は `prefers-color-scheme` の CSS 変数で、ライトとダークを作り分ける。
 - 入力欄は AppKit の `NSTextView`（Enter で送信、Shift+Enter で改行）。背景は `labelColor` を
