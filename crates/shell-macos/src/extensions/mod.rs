@@ -361,7 +361,8 @@ pub(crate) fn contexts(key: &str) -> Vec<(Installed, Retained<WKWebExtensionCont
 }
 
 /// Web ビューの設定に、`key` のコントローラを付ける（なければ作る）。
-/// `store` は拡張の裏のページ（background）が使うデータストア（スペースのものと同じにする）
+/// `store` はスペースのデータストア。拡張の API が扱うタブの Cookie などと、拡張のページ
+/// （background・ポップアップ・設定のページ）の両方をこのデータストアで扱う
 pub(crate) fn attach(
     mtm: MainThreadMarker,
     configuration: &WKWebViewConfiguration,
@@ -392,6 +393,12 @@ fn make_controller(
             }
         };
         configuration.setDefaultWebsiteDataStore(Some(store));
+        // 拡張のページは、指定しないと既定のデータストア（Personal スペースのもの）で動く。
+        // そこではほかのスペースや一時プロファイル・プライベートウィンドウのデータが混ざり、
+        // ITP が background の登録を消して止めることもある（Dark Reader のポップアップが進まない）
+        let page_configuration = configuration.webViewConfiguration();
+        page_configuration.setWebsiteDataStore(store);
+        configuration.setWebViewConfiguration(Some(&page_configuration));
         let controller = WKWebExtensionController::initWithConfiguration(
             WKWebExtensionController::alloc(mtm),
             &configuration,
