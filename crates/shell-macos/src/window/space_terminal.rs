@@ -134,6 +134,12 @@ const MCP_TEMPLATE: &str = r#"{
 }
 "#;
 
+/// Claude Code のフォルダの設定（.claude/settings.json）。.mcp.json の noctis を、起動のたびに確かめずに使う
+const CLAUDE_SETTINGS_TEMPLATE: &str = r#"{
+  "enabledMcpjsonServers": ["noctis"]
+}
+"#;
+
 /// 作業フォルダに、エージェント向けの説明と MCP の設定を置く（ないものだけ。利用者が書き換えたものは上書きしない）
 fn write_templates(dir: &std::path::Path, space_name: &str) {
     let agents = AGENTS_TEMPLATE.replace("{space}", space_name);
@@ -141,8 +147,15 @@ fn write_templates(dir: &std::path::Path, space_name: &str) {
         ("AGENTS.md", agents.as_str()),
         ("CLAUDE.md", CLAUDE_TEMPLATE),
         (".mcp.json", MCP_TEMPLATE),
+        (".claude/settings.json", CLAUDE_SETTINGS_TEMPLATE),
     ] {
         let path = dir.join(file);
+        if let Some(parent) = path.parent()
+            && let Err(error) = std::fs::create_dir_all(parent)
+        {
+            eprintln!("noctis: {file} のフォルダを作れませんでした: {error}");
+            continue;
+        }
         // 既にあれば何もしない（create_new は、あるときに失敗する）
         let written = std::fs::OpenOptions::new()
             .write(true)
