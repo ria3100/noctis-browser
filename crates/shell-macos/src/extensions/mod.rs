@@ -24,11 +24,11 @@ use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2::{MainThreadMarker, MainThreadOnly, Message};
-use objc2_foundation::{NSBundle, NSError, NSString, NSURL, NSUUID};
+use objc2_foundation::{NSArray, NSBundle, NSError, NSString, NSURL, NSUUID};
 use objc2_web_kit::{
     WKWebExtension, WKWebExtensionContext, WKWebExtensionContextPermissionStatus,
-    WKWebExtensionController, WKWebExtensionControllerConfiguration, WKWebViewConfiguration,
-    WKWebsiteDataStore,
+    WKWebExtensionController, WKWebExtensionControllerConfiguration, WKWebExtensionDataRecord,
+    WKWebViewConfiguration, WKWebsiteDataStore,
 };
 use serde_json::{Value, json};
 
@@ -37,6 +37,9 @@ pub(crate) const PRIVATE_KEY: &str = "private";
 
 /// 一覧を保存するファイルの名前
 const REGISTRY_FILE: &str = "extensions.json";
+
+/// 拡張のページの URL のスキーム。拡張ごとに `webkit-extension://<拡張の ID>/` にする
+const EXTENSION_SCHEME: &str = "webkit-extension";
 
 /// Personal スペースの拡張のページが使うデータストアの ID（固定。変えると拡張のページのデータが引き継がれない）。
 /// Personal のデータストアは既定のデータストアで、そこでは ITP が background の登録を消して止めるため分ける
@@ -282,7 +285,7 @@ pub(crate) fn open_extension(
         match extension {
             Some(extension) => done(Ok(extension.retain_ref())),
             None => done(Err(
-                error.map_or_else(|| "不明なエラー".to_owned(), |e| error_text(e))
+                error.map_or_else(|| "不明なエラー".to_owned(), error_text)
             )),
         }
     });
@@ -407,15 +410,14 @@ pub(crate) fn personal_pages_store(mtm: MainThreadMarker) -> Option<Retained<WKW
     Some(unsafe { WKWebsiteDataStore::dataStoreForIdentifier(&id, mtm) })
 }
 
-fn make_controller(
+/// `key` のコントローラの設定。コントローラの保存データ（chrome.storage など）の置き場所はこれで決まる
+fn controller_configuration(
     mtm: MainThreadMarker,
     key: &str,
-    store: &WKWebsiteDataStore,
-) -> Retained<WKWebExtensionController> {
-    // SAFETY: メインスレッドで設定とコントローラを作り、デリゲートを付けるだけ。
-    // デリゲートはアプリが終わるまで持っている（thread_local）
-    let controller = unsafe {
-        let configuration = if crate::profile::is_temporary() || key == PRIVATE_KEY {
+) -> Retained<WKWebExtensionControllerConfiguration> {
+    // SAFETY: メインスレッドで設定を作るだけ
+    unsafe {
+        if crate::profile::is_temporary() || key == PRIVATE_KEY {
             WKWebExtensionControllerConfiguration::nonPersistentConfiguration(mtm)
         } else {
             match crate::webkit::space_store_id(key) {
@@ -424,7 +426,19 @@ fn make_controller(
                 }
                 None => WKWebExtensionControllerConfiguration::defaultConfiguration(mtm),
             }
-        };
+        }
+    }
+}
+
+fn make_controller(
+    mtm: MainThreadMarker,
+    key: &str,
+    store: &WKWebsiteDataStore,
+) -> Retained<WKWebExtensionController> {
+    // SAFETY: メインスレッドで設定とコントローラを作り、デリゲートを付けるだけ。
+    // デリゲートはアプリが終わるまで持っている（thread_local）
+    let controller = unsafe {
+        let configuration = controller_configuration(mtm, key);
         configuration.setDefaultWebsiteDataStore(Some(store));
         // 拡張のページは、指定しないと既定のデータストア（Personal スペースのもの）で動く。
         // そこではほかのスペースや一時プロファイル・プライベートウィンドウのデータが混ざり、
@@ -471,6 +485,13 @@ fn load_context_if_enabled(controller: &WKWebExtensionController, id: &str, key:
         }
         let context = WKWebExtensionContext::contextForExtension(&extension);
         context.setUniqueIdentifier(&NSString::from_str(id));
+        // 指定しないと起動のたびにランダムな URL になり、拡張のページが保存したデータ
+        // （ローカルストレージなど）を次に起動したときに読めない
+        if let Some(base) =
+            NSURL::URLWithString(&NSString::from_str(&format!("{EXTENSION_SCHEME}://{id}/")))
+        {
+            context.setBaseURL(&base);
+        }
         context.setInspectable(true);
         context.setInspectionName(extension.displayName().as_deref());
         // 入れるときに一覧を見せて同意を得ているので、求めている権限とサイトはすべて許可する
@@ -589,10 +610,11 @@ pub(crate) fn set_checked_at(id: &str, time: u64) {
 }
 
 /// 拡張を外す（noctis が置いたファイルも消す。Safari 拡張はアプリのものなので消さない）
-pub(crate) fn remove(id: &str) {
+pub(crate) fn remove(mtm: MainThreadMarker, id: &str) {
     for (_, controller) in installed_controllers() {
         unload_context(&controller, id);
     }
+    remove_data(mtm, id);
     let removed = STATE.with(|s| {
         let mut state = s.borrow_mut();
         state.loaded.remove(id);
@@ -611,6 +633,71 @@ pub(crate) fn remove(id: &str) {
     }
     save_registry();
     crate::window::extensions_changed();
+}
+
+/// 拡張が保存したデータ（chrome.storage など）を、すべてのスペースのコントローラから消す。
+/// 拡張のページのデータ（ローカルストレージなど）は、WebKit が拡張のページの記録を一覧に出さないので消せない。
+/// 消すのは待たない（終わらなくても、次に同じ拡張を入れるときは新しい ID になる）
+fn remove_data(mtm: MainThreadMarker, id: &str) {
+    // まだ作っていないスペースのコントローラは、消すためだけに作る（保存しないものは除く）
+    let mut controllers: Vec<_> = installed_controllers()
+        .into_iter()
+        .map(|(_, c)| c)
+        .collect();
+    if !crate::profile::is_temporary() {
+        for space in crate::space::all() {
+            if controller(&space.id).is_none() {
+                // SAFETY: メインスレッドで、設定からコントローラを作るだけ（デリゲートは付けない）
+                controllers.push(unsafe {
+                    WKWebExtensionController::initWithConfiguration(
+                        WKWebExtensionController::alloc(mtm),
+                        &controller_configuration(mtm, &space.id),
+                    )
+                });
+            }
+        }
+    }
+    for controller in controllers {
+        remove_controller_data(mtm, &controller, id);
+    }
+}
+
+/// コントローラの保存データのうち、拡張 `id` のものを消す
+fn remove_controller_data(mtm: MainThreadMarker, controller: &WKWebExtensionController, id: &str) {
+    let id = id.to_owned();
+    let target = controller.retain();
+    let fetched = RcBlock::new(
+        move |records: std::ptr::NonNull<NSArray<WKWebExtensionDataRecord>>| {
+            // SAFETY: WebKit がメインスレッドで、記録の配列を渡して呼ぶ
+            let records = unsafe { records.as_ref() };
+            let matching: Vec<_> = records
+                .iter()
+                .filter(|record| {
+                    // SAFETY: 記録の ID を読むだけ
+                    unsafe { record.uniqueIdentifier() }.to_string() == id
+                })
+                .collect();
+            if matching.is_empty() {
+                return;
+            }
+            let done = RcBlock::new(|| {});
+            // SAFETY: メインスレッドで、取ってきた記録のデータを消すだけ。コントローラは target が持っている
+            unsafe {
+                target.removeDataOfTypes_fromDataRecords_completionHandler(
+                    &WKWebExtensionController::allExtensionDataTypes(mtm),
+                    &NSArray::from_retained_slice(&matching),
+                    &done,
+                );
+            }
+        },
+    );
+    // SAFETY: メインスレッドで、すべての種類の記録を取ってくるだけ
+    unsafe {
+        controller.fetchDataRecordsOfTypes_completionHandler(
+            &WKWebExtensionController::allExtensionDataTypes(mtm),
+            &fetched,
+        );
+    }
 }
 
 /// スペースを消したら、そのコントローラを捨てる

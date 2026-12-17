@@ -227,15 +227,18 @@ impl WindowController {
         let alert = NSAlert::new(self.mtm());
         alert.setAlertStyle(NSAlertStyle::Warning);
         alert.setMessageText(&NSString::from_str(&format!("「{name}」を削除しますか")));
-        alert.setInformativeText(&NSString::from_str("拡張のファイルを削除します。"));
+        alert.setInformativeText(&NSString::from_str(
+            "拡張のファイルと、拡張がすべてのスペースに保存した設定を削除します。",
+        ));
         alert.addButtonWithTitle(&NSString::from_str("削除"));
         alert
             .addButtonWithTitle(&NSString::from_str("キャンセル"))
             .setKeyEquivalent(&NSString::from_str("\u{1b}"));
         let id = id.to_owned();
+        let mtm = self.mtm();
         self.present_settings_sheet(&alert, move |response| {
             if response == NSAlertFirstButtonReturn {
-                extensions::remove(&id);
+                extensions::remove(mtm, &id);
             }
         });
     }
