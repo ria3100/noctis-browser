@@ -323,6 +323,9 @@ impl WindowController {
         let mut order: Vec<Retained<NSView>> = Vec::new();
         // フォルダの見出しのうち、残すもの（スペースの ID とフォルダの ID）
         let mut keep_folders = Vec::new();
+        // 同じサイトのタブのまとめの見出しのうち、残すもの（スペースの ID とホスト名）
+        let mut keep_stacks = Vec::new();
+        self.begin_site_stacks();
         // Split View の組の行を並べたか
         let mut split_shown = false;
         let text_alpha = if ivars.sidebar_compact.get() {
@@ -375,12 +378,25 @@ impl WindowController {
                     }
                     keep_folders.push((space.id.clone(), folder.id.clone()));
                 }
-                for (tab, row) in in_space.iter().filter(|(tab, _)| loose(tab)) {
-                    self.push_tab_row(&mut order, (tab, row), hidden, &mut split_shown);
-                }
+                let loose_rows: Vec<(&Tab, &TabRow)> = in_space
+                    .iter()
+                    .filter(|(tab, _)| loose(tab))
+                    .copied()
+                    .collect();
+                self.push_loose_rows(
+                    tab_list,
+                    &mut order,
+                    &space.id,
+                    &loose_rows,
+                    hidden,
+                    &mut split_shown,
+                    text_alpha,
+                    &mut keep_stacks,
+                );
             }
         }
         self.prune_folder_headers(&keep_folders);
+        self.prune_stack_headers(&keep_stacks);
         self.refresh_split_group(split_shown);
         if !self.is_private() {
             order.push(self.add_space_row().view.clone());

@@ -132,6 +132,19 @@ pub(crate) fn expand_folder(space: &str, folder: &str) {
     }
 }
 
+/// スペースに `name` のフォルダを作る（開いた状態）。フォルダの ID を返す
+pub(crate) fn create_folder(space: &str, name: &str) -> String {
+    let id = uuid_string();
+    update(space, |list| {
+        list.push(Folder {
+            id: id.clone(),
+            name: name.to_owned(),
+            collapsed: false,
+        });
+    });
+    id
+}
+
 /// スペースを消したとき、そのスペースのフォルダも消す
 pub(crate) fn remove_space(space: &str) {
     NSUserDefaults::standardUserDefaults()
@@ -294,6 +307,7 @@ impl WindowController {
     /// タブの入ったフォルダを、たたんでいれば開く。
     /// Split View の右のタブは左のタブと並ぶので、左のタブのフォルダを開く
     pub(crate) fn reveal_tab_group(&self, id: TabId) {
+        self.reveal_tab_stack(id);
         let split = self
             .ivars()
             .split
@@ -335,6 +349,9 @@ impl WindowController {
                 }
             });
             refresh_all();
+        } else {
+            // 同じサイトのタブのまとめの見出し（同じビューの型を使う）
+            self.toggle_stack_of_header(view);
         }
     }
 

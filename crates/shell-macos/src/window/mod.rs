@@ -31,6 +31,7 @@ mod settings;
 mod settings_window;
 mod sidebar;
 mod sidebar_widgets;
+mod site_stacks;
 pub(crate) mod space_terminal;
 mod spaces;
 mod split;
@@ -358,6 +359,8 @@ pub(crate) struct Ivars {
     inline_explanation: RefCell<Option<(Retained<objc2_app_kit::NSPopover>, String)>>,
     /// サイドバーのフォルダの見出し
     folder_headers: RefCell<Vec<tab_groups::FolderHeader>>,
+    /// サイドバーで同じサイトのタブをまとめた状態（見出し・たたんでいるもの）
+    site_stacks: RefCell<site_stacks::SiteStacks>,
     /// チャットのカラムの左端の、幅を変えるためにつかむ部分
     chat_divider: OnceCell<Retained<NSView>>,
     chat_visible: Cell<bool>,
@@ -1827,6 +1830,36 @@ define_class!(
                     web_view.reload_page();
                 }
             }
+        }
+
+        /// 設定の「同じサイトのタブをまとめる」
+        #[unsafe(method(tabStacksChanged:))]
+        fn tab_stacks_changed(&self, sender: &objc2_app_kit::NSSwitch) {
+            site_stacks::set_enabled(sender.state() == objc2_app_kit::NSControlStateValueOn);
+        }
+
+        /// 設定の「まとめないサイト」の「すべて解除」
+        #[unsafe(method(clearNeverStack:))]
+        fn clear_never_stack(&self, _sender: Option<&AnyObject>) {
+            site_stacks::clear_never_stacked();
+        }
+
+        /// まとめの見出しの右クリックの「まとめて閉じる」
+        #[unsafe(method(closeTabStack:))]
+        fn close_tab_stack_action(&self, sender: &NSMenuItem) {
+            self.close_tab_stack(sender);
+        }
+
+        /// まとめの見出しの右クリックの「新しいフォルダに移す」
+        #[unsafe(method(moveTabStackToFolder:))]
+        fn move_tab_stack_to_folder_action(&self, sender: &NSMenuItem) {
+            self.move_tab_stack_to_folder(sender);
+        }
+
+        /// まとめの見出しの右クリックの「このサイトはまとめない」
+        #[unsafe(method(neverStackSite:))]
+        fn never_stack_site_action(&self, sender: &NSMenuItem) {
+            site_stacks::never_stack_site(sender);
         }
 
         /// 設定の「使っていないタブをスリープ」

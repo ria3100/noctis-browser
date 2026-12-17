@@ -587,6 +587,9 @@ impl WindowController {
                 Some(pending) => pending.url.clone(),
                 None => tab_label(&tab.web_view),
             };
+            // 同じサイトのまとめに入ったタブは、見出しの名前の部分を省く
+            let label = self.stacked_label(tab.id, label);
+            let stacked = self.site_stack_name(tab.id).is_some();
             let label = NSString::from_str(&label);
             let is_active = active == Some(tab.id);
             row.title.setStringValue(&label);
@@ -606,8 +609,11 @@ impl WindowController {
             row.title.setAlphaValue(text_alpha);
             row.close.setAlphaValue(text_alpha);
             // フォルダに入れたタブは字下げする（細い表示では字下げしない）
-            row.indent
-                .setConstant(row_indent(&tabs, tab, split, compact));
+            row.indent.setConstant(if stacked && !compact {
+                TAB_ICON_LEADING + super::tab_groups::FOLDER_INDENT
+            } else {
+                row_indent(&tabs, tab, split, compact)
+            });
             // 音が鳴っているか、ミュートしたタブだけにスピーカーを出す
             let muted = is_muted(&tab.web_view);
             let playing = tab.pending.is_none() && is_playing_audio(&tab.web_view);

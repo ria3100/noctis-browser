@@ -808,6 +808,7 @@ impl WindowController {
                             .settings_switch(super::tab_sleep::enabled(), sel!(tabSleepChanged:)),
                     }],
                 ),
+                (None, self.site_stack_rows()),
                 (
                     Some("新しいタブ".into()),
                     vec![
