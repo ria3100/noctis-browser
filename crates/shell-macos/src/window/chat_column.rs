@@ -124,11 +124,12 @@ impl WindowController {
 
     /// 「表示」>「エージェント」。表示中のタブ（panel_tab）のカラムを開き、入力欄を入力の対象にする
     pub(crate) fn show_chat(&self) {
-        self.open_chat(true);
+        self.open_chat(true, true);
     }
 
-    /// panel_tab のカラムを開き、そのタブの会話を出す（初めてなら作る）。`focus` なら入力欄を入力の対象にする
-    pub(crate) fn open_chat(&self, focus: bool) {
+    /// panel_tab のカラムを開き、そのタブの会話を出す（初めてなら作る）。`focus` なら入力欄を入力の対象にする。
+    /// `animate` でなければ、アニメーションせずにすぐ開く（タブを切り替えたとき）
+    pub(crate) fn open_chat(&self, focus: bool, animate: bool) {
         if self.is_private() {
             return;
         }
@@ -176,7 +177,7 @@ impl WindowController {
             window.makeFirstResponder(Some(panel.input()));
         }
         if !was_visible {
-            self.animate_chat();
+            self.apply_chat(animate);
         }
     }
 
@@ -192,16 +193,16 @@ impl WindowController {
         {
             tab.chat_open = false;
         }
-        self.close_chat_column();
+        self.close_chat_column(true);
     }
 
-    /// カラムを閉じる（タブの開閉の状態は変えない）
-    pub(crate) fn close_chat_column(&self) {
+    /// カラムを閉じる（タブの開閉の状態は変えない）。`animate` でなければすぐ閉じる
+    pub(crate) fn close_chat_column(&self, animate: bool) {
         let ivars = self.ivars();
         ivars.chat_visible.set(false);
         self.refresh_chat_button();
         crate::app::save_all_sessions();
-        self.animate_chat();
+        self.apply_chat(animate);
         let Some(window) = ivars.window.get() else {
             return;
         };
@@ -245,6 +246,20 @@ impl WindowController {
             .iter()
             .find(|t| t.chat_session.as_deref() == Some(key))
             .map(|t| t.id)
+    }
+
+    /// 開閉を反映する（`animate` ならアニメーションで。閉じたら隠す）
+    fn apply_chat(&self, animate: bool) {
+        if animate {
+            self.animate_chat();
+            return;
+        }
+        self.layout_content();
+        if !self.ivars().chat_visible.get()
+            && let Some(panel) = self.ivars().chat_panel.get()
+        {
+            panel.view().setHidden(true);
+        }
     }
 
     /// 開閉をアニメーションで反映する。閉じ終わったら隠す
