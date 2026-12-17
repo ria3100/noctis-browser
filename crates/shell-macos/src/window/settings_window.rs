@@ -580,14 +580,22 @@ impl WindowController {
 
     /// 拡張機能を表示しているなら、作り直す（拡張を入れた・外した・切り替えたとき）
     pub(crate) fn refresh_extension_settings(&self) {
-        let showing = self
-            .ivars()
-            .settings_ui
-            .get()
-            .is_some_and(|ui| ui.pane.get() == Pane::Extensions);
-        if showing {
-            self.show_settings_pane(Pane::Extensions);
+        self.refresh_settings_pane(Pane::Extensions);
+    }
+
+    /// 設定を開いて `pane` を表示しているなら、作り直す（スクロールの位置は保つ）
+    pub(crate) fn refresh_settings_pane(&self, pane: Pane) {
+        let Some(ui) = self.ivars().settings_ui.get() else {
+            return;
+        };
+        if !self.settings_visible() || ui.pane.get() != pane {
+            return;
         }
+        let origin = ui.scroll.contentView().bounds().origin;
+        self.show_settings_pane(pane);
+        ui.document.layoutSubtreeIfNeeded();
+        ui.scroll.contentView().scrollToPoint(origin);
+        ui.scroll.reflectScrolledClipView(&ui.scroll.contentView());
     }
 
     /// 設定からシートやパネルを出す先（設定を開いている本体のウィンドウ）
@@ -735,6 +743,25 @@ impl WindowController {
         stack
     }
 
+    /// 「外観」の見出しと行（テーマ・サイドバーのウィジェット・時計）
+    fn appearance_sections(&self) -> Vec<(Option<String>, Vec<Row>)> {
+        vec![
+            (
+                None,
+                vec![Row {
+                    title: "テーマ".into(),
+                    description: Some("プライベートウィンドウは常にダークです".into()),
+                    control: self.theme_popup(),
+                }],
+            ),
+            (
+                Some("サイドバーのウィジェット".into()),
+                self.widget_settings_rows(),
+            ),
+            (Some("時計".into()), self.clock_settings_rows()),
+        ]
+    }
+
     /// 分類ごとの見出しと行
     fn settings_sections(&self, pane: Pane) -> Vec<(Option<String>, Vec<Row>)> {
         match pane {
@@ -758,14 +785,7 @@ impl WindowController {
                     }],
                 ),
             ],
-            Pane::Appearance => vec![(
-                None,
-                vec![Row {
-                    title: "テーマ".into(),
-                    description: Some("プライベートウィンドウは常にダークです".into()),
-                    control: self.theme_popup(),
-                }],
-            )],
+            Pane::Appearance => self.appearance_sections(),
             Pane::Tabs => vec![
                 (
                     None,

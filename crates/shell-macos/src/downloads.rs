@@ -60,8 +60,22 @@ struct Item {
     name: String,
     destination: Option<PathBuf>,
     state: State,
+    /// 終わった時刻（サイドバーのウィジェットに、しばらく出しておくため）
+    finished_at: Option<std::time::Instant>,
     row: Row,
 }
+
+/// サイドバーのウィジェットに出す、ダウンロード 1 件の様子
+pub(crate) struct DownloadSummary {
+    pub(crate) name: String,
+    /// 進み具合（0〜1。全体の大きさがわからなければ None）。終わっていれば None
+    pub(crate) fraction: Option<f64>,
+    /// 終わっていれば保存先
+    pub(crate) finished: Option<PathBuf>,
+}
+
+/// 終わったダウンロードを、サイドバーのウィジェットに出しておく時間（秒）
+const RECENT_FINISHED_SECONDS: u64 = 300;
 
 /// 一覧の 1 行（アイコン・ファイル名・進み具合・状態・ボタン）
 struct Row {
@@ -116,6 +130,7 @@ define_class!(
             let destination = self
                 .item_mut(download, |item| {
                     item.state = State::Finished;
+                    item.finished_at = Some(std::time::Instant::now());
                     item.destination.clone()
                 })
                 .flatten();
@@ -242,12 +257,48 @@ impl DownloadManager {
             name,
             destination: None,
             state: State::Starting,
+            finished_at: None,
             row,
         };
         Self::refresh_row(&item);
         self.ivars().items.borrow_mut().push(item);
         self.ensure_timer();
         self.show_window();
+    }
+
+    /// 進行中のダウンロードと、少し前に終わったダウンロード（新しいものから）
+    pub(crate) fn summaries(&self) -> Vec<DownloadSummary> {
+        let recent = std::time::Duration::from_secs(RECENT_FINISHED_SECONDS);
+        self.ivars()
+            .items
+            .borrow()
+            .iter()
+            .rev()
+            .filter_map(|item| match item.state {
+                State::Starting | State::Running => {
+                    // SAFETY: WKDownload は NSProgressReporting に準拠し、progress は NSProgress を返す
+                    let progress: Retained<NSProgress> =
+                        unsafe { msg_send![&*item.download, progress] };
+                    let fraction =
+                        (progress.totalUnitCount() > 0).then(|| progress.fractionCompleted());
+                    Some(DownloadSummary {
+                        name: item.name.clone(),
+                        fraction,
+                        finished: None,
+                    })
+                }
+                State::Finished => item
+                    .finished_at
+                    .filter(|at| at.elapsed() < recent)
+                    .and(item.destination.clone())
+                    .map(|path| DownloadSummary {
+                        name: item.name.clone(),
+                        fraction: None,
+                        finished: Some(path),
+                    }),
+                State::Failed | State::Cancelled => None,
+            })
+            .collect()
     }
 
     pub fn show_window(&self) {

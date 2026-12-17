@@ -80,6 +80,8 @@ impl WindowController {
             ));
         }
         self.layout_settings_overlay(bounds.size.width, bounds.size.height - top);
+        // コンパクト表示と隠しているときは、ウィジェットを出さない
+        self.refresh_sidebar_widgets();
         let hidden = ivars.sidebar_hidden.get();
         let full_width = if ivars.sidebar_compact.get() {
             SIDEBAR_COMPACT_WIDTH

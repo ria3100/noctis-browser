@@ -25,6 +25,7 @@ mod responsive;
 mod settings;
 mod settings_window;
 mod sidebar;
+mod sidebar_widgets;
 pub(crate) mod space_terminal;
 mod spaces;
 mod split;
@@ -333,6 +334,8 @@ pub(crate) struct Ivars {
     chat_divider: OnceCell<Retained<NSView>>,
     chat_visible: Cell<bool>,
     chat_width: Cell<f64>,
+    /// サイドバーの下部のウィジェット
+    sidebar_widgets: OnceCell<sidebar_widgets::SidebarWidgets>,
     /// 設定を開いているか（ウィンドウの中に重ねて出す）
     settings_visible: Cell<bool>,
     /// 設定の部品（分類の行と右側の中身）
@@ -1486,6 +1489,95 @@ define_class!(
         #[unsafe(method(showSettings:))]
         fn show_settings(&self, _sender: Option<&AnyObject>) {
             self.open_settings(None);
+        }
+
+        /// サイドバーのウィジェットの行を押した
+        #[unsafe(method(sidebarWidgetRowClicked:))]
+        fn sidebar_widget_row_clicked_action(&self, sender: &NSButton) {
+            self.sidebar_widget_row_clicked(sender.tag());
+        }
+
+        /// メディアのウィジェットの再生・一時停止
+        #[unsafe(method(sidebarMediaPlayPause:))]
+        fn sidebar_media_play_pause_action(&self, sender: &NSButton) {
+            self.sidebar_media_play_pause(sender.tag());
+        }
+
+        /// メディアのウィジェットの消音
+        #[unsafe(method(sidebarMediaMute:))]
+        fn sidebar_media_mute_action(&self, sender: &NSButton) {
+            self.sidebar_media_mute(sender.tag());
+        }
+
+        /// ウィジェットの右クリックのメニューで、出す・出さないを切り替えた
+        #[unsafe(method(sidebarWidgetMenuToggled:))]
+        fn sidebar_widget_menu_toggled(&self, sender: &NSMenuItem) {
+            if let Some(kind) = sidebar_widgets::WidgetKind::from_tag(sender.tag()) {
+                sidebar_widgets::toggle_widget(kind);
+            }
+        }
+
+        /// ウィジェットの右クリックの「ウィジェットを設定…」
+        #[unsafe(method(showWidgetSettings:))]
+        fn show_widget_settings(&self, _sender: Option<&AnyObject>) {
+            self.open_settings(Some(settings_window::Pane::Appearance));
+        }
+
+        /// 設定の、ウィジェットを出すかのスイッチ
+        #[unsafe(method(sidebarWidgetSwitched:))]
+        fn sidebar_widget_switched(&self, sender: &objc2_app_kit::NSSwitch) {
+            if let Some(kind) = sidebar_widgets::WidgetKind::from_tag(sender.tag()) {
+                sidebar_widgets::set_widget_enabled(
+                    kind,
+                    sender.state() == objc2_app_kit::NSControlStateValueOn,
+                );
+            }
+        }
+
+        /// 設定の、ウィジェットを上へ
+        #[unsafe(method(sidebarWidgetMoveUp:))]
+        fn sidebar_widget_move_up(&self, sender: &NSButton) {
+            if let Some(kind) = sidebar_widgets::WidgetKind::from_tag(sender.tag()) {
+                sidebar_widgets::move_widget(kind, true);
+            }
+        }
+
+        /// 設定の、ウィジェットを下へ
+        #[unsafe(method(sidebarWidgetMoveDown:))]
+        fn sidebar_widget_move_down(&self, sender: &NSButton) {
+            if let Some(kind) = sidebar_widgets::WidgetKind::from_tag(sender.tag()) {
+                sidebar_widgets::move_widget(kind, false);
+            }
+        }
+
+        /// 設定の、時計の行の書式
+        #[unsafe(method(clockFormatChanged:))]
+        fn clock_format_changed(&self, sender: &NSTextField) {
+            sidebar_widgets::set_clock_format(sender.tag(), &sender.stringValue().to_string());
+        }
+
+        /// 設定の、時計の行の文字の大きさ
+        #[unsafe(method(clockSizeChanged:))]
+        fn clock_size_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
+            sidebar_widgets::set_clock_size(sender.tag(), sender.selectedTag());
+        }
+
+        /// 設定の、時計の行の文字の太さ
+        #[unsafe(method(clockWeightChanged:))]
+        fn clock_weight_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
+            sidebar_widgets::set_clock_weight(sender.tag(), sender.selectedTag());
+        }
+
+        /// 設定の、時計の字体
+        #[unsafe(method(clockDesignChanged:))]
+        fn clock_design_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
+            sidebar_widgets::set_clock_design(sender.selectedTag());
+        }
+
+        /// 設定の、時計のそろえ方
+        #[unsafe(method(clockAlignmentChanged:))]
+        fn clock_alignment_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
+            sidebar_widgets::set_clock_alignment(sender.selectedTag());
         }
 
         /// 設定の分類の列の ×

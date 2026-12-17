@@ -148,6 +148,8 @@ pub(crate) trait WebViewExt {
         script: &str,
         completion: Option<&DynBlock<dyn Fn(*mut AnyObject, *mut NSError)>>,
     );
+    /// ページの音や動画の再生をすべて止める（iframe の中も）
+    fn pause_all_media(&self);
 }
 
 // SAFETY（以下の unsafe ブロックすべて）: WKWebView は MainThreadOnly なので、&self があれば
@@ -221,6 +223,10 @@ impl WebViewExt for WKWebView {
         unsafe {
             self.evaluateJavaScript_completionHandler(&NSString::from_str(script), completion);
         }
+    }
+    fn pause_all_media(&self) {
+        // SAFETY: 完了ハンドラなし（nil）で呼ぶだけ
+        unsafe { self.pauseAllMediaPlaybackWithCompletionHandler(None) };
     }
 }
 

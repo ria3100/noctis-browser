@@ -367,6 +367,11 @@ pub(crate) fn is_busy(id: SessionId) -> bool {
     with_session(id, |s| s.busy).unwrap_or(false)
 }
 
+/// 操作の確認に答えるのを待っているか
+pub(crate) fn has_pending_approval(id: SessionId) -> bool {
+    with_session(id, |s| !s.approvals.is_empty()).unwrap_or(false)
+}
+
 /// ユーザーの発言を送る。エージェントが止まっていれば起動する（会話があれば続きから）。
 /// `tabs` は添付したタブ（セッションのスペースのものだけを、識別子と題名・URL でエージェントに伝える）
 pub(crate) fn send_prompt(id: SessionId, text: &str, tabs: &[TabKey]) {

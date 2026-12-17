@@ -255,6 +255,8 @@ impl WindowController {
         let _ = self.ivars().tab_list_document.set(document.clone());
         sidebar.addSubview(&scroll);
 
+        // 下部のウィジェット（タブの一覧の下端を、その上端に付ける）
+        let widgets = self.make_sidebar_widgets(&sidebar, SIDEBAR_PADDING);
         let clip = scroll.contentView();
         let constraints = [
             new_tab
@@ -286,7 +288,7 @@ impl WindowController {
                 .constraintEqualToAnchor(&sidebar.trailingAnchor()),
             scroll
                 .bottomAnchor()
-                .constraintEqualToAnchor(&sidebar.bottomAnchor()),
+                .constraintEqualToAnchor_constant(&widgets.topAnchor(), -SIDEBAR_PADDING),
             document
                 .topAnchor()
                 .constraintEqualToAnchor(&clip.topAnchor()),

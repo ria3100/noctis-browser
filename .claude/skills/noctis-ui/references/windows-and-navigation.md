@@ -71,6 +71,11 @@
 - 幅は右端（`SidebarDivider`）のドラッグで `SIDEBAR_MIN_WIDTH`〜`SIDEBAR_MAX_WIDTH`（160〜480pt、既定 240pt）に変わる。
   `SIDEBAR_COMPACT_THRESHOLD`（110pt）より細くすると、コンパクト（`SIDEBAR_COMPACT_WIDTH` 52pt、アイコンだけ）になる。
   幅は NSUserDefaults の `SidebarWidth` に保存する（設定ウィンドウには置かない）。
+- サイドバーの下部のウィジェット（`window/sidebar_widgets.rs`）は、タブの一覧の下に角丸のカード（塗りは文字色の 6%、角 10pt、
+  間 8pt）を縦に並べる。時計のほかは中身があるときだけ出し、コンパクト表示とサイドバーを隠しているときは全部隠す。
+  中身は 1 秒ごとのタイマー（全ウィンドウ共通）で確かめ、要約が変わったときだけ行を作り直す。行は全体が押せる透明のボタンで、
+  メディアの再生・消音のボタンはその上に置く。並び順と出すかは `SidebarWidgets`（「agents,-media,…」）、
+  時計の見た目は `SidebarClock`（JSON）に保存し、設定の「外観」と右クリックのメニューで変える。
   表示・非表示・コンパクトの切り替えは `SIDEBAR_ANIMATION_DURATION`（0.25 秒）でアニメーションする。
 - 行は `TAB_ROW_HEIGHT`（32pt）。選択中の行は `labelColor` を、ライトでは `ADDRESS_BAR_FILL_ALPHA`、ダークでは `ACTIVE_ROW_DARK_FILL_ALPHA`（少し白く）で塗る（`ui::label_fill_color` でテーマに追従。Split View のグループの背景も同じ作り）。
   閉じるボタン（× は `TAB_CLOSE_SYMBOL_SIZE` 10pt）は、カーソルが乗った行（`NSTrackingArea` の `InVisibleRect`、`hovered_tab`）だけに出す（`refresh_row_close`）。
