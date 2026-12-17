@@ -32,7 +32,7 @@ const EDITOR_ROW_HEIGHT: f64 = 32.0;
 const EDITOR_TEXT_HEIGHT: f64 = 72.0;
 
 /// 文字数で切り詰める（切ったら … を付ける）
-fn truncate(text: &str, max: usize) -> String {
+pub(super) fn truncate(text: &str, max: usize) -> String {
     let flat = text.replace('\n', " ");
     if flat.chars().count() <= max {
         flat
@@ -104,7 +104,10 @@ impl WindowController {
             ),
             control: self.settings_button("追加…", sel!(addAgentPrompt:)),
         });
-        vec![(Some("よく使う依頼".into()), rows)]
+        vec![
+            (Some("よく使う依頼".into()), rows),
+            self.recipe_settings_section(),
+        ]
     }
 
     /// 一覧の 1 行の、上へ・下へ・編集・削除のボタン（tag は依頼の番号）
@@ -313,7 +316,7 @@ fn make_editor_fields(mtm: objc2::MainThreadMarker, prompt: &QuickPrompt) -> Edi
 }
 
 /// 項目を並べたポップアップ（`selected` 番目を選んでおく）
-fn choice_popup(
+pub(super) fn choice_popup(
     mtm: objc2::MainThreadMarker,
     titles: &[&str],
     selected: usize,

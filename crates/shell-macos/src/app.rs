@@ -49,6 +49,8 @@ define_class!(
             crate::content_blocker::rebuild_all();
             // 使っていないタブを探してスリープするタイマー
             crate::window::tab_sleep::start();
+            // レシピを決めた時刻に実行するタイマー
+            crate::window::start_recipe_scheduler();
             // 新しい版で増えた作業フォルダのファイル（AGENTS.md など）を、既にある作業フォルダに置く
             crate::window::space_terminal::fill_space_folders();
             crate::agent::start_debug_session();

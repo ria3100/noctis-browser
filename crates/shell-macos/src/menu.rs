@@ -29,6 +29,27 @@ thread_local! {
     static BOOKMARKS_MENU: OnceCell<Retained<NSMenu>> = const { OnceCell::new() };
     /// 「拡張機能」メニュー（開く前に、表示中のスペースで有効な拡張を並べ直す）
     static EXTENSIONS_MENU: OnceCell<Retained<NSMenu>> = const { OnceCell::new() };
+    /// 「表示」>「レシピを実行」のメニュー（レシピを変えたら並べ直す）
+    static RECIPES_MENU: OnceCell<Retained<NSMenu>> = const { OnceCell::new() };
+}
+
+/// 「表示」>「レシピを実行」（中身は refresh_recipes_menu で並べる）
+fn recipes_menu_item(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
+    let item = submenu(mtm, "レシピを実行", &[]);
+    if let Some(menu) = item.submenu() {
+        crate::window::fill_recipe_menu(&menu, None, mtm);
+        RECIPES_MENU.with(|m| {
+            let _ = m.set(menu);
+        });
+    }
+    item
+}
+
+/// 「表示」>「レシピを実行」を、いまのレシピで並べ直す
+pub(crate) fn refresh_recipes_menu(mtm: MainThreadMarker) {
+    if let Some(menu) = RECIPES_MENU.with(|m| m.get().cloned()) {
+        crate::window::fill_recipe_menu(&menu, None, mtm);
+    }
 }
 
 /// メニューバーを作る
@@ -260,6 +281,7 @@ fn view_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
                 item(mtm, "エージェント", Some(sel!(toggleChat:)), "a"),
                 NSEventModifierFlags::Command | NSEventModifierFlags::Control,
             ),
+            recipes_menu_item(mtm),
             item(
                 mtm,
                 "このページを AI で要約",

@@ -189,6 +189,16 @@ define_class!(
             }
         }
 
+        /// 「…」の「この会話をレシピにする…」
+        #[unsafe(method(saveAsRecipe:))]
+        fn save_as_recipe(&self, _sender: Option<&AnyObject>) {
+            if let (Some(session), Some(controller)) =
+                (self.ivars().session.get(), controller_for_view(self.view()))
+            {
+                controller.save_session_as_recipe(session);
+            }
+        }
+
         #[unsafe(method(toggleAttachment:))]
         fn toggle_attachment(&self, sender: Option<&NSMenuItem>) {
             let Some(key) = sender.and_then(|item| u64::try_from(item.tag()).ok()) else {
@@ -948,6 +958,11 @@ impl ChatPanel {
         menu.popUpMenuPositioningItem_atLocation_inView(None, NSEvent::mouseLocation(), None);
     }
 
+    /// 表示中の会話
+    pub(crate) fn session(&self) -> Option<SessionId> {
+        self.ivars().session.get()
+    }
+
     /// よく使う依頼を変えた。会話が空なら、ボタンを描き直す
     pub(crate) fn refresh_prompts(&self) {
         self.render();
@@ -1160,6 +1175,17 @@ impl ChatPanel {
             if kind != AgentKind::External {
                 menu.addItem(&NSMenuItem::separatorItem(mtm));
             }
+        }
+        if let Some(session) = self.ivars().session.get()
+            && agent::sessions()
+                .iter()
+                .any(|s| s.id == session && s.kind != AgentKind::External && !s.title.is_empty())
+        {
+            let action = sel!(saveAsRecipe:);
+            let item = menu_item(mtm, "この会話をレシピにする…", Some(action), "");
+            item.set_target_action(self, action);
+            menu.addItem(&item);
+            menu.addItem(&NSMenuItem::separatorItem(mtm));
         }
         for (title, action) in [
             ("ページの操作を確認しない", sel!(toggleAutoApprove:)),

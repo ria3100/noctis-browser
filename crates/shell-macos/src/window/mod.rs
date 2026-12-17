@@ -22,6 +22,8 @@ mod palette;
 pub(crate) mod passwords;
 mod peek;
 mod reader;
+mod recipe_settings;
+mod recipes;
 mod registry;
 mod responsive;
 mod settings;
@@ -45,6 +47,9 @@ mod translation;
 
 pub(crate) use layout::PAGE_CORNER_RADIUS;
 pub(crate) use new_tab_page::shortcuts_changed;
+pub(crate) use recipes::{
+    fill_recipe_menu, open_agent_session, start_scheduler as start_recipe_scheduler,
+};
 
 /// 広告とトラッカーの規則が変わった。すべてのウィンドウのタブに入れ直す
 pub(crate) fn refresh_content_blocking() {
@@ -1887,6 +1892,46 @@ define_class!(
             self.toggle_bilingual_translation();
         }
 
+        /// 「表示」>「レシピを実行」・サイドバーの見出しの右クリックのレシピ
+        #[unsafe(method(runRecipe:))]
+        fn run_recipe_action(&self, sender: Option<&NSMenuItem>) {
+            if let Some(id) = sender.and_then(recipes::recipe_id_of) {
+                self.run_recipe(&id);
+            }
+        }
+
+        /// 「レシピを管理…」
+        #[unsafe(method(showRecipeSettings:))]
+        fn show_recipe_settings(&self, _sender: Option<&AnyObject>) {
+            self.open_agent_settings();
+        }
+
+        /// 設定の「エージェント」のレシピの「追加…」
+        #[unsafe(method(addRecipe:))]
+        fn add_recipe_action(&self, _sender: Option<&AnyObject>) {
+            self.add_recipe();
+        }
+
+        /// 設定の「エージェント」のレシピの「実行」
+        #[unsafe(method(runRecipeAt:))]
+        fn run_recipe_at(&self, sender: &NSButton) {
+            if let Some(id) = Self::recipe_id_at(sender.tag()) {
+                self.run_recipe(&id);
+            }
+        }
+
+        /// 設定の「エージェント」のレシピの「編集…」
+        #[unsafe(method(editRecipe:))]
+        fn edit_recipe_action(&self, sender: &NSButton) {
+            self.edit_recipe(sender.tag());
+        }
+
+        /// 設定の「エージェント」のレシピの「削除」
+        #[unsafe(method(deleteRecipe:))]
+        fn delete_recipe_action(&self, sender: &NSButton) {
+            recipe_settings::delete_recipe(sender.tag());
+        }
+
         /// 「表示」>「リーダーモード」とアドレスバーのボタン
         #[unsafe(method(toggleReader:))]
         fn toggle_reader_action(&self, _sender: Option<&AnyObject>) {
@@ -1929,6 +1974,7 @@ define_class!(
                 });
             }
             let is_clip = action == Some(sel!(saveMarkdownClip:));
+            let is_recipe = action == Some(sel!(runRecipe:));
             // 並べる翻訳は、訳していないときだけ（原文に戻すのは「原文を表示」で行う）
             let is_bilingual = action == Some(sel!(translatePageBilingual:));
             let is_site_blocking = action == Some(sel!(toggleSiteContentBlocking:));
@@ -1978,7 +2024,7 @@ define_class!(
                 };
                 item.setTitle(&NSString::from_str(title));
             }
-            if is_ai_page || is_clip {
+            if is_ai_page || is_clip || is_recipe {
                 !self.is_private() && self.active_host().is_some()
             } else if is_reader {
                 self.active_host().is_some()

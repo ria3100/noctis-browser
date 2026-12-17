@@ -178,6 +178,12 @@
   会話が空のときは、案内の文の下によく使う依頼のボタン（丸い枠の `a.prompt`）と歯車（`a.settings`）を縦に並べ、
   `noctis-prompt:<番号|settings>` のリンクで受け取る（`agent_prompts.rs` が NSUserDefaults の `AgentQuickPrompts` に保存、
   設定の「エージェント」の一覧と編集のシートは `window/agent_prompt_settings.rs`）。外部のエージェントでは出さない。
+- エージェント・レシピ（`agent_recipes.rs` が NSUserDefaults の `AgentRecipes` に保存、実行と定期実行は `window/recipes.rs`、
+  設定の「エージェント」の「レシピ」の一覧と編集のシート・変数を尋ねるシートは `window/recipe_settings.rs`）。
+  実行する入口は「表示」>「レシピを実行」（`menu.rs` の `RECIPES_MENU`、レシピを変えたら `recipes_changed` で並べ直す。
+  コマンドパレットはメニューバーから項目を集めるので、ここにも出る）と、サイドバーのスペースの見出しの右クリックの
+  「レシピを実行」（そのスペースのものだけ）。エージェントのカラムの「…」に「この会話をレシピにする…」を置く。
+  決めた時刻の実行は 5 秒ごとのタイマーで確かめ、終わったら `notifications::notify_agent` で通知する（押すと会話を開く）。
   文字色・背景は `prefers-color-scheme` の CSS 変数で、ライトとダークを作り分ける。
 - 入力欄は AppKit の `NSTextView`（Enter で送信、Shift+Enter で改行）。背景は `labelColor` を
   `INPUT_FILL_ALPHA`（0.06）で塗り、`INPUT_BORDER_ALPHA`（0.14）の枠線を付けた `NSBox`（Custom、角の丸み 12pt）。

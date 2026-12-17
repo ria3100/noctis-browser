@@ -12,6 +12,7 @@
 
 mod agent;
 mod agent_prompts;
+mod agent_recipes;
 mod app;
 mod assistant;
 mod chat;

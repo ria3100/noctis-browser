@@ -162,7 +162,12 @@ thread_local! {
         RefCell::new(HashMap::new());
     static CENTER_DELEGATE: RefCell<Option<Retained<NotificationCenterDelegate>>> =
         const { RefCell::new(None) };
+    /// エージェントの通知の通し番号（通知の ID を重ねないため）
+    static AGENT_SERIAL: Cell<u64> = const { Cell::new(0) };
 }
+
+/// エージェントの通知の userInfo に入れる、会話の ID のキー
+const SESSION_KEY: &str = "agentSession";
 
 /// Web 通知を出せるか（.app から起動していて、WebKit の C API が見つかる）
 pub(crate) fn available() -> bool {
@@ -198,10 +203,64 @@ pub(crate) fn install(web_view: &WKWebView) {
     };
     (api.manager_set_provider)(manager, &raw const provider);
 
+    ensure_center_delegate();
+}
+
+/// 通知センターのデリゲートを入れる（まだなら。通知を押したときの処理と、前面でも出すため）
+fn ensure_center_delegate() {
+    if CENTER_DELEGATE.with(|d| d.borrow().is_some()) {
+        return;
+    }
     let delegate = NotificationCenterDelegate::new();
     UNUserNotificationCenter::currentNotificationCenter()
         .setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
     CENTER_DELEGATE.with(|d| *d.borrow_mut() = Some(delegate));
+}
+
+/// macOS に通知を出す許可を求める（決めてあれば何も尋ねない）
+pub(crate) fn request_authorization() {
+    if NSBundle::mainBundle().bundleIdentifier().is_none() {
+        return;
+    }
+    let done = RcBlock::new(|_granted: Bool, _error: *mut objc2_foundation::NSError| {});
+    UNUserNotificationCenter::currentNotificationCenter()
+        .requestAuthorizationWithOptions_completionHandler(
+            UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound,
+            &done,
+        );
+}
+
+/// エージェントの会話についての通知（レシピが終わった・確認を待っているなど）。押すとその会話を開く
+pub(crate) fn notify_agent(session: u64, title: &str, body: &str) {
+    if NSBundle::mainBundle().bundleIdentifier().is_none() {
+        return;
+    }
+    ensure_center_delegate();
+    request_authorization();
+    let content = UNMutableNotificationContent::new();
+    content.setTitle(&NSString::from_str(title));
+    content.setBody(&NSString::from_str(body));
+    content.setSound(Some(&UNNotificationSound::defaultSound()));
+    let user_info = NSDictionary::<NSString, AnyObject>::from_slices(
+        &[&*NSString::from_str(SESSION_KEY)],
+        &[NSNumber::new_u64(session).as_ref()],
+    );
+    // SAFETY: キーと値の型を消すだけ（NSDictionary<NSString, _> は NSDictionary と同じオブジェクト）
+    unsafe {
+        let user_info: &NSDictionary = &*(&raw const *user_info).cast::<NSDictionary>();
+        content.setUserInfo(user_info);
+    }
+    let serial = AGENT_SERIAL.with(|s| {
+        s.set(s.get() + 1);
+        s.get()
+    });
+    let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
+        &NSString::from_str(&format!("noctis-agent-{session}-{serial}")),
+        &content,
+        None,
+    );
+    UNUserNotificationCenter::currentNotificationCenter()
+        .addNotificationRequest_withCompletionHandler(&request, None);
 }
 
 /// スペースで、サイトの通知の許可を記録する。許可したら macOS にも通知を出す許可を求める。
@@ -410,14 +469,21 @@ define_class!(
             completion_handler: &block2::DynBlock<dyn Fn()>,
         ) {
             let user_info = response.notification().request().content().userInfo();
-            let id = user_info
-                .objectForKey(&*NSString::from_str("id"))
-                .and_then(|v| v.downcast::<NSNumber>().ok())
-                .map(|n| n.unsignedLongLongValue());
+            let number = |key: &str| {
+                user_info
+                    .objectForKey(&*NSString::from_str(key))
+                    .and_then(|v| v.downcast::<NSNumber>().ok())
+                    .map(|n| n.unsignedLongLongValue())
+            };
+            let id = number("id");
+            let session = number(SESSION_KEY);
             // メインスレッドで呼ばれるとは限らないので、メインスレッドで処理する
-            let block = RcBlock::new(move || match id {
-                Some(id) => notification_clicked(id),
-                None => {
+            let block = RcBlock::new(move || match (session, id) {
+                (Some(session), _) => {
+                    crate::window::open_agent_session(crate::agent::SessionId::from_raw(session));
+                }
+                (None, Some(id)) => notification_clicked(id),
+                (None, None) => {
                     if let Some(mtm) = MainThreadMarker::new() {
                         NSApplication::sharedApplication(mtm).activate();
                     }

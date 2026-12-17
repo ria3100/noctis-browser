@@ -274,6 +274,20 @@ impl WindowController {
             item.setTag(tag);
             menu.addItem(&item);
         }
+        // そのスペースのレシピ
+        if let Some(space) = space::all().into_iter().nth(index) {
+            let recipes = NSMenu::new(mtm);
+            super::recipes::fill_recipe_menu(&recipes, Some(&space.id), mtm);
+            for item in recipes.itemArray() {
+                if let Some(action) = item.action() {
+                    item.set_target_action(self, action);
+                }
+            }
+            let item = menu_item(mtm, "レシピを実行", None, "");
+            item.setSubmenu(Some(&recipes));
+            menu.addItem(&objc2_app_kit::NSMenuItem::separatorItem(mtm));
+            menu.addItem(&item);
+        }
         menu
     }
 
@@ -761,6 +775,8 @@ fn delete_space(mtm: MainThreadMarker, target: &Space) {
     library::remove_space(&target.id);
     crate::site_permissions::remove_space(&target.id);
     crate::shortcuts::remove_space(&target.id);
+    crate::agent_recipes::space_removed(&target.id);
+    super::recipes::recipes_changed();
     crate::content_blocker::remove_space(&target.id);
     crate::window::tab_groups::remove_space(&target.id);
     crate::agent::space_removed(&target.id);
