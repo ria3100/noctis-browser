@@ -50,3 +50,7 @@ settings-use-terminal-description = 윈도우 하단에서 터미널을 열 수 
 settings-tour = 둘러보기
 settings-tour-description = 처음 실행할 때 표시되는 소개
 settings-tour-show = 둘러보기 표시…
+settings-default-browser = 기본 브라우저
+settings-default-browser-description = 다른 앱의 링크를 noctis에서 엽니다
+settings-default-browser-is-default = noctis가 기본 브라우저입니다
+settings-default-browser-make = 기본으로 설정…

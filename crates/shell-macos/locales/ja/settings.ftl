@@ -50,3 +50,7 @@ settings-use-terminal-description = ウィンドウの下部にターミナル�
 settings-tour = ツアー
 settings-tour-description = 初回起動時に表示する紹介
 settings-tour-show = ツアーを表示…
+settings-default-browser = 既定のブラウザ
+settings-default-browser-description = ほかのアプリのリンクを noctis で開きます
+settings-default-browser-is-default = noctis が既定のブラウザです
+settings-default-browser-make = 既定にする…

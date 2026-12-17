@@ -50,3 +50,7 @@ settings-use-terminal-description = Permite abrir un terminal en la parte inferi
 settings-tour = Guía
 settings-tour-description = La introducción que se muestra en el primer inicio
 settings-tour-show = Mostrar la guía…
+settings-default-browser = Navegador predeterminado
+settings-default-browser-description = Abre en noctis los enlaces de otras apps
+settings-default-browser-is-default = noctis es tu navegador predeterminado
+settings-default-browser-make = Establecer como predeterminado…

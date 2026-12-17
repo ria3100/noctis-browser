@@ -1811,6 +1811,11 @@ define_class!(
             crate::tour::show(self.mtm(), crate::tour::Launch::Later);
         }
 
+        #[unsafe(method(makeDefaultBrowser:))]
+        fn make_default_browser(&self, _sender: Option<&AnyObject>) {
+            settings::make_default_browser();
+        }
+
         #[unsafe(method(newTabAgentChanged:))]
         fn new_tab_agent_changed(&self, sender: &objc2_app_kit::NSSwitch) {
             settings::set_new_tab_opens_agent(sender.state() == objc2_app_kit::NSControlStateValueOn);

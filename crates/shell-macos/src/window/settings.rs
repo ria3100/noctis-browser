@@ -4,10 +4,12 @@
 
 //! Reading and writing settings (theme, search engine, translation, ...). The window is in `settings_window.rs`.
 
+use block2::RcBlock;
 use noctis_core::SearchEngine;
 use objc2::MainThreadMarker;
+use objc2_app_kit::NSWorkspace;
 use objc2_app_kit::{NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication};
-use objc2_foundation::{NSString, NSUserDefaults};
+use objc2_foundation::{NSBundle, NSError, NSString, NSURL, NSUserDefaults};
 
 /// `SIDEBAR_COMPACT_WIDTH` means favicon-only tabs.
 pub(crate) const DEFAULTS_SIDEBAR_WIDTH: &str = "SidebarWidth";
@@ -25,6 +27,8 @@ const DEFAULTS_NEW_TAB_TERMINAL: &str = "NewTabOpensTerminal";
 const DEFAULTS_NEW_TAB_AGENT: &str = "NewTabOpensAgent";
 
 /// On when unset, so the bottom terminal stays for users from before the setting existed.
+/// Any web URL; asking macOS which app opens it tells the default browser.
+const DEFAULT_BROWSER_PROBE: &str = "https://example.com/";
 const DEFAULTS_USE_TERMINAL: &str = "UseTerminal";
 
 /// Whether the bottom terminal is available (space terminals always are).
@@ -44,6 +48,34 @@ pub(crate) fn set_terminal_enabled(on: bool) {
     for controller in super::all_controllers() {
         controller.apply_terminal_setting();
     }
+}
+
+/// Whether macOS opens web links from other apps in this app.
+pub(crate) fn is_default_browser() -> bool {
+    let Some(probe) = NSURL::URLWithString(&NSString::from_str(DEFAULT_BROWSER_PROBE)) else {
+        return false;
+    };
+    let handler = NSWorkspace::sharedWorkspace().URLForApplicationToOpenURL(&probe);
+    let ours = NSBundle::mainBundle().bundleURL();
+    handler.is_some_and(|handler| handler.path() == ours.path())
+}
+
+/// Asks macOS to make this app the default browser (it shows its own confirmation), then
+/// refreshes the General settings pane.
+pub(crate) fn make_default_browser() {
+    let completion = RcBlock::new(|_error: *mut NSError| {
+        crate::agent::on_main(|| {
+            for controller in super::all_controllers() {
+                controller.refresh_settings_pane(super::settings_window::Pane::General);
+            }
+        });
+    });
+    NSWorkspace::sharedWorkspace()
+        .setDefaultApplicationAtURL_toOpenURLsWithScheme_completionHandler(
+            &NSBundle::mainBundle().bundleURL(),
+            &NSString::from_str("http"),
+            Some(&completion),
+        );
 }
 
 pub(crate) fn new_tab_opens_terminal() -> bool {

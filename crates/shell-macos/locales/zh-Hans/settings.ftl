@@ -50,3 +50,7 @@ settings-use-terminal-description = 可在窗口底部打开终端
 settings-tour = 导览
 settings-tour-description = 首次启动时显示的介绍
 settings-tour-show = 显示导览…
+settings-default-browser = 默认浏览器
+settings-default-browser-description = 在 noctis 中打开其他 App 的链接
+settings-default-browser-is-default = noctis 是你的默认浏览器
+settings-default-browser-make = 设为默认…

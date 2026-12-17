@@ -50,3 +50,7 @@ settings-use-terminal-description = Lets you open a terminal at the bottom of th
 settings-tour = Tour
 settings-tour-description = The introduction shown on first launch
 settings-tour-show = Show Tour…
+settings-default-browser = Default browser
+settings-default-browser-description = Opens links from other apps in noctis
+settings-default-browser-is-default = noctis is your default browser
+settings-default-browser-make = Make Default…

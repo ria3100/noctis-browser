@@ -4,7 +4,7 @@
 
 //! App-wide handling: launch, quit, opening windows, saving tabs.
 
-use std::cell::{Cell, OnceCell};
+use std::cell::{Cell, OnceCell, RefCell};
 
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
@@ -12,7 +12,7 @@ use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSApplication, NSApplicationDelegate, NSApplicationTerminateReply, NSMenu, NSMenuDelegate,
 };
-use objc2_foundation::{NSNotification, NSObject, NSObjectProtocol};
+use objc2_foundation::{NSArray, NSNotification, NSObject, NSObjectProtocol, NSURL};
 use url::Url;
 
 use crate::session;
@@ -38,7 +38,9 @@ define_class!(
             crate::extensions::purge::run();
             // Apply the saved theme before any window opens.
             Theme::load().apply(mtm);
-            let url = location_argument().and_then(|arg| noctis_core::resolve_location(&arg, crate::window::search_engine()));
+            let url = location_argument()
+                .and_then(|arg| noctis_core::resolve_location(&arg, crate::window::search_engine()))
+                .or_else(|| PENDING_URLS.with_borrow_mut(|urls| (!urls.is_empty()).then(|| urls.remove(0))));
             let saved = session::load();
             crate::agent::load_sessions();
             crate::chat::install();
@@ -51,6 +53,7 @@ define_class!(
             // Adds missing template files (e.g. AGENTS.md) to existing space folders.
             crate::window::space_terminal::fill_space_folders();
             crate::agent::start_debug_session();
+            LAUNCHED.with(|l| l.set(true));
             if saved.is_empty() {
                 if crate::tour::should_show_at_launch() {
                     crate::tour::show(mtm, crate::tour::Launch::First { url });
@@ -64,6 +67,7 @@ define_class!(
                 let url = if index == last { url.clone() } else { None };
                 open_browser_window(mtm, Some(window), url, WindowKind::Normal);
             }
+            open_pending_urls(mtm);
             show_debug_chat();
             show_debug_settings();
         }
@@ -75,6 +79,20 @@ define_class!(
             crate::agent::shutdown();
             TERMINATING.with(|t| t.set(true));
             NSApplicationTerminateReply::TerminateNow
+        }
+
+        /// Links and files from other apps (as the default browser) open in new tabs.
+        #[unsafe(method(application:openURLs:))]
+        fn open_urls(&self, _app: &NSApplication, urls: &NSArray<NSURL>) {
+            let urls = urls.iter().filter_map(|url| {
+                let url = Url::parse(&url.absoluteString()?.to_string()).ok()?;
+                matches!(url.scheme(), "http" | "https" | "file").then_some(url)
+            });
+            PENDING_URLS.with_borrow_mut(|pending| pending.extend(urls));
+            // Before launch finishes or during the first-launch tour, the first window takes them.
+            if LAUNCHED.with(Cell::get) && !crate::tour::first_launch_active() {
+                open_pending_urls(self.mtm());
+            }
         }
 
         #[unsafe(method(applicationShouldTerminateAfterLastWindowClosed:))]
@@ -195,8 +213,33 @@ pub(crate) fn open_browser_window(
 /// The window opened at launch when there are no saved tabs (after the tour on first launch).
 pub(crate) fn open_first_window(mtm: MainThreadMarker, url: Option<Url>) {
     open_browser_window(mtm, None, url, WindowKind::Normal);
+    open_pending_urls(mtm);
     show_debug_chat();
     show_debug_settings();
+}
+
+/// Opens URLs received from other apps in new tabs of the front normal window (a new window if
+/// there is none) and brings it forward.
+fn open_pending_urls(mtm: MainThreadMarker) {
+    let urls = PENDING_URLS.with_borrow_mut(std::mem::take);
+    let mut urls = urls.into_iter();
+    let Some(first) = urls.next() else {
+        return;
+    };
+    let front = front_controller().filter(|c| !c.is_private());
+    let controller = if let Some(controller) = front {
+        controller.add_tab(controller.current_space(), Some(&first));
+        controller
+    } else {
+        open_browser_window(mtm, None, Some(first), WindowKind::Normal)
+    };
+    for url in urls {
+        controller.add_tab(controller.current_space(), Some(&url));
+    }
+    if let Some(window) = controller.window() {
+        window.makeKeyAndOrderFront(None);
+    }
+    NSApplication::sharedApplication(mtm).activate();
 }
 
 /// Saves every window's tabs for the next launch; skipped while terminating.
@@ -246,6 +289,13 @@ pub(crate) fn location_argument() -> Option<String> {
 
 thread_local! {
     pub(crate) static APP_CONTROLLER: OnceCell<Retained<AppController>> = const { OnceCell::new() };
+}
+
+thread_local! {
+    /// URLs from other apps waiting for a browser window.
+    static PENDING_URLS: RefCell<Vec<Url>> = const { RefCell::new(Vec::new()) };
+    /// Set once launch has opened (or deferred to the tour) the first windows.
+    static LAUNCHED: Cell<bool> = const { Cell::new(false) };
 }
 
 thread_local! {

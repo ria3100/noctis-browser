@@ -50,3 +50,7 @@ settings-use-terminal-description = Permet d’ouvrir un terminal en bas de la f
 settings-tour = Présentation
 settings-tour-description = L’introduction affichée au premier lancement
 settings-tour-show = Afficher la présentation…
+settings-default-browser = Navigateur par défaut
+settings-default-browser-description = Ouvre dans noctis les liens des autres apps
+settings-default-browser-is-default = noctis est votre navigateur par défaut
+settings-default-browser-make = Définir par défaut…

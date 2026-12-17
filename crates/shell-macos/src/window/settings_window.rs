@@ -727,7 +727,12 @@ impl WindowController {
     fn settings_sections(&self, pane: Pane) -> Vec<(Option<String>, Vec<Row>)> {
         match pane {
             Pane::General => vec![
-                (None, self.language_rows()),
+                (
+                    None,
+                    std::iter::once(self.default_browser_row())
+                        .chain(self.language_rows())
+                        .collect(),
+                ),
                 (
                     Some(tr!("settings-search")),
                     vec![Row {
@@ -864,6 +869,26 @@ impl WindowController {
     ) -> Retained<NSView> {
         let popup = form::popup(self.mtm(), items, selected, self, action, POPUP_WIDTH);
         Retained::into_super(Retained::into_super(Retained::into_super(popup)))
+    }
+
+    fn default_browser_row(&self) -> Row {
+        let is_default = super::settings::is_default_browser();
+        let button = button(
+            self.mtm(),
+            &tr!("settings-default-browser-make"),
+            self,
+            sel!(makeDefaultBrowser:),
+        );
+        button.setEnabled(!is_default);
+        Row {
+            title: tr!("settings-default-browser"),
+            description: Some(if is_default {
+                tr!("settings-default-browser-is-default")
+            } else {
+                tr!("settings-default-browser-description")
+            }),
+            control: Retained::into_super(Retained::into_super(button)),
+        }
     }
 
     fn language_rows(&self) -> Vec<Row> {
