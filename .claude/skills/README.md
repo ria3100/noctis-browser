@@ -1,15 +1,15 @@
-# Claude Code の skill
+# Claude Code skills
 
-| skill | 内容 |
+| Skill | Description |
 |---|---|
-| `rust-best-practices` | Rust を書く・直すときの指針 |
-| `rust-review` | Rust のコードレビューの手順 |
-| `noctis-ui` | noctis の AppKit UI を作る・変えるときの指針の設計・変更・レビューの指針（HIG の原則、AppKit での作り方、noctis の決まり、Liquid Glass） |
+| `rust-best-practices` | Guidelines for writing and fixing Rust |
+| `rust-review` | Procedure for reviewing Rust code |
+| `noctis-ui` | Guidelines for designing, changing and reviewing the noctis AppKit UI (HIG principles, building with AppKit, noctis conventions, Liquid Glass) |
 
-`rust-best-practices` と `rust-review` は [morganlinton/BeautifulRust](https://github.com/morganlinton/BeautifulRust)
-（MIT License、各ディレクトリの LICENSE を参照）の
-コミット `355776404b0a115df476401f86e3cbe2bc9cd15d` から、`SKILL.md` と `references/` だけを写したもの。
-更新するときは同じリポジトリから写し直す。
+`rust-best-practices` and `rust-review` are copies of only `SKILL.md` and `references/` from
+[morganlinton/BeautifulRust](https://github.com/morganlinton/BeautifulRust)
+(MIT License; see the LICENSE in each directory) at commit `355776404b0a115df476401f86e3cbe2bc9cd15d`.
+To update them, copy them again from the same repository.
 
-`noctis-ui` は noctis のために書いたもの（リポジトリと同じ MPL-2.0）。HIG は本文を写さず、リンクで参照する。API 名は macOS 26.5 SDK のヘッダーと
-objc2-app-kit 0.3.2 で確かめてある。SDK や objc2 を上げたら確かめ直す。
+`noctis-ui` was written for noctis (MPL-2.0, same as the repository). It links to the HIG instead of copying its text. API names were checked against the macOS 26.5 SDK headers and
+objc2-app-kit 0.3.2. Recheck them after upgrading the SDK or objc2.

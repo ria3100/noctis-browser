@@ -1,131 +1,131 @@
-# noctis の機能
+# noctis features
 
-noctis の機能の一覧です。操作はすべてメニューバーからもできます。
+A list of noctis features. Every action is also available from the menu bar.
 
-## ウィンドウと画面の構成
+## Window and layout
 
-- タイトルバーとツールバーを 1 段にまとめた画面です。ページは、ウィンドウより一回り小さい角丸の板に表示します。
-- ツールバー・サイドバー・新しいタブのページ・エージェントのカラム・下部のターミナルは、デスクトップがぼけて透けて見えます。ウィンドウがアクティブのときは少し透け具合を抑え、非アクティブのときはより透けます。
-- テーマは「システムに合わせる・ライト・ダーク」から選べます（設定）。
-- 設定（⌘,）は別のウィンドウにせず、本体のウィンドウの中に出します。サイドバーの位置で「一般・外観・タブ・エージェント・プライバシー・拡張機能・サイトの許可」を選び、ページの位置に設定を並べます。分類の列の右上の × か Esc で閉じます（開いたまま別のタブに切り替えたときも閉じます）。開いている間、アドレスバーには `noctis://settings/general` のような URL を出し、アドレスバーにこの URL（`noctis://settings/privacy` など）を入れても開けます。ほかの URL を入れると、設定を閉じてそのページを開きます。
-- プライベートウィンドウでは、暗い外観と紫のアドレスバーで通常のウィンドウと見分けられます。履歴を残さず、Cookie などはほかのウィンドウと共有しません。
-- ウィンドウの位置と大きさ、開いているタブ、サイドバーの開閉状態、エージェント・ターミナルのタブごとの開閉状態、幅・高さは、次の起動で元に戻ります。
+- The title bar and toolbar are combined into a single row. Pages are shown on a rounded panel slightly smaller than the window.
+- The toolbar, sidebar, new tab page, agent column and bottom terminal show a blurred view of the desktop behind them. They are slightly less translucent when the window is active and more translucent when it is inactive.
+- The theme can be System, Light or Dark (「システムに合わせる・ライト・ダーク」) in Settings.
+- Settings (⌘,) opens inside the main window rather than in a separate window. The categories General, Appearance, Tabs, Agent, Privacy, Extensions and Site Permissions (「一般・外観・タブ・エージェント・プライバシー・拡張機能・サイトの許可」) appear where the sidebar is, and their settings appear where the page is. Close it with the × at the top right of the category column or with Esc (it also closes when you switch to another tab). While Settings is open, the address bar shows a URL such as `noctis://settings/general`, and entering such a URL (e.g. `noctis://settings/privacy`) in the address bar opens it. Entering any other URL closes Settings and opens that page.
+- Private windows are distinguished from normal windows by a dark appearance and a purple address bar. They keep no history and do not share cookies or other data with other windows.
+- The window position and size, open tabs, sidebar visibility, per-tab visibility of the agent column and terminal, and their widths and heights are restored on the next launch.
 
-## タブとサイドバー
+## Tabs and sidebar
 
-- タブはサイドバーに縦に並べます。ドラッグで並べ替えられます。閉じるボタンは、カーソルを乗せたタブだけに出ます（アイコンだけの細い表示では、カーソルを乗せたタブのアイコンの左上に出ます）。
-- エージェントがタブを操作しているとき、タブの会話でエージェントが返答しているとき、タブのターミナルで Claude Code などが動いているとき（進み具合の報告 OSC 9;4 を送るもの）は、タブの右端に黄色い丸が点滅します。スペースのターミナルで Claude Code などが動いているときは、サイドバーのスペース名の右端（たたむ矢印の左）に同じ丸が点滅します。
-- サイドバーは幅を変えられます。一定より狭くすると、アイコンだけのコンパクト表示になります（「表示」メニューからも切り替えられます）。
-- 音を出しているタブには印が付き、消音にできます。
-- **ウィジェット**: サイドバーの下部に、角丸のカードで次を出します（アイコンだけの細い表示と、サイドバーを隠しているときは出しません）。どれを出すかと並び順は、設定の「外観」（上下のボタンとスイッチ）か、ウィジェットを右クリックして選べます。
-  - エージェント: エージェントが操作・返答しているタブ、ターミナルで Claude Code などが動いているタブとスペースのターミナル、操作の確認を待っているタブ（橙色）。押すとそのタブやターミナル（確認待ちならエージェントのカラム）へ移ります。動いているものがあるときだけ出します。
-  - ダウンロード: ダウンロード中のもの（進み具合）と、終わってから 5 分以内のもの（押すと開く）。あるときだけ出します。
-  - メディア: 音を出しているタブ。再生・一時停止と消音のボタンがあり、押すとそのタブへ移ります。ウィジェットで一時停止したタブは、タブを閉じるまで出したままにします。
-  - 時計: いつも出します。最大 3 行で、行ごとに日付の書式（`H:mm`、`M月d日 (E)` など。空にした行は出しません）・文字の大きさ・太さを、全体で字体（標準・丸み・等幅・セリフ）とそろえ方（左・中央）を選べます。
-- タブを右クリックすると、ピン留め・フォルダ・Split View・スリープ・閉じるを選べます。
-- **ピン留め**: スペースの先頭に並び、閉じるボタンの代わりにピンが出ます（押すと外す）。次の起動でも残ります。
-- **フォルダ**: スペースの中でタブをまとめます。見出しを押すとたたみ、右クリックで名前の変更と削除ができます。タブをドラッグしてフォルダの見出しやフォルダの中のタブに重ねるとフォルダに入り、フォルダの外のタブに重ねるか一覧のいちばん下まで動かすとフォルダから出ます（たたんだフォルダに入れると開きます。ピン留めしたタブはフォルダに入りません）。
-- **同じサイトのタブをまとめる**: ピン留めとフォルダの外で、同じサイト（ホスト名。先頭の www. は除く）のタブが 3 つ以上あると、最初のタブの位置に見出し（ファビコン・名前・件数）を出し、その下に字下げしてまとめます。一度まとめると、2 つに減ってもまとめたままで、1 つになると戻します。見出しの名前は、タブの題名のうちホスト名と同じ部分（「… · GitHub」の GitHub）か、すべてのタブの題名が共通に持つ前後の部分で、なければホスト名です。中のタブの題名からはその部分を省きます。見出しを押すとたたみ（たたんだ中のタブに切り替えると開きます）、右クリックで「まとめて閉じる」「新しいフォルダに移す」「このサイトはまとめない」を選べます。設定の「タブ」で切り替えられ（既定は入）、まとめないことにしたサイトもそこで解除できます。Split View の組のタブとプライベートウィンドウではまとめません。
-- **Split View**: 「表示」>「Split View」で、表示中のタブの右に新しいタブを開いて左右に分けます（ほかのタブと組むときは、そのタブを右クリックして「表示中のタブと Split View」。サイドバーでタブをほかのタブの行の真ん中に重ねて離しても組めます。重ねた先のタブが左、ドラッグしたタブが右になります）。サイドバーでは、2 つのタブを上下に並べ（左のタブが上、右のタブが下）、背景と枠でひとつのグループにまとめます（片方のタブをもう一方の位置へドラッグすると左右が入れ替わります。組の外の位置へドラッグすると Split View をやめて、そこへ移ります。タブを右クリックして Split View をやめられます。たたんだフォルダの中の組のタブに切り替えると、フォルダが自動で開きます）。ツールバーのアドレスバーも左右に分かれてそれぞれのページの真上に並び（左右を 50:50 とみなした位置）、操作の対象でない側は URL を表示します（押すとそちらが操作の対象になります）。それぞれのアドレスバーの左には、そのページの戻る・進む・再読み込みのボタンが並びます（ツールバーの左の戻る・進む・再読み込みは、Split View の間は隠れます）。クリックしたほうが操作の対象になります。間の境目をドラッグすると左右の幅を変えられ、中央の近くでは 50:50 に吸い付きます（ダブルクリックで 50:50 に戻ります）。組み合わせと幅は次の起動でも残ります。
-- **スリープ**: 30 分表示していないタブは、ページを閉じてメモリを空けます。次に表示すると読み込み直します（設定で切り替え）。
-- **新しいタブでターミナル・エージェントを開く**: 設定の「タブ」で入にすると、新しいタブを開いたときに、そのタブで下部のターミナルやエージェントのカラムも開きます（既定は切。エージェントはプライベートウィンドウを除く）。
+- Tabs are listed vertically in the sidebar and can be reordered by dragging. The close button appears only on the hovered tab (in the narrow icon-only view, it appears at the top left of the hovered tab's icon).
+- A blinking yellow dot appears at the right end of a tab while an agent is operating the tab, while an agent is replying in the tab's conversation, or while Claude Code or a similar tool is running in the tab's terminal (tools that send OSC 9;4 progress reports). While Claude Code or similar is running in a space terminal, the same dot blinks at the right end of the space name in the sidebar (left of the collapse arrow).
+- The sidebar can be resized. Below a certain width it switches to a compact icon-only view (this can also be toggled from the View (「表示」) menu).
+- Tabs playing audio are marked and can be muted.
+- **Widgets**: Rounded cards at the bottom of the sidebar show the following (not shown in the narrow icon-only view or when the sidebar is hidden). Choose which widgets to show and their order under Appearance (「外観」) in Settings (up/down buttons and switches), or by right-clicking a widget.
+  - Agent: tabs where an agent is operating or replying, tabs and space terminals where Claude Code or similar is running, and tabs waiting for action confirmation (orange). Clicking one moves to that tab or terminal (or to the agent column if it is waiting for confirmation). Shown only while something is running.
+  - Downloads: downloads in progress (with progress) and those finished within the last 5 minutes (click to open). Shown only when there are any.
+  - Media: tabs playing audio, with play/pause and mute buttons; clicking one moves to that tab. A tab paused from the widget stays in the widget until the tab is closed.
+  - Clock: always shown. Up to 3 lines; for each line you can choose the date format (`H:mm`, `M月d日 (E)`, etc.; empty lines are hidden), text size and weight, and for the whole widget the typeface (standard, rounded, monospaced, serif) and alignment (left, center).
+- Right-clicking a tab offers Pin, Folder, Split View, Sleep and Close.
+- **Pinning**: Pinned tabs are listed at the top of the space and show a pin instead of the close button (click it to unpin). They persist across launches.
+- **Folders**: Group tabs within a space. Click the header to collapse; right-click to rename or delete. Dragging a tab onto a folder header or onto a tab inside a folder moves it into the folder; dragging it onto a tab outside the folder or to the very bottom of the list moves it out (dropping into a collapsed folder expands it; pinned tabs cannot go into folders).
+- **Grouping tabs from the same site**: Outside pinned tabs and folders, when there are 3 or more tabs from the same site (host name, ignoring a leading www.), a header (favicon, name, count) appears at the position of the first tab and the tabs are indented beneath it. Once grouped, the group remains even if it drops to 2 tabs, and is dissolved when only 1 remains. The header name is the part of the tab titles that matches the host name (the "GitHub" in "… · GitHub"), or else a leading or trailing part shared by all the tab titles, or else the host name; that part is omitted from the titles of the tabs inside. Click the header to collapse (switching to a tab inside a collapsed group expands it). Right-click it for Close All, Move to New Folder and Don't Group This Site (「まとめて閉じる」「新しいフォルダに移す」「このサイトはまとめない」). This can be toggled under Tabs (「タブ」) in Settings (on by default), where sites set not to be grouped can also be restored. Tabs in a Split View pair and private windows are not grouped.
+- **Split View**: View > Split View (「表示」>「Split View」) opens a new tab to the right of the current tab and splits the view left and right (to pair with another tab, right-click that tab and choose Split View with Current Tab (「表示中のタブと Split View」); you can also drag a tab in the sidebar and drop it on the middle of another tab's row, which puts the target tab on the left and the dragged tab on the right). In the sidebar, the two tabs are stacked (left tab on top, right tab below) and grouped with a background and border (dragging one tab onto the other's position swaps sides; dragging it outside the pair ends Split View and moves it there; you can also end Split View by right-clicking a tab; switching to a paired tab inside a collapsed folder expands the folder automatically). The address bar in the toolbar also splits, with each half placed directly above its page (positioned as if the split were 50:50); the side not in focus shows its URL (click it to make it the focused side). Each address bar has back, forward and reload buttons for its page on its left (the toolbar's own back, forward and reload buttons on the left are hidden during Split View). The side you click becomes the focused side. Drag the divider to change the widths; it snaps to 50:50 near the center (double-click to reset to 50:50). The pairing and widths persist across launches.
+- **Sleep**: Tabs not shown for 30 minutes have their page closed to free memory, and are reloaded the next time they are shown (can be toggled in Settings).
+- **Open terminal and agent in new tabs**: When turned on under Tabs (「タブ」) in Settings, opening a new tab also opens the bottom terminal and the agent column in that tab (off by default; the agent is excluded in private windows).
 
-## スペース
+## Spaces
 
-- タブ・Cookie などのサイトのデータ・履歴・ブックマーク・サイトの許可・新しいタブのショートカットを、スペースごとに分けます（初期は Personal）。
-- すべてのスペースのタブを、サイドバーにスペースごとのグループとして並べます。
-- スペースには名前・アイコン・色を付けられます。削除すると、そのスペースのデータも消えます。
+- Tabs, site data such as cookies, history, bookmarks, site permissions and new tab shortcuts are kept separate per space (the initial space is Personal).
+- Tabs from all spaces are listed in the sidebar, grouped by space.
+- Spaces can have a name, icon and color. Deleting a space also deletes its data.
 
-## アドレスバーと検索
+## Address bar and search
 
-- カプセル形のアドレスバーです。URL を入力すれば開き、それ以外は検索します。クリックすると全体を選んだ状態になります。
-- 入力中は、ブックマークと履歴から候補を出します。
-- パスワードの欄があるページでは、アドレスバーに鍵のボタンが出ます（読み込んだ後に現れた欄にも合わせて出し入れします）。押すと macOS のパスワードアプリを開きます（「編集」>「パスワードアプリを開く」でも開けます）。WKWebView を使うブラウザからは iCloud キーチェーンのパスワードを読めないため、自動入力はしません。
-- 検索エンジンは Google（既定）・Bing・DuckDuckGo・Yahoo! JAPAN・Brave Search から選べます（設定）。
-- 鍵のアイコンから、接続の安全性と証明書を確かめられます。証明書のエラーは警告のページで知らせます。例外として認めることもできます。
+- A capsule-shaped address bar. Entering a URL opens it; anything else is searched. Clicking it selects all of its contents.
+- While typing, suggestions come from bookmarks and history.
+- On pages with a password field, a key button appears in the address bar (it also appears or disappears for fields added after loading). Clicking it opens the macOS Passwords app (also available from Edit > Open Passwords App (「編集」>「パスワードアプリを開く」)). Browsers built on WKWebView cannot read iCloud Keychain passwords, so there is no autofill.
+- The search engine can be Google (default), Bing, DuckDuckGo, Yahoo! JAPAN or Brave Search (in Settings).
+- The lock icon shows the connection security and certificate. Certificate errors are reported on a warning page, and an exception can be allowed.
 
-## 新しいタブのページ
+## New tab page
 
-- 何も開いていないタブに、検索の入力欄とショートカットを表示します。起動して開くタブがないときも、このページを出します。
-- ショートカットはスペースごとに最大 10 件までで、サイトのアイコンと題名で並べます。右クリックで編集・削除できます。
+- Empty tabs show a search field and shortcuts. This page is also shown at launch when there are no tabs to open.
+- Each space has up to 10 shortcuts, shown with the site icon and title. Right-click to edit or delete.
 
-## ページの表示と操作
+## Viewing and interacting with pages
 
-- ページ内検索（Liquid Glass のバー）、ズーム、再読み込み、戻る・進む（2 本指スワイプ）があります。
-- カーソルを乗せたリンクの URL を、ページの左下に表示します。
-- **リンクのプレビュー**: ⇧ を押しながらリンクをクリックする（または右クリックの「リンクをプレビュー」）と、タブを増やさずにページの上に表示します。周りのクリックか Esc で閉じ、「タブで開く」で普通のタブにします。
-- **リーダーモード**（「表示」>「リーダーモード」、⇧⌘R、アドレスバーのボタン）: 記事の本文だけを、読みやすい文字組みでページの上に重ねて表示します（広告やメニューを除く。ライトとダークに合わせます）。本文の取り出しは dom_smoothie（Firefox のリーダービューの Readability.js を Rust に移したもの）で行います。中のリンクはタブで開き（⌘ を押すと新しいタブ）、別のページに移ると閉じます。
-- **Markdown で保存**（「ファイル」>「Markdown で作業フォルダに保存」、リーダーモードの「Markdown で作業フォルダに保存」）: 本文を Markdown にして、スペースの作業フォルダの `clips/` に `日付-題名.md` で保存します（先頭に題名・URL・保存日時）。スペースのターミナルのエージェントからも読めます。プライベートウィンドウでは使えません。
-- **ページを翻訳**: macOS の翻訳機能を使い、端末の中で訳します。設定の「翻訳」で Claude Code（Haiku）か Antigravity（Gemini 4 Hydrogen）を選ぶと、そのエージェントの軽いモデルに頼んで訳します。訳文はページごとに覚え、同じ文はもう一度頼みません。覚えた訳文は、ページを移ったとき・タブを閉じたとき・30 分使わなかったときに消します（プライベートウィンドウでは macOS の翻訳を使います）。「原文と訳文を並べて翻訳」では、段落ごとに原文の下に訳文を並べます。アドレスバーの翻訳のボタンでも訳す・原文に戻すを切り替えられます（訳しているときは青く表示）。
-- **その場で解説**: 選んだ文字を右クリックして「選択した部分をその場で解説」を選ぶと、すぐ下に短い解説を出します。Apple Intelligence を使い、端末の中で処理します（使えない Mac では、エージェントで解説する道を示します）。
-- **PDF として書き出す**ことができます。
-- ページからのダイアログ（alert・confirm・prompt・ファイルの選択）は、シートで表示します。
-- Web 通知を macOS の通知センターに出します。
-- ダウンロードの一覧があります。
-- **Web インスペクタ**を noctis の中に開けます。
-- **レスポンシブデザインモード**（「開発」メニュー、⌥⌘R）: 主要な iPhone・iPad・MacBook の大きさでページを表示します。縦横の切り替え、画面の倍率、iPhone の User Agent も選べます。
+- Find in page (a Liquid Glass bar), zoom, reload, and back/forward (two-finger swipe).
+- The URL of the hovered link is shown at the bottom left of the page.
+- **Link preview**: Shift-clicking a link (or choosing Preview Link (「リンクをプレビュー」) from the context menu) shows it over the page without opening a new tab. Click outside or press Esc to close; Open in Tab (「タブで開く」) turns it into a normal tab.
+- **Reader mode** (View > Reader Mode (「表示」>「リーダーモード」), ⇧⌘R, or the address bar button): Shows only the article text in readable typography, overlaid on the page (ads and menus removed; follows light and dark). The text is extracted with dom_smoothie (a Rust port of Readability.js, used by Firefox Reader View). Links inside open in the tab (⌘ for a new tab), and Reader mode closes when you navigate to another page.
+- **Save as Markdown** (File > Save as Markdown to Working Folder (「ファイル」>「Markdown で作業フォルダに保存」), or the same button in Reader mode): Converts the article to Markdown and saves it as `<date>-<title>.md` in `clips/` in the space's working folder (with title, URL and save time at the top). Agents in the space terminal can read it too. Not available in private windows.
+- **Translate page**: Translates on-device using macOS's translation feature. If you choose Claude Code (Haiku) or Antigravity (Gemini 4 Hydrogen) under Translation (「翻訳」) in Settings, translation is requested from that agent's lightweight model. Translations are remembered per page, so the same text is not requested twice. Remembered translations are discarded when you leave the page, close the tab, or after 30 minutes of inactivity (private windows use macOS translation). Translate Side by Side (「原文と訳文を並べて翻訳」) shows each paragraph's translation below the original. The translate button in the address bar also toggles between translation and the original (it is blue while translated).
+- **Explain in place**: Right-click selected text and choose Explain Selection in Place (「選択した部分をその場で解説」) to show a short explanation right below it. It uses Apple Intelligence and runs on-device (on Macs where it is unavailable, it suggests explaining with an agent instead).
+- Pages can be **exported as PDF**.
+- Dialogs from pages (alert, confirm, prompt, file selection) are shown as sheets.
+- Web notifications are delivered to macOS Notification Center.
+- There is a downloads list.
+- The **Web Inspector** can be opened inside noctis.
+- **Responsive Design Mode** (Develop (「開発」) menu, ⌥⌘R): Shows the page at the sizes of popular iPhone, iPad and MacBook models. Orientation, display scale and an iPhone User Agent can also be selected.
 
-## 広告とトラッカーのブロック
+## Ad and tracker blocking
 
-- よく知られた広告・計測・トラッカーのドメインへの読み込みを止めます（設定でまとめて切り替え。既定で有効）。
-- フィルタ一覧（EasyList・EasyPrivacy・AdGuard Japanese）で、広告・トラッカーの読み込みを止め、広告の枠を隠します。EasyList Cookie で Cookie の同意バナーを隠します（同意のボタンは押しません）。一覧は起動したときに配布元から取得して 4 日ごとに取得し直し、WebKit の規則に変えて使います（一覧の書き方のうち、WebKit で表せないものは使いません）。初めて取得したときは、それより前に開いたページには効かないので、読み込み直してください。
-- **Cookie の同意を拒否**: 主な同意管理ツール（OneTrust・Didomi・Cookiebot・Usercentrics）を使うサイトでは、読み込みが終わってから 15 秒の間ツールを探し、ツールの JavaScript の API で「すべて拒否」と答えます（ボタンは押しません）。すでに同意か拒否を選んだサイトと、アドレスバーの盾のボタンでブロックを止めたサイトでは答えません。ほかのツールのバナーは隠すだけです。設定の「プライバシー」で切り替えられます（既定は入）。
-- 「ブロックしない」にしたサイトは、フィルタ一覧の規則ではすべてのスペースで止めます（一覧の規則はスペースで共通のため）。切り替えると一覧を組み立て直し、終わるとそのサイトのタブを読み込み直します。
-- アドレスバーの盾のアイコン（または「表示」メニュー）で、開いているページのドメインごとにブロックを止められます。スペースごとに保存します。
+- Blocks loads from well-known ad, analytics and tracker domains (toggled as a whole in Settings; on by default).
+- Filter lists (EasyList, EasyPrivacy, AdGuard Japanese) block ad and tracker loads and hide ad slots. EasyList Cookie hides cookie consent banners (without clicking consent buttons). The lists are fetched from their sources at launch and refetched every 4 days, then converted into WebKit rules (list syntax that WebKit cannot express is not used). The first time the lists are fetched, they do not apply to pages opened before that, so reload those pages.
+- **Reject cookie consent**: On sites using major consent management platforms (OneTrust, Didomi, Cookiebot, Usercentrics), noctis looks for the platform for 15 seconds after loading finishes and answers "reject all" through the platform's JavaScript API (without clicking buttons). It does not answer on sites where you have already accepted or rejected, or where blocking is disabled with the shield button in the address bar. Banners from other platforms are only hidden. Can be toggled under Privacy (「プライバシー」) in Settings (on by default).
+- A site set to "don't block" is exempted from filter list rules in all spaces (because list rules are shared across spaces). Toggling this rebuilds the lists, and the site's tabs are reloaded when that finishes.
+- The shield icon in the address bar (or the View (「表示」) menu) disables blocking per domain for the open page. This is saved per space.
 
-## Web 拡張機能
+## Web extensions
 
-- Chrome ウェブストアの拡張のページの URL、ファイル（.crx・ZIP・manifest.json の入ったフォルダ）、インストール済みのアプリに入っている Safari 拡張から、Web 拡張機能を入れられます（設定の「拡張機能」）。Firefox の拡張には対応しません。
-- 入れる前に、拡張が読み書きするサイトと権限、noctis（WebKit）では使えない権限を見せて確認します。使えない権限を使う部分は動きません。
-- 拡張の設定や保存データはスペースごとに分かれます。スペースごとに有効・無効を切り替えられます。プライベートウィンドウでは、許可した拡張だけが動きます。
-- 拡張のボタンはツールバーのパズルのボタンにまとめ、「ツールバーに表示」にしたものはツールバーに並べます。メニューバーの「拡張機能」メニューからも使えます。
-- Chrome ウェブストアから入れた拡張は、1 日 1 回更新を確かめます。
-- 拡張を削除すると、拡張がすべてのスペースに保存した設定（`chrome.storage`）とデータも消します。拡張のページのデータ（ローカルストレージなど）は、次に起動したときに消します。
+- Web extensions can be installed from a Chrome Web Store extension page URL, from a file (.crx, ZIP, or a folder containing manifest.json), or from Safari extensions bundled in installed apps (Extensions (「拡張機能」) in Settings). Firefox extensions are not supported.
+- Before installing, noctis shows the sites and permissions the extension reads and writes, and any permissions noctis (WebKit) does not support, and asks for confirmation. Parts that use unsupported permissions do not work.
+- Extension settings and stored data are separate per space, and extensions can be enabled or disabled per space. In private windows, only allowed extensions run.
+- Extension buttons are collected under the puzzle button in the toolbar; those set to Show in Toolbar (「ツールバーに表示」) are placed in the toolbar. They are also available from the Extensions (「拡張機能」) menu in the menu bar.
+- Extensions installed from the Chrome Web Store are checked for updates once a day.
+- Removing an extension also deletes the settings (`chrome.storage`) and data it saved in all spaces. Data of the extension's pages (local storage, etc.) is deleted at the next launch.
 
-## コマンドパレット
+## Command palette
 
-- ⌘K で、タブ（すべてのウィンドウ・スペース）、メニューの操作、ブックマークと履歴、検索、AI への質問をキーボードだけで呼び出せます。
+- ⌘K brings up tabs (across all windows and spaces), menu actions, bookmarks and history, search, and questions to AI, using only the keyboard.
 
-## 履歴・ブックマーク・閲覧データ
+## History, bookmarks and browsing data
 
-- 履歴とブックマークを、それぞれ一覧のウィンドウで見られます。履歴は期間を選んで消せます。
-- キャッシュ、Cookie とサイトのデータを消せます（設定）。Web 拡張機能のページが保存したデータも一緒に消します。
+- History and bookmarks can each be viewed in a list window. History can be cleared for a chosen time range.
+- Cache, cookies and site data can be cleared (in Settings). Data saved by web extension pages is cleared as well.
 
-- **ほかのブラウザから取り込む**（「ファイル」>「ほかのブラウザから取り込む…」）: Safari・Chrome 系（Chrome・Arc・Brave・Edge・Vivaldi・Opera。プロファイルごと）・Firefox 系（Firefox・Zen）のブックマークと履歴を、選んだスペースに足します。同じ URL は重ねず（履歴は新しい訪問日時と多い訪問回数を残す）、フォルダは平らにします。取り込むブラウザは開いたままでかまいません。Safari のデータを読むには、システム設定で noctis にフルディスクアクセスを許可する必要があります（許可がなければ案内を出します）。プライベートウィンドウでは使えません。
+- **Import from other browsers** (File > Import from Other Browsers… (「ファイル」>「ほかのブラウザから取り込む…」)): Adds bookmarks and history from Safari, Chromium-based browsers (Chrome, Arc, Brave, Edge, Vivaldi, Opera; per profile) and Firefox-based browsers (Firefox, Zen) to the chosen space. Duplicate URLs are merged (history keeps the latest visit time and the higher visit count), and folders are flattened. The source browser may stay open. Reading Safari data requires granting noctis Full Disk Access in System Settings (noctis shows guidance if it is missing). Not available in private windows.
 
-## サイトの許可
+## Site permissions
 
-- 通知・カメラ・マイク・位置情報・AI の操作の許可を、サイトごと・スペースごとに保存します。
-- 設定の「サイトの許可」（「noctis」>「サイトの許可…」、`noctis://settings/site-permissions`）で、一覧から変更・削除できます。最後にアクセスした日時も表示します。
+- Permissions for notifications, camera, microphone, location and AI actions are saved per site and per space.
+- Under Site Permissions (「サイトの許可」) in Settings (noctis > Site Permissions… (「noctis」>「サイトの許可…」), `noctis://settings/site-permissions`), permissions can be changed or removed from a list. The last access time is shown as well.
 
-## 下部のターミナル
+## Bottom terminal
 
-- ウィンドウの下部に、Ghostty（libghostty）のターミナルを開けます。高さは変えられます。
-- ターミナルはタブごとです。タブを切り替えると、そのタブのターミナルに切り替わり、そのタブで開いていなければ閉じます（Split View のときは左のタブのもの）。シェルはそのタブのスペースの作業フォルダ（`~/noctis/<スペース名>`。プライベートウィンドウではホーム）で起動し、タブを閉じると終了します。開閉の状態は次の起動でも残ります（シェルは新しく起動し直します）。
-- **スペースのターミナル**: タブごとのものとは別に、スペースごとのターミナルを持てます。ターミナルの上端の帯の「+」（または「表示」>「スペースのターミナルを追加」、⌃⌥`）で追加し、帯で「Page」（表示中のタブのターミナル）とスペースのターミナルを切り替えます。帯の項目はサイドバーのタブと同じ見た目で、選んでいるものが塗られ、カーソルを乗せると × で閉じられます。中で Claude Code などが動いている項目には黄色い丸が点滅します。シェルはスペースの作業フォルダ `~/noctis/<スペース名>` で起動します（フォルダ名は小文字のスネークケース。例: 「My Work」→ `my_work`）（スペース名を変えるとフォルダ名も変わります）。スペースのターミナルを選んでいる間は、同じスペースのタブに切り替えても開いたままです。帯の項目の × か右クリック、シェルでの `exit` で閉じます。アプリを終了するかスペースを消すと終了します（作業フォルダは消しません）。プライベートウィンドウにはありません。
-- **コマンドが終わったときの通知**: 10 秒以上かかったコマンドが終わり、そのターミナルを見ていない（別のタブやスペースを見ている、ターミナルを閉じている、noctis が裏にある）ときに、macOS の通知を出します（失敗したら終了コードも）。押すと、そのウィンドウ・タブ・ターミナルを出します。シェル統合（Ghostty）でコマンドの終わりを知ります。プライベートウィンドウのターミナルでは出しません。
-- **作業フォルダのエージェント向けファイル**（中身は英語）: スペースのターミナルを開くと、作業フォルダに `AGENTS.md`（エージェント向けの説明。スペースの目的などを書き足す欄つき）、`CLAUDE.md`（`@AGENTS.md` を読み込むだけ）、`.mcp.json`（noctis の MCP サーバーの設定）、`.claude/settings.json`（Claude Code が `.mcp.json` の noctis を確認せずに使う設定）、`.agents/plugins/noctis/`（Antigravity 向けのフォルダのプラグイン。agy は `.mcp.json` を読まないため）を置きます（ないものだけ。書き換えたものは上書きしません）。スペースのターミナルを開くたびと noctis を起動したとき（既にある作業フォルダだけ）にも、無いファイルを置き直します。スペースのターミナルやタブのターミナルで Claude Code などを起動すると、`.mcp.json` から noctis につながり、そのスペースのタブを読んだり操作したりできます。つなぐための鍵はファイルに書かず、noctis のターミナル（スペースのターミナルとタブのターミナル。プライベートウィンドウを除く）の環境変数（`NOCTIS_AGENT_TOKEN` など）でだけ渡します。つなぐ先はスペースに 1 つの外部のエージェントの会話で、操作の確認はエージェントのカラムに出ます。
+- A Ghostty (libghostty) terminal can be opened at the bottom of the window. Its height is adjustable.
+- The terminal is per tab. Switching tabs switches to that tab's terminal, and closes it if the tab has none open (in Split View, the left tab's terminal is used). The shell starts in the tab's space working folder (`~/noctis/<space name>`; the home folder in private windows) and exits when the tab is closed. The open/closed state persists across launches (the shell is started fresh).
+- **Space terminals**: Besides the per-tab terminals, each space can have its own terminals. Add one with "+" in the strip at the top edge of the terminal (or View > Add Space Terminal (「表示」>「スペースのターミナルを追加」), ⌃⌥`), and use the strip to switch between "Page" (the current tab's terminal) and space terminals. Strip items look like sidebar tabs: the selected one is filled, and hovering shows × to close it. Items running Claude Code or similar show a blinking yellow dot. The shell starts in the space's working folder `~/noctis/<space name>` (the folder name is lowercase snake_case, e.g. "My Work" → `my_work`; renaming the space also renames the folder). While a space terminal is selected, it stays open when you switch to other tabs in the same space. Close it with the × on the strip item, from the context menu, or with `exit` in the shell. It exits when the app quits or the space is deleted (the working folder is not deleted). Not available in private windows.
+- **Notification when a command finishes**: When a command that took 10 seconds or more finishes and you are not looking at that terminal (you are on another tab or space, the terminal is closed, or noctis is in the background), a macOS notification is shown (with the exit code if it failed). Clicking it brings up that window, tab and terminal. Command completion is detected through Ghostty shell integration. Not shown for terminals in private windows.
+- **Agent files in the working folder** (written in English): When a space terminal is opened, noctis places these files in the working folder: `AGENTS.md` (instructions for agents, with a section for adding the space's purpose and so on), `CLAUDE.md` (just imports `@AGENTS.md`), `.mcp.json` (settings for the noctis MCP server), `.claude/settings.json` (lets Claude Code use noctis from `.mcp.json` without confirmation), and `.agents/plugins/noctis/` (a folder plugin for Antigravity, since agy does not read `.mcp.json`). Only missing files are created; files you have edited are not overwritten. Missing files are also recreated each time a space terminal is opened and when noctis launches (for existing working folders only). Launching Claude Code or similar in a space terminal or tab terminal connects it to noctis through `.mcp.json`, letting it read and operate that space's tabs. The connection key is not written to any file; it is passed only through environment variables (such as `NOCTIS_AGENT_TOKEN`) in noctis terminals (space terminals and tab terminals, excluding private windows). The connection goes to the space's single external agent conversation, and action confirmations appear in the agent column.
 
-## エージェント
+## Agent
 
-ウィンドウの右側のカラムで、手元の AI エージェントとチャットします。エージェントは、ページを読んだり操作したりできます。ツールバーの右端（「…」の左）のボタンで開閉します。
+Chat with local AI agents in the column on the right side of the window. Agents can read and operate pages. Toggle the column with the button at the right end of the toolbar (left of "…").
 
-カラムの開閉と会話はタブごとです。タブを切り替えると、そのタブの会話に切り替わります（Split View のときは左のタブのもの）。タブを閉じても会話は残り、カラムの会話の一覧から開き直せます。タブと会話の結び付きは次の起動でも残ります。
+The column's visibility and conversation are per tab. Switching tabs switches to that tab's conversation (in Split View, the left tab's). Closing a tab keeps its conversation, which can be reopened from the conversation list in the column. The link between tabs and conversations persists across launches.
 
-- **使えるエージェント**: Claude Code と Antigravity（agy）。noctis に組み込まず、利用者がインストールしたものを起動します。
-- **操作できる範囲**: 1 つのスペースのタブだけです。ほかのスペースのタブは見えず、操作もできません。
-- **邪魔をしない操作**: 裏のタブを操作するときも、画面の切り替え、カーソルの移動、フォーカスの横取りをしません。
-- **ページについてのツール**: ページの構造・文字・画面の取得、クリック・入力・選択・スクロール、タブの開閉、履歴とブックマークの検索があります。Web インスペクタ相当のツール（HTML・要素・コンソール・通信）もあります。ページの Cookie を付けてサイトの API に問い合わせる（fetch）、スペースの作業フォルダのファイルをファイルの欄に入れる（upload_file。作業フォルダの外のファイルは渡せません）、複数の呼び出しを 1 回でまとめて送る（batch。確認はそれぞれの呼び出しで行い、最初のエラーで止めます）こともできます。開発者向けに、Web インスペクタのプロトコルの命令をそのまま送る（devtools_command）、URL に合う通信に決まった応答を返す・止める（network_mock）、通信を HAR にして作業フォルダの `har/` に保存する（har_export。最初の呼び出しから記録します）、画面の大きさ・User Agent・ライト／ダーク・CSS のメディアを変える（emulate。画面の大きさはレスポンシブデザインモードとして見えます）ツールもあります。これらはタブの Web インスペクタを窓を出さずにつないで使い（非公開 API）、モック・外観・画面の大きさ・User Agent は、会話を閉じたとき（外部のエージェントは接続が切れたとき）に元に戻します。
-- **確認**: ページを変える操作（クリック・入力・キー・選択・スクロール、移動・戻る・進む・再読み込み、タブを開く・閉じる、JavaScript の実行）の前に、サイトごとに確認します（「このサイトで許可」「許可しない」。答えはスペースのサイトの許可に残ります）。白紙のページのように、サイトがないときは尋ねません。エージェントのカラムの「…」の「ページの操作を確認しない」で、確認を省けます。
-  - **毎回確認するもの**（サイトの許可や「確認しない」があっても、その 1 回を尋ねる）: 購入・削除・解約などの言葉が付いたボタンやリンクを押す・その上で Enter を押す、パスワード欄やカード欄への入力、パスワードやカード情報を含むフォームの送信、Cookie・保存データ（localStorage など）・通信（fetch・XMLHttpRequest・WebSocket など）を扱う JavaScript の実行、GET・HEAD 以外の問い合わせ（送る内容を見せます）、ファイルの欄へのファイルの受け渡し（渡すファイルの名前を見せます）、Cookie・保存データ・スクリプトの実行に触れる Web インスペクタの命令（Runtime・Debugger・DOMStorage・IndexedDB・Storage と、Cookie を扱う命令）。
-  - **確認しないもの**: 読み取りだけのツール（ページの構造・文字・画面・HTML・要素・コンソール・通信の一覧、タブの一覧、履歴とブックマークの検索、待つ）と、GET・HEAD の問い合わせ、HAR の保存。
-  - **返さない値**: パスワード欄、カード番号・セキュリティコード・有効期限の欄、ワンタイムコードの欄の値は、読み取りのツールでも「filled」や「(hidden)」に置き換えます。ただし、確認を通った JavaScript の実行は、ページの中のものを何でも読めます。
-- **エージェントの機能**:
-  - 1 つのスペースで、複数のエージェントを持てます。会話は再起動しても残ります。
-  - モデルと思考の深さを選べます。
-  - Claude Code では、ブラウザの操作を Haiku のサブエージェントに任せられます。
-  - 複数のタブを添付して質問できます。
-  - ページの要約・質問、選択した文字の説明を、メニューや右クリックから頼めます。
-- **よく使う依頼**: 会話がまだないとき、会話の表示に依頼のボタン（既定は「このページを要約して」「わかりやすく説明して」「タブを比べて」）と歯車を出します。押すと、決めた依頼の文を対象のタブと一緒にエージェントに渡します（すぐ送るか、入力欄に入れるかを選べます）。対象は「表示中のページ」「表示中のページともう 1 つのタブ」（Split View ならその 2 つ、そうでなければメニューで 1 つ選ぶ）「スペースのタブすべて」「なし」です。依頼は設定の「エージェント」（歯車から開く）で追加・編集・並べ替え・削除でき、すべてのスペースで共通です。外部のエージェントの会話では出しません。
-- **レシピ**: うまくいった依頼を、依頼の文・スペース・エージェント（Claude Code か Antigravity）と一緒に保存して、実行し直せます。「表示」>「レシピを実行」、コマンドパレット、サイドバーのスペースの見出しの右クリックから実行します。依頼の文に `{{名前}}` か `{{名前=既定値}}` と書くと、実行するときに値を尋ねます。毎日・毎週（曜日と時刻）・1／3／6／12 時間ごとに実行することもでき（noctis を起動している間だけ。止めている間に過ぎた回は、次に起動したときに 1 回だけ実行）、終わると macOS の通知を出します（押すとその会話を開く。操作の確認を待っているときも通知）。レシピは設定の「エージェント」で追加・編集・削除でき、エージェントのカラムの「…」の「この会話をレシピにする…」で、会話の最初の依頼から作れます。
-- **外部のエージェントからの接続**: MCP に対応したほかのエージェントからも、同じツールで接続できます。設定の「エージェント」の「外部のエージェント」で、Claude Code（`claude mcp add` で登録）・Codex（`~/.codex/config.toml`）・Cursor（`~/.cursor/mcp.json`）・Gemini CLI（`~/.gemini/settings.json`）の設定に noctis を登録・解除できます（ファイルは noctis の項目だけを書き換えます）。設定には鍵を書かず、初めてつないできたプログラムには、許可するかとつなぐスペースを尋ねます（プログラムはパスで見分け、node などはスクリプトのパスも見ます。更新で版のフォルダが変わっても同じものとみなします）。許可したプログラムは次から尋ねずにそのスペースの外部のエージェントの会話につながり、設定の同じ欄で取り消せます。noctis は起動したときから接続を受け付けます。
+- **Supported agents**: Claude Code and Antigravity (agy). They are not bundled with noctis; noctis launches the copies the user has installed.
+- **Scope**: Only the tabs of one space. Tabs in other spaces are neither visible nor operable.
+- **Unobtrusive operation**: Even when operating background tabs, agents do not switch the view, move the cursor or steal focus.
+- **Page tools**: Getting page structure, text and screenshots; clicking, typing, selecting and scrolling; opening and closing tabs; searching history and bookmarks. There are also Web Inspector-like tools (HTML, elements, console, network). Agents can also query a site's API with the page's cookies (fetch), put a file from the space's working folder into a file field (upload_file; files outside the working folder cannot be passed), and send several calls at once (batch; each call is confirmed individually, and it stops at the first error). For developers, there are tools to send Web Inspector protocol commands directly (devtools_command), return fixed responses for or block requests matching a URL (network_mock), save network traffic as HAR to `har/` in the working folder (har_export; recording starts from the first call), and change the viewport size, User Agent, light/dark and CSS media (emulate; the viewport size appears as Responsive Design Mode). These attach the tab's Web Inspector without showing a window (private API). Mocks, appearance, viewport size and User Agent are restored when the conversation is closed (for external agents, when the connection drops).
+- **Confirmation**: Before actions that change the page (click, type, key, select, scroll; navigate, back, forward, reload; open or close tabs; run JavaScript), noctis asks per site (Allow on This Site (「このサイトで許可」) or Don't Allow (「許可しない」); the answer is kept in the space's site permissions). It does not ask when there is no site, such as on a blank page. Don't Confirm Page Actions (「ページの操作を確認しない」) in the agent column's "…" menu skips confirmation.
+  - **Always confirmed** (asked every time, even with a site permission or "don't confirm"): clicking, or pressing Enter on, buttons or links labeled with words like purchase, delete or cancel subscription; typing into password or card fields; submitting forms that contain passwords or card details; running JavaScript that touches cookies, stored data (localStorage, etc.) or network (fetch, XMLHttpRequest, WebSocket, etc.); requests other than GET and HEAD (the content to be sent is shown); passing files to a file field (the file names are shown); Web Inspector commands that touch cookies, stored data or script execution (Runtime, Debugger, DOMStorage, IndexedDB, Storage, and cookie commands).
+  - **Not confirmed**: read-only tools (page structure, text, screenshots, HTML, elements, console, network list, tab list, history and bookmark search, wait), GET and HEAD requests, and saving HAR.
+  - **Values never returned**: the values of password fields, card number, security code and expiry fields, and one-time code fields are replaced with "filled" or "(hidden)" even in read tools. However, JavaScript that has passed confirmation can read anything in the page.
+- **Agent features**:
+  - A space can have multiple agents. Conversations survive restarts.
+  - Model and thinking depth can be selected.
+  - With Claude Code, browser operations can be delegated to a Haiku subagent.
+  - Multiple tabs can be attached to a question.
+  - Page summaries and questions, and explanations of selected text, can be requested from menus and the context menu.
+- **Quick prompts**: When there is no conversation yet, the conversation view shows prompt buttons (by default "Summarize this page", "Explain it simply" and "Compare tabs" (「このページを要約して」「わかりやすく説明して」「タブを比べて」)) and a gear. Clicking a button sends the preset prompt to the agent along with the target tabs (you can choose to send immediately or to put it in the input field). The target is Current Page, Current Page and One Other Tab (in Split View, the two tabs; otherwise one chosen from a menu), All Tabs in Space, or None (「表示中のページ」「表示中のページともう 1 つのタブ」「スペースのタブすべて」「なし」). Prompts can be added, edited, reordered and deleted under Agent (「エージェント」) in Settings (opened from the gear), and are shared across all spaces. Not shown in external agent conversations.
+- **Recipes**: Save a prompt that worked, together with its space and agent (Claude Code or Antigravity), and run it again. Run recipes from View > Run Recipe (「表示」>「レシピを実行」), the command palette, or by right-clicking a space header in the sidebar. Writing `{{name}}` or `{{name=default}}` in the prompt asks for a value when the recipe runs. Recipes can also run daily, weekly (day and time) or every 1/3/6/12 hours (only while noctis is running; runs missed while it was quit are run once at the next launch), and show a macOS notification when done (clicking it opens the conversation; a notification is also shown when an action is waiting for confirmation). Recipes can be added, edited and deleted under Agent (「エージェント」) in Settings, and Make This Conversation a Recipe… (「この会話をレシピにする…」) in the agent column's "…" menu creates one from the conversation's first prompt.
+- **Connections from external agents**: Other MCP-capable agents can connect with the same tools. Under External Agents (「外部のエージェント」) in Agent settings, noctis can be registered in or removed from the configuration of Claude Code (registered with `claude mcp add`), Codex (`~/.codex/config.toml`), Cursor (`~/.cursor/mcp.json`) and Gemini CLI (`~/.gemini/settings.json`) (only noctis's entry in the file is changed). No key is written to the configuration; the first time a program connects, noctis asks whether to allow it and which space to connect it to (programs are identified by path, and for node and similar, the script path is checked too; a program is treated as the same even if an update changes its version folder). Allowed programs then connect to that space's external agent conversation without asking, and can be revoked in the same section of Settings. noctis accepts connections from launch.

@@ -1,56 +1,56 @@
 # noctis
 
-macOS 用の Web ブラウザです。エンジンは WebKit（WKWebView）で、Rust から objc2 で AppKit を直接使って作っています。
+A web browser for macOS. It uses WebKit (WKWebView) as its engine and is built in Rust, using AppKit directly through objc2.
 
-- 縦のタブとスペース（タブ・サイトのデータ・履歴をスペースごとに分ける）
-- 角丸のページと半透明のツールバー・サイドバーの画面
-- ウィンドウの下部に Ghostty のターミナル
-- 右側のカラムで、手元の AI エージェント（Claude Code・Antigravity）とチャット。エージェントはページを読んだり操作したりできる
+- Vertical tabs and spaces (tabs, site data and history are kept separate per space)
+- Rounded page view with translucent toolbar and sidebar
+- A Ghostty terminal at the bottom of the window
+- A right-hand column for chatting with local AI agents (Claude Code, Antigravity). Agents can read and operate pages
 
-機能の一覧は [docs/FEATURES.md](docs/FEATURES.md) を見てください。
+See [docs/FEATURES.md](docs/FEATURES.md) for the full list of features.
 
-## 動作環境
+## Requirements
 
-- macOS 26 以上、Apple Silicon
-- AI エージェントを使うときは、Claude Code（`claude`）か Antigravity（`agy`）を別にインストールしてログインしておく
+- macOS 26 or later, Apple Silicon
+- To use AI agents, install Claude Code (`claude`) or Antigravity (`agy`) separately and sign in
 
-## ビルド
+## Building
 
-開発環境は Nix の flake で用意します（Rust のツールチェーン、macOS 26 の SDK）。
+The development environment is provided by a Nix flake (Rust toolchain, macOS 26 SDK).
 
 ```sh
-# 1. 下部のターミナルに使う libghostty をビルドする（初回と、Ghostty を上げたときだけ）
-#    Xcode と Metal Toolchain が必要（xcodebuild -downloadComponent MetalToolchain）
+# 1. Build libghostty for the bottom terminal (only the first time, and after updating Ghostty)
+#    Requires Xcode and the Metal Toolchain (xcodebuild -downloadComponent MetalToolchain)
 scripts/build-libghostty.sh
 
-# 2. ビルドして target/debug/noctis.app にまとめる（--release も使える）
+# 2. Build and bundle into target/debug/noctis.app (--release also works)
 nix develop -c scripts/bundle.sh
 
-# 3. 起動する
+# 3. Launch
 open target/debug/noctis.app
 ```
 
-通知などは .app から起動しないと使えないため、`cargo run` ではなく `scripts/bundle.sh` を使います。ログを見るときは `target/debug/noctis.app/Contents/MacOS/noctis` を直接実行します。
+Features such as notifications only work when launched from the .app, so use `scripts/bundle.sh` rather than `cargo run`. To see logs, run `target/debug/noctis.app/Contents/MacOS/noctis` directly.
 
-## 構成
+## Layout
 
-| クレート | 役割 |
+| Crate | Role |
 |---|---|
-| `crates/shell-macos` | アプリ本体（AppKit の UI、WebKit、ターミナル、AI のチャット） |
-| `crates/core` | OS に依存しない処理（アドレスバーの入力の解釈、検索エンジン、エラーページなど） |
-| `crates/storage` | 履歴・ブックマーク・設定の保存（SQLite） |
-| `crates/agent` | AI エージェント統合のうち UI に依存しない部分（エージェントとのやりとり、MCP） |
-| `crates/agent-bridge` | エージェントが MCP のサーバーとして起動する中継（`noctis-agent`） |
-| `crates/ghostty-sys` | libghostty への FFI |
+| `crates/shell-macos` | The app itself (AppKit UI, WebKit, terminal, AI chat) |
+| `crates/core` | OS-independent logic (address bar input parsing, search engines, error pages, etc.) |
+| `crates/storage` | Storage for history, bookmarks and settings (SQLite) |
+| `crates/agent` | UI-independent parts of the AI agent integration (agent communication, MCP) |
+| `crates/agent-bridge` | Relay that agents launch as an MCP server (`noctis-agent`) |
+| `crates/ghostty-sys` | FFI to libghostty |
 
-## 開発用の環境変数
+## Development environment variables
 
-| 変数 | 内容 |
+| Variable | Description |
 |---|---|
-| `NOCTIS_TEMPORARY_PROFILE=1` | 終了すると消える一時プロファイルで起動する（設定・タブ・履歴を保存しない） |
-| `NOCTIS_SESSION_FILE=<path>` | タブの保存先を変える（一時プロファイルでも、ここには保存する） |
-| `NOCTIS_AGENT_DEBUG_*` | AI エージェントの試験用（`crates/shell-macos/src/agent/mod.rs` を参照） |
+| `NOCTIS_TEMPORARY_PROFILE=1` | Launch with a temporary profile that is deleted on quit (settings, tabs and history are not saved) |
+| `NOCTIS_SESSION_FILE=<path>` | Change where tabs are saved (tabs are saved here even with a temporary profile) |
+| `NOCTIS_AGENT_DEBUG_*` | For testing AI agents (see `crates/shell-macos/src/agent/mod.rs`) |
 
-## ライセンス
+## License
 
 [MPL-2.0](LICENSE)

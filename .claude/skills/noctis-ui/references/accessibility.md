@@ -1,54 +1,54 @@
-# アクセシビリティ・キーボード・動き
+# Accessibility, keyboard, and motion
 
-## 1. キーボード操作
+## 1. Keyboard navigation
 
-**考え方**: マウスなしで、すべての操作ができるようにする。
+**Idea**: every action must be possible without a mouse.
 
-- **メニューとショートカット**: どの操作もメニューバーから呼べ、よく使うものにはショートカットがある（`menu.rs`）。
-  標準のショートカットの意味は変えない。
-- **入力欄**: Enter で確定、Esc で取り消しか閉じる。ページ内検索は Enter で次、⇧Enter で前、Esc で閉じる。
-- **フォーカスの移動**: Tab で部品を順に移れる。自前のビューでキーを受けるなら `acceptsFirstResponder` を返し、
-  フォーカス中であることが見えるようにする。
-- **ターミナル**: キー入力は libghostty に渡す（`terminal.rs`）。ブラウザのショートカットと重なるキーは、
-  どちらが受けるかを決めて一貫させる。
+- **Menus and shortcuts**: every action can be invoked from the menu bar, and frequent ones have shortcuts (`menu.rs`).
+  Don't change the meaning of standard shortcuts.
+- **Input fields**: Enter commits, Esc cancels or closes. In find-in-page, Enter goes to the next match, ⇧Enter to the previous, and Esc closes.
+- **Focus movement**: Tab moves through controls in order. A custom view that takes key input returns `acceptsFirstResponder`
+  and makes its focused state visible.
+- **Terminal**: key input goes to libghostty (`terminal.rs`). For keys that overlap with browser shortcuts,
+  decide which side receives them and keep it consistent.
 
 ## 2. VoiceOver
 
-- 標準の部品は自動で読み上げられる。自前の部品は、役割と名前を付ける。
+- Standard controls are read automatically. Give custom controls a role and a name.
 
-| 用途 | objc2（`NSAccessibilityProtocols` の setter） |
+| Purpose | objc2 (setters in `NSAccessibilityProtocols`) |
 |---|---|
-| 名前 | `setAccessibilityLabel` |
-| 役割（ボタン、行など） | `setAccessibilityRole` |
-| 補足の説明 | `setAccessibilityHelp` |
-| 読み上げの対象にする／しない | `setAccessibilityElement` |
+| Name | `setAccessibilityLabel` |
+| Role (button, row, etc.) | `setAccessibilityRole` |
+| Additional help | `setAccessibilityHelp` |
+| Include in / exclude from accessibility | `setAccessibilityElement` |
 
-- 画像だけのボタンは `symbol_image` の説明（第 2 引数）がそのまま読み上げられる。「ボタン」は付けない（役割で伝わる）。
-- 自前の一覧（サイドバーのタブなど）は、行ごとに名前（タブの題名）と選択中かどうかが伝わるようにする。
-- 飾りの画像は読み上げの対象から外す。
+- For image-only buttons, the description passed to `symbol_image` (second argument) is read as is. Don't add "button" (the role conveys it).
+- Custom lists (such as sidebar tabs) must convey, per row, a name (the tab title) and whether it is selected.
+- Exclude decorative images from accessibility.
 
-## 3. 表示の設定
+## 3. Display settings
 
-`NSWorkspace::sharedWorkspace()` で読み、変わったら `NSWorkspace` の通知センターで
-`NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification` を受けて見直す。
+Read them from `NSWorkspace::sharedWorkspace()`, and when they change, observe
+`NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification` on the `NSWorkspace` notification center and update.
 
-| 設定 | メソッド | すること |
+| Setting | Method | What to do |
 |---|---|---|
-| 透明度を下げる | `accessibilityDisplayShouldReduceTransparency` | 自前の半透明の塗りを不透明にする（標準の部品と Glass は自動。`ui::chrome_backdrop` の `NSVisualEffectView` も自動で不透明になる） |
-| 視差効果を減らす | `accessibilityDisplayShouldReduceMotion` | 移動や拡大のアニメーションをやめるか、短いフェードにする |
-| コントラストを上げる | `accessibilityDisplayShouldIncreaseContrast` | 薄い区切り線や淡い塗りを濃くする |
-| 色以外でも区別 | `accessibilityDisplayShouldDifferentiateWithoutColor` | 色だけで状態を表さない（記号や文字を添える） |
+| Reduce transparency | `accessibilityDisplayShouldReduceTransparency` | Make custom translucent fills opaque (standard controls and Glass handle this automatically; the `NSVisualEffectView` in `ui::chrome_backdrop` also becomes opaque automatically) |
+| Reduce motion | `accessibilityDisplayShouldReduceMotion` | Drop movement and scaling animations, or replace them with a short fade |
+| Increase contrast | `accessibilityDisplayShouldIncreaseContrast` | Darken faint separators and light fills |
+| Differentiate without color | `accessibilityDisplayShouldDifferentiateWithoutColor` | Don't convey state with color alone (add a symbol or text) |
 
-## 4. 動き
+## 4. Motion
 
-- アニメーションは状態の変化を伝えるためだけに使う。時間は 0.15〜0.25 秒
-  （`SIDEBAR_ANIMATION_DURATION`、`TERMINAL_ANIMATION_DURATION`、`TAB_MOVE_ANIMATION_DURATION`）。
-- 「視差効果を減らす」が入っていたら、移動のアニメーションは即時の切り替えかフェードにする。
-- 操作をアニメーションの終わりまで待たせない（アニメーション中でも次の操作を受ける）。
+- Use animation only to communicate a change of state. Durations are 0.15–0.25 s
+  (`SIDEBAR_ANIMATION_DURATION`, `TERMINAL_ANIMATION_DURATION`, `TAB_MOVE_ANIMATION_DURATION`).
+- When "Reduce motion" is on, movement animations become an instant switch or a fade.
+- Don't make the user wait for an animation to finish (accept the next action even mid-animation).
 
 ## HIG
 
-[Accessibility](https://developer.apple.com/design/human-interface-guidelines/accessibility)、
-[Keyboards](https://developer.apple.com/design/human-interface-guidelines/keyboards)、
-[VoiceOver](https://developer.apple.com/design/human-interface-guidelines/voiceover)、
+[Accessibility](https://developer.apple.com/design/human-interface-guidelines/accessibility),
+[Keyboards](https://developer.apple.com/design/human-interface-guidelines/keyboards),
+[VoiceOver](https://developer.apple.com/design/human-interface-guidelines/voiceover),
 [Motion](https://developer.apple.com/design/human-interface-guidelines/motion)

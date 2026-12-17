@@ -1,138 +1,138 @@
-# 部品・色・文字・素材
+# Controls, color, text, and materials
 
-API 名は macOS 26.5 SDK のヘッダーと objc2-app-kit 0.3.2 の生成コードで確かめたもの。
-SDK や objc2 を上げたら確かめ直す。
+API names were checked against the macOS 26.5 SDK headers and the objc2-app-kit 0.3.2 generated code.
+Re-check them after upgrading the SDK or objc2.
 
-## 1. ボタン
+## 1. Buttons
 
-**考え方**: 操作の重さに合わせて見た目を選ぶ。ツールバーやサイドバーの中は枠のない記号のボタン、
-シートやパネルの決定は文字のボタン。1 つの画面で強調するボタンは 1 つにする。
+**Idea**: match the look to the weight of the action. Inside the toolbar or sidebar, use borderless symbol buttons;
+for confirming a sheet or panel, use text buttons. Emphasize at most one button per screen.
 
-| 用途 | AppKit / objc2 | noctis の関数 |
+| Purpose | AppKit / objc2 | noctis function |
 |---|---|---|
-| 記号だけ、枠なし | `NSButton::buttonWithImage_target_action` + `setBordered(false)` | `ui::symbol_button`、`ui::secondary_symbol_button`（控えめな色） |
-| 文字のボタン | `NSButton::buttonWithTitle_target_action` | `cocoa::button` |
-| ラジオボタン | `NSButton::radioButtonWithTitle_target_action`（同じ親・同じ action が 1 組になる） | （いまは使っていない。選ぶものはポップアップにする） |
-| Glass のボタン（macOS 26） | `NSButton::setBezelStyle(NSBezelStyle::Glass)` | なし |
-| ボタンの形（macOS 26） | `NSButton::setBorderShape(NSControlBorderShape::Capsule など)` | なし |
-| 既定のボタン（Enter で押される） | `setKeyEquivalent("\r")` | なし |
+| Symbol only, borderless | `NSButton::buttonWithImage_target_action` + `setBordered(false)` | `ui::symbol_button`, `ui::secondary_symbol_button` (subdued color) |
+| Text button | `NSButton::buttonWithTitle_target_action` | `cocoa::button` |
+| Radio buttons | `NSButton::radioButtonWithTitle_target_action` (same parent and same action form one group) | (not used at the moment; use a pop-up for choices) |
+| Glass button (macOS 26) | `NSButton::setBezelStyle(NSBezelStyle::Glass)` | none |
+| Button shape (macOS 26) | `NSButton::setBorderShape(NSControlBorderShape::Capsule, etc.)` | none |
+| Default button (pressed by Enter) | `setKeyEquivalent("\r")` | none |
 
-- 押せない状態は `setEnabled(false)` にする。押せない理由が分かりにくいときはツールチップで補う。
-- 記号のボタンは押せる範囲が狭くなりやすい。並べるときは間隔を空け、つかみやすい大きさを保つ。
+- Use `setEnabled(false)` for the disabled state. If the reason it's disabled isn't obvious, explain it in a tooltip.
+- Symbol buttons tend to have small hit areas. When placing them in a row, leave spacing and keep them large enough to hit easily.
 
-## 2. メニュー
+## 2. Menus
 
-**考え方**: メニューバーがすべての操作の一覧。右クリックメニューはその場の対象に効く操作だけを短く並べる。
+**Idea**: the menu bar is the catalog of every action. Context menus list only a short set of actions that apply to the item at hand.
 
-- メニューバー: `menu.rs`（`build_main_menu`）。ショートカットは既存のものと重ならないか確かめる
-  （⌘T、⌘N、⌘W、⌘L、⌘R、⌘[、⌘]、⌘F、⌘G、⇧⌘G、⌘+、⌘−、⌘0 などが使用中）。
-- 右クリックメニュー: Web ページは WebKit のメニューを `window/context_menu.rs` で作り替える。一覧は `library.rs`。
-- まだない機能の項目は、action を None にして押せない表示にする（`toolbar.rs` の「…」メニュー）。
-- 項目に記号を付けるときは `NSMenuItem::setImage(symbol_image(...))`。付けるならその組の項目すべてに付ける。
+- Menu bar: `menu.rs` (`build_main_menu`). Check that new shortcuts don't collide with existing ones
+  (⌘T, ⌘N, ⌘W, ⌘L, ⌘R, ⌘[, ⌘], ⌘F, ⌘G, ⇧⌘G, ⌘+, ⌘−, ⌘0, and others are taken).
+- Context menus: for web pages, WebKit's menu is rebuilt in `window/context_menu.rs`. For lists, see `library.rs`.
+- Items for features that don't exist yet get a `None` action so they show as disabled (the "…" menu in `toolbar.rs`).
+- To add a symbol to an item, use `NSMenuItem::setImage(symbol_image(...))`. If you add one, add one to every item in that group.
 
-## 3. 入力欄
+## 3. Input fields
 
-| 用途 | AppKit | noctis の例 |
+| Purpose | AppKit | noctis example |
 |---|---|---|
-| 1 行の入力 | `NSTextField` | アドレスバー（`window/address_bar.rs`） |
-| 検索 | `NSSearchField`（`setSendsSearchStringImmediately`） | ページ内検索（`find_bar.rs`）、一覧の検索（`library.rs`） |
+| Single-line input | `NSTextField` | Address bar (`window/address_bar.rs`) |
+| Search | `NSSearchField` (`setSendsSearchStringImmediately`) | Find-in-page (`find_bar.rs`), list search (`library.rs`) |
 
-- Enter で確定、Esc で取り消し（または閉じる）。入力中の候補は `controlTextDidChange:` で受ける。
-- 欄を前面にしたら文字を全選択する（`cocoa::select_all_text`）。上書きしやすくするため。
-- 件数などの補助の表示は `secondaryLabelColor`。いちばん長い文言が収まる幅にする。狭い欄の短い状態の表示は英語でよい（`find_bar::NOT_FOUND_LABEL`）。
+- Enter commits, Esc cancels (or closes). Receive suggestions while typing via `controlTextDidChange:`.
+- When a field is brought to the front, select all its text (`cocoa::select_all_text`) so it is easy to overwrite.
+- Auxiliary text such as match counts uses `secondaryLabelColor`. Make the field wide enough for the longest string. Short status text in narrow fields may be in English (`find_bar::NOT_FOUND_LABEL`).
 
-## 4. 素材と Liquid Glass
+## 4. Materials and Liquid Glass
 
-**考え方**
-- **Liquid Glass は操作の層だけに使う。** ツールバー、サイドバー、浮かぶ検索バーやボタンの群れなど。
-  内容（Web ビュー、一覧の行、設定の本文）には使わない。
-- **重ねない。** Glass の上に Glass を置かない。Glass の中身は文字・記号・普通の部品にする。
-- **色は控えめに。** `tintColor` は主要な操作 1 つを目立たせるときだけ。プライベートウィンドウの紫のように
-  状態を示す色は、今のやり方（アドレスバーの板を紫で塗る）を保つ。
-- **標準の部品を先に使う。** ツールバー、メニュー、ポップオーバー、シートは自動で新しい見た目になる。
-  自前の Glass は、標準の部品でできないときだけ使う。
-- 「透明度を下げる」が入っていると、標準の Glass は自動で不透明になる。自前の半透明の塗りは自分で対応する
-  （[accessibility.md](accessibility.md)）。
+**Idea**
+- **Use Liquid Glass only for the control layer**: the toolbar, the sidebar, floating find bars, clusters of floating buttons, and so on.
+  Don't use it on content (the web view, list rows, the body of settings).
+- **Don't stack it.** Never put Glass on top of Glass. Glass contents should be text, symbols, and ordinary controls.
+- **Keep color restrained.** Use `tintColor` only to make one primary action stand out. For colors that indicate state, like the purple
+  of private windows, keep the current approach (painting the address bar plate purple).
+- **Reach for standard controls first.** The toolbar, menus, popovers, and sheets get the new look automatically.
+  Use custom Glass only when standard controls can't do the job.
+- With "Reduce transparency" on, standard Glass becomes opaque automatically. Custom translucent fills must handle it themselves
+  ([accessibility.md](accessibility.md)).
 
 **API**
 
-| 用途 | objc2（`objc2_app_kit`） | 対応 OS |
+| Purpose | objc2 (`objc2_app_kit`) | OS |
 |---|---|---|
-| 中身を Glass に入れるビュー | `NSGlassEffectView`（`setContentView`、`setCornerRadius`、`setTintColor`、`setStyle`） | 26.0 |
-| Glass の種類 | `NSGlassEffectViewStyle::Regular` / `Clear` | 26.0 |
-| 近くの Glass をまとめる | `NSGlassEffectContainerView`（`setContentView`、`setSpacing`） | 26.0 |
-| 内容をタイトルバーやサイドバーの下まで伸ばす | `NSBackgroundExtensionView`（`setContentView`、`setAutomaticallyPlacesContentView`） | 26.0 |
-| 小さめの部品の寸法 | `NSView::setPrefersCompactControlSizeMetrics` | 26.0 |
-| 特大の部品 | `NSControlSize::ExtraLarge` | 26.0 |
-| スクロール端のぼかし | `NSScrollEdgeEffectStyle`、`preferredScrollEdgeEffectStyle`。objc2-app-kit 0.3.2 には**ない** | 26.1 |
-| 従来の半透明の素材 | `NSVisualEffectView`（`setMaterial`、`setBlendingMode`、`setState`） | — |
+| View that puts its content in Glass | `NSGlassEffectView` (`setContentView`, `setCornerRadius`, `setTintColor`, `setStyle`) | 26.0 |
+| Glass style | `NSGlassEffectViewStyle::Regular` / `Clear` | 26.0 |
+| Group nearby Glass | `NSGlassEffectContainerView` (`setContentView`, `setSpacing`) | 26.0 |
+| Extend content under the title bar or sidebar | `NSBackgroundExtensionView` (`setContentView`, `setAutomaticallyPlacesContentView`) | 26.0 |
+| Compact control metrics | `NSView::setPrefersCompactControlSizeMetrics` | 26.0 |
+| Extra-large controls | `NSControlSize::ExtraLarge` | 26.0 |
+| Scroll edge blur | `NSScrollEdgeEffectStyle`, `preferredScrollEdgeEffectStyle`. **Not** in objc2-app-kit 0.3.2 | 26.1 |
+| Classic translucent material | `NSVisualEffectView` (`setMaterial`, `setBlendingMode`, `setState`) | — |
 
-- `NSColor::colorWithAlphaComponent` などで作った色は、その時点の描画の外観で決まった固定の色になる
-  （テーマを切り替えても変わらない）。テーマに合わせたい色は、ビューの `effectiveAppearance()` の
-  `performAsCurrentDrawingAppearance` の中で作り、テーマが変わったら作り直す（`ui::set_chrome_backdrop_active`）。
-- Glass は後ろのページの明るさに合わせて明るく・暗くなる。白いページの上では、ダークテーマでも白い Glass になる。
-  ダークテーマで黒いままにしたいときは `ui::FloatingGlass` を使う（後ろに暗い下地を敷き、黒を 40% 重ねる。
-  `tintColor` だけでは中の文字が暗い色のままで、灰色にしかならない）。
-- `NSGlassEffectView` で Glass に入ると保証されるのは `contentView` だけ。ほかに `addSubview` したビューの
-  重なり順は保証されない。中身は 1 つのビューにまとめて `contentView` に入れる。
-- `NSGlassEffectContainerView` の `spacing` は既定 0。0 でも描画はまとめられ、形は融合しない。
-  近づいたら形を融合させたいときだけ値を大きくする。
-- 26.1 以降の API は `objc2::available!(macos = 26.1)` で分ける。objc2-app-kit にないメソッドは
-  `webkit::responds_to` で確かめてから `msg_send!` で呼ぶ。
+- Colors made with `NSColor::colorWithAlphaComponent` and the like are resolved to a fixed color from the drawing appearance at that moment
+  (they don't change when the theme switches). Create theme-dependent colors inside `performAsCurrentDrawingAppearance`
+  on the view's `effectiveAppearance()`, and recreate them when the theme changes (`ui::set_chrome_backdrop_active`).
+- Glass lightens or darkens to match the brightness of the page behind it. Over a white page it becomes white Glass even in the dark theme.
+  To keep it dark in the dark theme, use `ui::FloatingGlass` (it lays a dark base underneath and overlays 40% black;
+  `tintColor` alone leaves the text inside dark-colored and only produces gray).
+- `NSGlassEffectView` only guarantees that its `contentView` is inside the Glass. The z-order of other views added with `addSubview`
+  is not guaranteed. Put all contents in a single view and set it as `contentView`.
+- `NSGlassEffectContainerView`'s `spacing` defaults to 0. Even at 0, rendering is grouped but shapes don't merge.
+  Raise it only if you want shapes to merge as they get close.
+- Gate 26.1+ APIs with `objc2::available!(macos = 26.1)`. For methods missing from objc2-app-kit, check with
+  `webkit::responds_to` before calling them with `msg_send!`.
 
-**noctis でいま自前の背景を使っているところ**（macOS 26 の見た目に合わせるときに見直す候補）
+**Where noctis currently uses custom backgrounds** (candidates to revisit when aligning with the macOS 26 look)
 
-| 場所 | 今の作り | 方向 |
+| Location | Current implementation | Direction |
 |---|---|---|
-| `window/mod.rs` ツールバーの背景 | `ui::chrome_backdrop`（`FullScreenUI` に背景色を重ねる） | — |
-| `window/sidebar.rs` サイドバー | 同上 | — |
-| `window/toolbar_button.rs` ツールバーのボタン | 枠なしの `NSButton` に、ホバーの角丸の背景を自前で描く（Glass の台は付けない） | — |
-| `window/address_bar.rs` アドレスバー | Glass は使わない。`NSBox`（`style_address_plate`。角丸、サイドバーの表示中のタブの行と同じ塗り。プライベートは紫）。Split View のもう一方のカプセル（`PeerAddress`）も同じ | — |
-| `find_bar.rs` ページ内検索のバー | `ui::FloatingGlass`（`Regular`、カプセル形） | — |
-| `link_status.rs` リンクの URL（ページの左下） | `ui::FloatingGlass`（`Regular`、カプセル形、高さ 26pt）。非公開のデリゲート `_webView:mouseDidMoveOverElement:withFlags:userInfo:` で受ける | — |
-| `suggestions.rs` アドレスバーの候補 | 子ウィンドウに `NSVisualEffectView`（`Menu`）、角の丸み 10pt | 同上 |
+| `window/mod.rs` toolbar background | `ui::chrome_backdrop` (background color over `FullScreenUI`) | — |
+| `window/sidebar.rs` sidebar | Same as above | — |
+| `window/toolbar_button.rs` toolbar buttons | Borderless `NSButton` with a custom-drawn rounded hover background (no Glass base) | — |
+| `window/address_bar.rs` address bar | No Glass. An `NSBox` (`style_address_plate`: rounded corners, same fill as the active tab row in the sidebar; purple in private windows). The other pane's capsule in Split View (`PeerAddress`) is the same | — |
+| `find_bar.rs` find-in-page bar | `ui::FloatingGlass` (`Regular`, capsule) | — |
+| `link_status.rs` link URL (bottom left of the page) | `ui::FloatingGlass` (`Regular`, capsule, 26pt tall). Receives updates via the private delegate method `_webView:mouseDidMoveOverElement:withFlags:userInfo:` | — |
+| `suggestions.rs` address bar suggestions | `NSVisualEffectView` (`Menu`) in a child window, 10pt corner radius | Same as above |
 
-## 5. 色
+## 5. Color
 
-- 意味で指定する。RGB を直書きしない。
+- Specify colors by meaning. Don't hard-code RGB.
 
-| 用途 | `NSColor` |
+| Purpose | `NSColor` |
 |---|---|
-| 本文・主な記号 | `labelColor` |
-| 補助の文字・控えめな記号 | `secondaryLabelColor`（さらに弱く `tertiaryLabelColor`） |
-| 区切り線・枠 | `separatorColor` |
-| 選択中（強調） | `selectedContentBackgroundColor`、`controlAccentColor` |
-| 背景 | `windowBackgroundColor`、`controlBackgroundColor` |
-| 状態の色 | `systemPurpleColor`（プライベート）、`systemYellowColor`（ブックマーク済み）など `system*Color` |
+| Body text, primary symbols | `labelColor` |
+| Secondary text, subdued symbols | `secondaryLabelColor` (even weaker: `tertiaryLabelColor`) |
+| Separators, borders | `separatorColor` |
+| Selected (emphasized) | `selectedContentBackgroundColor`, `controlAccentColor` |
+| Backgrounds | `windowBackgroundColor`, `controlBackgroundColor` |
+| State colors | `system*Color`, e.g. `systemPurpleColor` (private), `systemYellowColor` (bookmarked) |
 
-- 薄い塗りは `labelColor().colorWithAlphaComponent(...)` で作る（ライト／ダークの両方で効く）。
-  透明度は定数にする（`ADDRESS_BAR_FILL_ALPHA` など）。
-- 色だけで状態を表さない。記号や文字を添える。
+- Make light fills with `labelColor().colorWithAlphaComponent(...)` (works in both light and dark).
+  Put the alpha in a constant (`ADDRESS_BAR_FILL_ALPHA`, etc.).
+- Don't convey state with color alone. Add a symbol or text.
 
-## 6. 文字
+## 6. Text
 
-- システムフォント（`NSFont::systemFontOfSize`、`NSFont::systemFontSize()`）を使い、大きさは標準の値から選ぶ。
-  補助の文字は小さくするより色で弱める。
-- 等幅が必要なのはターミナルだけ（libghostty が描く）。
-- 切れる可能性がある文字は `setLineBreakMode(TruncatingTail)` とツールチップで全文を見られるようにする。
+- Use the system font (`NSFont::systemFontOfSize`, `NSFont::systemFontSize()`) and pick sizes from the standard values.
+  De-emphasize secondary text with color rather than a smaller size.
+- Only the terminal needs a monospaced font (drawn by libghostty).
+- For text that may be truncated, use `setLineBreakMode(TruncatingTail)` and a tooltip showing the full text.
 
 ## 7. SF Symbols
 
-- 名前は定数にする（例: `NEW_TAB_SYMBOL`）。SF Symbols アプリで名前を確かめる。
-- `symbol_image` は見つからないと None、`symbol_button` は panic する。
-- 同じ意味には同じ記号を使う（新しいタブ、ブックマーク、閉じる など）。塗り（`.fill`）は選択中・オンの状態に使う。
-- 必ず説明（`accessibilityDescription`）を付ける。
+- Put names in constants (e.g. `NEW_TAB_SYMBOL`). Verify names in the SF Symbols app.
+- `symbol_image` returns None if the symbol isn't found; `symbol_button` panics.
+- Use the same symbol for the same meaning (new tab, bookmark, close, etc.). Use the filled variant (`.fill`) for selected / on states.
+- Always provide a description (`accessibilityDescription`).
 
 ## HIG
 
-[Buttons](https://developer.apple.com/design/human-interface-guidelines/buttons)、
-[The menu bar](https://developer.apple.com/design/human-interface-guidelines/the-menu-bar)、
-[Menus](https://developer.apple.com/design/human-interface-guidelines/menus)、
-[Context menus](https://developer.apple.com/design/human-interface-guidelines/context-menus)、
-[Text fields](https://developer.apple.com/design/human-interface-guidelines/text-fields)、
-[Search fields](https://developer.apple.com/design/human-interface-guidelines/search-fields)、
-[Materials](https://developer.apple.com/design/human-interface-guidelines/materials)（Liquid Glass を含む）、
-[Color](https://developer.apple.com/design/human-interface-guidelines/color)、
-[Dark Mode](https://developer.apple.com/design/human-interface-guidelines/dark-mode)、
-[Typography](https://developer.apple.com/design/human-interface-guidelines/typography)、
+[Buttons](https://developer.apple.com/design/human-interface-guidelines/buttons),
+[The menu bar](https://developer.apple.com/design/human-interface-guidelines/the-menu-bar),
+[Menus](https://developer.apple.com/design/human-interface-guidelines/menus),
+[Context menus](https://developer.apple.com/design/human-interface-guidelines/context-menus),
+[Text fields](https://developer.apple.com/design/human-interface-guidelines/text-fields),
+[Search fields](https://developer.apple.com/design/human-interface-guidelines/search-fields),
+[Materials](https://developer.apple.com/design/human-interface-guidelines/materials) (including Liquid Glass),
+[Color](https://developer.apple.com/design/human-interface-guidelines/color),
+[Dark Mode](https://developer.apple.com/design/human-interface-guidelines/dark-mode),
+[Typography](https://developer.apple.com/design/human-interface-guidelines/typography),
 [SF Symbols](https://developer.apple.com/design/human-interface-guidelines/sf-symbols)

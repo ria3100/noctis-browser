@@ -1,110 +1,110 @@
 ---
 name: noctis-ui
-description: noctis の macOS UI（crates/shell-macos の AppKit 部分）を新しく設計する・変える・レビューするときの指針。ウィンドウ、ツールバー、サイドバー、タブ、メニュー、補助パネル、ボタン・入力部品、色、SF Symbols、Liquid Glass、キーボード操作・VoiceOver を扱う作業で使う。見た目や操作が変わらない Rust の実装・ロジックの変更、Web ページの中身には使わない。
+description: Guidelines for designing, changing, or reviewing the noctis macOS UI (the AppKit code in crates/shell-macos). Use for work on windows, the toolbar, sidebar, tabs, menus, auxiliary panels, buttons and input controls, colors, SF Symbols, Liquid Glass, and keyboard / VoiceOver support. Not for Rust implementation or logic changes that leave the look and behavior unchanged, nor for web page content.
 ---
 
-# noctis の UI
+# The noctis UI
 
-noctis の UI は、Rust から objc2 で AppKit を直接使って作っている（SwiftUI も Swift もない）。
-この skill は、Apple の HIG の考え方を noctis 向けに自分の言葉でまとめ、AppKit での作り方と
-noctis の決まりを添えたもの。HIG の本文は写さず、根拠はリンクで示す。
+The noctis UI is built by calling AppKit directly from Rust through objc2 (no SwiftUI, no Swift).
+This skill summarizes the ideas of Apple's HIG for noctis in our own words, together with how to build
+things in AppKit and the conventions noctis follows. It does not copy the HIG text; links point to the sources.
 
-## 前提
+## Prerequisites
 
-- **対応 OS は macOS 26 以上**（`flake.nix` の `darwinMinVersionHook`、`scripts/bundle.sh` の
-  `LSMinimumSystemVersion`）。macOS 26 の SDK でビルドするので、標準の部品は自動で Liquid Glass の見た目になる。
-  26.0 の API は OS を確かめずに使ってよい。**26 より前の見た目や API の情報（HIG の旧版、古い記事）を混ぜない。**
-- バインディングは objc2-app-kit / objc2-web-kit 0.3.2。API を使う前に、名前と型を
-  `~/.cargo/registry/src/*/objc2-app-kit-0.3.2/src/generated/` と SDK のヘッダー
-  （`$(xcrun --show-sdk-path)/System/Library/Frameworks/AppKit.framework/Headers`）で確かめる。
+- **Supported OS: macOS 26 and later** (`darwinMinVersionHook` in `flake.nix`, `LSMinimumSystemVersion` in
+  `scripts/bundle.sh`). We build with the macOS 26 SDK, so standard controls get the Liquid Glass look automatically.
+  26.0 APIs can be used without OS checks. **Do not mix in information about pre-26 looks or APIs (older HIG versions, old articles).**
+- Bindings are objc2-app-kit / objc2-web-kit 0.3.2. Before using an API, check its name and types in
+  `~/.cargo/registry/src/*/objc2-app-kit-0.3.2/src/generated/` and the SDK headers
+  (`$(xcrun --show-sdk-path)/System/Library/Frameworks/AppKit.framework/Headers`).
 
-## 使い方
+## How to use
 
-| 作業 | 読むもの |
+| Task | Read |
 |---|---|
-| ウィンドウ、ツールバー、サイドバー、エージェントのカラム、分割、補助ウィンドウ、シート | [references/windows-and-navigation.md](references/windows-and-navigation.md) |
-| ボタン、メニュー、入力欄、色、文字、SF Symbols、素材、Liquid Glass | [references/controls-and-materials.md](references/controls-and-materials.md) |
-| キーボード操作、VoiceOver、アクセシビリティの設定、アニメーション | [references/accessibility.md](references/accessibility.md) |
-| UI のレビュー | 下の「レビューの確認項目」と、関係する references |
+| Windows, toolbar, sidebar, agent column, splits, auxiliary windows, sheets | [references/windows-and-navigation.md](references/windows-and-navigation.md) |
+| Buttons, menus, input fields, color, text, SF Symbols, materials, Liquid Glass | [references/controls-and-materials.md](references/controls-and-materials.md) |
+| Keyboard navigation, VoiceOver, accessibility settings, animation | [references/accessibility.md](references/accessibility.md) |
+| UI review | The "Review checklist" below and the relevant references |
 
-提案や実装には、次をそろえて書く: **何をどう見せるか → AppKit での作り方（API 名、objc2 での名前）→ 制約 → noctis の該当箇所**。
+Structure proposals and implementations as: **what to show and how → how to build it in AppKit (API names, objc2 names) → constraints → where it lives in noctis**.
 
-## 原則
+## Principles
 
-1. **内容が主役。** 操作の部品（ツールバー、サイドバー、検索バー）は控えめにし、Web ページの表示を邪魔しない。
-   Liquid Glass は内容の上に浮かぶ操作の層だけに使う。
-2. **標準の部品を先に使う。** 自前で描く前に、AppKit の部品で済まないか考える。標準の部品は OS の更新や
-   ユーザーの設定（ダークモード、アクセントカラー、透明度、文字の大きさ）に自動で追従する。
-3. **すべての操作をメニューバーに置く。** ツールバー・右クリックメニュー・ボタンにしかない操作を作らない。
-   例外: ⌘1〜⌘9 のタブの切り替えは、項目を隠してショートカットだけ効かせる（`setAllowsKeyEquivalentWhenHidden`。利用者の指示）。
-   標準のショートカットの意味は変えない。
-4. **キーボードだけで使える。** 入力欄の Enter / Esc、Tab での移動、メニューとショートカットからの操作。
-5. **ユーザーの設定に従う。** 「透明度を下げる」「視差効果を減らす」「コントラストを上げる」を尊重する。
-6. **一貫させる。** 寸法・角の丸み・余白・アニメーションの時間は、既存の値にそろえる。
+1. **Content comes first.** Keep controls (toolbar, sidebar, find bar) understated so they don't get in the way of the web page.
+   Use Liquid Glass only for the control layer floating above content.
+2. **Reach for standard controls first.** Before drawing something custom, check whether an AppKit control will do. Standard controls
+   automatically follow OS updates and user settings (Dark Mode, accent color, transparency, text size).
+3. **Put every action in the menu bar.** Don't create actions that exist only in the toolbar, a context menu, or a button.
+   Exception: ⌘1–⌘9 tab switching uses hidden menu items whose shortcuts still work (`setAllowsKeyEquivalentWhenHidden`, at the owner's request).
+   Don't change the meaning of standard shortcuts.
+4. **Usable with the keyboard alone.** Enter / Esc in input fields, Tab to move focus, actions from menus and shortcuts.
+5. **Respect user settings.** Honor "Reduce transparency", "Reduce motion", and "Increase contrast".
+6. **Be consistent.** Match existing values for dimensions, corner radii, spacing, and animation durations.
 
-## noctis の決まり
+## noctis conventions
 
-### 部品を作る関数
-新しく書く前に、既にある関数を使う。
+### Control-building functions
+Use the existing functions before writing new ones.
 
-| 用途 | 関数 |
+| Purpose | Function |
 |---|---|
-| ボタン・メニュー項目の target / action | `cocoa::TargetAction::set_target_action` |
-| メニュー項目 | `cocoa::menu_item`（メニューバーの項目は `menu.rs` の `item`） |
-| 文字のボタン | `cocoa::button` |
-| SF Symbols の画像、画像だけのボタン | `ui::symbol_image`、`ui::symbol_button`、`ui::secondary_symbol_button` |
-| ツールバーのアイコン（13pt）とボタン | `toolbar::toolbar_symbol`、`toolbar_button::ToolbarButton`（項目は `ButtonToolbarItem`） |
-| ページの上に浮かべる Glass（ダークテーマでは白いページの上でも黒いまま） | `ui::FloatingGlass`（`refresh_theme` を表示するたびに呼ぶ） |
-| ツールバー・サイドバーの背面（デスクトップを透かす） | `ui::chrome_backdrop`、`ui::set_chrome_backdrop_active` |
-| 補助のウィンドウ（設定・履歴・ダウンロード・サイトの許可） | `ui::make_panel_window` |
-| 上から詰めるスクロールの中身 | `ui::FlippedView` |
-| シートの警告 | `WindowController::present_alert_sheet` |
+| Target / action for buttons and menu items | `cocoa::TargetAction::set_target_action` |
+| Menu items | `cocoa::menu_item` (menu bar items use `item` in `menu.rs`) |
+| Text buttons | `cocoa::button` |
+| SF Symbols images, image-only buttons | `ui::symbol_image`, `ui::symbol_button`, `ui::secondary_symbol_button` |
+| Toolbar icons (13pt) and buttons | `toolbar::toolbar_symbol`, `toolbar_button::ToolbarButton` (items use `ButtonToolbarItem`) |
+| Glass floating over the page (stays dark over a white page in the dark theme) | `ui::FloatingGlass` (call `refresh_theme` every time it is shown) |
+| Toolbar / sidebar backdrop (shows the desktop through) | `ui::chrome_backdrop`, `ui::set_chrome_backdrop_active` |
+| Auxiliary windows (settings, history, downloads, site permissions) | `ui::make_panel_window` |
+| Top-aligned scroll content | `ui::FlippedView` |
+| Alert sheets | `WindowController::present_alert_sheet` |
 
-Swift 専用の API（Translation など）は、`crates/shell-macos/swift/` の Swift の橋渡しで C の関数にして呼ぶ
-（`build.rs` がビルドする。Rust 側の入口は `translate.rs`）。それ以外は Swift を使わず objc2 で書く。
+Swift-only APIs (Translation, etc.) are exposed as C functions through the Swift bridge in `crates/shell-macos/swift/`
+(built by `build.rs`; the Rust entry point is `translate.rs`). Everything else is written with objc2, without Swift.
 
-objc2 が unsafe にしている呼び出しで、前提が型だけで成り立つものは `cocoa.rs` に足して安全な関数にする。
-前提を呼び出し側が守る必要があるもの（KVO、delegate、非公開 API）は、その場で `// SAFETY:` を付けて書く。
+For calls that objc2 marks unsafe but whose preconditions are guaranteed by the types alone, add a safe wrapper to `cocoa.rs`.
+Calls whose preconditions the caller must uphold (KVO, delegates, private APIs) are written in place with a `// SAFETY:` comment.
 
-### 寸法と定数
-- 寸法・時間・透明度・SF Symbols の名前は、使うモジュールの先頭に `const` で置き、doc コメントで意味を書く。
-  複数のモジュールで使うなら `pub(crate)` にして共有する。
-- いまの値: サイドバー 160〜480pt（既定 240pt、ドラッグで変える。コンパクト 52pt）、タブの行 32pt、アドレスバーの高さ 24pt（ツールバーの上下に 8pt ずつ余白、角の丸みはタブの行と同じ 8pt、文字 13pt。ツールバーは項目を約 23pt に抑えるので `ui::OverflowView` に入れてはみ出させる）、
-  ツールバーのボタン 29pt 四方（アイコン 13pt、ホバーの背景の角 6pt、中心は 31pt おき）、
-  一覧の行やパネルの角の丸み 8〜10pt、ファビコン 16pt、アニメーション 0.15〜0.25 秒。新しい部品はこれにそろえる。
+### Dimensions and constants
+- Dimensions, durations, opacity, and SF Symbol names live as `const` at the top of the module that uses them, with a short English doc comment only when the name isn't self-explanatory.
+  If several modules use one, make it `pub(crate)` and share it.
+- Current values: sidebar 160–480pt (default 240pt, resizable by dragging; compact 52pt), tab row 32pt, address bar height 24pt (8pt of padding above and below in the toolbar, corner radius 8pt to match the tab row, 13pt text; the toolbar caps items at about 23pt, so it sits in a `ui::OverflowView` and overflows),
+  toolbar buttons 29pt square (13pt icon, 6pt hover-background corner radius, centers 31pt apart),
+  list row and panel corner radius 8–10pt, favicons 16pt, animations 0.15–0.25 s. Match these for new controls.
 
-### 文言（日本語）
-- UI の言語は日本語。です・ます調にせず、短い動詞句か名詞にする（「新しいタブ」「履歴を消去…」）。
-- 押すとさらに入力や確認を求める項目は、末尾に「…」（三点リーダー 1 文字）を付ける。
-- 画像だけのボタンには、`accessibilityDescription`（`symbol_image` の第 2 引数）とツールチップを付ける。
-- 確認のシートは、題名に何が起きるかを書き、取り消せない操作のボタンは動詞にする（「消去」）。
-- 欄の幅に収まるか、いちばん長い文言で確かめる（収まらないなら幅か文言を変える）。
-- 狭い欄に出す短い状態の表示（件数の欄の「Not found」など）は、英語でよい。
-  メニュー、ボタン、ダイアログ、ツールチップは日本語にする。
+### UI text (Japanese)
+- The UI language is Japanese. Don't use the polite です・ます form; use short verb phrases or nouns (「新しいタブ」 "New Tab", 「履歴を消去…」 "Clear History…").
+- Items that ask for further input or confirmation when clicked end with 「…」 (a single ellipsis character).
+- Image-only buttons get an `accessibilityDescription` (the second argument of `symbol_image`) and a tooltip.
+- Confirmation sheets state in the title what will happen, and the button for an irreversible action is a verb (「消去」 "Clear").
+- Check that text fits its field using the longest string (if it doesn't fit, change the width or the wording).
+- Short status text shown in narrow fields (e.g. "Not found" in the match-count field) may be in English.
+  Menus, buttons, dialogs, and tooltips are in Japanese.
 
-### ウィンドウの種類
-- テーマ（システム / ライト / ダーク）は設定で選び、`settings::Theme::apply` でアプリ全体の外観にする。
-  テーマを切り替えたら `refresh_chrome_backdrop` を呼び、テーマで作り分けているものを合わせる。
-- 通常とプライベート（`WindowKind`）。プライベートは暗い外観と紫のアドレスバーで見分ける。
-  新しい部品も `is_private()` を見て、見分けが崩れないか確かめる。
+### Window kinds
+- The theme (System / Light / Dark) is chosen in settings and applied app-wide by `settings::Theme::apply`.
+  After switching themes, call `refresh_chrome_backdrop` to update anything built per theme.
+- Normal and private (`WindowKind`). Private windows are distinguished by a dark appearance and a purple address bar.
+  New controls should also check `is_private()` and make sure the distinction holds.
 
-## レビューの確認項目
+## Review checklist
 
-UI を変えたら、ビルドして `.app` を起動し、画面で確かめる（スクリーンショットはウィンドウだけを撮る）。
+After changing the UI, build, launch the `.app`, and check it on screen (screenshots capture the window only).
 
-- [ ] ライト／ダーク × 通常／プライベートの 4 通りで、文字が読め、区切りが見える
-- [ ] ウィンドウが非アクティブのときの見た目が不自然でない
-- [ ] サイドバーの表示／非表示／コンパクト、ターミナルとエージェントの表示／非表示、ウィンドウの縮小で崩れない
-- [ ] 文言が欄に収まる（切れない）
-- [ ] メニューバーから同じ操作ができ、ショートカットが効く。キーボードだけで操作できる
-- [ ] 画像だけのボタンに説明があり、VoiceOver で読み上げられる
-- [ ] 「透明度を下げる」「視差効果を減らす」「コントラストを上げる」を入れても使える
-- [ ] Liquid Glass を内容の上に使っていない、Glass を重ねていない
-- [ ] `cargo clippy` の警告が 0 件
+- [ ] In all four combinations of light/dark × normal/private, text is readable and separators are visible
+- [ ] The window looks right when inactive
+- [ ] Nothing breaks with the sidebar shown/hidden/compact, the terminal and agent shown/hidden, or the window shrunk
+- [ ] Text fits its fields (no truncation)
+- [ ] The same action is available from the menu bar and its shortcut works; everything works with the keyboard alone
+- [ ] Image-only buttons have a description and are read by VoiceOver
+- [ ] Still usable with "Reduce transparency", "Reduce motion", and "Increase contrast" turned on
+- [ ] No Liquid Glass on content, no stacked Glass
+- [ ] Zero `cargo clippy` warnings
 
-## HIG（根拠）
+## HIG (sources)
 
 - [Designing for macOS](https://developer.apple.com/design/human-interface-guidelines/designing-for-macos)
-- [Layout](https://developer.apple.com/design/human-interface-guidelines/layout)、
+- [Layout](https://developer.apple.com/design/human-interface-guidelines/layout),
   [Writing](https://developer.apple.com/design/human-interface-guidelines/writing)
-- 各分野のページは references の末尾に挙げる
+- Topic pages are listed at the end of each reference

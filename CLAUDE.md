@@ -1,35 +1,39 @@
 # CLAUDE.md
 
-noctis は macOS 用の Web ブラウザ（WebKit、Rust + objc2）。概要と構成は README.md、機能は docs/FEATURES.md。
+noctis is a web browser for macOS (WebKit, Rust + objc2). See README.md for the overview and layout, and docs/FEATURES.md for features.
 
-## ビルドと確認
+## Build and verify
 
 ```sh
 nix develop -c bash -c 'cargo fmt --all; cargo clippy -q --workspace --all-targets --message-format=short; cargo test -q --workspace; scripts/bundle.sh'
 ```
 
-- clippy の警告は 0 件にする（pedantic を有効にしている。設定は Cargo.toml の `[workspace.lints]` と clippy.toml）。
-- UI を変えたら、`.app` を起動して画面で確かめる。試すときは `NOCTIS_TEMPORARY_PROFILE=1` で起動し、利用者のデータに触れない。
-- libghostty がない場合は、先に `scripts/build-libghostty.sh` を実行する。
+- Keep clippy warnings at zero (pedantic is enabled; configuration is in `[workspace.lints]` in Cargo.toml and in clippy.toml).
+- After changing the UI, launch the `.app` and check it on screen. When testing, launch with `NOCTIS_TEMPORARY_PROFILE=1` so the user's data is not touched.
+- If libghostty is missing, run `scripts/build-libghostty.sh` first.
 
-## 前提
+## Assumptions
 
-- 対応は macOS 26 以上、Apple Silicon だけ。古い OS の分岐や API は書かない。
-- バインディングは objc2 0.6、objc2-app-kit / objc2-web-kit 0.3。API の名前と型は `~/.cargo/registry/src/*/objc2-*-0.3.2/src/generated/` で確かめる。
-- UI の言語は日本語。コメントと doc コメントも日本語で書く。
+- Only macOS 26 or later on Apple Silicon is supported. Do not write branches or APIs for older OS versions.
+- Bindings are objc2 0.6 and objc2-app-kit / objc2-web-kit 0.3. Check API names and types in `~/.cargo/registry/src/*/objc2-*-0.3.2/src/generated/`.
+- The UI language is Japanese.
+- All code comments, including doc comments, `// SAFETY:` comments and `#[expect]` `reason` strings, are written in English.
+- Repository documents (Markdown, etc.) are written in English.
 
-## コードの決まり
+## Code conventions
 
-- unsafe ブロックには、前提を書いた `// SAFETY:` コメントを付ける。前提が型だけで成り立つ Apple の API は、`shell-macos/src/cocoa.rs` に安全な関数として足す。
-- lint を抑えるときは `#[expect(clippy::名前, reason = "…")]` を最小の範囲に付ける（`allow` は使わない）。
-- `define_class!` のメソッドの中では、bool やオブジェクトを途中で return しない。
-- 寸法・時間・透明度などの値は、モジュールの先頭に doc コメント付きの `const` で置く。
-- 用語は「スペース」（コードは `space`）。旧名の `workspace` は、古いデータを読む処理だけに残す。
-- 新しいファイルの先頭には MPL-2.0 のヘッダーを付ける。
+- Keep comments few and short. Do not restate what names and code already say. Comment only on what the current code does or why, when that is not obvious from the code.
+- Never record history in comments (what it used to be, what it was changed from, what it was modeled on). That belongs in commit messages.
+- Give every unsafe block a `// SAFETY:` comment stating its preconditions. For Apple APIs whose preconditions are guaranteed by the types alone, add a safe wrapper function to `shell-macos/src/cocoa.rs`.
+- To suppress a lint, put `#[expect(clippy::name, reason = "…")]` on the smallest possible scope (do not use `allow`).
+- Inside `define_class!` methods, do not return a bool or an object early.
+- Put values such as sizes, durations and opacities at the top of the module as `const`. Add a doc comment only when the name is not self-explanatory.
+- The term is "space" (`space` in code). The old name `workspace` remains only in code that reads old data.
+- Add the MPL-2.0 header to the top of every new file.
 
-## スキル
+## Skills
 
-`.claude/skills/` に、このリポジトリ用のスキルがある。
+`.claude/skills/` contains skills for this repository.
 
-- `noctis-ui`: AppKit の UI を設計・変更・レビューするとき（部品を作る関数の一覧、寸法、文言の決まり、画面構成の説明）。UI を変えたら、その references も更新する。
-- `rust-best-practices` / `rust-review`: Rust を書く・レビューするとき。
+- `noctis-ui`: for designing, changing or reviewing the AppKit UI (list of widget-building functions, dimensions, wording rules, description of the screen layout). When you change the UI, update its references as well.
+- `rust-best-practices` / `rust-review`: for writing or reviewing Rust.
