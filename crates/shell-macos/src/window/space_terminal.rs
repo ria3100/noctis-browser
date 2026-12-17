@@ -288,6 +288,12 @@ impl WindowController {
         }
     }
 
+    /// 下部ターミナルのスペースの作業フォルダ（作り、無いファイルを置く。プライベートウィンドウなら None）。
+    /// タブのターミナルも、ここでシェルを起動する
+    pub(crate) fn terminal_space_folder(&self) -> Option<PathBuf> {
+        prepare_space_folder(&self.terminal_space()?)
+    }
+
     /// 枠に `view` を出す。スペースのターミナルなら、作業フォルダに無いファイルを置く
     /// （消したファイルや、新しい版で増えたファイルを、開くたびに置き直す）
     pub(crate) fn space_terminal_presented(&self, view: &TerminalView) {

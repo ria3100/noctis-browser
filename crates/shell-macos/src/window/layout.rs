@@ -332,6 +332,13 @@ impl WindowController {
                 .get_or_insert_with(|| terminal::add_terminal_view(self.mtm(), &panel))
                 .clone()
         };
+        // シェルを起動する前なら、スペースの作業フォルダで起動するようにする
+        // （プライベートウィンドウはスペースがないのでホーム）
+        if !view.has_surface()
+            && let Some(dir) = self.terminal_space_folder()
+        {
+            view.set_working_directory(dir);
+        }
         self.present_terminal(&view, change);
     }
 
