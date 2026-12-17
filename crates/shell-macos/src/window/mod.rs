@@ -295,8 +295,6 @@ pub(crate) struct Ivars {
     chat_button: OnceCell<Retained<toolbar_button::ToolbarButton>>,
     /// 左右に並べている 2 つのタブ（左・右）
     split: Cell<Option<(TabId, TabId)>>,
-    /// 並べているとき、表示中のほうを示す縁取り
-    split_rim: OnceCell<Retained<NSBox>>,
     /// サイドバーで Split View の 2 つのタブの行の後ろに敷く、背景と枠
     split_group: OnceCell<Retained<NSBox>>,
     /// split_group を 2 つの行に合わせる制約（組が変わったら作り直す）

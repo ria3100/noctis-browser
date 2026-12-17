@@ -17,8 +17,8 @@
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
-    NSAccessibility, NSAccessibilitySplitterRole, NSBox, NSBoxType, NSColor, NSCursor, NSEvent,
-    NSMenu, NSResponder, NSTitlePosition, NSView, NSWindowOrderingMode,
+    NSAccessibility, NSAccessibilitySplitterRole, NSCursor, NSEvent, NSMenu, NSResponder, NSView,
+    NSWindowOrderingMode,
 };
 use objc2_foundation::{NSObject, NSPoint, NSRect, NSSize, NSString};
 use objc2_web_kit::WKWebView;
@@ -30,10 +30,6 @@ use crate::ui::{is_same_object, round_corners};
 
 /// 並べた 2 つのタブの間の幅
 pub(super) const SPLIT_GAP: f64 = PAGE_MARGIN;
-
-/// 表示中のほうの縁取りの太さと濃さ
-const RIM_WIDTH: f64 = 2.0;
-const RIM_ALPHA: f64 = 0.8;
 
 /// 左の幅の割合の初期値（中央）
 pub(crate) const DEFAULT_SPLIT_RATIO: f64 = 0.5;
@@ -271,10 +267,9 @@ impl WindowController {
         }
     }
 
-    /// Web ビューの角と縁取りを、並べているかに合わせる（page は板の枠）
+    /// Web ビューの角と境目を、並べているかに合わせる（page は板の枠）
     pub(super) fn layout_split(&self, page: NSRect) {
         self.apply_split_corners();
-        self.layout_split_rim(page);
         self.layout_split_divider(page);
         // 左右の割合が変わったら、アドレスバーの幅も合わせる
         self.refresh_split_address();
@@ -368,59 +363,6 @@ impl WindowController {
         for tab in self.ivars().tabs.borrow().iter() {
             let split = self.split_partner_of(tab.id).is_some() && self.split_partner().is_some();
             set_corner_radius(&tab.web_view, split);
-        }
-    }
-
-    /// 表示中のほうの縁取りを、板（page。親のビューの座標）に合わせて置く
-    fn layout_split_rim(&self, page: NSRect) {
-        let active = self.ivars().active_tab.get();
-        let half = active
-            .filter(|_| self.split_partner().is_some())
-            .and_then(|id| self.split_frame(id, page.size));
-        let rim = match (self.ivars().split_rim.get(), half) {
-            (Some(rim), _) => rim,
-            (None, None) => return,
-            (None, Some(_)) => {
-                let Some(container) = self.ivars().container.get() else {
-                    return;
-                };
-                // SAFETY: 板の親のビュー（ウィンドウの中身）を引くだけ
-                let Some(root) = (unsafe { container.superview() }) else {
-                    return;
-                };
-                let rim = NSBox::new(self.mtm());
-                rim.setBoxType(NSBoxType::Custom);
-                rim.setTitlePosition(NSTitlePosition::NoTitle);
-                rim.setBorderWidth(0.0);
-                rim.setCornerRadius(PAGE_CORNER_RADIUS + RIM_WIDTH);
-                rim.setFillColor(&NSColor::controlAccentColor().colorWithAlphaComponent(RIM_ALPHA));
-                root.addSubview_positioned_relativeTo(
-                    &rim,
-                    NSWindowOrderingMode::Below,
-                    Some(container),
-                );
-                let _ = self.ivars().split_rim.set(rim);
-                let Some(rim) = self.ivars().split_rim.get() else {
-                    return;
-                };
-                rim
-            }
-        };
-        match half {
-            Some(half) => {
-                rim.setHidden(false);
-                rim.setFrame(NSRect::new(
-                    NSPoint::new(
-                        page.origin.x + half.origin.x - RIM_WIDTH,
-                        page.origin.y + half.origin.y - RIM_WIDTH,
-                    ),
-                    NSSize::new(
-                        half.size.width + RIM_WIDTH * 2.0,
-                        half.size.height + RIM_WIDTH * 2.0,
-                    ),
-                ));
-            }
-            None => rim.setHidden(true),
         }
     }
 
