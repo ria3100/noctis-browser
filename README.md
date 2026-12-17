@@ -50,6 +50,7 @@ Features such as notifications only work when launched from the .app, so use `sc
 |---|---|
 | `NOCTIS_TEMPORARY_PROFILE=1` | Launch with a temporary profile that is deleted on quit (settings, tabs and history are not saved) |
 | `NOCTIS_SESSION_FILE=<path>` | Change where tabs are saved (tabs are saved here even with a temporary profile) |
+| `NOCTIS_DEBUG_SETTINGS` | Opens settings at launch, e.g. `general` (the pane in `noctis://settings/<pane>`) |
 | `NOCTIS_AGENT_DEBUG_*` | For testing AI agents (see `crates/shell-macos/src/agent/mod.rs`) |
 
 ## License

@@ -17,7 +17,7 @@ fn main() {
     println!("cargo:rerun-if-changed={}", archive.display());
     assert!(
         archive.exists(),
-        "libghostty が見つかりません（{}）。scripts/build-libghostty.sh を実行してください",
+        "libghostty not found ({}); run scripts/build-libghostty.sh",
         archive.display()
     );
     let dir = dir.canonicalize().expect("libghostty directory");

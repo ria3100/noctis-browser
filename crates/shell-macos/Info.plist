@@ -14,12 +14,12 @@
 		<true/>
 	</dict>
 	<key>NSCameraUsageDescription</key>
-	<string>Web ページがカメラを使うために必要です。</string>
+	<string>Needed for web pages to use the camera.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Web ページがマイクを使うために必要です。</string>
+	<string>Needed for web pages to use the microphone.</string>
 	<key>NSLocationUsageDescription</key>
-	<string>Web ページが位置情報を使うために必要です。</string>
+	<string>Needed for web pages to use your location.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Web ページが位置情報を使うために必要です。</string>
+	<string>Needed for web pages to use your location.</string>
 </dict>
 </plist>

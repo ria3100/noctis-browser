@@ -9,6 +9,9 @@
 // WindowController's define_class! has many methods and exceeds the default macro recursion depth (128).
 #![recursion_limit = "256"]
 
+#[macro_use]
+mod i18n;
+
 mod agent;
 mod agent_prompts;
 mod agent_recipes;

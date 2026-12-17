@@ -1,0 +1,4 @@
+"NSCameraUsageDescription" = "Web ページがカメラを使うために必要です。";
+"NSMicrophoneUsageDescription" = "Web ページがマイクを使うために必要です。";
+"NSLocationUsageDescription" = "Web ページが位置情報を使うために必要です。";
+"NSLocationWhenInUseUsageDescription" = "Web ページが位置情報を使うために必要です。";

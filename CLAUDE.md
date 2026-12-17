@@ -24,9 +24,18 @@ nix develop -c bash -c 'cargo fmt --all; cargo test -q --workspace; pnpm -C crat
 
 - Only macOS 26 or later on Apple Silicon is supported. Do not write branches or APIs for older OS versions.
 - Bindings are objc2 0.6 and objc2-app-kit / objc2-web-kit 0.3. Check API names and types in `~/.cargo/registry/src/*/objc2-*-0.3.2/src/generated/`.
-- The UI language is Japanese.
+- The UI is localized (10 languages, English is the source). See "UI strings" below.
 - All code comments, including doc comments, `// SAFETY:` comments and `#[expect]` `reason` strings, are written in English.
 - Repository documents (Markdown, etc.) are written in English.
+
+## UI strings
+
+- Every user-visible string is looked up with `tr!("key")` or `tr!("key", name = value)` (`src/i18n.rs`, Fluent). Never put UI text in code; that includes accessibility descriptions, tooltips, notifications, alerts and strings shown in web views (chat, reader, error pages, which receive them from Rust).
+- Catalogs are `crates/shell-macos/locales/<language>/<area>.ftl`; `en` is the source. Keys are semantic and prefixed with the area (`settings-search-engine`), not the English text. Use Fluent variables for interpolated values so translations can reorder them, and selectors for plurals.
+- Adding or changing a string: edit `en`, then every other language (the tests require the same keys and variables everywhere). `ja` keeps the established Japanese wording.
+- Strings that are not UI stay in code in English: agent-facing tool text and errors, logs, panics. Text sent to an AI is written in English and states the output language explicitly.
+- Permission descriptions shown by macOS are in `locales/<language>/InfoPlist.strings`.
+- To check a language on screen, launch with `-AppleLanguages "(de)"` (with `NOCTIS_TEMPORARY_PROFILE=1`; `NOCTIS_DEBUG_SETTINGS=<pane>` opens settings).
 
 ## Code conventions
 

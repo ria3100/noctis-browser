@@ -54,6 +54,7 @@ define_class!(
             if saved.is_empty() {
                 open_browser_window(mtm, None, url, WindowKind::Normal);
                 show_debug_chat();
+                show_debug_settings();
                 return;
             }
             let last = saved.len() - 1;
@@ -62,6 +63,7 @@ define_class!(
                 open_browser_window(mtm, Some(window), url, WindowKind::Normal);
             }
             show_debug_chat();
+            show_debug_settings();
         }
 
         /// Saves every window's tabs before windows start closing.
@@ -172,6 +174,26 @@ pub(crate) fn open_browser_window(
 }
 
 /// Saves every window's tabs for the next launch; skipped while terminating.
+/// Quits and opens the app again once this process has exited (e.g. to apply a language change).
+pub(crate) fn restart(mtm: MainThreadMarker) {
+    let bundle = objc2_foundation::NSBundle::mainBundle()
+        .bundlePath()
+        .to_string();
+    let pid = std::process::id().to_string();
+    // The script gets the values as arguments, so no quoting is needed.
+    let spawned = std::process::Command::new("/bin/sh")
+        .args([
+            "-c",
+            "while kill -0 \"$0\" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/open \"$1\"",
+            &pid,
+            &bundle,
+        ])
+        .spawn();
+    if spawned.is_ok() {
+        NSApplication::sharedApplication(mtm).terminate(None);
+    }
+}
+
 pub(crate) fn save_all_sessions() {
     if TERMINATING.with(Cell::get) {
         return;
@@ -203,6 +225,31 @@ thread_local! {
 thread_local! {
     /// Prevents windows closed during termination from erasing the saved tabs.
     pub(crate) static TERMINATING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Debug aid: `NOCTIS_DEBUG_SETTINGS=<pane>` (as in `noctis://settings/<pane>`) opens settings at launch.
+fn show_debug_settings() {
+    let Ok(pane) = std::env::var("NOCTIS_DEBUG_SETTINGS") else {
+        return;
+    };
+    let pane =
+        crate::window::settings_window::parse_settings_url(&format!("noctis://settings/{pane}"));
+    // After the first tab's page view is in place, so it does not cover the settings.
+    let block = block2::RcBlock::new(
+        move |_timer: std::ptr::NonNull<objc2_foundation::NSTimer>| {
+            if let Some(controller) = crate::window::front_controller() {
+                controller.open_settings(pane);
+                // Bring the window forward without activating the app; occluded windows are not redrawn.
+                if let Some(window) = controller.window() {
+                    window.orderFrontRegardless();
+                }
+            }
+        },
+    );
+    // SAFETY: The block runs once on the main run loop, which retains the non-repeating timer.
+    unsafe {
+        objc2_foundation::NSTimer::scheduledTimerWithTimeInterval_repeats_block(1.0, false, &block);
+    }
 }
 
 /// Debug aid: with `NOCTIS_AGENT_DEBUG_SHOW_CHAT`, opens the chat in the front window.

@@ -4,7 +4,9 @@
 
 //! - Embeds Info.plist in the `__TEXT,__info_plist` section so macOS can read it even when the binary runs outside a `.app`.
 //! - Builds and links the Swift bridge (`swift/*.swift`), which exposes Swift-only APIs as C functions.
+//! - Lists the UI string catalogs (`locales/<language>/*.ftl`) for `i18n` to embed.
 
+use std::fmt::Write as _;
 use std::path::Path;
 use std::process::Command;
 
@@ -22,6 +24,48 @@ fn main() {
         plist.display()
     );
     build_swift(manifest);
+    list_locales(manifest);
+}
+
+/// Writes `$OUT_DIR/locales.rs`: for each language directory, its `.ftl` files as `include_str!`.
+fn list_locales(manifest: &Path) {
+    let root = manifest.join("locales");
+    println!("cargo:rerun-if-changed={}", root.display());
+    let mut languages: Vec<_> = std::fs::read_dir(&root)
+        .expect("locales/ exists")
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.is_dir())
+        .collect();
+    languages.sort();
+    let mut code = String::from("pub(crate) const CATALOGS: &[(&str, &[&str])] = &[\n");
+    for language in &languages {
+        println!("cargo:rerun-if-changed={}", language.display());
+        let mut files: Vec<_> = std::fs::read_dir(language)
+            .expect("readable language directory")
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .filter(|path| path.extension().is_some_and(|e| e == "ftl"))
+            .collect();
+        files.sort();
+        let name = language
+            .file_name()
+            .and_then(|n| n.to_str())
+            .expect("UTF-8 language directory name");
+        let _ = writeln!(code, "    ({name:?}, &[");
+        for file in &files {
+            println!("cargo:rerun-if-changed={}", file.display());
+            let _ = writeln!(
+                code,
+                "        include_str!({:?}),",
+                file.display().to_string()
+            );
+        }
+        code.push_str("    ]),\n");
+    }
+    code.push_str("];\n");
+    let out = std::env::var("OUT_DIR").expect("cargo sets OUT_DIR");
+    std::fs::write(Path::new(&out).join("locales.rs"), code).expect("writable OUT_DIR");
 }
 
 fn build_swift(manifest: &Path) {
@@ -47,8 +91,8 @@ fn build_swift(manifest: &Path) {
         .arg(&library)
         .args(&sources)
         .status()
-        .expect("swiftc を実行できない（Xcode か Command Line Tools が必要）");
-    assert!(status.success(), "Swift の橋渡しのビルドに失敗した");
+        .expect("cannot run swiftc (Xcode or the Command Line Tools are required)");
+    assert!(status.success(), "building the Swift bridge failed");
 
     println!("cargo:rustc-link-search=native={out}");
     println!("cargo:rustc-link-lib=static=noctis_swift");
@@ -57,8 +101,8 @@ fn build_swift(manifest: &Path) {
     let sdk = xcrun()
         .arg("--show-sdk-path")
         .output()
-        .expect("xcrun を実行できない");
-    let sdk = String::from_utf8(sdk.stdout).expect("SDK のパスは UTF-8");
+        .expect("cannot run xcrun");
+    let sdk = String::from_utf8(sdk.stdout).expect("the SDK path is UTF-8");
     println!(
         "cargo:rustc-link-search=native={}/usr/lib/swift",
         sdk.trim()

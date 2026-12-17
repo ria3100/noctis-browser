@@ -47,11 +47,20 @@ set_key CFBundleDisplayName noctis
 set_key CFBundlePackageType APPL
 set_key CFBundleShortVersionString "$version"
 set_key CFBundleVersion "$version"
-set_key CFBundleDevelopmentRegion ja
+set_key CFBundleDevelopmentRegion en
 set_key LSMinimumSystemVersion 26.0
 set_key NSPrincipalClass NSApplication
 plutil -replace NSHighResolutionCapable -bool true "$plist"
 plutil -lint -s "$plist"
+
+# One .lproj per UI language so macOS knows the app's localizations (the UI language follows them);
+# each holds the translated permission descriptions.
+rm -rf "$contents/Resources"/*.lproj
+for dir in "$root"/crates/shell-macos/locales/*/; do
+    language="$(basename "$dir")"
+    mkdir -p "$contents/Resources/$language.lproj"
+    cp "$dir/InfoPlist.strings" "$contents/Resources/$language.lproj/"
+done
 
 # Ad hoc signature; it changes every build, so camera and other permissions may be asked again.
 codesign --force --sign - --identifier "$BUNDLE_ID" "$app"

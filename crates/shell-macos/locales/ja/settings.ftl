@@ -1,0 +1,46 @@
+settings-title = 設定
+settings-window-title = 設定 - { $pane }
+settings-close = 設定を閉じる
+settings-close-tooltip = 設定を閉じる（Esc）
+
+settings-pane-general = 一般
+settings-pane-appearance = 外観
+settings-pane-tabs = タブ
+settings-pane-agent = エージェント
+settings-pane-privacy = プライバシー
+settings-pane-extensions = 拡張機能
+settings-pane-site-permissions = サイトの許可
+
+settings-language = 言語
+settings-language-description = noctis を再起動すると反映します。システム設定の「言語と地域」と同じ設定です
+settings-language-system = システムに合わせる
+settings-language-restart-title = 再起動して新しい言語にする
+settings-language-restart = 再起動
+
+settings-search = 検索
+settings-search-engine = 検索エンジン
+settings-search-engine-description = アドレスバーに URL 以外を入れたときに使います
+settings-translation = 翻訳
+settings-page-translation = ページの翻訳
+settings-page-translation-description = エージェントを選ぶと、その軽いモデルに頼んで訳します（プライベートウィンドウでは macOS の翻訳）
+
+settings-theme = テーマ
+settings-theme-description = プライベートウィンドウは常にダークです
+settings-sidebar-widgets = サイドバーのウィジェット
+settings-clock = 時計
+
+settings-tab-sleep = 使っていないタブをスリープ
+settings-tab-sleep-description = 30 分表示していないタブのページを閉じて、メモリを空けます（表示すると読み込み直します）
+settings-new-tab = 新しいタブ
+settings-new-tab-terminal = ターミナルを開く
+settings-new-tab-terminal-description = 新しいタブを開くと、そのタブで下部のターミナルも開きます
+settings-new-tab-agent = エージェントを開く
+settings-new-tab-agent-description = 新しいタブを開くと、そのタブでエージェントのカラムも開きます（プライベートウィンドウを除く）
+
+settings-content-blocking = 広告とトラッカーをブロック
+settings-content-blocking-description = 広告・トラッカーを止め、Cookie の同意バナーを隠します（EasyList・EasyPrivacy・EasyList Cookie・AdGuard Japanese の一覧を使い、4 日ごとに取得し直します）。サイトごとの切り替えは、アドレスバーの盾のボタンでできます
+settings-browsing-data = 閲覧データ
+settings-cache = キャッシュ
+settings-site-data = Cookie とサイトのデータ
+settings-site-data-description = サイトからログアウトします
+settings-clear = 消去…

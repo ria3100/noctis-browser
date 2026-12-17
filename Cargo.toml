@@ -22,6 +22,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 ts-rs = { version = "12", features = ["serde-json-impl", "no-serde-warnings"] }
 dom_smoothie = "0.20"
+fluent-bundle = "0.16"
+unic-langid = "0.9"
+fluent-syntax = "0.12"
 
 noctis-core = { path = "crates/core" }
 noctis-storage = { path = "crates/storage" }

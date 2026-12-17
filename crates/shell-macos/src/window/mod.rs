@@ -30,7 +30,7 @@ mod recipes;
 mod registry;
 pub(crate) mod responsive;
 mod settings;
-mod settings_window;
+pub(crate) mod settings_window;
 mod sidebar;
 mod sidebar_widgets;
 mod site_stacks;
@@ -1436,6 +1436,21 @@ define_class!(
             for controller in all_controllers() {
                 controller.refresh_chrome_backdrop();
             }
+        }
+
+        #[unsafe(method(languageChanged:))]
+        fn language_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
+            let language = usize::try_from(sender.selectedTag())
+                .ok()
+                .and_then(|index| crate::i18n::LANGUAGES.get(index))
+                .map(|(code, _)| *code);
+            crate::i18n::choose_language(language);
+            self.refresh_settings_pane(settings_window::Pane::General);
+        }
+
+        #[unsafe(method(restartApp:))]
+        fn restart_app(&self, _sender: Option<&AnyObject>) {
+            crate::app::restart(self.mtm());
         }
 
         #[unsafe(method(settingsPaneSelected:))]

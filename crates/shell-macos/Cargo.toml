@@ -18,6 +18,8 @@ serde.workspace = true
 ts-rs.workspace = true
 serde_json.workspace = true
 dom_smoothie.workspace = true
+fluent-bundle.workspace = true
+unic-langid.workspace = true
 url.workspace = true
 objc2.workspace = true
 objc2-foundation.workspace = true
@@ -26,6 +28,9 @@ objc2-web-kit.workspace = true
 objc2-user-notifications.workspace = true
 block2.workspace = true
 noctis-ghostty-sys.workspace = true
+
+[dev-dependencies]
+fluent-syntax.workspace = true
 
 [lints]
 workspace = true

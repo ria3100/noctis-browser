@@ -102,15 +102,15 @@ impl Pane {
         Self::SitePermissions,
     ];
 
-    fn title(self) -> &'static str {
+    fn title(self) -> String {
         match self {
-            Self::General => "一般",
-            Self::Appearance => "外観",
-            Self::Tabs => "タブ",
-            Self::Agent => "エージェント",
-            Self::Privacy => "プライバシー",
-            Self::Extensions => "拡張機能",
-            Self::SitePermissions => "サイトの許可",
+            Self::General => tr!("settings-pane-general"),
+            Self::Appearance => tr!("settings-pane-appearance"),
+            Self::Tabs => tr!("settings-pane-tabs"),
+            Self::Agent => tr!("settings-pane-agent"),
+            Self::Privacy => tr!("settings-pane-privacy"),
+            Self::Extensions => tr!("settings-pane-extensions"),
+            Self::SitePermissions => tr!("settings-pane-site-permissions"),
         }
     }
 
@@ -345,11 +345,16 @@ impl WindowController {
 
     fn make_settings_nav_header(&self, column: &NSView) {
         let mtm = self.mtm();
-        let close =
-            secondary_symbol_button(mtm, "xmark", "設定を閉じる", self, sel!(closeSettings:));
-        close.setToolTip(Some(&NSString::from_str("設定を閉じる（Esc）")));
+        let close = secondary_symbol_button(
+            mtm,
+            "xmark",
+            &tr!("settings-close"),
+            self,
+            sel!(closeSettings:),
+        );
+        close.setToolTip(Some(&NSString::from_str(&tr!("settings-close-tooltip"))));
         column.addSubview(&close);
-        let title = NSTextField::labelWithString(&NSString::from_str("設定"), mtm);
+        let title = NSTextField::labelWithString(&NSString::from_str(&tr!("settings-title")), mtm);
         title.setFont(Some(&NSFont::boldSystemFontOfSize(NAV_TITLE_FONT_SIZE)));
         title.setTranslatesAutoresizingMaskIntoConstraints(false);
         column.addSubview(&title);
@@ -402,7 +407,7 @@ impl WindowController {
                     .constraintEqualToAnchor(&stack.widthAnchor())
                     .setActive(true);
             }
-            let (row, button) = self.make_nav_row(pane.title(), pane.symbol());
+            let (row, button) = self.make_nav_row(&pane.title(), pane.symbol());
             button.setTag(pane.tag());
             stack.addArrangedSubview(&row);
             row.widthAnchor()
@@ -539,7 +544,10 @@ impl WindowController {
             address_bar.setStringValue(&NSString::from_str(&pane.url()));
         }
         if let Some(window) = self.ivars().window.get() {
-            window.setTitle(&NSString::from_str(&format!("設定 - {}", pane.title())));
+            window.setTitle(&NSString::from_str(&tr!(
+                "settings-window-title",
+                pane = pane.title()
+            )));
         }
     }
 
@@ -656,7 +664,7 @@ impl WindowController {
         ui.plate.addSubview(&holder);
         pin(&holder, &ui.plate, (0.0, 0.0, 0.0, 0.0));
         let title =
-            NSTextField::labelWithString(&NSString::from_str(Pane::SitePermissions.title()), mtm);
+            NSTextField::labelWithString(&NSString::from_str(&Pane::SitePermissions.title()), mtm);
         title.setFont(Some(&NSFont::boldSystemFontOfSize(PANE_TITLE_FONT_SIZE)));
         title.setTranslatesAutoresizingMaskIntoConstraints(false);
         holder.addSubview(&title);
@@ -702,7 +710,7 @@ impl WindowController {
             right: PANE_INSET,
         });
         stack.setTranslatesAutoresizingMaskIntoConstraints(false);
-        let title = NSTextField::labelWithString(&NSString::from_str(pane.title()), mtm);
+        let title = NSTextField::labelWithString(&NSString::from_str(&pane.title()), mtm);
         title.setFont(Some(&NSFont::boldSystemFontOfSize(PANE_TITLE_FONT_SIZE)));
         stack.addArrangedSubview(&title);
         for (heading, rows) in self.settings_sections(pane) {
@@ -721,37 +729,36 @@ impl WindowController {
             (
                 None,
                 vec![Row {
-                    title: "テーマ".into(),
-                    description: Some("プライベートウィンドウは常にダークです".into()),
+                    title: tr!("settings-theme"),
+                    description: Some(tr!("settings-theme-description")),
                     control: self.theme_popup(),
                 }],
             ),
             (
-                Some("サイドバーのウィジェット".into()),
+                Some(tr!("settings-sidebar-widgets")),
                 self.widget_settings_rows(),
             ),
-            (Some("時計".into()), self.clock_settings_rows()),
+            (Some(tr!("settings-clock")), self.clock_settings_rows()),
         ]
     }
 
     fn settings_sections(&self, pane: Pane) -> Vec<(Option<String>, Vec<Row>)> {
         match pane {
             Pane::General => vec![
+                (None, self.language_rows()),
                 (
-                    Some("検索".into()),
+                    Some(tr!("settings-search")),
                     vec![Row {
-                        title: "検索エンジン".into(),
-                        description: Some("アドレスバーに URL 以外を入れたときに使います".into()),
+                        title: tr!("settings-search-engine"),
+                        description: Some(tr!("settings-search-engine-description")),
                         control: self.search_engine_popup(),
                     }],
                 ),
                 (
-                    Some("翻訳".into()),
+                    Some(tr!("settings-translation")),
                     vec![Row {
-                        title: "ページの翻訳".into(),
-                        description: Some(
-                            "エージェントを選ぶと、その軽いモデルに頼んで訳します（プライベートウィンドウでは macOS の翻訳）".into(),
-                        ),
+                        title: tr!("settings-page-translation"),
+                        description: Some(tr!("settings-page-translation-description")),
                         control: self.translation_popup(),
                     }],
                 ),
@@ -761,31 +768,27 @@ impl WindowController {
                 (
                     None,
                     vec![Row {
-                        title: "使っていないタブをスリープ".into(),
-                        description: Some(
-                            "30 分表示していないタブのページを閉じて、メモリを空けます（表示すると読み込み直します）".into(),
-                        ),
+                        title: tr!("settings-tab-sleep"),
+                        description: Some(tr!("settings-tab-sleep-description")),
                         control: self
                             .settings_switch(super::tab_sleep::enabled(), sel!(tabSleepChanged:)),
                     }],
                 ),
                 (None, self.site_stack_rows()),
                 (
-                    Some("新しいタブ".into()),
+                    Some(tr!("settings-new-tab")),
                     vec![
                         Row {
-                            title: "ターミナルを開く".into(),
-                            description: Some("新しいタブを開くと、そのタブで下部のターミナルも開きます".into()),
+                            title: tr!("settings-new-tab-terminal"),
+                            description: Some(tr!("settings-new-tab-terminal-description")),
                             control: self.settings_switch(
                                 super::settings::new_tab_opens_terminal(),
                                 sel!(newTabTerminalChanged:),
                             ),
                         },
                         Row {
-                            title: "エージェントを開く".into(),
-                            description: Some(
-                                "新しいタブを開くと、そのタブでエージェントのカラムも開きます（プライベートウィンドウを除く）".into(),
-                            ),
+                            title: tr!("settings-new-tab-agent"),
+                            description: Some(tr!("settings-new-tab-agent-description")),
                             control: self.settings_switch(
                                 super::settings::new_tab_opens_agent(),
                                 sel!(newTabAgentChanged:),
@@ -801,30 +804,32 @@ impl WindowController {
             Pane::Privacy => vec![
                 (
                     None,
-                    vec![Row {
-                        title: "広告とトラッカーをブロック".into(),
-                        description: Some(
-                            "広告・トラッカーを止め、Cookie の同意バナーを隠します（EasyList・EasyPrivacy・EasyList Cookie・AdGuard Japanese の一覧を使い、4 日ごとに取得し直します）。サイトごとの切り替えは、アドレスバーの盾のボタンでできます".into(),
-                        ),
-                        control: self.settings_switch(
-                            crate::content_blocker::enabled(),
-                            sel!(contentBlockingChanged:),
-                        ),
-                    },
-                    self.cookie_consent_row()],
-                ),
-                (
-                    Some("閲覧データ".into()),
                     vec![
                         Row {
-                            title: "キャッシュ".into(),
+                            title: tr!("settings-content-blocking"),
+                            description: Some(tr!("settings-content-blocking-description")),
+                            control: self.settings_switch(
+                                crate::content_blocker::enabled(),
+                                sel!(contentBlockingChanged:),
+                            ),
+                        },
+                        self.cookie_consent_row(),
+                    ],
+                ),
+                (
+                    Some(tr!("settings-browsing-data")),
+                    vec![
+                        Row {
+                            title: tr!("settings-cache"),
                             description: None,
-                            control: self.settings_button("消去…", sel!(clearCache:)),
+                            control: self
+                                .settings_button(&tr!("settings-clear"), sel!(clearCache:)),
                         },
                         Row {
-                            title: "Cookie とサイトのデータ".into(),
-                            description: Some("サイトからログアウトします".into()),
-                            control: self.settings_button("消去…", sel!(clearSiteData:)),
+                            title: tr!("settings-site-data"),
+                            description: Some(tr!("settings-site-data-description")),
+                            control: self
+                                .settings_button(&tr!("settings-clear"), sel!(clearSiteData:)),
                         },
                     ],
                 ),
@@ -1012,6 +1017,41 @@ impl WindowController {
             .constraintEqualToConstant(POPUP_WIDTH)
             .setActive(true);
         Retained::into_super(Retained::into_super(Retained::into_super(popup)))
+    }
+
+    fn language_rows(&self) -> Vec<Row> {
+        let chosen = crate::i18n::chosen_language();
+        let system = tr!("settings-language-system");
+        let mut items: Vec<(&str, isize)> = vec![(&system, -1)];
+        items.extend(
+            crate::i18n::LANGUAGES
+                .iter()
+                .zip(0..)
+                .map(|((_, name), tag)| (*name, tag)),
+        );
+        let selected = chosen
+            .and_then(|code| crate::i18n::LANGUAGES.iter().position(|(c, _)| *c == code))
+            .map_or(0, |index| index + 1);
+        let popup = self.settings_popup(&items, selected, sel!(languageChanged:));
+        // The setting is per user, so a temporary profile leaves it alone.
+        if crate::profile::is_temporary()
+            && let Some(popup) = popup.downcast_ref::<NSPopUpButton>()
+        {
+            popup.setEnabled(false);
+        }
+        let mut rows = vec![Row {
+            title: tr!("settings-language"),
+            description: Some(tr!("settings-language-description")),
+            control: popup,
+        }];
+        if crate::i18n::restart_needed() {
+            rows.push(Row {
+                title: tr!("settings-language-restart-title"),
+                description: None,
+                control: self.settings_button(&tr!("settings-language-restart"), sel!(restartApp:)),
+            });
+        }
+        rows
     }
 
     fn search_engine_popup(&self) -> Retained<NSView> {

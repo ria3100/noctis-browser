@@ -1,0 +1,46 @@
+settings-title = Settings
+settings-window-title = Settings - { $pane }
+settings-close = Close Settings
+settings-close-tooltip = Close Settings (Esc)
+
+settings-pane-general = General
+settings-pane-appearance = Appearance
+settings-pane-tabs = Tabs
+settings-pane-agent = Agent
+settings-pane-privacy = Privacy
+settings-pane-extensions = Extensions
+settings-pane-site-permissions = Site Permissions
+
+settings-language = Language
+settings-language-description = Takes effect after noctis restarts. The same setting as Language & Region in System Settings.
+settings-language-system = Match System
+settings-language-restart-title = Restart to apply the new language
+settings-language-restart = Restart
+
+settings-search = Search
+settings-search-engine = Search engine
+settings-search-engine-description = Used when you type something other than a URL in the address bar
+settings-translation = Translation
+settings-page-translation = Page translation
+settings-page-translation-description = Choosing an agent asks its lightweight model to translate (private windows use macOS translation)
+
+settings-theme = Theme
+settings-theme-description = Private windows are always dark
+settings-sidebar-widgets = Sidebar Widgets
+settings-clock = Clock
+
+settings-tab-sleep = Put unused tabs to sleep
+settings-tab-sleep-description = Closes the pages of tabs not shown for 30 minutes to free memory (they reload when shown)
+settings-new-tab = New Tab
+settings-new-tab-terminal = Open the terminal
+settings-new-tab-terminal-description = Opening a new tab also opens the bottom terminal in that tab
+settings-new-tab-agent = Open the agent
+settings-new-tab-agent-description = Opening a new tab also opens the agent column in that tab (except in private windows)
+
+settings-content-blocking = Block ads and trackers
+settings-content-blocking-description = Stops ads and trackers and hides cookie consent banners (uses the EasyList, EasyPrivacy, EasyList Cookie and AdGuard Japanese lists, fetched again every 4 days). Turn it off for a site with the shield button in the address bar.
+settings-browsing-data = Browsing Data
+settings-cache = Cache
+settings-site-data = Cookies and site data
+settings-site-data-description = Signs you out of sites
+settings-clear = Clear…
