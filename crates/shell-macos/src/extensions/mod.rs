@@ -385,17 +385,26 @@ fn pages_store(
     key: &str,
     store: &WKWebsiteDataStore,
 ) -> Retained<WKWebsiteDataStore> {
-    if key != crate::space::PERSONAL_ID || crate::profile::is_temporary() {
-        return store.retain();
+    if key == crate::space::PERSONAL_ID
+        && let Some(pages) = personal_pages_store(mtm)
+    {
+        return pages;
     }
-    match NSUUID::initWithUUIDString(
+    store.retain()
+}
+
+/// Personal スペースの拡張のページ専用のデータストア（一時プロファイルでは使わないので `None`）。
+/// スペースのデータストアとは別なので、閲覧データを消すときはこれも消す
+pub(crate) fn personal_pages_store(mtm: MainThreadMarker) -> Option<Retained<WKWebsiteDataStore>> {
+    if crate::profile::is_temporary() {
+        return None;
+    }
+    let id = NSUUID::initWithUUIDString(
         <NSUUID as objc2::AnyThread>::alloc(),
         &NSString::from_str(PERSONAL_PAGES_STORE_ID),
-    ) {
-        // SAFETY: メインスレッドで、ID を指定してデータストアを引くだけ
-        Some(id) => unsafe { WKWebsiteDataStore::dataStoreForIdentifier(&id, mtm) },
-        None => store.retain(),
-    }
+    )?;
+    // SAFETY: メインスレッドで、ID を指定してデータストアを引くだけ
+    Some(unsafe { WKWebsiteDataStore::dataStoreForIdentifier(&id, mtm) })
 }
 
 fn make_controller(

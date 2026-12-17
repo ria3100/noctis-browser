@@ -3,7 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! 設定の「閲覧データ」。キャッシュや Cookie などのサイトのデータを消す。
-//! 消すのは全スペースの通常のウィンドウのデータ（プライベートウィンドウはもともと保存しない）。
+//! 消すのは全スペースの通常のウィンドウのデータ（プライベートウィンドウはもともと保存しない）と、
+//! Personal スペースの拡張のページ専用のデータストア。
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -82,9 +83,13 @@ impl WindowController {
                 return;
             }
             let mtm = this.mtm();
-            // 全スペースのデータストアから消し、全部終わったら知らせる
-            let spaces = crate::space::all();
-            let remaining = Rc::new(Cell::new(spaces.len()));
+            // 全スペースと拡張のページのデータストアから消し、全部終わったら知らせる
+            let mut stores: Vec<_> = crate::space::all()
+                .iter()
+                .map(|space| crate::webkit::space_data_store(mtm, &space.id))
+                .collect();
+            stores.extend(crate::extensions::personal_pages_store(mtm));
+            let remaining = Rc::new(Cell::new(stores.len()));
             let window = window.clone();
             let done = RcBlock::new(move || {
                 remaining.set(remaining.get().saturating_sub(1));
@@ -95,8 +100,7 @@ impl WindowController {
                 alert.setMessageText(&NSString::from_str(done_message));
                 alert.beginSheetModalForWindow_completionHandler(&window, None);
             });
-            for space in spaces {
-                let store = crate::webkit::space_data_store(mtm, &space.id);
+            for store in stores {
                 // SAFETY: 完了ハンドラはメインスレッドで呼ばれ、持つのはメインスレッドのウィンドウだけ
                 unsafe {
                     store.removeDataOfTypes_modifiedSince_completionHandler(
