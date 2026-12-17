@@ -467,6 +467,21 @@ impl WindowController {
         self.refresh_settings_pane(super::settings_window::Pane::Tabs);
     }
 
+    /// Closes the bottom panel and forgets which tab and space terminals were open, so none
+    /// comes back on switching tabs or spaces. The shells keep running.
+    pub(crate) fn close_all_terminals(&self) {
+        for entry in self.ivars().space_terminals.borrow_mut().values_mut() {
+            entry.open = false;
+        }
+        for tab in self.ivars().tabs.borrow_mut().iter_mut() {
+            tab.terminal_open = false;
+        }
+        if self.ivars().terminal_visible.get() {
+            self.close_terminal_panel(false);
+        }
+        self.refresh_terminal_strip();
+    }
+
     pub(crate) fn discard_tab_terminal(&self, view: &terminal::TerminalView) {
         view.destroy_surface();
         view.removeFromSuperview();

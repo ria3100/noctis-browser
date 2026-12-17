@@ -158,7 +158,8 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   is on (`insert_tab`; the column never opens in private windows).
 - Settings "General > Development > Use terminal" (「ターミナルを使う」; NSUserDefaults `UseTerminal`, unset = on) hides the tab terminal:
   `menu::apply_terminal_setting` hides `toggleTerminal:` items, the More menu skips it, the strip drops "Page", `sync_tab_panels`
-  keeps it closed, and the Tabs pane drops the "open the terminal" row (`WindowController::apply_terminal_setting`). Space terminals stay.
+  keeps it closed, and the Tabs pane drops the "open the terminal" row (`WindowController::apply_terminal_setting`). Space terminals stay available;
+  closing Settings with the setting off runs `close_all_terminals` in every window (panel closed, no tab or space terminal reopens; shells keep running).
 - `window/layout.rs`. Height is `TERMINAL_DEFAULT_HEIGHT` (280pt), minimum `TERMINAL_MIN_HEIGHT` (80pt),
   and at least `TERMINAL_MIN_PAGE_HEIGHT` (120pt) of page is kept. The divider is grabbable over `DIVIDER_HIT_HEIGHT` (5pt).
 - Open/close animates over `TERMINAL_ANIMATION_DURATION` (0.25 s). Height is saved in settings.

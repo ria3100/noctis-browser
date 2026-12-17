@@ -479,6 +479,11 @@ impl WindowController {
         if let Some(ui) = ivars.settings_ui.get() {
             ui.overlay.removeFromSuperview();
         }
+        if !super::settings::terminal_enabled() {
+            for controller in super::all_controllers() {
+                controller.close_all_terminals();
+            }
+        }
         self.layout_content();
         self.refresh_active_tab_info(super::tabs::AddressText::Replace);
         if let Some(window) = ivars.window.get() {
