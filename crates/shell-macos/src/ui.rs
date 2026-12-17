@@ -4,6 +4,8 @@
 
 //! Small helpers that build AppKit views.
 
+pub(crate) mod form;
+
 use crate::cocoa::keep_when_closed;
 use block2::RcBlock;
 use objc2::rc::Retained;

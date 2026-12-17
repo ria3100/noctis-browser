@@ -259,8 +259,22 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   While open, the address bar shows `noctis://settings/<category>`, and the key, reader mode, translate, ad block, and star are hidden.
   Entering a settings URL in the address bar opens it (`parse_settings_url`); entering any other URL closes it and opens that page.
   Settings sheets and panels (clear confirmation, extension file selection) are shown on the main window (`settings_window()`).
-  Settings are grouped in rounded cards under headings (`CARD_*`, full width of the right panel, minimum 480pt; description wrap width is updated when the width changes), one row each with name and description on the left and the control on the right.
-  On/off uses `NSSwitch`, choices use popups, and actions like clearing use buttons.
+  Settings are grouped in rounded cards under headings, built with `ui::form` (full width of the right panel, minimum 480pt; description wrap width is updated when the width changes).
+  Consecutive rows on one topic share a card, separated by lines; start a new card only with a heading or for an unrelated row.
+  On/off uses `form::switch`, choices use `form::popup` (200pt wide), and actions like clearing use `cocoa::button`.
+- Form values (`ui/form.rs`, measured against the system's settings on macOS 26) are shared by Settings, the tour and the sidebar widget settings:
+
+  | Item | Value |
+  |---|---|
+  | Card | corner radius 12pt, fill `labelColor` at 5% |
+  | Heading | 13pt bold, secondary label color, 6pt above the card |
+  | Row | min height 44pt, insets 10pt (top/bottom and left/right), 16pt between labels and control |
+  | Row text | title 13pt regular, description 11pt secondary, 2pt apart |
+  | Between rows | `NSBoxType::Separator`, inset 10pt on each side |
+  | Switch | `NSControlSize::Small` (44 × 20pt) |
+  | Popup, button | regular size (24pt high) |
+
+  Do not set these values elsewhere; change them in `ui/form.rs`.
   "Site Permissions" (「サイトの許可」) is a table, so the list from `site_permissions_window::make_page` is placed directly on the panel instead of in a card.
   To add a setting, add a row to `settings_sections` (value reading/writing is in `window/settings.rs`).
   The "Extensions" pane (「拡張機能」) is `window/extension_settings.rs`. Per-extension switches and buttons encode which extension and which action in their identifier.
@@ -268,7 +282,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   transparent full-size title bar, only the close button, always `NSAppearanceNameDarkAqua`). Step dots at the top (VoiceOver "step n of m"),
   pages in the middle, and a bottom bar (Back on the left; Skip/Close and Continue with Return on the right) on the middle steps only;
   the welcome and done pages have a large centered Return button instead. Pages cross-fade over `STEP_FADE_DURATION` (0.2 s, none with Reduce Motion).
-  Rows reuse the settings card look (`tour/pages.rs`: `section`, `Row`), and every control saves the real setting immediately.
+  Rows use `ui::form` like Settings (fixed card widths), and every control saves the real setting immediately.
   The appearance step shows a mini window drawn with `NSBox`es (`tour/preview.rs`) that follows the theme, space color, search engine,
   blocking and cookie choices. On first launch (`Launch::First`) it is shown instead of the browser window, which opens when it closes;
   from Help > Show Tour… or Settings (`Launch::Later`) Esc and the Skip button close it. `NOCTIS_DEBUG_TOUR=<step>` forces it.

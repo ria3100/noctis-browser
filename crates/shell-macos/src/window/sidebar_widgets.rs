@@ -21,7 +21,7 @@ use objc2_app_kit::{
     NSFontDescriptorSystemDesignMonospaced, NSFontDescriptorSystemDesignRounded,
     NSFontDescriptorSystemDesignSerif, NSFontWeight, NSFontWeightBold, NSFontWeightLight,
     NSFontWeightMedium, NSFontWeightRegular, NSImage, NSImageView, NSLayoutAttribute,
-    NSLayoutConstraintOrientation, NSLineBreakMode, NSMenu, NSPopUpButton, NSStackView, NSSwitch,
+    NSLayoutConstraintOrientation, NSLineBreakMode, NSMenu, NSPopUpButton, NSStackView,
     NSTextAlignment, NSTextField, NSTitlePosition, NSUserInterfaceLayoutOrientation, NSView,
     NSWorkspace,
 };
@@ -1274,14 +1274,8 @@ impl WindowController {
                     sel!(sidebarWidgetMoveDown:),
                 );
                 down.setEnabled(index < last);
-                let switch = NSSwitch::new(mtm);
-                switch.setState(if *on {
-                    NSControlStateValueOn
-                } else {
-                    NSControlStateValueOff
-                });
+                let switch = crate::ui::form::switch(mtm, *on, self, sel!(sidebarWidgetSwitched:));
                 switch.setTag(kind.tag());
-                switch.set_target_action(self, sel!(sidebarWidgetSwitched:));
                 controls.addArrangedSubview(&up);
                 controls.addArrangedSubview(&down);
                 controls.addArrangedSubview(&switch);

@@ -11,9 +11,8 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObjectProtocol, Sel};
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAutoresizingMaskOptions, NSBox, NSBoxType, NSButton, NSColor, NSControlStateValueOff,
-    NSControlStateValueOn, NSFont, NSLayoutConstraintOrientation, NSPopUpButton, NSResponder,
-    NSScrollView, NSStackView, NSSwitch, NSTextField, NSTitlePosition,
+    NSAutoresizingMaskOptions, NSBox, NSBoxType, NSButton, NSColor, NSFont, NSPopUpButton,
+    NSResponder, NSScrollView, NSStackView, NSTextField, NSTitlePosition,
     NSUserInterfaceLayoutOrientation, NSView, NSVisualEffectView, NSWindow,
 };
 use objc2_foundation::{NSEdgeInsets, NSObject, NSSize, NSString};
@@ -23,7 +22,8 @@ use super::address_bar::ADDRESS_BAR_FILL_ALPHA;
 use super::layout::{PAGE_CORNER_RADIUS, PAGE_MARGIN};
 use super::settings::{Theme, TranslationEngine, search_engine, translation_engine};
 use super::sidebar::{ACTIVE_ROW_DARK_FILL_ALPHA, SIDEBAR_WIDTH, TAB_ROW_CORNER_RADIUS};
-use crate::cocoa::{TargetAction, button};
+use crate::cocoa::button;
+use crate::ui::form;
 use crate::ui::{FlippedView, secondary_symbol_button, symbol_image};
 use objc2_app_kit::NSLayoutConstraint;
 
@@ -52,30 +52,15 @@ const NAV_ROW_SPACING: f64 = 2.0;
 const PANE_INSET: f64 = 28.0;
 const PANE_TOP: f64 = 24.0;
 
-/// Pane title font size, section heading font size, heading-to-card gap, and card spacing.
+/// Pane title font size and card spacing.
 const PANE_TITLE_FONT_SIZE: f64 = 20.0;
-const SECTION_TITLE_FONT_SIZE: f64 = 13.0;
-const SECTION_TITLE_GAP: f64 = 6.0;
 const SECTION_SPACING: f64 = 22.0;
 
 /// Top of the site permissions list (below the title).
 const PERMISSIONS_TOP: f64 = 64.0;
 
-/// Card fill (opacity relative to the label color) and corner radius.
-const CARD_FILL_ALPHA: f64 = 0.05;
-const CARD_CORNER_RADIUS: f64 = 10.0;
-
-/// Card row minimum height, vertical/horizontal insets, and description font size.
-const ROW_MIN_HEIGHT: f64 = 44.0;
-const ROW_VERTICAL_INSET: f64 = 10.0;
-const ROW_HORIZONTAL_INSET: f64 = 14.0;
-const ROW_DESCRIPTION_FONT_SIZE: f64 = 11.0;
-
 /// Popup button width.
 const POPUP_WIDTH: f64 = 200.0;
-
-/// Gap between a row's label and its control.
-const ROW_SPACING: f64 = 16.0;
 
 /// Cards fill the right side's width but never shrink below this.
 const CARD_MIN_WIDTH: f64 = 480.0;
@@ -228,11 +213,6 @@ pub(super) struct Row {
     pub(super) title: String,
     pub(super) description: Option<String>,
     pub(super) control: Retained<NSView>,
-}
-
-/// Wrap width of a description: card width minus row insets, label-control gap and control width.
-fn description_width(card_width: f64, control_width: f64) -> f64 {
-    card_width - ROW_HORIZONTAL_INSET * 2.0 - ROW_SPACING - control_width
 }
 
 /// Pins `view` to all edges of `parent`; `insets` are top, left, bottom, right.
@@ -523,8 +503,10 @@ impl WindowController {
             if (card_width - ui.card_width.get()).abs() >= 1.0 {
                 ui.card_width.set(card_width);
                 for (description, control_width) in ui.descriptions.borrow().iter() {
-                    description
-                        .setPreferredMaxLayoutWidth(description_width(card_width, *control_width));
+                    description.setPreferredMaxLayoutWidth(form::description_width(
+                        card_width,
+                        *control_width,
+                    ));
                 }
             }
         }
@@ -714,7 +696,7 @@ impl WindowController {
         title.setFont(Some(&NSFont::boldSystemFontOfSize(PANE_TITLE_FONT_SIZE)));
         stack.addArrangedSubview(&title);
         for (heading, rows) in self.settings_sections(pane) {
-            let section = self.settings_section(heading.as_deref(), rows);
+            let section = self.settings_section(heading.as_deref(), &rows);
             stack.addArrangedSubview(&section);
             section
                 .widthAnchor()
@@ -786,14 +768,15 @@ impl WindowController {
             Pane::Tabs => vec![
                 (
                     None,
-                    vec![Row {
+                    std::iter::once(Row {
                         title: tr!("settings-tab-sleep"),
                         description: Some(tr!("settings-tab-sleep-description")),
                         control: self
                             .settings_switch(super::tab_sleep::enabled(), sel!(tabSleepChanged:)),
-                    }],
+                    })
+                    .chain(self.site_stack_rows())
+                    .collect(),
                 ),
-                (None, self.site_stack_rows()),
                 (Some(tr!("settings-new-tab")), self.new_tab_rows()),
             ],
             Pane::Extensions => self.extension_sections(),
@@ -836,158 +819,35 @@ impl WindowController {
         }
     }
 
-    fn settings_section(&self, heading: Option<&str>, rows: Vec<Row>) -> Retained<NSView> {
-        let mtm = self.mtm();
-        let section = NSStackView::new(mtm);
-        section.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-        section.setAlignment(objc2_app_kit::NSLayoutAttribute::Leading);
-        section.setSpacing(SECTION_TITLE_GAP);
-        if let Some(heading) = heading {
-            let label = NSTextField::labelWithString(&NSString::from_str(heading), mtm);
-            label.setFont(Some(&NSFont::boldSystemFontOfSize(SECTION_TITLE_FONT_SIZE)));
-            label.setTextColor(Some(&NSColor::secondaryLabelColor()));
-            section.addArrangedSubview(&label);
-        }
-        let card = NSBox::new(mtm);
-        card.setBoxType(NSBoxType::Custom);
-        card.setTitlePosition(NSTitlePosition::NoTitle);
-        card.setBorderWidth(0.0);
-        card.setCornerRadius(CARD_CORNER_RADIUS);
-        card.setFillColor(&NSColor::labelColor().colorWithAlphaComponent(CARD_FILL_ALPHA));
-        card.setContentViewMargins(NSSize::new(0.0, 0.0));
-        card.setTranslatesAutoresizingMaskIntoConstraints(false);
-        let list = NSStackView::new(mtm);
-        list.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-        list.setSpacing(0.0);
-        list.setTranslatesAutoresizingMaskIntoConstraints(false);
-        let count = rows.len();
-        for (index, row) in rows.into_iter().enumerate() {
-            let view = self.settings_row(&row);
-            list.addArrangedSubview(&view);
-            view.widthAnchor()
-                .constraintEqualToAnchor(&list.widthAnchor())
-                .setActive(true);
-            if index + 1 < count {
-                let separator = NSBox::new(mtm);
-                separator.setBoxType(NSBoxType::Separator);
-                list.addArrangedSubview(&separator);
-                separator
-                    .widthAnchor()
-                    .constraintEqualToAnchor_constant(
-                        &list.widthAnchor(),
-                        -ROW_HORIZONTAL_INSET * 2.0,
-                    )
-                    .setActive(true);
-            }
-        }
-        let inner = card.contentView().expect("NSBox has a content view");
-        inner.addSubview(&list);
-        section.addArrangedSubview(&card);
-        for constraint in [
-            list.leadingAnchor()
-                .constraintEqualToAnchor(&inner.leadingAnchor()),
-            list.trailingAnchor()
-                .constraintEqualToAnchor(&inner.trailingAnchor()),
-            list.topAnchor().constraintEqualToAnchor(&inner.topAnchor()),
-            list.bottomAnchor()
-                .constraintEqualToAnchor(&inner.bottomAnchor()),
-            card.widthAnchor()
-                .constraintEqualToAnchor(&section.widthAnchor()),
-        ] {
-            constraint.setActive(true);
-        }
-        Retained::into_super(section)
+    fn settings_section(&self, heading: Option<&str>, rows: &[Row]) -> Retained<NSView> {
+        let lines: Vec<_> = rows.iter().map(|row| self.settings_row(row)).collect();
+        form::section(self.mtm(), heading, &lines, None)
     }
 
     fn settings_row(&self, row: &Row) -> Retained<NSView> {
         let mtm = self.mtm();
-        let title = NSTextField::labelWithString(&NSString::from_str(&row.title), mtm);
-        let labels = NSStackView::new(mtm);
-        labels.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-        labels.setAlignment(objc2_app_kit::NSLayoutAttribute::Leading);
-        labels.setSpacing(2.0);
-        labels.addArrangedSubview(&title);
-        if let Some(text) = &row.description {
-            let description = NSTextField::wrappingLabelWithString(&NSString::from_str(text), mtm);
-            // Set the wrap width up front, or the wrapped height comes out wrong.
-            let control_width = row.control.fittingSize().width;
-            let card_width = self
-                .ivars()
-                .settings_ui
-                .get()
-                .map_or(CARD_MIN_WIDTH, |ui| ui.card_width.get());
-            description.setPreferredMaxLayoutWidth(description_width(card_width, control_width));
-            if let Some(ui) = self.ivars().settings_ui.get() {
+        let ui = self.ivars().settings_ui.get();
+        let card_width = ui.map_or(CARD_MIN_WIDTH, |ui| ui.card_width.get());
+        let description = row.description.as_deref().map(|text| {
+            let label = form::description_label(mtm, text);
+            if let Some(ui) = ui {
                 ui.descriptions
                     .borrow_mut()
-                    .push((description.clone(), control_width));
+                    .push((label.clone(), row.control.fittingSize().width));
             }
-            description.setFont(Some(&NSFont::systemFontOfSize(ROW_DESCRIPTION_FONT_SIZE)));
-            description.setTextColor(Some(&NSColor::secondaryLabelColor()));
-            description.setContentCompressionResistancePriority_forOrientation(
-                250.0,
-                NSLayoutConstraintOrientation::Horizontal,
-            );
-            labels.addArrangedSubview(&description);
-        }
-        labels.setContentCompressionResistancePriority_forOrientation(
-            250.0,
-            NSLayoutConstraintOrientation::Horizontal,
-        );
-        let line = NSView::new(mtm);
-        line.setTranslatesAutoresizingMaskIntoConstraints(false);
-        labels.setTranslatesAutoresizingMaskIntoConstraints(false);
-        row.control
-            .setTranslatesAutoresizingMaskIntoConstraints(false);
-        line.addSubview(&labels);
-        line.addSubview(&row.control);
-        for constraint in [
-            line.heightAnchor()
-                .constraintGreaterThanOrEqualToConstant(ROW_MIN_HEIGHT),
-            labels
-                .leadingAnchor()
-                .constraintEqualToAnchor_constant(&line.leadingAnchor(), ROW_HORIZONTAL_INSET),
-            labels
-                .topAnchor()
-                .constraintGreaterThanOrEqualToAnchor_constant(
-                    &line.topAnchor(),
-                    ROW_VERTICAL_INSET,
-                ),
-            labels
-                .bottomAnchor()
-                .constraintLessThanOrEqualToAnchor_constant(
-                    &line.bottomAnchor(),
-                    -ROW_VERTICAL_INSET,
-                ),
-            labels
-                .centerYAnchor()
-                .constraintEqualToAnchor(&line.centerYAnchor()),
-            labels
-                .trailingAnchor()
-                .constraintLessThanOrEqualToAnchor_constant(
-                    &row.control.leadingAnchor(),
-                    -ROW_SPACING,
-                ),
-            row.control
-                .trailingAnchor()
-                .constraintEqualToAnchor_constant(&line.trailingAnchor(), -ROW_HORIZONTAL_INSET),
-            row.control
-                .centerYAnchor()
-                .constraintEqualToAnchor(&line.centerYAnchor()),
-        ] {
-            constraint.setActive(true);
-        }
-        line
+            label
+        });
+        form::row(
+            mtm,
+            &row.title,
+            description.as_deref(),
+            &row.control,
+            card_width,
+        )
     }
 
     pub(super) fn settings_switch(&self, on: bool, action: Sel) -> Retained<NSView> {
-        let switch = NSSwitch::new(self.mtm());
-        switch.setState(if on {
-            NSControlStateValueOn
-        } else {
-            NSControlStateValueOff
-        });
-        switch.set_target_action(self, action);
+        let switch = form::switch(self.mtm(), on, self, action);
         Retained::into_super(Retained::into_super(switch))
     }
 
@@ -1002,19 +862,7 @@ impl WindowController {
         selected: usize,
         action: Sel,
     ) -> Retained<NSView> {
-        let popup = NSPopUpButton::new(self.mtm());
-        for (title, tag) in items {
-            popup.addItemWithTitle(&NSString::from_str(title));
-            if let Some(item) = popup.lastItem() {
-                item.setTag(*tag);
-            }
-        }
-        popup.selectItemAtIndex(isize::try_from(selected).unwrap_or(0));
-        popup.set_target_action(self, action);
-        popup
-            .widthAnchor()
-            .constraintEqualToConstant(POPUP_WIDTH)
-            .setActive(true);
+        let popup = form::popup(self.mtm(), items, selected, self, action, POPUP_WIDTH);
         Retained::into_super(Retained::into_super(Retained::into_super(popup)))
     }
 

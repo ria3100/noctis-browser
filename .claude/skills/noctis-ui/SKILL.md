@@ -59,6 +59,7 @@ Use the existing functions before writing new ones.
 | Auxiliary windows (settings, history, downloads, site permissions) | `ui::make_panel_window` |
 | Top-aligned scroll content | `ui::FlippedView` |
 | Alert sheets | `WindowController::present_alert_sheet` |
+| Settings-style forms (headed cards of rows: label, description, control on the right) | `ui::form::section`, `ui::form::row`, `ui::form::description_label`, `ui::form::switch`, `ui::form::popup` |
 
 Swift-only APIs (Translation, etc.) are exposed as C functions through the Swift bridge in `crates/shell-macos/swift/`
 (built by `build.rs`; the Rust entry point is `translate.rs`). Everything else is written with objc2, without Swift.

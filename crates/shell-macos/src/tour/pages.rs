@@ -9,15 +9,16 @@ use objc2::runtime::Sel;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, msg_send, sel};
 use objc2_app_kit::{
     NSAlert, NSBox, NSBoxType, NSButton, NSColor, NSControlSize, NSControlStateValueOff,
-    NSControlStateValueOn, NSFont, NSImageView, NSLayoutAttribute, NSLayoutConstraintOrientation,
-    NSPopUpButton, NSProgressIndicator, NSProgressIndicatorStyle, NSStackView, NSSwitch,
-    NSTextAlignment, NSTextField, NSTitlePosition, NSUserInterfaceLayoutOrientation, NSView,
+    NSControlStateValueOn, NSFont, NSImageView, NSLayoutAttribute, NSPopUpButton,
+    NSProgressIndicator, NSProgressIndicatorStyle, NSStackView, NSTextAlignment, NSTextField,
+    NSTitlePosition, NSUserInterfaceLayoutOrientation, NSView,
 };
 use objc2_foundation::{NSRect, NSSize, NSString};
 
 use super::{ClientRow, TourController, WINDOW_WIDTH, preview};
 use crate::agent::client_config::{self, Client};
-use crate::cocoa::{TargetAction, button};
+use crate::cocoa::button;
+use crate::ui::form;
 use crate::ui::{FlippedView, symbol_image};
 
 pub(super) const BUTTON_HEIGHT: f64 = 32.0;
@@ -40,19 +41,8 @@ const COLUMN_GAP: f64 = 32.0;
 /// Width of the single-column content (import).
 const NARROW_WIDTH: f64 = 520.0;
 
-/// Card: corner radius, fill (opacity relative to the label color), section heading gap and font.
-const CARD_CORNER_RADIUS: f64 = 10.0;
-const CARD_FILL_ALPHA: f64 = 0.06;
-const HEADING_GAP: f64 = 6.0;
-const HEADING_FONT_SIZE: f64 = 13.0;
+/// Gap between the sections of a column.
 const SECTION_SPACING: f64 = 18.0;
-
-/// Card rows: minimum height, insets, label-control gap, description font size.
-const ROW_MIN_HEIGHT: f64 = 40.0;
-const ROW_VERTICAL_INSET: f64 = 9.0;
-const ROW_HORIZONTAL_INSET: f64 = 14.0;
-const ROW_SPACING: f64 = 12.0;
-const ROW_DESCRIPTION_FONT_SIZE: f64 = 11.0;
 
 /// Popup width on the appearance page.
 const POPUP_WIDTH: f64 = 150.0;
@@ -190,7 +180,7 @@ impl Row {
         description: Option<&str>,
         control: Retained<NSView>,
     ) -> Self {
-        let description = description.map(|text| description_label(mtm, text));
+        let description = description.map(|text| form::description_label(mtm, text));
         Self {
             title,
             description,
@@ -199,139 +189,26 @@ impl Row {
     }
 }
 
-fn description_label(mtm: MainThreadMarker, text: &str) -> Retained<NSTextField> {
-    let field = NSTextField::wrappingLabelWithString(&NSString::from_str(text), mtm);
-    field.setFont(Some(&NSFont::systemFontOfSize(ROW_DESCRIPTION_FONT_SIZE)));
-    field.setTextColor(Some(&NSColor::secondaryLabelColor()));
-    field
-}
-
-/// A section: optional heading above a rounded card of rows separated by lines, `width` wide.
+/// A section of `rows` with an optional heading, `width` wide.
 fn section(
     mtm: MainThreadMarker,
     heading: Option<&str>,
-    rows: Vec<Row>,
+    rows: &[Row],
     width: f64,
 ) -> Retained<NSView> {
-    let stack = NSStackView::new(mtm);
-    stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-    stack.setAlignment(NSLayoutAttribute::Leading);
-    stack.setSpacing(HEADING_GAP);
-    if let Some(heading) = heading {
-        let heading = label(
-            mtm,
-            heading,
-            &NSFont::boldSystemFontOfSize(HEADING_FONT_SIZE),
-        );
-        heading.setTextColor(Some(&NSColor::secondaryLabelColor()));
-        stack.addArrangedSubview(&heading);
-    }
-    let card = filled_box(
-        mtm,
-        NSRect::ZERO,
-        CARD_CORNER_RADIUS,
-        &NSColor::labelColor().colorWithAlphaComponent(CARD_FILL_ALPHA),
-    );
-    card.setTranslatesAutoresizingMaskIntoConstraints(false);
-    let list = NSStackView::new(mtm);
-    list.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-    list.setSpacing(0.0);
-    list.setTranslatesAutoresizingMaskIntoConstraints(false);
-    let count = rows.len();
-    for (index, row) in rows.into_iter().enumerate() {
-        let line = row_view(mtm, &row, width);
-        list.addArrangedSubview(&line);
-        line.widthAnchor()
-            .constraintEqualToAnchor(&list.widthAnchor())
-            .setActive(true);
-        if index + 1 < count {
-            let separator = NSBox::new(mtm);
-            separator.setBoxType(NSBoxType::Separator);
-            list.addArrangedSubview(&separator);
-            separator
-                .widthAnchor()
-                .constraintEqualToAnchor_constant(&list.widthAnchor(), -ROW_HORIZONTAL_INSET * 2.0)
-                .setActive(true);
-        }
-    }
-    let inner = card.contentView().expect("NSBox has a content view");
-    inner.addSubview(&list);
-    stack.addArrangedSubview(&card);
-    for constraint in [
-        list.leadingAnchor()
-            .constraintEqualToAnchor(&inner.leadingAnchor()),
-        list.trailingAnchor()
-            .constraintEqualToAnchor(&inner.trailingAnchor()),
-        list.topAnchor().constraintEqualToAnchor(&inner.topAnchor()),
-        list.bottomAnchor()
-            .constraintEqualToAnchor(&inner.bottomAnchor()),
-        card.widthAnchor().constraintEqualToConstant(width),
-    ] {
-        constraint.setActive(true);
-    }
-    Retained::into_super(stack)
-}
-
-fn row_view(mtm: MainThreadMarker, row: &Row, width: f64) -> Retained<NSView> {
-    let labels = NSStackView::new(mtm);
-    labels.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-    labels.setAlignment(NSLayoutAttribute::Leading);
-    labels.setSpacing(2.0);
-    labels.addArrangedSubview(&NSTextField::labelWithString(
-        &NSString::from_str(&row.title),
-        mtm,
-    ));
-    if let Some(description) = &row.description {
-        // Set the wrap width up front, or the wrapped height comes out wrong.
-        let control_width = row.control.fittingSize().width;
-        description.setPreferredMaxLayoutWidth(
-            width - ROW_HORIZONTAL_INSET * 2.0 - ROW_SPACING - control_width,
-        );
-        description.setContentCompressionResistancePriority_forOrientation(
-            250.0,
-            NSLayoutConstraintOrientation::Horizontal,
-        );
-        labels.addArrangedSubview(description);
-    }
-    labels.setContentCompressionResistancePriority_forOrientation(
-        250.0,
-        NSLayoutConstraintOrientation::Horizontal,
-    );
-    let line = NSView::new(mtm);
-    line.setTranslatesAutoresizingMaskIntoConstraints(false);
-    labels.setTranslatesAutoresizingMaskIntoConstraints(false);
-    row.control
-        .setTranslatesAutoresizingMaskIntoConstraints(false);
-    line.addSubview(&labels);
-    line.addSubview(&row.control);
-    for constraint in [
-        line.heightAnchor()
-            .constraintGreaterThanOrEqualToConstant(ROW_MIN_HEIGHT),
-        labels
-            .leadingAnchor()
-            .constraintEqualToAnchor_constant(&line.leadingAnchor(), ROW_HORIZONTAL_INSET),
-        labels
-            .topAnchor()
-            .constraintGreaterThanOrEqualToAnchor_constant(&line.topAnchor(), ROW_VERTICAL_INSET),
-        labels
-            .bottomAnchor()
-            .constraintLessThanOrEqualToAnchor_constant(&line.bottomAnchor(), -ROW_VERTICAL_INSET),
-        labels
-            .centerYAnchor()
-            .constraintEqualToAnchor(&line.centerYAnchor()),
-        labels
-            .trailingAnchor()
-            .constraintLessThanOrEqualToAnchor_constant(&row.control.leadingAnchor(), -ROW_SPACING),
-        row.control
-            .trailingAnchor()
-            .constraintEqualToAnchor_constant(&line.trailingAnchor(), -ROW_HORIZONTAL_INSET),
-        row.control
-            .centerYAnchor()
-            .constraintEqualToAnchor(&line.centerYAnchor()),
-    ] {
-        constraint.setActive(true);
-    }
-    line
+    let lines: Vec<_> = rows
+        .iter()
+        .map(|row| {
+            form::row(
+                mtm,
+                &row.title,
+                row.description.as_deref(),
+                &row.control,
+                width,
+            )
+        })
+        .collect();
+    form::section(mtm, heading, &lines, Some(width))
 }
 
 /// Vertical stack of sections, placed at (`x`, `CONTENT_TOP`).
@@ -352,13 +229,7 @@ fn switch(
     target: &TourController,
     action: Sel,
 ) -> Retained<NSView> {
-    let switch = NSSwitch::new(mtm);
-    switch.setState(if on {
-        NSControlStateValueOn
-    } else {
-        NSControlStateValueOff
-    });
-    switch.set_target_action(target, action);
+    let switch = form::switch(mtm, on, target, action);
     Retained::into_super(Retained::into_super(switch))
 }
 
@@ -369,19 +240,8 @@ fn popup(
     target: &TourController,
     action: Sel,
 ) -> Retained<NSView> {
-    let popup = NSPopUpButton::new(mtm);
-    for (title, tag) in titles {
-        popup.addItemWithTitle(&NSString::from_str(title));
-        if let Some(item) = popup.lastItem() {
-            item.setTag(*tag);
-        }
-    }
-    popup.selectItemAtIndex(isize::try_from(selected).unwrap_or(0));
-    popup.set_target_action(target, action);
-    popup
-        .widthAnchor()
-        .constraintEqualToConstant(POPUP_WIDTH)
-        .setActive(true);
+    let items: Vec<(&str, isize)> = titles.iter().map(|(t, tag)| (t.as_str(), *tag)).collect();
+    let popup = form::popup(mtm, &items, selected, target, action, POPUP_WIDTH);
     Retained::into_super(Retained::into_super(Retained::into_super(popup)))
 }
 
@@ -554,9 +414,9 @@ impl TourController {
         list.setSpacing(10.0);
         list.setEdgeInsets(objc2_foundation::NSEdgeInsets {
             top: 12.0,
-            left: ROW_HORIZONTAL_INSET,
+            left: form::ROW_HORIZONTAL_INSET,
             bottom: 12.0,
-            right: ROW_HORIZONTAL_INSET,
+            right: form::ROW_HORIZONTAL_INSET,
         });
         // Radio buttons with the same superview and action form a group (arrow keys, VoiceOver).
         let radios: Vec<Retained<NSButton>> = sources
@@ -584,8 +444,8 @@ impl TourController {
         let card = filled_box(
             mtm,
             NSRect::ZERO,
-            CARD_CORNER_RADIUS,
-            &NSColor::labelColor().colorWithAlphaComponent(CARD_FILL_ALPHA),
+            form::CARD_CORNER_RADIUS,
+            &NSColor::labelColor().colorWithAlphaComponent(form::CARD_FILL_ALPHA),
         );
         let inner = card.contentView().expect("NSBox has a content view");
         list.setTranslatesAutoresizingMaskIntoConstraints(false);
@@ -696,7 +556,7 @@ impl TourController {
         let rows = self.appearance_rows();
         column(
             page,
-            &[section(mtm, None, rows, width)],
+            &[section(mtm, None, &rows, width)],
             PAGE_INSET + PREVIEW_WIDTH + COLUMN_GAP,
         );
         self.ivars().preview.replace(Some(preview));
@@ -838,8 +698,8 @@ impl TourController {
         column(
             page,
             &[
-                section(mtm, Some(&tr!("tour-agents-builtin")), builtin, width),
-                section(mtm, Some(&tr!("tour-development")), terminal, width),
+                section(mtm, Some(&tr!("tour-agents-builtin")), &builtin, width),
+                section(mtm, Some(&tr!("tour-development")), &terminal, width),
             ],
             PAGE_INSET,
         );
@@ -849,7 +709,7 @@ impl TourController {
             .iter()
             .enumerate()
             .map(|(index, client)| {
-                let description = description_label(mtm, "");
+                let description = form::description_label(mtm, "");
                 let button = button(mtm, "", self, sel!(tourRegisterClient:));
                 button.setTag(isize::try_from(index).unwrap_or(0));
                 clients.push(ClientRow {
@@ -871,7 +731,7 @@ impl TourController {
             &[section(
                 mtm,
                 Some(&tr!("tour-agents-external")),
-                external,
+                &external,
                 width,
             )],
             PAGE_INSET + width + COLUMN_GAP,
