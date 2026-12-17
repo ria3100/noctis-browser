@@ -22,16 +22,16 @@ use crate::ui::symbol_image;
 use crate::window::WindowController;
 use crate::window::toolbar_button::{ButtonToolbarItem, TOOLBAR_BUTTON_HEIGHT, ToolbarButton};
 
-/// 左のボタンどうしの間隔（Zen と同じく、ボタンの中心が 31pt おきになる）
+/// 左のボタンどうしの間隔（ボタンの中心が 31pt おきになる）
 const TOOLBAR_BUTTON_SPACING: f64 = 2.0;
 
-/// サイドバーのボタンと戻るボタンの間隔（Zen は少し広い）
+/// サイドバーのボタンと戻るボタンの間隔（ほかより少し広い）
 const SIDEBAR_BUTTON_SPACING: f64 = 5.0;
 
 /// 「…」のメニューとボタンの間隔
 pub(crate) const MORE_MENU_GAP: f64 = 4.0;
 
-/// ツールバーのアイコンの大きさ（SF Symbols の pt）。Zen のツールバーのアイコンと同じくらいにする
+/// ツールバーのアイコンの大きさ（SF Symbols の pt）
 const TOOLBAR_SYMBOL_POINT_SIZE: f64 = 13.0;
 
 /// ツールバー用の大きさにした SF Symbols の画像
@@ -138,7 +138,7 @@ impl WindowController {
             return None;
         }
         let mtm = self.mtm();
-        // 左のボタンを 1 つの項目にまとめ、間隔を Zen にそろえる（別々の項目にすると
+        // 左のボタンを 1 つの項目にまとめ、間隔を詰める（別々の項目にすると
         // ツールバーが項目の間に広い余白を入れる）
         let stack = NSStackView::new(mtm);
         stack.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);

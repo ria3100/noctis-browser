@@ -5,7 +5,7 @@
 //! ツールバーのアイコンボタン（カーソルを乗せると角丸の背景が出る）と、それを置く項目。
 //!
 //! 標準のツールバーの項目は、macOS 26 では枠付きにすると Liquid Glass の台が付き、
-//! 枠なしにするとカーソルを乗せても何も出ない。Zen と同じ見た目にするため、自前のボタンを置く。
+//! 枠なしにするとカーソルを乗せても何も出ない。台を付けずにホバーを出すため、自前のボタンを置く。
 
 use std::cell::Cell;
 
@@ -23,7 +23,7 @@ use crate::cocoa::TargetAction;
 use crate::window::controller_for_window;
 use crate::window::toolbar::toolbar_symbol;
 
-/// ボタンの大きさ（正方形の一辺、pt）。Zen のツールバーのボタンと同じ
+/// ボタンの大きさ（正方形の一辺、pt）
 pub(crate) const TOOLBAR_BUTTON_SIZE: f64 = 29.0;
 
 /// ボタンの高さ。背景（TOOLBAR_BUTTON_SIZE の正方形）をアイコンの中心に合わせても

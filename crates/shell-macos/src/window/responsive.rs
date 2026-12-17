@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! レスポンシブデザインモード（Safari と同じく「開発」メニューから、タブごとに入る）。
+//! レスポンシブデザインモード（「開発」メニューから、タブごとに入る）。
 //!
 //! ページの板の上端に端末を選ぶバーを出し、Web ビューを選んだ端末の大きさにして板の中央に置く。
 //! 端末を選ぶと、大きさ・User Agent・画面の倍率（devicePixelRatio）を合わせる。

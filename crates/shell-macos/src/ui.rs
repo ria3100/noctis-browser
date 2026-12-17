@@ -109,7 +109,7 @@ impl OverflowView {
 }
 
 /// ツールバー・サイドバー・ページのまわりの背面のぼかしに重ねる、ウィンドウの背景色の濃さ
-/// （非アクティブのとき。作った直後もこの濃さ）。Zen と同じ色の背景の上で測り、透け具合が近くなる値にした
+/// （非アクティブのとき。作った直後もこの濃さ）
 const CHROME_BACKDROP_TINT_ALPHA: f64 = 0.25;
 
 /// 同じく、アクティブのときの濃さ。非アクティブより少し濃くして、透け具合を抑える
@@ -201,7 +201,7 @@ pub(crate) fn round_corners(view: &NSView, radius: f64) {
 /// ツールバー・サイドバー・ページのまわりは set_chrome_backdrop_active で、非アクティブでも透かす。
 ///
 /// マテリアルは、色を残して透ける FullScreenUI（Popover は色が抜けて灰色寄りになる）。
-/// そのままでは Zen より明るく透けるので、ウィンドウの背景色を薄く重ねて抑える。
+/// そのままでは明るく透けすぎるので、ウィンドウの背景色を薄く重ねて抑える。
 pub(crate) fn chrome_backdrop(mtm: MainThreadMarker) -> Retained<NSVisualEffectView> {
     let backdrop = NSVisualEffectView::new(mtm);
     backdrop.setMaterial(NSVisualEffectMaterial::FullScreenUI);

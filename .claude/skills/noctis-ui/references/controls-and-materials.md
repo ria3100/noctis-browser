@@ -84,7 +84,7 @@ SDK や objc2 を上げたら確かめ直す。
 
 | 場所 | 今の作り | 方向 |
 |---|---|---|
-| `window/mod.rs` ツールバーの背景 | `ui::chrome_backdrop`（`FullScreenUI` に背景色を重ねる。Zen の透け具合に合わせた） | — |
+| `window/mod.rs` ツールバーの背景 | `ui::chrome_backdrop`（`FullScreenUI` に背景色を重ねる） | — |
 | `window/sidebar.rs` サイドバー | 同上 | — |
 | `window/toolbar_button.rs` ツールバーのボタン | 枠なしの `NSButton` に、ホバーの角丸の背景を自前で描く（Glass の台は付けない） | — |
 | `window/address_bar.rs` アドレスバー | Glass は使わない。`NSBox`（`style_address_plate`。角丸、サイドバーの表示中のタブの行と同じ塗り。プライベートは紫）。Split View のもう一方のカプセル（`PeerAddress`）も同じ | — |

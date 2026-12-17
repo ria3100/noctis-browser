@@ -3,7 +3,7 @@
 ## 1. ブラウザのウィンドウ
 
 **考え方**: ウィンドウの面積はできるだけ Web ページに渡す。タイトルバーとツールバーは 1 段にまとめ、
-ページはウィンドウより一回り小さい角丸の板にして、まわりをツールバー・サイドバーと同じぼかしで囲む（Zen と同じ）。
+ページはウィンドウより一回り小さい角丸の板にして、まわりをツールバー・サイドバーと同じぼかしで囲む。
 
 **noctis の作り**（`window/mod.rs` の `make_browser_window`）
 - スタイル: `Titled | Closable | Miniaturizable | Resizable | FullSizeContentView`
@@ -18,7 +18,7 @@
 **制約**
 - 内容をツールバーの下に伸ばすので、自前のビューを上端に置くときは、ツールバーの高さ
   （`contentLayoutRect` との差。`window/mod.rs` で KVO している）を避ける。
-- macOS 26 では、標準のツールバーの項目は枠付きにすると Liquid Glass の台が付く。noctis は Zen に合わせて
+- macOS 26 では、標準のツールバーの項目は枠付きにすると Liquid Glass の台が付く。noctis は
   台を付けず、自前のボタン（§2）を置いている。
 
 ## 2. ツールバー

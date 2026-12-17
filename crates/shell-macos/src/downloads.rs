@@ -135,7 +135,7 @@ define_class!(
                 })
                 .flatten();
             self.refresh_all();
-            // Dock のダウンロードスタックを跳ねさせる（Safari と同じ通知）
+            // Dock のダウンロードスタックを跳ねさせる
             if let Some(path) = destination {
                 // SAFETY: 通知名・オブジェクト（パスの文字列）・userInfo（なし）はどれも有効な値
                 unsafe {

@@ -112,7 +112,7 @@ pub(crate) const ADDRESS_BAR_HEIGHT: f64 = 24.0;
 /// 角の丸み（サイドバーのタブの行とそろえる）
 pub(crate) const ADDRESS_BAR_CORNER_RADIUS: f64 = super::sidebar::TAB_ROW_CORNER_RADIUS;
 
-/// アドレスバーの文字の大きさ（Safari のアドレスバーと同じ）
+/// アドレスバーの文字の大きさ
 pub(crate) const ADDRESS_BAR_FONT_SIZE: f64 = 13.0;
 
 /// アドレスバー背景の濃さ（文字色に対する不透明度）
@@ -145,7 +145,7 @@ const BLOCKER_OFF_SYMBOL: &str = "shield.slash";
 
 impl WindowController {
     /// アドレスバーを作る（ツールバーの左右中央に置く。幅は空きに合わせて最小〜最大の間で伸縮）。
-    /// 見た目は Zen ブラウザに合わせ、枠なしの文字欄を半透明の角丸の背景（NSBox）に載せる
+    /// 枠なしの文字欄を半透明の角丸の背景（NSBox）に載せる
     /// アドレスバーの文字欄（枠と背景のない 1 行の入力欄）
     fn make_address_field(&self) -> Retained<NSTextField> {
         // SAFETY: NSTextField のクラスメソッドを、子クラスに対して呼ぶだけ（子クラスのインスタンスが返る）

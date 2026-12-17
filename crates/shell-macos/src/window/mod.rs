@@ -428,8 +428,7 @@ define_class!(
     /// ⌘ 付きのキーを、ページより先にメニューのショートカットに照合するウィンドウ。
     ///
     /// AppKit の既定ではキーウィンドウのビュー（WKWebView）が先に受け取るため、
-    /// ページがキーを処理済みにすると ⌘T や ⌘W が効かなくなる（Safari ではページより
-    /// ブラウザのショートカットが優先される）。
+    /// ページがキーを処理済みにすると ⌘T や ⌘W が効かなくなる。ブラウザのショートカットを優先する。
     #[unsafe(super(NSWindow, NSResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "NoctisWindow"]
@@ -2510,7 +2509,7 @@ impl WindowController {
             | NSWindowStyleMask::Closable
             | NSWindowStyleMask::Miniaturizable
             | NSWindowStyleMask::Resizable
-            // ページをツールバーの下まで広げ、ツールバーを半透明にする（Safari と同じ）
+            // ページをツールバーの下まで広げ、ツールバーを半透明にする
             | NSWindowStyleMask::FullSizeContentView;
         // SAFETY: NSWindow の指定イニシャライザ initWithContentRect:styleMask:backing:defer: を、宣言どおりの型の引数で呼ぶ
         let window: Retained<BrowserWindow> = unsafe {
@@ -2529,7 +2528,7 @@ impl WindowController {
         keep_when_closed(&window);
         window.setTitle(&NSString::from_str("noctis"));
         // タイトルバーとツールバーを一体にしてタイトル文字は出さない。
-        // 高さは薄い Compact（Zen ブラウザに近い約38pt。NSToolbar ではこれより薄くできない）
+        // 高さは薄い Compact（約38pt。NSToolbar ではこれより薄くできない）
         // （タイトルはウィンドウメニューや Mission Control で使われる）
         window.setTitleVisibility(NSWindowTitleVisibility::Hidden);
         window.setToolbarStyle(NSWindowToolbarStyle::UnifiedCompact);
