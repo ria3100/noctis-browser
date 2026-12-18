@@ -20,10 +20,55 @@ interface InspectorTarget {
 interface InspectorRequest {
   url: string;
   method: string;
+  postData?: string;
+}
+
+interface InspectorResponse {
+  url: string;
+  status: number;
+  statusText: string;
+  mimeType: string;
+  headers: Record<string, string>;
+}
+
+interface InspectorTimingData {
+  startTime?: number;
+  domainLookupStart?: number;
+  domainLookupEnd?: number;
+  connectStart?: number;
+  connectEnd?: number;
+  requestStart?: number;
+  responseStart?: number;
+  responseEnd?: number;
 }
 
 interface InspectorResource {
   url: string;
+  requestIdentifier?: string;
+  requestMethod?: string;
+  requestHeaders?: Record<string, string>;
+  requestData?: string | null;
+  requestSentTimestamp?: number;
+  responseHeaders?: Record<string, string>;
+  statusCode?: number;
+  statusText?: string;
+  type?: string;
+  mimeType?: string;
+  size?: number;
+  finished?: boolean;
+  failed?: boolean;
+  failureReasonText?: string | null;
+  timingData?: InspectorTimingData;
+  requestContent(): Promise<{ rawContent?: string; rawBase64Encoded?: boolean }>;
+}
+
+interface InspectorMessage {
+  method: string;
+  params?: unknown;
+}
+
+interface InspectorConnection {
+  _dispatchEvent(this: InspectorConnection, message: InspectorMessage): void;
 }
 
 interface InspectorFrame {
@@ -38,6 +83,11 @@ interface InspectorNetworkObserver {
     requestId: string,
     request: InspectorRequest,
   ): void;
+  responseIntercepted(
+    this: InspectorNetworkObserver,
+    requestId: string,
+    response: InspectorResponse,
+  ): void;
 }
 
 declare const WI: {
@@ -48,5 +98,6 @@ declare const WI: {
 };
 
 declare const InspectorBackend: {
+  Connection: { prototype: InspectorConnection };
   Enum?: { Page?: { UserPreferenceName?: { PrefersColorScheme?: string } } };
 };

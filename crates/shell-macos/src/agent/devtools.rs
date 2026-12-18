@@ -2,7 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Developer tools: devtools_command, network_mock, har_export, emulate.
+//! Developer tools: devtools_command, devtools_events, network_mock, network_response, har_export,
+//! emulate and performance.
 //!
 //! Connects the tab's Web Inspector without a window (private API, see
 //! `webkit::connect_inspector_frontend`) and sends inspector protocol messages by
@@ -18,14 +19,16 @@ use block2::RcBlock;
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2_foundation::{NSError, NSString, NSTimer};
+use objc2_foundation::{NSData, NSDataBase64EncodingOptions, NSError, NSString, NSTimer};
 use objc2_web_kit::{WKContentWorld, WKWebView};
 use serde_json::{Value, json};
 
 use super::exec::{Call, parse_result};
 use super::{SessionId, with_session};
 use crate::cocoa::WebViewExt;
-use crate::scripts::{self, Appearance, DevtoolsCall, MockSpec};
+use crate::scripts::{
+    self, Appearance, DevtoolsCall, MockModify, MockSpec, Overrides, PageCall, ResponseQuery,
+};
 use crate::window::responsive::{ViewportRequest, device_names};
 use crate::window::{AgentTab, WindowController, all_controllers};
 
@@ -37,6 +40,10 @@ const CONNECT_ATTEMPTS: u32 = 30;
 const PROBE_TIMEOUT: f64 = 0.5;
 
 const HAR_FOLDER: &str = "har";
+const PERF_FOLDER: &str = "perf";
+
+/// Milliseconds.
+const MAX_MOCK_DELAY_MS: u32 = 60_000;
 
 /// What a session changed in a tab, to revert later.
 #[derive(Default, Clone, Copy)]
@@ -242,17 +249,10 @@ pub(super) fn run_action(call: Call, controller: &WindowController, tab: &AgentT
             let arguments = &call.arguments;
             let optional = |name: &str| arguments[name].as_str().map(str::to_owned);
             let request = match action.as_str() {
-                "add" => DevtoolsCall::AddMock(MockSpec {
-                    url: optional("url").unwrap_or_default(),
-                    method: optional("method"),
-                    status: arguments["status"]
-                        .as_u64()
-                        .and_then(|s| u16::try_from(s).ok()),
-                    content_type: optional("content_type"),
-                    headers: super::requests::string_map(&arguments["headers"]),
-                    body: optional("body"),
-                    block: arguments["block"] == true,
-                }),
+                "add" => match mock_spec(&call) {
+                    Ok(spec) => DevtoolsCall::AddMock(spec),
+                    Err(message) => return call.finish(Err(message)),
+                },
                 "remove" => DevtoolsCall::RemoveMock {
                     id: optional("id").unwrap_or_default(),
                 },
@@ -270,8 +270,166 @@ pub(super) fn run_action(call: Call, controller: &WindowController, tab: &AgentT
             with_frontend_call(call, key, &tab.web_view, request);
         }
         "emulate" => emulate(call, controller, tab),
+        "performance" => performance(call, tab),
         other => call.finish(Err(format!("unknown action {other}"))),
     }
+}
+
+fn mock_spec(call: &Call) -> Result<MockSpec, String> {
+    let arguments = &call.arguments;
+    let optional = |name: &str| arguments[name].as_str().map(str::to_owned);
+    let body_base64 = match arguments["path"].as_str() {
+        Some(path) => {
+            let file = super::requests::work_file(call, path)?;
+            let bytes = std::fs::read(&file).map_err(|e| format!("cannot read {path}: {e}"))?;
+            Some(
+                NSData::with_bytes(&bytes)
+                    .base64EncodedStringWithOptions(NSDataBase64EncodingOptions::empty())
+                    .to_string(),
+            )
+        }
+        None => None,
+    };
+    let modify = &arguments["modify"];
+    let modify = modify.is_object().then(|| MockModify {
+        url: modify["url"].as_str().map(str::to_owned),
+        method: modify["method"].as_str().map(str::to_owned),
+        headers: modify["headers"]
+            .is_object()
+            .then(|| super::requests::string_map(&modify["headers"])),
+        post_data: modify["post_data"].as_str().map(str::to_owned),
+    });
+    let error =
+        optional("error").or_else(|| (arguments["block"] == true).then(|| "General".to_owned()));
+    Ok(MockSpec {
+        url: optional("url").unwrap_or_default(),
+        method: optional("method"),
+        body_pattern: optional("body_pattern"),
+        stage: optional("stage"),
+        status: arguments["status"]
+            .as_u64()
+            .and_then(|s| u16::try_from(s).ok()),
+        content_type: optional("content_type"),
+        headers: super::requests::string_map(&arguments["headers"]),
+        body: optional("body"),
+        body_base64,
+        error,
+        modify,
+        delay_ms: super::exec::number(&arguments["delay_ms"], 0).min(MAX_MOCK_DELAY_MS),
+    })
+}
+
+/// Confirmation reason for heap snapshots, which contain the page's data; `None` otherwise.
+pub(super) fn performance_reason(call: &Call) -> Option<String> {
+    (call.arguments["action"] == "heap_snapshot").then(|| tr!("agent-risk-heap-snapshot"))
+}
+
+fn performance(call: Call, tab: &AgentTab) {
+    let key = tab.id.raw();
+    let action = call.arguments["action"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    let request = match action.as_str() {
+        "metrics" => {
+            return super::exec::run_page_function(
+                &tab.web_view,
+                &PageCall::Metrics,
+                move |result| match result {
+                    Ok(value) => call.text(&value),
+                    Err(message) => call.finish(Err(message)),
+                },
+            );
+        }
+        "start" => DevtoolsCall::TimelineStart,
+        "stop" => DevtoolsCall::TimelineStop,
+        "heap_snapshot" => DevtoolsCall::HeapSnapshot {
+            class_name: call.arguments["class_name"].as_str().map(str::to_owned),
+        },
+        "gc" => DevtoolsCall::Gc,
+        other => {
+            return call.finish(Err(format!(
+                "unknown action {other}; use metrics, start, stop, heap_snapshot or gc"
+            )));
+        }
+    };
+    let saves = matches!(action.as_str(), "stop" | "heap_snapshot");
+    with_inspector(call.session, key, &tab.web_view, move |frontend| {
+        let frontend = match frontend {
+            Ok(frontend) => frontend,
+            Err(message) => return call.finish(Err(message)),
+        };
+        call_frontend(&frontend, &request, move |result| {
+            let value = match result {
+                Ok(value) => value,
+                Err(message) => return call.finish(Err(message)),
+            };
+            if !saves {
+                return call.text(&json!({ "done": action, "result": value }));
+            }
+            let name = if action == "stop" { "timeline" } else { "heap" };
+            let data = value["data"].as_str().unwrap_or_default();
+            match super::requests::save_output(&call, PERF_FOLDER, name, "json", data.as_bytes()) {
+                Ok(path) => call.text(&json!({
+                    "saved": path.display().to_string(),
+                    "summary": value["summary"],
+                })),
+                Err(message) => call.finish(Err(message)),
+            }
+        });
+    });
+}
+
+/// Whether the session has attached the tab's inspector; traffic before that is not recorded.
+fn attached(session: SessionId, key: u64) -> bool {
+    CHANGED.with(|all| {
+        all.borrow()
+            .get(&session)
+            .and_then(|tabs| tabs.get(&key))
+            .is_some_and(|c| c.inspector)
+    })
+}
+
+/// network_response and devtools_events (read-only).
+pub(super) fn read(call: Call, tab: &AgentTab) {
+    let key = tab.id.raw();
+    let session = call.session;
+    let first = !attached(session, key);
+    let arguments = &call.arguments;
+    let optional = |name: &str| arguments[name].as_str().map(str::to_owned);
+    let request = if call.tool == "network_response" {
+        DevtoolsCall::Responses(ResponseQuery {
+            url: optional("url"),
+            request_id: optional("request_id"),
+            method: optional("method"),
+            all: arguments["all"] == true,
+            body: arguments["body"] == true,
+            max_chars: super::exec::number(&arguments["max_chars"], 0),
+        })
+    } else {
+        DevtoolsCall::Events {
+            prefix: optional("prefix"),
+            limit: super::exec::number(&arguments["limit"], 50),
+            clear: arguments["clear"] == true,
+        }
+    };
+    let network = call.tool == "network_response";
+    with_inspector(session, key, &tab.web_view, move |frontend| {
+        let frontend = match frontend {
+            Ok(frontend) => frontend,
+            Err(message) => return call.finish(Err(message)),
+        };
+        if first && network {
+            return call.text(&json!({
+                "recording": true,
+                "message": "Started recording this tab's network traffic now. Reproduce the requests (for example reload the page), then call network_response again.",
+            }));
+        }
+        call_frontend(&frontend, &request, move |result| match result {
+            Ok(value) => call.text(&value),
+            Err(message) => call.finish(Err(message)),
+        });
+    });
 }
 
 fn with_frontend_call(call: Call, key: u64, web_view: &WKWebView, request: DevtoolsCall) {
@@ -291,21 +449,22 @@ fn with_frontend_call(call: Call, key: u64, web_view: &WKWebView, request: Devto
     );
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "applies each kind of setting in turn and reports them together"
+)]
 fn emulate(call: Call, controller: &WindowController, tab: &AgentTab) {
     let key = tab.id.raw();
     let session = call.session;
     let arguments = call.arguments.clone();
-    if arguments["reset"] == true {
+    let reset = arguments["reset"] == true;
+    let mut done = Vec::new();
+    if reset {
         let _ = controller.emulate_viewport(tab.id, None);
         // SAFETY: Passing nil restores the default user agent.
         unsafe { tab.web_view.setCustomUserAgent(None) };
-        let reset = DevtoolsCall::Appearance(Appearance {
-            color_scheme: Some(None),
-            media: Some(None),
-        });
-        return with_frontend_call(call, key, &tab.web_view, reset);
+        done.push("viewport and user agent reset".to_owned());
     }
-    let mut done = Vec::new();
     let wants_viewport = ["device", "width", "height", "scale", "mobile"]
         .iter()
         .any(|name| !arguments[*name].is_null());
@@ -335,13 +494,29 @@ fn emulate(call: Call, controller: &WindowController, tab: &AgentTab) {
         done.push("user agent set (the page was reloaded)".to_owned());
     }
     // Absent or null leaves the setting unchanged.
-    let change = |name: &str| arguments[name].as_str().map(|v| Some(v.to_owned()));
+    let change = |name: &str| {
+        if reset {
+            Some(None)
+        } else {
+            arguments[name].as_str().map(|v| Some(v.to_owned()))
+        }
+    };
     let appearance = DevtoolsCall::Appearance(Appearance {
         color_scheme: change("color_scheme"),
         media: change("media"),
     });
-    let wants_appearance = !arguments["color_scheme"].is_null() || !arguments["media"].is_null();
-    if !wants_appearance {
+    let wants_appearance =
+        reset || !arguments["color_scheme"].is_null() || !arguments["media"].is_null();
+    let overrides = if reset {
+        Overrides::cleared()
+    } else {
+        overrides(&arguments)
+    };
+    let wants_overrides = reset
+        || OVERRIDE_NAMES
+            .iter()
+            .any(|name| !arguments[*name].is_null());
+    if !wants_appearance && !wants_overrides {
         if done.is_empty() {
             return call.finish(Err(format!(
                 "nothing to emulate; pass device ({}) or width/height, user_agent, color_scheme, media, or reset",
@@ -350,16 +525,43 @@ fn emulate(call: Call, controller: &WindowController, tab: &AgentTab) {
         }
         return call.text(&json!({ "done": done }));
     }
+    let verb = if reset { "reset" } else { "set" };
     with_inspector(
         session,
         key,
         &tab.web_view,
         move |frontend| match frontend {
             Ok(frontend) => {
+                let target = frontend.clone();
+                let apply_overrides = move |mut done: Vec<String>, call: Call| {
+                    if !wants_overrides {
+                        return call.text(&json!({ "done": done }));
+                    }
+                    call_frontend(
+                        &target,
+                        &DevtoolsCall::Overrides(overrides),
+                        move |result| match result {
+                            Ok(Value::Array(changed)) => {
+                                done.extend(
+                                    changed
+                                        .iter()
+                                        .filter_map(Value::as_str)
+                                        .map(|c| format!("{c} {verb}")),
+                                );
+                                call.text(&json!({ "done": done }));
+                            }
+                            Ok(_) => call.text(&json!({ "done": done })),
+                            Err(message) => call.finish(Err(message)),
+                        },
+                    );
+                };
+                if !wants_appearance {
+                    return apply_overrides(done, call);
+                }
                 call_frontend(&frontend, &appearance, move |result| match result {
                     Ok(_) => {
-                        done.push("appearance set".to_owned());
-                        call.text(&json!({ "done": done }));
+                        done.push(format!("appearance {verb}"));
+                        apply_overrides(done, call);
                     }
                     Err(message) => call.finish(Err(message)),
                 });
@@ -367,6 +569,52 @@ fn emulate(call: Call, controller: &WindowController, tab: &AgentTab) {
             Err(message) => call.finish(Err(message)),
         },
     );
+}
+
+const OVERRIDE_NAMES: [&str; 8] = [
+    "reduced_motion",
+    "contrast",
+    "javascript",
+    "images",
+    "cache",
+    "extra_headers",
+    "init_script",
+    "text_replace",
+];
+
+/// "" and {} restore the default.
+fn overrides(arguments: &Value) -> Overrides {
+    let text = |name: &str| {
+        arguments[name]
+            .as_str()
+            .map(|v| (!v.is_empty()).then(|| v.to_owned()))
+    };
+    let flag = |name: &str| arguments[name].as_bool().map(Some);
+    let headers = arguments["extra_headers"].as_object().map(|map| {
+        (!map.is_empty()).then(|| super::requests::string_map(&arguments["extra_headers"]))
+    });
+    let text_replace = arguments["text_replace"].as_object().map(|map| {
+        (!map.is_empty()).then(|| {
+            map.iter()
+                .map(|(k, v)| {
+                    (
+                        k.clone(),
+                        v.as_str().map_or_else(|| v.to_string(), str::to_owned),
+                    )
+                })
+                .collect()
+        })
+    });
+    Overrides {
+        reduced_motion: text("reduced_motion"),
+        contrast: text("contrast"),
+        javascript: flag("javascript"),
+        images: flag("images"),
+        cache: flag("cache"),
+        extra_headers: headers,
+        init_script: text("init_script"),
+        text_replace,
+    }
 }
 
 /// har_export (read-only), saved to har/ in the working folder. Traffic before the inspector

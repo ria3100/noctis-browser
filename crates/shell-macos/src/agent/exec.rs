@@ -18,16 +18,13 @@ use noctis_agent::tools::{self, ToolKind};
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSImage, NSImageCompressionFactor};
-use objc2_foundation::{
-    NSData, NSDataBase64EncodingOptions, NSDictionary, NSError, NSNumber, NSString, NSTimer,
-};
-use objc2_web_kit::{WKContentWorld, WKSnapshotConfiguration, WKWebView};
+use objc2_foundation::{NSError, NSString, NSTimer};
+use objc2_web_kit::{WKContentWorld, WKWebView};
 use serde_json::{Value, json};
 
 use super::{SessionId, with_session};
 use crate::cocoa::WebViewExt;
-use crate::scripts::{self, ActionDone, PageCall, Risk, Snapshot, WaitText};
+use crate::scripts::{self, ActionDone, PageCall, Risk, Snapshot, WaitCondition, WaitState};
 use crate::window::{AgentTab, WindowController, all_controllers, front_controller};
 
 const CONTENT_WORLD: &str = "noctis-agent";
@@ -45,11 +42,9 @@ const SETTLE_TIMEOUT: f64 = 2.5;
 /// Default page_text length, in characters.
 const DEFAULT_TEXT_CHARS: u32 = 20_000;
 
-/// Pixels.
-const SCREENSHOT_WIDTH: f64 = 1280.0;
-
-/// JPEG quality, 0 to 1.
-const SCREENSHOT_QUALITY: f64 = 0.7;
+/// Milliseconds.
+const DEFAULT_WAIT_MS: u64 = 10_000;
+const MAX_WAIT_MS: u64 = 50_000;
 
 const DEFAULT_HISTORY_LIMIT: u64 = 20;
 const MAX_HISTORY_LIMIT: u64 = 200;
@@ -109,6 +104,7 @@ impl Call {
     }
 
     pub(super) fn finish(self, outcome: Outcome) {
+        super::flows::record(self.session, &self.tool, &self.arguments, outcome.is_ok());
         super::record_tool_call(
             self.session,
             &self.tool,
@@ -180,6 +176,10 @@ pub(super) fn run(call: Call) {
         "list_tabs" => list_tabs(call),
         "search_history" => search_history(call),
         "list_bookmarks" => list_bookmarks(call),
+        "flow_start" | "flow_save" | "flow_list" => super::flows::handle(call),
+        "flow_run" => with_tab(call, super::flows::run),
+        "run" => super::program::run(call),
+        "browser_config" => super::program::browser_config(call),
         _ => with_tab(call, page_tool),
     }
 }
@@ -309,15 +309,18 @@ fn page_tool(call: Call, controller: &WindowController, tab: AgentTab) {
     if tab.pending {
         controller.load_pending_tab(tab.id);
     }
-    if call.tool == "har_export" {
-        return super::devtools::har_export(call, &tab);
+    match call.tool.as_str() {
+        "har_export" => return super::devtools::har_export(call, &tab),
+        "network_response" | "devtools_events" => return super::devtools::read(call, &tab),
+        _ => {}
     }
     let web_view = tab.web_view;
     match call.tool.as_str() {
         "wait_for" => wait_for(call, web_view),
         "page_screenshot" => when_loaded(web_view, LOAD_TIMEOUT, move |web_view| {
-            screenshot(call, &web_view);
+            super::capture::screenshot(call, web_view);
         }),
+        "gif_creator" => super::capture::gif(call, &web_view),
         "page_snapshot" => when_loaded(web_view, LOAD_TIMEOUT, move |web_view| {
             run_page_function(&web_view, &PageCall::Snapshot, move |result| {
                 match result.and_then(decode::<Snapshot>) {
@@ -413,7 +416,9 @@ fn action_on_tab(call: Call, _controller: &WindowController, tab: AgentTab) {
             };
             Some(PageCall::Risk {
                 tool: call.tool.clone(),
-                reference: text_argument(&call.arguments, "ref"),
+                reference: optional_text(&call.arguments, "ref"),
+                x: call.arguments["x"].as_f64(),
+                y: call.arguments["y"].as_f64(),
                 submit,
             })
         }
@@ -435,6 +440,22 @@ fn action_on_tab(call: Call, _controller: &WindowController, tab: AgentTab) {
         // Validate the files first and always confirm, showing their names.
         "upload_file" => {
             return match super::requests::upload_reason(&call) {
+                Ok(reason) => approve_action(call, key, site.as_deref(), Some(reason)),
+                Err(message) => call.finish(Err(message)),
+            };
+        }
+        "cookies" => {
+            return match super::cookies::reason(&call, &tab.url) {
+                Ok(reason) => approve_action(call, key, site.as_deref(), Some(reason)),
+                Err(message) => call.finish(Err(message)),
+            };
+        }
+        "performance" => {
+            let reason = super::devtools::performance_reason(&call);
+            return approve_action(call, key, site.as_deref(), reason);
+        }
+        "upload_image" => {
+            return match super::capture::upload_image_reason(&call) {
                 Ok(reason) => approve_action(call, key, site.as_deref(), Some(reason)),
                 Err(message) => call.finish(Err(message)),
             };
@@ -536,27 +557,59 @@ pub(super) fn prompt_with_tabs(text: &str, tabs: &[AttachedTab]) -> String {
 }
 
 fn run_action(call: Call, key: u64) {
+    match find_tab(key) {
+        Some((_, tab)) => super::flows::with_locators(call, key, tab.web_view, run_action_now),
+        None => call.finish(Err("the tab has been closed".into())),
+    }
+}
+
+fn run_action_now(call: Call, key: u64) {
     let Some((controller, tab)) = find_tab(key) else {
         return call.finish(Err("the tab has been closed".into()));
     };
     if matches!(
         call.tool.as_str(),
-        "devtools_command" | "network_mock" | "emulate"
+        "devtools_command" | "network_mock" | "emulate" | "performance"
     ) {
         return super::devtools::run_action(call, &controller, &tab);
+    }
+    if call.tool == "cookies" {
+        return super::cookies::run(call, &tab.web_view);
     }
     let web_view = tab.web_view.clone();
     let text = |name: &str| text_argument(&call.arguments, name);
     let action = match call.tool.as_str() {
         "click" => Some(PageCall::Click {
-            reference: text("ref"),
+            reference: optional_text(&call.arguments, "ref"),
+            x: call.arguments["x"].as_f64(),
+            y: call.arguments["y"].as_f64(),
+            button: text("button"),
+            count: number(&call.arguments["count"], 1),
+            modifiers: text("modifiers"),
+        }),
+        "hover" => Some(PageCall::Hover {
+            reference: optional_text(&call.arguments, "ref"),
+            x: call.arguments["x"].as_f64(),
+            y: call.arguments["y"].as_f64(),
+        }),
+        "drag" => Some(PageCall::Drag {
+            reference: optional_text(&call.arguments, "ref"),
+            x: call.arguments["x"].as_f64(),
+            y: call.arguments["y"].as_f64(),
+            to_ref: optional_text(&call.arguments, "to_ref"),
+            to_x: call.arguments["to_x"].as_f64(),
+            to_y: call.arguments["to_y"].as_f64(),
+            modifiers: text("modifiers"),
         }),
         "type" => Some(PageCall::Type {
             reference: text("ref"),
             text: text("text"),
             submit: call.arguments["submit"] == true,
         }),
-        "press_key" => Some(PageCall::PressKey { key: text("key") }),
+        "press_key" => Some(PageCall::PressKey {
+            key: text("key"),
+            modifiers: text("modifiers"),
+        }),
         "select_option" => Some(PageCall::Select {
             reference: text("ref"),
             value: text("value"),
@@ -582,6 +635,7 @@ fn run_action(call: Call, key: u64) {
         "run_javascript" => super::inspect::run_javascript(call, &web_view),
         "fetch" => super::requests::run_fetch(call, &web_view),
         "upload_file" => super::requests::run_upload(call, web_view),
+        "upload_image" => super::capture::run_upload_image(call, web_view),
         "navigate" => match web_url(&call) {
             Ok(url) => {
                 crate::webkit::load(&web_view, &url);
@@ -710,15 +764,28 @@ fn open_tab(call: Call) {
     );
 }
 
-/// Waits until the text appears or loading finishes.
+/// Waits until every given condition holds, or loading finishes when none is given.
 fn wait_for(call: Call, web_view: Retained<WKWebView>) {
     let timeout = call.arguments["timeout_ms"]
         .as_u64()
-        .unwrap_or(10_000)
-        .min(30_000);
-    #[expect(clippy::cast_precision_loss, reason = "an integer at most 30000")]
+        .unwrap_or(DEFAULT_WAIT_MS)
+        .min(MAX_WAIT_MS);
+    #[expect(clippy::cast_precision_loss, reason = "an integer at most MAX_WAIT_MS")]
     let timeout = timeout as f64 / 1000.0;
-    let Some(text) = call.arguments["text"].as_str().map(str::to_owned) else {
+    let arguments = &call.arguments;
+    let condition = WaitCondition {
+        text: optional_text(arguments, "text"),
+        selector: optional_text(arguments, "selector"),
+        role: optional_text(arguments, "role"),
+        name: optional_text(arguments, "name"),
+        url: optional_text(arguments, "url"),
+        state: text_argument(arguments, "state"),
+    };
+    let none = condition.text.is_none()
+        && condition.selector.is_none()
+        && condition.role.is_none()
+        && condition.url.is_none();
+    if none {
         when_loaded(web_view, timeout, move |web_view| {
             if web_view.is_loading() {
                 call.finish(Err("timed out while the page was still loading".into()));
@@ -727,22 +794,33 @@ fn wait_for(call: Call, web_view: Retained<WKWebView>) {
             }
         });
         return;
-    };
-    poll_text(call, web_view, text, timeout);
+    }
+    poll_condition(call, web_view, PageCall::WaitFor(condition), timeout);
 }
 
-fn poll_text(call: Call, web_view: Retained<WKWebView>, text: String, remaining: f64) {
-    let check = PageCall::WaitText { text: text.clone() };
-    run_page_function(&web_view.clone(), &check, move |result| {
-        match result.and_then(decode::<WaitText>) {
-            Ok(state) if state.found => call.text(&json!({ "found": true })),
-            Ok(_) if remaining <= 0.0 => {
-                call.finish(Err(format!("timed out waiting for \"{text}\"")));
+fn poll_condition(call: Call, web_view: Retained<WKWebView>, check: PageCall, remaining: f64) {
+    let target = web_view.clone();
+    run_page_function(&target, &check.clone(), move |result| {
+        // A failed check during navigation (the page is being replaced) is retried.
+        let matched = match result.and_then(decode::<WaitState>) {
+            Ok(state) => state.matched,
+            Err(message) if !web_view.is_loading() && remaining <= 0.0 => {
+                return call.finish(Err(message));
             }
-            Ok(_) => after(POLL_INTERVAL, move || {
-                poll_text(call, web_view, text, remaining - POLL_INTERVAL);
-            }),
-            Err(message) => call.finish(Err(message)),
+            Err(_) => false,
+        };
+        if matched {
+            let url = web_view
+                .url()
+                .and_then(|u| u.absoluteString())
+                .map_or_default(|u| u.to_string());
+            call.text(&json!({ "matched": true, "url": url }));
+        } else if remaining <= 0.0 {
+            call.finish(Err("timed out before the condition was met".into()));
+        } else {
+            after(POLL_INTERVAL, move || {
+                poll_condition(call, web_view, check, remaining - POLL_INTERVAL);
+            });
         }
     });
 }
@@ -763,7 +841,7 @@ pub(super) fn when_loaded(
 }
 
 /// Calls `f` once on the main thread after `seconds`.
-fn after(seconds: f64, f: impl FnOnce() + 'static) {
+pub(super) fn after(seconds: f64, f: impl FnOnce() + 'static) {
     let f = Cell::new(Some(f));
     let block = RcBlock::new(move |_timer: NonNull<NSTimer>| {
         if let Some(f) = f.take() {
@@ -779,6 +857,14 @@ fn after(seconds: f64, f: impl FnOnce() + 'static) {
 /// Decodes a page helper result into its contract type.
 pub(super) fn decode<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, String> {
     serde_json::from_value(value).map_err(|e| format!("unexpected result from the page: {e}"))
+}
+
+/// A non-empty string argument.
+pub(super) fn optional_text(arguments: &Value, name: &str) -> Option<String> {
+    arguments[name]
+        .as_str()
+        .filter(|text| !text.is_empty())
+        .map(str::to_owned)
 }
 
 /// A string argument, or "" when absent.
@@ -905,53 +991,6 @@ pub(super) fn parse_result(
         Some(message) => Err(message.to_owned()),
         None => Ok(value.get("ok").cloned().unwrap_or(Value::Null)),
     }
-}
-
-/// JPEG screenshot of the visible area.
-fn screenshot(call: Call, web_view: &WKWebView) {
-    let mtm = MainThreadMarker::from(web_view);
-    let scale = web_view.window().map_or(2.0, |w| w.backingScaleFactor());
-    let width = (SCREENSHOT_WIDTH / scale).min(web_view.bounds().size.width);
-    // SAFETY: Creates a configuration and passes the width in points as an NSNumber.
-    let configuration = unsafe {
-        let configuration = WKSnapshotConfiguration::new(mtm);
-        configuration.setSnapshotWidth(Some(&NSNumber::new_f64(width)));
-        configuration
-    };
-    let call = Cell::new(Some(call));
-    let completion = RcBlock::new(move |image: *mut NSImage, error: *mut NSError| {
-        let Some(call) = call.take() else { return };
-        // SAFETY: WebKit calls this on the main thread with an image or nil and an error or nil.
-        let (image, error) = unsafe { (image.as_ref(), error.as_ref()) };
-        match image.and_then(jpeg_base64) {
-            Some(data) => call.finish(Ok(vec![Content::Jpeg(data)])),
-            None => call.finish(Err(format!(
-                "could not take a screenshot{}",
-                error.map_or_default(|e| format!(": {}", e.localizedDescription()))
-            ))),
-        }
-    });
-    // SAFETY: Passes the configuration and a correctly typed handler.
-    unsafe {
-        web_view.takeSnapshotWithConfiguration_completionHandler(Some(&configuration), &completion);
-    };
-}
-
-fn jpeg_base64(image: &NSImage) -> Option<String> {
-    let tiff: Retained<NSData> = image.TIFFRepresentation()?;
-    let rep = NSBitmapImageRep::imageRepWithData(&tiff)?;
-    // SAFETY: Passes a dictionary of AppKit constant keys and NSNumber values.
-    let jpeg = unsafe {
-        let properties = NSDictionary::from_slices(
-            &[NSImageCompressionFactor],
-            &[&*NSNumber::new_f64(SCREENSHOT_QUALITY) as &AnyObject],
-        );
-        rep.representationUsingType_properties(NSBitmapImageFileType::JPEG, &properties)?
-    };
-    Some(
-        jpeg.base64EncodedStringWithOptions(NSDataBase64EncodingOptions::empty())
-            .to_string(),
-    )
 }
 
 #[cfg(test)]

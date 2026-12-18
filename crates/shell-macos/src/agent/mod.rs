@@ -11,12 +11,16 @@
 //!
 //! The relay only sends a token; noctis decides the space from it.
 
+mod capture;
 pub(crate) mod client_config;
 pub(crate) mod clients;
+mod cookies;
 mod devtools;
 mod exec;
+mod flows;
 mod inspect;
 mod process;
+mod program;
 mod requests;
 mod server;
 pub(crate) mod translate;
@@ -722,6 +726,9 @@ fn finish_call(id: SessionId, tool: &str, failed: bool) {
 fn disconnected(id: SessionId) {
     if with_session(id, |s| s.kind == AgentKind::External).unwrap_or(false) {
         devtools::release(id);
+        capture::release(id);
+        flows::release(id);
+        program::release(id);
         finish_turn(id);
         save(id);
     }
@@ -833,6 +840,9 @@ pub(crate) fn delete_session(id: SessionId) {
 fn close_session(id: SessionId, forget: bool) {
     finish_turn(id);
     devtools::release(id);
+    capture::release(id);
+    flows::release(id);
+    program::release(id);
     let removed = SESSIONS.with(|sessions| {
         let mut sessions = sessions.borrow_mut();
         let index = sessions.iter().position(|s| s.id == id)?;

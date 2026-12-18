@@ -34,15 +34,41 @@
 		return null;
 	};
 	// src/page/actions.ts
-	const pointer = (el, type, x, y) => {
+	const parseModifiers = (text) => {
+		const keys = new Set(text.toLowerCase().split("+").map((k) => k.trim()).filter(Boolean));
+		for (const key of keys) if (![
+			"cmd",
+			"meta",
+			"command",
+			"ctrl",
+			"control",
+			"alt",
+			"option",
+			"shift"
+		].includes(key)) throw new Error(`unknown modifier ${key}; use cmd, ctrl, alt or shift`);
+		return {
+			metaKey: keys.has("cmd") || keys.has("meta") || keys.has("command"),
+			ctrlKey: keys.has("ctrl") || keys.has("control"),
+			altKey: keys.has("alt") || keys.has("option"),
+			shiftKey: keys.has("shift")
+		};
+	};
+	const NO_MODIFIERS = parseModifiers("");
+	const pointer = (el, type, x, y, options = {}) => {
 		const init = {
-			bubbles: true,
+			bubbles: !type.endsWith("enter") && !type.endsWith("leave"),
 			cancelable: true,
 			composed: true,
 			clientX: x,
 			clientY: y,
-			button: 0,
-			view: window
+			screenX: x + window.screenX,
+			screenY: y + window.screenY,
+			button: options.button ?? 0,
+			buttons: options.buttons ?? 0,
+			detail: options.detail ?? 0,
+			relatedTarget: options.related ?? null,
+			view: window,
+			...options.modifiers ?? NO_MODIFIERS
 		};
 		if (type.startsWith("pointer")) return el.dispatchEvent(new PointerEvent(type, {
 			...init,
@@ -51,6 +77,90 @@
 			isPrimary: true
 		}));
 		return el.dispatchEvent(new MouseEvent(type, init));
+	};
+	/** The element under a ref or point, and the point to use. */
+	const resolvePoint = (ref, x, y) => {
+		if (ref) {
+			const el = element(ref);
+			el.scrollIntoView({
+				block: "center",
+				inline: "center",
+				behavior: "instant"
+			});
+			const rect = el.getBoundingClientRect();
+			const cx = rect.left + rect.width / 2;
+			const cy = rect.top + rect.height / 2;
+			const top = document.elementFromPoint(cx, cy);
+			return {
+				el: top && (el === top || el.contains(top)) ? top : el,
+				x: cx,
+				y: cy,
+				label: ref
+			};
+		}
+		if (x === null || y === null) throw new Error("give ref, or both x and y");
+		const el = document.elementFromPoint(x, y);
+		if (!el) throw new Error(`nothing at (${x}, ${y}); the point must be inside the viewport`);
+		return {
+			el,
+			x,
+			y,
+			label: `(${Math.round(x)}, ${Math.round(y)})`
+		};
+	};
+	let hovered = null;
+	/** Moves the pointer onto `el`, sending leave events to the previous element. */
+	const moveTo = (el, x, y, options = {}) => {
+		if (hovered !== el) {
+			const previous = hovered?.isConnected ? hovered : null;
+			if (previous) {
+				pointer(previous, "pointerout", x, y, {
+					...options,
+					related: el
+				});
+				pointer(previous, "mouseout", x, y, {
+					...options,
+					related: el
+				});
+				for (let node = previous; node && !node.contains(el);) {
+					pointer(node, "pointerleave", x, y, {
+						...options,
+						related: el
+					});
+					pointer(node, "mouseleave", x, y, {
+						...options,
+						related: el
+					});
+					node = node.parentElement;
+				}
+			}
+			pointer(el, "pointerover", x, y, {
+				...options,
+				related: previous
+			});
+			pointer(el, "mouseover", x, y, {
+				...options,
+				related: previous
+			});
+			const entered = [];
+			for (let node = el; node && !node.contains(previous);) {
+				entered.unshift(node);
+				node = node.parentElement;
+			}
+			for (const node of entered) {
+				pointer(node, "pointerenter", x, y, {
+					...options,
+					related: previous
+				});
+				pointer(node, "mouseenter", x, y, {
+					...options,
+					related: previous
+				});
+			}
+			hovered = el;
+		}
+		pointer(el, "pointermove", x, y, options);
+		pointer(el, "mousemove", x, y, options);
 	};
 	const KEY_CODES = {
 		Enter: 13,
@@ -76,11 +186,15 @@
 			composed: true
 		};
 	};
-	const press = (el, key) => {
-		const init = keyInit(key);
+	const press = (el, key, modifiers = NO_MODIFIERS) => {
+		const init = {
+			...keyInit(key),
+			...modifiers
+		};
 		const allowed = el.dispatchEvent(new KeyboardEvent("keydown", init));
-		if (allowed && key.length === 1) el.dispatchEvent(new KeyboardEvent("keypress", init));
-		if (allowed && key === "Enter") el.dispatchEvent(new KeyboardEvent("keypress", init));
+		const plain = !modifiers.metaKey && !modifiers.ctrlKey;
+		if (allowed && plain && key.length === 1) el.dispatchEvent(new KeyboardEvent("keypress", init));
+		if (allowed && plain && key === "Enter") el.dispatchEvent(new KeyboardEvent("keypress", init));
 		el.dispatchEvent(new KeyboardEvent("keyup", init));
 		return allowed;
 	};
@@ -112,25 +226,125 @@
 		}
 		return "pressed Enter";
 	};
-	const click = (ref) => {
-		const el = element(ref);
-		el.scrollIntoView({
-			block: "center",
-			inline: "center",
-			behavior: "instant"
+	const BUTTONS = {
+		left: 0,
+		middle: 1,
+		right: 2
+	};
+	const click = (ref, x, y, buttonName, count, modifierText) => {
+		const button = BUTTONS[buttonName || "left"];
+		if (button === void 0) throw new Error(`unknown button ${buttonName}; use left, right or middle`);
+		const modifiers = parseModifiers(modifierText);
+		const clicks = Math.min(Math.max(Math.round(count) || 1, 1), 3);
+		const at = resolvePoint(ref, x, y);
+		const { el } = at;
+		moveTo(el, at.x, at.y, { modifiers });
+		const pressed = 1 << [
+			0,
+			2,
+			1
+		][button];
+		for (let detail = 1; detail <= clicks; detail++) {
+			const down = {
+				button,
+				buttons: pressed,
+				detail,
+				modifiers
+			};
+			const up = {
+				button,
+				buttons: 0,
+				detail,
+				modifiers
+			};
+			pointer(el, "pointerdown", at.x, at.y, down);
+			pointer(el, "mousedown", at.x, at.y, down);
+			if (detail === 1 && button === 0 && typeof el.focus === "function") el.focus({ preventScroll: true });
+			pointer(el, "pointerup", at.x, at.y, up);
+			pointer(el, "mouseup", at.x, at.y, up);
+			if (button === 0) pointer(el, "click", at.x, at.y, up);
+			else if (button === 1) pointer(el, "auxclick", at.x, at.y, up);
+			if (button === 0 && detail === 2) pointer(el, "dblclick", at.x, at.y, up);
+		}
+		if (button === 2) pointer(el, "contextmenu", at.x, at.y, {
+			button,
+			detail: 1,
+			modifiers
 		});
-		const rect = el.getBoundingClientRect();
-		const x = rect.left + rect.width / 2;
-		const y = rect.top + rect.height / 2;
-		const top = document.elementFromPoint(x, y);
-		const target = top && (el === top || el.contains(top)) ? top : el;
-		pointer(target, "pointerdown", x, y);
-		pointer(target, "mousedown", x, y);
-		if (typeof target.focus === "function") target.focus({ preventScroll: true });
-		pointer(target, "pointerup", x, y);
-		pointer(target, "mouseup", x, y);
-		pointer(target, "click", x, y);
-		return { done: `clicked ${ref}` };
+		if (button === 0 && clicks === 3) window.getSelection()?.selectAllChildren(el.closest("p, li, td, th, div") ?? el);
+		return { done: `${button === 2 ? "right-" : button === 1 ? "middle-" : ""}${clicks === 2 ? "double-clicked" : clicks === 3 ? "triple-clicked" : "clicked"} ${at.label}` };
+	};
+	const hover = (ref, x, y) => {
+		const at = resolvePoint(ref, x, y);
+		moveTo(at.el, at.x, at.y);
+		return { done: `moved the pointer over ${at.label}` };
+	};
+	const DRAG_STEPS = 8;
+	const drag = (ref, x, y, toRef, toX, toY, modifierText) => {
+		const modifiers = parseModifiers(modifierText);
+		const from = resolvePoint(ref, x, y);
+		const to = resolvePoint(toRef, toX, toY);
+		const source = from.el.closest("[draggable=\"true\"]") ?? from.el;
+		const html5 = source.draggable || source instanceof HTMLImageElement || source instanceof HTMLAnchorElement && source.href !== "";
+		moveTo(from.el, from.x, from.y, { modifiers });
+		const down = {
+			button: 0,
+			buttons: 1,
+			detail: 1,
+			modifiers
+		};
+		pointer(from.el, "pointerdown", from.x, from.y, down);
+		pointer(from.el, "mousedown", from.x, from.y, down);
+		if (html5) {
+			const data = new DataTransfer();
+			const dragEvent = (el, type, px, py) => el.dispatchEvent(new DragEvent(type, {
+				bubbles: true,
+				cancelable: true,
+				composed: true,
+				clientX: px,
+				clientY: py,
+				dataTransfer: data,
+				...modifiers
+			}));
+			if (!dragEvent(source, "dragstart", from.x, from.y)) {
+				pointer(from.el, "mouseup", from.x, from.y, { modifiers });
+				return { done: "the page cancelled the drag" };
+			}
+			let over = null;
+			for (let i = 1; i <= DRAG_STEPS; i++) {
+				const px = from.x + (to.x - from.x) * i / DRAG_STEPS;
+				const py = from.y + (to.y - from.y) * i / DRAG_STEPS;
+				const el = document.elementFromPoint(px, py) ?? to.el;
+				dragEvent(source, "drag", px, py);
+				if (el !== over) {
+					if (over) dragEvent(over, "dragleave", px, py);
+					dragEvent(el, "dragenter", px, py);
+					over = el;
+				}
+				dragEvent(el, "dragover", px, py);
+			}
+			const dropped = !dragEvent(to.el, "drop", to.x, to.y);
+			dragEvent(source, "dragend", to.x, to.y);
+			return { done: `dragged ${from.label} to ${to.label}${dropped ? "" : " (the page did not accept the drop)"}` };
+		}
+		for (let i = 1; i <= DRAG_STEPS; i++) {
+			const px = from.x + (to.x - from.x) * i / DRAG_STEPS;
+			const py = from.y + (to.y - from.y) * i / DRAG_STEPS;
+			const el = document.elementFromPoint(px, py) ?? to.el;
+			moveTo(el, px, py, {
+				buttons: 1,
+				modifiers
+			});
+		}
+		const up = {
+			button: 0,
+			buttons: 0,
+			detail: 1,
+			modifiers
+		};
+		pointer(to.el, "pointerup", to.x, to.y, up);
+		pointer(to.el, "mouseup", to.x, to.y, up);
+		return { done: `dragged ${from.label} to ${to.label}` };
 	};
 	const type = (ref, text, submit) => {
 		const el = element(ref);
@@ -143,10 +357,11 @@
 		if (!submit) return { done: `typed into ${ref}` };
 		return { done: press(el, "Enter") ? submitFrom(el) : "pressed Enter (the page handled it)" };
 	};
-	const pressKey = (key) => {
+	const pressKey = (key, modifierText) => {
+		const modifiers = parseModifiers(modifierText);
 		const el = document.activeElement || document.body;
-		if (press(el, key) && key === "Enter" && el instanceof HTMLInputElement) return { done: submitFrom(el) };
-		return { done: `pressed ${key}` };
+		if (press(el, key, modifiers) && key === "Enter" && el instanceof HTMLInputElement && !modifierText.trim()) return { done: submitFrom(el) };
+		return { done: `pressed ${modifierText ? `${modifierText}+` : ""}${key}` };
 	};
 	const select = (ref, value) => {
 		const el = element(ref);
@@ -364,7 +579,7 @@
 			...slice(text, offset, max)
 		};
 	};
-	const cssPath = (el) => {
+	const cssPath$1 = (el) => {
 		const parts = [];
 		for (let node = el; node && node.nodeType === 1 && parts.length < 8; node = node.parentElement) {
 			let part = node.tagName.toLowerCase();
@@ -453,7 +668,7 @@
 		return {
 			ref: remember(el),
 			tag: el.tagName.toLowerCase(),
-			path: cssPath(el),
+			path: cssPath$1(el),
 			attributes,
 			box: {
 				x: Math.round(rect.x + scrollX),
@@ -492,6 +707,95 @@
 			requests: list.slice(-max)
 		};
 	};
+	const round = (n) => typeof n === "number" && n > 0 ? Math.round(n) : void 0;
+	/** Load and paint timings of the page, in milliseconds from navigation start. */
+	const metrics = () => {
+		const [nav] = performance.getEntriesByType("navigation");
+		const paint = Object.fromEntries(performance.getEntriesByType("paint").map((e) => [e.name, Math.round(e.startTime)]));
+		const lcp = performance.getEntriesByType("largest-contentful-paint").at(-1);
+		const resources = performance.getEntriesByType("resource");
+		return {
+			url: location.href,
+			navigation: nav ? {
+				type: nav.type,
+				dns: round(nav.domainLookupEnd - nav.domainLookupStart),
+				connect: round(nav.connectEnd - nav.connectStart),
+				time_to_first_byte: round(nav.responseStart),
+				response: round(nav.responseEnd - nav.responseStart),
+				dom_interactive: round(nav.domInteractive),
+				dom_content_loaded: round(nav.domContentLoadedEventEnd),
+				load: round(nav.loadEventEnd),
+				transfer_bytes: nav.transferSize || void 0
+			} : void 0,
+			first_paint: paint["first-paint"],
+			first_contentful_paint: paint["first-contentful-paint"],
+			largest_contentful_paint: lcp ? Math.round(lcp.startTime) : void 0,
+			resources: resources.length,
+			resource_transfer_bytes: resources.reduce((sum, r) => sum + (r.transferSize || 0), 0),
+			dom_nodes: document.getElementsByTagName("*").length
+		};
+	};
+	// src/page/locator.ts
+	const MAX_DEPTH = 8;
+	const unique = (selector) => {
+		try {
+			return document.querySelectorAll(selector).length === 1;
+		} catch {
+			return false;
+		}
+	};
+	/** A CSS path: the nearest id, then tag:nth-of-type steps. */
+	const cssPath = (el) => {
+		if (el.id && unique(`#${CSS.escape(el.id)}`)) return `#${CSS.escape(el.id)}`;
+		const steps = [];
+		let node = el;
+		for (let depth = 0; node && node !== document.documentElement && depth < MAX_DEPTH; depth++) {
+			if (node.id && unique(`#${CSS.escape(node.id)}`)) {
+				steps.unshift(`#${CSS.escape(node.id)}`);
+				break;
+			}
+			const tag = node.tagName.toLowerCase();
+			const parent = node.parentElement;
+			const same = parent ? Array.from(parent.children).filter((c) => c.tagName === node?.tagName) : [];
+			steps.unshift(same.length > 1 ? `${tag}:nth-of-type(${same.indexOf(node) + 1})` : tag);
+			node = parent;
+		}
+		return steps.join(" > ");
+	};
+	const locate = (ref) => {
+		const el = element(ref);
+		return {
+			role: role(el),
+			name: label(el) || null,
+			selector: cssPath(el),
+			text: clean(el.innerText, 60) || null
+		};
+	};
+	const candidates = () => Array.from(document.querySelectorAll("body *")).filter(visible);
+	/** A ref for the element the locator describes; role and name first, then the CSS path, then text. */
+	const resolve = (locator) => {
+		if (locator.role) {
+			const name = locator.name ?? "";
+			const matches = candidates().filter((el) => role(el) === locator.role && label(el) === name);
+			const [first] = matches;
+			if (first && (matches.length === 1 || !locator.selector)) return remember(first);
+			if (matches.length > 1 && locator.selector) {
+				const exact = matches.find((el) => el.matches(locator.selector ?? ""));
+				if (exact) return remember(exact);
+				return remember(matches[0]);
+			}
+		}
+		if (locator.selector) {
+			const el = document.querySelector(locator.selector);
+			if (el && visible(el)) return remember(el);
+		}
+		if (locator.text) {
+			const text = locator.text;
+			const el = candidates().find((c) => clean(c.innerText, 60) === text && c.children.length === 0);
+			if (el) return remember(el);
+		}
+		throw new Error(`could not find the element (${locator.role ?? "element"} "${locator.name ?? locator.text ?? ""}")`);
+	};
 	// src/page/requests.ts
 	/** Fetch with the page's cookies and CORS rules; the body is returned only for text responses. */
 	const request = async (url, method, headers, body, max) => {
@@ -515,16 +819,64 @@
 			truncated: text.length > max
 		};
 	};
+	const toFile = (file) => {
+		const bytes = Uint8Array.from(atob(file.data), (c) => c.charCodeAt(0));
+		return new File([bytes], file.name, { type: file.type });
+	};
+	/** Scrolls the element into view and returns its rect in the viewport. */
+	const rect = (ref, selector) => {
+		const el = target(ref, selector);
+		if (!el) throw new Error("give ref or selector");
+		el.scrollIntoView({
+			block: "nearest",
+			inline: "nearest",
+			behavior: "instant"
+		});
+		const r = el.getBoundingClientRect();
+		const x = Math.max(Math.floor(r.left), 0);
+		const y = Math.max(Math.floor(r.top), 0);
+		const width = Math.min(Math.ceil(r.right), window.innerWidth) - x;
+		const height = Math.min(Math.ceil(r.bottom), window.innerHeight) - y;
+		if (width <= 0 || height <= 0) throw new Error("the element is not visible");
+		return {
+			x,
+			y,
+			width,
+			height
+		};
+	};
+	/** Drops a file onto an element, as dragging it from Finder would. */
+	const drop = (ref, file) => {
+		const el = element(ref);
+		if (el instanceof HTMLInputElement && el.type === "file") return upload(ref, [file]);
+		el.scrollIntoView({
+			block: "center",
+			behavior: "instant"
+		});
+		const r = el.getBoundingClientRect();
+		const x = r.left + r.width / 2;
+		const y = r.top + r.height / 2;
+		const data = new DataTransfer();
+		data.items.add(toFile(file));
+		const send = (type) => el.dispatchEvent(new DragEvent(type, {
+			bubbles: true,
+			cancelable: true,
+			composed: true,
+			clientX: x,
+			clientY: y,
+			dataTransfer: data
+		}));
+		send("dragenter");
+		send("dragover");
+		return { done: !send("drop") ? `dropped ${file.name} on ${ref}` : `dropped ${file.name} on ${ref} (the page did not handle the drop)` };
+	};
 	/** Sets a file input as if the user picked the files. */
 	const upload = (ref, files) => {
 		const el = element(ref);
 		if (!(el instanceof HTMLInputElement) || el.type !== "file") throw new Error(`${ref} is not a file input`);
 		if (files.length > 1 && !el.multiple) throw new Error(`${ref} accepts only one file`);
 		const transfer = new DataTransfer();
-		for (const file of files) {
-			const bytes = Uint8Array.from(atob(file.data), (c) => c.charCodeAt(0));
-			transfer.items.add(new File([bytes], file.name, { type: file.type }));
-		}
+		for (const file of files) transfer.items.add(toFile(file));
 		el.files = transfer.files;
 		el.dispatchEvent(new Event("input", {
 			bubbles: true,
@@ -577,8 +929,8 @@
 		};
 		return null;
 	};
-	const risk = (tool, ref, submit) => {
-		const el = tool === "press_key" ? document.activeElement : element(ref);
+	const risk = (tool, ref, x, y, submit) => {
+		const el = tool === "press_key" ? document.activeElement : ref ? element(ref) : x !== null && y !== null ? document.elementFromPoint(x, y) : null;
 		if (!el || el === document.body) return { reason: null };
 		if (tool === "type") {
 			if (el instanceof HTMLInputElement && el.type === "password") return { reason: { kind: "password_input" } };
@@ -597,6 +949,58 @@
 		}
 		return { reason: sensitiveForm(form) };
 	};
+	// src/page/wait.ts
+	const CANDIDATES = "a, button, input, select, textarea, summary, details, [role], [contenteditable=\"\"], [contenteditable=\"true\"], [tabindex], h1, h2, h3, h4, h5, h6, img, dialog";
+	const enabled = (el) => !el.disabled && el.getAttribute("aria-disabled") !== "true" && !el.closest("fieldset:disabled");
+	/** Whether `url` (part of the URL, or /regex/) matches the current page. */
+	const urlMatches = (pattern, href) => {
+		const regex = /^\/(.+)\/([a-z]*)$/.exec(pattern);
+		if (regex) try {
+			return new RegExp(regex[1] ?? "", regex[2]).test(href);
+		} catch (e) {
+			throw new Error(`url is not a valid regular expression: ${e.message}`, { cause: e });
+		}
+		return href.includes(pattern);
+	};
+	const elements = (c) => {
+		let list = [];
+		if (c.selector) try {
+			list = Array.from(document.querySelectorAll(c.selector));
+		} catch (e) {
+			throw new Error(`not a valid CSS selector: ${c.selector}`, { cause: e });
+		}
+		if (c.role) {
+			const wanted = c.role.toLowerCase();
+			const name = clean(c.name ?? "").toLowerCase();
+			list = (c.selector ? list : Array.from(document.querySelectorAll(CANDIDATES))).filter((el) => {
+				const html = el;
+				const tag = el.tagName.toLowerCase();
+				return (role(html) ?? (/^h[1-6]$/.test(tag) ? "heading" : tag === "img" ? "img" : null)) === wanted && (!name || label(html).toLowerCase().includes(name));
+			});
+		}
+		return list;
+	};
+	const waitFor = (c) => {
+		const want = c.state || "visible";
+		if (![
+			"visible",
+			"hidden",
+			"enabled"
+		].includes(want)) throw new Error(`unknown state ${want}; use visible, hidden or enabled`);
+		const checks = [];
+		if (c.url) checks.push(urlMatches(c.url, location.href));
+		if (c.text) {
+			const shown = (document.body?.innerText || "").includes(c.text);
+			checks.push(want === "hidden" ? !shown : shown);
+		}
+		if (c.selector || c.role) {
+			const shown = elements(c).filter(visible);
+			if (want === "hidden") checks.push(shown.length === 0);
+			else if (want === "enabled") checks.push(shown.some(enabled));
+			else checks.push(shown.length > 0);
+		}
+		return { matched: checks.every(Boolean) };
+	};
 	// src/entries/page-agent.ts
 	const handlers = {
 		snapshot,
@@ -611,14 +1015,18 @@
 			};
 		},
 		selection: () => ({ text: String(window.getSelection() || "") }),
-		wait_text: ({ text }) => ({
-			found: (document.body?.innerText || "").includes(text),
-			loading: document.readyState !== "complete"
-		}),
-		risk: (a) => risk(a.tool, a.ref, a.submit),
-		click: (a) => click(a.ref),
+		wait_for: waitFor,
+		risk: (a) => risk(a.tool, a.ref, a.x, a.y, a.submit),
+		click: (a) => click(a.ref, a.x, a.y, a.button, a.count, a.modifiers),
+		hover: (a) => hover(a.ref, a.x, a.y),
+		drag: (a) => drag(a.ref, a.x, a.y, a.to_ref, a.to_x, a.to_y, a.modifiers),
+		rect: (a) => rect(a.ref, a.selector),
+		drop: (a) => drop(a.ref, a.file),
+		metrics: () => metrics(),
+		locate: (a) => locate(a.ref),
+		resolve: (a) => resolve(a.locator),
 		type: (a) => type(a.ref, a.text, a.submit),
-		press_key: (a) => pressKey(a.key),
+		press_key: (a) => pressKey(a.key, a.modifiers),
 		select: (a) => select(a.ref, a.value),
 		scroll: (a) => scroll(a.direction, a.ref),
 		html: (a) => html(a.ref, a.selector, a.offset, a.max),

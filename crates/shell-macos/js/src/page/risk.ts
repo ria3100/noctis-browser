@@ -46,8 +46,21 @@ const sensitiveForm = (form: HTMLFormElement | null | undefined): RiskReason | n
   return null;
 };
 
-export const risk = (tool: string, ref: string, submit: boolean): Risk => {
-  const el = tool === "press_key" ? document.activeElement : element(ref);
+export const risk = (
+  tool: string,
+  ref: string | null,
+  x: number | null,
+  y: number | null,
+  submit: boolean,
+): Risk => {
+  const el =
+    tool === "press_key"
+      ? document.activeElement
+      : ref
+        ? element(ref)
+        : x !== null && y !== null
+          ? document.elementFromPoint(x, y)
+          : null;
   if (!el || el === document.body) return { reason: null };
   if (tool === "type") {
     if (el instanceof HTMLInputElement && el.type === "password") {

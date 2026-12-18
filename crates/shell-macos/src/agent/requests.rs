@@ -98,12 +98,31 @@ pub(super) fn string_map(value: &Value) -> std::collections::BTreeMap<String, St
 }
 
 /// Work folder of the session's space.
-fn work_folder(call: &Call) -> Result<PathBuf, String> {
+pub(super) fn work_folder(call: &Call) -> Result<PathBuf, String> {
     let space = with_session(call.session, |s| s.space().to_owned())
         .ok_or_else(|| "this session has ended".to_owned())?;
     let name = crate::space::get(&space).map_or_else(String::new, |s| s.name);
     crate::window::space_terminal::space_directory(&space, &name)
         .ok_or_else(|| "the working folder is not available".to_owned())
+}
+
+/// Writes `data` to `folder/name-<milliseconds>.extension` in the work folder.
+pub(super) fn save_output(
+    call: &Call,
+    folder: &str,
+    name: &str,
+    extension: &str,
+    data: &[u8],
+) -> Result<PathBuf, String> {
+    let folder = work_folder(call)?.join(folder);
+    std::fs::create_dir_all(&folder)
+        .map_err(|e| format!("cannot create {}: {e}", folder.display()))?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis());
+    let path = folder.join(format!("{name}-{stamp}.{extension}"));
+    std::fs::write(&path, data).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    Ok(path)
 }
 
 /// Rejects paths that resolve outside the work folder (`..` or symlinks).
@@ -121,19 +140,7 @@ fn upload_paths(call: &Call) -> Result<Vec<PathBuf>, String> {
     let mut paths = Vec::new();
     let mut total = 0;
     for item in list {
-        let text = item.as_str().unwrap_or_default();
-        let path = folder
-            .join(text)
-            .canonicalize()
-            .map_err(|_| format!("no such file in the working folder: {text}"))?;
-        if !path.starts_with(&folder) {
-            return Err(format!("{text} is outside the working folder"));
-        }
-        let size = std::fs::metadata(&path)
-            .ok()
-            .filter(std::fs::Metadata::is_file)
-            .map(|m| m.len())
-            .ok_or_else(|| format!("{text} is not a file"))?;
+        let (path, size) = file_in(&folder, item.as_str().unwrap_or_default())?;
         total += size;
         paths.push(path);
     }
@@ -146,7 +153,39 @@ fn upload_paths(call: &Call) -> Result<Vec<PathBuf>, String> {
     Ok(paths)
 }
 
-fn file_name(path: &Path) -> String {
+/// A file inside `folder` (already canonical) and its size.
+fn file_in(folder: &Path, text: &str) -> Result<(PathBuf, u64), String> {
+    let path = folder
+        .join(text)
+        .canonicalize()
+        .map_err(|_| format!("no such file in the working folder: {text}"))?;
+    if !path.starts_with(folder) {
+        return Err(format!("{text} is outside the working folder"));
+    }
+    let size = std::fs::metadata(&path)
+        .ok()
+        .filter(std::fs::Metadata::is_file)
+        .map(|m| m.len())
+        .ok_or_else(|| format!("{text} is not a file"))?;
+    Ok((path, size))
+}
+
+/// One file of at most the upload limit inside the work folder.
+pub(super) fn work_file(call: &Call, text: &str) -> Result<PathBuf, String> {
+    let folder = work_folder(call)?.canonicalize().map_err(|_| {
+        "the working folder does not exist yet; open the space's terminal once".to_owned()
+    })?;
+    let (path, size) = file_in(&folder, text)?;
+    if size > MAX_UPLOAD_BYTES {
+        return Err(format!(
+            "{text} is too large (at most {} MB)",
+            MAX_UPLOAD_BYTES / 1024 / 1024
+        ));
+    }
+    Ok(path)
+}
+
+pub(super) fn file_name(path: &Path) -> String {
     path.file_name()
         .map_or_else(String::new, |n| n.to_string_lossy().into_owned())
 }
@@ -160,7 +199,7 @@ pub(super) fn upload_reason(call: &Call) -> Result<String, String> {
 }
 
 /// Falls back to application/octet-stream.
-fn mime_type(path: &Path) -> &'static str {
+pub(super) fn mime_type(path: &Path) -> &'static str {
     let extension = path
         .extension()
         .map_or_default(|e| e.to_string_lossy().to_ascii_lowercase());
@@ -276,7 +315,7 @@ fn run_step(call: Call, mut rest: VecDeque<(String, Value)>, mut results: Vec<Co
 }
 
 /// Extracts the content and the error flag from an MCP tool result.
-fn parse_tool_result(text: &str) -> (Vec<Content>, bool) {
+pub(super) fn parse_tool_result(text: &str) -> (Vec<Content>, bool) {
     let value: Value = serde_json::from_str(text).unwrap_or(Value::Null);
     let result = &value["result"];
     let contents = result["content"].as_array().map_or_default(|items| {

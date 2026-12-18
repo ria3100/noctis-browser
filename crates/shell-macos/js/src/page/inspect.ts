@@ -188,3 +188,38 @@ export const network = (filter: string | null, kind: string | null, limit: numbe
   const max = Math.min(Math.max(1, limit | 0 || 100), 500);
   return { url: location.href, total: list.length, requests: list.slice(-max) };
 };
+
+const round = (n: number | undefined): number | undefined =>
+  typeof n === "number" && n > 0 ? Math.round(n) : undefined;
+
+/** Load and paint timings of the page, in milliseconds from navigation start. */
+export const metrics = () => {
+  const [nav] = performance.getEntriesByType("navigation") as PerformanceNavigationTiming[];
+  const paint = Object.fromEntries(
+    performance.getEntriesByType("paint").map((e) => [e.name, Math.round(e.startTime)]),
+  );
+  const lcp = performance.getEntriesByType("largest-contentful-paint").at(-1);
+  const resources = performance.getEntriesByType("resource") as PerformanceResourceTiming[];
+  return {
+    url: location.href,
+    navigation: nav
+      ? {
+          type: nav.type,
+          dns: round(nav.domainLookupEnd - nav.domainLookupStart),
+          connect: round(nav.connectEnd - nav.connectStart),
+          time_to_first_byte: round(nav.responseStart),
+          response: round(nav.responseEnd - nav.responseStart),
+          dom_interactive: round(nav.domInteractive),
+          dom_content_loaded: round(nav.domContentLoadedEventEnd),
+          load: round(nav.loadEventEnd),
+          transfer_bytes: nav.transferSize || undefined,
+        }
+      : undefined,
+    first_paint: paint["first-paint"],
+    first_contentful_paint: paint["first-contentful-paint"],
+    largest_contentful_paint: lcp ? Math.round(lcp.startTime) : undefined,
+    resources: resources.length,
+    resource_transfer_bytes: resources.reduce((sum, r) => sum + (r.transferSize || 0), 0),
+    dom_nodes: document.getElementsByTagName("*").length,
+  };
+};

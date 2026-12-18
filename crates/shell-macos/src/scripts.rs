@@ -42,7 +42,7 @@ pub(crate) const TRANSLATION_BILINGUAL: &str = expression!("translation-bilingua
 pub(crate) const DOWNLOADS_PAGE: &str = include_str!("../js/dist/downloads-page.js");
 
 /// A call to the agent page helpers (`__noctisAgent.call`).
-#[derive(Serialize, TS)]
+#[derive(Clone, Serialize, TS)]
 #[serde(tag = "fn", content = "args", rename_all = "snake_case")]
 #[ts(export)]
 pub(crate) enum PageCall {
@@ -51,20 +51,65 @@ pub(crate) enum PageCall {
         max: u32,
     },
     Selection,
-    WaitText {
-        text: String,
-    },
+    /// Whether every given condition holds.
+    WaitFor(WaitCondition),
     Settle,
     /// Why an action may be irreversible, if it may.
     Risk {
         tool: String,
         #[serde(rename = "ref")]
-        reference: String,
+        reference: Option<String>,
+        x: Option<f64>,
+        y: Option<f64>,
         submit: bool,
     },
     Click {
         #[serde(rename = "ref")]
+        reference: Option<String>,
+        x: Option<f64>,
+        y: Option<f64>,
+        button: String,
+        count: u32,
+        modifiers: String,
+    },
+    Hover {
+        #[serde(rename = "ref")]
+        reference: Option<String>,
+        x: Option<f64>,
+        y: Option<f64>,
+    },
+    Drag {
+        #[serde(rename = "ref")]
+        reference: Option<String>,
+        x: Option<f64>,
+        y: Option<f64>,
+        to_ref: Option<String>,
+        to_x: Option<f64>,
+        to_y: Option<f64>,
+        modifiers: String,
+    },
+    /// Scrolls the element into view and returns its [`Rect`].
+    Rect {
+        #[serde(rename = "ref")]
+        reference: Option<String>,
+        selector: Option<String>,
+    },
+    /// Load and paint timings of the page.
+    Metrics,
+    /// A [`Locator`] for an element, to find it again later.
+    Locate {
+        #[serde(rename = "ref")]
         reference: String,
+    },
+    /// The ref of the element a [`Locator`] describes.
+    Resolve {
+        locator: Locator,
+    },
+    /// Drops a file onto an element.
+    Drop {
+        #[serde(rename = "ref")]
+        reference: String,
+        file: UploadFile,
     },
     Type {
         #[serde(rename = "ref")]
@@ -74,6 +119,7 @@ pub(crate) enum PageCall {
     },
     PressKey {
         key: String,
+        modifiers: String,
     },
     Select {
         #[serde(rename = "ref")]
@@ -122,7 +168,7 @@ pub(crate) enum PageCall {
     },
 }
 
-#[derive(Serialize, TS)]
+#[derive(Clone, Serialize, TS)]
 #[ts(export)]
 pub(crate) struct UploadFile {
     pub(crate) name: String,
@@ -185,11 +231,44 @@ impl RiskReason {
     }
 }
 
+/// Conditions for `wait_for`; absent ones are not checked.
+#[derive(Clone, Serialize, TS)]
+#[ts(export)]
+pub(crate) struct WaitCondition {
+    pub(crate) text: Option<String>,
+    pub(crate) selector: Option<String>,
+    pub(crate) role: Option<String>,
+    pub(crate) name: Option<String>,
+    /// Part of the URL, or a regular expression between slashes.
+    pub(crate) url: Option<String>,
+    /// "visible", "hidden" or "enabled".
+    pub(crate) state: String,
+}
+
 #[derive(Deserialize, Serialize, TS)]
 #[ts(export)]
-pub(crate) struct WaitText {
-    pub(crate) found: bool,
-    pub(crate) loading: bool,
+pub(crate) struct WaitState {
+    pub(crate) matched: bool,
+}
+
+/// How a recorded flow finds an element again.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, TS)]
+#[ts(export)]
+pub(crate) struct Locator {
+    pub(crate) role: Option<String>,
+    pub(crate) name: Option<String>,
+    pub(crate) selector: Option<String>,
+    pub(crate) text: Option<String>,
+}
+
+/// An element's rect in viewport CSS pixels.
+#[derive(Deserialize, Serialize, TS)]
+#[ts(export)]
+pub(crate) struct Rect {
+    pub(crate) x: f64,
+    pub(crate) y: f64,
+    pub(crate) width: f64,
+    pub(crate) height: f64,
 }
 
 /// A call to the agent developer tools (`__noctisDevtools.call`).
@@ -213,7 +292,87 @@ pub(crate) enum DevtoolsCall {
         filter: Option<String>,
     },
     Appearance(Appearance),
+    Overrides(Overrides),
+    /// Inspector events of domains the agent sent commands to.
+    Events {
+        prefix: Option<String>,
+        limit: u32,
+        clear: bool,
+    },
+    TimelineStart,
+    /// Stops the timeline; returns a summary and the records as JSON text.
+    TimelineStop,
+    /// Returns a summary by class and the snapshot as JSON text.
+    HeapSnapshot {
+        class_name: Option<String>,
+    },
+    Gc,
+    Responses(ResponseQuery),
     Reset,
+}
+
+/// Which recorded requests network_response returns.
+#[derive(Serialize, TS)]
+#[ts(export)]
+pub(crate) struct ResponseQuery {
+    pub(crate) url: Option<String>,
+    pub(crate) request_id: Option<String>,
+    pub(crate) method: Option<String>,
+    pub(crate) all: bool,
+    pub(crate) body: bool,
+    pub(crate) max_chars: u32,
+}
+
+/// Page settings emulate changes; each field: absent leaves it, null restores the default.
+#[derive(Default, Serialize, TS)]
+#[ts(export)]
+#[expect(
+    clippy::option_option,
+    reason = "absent and null mean different things to the script"
+)]
+pub(crate) struct Overrides {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub(crate) reduced_motion: Option<Option<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub(crate) contrast: Option<Option<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub(crate) javascript: Option<Option<bool>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub(crate) images: Option<Option<bool>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub(crate) cache: Option<Option<bool>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub(crate) extra_headers: Option<Option<std::collections::BTreeMap<String, String>>>,
+    /// Runs before the page's scripts on every load.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub(crate) init_script: Option<Option<String>>,
+    /// Pairs of text (or /regex/flags) and replacement, applied now and on every load.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub(crate) text_replace: Option<Option<Vec<(String, String)>>>,
+}
+
+impl Overrides {
+    /// Restores every setting to the default.
+    pub(crate) fn cleared() -> Self {
+        Self {
+            reduced_motion: Some(None),
+            contrast: Some(None),
+            javascript: Some(None),
+            images: Some(None),
+            cache: Some(None),
+            extra_headers: Some(None),
+            init_script: Some(None),
+            text_replace: Some(None),
+        }
+    }
 }
 
 #[derive(Serialize, TS)]
@@ -222,11 +381,29 @@ pub(crate) struct MockSpec {
     /// Regular expression matched against request URLs.
     pub(crate) url: String,
     pub(crate) method: Option<String>,
+    /// Regular expression matched against the request body.
+    pub(crate) body_pattern: Option<String>,
+    /// "request" (default) or "response".
+    pub(crate) stage: Option<String>,
     pub(crate) status: Option<u16>,
     pub(crate) content_type: Option<String>,
     pub(crate) headers: std::collections::BTreeMap<String, String>,
     pub(crate) body: Option<String>,
-    pub(crate) block: bool,
+    pub(crate) body_base64: Option<String>,
+    /// Fails the request with this error type (General, AccessControl, Cancellation, Timeout).
+    pub(crate) error: Option<String>,
+    /// Sends the request on with these changes instead of answering it.
+    pub(crate) modify: Option<MockModify>,
+    pub(crate) delay_ms: u32,
+}
+
+#[derive(Serialize, TS)]
+#[ts(export)]
+pub(crate) struct MockModify {
+    pub(crate) url: Option<String>,
+    pub(crate) method: Option<String>,
+    pub(crate) headers: Option<std::collections::BTreeMap<String, String>>,
+    pub(crate) post_data: Option<String>,
 }
 
 /// Each field: absent leaves the setting unchanged, null restores the default.

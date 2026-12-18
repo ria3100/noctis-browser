@@ -6,11 +6,13 @@
 // Rust prepends this script to every call; the first run installs `__noctisAgent`, later runs
 // keep that instance so element refs survive.
 import type { PageCall } from "../generated/PageCall.ts";
-import { click, pressKey, scroll, select, type } from "../page/actions.ts";
-import { find, html, inspect, network } from "../page/inspect.ts";
+import { click, drag, hover, pressKey, scroll, select, type } from "../page/actions.ts";
+import { find, html, inspect, metrics, network } from "../page/inspect.ts";
+import { locate, resolve } from "../page/locator.ts";
 import { snapshot } from "../page/outline.ts";
-import { request, settle, upload } from "../page/requests.ts";
+import { drop, rect, request, settle, upload } from "../page/requests.ts";
 import { risk } from "../page/risk.ts";
+import { waitFor } from "../page/wait.ts";
 
 type Name = PageCall["fn"];
 type Args<F extends Name> = Extract<PageCall, { fn: F }> extends { args: infer A } ? A : undefined;
@@ -29,14 +31,18 @@ const handlers: Handlers = {
     };
   },
   selection: () => ({ text: String(window.getSelection() || "") }),
-  wait_text: ({ text }) => ({
-    found: (document.body?.innerText || "").includes(text),
-    loading: document.readyState !== "complete",
-  }),
-  risk: (a) => risk(a.tool, a.ref, a.submit),
-  click: (a) => click(a.ref),
+  wait_for: waitFor,
+  risk: (a) => risk(a.tool, a.ref, a.x, a.y, a.submit),
+  click: (a) => click(a.ref, a.x, a.y, a.button, a.count, a.modifiers),
+  hover: (a) => hover(a.ref, a.x, a.y),
+  drag: (a) => drag(a.ref, a.x, a.y, a.to_ref, a.to_x, a.to_y, a.modifiers),
+  rect: (a) => rect(a.ref, a.selector),
+  drop: (a) => drop(a.ref, a.file),
+  metrics: () => metrics(),
+  locate: (a) => locate(a.ref),
+  resolve: (a) => resolve(a.locator),
   type: (a) => type(a.ref, a.text, a.submit),
-  press_key: (a) => pressKey(a.key),
+  press_key: (a) => pressKey(a.key, a.modifiers),
   select: (a) => select(a.ref, a.value),
   scroll: (a) => scroll(a.direction, a.ref),
   html: (a) => html(a.ref, a.selector, a.offset, a.max),

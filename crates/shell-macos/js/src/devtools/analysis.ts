@@ -1,0 +1,132 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Summaries of timeline records and heap snapshots, and the text replacement script.
+
+const TOP = 10;
+const HEAP_FIELDS = 4;
+
+interface TimelineRecord {
+  type?: string;
+  startTime?: number;
+  endTime?: number;
+  data?: Record<string, unknown>;
+  children?: TimelineRecord[];
+}
+
+const flatten = (records: TimelineRecord[], into: TimelineRecord[] = []): TimelineRecord[] => {
+  for (const record of records) {
+    into.push(record);
+    if (record.children?.length) flatten(record.children, into);
+  }
+  return into;
+};
+
+const duration = (r: TimelineRecord): number =>
+  typeof r.startTime === "number" && typeof r.endTime === "number"
+    ? Math.max(r.endTime - r.startTime, 0) * 1000
+    : 0;
+
+/** Time per record type and the longest records, in milliseconds. */
+export const summarizeTimeline = (records: unknown[]) => {
+  const all = flatten(records as TimelineRecord[]);
+  const types = new Map<string, { count: number; ms: number }>();
+  for (const record of all) {
+    const type = record.type ?? "Unknown";
+    const entry = types.get(type) ?? { count: 0, ms: 0 };
+    entry.count += 1;
+    entry.ms += duration(record);
+    types.set(type, entry);
+  }
+  const starts = all.map((r) => r.startTime).filter((t): t is number => typeof t === "number");
+  const ends = all.map((r) => r.endTime).filter((t): t is number => typeof t === "number");
+  const span = starts.length && ends.length ? (Math.max(...ends) - Math.min(...starts)) * 1000 : 0;
+  return {
+    records: all.length,
+    span_ms: Math.round(span),
+    by_type: [...types.entries()]
+      .map(([type, e]) => ({ type, count: e.count, total_ms: Math.round(e.ms * 10) / 10 }))
+      .toSorted((a, b) => b.total_ms - a.total_ms),
+    longest: all
+      .toSorted((a, b) => duration(b) - duration(a))
+      .slice(0, TOP)
+      .map((r) => ({
+        type: r.type,
+        ms: Math.round(duration(r) * 10) / 10,
+        data: JSON.stringify(r.data ?? {}).slice(0, 200),
+      })),
+  };
+};
+
+/** Object count and size per class; `className` limits it to classes containing that text. */
+export const summarizeHeap = (snapshot: string, className: string | null) => {
+  const json = JSON.parse(snapshot) as { nodes: number[]; nodeClassNames: string[] };
+  const classes = new Map<string, { count: number; size: number }>();
+  let total = 0;
+  for (let i = 0; i + HEAP_FIELDS <= json.nodes.length; i += HEAP_FIELDS) {
+    const size = json.nodes[i + 1] ?? 0;
+    const name = json.nodeClassNames[json.nodes[i + 2] ?? 0] ?? "?";
+    total += size;
+    const entry = classes.get(name) ?? { count: 0, size: 0 };
+    entry.count += 1;
+    entry.size += size;
+    classes.set(name, entry);
+  }
+  const filter = className?.toLowerCase();
+  const list = [...classes.entries()]
+    .filter(([name]) => !filter || name.toLowerCase().includes(filter))
+    .map(([name, e]) => ({ class: name, count: e.count, bytes: e.size }))
+    .toSorted((a, b) => b.bytes - a.bytes);
+  return {
+    objects: json.nodes.length / HEAP_FIELDS,
+    total_bytes: total,
+    classes: list.slice(0, filter ? 50 : 30),
+  };
+};
+
+/** Replaces text in the page now and as it changes. Patterns are text or /regex/flags. */
+export const replaceText = (list: [string, string][]): void => {
+  const rules = list.map(([pattern, replacement]) => {
+    const regex = /^\/(.+)\/([a-z]*)$/.exec(pattern);
+    const flags = regex ? (regex[2]?.includes("g") ? regex[2] : `${regex[2] ?? ""}g`) : "g";
+    const source = regex ? (regex[1] ?? "") : pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return { regex: new RegExp(source, flags), replacement };
+  });
+  const apply = (node: Node) => {
+    const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+      const parent = text.parentElement?.tagName;
+      if (parent === "SCRIPT" || parent === "STYLE") continue;
+      let value = text.nodeValue ?? "";
+      for (const rule of rules) value = value.replace(rule.regex, rule.replacement);
+      if (value !== text.nodeValue) text.nodeValue = value;
+    }
+  };
+  const start = () => {
+    apply(document.documentElement);
+    new MutationObserver((changes) => {
+      for (const change of changes) {
+        if (change.type === "characterData") apply(change.target.parentNode ?? change.target);
+        for (const added of change.addedNodes) apply(added);
+      }
+    }).observe(document.documentElement, { subtree: true, childList: true, characterData: true });
+  };
+  if (document.documentElement) start();
+  else document.addEventListener("DOMContentLoaded", start, { once: true });
+};
+
+/** replaceText as a script to run in the page. */
+export const textReplaceScript = (pairs: [string, string][]): string =>
+  `(${replaceText.toString()})(${JSON.stringify(pairs)});`;
+
+// Screenshot records carry whole images; leave them out at every depth.
+export const withoutScreenshots = (records: unknown[]): unknown[] =>
+  records
+    .filter((r) => (r as { type?: unknown }).type !== "Screenshot")
+    .map((r) => {
+      const children = (r as { children?: unknown }).children;
+      return Array.isArray(children)
+        ? { ...(r as object), children: withoutScreenshots(children) }
+        : r;
+    });

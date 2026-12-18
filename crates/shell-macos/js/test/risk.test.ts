@@ -20,35 +20,38 @@ beforeEach(() => {
 describe("risk", () => {
   it("asks before typing into a password field", () => {
     document.body.innerHTML = '<input type="password" id="p">';
-    expect(risk("type", ref("#p"), false).reason).toEqual({ kind: "password_input" });
+    expect(risk("type", ref("#p"), null, null, false).reason).toEqual({ kind: "password_input" });
   });
 
   it("asks before typing card details", () => {
     document.body.innerHTML = '<input autocomplete="cc-number" id="c">';
-    expect(risk("type", ref("#c"), false).reason).toEqual({ kind: "card_input" });
+    expect(risk("type", ref("#c"), null, null, false).reason).toEqual({ kind: "card_input" });
   });
 
   it("allows typing into an ordinary field without submitting", () => {
     document.body.innerHTML = '<form><input type="password"><input id="q"></form>';
-    expect(risk("type", ref("#q"), false).reason).toBeNull();
+    expect(risk("type", ref("#q"), null, null, false).reason).toBeNull();
   });
 
   it.each(["購入する", "注文を確定", "Delete account", "Place order", "退会"])(
     "asks before clicking %s",
     (label) => {
       document.body.innerHTML = `<button id="b">${label}</button>`;
-      expect(risk("click", ref("#b"), false).reason).toEqual({ kind: "risky_button", label });
+      expect(risk("click", ref("#b"), null, null, false).reason).toEqual({
+        kind: "risky_button",
+        label,
+      });
     },
   );
 
   it("allows clicking an ordinary button", () => {
     document.body.innerHTML = '<button id="b">次へ</button>';
-    expect(risk("click", ref("#b"), false).reason).toBeNull();
+    expect(risk("click", ref("#b"), null, null, false).reason).toBeNull();
   });
 
   it("uses the button around a clicked child", () => {
     document.body.innerHTML = '<button><span id="s">Buy now</span></button>';
-    expect(risk("click", ref("#s"), false).reason).toEqual({
+    expect(risk("click", ref("#s"), null, null, false).reason).toEqual({
       kind: "risky_button",
       label: "Buy now",
     });
@@ -57,27 +60,30 @@ describe("risk", () => {
   it("asks before submitting a form with a password", () => {
     document.body.innerHTML =
       '<form><input id="u"><input type="password"><button type="submit" id="go">Sign in</button></form>';
-    expect(risk("click", ref("#go"), false).reason).toEqual({ kind: "password_form" });
-    expect(risk("type", ref("#u"), true).reason).toEqual({ kind: "password_form" });
+    expect(risk("click", ref("#go"), null, null, false).reason).toEqual({ kind: "password_form" });
+    expect(risk("type", ref("#u"), null, null, true).reason).toEqual({ kind: "password_form" });
   });
 
   it("asks before submitting a form with card fields", () => {
     document.body.innerHTML =
       '<form><input name="cardnumber"><button id="go">Continue</button></form>';
-    expect(risk("click", ref("#go"), false).reason).toEqual({ kind: "card_form" });
+    expect(risk("click", ref("#go"), null, null, false).reason).toEqual({ kind: "card_form" });
   });
 
   it("asks before submitting a form whose submit button is risky", () => {
     document.body.innerHTML = '<form><input id="q"><button>支払う</button></form>';
-    expect(risk("type", ref("#q"), true).reason).toEqual({ kind: "risky_form", label: "支払う" });
+    expect(risk("type", ref("#q"), null, null, true).reason).toEqual({
+      kind: "risky_form",
+      label: "支払う",
+    });
   });
 
   it("never asks for select_option", () => {
     document.body.innerHTML = '<form><input type="password"><select id="s"></select></form>';
-    expect(risk("select_option", ref("#s"), false).reason).toBeNull();
+    expect(risk("select_option", ref("#s"), null, null, false).reason).toBeNull();
   });
 
   it("throws for a ref that is gone (the caller then runs the action, which reports it)", () => {
-    expect(() => risk("click", "e999999", false)).toThrow("no longer on the page");
+    expect(() => risk("click", "e999999", null, null, false)).toThrow("no longer on the page");
   });
 });
