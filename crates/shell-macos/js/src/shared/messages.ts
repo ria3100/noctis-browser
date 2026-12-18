@@ -6,6 +6,8 @@
 interface MessageHandlers {
   noctisFavicon: string;
   noctisPasswordField: boolean;
+  /** A JSON-encoded `DownloadsMessage`. */
+  noctisDownloads: string;
 }
 
 declare global {

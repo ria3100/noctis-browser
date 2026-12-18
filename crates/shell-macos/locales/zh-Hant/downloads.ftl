@@ -1,0 +1,17 @@
+downloads-title = 下載項目
+downloads-toolbar = 下載項目
+downloads-search = 搜尋下載項目
+downloads-clear-all = 全部清除
+downloads-empty = 你下載的檔案會顯示在這裡。
+downloads-no-match = 沒有符合搜尋條件的下載項目。
+downloads-remove = 從列表中移除
+downloads-recent = 最近的下載項目
+downloads-recent-empty = 沒有最近的下載項目
+downloads-show-all = 顯示所有下載項目
+downloads-default-name = 下載
+downloads-progress = { $completed }／{ $total }
+downloads-cancel = 停止
+downloads-show-in-finder = 在 Finder 中顯示
+downloads-failed = 失敗
+downloads-cancelled = 已停止
+downloads-deleted = 已刪除

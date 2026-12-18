@@ -38,6 +38,8 @@ pub(crate) const SELECTION: &str = expression!("selection.js");
 /// Evaluate to a [`Collected`] as JSON.
 pub(crate) const TRANSLATION_COLLECT: &str = expression!("translation-collect.js");
 pub(crate) const TRANSLATION_BILINGUAL: &str = expression!("translation-bilingual.js");
+/// The downloads page (`noctis://downloads`); installs `window.__noctisDownloads`.
+pub(crate) const DOWNLOADS_PAGE: &str = include_str!("../js/dist/downloads-page.js");
 
 /// A call to the agent page helpers (`__noctisAgent.call`).
 #[derive(Serialize, TS)]
@@ -275,5 +277,92 @@ pub(crate) fn devtools_call(call: &DevtoolsCall) -> String {
     format!(
         "window.__noctisDevtools.call({})",
         serde_json::to_string(call).unwrap_or_default()
+    )
+}
+
+/// Everything the downloads page shows, sent whole on every change.
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub(crate) struct DownloadsPage {
+    pub(crate) strings: DownloadsStrings,
+    /// Newest first.
+    pub(crate) items: Vec<DownloadsItem>,
+}
+
+/// UI strings of the downloads page.
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub(crate) struct DownloadsStrings {
+    pub(crate) title: String,
+    pub(crate) search: String,
+    pub(crate) clear_all: String,
+    pub(crate) empty: String,
+    pub(crate) no_match: String,
+    pub(crate) show_in_finder: String,
+    pub(crate) cancel: String,
+    pub(crate) remove: String,
+}
+
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub(crate) struct DownloadsItem {
+    #[ts(type = "number")]
+    pub(crate) id: u64,
+    pub(crate) name: String,
+    /// Where the file came from; may be empty.
+    pub(crate) url: String,
+    /// Size, progress or what went wrong.
+    pub(crate) status: String,
+    /// Day heading such as "Today".
+    pub(crate) day: String,
+    /// URL of the file icon.
+    pub(crate) icon: String,
+    /// 0–1 while running with a known size.
+    #[ts(optional = nullable)]
+    pub(crate) progress: Option<f64>,
+    pub(crate) running: bool,
+    /// The file exists and can be opened or shown in Finder.
+    pub(crate) available: bool,
+}
+
+/// A message from the downloads page (posted as JSON to the `noctisDownloads` handler).
+#[derive(Deserialize, TS)]
+#[serde(tag = "action", rename_all = "camelCase")]
+#[ts(export)]
+pub(crate) enum DownloadsMessage {
+    /// The page has loaded and wants the current state.
+    Ready,
+    Open {
+        #[ts(type = "number")]
+        id: u64,
+    },
+    Reveal {
+        #[ts(type = "number")]
+        id: u64,
+    },
+    Cancel {
+        #[ts(type = "number")]
+        id: u64,
+    },
+    Remove {
+        #[ts(type = "number")]
+        id: u64,
+    },
+    /// Opens the page the file came from in a new tab.
+    OpenSource {
+        #[ts(type = "number")]
+        id: u64,
+    },
+    Clear,
+}
+
+/// Builds the expression that shows `page` on the downloads page.
+pub(crate) fn downloads_render(page: &DownloadsPage) -> String {
+    format!(
+        "window.__noctisDownloads?.render({})",
+        serde_json::to_string(page).unwrap_or_default()
     )
 }

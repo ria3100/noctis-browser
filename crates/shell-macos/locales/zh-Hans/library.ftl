@@ -27,17 +27,6 @@ library-clear-today-yesterday = 今天和昨天
 library-clear-all = 所有历史记录
 library-clear = 清除
 
-library-downloads = 下载项
-library-downloads-clear = 清除
-library-downloads-clear-tooltip = 从列表中移除已完成的下载（文件会保留）
-# File name used when a download has no name of its own.
-library-download-default-name = 下载
-library-download-progress = { $completed }/{ $total }
-library-download-cancel = 停止
-library-download-show-in-finder = 在访达中显示
-library-download-failed = 失败
-library-download-cancelled = 已停止
-
 library-import-title = 从其他浏览器导入
 library-import-message = 将书签和历史记录添加到所选空间（跳过已有的 URL，文件夹会被展平）。无需退出其他浏览器。
 library-import-confirm = 导入

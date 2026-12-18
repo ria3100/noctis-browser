@@ -1,0 +1,17 @@
+downloads-title = 下载项
+downloads-toolbar = 下载项
+downloads-search = 搜索下载项
+downloads-clear-all = 全部清除
+downloads-empty = 你下载的文件会显示在这里。
+downloads-no-match = 没有与搜索匹配的下载项。
+downloads-remove = 从列表中移除
+downloads-recent = 最近的下载项
+downloads-recent-empty = 没有最近的下载项
+downloads-show-all = 显示所有下载项
+downloads-default-name = 下载
+downloads-progress = { $completed }/{ $total }
+downloads-cancel = 停止
+downloads-show-in-finder = 在访达中显示
+downloads-failed = 失败
+downloads-cancelled = 已停止
+downloads-deleted = 已删除

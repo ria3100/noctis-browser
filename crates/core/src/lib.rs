@@ -85,7 +85,10 @@ pub fn resolve_location(input: &str, engine: SearchEngine) -> Option<Url> {
 
     if !input.contains(char::is_whitespace) {
         if let Ok(url) = Url::parse(input)
-            && matches!(url.scheme(), "http" | "https" | "file" | "about" | "data")
+            && matches!(
+                url.scheme(),
+                "http" | "https" | "file" | "about" | "data" | "noctis"
+            )
         {
             return Some(url);
         }
@@ -157,6 +160,11 @@ mod tests {
             "https://duckduckgo.com/?q=rust+servo"
         );
         assert_eq!(resolve("servo"), "https://duckduckgo.com/?q=servo");
+    }
+
+    #[test]
+    fn keeps_app_pages() {
+        assert_eq!(resolve("noctis://downloads"), "noctis://downloads");
     }
 
     #[test]

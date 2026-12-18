@@ -6,7 +6,14 @@
 // Entries with a default export are assigned to `noctisMain`, which Rust wraps into an expression.
 import { defineConfig, type RolldownOptions } from "rolldown";
 
-const sideEffect = ["page-agent", "devtools", "cookie-consent", "favicon-watch", "password-watch"];
+const sideEffect = [
+  "page-agent",
+  "devtools",
+  "cookie-consent",
+  "favicon-watch",
+  "password-watch",
+  "downloads-page",
+];
 const valued = [
   "console-capture",
   "favicon",

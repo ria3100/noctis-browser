@@ -27,16 +27,6 @@ library-clear-today-yesterday = 今日と昨日
 library-clear-all = すべての履歴
 library-clear = 消去
 
-library-downloads = ダウンロード
-library-downloads-clear = 消去
-library-downloads-clear-tooltip = 終わったダウンロードを一覧から消します（ファイルは残ります）
-library-download-default-name = ダウンロード
-library-download-progress = { $completed } / { $total }
-library-download-cancel = 中止
-library-download-show-in-finder = Finder で表示
-library-download-failed = 失敗しました
-library-download-cancelled = 中止しました
-
 library-import-title = ほかのブラウザから取り込む
 library-import-message = 選んだスペースに、ブックマークと履歴を足します（同じ URL は重ねません。フォルダは平らにします）。取り込むブラウザは閉じなくてかまいません。
 library-import-confirm = 取り込む

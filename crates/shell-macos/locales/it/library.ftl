@@ -27,17 +27,6 @@ library-clear-today-yesterday = Oggi e ieri
 library-clear-all = Tutta la cronologia
 library-clear = Cancella
 
-library-downloads = Download
-library-downloads-clear = Cancella
-library-downloads-clear-tooltip = Rimuove dall’elenco i download completati (i file restano)
-# File name used when a download has no name of its own.
-library-download-default-name = download
-library-download-progress = { $completed } di { $total }
-library-download-cancel = Interrompi
-library-download-show-in-finder = Mostra nel Finder
-library-download-failed = Non riuscito
-library-download-cancelled = Interrotto
-
 library-import-title = Importa da un altro browser
 library-import-message = Aggiunge preferiti e cronologia allo spazio scelto (gli URL già presenti vengono saltati e le cartelle appiattite). Non è necessario chiudere l’altro browser.
 library-import-confirm = Importa

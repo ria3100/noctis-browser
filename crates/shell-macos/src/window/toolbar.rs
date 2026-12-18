@@ -81,6 +81,7 @@ pub(crate) fn toolbar_identifiers(chat: bool) -> Retained<NSArray<NSString>> {
         NSString::from_str(ITEM_ADDRESS),
         flexible_space,
         NSString::from_str(super::extension_toolbar::ITEM_EXTENSIONS),
+        NSString::from_str(super::downloads_button::ITEM_DOWNLOADS),
     ];
     if chat {
         items.push(NSString::from_str(ITEM_CHAT));
@@ -114,6 +115,9 @@ impl WindowController {
         }
         if identifier.to_string() == ITEM_CHAT {
             return Some(self.make_chat_item(identifier));
+        }
+        if identifier.to_string() == super::downloads_button::ITEM_DOWNLOADS {
+            return Some(self.make_downloads_item(identifier));
         }
         if identifier.to_string() == super::extension_toolbar::ITEM_EXTENSIONS {
             return Some(self.make_extensions_item(identifier));

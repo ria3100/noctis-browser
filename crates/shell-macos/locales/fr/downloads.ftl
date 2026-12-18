@@ -1,0 +1,17 @@
+downloads-title = Téléchargements
+downloads-toolbar = Téléchargements
+downloads-search = Rechercher dans les téléchargements
+downloads-clear-all = Tout effacer
+downloads-empty = Les fichiers que vous téléchargez apparaissent ici.
+downloads-no-match = Aucun téléchargement ne correspond à la recherche.
+downloads-remove = Retirer de la liste
+downloads-recent = Téléchargements récents
+downloads-recent-empty = Aucun téléchargement récent
+downloads-show-all = Afficher tous les téléchargements
+downloads-default-name = téléchargement
+downloads-progress = { $completed } sur { $total }
+downloads-cancel = Arrêter
+downloads-show-in-finder = Afficher dans le Finder
+downloads-failed = Échec
+downloads-cancelled = Arrêté
+downloads-deleted = Supprimé

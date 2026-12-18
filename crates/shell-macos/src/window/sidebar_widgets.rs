@@ -453,7 +453,7 @@ impl ClockStyle {
 }
 
 /// The UI language's locale, so weekday and month names match the UI.
-fn clock_locale() -> Retained<NSLocale> {
+pub(super) fn clock_locale() -> Retained<NSLocale> {
     let identifier = crate::i18n::language().replace('-', "_");
     NSLocale::localeWithLocaleIdentifier(&NSString::from_str(&identifier))
 }
@@ -1189,7 +1189,7 @@ impl WindowController {
                 let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
                 NSWorkspace::sharedWorkspace().openURL(&url);
             }
-            Some(RowTarget::Downloads) => crate::downloads::manager(self.mtm()).show_window(),
+            Some(RowTarget::Downloads) => self.show_downloads_page(),
             None => {}
         }
     }

@@ -118,6 +118,7 @@ fn make_configuration(
         ))));
         crate::window::passwords::install_password_watch(mtm, &configuration);
         crate::window::favicon::install_favicon_watch(mtm, &configuration);
+        crate::window::downloads_page::install(mtm, &configuration);
         configuration
     }
 }

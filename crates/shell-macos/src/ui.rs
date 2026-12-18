@@ -324,7 +324,7 @@ pub(crate) fn is_same_object<A: Message, B: Message>(a: &A, b: &B) -> bool {
     std::ptr::addr_eq(std::ptr::from_ref(a), std::ptr::from_ref(b))
 }
 
-/// Auxiliary window (settings, history, downloads, ...) that is kept when closed so it can be reopened.
+/// Auxiliary window (history, the tour, ...) that is kept when closed so it can be reopened.
 pub(crate) fn make_panel_window(
     mtm: MainThreadMarker,
     size: NSSize,

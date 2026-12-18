@@ -12,6 +12,8 @@ mod browser_import;
 mod chat_column;
 mod context_menu;
 pub(crate) mod cookie_consent;
+mod downloads_button;
+pub(crate) mod downloads_page;
 pub(crate) mod extension_bridge;
 mod extension_settings;
 mod extension_toolbar;
@@ -54,6 +56,7 @@ mod translation;
 pub(crate) use browser_import::{
     detect_sources, import_everything, open_full_disk_access, source_name,
 };
+pub(crate) use downloads_page::downloads_changed;
 pub(crate) use layout::PAGE_CORNER_RADIUS;
 pub(crate) use new_tab_page::shortcuts_changed;
 pub(crate) use recipes::{
@@ -319,6 +322,12 @@ pub(crate) struct Ivars {
     /// Extension IDs referenced by button/menu tags, in order of extensions enabled in the current space.
     extension_ids: RefCell<Vec<String>>,
     chat_button: OnceCell<Retained<toolbar_button::ToolbarButton>>,
+    /// Hidden while there are no recent downloads.
+    downloads_item: OnceCell<Retained<NSToolbarItem>>,
+    downloads_button: OnceCell<Retained<toolbar_button::ToolbarButton>>,
+    downloads_ring: OnceCell<Retained<downloads_button::DownloadRing>>,
+    /// The open downloads popover and its content.
+    downloads_panel: RefCell<Option<(Retained<objc2_app_kit::NSPopover>, Retained<NSStackView>)>>,
     /// The (left, right) tabs in Split View.
     split: Cell<Option<(TabId, TabId)>>,
     /// Background and border drawn behind the two Split View rows in the sidebar.
@@ -652,6 +661,14 @@ define_class!(
                 security::proceed(web_view, navigation_action);
                 return;
             }
+            // App pages load only as the top page, never inside another page's frame.
+            let is_app_page = navigation_action.request_url()
+                .and_then(|url| url.scheme())
+                .is_some_and(|scheme| scheme.to_string().eq_ignore_ascii_case(downloads_page::SCHEME));
+            if is_app_page && !navigation_action.targets_main_frame() {
+                decision_handler.call((WKNavigationActionPolicy::Cancel,));
+                return;
+            }
             // Shift-clicked links open in the link preview.
             if crate::webkit::is_peek_click(navigation_action)
                 && let Some(url) = navigation_action.request_url()
@@ -721,7 +738,7 @@ define_class!(
             _navigation_action: &WKNavigationAction,
             download: &WKDownload,
         ) {
-            downloads::manager(self.mtm()).start(download);
+            downloads::manager(self.mtm()).start(download, self.is_private());
         }
 
         #[unsafe(method(webView:navigationResponse:didBecomeDownload:))]
@@ -731,7 +748,7 @@ define_class!(
             _navigation_response: &WKNavigationResponse,
             download: &WKDownload,
         ) {
-            downloads::manager(self.mtm()).start(download);
+            downloads::manager(self.mtm()).start(download, self.is_private());
         }
 
         /// Login requests such as HTTP Basic auth.
@@ -778,10 +795,11 @@ define_class!(
                 let found = pages.iter().position(|n| std::ptr::eq(&raw const **n, navigation));
                 found.map(|i| pages.swap_remove(i)).is_some()
             });
-            // Error pages and private windows are not recorded in history.
+            // Error pages, app pages and private windows are not recorded in history.
             if !is_error_page
                 && self.is_recording_history()
-                && let Some(url) = web_view.url().and_then(|u| u.absoluteString()) {
+                && let Some(url) = web_view.url().and_then(|u| u.absoluteString())
+                && !url.to_string().starts_with(downloads_page::SCHEME) {
                 let title = web_view.page_title().map_or_default(|t| t.to_string());
                 let space = self.space_of(web_view).unwrap_or_else(space::first_id);
                 library::record_visit(&space, &url.to_string(), &title);
@@ -1026,7 +1044,7 @@ define_class!(
         /// Private delegate: "Download Image" / "Download Linked File" from the context menu.
         #[unsafe(method(_webView:contextMenuDidCreateDownload:))]
         fn context_menu_did_create_download(&self, _web_view: &WKWebView, download: &WKDownload) {
-            downloads::manager(self.mtm()).start(download);
+            downloads::manager(self.mtm()).start(download, self.is_private());
         }
 
         /// Private delegate: adjusts new tab/window items before the context menu is shown.
@@ -2097,9 +2115,25 @@ define_class!(
             self.close_find_bar();
         }
 
+        #[unsafe(method(showDownloadsPanel:))]
+        fn show_downloads_panel(&self, _sender: Option<&AnyObject>) {
+            self.toggle_downloads_panel();
+        }
+
+        #[unsafe(method(showAllDownloads:))]
+        fn show_all_downloads(&self, _sender: Option<&AnyObject>) {
+            self.close_downloads_panel();
+            self.show_downloads_page();
+        }
+
+        #[unsafe(method(downloadsPanelRow:))]
+        fn downloads_panel_row(&self, sender: &AnyObject) {
+            self.downloads_panel_row_pressed(sender);
+        }
+
         #[unsafe(method(showDownloads:))]
         fn show_downloads(&self, _sender: Option<&AnyObject>) {
-            downloads::manager(self.mtm()).show_window();
+            self.show_downloads_page();
         }
 
         #[unsafe(method(newSpaceTerminal:))]

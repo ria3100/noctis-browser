@@ -27,17 +27,6 @@ library-clear-today-yesterday = 오늘 및 어제
 library-clear-all = 모든 방문 기록
 library-clear = 지우기
 
-library-downloads = 다운로드
-library-downloads-clear = 지우기
-library-downloads-clear-tooltip = 완료된 다운로드를 목록에서 제거합니다(파일은 유지됨)
-# File name used when a download has no name of its own.
-library-download-default-name = 다운로드
-library-download-progress = { $completed }/{ $total }
-library-download-cancel = 중단
-library-download-show-in-finder = Finder에서 보기
-library-download-failed = 실패
-library-download-cancelled = 중단됨
-
 library-import-title = 다른 브라우저에서 가져오기
 library-import-message = 책갈피와 방문 기록을 선택한 스페이스에 추가합니다(이미 있는 URL은 건너뛰고 폴더는 구분 없이 합쳐짐). 다른 브라우저를 종료하지 않아도 됩니다.
 library-import-confirm = 가져오기

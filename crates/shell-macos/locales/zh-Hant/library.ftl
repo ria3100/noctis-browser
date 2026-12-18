@@ -27,17 +27,6 @@ library-clear-today-yesterday = 今天和昨天
 library-clear-all = 所有瀏覽記錄
 library-clear = 清除
 
-library-downloads = 下載項目
-library-downloads-clear = 清除
-library-downloads-clear-tooltip = 從列表中移除已完成的下載項目（檔案會保留）
-# File name used when a download has no name of its own.
-library-download-default-name = 下載
-library-download-progress = { $completed }／{ $total }
-library-download-cancel = 停止
-library-download-show-in-finder = 在 Finder 中顯示
-library-download-failed = 失敗
-library-download-cancelled = 已停止
-
 library-import-title = 從其他瀏覽器輸入
 library-import-message = 將書籤和瀏覽記錄加入所選空間（會略過已存在的 URL，且不保留檔案夾階層）。不需要結束其他瀏覽器。
 library-import-confirm = 輸入

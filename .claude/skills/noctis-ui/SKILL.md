@@ -56,7 +56,7 @@ Use the existing functions before writing new ones.
 | Toolbar icons (13pt) and buttons | `toolbar::toolbar_symbol`, `toolbar_button::ToolbarButton` (items use `ButtonToolbarItem`) |
 | Glass floating over the page (stays dark over a white page in the dark theme) | `ui::FloatingGlass` (call `refresh_theme` every time it is shown) |
 | Toolbar / sidebar backdrop (shows the desktop through) | `ui::chrome_backdrop`, `ui::set_chrome_backdrop_active` |
-| Auxiliary windows (settings, history, downloads, site permissions) | `ui::make_panel_window` |
+| Auxiliary windows (history, site permissions) | `ui::make_panel_window` |
 | Top-aligned scroll content | `ui::FlippedView` |
 | Alert sheets | `WindowController::present_alert_sheet` |
 | Settings-style forms (headed cards of rows: label, description, control on the right) | `ui::form::section`, `ui::form::row`, `ui::form::description_label`, `ui::form::switch`, `ui::form::popup` |
