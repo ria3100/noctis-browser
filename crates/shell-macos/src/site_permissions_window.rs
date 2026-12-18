@@ -12,14 +12,14 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAccessibility, NSAutoresizingMaskOptions, NSBezelStyle, NSColor, NSControlSize,
+    NSAccessibility, NSAutoresizingMaskOptions, NSBezelStyle, NSButton, NSColor, NSControlSize,
     NSControlTextEditingDelegate, NSFont, NSLineBreakMode, NSMenu, NSPopUpButton, NSScrollView,
     NSTableCellView, NSTableColumn, NSTableView, NSTableViewDataSource, NSTableViewDelegate,
     NSTableViewStyle, NSTextField, NSUserInterfaceItemIdentification, NSView,
 };
 use objc2_foundation::{
-    NSDate, NSDateFormatter, NSDateFormatterStyle, NSInteger, NSObject, NSObjectProtocol, NSPoint,
-    NSRect, NSSize, NSSortDescriptor, NSString,
+    NSDate, NSDateFormatter, NSDateFormatterStyle, NSInteger, NSNotification, NSObject,
+    NSObjectProtocol, NSPoint, NSRect, NSSize, NSSortDescriptor, NSString,
 };
 
 use crate::cocoa::{TargetAction, button, menu_item};
@@ -136,6 +136,7 @@ pub(crate) struct Ivars {
     table: OnceCell<Retained<NSTableView>>,
     spaces: OnceCell<Retained<NSPopUpButton>>,
     empty: OnceCell<Retained<NSTextField>>,
+    forget: OnceCell<Retained<NSButton>>,
     date_formatter: OnceCell<Retained<NSDateFormatter>>,
 }
 
@@ -163,6 +164,10 @@ define_class!(
     }
 
     unsafe impl NSTableViewDelegate for SitePermissionsWindow {
+        #[unsafe(method(tableViewSelectionDidChange:))]
+        fn selection_did_change(&self, _notification: &NSNotification) {
+            self.refresh_forget_button();
+        }
 
         #[unsafe(method_id(tableView:viewForTableColumn:row:))]
         fn view_for_cell(
@@ -284,6 +289,13 @@ impl SitePermissionsWindow {
         *self.ivars().origins.borrow_mut() = origins;
         if let Some(table) = self.ivars().table.get() {
             table.reloadData();
+        }
+        self.refresh_forget_button();
+    }
+
+    fn refresh_forget_button(&self) {
+        if let (Some(forget), Some(table)) = (self.ivars().forget.get(), self.ivars().table.get()) {
+            forget.setEnabled(table.numberOfSelectedRows() > 0);
         }
     }
 
@@ -498,6 +510,8 @@ impl SitePermissionsWindow {
             NSAutoresizingMaskOptions::ViewMinXMargin | NSAutoresizingMaskOptions::ViewMaxYMargin,
         );
         content.addSubview(&forget);
+        let _ = self.ivars().forget.set(forget);
+        self.refresh_forget_button();
         note.setFrame(NSRect::new(
             NSPoint::new(MARGIN, (BOTTOM_BAR_HEIGHT - 16.0) / 2.0),
             NSSize::new(size.width - MARGIN * 3.0 - button_size.width, 16.0),
