@@ -11,7 +11,14 @@ import {
   textReplaceScript,
   withoutScreenshots,
 } from "../src/devtools/analysis.ts";
-import { click, drag, hover, parseModifiers, pressKey } from "../src/page/actions.ts";
+import {
+  click,
+  drag,
+  hover,
+  parseModifiers,
+  pressKey,
+  type as typeInto,
+} from "../src/page/actions.ts";
 import { cssPath, locate, resolve } from "../src/page/locator.ts";
 import { remember } from "../src/page/refs.ts";
 import { urlMatches, waitFor } from "../src/page/wait.ts";
@@ -158,6 +165,19 @@ describe("analysis", () => {
     ]);
     expect(summary.records).toBe(2);
     expect(summary.by_type[0]).toMatchObject({ type: "Layout", count: 1, total_ms: 10 });
+  });
+
+  it("refuses to type into elements that are not text fields", () => {
+    document.body.innerHTML =
+      '<button id="b">Search</button><input id="f" type="file"><input id="t"><div id="e" contenteditable="true"></div>';
+    expect(() => typeInto(ref("#b"), "x", false)).toThrow(
+      /is a button \("Search"\), not a text field; take a new page_snapshot/,
+    );
+    expect(() => typeInto(ref("#f"), "x", false)).toThrow(
+      /is an input type="file", not a text field; use upload_file/,
+    );
+    expect(typeInto(ref("#t"), "hello", false).done).toContain("typed into");
+    expect((document.querySelector("#t") as HTMLInputElement).value).toBe("hello");
   });
 
   it("drops screenshot records at every depth", () => {

@@ -346,8 +346,31 @@
 		pointer(to.el, "mouseup", to.x, to.y, up);
 		return { done: `dragged ${from.label} to ${to.label}` };
 	};
+	const NON_TEXT_INPUTS = /* @__PURE__ */ new Set([
+		"button",
+		"checkbox",
+		"color",
+		"file",
+		"hidden",
+		"image",
+		"radio",
+		"range",
+		"reset",
+		"submit"
+	]);
+	const acceptsText = (el) => el.isContentEditable || el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement && !NON_TEXT_INPUTS.has(el.type);
+	const describeElement = (el) => {
+		const kind = el instanceof HTMLInputElement ? `input type="${el.type}"` : el.localName;
+		const label = (el.getAttribute("aria-label") || el.textContent || "").trim().slice(0, 40);
+		const article = /^[aeiou]/.test(kind) ? "an" : "a";
+		return label ? `${article} ${kind} ("${label}")` : `${article} ${kind}`;
+	};
 	const type = (ref, text, submit) => {
 		const el = element(ref);
+		if (!acceptsText(el)) {
+			const hint = el instanceof HTMLInputElement && el.type === "file" ? "use upload_file or upload_image" : el instanceof HTMLSelectElement ? "use select_option" : "take a new page_snapshot and use the ref of a text field";
+			throw new Error(`${ref} is ${describeElement(el)}, not a text field; ${hint}`);
+		}
 		el.scrollIntoView({
 			block: "center",
 			behavior: "instant"
