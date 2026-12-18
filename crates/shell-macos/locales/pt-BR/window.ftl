@@ -63,6 +63,7 @@ window-palette-tab = Aba · { $space }
 window-palette-search = Buscar “{ $query }” no { $engine }
 window-palette-open = Abrir { $url }
 window-palette-ask = Perguntar à IA sobre esta página: { $query }
+window-palette-terminal = Executar “{ $command }” em um novo terminal
 
 window-new-tab-page-placeholder = Busque com { $engine } ou digite um URL
 window-new-tab-page-add-shortcut = Adicionar Atalho

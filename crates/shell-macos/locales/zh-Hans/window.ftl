@@ -63,6 +63,7 @@ window-palette-tab = 标签页 · { $space }
 window-palette-search = 用 { $engine } 搜索“{ $query }”
 window-palette-open = 打开 { $url }
 window-palette-ask = 向 AI 询问此页面：{ $query }
+window-palette-terminal = 在新终端中运行“{ $command }”
 
 window-new-tab-page-placeholder = 用 { $engine } 搜索或输入 URL
 window-new-tab-page-add-shortcut = 添加快捷方式

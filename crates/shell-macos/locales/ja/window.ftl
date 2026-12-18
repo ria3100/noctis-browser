@@ -61,6 +61,7 @@ window-palette-tab = タブ · { $space }
 window-palette-search = { $engine } で「{ $query }」を検索
 window-palette-open = { $url } を開く
 window-palette-ask = このページについて AI に質問: { $query }
+window-palette-terminal = 「{ $command }」を新しいターミナルで実行
 
 window-new-tab-page-placeholder = { $engine } で検索、または URL を入力
 window-new-tab-page-add-shortcut = ショートカットを追加

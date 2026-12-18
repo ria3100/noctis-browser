@@ -63,6 +63,7 @@ window-palette-tab = Tab · { $space }
 window-palette-search = Search { $engine } for “{ $query }”
 window-palette-open = Open { $url }
 window-palette-ask = Ask AI about this page: { $query }
+window-palette-terminal = Run “{ $command }” in a new terminal
 
 window-new-tab-page-placeholder = Search with { $engine } or enter a URL
 window-new-tab-page-add-shortcut = Add Shortcut

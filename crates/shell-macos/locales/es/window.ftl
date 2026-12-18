@@ -63,6 +63,7 @@ window-palette-tab = Pestaña · { $space }
 window-palette-search = Buscar “{ $query }” en { $engine }
 window-palette-open = Abrir { $url }
 window-palette-ask = Preguntar a la IA sobre esta página: { $query }
+window-palette-terminal = Ejecutar «{ $command }» en un terminal nuevo
 
 window-new-tab-page-placeholder = Buscar con { $engine } o introducir una URL
 window-new-tab-page-add-shortcut = Añadir acceso directo

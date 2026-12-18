@@ -63,6 +63,7 @@ window-palette-tab = Onglet · { $space }
 window-palette-search = Rechercher « { $query } » sur { $engine }
 window-palette-open = Ouvrir { $url }
 window-palette-ask = Interroger l’IA sur cette page : { $query }
+window-palette-terminal = Exécuter « { $command } » dans un nouveau terminal
 
 window-new-tab-page-placeholder = Rechercher avec { $engine } ou saisir une URL
 window-new-tab-page-add-shortcut = Ajouter un raccourci

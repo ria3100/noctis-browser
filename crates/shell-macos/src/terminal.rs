@@ -441,6 +441,8 @@ pub struct TerminalIvars {
     /// Shell start directory; home when `None`.
     working_directory: RefCell<Option<std::path::PathBuf>>,
     environment: RefCell<Vec<(CString, CString)>>,
+    /// Typed into the next shell once it starts.
+    initial_input: RefCell<Option<CString>>,
 }
 
 /// Without a progress report for this long, the program counts as idle.
@@ -775,10 +777,11 @@ impl TerminalView {
                 value: value.as_ptr(),
             })
             .collect();
+        let initial_input = self.ivars().initial_input.take();
         let scale = self.window().map_or(2.0, |w| w.backingScaleFactor());
         // SAFETY: config is ghostty_surface_config_new's defaults plus required fields; nsview and
-        // userdata are this view, which outlives the surface; `home`, `env_vars` and the CStrings
-        // they point to outlive the call.
+        // userdata are this view, which outlives the surface; `home`, `env_vars`, `initial_input`
+        // and the CStrings they point to outlive the call.
         let surface = unsafe {
             let mut config = gt::ghostty_surface_config_new();
             config.platform_tag = gt::GHOSTTY_PLATFORM_MACOS;
@@ -789,6 +792,9 @@ impl TerminalView {
             if !env_vars.is_empty() {
                 config.env_vars = env_vars.as_mut_ptr();
                 config.env_var_count = env_vars.len();
+            }
+            if let Some(input) = &initial_input {
+                config.initial_input = input.as_ptr();
             }
             config.context = gt::GHOSTTY_SURFACE_CONTEXT_WINDOW;
             gt::ghostty_surface_new(app, &raw const config)
@@ -826,6 +832,11 @@ impl TerminalView {
             .filter_map(|(key, value)| Some((CString::new(key).ok()?, CString::new(value).ok()?)))
             .collect();
         self.ivars().environment.replace(variables);
+    }
+
+    /// Typed into the shell the next time ensure_surface starts one. Text containing NUL is dropped.
+    pub fn set_initial_input(&self, text: &str) {
+        self.ivars().initial_input.replace(CString::new(text).ok());
     }
 
     /// Whether the program inside (Claude Code, ...) reports that it is working.

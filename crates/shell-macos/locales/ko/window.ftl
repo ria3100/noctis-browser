@@ -63,6 +63,7 @@ window-palette-tab = 탭 · { $space }
 window-palette-search = { $engine }에서 ‘{ $query }’ 검색
 window-palette-open = { $url } 열기
 window-palette-ask = 이 페이지에 대해 AI에게 묻기: { $query }
+window-palette-terminal = 새 터미널에서 “{ $command }” 실행
 
 window-new-tab-page-placeholder = { $engine }(으)로 검색 또는 URL 입력
 window-new-tab-page-add-shortcut = 바로가기 추가

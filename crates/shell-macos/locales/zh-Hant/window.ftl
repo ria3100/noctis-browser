@@ -63,6 +63,7 @@ window-palette-tab = 標籤頁 · { $space }
 window-palette-search = 使用 { $engine } 搜尋「{ $query }」
 window-palette-open = 打開 { $url }
 window-palette-ask = 詢問 AI 關於此頁面：{ $query }
+window-palette-terminal = 在新終端機中執行「{ $command }」
 
 window-new-tab-page-placeholder = 使用 { $engine } 搜尋或輸入 URL
 window-new-tab-page-add-shortcut = 加入捷徑

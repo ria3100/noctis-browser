@@ -63,6 +63,7 @@ window-palette-tab = Pannello · { $space }
 window-palette-search = Cerca “{ $query }” su { $engine }
 window-palette-open = Apri { $url }
 window-palette-ask = Chiedi all’AI riguardo a questa pagina: { $query }
+window-palette-terminal = Esegui “{ $command }” in un nuovo terminale
 
 window-new-tab-page-placeholder = Cerca con { $engine } o inserisci un URL
 window-new-tab-page-add-shortcut = Aggiungi scorciatoia

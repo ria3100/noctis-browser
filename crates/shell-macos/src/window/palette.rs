@@ -6,7 +6,8 @@
 //! ask AI from the keyboard.
 //!
 //! Tabs are searched across all windows and spaces; menu items are limited to those enabled
-//! when the palette opens.
+//! when the palette opens. A leading `:` (commands), `>` (run in a new terminal), `@` (tabs),
+//! `#` (bookmarks) or `/` (history) limits the results to that kind.
 
 use std::cell::{Cell, OnceCell, RefCell};
 
@@ -51,6 +52,50 @@ enum Action {
     Menu(Retained<NSMenuItem>),
     Open(url::Url),
     Ask(String),
+    Terminal(String),
+}
+
+/// Kind of results a leading character limits the palette to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Scope {
+    Commands,
+    Terminal,
+    Tabs,
+    Bookmarks,
+    History,
+}
+
+impl Scope {
+    const ALL: [(char, Self); 5] = [
+        (':', Self::Commands),
+        ('>', Self::Terminal),
+        ('@', Self::Tabs),
+        ('#', Self::Bookmarks),
+        ('/', Self::History),
+    ];
+
+    /// Splits a leading scope character from the query.
+    fn parse(query: &str) -> (Option<Self>, &str) {
+        let mut chars = query.chars();
+        let scope = chars
+            .next()
+            .and_then(|first| Self::ALL.iter().find(|(c, _)| *c == first))
+            .map(|(_, scope)| *scope);
+        match scope {
+            Some(scope) => (Some(scope), chars.as_str().trim()),
+            None => (None, query),
+        }
+    }
+
+    fn symbol(self) -> &'static str {
+        match self {
+            Self::Commands => "command",
+            Self::Terminal => "terminal",
+            Self::Tabs => "square.on.square",
+            Self::Bookmarks => "bookmark",
+            Self::History => "clock",
+        }
+    }
 }
 
 struct Entry {
@@ -65,6 +110,7 @@ pub(crate) struct PaletteIvars {
     owner: OnceCell<Weak<WindowController>>,
     panel: OnceCell<Retained<NSPanel>>,
     field: OnceCell<Retained<NSTextField>>,
+    icon: OnceCell<Retained<NSImageView>>,
     list: OnceCell<Retained<NSStackView>>,
     entries: RefCell<Vec<Entry>>,
     /// Menu items enabled when the palette opened; titles include the menu path.
@@ -222,6 +268,7 @@ impl Palette {
         let ivars = self.ivars();
         let _ = ivars.panel.set(panel);
         let _ = ivars.field.set(field);
+        let _ = ivars.icon.set(icon);
         let _ = ivars.list.set(list);
     }
 
@@ -270,57 +317,30 @@ impl Palette {
             .field
             .get()
             .map_or_else(String::new, |f| f.stringValue().to_string());
-        let entries = self.collect(query.trim());
+        let query = query.trim();
+        let (scope, _) = Scope::parse(query);
+        let terminal = self.owner().is_some_and(|o| o.can_open_space_terminal());
+        let scope = scope.filter(|s| *s != Scope::Terminal || terminal);
+        if let Some(icon) = self.ivars().icon.get() {
+            let symbol = scope.map_or("magnifyingglass", Scope::symbol);
+            icon.setImage(symbol_image(symbol, &tr!("window-search")).as_deref());
+        }
+        let entries = match scope {
+            Some(scope) => self.collect_scoped(scope, Scope::parse(query).1),
+            None => self.collect(query),
+        };
         self.ivars().entries.replace(entries);
         self.ivars().selected.set(0);
         self.rebuild_rows();
     }
 
     fn collect(&self, query: &str) -> Vec<Entry> {
-        let lower = query.to_lowercase();
-        let matches = |text: &str| lower.is_empty() || text.to_lowercase().contains(&lower);
-        let mut entries = Vec::new();
-        let spaces = crate::space::all();
-        for controller in all_controllers() {
-            for (id, title, url, space) in controller.tab_summaries() {
-                if entries.len() >= MAX_TABS {
-                    break;
-                }
-                if matches(&title) || matches(&url) {
-                    let space_name = space
-                        .and_then(|s| spaces.iter().find(|x| x.id == s).map(|x| x.name.clone()))
-                        .unwrap_or_else(|| tr!("window-palette-private"));
-                    entries.push(Entry {
-                        symbol: "square.on.square",
-                        title: if title.is_empty() { url.clone() } else { title },
-                        detail: tr!("window-palette-tab", space = space_name),
-                        action: Action::Tab(Weak::from(&*controller), id),
-                    });
-                }
-            }
-        }
+        let mut entries = tab_entries(query, MAX_TABS);
         // Menu items, only when there is input.
-        if !lower.is_empty() {
-            for (path, item) in self.ivars().commands.borrow().iter() {
-                if entries
-                    .iter()
-                    .filter(|e| matches!(e.action, Action::Menu(_)))
-                    .count()
-                    >= MAX_COMMANDS
-                {
-                    break;
-                }
-                if matches(path) {
-                    entries.push(Entry {
-                        symbol: "command",
-                        title: item.title().to_string(),
-                        detail: path.clone(),
-                        action: Action::Menu(item.clone()),
-                    });
-                }
-            }
+        if !query.is_empty() {
+            entries.extend(self.command_entries(query, MAX_COMMANDS));
         }
-        if lower.is_empty() {
+        if query.is_empty() {
             return entries;
         }
         let owner = self.owner();
@@ -330,18 +350,11 @@ impl Palette {
             })
             .unwrap_or_default();
             for page in pages {
-                if let Ok(url) = url::Url::parse(&page.url) {
-                    entries.push(Entry {
-                        symbol: if page.bookmarked { "bookmark" } else { "clock" },
-                        title: if page.title.is_empty() {
-                            page.url.clone()
-                        } else {
-                            page.title
-                        },
-                        detail: page.url,
-                        action: Action::Open(url),
-                    });
-                }
+                entries.extend(page_entry(
+                    if page.bookmarked { "bookmark" } else { "clock" },
+                    page.title,
+                    page.url,
+                ));
             }
         }
         let engine = crate::window::search_engine();
@@ -380,6 +393,69 @@ impl Palette {
         entries
     }
 
+    /// Results after a scope character; `query` is the text after it.
+    fn collect_scoped(&self, scope: Scope, query: &str) -> Vec<Entry> {
+        match scope {
+            Scope::Tabs => tab_entries(query, MAX_ROWS),
+            Scope::Commands => self.command_entries(query, MAX_ROWS),
+            Scope::Terminal => {
+                if query.is_empty() {
+                    return Vec::new();
+                }
+                vec![Entry {
+                    symbol: "terminal",
+                    title: tr!("window-palette-terminal", command = query),
+                    detail: String::new(),
+                    action: Action::Terminal(query.to_owned()),
+                }]
+            }
+            Scope::Bookmarks | Scope::History => {
+                let Some(space) = self.owner().and_then(|o| o.current_space()) else {
+                    return Vec::new();
+                };
+                let pages: Vec<(String, String)> =
+                    crate::library::with_storage(&space, |storage| {
+                        if scope == Scope::Bookmarks {
+                            storage.bookmarks(query).map(|list| {
+                                list.into_iter()
+                                    .take(MAX_ROWS)
+                                    .map(|b| (b.title, b.url))
+                                    .collect()
+                            })
+                        } else {
+                            storage
+                                .history(query, MAX_ROWS)
+                                .map(|list| list.into_iter().map(|h| (h.title, h.url)).collect())
+                        }
+                    })
+                    .and_then(Result::ok)
+                    .unwrap_or_default();
+                pages
+                    .into_iter()
+                    .filter_map(|(title, url)| page_entry(scope.symbol(), title, url))
+                    .collect()
+            }
+        }
+    }
+
+    /// Enabled menu items whose path contains `query` (all of them when it is empty).
+    fn command_entries(&self, query: &str, limit: usize) -> Vec<Entry> {
+        let lower = query.to_lowercase();
+        self.ivars()
+            .commands
+            .borrow()
+            .iter()
+            .filter(|(path, _)| path.to_lowercase().contains(&lower))
+            .take(limit)
+            .map(|(path, item)| Entry {
+                symbol: "command",
+                title: item.title().to_string(),
+                detail: path.clone(),
+                action: Action::Menu(item.clone()),
+            })
+            .collect()
+    }
+
     fn rebuild_rows(&self) {
         let ivars = self.ivars();
         let (Some(panel), Some(field), Some(list)) =
@@ -411,7 +487,7 @@ impl Palette {
             NSPoint::new(46.0, height - FIELD_HEIGHT + 12.0),
             NSSize::new(WIDTH - 64.0, 26.0),
         ));
-        if let Some(icon) = panel.contentView().and_then(|v| v.subviews().firstObject()) {
+        if let Some(icon) = ivars.icon.get() {
             icon.setFrameOrigin(NSPoint::new(18.0, height - FIELD_HEIGHT));
         }
         list.setFrame(NSRect::new(
@@ -563,8 +639,51 @@ impl Palette {
                     owner.ask_ai_about_page(Some(&text));
                 }
             }
+            Action::Terminal(command) => {
+                if let Some(owner) = owner {
+                    owner.run_in_new_space_terminal(&command);
+                }
+            }
         }
     }
+}
+
+/// Open tabs in all windows whose title or URL contains `query` (all of them when it is empty).
+fn tab_entries(query: &str, limit: usize) -> Vec<Entry> {
+    let lower = query.to_lowercase();
+    let matches = |text: &str| text.to_lowercase().contains(&lower);
+    let spaces = crate::space::all();
+    let mut entries = Vec::new();
+    for controller in all_controllers() {
+        for (id, title, url, space) in controller.tab_summaries() {
+            if entries.len() >= limit {
+                return entries;
+            }
+            if matches(&title) || matches(&url) {
+                let space_name = space
+                    .and_then(|s| spaces.iter().find(|x| x.id == s).map(|x| x.name.clone()))
+                    .unwrap_or_else(|| tr!("window-palette-private"));
+                entries.push(Entry {
+                    symbol: "square.on.square",
+                    title: if title.is_empty() { url.clone() } else { title },
+                    detail: tr!("window-palette-tab", space = space_name),
+                    action: Action::Tab(Weak::from(&*controller), id),
+                });
+            }
+        }
+    }
+    entries
+}
+
+/// A bookmark or history page that opens in a new tab; `None` for an invalid URL.
+fn page_entry(symbol: &'static str, title: String, url: String) -> Option<Entry> {
+    let parsed = url::Url::parse(&url).ok()?;
+    Some(Entry {
+        symbol,
+        title: if title.is_empty() { url.clone() } else { title },
+        detail: url,
+        action: Action::Open(parsed),
+    })
 }
 
 /// Currently enabled items in the menu; titles join the menu path with "›".
@@ -632,5 +751,21 @@ impl WindowController {
                 (tab.id, title, url, tab.space.clone())
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Scope;
+
+    #[test]
+    fn parses_scope_characters() {
+        assert_eq!(Scope::parse(":split"), (Some(Scope::Commands), "split"));
+        assert_eq!(Scope::parse("> ls -la"), (Some(Scope::Terminal), "ls -la"));
+        assert_eq!(Scope::parse("@"), (Some(Scope::Tabs), ""));
+        assert_eq!(Scope::parse("#docs"), (Some(Scope::Bookmarks), "docs"));
+        assert_eq!(Scope::parse("/rust"), (Some(Scope::History), "rust"));
+        assert_eq!(Scope::parse("rust"), (None, "rust"));
+        assert_eq!(Scope::parse(""), (None, ""));
     }
 }

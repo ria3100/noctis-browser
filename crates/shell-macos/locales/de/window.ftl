@@ -63,6 +63,7 @@ window-palette-tab = Tab · { $space }
 window-palette-search = Mit { $engine } nach „{ $query }“ suchen
 window-palette-open = { $url } öffnen
 window-palette-ask = KI zu dieser Seite fragen: { $query }
+window-palette-terminal = „{ $command }“ in einem neuen Terminal ausführen
 
 window-new-tab-page-placeholder = Mit { $engine } suchen oder URL eingeben
 window-new-tab-page-add-shortcut = Verknüpfung hinzufügen

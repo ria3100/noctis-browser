@@ -325,6 +325,20 @@ impl WindowController {
 
     /// Strip "+" and View > Add Space Terminal: starts a new shell in the space folder and shows it.
     pub(crate) fn new_space_terminal(&self) {
+        self.new_space_terminal_with(None);
+    }
+
+    /// Whether a space terminal can be opened in this window now.
+    pub(crate) fn can_open_space_terminal(&self) -> bool {
+        super::settings::terminal_enabled() && self.terminal_space().is_some()
+    }
+
+    /// Like new_space_terminal, typing `command` and Return into the new shell.
+    pub(crate) fn run_in_new_space_terminal(&self, command: &str) {
+        self.new_space_terminal_with(Some(command));
+    }
+
+    fn new_space_terminal_with(&self, command: Option<&str>) {
         let Some(space_id) = self.terminal_space() else {
             return;
         };
@@ -332,6 +346,9 @@ impl WindowController {
             return;
         };
         let view = terminal::add_terminal_view(self.mtm(), &panel);
+        if let Some(command) = command {
+            view.set_initial_input(&format!("{command}\n"));
+        }
         if let Some(dir) = prepare_space_folder(&space_id) {
             view.set_working_directory(dir);
         }
