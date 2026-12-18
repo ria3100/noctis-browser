@@ -4,17 +4,20 @@
 
 //! Space headers in the sidebar, and creating, editing and deleting spaces.
 
+use std::cell::RefCell;
+
 use block2::RcBlock;
-use objc2::rc::Retained;
+use objc2::rc::{Retained, Weak};
+use objc2::runtime::ProtocolObject;
 use objc2::{
     ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel,
 };
 use objc2_app_kit::{
     NSAccessibility, NSAccessibilityButtonRole, NSAlert, NSAlertFirstButtonReturn, NSAlertStyle,
-    NSBox, NSBoxType, NSButton, NSColor, NSEvent, NSFont, NSFontWeightSemibold,
+    NSBox, NSBoxType, NSButton, NSColor, NSControl, NSEvent, NSFont, NSFontWeightSemibold,
     NSImageSymbolConfiguration, NSImageView, NSLayoutConstraintOrientation, NSLineBreakMode,
     NSMenu, NSModalResponse, NSPopUpButton, NSResponder, NSStackView, NSTextField, NSTitlePosition,
-    NSView,
+    NSUserInterfaceItemIdentification, NSView,
 };
 use objc2_foundation::{NSDate, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
 use objc2_web_kit::WKWebsiteDataStore;
@@ -41,6 +44,31 @@ const EDITOR_LABEL_WIDTH: f64 = 70.0;
 
 /// Row height in the create/edit sheet.
 const EDITOR_ROW_HEIGHT: f64 = 30.0;
+
+/// Identifier of the name field in the create/edit sheet.
+const EDITOR_NAME_IDENTIFIER: &str = "noctis.space-editor.name";
+
+thread_local! {
+    /// Confirm button of the open create/edit sheet, enabled only while the name is not blank.
+    static EDITOR_CONFIRM: RefCell<Option<Weak<NSButton>>> = const { RefCell::new(None) };
+}
+
+/// Called on text changes in controls of a window's sheets; updates the create/edit sheet's
+/// confirm button when `control` is its name field.
+pub(super) fn editor_text_changed(control: &NSControl) {
+    if control
+        .identifier()
+        .is_none_or(|id| id.to_string() != EDITOR_NAME_IDENTIFIER)
+    {
+        return;
+    }
+    let blank = control.stringValue().to_string().trim().is_empty();
+    EDITOR_CONFIRM.with_borrow(|confirm| {
+        if let Some(button) = confirm.as_ref().and_then(Weak::load) {
+            button.setEnabled(!blank);
+        }
+    });
+}
 
 define_class!(
     #[unsafe(super(NSBox, NSView, NSResponder, NSObject))]
@@ -567,7 +595,9 @@ impl WindowController {
         alert.setAlertStyle(NSAlertStyle::Informational);
         alert.setMessageText(&NSString::from_str(title));
         alert.setInformativeText(&NSString::from_str(&tr!("spaces-editor-description")));
-        alert.addButtonWithTitle(&NSString::from_str(confirm));
+        let confirm = alert.addButtonWithTitle(&NSString::from_str(confirm));
+        confirm.setEnabled(!name.trim().is_empty());
+        EDITOR_CONFIRM.with_borrow_mut(|slot| *slot = Some(Weak::from_retained(&confirm)));
         alert
             .addButtonWithTitle(&NSString::from_str(&tr!("spaces-cancel")))
             .setKeyEquivalent(&NSString::from_str("\u{1b}"));
@@ -593,10 +623,7 @@ impl WindowController {
             form.addSubview(&label);
         }
         let field_x = EDITOR_LABEL_WIDTH + 8.0;
-        let field = NSTextField::textFieldWithString(&NSString::from_str(name), mtm);
-        field.setPlaceholderString(Some(&NSString::from_str(&tr!(
-            "spaces-editor-name-placeholder"
-        ))));
+        let field = self.editor_name_field(name);
         field.setFrame(NSRect::new(
             NSPoint::new(field_x, row_y(0.0)),
             NSSize::new(EDITOR_FIELD_WIDTH, 24.0),
@@ -663,6 +690,18 @@ impl WindowController {
                 .unwrap_or(SpaceColor::Blue);
             done(name, symbol, color);
         });
+    }
+
+    /// Name field of the create/edit sheet; its text changes reach `editor_text_changed`.
+    fn editor_name_field(&self, name: &str) -> Retained<NSTextField> {
+        let field = NSTextField::textFieldWithString(&NSString::from_str(name), self.mtm());
+        field.setPlaceholderString(Some(&NSString::from_str(&tr!(
+            "spaces-editor-name-placeholder"
+        ))));
+        field.setIdentifier(Some(&NSString::from_str(EDITOR_NAME_IDENTIFIER)));
+        // SAFETY: The controller outlives its sheets; the delegate is weak.
+        unsafe { field.setDelegate(Some(ProtocolObject::from_ref(self))) };
+        field
     }
 
     /// After confirmation, deletes the space and its data (tabs, cookies, history, bookmarks).

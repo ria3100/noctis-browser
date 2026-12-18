@@ -552,9 +552,12 @@ define_class!(
             if let Some(control) = notification
                 .object()
                 .and_then(|o| o.downcast::<NSControl>().ok())
-                && self.is_address_bar(&control)
             {
-                self.update_suggestions();
+                if self.is_address_bar(&control) {
+                    self.update_suggestions();
+                } else {
+                    spaces::editor_text_changed(&control);
+                }
             }
         }
 
