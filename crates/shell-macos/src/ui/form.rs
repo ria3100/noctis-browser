@@ -6,15 +6,15 @@
 //! control on the right, sized like the system's settings. Used by Settings and the tour.
 
 use crate::cocoa::TargetAction;
-use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
+use objc2::{ClassType, MainThreadMarker};
 use objc2_app_kit::{
-    NSBox, NSBoxType, NSColor, NSControlSize, NSControlStateValueOff, NSControlStateValueOn,
-    NSFont, NSLayoutAttribute, NSLayoutConstraintOrientation, NSPopUpButton, NSStackView, NSSwitch,
-    NSTextField, NSTitlePosition, NSUserInterfaceLayoutOrientation, NSView,
+    NSAccessibility, NSBox, NSBoxType, NSColor, NSControlSize, NSControlStateValueOff,
+    NSControlStateValueOn, NSFont, NSLayoutAttribute, NSLayoutConstraintOrientation, NSPopUpButton,
+    NSStackView, NSSwitch, NSTextField, NSTitlePosition, NSUserInterfaceLayoutOrientation, NSView,
 };
-use objc2_foundation::{NSSize, NSString};
+use objc2_foundation::{NSObjectProtocol, NSSize, NSString};
 
 /// Card corner radius and fill (opacity relative to the label color).
 pub(crate) const CARD_CORNER_RADIUS: f64 = 12.0;
@@ -55,6 +55,24 @@ pub(crate) fn description_label(mtm: MainThreadMarker, text: &str) -> Retained<N
     field
 }
 
+/// Names a row's switch or pop-up button (directly, or among the views of a stack) after the
+/// row title, as they show no title of their own to VoiceOver.
+fn label_unnamed_controls(title: &str, control: &NSView) {
+    let label = NSString::from_str(title);
+    let unnamed = |view: &NSView| {
+        view.isKindOfClass(NSSwitch::class()) || view.isKindOfClass(NSPopUpButton::class())
+    };
+    if unnamed(control) {
+        control.setAccessibilityLabel(Some(&label));
+        return;
+    }
+    for view in &control.subviews() {
+        if view.isKindOfClass(NSSwitch::class()) {
+            view.setAccessibilityLabel(Some(&label));
+        }
+    }
+}
+
 /// A row in a card `card_width` wide: title and description on the left, `control` on the right.
 pub(crate) fn row(
     mtm: MainThreadMarker,
@@ -81,6 +99,7 @@ pub(crate) fn row(
         250.0,
         NSLayoutConstraintOrientation::Horizontal,
     );
+    label_unnamed_controls(title, control);
     let line = NSView::new(mtm);
     line.setTranslatesAutoresizingMaskIntoConstraints(false);
     labels.setTranslatesAutoresizingMaskIntoConstraints(false);

@@ -263,6 +263,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   Settings are grouped in rounded cards under headings, built with `ui::form` (full width of the right panel, minimum 480pt; description wrap width is updated when the width changes).
   Consecutive rows on one topic share a card, separated by lines; start a new card only with a heading or for an unrelated row.
   On/off uses `form::switch`, choices use `form::popup` (200pt wide), and actions like clearing use `cocoa::button`.
+  `form::row` gives a row's switch or pop-up button (also a switch inside a stack) the row title as its accessibility label.
 - Form values (`ui/form.rs`, measured against the system's settings on macOS 26) are shared by Settings, the tour and the sidebar widget settings:
 
   | Item | Value |
