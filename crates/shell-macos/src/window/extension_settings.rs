@@ -231,13 +231,14 @@ impl WindowController {
             name = name
         )));
         alert.setInformativeText(&NSString::from_str(&tr!("extensions-remove-message")));
-        alert.addButtonWithTitle(&NSString::from_str(&tr!("extensions-remove-confirm")));
-        alert
-            .addButtonWithTitle(&NSString::from_str(&tr!("extensions-cancel")))
-            .setKeyEquivalent(&NSString::from_str("\u{1b}"));
+        let remove =
+            alert.addButtonWithTitle(&NSString::from_str(&tr!("extensions-remove-confirm")));
+        let cancel = alert.addButtonWithTitle(&NSString::from_str(&tr!("extensions-cancel")));
+        let escape = crate::ui::cancel_by_default(&alert, &remove, &cancel);
         let id = id.to_owned();
         let mtm = self.mtm();
         self.present_settings_sheet(&alert, move |response| {
+            let _ = &escape;
             if response == NSAlertFirstButtonReturn {
                 extensions::remove(mtm, &id);
             }

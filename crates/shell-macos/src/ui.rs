@@ -12,11 +12,11 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};
 use objc2_app_kit::{
-    NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
-    NSAutoresizingMaskOptions, NSBackingStoreType, NSBox, NSBoxType, NSButton, NSColor,
-    NSGlassEffectView, NSGlassEffectViewStyle, NSImage, NSResponder, NSTitlePosition, NSView,
-    NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
-    NSWindow, NSWindowStyleMask, NSWorkspace,
+    NSAlert, NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua,
+    NSAppearanceNameDarkAqua, NSAutoresizingMaskOptions, NSBackingStoreType, NSBox, NSBoxType,
+    NSButton, NSColor, NSEvent, NSEventMask, NSGlassEffectView, NSGlassEffectViewStyle, NSImage,
+    NSResponder, NSTitlePosition, NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial,
+    NSVisualEffectState, NSVisualEffectView, NSWindow, NSWindowStyleMask, NSWorkspace,
 };
 use objc2_foundation::{NSArray, NSObject, NSPoint, NSRect, NSSize, NSString};
 use std::cell::Cell;
@@ -344,4 +344,51 @@ pub(crate) fn make_panel_window(
     keep_when_closed(&window);
     window.setTitle(&NSString::from_str(title));
     window
+}
+
+/// Key code of Esc.
+const ESCAPE_KEY_CODE: u16 = 53;
+
+/// Removes its key monitor when dropped.
+pub(crate) struct EscapeMonitor(Option<Retained<AnyObject>>);
+
+impl Drop for EscapeMonitor {
+    fn drop(&mut self) {
+        if let Some(monitor) = self.0.take() {
+            // SAFETY: The monitor was returned by addLocalMonitorForEventsMatchingMask_handler and
+            // is removed only once.
+            unsafe { NSEvent::removeMonitor(&monitor) };
+        }
+    }
+}
+
+/// Confirmation of an action that cannot be undone: Cancel becomes the default button (Return)
+/// and also answers Esc, and the confirm button is marked destructive. Keep the returned monitor
+/// until the alert is answered.
+pub(crate) fn cancel_by_default(
+    alert: &NSAlert,
+    confirm: &NSButton,
+    cancel: &NSButton,
+) -> EscapeMonitor {
+    confirm.setKeyEquivalent(&NSString::from_str(""));
+    confirm.setHasDestructiveAction(true);
+    cancel.setKeyEquivalent(&NSString::from_str("\r"));
+    let window = alert.window();
+    let cancel = cancel.retain();
+    let handler = RcBlock::new(move |event: NonNull<NSEvent>| -> *mut NSEvent {
+        // SAFETY: AppKit passes a valid event.
+        let event = unsafe { event.as_ref() };
+        let in_alert = event.windowNumber() == window.windowNumber();
+        if in_alert && event.keyCode() == ESCAPE_KEY_CODE {
+            // SAFETY: Clicking the alert's own Cancel button with no sender.
+            unsafe { cancel.performClick(None) };
+            return std::ptr::null_mut();
+        }
+        std::ptr::from_ref(event).cast_mut()
+    });
+    // SAFETY: The handler returns the event unchanged or nil, as the API requires.
+    let monitor = unsafe {
+        NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::KeyDown, &handler)
+    };
+    EscapeMonitor(monitor)
 }

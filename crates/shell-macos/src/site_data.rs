@@ -70,13 +70,13 @@ impl WindowController {
         alert.setAlertStyle(NSAlertStyle::Warning);
         alert.setMessageText(&NSString::from_str(&title));
         alert.setInformativeText(&NSString::from_str(&message));
-        alert.addButtonWithTitle(&NSString::from_str(&tr!("privacy-clear")));
-        alert
-            .addButtonWithTitle(&NSString::from_str(&tr!("privacy-cancel")))
-            .setKeyEquivalent(&NSString::from_str("\u{1b}"));
+        let clear = alert.addButtonWithTitle(&NSString::from_str(&tr!("privacy-clear")));
+        let cancel = alert.addButtonWithTitle(&NSString::from_str(&tr!("privacy-cancel")));
+        let escape = crate::ui::cancel_by_default(&alert, &clear, &cancel);
         let this = self.retain();
         let window = window_for_sheet.retain();
         let handler = RcBlock::new(move |response: NSModalResponse| {
+            let _ = &escape;
             if response != NSAlertFirstButtonReturn {
                 return;
             }

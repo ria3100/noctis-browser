@@ -719,12 +719,12 @@ impl WindowController {
             name = target.name.as_str()
         )));
         alert.setInformativeText(&NSString::from_str(&tr!("spaces-delete-description")));
-        alert.addButtonWithTitle(&NSString::from_str(&tr!("spaces-delete")));
-        alert
-            .addButtonWithTitle(&NSString::from_str(&tr!("spaces-cancel")))
-            .setKeyEquivalent(&NSString::from_str("\u{1b}"));
+        let delete = alert.addButtonWithTitle(&NSString::from_str(&tr!("spaces-delete")));
+        let cancel = alert.addButtonWithTitle(&NSString::from_str(&tr!("spaces-cancel")));
+        let escape = crate::ui::cancel_by_default(&alert, &delete, &cancel);
         let mtm = self.mtm();
         self.present_alert_sheet(&alert, move |response: NSModalResponse| {
+            let _ = &escape;
             if response == NSAlertFirstButtonReturn {
                 delete_space(mtm, &target);
             }

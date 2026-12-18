@@ -83,6 +83,7 @@ Calls whose preconditions the caller must uphold (KVO, delegates, private APIs) 
 - Use Fluent variables for inserted values and selectors for plurals, so translations can reorder and inflect; never join translated fragments in code.
 - Image-only buttons get an `accessibilityDescription` (the second argument of `symbol_image`) and a tooltip, both localized.
 - Confirmation sheets state in the title what will happen, and the button for an irreversible action is a verb ("Clear").
+  For an irreversible action, Cancel is the default button (Return and Esc) and the action button is destructive (`ui::cancel_by_default`).
 - Check that text fits its field in the longest language (German is usually the longest; check with `-AppleLanguages "(de)"`). If it doesn't fit, let it wrap, widen the field, or shorten the wording in that language.
 
 ### Window kinds

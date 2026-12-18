@@ -404,11 +404,12 @@ define_class!(
             }
             periods.selectItemAtIndex(1);
             alert.setAccessoryView(Some(&periods));
-            alert.addButtonWithTitle(&NSString::from_str(&tr!("library-clear")));
-            alert.addButtonWithTitle(&NSString::from_str(&tr!("library-cancel")))
-                .setKeyEquivalent(&NSString::from_str("\u{1b}"));
+            let clear = alert.addButtonWithTitle(&NSString::from_str(&tr!("library-clear")));
+            let cancel = alert.addButtonWithTitle(&NSString::from_str(&tr!("library-cancel")));
+            let escape = crate::ui::cancel_by_default(&alert, &clear, &cancel);
             let this = self.retain();
             let handler = RcBlock::new(move |response: NSModalResponse| {
+                let _ = &escape;
                 // 1000 is NSAlertFirstButtonReturn (the Clear button).
                 if response != 1000 {
                     return;
