@@ -18,6 +18,7 @@ mod extension_toolbar;
 pub(crate) mod favicon;
 mod find;
 mod inline_explain;
+mod inspector_slot;
 mod layout;
 mod new_tab_page;
 mod page_web_view;

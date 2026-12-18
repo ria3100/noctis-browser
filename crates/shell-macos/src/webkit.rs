@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{AllocAnyThread, MainThreadMarker, Message, msg_send, sel};
-use objc2_app_kit::NSEventModifierFlags;
+use objc2_app_kit::{NSEventModifierFlags, NSView};
 use objc2_foundation::{
     NSBundle, NSError, NSNumber, NSObjectNSKeyValueCoding, NSString, NSURL, NSURLErrorCancelled,
     NSURLRequest, NSURLResponse, NSUUID,
@@ -240,6 +240,20 @@ pub(crate) fn show_inspector(web_view: &WKWebView) {
         let responds: bool = msg_send![inspector, respondsToSelector: sel!(show)];
         if responds {
             let _: () = msg_send![inspector, show];
+        }
+    }
+}
+
+/// Makes the docked Web Inspector attach beside `view` (sharing its superview) and resize `view`
+/// instead of the web view (private `_setInspectorAttachmentView:`; WebKit keeps it weakly).
+/// Does nothing if unavailable.
+pub(crate) fn set_inspector_attachment_view(web_view: &WKWebView, view: &NSView) {
+    // SAFETY: Checked with respondsToSelector: first; the setter takes an NSView.
+    unsafe {
+        let responds: bool =
+            msg_send![web_view, respondsToSelector: sel!(_setInspectorAttachmentView:)];
+        if responds {
+            let _: () = msg_send![web_view, _setInspectorAttachmentView: view];
         }
     }
 }

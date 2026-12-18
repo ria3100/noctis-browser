@@ -353,6 +353,9 @@ impl WindowController {
                 | NSAutoresizingMaskOptions::ViewHeightSizable,
         );
         host.setHidden(true);
+        let slot = super::inspector_slot::InspectorSlot::new(mtm, host.bounds());
+        host.addSubview(&slot);
+        crate::webkit::set_inspector_attachment_view(&web_view, &slot);
         host.addSubview(&web_view);
         container.addSubview(&host);
 

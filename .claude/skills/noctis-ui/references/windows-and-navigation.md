@@ -105,6 +105,8 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
 - Split View (`window/split.rs`): starting it opens a new tab to the right of the current tab and pairs them (the new tab page overlays only the right side).
   Each tab's web view lives in a per-tab container (`tab_host` in `tabs.rs`) placed on the panel; in Split View the containers occupy the left and right halves of the panel
   (because the Web Inspector is positioned to match the web view's parent size; show/hide and corner rounding are also applied to the container).
+  The docked Web Inspector resizes an empty `InspectorSlot` in the container instead of the web view (private `_setInspectorAttachmentView:`),
+  and `place_page` (`layout.rs`) puts the page in the slot's area, at the device size in Responsive Design Mode.
   Reader mode (`window/reader.rs`, content in `reader/mod.rs`) displays its view (`ReaderWebView`) over the page inside this container as well
   (a WKWebView with JavaScript disabled; links and "Save"/"Close" (「保存」「閉じる」) are received in `decidePolicyForNavigationAction`).
   In the sidebar, the right tab is listed directly below the left tab (`split_ordered` in `spaces.rs`; left on top, right below), and one

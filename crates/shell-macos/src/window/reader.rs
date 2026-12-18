@@ -35,12 +35,14 @@ pub(super) fn reader_view_of(web_view: &WKWebView) -> Option<Retained<ReaderWebV
         .find_map(|view| view.downcast::<ReaderWebView>().ok())
 }
 
-/// Whether the tab host holds a view that is neither the reader nor the page (the Web Inspector).
+/// Whether the tab host holds a view that is not the reader, the page or the inspector slot (the
+/// docked Web Inspector).
 pub(super) fn has_inspector(web_view: &WKWebView) -> bool {
     tab_host(web_view).is_some_and(|host| {
         host.subviews().iter().any(|view| {
             !crate::ui::is_same_object(&*view, web_view)
                 && !view.isKindOfClass(ReaderWebView::class())
+                && !super::inspector_slot::is_slot(&view)
         })
     })
 }

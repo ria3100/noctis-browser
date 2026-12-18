@@ -66,7 +66,7 @@ A list of noctis features. Every action is also available from the menu bar.
 - Web notifications are delivered to macOS Notification Center.
 - There is a downloads list.
 - The **Web Inspector** can be opened inside noctis.
-- **Responsive Design Mode** (Develop menu, ⌥⌘R): Shows the page at the sizes of popular iPhone, iPad and MacBook models. Orientation, display scale and an iPhone User Agent can also be selected.
+- **Responsive Design Mode** (Develop menu, ⌥⌘R): Shows the page at the sizes of popular iPhone, iPad and MacBook models. Orientation, display scale and an iPhone User Agent can also be selected. It also works with the Web Inspector docked.
 
 ## Ad and tracker blocking
 

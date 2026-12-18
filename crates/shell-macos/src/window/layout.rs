@@ -11,7 +11,10 @@ use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadOnly, Message};
 use objc2_app_kit::{NSAnimationContext, NSView};
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString, NSUserDefaults};
+use objc2_web_kit::WKWebView;
 
+use super::inspector_slot;
+use super::responsive::Emulation;
 use super::terminal_strip::STRIP_HEIGHT;
 use crate::ui::animation_duration;
 use crate::ui::is_same_object;
@@ -150,8 +153,7 @@ impl WindowController {
 
     /// Places tab containers and web views to fit the page panel (`page`). Re-applied every time
     /// because web view autoresizing does not always follow (restored tabs could clip at the top).
-    /// For tabs with the inspector open (the container has non-web-view subviews), WebKit sizes the
-    /// web view, so only the container is placed.
+    /// The page goes in the part of the container left by a docked inspector (`place_page`).
     fn layout_tab_views(&self, page: NSSize) {
         let tabs = self.ivars().tabs.borrow();
         // container.bounds() returns the pre-animation size during animations, so use the target size.
@@ -165,16 +167,23 @@ impl WindowController {
             let host_frame = self
                 .split_frame(tab.id, page)
                 .unwrap_or(NSRect::new(NSPoint::new(0.0, 0.0), page));
-            let (frame, fit) = Self::web_view_frame(tab.responsive, host_frame.size);
             if let Some(host) = super::tabs::tab_host(&tab.web_view) {
                 host.setFrame(host_frame);
-                if !super::reader::has_inspector(&tab.web_view) {
-                    tab.web_view.setFrame(frame);
-                }
+                place_page(&host, &tab.web_view, tab.responsive);
             }
-            super::responsive::set_fit_scale(&tab.web_view, tab.responsive, fit);
         }
         NSAnimationContext::endGrouping();
+    }
+
+    /// Re-places the page of the tab in `host` after the docked inspector resized its slot.
+    pub(super) fn place_page_in_host(&self, host: &NSView) {
+        let tabs = self.ivars().tabs.borrow();
+        let tab = tabs.iter().find(|tab| {
+            super::tabs::tab_host(&tab.web_view).is_some_and(|h| is_same_object(&*h, host))
+        });
+        if let Some(tab) = tab {
+            place_page(host, &tab.web_view, tab.responsive);
+        }
     }
 
     /// `terminal_height` is the current height; `full_height` is the height when open.
@@ -598,4 +607,23 @@ impl WindowController {
         });
         NSAnimationContext::runAnimationGroup(&changes);
     }
+}
+
+/// Places the page in the part of `host` that a docked inspector leaves free (its slot), at the
+/// device size in responsive design mode.
+fn place_page(host: &NSView, web_view: &WKWebView, responsive: Option<Emulation>) {
+    let bounds = NSRect::new(NSPoint::new(0.0, 0.0), host.frame().size);
+    let area = match inspector_slot::slot_of(host) {
+        Some(slot) if super::reader::has_inspector(web_view) => slot.frame(),
+        Some(slot) => {
+            slot.setFrame(bounds);
+            bounds
+        }
+        None => bounds,
+    };
+    let (mut frame, fit) = WindowController::web_view_frame(responsive, area.size);
+    frame.origin.x += area.origin.x;
+    frame.origin.y += area.origin.y;
+    web_view.setFrame(frame);
+    super::responsive::set_fit_scale(web_view, responsive, fit);
 }
