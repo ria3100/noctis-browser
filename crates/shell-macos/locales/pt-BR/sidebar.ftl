@@ -89,3 +89,6 @@ sidebar-clock-line = Linha { $number }
 # Date format patterns (Unicode LDML), e.g. "H:mm"; adapt the examples to the language.
 sidebar-clock-format-description = Exemplos de formato: H:mm (hora), d MMM (data), dd/MM/yyyy, EEEE (dia da semana). Linhas vazias não são exibidas
 sidebar-clock-format-placeholder = Formato (vazio para ocultar)
+sidebar-suggestion-tab = Aba aberta
+sidebar-suggestion-search = Sugestão de busca
+sidebar-suggestion-switch-to-tab = Ir para a aba

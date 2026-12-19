@@ -87,3 +87,5 @@ settings-agent-confirm = 確認する操作
 settings-agent-confirm-description = 取り消しにくい操作（購入・削除などのボタン、フォームの送信、Cookie を付けたリクエスト、Cookie や保存データを読むスクリプト）は常に確認します
 settings-agent-confirm-site = サイトごとに最初だけ
 settings-agent-confirm-risky = 取り消しにくい操作だけ
+settings-search-suggestions = 検索エンジンの候補
+settings-search-suggestions-description = アドレスバーに入力した文字を検索エンジンに送り、候補を表示します（Google・DuckDuckGo・Brave Search）。プライベートウィンドウでは送りません

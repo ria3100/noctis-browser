@@ -30,6 +30,7 @@ const DEFAULTS_NEW_TAB_AGENT: &str = "NewTabOpensAgent";
 const DEFAULTS_AGENT_CONNECTIONS: &str = "AllowAgentConnections";
 
 /// Absent means on.
+const DEFAULTS_SEARCH_SUGGESTIONS: &str = "SearchSuggestions";
 const DEFAULTS_AGENT_CONFIRM_RISKY_ONLY: &str = "AgentConfirmRiskyOnly";
 const DEFAULTS_CLOSE_WINDOW_SHORTCUT: &str = "CloseWindowShortcut";
 
@@ -212,6 +213,17 @@ impl Theme {
         let appearance = name.and_then(NSAppearance::appearanceNamed);
         NSApplication::sharedApplication(mtm).setAppearance(appearance.as_deref());
     }
+}
+
+/// Off by default: typed text is sent to the search engine.
+pub(crate) fn search_suggestions_enabled() -> bool {
+    NSUserDefaults::standardUserDefaults()
+        .boolForKey(&NSString::from_str(DEFAULTS_SEARCH_SUGGESTIONS))
+}
+
+pub(crate) fn set_search_suggestions_enabled(on: bool) {
+    NSUserDefaults::standardUserDefaults()
+        .setBool_forKey(on, &NSString::from_str(DEFAULTS_SEARCH_SUGGESTIONS));
 }
 
 pub(crate) fn search_engine() -> SearchEngine {

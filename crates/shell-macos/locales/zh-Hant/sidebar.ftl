@@ -86,3 +86,6 @@ sidebar-clock-line = 第 { $number } 行
 # Date format patterns (Unicode LDML), e.g. "H:mm"; adapt the examples to the language.
 sidebar-clock-format-description = 格式範例：H:mm（時間）、M月d日（日期）、yyyy/MM/dd、EEEE（星期）。空白行不會顯示
 sidebar-clock-format-placeholder = 格式（留空以隱藏）
+sidebar-suggestion-tab = 開啟的標籤頁
+sidebar-suggestion-search = 搜尋建議
+sidebar-suggestion-switch-to-tab = 切換至標籤頁

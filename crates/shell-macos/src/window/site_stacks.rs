@@ -251,7 +251,7 @@ fn parse_stack_key(sender: &NSMenuItem) -> Option<(String, String)> {
 }
 
 /// Uses the saved URL while the tab sleeps.
-fn tab_url(tab: &Tab) -> String {
+pub(super) fn tab_url(tab: &Tab) -> String {
     match &tab.pending {
         Some(pending) => pending.url.clone(),
         None => tab

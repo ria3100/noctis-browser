@@ -92,3 +92,6 @@ sidebar-clock-line = Riga { $number }
 # Date format patterns (Unicode LDML), e.g. "H:mm"; adapt the examples to the language.
 sidebar-clock-format-description = Esempi di formato: H:mm (ora), d MMM (data), dd/MM/yyyy, EEEE (giorno della settimana). Le righe vuote non vengono mostrate
 sidebar-clock-format-placeholder = Formato (vuoto per nascondere)
+sidebar-suggestion-tab = Pannello aperto
+sidebar-suggestion-search = Suggerimento di ricerca
+sidebar-suggestion-switch-to-tab = Passa al pannello

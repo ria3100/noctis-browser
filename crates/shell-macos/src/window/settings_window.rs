@@ -740,11 +740,21 @@ impl WindowController {
             ),
             (
                 Some(tr!("settings-search")),
-                vec![Row {
-                    title: tr!("settings-search-engine"),
-                    description: Some(tr!("settings-search-engine-description")),
-                    control: self.search_engine_popup(),
-                }],
+                vec![
+                    Row {
+                        title: tr!("settings-search-engine"),
+                        description: Some(tr!("settings-search-engine-description")),
+                        control: self.search_engine_popup(),
+                    },
+                    Row {
+                        title: tr!("settings-search-suggestions"),
+                        description: Some(tr!("settings-search-suggestions-description")),
+                        control: self.settings_switch(
+                            super::settings::search_suggestions_enabled(),
+                            sel!(searchSuggestionsChanged:),
+                        ),
+                    },
+                ],
             ),
             (
                 Some(tr!("settings-translation")),

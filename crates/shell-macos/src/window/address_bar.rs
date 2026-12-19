@@ -6,22 +6,20 @@
 
 use crate::cocoa::select_all_text;
 use objc2::rc::Retained;
-use objc2::runtime::{ProtocolObject, Sel};
+use objc2::runtime::ProtocolObject;
 use objc2::{
     ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
 };
 use objc2_app_kit::{
     NSApplication, NSBox, NSBoxType, NSButton, NSColor, NSControl, NSEvent, NSEventType,
-    NSFocusRingType, NSFont, NSLineBreakMode, NSResponder, NSStackView, NSTextField, NSTextView,
+    NSFocusRingType, NSFont, NSLineBreakMode, NSResponder, NSStackView, NSTextField,
     NSTitlePosition, NSView,
 };
 use objc2_foundation::{NSArray, NSObject, NSObjectProtocol, NSPoint, NSString};
-use url::Url;
 
+use crate::security;
 use crate::ui::{is_same_object, secondary_symbol_button, symbol_image};
-use crate::webkit::load;
 use crate::window::WindowController;
-use crate::{library, security, suggestions};
 
 define_class!(
     /// Container of the address bar contents. Clicks in the empty space above or below the text
@@ -393,87 +391,6 @@ impl WindowController {
             .address_bar
             .get()
             .is_some_and(|a| is_same_object(&**a, control))
-    }
-
-    /// Handles ↑↓ to choose suggestions and esc to close them. Returns true if handled.
-    pub(crate) fn address_bar_command(&self, text_view: &NSTextView, command: Sel) -> bool {
-        let Some(popup) = self.ivars().suggestions.get().filter(|p| p.is_visible()) else {
-            return false;
-        };
-        let delta = if command == sel!(moveDown:) {
-            1
-        } else if command == sel!(moveUp:) {
-            -1
-        } else if command == sel!(cancelOperation:) {
-            text_view.setString(&NSString::from_str(&popup.typed()));
-            self.hide_suggestions();
-            return true;
-        } else {
-            return false;
-        };
-        if let Some(text) = popup.move_selection(delta) {
-            text_view.setString(&NSString::from_str(&text));
-        }
-        true
-    }
-
-    pub(crate) fn update_suggestions(&self) {
-        let (Some(window), Some(address_bar), Some(anchor)) = (
-            self.ivars().window.get(),
-            self.ivars().address_bar.get(),
-            self.ivars().address_box.get(),
-        ) else {
-            return;
-        };
-        let typed = address_bar.currentEditor().map_or_else(
-            || address_bar.stringValue().to_string(),
-            |editor| editor.string().to_string(),
-        );
-        let items = if typed.trim().is_empty() {
-            Vec::new()
-        } else {
-            library::with_storage(&self.library_space(), |s| {
-                s.suggestions(&typed, suggestions::LIMIT)
-            })
-            .and_then(Result::ok)
-            .unwrap_or_default()
-        };
-        let popup = self
-            .ivars()
-            .suggestions
-            .get_or_init(|| suggestions::SuggestionsPopup::new(self.mtm()));
-        popup.show(window, anchor, &typed, items);
-    }
-
-    pub(crate) fn hide_suggestions(&self) {
-        if let Some(popup) = self.ivars().suggestions.get() {
-            popup.hide();
-        }
-    }
-
-    pub(crate) fn suggestion_clicked(&self, index: usize) {
-        let url = self
-            .ivars()
-            .suggestions
-            .get()
-            .and_then(|p| p.url_at(index))
-            .and_then(|u| Url::parse(&u).ok());
-        self.hide_suggestions();
-        let Some(url) = url else {
-            return;
-        };
-        if self.active_web_view().is_none() {
-            self.open_blank_tab();
-        }
-        if let Some(web_view) = self.active_web_view() {
-            if let Some(address_bar) = self.ivars().address_bar.get() {
-                address_bar.setStringValue(&NSString::from_str(url.as_str()));
-            }
-            load(&web_view, &url);
-            if let Some(window) = self.ivars().window.get() {
-                window.makeFirstResponder(Some(&web_view));
-            }
-        }
     }
 
     pub(crate) fn refresh_security_button(&self) {

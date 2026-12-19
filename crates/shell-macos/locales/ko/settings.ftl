@@ -87,3 +87,5 @@ settings-agent-confirm = 확인할 동작
 settings-agent-confirm-description = 되돌리기 어려운 동작(구매·삭제 같은 버튼, 양식 제출, 쿠키를 포함한 요청, 쿠키나 저장 데이터를 읽는 스크립트)은 항상 확인합니다
 settings-agent-confirm-site = 사이트마다 처음만
 settings-agent-confirm-risky = 되돌리기 어려운 동작만
+settings-search-suggestions = 검색 엔진 제안
+settings-search-suggestions-description = 주소 막대에 입력한 내용을 검색 엔진으로 보내 제안을 표시합니다(Google, DuckDuckGo, Brave Search). 개인정보 보호 윈도우에서는 보내지 않습니다

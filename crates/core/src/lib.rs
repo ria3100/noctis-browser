@@ -70,6 +70,34 @@ impl SearchEngine {
         url.query_pairs_mut().append_pair(key, query);
         Some(url)
     }
+
+    /// Search suggestions endpoint answering `[query, [suggestion, ...]]`; `None` for engines
+    /// without one.
+    pub fn suggest_url(self, query: &str) -> Option<Url> {
+        let (base, key) = match self {
+            Self::Google => (
+                "https://suggestqueries.google.com/complete/search?client=firefox",
+                "q",
+            ),
+            Self::DuckDuckGo => ("https://duckduckgo.com/ac/?type=list", "q"),
+            Self::Brave => ("https://search.brave.com/api/suggest", "q"),
+            Self::Bing | Self::YahooJapan => return None,
+        };
+        let mut url = Url::parse(base).ok()?;
+        url.query_pairs_mut().append_pair(key, query);
+        Some(url)
+    }
+}
+
+/// Suggestions from a `suggest_url` response.
+pub fn parse_suggestions(body: &str) -> Vec<String> {
+    serde_json::from_str::<serde_json::Value>(body)
+        .ok()
+        .and_then(|value| value.get(1)?.as_array().cloned())
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|v| v.as_str().map(str::to_owned))
+        .collect()
 }
 
 /// Converts address bar input into a URL to open.
@@ -135,6 +163,16 @@ mod tests {
         resolve_location(input, SearchEngine::DuckDuckGo)
             .unwrap()
             .to_string()
+    }
+
+    #[test]
+    fn parses_suggestion_responses() {
+        assert_eq!(
+            parse_suggestions(r#"["rust",["rust book","rustup"],[],{}]"#),
+            ["rust book", "rustup"]
+        );
+        assert_eq!(parse_suggestions("not json"), Vec::<String>::new());
+        assert!(SearchEngine::Bing.suggest_url("a").is_none());
     }
 
     #[test]

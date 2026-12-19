@@ -87,3 +87,5 @@ settings-agent-confirm = 需要确认的操作
 settings-agent-confirm-description = 难以撤销的操作（点按“购买”“删除”等按钮、提交表单、发送带 Cookie 的请求、读取 Cookie 或存储数据的脚本）始终需要确认
 settings-agent-confirm-site = 每个网站仅首次
 settings-agent-confirm-risky = 仅难以撤销的操作
+settings-search-suggestions = 搜索引擎建议
+settings-search-suggestions-description = 将你在地址栏中输入的内容发送给搜索引擎以显示其建议（Google、DuckDuckGo 和 Brave Search）。无痕浏览窗口中从不发送

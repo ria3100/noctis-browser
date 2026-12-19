@@ -90,3 +90,5 @@ settings-agent-confirm = Azioni da confermare
 settings-agent-confirm-description = Le azioni difficili da annullare (pulsanti come Acquista o Elimina, invio di moduli, richieste con cookie, script che leggono cookie o dati salvati) vengono sempre confermate
 settings-agent-confirm-site = La prima volta su ogni sito
 settings-agent-confirm-risky = Solo quelle difficili da annullare
+settings-search-suggestions = Suggerimenti del motore di ricerca
+settings-search-suggestions-description = Invia ciò che digiti nella barra degli indirizzi al motore di ricerca per mostrarne i suggerimenti (Google, DuckDuckGo e Brave Search). Mai nelle finestre private

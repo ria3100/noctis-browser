@@ -90,3 +90,5 @@ settings-agent-confirm = Acciones que confirmar
 settings-agent-confirm-description = Las acciones difíciles de deshacer (pulsar botones como Comprar o Eliminar, enviar formularios, enviar solicitudes con cookies, scripts que leen cookies o almacenamiento) siempre se confirman
 settings-agent-confirm-site = La primera vez en cada sitio
 settings-agent-confirm-risky = Solo las difíciles de deshacer
+settings-search-suggestions = Sugerencias del buscador
+settings-search-suggestions-description = Envía lo que escribes en la barra de direcciones al buscador para mostrar sus sugerencias (Google, DuckDuckGo y Brave Search). Nunca en ventanas privadas

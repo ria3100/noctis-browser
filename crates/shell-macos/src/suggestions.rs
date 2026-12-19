@@ -2,14 +2,14 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Address bar suggestions (bookmarks and history) shown below the field while typing.
+//! Address bar suggestions (open tabs, bookmarks, history and search suggestions) shown below
+//! the field while typing.
 //!
 //! Rows sit in a non-key child panel so focus stays in the field; ↑↓ select, click/Enter opens.
 
 use crate::cocoa::keep_when_closed;
 use std::cell::{Cell, RefCell};
 
-use noctis_storage::Suggestion;
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
@@ -28,6 +28,38 @@ const PADDING: f64 = 6.0;
 const GAP: f64 = 4.0;
 const CORNER_RADIUS: f64 = 10.0;
 const ICON_SIZE: f64 = 16.0;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    /// An open tab (its raw id) in a window of the same kind.
+    Tab(u64),
+    Bookmark,
+    History,
+    /// A search engine suggestion; `text` is the query.
+    Search,
+}
+
+#[derive(Clone, Debug)]
+pub struct Entry {
+    pub kind: Kind,
+    /// The URL, or the query for `Kind::Search`.
+    pub text: String,
+    pub title: String,
+}
+
+impl Entry {
+    pub fn from_storage(suggestion: noctis_storage::Suggestion) -> Self {
+        Self {
+            kind: if suggestion.bookmarked {
+                Kind::Bookmark
+            } else {
+                Kind::History
+            },
+            text: suggestion.url,
+            title: suggestion.title,
+        }
+    }
+}
 
 pub struct RowIvars {
     index: usize,
@@ -63,12 +95,7 @@ define_class!(
 );
 
 impl SuggestionRow {
-    fn new(
-        mtm: MainThreadMarker,
-        index: usize,
-        suggestion: &Suggestion,
-        width: f64,
-    ) -> Retained<Self> {
+    fn new(mtm: MainThreadMarker, index: usize, suggestion: &Entry, width: f64) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(RowIvars {
             index,
             background: RefCell::new(None),
@@ -95,10 +122,11 @@ impl SuggestionRow {
         );
         this.addSubview(&background);
 
-        let (symbol, description) = if suggestion.bookmarked {
-            ("star.fill", tr!("sidebar-suggestion-bookmark"))
-        } else {
-            ("clock", tr!("sidebar-suggestion-history"))
+        let (symbol, description) = match suggestion.kind {
+            Kind::Tab(_) => ("square.on.square", tr!("sidebar-suggestion-tab")),
+            Kind::Bookmark => ("star.fill", tr!("sidebar-suggestion-bookmark")),
+            Kind::History => ("clock", tr!("sidebar-suggestion-history")),
+            Kind::Search => ("magnifyingglass", tr!("sidebar-suggestion-search")),
         };
         let icon = NSImageView::imageViewWithImage(
             &crate::ui::symbol_image(symbol, &description).expect("SF Symbol exists"),
@@ -111,19 +139,27 @@ impl SuggestionRow {
         ));
         this.addSubview(&icon);
 
-        // Title — URL, with the URL dimmed.
-        let title = if suggestion.title.is_empty() {
-            display_url(&suggestion.url)
+        // Title — URL, with the URL dimmed; open tabs say they switch to the tab.
+        let title = if suggestion.kind == Kind::Search {
+            suggestion.text.clone()
+        } else if suggestion.title.is_empty() {
+            display_url(&suggestion.text)
         } else {
             suggestion.title.clone()
         };
         let label = NSTextField::labelWithString(&NSString::from_str(&title), mtm);
         label.setFont(Some(&NSFont::systemFontOfSize(13.0)));
         label.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
-        let url = NSTextField::labelWithString(
-            &NSString::from_str(&format!("— {}", display_url(&suggestion.url))),
-            mtm,
-        );
+        let detail = match suggestion.kind {
+            Kind::Tab(_) => format!(
+                "— {} · {}",
+                tr!("sidebar-suggestion-switch-to-tab"),
+                display_url(&suggestion.text)
+            ),
+            Kind::Search => String::new(),
+            Kind::Bookmark | Kind::History => format!("— {}", display_url(&suggestion.text)),
+        };
+        let url = NSTextField::labelWithString(&NSString::from_str(&detail), mtm);
         url.setFont(Some(&NSFont::systemFontOfSize(13.0)));
         url.setTextColor(Some(&NSColor::secondaryLabelColor()));
         url.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
@@ -161,7 +197,7 @@ impl SuggestionRow {
 }
 
 /// URL without scheme, `www.` and trailing slash, for display.
-fn display_url(url: &str) -> String {
+pub fn display_url(url: &str) -> String {
     let url = url
         .strip_prefix("https://")
         .or_else(|| url.strip_prefix("http://"))
@@ -174,7 +210,7 @@ pub struct SuggestionsPopup {
     panel: Retained<NSPanel>,
     list: Retained<NSStackView>,
     rows: RefCell<Vec<Retained<SuggestionRow>>>,
-    items: RefCell<Vec<Suggestion>>,
+    items: RefCell<Vec<Entry>>,
     selected: Cell<Option<usize>>,
     /// Text typed before selecting with ↑↓, restored when the selection is cleared.
     typed: RefCell<String>,
@@ -240,7 +276,7 @@ impl SuggestionsPopup {
     }
 
     /// Shows `items` below `anchor`, or hides the list when empty.
-    pub fn show(&self, window: &NSWindow, anchor: &NSView, typed: &str, items: Vec<Suggestion>) {
+    pub fn show(&self, window: &NSWindow, anchor: &NSView, typed: &str, items: Vec<Entry>) {
         if items.is_empty() {
             self.hide();
             return;
@@ -313,7 +349,7 @@ impl SuggestionsPopup {
         };
         self.select(next);
         Some(match next {
-            Some(i) => self.items.borrow()[i].url.clone(),
+            Some(i) => self.items.borrow()[i].text.clone(),
             None => self.typed.borrow().clone(),
         })
     }
@@ -329,7 +365,19 @@ impl SuggestionsPopup {
         self.typed.borrow().clone()
     }
 
-    pub fn url_at(&self, index: usize) -> Option<String> {
-        self.items.borrow().get(index).map(|s| s.url.clone())
+    pub fn entry_at(&self, index: usize) -> Option<Entry> {
+        self.items.borrow().get(index).cloned()
+    }
+
+    /// The entry chosen with ↑↓, if the list is shown.
+    pub fn selected_entry(&self) -> Option<Entry> {
+        if !self.is_visible() {
+            return None;
+        }
+        self.entry_at(self.selected.get()?)
+    }
+
+    pub fn entries(&self) -> Vec<Entry> {
+        self.items.borrow().clone()
     }
 }

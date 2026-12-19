@@ -5,6 +5,7 @@
 //! One browser window: tabs, toolbar, sidebar and bottom terminal.
 
 mod address_bar;
+mod address_suggestions;
 pub(crate) mod agent_client_settings;
 mod agent_prompt_settings;
 pub(crate) mod approval_bar;
@@ -297,6 +298,10 @@ pub(crate) struct Ivars {
     /// Error page navigations, tracked to keep them out of history.
     error_pages: RefCell<Vec<Retained<WKNavigation>>>,
     suggestions: OnceCell<suggestions::SuggestionsPopup>,
+    /// Characters the user had typed at the last address bar change, to complete only while typing forward.
+    address_typed_len: Cell<usize>,
+    /// Incremented per address bar change, to discard late search suggestions.
+    suggestion_generation: Cell<u64>,
     toolbar: OnceCell<Retained<NSToolbar>>,
     /// Blur showing the desktop behind the toolbar.
     toolbar_backdrop: OnceCell<Retained<NSVisualEffectView>>,
@@ -1907,6 +1912,13 @@ define_class!(
                     web_view.reload_page();
                 }
             }
+        }
+
+        #[unsafe(method(searchSuggestionsChanged:))]
+        fn search_suggestions_changed(&self, sender: &objc2_app_kit::NSSwitch) {
+            settings::set_search_suggestions_enabled(
+                sender.state() == objc2_app_kit::NSControlStateValueOn,
+            );
         }
 
         #[unsafe(method(allowAgentApproval:))]

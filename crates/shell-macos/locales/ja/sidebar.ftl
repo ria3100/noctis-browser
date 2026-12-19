@@ -84,3 +84,6 @@ sidebar-clock-weight-bold = 太い
 sidebar-clock-line = { $number } 行目
 sidebar-clock-format-description = 書式の例: H:mm（時刻）、M月d日 (E)、yyyy/MM/dd、EEEE（曜日）。空にした行は出しません
 sidebar-clock-format-placeholder = 書式（空なら出さない）
+sidebar-suggestion-tab = 開いているタブ
+sidebar-suggestion-search = 検索候補
+sidebar-suggestion-switch-to-tab = タブに切り替え

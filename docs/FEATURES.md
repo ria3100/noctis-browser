@@ -49,7 +49,8 @@ A list of noctis features. Every action is also available from the menu bar.
 ## Address bar and search
 
 - A capsule-shaped address bar. Entering a URL opens it; anything else is searched. Clicking it selects all of its contents.
-- While typing, suggestions come from bookmarks and history.
+- While typing, suggestions come from open tabs (in windows of the same kind; choosing one switches to that tab), bookmarks and history. The address bar also completes the first matching site inline, with the completed part selected: ⇥ or → accepts it, ⌫ removes it, and Enter opens the completed address.
+- **Search engine suggestions** (Settings > General > Search, off by default): sends what you type to the search engine and adds its suggestions to the list (Google, DuckDuckGo and Brave Search; Bing and Yahoo! JAPAN have none). Never sent from private windows.
 - On pages with a password field, a key button appears in the address bar (it also appears or disappears for fields added after loading). Clicking it opens the macOS Passwords app (also available from Edit > Open Passwords App). Browsers built on WKWebView cannot read iCloud Keychain passwords, so there is no autofill.
 - The search engine can be Google (default), Bing, DuckDuckGo, Yahoo! JAPAN or Brave Search (in Settings).
 - The lock icon shows the connection security and certificate, and lets you change the site's camera, microphone, location, notification and pop-up permissions in place (Ask, Allow or Don't Allow; not in private windows). Certificate errors are reported on a warning page, and an exception can be allowed.

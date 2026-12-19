@@ -86,3 +86,6 @@ sidebar-clock-line = { $number }행
 # Date format patterns (Unicode LDML), e.g. "H:mm"; adapt the examples to the language.
 sidebar-clock-format-description = 형식 예: H:mm(시간), M월 d일(날짜), yyyy. M. d.(날짜), EEEE(요일). 빈 줄은 표시되지 않습니다
 sidebar-clock-format-placeholder = 형식(비워 두면 숨김)
+sidebar-suggestion-tab = 열린 탭
+sidebar-suggestion-search = 검색 제안
+sidebar-suggestion-switch-to-tab = 탭으로 전환

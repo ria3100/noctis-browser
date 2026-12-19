@@ -90,3 +90,5 @@ settings-agent-confirm = Zu bestätigende Aktionen
 settings-agent-confirm-description = Aktionen, die sich schwer rückgängig machen lassen (Tasten wie Kaufen oder Löschen, Formulare senden, Anfragen mit Cookies, Skripte, die Cookies oder Speicher lesen), werden immer bestätigt
 settings-agent-confirm-site = Beim ersten Mal pro Website
 settings-agent-confirm-risky = Nur schwer rückgängig zu machende
+settings-search-suggestions = Vorschläge der Suchmaschine
+settings-search-suggestions-description = Sendet deine Eingabe in der Adressleiste an die Suchmaschine, um deren Vorschläge zu zeigen (Google, DuckDuckGo und Brave Search). Nie in privaten Fenstern

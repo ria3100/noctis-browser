@@ -87,3 +87,5 @@ settings-agent-confirm = 需要確認的操作
 settings-agent-confirm-description = 難以復原的操作（按下「購買」「刪除」等按鈕、送出表單、傳送附帶 Cookie 的請求、讀取 Cookie 或儲存資料的指令碼）一律需要確認
 settings-agent-confirm-site = 每個網站僅首次
 settings-agent-confirm-risky = 僅難以復原的操作
+settings-search-suggestions = 搜尋引擎建議
+settings-search-suggestions-description = 將你在網址列中輸入的內容傳送給搜尋引擎以顯示其建議（Google、DuckDuckGo 和 Brave Search）。私密瀏覽視窗中一律不傳送

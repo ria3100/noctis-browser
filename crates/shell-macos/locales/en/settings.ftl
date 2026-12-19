@@ -90,3 +90,5 @@ settings-agent-confirm = Actions to Confirm
 settings-agent-confirm-description = Actions that may be hard to undo (pressing buttons such as Buy or Delete, submitting forms, sending requests with cookies, scripts that read cookies or storage) are always confirmed
 settings-agent-confirm-site = First Time on Each Site
 settings-agent-confirm-risky = Only Hard-to-Undo Actions
+settings-search-suggestions = Search Engine Suggestions
+settings-search-suggestions-description = Sends what you type in the address bar to the search engine to show its suggestions (Google, DuckDuckGo and Brave Search). Never in private windows
