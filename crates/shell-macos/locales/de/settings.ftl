@@ -31,6 +31,8 @@ settings-clock = Uhr
 
 settings-tab-sleep = Ungenutzte Tabs ruhen lassen
 settings-tab-sleep-description = Schließt die Seiten von Tabs, die so lange nicht angezeigt wurden, um Speicher freizugeben (sie werden beim Anzeigen neu geladen). Tabs, die Audio wiedergeben, Kamera, Mikrofon oder Bildschirmfreigabe nutzen oder Bild-in-Bild zeigen, werden nicht in den Ruhezustand versetzt
+settings-auto-picture-in-picture = Bild-in-Bild beim Verlassen eines Videos
+settings-auto-picture-in-picture-description = Wenn du von einem Tab mit laufendem Video wegwechselst, läuft das Video im Bild-in-Bild-Modus weiter. Beim Zurückkehren zum Tab wird es wieder dort angezeigt.
 settings-tab-sleep-never = Nie
 settings-tab-sleep-minutes = { $minutes } Minuten
 settings-tab-sleep-hours = { $hours ->

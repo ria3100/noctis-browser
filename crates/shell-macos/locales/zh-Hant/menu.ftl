@@ -55,6 +55,7 @@ menu-translate-page = 翻譯頁面
 menu-show-original = 顯示原文
 menu-translate-bilingual = 翻譯並對照原文
 menu-allow-ads-on-site = 不在此網站上阻擋廣告
+menu-picture-in-picture = 子母畫面
 menu-show-downloads = 顯示下載項目
 
 menu-history = 瀏覽記錄

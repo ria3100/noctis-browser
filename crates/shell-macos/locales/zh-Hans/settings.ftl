@@ -31,6 +31,8 @@ settings-clock = 时钟
 
 settings-tab-sleep = 让未使用的标签页休眠
 settings-tab-sleep-description = 关闭在这段时间内未显示的标签页的页面以释放内存（显示时重新载入）。正在播放音频、使用摄像头、麦克风或屏幕共享，或处于画中画的标签页不会休眠
+settings-auto-picture-in-picture = 离开视频标签页时使用画中画
+settings-auto-picture-in-picture-description = 从正在播放视频的标签页切换到其他标签页时，视频会以画中画继续播放。回到该标签页时恢复。
 settings-tab-sleep-never = 永不
 settings-tab-sleep-minutes = { $minutes } 分钟
 settings-tab-sleep-hours = { $hours } 小时

@@ -31,6 +31,8 @@ settings-clock = Reloj
 
 settings-tab-sleep = Suspender las pestañas sin usar
 settings-tab-sleep-description = Cierra las páginas de las pestañas que no se muestran durante este tiempo para liberar memoria (se vuelven a cargar al mostrarlas). Las pestañas que reproducen audio, usan la cámara, el micrófono o la pantalla compartida, o están en imagen dentro de imagen no se suspenden
+settings-auto-picture-in-picture = Imagen en imagen al salir de un vídeo
+settings-auto-picture-in-picture-description = Al cambiar de una pestaña que reproduce un vídeo, el vídeo sigue en imagen en imagen. Vuelve al regresar a la pestaña.
 settings-tab-sleep-never = Nunca
 settings-tab-sleep-minutes = { $minutes } minutos
 settings-tab-sleep-hours = { $hours ->

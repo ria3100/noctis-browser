@@ -595,6 +595,12 @@ fn page_tool_items(mtm: MainThreadMarker) -> Vec<Retained<NSMenuItem>> {
             Some(sel!(toggleSiteContentBlocking:)),
             "",
         ),
+        item(
+            mtm,
+            &tr!("menu-picture-in-picture"),
+            Some(sel!(togglePictureInPicture:)),
+            "",
+        ),
     ]
 }
 

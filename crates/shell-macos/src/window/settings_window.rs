@@ -815,6 +815,14 @@ impl WindowController {
                         control: self.tab_sleep_popup(),
                     })
                     .chain(self.site_stack_rows())
+                    .chain(std::iter::once(Row {
+                        title: tr!("settings-auto-picture-in-picture"),
+                        description: Some(tr!("settings-auto-picture-in-picture-description")),
+                        control: self.settings_switch(
+                            super::picture_in_picture::auto_enabled(),
+                            sel!(autoPictureInPictureChanged:),
+                        ),
+                    }))
                     .collect(),
                 ),
                 (Some(tr!("settings-new-tab")), self.new_tab_rows()),

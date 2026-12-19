@@ -55,6 +55,7 @@ menu-translate-page = ページを翻訳
 menu-show-original = 原文を表示
 menu-translate-bilingual = 原文と訳文を並べて翻訳
 menu-allow-ads-on-site = このサイトで広告をブロックしない
+menu-picture-in-picture = ピクチャ・イン・ピクチャ
 menu-show-downloads = ダウンロードを表示
 
 menu-history = 履歴

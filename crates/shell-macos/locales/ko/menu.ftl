@@ -55,6 +55,7 @@ menu-translate-page = 페이지 번역
 menu-show-original = 원본 보기
 menu-translate-bilingual = 원문과 함께 번역
 menu-allow-ads-on-site = 이 사이트에서 광고 차단 안 함
+menu-picture-in-picture = PIP 모드
 menu-show-downloads = 다운로드 보기
 
 menu-history = 방문 기록

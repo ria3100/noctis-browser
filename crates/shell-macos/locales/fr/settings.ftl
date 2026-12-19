@@ -31,6 +31,8 @@ settings-clock = Horloge
 
 settings-tab-sleep = Mettre en veille les onglets inutilisés
 settings-tab-sleep-description = Ferme les pages des onglets non affichés pendant cette durée pour libérer de la mémoire (elles se rechargent à l’affichage). Les onglets qui lisent du son, utilisent la caméra, le micro ou le partage d’écran, ou sont en image dans l’image ne sont pas mis en veille
+settings-auto-picture-in-picture = Image dans l’image en quittant une vidéo
+settings-auto-picture-in-picture-description = Lorsque vous quittez un onglet qui lit une vidéo, la vidéo continue en image dans l’image. Elle revient lorsque vous retournez à l’onglet.
 settings-tab-sleep-never = Jamais
 settings-tab-sleep-minutes = { $minutes } minutes
 settings-tab-sleep-hours = { $hours ->

@@ -31,6 +31,8 @@ settings-clock = Clock
 
 settings-tab-sleep = Put unused tabs to sleep
 settings-tab-sleep-description = Closes the pages of tabs not shown for this long to free memory (they reload when shown). Tabs playing audio, using the camera, microphone or screen sharing, or in Picture in Picture don’t sleep
+settings-auto-picture-in-picture = Picture in Picture When Leaving a Video
+settings-auto-picture-in-picture-description = When you switch away from a tab playing a video, the video keeps playing in Picture in Picture. It returns when you come back to the tab.
 settings-tab-sleep-never = Never
 settings-tab-sleep-minutes = { $minutes } minutes
 settings-tab-sleep-hours = { $hours ->

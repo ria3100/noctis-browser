@@ -33,6 +33,8 @@ pub(crate) const PASSWORD_WATCH: &str = include_str!("../js/dist/password-watch.
 pub(crate) const CONSOLE_CAPTURE: &str = expression!("console-capture.js");
 /// Evaluates to the page's favicon URL.
 pub(crate) const FAVICON: &str = expression!("favicon.js");
+/// Evaluates to whether there was a video to toggle Picture in Picture for.
+pub(crate) const PICTURE_IN_PICTURE: &str = expression!("picture-in-picture.js");
 /// Evaluates to a [`Selection`] as JSON, or null.
 pub(crate) const SELECTION: &str = expression!("selection.js");
 /// Evaluate to a [`Collected`] as JSON.

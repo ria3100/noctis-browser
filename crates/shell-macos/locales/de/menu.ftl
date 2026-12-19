@@ -55,6 +55,7 @@ menu-translate-page = Seite übersetzen
 menu-show-original = Original zeigen
 menu-translate-bilingual = Neben dem Original übersetzen
 menu-allow-ads-on-site = Werbung auf dieser Website nicht blockieren
+menu-picture-in-picture = Bild-in-Bild
 menu-show-downloads = Downloads einblenden
 
 menu-history = Verlauf

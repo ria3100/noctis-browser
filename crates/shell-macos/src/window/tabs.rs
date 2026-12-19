@@ -605,7 +605,11 @@ impl WindowController {
         let previous = self.ivars().active_tab.get();
         if let Some(previous) = previous {
             self.touch_tab(previous);
+            if previous != id {
+                self.picture_in_picture_on_leave(previous);
+            }
         }
+        self.picture_in_picture_on_return(id);
         self.ivars().active_tab.set(Some(id));
         self.touch_tab(id);
         self.notify_extension_tab_activated(id, previous);

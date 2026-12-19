@@ -20,6 +20,7 @@ const valued = [
   "selection",
   "translation-collect",
   "translation-bilingual",
+  "picture-in-picture",
 ];
 
 const build = (name: string, valuedEntry: boolean): RolldownOptions => ({

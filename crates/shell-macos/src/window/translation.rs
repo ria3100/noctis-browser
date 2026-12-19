@@ -139,7 +139,7 @@ impl WindowController {
         self.refresh_translate_button();
     }
 
-    fn web_view_of(&self, tab: TabId) -> Option<Retained<WKWebView>> {
+    pub(super) fn web_view_of(&self, tab: TabId) -> Option<Retained<WKWebView>> {
         self.ivars()
             .tabs
             .borrow()

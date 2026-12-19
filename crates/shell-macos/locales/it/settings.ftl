@@ -31,6 +31,8 @@ settings-clock = Orologio
 
 settings-tab-sleep = Sospendi i pannelli inutilizzati
 settings-tab-sleep-description = Chiude le pagine dei pannelli non mostrati per questo tempo per liberare memoria (si ricaricano quando vengono mostrati). I pannelli che riproducono audio, usano fotocamera, microfono o condivisione schermo, o sono in Picture in Picture non vengono sospesi
+settings-auto-picture-in-picture = Picture in Picture quando lasci un video
+settings-auto-picture-in-picture-description = Quando passi da un pannello che riproduce un video a un altro, il video continua in Picture in Picture. Torna nel pannello quando ci ritorni.
 settings-tab-sleep-never = Mai
 settings-tab-sleep-minutes = { $minutes } minuti
 settings-tab-sleep-hours = { $hours ->

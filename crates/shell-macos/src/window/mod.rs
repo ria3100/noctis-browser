@@ -31,6 +31,7 @@ mod page_web_view;
 mod palette;
 pub(crate) mod passwords;
 mod peek;
+pub(crate) mod picture_in_picture;
 mod popups;
 mod reader;
 pub(crate) mod recently_closed;
@@ -1374,6 +1375,20 @@ define_class!(
             }
         }
 
+        #[unsafe(method(togglePictureInPicture:))]
+        fn toggle_picture_in_picture(&self, _sender: Option<&AnyObject>) {
+            if let Some(web_view) = self.active_web_view() {
+                picture_in_picture::toggle(&web_view);
+            }
+        }
+
+        #[unsafe(method(autoPictureInPictureChanged:))]
+        fn auto_picture_in_picture_changed(&self, sender: &objc2_app_kit::NSSwitch) {
+            picture_in_picture::set_auto_enabled(
+                sender.state() == objc2_app_kit::NSControlStateValueOn,
+            );
+        }
+
         #[unsafe(method(toggleActiveTabMute:))]
         fn toggle_active_tab_mute(&self, _sender: Option<&AnyObject>) {
             if let Some(web_view) = self.active_web_view() {
@@ -2354,6 +2369,15 @@ define_class!(
             let is_split = action == Some(sel!(toggleSplitView:));
             let is_unsplit = action == Some(sel!(unsplitTabs:));
             let is_mute = action == Some(sel!(toggleActiveTabMute:));
+            let is_pip = action == Some(sel!(togglePictureInPicture:));
+            if is_pip {
+                let active = self.active_web_view().is_some_and(|w| picture_in_picture::is_active(&w));
+                item.setState(if active {
+                    objc2_app_kit::NSControlStateValueOn
+                } else {
+                    objc2_app_kit::NSControlStateValueOff
+                });
+            }
             if is_mute {
                 let muted = self.active_web_view().is_some_and(|w| is_muted(&w));
                 let title = if muted { tr!("sidebar-media-unmute") } else { tr!("sidebar-media-mute") };
@@ -2410,6 +2434,8 @@ define_class!(
                 self.split_partner().is_some()
             } else if is_mute {
                 self.active_web_view().is_some()
+            } else if is_pip {
+                self.active_web_view().is_some_and(|w| picture_in_picture::has_video(&w))
             } else if is_space {
                 !self.is_private()
             } else {

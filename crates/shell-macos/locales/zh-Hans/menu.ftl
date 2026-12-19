@@ -55,6 +55,7 @@ menu-translate-page = 翻译页面
 menu-show-original = 显示原文
 menu-translate-bilingual = 翻译并对照原文
 menu-allow-ads-on-site = 不在此网站上拦截广告
+menu-picture-in-picture = 画中画
 menu-show-downloads = 显示下载项
 
 menu-history = 历史记录

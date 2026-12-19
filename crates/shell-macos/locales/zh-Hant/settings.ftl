@@ -31,6 +31,8 @@ settings-clock = 時鐘
 
 settings-tab-sleep = 讓未使用的標籤頁進入睡眠
 settings-tab-sleep-description = 關閉在這段時間內未顯示的標籤頁的頁面以釋放記憶體（顯示時重新載入）。正在播放音訊、使用相機、麥克風或螢幕共享，或處於子母畫面的標籤頁不會進入睡眠
+settings-auto-picture-in-picture = 離開影片標籤頁時使用子母畫面
+settings-auto-picture-in-picture-description = 從正在播放影片的標籤頁切換到其他標籤頁時，影片會以子母畫面繼續播放。回到該標籤頁時還原。
 settings-tab-sleep-never = 永不
 settings-tab-sleep-minutes = { $minutes } 分鐘
 settings-tab-sleep-hours = { $hours } 小時

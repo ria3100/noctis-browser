@@ -31,6 +31,8 @@ settings-clock = Relógio
 
 settings-tab-sleep = Suspender abas sem uso
 settings-tab-sleep-description = Fecha as páginas das abas não exibidas por esse tempo para liberar memória (elas são recarregadas ao serem exibidas). Abas reproduzindo áudio, usando a câmera, o microfone ou o compartilhamento de tela, ou em Picture in Picture não entram em repouso
+settings-auto-picture-in-picture = Picture in Picture ao sair de um vídeo
+settings-auto-picture-in-picture-description = Ao mudar de uma aba que reproduz um vídeo, o vídeo continua em Picture in Picture. Ele volta quando você retorna à aba.
 settings-tab-sleep-never = Nunca
 settings-tab-sleep-minutes = { $minutes } minutos
 settings-tab-sleep-hours = { $hours ->

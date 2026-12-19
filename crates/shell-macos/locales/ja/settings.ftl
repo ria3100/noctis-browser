@@ -31,6 +31,8 @@ settings-clock = 時計
 
 settings-tab-sleep = 使っていないタブをスリープ
 settings-tab-sleep-description = この時間表示していないタブのページを閉じて、メモリを空けます（表示すると読み込み直します）。音を出しているタブ、カメラ・マイク・画面共有を使っているタブ、ピクチャ・イン・ピクチャ中のタブはスリープしません
+settings-auto-picture-in-picture = 動画のタブから離れたらピクチャ・イン・ピクチャにする
+settings-auto-picture-in-picture-description = 動画を再生中のタブから別のタブに移ると、動画をピクチャ・イン・ピクチャで再生し続けます。タブに戻ると元に戻ります。
 settings-tab-sleep-never = しない
 settings-tab-sleep-minutes = { $minutes } 分
 settings-tab-sleep-hours = { $hours } 時間

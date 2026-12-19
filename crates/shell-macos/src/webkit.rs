@@ -107,6 +107,11 @@ fn make_configuration(
             Some(&NSNumber::new_bool(true)),
             &NSString::from_str("mediaDevicesEnabled"),
         );
+        // Private preference allowing videos in Picture in Picture; off by default in WKWebView.
+        configuration.preferences().setValue_forKey(
+            Some(&NSNumber::new_bool(true)),
+            &NSString::from_str("allowsPictureInPictureMediaPlayback"),
+        );
         // Fullscreen API; off by default in WKWebView.
         configuration
             .preferences()
