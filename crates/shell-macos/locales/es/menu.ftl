@@ -41,6 +41,7 @@ menu-summarize-page = Resumir esta página con IA
 menu-ask-about-page = Preguntar a la IA sobre esta página
 menu-open-location = Abrir ubicación
 menu-reload = Volver a cargar la página
+menu-reload-from-origin = Volver a cargar la página sin caché
 menu-back = Atrás
 menu-forward = Adelante
 menu-zoom-in = Ampliar

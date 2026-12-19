@@ -41,6 +41,7 @@ menu-summarize-page = AI로 이 페이지 요약
 menu-ask-about-page = 이 페이지에 대해 AI에게 묻기
 menu-open-location = 위치 열기
 menu-reload = 페이지 다시 로드
+menu-reload-from-origin = 캐시 없이 페이지 다시 로드
 menu-back = 뒤로
 menu-forward = 앞으로
 menu-zoom-in = 확대

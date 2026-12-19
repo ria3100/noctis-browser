@@ -1744,6 +1744,13 @@ define_class!(
             }
         }
 
+        #[unsafe(method(reloadFromOrigin:))]
+        fn reload_from_origin_action(&self, _sender: Option<&AnyObject>) {
+            if let Some(web_view) = self.active_web_view() {
+                web_view.reload_from_origin();
+            }
+        }
+
         /// Stops instead while loading.
         #[unsafe(method(reloadOrStop:))]
         fn reload_or_stop(&self, _sender: Option<&AnyObject>) {

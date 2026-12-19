@@ -41,6 +41,7 @@ menu-summarize-page = このページを AI で要約
 menu-ask-about-page = このページについて AI に質問
 menu-open-location = 場所を開く
 menu-reload = 再読み込み
+menu-reload-from-origin = キャッシュを使わずに再読み込み
 menu-back = 戻る
 menu-forward = 進む
 menu-zoom-in = 拡大

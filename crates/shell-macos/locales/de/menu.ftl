@@ -41,6 +41,7 @@ menu-summarize-page = Seite mit KI zusammenfassen
 menu-ask-about-page = KI zu dieser Seite fragen
 menu-open-location = Adresse öffnen
 menu-reload = Seite neu laden
+menu-reload-from-origin = Seite ohne Cache neu laden
 menu-back = Zurück
 menu-forward = Vorwärts
 menu-zoom-in = Vergrößern

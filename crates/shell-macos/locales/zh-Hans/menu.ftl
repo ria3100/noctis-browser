@@ -41,6 +41,7 @@ menu-summarize-page = 用 AI 总结此页面
 menu-ask-about-page = 向 AI 询问此页面
 menu-open-location = 打开位置
 menu-reload = 重新载入页面
+menu-reload-from-origin = 不使用缓存重新载入页面
 menu-back = 返回
 menu-forward = 前进
 menu-zoom-in = 放大

@@ -41,6 +41,7 @@ menu-summarize-page = Summarize This Page with AI
 menu-ask-about-page = Ask AI About This Page
 menu-open-location = Open Location
 menu-reload = Reload Page
+menu-reload-from-origin = Reload Page Without Cache
 menu-back = Back
 menu-forward = Forward
 menu-zoom-in = Zoom In

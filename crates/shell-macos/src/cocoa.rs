@@ -123,6 +123,8 @@ pub(crate) trait WebViewExt {
     /// `base` is both the base for relative URLs and the URL shown in the address bar.
     fn load_html(&self, html: &str, base: Option<&NSURL>) -> Option<Retained<WKNavigation>>;
     fn reload_page(&self);
+    /// Reloads without using cached responses.
+    fn reload_from_origin(&self);
     fn go_back(&self);
     fn go_forward(&self);
     fn stop_loading(&self);
@@ -168,6 +170,10 @@ impl WebViewExt for WKWebView {
     fn reload_page(&self) {
         // SAFETY: No-argument method.
         unsafe { self.reload() };
+    }
+    fn reload_from_origin(&self) {
+        // SAFETY: No-argument method.
+        unsafe { self.reloadFromOrigin() };
     }
     fn go_back(&self) {
         // SAFETY: No-argument method; does nothing if it can't go back.

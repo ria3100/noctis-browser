@@ -406,6 +406,15 @@ fn view_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
                 "l",
             ),
             item(mtm, &tr!("menu-reload"), Some(sel!(reloadPage:)), "r"),
+            with_modifiers(
+                item(
+                    mtm,
+                    &tr!("menu-reload-from-origin"),
+                    Some(sel!(reloadFromOrigin:)),
+                    "r",
+                ),
+                COMMAND_SHIFT.union(NSEventModifierFlags::Option),
+            ),
             NSMenuItem::separatorItem(mtm),
         ]
         .into_iter()
