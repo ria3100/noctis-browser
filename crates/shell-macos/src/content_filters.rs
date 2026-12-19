@@ -4,7 +4,8 @@
 
 //! Ad and tracker blocking from filter lists (EasyList etc.), plus hiding cookie consent banners.
 //!
-//! Lists are downloaded at launch and every `UPDATE_INTERVAL` (not bundled), saved, converted by
+//! Lists are downloaded at launch when older than `UPDATE_INTERVAL`, then checked hourly (not
+//! bundled), and settings can update them at once. They are saved, converted by
 //! `noctis_core::filter_list`, and compiled into one WKContentRuleList per list; WebKit caches the
 //! compiled lists across launches. Rules are shared by all spaces. Sites allowed via the address bar
 //! shield (from every space) are appended to each list as exceptions, because WebKit exceptions only
@@ -30,23 +31,29 @@ const LISTS: [(&str, &str); 4] = [
         "easyprivacy",
         "https://easylist.to/easylist/easyprivacy.txt",
     ),
-    // EasyList Cookie
     (
         "cookie",
         "https://secure.fanboy.co.nz/fanboy-cookiemonster.txt",
     ),
-    // AdGuard Japanese
     (
         "japanese",
         "https://filters.adtidy.org/extension/ublock/filters/7.txt",
     ),
 ];
 
-/// Seconds (4 days).
-const UPDATE_INTERVAL: i64 = 4 * 24 * 3600;
+/// Names shown in settings (the lists' own names), by storage name.
+const LIST_NAMES: [(&str, &str); 4] = [
+    ("easylist", "EasyList"),
+    ("easyprivacy", "EasyPrivacy"),
+    ("cookie", "EasyList Cookie"),
+    ("japanese", "AdGuard Japanese"),
+];
 
-/// Seconds (6 hours).
-const CHECK_SECONDS: f64 = 6.0 * 3600.0;
+/// Seconds (1 day).
+const UPDATE_INTERVAL: i64 = 24 * 3600;
+
+/// Seconds (1 hour).
+const CHECK_SECONDS: f64 = 3600.0;
 
 /// Bump to recompile from the saved lists.
 const CONVERTER_VERSION: u32 = 1;
@@ -66,6 +73,55 @@ thread_local! {
     /// Run once all lists are compiled (e.g. reload tabs of a site whose exception changed).
     static AFTER_BUILD: RefCell<Vec<Box<dyn FnOnce()>>> = const { RefCell::new(Vec::new()) };
     static STARTED: Cell<bool> = const { Cell::new(false) };
+    /// Lists being downloaded, and those whose last download failed.
+    static DOWNLOADING: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
+    static FAILED: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
+    /// Download times in this launch (also kept when the profile saves nothing).
+    static DOWNLOADED: RefCell<Vec<(&'static str, i64)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// What settings show about one list.
+pub(crate) struct ListStatus {
+    pub(crate) name: &'static str,
+    /// UNIX seconds of the last successful download.
+    pub(crate) updated: Option<i64>,
+    pub(crate) downloading: bool,
+    pub(crate) failed: bool,
+}
+
+pub(crate) fn statuses() -> Vec<ListStatus> {
+    LIST_NAMES
+        .iter()
+        .map(|&(key, name)| {
+            let saved = NSUserDefaults::standardUserDefaults()
+                .integerForKey(&NSString::from_str(&format!("{DEFAULTS_UPDATED}{key}")));
+            let saved = i64::try_from(saved)
+                .ok()
+                .filter(|&t| t > 0 && read_saved(key).is_some());
+            let recent =
+                DOWNLOADED.with(|d| d.borrow().iter().find(|(n, _)| *n == key).map(|&(_, t)| t));
+            ListStatus {
+                name,
+                updated: recent.or(saved),
+                downloading: DOWNLOADING.with(|d| d.borrow().contains(&key)),
+                failed: FAILED.with(|f| f.borrow().contains(&key)),
+            }
+        })
+        .collect()
+}
+
+pub(crate) fn is_downloading() -> bool {
+    DOWNLOADING.with(|d| !d.borrow().is_empty())
+}
+
+/// Downloads every list now, whatever its age.
+pub(crate) fn update_now() {
+    if !STARTED.with(Cell::get) {
+        start();
+    }
+    for (name, url) in LISTS {
+        download(name, url);
+    }
 }
 
 pub(crate) fn rule_lists() -> Vec<Retained<WKContentRuleList>> {
@@ -154,6 +210,11 @@ fn download(name: &'static str, url: &'static str) {
     let Some(address) = NSURL::URLWithString(&NSString::from_str(url)) else {
         return;
     };
+    if DOWNLOADING.with(|d| d.borrow().contains(&name)) {
+        return;
+    }
+    DOWNLOADING.with(|d| d.borrow_mut().push(name));
+    crate::window::filter_lists_changed();
     begin();
     let handler = RcBlock::new(
         move |data: *mut NSData, response: *mut NSURLResponse, _error: *mut NSError| {
@@ -169,7 +230,21 @@ fn download(name: &'static str, url: &'static str) {
                 .filter(|t| t.contains("[Adblock") || t.starts_with('!'));
             // Called on an NSURLSession thread; continue on the main thread.
             on_main(move || {
+                DOWNLOADING.with(|d| d.borrow_mut().retain(|n| *n != name));
+                FAILED.with(|f| {
+                    let mut failed = f.borrow_mut();
+                    failed.retain(|n| *n != name);
+                    if text.is_none() {
+                        failed.push(name);
+                    }
+                });
+                crate::window::filter_lists_changed();
                 if let Some(text) = text.clone() {
+                    DOWNLOADED.with(|d| {
+                        let mut downloaded = d.borrow_mut();
+                        downloaded.retain(|(n, _)| *n != name);
+                        downloaded.push((name, crate::library::now()));
+                    });
                     save_text(name, &text);
                     build(name, text);
                 } else {

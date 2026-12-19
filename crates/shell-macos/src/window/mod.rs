@@ -89,6 +89,13 @@ pub(crate) fn refresh_content_blocking() {
     }
 }
 
+/// Filter list downloads started or ended: updates the Privacy settings shown.
+pub(crate) fn filter_lists_changed() {
+    for controller in all_controllers() {
+        controller.refresh_settings_pane(settings_window::Pane::Privacy);
+    }
+}
+
 /// Reloads tabs showing `domain` (without leading www.) in all windows.
 pub(crate) fn reload_tabs_on_domain(domain: &str) {
     for controller in all_controllers() {
@@ -1966,6 +1973,11 @@ define_class!(
         #[unsafe(method(screenshotPage:))]
         fn screenshot_page_action(&self, _sender: Option<&AnyObject>) {
             self.screenshot_page();
+        }
+
+        #[unsafe(method(updateFilterLists:))]
+        fn update_filter_lists(&self, _sender: Option<&AnyObject>) {
+            crate::content_filters::update_now();
         }
 
         #[unsafe(method(copyPageUrl:))]

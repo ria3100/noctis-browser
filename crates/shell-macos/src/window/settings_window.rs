@@ -17,7 +17,9 @@ use objc2_app_kit::{
     NSTextField, NSTitlePosition, NSUserInterfaceLayoutOrientation, NSView, NSVisualEffectView,
     NSWindow,
 };
-use objc2_foundation::{NSEdgeInsets, NSObject, NSSize, NSString, NSURL};
+use objc2_foundation::{
+    NSDate, NSDateFormatter, NSDateFormatterStyle, NSEdgeInsets, NSObject, NSSize, NSString, NSURL,
+};
 
 use super::WindowController;
 use super::address_bar::ADDRESS_BAR_FILL_ALPHA;
@@ -833,6 +835,7 @@ impl WindowController {
                         self.cookie_consent_row(),
                     ],
                 ),
+                (Some(tr!("settings-filter-lists")), self.filter_list_rows()),
                 (
                     Some(tr!("settings-browsing-data")),
                     vec![
@@ -920,6 +923,55 @@ impl WindowController {
                 sel!(useTerminalChanged:),
             ),
         }
+    }
+
+    fn filter_list_rows(&self) -> Vec<Row> {
+        let formatter = NSDateFormatter::new();
+        formatter.setDateStyle(NSDateFormatterStyle::MediumStyle);
+        formatter.setTimeStyle(NSDateFormatterStyle::ShortStyle);
+        formatter.setLocale(Some(&super::sidebar_widgets::clock_locale()));
+        let mut rows: Vec<Row> = crate::content_filters::statuses()
+            .into_iter()
+            .map(|list| {
+                #[expect(clippy::cast_precision_loss, reason = "UNIX seconds")]
+                let updated = list.updated.map(|seconds| {
+                    formatter
+                        .stringFromDate(&NSDate::dateWithTimeIntervalSince1970(seconds as f64))
+                        .to_string()
+                });
+                let status = if list.downloading {
+                    tr!("settings-filter-list-updating")
+                } else {
+                    match (updated, list.failed) {
+                        (Some(date), false) => tr!("settings-filter-list-updated", date = date),
+                        (Some(date), true) => tr!("settings-filter-list-failed", date = date),
+                        (None, _) => tr!("settings-filter-list-never"),
+                    }
+                };
+                let label = NSTextField::labelWithString(&NSString::from_str(&status), self.mtm());
+                label.setTextColor(Some(&NSColor::secondaryLabelColor()));
+                Row {
+                    title: list.name.to_owned(),
+                    description: None,
+                    control: Retained::into_super(Retained::into_super(label)),
+                }
+            })
+            .collect();
+        let update = button(
+            self.mtm(),
+            &tr!("settings-filter-lists-update"),
+            self,
+            sel!(updateFilterLists:),
+        );
+        update.setEnabled(
+            crate::content_blocker::enabled() && !crate::content_filters::is_downloading(),
+        );
+        rows.push(Row {
+            title: tr!("settings-filter-lists-update-title"),
+            description: Some(tr!("settings-filter-lists-update-description")),
+            control: Retained::into_super(Retained::into_super(update)),
+        });
+        rows
     }
 
     fn download_rows(&self) -> Vec<Row> {
