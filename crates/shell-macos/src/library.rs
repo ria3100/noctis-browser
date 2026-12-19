@@ -174,6 +174,8 @@ fn bookmarks_changed() {
     }
     for app in crate::window::all_controllers() {
         app.refresh_bookmark_button();
+        // Tab context menus show Add or Remove Bookmark.
+        app.refresh_tab_list();
     }
 }
 

@@ -46,6 +46,7 @@ mod split_sidebar;
 mod tab_activity;
 mod tab_drag;
 pub(crate) mod tab_groups;
+mod tab_menu;
 pub(crate) mod tab_sleep;
 mod tabs;
 mod terminal_notify;
@@ -1384,6 +1385,41 @@ define_class!(
         #[unsafe(method(peekHoveredLink:))]
         fn peek_hovered_link_action(&self, _sender: Option<&AnyObject>) {
             self.peek_hovered_link();
+        }
+
+        #[unsafe(method(reloadTabMenuItem:))]
+        fn reload_tab_menu_item(&self, sender: &NSMenuItem) {
+            if let Some(id) = TabId::from_tag(sender.tag()) {
+                self.reload_tab(id);
+            }
+        }
+
+        #[unsafe(method(duplicateTabMenuItem:))]
+        fn duplicate_tab_menu_item(&self, sender: &NSMenuItem) {
+            if let Some(id) = TabId::from_tag(sender.tag()) {
+                self.duplicate_tab(id);
+            }
+        }
+
+        #[unsafe(method(copyTabURLMenuItem:))]
+        fn copy_tab_url_menu_item(&self, sender: &NSMenuItem) {
+            if let Some(id) = TabId::from_tag(sender.tag()) {
+                self.copy_tab_url(id);
+            }
+        }
+
+        #[unsafe(method(bookmarkTabMenuItem:))]
+        fn bookmark_tab_menu_item(&self, sender: &NSMenuItem) {
+            if let Some(id) = TabId::from_tag(sender.tag()) {
+                self.bookmark_tab(id);
+            }
+        }
+
+        #[unsafe(method(muteTabMenuItem:))]
+        fn mute_tab_menu_item(&self, sender: &NSMenuItem) {
+            if let Some(id) = TabId::from_tag(sender.tag()) {
+                self.mute_tab(id);
+            }
         }
 
         #[unsafe(method(closeTabMenuItem:))]

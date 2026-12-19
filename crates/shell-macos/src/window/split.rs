@@ -344,6 +344,7 @@ impl WindowController {
     pub(super) fn tab_context_menu(&self, id: TabId) -> Retained<NSMenu> {
         let mtm = self.mtm();
         let menu = NSMenu::new(mtm);
+        self.add_tab_page_items(&menu, id);
         let active = self.ivars().active_tab.get();
         if self.split_partner_of(id).is_some() {
             let item = menu_item(
