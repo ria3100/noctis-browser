@@ -48,7 +48,7 @@ A list of noctis features. Every action is also available from the menu bar.
 - While typing, suggestions come from bookmarks and history.
 - On pages with a password field, a key button appears in the address bar (it also appears or disappears for fields added after loading). Clicking it opens the macOS Passwords app (also available from Edit > Open Passwords App). Browsers built on WKWebView cannot read iCloud Keychain passwords, so there is no autofill.
 - The search engine can be Google (default), Bing, DuckDuckGo, Yahoo! JAPAN or Brave Search (in Settings).
-- The lock icon shows the connection security and certificate. Certificate errors are reported on a warning page, and an exception can be allowed.
+- The lock icon shows the connection security and certificate, and lets you change the site's camera, microphone, location, notification and pop-up permissions in place (Ask, Allow or Don't Allow; not in private windows). Certificate errors are reported on a warning page, and an exception can be allowed.
 
 ## New tab page
 

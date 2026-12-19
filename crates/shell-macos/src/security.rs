@@ -312,6 +312,9 @@ impl WindowController {
         alert.setMessageText(&NSString::from_str(&title));
         alert.setInformativeText(&NSString::from_str(&message));
         alert.addButtonWithTitle(&NSString::from_str(&tr!("privacy-ok")));
+        if let Some(controls) = self.site_permission_controls(web_view) {
+            alert.setAccessoryView(Some(&controls));
+        }
         // SAFETY: WKWebView's serverTrust returns an unowned SecTrustRef, or NULL.
         let trust: *const OpaqueSecTrust = unsafe { msg_send![web_view, serverTrust] };
         let can_show_certificate = state != State::NotEncrypted && !trust.is_null();
@@ -321,6 +324,7 @@ impl WindowController {
         let this = self.retain();
         let web_view = web_view.retain();
         self.present_alert_sheet(&alert, move |response| {
+            crate::window::site_info::end();
             if can_show_certificate && response == NSAlertSecondButtonReturn {
                 this.show_certificate(&web_view);
             }

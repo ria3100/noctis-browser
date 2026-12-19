@@ -37,6 +37,7 @@ pub(crate) mod settings;
 pub(crate) mod settings_window;
 mod sidebar;
 mod sidebar_widgets;
+pub(crate) mod site_info;
 mod site_stacks;
 pub(crate) mod space_terminal;
 mod spaces;
@@ -1073,6 +1074,13 @@ define_class!(
         fn show_security_info(&self, _sender: Option<&AnyObject>) {
             if let Some(web_view) = self.active_web_view() {
                 self.present_security_info(&web_view);
+            }
+        }
+
+        #[unsafe(method(sitePermissionChosen:))]
+        fn site_permission_chosen(&self, sender: &objc2_app_kit::NSPopUpButton) {
+            if let Some(item) = sender.selectedItem() {
+                site_info::choose(item.tag());
             }
         }
 
