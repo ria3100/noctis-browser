@@ -17,25 +17,31 @@ const CODEX_TABLE: &str = "[mcp_servers.noctis]";
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Client {
     ClaudeCode,
+    ClaudeDesktop,
     Codex,
     Cursor,
     Gemini,
+    OpenCode,
 }
 
 impl Client {
-    pub(crate) const ALL: [Client; 4] = [
+    pub(crate) const ALL: [Client; 6] = [
         Client::ClaudeCode,
+        Client::ClaudeDesktop,
         Client::Codex,
         Client::Cursor,
         Client::Gemini,
+        Client::OpenCode,
     ];
 
     pub(crate) fn title(self) -> &'static str {
         match self {
             Client::ClaudeCode => "Claude Code",
+            Client::ClaudeDesktop => "Claude Desktop",
             Client::Codex => "Codex",
             Client::Cursor => "Cursor",
             Client::Gemini => "Gemini CLI",
+            Client::OpenCode => "OpenCode",
         }
     }
 
@@ -43,9 +49,20 @@ impl Client {
     fn file(self) -> &'static str {
         match self {
             Client::ClaudeCode => ".claude.json",
+            Client::ClaudeDesktop => {
+                "Library/Application Support/Claude/claude_desktop_config.json"
+            }
             Client::Codex => ".codex/config.toml",
             Client::Cursor => ".cursor/mcp.json",
             Client::Gemini => ".gemini/settings.json",
+            // OpenCode also reads opencode.jsonc; that one is used when it is the only file.
+            Client::OpenCode
+                if home_file(OPENCODE_JSONC).is_some_and(|p| p.exists())
+                    && !home_file(OPENCODE_JSON).is_some_and(|p| p.exists()) =>
+            {
+                OPENCODE_JSONC
+            }
+            Client::OpenCode => OPENCODE_JSON,
         }
     }
 
@@ -53,8 +70,83 @@ impl Client {
         format!("~/{}", self.file())
     }
 
-    fn path(self) -> Option<PathBuf> {
-        Some(PathBuf::from(std::env::var_os("HOME")?).join(self.file()))
+    /// The config file noctis is registered in.
+    pub(crate) fn path(self) -> Option<PathBuf> {
+        home_file(self.file())
+    }
+
+    /// What registering adds, as the user would add it by hand: the command to run for Claude
+    /// Code, otherwise the part of the config file.
+    pub(crate) fn snippet(self, bridge: &str) -> String {
+        match self {
+            Client::ClaudeCode => format!(
+                "claude mcp add --scope user {SERVER_NAME} -- {}",
+                shell_quote(bridge)
+            ),
+            Client::Codex => codex_with("", Some(bridge)),
+            Client::ClaudeDesktop | Client::Cursor | Client::Gemini | Client::OpenCode => {
+                let mut config = Map::new();
+                self.insert(&mut config, bridge);
+                let mut text =
+                    serde_json::to_string_pretty(&Value::Object(config)).unwrap_or_default();
+                text.push('\n');
+                text
+            }
+        }
+    }
+
+    /// Adds the noctis server to a JSON config; `None` if the config has an unexpected shape.
+    fn insert(self, config: &mut Map<String, Value>, bridge: &str) -> Option<()> {
+        let (servers, entry) = if self == Client::OpenCode {
+            let servers = object_entry(object_entry(config, "mcp")?, "servers")?;
+            (servers, json!({ "type": "local", "command": [bridge] }))
+        } else {
+            (
+                object_entry(config, "mcpServers")?,
+                json!({ "command": bridge }),
+            )
+        };
+        servers.insert(SERVER_NAME.to_owned(), entry);
+        Some(())
+    }
+
+    fn remove(self, config: &mut Map<String, Value>) -> Option<()> {
+        let servers = if self == Client::OpenCode {
+            object_entry(object_entry(config, "mcp")?, "servers")?
+        } else {
+            object_entry(config, "mcpServers")?
+        };
+        servers.remove(SERVER_NAME);
+        Some(())
+    }
+}
+
+const OPENCODE_JSON: &str = ".config/opencode/opencode.json";
+const OPENCODE_JSONC: &str = ".config/opencode/opencode.jsonc";
+
+fn home_file(file: &str) -> Option<PathBuf> {
+    Some(PathBuf::from(std::env::var_os("HOME")?).join(file))
+}
+
+/// The object under `key`, created if missing; `None` if it is not an object.
+fn object_entry<'a>(
+    map: &'a mut Map<String, Value>,
+    key: &str,
+) -> Option<&'a mut Map<String, Value>> {
+    map.entry(key)
+        .or_insert_with(|| Value::Object(Map::new()))
+        .as_object_mut()
+}
+
+/// Quotes `text` for a POSIX shell when it contains anything but safe characters.
+fn shell_quote(text: &str) -> String {
+    if text
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || "/._-+".contains(c))
+    {
+        text.to_owned()
+    } else {
+        format!("'{}'", text.replace('\'', "'\\''"))
     }
 }
 
@@ -68,6 +160,15 @@ pub(crate) fn registered(client: Client) -> Option<String> {
         });
     }
     let config: Value = serde_json::from_str(&text).ok()?;
+    if client == Client::OpenCode {
+        // Also reads the older layout without `servers`.
+        let mcp = config.get("mcp")?;
+        let server = mcp
+            .get("servers")
+            .and_then(|s| s.get(SERVER_NAME))
+            .or_else(|| mcp.get(SERVER_NAME))?;
+        return server.get("command")?.get(0)?.as_str().map(str::to_owned);
+    }
     config
         .get("mcpServers")?
         .get(SERVER_NAME)?
@@ -85,9 +186,9 @@ pub(crate) fn register(client: Client) -> Result<(), String> {
             claude(&["mcp", "add", "--scope", "user", SERVER_NAME, "--", &bridge])
         }
         Client::Codex => edit_text(client, |text| Some(codex_with(text, Some(&bridge)))),
-        Client::Cursor | Client::Gemini => edit_json(client, |servers| {
-            servers.insert(SERVER_NAME.to_owned(), json!({ "command": bridge }));
-        }),
+        Client::ClaudeDesktop | Client::Cursor | Client::Gemini | Client::OpenCode => {
+            edit_json(client, |config| client.insert(config, &bridge))
+        }
     }
 }
 
@@ -95,9 +196,9 @@ pub(crate) fn unregister(client: Client) -> Result<(), String> {
     match client {
         Client::ClaudeCode => claude(&["mcp", "remove", "--scope", "user", SERVER_NAME]),
         Client::Codex => edit_text(client, |text| Some(codex_with(text, None))),
-        Client::Cursor | Client::Gemini => edit_json(client, |servers| {
-            servers.remove(SERVER_NAME);
-        }),
+        Client::ClaudeDesktop | Client::Cursor | Client::Gemini | Client::OpenCode => {
+            edit_json(client, |config| client.remove(config))
+        }
     }
 }
 
@@ -146,19 +247,18 @@ fn edit_text(client: Client, change: impl FnOnce(&str) -> Option<String>) -> Res
         })
 }
 
-fn edit_json(client: Client, change: impl FnOnce(&mut Map<String, Value>)) -> Result<(), String> {
+/// `change` edits the whole config object and returns `None` if its shape is unexpected.
+fn edit_json(
+    client: Client,
+    change: impl FnOnce(&mut Map<String, Value>) -> Option<()>,
+) -> Result<(), String> {
     edit_text(client, |text| {
         let mut config = if text.trim().is_empty() {
             Value::Object(Map::new())
         } else {
             serde_json::from_str::<Value>(text).ok()?
         };
-        let servers = config
-            .as_object_mut()?
-            .entry("mcpServers")
-            .or_insert_with(|| Value::Object(Map::new()))
-            .as_object_mut()?;
-        change(servers);
+        change(config.as_object_mut()?)?;
         let mut text = serde_json::to_string_pretty(&config).ok()?;
         text.push('\n');
         Some(text)
@@ -239,5 +339,19 @@ mod tests {
     fn codex_removes_child_tables() {
         let text = "[mcp_servers.noctis]\ncommand = \"a\"\n[mcp_servers.noctis.env]\nX = \"1\"\n[other]\ny = 1\n";
         assert_eq!(codex_with(text, None), "[other]\ny = 1\n");
+    }
+
+    #[test]
+    fn snippets_match_each_format() {
+        let bridge = "/Applications/noctis.app/Contents/MacOS/noctis-agent";
+        let open_code: Value = serde_json::from_str(&Client::OpenCode.snippet(bridge)).unwrap();
+        assert_eq!(open_code["mcp"]["servers"]["noctis"]["command"][0], bridge);
+        assert_eq!(open_code["mcp"]["servers"]["noctis"]["type"], "local");
+        let desktop: Value = serde_json::from_str(&Client::ClaudeDesktop.snippet(bridge)).unwrap();
+        assert_eq!(desktop["mcpServers"]["noctis"]["command"], bridge);
+        assert_eq!(
+            Client::ClaudeCode.snippet("/a b/noctis-agent"),
+            "claude mcp add --scope user noctis -- '/a b/noctis-agent'"
+        );
     }
 }
