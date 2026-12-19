@@ -50,6 +50,7 @@ define_class!(
             let _: () = unsafe { msg_send![super(self), willOpenMenu: menu, withEvent: event] };
             if let Some(controller) = self.window().and_then(|w| controller_for_window(&w)) {
                 controller.add_peek_menu_item(menu);
+                controller.add_translate_menu_item(menu);
                 controller.add_ai_menu_items(menu);
             }
         }
@@ -71,6 +72,19 @@ impl PageWebView {
 }
 
 impl WindowController {
+    /// Translate Page, or Show Original while translating or translated.
+    fn add_translate_menu_item(&self, menu: &NSMenu) {
+        let title = match self.active_translation() {
+            super::translation::Translation::Original => tr!("menu-translate-page"),
+            _ => tr!("menu-show-original"),
+        };
+        let mtm = self.mtm();
+        menu.addItem(&NSMenuItem::separatorItem(mtm));
+        let item = menu_item(mtm, &title, Some(sel!(translatePage:)), "");
+        item.set_target_action(self, sel!(translatePage:));
+        menu.addItem(&item);
+    }
+
     /// Not added in private windows.
     fn add_ai_menu_items(&self, menu: &NSMenu) {
         if self.is_private() {

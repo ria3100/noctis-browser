@@ -50,6 +50,7 @@ window-permission-location = 位置情報
 window-pdf-default-name = ページ
 
 window-open-link-in-new-tab = リンクを新しいタブで開く
+window-open-link-in-private-window = リンクをプライベートウィンドウで開く
 window-open-image-in-new-tab = 画像を新しいタブで開く
 
 window-find-placeholder = ページ内を検索

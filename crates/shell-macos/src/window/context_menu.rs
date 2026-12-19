@@ -78,6 +78,17 @@ impl WindowController {
                 menu.insertItem_atIndex(&tab_item, index);
                 item.set_target_action(self, sel!(openURLInNewWindow:));
                 set_represented_object(&item, link);
+                // New windows from a private window are already private.
+                if !self.is_private() {
+                    let private_item = context_menu_item(
+                        mtm,
+                        &tr!("window-open-link-in-private-window"),
+                        sel!(openURLInPrivateWindow:),
+                        self,
+                        link,
+                    );
+                    menu.insertItem_atIndex(&private_item, index + 2);
+                }
             } else if identifier == "WKMenuItemIdentifierOpenImageInNewWindow"
                 && let Some(image) = &image
             {

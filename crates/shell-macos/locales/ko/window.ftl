@@ -52,6 +52,7 @@ window-permission-location = 사용자의 위치
 window-pdf-default-name = 페이지
 
 window-open-link-in-new-tab = 새로운 탭에서 링크 열기
+window-open-link-in-private-window = 개인정보 보호 윈도우에서 링크 열기
 window-open-image-in-new-tab = 새로운 탭에서 이미지 열기
 
 window-find-placeholder = 페이지에서 찾기

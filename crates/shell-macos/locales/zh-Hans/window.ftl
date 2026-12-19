@@ -52,6 +52,7 @@ window-permission-location = 你的位置
 window-pdf-default-name = 页面
 
 window-open-link-in-new-tab = 在新标签页中打开链接
+window-open-link-in-private-window = 在无痕浏览窗口中打开链接
 window-open-image-in-new-tab = 在新标签页中打开图像
 
 window-find-placeholder = 在页面中查找

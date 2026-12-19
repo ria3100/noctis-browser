@@ -52,6 +52,7 @@ window-permission-location = tu ubicación
 window-pdf-default-name = Página
 
 window-open-link-in-new-tab = Abrir enlace en una pestaña nueva
+window-open-link-in-private-window = Abrir enlace en ventana privada
 window-open-image-in-new-tab = Abrir imagen en una pestaña nueva
 
 window-find-placeholder = Buscar en la página

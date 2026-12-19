@@ -52,6 +52,7 @@ window-permission-location = sua localização
 window-pdf-default-name = Página
 
 window-open-link-in-new-tab = Abrir Link em Nova Aba
+window-open-link-in-private-window = Abrir Link em Janela Privada
 window-open-image-in-new-tab = Abrir Imagem em Nova Aba
 
 window-find-placeholder = Buscar na página

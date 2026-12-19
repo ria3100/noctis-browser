@@ -1112,6 +1112,18 @@ define_class!(
             }
         }
 
+        #[unsafe(method(openURLInPrivateWindow:))]
+        fn open_url_in_private_window(&self, sender: &NSMenuItem) {
+            let url = sender
+                .representedObject()
+                .and_then(|o| o.downcast::<NSURL>().ok())
+                .and_then(|url| url.absoluteString())
+                .and_then(|url| Url::parse(&url.to_string()).ok());
+            if let Some(url) = url {
+                open_browser_window(self.mtm(), None, Some(url), WindowKind::Private);
+            }
+        }
+
         #[unsafe(method(addressEntered:))]
         fn address_entered(&self, sender: &NSTextField) {
             self.hide_suggestions();
