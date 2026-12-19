@@ -36,7 +36,7 @@ privacy-site-permissions-empty = No site permissions are recorded in this space
 
 privacy-clear = Clear
 privacy-clear-browsing-data-title = Clear browsing data
-privacy-clear-browsing-data-message = Clears the checked data from every space for the chosen period. Clearing cookies and site data signs you out of sites.
+privacy-clear-browsing-data-message = Clears the checked data for the chosen period from the chosen spaces. Clearing cookies and site data signs you out of sites.
 privacy-clear-browsing-data-done = The browsing data has been cleared.
 privacy-clear-history-option = History
 privacy-clear-terminal-option = Terminal content

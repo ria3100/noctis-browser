@@ -36,7 +36,7 @@ privacy-site-permissions-empty = No hay permisos de sitios registrados en este e
 
 privacy-clear = Borrar
 privacy-clear-browsing-data-title = Borrar datos de navegación
-privacy-clear-browsing-data-message = Borra los datos marcados del periodo elegido en todos los espacios. Al borrar las cookies y los datos de sitios, se cerrará tu sesión en los sitios.
+privacy-clear-browsing-data-message = Borra los datos marcados del periodo elegido en los espacios elegidos. Al borrar las cookies y los datos de sitios, se cerrará tu sesión en los sitios.
 privacy-clear-browsing-data-done = Se han borrado los datos de navegación.
 privacy-clear-history-option = Historial
 privacy-clear-terminal-option = Contenido del terminal

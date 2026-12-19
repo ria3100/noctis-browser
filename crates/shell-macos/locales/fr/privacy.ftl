@@ -36,7 +36,7 @@ privacy-site-permissions-empty = Aucune autorisation de site enregistrée dans c
 
 privacy-clear = Effacer
 privacy-clear-browsing-data-title = Effacer les données de navigation
-privacy-clear-browsing-data-message = Efface les données cochées pour la période choisie dans tous les espaces. Effacer les cookies et les données de sites vous déconnecte des sites.
+privacy-clear-browsing-data-message = Efface les données cochées pour la période choisie dans les espaces choisis. Effacer les cookies et les données de sites vous déconnecte des sites.
 privacy-clear-browsing-data-done = Les données de navigation ont été effacées.
 privacy-clear-history-option = Historique
 privacy-clear-terminal-option = Contenu du terminal

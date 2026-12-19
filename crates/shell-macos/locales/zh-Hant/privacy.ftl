@@ -36,7 +36,7 @@ privacy-site-permissions-empty = 此空間中沒有記錄任何網站權限
 
 privacy-clear = 清除
 privacy-clear-browsing-data-title = 清除瀏覽資料
-privacy-clear-browsing-data-message = 從所有空間中清除所選時間範圍內勾選的資料。清除 Cookie 和網站資料會讓你登出網站。
+privacy-clear-browsing-data-message = 從所選空間中清除所選時間範圍內勾選的資料。清除 Cookie 和網站資料會讓你登出網站。
 privacy-clear-browsing-data-done = 已清除瀏覽資料。
 privacy-clear-history-option = 瀏覽記錄
 privacy-clear-terminal-option = 終端機內容

@@ -36,7 +36,7 @@ privacy-site-permissions-empty = In diesem Space sind keine Website-Berechtigung
 
 privacy-clear = Löschen
 privacy-clear-browsing-data-title = Browserdaten löschen
-privacy-clear-browsing-data-message = Löscht die ausgewählten Daten für den gewählten Zeitraum aus allen Spaces. Wenn du Cookies und Website-Daten löschst, wirst du von Websites abgemeldet.
+privacy-clear-browsing-data-message = Löscht die ausgewählten Daten für den gewählten Zeitraum aus den gewählten Spaces. Wenn du Cookies und Website-Daten löschst, wirst du von Websites abgemeldet.
 privacy-clear-browsing-data-done = Die Browserdaten wurden gelöscht.
 privacy-clear-history-option = Verlauf
 privacy-clear-terminal-option = Terminalinhalt

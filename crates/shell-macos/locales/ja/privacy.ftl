@@ -35,7 +35,7 @@ privacy-site-permissions-empty = このスペースには、記録したサイ�
 
 privacy-clear = 消去
 privacy-clear-browsing-data-title = 閲覧データを消去
-privacy-clear-browsing-data-message = チェックしたデータを、選んだ期間について、すべてのスペースから消去します。Cookie とサイトのデータを消去すると、サイトからログアウトされます。
+privacy-clear-browsing-data-message = チェックしたデータを、選んだ期間とスペースについて消去します。Cookie とサイトのデータを消去すると、サイトからログアウトされます。
 privacy-clear-browsing-data-done = 閲覧データを消去しました。
 privacy-clear-history-option = 履歴
 privacy-clear-terminal-option = ターミナルの内容

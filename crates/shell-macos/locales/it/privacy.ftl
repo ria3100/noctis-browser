@@ -36,7 +36,7 @@ privacy-site-permissions-empty = Nessun permesso dei siti registrato in questo s
 
 privacy-clear = Cancella
 privacy-clear-browsing-data-title = Cancella dati di navigazione
-privacy-clear-browsing-data-message = Cancella i dati selezionati per il periodo scelto da tutti gli spazi. Cancellando cookie e dati dei siti verrai disconnesso dai siti.
+privacy-clear-browsing-data-message = Cancella i dati selezionati per il periodo scelto dagli spazi scelti. Cancellando cookie e dati dei siti verrai disconnesso dai siti.
 privacy-clear-browsing-data-done = I dati di navigazione sono stati cancellati.
 privacy-clear-history-option = Cronologia
 privacy-clear-terminal-option = Contenuto del terminale

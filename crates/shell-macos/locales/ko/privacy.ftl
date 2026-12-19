@@ -36,7 +36,7 @@ privacy-site-permissions-empty = 이 스페이스에 기록된 사이트 권한�
 
 privacy-clear = 지우기
 privacy-clear-browsing-data-title = 방문 기록 데이터 지우기
-privacy-clear-browsing-data-message = 선택한 기간의 체크한 데이터를 모든 스페이스에서 지웁니다. 쿠키 및 사이트 데이터를 지우면 사이트에서 로그아웃됩니다.
+privacy-clear-browsing-data-message = 선택한 기간의 체크한 데이터를 선택한 스페이스에서 지웁니다. 쿠키 및 사이트 데이터를 지우면 사이트에서 로그아웃됩니다.
 privacy-clear-browsing-data-done = 방문 기록 데이터를 지웠습니다.
 privacy-clear-history-option = 방문 기록
 privacy-clear-terminal-option = 터미널 내용
