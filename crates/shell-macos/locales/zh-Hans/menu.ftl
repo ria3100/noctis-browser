@@ -10,6 +10,7 @@ menu-new-tab = 新建标签页
 menu-new-window = 新建窗口
 menu-new-private-window = 新建无痕浏览窗口
 menu-close-tab = 关闭标签页
+menu-close-window = 关闭窗口
 menu-export-pdf = 导出为 PDF…
 menu-import-from-browser = 从其他浏览器导入…
 menu-save-markdown = 以 Markdown 格式存储到工作文件夹

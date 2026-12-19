@@ -1811,6 +1811,13 @@ define_class!(
             }
         }
 
+        #[unsafe(method(closeWindowShortcutChanged:))]
+        fn close_window_shortcut_changed(&self, sender: &objc2_app_kit::NSSwitch) {
+            settings::set_close_window_shortcut_enabled(
+                sender.state() == objc2_app_kit::NSControlStateValueOn,
+            );
+        }
+
         #[unsafe(method(agentConnectionsChanged:))]
         fn agent_connections_changed(&self, sender: &objc2_app_kit::NSSwitch) {
             settings::set_agent_connections_allowed(

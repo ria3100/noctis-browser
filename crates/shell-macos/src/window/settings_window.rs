@@ -761,6 +761,17 @@ impl WindowController {
                 (
                     None,
                     vec![Row {
+                        title: tr!("settings-close-window-shortcut"),
+                        description: Some(tr!("settings-close-window-shortcut-description")),
+                        control: self.settings_switch(
+                            super::settings::close_window_shortcut_enabled(),
+                            sel!(closeWindowShortcutChanged:),
+                        ),
+                    }],
+                ),
+                (
+                    None,
+                    vec![Row {
                         title: tr!("settings-tour"),
                         description: Some(tr!("settings-tour-description")),
                         control: self.settings_button(&tr!("settings-tour-show"), sel!(showTour:)),

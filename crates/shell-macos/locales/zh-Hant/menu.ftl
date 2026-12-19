@@ -10,6 +10,7 @@ menu-new-tab = 新增標籤頁
 menu-new-window = 新增視窗
 menu-new-private-window = 新增私密視窗
 menu-close-tab = 關閉標籤頁
+menu-close-window = 關閉視窗
 menu-export-pdf = 輸出為 PDF…
 menu-import-from-browser = 從其他瀏覽器輸入…
 menu-save-markdown = 以 Markdown 儲存至工作檔案夾

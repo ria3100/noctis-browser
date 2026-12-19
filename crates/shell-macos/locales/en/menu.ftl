@@ -10,6 +10,7 @@ menu-new-tab = New Tab
 menu-new-window = New Window
 menu-new-private-window = New Private Window
 menu-close-tab = Close Tab
+menu-close-window = Close Window
 menu-export-pdf = Export as PDF…
 menu-import-from-browser = Import from Another Browser…
 menu-save-markdown = Save as Markdown to Work Folder

@@ -10,6 +10,7 @@ menu-new-tab = Nouvel onglet
 menu-new-window = Nouvelle fenêtre
 menu-new-private-window = Nouvelle fenêtre privée
 menu-close-tab = Fermer l’onglet
+menu-close-window = Fermer la fenêtre
 menu-export-pdf = Exporter au format PDF…
 menu-import-from-browser = Importer depuis un autre navigateur…
 menu-save-markdown = Enregistrer en Markdown dans le dossier de travail

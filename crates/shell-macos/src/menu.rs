@@ -104,6 +104,35 @@ pub(crate) fn apply_terminal_setting(mtm: MainThreadMarker) {
     }
 }
 
+/// ⇧⌘W for Close Window, or none when turned off in settings.
+fn close_window_key() -> &'static str {
+    if crate::window::settings::close_window_shortcut_enabled() {
+        "w"
+    } else {
+        ""
+    }
+}
+
+pub(crate) fn apply_close_window_setting(mtm: MainThreadMarker) {
+    if let Some(item) = NSApplication::sharedApplication(mtm)
+        .mainMenu()
+        .and_then(|main| find_action(&main, sel!(performClose:)))
+    {
+        item.setKeyEquivalent(&NSString::from_str(close_window_key()));
+    }
+}
+
+fn find_action(menu: &NSMenu, action: Sel) -> Option<Retained<NSMenuItem>> {
+    menu.itemArray().iter().find_map(|item| {
+        if item.action() == Some(action) {
+            Some(item)
+        } else {
+            item.submenu()
+                .and_then(|submenu| find_action(&submenu, action))
+        }
+    })
+}
+
 /// Hides items sending `action` in `menu` and its submenus; hidden items ignore their shortcuts.
 pub(crate) fn set_action_hidden(menu: &NSMenu, action: Sel, hidden: bool) {
     for item in menu.itemArray() {
@@ -217,6 +246,15 @@ fn file_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
             COMMAND_SHIFT,
         ),
         item(mtm, &tr!("menu-close-tab"), Some(sel!(closeTab:)), "w"),
+        with_modifiers(
+            item(
+                mtm,
+                &tr!("menu-close-window"),
+                Some(sel!(performClose:)),
+                close_window_key(),
+            ),
+            COMMAND_SHIFT,
+        ),
         NSMenuItem::separatorItem(mtm),
         item(mtm, &tr!("menu-export-pdf"), Some(sel!(exportPDF:)), ""),
         item(

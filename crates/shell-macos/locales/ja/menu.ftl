@@ -10,6 +10,7 @@ menu-new-tab = 新規タブ
 menu-new-window = 新規ウィンドウ
 menu-new-private-window = 新規プライベートウィンドウ
 menu-close-tab = タブを閉じる
+menu-close-window = ウィンドウを閉じる
 menu-export-pdf = PDF として書き出す…
 menu-import-from-browser = ほかのブラウザから取り込む…
 menu-save-markdown = Markdown で作業フォルダに保存

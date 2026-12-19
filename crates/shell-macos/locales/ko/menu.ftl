@@ -10,6 +10,7 @@ menu-new-tab = 새로운 탭
 menu-new-window = 새로운 윈도우
 menu-new-private-window = 새로운 개인정보 보호 윈도우
 menu-close-tab = 탭 닫기
+menu-close-window = 윈도우 닫기
 menu-export-pdf = PDF로 내보내기…
 menu-import-from-browser = 다른 브라우저에서 가져오기…
 menu-save-markdown = 작업 폴더에 Markdown으로 저장

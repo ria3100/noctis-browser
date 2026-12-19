@@ -10,6 +10,7 @@ menu-new-tab = Nova Aba
 menu-new-window = Nova Janela
 menu-new-private-window = Nova Janela Privada
 menu-close-tab = Fechar Aba
+menu-close-window = Fechar Janela
 menu-export-pdf = Exportar como PDF…
 menu-import-from-browser = Importar de Outro Navegador…
 menu-save-markdown = Salvar como Markdown na Pasta de Trabalho

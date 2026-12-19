@@ -29,6 +29,9 @@ const DEFAULTS_NEW_TAB_AGENT: &str = "NewTabOpensAgent";
 /// Absent means allowed.
 const DEFAULTS_AGENT_CONNECTIONS: &str = "AllowAgentConnections";
 
+/// Absent means on.
+const DEFAULTS_CLOSE_WINDOW_SHORTCUT: &str = "CloseWindowShortcut";
+
 /// On when unset, so the bottom terminal stays for users from before the setting existed.
 /// Any web URL; asking macOS which app opens it tells the default browser.
 const DEFAULT_BROWSER_PROBE: &str = "https://example.com/";
@@ -79,6 +82,20 @@ pub(crate) fn make_default_browser() {
             &NSString::from_str("http"),
             Some(&completion),
         );
+}
+
+pub(crate) fn close_window_shortcut_enabled() -> bool {
+    let defaults = NSUserDefaults::standardUserDefaults();
+    let key = NSString::from_str(DEFAULTS_CLOSE_WINDOW_SHORTCUT);
+    defaults.objectForKey(&key).is_none() || defaults.boolForKey(&key)
+}
+
+pub(crate) fn set_close_window_shortcut_enabled(on: bool) {
+    NSUserDefaults::standardUserDefaults()
+        .setBool_forKey(on, &NSString::from_str(DEFAULTS_CLOSE_WINDOW_SHORTCUT));
+    if let Some(mtm) = MainThreadMarker::new() {
+        crate::menu::apply_close_window_setting(mtm);
+    }
 }
 
 pub(crate) fn agent_connections_allowed() -> bool {
