@@ -1975,6 +1975,11 @@ define_class!(
             self.screenshot_page();
         }
 
+        #[unsafe(method(blockSiteAgain:))]
+        fn block_site_again_action(&self, sender: &NSButton) {
+            Self::block_site_again(sender);
+        }
+
         #[unsafe(method(updateFilterLists:))]
         fn update_filter_lists(&self, _sender: Option<&AnyObject>) {
             crate::content_filters::update_now();

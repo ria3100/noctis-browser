@@ -14,8 +14,8 @@ use objc2::{DefinedClass, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAutoresizingMaskOptions, NSBox, NSBoxType, NSButton, NSColor, NSFont, NSModalResponse,
     NSModalResponseOK, NSOpenPanel, NSPopUpButton, NSResponder, NSScrollView, NSStackView,
-    NSTextField, NSTitlePosition, NSUserInterfaceLayoutOrientation, NSView, NSVisualEffectView,
-    NSWindow,
+    NSTextField, NSTitlePosition, NSUserInterfaceItemIdentification,
+    NSUserInterfaceLayoutOrientation, NSView, NSVisualEffectView, NSWindow,
 };
 use objc2_foundation::{
     NSDate, NSDateFormatter, NSDateFormatterStyle, NSEdgeInsets, NSObject, NSSize, NSString, NSURL,
@@ -68,6 +68,9 @@ const POPUP_WIDTH: f64 = 200.0;
 
 /// Cards fill the right side's width but never shrink below this.
 const CARD_MIN_WIDTH: f64 = 480.0;
+
+/// Between the space ID and the domain in a Block Again button's identifier.
+const UNBLOCKED_SEPARATOR: char = '\n';
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Pane {
@@ -835,6 +838,10 @@ impl WindowController {
                         self.cookie_consent_row(),
                     ],
                 ),
+                (
+                    Some(tr!("settings-unblocked-sites")),
+                    self.unblocked_site_rows(),
+                ),
                 (Some(tr!("settings-filter-lists")), self.filter_list_rows()),
                 (
                     Some(tr!("settings-browsing-data")),
@@ -922,6 +929,65 @@ impl WindowController {
                 super::settings::terminal_enabled(),
                 sel!(useTerminalChanged:),
             ),
+        }
+    }
+
+    /// Sites where blocking was turned off with the shield button, each with Block Again.
+    fn unblocked_site_rows(&self) -> Vec<Row> {
+        let spaces = crate::space::all();
+        let mut rows: Vec<Row> = spaces
+            .iter()
+            .flat_map(|space| {
+                crate::content_blocker::exceptions_of(&space.id)
+                    .into_iter()
+                    .map(move |domain| (space, domain))
+            })
+            .map(|(space, domain)| {
+                let again = button(
+                    self.mtm(),
+                    &tr!("settings-block-again"),
+                    self,
+                    sel!(blockSiteAgain:),
+                );
+                again.setIdentifier(Some(&NSString::from_str(&format!(
+                    "{}{UNBLOCKED_SEPARATOR}{domain}",
+                    space.id
+                ))));
+                Row {
+                    title: domain,
+                    description: (spaces.len() > 1).then(|| space.name.clone()),
+                    control: Retained::into_super(Retained::into_super(again)),
+                }
+            })
+            .collect();
+        if rows.is_empty() {
+            rows.push(Row {
+                title: tr!("settings-unblocked-none"),
+                description: None,
+                control: Retained::into_super(Retained::into_super(NSTextField::labelWithString(
+                    &NSString::new(),
+                    self.mtm(),
+                ))),
+            });
+        }
+        rows
+    }
+
+    /// A Block Again button was pressed: removes that site's exception in its space.
+    pub(crate) fn block_site_again(sender: &NSButton) {
+        let Some(identifier) = sender.identifier().map(|i| i.to_string()) else {
+            return;
+        };
+        if let Some((space, domain)) = identifier.split_once(UNBLOCKED_SEPARATOR)
+            && crate::content_blocker::exceptions_of(space)
+                .iter()
+                .any(|d| d == domain)
+        {
+            crate::content_blocker::toggle_exception(Some(space), domain);
+            for controller in super::all_controllers() {
+                controller.refresh_blocker_button();
+                controller.refresh_settings_pane(Pane::Privacy);
+            }
         }
     }
 

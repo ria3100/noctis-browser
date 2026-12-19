@@ -108,3 +108,6 @@ settings-filter-list-never = Non ancora scaricato
 settings-filter-lists-update = Aggiorna ora
 settings-filter-lists-update-title = Aggiornamenti
 settings-filter-lists-update-description = Gli elenchi vengono controllati ogni ora e scaricati di nuovo una volta al giorno.
+settings-unblocked-sites = Siti non bloccati
+settings-block-again = Blocca di nuovo
+settings-unblocked-none = Nessuno. Disattiva il blocco per un sito con il pulsante a forma di scudo nella barra degli indirizzi.

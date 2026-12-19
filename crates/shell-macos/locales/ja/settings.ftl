@@ -105,3 +105,6 @@ settings-filter-list-never = 未取得
 settings-filter-lists-update = 今すぐ更新
 settings-filter-lists-update-title = 更新
 settings-filter-lists-update-description = 1 時間ごとに確認し、1 日 1 回取得し直します。
+settings-unblocked-sites = ブロックを止めたサイト
+settings-block-again = 再びブロック
+settings-unblocked-none = ありません。アドレスバーの盾のボタンでサイトごとに止められます

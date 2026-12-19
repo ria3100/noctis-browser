@@ -105,3 +105,6 @@ settings-filter-list-never = 尚未下载
 settings-filter-lists-update = 立即更新
 settings-filter-lists-update-title = 更新
 settings-filter-lists-update-description = 每小时检查一次列表，每天重新下载一次。
+settings-unblocked-sites = 不阻止的网站
+settings-block-again = 重新阻止
+settings-unblocked-none = 无。可通过地址栏中的盾牌按钮为某个网站关闭阻止。

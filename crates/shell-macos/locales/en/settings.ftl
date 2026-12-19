@@ -108,3 +108,6 @@ settings-filter-list-never = Not downloaded yet
 settings-filter-lists-update = Update Now
 settings-filter-lists-update-title = Updates
 settings-filter-lists-update-description = Lists are checked every hour and downloaded again once a day.
+settings-unblocked-sites = Sites Not Blocked
+settings-block-again = Block Again
+settings-unblocked-none = None. Turn blocking off for a site with the shield button in the address bar.

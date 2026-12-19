@@ -108,3 +108,6 @@ settings-filter-list-never = Noch nicht geladen
 settings-filter-lists-update = Jetzt aktualisieren
 settings-filter-lists-update-title = Aktualisierungen
 settings-filter-lists-update-description = Die Listen werden stündlich geprüft und einmal am Tag neu geladen.
+settings-unblocked-sites = Nicht blockierte Websites
+settings-block-again = Wieder blockieren
+settings-unblocked-none = Keine. Mit der Schild-Taste in der Adressleiste lässt sich das Blockieren für eine Website deaktivieren.

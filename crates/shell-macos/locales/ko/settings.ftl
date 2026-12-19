@@ -105,3 +105,6 @@ settings-filter-list-never = 아직 받지 않음
 settings-filter-lists-update = 지금 업데이트
 settings-filter-lists-update-title = 업데이트
 settings-filter-lists-update-description = 목록은 매시간 확인하고 하루에 한 번 다시 받습니다.
+settings-unblocked-sites = 차단하지 않는 사이트
+settings-block-again = 다시 차단
+settings-unblocked-none = 없음. 주소 막대의 방패 버튼으로 사이트별로 차단을 끌 수 있습니다.
