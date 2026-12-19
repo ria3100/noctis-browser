@@ -22,6 +22,7 @@ A list of noctis features. Every action is also available from the menu bar.
 - Tabs playing audio are marked and can be muted. File > Mute Tab (⇧⌘M; Unmute Tab while muted) mutes the current tab.
 - Zoom is remembered per site: zooming a page (⌘+, ⌘-, ⌘0) applies to that site's pages from then on (not in private windows). Under Appearance in Settings, Page Zoom sets the default zoom and lists sites with their own zoom, each with Reset.
 - The page context menu has Translate Page (Show Original while translated), and a link's context menu has Open Link in Private Window (not in private windows).
+- ⌃⇥ / ⌃⇧⇥ switch between the window's tabs in most-recently-used order. While ⌃ is held, a small list of the tabs (favicon and title) is shown in the middle of the page with the selection highlighted; releasing ⌃ switches to it and Esc cancels. A quick ⌃⇥ goes back to the previous tab.
 - History > Recently Closed lists the front normal window's closed tabs (newest first, up to 15, with favicons) and closed windows (up to 5). Choosing a tab reopens it at its former position with its back/forward history, like File > Reopen Closed Tab (⇧⌘T); choosing a window reopens it with its tabs. Private windows and their tabs are not listed.
 - View > Reload Page Without Cache (⌥⇧⌘R) reloads the page without cached responses.
 - Right-clicking a tab in the sidebar offers Reload, Duplicate Tab, Copy URL, Add Bookmark (Remove Bookmark when bookmarked; not in private windows) and Mute Tab / Unmute Tab, in addition to Split View, pin, folder, sleep and close.

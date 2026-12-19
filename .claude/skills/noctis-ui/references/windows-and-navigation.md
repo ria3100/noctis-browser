@@ -131,6 +131,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   The divider is a `SplitDivider` placed on the panel (grab width `DIVIDER_GRAB_WIDTH`, left-right arrow cursor); dragging changes the left ratio.
   Each side is at least `MIN_PANE_WIDTH` (200pt), and it snaps to 50:50 within `SNAP_DISTANCE` (20pt) of center.
   Double-click resets to 50:50. The ratio is saved in the session.
+- Tab switcher (`window/tab_switcher.rs`, ⌃⇥ / ⌃⇧⇥): a `FloatingGlass` list (420pt wide, 28pt rows, up to 12) centered on the page while ⌃ is held; the selected row has the same fill as the sidebar's active tab. An app-wide local key monitor handles Tab, Esc and the ⌃ release.
 - Agent confirmation bar (`window/approval_bar.rs`): a `FloatingGlass` capsule (40pt high, up to 640pt wide) centered 10pt below the page's top edge, with an orange `hand.raised.fill`, a truncating label (full text in the tooltip), and Don't Allow / Allow buttons. Shown while the active tab has a pending agent confirmation; it disappears when answered here, in the agent column, or on timeout.
 - Command palette (`window/palette.rs`, ⌘K): a borderless panel floating near the top of the window (`Menu` material, 14pt corners). A leading `:` `>` `@` `#` `/` limits the results to commands, a terminal command, tabs, bookmarks or history; the field icon changes to show the scope. While results open pages, a centered 11pt secondary label at the bottom lists the modifiers (↩ new tab, ⇧↩ this tab, ⌥↩ Split View, ⌘↩ preview; `open_page`).
 

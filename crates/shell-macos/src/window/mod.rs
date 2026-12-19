@@ -53,6 +53,7 @@ mod tab_drag;
 pub(crate) mod tab_groups;
 mod tab_menu;
 pub(crate) mod tab_sleep;
+pub(crate) mod tab_switcher;
 mod tabs;
 mod terminal_notify;
 mod terminal_settings_rows;
