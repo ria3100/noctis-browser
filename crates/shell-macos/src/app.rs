@@ -78,13 +78,21 @@ define_class!(
         /// windows start closing.
         #[unsafe(method(applicationShouldTerminate:))]
         fn should_terminate(&self, _app: &NSApplication) -> NSApplicationTerminateReply {
-            if crate::window::terminal_close::app_may_quit(self.mtm()) {
+            let mtm = self.mtm();
+            if crate::window::terminal_close::app_may_quit(mtm) && crate::downloads::may_quit(mtm) {
                 crate::terminal_restore::begin_capture();
                 save_all_sessions();
                 crate::terminal_restore::end_capture();
                 crate::agent::shutdown();
                 TERMINATING.with(|t| t.set(true));
-                NSApplicationTerminateReply::TerminateNow
+                let waiting = crate::downloads::manager(mtm).pause_for_quit(move || {
+                    NSApplication::sharedApplication(mtm).replyToApplicationShouldTerminate(true);
+                });
+                if waiting {
+                    NSApplicationTerminateReply::TerminateLater
+                } else {
+                    NSApplicationTerminateReply::TerminateNow
+                }
             } else {
                 NSApplicationTerminateReply::TerminateCancel
             }

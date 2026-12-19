@@ -15,3 +15,16 @@ downloads-show-in-finder = 在 Finder 中顯示
 downloads-failed = 失敗
 downloads-cancelled = 已停止
 downloads-deleted = 已刪除
+downloads-pause = 暫停
+downloads-resume = 繼續
+downloads-retry = 重試
+downloads-paused = 已暫停 · { $progress }
+downloads-retrying = 連線已中斷，即將重試 · { $progress }
+downloads-quit-title = 要在下載時結束嗎？
+downloads-quit-message =
+    { $count ->
+        [1] 有一個下載正在進行。它會暫停，下次可以從「下載」按鈕繼續。
+       *[other] 有 { $count } 個下載正在進行。它們會暫停，下次可以從「下載」按鈕繼續。
+    }
+downloads-quit = 結束
+downloads-quit-cancel = 取消

@@ -22,6 +22,14 @@ icon: string,
  */
 progress?: number | null, running: boolean, 
 /**
+ * Stopped with what it received kept, so it can be resumed.
+ */
+paused: boolean, 
+/**
+ * Failed and can be started again.
+ */
+retryable: boolean, 
+/**
  * The file exists and can be opened or shown in Finder.
  */
 available: boolean, };

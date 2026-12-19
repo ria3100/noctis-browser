@@ -3,4 +3,4 @@
 /**
  * A message from the downloads page (posted as JSON to the `noctisDownloads` handler).
  */
-export type DownloadsMessage = { "action": "ready" } | { "action": "open", id: number, } | { "action": "reveal", id: number, } | { "action": "cancel", id: number, } | { "action": "remove", id: number, } | { "action": "openSource", id: number, } | { "action": "clear" };
+export type DownloadsMessage = { "action": "ready" } | { "action": "open", id: number, } | { "action": "reveal", id: number, } | { "action": "cancel", id: number, } | { "action": "pause", id: number, } | { "action": "resume", id: number, } | { "action": "retry", id: number, } | { "action": "remove", id: number, } | { "action": "openSource", id: number, } | { "action": "clear" };

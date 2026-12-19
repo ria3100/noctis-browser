@@ -3,4 +3,4 @@
 /**
  * UI strings of the downloads page.
  */
-export type DownloadsStrings = { title: string, search: string, clearAll: string, empty: string, noMatch: string, showInFinder: string, cancel: string, remove: string, };
+export type DownloadsStrings = { title: string, search: string, clearAll: string, empty: string, noMatch: string, showInFinder: string, cancel: string, pause: string, resume: string, retry: string, remove: string, };

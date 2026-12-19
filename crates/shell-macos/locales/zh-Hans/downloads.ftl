@@ -15,3 +15,16 @@ downloads-show-in-finder = 在访达中显示
 downloads-failed = 失败
 downloads-cancelled = 已停止
 downloads-deleted = 已删除
+downloads-pause = 暂停
+downloads-resume = 继续
+downloads-retry = 重试
+downloads-paused = 已暂停 · { $progress }
+downloads-retrying = 连接已断开，即将重试 · { $progress }
+downloads-quit-title = 要在下载时退出吗？
+downloads-quit-message =
+    { $count ->
+        [1] 有一个下载正在进行。它将暂停，下次可以通过“下载”按钮继续。
+       *[other] 有 { $count } 个下载正在进行。它们将暂停，下次可以通过“下载”按钮继续。
+    }
+downloads-quit = 退出
+downloads-quit-cancel = 取消

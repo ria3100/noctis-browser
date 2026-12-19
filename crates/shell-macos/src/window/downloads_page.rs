@@ -260,6 +260,9 @@ fn handle(web_view: &WKWebView, message: &DownloadsMessage) {
         DownloadsMessage::Open { id } => manager.open(id),
         DownloadsMessage::Reveal { id } => manager.reveal(id),
         DownloadsMessage::Cancel { id } => manager.cancel(id),
+        DownloadsMessage::Pause { id } => manager.pause(id),
+        DownloadsMessage::Resume { id } => manager.resume(id),
+        DownloadsMessage::Retry { id } => manager.retry(id),
         DownloadsMessage::Remove { id } => manager.remove(id),
         DownloadsMessage::Clear => manager.clear(),
         DownloadsMessage::OpenSource { id } => {
@@ -294,6 +297,9 @@ fn page_state(mtm: MainThreadMarker) -> DownloadsPage {
             no_match: tr!("downloads-no-match"),
             show_in_finder: tr!("downloads-show-in-finder"),
             cancel: tr!("downloads-cancel"),
+            pause: tr!("downloads-pause"),
+            resume: tr!("downloads-resume"),
+            retry: tr!("downloads-retry"),
             remove: tr!("downloads-remove"),
         },
         items,
@@ -316,6 +322,8 @@ fn item(entry: &Entry, day: String) -> DownloadsItem {
         icon: format!("{DOWNLOADS_URL}{ICON_PATH}{}?{variant}", entry.id),
         progress: entry.fraction(),
         running: entry.is_running(),
+        paused: entry.is_paused(),
+        retryable: entry.can_retry(),
         available: entry.existing_file().is_some(),
     }
 }
@@ -355,6 +363,15 @@ fn render(web_view: &WKWebView, page: &DownloadsPage) {
 }
 
 /// Updates every open downloads page, the toolbar buttons and their panels.
+/// A web view to resume or restart a download in: the active one of a window of the same kind
+/// (so private downloads keep using the private data store).
+pub(crate) fn download_web_view(private: bool) -> Option<Retained<WKWebView>> {
+    all_controllers()
+        .into_iter()
+        .filter(|c| c.is_private() == private)
+        .find_map(|c| c.active_web_view())
+}
+
 pub(crate) fn downloads_changed() {
     let Some(mtm) = MainThreadMarker::new() else {
         return;

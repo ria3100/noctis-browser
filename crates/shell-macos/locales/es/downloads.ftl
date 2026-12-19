@@ -15,3 +15,16 @@ downloads-show-in-finder = Mostrar en el Finder
 downloads-failed = Error
 downloads-cancelled = Detenida
 downloads-deleted = Eliminado
+downloads-pause = Pausar
+downloads-resume = Reanudar
+downloads-retry = Reintentar
+downloads-paused = En pausa · { $progress }
+downloads-retrying = Conexión perdida, se reintentará pronto · { $progress }
+downloads-quit-title = ¿Salir mientras se descarga?
+downloads-quit-message =
+    { $count ->
+        [one] Hay una descarga en curso. Se pondrá en pausa y podrás reanudarla desde el botón Descargas la próxima vez.
+       *[other] Hay { $count } descargas en curso. Se pondrán en pausa y podrás reanudarlas desde el botón Descargas la próxima vez.
+    }
+downloads-quit = Salir
+downloads-quit-cancel = Cancelar

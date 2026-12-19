@@ -15,3 +15,16 @@ downloads-show-in-finder = Finder에서 보기
 downloads-failed = 실패
 downloads-cancelled = 중단됨
 downloads-deleted = 삭제됨
+downloads-pause = 일시 정지
+downloads-resume = 재개
+downloads-retry = 다시 시도
+downloads-paused = 일시 정지됨 · { $progress }
+downloads-retrying = 연결이 끊겨 곧 다시 시도 · { $progress }
+downloads-quit-title = 다운로드 중에 종료하시겠습니까?
+downloads-quit-message =
+    { $count ->
+        [1] 다운로드가 진행 중입니다. 일시 정지되며, 다음에 다운로드 버튼에서 재개할 수 있습니다.
+       *[other] 다운로드 { $count }개가 진행 중입니다. 일시 정지되며, 다음에 다운로드 버튼에서 재개할 수 있습니다.
+    }
+downloads-quit = 종료
+downloads-quit-cancel = 취소

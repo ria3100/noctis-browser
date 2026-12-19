@@ -5,26 +5,35 @@
 //! Downloads (WKDownload): destinations, the list kept across launches, and the actions behind the
 //! downloads page and the toolbar button.
 //!
-//! Everything is saved to ~/Downloads, numbering duplicates as "name 2.ext". One app-wide
-//! DownloadManager handles all downloads. Downloads from private windows are listed but not saved.
+//! Files are saved to the download folder from settings (numbering duplicates as "name 2.ext"),
+//! or wherever the user picks when settings ask each time. One app-wide DownloadManager handles
+//! all downloads. Downloads from private windows are listed but not saved.
+//!
+//! Pausing cancels a download and keeps WebKit's resume data (and the partial file) so it can go
+//! on later, also after quitting. Downloads cut off by a network error resume on their own a few
+//! times.
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::ffi::{CString, c_char, c_void};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::ptr::NonNull;
+use std::rc::Rc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};
-use objc2_app_kit::{NSImage, NSWorkspace};
+use objc2_app_kit::{
+    NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSImage, NSModalResponse, NSModalResponseOK,
+    NSSavePanel, NSWorkspace,
+};
 use objc2_foundation::{
     NSArray, NSByteCountFormatter, NSByteCountFormatterCountStyle, NSData, NSDictionary,
     NSDistributedNotificationCenter, NSError, NSObject, NSObjectProtocol, NSProgress,
-    NSPropertyListFormat, NSPropertyListSerialization, NSString, NSTimer, NSURL,
-    NSURLQuarantinePropertiesKey, NSURLResponse,
+    NSPropertyListFormat, NSPropertyListSerialization, NSRunLoop, NSRunLoopCommonModes, NSString,
+    NSTimer, NSURL, NSURLQuarantinePropertiesKey, NSURLRequest, NSURLResponse,
 };
 use objc2_web_kit::{WKDownload, WKDownloadDelegate};
 use serde::{Deserialize, Serialize};
@@ -53,6 +62,22 @@ const QUARANTINE_AGENT: &str = "noctis";
 /// LSQuarantineType value for files downloaded from the web.
 const QUARANTINE_TYPE: &str = "LSQuarantineTypeWebDownload";
 
+/// Network failures resumed automatically before a download counts as failed.
+const MAX_AUTO_RETRIES: u8 = 3;
+
+/// Seconds before an automatic retry, multiplied by the attempt number.
+const AUTO_RETRY_DELAY: f64 = 5.0;
+
+/// Seconds quitting waits for running downloads to hand over their resume data.
+const QUIT_PAUSE_TIMEOUT: f64 = 3.0;
+
+/// Folder in the app's support folder holding resume data, one `<id>.data` file per download.
+const RESUME_DIR: &str = "download-resume";
+
+/// `NSURLErrorDomain` codes for lost or missing connections (timed out, host not found, cannot
+/// connect, connection lost, DNS failure, offline, roaming off, data not allowed).
+const NETWORK_ERROR_CODES: [isize; 8] = [-1001, -1003, -1004, -1005, -1006, -1009, -1018, -1020];
+
 /// Extended attribute holding the "Where from" list.
 const WHERE_FROMS_ATTRIBUTE: &str = "com.apple.metadata:kMDItemWhereFroms";
 
@@ -70,6 +95,8 @@ enum State {
     /// Before the destination is decided.
     Starting,
     Running,
+    /// Stopped with resume data, by the user, by quitting or by a network error.
+    Paused,
     Finished,
     Failed,
     Cancelled,
@@ -91,6 +118,15 @@ struct Record {
     started: u64,
     /// Unix seconds when it finished, failed or was stopped.
     ended: Option<u64>,
+    /// Bytes received and expected when paused; expected is 0 when unknown.
+    #[serde(default)]
+    received: i64,
+    #[serde(default)]
+    expected: i64,
+    /// Went on from resume data. Resume data taken from such a download points past the end of
+    /// the partial file (it counts the earlier part twice), so it is not used.
+    #[serde(default)]
+    resumed: bool,
 }
 
 struct Item {
@@ -100,6 +136,11 @@ struct Item {
     private: bool,
     /// Page the download started from.
     referrer: Option<String>,
+    /// Lets a paused or failed download go on from where it stopped; the partial file stays.
+    resume_data: Option<Retained<NSData>>,
+    auto_retries: u8,
+    /// Paused by a network error and waiting for an automatic retry.
+    retrying: bool,
 }
 
 /// What a listed download is doing, for the downloads page and the toolbar panel.
@@ -112,6 +153,11 @@ pub(crate) enum Status {
     Finished {
         bytes: i64,
         exists: bool,
+    },
+    Paused {
+        completed: i64,
+        total: i64,
+        retrying: bool,
     },
     Failed,
     Cancelled,
@@ -130,16 +176,35 @@ pub(crate) struct Entry {
     pub(crate) ended: Option<u64>,
 }
 
+fn progress_text(completed: i64, total: i64) -> String {
+    if total > 0 {
+        tr!(
+            "downloads-progress",
+            completed = byte_count(completed),
+            total = byte_count(total)
+        )
+    } else {
+        byte_count(completed)
+    }
+}
+
 impl Entry {
     /// Text such as "12 MB", "3 MB of 10 MB" or "Failed".
     pub(crate) fn status_text(&self) -> String {
         match self.status {
-            Status::Running { completed, total } if total > 0 => tr!(
-                "downloads-progress",
-                completed = byte_count(completed),
-                total = byte_count(total)
-            ),
-            Status::Running { completed, .. } => byte_count(completed),
+            Status::Running { completed, total } => progress_text(completed, total),
+            Status::Paused {
+                completed,
+                total,
+                retrying,
+            } => {
+                let progress = progress_text(completed, total);
+                if retrying {
+                    tr!("downloads-retrying", progress = progress)
+                } else {
+                    tr!("downloads-paused", progress = progress)
+                }
+            }
             Status::Finished { exists: false, .. } => tr!("downloads-deleted"),
             Status::Finished { bytes, .. } => byte_count(bytes),
             Status::Failed => tr!("downloads-failed"),
@@ -160,6 +225,14 @@ impl Entry {
 
     pub(crate) fn is_running(&self) -> bool {
         matches!(self.status, Status::Running { .. })
+    }
+
+    pub(crate) fn is_paused(&self) -> bool {
+        matches!(self.status, Status::Paused { .. })
+    }
+
+    pub(crate) fn can_retry(&self) -> bool {
+        matches!(self.status, Status::Failed) && !self.url.is_empty()
     }
 
     /// The saved file, if it is still there.
@@ -228,15 +301,15 @@ define_class!(
             suggested_filename: &NSString,
             completion_handler: &block2::DynBlock<dyn Fn(*mut NSURL)>,
         ) {
-            let destination = self.unique_destination(&suggested_filename.to_string());
-            let url = NSURL::fileURLWithPath(&NSString::from_str(&destination.to_string_lossy()));
-            self.item_mut(download, |item| {
-                item.record.name = file_name(&destination);
-                item.record.path = Some(destination.clone());
-                item.record.state = State::Running;
-            });
-            self.changed(true);
-            completion_handler.call((Retained::as_ptr(&url).cast_mut(),));
+            let suggested = suggested_filename.to_string();
+            if crate::window::settings::ask_where_to_save() {
+                self.ask_destination(download, &suggested, completion_handler.copy());
+            } else {
+                let destination = self.unique_destination(&suggested);
+                self.use_destination(download, &destination);
+                let url = file_url(&destination);
+                completion_handler.call((Retained::as_ptr(&url).cast_mut(),));
+            }
         }
 
         #[unsafe(method(downloadDidFinish:))]
@@ -247,6 +320,7 @@ define_class!(
                 item.record.ended = Some(now());
                 item.record.bytes = completed.max(total);
                 item.download = None;
+                item.resume_data = None;
                 (
                     item.record.path.clone(),
                     item.record.url.clone(),
@@ -279,22 +353,49 @@ define_class!(
         fn download_did_fail(
             &self,
             download: &WKDownload,
-            _error: &NSError,
-            _resume_data: Option<&NSData>,
+            error: &NSError,
+            resume_data: Option<&NSData>,
         ) {
-            let partial = self
-                .item_mut(download, |item| {
-                    if item.record.state != State::Cancelled {
+            let network = error.domain().to_string() == "NSURLErrorDomain"
+                && NETWORK_ERROR_CODES.contains(&error.code());
+            let (completed, total) = progress_of(download);
+            let Some((id, retry_in, partial)) = self.item_mut(download, |item| {
+                item.download = None;
+                item.record.received = completed;
+                item.record.expected = total;
+                item.resume_data = resume_data
+                    .filter(|_| !item.record.resumed)
+                    .map(NSData::retain);
+                let mut retry_in = None;
+                if item.record.state != State::Cancelled {
+                    if network && item.auto_retries < MAX_AUTO_RETRIES {
+                        item.auto_retries += 1;
+                        item.record.state = State::Paused;
+                        item.retrying = true;
+                        retry_in = Some(AUTO_RETRY_DELAY * f64::from(item.auto_retries));
+                    } else {
                         item.record.state = State::Failed;
+                        item.record.ended = Some(now());
                     }
-                    item.record.ended.get_or_insert_with(now);
-                    item.download = None;
+                }
+                // Without resume data the partial file is of no use.
+                let partial = if item.resume_data.is_none() || item.record.state == State::Cancelled
+                {
+                    item.resume_data = None;
                     item.record.path.clone()
-                })
-                .flatten();
-            // Don't leave partially saved files behind.
+                } else {
+                    None
+                };
+                (item.record.id, retry_in, partial)
+            }) else {
+                return;
+            };
             if let Some(path) = partial {
                 let _ = std::fs::remove_file(path);
+            }
+            self.store_resume_data(id);
+            if let Some(delay) = retry_in {
+                schedule(delay, move |manager| manager.auto_retry(id));
             }
             self.changed(true);
         }
@@ -308,26 +409,37 @@ impl DownloadManager {
         unsafe { msg_send![super(this), init] }
     }
 
-    /// Reads the saved list on first use; downloads interrupted by quitting count as failed.
+    /// Reads the saved list on first use. Downloads paused when quitting stay paused (and are
+    /// offered in the toolbar panel); others that were interrupted count as failed.
     fn ensure_loaded(&self) {
         if self.ivars().loaded.replace(true) {
             return;
         }
-        let mut records = load_records();
-        for record in &mut records {
-            if matches!(record.state, State::Starting | State::Running) {
-                record.state = State::Failed;
-            }
-        }
+        let records = load_records();
         let next = records.iter().map(|r| r.id).max().unwrap_or(0);
         self.ivars().next_id.set(next);
         *self.ivars().items.borrow_mut() = records
             .into_iter()
-            .map(|record| Item {
-                record,
-                download: None,
-                private: false,
-                referrer: None,
+            .map(|mut record| {
+                let resume_data = matches!(record.state, State::Paused | State::Failed)
+                    .then(|| resume_path(record.id))
+                    .flatten()
+                    .and_then(|path| std::fs::read(path).ok())
+                    .map(|bytes| NSData::with_bytes(&bytes));
+                if matches!(record.state, State::Starting | State::Running)
+                    || (record.state == State::Paused && resume_data.is_none())
+                {
+                    record.state = State::Failed;
+                }
+                Item {
+                    record,
+                    download: None,
+                    private: false,
+                    referrer: None,
+                    resume_data,
+                    auto_retries: 0,
+                    retrying: false,
+                }
             })
             .collect();
     }
@@ -364,10 +476,16 @@ impl DownloadManager {
                 state: State::Starting,
                 started: now(),
                 ended: None,
+                received: 0,
+                expected: 0,
+                resumed: false,
             },
             download: Some(download.retain()),
             private,
             referrer,
+            resume_data: None,
+            auto_retries: 0,
+            retrying: false,
         });
         self.ensure_timer();
         self.changed(!private);
@@ -390,7 +508,9 @@ impl DownloadManager {
         let since = now().saturating_sub(TOOLBAR_RECENT_SECONDS);
         self.entries()
             .into_iter()
-            .filter(|e| e.is_running() || e.ended.is_some_and(|ended| ended >= since))
+            .filter(|e| {
+                e.is_running() || e.is_paused() || e.ended.is_some_and(|ended| ended >= since)
+            })
             .take(TOOLBAR_LIST_LIMIT)
             .collect()
     }
@@ -405,9 +525,10 @@ impl DownloadManager {
             .filter_map(|item| item.download.as_deref())
             .map(progress_of)
             .collect();
-        let recent = items
-            .iter()
-            .any(|item| item.record.ended.is_some_and(|ended| ended >= since));
+        let recent = items.iter().any(|item| {
+            item.record.state == State::Paused
+                || item.record.ended.is_some_and(|ended| ended >= since)
+        });
         if running.is_empty() && !recent {
             return None;
         }
@@ -450,18 +571,34 @@ impl DownloadManager {
             .collect()
     }
 
-    /// Stops a running download and deletes the partial file once stopped.
+    /// Stops a running or paused download and deletes the partial file once stopped.
     pub(crate) fn cancel(&self, id: u64) {
         let Some((download, partial)) = self
             .with_item(id, |item| {
+                if !matches!(
+                    item.record.state,
+                    State::Starting | State::Running | State::Paused
+                ) {
+                    return None;
+                }
                 // WebKit doesn't report a failure for downloads cancelled here.
-                let download = item.download.take()?;
+                let download = item.download.take();
                 item.record.state = State::Cancelled;
                 item.record.ended = Some(now());
+                item.resume_data = None;
+                item.retrying = false;
                 Some((download, item.record.path.clone()))
             })
             .flatten()
         else {
+            return;
+        };
+        self.store_resume_data(id);
+        let Some(download) = download else {
+            if let Some(path) = partial {
+                let _ = std::fs::remove_file(path);
+            }
+            self.changed(true);
             return;
         };
         let done = RcBlock::new(move |_resume_data: *mut NSData| {
@@ -472,6 +609,302 @@ impl DownloadManager {
         // SAFETY: `download` is a valid WKDownload from WebKit; the completion handler runs on the main thread.
         unsafe { download.cancel(Some(&done)) };
         self.changed(true);
+    }
+
+    /// Stops a running download, keeping what it has received so it can be resumed.
+    pub(crate) fn pause(&self, id: u64) {
+        let Some(download) = self
+            .with_item(id, |item| {
+                if item.record.state != State::Running {
+                    return None;
+                }
+                let download = item.download.take()?;
+                let (completed, total) = progress_of(&download);
+                item.record.received = completed;
+                item.record.expected = total;
+                item.record.state = State::Paused;
+                Some(download)
+            })
+            .flatten()
+        else {
+            return;
+        };
+        Self::cancel_keeping_resume_data(id, &download, || {});
+        self.changed(true);
+    }
+
+    /// Cancels `download` and stores its resume data; a download that can't be resumed fails.
+    fn cancel_keeping_resume_data(id: u64, download: &WKDownload, done: impl Fn() + 'static) {
+        let block = RcBlock::new(move |data: *mut NSData| {
+            let manager =
+                manager(MainThreadMarker::new().expect("WebKit calls back on the main thread"));
+            // SAFETY: WebKit passes resume data or nil.
+            let data = unsafe { data.as_ref() }.map(NSData::retain);
+            let partial = manager
+                .with_item(id, |item| {
+                    if item.record.state != State::Paused {
+                        return None;
+                    }
+                    // Without usable resume data, resuming starts over.
+                    item.resume_data = data.clone().filter(|_| !item.record.resumed);
+                    item.resume_data
+                        .is_none()
+                        .then(|| item.record.path.clone())
+                        .flatten()
+                })
+                .flatten();
+            if let Some(path) = partial {
+                let _ = std::fs::remove_file(path);
+            }
+            manager.store_resume_data(id);
+            manager.changed(true);
+            done();
+        });
+        // SAFETY: `download` is a valid WKDownload; the completion handler runs on the main thread.
+        unsafe { download.cancel(Some(&block)) };
+    }
+
+    /// Goes on with a paused download, or starts it over when it has no resume data.
+    pub(crate) fn resume(&self, id: u64) {
+        let Some(resumable) = self
+            .with_item(id, |item| {
+                if !matches!(item.record.state, State::Paused | State::Failed) {
+                    return None;
+                }
+                item.retrying = false;
+                Some(item.resume_data.clone().map(|data| (data, item.private)))
+            })
+            .flatten()
+        else {
+            return;
+        };
+        let Some((data, private)) = resumable else {
+            self.restart(id);
+            return;
+        };
+        let Some(web_view) = crate::window::download_web_view(private) else {
+            return;
+        };
+        let block = RcBlock::new(move |download: NonNull<WKDownload>| {
+            let manager =
+                manager(MainThreadMarker::new().expect("WebKit calls back on the main thread"));
+            // SAFETY: WebKit passes a valid download.
+            manager.attach(id, unsafe { download.as_ref() });
+        });
+        // SAFETY: `data` is resume data WebKit handed out; the handler runs on the main thread.
+        unsafe { web_view.resumeDownloadFromResumeData_completionHandler(&data, &block) };
+        self.changed(false);
+    }
+
+    /// Starts a failed download again: from where it stopped when possible, else from the start.
+    pub(crate) fn retry(&self, id: u64) {
+        if self.with_item(id, |item| item.auto_retries = 0).is_some() {
+            self.resume(id);
+        }
+    }
+
+    fn restart(&self, id: u64) {
+        let Some((url, private)) =
+            self.with_item(id, |item| (item.record.url.clone(), item.private))
+        else {
+            return;
+        };
+        let (Some(url), Some(web_view)) = (
+            NSURL::URLWithString(&NSString::from_str(&url)),
+            crate::window::download_web_view(private),
+        ) else {
+            return;
+        };
+        self.with_item(id, |item| {
+            item.record.path = None;
+            item.record.state = State::Starting;
+        });
+        let block = RcBlock::new(move |download: NonNull<WKDownload>| {
+            let manager =
+                manager(MainThreadMarker::new().expect("WebKit calls back on the main thread"));
+            // SAFETY: WebKit passes a valid download.
+            manager.attach(id, unsafe { download.as_ref() });
+        });
+        // SAFETY: Starts a download of a parsed URL; the handler runs on the main thread.
+        unsafe {
+            web_view.startDownloadUsingRequest_completionHandler(
+                &NSURLRequest::requestWithURL(&url),
+                &block,
+            );
+        }
+        self.changed(true);
+    }
+
+    /// Ties a resumed or restarted `download` to listed download `id`.
+    fn attach(&self, id: u64, download: &WKDownload) {
+        // SAFETY: `self` is the shared DownloadManager, never freed before exit, so the weak delegate reference never dangles.
+        unsafe { download.setDelegate(Some(ProtocolObject::from_ref(self))) };
+        let attached = self.with_item(id, |item| {
+            if !matches!(
+                item.record.state,
+                State::Starting | State::Paused | State::Failed
+            ) {
+                return false;
+            }
+            item.download = Some(download.retain());
+            item.record.resumed = item.resume_data.take().is_some();
+            item.retrying = false;
+            item.record.ended = None;
+            if item.record.path.is_some() {
+                item.record.state = State::Running;
+            }
+            true
+        });
+        if attached != Some(true) {
+            // Stopped or removed meanwhile.
+            // SAFETY: `download` is a valid WKDownload.
+            unsafe { download.cancel(None) };
+            return;
+        }
+        self.store_resume_data(id);
+        self.ensure_timer();
+        self.changed(true);
+    }
+
+    fn auto_retry(&self, id: u64) {
+        if self.with_item(id, |item| item.retrying) == Some(true) {
+            self.resume(id);
+        }
+    }
+
+    /// Downloads from normal windows that are running.
+    pub(crate) fn running_count(&self) -> usize {
+        self.ivars()
+            .items
+            .borrow()
+            .iter()
+            .filter(|item| item.download.is_some() && !item.private)
+            .count()
+    }
+
+    /// Pauses running downloads from normal windows before quitting, so the next launch can
+    /// offer to resume them; calls `done` once WebKit has handed over their resume data (or after
+    /// a timeout). Returns false, without calling `done`, when nothing is running.
+    pub(crate) fn pause_for_quit(&self, done: impl Fn() + 'static) -> bool {
+        let downloads: Vec<(u64, Retained<WKDownload>)> = self
+            .ivars()
+            .items
+            .borrow_mut()
+            .iter_mut()
+            .filter(|item| !item.private && item.record.state == State::Running)
+            .filter_map(|item| {
+                let download = item.download.take()?;
+                let (completed, total) = progress_of(&download);
+                item.record.received = completed;
+                item.record.expected = total;
+                item.record.state = State::Paused;
+                Some((item.record.id, download))
+            })
+            .collect();
+        if downloads.is_empty() {
+            return false;
+        }
+        self.save();
+        let remaining = Rc::new(Cell::new(downloads.len()));
+        let done = Rc::new(Cell::new(Some(Box::new(done) as Box<dyn Fn()>)));
+        let finish = {
+            let done = Rc::clone(&done);
+            move || {
+                if let Some(done) = done.take() {
+                    done();
+                }
+            }
+        };
+        for (id, download) in downloads {
+            let remaining = Rc::clone(&remaining);
+            let finish = finish.clone();
+            Self::cancel_keeping_resume_data(id, &download, move || {
+                remaining.set(remaining.get().saturating_sub(1));
+                if remaining.get() == 0 {
+                    finish();
+                }
+            });
+        }
+        schedule(QUIT_PAUSE_TIMEOUT, move |_| finish());
+        true
+    }
+
+    /// Keeps the resume data of download `id` on disk while it has some, for the next launch.
+    fn store_resume_data(&self, id: u64) {
+        let Some(path) = resume_path(id) else {
+            return;
+        };
+        let data = self
+            .with_item(id, |item| {
+                (!item.private).then(|| item.resume_data.clone()).flatten()
+            })
+            .flatten();
+        match data {
+            Some(data) => {
+                if let Some(dir) = path.parent() {
+                    let _ = std::fs::create_dir_all(dir);
+                }
+                if let Err(error) = std::fs::write(&path, data.to_vec()) {
+                    eprintln!("noctis: could not save download resume data: {error}");
+                }
+            }
+            None => {
+                let _ = std::fs::remove_file(&path);
+            }
+        }
+    }
+
+    fn use_destination(&self, download: &WKDownload, destination: &Path) {
+        self.item_mut(download, |item| {
+            item.record.name = file_name(destination);
+            item.record.path = Some(destination.to_path_buf());
+            item.record.state = State::Running;
+        });
+        self.changed(true);
+    }
+
+    /// Asks where to save with a save panel, attached to the download's window when it has one.
+    fn ask_destination(
+        &self,
+        download: &WKDownload,
+        suggested: &str,
+        completion_handler: RcBlock<dyn Fn(*mut NSURL)>,
+    ) {
+        let mtm = self.mtm();
+        let panel = NSSavePanel::savePanel(mtm);
+        let folder = crate::window::settings::download_folder();
+        panel.setDirectoryURL(Some(&file_url(&folder)));
+        panel.setNameFieldStringValue(&NSString::from_str(&sanitized_name(suggested)));
+        // SAFETY: WKDownload's webView and NSView's window are getters without arguments.
+        let window = unsafe { download.webView() }.and_then(|w| w.window());
+        let this = self.retain();
+        let download = download.retain();
+        let chosen_panel = panel.clone();
+        let handler = RcBlock::new(move |response: NSModalResponse| {
+            let chosen = (response == NSModalResponseOK)
+                .then(|| chosen_panel.URL().and_then(|u| u.path()))
+                .flatten()
+                .map(|p| PathBuf::from(p.to_string()));
+            if let Some(destination) = chosen {
+                // The panel has already asked whether to replace an existing file.
+                let _ = std::fs::remove_file(&destination);
+                this.use_destination(&download, &destination);
+                let url = file_url(&destination);
+                completion_handler.call((Retained::as_ptr(&url).cast_mut(),));
+            } else {
+                this.item_mut(&download, |item| {
+                    item.record.state = State::Cancelled;
+                    item.record.ended = Some(now());
+                    item.download = None;
+                });
+                this.changed(true);
+                completion_handler.call((std::ptr::null_mut(),));
+            }
+        });
+        match window {
+            Some(window) => panel.beginSheetModalForWindow_completionHandler(&window, &handler),
+            None => panel.beginWithCompletionHandler(&handler),
+        }
     }
 
     /// Opens the finished file with its default app.
@@ -490,22 +923,37 @@ impl DownloadManager {
         }
     }
 
-    /// Removes a download that is not running from the list; the file stays.
+    /// Removes a download that is not running from the list; a finished file stays, a partial
+    /// one is deleted.
     pub(crate) fn remove(&self, id: u64) {
-        self.ivars()
-            .items
-            .borrow_mut()
-            .retain(|item| item.record.id != id || item.download.is_some());
-        self.changed(true);
+        self.remove_where(|item| item.record.id == id);
     }
 
-    /// Removes every download that is not running from the list; the files stay.
+    /// Removes every download that is not running from the list, like `remove`.
     pub(crate) fn clear(&self) {
         self.ensure_loaded();
-        self.ivars()
-            .items
-            .borrow_mut()
-            .retain(|item| item.download.is_some());
+        self.remove_where(|_| true);
+    }
+
+    fn remove_where(&self, matches: impl Fn(&Item) -> bool) {
+        let removed: Vec<Item> = {
+            let mut items = self.ivars().items.borrow_mut();
+            let (removed, kept) = std::mem::take(&mut *items)
+                .into_iter()
+                .partition(|item| item.download.is_none() && matches(item));
+            *items = kept;
+            removed
+        };
+        for item in removed {
+            if item.resume_data.is_some() {
+                if let Some(path) = &item.record.path {
+                    let _ = std::fs::remove_file(path);
+                }
+                if let Some(path) = resume_path(item.record.id) {
+                    let _ = std::fs::remove_file(path);
+                }
+            }
+        }
         self.changed(true);
     }
 
@@ -569,25 +1017,9 @@ impl DownloadManager {
     }
 
     fn unique_destination(&self, suggested: &str) -> PathBuf {
-        let dir = PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_owned()))
-            .join("Downloads");
-        // Replace path separators and other characters that can't appear in a file name.
-        let name: String = suggested
-            .chars()
-            .map(|c| {
-                if c == '/' || c == ':' || c.is_control() {
-                    '_'
-                } else {
-                    c
-                }
-            })
-            .collect();
-        let name = name.trim().trim_start_matches('.').to_owned();
-        let name = if name.is_empty() {
-            tr!("downloads-default-name")
-        } else {
-            name
-        };
+        let dir = crate::window::settings::download_folder();
+        let _ = std::fs::create_dir_all(&dir);
+        let name = sanitized_name(suggested);
         let (stem, extension) = match name.rfind('.') {
             Some(dot) if dot > 0 => (name[..dot].to_owned(), name[dot..].to_owned()),
             _ => (name.clone(), String::new()),
@@ -642,6 +1074,65 @@ impl DownloadManager {
         }
         self.changed(false);
     }
+}
+
+/// `suggested` with path separators and other characters that can't appear in a file name
+/// replaced, and never empty or hidden.
+fn sanitized_name(suggested: &str) -> String {
+    let name: String = suggested
+        .chars()
+        .map(|c| {
+            if c == '/' || c == ':' || c.is_control() {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let name = name.trim().trim_start_matches('.').to_owned();
+    if name.is_empty() {
+        tr!("downloads-default-name")
+    } else {
+        name
+    }
+}
+
+fn file_url(path: &Path) -> Retained<NSURL> {
+    NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()))
+}
+
+/// Runs `action` on the shared manager after `delay` seconds.
+fn schedule(delay: f64, action: impl Fn(&DownloadManager) + 'static) {
+    let block = RcBlock::new(move |_timer: NonNull<NSTimer>| {
+        action(&manager(
+            MainThreadMarker::new().expect("timer runs on the main thread"),
+        ));
+    });
+    // SAFETY: The block only touches main-thread state; the timer runs on the main run loop, in
+    // the common modes so it also fires while quitting waits.
+    unsafe {
+        let timer = NSTimer::timerWithTimeInterval_repeats_block(delay, false, &block);
+        NSRunLoop::mainRunLoop().addTimer_forMode(&timer, NSRunLoopCommonModes);
+    }
+}
+
+/// Asks before quitting while downloads from normal windows are running.
+pub(crate) fn may_quit(mtm: MainThreadMarker) -> bool {
+    let count = manager(mtm).running_count();
+    if count == 0 {
+        return true;
+    }
+    let alert = NSAlert::new(mtm);
+    alert.setAlertStyle(NSAlertStyle::Warning);
+    alert.setMessageText(&NSString::from_str(&tr!("downloads-quit-title")));
+    alert.setInformativeText(&NSString::from_str(&tr!(
+        "downloads-quit-message",
+        count = count
+    )));
+    let quit = alert.addButtonWithTitle(&NSString::from_str(&tr!("downloads-quit")));
+    let cancel = alert.addButtonWithTitle(&NSString::from_str(&tr!("downloads-quit-cancel")));
+    let _escape = crate::ui::cancel_by_default(&alert, &quit, &cancel);
+    alert.runModal() == NSAlertFirstButtonReturn
 }
 
 /// Marks a finished download as coming from the web, so Gatekeeper checks it when it is first opened,
@@ -745,6 +1236,11 @@ fn entry_of(item: &Item) -> Entry {
             bytes: record.bytes,
             exists: record.path.as_deref().is_some_and(Path::exists),
         },
+        (State::Paused, _) => Status::Paused {
+            completed: record.received,
+            total: record.expected,
+            retrying: item.retrying,
+        },
         (State::Cancelled, _) => Status::Cancelled,
         _ => Status::Failed,
     };
@@ -778,6 +1274,15 @@ fn store_path() -> Option<PathBuf> {
         PathBuf::from(home)
             .join("Library/Application Support/noctis")
             .join(STORE_FILE),
+    )
+}
+
+fn resume_path(id: u64) -> Option<PathBuf> {
+    Some(
+        store_path()?
+            .parent()?
+            .join(RESUME_DIR)
+            .join(format!("{id}.data")),
     )
 }
 
@@ -822,6 +1327,9 @@ mod tests {
             state: State::Finished,
             started: 1_800_000_000,
             ended: Some(1_800_000_010),
+            received: 0,
+            expected: 0,
+            resumed: false,
         };
         let json = serde_json::to_string(&[record]).unwrap();
         assert!(json.contains(r#""state":"finished""#));

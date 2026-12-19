@@ -60,6 +60,9 @@ const UNAVAILABLE_ALPHA: f64 = 0.5;
 const ROW_OPEN: &str = "open";
 const ROW_REVEAL: &str = "reveal";
 const ROW_CANCEL: &str = "cancel";
+const ROW_PAUSE: &str = "pause";
+const ROW_RESUME: &str = "resume";
+const ROW_RETRY: &str = "retry";
 
 define_class!(
     /// Progress ring drawn over the toolbar button; lets clicks through.
@@ -337,7 +340,7 @@ impl WindowController {
         ] {
             constraint.setActive(true);
         }
-        if entry.existing_file().is_none() && !entry.is_running() {
+        if entry.existing_file().is_none() && !entry.is_running() && !entry.is_paused() {
             icon.setAlphaValue(UNAVAILABLE_ALPHA);
         }
         row.addArrangedSubview(&icon);
@@ -390,18 +393,7 @@ impl WindowController {
         );
         row.addArrangedSubview(&text);
 
-        let action = if entry.is_running() {
-            Some((ROW_CANCEL, "xmark.circle.fill", tr!("downloads-cancel")))
-        } else if entry.existing_file().is_some() {
-            Some((
-                ROW_REVEAL,
-                "magnifyingglass.circle.fill",
-                tr!("downloads-show-in-finder"),
-            ))
-        } else {
-            None
-        };
-        if let Some((identifier, symbol, label)) = action {
+        for (identifier, symbol, label) in row_actions(entry) {
             let button = crate::ui::secondary_symbol_button(
                 mtm,
                 symbol,
@@ -417,7 +409,7 @@ impl WindowController {
         Retained::into_super(row)
     }
 
-    /// A row's name, cancel or Show in Finder button was clicked.
+    /// A row's name or one of its buttons was clicked.
     pub(crate) fn downloads_panel_row_pressed(&self, sender: &AnyObject) {
         let Some(button) = sender.downcast_ref::<NSButton>() else {
             return;
@@ -436,8 +428,41 @@ impl WindowController {
                 manager.reveal(id);
             }
             Some(ROW_CANCEL) => manager.cancel(id),
+            Some(ROW_PAUSE) => manager.pause(id),
+            Some(ROW_RESUME) => manager.resume(id),
+            Some(ROW_RETRY) => manager.retry(id),
             _ => {}
         }
+    }
+}
+
+/// Buttons at the end of a row: identifier, SF Symbol and label.
+fn row_actions(entry: &Entry) -> Vec<(&'static str, &'static str, String)> {
+    let cancel = (ROW_CANCEL, "xmark.circle.fill", tr!("downloads-cancel"));
+    if entry.is_running() {
+        vec![
+            (ROW_PAUSE, "pause.circle.fill", tr!("downloads-pause")),
+            cancel,
+        ]
+    } else if entry.is_paused() {
+        vec![
+            (ROW_RESUME, "play.circle.fill", tr!("downloads-resume")),
+            cancel,
+        ]
+    } else if entry.can_retry() {
+        vec![(
+            ROW_RETRY,
+            "arrow.clockwise.circle.fill",
+            tr!("downloads-retry"),
+        )]
+    } else if entry.existing_file().is_some() {
+        vec![(
+            ROW_REVEAL,
+            "magnifyingglass.circle.fill",
+            tr!("downloads-show-in-finder"),
+        )]
+    } else {
+        Vec::new()
     }
 }
 

@@ -4,6 +4,8 @@
 
 //! Reading and writing settings (theme, search engine, translation, ...). The window is in `settings_window.rs`.
 
+use std::path::{Path, PathBuf};
+
 use block2::RcBlock;
 use noctis_core::SearchEngine;
 use objc2::MainThreadMarker;
@@ -33,6 +35,8 @@ const DEFAULTS_AGENT_CONNECTIONS: &str = "AllowAgentConnections";
 const DEFAULTS_SEARCH_SUGGESTIONS: &str = "SearchSuggestions";
 const DEFAULTS_AGENT_CONFIRM_RISKY_ONLY: &str = "AgentConfirmRiskyOnly";
 const DEFAULTS_CLOSE_WINDOW_SHORTCUT: &str = "CloseWindowShortcut";
+const DEFAULTS_DOWNLOAD_FOLDER: &str = "DownloadFolder";
+const DEFAULTS_DOWNLOAD_ASK: &str = "DownloadAskWhereToSave";
 
 /// On when unset, so the bottom terminal stays for users from before the setting existed.
 /// Any web URL; asking macOS which app opens it tells the default browser.
@@ -213,6 +217,38 @@ impl Theme {
         let appearance = name.and_then(NSAppearance::appearanceNamed);
         NSApplication::sharedApplication(mtm).setAppearance(appearance.as_deref());
     }
+}
+
+/// Where downloads are saved: the chosen folder, or ~/Downloads.
+pub(crate) fn download_folder() -> PathBuf {
+    NSUserDefaults::standardUserDefaults()
+        .stringForKey(&NSString::from_str(DEFAULTS_DOWNLOAD_FOLDER))
+        .map(|path| PathBuf::from(path.to_string()))
+        .filter(|path| path.is_absolute())
+        .unwrap_or_else(|| {
+            PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_owned()))
+                .join("Downloads")
+        })
+}
+
+pub(crate) fn set_download_folder(path: &Path) {
+    // SAFETY: Stores an NSString value.
+    unsafe {
+        NSUserDefaults::standardUserDefaults().setObject_forKey(
+            Some(&NSString::from_str(&path.to_string_lossy())),
+            &NSString::from_str(DEFAULTS_DOWNLOAD_FOLDER),
+        );
+    }
+}
+
+/// Off by default: downloads go to `download_folder` without asking.
+pub(crate) fn ask_where_to_save() -> bool {
+    NSUserDefaults::standardUserDefaults().boolForKey(&NSString::from_str(DEFAULTS_DOWNLOAD_ASK))
+}
+
+pub(crate) fn set_ask_where_to_save(on: bool) {
+    NSUserDefaults::standardUserDefaults()
+        .setBool_forKey(on, &NSString::from_str(DEFAULTS_DOWNLOAD_ASK));
 }
 
 /// Off by default: typed text is sent to the search engine.

@@ -16,6 +16,8 @@ const item = (id: number, name: string, day: string, url = ""): DownloadsItem =>
   icon: "",
   progress: null,
   running: false,
+  paused: false,
+  retryable: false,
   available: true,
 });
 

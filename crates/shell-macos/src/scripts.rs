@@ -479,12 +479,19 @@ pub(crate) struct DownloadsStrings {
     pub(crate) no_match: String,
     pub(crate) show_in_finder: String,
     pub(crate) cancel: String,
+    pub(crate) pause: String,
+    pub(crate) resume: String,
+    pub(crate) retry: String,
     pub(crate) remove: String,
 }
 
 #[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent flags the page reads to pick a row's buttons"
+)]
 pub(crate) struct DownloadsItem {
     #[ts(type = "number")]
     pub(crate) id: u64,
@@ -501,6 +508,10 @@ pub(crate) struct DownloadsItem {
     #[ts(optional = nullable)]
     pub(crate) progress: Option<f64>,
     pub(crate) running: bool,
+    /// Stopped with what it received kept, so it can be resumed.
+    pub(crate) paused: bool,
+    /// Failed and can be started again.
+    pub(crate) retryable: bool,
     /// The file exists and can be opened or shown in Finder.
     pub(crate) available: bool,
 }
@@ -521,6 +532,18 @@ pub(crate) enum DownloadsMessage {
         id: u64,
     },
     Cancel {
+        #[ts(type = "number")]
+        id: u64,
+    },
+    Pause {
+        #[ts(type = "number")]
+        id: u64,
+    },
+    Resume {
+        #[ts(type = "number")]
+        id: u64,
+    },
+    Retry {
         #[ts(type = "number")]
         id: u64,
     },

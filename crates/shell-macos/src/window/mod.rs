@@ -69,7 +69,7 @@ mod translation;
 pub(crate) use browser_import::{
     detect_sources, import_everything, open_full_disk_access, source_name,
 };
-pub(crate) use downloads_page::downloads_changed;
+pub(crate) use downloads_page::{download_web_view, downloads_changed};
 pub(crate) use layout::PAGE_CORNER_RADIUS;
 pub(crate) use new_tab_page::shortcuts_changed;
 pub(crate) use recipes::{
@@ -1936,6 +1936,18 @@ define_class!(
         #[unsafe(method(searchSuggestionsChanged:))]
         fn search_suggestions_changed(&self, sender: &objc2_app_kit::NSSwitch) {
             settings::set_search_suggestions_enabled(
+                sender.state() == objc2_app_kit::NSControlStateValueOn,
+            );
+        }
+
+        #[unsafe(method(chooseDownloadFolder:))]
+        fn choose_download_folder_action(&self, _sender: Option<&AnyObject>) {
+            self.choose_download_folder();
+        }
+
+        #[unsafe(method(downloadAskChanged:))]
+        fn download_ask_changed(&self, sender: &objc2_app_kit::NSSwitch) {
+            settings::set_ask_where_to_save(
                 sender.state() == objc2_app_kit::NSControlStateValueOn,
             );
         }

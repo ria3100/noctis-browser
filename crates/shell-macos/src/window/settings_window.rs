@@ -7,15 +7,17 @@
 
 use std::cell::{Cell, RefCell};
 
+use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObjectProtocol, Sel};
-use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
+use objc2::{DefinedClass, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAutoresizingMaskOptions, NSBox, NSBoxType, NSButton, NSColor, NSFont, NSPopUpButton,
-    NSResponder, NSScrollView, NSStackView, NSTextField, NSTitlePosition,
-    NSUserInterfaceLayoutOrientation, NSView, NSVisualEffectView, NSWindow,
+    NSAutoresizingMaskOptions, NSBox, NSBoxType, NSButton, NSColor, NSFont, NSModalResponse,
+    NSModalResponseOK, NSOpenPanel, NSPopUpButton, NSResponder, NSScrollView, NSStackView,
+    NSTextField, NSTitlePosition, NSUserInterfaceLayoutOrientation, NSView, NSVisualEffectView,
+    NSWindow,
 };
-use objc2_foundation::{NSEdgeInsets, NSObject, NSSize, NSString};
+use objc2_foundation::{NSEdgeInsets, NSObject, NSSize, NSString, NSURL};
 
 use super::WindowController;
 use super::address_bar::ADDRESS_BAR_FILL_ALPHA;
@@ -756,6 +758,7 @@ impl WindowController {
                     },
                 ],
             ),
+            (Some(tr!("settings-downloads")), self.download_rows()),
             (
                 Some(tr!("settings-translation")),
                 vec![Row {
@@ -917,6 +920,61 @@ impl WindowController {
                 sel!(useTerminalChanged:),
             ),
         }
+    }
+
+    fn download_rows(&self) -> Vec<Row> {
+        let folder = super::settings::download_folder();
+        let shown =
+            NSString::from_str(&folder.to_string_lossy()).stringByAbbreviatingWithTildeInPath();
+        vec![
+            Row {
+                title: tr!("settings-download-folder"),
+                description: Some(shown.to_string()),
+                control: self.settings_button(
+                    &tr!("settings-download-folder-choose"),
+                    sel!(chooseDownloadFolder:),
+                ),
+            },
+            Row {
+                title: tr!("settings-download-ask"),
+                description: Some(tr!("settings-download-ask-description")),
+                control: self.settings_switch(
+                    super::settings::ask_where_to_save(),
+                    sel!(downloadAskChanged:),
+                ),
+            },
+        ]
+    }
+
+    /// Lets the user pick the folder downloads are saved to.
+    pub(crate) fn choose_download_folder(&self) {
+        let Some(window) = self.settings_window() else {
+            return;
+        };
+        let panel = NSOpenPanel::openPanel(self.mtm());
+        panel.setCanChooseFiles(false);
+        panel.setCanChooseDirectories(true);
+        panel.setCanCreateDirectories(true);
+        panel.setAllowsMultipleSelection(false);
+        panel.setPrompt(Some(&NSString::from_str(&tr!(
+            "settings-download-folder-select"
+        ))));
+        let folder = super::settings::download_folder();
+        panel.setDirectoryURL(Some(&NSURL::fileURLWithPath(&NSString::from_str(
+            &folder.to_string_lossy(),
+        ))));
+        let this = self.retain();
+        let chosen = panel.clone();
+        let handler = RcBlock::new(move |response: NSModalResponse| {
+            if response != NSModalResponseOK {
+                return;
+            }
+            if let Some(path) = chosen.URL().and_then(|u| u.path()) {
+                super::settings::set_download_folder(std::path::Path::new(&path.to_string()));
+                this.refresh_settings_pane(Pane::General);
+            }
+        });
+        panel.beginSheetModalForWindow_completionHandler(&window, &handler);
     }
 
     fn default_browser_row(&self) -> Row {

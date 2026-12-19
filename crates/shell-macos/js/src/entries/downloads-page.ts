@@ -62,7 +62,8 @@ const removeButton = (strings: DownloadsStrings, id: number) => {
 };
 
 const row = (item: DownloadsItem, strings: DownloadsStrings) => {
-  const node = element("li", item.available || item.running ? "item" : "item unavailable");
+  const active = item.running || item.paused;
+  const node = element("li", item.available || active ? "item" : "item unavailable");
   const icon = element("img", "icon");
   icon.src = item.icon;
   icon.alt = "";
@@ -101,7 +102,13 @@ const row = (item: DownloadsItem, strings: DownloadsStrings) => {
   body.append(element("div", "status", item.status));
   const actions = element("div", "actions");
   if (item.running) {
+    actions.append(actionButton(strings.pause, "link", { action: "pause", id: item.id }));
     actions.append(actionButton(strings.cancel, "link", { action: "cancel", id: item.id }));
+  } else if (item.paused) {
+    actions.append(actionButton(strings.resume, "link", { action: "resume", id: item.id }));
+    actions.append(actionButton(strings.cancel, "link", { action: "cancel", id: item.id }));
+  } else if (item.retryable) {
+    actions.append(actionButton(strings.retry, "link", { action: "retry", id: item.id }));
   } else if (item.available) {
     actions.append(actionButton(strings.showInFinder, "link", { action: "reveal", id: item.id }));
   }
