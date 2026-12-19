@@ -88,3 +88,5 @@ menu-show-tour = ツアーを表示…
 menu-recently-closed = 最近閉じたタブ
 menu-closed-window = { $title }（ウィンドウ、{ $count } 個のタブ）
 menu-recently-closed-empty = 最近閉じたタブはありません
+menu-find-submenu = 検索
+menu-use-selection-for-find = 選択範囲を検索に使用

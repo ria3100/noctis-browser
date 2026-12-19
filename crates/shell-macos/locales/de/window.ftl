@@ -120,3 +120,4 @@ window-close-tab = Tab schließen
 window-agent-approval-title = Bestätigung für den Agenten
 window-agent-approval-site = Die KI möchte auf { $site } „{ $action }“
 window-agent-approval-risk = Die KI möchte Folgendes tun: { $reason }
+window-find-case-sensitive = Groß-/Kleinschreibung beachten

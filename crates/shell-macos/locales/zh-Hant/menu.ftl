@@ -88,3 +88,5 @@ menu-show-tour = 顯示導覽…
 menu-recently-closed = 最近關閉的標籤頁
 menu-closed-window = { $title }（視窗，{ $count } 個標籤頁）
 menu-recently-closed-empty = 沒有最近關閉的標籤頁
+menu-find-submenu = 尋找
+menu-use-selection-for-find = 使用所選範圍尋找

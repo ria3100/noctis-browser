@@ -88,3 +88,5 @@ menu-show-tour = 显示导览…
 menu-recently-closed = 最近关闭的标签页
 menu-closed-window = { $title }（窗口，{ $count } 个标签页）
 menu-recently-closed-empty = 没有最近关闭的标签页
+menu-find-submenu = 查找
+menu-use-selection-for-find = 使用所选内容查找

@@ -39,7 +39,7 @@ for confirming a sheet or panel, use text buttons. Emphasize at most one button 
 
 - Enter commits, Esc cancels (or closes). Receive suggestions while typing via `controlTextDidChange:`.
 - When a field is brought to the front, select all its text (`cocoa::select_all_text`) so it is easy to overwrite.
-- Auxiliary text such as match counts uses `secondaryLabelColor`. Make the field wide enough for the longest string. Short status text in narrow fields may be in English (`find_bar::NOT_FOUND_LABEL`).
+- Auxiliary text such as match counts uses `secondaryLabelColor`. Make the field wide enough for the longest string. Short status text in narrow fields may be in English (`find_bar::NOT_FOUND_LABEL`). A toggle beside a field (the find bar's Match Case) is a `PushOnPushOff` symbol button whose tint is the accent color while on (`find_bar::set_case_sensitive`).
 
 ## 4. Materials and Liquid Glass
 

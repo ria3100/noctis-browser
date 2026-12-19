@@ -369,16 +369,28 @@ fn edit_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
                 "",
             ),
             NSMenuItem::separatorItem(mtm),
-            item(mtm, &tr!("menu-find"), Some(sel!(showFindBar:)), "f"),
-            item(mtm, &tr!("menu-find-next"), Some(sel!(findNext:)), "g"),
-            with_modifiers(
-                item(
-                    mtm,
-                    &tr!("menu-find-previous"),
-                    Some(sel!(findPrevious:)),
-                    "g",
-                ),
-                COMMAND_SHIFT,
+            submenu(
+                mtm,
+                &tr!("menu-find-submenu"),
+                &[
+                    item(mtm, &tr!("menu-find"), Some(sel!(showFindBar:)), "f"),
+                    item(mtm, &tr!("menu-find-next"), Some(sel!(findNext:)), "g"),
+                    with_modifiers(
+                        item(
+                            mtm,
+                            &tr!("menu-find-previous"),
+                            Some(sel!(findPrevious:)),
+                            "g",
+                        ),
+                        COMMAND_SHIFT,
+                    ),
+                    item(
+                        mtm,
+                        &tr!("menu-use-selection-for-find"),
+                        Some(sel!(useSelectionForFind:)),
+                        "e",
+                    ),
+                ],
             ),
         ],
     )

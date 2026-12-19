@@ -120,3 +120,4 @@ window-close-tab = Fechar Aba
 window-agent-approval-title = Confirmação do agente
 window-agent-approval-site = A IA quer “{ $action }” em { $site }
 window-agent-approval-risk = A IA quer fazer isto: { $reason }
+window-find-case-sensitive = Diferenciar maiúsculas e minúsculas

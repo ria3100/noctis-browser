@@ -91,3 +91,5 @@ menu-closed-window = { $title } (ventana, { $count ->
        *[other] { $count } pestañas
     })
 menu-recently-closed-empty = No hay pestañas cerradas recientemente
+menu-find-submenu = Buscar
+menu-use-selection-for-find = Usar selección para buscar

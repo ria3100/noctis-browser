@@ -405,6 +405,7 @@ pub(crate) struct Ivars {
     /// Selected match (1-based) and match count.
     find_index: Cell<usize>,
     find_count: Cell<usize>,
+    find_case_sensitive: Cell<bool>,
     /// Incremented when the query changes, to discard results for old queries.
     find_generation: Cell<u64>,
     /// Web views loading the blocked-port error page, which has the same URL and must be let through.
@@ -2323,6 +2324,56 @@ define_class!(
             find_bar.view.setHidden(false);
             window.makeFirstResponder(Some(&find_bar.field));
             select_all_text(&find_bar.field);
+        }
+
+        #[unsafe(method(findCaseSensitiveChanged:))]
+        fn find_case_sensitive_changed(&self, _sender: Option<&AnyObject>) {
+            let on = !self.ivars().find_case_sensitive.get();
+            self.ivars().find_case_sensitive.set(on);
+            if let Some(find_bar) = self.ivars().find_bar.get() {
+                find_bar::set_case_sensitive(&find_bar.case_sensitive, on);
+            }
+            self.find(Direction::Forward, FindMode::NewQuery);
+        }
+
+        /// Puts the selected text (in a text field, else on the page) in the find bar and
+        /// searches for it.
+        #[unsafe(method(useSelectionForFind:))]
+        fn use_selection_for_find(&self, _sender: Option<&AnyObject>) {
+            let field_selection = self
+                .ivars()
+                .window
+                .get()
+                .and_then(|w| w.firstResponder())
+                .and_then(|r| r.downcast::<NSTextView>().ok())
+                .map(|view| {
+                    let range = view.selectedRange();
+                    view.string()
+                        .substringWithRange(range)
+                        .to_string()
+                        .trim()
+                        .to_owned()
+                })
+                .filter(|text| !text.is_empty());
+            if let Some(text) = field_selection {
+                self.find_text(&text);
+                return;
+            }
+            let Some(web_view) = self.active_web_view() else {
+                return;
+            };
+            let this = self.retain();
+            let done = RcBlock::new(move |result: *mut AnyObject, _error: *mut NSError| {
+                // SAFETY: WebKit calls this on the main thread with an NSString or nil.
+                let text = unsafe { result.as_ref() }
+                    .and_then(|r| r.downcast_ref::<NSString>())
+                    .map(|s| s.to_string().trim().to_owned())
+                    .filter(|s| !s.is_empty());
+                if let Some(text) = text {
+                    this.find_text(&text);
+                }
+            });
+            web_view.evaluate_script("window.getSelection().toString()", Some(&done));
         }
 
         #[unsafe(method(findNext:))]

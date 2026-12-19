@@ -91,3 +91,5 @@ menu-closed-window = { $title } (window, { $count ->
        *[other] { $count } tabs
     })
 menu-recently-closed-empty = No Recently Closed Tabs
+menu-find-submenu = Find
+menu-use-selection-for-find = Use Selection for Find

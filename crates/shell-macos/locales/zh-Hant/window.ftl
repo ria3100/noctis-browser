@@ -120,3 +120,4 @@ window-close-tab = 關閉標籤頁
 window-agent-approval-title = 代理確認
 window-agent-approval-site = AI 想在 { $site } 上「{ $action }」
 window-agent-approval-risk = AI 想執行以下操作：{ $reason }
+window-find-case-sensitive = 區分大小寫

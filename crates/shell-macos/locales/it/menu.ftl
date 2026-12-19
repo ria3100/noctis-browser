@@ -91,3 +91,5 @@ menu-closed-window = { $title } (finestra, { $count ->
        *[other] { $count } pannelli
     })
 menu-recently-closed-empty = Nessun pannello chiuso di recente
+menu-find-submenu = Trova
+menu-use-selection-for-find = Usa selezione per trovare

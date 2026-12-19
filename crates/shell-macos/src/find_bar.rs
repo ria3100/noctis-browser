@@ -17,7 +17,7 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSArray, NSEdgeInsets, NSPoint, NSRect, NSSize, NSString};
 
-pub const WIDTH: f64 = 360.0;
+pub const WIDTH: f64 = 392.0;
 pub const HEIGHT: f64 = 40.0;
 /// Inset from the page's top-right corner.
 pub const MARGIN: f64 = 10.0;
@@ -34,9 +34,12 @@ pub struct FindBar {
     pub field: Retained<NSSearchField>,
     /// e.g. "3 / 12" or "Not found".
     pub count: Retained<NSTextField>,
+    /// Match case toggle.
+    pub case_sensitive: Retained<objc2_app_kit::NSButton>,
 }
 
-/// Controls call `findFieldChanged:` / `findPrevious:` / `findNext:` / `closeFindBar:` on `target` (WindowController).
+/// Controls call `findFieldChanged:` / `findCaseSensitiveChanged:` / `findPrevious:` / `findNext:` /
+/// `closeFindBar:` on `target` (WindowController).
 pub fn make(
     mtm: MainThreadMarker,
     target: &AnyObject,
@@ -78,9 +81,21 @@ pub fn make(
         button.setToolTip(Some(&NSString::from_str(label)));
         Retained::into_super(Retained::into_super(button))
     };
-    let views: [Retained<NSView>; 5] = [
+    let case_label = tr!("window-find-case-sensitive");
+    let case_sensitive = crate::ui::symbol_button(
+        mtm,
+        "textformat",
+        &case_label,
+        target,
+        sel!(findCaseSensitiveChanged:),
+    );
+    case_sensitive.setButtonType(objc2_app_kit::NSButtonType::PushOnPushOff);
+    case_sensitive.setToolTip(Some(&NSString::from_str(&case_label)));
+    set_case_sensitive(&case_sensitive, false);
+    let views: [Retained<NSView>; 6] = [
         Retained::into_super(Retained::into_super(Retained::into_super(field.clone()))),
         Retained::into_super(Retained::into_super(count.clone())),
+        Retained::into_super(Retained::into_super(case_sensitive.clone())),
         button(
             "chevron.up",
             &tr!("window-find-previous"),
@@ -117,7 +132,23 @@ pub fn make(
         view,
         field,
         count,
+        case_sensitive,
     }
+}
+
+/// Shows the toggle's state with the accent color.
+pub fn set_case_sensitive(button: &objc2_app_kit::NSButton, on: bool) {
+    button.setState(if on {
+        objc2_app_kit::NSControlStateValueOn
+    } else {
+        objc2_app_kit::NSControlStateValueOff
+    });
+    let tint = if on {
+        NSColor::controlAccentColor()
+    } else {
+        NSColor::secondaryLabelColor()
+    };
+    button.setContentTintColor(Some(&tint));
 }
 
 /// Encodes `text` as a double-quoted JavaScript string literal.
@@ -143,12 +174,13 @@ pub fn js_string(text: &str) -> String {
     out
 }
 
-/// Script that returns how many times `query` occurs in the page text, case-insensitively.
-pub fn count_script(query: &str) -> String {
+/// Script that returns how many times `query` occurs in the page text.
+pub fn count_script(query: &str, case_sensitive: bool) -> String {
     format!(
-        "(q => {{ const t = (document.body ? document.body.innerText : '').toLocaleLowerCase(); \
-         q = q.toLocaleLowerCase(); if (!q) return 0; let n = 0, i = 0; \
-         while ((i = t.indexOf(q, i)) !== -1) {{ n++; i += q.length; }} return n; }})({})",
+        "((q, cs) => {{ let t = document.body ? document.body.innerText : ''; \
+         if (!cs) {{ t = t.toLocaleLowerCase(); q = q.toLocaleLowerCase(); }} \
+         if (!q) return 0; let n = 0, i = 0; \
+         while ((i = t.indexOf(q, i)) !== -1) {{ n++; i += q.length; }} return n; }})({}, {case_sensitive})",
         js_string(query)
     )
 }

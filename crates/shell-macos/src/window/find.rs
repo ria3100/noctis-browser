@@ -64,7 +64,7 @@ impl WindowController {
             unsafe {
                 configuration.setBackwards(direction == Direction::Backward);
                 configuration.setWraps(true);
-                configuration.setCaseSensitive(false);
+                configuration.setCaseSensitive(app.ivars().find_case_sensitive.get());
             }
             let app_for_done = app.clone();
             let done = RcBlock::new(move |result: NonNull<WKFindResult>| {
@@ -118,7 +118,10 @@ impl WindowController {
             let Some(web_view) = self.active_web_view() else {
                 return;
             };
-            let script = find_bar::count_script(&find_bar.field.stringValue().to_string());
+            let script = find_bar::count_script(
+                &find_bar.field.stringValue().to_string(),
+                ivars.find_case_sensitive.get(),
+            );
             let this = self.retain();
             let generation = ivars.find_generation.get();
             let counted = RcBlock::new(move |result: *mut AnyObject, _error: *mut NSError| {
@@ -153,6 +156,17 @@ impl WindowController {
             let text = format!("{} / {}", ivars.find_index.get(), ivars.find_count.get());
             find_bar.count.setStringValue(&NSString::from_str(&text));
         }
+    }
+
+    /// Shows the find bar with `text` and searches for it.
+    pub(crate) fn find_text(&self, text: &str) {
+        let Some(find_bar) = self.ivars().find_bar.get() else {
+            return;
+        };
+        find_bar.field.setStringValue(&NSString::from_str(text));
+        find_bar.glass.refresh_theme();
+        find_bar.view.setHidden(false);
+        self.find(Direction::Forward, FindMode::NewQuery);
     }
 
     /// Closes the find bar, returning focus to the page.

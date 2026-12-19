@@ -91,3 +91,5 @@ menu-closed-window = { $title } (janela, { $count ->
        *[other] { $count } abas
     })
 menu-recently-closed-empty = Nenhuma aba fechada recentemente
+menu-find-submenu = Buscar
+menu-use-selection-for-find = Usar seleção para buscar

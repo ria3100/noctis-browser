@@ -120,3 +120,4 @@ window-close-tab = Close Tab
 window-agent-approval-title = Agent confirmation
 window-agent-approval-site = The AI wants to “{ $action }” on { $site }
 window-agent-approval-risk = The AI wants to do this: { $reason }
+window-find-case-sensitive = Match Case

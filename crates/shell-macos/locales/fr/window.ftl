@@ -120,3 +120,4 @@ window-close-tab = Fermer l’onglet
 window-agent-approval-title = Confirmation de l’agent
 window-agent-approval-site = L’IA veut « { $action } » sur { $site }
 window-agent-approval-risk = L’IA veut effectuer ceci : { $reason }
+window-find-case-sensitive = Respecter la casse

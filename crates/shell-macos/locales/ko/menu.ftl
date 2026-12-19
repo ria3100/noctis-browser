@@ -88,3 +88,5 @@ menu-show-tour = 둘러보기 표시…
 menu-recently-closed = 최근에 닫은 탭
 menu-closed-window = { $title }(윈도우, 탭 { $count }개)
 menu-recently-closed-empty = 최근에 닫은 탭이 없음
+menu-find-submenu = 찾기
+menu-use-selection-for-find = 선택 항목으로 찾기
