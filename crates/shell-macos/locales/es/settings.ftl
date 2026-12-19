@@ -114,3 +114,5 @@ settings-unblocked-none = Ninguno. Desactiva el bloqueo de un sitio con el botó
 settings-permission-defaults = Permisos de otros sitios
 settings-permission-ask = Preguntar
 settings-permission-deny = Denegar sin preguntar
+settings-https-only = Solo HTTPS
+settings-https-only-description = Abre los sitios con una conexión segura (HTTPS) y avisa antes de usar HTTP. No afecta a direcciones locales como localhost y .local

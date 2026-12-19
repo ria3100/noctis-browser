@@ -114,3 +114,5 @@ settings-unblocked-none = None. Turn blocking off for a site with the shield but
 settings-permission-defaults = Permissions for Other Sites
 settings-permission-ask = Ask
 settings-permission-deny = Deny Without Asking
+settings-https-only = HTTPS Only
+settings-https-only-description = Opens sites over a secure connection (HTTPS) and warns before using HTTP. Local addresses such as localhost and .local are not affected

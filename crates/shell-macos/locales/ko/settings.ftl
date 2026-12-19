@@ -111,3 +111,5 @@ settings-unblocked-none = 없음. 주소 막대의 방패 버튼으로 사이트
 settings-permission-defaults = 다른 사이트의 권한
 settings-permission-ask = 묻기
 settings-permission-deny = 묻지 않고 거부
+settings-https-only = HTTPS 전용
+settings-https-only-description = 사이트를 보안 연결(HTTPS)로 열고 HTTP를 사용하기 전에 경고합니다. localhost, .local 등 로컬 주소는 제외됩니다

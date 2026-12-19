@@ -37,3 +37,7 @@ pages-translation-not-installed = 翻訳に使う言語のデータがありま�
 pages-translation-not-installed-message = システム設定の「一般」>「言語と地域」>「翻訳言語…」で、{ $source }と{ $target }をダウンロードしてください。
 pages-translation-unsupported = { $source }から{ $target }へは翻訳できません
 pages-translation-failed = ページを翻訳できませんでした
+pages-https-only-title = 安全な接続を利用できません
+pages-https-only-message = { $host } は安全な接続（HTTPS）で開けません。
+pages-https-only-warning = HTTP では、このサイトとやり取りする内容がネットワーク上のほかの人に読まれたり書き換えられたりするおそれがあります。
+pages-https-only-continue = HTTP で続ける

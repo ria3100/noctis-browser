@@ -38,3 +38,7 @@ pages-translation-not-installed = 未安装翻译所需的语言数据
 pages-translation-not-installed-message = 请在“系统设置”>“通用”>“语言与地区”>“翻译语言…”中下载{ $source }和{ $target }。
 pages-translation-unsupported = 无法从{ $source }翻译为{ $target }
 pages-translation-failed = 未能翻译此页面
+pages-https-only-title = 无法使用安全连接
+pages-https-only-message = 无法通过安全连接（HTTPS）打开 { $host }。
+pages-https-only-warning = 使用 HTTP 时，你与此网站收发的内容可能会被网络中的其他人读取或篡改。
+pages-https-only-continue = 继续使用 HTTP

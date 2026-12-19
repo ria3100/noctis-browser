@@ -675,7 +675,11 @@ define_class!(
             _navigation: Option<&WKNavigation>,
             error: &NSError,
         ) {
-            self.show_error_page(web_view, error);
+            if let Some(navigation) = crate::https_only::show_failure(web_view, error) {
+                self.remember_error_page(Some(navigation));
+            } else {
+                self.show_error_page(web_view, error);
+            }
         }
 
         #[unsafe(method(webView:didFailNavigation:withError:))]
@@ -705,6 +709,12 @@ define_class!(
                 security::proceed(web_view, navigation_action);
                 return;
             }
+            // "Continue with HTTP" on the HTTPS-only warning page.
+            if navigation_action.request_url().is_some_and(|url| crate::https_only::is_continue(&url)) {
+                decision_handler.call((WKNavigationActionPolicy::Cancel,));
+                crate::https_only::continue_http(web_view, navigation_action, self.is_private());
+                return;
+            }
             // App pages load only as the top page, never inside another page's frame.
             let is_app_page = navigation_action.request_url()
                 .and_then(|url| url.scheme())
@@ -730,6 +740,19 @@ define_class!(
                 let web_view = self.insert_tab_after_active(space, &configuration, activation);
                 web_view.load_request(&request);
                 return;
+            }
+            match crate::https_only::decide(web_view, navigation_action) {
+                crate::https_only::Decision::Allow => {}
+                crate::https_only::Decision::Upgrade(url) => {
+                    decision_handler.call((WKNavigationActionPolicy::Cancel,));
+                    web_view.load_url(&url);
+                    return;
+                }
+                crate::https_only::Decision::Warn(url) => {
+                    decision_handler.call((WKNavigationActionPolicy::Cancel,));
+                    self.remember_error_page(crate::https_only::show_warning(web_view, &url));
+                    return;
+                }
             }
             // WebKit silently drops loads to blocked ports, so detect them up front and show an
             // error page. Subframes are left to WebKit.
@@ -822,6 +845,7 @@ define_class!(
         /// Clears the previous page's translation state and cached translations.
         #[unsafe(method(webView:didCommitNavigation:))]
         fn did_commit_navigation(&self, web_view: &WKWebView, _navigation: Option<&WKNavigation>) {
+            crate::https_only::committed(web_view);
             if let Some(tab) = self.tab_of(web_view) {
                 self.set_translation(tab, translation::Translation::Original);
                 crate::agent::translate::forget_page(tab.raw());
@@ -1992,6 +2016,11 @@ define_class!(
             if let (Some(permission), Some(item)) = (permission, sender.selectedItem()) {
                 site_permissions::set_deny_by_default(permission, item.tag() == 1);
             }
+        }
+
+        #[unsafe(method(httpsOnlyChanged:))]
+        fn https_only_changed(&self, sender: &objc2_app_kit::NSSwitch) {
+            crate::https_only::set_enabled(sender.state() == objc2_app_kit::NSControlStateValueOn);
         }
 
         #[unsafe(method(updateFilterLists:))]

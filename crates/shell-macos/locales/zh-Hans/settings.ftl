@@ -111,3 +111,5 @@ settings-unblocked-none = 无。可通过地址栏中的盾牌按钮为某个网
 settings-permission-defaults = 其他网站的权限
 settings-permission-ask = 询问
 settings-permission-deny = 拒绝且不询问
+settings-https-only = 仅 HTTPS
+settings-https-only-description = 通过安全连接（HTTPS）打开网站，并在使用 HTTP 前发出警告。localhost、.local 等本地地址除外

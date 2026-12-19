@@ -114,3 +114,5 @@ settings-unblocked-none = Keine. Mit der Schild-Taste in der Adressleiste lässt
 settings-permission-defaults = Berechtigungen anderer Websites
 settings-permission-ask = Fragen
 settings-permission-deny = Ohne Nachfrage ablehnen
+settings-https-only = Nur HTTPS
+settings-https-only-description = Öffnet Websites über eine sichere Verbindung (HTTPS) und warnt vor der Nutzung von HTTP. Lokale Adressen wie localhost und .local sind ausgenommen

@@ -38,3 +38,7 @@ pages-translation-not-installed = The language data for translation isn’t inst
 pages-translation-not-installed-message = Download { $source } and { $target } in System Settings > General > Language & Region > Translation Languages….
 pages-translation-unsupported = Can’t translate from { $source } to { $target }
 pages-translation-failed = Couldn’t translate the page
+pages-https-only-title = Secure connection not available
+pages-https-only-message = { $host } can’t be opened over a secure connection (HTTPS).
+pages-https-only-warning = Over HTTP, what you send and receive on this site can be read or changed by others on the network.
+pages-https-only-continue = Continue with HTTP

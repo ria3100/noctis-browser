@@ -836,6 +836,14 @@ impl WindowController {
                             ),
                         },
                         self.cookie_consent_row(),
+                        Row {
+                            title: tr!("settings-https-only"),
+                            description: Some(tr!("settings-https-only-description")),
+                            control: self.settings_switch(
+                                crate::https_only::enabled(),
+                                sel!(httpsOnlyChanged:),
+                            ),
+                        },
                     ],
                 ),
                 (

@@ -111,3 +111,5 @@ settings-unblocked-none = ありません。アドレスバーの盾のボタン
 settings-permission-defaults = ほかのサイトの権限
 settings-permission-ask = 尋ねる
 settings-permission-deny = 尋ねずに拒否
+settings-https-only = HTTPS のみ
+settings-https-only-description = サイトを安全な接続（HTTPS）で開き、HTTP を使う前に警告します。localhost や .local などのローカルのアドレスは対象外です

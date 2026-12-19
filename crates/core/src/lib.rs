@@ -8,6 +8,7 @@
 
 pub mod filter_list;
 pub mod find;
+pub mod https_only;
 pub mod page;
 pub mod tabs;
 pub mod zoom;

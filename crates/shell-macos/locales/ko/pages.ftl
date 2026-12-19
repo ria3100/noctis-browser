@@ -38,3 +38,7 @@ pages-translation-not-installed = 번역용 언어 데이터가 설치되어 있
 pages-translation-not-installed-message = 시스템 설정 > 일반 > 언어 및 지역 > 번역 언어…에서 { $source }와(과) { $target }을(를) 다운로드하십시오.
 pages-translation-unsupported = { $source }에서 { $target }(으)로 번역할 수 없습니다
 pages-translation-failed = 페이지를 번역할 수 없습니다
+pages-https-only-title = 보안 연결을 사용할 수 없음
+pages-https-only-message = { $host }을(를) 보안 연결(HTTPS)로 열 수 없습니다.
+pages-https-only-warning = HTTP에서는 이 사이트와 주고받는 내용을 네트워크의 다른 사람이 읽거나 바꿀 수 있습니다.
+pages-https-only-continue = HTTP로 계속

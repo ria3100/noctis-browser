@@ -114,3 +114,5 @@ settings-unblocked-none = Nessuno. Disattiva il blocco per un sito con il pulsan
 settings-permission-defaults = Autorizzazioni degli altri siti
 settings-permission-ask = Chiedi
 settings-permission-deny = Nega senza chiedere
+settings-https-only = Solo HTTPS
+settings-https-only-description = Apre i siti con una connessione sicura (HTTPS) e avvisa prima di usare HTTP. Gli indirizzi locali come localhost e .local sono esclusi

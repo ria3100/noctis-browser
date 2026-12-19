@@ -38,3 +38,7 @@ pages-translation-not-installed = Die Sprachdaten für die Übersetzung sind nic
 pages-translation-not-installed-message = Lade { $source } und { $target } unter „Systemeinstellungen“ > „Allgemein“ > „Sprache & Region“ > „Übersetzungssprachen …“ herunter.
 pages-translation-unsupported = Übersetzung von { $source } nach { $target } nicht möglich
 pages-translation-failed = Die Seite konnte nicht übersetzt werden
+pages-https-only-title = Keine sichere Verbindung verfügbar
+pages-https-only-message = { $host } kann nicht über eine sichere Verbindung (HTTPS) geöffnet werden.
+pages-https-only-warning = Über HTTP können andere im Netzwerk lesen oder ändern, was du mit dieser Website austauschst.
+pages-https-only-continue = Mit HTTP fortfahren

@@ -24,6 +24,7 @@ mod content_filters;
 mod downloads;
 mod extensions;
 mod find_bar;
+mod https_only;
 mod library;
 mod link_status;
 mod menu;

@@ -114,3 +114,5 @@ settings-unblocked-none = Aucun. Désactivez le blocage d’un site avec le bout
 settings-permission-defaults = Autorisations des autres sites
 settings-permission-ask = Demander
 settings-permission-deny = Refuser sans demander
+settings-https-only = HTTPS uniquement
+settings-https-only-description = Ouvre les sites avec une connexion sécurisée (HTTPS) et avertit avant d’utiliser HTTP. Les adresses locales comme localhost et .local ne sont pas concernées
