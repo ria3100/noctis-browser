@@ -38,6 +38,7 @@ privacy-clear-browsing-data-title = Clear browsing data
 privacy-clear-browsing-data-message = Clears the checked data from every space for the chosen period. Clearing cookies and site data signs you out of sites.
 privacy-clear-browsing-data-done = The browsing data has been cleared.
 privacy-clear-history-option = History
+privacy-clear-terminal-option = Terminal content
 privacy-clear-all-time = All Time
 
 privacy-page-alert-title = Message from this page

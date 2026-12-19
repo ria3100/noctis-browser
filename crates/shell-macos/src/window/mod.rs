@@ -2088,6 +2088,11 @@ define_class!(
             terminal_settings_rows::notify_changed(sender);
         }
 
+        #[unsafe(method(terminalRestoreContentChanged:))]
+        fn terminal_restore_content_changed(&self, sender: &objc2_app_kit::NSSwitch) {
+            terminal_settings_rows::restore_content_changed(sender);
+        }
+
         #[unsafe(method(terminalPreventSleepChanged:))]
         fn terminal_prevent_sleep_changed(&self, sender: &objc2_app_kit::NSSwitch) {
             terminal_settings_rows::prevent_sleep_changed(sender);

@@ -217,6 +217,23 @@ pub(crate) fn rename_space_directory(id: &str, old_name: &str, new_name: &str) {
 }
 
 impl WindowController {
+    /// Drops terminal text waiting to be shown (from the last session) in this window.
+    pub(crate) fn forget_terminal_text(&self) {
+        for tab in self.ivars().tabs.borrow_mut().iter_mut() {
+            if let Some(restore) = &mut tab.terminal_restore {
+                restore.text.clear();
+            }
+            if let Some(view) = &tab.terminal {
+                view.forget_pending_text();
+            }
+        }
+        for entry in self.ivars().space_terminals.borrow().values() {
+            for view in &entry.views {
+                view.forget_pending_text();
+            }
+        }
+    }
+
     /// The space of `panel_tab`; `None` for private windows.
     pub(super) fn terminal_space(&self) -> Option<String> {
         if self.is_private() {

@@ -37,6 +37,7 @@ privacy-clear-browsing-data-title = 閲覧データを消去
 privacy-clear-browsing-data-message = チェックしたデータを、選んだ期間について、すべてのスペースから消去します。Cookie とサイトのデータを消去すると、サイトからログアウトされます。
 privacy-clear-browsing-data-done = 閲覧データを消去しました。
 privacy-clear-history-option = 履歴
+privacy-clear-terminal-option = ターミナルの内容
 privacy-clear-all-time = すべて
 
 privacy-page-alert-title = このページからのメッセージ

@@ -18,6 +18,7 @@ const DEFAULTS_OPTION_AS_META: &str = "TerminalOptionAsMeta";
 /// Absent means on.
 const DEFAULTS_NOTIFY: &str = "TerminalNotifyFinished";
 const DEFAULTS_PREVENT_SLEEP: &str = "TerminalPreventSleep";
+const DEFAULTS_RESTORE_CONTENT: &str = "TerminalRestoreContent";
 
 /// Ghostty themes used when no theme name is set and the colors must suit a light background.
 const DEFAULT_LIGHT_THEME: &str = "Builtin Light";
@@ -156,6 +157,19 @@ pub(crate) fn prevent_sleep() -> bool {
     let defaults = NSUserDefaults::standardUserDefaults();
     let key = NSString::from_str(DEFAULTS_PREVENT_SLEEP);
     defaults.objectForKey(&key).is_none() || defaults.boolForKey(&key)
+}
+
+/// Whether terminal text is saved at quit and shown again at the next launch; otherwise only the
+/// folder is kept.
+pub(crate) fn restore_content() -> bool {
+    let defaults = NSUserDefaults::standardUserDefaults();
+    let key = NSString::from_str(DEFAULTS_RESTORE_CONTENT);
+    defaults.objectForKey(&key).is_none() || defaults.boolForKey(&key)
+}
+
+pub(crate) fn set_restore_content(on: bool) {
+    NSUserDefaults::standardUserDefaults()
+        .setBool_forKey(on, &NSString::from_str(DEFAULTS_RESTORE_CONTENT));
 }
 
 pub(crate) fn set_prevent_sleep(on: bool) {

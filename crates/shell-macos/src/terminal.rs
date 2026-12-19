@@ -1014,6 +1014,13 @@ impl TerminalView {
         self.ivars().restore.replace(Some(restore));
     }
 
+    /// Drops the text of a restore still waiting for the shell, keeping its folder.
+    pub fn forget_pending_text(&self) {
+        if let Some(restore) = self.ivars().restore.borrow_mut().as_mut() {
+            restore.text.clear();
+        }
+    }
+
     /// Content waiting for the shell to start, to save again if it never did.
     pub fn pending_restore(&self) -> Option<crate::terminal_restore::Restore> {
         self.ivars().restore.borrow().clone()

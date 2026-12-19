@@ -38,6 +38,7 @@ privacy-clear-browsing-data-title = Cancella dati di navigazione
 privacy-clear-browsing-data-message = Cancella i dati selezionati per il periodo scelto da tutti gli spazi. Cancellando cookie e dati dei siti verrai disconnesso dai siti.
 privacy-clear-browsing-data-done = I dati di navigazione sono stati cancellati.
 privacy-clear-history-option = Cronologia
+privacy-clear-terminal-option = Contenuto del terminale
 privacy-clear-all-time = Tutto
 
 privacy-page-alert-title = Messaggio da questa pagina

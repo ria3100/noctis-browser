@@ -45,7 +45,7 @@ impl WindowController {
             let items: Vec<(&str, isize)> = titles.iter().map(|t| (t.as_str(), 0)).collect();
             self.settings_popup(&items, selected, action)
         };
-        vec![
+        let mut rows = vec![
             Row {
                 title: tr!("settings-terminal-theme"),
                 description: Some(tr!("settings-terminal-theme-description")),
@@ -94,6 +94,13 @@ impl WindowController {
                     sel!(terminalScrollbackChanged:),
                 ),
             },
+        ];
+        rows.extend(self.terminal_switch_rows());
+        rows
+    }
+
+    fn terminal_switch_rows(&self) -> Vec<Row> {
+        vec![
             Row {
                 title: tr!("settings-terminal-option-as-meta"),
                 description: Some(tr!("settings-terminal-option-as-meta-description")),
@@ -107,6 +114,14 @@ impl WindowController {
                 description: Some(tr!("settings-terminal-notify-description")),
                 control: self
                     .settings_switch(settings::notify_finished(), sel!(terminalNotifyChanged:)),
+            },
+            Row {
+                title: tr!("settings-terminal-restore-content"),
+                description: Some(tr!("settings-terminal-restore-content-description")),
+                control: self.settings_switch(
+                    settings::restore_content(),
+                    sel!(terminalRestoreContentChanged:),
+                ),
             },
             Row {
                 title: tr!("settings-terminal-prevent-sleep"),
@@ -189,6 +204,13 @@ pub(super) fn option_as_meta_changed(sender: &NSSwitch) {
 
 pub(super) fn notify_changed(sender: &NSSwitch) {
     settings::set_notify_finished(is_on(sender));
+}
+
+pub(super) fn restore_content_changed(sender: &NSSwitch) {
+    settings::set_restore_content(is_on(sender));
+    if !is_on(sender) {
+        crate::terminal_restore::remove_saved();
+    }
 }
 
 pub(super) fn prevent_sleep_changed(sender: &NSSwitch) {

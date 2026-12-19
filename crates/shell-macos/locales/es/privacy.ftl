@@ -38,6 +38,7 @@ privacy-clear-browsing-data-title = Borrar datos de navegación
 privacy-clear-browsing-data-message = Borra los datos marcados del periodo elegido en todos los espacios. Al borrar las cookies y los datos de sitios, se cerrará tu sesión en los sitios.
 privacy-clear-browsing-data-done = Se han borrado los datos de navegación.
 privacy-clear-history-option = Historial
+privacy-clear-terminal-option = Contenido del terminal
 privacy-clear-all-time = Todo
 
 privacy-page-alert-title = Mensaje de esta página

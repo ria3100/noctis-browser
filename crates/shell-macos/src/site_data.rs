@@ -32,10 +32,16 @@ const GAP: f64 = 8.0;
 
 /// What to clear; the dialog starts with these checked.
 #[derive(Clone, Copy)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "one independent checkbox per kind of data"
+)]
 pub(crate) struct Selection {
     pub(crate) history: bool,
     pub(crate) site_data: bool,
     pub(crate) cache: bool,
+    /// Saved terminal text and recently closed terminals.
+    pub(crate) terminal: bool,
 }
 
 impl Selection {
@@ -43,21 +49,25 @@ impl Selection {
         history: true,
         site_data: false,
         cache: false,
+        terminal: false,
     };
     pub(crate) const SITE_DATA: Self = Self {
         history: false,
         site_data: true,
         cache: false,
+        terminal: false,
     };
     pub(crate) const CACHE: Self = Self {
         history: false,
         site_data: false,
         cache: true,
+        terminal: false,
     };
     pub(crate) const DEFAULT: Self = Self {
         history: true,
         site_data: false,
         cache: true,
+        terminal: false,
     };
 }
 
@@ -136,7 +146,7 @@ impl WindowController {
             "privacy-clear-browsing-data-message"
         )));
 
-        let height = 3.0 * ROW_HEIGHT + GAP + POPUP_HEIGHT;
+        let height = 4.0 * ROW_HEIGHT + GAP + POPUP_HEIGHT;
         let accessory = NSView::initWithFrame(
             NSView::alloc(mtm),
             NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(ACCESSORY_WIDTH, height)),
@@ -159,7 +169,13 @@ impl WindowController {
             initial.cache,
             height - 3.0 * ROW_HEIGHT,
         );
-        for button in [&history, &site_data, &cache] {
+        let terminal = checkbox(
+            mtm,
+            &tr!("privacy-clear-terminal-option"),
+            initial.terminal,
+            height - 4.0 * ROW_HEIGHT,
+        );
+        for button in [&history, &site_data, &cache, &terminal] {
             accessory.addSubview(button);
         }
         let periods = NSPopUpButton::initWithFrame_pullsDown(
@@ -195,6 +211,7 @@ impl WindowController {
                 history: is_checked(&history),
                 site_data: is_checked(&site_data),
                 cache: is_checked(&cache),
+                terminal: is_checked(&terminal),
             };
             let since = period_start(periods.indexOfSelectedItem());
             clear_browsing_data(mtm, selection, since, &window);
@@ -212,6 +229,9 @@ fn clear_browsing_data(
 ) {
     if selection.history {
         crate::library::clear_all_history(since);
+    }
+    if selection.terminal {
+        crate::terminal_restore::clear();
     }
     let mut stores: Vec<Retained<WKWebsiteDataStore>> = Vec::new();
     if selection.site_data || selection.cache {

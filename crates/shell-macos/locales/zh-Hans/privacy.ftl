@@ -38,6 +38,7 @@ privacy-clear-browsing-data-title = 清除浏览数据
 privacy-clear-browsing-data-message = 从所有空间中清除所选时间段内勾选的数据。清除 Cookie 和网站数据会让你退出网站登录。
 privacy-clear-browsing-data-done = 已清除浏览数据。
 privacy-clear-history-option = 历史记录
+privacy-clear-terminal-option = 终端内容
 privacy-clear-all-time = 全部
 
 privacy-page-alert-title = 来自此页面的消息

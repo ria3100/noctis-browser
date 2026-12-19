@@ -38,6 +38,7 @@ privacy-clear-browsing-data-title = Limpar dados de navegação
 privacy-clear-browsing-data-message = Limpa os dados marcados do período escolhido em todos os espaços. Limpar cookies e dados de sites desconecta você dos sites.
 privacy-clear-browsing-data-done = Os dados de navegação foram limpos.
 privacy-clear-history-option = Histórico
+privacy-clear-terminal-option = Conteúdo do terminal
 privacy-clear-all-time = Tudo
 
 privacy-page-alert-title = Mensagem desta página

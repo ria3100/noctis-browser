@@ -10,6 +10,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::io::Write as _;
+use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 
 use objc2::MainThreadMarker;
@@ -28,6 +29,9 @@ const DIR_NAME: &str = "terminal-restore";
 /// Widest separator line drawn.
 const MAX_SEPARATOR_COLUMNS: usize = 400;
 const MENU_TITLE_MAX_CHARS: usize = 60;
+/// Saved text is readable by the user only.
+const DIR_MODE: u32 = 0o700;
+const FILE_MODE: u32 = 0o600;
 
 #[derive(Clone, Default)]
 pub struct Restore {
@@ -89,9 +93,7 @@ fn directory() -> Option<PathBuf> {
 /// Call right before the session is saved at quit: removes the previous files and makes the
 /// save include terminals.
 pub(crate) fn begin_capture() {
-    if let Some(dir) = directory() {
-        let _ = std::fs::remove_dir_all(&dir);
-    }
+    remove_saved();
     CAPTURING.with(|c| c.set(true));
 }
 
@@ -109,16 +111,26 @@ pub(crate) fn save(view: &TerminalView) -> Option<SavedTerminal> {
 }
 
 pub(crate) fn save_restore(restore: &Restore) -> SavedTerminal {
-    let content = (!restore.text.is_empty())
+    let content = (!restore.text.is_empty() && crate::terminal_settings::restore_content())
         .then(|| {
             let dir = directory()?;
-            std::fs::create_dir_all(&dir).ok()?;
+            std::fs::DirBuilder::new()
+                .recursive(true)
+                .mode(DIR_MODE)
+                .create(&dir)
+                .ok()?;
             let serial = SERIAL.with(|s| {
                 s.set(s.get() + 1);
                 s.get()
             });
             let name = format!("{serial}.txt");
-            std::fs::write(dir.join(&name), &restore.text).ok()?;
+            std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(FILE_MODE)
+                .open(dir.join(&name))
+                .and_then(|mut file| file.write_all(restore.text.as_bytes()))
+                .ok()?;
             Some(name)
         })
         .flatten();
@@ -138,6 +150,23 @@ pub(crate) fn load(saved: &SavedTerminal) -> Restore {
     Restore {
         directory: saved.directory.as_ref().map(PathBuf::from),
         text,
+    }
+}
+
+/// Deletes the text saved at the last quit.
+pub(crate) fn remove_saved() {
+    if let Some(dir) = directory() {
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// Clear Browsing Data: deletes saved text, recently closed terminals, and text still waiting to
+/// be shown in terminals that have not started.
+pub(crate) fn clear() {
+    remove_saved();
+    RECENT.with_borrow_mut(Vec::clear);
+    for controller in crate::window::all_controllers() {
+        controller.forget_terminal_text();
     }
 }
 
