@@ -231,13 +231,16 @@ impl WindowController {
                     .and_then(|s| symbol_image(&s.symbol, &s.name))
                     .or_else(|| symbol_image("square.stack", &space_name)),
                 icon_tint: space.as_ref().map(|s| s.color.color()),
-                title: if count > 1 {
-                    format!("{space_name} {}", index + 1)
-                } else {
-                    space_name.clone()
-                },
-                tooltip: folder
-                    .as_ref()
+                title: view.shell_title().unwrap_or_else(|| {
+                    if count > 1 {
+                        format!("{space_name} {}", index + 1)
+                    } else {
+                        space_name.clone()
+                    }
+                }),
+                tooltip: view
+                    .shell_directory()
+                    .or_else(|| folder.clone())
                     .map_or_else(String::new, |f| f.display().to_string()),
                 selected: selected == Some(index),
                 working: view.is_working(),

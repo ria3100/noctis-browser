@@ -282,6 +282,39 @@ unsafe extern "C" fn action(
             });
             true
         }
+        gt::GHOSTTY_ACTION_SET_TITLE | gt::GHOSTTY_ACTION_PWD => {
+            if target.tag != gt::GHOSTTY_TARGET_SURFACE {
+                return false;
+            }
+            // SAFETY: The tag selects the active union field; both hold one C string pointer.
+            let text = unsafe {
+                if action.tag == gt::GHOSTTY_ACTION_SET_TITLE {
+                    action.action.set_title.title
+                } else {
+                    action.action.pwd.pwd
+                }
+            };
+            if text.is_null() {
+                return false;
+            }
+            // SAFETY: `text` is a non-null NUL-terminated string valid for this callback.
+            let text = unsafe { CStr::from_ptr(text) }
+                .to_string_lossy()
+                .into_owned();
+            // SAFETY: The target is GHOSTTY_TARGET_SURFACE, so `surface` is active; its userdata is
+            // the TerminalView (see `view_from`).
+            let view = unsafe {
+                let userdata = gt::ghostty_surface_userdata(target.target.surface);
+                view_from(userdata)
+            };
+            let Some(view) = view else {
+                return false;
+            };
+            let view = view.retain();
+            let is_title = action.tag == gt::GHOSTTY_ACTION_SET_TITLE;
+            later_on_main(view.mtm(), move || view.set_shell_text(is_title, &text));
+            true
+        }
         // ⌘-clicked links open in a new noctis tab.
         gt::GHOSTTY_ACTION_OPEN_URL => {
             // SAFETY: The tag is GHOSTTY_ACTION_OPEN_URL, so `open_url` is the active union field.
@@ -526,6 +559,10 @@ pub struct TerminalIvars {
     environment: RefCell<Vec<(CString, CString)>>,
     /// Typed into the next shell once it starts.
     initial_input: RefCell<Option<CString>>,
+    /// Set by the shell (with shell integration, the running command or the folder).
+    title: RefCell<String>,
+    /// Reported by the shell (OSC 7).
+    pwd: RefCell<Option<std::path::PathBuf>>,
 }
 
 /// Without a progress report for this long, the program counts as idle.
@@ -984,6 +1021,36 @@ impl TerminalView {
         }
     }
 
+    fn set_shell_text(&self, is_title: bool, text: &str) {
+        let changed = if is_title {
+            self.ivars().title.replace(text.trim().to_owned()) != text.trim()
+        } else {
+            let path = std::path::PathBuf::from(text);
+            self.ivars().pwd.replace(Some(path.clone())).as_ref() != Some(&path)
+        };
+        if changed && let Some(controller) = crate::window::controller_for_view(self) {
+            controller.refresh_terminal_strip();
+        }
+    }
+
+    /// The shell's title, else the name of its current folder.
+    pub fn shell_title(&self) -> Option<String> {
+        let title = self.ivars().title.borrow();
+        if !title.is_empty() {
+            return Some(title.clone());
+        }
+        self.ivars()
+            .pwd
+            .borrow()
+            .as_ref()
+            .and_then(|path| path.file_name())
+            .map(|name| name.to_string_lossy().into_owned())
+    }
+
+    pub fn shell_directory(&self) -> Option<std::path::PathBuf> {
+        self.ivars().pwd.borrow().clone()
+    }
+
     fn notify_working_changed(&self) {
         if let Some(controller) = crate::window::controller_for_view(self) {
             controller.refresh_busy_dots();
@@ -992,6 +1059,8 @@ impl TerminalView {
 
     pub fn destroy_surface(&self) {
         self.ivars().working_until.set(None);
+        self.ivars().title.borrow_mut().clear();
+        self.ivars().pwd.replace(None);
         let surface = self.ivars().surface.replace(ptr::null_mut());
         if !surface.is_null() {
             // SAFETY: `surface` is non-null and was taken out of ivars, so it can't be freed twice.
