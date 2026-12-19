@@ -315,7 +315,7 @@ unsafe extern "C" fn action(
             later_on_main(view.mtm(), move || view.set_shell_text(is_title, &text));
             true
         }
-        // ⌘-clicked links open in a new noctis tab.
+        // ⌘-click previews web links in Peek; ⌘⇧-click, and other links, open a new tab.
         gt::GHOSTTY_ACTION_OPEN_URL => {
             // SAFETY: The tag is GHOSTTY_ACTION_OPEN_URL, so `open_url` is the active union field.
             let open = unsafe { action.action.open_url };
@@ -325,9 +325,20 @@ unsafe extern "C" fn action(
             // SAFETY: `url` is non-null and libghostty passes `len` bytes valid for this callback.
             let bytes = unsafe { std::slice::from_raw_parts(open.url.cast::<u8>(), open.len) };
             let url = String::from_utf8_lossy(bytes).into_owned();
+            let new_tab = objc2_app_kit::NSEvent::modifierFlags_class()
+                .contains(objc2_app_kit::NSEventModifierFlags::Shift);
             on_main(move || {
-                if let Some(delegate) = crate::window::front_controller() {
-                    delegate.open_in_new_tab(&url);
+                let Some(delegate) = crate::window::front_controller() else {
+                    return;
+                };
+                let web =
+                    objc2_foundation::NSURL::URLWithString(&NSString::from_str(&url)).filter(|u| {
+                        u.scheme()
+                            .is_some_and(|s| matches!(s.to_string().as_str(), "http" | "https"))
+                    });
+                match web {
+                    Some(web) if !new_tab => delegate.show_peek(&web),
+                    _ => delegate.open_in_new_tab(&url),
                 }
             });
             true
