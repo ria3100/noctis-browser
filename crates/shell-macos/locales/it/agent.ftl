@@ -49,8 +49,10 @@ agent-chat-prompt-settings = Modifica prompt rapidi
 agent-notice-denied = noctis ha rifiutato { $tool } (non sono consentite azioni fuori dal browser)
 agent-notice-interrupted = L’agente è stato interrotto perché hai usato un pannello che stava utilizzando. Invia un messaggio per continuare.
 
-agent-approval-once = L’AI vuole eseguire quanto segue. Controlla prima di consentirlo.
-agent-approval-site = L’AI vuole usare “{ $action }” su questo sito
+agent-approval-once = { $agent } vuole eseguire quanto segue. Controlla prima di consentirlo.
+agent-approval-site = { $agent } vuole usare “{ $action }” su questo sito
+# Subject of the confirmations above when the agent's name is unknown.
+agent-name-unknown = L’agente
 agent-approval-allow-once = Consenti una volta
 agent-approval-allow-site = Consenti su questo sito
 agent-approval-allowed-once = Consentito (solo questa volta)

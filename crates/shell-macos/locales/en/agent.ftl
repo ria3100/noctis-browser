@@ -49,8 +49,10 @@ agent-chat-prompt-settings = Edit quick prompts
 agent-notice-denied = noctis refused { $tool } (actions outside the browser are not allowed)
 agent-notice-interrupted = The agent was stopped because you used a tab it was operating. Send a message to continue.
 
-agent-approval-once = The AI wants to do the following. Check it before allowing it.
-agent-approval-site = The AI wants to use “{ $action }” on this site
+agent-approval-once = { $agent } wants to do the following. Check it before allowing it.
+agent-approval-site = { $agent } wants to use “{ $action }” on this site
+# Subject of the confirmations above when the agent's name is unknown.
+agent-name-unknown = The agent
 agent-approval-allow-once = Allow Once
 agent-approval-allow-site = Allow on This Site
 agent-approval-allowed-once = Allowed (this time only)

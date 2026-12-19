@@ -49,8 +49,10 @@ agent-chat-prompt-settings = よく使う依頼を設定
 agent-notice-denied = noctis が { $tool } を拒否しました（ブラウザの外の操作は許可していません）
 agent-notice-interrupted = 操作中のタブを触ったため、エージェントを止めました。続けるときはメッセージを送ってください。
 
-agent-approval-once = AI が次の操作をしようとしています。確かめてから許可してください
-agent-approval-site = AI が次のサイトで「{ $action }」をしようとしています
+agent-approval-once = { $agent } が次の操作をしようとしています。確かめてから許可してください
+agent-approval-site = { $agent } が次のサイトで「{ $action }」をしようとしています
+# Subject of the confirmations above when the agent's name is unknown.
+agent-name-unknown = エージェント
 agent-approval-allow-once = 今回だけ許可
 agent-approval-allow-site = このサイトで許可
 agent-approval-allowed-once = 許可しました（この 1 回だけ）

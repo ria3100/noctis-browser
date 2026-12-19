@@ -49,8 +49,10 @@ agent-chat-prompt-settings = Schnellanfragen bearbeiten
 agent-notice-denied = noctis hat { $tool } abgelehnt (Aktionen außerhalb des Browsers sind nicht erlaubt)
 agent-notice-interrupted = Der Agent wurde gestoppt, weil du einen Tab benutzt hast, den er gerade bedient hat. Sende eine Nachricht, um fortzufahren.
 
-agent-approval-once = Die KI möchte Folgendes tun. Prüfe es, bevor du es erlaubst.
-agent-approval-site = Die KI möchte auf dieser Website „{ $action }“ verwenden
+agent-approval-once = { $agent } möchte Folgendes tun. Prüfe es, bevor du es erlaubst.
+agent-approval-site = { $agent } möchte auf dieser Website „{ $action }“ verwenden
+# Subject of the confirmations above when the agent's name is unknown.
+agent-name-unknown = Der Agent
 agent-approval-allow-once = Einmal erlauben
 agent-approval-allow-site = Auf dieser Website erlauben
 agent-approval-allowed-once = Erlaubt (nur dieses Mal)

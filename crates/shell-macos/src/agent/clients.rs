@@ -187,6 +187,12 @@ pub(crate) struct Approved {
     session: String,
 }
 
+impl Approved {
+    pub(crate) fn session_key(&self) -> &str {
+        &self.session
+    }
+}
+
 thread_local! {
     /// Approvals made in a temporary profile; never persisted.
     static TEMPORARY: std::cell::RefCell<Vec<Approved>> = const { std::cell::RefCell::new(Vec::new()) };

@@ -49,8 +49,10 @@ agent-chat-prompt-settings = 编辑快捷提示
 agent-notice-denied = noctis 已拒绝 { $tool }（不允许浏览器之外的操作）
 agent-notice-interrupted = 由于你使用了智能体正在操作的标签页，智能体已停止。发送消息以继续。
 
-agent-approval-once = AI 想要执行以下操作。请确认后再允许。
-agent-approval-site = AI 想要在此网站上执行“{ $action }”
+agent-approval-once = { $agent } 想要执行以下操作。请确认后再允许。
+agent-approval-site = { $agent } 想要在此网站上执行“{ $action }”
+# Subject of the confirmations above when the agent's name is unknown.
+agent-name-unknown = 智能体
 agent-approval-allow-once = 允许一次
 agent-approval-allow-site = 在此网站上允许
 agent-approval-allowed-once = 已允许（仅此一次）

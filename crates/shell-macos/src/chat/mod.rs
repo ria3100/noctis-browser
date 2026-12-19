@@ -1012,7 +1012,7 @@ impl ChatPanel {
                     Change::Appended(index) | Change::Updated(index) => index,
                 };
                 let mut item = agent::item_json(session, index);
-                add_display_text(&mut item);
+                add_display_text(&mut item, &agent::display_name(session));
                 self.run_script(&format!("noctis.apply({index}, {item})"));
             }
             Update::Reset(session) if Some(session) == current => self.render(),
@@ -1231,7 +1231,10 @@ impl ChatPanel {
         let session = self.ivars().session.get();
         let mut items = session.map_or(Value::Array(Vec::new()), agent::transcript_json);
         if let Value::Array(list) = &mut items {
-            list.iter_mut().for_each(add_display_text);
+            let name = session.map_or_default(agent::display_name);
+            for item in list.iter_mut() {
+                add_display_text(item, &name);
+            }
         }
         let placeholder = Self::placeholder_text(session);
         // Quick prompt buttons are hidden for external agents and private windows.
@@ -1513,16 +1516,18 @@ pub(crate) fn tool_label(tool: &str) -> String {
 
 /// Adds the localized text chat.html shows for a transcript item: tool labels, the approval
 /// prompt, and the wording of notices recorded as events.
-fn add_display_text(item: &mut Value) {
+/// `agent` is the agent's name for confirmations.
+fn add_display_text(item: &mut Value, agent: &str) {
     let tool = item["tool"].as_str().map(tool_label);
     match item["kind"].as_str() {
         Some("tool") => item["label"] = json!(tool),
         Some("approval") => {
             item["prompt"] = json!(if item["reason"].is_string() {
-                tr!("agent-approval-once")
+                tr!("agent-approval-once", agent = agent)
             } else {
                 tr!(
                     "agent-approval-site",
+                    agent = agent,
                     action = tool.clone().unwrap_or_default()
                 )
             });
@@ -1666,13 +1671,13 @@ mod tests {
     #[test]
     fn notices_and_tools_get_display_text() {
         let mut notice = json!({ "kind": "notice", "event": "denied", "tool": "Bash" });
-        add_display_text(&mut notice);
+        add_display_text(&mut notice, "Claude");
         assert!(
             notice["text"].as_str().is_some_and(|t| t.contains("Bash")),
             "{notice}"
         );
         let mut approval = json!({ "kind": "approval", "tool": "click", "reason": null });
-        add_display_text(&mut approval);
+        add_display_text(&mut approval, "Claude");
         assert_eq!(approval["label"], "Click", "label");
         assert!(
             approval["prompt"]

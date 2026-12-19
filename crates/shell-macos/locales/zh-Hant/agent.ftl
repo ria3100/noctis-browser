@@ -49,8 +49,10 @@ agent-chat-prompt-settings = 編輯快速提示詞
 agent-notice-denied = noctis 已拒絕 { $tool }（不允許瀏覽器以外的操作）
 agent-notice-interrupted = 由於你使用了代理程式正在操作的標籤頁，代理程式已停止。傳送訊息即可繼續。
 
-agent-approval-once = AI 想要執行以下操作。請在允許前確認內容。
-agent-approval-site = AI 想要在此網站上使用「{ $action }」
+agent-approval-once = { $agent } 想要執行以下操作。請在允許前確認內容。
+agent-approval-site = { $agent } 想要在此網站上使用「{ $action }」
+# Subject of the confirmations above when the agent's name is unknown.
+agent-name-unknown = 代理程式
 agent-approval-allow-once = 允許一次
 agent-approval-allow-site = 在此網站上允許
 agent-approval-allowed-once = 已允許（僅限這次）

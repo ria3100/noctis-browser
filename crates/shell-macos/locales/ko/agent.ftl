@@ -49,8 +49,10 @@ agent-chat-prompt-settings = 빠른 프롬프트 편집
 agent-notice-denied = noctis가 { $tool }을(를) 거부했습니다(브라우저 외부 조작은 허용되지 않음)
 agent-notice-interrupted = 에이전트가 조작 중인 탭을 직접 사용하여 에이전트를 중단했습니다. 계속하려면 메시지를 보내십시오.
 
-agent-approval-once = AI가 다음 작업을 하려고 합니다. 확인한 후 허용하십시오.
-agent-approval-site = AI가 이 사이트에서 ‘{ $action }’을(를) 사용하려고 합니다
+agent-approval-once = { $agent }이(가) 다음 작업을 하려고 합니다. 확인한 후 허용하십시오.
+agent-approval-site = { $agent }이(가) 이 사이트에서 ‘{ $action }’을(를) 사용하려고 합니다
+# Subject of the confirmations above when the agent's name is unknown.
+agent-name-unknown = 에이전트
 agent-approval-allow-once = 한 번 허용
 agent-approval-allow-site = 이 사이트에서 허용
 agent-approval-allowed-once = 허용됨(이번 한 번만)

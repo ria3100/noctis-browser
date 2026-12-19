@@ -365,6 +365,53 @@ pub(crate) fn sessions() -> Vec<SessionSummary> {
     })
 }
 
+/// The agent's name in confirmations: the model family for conversations in noctis, the
+/// identified program for external agents.
+pub(crate) fn display_name(id: SessionId) -> String {
+    let found = with_session(id, |s| {
+        let key = s.key.clone();
+        (s.kind, s.settings.model.clone(), key)
+    });
+    let name = match found {
+        Some((AgentKind::ClaudeCode, ..)) => Some("Claude".to_owned()),
+        Some((AgentKind::Agy, model, _)) => Some(
+            model
+                .as_deref()
+                .and_then(known_agent_name)
+                .unwrap_or("Gemini")
+                .to_owned(),
+        ),
+        Some((AgentKind::External, _, key)) => clients::approved()
+            .into_iter()
+            .find(|a| a.session_key() == key)
+            .map(|a| {
+                known_agent_name(&a.path)
+                    .or_else(|| known_agent_name(&a.name))
+                    .map_or(a.name, str::to_owned)
+            }),
+        None => None,
+    };
+    name.filter(|n| !n.is_empty())
+        .unwrap_or_else(|| tr!("agent-name-unknown"))
+}
+
+/// The product name for a model ID or program path that names a known agent.
+fn known_agent_name(text: &str) -> Option<&'static str> {
+    const NAMES: [(&str, &str); 6] = [
+        ("claude", "Claude"),
+        ("codex", "Codex"),
+        ("cursor", "Cursor"),
+        ("gemini", "Gemini"),
+        ("opencode", "OpenCode"),
+        ("gpt", "GPT"),
+    ];
+    let text = text.to_lowercase();
+    NAMES
+        .iter()
+        .find(|(word, _)| text.contains(word))
+        .map(|(_, name)| *name)
+}
+
 pub(crate) fn transcript_json(id: SessionId) -> Value {
     with_session(id, |s| s.transcript.to_json()).unwrap_or(Value::Null)
 }
@@ -657,12 +704,17 @@ fn ask_approval(
     let bar = tab.map(|tab| {
         let (text, per_site) = match &reason {
             Some(reason) => (
-                tr!("window-agent-approval-risk", reason = reason.as_str()),
+                tr!(
+                    "window-agent-approval-risk",
+                    agent = display_name(id),
+                    reason = reason.as_str()
+                ),
                 false,
             ),
             None => (
                 tr!(
                     "window-agent-approval-site",
+                    agent = display_name(id),
                     action = crate::chat::tool_label(tool),
                     site = site
                 ),
