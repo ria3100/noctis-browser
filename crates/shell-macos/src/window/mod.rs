@@ -1287,6 +1287,14 @@ define_class!(
             }
         }
 
+        #[unsafe(method(toggleActiveTabMute:))]
+        fn toggle_active_tab_mute(&self, _sender: Option<&AnyObject>) {
+            if let Some(web_view) = self.active_web_view() {
+                set_muted(&web_view, !is_muted(&web_view));
+                self.refresh_tab_list();
+            }
+        }
+
         #[unsafe(method(openPasswordsApp:))]
         fn open_passwords_app_action(&self, _sender: Option<&AnyObject>) {
             passwords::open_passwords_app();
@@ -2031,6 +2039,12 @@ define_class!(
             }
             let is_split = action == Some(sel!(toggleSplitView:));
             let is_unsplit = action == Some(sel!(unsplitTabs:));
+            let is_mute = action == Some(sel!(toggleActiveTabMute:));
+            if is_mute {
+                let muted = self.active_web_view().is_some_and(|w| is_muted(&w));
+                let title = if muted { tr!("sidebar-media-unmute") } else { tr!("sidebar-media-mute") };
+                item.setTitle(&NSString::from_str(&title));
+            }
             if is_split {
                 item.setState(if self.split_partner().is_some() {
                     objc2_app_kit::NSControlStateValueOn
@@ -2074,6 +2088,8 @@ define_class!(
                 self.active_web_view().is_some()
             } else if is_unsplit {
                 self.split_partner().is_some()
+            } else if is_mute {
+                self.active_web_view().is_some()
             } else if is_space {
                 !self.is_private()
             } else {

@@ -254,6 +254,17 @@ fn file_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
             ),
             COMMAND_SHIFT,
         ),
+        NSMenuItem::separatorItem(mtm),
+        // The title switches to Unmute Tab in validateMenuItem.
+        with_modifiers(
+            item(
+                mtm,
+                &tr!("sidebar-media-mute"),
+                Some(sel!(toggleActiveTabMute:)),
+                "m",
+            ),
+            COMMAND_SHIFT,
+        ),
     ];
     // ⌘1–⌘9 work as shortcuts without appearing in the menu.
     for number in 1..=9 {

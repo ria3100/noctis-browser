@@ -19,7 +19,7 @@ A list of noctis features. Every action is also available from the menu bar.
 - Tabs are listed vertically in the sidebar and can be reordered by dragging. The close button appears only on the hovered tab (in the narrow icon-only view, it appears at the top left of the hovered tab's icon).
 - A blinking yellow dot appears at the right end of a tab while an agent is operating the tab, while an agent is replying in the tab's conversation, or while Claude Code or a similar tool is running in the tab's terminal (tools that send OSC 9;4 progress reports). While Claude Code or similar is running in a space terminal, the same dot blinks at the right end of the space name in the sidebar (left of the collapse arrow).
 - The sidebar can be resized. Below a certain width it switches to a compact icon-only view (this can also be toggled from the View menu).
-- Tabs playing audio are marked and can be muted.
+- Tabs playing audio are marked and can be muted. File > Mute Tab (⇧⌘M; Unmute Tab while muted) mutes the current tab.
 - **Widgets**: Rounded cards at the bottom of the sidebar show the following (not shown in the narrow icon-only view or when the sidebar is hidden). Choose which widgets to show and their order under Appearance in Settings (up/down buttons and switches), or by right-clicking a widget.
   - Agent: tabs where an agent is operating or replying, tabs and space terminals where Claude Code or similar is running, and tabs waiting for action confirmation (orange). Clicking one moves to that tab or terminal (or to the agent column if it is waiting for confirmation). Shown only while something is running.
   - Downloads: downloads in progress (with progress) and those finished within the last 5 minutes (click to open). Shown only when there are any.
