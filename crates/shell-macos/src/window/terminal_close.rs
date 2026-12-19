@@ -36,6 +36,19 @@ impl WindowController {
         views
     }
 
+    /// Terminals the user can reveal: tab terminals only while "Use terminal" is on.
+    pub(crate) fn reachable_terminals(&self) -> Vec<Retained<TerminalView>> {
+        if super::settings::terminal_enabled() {
+            return self.terminals();
+        }
+        self.ivars()
+            .space_terminals
+            .borrow()
+            .values()
+            .flat_map(|entry| entry.views.iter().cloned())
+            .collect()
+    }
+
     /// Terminals of this window running a program other than the shell.
     pub(crate) fn running_terminal_count(&self) -> usize {
         self.terminals()

@@ -347,7 +347,7 @@ impl WindowController {
 
     /// Whether a space terminal can be opened in this window now.
     pub(crate) fn can_open_space_terminal(&self) -> bool {
-        super::settings::terminal_enabled() && self.terminal_space().is_some()
+        self.terminal_space().is_some()
     }
 
     /// Like new_space_terminal, typing `command` and Return into the new shell.

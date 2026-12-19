@@ -524,7 +524,9 @@ impl WindowController {
         let hovered = self.ivars().hovered_tab.get() == Some(tab.id);
         let compact = self.ivars().sidebar_compact.get();
         let busy = !hovered && super::tab_activity::tab_busy(tab);
-        let attention = !hovered && tab.terminal.as_ref().is_some_and(|v| v.needs_attention());
+        let attention = !hovered
+            && super::settings::terminal_enabled()
+            && tab.terminal.as_ref().is_some_and(|v| v.needs_attention());
         let dotted = busy || attention;
         row.close.setHidden(!(hovered || (tab.pinned && !dotted)));
         super::tab_activity::show_dot(

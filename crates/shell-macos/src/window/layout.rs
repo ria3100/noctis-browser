@@ -503,16 +503,12 @@ impl WindowController {
                 .any(|entry| entry.open && entry.selected.is_some())
     }
 
-    /// Closes the bottom panel and forgets which tab and space terminals were open, so none
-    /// comes back on switching tabs or spaces. The shells keep running.
-    pub(crate) fn close_all_terminals(&self) {
-        for entry in self.ivars().space_terminals.borrow_mut().values_mut() {
-            entry.open = false;
-        }
+    /// Closes tab terminals (their shells keep running); space terminals stay.
+    pub(crate) fn close_tab_terminals(&self) {
         for tab in self.ivars().tabs.borrow_mut().iter_mut() {
             tab.terminal_open = false;
         }
-        if self.ivars().terminal_visible.get() {
+        if self.ivars().terminal_visible.get() && self.shown_space_terminal().is_none() {
             self.close_terminal_panel(false);
         }
         self.refresh_terminal_strip();

@@ -488,7 +488,7 @@ impl WindowController {
         }
         if !super::settings::terminal_enabled() {
             for controller in super::all_controllers() {
-                controller.close_all_terminals();
+                controller.close_tab_terminals();
             }
         }
         self.layout_content();

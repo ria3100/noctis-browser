@@ -63,7 +63,7 @@ impl WindowController {
         for controller in &controllers {
             marked.extend(
                 controller
-                    .terminals()
+                    .reachable_terminals()
                     .into_iter()
                     .filter(|v| v.needs_attention()),
             );
@@ -96,5 +96,5 @@ impl WindowController {
 pub(crate) fn any() -> bool {
     all_controllers()
         .iter()
-        .any(|c| c.terminals().iter().any(|v| v.needs_attention()))
+        .any(|c| c.reachable_terminals().iter().any(|v| v.needs_attention()))
 }
