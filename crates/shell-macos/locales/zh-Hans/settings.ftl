@@ -62,5 +62,5 @@ settings-default-browser-is-default = noctis 是你的默认浏览器
 settings-default-browser-make = 设为默认…
 settings-page-zoom = 页面缩放
 settings-default-zoom = 默认缩放
-settings-default-zoom-description = 没有单独缩放设置的页面使用的缩放比例。缩放页面时会为该网站记住缩放比例（无痕窗口除外）
+settings-default-zoom-description = 没有单独缩放设置的页面使用的缩放比例。缩放页面时会为该网站记住缩放比例（无痕浏览窗口除外）
 settings-site-zoom-reset = 还原
