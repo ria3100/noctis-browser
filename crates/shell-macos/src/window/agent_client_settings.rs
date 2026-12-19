@@ -122,7 +122,8 @@ impl WindowController {
                 client = client.title()
             )));
             alert.setInformativeText(&NSString::from_str(&tr!(
-                "agent-clients-registered-message"
+                "agent-clients-registered-message",
+                client = client.title()
             )));
             self.present_alert_sheet(&alert, |_| {});
         }

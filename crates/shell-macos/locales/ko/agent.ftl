@@ -165,7 +165,7 @@ agent-clients-approved = { $name }({ $space })
 agent-clients-revoke = 철회
 agent-clients-change-failed = { $client }의 설정을 변경할 수 없습니다
 agent-clients-registered-title = noctis가 { $client }에 등록되었습니다
-agent-clients-registered-message = 다음 실행부터 사용할 수 있습니다. 처음 연결할 때 연결을 허용할지와 연결할 스페이스를 묻습니다.
+agent-clients-registered-message = 사용하려면 { $client }을(를) 다시 시작하세요. 이미 실행 중인 세션은 새로 추가한 MCP 서버를 불러오지 않습니다. 처음 연결할 때 연결을 허용할지와 연결할 스페이스를 묻습니다.
 agent-clients-revoke-title = ‘{ $name }’의 연결 권한을 철회하겠습니까?
 agent-clients-revoke-message = 연결되어 있으면 연결이 끊어집니다. 대화 기록은 유지됩니다. 다음에 연결할 때 다시 묻습니다.
 

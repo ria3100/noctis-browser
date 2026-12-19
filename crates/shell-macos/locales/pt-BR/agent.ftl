@@ -165,7 +165,7 @@ agent-clients-approved = { $name } ({ $space })
 agent-clients-revoke = Revogar
 agent-clients-change-failed = Não foi possível alterar os ajustes de { $client }
 agent-clients-registered-title = O noctis foi registrado em { $client }
-agent-clients-registered-message = Ele poderá ser usado a partir da próxima abertura. Na primeira conexão, será perguntado se você permite a conexão e a qual espaço conectar.
+agent-clients-registered-message = Abra o { $client } novamente para usá-lo: sessões já abertas não carregam servidores MCP adicionados. Na primeira conexão, será perguntado se você permite a conexão e a qual espaço conectar.
 agent-clients-revoke-title = Revogar a permissão de conexão de “{ $name }”?
 agent-clients-revoke-message = Se estiver conectado, será desconectado. O registro da conversa é mantido. Você será consultado novamente na próxima conexão.
 

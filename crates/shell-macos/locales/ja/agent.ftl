@@ -164,7 +164,7 @@ agent-clients-approved = { $name }（{ $space }）
 agent-clients-revoke = 取り消す
 agent-clients-change-failed = { $client } の設定を変えられませんでした
 agent-clients-registered-title = { $client } に noctis を登録しました
-agent-clients-registered-message = 次に起動したときから使えます。最初につないだときに、接続を許可するかとつなぐスペースを尋ねます。
+agent-clients-registered-message = { $client } を起動し直すと使えます（起動中のセッションは新しく追加した MCP サーバーを読み込みません）。最初につないだときに、接続を許可するかとつなぐスペースを尋ねます。
 agent-clients-revoke-title = 「{ $name }」の接続の許可を取り消しますか？
 agent-clients-revoke-message = つないでいれば切ります。会話の記録は残ります。次につないだときに、もう一度尋ねます。
 

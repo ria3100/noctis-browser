@@ -165,7 +165,7 @@ agent-clients-approved = { $name }（{ $space }）
 agent-clients-revoke = 撤销
 agent-clients-change-failed = 无法更改 { $client } 的设置
 agent-clients-registered-title = 已将 noctis 注册到 { $client }
-agent-clients-registered-message = 下次启动时即可使用。首次连接时，会询问是否允许连接以及要连接到哪个空间。
+agent-clients-registered-message = 重新启动 { $client } 即可使用（正在运行的会话不会加载新添加的 MCP 服务器）。首次连接时，会询问是否允许连接以及要连接到哪个空间。
 agent-clients-revoke-title = 要撤销“{ $name }”的连接权限吗？
 agent-clients-revoke-message = 如已连接则会断开。对话记录会保留。下次连接时会再次询问。
 
