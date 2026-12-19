@@ -19,3 +19,15 @@ terminal-of-space = ‘{ $name }’ 스페이스의 터미널
 terminal-elapsed-seconds = { $seconds }초
 terminal-elapsed-minutes = { $minutes }분 { $seconds }초
 terminal-elapsed-hours = { $hours }시간 { $minutes }분
+terminal-close-tab = 탭 닫기
+terminal-close-window = 윈도우 닫기
+terminal-quit = 종료
+terminal-close-running-title-terminal = 이 터미널을 닫겠습니까?
+terminal-close-running-title-tab = 이 탭을 닫겠습니까?
+terminal-close-running-title-window = 이 윈도우를 닫겠습니까?
+terminal-close-running-title-quit = noctis를 종료하겠습니까?
+terminal-close-running-message =
+    { $count ->
+        [1] 터미널에서 프로그램이 실행 중입니다. 닫으면 종료됩니다.
+       *[other] { $count }개의 터미널에서 프로그램이 실행 중입니다. 닫으면 종료됩니다.
+    }

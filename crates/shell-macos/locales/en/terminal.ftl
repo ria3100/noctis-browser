@@ -19,3 +19,15 @@ terminal-of-space = Terminal of space “{ $name }”
 terminal-elapsed-seconds = { $seconds } sec
 terminal-elapsed-minutes = { $minutes } min { $seconds } sec
 terminal-elapsed-hours = { $hours } hr { $minutes } min
+terminal-close-tab = Close Tab
+terminal-close-window = Close Window
+terminal-quit = Quit
+terminal-close-running-title-terminal = Close this terminal?
+terminal-close-running-title-tab = Close this tab?
+terminal-close-running-title-window = Close this window?
+terminal-close-running-title-quit = Quit noctis?
+terminal-close-running-message =
+    { $count ->
+        [one] A program is still running in a terminal. Closing ends it.
+       *[other] Programs are still running in { $count } terminals. Closing ends them.
+    }

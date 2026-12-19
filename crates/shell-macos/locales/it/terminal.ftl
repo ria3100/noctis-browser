@@ -19,3 +19,15 @@ terminal-of-space = Terminale dello spazio “{ $name }”
 terminal-elapsed-seconds = { $seconds } s
 terminal-elapsed-minutes = { $minutes } min { $seconds } s
 terminal-elapsed-hours = { $hours } h { $minutes } min
+terminal-close-tab = Chiudi pannello
+terminal-close-window = Chiudi finestra
+terminal-quit = Esci
+terminal-close-running-title-terminal = Chiudere questo terminale?
+terminal-close-running-title-tab = Chiudere questo pannello?
+terminal-close-running-title-window = Chiudere questa finestra?
+terminal-close-running-title-quit = Uscire da noctis?
+terminal-close-running-message =
+    { $count ->
+        [one] Un programma è ancora in esecuzione in un terminale. Chiudendo verrà terminato.
+       *[other] Ci sono programmi ancora in esecuzione in { $count } terminali. Chiudendo verranno terminati.
+    }

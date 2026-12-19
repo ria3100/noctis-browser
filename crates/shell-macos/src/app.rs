@@ -73,13 +73,18 @@ define_class!(
             show_debug_settings();
         }
 
-        /// Saves every window's tabs before windows start closing.
+        /// Asks first while a terminal runs a program, then saves every window's tabs before
+        /// windows start closing.
         #[unsafe(method(applicationShouldTerminate:))]
         fn should_terminate(&self, _app: &NSApplication) -> NSApplicationTerminateReply {
-            save_all_sessions();
-            crate::agent::shutdown();
-            TERMINATING.with(|t| t.set(true));
-            NSApplicationTerminateReply::TerminateNow
+            if crate::window::terminal_close::app_may_quit(self.mtm()) {
+                save_all_sessions();
+                crate::agent::shutdown();
+                TERMINATING.with(|t| t.set(true));
+                NSApplicationTerminateReply::TerminateNow
+            } else {
+                NSApplicationTerminateReply::TerminateCancel
+            }
         }
 
         /// Links and files from other apps (as the default browser) open in new tabs.

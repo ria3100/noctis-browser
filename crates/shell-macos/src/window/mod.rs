@@ -57,6 +57,7 @@ mod tab_menu;
 pub(crate) mod tab_sleep;
 pub(crate) mod tab_switcher;
 mod tabs;
+pub(crate) mod terminal_close;
 mod terminal_notify;
 mod terminal_settings_rows;
 mod terminal_strip;
@@ -519,6 +520,12 @@ define_class!(
         }
 
         /// Cleans up tabs and removes the window from the saved session.
+        /// Asks first when a terminal of the window runs a program.
+        #[unsafe(method(windowShouldClose:))]
+        fn window_should_close(&self, _sender: &NSWindow) -> bool {
+            self.window_may_close()
+        }
+
         #[unsafe(method(windowWillClose:))]
         fn window_will_close(&self, _notification: &NSNotification) {
             self.window_closed();
@@ -1279,7 +1286,7 @@ define_class!(
         #[unsafe(method(closeTab:))]
         fn close_tab(&self, _sender: Option<&AnyObject>) {
             if let Some(tab) = self.ivars().active_tab.get() {
-                self.close_tab_by_id(tab);
+                self.close_tab_confirming(tab);
             }
         }
 
@@ -1409,7 +1416,7 @@ define_class!(
         #[unsafe(method(closeTabRow:))]
         fn close_tab_row(&self, sender: &NSButton) {
             if let Some(id) = TabId::from_tag(sender.tag()) {
-                self.close_tab_by_id(id);
+                self.close_tab_confirming(id);
             }
         }
 
@@ -1476,7 +1483,7 @@ define_class!(
         #[unsafe(method(closeTabMenuItem:))]
         fn close_tab_menu_item(&self, sender: &NSMenuItem) {
             if let Some(id) = TabId::from_tag(sender.tag()) {
-                self.close_tab_by_id(id);
+                self.close_tab_confirming(id);
             }
         }
 
@@ -2443,14 +2450,14 @@ define_class!(
         #[unsafe(method(closeSpaceTerminalButton:))]
         fn close_space_terminal_button(&self, sender: &NSButton) {
             if let Ok(index) = usize::try_from(sender.tag()) {
-                self.close_space_terminal(index);
+                self.close_space_terminal_confirming(index);
             }
         }
 
         #[unsafe(method(closeSpaceTerminal:))]
         fn close_space_terminal_action(&self, sender: &NSMenuItem) {
             if let Ok(index) = usize::try_from(sender.tag()) {
-                self.close_space_terminal(index);
+                self.close_space_terminal_confirming(index);
             }
         }
 

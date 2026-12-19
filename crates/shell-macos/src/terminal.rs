@@ -893,6 +893,13 @@ impl TerminalView {
         !self.ivars().surface.get().is_null()
     }
 
+    /// Whether a program other than the shell is running, so closing would end it.
+    pub fn is_running_program(&self) -> bool {
+        let surface = self.ivars().surface.get();
+        // SAFETY: A non-null surface is alive until destroy_surface frees it and resets the field.
+        !surface.is_null() && unsafe { gt::ghostty_surface_needs_confirm_quit(surface) }
+    }
+
     /// Starts the shell and rendering. Call after the view is in a window and sized.
     pub fn ensure_surface(&self) -> bool {
         if self.has_surface() {

@@ -19,3 +19,15 @@ terminal-of-space = 空间“{ $name }”的终端
 terminal-elapsed-seconds = { $seconds } 秒
 terminal-elapsed-minutes = { $minutes } 分 { $seconds } 秒
 terminal-elapsed-hours = { $hours } 小时 { $minutes } 分
+terminal-close-tab = 关闭标签页
+terminal-close-window = 关闭窗口
+terminal-quit = 退出
+terminal-close-running-title-terminal = 要关闭此终端吗？
+terminal-close-running-title-tab = 要关闭此标签页吗？
+terminal-close-running-title-window = 要关闭此窗口吗？
+terminal-close-running-title-quit = 要退出 noctis 吗？
+terminal-close-running-message =
+    { $count ->
+        [1] 终端中仍有程序在运行。关闭会将其终止。
+       *[other] { $count } 个终端中仍有程序在运行。关闭会将其终止。
+    }

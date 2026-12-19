@@ -19,3 +19,15 @@ terminal-of-space = 空間「{ $name }」的終端機
 terminal-elapsed-seconds = { $seconds } 秒
 terminal-elapsed-minutes = { $minutes } 分 { $seconds } 秒
 terminal-elapsed-hours = { $hours } 小時 { $minutes } 分
+terminal-close-tab = 關閉標籤頁
+terminal-close-window = 關閉視窗
+terminal-quit = 結束
+terminal-close-running-title-terminal = 要關閉此終端機嗎？
+terminal-close-running-title-tab = 要關閉此標籤頁嗎？
+terminal-close-running-title-window = 要關閉此視窗嗎？
+terminal-close-running-title-quit = 要結束 noctis 嗎？
+terminal-close-running-message =
+    { $count ->
+        [1] 終端機中仍有程式在執行。關閉會將其終止。
+       *[other] { $count } 個終端機中仍有程式在執行。關閉會將其終止。
+    }
