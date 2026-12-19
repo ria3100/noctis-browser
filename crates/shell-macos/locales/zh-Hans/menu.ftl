@@ -92,3 +92,4 @@ menu-find-submenu = 查找
 menu-use-selection-for-find = 使用所选内容查找
 menu-copy-page-url = 拷贝页面 URL
 menu-copy-markdown-link = 拷贝为 Markdown 链接
+menu-next-attention-terminal = 下一个需要注意的终端

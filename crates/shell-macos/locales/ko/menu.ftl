@@ -92,3 +92,4 @@ menu-find-submenu = 찾기
 menu-use-selection-for-find = 선택 항목으로 찾기
 menu-copy-page-url = 페이지 URL 복사
 menu-copy-markdown-link = Markdown 링크로 복사
+menu-next-attention-terminal = 주의가 필요한 다음 터미널

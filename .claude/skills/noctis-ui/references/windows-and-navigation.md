@@ -87,6 +87,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   replaces the close button unless the row is hovered, blinking between opacity 1 and 0.25 every 0.8 s
   (no blinking with Reduce Motion). Pinned rows show the dot instead of the pin while active.
   Space headers show the same dot left of the collapse arrow while one of that space's terminals is running (`make_header_busy_dot`, `refresh_space_busy_dots`).
+  The same slot shows a steady accent-color dot when a terminal needs attention (`tab_activity::Dot::Attention`, `window/terminal_attention.rs`); the blinking yellow dot takes priority. Terminal strip items use the same dots.
   In compact mode, the hovered row shows an × on a round base (`COMPACT_CLOSE_SIZE` 14pt, `windowBackgroundColor`) at the top-left corner of the favicon.
 - Tabs are grouped by space (`window/spaces.rs`). Headers for all spaces
   (`SPACE_HEADER_HEIGHT` 28pt; colored icon, name, arrow, "+") are listed, each followed by that space's tabs.

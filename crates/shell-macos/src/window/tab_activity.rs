@@ -80,16 +80,36 @@ fn new_busy_dot(content: &NSView) -> Retained<NSBox> {
     dot
 }
 
-pub(super) fn show_busy_dot(dot: &NSBox, busy: bool) {
-    if dot.isHidden() != busy {
-        return;
-    }
-    dot.setHidden(!busy);
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Dot {
+    Hidden,
+    /// Blinking yellow: working.
+    Busy,
+    /// Steady accent color: a terminal needs attention.
+    Attention,
+}
+
+pub(super) fn show_dot(dot: &NSBox, state: Dot) {
+    dot.setHidden(state == Dot::Hidden);
+    let color = if state == Dot::Attention {
+        NSColor::controlAccentColor()
+    } else {
+        NSColor::systemYellowColor()
+    };
+    dot.setFillColor(&color);
     let Some(layer) = dot.layer() else {
         return;
     };
     let key = NSString::from_str(BUSY_BLINK_KEY);
-    if !busy || NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion() {
+    // SAFETY: Passes an NSString to CALayer's animationForKey:, which returns an animation or nil.
+    let blinking: Option<Retained<AnyObject>> =
+        unsafe { msg_send![&*layer, animationForKey: &*key] };
+    let blink = state == Dot::Busy
+        && !NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion();
+    if blink == blinking.is_some() {
+        return;
+    }
+    if !blink {
         // SAFETY: Passes an NSString to CALayer's removeAnimationForKey:.
         let () = unsafe { msg_send![&*layer, removeAnimationForKey: &*key] };
         return;

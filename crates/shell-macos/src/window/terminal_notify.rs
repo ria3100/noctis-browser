@@ -35,6 +35,7 @@ thread_local! {
 
 /// `exit_code` is negative when unknown.
 pub(crate) fn terminal_command_finished(view: &TerminalView, exit_code: i16, duration: Duration) {
+    super::terminal_attention::mark(view);
     if duration < NOTIFY_AFTER || watched(view) || !crate::terminal_settings::notify_finished() {
         return;
     }
@@ -70,10 +71,14 @@ pub(crate) fn open_notified_terminal(serial: u64) {
     if let Some(mtm) = MainThreadMarker::new() {
         NSApplication::sharedApplication(mtm).activate();
     }
-    let Some(view) = NOTIFIED.with(|n| n.borrow().get(&serial).and_then(Weak::load)) else {
-        return;
-    };
-    let Some((controller, place)) = locate(&view) else {
+    if let Some(view) = NOTIFIED.with(|n| n.borrow().get(&serial).and_then(Weak::load)) {
+        reveal(&view);
+    }
+}
+
+/// Brings up the window, tab and terminal that `view` belongs to.
+pub(super) fn reveal(view: &TerminalView) {
+    let Some((controller, place)) = locate(view) else {
         return;
     };
     if let Some(window) = controller.window() {
@@ -89,7 +94,7 @@ pub(crate) fn open_notified_terminal(serial: u64) {
 }
 
 /// noctis is frontmost, the terminal's window is key, and the terminal is not hidden.
-fn watched(view: &TerminalView) -> bool {
+pub(super) fn watched(view: &TerminalView) -> bool {
     let Some(mtm) = MainThreadMarker::new() else {
         return false;
     };

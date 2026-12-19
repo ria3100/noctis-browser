@@ -92,3 +92,4 @@ menu-find-submenu = 尋找
 menu-use-selection-for-find = 使用所選範圍尋找
 menu-copy-page-url = 拷貝頁面 URL
 menu-copy-markdown-link = 拷貝為 Markdown 連結
+menu-next-attention-terminal = 下一個需要注意的終端機

@@ -690,6 +690,15 @@ fn develop_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
                 ),
                 NSEventModifierFlags::Control.union(NSEventModifierFlags::Option),
             ),
+            with_modifiers(
+                item(
+                    mtm,
+                    &tr!("menu-next-attention-terminal"),
+                    Some(sel!(nextAttentionTerminal:)),
+                    "j",
+                ),
+                NSEventModifierFlags::Control.union(NSEventModifierFlags::Command),
+            ),
         ],
     )
 }

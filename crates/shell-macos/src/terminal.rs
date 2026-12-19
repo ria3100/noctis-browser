@@ -239,21 +239,11 @@ unsafe extern "C" fn action(
     match action.tag {
         // Progress report (OSC 9;4), sent by agents while working; drives the tab's yellow dot.
         gt::GHOSTTY_ACTION_PROGRESS_REPORT => {
-            if target.tag != gt::GHOSTTY_TARGET_SURFACE {
+            let Some(view) = target_view(target) else {
                 return false;
-            }
+            };
             // SAFETY: The tag is GHOSTTY_ACTION_PROGRESS_REPORT, so `progress_report` is active.
             let state = unsafe { action.action.progress_report }.state;
-            // SAFETY: The target is GHOSTTY_TARGET_SURFACE, so `surface` is active; its userdata is
-            // the TerminalView (see `view_from`).
-            let view = unsafe {
-                let userdata = gt::ghostty_surface_userdata(target.target.surface);
-                view_from(userdata)
-            };
-            let Some(view) = view else {
-                return false;
-            };
-            let view = view.retain();
             let working = state == gt::GHOSTTY_PROGRESS_STATE_SET
                 || state == gt::GHOSTTY_PROGRESS_STATE_INDETERMINATE;
             later_on_main(view.mtm(), move || view.set_working(working));
@@ -261,21 +251,11 @@ unsafe extern "C" fn action(
         }
         // Command finished (shell integration); long commands notify if the user isn't looking.
         gt::GHOSTTY_ACTION_COMMAND_FINISHED => {
-            if target.tag != gt::GHOSTTY_TARGET_SURFACE {
+            let Some(view) = target_view(target) else {
                 return false;
-            }
+            };
             // SAFETY: The tag is GHOSTTY_ACTION_COMMAND_FINISHED, so `command_finished` is active.
             let finished = unsafe { action.action.command_finished };
-            // SAFETY: The target is GHOSTTY_TARGET_SURFACE, so `surface` is active; its userdata is
-            // the TerminalView (see `view_from`).
-            let view = unsafe {
-                let userdata = gt::ghostty_surface_userdata(target.target.surface);
-                view_from(userdata)
-            };
-            let Some(view) = view else {
-                return false;
-            };
-            let view = view.retain();
             let duration = std::time::Duration::from_nanos(finished.duration);
             later_on_main(view.mtm(), move || {
                 crate::window::terminal_command_finished(&view, finished.exit_code, duration);
@@ -315,6 +295,16 @@ unsafe extern "C" fn action(
             later_on_main(view.mtm(), move || view.set_shell_text(is_title, &text));
             true
         }
+        // Bell and OSC 9 / 777 notifications mark a terminal nobody is watching.
+        gt::GHOSTTY_ACTION_RING_BELL | gt::GHOSTTY_ACTION_DESKTOP_NOTIFICATION => {
+            let Some(view) = target_view(target) else {
+                return false;
+            };
+            later_on_main(view.mtm(), move || {
+                crate::window::terminal_attention::mark(&view);
+            });
+            true
+        }
         // ⌘-click previews web links in Peek; ⌘⇧-click, and other links, open a new tab.
         gt::GHOSTTY_ACTION_OPEN_URL => {
             // SAFETY: The tag is GHOSTTY_ACTION_OPEN_URL, so `open_url` is the active union field.
@@ -345,6 +335,17 @@ unsafe extern "C" fn action(
         }
         _ => false,
     }
+}
+
+/// The TerminalView of a surface action target.
+fn target_view(target: gt::ghostty_target_s) -> Option<Retained<TerminalView>> {
+    if target.tag != gt::GHOSTTY_TARGET_SURFACE {
+        return None;
+    }
+    // SAFETY: The target is GHOSTTY_TARGET_SURFACE, so `surface` is active; its userdata is the
+    // TerminalView (see `view_from`).
+    let view = unsafe { view_from(gt::ghostty_surface_userdata(target.target.surface)) };
+    view.map(Message::retain)
 }
 
 unsafe fn view_from<'a>(userdata: *mut c_void) -> Option<&'a TerminalView> {
@@ -565,6 +566,8 @@ pub struct TerminalIvars {
     accumulator: RefCell<Option<Vec<String>>>,
     /// Deadline of the latest "working" progress report; past it, the program counts as idle.
     working_until: Cell<Option<Instant>>,
+    /// Something happened while nobody was watching (see `window::terminal_attention`).
+    attention: Cell<bool>,
     /// Shell start directory; home when `None`.
     working_directory: RefCell<Option<std::path::PathBuf>>,
     environment: RefCell<Vec<(CString, CString)>>,
@@ -606,6 +609,7 @@ define_class!(
             let accepted: bool = unsafe { msg_send![super(self), becomeFirstResponder] };
             if accepted {
                 self.set_focus(true);
+                crate::window::terminal_attention::clear_if_watched(self);
             }
             accepted
         }
@@ -1011,10 +1015,16 @@ impl TerminalView {
     /// Handles a progress report: updates the tab's yellow dot, and rechecks after the deadline in
     /// case reports stop arriving.
     fn set_working(&self, working: bool) {
-        self.ivars()
+        let was_working = self
+            .ivars()
             .working_until
-            .set(working.then(|| Instant::now() + PROGRESS_TIMEOUT));
+            .replace(working.then(|| Instant::now() + PROGRESS_TIMEOUT))
+            .is_some();
         self.notify_working_changed();
+        // A program that stops reporting progress is usually waiting for input.
+        if was_working && !working {
+            crate::window::terminal_attention::mark(self);
+        }
         if working {
             let view = self.retain();
             let block = RcBlock::new(move |_timer: NonNull<NSTimer>| {
@@ -1026,6 +1036,7 @@ impl TerminalView {
                 {
                     view.ivars().working_until.set(None);
                     view.notify_working_changed();
+                    crate::window::terminal_attention::mark(&view);
                 }
             });
             // SAFETY: The block runs once on the main run loop, which retains the one-shot timer.
@@ -1069,6 +1080,15 @@ impl TerminalView {
         self.ivars().pwd.borrow().clone()
     }
 
+    pub fn needs_attention(&self) -> bool {
+        self.ivars().attention.get()
+    }
+
+    /// Returns whether the mark changed.
+    pub fn set_attention(&self, on: bool) -> bool {
+        self.ivars().attention.replace(on) != on
+    }
+
     fn notify_working_changed(&self) {
         if let Some(controller) = crate::window::controller_for_view(self) {
             controller.refresh_busy_dots();
@@ -1077,6 +1097,7 @@ impl TerminalView {
 
     pub fn destroy_surface(&self) {
         self.ivars().working_until.set(None);
+        self.ivars().attention.set(false);
         self.ivars().title.borrow_mut().clear();
         self.ivars().pwd.replace(None);
         let surface = self.ivars().surface.replace(ptr::null_mut());

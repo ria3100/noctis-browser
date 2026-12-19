@@ -22,7 +22,7 @@ enum Closing {
 
 impl WindowController {
     /// Every terminal of this window: tab terminals and space terminals.
-    fn all_terminals(&self) -> Vec<Retained<TerminalView>> {
+    pub(crate) fn terminals(&self) -> Vec<Retained<TerminalView>> {
         let ivars = self.ivars();
         let mut views: Vec<_> = ivars
             .tabs
@@ -38,7 +38,7 @@ impl WindowController {
 
     /// Terminals of this window running a program other than the shell.
     pub(crate) fn running_terminal_count(&self) -> usize {
-        self.all_terminals()
+        self.terminals()
             .iter()
             .filter(|v| v.is_running_program())
             .count()

@@ -95,3 +95,4 @@ menu-find-submenu = Buscar
 menu-use-selection-for-find = Usar selección para buscar
 menu-copy-page-url = Copiar URL de la página
 menu-copy-markdown-link = Copiar como enlace Markdown
+menu-next-attention-terminal = Siguiente terminal que requiere atención

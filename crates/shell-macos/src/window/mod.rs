@@ -57,6 +57,7 @@ mod tab_menu;
 pub(crate) mod tab_sleep;
 pub(crate) mod tab_switcher;
 mod tabs;
+pub(crate) mod terminal_attention;
 pub(crate) mod terminal_close;
 mod terminal_notify;
 mod terminal_settings_rows;
@@ -545,6 +546,7 @@ define_class!(
         #[unsafe(method(windowDidBecomeKey:))]
         fn window_did_become_key(&self, _notification: &NSNotification) {
             self.refresh_chrome_backdrop();
+            self.clear_watched_attention();
             Self::notify_extension_window(&self.retain(), extension_bridge::WindowEvent::Focused);
         }
 
@@ -2224,6 +2226,7 @@ define_class!(
             // Bilingual translation only when not translated; reverting is done via "Show original".
             let is_bilingual = action == Some(sel!(translatePageBilingual:));
             let is_site_blocking = action == Some(sel!(toggleSiteContentBlocking:));
+            let is_next_attention = action == Some(sel!(nextAttentionTerminal:));
             let is_copy_link = action == Some(sel!(copyPageUrl:)) || action == Some(sel!(copyMarkdownLink:));
             if is_site_blocking {
                 let off = self.active_host().is_some_and(|h| {
@@ -2286,6 +2289,8 @@ define_class!(
                 self.active_host().is_some()
             } else if is_copy_link {
                 self.has_page_url()
+            } else if is_next_attention {
+                terminal_attention::any()
             } else if is_site_blocking {
                 crate::content_blocker::enabled() && self.active_host().is_some()
             } else if is_bilingual {
@@ -2440,6 +2445,11 @@ define_class!(
         #[unsafe(method(showDownloads:))]
         fn show_downloads(&self, _sender: Option<&AnyObject>) {
             self.show_downloads_page();
+        }
+
+        #[unsafe(method(nextAttentionTerminal:))]
+        fn next_attention_terminal(&self, _sender: Option<&AnyObject>) {
+            self.show_next_attention_terminal();
         }
 
         #[unsafe(method(newSpaceTerminal:))]

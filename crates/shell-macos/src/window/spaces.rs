@@ -229,10 +229,19 @@ impl WindowController {
         }
     }
 
+    fn space_dot(&self, space_id: &str) -> super::tab_activity::Dot {
+        if self.space_terminals_working(space_id) {
+            super::tab_activity::Dot::Busy
+        } else if self.space_terminals_need_attention(space_id) {
+            super::tab_activity::Dot::Attention
+        } else {
+            super::tab_activity::Dot::Hidden
+        }
+    }
+
     pub(crate) fn refresh_space_busy_dots(&self) {
         for header in self.ivars().space_headers.borrow().iter() {
-            let busy = self.space_terminals_working(&header.id);
-            super::tab_activity::show_busy_dot(&header.busy, busy);
+            super::tab_activity::show_dot(&header.busy, self.space_dot(&header.id));
         }
     }
 
@@ -246,7 +255,7 @@ impl WindowController {
                 .as_deref(),
         );
         header.icon.setContentTintColor(Some(&space.color.color()));
-        super::tab_activity::show_busy_dot(&header.busy, self.space_terminals_working(&space.id));
+        super::tab_activity::show_dot(&header.busy, self.space_dot(&space.id));
         let (symbol, state) = if collapsed {
             ("chevron.right", tr!("spaces-collapsed"))
         } else {

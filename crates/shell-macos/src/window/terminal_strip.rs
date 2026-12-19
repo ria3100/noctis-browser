@@ -55,6 +55,8 @@ pub(crate) struct StripItemIvars {
     hovered: Cell<bool>,
     /// A program inside reports progress; shows the busy dot.
     working: Cell<bool>,
+    /// Shows the attention dot while not working.
+    attention: Cell<bool>,
     close: OnceCell<Retained<NSButton>>,
     busy: OnceCell<Retained<NSBox>>,
     accessory_width: OnceCell<Retained<NSLayoutConstraint>>,
@@ -107,14 +109,24 @@ impl StripItem {
         let ivars = self.ivars();
         let hovered = ivars.hovered.get() && ivars.closable.get();
         let working = !hovered && ivars.working.get();
+        let attention = !hovered && !working && ivars.attention.get();
         if let Some(close) = ivars.close.get() {
             close.setHidden(!hovered);
         }
         if let Some(busy) = ivars.busy.get() {
-            super::tab_activity::show_busy_dot(busy, working);
+            super::tab_activity::show_dot(
+                busy,
+                if working {
+                    super::tab_activity::Dot::Busy
+                } else if attention {
+                    super::tab_activity::Dot::Attention
+                } else {
+                    super::tab_activity::Dot::Hidden
+                },
+            );
         }
         if let Some(width) = ivars.accessory_width.get() {
-            width.setConstant(if ivars.closable.get() || working {
+            width.setConstant(if ivars.closable.get() || working || attention {
                 ITEM_ACCESSORY_WIDTH
             } else {
                 0.0
@@ -122,9 +134,11 @@ impl StripItem {
         }
     }
 
-    fn set_working(&self, working: bool) {
-        if self.ivars().working.get() != working {
-            self.ivars().working.set(working);
+    fn set_activity(&self, spec: &ItemSpec) {
+        let working_changed = self.ivars().working.replace(spec.working) != spec.working;
+        let attention_changed = self.ivars().attention.replace(spec.attention) != spec.attention;
+        let changed = working_changed || attention_changed;
+        if changed {
             self.update_accessories();
         }
     }
@@ -142,6 +156,7 @@ struct ItemSpec {
     tooltip: String,
     selected: bool,
     working: bool,
+    attention: bool,
 }
 
 impl WindowController {
@@ -182,7 +197,7 @@ impl WindowController {
             .map_or((Vec::new(), None), |e| {
                 (e.views.clone(), e.selected.filter(|_| e.open))
             });
-        let (tab_title, tab_icon, tab_working) = self
+        let (tab_title, tab_icon, tab_working, tab_attention) = self
             .panel_tab()
             .and_then(|owner| {
                 let tabs = self.ivars().tabs.borrow();
@@ -198,6 +213,7 @@ impl WindowController {
                     ),
                     tab.favicon.clone(),
                     tab.terminal.as_ref().is_some_and(|v| v.is_working()),
+                    tab.terminal.as_ref().is_some_and(|v| v.needs_attention()),
                 ))
             })
             .unwrap_or_default();
@@ -219,6 +235,7 @@ impl WindowController {
                 },
                 selected: selected.is_none(),
                 working: tab_working,
+                attention: tab_attention,
             });
         }
         let folder = super::space_terminal::space_directory(&space_id, &space_name);
@@ -244,6 +261,7 @@ impl WindowController {
                     .map_or_else(String::new, |f| f.display().to_string()),
                 selected: selected == Some(index),
                 working: view.is_working(),
+                attention: view.needs_attention(),
             });
         }
         items
@@ -290,7 +308,7 @@ impl WindowController {
             };
             let tag = item.ivars().tag.get();
             if let Some(spec) = items.iter().find(|s| s.tag == tag) {
-                item.set_working(spec.working);
+                item.set_activity(spec);
             }
         }
     }
@@ -315,6 +333,7 @@ impl WindowController {
         item.ivars().tag.set(spec.tag);
         item.ivars().closable.set(spec.tag != TAB_TERMINAL_TAG);
         item.ivars().working.set(spec.working);
+        item.ivars().attention.set(spec.attention);
 
         let icon = NSImageView::new(mtm);
         icon.setImage(spec.icon.as_deref());

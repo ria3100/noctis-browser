@@ -370,6 +370,7 @@ impl WindowController {
         if change == PanelChange::User && started {
             window.makeFirstResponder(Some(&**view));
         }
+        super::terminal_attention::clear_if_watched(view);
     }
 
     pub(crate) fn panel_tab_terminal_open(&self) -> bool {
