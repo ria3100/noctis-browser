@@ -57,7 +57,7 @@ sidebar-terminal = ターミナル
 sidebar-terminal-running = ターミナルで動いています
 sidebar-space-terminal = { $space } のターミナル { $number }
 
-sidebar-download-finished = 完了（押すと開く）
+sidebar-download-finished = 完了
 sidebar-download-in-progress = ダウンロードしています
 
 sidebar-media-play = 再生

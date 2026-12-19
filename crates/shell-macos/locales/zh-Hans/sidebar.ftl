@@ -58,7 +58,7 @@ sidebar-terminal = 终端
 sidebar-terminal-running = 正在终端中运行
 sidebar-space-terminal = { $space } 终端 { $number }
 
-sidebar-download-finished = 已完成（点按以打开）
+sidebar-download-finished = 已完成
 sidebar-download-in-progress = 正在下载
 
 sidebar-media-play = 播放

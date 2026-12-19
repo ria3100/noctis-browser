@@ -58,7 +58,7 @@ sidebar-terminal = 終端機
 sidebar-terminal-running = 正在終端機中執行
 sidebar-space-terminal = { $space } 終端機 { $number }
 
-sidebar-download-finished = 已完成（按一下以打開）
+sidebar-download-finished = 已完成
 sidebar-download-in-progress = 正在下載
 
 sidebar-media-play = 播放

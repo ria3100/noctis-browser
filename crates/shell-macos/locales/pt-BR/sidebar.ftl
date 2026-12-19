@@ -61,7 +61,7 @@ sidebar-terminal = Terminal
 sidebar-terminal-running = Em execução no terminal
 sidebar-space-terminal = Terminal { $number } de { $space }
 
-sidebar-download-finished = Concluído (clique para abrir)
+sidebar-download-finished = Concluído
 sidebar-download-in-progress = Baixando
 
 sidebar-media-play = Reproduzir

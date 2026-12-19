@@ -58,7 +58,7 @@ sidebar-terminal = 터미널
 sidebar-terminal-running = 터미널에서 실행 중
 sidebar-space-terminal = { $space } 터미널 { $number }
 
-sidebar-download-finished = 완료됨(클릭하여 열기)
+sidebar-download-finished = 완료됨
 sidebar-download-in-progress = 다운로드 중
 
 sidebar-media-play = 재생
