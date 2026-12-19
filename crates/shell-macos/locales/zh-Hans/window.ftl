@@ -117,3 +117,6 @@ window-tab-add-bookmark = 添加书签
 window-tab-remove-bookmark = 移除书签
 window-sleep-tab = 让标签页休眠
 window-close-tab = 关闭标签页
+window-agent-approval-title = 智能体确认
+window-agent-approval-site = AI 想在 { $site } 上“{ $action }”
+window-agent-approval-risk = AI 想执行以下操作：{ $reason }

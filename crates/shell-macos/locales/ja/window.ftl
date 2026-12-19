@@ -113,3 +113,6 @@ window-tab-add-bookmark = ブックマークに追加
 window-tab-remove-bookmark = ブックマークから削除
 window-sleep-tab = タブをスリープ
 window-close-tab = タブを閉じる
+window-agent-approval-title = エージェントの確認
+window-agent-approval-site = AI が { $site } で「{ $action }」をしようとしています
+window-agent-approval-risk = AI が次の操作をしようとしています: { $reason }

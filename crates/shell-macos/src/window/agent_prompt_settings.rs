@@ -93,7 +93,23 @@ impl WindowController {
             description: Some(tr!("agent-prompts-add-description")),
             control: self.settings_button(&tr!("agent-prompts-add-button"), sel!(addAgentPrompt:)),
         });
+        let confirm = [
+            tr!("settings-agent-confirm-site"),
+            tr!("settings-agent-confirm-risky"),
+        ];
         vec![
+            (
+                None,
+                vec![Row {
+                    title: tr!("settings-agent-confirm"),
+                    description: Some(tr!("settings-agent-confirm-description")),
+                    control: self.settings_popup(
+                        &[(confirm[0].as_str(), 0), (confirm[1].as_str(), 1)],
+                        usize::from(super::settings::agent_confirms_risky_only()),
+                        sel!(agentConfirmChanged:),
+                    ),
+                }],
+            ),
             (Some(tr!("agent-prompts")), rows),
             self.recipe_settings_section(),
             self.agent_client_settings_section(),

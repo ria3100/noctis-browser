@@ -117,3 +117,6 @@ window-tab-add-bookmark = Ajouter un signet
 window-tab-remove-bookmark = Supprimer le signet
 window-sleep-tab = Mettre l’onglet en veille
 window-close-tab = Fermer l’onglet
+window-agent-approval-title = Confirmation de l’agent
+window-agent-approval-site = L’IA veut « { $action } » sur { $site }
+window-agent-approval-risk = L’IA veut effectuer ceci : { $reason }

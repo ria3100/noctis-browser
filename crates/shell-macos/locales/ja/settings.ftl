@@ -83,3 +83,7 @@ settings-terminal-notify-description = しばらく実行したコマンドが�
 settings-terminal-from-ghostty = Ghostty の設定
 settings-terminal-points = { $size } pt
 settings-terminal-megabytes = { $size } MB
+settings-agent-confirm = 確認する操作
+settings-agent-confirm-description = 取り消しにくい操作（購入・削除などのボタン、フォームの送信、Cookie を付けたリクエスト、Cookie や保存データを読むスクリプト）は常に確認します
+settings-agent-confirm-site = サイトごとに最初だけ
+settings-agent-confirm-risky = 取り消しにくい操作だけ

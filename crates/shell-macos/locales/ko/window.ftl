@@ -117,3 +117,6 @@ window-tab-add-bookmark = 책갈피 추가
 window-tab-remove-bookmark = 책갈피 제거
 window-sleep-tab = 탭 잠자기
 window-close-tab = 탭 닫기
+window-agent-approval-title = 에이전트 확인
+window-agent-approval-site = AI가 { $site }에서 ‘{ $action }’ 하려고 합니다
+window-agent-approval-risk = AI가 다음 동작을 하려고 합니다: { $reason }

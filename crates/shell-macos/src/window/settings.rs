@@ -30,6 +30,7 @@ const DEFAULTS_NEW_TAB_AGENT: &str = "NewTabOpensAgent";
 const DEFAULTS_AGENT_CONNECTIONS: &str = "AllowAgentConnections";
 
 /// Absent means on.
+const DEFAULTS_AGENT_CONFIRM_RISKY_ONLY: &str = "AgentConfirmRiskyOnly";
 const DEFAULTS_CLOSE_WINDOW_SHORTCUT: &str = "CloseWindowShortcut";
 
 /// On when unset, so the bottom terminal stays for users from before the setting existed.
@@ -82,6 +83,17 @@ pub(crate) fn make_default_browser() {
             &NSString::from_str("http"),
             Some(&completion),
         );
+}
+
+/// Agent actions confirmed only when they may be hard to undo, not once per site.
+pub(crate) fn agent_confirms_risky_only() -> bool {
+    NSUserDefaults::standardUserDefaults()
+        .boolForKey(&NSString::from_str(DEFAULTS_AGENT_CONFIRM_RISKY_ONLY))
+}
+
+pub(crate) fn set_agent_confirms_risky_only(on: bool) {
+    NSUserDefaults::standardUserDefaults()
+        .setBool_forKey(on, &NSString::from_str(DEFAULTS_AGENT_CONFIRM_RISKY_ONLY));
 }
 
 pub(crate) fn close_window_shortcut_enabled() -> bool {

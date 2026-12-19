@@ -86,3 +86,7 @@ settings-terminal-notify-description = Mostra uma notificação quando um comand
 settings-terminal-from-ghostty = Configuração do Ghostty
 settings-terminal-points = { $size } pt
 settings-terminal-megabytes = { $size } MB
+settings-agent-confirm = Ações a confirmar
+settings-agent-confirm-description = Ações difíceis de desfazer (botões como Comprar ou Excluir, envio de formulários, solicitações com cookies, scripts que leem cookies ou armazenamento) são sempre confirmadas
+settings-agent-confirm-site = Na primeira vez em cada site
+settings-agent-confirm-risky = Só as difíceis de desfazer

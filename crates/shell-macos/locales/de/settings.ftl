@@ -86,3 +86,7 @@ settings-terminal-notify-description = Zeigt eine Mitteilung, wenn ein länger l
 settings-terminal-from-ghostty = Ghostty-Konfiguration
 settings-terminal-points = { $size } pt
 settings-terminal-megabytes = { $size } MB
+settings-agent-confirm = Zu bestätigende Aktionen
+settings-agent-confirm-description = Aktionen, die sich schwer rückgängig machen lassen (Tasten wie Kaufen oder Löschen, Formulare senden, Anfragen mit Cookies, Skripte, die Cookies oder Speicher lesen), werden immer bestätigt
+settings-agent-confirm-site = Beim ersten Mal pro Website
+settings-agent-confirm-risky = Nur schwer rückgängig zu machende

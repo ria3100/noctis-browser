@@ -117,3 +117,6 @@ window-tab-add-bookmark = Aggiungi segnalibro
 window-tab-remove-bookmark = Rimuovi segnalibro
 window-sleep-tab = Sospendi pannello
 window-close-tab = Chiudi pannello
+window-agent-approval-title = Conferma dell’agente
+window-agent-approval-site = L’IA vuole “{ $action }” su { $site }
+window-agent-approval-risk = L’IA vuole fare questo: { $reason }

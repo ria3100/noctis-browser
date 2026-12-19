@@ -1464,7 +1464,7 @@ fn effort_title(id: &str) -> String {
 }
 
 /// What a tool does, for the conversation; unknown tools show their name.
-fn tool_label(tool: &str) -> String {
+pub(crate) fn tool_label(tool: &str) -> String {
     match tool {
         "list_tabs" => tr!("agent-tool-list-tabs"),
         "page_snapshot" => tr!("agent-tool-page-snapshot"),

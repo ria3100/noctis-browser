@@ -117,3 +117,6 @@ window-tab-add-bookmark = Add Bookmark
 window-tab-remove-bookmark = Remove Bookmark
 window-sleep-tab = Put Tab to Sleep
 window-close-tab = Close Tab
+window-agent-approval-title = Agent confirmation
+window-agent-approval-site = The AI wants to “{ $action }” on { $site }
+window-agent-approval-risk = The AI wants to do this: { $reason }

@@ -83,3 +83,7 @@ settings-terminal-notify-description = 한동안 실행된 명령이 보고 있�
 settings-terminal-from-ghostty = Ghostty 설정
 settings-terminal-points = { $size }pt
 settings-terminal-megabytes = { $size }MB
+settings-agent-confirm = 확인할 동작
+settings-agent-confirm-description = 되돌리기 어려운 동작(구매·삭제 같은 버튼, 양식 제출, 쿠키를 포함한 요청, 쿠키나 저장 데이터를 읽는 스크립트)은 항상 확인합니다
+settings-agent-confirm-site = 사이트마다 처음만
+settings-agent-confirm-risky = 되돌리기 어려운 동작만

@@ -672,6 +672,7 @@ impl WindowController {
         self.refresh_popup_button();
         self.refresh_store_button();
         self.refresh_extension_site_mark();
+        self.refresh_approval_bar();
         let Some(web_view) = self.active_web_view() else {
             return;
         };

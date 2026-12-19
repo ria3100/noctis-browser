@@ -83,3 +83,7 @@ settings-terminal-notify-description = 執行了一段時間的指令在你未�
 settings-terminal-from-ghostty = Ghostty 設定
 settings-terminal-points = { $size } 點
 settings-terminal-megabytes = { $size } MB
+settings-agent-confirm = 需要確認的操作
+settings-agent-confirm-description = 難以復原的操作（按下「購買」「刪除」等按鈕、送出表單、傳送附帶 Cookie 的請求、讀取 Cookie 或儲存資料的指令碼）一律需要確認
+settings-agent-confirm-site = 每個網站僅首次
+settings-agent-confirm-risky = 僅難以復原的操作

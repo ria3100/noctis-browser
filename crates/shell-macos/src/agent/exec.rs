@@ -485,6 +485,7 @@ fn approve_action(call: Call, key: u64, site: Option<&str>, reason: Option<Strin
     let tool = call.tool.clone();
     super::request_approval(
         session,
+        Some(key),
         &tool,
         site,
         reason,
@@ -712,6 +713,7 @@ fn open_tab(call: Call) {
     let site = site_of(url.as_str());
     super::request_approval(
         session,
+        None,
         "open_tab",
         site.as_deref(),
         None,

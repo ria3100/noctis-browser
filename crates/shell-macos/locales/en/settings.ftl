@@ -86,3 +86,7 @@ settings-terminal-notify-description = Shows a notification when a command that 
 settings-terminal-from-ghostty = Ghostty config
 settings-terminal-points = { $size } pt
 settings-terminal-megabytes = { $size } MB
+settings-agent-confirm = Actions to Confirm
+settings-agent-confirm-description = Actions that may be hard to undo (pressing buttons such as Buy or Delete, submitting forms, sending requests with cookies, scripts that read cookies or storage) are always confirmed
+settings-agent-confirm-site = First Time on Each Site
+settings-agent-confirm-risky = Only Hard-to-Undo Actions

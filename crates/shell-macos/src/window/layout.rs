@@ -149,6 +149,7 @@ impl WindowController {
                 NSSize::new(find_bar::WIDTH, find_bar::HEIGHT),
             ));
         }
+        self.layout_approval_bar(page);
     }
 
     /// Places tab containers and web views to fit the page panel (`page`). Re-applied every time

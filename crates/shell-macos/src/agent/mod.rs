@@ -581,8 +581,10 @@ pub(crate) fn user_interacted(key: TabKey) {
 
 /// Approval for a site action: `done(true)` immediately if auto-approve is on or the site is allowed,
 /// `done(false)` if the site is recorded as denied, otherwise asks in the chat and waits.
+/// `tab` is the tab the action targets, where the confirmation is shown too.
 fn request_approval(
     id: SessionId,
+    tab: Option<u64>,
     tool: &str,
     site: Option<&str>,
     reason: Option<String>,
@@ -594,7 +596,7 @@ fn request_approval(
     };
     // Risky actions (e.g. irreversible ones) are always asked once, regardless of auto-approve or site permission.
     if let Some(reason) = reason {
-        ask_approval(id, tool, site.unwrap_or_default(), Some(reason), done);
+        ask_approval(id, tab, tool, site.unwrap_or_default(), Some(reason), done);
         return;
     }
     // Nothing to protect without a site (e.g. a blank page).
@@ -602,6 +604,10 @@ fn request_approval(
         done(Answer::Allowed);
         return;
     };
+    if crate::window::settings::agent_confirms_risky_only() {
+        done(Answer::Allowed);
+        return;
+    }
     let permission = crate::site_permissions::Permission::AgentActions;
     let recorded = crate::site_permissions::get(&space, permission, site);
     if auto || recorded.is_some() {
@@ -611,16 +617,34 @@ fn request_approval(
         done(Answer::from_allowed(auto || recorded == Some(true)));
         return;
     }
-    ask_approval(id, tool, site, None, done);
+    ask_approval(id, tab, tool, site, None, done);
 }
 
 fn ask_approval(
     id: SessionId,
+    tab: Option<u64>,
     tool: &str,
     site: &str,
     reason: Option<String>,
     done: ApprovalReply,
 ) {
+    let bar = tab.map(|tab| {
+        let (text, per_site) = match &reason {
+            Some(reason) => (
+                tr!("window-agent-approval-risk", reason = reason.as_str()),
+                false,
+            ),
+            None => (
+                tr!(
+                    "window-agent-approval-site",
+                    action = crate::chat::tool_label(tool),
+                    site = site
+                ),
+                !site.is_empty(),
+            ),
+        };
+        (tab, text, per_site)
+    });
     let added = with_session(id, |s| {
         s.next_approval += 1;
         let approval = format!("a{}", s.next_approval);
@@ -638,6 +662,9 @@ fn ask_approval(
         return;
     };
     notify(Update::Changed(id, change));
+    if let Some((tab, text, per_site)) = bar {
+        crate::window::approval_bar::show(tab, id, &approval, text, per_site);
+    }
     crate::chat::reveal(id);
     exec::after(APPROVAL_TIMEOUT, move || expire_approval(id, &approval));
 }
@@ -697,6 +724,7 @@ pub(crate) fn resolve_approval(id: SessionId, approval: &str, allow: bool) {
 }
 
 fn set_approval_state(id: SessionId, approval: &str, state: Approval) {
+    crate::window::approval_bar::hide(id, approval);
     let change = with_session(id, |s| s.transcript.set_approval(approval, state)).flatten();
     if let Some(change) = change {
         notify(Update::Changed(id, change));

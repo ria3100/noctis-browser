@@ -7,6 +7,7 @@
 mod address_bar;
 pub(crate) mod agent_client_settings;
 mod agent_prompt_settings;
+pub(crate) mod approval_bar;
 mod bookmarks;
 mod browser_import;
 mod chat_column;
@@ -387,6 +388,7 @@ pub(crate) struct Ivars {
     terminal_strip: OnceCell<Retained<objc2_app_kit::NSStackView>>,
     space_terminals: RefCell<std::collections::HashMap<String, space_terminal::SpaceTerminals>>,
     find_bar: OnceCell<find_bar::FindBar>,
+    approval_bar: OnceCell<approval_bar::ApprovalBar>,
     link_status: OnceCell<link_status::LinkStatus>,
     collapsed_spaces: RefCell<std::collections::HashSet<String>>,
     space_headers: RefCell<Vec<spaces::SpaceHeader>>,
@@ -1909,6 +1911,21 @@ define_class!(
             }
         }
 
+        #[unsafe(method(allowAgentApproval:))]
+        fn allow_agent_approval(&self, _sender: Option<&AnyObject>) {
+            self.answer_approval_bar(true);
+        }
+
+        #[unsafe(method(denyAgentApproval:))]
+        fn deny_agent_approval(&self, _sender: Option<&AnyObject>) {
+            self.answer_approval_bar(false);
+        }
+
+        #[unsafe(method(agentConfirmChanged:))]
+        fn agent_confirm_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
+            settings::set_agent_confirms_risky_only(sender.indexOfSelectedItem() == 1);
+        }
+
         #[unsafe(method(terminalThemeChanged:))]
         fn terminal_theme_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
             terminal_settings_rows::theme_changed(sender);
@@ -2423,6 +2440,7 @@ impl WindowController {
         if let Some(link_status) = ivars.link_status.get() {
             link_status.glass.refresh_theme();
         }
+        self.refresh_approval_bar_theme();
     }
 
     pub(crate) fn is_private(&self) -> bool {
