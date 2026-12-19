@@ -20,12 +20,12 @@ var noctisMain = (function() {
 				this.blocks = [];
 			}
 		};
-		state.restore();
+		state.blocks = [];
 		const selector = "p, li, h1, h2, h3, h4, h5, h6, blockquote, dt, dd, td, th, figcaption, summary, caption";
 		const skip = "script, style, noscript, template, textarea, code, pre, svg, math, [translate=\"no\"], .notranslate, [contenteditable]:not([contenteditable=\"false\"])";
 		const texts = [];
 		for (const block of (document.body ?? document.documentElement).querySelectorAll(selector)) {
-			if (block.closest(skip) || block.querySelector(selector)) continue;
+			if (block.closest(skip) || block.querySelector(selector) || block.querySelector(":scope > noctis-translation")) continue;
 			const text = block.innerText.trim().replace(/\s+/g, " ");
 			if (!/\p{L}/u.test(text)) continue;
 			state.blocks.push(block);

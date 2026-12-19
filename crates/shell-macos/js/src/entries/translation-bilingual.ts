@@ -2,8 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Bilingual mode: collects paragraphs and installs `globalThis.noctisBilingual`, whose apply adds
-// translations below them and restore removes them. Evaluates to a Collected as JSON.
+// Bilingual mode: collects paragraphs not yet translated and installs `globalThis.noctisBilingual`,
+// whose apply adds translations below them and restore removes them all. Evaluates to a Collected
+// as JSON.
 import type { Collected } from "../generated/Collected.ts";
 
 interface State {
@@ -36,7 +37,7 @@ const collect = (): string => {
     },
   };
   const state = (globalThis.noctisBilingual ??= initial);
-  state.restore();
+  state.blocks = [];
   // Paragraph elements that contain no other paragraph.
   const selector =
     "p, li, h1, h2, h3, h4, h5, h6, blockquote, dt, dd, td, th, figcaption, summary, caption";
@@ -47,7 +48,13 @@ const collect = (): string => {
   for (const block of (document.body ?? document.documentElement).querySelectorAll<HTMLElement>(
     selector,
   )) {
-    if (block.closest(skip) || block.querySelector(selector)) continue;
+    if (
+      block.closest(skip) ||
+      block.querySelector(selector) ||
+      block.querySelector(":scope > noctis-translation")
+    ) {
+      continue;
+    }
     const text = block.innerText.trim().replace(/\s+/g, " ");
     if (!/\p{L}/u.test(text)) continue;
     state.blocks.push(block);

@@ -7,11 +7,15 @@
 //! If an agent (Claude Code, agy) is selected in "Translation" settings, a light model translates
 //! instead, except in private windows, where text never leaves the device.
 //!
+//! Once the user translates a page, the tab keeps translating the pages it moves to (loads and
+//! same-document URL changes) until the user shows the original or a translation fails.
+//!
 //! Scripts run in a dedicated WKContentWorld hidden from page scripts; the DOM is shared, so
 //! replacements show up in the page.
 
 use std::cell::{Cell, OnceCell};
 use std::ops::Range;
+use std::ptr::NonNull;
 use std::rc::Rc;
 
 use block2::RcBlock;
@@ -19,9 +23,10 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{DefinedClass, MainThreadOnly, Message};
 use objc2_app_kit::{NSAlert, NSAlertStyle};
-use objc2_foundation::{NSError, NSString};
+use objc2_foundation::{NSError, NSString, NSTimer};
 use objc2_web_kit::{WKContentWorld, WKWebView};
 
+use crate::cocoa::WebViewExt;
 use crate::find_bar::js_string;
 use crate::translate::{self, TranslateError};
 use crate::window::{TabId, WindowController};
@@ -40,6 +45,9 @@ const CHUNK: usize = 10;
 const AGENT_PARALLEL: usize = 3;
 
 const DETECT_SAMPLE_CHARS: usize = 4000;
+
+/// Wait after a same-document URL change, so the new content can render first.
+const SAME_DOCUMENT_DELAY: f64 = 1.0;
 
 const RESTORE_SCRIPT: &str =
     "globalThis.noctisTranslation?.restore(); globalThis.noctisBilingual?.restore()";
@@ -75,6 +83,22 @@ pub(crate) enum Translation {
     Translated,
 }
 
+/// Per-tab choice to keep translating, separate from the state of the current page.
+#[derive(Default)]
+pub(crate) struct Follow {
+    /// `Some` while the tab keeps translating.
+    mode: Option<Mode>,
+    /// The page (without fragment) last translated, to spot same-document URL changes.
+    page: String,
+}
+
+/// Who started a translation: automatic runs skip pages silently instead of showing alerts.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Start {
+    User,
+    Follow,
+}
+
 struct Job {
     tab: TabId,
     generation: u64,
@@ -94,27 +118,121 @@ impl WindowController {
         let Some(tab) = self.ivars().active_tab.get() else {
             return;
         };
-        match self.translation_of(tab) {
-            Translation::Original => self.translate_page(tab, Mode::Replace),
-            Translation::Translating(_) | Translation::Translated => self.show_original(tab),
-        }
+        self.toggle_translation_in(tab, Mode::Replace);
     }
 
     pub(crate) fn toggle_bilingual_translation(&self) {
         let Some(tab) = self.ivars().active_tab.get() else {
             return;
         };
-        match self.translation_of(tab) {
-            Translation::Original => self.translate_page(tab, Mode::Bilingual),
-            Translation::Translating(_) | Translation::Translated => self.show_original(tab),
+        self.toggle_translation_in(tab, Mode::Bilingual);
+    }
+
+    fn toggle_translation_in(&self, tab: TabId, mode: Mode) {
+        if self.shown_translation(tab) == Translation::Original {
+            self.set_follow_mode(tab, Some(mode));
+            self.translate_page(tab, mode, Start::User);
+        } else {
+            self.show_original(tab);
         }
     }
 
+    /// As shown on the button and in menus: a tab that keeps translating counts as translated
+    /// even when its current page was skipped (already in the target language, no text).
     pub(crate) fn active_translation(&self) -> Translation {
         self.ivars()
             .active_tab
             .get()
-            .map_or_default(|tab| self.translation_of(tab))
+            .map_or_default(|tab| self.shown_translation(tab))
+    }
+
+    fn shown_translation(&self, tab: TabId) -> Translation {
+        match self.translation_of(tab) {
+            Translation::Original if self.follow_mode(tab).is_some() => Translation::Translated,
+            state => state,
+        }
+    }
+
+    fn follow_mode(&self, tab: TabId) -> Option<Mode> {
+        self.ivars()
+            .tabs
+            .borrow()
+            .iter()
+            .find(|t| t.id == tab)
+            .and_then(|t| t.translation_follow.mode)
+    }
+
+    fn set_follow_mode(&self, tab: TabId, mode: Option<Mode>) {
+        if let Some(t) = self
+            .ivars()
+            .tabs
+            .borrow_mut()
+            .iter_mut()
+            .find(|t| t.id == tab)
+        {
+            t.translation_follow.mode = mode;
+        }
+    }
+
+    fn translated_page(&self, tab: TabId) -> Option<String> {
+        self.ivars()
+            .tabs
+            .borrow()
+            .iter()
+            .find(|t| t.id == tab)
+            .map(|t| t.translation_follow.page.clone())
+    }
+
+    fn set_translated_page(&self, tab: TabId, page: String) {
+        if let Some(t) = self
+            .ivars()
+            .tabs
+            .borrow_mut()
+            .iter_mut()
+            .find(|t| t.id == tab)
+        {
+            t.translation_follow.page = page;
+        }
+    }
+
+    /// Called when a navigation commits.
+    pub(super) fn forget_translated_page(&self, tab: TabId) {
+        self.set_translated_page(tab, String::new());
+    }
+
+    /// Called when a page finishes loading: translates it if the tab keeps translating.
+    pub(super) fn continue_translation(&self, tab: TabId) {
+        if let Some(mode) = self.follow_mode(tab) {
+            self.translate_page(tab, mode, Start::Follow);
+        }
+    }
+
+    /// Translates the new content after a same-document URL change (pushState and the like);
+    /// fragment-only changes and changes during a load are left alone.
+    pub(super) fn page_url_changed_for_translation(&self, tab: TabId, web_view: &WKWebView) {
+        if self.follow_mode(tab).is_none() || web_view.is_loading() {
+            return;
+        }
+        let page = page_without_fragment(web_view);
+        if self.translated_page(tab).is_none_or(|p| p == page) {
+            return;
+        }
+        let this = self.retain();
+        after(SAME_DOCUMENT_DELAY, move || {
+            let Some(web_view) = this.web_view_of(tab) else {
+                return;
+            };
+            // Only the latest change goes ahead.
+            if web_view.is_loading()
+                || page_without_fragment(&web_view) != page
+                || this.translated_page(tab).is_none_or(|p| p == page)
+            {
+                return;
+            }
+            if let Some(mode) = this.follow_mode(tab) {
+                this.translate_page(tab, mode, Start::Follow);
+            }
+        });
     }
 
     fn translation_of(&self, tab: TabId) -> Translation {
@@ -178,10 +296,11 @@ impl WindowController {
         }
     }
 
-    fn translate_page(&self, tab: TabId, mode: Mode) {
+    fn translate_page(&self, tab: TabId, mode: Mode, start: Start) {
         let Some(web_view) = self.web_view_of(tab) else {
             return;
         };
+        self.set_translated_page(tab, page_without_fragment(&web_view));
         let generation = self.ivars().translation_generation.get() + 1;
         self.ivars().translation_generation.set(generation);
         self.set_translation(tab, Translation::Translating(generation));
@@ -192,7 +311,7 @@ impl WindowController {
                 .and_then(|r| r.downcast_ref::<NSString>())
                 .map_or_default(ToString::to_string);
             let (texts, paragraphs) = parse_collected(&json);
-            this.start_translation(tab, generation, texts, &paragraphs, mode);
+            this.start_translation(tab, generation, texts, &paragraphs, mode, start);
         });
         Self::run_translation_script(&web_view, mode.collect_script(), Some(&collected));
     }
@@ -204,31 +323,39 @@ impl WindowController {
         texts: Vec<String>,
         paragraphs: &[usize],
         mode: Mode,
+        start: Start,
     ) {
         if self.translation_of(tab) != Translation::Translating(generation) {
             return;
         }
-        if texts.is_empty() {
+        let target = translate::preferred_language();
+        let detected = if texts.is_empty() {
+            None
+        } else {
+            translate::detect_language(&sample_text(&texts))
+        };
+        let skipped = match &detected {
+            _ if texts.is_empty() => Some(tr!("pages-translation-no-text")),
+            None => Some(tr!("pages-translation-unknown-language")),
+            Some(source) if translate::same_language(source, &target) => {
+                let name = translate::language_name(&target);
+                Some(tr!(
+                    "pages-translation-already-in-language",
+                    language = name
+                ))
+            }
+            Some(_) => None,
+        };
+        let Some(source) = detected.filter(|_| skipped.is_none()) else {
+            // Automatic runs leave the page as is and keep translating the next one; content
+            // translated earlier on this document (same-document changes) stays shown.
             self.set_translation(tab, Translation::Original);
-            self.show_translation_alert(&tr!("pages-translation-no-text"), "");
-            return;
-        }
-        let sample = sample_text(&texts);
-        let Some(source) = translate::detect_language(&sample) else {
-            self.set_translation(tab, Translation::Original);
-            self.show_translation_alert(&tr!("pages-translation-unknown-language"), "");
+            if start == Start::User {
+                self.set_follow_mode(tab, None);
+                self.show_translation_alert(&skipped.unwrap_or_default(), "");
+            }
             return;
         };
-        let target = translate::preferred_language();
-        if translate::same_language(&source, &target) {
-            self.set_translation(tab, Translation::Original);
-            let name = translate::language_name(&target);
-            self.show_translation_alert(
-                &tr!("pages-translation-already-in-language", language = name),
-                "",
-            );
-            return;
-        }
         // Private windows never send text off the device.
         let agent = if self.is_private() {
             None
@@ -281,6 +408,7 @@ impl WindowController {
                     Err(error) => {
                         // Also restore what was already translated.
                         Self::run_translation_script(&web_view, RESTORE_SCRIPT, None);
+                        this.set_follow_mode(job.tab, None);
                         this.set_translation(job.tab, Translation::Original);
                         this.show_translate_error(&error, &job.source, &job.target);
                     }
@@ -329,6 +457,7 @@ impl WindowController {
                         Err(message) => {
                             // Also restore what was already translated; pending replies are discarded since the state changed.
                             Self::run_translation_script(&web_view, RESTORE_SCRIPT, None);
+                            this.set_follow_mode(job.tab, None);
                             this.set_translation(job.tab, Translation::Original);
                             this.show_translation_alert(
                                 &tr!("pages-translation-agent-failed", agent = kind.title()),
@@ -342,6 +471,7 @@ impl WindowController {
     }
 
     fn show_original(&self, tab: TabId) {
+        self.set_follow_mode(tab, None);
         self.set_translation(tab, Translation::Original);
         if let Some(web_view) = self.web_view_of(tab) {
             Self::run_translation_script(&web_view, RESTORE_SCRIPT, None);
@@ -382,6 +512,28 @@ impl WindowController {
         alert.setMessageText(&NSString::from_str(title));
         alert.setInformativeText(&NSString::from_str(message));
         self.present_alert_sheet(&alert, |_| {});
+    }
+}
+
+fn page_without_fragment(web_view: &WKWebView) -> String {
+    let url = web_view
+        .url()
+        .and_then(|u| u.absoluteString())
+        .map_or_default(|u| u.to_string());
+    crate::reader::without_fragment(&url)
+}
+
+/// Calls `f` once on the main thread after `seconds`.
+fn after(seconds: f64, f: impl FnOnce() + 'static) {
+    let f = Cell::new(Some(f));
+    let block = RcBlock::new(move |_timer: NonNull<NSTimer>| {
+        if let Some(f) = f.take() {
+            f();
+        }
+    });
+    // SAFETY: The block runs once on the main run loop, which retains the non-repeating timer.
+    unsafe {
+        NSTimer::scheduledTimerWithTimeInterval_repeats_block(seconds, false, &block);
     }
 }
 

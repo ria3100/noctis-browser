@@ -448,6 +448,7 @@ impl WindowController {
             favicon_href: None,
             pending,
             translation: crate::window::translation::Translation::default(),
+            translation_follow: crate::window::translation::Follow::default(),
             space,
             agent_operated: false,
             responsive: None,

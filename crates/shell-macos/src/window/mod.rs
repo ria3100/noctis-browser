@@ -262,6 +262,7 @@ pub(crate) struct Tab {
     /// Restored but not yet loaded; loaded on first display.
     pending: Option<session::SavedTab>,
     translation: translation::Translation,
+    translation_follow: translation::Follow,
     /// `None` for private-window tabs.
     space: Option<String>,
     /// Operated by an agent: kept visible beneath the active tab even when not selected.
@@ -854,12 +855,14 @@ define_class!(
             self.present_authentication(challenge, completion_handler.copy());
         }
 
-        /// Clears the previous page's translation state and cached translations.
+        /// Clears the previous page's translation state and cached translations; a tab that keeps
+        /// translating translates the new page when it finishes loading.
         #[unsafe(method(webView:didCommitNavigation:))]
         fn did_commit_navigation(&self, web_view: &WKWebView, _navigation: Option<&WKNavigation>) {
             crate::https_only::committed(web_view);
             if let Some(tab) = self.tab_of(web_view) {
                 self.set_translation(tab, translation::Translation::Original);
+                self.forget_translated_page(tab);
                 crate::agent::translate::forget_page(tab.raw());
                 self.set_has_password_field(tab, false);
                 self.clear_blocked_popups(tab);
@@ -869,6 +872,9 @@ define_class!(
 
         #[unsafe(method(webView:didFinishNavigation:))]
         fn did_finish_navigation(&self, web_view: &WKWebView, navigation: Option<&WKNavigation>) {
+            if let Some(tab) = self.tab_of(web_view) {
+                self.continue_translation(tab);
+            }
             self.fetch_favicon(web_view);
             self.check_password_field(web_view);
             self.reject_cookie_consent(web_view);
@@ -1021,6 +1027,7 @@ define_class!(
                 };
                 if changed == WKWebExtensionTabChangedProperties::URL {
                     self.page_url_changed_for_reader(&web_view);
+                    self.page_url_changed_for_translation(tab, &web_view);
                 }
                 if changed != WKWebExtensionTabChangedProperties::None {
                     self.notify_extension_tab_changed(&web_view, changed);

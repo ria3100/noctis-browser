@@ -32,7 +32,8 @@ make the page a rounded panel slightly smaller than the window, and surround it 
 - The lock button opens the security info sheet (`present_security_info`, `security.rs`); its accessory view (`window/site_info.rs`) lists the site's permissions, each label with a 140pt popup (Ask / Allow / Don't Allow) that applies on change.
 - At the right end of the address bar (`window/address_bar.rs`), an `NSStackView` holds the Add to noctis button (`window/extension_store.rs`; accent-tinted, shown on Chrome Web Store extension pages), the blocked pop-ups button (`window/popups.rs`; shown when the page's pop-ups were blocked, opens a menu to open one or always allow the site), the key (opens the Passwords app), reader mode, translate, the ad-block shield, and the star (bookmark)
   (`secondary_symbol_button`; hidden on pages where they don't apply, and the stack closes the gap). Translate is tinted
-  with the accent color while translating and after translation. The shield toggles per domain of the current page and shows `shield.slash` when blocking is off.
+  with the accent color while translating and after translation, and stays tinted while the tab keeps translating
+  the pages it moves to (even on a page skipped because it is already in the target language). The shield toggles per domain of the current page and shows `shield.slash` when blocking is off.
   The key (`key`, `window/passwords.rs`) appears only when the page has an `input[type=password]`. A script running in the client world
   (`MutationObserver`) watches for such fields and reports changes via `noctisPasswordField`. It also checks on load completion (for pages restored from cache).
   `setDisplayMode(IconOnly)`.
