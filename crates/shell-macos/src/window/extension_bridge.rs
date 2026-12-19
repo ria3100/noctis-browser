@@ -14,7 +14,9 @@ use block2::DynBlock;
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::ProtocolObject;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};
-use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSApplication, NSWindowStyleMask};
+use objc2_app_kit::{
+    NSAlert, NSAlertFirstButtonReturn, NSApplication, NSMenu, NSMenuItem, NSWindowStyleMask,
+};
 use objc2_foundation::{
     NSArray, NSDate, NSError, NSObject, NSObjectProtocol, NSRect, NSSet, NSString, NSURL,
 };
@@ -699,6 +701,45 @@ impl WindowController {
             None => unsafe { t.web_view.URL() },
         })
         .flatten()
+    }
+
+    /// Adds enabled extensions' context menu items (`contextMenus` API) for `tab` to the end of
+    /// `menu`, one submenu per extension when it adds more than one item.
+    pub(crate) fn add_extension_menu_items(&self, menu: &NSMenu, tab: TabId) {
+        let Some(key) = self.extension_key(tab) else {
+            return;
+        };
+        let tab_object = tab_object(tab);
+        let mut groups = Vec::new();
+        for (_, context) in extensions::contexts(&key) {
+            // SAFETY: Asks a loaded context for its items for this window's tab on the main thread.
+            let items = unsafe { context.menuItemsForTab(&tab_object) };
+            if items.is_empty() {
+                continue;
+            }
+            groups.push((context, items));
+        }
+        if groups.is_empty() {
+            return;
+        }
+        menu.addItem(&NSMenuItem::separatorItem(self.mtm()));
+        for (context, items) in groups {
+            if items.len() == 1 {
+                menu.addItem(&items.objectAtIndex(0));
+                continue;
+            }
+            // SAFETY: Reads the loaded extension's name.
+            let name = unsafe { context.webExtension().displayName() }
+                .map_or_else(|| extensions::id_of_context(&context), |n| n.to_string());
+            let holder = crate::cocoa::menu_item(self.mtm(), &name, None, "");
+            let submenu =
+                NSMenu::initWithTitle(NSMenu::alloc(self.mtm()), &NSString::from_str(&name));
+            for item in &items {
+                submenu.addItem(&item);
+            }
+            holder.setSubmenu(Some(&submenu));
+            menu.addItem(&holder);
+        }
     }
 
     fn extension_key(&self, id: TabId) -> Option<String> {

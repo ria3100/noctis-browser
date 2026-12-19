@@ -1091,13 +1091,16 @@ define_class!(
         #[unsafe(method(_webView:getContextMenuFromProposedMenu:forElement:userInfo:completionHandler:))]
         fn get_context_menu(
             &self,
-            _web_view: &WKWebView,
+            web_view: &WKWebView,
             menu: &NSMenu,
             element: &AnyObject,
             _user_info: Option<&AnyObject>,
             completion_handler: &block2::DynBlock<dyn Fn(*mut NSMenu)>,
         ) {
             self.adjust_context_menu(menu, element);
+            if let Some(tab) = self.tab_of(web_view) {
+                self.add_extension_menu_items(menu, tab);
+            }
             completion_handler.call((std::ptr::from_ref::<NSMenu>(menu).cast_mut(),));
         }
 

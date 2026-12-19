@@ -94,6 +94,7 @@ A list of noctis features. Every action is also available from the menu bar.
 - Each extension's Site access in Settings is All sites (every site it asks for, the default) or Only allowed sites (the listed sites, each with Remove). With Only allowed sites, the extensions button in the toolbar is filled with the accent color on pages the extension asks for, and its menu offers Allow “name” on <site>.
 - Extensions installed from the Chrome Web Store are checked for updates once a day. An update that asks for sites or permissions the installed version does not have is not installed on its own: the extension's box in Settings shows it with the added sites and permissions, and Review… offers Allow and Update or Keep Current Version (that version is then not offered again).
 - Removing an extension also deletes the settings (`chrome.storage`) and data it saved in all spaces. Data of the extension's pages (local storage, etc.) is deleted at the next launch.
+- Items that extensions add with the `contextMenus` API appear at the end of the page's context menu, under the extension's name when it adds more than one. WebKit only provides items for the tab as a whole (`all` contexts), not ones limited to a selection, link or image.
 
 ## Command palette
 
