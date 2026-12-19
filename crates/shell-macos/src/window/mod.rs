@@ -684,6 +684,7 @@ define_class!(
             _navigation: Option<&WKNavigation>,
             error: &NSError,
         ) {
+            tabs::restore_background(web_view);
             if let Some(navigation) = crate::https_only::show_failure(web_view, error) {
                 self.remember_error_page(Some(navigation));
             } else {
@@ -698,6 +699,7 @@ define_class!(
             _navigation: Option<&WKNavigation>,
             error: &NSError,
         ) {
+            tabs::restore_background(web_view);
             self.show_error_page(web_view, error);
         }
 
@@ -873,6 +875,7 @@ define_class!(
 
         #[unsafe(method(webView:didFinishNavigation:))]
         fn did_finish_navigation(&self, web_view: &WKWebView, navigation: Option<&WKNavigation>) {
+            tabs::restore_background(web_view);
             if let Some(tab) = self.tab_of(web_view) {
                 self.continue_translation(tab);
             }
@@ -1138,6 +1141,12 @@ define_class!(
         }
 
         /// Private delegate: "Download Image" / "Download Linked File" from the context menu.
+        /// Observed only while a restored tab hides its background (`tabs::restore_background`).
+        #[unsafe(method(_webView:renderingProgressDidChange:))]
+        fn rendering_progress_did_change(&self, web_view: &WKWebView, _events: usize) {
+            tabs::restore_background(web_view);
+        }
+
         #[unsafe(method(_webView:contextMenuDidCreateDownload:))]
         fn context_menu_did_create_download(&self, _web_view: &WKWebView, download: &WKDownload) {
             downloads::manager(self.mtm()).start(download, self.is_private());

@@ -7,9 +7,9 @@
 use crate::cocoa::WebViewExt;
 use noctis_core::tabs::{self, Neighbor};
 use objc2::rc::Retained;
-use objc2::runtime::ProtocolObject;
-use objc2::{DefinedClass, MainThreadOnly};
-use objc2_app_kit::{NSAutoresizingMaskOptions, NSView};
+use objc2::runtime::{NSObjectProtocol, ProtocolObject};
+use objc2::{ClassType, DefinedClass, MainThreadOnly};
+use objc2_app_kit::{NSAppearanceCustomization, NSAutoresizingMaskOptions, NSView};
 use objc2_foundation::{
     NSData, NSError, NSKeyValueObservingOptions, NSObjectNSKeyValueObserverRegistration, NSString,
 };
@@ -539,6 +539,7 @@ impl WindowController {
             .find(|t| t.id == id)
             .and_then(|t| t.pending.take().map(|p| (t.web_view.clone(), p)));
         if let Some((web_view, pending)) = pending {
+            hide_background_until_drawn(&web_view);
             match &pending.state {
                 // SAFETY: Restores the saved interactionState (NSData) into a web view that has not loaded yet.
                 Some(state) => unsafe { web_view.setInteractionState(Some(state)) },
@@ -801,5 +802,74 @@ impl WindowController {
         let url = web_view.url()?.absoluteString()?.to_string();
         let title = web_view.page_title().map_or_default(|t| t.to_string());
         Some((url, title))
+    }
+}
+
+/// `_WKRenderingProgressEventFirstVisuallyNonEmptyLayout`.
+const FIRST_VISUAL_LAYOUT: usize = 1 << 1;
+
+fn set_draws_background(web_view: &WKWebView, draws: bool) {
+    // SAFETY: Sets the drawsBackground key, which WKWebView accepts, to an NSNumber.
+    unsafe {
+        let _: () = objc2::msg_send![web_view, setValue: &*objc2_foundation::NSNumber::new_bool(draws), forKey: &*objc2_foundation::NSString::from_str("drawsBackground")];
+    }
+}
+
+fn set_observed_rendering_progress(web_view: &WKWebView, events: usize) {
+    if web_view.respondsToSelector(objc2::sel!(_setObservedRenderingProgressEvents:)) {
+        // SAFETY: Private WKWebView setter taking `_WKRenderingProgressEvents` (NSUInteger); checked with respondsToSelector.
+        unsafe {
+            let _: () = objc2::msg_send![web_view, _setObservedRenderingProgressEvents: events];
+        }
+    }
+}
+
+/// A tab loading its saved page (restored at launch, woken from sleep) shows the new tab page's
+/// backdrop instead of a white page until the page draws something, in the dark appearance.
+fn hide_background_until_drawn(web_view: &WKWebView) {
+    // SAFETY: Only reads the parent view.
+    let Some(host) = (unsafe { web_view.superview() }) else {
+        return;
+    };
+    if !crate::ui::is_dark(&web_view.effectiveAppearance()) {
+        return;
+    }
+    let backdrop = crate::ui::chrome_backdrop(web_view.mtm());
+    crate::ui::round_corners(&backdrop, super::layout::PAGE_CORNER_RADIUS);
+    let active = web_view
+        .window()
+        .is_some_and(|w| w.isKeyWindow() || w.isMainWindow());
+    crate::ui::set_new_tab_page_backdrop_active(&backdrop, active);
+    backdrop.setFrame(host.bounds());
+    backdrop.setAutoresizingMask(
+        NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable,
+    );
+    host.addSubview_positioned_relativeTo(
+        &backdrop,
+        objc2_app_kit::NSWindowOrderingMode::Below,
+        Some(web_view),
+    );
+    set_draws_background(web_view, false);
+    set_observed_rendering_progress(web_view, FIRST_VISUAL_LAYOUT);
+}
+
+/// Undoes `hide_background_until_drawn` once the page has drawn, finished or failed.
+pub(crate) fn restore_background(web_view: &WKWebView) {
+    // SAFETY: Reads the drawsBackground key, which WKWebView answers with an NSNumber.
+    let draws: Option<Retained<objc2_foundation::NSNumber>> = unsafe {
+        objc2::msg_send![web_view, valueForKey: &*objc2_foundation::NSString::from_str("drawsBackground")]
+    };
+    if draws.is_none_or(|d| d.as_bool()) {
+        return;
+    }
+    set_draws_background(web_view, true);
+    set_observed_rendering_progress(web_view, 0);
+    // SAFETY: Only reads the parent view.
+    if let Some(host) = unsafe { web_view.superview() } {
+        for view in host.subviews() {
+            if view.isKindOfClass(objc2_app_kit::NSVisualEffectView::class()) {
+                view.removeFromSuperview();
+            }
+        }
     }
 }
