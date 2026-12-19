@@ -44,6 +44,47 @@ describe("risk", () => {
     },
   );
 
+  it.each([
+    "Jetzt kaufen",
+    "Konto löschen",
+    "Commander",
+    "Supprimer le compte",
+    "Finalizar compra",
+    "Darse de baja",
+    "Acquista ora",
+    "Excluir conta",
+    "Annuler l’abonnement",
+    "Kaufen",
+    "立即购买",
+    "刪除帳號",
+    "결제하기",
+    "회원 탈퇴",
+  ])("asks before clicking %s in other languages", (label) => {
+    document.body.innerHTML = `<button id="b">${label}</button>`;
+    expect(risk("click", ref("#b"), null, null, false).reason).toEqual({
+      kind: "risky_button",
+      label,
+    });
+  });
+
+  it.each([
+    "Weiter",
+    "Weiter einkaufen",
+    "Suivant",
+    "Recommander",
+    "Siguiente",
+    "Seguir comprando",
+    "Avanti",
+    "Ordina per prezzo",
+    "Cancella filtri",
+    "下一步",
+    "注销",
+    "다음",
+  ])("allows clicking %s", (label) => {
+    document.body.innerHTML = `<button id="b">${label}</button>`;
+    expect(risk("click", ref("#b"), null, null, false).reason).toBeNull();
+  });
+
   it("allows clicking an ordinary button", () => {
     document.body.innerHTML = '<button id="b">次へ</button>';
     expect(risk("click", ref("#b"), null, null, false).reason).toBeNull();
