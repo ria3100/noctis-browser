@@ -85,3 +85,9 @@ menu-bring-all-to-front = Bring All to Front
 
 menu-help = Help
 menu-show-tour = Show Tour…
+menu-recently-closed = Recently Closed
+menu-closed-window = { $title } (window, { $count ->
+        [one] 1 tab
+       *[other] { $count } tabs
+    })
+menu-recently-closed-empty = No Recently Closed Tabs

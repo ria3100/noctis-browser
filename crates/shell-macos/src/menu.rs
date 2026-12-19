@@ -27,6 +27,7 @@ const COMMAND_OPTION: NSEventModifierFlags =
 thread_local! {
     /// Repopulated with bookmarks each time it opens.
     static BOOKMARKS_MENU: OnceCell<Retained<NSMenu>> = const { OnceCell::new() };
+    static RECENTLY_CLOSED_MENU: OnceCell<Retained<NSMenu>> = const { OnceCell::new() };
     /// Repopulated with the current space's enabled extensions each time it opens.
     static EXTENSIONS_MENU: OnceCell<Retained<NSMenu>> = const { OnceCell::new() };
     /// View > Run Recipe submenu, repopulated when recipes change.
@@ -157,6 +158,28 @@ pub(crate) fn extensions_menu() -> Option<Retained<NSMenu>> {
 
 pub(crate) fn is_extensions_menu(menu: &NSMenu) -> bool {
     EXTENSIONS_MENU.with(|m| {
+        m.get()
+            .is_some_and(|b| crate::ui::is_same_object(&**b, menu))
+    })
+}
+
+fn recently_closed_item(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
+    let item = submenu(mtm, &tr!("menu-recently-closed"), &[]);
+    if let Some(menu) = item.submenu() {
+        RECENTLY_CLOSED_MENU.with(|m| {
+            let _ = m.set(menu);
+        });
+    }
+    item
+}
+
+/// `None` before `build_main_menu`.
+pub(crate) fn recently_closed_menu() -> Option<Retained<NSMenu>> {
+    RECENTLY_CLOSED_MENU.with(|m| m.get().cloned())
+}
+
+pub(crate) fn is_recently_closed_menu(menu: &NSMenu) -> bool {
+    RECENTLY_CLOSED_MENU.with(|m| {
         m.get()
             .is_some_and(|b| crate::ui::is_same_object(&**b, menu))
     })
@@ -527,6 +550,7 @@ fn history_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
                 Some(sel!(showHistory:)),
                 "y",
             ),
+            recently_closed_item(mtm),
             NSMenuItem::separatorItem(mtm),
             with_modifiers(
                 item(

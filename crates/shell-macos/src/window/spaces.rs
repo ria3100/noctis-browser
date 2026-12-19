@@ -764,7 +764,7 @@ impl WindowController {
         self.ivars()
             .closed_tabs
             .borrow_mut()
-            .retain(|(_, saved)| saved.space.as_deref() != Some(id));
+            .retain(|closed| closed.saved.space.as_deref() != Some(id));
         if doomed.is_empty() {
             self.refresh_tab_list();
             return;

@@ -85,3 +85,6 @@ menu-bring-all-to-front = 前置全部窗口
 
 menu-help = 帮助
 menu-show-tour = 显示导览…
+menu-recently-closed = 最近关闭的标签页
+menu-closed-window = { $title }（窗口，{ $count } 个标签页）
+menu-recently-closed-empty = 没有最近关闭的标签页

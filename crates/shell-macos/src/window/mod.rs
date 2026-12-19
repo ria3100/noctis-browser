@@ -31,6 +31,7 @@ pub(crate) mod passwords;
 mod peek;
 mod popups;
 mod reader;
+pub(crate) mod recently_closed;
 mod recipe_settings;
 mod recipes;
 mod registry;
@@ -376,7 +377,7 @@ pub(crate) struct Ivars {
     tabs: RefCell<Vec<Tab>>,
     active_tab: Cell<Option<TabId>>,
     /// Closed tabs (newest last) with their former index; reopened with Cmd-Shift-T.
-    closed_tabs: RefCell<Vec<(usize, session::SavedTab)>>,
+    closed_tabs: RefCell<Vec<recently_closed::ClosedTab>>,
     /// Sheets currently shown (e.g. page dialogs), retained until closed.
     sheets: RefCell<Vec<Retained<NSWindow>>>,
     terminal_panel: OnceCell<Retained<NSView>>,
@@ -1274,27 +1275,23 @@ define_class!(
         /// Reopens at its former index, with back/forward history restored.
         #[unsafe(method(reopenClosedTab:))]
         fn reopen_closed_tab(&self, _sender: Option<&AnyObject>) {
-            let Some((index, saved)) = self.ivars().closed_tabs.borrow_mut().pop() else {
-                return;
-            };
-            let space = self.space_for_new_tab(saved.space.as_deref());
-            let configuration = self.configuration_for(space.as_deref());
-            let (id, _) =
-                self.insert_tab(space, &configuration, None, Some(saved), Activation::Background);
-            {
-                let mut tabs = self.ivars().tabs.borrow_mut();
-                if let Some(from) = tabs.iter().position(|t| t.id == id) {
-                    let tab = tabs.remove(from);
-                    let index = index.min(tabs.len());
-                    tabs.insert(index, tab);
-                }
+            let last = self.ivars().closed_tabs.borrow().len().checked_sub(1);
+            if let Some(last) = last {
+                self.reopen_closed_tab_at(last);
             }
-            self.sort_tabs_by_space();
-            self.activate_tab(id);
-            if let Some(window) = self.ivars().window.get()
-                && let Some(web_view) = self.active_web_view()
-            {
-                window.makeFirstResponder(Some(&web_view));
+        }
+
+        #[unsafe(method(reopenClosedTabFromMenu:))]
+        fn reopen_closed_tab_from_menu(&self, sender: Option<&AnyObject>) {
+            if let Some(position) = recently_closed::position(sender) {
+                self.reopen_closed_tab_at(position);
+            }
+        }
+
+        #[unsafe(method(reopenClosedWindowFromMenu:))]
+        fn reopen_closed_window_from_menu(&self, sender: Option<&AnyObject>) {
+            if let Some(position) = recently_closed::position(sender) {
+                self.reopen_closed_window_at(position);
             }
         }
 
@@ -2782,6 +2779,9 @@ impl WindowController {
     pub(crate) fn window_closed(&self) {
         // Removing from CONTROLLERS drops the last strong reference, so keep self alive until return.
         let keep = self.retain();
+        if let Some(saved) = self.saved_window() {
+            recently_closed::remember_window(saved);
+        }
         let ids: Vec<TabId> = self.ivars().tabs.borrow().iter().map(|t| t.id).collect();
         for id in ids {
             self.notify_extension_tab_closing(id, true);

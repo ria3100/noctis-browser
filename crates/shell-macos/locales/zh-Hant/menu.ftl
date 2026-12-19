@@ -85,3 +85,6 @@ menu-bring-all-to-front = 將此程式所有視窗移至最前
 
 menu-help = 輔助說明
 menu-show-tour = 顯示導覽…
+menu-recently-closed = 最近關閉的標籤頁
+menu-closed-window = { $title }（視窗，{ $count } 個標籤頁）
+menu-recently-closed-empty = 沒有最近關閉的標籤頁

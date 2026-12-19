@@ -85,3 +85,9 @@ menu-bring-all-to-front = Porta tutto in primo piano
 
 menu-help = Aiuto
 menu-show-tour = Mostra presentazione…
+menu-recently-closed = Chiusi di recente
+menu-closed-window = { $title } (finestra, { $count ->
+        [one] 1 pannello
+       *[other] { $count } pannelli
+    })
+menu-recently-closed-empty = Nessun pannello chiuso di recente

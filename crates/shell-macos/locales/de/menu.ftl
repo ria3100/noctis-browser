@@ -85,3 +85,9 @@ menu-bring-all-to-front = Alle nach vorne bringen
 
 menu-help = Hilfe
 menu-show-tour = Tour anzeigen …
+menu-recently-closed = Zuletzt geschlossen
+menu-closed-window = { $title } (Fenster, { $count ->
+        [one] 1 Tab
+       *[other] { $count } Tabs
+    })
+menu-recently-closed-empty = Keine zuletzt geschlossenen Tabs

@@ -116,6 +116,10 @@ define_class!(
     unsafe impl NSMenuDelegate for AppController {
         #[unsafe(method(menuWillOpen:))]
         fn menu_will_open(&self, menu: &NSMenu) {
+            if crate::menu::is_recently_closed_menu(menu) {
+                crate::window::recently_closed::fill_menu(menu, self.mtm());
+                return;
+            }
             let Some(controller) = front_controller() else {
                 return;
             };

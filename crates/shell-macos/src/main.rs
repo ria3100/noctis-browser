@@ -76,6 +76,9 @@ fn main() {
     if let Some(menu) = menu::extensions_menu() {
         menu.setDelegate(Some(ProtocolObject::from_ref(&*controller)));
     }
+    if let Some(menu) = menu::recently_closed_menu() {
+        menu.setDelegate(Some(ProtocolObject::from_ref(&*controller)));
+    }
 
     #[expect(
         deprecated,

@@ -85,3 +85,9 @@ menu-bring-all-to-front = Trazer Todas para a Frente
 
 menu-help = Ajuda
 menu-show-tour = Mostrar Tour…
+menu-recently-closed = Fechadas recentemente
+menu-closed-window = { $title } (janela, { $count ->
+        [one] 1 aba
+       *[other] { $count } abas
+    })
+menu-recently-closed-empty = Nenhuma aba fechada recentemente

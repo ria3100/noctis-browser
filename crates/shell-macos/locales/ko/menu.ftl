@@ -85,3 +85,6 @@ menu-bring-all-to-front = 모두 앞으로 가져오기
 
 menu-help = 도움말
 menu-show-tour = 둘러보기 표시…
+menu-recently-closed = 최근에 닫은 탭
+menu-closed-window = { $title }(윈도우, 탭 { $count }개)
+menu-recently-closed-empty = 최근에 닫은 탭이 없음
