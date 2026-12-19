@@ -42,6 +42,8 @@ pub(crate) struct Selection {
     pub(crate) cache: bool,
     /// Saved terminal text and recently closed terminals.
     pub(crate) terminal: bool,
+    /// The Downloads list (files stay).
+    pub(crate) downloads: bool,
 }
 
 impl Selection {
@@ -50,24 +52,28 @@ impl Selection {
         site_data: false,
         cache: false,
         terminal: false,
+        downloads: false,
     };
     pub(crate) const SITE_DATA: Self = Self {
         history: false,
         site_data: true,
         cache: false,
         terminal: false,
+        downloads: false,
     };
     pub(crate) const CACHE: Self = Self {
         history: false,
         site_data: false,
         cache: true,
         terminal: false,
+        downloads: false,
     };
     pub(crate) const DEFAULT: Self = Self {
         history: true,
         site_data: false,
         cache: true,
         terminal: false,
+        downloads: false,
     };
 }
 
@@ -124,6 +130,45 @@ fn checkbox(mtm: MainThreadMarker, title: &str, checked: bool, y: f64) -> Retain
     button
 }
 
+/// The period to clear, above the space menu.
+fn period_popup(mtm: MainThreadMarker) -> Retained<NSPopUpButton> {
+    let periods = NSPopUpButton::initWithFrame_pullsDown(
+        NSPopUpButton::alloc(mtm),
+        NSRect::new(
+            NSPoint::new(0.0, POPUP_HEIGHT + GAP),
+            NSSize::new(ACCESSORY_WIDTH, POPUP_HEIGHT),
+        ),
+        false,
+    );
+    for title in [
+        tr!("library-clear-last-hour"),
+        tr!("library-clear-today"),
+        tr!("library-clear-today-yesterday"),
+        tr!("privacy-clear-all-time"),
+    ] {
+        periods.addItemWithTitle(&NSString::from_str(&title));
+    }
+    periods.selectItemAtIndex(1);
+    periods
+}
+
+/// All Spaces, then each space in `spaces`.
+fn scope_popup(mtm: MainThreadMarker, spaces: &[crate::space::Space]) -> Retained<NSPopUpButton> {
+    let scope = NSPopUpButton::initWithFrame_pullsDown(
+        NSPopUpButton::alloc(mtm),
+        NSRect::new(
+            NSPoint::new(0.0, 0.0),
+            NSSize::new(ACCESSORY_WIDTH, POPUP_HEIGHT),
+        ),
+        false,
+    );
+    scope.addItemWithTitle(&NSString::from_str(&tr!("privacy-clear-all-spaces")));
+    for space in spaces {
+        scope.addItemWithTitle(&NSString::from_str(&space.name));
+    }
+    scope
+}
+
 fn is_checked(button: &NSButton) -> bool {
     button.state() == NSControlStateValueOn
 }
@@ -146,7 +191,7 @@ impl WindowController {
             "privacy-clear-browsing-data-message"
         )));
 
-        let height = 4.0 * ROW_HEIGHT + GAP + POPUP_HEIGHT;
+        let height = 5.0 * ROW_HEIGHT + GAP + 2.0 * POPUP_HEIGHT + GAP;
         let accessory = NSView::initWithFrame(
             NSView::alloc(mtm),
             NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(ACCESSORY_WIDTH, height)),
@@ -175,26 +220,19 @@ impl WindowController {
             initial.terminal,
             height - 4.0 * ROW_HEIGHT,
         );
-        for button in [&history, &site_data, &cache, &terminal] {
+        let downloads = checkbox(
+            mtm,
+            &tr!("privacy-clear-downloads-option"),
+            initial.downloads,
+            height - 5.0 * ROW_HEIGHT,
+        );
+        for button in [&history, &site_data, &cache, &terminal, &downloads] {
             accessory.addSubview(button);
         }
-        let periods = NSPopUpButton::initWithFrame_pullsDown(
-            NSPopUpButton::alloc(mtm),
-            NSRect::new(
-                NSPoint::new(0.0, 0.0),
-                NSSize::new(ACCESSORY_WIDTH, POPUP_HEIGHT),
-            ),
-            false,
-        );
-        for title in [
-            tr!("library-clear-last-hour"),
-            tr!("library-clear-today"),
-            tr!("library-clear-today-yesterday"),
-            tr!("privacy-clear-all-time"),
-        ] {
-            periods.addItemWithTitle(&NSString::from_str(&title));
-        }
-        periods.selectItemAtIndex(1);
+        let periods = period_popup(mtm);
+        let spaces = crate::space::all();
+        let scope = scope_popup(mtm, &spaces);
+        accessory.addSubview(&scope);
         accessory.addSubview(&periods);
         alert.setAccessoryView(Some(&accessory));
 
@@ -212,35 +250,58 @@ impl WindowController {
                 site_data: is_checked(&site_data),
                 cache: is_checked(&cache),
                 terminal: is_checked(&terminal),
+                downloads: is_checked(&downloads),
             };
             let since = period_start(periods.indexOfSelectedItem());
-            clear_browsing_data(mtm, selection, since, &window);
+            // Item 0 is All Spaces.
+            let space = usize::try_from(scope.indexOfSelectedItem() - 1)
+                .ok()
+                .and_then(|i| spaces.get(i))
+                .map(|s| s.id.clone());
+            clear_browsing_data(mtm, selection, since, space.as_deref(), &window);
         });
         alert.beginSheetModalForWindow_completionHandler(window_for_sheet, Some(&handler));
     }
 }
 
-/// Clears `selection` changed since `since` (all time when `None`), then reports on `window`.
+/// Clears `selection` changed since `since` (all time when `None`) in `space` (every space when
+/// `None`), then reports on `window`. Terminal content and the Downloads list are not per space,
+/// and recently closed tabs and windows have no time, so those are cleared whole.
 fn clear_browsing_data(
     mtm: MainThreadMarker,
     selection: Selection,
     since: Option<i64>,
+    space: Option<&str>,
     window: &NSWindow,
 ) {
     if selection.history {
-        crate::library::clear_all_history(since);
+        crate::library::clear_history_in(space, since);
+        crate::window::recently_closed::forget(space);
+    }
+    if selection.cache {
+        let tabs = crate::window::all_controllers()
+            .iter()
+            .flat_map(|c| c.tab_ids_in_space(space))
+            .collect::<Vec<u64>>();
+        crate::agent::translate::forget_pages(|page| tabs.contains(&page));
     }
     if selection.terminal {
         crate::terminal_restore::clear();
+    }
+    if selection.downloads {
+        crate::downloads::manager(mtm).clear();
     }
     let mut stores: Vec<Retained<WKWebsiteDataStore>> = Vec::new();
     if selection.site_data || selection.cache {
         stores.extend(
             crate::space::all()
                 .iter()
-                .map(|space| crate::webkit::space_data_store(mtm, &space.id)),
+                .filter(|each| space.is_none_or(|s| s == each.id))
+                .map(|each| crate::webkit::space_data_store(mtm, &each.id)),
         );
-        stores.extend(crate::extensions::personal_pages_store(mtm));
+        if space.is_none_or(|s| s == crate::space::PERSONAL_ID) {
+            stores.extend(crate::extensions::personal_pages_store(mtm));
+        }
     }
     let remaining = Rc::new(Cell::new(stores.len()));
     let window = window.retain();

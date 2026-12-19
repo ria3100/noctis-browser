@@ -39,6 +39,8 @@ privacy-clear-browsing-data-message = 从所有空间中清除所选时间段内
 privacy-clear-browsing-data-done = 已清除浏览数据。
 privacy-clear-history-option = 历史记录
 privacy-clear-terminal-option = 终端内容
+privacy-clear-downloads-option = 下载列表
+privacy-clear-all-spaces = 所有空间
 privacy-clear-all-time = 全部
 
 privacy-page-alert-title = 来自此页面的消息

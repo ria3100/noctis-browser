@@ -39,6 +39,8 @@ privacy-clear-browsing-data-message = 선택한 기간의 체크한 데이터를
 privacy-clear-browsing-data-done = 방문 기록 데이터를 지웠습니다.
 privacy-clear-history-option = 방문 기록
 privacy-clear-terminal-option = 터미널 내용
+privacy-clear-downloads-option = 다운로드 목록
+privacy-clear-all-spaces = 모든 스페이스
 privacy-clear-all-time = 전체
 
 privacy-page-alert-title = 이 페이지의 메시지

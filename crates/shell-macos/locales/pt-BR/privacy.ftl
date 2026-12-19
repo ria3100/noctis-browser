@@ -39,6 +39,8 @@ privacy-clear-browsing-data-message = Limpa os dados marcados do período escolh
 privacy-clear-browsing-data-done = Os dados de navegação foram limpos.
 privacy-clear-history-option = Histórico
 privacy-clear-terminal-option = Conteúdo do terminal
+privacy-clear-downloads-option = Lista de downloads
+privacy-clear-all-spaces = Todos os espaços
 privacy-clear-all-time = Tudo
 
 privacy-page-alert-title = Mensagem desta página

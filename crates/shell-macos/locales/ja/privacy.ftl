@@ -38,6 +38,8 @@ privacy-clear-browsing-data-message = チェックしたデータを、選んだ
 privacy-clear-browsing-data-done = 閲覧データを消去しました。
 privacy-clear-history-option = 履歴
 privacy-clear-terminal-option = ターミナルの内容
+privacy-clear-downloads-option = ダウンロードの一覧
+privacy-clear-all-spaces = すべてのスペース
 privacy-clear-all-time = すべて
 
 privacy-page-alert-title = このページからのメッセージ

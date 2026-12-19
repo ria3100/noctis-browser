@@ -39,6 +39,8 @@ privacy-clear-browsing-data-message = Efface les données cochées pour la péri
 privacy-clear-browsing-data-done = Les données de navigation ont été effacées.
 privacy-clear-history-option = Historique
 privacy-clear-terminal-option = Contenu du terminal
+privacy-clear-downloads-option = Liste des téléchargements
+privacy-clear-all-spaces = Tous les espaces
 privacy-clear-all-time = Tout
 
 privacy-page-alert-title = Message de cette page

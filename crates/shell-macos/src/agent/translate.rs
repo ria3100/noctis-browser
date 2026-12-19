@@ -58,6 +58,11 @@ pub(crate) fn forget_page(page: u64) {
     CACHE.with(|cache| cache.borrow_mut().remove(&page));
 }
 
+/// Clear Browsing Data: drops cached translations of the pages `matches` accepts (by tab ID).
+pub(crate) fn forget_pages(matches: impl Fn(u64) -> bool) {
+    CACHE.with(|cache| cache.borrow_mut().retain(|page, _| !matches(*page)));
+}
+
 pub(crate) fn forget_expired() {
     CACHE.with(|cache| {
         cache

@@ -39,6 +39,8 @@ privacy-clear-browsing-data-message = Borra los datos marcados del periodo elegi
 privacy-clear-browsing-data-done = Se han borrado los datos de navegación.
 privacy-clear-history-option = Historial
 privacy-clear-terminal-option = Contenido del terminal
+privacy-clear-downloads-option = Lista de descargas
+privacy-clear-all-spaces = Todos los espacios
 privacy-clear-all-time = Todo
 
 privacy-page-alert-title = Mensaje de esta página

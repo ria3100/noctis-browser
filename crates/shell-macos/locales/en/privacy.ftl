@@ -39,6 +39,8 @@ privacy-clear-browsing-data-message = Clears the checked data from every space f
 privacy-clear-browsing-data-done = The browsing data has been cleared.
 privacy-clear-history-option = History
 privacy-clear-terminal-option = Terminal content
+privacy-clear-downloads-option = Download list
+privacy-clear-all-spaces = All Spaces
 privacy-clear-all-time = All Time
 
 privacy-page-alert-title = Message from this page

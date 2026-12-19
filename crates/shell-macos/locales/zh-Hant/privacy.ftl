@@ -39,6 +39,8 @@ privacy-clear-browsing-data-message = 從所有空間中清除所選時間範圍
 privacy-clear-browsing-data-done = 已清除瀏覽資料。
 privacy-clear-history-option = 瀏覽記錄
 privacy-clear-terminal-option = 終端機內容
+privacy-clear-downloads-option = 下載列表
+privacy-clear-all-spaces = 所有空間
 privacy-clear-all-time = 全部
 
 privacy-page-alert-title = 來自此頁面的訊息

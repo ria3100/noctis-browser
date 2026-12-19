@@ -35,6 +35,40 @@ thread_local! {
     static CLOSED_WINDOWS: RefCell<Vec<SavedWindow>> = const { RefCell::new(Vec::new()) };
 }
 
+/// Forgets closed tabs and windows of `space` (every space when `None`); a closed window keeps
+/// its tabs of other spaces.
+pub(crate) fn forget(space: Option<&str>) {
+    let matches =
+        |tab: &crate::session::SavedTab| space.is_none_or(|s| tab.space.as_deref() == Some(s));
+    CLOSED_WINDOWS.with_borrow_mut(|windows| {
+        for window in windows.iter_mut() {
+            window.tabs.retain(|tab| !matches(tab));
+            window.active = window.active.min(window.tabs.len().saturating_sub(1));
+        }
+        windows.retain(|window| !window.tabs.is_empty());
+    });
+    for controller in super::all_controllers() {
+        controller
+            .ivars()
+            .closed_tabs
+            .borrow_mut()
+            .retain(|closed| !matches(&closed.saved));
+    }
+}
+
+impl WindowController {
+    /// Raw IDs of this window's tabs in `space` (all tabs when `None`).
+    pub(crate) fn tab_ids_in_space(&self, space: Option<&str>) -> Vec<u64> {
+        self.ivars()
+            .tabs
+            .borrow()
+            .iter()
+            .filter(|tab| space.is_none_or(|s| tab.space.as_deref() == Some(s)))
+            .map(|tab| tab.id.raw())
+            .collect()
+    }
+}
+
 pub(crate) fn remember_window(saved: SavedWindow) {
     if saved.tabs.is_empty() {
         return;

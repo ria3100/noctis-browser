@@ -170,10 +170,13 @@ pub fn spaces_changed() {
     }
 }
 
-/// Clears history visited since `since` (all of it when `None`) from every space.
-pub(crate) fn clear_all_history(since: Option<i64>) {
-    for space in crate::space::all() {
-        if let Some(Err(error)) = with_storage(&space.id, |s| s.clear_history(since)) {
+/// Clears history visited since `since` (all of it when `None`) from `space`, or every space.
+pub(crate) fn clear_history_in(space: Option<&str>, since: Option<i64>) {
+    for each in crate::space::all() {
+        if space.is_some_and(|s| s != each.id) {
+            continue;
+        }
+        if let Some(Err(error)) = with_storage(&each.id, |s| s.clear_history(since)) {
             eprintln!("noctis: could not clear history: {error}");
         }
     }
