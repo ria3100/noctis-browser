@@ -237,6 +237,13 @@ impl WindowController {
         sidebar.addSubview(&new_tab);
 
         let (scroll, document, tab_list) = make_tab_list(mtm);
+        // The document may end above the bottom of the list; the scroll view covers the rest.
+        let empty_menu = self.tab_list_context_menu();
+        // SAFETY: The views retain the menu; item targets reference the controller weakly.
+        unsafe {
+            document.setMenu(Some(&empty_menu));
+            scroll.setMenu(Some(&empty_menu));
+        };
         let _ = self.ivars().tab_list_document.set(document.clone());
         sidebar.addSubview(&scroll);
 

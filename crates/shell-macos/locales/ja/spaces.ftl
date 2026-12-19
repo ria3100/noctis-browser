@@ -1,6 +1,7 @@
 spaces-personal = Personal
 
 spaces-new-tab = 新しいタブ
+spaces-new-space = 新しいスペース…
 spaces-new-tab-in-space = このスペースに新しいタブを開く
 spaces-new-tab-in-named-space = 「{ $name }」に新しいタブを開く
 spaces-collapsed = たたんでいます

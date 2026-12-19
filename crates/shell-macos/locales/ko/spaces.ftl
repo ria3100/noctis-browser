@@ -1,6 +1,7 @@
 spaces-personal = 개인
 
 spaces-new-tab = 새로운 탭
+spaces-new-space = 새로운 스페이스…
 spaces-new-tab-in-space = 이 스페이스에서 새로운 탭 열기
 spaces-new-tab-in-named-space = ‘{ $name }’에서 새로운 탭 열기
 spaces-collapsed = 접힘

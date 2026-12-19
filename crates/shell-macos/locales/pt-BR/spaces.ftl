@@ -1,6 +1,7 @@
 spaces-personal = Pessoal
 
 spaces-new-tab = Nova Aba
+spaces-new-space = Novo Espaço…
 spaces-new-tab-in-space = Abrir uma nova aba neste espaço
 spaces-new-tab-in-named-space = Abrir uma nova aba em “{ $name }”
 spaces-collapsed = Recolhido

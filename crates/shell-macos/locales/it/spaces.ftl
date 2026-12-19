@@ -1,6 +1,7 @@
 spaces-personal = Personale
 
 spaces-new-tab = Nuovo pannello
+spaces-new-space = Nuovo spazio…
 spaces-new-tab-in-space = Apri un nuovo pannello in questo spazio
 spaces-new-tab-in-named-space = Apri un nuovo pannello in “{ $name }”
 spaces-collapsed = Compresso

@@ -258,9 +258,13 @@ impl WindowController {
     }
 
     fn new_folder_with_tab(&self, id: TabId) {
-        let Some(space) = self.tab_space(id) else {
-            return;
-        };
+        if let Some(space) = self.tab_space(id) {
+            self.new_folder(space, Some(id));
+        }
+    }
+
+    /// Asks for a name and adds a folder to `space`, moving tab `id` into it if given.
+    pub(crate) fn new_folder(&self, space: String, id: Option<TabId>) {
         let this = self.retain();
         let default_name = tr!("sidebar-folder-default-name");
         self.ask_folder_name(
@@ -275,7 +279,9 @@ impl WindowController {
                         collapsed: false,
                     });
                 });
-                this.set_tab_folder(id, Some(folder));
+                if let Some(id) = id {
+                    this.set_tab_folder(id, Some(folder));
+                }
                 refresh_all();
             },
         );

@@ -22,6 +22,7 @@ A list of noctis features. Every action is also available from the menu bar.
 - Tabs playing audio are marked and can be muted. File > Mute Tab (⇧⌘M; Unmute Tab while muted) mutes the current tab.
 - View > Reload Page Without Cache (⌥⇧⌘R) reloads the page without cached responses.
 - Right-clicking a tab in the sidebar offers Reload, Duplicate Tab, Copy URL, Add Bookmark (Remove Bookmark when bookmarked; not in private windows) and Mute Tab / Unmute Tab, in addition to Split View, pin, folder, sleep and close.
+- Right-clicking empty space in the sidebar offers New Tab, New Folder… (in the current space) and New Space…; a space header's context menu also has New Space….
 - File > Close Window (⇧⌘W). Close windows with ⇧⌘W in General settings (on by default) can turn the shortcut off so a window is not closed by mistake; the menu item still works.
 - **Widgets**: Rounded cards at the bottom of the sidebar show the following (not shown in the narrow icon-only view or when the sidebar is hidden). Choose which widgets to show and their order under Appearance in Settings (up/down buttons and switches), or by right-clicking a widget.
   - Agent: tabs where an agent is operating or replying, tabs and space terminals where Claude Code or similar is running, and tabs waiting for action confirmation (orange). Clicking one moves to that tab or terminal (or to the agent column if it is waiting for confirmation). Shown only while something is running.

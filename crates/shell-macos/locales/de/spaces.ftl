@@ -1,6 +1,7 @@
 spaces-personal = Persönlich
 
 spaces-new-tab = Neuer Tab
+spaces-new-space = Neuer Space …
 spaces-new-tab-in-space = Neuen Tab in diesem Space öffnen
 spaces-new-tab-in-named-space = Neuen Tab in „{ $name }“ öffnen
 spaces-collapsed = Zugeklappt

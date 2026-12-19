@@ -1,6 +1,7 @@
 spaces-personal = 個人
 
 spaces-new-tab = 新增標籤頁
+spaces-new-space = 新增空間…
 spaces-new-tab-in-space = 在此空間中打開新標籤頁
 spaces-new-tab-in-named-space = 在「{ $name }」中打開新標籤頁
 spaces-collapsed = 已收合

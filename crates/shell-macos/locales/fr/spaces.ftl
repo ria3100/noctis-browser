@@ -1,6 +1,7 @@
 spaces-personal = Personnel
 
 spaces-new-tab = Nouvel onglet
+spaces-new-space = Nouvel espace…
 spaces-new-tab-in-space = Ouvrir un nouvel onglet dans cet espace
 spaces-new-tab-in-named-space = Ouvrir un nouvel onglet dans « { $name } »
 spaces-collapsed = Réduit

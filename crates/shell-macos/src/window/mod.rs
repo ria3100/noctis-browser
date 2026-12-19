@@ -1799,6 +1799,13 @@ define_class!(
             }
         }
 
+        #[unsafe(method(newFolderInCurrentSpace:))]
+        fn new_folder_in_current_space(&self, _sender: Option<&AnyObject>) {
+            if let Some(space) = self.current_space() {
+                self.new_folder(space, None);
+            }
+        }
+
         #[unsafe(method(newSpace:))]
         fn new_space(&self, _sender: Option<&AnyObject>) {
             self.present_new_space();

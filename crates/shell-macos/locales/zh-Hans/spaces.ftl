@@ -1,6 +1,7 @@
 spaces-personal = 个人
 
 spaces-new-tab = 新建标签页
+spaces-new-space = 新建空间…
 spaces-new-tab-in-space = 在此空间中打开新标签页
 spaces-new-tab-in-named-space = 在“{ $name }”中打开新标签页
 spaces-collapsed = 已折叠

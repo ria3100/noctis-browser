@@ -276,6 +276,23 @@ impl WindowController {
         };
     }
 
+    /// Menu for empty space in the tab list. Rows and headers have their own menus.
+    pub(crate) fn tab_list_context_menu(&self) -> Retained<NSMenu> {
+        let mtm = self.mtm();
+        let menu = NSMenu::new(mtm);
+        let mut items = vec![(tr!("sidebar-new-tab"), sel!(newTab:))];
+        if !self.is_private() {
+            items.push((tr!("sidebar-folder-new"), sel!(newFolderInCurrentSpace:)));
+            items.push((tr!("spaces-new-space"), sel!(newSpace:)));
+        }
+        for (title, action) in items {
+            let item = menu_item(mtm, &title, None, "");
+            item.set_target_action(self, action);
+            menu.addItem(&item);
+        }
+        menu
+    }
+
     fn space_context_menu(&self, index: usize) -> Retained<NSMenu> {
         let mtm = self.mtm();
         let menu = NSMenu::new(mtm);
@@ -284,6 +301,7 @@ impl WindowController {
             (tr!("spaces-new-tab"), sel!(newTabInSpace:)),
             (tr!("spaces-edit-menu"), sel!(editSpace:)),
             (tr!("spaces-delete-menu"), sel!(deleteSpace:)),
+            (tr!("spaces-new-space"), sel!(newSpace:)),
         ] {
             let item = menu_item(mtm, &title, None, "");
             item.set_target_action(self, action);
