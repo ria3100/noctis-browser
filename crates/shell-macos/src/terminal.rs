@@ -36,6 +36,7 @@ const DIVIDER_HIT_HEIGHT: f64 = 5.0;
 /// How often, and how many times, to look for a new shell's terminal device to show restored text.
 const RESTORE_POLL_SECONDS: f64 = 0.01;
 const RESTORE_TRIES: u32 = 200;
+const TAB_KEY_CODE: u16 = 48;
 
 /// libghostty app (config and state shared by all terminals), created on first use.
 struct Runtime {
@@ -667,6 +668,27 @@ define_class!(
         #[unsafe(method(keyDown:))]
         fn key_down(&self, event: &NSEvent) {
             self.handle_key_down(event);
+        }
+
+        /// AppKit uses ⌃⇥ / ⌃⇧⇥ to move focus and never sends them to keyDown:, so the focused
+        /// terminal takes them here.
+        #[unsafe(method(performKeyEquivalent:))]
+        fn perform_key_equivalent(&self, event: &NSEvent) -> bool {
+            let flags = event.modifierFlags();
+            let other = NSEventModifierFlags::Command | NSEventModifierFlags::Option;
+            let control_tab = event.r#type() == objc2_app_kit::NSEventType::KeyDown
+                && event.keyCode() == TAB_KEY_CODE
+                && flags.contains(NSEventModifierFlags::Control)
+                && !flags.intersects(other)
+                && self.window().and_then(|w| w.firstResponder()).is_some_and(|r| {
+                    crate::ui::is_same_object(&*r, self)
+                });
+            if control_tab {
+                self.handle_key_down(event);
+            }
+            control_tab
+                // SAFETY: Calls NSView's performKeyEquivalent: with the same event; returns BOOL.
+                || unsafe { msg_send![super(self), performKeyEquivalent: event] }
         }
 
         #[unsafe(method(keyUp:))]

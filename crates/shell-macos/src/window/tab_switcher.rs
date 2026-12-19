@@ -3,7 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! ⌃⇥ / ⌃⇧⇥: switches tabs in the window in most-recently-used order. While ⌃ is held a small
-//! list is shown; releasing ⌃ switches to the selected tab, Esc cancels.
+//! list is shown; releasing ⌃ switches to the selected tab, Esc cancels. Not while a terminal has
+//! focus.
 
 use std::cell::RefCell;
 use std::ptr::NonNull;
@@ -20,6 +21,7 @@ use objc2_app_kit::{
 use objc2_foundation::{NSArray, NSEdgeInsets, NSPoint, NSRect, NSSize, NSString};
 
 use super::{TabId, WindowController};
+use crate::terminal::TerminalView;
 use crate::ui::FloatingGlass;
 
 const TAB_KEY_CODE: u16 = 48;
@@ -96,10 +98,17 @@ fn handle(event: &NSEvent) -> bool {
     let Some(mtm) = MainThreadMarker::new() else {
         return false;
     };
-    let Some(controller) = event
-        .window(mtm)
-        .and_then(|window| super::controller_for_window(&window))
-    else {
+    let Some(window) = event.window(mtm) else {
+        return false;
+    };
+    // A focused terminal gets the keys itself.
+    let in_terminal = window
+        .firstResponder()
+        .is_some_and(|responder| responder.downcast_ref::<TerminalView>().is_some());
+    if in_terminal {
+        return false;
+    }
+    let Some(controller) = super::controller_for_window(&window) else {
         return false;
     };
     start(controller, backward)

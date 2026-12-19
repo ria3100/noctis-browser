@@ -199,8 +199,13 @@ struct Values {
 }
 
 fn overrides(values: &Values) -> String {
-    // Transparent background, so the blur behind it shows through.
-    let mut lines = vec!["background-opacity = 0".to_owned()];
+    // Transparent background, so the blur behind it shows through. ⌃⇥ / ⌃⇧⇥ go to the program
+    // in the terminal instead of switching Ghostty's own tabs.
+    let mut lines = vec![
+        "background-opacity = 0".to_owned(),
+        "keybind = ctrl+tab=unbind".to_owned(),
+        "keybind = ctrl+shift+tab=unbind".to_owned(),
+    ];
     let theme = if values.theme_name.is_empty() {
         match values.theme {
             Theme::Dark => None,
@@ -256,8 +261,11 @@ mod tests {
     }
 
     #[test]
-    fn defaults_only_make_the_background_transparent() {
-        assert_eq!(overrides(&values()), "background-opacity = 0\n");
+    fn defaults_make_the_background_transparent_and_pass_control_tab() {
+        assert_eq!(
+            overrides(&values()),
+            "background-opacity = 0\nkeybind = ctrl+tab=unbind\nkeybind = ctrl+shift+tab=unbind\n"
+        );
     }
 
     #[test]
