@@ -170,6 +170,17 @@ agent-clients-registered-title = 已在 { $client } 中註冊 noctis
 agent-clients-registered-message = 重新啟動 { $client } 即可使用（執行中的工作階段不會載入新加入的 MCP 伺服器）。首次連線時，會詢問你是否允許連線，以及要連線至哪個空間。
 agent-clients-revoke-title = 要撤銷「{ $name }」的連線權限嗎？
 agent-clients-revoke-message = 若已連線，將會中斷連線。對話記錄會保留。下次連線時會再次詢問你。
+agent-clients-more = 更多
+agent-clients-show-content = 顯示加入的內容
+agent-clients-show-in-finder = 在 Finder 中顯示
+agent-clients-confirm-title = 要在 { $client } 中註冊 noctis 嗎？
+agent-clients-confirm-command = noctis 會執行以下指令：
+agent-clients-confirm-file = 將在 { $file } 加入以下內容：
+agent-clients-content-title = 已加入 { $client } 的內容
+agent-clients-copy = 拷貝
+agent-clients-close = 關閉
+agent-clients-manual-command = 請在終端機中執行此指令，然後重新啟動 { $client }。
+agent-clients-manual-file = 請手動將此內容加入 { $file }（例如現有設定物件中），然後重新啟動 { $client }。
 
 agent-client-connect-title = 「{ $name }」想要連線至 noctis
 agent-client-connect-message =

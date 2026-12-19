@@ -170,6 +170,17 @@ agent-clients-registered-title = noctis가 { $client }에 등록되었습니다
 agent-clients-registered-message = 사용하려면 { $client }을(를) 다시 시작하세요. 이미 실행 중인 세션은 새로 추가한 MCP 서버를 불러오지 않습니다. 처음 연결할 때 연결을 허용할지와 연결할 스페이스를 묻습니다.
 agent-clients-revoke-title = ‘{ $name }’의 연결 권한을 철회하겠습니까?
 agent-clients-revoke-message = 연결되어 있으면 연결이 끊어집니다. 대화 기록은 유지됩니다. 다음에 연결할 때 다시 묻습니다.
+agent-clients-more = 더 보기
+agent-clients-show-content = 추가한 내용 보기
+agent-clients-show-in-finder = Finder에서 보기
+agent-clients-confirm-title = { $client }에 noctis를 등록하시겠습니까?
+agent-clients-confirm-command = 다음 명령을 실행합니다:
+agent-clients-confirm-file = { $file }에 다음 내용을 추가합니다:
+agent-clients-content-title = { $client }에 추가한 내용
+agent-clients-copy = 복사
+agent-clients-close = 닫기
+agent-clients-manual-command = 터미널에서 이 명령을 실행한 후 { $client }을(를) 다시 시작하십시오.
+agent-clients-manual-file = { $file }에 이 내용을 직접 추가한 후(예: 기존 설정 객체 안) { $client }을(를) 다시 시작하십시오.
 
 agent-client-connect-title = ‘{ $name }’이(가) noctis에 연결하려고 합니다
 agent-client-connect-message =

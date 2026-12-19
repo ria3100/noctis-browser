@@ -169,6 +169,17 @@ agent-clients-registered-title = { $client } に noctis を登録しました
 agent-clients-registered-message = { $client } を起動し直すと使えます（起動中のセッションは新しく追加した MCP サーバーを読み込みません）。最初につないだときに、接続を許可するかとつなぐスペースを尋ねます。
 agent-clients-revoke-title = 「{ $name }」の接続の許可を取り消しますか？
 agent-clients-revoke-message = つないでいれば切ります。会話の記録は残ります。次につないだときに、もう一度尋ねます。
+agent-clients-more = その他
+agent-clients-show-content = 追加した内容を表示
+agent-clients-show-in-finder = Finder で表示
+agent-clients-confirm-title = { $client } に noctis を登録しますか？
+agent-clients-confirm-command = 次のコマンドを実行します:
+agent-clients-confirm-file = { $file } に次の内容を追加します:
+agent-clients-content-title = { $client } に追加した内容
+agent-clients-copy = コピー
+agent-clients-close = 閉じる
+agent-clients-manual-command = ターミナルでこのコマンドを実行してから、{ $client } を起動し直してください。
+agent-clients-manual-file = { $file } にこの内容を手で追加してから（既存の設定のオブジェクトの中など）、{ $client } を起動し直してください。
 
 agent-client-connect-title = 「{ $name }」が noctis に接続しようとしています
 agent-client-connect-message =

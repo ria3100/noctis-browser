@@ -1679,12 +1679,22 @@ define_class!(
 
         #[unsafe(method(registerAgentClient:))]
         fn register_agent_client_action(&self, sender: &NSButton) {
-            self.change_agent_client(sender.tag(), true);
+            self.confirm_register_agent_client(sender.tag());
         }
 
         #[unsafe(method(unregisterAgentClient:))]
-        fn unregister_agent_client_action(&self, sender: &NSButton) {
+        fn unregister_agent_client_action(&self, sender: &NSMenuItem) {
             self.change_agent_client(sender.tag(), false);
+        }
+
+        #[unsafe(method(showAgentClientContent:))]
+        fn show_agent_client_content_action(&self, sender: &NSMenuItem) {
+            self.show_agent_client_content(sender.tag());
+        }
+
+        #[unsafe(method(revealAgentClientConfig:))]
+        fn reveal_agent_client_config_action(&self, sender: &NSMenuItem) {
+            Self::reveal_agent_client_config(sender.tag());
         }
 
         #[unsafe(method(revokeAgentClient:))]

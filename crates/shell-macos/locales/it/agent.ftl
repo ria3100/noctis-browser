@@ -170,6 +170,17 @@ agent-clients-registered-title = noctis è stato registrato in { $client }
 agent-clients-registered-message = Riavvia { $client } per usarlo: le sessioni già aperte non caricano i server MCP aggiunti. Alla prima connessione ti verrà chiesto se consentirla e a quale spazio collegarlo.
 agent-clients-revoke-title = Revocare il permesso di connessione di “{ $name }”?
 agent-clients-revoke-message = Se è connesso, viene disconnesso. Il registro della conversazione viene mantenuto. Ti verrà chiesto di nuovo alla prossima connessione.
+agent-clients-more = Altro
+agent-clients-show-content = Mostra il contenuto aggiunto
+agent-clients-show-in-finder = Mostra nel Finder
+agent-clients-confirm-title = Registrare noctis in { $client }?
+agent-clients-confirm-command = noctis esegue questo comando:
+agent-clients-confirm-file = Questo viene aggiunto a { $file }:
+agent-clients-content-title = Aggiunto a { $client }
+agent-clients-copy = Copia
+agent-clients-close = Chiudi
+agent-clients-manual-command = Esegui questo comando in Terminale, poi riapri { $client }.
+agent-clients-manual-file = Aggiungi questo a mano in { $file } (ad esempio nell’oggetto delle impostazioni esistente), poi riapri { $client }.
 
 agent-client-connect-title = “{ $name }” vuole connettersi a noctis
 agent-client-connect-message =

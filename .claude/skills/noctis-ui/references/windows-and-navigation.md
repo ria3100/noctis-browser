@@ -202,8 +202,9 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   Entry points are View > Run Recipe (「表示」>「レシピを実行」; `RECIPES_MENU` in `menu.rs`, rebuilt by `recipes_changed` when recipes change;
   the command palette collects items from the menu bar, so recipes appear there too) and "Run Recipe" in the context menu of a space header in the sidebar
   (only that space's recipes). The agent column's "…" menu has "Make This Conversation a Recipe…" (「この会話をレシピにする…」).
-- "External Agents" (「外部のエージェント」) in the "Agent" settings pane (`window/agent_client_settings.rs`). Rows for Claude Code, Codex, Cursor, and Gemini CLI
-  have "Register" / "Unregister" / "Re-register" (「登録」／「登録を解除」／「登録し直す」; the last when a noctis in another location is registered), followed by rows for approved programs
+- "External Agents" (「外部のエージェント」) in the "Agent" settings pane (`window/agent_client_settings.rs`). Rows for Claude Code, Claude Desktop, Codex, Cursor, Gemini CLI and OpenCode
+  have "Register" (「登録」, confirmed in a sheet showing the file and the snippet in a monospaced accessory) or "Re-register" (「登録し直す」; when a noctis in another location is registered);
+  once registered, a pull-down "…" button (tooltip 「その他」) with "Show Added Content", "Show in Finder" and "Unregister". A failed change shows the snippet with "Copy" / "Close". Then rows for approved programs
   (name (space), path, "Revoke" (「取り消す」)). Config writing is in `agent/client_config.rs`.
   A program connecting for the first time brings the app to the front and asks for approval in a modal NSAlert (with a popup for the space to connect to)
   (`agent/clients.rs`; saved in NSUserDefaults `AgentClients`).
