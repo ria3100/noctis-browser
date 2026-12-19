@@ -421,7 +421,11 @@ pub(super) fn browser_config(call: Call) {
                 "kind": format!("{:?}", session.kind),
                 "operate_without_asking": session.auto_approve,
                 "temporary_profile": crate::profile::is_temporary(),
-                "confirmation": "Reads are never confirmed. Page actions are confirmed once per site unless operating without asking; possibly irreversible actions, non-GET fetch, file uploads, cookies and heap snapshots are confirmed every time.",
+                "confirmation": if crate::window::settings::agent_confirms_risky_only() {
+                    "Reads are never confirmed. Ordinary page actions are not confirmed (the user chose to confirm only hard-to-undo actions); possibly irreversible actions, non-GET fetch, file uploads, cookies and heap snapshots are confirmed every time."
+                } else {
+                    "Reads are never confirmed. Page actions are confirmed once per site unless operating without asking; possibly irreversible actions, non-GET fetch, file uploads, cookies and heap snapshots are confirmed every time."
+                },
                 "working_folder": folder,
             },
         })
