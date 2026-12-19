@@ -398,6 +398,8 @@ pub(crate) struct Ivars {
     active_tab: Cell<Option<TabId>>,
     /// Closed tabs (newest last) with their former index; reopened with Cmd-Shift-T.
     closed_tabs: RefCell<Vec<recently_closed::ClosedTab>>,
+    /// Private windows: sites the user chose to open over `http` (by `https_only::http_origin`).
+    http_allowed: RefCell<Vec<String>>,
     /// Sheets currently shown (e.g. page dialogs), retained until closed.
     sheets: RefCell<Vec<Retained<NSWindow>>>,
     terminal_panel: OnceCell<Retained<NSView>>,
@@ -711,9 +713,14 @@ define_class!(
                 return;
             }
             // "Continue with HTTP" on the HTTPS-only warning page.
+            // An agent operating the tab can't choose it.
             if navigation_action.request_url().is_some_and(|url| crate::https_only::is_continue(&url)) {
                 decision_handler.call((WKNavigationActionPolicy::Cancel,));
-                crate::https_only::continue_http(web_view, navigation_action, self.is_private());
+                if !self.is_agent_operated(web_view) {
+                    crate::https_only::continue_http(web_view, navigation_action, |origin| {
+                        self.allow_http(web_view, origin);
+                    });
+                }
                 return;
             }
             // App pages load only as the top page, never inside another page's frame.
@@ -742,7 +749,7 @@ define_class!(
                 web_view.load_request(&request);
                 return;
             }
-            match crate::https_only::decide(web_view, navigation_action) {
+            match crate::https_only::decide(web_view, navigation_action, |origin| self.is_http_allowed(web_view, origin)) {
                 crate::https_only::Decision::Allow => {}
                 crate::https_only::Decision::Upgrade(url) => {
                     decision_handler.call((WKNavigationActionPolicy::Cancel,));

@@ -671,6 +671,11 @@ pub(super) fn settle(call: Call, web_view: Retained<WKWebView>, done: String) {
     // Runs once: after the settle script, or after SETTLE_TIMEOUT if navigation dropped it.
     let next = Rc::new(Cell::new(Some(move || {
         when_loaded(web_view, LOAD_TIMEOUT, move |web_view| {
+            if crate::https_only::is_warning(&web_view) {
+                return call.finish(Err(format!(
+                    "{done}, but noctis stopped the page: HTTPS-only mode is on and the site could not be opened over https. Only the user can choose to open it over http (on the warning page shown in the tab); tell the user if the page is needed"
+                )));
+            }
             // Attach the new page outline so the agent can continue without calling page_snapshot again.
             let target = web_view.clone();
             run_page_function(&target, &PageCall::Snapshot, move |result| {

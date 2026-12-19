@@ -20,6 +20,7 @@ privacy-permission-microphone = マイク
 privacy-permission-location = 位置情報
 privacy-permission-agent-actions = AI の操作
 privacy-permission-popups = ポップアップ
+privacy-permission-insecure-http = HTTP で開く
 privacy-permission-for-site = { $site }の{ $permission }
 
 privacy-choice-ask = 確認する

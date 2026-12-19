@@ -221,6 +221,47 @@ impl WindowController {
     }
 
     /// Space of `web_view`'s tab, falling back to the active tab's space.
+    pub(crate) fn is_agent_operated(&self, web_view: &WKWebView) -> bool {
+        self.ivars()
+            .tabs
+            .borrow()
+            .iter()
+            .any(|t| std::ptr::eq(&raw const *t.web_view, web_view) && t.agent_operated)
+    }
+
+    /// HTTPS-only: whether the user chose to open `origin` over `http` in this tab's space (in
+    /// this window, for private windows).
+    pub(crate) fn is_http_allowed(&self, web_view: &WKWebView, origin: &str) -> bool {
+        if self.is_private() {
+            return self
+                .ivars()
+                .http_allowed
+                .borrow()
+                .iter()
+                .any(|o| o == origin);
+        }
+        self.space_of(web_view).is_some_and(|space| {
+            crate::site_permissions::get(
+                &space,
+                crate::site_permissions::Permission::InsecureHttp,
+                origin,
+            ) == Some(true)
+        })
+    }
+
+    pub(crate) fn allow_http(&self, web_view: &WKWebView, origin: &str) {
+        if self.is_private() {
+            self.ivars()
+                .http_allowed
+                .borrow_mut()
+                .push(origin.to_owned());
+        } else if let Some(space) = self.space_of(web_view) {
+            let permission = crate::site_permissions::Permission::InsecureHttp;
+            crate::site_permissions::set(&space, permission, origin, true);
+            crate::site_permissions::touch(&space, origin);
+        }
+    }
+
     pub(crate) fn space_of(&self, web_view: &WKWebView) -> Option<String> {
         let found = self
             .ivars()

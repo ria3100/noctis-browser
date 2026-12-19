@@ -35,16 +35,19 @@ pub(crate) enum Permission {
     AgentActions,
     /// Windows opened without a click or key press; never asked, set from the address bar.
     Popups,
+    /// Opening the site over `http` in HTTPS-only mode; set from the warning page.
+    InsecureHttp,
 }
 
 impl Permission {
-    pub(crate) const ALL: [Self; 6] = [
+    pub(crate) const ALL: [Self; 7] = [
         Self::Notifications,
         Self::Camera,
         Self::Microphone,
         Self::Geolocation,
         Self::AgentActions,
         Self::Popups,
+        Self::InsecureHttp,
     ];
 
     pub(crate) fn title(self) -> String {
@@ -55,6 +58,7 @@ impl Permission {
             Self::Geolocation => tr!("privacy-permission-location"),
             Self::AgentActions => tr!("privacy-permission-agent-actions"),
             Self::Popups => tr!("privacy-permission-popups"),
+            Self::InsecureHttp => tr!("privacy-permission-insecure-http"),
         }
     }
 
@@ -67,6 +71,7 @@ impl Permission {
             Self::Geolocation => "geolocation",
             Self::AgentActions => "agent",
             Self::Popups => "popups",
+            Self::InsecureHttp => "insecure-http",
         }
     }
 

@@ -20,6 +20,7 @@ privacy-permission-microphone = Mikrofon
 privacy-permission-location = Standort
 privacy-permission-agent-actions = Agent-Aktionen
 privacy-permission-popups = Pop-ups
+privacy-permission-insecure-http = Über HTTP öffnen
 # Accessibility label of a permission popup in the site permissions list.
 privacy-permission-for-site = { $permission } für { $site }
 

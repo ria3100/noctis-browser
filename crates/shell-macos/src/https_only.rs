@@ -4,8 +4,9 @@
 
 //! HTTPS-only mode: top-level `http` loads are opened over `https`
 //! (`noctis_core::https_only::upgrade`). When that fails, or the site sends the load back to
-//! `http`, a warning page offers to continue over `http`; doing so remembers the site (only for
-//! this session in private windows).
+//! `http`, a warning page offers to continue over `http`; the window remembers that per space as
+//! a site permission (in private windows, until the window closes). Agents operating a tab can't
+//! continue; they are told the load stopped.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -14,9 +15,9 @@ use std::ptr::NonNull;
 use block2::RcBlock;
 
 use objc2::rc::{Retained, Weak};
-use objc2_foundation::{
-    NSArray, NSError, NSString, NSTimer, NSURL, NSURLErrorCancelled, NSUserDefaults,
-};
+use objc2_foundation::{NSError, NSString, NSTimer, NSURL, NSURLErrorCancelled, NSUserDefaults};
+
+use crate::site_permissions::{self, Permission};
 use objc2_web_kit::{WKNavigation, WKNavigationAction, WKNavigationType, WKWebView};
 use url::Url;
 
@@ -34,8 +35,8 @@ const DEFAULTS_ENABLED: &str = "HttpsOnly";
 /// `https` often never answer on its port.
 const UPGRADE_TIMEOUT: f64 = 10.0;
 
-/// Hosts the user chose to open over `http`.
-const DEFAULTS_ALLOWED: &str = "HttpsOnlyAllowedHosts";
+/// Hosts allowed over `http` before this was kept per space; moved into every space at launch.
+const LEGACY_DEFAULTS_ALLOWED: &str = "HttpsOnlyAllowedHosts";
 
 /// A load this mode moved to `https`.
 struct Upgrade {
@@ -50,8 +51,6 @@ thread_local! {
     static UPGRADES: RefCell<HashMap<usize, Upgrade>> = RefCell::new(HashMap::new());
     /// By web view showing the warning page: the `http` URL to continue with.
     static WARNINGS: RefCell<HashMap<usize, String>> = RefCell::new(HashMap::new());
-    /// Hosts allowed over `http` in private windows (or with a temporary profile).
-    static SESSION_ALLOWED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     static NEXT_SERIAL: Cell<u64> = const { Cell::new(0) };
     /// Web views loading the warning page, whose load (under the `http` URL) goes ahead once.
     static LOADING_WARNING: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
@@ -80,43 +79,50 @@ fn key(web_view: &WKWebView) -> usize {
     std::ptr::from_ref(web_view) as usize
 }
 
-fn saved_allowed() -> Vec<String> {
-    NSUserDefaults::standardUserDefaults()
-        .stringArrayForKey(&NSString::from_str(DEFAULTS_ALLOWED))
-        .map_or_else(Vec::new, |hosts| {
-            hosts.iter().map(|h| h.to_string()).collect()
-        })
-}
-
-fn is_allowed(host: &str) -> bool {
-    SESSION_ALLOWED.with(|a| a.borrow().iter().any(|h| h == host))
-        || saved_allowed().iter().any(|h| h == host)
-}
-
-fn allow(host: &str, private: bool) {
-    if private || crate::profile::is_temporary() {
-        SESSION_ALLOWED.with(|a| a.borrow_mut().push(host.to_owned()));
+/// Moves sites allowed over `http` from the old app-wide list into every space's permissions.
+pub(crate) fn migrate_legacy_allowed() {
+    if crate::profile::is_temporary() {
         return;
     }
-    let mut hosts = saved_allowed();
-    if !hosts.iter().any(|h| h == host) {
-        hosts.push(host.to_owned());
+    let defaults = NSUserDefaults::standardUserDefaults();
+    let key = NSString::from_str(LEGACY_DEFAULTS_ALLOWED);
+    let Some(hosts) = defaults.stringArrayForKey(&key) else {
+        return;
+    };
+    for space in crate::space::all() {
+        for host in &hosts {
+            site_permissions::set(
+                &space.id,
+                Permission::InsecureHttp,
+                &format!("http://{host}"),
+                true,
+            );
+        }
     }
-    let array = NSArray::from_retained_slice(
-        &hosts
-            .iter()
-            .map(|h| NSString::from_str(h))
-            .collect::<Vec<_>>(),
-    );
-    // SAFETY: An array of NSString is a valid property list value.
-    unsafe {
-        NSUserDefaults::standardUserDefaults()
-            .setObject_forKey(Some(&array), &NSString::from_str(DEFAULTS_ALLOWED));
-    }
+    defaults.removeObjectForKey(&key);
 }
 
-/// Whether a navigation goes ahead, moves to `https`, or ends on the warning page.
-pub(crate) fn decide(web_view: &WKWebView, action: &WKNavigationAction) -> Decision {
+/// The site permission key of an `http` URL, e.g. `http://example.com:8080`.
+pub(crate) fn http_origin(url: &Url) -> Option<String> {
+    let host = url.host_str()?;
+    Some(match url.port() {
+        Some(port) => format!("http://{host}:{port}"),
+        None => format!("http://{host}"),
+    })
+}
+
+/// Whether the agent's load in `web_view` ended on the warning page.
+pub(crate) fn is_warning(web_view: &WKWebView) -> bool {
+    WARNINGS.with(|w| w.borrow().contains_key(&key(web_view)))
+}
+
+/// Whether a navigation goes ahead, moves to `https`, or ends on the warning page. `allowed`
+/// says whether the user chose `http` for a site (by `http_origin`).
+pub(crate) fn decide(
+    web_view: &WKWebView,
+    action: &WKNavigationAction,
+    allowed: impl Fn(&str) -> bool,
+) -> Decision {
     if !enabled() || !action.targets_main_frame() {
         return Decision::Allow;
     }
@@ -145,7 +151,7 @@ pub(crate) fn decide(web_view: &WKWebView, action: &WKNavigationAction) -> Decis
     let Some(upgraded) = noctis_core::https_only::upgrade(&url) else {
         return Decision::Allow;
     };
-    if !is_get || is_allowed(&host) {
+    if !is_get || http_origin(&url).is_some_and(|origin| allowed(&origin)) {
         return Decision::Allow;
     }
     let redirected_back = UPGRADES.with(|u| {
@@ -246,9 +252,13 @@ pub(crate) fn show_warning(web_view: &WKWebView, http: &NSURL) -> Option<Retaine
     web_view.load_html(&html, Some(http))
 }
 
-/// Handles "Continue with HTTP": remembers the site and loads it over `http`. Accepts only
-/// main-frame link clicks in the web view showing the warning page.
-pub(crate) fn continue_http(web_view: &WKWebView, action: &WKNavigationAction, private: bool) {
+/// Handles "Continue with HTTP": `remember` keeps the site (by `http_origin`) and it loads over
+/// `http`. Accepts only main-frame link clicks in the web view showing the warning page.
+pub(crate) fn continue_http(
+    web_view: &WKWebView,
+    action: &WKNavigationAction,
+    remember: impl FnOnce(&str),
+) {
     let clicked = action.navigation_type() == WKNavigationType::LinkActivated
         // SAFETY: Reads targetFrame and calls isMainFrame on the WKFrameInfo that responds to it.
         && unsafe { action.targetFrame() }.is_some_and(|frame| unsafe {
@@ -260,13 +270,10 @@ pub(crate) fn continue_http(web_view: &WKWebView, action: &WKNavigationAction, p
     let Some(url) = WARNINGS.with(|w| w.borrow_mut().remove(&key(web_view))) else {
         return;
     };
-    let Some(host) = Url::parse(&url)
-        .ok()
-        .and_then(|u| u.host_str().map(str::to_owned))
-    else {
+    let Some(origin) = Url::parse(&url).ok().and_then(|u| http_origin(&u)) else {
         return;
     };
-    allow(&host, private);
+    remember(&origin);
     if let Some(url) = NSURL::URLWithString(&NSString::from_str(&url)) {
         web_view.load_url(&url);
     }

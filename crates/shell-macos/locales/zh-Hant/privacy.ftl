@@ -20,6 +20,7 @@ privacy-permission-microphone = 麥克風
 privacy-permission-location = 位置
 privacy-permission-agent-actions = 代理程式操作
 privacy-permission-popups = 彈出式視窗
+privacy-permission-insecure-http = 透過 HTTP 開啟
 # Accessibility label of a permission popup in the site permissions list.
 privacy-permission-for-site = { $site } 的{ $permission }
 
