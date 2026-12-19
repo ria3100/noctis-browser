@@ -121,3 +121,5 @@ window-agent-approval-title = 代理確認
 window-agent-approval-site = AI 想在 { $site } 上「{ $action }」
 window-agent-approval-risk = AI 想執行以下操作：{ $reason }
 window-find-case-sensitive = 區分大小寫
+window-copied-page-url = 已拷貝頁面 URL
+window-copied-markdown-link = 已拷貝 Markdown 連結

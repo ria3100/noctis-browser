@@ -121,3 +121,5 @@ window-agent-approval-title = Agent confirmation
 window-agent-approval-site = The AI wants to “{ $action }” on { $site }
 window-agent-approval-risk = The AI wants to do this: { $reason }
 window-find-case-sensitive = Match Case
+window-copied-page-url = Copied page URL
+window-copied-markdown-link = Copied Markdown link

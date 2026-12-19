@@ -121,3 +121,5 @@ window-agent-approval-title = 에이전트 확인
 window-agent-approval-site = AI가 { $site }에서 ‘{ $action }’ 하려고 합니다
 window-agent-approval-risk = AI가 다음 동작을 하려고 합니다: { $reason }
 window-find-case-sensitive = 대소문자 구분
+window-copied-page-url = 페이지 URL을 복사했습니다
+window-copied-markdown-link = Markdown 링크를 복사했습니다

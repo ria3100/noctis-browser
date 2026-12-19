@@ -90,3 +90,5 @@ menu-closed-window = { $title }（窗口，{ $count } 个标签页）
 menu-recently-closed-empty = 没有最近关闭的标签页
 menu-find-submenu = 查找
 menu-use-selection-for-find = 使用所选内容查找
+menu-copy-page-url = 拷贝页面 URL
+menu-copy-markdown-link = 拷贝为 Markdown 链接

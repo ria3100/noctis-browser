@@ -93,3 +93,5 @@ menu-closed-window = { $title } (window, { $count ->
 menu-recently-closed-empty = No Recently Closed Tabs
 menu-find-submenu = Find
 menu-use-selection-for-find = Use Selection for Find
+menu-copy-page-url = Copy Page URL
+menu-copy-markdown-link = Copy as Markdown Link

@@ -150,6 +150,7 @@ impl WindowController {
             ));
         }
         self.layout_approval_bar(page);
+        self.layout_copy_notice(page);
     }
 
     /// Places tab containers and web views to fit the page panel (`page`). Re-applied every time

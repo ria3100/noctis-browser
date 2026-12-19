@@ -23,6 +23,11 @@ const COMMAND_SHIFT: NSEventModifierFlags =
     NSEventModifierFlags(NSEventModifierFlags::Command.0 | NSEventModifierFlags::Shift.0);
 const COMMAND_OPTION: NSEventModifierFlags =
     NSEventModifierFlags(NSEventModifierFlags::Command.0 | NSEventModifierFlags::Option.0);
+const COMMAND_OPTION_SHIFT: NSEventModifierFlags = NSEventModifierFlags(
+    NSEventModifierFlags::Command.0
+        | NSEventModifierFlags::Option.0
+        | NSEventModifierFlags::Shift.0,
+);
 
 thread_local! {
     /// Repopulated with bookmarks each time it opens.
@@ -359,6 +364,24 @@ fn edit_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
             NSMenuItem::separatorItem(mtm),
             item(mtm, &tr!("menu-cut"), Some(sel!(cut:)), "x"),
             item(mtm, &tr!("menu-copy"), Some(sel!(copy:)), "c"),
+            with_modifiers(
+                item(
+                    mtm,
+                    &tr!("menu-copy-page-url"),
+                    Some(sel!(copyPageUrl:)),
+                    "c",
+                ),
+                COMMAND_SHIFT,
+            ),
+            with_modifiers(
+                item(
+                    mtm,
+                    &tr!("menu-copy-markdown-link"),
+                    Some(sel!(copyMarkdownLink:)),
+                    "c",
+                ),
+                COMMAND_OPTION_SHIFT,
+            ),
             item(mtm, &tr!("menu-paste"), Some(sel!(paste:)), "v"),
             item(mtm, &tr!("menu-select-all"), Some(sel!(selectAll:)), "a"),
             NSMenuItem::separatorItem(mtm),

@@ -93,3 +93,5 @@ menu-closed-window = { $title } (ventana, { $count ->
 menu-recently-closed-empty = No hay pestañas cerradas recientemente
 menu-find-submenu = Buscar
 menu-use-selection-for-find = Usar selección para buscar
+menu-copy-page-url = Copiar URL de la página
+menu-copy-markdown-link = Copiar como enlace Markdown

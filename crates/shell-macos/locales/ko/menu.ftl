@@ -90,3 +90,5 @@ menu-closed-window = { $title }(윈도우, 탭 { $count }개)
 menu-recently-closed-empty = 최근에 닫은 탭이 없음
 menu-find-submenu = 찾기
 menu-use-selection-for-find = 선택 항목으로 찾기
+menu-copy-page-url = 페이지 URL 복사
+menu-copy-markdown-link = Markdown 링크로 복사

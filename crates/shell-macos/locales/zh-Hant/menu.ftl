@@ -90,3 +90,5 @@ menu-closed-window = { $title }（視窗，{ $count } 個標籤頁）
 menu-recently-closed-empty = 沒有最近關閉的標籤頁
 menu-find-submenu = 尋找
 menu-use-selection-for-find = 使用所選範圍尋找
+menu-copy-page-url = 拷貝頁面 URL
+menu-copy-markdown-link = 拷貝為 Markdown 連結

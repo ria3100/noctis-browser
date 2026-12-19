@@ -117,3 +117,5 @@ window-agent-approval-title = エージェントの確認
 window-agent-approval-site = AI が { $site } で「{ $action }」をしようとしています
 window-agent-approval-risk = AI が次の操作をしようとしています: { $reason }
 window-find-case-sensitive = 大文字と小文字を区別
+window-copied-page-url = ページの URL をコピーしました
+window-copied-markdown-link = Markdown のリンクをコピーしました

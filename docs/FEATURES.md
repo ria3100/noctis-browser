@@ -62,6 +62,7 @@ A list of noctis features. Every action is also available from the menu bar.
 
 ## Viewing and interacting with pages
 
+- Edit > Copy Page URL (⇧⌘C) and Copy as Markdown Link (⌥⇧⌘C, `[title](url)`) copy the active page's address; a short notice at the top of the page confirms the copy.
 - Find in page (a Liquid Glass bar), zoom, reload, and back/forward (two-finger swipe). The find bar has a Match Case toggle. Edit > Find holds Find…, Find Next, Find Previous and Use Selection for Find (⌘E), which searches for the selected text (in a text field, or on the page).
 - The URL of the hovered link is shown at the bottom left of the page.
 - **Link preview**: Shift-clicking a link (or choosing Preview Link from the context menu) shows it over the page without opening a new tab. Click outside or press Esc to close; Open in Tab turns it into a normal tab.

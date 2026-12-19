@@ -14,6 +14,7 @@ mod browser_import;
 mod chat_column;
 mod context_menu;
 pub(crate) mod cookie_consent;
+mod copy_notice;
 mod downloads_button;
 pub(crate) mod downloads_page;
 pub(crate) mod extension_bridge;
@@ -396,6 +397,9 @@ pub(crate) struct Ivars {
     space_terminals: RefCell<std::collections::HashMap<String, space_terminal::SpaceTerminals>>,
     find_bar: OnceCell<find_bar::FindBar>,
     approval_bar: OnceCell<approval_bar::ApprovalBar>,
+    copy_notice: OnceCell<copy_notice::CopyNotice>,
+    /// Incremented per notice so an earlier timer does not hide a later one.
+    copy_notice_generation: Cell<u64>,
     link_status: OnceCell<link_status::LinkStatus>,
     collapsed_spaces: RefCell<std::collections::HashSet<String>>,
     space_headers: RefCell<Vec<spaces::SpaceHeader>>,
@@ -1922,6 +1926,16 @@ define_class!(
             );
         }
 
+        #[unsafe(method(copyPageUrl:))]
+        fn copy_page_url_action(&self, _sender: Option<&AnyObject>) {
+            self.copy_page_url();
+        }
+
+        #[unsafe(method(copyMarkdownLink:))]
+        fn copy_markdown_link_action(&self, _sender: Option<&AnyObject>) {
+            self.copy_markdown_link();
+        }
+
         #[unsafe(method(allowAgentApproval:))]
         fn allow_agent_approval(&self, _sender: Option<&AnyObject>) {
             self.answer_approval_bar(true);
@@ -2203,6 +2217,7 @@ define_class!(
             // Bilingual translation only when not translated; reverting is done via "Show original".
             let is_bilingual = action == Some(sel!(translatePageBilingual:));
             let is_site_blocking = action == Some(sel!(toggleSiteContentBlocking:));
+            let is_copy_link = action == Some(sel!(copyPageUrl:)) || action == Some(sel!(copyMarkdownLink:));
             if is_site_blocking {
                 let off = self.active_host().is_some_and(|h| {
                     crate::content_blocker::is_exception(self.current_space().as_deref(), &h)
@@ -2262,6 +2277,8 @@ define_class!(
                 !self.is_private() && self.active_host().is_some()
             } else if is_reader {
                 self.active_host().is_some()
+            } else if is_copy_link {
+                self.has_page_url()
             } else if is_site_blocking {
                 crate::content_blocker::enabled() && self.active_host().is_some()
             } else if is_bilingual {

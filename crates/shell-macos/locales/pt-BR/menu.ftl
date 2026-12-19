@@ -93,3 +93,5 @@ menu-closed-window = { $title } (janela, { $count ->
 menu-recently-closed-empty = Nenhuma aba fechada recentemente
 menu-find-submenu = Buscar
 menu-use-selection-for-find = Usar seleção para buscar
+menu-copy-page-url = Copiar URL da página
+menu-copy-markdown-link = Copiar como link Markdown
