@@ -61,6 +61,7 @@ window-find-close = 關閉（Esc）
 
 window-search = 搜尋
 window-palette-placeholder = 搜尋標籤頁、指令、書籤和瀏覽記錄
+window-palette-open-hint = ↩ 新標籤頁   ⇧↩ 目前標籤頁   ⌥↩ Split View   ⌘↩ 預覽
 window-palette-private = 私密
 window-palette-tab = 標籤頁 · { $space }
 window-palette-search = 使用 { $engine } 搜尋「{ $query }」

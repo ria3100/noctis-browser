@@ -61,6 +61,7 @@ window-find-close = Fermer (Échap)
 
 window-search = Rechercher
 window-palette-placeholder = Rechercher dans les onglets, commandes, signets et l’historique
+window-palette-open-hint = ↩ Nouvel onglet   ⇧↩ Cet onglet   ⌥↩ Split View   ⌘↩ Aperçu
 window-palette-private = Privé
 window-palette-tab = Onglet · { $space }
 window-palette-search = Rechercher « { $query } » sur { $engine }

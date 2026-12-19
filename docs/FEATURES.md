@@ -93,6 +93,7 @@ A list of noctis features. Every action is also available from the menu bar.
 
 - ⌘K brings up tabs (across all windows and spaces), menu actions, bookmarks and history, search, and questions to AI, using only the keyboard.
 - Starting with a character limits the results: `:` menu actions, `@` open tabs, `#` bookmarks, `/` history (bookmarks and history of the current space; with nothing after the character, all actions or tabs, the first bookmarks, or recent history), and `>` runs the rest as a shell command in a new space terminal (only when the terminal is enabled, not in private windows). The icon at the left of the field shows the current scope.
+- Pages (addresses, searches, bookmarks, history) open in a new tab with ↩, in the current tab with ⇧↩, in Split View beside the current tab with ⌥↩, and as a preview with ⌘↩ (the same modifiers apply to clicks). A hint at the bottom lists these keys while such results are shown.
 
 ## History, bookmarks and browsing data
 

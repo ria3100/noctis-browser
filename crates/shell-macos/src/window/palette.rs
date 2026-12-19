@@ -14,6 +14,7 @@ use std::cell::{Cell, OnceCell, RefCell};
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::{ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+use objc2_app_kit::NSEventModifierFlags;
 use objc2_app_kit::{
     NSApplication, NSBackingStoreType, NSBox, NSBoxType, NSClickGestureRecognizer, NSColor,
     NSControl, NSControlTextEditingDelegate, NSFocusRingType, NSFont, NSImageView, NSLineBreakMode,
@@ -23,7 +24,7 @@ use objc2_app_kit::{
     NSWindowStyleMask,
 };
 use objc2_foundation::{
-    NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString,
+    NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURL,
 };
 
 use crate::cocoa::{WebViewExt, keep_when_closed};
@@ -45,6 +46,10 @@ const FIELD_FONT_SIZE: f64 = 18.0;
 const MAX_TABS: usize = 6;
 const MAX_COMMANDS: usize = 6;
 const MAX_PAGES: usize = 5;
+const HINT_HEIGHT: f64 = 24.0;
+const HINT_FONT_SIZE: f64 = 11.0;
+/// Virtual key codes of Return and keypad Enter.
+const RETURN_KEYS: [u16; 2] = [36, 76];
 
 enum Action {
     /// Brings another window to the front if needed.
@@ -112,6 +117,8 @@ pub(crate) struct PaletteIvars {
     field: OnceCell<Retained<NSTextField>>,
     icon: OnceCell<Retained<NSImageView>>,
     list: OnceCell<Retained<NSStackView>>,
+    /// Modifier keys for opening pages; shown while a result opens a page.
+    hint: OnceCell<Retained<NSTextField>>,
     entries: RefCell<Vec<Entry>>,
     /// Menu items enabled when the palette opened; titles include the menu path.
     commands: RefCell<Vec<(String, Retained<NSMenuItem>)>>,
@@ -165,7 +172,7 @@ define_class!(
                     self.select((selected + count - 1) % count);
                 }
                 true
-            } else if command == sel!(insertNewline:) {
+            } else if command == sel!(insertNewline:) || command == sel!(insertNewlineIgnoringFieldEditor:) || is_return_key(self.mtm()) {
                 self.run_selected();
                 true
             } else if command == sel!(cancelOperation:) {
@@ -265,7 +272,19 @@ impl Palette {
         list.setSpacing(0.0);
         effect.addSubview(&list);
 
+        let hint = NSTextField::labelWithString(
+            &NSString::from_str(&tr!("window-palette-open-hint")),
+            mtm,
+        );
+        hint.setFont(Some(&NSFont::systemFontOfSize(HINT_FONT_SIZE)));
+        hint.setTextColor(Some(&NSColor::secondaryLabelColor()));
+        hint.setAlignment(objc2_app_kit::NSTextAlignment::Center);
+        hint.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
+        hint.setHidden(true);
+        effect.addSubview(&hint);
+
         let ivars = self.ivars();
+        let _ = ivars.hint.set(hint);
         let _ = ivars.panel.set(panel);
         let _ = ivars.field.set(field);
         let _ = ivars.icon.set(icon);
@@ -477,7 +496,21 @@ impl Palette {
         #[expect(clippy::cast_precision_loss, reason = "the row count is small")]
         let list_height = ivars.entries.borrow().len().min(MAX_ROWS) as f64 * ROW_HEIGHT;
         let padding = if list_height > 0.0 { 8.0 } else { 0.0 };
-        let height = FIELD_HEIGHT + list_height + padding;
+        let opens_pages = ivars
+            .entries
+            .borrow()
+            .iter()
+            .take(MAX_ROWS)
+            .any(|e| matches!(e.action, Action::Open(_)));
+        let hint_height = if opens_pages { HINT_HEIGHT } else { 0.0 };
+        if let Some(hint) = ivars.hint.get() {
+            hint.setHidden(!opens_pages);
+            hint.setFrame(NSRect::new(
+                NSPoint::new(12.0, 4.0),
+                NSSize::new(WIDTH - 24.0, HINT_HEIGHT - 8.0),
+            ));
+        }
+        let height = FIELD_HEIGHT + list_height + padding + hint_height;
         let mut frame = panel.frame();
         // Keep the top edge fixed while resizing.
         frame.origin.y += frame.size.height - height;
@@ -491,7 +524,7 @@ impl Palette {
             icon.setFrameOrigin(NSPoint::new(18.0, height - FIELD_HEIGHT));
         }
         list.setFrame(NSRect::new(
-            NSPoint::new(6.0, padding / 2.0),
+            NSPoint::new(6.0, hint_height + padding / 2.0),
             NSSize::new(WIDTH - 12.0, list_height),
         ));
         self.select(0);
@@ -631,7 +664,7 @@ impl Palette {
             }
             Action::Open(url) => {
                 if let Some(owner) = owner {
-                    owner.open_in_new_tab(url.as_str());
+                    open_page(&owner, &url);
                 }
             }
             Action::Ask(text) => {
@@ -645,6 +678,37 @@ impl Palette {
                 }
             }
         }
+    }
+}
+
+/// Whether the key being handled is Return or Enter, including with ⌘, which the field editor
+/// does not turn into insertNewline:.
+fn is_return_key(mtm: MainThreadMarker) -> bool {
+    NSApplication::sharedApplication(mtm)
+        .currentEvent()
+        .is_some_and(|e| {
+            e.r#type() == objc2_app_kit::NSEventType::KeyDown && RETURN_KEYS.contains(&e.keyCode())
+        })
+}
+
+/// Opens a page by the modifiers held: none for a new tab, ⇧ for the current tab, ⌥ for Split
+/// View, ⌘ for a preview.
+fn open_page(owner: &WindowController, url: &url::Url) {
+    let flags = NSApplication::sharedApplication(owner.mtm())
+        .currentEvent()
+        .map_or(NSEventModifierFlags::empty(), |e| e.modifierFlags());
+    if flags.contains(NSEventModifierFlags::Command) {
+        if let Some(url) = NSURL::URLWithString(&NSString::from_str(url.as_str())) {
+            owner.show_peek(&url);
+        }
+    } else if flags.contains(NSEventModifierFlags::Option) {
+        owner.split_with_url(url);
+    } else if flags.contains(NSEventModifierFlags::Shift)
+        && let Some(web_view) = owner.active_web_view()
+    {
+        crate::webkit::load(&web_view, url);
+    } else {
+        owner.open_in_new_tab(url.as_str());
     }
 }
 

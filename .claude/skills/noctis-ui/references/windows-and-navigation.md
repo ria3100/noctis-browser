@@ -128,7 +128,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   The divider is a `SplitDivider` placed on the panel (grab width `DIVIDER_GRAB_WIDTH`, left-right arrow cursor); dragging changes the left ratio.
   Each side is at least `MIN_PANE_WIDTH` (200pt), and it snaps to 50:50 within `SNAP_DISTANCE` (20pt) of center.
   Double-click resets to 50:50. The ratio is saved in the session.
-- Command palette (`window/palette.rs`, ⌘K): a borderless panel floating near the top of the window (`Menu` material, 14pt corners). A leading `:` `>` `@` `#` `/` limits the results to commands, a terminal command, tabs, bookmarks or history; the field icon changes to show the scope.
+- Command palette (`window/palette.rs`, ⌘K): a borderless panel floating near the top of the window (`Menu` material, 14pt corners). A leading `:` `>` `@` `#` `/` limits the results to commands, a terminal command, tabs, bookmarks or history; the field icon changes to show the scope. While results open pages, a centered 11pt secondary label at the bottom lists the modifiers (↩ new tab, ⇧↩ this tab, ⌥↩ Split View, ⌘↩ preview; `open_page`).
 
 **Differences from the standard AppKit approach**
 - The standard is `NSSplitViewController` with `NSSplitViewItem::sidebarWithViewController`. On macOS 26

@@ -178,9 +178,22 @@ impl WindowController {
             self.unsplit();
             return;
         }
-        let Some(left) = self.ivars().active_tab.get() else {
-            return;
-        };
+        if self.split_new_tab().is_some() {
+            self.select_address_bar();
+        }
+    }
+
+    /// Opens `url` in a new tab paired to the right of the active tab, ending any current split.
+    pub(crate) fn split_with_url(&self, url: &url::Url) {
+        self.unsplit();
+        if let Some(web_view) = self.split_new_tab() {
+            crate::webkit::load(&web_view, url);
+        }
+    }
+
+    /// Opens a blank tab to the right of the active tab and pairs them, focusing the new one.
+    fn split_new_tab(&self) -> Option<Retained<WKWebView>> {
+        let left = self.ivars().active_tab.get()?;
         let space = self
             .ivars()
             .tabs
@@ -194,12 +207,10 @@ impl WindowController {
             &configuration,
             super::tabs::Activation::Background,
         );
-        let Some(right) = self.tab_of(&web_view) else {
-            return;
-        };
+        let right = self.tab_of(&web_view)?;
         self.ivars().split.set(Some((left, right)));
         self.activate_tab(right);
-        self.select_address_bar();
+        Some(web_view)
     }
 
     pub(crate) fn focus_split_web_view(&self, web_view: &WKWebView) {

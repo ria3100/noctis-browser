@@ -61,6 +61,7 @@ window-find-close = Close (Esc)
 
 window-search = Search
 window-palette-placeholder = Search tabs, commands, bookmarks and history
+window-palette-open-hint = ↩ New Tab   ⇧↩ This Tab   ⌥↩ Split View   ⌘↩ Preview
 window-palette-private = Private
 window-palette-tab = Tab · { $space }
 window-palette-search = Search { $engine } for “{ $query }”

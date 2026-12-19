@@ -61,6 +61,7 @@ window-find-close = Schließen (Esc)
 
 window-search = Suchen
 window-palette-placeholder = Tabs, Befehle, Lesezeichen und Verlauf durchsuchen
+window-palette-open-hint = ↩ Neuer Tab   ⇧↩ Dieser Tab   ⌥↩ Split View   ⌘↩ Vorschau
 window-palette-private = Privat
 window-palette-tab = Tab · { $space }
 window-palette-search = Mit { $engine } nach „{ $query }“ suchen

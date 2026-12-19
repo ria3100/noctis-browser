@@ -61,6 +61,7 @@ window-find-close = 닫기(Esc)
 
 window-search = 검색
 window-palette-placeholder = 탭, 명령, 책갈피, 방문 기록 검색
+window-palette-open-hint = ↩ 새로운 탭   ⇧↩ 이 탭   ⌥↩ Split View   ⌘↩ 미리보기
 window-palette-private = 개인정보 보호
 window-palette-tab = 탭 · { $space }
 window-palette-search = { $engine }에서 ‘{ $query }’ 검색

@@ -61,6 +61,7 @@ window-find-close = Cerrar (Esc)
 
 window-search = Buscar
 window-palette-placeholder = Buscar pestañas, comandos, marcadores e historial
+window-palette-open-hint = ↩ Nueva pestaña   ⇧↩ Esta pestaña   ⌥↩ Split View   ⌘↩ Previsualización
 window-palette-private = Privada
 window-palette-tab = Pestaña · { $space }
 window-palette-search = Buscar “{ $query }” en { $engine }

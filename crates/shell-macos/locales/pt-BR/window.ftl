@@ -61,6 +61,7 @@ window-find-close = Fechar (Esc)
 
 window-search = Buscar
 window-palette-placeholder = Buscar abas, comandos, favoritos e histórico
+window-palette-open-hint = ↩ Nova Aba   ⇧↩ Esta Aba   ⌥↩ Split View   ⌘↩ Pré-visualização
 window-palette-private = Privada
 window-palette-tab = Aba · { $space }
 window-palette-search = Buscar “{ $query }” no { $engine }

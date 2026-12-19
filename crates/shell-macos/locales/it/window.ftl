@@ -61,6 +61,7 @@ window-find-close = Chiudi (Esc)
 
 window-search = Cerca
 window-palette-placeholder = Cerca pannelli, comandi, preferiti e cronologia
+window-palette-open-hint = ↩ Nuovo pannello   ⇧↩ Questo pannello   ⌥↩ Split View   ⌘↩ Anteprima
 window-palette-private = Privata
 window-palette-tab = Pannello · { $space }
 window-palette-search = Cerca “{ $query }” su { $engine }

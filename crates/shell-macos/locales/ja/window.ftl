@@ -59,6 +59,7 @@ window-find-close = 閉じる（esc）
 
 window-search = 検索
 window-palette-placeholder = タブ、コマンド、ブックマーク、履歴を検索
+window-palette-open-hint = ↩ 新しいタブ   ⇧↩ このタブ   ⌥↩ Split View   ⌘↩ プレビュー
 window-palette-private = プライベート
 window-palette-tab = タブ · { $space }
 window-palette-search = { $engine } で「{ $query }」を検索
