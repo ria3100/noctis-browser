@@ -49,7 +49,7 @@ A list of noctis features. Every action is also available from the menu bar.
 
 ## Address bar and search
 
-- A capsule-shaped address bar. Entering a URL opens it; anything else is searched. Clicking it selects all of its contents.
+- A capsule-shaped address bar. Entering a URL opens it; anything else is searched. Clicking it selects all of its contents. Esc while editing closes the suggestions and puts back the current page's address, selected (with an input method composing, the first Esc cancels the composition).
 - While typing, suggestions come from open tabs (in windows of the same kind; choosing one switches to that tab), bookmarks and history. The address bar also completes the first matching site inline, with the completed part selected: ⇥ or → accepts it, ⌫ removes it, and Enter opens the completed address.
 - **Search engine suggestions** (Settings > Browsing > Search, off by default): sends what you type to the search engine and adds its suggestions to the list (Google, DuckDuckGo and Brave Search; Bing and Yahoo! JAPAN have none). Never sent from private windows.
 - On pages with a password field, a key button appears in the address bar (it also appears or disappears for fields added after loading). Clicking it opens the macOS Passwords app (also available from Edit > Open Passwords App). Browsers built on WKWebView cannot read iCloud Keychain passwords, so there is no autofill.

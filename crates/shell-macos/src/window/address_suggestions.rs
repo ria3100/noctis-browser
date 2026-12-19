@@ -238,9 +238,18 @@ impl WindowController {
         }
     }
 
-    /// ↑↓ choose a suggestion, Esc closes the list, ⇥ accepts an inline completion. Returns true
-    /// if handled.
+    /// ↑↓ choose a suggestion, Esc closes the list and puts back the page's address (selected),
+    /// ⇥ accepts an inline completion. Returns true if handled.
     pub(crate) fn address_bar_command(&self, text_view: &NSTextView, command: Sel) -> bool {
+        if command == sel!(cancelOperation:) {
+            self.hide_suggestions();
+            self.refresh_active_tab_info(super::AddressText::Replace);
+            if let Some(address_bar) = self.ivars().address_bar.get() {
+                text_view.setString(&address_bar.stringValue());
+            }
+            text_view.setSelectedRange(NSRange::new(0, text_view.string().length()));
+            return true;
+        }
         if command == sel!(insertTab:) {
             let range = text_view.selectedRange();
             let length = text_view.string().length();
@@ -268,10 +277,6 @@ impl WindowController {
             1
         } else if command == sel!(moveUp:) {
             -1
-        } else if command == sel!(cancelOperation:) {
-            text_view.setString(&NSString::from_str(&popup.typed()));
-            self.hide_suggestions();
-            return true;
         } else {
             return false;
         };
