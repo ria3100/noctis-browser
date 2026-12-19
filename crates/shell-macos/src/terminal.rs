@@ -40,6 +40,11 @@ struct Runtime {
 
 thread_local! {
     static RUNTIME: OnceCell<Option<Runtime>> = const { OnceCell::new() };
+    /// Config the app uses; replaced and freed when settings change.
+    static CONFIG: Cell<gt::ghostty_config_t> = const { Cell::new(ptr::null_mut()) };
+    /// Bottom terminal panels, re-themed when settings change.
+    static PANELS: RefCell<Vec<objc2::rc::Weak<NSView>>> =
+        const { RefCell::new(Vec::new()) };
 }
 
 /// Kept here so `wakeup`, which may run on any thread, can reach it for ghostty_app_tick.
@@ -79,25 +84,7 @@ fn create_runtime() -> Option<Runtime> {
             eprintln!("noctis: could not initialize libghostty");
             return None;
         }
-        // Load the user's Ghostty config files (~/.config/ghostty/config, ...).
-        let config = gt::ghostty_config_new();
-        gt::ghostty_config_load_default_files(config);
-        gt::ghostty_config_load_recursive_files(config);
-        // Transparent background, so the blur behind it shows through.
-        if let Some(path) = write_overrides() {
-            gt::ghostty_config_load_file(config, path.as_ptr());
-            let _ = std::fs::remove_file(path.to_string_lossy().as_ref());
-        }
-        gt::ghostty_config_finalize(config);
-        for i in 0..gt::ghostty_config_diagnostics_count(config) {
-            let diagnostic = gt::ghostty_config_get_diagnostic(config, i);
-            if !diagnostic.message.is_null() {
-                eprintln!(
-                    "noctis: Ghostty configuration: {}",
-                    CStr::from_ptr(diagnostic.message).to_string_lossy()
-                );
-            }
-        }
+        let config = load_config();
         let runtime = gt::ghostty_runtime_config_s {
             userdata: ptr::null_mut(),
             supports_selection_clipboard: false,
@@ -114,8 +101,104 @@ fn create_runtime() -> Option<Runtime> {
             return None;
         }
         APP.store(app, std::sync::atomic::Ordering::Release);
+        CONFIG.with(|c| c.set(config));
+        apply_color_scheme(app);
         Some(Runtime { app })
     }
+}
+
+/// The user's Ghostty config files (~/.config/ghostty/config, ...) followed by noctis settings.
+fn load_config() -> gt::ghostty_config_t {
+    // SAFETY: Uses the config as libghostty returned it; the override path is NUL-terminated and
+    // outlives the call; diagnostics are null-checked.
+    unsafe {
+        let config = gt::ghostty_config_new();
+        gt::ghostty_config_load_default_files(config);
+        gt::ghostty_config_load_recursive_files(config);
+        if let Some(path) = write_overrides() {
+            gt::ghostty_config_load_file(config, path.as_ptr());
+            let _ = std::fs::remove_file(path.to_string_lossy().as_ref());
+        }
+        gt::ghostty_config_finalize(config);
+        for i in 0..gt::ghostty_config_diagnostics_count(config) {
+            let diagnostic = gt::ghostty_config_get_diagnostic(config, i);
+            if !diagnostic.message.is_null() {
+                eprintln!(
+                    "noctis: Ghostty configuration: {}",
+                    CStr::from_ptr(diagnostic.message).to_string_lossy()
+                );
+            }
+        }
+        config
+    }
+}
+
+/// Applies changed terminal settings to running terminals.
+pub fn apply_settings() {
+    let app = RUNTIME.with(|cell| cell.get().and_then(|r| r.as_ref().map(|r| r.app)));
+    if let Some(app) = app {
+        let config = load_config();
+        // SAFETY: `app` is live; the previous config is no longer used once the new one is set.
+        unsafe {
+            gt::ghostty_app_update_config(app, config);
+            let old = CONFIG.with(|c| c.replace(config));
+            if !old.is_null() {
+                gt::ghostty_config_free(old);
+            }
+        }
+        apply_color_scheme(app);
+    }
+    PANELS.with(|list| {
+        list.borrow_mut().retain(|weak| {
+            weak.load()
+                .inspect(|panel| set_panel_appearance(panel))
+                .is_some()
+        });
+    });
+}
+
+/// Which side of `light:…,dark:…` themes to use; `appearance` decides for the System setting.
+fn color_scheme(appearance: &objc2_app_kit::NSAppearance) -> gt::ghostty_color_scheme_e {
+    let dark = match crate::terminal_settings::theme() {
+        crate::terminal_settings::Theme::Dark => true,
+        crate::terminal_settings::Theme::Light => false,
+        crate::terminal_settings::Theme::System => crate::ui::is_dark(appearance),
+    };
+    if dark {
+        gt::GHOSTTY_COLOR_SCHEME_DARK
+    } else {
+        gt::GHOSTTY_COLOR_SCHEME_LIGHT
+    }
+}
+
+fn apply_color_scheme(app: gt::ghostty_app_t) {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let appearance = objc2_app_kit::NSApplication::sharedApplication(mtm).effectiveAppearance();
+    // SAFETY: `app` is live.
+    unsafe { gt::ghostty_app_set_color_scheme(app, color_scheme(&appearance)) };
+}
+
+/// Dark or light per the setting; inherited from the window for System.
+fn set_panel_appearance(panel: &NSView) {
+    // SAFETY: Reads AppKit-defined constants.
+    let (aqua, dark) = unsafe {
+        (
+            objc2_app_kit::NSAppearanceNameAqua,
+            objc2_app_kit::NSAppearanceNameDarkAqua,
+        )
+    };
+    let name = match crate::terminal_settings::theme() {
+        crate::terminal_settings::Theme::Dark => Some(dark),
+        crate::terminal_settings::Theme::Light => Some(aqua),
+        crate::terminal_settings::Theme::System => None,
+    };
+    let appearance = name.and_then(objc2_app_kit::NSAppearance::appearanceNamed);
+    objc2_app_kit::NSAppearanceCustomization::setAppearance(panel, appearance.as_deref());
+    // The tint color is resolved when set, so set it again for the new appearance.
+    let active = panel.window().is_none_or(|window| window.isMainWindow());
+    set_panel_active(panel, active);
 }
 
 /// Runs `work` later on the main thread, keeping AppKit out of libghostty callbacks.
@@ -503,6 +586,13 @@ define_class!(
             self.update_scale();
         }
 
+        #[unsafe(method(viewDidChangeEffectiveAppearance))]
+        fn view_did_change_effective_appearance(&self) {
+            // SAFETY: Calls NSView's viewDidChangeEffectiveAppearance.
+            let _: () = unsafe { msg_send![super(self), viewDidChangeEffectiveAppearance] };
+            self.update_color_scheme();
+        }
+
         #[unsafe(method(viewDidMoveToWindow))]
         fn view_did_move_to_window(&self) {
             // SAFETY: Calls NSView's viewDidMoveToWindow.
@@ -808,6 +898,7 @@ impl TerminalView {
         generation.set(generation.get() + 1);
         self.update_display();
         self.update_scale();
+        self.update_color_scheme();
         let focused = self
             .window()
             .and_then(|w| w.firstResponder())
@@ -819,6 +910,19 @@ impl TerminalView {
             });
         self.set_focus(focused);
         true
+    }
+
+    /// Follows the view's own appearance, so terminals in private (dark) windows match them.
+    fn update_color_scheme(&self) {
+        let surface = self.ivars().surface.get();
+        if surface.is_null() {
+            return;
+        }
+        let view: &NSView = self;
+        let scheme =
+            color_scheme(&objc2_app_kit::NSAppearanceCustomization::effectiveAppearance(view));
+        // SAFETY: The surface is live while stored in the ivar.
+        unsafe { gt::ghostty_surface_set_color_scheme(surface, scheme) };
     }
 
     pub fn set_working_directory(&self, dir: std::path::PathBuf) {
@@ -1274,12 +1378,11 @@ define_class!(
     }
 );
 
-/// Ghostty config applied only inside noctis; the user's config file is untouched.
-const CONFIG_OVERRIDES: &str = "background-opacity = 0\n";
-
+/// Writes the settings overrides to a temporary file for libghostty to load; the user's config
+/// file is untouched.
 fn write_overrides() -> Option<std::ffi::CString> {
     let path = std::env::temp_dir().join(format!("noctis-ghostty-{}.conf", std::process::id()));
-    std::fs::write(&path, CONFIG_OVERRIDES).ok()?;
+    std::fs::write(&path, crate::terminal_settings::config_overrides()).ok()?;
     std::ffi::CString::new(path.to_str()?).ok()
 }
 
@@ -1289,7 +1392,7 @@ const BACKDROP_ACTIVE_TINT_ALPHA: f64 = 0.95;
 /// Backdrop tint opacity while inactive (10% shows through).
 const BACKDROP_INACTIVE_TINT_ALPHA: f64 = 0.9;
 
-/// Blurred backdrop behind the terminal, always dark: Ghostty color schemes assume dark.
+/// Blurred backdrop behind the terminal.
 fn make_backdrop(
     mtm: MainThreadMarker,
     frame: NSRect,
@@ -1299,11 +1402,6 @@ fn make_backdrop(
     backdrop.setAutoresizingMask(
         NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable,
     );
-    // SAFETY: Passes an AppKit constant name.
-    let dark = unsafe {
-        objc2_app_kit::NSAppearance::appearanceNamed(objc2_app_kit::NSAppearanceNameDarkAqua)
-    };
-    objc2_app_kit::NSAppearanceCustomization::setAppearance(&*backdrop, dark.as_deref());
     crate::ui::set_translucent_backdrop_active(
         &backdrop,
         true,
@@ -1338,6 +1436,8 @@ pub fn make_panel(mtm: MainThreadMarker, frame: NSRect) -> Retained<NSView> {
     let height = frame.size.height;
     let backdrop = make_backdrop(mtm, NSRect::new(NSPoint::new(0.0, 0.0), frame.size));
     panel.addSubview(&backdrop);
+    set_panel_appearance(&panel);
+    PANELS.with(|list| list.borrow_mut().push(objc2::rc::Weak::from(&*panel)));
     // Pin to all four edges with constraints: autoresizing drifts when the panel height goes to 0
     // and back while toggling, leaving the backdrop shrunk.
     backdrop.setTranslatesAutoresizingMaskIntoConstraints(false);

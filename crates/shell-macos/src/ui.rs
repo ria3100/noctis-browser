@@ -281,6 +281,14 @@ impl FloatingGlass {
     }
 }
 
+pub(crate) fn is_dark(appearance: &NSAppearance) -> bool {
+    // SAFETY: Reads AppKit-defined constants.
+    let (aqua, dark) = unsafe { (NSAppearanceNameAqua, NSAppearanceNameDarkAqua) };
+    appearance
+        .bestMatchFromAppearancesWithNames(&NSArray::from_slice(&[aqua, dark]))
+        .is_some_and(|name| name.isEqualToString(dark))
+}
+
 /// Label color at `light_alpha` or `dark_alpha` by theme. Resolved at draw time, so it follows theme changes.
 pub(crate) fn label_fill_color(light_alpha: f64, dark_alpha: f64) -> Retained<NSColor> {
     appearance_color(

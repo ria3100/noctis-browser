@@ -35,7 +35,7 @@ thread_local! {
 
 /// `exit_code` is negative when unknown.
 pub(crate) fn terminal_command_finished(view: &TerminalView, exit_code: i16, duration: Duration) {
-    if duration < NOTIFY_AFTER || watched(view) {
+    if duration < NOTIFY_AFTER || watched(view) || !crate::terminal_settings::notify_finished() {
         return;
     }
     let Some((controller, place)) = locate(view) else {

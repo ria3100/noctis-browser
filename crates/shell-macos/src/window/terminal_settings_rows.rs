@@ -1,0 +1,184 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Terminal section of the General settings pane.
+
+use objc2::rc::Retained;
+use objc2::runtime::Sel;
+use objc2::{MainThreadOnly, sel};
+use objc2_app_kit::{NSPopUpButton, NSSwitch, NSTextField, NSView};
+use objc2_foundation::NSString;
+
+use super::WindowController;
+use super::settings_window::Row;
+use crate::cocoa::TargetAction;
+use crate::terminal_settings::{self as settings, FONT_SIZES, SCROLLBACK_SIZES, Theme};
+
+const FIELD_WIDTH: f64 = 200.0;
+
+impl WindowController {
+    pub(super) fn terminal_settings_rows(&self) -> Vec<Row> {
+        let themes: Vec<String> = Theme::ALL.iter().map(|t| t.title()).collect();
+        let current_theme = settings::theme();
+        let sizes: Vec<String> = FONT_SIZES
+            .iter()
+            .map(|&s| {
+                if s == 0 {
+                    tr!("settings-terminal-from-ghostty")
+                } else {
+                    tr!("settings-terminal-points", size = s)
+                }
+            })
+            .collect();
+        let scrollback: Vec<String> = SCROLLBACK_SIZES
+            .iter()
+            .map(|&s| {
+                if s == 0 {
+                    tr!("settings-terminal-from-ghostty")
+                } else {
+                    tr!("settings-terminal-megabytes", size = s)
+                }
+            })
+            .collect();
+        let popup = |titles: &[String], selected: usize, action: Sel| {
+            let items: Vec<(&str, isize)> = titles.iter().map(|t| (t.as_str(), 0)).collect();
+            self.settings_popup(&items, selected, action)
+        };
+        vec![
+            Row {
+                title: tr!("settings-terminal-theme"),
+                description: Some(tr!("settings-terminal-theme-description")),
+                control: popup(
+                    &themes,
+                    Theme::ALL
+                        .iter()
+                        .position(|&t| t == current_theme)
+                        .unwrap_or(0),
+                    sel!(terminalThemeChanged:),
+                ),
+            },
+            Row {
+                title: tr!("settings-terminal-theme-name"),
+                description: Some(tr!("settings-terminal-theme-name-description")),
+                control: self
+                    .settings_text_field(&settings::theme_name(), sel!(terminalThemeNameChanged:)),
+            },
+            Row {
+                title: tr!("settings-terminal-font"),
+                description: None,
+                control: self
+                    .settings_text_field(&settings::font_family(), sel!(terminalFontChanged:)),
+            },
+            Row {
+                title: tr!("settings-terminal-font-size"),
+                description: None,
+                control: popup(
+                    &sizes,
+                    FONT_SIZES
+                        .iter()
+                        .position(|&s| s == settings::font_size())
+                        .unwrap_or(0),
+                    sel!(terminalFontSizeChanged:),
+                ),
+            },
+            Row {
+                title: tr!("settings-terminal-scrollback"),
+                description: Some(tr!("settings-terminal-scrollback-description")),
+                control: popup(
+                    &scrollback,
+                    SCROLLBACK_SIZES
+                        .iter()
+                        .position(|&s| s == settings::scrollback_megabytes())
+                        .unwrap_or(0),
+                    sel!(terminalScrollbackChanged:),
+                ),
+            },
+            Row {
+                title: tr!("settings-terminal-option-as-meta"),
+                description: Some(tr!("settings-terminal-option-as-meta-description")),
+                control: self.settings_switch(
+                    settings::option_as_meta(),
+                    sel!(terminalOptionAsMetaChanged:),
+                ),
+            },
+            Row {
+                title: tr!("settings-terminal-notify"),
+                description: Some(tr!("settings-terminal-notify-description")),
+                control: self
+                    .settings_switch(settings::notify_finished(), sel!(terminalNotifyChanged:)),
+            },
+        ]
+    }
+
+    /// Text field that sends `action` when editing ends; empty shows "Ghostty config".
+    fn settings_text_field(&self, value: &str, action: Sel) -> Retained<NSView> {
+        let field = NSTextField::textFieldWithString(&NSString::from_str(value), self.mtm());
+        field.setPlaceholderString(Some(&NSString::from_str(&tr!(
+            "settings-terminal-from-ghostty"
+        ))));
+        if let Some(cell) = field.cell() {
+            cell.setSendsActionOnEndEditing(true);
+        }
+        field.set_target_action(self, action);
+        field
+            .widthAnchor()
+            .constraintEqualToConstant(FIELD_WIDTH)
+            .setActive(true);
+        Retained::into_super(Retained::into_super(field))
+    }
+}
+
+fn index(sender: &NSPopUpButton) -> usize {
+    usize::try_from(sender.indexOfSelectedItem()).unwrap_or(0)
+}
+
+fn is_on(sender: &NSSwitch) -> bool {
+    sender.state() == objc2_app_kit::NSControlStateValueOn
+}
+
+pub(super) fn theme_changed(sender: &NSPopUpButton) {
+    if let Some(&theme) = Theme::ALL.get(index(sender)) {
+        settings::set_theme(theme);
+        crate::terminal::apply_settings();
+    }
+}
+
+pub(super) fn theme_name_changed(sender: &NSTextField) {
+    let value = sender.stringValue().to_string();
+    if value.trim() != settings::theme_name() {
+        settings::set_theme_name(&value);
+        crate::terminal::apply_settings();
+    }
+}
+
+pub(super) fn font_changed(sender: &NSTextField) {
+    let value = sender.stringValue().to_string();
+    if value.trim() != settings::font_family() {
+        settings::set_font_family(&value);
+        crate::terminal::apply_settings();
+    }
+}
+
+pub(super) fn font_size_changed(sender: &NSPopUpButton) {
+    if let Some(&size) = FONT_SIZES.get(index(sender)) {
+        settings::set_font_size(size);
+        crate::terminal::apply_settings();
+    }
+}
+
+pub(super) fn scrollback_changed(sender: &NSPopUpButton) {
+    if let Some(&size) = SCROLLBACK_SIZES.get(index(sender)) {
+        settings::set_scrollback_megabytes(size);
+        crate::terminal::apply_settings();
+    }
+}
+
+pub(super) fn option_as_meta_changed(sender: &NSSwitch) {
+    settings::set_option_as_meta(is_on(sender));
+    crate::terminal::apply_settings();
+}
+
+pub(super) fn notify_changed(sender: &NSSwitch) {
+    settings::set_notify_finished(is_on(sender));
+}

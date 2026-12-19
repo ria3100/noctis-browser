@@ -53,6 +53,7 @@ mod tab_menu;
 pub(crate) mod tab_sleep;
 mod tabs;
 mod terminal_notify;
+mod terminal_settings_rows;
 mod terminal_strip;
 mod toolbar;
 mod toolbar_button;
@@ -1906,6 +1907,41 @@ define_class!(
                     web_view.reload_page();
                 }
             }
+        }
+
+        #[unsafe(method(terminalThemeChanged:))]
+        fn terminal_theme_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
+            terminal_settings_rows::theme_changed(sender);
+        }
+
+        #[unsafe(method(terminalThemeNameChanged:))]
+        fn terminal_theme_name_changed(&self, sender: &NSTextField) {
+            terminal_settings_rows::theme_name_changed(sender);
+        }
+
+        #[unsafe(method(terminalFontChanged:))]
+        fn terminal_font_changed(&self, sender: &NSTextField) {
+            terminal_settings_rows::font_changed(sender);
+        }
+
+        #[unsafe(method(terminalFontSizeChanged:))]
+        fn terminal_font_size_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
+            terminal_settings_rows::font_size_changed(sender);
+        }
+
+        #[unsafe(method(terminalScrollbackChanged:))]
+        fn terminal_scrollback_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
+            terminal_settings_rows::scrollback_changed(sender);
+        }
+
+        #[unsafe(method(terminalOptionAsMetaChanged:))]
+        fn terminal_option_as_meta_changed(&self, sender: &objc2_app_kit::NSSwitch) {
+            terminal_settings_rows::option_as_meta_changed(sender);
+        }
+
+        #[unsafe(method(terminalNotifyChanged:))]
+        fn terminal_notify_changed(&self, sender: &objc2_app_kit::NSSwitch) {
+            terminal_settings_rows::notify_changed(sender);
         }
 
         #[unsafe(method(closeWindowShortcutChanged:))]

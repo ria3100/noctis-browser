@@ -69,6 +69,8 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   the same applies around the toolbar and page). This is the opposite of the macOS default (opaque when inactive) and is the owner's choice.
   The agent column (85% active, 75% inactive) and terminal (95%, 90%) likewise stay translucent when inactive, via
   `set_translucent_backdrop_active`. The new tab page uses the same opacity as the agent column.
+  The terminal panel takes its appearance from the terminal theme setting (`terminal::set_panel_appearance`: dark, light, or inherited),
+  so its backdrop, strip and Ghostty color scheme can differ from the window's.
 - Width changes by dragging the right edge (`SidebarDivider`) within `SIDEBAR_MIN_WIDTH`–`SIDEBAR_MAX_WIDTH` (160–480pt, default 240pt).
   Narrower than `SIDEBAR_COMPACT_THRESHOLD` (110pt), it becomes compact (`SIDEBAR_COMPACT_WIDTH` 52pt, icons only).
   Width is saved in NSUserDefaults `SidebarWidth` (not exposed in Settings).

@@ -730,55 +730,63 @@ impl WindowController {
         ]
     }
 
+    fn general_sections(&self) -> Vec<(Option<String>, Vec<Row>)> {
+        vec![
+            (
+                None,
+                std::iter::once(self.default_browser_row())
+                    .chain(self.language_rows())
+                    .collect(),
+            ),
+            (
+                Some(tr!("settings-search")),
+                vec![Row {
+                    title: tr!("settings-search-engine"),
+                    description: Some(tr!("settings-search-engine-description")),
+                    control: self.search_engine_popup(),
+                }],
+            ),
+            (
+                Some(tr!("settings-translation")),
+                vec![Row {
+                    title: tr!("settings-page-translation"),
+                    description: Some(tr!("settings-page-translation-description")),
+                    control: self.translation_popup(),
+                }],
+            ),
+            (
+                Some(tr!("settings-development")),
+                vec![self.use_terminal_row()],
+            ),
+            (
+                Some(tr!("settings-terminal")),
+                self.terminal_settings_rows(),
+            ),
+            (
+                None,
+                vec![Row {
+                    title: tr!("settings-close-window-shortcut"),
+                    description: Some(tr!("settings-close-window-shortcut-description")),
+                    control: self.settings_switch(
+                        super::settings::close_window_shortcut_enabled(),
+                        sel!(closeWindowShortcutChanged:),
+                    ),
+                }],
+            ),
+            (
+                None,
+                vec![Row {
+                    title: tr!("settings-tour"),
+                    description: Some(tr!("settings-tour-description")),
+                    control: self.settings_button(&tr!("settings-tour-show"), sel!(showTour:)),
+                }],
+            ),
+        ]
+    }
+
     fn settings_sections(&self, pane: Pane) -> Vec<(Option<String>, Vec<Row>)> {
         match pane {
-            Pane::General => vec![
-                (
-                    None,
-                    std::iter::once(self.default_browser_row())
-                        .chain(self.language_rows())
-                        .collect(),
-                ),
-                (
-                    Some(tr!("settings-search")),
-                    vec![Row {
-                        title: tr!("settings-search-engine"),
-                        description: Some(tr!("settings-search-engine-description")),
-                        control: self.search_engine_popup(),
-                    }],
-                ),
-                (
-                    Some(tr!("settings-translation")),
-                    vec![Row {
-                        title: tr!("settings-page-translation"),
-                        description: Some(tr!("settings-page-translation-description")),
-                        control: self.translation_popup(),
-                    }],
-                ),
-                (
-                    Some(tr!("settings-development")),
-                    vec![self.use_terminal_row()],
-                ),
-                (
-                    None,
-                    vec![Row {
-                        title: tr!("settings-close-window-shortcut"),
-                        description: Some(tr!("settings-close-window-shortcut-description")),
-                        control: self.settings_switch(
-                            super::settings::close_window_shortcut_enabled(),
-                            sel!(closeWindowShortcutChanged:),
-                        ),
-                    }],
-                ),
-                (
-                    None,
-                    vec![Row {
-                        title: tr!("settings-tour"),
-                        description: Some(tr!("settings-tour-description")),
-                        control: self.settings_button(&tr!("settings-tour-show"), sel!(showTour:)),
-                    }],
-                ),
-            ],
+            Pane::General => self.general_sections(),
             Pane::Appearance => self.appearance_sections(),
             Pane::Tabs => vec![
                 (
