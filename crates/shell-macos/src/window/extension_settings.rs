@@ -38,6 +38,9 @@ const KIND_PINNED: &str = "pinned";
 const KIND_OPTIONS: &str = "options";
 const KIND_REMOVE: &str = "remove";
 const KIND_UPDATE: &str = "update";
+const KIND_ACCESS: &str = "access";
+/// Followed by `<id>:<host>`.
+const KIND_SITE: &str = "site";
 
 impl WindowController {
     pub(super) fn extension_sections(&self) -> Vec<(Option<String>, Vec<Row>)> {
@@ -152,6 +155,7 @@ impl WindowController {
             description: Some(tr!("extensions-private-description")),
             control: self.extension_switch(entry.private, &format!("{KIND_PRIVATE}:{}", entry.id)),
         });
+        rows.extend(self.site_access_rows(entry));
         rows.push(Row {
             title: tr!("extensions-pin"),
             description: Some(tr!("extensions-pin-description")),
@@ -173,6 +177,59 @@ impl WindowController {
             });
         }
         rows
+    }
+
+    /// Site access choice, then the allowed sites with Remove when limited.
+    fn site_access_rows(&self, entry: &Installed) -> Vec<Row> {
+        let titles = [
+            tr!("extensions-site-access-all"),
+            tr!("extensions-site-access-allowed"),
+        ];
+        let items: Vec<(&str, isize)> = titles.iter().map(|t| (t.as_str(), 0)).collect();
+        let popup = self.settings_popup(
+            &items,
+            usize::from(entry.allowed_sites.is_some()),
+            sel!(extensionSiteAccessChanged:),
+        );
+        popup.setIdentifier(Some(&NSString::from_str(&format!(
+            "{KIND_ACCESS}:{}",
+            entry.id
+        ))));
+        let mut rows = vec![Row {
+            title: tr!("extensions-site-access"),
+            description: Some(if entry.allowed_sites.is_some() {
+                tr!("extensions-site-access-allowed-description")
+            } else {
+                tr!("extensions-site-access-all-description")
+            }),
+            control: popup,
+        }];
+        for host in entry.allowed_sites.iter().flatten() {
+            rows.push(Row {
+                title: host.clone(),
+                description: None,
+                control: self.extension_button(
+                    &tr!("extensions-site-remove"),
+                    KIND_SITE,
+                    &format!("{}:{host}", entry.id),
+                ),
+            });
+        }
+        rows
+    }
+
+    pub(crate) fn extension_site_access_changed(sender: &objc2_app_kit::NSPopUpButton) {
+        let identifier = sender.identifier().map_or_default(|i| i.to_string());
+        if let Some((KIND_ACCESS, id)) = identifier.split_once(':') {
+            let limited = sender.indexOfSelectedItem() == 1;
+            let current = extensions::installed()
+                .into_iter()
+                .find(|e| e.id == id)
+                .and_then(|e| e.allowed_sites);
+            if limited != current.is_some() {
+                extensions::set_allowed_sites(id, limited.then(|| current.unwrap_or_default()));
+            }
+        }
     }
 
     fn extension_switch(&self, on: bool, identifier: &str) -> Retained<NSView> {
@@ -205,6 +262,18 @@ impl WindowController {
             Some((KIND_REMOVE, id)) => self.confirm_remove_extension(id),
             Some((KIND_OPTIONS, id)) => self.open_extension_options(id),
             Some((KIND_UPDATE, id)) => self.confirm_update(id),
+            Some((KIND_SITE, rest)) => {
+                if let Some((id, host)) = rest.split_once(':') {
+                    let hosts = extensions::installed()
+                        .into_iter()
+                        .find(|e| e.id == id)
+                        .and_then(|e| e.allowed_sites)
+                        .map(|hosts| hosts.into_iter().filter(|h| h != host).collect());
+                    if hosts.is_some() {
+                        extensions::set_allowed_sites(id, hosts);
+                    }
+                }
+            }
             _ => {}
         }
     }

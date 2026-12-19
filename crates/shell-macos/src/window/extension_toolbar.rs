@@ -8,23 +8,26 @@
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{DefinedClass, MainThreadOnly, sel};
+use objc2_app_kit::NSColor;
 use objc2_app_kit::{
     NSButton, NSControlStateValueOff, NSControlStateValueOn, NSImage, NSMenu, NSMenuItem,
     NSStackView, NSToolbarItem, NSUserInterfaceLayoutOrientation, NSView,
 };
-use objc2_foundation::{NSRectEdge, NSSize, NSString};
+use objc2_foundation::{NSRectEdge, NSSize, NSString, NSURL};
 use objc2_web_kit::{WKWebExtensionAction, WKWebExtensionContext};
 
 use super::WindowController;
 use super::extension_bridge::tab_object;
 use super::toolbar::toolbar_symbol;
 use super::toolbar_button::{ButtonToolbarItem, TOOLBAR_BUTTON_HEIGHT, ToolbarButton};
-use crate::cocoa::{TargetAction, menu_item};
+use crate::cocoa::{TargetAction, WebViewExt, menu_item};
 use crate::extensions::{self, Installed, PRIVATE_KEY};
 
 pub(crate) const ITEM_EXTENSIONS: &str = "noctis.extensions";
 
 const EXTENSIONS_SYMBOL: &str = "puzzlepiece.extension";
+/// While an extension limited to allowed sites asks for the current site.
+const EXTENSIONS_WANT_SITE_SYMBOL: &str = "puzzlepiece.extension.fill";
 
 const EXTENSION_ICON_SIZE: f64 = 16.0;
 
@@ -164,6 +167,62 @@ impl WindowController {
         }
         *self.ivars().extension_buttons.borrow_mut() = buttons;
         *self.ivars().extension_ids.borrow_mut() = current.into_iter().map(|(e, _)| e.id).collect();
+        self.refresh_extension_site_mark();
+    }
+
+    /// The active page's URL and host, when it is a web page.
+    fn active_site(&self) -> Option<(Retained<NSURL>, String)> {
+        let url = self.active_web_view()?.url()?;
+        let scheme = url.scheme()?.to_string();
+        if scheme != "http" && scheme != "https" {
+            return None;
+        }
+        let host = url.host()?.to_string();
+        Some((url, host))
+    }
+
+    /// Indexes into `current_extensions()` of extensions asking for the active site.
+    fn extensions_wanting_site(&self) -> Vec<usize> {
+        let Some((url, _)) = self.active_site() else {
+            return Vec::new();
+        };
+        self.current_extensions()
+            .iter()
+            .enumerate()
+            .filter(|(_, (entry, _))| extensions::wants_site(entry, &url))
+            .map(|(index, _)| index)
+            .collect()
+    }
+
+    /// Fills the puzzle button while an extension asks for the active site.
+    pub(crate) fn refresh_extension_site_mark(&self) {
+        let Some(button) = self.ivars().extensions_button.get() else {
+            return;
+        };
+        let wanting = !self.extensions_wanting_site().is_empty();
+        let label = if wanting {
+            tr!("extensions-toolbar-wants-site")
+        } else {
+            tr!("extensions-toolbar")
+        };
+        let symbol = if wanting {
+            EXTENSIONS_WANT_SITE_SYMBOL
+        } else {
+            EXTENSIONS_SYMBOL
+        };
+        button.setImage(toolbar_symbol(symbol, &label).as_deref());
+        button.setToolTip(Some(&NSString::from_str(&label)));
+        button.setContentTintColor(wanting.then(NSColor::controlAccentColor).as_deref());
+    }
+
+    pub(crate) fn allow_extension_on_site(&self, tag: isize) {
+        let (Some(id), Some((_, host))) = (self.extension_id_at(tag), self.active_site()) else {
+            return;
+        };
+        extensions::allow_site(&id, &host);
+        if let Some(web_view) = self.active_web_view() {
+            web_view.reload_page();
+        }
     }
 
     /// Fills the extension list menu, shared by the puzzle button and the menu bar.
@@ -193,6 +252,29 @@ impl WindowController {
             item.setTag(isize::try_from(index).unwrap_or(0));
             item.setImage(self.extension_icon(context).as_deref());
             menu.addItem(&item);
+        }
+        let wanting = self.extensions_wanting_site();
+        if let (false, Some((_, host))) = (wanting.is_empty(), self.active_site()) {
+            menu.addItem(&NSMenuItem::separatorItem(mtm));
+            for index in wanting {
+                let Some((_, context)) = current.get(index) else {
+                    continue;
+                };
+                let (name, _) = self.extension_label(context);
+                let item = menu_item(
+                    mtm,
+                    &tr!(
+                        "extensions-allow-on-site",
+                        name = name.as_str(),
+                        host = host.as_str()
+                    ),
+                    None,
+                    "",
+                );
+                item.set_target_action(self, sel!(allowExtensionOnSite:));
+                item.setTag(isize::try_from(index).unwrap_or(0));
+                menu.addItem(&item);
+            }
         }
         if !current.is_empty() {
             menu.addItem(&NSMenuItem::separatorItem(mtm));

@@ -671,6 +671,7 @@ impl WindowController {
         self.refresh_password_button();
         self.refresh_popup_button();
         self.refresh_store_button();
+        self.refresh_extension_site_mark();
         let Some(web_view) = self.active_web_view() else {
             return;
         };

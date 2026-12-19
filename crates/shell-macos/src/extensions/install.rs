@@ -350,6 +350,7 @@ pub(crate) fn commit(pending: &Pending) -> Result<(), String> {
         pinned: false,
         checked_at: now(),
         skipped_version: None,
+        allowed_sites: None,
     };
     let Some(mtm) = MainThreadMarker::new() else {
         return Err(tr!("extensions-error-unknown"));

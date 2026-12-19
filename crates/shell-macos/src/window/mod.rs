@@ -1379,6 +1379,16 @@ define_class!(
         }
 
         /// The button's identifier names the extension and action.
+        #[unsafe(method(extensionSiteAccessChanged:))]
+        fn extension_site_access_changed_action(&self, sender: &objc2_app_kit::NSPopUpButton) {
+            Self::extension_site_access_changed(sender);
+        }
+
+        #[unsafe(method(allowExtensionOnSite:))]
+        fn allow_extension_on_site_action(&self, sender: &NSMenuItem) {
+            self.allow_extension_on_site(sender.tag());
+        }
+
         #[unsafe(method(extensionButtonPressed:))]
         fn extension_button_pressed_action(&self, sender: &NSButton) {
             self.extension_button_pressed(sender);

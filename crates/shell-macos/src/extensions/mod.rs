@@ -29,7 +29,7 @@ use objc2_foundation::{NSArray, NSBundle, NSError, NSString, NSURL, NSUUID};
 use objc2_web_kit::{
     WKWebExtension, WKWebExtensionContext, WKWebExtensionContextPermissionStatus,
     WKWebExtensionController, WKWebExtensionControllerConfiguration, WKWebExtensionDataRecord,
-    WKWebViewConfiguration, WKWebsiteDataStore,
+    WKWebExtensionMatchPattern, WKWebViewConfiguration, WKWebsiteDataStore,
 };
 use serde_json::{Value, json};
 
@@ -72,6 +72,8 @@ pub(crate) struct Installed {
     pub(crate) checked_at: u64,
     /// Version the user chose not to update to because it asked for more access.
     pub(crate) skipped_version: Option<String>,
+    /// Hosts the extension may access; `None` grants every site it requests.
+    pub(crate) allowed_sites: Option<Vec<String>>,
 }
 
 impl Installed {
@@ -101,6 +103,7 @@ impl Installed {
             "pinned": self.pinned,
             "checkedAt": self.checked_at,
             "skippedVersion": self.skipped_version,
+            "allowedSites": self.allowed_sites,
         })
     }
 
@@ -136,6 +139,15 @@ impl Installed {
                 .unwrap_or(false),
             checked_at: value.get("checkedAt").and_then(Value::as_u64).unwrap_or(0),
             skipped_version: text("skippedVersion"),
+            allowed_sites: value
+                .get("allowedSites")
+                .and_then(Value::as_array)
+                .map(|list| {
+                    list.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect()
+                }),
         })
     }
 }
@@ -502,11 +514,36 @@ fn load_context_if_enabled(controller: &WKWebExtensionController, id: &str, key:
                 &permission,
             );
         }
-        for pattern in &extension.requestedPermissionMatchPatterns() {
-            context.setPermissionStatus_forMatchPattern(
-                WKWebExtensionContextPermissionStatus::GrantedExplicitly,
-                &pattern,
-            );
+        let allowed_sites = installed()
+            .into_iter()
+            .find(|entry| entry.id == id)
+            .and_then(|entry| entry.allowed_sites);
+        match (allowed_sites, MainThreadMarker::new()) {
+            (Some(hosts), Some(mtm)) => {
+                for host in hosts {
+                    if let Some(pattern) =
+                        WKWebExtensionMatchPattern::matchPatternWithScheme_host_path(
+                            &NSString::from_str("*"),
+                            &NSString::from_str(&host),
+                            &NSString::from_str("/*"),
+                            mtm,
+                        )
+                    {
+                        context.setPermissionStatus_forMatchPattern(
+                            WKWebExtensionContextPermissionStatus::GrantedExplicitly,
+                            &pattern,
+                        );
+                    }
+                }
+            }
+            _ => {
+                for pattern in &extension.requestedPermissionMatchPatterns() {
+                    context.setPermissionStatus_forMatchPattern(
+                        WKWebExtensionContextPermissionStatus::GrantedExplicitly,
+                        &pattern,
+                    );
+                }
+            }
         }
         // WebKit treats pages in non-persistent data stores as private. The temporary profile uses only
         // non-persistent stores, so without this content scripts would never be injected.
@@ -560,6 +597,52 @@ pub(crate) fn set_enabled(id: &str, key: &str, enabled: bool) {
         }
     }
     crate::window::extensions_changed();
+}
+
+/// `None` lets the extension access every site it requests; otherwise only `hosts`.
+pub(crate) fn set_allowed_sites(id: &str, hosts: Option<Vec<String>>) {
+    update_entry(id, |entry| entry.allowed_sites = hosts);
+    for (key, controller) in installed_controllers() {
+        unload_context(&controller, id);
+        load_context_if_enabled(&controller, id, &key);
+    }
+    crate::window::extensions_changed();
+}
+
+/// Adds `host` to the extension's allowed sites.
+pub(crate) fn allow_site(id: &str, host: &str) {
+    let Some(mut hosts) = installed()
+        .into_iter()
+        .find(|e| e.id == id)
+        .and_then(|e| e.allowed_sites)
+    else {
+        return;
+    };
+    if !hosts.iter().any(|h| h == host) {
+        hosts.push(host.to_owned());
+        hosts.sort();
+    }
+    set_allowed_sites(id, Some(hosts));
+}
+
+/// Whether the extension, limited to allowed sites, asks for `url`'s site without having it.
+pub(crate) fn wants_site(entry: &Installed, url: &NSURL) -> bool {
+    let (Some(hosts), Some(extension)) = (&entry.allowed_sites, extension(&entry.id)) else {
+        return false;
+    };
+    let Some(host) = url.host().map(|h| h.to_string()) else {
+        return false;
+    };
+    if hosts.contains(&host) {
+        return false;
+    }
+    // SAFETY: Reads the requested patterns of a loaded extension and matches a URL.
+    unsafe {
+        extension
+            .allRequestedMatchPatterns()
+            .iter()
+            .any(|pattern| pattern.matchesURL(Some(url)))
+    }
 }
 
 pub(crate) fn set_pinned(id: &str, pinned: bool) {
