@@ -488,13 +488,11 @@ fn approve_action(call: Call, key: u64, site: Option<&str>, reason: Option<Strin
         &tool,
         site,
         reason,
-        Box::new(move |allowed| {
-            if allowed {
+        Box::new(move |answer| {
+            if answer == super::Answer::Allowed {
                 run_action(call, key);
             } else {
-                call.finish(Err(
-                    "the user did not allow this action; ask the user what to do instead".into(),
-                ));
+                call.finish(Err(answer.refusal("this action")));
             }
         }),
     );
@@ -625,7 +623,7 @@ fn run_action_now(call: Call, key: u64) {
         run_page_function(&target, &action, move |result| {
             match result.and_then(decode::<ActionDone>) {
                 Ok(done) => settle(call, web_view, done.done),
-                Err(message) => call.finish(Err(message)),
+                Err(message) => finish_action_error(call, message),
             }
         });
         return;
@@ -717,12 +715,9 @@ fn open_tab(call: Call) {
         "open_tab",
         site.as_deref(),
         None,
-        Box::new(move |allowed| {
-            if !allowed {
-                return call.finish(Err(
-                    "the user did not allow opening this site; ask the user what to do instead"
-                        .into(),
-                ));
+        Box::new(move |answer| {
+            if answer != super::Answer::Allowed {
+                return call.finish(Err(answer.refusal("opening this site")));
             }
             let Some(space) = with_session(session, |s| s.space().to_owned()) else {
                 return call.finish(Err("this session has ended".into()));
@@ -856,7 +851,7 @@ pub(super) fn after(seconds: f64, f: impl FnOnce() + 'static) {
 
 /// Decodes a page helper result into its contract type.
 pub(super) fn decode<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, String> {
-    serde_json::from_value(value).map_err(|e| format!("unexpected result from the page: {e}"))
+    serde_json::from_value(value).map_err(|e| format!("{UNEXPECTED_RESULT}{e}"))
 }
 
 /// A non-empty string argument.
@@ -975,13 +970,43 @@ pub(super) fn evaluate(
     }
 }
 
+/// Appended to errors from actions that may have taken effect before the result was lost.
+const MAY_HAVE_ACTED: &str = "\n\nThe action may have been performed anyway: the page did not return a result, as happens when a click or key press submits a form or navigates. Read the page again (page_snapshot) before retrying, so it is not done twice.";
+
+/// Prefix of errors from WebKit, as opposed to errors the page script reports.
+const SCRIPT_FAILED: &str = "script failed: ";
+
+/// Prefix of `decode` errors, such as for an empty result from a page that went away.
+const UNEXPECTED_RESULT: &str = "unexpected result from the page: ";
+
+/// Reports an action's error, adding MAY_HAVE_ACTED when it may have been carried out anyway.
+fn finish_action_error(call: Call, message: String) {
+    let message = if may_have_acted(&call.tool, &call.arguments, &message) {
+        format!("{message}{MAY_HAVE_ACTED}")
+    } else {
+        message
+    };
+    call.finish(Err(message));
+}
+
+/// Whether an action that can submit or navigate failed after it may have been carried out: the
+/// script's result was lost rather than the script reporting an error before acting.
+fn may_have_acted(tool: &str, arguments: &Value, message: &str) -> bool {
+    let submits = match tool {
+        "click" | "press_key" | "select_option" => true,
+        "type" => arguments["submit"] == true,
+        _ => false,
+    };
+    submits && (message.starts_with(SCRIPT_FAILED) || message.starts_with(UNEXPECTED_RESULT))
+}
+
 /// Parses `{ ok: value }` or `{ error: message }`.
 pub(super) fn parse_result(
     result: Option<&AnyObject>,
     error: Option<&NSError>,
 ) -> Result<Value, String> {
     if let Some(error) = error {
-        return Err(format!("script failed: {}", error.localizedDescription()));
+        return Err(format!("{SCRIPT_FAILED}{}", error.localizedDescription()));
     }
     let text = result
         .and_then(|r| r.downcast_ref::<NSString>())
@@ -996,6 +1021,23 @@ pub(super) fn parse_result(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lost_results_of_submitting_actions_are_flagged() {
+        let lost = "script failed: A JavaScript exception occurred";
+        assert!(may_have_acted("click", &json!({}), lost));
+        assert!(may_have_acted(
+            "type",
+            &json!({ "submit": true }),
+            "unexpected result from the page: invalid type: null"
+        ));
+        assert!(!may_have_acted("type", &json!({}), lost), "no submit");
+        assert!(
+            !may_have_acted("click", &json!({}), "e3 is not on the page"),
+            "reported by the page"
+        );
+        assert!(!may_have_acted("scroll", &json!({}), lost), "cannot submit");
+    }
 
     #[test]
     fn script_risk_flags_data_access() {

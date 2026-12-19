@@ -12,6 +12,8 @@
 //! - `NOCTIS_AGENT_TOKEN`: session token. If unset (registered in an external agent's config),
 //!   sends `noctis-agent-client` instead; noctis inspects the parent process and asks the user
 //!   for approval and a space the first time.
+//! - `NOCTIS_AGENT_SESSION`: without a token, the conversation to connect to (from Copy Connection
+//!   Settings). It is not a secret: the program still needs the user's approval for its space.
 //! - `NOCTIS_AGENT_SOCKET`: socket path. If unset, tries sockets in
 //!   `~/Library/Application Support/noctis/agent/`.
 
@@ -27,10 +29,13 @@ const ACCEPTED: &str = "noctis-agent-accepted";
 const CLIENT_HELLO: &str = "noctis-agent-client";
 
 fn main() -> ExitCode {
-    let token = std::env::var("NOCTIS_AGENT_TOKEN")
-        .ok()
-        .filter(|t| !t.is_empty())
-        .unwrap_or_else(|| CLIENT_HELLO.to_owned());
+    let variable = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
+    let token = variable("NOCTIS_AGENT_TOKEN").unwrap_or_else(|| {
+        variable("NOCTIS_AGENT_SESSION").map_or_else(
+            || CLIENT_HELLO.to_owned(),
+            |session| format!("{CLIENT_HELLO} {session}"),
+        )
+    });
     let sockets = match std::env::var_os("NOCTIS_AGENT_SOCKET") {
         Some(socket) => vec![PathBuf::from(socket)],
         None => running_sockets(),

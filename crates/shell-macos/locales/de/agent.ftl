@@ -152,6 +152,8 @@ agent-prompt-default-compare-name = Tabs vergleichen
 agent-prompt-default-compare-text = Vergleiche die beiden angehängten Seiten und fasse Gemeinsamkeiten und Unterschiede auf Deutsch in einer Tabelle zusammen.
 
 agent-clients = Externe Agenten
+agent-clients-allow-connections = Agent-Verbindungen erlauben
+agent-clients-allow-connections-description = Wenn deaktiviert, können externe Agenten keine Verbindung herstellen: Agenten in Space-Terminals, unten registrierte Programme und solche mit kopierten Verbindungseinstellungen. Agenten in der Agent-Spalte sind nicht betroffen.
 agent-clients-registered = Registriert in { $file }
 agent-clients-unregister = Registrierung aufheben
 agent-clients-registered-elsewhere = In { $file } ist ein noctis an einem anderen Ort registriert

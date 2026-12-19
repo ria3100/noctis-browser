@@ -152,6 +152,8 @@ agent-prompt-default-compare-name = Comparer les onglets
 agent-prompt-default-compare-text = Compare les deux pages jointes et résume en français, dans un tableau, leurs points communs et leurs différences.
 
 agent-clients = Agents externes
+agent-clients-allow-connections = Autoriser les connexions d’agents
+agent-clients-allow-connections-description = Si cette option est désactivée, les agents externes ne peuvent pas se connecter : agents des terminaux d’espace, programmes enregistrés ci-dessous et ceux qui utilisent des réglages de connexion copiés. Les agents de la colonne d’agent ne sont pas concernés.
 agent-clients-registered = Enregistré dans { $file }
 agent-clients-unregister = Désenregistrer
 agent-clients-registered-elsewhere = Un noctis situé à un autre emplacement est enregistré dans { $file }

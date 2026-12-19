@@ -152,6 +152,8 @@ agent-prompt-default-compare-name = Confronta pannelli
 agent-prompt-default-compare-text = Confronta le due pagine allegate e riassumi in una tabella, in italiano, cosa hanno in comune e in cosa differiscono.
 
 agent-clients = Agenti esterni
+agent-clients-allow-connections = Consenti connessioni degli agenti
+agent-clients-allow-connections-description = Se disattivato, gli agenti esterni non possono connettersi: agenti nei terminali degli spazi, programmi registrati qui sotto e quelli che usano impostazioni di connessione copiate. Gli agenti nella colonna agente non vengono influenzati.
 agent-clients-registered = Registrato in { $file }
 agent-clients-unregister = Annulla registrazione
 agent-clients-registered-elsewhere = In { $file } è registrata un’altra copia di noctis

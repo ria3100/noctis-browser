@@ -27,38 +27,42 @@ pub(crate) fn refresh() {
 impl WindowController {
     pub(super) fn agent_client_settings_section(&self) -> (Option<String>, Vec<Row>) {
         let bridge = crate::agent::bridge_path();
-        let mut rows: Vec<Row> = Client::ALL
-            .iter()
-            .enumerate()
-            .map(|(index, client)| {
-                let registered = client_config::registered(*client);
-                let (description, title, action) = match &registered {
-                    Some(path) if Some(path) == bridge.as_ref() => (
-                        tr!("agent-clients-registered", file = client.location()),
-                        tr!("agent-clients-unregister"),
-                        sel!(unregisterAgentClient:),
+        let mut rows = vec![Row {
+            title: tr!("agent-clients-allow-connections"),
+            description: Some(tr!("agent-clients-allow-connections-description")),
+            control: self.settings_switch(
+                super::settings::agent_connections_allowed(),
+                sel!(agentConnectionsChanged:),
+            ),
+        }];
+        rows.extend(Client::ALL.iter().enumerate().map(|(index, client)| {
+            let registered = client_config::registered(*client);
+            let (description, title, action) = match &registered {
+                Some(path) if Some(path) == bridge.as_ref() => (
+                    tr!("agent-clients-registered", file = client.location()),
+                    tr!("agent-clients-unregister"),
+                    sel!(unregisterAgentClient:),
+                ),
+                Some(_) => (
+                    tr!(
+                        "agent-clients-registered-elsewhere",
+                        file = client.location()
                     ),
-                    Some(_) => (
-                        tr!(
-                            "agent-clients-registered-elsewhere",
-                            file = client.location()
-                        ),
-                        tr!("agent-clients-reregister"),
-                        sel!(registerAgentClient:),
-                    ),
-                    None => (
-                        tr!("agent-clients-not-registered", file = client.location()),
-                        tr!("agent-clients-register"),
-                        sel!(registerAgentClient:),
-                    ),
-                };
-                Row {
-                    title: client.title().into(),
-                    description: Some(description),
-                    control: self.tagged_button(&title, action, index),
-                }
-            })
-            .collect();
+                    tr!("agent-clients-reregister"),
+                    sel!(registerAgentClient:),
+                ),
+                None => (
+                    tr!("agent-clients-not-registered", file = client.location()),
+                    tr!("agent-clients-register"),
+                    sel!(registerAgentClient:),
+                ),
+            };
+            Row {
+                title: client.title().into(),
+                description: Some(description),
+                control: self.tagged_button(&title, action, index),
+            }
+        }));
         let spaces = crate::space::all();
         for (index, approved) in clients::approved().iter().enumerate() {
             let space = spaces

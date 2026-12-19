@@ -180,7 +180,7 @@ fn insert_session(saved: SavedSession) -> Option<SessionId> {
         Some(token) => token,
         None => random_token()?,
     };
-    server::allow(&token, id);
+    server::allow(&token, id, saved.kind == AgentKind::External);
     SESSIONS.with(|sessions| {
         sessions.borrow_mut().push(Session {
             id,
@@ -209,6 +209,7 @@ fn insert_session(saved: SavedSession) -> Option<SessionId> {
 /// Loads saved sessions at startup, deleting those whose space no longer exists. Also opens the
 /// socket so external agents configured with noctis can connect at any time.
 pub(crate) fn load_sessions() {
+    server::set_external_allowed(crate::window::settings::agent_connections_allowed());
     server::start();
     if crate::profile::is_temporary() {
         return;
@@ -459,7 +460,36 @@ fn agent_event(id: SessionId, event: &AgentEvent) {
     }
 }
 
-type ApprovalReply = Box<dyn FnOnce(bool)>;
+/// Seconds to wait for an answer before treating a confirmation as declined.
+const APPROVAL_TIMEOUT: f64 = 45.0;
+
+/// How the user answered a confirmation.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Answer {
+    Allowed,
+    Denied,
+    /// Nothing within APPROVAL_TIMEOUT.
+    NoResponse,
+}
+
+impl Answer {
+    fn from_allowed(allowed: bool) -> Self {
+        if allowed { Self::Allowed } else { Self::Denied }
+    }
+
+    /// The error for the agent when not allowed; `action` names what was not done.
+    pub(super) fn refusal(self, action: &str) -> String {
+        if self == Self::NoResponse {
+            format!(
+                "the user did not respond to the confirmation within {APPROVAL_TIMEOUT:.0} s, so {action} was not done; ask the user what to do instead"
+            )
+        } else {
+            format!("the user did not allow {action}; ask the user what to do instead")
+        }
+    }
+}
+
+type ApprovalReply = Box<dyn FnOnce(Answer)>;
 
 /// End of turn: release locked tabs and deny pending approvals.
 fn finish_turn(id: SessionId) {
@@ -478,7 +508,7 @@ fn finish_turn(id: SessionId) {
     }
     for (approval, done) in approvals {
         set_approval_state(id, &approval, Approval::Denied);
-        done(false);
+        done(Answer::Denied);
     }
 }
 
@@ -559,7 +589,7 @@ fn request_approval(
     done: ApprovalReply,
 ) {
     let Some((space, auto)) = with_session(id, |s| (s.space().to_owned(), s.auto_approve)) else {
-        done(false);
+        done(Answer::Denied);
         return;
     };
     // Risky actions (e.g. irreversible ones) are always asked once, regardless of auto-approve or site permission.
@@ -569,7 +599,7 @@ fn request_approval(
     }
     // Nothing to protect without a site (e.g. a blank page).
     let Some(site) = site else {
-        done(true);
+        done(Answer::Allowed);
         return;
     };
     let permission = crate::site_permissions::Permission::AgentActions;
@@ -578,7 +608,7 @@ fn request_approval(
         if recorded == Some(true) {
             crate::site_permissions::touch(&space, site);
         }
-        done(auto || recorded == Some(true));
+        done(Answer::from_allowed(auto || recorded == Some(true)));
         return;
     }
     ask_approval(id, tool, site, None, done);
@@ -591,22 +621,40 @@ fn ask_approval(
     reason: Option<String>,
     done: ApprovalReply,
 ) {
-    let change = with_session(id, |s| {
+    let added = with_session(id, |s| {
         s.next_approval += 1;
         let approval = format!("a{}", s.next_approval);
         s.approvals.push((approval.clone(), done));
-        s.transcript.push(Item::Approval {
-            id: approval,
+        let change = s.transcript.push(Item::Approval {
+            id: approval.clone(),
             tool: tool.to_owned(),
             site: site.to_owned(),
             reason,
             state: Approval::Pending,
-        })
+        });
+        (approval, change)
     });
-    if let Some(change) = change {
-        notify(Update::Changed(id, change));
-    }
+    let Some((approval, change)) = added else {
+        return;
+    };
+    notify(Update::Changed(id, change));
     crate::chat::reveal(id);
+    exec::after(APPROVAL_TIMEOUT, move || expire_approval(id, &approval));
+}
+
+/// Declines a confirmation still unanswered after APPROVAL_TIMEOUT.
+fn expire_approval(id: SessionId, approval: &str) {
+    let done = with_session(id, |s| {
+        let index = s.approvals.iter().position(|(a, _)| a == approval)?;
+        Some(s.approvals.remove(index).1)
+    })
+    .flatten();
+    let Some(done) = done else {
+        return;
+    };
+    set_approval_state(id, approval, Approval::Denied);
+    save(id);
+    done(Answer::NoResponse);
 }
 
 /// Handles the chat's answer; an allow is recorded as a site permission in the space.
@@ -645,7 +693,7 @@ pub(crate) fn resolve_approval(id: SessionId, approval: &str, allow: bool) {
         crate::site_permissions::touch(&space, &site);
     }
     save(id);
-    done(allow);
+    done(Answer::from_allowed(allow));
 }
 
 fn set_approval_state(id: SessionId, approval: &str, state: Approval) {
@@ -734,26 +782,33 @@ fn disconnected(id: SessionId) {
     }
 }
 
+/// Allow Agent Connections: when off, external agents cannot connect and connected ones are dropped.
+pub(crate) fn set_external_connections_allowed(allowed: bool) {
+    server::set_external_allowed(allowed);
+}
+
 pub(crate) fn bridge_path() -> Option<String> {
     process::bridge_path()
 }
 
-/// Setup for external agents: a Claude Code command and JSON for other MCP clients.
+/// Setup for external agents: a Claude Code command and JSON for other MCP clients. They name the
+/// conversation but carry no token; the program is approved on first connect (`clients.rs`).
 pub(crate) fn external_setup(id: SessionId) -> Option<(String, String)> {
-    let token = with_session(id, |s| {
-        (s.kind == AgentKind::External).then(|| s.endpoint.token.clone())
+    let key = with_session(id, |s| {
+        (s.kind == AgentKind::External).then(|| s.key.clone())
     })
     .flatten()?;
     let bridge = process::bridge_path()?;
     let command = format!(
-        "claude mcp add noctis -e NOCTIS_AGENT_TOKEN={token} -- {}",
+        "claude mcp add noctis -e NOCTIS_AGENT_SESSION={} -- {}",
+        shell_quote(&key),
         shell_quote(&bridge)
     );
     let config = serde_json::to_string_pretty(&json!({
         "mcpServers": {
             "noctis": {
                 "command": bridge,
-                "env": { "NOCTIS_AGENT_TOKEN": token },
+                "env": { "NOCTIS_AGENT_SESSION": key },
             }
         }
     }))
@@ -936,15 +991,15 @@ pub(crate) fn on_main(work: impl FnOnce() + Send + 'static) {
 /// - `NOCTIS_AGENT_DEBUG_AUTO_APPROVE`: sessions created above skip page-action approvals.
 /// - `NOCTIS_AGENT_DEBUG_MODEL=<model>:<effort>`: model for the prompt session above.
 /// - `NOCTIS_AGENT_DEBUG_SHOW_CHAT`: open the chat in the front window at startup.
-/// - `NOCTIS_AGENT_DEBUG_EXTERNAL=<space>`: create an external-agent session and print its token.
+/// - `NOCTIS_AGENT_DEBUG_EXTERNAL=<space>`: create an external-agent session and print its key and token.
 pub(crate) fn start_debug_session() {
     if let Ok(space) = std::env::var("NOCTIS_AGENT_DEBUG_EXTERNAL")
         && let Some(id) = create_session(space.trim(), AgentKind::External)
     {
         with_session(id, |s| {
             eprintln!(
-                "noctis: agent debug external NOCTIS_AGENT_TOKEN={}",
-                s.endpoint.token
+                "noctis: agent debug external NOCTIS_AGENT_SESSION={} NOCTIS_AGENT_TOKEN={}",
+                s.key, s.endpoint.token
             );
         });
     }

@@ -152,6 +152,8 @@ agent-prompt-default-compare-name = 탭 비교
 agent-prompt-default-compare-text = 첨부한 두 페이지를 비교하고 공통점과 차이점을 한국어로 표에 정리해 주세요.
 
 agent-clients = 외부 에이전트
+agent-clients-allow-connections = 에이전트 연결 허용
+agent-clients-allow-connections-description = 끄면 외부 에이전트가 연결할 수 없습니다(스페이스 터미널의 에이전트, 아래에 등록한 프로그램, 복사한 연결 설정을 사용하는 에이전트). 에이전트 열에서 대화하는 에이전트에는 영향이 없습니다.
 agent-clients-registered = { $file }에 등록됨
 agent-clients-unregister = 등록 해제
 agent-clients-registered-elsewhere = 다른 위치의 noctis가 { $file }에 등록되어 있음

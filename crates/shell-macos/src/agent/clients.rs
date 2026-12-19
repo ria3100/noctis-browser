@@ -260,10 +260,29 @@ pub(super) fn space_removed(space: &str) {
 }
 
 /// Checks approval, asking the user if needed (main thread), and sends the session to connect
-/// to on `reply` (`None` if declined).
-pub(super) fn authorize(client: &Client, reply: &mpsc::Sender<Option<SessionId>>) {
+/// to on `reply` (`None` if declined). `requested` is the key of an external agent conversation
+/// to connect to instead of the approval's own, used only if it is in the approved space.
+pub(super) fn authorize(
+    client: &Client,
+    requested: Option<&str>,
+    reply: &mpsc::Sender<Option<SessionId>>,
+) {
+    let requested = requested.and_then(|key| {
+        let id = super::session_for_key(key)?;
+        let space = super::with_session(id, |s| {
+            (s.kind == AgentKind::External && !s.terminal).then(|| s.space().to_owned())
+        })??;
+        Some((id, space))
+    });
     let mut list = approved();
-    if let Some(index) = list.iter().position(|a| a.key == client.key) {
+    let index = list.iter().position(|a| a.key == client.key);
+    if let (Some(index), Some((id, space))) = (index, &requested)
+        && list[index].space == *space
+    {
+        let _ = reply.send(Some(*id));
+        return;
+    }
+    if let Some(index) = index.filter(|_| requested.is_none()) {
         let record = &mut list[index];
         let session = super::session_for_key(&record.session).or_else(|| {
             // If the conversation was deleted, recreate it in the same space.
@@ -275,9 +294,14 @@ pub(super) fn authorize(client: &Client, reply: &mpsc::Sender<Option<SessionId>>
         let _ = reply.send(session);
         return;
     }
-    let session = ask(client).and_then(|space| {
-        let id = super::create_session(&space, AgentKind::External)?;
+    let preferred = requested.as_ref().map(|(_, space)| space.as_str());
+    let session = ask(client, preferred).and_then(|space| {
+        let id = match &requested {
+            Some((id, requested_space)) if *requested_space == space => *id,
+            _ => super::create_session(&space, AgentKind::External)?,
+        };
         let mut list = approved();
+        list.retain(|a| a.key != client.key);
         list.push(Approved {
             key: client.key.clone(),
             name: client.name.clone(),
@@ -292,8 +316,8 @@ pub(super) fn authorize(client: &Client, reply: &mpsc::Sender<Option<SessionId>>
     let _ = reply.send(session);
 }
 
-/// Returns the chosen space id if allowed.
-fn ask(client: &Client) -> Option<String> {
+/// Returns the chosen space id if allowed. `preferred` is selected first.
+fn ask(client: &Client, preferred: Option<&str>) -> Option<String> {
     let mtm = MainThreadMarker::new()?;
     let spaces = crate::space::all();
     let alert = NSAlert::new(mtm);
@@ -316,6 +340,13 @@ fn ask(client: &Client) -> Option<String> {
     );
     for space in &spaces {
         popup.addItemWithTitle(&NSString::from_str(&space.name));
+    }
+    if let Some(index) = spaces
+        .iter()
+        .position(|s| Some(s.id.as_str()) == preferred)
+        .and_then(|i| isize::try_from(i).ok())
+    {
+        popup.selectItemAtIndex(index);
     }
     alert.setAccessoryView(Some(&popup));
     alert.addButtonWithTitle(&NSString::from_str(&tr!("agent-client-allow")));

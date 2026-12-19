@@ -13,6 +13,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock, mpsc};
 
 use noctis_agent::mcp::{self, Incoming};
@@ -25,10 +26,35 @@ const ACCEPTED: &str = "noctis-agent-accepted";
 /// Opened once; stays `None` if opening failed.
 static SOCKET: OnceLock<Option<PathBuf>> = OnceLock::new();
 
-static TOKENS: Mutex<Option<HashMap<String, SessionId>>> = Mutex::new(None);
+/// Token to session, and whether the session is an external agent's.
+static TOKENS: Mutex<Option<HashMap<String, (SessionId, bool)>>> = Mutex::new(None);
 
-/// Dropped when the session closes.
-static CONNECTIONS: Mutex<Vec<(SessionId, UnixStream)>> = Mutex::new(Vec::new());
+/// Dropped when the session closes; the flag marks external agents' connections.
+static CONNECTIONS: Mutex<Vec<(SessionId, bool, UnixStream)>> = Mutex::new(Vec::new());
+
+/// Whether external agents may connect (Allow Agent Connections in the agent settings).
+static EXTERNAL_ALLOWED: AtomicBool = AtomicBool::new(true);
+
+/// Turning it off also drops external agents' connections. Conversations noctis runs itself are
+/// not affected.
+pub(super) fn set_external_allowed(allowed: bool) {
+    EXTERNAL_ALLOWED.store(allowed, Ordering::Relaxed);
+    if !allowed {
+        CONNECTIONS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .retain(|(_, external, stream)| {
+                if *external {
+                    let _ = stream.shutdown(std::net::Shutdown::Both);
+                }
+                !*external
+            });
+    }
+}
+
+fn external_allowed() -> bool {
+    EXTERNAL_ALLOWED.load(Ordering::Relaxed)
+}
 
 pub(super) fn start() -> Option<PathBuf> {
     SOCKET
@@ -90,13 +116,13 @@ fn remove_stale_sockets(dir: &std::path::Path) {
     }
 }
 
-pub(super) fn allow(token: &str, session: SessionId) {
+pub(super) fn allow(token: &str, session: SessionId, external: bool) {
     let mut tokens = TOKENS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     tokens
         .get_or_insert_with(HashMap::new)
-        .insert(token.to_owned(), session);
+        .insert(token.to_owned(), (session, external));
 }
 
 /// Also drops the session's connections.
@@ -115,7 +141,7 @@ pub(super) fn disconnect(session: SessionId) {
     let mut connections = CONNECTIONS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    connections.retain(|(id, stream)| {
+    connections.retain(|(id, _, stream)| {
         if *id == session {
             let _ = stream.shutdown(std::net::Shutdown::Both);
             false
@@ -125,7 +151,7 @@ pub(super) fn disconnect(session: SessionId) {
     });
 }
 
-fn session_for(token: &str) -> Option<SessionId> {
+fn session_for(token: &str) -> Option<(SessionId, bool)> {
     TOKENS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -144,28 +170,38 @@ fn serve(stream: UnixStream) {
         return;
     };
     let token = token.trim();
-    let session = if token == super::clients::CLIENT_HELLO {
-        // An external agent registered in settings: identify the peer process and wait for approval.
+    let hello = token
+        .strip_prefix(super::clients::CLIENT_HELLO)
+        .filter(|rest| rest.is_empty() || rest.starts_with(' '));
+    let (session, external) = if let Some(requested) = hello {
+        // An external agent without a token: identify the peer process and wait for approval.
+        if !external_allowed() {
+            return;
+        }
         let Some(client) = super::clients::identify(&stream) else {
             return;
         };
+        let requested = Some(requested.trim().to_owned()).filter(|r| !r.is_empty());
         let (answer, answered) = mpsc::channel();
-        super::on_main(move || super::clients::authorize(&client, &answer));
+        super::on_main(move || super::clients::authorize(&client, requested.as_deref(), &answer));
         let Ok(Some(session)) = answered.recv() else {
             return;
         };
-        session
+        (session, true)
     } else {
-        let Some(session) = session_for(token) else {
+        let Some((session, external)) = session_for(token) else {
             return;
         };
-        session
+        if external && !external_allowed() {
+            return;
+        }
+        (session, external)
     };
     if let Ok(clone) = stream.try_clone() {
         CONNECTIONS
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push((session, clone));
+            .push((session, external, clone));
     }
 
     // Replies are written from one thread so the main thread never blocks on writes.

@@ -26,6 +26,9 @@ const DEFAULTS_SEARCH_ENGINE: &str = "SearchEngine";
 const DEFAULTS_NEW_TAB_TERMINAL: &str = "NewTabOpensTerminal";
 const DEFAULTS_NEW_TAB_AGENT: &str = "NewTabOpensAgent";
 
+/// Absent means allowed.
+const DEFAULTS_AGENT_CONNECTIONS: &str = "AllowAgentConnections";
+
 /// On when unset, so the bottom terminal stays for users from before the setting existed.
 /// Any web URL; asking macOS which app opens it tells the default browser.
 const DEFAULT_BROWSER_PROBE: &str = "https://example.com/";
@@ -76,6 +79,18 @@ pub(crate) fn make_default_browser() {
             &NSString::from_str("http"),
             Some(&completion),
         );
+}
+
+pub(crate) fn agent_connections_allowed() -> bool {
+    let defaults = NSUserDefaults::standardUserDefaults();
+    let key = NSString::from_str(DEFAULTS_AGENT_CONNECTIONS);
+    defaults.objectForKey(&key).is_none() || defaults.boolForKey(&key)
+}
+
+pub(crate) fn set_agent_connections_allowed(allowed: bool) {
+    NSUserDefaults::standardUserDefaults()
+        .setBool_forKey(allowed, &NSString::from_str(DEFAULTS_AGENT_CONNECTIONS));
+    crate::agent::set_external_connections_allowed(allowed);
 }
 
 pub(crate) fn new_tab_opens_terminal() -> bool {

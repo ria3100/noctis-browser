@@ -151,6 +151,8 @@ agent-prompt-default-compare-name = タブを比べて
 agent-prompt-default-compare-text = 添付した 2 つのページを比べて、共通点と違いを表にまとめてください。
 
 agent-clients = 外部のエージェント
+agent-clients-allow-connections = エージェントの接続を許可する
+agent-clients-allow-connections-description = オフにすると、外部のエージェントは接続できません（スペースのターミナルのエージェント、下で登録したプログラム、コピーした接続設定を使うもの）。エージェントのカラムで話すエージェントは影響を受けません。
 agent-clients-registered = { $file } に登録済み
 agent-clients-unregister = 登録を解除
 agent-clients-registered-elsewhere = { $file } に別の場所の noctis が登録されています
