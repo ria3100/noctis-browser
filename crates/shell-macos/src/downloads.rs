@@ -9,19 +9,22 @@
 //! DownloadManager handles all downloads. Downloads from private windows are listed but not saved.
 
 use std::cell::{Cell, OnceCell, RefCell};
+use std::ffi::{CString, c_char, c_void};
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::ptr::NonNull;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use block2::RcBlock;
 use objc2::rc::Retained;
-use objc2::runtime::ProtocolObject;
+use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};
 use objc2_app_kit::{NSImage, NSWorkspace};
 use objc2_foundation::{
-    NSArray, NSByteCountFormatter, NSByteCountFormatterCountStyle, NSData,
-    NSDistributedNotificationCenter, NSError, NSObject, NSObjectProtocol, NSProgress, NSString,
-    NSTimer, NSURL, NSURLResponse,
+    NSArray, NSByteCountFormatter, NSByteCountFormatterCountStyle, NSData, NSDictionary,
+    NSDistributedNotificationCenter, NSError, NSObject, NSObjectProtocol, NSProgress,
+    NSPropertyListFormat, NSPropertyListSerialization, NSString, NSTimer, NSURL,
+    NSURLQuarantinePropertiesKey, NSURLResponse,
 };
 use objc2_web_kit::{WKDownload, WKDownloadDelegate};
 use serde::{Deserialize, Serialize};
@@ -43,6 +46,15 @@ const MAX_RECORDS: usize = 1000;
 
 /// File in the app's support folder holding the list.
 const STORE_FILE: &str = "downloads.json";
+
+/// Application name recorded in the quarantine attribute of downloaded files.
+const QUARANTINE_AGENT: &str = "noctis";
+
+/// LSQuarantineType value for files downloaded from the web.
+const QUARANTINE_TYPE: &str = "LSQuarantineTypeWebDownload";
+
+/// Extended attribute holding the "Where from" list.
+const WHERE_FROMS_ATTRIBUTE: &str = "com.apple.metadata:kMDItemWhereFroms";
 
 thread_local! {
     static MANAGER: OnceCell<Retained<DownloadManager>> = const { OnceCell::new() };
@@ -86,6 +98,8 @@ struct Item {
     /// Set while running in this launch.
     download: Option<Retained<WKDownload>>,
     private: bool,
+    /// Page the download started from.
+    referrer: Option<String>,
 }
 
 /// What a listed download is doing, for the downloads page and the toolbar panel.
@@ -228,16 +242,24 @@ define_class!(
         #[unsafe(method(downloadDidFinish:))]
         fn download_did_finish(&self, download: &WKDownload) {
             let (completed, total) = progress_of(download);
-            let destination = self
-                .item_mut(download, |item| {
-                    item.record.state = State::Finished;
-                    item.record.ended = Some(now());
-                    item.record.bytes = completed.max(total);
-                    item.download = None;
-                    item.record.path.clone()
-                })
-                .flatten();
+            let finished = self.item_mut(download, |item| {
+                item.record.state = State::Finished;
+                item.record.ended = Some(now());
+                item.record.bytes = completed.max(total);
+                item.download = None;
+                (
+                    item.record.path.clone(),
+                    item.record.url.clone(),
+                    item.referrer.clone(),
+                    item.private,
+                )
+            });
             self.changed(true);
+            let destination = finished.and_then(|(path, url, referrer, private)| {
+                let path = path?;
+                mark_downloaded(&path, &url, referrer.as_deref(), private);
+                Some(path)
+            });
             // Bounce the Dock's Downloads stack.
             if let Some(path) = destination {
                 // SAFETY: The notification name, object (path string) and userInfo (nil) are all valid.
@@ -305,6 +327,7 @@ impl DownloadManager {
                 record,
                 download: None,
                 private: false,
+                referrer: None,
             })
             .collect();
     }
@@ -325,6 +348,10 @@ impl DownloadManager {
         let source = url
             .and_then(|u| u.absoluteString())
             .map_or_default(|u| u.to_string());
+        // SAFETY: WKDownload's webView and WKWebView's URL are getters without arguments.
+        let referrer = unsafe { download.webView().and_then(|w| w.URL()) }
+            .and_then(|u| u.absoluteString())
+            .map(|u| u.to_string());
         let id = self.ivars().next_id.get() + 1;
         self.ivars().next_id.set(id);
         self.ivars().items.borrow_mut().push(Item {
@@ -340,6 +367,7 @@ impl DownloadManager {
             },
             download: Some(download.retain()),
             private,
+            referrer,
         });
         self.ensure_timer();
         self.changed(!private);
@@ -614,6 +642,96 @@ impl DownloadManager {
         }
         self.changed(false);
     }
+}
+
+/// Marks a finished download as coming from the web, so Gatekeeper checks it when it is first opened,
+/// and records where it came from. Downloads from private windows keep no URLs.
+fn mark_downloaded(path: &Path, url: &str, referrer: Option<&str>, private: bool) {
+    let file = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
+    let mut keys = vec![
+        NSString::from_str("LSQuarantineAgentName"),
+        NSString::from_str("LSQuarantineType"),
+    ];
+    let mut values: Vec<Retained<AnyObject>> = vec![
+        NSString::from_str(QUARANTINE_AGENT).into(),
+        NSString::from_str(QUARANTINE_TYPE).into(),
+    ];
+    let urls: Vec<&str> = if private {
+        Vec::new()
+    } else {
+        std::iter::once(url).chain(referrer).collect()
+    };
+    for (key, value) in ["LSQuarantineDataURL", "LSQuarantineOriginURL"]
+        .into_iter()
+        .zip(&urls)
+    {
+        if let Some(value) = NSURL::URLWithString(&NSString::from_str(value)) {
+            keys.push(NSString::from_str(key));
+            values.push(value.into());
+        }
+    }
+    let key_refs: Vec<&NSString> = keys.iter().map(|k| &**k).collect();
+    let properties = NSDictionary::<NSString, AnyObject>::from_retained_objects(&key_refs, &values);
+    // SAFETY: The quarantine properties key takes a dictionary of the LSQuarantine keys above.
+    if let Err(error) = unsafe {
+        file.setResourceValue_forKey_error(Some(&properties), NSURLQuarantinePropertiesKey)
+    } {
+        eprintln!("noctis: could not mark a download as quarantined: {error:?}");
+    }
+    if !urls.is_empty() {
+        set_where_froms(path, &urls);
+    }
+}
+
+/// Writes the "Where from" list Finder and Spotlight show.
+fn set_where_froms(path: &Path, urls: &[&str]) {
+    let list: Vec<Retained<NSString>> = urls.iter().map(|u| NSString::from_str(u)).collect();
+    let list = NSArray::from_retained_slice(&list);
+    // SAFETY: `list` is a property list made only of NSString.
+    let Ok(data) = (unsafe {
+        NSPropertyListSerialization::dataWithPropertyList_format_options_error(
+            &list,
+            NSPropertyListFormat::BinaryFormat_v1_0,
+            0,
+        )
+    }) else {
+        return;
+    };
+    let (Ok(file), Ok(name)) = (
+        CString::new(path.as_os_str().as_bytes()),
+        CString::new(WHERE_FROMS_ATTRIBUTE),
+    ) else {
+        return;
+    };
+    let bytes = data.to_vec();
+    // SAFETY: Both strings are NUL-terminated and `bytes` is valid for its length.
+    let result = unsafe {
+        setxattr(
+            file.as_ptr(),
+            name.as_ptr(),
+            bytes.as_ptr().cast(),
+            bytes.len(),
+            0,
+            0,
+        )
+    };
+    if result != 0 {
+        eprintln!(
+            "noctis: could not record where a download came from: {}",
+            std::io::Error::last_os_error()
+        );
+    }
+}
+
+unsafe extern "C" {
+    fn setxattr(
+        path: *const c_char,
+        name: *const c_char,
+        value: *const c_void,
+        size: usize,
+        position: u32,
+        options: i32,
+    ) -> i32;
 }
 
 fn entry_of(item: &Item) -> Entry {

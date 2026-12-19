@@ -64,7 +64,7 @@ A list of noctis features. Every action is also available from the menu bar.
 - Pages can be **exported as PDF**.
 - Dialogs from pages (alert, confirm, prompt, file selection) are shown as sheets.
 - Web notifications are delivered to macOS Notification Center.
-- **Downloads page** (`noctis://downloads`, View > Show Downloads ⌥⌘L): Lists downloads by day with search, opening the file or the page it came from, Show in Finder, stopping, and removing entries (files stay). The list is kept across launches (not for private windows), and files that no longer exist are marked as deleted. While downloads run or for an hour after one ends, a toolbar button shows overall progress as a ring and opens a panel with recent downloads.
+- **Downloads page** (`noctis://downloads`, View > Show Downloads ⌥⌘L): Lists downloads by day with search, opening the file or the page it came from, Show in Finder, stopping, and removing entries (files stay). The list is kept across launches (not for private windows), and files that no longer exist are marked as deleted. Saved files are marked as downloaded from the web, so macOS checks apps in them when first opened, and record the download and page URLs as where they came from (not for private windows). While downloads run or for an hour after one ends, a toolbar button shows overall progress as a ring and opens a panel with recent downloads.
 - The **Web Inspector** can be opened inside noctis.
 - **Responsive Design Mode** (Develop menu, ⌥⌘R): Shows the page at the sizes of popular iPhone, iPad and MacBook models. Orientation, display scale and an iPhone User Agent can also be selected. It also works with the Web Inspector docked.
 
