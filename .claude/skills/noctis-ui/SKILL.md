@@ -59,7 +59,8 @@ Use the existing functions before writing new ones.
 | Auxiliary windows (history, site permissions) | `ui::make_panel_window` |
 | Top-aligned scroll content | `ui::FlippedView` |
 | Alert sheets | `WindowController::present_alert_sheet` |
-| Settings-style forms (headed cards of rows: label, description, control on the right) | `ui::form::section`, `ui::form::row`, `ui::form::description_label`, `ui::form::switch`, `ui::form::popup` |
+| Settings-style forms (headed cards of rows: label, description, control on the right) | `ui::form::section`, `ui::form::section_with_header` (icon, description), `ui::form::row`, `ui::form::nested_row`, `ui::form::description_label`, `ui::form::switch`, `ui::form::popup` |
+| Keep a sheet's confirm button disabled until fields are filled | `ui::enable_when_filled` |
 
 Swift-only APIs (Translation, etc.) are exposed as C functions through the Swift bridge in `crates/shell-macos/swift/`
 (built by `build.rs`; the Rust entry point is `translate.rs`). Everything else is written with objc2, without Swift.

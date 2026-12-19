@@ -276,14 +276,46 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   Use `setFrameAutosaveName` for those that remember their size and `setMinSize` for those that must not shrink too far.
 - Settings (`window/settings_window.rs`) is not an auxiliary window; it shows a `SettingsOverlay` over the main window's content below the toolbar
   (the toolbar stays). The left is a category column with the same width and backdrop as the sidebar (× at the top right,
-  title "Settings" (「設定」), selected row filled like the sidebar's current tab); the right is a rounded panel like the page panel. It also closes on Esc and on switching to another tab (`activate_tab`).
+  title "Settings" (「設定」), a search field below the title, selected row filled like the sidebar's current tab); the right is a rounded panel like the page panel. It also closes on Esc and on switching to another tab (`activate_tab`).
   While open, the address bar shows `noctis://settings/<category>`, and the blocked pop-ups button, key, reader mode, translate, ad block, and star are hidden.
-  Entering a settings URL in the address bar opens it (`parse_settings_url`); entering any other URL closes it and opens that page.
+  Entering a settings URL in the address bar opens it (`parse_settings_url`); entering any other URL closes it and opens that page. An unknown category opens General.
   Settings sheets and panels (clear confirmation, extension file selection) are shown on the main window (`settings_window()`).
-  Settings are grouped in rounded cards under headings, built with `ui::form` (full width of the right panel, minimum 480pt; description wrap width is updated when the width changes).
+- Categories (`Pane` in `settings_window.rs`, slug in the URL and in `NOCTIS_DEBUG_SETTINGS`) and the sections in each (`#<id>` anchors):
+
+  | Category | Slug | Sections |
+  |---|---|---|
+  | General | `general` | `system` (default browser, language), `shortcuts` (⇧⌘W, tour) |
+  | Appearance | `appearance` | `colors` (theme), `widgets` (sidebar widgets; the clock's rows nested under the Clock row) |
+  | Tabs | `tabs` | `behavior` (tab sleep, site stacks), `new-tab` |
+  | Browsing | `browsing` | `search`, `downloads`, `translation`, `zoom`, `video` |
+  | Terminal | `terminal` | `terminal` (Use terminal), `appearance`, `behavior`, `new-tab` |
+  | Agent | `agent` | `safety`, `clients`, `prompts`, `recipes` (lists that grow come last) |
+  | Privacy | `privacy` | `protection`, `unblocked`, `filter-lists`, `browsing-data` |
+  | Extensions | `extensions` | `add`, then one section per extension (its id) |
+  | Site Permissions | `site-permissions` | `defaults` (card above the table) |
+
+  The content of each category is in `window/settings_panes.rs` (`settings_sections` returns `Section`s of `Row`s; nested rows go in `Section::children`).
+  Links into Settings open a section, not just the category: `open_settings_at(Pane::Agent, Some("prompts"))` or `noctis://settings/agent#prompts`.
+  `reveal_settings_item` scrolls there, and when a row is named, flashes it with the accent color.
+- The search field (`window/settings_search.rs`) matches every word against row titles, descriptions, section headings, category names and pop-up choices, hides categories without results, and lists the results by category with a Show button; Return opens the first result.
+- Settings are grouped in rounded cards under headings, built with `ui::form` (fills the right panel between 480pt and 680pt wide, so cards do not stretch in wide windows; description wrap width is updated when the width changes).
+  Every card has a heading, except a lone master switch at the top of a category (Use terminal) and the add row of Extensions.
   Consecutive rows on one topic share a card, separated by lines; start a new card only with a heading or for an unrelated row.
+  A section can have an icon (extensions) and a description shown between the heading and the card; a section with only a description has no card (an empty list explained in words).
   On/off uses `form::switch`, choices use `form::popup` (200pt wide), and actions like clearing use `cocoa::button`.
-  `form::row` gives a row's switch or pop-up button (also a switch inside a stack) the row title as its accessibility label.
+  `form::row` gives a row's switch or pop-up button (also a switch inside a stack) the row title as its accessibility label; controls without a row title of their own (the clock's line fields, the filter list disclosure) get `setAccessibilityLabel`.
+  Rows that only apply in some state are hidden (clock rows when the clock widget is off) or disabled (a recipe's weekday and time when the schedule does not use them).
+  Long or rarely needed status goes behind a disclosure (`NSBezelStyle::Disclosure`, filter list details).
+  Deleting an item from a list asks first (`confirm_delete`, Cancel is the default); an editing sheet keeps Add / Save disabled until the required fields are filled (`ui::enable_when_filled`).
+  Reordering a list uses a grip (`widget_drag.rs`) for dragging, and keeps the ↑↓ buttons for keyboard and VoiceOver; the grip itself is hidden from accessibility.
+- Wording in Settings:
+  - Switch titles say what turning it on does, as an action phrase (ja 「広告とトラッカーをブロックする」, en "Block ads and trackers"). Pop-up rows are named by the setting (「翻訳エンジン」).
+  - Descriptions are full sentences ending with 「。」 / "." in every language; Japanese descriptions use です・ます.
+  - Do not repeat in a row's description what the section description already says.
+  - Permission choices are 「尋ねる / 許可 / 許可しない」 ("Ask / Allow / Don't Allow").
+  - Theme choices are ordered System, Light, Dark everywhere.
+  - Use 「拡張機能」 (not 「拡張」) and 「選択…」 for choosing a file or folder.
+  - Buttons that open a confirmation or ask for more input end with "…" (Register…, Revoke…, Delete…, Run… for a recipe with variables, Choose…); buttons that act at once do not (Update Now), nor does the button inside the confirmation sheet (Delete).
 - Form values (`ui/form.rs`, measured against the system's settings on macOS 26) are shared by Settings, the tour and the sidebar widget settings:
 
   | Item | Value |
@@ -297,7 +329,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   | Popup, button | regular size (24pt high) |
 
   Do not set these values elsewhere; change them in `ui/form.rs`.
-  "Site Permissions" (「サイトの許可」) is a table, so the list from `site_permissions_window::make_page` is placed directly on the panel instead of in a card.
+  "Site Permissions" (「サイトの許可」) is a table, so the list from `site_permissions_window::make_page` is placed directly on the panel below the card of default permissions, instead of in a card.
   To add a setting, add a row to `settings_sections` (value reading/writing is in `window/settings.rs`).
   The "Extensions" pane (「拡張機能」) is `window/extension_settings.rs`. Per-extension switches and buttons encode which extension and which action in their identifier.
 - The tour (`tour/`) is its own window (`make_panel_window`, `WINDOW_WIDTH` × `WINDOW_HEIGHT` = 880 × 600pt,
