@@ -59,3 +59,14 @@ library-import-error-read = Impossibile leggere i dati di { $browser } ({ $error
 library-import-error-database = Impossibile leggere il database di { $browser } ({ $error }).
 library-import-open-settings = Apri Impostazioni di Sistema
 library-import-close = Chiudi
+library-period-today = Oggi
+library-period-yesterday = Ieri
+library-period-week = Ultimi 7 giorni
+library-period-all = Tutta la cronologia
+library-group-by-site = Raggruppa per sito
+# A site heading when history is grouped by site; count is the number of pages.
+library-site-group = { $site } ({ $count })
+library-delete-site-history = Elimina tutta la cronologia di questo sito…
+library-delete-site-title = Eliminare tutta la cronologia di { $site }?
+library-delete-site-message = Tutte le pagine visitate su questo sito e sui suoi sottodomini vengono rimosse dalla cronologia di questo spazio. L’operazione non può essere annullata.
+library-delete-site = Elimina

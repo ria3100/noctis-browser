@@ -120,13 +120,34 @@ impl Storage {
 
     /// Newest first. A non-empty `query` filters by URL or title.
     pub fn history(&self, query: &str, limit: usize) -> Result<Vec<HistoryEntry>, Error> {
+        self.history_page(query, None, None, limit, 0)
+    }
+
+    /// History matching `query` last visited in `since..until` (UNIX seconds; an open end when
+    /// `None`), newest first: `limit` entries after skipping `offset`.
+    pub fn history_page(
+        &self,
+        query: &str,
+        since: Option<i64>,
+        until: Option<i64>,
+        limit: usize,
+        offset: usize,
+    ) -> Result<Vec<HistoryEntry>, Error> {
         let mut statement = self.connection.prepare(
             "SELECT url, title, last_visit, visit_count FROM history
-             WHERE ?1 = '' OR url LIKE ?2 ESCAPE '\\' OR title LIKE ?2 ESCAPE '\\'
-             ORDER BY last_visit DESC LIMIT ?3",
+             WHERE (?1 = '' OR url LIKE ?2 ESCAPE '\\' OR title LIKE ?2 ESCAPE '\\')
+               AND last_visit >= ?3 AND last_visit < ?4
+             ORDER BY last_visit DESC LIMIT ?5 OFFSET ?6",
         )?;
         let rows = statement.query_map(
-            params![query, like_pattern(query), sql_limit(limit)],
+            params![
+                query,
+                like_pattern(query),
+                since.unwrap_or(i64::MIN),
+                until.unwrap_or(i64::MAX),
+                sql_limit(limit),
+                sql_limit(offset)
+            ],
             |row| {
                 Ok(HistoryEntry {
                     url: row.get(0)?,
@@ -143,6 +164,22 @@ impl Storage {
         self.connection
             .execute("DELETE FROM history WHERE url = ?1", params![url])?;
         Ok(())
+    }
+
+    /// Deletes the history entries whose URL `matches`; returns how many.
+    pub fn delete_history_where(&self, matches: impl Fn(&str) -> bool) -> Result<usize, Error> {
+        let urls: Vec<String> = {
+            let mut statement = self.connection.prepare("SELECT url FROM history")?;
+            let rows = statement.query_map([], |row| row.get(0))?;
+            rows.collect::<Result<Vec<String>, _>>()?
+        };
+        let transaction = self.connection.unchecked_transaction()?;
+        let mut deleted = 0;
+        for url in urls.iter().filter(|url| matches(url)) {
+            deleted += transaction.execute("DELETE FROM history WHERE url = ?1", params![url])?;
+        }
+        transaction.commit()?;
+        Ok(deleted)
     }
 
     /// Deletes history since `since` (UNIX seconds); `None` deletes all.
@@ -433,5 +470,38 @@ mod tests {
         s.record_visit("https://doc.rust-lang.org/", "Rust docs", 4)
             .unwrap();
         assert_eq!(s.suggestions("doc.rust", 10).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn pages_history_by_period_and_deletes_by_url() {
+        let s = Storage::open(None).unwrap();
+        for (i, url) in [
+            "https://a.example/1",
+            "https://a.example/2",
+            "https://b.example/",
+        ]
+        .iter()
+        .enumerate()
+        {
+            s.record_visit(url, "", 10 * (i64::try_from(i).unwrap() + 1))
+                .unwrap();
+        }
+        let urls = |entries: Vec<HistoryEntry>| -> Vec<String> {
+            entries.into_iter().map(|e| e.url).collect()
+        };
+        assert_eq!(
+            urls(s.history_page("", None, None, 1, 1).unwrap()),
+            ["https://a.example/2"]
+        );
+        assert_eq!(
+            urls(s.history_page("", Some(15), Some(30), 10, 0).unwrap()),
+            ["https://a.example/2"]
+        );
+        assert_eq!(
+            s.delete_history_where(|url| url.starts_with("https://a.example/"))
+                .unwrap(),
+            2
+        );
+        assert_eq!(urls(s.history("", 10).unwrap()), ["https://b.example/"]);
     }
 }

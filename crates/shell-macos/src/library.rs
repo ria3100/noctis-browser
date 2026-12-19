@@ -8,7 +8,7 @@
 //! other spaces library-<ID>.sqlite3. With NOCTIS_TEMPORARY_PROFILE the data lives in memory only.
 
 use crate::cocoa::{TargetAction, button, menu_item};
-use std::cell::{OnceCell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -18,15 +18,17 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAlert, NSAutoresizingMaskOptions, NSBezelStyle, NSColor, NSControlTextEditingDelegate,
-    NSFont, NSLineBreakMode, NSMenu, NSModalResponse, NSPasteboard, NSPasteboardTypeString,
-    NSScrollView, NSSearchField, NSTableColumn, NSTableView, NSTableViewDataSource,
-    NSTableViewDelegate, NSTableViewStyle, NSTextField, NSUserInterfaceItemIdentification, NSView,
-    NSWindow, NSWindowStyleMask,
+    NSAlert, NSAutoresizingMaskOptions, NSBezelStyle, NSButton, NSColor, NSControlStateValueOn,
+    NSControlTextEditingDelegate, NSFont, NSLineBreakMode, NSMenu, NSModalResponse, NSPasteboard,
+    NSPasteboardTypeString, NSPopUpButton, NSScrollView, NSSearchField, NSTableColumn, NSTableView,
+    NSTableViewDataSource, NSTableViewDelegate, NSTableViewStyle, NSTextField,
+    NSUserInterfaceItemIdentification, NSView, NSViewBoundsDidChangeNotification, NSWindow,
+    NSWindowStyleMask,
 };
 use objc2_foundation::{
     NSCalendar, NSDate, NSDateFormatter, NSDateFormatterStyle, NSIndexSet, NSInteger, NSLocale,
-    NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString,
+    NSNotification, NSNotificationCenter, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize,
+    NSString,
 };
 
 const WINDOW_WIDTH: f64 = 680.0;
@@ -35,7 +37,13 @@ const MARGIN: f64 = 12.0;
 const SEARCH_HEIGHT: f64 = 24.0;
 const BOTTOM_BAR_HEIGHT: f64 = 44.0;
 /// Maximum history rows shown in the list.
-const HISTORY_LIMIT: usize = 2000;
+/// History entries loaded at a time; more load when scrolling near the end.
+const HISTORY_PAGE: usize = 200;
+
+/// Points from the end of the list at which the next page loads.
+const LOAD_MORE_MARGIN: f64 = 400.0;
+
+const PERIOD_POPUP_WIDTH: f64 = 150.0;
 
 const COLUMN_TITLE: &str = "title";
 const COLUMN_URL: &str = "url";
@@ -241,6 +249,76 @@ struct Row {
     title: String,
     /// Last visit, in Unix seconds.
     time: i64,
+    /// A site heading when grouping history by site: `title` is the site and this the number of
+    /// pages under it.
+    group: Option<usize>,
+}
+
+/// Which history the window lists, chosen next to the search field.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Period {
+    Today,
+    Yesterday,
+    LastWeek,
+    #[default]
+    All,
+}
+
+impl Period {
+    const ALL: [Self; 4] = [Self::Today, Self::Yesterday, Self::LastWeek, Self::All];
+
+    fn title(self) -> String {
+        match self {
+            Self::Today => tr!("library-period-today"),
+            Self::Yesterday => tr!("library-period-yesterday"),
+            Self::LastWeek => tr!("library-period-week"),
+            Self::All => tr!("library-period-all"),
+        }
+    }
+
+    /// `since..until` in Unix seconds.
+    fn range(self) -> (Option<i64>, Option<i64>) {
+        match self {
+            Self::Today => (Some(start_of_day(0)), None),
+            Self::Yesterday => (Some(start_of_day(-1)), Some(start_of_day(0))),
+            Self::LastWeek => (Some(start_of_day(-6)), None),
+            Self::All => (None, None),
+        }
+    }
+}
+
+/// The host without `www.`, which groups and deletes history by site.
+fn site_of(url: &str) -> Option<String> {
+    let host = url::Url::parse(url).ok()?.host_str()?.to_owned();
+    Some(crate::content_blocker::site_domain(&host))
+}
+
+fn is_on_site(url: &str, site: &str) -> bool {
+    site_of(url).is_some_and(|host| host == site || host.ends_with(&format!(".{site}")))
+}
+
+/// Entries under one heading per site; sites ordered by their latest visit.
+fn group_by_site(entries: Vec<Row>) -> Vec<Row> {
+    let mut groups: Vec<(String, Vec<Row>)> = Vec::new();
+    for entry in entries {
+        let site = site_of(&entry.url).unwrap_or_default();
+        match groups.iter_mut().find(|(s, _)| *s == site) {
+            Some((_, rows)) => rows.push(entry),
+            None => groups.push((site, vec![entry])),
+        }
+    }
+    groups
+        .into_iter()
+        .flat_map(|(site, rows)| {
+            let heading = Row {
+                url: String::new(),
+                title: site,
+                time: rows.first().map_or(0, |r| r.time),
+                group: Some(rows.len()),
+            };
+            std::iter::once(heading).chain(rows)
+        })
+        .collect()
 }
 
 #[derive(Default)]
@@ -252,6 +330,10 @@ pub struct Ivars {
     search: OnceCell<Retained<NSSearchField>>,
     rows: RefCell<Vec<Row>>,
     date_formatter: OnceCell<Retained<NSDateFormatter>>,
+    period: Cell<Period>,
+    grouped: Cell<bool>,
+    /// All history for the current search and period is loaded.
+    complete: Cell<bool>,
 }
 
 define_class!(
@@ -282,6 +364,14 @@ define_class!(
         ) -> Option<Retained<NSView>> {
             self.cell_view(table_view, column, row)
         }
+
+        #[unsafe(method(tableView:isGroupRow:))]
+        fn is_group_row(&self, _table_view: &NSTableView, row: NSInteger) -> bool {
+            usize::try_from(row)
+                .ok()
+                .and_then(|row| self.ivars().rows.borrow().get(row).map(|r| r.group.is_some()))
+                .unwrap_or(false)
+        }
     }
 
     impl LibraryWindow {
@@ -300,6 +390,33 @@ define_class!(
             self.reload();
         }
 
+        #[unsafe(method(periodChanged:))]
+        fn period_changed(&self, sender: &NSPopUpButton) {
+            let period = usize::try_from(sender.indexOfSelectedItem())
+                .ok()
+                .and_then(|i| Period::ALL.get(i).copied())
+                .unwrap_or_default();
+            self.ivars().period.set(period);
+            self.reload();
+        }
+
+        #[unsafe(method(groupBySiteChanged:))]
+        fn group_by_site_changed(&self, sender: &NSButton) {
+            self.ivars().grouped.set(sender.state() == NSControlStateValueOn);
+            self.reload();
+        }
+
+        /// The list scrolled: loads the next page when near the end.
+        #[unsafe(method(listScrolled:))]
+        fn list_scrolled(&self, _notification: &NSNotification) {
+            self.load_more_if_needed();
+        }
+
+        #[unsafe(method(deleteSiteHistory:))]
+        fn delete_site_history(&self, _sender: Option<&AnyObject>) {
+            self.confirm_delete_site_history();
+        }
+
         #[unsafe(method(openInNewTab:))]
         fn open_in_new_tab(&self, _sender: Option<&AnyObject>) {
             let rows = self.target_rows();
@@ -313,6 +430,7 @@ define_class!(
                 self.target_rows()
                     .into_iter()
                     .filter_map(|i| rows.get(i).map(|r| r.url.clone()))
+                    .filter(|url| !url.is_empty())
                     .collect()
             };
             if urls.is_empty() {
@@ -409,10 +527,24 @@ impl LibraryWindow {
         column: Option<&NSTableColumn>,
         row: NSInteger,
     ) -> Option<Retained<NSView>> {
-        let column = column?;
-        let identifier = column.identifier();
         let rows = self.ivars().rows.borrow();
         let row = rows.get(usize::try_from(row).ok()?)?;
+        if let Some(count) = row.group {
+            let label = NSTextField::labelWithString(
+                &NSString::from_str(&tr!(
+                    "library-site-group",
+                    site = row.title.clone(),
+                    count = count
+                )),
+                self.mtm(),
+            );
+            label.setFont(Some(
+                &NSFont::boldSystemFontOfSize(NSFont::systemFontSize()),
+            ));
+            return Some(Retained::into_super(Retained::into_super(label)));
+        }
+        let column = column?;
+        let identifier = column.identifier();
         let text = match identifier.to_string().as_str() {
             COLUMN_TITLE if row.title.is_empty() => row.url.clone(),
             COLUMN_TITLE => row.title.clone(),
@@ -486,18 +618,18 @@ impl LibraryWindow {
             .get()
             .map_or_default(|s| s.stringValue().to_string());
         let query = query.trim();
+        self.ivars().complete.set(false);
         let rows = match self.ivars().kind {
-            Kind::History => self
-                .with_library(|s| s.history(query, HISTORY_LIMIT))
-                .and_then(Result::ok)
-                .unwrap_or_default()
-                .into_iter()
-                .map(|entry| Row {
-                    url: entry.url,
-                    title: entry.title,
-                    time: entry.last_visit,
-                })
-                .collect(),
+            Kind::History if self.ivars().grouped.get() => {
+                let entries = self.history_rows(query, usize::MAX, 0);
+                self.ivars().complete.set(true);
+                group_by_site(entries)
+            }
+            Kind::History => {
+                let entries = self.history_rows(query, HISTORY_PAGE, 0);
+                self.ivars().complete.set(entries.len() < HISTORY_PAGE);
+                entries
+            }
             Kind::Bookmarks => self
                 .with_library(|s| s.bookmarks(query))
                 .and_then(Result::ok)
@@ -507,11 +639,108 @@ impl LibraryWindow {
                     url: bookmark.url,
                     title: bookmark.title,
                     time: bookmark.created,
+                    group: None,
                 })
                 .collect(),
         };
         *self.ivars().rows.borrow_mut() = rows;
         table.reloadData();
+        table.scrollRowToVisible(0);
+    }
+
+    fn search_query(&self) -> String {
+        self.ivars()
+            .search
+            .get()
+            .map_or_default(|s| s.stringValue().to_string().trim().to_owned())
+    }
+
+    fn history_rows(&self, query: &str, limit: usize, offset: usize) -> Vec<Row> {
+        let (since, until) = self.ivars().period.get().range();
+        self.with_library(|s| s.history_page(query, since, until, limit, offset))
+            .and_then(Result::ok)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|entry| Row {
+                url: entry.url,
+                title: entry.title,
+                time: entry.last_visit,
+                group: None,
+            })
+            .collect()
+    }
+
+    /// Appends the next page of history once the list is scrolled near its end.
+    fn load_more_if_needed(&self) {
+        let Some(table) = self.ivars().table.get() else {
+            return;
+        };
+        if self.ivars().kind != Kind::History || self.ivars().complete.get() {
+            return;
+        }
+        let visible = table.visibleRect();
+        if visible.origin.y + visible.size.height < table.frame().size.height - LOAD_MORE_MARGIN {
+            return;
+        }
+        let offset = self.ivars().rows.borrow().len();
+        let more = self.history_rows(&self.search_query(), HISTORY_PAGE, offset);
+        self.ivars().complete.set(more.len() < HISTORY_PAGE);
+        if more.is_empty() {
+            return;
+        }
+        let first = self.ivars().rows.borrow().len();
+        self.ivars().rows.borrow_mut().extend(more);
+        let count = self.ivars().rows.borrow().len() - first;
+        table.insertRowsAtIndexes_withAnimation(
+            &NSIndexSet::indexSetWithIndexesInRange(objc2_foundation::NSRange::new(first, count)),
+            objc2_app_kit::NSTableViewAnimationOptions::empty(),
+        );
+    }
+
+    /// The site of the clicked row (or else the selected one): a heading or a page.
+    fn clicked_site(&self) -> Option<String> {
+        let table = self.ivars().table.get()?;
+        let row = usize::try_from(table.clickedRow())
+            .or_else(|_| usize::try_from(table.selectedRow()))
+            .ok()?;
+        let rows = self.ivars().rows.borrow();
+        let row = rows.get(row)?;
+        if row.group.is_some() {
+            Some(row.title.clone())
+        } else {
+            site_of(&row.url)
+        }
+    }
+
+    /// Asks, then deletes every history entry for the clicked row's site.
+    fn confirm_delete_site_history(&self) {
+        let (Some(window), Some(site)) = (self.ivars().window.get(), self.clicked_site()) else {
+            return;
+        };
+        let alert = NSAlert::new(self.mtm());
+        alert.setAlertStyle(objc2_app_kit::NSAlertStyle::Warning);
+        alert.setMessageText(&NSString::from_str(&tr!(
+            "library-delete-site-title",
+            site = site.clone()
+        )));
+        alert.setInformativeText(&NSString::from_str(&tr!("library-delete-site-message")));
+        let delete = alert.addButtonWithTitle(&NSString::from_str(&tr!("library-delete-site")));
+        let cancel = alert.addButtonWithTitle(&NSString::from_str(&tr!("library-cancel")));
+        let escape = crate::ui::cancel_by_default(&alert, &delete, &cancel);
+        let this = self.retain();
+        let handler = RcBlock::new(move |response: NSModalResponse| {
+            let _ = &escape;
+            if response != objc2_app_kit::NSAlertFirstButtonReturn {
+                return;
+            }
+            if let Some(Err(error)) =
+                this.with_library(|s| s.delete_history_where(|url| is_on_site(url, &site)))
+            {
+                eprintln!("noctis: could not delete history: {error}");
+            }
+            this.reload();
+        });
+        alert.beginSheetModalForWindow_completionHandler(window, Some(&handler));
     }
 
     /// The clicked row, or all selected rows if the clicked row is selected.
@@ -532,6 +761,7 @@ impl LibraryWindow {
             let all = self.ivars().rows.borrow();
             rows.iter()
                 .filter_map(|&i| all.get(i).map(|r| r.url.clone()))
+                .filter(|url| !url.is_empty())
                 .collect()
         };
         if urls.is_empty() {
@@ -641,11 +871,16 @@ impl LibraryWindow {
         let content = window.contentView().expect("window has a content view");
         let size = content.bounds().size;
 
+        // History has the period menu to the right of the search field.
+        let period_width = match kind {
+            Kind::History => PERIOD_POPUP_WIDTH + MARGIN,
+            Kind::Bookmarks => 0.0,
+        };
         let search = NSSearchField::initWithFrame(
             NSSearchField::alloc(mtm),
             NSRect::new(
                 NSPoint::new(MARGIN, size.height - MARGIN - SEARCH_HEIGHT),
-                NSSize::new(size.width - MARGIN * 2.0, SEARCH_HEIGHT),
+                NSSize::new(size.width - MARGIN * 2.0 - period_width, SEARCH_HEIGHT),
             ),
         );
         search.setPlaceholderString(Some(&NSString::from_str(&placeholder)));
@@ -680,6 +915,7 @@ impl LibraryWindow {
         if kind != Kind::History {
             return window;
         }
+        self.add_history_controls(&content, &scroll);
 
         let clear = button(
             mtm,
@@ -702,6 +938,70 @@ impl LibraryWindow {
         window
     }
 
+    /// The period menu, Group by Site and loading more history while scrolling.
+    fn add_history_controls(&self, content: &NSView, scroll: &NSScrollView) {
+        let mtm = self.mtm();
+        let size = content.bounds().size;
+        let titles: Vec<String> = Period::ALL.iter().map(|p| p.title()).collect();
+        let items: Vec<(&str, isize)> = titles.iter().map(|t| (t.as_str(), 0)).collect();
+        let selected = Period::ALL
+            .iter()
+            .position(|p| *p == self.ivars().period.get())
+            .unwrap_or_default();
+        let popup = crate::ui::form::popup(
+            mtm,
+            &items,
+            selected,
+            self,
+            sel!(periodChanged:),
+            PERIOD_POPUP_WIDTH,
+        );
+        popup.setFrame(NSRect::new(
+            NSPoint::new(
+                size.width - MARGIN - PERIOD_POPUP_WIDTH,
+                size.height - MARGIN - SEARCH_HEIGHT,
+            ),
+            NSSize::new(PERIOD_POPUP_WIDTH, SEARCH_HEIGHT),
+        ));
+        popup.setTranslatesAutoresizingMaskIntoConstraints(true);
+        popup.setAutoresizingMask(
+            NSAutoresizingMaskOptions::ViewMinXMargin | NSAutoresizingMaskOptions::ViewMinYMargin,
+        );
+        content.addSubview(&popup);
+
+        // SAFETY: The target is the library window object, which lives until exit; the action
+        // takes the sender.
+        let group = unsafe {
+            NSButton::checkboxWithTitle_target_action(
+                &NSString::from_str(&tr!("library-group-by-site")),
+                Some(self),
+                Some(sel!(groupBySiteChanged:)),
+                mtm,
+            )
+        };
+        group.sizeToFit();
+        let group_size = group.frame().size;
+        group.setFrameOrigin(NSPoint::new(
+            MARGIN,
+            (BOTTOM_BAR_HEIGHT - group_size.height) / 2.0,
+        ));
+        group.setAutoresizingMask(NSAutoresizingMaskOptions::ViewMaxYMargin);
+        content.addSubview(&group);
+
+        let clip = scroll.contentView();
+        clip.setPostsBoundsChangedNotifications(true);
+        // SAFETY: The library window object lives until exit, so the observer never dangles;
+        // listScrolled: takes the notification.
+        unsafe {
+            NSNotificationCenter::defaultCenter().addObserver_selector_name_object(
+                self,
+                sel!(listScrolled:),
+                Some(NSViewBoundsDidChangeNotification),
+                Some(&clip),
+            );
+        }
+    }
+
     fn make_context_menu(&self) -> Retained<NSMenu> {
         let mtm = self.mtm();
         let menu = NSMenu::new(mtm);
@@ -710,6 +1010,7 @@ impl LibraryWindow {
                 (tr!("library-open-in-new-tab"), sel!(openInNewTab:)),
                 (tr!("library-copy-url"), sel!(copyURL:)),
                 (tr!("library-delete-from-history"), sel!(deleteRows:)),
+                (tr!("library-delete-site-history"), sel!(deleteSiteHistory:)),
             ],
             Kind::Bookmarks => vec![
                 (tr!("library-open-in-new-tab"), sel!(openInNewTab:)),

@@ -44,3 +44,14 @@ library-import-error-read = 无法读取 { $browser } 的数据（{ $error }）�
 library-import-error-database = 无法读取 { $browser } 的数据库（{ $error }）。
 library-import-open-settings = 打开“系统设置”
 library-import-close = 关闭
+library-period-today = 今天
+library-period-yesterday = 昨天
+library-period-week = 过去 7 天
+library-period-all = 全部历史记录
+library-group-by-site = 按网站分组
+# A site heading when history is grouped by site; count is the number of pages.
+library-site-group = { $site }（{ $count }）
+library-delete-site-history = 删除此网站的全部历史记录…
+library-delete-site-title = 要删除 { $site } 的全部历史记录吗？
+library-delete-site-message = 将从此空间的历史记录中删除在此网站及其子域名访问过的所有页面。此操作无法撤销。
+library-delete-site = 删除

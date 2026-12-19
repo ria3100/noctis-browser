@@ -59,3 +59,14 @@ library-import-error-read = No se han podido leer los datos de { $browser } ({ $
 library-import-error-database = No se ha podido leer la base de datos de { $browser } ({ $error }).
 library-import-open-settings = Abrir Ajustes del Sistema
 library-import-close = Cerrar
+library-period-today = Hoy
+library-period-yesterday = Ayer
+library-period-week = Últimos 7 días
+library-period-all = Todo el historial
+library-group-by-site = Agrupar por sitio
+# A site heading when history is grouped by site; count is the number of pages.
+library-site-group = { $site } ({ $count })
+library-delete-site-history = Eliminar todo el historial de este sitio…
+library-delete-site-title = ¿Eliminar todo el historial de { $site }?
+library-delete-site-message = Se eliminarán del historial de este espacio todas las páginas visitadas en este sitio y sus subdominios. No se puede deshacer.
+library-delete-site = Eliminar

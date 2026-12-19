@@ -44,3 +44,14 @@ library-import-error-read = 無法讀取 { $browser } 的資料（{ $error }）�
 library-import-error-database = 無法讀取 { $browser } 的資料庫（{ $error }）。
 library-import-open-settings = 打開「系統設定」
 library-import-close = 關閉
+library-period-today = 今天
+library-period-yesterday = 昨天
+library-period-week = 過去 7 天
+library-period-all = 全部瀏覽記錄
+library-group-by-site = 依網站分組
+# A site heading when history is grouped by site; count is the number of pages.
+library-site-group = { $site }（{ $count }）
+library-delete-site-history = 刪除此網站的全部瀏覽記錄⋯
+library-delete-site-title = 要刪除 { $site } 的全部瀏覽記錄嗎？
+library-delete-site-message = 將從此空間的瀏覽記錄中刪除在此網站及其子網域瀏覽過的所有頁面。此動作無法還原。
+library-delete-site = 刪除

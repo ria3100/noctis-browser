@@ -44,3 +44,14 @@ library-import-error-read = { $browser }의 데이터를 읽을 수 없습니다
 library-import-error-database = { $browser }의 데이터베이스를 읽을 수 없습니다({ $error }).
 library-import-open-settings = 시스템 설정 열기
 library-import-close = 닫기
+library-period-today = 오늘
+library-period-yesterday = 어제
+library-period-week = 지난 7일
+library-period-all = 전체 방문 기록
+library-group-by-site = 사이트별로 묶기
+# A site heading when history is grouped by site; count is the number of pages.
+library-site-group = { $site } ({ $count })
+library-delete-site-history = 이 사이트의 방문 기록 모두 삭제…
+library-delete-site-title = { $site }의 방문 기록을 모두 삭제하시겠습니까?
+library-delete-site-message = 이 사이트와 하위 도메인에서 방문한 모든 페이지가 이 공간의 방문 기록에서 삭제됩니다. 되돌릴 수 없습니다.
+library-delete-site = 삭제

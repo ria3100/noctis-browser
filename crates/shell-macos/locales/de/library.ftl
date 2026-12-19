@@ -59,3 +59,14 @@ library-import-error-read = Die Daten von { $browser } konnten nicht gelesen wer
 library-import-error-database = Die Datenbank von { $browser } konnte nicht gelesen werden ({ $error }).
 library-import-open-settings = Systemeinstellungen öffnen
 library-import-close = Schließen
+library-period-today = Heute
+library-period-yesterday = Gestern
+library-period-week = Letzte 7 Tage
+library-period-all = Gesamter Verlauf
+library-group-by-site = Nach Website gruppieren
+# A site heading when history is grouped by site; count is the number of pages.
+library-site-group = { $site } ({ $count })
+library-delete-site-history = Gesamten Verlauf dieser Website löschen …
+library-delete-site-title = Gesamten Verlauf von { $site } löschen?
+library-delete-site-message = Alle auf dieser Website und ihren Subdomains besuchten Seiten werden aus dem Verlauf dieses Bereichs entfernt. Dies kann nicht widerrufen werden.
+library-delete-site = Löschen

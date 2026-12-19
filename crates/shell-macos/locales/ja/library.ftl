@@ -44,3 +44,14 @@ library-import-error-read = { $browser } のデータを読めませんでした
 library-import-error-database = { $browser } のデータベースを読めませんでした（{ $error }）。
 library-import-open-settings = システム設定を開く
 library-import-close = 閉じる
+library-period-today = 今日
+library-period-yesterday = 昨日
+library-period-week = 過去 7 日間
+library-period-all = すべての履歴
+library-group-by-site = サイトごとにまとめる
+# A site heading when history is grouped by site; count is the number of pages.
+library-site-group = { $site }（{ $count }）
+library-delete-site-history = このサイトの履歴をすべて削除…
+library-delete-site-title = { $site } の履歴をすべて削除しますか？
+library-delete-site-message = このサイトとそのサブドメインで開いたページを、このスペースの履歴からすべて削除します。取り消せません。
+library-delete-site = 削除
