@@ -55,12 +55,12 @@ menu-translate-page = 페이지 번역
 menu-show-original = 원본 보기
 menu-translate-bilingual = 원문과 함께 번역
 menu-allow-ads-on-site = 이 사이트에서 광고 차단 안 함
-menu-picture-in-picture = PIP 모드
+menu-picture-in-picture = 화면 속 화면
 menu-show-downloads = 다운로드 보기
 
 menu-history = 방문 기록
 menu-show-all-history = 모든 방문 기록 보기
-menu-clear-browsing-data = 방문 기록 데이터 지우기…
+menu-clear-browsing-data = 브라우징 데이터 지우기…
 
 menu-space = 스페이스
 menu-new-space = 새로운 스페이스…

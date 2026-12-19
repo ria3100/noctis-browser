@@ -62,7 +62,7 @@ window-find-close = 关闭（Esc）
 
 window-search = 搜索
 window-palette-placeholder = 搜索标签页、命令、书签和历史记录
-window-palette-open-hint = ↩ 新标签页   ⇧↩ 当前标签页   ⌥↩ Split View   ⌘↩ 预览
+window-palette-open-hint = ↩ 新标签页   ⇧↩ 当前标签页   ⌥↩ 分屏浏览   ⌘↩ 预览
 window-palette-private = 无痕
 window-palette-tab = 标签页 · { $space }
 window-palette-search = 用 { $engine } 搜索“{ $query }”

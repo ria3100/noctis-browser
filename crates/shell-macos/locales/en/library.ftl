@@ -68,5 +68,5 @@ library-group-by-site = Group by Site
 library-site-group = { $site } ({ $count })
 library-delete-site-history = Delete All History for This Site…
 library-delete-site-title = Delete all history for { $site }?
-library-delete-site-message = Every page visited on this site and its subdomains is removed from history in this space. This can’t be undone.
+library-delete-site-message = Every page visited on this site and its subdomains will be removed from history in this space. This can’t be undone.
 library-delete-site = Delete

@@ -21,10 +21,10 @@ terminal-elapsed-hours = { $hours } 時間 { $minutes } 分
 terminal-close-tab = タブを閉じる
 terminal-close-window = ウィンドウを閉じる
 terminal-quit = 終了
-terminal-close-running-title-terminal = このターミナルを閉じますか?
-terminal-close-running-title-tab = このタブを閉じますか?
-terminal-close-running-title-window = このウィンドウを閉じますか?
-terminal-close-running-title-quit = noctis を終了しますか?
+terminal-close-running-title-terminal = このターミナルを閉じますか？
+terminal-close-running-title-tab = このタブを閉じますか？
+terminal-close-running-title-window = このウィンドウを閉じますか？
+terminal-close-running-title-quit = noctis を終了しますか？
 terminal-close-running-message =
     { $count ->
         [1] ターミナルでプログラムが実行中です。閉じると終了します。

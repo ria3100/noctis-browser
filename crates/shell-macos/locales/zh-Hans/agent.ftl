@@ -154,8 +154,8 @@ agent-prompt-default-compare-name = 比较标签页
 agent-prompt-default-compare-text = 比较附加的两个页面，并用表格总结它们的共同点和不同点。请用简体中文回答。
 
 agent-clients = 外部智能体
-agent-clients-allow-connections = 允许代理连接
-agent-clients-allow-connections-description = 关闭后，外部代理无法连接（空间终端中的代理、下方注册的程序，以及使用复制的连接设置的代理）。在代理栏中对话的代理不受影响。
+agent-clients-allow-connections = 允许智能体连接
+agent-clients-allow-connections-description = 关闭后，外部智能体无法连接（空间终端中的智能体、下方注册的程序，以及使用拷贝的连接设置的智能体）。在智能体栏中对话的智能体不受影响。
 agent-clients-registered = 已在 { $file } 中注册
 agent-clients-unregister = 取消注册
 agent-clients-registered-elsewhere = { $file } 中注册的是其他位置的 noctis

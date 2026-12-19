@@ -20,11 +20,11 @@ downloads-resume = Retomar
 downloads-retry = Tentar novamente
 downloads-paused = Pausado · { $progress }
 downloads-retrying = Conexão perdida, nova tentativa em breve · { $progress }
-downloads-quit-title = Sair durante um download?
+downloads-quit-title = Encerrar durante um download?
 downloads-quit-message =
     { $count ->
         [one] Há um download em andamento. Ele será pausado e você poderá retomá-lo pelo botão Downloads na próxima vez.
        *[other] Há { $count } downloads em andamento. Eles serão pausados e você poderá retomá-los pelo botão Downloads na próxima vez.
     }
-downloads-quit = Sair
+downloads-quit = Encerrar
 downloads-quit-cancel = Cancelar

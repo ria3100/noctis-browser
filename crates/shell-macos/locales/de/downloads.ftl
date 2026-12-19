@@ -20,7 +20,7 @@ downloads-resume = Fortsetzen
 downloads-retry = Erneut versuchen
 downloads-paused = Angehalten · { $progress }
 downloads-retrying = Verbindung verloren, gleich neuer Versuch · { $progress }
-downloads-quit-title = Während des Ladens beenden?
+downloads-quit-title = Während des Herunterladens beenden?
 downloads-quit-message =
     { $count ->
         [one] Ein Download läuft. Er wird angehalten und kann beim nächsten Start über die Taste „Downloads“ fortgesetzt werden.

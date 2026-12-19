@@ -20,7 +20,7 @@ downloads-resume = Reanudar
 downloads-retry = Reintentar
 downloads-paused = En pausa · { $progress }
 downloads-retrying = Conexión perdida, se reintentará pronto · { $progress }
-downloads-quit-title = ¿Salir mientras se descarga?
+downloads-quit-title = ¿Salir durante una descarga?
 downloads-quit-message =
     { $count ->
         [one] Hay una descarga en curso. Se pondrá en pausa y podrás reanudarla desde el botón Descargas la próxima vez.

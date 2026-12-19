@@ -39,6 +39,6 @@ pages-translation-not-installed-message = 請在「系統設定」>「一般」>
 pages-translation-unsupported = 無法從{ $source }翻譯為{ $target }
 pages-translation-failed = 無法翻譯此頁面
 pages-https-only-title = 無法使用安全連線
-pages-https-only-message = 無法透過安全連線（HTTPS）打開 { $host }。
+pages-https-only-message = 無法透過安全連線（HTTPS）開啟 { $host }。
 pages-https-only-warning = 使用 HTTP 時，你與此網站收發的內容可能會被網路中的其他人讀取或竄改。
 pages-https-only-continue = 繼續使用 HTTP

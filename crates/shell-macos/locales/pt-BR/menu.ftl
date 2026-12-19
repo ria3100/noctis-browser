@@ -41,7 +41,7 @@ menu-summarize-page = Resumir Esta Página com IA
 menu-ask-about-page = Perguntar à IA sobre Esta Página
 menu-open-location = Abrir Endereço
 menu-reload = Recarregar Página
-menu-reload-from-origin = Recarregar Página Sem Cache
+menu-reload-from-origin = Recarregar Página sem Cache
 menu-back = Voltar
 menu-forward = Avançar
 menu-zoom-in = Ampliar
@@ -86,19 +86,19 @@ menu-bring-all-to-front = Trazer Todas para a Frente
 
 menu-help = Ajuda
 menu-show-tour = Mostrar Tour…
-menu-recently-closed = Fechadas recentemente
+menu-recently-closed = Fechadas Recentemente
 menu-closed-window = { $title } (janela, { $count ->
         [one] 1 aba
        *[other] { $count } abas
     })
-menu-recently-closed-empty = Nenhuma aba fechada recentemente
+menu-recently-closed-empty = Nenhuma Aba Fechada Recentemente
 menu-find-submenu = Buscar
-menu-use-selection-for-find = Usar seleção para buscar
-menu-copy-page-url = Copiar URL da página
-menu-copy-markdown-link = Copiar como link Markdown
-menu-next-attention-terminal = Próximo terminal que precisa de atenção
-menu-recently-closed-terminals = Terminais fechados recentemente
-menu-screenshot = Fazer captura de tela
-menu-screenshot-area = Selecionar área…
-menu-screenshot-visible = Área visível
-menu-screenshot-page = Página inteira
+menu-use-selection-for-find = Usar Seleção para Buscar
+menu-copy-page-url = Copiar URL da Página
+menu-copy-markdown-link = Copiar como Link Markdown
+menu-next-attention-terminal = Próximo Terminal que Precisa de Atenção
+menu-recently-closed-terminals = Terminais Fechados Recentemente
+menu-screenshot = Fazer Captura de Tela
+menu-screenshot-area = Selecionar Área…
+menu-screenshot-visible = Área Visível
+menu-screenshot-page = Página Inteira

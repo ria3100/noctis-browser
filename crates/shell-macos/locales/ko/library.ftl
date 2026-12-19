@@ -53,5 +53,5 @@ library-group-by-site = 사이트별로 묶기
 library-site-group = { $site } ({ $count })
 library-delete-site-history = 이 사이트의 방문 기록 모두 삭제…
 library-delete-site-title = { $site }의 방문 기록을 모두 삭제하시겠습니까?
-library-delete-site-message = 이 사이트와 하위 도메인에서 방문한 모든 페이지가 이 공간의 방문 기록에서 삭제됩니다. 되돌릴 수 없습니다.
+library-delete-site-message = 이 사이트와 하위 도메인에서 방문한 모든 페이지가 이 스페이스의 방문 기록에서 삭제됩니다. 되돌릴 수 없습니다.
 library-delete-site = 삭제

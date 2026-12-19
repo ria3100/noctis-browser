@@ -30,9 +30,9 @@ settings-sidebar-widgets = 사이드바 위젯
 settings-clock = 시계
 
 settings-tab-sleep = 사용하지 않는 탭 잠자기
-settings-tab-sleep-description = 이 시간 동안 표시되지 않은 탭의 페이지를 닫아 메모리를 확보합니다(표시하면 다시 로드됨). 오디오를 재생하거나 카메라, 마이크, 화면 공유를 사용 중이거나 PIP 중인 탭은 잠자기 상태가 되지 않습니다
-settings-auto-picture-in-picture = 동영상 탭에서 나가면 PIP 모드로 전환
-settings-auto-picture-in-picture-description = 동영상을 재생 중인 탭에서 다른 탭으로 이동하면 동영상이 PIP 모드로 계속 재생됩니다. 탭으로 돌아오면 원래대로 돌아갑니다.
+settings-tab-sleep-description = 이 시간 동안 표시되지 않은 탭의 페이지를 닫아 메모리를 확보합니다(표시하면 다시 로드됨). 오디오를 재생하거나 카메라, 마이크, 화면 공유를 사용 중이거나 화면 속 화면으로 재생 중인 탭은 잠자기 상태가 되지 않습니다
+settings-auto-picture-in-picture = 동영상 탭에서 나가면 화면 속 화면으로 전환
+settings-auto-picture-in-picture-description = 동영상을 재생 중인 탭에서 다른 탭으로 이동하면 동영상이 화면 속 화면으로 계속 재생됩니다. 탭으로 돌아오면 원래대로 돌아갑니다.
 settings-tab-sleep-never = 안 함
 settings-tab-sleep-minutes = { $minutes }분
 settings-tab-sleep-hours = { $hours }시간

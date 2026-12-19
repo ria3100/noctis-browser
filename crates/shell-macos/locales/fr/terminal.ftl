@@ -28,6 +28,6 @@ terminal-close-running-title-window = Fermer cette fenêtre ?
 terminal-close-running-title-quit = Quitter noctis ?
 terminal-close-running-message =
     { $count ->
-        [one] Un programme est encore en cours dans un terminal. La fermeture l’arrêtera.
-       *[other] Des programmes sont encore en cours dans { $count } terminaux. La fermeture les arrêtera.
+        [one] Un programme est encore en cours d’exécution dans un terminal. La fermeture l’arrêtera.
+       *[other] Des programmes sont encore en cours d’exécution dans { $count } terminaux. La fermeture les arrêtera.
     }

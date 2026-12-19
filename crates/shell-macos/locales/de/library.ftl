@@ -68,5 +68,5 @@ library-group-by-site = Nach Website gruppieren
 library-site-group = { $site } ({ $count })
 library-delete-site-history = Gesamten Verlauf dieser Website löschen …
 library-delete-site-title = Gesamten Verlauf von { $site } löschen?
-library-delete-site-message = Alle auf dieser Website und ihren Subdomains besuchten Seiten werden aus dem Verlauf dieses Bereichs entfernt. Dies kann nicht widerrufen werden.
+library-delete-site-message = Alle auf dieser Website und ihren Subdomains besuchten Seiten werden aus dem Verlauf dieses Space entfernt. Dies kann nicht widerrufen werden.
 library-delete-site = Löschen

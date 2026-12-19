@@ -154,8 +154,8 @@ agent-prompt-default-compare-name = 比較標籤頁
 agent-prompt-default-compare-text = 請比較附加的兩個頁面，並以繁體中文（台灣）用表格整理兩者的共同點與差異。
 
 agent-clients = 外部代理程式
-agent-clients-allow-connections = 允許代理連線
-agent-clients-allow-connections-description = 關閉後，外部代理無法連線（空間終端機中的代理、下方註冊的程式，以及使用拷貝的連線設定的代理）。在代理欄中對話的代理不受影響。
+agent-clients-allow-connections = 允許代理程式連線
+agent-clients-allow-connections-description = 關閉後，外部代理程式無法連線（空間終端機中的代理程式、下方註冊的程式，以及使用拷貝的連線設定的代理程式）。在代理程式欄中對話的代理程式不受影響。
 agent-clients-registered = 已在 { $file } 中註冊
 agent-clients-unregister = 取消註冊
 agent-clients-registered-elsewhere = { $file } 中已註冊其他位置的 noctis
