@@ -853,7 +853,8 @@ impl ChatPanel {
             return;
         };
         if value == "settings" {
-            controller.open_agent_settings();
+            controller
+                .open_settings_at(crate::window::settings_window::Pane::Agent, Some("prompts"));
             return;
         }
         let Some(index) = value.parse::<usize>().ok() else {

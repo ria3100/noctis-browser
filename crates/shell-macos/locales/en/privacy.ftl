@@ -63,4 +63,4 @@ privacy-notification-request = “{ $host }” wants to send notifications
 privacy-notification-request-message = If you allow it, notifications from this site appear as macOS notifications. Your choice is recorded in this space.
 
 privacy-cookie-consent = Reject cookie consent
-privacy-cookie-consent-description = Answers “reject all” on banners of the major consent management tools (OneTrust, Didomi, Cookiebot, Usercentrics). Sites where you already chose, and sites where blocking is turned off, are left alone
+privacy-cookie-consent-description = Answers “reject all” on banners of the major consent management tools (OneTrust, Didomi, Cookiebot, Usercentrics). Sites where you already chose, and sites where blocking is turned off, are left alone.

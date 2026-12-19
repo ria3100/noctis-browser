@@ -20,7 +20,7 @@ use objc2_app_kit::{
 use objc2_foundation::{NSArray, NSPoint, NSRect, NSSize, NSString, NSURL};
 
 use super::WindowController;
-use super::settings_window::{Pane, Row};
+use super::settings_window::{Pane, Row, Section};
 use crate::agent::client_config::{self, Client};
 use crate::agent::clients;
 use crate::cocoa::TargetAction as _;
@@ -36,7 +36,7 @@ pub(crate) fn refresh() {
 }
 
 impl WindowController {
-    pub(super) fn agent_client_settings_section(&self) -> (Option<String>, Vec<Row>) {
+    pub(super) fn agent_client_settings_section(&self) -> Section {
         let bridge = crate::agent::bridge_path();
         let mut rows = vec![Row {
             title: tr!("agent-clients-allow-connections"),
@@ -99,7 +99,7 @@ impl WindowController {
                 ),
             });
         }
-        (Some(tr!("agent-clients")), rows)
+        Section::new("clients", Some(tr!("agent-clients")), rows)
     }
 
     /// The "…" menu of a registered client; items carry `index` in their tags.

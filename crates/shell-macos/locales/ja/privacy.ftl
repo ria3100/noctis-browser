@@ -23,7 +23,7 @@ privacy-permission-popups = ポップアップ
 privacy-permission-insecure-http = HTTP で開く
 privacy-permission-for-site = { $site }の{ $permission }
 
-privacy-choice-ask = 確認する
+privacy-choice-ask = 尋ねる
 privacy-column-site = サイト
 privacy-column-last-used = 最終使用
 privacy-forget-record = 記録を削除
@@ -60,5 +60,5 @@ privacy-permission-request-remembered = 許可すると、このページで{ $w
 privacy-notification-request = 「{ $host }」が通知の送信を求めています
 privacy-notification-request-message = 許可すると、このサイトからの通知が macOS の通知として表示されます。選んだ内容はこのスペースに記録されます。
 
-privacy-cookie-consent = Cookie の同意を拒否
-privacy-cookie-consent-description = 主な同意管理ツール（OneTrust・Didomi・Cookiebot・Usercentrics）のバナーに、すべて拒否すると答えます。すでに選んだサイトと、ブロックを止めたサイトでは答えません
+privacy-cookie-consent = Cookie の同意を拒否する
+privacy-cookie-consent-description = 主な同意管理ツール（OneTrust・Didomi・Cookiebot・Usercentrics）のバナーに、すべて拒否すると答えます。すでに選んだサイトと、ブロックを止めたサイトでは答えません。

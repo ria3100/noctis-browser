@@ -17,13 +17,13 @@ use objc2::rc::Retained;
 use objc2::runtime::Sel;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, sel};
 use objc2_app_kit::{
-    NSBox, NSBoxType, NSButton, NSColor, NSControlStateValueOff, NSControlStateValueOn, NSFont,
-    NSFontDescriptorSystemDesignMonospaced, NSFontDescriptorSystemDesignRounded,
-    NSFontDescriptorSystemDesignSerif, NSFontWeight, NSFontWeightBold, NSFontWeightLight,
-    NSFontWeightMedium, NSFontWeightRegular, NSImage, NSImageView, NSLayoutAttribute,
-    NSLayoutConstraintOrientation, NSLineBreakMode, NSMenu, NSPopUpButton, NSStackView,
-    NSTextAlignment, NSTextField, NSTitlePosition, NSUserInterfaceLayoutOrientation, NSView,
-    NSWorkspace,
+    NSAccessibility, NSBox, NSBoxType, NSButton, NSColor, NSControlStateValueOff,
+    NSControlStateValueOn, NSFont, NSFontDescriptorSystemDesignMonospaced,
+    NSFontDescriptorSystemDesignRounded, NSFontDescriptorSystemDesignSerif, NSFontWeight,
+    NSFontWeightBold, NSFontWeightLight, NSFontWeightMedium, NSFontWeightRegular, NSImage,
+    NSImageView, NSLayoutAttribute, NSLayoutConstraintOrientation, NSLineBreakMode, NSMenu,
+    NSPopUpButton, NSStackView, NSTextAlignment, NSTextField, NSTitlePosition,
+    NSUserInterfaceLayoutOrientation, NSView, NSWorkspace,
 };
 use objc2_foundation::{
     NSDate, NSDateFormatter, NSEdgeInsets, NSLocale, NSSize, NSString, NSTimer, NSURL,
@@ -31,7 +31,7 @@ use objc2_foundation::{
 };
 use serde_json::{Value, json};
 
-use super::settings_window::{Pane, Row};
+use super::settings_window::{Pane, Row, Section};
 use super::{TabId, WindowController};
 use crate::cocoa::{TargetAction, WebViewExt, menu_item};
 use crate::ui::{secondary_symbol_button, symbol_image};
@@ -233,6 +233,16 @@ pub(crate) fn set_widget_enabled(kind: WidgetKind, on: bool) {
 pub(crate) fn toggle_widget(kind: WidgetKind) {
     let on = widget_layout().iter().any(|(k, on)| *k == kind && *on);
     set_widget_enabled(kind, !on);
+}
+
+/// Moves `kind` to `index` in the sidebar order.
+pub(crate) fn move_widget_to(kind: WidgetKind, index: usize) {
+    let mut layout = widget_layout();
+    if let Some(from) = layout.iter().position(|(k, _)| *k == kind) {
+        let entry = layout.remove(from);
+        layout.insert(index.min(layout.len()), entry);
+        save_layout(layout);
+    }
 }
 
 pub(crate) fn move_widget(kind: WidgetKind, up: bool) {
@@ -1250,9 +1260,25 @@ impl WindowController {
             .map(|t| t.web_view.clone())
     }
 
-    pub(super) fn widget_settings_rows(&self) -> Vec<Row> {
-        let mtm = self.mtm();
+    /// One row per widget in sidebar order; the clock's style is nested under it while it is on.
+    pub(super) fn widget_settings_section(&self) -> Section {
         let layout = widget_layout();
+        let mut section = Section::new(
+            "widgets",
+            Some(tr!("settings-sidebar-widgets")),
+            self.widget_settings_rows(&layout),
+        );
+        if let Some(index) = layout
+            .iter()
+            .position(|(kind, on)| *kind == WidgetKind::Clock && *on)
+        {
+            section.children.push((index, self.clock_settings_rows()));
+        }
+        section
+    }
+
+    fn widget_settings_rows(&self, layout: &[(WidgetKind, bool)]) -> Vec<Row> {
+        let mtm = self.mtm();
         let last = layout.len().saturating_sub(1);
         layout
             .iter()
@@ -1276,6 +1302,7 @@ impl WindowController {
                 down.setEnabled(index < last);
                 let switch = crate::ui::form::switch(mtm, *on, self, sel!(sidebarWidgetSwitched:));
                 switch.setTag(kind.tag());
+                controls.addArrangedSubview(&super::widget_drag::WidgetGrip::new(mtm, *kind));
                 controls.addArrangedSubview(&up);
                 controls.addArrangedSubview(&down);
                 controls.addArrangedSubview(&switch);
@@ -1288,7 +1315,7 @@ impl WindowController {
             .collect()
     }
 
-    pub(super) fn clock_settings_rows(&self) -> Vec<Row> {
+    fn clock_settings_rows(&self) -> Vec<Row> {
         let style = clock_style();
         let design = ClockDesign::ALL
             .iter()
@@ -1351,7 +1378,7 @@ impl WindowController {
             .setActive(true);
         let sizes: Vec<String> = CLOCK_FONT_SIZES
             .iter()
-            .map(|size| format!("{size} pt"))
+            .map(|size| tr!("settings-terminal-points", size = size.to_string()))
             .collect();
         let size_index = CLOCK_FONT_SIZES
             .iter()
@@ -1361,19 +1388,25 @@ impl WindowController {
             .iter()
             .position(|w| *w == line.weight)
             .unwrap_or(0);
-        controls.addArrangedSubview(&field);
-        controls.addArrangedSubview(&self.widget_popup(
-            &sizes,
-            size_index,
-            line_tag,
-            sel!(clockSizeChanged:),
-        ));
-        controls.addArrangedSubview(&self.widget_popup(
+        let number = index + 1;
+        let size = self.widget_popup(&sizes, size_index, line_tag, sel!(clockSizeChanged:));
+        let weight = self.widget_popup(
             &ClockWeight::ALL.map(ClockWeight::title),
             weight_index,
             line_tag,
             sel!(clockWeightChanged:),
-        ));
+        );
+        for (view, label) in [
+            (
+                &*field as &NSView,
+                tr!("sidebar-clock-line-format", number = number),
+            ),
+            (&*size, tr!("sidebar-clock-line-size", number = number)),
+            (&*weight, tr!("sidebar-clock-line-weight", number = number)),
+        ] {
+            view.setAccessibilityLabel(Some(&NSString::from_str(&label)));
+            controls.addArrangedSubview(view);
+        }
         Retained::into_super(controls)
     }
 

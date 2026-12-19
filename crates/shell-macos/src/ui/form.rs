@@ -11,8 +11,9 @@ use objc2::runtime::{AnyObject, Sel};
 use objc2::{ClassType, MainThreadMarker};
 use objc2_app_kit::{
     NSAccessibility, NSBox, NSBoxType, NSColor, NSControlSize, NSControlStateValueOff,
-    NSControlStateValueOn, NSFont, NSLayoutAttribute, NSLayoutConstraintOrientation, NSPopUpButton,
-    NSStackView, NSSwitch, NSTextField, NSTitlePosition, NSUserInterfaceLayoutOrientation, NSView,
+    NSControlStateValueOn, NSFont, NSImage, NSImageScaling, NSImageView, NSLayoutAttribute,
+    NSLayoutConstraintOrientation, NSPopUpButton, NSStackView, NSSwitch, NSTextField,
+    NSTitlePosition, NSUserInterfaceLayoutOrientation, NSView,
 };
 use objc2_foundation::{NSObjectProtocol, NSSize, NSString};
 
@@ -35,12 +36,24 @@ const ROW_LABEL_SPACING: f64 = 2.0;
 
 const ROW_DESCRIPTION_FONT_SIZE: f64 = 11.0;
 
+/// Extra leading inset of rows nested under another row.
+pub(crate) const NESTED_ROW_INDENT: f64 = 22.0;
+
+/// Section heading icon size and its gap to the heading text.
+const SECTION_ICON_SIZE: f64 = 16.0;
+const SECTION_ICON_GAP: f64 = 6.0;
+
 /// Switches use the small size, as in the system's settings.
 const SWITCH_SIZE: NSControlSize = NSControlSize::Small;
 
 /// Wrap width of a description in a card `card_width` wide whose row control is `control_width`.
 pub(crate) fn description_width(card_width: f64, control_width: f64) -> f64 {
-    card_width - ROW_HORIZONTAL_INSET * 2.0 - ROW_SPACING - control_width
+    card_width - description_margin(control_width)
+}
+
+/// How much narrower than the card a row description wraps when the row control is `control_width`.
+pub(crate) fn description_margin(control_width: f64) -> f64 {
+    ROW_HORIZONTAL_INSET * 2.0 + ROW_SPACING + control_width
 }
 
 /// A row description: small, secondary and wrapping.
@@ -81,6 +94,35 @@ pub(crate) fn row(
     control: &NSView,
     card_width: f64,
 ) -> Retained<NSView> {
+    indented_row(mtm, title, description, control, card_width, 0.0)
+}
+
+/// A row that belongs to the row above it, with its labels indented.
+pub(crate) fn nested_row(
+    mtm: MainThreadMarker,
+    title: &str,
+    description: Option<&NSTextField>,
+    control: &NSView,
+    card_width: f64,
+) -> Retained<NSView> {
+    indented_row(
+        mtm,
+        title,
+        description,
+        control,
+        card_width - NESTED_ROW_INDENT,
+        NESTED_ROW_INDENT,
+    )
+}
+
+fn indented_row(
+    mtm: MainThreadMarker,
+    title: &str,
+    description: Option<&NSTextField>,
+    control: &NSView,
+    card_width: f64,
+    indent: f64,
+) -> Retained<NSView> {
     let labels = NSStackView::new(mtm);
     labels.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
     labels.setAlignment(NSLayoutAttribute::Leading);
@@ -111,7 +153,7 @@ pub(crate) fn row(
             .constraintGreaterThanOrEqualToConstant(ROW_MIN_HEIGHT),
         labels
             .leadingAnchor()
-            .constraintEqualToAnchor_constant(&line.leadingAnchor(), ROW_HORIZONTAL_INSET),
+            .constraintEqualToAnchor_constant(&line.leadingAnchor(), ROW_HORIZONTAL_INSET + indent),
         labels
             .topAnchor()
             .constraintGreaterThanOrEqualToAnchor_constant(&line.topAnchor(), ROW_VERTICAL_INSET),
@@ -136,6 +178,15 @@ pub(crate) fn row(
     line
 }
 
+/// What goes above a section's card.
+#[derive(Default)]
+pub(crate) struct Header<'a> {
+    pub(crate) title: Option<&'a str>,
+    pub(crate) icon: Option<&'a NSImage>,
+    /// A wrapping label (see `description_label`) below the title.
+    pub(crate) description: Option<&'a NSTextField>,
+}
+
 /// An optional heading above a rounded card holding `rows`, separated by lines. The card is
 /// `card_width` wide, or as wide as the returned view when `None`.
 pub(crate) fn section(
@@ -144,16 +195,67 @@ pub(crate) fn section(
     rows: &[Retained<NSView>],
     card_width: Option<f64>,
 ) -> Retained<NSView> {
+    let header = Header {
+        title: heading,
+        ..Header::default()
+    };
+    section_with_header(mtm, &header, rows, card_width)
+}
+
+/// Like `section`, with an icon and a description around the heading.
+pub(crate) fn section_with_header(
+    mtm: MainThreadMarker,
+    header: &Header<'_>,
+    rows: &[Retained<NSView>],
+    card_width: Option<f64>,
+) -> Retained<NSView> {
     let stack = NSStackView::new(mtm);
     stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
     stack.setAlignment(NSLayoutAttribute::Leading);
     stack.setSpacing(SECTION_TITLE_GAP);
-    if let Some(heading) = heading {
+    if let Some(heading) = header.title {
         let label = NSTextField::labelWithString(&NSString::from_str(heading), mtm);
         label.setFont(Some(&NSFont::boldSystemFontOfSize(SECTION_TITLE_FONT_SIZE)));
         label.setTextColor(Some(&NSColor::secondaryLabelColor()));
-        stack.addArrangedSubview(&label);
+        match header.icon {
+            Some(icon) => {
+                let image = NSImageView::imageViewWithImage(icon, mtm);
+                image.setImageScaling(NSImageScaling::ScaleProportionallyUpOrDown);
+                for constraint in [
+                    image
+                        .widthAnchor()
+                        .constraintEqualToConstant(SECTION_ICON_SIZE),
+                    image
+                        .heightAnchor()
+                        .constraintEqualToConstant(SECTION_ICON_SIZE),
+                ] {
+                    constraint.setActive(true);
+                }
+                let line = NSStackView::new(mtm);
+                line.setSpacing(SECTION_ICON_GAP);
+                line.addArrangedSubview(&image);
+                line.addArrangedSubview(&label);
+                stack.addArrangedSubview(&line);
+            }
+            None => stack.addArrangedSubview(&label),
+        }
     }
+    if let Some(description) = header.description {
+        stack.addArrangedSubview(description);
+    }
+    if !rows.is_empty() {
+        add_card(mtm, &stack, rows, card_width);
+    }
+    Retained::into_super(stack)
+}
+
+/// A rounded card holding `rows`, separated by lines, at the end of `stack`.
+fn add_card(
+    mtm: MainThreadMarker,
+    stack: &NSStackView,
+    rows: &[Retained<NSView>],
+    card_width: Option<f64>,
+) {
     let card = NSBox::new(mtm);
     card.setBoxType(NSBoxType::Custom);
     card.setTitlePosition(NSTitlePosition::NoTitle);
@@ -202,7 +304,6 @@ pub(crate) fn section(
     ] {
         constraint.setActive(true);
     }
-    Retained::into_super(stack)
 }
 
 pub(crate) fn switch(

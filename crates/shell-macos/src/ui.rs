@@ -400,3 +400,56 @@ pub(crate) fn cancel_by_default(
     };
     EscapeMonitor(monitor)
 }
+
+/// Stops watching text fields when dropped (see `enable_when_filled`).
+pub(crate) struct TextWatch(
+    Vec<Retained<objc2::runtime::ProtocolObject<dyn objc2::runtime::NSObjectProtocol>>>,
+);
+
+impl Drop for TextWatch {
+    fn drop(&mut self) {
+        let center = objc2_foundation::NSNotificationCenter::defaultCenter();
+        for observer in self.0.drain(..) {
+            // SAFETY: The observer was returned by addObserverForName and is removed only once.
+            unsafe { center.removeObserver(observer.as_ref()) };
+        }
+    }
+}
+
+/// Keeps `button` enabled only while every field in `fields` has text other than spaces. Keep the
+/// returned value as long as the fields are shown.
+pub(crate) fn enable_when_filled(
+    button: &NSButton,
+    fields: &[Retained<objc2_app_kit::NSTextField>],
+) -> TextWatch {
+    let fields: Vec<_> = fields.to_vec();
+    let update = {
+        let button = button.retain();
+        let fields = fields.clone();
+        move || {
+            let filled = fields
+                .iter()
+                .all(|field| !field.stringValue().to_string().trim().is_empty());
+            button.setEnabled(filled);
+        }
+    };
+    update();
+    let block = RcBlock::new(move |_: NonNull<objc2_foundation::NSNotification>| update());
+    let center = objc2_foundation::NSNotificationCenter::defaultCenter();
+    let observers = fields
+        .iter()
+        .map(|field| {
+            // SAFETY: Text fields post this notification on the main thread, and without a queue
+            // the block runs there synchronously; the observer is removed by TextWatch.
+            unsafe {
+                center.addObserverForName_object_queue_usingBlock(
+                    Some(objc2_app_kit::NSControlTextDidChangeNotification),
+                    Some(field),
+                    None,
+                    &block,
+                )
+            }
+        })
+        .collect();
+    TextWatch(observers)
+}

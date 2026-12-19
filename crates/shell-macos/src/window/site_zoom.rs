@@ -161,11 +161,11 @@ impl WindowController {
             if !controller.is_private() {
                 controller.apply_zoom_to_all_tabs();
             }
-            controller.refresh_settings_pane(Pane::Appearance);
+            controller.refresh_settings_pane(Pane::Browsing);
         }
     }
 
-    /// Default zoom and the per-site list, for the Appearance pane.
+    /// Default zoom and the per-site list, for the Browsing pane.
     pub(super) fn zoom_settings_rows(&self) -> Vec<Row> {
         let titles: Vec<String> = noctis_core::zoom::LEVELS
             .iter()
@@ -209,7 +209,7 @@ pub(crate) fn reset_site(tag: isize) {
     if let Some(host) = host {
         forget_site(&host);
         for controller in all_controllers() {
-            controller.refresh_settings_pane(Pane::Appearance);
+            controller.refresh_settings_pane(Pane::Browsing);
         }
     }
 }

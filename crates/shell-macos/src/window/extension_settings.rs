@@ -2,11 +2,11 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The Extensions pane of the settings window: a box of install sources (Chrome Web Store, file,
-//! Safari extensions) followed by one box per installed extension with per-space enablement,
-//! private windows, toolbar pinning, options, and removal.
+//! The Extensions pane of the settings window: a menu of install sources (Chrome Web Store, file,
+//! Safari extensions) followed by one card per installed extension with its spaces, private
+//! windows, site access, toolbar pinning, options, and removal.
 //!
-//! Per-extension controls encode their target in the identifier as `kind:extension id[:space id]`.
+//! Per-extension controls encode their target in the identifier as `kind:extension id[:detail]`.
 
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -15,16 +15,19 @@ use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::{MainThreadOnly, Message, sel};
 use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSAlertSecondButtonReturn, NSAlertStyle, NSButton,
-    NSModalResponse, NSModalResponseOK, NSOpenPanel, NSPopUpButton, NSSwitch, NSTextField,
-    NSUserInterfaceItemIdentification, NSView,
+    NSAlert, NSAlertFirstButtonReturn, NSAlertSecondButtonReturn, NSAlertStyle, NSButton, NSMenu,
+    NSModalResponse, NSModalResponseOK, NSOpenPanel, NSPopUpButton, NSStackView, NSSwitch,
+    NSTextField, NSUserInterfaceItemIdentification, NSView,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
 use super::WindowController;
-use super::settings_window::Row;
+use super::settings_window::{Row, Section};
 use crate::cocoa::TargetAction;
 use crate::extensions::{self, Installed, PRIVATE_KEY, Source, install};
+
+/// Size of the icon next to an extension's name.
+const ICON_SIZE: f64 = 16.0;
 
 /// Width of the Chrome Web Store URL field.
 const STORE_FIELD_WIDTH: f64 = 320.0;
@@ -43,65 +46,82 @@ const KIND_ACCESS: &str = "access";
 const KIND_SITE: &str = "site";
 
 impl WindowController {
-    pub(super) fn extension_sections(&self) -> Vec<(Option<String>, Vec<Row>)> {
-        let mut sections = vec![(
-            Some(tr!("extensions-add-heading")),
-            self.extension_add_rows(),
-        )];
+    pub(super) fn extension_sections(&self) -> Vec<Section> {
+        let mut sections = vec![Section::new("add", None, self.extension_add_rows())];
         for entry in extensions::installed() {
-            let heading = extension_heading(&entry);
-            sections.push((Some(heading), self.extension_rows(&entry)));
+            sections.push(self.extension_section(&entry));
         }
         sections
     }
 
+    /// One pull-down for every install source.
     fn extension_add_rows(&self) -> Vec<Row> {
-        vec![
-            Row {
-                title: tr!("extensions-store"),
-                description: Some(tr!("extensions-store-description")),
-                control: self.settings_button(&tr!("extensions-add"), sel!(addExtensionFromStore:)),
-            },
-            Row {
-                title: tr!("extensions-file"),
-                description: Some(tr!("extensions-file-description")),
-                control: self
-                    .settings_button(&tr!("extensions-choose"), sel!(addExtensionFromFile:)),
-            },
-            Row {
-                title: tr!("extensions-safari"),
-                description: Some(tr!("extensions-safari-description")),
-                control: self.safari_extension_popup(),
-            },
-        ]
+        vec![Row {
+            title: tr!("extensions-add-title-row"),
+            description: Some(tr!("extensions-add-description")),
+            control: self.extension_add_menu(),
+        }]
     }
 
-    /// Item tags are indices into the found extensions.
-    fn safari_extension_popup(&self) -> Retained<NSView> {
+    /// "Add" with Chrome Web Store…, File… and a submenu of the Safari extensions found (item
+    /// tags are indices into them).
+    fn extension_add_menu(&self) -> Retained<NSView> {
         let mtm = self.mtm();
         let popup = NSPopUpButton::initWithFrame_pullsDown(
             NSPopUpButton::alloc(mtm),
             NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(0.0, 0.0)),
             true,
         );
+        popup.setAutoenablesItems(false);
         // In a pull-down menu the first item is the button title.
-        popup.addItemWithTitle(&NSString::from_str(&tr!("extensions-safari-add")));
-        let found = install::safari_extensions();
-        if found.is_empty() {
-            popup.addItemWithTitle(&NSString::from_str(&tr!("extensions-safari-none")));
+        popup.addItemWithTitle(&NSString::from_str(&tr!("extensions-add-menu")));
+        for (title, action) in [
+            (
+                tr!("extensions-add-from-store"),
+                sel!(addExtensionFromStore:),
+            ),
+            (tr!("extensions-add-from-file"), sel!(addExtensionFromFile:)),
+        ] {
+            popup.addItemWithTitle(&NSString::from_str(&title));
             if let Some(item) = popup.lastItem() {
-                item.setEnabled(false);
+                item.set_target_action(self, action);
             }
-            popup.setAutoenablesItems(false);
         }
-        for (index, (name, _)) in found.iter().enumerate() {
-            popup.addItemWithTitle(&NSString::from_str(name));
-            if let Some(item) = popup.lastItem() {
-                item.setTag(isize::try_from(index).unwrap_or(0));
-                item.set_target_action(self, sel!(addSafariExtension:));
+        popup.addItemWithTitle(&NSString::from_str(&tr!("extensions-add-safari")));
+        if let Some(item) = popup.lastItem() {
+            let submenu = NSMenu::new(mtm);
+            submenu.setAutoenablesItems(false);
+            let found = install::safari_extensions();
+            if found.is_empty() {
+                let none = crate::cocoa::menu_item(mtm, &tr!("extensions-safari-none"), None, "");
+                none.setEnabled(false);
+                submenu.addItem(&none);
             }
+            for (index, (name, _)) in found.iter().enumerate() {
+                let entry = crate::cocoa::menu_item(mtm, name, None, "");
+                entry.set_target_action(self, sel!(addSafariExtension:));
+                entry.setTag(isize::try_from(index).unwrap_or(0));
+                submenu.addItem(&entry);
+            }
+            item.setSubmenu(Some(&submenu));
         }
         Retained::into_super(Retained::into_super(Retained::into_super(popup)))
+    }
+
+    fn extension_section(&self, entry: &Installed) -> Section {
+        let extension = extensions::extension(&entry.id);
+        let mut section = Section::new(&entry.id, Some(extension_heading(entry)), Vec::new());
+        // SAFETY: Reads properties of a loaded extension.
+        section.description = extension
+            .as_ref()
+            .and_then(|e| unsafe { e.displayDescription() })
+            .map(|d| d.to_string());
+        section.icon = extension.as_ref().and_then(|e| {
+            // SAFETY: Reads properties of a loaded extension.
+            unsafe { e.iconForSize(NSSize::new(ICON_SIZE, ICON_SIZE)) }
+        });
+        section.rows = self.extension_rows(entry);
+        section
     }
 
     fn extension_rows(&self, entry: &Installed) -> Vec<Row> {
@@ -119,13 +139,8 @@ impl WindowController {
                 ));
             }
         }
-        // SAFETY: Reads properties of a loaded extension.
-        let description = extension
-            .as_ref()
-            .and_then(|e| unsafe { e.displayDescription() })
-            .map_or_else(|| tr!("extensions-no-description"), |d| d.to_string());
         let mut rows = vec![Row {
-            title: description,
+            title: tr!("extensions-source"),
             description: Some(info.join("\n")),
             control: self.extension_button(&tr!("extensions-remove"), KIND_REMOVE, &entry.id),
         }];
@@ -140,16 +155,7 @@ impl WindowController {
                 ),
             });
         }
-        for space in crate::space::all() {
-            rows.push(Row {
-                title: space.name.clone(),
-                description: None,
-                control: self.extension_switch(
-                    entry.is_enabled(&space.id),
-                    &format!("{KIND_SPACE}:{}:{}", entry.id, space.id),
-                ),
-            });
-        }
+        rows.push(self.extension_spaces_row(entry));
         rows.push(Row {
             title: tr!("extensions-private"),
             description: Some(tr!("extensions-private-description")),
@@ -177,6 +183,109 @@ impl WindowController {
             });
         }
         rows
+    }
+
+    /// All spaces, or the chosen ones (listed in the description).
+    fn extension_spaces_row(&self, entry: &Installed) -> Row {
+        let spaces = crate::space::all();
+        let enabled: Vec<String> = spaces
+            .iter()
+            .filter(|space| entry.is_enabled(&space.id))
+            .map(|space| space.name.clone())
+            .collect();
+        let all = enabled.len() == spaces.len();
+        let titles = [
+            tr!("extensions-spaces-all"),
+            tr!("extensions-spaces-chosen"),
+        ];
+        let items: Vec<(&str, isize)> = titles.iter().map(|t| (t.as_str(), 0)).collect();
+        let popup = self.settings_popup(&items, usize::from(!all), sel!(extensionSpacesChanged:));
+        popup.setIdentifier(Some(&NSString::from_str(&format!(
+            "{KIND_SPACE}:{}",
+            entry.id
+        ))));
+        let description = if all {
+            None
+        } else if enabled.is_empty() {
+            Some(tr!("extensions-spaces-none"))
+        } else {
+            Some(enabled.join(&tr!("extensions-list-separator")))
+        };
+        Row {
+            title: tr!("extensions-spaces"),
+            description,
+            control: popup,
+        }
+    }
+
+    /// "All spaces" enables it everywhere; "Chosen spaces…" asks which.
+    pub(crate) fn extension_spaces_changed(&self, sender: &NSPopUpButton) {
+        let identifier = sender.identifier().map_or_default(|i| i.to_string());
+        let Some((KIND_SPACE, id)) = identifier.split_once(':') else {
+            return;
+        };
+        if sender.indexOfSelectedItem() == 0 {
+            for space in crate::space::all() {
+                extensions::set_enabled(id, &space.id, true);
+            }
+        } else {
+            self.choose_extension_spaces(id);
+        }
+    }
+
+    /// A sheet with a checkbox per space.
+    fn choose_extension_spaces(&self, id: &str) {
+        let Some(entry) = extensions::installed().into_iter().find(|e| e.id == id) else {
+            return;
+        };
+        let mtm = self.mtm();
+        let alert = NSAlert::new(mtm);
+        alert.setMessageText(&NSString::from_str(&tr!(
+            "extensions-spaces-title",
+            name = extension_name(&entry)
+        )));
+        alert.addButtonWithTitle(&NSString::from_str(&tr!("extensions-spaces-apply")));
+        alert
+            .addButtonWithTitle(&NSString::from_str(&tr!("extensions-cancel")))
+            .setKeyEquivalent(&NSString::from_str("\u{1b}"));
+        let spaces = crate::space::all();
+        let list = NSStackView::new(mtm);
+        list.setOrientation(objc2_app_kit::NSUserInterfaceLayoutOrientation::Vertical);
+        list.setAlignment(objc2_app_kit::NSLayoutAttribute::Leading);
+        let boxes: Vec<(String, Retained<NSButton>)> = spaces
+            .iter()
+            .map(|space| {
+                // SAFETY: A checkbox without a target or action.
+                let check = unsafe {
+                    NSButton::checkboxWithTitle_target_action(
+                        &NSString::from_str(&space.name),
+                        None,
+                        None,
+                        mtm,
+                    )
+                };
+                check.setState(if entry.is_enabled(&space.id) {
+                    objc2_app_kit::NSControlStateValueOn
+                } else {
+                    objc2_app_kit::NSControlStateValueOff
+                });
+                list.addArrangedSubview(&check);
+                (space.id.clone(), check)
+            })
+            .collect();
+        list.setFrameSize(list.fittingSize());
+        alert.setAccessoryView(Some(&list));
+        let id = id.to_owned();
+        let this = self.retain();
+        self.present_settings_sheet(&alert, move |response| {
+            if response == NSAlertFirstButtonReturn {
+                for (space, check) in &boxes {
+                    let on = check.state() == objc2_app_kit::NSControlStateValueOn;
+                    extensions::set_enabled(&id, space, on);
+                }
+            }
+            this.refresh_extension_settings();
+        });
     }
 
     /// Site access choice, then the allowed sites with Remove when limited.
@@ -249,7 +358,6 @@ impl WindowController {
         let identifier = sender.identifier().map_or_default(|i| i.to_string());
         let parts: Vec<&str> = identifier.splitn(3, ':').collect();
         match parts.as_slice() {
-            [KIND_SPACE, id, space] => extensions::set_enabled(id, space, on),
             [KIND_PRIVATE, id] => extensions::set_enabled(id, PRIVATE_KEY, on),
             [KIND_PINNED, id] => extensions::set_pinned(id, on),
             _ => {}
@@ -537,11 +645,15 @@ impl WindowController {
     }
 }
 
-fn extension_heading(entry: &Installed) -> String {
+fn extension_name(entry: &Installed) -> String {
     // SAFETY: Reads properties of a loaded extension.
-    let name = extensions::extension(&entry.id)
+    extensions::extension(&entry.id)
         .and_then(|e| unsafe { e.displayName() })
-        .map_or_else(|| tr!("extensions-unreadable"), |n| n.to_string());
+        .map_or_else(|| tr!("extensions-unreadable"), |n| n.to_string())
+}
+
+fn extension_heading(entry: &Installed) -> String {
+    let name = extension_name(entry);
     if entry.version.is_empty() {
         name
     } else {
@@ -553,7 +665,7 @@ fn source_text(source: &Source) -> String {
     match source {
         Source::Store(_) => tr!("extensions-source-store"),
         Source::File => tr!("extensions-source-file"),
-        Source::Safari => tr!("extensions-safari"),
+        Source::Safari => tr!("extensions-source-safari"),
     }
 }
 

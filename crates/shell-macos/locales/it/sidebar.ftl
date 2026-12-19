@@ -19,7 +19,7 @@ sidebar-folder-move-into = Sposta nella cartella
 sidebar-folder-move-out = Rimuovi dalla cartella
 
 sidebar-site-stacks = Raggruppa i pannelli dello stesso sito
-sidebar-site-stacks-description = Esclusi i pannelli fissati e le cartelle, 3 o più pannelli dello stesso sito vengono raggruppati sotto un’intestazione (separati di nuovo quando ne resta solo 1)
+sidebar-site-stacks-description = Esclusi i pannelli fissati e le cartelle, 3 o più pannelli dello stesso sito vengono raggruppati sotto un’intestazione (separati di nuovo quando ne resta solo 1).
 sidebar-site-stacks-never = Siti mai raggruppati
 sidebar-site-stacks-clear-never = Cancella tutto
 # Separator between site names in a list.
@@ -45,10 +45,10 @@ sidebar-widget-agents = Agenti
 sidebar-widget-downloads = Download
 sidebar-widget-media = Media
 sidebar-widget-clock = Orologio
-sidebar-widget-agents-description = Mostrato mentre un agente o un terminale è in esecuzione o in attesa di approvazione
-sidebar-widget-downloads-description = Mostrato durante un download e per 5 minuti dopo il suo completamento
-sidebar-widget-media-description = Mostrato quando un pannello riproduce audio
-sidebar-widget-clock-description = Sempre mostrato
+sidebar-widget-agents-description = Mostrato mentre un agente o un terminale è in esecuzione o in attesa di approvazione.
+sidebar-widget-downloads-description = Mostrato durante un download e per 5 minuti dopo il suo completamento.
+sidebar-widget-media-description = Mostrato quando un pannello riproduce audio.
+sidebar-widget-clock-description = Sempre mostrato.
 sidebar-widget-settings = Impostazioni widget…
 sidebar-widget-more = { $count ->
         [one] 1 altro
@@ -89,8 +89,11 @@ sidebar-clock-weight-regular = Normale
 sidebar-clock-weight-medium = Medio
 sidebar-clock-weight-bold = Grassetto
 sidebar-clock-line = Riga { $number }
+sidebar-clock-line-format = Formato della riga { $number }
+sidebar-clock-line-size = Dimensione della riga { $number }
+sidebar-clock-line-weight = Spessore della riga { $number }
 # Date format patterns (Unicode LDML), e.g. "H:mm"; adapt the examples to the language.
-sidebar-clock-format-description = Esempi di formato: H:mm (ora), d MMM (data), dd/MM/yyyy, EEEE (giorno della settimana). Le righe vuote non vengono mostrate
+sidebar-clock-format-description = Esempi di formato: H:mm (ora), d MMM (data), dd/MM/yyyy, EEEE (giorno della settimana). Le righe vuote non vengono mostrate.
 sidebar-clock-format-placeholder = Formato (vuoto per nascondere)
 sidebar-suggestion-tab = Pannello aperto
 sidebar-suggestion-search = Suggerimento di ricerca

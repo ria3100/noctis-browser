@@ -1,10 +1,14 @@
 recipes-heading = レシピ
 recipes-add = レシピを追加
-recipes-add-description = 依頼の文・スペース・エージェントを保存して、いつでも実行し直せます。決めた時刻に実行することもできます（noctis を起動している間だけ）。エージェントのカラムの「…」の「この会話をレシピにする…」からも作れます
+recipes-add-description = 依頼の文・スペース・エージェントを保存して、いつでも実行し直せます。決めた時刻に実行することもできます（noctis を起動している間だけ）。エージェントのカラムの「…」の「この会話をレシピにする…」からも作れます。
 recipes-add-button = 追加…
 recipes-run = 実行
+recipes-run-ask = 実行…
 recipes-edit = 編集…
 recipes-delete = 削除
+recipes-delete-ask = 削除…
+recipes-delete-title = 「{ $name }」を削除しますか？
+recipes-delete-message = このレシピの定期実行も止まります。
 recipes-space-removed = （削除したスペース）
 recipes-summary = { $space }・{ $agent }
 recipes-summary-scheduled = { $space }・{ $agent }・{ $schedule }

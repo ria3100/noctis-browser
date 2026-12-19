@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Terminal section of the General settings pane.
+//! Rows of the Terminal settings pane.
 
 use objc2::rc::Retained;
 use objc2::runtime::Sel;
@@ -18,7 +18,8 @@ use crate::terminal_settings::{self as settings, FONT_SIZES, SCROLLBACK_SIZES, T
 const FIELD_WIDTH: f64 = 200.0;
 
 impl WindowController {
-    pub(super) fn terminal_settings_rows(&self) -> Vec<Row> {
+    /// Theme, Ghostty theme, font and font size.
+    pub(super) fn terminal_appearance_rows(&self) -> Vec<Row> {
         let themes: Vec<String> = Theme::ALL.iter().map(|t| t.title()).collect();
         let current_theme = settings::theme();
         let sizes: Vec<String> = FONT_SIZES
@@ -31,21 +32,11 @@ impl WindowController {
                 }
             })
             .collect();
-        let scrollback: Vec<String> = SCROLLBACK_SIZES
-            .iter()
-            .map(|&s| {
-                if s == 0 {
-                    tr!("settings-terminal-from-ghostty")
-                } else {
-                    tr!("settings-terminal-megabytes", size = s)
-                }
-            })
-            .collect();
         let popup = |titles: &[String], selected: usize, action: Sel| {
             let items: Vec<(&str, isize)> = titles.iter().map(|t| (t.as_str(), 0)).collect();
             self.settings_popup(&items, selected, action)
         };
-        let mut rows = vec![
+        vec![
             Row {
                 title: tr!("settings-terminal-theme"),
                 description: Some(tr!("settings-terminal-theme-description")),
@@ -82,19 +73,34 @@ impl WindowController {
                     sel!(terminalFontSizeChanged:),
                 ),
             },
-            Row {
-                title: tr!("settings-terminal-scrollback"),
-                description: Some(tr!("settings-terminal-scrollback-description")),
-                control: popup(
-                    &scrollback,
-                    SCROLLBACK_SIZES
-                        .iter()
-                        .position(|&s| s == settings::scrollback_megabytes())
-                        .unwrap_or(0),
-                    sel!(terminalScrollbackChanged:),
-                ),
-            },
-        ];
+        ]
+    }
+
+    /// Scrollback, then the switches.
+    pub(super) fn terminal_behavior_rows(&self) -> Vec<Row> {
+        let scrollback: Vec<String> = SCROLLBACK_SIZES
+            .iter()
+            .map(|&s| {
+                if s == 0 {
+                    tr!("settings-terminal-from-ghostty")
+                } else {
+                    tr!("settings-terminal-megabytes", size = s)
+                }
+            })
+            .collect();
+        let items: Vec<(&str, isize)> = scrollback.iter().map(|t| (t.as_str(), 0)).collect();
+        let mut rows = vec![Row {
+            title: tr!("settings-terminal-scrollback"),
+            description: Some(tr!("settings-terminal-scrollback-description")),
+            control: self.settings_popup(
+                &items,
+                SCROLLBACK_SIZES
+                    .iter()
+                    .position(|&s| s == settings::scrollback_megabytes())
+                    .unwrap_or(0),
+                sel!(terminalScrollbackChanged:),
+            ),
+        }];
         rows.extend(self.terminal_switch_rows());
         rows
     }

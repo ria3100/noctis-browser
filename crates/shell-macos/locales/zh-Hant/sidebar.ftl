@@ -19,7 +19,7 @@ sidebar-folder-move-into = 移至檔案夾
 sidebar-folder-move-out = 從檔案夾中移出
 
 sidebar-site-stacks = 將同一網站的標籤頁分組
-sidebar-site-stacks-description = 在固定標籤頁和檔案夾以外，同一網站有 3 個以上的標籤頁時，會歸到同一個標題下（只剩 1 個時取消分組）
+sidebar-site-stacks-description = 在固定標籤頁和檔案夾以外，同一網站有 3 個以上的標籤頁時，會歸到同一個標題下（只剩 1 個時取消分組）。
 sidebar-site-stacks-never = 永不分組的網站
 sidebar-site-stacks-clear-never = 全部清除
 # Separator between site names in a list.
@@ -42,10 +42,10 @@ sidebar-widget-agents = 代理程式
 sidebar-widget-downloads = 下載項目
 sidebar-widget-media = 媒體
 sidebar-widget-clock = 時鐘
-sidebar-widget-agents-description = 在代理程式或終端機執行中或等待核准時顯示
-sidebar-widget-downloads-description = 在下載期間及下載完成後 5 分鐘內顯示
-sidebar-widget-media-description = 在標籤頁播放聲音時顯示
-sidebar-widget-clock-description = 一律顯示
+sidebar-widget-agents-description = 在代理程式或終端機執行中或等待核准時顯示。
+sidebar-widget-downloads-description = 在下載期間及下載完成後 5 分鐘內顯示。
+sidebar-widget-media-description = 在標籤頁播放聲音時顯示。
+sidebar-widget-clock-description = 一律顯示。
 sidebar-widget-settings = 小工具設定…
 sidebar-widget-more = 還有 { $count } 個
 sidebar-widget-move-up = 上移
@@ -83,8 +83,11 @@ sidebar-clock-weight-regular = 標準
 sidebar-clock-weight-medium = 中
 sidebar-clock-weight-bold = 粗
 sidebar-clock-line = 第 { $number } 行
+sidebar-clock-line-format = 第 { $number } 行的格式
+sidebar-clock-line-size = 第 { $number } 行的大小
+sidebar-clock-line-weight = 第 { $number } 行的字重
 # Date format patterns (Unicode LDML), e.g. "H:mm"; adapt the examples to the language.
-sidebar-clock-format-description = 格式範例：H:mm（時間）、M月d日（日期）、yyyy/MM/dd、EEEE（星期）。空白行不會顯示
+sidebar-clock-format-description = 格式範例：H:mm（時間）、M月d日（日期）、yyyy/MM/dd、EEEE（星期）。空白行不會顯示。
 sidebar-clock-format-placeholder = 格式（留空以隱藏）
 sidebar-suggestion-tab = 開啟的標籤頁
 sidebar-suggestion-search = 搜尋建議

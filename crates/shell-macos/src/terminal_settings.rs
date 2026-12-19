@@ -34,14 +34,14 @@ const BYTES_PER_MEGABYTE: u64 = 1_000_000;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Theme {
-    Dark,
-    Light,
     /// Follows the app's appearance.
     System,
+    Light,
+    Dark,
 }
 
 impl Theme {
-    pub(crate) const ALL: [Self; 3] = [Self::Dark, Self::Light, Self::System];
+    pub(crate) const ALL: [Self; 3] = [Self::System, Self::Light, Self::Dark];
 
     fn key(self) -> &'static str {
         match self {

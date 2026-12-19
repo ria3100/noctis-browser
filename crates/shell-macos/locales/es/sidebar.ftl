@@ -19,7 +19,7 @@ sidebar-folder-move-into = Mover a carpeta
 sidebar-folder-move-out = Sacar de la carpeta
 
 sidebar-site-stacks = Agrupar pestañas del mismo sitio
-sidebar-site-stacks-description = Fuera de las pestañas fijadas y las carpetas, 3 o más pestañas del mismo sitio se agrupan bajo un encabezado (se desagrupan cuando solo queda 1)
+sidebar-site-stacks-description = Fuera de las pestañas fijadas y las carpetas, 3 o más pestañas del mismo sitio se agrupan bajo un encabezado (se desagrupan cuando solo queda 1).
 sidebar-site-stacks-never = Sitios que nunca se agrupan
 sidebar-site-stacks-clear-never = Borrar todo
 # Separator between site names in a list.
@@ -45,10 +45,10 @@ sidebar-widget-agents = Agentes
 sidebar-widget-downloads = Descargas
 sidebar-widget-media = Multimedia
 sidebar-widget-clock = Reloj
-sidebar-widget-agents-description = Se muestra mientras un agente o un terminal está en ejecución o esperando aprobación
-sidebar-widget-downloads-description = Se muestra durante las descargas y hasta 5 minutos después de terminar
-sidebar-widget-media-description = Se muestra cuando una pestaña reproduce sonido
-sidebar-widget-clock-description = Siempre visible
+sidebar-widget-agents-description = Se muestra mientras un agente o un terminal está en ejecución o esperando aprobación.
+sidebar-widget-downloads-description = Se muestra durante las descargas y hasta 5 minutos después de terminar.
+sidebar-widget-media-description = Se muestra cuando una pestaña reproduce sonido.
+sidebar-widget-clock-description = Siempre visible.
 sidebar-widget-settings = Ajustes de widgets…
 sidebar-widget-more = { $count } más
 sidebar-widget-move-up = Subir
@@ -86,8 +86,11 @@ sidebar-clock-weight-regular = Normal
 sidebar-clock-weight-medium = Media
 sidebar-clock-weight-bold = Negrita
 sidebar-clock-line = Línea { $number }
+sidebar-clock-line-format = Formato de la línea { $number }
+sidebar-clock-line-size = Tamaño de la línea { $number }
+sidebar-clock-line-weight = Grosor de la línea { $number }
 # Date format patterns (Unicode LDML), e.g. "H:mm"; adapt the examples to the language.
-sidebar-clock-format-description = Ejemplos de formato: H:mm (hora), d MMM (fecha), dd/MM/yyyy, EEEE (día de la semana). Las líneas vacías no se muestran
+sidebar-clock-format-description = Ejemplos de formato: H:mm (hora), d MMM (fecha), dd/MM/yyyy, EEEE (día de la semana). Las líneas vacías no se muestran.
 sidebar-clock-format-placeholder = Formato (vacío para ocultar)
 sidebar-suggestion-tab = Pestaña abierta
 sidebar-suggestion-search = Sugerencia de búsqueda

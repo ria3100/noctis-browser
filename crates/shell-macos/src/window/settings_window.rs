@@ -12,24 +12,22 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObjectProtocol, Sel};
 use objc2::{DefinedClass, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAutoresizingMaskOptions, NSBox, NSBoxType, NSButton, NSColor, NSFont, NSModalResponse,
-    NSModalResponseOK, NSOpenPanel, NSPopUpButton, NSResponder, NSScrollView, NSStackView,
-    NSTextField, NSTitlePosition, NSUserInterfaceItemIdentification,
-    NSUserInterfaceLayoutOrientation, NSView, NSVisualEffectView, NSWindow,
+    NSAnimatablePropertyContainer, NSAnimationContext, NSAutoresizingMaskOptions, NSBox, NSBoxType,
+    NSButton, NSColor, NSFont, NSImage, NSLayoutConstraint, NSResponder, NSScrollView,
+    NSSearchField, NSStackView, NSTextField, NSTitlePosition, NSUserInterfaceLayoutOrientation,
+    NSView, NSVisualEffectView, NSWindow, NSWindowOrderingMode,
 };
-use objc2_foundation::{
-    NSDate, NSDateFormatter, NSDateFormatterStyle, NSEdgeInsets, NSObject, NSSize, NSString, NSURL,
-};
+use objc2_foundation::{NSEdgeInsets, NSObject, NSPoint, NSRect, NSSize, NSString, NSTimer};
 
 use super::WindowController;
 use super::address_bar::ADDRESS_BAR_FILL_ALPHA;
 use super::layout::{PAGE_CORNER_RADIUS, PAGE_MARGIN};
-use super::settings::{Theme, TranslationEngine, search_engine, translation_engine};
+use super::settings_panes::POPUP_WIDTH;
+use super::settings_search::SearchState;
 use super::sidebar::{ACTIVE_ROW_DARK_FILL_ALPHA, SIDEBAR_WIDTH, TAB_ROW_CORNER_RADIUS};
-use crate::cocoa::button;
+use crate::cocoa::{TargetAction as _, button};
 use crate::ui::form;
 use crate::ui::{FlippedView, secondary_symbol_button, symbol_image};
-use objc2_app_kit::NSLayoutConstraint;
 
 /// Horizontal inset of the pane list (its width follows the sidebar width when opened).
 const NAV_INSET: f64 = 10.0;
@@ -42,8 +40,9 @@ const NAV_TITLE_TOP: f64 = 14.0;
 const NAV_TITLE_LEADING: f64 = 18.0;
 const NAV_TITLE_FONT_SIZE: f64 = 17.0;
 
-/// Top of the pane list.
-const NAV_TOP: f64 = 50.0;
+/// Gaps above and below the search field.
+const NAV_SEARCH_TOP: f64 = 12.0;
+const NAV_SEARCH_BOTTOM: f64 = 10.0;
 
 /// Followed by the pane slug.
 const SETTINGS_URL_PREFIX: &str = "noctis://settings";
@@ -60,23 +59,27 @@ const PANE_TOP: f64 = 24.0;
 const PANE_TITLE_FONT_SIZE: f64 = 20.0;
 const SECTION_SPACING: f64 = 22.0;
 
-/// Top of the site permissions list (below the title).
-const PERMISSIONS_TOP: f64 = 64.0;
-
-/// Popup button width.
-const POPUP_WIDTH: f64 = 200.0;
-
-/// Cards fill the right side's width but never shrink below this.
+/// Cards fill the right side's width between these.
 const CARD_MIN_WIDTH: f64 = 480.0;
+const CARD_MAX_WIDTH: f64 = 680.0;
 
-/// Between the space ID and the domain in a Block Again button's identifier.
-const UNBLOCKED_SEPARATOR: char = '\n';
+/// Gap between the site permission defaults and the table below them.
+const PERMISSIONS_DEFAULTS_GAP: f64 = 14.0;
+
+/// Highlight of an item found by search or opened by a link: fill opacity, corner radius,
+/// how long it stays and how long it fades.
+const HIGHLIGHT_ALPHA: f64 = 0.2;
+const HIGHLIGHT_CORNER_RADIUS: f64 = 8.0;
+const HIGHLIGHT_SECONDS: f64 = 1.2;
+const HIGHLIGHT_FADE_SECONDS: f64 = 0.4;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Pane {
     General,
     Appearance,
     Tabs,
+    Browsing,
+    Terminal,
     Agent,
     Privacy,
     Extensions,
@@ -84,21 +87,25 @@ pub(crate) enum Pane {
 }
 
 impl Pane {
-    const ALL: [Self; 7] = [
+    pub(super) const ALL: [Self; 9] = [
         Self::General,
         Self::Appearance,
         Self::Tabs,
+        Self::Browsing,
+        Self::Terminal,
         Self::Agent,
         Self::Privacy,
         Self::Extensions,
         Self::SitePermissions,
     ];
 
-    fn title(self) -> String {
+    pub(super) fn title(self) -> String {
         match self {
             Self::General => tr!("settings-pane-general"),
             Self::Appearance => tr!("settings-pane-appearance"),
             Self::Tabs => tr!("settings-pane-tabs"),
+            Self::Browsing => tr!("settings-pane-browsing"),
+            Self::Terminal => tr!("settings-pane-terminal"),
             Self::Agent => tr!("settings-pane-agent"),
             Self::Privacy => tr!("settings-pane-privacy"),
             Self::Extensions => tr!("settings-pane-extensions"),
@@ -111,6 +118,8 @@ impl Pane {
             Self::General => "gearshape",
             Self::Appearance => "paintpalette",
             Self::Tabs => "square.on.square",
+            Self::Browsing => "globe",
+            Self::Terminal => "apple.terminal",
             Self::Agent => "sparkles",
             Self::Privacy => "hand.raised",
             Self::Extensions => "puzzlepiece.extension",
@@ -119,11 +128,13 @@ impl Pane {
     }
 
     /// Pane name in the URL (`noctis://settings/<slug>`).
-    fn slug(self) -> &'static str {
+    pub(super) fn slug(self) -> &'static str {
         match self {
             Self::General => "general",
             Self::Appearance => "appearance",
             Self::Tabs => "tabs",
+            Self::Browsing => "browsing",
+            Self::Terminal => "terminal",
             Self::Agent => "agent",
             Self::Privacy => "privacy",
             Self::Extensions => "extensions",
@@ -147,25 +158,38 @@ impl Pane {
     }
 }
 
-/// The pane to open if the address bar input is a settings URL (bare or unknown panes open General);
+/// A pane and optionally one of its sections (`noctis://settings/<pane>#<section>`).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) struct Location {
+    pub(crate) pane: Pane,
+    pub(crate) section: Option<String>,
+}
+
+/// Where to go if the address bar input is a settings URL (bare or unknown panes open General);
 /// `None` if it is not a settings URL.
-pub(crate) fn parse_settings_url(input: &str) -> Option<Pane> {
+pub(crate) fn parse_settings_url(input: &str) -> Option<Location> {
     let input = input.trim();
     let rest = input
         .get(..SETTINGS_URL_PREFIX.len())
         .filter(|head| head.eq_ignore_ascii_case(SETTINGS_URL_PREFIX))
         .map(|_| &input[SETTINGS_URL_PREFIX.len()..])?;
-    let slug = match rest.strip_prefix('/') {
-        Some(slug) => slug.trim_end_matches('/'),
-        None if rest.is_empty() => "",
+    let path = match rest.strip_prefix('/') {
+        Some(path) => path,
+        None if rest.is_empty() || rest.starts_with('#') => rest,
         None => return None,
     };
-    Some(
-        Pane::ALL
+    let (slug, section) = match path.split_once('#') {
+        Some((slug, section)) => (slug, Some(section.to_ascii_lowercase())),
+        None => (path, None),
+    };
+    let slug = slug.trim_end_matches('/');
+    Some(Location {
+        pane: Pane::ALL
             .into_iter()
             .find(|pane| pane.slug().eq_ignore_ascii_case(slug))
             .unwrap_or(Pane::General),
-    )
+        section: section.filter(|s| !s.is_empty()),
+    })
 }
 
 define_class!(
@@ -199,27 +223,80 @@ pub(crate) struct SettingsUi {
     /// Pane list width, matched to the sidebar width when opened.
     nav_width: Retained<NSLayoutConstraint>,
     /// Pane rows (background, button) in `Pane::ALL` order.
-    nav: Vec<(Retained<NSBox>, Retained<NSButton>)>,
+    pub(super) nav: Vec<(Retained<NSBox>, Retained<NSButton>)>,
+    pub(super) search: Retained<NSSearchField>,
+    pub(super) search_state: SearchState,
     plate: Retained<NSView>,
     scroll: Retained<NSScrollView>,
-    document: Retained<FlippedView>,
-    /// Site permissions title and list, created on first selection.
-    permissions: RefCell<
-        Option<(
-            Retained<NSView>,
-            crate::site_permissions_window::SitePermissionsPage,
-        )>,
-    >,
+    pub(super) document: Retained<FlippedView>,
+    /// Site permissions page, created on first selection.
+    permissions: RefCell<Option<PermissionsPage>>,
     pane: Cell<Pane>,
     card_width: Cell<f64>,
-    /// Row descriptions and their control widths, for updating the wrap width when the card resizes.
+    /// Descriptions and how much narrower than the card they wrap, for updating the wrap width
+    /// when the card resizes.
     descriptions: RefCell<Vec<(Retained<NSTextField>, f64)>>,
+    /// Shown sections by ID, and shown rows by section ID and title.
+    sections: RefCell<Vec<(String, Retained<NSView>)>>,
+    lines: RefCell<Vec<(String, String, Retained<NSView>)>>,
+    /// Whether the filter list section shows each list.
+    filter_list_details: Cell<bool>,
+}
+
+/// The site permissions pane: title, defaults card and table.
+struct PermissionsPage {
+    holder: Retained<NSView>,
+    title: Retained<NSTextField>,
+    list: Retained<NSView>,
+    page: crate::site_permissions_window::SitePermissionsPage,
+    /// The table uses Auto Layout inside, so it is added once its container's size is known.
+    table_added: bool,
+    /// The defaults card and the constraints placing it, rebuilt each time the pane is shown.
+    defaults: Option<(Retained<NSView>, Vec<Retained<NSLayoutConstraint>>)>,
 }
 
 pub(super) struct Row {
     pub(super) title: String,
     pub(super) description: Option<String>,
     pub(super) control: Retained<NSView>,
+}
+
+/// A card of rows with an optional heading.
+pub(super) struct Section {
+    /// Anchor in `noctis://settings/<pane>#<id>`, unique within the pane.
+    pub(super) id: String,
+    pub(super) heading: Option<String>,
+    pub(super) icon: Option<Retained<NSImage>>,
+    /// Shown between the heading and the card; a section without rows shows only this.
+    pub(super) description: Option<String>,
+    pub(super) rows: Vec<Row>,
+    /// Rows indented below the row at the index, which they belong to.
+    pub(super) children: Vec<(usize, Vec<Row>)>,
+}
+
+impl Section {
+    pub(super) fn new(id: &str, heading: Option<String>, rows: Vec<Row>) -> Self {
+        Self {
+            id: id.to_owned(),
+            heading,
+            icon: None,
+            description: None,
+            rows,
+            children: Vec::new(),
+        }
+    }
+
+    /// Rows in display order, each with whether it is nested.
+    pub(super) fn lines(&self) -> impl Iterator<Item = (&Row, bool)> {
+        self.rows.iter().enumerate().flat_map(move |(index, row)| {
+            std::iter::once((row, false)).chain(
+                self.children
+                    .iter()
+                    .filter(move |(parent, _)| *parent == index)
+                    .flat_map(|(_, rows)| rows.iter().map(|row| (row, true))),
+            )
+        })
+    }
 }
 
 /// Pins `view` to all edges of `parent`; `insets` are top, left, bottom, right.
@@ -252,8 +329,8 @@ impl WindowController {
         let nav_column = NSView::new(mtm);
         nav_column.setTranslatesAutoresizingMaskIntoConstraints(false);
         overlay.addSubview(&nav_column);
-        self.make_settings_nav_header(&nav_column);
-        let nav = self.make_settings_nav(&nav_column);
+        let search = self.make_settings_nav_header(&nav_column);
+        let nav = self.make_settings_nav(&nav_column, &search);
 
         let plate_box = NSBox::new(mtm);
         plate_box.setBoxType(NSBoxType::Custom);
@@ -320,6 +397,8 @@ impl WindowController {
             backdrop,
             nav_width,
             nav,
+            search,
+            search_state: SearchState::default(),
             plate,
             scroll,
             document,
@@ -327,10 +406,14 @@ impl WindowController {
             pane: Cell::new(Pane::General),
             card_width: Cell::new(CARD_MIN_WIDTH),
             descriptions: RefCell::new(Vec::new()),
+            sections: RefCell::new(Vec::new()),
+            lines: RefCell::new(Vec::new()),
+            filter_list_details: Cell::new(false),
         }
     }
 
-    fn make_settings_nav_header(&self, column: &NSView) {
+    /// Close button, title and search field; returns the search field.
+    fn make_settings_nav_header(&self, column: &NSView) -> Retained<NSSearchField> {
         let mtm = self.mtm();
         let close = secondary_symbol_button(
             mtm,
@@ -345,7 +428,23 @@ impl WindowController {
         title.setFont(Some(&NSFont::boldSystemFontOfSize(NAV_TITLE_FONT_SIZE)));
         title.setTranslatesAutoresizingMaskIntoConstraints(false);
         column.addSubview(&title);
+        let search = NSSearchField::new(mtm);
+        search.setPlaceholderString(Some(&NSString::from_str(&tr!(
+            "settings-search-placeholder"
+        ))));
+        search.set_target_action(self, sel!(settingsSearchChanged:));
+        search.setTranslatesAutoresizingMaskIntoConstraints(false);
+        column.addSubview(&search);
         for constraint in [
+            search
+                .topAnchor()
+                .constraintEqualToAnchor_constant(&title.bottomAnchor(), NAV_SEARCH_TOP),
+            search
+                .leadingAnchor()
+                .constraintEqualToAnchor_constant(&column.leadingAnchor(), NAV_INSET),
+            search
+                .trailingAnchor()
+                .constraintEqualToAnchor_constant(&column.trailingAnchor(), -NAV_INSET),
             close
                 .centerYAnchor()
                 .constraintEqualToAnchor(&title.centerYAnchor()),
@@ -361,9 +460,14 @@ impl WindowController {
         ] {
             constraint.setActive(true);
         }
+        search
     }
 
-    fn make_settings_nav(&self, column: &NSView) -> Vec<(Retained<NSBox>, Retained<NSButton>)> {
+    fn make_settings_nav(
+        &self,
+        column: &NSView,
+        search: &NSView,
+    ) -> Vec<(Retained<NSBox>, Retained<NSButton>)> {
         let mtm = self.mtm();
         let stack = NSStackView::new(mtm);
         stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
@@ -373,7 +477,7 @@ impl WindowController {
         for constraint in [
             stack
                 .topAnchor()
-                .constraintEqualToAnchor_constant(&column.topAnchor(), NAV_TOP),
+                .constraintEqualToAnchor_constant(&search.bottomAnchor(), NAV_SEARCH_BOTTOM),
             stack
                 .leadingAnchor()
                 .constraintEqualToAnchor_constant(&column.leadingAnchor(), NAV_INSET),
@@ -445,8 +549,23 @@ impl WindowController {
         (row, button)
     }
 
-    pub(crate) fn open_agent_settings(&self) {
-        self.open_settings(Some(Pane::Agent));
+    /// Opens settings on `pane` and scrolls to its section `section`.
+    pub(crate) fn open_settings_at(&self, pane: Pane, section: Option<&str>) {
+        self.open_settings(Some(pane));
+        if let Some(section) = section {
+            self.reveal_settings_item(section, None);
+        }
+    }
+
+    pub(crate) fn open_settings_location(&self, location: &Location) {
+        self.open_settings_at(location.pane, location.section.as_deref());
+    }
+
+    pub(super) fn settings_pane(&self) -> Pane {
+        self.ivars()
+            .settings_ui
+            .get()
+            .map_or(Pane::General, |ui| ui.pane.get())
     }
 
     pub(crate) fn settings_visible(&self) -> bool {
@@ -485,6 +604,7 @@ impl WindowController {
         ivars.settings_visible.set(false);
         if let Some(ui) = ivars.settings_ui.get() {
             ui.overlay.removeFromSuperview();
+            Self::clear_settings_search(ui);
         }
         if !super::settings::terminal_enabled() {
             for controller in super::all_controllers() {
@@ -514,11 +634,8 @@ impl WindowController {
             let card_width = Self::settings_card_width(ui);
             if (card_width - ui.card_width.get()).abs() >= 1.0 {
                 ui.card_width.set(card_width);
-                for (description, control_width) in ui.descriptions.borrow().iter() {
-                    description.setPreferredMaxLayoutWidth(form::description_width(
-                        card_width,
-                        *control_width,
-                    ));
+                for (description, margin) in ui.descriptions.borrow().iter() {
+                    description.setPreferredMaxLayoutWidth(card_width - margin);
                 }
             }
         }
@@ -526,7 +643,7 @@ impl WindowController {
 
     fn settings_card_width(ui: &SettingsUi) -> f64 {
         ui.overlay.layoutSubtreeIfNeeded();
-        (ui.plate.bounds().size.width - PANE_INSET * 2.0).max(CARD_MIN_WIDTH)
+        (ui.plate.bounds().size.width - PANE_INSET * 2.0).clamp(CARD_MIN_WIDTH, CARD_MAX_WIDTH)
     }
 
     pub(super) fn show_settings_address(&self) {
@@ -568,7 +685,7 @@ impl WindowController {
         let Some(ui) = self.ivars().settings_ui.get() else {
             return;
         };
-        if !self.settings_visible() || ui.pane.get() != pane {
+        if !self.settings_visible() || ui.pane.get() != pane || ui.search_state.is_active() {
             return;
         }
         let origin = ui.scroll.contentView().bounds().origin;
@@ -592,14 +709,41 @@ impl WindowController {
         }
     }
 
-    fn show_settings_pane(&self, pane: Pane) {
+    pub(super) fn show_settings_pane(&self, pane: Pane) {
         let Some(ui) = self.ivars().settings_ui.get() else {
             return;
         };
+        Self::clear_settings_search(ui);
         ui.pane.set(pane);
         self.show_settings_address();
+        self.highlight_settings_nav(Some(pane));
+        ui.sections.borrow_mut().clear();
+        ui.lines.borrow_mut().clear();
+        let permissions = pane == Pane::SitePermissions;
+        ui.scroll.setHidden(permissions);
+        if permissions {
+            self.show_site_permissions_pane(ui);
+            return;
+        }
+        if let Some(page) = ui.permissions.borrow().as_ref() {
+            page.holder.setHidden(true);
+        }
+        let stack = self.settings_pane_stack(&pane.title());
+        for section in self.settings_sections(pane) {
+            let view = self.settings_section_view(&section);
+            Self::add_settings_card(&stack, &view);
+            ui.sections.borrow_mut().push((section.id, view));
+        }
+        Self::show_settings_document(ui, &stack);
+    }
+
+    /// Marks `pane` as selected in the pane list (none while showing search results).
+    pub(super) fn highlight_settings_nav(&self, pane: Option<Pane>) {
+        let Some(ui) = self.ivars().settings_ui.get() else {
+            return;
+        };
         for ((row, button), candidate) in ui.nav.iter().zip(Pane::ALL) {
-            let selected = candidate == pane;
+            let selected = Some(candidate) == pane;
             let (fill, tint) = if selected {
                 (
                     crate::ui::label_fill_color(ADDRESS_BAR_FILL_ALPHA, ACTIVE_ROW_DARK_FILL_ALPHA),
@@ -611,22 +755,18 @@ impl WindowController {
             row.setFillColor(&fill);
             button.setContentTintColor(Some(&tint));
         }
-        let permissions = pane == Pane::SitePermissions;
-        ui.scroll.setHidden(permissions);
-        if permissions {
-            self.show_site_permissions_pane(ui);
-            return;
-        }
-        if let Some((holder, _)) = ui.permissions.borrow().as_ref() {
-            holder.setHidden(true);
-        }
+    }
+
+    /// Replaces the scrolled content with `stack`, scrolled to the top.
+    pub(super) fn show_settings_document(ui: &SettingsUi, stack: &NSStackView) {
         for view in &ui.document.subviews() {
             view.removeFromSuperview();
         }
-        ui.descriptions.borrow_mut().clear();
-        ui.card_width.set(Self::settings_card_width(ui));
-        let stack = self.settings_pane_view(pane);
-        ui.document.addSubview(&stack);
+        ui.scroll.setHidden(false);
+        if let Some(page) = ui.permissions.borrow().as_ref() {
+            page.holder.setHidden(true);
+        }
+        ui.document.addSubview(stack);
         for constraint in [
             stack
                 .topAnchor()
@@ -643,16 +783,75 @@ impl WindowController {
         ] {
             constraint.setActive(true);
         }
+        ui.scroll
+            .contentView()
+            .scrollToPoint(NSPoint::new(0.0, 0.0));
+        ui.scroll.reflectScrolledClipView(&ui.scroll.contentView());
     }
 
     fn show_site_permissions_pane(&self, ui: &SettingsUi) {
         let space = self.library_space();
         let mut permissions = ui.permissions.borrow_mut();
-        if let Some((holder, page)) = permissions.as_ref() {
-            holder.setHidden(false);
-            page.show_space(&space);
-            return;
+        let page = match permissions.as_mut() {
+            Some(page) => {
+                page.holder.setHidden(false);
+                page.page.show_space(&space);
+                page
+            }
+            None => permissions.insert(self.make_site_permissions_page(ui, &space)),
+        };
+        if let Some((view, constraints)) = page.defaults.take() {
+            NSLayoutConstraint::deactivateConstraints(
+                &objc2_foundation::NSArray::from_retained_slice(&constraints),
+            );
+            view.removeFromSuperview();
         }
+        let Some(section) = self.settings_sections(Pane::SitePermissions).pop() else {
+            return;
+        };
+        let view = self.settings_section_view(&section);
+        view.setTranslatesAutoresizingMaskIntoConstraints(false);
+        page.holder.addSubview(&view);
+        let fill = view
+            .widthAnchor()
+            .constraintEqualToAnchor_constant(&page.holder.widthAnchor(), -PANE_INSET * 2.0);
+        fill.setPriority(objc2_app_kit::NSLayoutPriorityDefaultHigh);
+        let constraints = vec![
+            view.topAnchor().constraintEqualToAnchor_constant(
+                &page.title.bottomAnchor(),
+                PERMISSIONS_DEFAULTS_GAP,
+            ),
+            view.leadingAnchor()
+                .constraintEqualToAnchor_constant(&page.holder.leadingAnchor(), PANE_INSET),
+            view.widthAnchor()
+                .constraintLessThanOrEqualToConstant(CARD_MAX_WIDTH),
+            fill,
+            page.list
+                .topAnchor()
+                .constraintEqualToAnchor_constant(&view.bottomAnchor(), SECTION_SPACING),
+            // The table below takes the remaining height; the rows have no wrapping text.
+            view.heightAnchor()
+                .constraintEqualToConstant(view.fittingSize().height),
+        ];
+        for constraint in &constraints {
+            constraint.setActive(true);
+        }
+        ui.sections.borrow_mut().push((section.id, view.clone()));
+        page.defaults = Some((view, constraints));
+        if !page.table_added {
+            page.table_added = true;
+            ui.overlay.layoutSubtreeIfNeeded();
+            let table = &page.page.view;
+            table.setFrame(page.list.bounds());
+            table.setAutoresizingMask(
+                NSAutoresizingMaskOptions::ViewWidthSizable
+                    | NSAutoresizingMaskOptions::ViewHeightSizable,
+            );
+            page.list.addSubview(table);
+        }
+    }
+
+    fn make_site_permissions_page(&self, ui: &SettingsUi, space: &str) -> PermissionsPage {
         let mtm = self.mtm();
         let holder = NSView::new(mtm);
         ui.plate.addSubview(&holder);
@@ -663,12 +862,8 @@ impl WindowController {
         title.setTranslatesAutoresizingMaskIntoConstraints(false);
         holder.addSubview(&title);
         let list = NSView::new(mtm);
+        list.setTranslatesAutoresizingMaskIntoConstraints(false);
         holder.addSubview(&list);
-        pin(
-            &list,
-            &holder,
-            (PERMISSIONS_TOP, PANE_INSET, PANE_INSET, PANE_INSET),
-        );
         for constraint in [
             title
                 .topAnchor()
@@ -676,22 +871,27 @@ impl WindowController {
             title
                 .leadingAnchor()
                 .constraintEqualToAnchor_constant(&holder.leadingAnchor(), PANE_INSET),
+            list.leadingAnchor()
+                .constraintEqualToAnchor_constant(&holder.leadingAnchor(), PANE_INSET),
+            list.trailingAnchor()
+                .constraintEqualToAnchor_constant(&holder.trailingAnchor(), -PANE_INSET),
+            list.bottomAnchor()
+                .constraintEqualToAnchor_constant(&holder.bottomAnchor(), -PANE_INSET),
         ] {
             constraint.setActive(true);
         }
-        // The list uses Auto Layout, so add it after its container's size is known.
-        ui.overlay.layoutSubtreeIfNeeded();
-        let page = crate::site_permissions_window::make_page(mtm, &space);
-        page.view.setFrame(list.bounds());
-        page.view.setAutoresizingMask(
-            NSAutoresizingMaskOptions::ViewWidthSizable
-                | NSAutoresizingMaskOptions::ViewHeightSizable,
-        );
-        list.addSubview(&page.view);
-        *permissions = Some((holder, page));
+        PermissionsPage {
+            holder,
+            title,
+            list,
+            page: crate::site_permissions_window::make_page(mtm, space),
+            table_added: false,
+            defaults: None,
+        }
     }
 
-    fn settings_pane_view(&self, pane: Pane) -> Retained<NSStackView> {
+    /// A vertical stack with `title` at the top, for cards added with `add_settings_card`.
+    pub(super) fn settings_pane_stack(&self, title: &str) -> Retained<NSStackView> {
         let mtm = self.mtm();
         let stack = NSStackView::new(mtm);
         stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
@@ -704,204 +904,137 @@ impl WindowController {
             right: PANE_INSET,
         });
         stack.setTranslatesAutoresizingMaskIntoConstraints(false);
-        let title = NSTextField::labelWithString(&NSString::from_str(&pane.title()), mtm);
+        let title = NSTextField::labelWithString(&NSString::from_str(title), mtm);
         title.setFont(Some(&NSFont::boldSystemFontOfSize(PANE_TITLE_FONT_SIZE)));
         stack.addArrangedSubview(&title);
-        for (heading, rows) in self.settings_sections(pane) {
-            let section = self.settings_section(heading.as_deref(), &rows);
-            stack.addArrangedSubview(&section);
-            section
-                .widthAnchor()
-                .constraintEqualToAnchor_constant(&stack.widthAnchor(), -PANE_INSET * 2.0)
-                .setActive(true);
-        }
         stack
     }
 
-    fn appearance_sections(&self) -> Vec<(Option<String>, Vec<Row>)> {
-        vec![
-            (
-                None,
-                vec![Row {
-                    title: tr!("settings-theme"),
-                    description: Some(tr!("settings-theme-description")),
-                    control: self.theme_popup(),
-                }],
-            ),
-            (
-                Some(tr!("settings-sidebar-widgets")),
-                self.widget_settings_rows(),
-            ),
-            (Some(tr!("settings-clock")), self.clock_settings_rows()),
-            (Some(tr!("settings-page-zoom")), self.zoom_settings_rows()),
-        ]
+    /// Adds `card` to `stack`, as wide as the stack allows up to `CARD_MAX_WIDTH`.
+    pub(super) fn add_settings_card(stack: &NSStackView, card: &NSView) {
+        stack.addArrangedSubview(card);
+        let fill = card
+            .widthAnchor()
+            .constraintEqualToAnchor_constant(&stack.widthAnchor(), -PANE_INSET * 2.0);
+        fill.setPriority(objc2_app_kit::NSLayoutPriorityDefaultHigh);
+        fill.setActive(true);
+        card.widthAnchor()
+            .constraintLessThanOrEqualToConstant(CARD_MAX_WIDTH)
+            .setActive(true);
     }
 
-    fn general_sections(&self) -> Vec<(Option<String>, Vec<Row>)> {
-        vec![
-            (
-                None,
-                std::iter::once(self.default_browser_row())
-                    .chain(self.language_rows())
-                    .collect(),
-            ),
-            (
-                Some(tr!("settings-search")),
-                vec![
-                    Row {
-                        title: tr!("settings-search-engine"),
-                        description: Some(tr!("settings-search-engine-description")),
-                        control: self.search_engine_popup(),
-                    },
-                    Row {
-                        title: tr!("settings-search-suggestions"),
-                        description: Some(tr!("settings-search-suggestions-description")),
-                        control: self.settings_switch(
-                            super::settings::search_suggestions_enabled(),
-                            sel!(searchSuggestionsChanged:),
-                        ),
-                    },
-                ],
-            ),
-            (Some(tr!("settings-downloads")), self.download_rows()),
-            (Some(tr!("settings-translation")), self.translation_rows()),
-            (
-                Some(tr!("settings-development")),
-                vec![self.use_terminal_row()],
-            ),
-            (
-                Some(tr!("settings-terminal")),
-                self.terminal_settings_rows(),
-            ),
-            (
-                None,
-                vec![Row {
-                    title: tr!("settings-close-window-shortcut"),
-                    description: Some(tr!("settings-close-window-shortcut-description")),
-                    control: self.settings_switch(
-                        super::settings::close_window_shortcut_enabled(),
-                        sel!(closeWindowShortcutChanged:),
-                    ),
-                }],
-            ),
-            (
-                None,
-                vec![Row {
-                    title: tr!("settings-tour"),
-                    description: Some(tr!("settings-tour-description")),
-                    control: self.settings_button(&tr!("settings-tour-show"), sel!(showTour:)),
-                }],
-            ),
-        ]
+    pub(super) fn settings_section_view(&self, section: &Section) -> Retained<NSView> {
+        let lines: Vec<_> = section
+            .lines()
+            .map(|(row, nested)| self.settings_row(&section.id, row, nested))
+            .collect();
+        let description = section.description.as_deref().map(|text| {
+            let label = form::description_label(self.mtm(), text);
+            self.track_description(&label, 0.0);
+            label
+        });
+        let header = form::Header {
+            title: section.heading.as_deref(),
+            icon: section.icon.as_deref(),
+            description: description.as_deref(),
+        };
+        form::section_with_header(self.mtm(), &header, &lines, None)
     }
 
-    fn settings_sections(&self, pane: Pane) -> Vec<(Option<String>, Vec<Row>)> {
-        match pane {
-            Pane::General => self.general_sections(),
-            Pane::Appearance => self.appearance_sections(),
-            Pane::Tabs => vec![
-                (
-                    None,
-                    std::iter::once(Row {
-                        title: tr!("settings-tab-sleep"),
-                        description: Some(tr!("settings-tab-sleep-description")),
-                        control: self.tab_sleep_popup(),
-                    })
-                    .chain(self.site_stack_rows())
-                    .chain(std::iter::once(Row {
-                        title: tr!("settings-auto-picture-in-picture"),
-                        description: Some(tr!("settings-auto-picture-in-picture-description")),
-                        control: self.settings_switch(
-                            super::picture_in_picture::auto_enabled(),
-                            sel!(autoPictureInPictureChanged:),
-                        ),
-                    }))
-                    .collect(),
-                ),
-                (Some(tr!("settings-new-tab")), self.new_tab_rows()),
-            ],
-            Pane::Extensions => self.extension_sections(),
-            Pane::Agent => self.agent_settings_sections(),
-            // The table is shown by show_site_permissions_pane.
-            Pane::SitePermissions => Vec::new(),
-            Pane::Privacy => vec![
-                (
-                    None,
-                    vec![
-                        Row {
-                            title: tr!("settings-content-blocking"),
-                            description: Some(tr!("settings-content-blocking-description")),
-                            control: self.settings_switch(
-                                crate::content_blocker::enabled(),
-                                sel!(contentBlockingChanged:),
-                            ),
-                        },
-                        self.cookie_consent_row(),
-                        Row {
-                            title: tr!("settings-https-only"),
-                            description: Some(tr!("settings-https-only-description")),
-                            control: self.settings_switch(
-                                crate::https_only::enabled(),
-                                sel!(httpsOnlyChanged:),
-                            ),
-                        },
-                    ],
-                ),
-                (
-                    Some(tr!("settings-permission-defaults")),
-                    self.permission_default_rows(),
-                ),
-                (
-                    Some(tr!("settings-unblocked-sites")),
-                    self.unblocked_site_rows(),
-                ),
-                (Some(tr!("settings-filter-lists")), self.filter_list_rows()),
-                (
-                    Some(tr!("settings-browsing-data")),
-                    vec![
-                        Row {
-                            title: tr!("settings-cache"),
-                            description: None,
-                            control: self
-                                .settings_button(&tr!("settings-clear"), sel!(clearCache:)),
-                        },
-                        Row {
-                            title: tr!("settings-site-data"),
-                            description: Some(tr!("settings-site-data-description")),
-                            control: self
-                                .settings_button(&tr!("settings-clear"), sel!(clearSiteData:)),
-                        },
-                    ],
-                ),
-            ],
+    /// Sets the wrap width of `label`, `margin` narrower than the card, and keeps it on resize.
+    fn track_description(&self, label: &NSTextField, margin: f64) {
+        let ui = self.ivars().settings_ui.get();
+        let card_width = ui.map_or(CARD_MIN_WIDTH, |ui| ui.card_width.get());
+        label.setPreferredMaxLayoutWidth(card_width - margin);
+        if let Some(ui) = ui {
+            ui.descriptions.borrow_mut().push((label.retain(), margin));
         }
     }
 
-    fn settings_section(&self, heading: Option<&str>, rows: &[Row]) -> Retained<NSView> {
-        let lines: Vec<_> = rows.iter().map(|row| self.settings_row(row)).collect();
-        form::section(self.mtm(), heading, &lines, None)
-    }
-
-    fn settings_row(&self, row: &Row) -> Retained<NSView> {
+    pub(super) fn settings_row(&self, section: &str, row: &Row, nested: bool) -> Retained<NSView> {
         let mtm = self.mtm();
         let ui = self.ivars().settings_ui.get();
         let card_width = ui.map_or(CARD_MIN_WIDTH, |ui| ui.card_width.get());
+        let indent = if nested { form::NESTED_ROW_INDENT } else { 0.0 };
         let description = row.description.as_deref().map(|text| {
             let label = form::description_label(mtm, text);
-            if let Some(ui) = ui {
-                ui.descriptions
-                    .borrow_mut()
-                    .push((label.clone(), row.control.fittingSize().width));
-            }
+            self.track_description(
+                &label,
+                form::description_margin(row.control.fittingSize().width) + indent,
+            );
             label
         });
-        form::row(
+        let make = if nested { form::nested_row } else { form::row };
+        let line = make(
             mtm,
             &row.title,
             description.as_deref(),
             &row.control,
             card_width,
-        )
+        );
+        if let Some(ui) = ui {
+            ui.lines
+                .borrow_mut()
+                .push((section.to_owned(), row.title.clone(), line.clone()));
+        }
+        line
+    }
+
+    /// Scrolls to the section `section` of the shown pane, or to its row titled `row`, which is
+    /// highlighted briefly.
+    pub(super) fn reveal_settings_item(&self, section: &str, row: Option<&str>) {
+        let Some(ui) = self.ivars().settings_ui.get() else {
+            return;
+        };
+        let line = row.and_then(|title| {
+            ui.lines
+                .borrow()
+                .iter()
+                .find(|(s, t, _)| s == section && t == title)
+                .map(|(_, _, view)| view.clone())
+        });
+        let target = line.clone().or_else(|| {
+            ui.sections
+                .borrow()
+                .iter()
+                .find(|(id, _)| id == section)
+                .map(|(_, view)| view.clone())
+        });
+        let Some(target) = target else {
+            return;
+        };
+        if !ui.scroll.isHidden() {
+            ui.document.layoutSubtreeIfNeeded();
+            let frame = target.convertRect_toView(target.bounds(), Some(&ui.document));
+            let visible = ui.scroll.contentView().bounds().size.height;
+            let top = if line.is_some() {
+                frame.origin.y - (visible - frame.size.height) / 2.0
+            } else {
+                frame.origin.y - PANE_TOP
+            };
+            let bottom = (ui.document.frame().size.height - visible).max(0.0);
+            ui.scroll
+                .contentView()
+                .scrollToPoint(NSPoint::new(0.0, top.clamp(0.0, bottom)));
+            ui.scroll.reflectScrolledClipView(&ui.scroll.contentView());
+        }
+        if let Some(line) = line {
+            flash(&line);
+        }
+    }
+
+    pub(crate) fn filter_list_details_shown(&self) -> bool {
+        self.ivars()
+            .settings_ui
+            .get()
+            .is_some_and(|ui| ui.filter_list_details.get())
+    }
+
+    pub(crate) fn toggle_filter_list_details(&self) {
+        if let Some(ui) = self.ivars().settings_ui.get() {
+            ui.filter_list_details.set(!ui.filter_list_details.get());
+            self.refresh_settings_pane(Pane::Privacy);
+        }
     }
 
     pub(super) fn settings_switch(&self, on: bool, action: Sel) -> Retained<NSView> {
@@ -923,396 +1056,78 @@ impl WindowController {
         let popup = form::popup(self.mtm(), items, selected, self, action, POPUP_WIDTH);
         Retained::into_super(Retained::into_super(Retained::into_super(popup)))
     }
+}
 
-    fn use_terminal_row(&self) -> Row {
-        Row {
-            title: tr!("settings-use-terminal"),
-            description: Some(
-                if !super::settings::terminal_enabled()
-                    && super::all_controllers()
-                        .iter()
-                        .any(|c| c.has_open_terminals())
-                {
-                    tr!("settings-use-terminal-description-closing")
-                } else {
-                    tr!("settings-use-terminal-description")
-                },
-            ),
-            control: self.settings_switch(
-                super::settings::terminal_enabled(),
-                sel!(useTerminalChanged:),
-            ),
-        }
-    }
-
-    /// What sites without their own decision get for each permission: ask, or deny.
-    fn permission_default_rows(&self) -> Vec<Row> {
-        let ask = tr!("settings-permission-ask");
-        let deny = tr!("settings-permission-deny");
-        crate::site_permissions::WITH_DEFAULT
-            .iter()
-            .enumerate()
-            .map(|(index, &permission)| {
-                let denied = crate::site_permissions::deny_by_default(permission);
-                let popup = form::popup(
-                    self.mtm(),
-                    &[(&ask, 0), (&deny, 1)],
-                    usize::from(denied),
-                    self,
-                    sel!(permissionDefaultChanged:),
-                    POPUP_WIDTH,
-                );
-                popup.setTag(isize::try_from(index).unwrap_or(-1));
-                Row {
-                    title: permission.title(),
-                    description: None,
-                    control: Retained::into_super(Retained::into_super(Retained::into_super(
-                        popup,
-                    ))),
-                }
-            })
-            .collect()
-    }
-
-    /// Sites where blocking was turned off with the shield button, each with Block Again.
-    fn unblocked_site_rows(&self) -> Vec<Row> {
-        let spaces = crate::space::all();
-        let mut rows: Vec<Row> = spaces
-            .iter()
-            .flat_map(|space| {
-                crate::content_blocker::exceptions_of(&space.id)
-                    .into_iter()
-                    .map(move |domain| (space, domain))
-            })
-            .map(|(space, domain)| {
-                let again = button(
-                    self.mtm(),
-                    &tr!("settings-block-again"),
-                    self,
-                    sel!(blockSiteAgain:),
-                );
-                again.setIdentifier(Some(&NSString::from_str(&format!(
-                    "{}{UNBLOCKED_SEPARATOR}{domain}",
-                    space.id
-                ))));
-                Row {
-                    title: domain,
-                    description: (spaces.len() > 1).then(|| space.name.clone()),
-                    control: Retained::into_super(Retained::into_super(again)),
-                }
-            })
-            .collect();
-        if rows.is_empty() {
-            rows.push(Row {
-                title: tr!("settings-unblocked-none"),
-                description: None,
-                control: Retained::into_super(Retained::into_super(NSTextField::labelWithString(
-                    &NSString::new(),
-                    self.mtm(),
-                ))),
-            });
-        }
-        rows
-    }
-
-    /// A Block Again button was pressed: removes that site's exception in its space.
-    pub(crate) fn block_site_again(sender: &NSButton) {
-        let Some(identifier) = sender.identifier().map(|i| i.to_string()) else {
-            return;
-        };
-        if let Some((space, domain)) = identifier.split_once(UNBLOCKED_SEPARATOR)
-            && crate::content_blocker::exceptions_of(space)
-                .iter()
-                .any(|d| d == domain)
-        {
-            crate::content_blocker::toggle_exception(Some(space), domain);
-            for controller in super::all_controllers() {
-                controller.refresh_blocker_button();
-                controller.refresh_settings_pane(Pane::Privacy);
-            }
-        }
-    }
-
-    fn filter_list_rows(&self) -> Vec<Row> {
-        let formatter = NSDateFormatter::new();
-        formatter.setDateStyle(NSDateFormatterStyle::MediumStyle);
-        formatter.setTimeStyle(NSDateFormatterStyle::ShortStyle);
-        formatter.setLocale(Some(&super::sidebar_widgets::clock_locale()));
-        let mut rows: Vec<Row> = crate::content_filters::statuses()
-            .into_iter()
-            .map(|list| {
-                #[expect(clippy::cast_precision_loss, reason = "UNIX seconds")]
-                let updated = list.updated.map(|seconds| {
-                    formatter
-                        .stringFromDate(&NSDate::dateWithTimeIntervalSince1970(seconds as f64))
-                        .to_string()
-                });
-                let status = if list.downloading {
-                    tr!("settings-filter-list-updating")
-                } else {
-                    match (updated, list.failed) {
-                        (Some(date), false) => tr!("settings-filter-list-updated", date = date),
-                        (Some(date), true) => tr!("settings-filter-list-failed", date = date),
-                        (None, _) => tr!("settings-filter-list-never"),
-                    }
-                };
-                let label = NSTextField::labelWithString(&NSString::from_str(&status), self.mtm());
-                label.setTextColor(Some(&NSColor::secondaryLabelColor()));
-                Row {
-                    title: list.name.to_owned(),
-                    description: None,
-                    control: Retained::into_super(Retained::into_super(label)),
-                }
-            })
-            .collect();
-        let update = button(
-            self.mtm(),
-            &tr!("settings-filter-lists-update"),
-            self,
-            sel!(updateFilterLists:),
-        );
-        update.setEnabled(
-            crate::content_blocker::enabled() && !crate::content_filters::is_downloading(),
-        );
-        rows.push(Row {
-            title: tr!("settings-filter-lists-update-title"),
-            description: Some(tr!("settings-filter-lists-update-description")),
-            control: Retained::into_super(Retained::into_super(update)),
+/// Highlights `view` briefly with the accent color.
+fn flash(view: &NSView) {
+    let mtm = view.mtm();
+    let highlight = NSBox::new(mtm);
+    highlight.setBoxType(NSBoxType::Custom);
+    highlight.setTitlePosition(NSTitlePosition::NoTitle);
+    highlight.setBorderWidth(0.0);
+    highlight.setCornerRadius(HIGHLIGHT_CORNER_RADIUS);
+    highlight.setFillColor(&NSColor::controlAccentColor().colorWithAlphaComponent(HIGHLIGHT_ALPHA));
+    highlight.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), view.bounds().size));
+    highlight.setAutoresizingMask(
+        NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable,
+    );
+    view.addSubview_positioned_relativeTo(&highlight, NSWindowOrderingMode::Below, None);
+    let fade = RcBlock::new(move |_timer: std::ptr::NonNull<NSTimer>| {
+        let target = highlight.clone();
+        let changes = RcBlock::new(move |context: std::ptr::NonNull<NSAnimationContext>| {
+            // SAFETY: AppKit passes the current animation context.
+            unsafe { context.as_ref() }.setDuration(HIGHLIGHT_FADE_SECONDS);
+            target.animator().setAlphaValue(0.0);
         });
-        rows
-    }
-
-    fn download_rows(&self) -> Vec<Row> {
-        let folder = super::settings::download_folder();
-        let shown =
-            NSString::from_str(&folder.to_string_lossy()).stringByAbbreviatingWithTildeInPath();
-        vec![
-            Row {
-                title: tr!("settings-download-folder"),
-                description: Some(shown.to_string()),
-                control: self.settings_button(
-                    &tr!("settings-download-folder-choose"),
-                    sel!(chooseDownloadFolder:),
-                ),
-            },
-            Row {
-                title: tr!("settings-download-ask"),
-                description: Some(tr!("settings-download-ask-description")),
-                control: self.settings_switch(
-                    super::settings::ask_where_to_save(),
-                    sel!(downloadAskChanged:),
-                ),
-            },
-        ]
-    }
-
-    /// Lets the user pick the folder downloads are saved to.
-    pub(crate) fn choose_download_folder(&self) {
-        let Some(window) = self.settings_window() else {
-            return;
-        };
-        let panel = NSOpenPanel::openPanel(self.mtm());
-        panel.setCanChooseFiles(false);
-        panel.setCanChooseDirectories(true);
-        panel.setCanCreateDirectories(true);
-        panel.setAllowsMultipleSelection(false);
-        panel.setPrompt(Some(&NSString::from_str(&tr!(
-            "settings-download-folder-select"
-        ))));
-        let folder = super::settings::download_folder();
-        panel.setDirectoryURL(Some(&NSURL::fileURLWithPath(&NSString::from_str(
-            &folder.to_string_lossy(),
-        ))));
-        let this = self.retain();
-        let chosen = panel.clone();
-        let handler = RcBlock::new(move |response: NSModalResponse| {
-            if response != NSModalResponseOK {
-                return;
-            }
-            if let Some(path) = chosen.URL().and_then(|u| u.path()) {
-                super::settings::set_download_folder(std::path::Path::new(&path.to_string()));
-                this.refresh_settings_pane(Pane::General);
-            }
-        });
-        panel.beginSheetModalForWindow_completionHandler(&window, &handler);
-    }
-
-    fn default_browser_row(&self) -> Row {
-        let is_default = super::settings::is_default_browser();
-        let button = button(
-            self.mtm(),
-            &tr!("settings-default-browser-make"),
-            self,
-            sel!(makeDefaultBrowser:),
-        );
-        button.setEnabled(!is_default);
-        Row {
-            title: tr!("settings-default-browser"),
-            description: Some(if is_default {
-                tr!("settings-default-browser-is-default")
-            } else {
-                tr!("settings-default-browser-description")
-            }),
-            control: Retained::into_super(Retained::into_super(button)),
-        }
-    }
-
-    fn language_rows(&self) -> Vec<Row> {
-        let chosen = crate::i18n::chosen_language();
-        let system = tr!("settings-language-system");
-        let mut items: Vec<(&str, isize)> = vec![(&system, -1)];
-        items.extend(
-            crate::i18n::LANGUAGES
-                .iter()
-                .zip(0..)
-                .map(|((_, name), tag)| (*name, tag)),
-        );
-        let selected = chosen
-            .and_then(|code| crate::i18n::LANGUAGES.iter().position(|(c, _)| *c == code))
-            .map_or(0, |index| index + 1);
-        let popup = self.settings_popup(&items, selected, sel!(languageChanged:));
-        // The setting is per user, so a temporary profile leaves it alone.
-        if crate::profile::is_temporary()
-            && let Some(popup) = popup.downcast_ref::<NSPopUpButton>()
-        {
-            popup.setEnabled(false);
-        }
-        let mut rows = vec![Row {
-            title: tr!("settings-language"),
-            description: Some(tr!("settings-language-description")),
-            control: popup,
-        }];
-        if crate::i18n::restart_needed() {
-            rows.push(Row {
-                title: tr!("settings-language-restart-title"),
-                description: None,
-                control: self.settings_button(&tr!("settings-language-restart"), sel!(restartApp:)),
-            });
-        }
-        rows
-    }
-
-    /// The terminal row only while the bottom terminal is in use.
-    fn new_tab_rows(&self) -> Vec<Row> {
-        let mut rows = Vec::new();
-        if super::settings::terminal_enabled() {
-            rows.push(Row {
-                title: tr!("settings-new-tab-terminal"),
-                description: Some(tr!("settings-new-tab-terminal-description")),
-                control: self.settings_switch(
-                    super::settings::new_tab_opens_terminal(),
-                    sel!(newTabTerminalChanged:),
-                ),
-            });
-        }
-        rows.push(Row {
-            title: tr!("settings-new-tab-agent"),
-            description: Some(tr!("settings-new-tab-agent-description")),
-            control: self.settings_switch(
-                super::settings::new_tab_opens_agent(),
-                sel!(newTabAgentChanged:),
-            ),
-        });
-        rows
-    }
-
-    fn tab_sleep_popup(&self) -> Retained<NSView> {
-        let titles: Vec<String> = super::tab_sleep::CHOICES
-            .iter()
-            .map(|&minutes| match minutes {
-                0 => tr!("settings-tab-sleep-never"),
-                m if m < 60 => tr!("settings-tab-sleep-minutes", minutes = m),
-                m => tr!("settings-tab-sleep-hours", hours = m / 60),
-            })
-            .collect();
-        let items: Vec<(&str, isize)> = titles.iter().map(|t| (t.as_str(), 0)).collect();
-        let current = super::tab_sleep::minutes();
-        let selected = super::tab_sleep::CHOICES
-            .iter()
-            .position(|&m| m == current)
-            .unwrap_or(0);
-        self.settings_popup(&items, selected, sel!(tabSleepChanged:))
-    }
-
-    fn search_engine_popup(&self) -> Retained<NSView> {
-        let current = search_engine();
-        let items: Vec<(&str, isize)> = noctis_core::SearchEngine::ALL
-            .iter()
-            .map(|engine| (engine.name(), 0))
-            .collect();
-        let selected = noctis_core::SearchEngine::ALL
-            .iter()
-            .position(|engine| *engine == current)
-            .unwrap_or(0);
-        self.settings_popup(&items, selected, sel!(searchEngineChanged:))
-    }
-
-    /// The engine, and the model while an agent translates.
-    fn translation_rows(&self) -> Vec<Row> {
-        let mut rows = vec![Row {
-            title: tr!("settings-page-translation"),
-            description: Some(tr!("settings-page-translation-description")),
-            control: self.translation_popup(),
-        }];
-        if let Some(kind) = translation_engine().agent() {
-            let current = super::settings::translation_model(kind);
-            let models = kind.models();
-            let items: Vec<(&str, isize)> = models.iter().map(|c| (c.title, 0)).collect();
-            let selected = models.iter().position(|c| c.id == current).unwrap_or(0);
-            rows.push(Row {
-                title: tr!("settings-translation-model"),
-                description: Some(tr!("settings-translation-model-description")),
-                control: self.settings_popup(&items, selected, sel!(translationModelChanged:)),
-            });
-        }
-        rows
-    }
-
-    fn translation_popup(&self) -> Retained<NSView> {
-        let current = translation_engine();
-        let titles: Vec<String> = TranslationEngine::ALL.iter().map(|e| e.title()).collect();
-        let items: Vec<(&str, isize)> = titles.iter().map(|title| (title.as_str(), 0)).collect();
-        let selected = TranslationEngine::ALL
-            .iter()
-            .position(|engine| *engine == current)
-            .unwrap_or(0);
-        self.settings_popup(&items, selected, sel!(translationEngineChanged:))
-    }
-
-    fn theme_popup(&self) -> Retained<NSView> {
-        let current = Theme::load();
-        let titles: Vec<(String, isize)> = Theme::ALL
-            .iter()
-            .map(|theme| (theme.title(), theme.tag()))
-            .collect();
-        let items: Vec<(&str, isize)> = titles.iter().map(|(t, tag)| (t.as_str(), *tag)).collect();
-        let selected = Theme::ALL.iter().position(|t| *t == current).unwrap_or(0);
-        self.settings_popup(&items, selected, sel!(themeChanged:))
-    }
+        let removed = highlight.clone();
+        let done = RcBlock::new(move || removed.removeFromSuperview());
+        NSAnimationContext::runAnimationGroup_completionHandler(&changes, Some(&done));
+    });
+    // SAFETY: Adds a one-shot timer to the main run loop; the block keeps the highlight alive.
+    unsafe {
+        NSTimer::scheduledTimerWithTimeInterval_repeats_block(HIGHLIGHT_SECONDS, false, &fade)
+    };
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Pane, parse_settings_url};
+    use super::{Location, Pane, parse_settings_url};
 
     #[test]
     fn parses_settings_urls() {
-        assert_eq!(parse_settings_url("noctis://settings"), Some(Pane::General));
+        let at = |pane, section: Option<&str>| {
+            Some(Location {
+                pane,
+                section: section.map(str::to_owned),
+            })
+        };
+        assert_eq!(
+            parse_settings_url("noctis://settings"),
+            at(Pane::General, None)
+        );
         assert_eq!(
             parse_settings_url("noctis://settings/"),
-            Some(Pane::General)
+            at(Pane::General, None)
         );
         assert_eq!(
             parse_settings_url(" NOCTIS://settings/Privacy/ "),
-            Some(Pane::Privacy)
+            at(Pane::Privacy, None)
         );
         assert_eq!(
             parse_settings_url("noctis://settings/site-permissions"),
-            Some(Pane::SitePermissions)
+            at(Pane::SitePermissions, None)
+        );
+        assert_eq!(
+            parse_settings_url("noctis://settings/agent#Prompts"),
+            at(Pane::Agent, Some("prompts"))
+        );
+        assert_eq!(
+            parse_settings_url("noctis://settings/terminal#"),
+            at(Pane::Terminal, None)
         );
         assert_eq!(
             parse_settings_url("noctis://settings/unknown"),
-            Some(Pane::General)
+            at(Pane::General, None)
         );
         assert_eq!(parse_settings_url("noctis://settingsx"), None);
         assert_eq!(parse_settings_url("https://example.com"), None);

@@ -62,5 +62,5 @@ privacy-permission-request-remembered = Si vous l’autorisez, cette page utilis
 privacy-notification-request = « { $host } » souhaite envoyer des notifications
 privacy-notification-request-message = Si vous l’autorisez, les notifications de ce site s’afficheront comme des notifications macOS. Votre choix est enregistré dans cet espace.
 
-privacy-cookie-consent = Refuser automatiquement les cookies
-privacy-cookie-consent-description = Répond « Tout refuser » aux bannières des principaux outils de gestion du consentement (OneTrust, Didomi, Cookiebot, Usercentrics). Les sites où vous avez déjà fait un choix et ceux où le blocage est désactivé ne sont pas modifiés
+privacy-cookie-consent = Refuser le consentement aux cookies
+privacy-cookie-consent-description = Répond « Tout refuser » aux bannières des principaux outils de gestion du consentement (OneTrust, Didomi, Cookiebot, Usercentrics). Les sites où vous avez déjà fait un choix et ceux où le blocage est désactivé ne sont pas modifiés.

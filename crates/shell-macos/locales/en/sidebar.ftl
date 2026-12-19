@@ -19,7 +19,7 @@ sidebar-folder-move-into = Move to Folder
 sidebar-folder-move-out = Remove from Folder
 
 sidebar-site-stacks = Group tabs from the same site
-sidebar-site-stacks-description = Outside pinned tabs and folders, 3 or more tabs from the same site are grouped under a heading (ungrouped again when only 1 is left)
+sidebar-site-stacks-description = Outside pinned tabs and folders, 3 or more tabs from the same site are grouped under a heading (ungrouped again when only 1 is left).
 sidebar-site-stacks-never = Sites never grouped
 sidebar-site-stacks-clear-never = Clear All
 # Separator between site names in a list.
@@ -45,10 +45,10 @@ sidebar-widget-agents = Agents
 sidebar-widget-downloads = Downloads
 sidebar-widget-media = Media
 sidebar-widget-clock = Clock
-sidebar-widget-agents-description = Shown while an agent or terminal is running or waiting for approval
-sidebar-widget-downloads-description = Shown while downloading and for 5 minutes after a download finishes
-sidebar-widget-media-description = Shown when a tab is playing sound
-sidebar-widget-clock-description = Always shown
+sidebar-widget-agents-description = Shown while an agent or terminal is running or waiting for approval.
+sidebar-widget-downloads-description = Shown while downloading and for 5 minutes after a download finishes.
+sidebar-widget-media-description = Shown when a tab is playing sound.
+sidebar-widget-clock-description = Always shown.
 sidebar-widget-settings = Widget Settings…
 sidebar-widget-more = { $count } more
 sidebar-widget-move-up = Move up
@@ -86,8 +86,11 @@ sidebar-clock-weight-regular = Regular
 sidebar-clock-weight-medium = Medium
 sidebar-clock-weight-bold = Bold
 sidebar-clock-line = Line { $number }
+sidebar-clock-line-format = Line { $number } format
+sidebar-clock-line-size = Line { $number } size
+sidebar-clock-line-weight = Line { $number } weight
 # Date format patterns (Unicode LDML), e.g. "H:mm"; adapt the examples to the language.
-sidebar-clock-format-description = Format examples: H:mm (time), MMM d (date), yyyy-MM-dd, EEEE (weekday). Empty lines are not shown
+sidebar-clock-format-description = Format examples: H:mm (time), MMM d (date), yyyy-MM-dd, EEEE (weekday). Empty lines are not shown.
 sidebar-clock-format-placeholder = Format (empty to hide)
 sidebar-suggestion-tab = Open tab
 sidebar-suggestion-search = Search suggestion

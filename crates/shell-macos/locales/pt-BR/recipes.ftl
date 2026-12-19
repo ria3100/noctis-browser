@@ -1,10 +1,14 @@
 recipes-heading = Receitas
-recipes-add = Adicionar uma Receita
+recipes-add = Adicionar uma receita
 recipes-add-description = Salva um pedido, um espaço e um agente para executá-los de novo a qualquer momento. As receitas também podem ser executadas em um horário definido (somente com o noctis aberto). Você também pode criar uma com “Criar Receita a partir da Conversa…” no menu “…” da coluna do agente.
 recipes-add-button = Adicionar…
 recipes-run = Executar
+recipes-run-ask = Executar…
 recipes-edit = Editar…
 recipes-delete = Apagar
+recipes-delete-ask = Apagar…
+recipes-delete-title = Apagar “{ $name }”?
+recipes-delete-message = As execuções agendadas desta receita também param.
 recipes-space-removed = (Espaço apagado)
 recipes-summary = { $space } · { $agent }
 recipes-summary-scheduled = { $space } · { $agent } · { $schedule }

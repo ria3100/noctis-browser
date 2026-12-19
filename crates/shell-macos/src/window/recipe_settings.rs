@@ -16,20 +16,18 @@ use objc2_app_kit::{
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
 use super::WindowController;
-use super::agent_prompt_settings::{choice_popup, truncate};
+use super::agent_prompt_settings::{
+    EDITOR_FIELD_WIDTH, EDITOR_LABEL_WIDTH, EDITOR_ROW_HEIGHT, EDITOR_TEXT_HEIGHT, choice_popup,
+    truncate,
+};
 use super::recipes::recipes_changed;
-use super::settings_window::Row;
+use super::settings_window::{Row, Section};
 use crate::agent::{self, SessionId};
 use crate::agent_recipes::{self, HOUR_INTERVALS, LocalNow, Recipe, Schedule};
-use crate::cocoa::button;
+use crate::cocoa::{TargetAction as _, button};
 
 /// Prompt length shown in the list description, in characters.
 const DESCRIPTION_MAX_CHARS: usize = 50;
-
-const EDITOR_LABEL_WIDTH: f64 = 90.0;
-const EDITOR_FIELD_WIDTH: f64 = 320.0;
-const EDITOR_ROW_HEIGHT: f64 = 32.0;
-const EDITOR_TEXT_HEIGHT: f64 = 96.0;
 
 const MINUTE_STEP: u32 = 5;
 
@@ -37,6 +35,35 @@ const KINDS: [AgentKind; 2] = [AgentKind::ClaudeCode, AgentKind::Agy];
 
 /// Never, daily, weekly, plus one entry per hour interval.
 const SCHEDULE_CHOICES: usize = 3 + HOUR_INTERVALS.len();
+
+/// Tags of the editor's weekday, hour and minute pop-up buttons.
+const TAG_WEEKDAY: isize = 1;
+const TAG_HOUR: isize = 2;
+const TAG_MINUTE: isize = 3;
+
+/// In the editor, enables the weekday only for weekly runs and the time only for daily and
+/// weekly runs.
+pub(crate) fn schedule_changed(schedule: &NSPopUpButton) {
+    // SAFETY: Reads the superview of a view on the main thread.
+    let Some(form) = (unsafe { schedule.superview() }) else {
+        return;
+    };
+    let index = selected(schedule);
+    let weekly = schedule_index(Schedule::Weekly {
+        weekday: 0,
+        minute: 0,
+    });
+    let daily = schedule_index(Schedule::Daily { minute: 0 });
+    for view in &form.subviews() {
+        if let Some(popup) = view.downcast_ref::<NSPopUpButton>() {
+            match popup.tag() {
+                TAG_WEEKDAY => popup.setEnabled(index == weekly),
+                TAG_HOUR | TAG_MINUTE => popup.setEnabled(index == daily || index == weekly),
+                _ => {}
+            }
+        }
+    }
+}
 
 fn schedule_titles() -> Vec<String> {
     let mut titles = vec![
@@ -199,6 +226,52 @@ fn add_text_fields(
     (name, prompt)
 }
 
+/// The weekday, hour and minute pop-up buttons, tagged for `schedule_changed`; `frame` gives
+/// the frame for a row, x offset and width.
+fn time_popups(
+    recipe: &Recipe,
+    popup_frame: &impl Fn(f64, f64, f64) -> NSRect,
+) -> [Retained<NSPopUpButton>; 3] {
+    let mtm = objc2::MainThreadMarker::new().expect("settings open on the main thread");
+    let full = EDITOR_FIELD_WIDTH + 6.0;
+    let (weekday_value, minute_value) = match recipe.schedule {
+        Schedule::Daily { minute } => (1, minute),
+        Schedule::Weekly { weekday, minute } => (weekday, minute),
+        _ => (1, 9 * 60),
+    };
+    let weekdays = agent_recipes::weekday_names();
+    let weekdays: Vec<&str> = weekdays.iter().map(String::as_str).collect();
+    let weekday = choice_popup(
+        mtm,
+        &weekdays,
+        weekday_value as usize,
+        popup_frame(4.0, 0.0, full),
+    );
+    let hours: Vec<String> = (0..24).map(|h| tr!("recipes-hour", hour = h)).collect();
+    let hours: Vec<&str> = hours.iter().map(String::as_str).collect();
+    let half = (full - 8.0) / 2.0;
+    let hour = choice_popup(
+        mtm,
+        &hours,
+        (minute_value / 60) as usize,
+        popup_frame(5.0, 0.0, half),
+    );
+    let minutes: Vec<String> = (0..60 / MINUTE_STEP)
+        .map(|m| tr!("recipes-minute", minute = format!("{:02}", m * MINUTE_STEP)))
+        .collect();
+    let minutes: Vec<&str> = minutes.iter().map(String::as_str).collect();
+    let minute = choice_popup(
+        mtm,
+        &minutes,
+        ((minute_value % 60) / MINUTE_STEP) as usize,
+        popup_frame(5.0, half + 8.0, half),
+    );
+    weekday.setTag(TAG_WEEKDAY);
+    hour.setTag(TAG_HOUR);
+    minute.setTag(TAG_MINUTE);
+    [weekday, hour, minute]
+}
+
 fn make_editor_fields(recipe: &Recipe, spaces: &[(String, String)]) -> EditorFields {
     let mtm = objc2::MainThreadMarker::new().expect("settings open on the main thread");
     let height = EDITOR_ROW_HEIGHT * 6.0 + EDITOR_TEXT_HEIGHT + 8.0;
@@ -252,41 +325,11 @@ fn make_editor_fields(recipe: &Recipe, spaces: &[(String, String)]) -> EditorFie
         schedule_index(recipe.schedule),
         popup_frame(3.0, 0.0, full),
     );
-    let (weekday_value, minute_value) = match recipe.schedule {
-        Schedule::Daily { minute } => (1, minute),
-        Schedule::Weekly { weekday, minute } => (weekday, minute),
-        _ => (1, 9 * 60),
-    };
-    let weekdays = agent_recipes::weekday_names();
-    let weekdays: Vec<&str> = weekdays.iter().map(String::as_str).collect();
-    let weekday = choice_popup(
-        mtm,
-        &weekdays,
-        weekday_value as usize,
-        popup_frame(4.0, 0.0, full),
-    );
-    let hours: Vec<String> = (0..24).map(|h| tr!("recipes-hour", hour = h)).collect();
-    let hours: Vec<&str> = hours.iter().map(String::as_str).collect();
-    let half = (full - 8.0) / 2.0;
-    let hour = choice_popup(
-        mtm,
-        &hours,
-        (minute_value / 60) as usize,
-        popup_frame(5.0, 0.0, half),
-    );
-    let minutes: Vec<String> = (0..60 / MINUTE_STEP)
-        .map(|m| tr!("recipes-minute", minute = format!("{:02}", m * MINUTE_STEP)))
-        .collect();
-    let minutes: Vec<&str> = minutes.iter().map(String::as_str).collect();
-    let minute = choice_popup(
-        mtm,
-        &minutes,
-        ((minute_value % 60) / MINUTE_STEP) as usize,
-        popup_frame(5.0, half + 8.0, half),
-    );
+    let [weekday, hour, minute] = time_popups(recipe, &popup_frame);
     for popup in [&space, &kind, &schedule, &weekday, &hour, &minute] {
         form.addSubview(popup);
     }
+    schedule_changed(&schedule);
     EditorFields {
         form,
         name,
@@ -300,24 +343,25 @@ fn make_editor_fields(recipe: &Recipe, spaces: &[(String, String)]) -> EditorFie
     }
 }
 
-pub(crate) fn delete_recipe(tag: isize) {
+fn delete_recipe(id: &str) {
     let mut list = agent_recipes::recipes();
-    if let Some(index) = usize::try_from(tag).ok().filter(|i| *i < list.len()) {
-        list.remove(index);
+    let before = list.len();
+    list.retain(|r| r.id != id);
+    if list.len() != before {
         agent_recipes::save(list);
         recipes_changed();
     }
 }
 
 impl WindowController {
-    pub(super) fn recipe_settings_section(&self) -> (Option<String>, Vec<Row>) {
+    pub(super) fn recipe_settings_section(&self) -> Section {
         let mut rows: Vec<Row> = agent_recipes::recipes()
             .iter()
             .enumerate()
             .map(|(index, recipe)| Row {
                 title: recipe.name.clone(),
                 description: Some(describe(recipe)),
-                control: self.recipe_controls(index),
+                control: self.recipe_controls(index, recipe),
             })
             .collect();
         rows.push(Row {
@@ -325,25 +369,47 @@ impl WindowController {
             description: Some(tr!("recipes-add-description")),
             control: self.settings_button(&tr!("recipes-add-button"), sel!(addRecipe:)),
         });
-        (Some(tr!("recipes-heading")), rows)
+        Section::new("recipes", Some(tr!("recipes-heading")), rows)
     }
 
-    /// Run, edit and delete buttons for one row; tag is the recipe index.
-    fn recipe_controls(&self, index: usize) -> Retained<NSView> {
+    /// Run, edit and delete buttons for one row; tag is the recipe index. Run asks for the
+    /// prompt's variables first when it has any.
+    fn recipe_controls(&self, index: usize, recipe: &Recipe) -> Retained<NSView> {
+        let run = if agent_recipes::variables(&recipe.prompt).is_empty() {
+            tr!("recipes-run")
+        } else {
+            tr!("recipes-run-ask")
+        };
         let mtm = self.mtm();
         let tag = isize::try_from(index).unwrap_or(0);
         let controls = NSStackView::new(mtm);
         controls.setSpacing(6.0);
         for (title, action) in [
-            (tr!("recipes-run"), sel!(runRecipeAt:)),
+            (run, sel!(runRecipeAt:)),
             (tr!("recipes-edit"), sel!(editRecipe:)),
-            (tr!("recipes-delete"), sel!(deleteRecipe:)),
+            (tr!("recipes-delete-ask"), sel!(deleteRecipe:)),
         ] {
             let control = button(mtm, &title, self, action);
             control.setTag(tag);
             controls.addArrangedSubview(&control);
         }
         Retained::into_super(controls)
+    }
+
+    /// Asks before deleting the recipe at `tag`; Cancel is the default.
+    pub(crate) fn confirm_delete_recipe(&self, tag: isize) {
+        let Some(recipe) = usize::try_from(tag)
+            .ok()
+            .and_then(|i| agent_recipes::recipes().get(i).cloned())
+        else {
+            return;
+        };
+        let id = recipe.id;
+        self.confirm_delete(
+            &tr!("recipes-delete-title", name = recipe.name.as_str()),
+            &tr!("recipes-delete-message"),
+            move || delete_recipe(&id),
+        );
     }
 
     pub(crate) fn recipe_id_at(tag: isize) -> Option<String> {
@@ -425,7 +491,7 @@ impl WindowController {
         alert.setAlertStyle(NSAlertStyle::Informational);
         alert.setMessageText(&NSString::from_str(title));
         alert.setInformativeText(&NSString::from_str(&tr!("recipes-editor-message")));
-        alert.addButtonWithTitle(&NSString::from_str(confirm));
+        let confirm = alert.addButtonWithTitle(&NSString::from_str(confirm));
         alert
             .addButtonWithTitle(&NSString::from_str(&tr!("recipes-cancel")))
             .setKeyEquivalent(&NSString::from_str("\u{1b}"));
@@ -434,11 +500,17 @@ impl WindowController {
             .map(|s| (s.id, s.name))
             .collect();
         let fields = make_editor_fields(&recipe, &spaces);
+        fields
+            .schedule
+            .set_target_action(self, sel!(recipeScheduleChanged:));
+        let watch =
+            crate::ui::enable_when_filled(&confirm, &[fields.name.clone(), fields.prompt.clone()]);
         alert.setAccessoryView(Some(&fields.form));
         alert.layout();
         alert.window().setInitialFirstResponder(Some(&fields.name));
         let space_ids: Vec<String> = spaces.into_iter().map(|(id, _)| id).collect();
         self.present_alert_sheet(&alert, move |response: NSModalResponse| {
+            let _ = &watch;
             if response != NSAlertFirstButtonReturn {
                 return;
             }

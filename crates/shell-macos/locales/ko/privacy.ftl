@@ -63,4 +63,4 @@ privacy-notification-request = ‘{ $host }’에서 알림을 보내려고 합�
 privacy-notification-request-message = 허용하면 이 사이트의 알림이 macOS 알림으로 표시됩니다. 선택 사항은 이 스페이스에 기록됩니다.
 
 privacy-cookie-consent = 쿠키 동의 거부
-privacy-cookie-consent-description = 주요 동의 관리 도구(OneTrust, Didomi, Cookiebot, Usercentrics)의 배너에 ‘모두 거부’로 응답합니다. 이미 선택한 사이트와 차단이 꺼진 사이트는 그대로 둡니다
+privacy-cookie-consent-description = 주요 동의 관리 도구(OneTrust, Didomi, Cookiebot, Usercentrics)의 배너에 ‘모두 거부’로 응답합니다. 이미 선택한 사이트와 차단이 꺼진 사이트는 그대로 둡니다.

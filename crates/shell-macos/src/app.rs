@@ -349,7 +349,9 @@ fn show_debug_settings() {
     let block = block2::RcBlock::new(
         move |_timer: std::ptr::NonNull<objc2_foundation::NSTimer>| {
             if let Some(controller) = crate::window::front_controller() {
-                controller.open_settings(pane);
+                if let Some(location) = &pane {
+                    controller.open_settings_location(location);
+                }
                 // Bring the window forward without activating the app; occluded windows are not redrawn.
                 if let Some(window) = controller.window() {
                     window.orderFrontRegardless();

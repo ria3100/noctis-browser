@@ -19,7 +19,7 @@ sidebar-folder-move-into = Déplacer vers un dossier
 sidebar-folder-move-out = Retirer du dossier
 
 sidebar-site-stacks = Regrouper les onglets d’un même site
-sidebar-site-stacks-description = En dehors des onglets épinglés et des dossiers, 3 onglets ou plus d’un même site sont regroupés sous un en-tête (dégroupés lorsqu’il n’en reste qu’un)
+sidebar-site-stacks-description = En dehors des onglets épinglés et des dossiers, 3 onglets ou plus d’un même site sont regroupés sous un en-tête (dégroupés lorsqu’il n’en reste qu’un).
 sidebar-site-stacks-never = Sites jamais regroupés
 sidebar-site-stacks-clear-never = Tout effacer
 # Separator between site names in a list.
@@ -45,10 +45,10 @@ sidebar-widget-agents = Agents
 sidebar-widget-downloads = Téléchargements
 sidebar-widget-media = Médias
 sidebar-widget-clock = Horloge
-sidebar-widget-agents-description = Affiché lorsqu’un agent ou un terminal est en cours d’exécution ou attend une approbation
-sidebar-widget-downloads-description = Affiché pendant un téléchargement et 5 minutes après sa fin
-sidebar-widget-media-description = Affiché lorsqu’un onglet émet du son
-sidebar-widget-clock-description = Toujours affiché
+sidebar-widget-agents-description = Affiché lorsqu’un agent ou un terminal est en cours d’exécution ou attend une approbation.
+sidebar-widget-downloads-description = Affiché pendant un téléchargement et 5 minutes après sa fin.
+sidebar-widget-media-description = Affiché lorsqu’un onglet émet du son.
+sidebar-widget-clock-description = Toujours affiché.
 sidebar-widget-settings = Réglages des widgets…
 sidebar-widget-more = { $count } de plus
 sidebar-widget-move-up = Monter
@@ -86,8 +86,11 @@ sidebar-clock-weight-regular = Normal
 sidebar-clock-weight-medium = Moyen
 sidebar-clock-weight-bold = Gras
 sidebar-clock-line = Ligne { $number }
+sidebar-clock-line-format = Format de la ligne { $number }
+sidebar-clock-line-size = Taille de la ligne { $number }
+sidebar-clock-line-weight = Graisse de la ligne { $number }
 # Date format patterns (Unicode LDML), e.g. "H:mm"; adapt the examples to the language.
-sidebar-clock-format-description = Exemples de format : HH:mm (heure), d MMM (date), dd/MM/yyyy, EEEE (jour de la semaine). Les lignes vides ne sont pas affichées
+sidebar-clock-format-description = Exemples de format : HH:mm (heure), d MMM (date), dd/MM/yyyy, EEEE (jour de la semaine). Les lignes vides ne sont pas affichées.
 sidebar-clock-format-placeholder = Format (vide pour masquer)
 sidebar-suggestion-tab = Onglet ouvert
 sidebar-suggestion-search = Suggestion de recherche

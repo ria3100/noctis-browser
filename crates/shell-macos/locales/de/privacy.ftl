@@ -63,4 +63,4 @@ privacy-notification-request = „{ $host }“ möchte Mitteilungen senden
 privacy-notification-request-message = Wenn du es erlaubst, erscheinen Mitteilungen dieser Website als macOS-Mitteilungen. Deine Wahl wird in diesem Space gespeichert.
 
 privacy-cookie-consent = Cookie-Zustimmung ablehnen
-privacy-cookie-consent-description = Wählt in Bannern der gängigen Consent-Management-Tools (OneTrust, Didomi, Cookiebot, Usercentrics) „Alle ablehnen“. Websites, auf denen du bereits gewählt hast oder das Blockieren deaktiviert ist, bleiben unberührt
+privacy-cookie-consent-description = Wählt in Bannern der gängigen Consent-Management-Tools (OneTrust, Didomi, Cookiebot, Usercentrics) „Alle ablehnen“. Websites, auf denen du bereits gewählt hast oder das Blockieren deaktiviert ist, bleiben unberührt.

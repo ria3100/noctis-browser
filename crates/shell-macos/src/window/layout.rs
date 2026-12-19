@@ -477,7 +477,7 @@ impl WindowController {
     }
 
     /// After "Use terminal" changes: closes a shown tab terminal when turned off (its shell keeps
-    /// running) and updates the terminal strip and the Tabs settings pane.
+    /// running) and updates the terminal strip and the Terminal settings pane.
     pub(crate) fn apply_terminal_setting(&self) {
         if !super::settings::terminal_enabled()
             && self.ivars().terminal_visible.get()
@@ -486,8 +486,7 @@ impl WindowController {
             self.close_terminal_panel(false);
         }
         self.refresh_terminal_strip();
-        self.refresh_settings_pane(super::settings_window::Pane::Tabs);
-        self.refresh_settings_pane(super::settings_window::Pane::General);
+        self.refresh_settings_pane(super::settings_window::Pane::Terminal);
     }
 
     /// Whether close_all_terminals would close anything: the panel is open, or a tab or space

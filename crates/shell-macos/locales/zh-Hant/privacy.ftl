@@ -63,4 +63,4 @@ privacy-notification-request = 「{ $host }」想要傳送通知
 privacy-notification-request-message = 若允許，此網站的通知會以 macOS 通知顯示。你的選擇會記錄在此空間中。
 
 privacy-cookie-consent = 拒絕 Cookie 同意要求
-privacy-cookie-consent-description = 在主要同意管理工具（OneTrust、Didomi、Cookiebot、Usercentrics）的橫幅上選擇「全部拒絕」。已做過選擇的網站和已關閉阻擋的網站不受影響
+privacy-cookie-consent-description = 在主要同意管理工具（OneTrust、Didomi、Cookiebot、Usercentrics）的橫幅上選擇「全部拒絕」。已做過選擇的網站和已關閉阻擋的網站不受影響。

@@ -41,6 +41,8 @@ mod registry;
 pub(crate) mod responsive;
 mod screenshot;
 pub(crate) mod settings;
+mod settings_panes;
+mod settings_search;
 pub(crate) mod settings_window;
 mod sidebar;
 mod sidebar_widgets;
@@ -68,6 +70,7 @@ mod toolbar;
 mod toolbar_button;
 mod translation;
 pub(crate) mod user_activity;
+mod widget_drag;
 
 pub(crate) use browser_import::{
     detect_sources, import_everything, open_full_disk_access, source_name,
@@ -1205,8 +1208,8 @@ define_class!(
         fn address_entered(&self, sender: &NSTextField) {
             self.hide_suggestions();
             let input = sender.stringValue().to_string();
-            if let Some(pane) = settings_window::parse_settings_url(&input) {
-                self.open_settings(Some(pane));
+            if let Some(location) = settings_window::parse_settings_url(&input) {
+                self.open_settings_location(&location);
                 return;
             }
             self.close_settings();
@@ -1463,6 +1466,11 @@ define_class!(
         }
 
         /// The button's identifier names the extension and action.
+        #[unsafe(method(extensionSpacesChanged:))]
+        fn extension_spaces_changed_action(&self, sender: &objc2_app_kit::NSPopUpButton) {
+            self.extension_spaces_changed(sender);
+        }
+
         #[unsafe(method(extensionSiteAccessChanged:))]
         fn extension_site_access_changed_action(&self, sender: &objc2_app_kit::NSPopUpButton) {
             Self::extension_site_access_changed(sender);
@@ -1614,7 +1622,7 @@ define_class!(
                 settings::save_translation_engine(*engine);
             }
             // Shows or hides the model row.
-            self.refresh_settings_pane(settings_window::Pane::General);
+            self.refresh_settings_pane(settings_window::Pane::Browsing);
         }
 
         #[unsafe(method(translationModelChanged:))]
@@ -1685,7 +1693,7 @@ define_class!(
 
         #[unsafe(method(deleteAgentPrompt:))]
         fn delete_agent_prompt_action(&self, sender: &NSButton) {
-            agent_prompt_settings::delete_prompt(sender.tag());
+            self.confirm_delete_agent_prompt(sender.tag());
         }
 
         #[unsafe(method(agentPromptMoveUp:))]
@@ -1747,7 +1755,7 @@ define_class!(
 
         #[unsafe(method(showWidgetSettings:))]
         fn show_widget_settings(&self, _sender: Option<&AnyObject>) {
-            self.open_settings(Some(settings_window::Pane::Appearance));
+            self.open_settings_at(settings_window::Pane::Appearance, Some("widgets"));
         }
 
         #[unsafe(method(sidebarWidgetSwitched:))]
@@ -1804,18 +1812,19 @@ define_class!(
             self.close_settings();
         }
 
-        #[unsafe(method(clearCache:))]
-        fn clear_cache(&self, _sender: Option<&AnyObject>) {
-            if let Some(window) = self.settings_window() {
-                self.confirm_clear_browsing_data(&window, site_data::Selection::CACHE);
-            }
+        #[unsafe(method(settingsSearchChanged:))]
+        fn settings_search_changed_action(&self, sender: &objc2_app_kit::NSSearchField) {
+            self.settings_search_changed(sender);
         }
 
-        #[unsafe(method(clearSiteData:))]
-        fn clear_site_data(&self, _sender: Option<&AnyObject>) {
-            if let Some(window) = self.settings_window() {
-                self.confirm_clear_browsing_data(&window, site_data::Selection::SITE_DATA);
-            }
+        #[unsafe(method(settingsSearchResultChosen:))]
+        fn settings_search_result_chosen_action(&self, sender: &NSButton) {
+            self.settings_search_result_chosen(sender.tag());
+        }
+
+        #[unsafe(method(toggleFilterListDetails:))]
+        fn toggle_filter_list_details_action(&self, _sender: Option<&AnyObject>) {
+            self.toggle_filter_list_details();
         }
 
         #[unsafe(method(clearBrowsingData:))]
@@ -2305,7 +2314,7 @@ define_class!(
 
         #[unsafe(method(showRecipeSettings:))]
         fn show_recipe_settings(&self, _sender: Option<&AnyObject>) {
-            self.open_agent_settings();
+            self.open_settings_at(settings_window::Pane::Agent, Some("recipes"));
         }
 
         #[unsafe(method(addRecipe:))]
@@ -2325,9 +2334,14 @@ define_class!(
             self.edit_recipe(sender.tag());
         }
 
+        #[unsafe(method(recipeScheduleChanged:))]
+        fn recipe_schedule_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
+            recipe_settings::schedule_changed(sender);
+        }
+
         #[unsafe(method(deleteRecipe:))]
         fn delete_recipe_action(&self, sender: &NSButton) {
-            recipe_settings::delete_recipe(sender.tag());
+            self.confirm_delete_recipe(sender.tag());
         }
 
         #[unsafe(method(toggleReader:))]

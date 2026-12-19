@@ -14,18 +14,18 @@ use objc2_app_kit::{
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
 use super::WindowController;
-use super::settings_window::{Pane, Row};
+use super::settings_window::{Pane, Row, Section};
 use crate::agent_prompts::{self, PromptDelivery, PromptTarget, QuickPrompt};
 use crate::cocoa::button;
 use crate::ui::secondary_symbol_button;
 
 const DESCRIPTION_MAX_CHARS: usize = 60;
 
-/// Editor sheet: label width, field width, row height, prompt text field height.
-const EDITOR_LABEL_WIDTH: f64 = 70.0;
-const EDITOR_FIELD_WIDTH: f64 = 300.0;
-const EDITOR_ROW_HEIGHT: f64 = 32.0;
-const EDITOR_TEXT_HEIGHT: f64 = 72.0;
+/// Editor sheets (also for recipes): label width, field width, row height, prompt text height.
+pub(super) const EDITOR_LABEL_WIDTH: f64 = 90.0;
+pub(super) const EDITOR_FIELD_WIDTH: f64 = 320.0;
+pub(super) const EDITOR_ROW_HEIGHT: f64 = 32.0;
+pub(super) const EDITOR_TEXT_HEIGHT: f64 = 96.0;
 
 pub(super) fn truncate(text: &str, max: usize) -> String {
     let flat = text.replace('\n', " ");
@@ -53,9 +53,10 @@ pub(crate) fn move_prompt(tag: isize, up: bool) {
     }
 }
 
-pub(crate) fn delete_prompt(tag: isize) {
+/// Removes the prompt at `index` if it is still named `name`.
+fn delete_prompt(index: usize, name: &str) {
     let mut prompts = agent_prompts::prompts();
-    if let Some(index) = usize::try_from(tag).ok().filter(|i| *i < prompts.len()) {
+    if prompts.get(index).is_some_and(|p| p.name == name) {
         prompts.remove(index);
         agent_prompts::save(prompts);
         prompts_changed();
@@ -71,7 +72,8 @@ struct EditorFields {
 }
 
 impl WindowController {
-    pub(super) fn agent_settings_sections(&self) -> Vec<(Option<String>, Vec<Row>)> {
+    /// Confirmation, external agents, then the lists that grow: quick prompts and recipes.
+    pub(super) fn agent_settings_sections(&self) -> Vec<Section> {
         let prompts = agent_prompts::prompts();
         let last = prompts.len().saturating_sub(1);
         let mut rows: Vec<Row> = prompts
@@ -98,8 +100,9 @@ impl WindowController {
             tr!("settings-agent-confirm-risky"),
         ];
         vec![
-            (
-                None,
+            Section::new(
+                "safety",
+                Some(tr!("settings-heading-safety")),
                 vec![Row {
                     title: tr!("settings-agent-confirm"),
                     description: Some(tr!("settings-agent-confirm-description")),
@@ -110,9 +113,9 @@ impl WindowController {
                     ),
                 }],
             ),
-            (Some(tr!("agent-prompts")), rows),
-            self.recipe_settings_section(),
             self.agent_client_settings_section(),
+            Section::new("prompts", Some(tr!("agent-prompts")), rows),
+            self.recipe_settings_section(),
         ]
     }
 
@@ -151,7 +154,7 @@ impl WindowController {
         edit.setTag(tag);
         let delete = button(
             mtm,
-            &tr!("agent-prompts-delete"),
+            &tr!("agent-prompts-delete-ask"),
             self,
             sel!(deleteAgentPrompt:),
         );
@@ -199,7 +202,39 @@ impl WindowController {
         });
     }
 
-    /// Calls `done` on confirm, unless the name is empty.
+    /// Asks before deleting the prompt at `tag`; Cancel is the default.
+    pub(crate) fn confirm_delete_agent_prompt(&self, tag: isize) {
+        let Some((index, name)) = usize::try_from(tag)
+            .ok()
+            .and_then(|i| agent_prompts::prompts().get(i).map(|p| (i, p.name.clone())))
+        else {
+            return;
+        };
+        self.confirm_delete(
+            &tr!("agent-prompts-delete-title", name = name.as_str()),
+            &tr!("agent-prompts-delete-message"),
+            move || delete_prompt(index, &name),
+        );
+    }
+
+    /// A warning sheet whose Delete button runs `delete`, with Cancel as the default.
+    pub(super) fn confirm_delete(&self, title: &str, message: &str, delete: impl Fn() + 'static) {
+        let alert = NSAlert::new(self.mtm());
+        alert.setAlertStyle(NSAlertStyle::Warning);
+        alert.setMessageText(&NSString::from_str(title));
+        alert.setInformativeText(&NSString::from_str(message));
+        let confirm = alert.addButtonWithTitle(&NSString::from_str(&tr!("agent-prompts-delete")));
+        let cancel = alert.addButtonWithTitle(&NSString::from_str(&tr!("agent-cancel")));
+        let escape = crate::ui::cancel_by_default(&alert, &confirm, &cancel);
+        self.present_alert_sheet(&alert, move |response: NSModalResponse| {
+            let _ = &escape;
+            if response == NSAlertFirstButtonReturn {
+                delete();
+            }
+        });
+    }
+
+    /// Calls `done` on confirm; confirming needs a name and a prompt.
     fn edit_agent_prompt_sheet(
         &self,
         title: &str,
@@ -212,7 +247,7 @@ impl WindowController {
         alert.setAlertStyle(NSAlertStyle::Informational);
         alert.setMessageText(&NSString::from_str(title));
         alert.setInformativeText(&NSString::from_str(&tr!("agent-prompts-editor-message")));
-        alert.addButtonWithTitle(&NSString::from_str(confirm));
+        let confirm = alert.addButtonWithTitle(&NSString::from_str(confirm));
         alert
             .addButtonWithTitle(&NSString::from_str(&tr!("agent-cancel")))
             .setKeyEquivalent(&NSString::from_str("\u{1b}"));
@@ -227,12 +262,14 @@ impl WindowController {
         alert.setAccessoryView(Some(&form));
         alert.layout();
         alert.window().setInitialFirstResponder(Some(&name));
+        let watch = crate::ui::enable_when_filled(&confirm, &[name.clone(), text.clone()]);
         self.present_alert_sheet(&alert, move |response: NSModalResponse| {
+            let _ = &watch;
             if response != NSAlertFirstButtonReturn {
                 return;
             }
             let name = name.stringValue().to_string().trim().to_owned();
-            if name.is_empty() {
+            if name.is_empty() || text.stringValue().to_string().trim().is_empty() {
                 return;
             }
             let index =

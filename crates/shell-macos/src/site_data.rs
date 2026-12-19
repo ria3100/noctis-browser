@@ -54,20 +54,6 @@ impl Selection {
         terminal: false,
         downloads: false,
     };
-    pub(crate) const SITE_DATA: Self = Self {
-        history: false,
-        site_data: true,
-        cache: false,
-        terminal: false,
-        downloads: false,
-    };
-    pub(crate) const CACHE: Self = Self {
-        history: false,
-        site_data: false,
-        cache: true,
-        terminal: false,
-        downloads: false,
-    };
     pub(crate) const DEFAULT: Self = Self {
         history: true,
         site_data: false,

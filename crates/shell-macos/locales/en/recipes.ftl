@@ -1,10 +1,14 @@
 recipes-heading = Recipes
-recipes-add = Add a Recipe
+recipes-add = Add a recipe
 recipes-add-description = Saves a request, space and agent so you can run them again at any time. Recipes can also run at a set time (only while noctis is running). You can also create one with “Make Recipe from Conversation…” in the “…” menu of the agent column.
 recipes-add-button = Add…
 recipes-run = Run
+recipes-run-ask = Run…
 recipes-edit = Edit…
 recipes-delete = Delete
+recipes-delete-ask = Delete…
+recipes-delete-title = Delete “{ $name }”?
+recipes-delete-message = Scheduled runs of this recipe stop too.
 recipes-space-removed = (Deleted space)
 recipes-summary = { $space } · { $agent }
 recipes-summary-scheduled = { $space } · { $agent } · { $schedule }

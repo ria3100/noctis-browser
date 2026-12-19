@@ -19,7 +19,7 @@ sidebar-folder-move-into = Mover para Pasta
 sidebar-folder-move-out = Remover da Pasta
 
 sidebar-site-stacks = Agrupar abas do mesmo site
-sidebar-site-stacks-description = Fora das abas fixadas e das pastas, 3 ou mais abas do mesmo site são agrupadas sob um título (desagrupadas quando resta só 1)
+sidebar-site-stacks-description = Fora das abas fixadas e das pastas, 3 ou mais abas do mesmo site são agrupadas sob um título (desagrupadas quando resta só 1).
 sidebar-site-stacks-never = Sites nunca agrupados
 sidebar-site-stacks-clear-never = Limpar Tudo
 # Separator between site names in a list.
@@ -45,10 +45,10 @@ sidebar-widget-agents = Agentes
 sidebar-widget-downloads = Downloads
 sidebar-widget-media = Mídia
 sidebar-widget-clock = Relógio
-sidebar-widget-agents-description = Exibido enquanto um agente ou terminal está em execução ou aguardando aprovação
-sidebar-widget-downloads-description = Exibido durante downloads e por 5 minutos após a conclusão
-sidebar-widget-media-description = Exibido quando uma aba está reproduzindo som
-sidebar-widget-clock-description = Sempre exibido
+sidebar-widget-agents-description = Exibido enquanto um agente ou terminal está em execução ou aguardando aprovação.
+sidebar-widget-downloads-description = Exibido durante downloads e por 5 minutos após a conclusão.
+sidebar-widget-media-description = Exibido quando uma aba está reproduzindo som.
+sidebar-widget-clock-description = Sempre exibido.
 sidebar-widget-settings = Ajustes de Widgets…
 sidebar-widget-more = Mais { $count }
 sidebar-widget-move-up = Mover para cima
@@ -86,8 +86,11 @@ sidebar-clock-weight-regular = Normal
 sidebar-clock-weight-medium = Médio
 sidebar-clock-weight-bold = Negrito
 sidebar-clock-line = Linha { $number }
+sidebar-clock-line-format = Formato da linha { $number }
+sidebar-clock-line-size = Tamanho da linha { $number }
+sidebar-clock-line-weight = Peso da linha { $number }
 # Date format patterns (Unicode LDML), e.g. "H:mm"; adapt the examples to the language.
-sidebar-clock-format-description = Exemplos de formato: H:mm (hora), d MMM (data), dd/MM/yyyy, EEEE (dia da semana). Linhas vazias não são exibidas
+sidebar-clock-format-description = Exemplos de formato: H:mm (hora), d MMM (data), dd/MM/yyyy, EEEE (dia da semana). Linhas vazias não são exibidas.
 sidebar-clock-format-placeholder = Formato (vazio para ocultar)
 sidebar-suggestion-tab = Aba aberta
 sidebar-suggestion-search = Sugestão de busca
