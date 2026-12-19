@@ -64,7 +64,7 @@ fn remove_path(path: &Path) {
     };
 }
 
-fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
@@ -349,6 +349,7 @@ pub(crate) fn commit(pending: &Pending) -> Result<(), String> {
         private: false,
         pinned: false,
         checked_at: now(),
+        skipped_version: None,
     };
     let Some(mtm) = MainThreadMarker::new() else {
         return Err(tr!("extensions-error-unknown"));
@@ -402,29 +403,60 @@ fn check_updates() {
             let current = current.clone();
             let path = path.clone();
             open_pending(mtm, Source::Store(String::new()), pending, move |result| {
-                let Ok(pending) = result else { return };
-                // SAFETY: Only reads a value of a loaded extension.
-                let version = unsafe { pending.extension.version() }
-                    .map_or_else(String::new, |v| v.to_string());
-                if version == current {
-                    pending.discard();
-                    return;
+                if let Ok(pending) = result {
+                    consider_update(mtm, &id, &current, &path, pending);
                 }
-                // Replace with the new version and reload from its location.
-                remove_path(&path);
-                if std::fs::rename(&pending.path, &path).is_err() {
-                    return;
-                }
-                let id = id.clone();
-                let version = version.clone();
-                super::open_extension(mtm, &Source::File, &path, move |result| {
-                    if let Ok(extension) = result {
-                        super::replace(&id, &version, extension);
-                    }
-                });
             });
         });
     }
+}
+
+/// Installs a downloaded version unless it is the current or a skipped one. A version that asks
+/// for more sites or permissions is held for the user to review in settings.
+fn consider_update(mtm: MainThreadMarker, id: &str, current: &str, path: &Path, pending: Pending) {
+    // SAFETY: Only reads a value of a loaded extension.
+    let version =
+        unsafe { pending.extension.version() }.map_or_else(String::new, |v| v.to_string());
+    if version == current || super::skipped_version(id).as_deref() == Some(&version) {
+        pending.discard();
+        return;
+    }
+    let (sites, permissions) = super::added_access(id, &pending.extension);
+    if sites.is_empty() && permissions.is_empty() {
+        apply_update(mtm, id, path, &pending, version);
+    } else {
+        // Checked again on the next launch until the user decides.
+        super::set_checked_at(id, 0);
+        super::hold_update(
+            id,
+            super::HeldUpdate {
+                version,
+                sites,
+                permissions,
+                pending,
+            },
+        );
+    }
+}
+
+/// Replaces the installed files with the new version and reloads it from there.
+pub(crate) fn apply_update(
+    mtm: MainThreadMarker,
+    id: &str,
+    path: &Path,
+    pending: &Pending,
+    version: String,
+) {
+    remove_path(path);
+    if std::fs::rename(&pending.path, path).is_err() {
+        return;
+    }
+    let id = id.to_owned();
+    super::open_extension(mtm, &Source::File, path, move |result| {
+        if let Ok(extension) = result {
+            super::replace(&id, &version, extension);
+        }
+    });
 }
 
 #[cfg(test)]

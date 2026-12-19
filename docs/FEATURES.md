@@ -82,7 +82,7 @@ A list of noctis features. Every action is also available from the menu bar.
 - Before installing, noctis shows the sites and permissions the extension reads and writes, and any permissions noctis (WebKit) does not support, and asks for confirmation. Parts that use unsupported permissions do not work.
 - Extension settings and stored data are separate per space, and extensions can be enabled or disabled per space. In private windows, only allowed extensions run.
 - Extension buttons are collected under the puzzle button in the toolbar; those set to Show in Toolbar are placed in the toolbar. They are also available from the Extensions menu in the menu bar.
-- Extensions installed from the Chrome Web Store are checked for updates once a day.
+- Extensions installed from the Chrome Web Store are checked for updates once a day. An update that asks for sites or permissions the installed version does not have is not installed on its own: the extension's box in Settings shows it with the added sites and permissions, and Review… offers Allow and Update or Keep Current Version (that version is then not offered again).
 - Removing an extension also deletes the settings (`chrome.storage`) and data it saved in all spaces. Data of the extension's pages (local storage, etc.) is deleted at the next launch.
 
 ## Command palette

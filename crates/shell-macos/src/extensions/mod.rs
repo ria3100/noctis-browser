@@ -70,6 +70,8 @@ pub(crate) struct Installed {
     pub(crate) pinned: bool,
     /// Last update check, in UNIX seconds.
     pub(crate) checked_at: u64,
+    /// Version the user chose not to update to because it asked for more access.
+    pub(crate) skipped_version: Option<String>,
 }
 
 impl Installed {
@@ -98,6 +100,7 @@ impl Installed {
             "private": self.private,
             "pinned": self.pinned,
             "checkedAt": self.checked_at,
+            "skippedVersion": self.skipped_version,
         })
     }
 
@@ -132,6 +135,7 @@ impl Installed {
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
             checked_at: value.get("checkedAt").and_then(Value::as_u64).unwrap_or(0),
+            skipped_version: text("skippedVersion"),
         })
     }
 }
@@ -144,6 +148,16 @@ struct State {
     failed: HashMap<String, String>,
     /// Per space, plus private.
     controllers: HashMap<String, Retained<WKWebExtensionController>>,
+    updates: HashMap<String, HeldUpdate>,
+}
+
+/// An update held back because it asks for sites or permissions the installed version does not have.
+pub(crate) struct HeldUpdate {
+    pub(crate) version: String,
+    /// Added match patterns.
+    pub(crate) sites: Vec<String>,
+    pub(crate) permissions: Vec<String>,
+    pub(crate) pending: install::Pending,
 }
 
 thread_local! {
@@ -591,19 +605,121 @@ pub(crate) fn set_checked_at(id: &str, time: u64) {
     update_entry(id, |entry| entry.checked_at = time);
 }
 
+pub(crate) fn skipped_version(id: &str) -> Option<String> {
+    installed()
+        .into_iter()
+        .find(|e| e.id == id)
+        .and_then(|e| e.skipped_version)
+}
+
+/// Requested permissions and match patterns, sorted.
+pub(crate) fn requested_access(extension: &WKWebExtension) -> (Vec<String>, Vec<String>) {
+    // SAFETY: Only reads values of a loaded extension.
+    let (mut permissions, mut sites): (Vec<String>, Vec<String>) = unsafe {
+        (
+            extension
+                .requestedPermissions()
+                .iter()
+                .map(|p| p.to_string())
+                .collect(),
+            extension
+                .requestedPermissionMatchPatterns()
+                .iter()
+                .map(|p| p.string().to_string())
+                .collect(),
+        )
+    };
+    permissions.sort();
+    sites.sort();
+    (permissions, sites)
+}
+
+/// Sites and permissions `new` requests that the installed version does not. Everything counts as
+/// added when the installed version could not be loaded.
+pub(crate) fn added_access(id: &str, new: &WKWebExtension) -> (Vec<String>, Vec<String>) {
+    let (permissions, sites) = requested_access(new);
+    let (old_permissions, old_sites) = extension(id).map_or_default(|e| requested_access(&e));
+    (
+        sites
+            .into_iter()
+            .filter(|s| !old_sites.contains(s))
+            .collect(),
+        permissions
+            .into_iter()
+            .filter(|p| !old_permissions.contains(p))
+            .collect(),
+    )
+}
+
+pub(crate) fn hold_update(id: &str, update: HeldUpdate) {
+    let previous = STATE.with(|s| s.borrow_mut().updates.insert(id.to_owned(), update));
+    if let Some(previous) = previous {
+        previous.pending.discard();
+    }
+    crate::window::extensions_changed();
+}
+
+/// The held update's version and added sites and permissions.
+pub(crate) fn held_update(id: &str) -> Option<(String, Vec<String>, Vec<String>)> {
+    STATE.with(|s| {
+        s.borrow()
+            .updates
+            .get(id)
+            .map(|u| (u.version.clone(), u.sites.clone(), u.permissions.clone()))
+    })
+}
+
+/// Installs the held update, granting what it asks for.
+pub(crate) fn accept_update(mtm: MainThreadMarker, id: &str) {
+    let Some(update) = STATE.with(|s| s.borrow_mut().updates.remove(id)) else {
+        return;
+    };
+    let Some(path) = installed().into_iter().find(|e| e.id == id).map(|e| e.path) else {
+        update.pending.discard();
+        return;
+    };
+    update_entry(id, |entry| {
+        entry.skipped_version = None;
+        entry.checked_at = install::now();
+    });
+    install::apply_update(mtm, id, &path, &update.pending, update.version);
+    crate::window::extensions_changed();
+}
+
+/// Keeps the installed version and stops offering the held one.
+pub(crate) fn decline_update(id: &str) {
+    let Some(update) = STATE.with(|s| s.borrow_mut().updates.remove(id)) else {
+        return;
+    };
+    update_entry(id, |entry| {
+        entry.skipped_version = Some(update.version.clone());
+        entry.checked_at = install::now();
+    });
+    update.pending.discard();
+    crate::window::extensions_changed();
+}
+
 /// Uninstalls, deleting files noctis placed; Safari extensions belong to their app and are kept.
 pub(crate) fn remove(mtm: MainThreadMarker, id: &str) {
     for (_, controller) in installed_controllers() {
         unload_context(&controller, id);
     }
     remove_data(mtm, id);
-    let removed = STATE.with(|s| {
+    let (removed, update) = STATE.with(|s| {
         let mut state = s.borrow_mut();
         state.loaded.remove(id);
         state.failed.remove(id);
-        let index = state.installed.iter().position(|e| e.id == id)?;
-        Some(state.installed.remove(index))
+        let update = state.updates.remove(id);
+        let removed = state
+            .installed
+            .iter()
+            .position(|e| e.id == id)
+            .map(|index| state.installed.remove(index));
+        (removed, update)
     });
+    if let Some(update) = update {
+        update.pending.discard();
+    }
     if let Some(entry) = removed
         && entry.source != Source::Safari
     {

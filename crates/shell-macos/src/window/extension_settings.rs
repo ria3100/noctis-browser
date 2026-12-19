@@ -15,8 +15,9 @@ use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::{MainThreadOnly, Message, sel};
 use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSButton, NSModalResponse, NSModalResponseOK,
-    NSOpenPanel, NSPopUpButton, NSSwitch, NSTextField, NSUserInterfaceItemIdentification, NSView,
+    NSAlert, NSAlertFirstButtonReturn, NSAlertSecondButtonReturn, NSAlertStyle, NSButton,
+    NSModalResponse, NSModalResponseOK, NSOpenPanel, NSPopUpButton, NSSwitch, NSTextField,
+    NSUserInterfaceItemIdentification, NSView,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
@@ -36,6 +37,7 @@ const KIND_PRIVATE: &str = "private";
 const KIND_PINNED: &str = "pinned";
 const KIND_OPTIONS: &str = "options";
 const KIND_REMOVE: &str = "remove";
+const KIND_UPDATE: &str = "update";
 
 impl WindowController {
     pub(super) fn extension_sections(&self) -> Vec<(Option<String>, Vec<Row>)> {
@@ -124,6 +126,17 @@ impl WindowController {
             description: Some(info.join("\n")),
             control: self.extension_button(&tr!("extensions-remove"), KIND_REMOVE, &entry.id),
         }];
+        if let Some((version, sites, permissions)) = extensions::held_update(&entry.id) {
+            rows.push(Row {
+                title: tr!("extensions-update-available", version = version),
+                description: Some(access_lines(&sites, &permissions).join("\n")),
+                control: self.extension_button(
+                    &tr!("extensions-update-review"),
+                    KIND_UPDATE,
+                    &entry.id,
+                ),
+            });
+        }
         for space in crate::space::all() {
             rows.push(Row {
                 title: space.name.clone(),
@@ -191,6 +204,7 @@ impl WindowController {
         match identifier.split_once(':') {
             Some((KIND_REMOVE, id)) => self.confirm_remove_extension(id),
             Some((KIND_OPTIONS, id)) => self.open_extension_options(id),
+            Some((KIND_UPDATE, id)) => self.confirm_update(id),
             _ => {}
         }
     }
@@ -241,6 +255,40 @@ impl WindowController {
             let _ = &escape;
             if response == NSAlertFirstButtonReturn {
                 extensions::remove(mtm, &id);
+            }
+        });
+    }
+
+    /// Asks whether to install an update that needs more access.
+    fn confirm_update(&self, id: &str) {
+        let Some((version, sites, permissions)) = extensions::held_update(id) else {
+            return;
+        };
+        // SAFETY: Reads properties of a loaded extension.
+        let name = extensions::extension(id)
+            .and_then(|e| unsafe { e.displayName() })
+            .map_or_else(|| tr!("extensions-unnamed"), |n| n.to_string());
+        let alert = NSAlert::new(self.mtm());
+        alert.setMessageText(&NSString::from_str(&tr!(
+            "extensions-update-title",
+            name = name,
+            version = version
+        )));
+        let mut lines = vec![tr!("extensions-update-message")];
+        lines.extend(access_lines(&sites, &permissions));
+        alert.setInformativeText(&NSString::from_str(&lines.join("\n\n")));
+        alert.addButtonWithTitle(&NSString::from_str(&tr!("extensions-update-allow")));
+        alert.addButtonWithTitle(&NSString::from_str(&tr!("extensions-update-keep")));
+        alert
+            .addButtonWithTitle(&NSString::from_str(&tr!("extensions-cancel")))
+            .setKeyEquivalent(&NSString::from_str("\u{1b}"));
+        let id = id.to_owned();
+        let mtm = self.mtm();
+        self.present_settings_sheet(&alert, move |response| {
+            if response == NSAlertFirstButtonReturn {
+                extensions::accept_update(mtm, &id);
+            } else if response == NSAlertSecondButtonReturn {
+                extensions::decline_update(&id);
             }
         });
     }
@@ -361,7 +409,7 @@ impl WindowController {
         };
         let extension = &pending.extension;
         // SAFETY: Reads properties of a loaded extension.
-        let (name, version, permissions, patterns) = unsafe {
+        let (name, version) = unsafe {
             (
                 extension
                     .displayName()
@@ -369,33 +417,10 @@ impl WindowController {
                 extension
                     .displayVersion()
                     .map_or_else(String::new, |v| v.to_string()),
-                extension
-                    .requestedPermissions()
-                    .iter()
-                    .map(|p| p.to_string())
-                    .collect::<Vec<_>>(),
-                extension
-                    .requestedPermissionMatchPatterns()
-                    .iter()
-                    .map(|p| p.string().to_string())
-                    .collect::<Vec<_>>(),
             )
         };
-        let mut lines = Vec::new();
-        if !patterns.is_empty() {
-            lines.push(tr!(
-                "extensions-install-sites",
-                sites = join_list(&patterns)
-            ));
-        }
-        if !permissions.is_empty() {
-            let mut permissions = permissions;
-            permissions.sort();
-            lines.push(tr!(
-                "extensions-install-permissions",
-                permissions = join_list(&permissions)
-            ));
-        }
+        let (permissions, patterns) = extensions::requested_access(extension);
+        let mut lines = access_lines(&patterns, &permissions);
         let unsupported = extensions::unsupported_permissions(extension);
         if !unsupported.is_empty() {
             lines.push(tr!(
@@ -458,6 +483,21 @@ fn source_text(source: &Source) -> String {
         Source::File => tr!("extensions-source-file"),
         Source::Safari => tr!("extensions-safari"),
     }
+}
+
+/// "Sites it can read and change" and "Permissions" lines, skipping empty lists.
+fn access_lines(sites: &[String], permissions: &[String]) -> Vec<String> {
+    let mut lines = Vec::new();
+    if !sites.is_empty() {
+        lines.push(tr!("extensions-install-sites", sites = join_list(sites)));
+    }
+    if !permissions.is_empty() {
+        lines.push(tr!(
+            "extensions-install-permissions",
+            permissions = join_list(permissions)
+        ));
+    }
+    lines
 }
 
 /// Joins names into one line with the UI language's separator.
