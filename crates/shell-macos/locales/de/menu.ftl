@@ -47,6 +47,7 @@ menu-zoom-out = Verkleinern
 menu-actual-size = Originalgröße
 menu-command-palette = Befehlspalette
 menu-split-view = Split View
+menu-exit-split-view = Split View beenden
 menu-reader = Reader
 menu-translate-page = Seite übersetzen
 menu-show-original = Original zeigen

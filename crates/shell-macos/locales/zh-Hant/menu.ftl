@@ -47,6 +47,7 @@ menu-zoom-out = 縮小
 menu-actual-size = 實際大小
 menu-command-palette = 指令面板
 menu-split-view = Split View
+menu-exit-split-view = 結束 Split View
 menu-reader = 閱讀器模式
 menu-translate-page = 翻譯頁面
 menu-show-original = 顯示原文

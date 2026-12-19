@@ -47,6 +47,7 @@ menu-zoom-out = 축소
 menu-actual-size = 실제 크기
 menu-command-palette = 명령 팔레트
 menu-split-view = Split View
+menu-exit-split-view = Split View 종료
 menu-reader = 읽기 도우미
 menu-translate-page = 페이지 번역
 menu-show-original = 원본 보기

@@ -47,6 +47,7 @@ menu-zoom-out = 縮小
 menu-actual-size = 実際のサイズ
 menu-command-palette = コマンドパレット
 menu-split-view = Split View
+menu-exit-split-view = Split View を終了
 menu-reader = リーダーモード
 menu-translate-page = ページを翻訳
 menu-show-original = 原文を表示

@@ -47,6 +47,7 @@ menu-zoom-out = Reduzir
 menu-actual-size = Tamanho Real
 menu-command-palette = Paleta de Comandos
 menu-split-view = Split View
+menu-exit-split-view = Sair da Split View
 menu-reader = Modo Leitor
 menu-translate-page = Traduzir Página
 menu-show-original = Mostrar Original

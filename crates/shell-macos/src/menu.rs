@@ -358,48 +358,34 @@ fn view_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
             ),
             item(mtm, &tr!("menu-reload"), Some(sel!(reloadPage:)), "r"),
             NSMenuItem::separatorItem(mtm),
-            item(mtm, &tr!("menu-back"), Some(sel!(goBack:)), "["),
-            item(mtm, &tr!("menu-forward"), Some(sel!(goForward:)), "]"),
-            NSMenuItem::separatorItem(mtm),
-            item(mtm, &tr!("menu-zoom-in"), Some(sel!(zoomIn:)), "+"),
-            item(mtm, &tr!("menu-zoom-out"), Some(sel!(zoomOut:)), "-"),
-            item(mtm, &tr!("menu-actual-size"), Some(sel!(actualSize:)), "0"),
-            NSMenuItem::separatorItem(mtm),
+        ]
+        .into_iter()
+        .chain(navigation_and_zoom_items(mtm))
+        .chain([
             item(
                 mtm,
                 &tr!("menu-command-palette"),
                 Some(sel!(showCommandPalette:)),
                 "k",
             ),
-            item(
-                mtm,
-                &tr!("menu-split-view"),
-                Some(sel!(toggleSplitView:)),
-                "",
-            ),
-            NSMenuItem::separatorItem(mtm),
             with_modifiers(
-                item(mtm, &tr!("menu-reader"), Some(sel!(toggleReader:)), "r"),
-                COMMAND_SHIFT,
+                item(
+                    mtm,
+                    &tr!("menu-split-view"),
+                    Some(sel!(toggleSplitView:)),
+                    "v",
+                ),
+                NSEventModifierFlags::Command | NSEventModifierFlags::Control,
             ),
             item(
                 mtm,
-                &tr!("menu-translate-page"),
-                Some(sel!(translatePage:)),
+                &tr!("menu-exit-split-view"),
+                Some(sel!(unsplitTabs:)),
                 "",
             ),
-            item(
-                mtm,
-                &tr!("menu-translate-bilingual"),
-                Some(sel!(translatePageBilingual:)),
-                "",
-            ),
-            item(
-                mtm,
-                &tr!("menu-allow-ads-on-site"),
-                Some(sel!(toggleSiteContentBlocking:)),
-                "",
-            ),
+        ])
+        .chain(page_tool_items(mtm))
+        .chain([
             NSMenuItem::separatorItem(mtm),
             with_modifiers(
                 item(
@@ -410,8 +396,51 @@ fn view_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
                 ),
                 COMMAND_OPTION,
             ),
-        ],
+        ])
+        .collect::<Vec<_>>(),
     )
+}
+
+/// Reader, translation and ad blocking for the current page, after a separator.
+fn page_tool_items(mtm: MainThreadMarker) -> Vec<Retained<NSMenuItem>> {
+    vec![
+        NSMenuItem::separatorItem(mtm),
+        with_modifiers(
+            item(mtm, &tr!("menu-reader"), Some(sel!(toggleReader:)), "r"),
+            COMMAND_SHIFT,
+        ),
+        item(
+            mtm,
+            &tr!("menu-translate-page"),
+            Some(sel!(translatePage:)),
+            "",
+        ),
+        item(
+            mtm,
+            &tr!("menu-translate-bilingual"),
+            Some(sel!(translatePageBilingual:)),
+            "",
+        ),
+        item(
+            mtm,
+            &tr!("menu-allow-ads-on-site"),
+            Some(sel!(toggleSiteContentBlocking:)),
+            "",
+        ),
+    ]
+}
+
+/// Back, forward and zoom, with separators around them.
+fn navigation_and_zoom_items(mtm: MainThreadMarker) -> [Retained<NSMenuItem>; 7] {
+    [
+        item(mtm, &tr!("menu-back"), Some(sel!(goBack:)), "["),
+        item(mtm, &tr!("menu-forward"), Some(sel!(goForward:)), "]"),
+        NSMenuItem::separatorItem(mtm),
+        item(mtm, &tr!("menu-zoom-in"), Some(sel!(zoomIn:)), "+"),
+        item(mtm, &tr!("menu-zoom-out"), Some(sel!(zoomOut:)), "-"),
+        item(mtm, &tr!("menu-actual-size"), Some(sel!(actualSize:)), "0"),
+        NSMenuItem::separatorItem(mtm),
+    ]
 }
 
 /// Edit and delete act on the current tab's space. Tag -1 distinguishes these items from the

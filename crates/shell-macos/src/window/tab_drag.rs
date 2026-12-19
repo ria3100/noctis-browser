@@ -15,14 +15,19 @@
 //!   center passes their middle.
 //!
 //! Pinned tabs reorder only among pinned tabs and never enter folders.
+//!
+//! Dragging a tab onto the left or right edge of the page forms a Split View with the tab that was
+//! shown before the drag, the dragged tab on that side.
 
 use std::ptr::NonNull;
 
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::{AllocAnyThread, DefinedClass, MainThreadOnly, Message};
-use objc2_app_kit::{NSAnimationContext, NSColor, NSEvent, NSImage, NSImageView, NSView};
-use objc2_foundation::NSPoint;
+use objc2_app_kit::{
+    NSAnimationContext, NSBox, NSBoxType, NSColor, NSEvent, NSImage, NSImageView, NSView,
+};
+use objc2_foundation::{NSPoint, NSRect, NSSize};
 
 use crate::app::save_all_sessions;
 use crate::ui::animation_duration;
@@ -46,6 +51,10 @@ pub(crate) struct TabDrag {
     pub(crate) grab_offset: f64,
     /// Row hovered in its middle; dropping forms a Split View with it.
     pub(crate) merge: Option<TabId>,
+    /// Tab shown before the drag, paired with the dragged tab when dropped on a page edge.
+    pub(crate) previous: Option<TabId>,
+    /// Page edge under the cursor (`true` for the right), with the highlight shown over that half.
+    pub(crate) edge: Option<(bool, Retained<NSBox>)>,
 }
 
 /// Vertical movement (pt) after which a press becomes a drag.
@@ -58,6 +67,14 @@ pub(crate) const TAB_MOVE_ANIMATION_DURATION: f64 = 0.15;
 const TAB_MERGE_ZONE: f64 = TAB_ROW_HEIGHT / 4.0;
 
 const TAB_MERGE_BORDER_WIDTH: f64 = 2.0;
+
+/// Part of the page width, at each side, where dropping a tab forms a Split View.
+const PAGE_EDGE_FRACTION: f64 = 0.2;
+
+/// Opacity of the accent color over the half of the page the dropped tab will take.
+const PAGE_EDGE_HIGHLIGHT_ALPHA: f64 = 0.18;
+
+const PAGE_EDGE_HIGHLIGHT_RADIUS: f64 = 10.0;
 
 impl WindowController {
     pub(crate) fn begin_tab_drag(&self, row: &TabRowView, event: &NSEvent) {
@@ -76,6 +93,8 @@ impl WindowController {
             snapshot: None,
             grab_offset: 0.0,
             merge: None,
+            previous: self.ivars().active_tab.get().filter(|active| *active != id),
+            edge: None,
         }));
         self.activate_tab(id);
     }
@@ -89,6 +108,9 @@ impl WindowController {
         ) else {
             return;
         };
+        if self.track_page_edge(event) {
+            return;
+        }
         // Autoscrolls when the cursor nears the edge of a scrolling list.
         document.autoscroll(event);
         let point = document.convertPoint_fromView(event.locationInWindow(), None);
@@ -365,10 +387,70 @@ impl WindowController {
         true
     }
 
+    /// Shows or hides the page edge highlight for the cursor. Returns whether it is over an edge.
+    fn track_page_edge(&self, event: &NSEvent) -> bool {
+        let Some(container) = self.ivars().container.get() else {
+            return false;
+        };
+        let mut guard = self.ivars().tab_drag.borrow_mut();
+        let Some(drag) = guard.as_mut() else {
+            return false;
+        };
+        let point = container.convertPoint_fromView(event.locationInWindow(), None);
+        let size = container.bounds().size;
+        let inside = point.y >= 0.0 && point.y <= size.height && point.x <= size.width;
+        let usable = drag.previous.is_some() && self.split_partner().is_none() && inside;
+        let on_right = if !usable {
+            None
+        } else if point.x >= 0.0 && point.x < size.width * PAGE_EDGE_FRACTION {
+            Some(false)
+        } else if point.x > size.width * (1.0 - PAGE_EDGE_FRACTION) {
+            Some(true)
+        } else {
+            None
+        };
+        if drag.edge.as_ref().map(|(right, _)| *right) == on_right {
+            return on_right.is_some();
+        }
+        if let Some((_, highlight)) = drag.edge.take() {
+            highlight.removeFromSuperview();
+        }
+        if let Some(right) = on_right {
+            let half = size.width / 2.0;
+            let highlight = NSBox::new(self.mtm());
+            highlight.setBoxType(NSBoxType::Custom);
+            highlight.setBorderWidth(0.0);
+            highlight.setCornerRadius(PAGE_EDGE_HIGHLIGHT_RADIUS);
+            highlight.setFillColor(
+                &NSColor::controlAccentColor().colorWithAlphaComponent(PAGE_EDGE_HIGHLIGHT_ALPHA),
+            );
+            highlight.setFrame(NSRect::new(
+                NSPoint::new(if right { half } else { 0.0 }, 0.0),
+                NSSize::new(half, size.height),
+            ));
+            container.addSubview(&highlight);
+            drag.edge = Some((right, highlight));
+        }
+        on_right.is_some()
+    }
+
     pub(crate) fn end_tab_drag(&self) {
-        let Some(drag) = self.ivars().tab_drag.replace(None) else {
+        let Some(mut drag) = self.ivars().tab_drag.replace(None) else {
             return;
         };
+        // Dropped on a page edge: Split View with the tab shown before the drag.
+        if let (Some((right, highlight)), Some(previous)) = (drag.edge.take(), drag.previous) {
+            highlight.removeFromSuperview();
+            self.mark_merge_target(drag.merge.take(), false);
+            let pair = if right {
+                (previous, drag.id)
+            } else {
+                (drag.id, previous)
+            };
+            self.ivars().split.set(Some(pair));
+            self.activate_tab(drag.id);
+            self.refresh_tab_list();
+        }
         // Dropped on a row's middle: Split View with that tab left, the dragged tab right.
         if let Some(target) = drag.merge {
             self.mark_merge_target(Some(target), false);
