@@ -108,3 +108,6 @@ settings-filter-lists-update-description = 1 時間ごとに確認し、1 日 1 
 settings-unblocked-sites = ブロックを止めたサイト
 settings-block-again = 再びブロック
 settings-unblocked-none = ありません。アドレスバーの盾のボタンでサイトごとに止められます
+settings-permission-defaults = ほかのサイトの権限
+settings-permission-ask = 尋ねる
+settings-permission-deny = 尋ねずに拒否

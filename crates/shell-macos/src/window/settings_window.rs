@@ -839,6 +839,10 @@ impl WindowController {
                     ],
                 ),
                 (
+                    Some(tr!("settings-permission-defaults")),
+                    self.permission_default_rows(),
+                ),
+                (
                     Some(tr!("settings-unblocked-sites")),
                     self.unblocked_site_rows(),
                 ),
@@ -930,6 +934,35 @@ impl WindowController {
                 sel!(useTerminalChanged:),
             ),
         }
+    }
+
+    /// What sites without their own decision get for each permission: ask, or deny.
+    fn permission_default_rows(&self) -> Vec<Row> {
+        let ask = tr!("settings-permission-ask");
+        let deny = tr!("settings-permission-deny");
+        crate::site_permissions::WITH_DEFAULT
+            .iter()
+            .enumerate()
+            .map(|(index, &permission)| {
+                let denied = crate::site_permissions::deny_by_default(permission);
+                let popup = form::popup(
+                    self.mtm(),
+                    &[(&ask, 0), (&deny, 1)],
+                    usize::from(denied),
+                    self,
+                    sel!(permissionDefaultChanged:),
+                    POPUP_WIDTH,
+                );
+                popup.setTag(isize::try_from(index).unwrap_or(-1));
+                Row {
+                    title: permission.title(),
+                    description: None,
+                    control: Retained::into_super(Retained::into_super(Retained::into_super(
+                        popup,
+                    ))),
+                }
+            })
+            .collect()
     }
 
     /// Sites where blocking was turned off with the shield button, each with Block Again.

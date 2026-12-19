@@ -111,3 +111,6 @@ settings-filter-lists-update-description = Die Listen werden stündlich geprüft
 settings-unblocked-sites = Nicht blockierte Websites
 settings-block-again = Wieder blockieren
 settings-unblocked-none = Keine. Mit der Schild-Taste in der Adressleiste lässt sich das Blockieren für eine Website deaktivieren.
+settings-permission-defaults = Berechtigungen anderer Websites
+settings-permission-ask = Fragen
+settings-permission-deny = Ohne Nachfrage ablehnen

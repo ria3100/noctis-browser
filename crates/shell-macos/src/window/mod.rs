@@ -1046,6 +1046,10 @@ define_class!(
                 done.call((objc2::runtime::Bool::new(allowed),));
                 return;
             }
+            if site_permissions::deny_by_default(Permission::Notifications) {
+                done.call((objc2::runtime::Bool::NO,));
+                return;
+            }
             self.present_notification_permission(origin, move |allowed| {
                 notifications::set_permission(&space, &key, allowed);
                 done.call((objc2::runtime::Bool::new(allowed),));
@@ -1978,6 +1982,16 @@ define_class!(
         #[unsafe(method(blockSiteAgain:))]
         fn block_site_again_action(&self, sender: &NSButton) {
             Self::block_site_again(sender);
+        }
+
+        #[unsafe(method(permissionDefaultChanged:))]
+        fn permission_default_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
+            let permission = usize::try_from(sender.tag())
+                .ok()
+                .and_then(|i| site_permissions::WITH_DEFAULT.get(i).copied());
+            if let (Some(permission), Some(item)) = (permission, sender.selectedItem()) {
+                site_permissions::set_deny_by_default(permission, item.tag() == 1);
+            }
         }
 
         #[unsafe(method(updateFilterLists:))]
@@ -3016,8 +3030,15 @@ impl WindowController {
         permissions: &[Permission],
         done: impl Fn(bool) + 'static,
     ) {
+        let denied_by_default = permissions
+            .iter()
+            .any(|p| site_permissions::deny_by_default(*p));
         let Some(space) = self.space_of(web_view) else {
-            self.present_permission(origin, what, false, done);
+            if denied_by_default {
+                done(false);
+            } else {
+                self.present_permission(origin, what, false, done);
+            }
             return;
         };
         let key = site_permissions::origin_key(origin);
@@ -3032,6 +3053,10 @@ impl WindowController {
         }
         if saved.iter().all(|s| *s == Some(true)) {
             done(true);
+            return;
+        }
+        if denied_by_default {
+            done(false);
             return;
         }
         let permissions = permissions.to_vec();

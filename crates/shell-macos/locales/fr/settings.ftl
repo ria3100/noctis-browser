@@ -111,3 +111,6 @@ settings-filter-lists-update-description = Les listes sont vérifiées toutes le
 settings-unblocked-sites = Sites non bloqués
 settings-block-again = Bloquer à nouveau
 settings-unblocked-none = Aucun. Désactivez le blocage d’un site avec le bouton en forme de bouclier dans la barre d’adresse.
+settings-permission-defaults = Autorisations des autres sites
+settings-permission-ask = Demander
+settings-permission-deny = Refuser sans demander

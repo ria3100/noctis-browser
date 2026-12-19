@@ -22,6 +22,9 @@ const DEFAULTS_PREFIX: &str = "SitePermissions.";
 /// Legacy notification-permission key, read as Personal's and migrated on the next save.
 const LEGACY_NOTIFICATIONS_KEY: &str = "NotificationPermissions";
 
+/// NSUserDefaults key prefix, followed by `Permission::key`; true means deny without asking.
+const DEFAULTS_DENY_PREFIX: &str = "PermissionDenyByDefault.";
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum Permission {
     Notifications,
@@ -83,6 +86,29 @@ const LAST_USED_KEY: &str = "lastUsed";
 
 thread_local! {
     static CACHE: RefCell<HashMap<String, Permissions>> = RefCell::new(HashMap::new());
+}
+
+/// Permissions that have an app-wide default for sites without their own decision.
+pub(crate) const WITH_DEFAULT: [Permission; 4] = [
+    Permission::Notifications,
+    Permission::Camera,
+    Permission::Microphone,
+    Permission::Geolocation,
+];
+
+/// Whether sites without their own decision are denied `permission` without being asked.
+pub(crate) fn deny_by_default(permission: Permission) -> bool {
+    NSUserDefaults::standardUserDefaults().boolForKey(&NSString::from_str(&format!(
+        "{DEFAULTS_DENY_PREFIX}{}",
+        permission.key()
+    )))
+}
+
+pub(crate) fn set_deny_by_default(permission: Permission, deny: bool) {
+    NSUserDefaults::standardUserDefaults().setBool_forKey(
+        deny,
+        &NSString::from_str(&format!("{DEFAULTS_DENY_PREFIX}{}", permission.key())),
+    );
 }
 
 /// e.g. `https://example.com`, with `:8080` appended for non-default ports.

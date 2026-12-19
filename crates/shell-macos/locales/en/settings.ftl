@@ -111,3 +111,6 @@ settings-filter-lists-update-description = Lists are checked every hour and down
 settings-unblocked-sites = Sites Not Blocked
 settings-block-again = Block Again
 settings-unblocked-none = None. Turn blocking off for a site with the shield button in the address bar.
+settings-permission-defaults = Permissions for Other Sites
+settings-permission-ask = Ask
+settings-permission-deny = Deny Without Asking

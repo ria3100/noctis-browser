@@ -111,3 +111,6 @@ settings-filter-lists-update-description = Las listas se comprueban cada hora y 
 settings-unblocked-sites = Sitios sin bloqueo
 settings-block-again = Volver a bloquear
 settings-unblocked-none = Ninguno. Desactiva el bloqueo de un sitio con el botón del escudo de la barra de direcciones.
+settings-permission-defaults = Permisos de otros sitios
+settings-permission-ask = Preguntar
+settings-permission-deny = Denegar sin preguntar

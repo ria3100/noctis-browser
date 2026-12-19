@@ -108,3 +108,6 @@ settings-filter-lists-update-description = 每小时检查一次列表，每天�
 settings-unblocked-sites = 不阻止的网站
 settings-block-again = 重新阻止
 settings-unblocked-none = 无。可通过地址栏中的盾牌按钮为某个网站关闭阻止。
+settings-permission-defaults = 其他网站的权限
+settings-permission-ask = 询问
+settings-permission-deny = 拒绝且不询问

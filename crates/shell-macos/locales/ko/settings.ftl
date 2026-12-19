@@ -108,3 +108,6 @@ settings-filter-lists-update-description = 목록은 매시간 확인하고 하�
 settings-unblocked-sites = 차단하지 않는 사이트
 settings-block-again = 다시 차단
 settings-unblocked-none = 없음. 주소 막대의 방패 버튼으로 사이트별로 차단을 끌 수 있습니다.
+settings-permission-defaults = 다른 사이트의 권한
+settings-permission-ask = 묻기
+settings-permission-deny = 묻지 않고 거부
