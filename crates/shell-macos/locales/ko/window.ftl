@@ -119,8 +119,8 @@ window-theme-system = 시스템 설정과 일치
 window-theme-light = 라이트
 window-theme-dark = 다크
 window-translation-engine-system = macOS 번역(온디바이스)
-window-translation-engine-claude = Claude Code (Haiku)
-window-translation-engine-agy = Antigravity (Gemini 4 Hydrogen)
+window-translation-engine-claude = Claude Code
+window-translation-engine-agy = Antigravity
 
 window-split-divider = Split View 너비
 window-split-view = Split View

@@ -119,8 +119,8 @@ window-theme-system = 跟随系统
 window-theme-light = 浅色
 window-theme-dark = 深色
 window-translation-engine-system = macOS 翻译（设备端）
-window-translation-engine-claude = Claude Code（Haiku）
-window-translation-engine-agy = Antigravity（Gemini 4 Hydrogen）
+window-translation-engine-claude = Claude Code
+window-translation-engine-agy = Antigravity
 
 window-split-divider = 分屏浏览宽度
 window-split-view = 分屏浏览

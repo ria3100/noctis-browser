@@ -280,6 +280,8 @@ pub(crate) fn save_search_engine(engine: SearchEngine) {
 }
 
 const DEFAULTS_TRANSLATION_ENGINE: &str = "TranslationEngine";
+/// Followed by the agent's key.
+const DEFAULTS_TRANSLATION_MODEL_PREFIX: &str = "TranslationModel.";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) enum TranslationEngine {
@@ -326,6 +328,36 @@ pub(crate) fn translation_engine() -> TranslationEngine {
         .into_iter()
         .find(|e| Some(e.key()) == value.as_deref())
         .unwrap_or_default()
+}
+
+/// Model for page translation by `kind`: one of `kind.models()`; absent or unknown means the
+/// default.
+pub(crate) fn translation_model(kind: noctis_agent::adapter::AgentKind) -> String {
+    let default = match kind {
+        noctis_agent::adapter::AgentKind::ClaudeCode => {
+            crate::agent::translate::DEFAULT_CLAUDE_MODEL
+        }
+        _ => crate::agent::translate::DEFAULT_AGY_MODEL,
+    };
+    NSUserDefaults::standardUserDefaults()
+        .stringForKey(&NSString::from_str(&translation_model_key(kind)))
+        .map(|v| v.to_string())
+        .filter(|id| kind.models().iter().any(|c| c.id == id))
+        .unwrap_or_else(|| default.to_owned())
+}
+
+pub(crate) fn save_translation_model(kind: noctis_agent::adapter::AgentKind, model: &str) {
+    // SAFETY: Stores an NSString value.
+    unsafe {
+        NSUserDefaults::standardUserDefaults().setObject_forKey(
+            Some(&NSString::from_str(model)),
+            &NSString::from_str(&translation_model_key(kind)),
+        );
+    }
+}
+
+fn translation_model_key(kind: noctis_agent::adapter::AgentKind) -> String {
+    format!("{DEFAULTS_TRANSLATION_MODEL_PREFIX}{}", kind.key())
 }
 
 pub(crate) fn save_translation_engine(engine: TranslationEngine) {

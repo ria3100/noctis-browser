@@ -22,7 +22,9 @@ settings-search-engine = Mecanismo de busca
 settings-search-engine-description = Usado quando você digita algo que não é um URL na barra de endereço
 settings-translation = Tradução
 settings-page-translation = Tradução de páginas
-settings-page-translation-description = Ao escolher um agente, a tradução é feita pelo modelo leve dele (janelas privadas usam a tradução do macOS)
+settings-page-translation-description = Ao escolher um agente, ele traduz com o modelo abaixo (janelas privadas usam a tradução do macOS)
+settings-translation-model = Modelo
+settings-translation-model-description = Modelos maiores traduzem mais devagar e custam mais
 
 settings-theme = Tema
 settings-theme-description = Janelas privadas são sempre escuras

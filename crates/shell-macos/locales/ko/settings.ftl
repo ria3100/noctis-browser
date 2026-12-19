@@ -22,7 +22,9 @@ settings-search-engine = 검색 엔진
 settings-search-engine-description = 주소 막대에 URL이 아닌 내용을 입력하면 사용됩니다
 settings-translation = 번역
 settings-page-translation = 페이지 번역
-settings-page-translation-description = 에이전트를 선택하면 해당 에이전트의 경량 모델이 번역합니다(개인정보 보호 윈도우에서는 macOS 번역 사용)
+settings-page-translation-description = 에이전트를 선택하면 아래 모델로 번역합니다(개인정보 보호 윈도우에서는 macOS 번역 사용)
+settings-translation-model = 모델
+settings-translation-model-description = 큰 모델일수록 번역이 느리고 비용이 더 듭니다
 
 settings-theme = 테마
 settings-theme-description = 개인정보 보호 윈도우는 항상 다크 모드입니다

@@ -22,7 +22,9 @@ settings-search-engine = Search engine
 settings-search-engine-description = Used when you type something other than a URL in the address bar
 settings-translation = Translation
 settings-page-translation = Page translation
-settings-page-translation-description = Choosing an agent asks its lightweight model to translate (private windows use macOS translation)
+settings-page-translation-description = Choosing an agent asks it to translate with the model below (private windows use macOS translation)
+settings-translation-model = Model
+settings-translation-model-description = Larger models translate more slowly and cost more
 
 settings-theme = Theme
 settings-theme-description = Private windows are always dark

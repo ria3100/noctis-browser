@@ -22,7 +22,9 @@ settings-search-engine = Motore di ricerca
 settings-search-engine-description = Usato quando nella barra degli indirizzi digiti qualcosa che non è un URL
 settings-translation = Traduzione
 settings-page-translation = Traduzione pagine
-settings-page-translation-description = Scegliendo un agente, la traduzione viene affidata al suo modello leggero (le finestre private usano la traduzione di macOS)
+settings-page-translation-description = Se scegli un agente, tradurrà con il modello qui sotto (le finestre private usano la traduzione di macOS)
+settings-translation-model = Modello
+settings-translation-model-description = I modelli più grandi traducono più lentamente e costano di più
 
 settings-theme = Tema
 settings-theme-description = Le finestre private sono sempre scure

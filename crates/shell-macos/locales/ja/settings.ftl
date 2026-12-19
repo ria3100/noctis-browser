@@ -22,7 +22,9 @@ settings-search-engine = 検索エンジン
 settings-search-engine-description = アドレスバーに URL 以外を入れたときに使います
 settings-translation = 翻訳
 settings-page-translation = ページの翻訳
-settings-page-translation-description = エージェントを選ぶと、その軽いモデルに頼んで訳します（プライベートウィンドウでは macOS の翻訳）
+settings-page-translation-description = エージェントを選ぶと、下のモデルで訳します（プライベートウィンドウでは macOS の翻訳）
+settings-translation-model = モデル
+settings-translation-model-description = 大きいモデルほど訳すのが遅く、費用もかかります
 
 settings-theme = テーマ
 settings-theme-description = プライベートウィンドウは常にダークです

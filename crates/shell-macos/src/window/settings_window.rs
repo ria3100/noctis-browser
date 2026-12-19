@@ -764,14 +764,7 @@ impl WindowController {
                 ],
             ),
             (Some(tr!("settings-downloads")), self.download_rows()),
-            (
-                Some(tr!("settings-translation")),
-                vec![Row {
-                    title: tr!("settings-page-translation"),
-                    description: Some(tr!("settings-page-translation-description")),
-                    control: self.translation_popup(),
-                }],
-            ),
+            (Some(tr!("settings-translation")), self.translation_rows()),
             (
                 Some(tr!("settings-development")),
                 vec![self.use_terminal_row()],
@@ -1252,6 +1245,27 @@ impl WindowController {
             .position(|engine| *engine == current)
             .unwrap_or(0);
         self.settings_popup(&items, selected, sel!(searchEngineChanged:))
+    }
+
+    /// The engine, and the model while an agent translates.
+    fn translation_rows(&self) -> Vec<Row> {
+        let mut rows = vec![Row {
+            title: tr!("settings-page-translation"),
+            description: Some(tr!("settings-page-translation-description")),
+            control: self.translation_popup(),
+        }];
+        if let Some(kind) = translation_engine().agent() {
+            let current = super::settings::translation_model(kind);
+            let models = kind.models();
+            let items: Vec<(&str, isize)> = models.iter().map(|c| (c.title, 0)).collect();
+            let selected = models.iter().position(|c| c.id == current).unwrap_or(0);
+            rows.push(Row {
+                title: tr!("settings-translation-model"),
+                description: Some(tr!("settings-translation-model-description")),
+                control: self.settings_popup(&items, selected, sel!(translationModelChanged:)),
+            });
+        }
+        rows
     }
 
     fn translation_popup(&self) -> Retained<NSView> {

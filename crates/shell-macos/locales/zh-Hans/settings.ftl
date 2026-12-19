@@ -22,7 +22,9 @@ settings-search-engine = 搜索引擎
 settings-search-engine-description = 在地址栏中输入 URL 以外的内容时使用
 settings-translation = 翻译
 settings-page-translation = 页面翻译
-settings-page-translation-description = 选择智能体时由其轻量模型翻译（无痕浏览窗口使用 macOS 翻译）
+settings-page-translation-description = 选择智能体时使用下方的模型翻译（无痕浏览窗口使用 macOS 翻译）
+settings-translation-model = 模型
+settings-translation-model-description = 模型越大，翻译越慢，费用也越高
 
 settings-theme = 主题
 settings-theme-description = 无痕浏览窗口始终为深色

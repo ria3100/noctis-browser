@@ -22,7 +22,9 @@ settings-search-engine = 搜尋引擎
 settings-search-engine-description = 在網址列中輸入 URL 以外的內容時使用
 settings-translation = 翻譯
 settings-page-translation = 頁面翻譯
-settings-page-translation-description = 選擇代理程式時，會由其輕量模型翻譯（私密視窗使用 macOS 翻譯）
+settings-page-translation-description = 選擇代理程式時，會使用下方的模型翻譯（私密視窗使用 macOS 翻譯）
+settings-translation-model = 模型
+settings-translation-model-description = 模型越大，翻譯越慢，費用也越高
 
 settings-theme = 主題
 settings-theme-description = 私密視窗一律為深色

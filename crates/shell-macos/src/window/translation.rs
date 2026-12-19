@@ -292,6 +292,7 @@ impl WindowController {
     /// Requests untried ranges from the agent, up to `AGENT_PARALLEL` at a time.
     fn request_agent_chunks(&self, job: &Rc<Job>, kind: noctis_agent::adapter::AgentKind) {
         let target_name = translate::language_name(&job.target);
+        let model = super::settings::translation_model(kind);
         while job.in_flight.get() < AGENT_PARALLEL && job.next.get() < job.ranges.len() {
             let range = job.ranges[job.next.get()].clone();
             job.next.set(job.next.get() + 1);
@@ -303,6 +304,7 @@ impl WindowController {
             crate::agent::translate::translate(
                 job.tab.raw(),
                 kind,
+                &model,
                 &job.texts[range],
                 &target_name,
                 move |result| {

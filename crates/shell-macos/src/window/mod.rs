@@ -1613,6 +1613,19 @@ define_class!(
             {
                 settings::save_translation_engine(*engine);
             }
+            // Shows or hides the model row.
+            self.refresh_settings_pane(settings_window::Pane::General);
+        }
+
+        #[unsafe(method(translationModelChanged:))]
+        fn translation_model_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
+            if let Some(kind) = settings::translation_engine().agent()
+                && let Some(choice) = usize::try_from(sender.indexOfSelectedItem())
+                    .ok()
+                    .and_then(|index| kind.models().get(index))
+            {
+                settings::save_translation_model(kind, choice.id);
+            }
         }
 
         #[unsafe(method(searchEngineChanged:))]

@@ -119,8 +119,8 @@ window-theme-system = Igual ao Sistema
 window-theme-light = Claro
 window-theme-dark = Escuro
 window-translation-engine-system = Tradução do macOS (no Dispositivo)
-window-translation-engine-claude = Claude Code (Haiku)
-window-translation-engine-agy = Antigravity (Gemini 4 Hydrogen)
+window-translation-engine-claude = Claude Code
+window-translation-engine-agy = Antigravity
 
 window-split-divider = Largura da Split View
 window-split-view = Split View

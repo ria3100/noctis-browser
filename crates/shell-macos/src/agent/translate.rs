@@ -22,8 +22,11 @@ use noctis_agent::adapter::AgentKind;
 use super::on_main;
 use super::process::{find_program, login_path};
 
-const CLAUDE_MODEL: &str = "haiku";
-const AGY_MODEL: &str = "gemini-4-hydrogen-low";
+/// Default models: Claude Code's `--model` alias and agy's model (from
+/// `AgentKind::models`), which runs at its low thinking level.
+pub(crate) const DEFAULT_CLAUDE_MODEL: &str = "haiku";
+pub(crate) const DEFAULT_AGY_MODEL: &str = "gemini-4-hydrogen";
+const AGY_THINKING_SUFFIX: &str = "-low";
 
 /// Per-request limits: number of chunks and total characters.
 pub(crate) const MAX_TEXTS: usize = 40;
@@ -44,14 +47,14 @@ thread_local! {
     static NEXT_CACHE_ID: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-/// Keyed by (agent, target language, source text).
+/// Keyed by (agent, model, target language, source text).
 struct PageCache {
     id: u64,
     used: Instant,
     entries: HashMap<CacheKey, String>,
 }
 
-type CacheKey = (&'static str, String, String);
+type CacheKey = (&'static str, String, String, String);
 
 /// Called on navigation and tab close.
 pub(crate) fn forget_page(page: u64) {
@@ -71,8 +74,13 @@ pub(crate) fn forget_expired() {
     });
 }
 
-fn cache_key(kind: AgentKind, target: &str, text: &str) -> CacheKey {
-    (kind.key(), target.to_owned(), text.to_owned())
+fn cache_key(kind: AgentKind, model: &str, target: &str, text: &str) -> CacheKey {
+    (
+        kind.key(),
+        model.to_owned(),
+        target.to_owned(),
+        text.to_owned(),
+    )
 }
 
 /// Chunks are passed as a JSON object keyed by index, so the reply can be matched by index and
@@ -120,14 +128,17 @@ pub(crate) fn parse(output: &str, count: usize) -> Result<Vec<Option<String>>, S
 /// Retries missing chunks once; those still missing stay `None`.
 fn translate_all(
     kind: AgentKind,
+    model: &str,
     texts: &[String],
     target: &str,
 ) -> Result<Vec<Option<String>>, String> {
-    let mut list = parse(&run(kind, &prompt(target, texts))?, texts.len())?;
+    let mut list = parse(&run(kind, model, &prompt(target, texts))?, texts.len())?;
     let missing: Vec<usize> = (0..texts.len()).filter(|&i| list[i].is_none()).collect();
     if !missing.is_empty() {
         let retry: Vec<String> = missing.iter().map(|&i| texts[i].clone()).collect();
-        if let Ok(again) = run(kind, &prompt(target, &retry)).and_then(|o| parse(&o, retry.len())) {
+        if let Ok(again) =
+            run(kind, model, &prompt(target, &retry)).and_then(|o| parse(&o, retry.len()))
+        {
             for (&i, text) in missing.iter().zip(again) {
                 list[i] = text;
             }
@@ -136,11 +147,12 @@ fn translate_all(
     Ok(list)
 }
 
-fn arguments(kind: AgentKind, prompt: &str) -> Vec<String> {
+fn arguments(kind: AgentKind, model: &str, prompt: &str) -> Vec<String> {
+    let agy_model = format!("{model}{AGY_THINKING_SUFFIX}");
     let args: &[&str] = match kind {
         AgentKind::ClaudeCode => &[
             "--model",
-            CLAUDE_MODEL,
+            model,
             "--tools",
             "",
             "--strict-mcp-config",
@@ -151,7 +163,7 @@ fn arguments(kind: AgentKind, prompt: &str) -> Vec<String> {
         ],
         // agy reads the argument right after -p as the prompt, so -p goes last.
         AgentKind::Agy | AgentKind::External => {
-            &["--model", AGY_MODEL, "--disable-slash-commands", "-p"]
+            &["--model", &agy_model, "--disable-slash-commands", "-p"]
         }
     };
     let mut args: Vec<String> = args.iter().map(|&a| a.to_owned()).collect();
@@ -166,12 +178,12 @@ fn work_dir() -> PathBuf {
     dir
 }
 
-fn run(kind: AgentKind, prompt: &str) -> Result<String, String> {
+fn run(kind: AgentKind, model: &str, prompt: &str) -> Result<String, String> {
     let program = find_program(kind.program())
         .ok_or_else(|| tr!("agent-translate-program-missing", program = kind.program()))?;
     let mut command = Command::new(program);
     command
-        .args(arguments(kind, prompt))
+        .args(arguments(kind, model, prompt))
         .current_dir(work_dir())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -213,6 +225,7 @@ fn run(kind: AgentKind, prompt: &str) -> Result<String, String> {
 pub(crate) fn translate(
     page: u64,
     kind: AgentKind,
+    model: &str,
     texts: &[String],
     target: &str,
     done: impl FnOnce(Result<Vec<String>, String>) + 'static,
@@ -238,13 +251,19 @@ pub(crate) fn translate(
         entry.used = Instant::now();
         let list = texts
             .iter()
-            .map(|text| entry.entries.get(&cache_key(kind, target, text)).cloned())
+            .map(|text| {
+                entry
+                    .entries
+                    .get(&cache_key(kind, model, target, text))
+                    .cloned()
+            })
             .collect();
         (entry.id, list)
     });
     let missing: Vec<usize> = (0..texts.len()).filter(|&i| list[i].is_none()).collect();
     let originals = texts.to_vec();
     let target = target.to_owned();
+    let model = model.to_owned();
     if missing.is_empty() {
         // Everything was cached; still call `done` asynchronously for a consistent flow.
         on_main(move || finish(id, Ok(list.into_iter().flatten().collect())));
@@ -252,7 +271,7 @@ pub(crate) fn translate(
     }
     let request: Vec<String> = missing.iter().map(|&i| texts[i].clone()).collect();
     std::thread::spawn(move || {
-        let result = translate_all(kind, &request, &target);
+        let result = translate_all(kind, &model, &request, &target);
         on_main(move || {
             let result = result.map(|translated| {
                 CACHE.with(|cache| {
@@ -262,9 +281,10 @@ pub(crate) fn translate(
                     for (&i, text) in missing.iter().zip(translated) {
                         if let (Some(entry), Some(text)) = (entry.as_deref_mut(), &text) {
                             entry.used = Instant::now();
-                            entry
-                                .entries
-                                .insert(cache_key(kind, &target, &originals[i]), text.clone());
+                            entry.entries.insert(
+                                cache_key(kind, &model, &target, &originals[i]),
+                                text.clone(),
+                            );
                         }
                         list[i] = text;
                     }
@@ -307,8 +327,31 @@ mod tests {
 
     #[test]
     fn agy_prompt_comes_last() {
-        let args = arguments(AgentKind::Agy, "訳して");
+        let args = arguments(AgentKind::Agy, DEFAULT_AGY_MODEL, "訳して");
         assert_eq!(args.last().map(String::as_str), Some("訳して"));
         assert_eq!(args[args.len() - 2], "-p");
+    }
+
+    #[test]
+    fn models_keep_the_former_defaults() {
+        let agy = arguments(AgentKind::Agy, DEFAULT_AGY_MODEL, "x");
+        assert!(
+            agy.windows(2)
+                .any(|w| w == ["--model", "gemini-4-hydrogen-low"])
+        );
+        let claude = arguments(AgentKind::ClaudeCode, DEFAULT_CLAUDE_MODEL, "x");
+        assert!(claude.windows(2).any(|w| w == ["--model", "haiku"]));
+        assert!(
+            AgentKind::Agy
+                .models()
+                .iter()
+                .any(|c| c.id == DEFAULT_AGY_MODEL)
+        );
+        assert!(
+            AgentKind::ClaudeCode
+                .models()
+                .iter()
+                .any(|c| c.id == DEFAULT_CLAUDE_MODEL)
+        );
     }
 }
