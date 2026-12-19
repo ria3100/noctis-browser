@@ -20,6 +20,7 @@ A list of noctis features. Every action is also available from the menu bar.
 - A blinking yellow dot appears at the right end of a tab while an agent is operating the tab, while an agent is replying in the tab's conversation, or while Claude Code or a similar tool is running in the tab's terminal (tools that send OSC 9;4 progress reports). While Claude Code or similar is running in a space terminal, the same dot blinks at the right end of the space name in the sidebar (left of the collapse arrow).
 - The sidebar can be resized. Below a certain width it switches to a compact icon-only view (this can also be toggled from the View menu).
 - Tabs playing audio are marked and can be muted. File > Mute Tab (⇧⌘M; Unmute Tab while muted) mutes the current tab.
+- Zoom is remembered per site: zooming a page (⌘+, ⌘-, ⌘0) applies to that site's pages from then on (not in private windows). Under Appearance in Settings, Page Zoom sets the default zoom and lists sites with their own zoom, each with Reset.
 - View > Reload Page Without Cache (⌥⇧⌘R) reloads the page without cached responses.
 - Right-clicking a tab in the sidebar offers Reload, Duplicate Tab, Copy URL, Add Bookmark (Remove Bookmark when bookmarked; not in private windows) and Mute Tab / Unmute Tab, in addition to Split View, pin, folder, sleep and close.
 - Right-clicking empty space in the sidebar offers New Tab, New Folder… (in the current space) and New Space…; a space header's context menu also has New Space….

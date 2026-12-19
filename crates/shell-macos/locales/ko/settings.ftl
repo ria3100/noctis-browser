@@ -60,3 +60,7 @@ settings-default-browser = 기본 브라우저
 settings-default-browser-description = 다른 앱의 링크를 noctis에서 엽니다
 settings-default-browser-is-default = noctis가 기본 브라우저입니다
 settings-default-browser-make = 기본으로 설정…
+settings-page-zoom = 페이지 확대/축소
+settings-default-zoom = 기본 확대/축소
+settings-default-zoom-description = 자체 확대/축소가 없는 페이지의 배율입니다. 페이지를 확대/축소하면 해당 사이트의 배율로 기억합니다(개인 정보 보호 윈도우 제외)
+settings-site-zoom-reset = 재설정

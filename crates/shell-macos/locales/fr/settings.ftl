@@ -63,3 +63,7 @@ settings-default-browser = Navigateur par défaut
 settings-default-browser-description = Ouvre dans noctis les liens des autres apps
 settings-default-browser-is-default = noctis est votre navigateur par défaut
 settings-default-browser-make = Définir par défaut…
+settings-page-zoom = Zoom de la page
+settings-default-zoom = Zoom par défaut
+settings-default-zoom-description = Zoom des pages sans zoom propre. Zoomer sur une page le mémorise pour ce site (sauf dans les fenêtres privées)
+settings-site-zoom-reset = Réinitialiser

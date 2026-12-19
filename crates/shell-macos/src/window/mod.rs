@@ -39,6 +39,7 @@ mod sidebar;
 mod sidebar_widgets;
 pub(crate) mod site_info;
 mod site_stacks;
+pub(crate) mod site_zoom;
 pub(crate) mod space_terminal;
 mod spaces;
 mod split;
@@ -790,6 +791,7 @@ define_class!(
                 self.set_has_password_field(tab, false);
                 self.clear_blocked_popups(tab);
             }
+            self.apply_site_zoom(web_view);
         }
 
         #[unsafe(method(webView:didFinishNavigation:))]
@@ -1893,6 +1895,16 @@ define_class!(
             site_stacks::set_enabled(sender.state() == objc2_app_kit::NSControlStateValueOn);
         }
 
+        #[unsafe(method(defaultZoomChanged:))]
+        fn default_zoom_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
+            site_zoom::choose_default(sender.indexOfSelectedItem());
+        }
+
+        #[unsafe(method(resetSiteZoom:))]
+        fn reset_site_zoom(&self, sender: &NSButton) {
+            site_zoom::reset_site(sender.tag());
+        }
+
         #[unsafe(method(clearNeverStack:))]
         fn clear_never_stack(&self, _sender: Option<&AnyObject>) {
             site_stacks::clear_never_stacked();
@@ -2181,6 +2193,7 @@ define_class!(
         fn actual_size(&self, _sender: Option<&AnyObject>) {
             if let Some(web_view) = self.active_web_view() {
                 web_view.set_page_zoom(1.0);
+                self.remember_site_zoom(&web_view);
             }
             self.refresh_zoom_label();
         }

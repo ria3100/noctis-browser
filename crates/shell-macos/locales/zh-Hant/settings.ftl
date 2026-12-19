@@ -60,3 +60,7 @@ settings-default-browser = 預設瀏覽器
 settings-default-browser-description = 在 noctis 中打開其他 App 的連結
 settings-default-browser-is-default = noctis 是你的預設瀏覽器
 settings-default-browser-make = 設為預設…
+settings-page-zoom = 頁面縮放
+settings-default-zoom = 預設縮放
+settings-default-zoom-description = 沒有個別縮放設定的頁面所使用的縮放比例。縮放頁面時會為該網站記住縮放比例（私密視窗除外）
+settings-site-zoom-reset = 重置

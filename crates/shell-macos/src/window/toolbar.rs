@@ -401,6 +401,7 @@ impl WindowController {
         let current = web_view.page_zoom();
         if let Some(zoom) = zoom::next_level(current, step) {
             web_view.set_page_zoom(zoom);
+            self.remember_site_zoom(&web_view);
         }
         self.refresh_zoom_label();
     }

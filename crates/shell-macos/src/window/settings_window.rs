@@ -726,6 +726,7 @@ impl WindowController {
                 self.widget_settings_rows(),
             ),
             (Some(tr!("settings-clock")), self.clock_settings_rows()),
+            (Some(tr!("settings-page-zoom")), self.zoom_settings_rows()),
         ]
     }
 

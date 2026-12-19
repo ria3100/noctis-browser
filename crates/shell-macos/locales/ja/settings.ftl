@@ -60,3 +60,7 @@ settings-default-browser = 既定のブラウザ
 settings-default-browser-description = ほかのアプリのリンクを noctis で開きます
 settings-default-browser-is-default = noctis が既定のブラウザです
 settings-default-browser-make = 既定にする…
+settings-page-zoom = ページのズーム
+settings-default-zoom = 既定のズーム
+settings-default-zoom-description = サイトごとのズームがないページの拡大率。ページを拡大・縮小すると、そのサイトの拡大率として記憶します（プライベートウィンドウを除く）
+settings-site-zoom-reset = リセット
