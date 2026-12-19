@@ -65,7 +65,11 @@ window-palette-private = プライベート
 window-palette-tab = タブ · { $space }
 window-palette-search = { $engine } で「{ $query }」を検索
 window-palette-open = { $url } を開く
-window-palette-ask = このページについて AI に質問: { $query }
+window-palette-ask =
+    { $known ->
+        [yes] このページについて { $agent } に質問: { $query }
+       *[no] このページについてエージェントに質問: { $query }
+    }
 window-palette-terminal = 「{ $command }」を新しいターミナルで実行
 
 window-new-tab-page-placeholder = { $engine } で検索、または URL を入力
@@ -77,10 +81,22 @@ window-new-tab-page-done = 完了
 window-new-tab-page-cancel = キャンセル
 window-new-tab-page-name = 名前
 
-window-ai-summarize-page = このページを AI で要約
-window-ai-ask-about-page = このページについて AI に質問
+window-ai-summarize-page =
+    { $known ->
+        [yes] このページを { $agent } で要約
+       *[no] このページをエージェントで要約
+    }
+window-ai-ask-about-page =
+    { $known ->
+        [yes] このページについて { $agent } に質問
+       *[no] このページについてエージェントに質問
+    }
 window-ai-explain-selection-inline = 選択した部分をその場で解説
-window-ai-explain-selection = 選択した部分を AI に説明してもらう
+window-ai-explain-selection =
+    { $known ->
+        [yes] 選択した部分を { $agent } に説明してもらう
+       *[no] 選択した部分をエージェントに説明してもらう
+    }
 window-ai-explain-selection-prompt = このページの次の部分を説明してください。
 
 window-peek-open-in-tab = タブで開く

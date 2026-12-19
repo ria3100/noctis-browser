@@ -37,8 +37,16 @@ menu-toggle-sidebar = サイドバーの表示を切り替える
 menu-compact-sidebar = コンパクトなサイドバー
 menu-agent = エージェント
 menu-run-recipe = レシピを実行
-menu-summarize-page = このページを AI で要約
-menu-ask-about-page = このページについて AI に質問
+menu-summarize-page =
+    { $known ->
+        [yes] このページを { $agent } で要約
+       *[no] このページをエージェントで要約
+    }
+menu-ask-about-page =
+    { $known ->
+        [yes] このページについて { $agent } に質問
+       *[no] このページについてエージェントに質問
+    }
 menu-open-location = 場所を開く
 menu-reload = 再読み込み
 menu-reload-from-origin = キャッシュを使わずに再読み込み

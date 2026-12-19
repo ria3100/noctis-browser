@@ -498,13 +498,13 @@ fn view_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
             recipes_menu_item(mtm),
             item(
                 mtm,
-                &tr!("menu-summarize-page"),
+                &tr!("menu-summarize-page", known = "no", agent = ""),
                 Some(sel!(summarizePage:)),
                 "",
             ),
             item(
                 mtm,
-                &tr!("menu-ask-about-page"),
+                &tr!("menu-ask-about-page", known = "no", agent = ""),
                 Some(sel!(askAboutPage:)),
                 "",
             ),

@@ -9,13 +9,16 @@ use std::cell::Cell;
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2::{MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSEvent, NSMenu, NSMenuItem, NSResponder, NSUserInterfaceItemIdentification, NSView,
 };
 use objc2_foundation::{NSError, NSObject, NSRect, NSString};
 use objc2_web_kit::{WKWebView, WKWebViewConfiguration};
 
+use noctis_agent::adapter::AgentKind;
+
+use crate::agent;
 use crate::cocoa::{TargetAction, WebViewExt, menu_item};
 use crate::window::{WindowController, controller_for_window};
 
@@ -96,9 +99,24 @@ impl WindowController {
                 .is_some_and(|id| id.to_string() == COPY_ITEM_IDENTIFIER)
         });
         menu.addItem(&NSMenuItem::separatorItem(mtm));
+        let (known, agent) = self.page_agent();
         let mut entries = vec![
-            (tr!("window-ai-summarize-page"), sel!(summarizePage:)),
-            (tr!("window-ai-ask-about-page"), sel!(askAboutPage:)),
+            (
+                tr!(
+                    "window-ai-summarize-page",
+                    known = known,
+                    agent = agent.clone()
+                ),
+                sel!(summarizePage:),
+            ),
+            (
+                tr!(
+                    "window-ai-ask-about-page",
+                    known = known,
+                    agent = agent.clone()
+                ),
+                sel!(askAboutPage:),
+            ),
         ];
         if selected {
             entries.insert(
@@ -110,7 +128,10 @@ impl WindowController {
             );
             entries.insert(
                 1,
-                (tr!("window-ai-explain-selection"), sel!(explainSelection:)),
+                (
+                    tr!("window-ai-explain-selection", known = known, agent = agent),
+                    sel!(explainSelection:),
+                ),
             );
         }
         for (title, action) in entries {
@@ -118,6 +139,53 @@ impl WindowController {
             item.set_target_action(self, action);
             menu.addItem(&item);
         }
+    }
+
+    /// Fluent arguments `known` ("yes" or "no") and `agent` naming the agent page questions go
+    /// to: the conversation of the tab whose agent column is shown (in Split View, the left tab),
+    /// or else the Claude Code conversation a question starts. Unknown in private windows.
+    pub(crate) fn page_agent(&self) -> (&'static str, String) {
+        if self.is_private() {
+            return ("no", String::new());
+        }
+        let tab = self.panel_tab().and_then(|owner| {
+            self.ivars()
+                .tabs
+                .borrow()
+                .iter()
+                .find(|t| t.id == owner)
+                .map(|t| (t.chat_session.clone(), t.space.clone()))
+        });
+        let Some((key, space)) = tab else {
+            return ("no", String::new());
+        };
+        let sessions = agent::sessions();
+        let session = key
+            .as_deref()
+            .and_then(agent::session_for_key)
+            .filter(|id| {
+                sessions.iter().any(|s| {
+                    s.id == *id && Some(&s.space) == space.as_ref() && s.kind != AgentKind::External
+                })
+            });
+        let name = session.map_or_else(
+            || agent::kind_display_name(AgentKind::ClaudeCode),
+            agent::display_name,
+        );
+        ("yes", name)
+    }
+
+    /// Main menu items for page questions name the agent; called when the menu is validated.
+    pub(crate) fn refresh_page_agent_item(&self, item: &NSMenuItem) {
+        let (known, agent) = self.page_agent();
+        let title = if item.action() == Some(sel!(summarizePage:)) {
+            tr!("menu-summarize-page", known = known, agent = agent)
+        } else if item.action() == Some(sel!(askAboutPage:)) {
+            tr!("menu-ask-about-page", known = known, agent = agent)
+        } else {
+            return;
+        };
+        item.setTitle(&NSString::from_str(&title));
     }
 
     /// Opens the chat with the active tab attached; sends `prompt` immediately if given.

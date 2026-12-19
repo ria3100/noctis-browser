@@ -67,7 +67,11 @@ window-palette-private = 无痕
 window-palette-tab = 标签页 · { $space }
 window-palette-search = 用 { $engine } 搜索“{ $query }”
 window-palette-open = 打开 { $url }
-window-palette-ask = 向 AI 询问此页面：{ $query }
+window-palette-ask =
+    { $known ->
+        [yes] 向 { $agent } 询问此页面：{ $query }
+       *[no] 向智能体询问此页面：{ $query }
+    }
 window-palette-terminal = 在新终端中运行“{ $command }”
 
 window-new-tab-page-placeholder = 用 { $engine } 搜索或输入 URL
@@ -79,10 +83,22 @@ window-new-tab-page-done = 完成
 window-new-tab-page-cancel = 取消
 window-new-tab-page-name = 名称
 
-window-ai-summarize-page = 用 AI 总结此页面
-window-ai-ask-about-page = 向 AI 询问此页面
+window-ai-summarize-page =
+    { $known ->
+        [yes] 用 { $agent } 总结此页面
+       *[no] 用智能体总结此页面
+    }
+window-ai-ask-about-page =
+    { $known ->
+        [yes] 向 { $agent } 询问此页面
+       *[no] 向智能体询问此页面
+    }
 window-ai-explain-selection-inline = 在此解释所选内容
-window-ai-explain-selection = 让 AI 解释所选内容
+window-ai-explain-selection =
+    { $known ->
+        [yes] 让 { $agent } 解释所选内容
+       *[no] 让智能体解释所选内容
+    }
 # Sent to the agent as the user's message, followed by the quoted selection.
 window-ai-explain-selection-prompt = 解释此页面的以下部分。
 

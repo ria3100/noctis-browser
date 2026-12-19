@@ -37,8 +37,16 @@ menu-toggle-sidebar = Show or Hide Sidebar
 menu-compact-sidebar = Compact Sidebar
 menu-agent = Agent
 menu-run-recipe = Run Recipe
-menu-summarize-page = Summarize This Page with AI
-menu-ask-about-page = Ask AI About This Page
+menu-summarize-page =
+    { $known ->
+        [yes] Summarize This Page with { $agent }
+       *[no] Summarize This Page with the Agent
+    }
+menu-ask-about-page =
+    { $known ->
+        [yes] Ask { $agent } About This Page
+       *[no] Ask the Agent About This Page
+    }
 menu-open-location = Open Location
 menu-reload = Reload Page
 menu-reload-from-origin = Reload Page Without Cache

@@ -67,7 +67,11 @@ window-palette-private = 개인정보 보호
 window-palette-tab = 탭 · { $space }
 window-palette-search = { $engine }에서 ‘{ $query }’ 검색
 window-palette-open = { $url } 열기
-window-palette-ask = 이 페이지에 대해 AI에게 묻기: { $query }
+window-palette-ask =
+    { $known ->
+        [yes] 이 페이지에 대해 { $agent }에게 묻기: { $query }
+       *[no] 이 페이지에 대해 에이전트에게 묻기: { $query }
+    }
 window-palette-terminal = 새 터미널에서 “{ $command }” 실행
 
 window-new-tab-page-placeholder = { $engine }(으)로 검색 또는 URL 입력
@@ -79,10 +83,22 @@ window-new-tab-page-done = 완료
 window-new-tab-page-cancel = 취소
 window-new-tab-page-name = 이름
 
-window-ai-summarize-page = AI로 이 페이지 요약
-window-ai-ask-about-page = 이 페이지에 대해 AI에게 묻기
+window-ai-summarize-page =
+    { $known ->
+        [yes] { $agent }(으)로 이 페이지 요약
+       *[no] 에이전트로 이 페이지 요약
+    }
+window-ai-ask-about-page =
+    { $known ->
+        [yes] 이 페이지에 대해 { $agent }에게 묻기
+       *[no] 이 페이지에 대해 에이전트에게 묻기
+    }
 window-ai-explain-selection-inline = 여기에서 선택 항목 설명
-window-ai-explain-selection = AI에게 선택 항목 설명 요청
+window-ai-explain-selection =
+    { $known ->
+        [yes] { $agent }에게 선택 항목 설명 요청
+       *[no] 에이전트에게 선택 항목 설명 요청
+    }
 # Sent to the agent as the user's message, followed by the quoted selection.
 window-ai-explain-selection-prompt = 이 페이지의 다음 부분을 설명해 주세요.
 

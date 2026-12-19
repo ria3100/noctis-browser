@@ -67,7 +67,11 @@ window-palette-private = 私密
 window-palette-tab = 標籤頁 · { $space }
 window-palette-search = 使用 { $engine } 搜尋「{ $query }」
 window-palette-open = 打開 { $url }
-window-palette-ask = 詢問 AI 關於此頁面：{ $query }
+window-palette-ask =
+    { $known ->
+        [yes] 針對此頁面詢問 { $agent }：{ $query }
+       *[no] 針對此頁面詢問代理程式：{ $query }
+    }
 window-palette-terminal = 在新終端機中執行「{ $command }」
 
 window-new-tab-page-placeholder = 使用 { $engine } 搜尋或輸入 URL
@@ -79,10 +83,22 @@ window-new-tab-page-done = 完成
 window-new-tab-page-cancel = 取消
 window-new-tab-page-name = 名稱
 
-window-ai-summarize-page = 使用 AI 摘要此頁面
-window-ai-ask-about-page = 詢問 AI 關於此頁面
+window-ai-summarize-page =
+    { $known ->
+        [yes] 使用 { $agent } 摘要此頁面
+       *[no] 使用代理程式摘要此頁面
+    }
+window-ai-ask-about-page =
+    { $known ->
+        [yes] 針對此頁面詢問 { $agent }
+       *[no] 針對此頁面詢問代理程式
+    }
 window-ai-explain-selection-inline = 在此說明所選內容
-window-ai-explain-selection = 請 AI 說明所選內容
+window-ai-explain-selection =
+    { $known ->
+        [yes] 請 { $agent } 說明所選內容
+       *[no] 請代理程式說明所選內容
+    }
 # Sent to the agent as the user's message, followed by the quoted selection.
 window-ai-explain-selection-prompt = 請說明此頁面的以下部分。
 

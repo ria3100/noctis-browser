@@ -37,8 +37,16 @@ menu-toggle-sidebar = 显示或隐藏边栏
 menu-compact-sidebar = 紧凑边栏
 menu-agent = 智能体
 menu-run-recipe = 运行配方
-menu-summarize-page = 用 AI 总结此页面
-menu-ask-about-page = 向 AI 询问此页面
+menu-summarize-page =
+    { $known ->
+        [yes] 用 { $agent } 总结此页面
+       *[no] 用智能体总结此页面
+    }
+menu-ask-about-page =
+    { $known ->
+        [yes] 向 { $agent } 询问此页面
+       *[no] 向智能体询问此页面
+    }
 menu-open-location = 打开位置
 menu-reload = 重新载入页面
 menu-reload-from-origin = 不使用缓存重新载入页面

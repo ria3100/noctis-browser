@@ -37,8 +37,16 @@ menu-toggle-sidebar = Mostrar u ocultar barra lateral
 menu-compact-sidebar = Barra lateral compacta
 menu-agent = Agente
 menu-run-recipe = Ejecutar receta
-menu-summarize-page = Resumir esta página con IA
-menu-ask-about-page = Preguntar a la IA sobre esta página
+menu-summarize-page =
+    { $known ->
+        [yes] Resumir esta página con { $agent }
+       *[no] Resumir esta página con el agente
+    }
+menu-ask-about-page =
+    { $known ->
+        [yes] Preguntar a { $agent } sobre esta página
+       *[no] Preguntar al agente sobre esta página
+    }
 menu-open-location = Abrir ubicación
 menu-reload = Volver a cargar la página
 menu-reload-from-origin = Volver a cargar la página sin caché

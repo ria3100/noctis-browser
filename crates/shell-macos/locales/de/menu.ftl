@@ -37,8 +37,16 @@ menu-toggle-sidebar = Seitenleiste ein-/ausblenden
 menu-compact-sidebar = Kompakte Seitenleiste
 menu-agent = Agent
 menu-run-recipe = Rezept ausführen
-menu-summarize-page = Seite mit KI zusammenfassen
-menu-ask-about-page = KI zu dieser Seite fragen
+menu-summarize-page =
+    { $known ->
+        [yes] Seite mit { $agent } zusammenfassen
+       *[no] Seite mit dem Agenten zusammenfassen
+    }
+menu-ask-about-page =
+    { $known ->
+        [yes] { $agent } zu dieser Seite fragen
+       *[no] Den Agenten zu dieser Seite fragen
+    }
 menu-open-location = Adresse öffnen
 menu-reload = Seite neu laden
 menu-reload-from-origin = Seite ohne Cache neu laden

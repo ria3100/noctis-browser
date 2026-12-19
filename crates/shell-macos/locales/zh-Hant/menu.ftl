@@ -37,8 +37,16 @@ menu-toggle-sidebar = 顯示或隱藏側邊欄
 menu-compact-sidebar = 精簡側邊欄
 menu-agent = 代理程式
 menu-run-recipe = 執行配方
-menu-summarize-page = 使用 AI 摘要此頁面
-menu-ask-about-page = 詢問 AI 關於此頁面
+menu-summarize-page =
+    { $known ->
+        [yes] 使用 { $agent } 摘要此頁面
+       *[no] 使用代理程式摘要此頁面
+    }
+menu-ask-about-page =
+    { $known ->
+        [yes] 針對此頁面詢問 { $agent }
+       *[no] 針對此頁面詢問代理程式
+    }
 menu-open-location = 打開位置
 menu-reload = 重新載入頁面
 menu-reload-from-origin = 不使用快取重新載入頁面

@@ -67,7 +67,11 @@ window-palette-private = Privé
 window-palette-tab = Onglet · { $space }
 window-palette-search = Rechercher « { $query } » sur { $engine }
 window-palette-open = Ouvrir { $url }
-window-palette-ask = Interroger l’IA sur cette page : { $query }
+window-palette-ask =
+    { $known ->
+        [yes] Interroger { $agent } sur cette page : { $query }
+       *[no] Interroger l’agent sur cette page : { $query }
+    }
 window-palette-terminal = Exécuter « { $command } » dans un nouveau terminal
 
 window-new-tab-page-placeholder = Rechercher avec { $engine } ou saisir une URL
@@ -79,10 +83,22 @@ window-new-tab-page-done = Terminé
 window-new-tab-page-cancel = Annuler
 window-new-tab-page-name = Nom
 
-window-ai-summarize-page = Résumer cette page avec l’IA
-window-ai-ask-about-page = Interroger l’IA sur cette page
+window-ai-summarize-page =
+    { $known ->
+        [yes] Résumer cette page avec { $agent }
+       *[no] Résumer cette page avec l’agent
+    }
+window-ai-ask-about-page =
+    { $known ->
+        [yes] Interroger { $agent } sur cette page
+       *[no] Interroger l’agent sur cette page
+    }
 window-ai-explain-selection-inline = Expliquer la sélection ici
-window-ai-explain-selection = Demander à l’IA d’expliquer la sélection
+window-ai-explain-selection =
+    { $known ->
+        [yes] Demander à { $agent } d’expliquer la sélection
+       *[no] Demander à l’agent d’expliquer la sélection
+    }
 # Sent to the agent as the user's message, followed by the quoted selection.
 window-ai-explain-selection-prompt = Explique en français le passage suivant de cette page.
 

@@ -2347,6 +2347,9 @@ define_class!(
             let is_ai_page = [sel!(summarizePage:), sel!(askAboutPage:), sel!(explainSelection:), sel!(explainSelectionInline:)]
                 .iter()
                 .any(|a| action == Some(*a));
+            if is_ai_page {
+                self.refresh_page_agent_item(item);
+            }
             let is_translate = action == Some(sel!(translatePage:));
             let is_reader = action == Some(sel!(toggleReader:));
             if is_reader {

@@ -37,8 +37,16 @@ menu-toggle-sidebar = 사이드바 보기/가리기
 menu-compact-sidebar = 간결한 사이드바
 menu-agent = 에이전트
 menu-run-recipe = 레시피 실행
-menu-summarize-page = AI로 이 페이지 요약
-menu-ask-about-page = 이 페이지에 대해 AI에게 묻기
+menu-summarize-page =
+    { $known ->
+        [yes] { $agent }(으)로 이 페이지 요약
+       *[no] 에이전트로 이 페이지 요약
+    }
+menu-ask-about-page =
+    { $known ->
+        [yes] 이 페이지에 대해 { $agent }에게 묻기
+       *[no] 이 페이지에 대해 에이전트에게 묻기
+    }
 menu-open-location = 위치 열기
 menu-reload = 페이지 다시 로드
 menu-reload-from-origin = 캐시 없이 페이지 다시 로드

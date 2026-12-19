@@ -395,6 +395,15 @@ pub(crate) fn display_name(id: SessionId) -> String {
         .unwrap_or_else(|| tr!("agent-name-unknown"))
 }
 
+/// The name of a new conversation's agent of `kind` (its model not chosen yet).
+pub(crate) fn kind_display_name(kind: AgentKind) -> String {
+    match kind {
+        AgentKind::ClaudeCode => "Claude".to_owned(),
+        AgentKind::Agy => "Gemini".to_owned(),
+        AgentKind::External => tr!("agent-name-unknown"),
+    }
+}
+
 /// The product name for a model ID or program path that names a known agent.
 fn known_agent_name(text: &str) -> Option<&'static str> {
     const NAMES: [(&str, &str); 6] = [

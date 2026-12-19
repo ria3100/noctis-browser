@@ -398,13 +398,19 @@ impl Palette {
                 action: Action::Open(url),
             });
         }
-        if owner
+        if let Some(owner) = owner
             .as_ref()
-            .is_some_and(|o| !o.is_private() && o.active_web_view().is_some())
+            .filter(|o| !o.is_private() && o.active_web_view().is_some())
         {
+            let (known, agent) = owner.page_agent();
             entries.push(Entry {
                 symbol: "sparkles",
-                title: tr!("window-palette-ask", query = query),
+                title: tr!(
+                    "window-palette-ask",
+                    known = known,
+                    agent = agent,
+                    query = query
+                ),
                 detail: tr!("window-agent"),
                 action: Action::Ask(query.to_owned()),
             });
