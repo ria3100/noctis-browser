@@ -119,3 +119,9 @@ window-agent-approval-risk = AI が次の操作をしようとしています: {
 window-find-case-sensitive = 大文字と小文字を区別
 window-copied-page-url = ページの URL をコピーしました
 window-copied-markdown-link = Markdown のリンクをコピーしました
+screenshot-select-hint = ドラッグして範囲を選択（esc で取り消し）
+screenshot-saved = スクリーンショットをコピーし「{ $folder }」に保存しました
+screenshot-copied = スクリーンショットをコピーしました
+screenshot-failed = スクリーンショットを撮れませんでした
+# File name of a screenshot; date and time come as 2026-12-19 and 16.40.12.
+screenshot-file-name = スクリーンショット { $date } { $time }

@@ -123,3 +123,9 @@ window-agent-approval-risk = AI가 다음 동작을 하려고 합니다: { $reas
 window-find-case-sensitive = 대소문자 구분
 window-copied-page-url = 페이지 URL을 복사했습니다
 window-copied-markdown-link = Markdown 링크를 복사했습니다
+screenshot-select-hint = 드래그하여 영역을 선택하십시오. 취소하려면 Esc를 누르십시오.
+screenshot-saved = 스크린샷을 복사하고 { $folder }에 저장했습니다
+screenshot-copied = 스크린샷을 복사했습니다
+screenshot-failed = 스크린샷을 찍을 수 없습니다
+# File name of a screenshot; date and time come as 2026-12-19 and 16.40.12.
+screenshot-file-name = 스크린샷 { $date } { $time }

@@ -45,7 +45,7 @@ for confirming a sheet or panel, use text buttons. Emphasize at most one button 
 
 **Idea**
 - **Use Liquid Glass only for the control layer**: the toolbar, the sidebar, floating find bars, clusters of floating buttons, and so on.
-- A brief confirmation (e.g. after Copy Page URL) is a small `FloatingGlass` capsule at the top center of the page with a green checkmark, hidden after 1.5 seconds (`window/copy_notice.rs`). Do not use a sheet or a notification for it.
+- A brief confirmation (e.g. after Copy Page URL) is a small `FloatingGlass` capsule at the top center of the page with a green checkmark, hidden after 1.5 seconds (`window/copy_notice.rs`). Do not use a sheet or a notification for it. Screenshots use it too, and Select Area covers the web view with `AreaSelector` (`window/screenshot.rs`): a darkened layer with a crosshair cursor and the dragged rectangle left clear.
   Don't use it on content (the web view, list rows, the body of settings).
 - **Don't stack it.** Never put Glass on top of Glass. Glass contents should be text, symbols, and ordinary controls.
 - **Keep color restrained.** Use `tintColor` only to make one primary action stand out. For colors that indicate state, like the purple

@@ -38,6 +38,7 @@ mod recipe_settings;
 mod recipes;
 mod registry;
 pub(crate) mod responsive;
+mod screenshot;
 pub(crate) mod settings;
 pub(crate) mod settings_window;
 mod sidebar;
@@ -1952,6 +1953,21 @@ define_class!(
             );
         }
 
+        #[unsafe(method(screenshotArea:))]
+        fn screenshot_area_action(&self, _sender: Option<&AnyObject>) {
+            self.screenshot_area();
+        }
+
+        #[unsafe(method(screenshotVisible:))]
+        fn screenshot_visible_action(&self, _sender: Option<&AnyObject>) {
+            self.screenshot_visible();
+        }
+
+        #[unsafe(method(screenshotPage:))]
+        fn screenshot_page_action(&self, _sender: Option<&AnyObject>) {
+            self.screenshot_page();
+        }
+
         #[unsafe(method(copyPageUrl:))]
         fn copy_page_url_action(&self, _sender: Option<&AnyObject>) {
             self.copy_page_url();
@@ -2250,6 +2266,9 @@ define_class!(
             let is_site_blocking = action == Some(sel!(toggleSiteContentBlocking:));
             let is_next_attention = action == Some(sel!(nextAttentionTerminal:));
             let is_copy_link = action == Some(sel!(copyPageUrl:)) || action == Some(sel!(copyMarkdownLink:));
+            let is_screenshot = action == Some(sel!(screenshotArea:))
+                || action == Some(sel!(screenshotVisible:))
+                || action == Some(sel!(screenshotPage:));
             if is_site_blocking {
                 let off = self.active_host().is_some_and(|h| {
                     crate::content_blocker::is_exception(self.current_space().as_deref(), &h)
@@ -2311,6 +2330,8 @@ define_class!(
                 self.active_host().is_some()
             } else if is_copy_link {
                 self.has_page_url()
+            } else if is_screenshot {
+                self.active_web_view().is_some()
             } else if is_next_attention {
                 terminal_attention::any()
             } else if is_site_blocking {

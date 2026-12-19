@@ -294,7 +294,7 @@ pub(super) fn screenshot(call: Call, web_view: Retained<WKWebView>) {
             match result.and_then(decode::<Rect>) {
                 Ok(rect) => snapshot(
                     &web_view,
-                    Some(&rect),
+                    Some(view_rect(&web_view, &rect)),
                     Box::new(move |image| finish(call, image)),
                 ),
                 Err(message) => call.finish(Err(message)),
@@ -324,9 +324,52 @@ pub(super) fn screenshot(call: Call, web_view: Retained<WKWebView>) {
     };
     snapshot(
         &web_view,
-        rect.as_ref(),
+        rect.map(|rect| view_rect(&web_view, &rect)),
         Box::new(move |image| finish(call, image)),
     );
+}
+
+/// Part of a page captured by `capture_png`.
+#[derive(Clone, Copy)]
+pub(crate) enum Area {
+    Visible,
+    /// In the web view's (flipped) coordinates.
+    Rect(NSRect),
+    WholePage,
+}
+
+/// PNG of `area` of the page in `web_view`, for screenshots taken by the user.
+pub(crate) fn capture_png(
+    web_view: &WKWebView,
+    area: Area,
+    done: impl FnOnce(Result<Vec<u8>, String>) + 'static,
+) {
+    let done: ImageDone = Box::new(move |image| {
+        done(image.and_then(|image| {
+            encode(&image, NSBitmapImageFileType::PNG, None)
+                .ok_or_else(|| "could not encode the screenshot".to_owned())
+        }));
+    });
+    match area {
+        Area::Visible => snapshot(web_view, None, done),
+        Area::Rect(rect) => snapshot(web_view, Some(rect), done),
+        Area::WholePage => full_page(web_view, done),
+    }
+}
+
+/// `rect` in viewport CSS pixels, in the web view's coordinates.
+fn view_rect(web_view: &WKWebView, rect: &Rect) -> NSRect {
+    // SAFETY: Reads the zoom and insets of a web view on the main thread.
+    let (zoom, insets) = unsafe {
+        (
+            web_view.pageZoom() * web_view.magnification(),
+            web_view.obscuredContentInsets(),
+        )
+    };
+    NSRect::new(
+        NSPoint::new(rect.x * zoom + insets.left, rect.y * zoom + insets.top),
+        NSSize::new(rect.width * zoom, rect.height * zoom),
+    )
 }
 
 /// Keeps the PNG, saves it if asked, and returns a JPEG.
@@ -374,19 +417,14 @@ fn finish(call: Call, image: Result<Retained<NSBitmapImageRep>, String>) {
     call.finish(Ok(contents));
 }
 
-/// Snapshot of the visible area, or of `rect` (viewport CSS pixels) within it.
-fn snapshot(web_view: &WKWebView, rect: Option<&Rect>, done: ImageDone) {
+/// Snapshot of the visible area, or of `rect` (in the view's coordinates) within it.
+fn snapshot(web_view: &WKWebView, rect: Option<NSRect>, done: ImageDone) {
     let mtm = MainThreadMarker::from(web_view);
     // SAFETY: Creates a configuration and sets a rect in the view's coordinates.
     let configuration = unsafe {
         let configuration = WKSnapshotConfiguration::new(mtm);
         if let Some(rect) = rect {
-            let zoom = web_view.pageZoom() * web_view.magnification();
-            let insets = web_view.obscuredContentInsets();
-            configuration.setRect(NSRect::new(
-                NSPoint::new(rect.x * zoom + insets.left, rect.y * zoom + insets.top),
-                NSSize::new(rect.width * zoom, rect.height * zoom),
-            ));
+            configuration.setRect(rect);
         }
         configuration
     };

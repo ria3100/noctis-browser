@@ -123,3 +123,9 @@ window-agent-approval-risk = A IA quer fazer isto: { $reason }
 window-find-case-sensitive = Diferenciar maiúsculas e minúsculas
 window-copied-page-url = URL da página copiada
 window-copied-markdown-link = Link Markdown copiado
+screenshot-select-hint = Arraste para selecionar uma área. Pressione Esc para cancelar.
+screenshot-saved = Captura copiada e salva em { $folder }
+screenshot-copied = Captura copiada
+screenshot-failed = Não foi possível fazer a captura
+# File name of a screenshot; date and time come as 2026-12-19 and 16.40.12.
+screenshot-file-name = Captura de Tela { $date } às { $time }

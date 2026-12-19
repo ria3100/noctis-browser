@@ -94,3 +94,7 @@ menu-copy-page-url = 拷貝頁面 URL
 menu-copy-markdown-link = 拷貝為 Markdown 連結
 menu-next-attention-terminal = 下一個需要注意的終端機
 menu-recently-closed-terminals = 最近關閉的終端機
+menu-screenshot = 截圖
+menu-screenshot-area = 選擇區域⋯
+menu-screenshot-visible = 可見區域
+menu-screenshot-page = 整個頁面

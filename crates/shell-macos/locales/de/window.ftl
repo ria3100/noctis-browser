@@ -123,3 +123,9 @@ window-agent-approval-risk = Die KI möchte Folgendes tun: { $reason }
 window-find-case-sensitive = Groß-/Kleinschreibung beachten
 window-copied-page-url = Seiten-URL kopiert
 window-copied-markdown-link = Markdown-Link kopiert
+screenshot-select-hint = Zum Auswählen ziehen. Mit Esc abbrechen.
+screenshot-saved = Bildschirmfoto kopiert und in „{ $folder }“ gesichert
+screenshot-copied = Bildschirmfoto kopiert
+screenshot-failed = Bildschirmfoto konnte nicht aufgenommen werden
+# File name of a screenshot; date and time come as 2026-12-19 and 16.40.12.
+screenshot-file-name = Bildschirmfoto { $date } um { $time }

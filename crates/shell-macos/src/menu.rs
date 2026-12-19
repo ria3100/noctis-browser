@@ -284,6 +284,33 @@ fn app_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     )
 }
 
+fn screenshot_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
+    submenu(
+        mtm,
+        &tr!("menu-screenshot"),
+        &[
+            item(
+                mtm,
+                &tr!("menu-screenshot-area"),
+                Some(sel!(screenshotArea:)),
+                "",
+            ),
+            item(
+                mtm,
+                &tr!("menu-screenshot-visible"),
+                Some(sel!(screenshotVisible:)),
+                "",
+            ),
+            item(
+                mtm,
+                &tr!("menu-screenshot-page"),
+                Some(sel!(screenshotPage:)),
+                "",
+            ),
+        ],
+    )
+}
+
 fn file_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     let mut items = vec![
         item(mtm, &tr!("menu-new-tab"), Some(sel!(newTab:)), "t"),
@@ -309,6 +336,7 @@ fn file_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
         ),
         NSMenuItem::separatorItem(mtm),
         item(mtm, &tr!("menu-export-pdf"), Some(sel!(exportPDF:)), ""),
+        screenshot_menu(mtm),
         item(
             mtm,
             &tr!("menu-import-from-browser"),

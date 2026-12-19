@@ -123,3 +123,9 @@ window-agent-approval-risk = L’IA vuole fare questo: { $reason }
 window-find-case-sensitive = Maiuscole/minuscole
 window-copied-page-url = URL della pagina copiato
 window-copied-markdown-link = Link Markdown copiato
+screenshot-select-hint = Trascina per selezionare un’area. Premi Esc per annullare.
+screenshot-saved = Istantanea copiata e salvata in { $folder }
+screenshot-copied = Istantanea copiata
+screenshot-failed = Impossibile scattare l’istantanea
+# File name of a screenshot; date and time come as 2026-12-19 and 16.40.12.
+screenshot-file-name = Istantanea { $date } alle { $time }

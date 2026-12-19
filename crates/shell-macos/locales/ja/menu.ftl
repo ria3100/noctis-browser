@@ -94,3 +94,7 @@ menu-copy-page-url = ページの URL をコピー
 menu-copy-markdown-link = Markdown のリンクとしてコピー
 menu-next-attention-terminal = 注意が必要な次のターミナル
 menu-recently-closed-terminals = 最近閉じたターミナル
+menu-screenshot = スクリーンショットを撮る
+menu-screenshot-area = 範囲を選択…
+menu-screenshot-visible = 表示部分
+menu-screenshot-page = ページ全体

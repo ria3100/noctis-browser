@@ -79,7 +79,7 @@ impl WindowController {
         }
     }
 
-    fn show_copy_notice(&self, text: &str) {
+    pub(super) fn show_copy_notice(&self, text: &str) {
         let notice = self.ivars().copy_notice.get_or_init(|| {
             let notice = make(self.mtm());
             if let Some(root) = self.ivars().window.get().and_then(|w| w.contentView()) {

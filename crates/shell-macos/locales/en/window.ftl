@@ -123,3 +123,9 @@ window-agent-approval-risk = The AI wants to do this: { $reason }
 window-find-case-sensitive = Match Case
 window-copied-page-url = Copied page URL
 window-copied-markdown-link = Copied Markdown link
+screenshot-select-hint = Drag to select an area. Press Esc to cancel.
+screenshot-saved = Copied the screenshot and saved it to { $folder }
+screenshot-copied = Copied the screenshot
+screenshot-failed = Couldn’t take a screenshot
+# File name of a screenshot; date and time come as 2026-12-19 and 16.40.12.
+screenshot-file-name = Screenshot { $date } at { $time }

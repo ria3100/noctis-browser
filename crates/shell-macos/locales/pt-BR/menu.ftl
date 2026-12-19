@@ -97,3 +97,7 @@ menu-copy-page-url = Copiar URL da página
 menu-copy-markdown-link = Copiar como link Markdown
 menu-next-attention-terminal = Próximo terminal que precisa de atenção
 menu-recently-closed-terminals = Terminais fechados recentemente
+menu-screenshot = Fazer captura de tela
+menu-screenshot-area = Selecionar área…
+menu-screenshot-visible = Área visível
+menu-screenshot-page = Página inteira

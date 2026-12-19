@@ -94,3 +94,7 @@ menu-copy-page-url = 拷贝页面 URL
 menu-copy-markdown-link = 拷贝为 Markdown 链接
 menu-next-attention-terminal = 下一个需要注意的终端
 menu-recently-closed-terminals = 最近关闭的终端
+menu-screenshot = 截屏
+menu-screenshot-area = 选择区域…
+menu-screenshot-visible = 可见区域
+menu-screenshot-page = 整个页面

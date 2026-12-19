@@ -94,3 +94,7 @@ menu-copy-page-url = 페이지 URL 복사
 menu-copy-markdown-link = Markdown 링크로 복사
 menu-next-attention-terminal = 주의가 필요한 다음 터미널
 menu-recently-closed-terminals = 최근에 닫은 터미널
+menu-screenshot = 스크린샷 찍기
+menu-screenshot-area = 영역 선택…
+menu-screenshot-visible = 보이는 영역
+menu-screenshot-page = 전체 페이지

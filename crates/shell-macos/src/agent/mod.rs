@@ -11,7 +11,7 @@
 //!
 //! The relay only sends a token; noctis decides the space from it.
 
-mod capture;
+pub(crate) mod capture;
 pub(crate) mod client_config;
 pub(crate) mod clients;
 mod cookies;

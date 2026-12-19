@@ -123,3 +123,9 @@ window-agent-approval-risk = AI 想執行以下操作：{ $reason }
 window-find-case-sensitive = 區分大小寫
 window-copied-page-url = 已拷貝頁面 URL
 window-copied-markdown-link = 已拷貝 Markdown 連結
+screenshot-select-hint = 拖移以選擇區域。按下 Esc 取消。
+screenshot-saved = 已拷貝截圖並儲存到「{ $folder }」
+screenshot-copied = 已拷貝截圖
+screenshot-failed = 無法截圖
+# File name of a screenshot; date and time come as 2026-12-19 and 16.40.12.
+screenshot-file-name = 截圖 { $date } { $time }
