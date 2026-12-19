@@ -117,9 +117,9 @@ A list of noctis features. Every action is also available from the menu bar.
 
 ## Site permissions
 
-- Permissions for notifications, camera, microphone, location, AI actions and pop-ups are saved per site and per space.
+- Permissions for notifications, camera, microphone, location, AI actions, pop-ups and opening over HTTP are saved per site and per space.
 - Settings > Privacy > Permissions for Other Sites sets, for notifications, camera, microphone and location, whether sites without their own decision are asked (default) or denied without asking. A site's saved decision always wins; the default applies in private windows too.
-- **Pop-up blocking**: Windows a page opens without a click or key press are not opened (actions by agents count as clicks). A button in the address bar lists them for the current page; choosing one opens it in a new tab, and Always Allow Pop-ups on (site) saves a site permission (not offered in private windows). With Don't Allow in Site Permissions, they are blocked without the button.
+- **Pop-up blocking**: Windows a page opens without a click or key press are not opened (actions by agents count as clicks). A window the page opens within 5 seconds of a click or key press in it counts as the user's (sign-in windows opened after a request finishes). A button in the address bar lists them for the current page; choosing one opens it in a new tab, and Always Allow Pop-ups on (site) saves a site permission (not offered in private windows). With Don't Allow in Site Permissions, they are blocked without the button.
 - Under Site Permissions in Settings (noctis > Site Permissions…, `noctis://settings/site-permissions`), permissions can be changed or removed from a list. The last access time is shown as well.
 
 ## Bottom terminal

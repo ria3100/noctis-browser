@@ -2,7 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Pop-up blocking: windows a page opens without a click or key press are not opened. The address
+//! Pop-up blocking: windows a page opens without a click or key press (or more than a few seconds
+//! after one) are not opened. The address
 //! bar shows a button listing them, to open one or to always allow the site (a site permission).
 
 use objc2::runtime::{AnyObject, Bool, NSObjectProtocol};
@@ -47,7 +48,9 @@ impl WindowController {
     /// Whether to open the window `opener` asks for. Blocked pop-ups are recorded for the address bar
     /// unless the site's pop-ups are set to Don't Allow.
     pub(super) fn allows_popup(&self, opener: &WKWebView, action: &WKNavigationAction) -> bool {
-        if is_user_initiated(action) {
+        // Also opens windows a page opens a moment after a click or key press, once a request
+        // finishes (sign-in windows).
+        if is_user_initiated(action) || super::user_activity::recently_used(opener) {
             return true;
         }
         // SAFETY: sourceFrame, securityOrigin, request and URL are getters without arguments.

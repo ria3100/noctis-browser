@@ -67,6 +67,7 @@ mod terminal_strip;
 mod toolbar;
 mod toolbar_button;
 mod translation;
+pub(crate) mod user_activity;
 
 pub(crate) use browser_import::{
     detect_sources, import_everything, open_full_disk_access, source_name,

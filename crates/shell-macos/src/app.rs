@@ -52,6 +52,7 @@ define_class!(
             crate::content_blocker::rebuild_all();
             crate::window::tab_sleep::start();
             crate::window::tab_switcher::install();
+            crate::window::user_activity::install();
             crate::window::start_recipe_scheduler();
             // Adds missing template files (e.g. AGENTS.md) to existing space folders.
             crate::window::space_terminal::fill_space_folders();
