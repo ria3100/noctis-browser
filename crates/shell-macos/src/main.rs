@@ -23,6 +23,7 @@ mod content_blocker;
 mod content_filters;
 mod downloads;
 mod extensions;
+mod favicon_cache;
 mod find_bar;
 mod https_only;
 mod library;

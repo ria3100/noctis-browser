@@ -829,6 +829,7 @@ fn delete_space(mtm: MainThreadMarker, target: &Space) {
     library::remove_space(&target.id);
     crate::site_permissions::remove_space(&target.id);
     crate::shortcuts::remove_space(&target.id);
+    crate::favicon_cache::clear(Some(&target.id));
     crate::agent_recipes::space_removed(&target.id);
     super::recipes::recipes_changed();
     crate::content_blocker::remove_space(&target.id);

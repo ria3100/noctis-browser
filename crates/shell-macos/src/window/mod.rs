@@ -81,6 +81,7 @@ pub(crate) use new_tab_page::shortcuts_changed;
 pub(crate) use recipes::{
     fill_recipe_menu, open_agent_session, start_scheduler as start_recipe_scheduler,
 };
+pub(crate) use sidebar::FAVICON_SIZE;
 pub(crate) use spaces::spaces_changed;
 pub(crate) use terminal_notify::{open_notified_terminal, terminal_command_finished};
 

@@ -80,7 +80,8 @@ impl WindowController {
             item.set_target_action(self, sel!(openBookmark:));
             set_represented_object(&item, &NSString::from_str(&bookmark.url));
             item.setToolTip(Some(&NSString::from_str(&bookmark.url)));
-            item.setImage(Some(&default_favicon()));
+            let icon = crate::favicon_cache::icon(&self.library_space(), &bookmark.url);
+            item.setImage(Some(&icon.unwrap_or_else(default_favicon)));
             menu.addItem(&item);
         }
     }

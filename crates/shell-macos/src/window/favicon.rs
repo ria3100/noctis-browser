@@ -117,7 +117,7 @@ impl WindowController {
             return;
         };
         let wanted = href.to_string();
-        {
+        let page = {
             let mut tabs = self.ivars().tabs.borrow_mut();
             let Some(tab) = tabs.iter_mut().find(|t| t.id == id) else {
                 return;
@@ -127,7 +127,14 @@ impl WindowController {
                 return;
             }
             tab.favicon_href = Some(wanted.clone());
-        }
+            // Saved for the page's site; private-window tabs have no space and save nothing.
+            tab.space.clone().zip(
+                tab.web_view
+                    .url()
+                    .and_then(|u| u.absoluteString())
+                    .map(|u| u.to_string()),
+            )
+        };
         // SAFETY: An ephemeral session without a delegate; completion handlers run on the main queue, so main-thread-only objects may be touched.
         let session = self.ivars().favicon_session.get_or_init(|| unsafe {
             NSURLSession::sessionWithConfiguration_delegate_delegateQueue(
@@ -154,6 +161,9 @@ impl WindowController {
                             t.id == id && t.favicon_href.as_deref() == Some(wanted.as_str())
                         })
                     {
+                        if let Some((space, url)) = &page {
+                            crate::favicon_cache::save(space, url, data, &image);
+                        }
                         tab.favicon = Some(image);
                     }
                     app.refresh_tab_list();

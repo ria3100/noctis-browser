@@ -444,7 +444,10 @@ impl WindowController {
         self.ivars().tabs.borrow_mut().push(Tab {
             id,
             web_view: web_view.clone(),
-            favicon: None,
+            favicon: pending
+                .as_ref()
+                .zip(space.as_deref())
+                .and_then(|(p, space)| crate::favicon_cache::icon(space, &p.url)),
             favicon_href: None,
             pending,
             translation: crate::window::translation::Translation::default(),

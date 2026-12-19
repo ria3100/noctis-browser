@@ -270,6 +270,7 @@ fn clear_browsing_data(
             .flat_map(|c| c.tab_ids_in_space(space))
             .collect::<Vec<u64>>();
         crate::agent::translate::forget_pages(|page| tabs.contains(&page));
+        crate::favicon_cache::clear(space);
     }
     if selection.terminal {
         crate::terminal_restore::clear();
