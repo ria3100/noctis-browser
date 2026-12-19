@@ -93,3 +93,4 @@ menu-use-selection-for-find = 選択範囲を検索に使用
 menu-copy-page-url = ページの URL をコピー
 menu-copy-markdown-link = Markdown のリンクとしてコピー
 menu-next-attention-terminal = 注意が必要な次のターミナル
+menu-recently-closed-terminals = 最近閉じたターミナル

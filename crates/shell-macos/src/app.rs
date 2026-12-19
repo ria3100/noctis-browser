@@ -79,7 +79,9 @@ define_class!(
         #[unsafe(method(applicationShouldTerminate:))]
         fn should_terminate(&self, _app: &NSApplication) -> NSApplicationTerminateReply {
             if crate::window::terminal_close::app_may_quit(self.mtm()) {
+                crate::terminal_restore::begin_capture();
                 save_all_sessions();
+                crate::terminal_restore::end_capture();
                 crate::agent::shutdown();
                 TERMINATING.with(|t| t.set(true));
                 NSApplicationTerminateReply::TerminateNow
@@ -121,10 +123,22 @@ define_class!(
     }
 
     unsafe impl NSMenuDelegate for AppController {
+        /// Also runs for accessibility clients and key equivalents, unlike menuWillOpen:.
+        #[unsafe(method(menuNeedsUpdate:))]
+        fn menu_needs_update(&self, menu: &NSMenu) {
+            if crate::menu::is_closed_terminals_menu(menu) {
+                crate::terminal_restore::fill_menu(menu, self.mtm());
+            }
+        }
+
         #[unsafe(method(menuWillOpen:))]
         fn menu_will_open(&self, menu: &NSMenu) {
             if crate::menu::is_recently_closed_menu(menu) {
                 crate::window::recently_closed::fill_menu(menu, self.mtm());
+                return;
+            }
+            // Filled in menuNeedsUpdate:.
+            if crate::menu::is_closed_terminals_menu(menu) {
                 return;
             }
             let Some(controller) = front_controller() else {

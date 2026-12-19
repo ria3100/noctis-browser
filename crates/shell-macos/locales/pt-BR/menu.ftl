@@ -96,3 +96,4 @@ menu-use-selection-for-find = Usar seleção para buscar
 menu-copy-page-url = Copiar URL da página
 menu-copy-markdown-link = Copiar como link Markdown
 menu-next-attention-terminal = Próximo terminal que precisa de atenção
+menu-recently-closed-terminals = Terminais fechados recentemente

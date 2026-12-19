@@ -266,6 +266,8 @@ pub(crate) struct Tab {
     /// Whether the agent column and bottom terminal are open for this tab.
     chat_open: bool,
     terminal_open: bool,
+    /// Previous terminal content restored from the session, shown when the terminal starts.
+    terminal_restore: Option<crate::terminal_restore::Restore>,
     /// Saved agent session ID; `None` until the user has chatted.
     chat_session: Option<String>,
     /// Created on first open; its shell exits when the tab closes.
@@ -2452,6 +2454,13 @@ define_class!(
             self.show_downloads_page();
         }
 
+        #[unsafe(method(reopenClosedTerminal:))]
+        fn reopen_closed_terminal_action(&self, sender: &NSMenuItem) {
+            if let Ok(index) = usize::try_from(sender.tag()) {
+                self.reopen_closed_terminal(index);
+            }
+        }
+
         #[unsafe(method(nextAttentionTerminal:))]
         fn next_attention_terminal(&self, _sender: Option<&AnyObject>) {
             self.show_next_attention_terminal();
@@ -2875,6 +2884,7 @@ impl WindowController {
             terminal_height: Some(ivars.terminal_height.get()),
             split,
             split_ratio: split.map(|_| self.split_ratio()),
+            space_terminals: self.saved_space_terminals(),
         })
     }
 

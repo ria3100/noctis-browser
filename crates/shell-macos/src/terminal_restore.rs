@@ -1,0 +1,224 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Terminal content kept across quitting and closing: each terminal's folder and text. A restored
+//! terminal starts a new shell in that folder with the old text above a separator line.
+//!
+//! At quit the text goes to files next to the session file (only when the session is saved);
+//! closed terminals are kept in memory for Develop > Recently Closed Terminals.
+
+use std::cell::{Cell, RefCell};
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+
+use objc2::MainThreadMarker;
+use objc2::sel;
+use objc2_app_kit::NSMenu;
+use objc2_foundation::NSString;
+
+use crate::cocoa::{TargetAction as _, menu_item};
+use crate::session::SavedTerminal;
+use crate::terminal::TerminalView;
+
+/// Lines of text kept per terminal.
+const MAX_LINES: usize = 2000;
+const MAX_RECENT: usize = 10;
+const DIR_NAME: &str = "terminal-restore";
+/// Widest separator line drawn.
+const MAX_SEPARATOR_COLUMNS: usize = 400;
+const MENU_TITLE_MAX_CHARS: usize = 60;
+
+#[derive(Clone, Default)]
+pub struct Restore {
+    pub directory: Option<PathBuf>,
+    pub text: String,
+}
+
+struct Closed {
+    title: String,
+    restore: Restore,
+}
+
+thread_local! {
+    /// Set while saving the session at quit, so terminals are captured.
+    static CAPTURING: Cell<bool> = const { Cell::new(false) };
+    static SERIAL: Cell<u32> = const { Cell::new(0) };
+    /// Newest first.
+    static RECENT: RefCell<Vec<Closed>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The terminal's folder and text (or its restore still waiting for the shell to start).
+pub(crate) fn capture(view: &TerminalView) -> Option<Restore> {
+    if let Some(pending) = view.pending_restore() {
+        return Some(pending);
+    }
+    let text = last_lines(&view.screen_text()?);
+    let directory = view.shell_directory();
+    (!text.is_empty() || directory.is_some()).then_some(Restore { directory, text })
+}
+
+/// The last `MAX_LINES` lines, without trailing blank lines.
+fn last_lines(text: &str) -> String {
+    let lines: Vec<&str> = text.trim_end().lines().map(str::trim_end).collect();
+    lines[lines.len().saturating_sub(MAX_LINES)..].join("\n")
+}
+
+/// Writes `text` and a dim separator line to the terminal device at `path`, off the main thread.
+pub(crate) fn write(path: &Path, text: &str, columns: usize) {
+    let mut out = String::new();
+    if !text.is_empty() {
+        out.push_str(text);
+        out.push('\n');
+    }
+    out.push_str("\x1b[2m");
+    out.push_str(&"─".repeat(columns.clamp(1, MAX_SEPARATOR_COLUMNS)));
+    out.push_str("\x1b[0m\n");
+    let path = path.to_owned();
+    std::thread::spawn(move || {
+        if let Ok(mut device) = std::fs::OpenOptions::new().write(true).open(&path) {
+            let _ = device.write_all(out.as_bytes());
+        }
+    });
+}
+
+fn directory() -> Option<PathBuf> {
+    Some(crate::session::path()?.parent()?.join(DIR_NAME))
+}
+
+/// Call right before the session is saved at quit: removes the previous files and makes the
+/// save include terminals.
+pub(crate) fn begin_capture() {
+    if let Some(dir) = directory() {
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    CAPTURING.with(|c| c.set(true));
+}
+
+pub(crate) fn end_capture() {
+    CAPTURING.with(|c| c.set(false));
+}
+
+pub(crate) fn capturing() -> bool {
+    CAPTURING.with(Cell::get)
+}
+
+/// Stores `view`'s content for the session being saved at quit.
+pub(crate) fn save(view: &TerminalView) -> Option<SavedTerminal> {
+    Some(save_restore(&capture(view)?))
+}
+
+pub(crate) fn save_restore(restore: &Restore) -> SavedTerminal {
+    let content = (!restore.text.is_empty())
+        .then(|| {
+            let dir = directory()?;
+            std::fs::create_dir_all(&dir).ok()?;
+            let serial = SERIAL.with(|s| {
+                s.set(s.get() + 1);
+                s.get()
+            });
+            let name = format!("{serial}.txt");
+            std::fs::write(dir.join(&name), &restore.text).ok()?;
+            Some(name)
+        })
+        .flatten();
+    SavedTerminal {
+        directory: restore.directory.as_ref().map(|d| d.display().to_string()),
+        content,
+    }
+}
+
+pub(crate) fn load(saved: &SavedTerminal) -> Restore {
+    let text = saved
+        .content
+        .as_deref()
+        .filter(|name| !name.contains('/'))
+        .and_then(|name| std::fs::read_to_string(directory()?.join(name)).ok())
+        .unwrap_or_default();
+    Restore {
+        directory: saved.directory.as_ref().map(PathBuf::from),
+        text,
+    }
+}
+
+/// Keeps a user-closed terminal for Develop > Recently Closed Terminals.
+pub(crate) fn remember_closed(view: &TerminalView) {
+    let Some(restore) = capture(view) else {
+        return;
+    };
+    let title = view.shell_title().unwrap_or_default();
+    RECENT.with_borrow_mut(|recent| {
+        recent.insert(0, Closed { title, restore });
+        recent.truncate(MAX_RECENT);
+    });
+}
+
+pub(crate) fn take_closed(index: usize) -> Option<Restore> {
+    RECENT.with_borrow_mut(|recent| (index < recent.len()).then(|| recent.remove(index).restore))
+}
+
+/// Rebuilds Develop > Recently Closed Terminals right before it opens.
+pub(crate) fn fill_menu(menu: &NSMenu, mtm: MainThreadMarker) {
+    menu.removeAllItems();
+    let controller = crate::window::front_controller().filter(|c| !c.is_private());
+    RECENT.with_borrow(|recent| {
+        for (index, closed) in recent.iter().enumerate() {
+            let folder = closed
+                .restore
+                .directory
+                .as_ref()
+                .map(|d| d.display().to_string());
+            let title = if closed.title.is_empty() {
+                folder.clone().unwrap_or_default()
+            } else {
+                closed.title.clone()
+            };
+            let item = menu_item(mtm, &shorten(&title), None, "");
+            if let Some(controller) = &controller {
+                item.set_target_action(controller, sel!(reopenClosedTerminal:));
+            }
+            item.setTag(isize::try_from(index).unwrap_or(isize::MAX));
+            if let Some(folder) = folder {
+                item.setToolTip(Some(&NSString::from_str(&folder)));
+            }
+            menu.addItem(&item);
+        }
+        if recent.is_empty() {
+            let item = menu_item(mtm, &tr!("menu-recently-closed-empty"), None, "");
+            item.setEnabled(false);
+            menu.addItem(&item);
+        }
+    });
+    if controller.is_none() {
+        for item in menu.itemArray() {
+            item.setEnabled(false);
+        }
+    }
+}
+
+fn shorten(text: &str) -> String {
+    if text.chars().count() > MENU_TITLE_MAX_CHARS {
+        let cut: String = text.chars().take(MENU_TITLE_MAX_CHARS - 1).collect();
+        format!("{cut}…")
+    } else {
+        text.to_owned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::last_lines;
+
+    #[test]
+    fn keeps_the_last_lines() {
+        assert_eq!(last_lines("a  \nb\n\n  \n"), "a\nb");
+        let mut many = String::new();
+        for i in 0..2100 {
+            many.push_str(&i.to_string());
+            many.push('\n');
+        }
+        let kept = last_lines(&many);
+        assert_eq!(kept.lines().count(), 2000);
+        assert!(kept.starts_with("100\n"));
+    }
+}

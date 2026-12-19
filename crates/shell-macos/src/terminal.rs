@@ -33,6 +33,10 @@ use objc2_foundation::{
 
 const DIVIDER_HIT_HEIGHT: f64 = 5.0;
 
+/// How often, and how many times, to look for a new shell's terminal device to show restored text.
+const RESTORE_POLL_SECONDS: f64 = 0.01;
+const RESTORE_TRIES: u32 = 200;
+
 /// libghostty app (config and state shared by all terminals), created on first use.
 struct Runtime {
     app: gt::ghostty_app_t,
@@ -573,6 +577,8 @@ pub struct TerminalIvars {
     environment: RefCell<Vec<(CString, CString)>>,
     /// Typed into the next shell once it starts.
     initial_input: RefCell<Option<CString>>,
+    /// Previous content shown above the new shell once it starts.
+    restore: RefCell<Option<crate::terminal_restore::Restore>>,
     /// Set by the shell (with shell integration, the running command or the folder).
     title: RefCell<String>,
     /// Reported by the shell (OSC 7).
@@ -955,6 +961,7 @@ impl TerminalView {
         self.ivars().surface.set(surface);
         let generation = &self.ivars().surface_generation;
         generation.set(generation.get() + 1);
+        self.show_restore();
         self.update_display();
         self.update_scale();
         self.update_color_scheme();
@@ -998,6 +1005,121 @@ impl TerminalView {
     }
 
     /// Typed into the shell the next time ensure_surface starts one. Text containing NUL is dropped.
+    /// Starts the shell in `restore`'s folder and shows its text above it. Call before the shell
+    /// starts.
+    pub fn set_restore(&self, restore: crate::terminal_restore::Restore) {
+        if let Some(dir) = restore.directory.clone().filter(|d| d.is_dir()) {
+            self.set_working_directory(dir);
+        }
+        self.ivars().restore.replace(Some(restore));
+    }
+
+    /// Content waiting for the shell to start, to save again if it never did.
+    pub fn pending_restore(&self) -> Option<crate::terminal_restore::Restore> {
+        self.ivars().restore.borrow().clone()
+    }
+
+    /// All text in the terminal, scrollback included.
+    pub fn screen_text(&self) -> Option<String> {
+        let surface = self.ivars().surface.get();
+        if surface.is_null() {
+            return None;
+        }
+        let point = |coord| gt::ghostty_point_s {
+            tag: gt::GHOSTTY_POINT_SCREEN,
+            coord,
+            x: 0,
+            y: 0,
+        };
+        let selection = gt::ghostty_selection_s {
+            top_left: point(gt::GHOSTTY_POINT_COORD_TOP_LEFT),
+            bottom_right: point(gt::GHOSTTY_POINT_COORD_BOTTOM_RIGHT),
+            rectangle: false,
+        };
+        let mut text = gt::ghostty_text_s {
+            tl_px_x: 0.0,
+            tl_px_y: 0.0,
+            offset_start: 0,
+            offset_len: 0,
+            text: ptr::null(),
+            text_len: 0,
+        };
+        // SAFETY: `surface` is alive (non-null field); `text` is freed below with the same surface.
+        if !unsafe { gt::ghostty_surface_read_text(surface, selection, &raw mut text) } {
+            return None;
+        }
+        let result = (!text.text.is_null()).then(|| {
+            // SAFETY: libghostty returns `text_len` bytes at `text`, valid until freed.
+            let bytes =
+                unsafe { std::slice::from_raw_parts(text.text.cast::<u8>(), text.text_len) };
+            String::from_utf8_lossy(bytes).into_owned()
+        });
+        // SAFETY: Frees the text returned by ghostty_surface_read_text above, once.
+        unsafe { gt::ghostty_surface_free_text(surface, &raw mut text) };
+        result
+    }
+
+    /// Path of the shell's terminal device, once the shell has started.
+    fn tty_path(&self) -> Option<std::path::PathBuf> {
+        let surface = self.ivars().surface.get();
+        if surface.is_null() {
+            return None;
+        }
+        // SAFETY: `surface` is alive; the returned string is freed below.
+        let name = unsafe { gt::ghostty_surface_tty_name(surface) };
+        if name.ptr.is_null() || name.len == 0 {
+            return None;
+        }
+        // SAFETY: libghostty returns `len` bytes at `ptr`, valid until freed.
+        let bytes = unsafe { std::slice::from_raw_parts(name.ptr.cast::<u8>(), name.len) };
+        let path = std::path::PathBuf::from(String::from_utf8_lossy(bytes).into_owned());
+        // SAFETY: Frees the string returned by ghostty_surface_tty_name, once.
+        unsafe { gt::ghostty_string_free(name) };
+        Some(path)
+    }
+
+    fn columns(&self) -> usize {
+        let surface = self.ivars().surface.get();
+        if surface.is_null() {
+            return 0;
+        }
+        // SAFETY: `surface` is alive.
+        usize::from(unsafe { gt::ghostty_surface_size(surface) }.columns)
+    }
+
+    /// Writes the pending restore text to the shell's terminal device once it exists (the shell
+    /// starts on libghostty's IO thread), so it shows as output before the first prompt.
+    fn show_restore(&self) {
+        let Some(restore) = self.ivars().restore.borrow().clone() else {
+            return;
+        };
+        let view = self.retain();
+        let generation = self.ivars().surface_generation.get();
+        let tries = Cell::new(0u32);
+        let block = RcBlock::new(move |timer: NonNull<NSTimer>| {
+            tries.set(tries.get() + 1);
+            let current = view.ivars().surface_generation.get() == generation;
+            let path = current.then(|| view.tty_path()).flatten();
+            if path.is_none() && current && tries.get() < RESTORE_TRIES {
+                return;
+            }
+            // SAFETY: The timer passed to its own block is valid.
+            unsafe { timer.as_ref() }.invalidate();
+            view.ivars().restore.replace(None);
+            if let Some(path) = path {
+                crate::terminal_restore::write(&path, &restore.text, view.columns());
+            }
+        });
+        // SAFETY: Scheduled on the main run loop, which retains the repeating timer until invalidated.
+        unsafe {
+            NSTimer::scheduledTimerWithTimeInterval_repeats_block(
+                RESTORE_POLL_SECONDS,
+                true,
+                &block,
+            );
+        }
+    }
+
     pub fn set_initial_input(&self, text: &str) {
         self.ivars().initial_input.replace(CString::new(text).ok());
     }

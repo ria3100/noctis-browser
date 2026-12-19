@@ -83,6 +83,22 @@ pub(crate) struct AgentTab {
 pub(crate) const MAX_CLOSED_TABS: usize = 20;
 
 /// Saveable form of a tab; `None` for a tab with nothing open.
+/// The tab terminal's content, only while saving at quit.
+fn saved_tab_terminal(tab: &Tab) -> Option<session::SavedTerminal> {
+    if !crate::terminal_restore::capturing() {
+        return None;
+    }
+    match &tab.terminal {
+        Some(view) if view.has_surface() || view.pending_restore().is_some() => {
+            crate::terminal_restore::save(view)
+        }
+        _ => tab
+            .terminal_restore
+            .as_ref()
+            .map(crate::terminal_restore::save_restore),
+    }
+}
+
 pub(crate) fn snapshot_tab(tab: &Tab) -> Option<session::SavedTab> {
     if let Some(pending) = &tab.pending {
         return Some(session::SavedTab {
@@ -95,6 +111,7 @@ pub(crate) fn snapshot_tab(tab: &Tab) -> Option<session::SavedTab> {
             chat: tab.chat_open,
             terminal: tab.terminal_open,
             chat_session: tab.chat_session.clone(),
+            terminal_restore: saved_tab_terminal(tab),
         });
     }
     let url = tab
@@ -118,6 +135,7 @@ pub(crate) fn snapshot_tab(tab: &Tab) -> Option<session::SavedTab> {
         chat: tab.chat_open,
         terminal: tab.terminal_open,
         chat_session: tab.chat_session.clone(),
+        terminal_restore: saved_tab_terminal(tab),
     })
 }
 
@@ -133,6 +151,9 @@ impl WindowController {
                 .collapsed_spaces
                 .borrow_mut()
                 .extend(saved.collapsed);
+            for (space, terminal) in &saved.space_terminals {
+                self.restore_space_terminal(space, crate::terminal_restore::load(terminal));
+            }
             let ids: Vec<TabId> = saved
                 .tabs
                 .into_iter()
@@ -364,6 +385,10 @@ impl WindowController {
         let folder = pending.as_ref().and_then(|p| p.folder.clone());
         // Also restore the agent column, terminal and conversation. New tabs follow the "new tab"
         // setting (agents are unavailable in private windows).
+        let terminal_restore = pending
+            .as_ref()
+            .and_then(|p| p.terminal_restore.as_ref())
+            .map(crate::terminal_restore::load);
         let (chat_open, terminal_open, chat_session) = pending.as_ref().map_or_else(
             || {
                 (
@@ -394,6 +419,7 @@ impl WindowController {
             terminal_open,
             chat_session,
             terminal: None,
+            terminal_restore,
         });
         self.sort_tabs_by_space();
         self.notify_extension_tab_opened(id);

@@ -339,22 +339,83 @@ impl WindowController {
     }
 
     fn new_space_terminal_with(&self, command: Option<&str>) {
-        let Some(space_id) = self.terminal_space() else {
-            return;
-        };
-        let Some(panel) = self.ensure_terminal_panel() else {
-            return;
-        };
-        let view = terminal::add_terminal_view(self.mtm(), &panel);
-        if let Some(command) = command {
-            view.set_initial_input(&format!("{command}\n"));
+        self.open_new_space_terminal(command, None);
+    }
+
+    /// Develop > Recently Closed Terminals: reopens one as a space terminal.
+    pub(crate) fn reopen_closed_terminal(&self, index: usize) {
+        if self.can_open_space_terminal()
+            && let Some(restore) = crate::terminal_restore::take_closed(index)
+        {
+            self.open_new_space_terminal(None, Some(restore));
         }
-        if let Some(dir) = prepare_space_folder(&space_id) {
+    }
+
+    /// A space terminal created for `space_id`, not started yet.
+    fn make_space_terminal(&self, space_id: &str) -> Option<Retained<TerminalView>> {
+        let panel = self.ensure_terminal_panel()?;
+        let view = terminal::add_terminal_view(self.mtm(), &panel);
+        if let Some(dir) = prepare_space_folder(space_id) {
             view.set_working_directory(dir);
         }
         // Token for agents run inside to connect to noctis (referenced by the folder's .mcp.json).
-        if let Some(environment) = crate::agent::space_terminal_environment(&space_id) {
+        if let Some(environment) = crate::agent::space_terminal_environment(space_id) {
             view.set_environment(environment);
+        }
+        Some(view)
+    }
+
+    /// Adds a space terminal saved at the last quit to the strip, without showing it.
+    pub(crate) fn restore_space_terminal(
+        &self,
+        space_id: &str,
+        restore: crate::terminal_restore::Restore,
+    ) {
+        if crate::space::get(space_id).is_none() {
+            return;
+        }
+        let Some(view) = self.make_space_terminal(space_id) else {
+            return;
+        };
+        view.set_restore(restore);
+        let mut terminals = self.ivars().space_terminals.borrow_mut();
+        let entry = terminals.entry(space_id.to_owned()).or_default();
+        entry.views.push(view);
+        entry.selected = Some(entry.views.len() - 1);
+    }
+
+    /// Space terminals' content, only while saving at quit.
+    pub(crate) fn saved_space_terminals(&self) -> Vec<(String, crate::session::SavedTerminal)> {
+        if !crate::terminal_restore::capturing() {
+            return Vec::new();
+        }
+        let terminals = self.ivars().space_terminals.borrow();
+        terminals
+            .iter()
+            .flat_map(|(space, entry)| {
+                entry.views.iter().filter_map(move |view| {
+                    crate::terminal_restore::save(view).map(|saved| (space.clone(), saved))
+                })
+            })
+            .collect()
+    }
+
+    fn open_new_space_terminal(
+        &self,
+        command: Option<&str>,
+        restore: Option<crate::terminal_restore::Restore>,
+    ) {
+        let Some(space_id) = self.terminal_space() else {
+            return;
+        };
+        let Some(view) = self.make_space_terminal(&space_id) else {
+            return;
+        };
+        if let Some(command) = command {
+            view.set_initial_input(&format!("{command}\n"));
+        }
+        if let Some(restore) = restore {
+            view.set_restore(restore);
         }
         {
             let mut terminals = self.ivars().space_terminals.borrow_mut();
@@ -395,6 +456,7 @@ impl WindowController {
                 .and_then(|e| e.views.get(index).cloned())
         });
         if let Some(view) = view {
+            crate::terminal_restore::remember_closed(&view);
             view.destroy_surface();
             self.space_terminal_closed(&view);
         }

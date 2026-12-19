@@ -337,6 +337,16 @@ impl WindowController {
         // connecting to noctis (home in private windows, which have no space).
         if !view.has_surface() {
             self.prepare_tab_terminal(&view);
+            let restore = self
+                .ivars()
+                .tabs
+                .borrow_mut()
+                .iter_mut()
+                .find(|t| t.id == owner)
+                .and_then(|t| t.terminal_restore.take());
+            if let Some(restore) = restore {
+                view.set_restore(restore);
+            }
         }
         self.present_terminal(&view, change);
     }
@@ -509,6 +519,9 @@ impl WindowController {
     }
 
     pub(crate) fn discard_tab_terminal(&self, view: &terminal::TerminalView) {
+        if !self.is_private() && view.has_surface() {
+            crate::terminal_restore::remember_closed(view);
+        }
         view.destroy_surface();
         view.removeFromSuperview();
         let mut shown = self.ivars().terminal_view.borrow_mut();

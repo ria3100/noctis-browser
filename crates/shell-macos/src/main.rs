@@ -43,6 +43,7 @@ mod sleep_guard;
 mod space;
 mod suggestions;
 mod terminal;
+mod terminal_restore;
 mod terminal_settings;
 mod tour;
 mod translate;
@@ -78,6 +79,9 @@ fn main() {
         menu.setDelegate(Some(ProtocolObject::from_ref(&*controller)));
     }
     if let Some(menu) = menu::recently_closed_menu() {
+        menu.setDelegate(Some(ProtocolObject::from_ref(&*controller)));
+    }
+    if let Some(menu) = menu::closed_terminals_menu() {
         menu.setDelegate(Some(ProtocolObject::from_ref(&*controller)));
     }
 

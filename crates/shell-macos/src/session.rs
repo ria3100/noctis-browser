@@ -31,6 +31,14 @@ pub struct SavedTab {
     pub terminal: bool,
     /// Agent session ID of this tab's conversation.
     pub chat_session: Option<String>,
+    /// The tab terminal's folder and text, saved at quit.
+    pub terminal_restore: Option<SavedTerminal>,
+}
+
+/// A terminal's folder and the name of the file holding its text (see `terminal_restore`).
+pub struct SavedTerminal {
+    pub directory: Option<String>,
+    pub content: Option<String>,
 }
 
 pub struct SavedWindow {
@@ -47,6 +55,8 @@ pub struct SavedWindow {
     /// Left and right tab indices of the Split View, if any.
     pub split: Option<(usize, usize)>,
     pub split_ratio: Option<f64>,
+    /// Space terminals by space ID, in strip order, saved at quit.
+    pub space_terminals: Vec<(String, SavedTerminal)>,
 }
 
 /// Whether tabs were ever saved (noctis was used before).
@@ -54,7 +64,7 @@ pub fn exists() -> bool {
     path().is_some_and(|p| p.exists())
 }
 
-fn path() -> Option<PathBuf> {
+pub(crate) fn path() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("NOCTIS_SESSION_FILE") {
         return Some(PathBuf::from(path));
     }
@@ -81,6 +91,104 @@ fn dictionary(entries: Vec<(&str, Retained<AnyObject>)>) -> Retained<AnyObject> 
     object(NSDictionary::from_retained_objects(&key_refs, &values))
 }
 
+fn tab_dictionary(tab: &SavedTab) -> Retained<AnyObject> {
+    let mut entries = vec![
+        ("url", object(NSString::from_str(&tab.url))),
+        ("title", object(NSString::from_str(&tab.title))),
+    ];
+    if let Some(state) = &tab.state {
+        entries.push(("state", object(state.clone())));
+    }
+    if let Some(space) = &tab.space {
+        entries.push(("space", object(NSString::from_str(space))));
+    }
+    if tab.pinned {
+        entries.push(("pinned", object(NSNumber::numberWithBool(true))));
+    }
+    if let Some(folder) = &tab.folder {
+        entries.push(("folder", object(NSString::from_str(folder))));
+    }
+    if tab.chat {
+        entries.push(("chat", object(NSNumber::numberWithBool(true))));
+    }
+    if tab.terminal {
+        entries.push(("terminal", object(NSNumber::numberWithBool(true))));
+    }
+    if let Some(session) = &tab.chat_session {
+        entries.push(("chatSession", object(NSString::from_str(session))));
+    }
+    if let Some(terminal) = &tab.terminal_restore {
+        entries.push(("terminalRestore", terminal_dictionary(terminal, None)));
+    }
+    dictionary(entries)
+}
+
+fn terminal_dictionary(terminal: &SavedTerminal, space: Option<&str>) -> Retained<AnyObject> {
+    let mut entries = Vec::new();
+    if let Some(space) = space {
+        entries.push(("space", object(NSString::from_str(space))));
+    }
+    if let Some(directory) = &terminal.directory {
+        entries.push(("directory", object(NSString::from_str(directory))));
+    }
+    if let Some(content) = &terminal.content {
+        entries.push(("content", object(NSString::from_str(content))));
+    }
+    dictionary(entries)
+}
+
+fn read_tab(tab: &AnyObject) -> Option<SavedTab> {
+    let url = get(tab, "url")?.downcast::<NSString>().ok()?.to_string();
+    let title = get(tab, "title")
+        .and_then(|t| t.downcast::<NSString>().ok())
+        .map_or_default(|t| t.to_string());
+    let state = get(tab, "state").and_then(|s| s.downcast::<NSData>().ok());
+    // Older files store this under the `workspace` key.
+    let space = get(tab, "space")
+        .or_else(|| get(tab, "workspace"))
+        .and_then(|w| w.downcast::<NSString>().ok())
+        .map(|w| w.to_string());
+    let pinned = get(tab, "pinned")
+        .and_then(|p| p.downcast::<NSNumber>().ok())
+        .is_some_and(|p| p.boolValue());
+    let folder = get(tab, "folder")
+        .and_then(|f| f.downcast::<NSString>().ok())
+        .map(|f| f.to_string());
+    let flag = |key| {
+        get(tab, key)
+            .and_then(|v| v.downcast::<NSNumber>().ok())
+            .is_some_and(|v| v.boolValue())
+    };
+    let chat_session = get(tab, "chatSession")
+        .and_then(|s| s.downcast::<NSString>().ok())
+        .map(|s| s.to_string());
+    let terminal_restore = get(tab, "terminalRestore").map(|t| read_terminal(&t));
+    Some(SavedTab {
+        url,
+        title,
+        space,
+        state,
+        pinned,
+        folder,
+        chat: flag("chat"),
+        terminal: flag("terminal"),
+        chat_session,
+        terminal_restore,
+    })
+}
+
+fn read_terminal(dictionary: &AnyObject) -> SavedTerminal {
+    let string = |key| {
+        get(dictionary, key)
+            .and_then(|v| v.downcast::<NSString>().ok())
+            .map(|v| v.to_string())
+    };
+    SavedTerminal {
+        directory: string("directory"),
+        content: string("content"),
+    }
+}
+
 pub fn save(windows: &[SavedWindow]) {
     let Some(path) = path() else {
         return;
@@ -88,38 +196,7 @@ pub fn save(windows: &[SavedWindow]) {
     let windows: Vec<Retained<AnyObject>> = windows
         .iter()
         .map(|window| {
-            let tabs: Vec<Retained<AnyObject>> = window
-                .tabs
-                .iter()
-                .map(|tab| {
-                    let mut entries = vec![
-                        ("url", object(NSString::from_str(&tab.url))),
-                        ("title", object(NSString::from_str(&tab.title))),
-                    ];
-                    if let Some(state) = &tab.state {
-                        entries.push(("state", object(state.clone())));
-                    }
-                    if let Some(space) = &tab.space {
-                        entries.push(("space", object(NSString::from_str(space))));
-                    }
-                    if tab.pinned {
-                        entries.push(("pinned", object(NSNumber::numberWithBool(true))));
-                    }
-                    if let Some(folder) = &tab.folder {
-                        entries.push(("folder", object(NSString::from_str(folder))));
-                    }
-                    if tab.chat {
-                        entries.push(("chat", object(NSNumber::numberWithBool(true))));
-                    }
-                    if tab.terminal {
-                        entries.push(("terminal", object(NSNumber::numberWithBool(true))));
-                    }
-                    if let Some(session) = &tab.chat_session {
-                        entries.push(("chatSession", object(NSString::from_str(session))));
-                    }
-                    dictionary(entries)
-                })
-                .collect();
+            let tabs: Vec<Retained<AnyObject>> = window.tabs.iter().map(tab_dictionary).collect();
             let collapsed: Vec<Retained<NSString>> = window
                 .collapsed
                 .iter()
@@ -151,6 +228,17 @@ pub fn save(windows: &[SavedWindow]) {
             }
             if let Some(frame) = &window.frame {
                 entries.push(("frame", object(NSString::from_str(frame))));
+            }
+            if !window.space_terminals.is_empty() {
+                let terminals: Vec<Retained<AnyObject>> = window
+                    .space_terminals
+                    .iter()
+                    .map(|(space, terminal)| terminal_dictionary(terminal, Some(space)))
+                    .collect();
+                entries.push((
+                    "spaceTerminals",
+                    object(NSArray::from_retained_slice(&terminals)),
+                ));
             }
             dictionary(entries)
         })
@@ -193,43 +281,7 @@ pub fn load() -> Vec<SavedWindow> {
                 .downcast::<NSArray>()
                 .ok()?
                 .iter()
-                .filter_map(|tab| {
-                    let url = get(&tab, "url")?.downcast::<NSString>().ok()?.to_string();
-                    let title = get(&tab, "title")
-                        .and_then(|t| t.downcast::<NSString>().ok())
-                        .map_or_default(|t| t.to_string());
-                    let state = get(&tab, "state").and_then(|s| s.downcast::<NSData>().ok());
-                    // Older files store this under the `workspace` key.
-                    let space = get(&tab, "space")
-                        .or_else(|| get(&tab, "workspace"))
-                        .and_then(|w| w.downcast::<NSString>().ok())
-                        .map(|w| w.to_string());
-                    let pinned = get(&tab, "pinned")
-                        .and_then(|p| p.downcast::<NSNumber>().ok())
-                        .is_some_and(|p| p.boolValue());
-                    let folder = get(&tab, "folder")
-                        .and_then(|f| f.downcast::<NSString>().ok())
-                        .map(|f| f.to_string());
-                    let flag = |key| {
-                        get(&tab, key)
-                            .and_then(|v| v.downcast::<NSNumber>().ok())
-                            .is_some_and(|v| v.boolValue())
-                    };
-                    let chat_session = get(&tab, "chatSession")
-                        .and_then(|s| s.downcast::<NSString>().ok())
-                        .map(|s| s.to_string());
-                    Some(SavedTab {
-                        url,
-                        title,
-                        space,
-                        state,
-                        pinned,
-                        folder,
-                        chat: flag("chat"),
-                        terminal: flag("terminal"),
-                        chat_session,
-                    })
-                })
+                .filter_map(|tab| read_tab(&tab))
                 .collect();
             let active = get(&window, "active")
                 .and_then(|a| a.downcast::<NSNumber>().ok())
@@ -266,6 +318,17 @@ pub fn load() -> Vec<SavedWindow> {
             let terminal_height = number("terminalHeight");
             let split = split_pair(&window, tabs.len());
             let split_ratio = number("splitRatio").filter(|r| *r < 1.0);
+            let space_terminals = get(&window, "spaceTerminals")
+                .and_then(|t| t.downcast::<NSArray>().ok())
+                .map_or_default(|terminals| {
+                    terminals
+                        .iter()
+                        .filter_map(|t| {
+                            let space = get(&t, "space")?.downcast::<NSString>().ok()?;
+                            Some((space.to_string(), read_terminal(&t)))
+                        })
+                        .collect()
+                });
             let sidebar_hidden = get(&window, "sidebarHidden")
                 .and_then(|v| v.downcast::<NSNumber>().ok())
                 .map(|v| v.boolValue());
@@ -279,6 +342,7 @@ pub fn load() -> Vec<SavedWindow> {
                 terminal_height,
                 split,
                 split_ratio,
+                space_terminals,
             })
         })
         .collect()
