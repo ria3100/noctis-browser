@@ -92,3 +92,5 @@ settings-agent-confirm-site = Beim ersten Mal pro Website
 settings-agent-confirm-risky = Nur schwer rückgängig zu machende
 settings-search-suggestions = Vorschläge der Suchmaschine
 settings-search-suggestions-description = Sendet deine Eingabe in der Adressleiste an die Suchmaschine, um deren Vorschläge zu zeigen (Google, DuckDuckGo und Brave Search). Nie in privaten Fenstern
+settings-terminal-prevent-sleep = Ruhezustand während der Ausführung verhindern
+settings-terminal-prevent-sleep-description = Hält den Mac wach, während ein Terminal einen Befehl ausführt oder ein Agent arbeitet. Der Bildschirm kann sich trotzdem ausschalten.

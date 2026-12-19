@@ -39,6 +39,7 @@ mod shortcuts;
 mod site_data;
 mod site_permissions;
 mod site_permissions_window;
+mod sleep_guard;
 mod space;
 mod suggestions;
 mod terminal;

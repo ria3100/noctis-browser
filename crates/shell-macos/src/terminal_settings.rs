@@ -17,6 +17,7 @@ const DEFAULTS_SCROLLBACK: &str = "TerminalScrollbackMegabytes";
 const DEFAULTS_OPTION_AS_META: &str = "TerminalOptionAsMeta";
 /// Absent means on.
 const DEFAULTS_NOTIFY: &str = "TerminalNotifyFinished";
+const DEFAULTS_PREVENT_SLEEP: &str = "TerminalPreventSleep";
 
 /// Ghostty themes used when no theme name is set and the colors must suit a light background.
 const DEFAULT_LIGHT_THEME: &str = "Builtin Light";
@@ -148,6 +149,18 @@ pub(crate) fn notify_finished() -> bool {
 
 pub(crate) fn set_notify_finished(on: bool) {
     NSUserDefaults::standardUserDefaults().setBool_forKey(on, &NSString::from_str(DEFAULTS_NOTIFY));
+}
+
+/// On by default.
+pub(crate) fn prevent_sleep() -> bool {
+    let defaults = NSUserDefaults::standardUserDefaults();
+    let key = NSString::from_str(DEFAULTS_PREVENT_SLEEP);
+    defaults.objectForKey(&key).is_none() || defaults.boolForKey(&key)
+}
+
+pub(crate) fn set_prevent_sleep(on: bool) {
+    NSUserDefaults::standardUserDefaults()
+        .setBool_forKey(on, &NSString::from_str(DEFAULTS_PREVENT_SLEEP));
 }
 
 /// Ghostty configuration lines for the current settings, loaded after the user's config files.

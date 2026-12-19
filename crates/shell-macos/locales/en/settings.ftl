@@ -92,3 +92,5 @@ settings-agent-confirm-site = First Time on Each Site
 settings-agent-confirm-risky = Only Hard-to-Undo Actions
 settings-search-suggestions = Search Engine Suggestions
 settings-search-suggestions-description = Sends what you type in the address bar to the search engine to show its suggestions (Google, DuckDuckGo and Brave Search). Never in private windows
+settings-terminal-prevent-sleep = Prevent Sleep While Running
+settings-terminal-prevent-sleep-description = Keeps the Mac awake while a terminal runs a command or an agent is working. The display can still turn off.

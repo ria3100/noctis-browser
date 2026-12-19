@@ -108,6 +108,14 @@ impl WindowController {
                 control: self
                     .settings_switch(settings::notify_finished(), sel!(terminalNotifyChanged:)),
             },
+            Row {
+                title: tr!("settings-terminal-prevent-sleep"),
+                description: Some(tr!("settings-terminal-prevent-sleep-description")),
+                control: self.settings_switch(
+                    settings::prevent_sleep(),
+                    sel!(terminalPreventSleepChanged:),
+                ),
+            },
         ]
     }
 
@@ -181,4 +189,9 @@ pub(super) fn option_as_meta_changed(sender: &NSSwitch) {
 
 pub(super) fn notify_changed(sender: &NSSwitch) {
     settings::set_notify_finished(is_on(sender));
+}
+
+pub(super) fn prevent_sleep_changed(sender: &NSSwitch) {
+    settings::set_prevent_sleep(is_on(sender));
+    crate::sleep_guard::refresh();
 }

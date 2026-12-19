@@ -1995,6 +1995,11 @@ define_class!(
             terminal_settings_rows::notify_changed(sender);
         }
 
+        #[unsafe(method(terminalPreventSleepChanged:))]
+        fn terminal_prevent_sleep_changed(&self, sender: &objc2_app_kit::NSSwitch) {
+            terminal_settings_rows::prevent_sleep_changed(sender);
+        }
+
         #[unsafe(method(closeWindowShortcutChanged:))]
         fn close_window_shortcut_changed(&self, sender: &objc2_app_kit::NSSwitch) {
             settings::set_close_window_shortcut_enabled(

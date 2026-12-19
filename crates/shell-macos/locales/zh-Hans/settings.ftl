@@ -89,3 +89,5 @@ settings-agent-confirm-site = 每个网站仅首次
 settings-agent-confirm-risky = 仅难以撤销的操作
 settings-search-suggestions = 搜索引擎建议
 settings-search-suggestions-description = 将你在地址栏中输入的内容发送给搜索引擎以显示其建议（Google、DuckDuckGo 和 Brave Search）。无痕浏览窗口中从不发送
+settings-terminal-prevent-sleep = 运行时阻止睡眠
+settings-terminal-prevent-sleep-description = 终端运行命令或代理正在工作时，阻止 Mac 进入睡眠。显示器仍可关闭。

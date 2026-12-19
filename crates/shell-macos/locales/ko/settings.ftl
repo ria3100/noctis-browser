@@ -89,3 +89,5 @@ settings-agent-confirm-site = 사이트마다 처음만
 settings-agent-confirm-risky = 되돌리기 어려운 동작만
 settings-search-suggestions = 검색 엔진 제안
 settings-search-suggestions-description = 주소 막대에 입력한 내용을 검색 엔진으로 보내 제안을 표시합니다(Google, DuckDuckGo, Brave Search). 개인정보 보호 윈도우에서는 보내지 않습니다
+settings-terminal-prevent-sleep = 실행 중 잠자기 방지
+settings-terminal-prevent-sleep-description = 터미널에서 명령을 실행하거나 에이전트가 작업하는 동안 Mac이 잠자지 않도록 합니다. 디스플레이는 꺼질 수 있습니다.

@@ -89,3 +89,5 @@ settings-agent-confirm-site = サイトごとに最初だけ
 settings-agent-confirm-risky = 取り消しにくい操作だけ
 settings-search-suggestions = 検索エンジンの候補
 settings-search-suggestions-description = アドレスバーに入力した文字を検索エンジンに送り、候補を表示します（Google・DuckDuckGo・Brave Search）。プライベートウィンドウでは送りません
+settings-terminal-prevent-sleep = 実行中はスリープしない
+settings-terminal-prevent-sleep-description = ターミナルでコマンドを実行中、またはエージェントが作業中は Mac をスリープさせません。ディスプレイはオフになります。

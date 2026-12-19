@@ -36,6 +36,7 @@ thread_local! {
 /// `exit_code` is negative when unknown.
 pub(crate) fn terminal_command_finished(view: &TerminalView, exit_code: i16, duration: Duration) {
     super::terminal_attention::mark(view);
+    crate::sleep_guard::refresh();
     if duration < NOTIFY_AFTER || watched(view) || !crate::terminal_settings::notify_finished() {
         return;
     }

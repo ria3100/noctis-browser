@@ -89,3 +89,5 @@ settings-agent-confirm-site = 每個網站僅首次
 settings-agent-confirm-risky = 僅難以復原的操作
 settings-search-suggestions = 搜尋引擎建議
 settings-search-suggestions-description = 將你在網址列中輸入的內容傳送給搜尋引擎以顯示其建議（Google、DuckDuckGo 和 Brave Search）。私密瀏覽視窗中一律不傳送
+settings-terminal-prevent-sleep = 執行時防止睡眠
+settings-terminal-prevent-sleep-description = 終端機執行指令或代理程式正在工作時，防止 Mac 進入睡眠。顯示器仍可關閉。
