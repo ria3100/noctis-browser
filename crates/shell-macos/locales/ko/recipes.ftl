@@ -42,6 +42,7 @@ recipes-variable-label = { $name }:
 
 recipes-notification-title = 레시피 ‘{ $name }’
 recipes-notification-approval = 작업 승인을 기다리고 있습니다. 클릭하여 대화를 여십시오.
+recipes-notification-unconfirmed = 1시간 안에 확인되지 않아 중단했습니다. 클릭하여 대화를 여십시오.
 recipes-notification-finished = 레시피 ‘{ $name }’ 완료
 recipes-notification-open = 클릭하여 대화를 여십시오.
 

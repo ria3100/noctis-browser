@@ -42,6 +42,7 @@ recipes-variable-label = { $name }：
 
 recipes-notification-title = 配方「{ $name }」
 recipes-notification-approval = 正在等待你核准操作。按一下以打開對話。
+recipes-notification-unconfirmed = 由於 1 小時內未確認該動作，已中止。按一下以打開對話。
 recipes-notification-finished = 配方「{ $name }」已完成
 recipes-notification-open = 按一下以打開對話。
 

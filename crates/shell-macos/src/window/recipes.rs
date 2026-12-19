@@ -5,7 +5,8 @@
 //! Running agent recipes (definitions live in `crate::agent_recipes`).
 //!
 //! Manual runs open the conversation in the agent column. Scheduled runs start in the background
-//! and post a macOS notification when the reply finishes or an approval is pending.
+//! and post a macOS notification when the reply finishes. Confirmations in any recipe's conversation
+//! are notified and wait an hour (see `crate::agent`).
 
 use std::cell::{Cell, RefCell};
 use std::ptr::NonNull;
@@ -36,7 +37,6 @@ struct Running {
     name: String,
     started: Instant,
     busy_seen: bool,
-    approval_notified: bool,
 }
 
 thread_local! {
@@ -82,7 +82,6 @@ fn run_due_recipes() {
                         name: recipe.name.clone(),
                         started: Instant::now(),
                         busy_seen: false,
-                        approval_notified: false,
                     });
                 });
             }
@@ -99,14 +98,6 @@ fn check_running() {
             }
             let busy = agent::is_busy(run.session);
             run.busy_seen |= busy;
-            if agent::has_pending_approval(run.session) && !run.approval_notified {
-                run.approval_notified = true;
-                crate::notifications::notify_agent(
-                    run.session.raw(),
-                    &tr!("recipes-notification-title", name = run.name.as_str()),
-                    &tr!("recipes-notification-approval"),
-                );
-            }
             let finished = !busy && (run.busy_seen || run.started.elapsed() > START_TIMEOUT);
             if finished {
                 crate::notifications::notify_agent(
@@ -150,7 +141,7 @@ fn last_reply(session: SessionId) -> String {
 /// Returns `None` if the recipe's space no longer exists.
 fn start_recipe(recipe: &Recipe, prompt: &str) -> Option<SessionId> {
     crate::space::get(&recipe.space)?;
-    let session = agent::create_session(&recipe.space, recipe.kind)?;
+    let session = agent::create_recipe_session(&recipe.space, recipe.kind, &recipe.name)?;
     agent::send_prompt(session, prompt, &[]);
     Some(session)
 }

@@ -46,6 +46,7 @@ recipes-variable-label = { $name } :
 
 recipes-notification-title = Recette « { $name } »
 recipes-notification-approval = Une action attend votre approbation. Cliquez pour ouvrir la conversation.
+recipes-notification-unconfirmed = Interrompu, car l’action n’a pas été confirmée dans l’heure. Cliquez pour ouvrir la conversation.
 recipes-notification-finished = Recette « { $name } » terminée
 recipes-notification-open = Cliquez pour ouvrir la conversation.
 

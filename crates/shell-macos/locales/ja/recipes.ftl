@@ -41,6 +41,7 @@ recipes-variable-label = { $name }:
 
 recipes-notification-title = レシピ「{ $name }」
 recipes-notification-approval = 操作の確認を待っています。押すと会話を開きます。
+recipes-notification-unconfirmed = 1 時間以内に確認されなかったため中断しました。押すと会話を開きます。
 recipes-notification-finished = レシピ「{ $name }」が終わりました
 recipes-notification-open = 押すと会話を開きます。
 

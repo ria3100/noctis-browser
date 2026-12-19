@@ -81,6 +81,8 @@ pub(crate) struct Session {
     next_approval: u64,
     /// Session used by the external agent in the space's terminal (one per space).
     terminal: bool,
+    /// The recipe that started this conversation: confirmations wait longer and are notified.
+    recipe: Option<String>,
 }
 
 impl Session {
@@ -134,10 +136,24 @@ fn notify(update: Update) {
 
 /// `None` if the socket cannot be opened.
 pub(crate) fn create_session(space: &str, kind: AgentKind) -> Option<SessionId> {
-    create_session_for(space, kind, false)
+    create_session_for(space, kind, false, None)
 }
 
-fn create_session_for(space: &str, kind: AgentKind, terminal: bool) -> Option<SessionId> {
+/// A conversation started by the recipe named `recipe`.
+pub(crate) fn create_recipe_session(
+    space: &str,
+    kind: AgentKind,
+    recipe: &str,
+) -> Option<SessionId> {
+    create_session_for(space, kind, false, Some(recipe.to_owned()))
+}
+
+fn create_session_for(
+    space: &str,
+    kind: AgentKind,
+    terminal: bool,
+    recipe: Option<String>,
+) -> Option<SessionId> {
     let key = uuid_v4(random_bytes()?);
     let id = insert_session(SavedSession {
         key,
@@ -150,6 +166,7 @@ fn create_session_for(space: &str, kind: AgentKind, terminal: bool) -> Option<Se
         settings: ModelSettings::default(),
         token: None,
         terminal,
+        recipe,
     })?;
     save(id);
     notify(Update::List);
@@ -168,6 +185,7 @@ struct SavedSession {
     /// External agent token; stays stable across launches because it is written into the agent's config.
     token: Option<String>,
     terminal: bool,
+    recipe: Option<String>,
 }
 
 fn insert_session(saved: SavedSession) -> Option<SessionId> {
@@ -201,6 +219,7 @@ fn insert_session(saved: SavedSession) -> Option<SessionId> {
             approvals: Vec::new(),
             next_approval: 0,
             terminal: saved.terminal,
+            recipe: saved.recipe,
         });
     });
     Some(id)
@@ -269,6 +288,7 @@ fn read_saved(dir: &std::path::Path) -> Option<SavedSession> {
             .filter(|t| t.len() == 64 && t.chars().all(|c| c.is_ascii_hexdigit()))
             .map(str::to_owned),
         terminal: meta["terminal"] == true,
+        recipe: meta["recipe"].as_str().map(str::to_owned),
     })
 }
 
@@ -293,6 +313,9 @@ fn save(id: SessionId) {
         }
         if session.terminal {
             meta["terminal"] = json!(true);
+        }
+        if let Some(recipe) = &session.recipe {
+            meta["recipe"] = json!(recipe);
         }
         process::write_session_files(
             &session.key,
@@ -463,12 +486,15 @@ fn agent_event(id: SessionId, event: &AgentEvent) {
 /// Seconds to wait for an answer before treating a confirmation as declined.
 const APPROVAL_TIMEOUT: f64 = 45.0;
 
+/// The same for conversations started by a recipe, which often run unattended.
+const RECIPE_APPROVAL_TIMEOUT: f64 = 60.0 * 60.0;
+
 /// How the user answered a confirmation.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Answer {
     Allowed,
     Denied,
-    /// Nothing within APPROVAL_TIMEOUT.
+    /// Nothing within APPROVAL_TIMEOUT (RECIPE_APPROVAL_TIMEOUT for recipes).
     NoResponse,
 }
 
@@ -481,7 +507,7 @@ impl Answer {
     pub(super) fn refusal(self, action: &str) -> String {
         if self == Self::NoResponse {
             format!(
-                "the user did not respond to the confirmation within {APPROVAL_TIMEOUT:.0} s, so {action} was not done; ask the user what to do instead"
+                "the user did not respond to the confirmation in time, so {action} was not done; ask the user what to do instead"
             )
         } else {
             format!("the user did not allow {action}; ask the user what to do instead")
@@ -646,6 +672,7 @@ fn ask_approval(
         (tab, text, per_site)
     });
     let added = with_session(id, |s| {
+        let recipe = s.recipe.clone();
         s.next_approval += 1;
         let approval = format!("a{}", s.next_approval);
         s.approvals.push((approval.clone(), done));
@@ -656,9 +683,9 @@ fn ask_approval(
             reason,
             state: Approval::Pending,
         });
-        (approval, change)
+        (approval, change, recipe)
     });
-    let Some((approval, change)) = added else {
+    let Some((approval, change, recipe)) = added else {
         return;
     };
     notify(Update::Changed(id, change));
@@ -666,10 +693,22 @@ fn ask_approval(
         crate::window::approval_bar::show(tab, id, &approval, text, per_site);
     }
     crate::chat::reveal(id);
-    exec::after(APPROVAL_TIMEOUT, move || expire_approval(id, &approval));
+    let timeout = match &recipe {
+        Some(name) => {
+            crate::notifications::notify_agent(
+                id.raw(),
+                &tr!("recipes-notification-title", name = name.as_str()),
+                &tr!("recipes-notification-approval"),
+            );
+            RECIPE_APPROVAL_TIMEOUT
+        }
+        None => APPROVAL_TIMEOUT,
+    };
+    exec::after(timeout, move || expire_approval(id, &approval));
 }
 
-/// Declines a confirmation still unanswered after APPROVAL_TIMEOUT.
+/// Declines a confirmation still unanswered after its timeout. A recipe's conversation then stops
+/// its turn and says so in a notification.
 fn expire_approval(id: SessionId, approval: &str) {
     let done = with_session(id, |s| {
         let index = s.approvals.iter().position(|(a, _)| a == approval)?;
@@ -682,6 +721,18 @@ fn expire_approval(id: SessionId, approval: &str) {
     set_approval_state(id, approval, Approval::Denied);
     save(id);
     done(Answer::NoResponse);
+    let Some(Some(recipe)) = with_session(id, |s| s.recipe.clone()) else {
+        return;
+    };
+    if is_busy(id) {
+        finish_turn(id);
+        cancel(id);
+    }
+    crate::notifications::notify_agent(
+        id.raw(),
+        &tr!("recipes-notification-title", name = recipe.as_str()),
+        &tr!("recipes-notification-unconfirmed"),
+    );
 }
 
 /// Handles the chat's answer; an allow is recorded as a site permission in the space.
@@ -856,7 +907,7 @@ pub(crate) fn space_terminal_environment(space: &str) -> Option<Vec<(String, Str
     });
     let id = match existing {
         Some(id) => id,
-        None => create_session_for(space, AgentKind::External, true)?,
+        None => create_session_for(space, AgentKind::External, true, None)?,
     };
     let (socket, token) = with_session(id, |s| {
         (
