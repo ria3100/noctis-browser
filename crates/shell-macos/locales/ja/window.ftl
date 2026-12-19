@@ -38,6 +38,9 @@ window-translating = 翻訳しています（押すと原文に戻す）
 window-show-original = 原文を表示
 window-blocker-off = { $domain } ではブロックしていません（押すとブロックする）
 window-blocker-on = { $domain } で広告とトラッカーをブロックしています（押すと止める）
+window-popups-blocked = このページのポップアップをブロックしました
+window-popups-open = { $url } を開く
+window-popups-always-allow = { $site } のポップアップを常に許可
 
 window-permission-camera = カメラ
 window-permission-microphone = マイク

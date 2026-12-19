@@ -389,6 +389,7 @@ impl WindowController {
             folder,
             last_active: std::time::Instant::now(),
             has_password_field: false,
+            blocked_popups: None,
             chat_open,
             terminal_open,
             chat_session,
@@ -668,6 +669,7 @@ impl WindowController {
         self.refresh_blocker_button();
         self.refresh_translate_button();
         self.refresh_password_button();
+        self.refresh_popup_button();
         let Some(web_view) = self.active_web_view() else {
             return;
         };

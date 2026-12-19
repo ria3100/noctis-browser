@@ -27,6 +27,7 @@ mod page_web_view;
 mod palette;
 pub(crate) mod passwords;
 mod peek;
+mod popups;
 mod reader;
 mod recipe_settings;
 mod recipes;
@@ -248,6 +249,8 @@ pub(crate) struct Tab {
     last_active: std::time::Instant,
     /// Shows the key button in the address bar.
     has_password_field: bool,
+    /// Shows the blocked pop-ups button in the address bar.
+    blocked_popups: Option<popups::BlockedPopups>,
     /// Whether the agent column and bottom terminal are open for this tab.
     chat_open: bool,
     terminal_open: bool,
@@ -314,6 +317,7 @@ pub(crate) struct Ivars {
     translate_button: OnceCell<Retained<NSButton>>,
     reader_button: OnceCell<Retained<NSButton>>,
     password_button: OnceCell<Retained<NSButton>>,
+    popup_button: OnceCell<Retained<NSButton>>,
     extensions_stack: OnceCell<Retained<NSStackView>>,
     extensions_button: OnceCell<Retained<NSButton>>,
     /// Hidden when there are no extensions.
@@ -782,6 +786,7 @@ define_class!(
                 self.set_translation(tab, translation::Translation::Original);
                 crate::agent::translate::forget_page(tab.raw());
                 self.set_has_password_field(tab, false);
+                self.clear_blocked_popups(tab);
             }
         }
 
@@ -828,8 +833,10 @@ define_class!(
             // (and uses the opener's configuration).
             let activation =
                 link_new_tab_disposition(navigation_action).unwrap_or(Activation::Foreground);
-            let space = self.space_of(web_view);
-            Some(self.insert_tab_after_active(space, configuration, activation))
+            self.allows_popup(web_view, navigation_action).then(|| {
+                let space = self.space_of(web_view);
+                self.insert_tab_after_active(space, configuration, activation)
+            })
         }
 
         #[unsafe(method(webViewDidClose:))]
@@ -1768,6 +1775,21 @@ define_class!(
             if let Some(space) = self.space_for_tag(sender_tag(sender)) {
                 self.confirm_delete_space(space);
             }
+        }
+
+        #[unsafe(method(showBlockedPopups:))]
+        fn show_blocked_popups_action(&self, sender: &NSView) {
+            self.show_blocked_popups(sender);
+        }
+
+        #[unsafe(method(openBlockedPopup:))]
+        fn open_blocked_popup_action(&self, sender: &NSMenuItem) {
+            self.open_blocked_popup(sender);
+        }
+
+        #[unsafe(method(allowPopupsOnSite:))]
+        fn allow_popups_on_site_action(&self, sender: Option<&AnyObject>) {
+            self.allow_popups_on_site(sender);
         }
 
         #[unsafe(method(toggleSiteContentBlocking:))]

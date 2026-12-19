@@ -38,6 +38,9 @@ window-translating = 正在翻譯（按一下以顯示原文）
 window-show-original = 顯示原文
 window-blocker-off = 未在 { $domain } 上阻擋（按一下以阻擋）
 window-blocker-on = 正在 { $domain } 上阻擋廣告和追蹤器（按一下以停止）
+window-popups-blocked = 已阻擋此頁面的彈出式視窗
+window-popups-open = 開啟 { $url }
+window-popups-always-allow = 一律允許 { $site } 的彈出式視窗
 
 # Inserted as { $what } into the site permission prompt, e.g. "example.com wants to use your camera".
 window-permission-camera = 你的相機

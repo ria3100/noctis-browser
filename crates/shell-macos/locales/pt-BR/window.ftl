@@ -38,6 +38,9 @@ window-translating = Traduzindo (clique para mostrar o original)
 window-show-original = Mostrar original
 window-blocker-off = Sem bloqueio em { $domain } (clique para bloquear)
 window-blocker-on = Bloqueando anúncios e rastreadores em { $domain } (clique para parar)
+window-popups-blocked = Pop-ups bloqueados nesta página
+window-popups-open = Abrir { $url }
+window-popups-always-allow = Sempre Permitir Pop-ups em { $site }
 
 # Inserted as { $what } into the site permission prompt, e.g. "example.com wants to use your camera".
 window-permission-camera = a câmera

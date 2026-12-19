@@ -38,6 +38,9 @@ window-translating = 번역 중(클릭하여 원본 보기)
 window-show-original = 원본 보기
 window-blocker-off = { $domain }에서 차단하지 않음(클릭하여 차단)
 window-blocker-on = { $domain }에서 광고 및 추적기 차단 중(클릭하여 중단)
+window-popups-blocked = 이 페이지의 팝업을 차단함
+window-popups-open = { $url } 열기
+window-popups-always-allow = { $site }에서 팝업 항상 허용
 
 # Inserted as { $what } into the site permission prompt, e.g. "example.com wants to use your camera".
 window-permission-camera = 카메라

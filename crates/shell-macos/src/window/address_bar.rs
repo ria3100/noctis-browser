@@ -174,8 +174,16 @@ impl WindowController {
         address_bar
     }
 
-    fn make_trailing_buttons(&self) -> (Retained<NSStackView>, [Retained<NSButton>; 5]) {
+    fn make_trailing_buttons(&self) -> (Retained<NSStackView>, [Retained<NSButton>; 6]) {
         let mtm = self.mtm();
+        let popup_button = secondary_symbol_button(
+            mtm,
+            super::popups::POPUP_BLOCKED_SYMBOL,
+            &tr!("window-popups-blocked"),
+            self,
+            sel!(showBlockedPopups:),
+        );
+        popup_button.setToolTip(Some(&NSString::from_str(&tr!("window-popups-blocked"))));
         let password_button = secondary_symbol_button(
             mtm,
             PASSWORD_SYMBOL,
@@ -214,6 +222,7 @@ impl WindowController {
         );
         let trailing = NSStackView::stackViewWithViews(
             &NSArray::from_slice(&[
+                popup_button.as_super().as_super(),
                 password_button.as_super().as_super(),
                 reader_button.as_super().as_super(),
                 translate_button.as_super().as_super(),
@@ -225,6 +234,7 @@ impl WindowController {
         trailing.setSpacing(TRAILING_BUTTON_SPACING);
         trailing.setTranslatesAutoresizingMaskIntoConstraints(false);
         for button in [
+            &popup_button,
             &password_button,
             &reader_button,
             &translate_button,
@@ -236,6 +246,7 @@ impl WindowController {
         (
             trailing,
             [
+                popup_button,
                 password_button,
                 reader_button,
                 translate_button,
@@ -304,6 +315,7 @@ impl WindowController {
         let (
             trailing,
             [
+                popup_button,
                 password_button,
                 reader_button,
                 translate_button,
@@ -348,6 +360,7 @@ impl WindowController {
         let _ = ivars.translate_button.set(translate_button);
         let _ = ivars.reader_button.set(reader_button);
         let _ = ivars.password_button.set(password_button);
+        let _ = ivars.popup_button.set(popup_button);
         let _ = ivars.blocker_button.set(blocker_button);
         let _ = ivars
             .security_button

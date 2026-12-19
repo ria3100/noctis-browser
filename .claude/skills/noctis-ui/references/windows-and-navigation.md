@@ -29,7 +29,7 @@ make the page a rounded panel slightly smaller than the window, and surround it 
 - Items: `ITEM_NAVIGATION` (left; a single item with the sidebar, back, forward, and reload buttons in an `NSStackView`),
   `ITEM_ADDRESS` (center, `setCenteredItemIdentifiers`), `ITEM_EXTENSIONS` (web extensions: the puzzle button plus buttons for extensions set to show in the toolbar (「ツールバーに表示」); the whole item is hidden when no extensions are installed; `window/extension_toolbar.rs`), `ITEM_DOWNLOADS` (hidden unless a download is running or one ended within the last hour; a `DownloadRing` drawn over the icon shows overall progress; clicking shows an `NSPopover` with recent downloads and Show All Downloads (「すべてのダウンロードを表示」); `window/downloads_button.rs`), `ITEM_CHAT` (toggles the agent column; accent color while open; not present in private windows), `ITEM_MORE` (far right; shows a menu below the button).
 - Address field text is white in the dark theme (`ui::appearance_color`; the standard color leans gray). In Split View, the capsule for the side that is not the target of actions stays `secondaryLabelColor`.
-- At the right end of the address bar (`window/address_bar.rs`), an `NSStackView` holds the key (opens the Passwords app), reader mode, translate, the ad-block shield, and the star (bookmark)
+- At the right end of the address bar (`window/address_bar.rs`), an `NSStackView` holds the blocked pop-ups button (`window/popups.rs`; shown when the page's pop-ups were blocked, opens a menu to open one or always allow the site), the key (opens the Passwords app), reader mode, translate, the ad-block shield, and the star (bookmark)
   (`secondary_symbol_button`; hidden on pages where they don't apply, and the stack closes the gap). Translate is tinted
   with the accent color while translating and after translation. The shield toggles per domain of the current page and shows `shield.slash` when blocking is off.
   The key (`key`, `window/passwords.rs`) appears only when the page has an `input[type=password]`. A script running in the client world
@@ -267,7 +267,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
 - Settings (`window/settings_window.rs`) is not an auxiliary window; it shows a `SettingsOverlay` over the main window's content below the toolbar
   (the toolbar stays). The left is a category column with the same width and backdrop as the sidebar (× at the top right,
   title "Settings" (「設定」), selected row filled like the sidebar's current tab); the right is a rounded panel like the page panel. It also closes on Esc and on switching to another tab (`activate_tab`).
-  While open, the address bar shows `noctis://settings/<category>`, and the key, reader mode, translate, ad block, and star are hidden.
+  While open, the address bar shows `noctis://settings/<category>`, and the blocked pop-ups button, key, reader mode, translate, ad block, and star are hidden.
   Entering a settings URL in the address bar opens it (`parse_settings_url`); entering any other URL closes it and opens that page.
   Settings sheets and panels (clear confirmation, extension file selection) are shown on the main window (`settings_window()`).
   Settings are grouped in rounded cards under headings, built with `ui::form` (full width of the right panel, minimum 480pt; description wrap width is updated when the width changes).

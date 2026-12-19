@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Per-site permissions (notifications, camera, microphone, location, agent actions), stored per space.
+//! Per-site permissions (notifications, camera, microphone, location, agent actions, pop-ups), stored per space.
 //!
 //! Stored in NSUserDefaults under `SitePermissions.{space id}` as `{ "kind origin": allowed }` and
 //! `{ "lastUsed origin": unix seconds }`. Kept in memory only for temporary profiles; unused in private windows.
@@ -30,15 +30,18 @@ pub(crate) enum Permission {
     Geolocation,
     /// An AI agent operating the site's pages; asked only the first time.
     AgentActions,
+    /// Windows opened without a click or key press; never asked, set from the address bar.
+    Popups,
 }
 
 impl Permission {
-    pub(crate) const ALL: [Self; 5] = [
+    pub(crate) const ALL: [Self; 6] = [
         Self::Notifications,
         Self::Camera,
         Self::Microphone,
         Self::Geolocation,
         Self::AgentActions,
+        Self::Popups,
     ];
 
     pub(crate) fn title(self) -> String {
@@ -48,6 +51,7 @@ impl Permission {
             Self::Microphone => tr!("privacy-permission-microphone"),
             Self::Geolocation => tr!("privacy-permission-location"),
             Self::AgentActions => tr!("privacy-permission-agent-actions"),
+            Self::Popups => tr!("privacy-permission-popups"),
         }
     }
 
@@ -59,6 +63,7 @@ impl Permission {
             Self::Microphone => "microphone",
             Self::Geolocation => "geolocation",
             Self::AgentActions => "agent",
+            Self::Popups => "popups",
         }
     }
 
