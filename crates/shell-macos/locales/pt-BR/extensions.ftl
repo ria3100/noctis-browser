@@ -70,3 +70,4 @@ extensions-error-temporary-folder = Não é possível criar uma pasta temporári
 extensions-error-not-store-url = Digite o URL da página de uma extensão na Chrome Web Store
 extensions-error-no-directory = Não há local para armazenar extensões
 extensions-error-unknown = Erro desconhecido
+extensions-add-to-noctis = Adicionar ao noctis

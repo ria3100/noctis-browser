@@ -214,7 +214,10 @@ impl WindowController {
         alert: &NSAlert,
         on_response: impl Fn(NSModalResponse) + 'static,
     ) {
-        let Some(window) = self.settings_window() else {
+        let Some(window) = self
+            .settings_window()
+            .or_else(|| self.window().map(objc2::Message::retain))
+        else {
             return;
         };
         // The completion handler keeps the NSAlert alive until the sheet closes.
@@ -399,7 +402,7 @@ impl WindowController {
     }
 
     /// Shows the loaded extension's name and permissions and asks whether to install it.
-    fn confirm_install(&self, result: Result<install::Pending, String>) {
+    pub(super) fn confirm_install(&self, result: Result<install::Pending, String>) {
         let pending = match result {
             Ok(pending) => pending,
             Err(message) => {

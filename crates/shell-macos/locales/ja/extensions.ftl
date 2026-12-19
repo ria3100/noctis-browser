@@ -69,3 +69,4 @@ extensions-error-temporary-folder = 一時フォルダを作れません
 extensions-error-not-store-url = Chrome ウェブストアの拡張のページの URL を入れてください
 extensions-error-no-directory = 置き場所がありません
 extensions-error-unknown = 不明なエラー
+extensions-add-to-noctis = noctis に追加

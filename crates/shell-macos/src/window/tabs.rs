@@ -670,6 +670,7 @@ impl WindowController {
         self.refresh_translate_button();
         self.refresh_password_button();
         self.refresh_popup_button();
+        self.refresh_store_button();
         let Some(web_view) = self.active_web_view() else {
             return;
         };

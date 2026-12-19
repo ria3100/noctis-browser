@@ -83,7 +83,7 @@ A list of noctis features. Every action is also available from the menu bar.
 
 ## Web extensions
 
-- Web extensions can be installed from a Chrome Web Store extension page URL, from a file (.crx, ZIP, or a folder containing manifest.json), or from Safari extensions bundled in installed apps (Extensions in Settings). Firefox extensions are not supported.
+- Web extensions can be installed from a Chrome Web Store extension page URL, from a file (.crx, ZIP, or a folder containing manifest.json), or from Safari extensions bundled in installed apps (Extensions in Settings). On a Chrome Web Store extension page, the Add to noctis button in the address bar installs that extension. Firefox extensions are not supported.
 - Before installing, noctis shows the sites and permissions the extension reads and writes, and any permissions noctis (WebKit) does not support, and asks for confirmation. Parts that use unsupported permissions do not work.
 - Extension settings and stored data are separate per space, and extensions can be enabled or disabled per space. In private windows, only allowed extensions run.
 - Extension buttons are collected under the puzzle button in the toolbar; those set to Show in Toolbar are placed in the toolbar. They are also available from the Extensions menu in the menu bar.

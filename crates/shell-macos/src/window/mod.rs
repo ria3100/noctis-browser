@@ -16,6 +16,7 @@ mod downloads_button;
 pub(crate) mod downloads_page;
 pub(crate) mod extension_bridge;
 mod extension_settings;
+mod extension_store;
 mod extension_toolbar;
 pub(crate) mod favicon;
 mod find;
@@ -321,6 +322,8 @@ pub(crate) struct Ivars {
     reader_button: OnceCell<Retained<NSButton>>,
     password_button: OnceCell<Retained<NSButton>>,
     popup_button: OnceCell<Retained<NSButton>>,
+    /// Shown on Chrome Web Store extension pages.
+    store_button: OnceCell<Retained<NSButton>>,
     extensions_stack: OnceCell<Retained<NSStackView>>,
     extensions_button: OnceCell<Retained<NSButton>>,
     /// Hidden when there are no extensions.
@@ -1321,6 +1324,11 @@ define_class!(
         #[unsafe(method(openPasswordsApp:))]
         fn open_passwords_app_action(&self, _sender: Option<&AnyObject>) {
             passwords::open_passwords_app();
+        }
+
+        #[unsafe(method(addExtensionFromPage:))]
+        fn add_extension_from_page(&self, _sender: Option<&AnyObject>) {
+            self.install_extension_from_page();
         }
 
         #[unsafe(method(showExtensionsMenu:))]

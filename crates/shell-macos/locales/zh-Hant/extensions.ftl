@@ -70,3 +70,4 @@ extensions-error-temporary-folder = 無法建立暫存檔案夾
 extensions-error-not-store-url = 請輸入延伸功能在 Chrome 線上應用程式商店上的頁面 URL
 extensions-error-no-directory = 沒有可儲存延伸功能的位置
 extensions-error-unknown = 未知的錯誤
+extensions-add-to-noctis = 加入 noctis

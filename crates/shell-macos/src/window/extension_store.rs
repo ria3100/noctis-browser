@@ -1,0 +1,41 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! "Add to noctis" in the address bar on Chrome Web Store extension pages.
+
+use objc2::{DefinedClass, MainThreadOnly, Message};
+
+use super::WindowController;
+use crate::cocoa::WebViewExt;
+use crate::extensions::install;
+
+pub(crate) const STORE_SYMBOL: &str = "puzzlepiece.extension.fill";
+
+impl WindowController {
+    /// The store's extension ID when the active tab shows a store extension page.
+    fn active_store_id(&self) -> Option<String> {
+        if self.settings_visible() {
+            return None;
+        }
+        let url = self.active_web_view()?.url()?.absoluteString()?.to_string();
+        install::store_id(&url)
+    }
+
+    pub(crate) fn refresh_store_button(&self) {
+        if let Some(button) = self.ivars().store_button.get() {
+            button.setHidden(self.active_store_id().is_none());
+        }
+    }
+
+    /// Downloads the extension of the store page shown and asks whether to install it.
+    pub(crate) fn install_extension_from_page(&self) {
+        let Some(id) = self.active_store_id() else {
+            return;
+        };
+        let this = self.retain();
+        install::from_store(self.mtm(), &id, move |result| {
+            this.confirm_install(result);
+        });
+    }
+}

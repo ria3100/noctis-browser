@@ -70,3 +70,4 @@ extensions-error-temporary-folder = 임시 폴더를 만들 수 없습니다
 extensions-error-not-store-url = Chrome 웹 스토어의 확장 프로그램 페이지 URL을 입력하십시오
 extensions-error-no-directory = 확장 프로그램을 저장할 위치가 없습니다
 extensions-error-unknown = 알 수 없는 오류
+extensions-add-to-noctis = noctis에 추가

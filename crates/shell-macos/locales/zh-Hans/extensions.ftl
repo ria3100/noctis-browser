@@ -70,3 +70,4 @@ extensions-error-temporary-folder = 无法创建临时文件夹
 extensions-error-not-store-url = 请输入 Chrome 应用商店中扩展页面的 URL
 extensions-error-no-directory = 没有存放扩展的位置
 extensions-error-unknown = 未知错误
+extensions-add-to-noctis = 添加到 noctis
