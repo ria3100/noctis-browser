@@ -19,13 +19,9 @@ library-rename-bookmark = Lesezeichen umbenennen
 library-rename = Umbenennen
 
 library-clear-history = Verlauf löschen …
-library-clear-history-title = Verlauf löschen?
-library-clear-history-message = Entfernt die im gewählten Zeitraum besuchten Seiten aus deinem Verlauf.
 library-clear-last-hour = Letzte Stunde
 library-clear-today = Heute
 library-clear-today-yesterday = Heute und gestern
-library-clear-all = Gesamter Verlauf
-library-clear = Löschen
 
 library-import-title = Aus anderem Browser importieren
 library-import-message = Fügt Lesezeichen und Verlauf zum gewählten Space hinzu (bereits vorhandene URLs werden übersprungen, Ordner werden aufgelöst). Der andere Browser muss nicht beendet werden.

@@ -34,12 +34,11 @@ privacy-space-label = Space:
 privacy-site-permissions-empty = No site permissions are recorded in this space
 
 privacy-clear = Clear
-privacy-clear-cache-title = Clear the cache?
-privacy-clear-cache-message = Removes temporary copies of pages and images you have loaded. You stay signed in.
-privacy-clear-cache-done = The cache has been cleared.
-privacy-clear-site-data-title = Clear cookies and site data?
-privacy-clear-site-data-message = Removes all data websites have stored, including cookies, local storage and caches. You will be signed out of most sites.
-privacy-clear-site-data-done = Cookies and site data have been cleared.
+privacy-clear-browsing-data-title = Clear browsing data
+privacy-clear-browsing-data-message = Clears the checked data from every space for the chosen period. Clearing cookies and site data signs you out of sites.
+privacy-clear-browsing-data-done = The browsing data has been cleared.
+privacy-clear-history-option = History
+privacy-clear-all-time = All Time
 
 privacy-page-alert-title = Message from this page
 privacy-login = Log In

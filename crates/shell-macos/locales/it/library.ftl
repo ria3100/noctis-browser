@@ -19,13 +19,9 @@ library-rename-bookmark = Rinomina preferito
 library-rename = Rinomina
 
 library-clear-history = Cancella cronologia…
-library-clear-history-title = Cancellare la cronologia?
-library-clear-history-message = Rimuove dalla cronologia le pagine visitate nel periodo scelto.
 library-clear-last-hour = Ultima ora
 library-clear-today = Oggi
 library-clear-today-yesterday = Oggi e ieri
-library-clear-all = Tutta la cronologia
-library-clear = Cancella
 
 library-import-title = Importa da un altro browser
 library-import-message = Aggiunge preferiti e cronologia allo spazio scelto (gli URL già presenti vengono saltati e le cartelle appiattite). Non è necessario chiudere l’altro browser.

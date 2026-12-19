@@ -34,12 +34,11 @@ privacy-space-label = Spazio:
 privacy-site-permissions-empty = Nessun permesso dei siti registrato in questo spazio
 
 privacy-clear = Cancella
-privacy-clear-cache-title = Cancellare la cache?
-privacy-clear-cache-message = Rimuove le copie temporanee di pagine e immagini caricate. Manterrai l’accesso ai siti.
-privacy-clear-cache-done = La cache è stata cancellata.
-privacy-clear-site-data-title = Cancellare cookie e dati dei siti?
-privacy-clear-site-data-message = Rimuove tutti i dati memorizzati dai siti web, inclusi cookie, archiviazione locale e cache. Verrai disconnesso dalla maggior parte dei siti.
-privacy-clear-site-data-done = Cookie e dati dei siti sono stati cancellati.
+privacy-clear-browsing-data-title = Cancella dati di navigazione
+privacy-clear-browsing-data-message = Cancella i dati selezionati per il periodo scelto da tutti gli spazi. Cancellando cookie e dati dei siti verrai disconnesso dai siti.
+privacy-clear-browsing-data-done = I dati di navigazione sono stati cancellati.
+privacy-clear-history-option = Cronologia
+privacy-clear-all-time = Tutto
 
 privacy-page-alert-title = Messaggio da questa pagina
 privacy-login = Accedi

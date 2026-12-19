@@ -34,12 +34,11 @@ privacy-space-label = 스페이스:
 privacy-site-permissions-empty = 이 스페이스에 기록된 사이트 권한이 없습니다
 
 privacy-clear = 지우기
-privacy-clear-cache-title = 캐시를 지우겠습니까?
-privacy-clear-cache-message = 로드한 페이지와 이미지의 임시 사본을 제거합니다. 로그인 상태는 유지됩니다.
-privacy-clear-cache-done = 캐시를 지웠습니다.
-privacy-clear-site-data-title = 쿠키 및 사이트 데이터를 지우겠습니까?
-privacy-clear-site-data-message = 쿠키, 로컬 저장소, 캐시를 포함하여 웹 사이트가 저장한 모든 데이터를 제거합니다. 대부분의 사이트에서 로그아웃됩니다.
-privacy-clear-site-data-done = 쿠키 및 사이트 데이터를 지웠습니다.
+privacy-clear-browsing-data-title = 방문 기록 데이터 지우기
+privacy-clear-browsing-data-message = 선택한 기간의 체크한 데이터를 모든 스페이스에서 지웁니다. 쿠키 및 사이트 데이터를 지우면 사이트에서 로그아웃됩니다.
+privacy-clear-browsing-data-done = 방문 기록 데이터를 지웠습니다.
+privacy-clear-history-option = 방문 기록
+privacy-clear-all-time = 전체
 
 privacy-page-alert-title = 이 페이지의 메시지
 privacy-login = 로그인

@@ -19,13 +19,9 @@ library-rename-bookmark = ブックマークの名前を変更
 library-rename = 変更
 
 library-clear-history = 履歴を消去…
-library-clear-history-title = 履歴を消去しますか？
-library-clear-history-message = 選んだ期間に訪れたページを履歴から消去します。
 library-clear-last-hour = 過去 1 時間
 library-clear-today = 今日
 library-clear-today-yesterday = 今日と昨日
-library-clear-all = すべての履歴
-library-clear = 消去
 
 library-import-title = ほかのブラウザから取り込む
 library-import-message = 選んだスペースに、ブックマークと履歴を足します（同じ URL は重ねません。フォルダは平らにします）。取り込むブラウザは閉じなくてかまいません。

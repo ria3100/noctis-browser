@@ -19,13 +19,9 @@ library-rename-bookmark = 重新命名書籤
 library-rename = 重新命名
 
 library-clear-history = 清除瀏覽記錄…
-library-clear-history-title = 要清除瀏覽記錄嗎？
-library-clear-history-message = 從瀏覽記錄中移除你在所選期間內造訪過的頁面。
 library-clear-last-hour = 最近一小時
 library-clear-today = 今天
 library-clear-today-yesterday = 今天和昨天
-library-clear-all = 所有瀏覽記錄
-library-clear = 清除
 
 library-import-title = 從其他瀏覽器輸入
 library-import-message = 將書籤和瀏覽記錄加入所選空間（會略過已存在的 URL，且不保留檔案夾階層）。不需要結束其他瀏覽器。

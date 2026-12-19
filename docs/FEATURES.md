@@ -98,8 +98,8 @@ A list of noctis features. Every action is also available from the menu bar.
 
 ## History, bookmarks and browsing data
 
-- History and bookmarks can each be viewed in a list window. History can be cleared for a chosen time range.
-- Cache, cookies and site data can be cleared (in Settings). Data saved by web extension pages is cleared as well.
+- History and bookmarks can each be viewed in a list window.
+- History > Clear Browsing Data… (⇧⌘⌫) clears the checked kinds (history, cookies and site data, cache) for the chosen period (the last hour, today, today and yesterday, or all time) from every space. Clear History… in the History window and the Clear buttons under Browsing Data in Settings open the same dialog with that kind checked. Data saved by web extension pages is cleared with site data and cache.
 
 - **Import from other browsers** (File > Import from Other Browsers…): Adds bookmarks and history from Safari, Chromium-based browsers (Chrome, Arc, Brave, Edge, Vivaldi, Opera; per profile) and Firefox-based browsers (Firefox, Zen) to the chosen space. Duplicate URLs are merged (history keeps the latest visit time and the higher visit count), and folders are flattened. The source browser may stay open. Reading Safari data requires granting noctis Full Disk Access in System Settings (noctis shows guidance if it is missing). Not available in private windows.
 

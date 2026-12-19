@@ -34,12 +34,11 @@ privacy-space-label = 空间：
 privacy-site-permissions-empty = 此空间中没有记录任何网站权限
 
 privacy-clear = 清除
-privacy-clear-cache-title = 要清除缓存吗？
-privacy-clear-cache-message = 将移除已载入页面和图像的临时副本。你会保持登录状态。
-privacy-clear-cache-done = 已清除缓存。
-privacy-clear-site-data-title = 要清除 Cookie 和网站数据吗？
-privacy-clear-site-data-message = 将移除网站存储的所有数据，包括 Cookie、本地存储和缓存。你将从大多数网站退出登录。
-privacy-clear-site-data-done = 已清除 Cookie 和网站数据。
+privacy-clear-browsing-data-title = 清除浏览数据
+privacy-clear-browsing-data-message = 从所有空间中清除所选时间段内勾选的数据。清除 Cookie 和网站数据会让你退出网站登录。
+privacy-clear-browsing-data-done = 已清除浏览数据。
+privacy-clear-history-option = 历史记录
+privacy-clear-all-time = 全部
 
 privacy-page-alert-title = 来自此页面的消息
 privacy-login = 登录

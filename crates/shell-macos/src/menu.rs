@@ -520,12 +520,24 @@ fn history_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     submenu(
         mtm,
         &tr!("menu-history"),
-        &[item(
-            mtm,
-            &tr!("menu-show-all-history"),
-            Some(sel!(showHistory:)),
-            "y",
-        )],
+        &[
+            item(
+                mtm,
+                &tr!("menu-show-all-history"),
+                Some(sel!(showHistory:)),
+                "y",
+            ),
+            NSMenuItem::separatorItem(mtm),
+            with_modifiers(
+                item(
+                    mtm,
+                    &tr!("menu-clear-browsing-data"),
+                    Some(sel!(clearBrowsingData:)),
+                    "\u{8}",
+                ),
+                COMMAND_SHIFT,
+            ),
+        ],
     )
 }
 

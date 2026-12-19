@@ -34,12 +34,11 @@ privacy-space-label = Espacio:
 privacy-site-permissions-empty = No hay permisos de sitios registrados en este espacio
 
 privacy-clear = Borrar
-privacy-clear-cache-title = ¿Borrar la caché?
-privacy-clear-cache-message = Se eliminarán las copias temporales de las páginas e imágenes que has cargado. Seguirás con la sesión iniciada.
-privacy-clear-cache-done = Se ha borrado la caché.
-privacy-clear-site-data-title = ¿Borrar las cookies y los datos de sitios?
-privacy-clear-site-data-message = Se eliminarán todos los datos guardados por los sitios web, incluidas las cookies, el almacenamiento local y las cachés. Se cerrará la sesión en la mayoría de los sitios.
-privacy-clear-site-data-done = Se han borrado las cookies y los datos de sitios.
+privacy-clear-browsing-data-title = Borrar datos de navegación
+privacy-clear-browsing-data-message = Borra los datos marcados del periodo elegido en todos los espacios. Al borrar las cookies y los datos de sitios, se cerrará tu sesión en los sitios.
+privacy-clear-browsing-data-done = Se han borrado los datos de navegación.
+privacy-clear-history-option = Historial
+privacy-clear-all-time = Todo
 
 privacy-page-alert-title = Mensaje de esta página
 privacy-login = Iniciar sesión

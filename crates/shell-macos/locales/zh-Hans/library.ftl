@@ -19,13 +19,9 @@ library-rename-bookmark = 重新命名书签
 library-rename = 重新命名
 
 library-clear-history = 清除历史记录…
-library-clear-history-title = 要清除历史记录吗？
-library-clear-history-message = 将从历史记录中移除你在所选时间段内访问过的页面。
 library-clear-last-hour = 最近一小时
 library-clear-today = 今天
 library-clear-today-yesterday = 今天和昨天
-library-clear-all = 所有历史记录
-library-clear = 清除
 
 library-import-title = 从其他浏览器导入
 library-import-message = 将书签和历史记录添加到所选空间（跳过已有的 URL，文件夹会被展平）。无需退出其他浏览器。

@@ -59,6 +59,7 @@ menu-show-downloads = 顯示下載項目
 
 menu-history = 瀏覽記錄
 menu-show-all-history = 顯示所有瀏覽記錄
+menu-clear-browsing-data = 清除瀏覽資料…
 
 menu-space = 空間
 menu-new-space = 新增空間…

@@ -1682,14 +1682,21 @@ define_class!(
         #[unsafe(method(clearCache:))]
         fn clear_cache(&self, _sender: Option<&AnyObject>) {
             if let Some(window) = self.settings_window() {
-                self.confirm_clear_site_data(&window, site_data::Kind::Cache);
+                self.confirm_clear_browsing_data(&window, site_data::Selection::CACHE);
             }
         }
 
         #[unsafe(method(clearSiteData:))]
         fn clear_site_data(&self, _sender: Option<&AnyObject>) {
             if let Some(window) = self.settings_window() {
-                self.confirm_clear_site_data(&window, site_data::Kind::All);
+                self.confirm_clear_browsing_data(&window, site_data::Selection::SITE_DATA);
+            }
+        }
+
+        #[unsafe(method(clearBrowsingData:))]
+        fn clear_browsing_data(&self, _sender: Option<&AnyObject>) {
+            if let Some(window) = self.ivars().window.get() {
+                self.confirm_clear_browsing_data(window, site_data::Selection::DEFAULT);
             }
         }
 

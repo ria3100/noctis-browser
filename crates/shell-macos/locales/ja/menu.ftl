@@ -59,6 +59,7 @@ menu-show-downloads = ダウンロードを表示
 
 menu-history = 履歴
 menu-show-all-history = すべての履歴を表示
+menu-clear-browsing-data = 閲覧データを消去…
 
 menu-space = スペース
 menu-new-space = 新規スペース…

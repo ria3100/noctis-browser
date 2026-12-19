@@ -59,6 +59,7 @@ menu-show-downloads = Downloads einblenden
 
 menu-history = Verlauf
 menu-show-all-history = Gesamten Verlauf einblenden
+menu-clear-browsing-data = Browserdaten löschen …
 
 menu-space = Space
 menu-new-space = Neuer Space …

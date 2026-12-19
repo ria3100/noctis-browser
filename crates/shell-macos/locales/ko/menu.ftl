@@ -59,6 +59,7 @@ menu-show-downloads = 다운로드 보기
 
 menu-history = 방문 기록
 menu-show-all-history = 모든 방문 기록 보기
+menu-clear-browsing-data = 방문 기록 데이터 지우기…
 
 menu-space = 스페이스
 menu-new-space = 새로운 스페이스…

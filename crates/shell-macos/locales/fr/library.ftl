@@ -19,13 +19,9 @@ library-rename-bookmark = Renommer le signet
 library-rename = Renommer
 
 library-clear-history = Effacer l’historique…
-library-clear-history-title = Effacer l’historique ?
-library-clear-history-message = Supprime de l’historique les pages consultées pendant la période choisie.
 library-clear-last-hour = La dernière heure
 library-clear-today = Aujourd’hui
 library-clear-today-yesterday = Aujourd’hui et hier
-library-clear-all = Tout l’historique
-library-clear = Effacer
 
 library-import-title = Importer depuis un autre navigateur
 library-import-message = Ajoute les signets et l’historique à l’espace choisi (les URL déjà présentes sont ignorées et les dossiers sont aplatis). Il n’est pas nécessaire de quitter l’autre navigateur.

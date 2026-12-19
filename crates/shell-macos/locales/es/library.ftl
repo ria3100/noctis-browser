@@ -19,13 +19,9 @@ library-rename-bookmark = Renombrar marcador
 library-rename = Renombrar
 
 library-clear-history = Borrar historial…
-library-clear-history-title = ¿Borrar el historial?
-library-clear-history-message = Se eliminarán del historial las páginas que visitaste en el periodo elegido.
 library-clear-last-hour = La última hora
 library-clear-today = Hoy
 library-clear-today-yesterday = Hoy y ayer
-library-clear-all = Todo el historial
-library-clear = Borrar
 
 library-import-title = Importar de otro navegador
 library-import-message = Añade marcadores e historial al espacio elegido (se omiten las URL que ya existen y se importan sin estructura de carpetas). No hace falta cerrar el otro navegador.

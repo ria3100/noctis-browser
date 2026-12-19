@@ -33,12 +33,11 @@ privacy-space-label = スペース:
 privacy-site-permissions-empty = このスペースには、記録したサイトの許可がありません
 
 privacy-clear = 消去
-privacy-clear-cache-title = キャッシュを消去しますか？
-privacy-clear-cache-message = 読み込んだページや画像の一時的な写しを消します。ログインの状態は残ります。
-privacy-clear-cache-done = キャッシュを消去しました。
-privacy-clear-site-data-title = Cookie とサイトのデータを消去しますか？
-privacy-clear-site-data-message = Cookie・ローカルストレージ・キャッシュなど、Web サイトが保存したデータをすべて消します。ほとんどのサイトでログインが解除されます。
-privacy-clear-site-data-done = Cookie とサイトのデータを消去しました。
+privacy-clear-browsing-data-title = 閲覧データを消去
+privacy-clear-browsing-data-message = チェックしたデータを、選んだ期間について、すべてのスペースから消去します。Cookie とサイトのデータを消去すると、サイトからログアウトされます。
+privacy-clear-browsing-data-done = 閲覧データを消去しました。
+privacy-clear-history-option = 履歴
+privacy-clear-all-time = すべて
 
 privacy-page-alert-title = このページからのメッセージ
 privacy-login = ログイン

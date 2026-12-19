@@ -34,12 +34,11 @@ privacy-space-label = Space:
 privacy-site-permissions-empty = In diesem Space sind keine Website-Berechtigungen gespeichert
 
 privacy-clear = Löschen
-privacy-clear-cache-title = Cache leeren?
-privacy-clear-cache-message = Entfernt temporäre Kopien geladener Seiten und Bilder. Du bleibst angemeldet.
-privacy-clear-cache-done = Der Cache wurde geleert.
-privacy-clear-site-data-title = Cookies und Website-Daten löschen?
-privacy-clear-site-data-message = Entfernt alle von Websites gespeicherten Daten, einschließlich Cookies, lokalem Speicher und Caches. Du wirst von den meisten Websites abgemeldet.
-privacy-clear-site-data-done = Cookies und Website-Daten wurden gelöscht.
+privacy-clear-browsing-data-title = Browserdaten löschen
+privacy-clear-browsing-data-message = Löscht die ausgewählten Daten für den gewählten Zeitraum aus allen Spaces. Wenn du Cookies und Website-Daten löschst, wirst du von Websites abgemeldet.
+privacy-clear-browsing-data-done = Die Browserdaten wurden gelöscht.
+privacy-clear-history-option = Verlauf
+privacy-clear-all-time = Gesamter Zeitraum
 
 privacy-page-alert-title = Nachricht von dieser Seite
 privacy-login = Anmelden

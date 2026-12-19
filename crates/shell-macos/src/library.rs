@@ -18,11 +18,11 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAlert, NSAlertStyle, NSAutoresizingMaskOptions, NSBezelStyle, NSColor,
-    NSControlTextEditingDelegate, NSFont, NSLineBreakMode, NSMenu, NSModalResponse, NSPasteboard,
-    NSPasteboardTypeString, NSPopUpButton, NSScrollView, NSSearchField, NSTableColumn, NSTableView,
-    NSTableViewDataSource, NSTableViewDelegate, NSTableViewStyle, NSTextField,
-    NSUserInterfaceItemIdentification, NSView, NSWindow, NSWindowStyleMask,
+    NSAlert, NSAutoresizingMaskOptions, NSBezelStyle, NSColor, NSControlTextEditingDelegate,
+    NSFont, NSLineBreakMode, NSMenu, NSModalResponse, NSPasteboard, NSPasteboardTypeString,
+    NSScrollView, NSSearchField, NSTableColumn, NSTableView, NSTableViewDataSource,
+    NSTableViewDelegate, NSTableViewStyle, NSTextField, NSUserInterfaceItemIdentification, NSView,
+    NSWindow, NSWindowStyleMask,
 };
 use objc2_foundation::{
     NSCalendar, NSDate, NSDateFormatter, NSDateFormatterStyle, NSIndexSet, NSInteger, NSLocale,
@@ -160,6 +160,16 @@ pub fn spaces_changed() {
             window.refresh_title();
         }
     }
+}
+
+/// Clears history visited since `since` (all of it when `None`) from every space.
+pub(crate) fn clear_all_history(since: Option<i64>) {
+    for space in crate::space::all() {
+        if let Some(Err(error)) = with_storage(&space.id, |s| s.clear_history(since)) {
+            eprintln!("noctis: could not clear history: {error}");
+        }
+    }
+    refresh_history_window();
 }
 
 fn refresh_history_window() {
@@ -379,57 +389,15 @@ define_class!(
             alert.beginSheetModalForWindow_completionHandler(window, Some(&handler));
         }
 
+        /// Opens Clear Browsing Data with History checked.
         #[unsafe(method(clearHistory:))]
         fn clear_history(&self, _sender: Option<&AnyObject>) {
-            let Some(window) = self.ivars().window.get() else {
-                return;
-            };
-            let mtm = self.mtm();
-            let alert = NSAlert::new(mtm);
-            alert.setAlertStyle(NSAlertStyle::Warning);
-            alert.setMessageText(&NSString::from_str(&tr!("library-clear-history-title")));
-            alert.setInformativeText(&NSString::from_str(&tr!(
-                "library-clear-history-message"
-            )));
-            let periods = NSPopUpButton::initWithFrame_pullsDown(
-                NSPopUpButton::alloc(mtm),
-                NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(200.0, 26.0)),
-                false,
-            );
-            for title in [
-                tr!("library-clear-last-hour"),
-                tr!("library-clear-today"),
-                tr!("library-clear-today-yesterday"),
-                tr!("library-clear-all"),
-            ] {
-                periods.addItemWithTitle(&NSString::from_str(&title));
+            let controller = crate::window::all_controllers()
+                .into_iter()
+                .find(|c| !c.is_private());
+            if let (Some(window), Some(controller)) = (self.ivars().window.get(), controller) {
+                controller.confirm_clear_browsing_data(window, crate::site_data::Selection::HISTORY);
             }
-            periods.selectItemAtIndex(1);
-            alert.setAccessoryView(Some(&periods));
-            let clear = alert.addButtonWithTitle(&NSString::from_str(&tr!("library-clear")));
-            let cancel = alert.addButtonWithTitle(&NSString::from_str(&tr!("library-cancel")));
-            let escape = crate::ui::cancel_by_default(&alert, &clear, &cancel);
-            let this = self.retain();
-            let handler = RcBlock::new(move |response: NSModalResponse| {
-                let _ = &escape;
-                // 1000 is NSAlertFirstButtonReturn (the Clear button).
-                if response != 1000 {
-                    return;
-                }
-                let since = match periods.indexOfSelectedItem() {
-                    0 => Some(now() - 60 * 60),
-                    1 => Some(start_of_day(0)),
-                    2 => Some(start_of_day(-1)),
-                    _ => None,
-                };
-                this.with_library(|s| {
-                    if let Err(error) = s.clear_history(since) {
-                        eprintln!("noctis: could not clear history: {error}");
-                    }
-                });
-                this.reload();
-            });
-            alert.beginSheetModalForWindow_completionHandler(window, Some(&handler));
         }
     }
 );
@@ -770,7 +738,7 @@ pub(crate) fn ui_locale() -> Retained<NSLocale> {
     NSLocale::localeWithLocaleIdentifier(&NSString::from_str(&identifier))
 }
 
-fn start_of_day(days: i64) -> i64 {
+pub(crate) fn start_of_day(days: i64) -> i64 {
     let calendar = NSCalendar::currentCalendar();
     let today = calendar.startOfDayForDate(&NSDate::now());
     #[expect(

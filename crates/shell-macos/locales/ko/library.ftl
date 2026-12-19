@@ -19,13 +19,9 @@ library-rename-bookmark = 책갈피 이름 변경
 library-rename = 이름 변경
 
 library-clear-history = 방문 기록 지우기…
-library-clear-history-title = 방문 기록을 지우겠습니까?
-library-clear-history-message = 선택한 기간에 방문한 페이지를 방문 기록에서 제거합니다.
 library-clear-last-hour = 지난 1시간
 library-clear-today = 오늘
 library-clear-today-yesterday = 오늘 및 어제
-library-clear-all = 모든 방문 기록
-library-clear = 지우기
 
 library-import-title = 다른 브라우저에서 가져오기
 library-import-message = 책갈피와 방문 기록을 선택한 스페이스에 추가합니다(이미 있는 URL은 건너뛰고 폴더는 구분 없이 합쳐짐). 다른 브라우저를 종료하지 않아도 됩니다.

@@ -19,13 +19,9 @@ library-rename-bookmark = Renomear Favorito
 library-rename = Renomear
 
 library-clear-history = Limpar Histórico…
-library-clear-history-title = Limpar o histórico?
-library-clear-history-message = Remove do histórico as páginas visitadas no período escolhido.
 library-clear-last-hour = A Última Hora
 library-clear-today = Hoje
 library-clear-today-yesterday = Hoje e Ontem
-library-clear-all = Todo o Histórico
-library-clear = Limpar
 
 library-import-title = Importar de Outro Navegador
 library-import-message = Adiciona favoritos e histórico ao espaço escolhido (URLs já existentes são ignorados e a estrutura de pastas não é mantida). Não é preciso encerrar o outro navegador.

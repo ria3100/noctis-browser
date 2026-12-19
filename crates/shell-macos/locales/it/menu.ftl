@@ -59,6 +59,7 @@ menu-show-downloads = Mostra download
 
 menu-history = Cronologia
 menu-show-all-history = Mostra tutta la cronologia
+menu-clear-browsing-data = Cancella dati di navigazione…
 
 menu-space = Spazio
 menu-new-space = Nuovo spazio…

@@ -34,12 +34,11 @@ privacy-space-label = 空間：
 privacy-site-permissions-empty = 此空間中沒有記錄任何網站權限
 
 privacy-clear = 清除
-privacy-clear-cache-title = 要清除快取嗎？
-privacy-clear-cache-message = 移除你已載入的頁面和影像的暫存副本。你會保持登入狀態。
-privacy-clear-cache-done = 快取已清除。
-privacy-clear-site-data-title = 要清除 Cookie 和網站資料嗎？
-privacy-clear-site-data-message = 移除網站儲存的所有資料，包括 Cookie、本機儲存空間和快取。你將從大多數網站登出。
-privacy-clear-site-data-done = Cookie 和網站資料已清除。
+privacy-clear-browsing-data-title = 清除瀏覽資料
+privacy-clear-browsing-data-message = 從所有空間中清除所選時間範圍內勾選的資料。清除 Cookie 和網站資料會讓你登出網站。
+privacy-clear-browsing-data-done = 已清除瀏覽資料。
+privacy-clear-history-option = 瀏覽記錄
+privacy-clear-all-time = 全部
 
 privacy-page-alert-title = 來自此頁面的訊息
 privacy-login = 登入

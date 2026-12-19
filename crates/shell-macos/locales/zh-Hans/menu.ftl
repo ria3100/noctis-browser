@@ -59,6 +59,7 @@ menu-show-downloads = 显示下载项
 
 menu-history = 历史记录
 menu-show-all-history = 显示所有历史记录
+menu-clear-browsing-data = 清除浏览数据…
 
 menu-space = 空间
 menu-new-space = 新建空间…

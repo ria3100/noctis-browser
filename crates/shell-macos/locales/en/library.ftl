@@ -19,13 +19,9 @@ library-rename-bookmark = Rename Bookmark
 library-rename = Rename
 
 library-clear-history = Clear History…
-library-clear-history-title = Clear history?
-library-clear-history-message = Removes the pages you visited in the chosen period from your history.
 library-clear-last-hour = The Last Hour
 library-clear-today = Today
 library-clear-today-yesterday = Today and Yesterday
-library-clear-all = All History
-library-clear = Clear
 
 library-import-title = Import from Another Browser
 library-import-message = Adds bookmarks and history to the chosen space (URLs already there are skipped, and folders are flattened). You don’t need to quit the other browser.
