@@ -22,6 +22,7 @@ use objc2_foundation::{NSRect, NSSize, NSString, NSUserDefaults};
 use serde_json::{Value, json};
 
 use super::SessionId;
+use super::server::Refusal;
 
 /// First line the relay sends in place of a token.
 pub(super) const CLIENT_HELLO: &str = "noctis-agent-client";
@@ -265,8 +266,9 @@ pub(super) fn space_removed(space: &str) {
 pub(super) fn authorize(
     client: &Client,
     requested: Option<&str>,
-    reply: &mpsc::Sender<Option<SessionId>>,
+    reply: &mpsc::Sender<Result<SessionId, Refusal>>,
 ) {
+    let named = requested.is_some();
     let requested = requested.and_then(|key| {
         let id = super::session_for_key(key)?;
         let space = super::with_session(id, |s| {
@@ -274,12 +276,16 @@ pub(super) fn authorize(
         })??;
         Some((id, space))
     });
+    if named && requested.is_none() {
+        let _ = reply.send(Err(Refusal::ConversationDeleted));
+        return;
+    }
     let mut list = approved();
     let index = list.iter().position(|a| a.key == client.key);
     if let (Some(index), Some((id, space))) = (index, &requested)
         && list[index].space == *space
     {
-        let _ = reply.send(Some(*id));
+        let _ = reply.send(Ok(*id));
         return;
     }
     if let Some(index) = index.filter(|_| requested.is_none()) {
@@ -291,7 +297,7 @@ pub(super) fn authorize(
             Some(id)
         });
         save(list);
-        let _ = reply.send(session);
+        let _ = reply.send(session.ok_or(Refusal::Denied));
         return;
     }
     let preferred = requested.as_ref().map(|(_, space)| space.as_str());
@@ -313,7 +319,7 @@ pub(super) fn authorize(
         Some(id)
     });
     crate::window::agent_client_settings::refresh();
-    let _ = reply.send(session);
+    let _ = reply.send(session.ok_or(Refusal::Denied));
 }
 
 /// Returns the chosen space id if allowed. `preferred` is selected first.
