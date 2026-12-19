@@ -213,7 +213,7 @@ pub(crate) fn fill_menu(menu: &NSMenu, mtm: MainThreadMarker) {
             menu.addItem(&item);
         }
         if recent.is_empty() {
-            let item = menu_item(mtm, &tr!("menu-recently-closed-empty"), None, "");
+            let item = menu_item(mtm, &tr!("menu-recently-closed-terminals-empty"), None, "");
             item.setEnabled(false);
             menu.addItem(&item);
         }

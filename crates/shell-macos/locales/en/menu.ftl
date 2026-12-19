@@ -98,6 +98,7 @@ menu-copy-page-url = Copy Page URL
 menu-copy-markdown-link = Copy as Markdown Link
 menu-next-attention-terminal = Next Terminal Needing Attention
 menu-recently-closed-terminals = Recently Closed Terminals
+menu-recently-closed-terminals-empty = No Recently Closed Terminals
 menu-screenshot = Take Screenshot
 menu-screenshot-area = Select Area…
 menu-screenshot-visible = Visible Area
