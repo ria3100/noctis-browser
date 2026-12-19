@@ -31,16 +31,16 @@ const DEFAULTS_NEW_TAB_AGENT: &str = "NewTabOpensAgent";
 /// Absent means allowed.
 const DEFAULTS_AGENT_CONNECTIONS: &str = "AllowAgentConnections";
 
-/// Absent means on.
 const DEFAULTS_SEARCH_SUGGESTIONS: &str = "SearchSuggestions";
 const DEFAULTS_AGENT_CONFIRM_RISKY_ONLY: &str = "AgentConfirmRiskyOnly";
+/// Absent means on.
 const DEFAULTS_CLOSE_WINDOW_SHORTCUT: &str = "CloseWindowShortcut";
 const DEFAULTS_DOWNLOAD_FOLDER: &str = "DownloadFolder";
 const DEFAULTS_DOWNLOAD_ASK: &str = "DownloadAskWhereToSave";
 
-/// On when unset, so the bottom terminal stays for users from before the setting existed.
 /// Any web URL; asking macOS which app opens it tells the default browser.
 const DEFAULT_BROWSER_PROBE: &str = "https://example.com/";
+/// On when unset, so the bottom terminal stays for users from before the setting existed.
 const DEFAULTS_USE_TERMINAL: &str = "UseTerminal";
 
 /// Whether the bottom terminal is available (space terminals always are).
