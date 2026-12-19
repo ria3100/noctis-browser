@@ -30,7 +30,10 @@ settings-sidebar-widgets = 사이드바 위젯
 settings-clock = 시계
 
 settings-tab-sleep = 사용하지 않는 탭 잠자기
-settings-tab-sleep-description = 30분 동안 표시되지 않은 탭의 페이지를 닫아 메모리를 확보합니다(표시하면 다시 로드됨)
+settings-tab-sleep-description = 이 시간 동안 표시되지 않은 탭의 페이지를 닫아 메모리를 확보합니다(표시하면 다시 로드됨). 오디오를 재생하거나 카메라, 마이크, 화면 공유를 사용 중이거나 PIP 중인 탭은 잠자기 상태가 되지 않습니다
+settings-tab-sleep-never = 안 함
+settings-tab-sleep-minutes = { $minutes }분
+settings-tab-sleep-hours = { $hours }시간
 settings-new-tab = 새로운 탭
 settings-new-tab-terminal = 터미널 열기
 settings-new-tab-terminal-description = 새로운 탭을 열면 해당 탭의 하단 터미널도 함께 엽니다

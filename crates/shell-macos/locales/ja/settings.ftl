@@ -30,7 +30,10 @@ settings-sidebar-widgets = サイドバーのウィジェット
 settings-clock = 時計
 
 settings-tab-sleep = 使っていないタブをスリープ
-settings-tab-sleep-description = 30 分表示していないタブのページを閉じて、メモリを空けます（表示すると読み込み直します）
+settings-tab-sleep-description = この時間表示していないタブのページを閉じて、メモリを空けます（表示すると読み込み直します）。音を出しているタブ、カメラ・マイク・画面共有を使っているタブ、ピクチャ・イン・ピクチャ中のタブはスリープしません
+settings-tab-sleep-never = しない
+settings-tab-sleep-minutes = { $minutes } 分
+settings-tab-sleep-hours = { $hours } 時間
 settings-new-tab = 新しいタブ
 settings-new-tab-terminal = ターミナルを開く
 settings-new-tab-terminal-description = 新しいタブを開くと、そのタブで下部のターミナルも開きます

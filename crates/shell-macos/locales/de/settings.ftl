@@ -30,7 +30,13 @@ settings-sidebar-widgets = Widgets in der Seitenleiste
 settings-clock = Uhr
 
 settings-tab-sleep = Ungenutzte Tabs ruhen lassen
-settings-tab-sleep-description = Schließt die Seiten von Tabs, die 30 Minuten lang nicht angezeigt wurden, um Speicher freizugeben (sie werden beim erneuten Anzeigen neu geladen)
+settings-tab-sleep-description = Schließt die Seiten von Tabs, die so lange nicht angezeigt wurden, um Speicher freizugeben (sie werden beim Anzeigen neu geladen). Tabs, die Audio wiedergeben, Kamera, Mikrofon oder Bildschirmfreigabe nutzen oder Bild-in-Bild zeigen, werden nicht in den Ruhezustand versetzt
+settings-tab-sleep-never = Nie
+settings-tab-sleep-minutes = { $minutes } Minuten
+settings-tab-sleep-hours = { $hours ->
+    [one] 1 Stunde
+   *[other] { $hours } Stunden
+}
 settings-new-tab = Neuer Tab
 settings-new-tab-terminal = Terminal öffnen
 settings-new-tab-terminal-description = Beim Öffnen eines neuen Tabs wird auch das Terminal unten in diesem Tab geöffnet

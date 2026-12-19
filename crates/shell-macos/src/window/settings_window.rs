@@ -785,8 +785,7 @@ impl WindowController {
                     std::iter::once(Row {
                         title: tr!("settings-tab-sleep"),
                         description: Some(tr!("settings-tab-sleep-description")),
-                        control: self
-                            .settings_switch(super::tab_sleep::enabled(), sel!(tabSleepChanged:)),
+                        control: self.tab_sleep_popup(),
                     })
                     .chain(self.site_stack_rows())
                     .collect(),
@@ -978,6 +977,24 @@ impl WindowController {
             ),
         });
         rows
+    }
+
+    fn tab_sleep_popup(&self) -> Retained<NSView> {
+        let titles: Vec<String> = super::tab_sleep::CHOICES
+            .iter()
+            .map(|&minutes| match minutes {
+                0 => tr!("settings-tab-sleep-never"),
+                m if m < 60 => tr!("settings-tab-sleep-minutes", minutes = m),
+                m => tr!("settings-tab-sleep-hours", hours = m / 60),
+            })
+            .collect();
+        let items: Vec<(&str, isize)> = titles.iter().map(|t| (t.as_str(), 0)).collect();
+        let current = super::tab_sleep::minutes();
+        let selected = super::tab_sleep::CHOICES
+            .iter()
+            .position(|&m| m == current)
+            .unwrap_or(0);
+        self.settings_popup(&items, selected, sel!(tabSleepChanged:))
     }
 
     fn search_engine_popup(&self) -> Retained<NSView> {

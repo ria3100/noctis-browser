@@ -30,7 +30,13 @@ settings-sidebar-widgets = Widgets de la barre latérale
 settings-clock = Horloge
 
 settings-tab-sleep = Mettre en veille les onglets inutilisés
-settings-tab-sleep-description = Ferme les pages des onglets non affichés depuis 30 minutes pour libérer de la mémoire (elles se rechargent à l’affichage)
+settings-tab-sleep-description = Ferme les pages des onglets non affichés pendant cette durée pour libérer de la mémoire (elles se rechargent à l’affichage). Les onglets qui lisent du son, utilisent la caméra, le micro ou le partage d’écran, ou sont en image dans l’image ne sont pas mis en veille
+settings-tab-sleep-never = Jamais
+settings-tab-sleep-minutes = { $minutes } minutes
+settings-tab-sleep-hours = { $hours ->
+    [one] 1 heure
+   *[other] { $hours } heures
+}
 settings-new-tab = Nouvel onglet
 settings-new-tab-terminal = Ouvrir le terminal
 settings-new-tab-terminal-description = L’ouverture d’un nouvel onglet ouvre aussi le terminal du bas dans cet onglet

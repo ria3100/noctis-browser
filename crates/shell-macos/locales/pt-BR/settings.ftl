@@ -30,7 +30,13 @@ settings-sidebar-widgets = Widgets da Barra Lateral
 settings-clock = Relógio
 
 settings-tab-sleep = Suspender abas sem uso
-settings-tab-sleep-description = Fecha as páginas das abas não exibidas há 30 minutos para liberar memória (elas recarregam ao serem exibidas)
+settings-tab-sleep-description = Fecha as páginas das abas não exibidas por esse tempo para liberar memória (elas são recarregadas ao serem exibidas). Abas reproduzindo áudio, usando a câmera, o microfone ou o compartilhamento de tela, ou em Picture in Picture não entram em repouso
+settings-tab-sleep-never = Nunca
+settings-tab-sleep-minutes = { $minutes } minutos
+settings-tab-sleep-hours = { $hours ->
+    [one] 1 hora
+   *[other] { $hours } horas
+}
 settings-new-tab = Nova Aba
 settings-new-tab-terminal = Abrir o terminal
 settings-new-tab-terminal-description = Ao abrir uma nova aba, o terminal inferior também é aberto nela

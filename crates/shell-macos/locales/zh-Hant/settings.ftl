@@ -30,7 +30,10 @@ settings-sidebar-widgets = 側邊欄小工具
 settings-clock = 時鐘
 
 settings-tab-sleep = 讓未使用的標籤頁進入睡眠
-settings-tab-sleep-description = 關閉 30 分鐘未顯示的標籤頁內容以釋放記憶體（顯示時會重新載入）
+settings-tab-sleep-description = 關閉在這段時間內未顯示的標籤頁的頁面以釋放記憶體（顯示時重新載入）。正在播放音訊、使用相機、麥克風或螢幕共享，或處於子母畫面的標籤頁不會進入睡眠
+settings-tab-sleep-never = 永不
+settings-tab-sleep-minutes = { $minutes } 分鐘
+settings-tab-sleep-hours = { $hours } 小時
 settings-new-tab = 新標籤頁
 settings-new-tab-terminal = 打開終端機
 settings-new-tab-terminal-description = 打開新標籤頁時，也會在該標籤頁中打開下方的終端機

@@ -30,7 +30,13 @@ settings-sidebar-widgets = Sidebar Widgets
 settings-clock = Clock
 
 settings-tab-sleep = Put unused tabs to sleep
-settings-tab-sleep-description = Closes the pages of tabs not shown for 30 minutes to free memory (they reload when shown)
+settings-tab-sleep-description = Closes the pages of tabs not shown for this long to free memory (they reload when shown). Tabs playing audio, using the camera, microphone or screen sharing, or in Picture in Picture don’t sleep
+settings-tab-sleep-never = Never
+settings-tab-sleep-minutes = { $minutes } minutes
+settings-tab-sleep-hours = { $hours ->
+    [one] 1 hour
+   *[other] { $hours } hours
+}
 settings-new-tab = New Tab
 settings-new-tab-terminal = Open the terminal
 settings-new-tab-terminal-description = Opening a new tab also opens the bottom terminal in that tab

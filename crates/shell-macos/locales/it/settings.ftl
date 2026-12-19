@@ -30,7 +30,13 @@ settings-sidebar-widgets = Widget della barra laterale
 settings-clock = Orologio
 
 settings-tab-sleep = Sospendi i pannelli inutilizzati
-settings-tab-sleep-description = Chiude le pagine dei pannelli non mostrati da 30 minuti per liberare memoria (vengono ricaricate quando le mostri)
+settings-tab-sleep-description = Chiude le pagine dei pannelli non mostrati per questo tempo per liberare memoria (si ricaricano quando vengono mostrati). I pannelli che riproducono audio, usano fotocamera, microfono o condivisione schermo, o sono in Picture in Picture non vengono sospesi
+settings-tab-sleep-never = Mai
+settings-tab-sleep-minutes = { $minutes } minuti
+settings-tab-sleep-hours = { $hours ->
+    [one] 1 ora
+   *[other] { $hours } ore
+}
 settings-new-tab = Nuovo pannello
 settings-new-tab-terminal = Apri il terminale
 settings-new-tab-terminal-description = Aprendo un nuovo pannello si apre anche il terminale in basso in quel pannello

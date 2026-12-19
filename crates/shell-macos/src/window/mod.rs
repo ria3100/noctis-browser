@@ -1906,8 +1906,13 @@ define_class!(
         }
 
         #[unsafe(method(tabSleepChanged:))]
-        fn tab_sleep_changed(&self, sender: &objc2_app_kit::NSSwitch) {
-            tab_sleep::set_enabled(sender.state() == objc2_app_kit::NSControlStateValueOn);
+        fn tab_sleep_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
+            if let Some(&minutes) = usize::try_from(sender.indexOfSelectedItem())
+                .ok()
+                .and_then(|index| tab_sleep::CHOICES.get(index))
+            {
+                tab_sleep::set_minutes(minutes);
+            }
         }
 
         #[unsafe(method(newTabTerminalChanged:))]

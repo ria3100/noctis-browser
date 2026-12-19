@@ -3,35 +3,75 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! Sleeping idle tabs: unloads pages not shown for a while and reloads them when shown again
-//! (history is kept). Visible, Split View, agent-operated and audible tabs never sleep.
+//! (history is kept). Visible, Split View, agent-operated and audible tabs never sleep, nor do tabs
+//! capturing the camera, microphone or screen, or showing Picture in Picture.
 
 use std::time::{Duration, Instant};
 
-use objc2::DefinedClass;
 use objc2::rc::Retained;
+use objc2::{DefinedClass, msg_send, sel};
 use objc2_foundation::{NSString, NSTimer, NSUserDefaults};
+use objc2_web_kit::{WKMediaCaptureState, WKWebView};
 use url::Url;
 
 use super::tabs::snapshot_tab;
 use super::{TabId, WindowController, all_controllers};
 
-/// `NSUserDefaults` key; enabled when unset.
+/// Earlier on/off setting, read only when `DEFAULTS_MINUTES` is unset: off maps to never.
 const DEFAULTS_ENABLED: &str = "TabSleep";
 
-const SLEEP_AFTER: Duration = Duration::from_mins(30);
+/// `NSUserDefaults` key: minutes before an unseen tab sleeps; 0 is never.
+const DEFAULTS_MINUTES: &str = "TabSleepMinutes";
+
+const DEFAULT_MINUTES: u64 = 30;
+
+/// Choices in settings, in minutes; 0 is never.
+pub(crate) const CHOICES: [u64; 7] = [0, 5, 15, 30, 60, 120, 360];
 
 /// Seconds.
 const CHECK_INTERVAL: f64 = 60.0;
 
-pub(crate) fn enabled() -> bool {
+/// Minutes before an unseen tab sleeps; 0 is never.
+pub(crate) fn minutes() -> u64 {
     let defaults = NSUserDefaults::standardUserDefaults();
-    let key = NSString::from_str(DEFAULTS_ENABLED);
-    defaults.objectForKey(&key).is_none() || defaults.boolForKey(&key)
+    let key = NSString::from_str(DEFAULTS_MINUTES);
+    if defaults.objectForKey(&key).is_some() {
+        return u64::try_from(defaults.integerForKey(&key)).unwrap_or(0);
+    }
+    let old = NSString::from_str(DEFAULTS_ENABLED);
+    if defaults.objectForKey(&old).is_some() && !defaults.boolForKey(&old) {
+        0
+    } else {
+        DEFAULT_MINUTES
+    }
 }
 
-pub(crate) fn set_enabled(enabled: bool) {
-    NSUserDefaults::standardUserDefaults()
-        .setBool_forKey(enabled, &NSString::from_str(DEFAULTS_ENABLED));
+pub(crate) fn set_minutes(minutes: u64) {
+    NSUserDefaults::standardUserDefaults().setInteger_forKey(
+        isize::try_from(minutes).unwrap_or(0),
+        &NSString::from_str(DEFAULTS_MINUTES),
+    );
+}
+
+/// Whether the page is capturing the camera, microphone or screen, or showing Picture in Picture.
+fn is_capturing_or_pip(web_view: &WKWebView) -> bool {
+    use crate::webkit::responds_to;
+    // SAFETY: Public getters returning WKMediaCaptureState.
+    let (camera, microphone) = unsafe {
+        (
+            web_view.cameraCaptureState(),
+            web_view.microphoneCaptureState(),
+        )
+    };
+    let display = responds_to(web_view, sel!(_displayCaptureState)) && {
+        // SAFETY: A private property checked above; a getter returning WKMediaCaptureState.
+        let state: WKMediaCaptureState = unsafe { msg_send![web_view, _displayCaptureState] };
+        state != WKMediaCaptureState::None
+    };
+    // SAFETY: A private property checked first; a getter returning BOOL.
+    let pip = responds_to(web_view, sel!(_isPictureInPictureActive))
+        && unsafe { msg_send![web_view, _isPictureInPictureActive] };
+    camera != WKMediaCaptureState::None || microphone != WKMediaCaptureState::None || display || pip
 }
 
 /// Starts the periodic idle-tab check. Call once at launch.
@@ -39,9 +79,10 @@ pub(crate) fn start() {
     let block = block2::RcBlock::new(|_timer: std::ptr::NonNull<NSTimer>| {
         // Also drop expired translations so they don't hold memory.
         crate::agent::translate::forget_expired();
-        if enabled() {
+        let minutes = minutes();
+        if minutes > 0 {
             for controller in all_controllers() {
-                controller.sleep_idle_tabs();
+                controller.sleep_idle_tabs(Duration::from_mins(minutes));
             }
         }
     });
@@ -66,7 +107,7 @@ impl WindowController {
         }
     }
 
-    fn sleep_idle_tabs(&self) {
+    fn sleep_idle_tabs(&self, after: Duration) {
         let active = self.ivars().active_tab.get();
         let partner = self.split_partner();
         let idle: Vec<TabId> = self
@@ -78,7 +119,7 @@ impl WindowController {
                 Some(tab.id) != active
                     && Some(tab.id) != partner
                     && tab.pending.is_none()
-                    && tab.last_active.elapsed() >= SLEEP_AFTER
+                    && tab.last_active.elapsed() >= after
             })
             .map(|tab| tab.id)
             .collect();
@@ -101,6 +142,7 @@ impl WindowController {
                     && !tab.agent_operated
                     && tab.responsive.is_none()
                     && !crate::webkit::is_playing_audio(&tab.web_view)
+                    && !is_capturing_or_pip(&tab.web_view)
             })
     }
 

@@ -30,7 +30,10 @@ settings-sidebar-widgets = 边栏小组件
 settings-clock = 时钟
 
 settings-tab-sleep = 让未使用的标签页休眠
-settings-tab-sleep-description = 关闭 30 分钟未显示标签页中的页面以释放内存（显示时重新载入）
+settings-tab-sleep-description = 关闭在这段时间内未显示的标签页的页面以释放内存（显示时重新载入）。正在播放音频、使用摄像头、麦克风或屏幕共享，或处于画中画的标签页不会休眠
+settings-tab-sleep-never = 永不
+settings-tab-sleep-minutes = { $minutes } 分钟
+settings-tab-sleep-hours = { $hours } 小时
 settings-new-tab = 新标签页
 settings-new-tab-terminal = 打开终端
 settings-new-tab-terminal-description = 打开新标签页时，同时在该标签页中打开底部终端

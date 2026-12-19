@@ -30,7 +30,13 @@ settings-sidebar-widgets = Widgets de la barra lateral
 settings-clock = Reloj
 
 settings-tab-sleep = Suspender las pestañas sin usar
-settings-tab-sleep-description = Cierra las páginas de las pestañas que llevan 30 minutos sin mostrarse para liberar memoria (se vuelven a cargar al mostrarlas)
+settings-tab-sleep-description = Cierra las páginas de las pestañas que no se muestran durante este tiempo para liberar memoria (se vuelven a cargar al mostrarlas). Las pestañas que reproducen audio, usan la cámara, el micrófono o la pantalla compartida, o están en imagen dentro de imagen no se suspenden
+settings-tab-sleep-never = Nunca
+settings-tab-sleep-minutes = { $minutes } minutos
+settings-tab-sleep-hours = { $hours ->
+    [one] 1 hora
+   *[other] { $hours } horas
+}
 settings-new-tab = Nueva pestaña
 settings-new-tab-terminal = Abrir el terminal
 settings-new-tab-terminal-description = Al abrir una pestaña nueva, también se abre el terminal inferior en ella
