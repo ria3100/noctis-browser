@@ -78,7 +78,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
 - Width changes by dragging the right edge (`SidebarDivider`) within `SIDEBAR_MIN_WIDTH`–`SIDEBAR_MAX_WIDTH` (160–480pt, default 240pt).
   Narrower than `SIDEBAR_COMPACT_THRESHOLD` (110pt), it becomes compact (`SIDEBAR_COMPACT_WIDTH` 52pt, icons only).
   Width is saved in NSUserDefaults `SidebarWidth` (not exposed in Settings).
-- Sidebar widgets at the bottom (`window/sidebar_widgets.rs`) are untitled rounded cards stacked below the tab list (fill at 6% of the label color, 10pt corners,
+- Sidebar widgets are turned off for now (`WIDGETS_ENABLED`): the sidebar gets an empty container and Appearance has no `widgets` section. When on, the widgets at the bottom (`window/sidebar_widgets.rs`) are untitled rounded cards stacked below the tab list (fill at 6% of the label color, 10pt corners,
   8pt spacing). Except for the clock, each appears only when it has content; all are hidden in compact mode or when the sidebar is hidden.
   Content is checked by a 1-second timer (shared by all windows), and rows are rebuilt only when the summary changes. Each row is a fully clickable transparent button,
   with media play/mute buttons placed on top. Order and visibility are saved in `SidebarWidgets` ("agents,-media,…"),

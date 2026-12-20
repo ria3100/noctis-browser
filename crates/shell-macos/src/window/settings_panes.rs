@@ -30,18 +30,18 @@ impl WindowController {
     pub(super) fn settings_sections(&self, pane: Pane) -> Vec<Section> {
         match pane {
             Pane::General => self.general_sections(),
-            Pane::Appearance => vec![
-                Section::new(
-                    "colors",
-                    Some(tr!("settings-heading-colors")),
-                    vec![Row {
-                        title: tr!("settings-theme"),
-                        description: Some(tr!("settings-theme-description")),
-                        control: self.theme_popup(),
-                    }],
-                ),
-                self.widget_settings_section(),
-            ],
+            Pane::Appearance => vec![Section::new(
+                "colors",
+                Some(tr!("settings-heading-colors")),
+                vec![Row {
+                    title: tr!("settings-theme"),
+                    description: Some(tr!("settings-theme-description")),
+                    control: self.theme_popup(),
+                }],
+            )]
+            .into_iter()
+            .chain(super::sidebar_widgets::WIDGETS_ENABLED.then(|| self.widget_settings_section()))
+            .collect(),
             Pane::Tabs => self.tabs_sections(),
             Pane::Browsing => self.browsing_sections(),
             Pane::Terminal => self.terminal_sections(),

@@ -54,6 +54,9 @@ const WIDGET_ICON_GAP: f64 = 8.0;
 
 const WIDGET_MAX_ROWS: usize = 4;
 
+/// Widgets are off for now: the sidebar gets an empty container and Settings has no widget section.
+pub(super) const WIDGETS_ENABLED: bool = false;
+
 /// Content refresh interval in seconds; also drives the clock and download progress.
 const REFRESH_INTERVAL: f64 = 1.0;
 
@@ -666,6 +669,9 @@ impl WindowController {
                 .constraintEqualToAnchor_constant(&sidebar.bottomAnchor(), -padding),
         ] {
             constraint.setActive(true);
+        }
+        if !WIDGETS_ENABLED {
+            return Retained::into_super(stack);
         }
         let cards = WidgetKind::ALL
             .into_iter()
