@@ -22,7 +22,9 @@ spaces-editor-description = 각 스페이스에는 자체 탭, 쿠키, 방문 �
 spaces-editor-name = 이름:
 spaces-editor-name-placeholder = 업무
 spaces-editor-key = 키:
-spaces-editor-key-note = 영문 소문자, 숫자, -, _를 사용할 수 있습니다. 작업 폴더(~/noctis/…)와 NOCTIS_SPACE에 사용됩니다.
+spaces-editor-key-note =
+    영문 소문자, 숫자, -, _를 사용할 수 있습니다.
+    작업 폴더(~/noctis/…)와 외부 에이전트의 환경 변수 NOCTIS_SPACE에 사용됩니다.
 spaces-editor-key-taken = 다른 스페이스에서 이미 사용 중인 키입니다.
 spaces-editor-icon = 아이콘:
 spaces-editor-color = 색상:

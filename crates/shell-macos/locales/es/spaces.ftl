@@ -22,7 +22,9 @@ spaces-editor-description = Cada espacio tiene sus propias pestañas, cookies, h
 spaces-editor-name = Nombre:
 spaces-editor-name-placeholder = Trabajo
 spaces-editor-key = Clave:
-spaces-editor-key-note = Minúsculas, números, - y _. Se usa para la carpeta de trabajo (~/noctis/…) y NOCTIS_SPACE.
+spaces-editor-key-note =
+    Minúsculas, números, - y _.
+    Se usa para la carpeta de trabajo (~/noctis/…) y la variable de entorno NOCTIS_SPACE de los agentes externos.
 spaces-editor-key-taken = Otro espacio ya usa esta clave.
 spaces-editor-icon = Icono:
 spaces-editor-color = Color:

@@ -45,8 +45,8 @@ const EDITOR_LABEL_WIDTH: f64 = 70.0;
 /// Row height in the create/edit sheet.
 const EDITOR_ROW_HEIGHT: f64 = 30.0;
 
-/// Height of the note under the key field in the create/edit sheet.
-const EDITOR_KEY_NOTE_HEIGHT: f64 = 44.0;
+/// Space between the note under the key field and the next row.
+const EDITOR_KEY_NOTE_GAP: f64 = 4.0;
 
 /// Identifier of the name field in the create/edit sheet.
 const EDITOR_NAME_IDENTIFIER: &str = "noctis.space-editor.name";
@@ -93,9 +93,6 @@ impl Editor {
             let text = problem
                 .clone()
                 .unwrap_or_else(|| tr!("spaces-editor-key-note"));
-            note.setFont(Some(&NSFont::systemFontOfSize(
-                NSFont::smallSystemFontSize(),
-            )));
             note.setStringValue(&NSString::from_str(&text));
             let color = if problem.is_some() && !key.stringValue().is_empty() {
                 NSColor::systemRedColor()
@@ -693,7 +690,8 @@ impl WindowController {
             .addButtonWithTitle(&NSString::from_str(&tr!("spaces-cancel")))
             .setKeyEquivalent(&NSString::from_str("\u{1b}"));
 
-        let height = EDITOR_ROW_HEIGHT * 4.0 + EDITOR_KEY_NOTE_HEIGHT;
+        let (note, note_height) = key_note(mtm);
+        let height = EDITOR_ROW_HEIGHT * 4.0 + note_height;
         let width = EDITOR_LABEL_WIDTH + 8.0 + EDITOR_FIELD_WIDTH;
         let form = NSView::initWithFrame(
             NSView::alloc(mtm),
@@ -701,11 +699,7 @@ impl WindowController {
         );
         // Rows below the key field sit under its note.
         let row_y = |row: f64| {
-            let note = if row >= 2.0 {
-                EDITOR_KEY_NOTE_HEIGHT
-            } else {
-                0.0
-            };
+            let note = if row >= 2.0 { note_height } else { 0.0 };
             height - EDITOR_ROW_HEIGHT * (row + 1.0) - note + 4.0
         };
         for (row, text) in [
@@ -736,10 +730,9 @@ impl WindowController {
         place(&field, 0.0, false);
         let key_field = self.editor_key_field(&key);
         place(&key_field, 1.0, false);
-        let note = NSTextField::wrappingLabelWithString(&NSString::new(), mtm);
         note.setFrame(NSRect::new(
-            NSPoint::new(field_x, row_y(1.0) - EDITOR_KEY_NOTE_HEIGHT),
-            NSSize::new(EDITOR_FIELD_WIDTH, EDITOR_KEY_NOTE_HEIGHT - 2.0),
+            NSPoint::new(field_x, row_y(1.0) - note_height),
+            NSSize::new(EDITOR_FIELD_WIDTH, note_height - 2.0),
         ));
         form.addSubview(&note);
         EDITOR.with_borrow_mut(|slot| {
@@ -976,6 +969,26 @@ fn split_ordered<'a>(
     let left_tab = entries[l].0;
     entries.insert(l + 1, (left_tab, right_row));
     entries
+}
+
+/// The note under the key field of the create/edit sheet, and the height it needs: its rules text
+/// at the field width plus the gap to the next row (the text's length varies by language).
+fn key_note(mtm: MainThreadMarker) -> (Retained<NSTextField>, f64) {
+    let note = NSTextField::wrappingLabelWithString(
+        &NSString::from_str(&tr!("spaces-editor-key-note")),
+        mtm,
+    );
+    note.setFont(Some(&NSFont::systemFontOfSize(
+        NSFont::smallSystemFontSize(),
+    )));
+    let bounds = NSRect::new(
+        NSPoint::new(0.0, 0.0),
+        NSSize::new(EDITOR_FIELD_WIDTH, f64::MAX),
+    );
+    let text_height = note
+        .cell()
+        .map_or(0.0, |cell| cell.cellSizeForBounds(bounds).height);
+    (note, text_height.ceil() + EDITOR_KEY_NOTE_GAP)
 }
 
 /// Icon choices of the create/edit sheet with `symbol` selected.

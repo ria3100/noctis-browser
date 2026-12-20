@@ -112,7 +112,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   with the header name stripped from their titles. Collapsed state is per window and not saved. Settings are NSUserDefaults `TabStacks` (default on) and `TabStacksNever`.
 - Space header context menu (`space_context_menu`, `window/spaces.rs`): new tab, edit, delete, new space, run recipe.
 - Space editor sheet (`present_space_editor`, `window/spaces.rs`): an NSAlert with a form accessory: Name, Key, Icon and Color rows
-  (labels right-aligned in 70pt, fields 220pt). Under the key field a small wrapping note (44pt high) gives the key rules, replaced by a red
+  (labels right-aligned in 70pt, fields 220pt). Under the key field a small wrapping note (two lines in the catalog; its height is measured from the text at the field width, `key_note`) gives the key rules, replaced by a red
   "already used" message; the confirm button is enabled only with a non-blank name and an accepted key (`Editor::refresh`).
   Empty space in the tab list (`tab_list_context_menu`, set on the list's document and scroll views): new tab, new folder, new space (only new tab in private windows).
 - Tab row context menu (`tab_context_menu`, `window/split.rs`): page items first (`add_tab_page_items`, `window/tab_menu.rs`: reload, duplicate, copy URL, add/remove bookmark, mute/unmute), then Split View, pin, folder, sleep, close.

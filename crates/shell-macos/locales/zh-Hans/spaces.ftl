@@ -22,7 +22,9 @@ spaces-editor-description = 每个空间都有各自的标签页、Cookie、历�
 spaces-editor-name = 名称：
 spaces-editor-name-placeholder = 工作
 spaces-editor-key = 键：
-spaces-editor-key-note = 可使用小写字母、数字、- 和 _。用于工作文件夹（~/noctis/…）和 NOCTIS_SPACE。
+spaces-editor-key-note =
+    可使用小写字母、数字、- 和 _。
+    用于工作文件夹（~/noctis/…）和外部智能体的环境变量 NOCTIS_SPACE。
 spaces-editor-key-taken = 此键已被其他空间使用。
 spaces-editor-icon = 图标：
 spaces-editor-color = 颜色：

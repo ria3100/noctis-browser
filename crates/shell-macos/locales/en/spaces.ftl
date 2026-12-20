@@ -22,7 +22,9 @@ spaces-editor-description = Each space has its own tabs, cookies, history and bo
 spaces-editor-name = Name:
 spaces-editor-name-placeholder = Work
 spaces-editor-key = Key:
-spaces-editor-key-note = Lowercase letters, numbers, - and _. Used for the working folder (~/noctis/…) and NOCTIS_SPACE.
+spaces-editor-key-note =
+    Lowercase letters, numbers, - and _.
+    Used for the working folder (~/noctis/…) and the external agent environment variable NOCTIS_SPACE.
 spaces-editor-key-taken = Another space already uses this key.
 spaces-editor-icon = Icon:
 spaces-editor-color = Color:

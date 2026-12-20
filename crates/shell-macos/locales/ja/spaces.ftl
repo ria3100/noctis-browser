@@ -21,7 +21,9 @@ spaces-editor-description = スペースごとに、タブ・Cookie・履歴・�
 spaces-editor-name = 名前:
 spaces-editor-name-placeholder = Work
 spaces-editor-key = キー:
-spaces-editor-key-note = 英小文字・数字・-・_ が使えます。作業フォルダ（~/noctis/…）と NOCTIS_SPACE に使います。
+spaces-editor-key-note =
+    英小文字・数字・-・_ が使えます。
+    作業フォルダ（~/noctis/…）と、外部エージェントの環境変数 NOCTIS_SPACE に使います。
 spaces-editor-key-taken = このキーはほかのスペースで使われています。
 spaces-editor-icon = アイコン:
 spaces-editor-color = 色:
