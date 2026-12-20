@@ -4,7 +4,7 @@
 
 //! Space terminals: any number per space (via "+"), separate from per-tab terminals.
 //!
-//! Shells start in the space's working folder (`~/noctis/<space name in lower snake case>`) and keep
+//! Shells start in the space's working folder (`~/noctis/<space key>`) and keep
 //! running until the app quits or the space is deleted. The strip atop the bottom terminal panel
 //! switches between the active tab's terminal ("Page") and the space terminals; while a space
 //! terminal is selected, the panel stays open when switching tabs within the space.
@@ -33,41 +33,19 @@ pub(crate) struct SpaceTerminals {
     pub(super) open: bool,
 }
 
-pub(crate) fn space_directory(id: &str, name: &str) -> Option<PathBuf> {
+/// Working folder of the space with `key` (see `Space::key`).
+pub(crate) fn space_directory(key: &str) -> Option<PathBuf> {
     let root = if crate::profile::is_temporary() {
         std::env::temp_dir().join(TEMPORARY_WORK_ROOT)
     } else {
         PathBuf::from(std::env::var_os("HOME")?).join(WORK_ROOT)
     };
-    Some(root.join(folder_name(id, name)))
+    Some(root.join(key))
 }
 
-/// Space name to folder name in lower snake case, since macOS file systems are case-insensitive.
-/// Non-alphanumerics become a single `_`; an empty result falls back to the ID.
-fn folder_name(id: &str, name: &str) -> String {
-    let mut folder = String::new();
-    let mut previous_lower = false;
-    for c in name.chars() {
-        if c.is_alphanumeric() {
-            // Also split at word boundaries (the W in MyWork).
-            if c.is_uppercase() && previous_lower && !folder.ends_with('_') {
-                folder.push('_');
-            }
-            folder.extend(c.to_lowercase());
-            previous_lower = c.is_lowercase() || c.is_numeric();
-        } else {
-            if !folder.is_empty() && !folder.ends_with('_') {
-                folder.push('_');
-            }
-            previous_lower = false;
-        }
-    }
-    let folder = folder.trim_end_matches('_');
-    if folder.is_empty() {
-        id.to_lowercase()
-    } else {
-        folder.to_owned()
-    }
+/// Working folder of the space with `id`.
+pub(crate) fn work_directory(id: &str) -> Option<PathBuf> {
+    space_directory(&crate::space::get(id)?.key)
 }
 
 /// AGENTS.md for agents; `{space}` is replaced with the space name. Files in the working folder are in English.
@@ -182,7 +160,7 @@ fn write_templates(dir: &std::path::Path, space_name: &str) {
 /// Called at launch: adds missing files to existing space folders without creating new folders.
 pub(crate) fn fill_space_folders() {
     for space in crate::space::all() {
-        if let Some(dir) = space_directory(&space.id, &space.name)
+        if let Some(dir) = space_directory(&space.key)
             && dir.is_dir()
         {
             write_templates(&dir, &space.name);
@@ -191,21 +169,20 @@ pub(crate) fn fill_space_folders() {
 }
 
 fn prepare_space_folder(space_id: &str) -> Option<PathBuf> {
-    let name = crate::space::get(space_id).map_or_else(String::new, |s| s.name);
-    let dir = space_directory(space_id, &name)?;
+    let space = crate::space::get(space_id)?;
+    let dir = space_directory(&space.key)?;
     if let Err(error) = std::fs::create_dir_all(&dir) {
         eprintln!("noctis: could not create the space's work folder: {error}");
         return None;
     }
-    write_templates(&dir, &name);
+    write_templates(&dir, &space.name);
     Some(dir)
 }
 
-/// Renames the working folder to match a renamed space, unless the target already exists.
+/// Renames the working folder to match a changed key, unless the target already exists.
 /// Running shells follow the folder.
-pub(crate) fn rename_space_directory(id: &str, old_name: &str, new_name: &str) {
-    let (Some(old), Some(new)) = (space_directory(id, old_name), space_directory(id, new_name))
-    else {
+pub(crate) fn rename_space_directory(old_key: &str, new_key: &str) {
+    let (Some(old), Some(new)) = (space_directory(old_key), space_directory(new_key)) else {
         return;
     };
     if old == new || !old.is_dir() || new.exists() {
@@ -543,24 +520,5 @@ impl WindowController {
                 *shown = None;
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::folder_name;
-
-    #[test]
-    fn folder_name_is_lower_snake_case() {
-        assert_eq!(folder_name("id", "Personal"), "personal");
-        assert_eq!(folder_name("id", "My Work"), "my_work");
-        assert_eq!(folder_name("id", "MyWork"), "my_work");
-        assert_eq!(
-            folder_name("id", "  Side-Project / 2026 "),
-            "side_project_2026"
-        );
-        assert_eq!(folder_name("id", ".hidden"), "hidden");
-        assert_eq!(folder_name("id", "仕事"), "仕事");
-        assert_eq!(folder_name("ABC-1", "///"), "abc-1");
     }
 }

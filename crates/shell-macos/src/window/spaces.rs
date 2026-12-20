@@ -45,28 +45,94 @@ const EDITOR_LABEL_WIDTH: f64 = 70.0;
 /// Row height in the create/edit sheet.
 const EDITOR_ROW_HEIGHT: f64 = 30.0;
 
+/// Height of the note under the key field in the create/edit sheet.
+const EDITOR_KEY_NOTE_HEIGHT: f64 = 44.0;
+
 /// Identifier of the name field in the create/edit sheet.
 const EDITOR_NAME_IDENTIFIER: &str = "noctis.space-editor.name";
 
-thread_local! {
-    /// Confirm button of the open create/edit sheet, enabled only while the name is not blank.
-    static EDITOR_CONFIRM: RefCell<Option<Weak<NSButton>>> = const { RefCell::new(None) };
+/// Identifier of the key field in the create/edit sheet.
+const EDITOR_KEY_IDENTIFIER: &str = "noctis.space-editor.key";
+
+/// Controls of the open create/edit sheet.
+struct Editor {
+    confirm: Weak<NSButton>,
+    name: Weak<NSTextField>,
+    key: Weak<NSTextField>,
+    note: Weak<NSTextField>,
+    /// The edited space; `None` when creating.
+    space: Option<Space>,
+    /// While creating, the key follows the name until the key is edited.
+    key_follows_name: bool,
 }
 
-/// Called on text changes in controls of a window's sheets; updates the create/edit sheet's
-/// confirm button when `control` is its name field.
-pub(super) fn editor_text_changed(control: &NSControl) {
-    if control
-        .identifier()
-        .is_none_or(|id| id.to_string() != EDITOR_NAME_IDENTIFIER)
-    {
-        return;
-    }
-    let blank = control.stringValue().to_string().trim().is_empty();
-    EDITOR_CONFIRM.with_borrow(|confirm| {
-        if let Some(button) = confirm.as_ref().and_then(Weak::load) {
-            button.setEnabled(!blank);
+impl Editor {
+    /// The key is accepted if valid and unused, or unchanged (keys saved before the rules).
+    fn key_problem(&self, key: &str) -> Option<String> {
+        if self.space.as_ref().is_some_and(|s| s.key == key) {
+            None
+        } else if !space::is_valid_key(key) {
+            Some(tr!("spaces-editor-key-note"))
+        } else if space::key_taken(key, self.space.as_ref().map(|s| s.id.as_str())) {
+            Some(tr!("spaces-editor-key-taken"))
+        } else {
+            None
         }
+    }
+
+    fn refresh(&self) {
+        let (Some(name), Some(key)) = (self.name.load(), self.key.load()) else {
+            return;
+        };
+        let problem = self.key_problem(&key.stringValue().to_string());
+        let blank = name.stringValue().to_string().trim().is_empty();
+        if let Some(button) = self.confirm.load() {
+            button.setEnabled(!blank && problem.is_none());
+        }
+        if let Some(note) = self.note.load() {
+            let text = problem
+                .clone()
+                .unwrap_or_else(|| tr!("spaces-editor-key-note"));
+            note.setFont(Some(&NSFont::systemFontOfSize(
+                NSFont::smallSystemFontSize(),
+            )));
+            note.setStringValue(&NSString::from_str(&text));
+            let color = if problem.is_some() && !key.stringValue().is_empty() {
+                NSColor::systemRedColor()
+            } else {
+                NSColor::secondaryLabelColor()
+            };
+            note.setTextColor(Some(&color));
+        }
+    }
+}
+
+thread_local! {
+    static EDITOR: RefCell<Option<Editor>> = const { RefCell::new(None) };
+}
+
+/// Called on text changes in controls of a window's sheets; updates the create/edit sheet when
+/// `control` is its name or key field.
+pub(super) fn editor_text_changed(control: &NSControl) {
+    let Some(identifier) = control.identifier().map(|id| id.to_string()) else {
+        return;
+    };
+    EDITOR.with_borrow_mut(|editor| {
+        let Some(editor) = editor else { return };
+        if identifier == EDITOR_KEY_IDENTIFIER {
+            editor.key_follows_name = false;
+        } else if identifier == EDITOR_NAME_IDENTIFIER {
+            if editor.key_follows_name
+                && let Some(key) = editor.key.load()
+            {
+                let name = control.stringValue().to_string();
+                let suggested = space::suggested_key(&name).unwrap_or_default();
+                key.setStringValue(&NSString::from_str(&suggested));
+            }
+        } else {
+            return;
+        }
+        editor.refresh();
     });
 }
 
@@ -571,11 +637,11 @@ impl WindowController {
         self.present_space_editor(
             &tr!("spaces-new-title"),
             &tr!("spaces-create"),
-            "",
+            None,
             "briefcase",
             color,
-            move |name, symbol, color| {
-                let created = space::add(name, symbol, color);
+            move |name, key, symbol, color| {
+                let created = space::add(name, key, symbol, color);
                 spaces_changed();
                 this.new_tab_in_space(&created);
             },
@@ -587,17 +653,14 @@ impl WindowController {
         self.present_space_editor(
             &tr!("spaces-edit-title"),
             &tr!("spaces-save"),
-            &space.name,
+            Some(space),
             &space.symbol,
             space.color,
-            move |name, symbol, color| {
-                crate::window::space_terminal::rename_space_directory(
-                    &original.id,
-                    &original.name,
-                    name,
-                );
+            move |name, key, symbol, color| {
+                crate::window::space_terminal::rename_space_directory(&original.key, key);
                 space::update(&Space {
                     name: name.to_owned(),
+                    key: key.to_owned(),
                     symbol: symbol.to_owned(),
                     color,
                     ..original.clone()
@@ -607,39 +670,49 @@ impl WindowController {
         );
     }
 
-    /// Sheet for name, icon and color; `done` is called only with a non-empty name.
+    /// Sheet for name, key, icon and color of `space` (a new one if `None`); `done` is called
+    /// only with a non-empty name and an accepted key.
     fn present_space_editor(
         &self,
         title: &str,
         confirm: &str,
-        name: &str,
+        space: Option<&Space>,
         symbol: &str,
         color: SpaceColor,
-        done: impl Fn(&str, &str, SpaceColor) + 'static,
+        done: impl Fn(&str, &str, &str, SpaceColor) + 'static,
     ) {
+        let name = space.map_or("", |s| s.name.as_str());
+        let key = space.map_or_default(|s| s.key.clone());
         let mtm = self.mtm();
         let alert = NSAlert::new(mtm);
         alert.setAlertStyle(NSAlertStyle::Informational);
         alert.setMessageText(&NSString::from_str(title));
         alert.setInformativeText(&NSString::from_str(&tr!("spaces-editor-description")));
         let confirm = alert.addButtonWithTitle(&NSString::from_str(confirm));
-        confirm.setEnabled(!name.trim().is_empty());
-        EDITOR_CONFIRM.with_borrow_mut(|slot| *slot = Some(Weak::from_retained(&confirm)));
         alert
             .addButtonWithTitle(&NSString::from_str(&tr!("spaces-cancel")))
             .setKeyEquivalent(&NSString::from_str("\u{1b}"));
 
-        let height = EDITOR_ROW_HEIGHT * 3.0;
+        let height = EDITOR_ROW_HEIGHT * 4.0 + EDITOR_KEY_NOTE_HEIGHT;
         let width = EDITOR_LABEL_WIDTH + 8.0 + EDITOR_FIELD_WIDTH;
         let form = NSView::initWithFrame(
             NSView::alloc(mtm),
             NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(width, height)),
         );
-        let row_y = |row: f64| height - EDITOR_ROW_HEIGHT * (row + 1.0) + 4.0;
+        // Rows below the key field sit under its note.
+        let row_y = |row: f64| {
+            let note = if row >= 2.0 {
+                EDITOR_KEY_NOTE_HEIGHT
+            } else {
+                0.0
+            };
+            height - EDITOR_ROW_HEIGHT * (row + 1.0) - note + 4.0
+        };
         for (row, text) in [
             (0.0, tr!("spaces-editor-name")),
-            (1.0, tr!("spaces-editor-icon")),
-            (2.0, tr!("spaces-editor-color")),
+            (1.0, tr!("spaces-editor-key")),
+            (2.0, tr!("spaces-editor-icon")),
+            (3.0, tr!("spaces-editor-color")),
         ] {
             let label = NSTextField::labelWithString(&NSString::from_str(&text), mtm);
             label.setAlignment(objc2_app_kit::NSTextAlignment::Right);
@@ -650,62 +723,55 @@ impl WindowController {
             form.addSubview(&label);
         }
         let field_x = EDITOR_LABEL_WIDTH + 8.0;
+        // Pop-up buttons extend past their visible bezel, so they get a slightly larger frame.
+        let place = |view: &NSView, row: f64, popup: bool| {
+            let (inset, height) = if popup { (3.0, 26.0) } else { (0.0, 24.0) };
+            view.setFrame(NSRect::new(
+                NSPoint::new(field_x - inset, row_y(row) - inset * 2.0 / 3.0),
+                NSSize::new(EDITOR_FIELD_WIDTH + inset * 2.0, height),
+            ));
+            form.addSubview(view);
+        };
         let field = self.editor_name_field(name);
-        field.setFrame(NSRect::new(
-            NSPoint::new(field_x, row_y(0.0)),
-            NSSize::new(EDITOR_FIELD_WIDTH, 24.0),
+        place(&field, 0.0, false);
+        let key_field = self.editor_key_field(&key);
+        place(&key_field, 1.0, false);
+        let note = NSTextField::wrappingLabelWithString(&NSString::new(), mtm);
+        note.setFrame(NSRect::new(
+            NSPoint::new(field_x, row_y(1.0) - EDITOR_KEY_NOTE_HEIGHT),
+            NSSize::new(EDITOR_FIELD_WIDTH, EDITOR_KEY_NOTE_HEIGHT - 2.0),
         ));
-        form.addSubview(&field);
+        form.addSubview(&note);
+        EDITOR.with_borrow_mut(|slot| {
+            let editor = Editor {
+                confirm: Weak::from_retained(&confirm),
+                name: Weak::from_retained(&field),
+                key: Weak::from_retained(&key_field),
+                note: Weak::from_retained(&note),
+                space: space.cloned(),
+                key_follows_name: space.is_none(),
+            };
+            editor.refresh();
+            *slot = Some(editor);
+        });
 
-        let symbols = NSPopUpButton::new(mtm);
-        for name in SYMBOLS {
-            let description = space::symbol_description(name);
-            symbols.addItemWithTitle(&NSString::from_str(&description));
-            if let Some(item) = symbols.lastItem() {
-                item.setImage(symbol_image(name, &description).as_deref());
-            }
-        }
-        let selected = SYMBOLS.iter().position(|n| *n == symbol).unwrap_or(0);
-        symbols.selectItemAtIndex(isize::try_from(selected).unwrap_or(0));
-        symbols.setFrame(NSRect::new(
-            NSPoint::new(field_x - 3.0, row_y(1.0) - 2.0),
-            NSSize::new(EDITOR_FIELD_WIDTH + 6.0, 26.0),
-        ));
-        form.addSubview(&symbols);
-
-        let colors = NSPopUpButton::new(mtm);
-        for option in SpaceColor::ALL {
-            let title = option.title();
-            colors.addItemWithTitle(&NSString::from_str(&title));
-            if let Some(item) = colors.lastItem() {
-                let configuration =
-                    NSImageSymbolConfiguration::configurationWithHierarchicalColor(&option.color());
-                let swatch = symbol_image("circle.fill", &title)
-                    .and_then(|image| image.imageWithSymbolConfiguration(&configuration));
-                item.setImage(swatch.as_deref());
-            }
-        }
-        let selected = SpaceColor::ALL
-            .iter()
-            .position(|c| *c == color)
-            .unwrap_or(0);
-        colors.selectItemAtIndex(isize::try_from(selected).unwrap_or(0));
-        colors.setFrame(NSRect::new(
-            NSPoint::new(field_x - 3.0, row_y(2.0) - 2.0),
-            NSSize::new(EDITOR_FIELD_WIDTH + 6.0, 26.0),
-        ));
-        form.addSubview(&colors);
+        let symbols = symbol_popup(mtm, symbol);
+        place(&symbols, 2.0, true);
+        let colors = color_popup(mtm, color);
+        place(&colors, 3.0, true);
 
         alert.setAccessoryView(Some(&form));
         alert.layout();
         alert.window().setInitialFirstResponder(Some(&field));
         self.present_alert_sheet(&alert, move |response: NSModalResponse| {
+            let editor = EDITOR.with_borrow_mut(Option::take);
             if response != NSAlertFirstButtonReturn {
                 return;
             }
             let name = field.stringValue().to_string();
             let name = name.trim();
-            if name.is_empty() {
+            let key = key_field.stringValue().to_string();
+            if name.is_empty() || editor.is_none_or(|e| e.key_problem(&key).is_some()) {
                 return;
             }
             let index =
@@ -715,8 +781,17 @@ impl WindowController {
                 .get(index(&colors))
                 .copied()
                 .unwrap_or(SpaceColor::Blue);
-            done(name, symbol, color);
+            done(name, &key, symbol, color);
         });
+    }
+
+    /// Key field of the create/edit sheet; its text changes reach `editor_text_changed`.
+    fn editor_key_field(&self, key: &str) -> Retained<NSTextField> {
+        let field = NSTextField::textFieldWithString(&NSString::from_str(key), self.mtm());
+        field.setIdentifier(Some(&NSString::from_str(EDITOR_KEY_IDENTIFIER)));
+        // SAFETY: The controller outlives its sheets; the delegate is weak.
+        unsafe { field.setDelegate(Some(ProtocolObject::from_ref(self))) };
+        field
     }
 
     /// Name field of the create/edit sheet; its text changes reach `editor_text_changed`.
@@ -901,4 +976,41 @@ fn split_ordered<'a>(
     let left_tab = entries[l].0;
     entries.insert(l + 1, (left_tab, right_row));
     entries
+}
+
+/// Icon choices of the create/edit sheet with `symbol` selected.
+fn symbol_popup(mtm: MainThreadMarker, symbol: &str) -> Retained<NSPopUpButton> {
+    let popup = NSPopUpButton::new(mtm);
+    for name in SYMBOLS {
+        let description = space::symbol_description(name);
+        popup.addItemWithTitle(&NSString::from_str(&description));
+        if let Some(item) = popup.lastItem() {
+            item.setImage(symbol_image(name, &description).as_deref());
+        }
+    }
+    let selected = SYMBOLS.iter().position(|n| *n == symbol).unwrap_or(0);
+    popup.selectItemAtIndex(isize::try_from(selected).unwrap_or(0));
+    popup
+}
+
+/// Color choices of the create/edit sheet with `color` selected.
+fn color_popup(mtm: MainThreadMarker, color: SpaceColor) -> Retained<NSPopUpButton> {
+    let popup = NSPopUpButton::new(mtm);
+    for option in SpaceColor::ALL {
+        let title = option.title();
+        popup.addItemWithTitle(&NSString::from_str(&title));
+        if let Some(item) = popup.lastItem() {
+            let configuration =
+                NSImageSymbolConfiguration::configurationWithHierarchicalColor(&option.color());
+            let swatch = symbol_image("circle.fill", &title)
+                .and_then(|image| image.imageWithSymbolConfiguration(&configuration));
+            item.setImage(swatch.as_deref());
+        }
+    }
+    let selected = SpaceColor::ALL
+        .iter()
+        .position(|c| *c == color)
+        .unwrap_or(0);
+    popup.selectItemAtIndex(isize::try_from(selected).unwrap_or(0));
+    popup
 }

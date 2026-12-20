@@ -140,8 +140,7 @@ impl WindowController {
             return None;
         }
         let space = self.space_of(web_view)?;
-        let name = crate::space::get(&space).map_or_else(String::new, |s| s.name);
-        super::space_terminal::space_directory(&space, &name)
+        super::space_terminal::work_directory(&space)
     }
 
     pub(crate) fn save_reader_clip(&self, reader: &ReaderWebView) {

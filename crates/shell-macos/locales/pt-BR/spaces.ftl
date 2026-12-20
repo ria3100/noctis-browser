@@ -21,6 +21,9 @@ spaces-cancel = Cancelar
 spaces-editor-description = Cada espaço tem suas próprias abas, cookies, histórico e favoritos.
 spaces-editor-name = Nome:
 spaces-editor-name-placeholder = Trabalho
+spaces-editor-key = Chave:
+spaces-editor-key-note = Letras minúsculas, números, - e _. Usada na pasta de trabalho (~/noctis/…) e em NOCTIS_SPACE.
+spaces-editor-key-taken = Outro espaço já usa esta chave.
 spaces-editor-icon = Ícone:
 spaces-editor-color = Cor:
 

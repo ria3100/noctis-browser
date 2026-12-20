@@ -238,7 +238,9 @@ impl WindowController {
                 attention: tab_attention,
             });
         }
-        let folder = super::space_terminal::space_directory(&space_id, &space_name);
+        let folder = space
+            .as_ref()
+            .and_then(|s| super::space_terminal::space_directory(&s.key));
         let count = views.len();
         for (index, view) in views.iter().enumerate() {
             items.push(ItemSpec {
