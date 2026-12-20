@@ -11,6 +11,7 @@ use std::cell::{Cell, OnceCell};
 use std::ptr::NonNull;
 use std::rc::Rc;
 use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 use block2::RcBlock;
 use noctis_agent::mcp::{self, Content};
@@ -35,9 +36,18 @@ pub(super) const LOAD_TIMEOUT: f64 = 15.0;
 /// Seconds.
 const POLL_INTERVAL: f64 = 0.25;
 
+/// Seconds between checks for the end of a load.
+const LOAD_POLL_INTERVAL: f64 = 0.05;
+
 /// Seconds to wait for the page's settle script (which gives up after 2 s) before going on
 /// without it: WebKit drops its completion when navigation replaces the page.
 const SETTLE_TIMEOUT: f64 = 2.5;
+
+/// Seconds between checks for a load that started while the settle script runs.
+const SETTLE_POLL_INTERVAL: f64 = 0.05;
+
+/// Loads to follow (each settled afresh) before replying without settling again.
+const SETTLE_LOADS: u32 = 3;
 
 /// Default page_text length, in characters.
 const DEFAULT_TEXT_CHARS: u32 = 20_000;
@@ -667,10 +677,9 @@ fn run_action_now(call: Call, key: u64) {
 
 /// Waits for the page to settle (and for any load that started to finish) before replying.
 pub(super) fn settle(call: Call, web_view: Retained<WKWebView>, done: String) {
-    let target = web_view.clone();
-    // Runs once: after the settle script, or after SETTLE_TIMEOUT if navigation dropped it.
-    let next = Rc::new(Cell::new(Some(move || {
-        when_loaded(web_view, LOAD_TIMEOUT, move |web_view| {
+    let deadline = Instant::now() + Duration::from_secs_f64(LOAD_TIMEOUT);
+    when_settled(web_view, SETTLE_LOADS, deadline, move |web_view| {
+        when_loaded(web_view, seconds_until(deadline), move |web_view| {
             if crate::https_only::is_warning(&web_view) {
                 return call.finish(Err(format!(
                     "{done}, but noctis stopped the page: HTTPS-only mode is on and the site could not be opened over https. Only the user can choose to open it over http (on the warning page shown in the tab); tell the user if the page is needed"
@@ -694,16 +703,57 @@ pub(super) fn settle(call: Call, web_view: Retained<WKWebView>, done: String) {
                 ))]));
             });
         });
-    })));
-    let after_script = next.clone();
-    run_page_function_async(&target, &PageCall::Settle, move |_| {
-        if let Some(next) = after_script.take() {
-            next();
+    });
+}
+
+/// Calls `f` once the page's settle script finishes. While a load is under way (already, or
+/// started meanwhile, which drops the script's completion), waits for it and settles the new page.
+fn when_settled<F: FnOnce(Retained<WKWebView>) + 'static>(
+    web_view: Retained<WKWebView>,
+    loads: u32,
+    deadline: Instant,
+    f: F,
+) {
+    if web_view.is_loading() && loads > 0 {
+        return when_loaded(web_view, seconds_until(deadline), move |web_view| {
+            when_settled(web_view, loads - 1, deadline, f);
+        });
+    }
+    let f = Rc::new(Cell::new(Some(f)));
+    let after_script = f.clone();
+    let target = web_view.clone();
+    run_page_function_async(&web_view, &PageCall::Settle, move |_| {
+        if let Some(f) = after_script.take() {
+            f(target);
         }
     });
-    after(SETTLE_TIMEOUT, move || {
-        if let Some(next) = next.take() {
-            next();
+    watch_settle(web_view, loads, deadline, SETTLE_TIMEOUT, f);
+}
+
+fn watch_settle<F: FnOnce(Retained<WKWebView>) + 'static>(
+    web_view: Retained<WKWebView>,
+    loads: u32,
+    deadline: Instant,
+    remaining: f64,
+    f: Rc<Cell<Option<F>>>,
+) {
+    after(SETTLE_POLL_INTERVAL, move || {
+        let Some(next) = f.take() else { return };
+        if web_view.is_loading() && loads > 0 {
+            when_loaded(web_view, seconds_until(deadline), move |web_view| {
+                when_settled(web_view, loads - 1, deadline, next);
+            });
+        } else if remaining <= SETTLE_POLL_INTERVAL {
+            next(web_view);
+        } else {
+            f.set(Some(next));
+            watch_settle(
+                web_view,
+                loads,
+                deadline,
+                remaining - SETTLE_POLL_INTERVAL,
+                f,
+            );
         }
     });
 }
@@ -827,6 +877,12 @@ fn poll_condition(call: Call, web_view: Retained<WKWebView>, check: PageCall, re
     });
 }
 
+fn seconds_until(deadline: Instant) -> f64 {
+    deadline
+        .saturating_duration_since(Instant::now())
+        .as_secs_f64()
+}
+
 /// Calls `f` once loading finishes, waiting at most `timeout` seconds.
 pub(super) fn when_loaded(
     web_view: Retained<WKWebView>,
@@ -837,8 +893,8 @@ pub(super) fn when_loaded(
         f(web_view);
         return;
     }
-    after(POLL_INTERVAL, move || {
-        when_loaded(web_view, timeout - POLL_INTERVAL, f);
+    after(LOAD_POLL_INTERVAL, move || {
+        when_loaded(web_view, timeout - LOAD_POLL_INTERVAL, f);
     });
 }
 
