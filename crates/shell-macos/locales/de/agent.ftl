@@ -159,6 +159,8 @@ agent-prompt-default-compare-text = Vergleiche die beiden angehängten Seiten un
 agent-clients = Externe Agenten
 agent-clients-allow-connections = Agent-Verbindungen erlauben
 agent-clients-allow-connections-description = Wenn deaktiviert, können externe Agenten keine Verbindung herstellen: Agenten in Space-Terminals, unten registrierte Programme und solche mit kopierten Verbindungseinstellungen. Agenten in der Agent-Spalte sind nicht betroffen.
+agent-clients-default-space = Standard-Space
+agent-clients-default-space-description = Externe Agenten verbinden sich mit diesem Space, sofern NOCTIS_SPACE nicht den Schlüssel eines anderen Space angibt. Du wirst pro Programm und Space einmal um Erlaubnis gefragt.
 agent-clients-registered = Registriert in { $file }.
 agent-clients-unregister = Registrierung aufheben
 agent-clients-registered-elsewhere = In { $file } ist ein noctis an einem anderen Ort registriert.
@@ -189,7 +191,7 @@ agent-client-connect-title = „{ $name }“ möchte sich mit noctis verbinden
 agent-client-connect-message =
     { $path }
 
-    Wenn du dies erlaubst, kann der Agent die Tabs im gewählten Space lesen und bedienen (Bestätigungen für Aktionen erscheinen weiterhin in der Agent-Spalte).
+    Wenn du dies erlaubst, kann der Agent die Tabs im Space „{ $space }“ lesen und bedienen (Bestätigungen für Aktionen erscheinen weiterhin in der Agent-Spalte).
 agent-client-allow = Erlauben
 agent-client-deny = Nicht erlauben
 agent-client-bridge-missing = noctis-agent wurde nicht gefunden

@@ -159,6 +159,8 @@ agent-prompt-default-compare-text = Confronta le due pagine allegate e riassumi 
 agent-clients = Agenti esterni
 agent-clients-allow-connections = Consenti connessioni degli agenti
 agent-clients-allow-connections-description = Se disattivato, gli agenti esterni non possono connettersi: agenti nei terminali degli spazi, programmi registrati qui sotto e quelli che usano impostazioni di connessione copiate. Gli agenti nella colonna agente non vengono influenzati.
+agent-clients-default-space = Spazio predefinito
+agent-clients-default-space-description = Gli agenti esterni si collegano a questo spazio, a meno che NOCTIS_SPACE non indichi la chiave di un altro spazio. L’autorizzazione viene chiesta una volta per ogni programma e spazio.
 agent-clients-registered = Registrato in { $file }.
 agent-clients-unregister = Annulla registrazione
 agent-clients-registered-elsewhere = In { $file } è registrata un’altra copia di noctis.
@@ -189,7 +191,7 @@ agent-client-connect-title = “{ $name }” vuole connettersi a noctis
 agent-client-connect-message =
     { $path }
 
-    Se lo consenti, potrà leggere e usare i pannelli dello spazio che scegli (le conferme delle azioni appaiono comunque nella colonna dell’agente).
+    Se lo consenti, potrà leggere e usare i pannelli dello spazio «{ $space }» (le conferme delle azioni appaiono comunque nella colonna dell’agente).
 agent-client-allow = Consenti
 agent-client-deny = Non consentire
 agent-client-bridge-missing = noctis-agent non è stato trovato

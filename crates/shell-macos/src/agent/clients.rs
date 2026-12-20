@@ -5,8 +5,9 @@
 //! Authorization of connections from external agents that have noctis in their config.
 //!
 //! External configs contain no token. The relay (`noctis-agent`) sends `CLIENT_HELLO` instead, and noctis
-//! identifies the connecting program from the parent process of the socket peer. A new program must be
-//! approved by the user, who picks a space; approved programs then connect to that space's external agent
+//! identifies the connecting program from the parent process of the socket peer. The space is the one
+//! whose key the relay passes from `NOCTIS_SPACE`, else the default space chosen in the agent settings.
+//! Each program is approved by the user once per space; it then connects to that space's external agent
 //! session without asking again (revocable in the agent settings). Programs are identified by path,
 //! plus the script path for interpreters such as node.
 
@@ -16,9 +17,9 @@ use std::os::unix::net::UnixStream;
 use std::sync::mpsc;
 
 use noctis_agent::adapter::AgentKind;
-use objc2::{MainThreadMarker, MainThreadOnly};
-use objc2_app_kit::{NSAlert, NSAlertStyle, NSApplication, NSPopUpButton};
-use objc2_foundation::{NSRect, NSSize, NSString, NSUserDefaults};
+use objc2::MainThreadMarker;
+use objc2_app_kit::{NSAlert, NSAlertStyle, NSApplication};
+use objc2_foundation::{NSString, NSUserDefaults};
 use serde_json::{Value, json};
 
 use super::SessionId;
@@ -30,6 +31,12 @@ pub(super) const CLIENT_HELLO: &str = "noctis-agent-client";
 /// NSUserDefaults key; a JSON array.
 const DEFAULTS_CLIENTS: &str = "AgentClients";
 
+/// NSUserDefaults key; the id of the space agents connect to without `NOCTIS_SPACE`.
+const DEFAULTS_DEFAULT_SPACE: &str = "AgentDefaultSpace";
+
+/// Prefix of the space key in the hello line.
+const HELLO_SPACE: &str = "space=";
+
 /// Interpreters whose script path is part of the identity.
 const INTERPRETERS: [&str; 6] = ["node", "bun", "deno", "python", "ruby", "perl"];
 
@@ -38,8 +45,6 @@ const LAUNCHERS: [&str; 6] = ["sh", "bash", "zsh", "dash", "env", "npx"];
 
 /// Maximum number of ancestors to walk.
 const MAX_ANCESTORS: usize = 4;
-
-const SPACE_POPUP_WIDTH: f64 = 240.0;
 
 /// getsockopt option for the peer pid of a Unix domain socket (SOL_LOCAL, LOCAL_PEERPID in sys/un.h).
 const SOL_LOCAL: i32 = 0;
@@ -196,6 +201,51 @@ impl Approved {
 thread_local! {
     /// Approvals made in a temporary profile; never persisted.
     static TEMPORARY: std::cell::RefCell<Vec<Approved>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// Default space chosen in a temporary profile; never persisted.
+    static TEMPORARY_DEFAULT_SPACE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// What follows `CLIENT_HELLO`: the conversation key from `NOCTIS_AGENT_SESSION` and the space key
+/// from `NOCTIS_SPACE` (`<session> space=<key>`, both optional).
+pub(super) fn parse_hello(rest: &str) -> (Option<String>, Option<String>) {
+    let rest = rest.trim();
+    let (session, space) = match rest.strip_prefix(HELLO_SPACE) {
+        Some(space) => ("", Some(space)),
+        None => match rest.split_once(&format!(" {HELLO_SPACE}")) {
+            Some((session, space)) => (session, Some(space)),
+            None => (rest, None),
+        },
+    };
+    let text = |value: &str| Some(value.trim().to_owned()).filter(|v| !v.is_empty());
+    (text(session), space.and_then(text))
+}
+
+/// Space agents connect to without `NOCTIS_SPACE`: the chosen one if it still exists, else the first.
+pub(crate) fn default_space() -> String {
+    let chosen = if crate::profile::is_temporary() {
+        TEMPORARY_DEFAULT_SPACE.with(|d| d.borrow().clone())
+    } else {
+        NSUserDefaults::standardUserDefaults()
+            .stringForKey(&NSString::from_str(DEFAULTS_DEFAULT_SPACE))
+            .map(|id| id.to_string())
+    };
+    chosen
+        .filter(|id| crate::space::get(id).is_some())
+        .unwrap_or_else(crate::space::first_id)
+}
+
+pub(crate) fn set_default_space(id: &str) {
+    if crate::profile::is_temporary() {
+        TEMPORARY_DEFAULT_SPACE.with(|d| *d.borrow_mut() = Some(id.to_owned()));
+        return;
+    }
+    // SAFETY: Stores an NSString, which is a valid property-list value.
+    unsafe {
+        NSUserDefaults::standardUserDefaults().setObject_forKey(
+            Some(&NSString::from_str(id)),
+            &NSString::from_str(DEFAULTS_DEFAULT_SPACE),
+        );
+    }
 }
 
 pub(crate) fn approved() -> Vec<Approved> {
@@ -246,10 +296,10 @@ fn save(list: Vec<Approved>) {
     }
 }
 
-/// Revokes an approval and disconnects if connected; the conversation is kept.
-pub(crate) fn revoke(key: &str) {
+/// Revokes a program's approval for a space and disconnects it there; the conversation is kept.
+pub(crate) fn revoke(key: &str, space: &str) {
     let mut list = approved();
-    let Some(index) = list.iter().position(|a| a.key == key) else {
+    let Some(index) = list.iter().position(|a| a.key == key && a.space == space) else {
         return;
     };
     let removed = list.remove(index);
@@ -267,11 +317,13 @@ pub(super) fn space_removed(space: &str) {
 }
 
 /// Checks approval, asking the user if needed (main thread), and sends the session to connect
-/// to on `reply` (`None` if declined). `requested` is the key of an external agent conversation
-/// to connect to instead of the approval's own, used only if it is in the approved space.
+/// to on `reply`. `requested` is the key of an external agent conversation to connect to instead of
+/// the approval's own; it decides the space. Otherwise `space_key` (from `NOCTIS_SPACE`) does, else
+/// the default space.
 pub(super) fn authorize(
     client: &Client,
     requested: Option<&str>,
+    space_key: Option<&str>,
     reply: &mpsc::Sender<Result<SessionId, Refusal>>,
 ) {
     let named = requested.is_some();
@@ -286,52 +338,67 @@ pub(super) fn authorize(
         let _ = reply.send(Err(Refusal::ConversationDeleted));
         return;
     }
+    let space = match (&requested, space_key) {
+        (Some((_, space)), _) => space.clone(),
+        (None, Some(key)) => {
+            let Some(space) = crate::space::by_key(key) else {
+                let keys = crate::space::all().into_iter().map(|s| s.key).collect();
+                let _ = reply.send(Err(Refusal::UnknownSpace(keys)));
+                return;
+            };
+            space.id
+        }
+        (None, None) => default_space(),
+    };
     let mut list = approved();
-    let index = list.iter().position(|a| a.key == client.key);
-    if let (Some(index), Some((id, space))) = (index, &requested)
-        && list[index].space == *space
-    {
-        let _ = reply.send(Ok(*id));
-        return;
-    }
-    if let Some(index) = index.filter(|_| requested.is_none()) {
-        let record = &mut list[index];
-        let session = super::session_for_key(&record.session).or_else(|| {
-            // If the conversation was deleted, recreate it in the same space.
-            let id = super::create_session(&record.space, AgentKind::External)?;
-            record.session = super::session_key(id)?;
+    let index = list
+        .iter()
+        .position(|a| a.key == client.key && a.space == space);
+    if let Some(index) = index {
+        let session = if let Some((id, _)) = requested {
             Some(id)
-        });
-        save(list);
+        } else {
+            let record = &mut list[index];
+            let session = super::session_for_key(&record.session).or_else(|| {
+                // If the conversation was deleted, recreate it in the same space.
+                let id = super::create_session(&record.space, AgentKind::External)?;
+                record.session = super::session_key(id)?;
+                Some(id)
+            });
+            save(list);
+            session
+        };
         let _ = reply.send(session.ok_or(Refusal::Denied));
         return;
     }
-    let preferred = requested.as_ref().map(|(_, space)| space.as_str());
-    let session = ask(client, preferred).and_then(|space| {
-        let id = match &requested {
-            Some((id, requested_space)) if *requested_space == space => *id,
-            _ => super::create_session(&space, AgentKind::External)?,
-        };
-        let mut list = approved();
-        list.retain(|a| a.key != client.key);
-        list.push(Approved {
-            key: client.key.clone(),
-            name: client.name.clone(),
-            path: client.path.clone(),
-            space,
-            session: super::session_key(id)?,
-        });
-        save(list);
-        Some(id)
-    });
+    let session = ask(client, &space)
+        .then(|| {
+            let id = match requested {
+                Some((id, _)) => id,
+                None => super::create_session(&space, AgentKind::External)?,
+            };
+            let mut list = approved();
+            list.push(Approved {
+                key: client.key.clone(),
+                name: client.name.clone(),
+                path: client.path.clone(),
+                space,
+                session: super::session_key(id)?,
+            });
+            save(list);
+            Some(id)
+        })
+        .flatten();
     crate::window::agent_client_settings::refresh();
     let _ = reply.send(session.ok_or(Refusal::Denied));
 }
 
-/// Returns the chosen space id if allowed. `preferred` is selected first.
-fn ask(client: &Client, preferred: Option<&str>) -> Option<String> {
-    let mtm = MainThreadMarker::new()?;
-    let spaces = crate::space::all();
+/// Asks whether the program may connect to `space`.
+fn ask(client: &Client, space: &str) -> bool {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return false;
+    };
+    let space = crate::space::get(space).map_or_default(|s| s.name);
     let alert = NSAlert::new(mtm);
     alert.setAlertStyle(NSAlertStyle::Warning);
     alert.setMessageText(&NSString::from_str(&tr!(
@@ -340,36 +407,29 @@ fn ask(client: &Client, preferred: Option<&str>) -> Option<String> {
     )));
     alert.setInformativeText(&NSString::from_str(&tr!(
         "agent-client-connect-message",
-        path = client.path.as_str()
+        path = client.path.as_str(),
+        space = space
     )));
-    let popup = NSPopUpButton::initWithFrame_pullsDown(
-        NSPopUpButton::alloc(mtm),
-        NSRect::new(
-            objc2_foundation::NSPoint::new(0.0, 0.0),
-            NSSize::new(SPACE_POPUP_WIDTH, 26.0),
-        ),
-        false,
-    );
-    for space in &spaces {
-        popup.addItemWithTitle(&NSString::from_str(&space.name));
-    }
-    if let Some(index) = spaces
-        .iter()
-        .position(|s| Some(s.id.as_str()) == preferred)
-        .and_then(|i| isize::try_from(i).ok())
-    {
-        popup.selectItemAtIndex(index);
-    }
-    alert.setAccessoryView(Some(&popup));
     alert.addButtonWithTitle(&NSString::from_str(&tr!("agent-client-allow")));
     alert
         .addButtonWithTitle(&NSString::from_str(&tr!("agent-client-deny")))
         .setKeyEquivalent(&NSString::from_str("\u{1b}"));
     NSApplication::sharedApplication(mtm).activate();
     // The first button (allow) returns NSAlertFirstButtonReturn (1000).
-    if alert.runModal() != 1000 {
-        return None;
+    alert.runModal() == 1000
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_hello;
+
+    #[test]
+    fn hello_carries_session_and_space() {
+        let some = |s: &str| Some(s.to_owned());
+        assert_eq!(parse_hello(""), (None, None));
+        assert_eq!(parse_hello(" abc"), (some("abc"), None));
+        assert_eq!(parse_hello(" space=work"), (None, some("work")));
+        assert_eq!(parse_hello(" abc space=work"), (some("abc"), some("work")));
+        assert_eq!(parse_hello(" space="), (None, None));
     }
-    let index = usize::try_from(popup.indexOfSelectedItem()).ok()?;
-    spaces.get(index).map(|s| s.id.clone())
 }

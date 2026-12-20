@@ -158,6 +158,8 @@ agent-prompt-default-compare-text = 添付した 2 つのページを比べて�
 agent-clients = 外部のエージェント
 agent-clients-allow-connections = エージェントの接続を許可する
 agent-clients-allow-connections-description = オフにすると、外部のエージェントは接続できません（スペースのターミナルのエージェント、下で登録したプログラム、コピーした接続設定を使うもの）。エージェントのカラムで話すエージェントは影響を受けません。
+agent-clients-default-space = 既定のスペース
+agent-clients-default-space-description = 外部のエージェントは、NOCTIS_SPACE でほかのスペースのキーを指定しない限り、このスペースに接続します。接続の許可は、プログラムごと・スペースごとに一度だけ求めます。
 agent-clients-registered = { $file } に登録済みです。
 agent-clients-unregister = 登録を解除
 agent-clients-registered-elsewhere = { $file } に別の場所の noctis が登録されています。
@@ -188,7 +190,7 @@ agent-client-connect-title = 「{ $name }」が noctis に接続しようとし�
 agent-client-connect-message =
     { $path }
 
-    許可すると、選んだスペースのタブを読んだり操作したりできます（操作の確認は、これまでどおりエージェントのカラムに出ます）。
+    許可すると、「{ $space }」スペースのタブを読んだり操作したりできます（操作の確認は、これまでどおりエージェントのカラムに出ます）。
 agent-client-allow = 許可
 agent-client-deny = 許可しない
 agent-client-bridge-missing = noctis-agent が見つかりません

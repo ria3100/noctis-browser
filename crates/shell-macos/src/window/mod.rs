@@ -2184,6 +2184,14 @@ define_class!(
             );
         }
 
+        #[unsafe(method(agentDefaultSpaceChanged:))]
+        fn agent_default_space_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
+            let index = usize::try_from(sender.indexOfSelectedItem()).ok();
+            if let Some(space) = index.and_then(|i| crate::space::all().into_iter().nth(i)) {
+                crate::agent::clients::set_default_space(&space.id);
+            }
+        }
+
         #[unsafe(method(rejectCookieConsentChanged:))]
         fn reject_cookie_consent_changed(&self, sender: &objc2_app_kit::NSSwitch) {
             cookie_consent::set_enabled(sender.state() == objc2_app_kit::NSControlStateValueOn);

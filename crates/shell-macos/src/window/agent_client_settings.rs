@@ -2,9 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! External agent connections in the agent settings pane: a Register button for each client's
-//! config (a "…" menu once registered), followed by approved programs (with their space) and
-//! revoke buttons.
+//! External agent connections in the agent settings pane: the default space, a Register button
+//! for each client's config (a "…" menu once registered), followed by approved programs (one row
+//! per space) and revoke buttons.
 //!
 //! Registering first shows the file and what is added. When the file can't be changed (e.g. JSON
 //! with comments), the addition is shown to copy and add by hand.
@@ -46,6 +46,18 @@ impl WindowController {
                 sel!(agentConnectionsChanged:),
             ),
         }];
+        let spaces = crate::space::all();
+        let names: Vec<(&str, isize)> = spaces.iter().map(|s| (s.name.as_str(), 0)).collect();
+        let default_space = clients::default_space();
+        let selected = spaces
+            .iter()
+            .position(|s| s.id == default_space)
+            .unwrap_or(0);
+        rows.push(Row {
+            title: tr!("agent-clients-default-space"),
+            description: Some(tr!("agent-clients-default-space-description")),
+            control: self.settings_popup(&names, selected, sel!(agentDefaultSpaceChanged:)),
+        });
         rows.extend(Client::ALL.iter().enumerate().map(|(index, client)| {
             let registered = client_config::registered(*client);
             let (description, title, action) = match &registered {
@@ -79,7 +91,6 @@ impl WindowController {
                 control: self.tagged_button(&title, action, index),
             }
         }));
-        let spaces = crate::space::all();
         for (index, approved) in clients::approved().iter().enumerate() {
             let space = spaces
                 .iter()
@@ -278,7 +289,7 @@ impl WindowController {
         alert.addButtonWithTitle(&NSString::from_str(&tr!("agent-cancel")));
         self.present_alert_sheet(&alert, move |response| {
             if response == NSAlertFirstButtonReturn {
-                clients::revoke(&approved.key);
+                clients::revoke(&approved.key, &approved.space);
                 refresh();
             }
         });

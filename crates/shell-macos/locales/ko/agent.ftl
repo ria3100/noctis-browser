@@ -159,6 +159,8 @@ agent-prompt-default-compare-text = 첨부한 두 페이지를 비교하고 공�
 agent-clients = 외부 에이전트
 agent-clients-allow-connections = 에이전트 연결 허용
 agent-clients-allow-connections-description = 끄면 외부 에이전트가 연결할 수 없습니다(스페이스 터미널의 에이전트, 아래에 등록한 프로그램, 복사한 연결 설정을 사용하는 에이전트). 에이전트 열에서 대화하는 에이전트에는 영향이 없습니다.
+agent-clients-default-space = 기본 스페이스
+agent-clients-default-space-description = 외부 에이전트는 NOCTIS_SPACE에 다른 스페이스의 키를 지정하지 않는 한 이 스페이스에 연결됩니다. 연결 허용은 프로그램과 스페이스마다 한 번 묻습니다.
 agent-clients-registered = { $file }에 등록되어 있습니다.
 agent-clients-unregister = 등록 해제
 agent-clients-registered-elsewhere = 다른 위치의 noctis가 { $file }에 등록되어 있습니다.
@@ -189,7 +191,7 @@ agent-client-connect-title = ‘{ $name }’이(가) noctis에 연결하려고 �
 agent-client-connect-message =
     { $path }
 
-    허용하면 선택한 스페이스의 탭을 읽고 조작할 수 있습니다(조작 확인은 계속 에이전트 열에 표시됨).
+    허용하면 ‘{ $space }’ 스페이스의 탭을 읽고 조작할 수 있습니다(조작 확인은 계속 에이전트 열에 표시됨).
 agent-client-allow = 허용
 agent-client-deny = 허용 안 함
 agent-client-bridge-missing = noctis-agent를 찾을 수 없습니다

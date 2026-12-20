@@ -111,6 +111,9 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   Headers use the same `FolderHeaderView` and height as folder headers: favicon, name, count, arrow. Tabs inside are indented by `FOLDER_INDENT`,
   with the header name stripped from their titles. Collapsed state is per window and not saved. Settings are NSUserDefaults `TabStacks` (default on) and `TabStacksNever`.
 - Space header context menu (`space_context_menu`, `window/spaces.rs`): new tab, edit, delete, new space, run recipe.
+- Space editor sheet (`present_space_editor`, `window/spaces.rs`): an NSAlert with a form accessory: Name, Key, Icon and Color rows
+  (labels right-aligned in 70pt, fields 220pt). Under the key field a small wrapping note (44pt high) gives the key rules, replaced by a red
+  "already used" message; the confirm button is enabled only with a non-blank name and an accepted key (`Editor::refresh`).
   Empty space in the tab list (`tab_list_context_menu`, set on the list's document and scroll views): new tab, new folder, new space (only new tab in private windows).
 - Tab row context menu (`tab_context_menu`, `window/split.rs`): page items first (`add_tab_page_items`, `window/tab_menu.rs`: reload, duplicate, copy URL, add/remove bookmark, mute/unmute), then Split View, pin, folder, sleep, close.
 - Split View (`window/split.rs`): starting it (View > Split View, ⌃⌘V, which also ends it; View > Exit Split View) opens a new tab to the right of the current tab and pairs them (the new tab page overlays only the right side). Dragging a sidebar tab onto the outer `PAGE_EDGE_FRACTION` of the page (`window/tab_drag.rs`) highlights the half it will take with an accent-tinted `NSBox` and pairs it with the tab shown before the drag.
@@ -159,7 +162,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
 - A tab's terminal shell also starts in the working folder of the tab's space and receives the environment variable with the key for connecting to noctis (`prepare_tab_terminal`; private windows start in the home folder and get no key).
 - Notifications when a terminal command finishes are in `window/terminal_notify.rs` (receives libghostty's COMMAND_FINISHED; clicking calls `open_notified_terminal`).
 - The sheet for File > Import from Other Browsers… (「ファイル」>「ほかのブラウザから取り込む…」) is `window/browser_import.rs` (import logic in `noctis_storage::import`).
-- Space terminals (`window/space_terminal.rs`): each space can have any number, added with "+", started in `~/noctis/<space name in lowercase snake_case>` (`folder_name`; under a temporary folder with a temporary profile).
+- Space terminals (`window/space_terminal.rs`): each space can have any number, added with "+", started in `~/noctis/<space key>` (`space_directory`; `Space::key`, set in the space editor sheet; under a temporary folder with a temporary profile).
   A strip at the top of the frame (`window/terminal_strip.rs`, an `NSStackView` of `STRIP_HEIGHT` 24pt) lists "Page" (the current tab's terminal,
   with favicon), the space terminals (space icon and color, "Personal 1", etc.), and "+" (`secondary_symbol_button`)
   (`refresh_terminal_strip`). Items (`StripItem`, an `NSBox` subclass) look like sidebar tab rows, with 8pt corners;
@@ -207,11 +210,12 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   Entry points are View > Run Recipe (「表示」>「レシピを実行」; `RECIPES_MENU` in `menu.rs`, rebuilt by `recipes_changed` when recipes change;
   the command palette collects items from the menu bar, so recipes appear there too) and "Run Recipe" in the context menu of a space header in the sidebar
   (only that space's recipes). The agent column's "…" menu has "Make This Conversation a Recipe…" (「この会話をレシピにする…」).
-- "External Agents" (「外部のエージェント」) in the "Agent" settings pane (`window/agent_client_settings.rs`). Rows for Claude Code, Claude Desktop, Codex, Cursor, Gemini CLI and OpenCode
+- "External Agents" (「外部のエージェント」) in the "Agent" settings pane (`window/agent_client_settings.rs`). After the Allow agent connections switch, "Default space" (「既定のスペース」) is a popup of spaces
+  (NSUserDefaults `AgentDefaultSpace`; used when `NOCTIS_SPACE` is unset). Rows for Claude Code, Claude Desktop, Codex, Cursor, Gemini CLI and OpenCode
   have "Register" (「登録」, confirmed in a sheet showing the file and the snippet in a monospaced accessory) or "Re-register" (「登録し直す」; when a noctis in another location is registered);
-  once registered, a pull-down "…" button (tooltip 「その他」) with "Show Added Content", "Show in Finder" and "Unregister". A failed change shows the snippet with "Copy" / "Close". Then rows for approved programs
+  once registered, a pull-down "…" button (tooltip 「その他」) with "Show Added Content", "Show in Finder" and "Unregister". A failed change shows the snippet with "Copy" / "Close". Then rows for approved programs, one per program and space
   (name (space), path, "Revoke" (「取り消す」)). Config writing is in `agent/client_config.rs`.
-  A program connecting for the first time brings the app to the front and asks for approval in a modal NSAlert (with a popup for the space to connect to)
+  A program connecting to a space for the first time brings the app to the front and asks for approval in a modal NSAlert that names the space
   (`agent/clients.rs`; saved in NSUserDefaults `AgentClients`).
   Scheduled runs are checked by a 5-second timer and, when finished, notify via `notifications::notify_agent` (clicking opens the conversation).
   Text and background colors use CSS variables with `prefers-color-scheme` for separate light and dark styles.

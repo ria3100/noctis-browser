@@ -6,14 +6,19 @@
 //!
 //! It pipes stdin/stdout to the noctis socket line by line without interpreting MCP.
 //! The first line carries the session token; noctis derives the session and space from it,
-//! so neither the agent nor this program can choose which space it touches.
+//! so neither the agent nor this program can choose which space it touches. Without a token,
+//! the space is the one the user named in `NOCTIS_SPACE` or chose as the default, and the user
+//! approves each program for each space.
 //!
 //! Environment variables:
 //! - `NOCTIS_AGENT_TOKEN`: session token. If unset (registered in an external agent's config),
 //!   sends `noctis-agent-client` instead; noctis inspects the parent process and asks the user
-//!   for approval and a space the first time.
+//!   for approval the first time the program connects to each space.
+//! - `NOCTIS_SPACE`: without a token, the key of the space to connect to (set in the space's
+//!   settings in noctis). If unset or empty, the default space chosen in noctis Settings > Agent.
 //! - `NOCTIS_AGENT_SESSION`: without a token, the conversation to connect to (from Copy Connection
 //!   Settings). It is not a secret: the program still needs the user's approval for its space.
+//!   It decides the space; `NOCTIS_SPACE` is then ignored.
 //! - `NOCTIS_AGENT_SOCKET`: socket path. If unset, tries sockets in
 //!   `~/Library/Application Support/noctis/agent/`, launching noctis in the background when none
 //!   answers.
@@ -56,10 +61,16 @@ enum Attempt {
 fn main() -> ExitCode {
     let variable = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
     let token = variable("NOCTIS_AGENT_TOKEN").unwrap_or_else(|| {
-        variable("NOCTIS_AGENT_SESSION").map_or_else(
-            || CLIENT_HELLO.to_owned(),
-            |session| format!("{CLIENT_HELLO} {session}"),
-        )
+        let mut hello = CLIENT_HELLO.to_owned();
+        if let Some(session) = variable("NOCTIS_AGENT_SESSION") {
+            hello.push(' ');
+            hello.push_str(&session);
+        }
+        if let Some(space) = variable("NOCTIS_SPACE").map(|s| s.trim().to_owned()) {
+            hello.push_str(" space=");
+            hello.push_str(&space);
+        }
+        hello
     });
     let fixed_socket = std::env::var_os("NOCTIS_AGENT_SOCKET").map(PathBuf::from);
     let mut attempt = try_sockets(fixed_socket.as_ref(), &token);
@@ -159,12 +170,17 @@ fn launch_noctis() -> bool {
 }
 
 fn refusal_message(reason: &str) -> String {
+    let (reason, detail) = reason.split_once(' ').unwrap_or((reason, ""));
     match reason {
+        "unknown-space" => format!(
+            "{ACTION_NEEDED} no noctis space has the key in NOCTIS_SPACE. Set NOCTIS_SPACE to one of these space keys (shown in each space's Edit Space sheet in noctis), or remove it to connect to the default space: {}",
+            detail.split_whitespace().collect::<Vec<_>>().join(", ")
+        ),
         "connections-off" => format!(
             "{ACTION_NEEDED} agent connections are turned off in noctis. Turn on Allow Agent Connections in noctis Settings > Agent > External Agents, then reconnect."
         ),
         "denied" => format!(
-            "{ACTION_NEEDED} noctis did not allow this program to connect (the request was denied or not answered). Reconnect and choose Allow in the dialog noctis shows. A program removed from Settings > Agent > External Agents is asked again."
+            "{ACTION_NEEDED} noctis did not allow this program to connect to the space (the request was denied or not answered). Reconnect and choose Allow in the dialog noctis shows. Programs are asked once for each space, and again after their permission is removed in Settings > Agent > External Agents."
         ),
         "conversation-deleted" => format!(
             "{ACTION_NEEDED} the noctis conversation named by NOCTIS_AGENT_SESSION no longer exists. Copy the connection settings again from the conversation's \"…\" menu in noctis, or remove NOCTIS_AGENT_SESSION to connect to the space's external agent conversation."

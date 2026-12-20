@@ -28,7 +28,7 @@ const ACCEPTED: &str = "noctis-agent-accepted";
 const REFUSED: &str = "noctis-agent-refused";
 
 /// Why a connection was refused; the codes are shared with the relay.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Refusal {
     /// Allow Agent Connections is off.
     ConnectionsOff,
@@ -40,22 +40,33 @@ pub(super) enum Refusal {
     ConversationDeleted,
     /// The token is unknown: its conversation was closed or deleted, or noctis restarted.
     UnknownToken,
+    /// No space has the key in NOCTIS_SPACE; carries the keys of all spaces.
+    UnknownSpace(Vec<String>),
 }
 
 impl Refusal {
-    fn code(self) -> &'static str {
+    /// The code, followed by the space keys for `UnknownSpace`.
+    fn line(&self) -> String {
+        match self {
+            Self::UnknownSpace(keys) => format!("unknown-space {}", keys.join(" ")),
+            other => other.code().to_owned(),
+        }
+    }
+
+    fn code(&self) -> &'static str {
         match self {
             Self::ConnectionsOff => "connections-off",
             Self::Denied => "denied",
             Self::Unidentified => "unidentified",
             Self::ConversationDeleted => "conversation-deleted",
             Self::UnknownToken => "unknown-token",
+            Self::UnknownSpace(_) => "unknown-space",
         }
     }
 }
 
-fn refuse(mut stream: &UnixStream, refusal: Refusal) {
-    let _ = writeln!(stream, "{REFUSED} {}", refusal.code());
+fn refuse(mut stream: &UnixStream, refusal: &Refusal) {
+    let _ = writeln!(stream, "{REFUSED} {}", refusal.line());
     let _ = stream.flush();
 }
 
@@ -212,25 +223,27 @@ fn serve(stream: UnixStream) {
     let (session, external) = if let Some(requested) = hello {
         // An external agent without a token: identify the peer process and wait for approval.
         if !external_allowed() {
-            return refuse(&stream, Refusal::ConnectionsOff);
+            return refuse(&stream, &Refusal::ConnectionsOff);
         }
         let Some(client) = super::clients::identify(&stream) else {
-            return refuse(&stream, Refusal::Unidentified);
+            return refuse(&stream, &Refusal::Unidentified);
         };
-        let requested = Some(requested.trim().to_owned()).filter(|r| !r.is_empty());
+        let (requested, space) = super::clients::parse_hello(requested);
         let (answer, answered) = mpsc::channel();
-        super::on_main(move || super::clients::authorize(&client, requested.as_deref(), &answer));
+        super::on_main(move || {
+            super::clients::authorize(&client, requested.as_deref(), space.as_deref(), &answer);
+        });
         match answered.recv() {
             Ok(Ok(session)) => (session, true),
-            Ok(Err(refusal)) => return refuse(&stream, refusal),
-            Err(_) => return refuse(&stream, Refusal::Denied),
+            Ok(Err(refusal)) => return refuse(&stream, &refusal),
+            Err(_) => return refuse(&stream, &Refusal::Denied),
         }
     } else {
         let Some((session, external)) = session_for(token) else {
-            return refuse(&stream, Refusal::UnknownToken);
+            return refuse(&stream, &Refusal::UnknownToken);
         };
         if external && !external_allowed() {
-            return refuse(&stream, Refusal::ConnectionsOff);
+            return refuse(&stream, &Refusal::ConnectionsOff);
         }
         (session, external)
     };
