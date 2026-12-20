@@ -6,8 +6,8 @@
 //!
 //! Filters WebKit cannot express are dropped: regex filters, rewrites such as `$redirect`,
 //! scriptlets, extended selectors like `:has-text()`, and element-hiding exceptions (`#@#`).
-//! Element hiding for every site is also dropped when its selector has no id or class key,
-//! since it slows down every page.
+//! Element hiding for every site is also dropped when its selector has no id or class key or
+//! tests the `style` attribute, since it slows down every page.
 //! Exceptions (`@@`) become `ignore-previous-rules` placed last, since later rules win.
 
 use serde_json::{Value, json};
@@ -94,6 +94,11 @@ fn cosmetic(domains: &str, selector: &str) -> Option<Value> {
     if include.is_empty() && !keyed_by_id_or_class(selector) {
         return None;
     }
+    // A selector on the `style` attribute makes WebKit invalidate style on every inline style
+    // change, which slows down pages that animate with `element.style`.
+    if include.is_empty() && tests_style_attribute(selector) {
+        return None;
+    }
     if !include.is_empty() {
         // Site rules depend only on the page's domain, so checking them when a document loads is
         // enough; otherwise WebKit checks them again on every subresource load.
@@ -132,6 +137,16 @@ fn keyed_by_id_or_class(selector_list: &str) -> bool {
             previous = Some(c);
         }
         false
+    })
+}
+
+/// Whether the selector has an attribute selector on `style`, e.g. `div[style*="top"]`.
+fn tests_style_attribute(selector: &str) -> bool {
+    selector.match_indices('[').any(|(index, _)| {
+        let name = selector[index + 1..].trim_start();
+        name.get(..5)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("style"))
+            && !name[5..].starts_with(|c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_')
     })
 }
 
@@ -408,6 +423,23 @@ mod tests {
             ]
         );
         assert_eq!(converted.skipped, 6);
+    }
+
+    #[test]
+    fn drops_rules_for_every_site_on_the_style_attribute() {
+        let converted = convert(concat!(
+            "##div[style=\"min-width: 750px;\"] > .ad\n",
+            "##.ad[ STYLE*=\"top\"]\n",
+            "##.ad[style-name]\n",
+            "example.com##.ad[style*=\"top\"]\n",
+        ));
+        let selectors: Vec<_> = converted
+            .rules
+            .iter()
+            .map(|rule| rule["action"]["selector"].as_str().unwrap())
+            .collect();
+        assert_eq!(selectors, [".ad[style-name]", ".ad[style*=\"top\"]"]);
+        assert_eq!(converted.skipped, 2);
     }
 
     #[test]
