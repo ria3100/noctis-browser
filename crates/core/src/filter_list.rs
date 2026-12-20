@@ -6,6 +6,8 @@
 //!
 //! Filters WebKit cannot express are dropped: regex filters, rewrites such as `$redirect`,
 //! scriptlets, extended selectors like `:has-text()`, and element-hiding exceptions (`#@#`).
+//! Element hiding for every site is also dropped when its selector has no id or class key,
+//! since it slows down every page.
 //! Exceptions (`@@`) become `ignore-previous-rules` placed last, since later rules win.
 
 use serde_json::{Value, json};
@@ -79,14 +81,85 @@ fn cosmetic(domains: &str, selector: &str) -> Option<Value> {
         return None;
     }
     let mut trigger = json!({ "url-filter": ".*" });
-    if !domains.is_empty() {
+    let include = if domains.is_empty() {
+        Vec::new()
+    } else {
         let (include, exclude) = split_domains(domains.split(','))?;
         apply_domains(&mut trigger, &include, &exclude);
+        include
+    };
+    // A rule for every site joins one style sheet applied to every frame. WebKit narrows the
+    // elements a selector is tested against by the id or class at its right end; without one,
+    // the selector is tested against every element on each style change.
+    if include.is_empty() && !keyed_by_id_or_class(selector) {
+        return None;
+    }
+    if !include.is_empty() {
+        // Site rules depend only on the page's domain, so checking them when a document loads is
+        // enough; otherwise WebKit checks them again on every subresource load.
+        trigger["resource-type"] = json!(["document"]);
     }
     Some(json!({
         "trigger": trigger,
         "action": { "type": "css-display-none", "selector": selector },
     }))
+}
+
+/// Whether every selector in the list has an `#id` or `.class` in its rightmost compound
+/// selector, outside attribute brackets and pseudo-class arguments.
+fn keyed_by_id_or_class(selector_list: &str) -> bool {
+    split_top_level(selector_list, |c| c == ',').all(|selector| {
+        let key = split_top_level(selector, |c| matches!(c, ' ' | '>' | '+' | '~'))
+            .rfind(|part| !part.is_empty())
+            .unwrap_or_default();
+        let mut depth = 0u32;
+        let mut previous = None;
+        let mut chars = key.chars();
+        while let Some(c) = chars.next() {
+            if depth == 0 && matches!(previous, Some('#' | '.')) {
+                return true;
+            }
+            match c {
+                '\\' => {
+                    chars.next();
+                    previous = None;
+                    continue;
+                }
+                '[' | '(' => depth += 1,
+                ']' | ')' => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+            previous = Some(c);
+        }
+        false
+    })
+}
+
+/// Splits at characters matching `separator` outside brackets, parentheses and quotes.
+fn split_top_level(
+    text: &str,
+    separator: impl Fn(char) -> bool,
+) -> impl DoubleEndedIterator<Item = &str> {
+    let mut parts = Vec::new();
+    let (mut depth, mut quote, mut escaped, mut start) = (0u32, None, false, 0);
+    for (index, c) in text.char_indices() {
+        match (c, quote) {
+            _ if escaped => escaped = false,
+            ('\\', _) => escaped = true,
+            (_, Some(q)) if c == q => quote = None,
+            (_, Some(_)) => {}
+            ('"' | '\'', None) => quote = Some(c),
+            ('[' | '(', None) => depth += 1,
+            (']' | ')', None) => depth = depth.saturating_sub(1),
+            _ if depth == 0 && separator(c) => {
+                parts.push(&text[start..index]);
+                start = index + c.len_utf8();
+            }
+            _ => {}
+        }
+    }
+    parts.push(&text[start..]);
+    parts.into_iter().map(str::trim)
 }
 
 /// Network blocking (`||ads.example.com^$third-party,script`) or its `@@` exception.
@@ -295,10 +368,46 @@ mod tests {
         );
         assert!(converted.rules[1]["trigger"].get("unless-domain").is_none());
         assert_eq!(
+            converted.rules[1]["trigger"]["resource-type"],
+            json!(["document"])
+        );
+        assert!(converted.rules[0]["trigger"].get("resource-type").is_none());
+        assert_eq!(
             converted.rules[2]["trigger"]["unless-domain"],
             json!(["*news.example"])
         );
         assert_eq!(converted.skipped, 3);
+    }
+
+    #[test]
+    fn drops_rules_for_every_site_without_an_id_or_class_key() {
+        let converted = convert(concat!(
+            "##[class^=\"ad-\"]\n",
+            "##AD-SLOT\n",
+            "##.ad > div\n",
+            "##div:not(.ad)\n",
+            "##.ad, [data-ad]\n",
+            "~news.example##[data-ad]\n",
+            "##div.ad[data-x=\".y\"]\n",
+            "##.\\[ad\\]\n",
+            "##.ad, #top > .banner\n",
+            "example.com##[data-ad]\n",
+        ));
+        let selectors: Vec<_> = converted
+            .rules
+            .iter()
+            .map(|rule| rule["action"]["selector"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            selectors,
+            [
+                "div.ad[data-x=\".y\"]",
+                ".\\[ad\\]",
+                ".ad, #top > .banner",
+                "[data-ad]"
+            ]
+        );
+        assert_eq!(converted.skipped, 6);
     }
 
     #[test]

@@ -56,7 +56,7 @@ const UPDATE_INTERVAL: i64 = 24 * 3600;
 const CHECK_SECONDS: f64 = 3600.0;
 
 /// Bump to recompile from the saved lists.
-const CONVERTER_VERSION: u32 = 1;
+const CONVERTER_VERSION: u32 = 2;
 
 const IDENTIFIER_PREFIX: &str = "noctis-filter.";
 
