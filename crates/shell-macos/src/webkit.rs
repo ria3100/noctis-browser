@@ -242,60 +242,6 @@ pub(crate) fn set_agent_operating(web_view: &WKWebView, operating: bool) {
     }
 }
 
-/// Opacity of the shadow along the edge of the page that slides during a swipe back or forward.
-const SWIPE_SHADOW_OPACITY: f32 = 0.4;
-/// WebKit's name for that shadow's layer.
-const SWIPE_SHADOW_LAYER: &str = "Gesture Swipe Shadow Layer";
-/// How deep below the web view's layer the swipe layers are looked for.
-const SWIPE_LAYER_DEPTH: usize = 3;
-
-/// Darkens the shadow WebKit draws beside the sliding page during swipe navigation (private
-/// `_setDidMoveSwipeSnapshotCallback:`, called as the gesture moves). Does nothing where
-/// unavailable, or if WebKit renames the layer; the default faint shadow remains.
-pub(crate) fn darken_swipe_shadow(web_view: &WKWebView) {
-    if !responds_to(web_view, sel!(_setDidMoveSwipeSnapshotCallback:)) {
-        return;
-    }
-    let weak = objc2::rc::Weak::from_retained(&web_view.retain());
-    let callback = block2::RcBlock::new(move |_rect: objc2_foundation::NSRect| {
-        if let Some(web_view) = weak.load() {
-            // SAFETY: NSView's `layer` returns its CALayer or nil.
-            let layer: Option<Retained<AnyObject>> = unsafe { msg_send![&*web_view, layer] };
-            if let Some(layer) = layer {
-                darken_swipe_shadow_layer(&layer, SWIPE_LAYER_DEPTH);
-            }
-        }
-    });
-    // SAFETY: Checked with respondsToSelector:; takes a block of `void (^)(CGRect)`, which it
-    // copies. The block holds the web view weakly, so there is no cycle.
-    unsafe {
-        let _: () = msg_send![web_view, _setDidMoveSwipeSnapshotCallback: &*callback];
-    }
-}
-
-/// `layer` is a CALayer.
-fn darken_swipe_shadow_layer(layer: &AnyObject, depth: usize) {
-    // SAFETY: CALayer's `sublayers` returns an NSArray of CALayers or nil.
-    let sublayers: Option<Retained<objc2_foundation::NSArray<AnyObject>>> =
-        unsafe { msg_send![layer, sublayers] };
-    for sublayer in sublayers.iter().flat_map(|s| s.iter()) {
-        // SAFETY: CALayer's `name` returns an NSString or nil.
-        let name: Option<Retained<NSString>> = unsafe { msg_send![&*sublayer, name] };
-        if name.is_some_and(|name| name.to_string() == SWIPE_SHADOW_LAYER) {
-            // SAFETY: CALayer's `opacity` is a float property; WebKit's swipe layers disable
-            // implicit animations.
-            unsafe {
-                let opacity: f32 = msg_send![&*sublayer, opacity];
-                if (opacity - SWIPE_SHADOW_OPACITY).abs() > f32::EPSILON {
-                    let _: () = msg_send![&*sublayer, setOpacity: SWIPE_SHADOW_OPACITY];
-                }
-            }
-        } else if depth > 0 {
-            darken_swipe_shadow_layer(&sublayer, depth - 1);
-        }
-    }
-}
-
 /// Whether [`frame_tree`] is available (private `_frames:`).
 pub(crate) fn can_list_frames(web_view: &WKWebView) -> bool {
     responds_to(web_view, sel!(_frames:))

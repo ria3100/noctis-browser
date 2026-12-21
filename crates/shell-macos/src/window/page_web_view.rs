@@ -11,7 +11,8 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSEvent, NSMenu, NSMenuItem, NSResponder, NSUserInterfaceItemIdentification, NSView,
+    NSEvent, NSEventPhase, NSMenu, NSMenuItem, NSResponder, NSUserInterfaceItemIdentification,
+    NSView,
 };
 use objc2_foundation::{NSError, NSObject, NSRect, NSString};
 use objc2_web_kit::{WKWebView, WKWebViewConfiguration};
@@ -47,6 +48,15 @@ define_class!(
             accepted
         }
 
+        #[unsafe(method(scrollWheel:))]
+        fn scroll_wheel(&self, event: &NSEvent) {
+            // SAFETY: Calls WKWebView's implementation with the received event unchanged.
+            unsafe { msg_send![super(self), scrollWheel: event] }
+            if event.phase().contains(NSEventPhase::Began) {
+                crate::swipe_shadow::watch(self);
+            }
+        }
+
         #[unsafe(method(willOpenMenu:withEvent:))]
         fn will_open_menu(&self, menu: &NSMenu, event: &NSEvent) {
             // SAFETY: Calls WKWebView's implementation with the received arguments unchanged.
@@ -70,9 +80,7 @@ impl PageWebView {
         let this: Retained<Self> = unsafe {
             msg_send![Self::alloc(mtm), initWithFrame: frame, configuration: configuration]
         };
-        let web_view = Retained::into_super(this);
-        crate::webkit::darken_swipe_shadow(&web_view);
-        web_view
+        Retained::into_super(this)
     }
 }
 
