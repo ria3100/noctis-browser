@@ -92,15 +92,20 @@ impl AcpAdapter {
         self.send_prompt(text)
     }
 
-    pub fn cancel(&mut self) -> Vec<String> {
+    /// Before the session is ready, drops queued prompts and ends the turn they started.
+    pub fn cancel(&mut self) -> Output {
+        let mut output = Output::default();
+        if self.state != State::Ready && !self.queued.is_empty() {
+            output.events.push(AgentEvent::TurnEnd { error: None });
+        }
         self.queued.clear();
-        match &self.session {
-            Some(session) => vec![
+        if let Some(session) = &self.session {
+            output.replies.push(
                 json!({ "jsonrpc": "2.0", "method": "session/cancel", "params": { "sessionId": session } })
                     .to_string(),
-            ],
-            None => Vec::new(),
+            );
         }
+        output
     }
 
     /// Sent when the session opens if it is not open yet.
@@ -375,6 +380,21 @@ mod tests {
             vec![AgentEvent::TurnEnd { error: None }],
             "turn end"
         );
+    }
+
+    #[test]
+    fn cancel_before_ready_ends_the_queued_turn() {
+        let mut a = adapter(None);
+        a.start();
+        a.prompt("hello");
+        let out = a.cancel();
+        assert_eq!(
+            out.events,
+            vec![AgentEvent::TurnEnd { error: None }],
+            "turn end"
+        );
+        assert!(out.replies.is_empty(), "no session to cancel");
+        assert!(a.cancel().events.is_empty(), "nothing queued");
     }
 
     #[test]

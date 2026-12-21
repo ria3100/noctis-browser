@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 use std::fmt;
 
-/// Shell-defined tab identifier, unique only while the tab is open (e.g. the web view's address).
+/// Shell-defined tab identifier, never reused within the app's lifetime.
 pub type TabKey = u64;
 
 #[derive(Debug, Clone, PartialEq, Eq)]

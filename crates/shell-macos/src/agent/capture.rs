@@ -66,6 +66,8 @@ struct GifFrame {
 }
 
 struct GifRecording {
+    /// Distinguishes recordings, so the capture chain of a replaced one stops.
+    generation: u64,
     web_view: Retained<WKWebView>,
     recording: bool,
     frames: Vec<GifFrame>,
@@ -78,6 +80,7 @@ thread_local! {
     /// Calls waiting for a GIF being encoded on another thread.
     static EXPORTS: RefCell<HashMap<u64, Call>> = RefCell::new(HashMap::new());
     static NEXT_EXPORT: Cell<u64> = const { Cell::new(0) };
+    static NEXT_GIF: Cell<u64> = const { Cell::new(0) };
 }
 
 pub(super) fn release(session: SessionId) {
@@ -94,11 +97,16 @@ pub(super) fn gif(call: Call, web_view: &WKWebView) {
         .to_owned();
     match action.as_str() {
         "start_recording" => {
+            let generation = NEXT_GIF.with(|next| {
+                next.set(next.get() + 1);
+                next.get()
+            });
             let restarted = GIFS.with(|gifs| {
                 gifs.borrow_mut()
                     .insert(
                         session,
                         GifRecording {
+                            generation,
                             web_view: web_view.retain(),
                             recording: true,
                             frames: Vec::new(),
@@ -106,7 +114,7 @@ pub(super) fn gif(call: Call, web_view: &WKWebView) {
                     )
                     .is_some()
             });
-            capture_frame(session);
+            capture_frame(session, generation);
             call.text(&json!({
                 "recording": true,
                 "message": if restarted { "Started a new recording; earlier frames were discarded." } else { "Recording the tab. Do the steps, then call stop_recording and export." },
@@ -136,11 +144,13 @@ pub(super) fn gif(call: Call, web_view: &WKWebView) {
 }
 
 /// Captures one frame, then schedules the next while recording.
-fn capture_frame(session: SessionId) {
+fn capture_frame(session: SessionId, generation: u64) {
     let web_view = GIFS.with(|gifs| {
         gifs.borrow()
             .get(&session)
-            .filter(|gif| gif.recording && gif.frames.len() < MAX_GIF_FRAMES)
+            .filter(|gif| {
+                gif.generation == generation && gif.recording && gif.frames.len() < MAX_GIF_FRAMES
+            })
             .map(|gif| gif.web_view.clone())
     });
     let Some(web_view) = web_view else { return };
@@ -151,7 +161,10 @@ fn capture_frame(session: SessionId) {
             if let Some(frame) = image.ok().and_then(|image| gif_frame(&image)) {
                 GIFS.with(|gifs| {
                     let mut gifs = gifs.borrow_mut();
-                    let Some(gif) = gifs.get_mut(&session).filter(|gif| gif.recording) else {
+                    let Some(gif) = gifs
+                        .get_mut(&session)
+                        .filter(|gif| gif.generation == generation && gif.recording)
+                    else {
                         return;
                     };
                     // An unchanged screen lengthens the previous frame instead of adding one.
@@ -163,7 +176,7 @@ fn capture_frame(session: SessionId) {
                     }
                 });
             }
-            super::exec::after(GIF_INTERVAL, move || capture_frame(session));
+            super::exec::after(GIF_INTERVAL, move || capture_frame(session, generation));
         }),
     );
 }

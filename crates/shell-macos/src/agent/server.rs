@@ -13,7 +13,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock, mpsc};
 
 use noctis_agent::mcp::{self, Incoming};
@@ -76,8 +76,80 @@ static SOCKET: OnceLock<Option<PathBuf>> = OnceLock::new();
 /// Token to session, and whether the session is an external agent's.
 static TOKENS: Mutex<Option<HashMap<String, (SessionId, bool)>>> = Mutex::new(None);
 
-/// Dropped when the session closes; the flag marks external agents' connections.
-static CONNECTIONS: Mutex<Vec<(SessionId, bool, UnixStream)>> = Mutex::new(Vec::new());
+/// Open relay connections; removed when they close.
+static CONNECTIONS: Mutex<Vec<Connection>> = Mutex::new(Vec::new());
+
+static NEXT_CONNECTION: AtomicU64 = AtomicU64::new(0);
+
+struct Connection {
+    id: u64,
+    session: SessionId,
+    external: bool,
+    /// Approved program key and space id, for connections authorized by a hello.
+    client: Option<(String, String)>,
+    stream: UnixStream,
+}
+
+impl Connection {
+    fn shutdown(&self) {
+        let _ = self.stream.shutdown(std::net::Shutdown::Both);
+    }
+}
+
+fn connections() -> std::sync::MutexGuard<'static, Vec<Connection>> {
+    CONNECTIONS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Shuts down and forgets the connections matching `matches`.
+fn drop_connections(matches: impl Fn(&Connection) -> bool) {
+    connections().retain(|connection| {
+        if matches(connection) {
+            connection.shutdown();
+            false
+        } else {
+            true
+        }
+    });
+}
+
+/// Records a connection; refused if it is external and external agents were turned off meanwhile.
+/// Checked under the lock so `set_external_allowed` either sees this connection or it sees the flag.
+fn register(
+    session: SessionId,
+    external: bool,
+    client: Option<(String, String)>,
+    stream: &UnixStream,
+) -> Result<Option<u64>, Refusal> {
+    let mut connections = connections();
+    if external && !external_allowed() {
+        return Err(Refusal::ConnectionsOff);
+    }
+    let Ok(stream) = stream.try_clone() else {
+        return Ok(None);
+    };
+    let id = NEXT_CONNECTION.fetch_add(1, Ordering::Relaxed);
+    connections.push(Connection {
+        id,
+        session,
+        external,
+        client,
+        stream,
+    });
+    Ok(Some(id))
+}
+
+/// Forgets a closed connection; true if it was the session's last one.
+fn unregister(id: Option<u64>, session: SessionId) -> bool {
+    let mut connections = connections();
+    connections.retain(|connection| Some(connection.id) != id);
+    !connections.iter().any(|c| c.session == session)
+}
+
+fn connected(session: SessionId) -> bool {
+    connections().iter().any(|c| c.session == session)
+}
 
 /// Whether external agents may connect (Allow Agent Connections in the agent settings).
 static EXTERNAL_ALLOWED: AtomicBool = AtomicBool::new(true);
@@ -87,15 +159,7 @@ static EXTERNAL_ALLOWED: AtomicBool = AtomicBool::new(true);
 pub(super) fn set_external_allowed(allowed: bool) {
     EXTERNAL_ALLOWED.store(allowed, Ordering::Relaxed);
     if !allowed {
-        CONNECTIONS
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .retain(|(_, external, stream)| {
-                if *external {
-                    let _ = stream.shutdown(std::net::Shutdown::Both);
-                }
-                !*external
-            });
+        drop_connections(|connection| connection.external);
     }
 }
 
@@ -185,16 +249,16 @@ pub(super) fn revoke(token: &str, session: SessionId) {
 }
 
 pub(super) fn disconnect(session: SessionId) {
-    let mut connections = CONNECTIONS
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    connections.retain(|(id, _, stream)| {
-        if *id == session {
-            let _ = stream.shutdown(std::net::Shutdown::Both);
-            false
-        } else {
-            true
-        }
+    drop_connections(|connection| connection.session == session);
+}
+
+/// Drops the connections a program made after being approved for `space`.
+pub(super) fn disconnect_client(key: &str, space: &str) {
+    drop_connections(|connection| {
+        connection
+            .client
+            .as_ref()
+            .is_some_and(|(k, s)| k == key && s == space)
     });
 }
 
@@ -220,7 +284,7 @@ fn serve(stream: UnixStream) {
     let hello = token
         .strip_prefix(super::clients::CLIENT_HELLO)
         .filter(|rest| rest.is_empty() || rest.starts_with(' '));
-    let (session, external) = if let Some(requested) = hello {
+    let (session, external, client) = if let Some(requested) = hello {
         // An external agent without a token: identify the peer process and wait for approval.
         if !external_allowed() {
             return refuse(&stream, &Refusal::ConnectionsOff);
@@ -229,12 +293,13 @@ fn serve(stream: UnixStream) {
             return refuse(&stream, &Refusal::Unidentified);
         };
         let (requested, space) = super::clients::parse_hello(requested);
+        let key = client.key().to_owned();
         let (answer, answered) = mpsc::channel();
         super::on_main(move || {
-            super::clients::authorize(&client, requested.as_deref(), space.as_deref(), &answer);
+            super::clients::authorize(client, requested, space, answer);
         });
         match answered.recv() {
-            Ok(Ok(session)) => (session, true),
+            Ok(Ok((session, space))) => (session, true, Some((key, space))),
             Ok(Err(refusal)) => return refuse(&stream, &refusal),
             Err(_) => return refuse(&stream, &Refusal::Denied),
         }
@@ -242,17 +307,12 @@ fn serve(stream: UnixStream) {
         let Some((session, external)) = session_for(token) else {
             return refuse(&stream, &Refusal::UnknownToken);
         };
-        if external && !external_allowed() {
-            return refuse(&stream, &Refusal::ConnectionsOff);
-        }
-        (session, external)
+        (session, external, None)
     };
-    if let Ok(clone) = stream.try_clone() {
-        CONNECTIONS
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push((session, external, clone));
-    }
+    let connection = match register(session, external, client, &stream) {
+        Ok(connection) => connection,
+        Err(refusal) => return refuse(&stream, &refusal),
+    };
 
     // Replies are written from one thread so the main thread never blocks on writes.
     let (reply, replies) = mpsc::channel::<String>();
@@ -298,5 +358,12 @@ fn serve(stream: UnixStream) {
             }
         }
     }
-    super::on_main(move || super::disconnected(session));
+    // Another connection may have opened since; only the session's last one cleans up.
+    if unregister(connection, session) {
+        super::on_main(move || {
+            if !connected(session) {
+                super::disconnected(session);
+            }
+        });
+    }
 }

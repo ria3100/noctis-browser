@@ -335,7 +335,11 @@ pub(super) fn run(call: Call, _controller: &WindowController, tab: AgentTab) {
                 flow.params.keys().cloned().collect::<Vec<_>>().join(", ")
             )));
         };
-        if let Some(step) = steps.get_mut(parameter.step - 1) {
+        if let Some(step) = parameter
+            .step
+            .checked_sub(1)
+            .and_then(|index| steps.get_mut(index))
+        {
             step.arguments
                 .insert(parameter.field.clone(), value.clone());
         }

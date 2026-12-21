@@ -284,6 +284,7 @@ pub(crate) fn format_recipes(recipes: &[Recipe]) -> String {
 }
 
 thread_local! {
+    /// Loaded once; in a temporary profile it starts empty and is never persisted.
     static RECIPES: RefCell<Option<Vec<Recipe>>> = const { RefCell::new(None) };
 }
 
@@ -291,6 +292,9 @@ pub(crate) fn recipes() -> Vec<Recipe> {
     RECIPES.with(|cell| {
         cell.borrow_mut()
             .get_or_insert_with(|| {
+                if crate::profile::is_temporary() {
+                    return Vec::new();
+                }
                 NSUserDefaults::standardUserDefaults()
                     .stringForKey(&NSString::from_str(DEFAULTS_KEY))
                     .map_or_default(|s| parse_recipes(&s.to_string()))
@@ -302,6 +306,9 @@ pub(crate) fn recipes() -> Vec<Recipe> {
 pub(crate) fn save(recipes: Vec<Recipe>) {
     let json = format_recipes(&recipes);
     RECIPES.with(|cell| *cell.borrow_mut() = Some(recipes));
+    if crate::profile::is_temporary() {
+        return;
+    }
     // SAFETY: NSString is a property-list type that NSUserDefaults can store.
     unsafe {
         NSUserDefaults::standardUserDefaults().setObject_forKey(

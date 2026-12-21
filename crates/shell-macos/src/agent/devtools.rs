@@ -23,14 +23,14 @@ use objc2_foundation::{NSData, NSDataBase64EncodingOptions, NSError, NSString, N
 use objc2_web_kit::{WKContentWorld, WKWebView};
 use serde_json::{Value, json};
 
-use super::exec::{Call, parse_result};
-use super::{SessionId, with_session};
+use super::SessionId;
+use super::exec::{Call, find_tab, parse_result};
 use crate::cocoa::WebViewExt;
 use crate::scripts::{
     self, Appearance, DevtoolsCall, MockModify, MockSpec, Overrides, PageCall, ResponseQuery,
 };
 use crate::window::responsive::{ViewportRequest, device_names};
-use crate::window::{AgentTab, WindowController, all_controllers};
+use crate::window::{AgentTab, WindowController};
 
 /// Inspector connection polling interval (seconds) and attempt count.
 const CONNECT_INTERVAL: f64 = 0.1;
@@ -95,16 +95,6 @@ pub(super) fn release(session: SessionId) {
             }
         }
     }
-}
-
-fn find_tab(key: u64) -> Option<(Retained<WindowController>, AgentTab)> {
-    all_controllers().into_iter().find_map(|controller| {
-        let tab = controller
-            .agent_tabs()
-            .into_iter()
-            .find(|tab| tab.id.raw() == key)?;
-        Some((controller, tab))
-    })
 }
 
 /// Calls a function inside the inspector frontend, injecting the script first if needed.
@@ -662,16 +652,6 @@ pub(super) fn har_export(call: Call, tab: &AgentTab) {
 }
 
 fn save_har(call: &Call, host: &str, har: &str) -> Result<PathBuf, String> {
-    let space = with_session(call.session, |s| s.space().to_owned())
-        .ok_or_else(|| "this session has ended".to_owned())?;
-    let folder = crate::window::space_terminal::work_directory(&space)
-        .ok_or_else(|| "the working folder is not available".to_owned())?
-        .join(HAR_FOLDER);
-    std::fs::create_dir_all(&folder)
-        .map_err(|e| format!("cannot create {}: {e}", folder.display()))?;
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
     let safe: String = host
         .chars()
         .map(|c| {
@@ -682,7 +662,5 @@ fn save_har(call: &Call, host: &str, har: &str) -> Result<PathBuf, String> {
             }
         })
         .collect();
-    let path = folder.join(format!("{safe}-{stamp}.har"));
-    std::fs::write(&path, har).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
-    Ok(path)
+    super::requests::save_output(call, HAR_FOLDER, &safe, "har", har.as_bytes())
 }

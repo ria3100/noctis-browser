@@ -305,7 +305,7 @@ fn default_tab(session: &mut super::Session) -> Result<u64, String> {
     }
 }
 
-fn find_tab(key: u64) -> Option<(Retained<WindowController>, AgentTab)> {
+pub(super) fn find_tab(key: u64) -> Option<(Retained<WindowController>, AgentTab)> {
     all_controllers().into_iter().find_map(|controller| {
         let tab = controller
             .agent_tabs()

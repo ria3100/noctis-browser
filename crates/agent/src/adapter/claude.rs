@@ -196,7 +196,7 @@ impl ClaudeAdapter {
                     if block["type"] == "tool_result"
                         && let Some(id) = block["tool_use_id"].as_str()
                     {
-                        let tool = self.tools.get(id).cloned().unwrap_or_default();
+                        let tool = self.tools.remove(id).unwrap_or_default();
                         let failed = block["is_error"] == true;
                         output.events.push(AgentEvent::Tool {
                             id: id.to_owned(),

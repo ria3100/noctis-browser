@@ -199,6 +199,7 @@ fn insert_session(saved: SavedSession) -> Option<SessionId> {
         None => random_token()?,
     };
     server::allow(&token, id, saved.kind == AgentKind::External);
+    let next_approval = last_item_number(&saved.transcript);
     SESSIONS.with(|sessions| {
         sessions.borrow_mut().push(Session {
             id,
@@ -217,12 +218,28 @@ fn insert_session(saved: SavedSession) -> Option<SessionId> {
             restart_after_turn: false,
             locked_tabs: Vec::new(),
             approvals: Vec::new(),
-            next_approval: 0,
+            next_approval,
             terminal: saved.terminal,
             recipe: saved.recipe,
         });
     });
     Some(id)
+}
+
+/// Largest `n` among the transcript's `a{n}` approval and `x{n}` tool ids, so new ids never repeat
+/// those of a restored transcript.
+fn last_item_number(transcript: &Transcript) -> u64 {
+    transcript
+        .items()
+        .iter()
+        .filter_map(|item| match item {
+            Item::Approval { id, .. } => id.strip_prefix('a'),
+            Item::Tool { id, .. } => id.strip_prefix('x'),
+            _ => None,
+        })
+        .filter_map(|number| number.parse::<u64>().ok())
+        .max()
+        .unwrap_or(0)
 }
 
 /// Loads saved sessions at startup, deleting those whose space no longer exists. Also opens the
@@ -498,11 +515,12 @@ pub(crate) fn send_prompt(id: SessionId, text: &str, tabs: &[TabKey]) {
 }
 
 pub(crate) fn cancel(id: SessionId) {
-    with_session(id, |session| {
-        if let Some(running) = &mut session.agent {
-            process::cancel(running);
-        }
-    });
+    let events = with_session(id, |session| session.agent.as_mut().map(process::cancel))
+        .flatten()
+        .unwrap_or_default();
+    for event in events {
+        agent_event(id, &event);
+    }
 }
 
 /// Handles an agent event on the main thread: updates session state and transcript, then notifies the UI.
@@ -519,10 +537,10 @@ fn agent_event(id: SessionId, event: &AgentEvent) {
         }
         (session.transcript.apply(event), state_changed)
     });
-    let Some((change, state_changed)) = result else {
+    let Some((changes, state_changed)) = result else {
         return;
     };
-    if let Some(change) = change {
+    for change in changes {
         notify(Update::Changed(id, change));
     }
     if state_changed {
@@ -802,15 +820,20 @@ pub(crate) fn resolve_approval(id: SessionId, approval: &str, allow: bool) {
         let index = s.approvals.iter().position(|(a, _)| a == approval)?;
         let (_, done) = s.approvals.remove(index);
         // One-off approvals (those with a reason) are not recorded as site permissions.
-        let site = s.transcript.items().iter().find_map(|item| match item {
-            Item::Approval {
-                id,
-                site,
-                reason: None,
-                ..
-            } if id == approval && !site.is_empty() => Some(site.clone()),
-            _ => None,
-        });
+        let site = s
+            .transcript
+            .items()
+            .iter()
+            .rev()
+            .find_map(|item| match item {
+                Item::Approval {
+                    id,
+                    site,
+                    reason: None,
+                    ..
+                } if id == approval && !site.is_empty() => Some(site.clone()),
+                _ => None,
+            });
         Some((done, site, s.space().to_owned()))
     })
     .flatten();

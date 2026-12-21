@@ -234,16 +234,16 @@ impl Transcript {
         Change::Appended(self.items.len() - 1)
     }
 
-    /// Applies an agent event; `None` if nothing visible changed.
-    pub fn apply(&mut self, event: &AgentEvent) -> Option<Change> {
+    /// Applies an agent event; returns the visible changes.
+    pub fn apply(&mut self, event: &AgentEvent) -> Vec<Change> {
         match event {
-            AgentEvent::Ready { .. } => None,
+            AgentEvent::Ready { .. } => Vec::new(),
             AgentEvent::Text(text) => {
                 if let Some(Item::Assistant { text: last }) = self.items.last_mut() {
                     last.push_str(text);
-                    return Some(Change::Updated(self.items.len() - 1));
+                    return vec![Change::Updated(self.items.len() - 1)];
                 }
-                Some(self.push(Item::Assistant { text: text.clone() }))
+                vec![self.push(Item::Assistant { text: text.clone() })]
             }
             AgentEvent::Tool { id, tool, status } => {
                 if let Some(index) = self
@@ -262,28 +262,26 @@ impl Transcript {
                             old_tool.clone_from(tool);
                         }
                     }
-                    return Some(Change::Updated(index));
+                    return vec![Change::Updated(index)];
                 }
-                Some(self.push(Item::Tool {
+                vec![self.push(Item::Tool {
                     id: id.clone(),
                     tool: tool.clone(),
                     status: *status,
-                }))
+                })]
             }
-            AgentEvent::Denied { tool } => Some(self.push(Item::Notice {
+            AgentEvent::Denied { tool } => vec![self.push(Item::Notice {
                 level: NoticeLevel::Warning,
                 notice: Notice::Denied { tool: tool.clone() },
-            })),
-            AgentEvent::TurnEnd { error: None } => {
-                self.finish_running_tools();
-                None
-            }
+            })],
+            AgentEvent::TurnEnd { error: None } => self.finish_running_tools(),
             AgentEvent::TurnEnd { error: Some(error) } | AgentEvent::Error(error) => {
-                self.finish_running_tools();
-                Some(self.push(Item::Notice {
+                let mut changes = self.finish_running_tools();
+                changes.push(self.push(Item::Notice {
                     level: NoticeLevel::Error,
                     notice: Notice::Text(error.clone()),
-                }))
+                }));
+                changes
             }
         }
     }
@@ -300,14 +298,17 @@ impl Transcript {
     }
 
     /// Marks tools still running at the end of a reply (e.g. when stopped) as failed.
-    fn finish_running_tools(&mut self) {
-        for item in &mut self.items {
+    fn finish_running_tools(&mut self) -> Vec<Change> {
+        let mut changes = Vec::new();
+        for (index, item) in self.items.iter_mut().enumerate() {
             if let Item::Tool { status, .. } = item
                 && *status == ToolStatus::Running
             {
                 *status = ToolStatus::Failed;
+                changes.push(Change::Updated(index));
             }
         }
+        changes
     }
 
     pub fn to_json(&self) -> Value {
@@ -339,12 +340,12 @@ mod tests {
         });
         assert_eq!(
             t.apply(&AgentEvent::Text("Hel".into())),
-            Some(Change::Appended(1)),
+            vec![Change::Appended(1)],
             "first chunk"
         );
         assert_eq!(
             t.apply(&AgentEvent::Text("lo".into())),
-            Some(Change::Updated(1)),
+            vec![Change::Updated(1)],
             "second chunk"
         );
         assert_eq!(
@@ -367,7 +368,7 @@ mod tests {
         };
         assert_eq!(
             t.apply(&running),
-            Some(Change::Appended(1)),
+            vec![Change::Appended(1)],
             "tool appended"
         );
         let done = AgentEvent::Tool {
@@ -375,10 +376,10 @@ mod tests {
             tool: "page_text".into(),
             status: ToolStatus::Done,
         };
-        assert_eq!(t.apply(&done), Some(Change::Updated(1)), "tool updated");
+        assert_eq!(t.apply(&done), vec![Change::Updated(1)], "tool updated");
         assert_eq!(
             t.apply(&AgentEvent::Text("Done.".into())),
-            Some(Change::Appended(2)),
+            vec![Change::Appended(2)],
             "new reply after tool"
         );
     }
@@ -412,6 +413,25 @@ mod tests {
                 }
             ),
             "notice"
+        );
+    }
+
+    #[test]
+    fn turn_end_reports_finished_tools() {
+        let mut t = Transcript::default();
+        t.apply(&AgentEvent::Tool {
+            id: "a".into(),
+            tool: "click".into(),
+            status: ToolStatus::Running,
+        });
+        assert_eq!(
+            t.apply(&AgentEvent::TurnEnd { error: None }),
+            vec![Change::Updated(0)],
+            "tool updated"
+        );
+        assert!(
+            t.apply(&AgentEvent::TurnEnd { error: None }).is_empty(),
+            "nothing left running"
         );
     }
 

@@ -18,7 +18,7 @@ use std::sync::mpsc;
 
 use noctis_agent::adapter::AgentKind;
 use objc2::MainThreadMarker;
-use objc2_app_kit::{NSAlert, NSAlertStyle, NSApplication};
+use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSApplication};
 use objc2_foundation::{NSString, NSUserDefaults};
 use serde_json::{Value, json};
 
@@ -40,6 +40,25 @@ const HELLO_SPACE: &str = "space=";
 /// Interpreters whose script path is part of the identity.
 const INTERPRETERS: [&str; 6] = ["node", "bun", "deno", "python", "ruby", "perl"];
 
+/// Options that make an interpreter run code given on the command line, per interpreter: single
+/// letters (also inside clusters such as `-pe`) and long options (also as `--eval=…`).
+const INLINE_OPTIONS: [(&str, &[char], &[&str]); 6] = [
+    ("node", &['e', 'p'], &["--eval", "--print"]),
+    ("bun", &['e', 'p'], &["--eval", "--print"]),
+    ("deno", &[], &[]),
+    ("python", &['c'], &[]),
+    ("ruby", &['e'], &[]),
+    ("perl", &['e', 'E'], &[]),
+];
+
+/// deno subcommands that run code from the command line or a prompt.
+const DENO_INLINE_COMMANDS: [&str; 2] = ["eval", "repl"];
+
+/// Prefix of identities of interpreters running inline code; file identities start with `/`.
+const INLINE_KEY: &str = "inline";
+const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+const FNV_PRIME: u64 = 0x0100_0000_01b3;
+
 /// Pass-through launchers; when one of these is found, its parent is the connecting program.
 const LAUNCHERS: [&str; 6] = ["sh", "bash", "zsh", "dash", "env", "npx"];
 
@@ -58,8 +77,21 @@ const PBI_PPID_OFFSET: usize = 16;
 /// PROC_PIDPATHINFO_MAXSIZE.
 const PATH_MAX_SIZE: usize = 4096;
 
+/// sysctl names (sys/sysctl.h).
+const CTL_KERN: i32 = 1;
+const KERN_ARGMAX: i32 = 8;
+const KERN_PROCARGS2: i32 = 49;
+
 unsafe extern "C" {
     fn getsockopt(socket: i32, level: i32, name: i32, value: *mut c_void, len: *mut u32) -> i32;
+    fn sysctl(
+        name: *mut i32,
+        name_len: u32,
+        old: *mut c_void,
+        old_len: *mut usize,
+        new: *mut c_void,
+        new_len: usize,
+    ) -> i32;
     fn proc_pidinfo(pid: i32, flavor: i32, arg: u64, buffer: *mut c_void, size: i32) -> i32;
     fn proc_pidpath(pid: i32, buffer: *mut c_void, size: u32) -> i32;
 }
@@ -71,6 +103,20 @@ pub(super) struct Client {
     key: String,
     name: String,
     path: String,
+}
+
+impl Client {
+    pub(super) fn key(&self) -> &str {
+        &self.key
+    }
+}
+
+/// What an interpreter runs.
+#[derive(Debug, PartialEq, Eq)]
+enum Script {
+    File(String),
+    /// Code from the command line or standard input; carries the option that gave it, if any.
+    Inline(String),
 }
 
 /// Process id of the socket peer (the relay).
@@ -113,17 +159,90 @@ fn executable(pid: i32) -> Option<String> {
     String::from_utf8(buffer).ok()
 }
 
-/// The interpreter's script: the first argument not starting with `-`.
-fn script_of(pid: i32) -> Option<String> {
-    let output = std::process::Command::new("/bin/ps")
-        .args(["-o", "args=", "-p", &pid.to_string()])
-        .output()
-        .ok()?;
-    let args = String::from_utf8_lossy(&output.stdout);
-    args.split_whitespace()
-        .skip(1)
-        .find(|a| !a.starts_with('-'))
-        .map(str::to_owned)
+fn read_sysctl(name: &mut [i32], buffer: &mut [u8]) -> Option<usize> {
+    let mut size = buffer.len();
+    // SAFETY: Passes a mutable name array with its length and a writable buffer with its size;
+    // nothing is set.
+    let result = unsafe {
+        sysctl(
+            name.as_mut_ptr(),
+            u32::try_from(name.len()).ok()?,
+            buffer.as_mut_ptr().cast(),
+            &raw mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    (result == 0).then_some(size)
+}
+
+/// The process's argv, read with KERN_PROCARGS2.
+fn arguments(pid: i32) -> Option<Vec<String>> {
+    let mut max = [0u8; 4];
+    read_sysctl(&mut [CTL_KERN, KERN_ARGMAX], &mut max)?;
+    let max = usize::try_from(i32::from_ne_bytes(max)).ok()?;
+    let mut buffer = vec![0u8; max];
+    let size = read_sysctl(&mut [CTL_KERN, KERN_PROCARGS2, pid], &mut buffer)?;
+    buffer.truncate(size);
+    parse_procargs(&buffer)
+}
+
+/// KERN_PROCARGS2 data: argc as a native-endian i32, the executable path, NUL padding, then argc
+/// NUL-terminated arguments (followed by the environment).
+fn parse_procargs(buffer: &[u8]) -> Option<Vec<String>> {
+    let count = usize::try_from(i32::from_ne_bytes(buffer.get(..4)?.try_into().ok()?)).ok()?;
+    let rest = buffer.get(4..)?;
+    let path_end = rest.iter().position(|b| *b == 0)?;
+    let rest = &rest[path_end..];
+    let start = rest.iter().position(|b| *b != 0)?;
+    let mut parts = rest[start..].split(|b| *b == 0);
+    (0..count)
+        .map(|_| String::from_utf8(parts.next()?.to_vec()).ok())
+        .collect()
+}
+
+/// What the interpreter `family` (an `INTERPRETERS` entry) runs, from its argv: the first argument
+/// not starting with `-`, unless code is given inline. Option values may be taken for inline code,
+/// which only means asking for approval again.
+fn script_of(family: &str, argv: &[String]) -> Script {
+    let (short_options, long_options) = INLINE_OPTIONS
+        .iter()
+        .find(|(name, _, _)| *name == family)
+        .map_or((&[][..], &[][..]), |(_, short, long)| (*short, *long));
+    let mut rest = argv.iter().skip(1);
+    for arg in rest.by_ref() {
+        if arg == "--" {
+            break;
+        }
+        if arg == "-" {
+            return Script::Inline(arg.clone());
+        }
+        if let Some(option) = arg.strip_prefix("--") {
+            let name = option.split('=').next().unwrap_or(option);
+            if long_options
+                .iter()
+                .any(|l| l.strip_prefix("--") == Some(name))
+            {
+                return Script::Inline(format!("--{name}"));
+            }
+            continue;
+        }
+        if let Some(cluster) = arg.strip_prefix('-') {
+            // Only the first letter: later ones may be the value of an option such as -I.
+            if let Some(letter) = cluster.chars().next().filter(|c| short_options.contains(c)) {
+                return Script::Inline(format!("-{letter}"));
+            }
+            continue;
+        }
+        if family == "deno" && DENO_INLINE_COMMANDS.contains(&arg.as_str()) {
+            return Script::Inline(arg.clone());
+        }
+        return Script::File(arg.clone());
+    }
+    rest.next().map_or_else(
+        || Script::Inline(String::new()),
+        |arg| Script::File(arg.clone()),
+    )
 }
 
 /// Identifies the connecting program from the socket peer. Runs on the connection thread.
@@ -140,23 +259,39 @@ pub(super) fn identify(stream: &UnixStream) -> Option<Client> {
     }
     let file = path.rsplit('/').next().unwrap_or(&path).to_owned();
     // Also match versioned names such as python3.12.
-    let interpreter = INTERPRETERS.iter().any(|name| {
-        file.strip_prefix(name)
+    let family = INTERPRETERS.iter().find(|name| {
+        file.strip_prefix(**name)
             .is_some_and(|rest| rest.chars().all(|c| c.is_ascii_digit() || c == '.'))
     });
-    let script = interpreter.then(|| script_of(parent)).flatten();
+    let argv = match family {
+        Some(_) => arguments(parent)?,
+        None => Vec::new(),
+    };
+    let script = family.map(|family| script_of(family, &argv));
     let name = if let Some(app) = path.split('/').find_map(|part| part.strip_suffix(".app")) {
         app.to_owned()
-    } else if let Some(script) = &script {
+    } else if let Some(Script::File(script)) = &script {
         let base = script.rsplit('/').next().unwrap_or(script);
         base.split('.').next().unwrap_or(base).to_owned()
     } else {
         file
     };
     let (key, shown) = match script {
-        Some(script) => (
+        Some(Script::File(script)) => (
             format!("{}\t{}", without_versions(&path), without_versions(&script)),
             format!("{path} {script}"),
+        ),
+        Some(Script::Inline(option)) => (
+            format!(
+                "{INLINE_KEY}\t{}\t{:016x}",
+                without_versions(&path),
+                arguments_hash(argv.get(1..).unwrap_or_default())
+            ),
+            if option.is_empty() {
+                path
+            } else {
+                format!("{path} {option}")
+            },
         ),
         None => (without_versions(&path), path),
     };
@@ -165,6 +300,16 @@ pub(super) fn identify(stream: &UnixStream) -> Option<Client> {
         name,
         path: shown,
     })
+}
+
+/// FNV-1a over the arguments, so inline code is approved per exact command line and the value
+/// stays the same across builds.
+fn arguments_hash(arguments: &[String]) -> u64 {
+    let mut hash = FNV_OFFSET;
+    for byte in arguments.iter().flat_map(|a| a.bytes().chain([0])) {
+        hash = (hash ^ u64::from(byte)).wrapping_mul(FNV_PRIME);
+    }
+    hash
 }
 
 /// Replaces version components (starting with a digit and containing `.`) with `*`, so updates
@@ -299,14 +444,13 @@ fn save(list: Vec<Approved>) {
 /// Revokes a program's approval for a space and disconnects it there; the conversation is kept.
 pub(crate) fn revoke(key: &str, space: &str) {
     let mut list = approved();
-    let Some(index) = list.iter().position(|a| a.key == key && a.space == space) else {
+    let before = list.len();
+    list.retain(|a| a.key != key || a.space != space);
+    if list.len() == before {
         return;
-    };
-    let removed = list.remove(index);
-    save(list);
-    if let Some(id) = super::session_for_key(&removed.session) {
-        super::server::disconnect(id);
     }
+    save(list);
+    super::server::disconnect_client(key, space);
 }
 
 /// Removes approvals that connect to a deleted space.
@@ -316,48 +460,63 @@ pub(super) fn space_removed(space: &str) {
     save(list);
 }
 
+/// The session to connect to and the space id it belongs to.
+pub(super) type Authorization = Result<(SessionId, String), Refusal>;
+
+/// Called with whether the program was approved, by requests that arrived while it was being asked.
+type Waiter = Box<dyn FnOnce(bool)>;
+
+/// A shown prompt's program key and space id, and its waiting requests.
+type Prompt = ((String, String), Vec<Waiter>);
+
+thread_local! {
+    /// Approval prompts being shown, by program key and space id, with their waiting requests.
+    /// The prompt is modal, but other main-queue blocks (later requests) still run meanwhile.
+    static PROMPTS: std::cell::RefCell<Vec<Prompt>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
 /// Checks approval, asking the user if needed (main thread), and sends the session to connect
 /// to on `reply`. `requested` is the key of an external agent conversation to connect to instead of
 /// the approval's own; it decides the space. Otherwise `space_key` (from `NOCTIS_SPACE`) does, else
 /// the default space.
 pub(super) fn authorize(
-    client: &Client,
-    requested: Option<&str>,
-    space_key: Option<&str>,
-    reply: &mpsc::Sender<Result<SessionId, Refusal>>,
+    client: Client,
+    requested: Option<String>,
+    space_key: Option<String>,
+    reply: mpsc::Sender<Authorization>,
 ) {
-    let named = requested.is_some();
-    let requested = requested.and_then(|key| {
-        let id = super::session_for_key(key)?;
-        let space = super::with_session(id, |s| {
-            (s.kind == AgentKind::External && !s.terminal).then(|| s.space().to_owned())
-        })??;
-        Some((id, space))
-    });
-    if named && requested.is_none() {
-        let _ = reply.send(Err(Refusal::ConversationDeleted));
+    let (requested_session, space) = match target(requested.as_deref(), space_key.as_deref()) {
+        Ok(target) => target,
+        Err(refusal) => {
+            let _ = reply.send(Err(refusal));
+            return;
+        }
+    };
+    let prompt = (client.key.clone(), space.clone());
+    let asking = PROMPTS.with(|prompts| prompts.borrow().iter().any(|(p, _)| *p == prompt));
+    if asking {
+        let waiter: Waiter = Box::new(move |approved| {
+            if approved {
+                authorize(client, requested, space_key, reply);
+            } else {
+                let _ = reply.send(Err(Refusal::Denied));
+            }
+        });
+        PROMPTS.with(|prompts| {
+            if let Some((_, waiters)) = prompts.borrow_mut().iter_mut().find(|(p, _)| *p == prompt)
+            {
+                waiters.push(waiter);
+            }
+        });
         return;
     }
-    let space = match (&requested, space_key) {
-        (Some((_, space)), _) => space.clone(),
-        (None, Some(key)) => {
-            let Some(space) = crate::space::by_key(key) else {
-                let keys = crate::space::all().into_iter().map(|s| s.key).collect();
-                let _ = reply.send(Err(Refusal::UnknownSpace(keys)));
-                return;
-            };
-            space.id
-        }
-        (None, None) => default_space(),
-    };
     let mut list = approved();
-    let index = list
+    if let Some(index) = list
         .iter()
-        .position(|a| a.key == client.key && a.space == space);
-    if let Some(index) = index {
-        let session = if let Some((id, _)) = requested {
-            Some(id)
-        } else {
+        .position(|a| a.key == client.key && a.space == space)
+    {
+        let session = requested_session.or_else(|| {
             let record = &mut list[index];
             let session = super::session_for_key(&record.session).or_else(|| {
                 // If the conversation was deleted, recreate it in the same space.
@@ -367,30 +526,70 @@ pub(super) fn authorize(
             });
             save(list);
             session
-        };
-        let _ = reply.send(session.ok_or(Refusal::Denied));
+        });
+        let _ = reply.send(session.map(|id| (id, space)).ok_or(Refusal::Denied));
         return;
     }
-    let session = ask(client, &space)
-        .then(|| {
-            let id = match requested {
-                Some((id, _)) => id,
-                None => super::create_session(&space, AgentKind::External)?,
-            };
-            let mut list = approved();
-            list.push(Approved {
-                key: client.key.clone(),
-                name: client.name.clone(),
-                path: client.path.clone(),
-                space,
-                session: super::session_key(id)?,
-            });
-            save(list);
-            Some(id)
-        })
+    PROMPTS.with(|prompts| prompts.borrow_mut().push((prompt.clone(), Vec::new())));
+    let session = ask(&client, &space)
+        .then(|| approve(&client, &space, requested_session))
         .flatten();
+    let waiters = PROMPTS.with(|prompts| {
+        let mut prompts = prompts.borrow_mut();
+        let index = prompts.iter().position(|(p, _)| *p == prompt)?;
+        Some(prompts.remove(index).1)
+    });
     crate::window::agent_client_settings::refresh();
-    let _ = reply.send(session.ok_or(Refusal::Denied));
+    let _ = reply.send(session.map(|id| (id, space)).ok_or(Refusal::Denied));
+    for waiter in waiters.into_iter().flatten() {
+        waiter(session.is_some());
+    }
+}
+
+/// The requested conversation (if any) and the space id to connect in.
+fn target(
+    requested: Option<&str>,
+    space_key: Option<&str>,
+) -> Result<(Option<SessionId>, String), Refusal> {
+    if let Some(key) = requested {
+        let id = super::session_for_key(key).ok_or(Refusal::ConversationDeleted)?;
+        let space = super::with_session(id, |s| {
+            (s.kind == AgentKind::External && !s.terminal).then(|| s.space().to_owned())
+        })
+        .flatten()
+        .ok_or(Refusal::ConversationDeleted)?;
+        return Ok((Some(id), space));
+    }
+    let space = match space_key {
+        Some(key) => {
+            crate::space::by_key(key)
+                .ok_or_else(|| {
+                    Refusal::UnknownSpace(crate::space::all().into_iter().map(|s| s.key).collect())
+                })?
+                .id
+        }
+        None => default_space(),
+    };
+    Ok((None, space))
+}
+
+/// Records the program's approval for `space`, connecting to `requested` or a new conversation.
+fn approve(client: &Client, space: &str, requested: Option<SessionId>) -> Option<SessionId> {
+    let id = match requested {
+        Some(id) => id,
+        None => super::create_session(space, AgentKind::External)?,
+    };
+    let mut list = approved();
+    list.retain(|a| a.key != client.key || a.space != space);
+    list.push(Approved {
+        key: client.key.clone(),
+        name: client.name.clone(),
+        path: client.path.clone(),
+        space: space.to_owned(),
+        session: super::session_key(id)?,
+    });
+    save(list);
+    Some(id)
 }
 
 /// Asks whether the program may connect to `space`.
@@ -415,13 +614,74 @@ fn ask(client: &Client, space: &str) -> bool {
         .addButtonWithTitle(&NSString::from_str(&tr!("agent-client-deny")))
         .setKeyEquivalent(&NSString::from_str("\u{1b}"));
     NSApplication::sharedApplication(mtm).activate();
-    // The first button (allow) returns NSAlertFirstButtonReturn (1000).
-    alert.runModal() == 1000
+    alert.runModal() == NSAlertFirstButtonReturn
 }
 
 #[cfg(test)]
 mod tests {
-    use super::parse_hello;
+    use super::{Script, arguments_hash, parse_hello, parse_procargs, script_of};
+
+    fn argv(args: &[&str]) -> Vec<String> {
+        args.iter().map(|a| (*a).to_owned()).collect()
+    }
+
+    #[test]
+    fn procargs_keep_spaces_and_stop_at_argc() {
+        let mut buffer = 3i32.to_ne_bytes().to_vec();
+        buffer.extend_from_slice(b"/usr/local/bin/node\0\0\0\0");
+        buffer
+            .extend_from_slice(b"node\0--inspect\0/Users/a/Library/Application Support/x/cli.js\0");
+        buffer.extend_from_slice(b"HOME=/Users/a\0");
+        assert_eq!(
+            parse_procargs(&buffer),
+            Some(argv(&[
+                "node",
+                "--inspect",
+                "/Users/a/Library/Application Support/x/cli.js"
+            ])),
+        );
+        assert_eq!(parse_procargs(&buffer[..2]), None, "truncated");
+    }
+
+    #[test]
+    fn inline_code_is_never_a_script() {
+        let file = |s: &str| Script::File(s.to_owned());
+        let inline = |s: &str| Script::Inline(s.to_owned());
+        assert_eq!(
+            script_of("node", &argv(&["node", "/a b/cli.js", "-e", "x"])),
+            file("/a b/cli.js")
+        );
+        assert_eq!(
+            script_of("node", &argv(&["node", "--eval=1", "/approved/cli.js"])),
+            inline("--eval")
+        );
+        assert_eq!(
+            script_of("node", &argv(&["node", "-pe", "1", "/approved/cli.js"])),
+            inline("-p")
+        );
+        assert_eq!(
+            script_of("python", &argv(&["python3", "-c", "1", "/approved/x.py"])),
+            inline("-c")
+        );
+        assert_eq!(
+            script_of("deno", &argv(&["deno", "eval", "1"])),
+            inline("eval")
+        );
+        assert_eq!(script_of("ruby", &argv(&["ruby"])), inline(""));
+        assert_eq!(script_of("perl", &argv(&["perl", "-"])), inline("-"));
+        assert_eq!(
+            script_of("node", &argv(&["node", "--", "-x.js"])),
+            file("-x.js")
+        );
+        assert_eq!(
+            script_of("ruby", &argv(&["ruby", "-I/Users/me/lib", "tool.rb"])),
+            file("tool.rb")
+        );
+        assert_ne!(
+            arguments_hash(&argv(&["-e", "a"])),
+            arguments_hash(&argv(&["-e", "b"]))
+        );
+    }
 
     #[test]
     fn hello_carries_session_and_space() {

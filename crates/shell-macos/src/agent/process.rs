@@ -38,9 +38,12 @@ impl Adapter {
         }
     }
 
-    fn cancel(&mut self) -> Vec<String> {
+    fn cancel(&mut self) -> Output {
         match self {
-            Self::Claude(adapter) => adapter.cancel(),
+            Self::Claude(adapter) => Output {
+                replies: adapter.cancel(),
+                ..Output::default()
+            },
             Self::Acp(adapter) => adapter.cancel(),
         }
     }
@@ -341,9 +344,11 @@ pub(super) fn set_settings(running: &mut Running, settings: ModelSettings) -> bo
     }
 }
 
-pub(super) fn cancel(running: &mut Running) {
-    let lines = running.adapter.cancel();
-    running.write(&lines);
+/// Returns events to handle once the session is no longer borrowed.
+pub(super) fn cancel(running: &mut Running) -> Vec<AgentEvent> {
+    let output = running.adapter.cancel();
+    running.write(&output.replies);
+    output.events
 }
 
 pub(super) fn bridge_path() -> Option<String> {
