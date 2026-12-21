@@ -392,8 +392,8 @@ impl WindowController {
         icon.setImageScaling(NSImageScaling::ScaleProportionallyDown);
         icon.setTranslatesAutoresizingMaskIntoConstraints(false);
 
-        let title = FadingTitle::new(mtm);
-        title.setFont(Some(&row_title_font()));
+        let title = FadingTitle::new(mtm).expect("Core Animation classes exist");
+        title.set_font(&row_title_font());
         title.setContentCompressionResistancePriority_forOrientation(
             1.0,
             NSLayoutConstraintOrientation::Horizontal,
@@ -446,6 +446,9 @@ impl WindowController {
             title
                 .centerYAnchor()
                 .constraintEqualToAnchor(&content.centerYAnchor()),
+            title
+                .heightAnchor()
+                .constraintEqualToAnchor(&content.heightAnchor()),
             close
                 .centerYAnchor()
                 .constraintEqualToAnchor(&content.centerYAnchor()),
@@ -652,6 +655,7 @@ impl WindowController {
             0.0
         };
         row.title.set_clear_inset(inset);
+        row.title.set_marquee(hovered && !compact);
         let fill = if self.ivars().active_tab.get() == Some(tab.id) {
             crate::ui::label_fill_color(ADDRESS_BAR_FILL_ALPHA, ACTIVE_ROW_DARK_FILL_ALPHA)
         } else if hovered {
@@ -700,7 +704,7 @@ impl WindowController {
             let stacked = self.site_stack_name(tab.id).is_some();
             let label = NSString::from_str(&label);
             let is_active = active == Some(tab.id);
-            row.title.setStringValue(&label);
+            row.title.set_text(&label);
             row.background.setToolTip(Some(&label));
             row.background.setAccessibilityLabel(Some(&label));
             row.background.setAccessibilitySelected(is_active);
