@@ -21,7 +21,7 @@ use objc2_foundation::{NSArray, NSRunLoop, NSRunLoopCommonModes, NSString, NSTim
 use objc2_web_kit::WKWebView;
 
 /// How much darker than WebKit's shadow (6%) it is drawn.
-const SHADOW_OPACITY_SCALE: f32 = 7.0;
+const SHADOW_OPACITY_SCALE: f32 = 5.0;
 /// WebKit's name for the shadow's layer.
 const SHADOW_LAYER_NAME: &str = "Gesture Swipe Shadow Layer";
 const SHADOW_SUPERCLASS: &std::ffi::CStr = c"CAGradientLayer";
