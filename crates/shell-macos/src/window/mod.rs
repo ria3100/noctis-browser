@@ -103,6 +103,16 @@ pub(crate) fn show_hidden_tab(key: u64) {
     }
 }
 
+/// Updates owed to web view property changes.
+#[derive(Clone, Copy, Default)]
+struct PageRefresh {
+    tab_list: bool,
+    active_tab: bool,
+}
+
+/// Web view properties shown in the sidebar's tab rows.
+const TAB_ROW_KEYS: [&str; 4] = ["title", "URL", "loading", "_isPlayingAudio"];
+
 /// Reinstalls ad/tracker rules in every window's tabs.
 pub(crate) fn refresh_content_blocking() {
     for controller in all_controllers() {
@@ -321,6 +331,9 @@ pub(crate) enum WindowKind {
 #[derive(Default)]
 pub(crate) struct Ivars {
     kind: WindowKind,
+    /// UI updates owed to web view property changes, applied together on the next run loop pass
+    /// (see `observe_value`).
+    page_refresh: Cell<Option<PageRefresh>>,
     window: OnceCell<Retained<NSWindow>>,
     address_bar: OnceCell<Retained<NSTextField>>,
     address_box: OnceCell<Retained<NSBox>>,
@@ -1067,13 +1080,30 @@ define_class!(
                     let space = self.space_of(&web_view).unwrap_or_else(space::first_id);
                     library::update_title(&space, &url.to_string(), &title.to_string());
                 }
-                if let Some(toolbar) = self.ivars().toolbar.get() {
-                    toolbar.validateVisibleItems();
-                }
+                // Rebuilding the sidebar and toolbar is slow and a navigation changes several
+                // properties at once (e.g. during a swipe back), so do it once, after the burst.
+                let key = key_path.map(std::string::ToString::to_string);
+                let owed = PageRefresh {
+                    tab_list: key.as_deref().is_some_and(|k| TAB_ROW_KEYS.contains(&k)),
+                    active_tab: self.ivars().active_tab.get() == Some(tab),
+                };
+                self.schedule_page_refresh(owed);
+            }
+        }
+
+        #[unsafe(method(applyPageRefresh))]
+        fn apply_page_refresh(&self) {
+            let Some(owed) = self.ivars().page_refresh.take() else {
+                return;
+            };
+            if let Some(toolbar) = self.ivars().toolbar.get() {
+                toolbar.validateVisibleItems();
+            }
+            if owed.tab_list {
                 self.refresh_tab_list();
-                if self.ivars().active_tab.get() == Some(tab) {
-                    self.refresh_active_tab_info(AddressText::KeepWhileEditing);
-                }
+            }
+            if owed.active_tab {
+                self.refresh_active_tab_info(AddressText::KeepWhileEditing);
             }
         }
 
@@ -3230,5 +3260,29 @@ pub(crate) fn choose_theme(mtm: MainThreadMarker, theme: Theme) {
     theme.apply(mtm);
     for controller in all_controllers() {
         controller.refresh_chrome_backdrop();
+    }
+}
+
+impl WindowController {
+    fn schedule_page_refresh(&self, owed: PageRefresh) {
+        let pending = self.ivars().page_refresh.take();
+        let merged = pending.map_or(owed, |p| PageRefresh {
+            tab_list: p.tab_list || owed.tab_list,
+            active_tab: p.active_tab || owed.active_tab,
+        });
+        self.ivars().page_refresh.set(Some(merged));
+        if pending.is_none() {
+            // SAFETY: NSObject's `- performSelector:withObject:afterDelay:` with a selector this
+            // class implements (no arguments, no return value); the run loop retains self until
+            // the call. It runs in the default mode, after event tracking such as a swipe.
+            unsafe {
+                let _: () = msg_send![
+                    self,
+                    performSelector: sel!(applyPageRefresh),
+                    withObject: Option::<&AnyObject>::None,
+                    afterDelay: 0.0f64
+                ];
+            }
+        }
     }
 }

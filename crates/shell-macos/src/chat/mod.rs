@@ -1746,7 +1746,7 @@ impl WindowController {
     /// Shows or hides the agent panel's hidden tabs button.
     pub(crate) fn refresh_hidden_tabs_button(&self) {
         if let Some(panel) = self.chat_panel() {
-            panel.refresh_hidden_tabs(self.hidden_tabs().len());
+            panel.refresh_hidden_tabs(self.hidden_tab_count());
         }
     }
 

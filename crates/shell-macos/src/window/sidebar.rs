@@ -4,6 +4,9 @@
 
 //! Vertical-tab sidebar and tab rows.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+
 use crate::cocoa::{TargetAction, button};
 use crate::ui::is_same_object;
 use objc2::AllocAnyThread;
@@ -18,7 +21,7 @@ use objc2_app_kit::{
 use objc2_app_kit::{
     NSAutoresizingMaskOptions, NSBox, NSBoxType, NSButton, NSColor, NSEvent, NSImage,
     NSImageScaling, NSImageSymbolConfiguration, NSImageView, NSLayoutAttribute,
-    NSLayoutConstraintOrientation, NSLineBreakMode, NSResponder, NSScrollView, NSStackView,
+    NSLayoutConstraintOrientation, NSLineBreakMode, NSMenu, NSResponder, NSScrollView, NSStackView,
     NSTextAlignment, NSTextField, NSTitlePosition, NSTrackingArea, NSTrackingAreaOptions,
     NSUserInterfaceLayoutOrientation, NSView, NSVisualEffectView,
 };
@@ -33,7 +36,7 @@ use crate::window::address_bar::ADDRESS_BAR_FILL_ALPHA;
 
 /// Active row fill alpha in dark mode; light mode uses `ADDRESS_BAR_FILL_ALPHA`.
 pub(crate) const ACTIVE_ROW_DARK_FILL_ALPHA: f64 = 0.18;
-use crate::window::{WindowController, controller_for_view};
+use crate::window::{TabId, WindowController, controller_for_view};
 
 pub(crate) const SIDEBAR_WIDTH: f64 = 240.0;
 
@@ -123,6 +126,27 @@ define_class!(
             }
         }
 
+        /// Built when opened rather than on every refresh of the rows.
+        #[unsafe(method_id(menuForEvent:))]
+        fn menu_for_event(&self, _event: &NSEvent) -> Option<Retained<NSMenu>> {
+            controller_for_view(self)
+                .and_then(|app| app.tab_of_row(self).map(|id| app.tab_context_menu(id)))
+        }
+
+        /// VoiceOver's "show menu"; the menu is no longer attached to the row.
+        #[unsafe(method(accessibilityPerformShowMenu))]
+        fn accessibility_perform_show_menu(&self) -> bool {
+            let menu = controller_for_view(self)
+                .and_then(|app| app.tab_of_row(self).map(|id| app.tab_context_menu(id)));
+            menu.is_some_and(|menu| {
+                menu.popUpMenuPositioningItem_atLocation_inView(
+                    None,
+                    NSPoint::new(0.0, self.bounds().size.height),
+                    Some(self),
+                )
+            })
+        }
+
         #[unsafe(method(accessibilityPerformPress))]
         fn accessibility_perform_press(&self) -> bool {
             controller_for_view(self).is_some_and(|app| app.activate_tab_row(self))
@@ -182,7 +206,23 @@ fn layout_tab_row_horizontally(
 }
 
 pub(crate) fn default_favicon() -> Retained<NSImage> {
-    symbol_image("globe", &tr!("sidebar-web-page")).expect("SF Symbol exists")
+    row_symbol("globe", &tr!("sidebar-web-page")).expect("SF Symbol exists")
+}
+
+thread_local! {
+    static ROW_SYMBOLS: RefCell<HashMap<&'static str, Option<Retained<NSImage>>>> =
+        RefCell::new(HashMap::new());
+}
+
+/// SF Symbols for tab rows, made once: rows are refreshed on every title or URL change. The
+/// label does not change while the app runs.
+fn row_symbol(name: &'static str, label: &str) -> Option<Retained<NSImage>> {
+    ROW_SYMBOLS.with_borrow_mut(|symbols| {
+        symbols
+            .entry(name)
+            .or_insert_with(|| symbol_image(name, label))
+            .clone()
+    })
 }
 
 fn make_tab_list(
@@ -609,24 +649,22 @@ impl WindowController {
             } else {
                 ("speaker.wave.2.fill", tr!("sidebar-media-mute"))
             };
-            row.audio.setImage(symbol_image(symbol, &label).as_deref());
+            row.audio.setImage(row_symbol(symbol, &label).as_deref());
             row.audio.setToolTip(Some(&NSString::from_str(&label)));
             // Pinned tabs show a pin (click to unpin) in place of the close button.
             if tab.pinned {
                 let label = tr!("sidebar-unpin-tab");
                 row.close
-                    .setImage(symbol_image("pin.fill", &label).as_deref());
+                    .setImage(row_symbol("pin.fill", &label).as_deref());
                 row.close.setToolTip(Some(&NSString::from_str(&label)));
                 row.close.set_target_action(self, sel!(unpinTabRow:));
             } else {
                 let label = tr!("sidebar-close-tab");
-                row.close.setImage(symbol_image("xmark", &label).as_deref());
+                row.close.setImage(row_symbol("xmark", &label).as_deref());
                 row.close.setToolTip(Some(&NSString::from_str(&label)));
                 row.close.set_target_action(self, sel!(closeTabRow:));
             }
             self.refresh_row_close(tab, row);
-            // SAFETY: Sets the row's context menu; the row retains it.
-            unsafe { row.background.setMenu(Some(&self.tab_context_menu(tab.id))) };
             let fill = if is_active {
                 crate::ui::label_fill_color(ADDRESS_BAR_FILL_ALPHA, ACTIVE_ROW_DARK_FILL_ALPHA)
             } else {
@@ -638,6 +676,14 @@ impl WindowController {
         drop(tabs);
         self.refresh_split_address();
         self.refresh_hidden_tabs_button();
+    }
+
+    fn tab_of_row(&self, row: &TabRowView) -> Option<TabId> {
+        let rows = self.ivars().tab_rows.borrow();
+        let index = rows
+            .iter()
+            .position(|r| is_same_object(&*r.background, row))?;
+        self.ivars().tabs.borrow().get(index).map(|t| t.id)
     }
 
     pub(crate) fn activate_tab_row(&self, row: &TabRowView) -> bool {

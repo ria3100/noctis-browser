@@ -600,6 +600,15 @@ impl WindowController {
             .any(|t| t.id == id && t.hidden)
     }
 
+    pub(crate) fn hidden_tab_count(&self) -> usize {
+        self.ivars()
+            .tabs
+            .borrow()
+            .iter()
+            .filter(|t| t.hidden)
+            .count()
+    }
+
     /// Hidden tabs, as ID, title and URL.
     pub(crate) fn hidden_tabs(&self) -> Vec<(TabId, String, String)> {
         self.agent_tabs()
