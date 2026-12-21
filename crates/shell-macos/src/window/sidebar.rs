@@ -77,6 +77,9 @@ pub(crate) const FAVICON_SIZE: f64 = 16.0;
 /// their titles line up.
 pub(crate) const ROW_TITLE_GAP: f64 = 12.0;
 
+/// Title size in tab rows and in rows styled like them ("New Tab", folder and site stack headers).
+pub(crate) const ROW_TITLE_FONT_SIZE: f64 = 14.0;
+
 /// Vertical gap between rows in the tab list.
 const TAB_LIST_SPACING: f64 = 8.0;
 
@@ -220,6 +223,10 @@ fn layout_tab_row_horizontally(
     indent
 }
 
+pub(crate) fn row_title_font() -> Retained<objc2_app_kit::NSFont> {
+    objc2_app_kit::NSFont::systemFontOfSize(ROW_TITLE_FONT_SIZE)
+}
+
 pub(crate) fn default_favicon() -> Retained<NSImage> {
     row_symbol("globe", &tr!("sidebar-web-page")).expect("SF Symbol exists")
 }
@@ -281,6 +288,7 @@ impl WindowController {
         new_tab_icon.setToolTip(Some(&NSString::from_str(&new_tab_title)));
         sidebar.addSubview(&new_tab_icon);
         let new_tab = button(mtm, &new_tab_title, self, sel!(newTab:));
+        new_tab.setFont(Some(&row_title_font()));
         new_tab.setBordered(false);
         new_tab.setAlignment(NSTextAlignment::Left);
         new_tab.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
@@ -385,6 +393,7 @@ impl WindowController {
         icon.setTranslatesAutoresizingMaskIntoConstraints(false);
 
         let title = FadingTitle::new(mtm);
+        title.setFont(Some(&row_title_font()));
         title.setContentCompressionResistancePriority_forOrientation(
             1.0,
             NSLayoutConstraintOrientation::Horizontal,

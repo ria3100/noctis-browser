@@ -572,6 +572,7 @@ impl WindowController {
         view.setTranslatesAutoresizingMaskIntoConstraints(false);
         let icon = NSImageView::new(mtm);
         let title = NSTextField::labelWithString(&NSString::from_str(""), mtm);
+        title.setFont(Some(&super::sidebar::row_title_font()));
         title.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
         title.setTextColor(Some(&NSColor::secondaryLabelColor()));
         title.setContentCompressionResistancePriority_forOrientation(
