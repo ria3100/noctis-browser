@@ -21,12 +21,13 @@ use objc2_foundation::{NSObject, NSOperationQueue, NSRect, NSSize, NSString};
 
 use super::WindowController;
 use super::address_bar::ADDRESS_BAR_FILL_ALPHA;
-use super::sidebar::{
-    ACTIVE_ROW_DARK_FILL_ALPHA, FAVICON_SIZE, TAB_CLOSE_SYMBOL_SIZE, TAB_ROW_CORNER_RADIUS,
-};
+use super::sidebar::{ACTIVE_ROW_DARK_FILL_ALPHA, FAVICON_SIZE, TAB_ROW_CORNER_RADIUS};
 use crate::ui::{secondary_symbol_button, symbol_image};
 
 pub(crate) const STRIP_HEIGHT: f64 = 24.0;
+
+/// Point size of an item's × symbol.
+const CLOSE_SYMBOL_SIZE: f64 = 10.0;
 
 const STRIP_SPACING: f64 = 4.0;
 
@@ -425,7 +426,7 @@ impl WindowController {
         );
         close.setSymbolConfiguration(Some(
             &NSImageSymbolConfiguration::configurationWithPointSize_weight(
-                TAB_CLOSE_SYMBOL_SIZE,
+                CLOSE_SYMBOL_SIZE,
                 // SAFETY: Reads an immutable AppKit constant.
                 unsafe { NSFontWeightRegular },
             ),

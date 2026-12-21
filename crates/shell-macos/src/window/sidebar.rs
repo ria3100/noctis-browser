@@ -83,7 +83,7 @@ pub(crate) const ROW_TITLE_FONT_SIZE: f64 = 14.0;
 /// Vertical gap between rows in the tab list.
 const TAB_LIST_SPACING: f64 = 8.0;
 
-pub(crate) const TAB_CLOSE_SYMBOL_SIZE: f64 = 10.0;
+pub(crate) const TAB_CLOSE_SYMBOL_SIZE: f64 = 14.0;
 
 /// Size of the compact-mode close badge at the favicon's top-left, and of its × symbol.
 const COMPACT_CLOSE_SIZE: f64 = 14.0;

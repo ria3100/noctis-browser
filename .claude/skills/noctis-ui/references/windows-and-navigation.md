@@ -85,7 +85,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   the clock style in `SidebarClock` (JSON); both are changed in the "Appearance" settings pane (「外観」) and the context menu.
   Show, hide, and compact transitions animate over `SIDEBAR_ANIMATION_DURATION` (0.25 s).
 - Rows are `TAB_ROW_HEIGHT` (32pt). The selected row is filled with `labelColor` at `ADDRESS_BAR_FILL_ALPHA` in light mode and `ACTIVE_ROW_DARK_FILL_ALPHA` (slightly whiter) in dark mode (`ui::label_fill_color` follows the theme; the Split View group background uses the same approach).
-  The close button (× at `TAB_CLOSE_SYMBOL_SIZE` 10pt) appears only on the hovered row (`NSTrackingArea` with `InVisibleRect`, `hovered_tab`) (`refresh_row_close`).
+  The close button (× at `TAB_CLOSE_SYMBOL_SIZE` 14pt; terminal strip items use 10pt) appears only on the hovered row (`NSTrackingArea` with `InVisibleRect`, `hovered_tab`) (`refresh_row_close`).
   When the agent is operating a tab, the tab's chat is replying, or a program in the tab's terminal reports that it is running
   (OSC 9;4, sent by Claude Code; considered stopped after 15 s without updates), a yellow dot (`window/tab_activity.rs`, 7pt diameter, `systemYellowColor`)
   replaces the close button unless the row is hovered, blinking between opacity 1 and 0.25 every 0.8 s
