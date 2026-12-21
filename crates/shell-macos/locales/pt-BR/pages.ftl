@@ -4,6 +4,7 @@ pages-untitled = Página
 
 pages-error-title = Não É Possível Abrir a Página
 pages-blocked-port = Conexões com a porta { $port } são bloqueadas por segurança.
+pages-crashed = Esta página parou de funcionar várias vezes em pouco tempo, por isso não foi recarregada. Recarregue para tentar novamente.
 
 pages-certificate-title = Conexão Não Segura
 # { $reason } is one of the pages-certificate-* reasons below.

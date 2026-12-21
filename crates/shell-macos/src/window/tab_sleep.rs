@@ -4,14 +4,19 @@
 
 //! Sleeping idle tabs: unloads pages not shown for a while and reloads them when shown again
 //! (history is kept). Visible, Split View, agent-operated and audible tabs never sleep, nor do tabs
-//! capturing the camera, microphone or screen, or showing Picture in Picture.
+//! capturing the camera, microphone or screen, or showing Picture in Picture. Tabs whose page
+//! crashed while hidden are unloaded the same way.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use objc2::rc::Retained;
 use objc2::{DefinedClass, msg_send, sel};
 use objc2_foundation::{NSString, NSTimer, NSUserDefaults};
 use objc2_web_kit::{WKMediaCaptureState, WKWebView};
+
+use crate::cocoa::WebViewExt as _;
 use url::Url;
 
 use super::tabs::snapshot_tab;
@@ -30,6 +35,16 @@ pub(crate) const CHOICES: [u64; 7] = [0, 5, 15, 30, 60, 120, 360];
 
 /// Seconds.
 const CHECK_INTERVAL: f64 = 60.0;
+
+/// A tab whose page crashes more than this many times within `CRASH_WINDOW` is not reloaded.
+const CRASH_RELOAD_LIMIT: usize = 3;
+
+const CRASH_WINDOW: Duration = Duration::from_secs(60);
+
+thread_local! {
+    /// By tab, when its page's web content process ended recently.
+    static CRASHES: RefCell<HashMap<TabId, Vec<Instant>>> = RefCell::new(HashMap::new());
+}
 
 /// Minutes before an unseen tab sleeps; 0 is never.
 pub(crate) fn minutes() -> u64 {
@@ -148,9 +163,50 @@ impl WindowController {
 
     /// Unloads the page; it reloads when the tab is next shown.
     pub(crate) fn sleep_tab(&self, id: TabId) {
-        if !self.can_sleep_tab(id) {
+        if self.can_sleep_tab(id) {
+            self.unload_tab(id);
+        }
+    }
+
+    /// The page's web content process ended. Shown and agent-operated tabs reload; others reload
+    /// when next shown. A page that keeps crashing gets an error page instead.
+    pub(crate) fn web_content_crashed(&self, web_view: &WKWebView) {
+        let Some(id) = self.tab_of(web_view) else {
+            web_view.reload_page();
+            return;
+        };
+        let now = Instant::now();
+        let crashes = CRASHES.with(|crashes| {
+            let mut crashes = crashes.borrow_mut();
+            crashes.retain(|_, times| {
+                times.retain(|t| now.duration_since(*t) < CRASH_WINDOW);
+                !times.is_empty()
+            });
+            let times = crashes.entry(id).or_default();
+            times.push(now);
+            times.len()
+        });
+        if crashes > CRASH_RELOAD_LIMIT {
+            let html = crate::security::error_page(&tr!("pages-crashed"));
+            let url = web_view.url();
+            self.remember_error_page(web_view.load_html(&html, url.as_deref()));
             return;
         }
+        let shown = Some(id) == self.ivars().active_tab.get() || Some(id) == self.split_partner();
+        let agent = self
+            .ivars()
+            .tabs
+            .borrow()
+            .iter()
+            .any(|t| t.id == id && t.agent_operated);
+        if shown || agent {
+            web_view.reload_page();
+        } else {
+            self.unload_tab(id);
+        }
+    }
+
+    fn unload_tab(&self, id: TabId) {
         let web_view = {
             let mut tabs = self.ivars().tabs.borrow_mut();
             let Some(tab) = tabs.iter_mut().find(|t| t.id == id) else {

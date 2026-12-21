@@ -4,6 +4,7 @@ pages-untitled = 頁面
 
 pages-error-title = 無法打開頁面
 pages-blocked-port = 基於安全考量，已阻擋連往連接埠 { $port } 的連線。
+pages-crashed = 此頁面在短時間內多次停止運作，因此未重新載入。請重新載入以重試。
 
 pages-certificate-title = 連線不安全
 # { $reason } is one of the pages-certificate-* reasons below.

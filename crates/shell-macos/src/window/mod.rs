@@ -903,7 +903,7 @@ define_class!(
         /// Reloads the tab when its web content process crashes.
         #[unsafe(method(webViewWebContentProcessDidTerminate:))]
         fn web_content_process_did_terminate(&self, web_view: &WKWebView) {
-            web_view.reload_page();
+            self.web_content_crashed(web_view);
         }
     }
 

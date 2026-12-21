@@ -4,6 +4,7 @@ pages-untitled = ページ
 
 pages-error-title = ページを開けません
 pages-blocked-port = ポート { $port } への接続は、安全のため禁止されています。
+pages-crashed = このページは短時間に何度も停止したため、再読み込みを止めました。もう一度開くには再読み込みしてください。
 
 pages-certificate-title = 接続は安全ではありません
 pages-certificate-message = 「{ $host }」の証明書を確認できませんでした。{ $reason }

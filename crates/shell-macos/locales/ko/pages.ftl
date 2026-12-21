@@ -4,6 +4,7 @@ pages-untitled = 페이지
 
 pages-error-title = 페이지를 열 수 없음
 pages-blocked-port = 보안을 위해 포트 { $port }에 대한 연결이 차단되었습니다.
+pages-crashed = 이 페이지가 짧은 시간에 여러 번 중단되어 다시 로드하지 않았습니다. 다시 시도하려면 페이지를 다시 로드하세요.
 
 pages-certificate-title = 안전하지 않은 연결
 # { $reason } is one of the pages-certificate-* reasons below.
