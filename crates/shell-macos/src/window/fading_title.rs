@@ -46,6 +46,8 @@ const MARQUEE_END_PAUSE: f64 = 1.2;
 /// How long the text takes to return to the start before the marquee repeats.
 const MARQUEE_RETURN: f64 = 0.25;
 const MARQUEE_KEY: &str = "noctisMarquee";
+/// How long the leading fade takes to appear once the text starts to scroll.
+const MARQUEE_LEADING_FADE_IN: f64 = 0.2;
 
 pub(crate) struct Ivars {
     /// The CATextLayer showing the title.
@@ -235,8 +237,17 @@ impl FadingTitle {
         self.ivars().marquee_distance.set(distance);
         self.update_mask();
         let key = NSString::from_str(MARQUEE_KEY);
+        // SAFETY: The view's layer's `mask` returns a CALayer or nil.
+        let mask: Option<Retained<AnyObject>> = self
+            .layer()
+            .and_then(|layer| unsafe { msg_send![&*layer, mask] });
         // SAFETY: CALayer's removeAnimationForKey: takes an NSString.
-        let () = unsafe { msg_send![self.text_layer(), removeAnimationForKey: &*key] };
+        unsafe {
+            let () = msg_send![self.text_layer(), removeAnimationForKey: &*key];
+            if let Some(mask) = &mask {
+                let () = msg_send![&**mask, removeAnimationForKey: &*key];
+            }
+        }
         if distance <= 0.0 {
             return;
         }
@@ -266,6 +277,52 @@ impl FadingTitle {
             let () = msg_send![&*animation, setRepeatCount: f32::INFINITY];
             let () = msg_send![self.text_layer(), addAnimation: &*animation, forKey: &*key];
         }
+        // The leading edge fades only while the text is scrolled away from it.
+        let Some(mask) = mask else {
+            return;
+        };
+        let fade_in = MARQUEE_LEADING_FADE_IN.min(scroll);
+        let times = [
+            0.0,
+            MARQUEE_START_PAUSE,
+            MARQUEE_START_PAUSE + fade_in,
+            MARQUEE_START_PAUSE + scroll + MARQUEE_END_PAUSE,
+            total,
+        ]
+        .map(|t| NSNumber::new_f64(t / total));
+        let (plain, faded) = (self.mask_locations(false), self.mask_locations(true));
+        let values = NSArray::from_retained_slice(&[
+            plain.clone(),
+            plain.clone(),
+            faded.clone(),
+            faded,
+            plain,
+        ]);
+        let path = NSString::from_str("locations");
+        // SAFETY: As above, animating CAGradientLayer's `locations` (NSArrays of NSNumbers)
+        // with the same duration, so the fade follows the text.
+        unsafe {
+            let animation: Retained<AnyObject> = msg_send![class, animationWithKeyPath: &*path];
+            let () = msg_send![&*animation, setValues: &*values];
+            let () = msg_send![&*animation, setKeyTimes: &*NSArray::from_retained_slice(&times)];
+            let () = msg_send![&*animation, setDuration: total];
+            let () = msg_send![&*animation, setRepeatCount: f32::INFINITY];
+            let () = msg_send![&*mask, addAnimation: &*animation, forKey: &*key];
+        }
+    }
+
+    /// Gradient stops of the mask, with or without the leading fade shown while scrolled.
+    fn mask_locations(&self, leading_fade: bool) -> Retained<NSArray<NSNumber>> {
+        let width = self.bounds().size.width.max(1.0);
+        let inset = self.ivars().clear_inset.get();
+        let leading = if leading_fade {
+            LEADING_FADE_WIDTH / width
+        } else {
+            0.0
+        };
+        let clear = ((width - inset) / width).clamp(leading, 1.0);
+        let opaque = ((width - inset - FADE_WIDTH) / width).clamp(leading, clear);
+        NSArray::from_retained_slice(&[0.0, leading, opaque, clear, 1.0].map(NSNumber::new_f64))
     }
 
     fn update_mask(&self) {
@@ -276,17 +333,7 @@ impl FadingTitle {
         if width <= 0.0 {
             return;
         }
-        let inset = self.ivars().clear_inset.get();
-        let leading = if self.ivars().marquee_distance.get() > 0.0 {
-            LEADING_FADE_WIDTH / width
-        } else {
-            0.0
-        };
-        let clear = ((width - inset) / width).clamp(leading, 1.0);
-        let opaque = ((width - inset - FADE_WIDTH) / width).clamp(leading, clear);
-        let locations = NSArray::from_retained_slice(
-            &[0.0, leading, opaque, clear, 1.0].map(NSNumber::new_f64),
-        );
+        let locations = self.mask_locations(false);
         // SAFETY: CALayer and CAGradientLayer messages with their documented argument types:
         // `mask` returns a CALayer or nil, `setMask:` takes one, `colors` are CGColors (CF
         // objects usable as ids), `locations` NSNumbers, points and frames CGPoint / CGRect.
