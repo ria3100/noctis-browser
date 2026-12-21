@@ -6,8 +6,8 @@
 //!
 //! Flow: initialize → session/new (session/load to resume) → repeated session/prompt.
 //! Replies stream in as session/update notifications; the session/prompt response ends a turn.
-//! Permission requests (session/request_permission) are granted for noctis tools, whose
-//! confirmation policy noctis enforces itself, and denied otherwise. File and terminal requests
+//! Permission requests (session/request_permission) are granted for Noctis tools, whose
+//! confirmation policy Noctis enforces itself, and denied otherwise. File and terminal requests
 //! are not served.
 
 use std::collections::VecDeque;
@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use super::{AgentEvent, Bridge, ModelSettings, Output, ToolStatus};
 use crate::mcp::SERVER_NAME;
 
-/// Prefix of noctis tool names (agy names tools `mcp_<server>_<tool>`).
+/// Prefix of Noctis tool names (agy names tools `mcp_<server>_<tool>`).
 const TOOL_PREFIX: &str = "mcp_noctis_";
 
 /// Request IDs, used to match responses to requests.
@@ -61,7 +61,7 @@ impl AcpAdapter {
         }
     }
 
-    /// `data_dir` is the agy data directory dedicated to noctis.
+    /// `data_dir` is the agy data directory dedicated to Noctis.
     pub fn agy_arguments(data_dir: &str) -> Vec<String> {
         ["acp", "--gemini-dir", data_dir, "--disable-telemetry"]
             .into_iter()
@@ -177,7 +177,7 @@ impl AcpAdapter {
                 output.replies.push(reply);
             }
             (Some("session/update"), None) => {
-                // Skip replayed history when resuming; noctis stores it itself.
+                // Skip replayed history when resuming; Noctis stores it itself.
                 if self.state == State::Ready {
                     Self::update(&message["params"]["update"], &mut output);
                 }
@@ -291,7 +291,7 @@ impl AcpAdapter {
         let allow = params["toolCall"]["name"]
             .as_str()
             .is_some_and(|name| name.starts_with(TOOL_PREFIX));
-        // Answer "always allow" for noctis tools so they are not asked again (fall back to "allow once").
+        // Answer "always allow" for Noctis tools so they are not asked again (fall back to "allow once").
         let wanted: &[&str] = if allow {
             &["allow_always", "allow_once"]
         } else {
@@ -313,7 +313,7 @@ impl AcpAdapter {
     }
 }
 
-/// `click` etc. for noctis tools, the title otherwise.
+/// `click` etc. for Noctis tools, the title otherwise.
 fn tool_name(tool_call: &Value) -> String {
     match tool_call["name"].as_str() {
         Some(name) => name.strip_prefix(TOOL_PREFIX).unwrap_or(name).to_owned(),

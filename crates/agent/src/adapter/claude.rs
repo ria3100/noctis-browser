@@ -4,8 +4,8 @@
 
 //! Claude Code adapter (`claude -p` with stream-json).
 //!
-//! - Built-in tools are disabled (`--tools ""`) and noctis is the only MCP server (`--strict-mcp-config`).
-//! - noctis tools are pre-approved (noctis enforces confirmation itself); other permission requests are denied.
+//! - Built-in tools are disabled (`--tools ""`) and Noctis is the only MCP server (`--strict-mcp-config`).
+//! - Noctis tools are pre-approved (Noctis enforces confirmation itself); other permission requests are denied.
 //! - No settings files, hooks or plugins are loaded (`--setting-sources ""`).
 //! - One process lives for the whole conversation; each user message is one line on stdin.
 //! - In delegate mode, only the Task tool is added and a Haiku subagent `browser` operates the browser.
@@ -24,11 +24,11 @@ const BROWSER_AGENT: &str = "browser";
 const BROWSER_AGENT_MODEL: &str = "haiku";
 
 /// The parent agent reads this to decide whether to delegate.
-const BROWSER_AGENT_DESCRIPTION: &str = "Operates the noctis web browser with the noctis tools: \
+const BROWSER_AGENT_DESCRIPTION: &str = "Operates the Noctis web browser with the Noctis tools: \
 navigates, clicks, types, fills forms, and reads pages. Give it a concrete, self-contained task \
 (which tab, what to do, what to report back).";
 
-const BROWSER_AGENT_PROMPT: &str = "You operate the noctis web browser with the noctis tools to \
+const BROWSER_AGENT_PROMPT: &str = "You operate the Noctis web browser with the Noctis tools to \
 carry out the task you are given. Work quickly: do not narrate between steps. When done, report \
 concisely what you did, the outcome, and any page content the task asked for. If something blocks \
 you (a login, a denied action, an unexpected page), stop and report it instead of guessing.";
@@ -36,7 +36,7 @@ you (a login, a denied action, an unexpected page), stop and report it instead o
 /// Appended to the parent agent's system prompt.
 const DELEGATE_INSTRUCTIONS: &str = "Delegate operating the browser (navigating, clicking, typing, \
 filling forms, multi-step page tasks) to the `browser` subagent with the Agent tool, giving it a \
-concrete self-contained task. You may still call the noctis tools yourself to read a page when you \
+concrete self-contained task. You may still call the Noctis tools yourself to read a page when you \
 need its content to answer or decide.";
 
 /// One Claude Code conversation.

@@ -377,7 +377,7 @@ pub(crate) fn key_of_controller(controller: &WKWebExtensionController) -> Option
     })
 }
 
-/// noctis's ID for the extension, stored in the context's uniqueIdentifier.
+/// Noctis's ID for the extension, stored in the context's uniqueIdentifier.
 pub(crate) fn id_of_context(context: &WKWebExtensionContext) -> String {
     // SAFETY: Only reads the string set at load time.
     unsafe { context.uniqueIdentifier() }.to_string()
@@ -795,7 +795,7 @@ pub(crate) fn decline_update(id: &str) {
     crate::window::extensions_changed();
 }
 
-/// Uninstalls, deleting files noctis placed; Safari extensions belong to their app and are kept.
+/// Uninstalls, deleting files Noctis placed; Safari extensions belong to their app and are kept.
 pub(crate) fn remove(mtm: MainThreadMarker, id: &str) {
     for (_, controller) in installed_controllers() {
         unload_context(&controller, id);

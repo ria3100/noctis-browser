@@ -1,6 +1,6 @@
 recipes-heading = Recipes
 recipes-add = Add a recipe
-recipes-add-description = Saves a request, space and agent so you can run them again at any time. Recipes can also run at a set time (only while noctis is running). You can also create one with “Make Recipe from Conversation…” in the “…” menu of the agent column.
+recipes-add-description = Saves a request, space and agent so you can run them again at any time. Recipes can also run at a set time (only while Noctis is running). You can also create one with “Make Recipe from Conversation…” in the “…” menu of the agent column.
 recipes-add-button = Add…
 recipes-run = Run
 recipes-run-ask = Run…

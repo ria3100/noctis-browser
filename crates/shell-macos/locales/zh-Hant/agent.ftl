@@ -38,15 +38,15 @@ agent-chat-auto-approve = 頁面操作無須確認
 agent-chat-clear = 清除對話（/clear）
 agent-chat-delete = 刪除代理程式
 agent-chat-external-intro =
-    讓在 noctis 外部執行的代理程式（例如 Claude Code CLI）讀取並操作「{ $space }」中的標籤頁。不會影響其他空間。
+    讓在 Noctis 外部執行的代理程式（例如 Claude Code CLI）讀取並操作「{ $space }」中的標籤頁。不會影響其他空間。
 
-    從右上角的「…」拷貝連線指令或設定，然後在「終端機」中執行，或貼到 MCP 用戶端的設定中。代理程式只能在 noctis 開啟時連線。確認訊息和操作記錄會顯示在此代理程式中。若要停止連線，請刪除此代理程式。
+    從右上角的「…」拷貝連線指令或設定，然後在「終端機」中執行，或貼到 MCP 用戶端的設定中。代理程式只能在 Noctis 開啟時連線。確認訊息和操作記錄會顯示在此代理程式中。若要停止連線，請刪除此代理程式。
 agent-chat-intro = { $agent } 可以讀取並操作「{ $space }」中的標籤頁。不會影響其他空間。
 agent-chat-start = 傳送訊息即可在此空間中啟動 Claude Code 代理程式。你也可以使用右上角的按鈕選擇代理程式。
 agent-chat-typing = 正在等待回覆
 agent-chat-prompt-settings = 編輯快速提示詞
 
-agent-notice-denied = noctis 已拒絕 { $tool }（不允許瀏覽器以外的操作）
+agent-notice-denied = Noctis 已拒絕 { $tool }（不允許瀏覽器以外的操作）
 agent-notice-interrupted = 由於你使用了代理程式正在操作的標籤頁，代理程式已停止。傳送訊息即可繼續。
 
 agent-approval-once = { $agent } 想要執行以下操作。請在允許前確認內容。
@@ -163,23 +163,23 @@ agent-clients-default-space = 預設空間
 agent-clients-default-space-description = 除非 NOCTIS_SPACE 指定了其他空間的鍵，否則外部代理程式會連線到此空間。每個程式在每個空間只需允許一次。
 agent-clients-registered = 已在 { $file } 中註冊。
 agent-clients-unregister = 取消註冊
-agent-clients-registered-elsewhere = { $file } 中已註冊其他位置的 noctis。
+agent-clients-registered-elsewhere = { $file } 中已註冊其他位置的 Noctis。
 agent-clients-reregister = 重新註冊…
-agent-clients-not-registered = 在 { $file } 中註冊 noctis。
+agent-clients-not-registered = 在 { $file } 中註冊 Noctis。
 agent-clients-register = 註冊…
 agent-clients-unknown-space = 未知的空間
 agent-clients-approved = { $name }（{ $space }）
 agent-clients-revoke = 撤銷…
 agent-clients-change-failed = 無法變更 { $client } 的設定
-agent-clients-registered-title = 已在 { $client } 中註冊 noctis
+agent-clients-registered-title = 已在 { $client } 中註冊 Noctis
 agent-clients-registered-message = 重新啟動 { $client } 即可使用（執行中的工作階段不會載入新加入的 MCP 伺服器）。首次連線時，會詢問你是否允許連線，以及要連線至哪個空間。
 agent-clients-revoke-title = 要撤銷「{ $name }」的連線權限嗎？
 agent-clients-revoke-message = 若已連線，將會中斷連線。對話記錄會保留。下次連線時會再次詢問你。
 agent-clients-more = 更多
 agent-clients-show-content = 顯示加入的內容…
 agent-clients-show-in-finder = 在 Finder 中顯示
-agent-clients-confirm-title = 要在 { $client } 中註冊 noctis 嗎？
-agent-clients-confirm-command = noctis 會執行以下指令：
+agent-clients-confirm-title = 要在 { $client } 中註冊 Noctis 嗎？
+agent-clients-confirm-command = Noctis 會執行以下指令：
 agent-clients-confirm-file = 將在 { $file } 加入以下內容：
 agent-clients-content-title = 已加入 { $client } 的內容
 agent-clients-copy = 拷貝
@@ -187,7 +187,7 @@ agent-clients-close = 關閉
 agent-clients-manual-command = 請在終端機中執行此指令，然後重新啟動 { $client }。
 agent-clients-manual-file = 請手動將此內容加入 { $file }（例如現有設定物件中），然後重新啟動 { $client }。
 
-agent-client-connect-title = 「{ $name }」想要連線至 noctis
+agent-client-connect-title = 「{ $name }」想要連線至 Noctis
 agent-client-connect-message =
     { $path }
 

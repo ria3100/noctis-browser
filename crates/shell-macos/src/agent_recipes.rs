@@ -4,7 +4,7 @@
 
 //! Agent recipes: saved requests (prompt, space, agent) that can be re-run.
 //! Prompts may contain `{{name}}` or `{{name=default}}` variables; manual runs ask for values,
-//! scheduled runs use defaults. Schedules only fire while noctis is running.
+//! scheduled runs use defaults. Schedules only fire while Noctis is running.
 //!
 //! The list is shared by all windows and stored as JSON in NSUserDefaults under `AgentRecipes`.
 

@@ -1,5 +1,5 @@
 {
-  description = "noctis - a WebKit-based web browser for macOS";
+  description = "Noctis - a WebKit-based web browser for macOS";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";

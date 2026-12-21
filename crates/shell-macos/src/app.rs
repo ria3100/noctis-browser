@@ -20,6 +20,9 @@ use crate::window::{
     Theme, WindowController, WindowKind, all_controllers, front_controller, register,
 };
 
+/// The app name as shown to the user (menus, window titles).
+pub(crate) const APP_NAME: &str = "Noctis";
+
 define_class!(
     /// App delegate and bookmarks menu delegate; per-window handling lives in WindowController.
     #[unsafe(super(NSObject))]

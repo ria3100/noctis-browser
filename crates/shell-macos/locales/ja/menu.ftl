@@ -1,9 +1,9 @@
-menu-hide-app = noctis を隠す
+menu-hide-app = Noctis を隠す
 menu-hide-others = ほかを隠す
 menu-show-all = すべてを表示
 menu-settings = 設定…
 menu-site-permissions = サイトの許可…
-menu-quit = noctis を終了
+menu-quit = Noctis を終了
 
 menu-file = ファイル
 menu-new-tab = 新規タブ

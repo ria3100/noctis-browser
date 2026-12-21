@@ -24,7 +24,7 @@ use url::Url;
 use crate::cocoa::{NavigationActionExt, WebViewExt};
 use crate::prompts::forwarding_target;
 
-/// Link target of "Continue with HTTP" on the warning page. Pages cannot open it; noctis
+/// Link target of "Continue with HTTP" on the warning page. Pages cannot open it; Noctis
 /// intercepts it.
 pub(crate) const CONTINUE_SCHEME: &str = "noctis-continue-http";
 

@@ -33,7 +33,7 @@ pub(super) struct BlockedPopups {
     urls: Vec<String>,
 }
 
-/// Whether WebKit counts the action as coming from a click or key press; scripts noctis runs (such
+/// Whether WebKit counts the action as coming from a click or key press; scripts Noctis runs (such
 /// as agent actions) count as one. Private API; treated as user-initiated if missing.
 fn is_user_initiated(action: &WKNavigationAction) -> bool {
     if !action.respondsToSelector(sel!(_isUserInitiated)) {

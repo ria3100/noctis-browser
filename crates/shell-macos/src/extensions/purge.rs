@@ -102,7 +102,7 @@ fn extension_host(path: &Path) -> Option<String> {
     looks_like_id(host).then(|| host.to_owned())
 }
 
-/// Extension ID forms noctis assigns: 32 chars of a–p (Chrome Web Store) or a UUID.
+/// Extension ID forms Noctis assigns: 32 chars of a–p (Chrome Web Store) or a UUID.
 fn looks_like_id(text: &str) -> bool {
     let store = text.len() == 32 && text.bytes().all(|b| (b'a'..=b'p').contains(&b));
     let uuid = text.len() == 36

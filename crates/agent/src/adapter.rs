@@ -12,8 +12,8 @@ pub mod claude;
 pub enum AgentKind {
     ClaudeCode,
     Agy,
-    /// An agent running outside noctis that registered `noctis-agent` as an MCP server.
-    /// noctis does not spawn it; it only waits for a connection.
+    /// An agent running outside Noctis that registered `noctis-agent` as an MCP server.
+    /// Noctis does not spawn it; it only waits for a connection.
     External,
 }
 
@@ -127,7 +127,7 @@ pub enum AgentEvent {
         conversation: String,
     },
     Text(String),
-    /// A tool call started or changed state. `tool` is the bare name (e.g. `click`) for noctis tools.
+    /// A tool call started or changed state. `tool` is the bare name (e.g. `click`) for Noctis tools.
     Tool {
         id: String,
         tool: String,

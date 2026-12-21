@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Bridges web extensions to noctis tabs and windows via proxies holding only a tab ID or a weak
+//! Bridges web extensions to Noctis tabs and windows via proxies holding only a tab ID or a weak
 //! WindowController. There is one extension controller per space, so extensions see only that space's
 //! tabs; the private controller sees only private window tabs.
 

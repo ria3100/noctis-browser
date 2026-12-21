@@ -1,4 +1,4 @@
-tour-window-title = Welcome to noctis
+tour-window-title = Welcome to Noctis
 # VoiceOver label of the step dots.
 tour-step = Step { $step } of { $count }
 tour-back = Back
@@ -6,7 +6,7 @@ tour-skip = Skip
 tour-continue = Continue
 tour-close = Close
 
-tour-welcome-title = Welcome to noctis
+tour-welcome-title = Welcome to Noctis
 tour-welcome-message = A browser with spaces, a terminal and AI agents that can read and operate your tabs. A few steps get it ready.
 tour-start = Get Started
 tour-welcome-hint = Press Return to start or Esc to skip.
@@ -22,7 +22,7 @@ tour-import-done = Imported from { $browser }: { $summary }
 tour-import-open-settings = Open System Settings…
 
 tour-appearance-title = Make It Yours
-tour-appearance-message = Choose how noctis looks and behaves. Everything here can be changed later in Settings.
+tour-appearance-message = Choose how Noctis looks and behaves. Everything here can be changed later in Settings.
 tour-theme = Theme
 tour-space-color = Space color
 tour-space-color-description = Color of the “{ $space }” space
@@ -41,7 +41,7 @@ tour-agent-checking = Checking…
 tour-agent-found = Installed
 tour-agent-missing = Not installed. Install it to chat with it in the agent column.
 tour-agents-external = External agents
-tour-agent-register-description = Registers noctis in { $file }
+tour-agent-register-description = Registers Noctis in { $file }
 tour-agent-registered-description = Registered in { $file }
 tour-agent-register = Connect
 tour-agent-registered = Connected

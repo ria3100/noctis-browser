@@ -5,7 +5,7 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleName</key>
-	<string>noctis</string>
+	<string>Noctis</string>
 	<!-- No App Transport Security for web content: HTTP sites and sites the user chose to
 	     open despite certificate errors must load. -->
 	<key>NSAppTransportSecurity</key>

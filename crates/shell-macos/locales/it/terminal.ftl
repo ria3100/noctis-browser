@@ -25,7 +25,7 @@ terminal-quit = Esci
 terminal-close-running-title-terminal = Chiudere questo terminale?
 terminal-close-running-title-tab = Chiudere questo pannello?
 terminal-close-running-title-window = Chiudere questa finestra?
-terminal-close-running-title-quit = Uscire da noctis?
+terminal-close-running-title-quit = Uscire da Noctis?
 terminal-close-running-message =
     { $count ->
         [one] Un programma è ancora in esecuzione in un terminale. Chiudendo verrà terminato.

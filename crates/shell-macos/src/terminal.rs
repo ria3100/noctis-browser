@@ -115,7 +115,7 @@ fn create_runtime() -> Option<Runtime> {
     }
 }
 
-/// The user's Ghostty config files (~/.config/ghostty/config, ...) followed by noctis settings.
+/// The user's Ghostty config files (~/.config/ghostty/config, ...) followed by Noctis settings.
 fn load_config() -> gt::ghostty_config_t {
     // SAFETY: Uses the config as libghostty returned it; the override path is NUL-terminated and
     // outlives the call; diagnostics are null-checked.

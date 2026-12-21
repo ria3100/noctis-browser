@@ -1,6 +1,6 @@
 recipes-heading = 配方
 recipes-add = 加入配方
-recipes-add-description = 儲存要求、空間和代理程式，以便隨時再次執行。配方也可以在指定時間執行（僅限 noctis 執行期間）。你也可以從代理程式欄「…」選單中的「從對話製作配方…」建立配方。
+recipes-add-description = 儲存要求、空間和代理程式，以便隨時再次執行。配方也可以在指定時間執行（僅限 Noctis 執行期間）。你也可以從代理程式欄「…」選單中的「從對話製作配方…」建立配方。
 recipes-add-button = 加入…
 recipes-run = 執行
 recipes-run-ask = 執行…

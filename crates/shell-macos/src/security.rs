@@ -27,7 +27,7 @@ use objc2_web_kit::{WKNavigationAction, WKNavigationType, WKWebView};
 use crate::prompts::forwarding_target;
 use crate::window::WindowController;
 
-/// Link target of "show anyway" on the error page. Pages cannot open it; noctis intercepts it.
+/// Link target of "show anyway" on the error page. Pages cannot open it; Noctis intercepts it.
 pub(crate) const PROCEED_SCHEME: &str = "noctis-proceed-insecure";
 
 /// Pointee of Security.framework's `SecTrustRef`, for type checking.

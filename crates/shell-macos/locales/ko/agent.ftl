@@ -38,15 +38,15 @@ agent-chat-auto-approve = 페이지 조작 확인 안 함
 agent-chat-clear = 대화 지우기(/clear)
 agent-chat-delete = 에이전트 삭제
 agent-chat-external-intro =
-    noctis 외부에서 실행되는 에이전트(Claude Code CLI 등)가 ‘{ $space }’의 탭을 읽고 조작할 수 있게 합니다. 다른 스페이스는 건드리지 않습니다.
+    Noctis 외부에서 실행되는 에이전트(Claude Code CLI 등)가 ‘{ $space }’의 탭을 읽고 조작할 수 있게 합니다. 다른 스페이스는 건드리지 않습니다.
 
-    오른쪽 상단의 ‘…’에서 연결 명령어나 설정을 복사한 다음, 터미널에서 실행하거나 MCP 클라이언트 설정에 붙여넣으십시오. noctis가 열려 있는 동안에만 연결할 수 있습니다. 조작 확인과 기록은 이 에이전트에 표시됩니다. 연결을 중단하려면 이 에이전트를 삭제하십시오.
+    오른쪽 상단의 ‘…’에서 연결 명령어나 설정을 복사한 다음, 터미널에서 실행하거나 MCP 클라이언트 설정에 붙여넣으십시오. Noctis가 열려 있는 동안에만 연결할 수 있습니다. 조작 확인과 기록은 이 에이전트에 표시됩니다. 연결을 중단하려면 이 에이전트를 삭제하십시오.
 agent-chat-intro = { $agent }은(는) ‘{ $space }’의 탭을 읽고 조작할 수 있습니다. 다른 스페이스는 건드리지 않습니다.
 agent-chat-start = 메시지를 보내면 이 스페이스에서 Claude Code 에이전트가 시작됩니다. 오른쪽 상단의 버튼으로 에이전트를 선택할 수도 있습니다.
 agent-chat-typing = 응답 대기 중
 agent-chat-prompt-settings = 빠른 프롬프트 편집
 
-agent-notice-denied = noctis가 { $tool }을(를) 거부했습니다(브라우저 외부 조작은 허용되지 않음)
+agent-notice-denied = Noctis가 { $tool }을(를) 거부했습니다(브라우저 외부 조작은 허용되지 않음)
 agent-notice-interrupted = 에이전트가 조작 중인 탭을 직접 사용하여 에이전트를 중단했습니다. 계속하려면 메시지를 보내십시오.
 
 agent-approval-once = { $agent }이(가) 다음 작업을 하려고 합니다. 확인한 후 허용하십시오.
@@ -163,22 +163,22 @@ agent-clients-default-space = 기본 스페이스
 agent-clients-default-space-description = 외부 에이전트는 NOCTIS_SPACE에 다른 스페이스의 키를 지정하지 않는 한 이 스페이스에 연결됩니다. 연결 허용은 프로그램과 스페이스마다 한 번 묻습니다.
 agent-clients-registered = { $file }에 등록되어 있습니다.
 agent-clients-unregister = 등록 해제
-agent-clients-registered-elsewhere = 다른 위치의 noctis가 { $file }에 등록되어 있습니다.
+agent-clients-registered-elsewhere = 다른 위치의 Noctis가 { $file }에 등록되어 있습니다.
 agent-clients-reregister = 다시 등록…
-agent-clients-not-registered = { $file }에 noctis를 등록합니다.
+agent-clients-not-registered = { $file }에 Noctis를 등록합니다.
 agent-clients-register = 등록…
 agent-clients-unknown-space = 알 수 없는 스페이스
 agent-clients-approved = { $name }({ $space })
 agent-clients-revoke = 철회…
 agent-clients-change-failed = { $client }의 설정을 변경할 수 없습니다
-agent-clients-registered-title = noctis가 { $client }에 등록되었습니다
+agent-clients-registered-title = Noctis가 { $client }에 등록되었습니다
 agent-clients-registered-message = 사용하려면 { $client }을(를) 다시 시작하십시오. 이미 실행 중인 세션은 새로 추가한 MCP 서버를 불러오지 않습니다. 처음 연결할 때 연결을 허용할지와 연결할 스페이스를 묻습니다.
 agent-clients-revoke-title = ‘{ $name }’의 연결 권한을 철회하겠습니까?
 agent-clients-revoke-message = 연결되어 있으면 연결이 끊어집니다. 대화 기록은 유지됩니다. 다음에 연결할 때 다시 묻습니다.
 agent-clients-more = 더 보기
 agent-clients-show-content = 추가한 내용 보기…
 agent-clients-show-in-finder = Finder에서 보기
-agent-clients-confirm-title = { $client }에 noctis를 등록하시겠습니까?
+agent-clients-confirm-title = { $client }에 Noctis를 등록하시겠습니까?
 agent-clients-confirm-command = 다음 명령을 실행합니다:
 agent-clients-confirm-file = { $file }에 다음 내용을 추가합니다:
 agent-clients-content-title = { $client }에 추가한 내용
@@ -187,7 +187,7 @@ agent-clients-close = 닫기
 agent-clients-manual-command = 터미널에서 이 명령을 실행한 후 { $client }을(를) 다시 시작하십시오.
 agent-clients-manual-file = { $file }에 이 내용을 직접 추가한 후(예: 기존 설정 객체 안) { $client }을(를) 다시 시작하십시오.
 
-agent-client-connect-title = ‘{ $name }’이(가) noctis에 연결하려고 합니다
+agent-client-connect-title = ‘{ $name }’이(가) Noctis에 연결하려고 합니다
 agent-client-connect-message =
     { $path }
 

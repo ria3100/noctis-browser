@@ -25,7 +25,7 @@ terminal-quit = 종료
 terminal-close-running-title-terminal = 이 터미널을 닫겠습니까?
 terminal-close-running-title-tab = 이 탭을 닫겠습니까?
 terminal-close-running-title-window = 이 윈도우를 닫겠습니까?
-terminal-close-running-title-quit = noctis를 종료하겠습니까?
+terminal-close-running-title-quit = Noctis를 종료하겠습니까?
 terminal-close-running-message =
     { $count ->
         [1] 터미널에서 프로그램이 실행 중입니다. 닫으면 종료됩니다.

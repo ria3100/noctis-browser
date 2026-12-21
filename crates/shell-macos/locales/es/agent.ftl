@@ -38,15 +38,15 @@ agent-chat-auto-approve = No confirmar acciones en la página
 agent-chat-clear = Borrar conversación (/clear)
 agent-chat-delete = Eliminar agente
 agent-chat-external-intro =
-    Permite que un agente que se ejecuta fuera de noctis (como la CLI de Claude Code) lea y maneje las pestañas de “{ $space }”. Los demás espacios no se tocan.
+    Permite que un agente que se ejecuta fuera de Noctis (como la CLI de Claude Code) lea y maneje las pestañas de “{ $space }”. Los demás espacios no se tocan.
 
-    Copia el comando o los ajustes de conexión desde “…” arriba a la derecha y ejecútalo en Terminal o pégalos en los ajustes de tu cliente MCP. El agente solo puede conectarse mientras noctis esté abierto. Las confirmaciones y el registro de acciones aparecen en este agente. Para cortar la conexión, elimina este agente.
+    Copia el comando o los ajustes de conexión desde “…” arriba a la derecha y ejecútalo en Terminal o pégalos en los ajustes de tu cliente MCP. El agente solo puede conectarse mientras Noctis esté abierto. Las confirmaciones y el registro de acciones aparecen en este agente. Para cortar la conexión, elimina este agente.
 agent-chat-intro = { $agent } puede leer y manejar las pestañas de “{ $space }”. Los demás espacios no se tocan.
 agent-chat-start = Envía un mensaje para iniciar un agente de Claude Code en este espacio. También puedes elegir un agente con el botón de arriba a la derecha.
 agent-chat-typing = Esperando respuesta
 agent-chat-prompt-settings = Editar peticiones rápidas
 
-agent-notice-denied = noctis ha rechazado { $tool } (no se permiten acciones fuera del navegador)
+agent-notice-denied = Noctis ha rechazado { $tool } (no se permiten acciones fuera del navegador)
 agent-notice-interrupted = Se ha detenido el agente porque has usado una pestaña que estaba manejando. Envía un mensaje para continuar.
 
 agent-approval-once = { $agent } quiere hacer lo siguiente. Revísalo antes de permitirlo.
@@ -163,23 +163,23 @@ agent-clients-default-space = Espacio predeterminado
 agent-clients-default-space-description = Los agentes externos se conectan a este espacio, salvo que NOCTIS_SPACE indique la clave de otro espacio. Se pregunta una vez por cada programa y espacio.
 agent-clients-registered = Registrado en { $file }.
 agent-clients-unregister = Anular registro
-agent-clients-registered-elsewhere = Hay un noctis de otra ubicación registrado en { $file }.
+agent-clients-registered-elsewhere = Hay un Noctis de otra ubicación registrado en { $file }.
 agent-clients-reregister = Volver a registrar…
-agent-clients-not-registered = Registra noctis en { $file }.
+agent-clients-not-registered = Registra Noctis en { $file }.
 agent-clients-register = Registrar…
 agent-clients-unknown-space = Espacio desconocido
 agent-clients-approved = { $name } ({ $space })
 agent-clients-revoke = Revocar…
 agent-clients-change-failed = No se han podido cambiar los ajustes de { $client }
-agent-clients-registered-title = noctis se ha registrado en { $client }
+agent-clients-registered-title = Noctis se ha registrado en { $client }
 agent-clients-registered-message = Vuelve a iniciar { $client } para usarlo: las sesiones que ya están abiertas no cargan los servidores MCP añadidos. La primera vez que se conecte, se te preguntará si permites la conexión y a qué espacio conectarse.
 agent-clients-revoke-title = ¿Revocar el permiso de conexión de “{ $name }”?
 agent-clients-revoke-message = Si está conectado, se desconectará. El registro de la conversación se conserva. Se te volverá a preguntar la próxima vez que se conecte.
 agent-clients-more = Más
 agent-clients-show-content = Mostrar el contenido añadido…
 agent-clients-show-in-finder = Mostrar en el Finder
-agent-clients-confirm-title = ¿Registrar noctis en { $client }?
-agent-clients-confirm-command = noctis ejecuta este comando:
+agent-clients-confirm-title = ¿Registrar Noctis en { $client }?
+agent-clients-confirm-command = Noctis ejecuta este comando:
 agent-clients-confirm-file = Se añade esto a { $file }:
 agent-clients-content-title = Añadido a { $client }
 agent-clients-copy = Copiar
@@ -187,7 +187,7 @@ agent-clients-close = Cerrar
 agent-clients-manual-command = Ejecuta este comando en Terminal y vuelve a abrir { $client }.
 agent-clients-manual-file = Añade esto a mano a { $file } (por ejemplo, dentro del objeto de ajustes existente) y vuelve a abrir { $client }.
 
-agent-client-connect-title = “{ $name }” quiere conectarse a noctis
+agent-client-connect-title = “{ $name }” quiere conectarse a Noctis
 agent-client-connect-message =
     { $path }
 

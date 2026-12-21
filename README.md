@@ -1,4 +1,4 @@
-# noctis
+# Noctis
 
 A web browser for macOS. It uses WebKit (WKWebView) as its engine and is built in Rust, using AppKit directly through objc2.
 
@@ -23,14 +23,14 @@ The development environment is provided by a Nix flake (Rust toolchain, macOS 26
 #    Requires Xcode and the Metal Toolchain (xcodebuild -downloadComponent MetalToolchain)
 scripts/build-libghostty.sh
 
-# 2. Build and bundle into target/debug/noctis.app (--release also works)
+# 2. Build and bundle into target/debug/Noctis.app (--release also works)
 nix develop -c scripts/bundle.sh
 
 # 3. Launch
-open target/debug/noctis.app
+open target/debug/Noctis.app
 ```
 
-Features such as notifications only work when launched from the .app, so use `scripts/bundle.sh` rather than `cargo run`. To see logs, run `target/debug/noctis.app/Contents/MacOS/noctis` directly.
+Features such as notifications only work when launched from the .app, so use `scripts/bundle.sh` rather than `cargo run`. To see logs, run `target/debug/Noctis.app/Contents/MacOS/noctis` directly.
 
 ## Layout
 

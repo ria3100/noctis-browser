@@ -3,12 +3,12 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 #
-# Builds noctis into target/<profile>/noctis.app.
+# Builds Noctis into target/<profile>/Noctis.app.
 # Some macOS features, such as notifications, only work when launched from the .app.
 #
 # Usage: scripts/bundle.sh [--release]
-# Run: open target/debug/noctis.app
-#      (run target/debug/noctis.app/Contents/MacOS/noctis directly to see logs)
+# Run: open target/debug/Noctis.app
+#      (run target/debug/Noctis.app/Contents/MacOS/noctis directly to see logs)
 set -euo pipefail
 
 # Provisional bundle ID. Changing it resets notification, camera and other permissions.
@@ -28,7 +28,13 @@ cargo build -q -p noctis-shell-macos -p noctis-agent-bridge "${cargo_args[@]}"
 version="$(cargo metadata --format-version 1 --no-deps |
     python3 -c 'import json, sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"] == "noctis-shell-macos"))')"
 
-app="$root/target/$profile/noctis.app"
+app="$root/target/$profile/Noctis.app"
+# The file system ignores case, so a bundle left with another spelling keeps its name; rename it.
+old="$(find "$root/target/$profile" -maxdepth 1 -iname Noctis.app ! -name Noctis.app)"
+if [[ -n "$old" ]]; then
+    mv "$old" "$app.renaming"
+    mv "$app.renaming" "$app"
+fi
 contents="$app/Contents"
 mkdir -p "$contents/MacOS"
 # Delete before copying: rewriting a signed file in place gets the app killed at launch.
@@ -43,7 +49,7 @@ cp "$root/crates/shell-macos/Info.plist" "$plist"
 set_key() { plutil -replace "$1" -string "$2" "$plist"; }
 set_key CFBundleIdentifier "$BUNDLE_ID"
 set_key CFBundleExecutable noctis
-set_key CFBundleDisplayName noctis
+set_key CFBundleDisplayName Noctis
 set_key CFBundlePackageType APPL
 set_key CFBundleShortVersionString "$version"
 set_key CFBundleVersion "$version"

@@ -25,7 +25,7 @@ terminal-quit = 退出
 terminal-close-running-title-terminal = 要关闭此终端吗？
 terminal-close-running-title-tab = 要关闭此标签页吗？
 terminal-close-running-title-window = 要关闭此窗口吗？
-terminal-close-running-title-quit = 要退出 noctis 吗？
+terminal-close-running-title-quit = 要退出 Noctis 吗？
 terminal-close-running-message =
     { $count ->
         [1] 终端中仍有程序在运行。关闭会将其终止。

@@ -38,7 +38,7 @@ pub(super) enum Refusal {
     Unidentified,
     /// The conversation named by NOCTIS_AGENT_SESSION no longer exists.
     ConversationDeleted,
-    /// The token is unknown: its conversation was closed or deleted, or noctis restarted.
+    /// The token is unknown: its conversation was closed or deleted, or Noctis restarted.
     UnknownToken,
     /// No space has the key in NOCTIS_SPACE; carries the keys of all spaces.
     UnknownSpace(Vec<String>),
@@ -154,7 +154,7 @@ fn connected(session: SessionId) -> bool {
 /// Whether external agents may connect (Allow Agent Connections in the agent settings).
 static EXTERNAL_ALLOWED: AtomicBool = AtomicBool::new(true);
 
-/// Turning it off also drops external agents' connections. Conversations noctis runs itself are
+/// Turning it off also drops external agents' connections. Conversations Noctis runs itself are
 /// not affected.
 pub(super) fn set_external_allowed(allowed: bool) {
     EXTERNAL_ALLOWED.store(allowed, Ordering::Relaxed);
@@ -214,7 +214,7 @@ fn listen() -> std::io::Result<PathBuf> {
     Ok(path)
 }
 
-/// Removes sockets left by a crashed noctis (ones that refuse connections).
+/// Removes sockets left by a crashed Noctis (ones that refuse connections).
 fn remove_stale_sockets(dir: &std::path::Path) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;

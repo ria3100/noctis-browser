@@ -2,9 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Authorization of connections from external agents that have noctis in their config.
+//! Authorization of connections from external agents that have Noctis in their config.
 //!
-//! External configs contain no token. The relay (`noctis-agent`) sends `CLIENT_HELLO` instead, and noctis
+//! External configs contain no token. The relay (`noctis-agent`) sends `CLIENT_HELLO` instead, and Noctis
 //! identifies the connecting program from the parent process of the socket peer. The space is the one
 //! whose key the relay passes from `NOCTIS_SPACE`, else the default space chosen in the agent settings.
 //! Each program is approved by the user once per space; it then connects to that space's external agent

@@ -25,7 +25,7 @@ terminal-quit = Encerrar
 terminal-close-running-title-terminal = Fechar este terminal?
 terminal-close-running-title-tab = Fechar esta aba?
 terminal-close-running-title-window = Fechar esta janela?
-terminal-close-running-title-quit = Encerrar o noctis?
+terminal-close-running-title-quit = Encerrar o Noctis?
 terminal-close-running-message =
     { $count ->
         [one] Um programa ainda está em execução em um terminal. Fechar vai encerrá-lo.

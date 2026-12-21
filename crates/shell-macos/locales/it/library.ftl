@@ -52,7 +52,7 @@ library-import-done-both =
        *[other] { $history } elementi della cronologia
     }
 library-import-failed = Impossibile importare
-library-import-error-permission = macOS non ha consentito la lettura dei dati di { $browser }. Attiva noctis in Impostazioni di Sistema > Privacy e sicurezza > Accesso completo al disco, poi riprova.
+library-import-error-permission = macOS non ha consentito la lettura dei dati di { $browser }. Attiva Noctis in Impostazioni di Sistema > Privacy e sicurezza > Accesso completo al disco, poi riprova.
 library-import-error-not-found = I dati di { $browser } non sono stati trovati.
 library-import-error-format = Impossibile leggere il formato dei dati di { $browser }.
 library-import-error-read = Impossibile leggere i dati di { $browser } ({ $error }).

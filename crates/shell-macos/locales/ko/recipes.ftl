@@ -1,6 +1,6 @@
 recipes-heading = 레시피
 recipes-add = 레시피 추가
-recipes-add-description = 요청, 스페이스, 에이전트를 저장하여 언제든지 다시 실행할 수 있습니다. 정해진 시간에 실행할 수도 있습니다(noctis가 실행 중일 때만). 에이전트 열의 ‘…’ 메뉴에 있는 ‘대화로 레시피 만들기…’로 만들 수도 있습니다.
+recipes-add-description = 요청, 스페이스, 에이전트를 저장하여 언제든지 다시 실행할 수 있습니다. 정해진 시간에 실행할 수도 있습니다(Noctis가 실행 중일 때만). 에이전트 열의 ‘…’ 메뉴에 있는 ‘대화로 레시피 만들기…’로 만들 수도 있습니다.
 recipes-add-button = 추가…
 recipes-run = 실행
 recipes-run-ask = 실행…

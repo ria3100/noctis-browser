@@ -38,15 +38,15 @@ agent-chat-auto-approve = 无需确认页面操作
 agent-chat-clear = 清除对话（/clear）
 agent-chat-delete = 删除智能体
 agent-chat-external-intro =
-    允许在 noctis 之外运行的智能体（如 Claude Code CLI）读取和操作“{ $space }”中的标签页。不会影响其他空间。
+    允许在 Noctis 之外运行的智能体（如 Claude Code CLI）读取和操作“{ $space }”中的标签页。不会影响其他空间。
 
-    从右上角的“…”拷贝连接命令或设置，然后在“终端”中运行，或粘贴到 MCP 客户端的设置中。仅在 noctis 打开期间可以连接。操作确认和记录会显示在此智能体中。要停止连接，请删除此智能体。
+    从右上角的“…”拷贝连接命令或设置，然后在“终端”中运行，或粘贴到 MCP 客户端的设置中。仅在 Noctis 打开期间可以连接。操作确认和记录会显示在此智能体中。要停止连接，请删除此智能体。
 agent-chat-intro = { $agent } 可以读取和操作“{ $space }”中的标签页。不会影响其他空间。
 agent-chat-start = 发送消息即可在此空间中启动 Claude Code 智能体。也可以通过右上角的按钮选择智能体。
 agent-chat-typing = 正在等待回复
 agent-chat-prompt-settings = 编辑快捷提示
 
-agent-notice-denied = noctis 已拒绝 { $tool }（不允许浏览器之外的操作）
+agent-notice-denied = Noctis 已拒绝 { $tool }（不允许浏览器之外的操作）
 agent-notice-interrupted = 由于你使用了智能体正在操作的标签页，智能体已停止。发送消息以继续。
 
 agent-approval-once = { $agent } 想要执行以下操作。请确认后再允许。
@@ -163,23 +163,23 @@ agent-clients-default-space = 默认空间
 agent-clients-default-space-description = 除非 NOCTIS_SPACE 指定了其他空间的键，否则外部智能体会连接到此空间。每个程序在每个空间只需允许一次。
 agent-clients-registered = 已在 { $file } 中注册。
 agent-clients-unregister = 取消注册
-agent-clients-registered-elsewhere = { $file } 中注册的是其他位置的 noctis。
+agent-clients-registered-elsewhere = { $file } 中注册的是其他位置的 Noctis。
 agent-clients-reregister = 重新注册…
-agent-clients-not-registered = 将 noctis 注册到 { $file }。
+agent-clients-not-registered = 将 Noctis 注册到 { $file }。
 agent-clients-register = 注册…
 agent-clients-unknown-space = 未知空间
 agent-clients-approved = { $name }（{ $space }）
 agent-clients-revoke = 撤销…
 agent-clients-change-failed = 无法更改 { $client } 的设置
-agent-clients-registered-title = 已将 noctis 注册到 { $client }
+agent-clients-registered-title = 已将 Noctis 注册到 { $client }
 agent-clients-registered-message = 重新启动 { $client } 即可使用（正在运行的会话不会加载新添加的 MCP 服务器）。首次连接时，会询问是否允许连接以及要连接到哪个空间。
 agent-clients-revoke-title = 要撤销“{ $name }”的连接权限吗？
 agent-clients-revoke-message = 如已连接则会断开。对话记录会保留。下次连接时会再次询问。
 agent-clients-more = 更多
 agent-clients-show-content = 显示添加的内容…
 agent-clients-show-in-finder = 在访达中显示
-agent-clients-confirm-title = 要在 { $client } 中注册 noctis 吗？
-agent-clients-confirm-command = noctis 将运行以下命令：
+agent-clients-confirm-title = 要在 { $client } 中注册 Noctis 吗？
+agent-clients-confirm-command = Noctis 将运行以下命令：
 agent-clients-confirm-file = 将向 { $file } 添加以下内容：
 agent-clients-content-title = 已添加到 { $client } 的内容
 agent-clients-copy = 拷贝
@@ -187,7 +187,7 @@ agent-clients-close = 关闭
 agent-clients-manual-command = 请在终端中运行此命令，然后重新启动 { $client }。
 agent-clients-manual-file = 请手动将此内容添加到 { $file }（例如现有设置对象中），然后重新启动 { $client }。
 
-agent-client-connect-title = “{ $name }”想要连接到 noctis
+agent-client-connect-title = “{ $name }”想要连接到 Noctis
 agent-client-connect-message =
     { $path }
 

@@ -1,6 +1,6 @@
 recipes-heading = Recettes
 recipes-add = Ajouter une recette
-recipes-add-description = Enregistre une demande, un espace et un agent pour les relancer à tout moment. Les recettes peuvent aussi s’exécuter à heure fixe (uniquement lorsque noctis est ouvert). Vous pouvez aussi en créer une avec « Créer une recette à partir de la conversation… » dans le menu « … » de la colonne de l’agent.
+recipes-add-description = Enregistre une demande, un espace et un agent pour les relancer à tout moment. Les recettes peuvent aussi s’exécuter à heure fixe (uniquement lorsque Noctis est ouvert). Vous pouvez aussi en créer une avec « Créer une recette à partir de la conversation… » dans le menu « … » de la colonne de l’agent.
 recipes-add-button = Ajouter…
 recipes-run = Exécuter
 recipes-run-ask = Exécuter…

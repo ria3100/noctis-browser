@@ -25,7 +25,7 @@ terminal-quit = 結束
 terminal-close-running-title-terminal = 要關閉此終端機嗎？
 terminal-close-running-title-tab = 要關閉此標籤頁嗎？
 terminal-close-running-title-window = 要關閉此視窗嗎？
-terminal-close-running-title-quit = 要結束 noctis 嗎？
+terminal-close-running-title-quit = 要結束 Noctis 嗎？
 terminal-close-running-message =
     { $count ->
         [1] 終端機中仍有程式在執行。關閉會將其終止。

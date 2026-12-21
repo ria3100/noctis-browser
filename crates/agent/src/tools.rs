@@ -643,7 +643,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "browser_config",
         kind: ToolKind::Read,
-        description: "Read noctis's version and settings that affect pages and you: content blocking, cookie banner rejection, the space, whether you operate without asking, what is confirmed, and the working folder. Nothing can be changed.",
+        description: "Read Noctis's version and settings that affect pages and you: content blocking, cookie banner rejection, the space, whether you operate without asking, what is confirmed, and the working folder. Nothing can be changed.",
         params: &[],
         takes_tab: TabParam::None,
     },

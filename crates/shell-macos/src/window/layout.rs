@@ -334,7 +334,7 @@ impl WindowController {
                 .clone()
         };
         // Before the shell starts, launch it in the space's working folder with the key for
-        // connecting to noctis (home in private windows, which have no space).
+        // connecting to Noctis (home in private windows, which have no space).
         if !view.has_surface() {
             self.prepare_tab_terminal(&view);
             let restore = self

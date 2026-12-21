@@ -805,7 +805,9 @@ impl WindowController {
             .map(|t| t.to_string())
             .filter(|t| !t.is_empty());
         if let Some(window) = self.ivars().window.get() {
-            window.setTitle(&NSString::from_str(title.as_deref().unwrap_or("noctis")));
+            window.setTitle(&NSString::from_str(
+                title.as_deref().unwrap_or(crate::app::APP_NAME),
+            ));
         }
         if self.settings_visible() {
             self.show_settings_address();

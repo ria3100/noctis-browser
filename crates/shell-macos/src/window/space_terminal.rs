@@ -52,8 +52,8 @@ pub(crate) fn work_directory(id: &str) -> Option<PathBuf> {
 const AGENTS_TEMPLATE: &str = "\
 # {space} space
 
-This folder is the working folder of the \"{space}\" space in the noctis web browser.
-You were started from a terminal inside noctis (the terminal at the bottom of the noctis window).
+This folder is the working folder of the \"{space}\" space in the Noctis web browser.
+You were started from a terminal inside Noctis (the terminal at the bottom of the Noctis window).
 
 ## Environment
 
@@ -63,12 +63,12 @@ You were started from a terminal inside noctis (the terminal at the bottom of th
 
 ## Browser
 
-- When you are connected to the noctis MCP server (`noctis`; configured in .mcp.json for Claude Code
+- When you are connected to the Noctis MCP server (`noctis`; configured in .mcp.json for Claude Code
   and in .agents/plugins/noctis/ for Antigravity), you can read and operate the tabs of this space.
   Use list_tabs to list the tabs, page_snapshot / page_text to read a page, and click / type / navigate to operate it.
 - The server name depends on the agent: `noctis` in Claude Code (tools such as `mcp__noctis__list_tabs`),
   and `noctis_noctis` in Antigravity, which joins the plugin name and the server name (tools such as `noctis_noctis/list_tabs`).
-- The connection key is passed in the environment variables of the noctis terminal. It does not connect from terminals outside noctis.
+- The connection key is passed in the environment variables of the Noctis terminal. It does not connect from terminals outside Noctis.
 - You can only operate the tabs of this space.
 - Always ask the user before anything that cannot be undone, such as signing in, buying, or submitting a form.
 
@@ -97,7 +97,7 @@ const MCP_TEMPLATE: &str = r#"{
 }
 "#;
 
-/// .claude/settings.json: enables the noctis server from .mcp.json without a prompt on every launch.
+/// .claude/settings.json: enables the Noctis server from .mcp.json without a prompt on every launch.
 const CLAUDE_SETTINGS_TEMPLATE: &str = r#"{
   "enabledMcpjsonServers": ["noctis"]
 }
@@ -107,8 +107,8 @@ const CLAUDE_SETTINGS_TEMPLATE: &str = r#"{
 /// the folder's `.agents/plugins/`.
 const AGY_PLUGIN_TEMPLATE: &str = r#"{
   "name": "noctis",
-  "displayName": "noctis",
-  "description": "Read and operate the tabs of this space in the noctis web browser",
+  "displayName": "Noctis",
+  "description": "Read and operate the tabs of this space in the Noctis web browser",
   "version": "1.0.0"
 }
 "#;
@@ -263,7 +263,7 @@ impl WindowController {
         }
     }
 
-    /// Makes a tab terminal's shell start in the space folder with the noctis connection environment,
+    /// Makes a tab terminal's shell start in the space folder with the Noctis connection environment,
     /// like space terminals. Call before the shell starts; does nothing in private windows.
     pub(crate) fn prepare_tab_terminal(&self, view: &TerminalView) {
         let Some(space) = self.terminal_space() else {
@@ -338,7 +338,7 @@ impl WindowController {
         if let Some(dir) = prepare_space_folder(space_id) {
             view.set_working_directory(dir);
         }
-        // Token for agents run inside to connect to noctis (referenced by the folder's .mcp.json).
+        // Token for agents run inside to connect to Noctis (referenced by the folder's .mcp.json).
         if let Some(environment) = crate::agent::space_terminal_environment(space_id) {
             view.set_environment(environment);
         }

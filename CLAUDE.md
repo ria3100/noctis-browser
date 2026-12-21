@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-noctis is a web browser for macOS (WebKit, Rust + objc2). See README.md for the overview and layout, and docs/FEATURES.md for features.
+Noctis is a web browser for macOS (WebKit, Rust + objc2). See README.md for the overview and layout, and docs/FEATURES.md for features.
 
 ## Build and verify
 
@@ -46,6 +46,7 @@ nix develop -c bash -c 'cargo fmt --all; cargo test -q --workspace; pnpm -C crat
 - Inside `define_class!` methods, do not return a bool or an object early.
 - Put values such as sizes, durations and opacities at the top of the module as `const`. Add a doc comment only when the name is not self-explanatory.
 - The term is "space" (`space` in code). The old name `workspace` remains only in code that reads old data.
+- The app name is written "Noctis" (`APP_NAME` in `app.rs`). Lowercase `noctis` is only for identifiers: crate and binary names, the `noctis:` scheme, data paths, the bundle ID, the MCP server name.
 - Add the MPL-2.0 header to the top of every new file.
 
 ## Skills

@@ -1,6 +1,6 @@
 recipes-heading = 配方
 recipes-add = 添加配方
-recipes-add-description = 存储请求、空间和智能体，以便随时再次运行。配方也可以在设定的时间运行（仅在 noctis 运行时）。也可以通过智能体栏“…”菜单中的“将对话制作为配方…”来创建。
+recipes-add-description = 存储请求、空间和智能体，以便随时再次运行。配方也可以在设定的时间运行（仅在 Noctis 运行时）。也可以通过智能体栏“…”菜单中的“将对话制作为配方…”来创建。
 recipes-add-button = 添加…
 recipes-run = 运行
 recipes-run-ask = 运行…

@@ -94,7 +94,7 @@ pub(super) fn reveal(view: &TerminalView) {
     }
 }
 
-/// noctis is frontmost, the terminal's window is key, and the terminal is not hidden.
+/// Noctis is frontmost, the terminal's window is key, and the terminal is not hidden.
 pub(super) fn watched(view: &TerminalView) -> bool {
     let Some(mtm) = MainThreadMarker::new() else {
         return false;

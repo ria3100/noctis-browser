@@ -399,7 +399,7 @@ fn execute(web_view: &WKWebView, body: &str, done: impl FnOnce(Result<Value, Str
     }
 }
 
-/// Read-only facts about noctis and this conversation's permissions.
+/// Read-only facts about Noctis and this conversation's permissions.
 pub(super) fn browser_config(call: Call) {
     let folder = super::requests::work_folder(&call)
         .ok()

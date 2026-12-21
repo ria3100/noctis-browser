@@ -38,15 +38,15 @@ agent-chat-auto-approve = ページの操作を確認しない
 agent-chat-clear = 会話を消去（/clear）
 agent-chat-delete = エージェントを削除
 agent-chat-external-intro =
-    noctis の外で動くエージェント（Claude Code の CLI など）から、「{ $space }」のタブを読んだり操作したりできるようにします。ほかのスペースには触れません。
+    Noctis の外で動くエージェント（Claude Code の CLI など）から、「{ $space }」のタブを読んだり操作したりできるようにします。ほかのスペースには触れません。
 
-    右上の「…」から接続のコマンドか設定をコピーし、ターミナルで実行するか、MCP クライアントの設定に貼り付けてください。noctis を開いている間だけ接続できます。操作の確認と記録はこのエージェントに出ます。接続をやめるときは、このエージェントを削除してください。
+    右上の「…」から接続のコマンドか設定をコピーし、ターミナルで実行するか、MCP クライアントの設定に貼り付けてください。Noctis を開いている間だけ接続できます。操作の確認と記録はこのエージェントに出ます。接続をやめるときは、このエージェントを削除してください。
 agent-chat-intro = { $agent } が「{ $space }」のタブを読んだり操作したりできます。ほかのスペースには触れません。
 agent-chat-start = メッセージを送ると、このスペースで Claude Code のエージェントを始めます。右上のボタンからエージェントを選んで始めることもできます。
 agent-chat-typing = 返答を待っています
 agent-chat-prompt-settings = よく使う依頼を設定
 
-agent-notice-denied = noctis が { $tool } を拒否しました（ブラウザの外の操作は許可していません）
+agent-notice-denied = Noctis が { $tool } を拒否しました（ブラウザの外の操作は許可していません）
 agent-notice-interrupted = 操作中のタブを触ったため、エージェントを止めました。続けるときはメッセージを送ってください。
 
 agent-approval-once = { $agent } が次の操作をしようとしています。確かめてから許可してください。
@@ -162,22 +162,22 @@ agent-clients-default-space = 既定のスペース
 agent-clients-default-space-description = 外部のエージェントは、NOCTIS_SPACE でほかのスペースのキーを指定しない限り、このスペースに接続します。接続の許可は、プログラムごと・スペースごとに一度だけ求めます。
 agent-clients-registered = { $file } に登録済みです。
 agent-clients-unregister = 登録を解除
-agent-clients-registered-elsewhere = { $file } に別の場所の noctis が登録されています。
+agent-clients-registered-elsewhere = { $file } に別の場所の Noctis が登録されています。
 agent-clients-reregister = 登録し直す…
-agent-clients-not-registered = { $file } に noctis を登録します。
+agent-clients-not-registered = { $file } に Noctis を登録します。
 agent-clients-register = 登録…
 agent-clients-unknown-space = （不明なスペース）
 agent-clients-approved = { $name }（{ $space }）
 agent-clients-revoke = 取り消す…
 agent-clients-change-failed = { $client } の設定を変えられませんでした
-agent-clients-registered-title = { $client } に noctis を登録しました
+agent-clients-registered-title = { $client } に Noctis を登録しました
 agent-clients-registered-message = { $client } を起動し直すと使えます（起動中のセッションは新しく追加した MCP サーバーを読み込みません）。最初につないだときに、接続を許可するかとつなぐスペースを尋ねます。
 agent-clients-revoke-title = 「{ $name }」の接続の許可を取り消しますか？
 agent-clients-revoke-message = つないでいれば切ります。会話の記録は残ります。次につないだときに、もう一度尋ねます。
 agent-clients-more = その他
 agent-clients-show-content = 追加した内容を表示…
 agent-clients-show-in-finder = Finder で表示
-agent-clients-confirm-title = { $client } に noctis を登録しますか？
+agent-clients-confirm-title = { $client } に Noctis を登録しますか？
 agent-clients-confirm-command = 次のコマンドを実行します:
 agent-clients-confirm-file = { $file } に次の内容を追加します:
 agent-clients-content-title = { $client } に追加した内容
@@ -186,7 +186,7 @@ agent-clients-close = 閉じる
 agent-clients-manual-command = ターミナルでこのコマンドを実行してから、{ $client } を起動し直してください。
 agent-clients-manual-file = { $file } にこの内容を手で追加してから（既存の設定のオブジェクトの中など）、{ $client } を起動し直してください。
 
-agent-client-connect-title = 「{ $name }」が noctis に接続しようとしています
+agent-client-connect-title = 「{ $name }」が Noctis に接続しようとしています
 agent-client-connect-message =
     { $path }
 

@@ -1,4 +1,4 @@
-tour-window-title = Ti diamo il benvenuto in noctis
+tour-window-title = Ti diamo il benvenuto in Noctis
 # VoiceOver label of the step dots.
 tour-step = Passaggio { $step } di { $count }
 tour-back = Indietro
@@ -6,7 +6,7 @@ tour-skip = Salta
 tour-continue = Continua
 tour-close = Chiudi
 
-tour-welcome-title = Ti diamo il benvenuto in noctis
+tour-welcome-title = Ti diamo il benvenuto in Noctis
 tour-welcome-message = Un browser con spazi, un terminale e agenti AI che possono leggere e usare i tuoi pannelli. Bastano pochi passaggi per prepararlo.
 tour-start = Inizia
 tour-welcome-hint = Premi A capo per iniziare o Esc per saltare.
@@ -21,8 +21,8 @@ tour-import-importing = Importazione…
 tour-import-done = Dati importati da { $browser }: { $summary }
 tour-import-open-settings = Apri Impostazioni di Sistema…
 
-tour-appearance-title = Personalizza noctis
-tour-appearance-message = Scegli l’aspetto e il comportamento di noctis. Puoi modificare tutto in seguito in Impostazioni.
+tour-appearance-title = Personalizza Noctis
+tour-appearance-message = Scegli l’aspetto e il comportamento di Noctis. Puoi modificare tutto in seguito in Impostazioni.
 tour-theme = Tema
 tour-space-color = Colore dello spazio
 tour-space-color-description = Colore dello spazio “{ $space }”
@@ -41,7 +41,7 @@ tour-agent-checking = Verifica…
 tour-agent-found = Installato
 tour-agent-missing = Non installato. Installalo per chattare nella colonna dell’agente.
 tour-agents-external = Agenti esterni
-tour-agent-register-description = Registra noctis in { $file }
+tour-agent-register-description = Registra Noctis in { $file }
 tour-agent-registered-description = Registrato in { $file }
 tour-agent-register = Connetti
 tour-agent-registered = Connesso

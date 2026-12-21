@@ -1,9 +1,9 @@
-menu-hide-app = Ocultar noctis
+menu-hide-app = Ocultar Noctis
 menu-hide-others = Ocultar otros
 menu-show-all = Mostrar todo
 menu-settings = Ajustes…
 menu-site-permissions = Permisos de sitios…
-menu-quit = Salir de noctis
+menu-quit = Salir de Noctis
 
 menu-file = Archivo
 menu-new-tab = Nueva pestaña

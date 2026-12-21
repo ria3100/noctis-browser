@@ -4,26 +4,26 @@
 
 //! `noctis-agent`: a small relay that agents (Claude Code, agy) launch as an MCP server.
 //!
-//! It pipes stdin/stdout to the noctis socket line by line without interpreting MCP.
-//! The first line carries the session token; noctis derives the session and space from it,
+//! It pipes stdin/stdout to the Noctis socket line by line without interpreting MCP.
+//! The first line carries the session token; Noctis derives the session and space from it,
 //! so neither the agent nor this program can choose which space it touches. Without a token,
 //! the space is the one the user named in `NOCTIS_SPACE` or chose as the default, and the user
 //! approves each program for each space.
 //!
 //! Environment variables:
 //! - `NOCTIS_AGENT_TOKEN`: session token. If unset (registered in an external agent's config),
-//!   sends `noctis-agent-client` instead; noctis inspects the parent process and asks the user
+//!   sends `noctis-agent-client` instead; Noctis inspects the parent process and asks the user
 //!   for approval the first time the program connects to each space.
 //! - `NOCTIS_SPACE`: without a token, the key of the space to connect to (set in the space's
-//!   settings in noctis). If unset or empty, the default space chosen in noctis Settings > Agent.
+//!   settings in Noctis). If unset or empty, the default space chosen in Noctis Settings > Agent.
 //! - `NOCTIS_AGENT_SESSION`: without a token, the conversation to connect to (from Copy Connection
 //!   Settings). It is not a secret: the program still needs the user's approval for its space.
 //!   It decides the space; `NOCTIS_SPACE` is then ignored.
 //! - `NOCTIS_AGENT_SOCKET`: socket path. If unset, tries sockets in
-//!   `~/Library/Application Support/noctis/agent/`, launching noctis in the background when none
+//!   `~/Library/Application Support/noctis/agent/`, launching Noctis in the background when none
 //!   answers.
 //!
-//! When noctis refuses the connection, the reason is printed to stderr; reasons the user has to
+//! When Noctis refuses the connection, the reason is printed to stderr; reasons the user has to
 //! act on start with `ACTION_NEEDED`.
 
 use std::io::{BufRead, BufReader, Write};
@@ -31,10 +31,10 @@ use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-/// First line noctis sends back when it accepts the token.
+/// First line Noctis sends back when it accepts the token.
 const ACCEPTED: &str = "noctis-agent-accepted";
 
-/// First line noctis sends before closing a refused connection, followed by a reason code.
+/// First line Noctis sends before closing a refused connection, followed by a reason code.
 const REFUSED: &str = "noctis-agent-refused";
 
 /// First line sent when there is no token (launched from an external agent's config).
@@ -45,14 +45,14 @@ const ACTION_NEEDED: &str = "[action needed]";
 
 const BUNDLE_ID: &str = "dev.noctis.browser";
 
-/// How long to wait for a launched noctis to open its socket.
+/// How long to wait for a launched Noctis to open its socket.
 const LAUNCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
 const LAUNCH_POLL: std::time::Duration = std::time::Duration::from_millis(250);
 
 /// Outcome of trying one socket.
 enum Attempt {
     Accepted(UnixStream, BufReader<UnixStream>),
-    /// noctis answered with a reason code (or closed without one).
+    /// Noctis answered with a reason code (or closed without one).
     Refused(String),
     /// Nothing is listening.
     Unreachable,
@@ -96,7 +96,7 @@ fn main() -> ExitCode {
         }
     };
 
-    // noctis -> stdout; exits when noctis disconnects.
+    // Noctis -> stdout; exits when Noctis disconnects.
     let upstream = std::thread::spawn(move || {
         let mut stdout = std::io::stdout().lock();
         for line in reader.lines() {
@@ -111,7 +111,7 @@ fn main() -> ExitCode {
         std::process::exit(0);
     });
 
-    // stdin -> noctis; ends when the agent closes stdin.
+    // stdin -> Noctis; ends when the agent closes stdin.
     for line in std::io::stdin().lock().lines() {
         let Ok(line) = line else { break };
         if writeln!(stream, "{line}").is_err() {
@@ -123,7 +123,7 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// Tries `socket`, or each running noctis's socket; the first acceptance wins, else the first
+/// Tries `socket`, or each running Noctis's socket; the first acceptance wins, else the first
 /// refusal.
 fn try_sockets(socket: Option<&PathBuf>, token: &str) -> Attempt {
     let sockets = socket.map_or_else(running_sockets, |s| vec![s.clone()]);
@@ -140,7 +140,7 @@ fn try_sockets(socket: Option<&PathBuf>, token: &str) -> Attempt {
     refused.map_or(Attempt::Unreachable, Attempt::Refused)
 }
 
-/// Connects and sends the token, then reads noctis's answer.
+/// Connects and sends the token, then reads Noctis's answer.
 fn connect(socket: &PathBuf, token: &str) -> Attempt {
     let Ok(mut stream) = UnixStream::connect(socket) else {
         return Attempt::Unreachable;
@@ -161,7 +161,7 @@ fn connect(socket: &PathBuf, token: &str) -> Attempt {
     Attempt::Refused(reason)
 }
 
-/// Starts noctis without bringing it to the front.
+/// Starts Noctis without bringing it to the front.
 fn launch_noctis() -> bool {
     std::process::Command::new("/usr/bin/open")
         .args(["-g", "-b", BUNDLE_ID])
@@ -173,34 +173,34 @@ fn refusal_message(reason: &str) -> String {
     let (reason, detail) = reason.split_once(' ').unwrap_or((reason, ""));
     match reason {
         "unknown-space" => format!(
-            "{ACTION_NEEDED} no noctis space has the key in NOCTIS_SPACE. Set NOCTIS_SPACE to one of these space keys (shown in each space's Edit Space sheet in noctis), or remove it to connect to the default space: {}",
+            "{ACTION_NEEDED} no Noctis space has the key in NOCTIS_SPACE. Set NOCTIS_SPACE to one of these space keys (shown in each space's Edit Space sheet in Noctis), or remove it to connect to the default space: {}",
             detail.split_whitespace().collect::<Vec<_>>().join(", ")
         ),
         "connections-off" => format!(
-            "{ACTION_NEEDED} agent connections are turned off in noctis. Turn on Allow Agent Connections in noctis Settings > Agent > External Agents, then reconnect."
+            "{ACTION_NEEDED} agent connections are turned off in Noctis. Turn on Allow Agent Connections in Noctis Settings > Agent > External Agents, then reconnect."
         ),
         "denied" => format!(
-            "{ACTION_NEEDED} noctis did not allow this program to connect to the space (the request was denied or not answered). Reconnect and choose Allow in the dialog noctis shows. Programs are asked once for each space, and again after their permission is removed in Settings > Agent > External Agents."
+            "{ACTION_NEEDED} Noctis did not allow this program to connect to the space (the request was denied or not answered). Reconnect and choose Allow in the dialog Noctis shows. Programs are asked once for each space, and again after their permission is removed in Settings > Agent > External Agents."
         ),
         "conversation-deleted" => format!(
-            "{ACTION_NEEDED} the noctis conversation named by NOCTIS_AGENT_SESSION no longer exists. Copy the connection settings again from the conversation's \"…\" menu in noctis, or remove NOCTIS_AGENT_SESSION to connect to the space's external agent conversation."
+            "{ACTION_NEEDED} the Noctis conversation named by NOCTIS_AGENT_SESSION no longer exists. Copy the connection settings again from the conversation's \"…\" menu in Noctis, or remove NOCTIS_AGENT_SESSION to connect to the space's external agent conversation."
         ),
         "unknown-token" => format!(
-            "{ACTION_NEEDED} noctis no longer accepts this terminal's connection key: its conversation was closed or deleted, or noctis was restarted. Start the agent again in a new noctis terminal."
+            "{ACTION_NEEDED} Noctis no longer accepts this terminal's connection key: its conversation was closed or deleted, or Noctis was restarted. Start the agent again in a new Noctis terminal."
         ),
-        "unidentified" => "noctis could not identify the program that started noctis-agent, so it refused the connection. Start noctis-agent from the agent's MCP configuration.".to_owned(),
-        _ => "noctis refused the connection. Update noctis and noctis-agent to the same version.".to_owned(),
+        "unidentified" => "Noctis could not identify the program that started noctis-agent, so it refused the connection. Start noctis-agent from the agent's MCP configuration.".to_owned(),
+        _ => "Noctis refused the connection. Update Noctis and noctis-agent to the same version.".to_owned(),
     }
 }
 
 fn unreachable_message(fixed_socket: bool) -> String {
     if fixed_socket {
         format!(
-            "{ACTION_NEEDED} the noctis that opened this terminal is no longer running. Start the agent again in a new noctis terminal."
+            "{ACTION_NEEDED} the Noctis that opened this terminal is no longer running. Start the agent again in a new Noctis terminal."
         )
     } else {
         format!(
-            "{ACTION_NEEDED} noctis is not running and did not start within {} seconds. Open noctis, then reconnect.",
+            "{ACTION_NEEDED} Noctis is not running and did not start within {} seconds. Open Noctis, then reconnect.",
             LAUNCH_TIMEOUT.as_secs()
         )
     }

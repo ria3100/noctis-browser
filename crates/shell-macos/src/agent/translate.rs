@@ -188,7 +188,7 @@ fn run(kind: AgentKind, model: &str, prompt: &str) -> Result<String, String> {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        // Do not inherit variables set when noctis itself was launched from Claude Code.
+        // Do not inherit variables set when Noctis itself was launched from Claude Code.
         .env_remove("CLAUDECODE")
         .env_remove("CLAUDE_CODE_ENTRYPOINT");
     if let Some(path) = login_path() {

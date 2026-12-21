@@ -52,7 +52,7 @@ library-import-done-both =
        *[other] { $history } éléments d’historique
     }
 library-import-failed = Importation impossible
-library-import-error-permission = macOS n’a pas autorisé la lecture des données du navigateur { $browser }. Autorisez noctis dans Réglages Système > Confidentialité et sécurité > Accès complet au disque, puis réessayez.
+library-import-error-permission = macOS n’a pas autorisé la lecture des données du navigateur { $browser }. Autorisez Noctis dans Réglages Système > Confidentialité et sécurité > Accès complet au disque, puis réessayez.
 library-import-error-not-found = Les données du navigateur { $browser } sont introuvables.
 library-import-error-format = Le format des données du navigateur { $browser } n’a pas pu être lu.
 library-import-error-read = Les données du navigateur { $browser } n’ont pas pu être lues ({ $error }).

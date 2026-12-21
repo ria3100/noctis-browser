@@ -1,13 +1,13 @@
 ---
 name: noctis-ui
-description: Guidelines for designing, changing, or reviewing the noctis macOS UI (the AppKit code in crates/shell-macos). Use for work on windows, the toolbar, sidebar, tabs, menus, auxiliary panels, buttons and input controls, colors, SF Symbols, Liquid Glass, and keyboard / VoiceOver support. Not for Rust implementation or logic changes that leave the look and behavior unchanged, nor for web page content.
+description: Guidelines for designing, changing, or reviewing the Noctis macOS UI (the AppKit code in crates/shell-macos). Use for work on windows, the toolbar, sidebar, tabs, menus, auxiliary panels, buttons and input controls, colors, SF Symbols, Liquid Glass, and keyboard / VoiceOver support. Not for Rust implementation or logic changes that leave the look and behavior unchanged, nor for web page content.
 ---
 
-# The noctis UI
+# The Noctis UI
 
-The noctis UI is built by calling AppKit directly from Rust through objc2 (no SwiftUI, no Swift).
-This skill summarizes the ideas of Apple's HIG for noctis in our own words, together with how to build
-things in AppKit and the conventions noctis follows. It does not copy the HIG text; links point to the sources.
+The Noctis UI is built by calling AppKit directly from Rust through objc2 (no SwiftUI, no Swift).
+This skill summarizes the ideas of Apple's HIG for Noctis in our own words, together with how to build
+things in AppKit and the conventions Noctis follows. It does not copy the HIG text; links point to the sources.
 
 ## Prerequisites
 
@@ -27,7 +27,7 @@ things in AppKit and the conventions noctis follows. It does not copy the HIG te
 | Keyboard navigation, VoiceOver, accessibility settings, animation | [references/accessibility.md](references/accessibility.md) |
 | UI review | The "Review checklist" below and the relevant references |
 
-Structure proposals and implementations as: **what to show and how → how to build it in AppKit (API names, objc2 names) → constraints → where it lives in noctis**.
+Structure proposals and implementations as: **what to show and how → how to build it in AppKit (API names, objc2 names) → constraints → where it lives in Noctis**.
 
 ## Principles
 
@@ -42,7 +42,7 @@ Structure proposals and implementations as: **what to show and how → how to bu
 5. **Respect user settings.** Honor "Reduce transparency", "Reduce motion", and "Increase contrast".
 6. **Be consistent.** Match existing values for dimensions, corner radii, spacing, and animation durations.
 
-## noctis conventions
+## Noctis conventions
 
 ### Control-building functions
 Use the existing functions before writing new ones.

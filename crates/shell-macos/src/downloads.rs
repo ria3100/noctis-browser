@@ -57,7 +57,7 @@ const MAX_RECORDS: usize = 1000;
 const STORE_FILE: &str = "downloads.json";
 
 /// Application name recorded in the quarantine attribute of downloaded files.
-const QUARANTINE_AGENT: &str = "noctis";
+const QUARANTINE_AGENT: &str = "Noctis";
 
 /// LSQuarantineType value for files downloaded from the web.
 const QUARANTINE_TYPE: &str = "LSQuarantineTypeWebDownload";

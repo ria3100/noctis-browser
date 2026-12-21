@@ -1,4 +1,4 @@
-tour-window-title = 欢迎使用 noctis
+tour-window-title = 欢迎使用 Noctis
 # VoiceOver label of the step dots.
 tour-step = 第 { $step } 步，共 { $count } 步
 tour-back = 返回
@@ -6,7 +6,7 @@ tour-skip = 跳过
 tour-continue = 继续
 tour-close = 关闭
 
-tour-welcome-title = 欢迎使用 noctis
+tour-welcome-title = 欢迎使用 Noctis
 tour-welcome-message = 这款浏览器内置空间、终端，以及可读取和操作标签页的 AI 智能体。只需几步即可完成设置。
 tour-start = 开始使用
 tour-welcome-hint = 按 Return 键开始，按 Esc 键跳过。
@@ -22,7 +22,7 @@ tour-import-done = 已从 { $browser } 导入：{ $summary }
 tour-import-open-settings = 打开“系统设置”…
 
 tour-appearance-title = 个性化设置
-tour-appearance-message = 选择 noctis 的外观和行为。此处的所有选项以后都可以在“设置”中更改。
+tour-appearance-message = 选择 Noctis 的外观和行为。此处的所有选项以后都可以在“设置”中更改。
 tour-theme = 主题
 tour-space-color = 空间颜色
 tour-space-color-description = “{ $space }”空间的颜色
@@ -41,7 +41,7 @@ tour-agent-checking = 正在检查…
 tour-agent-found = 已安装
 tour-agent-missing = 未安装。安装后即可在智能体栏中与其对话。
 tour-agents-external = 外部智能体
-tour-agent-register-description = 将 noctis 注册到 { $file }
+tour-agent-register-description = 将 Noctis 注册到 { $file }
 tour-agent-registered-description = 已在 { $file } 中注册
 tour-agent-register = 连接
 tour-agent-registered = 已连接

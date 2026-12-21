@@ -31,7 +31,7 @@ const HTML_SCRIPT: &str = "document.documentElement.outerHTML";
 const CHAR_THRESHOLD: usize = 300;
 
 /// Name of the content world running the extraction script; also shown in Web Inspector.
-const CONTENT_WORLD: &str = "noctis Reader";
+const CONTENT_WORLD: &str = "Noctis Reader";
 
 /// Prefix of the overlay's action links, followed by `save` or `close`, `?` and the overlay's
 /// token, which the article's own links cannot know.

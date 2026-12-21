@@ -1,9 +1,9 @@
-menu-hide-app = noctis 가리기
+menu-hide-app = Noctis 가리기
 menu-hide-others = 기타 가리기
 menu-show-all = 모두 보기
 menu-settings = 설정…
 menu-site-permissions = 사이트 권한…
-menu-quit = noctis 종료
+menu-quit = Noctis 종료
 
 menu-file = 파일
 menu-new-tab = 새로운 탭

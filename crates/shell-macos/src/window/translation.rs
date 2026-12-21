@@ -32,7 +32,7 @@ use crate::translate::{self, TranslateError};
 use crate::window::{TabId, WindowController};
 
 /// Also the name shown in Web Inspector.
-const CONTENT_WORLD: &str = "noctis Translation";
+const CONTENT_WORLD: &str = "Noctis Translation";
 
 thread_local! {
     static WORLD: OnceCell<Retained<WKContentWorld>> = const { OnceCell::new() };

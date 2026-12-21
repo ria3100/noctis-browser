@@ -93,7 +93,7 @@ pub(crate) enum Launch {
     Later,
 }
 
-/// Whether to show the tour instead of the first browser window. Users who already used noctis
+/// Whether to show the tour instead of the first browser window. Users who already used Noctis
 /// (it has saved tabs) are marked as having seen it.
 pub(crate) fn should_show_at_launch() -> bool {
     if std::env::var_os(DEBUG_TOUR_ENV).is_some() {

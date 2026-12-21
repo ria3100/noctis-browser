@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Registers noctis as an MCP server in external agents' configs. Only the relay (`noctis-agent`) path is
+//! Registers Noctis as an MCP server in external agents' configs. Only the relay (`noctis-agent`) path is
 //! written, never a token; each client is approved by the user on first connect (`clients.rs`).
 
 use std::path::PathBuf;
@@ -70,7 +70,7 @@ impl Client {
         format!("~/{}", self.file())
     }
 
-    /// The config file noctis is registered in.
+    /// The config file Noctis is registered in.
     pub(crate) fn path(self) -> Option<PathBuf> {
         home_file(self.file())
     }
@@ -95,7 +95,7 @@ impl Client {
         }
     }
 
-    /// Adds the noctis server to a JSON config; `None` if the config has an unexpected shape.
+    /// Adds the Noctis server to a JSON config; `None` if the config has an unexpected shape.
     fn insert(self, config: &mut Map<String, Value>, bridge: &str) -> Option<()> {
         let (servers, entry) = if self == Client::OpenCode {
             let servers = object_entry(object_entry(config, "mcp")?, "servers")?;
@@ -265,7 +265,7 @@ fn edit_json(
     })
 }
 
-/// Byte range of the noctis table in the Codex config, from its header to the next table header.
+/// Byte range of the Noctis table in the Codex config, from its header to the next table header.
 fn codex_table(text: &str) -> Option<std::ops::Range<usize>> {
     let mut offset = 0;
     let mut start = None;
@@ -283,7 +283,7 @@ fn codex_table(text: &str) -> Option<std::ops::Range<usize>> {
     start.map(|begin| begin..text.len())
 }
 
-/// Replaces the noctis table in the Codex config with one running `bridge`, or removes it if `None`.
+/// Replaces the Noctis table in the Codex config with one running `bridge`, or removes it if `None`.
 fn codex_with(text: &str, bridge: Option<&str>) -> String {
     let table = bridge.map(|bridge| {
         format!(
@@ -343,7 +343,7 @@ mod tests {
 
     #[test]
     fn snippets_match_each_format() {
-        let bridge = "/Applications/noctis.app/Contents/MacOS/noctis-agent";
+        let bridge = "/Applications/Noctis.app/Contents/MacOS/noctis-agent";
         let open_code: Value = serde_json::from_str(&Client::OpenCode.snippet(bridge)).unwrap();
         assert_eq!(open_code["mcp"]["servers"]["noctis"]["command"][0], bridge);
         assert_eq!(open_code["mcp"]["servers"]["noctis"]["type"], "local");

@@ -17,7 +17,7 @@ use objc2_foundation::{NSActivityOptions, NSProcessInfo, NSString, NSTimer};
 const CHECK_SECONDS: f64 = 15.0;
 
 /// Shown by `pmset -g assertions`; not UI.
-const REASON: &str = "A terminal command or an agent is running in noctis";
+const REASON: &str = "A terminal command or an agent is running in Noctis";
 
 thread_local! {
     static ACTIVITY: RefCell<Option<Retained<ProtocolObject<dyn NSObjectProtocol>>>> =

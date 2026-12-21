@@ -5,7 +5,7 @@
 **Principle**: give as much of the window as possible to the web page. Merge the title bar and toolbar into one row,
 make the page a rounded panel slightly smaller than the window, and surround it with the same blur as the toolbar and sidebar.
 
-**noctis implementation** (`make_browser_window` in `window/mod.rs`)
+**Noctis implementation** (`make_browser_window` in `window/mod.rs`)
 - Style: `Titled | Closable | Miniaturizable | Resizable | FullSizeContentView`
 - `setTitleVisibility(Hidden)`, `setTitlebarAppearsTransparent(true)`, `setToolbarStyle(UnifiedCompact)`
 - The page panel (`container`) sits below the toolbar, with `layout::PAGE_MARGIN` (8pt) to the right, bottom, chat, and terminal,
@@ -18,19 +18,19 @@ make the page a rounded panel slightly smaller than the window, and surround it 
 **Constraints**
 - Content extends under the toolbar, so any custom view placed at the top must avoid the toolbar height
   (the difference from `contentLayoutRect`, observed via KVO in `window/mod.rs`).
-- On macOS 26, bordered standard toolbar items get a Liquid Glass platter. noctis uses no platter
+- On macOS 26, bordered standard toolbar items get a Liquid Glass platter. Noctis uses no platter
   and places its own buttons instead (§2).
 
 ## 2. Toolbar
 
 **Principle**: only frequently used actions, each of which is also in the menu bar.
 
-**noctis implementation** (`window/toolbar.rs`)
+**Noctis implementation** (`window/toolbar.rs`)
 - Items: `ITEM_NAVIGATION` (left; a single item with the sidebar, back, forward, and reload buttons in an `NSStackView`),
   `ITEM_ADDRESS` (center, `setCenteredItemIdentifiers`), `ITEM_EXTENSIONS` (web extensions: the puzzle button plus buttons for extensions set to show in the toolbar (「ツールバーに表示」); the whole item is hidden when no extensions are installed; the puzzle symbol switches to `puzzlepiece.extension.fill` in the accent color while an extension limited to allowed sites asks for the current site (`refresh_extension_site_mark`); `window/extension_toolbar.rs`), `ITEM_DOWNLOADS` (hidden unless a download is running or paused, or one ended within the last hour; a `DownloadRing` drawn over the icon shows overall progress; clicking shows an `NSPopover` with recent downloads (row buttons: pause and stop while running, resume and stop while paused, retry when failed, Show in Finder when finished) and Show All Downloads (「すべてのダウンロードを表示」); `window/downloads_button.rs`), `ITEM_CHAT` (toggles the agent column; accent color while open; not present in private windows), `ITEM_MORE` (far right; shows a menu below the button).
 - Address field text is white in the dark theme (`ui::appearance_color`; the standard color leans gray). In Split View, the capsule for the side that is not the target of actions stays `secondaryLabelColor`.
 - The lock button opens the security info sheet (`present_security_info`, `security.rs`); its accessory view (`window/site_info.rs`) lists the site's permissions, each label with a 140pt popup (Ask / Allow / Don't Allow) that applies on change.
-- At the right end of the address bar (`window/address_bar.rs`), an `NSStackView` holds the Add to noctis button (`window/extension_store.rs`; accent-tinted, shown on Chrome Web Store extension pages), the blocked pop-ups button (`window/popups.rs`; shown when the page's pop-ups were blocked, opens a menu to open one or always allow the site), the key (opens the Passwords app), reader mode, translate, the ad-block shield, and the star (bookmark)
+- At the right end of the address bar (`window/address_bar.rs`), an `NSStackView` holds the Add to Noctis button (`window/extension_store.rs`; accent-tinted, shown on Chrome Web Store extension pages), the blocked pop-ups button (`window/popups.rs`; shown when the page's pop-ups were blocked, opens a menu to open one or always allow the site), the key (opens the Passwords app), reader mode, translate, the ad-block shield, and the star (bookmark)
   (`secondary_symbol_button`; hidden on pages where they don't apply, and the stack closes the gap). Translate is tinted
   with the accent color while translating and after translation, and stays tinted while the tab keeps translating
   the pages it moves to (even on a page skipped because it is already in the target language). The shield toggles per domain of the current page and shows `shield.slash` when blocking is off.
@@ -55,14 +55,14 @@ make the page a rounded panel slightly smaller than the window, and surround it 
 | Search field | `NSSearchToolbarItem` (`setSearchField`) |
 | Separator aligned with the sidebar edge | `NSTrackingSeparatorToolbarItem` (requires `NSSplitView`) |
 
-**Constraint**: noctis's address bar is a custom centered item. When adding items,
+**Constraint**: Noctis's address bar is a custom centered item. When adding items,
 check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) in a narrow window.
 
 ## 3. Sidebar (vertical tabs)
 
 **Principle**: the sidebar is for navigation. Separate it from content by material, and make the selected row clearly visible.
 
-**noctis implementation** (`window/sidebar.rs`, `window/layout.rs`)
+**Noctis implementation** (`window/sidebar.rs`, `window/layout.rs`)
 - No `NSSplitView`; a custom layout computes positions in `layout_content`.
 - The background is `ui::chrome_backdrop`, same as the toolbar (`NSVisualEffectView` with `FullScreenUI`, `BehindWindow`,
   `Active`, overlaid with the window background color). It stays translucent when inactive; the overlay opacity is
@@ -148,7 +148,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
 **Differences from the standard AppKit approach**
 - The standard is `NSSplitViewController` with `NSSplitViewItem::sidebarWithViewController`. On macOS 26
   the sidebar becomes Glass floating above the content, and `setAutomaticallyAdjustsSafeAreaInsets` extends the content underneath it.
-- noctis's custom layout does not get this look automatically. To align with the standard, choose between
+- Noctis's custom layout does not get this look automatically. To align with the standard, choose between
   replacing it with `NSSplitViewController` (a large change) or using `NSGlassEffectView` as the background
   ([controls-and-materials.md](controls-and-materials.md) §4).
 
@@ -160,7 +160,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   one per window and holds each tab's `TerminalView`, hiding all but the current tab's.
   Closing a tab terminates its shell (`discard_tab_terminal`) but keeps the conversation (it can be reopened from the chat's conversation list).
   Open state and conversation are saved with the tab (session `chat`, `terminal`, `chatSession`) and restored to the same tab on next launch.
-- A tab's terminal shell also starts in the working folder of the tab's space and receives the environment variable with the key for connecting to noctis (`prepare_tab_terminal`; private windows start in the home folder and get no key).
+- A tab's terminal shell also starts in the working folder of the tab's space and receives the environment variable with the key for connecting to Noctis (`prepare_tab_terminal`; private windows start in the home folder and get no key).
 - Notifications when a terminal command finishes are in `window/terminal_notify.rs` (receives libghostty's COMMAND_FINISHED; clicking calls `open_notified_terminal`).
 - The sheet for File > Import from Other Browsers… (「ファイル」>「ほかのブラウザから取り込む…」) is `window/browser_import.rs` (import logic in `noctis_storage::import`).
 - Space terminals (`window/space_terminal.rs`): each space can have any number, added with "+", started in `~/noctis/<space key>` (`space_directory`; `Space::key`, set in the space editor sheet; under a temporary folder with a temporary profile).
@@ -185,7 +185,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
 - The backdrop uses the same blur as the agent column, with tint at 5% when active and 10% when inactive
   (`BACKDROP_ACTIVE_TINT_ALPHA` and `BACKDROP_INACTIVE_TINT_ALPHA` in `terminal.rs`).
   The terminal colors come from the Ghostty config and assume a dark background, so the backdrop always uses the dark appearance regardless of theme.
-  Inside noctis only, Ghostty's `background-opacity` is overridden to 0 so this backdrop shows through (the user's config file is not modified).
+  Inside Noctis only, Ghostty's `background-opacity` is overridden to 0 so this backdrop shows through (the user's config file is not modified).
 
 ## 5. Agent column (right side)
 
@@ -213,7 +213,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   (only that space's recipes). The agent column's "…" menu has "Make This Conversation a Recipe…" (「この会話をレシピにする…」).
 - "External Agents" (「外部のエージェント」) in the "Agent" settings pane (`window/agent_client_settings.rs`). After the Allow agent connections switch, "Default space" (「既定のスペース」) is a popup of spaces
   (NSUserDefaults `AgentDefaultSpace`; used when `NOCTIS_SPACE` is unset). Rows for Claude Code, Claude Desktop, Codex, Cursor, Gemini CLI and OpenCode
-  have "Register" (「登録」, confirmed in a sheet showing the file and the snippet in a monospaced accessory) or "Re-register" (「登録し直す」; when a noctis in another location is registered);
+  have "Register" (「登録」, confirmed in a sheet showing the file and the snippet in a monospaced accessory) or "Re-register" (「登録し直す」; when a Noctis in another location is registered);
   once registered, a pull-down "…" button (tooltip 「その他」) with "Show Added Content", "Show in Finder" and "Unregister". A failed change shows the snippet with "Copy" / "Close". Then rows for approved programs, one per program and space
   (name (space), path, "Revoke" (「取り消す」)). Config writing is in `agent/client_config.rs`.
   A program connecting to a space for the first time brings the app to the front and asks for approval in a modal NSAlert that names the space
@@ -276,7 +276,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
 
 ## 6. Auxiliary windows, sheets, and popovers
 
-| Kind | When to use | noctis examples |
+| Kind | When to use | Noctis examples |
 |---|---|---|
 | Auxiliary window | Lists that stay open while in use | History and bookmarks (`library.rs`) |
 | Sheet | Confirmation or input that blocks that window | Confirmations, file selection, clearing site data, connection info |

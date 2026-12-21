@@ -59,7 +59,7 @@ pub struct SavedWindow {
     pub space_terminals: Vec<(String, SavedTerminal)>,
 }
 
-/// Whether tabs were ever saved (noctis was used before).
+/// Whether tabs were ever saved (Noctis was used before).
 pub fn exists() -> bool {
     path().is_some_and(|p| p.exists())
 }

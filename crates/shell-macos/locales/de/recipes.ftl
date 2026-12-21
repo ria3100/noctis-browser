@@ -1,6 +1,6 @@
 recipes-heading = Rezepte
 recipes-add = Rezept hinzufügen
-recipes-add-description = Sichert eine Anfrage, einen Space und einen Agenten, damit du sie jederzeit erneut ausführen kannst. Rezepte können auch zu einer festen Zeit laufen (nur während noctis läuft). Du kannst auch eines über „Gespräch als Rezept sichern …“ im Menü „…“ der Agent-Spalte erstellen.
+recipes-add-description = Sichert eine Anfrage, einen Space und einen Agenten, damit du sie jederzeit erneut ausführen kannst. Rezepte können auch zu einer festen Zeit laufen (nur während Noctis läuft). Du kannst auch eines über „Gespräch als Rezept sichern …“ im Menü „…“ der Agent-Spalte erstellen.
 recipes-add-button = Hinzufügen …
 recipes-run = Ausführen
 recipes-run-ask = Ausführen …

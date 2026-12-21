@@ -228,7 +228,7 @@ pub(crate) fn set_agent_operating(web_view: &WKWebView, operating: bool) {
     }
 }
 
-/// Opens the Web Inspector inside noctis (private `_inspector`).
+/// Opens the Web Inspector inside Noctis (private `_inspector`).
 ///
 /// Private API, so not App Store compatible and may break in OS updates; does nothing if unavailable.
 pub(crate) fn show_inspector(web_view: &WKWebView) {

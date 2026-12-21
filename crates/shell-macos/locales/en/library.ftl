@@ -52,7 +52,7 @@ library-import-done-both =
        *[other] { $history } history items
     }
 library-import-failed = Couldn’t import
-library-import-error-permission = macOS did not allow reading { $browser }’s data. Allow noctis in System Settings > Privacy & Security > Full Disk Access, then try again.
+library-import-error-permission = macOS did not allow reading { $browser }’s data. Allow Noctis in System Settings > Privacy & Security > Full Disk Access, then try again.
 library-import-error-not-found = { $browser }’s data was not found.
 library-import-error-format = The format of { $browser }’s data could not be read.
 library-import-error-read = { $browser }’s data could not be read ({ $error }).

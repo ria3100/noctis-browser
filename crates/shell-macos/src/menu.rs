@@ -252,7 +252,7 @@ fn submenu(
 fn app_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     submenu(
         mtm,
-        "noctis",
+        crate::app::APP_NAME,
         &[
             item(mtm, &tr!("menu-hide-app"), Some(sel!(hide:)), "h"),
             with_modifiers(

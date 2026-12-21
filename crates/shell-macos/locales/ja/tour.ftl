@@ -1,4 +1,4 @@
-tour-window-title = noctis へようこそ
+tour-window-title = Noctis へようこそ
 # VoiceOver label of the step dots.
 tour-step = { $count } ステップ中 { $step }
 tour-back = 戻る
@@ -6,7 +6,7 @@ tour-skip = スキップ
 tour-continue = 続ける
 tour-close = 閉じる
 
-tour-welcome-title = noctis へようこそ
+tour-welcome-title = Noctis へようこそ
 tour-welcome-message = スペース、ターミナル、タブを読んで操作できる AI エージェントを備えたブラウザです。いくつかの手順で準備します。
 tour-start = 始める
 tour-welcome-hint = Return で始める、Esc でスキップ
@@ -22,7 +22,7 @@ tour-import-done = { $browser } から取り込みました: { $summary }
 tour-import-open-settings = システム設定を開く…
 
 tour-appearance-title = 見た目と基本の設定
-tour-appearance-message = noctis の見た目と動作を選びます。ここで決めたことは、あとで設定から変えられます。
+tour-appearance-message = Noctis の見た目と動作を選びます。ここで決めたことは、あとで設定から変えられます。
 tour-theme = テーマ
 tour-space-color = スペースの色
 tour-space-color-description = 「{ $space }」スペースの色
@@ -41,7 +41,7 @@ tour-agent-checking = 確認中…
 tour-agent-found = インストール済み
 tour-agent-missing = インストールされていません。インストールすると、エージェントのカラムで話しかけられます
 tour-agents-external = 外部のエージェント
-tour-agent-register-description = { $file } に noctis を登録します
+tour-agent-register-description = { $file } に Noctis を登録します
 tour-agent-registered-description = { $file } に登録済み
 tour-agent-register = 接続
 tour-agent-registered = 接続済み

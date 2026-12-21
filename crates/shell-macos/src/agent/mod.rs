@@ -9,7 +9,7 @@
 //! - `exec`: tool execution, on the main thread and confined to the session's space.
 //! - `process`: launching and talking to agent processes (Claude Code, agy).
 //!
-//! The relay only sends a token; noctis decides the space from it.
+//! The relay only sends a token; Noctis decides the space from it.
 
 pub(crate) mod capture;
 pub(crate) mod client_config;
@@ -243,7 +243,7 @@ fn last_item_number(transcript: &Transcript) -> u64 {
 }
 
 /// Loads saved sessions at startup, deleting those whose space no longer exists. Also opens the
-/// socket so external agents configured with noctis can connect at any time.
+/// socket so external agents configured with Noctis can connect at any time.
 pub(crate) fn load_sessions() {
     server::set_external_allowed(crate::window::settings::agent_connections_allowed());
     server::start();
@@ -382,7 +382,7 @@ pub(crate) fn sessions() -> Vec<SessionSummary> {
     })
 }
 
-/// The agent's name in confirmations: the model family for conversations in noctis, the
+/// The agent's name in confirmations: the model family for conversations in Noctis, the
 /// identified program for external agents.
 pub(crate) fn display_name(id: SessionId) -> String {
     let found = with_session(id, |s| {

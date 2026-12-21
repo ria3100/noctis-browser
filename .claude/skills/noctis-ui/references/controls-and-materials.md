@@ -8,7 +8,7 @@ Re-check them after upgrading the SDK or objc2.
 **Idea**: match the look to the weight of the action. Inside the toolbar or sidebar, use borderless symbol buttons;
 for confirming a sheet or panel, use text buttons. Emphasize at most one button per screen.
 
-| Purpose | AppKit / objc2 | noctis function |
+| Purpose | AppKit / objc2 | Noctis function |
 |---|---|---|
 | Symbol only, borderless | `NSButton::buttonWithImage_target_action` + `setBordered(false)` | `ui::symbol_button`, `ui::secondary_symbol_button` (subdued color) |
 | Text button | `NSButton::buttonWithTitle_target_action` | `cocoa::button` |
@@ -32,7 +32,7 @@ for confirming a sheet or panel, use text buttons. Emphasize at most one button 
 
 ## 3. Input fields
 
-| Purpose | AppKit | noctis example |
+| Purpose | AppKit | Noctis example |
 |---|---|---|
 | Single-line input | `NSTextField` | Address bar (`window/address_bar.rs`) |
 | Search | `NSSearchField` (`setSendsSearchStringImmediately`) | Find-in-page (`find_bar.rs`), list search (`library.rs`) |
@@ -81,7 +81,7 @@ for confirming a sheet or panel, use text buttons. Emphasize at most one button 
 - Gate 26.1+ APIs with `objc2::available!(macos = 26.1)`. For methods missing from objc2-app-kit, check with
   `webkit::responds_to` before calling them with `msg_send!`.
 
-**Where noctis currently uses custom backgrounds** (candidates to revisit when aligning with the macOS 26 look)
+**Where Noctis currently uses custom backgrounds** (candidates to revisit when aligning with the macOS 26 look)
 
 | Location | Current implementation | Direction |
 |---|---|---|

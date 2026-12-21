@@ -1,9 +1,9 @@
-menu-hide-app = 隐藏 noctis
+menu-hide-app = 隐藏 Noctis
 menu-hide-others = 隐藏其他
 menu-show-all = 全部显示
 menu-settings = 设置…
 menu-site-permissions = 网站权限…
-menu-quit = 退出 noctis
+menu-quit = 退出 Noctis
 
 menu-file = 文件
 menu-new-tab = 新建标签页

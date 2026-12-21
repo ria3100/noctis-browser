@@ -786,7 +786,7 @@ fn menu_commands(menu: &NSMenu, prefix: &str) -> Vec<(String, Retained<NSMenuIte
         if let Some(submenu) = item.submenu() {
             // The app menu has an empty title; show the app name instead.
             let prefix = if prefix.is_empty() && title.is_empty() {
-                "noctis".to_owned()
+                crate::app::APP_NAME.to_owned()
             } else {
                 path
             };
