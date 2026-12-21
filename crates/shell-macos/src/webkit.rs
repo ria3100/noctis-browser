@@ -243,7 +243,7 @@ pub(crate) fn set_agent_operating(web_view: &WKWebView, operating: bool) {
 }
 
 /// Opacity of the shadow along the edge of the page that slides during a swipe back or forward.
-const SWIPE_SHADOW_OPACITY: f32 = 0.22;
+const SWIPE_SHADOW_OPACITY: f32 = 0.4;
 /// WebKit's name for that shadow's layer.
 const SWIPE_SHADOW_LAYER: &str = "Gesture Swipe Shadow Layer";
 /// How deep below the web view's layer the swipe layers are looked for.
