@@ -60,6 +60,19 @@ pub(crate) enum PanelChange {
     TabSwitch,
 }
 
+/// `rect` with its edges rounded to whole points. WebKit shows the snapshot of the previous page
+/// during a swipe back only if its size matches the page's, and snapshots are whole pixels.
+fn whole_points(rect: NSRect) -> NSRect {
+    let left = rect.origin.x.round();
+    let bottom = rect.origin.y.round();
+    let right = (rect.origin.x + rect.size.width).round();
+    let top = (rect.origin.y + rect.size.height).round();
+    NSRect::new(
+        NSPoint::new(left, bottom),
+        NSSize::new(right - left, top - bottom),
+    )
+}
+
 impl WindowController {
     pub(crate) fn layout_content(&self) {
         let ivars = self.ivars();
@@ -127,10 +140,10 @@ impl WindowController {
         } else {
             right
         };
-        let page = NSRect::new(
+        let page = whole_points(NSRect::new(
             NSPoint::new(left, above_terminal),
             NSSize::new((page_right - left).max(0.0), upper_height),
-        );
+        ));
         self.layout_frame_backdrop(bounds, top, sidebar_width);
         if let Some(container) = ivars.container.get() {
             container.setFrame(page);
@@ -166,9 +179,10 @@ impl WindowController {
         context.setDuration(0.0);
         context.setAllowsImplicitAnimation(false);
         for tab in tabs.iter() {
-            let host_frame = self
-                .split_frame(tab.id, page)
-                .unwrap_or(NSRect::new(NSPoint::new(0.0, 0.0), page));
+            let host_frame = whole_points(
+                self.split_frame(tab.id, page)
+                    .unwrap_or(NSRect::new(NSPoint::new(0.0, 0.0), page)),
+            );
             if let Some(host) = super::tabs::tab_host(&tab.web_view) {
                 host.setFrame(host_frame);
                 place_page(&host, &tab.web_view, tab.responsive);
