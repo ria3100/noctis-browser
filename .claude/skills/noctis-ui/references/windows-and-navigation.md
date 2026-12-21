@@ -93,10 +93,9 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   Space headers show the same dot left of the collapse arrow while one of that space's terminals is running (`make_header_busy_dot`, `refresh_space_busy_dots`).
   The same slot shows a steady accent-color dot when a terminal needs attention (`tab_activity::Dot::Attention`, `window/terminal_attention.rs`); the blinking yellow dot takes priority. Terminal strip items use the same dots.
   Rows of tabs not loaded yet (restored, asleep) take the favicon saved for the site (`favicon_cache.rs`; per space and host, saved when a favicon downloads); the bookmarks menu uses it too.
-  Titles (`window/fading_title.rs`, `FadingTitle`, an NSView) run under the trailing controls to the row's edge and fade out over 20pt instead of ending in "…";
+  Titles (`window/fading_title.rs`, `FadingTitle`) run under the trailing controls to the row's edge and fade out over 20pt instead of ending in "…";
   the fade ends 20pt before the edge while the close button, pin or dot shows, 42pt when the audio button shows too (`refresh_row_close`).
   Row titles are 14pt (`ROW_TITLE_FONT_SIZE`, `row_title_font`), as are "New Tab" and folder and site stack header titles. Rows are 8pt apart (`TAB_LIST_SPACING`); titles start `ROW_TITLE_GAP` (12pt) after the icon, as in "New Tab", space, folder and site stack headers, so they line up.
-  The hovered row's title, if it does not fit, scrolls right to left and back (`FadingTitle::set_marquee`, 40pt/s with pauses; off with Reduce Motion), its leading edge fading only while scrolled. Titles are drawn by a CATextLayer so the scrolled-in part is drawn.
   The hovered row gets a faint fill (`HOVERED_ROW_FILL_ALPHA` 0.05, dark 0.09); the active row keeps its own fill.
   In compact mode, the hovered row shows an × on a round base (`COMPACT_CLOSE_SIZE` 14pt, `windowBackgroundColor`) at the top-left corner of the favicon.
 - Tabs are grouped by space (`window/spaces.rs`). Headers for all spaces
