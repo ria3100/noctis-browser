@@ -21,9 +21,9 @@ use objc2_app_kit::{
 use objc2_app_kit::{
     NSAutoresizingMaskOptions, NSBox, NSBoxType, NSButton, NSColor, NSEvent, NSImage,
     NSImageScaling, NSImageSymbolConfiguration, NSImageView, NSLayoutAttribute,
-    NSLayoutConstraintOrientation, NSLineBreakMode, NSMenu, NSResponder, NSScrollView, NSStackView,
-    NSTextAlignment, NSTextField, NSTitlePosition, NSTrackingArea, NSTrackingAreaOptions,
-    NSUserInterfaceLayoutOrientation, NSView, NSVisualEffectView,
+    NSLayoutConstraintOrientation, NSMenu, NSResponder, NSScrollView, NSStackView, NSTextAlignment,
+    NSTitlePosition, NSTrackingArea, NSTrackingAreaOptions, NSUserInterfaceLayoutOrientation,
+    NSView, NSVisualEffectView,
 };
 use objc2_foundation::NSNumber;
 use objc2_foundation::{
@@ -36,6 +36,14 @@ use crate::window::address_bar::ADDRESS_BAR_FILL_ALPHA;
 
 /// Active row fill alpha in dark mode; light mode uses `ADDRESS_BAR_FILL_ALPHA`.
 pub(crate) const ACTIVE_ROW_DARK_FILL_ALPHA: f64 = 0.18;
+/// Fill alpha of the row under the pointer, in light and dark mode.
+const HOVERED_ROW_FILL_ALPHA: f64 = 0.05;
+const HOVERED_ROW_DARK_FILL_ALPHA: f64 = 0.09;
+/// The title runs under the row's trailing controls and fades out before them: by this much
+/// before the close button (or busy dot), and before the audio button too when it shows.
+const TITLE_CLEAR_INSET: f64 = 20.0;
+const TITLE_CLEAR_INSET_WITH_AUDIO: f64 = 42.0;
+use crate::window::fading_title::FadingTitle;
 use crate::window::{TabId, WindowController, controller_for_view};
 
 pub(crate) const SIDEBAR_WIDTH: f64 = 240.0;
@@ -159,7 +167,7 @@ define_class!(
 pub(crate) struct TabRow {
     pub(crate) background: Retained<TabRowView>,
     pub(crate) icon: Retained<NSImageView>,
-    pub(crate) title: Retained<NSTextField>,
+    pub(crate) title: Retained<FadingTitle>,
     pub(crate) audio: Retained<NSButton>,
     pub(crate) close: Retained<NSButton>,
     /// Compact-mode close badge shown over the favicon's top-left on hover.
@@ -189,7 +197,7 @@ fn layout_tab_row_horizontally(
             .constraintEqualToAnchor_constant(&icon.trailingAnchor(), 8.0),
         title
             .trailingAnchor()
-            .constraintEqualToAnchor_constant(&audio.leadingAnchor(), -4.0),
+            .constraintEqualToAnchor(&close.trailingAnchor()),
         audio
             .trailingAnchor()
             .constraintEqualToAnchor_constant(&close.leadingAnchor(), -4.0),
@@ -369,8 +377,7 @@ impl WindowController {
         icon.setImageScaling(NSImageScaling::ScaleProportionallyDown);
         icon.setTranslatesAutoresizingMaskIntoConstraints(false);
 
-        let title = NSTextField::labelWithString(&NSString::from_str(""), mtm);
-        title.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
+        let title = FadingTitle::new(mtm);
         title.setContentCompressionResistancePriority_forOrientation(
             1.0,
             NSLayoutConstraintOrientation::Horizontal,
@@ -621,6 +628,22 @@ impl WindowController {
         );
         row.compact_close
             .setHidden(!(compact && hovered && !tab.pinned));
+        let inset = if !row.audio.isHidden() {
+            TITLE_CLEAR_INSET_WITH_AUDIO
+        } else if !row.close.isHidden() || dotted {
+            TITLE_CLEAR_INSET
+        } else {
+            0.0
+        };
+        row.title.set_clear_inset(inset);
+        let fill = if self.ivars().active_tab.get() == Some(tab.id) {
+            crate::ui::label_fill_color(ADDRESS_BAR_FILL_ALPHA, ACTIVE_ROW_DARK_FILL_ALPHA)
+        } else if hovered {
+            crate::ui::label_fill_color(HOVERED_ROW_FILL_ALPHA, HOVERED_ROW_DARK_FILL_ALPHA)
+        } else {
+            NSColor::clearColor()
+        };
+        row.background.setFillColor(&fill);
     }
 
     pub(crate) fn refresh_tab_list(&self) {
@@ -707,12 +730,6 @@ impl WindowController {
                 row.close.set_target_action(self, sel!(closeTabRow:));
             }
             self.refresh_row_close(tab, row);
-            let fill = if is_active {
-                crate::ui::label_fill_color(ADDRESS_BAR_FILL_ALPHA, ACTIVE_ROW_DARK_FILL_ALPHA)
-            } else {
-                NSColor::clearColor()
-            };
-            row.background.setFillColor(&fill);
         }
         drop(rows);
         drop(tabs);

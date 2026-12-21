@@ -21,6 +21,7 @@ pub(crate) mod extension_bridge;
 mod extension_settings;
 mod extension_store;
 mod extension_toolbar;
+mod fading_title;
 pub(crate) mod favicon;
 mod find;
 mod inline_explain;
