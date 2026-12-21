@@ -27,6 +27,7 @@ menu-cut = Cut
 menu-copy = Copy
 menu-paste = Paste
 menu-select-all = Select All
+menu-fill-password = Fill Password…
 menu-open-passwords = Open Passwords App
 menu-find = Find…
 menu-find-next = Find Next

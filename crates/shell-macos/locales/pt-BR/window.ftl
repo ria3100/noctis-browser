@@ -27,7 +27,11 @@ window-full-screen = Tela cheia
 
 window-address-placeholder = Busque ou digite o nome do site
 window-address-placeholder-private = Navegação Privada — Busque ou digite o nome do site
-window-open-passwords = Abrir o app Senhas
+window-fill-password-help = Preencher uma senha
+window-fill-password-title = Preencher a senha de { $host }
+window-fill-password-message = Clique no campo do nome de usuário com a tecla Control pressionada e escolha Preenchimento Automático › Senhas… para preencher uma senha salva no app Senhas.
+window-fill-password = Preencher
+window-fill-password-no-field = Esta página não tem nenhum campo de senha para preencher.
 window-reader-mode = Modo leitor
 window-translate = Traduzir
 window-ad-blocking = Bloqueio de anúncios

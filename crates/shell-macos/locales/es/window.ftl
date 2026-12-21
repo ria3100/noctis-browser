@@ -27,7 +27,11 @@ window-full-screen = Pantalla completa
 
 window-address-placeholder = Buscar o introducir nombre de sitio web
 window-address-placeholder-private = Navegación privada — Buscar o introducir nombre de sitio web
-window-open-passwords = Abrir la app Contraseñas
+window-fill-password-help = Rellenar una contraseña
+window-fill-password-title = Rellenar la contraseña de { $host }
+window-fill-password-message = Haz clic con la tecla Control pulsada en el campo del nombre de usuario y elige Autorrelleno › Contraseñas… para introducir una contraseña guardada en la app Contraseñas.
+window-fill-password = Rellenar
+window-fill-password-no-field = Esta página no tiene ningún campo de contraseña que rellenar.
 window-reader-mode = Modo Lector
 window-translate = Traducir
 window-ad-blocking = Bloqueo de anuncios

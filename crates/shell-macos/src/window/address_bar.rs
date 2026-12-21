@@ -194,11 +194,11 @@ impl WindowController {
         let password_button = secondary_symbol_button(
             mtm,
             PASSWORD_SYMBOL,
-            &tr!("window-open-passwords"),
+            &tr!("window-fill-password-help"),
             self,
-            sel!(openPasswordsApp:),
+            sel!(fillPassword:),
         );
-        password_button.setToolTip(Some(&NSString::from_str(&tr!("window-open-passwords"))));
+        password_button.setToolTip(Some(&NSString::from_str(&tr!("window-fill-password-help"))));
         let reader_button = secondary_symbol_button(
             mtm,
             super::reader::READER_SYMBOL,

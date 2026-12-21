@@ -36,6 +36,8 @@ make the page a rounded panel slightly smaller than the window, and surround it 
   the pages it moves to (even on a page skipped because it is already in the target language). The shield toggles per domain of the current page and shows `shield.slash` when blocking is off.
   The key (`key`, `window/passwords.rs`) appears only when the page has an `input[type=password]`. A script running in the client world
   (`MutationObserver`) watches for such fields and reports changes via `noctisPasswordField`. It also checks on load completion (for pages restored from cache).
+  Clicking it opens a sheet (`present_password_fill`) whose fields come from `prompts::login_fields`, which sets `contentType` to
+  user name / password so that macOS offers AutoFill › Passwords… in them; the HTTP login sheet uses the same fields.
   `setDisplayMode(IconOnly)`.
 - Buttons are `toolbar_button::ToolbarButton` (29pt square, borderless; on hover, draws a rounded background centered on the icon).
   Separate items would get wide spacing from the toolbar, so the left buttons are grouped into one item to control spacing.

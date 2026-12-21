@@ -27,7 +27,11 @@ window-full-screen = Vollbild
 
 window-address-placeholder = Suchbegriff oder Websitenamen eingeben
 window-address-placeholder-private = Privates Surfen – Suchbegriff oder Websitenamen eingeben
-window-open-passwords = App „Passwörter“ öffnen
+window-fill-password-help = Passwort einsetzen
+window-fill-password-title = Passwort für { $host } einsetzen
+window-fill-password-message = Klicke bei gedrückter Control-Taste auf das Feld für den Benutzernamen und wähle „Automatisch ausfüllen“ › „Passwörter …“, um ein in der App „Passwörter“ gesichertes Passwort einzusetzen.
+window-fill-password = Einsetzen
+window-fill-password-no-field = Diese Seite hat kein Passwortfeld zum Ausfüllen.
 window-reader-mode = Reader
 window-translate = Übersetzen
 window-ad-blocking = Werbeblocker

@@ -27,6 +27,7 @@ menu-cut = カット
 menu-copy = コピー
 menu-paste = ペースト
 menu-select-all = すべてを選択
+menu-fill-password = パスワードを入力…
 menu-open-passwords = パスワードアプリを開く
 menu-find = 検索…
 menu-find-next = 次を検索

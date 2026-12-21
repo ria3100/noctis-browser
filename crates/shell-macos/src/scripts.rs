@@ -35,6 +35,8 @@ pub(crate) const CONSOLE_CAPTURE: &str = expression!("console-capture.js");
 pub(crate) const FAVICON: &str = expression!("favicon.js");
 /// Evaluates to whether there was a video to toggle Picture in Picture for.
 pub(crate) const PICTURE_IN_PICTURE: &str = expression!("picture-in-picture.js");
+/// A function `(userName, password) => boolean` that fills the page's login form.
+pub(crate) const PASSWORD_FILL: &str = expression!("password-fill.js");
 /// Evaluates to a [`Selection`] as JSON, or null.
 pub(crate) const SELECTION: &str = expression!("selection.js");
 /// Evaluate to a [`Collected`] as JSON.

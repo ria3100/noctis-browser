@@ -1426,6 +1426,11 @@ define_class!(
             }
         }
 
+        #[unsafe(method(fillPassword:))]
+        fn fill_password_action(&self, _sender: Option<&AnyObject>) {
+            self.present_password_fill();
+        }
+
         #[unsafe(method(openPasswordsApp:))]
         fn open_passwords_app_action(&self, _sender: Option<&AnyObject>) {
             passwords::open_passwords_app();

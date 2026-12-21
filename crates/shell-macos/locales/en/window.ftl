@@ -27,7 +27,11 @@ window-full-screen = Full screen
 
 window-address-placeholder = Search or enter website name
 window-address-placeholder-private = Private Browsing — Search or enter website name
-window-open-passwords = Open the Passwords app
+window-fill-password-help = Fill a password
+window-fill-password-title = Fill password for { $host }
+window-fill-password-message = Control-click the user name field and choose AutoFill › Passwords… to fill in a password saved in the Passwords app.
+window-fill-password = Fill
+window-fill-password-no-field = This page has no password field to fill.
 window-reader-mode = Reader mode
 window-translate = Translate
 window-ad-blocking = Ad blocking

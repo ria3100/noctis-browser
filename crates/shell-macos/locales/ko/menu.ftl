@@ -27,6 +27,7 @@ menu-cut = 오려두기
 menu-copy = 복사하기
 menu-paste = 붙여넣기
 menu-select-all = 전체 선택
+menu-fill-password = 암호 채우기…
 menu-open-passwords = 암호 앱 열기
 menu-find = 찾기…
 menu-find-next = 다음 찾기

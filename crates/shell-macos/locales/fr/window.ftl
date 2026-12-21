@@ -27,7 +27,11 @@ window-full-screen = Plein écran
 
 window-address-placeholder = Rechercher ou saisir le nom d’un site web
 window-address-placeholder-private = Navigation privée — Rechercher ou saisir le nom d’un site web
-window-open-passwords = Ouvrir l’app Mots de passe
+window-fill-password-help = Insérer un mot de passe
+window-fill-password-title = Insérer le mot de passe pour { $host }
+window-fill-password-message = Cliquez sur le champ du nom d’utilisateur en maintenant la touche Contrôle enfoncée, puis choisissez Remplir › Mots de passe… pour insérer un mot de passe enregistré dans l’app Mots de passe.
+window-fill-password = Insérer
+window-fill-password-no-field = Cette page n’a aucun champ de mot de passe à remplir.
 window-reader-mode = Lecteur
 window-translate = Traduire
 window-ad-blocking = Blocage des publicités

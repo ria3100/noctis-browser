@@ -439,6 +439,12 @@ fn edit_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
             NSMenuItem::separatorItem(mtm),
             item(
                 mtm,
+                &tr!("menu-fill-password"),
+                Some(sel!(fillPassword:)),
+                "",
+            ),
+            item(
+                mtm,
                 &tr!("menu-open-passwords"),
                 Some(sel!(openPasswordsApp:)),
                 "",
