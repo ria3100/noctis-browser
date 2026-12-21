@@ -85,7 +85,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   the clock style in `SidebarClock` (JSON); both are changed in the "Appearance" settings pane (「外観」) and the context menu.
   Show, hide, and compact transitions animate over `SIDEBAR_ANIMATION_DURATION` (0.25 s).
 - Rows are `TAB_ROW_HEIGHT` (32pt). The selected row is filled with `labelColor` at `ADDRESS_BAR_FILL_ALPHA` in light mode and `ACTIVE_ROW_DARK_FILL_ALPHA` (slightly whiter) in dark mode (`ui::label_fill_color` follows the theme; the Split View group background uses the same approach).
-  The close button (× at `TAB_CLOSE_SYMBOL_SIZE` 14pt; terminal strip items use 10pt) appears only on the hovered row (`NSTrackingArea` with `InVisibleRect`, `hovered_tab`) (`refresh_row_close`).
+  The close button (× at `TAB_CLOSE_SYMBOL_SIZE` 14pt in a 22pt `RowCloseButton` that shows a rounded background, 6pt corners, under the pointer; terminal strip items use 10pt) appears only on the hovered row (`NSTrackingArea` with `InVisibleRect`, `hovered_tab`) (`refresh_row_close`).
   When the agent is operating a tab, the tab's chat is replying, or a program in the tab's terminal reports that it is running
   (OSC 9;4, sent by Claude Code; considered stopped after 15 s without updates), a yellow dot (`window/tab_activity.rs`, 7pt diameter, `systemYellowColor`)
   replaces the close button unless the row is hovered, blinking between opacity 1 and 0.25 every 0.8 s
@@ -94,7 +94,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   The same slot shows a steady accent-color dot when a terminal needs attention (`tab_activity::Dot::Attention`, `window/terminal_attention.rs`); the blinking yellow dot takes priority. Terminal strip items use the same dots.
   Rows of tabs not loaded yet (restored, asleep) take the favicon saved for the site (`favicon_cache.rs`; per space and host, saved when a favicon downloads); the bookmarks menu uses it too.
   Titles (`window/fading_title.rs`, `FadingTitle`) run under the trailing controls to the row's edge and fade out over 20pt instead of ending in "…";
-  the fade ends 20pt before the edge while the close button, pin or dot shows, 42pt when the audio button shows too (`refresh_row_close`).
+  the fade ends 24pt before the edge while the close button, pin or dot shows, 46pt when the audio button shows too (`refresh_row_close`).
   Row titles are 14pt (`ROW_TITLE_FONT_SIZE`, `row_title_font`), as are "New Tab" and folder and site stack header titles. Rows are 8pt apart (`TAB_LIST_SPACING`); titles start `ROW_TITLE_GAP` (12pt) after the icon, as in "New Tab", space, folder and site stack headers, so they line up.
   The hovered row gets a faint fill (`HOVERED_ROW_FILL_ALPHA` 0.05, dark 0.09); the active row keeps its own fill.
   In compact mode, the hovered row shows an × on a round base (`COMPACT_CLOSE_SIZE` 14pt, `windowBackgroundColor`) at the top-left corner of the favicon.

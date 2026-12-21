@@ -41,9 +41,12 @@ const HOVERED_ROW_FILL_ALPHA: f64 = 0.05;
 const HOVERED_ROW_DARK_FILL_ALPHA: f64 = 0.09;
 /// The title runs under the row's trailing controls and fades out before them: by this much
 /// before the close button (or busy dot), and before the audio button too when it shows.
-const TITLE_CLEAR_INSET: f64 = 20.0;
-const TITLE_CLEAR_INSET_WITH_AUDIO: f64 = 42.0;
+const TITLE_CLEAR_INSET: f64 = 24.0;
+const TITLE_CLEAR_INSET_WITH_AUDIO: f64 = 46.0;
+/// Inset of the close button from the row's trailing edge; its × stays 8pt from the edge.
+const CLOSE_TRAILING: f64 = 5.0;
 use crate::window::fading_title::FadingTitle;
+use crate::window::row_close_button::{ROW_CLOSE_BUTTON_SIZE, RowCloseButton};
 use crate::window::{TabId, WindowController, controller_for_view};
 
 pub(crate) const SIDEBAR_WIDTH: f64 = 240.0;
@@ -179,7 +182,7 @@ pub(crate) struct TabRow {
     pub(crate) icon: Retained<NSImageView>,
     pub(crate) title: Retained<FadingTitle>,
     pub(crate) audio: Retained<NSButton>,
-    pub(crate) close: Retained<NSButton>,
+    pub(crate) close: Retained<RowCloseButton>,
     /// Compact-mode close badge shown over the favicon's top-left on hover.
     pub(crate) compact_close: Retained<NSBox>,
     compact_close_button: Retained<NSButton>,
@@ -217,7 +220,7 @@ fn layout_tab_row_horizontally(
     }
     let close_trailing = close
         .trailingAnchor()
-        .constraintEqualToAnchor_constant(&content.trailingAnchor(), -8.0);
+        .constraintEqualToAnchor_constant(&content.trailingAnchor(), -CLOSE_TRAILING);
     close_trailing.setPriority(500.0);
     close_trailing.setActive(true);
     indent
@@ -449,7 +452,6 @@ impl WindowController {
             close
                 .centerYAnchor()
                 .constraintEqualToAnchor(&content.centerYAnchor()),
-            close.widthAnchor().constraintEqualToConstant(16.0),
             audio
                 .centerYAnchor()
                 .constraintEqualToAnchor(&content.centerYAnchor()),
@@ -487,10 +489,10 @@ impl WindowController {
         }
     }
 
-    fn make_tab_close_button(&self) -> Retained<NSButton> {
+    fn make_tab_close_button(&self) -> Retained<RowCloseButton> {
         let label = tr!("sidebar-close-tab");
-        let close = secondary_symbol_button(self.mtm(), "xmark", &label, self, sel!(closeTabRow:));
-        close.setToolTip(Some(&NSString::from_str(&label)));
+        let close = RowCloseButton::new(self.mtm(), &label, self, sel!(closeTabRow:));
+        close.setImage(row_symbol("xmark", &label).as_deref());
         close.setSymbolConfiguration(Some(
             &NSImageSymbolConfiguration::configurationWithPointSize_weight(
                 TAB_CLOSE_SYMBOL_SIZE,
@@ -498,6 +500,10 @@ impl WindowController {
                 unsafe { objc2_app_kit::NSFontWeightRegular },
             ),
         ));
+        for side in [close.widthAnchor(), close.heightAnchor()] {
+            side.constraintEqualToConstant(ROW_CLOSE_BUTTON_SIZE)
+                .setActive(true);
+        }
         close
     }
 
@@ -644,6 +650,7 @@ impl WindowController {
         );
         row.compact_close
             .setHidden(!(compact && hovered && !tab.pinned));
+        row.close.sync_hover();
         let inset = if !row.audio.isHidden() {
             TITLE_CLEAR_INSET_WITH_AUDIO
         } else if !row.close.isHidden() || dotted {

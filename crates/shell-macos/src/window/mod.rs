@@ -40,6 +40,7 @@ mod recipe_settings;
 mod recipes;
 mod registry;
 pub(crate) mod responsive;
+mod row_close_button;
 mod screenshot;
 pub(crate) mod settings;
 mod settings_panes;
