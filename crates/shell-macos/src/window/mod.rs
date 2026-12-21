@@ -1560,6 +1560,7 @@ define_class!(
         fn close_tab_row(&self, sender: &NSButton) {
             if let Some(id) = TabId::from_tag(sender.tag()) {
                 self.close_tab_confirming(id);
+                self.refresh_hovered_tab_row();
             }
         }
 

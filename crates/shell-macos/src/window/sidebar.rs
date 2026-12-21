@@ -550,12 +550,54 @@ impl WindowController {
             return;
         };
         let current = &self.ivars().hovered_tab;
+        let previous = current.get();
         if hovered {
             current.set(Some(tab.id));
-        } else if current.get() == Some(tab.id) {
+        } else if previous == Some(tab.id) {
             current.set(None);
         }
         self.refresh_row_close(tab, row);
+        // Rows that moved under or away from the pointer get no enter or exit events, so the
+        // previously hovered row may still show its close button.
+        if let Some(previous) = previous.filter(|&p| p != tab.id && current.get() != Some(p))
+            && let Some((tab, row)) = tabs.iter().zip(rows.iter()).find(|(t, _)| t.id == previous)
+        {
+            self.refresh_row_close(tab, row);
+        }
+    }
+
+    /// Marks the row under the pointer as hovered; rows that slid under it (after a tab above
+    /// closed) get no mouse-entered event.
+    pub(crate) fn refresh_hovered_tab_row(&self) {
+        let Some(window) = self.ivars().window.get() else {
+            return;
+        };
+        if let Some(root) = window.contentView() {
+            root.layoutSubtreeIfNeeded();
+        }
+        let point = window.mouseLocationOutsideOfEventStream();
+        let rows = self.ivars().tab_rows.borrow();
+        let tabs = self.ivars().tabs.borrow();
+        let under = tabs.iter().zip(rows.iter()).find_map(|(tab, row)| {
+            let view = &row.background;
+            let local = view.convertPoint_fromView(point, None);
+            let bounds = view.bounds();
+            let inside = !view.isHiddenOrHasHiddenAncestor()
+                && local.x >= 0.0
+                && local.y >= 0.0
+                && local.x < bounds.size.width
+                && local.y < bounds.size.height;
+            inside.then_some(tab.id)
+        });
+        let previous = self.ivars().hovered_tab.replace(under);
+        if previous == under {
+            return;
+        }
+        for (tab, row) in tabs.iter().zip(rows.iter()) {
+            if Some(tab.id) == previous || Some(tab.id) == under {
+                self.refresh_row_close(tab, row);
+            }
+        }
     }
 
     /// Close button only on hover (pinned tabs always show their pin); busy tabs show the busy dot
