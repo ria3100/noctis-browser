@@ -295,6 +295,10 @@ impl Palette {
         self.ivars().owner.get().and_then(Weak::load)
     }
 
+    fn is_private(&self) -> bool {
+        self.owner().is_some_and(|o| o.is_private())
+    }
+
     pub(crate) fn show(&self, window: &NSWindow) {
         let ivars = self.ivars();
         let (Some(panel), Some(field)) = (ivars.panel.get(), ivars.field.get()) else {
@@ -355,7 +359,7 @@ impl Palette {
     }
 
     fn collect(&self, query: &str) -> Vec<Entry> {
-        let mut entries = tab_entries(query, MAX_TABS);
+        let mut entries = tab_entries(query, MAX_TABS, self.is_private());
         // Menu items, only when there is input.
         if !query.is_empty() {
             entries.extend(self.command_entries(query, MAX_COMMANDS));
@@ -426,7 +430,7 @@ impl Palette {
     /// Results after a scope character; `query` is the text after it.
     fn collect_scoped(&self, scope: Scope, query: &str) -> Vec<Entry> {
         match scope {
-            Scope::Tabs => tab_entries(query, MAX_ROWS),
+            Scope::Tabs => tab_entries(query, MAX_ROWS, self.is_private()),
             Scope::Commands => self.command_entries(query, MAX_ROWS),
             Scope::Terminal => {
                 if query.is_empty() {
@@ -723,13 +727,17 @@ fn open_page(owner: &WindowController, url: &url::Url) {
     }
 }
 
-/// Open tabs in all windows whose title or URL contains `query` (all of them when it is empty).
-fn tab_entries(query: &str, limit: usize) -> Vec<Entry> {
+/// Open tabs whose title or URL contains `query` (all of them when it is empty), in windows of
+/// the same kind: private tabs only from a private window, and the reverse.
+fn tab_entries(query: &str, limit: usize, private: bool) -> Vec<Entry> {
     let lower = query.to_lowercase();
     let matches = |text: &str| text.to_lowercase().contains(&lower);
     let spaces = crate::space::all();
     let mut entries = Vec::new();
     for controller in all_controllers() {
+        if controller.is_private() != private {
+            continue;
+        }
         for (id, title, url, space) in controller.tab_summaries() {
             if entries.len() >= limit {
                 return entries;
