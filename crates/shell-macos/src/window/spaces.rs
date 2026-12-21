@@ -263,9 +263,10 @@ impl WindowController {
                 .constraintEqualToAnchor(&content.centerYAnchor()),
             icon.widthAnchor().constraintEqualToConstant(FAVICON_SIZE),
             icon.heightAnchor().constraintEqualToConstant(FAVICON_SIZE),
-            title
-                .leadingAnchor()
-                .constraintEqualToAnchor_constant(&icon.trailingAnchor(), 8.0),
+            title.leadingAnchor().constraintEqualToAnchor_constant(
+                &icon.trailingAnchor(),
+                super::sidebar::ROW_TITLE_GAP,
+            ),
             title
                 .centerYAnchor()
                 .constraintEqualToAnchor(&content.centerYAnchor()),
@@ -576,9 +577,10 @@ impl WindowController {
                 icon.centerYAnchor()
                     .constraintEqualToAnchor(&view.centerYAnchor()),
                 icon.widthAnchor().constraintEqualToConstant(FAVICON_SIZE),
-                title
-                    .leadingAnchor()
-                    .constraintEqualToAnchor_constant(&icon.trailingAnchor(), 8.0),
+                title.leadingAnchor().constraintEqualToAnchor_constant(
+                    &icon.trailingAnchor(),
+                    super::sidebar::ROW_TITLE_GAP,
+                ),
                 title
                     .centerYAnchor()
                     .constraintEqualToAnchor(&view.centerYAnchor()),

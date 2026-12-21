@@ -73,6 +73,13 @@ pub(super) const TAB_ICON_LEADING: f64 = 10.0;
 
 pub(crate) const FAVICON_SIZE: f64 = 16.0;
 
+/// Gap between a row's icon and its title, shared by tab rows, "New Tab" and space headers so
+/// their titles line up.
+pub(crate) const ROW_TITLE_GAP: f64 = 12.0;
+
+/// Vertical gap between rows in the tab list.
+const TAB_LIST_SPACING: f64 = 8.0;
+
 pub(crate) const TAB_CLOSE_SYMBOL_SIZE: f64 = 10.0;
 
 /// Size of the compact-mode close badge at the favicon's top-left, and of its × symbol.
@@ -194,7 +201,7 @@ fn layout_tab_row_horizontally(
         indent.clone(),
         title
             .leadingAnchor()
-            .constraintEqualToAnchor_constant(&icon.trailingAnchor(), 8.0),
+            .constraintEqualToAnchor_constant(&icon.trailingAnchor(), ROW_TITLE_GAP),
         title
             .trailingAnchor()
             .constraintEqualToAnchor(&close.trailingAnchor()),
@@ -243,7 +250,7 @@ fn make_tab_list(
     let tab_list = NSStackView::new(mtm);
     tab_list.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
     tab_list.setAlignment(NSLayoutAttribute::Leading);
-    tab_list.setSpacing(2.0);
+    tab_list.setSpacing(TAB_LIST_SPACING);
     tab_list.setTranslatesAutoresizingMaskIntoConstraints(false);
 
     // SAFETY: FlippedView subclasses NSView and is usable after init.
@@ -312,7 +319,7 @@ impl WindowController {
                 .constraintEqualToConstant(FAVICON_SIZE),
             new_tab
                 .leadingAnchor()
-                .constraintEqualToAnchor_constant(&new_tab_icon.trailingAnchor(), 8.0),
+                .constraintEqualToAnchor_constant(&new_tab_icon.trailingAnchor(), ROW_TITLE_GAP),
             new_tab
                 .heightAnchor()
                 .constraintEqualToConstant(TAB_ROW_HEIGHT),

@@ -428,6 +428,7 @@ impl WindowController {
         let stack =
             NSStackView::stackViewWithViews(&objc2_foundation::NSArray::from_slice(&views), mtm);
         stack.setSpacing(8.0);
+        stack.setCustomSpacing_afterView(super::sidebar::ROW_TITLE_GAP, &icon);
         stack.setTranslatesAutoresizingMaskIntoConstraints(false);
         let content = view.contentView().expect("NSBox has a content view");
         content.addSubview(&stack);
