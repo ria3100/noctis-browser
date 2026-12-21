@@ -18,12 +18,16 @@ mod cookies;
 mod devtools;
 mod exec;
 mod flows;
+mod frames;
+mod input;
 mod inspect;
 mod process;
 mod program;
 mod requests;
 mod server;
 pub(crate) mod translate;
+
+pub(crate) use input::is_agent_key_event;
 
 use std::cell::{Cell, RefCell};
 use std::io::Read;

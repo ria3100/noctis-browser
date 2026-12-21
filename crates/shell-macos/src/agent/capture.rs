@@ -27,7 +27,7 @@ use serde_json::{Value, json};
 
 use super::SessionId;
 use super::exec::{Call, decode, run_page_function, settle, text_argument};
-use crate::scripts::{ActionDone, PageCall, Rect, UploadFile};
+use crate::scripts::{ActionDone, PageCall, PagePoint, Rect, UploadFile};
 
 /// Longest side of a returned image, in pixels, unless full_resolution is set.
 const RETURN_WIDTH: f64 = 1280.0;
@@ -304,14 +304,36 @@ pub(super) fn screenshot(call: Call, web_view: Retained<WKWebView>) {
         };
         let target = web_view.clone();
         return run_page_function(&target, &request, move |result| {
-            match result.and_then(decode::<Rect>) {
-                Ok(rect) => snapshot(
+            let rect = match result.and_then(decode::<Rect>) {
+                Ok(rect) => rect,
+                Err(message) => return call.finish(Err(message)),
+            };
+            // An element in a frame has a rect in the frame's viewport.
+            let corner = PagePoint {
+                x: rect.x,
+                y: rect.y,
+                label: String::new(),
+                viewport: 0.0,
+                native: false,
+            };
+            let reference = call.arguments["ref"].as_str().map(str::to_owned);
+            let target = web_view.clone();
+            super::frames::place(&target, reference.as_deref(), corner, move |corner| {
+                let Some(corner) = corner else {
+                    return call
+                        .finish(Err("could not find where the frame is on the page".into()));
+                };
+                let rect = Rect {
+                    x: corner.x,
+                    y: corner.y,
+                    ..rect
+                };
+                snapshot(
                     &web_view,
                     Some(view_rect(&web_view, &rect)),
                     Box::new(move |image| finish(call, image)),
-                ),
-                Err(message) => call.finish(Err(message)),
-            }
+                );
+            });
         });
     }
     let region = &arguments["region"];

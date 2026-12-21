@@ -20,12 +20,12 @@ use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2_foundation::{NSError, NSString, NSTimer};
-use objc2_web_kit::{WKContentWorld, WKWebView};
+use objc2_web_kit::{WKContentWorld, WKFrameInfo, WKWebView};
 use serde_json::{Value, json};
 
 use super::{SessionId, with_session};
 use crate::cocoa::WebViewExt;
-use crate::scripts::{self, ActionDone, PageCall, Risk, Snapshot, WaitCondition, WaitState};
+use crate::scripts::{self, PageCall, Risk, WaitCondition, WaitState};
 use crate::window::{AgentTab, WindowController, all_controllers, front_controller};
 
 const CONTENT_WORLD: &str = "noctis-agent";
@@ -332,24 +332,18 @@ fn page_tool(call: Call, controller: &WindowController, tab: AgentTab) {
         }),
         "gif_creator" => super::capture::gif(call, &web_view),
         "page_snapshot" => when_loaded(web_view, LOAD_TIMEOUT, move |web_view| {
-            run_page_function(&web_view, &PageCall::Snapshot, move |result| {
-                match result.and_then(decode::<Snapshot>) {
-                    Ok(page) => call.finish(Ok(vec![Content::Text(outline_text(&page))])),
-                    Err(message) => call.finish(Err(message)),
-                }
+            super::frames::snapshot(&web_view, move |result| match result {
+                Ok(outline) => call.finish(Ok(vec![Content::Text(outline)])),
+                Err(message) => call.finish(Err(message)),
             });
         }),
         "page_text" => {
             let max = number(&call.arguments["max_chars"], DEFAULT_TEXT_CHARS);
             when_loaded(web_view, LOAD_TIMEOUT, move |web_view| {
-                run_page_function(
-                    &web_view,
-                    &PageCall::Text { max },
-                    move |result| match result {
-                        Ok(value) => call.text(&value),
-                        Err(message) => call.finish(Err(message)),
-                    },
-                );
+                super::frames::text(&web_view, max, move |result| match result {
+                    Ok(value) => call.text(&value),
+                    Err(message) => call.finish(Err(message)),
+                });
             });
         }
         "page_selection" => {
@@ -630,14 +624,7 @@ fn run_action_now(call: Call, key: u64) {
         _ => None,
     };
     if let Some(action) = action {
-        let target = web_view.clone();
-        run_page_function(&target, &action, move |result| {
-            match result.and_then(decode::<ActionDone>) {
-                Ok(done) => settle(call, web_view, done.done),
-                Err(message) => finish_action_error(call, message),
-            }
-        });
-        return;
+        return super::input::run(call, web_view, action);
     }
     let tool = call.tool.clone();
     match tool.as_str() {
@@ -687,9 +674,9 @@ pub(super) fn settle(call: Call, web_view: Retained<WKWebView>, done: String) {
             }
             // Attach the new page outline so the agent can continue without calling page_snapshot again.
             let target = web_view.clone();
-            run_page_function(&target, &PageCall::Snapshot, move |result| {
-                let outline = if let Ok(page) = result.and_then(decode::<Snapshot>) {
-                    outline_text(&page)
+            super::frames::snapshot(&target, move |result| {
+                let outline = if let Ok(outline) = result {
+                    outline
                 } else {
                     let title = web_view.page_title().map_or_default(|t| t.to_string());
                     let url = web_view
@@ -937,27 +924,44 @@ pub(super) fn number(value: &Value, default: u32) -> u32 {
         .map_or(default, |n| u32::try_from(n).unwrap_or(u32::MAX))
 }
 
-fn outline_text(page: &Snapshot) -> String {
-    format!(
-        "Title: {}\nURL: {}\n\n{}",
-        page.title, page.url, page.outline
-    )
-}
-
-/// Calls an agent page helper and passes its JSON return value.
+/// Calls an agent page helper and passes its JSON return value. Calls with a frame's ref
+/// (`f2e5`) run in that frame.
 pub(super) fn run_page_function(
     web_view: &WKWebView,
     call: &PageCall,
     done: impl FnOnce(Result<Value, String>) + 'static,
 ) {
+    match super::frames::route(web_view, call) {
+        Ok((frame, call)) => run_value_in(web_view, frame.map(|f| f.info).as_deref(), &call, done),
+        Err(message) => done(Err(message)),
+    }
+}
+
+/// [`run_page_function`] in a given frame (`None` for the main frame), without routing refs.
+pub(super) fn run_page_function_in(
+    web_view: &WKWebView,
+    frame: Option<&WKFrameInfo>,
+    call: &PageCall,
+    done: impl FnOnce(Result<Value, String>) + 'static,
+) {
+    let call = serde_json::to_value(call).unwrap_or_default();
+    run_value_in(web_view, frame, &call, done);
+}
+
+fn run_value_in(
+    web_view: &WKWebView,
+    frame: Option<&WKFrameInfo>,
+    call: &Value,
+    done: impl FnOnce(Result<Value, String>) + 'static,
+) {
     let page = scripts::PAGE_AGENT;
-    let expression = scripts::page_call(call);
+    let expression = scripts::page_call_value(call);
     let script = format!(
         "{page}\n;(() => {{ try {{ return JSON.stringify({{ ok: {expression} }}); }} \
          catch (e) {{ return JSON.stringify({{ error: String((e && e.message) || e) }}); }} }})()"
     );
     let world = agent_world(web_view);
-    evaluate(web_view, &script, &world, done);
+    evaluate_in(web_view, frame, &script, &world, done);
 }
 
 /// Async variant of run_page_function: awaits the returned Promise.
@@ -966,8 +970,12 @@ pub(super) fn run_page_function_async(
     call: &PageCall,
     done: impl FnOnce(Result<Value, String>) + 'static,
 ) {
+    let (frame, call) = match super::frames::route(web_view, call) {
+        Ok(routed) => routed,
+        Err(message) => return done(Err(message)),
+    };
     let page = scripts::PAGE_AGENT;
-    let expression = scripts::page_call(call);
+    let expression = scripts::page_call_value(&call);
     let body = format!(
         "{page}\n;try {{ return JSON.stringify({{ ok: await {expression} }}); }} \
          catch (e) {{ return JSON.stringify({{ error: String((e && e.message) || e) }}); }}"
@@ -980,12 +988,14 @@ pub(super) fn run_page_function_async(
         let (result, error) = unsafe { (result.as_ref(), error.as_ref()) };
         done(parse_result(result, error));
     });
-    // SAFETY: Passes the function body, no arguments, the main frame (nil), the world and a correctly typed handler.
+    let frame = frame.map(|f| f.info);
+    // SAFETY: Passes the function body, no arguments, the frame (nil for the main frame), the
+    // world and a correctly typed handler.
     unsafe {
         web_view.callAsyncJavaScript_arguments_inFrame_inContentWorld_completionHandler(
             &NSString::from_str(&body),
             None,
-            None,
+            frame.as_deref(),
             &world,
             Some(&completion),
         );
@@ -1015,6 +1025,17 @@ pub(super) fn evaluate(
     world: &WKContentWorld,
     done: impl FnOnce(Result<Value, String>) + 'static,
 ) {
+    evaluate_in(web_view, None, script, world, done);
+}
+
+/// [`evaluate`] in a given frame (`None` for the main frame).
+fn evaluate_in(
+    web_view: &WKWebView,
+    frame: Option<&WKFrameInfo>,
+    script: &str,
+    world: &WKContentWorld,
+    done: impl FnOnce(Result<Value, String>) + 'static,
+) {
     let done = Cell::new(Some(done));
     let completion = RcBlock::new(move |result: *mut AnyObject, error: *mut NSError| {
         let Some(done) = done.take() else { return };
@@ -1022,11 +1043,12 @@ pub(super) fn evaluate(
         let (result, error) = unsafe { (result.as_ref(), error.as_ref()) };
         done(parse_result(result, error));
     });
-    // SAFETY: Passes the source, the main frame (nil), the world and a correctly typed handler.
+    // SAFETY: Passes the source, the frame (nil for the main frame), the world and a correctly
+    // typed handler.
     unsafe {
         web_view.evaluateJavaScript_inFrame_inContentWorld_completionHandler(
             &NSString::from_str(script),
-            None,
+            frame,
             world,
             Some(&completion),
         );
@@ -1043,7 +1065,7 @@ const SCRIPT_FAILED: &str = "script failed: ";
 const UNEXPECTED_RESULT: &str = "unexpected result from the page: ";
 
 /// Reports an action's error, adding MAY_HAVE_ACTED when it may have been carried out anyway.
-fn finish_action_error(call: Call, message: String) {
+pub(super) fn finish_action_error(call: Call, message: String) {
     let message = if may_have_acted(&call.tool, &call.arguments, &message) {
         format!("{message}{MAY_HAVE_ACTED}")
     } else {

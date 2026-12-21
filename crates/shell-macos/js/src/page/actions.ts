@@ -2,8 +2,12 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Actions are dispatched as synthetic events, without moving the real cursor or using the screen.
+// Synthetic-event actions, used where the app cannot send native events, and the points and
+// focus the app needs to send them.
 import type { ActionDone } from "../generated/ActionDone.ts";
+import type { DragPoints } from "../generated/DragPoints.ts";
+import type { PagePoint } from "../generated/PagePoint.ts";
+import { activeElement, containsComposed, elementAt } from "./dom.ts";
 import { element } from "./refs.ts";
 
 type Scrolled = ActionDone & { at_top?: boolean; at_bottom?: boolean };
@@ -90,13 +94,75 @@ export const resolvePoint = (
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
     // The topmost element at the point, as a real click on e.g. label text would hit.
-    const top = document.elementFromPoint(cx, cy);
-    return { el: top && (el === top || el.contains(top)) ? top : el, x: cx, y: cy, label: ref };
+    const top = elementAt(cx, cy);
+    return { el: top && containsComposed(el, top) ? top : el, x: cx, y: cy, label: ref };
   }
   if (x === null || y === null) throw new Error("give ref, or both x and y");
-  const el = document.elementFromPoint(x, y);
+  const el = elementAt(x, y);
   if (!el) throw new Error(`nothing at (${x}, ${y}); the point must be inside the viewport`);
   return { el, x, y, label: `(${Math.round(x)}, ${Math.round(y)})` };
+};
+
+/** Input types whose native click opens a picker or panel on screen. */
+const PICKER_INPUTS = new Set(["file", "color", "date", "datetime-local", "month", "week", "time"]);
+
+const opensPicker = (el: Element): boolean => {
+  const control = el instanceof HTMLLabelElement ? el.control : el;
+  return (
+    el.closest("select, option") !== null ||
+    control instanceof HTMLSelectElement ||
+    (control instanceof HTMLInputElement && PICKER_INPUTS.has(control.type))
+  );
+};
+
+const inViewport = (x: number, y: number): boolean =>
+  x >= 0 && y >= 0 && x < window.innerWidth && y < window.innerHeight;
+
+/** Whether a native event at the point reaches `el` (not an overlay or another element). */
+const reaches = (el: Element, x: number, y: number): boolean => {
+  if (!inViewport(x, y)) return false;
+  const top = elementAt(x, y);
+  return top !== null && (containsComposed(el, top) || containsComposed(top, el));
+};
+
+const pagePoint = (at: { el: Element; x: number; y: number; label: string }): PagePoint => ({
+  x: at.x,
+  y: at.y,
+  label: at.label,
+  viewport: window.innerWidth,
+  native: !opensPicker(at.el) && reaches(at.el, at.x, at.y),
+});
+
+export const point = (ref: string | null, x: number | null, y: number | null): PagePoint =>
+  pagePoint(resolvePoint(ref, x, y));
+
+const html5Source = (el: Element): boolean => {
+  const source = el.closest('[draggable="true"]') ?? el;
+  return (
+    (source as HTMLElement).draggable ||
+    source instanceof HTMLImageElement ||
+    (source instanceof HTMLAnchorElement && source.href !== "")
+  );
+};
+
+export const dragPoints = (
+  ref: string | null,
+  x: number | null,
+  y: number | null,
+  toRef: string | null,
+  toX: number | null,
+  toY: number | null,
+): DragPoints => {
+  let from = resolvePoint(ref, x, y);
+  const to = resolvePoint(toRef, toX, toY);
+  if (ref) {
+    // Resolving the end may have scrolled; measure the start again.
+    const rect = element(ref).getBoundingClientRect();
+    from = { ...from, x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  }
+  const start = pagePoint(from);
+  // HTML drag and drop would start a drag session that follows the real pointer.
+  return { from: { ...start, native: start.native && !html5Source(from.el) }, to: pagePoint(to) };
 };
 
 let hovered: Element | null = null;
@@ -258,10 +324,7 @@ export const drag = (
   // Resolve the end after scrolling to the start, so its point is in the same viewport.
   const to = resolvePoint(toRef, toX, toY);
   const source = from.el.closest('[draggable="true"]') ?? from.el;
-  const html5 =
-    (source as HTMLElement).draggable ||
-    source instanceof HTMLImageElement ||
-    (source instanceof HTMLAnchorElement && source.href !== "");
+  const html5 = html5Source(from.el);
   moveTo(from.el, from.x, from.y, { modifiers });
   const down = { button: 0, buttons: 1, detail: 1, modifiers };
   pointer(from.el, "pointerdown", from.x, from.y, down);
@@ -288,7 +351,7 @@ export const drag = (
     for (let i = 1; i <= DRAG_STEPS; i++) {
       const px = from.x + ((to.x - from.x) * i) / DRAG_STEPS;
       const py = from.y + ((to.y - from.y) * i) / DRAG_STEPS;
-      const el = document.elementFromPoint(px, py) ?? to.el;
+      const el = elementAt(px, py) ?? to.el;
       dragEvent(source, "drag", px, py);
       if (el !== over) {
         if (over) dragEvent(over, "dragleave", px, py);
@@ -306,7 +369,7 @@ export const drag = (
   for (let i = 1; i <= DRAG_STEPS; i++) {
     const px = from.x + ((to.x - from.x) * i) / DRAG_STEPS;
     const py = from.y + ((to.y - from.y) * i) / DRAG_STEPS;
-    const el = document.elementFromPoint(px, py) ?? to.el;
+    const el = elementAt(px, py) ?? to.el;
     moveTo(el, px, py, { buttons: 1, modifiers });
   }
   const up = { button: 0, buttons: 0, detail: 1, modifiers };
@@ -340,7 +403,7 @@ const describeElement = (el: HTMLElement): string => {
   return label ? `${article} ${kind} ("${label}")` : `${article} ${kind}`;
 };
 
-export const type = (ref: string, text: string, submit: boolean): ActionDone => {
+const textField = (ref: string): HTMLElement => {
   const el = element(ref);
   if (!acceptsText(el)) {
     const hint =
@@ -351,6 +414,28 @@ export const type = (ref: string, text: string, submit: boolean): ActionDone => 
           : "take a new page_snapshot and use the ref of a text field";
     throw new Error(`${ref} is ${describeElement(el)}, not a text field; ${hint}`);
   }
+  return el;
+};
+
+/** Focuses a text field for native typing; whether focus is in it. */
+export const focusText = (ref: string): boolean => {
+  const el = textField(ref);
+  el.scrollIntoView({ block: "center", behavior: "instant" });
+  el.focus({ preventScroll: true });
+  return containsComposed(el, activeElement());
+};
+
+const normalize = (text: string): string => text.replace(/\s+/g, " ").trim();
+
+/** Whether the field holds exactly `text` (contenteditable: ignoring whitespace differences). */
+export const typed = (ref: string, text: string): boolean => {
+  const el = element(ref);
+  if (el.isContentEditable) return normalize(el.innerText) === normalize(text);
+  return (el as HTMLInputElement).value === text;
+};
+
+export const type = (ref: string, text: string, submit: boolean): ActionDone => {
+  const el = textField(ref);
   el.scrollIntoView({ block: "center", behavior: "instant" });
   if (typeof el.focus === "function") el.focus({ preventScroll: true });
   setValue(el, text);
@@ -360,7 +445,7 @@ export const type = (ref: string, text: string, submit: boolean): ActionDone => 
 
 export const pressKey = (key: string, modifierText: string): ActionDone => {
   const modifiers = parseModifiers(modifierText);
-  const el = document.activeElement || document.body;
+  const el = activeElement() || document.body;
   const allowed = press(el, key, modifiers);
   if (allowed && key === "Enter" && el instanceof HTMLInputElement && !modifierText.trim()) {
     return { done: submitFrom(el) };

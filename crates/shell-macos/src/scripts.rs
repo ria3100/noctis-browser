@@ -90,6 +90,38 @@ pub(crate) enum PageCall {
         to_y: Option<f64>,
         modifiers: String,
     },
+    /// Scrolls the element (or point) into view and returns a [`PagePoint`] for native input.
+    Point {
+        #[serde(rename = "ref")]
+        reference: Option<String>,
+        x: Option<f64>,
+        y: Option<f64>,
+    },
+    /// The start and end of a drag, as [`DragPoints`].
+    DragPoints {
+        #[serde(rename = "ref")]
+        reference: Option<String>,
+        x: Option<f64>,
+        y: Option<f64>,
+        to_ref: Option<String>,
+        to_x: Option<f64>,
+        to_y: Option<f64>,
+    },
+    /// Focuses a text field for native typing; whether it took focus.
+    FocusText {
+        #[serde(rename = "ref")]
+        reference: String,
+    },
+    /// Whether a text field now holds exactly `text`.
+    Typed {
+        #[serde(rename = "ref")]
+        reference: String,
+        text: String,
+    },
+    /// This frame's viewport size and URL ([`FrameSize`]).
+    FrameSize,
+    /// Where the frame elements in this document show their frames ([`FrameBoxes`]).
+    FrameBoxes,
     /// Scrolls the element into view and returns its [`Rect`].
     Rect {
         #[serde(rename = "ref")]
@@ -193,6 +225,54 @@ pub(crate) struct Snapshot {
 #[ts(export)]
 pub(crate) struct ActionDone {
     pub(crate) done: String,
+}
+
+/// A point in the viewport, in CSS pixels, for native input.
+#[derive(Deserialize, Serialize, TS)]
+#[ts(export)]
+pub(crate) struct PagePoint {
+    pub(crate) x: f64,
+    pub(crate) y: f64,
+    /// How to name the target in the result (the ref or the point).
+    pub(crate) label: String,
+    /// Viewport width in CSS pixels, to convert to view coordinates.
+    pub(crate) viewport: f64,
+    /// False where native events would open on-screen UI (pickers) or hit another element.
+    pub(crate) native: bool,
+}
+
+#[derive(Deserialize, Serialize, TS)]
+#[ts(export)]
+pub(crate) struct DragPoints {
+    pub(crate) from: PagePoint,
+    pub(crate) to: PagePoint,
+}
+
+#[derive(Deserialize, Serialize, TS)]
+#[ts(export)]
+pub(crate) struct FrameSize {
+    pub(crate) width: f64,
+    pub(crate) height: f64,
+    pub(crate) url: String,
+}
+
+/// The content box of a frame element, in the document's viewport CSS pixels.
+#[derive(Deserialize, Serialize, TS)]
+#[ts(export)]
+pub(crate) struct FrameBox {
+    pub(crate) x: f64,
+    pub(crate) y: f64,
+    pub(crate) width: f64,
+    pub(crate) height: f64,
+    pub(crate) src: String,
+}
+
+#[derive(Deserialize, Serialize, TS)]
+#[ts(export)]
+pub(crate) struct FrameBoxes {
+    /// The document's viewport width in CSS pixels.
+    pub(crate) viewport: f64,
+    pub(crate) frames: Vec<FrameBox>,
 }
 
 #[derive(Deserialize, Serialize, TS)]
@@ -443,12 +523,9 @@ pub(crate) struct Selection {
     pub(crate) h: f64,
 }
 
-/// Builds the expression that calls the agent page helpers.
-pub(crate) fn page_call(call: &PageCall) -> String {
-    format!(
-        "globalThis.__noctisAgent.call({})",
-        serde_json::to_string(call).unwrap_or_default()
-    )
+/// Builds the expression that calls the agent page helpers with a serialized [`PageCall`].
+pub(crate) fn page_call_value(call: &serde_json::Value) -> String {
+    format!("globalThis.__noctisAgent.call({call})")
 }
 
 /// Builds the expression that calls the agent developer tools.

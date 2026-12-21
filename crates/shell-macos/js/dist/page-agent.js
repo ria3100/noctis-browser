@@ -1,5 +1,27 @@
 // Generated from crates/shell-macos/js by `pnpm build`. Do not edit.
 (function() {
+	// src/page/dom.ts
+	/** The innermost element at a viewport point, descending into open shadow roots. */
+	const elementAt = (x, y) => {
+		let el = document.elementFromPoint(x, y);
+		while (el?.shadowRoot) {
+			const inner = el.shadowRoot.elementFromPoint(x, y);
+			if (!inner || inner === el) break;
+			el = inner;
+		}
+		return el;
+	};
+	/** Whether `node` is `root` or inside it, crossing shadow root boundaries. */
+	const containsComposed = (root, node) => {
+		for (let n = node; n; n = n.parentNode ?? (n instanceof ShadowRoot ? n.host : null)) if (n === root) return true;
+		return false;
+	};
+	/** The focused element, descending into open shadow roots. */
+	const activeElement = () => {
+		let el = document.activeElement;
+		while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+		return el;
+	};
 	// src/page/refs.ts
 	const refs = /* @__PURE__ */ new Map();
 	const refOf = /* @__PURE__ */ new WeakMap();
@@ -90,22 +112,75 @@
 			const rect = el.getBoundingClientRect();
 			const cx = rect.left + rect.width / 2;
 			const cy = rect.top + rect.height / 2;
-			const top = document.elementFromPoint(cx, cy);
+			const top = elementAt(cx, cy);
 			return {
-				el: top && (el === top || el.contains(top)) ? top : el,
+				el: top && containsComposed(el, top) ? top : el,
 				x: cx,
 				y: cy,
 				label: ref
 			};
 		}
 		if (x === null || y === null) throw new Error("give ref, or both x and y");
-		const el = document.elementFromPoint(x, y);
+		const el = elementAt(x, y);
 		if (!el) throw new Error(`nothing at (${x}, ${y}); the point must be inside the viewport`);
 		return {
 			el,
 			x,
 			y,
 			label: `(${Math.round(x)}, ${Math.round(y)})`
+		};
+	};
+	/** Input types whose native click opens a picker or panel on screen. */
+	const PICKER_INPUTS = /* @__PURE__ */ new Set([
+		"file",
+		"color",
+		"date",
+		"datetime-local",
+		"month",
+		"week",
+		"time"
+	]);
+	const opensPicker = (el) => {
+		const control = el instanceof HTMLLabelElement ? el.control : el;
+		return el.closest("select, option") !== null || control instanceof HTMLSelectElement || control instanceof HTMLInputElement && PICKER_INPUTS.has(control.type);
+	};
+	const inViewport = (x, y) => x >= 0 && y >= 0 && x < window.innerWidth && y < window.innerHeight;
+	/** Whether a native event at the point reaches `el` (not an overlay or another element). */
+	const reaches = (el, x, y) => {
+		if (!inViewport(x, y)) return false;
+		const top = elementAt(x, y);
+		return top !== null && (containsComposed(el, top) || containsComposed(top, el));
+	};
+	const pagePoint = (at) => ({
+		x: at.x,
+		y: at.y,
+		label: at.label,
+		viewport: window.innerWidth,
+		native: !opensPicker(at.el) && reaches(at.el, at.x, at.y)
+	});
+	const point = (ref, x, y) => pagePoint(resolvePoint(ref, x, y));
+	const html5Source = (el) => {
+		const source = el.closest("[draggable=\"true\"]") ?? el;
+		return source.draggable || source instanceof HTMLImageElement || source instanceof HTMLAnchorElement && source.href !== "";
+	};
+	const dragPoints = (ref, x, y, toRef, toX, toY) => {
+		let from = resolvePoint(ref, x, y);
+		const to = resolvePoint(toRef, toX, toY);
+		if (ref) {
+			const rect = element(ref).getBoundingClientRect();
+			from = {
+				...from,
+				x: rect.left + rect.width / 2,
+				y: rect.top + rect.height / 2
+			};
+		}
+		const start = pagePoint(from);
+		return {
+			from: {
+				...start,
+				native: start.native && !html5Source(from.el)
+			},
+			to: pagePoint(to)
 		};
 	};
 	let hovered = null;
@@ -285,7 +360,7 @@
 		const from = resolvePoint(ref, x, y);
 		const to = resolvePoint(toRef, toX, toY);
 		const source = from.el.closest("[draggable=\"true\"]") ?? from.el;
-		const html5 = source.draggable || source instanceof HTMLImageElement || source instanceof HTMLAnchorElement && source.href !== "";
+		const html5 = html5Source(from.el);
 		moveTo(from.el, from.x, from.y, { modifiers });
 		const down = {
 			button: 0,
@@ -314,7 +389,7 @@
 			for (let i = 1; i <= DRAG_STEPS; i++) {
 				const px = from.x + (to.x - from.x) * i / DRAG_STEPS;
 				const py = from.y + (to.y - from.y) * i / DRAG_STEPS;
-				const el = document.elementFromPoint(px, py) ?? to.el;
+				const el = elementAt(px, py) ?? to.el;
 				dragEvent(source, "drag", px, py);
 				if (el !== over) {
 					if (over) dragEvent(over, "dragleave", px, py);
@@ -330,7 +405,7 @@
 		for (let i = 1; i <= DRAG_STEPS; i++) {
 			const px = from.x + (to.x - from.x) * i / DRAG_STEPS;
 			const py = from.y + (to.y - from.y) * i / DRAG_STEPS;
-			const el = document.elementFromPoint(px, py) ?? to.el;
+			const el = elementAt(px, py) ?? to.el;
 			moveTo(el, px, py, {
 				buttons: 1,
 				modifiers
@@ -365,12 +440,33 @@
 		const article = /^[aeiou]/.test(kind) ? "an" : "a";
 		return label ? `${article} ${kind} ("${label}")` : `${article} ${kind}`;
 	};
-	const type = (ref, text, submit) => {
+	const textField = (ref) => {
 		const el = element(ref);
 		if (!acceptsText(el)) {
 			const hint = el instanceof HTMLInputElement && el.type === "file" ? "use upload_file or upload_image" : el instanceof HTMLSelectElement ? "use select_option" : "take a new page_snapshot and use the ref of a text field";
 			throw new Error(`${ref} is ${describeElement(el)}, not a text field; ${hint}`);
 		}
+		return el;
+	};
+	/** Focuses a text field for native typing; whether focus is in it. */
+	const focusText = (ref) => {
+		const el = textField(ref);
+		el.scrollIntoView({
+			block: "center",
+			behavior: "instant"
+		});
+		el.focus({ preventScroll: true });
+		return containsComposed(el, activeElement());
+	};
+	const normalize = (text) => text.replace(/\s+/g, " ").trim();
+	/** Whether the field holds exactly `text` (contenteditable: ignoring whitespace differences). */
+	const typed = (ref, text) => {
+		const el = element(ref);
+		if (el.isContentEditable) return normalize(el.innerText) === normalize(text);
+		return el.value === text;
+	};
+	const type = (ref, text, submit) => {
+		const el = textField(ref);
 		el.scrollIntoView({
 			block: "center",
 			behavior: "instant"
@@ -382,7 +478,7 @@
 	};
 	const pressKey = (key, modifierText) => {
 		const modifiers = parseModifiers(modifierText);
-		const el = document.activeElement || document.body;
+		const el = activeElement() || document.body;
 		if (press(el, key, modifiers) && key === "Enter" && el instanceof HTMLInputElement && !modifierText.trim()) return { done: submitFrom(el) };
 		return { done: `pressed ${modifierText ? `${modifierText}+` : ""}${key}` };
 	};
@@ -413,6 +509,36 @@
 			at_bottom: window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2
 		};
 	};
+	// src/page/frames.ts
+	const frameSize = () => ({
+		width: window.innerWidth,
+		height: window.innerHeight,
+		url: location.href
+	});
+	const frameOwners = (root, found) => {
+		for (const el of root.querySelectorAll("*")) {
+			if (el instanceof HTMLIFrameElement || el instanceof HTMLFrameElement) found.push(el);
+			if (el.shadowRoot) frameOwners(el.shadowRoot, found);
+		}
+		return found;
+	};
+	/** The content boxes of the frame elements in this document, in viewport CSS pixels. */
+	const frameBoxes = () => ({
+		viewport: window.innerWidth,
+		frames: frameOwners(document, []).map((el) => {
+			const rect = el.getBoundingClientRect();
+			const style = getComputedStyle(el);
+			const left = el.clientLeft + parseFloat(style.paddingLeft);
+			const top = el.clientTop + parseFloat(style.paddingTop);
+			return {
+				x: rect.left + left,
+				y: rect.top + top,
+				width: el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+				height: el.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom),
+				src: el.src || ""
+			};
+		})
+	});
 	// src/shared/secret.ts
 	const SECRET_AUTOCOMPLETE = /* @__PURE__ */ new Set([
 		"current-password",
@@ -450,6 +576,8 @@
 	};
 	// src/page/outline.ts
 	const MAX_ELEMENTS = 600;
+	/** Nested open shadow roots to look into. */
+	const MAX_SHADOW_DEPTH = 8;
 	const INTERACTIVE_ROLES = /* @__PURE__ */ new Set([
 		"button",
 		"link",
@@ -506,7 +634,8 @@
 		if (aria) return clean(aria);
 		const by = el.getAttribute("aria-labelledby");
 		if (by) {
-			const text = by.split(" ").map((id) => document.getElementById(id)?.innerText || "").join(" ");
+			const root = el.getRootNode();
+			const text = by.split(" ").map((id) => root.getElementById?.(id)?.innerText || "").join(" ");
 			if (clean(text)) return clean(text);
 		}
 		const labels = el.labels;
@@ -523,51 +652,79 @@
 			"reset"
 		].includes(input.type) ? input.value : "") || el.querySelector?.("img[alt]")?.getAttribute("alt") || "");
 	};
+	const DIALOG_ROLES = /* @__PURE__ */ new Set(["dialog", "alertdialog"]);
+	/** States shown after an element, as the accessibility tree reports them. */
+	const states = (el, r) => {
+		let text = "";
+		const aria = (name) => el.getAttribute(`aria-${name}`);
+		if ((r === "checkbox" || r === "radio" || r === "switch" || r === "menuitemcheckbox" || r === "menuitemradio") && (el.checked || aria("checked") === "true")) text += " checked";
+		if (aria("checked") === "mixed" || el.indeterminate) text += " mixed";
+		if (aria("pressed") === "true") text += " pressed";
+		if (aria("selected") === "true" || el instanceof HTMLOptionElement && el.selected) text += " selected";
+		const expanded = aria("expanded");
+		if (expanded === "true" || el.localName === "summary" && el.parentElement?.hasAttribute("open")) text += " expanded";
+		else if (expanded === "false" || el.localName === "summary") text += " collapsed";
+		if (el.required || aria("required") === "true") text += " required";
+		if (aria("invalid") === "true") text += " invalid";
+		if (el.disabled || aria("disabled") === "true") text += " disabled";
+		return text;
+	};
+	const describe = (el, r, tag) => {
+		let line = `[${remember(el)}] ${r} "${label(el)}"`;
+		if (r === "link") {
+			const href = el.getAttribute("href");
+			if (href && !href.startsWith("javascript:")) line += ` -> ${clean(href, 120)}`;
+		}
+		if (r === "textbox" || r === "searchbox" || r === "combobox") {
+			const select = el;
+			const value = tag === "select" ? select.selectedOptions[0]?.innerText : el.value ?? el.innerText;
+			if (value) line += isSecretField(el) ? ` (${el.type === "password" ? "password" : "secret"}, filled)` : ` value="${clean(value, 60)}"`;
+			if (tag === "select") {
+				const options = Array.from(select.options).slice(0, 30).map((o) => JSON.stringify(clean(o.label, 30)));
+				line += ` options=[${options.join(", ")}]`;
+			}
+		}
+		const files = el.files;
+		if (r === "file" && files?.length) line += ` files=[${Array.from(files).map((f) => JSON.stringify(clean(f.name, 40))).join(", ")}]`;
+		line += states(el, r);
+		if (el === activeElement()) line += " focused";
+		return line;
+	};
 	const snapshot = () => {
 		forgetGone();
 		const lines = [];
 		let count = 0;
 		let truncated = false;
-		const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_ELEMENT);
-		for (let node = walker.currentNode; node; node = walker.nextNode()) {
-			const el = node;
-			if (count >= MAX_ELEMENTS) {
-				truncated = true;
-				break;
-			}
-			const tag = el.tagName.toLowerCase();
-			if (tag === "script" || tag === "style" || tag === "noscript" || tag === "template") continue;
-			if (/^h[1-6]$/.test(tag)) {
-				if (visible(el) && clean(el.innerText)) {
-					lines.push("#".repeat(Number(tag[1])) + " " + clean(el.innerText, 120));
-					count++;
+		const walk = (root, depth) => {
+			const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+			for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+				if (count >= MAX_ELEMENTS) {
+					truncated = true;
+					return;
 				}
-				continue;
-			}
-			const r = role(el);
-			if (!r || !INTERACTIVE_ROLES.has(r) || !visible(el)) continue;
-			if (el.closest("[aria-hidden=true]") || el.disabled) continue;
-			count++;
-			let line = `[${remember(el)}] ${r} "${label(el)}"`;
-			if (r === "link") {
-				const href = el.getAttribute("href");
-				if (href && !href.startsWith("javascript:")) line += ` -> ${clean(href, 120)}`;
-			}
-			if (r === "textbox" || r === "searchbox" || r === "combobox") {
-				const select = el;
-				const value = tag === "select" ? select.selectedOptions[0]?.innerText : el.value ?? el.innerText;
-				if (value) line += isSecretField(el) ? ` (${el.type === "password" ? "password" : "secret"}, filled)` : ` value="${clean(value, 60)}"`;
-				if (tag === "select") {
-					const options = Array.from(select.options).slice(0, 30).map((o) => JSON.stringify(clean(o.label, 30)));
-					line += ` options=[${options.join(", ")}]`;
+				const el = node;
+				const tag = el.tagName.toLowerCase();
+				if (tag === "script" || tag === "style" || tag === "noscript" || tag === "template") continue;
+				if (/^h[1-6]$/.test(tag)) {
+					if (visible(el) && clean(el.innerText)) {
+						lines.push("#".repeat(Number(tag[1])) + " " + clean(el.innerText, 120));
+						count++;
+					}
+				} else {
+					const r = role(el);
+					if ((r !== null && DIALOG_ROLES.has(r) || tag === "dialog" && el.hasAttribute("open")) && visible(el)) {
+						const modal = el.getAttribute("aria-modal") === "true" || el.matches(":modal");
+						lines.push(`${modal ? "modal " : ""}dialog "${label(el) || clean(el.innerText, 60)}":`);
+						count++;
+					} else if (r && INTERACTIVE_ROLES.has(r) && visible(el) && !el.closest("[aria-hidden=true]")) {
+						count++;
+						lines.push(describe(el, r, tag));
+					}
 				}
+				if (el.shadowRoot && depth < MAX_SHADOW_DEPTH) walk(el.shadowRoot, depth + 1);
 			}
-			const files = el.files;
-			if (r === "file" && files?.length) line += ` files=[${Array.from(files).map((f) => JSON.stringify(clean(f.name, 40))).join(", ")}]`;
-			if ((r === "checkbox" || r === "radio" || r === "switch") && (el.checked || el.getAttribute("aria-checked") === "true")) line += " checked";
-			if (el === document.activeElement) line += " focused";
-			lines.push(line);
-		}
+		};
+		walk(document.body || document.documentElement, 0);
 		if (truncated) lines.push(`(only the first ${MAX_ELEMENTS} elements are listed)`);
 		return {
 			title: document.title,
@@ -1244,7 +1401,7 @@
 		return null;
 	};
 	const risk = (tool, ref, x, y, submit) => {
-		const el = tool === "press_key" ? document.activeElement : ref ? element(ref) : x !== null && y !== null ? document.elementFromPoint(x, y) : null;
+		const el = tool === "press_key" ? activeElement() : ref ? element(ref) : x !== null && y !== null ? elementAt(x, y) : null;
 		if (!el || el === document.body) return { reason: null };
 		if (tool === "type") {
 			if (el instanceof HTMLInputElement && el.type === "password") return { reason: { kind: "password_input" } };
@@ -1334,6 +1491,12 @@
 		click: (a) => click(a.ref, a.x, a.y, a.button, a.count, a.modifiers),
 		hover: (a) => hover(a.ref, a.x, a.y),
 		drag: (a) => drag(a.ref, a.x, a.y, a.to_ref, a.to_x, a.to_y, a.modifiers),
+		point: (a) => point(a.ref, a.x, a.y),
+		drag_points: (a) => dragPoints(a.ref, a.x, a.y, a.to_ref, a.to_x, a.to_y),
+		focus_text: (a) => focusText(a.ref),
+		typed: (a) => typed(a.ref, a.text),
+		frame_size: () => frameSize(),
+		frame_boxes: () => frameBoxes(),
 		rect: (a) => rect(a.ref, a.selector),
 		drop: (a) => drop(a.ref, a.file),
 		metrics: () => metrics(),

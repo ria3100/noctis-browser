@@ -10,6 +10,7 @@ import type { RiskReason } from "../generated/RiskReason.ts";
 import { isSecretField } from "../shared/secret.ts";
 import { clean } from "../shared/text.ts";
 import { element } from "./refs.ts";
+import { activeElement, elementAt } from "./dom.ts";
 
 // Words for purchases, payments, deletion, cancellation and transfers in the UI languages, matched
 // anywhere in a label (with `’` read as `'`). A leading `^` matches only at the start of a word.
@@ -361,11 +362,11 @@ export const risk = (
 ): Risk => {
   const el =
     tool === "press_key"
-      ? document.activeElement
+      ? activeElement()
       : ref
         ? element(ref)
         : x !== null && y !== null
-          ? document.elementFromPoint(x, y)
+          ? elementAt(x, y)
           : null;
   if (!el || el === document.body) return { reason: null };
   if (tool === "type") {

@@ -6,9 +6,12 @@
 import type { Snapshot } from "../generated/Snapshot.ts";
 import { isSecretField } from "../shared/secret.ts";
 import { clean } from "../shared/text.ts";
+import { activeElement } from "./dom.ts";
 import { forgetGone, remember } from "./refs.ts";
 
 const MAX_ELEMENTS = 600;
+/** Nested open shadow roots to look into. */
+const MAX_SHADOW_DEPTH = 8;
 const INTERACTIVE_ROLES = new Set([
   "button",
   "link",
@@ -65,9 +68,10 @@ export const label = (el: HTMLElement): string => {
   if (aria) return clean(aria);
   const by = el.getAttribute("aria-labelledby");
   if (by) {
+    const root = el.getRootNode() as Document | ShadowRoot;
     const text = by
       .split(" ")
-      .map((id) => document.getElementById(id)?.innerText || "")
+      .map((id) => root.getElementById?.(id)?.innerText || "")
       .join(" ");
     if (clean(text)) return clean(text);
   }
@@ -89,73 +93,121 @@ export const label = (el: HTMLElement): string => {
   );
 };
 
+const DIALOG_ROLES = new Set(["dialog", "alertdialog"]);
+
+/** States shown after an element, as the accessibility tree reports them. */
+const states = (el: HTMLElement, r: string): string => {
+  let text = "";
+  const aria = (name: string) => el.getAttribute(`aria-${name}`);
+  if (
+    (r === "checkbox" ||
+      r === "radio" ||
+      r === "switch" ||
+      r === "menuitemcheckbox" ||
+      r === "menuitemradio") &&
+    ((el as HTMLInputElement).checked || aria("checked") === "true")
+  ) {
+    text += " checked";
+  }
+  if (aria("checked") === "mixed" || (el as HTMLInputElement).indeterminate) text += " mixed";
+  if (aria("pressed") === "true") text += " pressed";
+  if (aria("selected") === "true" || (el instanceof HTMLOptionElement && el.selected)) {
+    text += " selected";
+  }
+  const expanded = aria("expanded");
+  if (
+    expanded === "true" ||
+    (el.localName === "summary" && el.parentElement?.hasAttribute("open"))
+  ) {
+    text += " expanded";
+  } else if (expanded === "false" || el.localName === "summary") {
+    text += " collapsed";
+  }
+  if ((el as HTMLInputElement).required || aria("required") === "true") text += " required";
+  if (aria("invalid") === "true") text += " invalid";
+  if ((el as HTMLButtonElement).disabled || aria("disabled") === "true") text += " disabled";
+  return text;
+};
+
+const describe = (el: HTMLElement, r: string, tag: string): string => {
+  const ref = remember(el);
+  let line = `[${ref}] ${r} "${label(el)}"`;
+  if (r === "link") {
+    const href = el.getAttribute("href");
+    if (href && !href.startsWith("javascript:")) line += ` -> ${clean(href, 120)}`;
+  }
+  if (r === "textbox" || r === "searchbox" || r === "combobox") {
+    const select = el as HTMLSelectElement;
+    const value =
+      tag === "select"
+        ? select.selectedOptions[0]?.innerText
+        : ((el as HTMLInputElement).value ?? el.innerText);
+    if (value) {
+      line += isSecretField(el)
+        ? ` (${el.type === "password" ? "password" : "secret"}, filled)`
+        : ` value="${clean(value, 60)}"`;
+    }
+    if (tag === "select") {
+      const options = Array.from(select.options)
+        .slice(0, 30)
+        .map((o) => JSON.stringify(clean(o.label, 30)));
+      line += ` options=[${options.join(", ")}]`;
+    }
+  }
+  const files = (el as HTMLInputElement).files;
+  if (r === "file" && files?.length) {
+    line += ` files=[${Array.from(files)
+      .map((f) => JSON.stringify(clean(f.name, 40)))
+      .join(", ")}]`;
+  }
+  line += states(el, r);
+  if (el === activeElement()) line += " focused";
+  return line;
+};
+
 export const snapshot = (): Snapshot => {
   forgetGone();
   const lines: string[] = [];
   let count = 0;
   let truncated = false;
-  const walker = document.createTreeWalker(
-    document.body || document.documentElement,
-    NodeFilter.SHOW_ELEMENT,
-  );
-  for (let node: Node | null = walker.currentNode; node; node = walker.nextNode()) {
-    const el = node as HTMLElement;
-    if (count >= MAX_ELEMENTS) {
-      truncated = true;
-      break;
-    }
-    const tag = el.tagName.toLowerCase();
-    if (tag === "script" || tag === "style" || tag === "noscript" || tag === "template") continue;
-    if (/^h[1-6]$/.test(tag)) {
-      if (visible(el) && clean(el.innerText)) {
-        lines.push("#".repeat(Number(tag[1])) + " " + clean(el.innerText, 120));
-        count++;
+  // Walks a document or shadow root, then the open shadow roots inside it in place.
+  const walk = (root: Node, depth: number): void => {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (count >= MAX_ELEMENTS) {
+        truncated = true;
+        return;
       }
-      continue;
-    }
-    const r = role(el);
-    if (!r || !INTERACTIVE_ROLES.has(r) || !visible(el)) continue;
-    if (el.closest("[aria-hidden=true]") || (el as HTMLButtonElement).disabled) continue;
-    count++;
-    const ref = remember(el);
-    let line = `[${ref}] ${r} "${label(el)}"`;
-    if (r === "link") {
-      const href = el.getAttribute("href");
-      if (href && !href.startsWith("javascript:")) line += ` -> ${clean(href, 120)}`;
-    }
-    if (r === "textbox" || r === "searchbox" || r === "combobox") {
-      const select = el as HTMLSelectElement;
-      const value =
-        tag === "select"
-          ? select.selectedOptions[0]?.innerText
-          : ((el as HTMLInputElement).value ?? el.innerText);
-      if (value) {
-        line += isSecretField(el)
-          ? ` (${el.type === "password" ? "password" : "secret"}, filled)`
-          : ` value="${clean(value, 60)}"`;
+      const el = node as HTMLElement;
+      const tag = el.tagName.toLowerCase();
+      if (tag === "script" || tag === "style" || tag === "noscript" || tag === "template") continue;
+      if (/^h[1-6]$/.test(tag)) {
+        if (visible(el) && clean(el.innerText)) {
+          lines.push("#".repeat(Number(tag[1])) + " " + clean(el.innerText, 120));
+          count++;
+        }
+      } else {
+        const r = role(el);
+        const dialog =
+          (r !== null && DIALOG_ROLES.has(r)) || (tag === "dialog" && el.hasAttribute("open"));
+        if (dialog && visible(el)) {
+          const modal = el.getAttribute("aria-modal") === "true" || el.matches(":modal");
+          lines.push(`${modal ? "modal " : ""}dialog "${label(el) || clean(el.innerText, 60)}":`);
+          count++;
+        } else if (
+          r &&
+          INTERACTIVE_ROLES.has(r) &&
+          visible(el) &&
+          !el.closest("[aria-hidden=true]")
+        ) {
+          count++;
+          lines.push(describe(el, r, tag));
+        }
       }
-      if (tag === "select") {
-        const options = Array.from(select.options)
-          .slice(0, 30)
-          .map((o) => JSON.stringify(clean(o.label, 30)));
-        line += ` options=[${options.join(", ")}]`;
-      }
+      if (el.shadowRoot && depth < MAX_SHADOW_DEPTH) walk(el.shadowRoot, depth + 1);
     }
-    const files = (el as HTMLInputElement).files;
-    if (r === "file" && files?.length) {
-      line += ` files=[${Array.from(files)
-        .map((f) => JSON.stringify(clean(f.name, 40)))
-        .join(", ")}]`;
-    }
-    if (
-      (r === "checkbox" || r === "radio" || r === "switch") &&
-      ((el as HTMLInputElement).checked || el.getAttribute("aria-checked") === "true")
-    ) {
-      line += " checked";
-    }
-    if (el === document.activeElement) line += " focused";
-    lines.push(line);
-  }
+  };
+  walk(document.body || document.documentElement, 0);
   if (truncated) lines.push(`(only the first ${MAX_ELEMENTS} elements are listed)`);
   return { title: document.title, url: location.href, outline: lines.join("\n") };
 };

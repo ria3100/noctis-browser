@@ -104,14 +104,14 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "page_snapshot",
         kind: ToolKind::Read,
-        description: "Get an outline of the page's headings and interactive elements. Each element has a ref (e.g. \"e12\") to use with click, type and select_option. An element keeps the same ref while it stays on the page. Action tools (click, hover, drag, type, press_key, select_option, scroll, navigate, back, forward, reload, open_tab) already return this outline for the page after the action, so do not call page_snapshot after them.",
+        description: "Get an outline of the page's headings, dialogs and interactive elements with their states (checked, expanded, pressed, selected, required, invalid, disabled, focused), including elements in open shadow roots and in frames (iframes, also from other sites; listed under \"Inside frame f2\"). Each element has a ref (e.g. \"e12\", or \"f2e5\" in a frame) to use with click, type, select_option and the other tools that take a ref. An element keeps the same ref while it stays on the page. Action tools (click, hover, drag, type, press_key, select_option, scroll, navigate, back, forward, reload, open_tab) already return this outline for the page after the action, so do not call page_snapshot after them.",
         params: &[],
         takes_tab: TabParam::Optional,
     },
     Tool {
         name: "page_text",
         kind: ToolKind::Read,
-        description: "Get the readable text of the page.",
+        description: "Get the readable text of the page, followed by the text of its frames.",
         params: &[p(
             "max_chars",
             "integer",
@@ -191,7 +191,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "click",
         kind: ToolKind::Action,
-        description: "Click an element (ref), or the element at a point in the viewport (x and y in CSS pixels, e.g. from a screenshot). Supports right, middle, double and triple clicks and modifier keys.",
+        description: "Click an element (ref), or the element at a point in the viewport (x and y in CSS pixels, e.g. from a screenshot). Supports right, middle, double and triple clicks and modifier keys. Left clicks are real mouse clicks, which the page treats as the user's; a covered element gets the click at its point, so close what covers it first. Right and middle clicks, and select menus and date, color and file inputs, get script events.",
         params: &[
             REF_OPTIONAL,
             X,
@@ -215,14 +215,14 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "hover",
         kind: ToolKind::Action,
-        description: "Move the pointer over an element (ref) or a point (x and y), e.g. to open a menu that appears on hover. Sends pointer and mouse events; styles that depend only on CSS :hover are not applied.",
+        description: "Move the pointer over an element (ref) or a point (x and y), e.g. to open a menu that appears on hover. While the Noctis window is active this is a real pointer move (CSS :hover applies); otherwise pointer and mouse events are sent by script, and styles that depend only on CSS :hover are not applied.",
         params: &[REF_OPTIONAL, X, Y],
         takes_tab: TabParam::Optional,
     },
     Tool {
         name: "drag",
         kind: ToolKind::Action,
-        description: "Drag from an element or point to another element or point (e.g. to reorder items, move a slider or select a range). Uses HTML drag and drop for draggable elements, pointer and mouse events otherwise.",
+        description: "Drag from an element or point to another element or point (e.g. to reorder items, move a slider or select a range). Draggable elements get HTML drag and drop events by script; other drags are real mouse drags.",
         params: &[
             p("ref", "string", "Element to drag from.", false),
             p(
@@ -257,7 +257,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "type",
         kind: ToolKind::Action,
-        description: "Replace the text of an input or textarea. Set submit to press Enter afterwards.",
+        description: "Replace the text of an input, textarea or editable element, as real text input. Set submit to press Enter afterwards.",
         params: &[
             REF,
             p("text", "string", "Text to enter.", true),
@@ -268,7 +268,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "press_key",
         kind: ToolKind::Action,
-        description: "Press a key on the focused element (e.g. \"Enter\", \"Escape\", \"ArrowDown\", \"Tab\").",
+        description: "Press a key on the focused element (e.g. \"Enter\", \"Escape\", \"ArrowDown\", \"Tab\"). Enter, Tab, Escape, Backspace, Delete, arrows, Home, End, PageUp and PageDown are real key presses (with Shift, Option or Control); character keys and Command shortcuts are sent by script.",
         params: &[
             p("key", "string", "Key name as in KeyboardEvent.key.", true),
             MODIFIERS,

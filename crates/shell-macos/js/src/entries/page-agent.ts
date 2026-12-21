@@ -6,7 +6,20 @@
 // Rust prepends this script to every call; the first run installs `__noctisAgent`, later runs
 // keep that instance so element refs survive.
 import type { PageCall } from "../generated/PageCall.ts";
-import { click, drag, hover, pressKey, scroll, select, type } from "../page/actions.ts";
+import {
+  click,
+  drag,
+  dragPoints,
+  focusText,
+  hover,
+  point,
+  pressKey,
+  scroll,
+  select,
+  type,
+  typed,
+} from "../page/actions.ts";
+import { frameBoxes, frameSize } from "../page/frames.ts";
 import { find, html, inspect, metrics, network } from "../page/inspect.ts";
 import { locate, resolve } from "../page/locator.ts";
 import { snapshot } from "../page/outline.ts";
@@ -36,6 +49,12 @@ const handlers: Handlers = {
   click: (a) => click(a.ref, a.x, a.y, a.button, a.count, a.modifiers),
   hover: (a) => hover(a.ref, a.x, a.y),
   drag: (a) => drag(a.ref, a.x, a.y, a.to_ref, a.to_x, a.to_y, a.modifiers),
+  point: (a) => point(a.ref, a.x, a.y),
+  drag_points: (a) => dragPoints(a.ref, a.x, a.y, a.to_ref, a.to_x, a.to_y),
+  focus_text: (a) => focusText(a.ref),
+  typed: (a) => typed(a.ref, a.text),
+  frame_size: () => frameSize(),
+  frame_boxes: () => frameBoxes(),
   rect: (a) => rect(a.ref, a.selector),
   drop: (a) => drop(a.ref, a.file),
   metrics: () => metrics(),

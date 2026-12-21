@@ -19,7 +19,9 @@ import {
   pressKey,
   type as typeInto,
 } from "../src/page/actions.ts";
+import { containsComposed } from "../src/page/dom.ts";
 import { cssPath, locate, resolve } from "../src/page/locator.ts";
+import { snapshot as outline } from "../src/page/outline.ts";
 import { remember } from "../src/page/refs.ts";
 import { urlMatches, waitFor } from "../src/page/wait.ts";
 
@@ -101,6 +103,36 @@ describe("pointer actions", () => {
     document.addEventListener("keydown", (e) => keys.push(`${e.key}${e.metaKey ? "+meta" : ""}`));
     expect(pressKey("a", "cmd").done).toBe("pressed cmd+a");
     expect(keys).toEqual(["a+meta"]);
+  });
+});
+
+describe("outline", () => {
+  it("lists states, dialogs and elements in open shadow roots", () => {
+    document.body.innerHTML = `
+      <button disabled>Off</button>
+      <button aria-expanded="true" aria-pressed="true">Menu</button>
+      <input type="checkbox" checked required aria-label="Agree">
+      <dialog open aria-label="Notice"><button>OK</button></dialog>
+      <div id="host"></div>`;
+    const host = document.getElementById("host");
+    host
+      ?.attachShadow({ mode: "open" })
+      .append(Object.assign(document.createElement("button"), { textContent: "Inside" }));
+    const lines = outline().outline;
+    expect(lines).toMatch(/button "Off" disabled/);
+    expect(lines).toMatch(/button "Menu" pressed expanded/);
+    expect(lines).toMatch(/checkbox "Agree" checked required/);
+    expect(lines).toMatch(/dialog "Notice":\n\[e\d+\] button "OK"/);
+    expect(lines).toMatch(/button "Inside"/);
+  });
+
+  it("checks containment across shadow roots", () => {
+    document.body.innerHTML = `<div id="host"></div>`;
+    const host = document.getElementById("host") as HTMLElement;
+    const inner = document.createElement("span");
+    host.attachShadow({ mode: "open" }).append(inner);
+    expect(containsComposed(host, inner)).toBe(true);
+    expect(containsComposed(inner, host)).toBe(false);
   });
 });
 

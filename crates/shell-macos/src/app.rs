@@ -10,7 +10,8 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSApplication, NSApplicationDelegate, NSApplicationTerminateReply, NSMenu, NSMenuDelegate,
+    NSApplication, NSApplicationDelegate, NSApplicationTerminateReply, NSEvent, NSMenu,
+    NSMenuDelegate, NSResponder,
 };
 use objc2_foundation::{NSArray, NSNotification, NSObject, NSObjectProtocol, NSURL};
 use url::Url;
@@ -22,6 +23,38 @@ use crate::window::{
 
 /// The app name as shown to the user (menus, window titles).
 pub(crate) const APP_NAME: &str = "Noctis";
+
+define_class!(
+    /// The application object. Drops key events the agent sent to a page that WebKit passes back
+    /// unhandled, so they do not reach the menus or the focused view of the window.
+    #[unsafe(super(NSApplication, NSResponder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "NoctisApplication"]
+    pub(crate) struct Application;
+
+    impl Application {
+        #[unsafe(method(sendEvent:))]
+        fn send_event(&self, event: &NSEvent) {
+            if !crate::agent::is_agent_key_event(event) {
+                // SAFETY: Forwards the event to NSApplication's sendEvent:.
+                let () = unsafe { msg_send![super(self), sendEvent: event] };
+            }
+        }
+    }
+);
+
+/// Creates the shared application as an [`Application`]; call before anything else creates it.
+pub(crate) fn shared_application(mtm: MainThreadMarker) -> Retained<NSApplication> {
+    // SAFETY: sharedApplication on the subclass creates NSApp with that class and returns it.
+    let app: Retained<Application> = unsafe {
+        msg_send![
+            <Application as objc2::ClassType>::class(),
+            sharedApplication
+        ]
+    };
+    let _ = mtm;
+    Retained::into_super(app)
+}
 
 define_class!(
     /// App delegate and bookmarks menu delegate; per-window handling lives in WindowController.

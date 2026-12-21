@@ -12,14 +12,14 @@ use std::collections::HashMap;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{AllocAnyThread, MainThreadMarker, Message, msg_send, sel};
-use objc2_app_kit::{NSEventModifierFlags, NSView};
+use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSView};
 use objc2_foundation::{
     NSBundle, NSError, NSNumber, NSObjectNSKeyValueCoding, NSString, NSURL, NSURLErrorCancelled,
     NSURLRequest, NSURLResponse, NSUUID,
 };
 use objc2_web_kit::{
-    WKNavigation, WKNavigationAction, WKNavigationType, WKPermissionDecision, WKWebView,
-    WKWebViewConfiguration, WKWebsiteDataStore,
+    WKFrameInfo, WKNavigation, WKNavigationAction, WKNavigationType, WKPermissionDecision,
+    WKWebView, WKWebViewConfiguration, WKWebsiteDataStore,
 };
 use url::Url;
 
@@ -225,6 +225,80 @@ pub(crate) fn set_agent_operating(web_view: &WKWebView, operating: bool) {
         if responds {
             let _: () = msg_send![web_view, _setShouldSuppressFirstResponderChanges: operating];
         }
+    }
+}
+
+/// Whether [`frame_tree`] is available (private `_frames:`).
+pub(crate) fn can_list_frames(web_view: &WKWebView) -> bool {
+    responds_to(web_view, sel!(_frames:))
+}
+
+/// Passes the page's frame tree (a `_WKFrameTreeNode` for the main frame, with `info` and
+/// `childFrames`) to `done`; check [`can_list_frames`] first.
+pub(crate) fn frame_tree(
+    web_view: &WKWebView,
+    done: impl FnOnce(Option<Retained<AnyObject>>) + 'static,
+) {
+    let done = std::cell::Cell::new(Some(done));
+    let block = block2::RcBlock::new(move |node: *mut AnyObject| {
+        if let Some(done) = done.take() {
+            // SAFETY: WebKit passes a frame tree node or nil, valid during the call.
+            done(unsafe { Retained::retain(node) });
+        }
+    });
+    // SAFETY: The caller checked that the private method exists; it takes a block receiving
+    // the root node, which WebKit calls once on the main thread.
+    unsafe {
+        let _: () = msg_send![web_view, _frames: &*block];
+    }
+}
+
+/// WebKit's ID of a frame (private `_handle.frameID`), stable while the frame exists.
+pub(crate) fn frame_id(info: &WKFrameInfo) -> Option<u64> {
+    if !responds_to(info, sel!(_handle)) {
+        return None;
+    }
+    // SAFETY: `_handle` returns a `_WKFrameHandle` or nil.
+    let handle: Option<Retained<AnyObject>> = unsafe { msg_send![info, _handle] };
+    let handle = handle.filter(|h| responds_to(&**h, sel!(frameID)))?;
+    // SAFETY: `frameID` on a `_WKFrameHandle` returns an unsigned 64-bit integer.
+    Some(unsafe { msg_send![&*handle, frameID] })
+}
+
+/// Whether [`simulate_mouse_move`] is available (private `_simulateMouseMove:`).
+pub(crate) fn can_simulate_mouse_move(web_view: &WKWebView) -> bool {
+    responds_to(web_view, sel!(_simulateMouseMove:))
+}
+
+/// Passes a mouse-moved event to the page. WKWebView gets these from its tracking area, not
+/// through `mouseMoved:`. Does nothing where the private method is unavailable.
+pub(crate) fn simulate_mouse_move(web_view: &WKWebView, event: &NSEvent) {
+    if can_simulate_mouse_move(web_view) {
+        // SAFETY: Checked above; `_simulateMouseMove:` takes an NSEvent and returns nothing.
+        unsafe {
+            let _: () = msg_send![web_view, _simulateMouseMove: event];
+        }
+    }
+}
+
+/// Whether [`after_pending_mouse_events`] is available (private `_doAfterProcessingAllPendingMouseEvents:`).
+pub(crate) fn can_wait_for_mouse_events(web_view: &WKWebView) -> bool {
+    responds_to(web_view, sel!(_doAfterProcessingAllPendingMouseEvents:))
+}
+
+/// Calls `f` once the page has handled the mouse events sent so far; check
+/// [`can_wait_for_mouse_events`] first.
+pub(crate) fn after_pending_mouse_events(web_view: &WKWebView, f: impl FnOnce() + 'static) {
+    let f = std::cell::Cell::new(Some(f));
+    let block = block2::RcBlock::new(move || {
+        if let Some(f) = f.take() {
+            f();
+        }
+    });
+    // SAFETY: The caller checked that the private method exists; it takes a block with no
+    // arguments or result, which WebKit calls once on the main thread.
+    unsafe {
+        let _: () = msg_send![web_view, _doAfterProcessingAllPendingMouseEvents: &*block];
     }
 }
 

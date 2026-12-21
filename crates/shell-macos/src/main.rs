@@ -55,7 +55,7 @@ mod window;
 
 use objc2::MainThreadMarker;
 use objc2::runtime::ProtocolObject;
-use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
+use objc2_app_kit::NSApplicationActivationPolicy;
 
 use crate::app::{APP_CONTROLLER, AppController};
 use crate::menu::build_main_menu;
@@ -63,7 +63,7 @@ use crate::menu::build_main_menu;
 fn main() {
     terminal::prepare_environment();
     let mtm = MainThreadMarker::new().expect("must run on the main thread");
-    let app = NSApplication::sharedApplication(mtm);
+    let app = app::shared_application(mtm);
     app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
     app.setMainMenu(Some(&build_main_menu(mtm)));
 
