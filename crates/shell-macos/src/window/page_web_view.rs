@@ -70,7 +70,9 @@ impl PageWebView {
         let this: Retained<Self> = unsafe {
             msg_send![Self::alloc(mtm), initWithFrame: frame, configuration: configuration]
         };
-        Retained::into_super(this)
+        let web_view = Retained::into_super(this);
+        crate::webkit::darken_swipe_shadow(&web_view);
+        web_view
     }
 }
 
