@@ -24,7 +24,11 @@ pub(crate) fn run() {
     let Some(root) = webkit_directory() else {
         return;
     };
-    let installed: HashSet<String> = super::read_registry()
+    // An unreadable list must not make every extension look removed.
+    let Some(installed) = super::read_registry() else {
+        return;
+    };
+    let installed: HashSet<String> = installed
         .into_iter()
         .map(|entry| entry.id.to_ascii_lowercase())
         .collect();

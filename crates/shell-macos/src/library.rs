@@ -23,7 +23,7 @@ use objc2_app_kit::{
     NSPasteboardTypeString, NSPopUpButton, NSScrollView, NSSearchField, NSTableColumn, NSTableView,
     NSTableViewDataSource, NSTableViewDelegate, NSTableViewStyle, NSTextField,
     NSUserInterfaceItemIdentification, NSView, NSViewBoundsDidChangeNotification, NSWindow,
-    NSWindowStyleMask,
+    NSWindowDidDeminiaturizeNotification, NSWindowStyleMask,
 };
 use objc2_foundation::{
     NSCalendar, NSDate, NSDateFormatter, NSDateFormatterStyle, NSIndexSet, NSInteger, NSLocale,
@@ -36,7 +36,6 @@ const WINDOW_HEIGHT: f64 = 460.0;
 const MARGIN: f64 = 12.0;
 const SEARCH_HEIGHT: f64 = 24.0;
 const BOTTOM_BAR_HEIGHT: f64 = 44.0;
-/// Maximum history rows shown in the list.
 /// History entries loaded at a time; more load when scrolling near the end.
 const HISTORY_PAGE: usize = 200;
 
@@ -50,7 +49,7 @@ const COLUMN_URL: &str = "url";
 const COLUMN_TIME: &str = "time";
 
 thread_local! {
-    static STORAGE: RefCell<HashMap<String, Option<Storage>>> = RefCell::new(HashMap::new());
+    static STORAGE: RefCell<HashMap<String, Storage>> = RefCell::new(HashMap::new());
     static HISTORY_WINDOW: OnceCell<Retained<LibraryWindow>> = const { OnceCell::new() };
     static BOOKMARKS_WINDOW: OnceCell<Retained<LibraryWindow>> = const { OnceCell::new() };
 }
@@ -73,19 +72,22 @@ fn path(space: &str) -> Option<PathBuf> {
     )
 }
 
+/// A library that fails to open is retried on the next call.
 pub fn with_storage<R>(space: &str, f: impl FnOnce(&Storage) -> R) -> Option<R> {
     STORAGE.with(|cell| {
-        cell.borrow_mut()
-            .entry(space.to_owned())
-            .or_insert_with(|| match Storage::open(path(space).as_deref()) {
-                Ok(storage) => Some(storage),
+        let mut libraries = cell.borrow_mut();
+        if !libraries.contains_key(space) {
+            match Storage::open(path(space).as_deref()) {
+                Ok(storage) => {
+                    libraries.insert(space.to_owned(), storage);
+                }
                 Err(error) => {
                     eprintln!("noctis: could not open history: {error}");
-                    None
+                    return None;
                 }
-            })
-            .as_ref()
-            .map(f)
+            }
+        }
+        libraries.get(space).map(f)
     })
 }
 
@@ -183,9 +185,14 @@ pub(crate) fn clear_history_in(space: Option<&str>, since: Option<i64>) {
     refresh_history_window();
 }
 
+/// Reloads the History window if it is on screen; otherwise it reloads when shown again.
 fn refresh_history_window() {
     if let Some(window) = HISTORY_WINDOW.with(|cell| cell.get().cloned()) {
-        window.reload();
+        if window.ivars().window.get().is_some_and(|w| w.isVisible()) {
+            window.reload();
+        } else {
+            window.ivars().stale.set(true);
+        }
     }
 }
 
@@ -337,6 +344,8 @@ pub struct Ivars {
     grouped: Cell<bool>,
     /// All history for the current search and period is loaded.
     complete: Cell<bool>,
+    /// The library changed while the window was hidden.
+    stale: Cell<bool>,
 }
 
 define_class!(
@@ -407,6 +416,13 @@ define_class!(
         fn group_by_site_changed(&self, sender: &NSButton) {
             self.ivars().grouped.set(sender.state() == NSControlStateValueOn);
             self.reload();
+        }
+
+        #[unsafe(method(windowDeminiaturized:))]
+        fn window_deminiaturized(&self, _notification: &NSNotification) {
+            if self.ivars().stale.get() {
+                self.reload();
+            }
         }
 
         /// The list scrolled: loads the next page when near the end.
@@ -622,6 +638,7 @@ impl LibraryWindow {
             .map_or_default(|s| s.stringValue().to_string());
         let query = query.trim();
         self.ivars().complete.set(false);
+        self.ivars().stale.set(false);
         let rows = match self.ivars().kind {
             Kind::History if self.ivars().grouped.get() => {
                 let entries = self.history_rows(query, usize::MAX, 0);
@@ -871,6 +888,16 @@ impl LibraryWindow {
         window.setMinSize(NSSize::new(360.0, 240.0));
         window.center();
         window.setFrameAutosaveName(&NSString::from_str(autosave));
+        // SAFETY: The library window object lives until exit, so the observer never dangles;
+        // windowDeminiaturized: takes the notification.
+        unsafe {
+            NSNotificationCenter::defaultCenter().addObserver_selector_name_object(
+                self,
+                sel!(windowDeminiaturized:),
+                Some(NSWindowDidDeminiaturizeNotification),
+                Some(&window),
+            );
+        }
         let content = window.contentView().expect("window has a content view");
         let size = content.bounds().size;
 

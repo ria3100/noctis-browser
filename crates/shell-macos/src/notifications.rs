@@ -272,12 +272,7 @@ fn notify_app(key: &str, value: u64, title: &str, body: &str) {
 pub(crate) fn set_permission(space: &str, origin: &str, allowed: bool) {
     site_permissions::set(space, Permission::Notifications, origin, allowed);
     if allowed {
-        let done = RcBlock::new(|_granted: Bool, _error: *mut objc2_foundation::NSError| {});
-        UNUserNotificationCenter::currentNotificationCenter()
-            .requestAuthorizationWithOptions_completionHandler(
-                UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound,
-                &done,
-            );
+        request_authorization();
     }
 }
 

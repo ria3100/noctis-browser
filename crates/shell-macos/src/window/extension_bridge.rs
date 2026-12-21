@@ -420,7 +420,12 @@ define_class!(
         ) {
             let names: Vec<String> = urls
                 .iter()
-                .filter_map(|u| u.host().map(|h| h.to_string()))
+                .filter_map(|u| {
+                    u.host()
+                        .filter(|h| h.length() > 0)
+                        .or_else(|| u.absoluteString())
+                })
+                .map(|name| name.to_string())
                 .collect();
             let requested = urls.retain();
             let done = done.copy();
@@ -599,12 +604,14 @@ fn open_tab(
     Some(tab_object(id))
 }
 
+/// Opens a window requested by an extension, with its tabs in the controller's space.
 fn open_window(
     controller: &WKWebExtensionController,
     configuration: &WKWebExtensionWindowConfiguration,
 ) -> Option<Retained<ProtocolObject<dyn WKWebExtensionWindow>>> {
     let mtm = MainThreadMarker::new()?;
-    let kind = if extensions::key_of_controller(controller).as_deref() == Some(PRIVATE_KEY) {
+    let key = extensions::key_of_controller(controller);
+    let kind = if key.as_deref() == Some(PRIVATE_KEY) {
         WindowKind::Private
     } else {
         WindowKind::Normal
@@ -615,10 +622,28 @@ fn open_window(
         .iter()
         .filter_map(|u| u.absoluteString())
         .filter_map(|s| url::Url::parse(&s.to_string()).ok());
-    let window = crate::app::open_browser_window(mtm, None, urls.next(), kind);
+    // A new window's first tab is in the first space; another space's window replaces that tab.
+    let other_space = key.filter(|key| {
+        kind == WindowKind::Normal
+            && crate::space::get(key).is_some()
+            && *key != crate::space::first_id()
+    });
+    let Some(space) = other_space else {
+        let window = crate::app::open_browser_window(mtm, None, urls.next(), kind);
+        for url in urls {
+            let space = window.current_space();
+            window.add_tab(space, Some(&url));
+        }
+        return Some(window_object(&window));
+    };
+    let window = crate::app::open_browser_window(mtm, None, None, kind);
+    let first_tab = window.ivars().active_tab.get();
+    window.add_tab(Some(space.clone()), urls.next().as_ref());
     for url in urls {
-        let space = window.current_space();
-        window.add_tab(space, Some(&url));
+        window.add_tab(Some(space.clone()), Some(&url));
+    }
+    if let Some(id) = first_tab {
+        window.close_tab_by_id(id);
     }
     Some(window_object(&window))
 }
@@ -642,10 +667,11 @@ fn ask_permission(
         name = name
     )));
     alert.setInformativeText(&NSString::from_str(&names.join("\n")));
-    alert.addButtonWithTitle(&NSString::from_str(&tr!("extensions-permission-allow")));
-    alert
-        .addButtonWithTitle(&NSString::from_str(&tr!("extensions-permission-deny")))
-        .setKeyEquivalent(&NSString::from_str("\u{1b}"));
+    let allow = alert.addButtonWithTitle(&NSString::from_str(&tr!("extensions-permission-allow")));
+    let deny = alert.addButtonWithTitle(&NSString::from_str(&tr!("extensions-permission-deny")));
+    // Return denies; granting takes a deliberate click.
+    allow.setKeyEquivalent(&NSString::from_str(""));
+    deny.setKeyEquivalent(&NSString::from_str("\r"));
     controller.present_alert_sheet(&alert, move |response| {
         done(response == NSAlertFirstButtonReturn);
     });

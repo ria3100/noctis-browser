@@ -40,6 +40,9 @@ const APPLICATION_DIRECTORIES: [&str; 2] = ["/Applications", "Applications"];
 
 const SAFARI_EXTENSION_POINT: &str = "com.apple.Safari.web-extension";
 
+/// Appended to an installed copy while its replacement loads.
+const PREVIOUS_SUFFIX: &str = ".previous";
+
 /// An extension loaded and awaiting the user's confirmation.
 pub(crate) struct Pending {
     pub(crate) source: Source,
@@ -316,25 +319,36 @@ fn safari_extension_name(path: &Path) -> Option<String> {
     Some(name)
 }
 
-/// Moves a confirmed extension into place and adds it to the list.
-pub(crate) fn commit(pending: &Pending) -> Result<(), String> {
+/// Moves a confirmed extension into place and adds it to the list; discards it on error.
+pub(crate) fn commit(pending: Pending) -> Result<(), String> {
+    let Some(mtm) = MainThreadMarker::new() else {
+        pending.discard();
+        return Err(tr!("extensions-error-unknown"));
+    };
     let id = match &pending.source {
         Source::Store(store) => store.clone(),
         _ => super::new_id(),
     };
-    let path = if pending.source == Source::Safari {
-        pending.path.clone()
+    let (path, previous) = if pending.source == Source::Safari {
+        (pending.path.clone(), None)
     } else {
-        let directory = super::directory().ok_or_else(|| tr!("extensions-error-no-directory"))?;
+        let Some(directory) = super::directory() else {
+            pending.discard();
+            return Err(tr!("extensions-error-no-directory"));
+        };
         let target = if pending.path.is_dir() {
             directory.join(&id)
         } else {
             directory.join(format!("{id}.zip"))
         };
-        // Reinstalling the same extension: delete the previous file.
-        remove_path(&target);
-        std::fs::rename(&pending.path, &target).map_err(|e| e.to_string())?;
-        target
+        // Reinstalling the same extension replaces the previous copy.
+        match replace_path(&pending.path, &target) {
+            Ok(previous) => (target, previous),
+            Err(error) => {
+                pending.discard();
+                return Err(error.to_string());
+            }
+        }
     };
     // Reload from the new location, since WebKit reads files from where they were loaded.
     // SAFETY: Only reads a value of a loaded extension.
@@ -352,20 +366,53 @@ pub(crate) fn commit(pending: &Pending) -> Result<(), String> {
         skipped_version: None,
         allowed_sites: None,
     };
-    let Some(mtm) = MainThreadMarker::new() else {
-        return Err(tr!("extensions-error-unknown"));
-    };
     let reopened = entry.clone();
-    super::open_extension(
-        mtm,
-        &entry.source,
-        &entry.path,
-        move |result| match result {
+    let moved = reopened.source != Source::Safari;
+    super::open_extension(mtm, &entry.source, &entry.path, move |result| {
+        if moved {
+            finish_replace(&reopened.path, previous.as_deref(), result.is_ok());
+        }
+        match result {
             Ok(extension) => super::add(reopened.clone(), extension),
             Err(message) => eprintln!("noctis: could not load the extension: {message}"),
-        },
-    );
+        }
+    });
     Ok(())
+}
+
+/// Moves `from` to `to`, keeping a replaced `to` aside until `finish_replace`.
+/// Returns where the replaced copy was moved.
+fn replace_path(from: &Path, to: &Path) -> std::io::Result<Option<PathBuf>> {
+    let previous = to.exists().then(|| {
+        let mut name = to.file_name().unwrap_or_default().to_owned();
+        name.push(PREVIOUS_SUFFIX);
+        to.with_file_name(name)
+    });
+    if let Some(previous) = &previous {
+        remove_path(previous);
+        std::fs::rename(to, previous)?;
+    }
+    if let Err(error) = std::fs::rename(from, to) {
+        if let Some(previous) = &previous {
+            let _ = std::fs::rename(previous, to);
+        }
+        return Err(error);
+    }
+    Ok(previous)
+}
+
+/// Deletes the replaced copy once the new one loaded; otherwise deletes the new one and restores it.
+fn finish_replace(path: &Path, previous: Option<&Path>, loaded: bool) {
+    if loaded {
+        if let Some(previous) = previous {
+            remove_path(previous);
+        }
+        return;
+    }
+    remove_path(path);
+    if let Some(previous) = previous {
+        let _ = std::fs::rename(previous, path);
+    }
 }
 
 /// Checks Chrome Web Store extensions for updates (at most daily), shortly after launch.
@@ -424,7 +471,7 @@ fn consider_update(mtm: MainThreadMarker, id: &str, current: &str, path: &Path, 
     }
     let (sites, permissions) = super::added_access(id, &pending.extension);
     if sites.is_empty() && permissions.is_empty() {
-        apply_update(mtm, id, path, &pending, version);
+        apply_update(mtm, id, path, pending, version);
     } else {
         // Checked again on the next launch until the user decides.
         super::set_checked_at(id, 0);
@@ -445,15 +492,17 @@ pub(crate) fn apply_update(
     mtm: MainThreadMarker,
     id: &str,
     path: &Path,
-    pending: &Pending,
+    pending: Pending,
     version: String,
 ) {
-    remove_path(path);
-    if std::fs::rename(&pending.path, path).is_err() {
+    let Ok(previous) = replace_path(&pending.path, path) else {
+        pending.discard();
         return;
-    }
+    };
     let id = id.to_owned();
+    let loaded_path = path.to_owned();
     super::open_extension(mtm, &Source::File, path, move |result| {
+        finish_replace(&loaded_path, previous.as_deref(), result.is_ok());
         if let Ok(extension) = result {
             super::replace(&id, &version, extension);
         }

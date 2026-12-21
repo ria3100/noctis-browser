@@ -27,6 +27,8 @@ const PADDING: f64 = 6.0;
 /// Gap between the address bar and the list.
 const GAP: f64 = 4.0;
 const CORNER_RADIUS: f64 = 10.0;
+/// Corner radius of the selected row's highlight.
+const ROW_CORNER_RADIUS: f64 = 6.0;
 const ICON_SIZE: f64 = 16.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -112,7 +114,7 @@ impl SuggestionRow {
         background.setBoxType(NSBoxType::Custom);
         background.setTitlePosition(NSTitlePosition::NoTitle);
         background.setBorderWidth(0.0);
-        background.setCornerRadius(6.0);
+        background.setCornerRadius(ROW_CORNER_RADIUS);
         background.setFillColor(&NSColor::selectedContentBackgroundColor());
         background.setHidden(true);
         background.setFrame(frame);

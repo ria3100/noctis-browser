@@ -205,6 +205,12 @@ impl Storage {
     /// the larger count, so re-importing is idempotent. Returns the number of entries added.
     pub fn import_history(&self, entries: &[HistoryEntry]) -> Result<usize, Error> {
         let transaction = self.connection.unchecked_transaction()?;
+        let count = || {
+            transaction.query_row("SELECT COUNT(*) FROM history", [], |row| {
+                row.get::<_, i64>(0)
+            })
+        };
+        let before = count()?;
         {
             let mut statement = transaction.prepare(
                 "INSERT INTO history (url, title, last_visit, visit_count) VALUES (?1, ?2, ?3, ?4)
@@ -222,8 +228,9 @@ impl Storage {
                 ])?;
             }
         }
+        let added = usize::try_from(count()? - before).unwrap_or(0);
         transaction.commit()?;
-        Ok(entries.len())
+        Ok(added)
     }
 
     /// Adds imported bookmarks, leaving existing URLs unchanged. Returns the number added.
@@ -362,8 +369,12 @@ mod tests {
             last_visit: 50,
             visit_count: 4,
         };
-        s.import_history(std::slice::from_ref(&entry)).unwrap();
-        s.import_history(&[entry]).unwrap();
+        assert_eq!(s.import_history(std::slice::from_ref(&entry)).unwrap(), 0);
+        let new = HistoryEntry {
+            url: "https://b.example/".into(),
+            ..entry.clone()
+        };
+        assert_eq!(s.import_history(&[entry, new.clone(), new]).unwrap(), 1);
         let history = s.history("", 10).unwrap();
         assert_eq!(history[0].title, "A");
         assert_eq!(history[0].last_visit, 100);

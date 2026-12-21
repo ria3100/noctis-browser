@@ -138,22 +138,39 @@ fn host_part(input: &str) -> &str {
     &input[..end]
 }
 
-fn looks_like_host(input: &str) -> bool {
+/// The host without its port; an IPv6 address keeps its brackets.
+fn host_name(input: &str) -> &str {
     let host = host_part(input);
-    let name = host.rsplit_once(':').map_or(host, |(name, port)| {
+    if host.starts_with('[') {
+        return host.find(']').map_or(host, |end| &host[..=end]);
+    }
+    host.rsplit_once(':').map_or(host, |(name, port)| {
         if port.chars().all(|c| c.is_ascii_digit()) {
             name
         } else {
             host
         }
-    });
-    is_local(input) || (name.contains('.') && !name.starts_with('.') && !name.ends_with('.'))
+    })
+}
+
+fn looks_like_host(input: &str) -> bool {
+    let name = host_name(input);
+    if is_local(input) || (name.starts_with('[') && name.ends_with(']')) {
+        return true;
+    }
+    if !name.contains('.') || name.starts_with('.') || name.ends_with('.') {
+        return false;
+    }
+    // A numeric last label is only an IPv4 address in full, so "3.14" is searched.
+    let numeric = name
+        .rsplit('.')
+        .next()
+        .is_some_and(|label| label.chars().all(|c| c.is_ascii_digit()));
+    !numeric || name.parse::<std::net::Ipv4Addr>().is_ok()
 }
 
 fn is_local(input: &str) -> bool {
-    let host = host_part(input);
-    let name = host.split(':').next().unwrap_or(host);
-    name == "localhost" || name == "127.0.0.1"
+    matches!(host_name(input), "localhost" | "127.0.0.1" | "[::1]")
 }
 
 #[cfg(test)]
@@ -190,6 +207,22 @@ mod tests {
             "https://example.com/path?q=1"
         );
         assert_eq!(resolve("localhost:8000"), "http://localhost:8000/");
+        assert_eq!(resolve("192.168.1.10"), "https://192.168.1.10/");
+        assert_eq!(
+            resolve("192.168.1.10:8080/a"),
+            "https://192.168.1.10:8080/a"
+        );
+        assert_eq!(resolve("[::1]:8080"), "http://[::1]:8080/");
+        assert_eq!(resolve("[2001:db8::1]"), "https://[2001:db8::1]/");
+        assert_eq!(resolve("example.co.uk:443"), "https://example.co.uk/");
+    }
+
+    #[test]
+    fn searches_numbers() {
+        assert_eq!(resolve("3.14"), "https://duckduckgo.com/?q=3.14");
+        assert_eq!(resolve("1.5"), "https://duckduckgo.com/?q=1.5");
+        assert_eq!(resolve("1.2.3"), "https://duckduckgo.com/?q=1.2.3");
+        assert_eq!(resolve("1.2.3.999"), "https://duckduckgo.com/?q=1.2.3.999");
     }
 
     #[test]

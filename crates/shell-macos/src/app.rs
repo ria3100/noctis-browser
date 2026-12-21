@@ -277,7 +277,6 @@ fn open_pending_urls(mtm: MainThreadMarker) {
     NSApplication::sharedApplication(mtm).activate();
 }
 
-/// Saves every window's tabs for the next launch; skipped while terminating.
 /// Quits and opens the app again once this process has exited (e.g. to apply a language change).
 pub(crate) fn restart(mtm: MainThreadMarker) {
     let bundle = objc2_foundation::NSBundle::mainBundle()
@@ -298,6 +297,7 @@ pub(crate) fn restart(mtm: MainThreadMarker) {
     }
 }
 
+/// Saves every window's tabs for the next launch; skipped while terminating.
 pub(crate) fn save_all_sessions() {
     if TERMINATING.with(Cell::get) {
         return;

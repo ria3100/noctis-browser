@@ -37,6 +37,8 @@ use serde_json::{Value, json};
 pub(crate) const PRIVATE_KEY: &str = "private";
 
 const REGISTRY_FILE: &str = "extensions.json";
+const TEMPORARY_REGISTRY_EXTENSION: &str = "json.tmp";
+const UNREADABLE_REGISTRY_EXTENSION: &str = "json.unreadable";
 
 /// Extension pages are served from `webkit-extension://<extension id>/`.
 const EXTENSION_SCHEME: &str = "webkit-extension";
@@ -196,7 +198,7 @@ pub(crate) fn init(mtm: MainThreadMarker) {
     {
         let _ = std::fs::remove_dir_all(directory);
     }
-    let installed = read_registry();
+    let installed = read_registry().unwrap_or_default();
     STATE.with(|state| state.borrow_mut().installed.clone_from(&installed));
     for entry in &installed {
         load_extension(mtm, entry);
@@ -204,22 +206,31 @@ pub(crate) fn init(mtm: MainThreadMarker) {
     install::check_updates_later(mtm);
 }
 
-fn read_registry() -> Vec<Installed> {
+/// `None` when the list can't be read or parsed.
+fn read_registry() -> Option<Vec<Installed>> {
     if crate::profile::is_temporary() {
-        return Vec::new();
+        return Some(Vec::new());
     }
-    let Some(path) = directory().map(|d| d.join(REGISTRY_FILE)) else {
-        return Vec::new();
+    let path = directory()?.join(REGISTRY_FILE);
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Some(Vec::new()),
+        Err(error) => {
+            eprintln!("noctis: could not read the extension list: {error}");
+            return None;
+        }
     };
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return Vec::new();
-    };
-    serde_json::from_str::<Value>(&text)
+    let list = serde_json::from_str::<Value>(&text)
         .ok()
-        .and_then(|v| v.get("extensions").and_then(Value::as_array).cloned())
-        .map_or_default(|list| list.iter().filter_map(Installed::from_json).collect())
+        .and_then(|v| v.get("extensions").and_then(Value::as_array).cloned());
+    if list.is_none() {
+        eprintln!("noctis: the extension list is corrupt");
+    }
+    Some(list?.iter().filter_map(Installed::from_json).collect())
 }
 
+/// Writes through a temporary file so a crash never leaves a partial list. An unreadable list is
+/// kept next to the new one instead of being overwritten.
 fn save_registry() {
     if crate::profile::is_temporary() {
         return;
@@ -235,9 +246,16 @@ fn save_registry() {
             .collect()
     });
     let text = json!({ "extensions": list }).to_string();
+    let path = directory.join(REGISTRY_FILE);
+    if path.exists() && read_registry().is_none() {
+        let _ = std::fs::rename(&path, path.with_extension(UNREADABLE_REGISTRY_EXTENSION));
+    }
+    let temporary = path.with_extension(TEMPORARY_REGISTRY_EXTENSION);
     if let Err(error) = std::fs::create_dir_all(&directory)
-        .and_then(|()| std::fs::write(directory.join(REGISTRY_FILE), text))
+        .and_then(|()| std::fs::write(&temporary, text))
+        .and_then(|()| std::fs::rename(&temporary, &path))
     {
+        let _ = std::fs::remove_file(&temporary);
         eprintln!("noctis: could not save the extension list: {error}");
     }
 }
@@ -518,31 +536,26 @@ fn load_context_if_enabled(controller: &WKWebExtensionController, id: &str, key:
             .into_iter()
             .find(|entry| entry.id == id)
             .and_then(|entry| entry.allowed_sites);
-        match (allowed_sites, MainThreadMarker::new()) {
-            (Some(hosts), Some(mtm)) => {
-                for host in hosts {
-                    if let Some(pattern) =
-                        WKWebExtensionMatchPattern::matchPatternWithScheme_host_path(
-                            &NSString::from_str("*"),
-                            &NSString::from_str(&host),
-                            &NSString::from_str("/*"),
-                            mtm,
-                        )
-                    {
-                        context.setPermissionStatus_forMatchPattern(
-                            WKWebExtensionContextPermissionStatus::GrantedExplicitly,
-                            &pattern,
-                        );
-                    }
-                }
-            }
-            _ => {
-                for pattern in &extension.requestedPermissionMatchPatterns() {
+        if let Some(hosts) = allowed_sites {
+            for host in hosts {
+                if let Some(pattern) = WKWebExtensionMatchPattern::matchPatternWithScheme_host_path(
+                    &NSString::from_str("*"),
+                    &NSString::from_str(&host),
+                    &NSString::from_str("/*"),
+                    controller.mtm(),
+                ) {
                     context.setPermissionStatus_forMatchPattern(
                         WKWebExtensionContextPermissionStatus::GrantedExplicitly,
                         &pattern,
                     );
                 }
+            }
+        } else {
+            for pattern in &extension.requestedPermissionMatchPatterns() {
+                context.setPermissionStatus_forMatchPattern(
+                    WKWebExtensionContextPermissionStatus::GrantedExplicitly,
+                    &pattern,
+                );
             }
         }
         // WebKit treats pages in non-persistent data stores as private. The temporary profile uses only
@@ -765,7 +778,7 @@ pub(crate) fn accept_update(mtm: MainThreadMarker, id: &str) {
         entry.skipped_version = None;
         entry.checked_at = install::now();
     });
-    install::apply_update(mtm, id, &path, &update.pending, update.version);
+    install::apply_update(mtm, id, &path, update.pending, update.version);
     crate::window::extensions_changed();
 }
 

@@ -265,7 +265,8 @@ fn apply_options(trigger: &mut Value, options: &str, exception: bool) -> Option<
         }
     }
     if !types.is_empty() {
-        types.dedup();
+        let mut seen = std::collections::HashSet::new();
+        types.retain(|t| seen.insert(*t));
         trigger["resource-type"] = json!(types);
     }
     Some(whole_page)
@@ -367,6 +368,15 @@ mod tests {
         assert_eq!(
             converted.exceptions[0]["trigger"]["url-filter"],
             "^[a-z-]+://([^/]*\\.)?example\\.com/allowed\\.js$"
+        );
+    }
+
+    #[test]
+    fn deduplicates_resource_types() {
+        let converted = convert("||a.example^$xhr,script,websocket\n");
+        assert_eq!(
+            converted.rules[0]["trigger"]["resource-type"],
+            json!(["raw", "script"])
         );
     }
 

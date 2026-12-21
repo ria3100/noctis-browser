@@ -277,7 +277,7 @@ impl WindowController {
         alert.setAccessoryView(Some(&list));
         let id = id.to_owned();
         let this = self.retain();
-        self.present_settings_sheet(&alert, move |response| {
+        self.present_alert_sheet(&alert, move |response| {
             if response == NSAlertFirstButtonReturn {
                 for (space, check) in &boxes {
                     let on = check.state() == objc2_app_kit::NSControlStateValueOn;
@@ -386,31 +386,11 @@ impl WindowController {
         }
     }
 
-    fn present_settings_sheet(
-        &self,
-        alert: &NSAlert,
-        on_response: impl Fn(NSModalResponse) + 'static,
-    ) {
-        let Some(window) = self
-            .settings_window()
-            .or_else(|| self.window().map(objc2::Message::retain))
-        else {
-            return;
-        };
-        // The completion handler keeps the NSAlert alive until the sheet closes.
-        let keep = alert.retain_alert();
-        let handler = RcBlock::new(move |response: NSModalResponse| {
-            let _ = &keep;
-            on_response(response);
-        });
-        alert.beginSheetModalForWindow_completionHandler(&window, Some(&handler));
-    }
-
     fn show_settings_message(&self, title: &str, message: &str) {
         let alert = NSAlert::new(self.mtm());
         alert.setMessageText(&NSString::from_str(title));
         alert.setInformativeText(&NSString::from_str(message));
-        self.present_settings_sheet(&alert, |_| {});
+        self.present_alert_sheet(&alert, |_| {});
     }
 
     fn confirm_remove_extension(&self, id: &str) {
@@ -431,7 +411,7 @@ impl WindowController {
         let escape = crate::ui::cancel_by_default(&alert, &remove, &cancel);
         let id = id.to_owned();
         let mtm = self.mtm();
-        self.present_settings_sheet(&alert, move |response| {
+        self.present_alert_sheet(&alert, move |response| {
             let _ = &escape;
             if response == NSAlertFirstButtonReturn {
                 extensions::remove(mtm, &id);
@@ -464,7 +444,7 @@ impl WindowController {
             .setKeyEquivalent(&NSString::from_str("\u{1b}"));
         let id = id.to_owned();
         let mtm = self.mtm();
-        self.present_settings_sheet(&alert, move |response| {
+        self.present_alert_sheet(&alert, move |response| {
             if response == NSAlertFirstButtonReturn {
                 extensions::accept_update(mtm, &id);
             } else if response == NSAlertSecondButtonReturn {
@@ -527,7 +507,7 @@ impl WindowController {
         alert.layout();
         alert.window().setInitialFirstResponder(Some(&field));
         let this = self.retain();
-        self.present_settings_sheet(&alert, move |response| {
+        self.present_alert_sheet(&alert, move |response| {
             if response != NSAlertFirstButtonReturn {
                 return;
             }
@@ -630,7 +610,7 @@ impl WindowController {
         // The completion handler is a reusable Fn, so take the pending install only once.
         let pending = Rc::new(std::cell::RefCell::new(Some(pending)));
         let this = self.retain();
-        self.present_settings_sheet(&alert, move |response| {
+        self.present_alert_sheet(&alert, move |response| {
             let Some(pending) = pending.borrow_mut().take() else {
                 return;
             };
@@ -638,7 +618,7 @@ impl WindowController {
                 pending.discard();
                 return;
             }
-            if let Err(message) = install::commit(&pending) {
+            if let Err(message) = install::commit(pending) {
                 this.show_settings_message(&tr!("extensions-add-failed"), &message);
             }
         });
@@ -687,15 +667,4 @@ fn access_lines(sites: &[String], permissions: &[String]) -> Vec<String> {
 /// Joins names into one line with the UI language's separator.
 fn join_list(items: &[String]) -> String {
     items.join(&tr!("extensions-list-separator"))
-}
-
-/// Strong reference that keeps an NSAlert alive until its sheet closes.
-trait RetainAlert {
-    fn retain_alert(&self) -> Retained<NSAlert>;
-}
-
-impl RetainAlert for NSAlert {
-    fn retain_alert(&self) -> Retained<NSAlert> {
-        objc2::Message::retain(self)
-    }
 }

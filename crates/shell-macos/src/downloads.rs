@@ -74,6 +74,9 @@ const QUIT_PAUSE_TIMEOUT: f64 = 3.0;
 /// Folder in the app's support folder holding resume data, one `<id>.data` file per download.
 const RESUME_DIR: &str = "download-resume";
 
+/// Extension of the temporary file a download writes before replacing an existing one.
+const REPLACEMENT_EXTENSION: &str = "noctis-download";
+
 /// `NSURLErrorDomain` codes for lost or missing connections (timed out, host not found, cannot
 /// connect, connection lost, DNS failure, offline, roaming off, data not allowed).
 const NETWORK_ERROR_CODES: [isize; 8] = [-1001, -1003, -1004, -1005, -1006, -1009, -1018, -1020];
@@ -127,6 +130,10 @@ struct Record {
     /// the partial file (it counts the earlier part twice), so it is not used.
     #[serde(default)]
     resumed: bool,
+    /// Existing file the download replaces once finished; until then `path` is a temporary file
+    /// next to it, so a failed download keeps the original.
+    #[serde(default)]
+    replaces: Option<PathBuf>,
 }
 
 struct Item {
@@ -306,7 +313,7 @@ define_class!(
                 self.ask_destination(download, &suggested, completion_handler.copy());
             } else {
                 let destination = self.unique_destination(&suggested);
-                self.use_destination(download, &destination);
+                self.use_destination(download, &destination, None);
                 let url = file_url(&destination);
                 completion_handler.call((Retained::as_ptr(&url).cast_mut(),));
             }
@@ -316,6 +323,14 @@ define_class!(
         fn download_did_finish(&self, download: &WKDownload) {
             let (completed, total) = progress_of(download);
             let finished = self.item_mut(download, |item| {
+                if let (Some(path), Some(target)) = (&item.record.path, &item.record.replaces) {
+                    match std::fs::rename(path, target) {
+                        Ok(()) => {
+                            item.record.path = item.record.replaces.take();
+                        }
+                        Err(error) => eprintln!("noctis: could not replace the file: {error}"),
+                    }
+                }
                 item.record.state = State::Finished;
                 item.record.ended = Some(now());
                 item.record.bytes = completed.max(total);
@@ -479,6 +494,7 @@ impl DownloadManager {
                 received: 0,
                 expected: 0,
                 resumed: false,
+                replaces: None,
             },
             download: Some(download.retain()),
             private,
@@ -717,6 +733,7 @@ impl DownloadManager {
         };
         self.with_item(id, |item| {
             item.record.path = None;
+            item.record.replaces = None;
             item.record.state = State::Starting;
         });
         let block = RcBlock::new(move |download: NonNull<WKDownload>| {
@@ -854,10 +871,17 @@ impl DownloadManager {
         }
     }
 
-    fn use_destination(&self, download: &WKDownload, destination: &Path) {
+    /// `replaces` is the existing file a temporary `destination` replaces when finished.
+    fn use_destination(
+        &self,
+        download: &WKDownload,
+        destination: &Path,
+        replaces: Option<PathBuf>,
+    ) {
         self.item_mut(download, |item| {
-            item.record.name = file_name(destination);
+            item.record.name = file_name(replaces.as_deref().unwrap_or(destination));
             item.record.path = Some(destination.to_path_buf());
+            item.record.replaces = replaces;
             item.record.state = State::Running;
         });
         self.changed(true);
@@ -886,10 +910,17 @@ impl DownloadManager {
                 .flatten()
                 .map(|p| PathBuf::from(p.to_string()));
             if let Some(destination) = chosen {
-                // The panel has already asked whether to replace an existing file.
-                let _ = std::fs::remove_file(&destination);
-                this.use_destination(&download, &destination);
-                let url = file_url(&destination);
+                // The panel has already asked whether to replace an existing file; it is replaced
+                // only when the download finishes.
+                let file = if destination.exists() {
+                    let temporary = replacement_path(&destination);
+                    this.use_destination(&download, &temporary, Some(destination));
+                    temporary
+                } else {
+                    this.use_destination(&download, &destination, None);
+                    destination
+                };
+                let url = file_url(&file);
                 completion_handler.call((Retained::as_ptr(&url).cast_mut(),));
             } else {
                 this.item_mut(&download, |item| {
@@ -1299,6 +1330,18 @@ fn now() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
+/// An unused temporary name next to `target`.
+fn replacement_path(target: &Path) -> PathBuf {
+    let name = file_name(target);
+    let mut path = target.with_file_name(format!("{name}.{REPLACEMENT_EXTENSION}"));
+    let mut n = 1;
+    while path.exists() {
+        n += 1;
+        path = target.with_file_name(format!("{name} {n}.{REPLACEMENT_EXTENSION}"));
+    }
+    path
+}
+
 fn file_name(path: &Path) -> String {
     path.file_name()
         .map_or_default(|n| n.to_string_lossy().into_owned())
@@ -1330,6 +1373,7 @@ mod tests {
             received: 0,
             expected: 0,
             resumed: false,
+            replaces: None,
         };
         let json = serde_json::to_string(&[record]).unwrap();
         assert!(json.contains(r#""state":"finished""#));

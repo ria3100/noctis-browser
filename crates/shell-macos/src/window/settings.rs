@@ -43,11 +43,24 @@ const DEFAULT_BROWSER_PROBE: &str = "https://example.com/";
 /// On when unset, so the bottom terminal stays for users from before the setting existed.
 const DEFAULTS_USE_TERMINAL: &str = "UseTerminal";
 
+/// A bool setting that is on while unset.
+fn bool_on_by_default(key: &str) -> bool {
+    let defaults = NSUserDefaults::standardUserDefaults();
+    let key = NSString::from_str(key);
+    defaults.objectForKey(&key).is_none() || defaults.boolForKey(&key)
+}
+
+fn set_string(key: &str, value: &str) {
+    // SAFETY: Stores an NSString value.
+    unsafe {
+        NSUserDefaults::standardUserDefaults()
+            .setObject_forKey(Some(&NSString::from_str(value)), &NSString::from_str(key));
+    }
+}
+
 /// Whether the bottom terminal is available (space terminals always are).
 pub(crate) fn terminal_enabled() -> bool {
-    let defaults = NSUserDefaults::standardUserDefaults();
-    let key = NSString::from_str(DEFAULTS_USE_TERMINAL);
-    defaults.objectForKey(&key).is_none() || defaults.boolForKey(&key)
+    bool_on_by_default(DEFAULTS_USE_TERMINAL)
 }
 
 /// Saves the setting and updates menus and windows; see `WindowController::apply_terminal_setting`.
@@ -102,9 +115,7 @@ pub(crate) fn set_agent_confirms_risky_only(on: bool) {
 }
 
 pub(crate) fn close_window_shortcut_enabled() -> bool {
-    let defaults = NSUserDefaults::standardUserDefaults();
-    let key = NSString::from_str(DEFAULTS_CLOSE_WINDOW_SHORTCUT);
-    defaults.objectForKey(&key).is_none() || defaults.boolForKey(&key)
+    bool_on_by_default(DEFAULTS_CLOSE_WINDOW_SHORTCUT)
 }
 
 pub(crate) fn set_close_window_shortcut_enabled(on: bool) {
@@ -116,9 +127,7 @@ pub(crate) fn set_close_window_shortcut_enabled(on: bool) {
 }
 
 pub(crate) fn agent_connections_allowed() -> bool {
-    let defaults = NSUserDefaults::standardUserDefaults();
-    let key = NSString::from_str(DEFAULTS_AGENT_CONNECTIONS);
-    defaults.objectForKey(&key).is_none() || defaults.boolForKey(&key)
+    bool_on_by_default(DEFAULTS_AGENT_CONNECTIONS)
 }
 
 pub(crate) fn set_agent_connections_allowed(allowed: bool) {
@@ -196,13 +205,7 @@ impl Theme {
     }
 
     pub(crate) fn save(self) {
-        // SAFETY: Stores an NSString value.
-        unsafe {
-            NSUserDefaults::standardUserDefaults().setObject_forKey(
-                Some(&NSString::from_str(self.key())),
-                &NSString::from_str(DEFAULTS_THEME),
-            );
-        }
+        set_string(DEFAULTS_THEME, self.key());
     }
 
     /// Sets the app-wide appearance; private windows keep their own per-window appearance.
@@ -232,13 +235,7 @@ pub(crate) fn download_folder() -> PathBuf {
 }
 
 pub(crate) fn set_download_folder(path: &Path) {
-    // SAFETY: Stores an NSString value.
-    unsafe {
-        NSUserDefaults::standardUserDefaults().setObject_forKey(
-            Some(&NSString::from_str(&path.to_string_lossy())),
-            &NSString::from_str(DEFAULTS_DOWNLOAD_FOLDER),
-        );
-    }
+    set_string(DEFAULTS_DOWNLOAD_FOLDER, &path.to_string_lossy());
 }
 
 /// Off by default: downloads go to `download_folder` without asking.
@@ -270,13 +267,7 @@ pub(crate) fn search_engine() -> SearchEngine {
 }
 
 pub(crate) fn save_search_engine(engine: SearchEngine) {
-    // SAFETY: Stores an NSString value.
-    unsafe {
-        NSUserDefaults::standardUserDefaults().setObject_forKey(
-            Some(&NSString::from_str(engine.key())),
-            &NSString::from_str(DEFAULTS_SEARCH_ENGINE),
-        );
-    }
+    set_string(DEFAULTS_SEARCH_ENGINE, engine.key());
 }
 
 const DEFAULTS_TRANSLATION_ENGINE: &str = "TranslationEngine";
@@ -347,13 +338,7 @@ pub(crate) fn translation_model(kind: noctis_agent::adapter::AgentKind) -> Strin
 }
 
 pub(crate) fn save_translation_model(kind: noctis_agent::adapter::AgentKind, model: &str) {
-    // SAFETY: Stores an NSString value.
-    unsafe {
-        NSUserDefaults::standardUserDefaults().setObject_forKey(
-            Some(&NSString::from_str(model)),
-            &NSString::from_str(&translation_model_key(kind)),
-        );
-    }
+    set_string(&translation_model_key(kind), model);
 }
 
 fn translation_model_key(kind: noctis_agent::adapter::AgentKind) -> String {
@@ -361,11 +346,5 @@ fn translation_model_key(kind: noctis_agent::adapter::AgentKind) -> String {
 }
 
 pub(crate) fn save_translation_engine(engine: TranslationEngine) {
-    // SAFETY: Stores an NSString value.
-    unsafe {
-        NSUserDefaults::standardUserDefaults().setObject_forKey(
-            Some(&NSString::from_str(engine.key())),
-            &NSString::from_str(DEFAULTS_TRANSLATION_ENGINE),
-        );
-    }
+    set_string(DEFAULTS_TRANSLATION_ENGINE, engine.key());
 }

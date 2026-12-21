@@ -38,6 +38,9 @@ const RESTORE_POLL_SECONDS: f64 = 0.01;
 const RESTORE_TRIES: u32 = 200;
 const TAB_KEY_CODE: u16 = 48;
 
+/// Characters of pasted text shown in the paste confirmation.
+const PASTE_PREVIEW_CHARS: usize = 600;
+
 /// libghostty app (config and state shared by all terminals), created on first use.
 struct Runtime {
     app: gt::ghostty_app_t,
@@ -489,7 +492,7 @@ unsafe extern "C" fn confirm_read_clipboard(
         let state = state as *mut c_void;
         let alert = NSAlert::new(view.mtm());
         alert.setMessageText(&NSString::from_str(&tr!("terminal-paste-title")));
-        let preview: String = text.chars().take(600).collect();
+        let preview: String = text.chars().take(PASTE_PREVIEW_CHARS).collect();
         alert.setInformativeText(&NSString::from_str(&format!(
             "{}\n\n{preview}",
             tr!("terminal-paste-warning")
@@ -1026,7 +1029,6 @@ impl TerminalView {
         self.ivars().environment.replace(variables);
     }
 
-    /// Typed into the shell the next time ensure_surface starts one. Text containing NUL is dropped.
     /// Starts the shell in `restore`'s folder and shows its text above it. Call before the shell
     /// starts.
     pub fn set_restore(&self, restore: crate::terminal_restore::Restore) {
@@ -1149,6 +1151,7 @@ impl TerminalView {
         }
     }
 
+    /// Typed into the shell the next time ensure_surface starts one. Text containing NUL is dropped.
     pub fn set_initial_input(&self, text: &str) {
         self.ivars().initial_input.replace(CString::new(text).ok());
     }
