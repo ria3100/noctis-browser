@@ -27,11 +27,7 @@ window-full-screen = 전체 화면
 
 window-address-placeholder = 검색 또는 웹 사이트 이름 입력
 window-address-placeholder-private = 개인정보 보호 브라우징 — 검색 또는 웹 사이트 이름 입력
-window-fill-password-help = 암호 채우기
-window-fill-password-title = { $host }의 암호 채우기
-window-fill-password-message = 사용자 이름 필드를 Control-클릭하고 자동 완성 › 암호…를 선택하면 암호 앱에 저장된 암호를 채울 수 있습니다.
-window-fill-password = 채우기
-window-fill-password-no-field = 이 페이지에는 채울 암호 필드가 없습니다.
+window-open-passwords = 암호 앱 열기
 window-reader-mode = 읽기 도우미
 window-translate = 번역
 window-ad-blocking = 광고 차단

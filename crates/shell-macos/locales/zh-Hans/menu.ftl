@@ -27,7 +27,6 @@ menu-cut = 剪切
 menu-copy = 拷贝
 menu-paste = 粘贴
 menu-select-all = 全选
-menu-fill-password = 填充密码…
 menu-open-passwords = 打开“密码”App
 menu-find = 查找…
 menu-find-next = 查找下一个

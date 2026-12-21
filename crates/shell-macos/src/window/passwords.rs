@@ -2,12 +2,12 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Fills passwords from the macOS Passwords app.
+//! Opens the macOS Passwords app.
 //!
 //! WKWebView-based browsers cannot read iCloud Keychain passwords (the extension helper is
-//! killed unless launched by an Apple-approved browser). Instead, pages with a password field
-//! show a key button in the address bar that opens a sheet with native login fields, where
-//! macOS offers AutoFill › Passwords…; the chosen values are then filled into the page.
+//! killed unless launched by an Apple-approved browser), so pages with a password field show a
+//! key button in the address bar that opens the Passwords app. The app cannot be opened to a
+//! specific site.
 //! `scripts::PASSWORD_WATCH` runs in the default client world and reports when password fields
 //! appear or disappear. Back/forward cache restores do not rerun it, so pages are also checked
 //! when loading finishes.
@@ -17,10 +17,7 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};
 use objc2_app_kit::NSWorkspace;
-use objc2_foundation::{
-    NSDictionary, NSError, NSNumber, NSObject, NSObjectProtocol, NSString, NSURL,
-    ns_string as ns_str,
-};
+use objc2_foundation::{NSError, NSNumber, NSObject, NSObjectProtocol, NSString, NSURL};
 use objc2_web_kit::{
     WKContentWorld, WKScriptMessage, WKScriptMessageHandler, WKUserContentController, WKUserScript,
     WKUserScriptInjectionTime, WKWebView, WKWebViewConfiguration,
@@ -103,70 +100,12 @@ pub(crate) fn install_password_watch(
     }
 }
 
-fn host_of(web_view: &WKWebView) -> Option<String> {
-    web_view.url().and_then(|u| u.host()).map(|h| h.to_string())
-}
-
 pub(crate) fn open_passwords_app() {
     let url = NSURL::fileURLWithPath(&NSString::from_str(PASSWORDS_APP_PATH));
     NSWorkspace::sharedWorkspace().openURL(&url);
 }
 
 impl WindowController {
-    /// Asks for a user name and password (offering macOS AutoFill) and fills them into the
-    /// active page's login form.
-    pub(crate) fn present_password_fill(&self) {
-        let Some(web_view) = self.active_web_view() else {
-            return;
-        };
-        let Some(host) = host_of(&web_view) else {
-            return;
-        };
-        let secure = web_view
-            .url()
-            .and_then(|u| u.scheme())
-            .is_some_and(|s| s.to_string() == "https");
-        let mut message = tr!("window-fill-password-message");
-        if !secure {
-            message.push('\n');
-            message.push_str(&tr!("privacy-login-not-encrypted"));
-        }
-        let (fields, user, password) = crate::prompts::login_fields(self.mtm(), "");
-        let this = self.retain();
-        let filled_host = host.clone();
-        self.alert_sheet_titled(
-            &tr!("window-fill-password-title", host = host),
-            &message,
-            &[tr!("window-fill-password"), tr!("privacy-cancel")],
-            Some(&fields),
-            move |ok| {
-                let user_name = user.stringValue().to_string();
-                let secret = password.stringValue().to_string();
-                user.setStringValue(&NSString::new());
-                password.setStringValue(&NSString::new());
-                if !ok || secret.is_empty() {
-                    return;
-                }
-                // The page may have navigated while the sheet was open.
-                if host_of(&web_view).as_deref() != Some(filled_host.as_str()) {
-                    return;
-                }
-                let this = this.clone();
-                fill_login(&web_view, &user_name, &secret, move |filled| {
-                    if !filled {
-                        this.alert_sheet_titled(
-                            &tr!("window-fill-password-no-field"),
-                            "",
-                            &[tr!("privacy-ok")],
-                            None,
-                            |_| {},
-                        );
-                    }
-                });
-            },
-        );
-    }
-
     pub(crate) fn check_password_field(&self, web_view: &WKWebView) {
         let Some(id) = self.tab_of(web_view) else {
             return;
@@ -207,44 +146,5 @@ impl WindowController {
             .iter()
             .any(|t| Some(t.id) == active && t.has_password_field);
         button.setHidden(!found);
-    }
-}
-
-/// Fills the top frame's login form in the default client world, so page scripts cannot
-/// intercept the call; `done` gets whether a password field was found.
-fn fill_login(
-    web_view: &WKWebView,
-    user_name: &str,
-    password: &str,
-    done: impl Fn(bool) + 'static,
-) {
-    let body = format!(
-        "return ({})(userName, password);",
-        crate::scripts::PASSWORD_FILL
-    );
-    let arguments = NSDictionary::from_retained_objects(
-        &[ns_str!("userName"), ns_str!("password")],
-        &[
-            Retained::into_super(Retained::into_super(NSString::from_str(user_name))),
-            Retained::into_super(Retained::into_super(NSString::from_str(password))),
-        ],
-    );
-    let completion = RcBlock::new(move |result: *mut AnyObject, _error: *mut NSError| {
-        // SAFETY: WebKit calls this on the main thread with an NSNumber (boolean) or nil.
-        let filled = unsafe { result.as_ref() }
-            .and_then(|r| r.downcast_ref::<NSNumber>())
-            .is_some_and(NSNumber::boolValue);
-        done(filled);
-    });
-    // SAFETY: On the main thread (WKWebView is MainThreadOnly); passes a function body, string
-    // arguments, nil for the main frame, a world and a correctly typed handler.
-    unsafe {
-        web_view.callAsyncJavaScript_arguments_inFrame_inContentWorld_completionHandler(
-            &NSString::from_str(&body),
-            Some(&arguments),
-            None,
-            &WKContentWorld::defaultClientWorld(MainThreadMarker::from(web_view)),
-            Some(&completion),
-        );
     }
 }

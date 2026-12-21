@@ -27,11 +27,7 @@ window-full-screen = Tutto schermo
 
 window-address-placeholder = Cerca o inserisci il nome del sito web
 window-address-placeholder-private = Navigazione privata — Cerca o inserisci il nome del sito web
-window-fill-password-help = Inserisci una password
-window-fill-password-title = Inserisci la password per { $host }
-window-fill-password-message = Fai clic sul campo del nome utente tenendo premuto il tasto Control e scegli Inserimento automatico › Password… per inserire una password salvata nell’app Password.
-window-fill-password = Inserisci
-window-fill-password-no-field = Questa pagina non ha campi password da compilare.
+window-open-passwords = Apri l’app Password
 window-reader-mode = Modalità Reader
 window-translate = Traduci
 window-ad-blocking = Blocco pubblicità

@@ -27,7 +27,6 @@ menu-cut = Taglia
 menu-copy = Copia
 menu-paste = Incolla
 menu-select-all = Seleziona tutto
-menu-fill-password = Inserisci password…
 menu-open-passwords = Apri l’app Password
 menu-find = Trova…
 menu-find-next = Trova successivo

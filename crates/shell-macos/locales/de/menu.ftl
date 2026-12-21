@@ -27,7 +27,6 @@ menu-cut = Ausschneiden
 menu-copy = Kopieren
 menu-paste = Einsetzen
 menu-select-all = Alles auswählen
-menu-fill-password = Passwort einsetzen …
 menu-open-passwords = App „Passwörter“ öffnen
 menu-find = Suchen …
 menu-find-next = Weitersuchen

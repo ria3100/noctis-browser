@@ -8,13 +8,13 @@
 //! calling twice makes WebKit throw.
 
 use block2::RcBlock;
+use objc2::MainThreadOnly;
 use objc2::rc::Retained;
 use objc2::runtime::Bool;
-use objc2::{MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
     NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSModalResponse, NSModalResponseOK,
-    NSOpenPanel, NSSecureTextField, NSStackView, NSTextContent, NSTextContentTypePassword,
-    NSTextContentTypeUsername, NSTextField, NSUserInterfaceLayoutOrientation, NSView,
+    NSOpenPanel, NSSecureTextField, NSStackView, NSTextField, NSUserInterfaceLayoutOrientation,
+    NSView,
 };
 use objc2_foundation::{
     NSArray, NSPoint, NSRect, NSSize, NSString, NSURL, NSURLAuthenticationChallenge,
@@ -25,10 +25,6 @@ use objc2_foundation::{
 use objc2_web_kit::{WKOpenPanelParameters, WKSecurityOrigin};
 
 use crate::window::WindowController;
-
-const LOGIN_FIELD_WIDTH: f64 = 260.0;
-const LOGIN_FIELD_SPACING: f64 = 8.0;
-const LOGIN_FIELDS_HEIGHT: f64 = 56.0;
 
 fn ns(text: &str) -> Retained<NSString> {
     NSString::from_str(text)
@@ -146,11 +142,36 @@ impl WindowController {
             return;
         }
 
-        let proposed = challenge
-            .proposedCredential()
-            .and_then(|c| c.user())
-            .map_or_else(String::new, |u| u.to_string());
-        let (fields, user, password) = login_fields(self.mtm(), &proposed);
+        let mtm = self.mtm();
+        let user = NSTextField::textFieldWithString(
+            &challenge
+                .proposedCredential()
+                .and_then(|c| c.user())
+                .unwrap_or_else(|| ns("")),
+            mtm,
+        );
+        user.setPlaceholderString(Some(&ns(&tr!("privacy-login-user-name"))));
+        let password: Retained<NSSecureTextField> = NSSecureTextField::new(mtm);
+        password.setPlaceholderString(Some(&ns(&tr!("privacy-login-password"))));
+        for field in [&*user, &**password] {
+            field
+                .widthAnchor()
+                .constraintEqualToConstant(260.0)
+                .setActive(true);
+        }
+        let fields = NSStackView::stackViewWithViews(
+            &NSArray::from_retained_slice(&[
+                Retained::into_super(Retained::into_super(user.clone())),
+                Retained::into_super(Retained::into_super(Retained::into_super(password.clone()))),
+            ]),
+            mtm,
+        );
+        fields.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
+        fields.setSpacing(8.0);
+        fields.setFrame(NSRect::new(
+            NSPoint::new(0.0, 0.0),
+            NSSize::new(260.0, 56.0),
+        ));
 
         let host = space.host().to_string();
         let mut message = match space.realm().map(|r| r.to_string()) {
@@ -260,7 +281,7 @@ impl WindowController {
     }
 
     /// Like `alert_sheet`, with a title.
-    pub(crate) fn alert_sheet_titled(
+    fn alert_sheet_titled(
         &self,
         title: &str,
         message: &str,
@@ -289,47 +310,6 @@ impl WindowController {
             on_close(response == NSAlertFirstButtonReturn);
         });
     }
-}
-
-/// A user name and a password field, stacked, marked so that macOS offers AutoFill for them
-/// (the fields' context menu has AutoFill › Passwords…).
-pub(crate) fn login_fields(
-    mtm: MainThreadMarker,
-    user_name: &str,
-) -> (
-    Retained<NSStackView>,
-    Retained<NSTextField>,
-    Retained<NSSecureTextField>,
-) {
-    let user = NSTextField::textFieldWithString(&ns(user_name), mtm);
-    user.setPlaceholderString(Some(&ns(&tr!("privacy-login-user-name"))));
-    let password: Retained<NSSecureTextField> = NSSecureTextField::new(mtm);
-    password.setPlaceholderString(Some(&ns(&tr!("privacy-login-password"))));
-    // SAFETY: Only reads constants defined by AppKit.
-    let (user_type, password_type) =
-        unsafe { (NSTextContentTypeUsername, NSTextContentTypePassword) };
-    user.setContentType(Some(user_type));
-    password.setContentType(Some(password_type));
-    for field in [&*user, &**password] {
-        field
-            .widthAnchor()
-            .constraintEqualToConstant(LOGIN_FIELD_WIDTH)
-            .setActive(true);
-    }
-    let fields = NSStackView::stackViewWithViews(
-        &NSArray::from_retained_slice(&[
-            Retained::into_super(Retained::into_super(user.clone())),
-            Retained::into_super(Retained::into_super(Retained::into_super(password.clone()))),
-        ]),
-        mtm,
-    );
-    fields.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-    fields.setSpacing(LOGIN_FIELD_SPACING);
-    fields.setFrame(NSRect::new(
-        NSPoint::new(0.0, 0.0),
-        NSSize::new(LOGIN_FIELD_WIDTH, LOGIN_FIELDS_HEIGHT),
-    ));
-    (fields, user, password)
 }
 
 /// If `object` forwards `probe` to another object (e.g. a WebKit WKObject proxy), returns that

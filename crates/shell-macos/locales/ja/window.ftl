@@ -27,11 +27,7 @@ window-full-screen = フルスクリーン
 
 window-address-placeholder = 検索または Web サイト名を入力
 window-address-placeholder-private = プライベートブラウズ — 検索または Web サイト名を入力
-window-fill-password-help = パスワードを入力
-window-fill-password-title = { $host } のパスワードを入力
-window-fill-password-message = ユーザー名の欄を右クリックして「自動入力」›「パスワード…」を選ぶと、パスワードアプリに保存したパスワードを入力できます。
-window-fill-password = 入力
-window-fill-password-no-field = このページに入力できるパスワードの欄がありません。
+window-open-passwords = パスワードアプリを開く
 window-reader-mode = リーダーモード
 window-translate = 翻訳
 window-ad-blocking = 広告ブロック

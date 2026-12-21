@@ -27,11 +27,7 @@ window-full-screen = 全屏幕
 
 window-address-placeholder = 搜索或输入网站名称
 window-address-placeholder-private = 无痕浏览 — 搜索或输入网站名称
-window-fill-password-help = 填充密码
-window-fill-password-title = 填充 { $host } 的密码
-window-fill-password-message = 按住 Control 键点按用户名栏，然后选取“自动填充”›“密码…”，即可填充存储在“密码”App 中的密码。
-window-fill-password = 填充
-window-fill-password-no-field = 此页面没有可填充的密码栏。
+window-open-passwords = 打开“密码”App
 window-reader-mode = 阅读器模式
 window-translate = 翻译
 window-ad-blocking = 广告拦截

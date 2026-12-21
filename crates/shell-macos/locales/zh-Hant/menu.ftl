@@ -27,7 +27,6 @@ menu-cut = 剪下
 menu-copy = 拷貝
 menu-paste = 貼上
 menu-select-all = 全選
-menu-fill-password = 填寫密碼…
 menu-open-passwords = 打開「密碼」App
 menu-find = 尋找…
 menu-find-next = 尋找下一個

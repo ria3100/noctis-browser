@@ -27,11 +27,7 @@ window-full-screen = 全螢幕
 
 window-address-placeholder = 搜尋或輸入網站名稱
 window-address-placeholder-private = 私密瀏覽 — 搜尋或輸入網站名稱
-window-fill-password-help = 填寫密碼
-window-fill-password-title = 填寫 { $host } 的密碼
-window-fill-password-message = 按住 Control 鍵點按使用者名稱欄位，然後選擇「自動填寫」›「密碼⋯」，即可填寫儲存在「密碼」App 中的密碼。
-window-fill-password = 填寫
-window-fill-password-no-field = 此頁面沒有可填寫的密碼欄位。
+window-open-passwords = 打開「密碼」App
 window-reader-mode = 閱讀器模式
 window-translate = 翻譯
 window-ad-blocking = 廣告阻擋
