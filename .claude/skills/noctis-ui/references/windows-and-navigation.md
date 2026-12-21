@@ -198,6 +198,10 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
 - Top to bottom: header (`HEADER_HEIGHT` 36pt), separator, conversation view, input field (`INPUT_HEIGHT` 72pt).
   Background is `ui::chrome_backdrop`, same as the sidebar.
 - The header has the session `NSPopUpButton` on the left (long titles are truncated) and "New Agent" (「新しいエージェント」) and "…" at the right end.
+  While the window has hidden tabs (agent tabs opened with `open_tab` `hidden`, `Tab::hidden`), an `eye.slash` button appears left of "New Agent";
+  its menu lists them under a disabled "N hidden tabs" header (「非表示のタブ（N 件）」), and choosing one moves it into the sidebar and selects it.
+  Hidden tabs are sorted after the shown tabs (`sort_tabs_by_space`), so code that zips `tabs` with the sidebar rows skips them; they are not saved in the session.
+  A pending confirmation for a hidden tab has a "Show Tab" (「タブを表示」) link on its card.
   The right-end buttons use the same `ToolbarButton` and `toolbar_symbol` as the toolbar (background appears on hover).
 - The session picker lists sessions from all spaces, grouped under space headings.
 - The conversation view is a WKWebView (`chat/chat.html`; non-persistent data store, CSP forbids external loads, transparent background).

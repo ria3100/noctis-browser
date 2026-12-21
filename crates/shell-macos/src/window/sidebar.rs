@@ -546,13 +546,13 @@ impl WindowController {
             return;
         };
         self.layout_content();
-        let tabs = self.ivars().tabs.borrow();
+        let shown = self.shown_tab_count();
         let mut rows = self.ivars().tab_rows.borrow_mut();
-        while rows.len() < tabs.len() {
+        while rows.len() < shown {
             let row = self.make_tab_row(tab_list);
             rows.push(row);
         }
-        for row in rows.drain(tabs.len()..) {
+        for row in rows.drain(shown..) {
             tab_list.removeArrangedSubview(&row.background);
             row.background.removeFromSuperview();
         }
@@ -563,7 +563,6 @@ impl WindowController {
             new_tab.setAlphaValue(text_alpha);
         }
         drop(rows);
-        drop(tabs);
         self.arrange_tab_list(tab_list);
         self.set_space_header_text_alpha(text_alpha);
         let tabs = self.ivars().tabs.borrow();
@@ -638,6 +637,7 @@ impl WindowController {
         drop(rows);
         drop(tabs);
         self.refresh_split_address();
+        self.refresh_hidden_tabs_button();
     }
 
     pub(crate) fn activate_tab_row(&self, row: &TabRowView) -> bool {

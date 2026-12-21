@@ -7,6 +7,12 @@ agent-summarize-prompt = Resume esta página.
 agent-chat-picker = Agente
 agent-chat-new = Nuevo agente
 agent-chat-more = Más
+agent-chat-hidden-tabs = Pestañas ocultas
+agent-chat-hidden-tabs-header = { $count ->
+        [one] 1 pestaña oculta
+       *[other] { $count } pestañas ocultas
+    }
+agent-chat-show-hidden-tab = Mostrar en la barra lateral
 agent-chat-width = Anchura del agente
 agent-chat-message = Mensaje
 agent-chat-message-placeholder = Mensaje
@@ -59,6 +65,7 @@ agent-approval-allowed-once = Permitido (solo esta vez)
 agent-approval-allowed-site = Permitido (puedes revocarlo en Permisos de sitios)
 agent-approval-deny = No permitir
 agent-approval-denied = No permitido
+agent-approval-show-tab = Mostrar pestaña
 
 agent-risk-password-input = Escribir en un campo de contraseña
 agent-risk-card-input = Introducir datos de tarjeta

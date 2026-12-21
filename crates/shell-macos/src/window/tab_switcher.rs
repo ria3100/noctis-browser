@@ -120,6 +120,7 @@ fn start(controller: Retained<WindowController>, backward: bool) -> bool {
         .tabs
         .borrow()
         .iter()
+        .filter(|t| !t.hidden)
         .map(|t| (t.id, t.last_active))
         .collect();
     if tabs.len() < 2 {

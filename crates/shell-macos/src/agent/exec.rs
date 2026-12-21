@@ -210,6 +210,9 @@ fn list_tabs(call: Call) {
                 if tab.pending {
                     entry["loaded"] = json!(false);
                 }
+                if tab.hidden {
+                    entry["hidden"] = json!(true);
+                }
                 list.push(entry);
             }
         }
@@ -753,6 +756,7 @@ fn open_tab(call: Call) {
     };
     let session = call.session;
     let site = site_of(url.as_str());
+    let hidden = call.arguments["hidden"].as_bool().unwrap_or(false);
     super::request_approval(
         session,
         None,
@@ -780,7 +784,7 @@ fn open_tab(call: Call) {
             let Some(controller) = controller else {
                 return call.finish(Err("no browser window is open".into()));
             };
-            let id = controller.open_background_tab(&space, &url);
+            let id = controller.open_background_tab(&space, &url, hidden);
             let handle =
                 with_session(session, |s| s.scope.handle_for(id.raw(), Some(&space))).flatten();
             let Some(handle) = handle else {
@@ -795,7 +799,10 @@ fn open_tab(call: Call) {
                 Some(web_view) => settle(
                     call,
                     web_view,
-                    format!("opened {url} in a new background tab {handle}"),
+                    format!(
+                        "opened {url} in a new {} tab {handle}",
+                        if hidden { "hidden" } else { "background" }
+                    ),
                 ),
                 None => call.text(&json!({ "tab": handle })),
             }

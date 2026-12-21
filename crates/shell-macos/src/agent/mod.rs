@@ -771,10 +771,10 @@ fn ask_approval(
     let Some((approval, change, recipe)) = added else {
         return;
     };
-    notify(Update::Changed(id, change));
     if let Some((tab, text, per_site)) = bar {
         crate::window::approval_bar::show(tab, id, &approval, text, per_site);
     }
+    notify(Update::Changed(id, change));
     crate::chat::reveal(id);
     let timeout = match &recipe {
         Some(name) => {

@@ -7,6 +7,12 @@ agent-summarize-prompt = Riassumi questa pagina. Rispondi in italiano.
 agent-chat-picker = Agente
 agent-chat-new = Nuovo agente
 agent-chat-more = Altro
+agent-chat-hidden-tabs = Pannelli nascosti
+agent-chat-hidden-tabs-header = { $count ->
+        [one] 1 pannello nascosto
+       *[other] { $count } pannelli nascosti
+    }
+agent-chat-show-hidden-tab = Mostra nella barra laterale
 agent-chat-width = Larghezza agente
 agent-chat-message = Messaggio
 agent-chat-message-placeholder = Messaggio
@@ -59,6 +65,7 @@ agent-approval-allowed-once = Consentito (solo questa volta)
 agent-approval-allowed-site = Consentito (puoi revocarlo in Permessi siti)
 agent-approval-deny = Non consentire
 agent-approval-denied = Non consentito
+agent-approval-show-tab = Mostra pannello
 
 agent-risk-password-input = Digitazione in un campo password
 agent-risk-card-input = Inserimento dei dati della carta

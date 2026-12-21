@@ -7,6 +7,12 @@ agent-summarize-prompt = Summarize this page.
 agent-chat-picker = Agent
 agent-chat-new = New Agent
 agent-chat-more = More
+agent-chat-hidden-tabs = Hidden Tabs
+agent-chat-hidden-tabs-header = { $count ->
+        [one] 1 hidden tab
+       *[other] { $count } hidden tabs
+    }
+agent-chat-show-hidden-tab = Show in the sidebar
 agent-chat-width = Agent width
 agent-chat-message = Message
 agent-chat-message-placeholder = Message
@@ -59,6 +65,7 @@ agent-approval-allowed-once = Allowed (this time only)
 agent-approval-allowed-site = Allowed (you can revoke this in Site Permissions)
 agent-approval-deny = Don’t Allow
 agent-approval-denied = Not allowed
+agent-approval-show-tab = Show Tab
 
 agent-risk-password-input = Typing into a password field
 agent-risk-card-input = Entering card details

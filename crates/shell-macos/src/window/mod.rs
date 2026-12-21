@@ -85,6 +85,24 @@ pub(crate) use sidebar::FAVICON_SIZE;
 pub(crate) use spaces::spaces_changed;
 pub(crate) use terminal_notify::{open_notified_terminal, terminal_command_finished};
 
+/// Whether the tab with `key` is a hidden tab (see [`Tab::hidden`]).
+pub(crate) fn is_hidden_tab(key: u64) -> bool {
+    all_controllers()
+        .iter()
+        .any(|c| c.is_tab_hidden(TabId(key)))
+}
+
+/// Moves the hidden tab with `key` into the sidebar and selects it.
+pub(crate) fn show_hidden_tab(key: u64) {
+    let id = TabId(key);
+    if let Some(controller) = all_controllers().into_iter().find(|c| c.is_tab_hidden(id)) {
+        controller.activate_tab(id);
+        if let Some(window) = controller.ivars().window.get() {
+            window.makeKeyAndOrderFront(None);
+        }
+    }
+}
+
 /// Reinstalls ad/tracker rules in every window's tabs.
 pub(crate) fn refresh_content_blocking() {
     for controller in all_controllers() {
@@ -268,6 +286,9 @@ pub(crate) struct Tab {
     space: Option<String>,
     /// Operated by an agent: kept visible beneath the active tab even when not selected.
     agent_operated: bool,
+    /// Opened by an agent without showing it: left out of the sidebar and other tab lists, and
+    /// kept after the shown tabs. Activating it shows it.
+    hidden: bool,
     responsive: Option<responsive::Emulation>,
     /// Pinned tabs are listed first in their space.
     pinned: bool,
@@ -3052,7 +3073,7 @@ impl WindowController {
         // Indexes of the Split View tabs among the saved tabs.
         let pair = ivars.split.get();
         let (mut split_left, mut split_right) = (None, None);
-        for tab in tabs.iter() {
+        for tab in tabs.iter().filter(|t| !t.hidden) {
             let Some(entry) = snapshot_tab(tab) else {
                 continue;
             };

@@ -7,6 +7,12 @@ agent-summarize-prompt = Résume cette page en français.
 agent-chat-picker = Agent
 agent-chat-new = Nouvel agent
 agent-chat-more = Plus
+agent-chat-hidden-tabs = Onglets masqués
+agent-chat-hidden-tabs-header = { $count ->
+        [one] 1 onglet masqué
+       *[other] { $count } onglets masqués
+    }
+agent-chat-show-hidden-tab = Afficher dans la barre latérale
 agent-chat-width = Largeur de l’agent
 agent-chat-message = Message
 agent-chat-message-placeholder = Message
@@ -59,6 +65,7 @@ agent-approval-allowed-once = Autorisé (cette fois uniquement)
 agent-approval-allowed-site = Autorisé (révocable dans Autorisations des sites)
 agent-approval-deny = Ne pas autoriser
 agent-approval-denied = Non autorisé
+agent-approval-show-tab = Afficher l’onglet
 
 agent-risk-password-input = Saisie dans un champ de mot de passe
 agent-risk-card-input = Saisie de coordonnées bancaires

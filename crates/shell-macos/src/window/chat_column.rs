@@ -161,6 +161,7 @@ impl WindowController {
             root.addSubview(&divider);
             let _ = ivars.chat_panel.set(panel);
             let _ = ivars.chat_divider.set(divider);
+            self.refresh_hidden_tabs_button();
             // Start the animation from the closed position (off the right edge).
             self.layout_content();
         }

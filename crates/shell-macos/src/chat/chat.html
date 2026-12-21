@@ -85,6 +85,7 @@
   .approval .buttons a { padding: 3px 12px; border-radius: 6px; background: var(--bubble); color: inherit; }
   .approval .buttons a.allow { background: var(--link); color: #fff; }
   .approval .buttons a:hover { text-decoration: none; filter: brightness(1.1); }
+  .approval .buttons a.show-tab { margin-left: auto; background: none; color: var(--link); padding: 3px 4px; }
   .approval .result { color: var(--secondary); margin-top: 4px; }
   #typing { color: var(--secondary); font-size: 12px; margin: 6px 0; display: none; }
   #typing.on { display: block; }
@@ -245,8 +246,12 @@ function update(div, item) {
       const id = encodeURIComponent(item.id);
       const allowLabel = escape(once ? STRINGS.allowOnce : STRINGS.allowSite);
       const allowedLabel = escape(once ? STRINGS.allowedOnce : STRINGS.allowedSite);
+      // The action is for a hidden tab: let the user look at the page first.
+      const showTab = item.showTab
+        ? `<a class="show-tab" href="noctis-show-tab:${encodeURIComponent(item.showTab)}">${escape(STRINGS.showTab)}</a>`
+        : "";
       const tail = item.state === "pending"
-        ? `<div class="buttons"><a class="allow" href="noctis-approval:${id}:allow">${allowLabel}</a><a href="noctis-approval:${id}:deny">${escape(STRINGS.deny)}</a></div>`
+        ? `<div class="buttons"><a class="allow" href="noctis-approval:${id}:allow">${allowLabel}</a><a href="noctis-approval:${id}:deny">${escape(STRINGS.deny)}</a>${showTab}</div>`
         : `<div class="result">${item.state === "allowed" ? allowedLabel : escape(STRINGS.denied)}</div>`;
       div.innerHTML = head + tail;
       break;

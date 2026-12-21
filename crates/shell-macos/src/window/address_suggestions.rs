@@ -100,7 +100,13 @@ impl WindowController {
             if controller.is_private() != private {
                 continue;
             }
-            for tab in controller.ivars().tabs.borrow().iter() {
+            for tab in controller
+                .ivars()
+                .tabs
+                .borrow()
+                .iter()
+                .filter(|t| !t.hidden)
+            {
                 if Some(tab.id) == active || entries.len() >= MAX_TABS {
                     continue;
                 }

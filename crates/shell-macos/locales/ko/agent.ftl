@@ -7,6 +7,9 @@ agent-summarize-prompt = 이 페이지를 요약해 주세요.
 agent-chat-picker = 에이전트
 agent-chat-new = 새로운 에이전트
 agent-chat-more = 더 보기
+agent-chat-hidden-tabs = 가려진 탭
+agent-chat-hidden-tabs-header = 가려진 탭 { $count }개
+agent-chat-show-hidden-tab = 사이드바에 표시
 agent-chat-width = 에이전트 너비
 agent-chat-message = 메시지
 agent-chat-message-placeholder = 메시지
@@ -59,6 +62,7 @@ agent-approval-allowed-once = 허용됨(이번 한 번만)
 agent-approval-allowed-site = 허용됨(사이트 권한에서 취소 가능)
 agent-approval-deny = 허용 안 함
 agent-approval-denied = 허용 안 됨
+agent-approval-show-tab = 탭 보기
 
 agent-risk-password-input = 암호 필드에 입력
 agent-risk-card-input = 카드 정보 입력

@@ -40,10 +40,12 @@ use crate::cocoa::{
 };
 use crate::ui::{self, secondary_symbol_button};
 use crate::window::{
-    ToolbarButton, WindowController, all_controllers, controller_for_view, toolbar_symbol,
+    TabId, ToolbarButton, WindowController, all_controllers, controller_for_view, toolbar_symbol,
 };
 
 /// Alpha of the window background tint over the column's backdrop while active; higher than the sidebar for legibility.
+const HIDDEN_TABS_SYMBOL: &str = "eye.slash";
+
 const BACKDROP_ACTIVE_TINT_ALPHA: f64 = 0.85;
 
 /// Same, while inactive (25% translucent).
@@ -106,6 +108,8 @@ pub(crate) struct ChatPanelIvars {
     input: OnceCell<Retained<NSTextView>>,
     placeholder: OnceCell<Retained<NSTextField>>,
     send: OnceCell<Retained<NSButton>>,
+    /// Lists the window's hidden tabs; shown only while there are any.
+    hidden_tabs: OnceCell<Retained<ToolbarButton>>,
     attach: OnceCell<Retained<ToolbarButton>>,
     chips: OnceCell<Retained<NSStackView>>,
     /// Tab keys to attach to the next message.
@@ -156,6 +160,21 @@ define_class!(
                 && let Some(kind) = AgentKind::from_key(kind)
             {
                 self.start_new_chat(space, kind);
+            }
+        }
+
+        #[unsafe(method(showHiddenTabsMenu:))]
+        fn show_hidden_tabs_menu(&self, sender: Option<&NSButton>) {
+            if let Some(button) = sender {
+                let menu = self.hidden_tabs_menu();
+                pop_up_below(&menu, button);
+            }
+        }
+
+        #[unsafe(method(showHiddenTab:))]
+        fn show_hidden_tab(&self, sender: Option<&NSMenuItem>) {
+            if let Some(id) = sender.and_then(|item| TabId::from_tag(item.tag())) {
+                crate::window::show_hidden_tab(id.raw());
             }
         }
 
@@ -344,6 +363,10 @@ define_class!(
             {
                 if let Some(answer) = url.strip_prefix(APPROVAL_SCHEME) {
                     self.answer_approval(answer);
+                } else if let Some(tab) = url.strip_prefix(SHOW_TAB_SCHEME) {
+                    if let Ok(tab) = tab.parse() {
+                        crate::window::show_hidden_tab(tab);
+                    }
                 } else if let Some(prompt) = url.strip_prefix(PROMPT_SCHEME) {
                     self.quick_prompt_link(prompt);
                 } else {
@@ -442,6 +465,16 @@ impl ChatPanel {
             sel!(showNewChatMenu:),
         );
         root.addSubview(&new_chat);
+        let hidden_tabs = ToolbarButton::new(
+            mtm,
+            "noctis.chat.hidden-tabs",
+            toolbar_symbol(HIDDEN_TABS_SYMBOL, &tr!("agent-chat-hidden-tabs")).as_deref(),
+            &tr!("agent-chat-hidden-tabs"),
+            self,
+            sel!(showHiddenTabsMenu:),
+        );
+        hidden_tabs.setHidden(true);
+        root.addSubview(&hidden_tabs);
         let more = ToolbarButton::new(
             mtm,
             "noctis.chat.more",
@@ -541,7 +574,13 @@ impl ChatPanel {
                 .constraintEqualToAnchor_constant(&root.leadingAnchor(), PADDING),
             popup
                 .trailingAnchor()
-                .constraintLessThanOrEqualToAnchor_constant(&new_chat.leadingAnchor(), -PADDING),
+                .constraintLessThanOrEqualToAnchor_constant(&hidden_tabs.leadingAnchor(), -PADDING),
+            hidden_tabs
+                .trailingAnchor()
+                .constraintEqualToAnchor(&new_chat.leadingAnchor()),
+            hidden_tabs
+                .centerYAnchor()
+                .constraintEqualToAnchor(&popup.centerYAnchor()),
             new_chat
                 .trailingAnchor()
                 .constraintEqualToAnchor(&more.leadingAnchor()),
@@ -651,6 +690,7 @@ impl ChatPanel {
         let _ = ivars.input.set(input);
         let _ = ivars.placeholder.set(placeholder);
         let _ = ivars.send.set(send);
+        let _ = ivars.hidden_tabs.set(hidden_tabs);
         let _ = ivars.attach.set(attach);
         let _ = ivars.chips.set(chips);
         web_view.load_html(&chat_html(), None);
@@ -1014,6 +1054,7 @@ impl ChatPanel {
                 };
                 let mut item = agent::item_json(session, index);
                 add_display_text(&mut item, &agent::display_name(session));
+                add_show_tab(&mut item, session);
                 self.run_script(&format!("noctis.apply({index}, {item})"));
             }
             Update::Reset(session) if Some(session) == current => self.render(),
@@ -1235,6 +1276,9 @@ impl ChatPanel {
             let name = session.map_or_default(agent::display_name);
             for item in list.iter_mut() {
                 add_display_text(item, &name);
+                if let Some(session) = session {
+                    add_show_tab(item, session);
+                }
             }
         }
         let placeholder = Self::placeholder_text(session);
@@ -1546,6 +1590,21 @@ fn add_display_text(item: &mut Value, agent: &str) {
     }
 }
 
+/// Adds `showTab` (the tab key) to a pending confirmation for a hidden tab, so the card can offer
+/// to show the page before answering.
+fn add_show_tab(item: &mut Value, session: SessionId) {
+    if item["kind"] != "approval" || item["state"] != "pending" {
+        return;
+    }
+    let tab = item["id"]
+        .as_str()
+        .and_then(|approval| crate::window::approval_bar::pending_tab(session, approval))
+        .filter(|tab| crate::window::is_hidden_tab(*tab));
+    if let Some(tab) = tab {
+        item["showTab"] = json!(tab.to_string());
+    }
+}
+
 /// chat.html with its UI strings filled in.
 fn chat_html() -> String {
     let strings = json!({
@@ -1557,6 +1616,7 @@ fn chat_html() -> String {
         "allowedSite": tr!("agent-approval-allowed-site"),
         "deny": tr!("agent-approval-deny"),
         "denied": tr!("agent-approval-denied"),
+        "showTab": tr!("agent-approval-show-tab"),
     });
     // Inside a <script> element, "</" could end it early.
     let strings = strings.to_string().replace("</", "<\\/");
@@ -1564,6 +1624,9 @@ fn chat_html() -> String {
         .replace(CHAT_STRINGS_MARKER, &strings)
         .replace(CHAT_LANG_MARKER, crate::i18n::language())
 }
+
+/// Link prefix for showing a hidden tab from an approval card; followed by the tab key.
+const SHOW_TAB_SCHEME: &str = "noctis-show-tab:";
 
 /// Link prefix for approval card answers.
 const APPROVAL_SCHEME: &str = "noctis-approval:";
@@ -1641,7 +1704,52 @@ impl ChatPanel {
     }
 }
 
+impl ChatPanel {
+    fn hidden_tabs_menu(&self) -> Retained<NSMenu> {
+        let mtm = self.mtm();
+        let menu = NSMenu::new(mtm);
+        let tabs = controller_for_view(self.view()).map_or_default(|c| c.hidden_tabs());
+        let header = menu_item(
+            mtm,
+            &tr!("agent-chat-hidden-tabs-header", count = tabs.len()),
+            None,
+            "",
+        );
+        header.setEnabled(false);
+        menu.addItem(&header);
+        for (id, title, url) in tabs {
+            let label = if title.is_empty() { url } else { title };
+            let item = menu_item(mtm, &label, Some(sel!(showHiddenTab:)), "");
+            // SAFETY: The panel outlives the menu, which is only shown while the panel is open.
+            unsafe { item.setTarget(Some(self)) };
+            item.setTag(id.tag());
+            item.setToolTip(Some(&NSString::from_str(&tr!(
+                "agent-chat-show-hidden-tab"
+            ))));
+            menu.addItem(&item);
+        }
+        menu
+    }
+
+    fn refresh_hidden_tabs(&self, count: usize) {
+        let Some(button) = self.ivars().hidden_tabs.get() else {
+            return;
+        };
+        button.setHidden(count == 0);
+        let label = tr!("agent-chat-hidden-tabs-header", count = count);
+        button.setToolTip(Some(&NSString::from_str(&label)));
+        button.setAccessibilityLabel(Some(&NSString::from_str(&label)));
+    }
+}
+
 impl WindowController {
+    /// Shows or hides the agent panel's hidden tabs button.
+    pub(crate) fn refresh_hidden_tabs_button(&self) {
+        if let Some(panel) = self.chat_panel() {
+            panel.refresh_hidden_tabs(self.hidden_tabs().len());
+        }
+    }
+
     /// `None` until the chat has been opened in this window.
     pub(crate) fn chat_panel(&self) -> Option<Retained<ChatPanel>> {
         self.chat_panel_cell().get().cloned()

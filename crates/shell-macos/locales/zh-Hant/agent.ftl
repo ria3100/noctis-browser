@@ -7,6 +7,9 @@ agent-summarize-prompt = 摘要這個頁面。
 agent-chat-picker = 代理程式
 agent-chat-new = 新增代理程式
 agent-chat-more = 更多
+agent-chat-hidden-tabs = 隱藏的標籤頁
+agent-chat-hidden-tabs-header = { $count } 個隱藏的標籤頁
+agent-chat-show-hidden-tab = 在側邊欄中顯示
 agent-chat-width = 代理程式寬度
 agent-chat-message = 訊息
 agent-chat-message-placeholder = 訊息
@@ -59,6 +62,7 @@ agent-approval-allowed-once = 已允許（僅限這次）
 agent-approval-allowed-site = 已允許（可在「網站權限」中撤銷）
 agent-approval-deny = 不允許
 agent-approval-denied = 未允許
+agent-approval-show-tab = 顯示標籤頁
 
 agent-risk-password-input = 在密碼欄位中輸入
 agent-risk-card-input = 輸入信用卡資料

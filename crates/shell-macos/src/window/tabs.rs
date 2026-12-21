@@ -38,6 +38,8 @@ pub(crate) enum Teardown {
 pub(crate) enum Activation {
     Foreground,
     Background,
+    /// Not selected and left out of the sidebar (see `Tab::hidden`).
+    Hidden,
 }
 
 /// What to do with the address bar text when refreshing the active tab's info.
@@ -88,6 +90,7 @@ pub(crate) struct AgentTab {
     pub(crate) title: String,
     pub(crate) active: bool,
     pub(crate) pending: bool,
+    pub(crate) hidden: bool,
 }
 
 /// Number of closed tabs kept for ⌘⇧T.
@@ -329,7 +332,7 @@ impl WindowController {
                     })
                     .map_or(usize::MAX, |index| index + 1)
             };
-            (space, group)
+            (tab.hidden, space, group)
         };
         self.ivars().tabs.borrow_mut().sort_by_key(rank);
     }
@@ -378,7 +381,7 @@ impl WindowController {
         self.sort_tabs_by_space();
         match activation {
             Activation::Foreground => self.activate_tab(id),
-            Activation::Background => {
+            Activation::Background | Activation::Hidden => {
                 self.refresh_tab_list();
                 save_all_sessions();
             }
@@ -441,11 +444,13 @@ impl WindowController {
             .as_ref()
             .and_then(|p| p.terminal_restore.as_ref())
             .map(crate::terminal_restore::load);
+        let hidden = activation == Activation::Hidden;
         let (chat_open, terminal_open, chat_session) = pending.as_ref().map_or_else(
             || {
                 (
-                    !self.is_private() && super::settings::new_tab_opens_agent(),
-                    super::settings::new_tab_opens_terminal()
+                    !hidden && !self.is_private() && super::settings::new_tab_opens_agent(),
+                    !hidden
+                        && super::settings::new_tab_opens_terminal()
                         && super::settings::terminal_enabled(),
                     None,
                 )
@@ -465,6 +470,7 @@ impl WindowController {
             translation_follow: crate::window::translation::Follow::default(),
             space,
             agent_operated: false,
+            hidden,
             responsive: None,
             pinned,
             folder,
@@ -484,7 +490,7 @@ impl WindowController {
         }
         match activation {
             Activation::Foreground => self.activate_tab(id),
-            Activation::Background => self.refresh_tab_list(),
+            Activation::Background | Activation::Hidden => self.refresh_tab_list(),
         }
         (id, web_view)
     }
@@ -556,6 +562,8 @@ impl WindowController {
                 let tabs = self.ivars().tabs.borrow();
                 tabs.get(index)
                     .or_else(|| tabs.get(index.wrapping_sub(1)))
+                    .filter(|t| !t.hidden)
+                    .or_else(|| tabs.iter().rfind(|t| !t.hidden))
                     .map(|t| t.id)
             };
             if let Some(next) = next {
@@ -567,10 +575,51 @@ impl WindowController {
         self.refresh_tab_list();
         save_all_sessions();
 
-        if self.ivars().tabs.borrow().is_empty()
+        if self.shown_tab_count() == 0
             && let Some(window) = self.ivars().window.get()
         {
             window.performClose(None);
+        }
+    }
+
+    /// Tabs listed in the sidebar; hidden tabs come after them.
+    pub(crate) fn shown_tab_count(&self) -> usize {
+        self.ivars()
+            .tabs
+            .borrow()
+            .iter()
+            .filter(|t| !t.hidden)
+            .count()
+    }
+
+    pub(crate) fn is_tab_hidden(&self, id: TabId) -> bool {
+        self.ivars()
+            .tabs
+            .borrow()
+            .iter()
+            .any(|t| t.id == id && t.hidden)
+    }
+
+    /// Hidden tabs, as ID, title and URL.
+    pub(crate) fn hidden_tabs(&self) -> Vec<(TabId, String, String)> {
+        self.agent_tabs()
+            .into_iter()
+            .filter(|t| t.hidden)
+            .map(|t| (t.id, t.title, t.url))
+            .collect()
+    }
+
+    /// Moves a hidden tab into the sidebar; activating the tab does this too.
+    fn show_hidden_tab(&self, id: TabId) {
+        let changed = {
+            let mut tabs = self.ivars().tabs.borrow_mut();
+            let tab = tabs.iter_mut().find(|t| t.id == id && t.hidden);
+            tab.map(|t| t.hidden = false).is_some()
+        };
+        if changed {
+            self.sort_tabs_by_space();
+            self.refresh_tab_list();
+            save_all_sessions();
         }
     }
 
@@ -596,14 +645,19 @@ impl WindowController {
         }
     }
 
-    pub(crate) fn open_background_tab(&self, space: &str, url: &Url) -> TabId {
+    /// Opens `url` without selecting it; a `hidden` tab is also left out of the sidebar.
+    pub(crate) fn open_background_tab(&self, space: &str, url: &Url, hidden: bool) -> TabId {
         let configuration = self.configuration_for(Some(space));
         let (id, _) = self.insert_tab(
             Some(space.to_owned()),
             &configuration,
             Some(url),
             None,
-            Activation::Background,
+            if hidden {
+                Activation::Hidden
+            } else {
+                Activation::Background
+            },
         );
         save_all_sessions();
         id
@@ -657,12 +711,14 @@ impl WindowController {
                     title,
                     active: Some(tab.id) == active,
                     pending: tab.pending.is_some(),
+                    hidden: tab.hidden,
                 }
             })
             .collect()
     }
 
     pub(crate) fn activate_tab(&self, id: TabId) {
+        self.show_hidden_tab(id);
         // Switching tabs while settings are open closes settings to show the tab.
         if self.ivars().active_tab.get() != Some(id) {
             self.close_settings();
@@ -739,7 +795,7 @@ impl WindowController {
     }
 
     pub(crate) fn activate_tab_number(&self, number: usize) {
-        let count = self.ivars().tabs.borrow().len();
+        let count = self.shown_tab_count();
         if let Some(index) = tabs::index_for_number(number, count) {
             self.activate_tab_at(index);
         }
@@ -752,7 +808,10 @@ impl WindowController {
                 .active_tab
                 .get()
                 .and_then(|id| tabs.iter().position(|t| t.id == id))
-                .and_then(|current| tabs::neighbor_index(current, tabs.len(), neighbor))
+                .and_then(|current| {
+                    let count = tabs.iter().filter(|t| !t.hidden).count();
+                    tabs::neighbor_index(current, count, neighbor)
+                })
         };
         if let Some(index) = index {
             self.activate_tab_at(index);

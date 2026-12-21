@@ -816,6 +816,7 @@ impl WindowController {
             .tabs
             .borrow()
             .iter()
+            .filter(|tab| !tab.hidden)
             .map(|tab| {
                 let title = tab
                     .web_view

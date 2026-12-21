@@ -7,6 +7,9 @@ agent-summarize-prompt = このページを要約してください。
 agent-chat-picker = エージェント
 agent-chat-new = 新しいエージェント
 agent-chat-more = その他
+agent-chat-hidden-tabs = 非表示のタブ
+agent-chat-hidden-tabs-header = 非表示のタブ（{ $count } 件）
+agent-chat-show-hidden-tab = サイドバーに表示
 agent-chat-width = エージェントの幅
 agent-chat-message = メッセージ
 agent-chat-message-placeholder = メッセージを入力
@@ -59,6 +62,7 @@ agent-approval-allowed-once = 許可しました（この 1 回だけ）
 agent-approval-allowed-site = 許可しました（サイトの許可で取り消せます）
 agent-approval-deny = 許可しない
 agent-approval-denied = 許可しませんでした
+agent-approval-show-tab = タブを表示
 
 agent-risk-password-input = パスワード欄への入力
 agent-risk-card-input = カード情報の入力

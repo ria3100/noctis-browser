@@ -60,6 +60,17 @@ pub(crate) fn show(tab: u64, session: SessionId, approval: &str, text: String, p
     refresh_all();
 }
 
+/// The tab a pending confirmation is for.
+pub(crate) fn pending_tab(session: SessionId, approval: &str) -> Option<u64> {
+    PENDING.with(|pending| {
+        pending
+            .borrow()
+            .iter()
+            .find(|p| p.session == session && p.approval == approval)
+            .map(|p| p.tab)
+    })
+}
+
 /// Removes a confirmation once answered, expired or dropped.
 pub(crate) fn hide(session: SessionId, approval: &str) {
     let removed = PENDING.with(|pending| {

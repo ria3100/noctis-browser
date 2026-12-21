@@ -97,7 +97,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "list_tabs",
         kind: ToolKind::Read,
-        description: "List the open tabs you can access, with their id, title and URL.",
+        description: "List the open tabs you can access, with their id, title and URL. Hidden tabs are marked.",
         params: &[],
         takes_tab: TabParam::None,
     },
@@ -970,8 +970,16 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "open_tab",
         kind: ToolKind::Action,
-        description: "Open a new background tab. The user's current tab stays in front.",
-        params: &[p("url", "string", "http or https URL.", true)],
+        description: "Open a new background tab. The user's current tab stays in front. Set hidden to keep the tab out of the user's tab list, e.g. to look things up in several pages in parallel without cluttering the sidebar; it works like any other tab, and the user can show it from the agent panel. Close hidden tabs when you no longer need them.",
+        params: &[
+            p("url", "string", "http or https URL.", true),
+            p(
+                "hidden",
+                "boolean",
+                "Open the tab without listing it in the sidebar (default false).",
+                false,
+            ),
+        ],
         takes_tab: TabParam::None,
     },
     Tool {

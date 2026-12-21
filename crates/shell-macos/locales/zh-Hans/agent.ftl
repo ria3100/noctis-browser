@@ -7,6 +7,9 @@ agent-summarize-prompt = 总结此页面。
 agent-chat-picker = 智能体
 agent-chat-new = 新建智能体
 agent-chat-more = 更多
+agent-chat-hidden-tabs = 隐藏的标签页
+agent-chat-hidden-tabs-header = { $count } 个隐藏的标签页
+agent-chat-show-hidden-tab = 在边栏中显示
 agent-chat-width = 智能体宽度
 agent-chat-message = 消息
 agent-chat-message-placeholder = 消息
@@ -59,6 +62,7 @@ agent-approval-allowed-once = 已允许（仅此一次）
 agent-approval-allowed-site = 已允许（可在“网站权限”中撤销）
 agent-approval-deny = 不允许
 agent-approval-denied = 未允许
+agent-approval-show-tab = 显示标签页
 
 agent-risk-password-input = 在密码栏中输入
 agent-risk-card-input = 输入银行卡信息
