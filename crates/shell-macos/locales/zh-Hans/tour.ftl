@@ -50,6 +50,6 @@ tour-development = 开发
 tour-done-title = 一切就绪
 tour-done-message = 可以试试以下操作：
 tour-done-tip-tab = 按 ⌘T 打开新标签页；按 ⌘K 搜索标签页、书签、历史记录和命令。
-tour-done-tip-space = 每个空间拥有各自的标签页、Cookie 和历史记录。可从“空间”菜单添加空间。
+tour-done-tip-space = 每个空间拥有各自的标签页、登录状态（Cookie）和历史记录。可从“空间”菜单添加空间。
 tour-done-tip-settings = 此导览中的所有选项都可以在“设置”（⌘,）中找到。可从“帮助”菜单再次显示此导览。
 tour-done-start = 开始浏览

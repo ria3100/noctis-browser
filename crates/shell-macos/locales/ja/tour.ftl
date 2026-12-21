@@ -50,6 +50,6 @@ tour-development = 開発
 tour-done-title = 準備ができました
 tour-done-message = 試してみてください:
 tour-done-tip-tab = ⌘T で新しいタブ、⌘K でタブ・ブックマーク・履歴・コマンドを検索します。
-tour-done-tip-space = スペースごとにタブ・Cookie・履歴が分かれます。スペースはメニューの「スペース」から追加できます。
+tour-done-tip-space = スペースごとにタブ・ログイン状態（Cookie）・履歴が分かれます。スペースはメニューの「スペース」から追加できます。
 tour-done-tip-settings = このツアーの項目はすべて設定（⌘,）にあります。ツアーはヘルプメニューからもう一度表示できます。
 tour-done-start = ブラウズを始める

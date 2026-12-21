@@ -50,6 +50,6 @@ tour-development = Desarrollo
 tour-done-title = Todo listo
 tour-done-message = Algunas cosas que puedes probar:
 tour-done-tip-tab = ⌘T abre una pestaña nueva; ⌘K busca en pestañas, marcadores, historial y comandos.
-tour-done-tip-space = Cada espacio tiene sus propias pestañas, cookies e historial. Añade uno desde el menú Espacio.
+tour-done-tip-space = Cada espacio tiene sus propias pestañas, sesiones iniciadas (cookies) e historial. Añade uno desde el menú Espacio.
 tour-done-tip-settings = Ajustes (⌘,) incluye todo lo de esta guía. Vuelve a mostrarla desde el menú Ayuda.
 tour-done-start = Empezar a navegar

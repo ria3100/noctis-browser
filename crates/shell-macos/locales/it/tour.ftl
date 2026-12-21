@@ -50,6 +50,6 @@ tour-development = Sviluppo
 tour-done-title = Tutto pronto
 tour-done-message = Alcune cose da provare:
 tour-done-tip-tab = ⌘T apre un nuovo pannello; ⌘K cerca tra pannelli, preferiti, cronologia e comandi.
-tour-done-tip-space = Ogni spazio ha pannelli, cookie e cronologia propri. Aggiungine uno dal menu Spazio.
+tour-done-tip-space = Ogni spazio ha pannelli, accessi (cookie) e cronologia propri. Aggiungine uno dal menu Spazio.
 tour-done-tip-settings = In Impostazioni (⌘,) trovi tutto ciò che è incluso in questa presentazione. Puoi mostrarla di nuovo dal menu Aiuto.
 tour-done-start = Inizia a navigare

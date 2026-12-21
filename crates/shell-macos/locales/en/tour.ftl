@@ -50,6 +50,6 @@ tour-development = Development
 tour-done-title = You’re All Set
 tour-done-message = A few things to try:
 tour-done-tip-tab = ⌘T opens a new tab; ⌘K searches tabs, bookmarks, history and commands.
-tour-done-tip-space = Spaces keep their own tabs, cookies and history. Add one from the Space menu.
+tour-done-tip-space = Spaces keep their own tabs, sign-ins (cookies) and history. Add one from the Space menu.
 tour-done-tip-settings = Settings (⌘,) has everything from this tour. Show it again from the Help menu.
 tour-done-start = Start Browsing

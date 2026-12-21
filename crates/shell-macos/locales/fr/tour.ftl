@@ -50,6 +50,6 @@ tour-development = Développement
 tour-done-title = Tout est prêt
 tour-done-message = Quelques idées pour commencer :
 tour-done-tip-tab = ⌘T ouvre un nouvel onglet ; ⌘K recherche dans les onglets, les signets, l’historique et les commandes.
-tour-done-tip-space = Chaque espace a ses propres onglets, ses cookies et son historique. Ajoutez-en un depuis le menu Espace.
+tour-done-tip-space = Chaque espace a ses propres onglets, ses connexions (cookies) et son historique. Ajoutez-en un depuis le menu Espace.
 tour-done-tip-settings = Réglages (⌘,) reprend tout le contenu de cette présentation. Affichez-la de nouveau depuis le menu Aide.
 tour-done-start = Commencer à naviguer

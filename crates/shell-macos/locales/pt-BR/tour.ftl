@@ -50,6 +50,6 @@ tour-development = Desenvolvimento
 tour-done-title = Tudo Pronto
 tour-done-message = Algumas coisas para experimentar:
 tour-done-tip-tab = ⌘T abre uma nova aba; ⌘K busca em abas, favoritos, histórico e comandos.
-tour-done-tip-space = Cada espaço mantém suas próprias abas, cookies e histórico. Adicione um pelo menu Espaço.
+tour-done-tip-space = Cada espaço mantém suas próprias abas, logins (cookies) e histórico. Adicione um pelo menu Espaço.
 tour-done-tip-settings = Os Ajustes (⌘,) têm tudo o que está neste tour. Mostre-o novamente pelo menu Ajuda.
 tour-done-start = Começar a Navegar

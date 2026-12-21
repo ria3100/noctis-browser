@@ -50,6 +50,6 @@ tour-development = Entwicklung
 tour-done-title = Alles bereit
 tour-done-message = Ein paar Dinge zum Ausprobieren:
 tour-done-tip-tab = ⌘T öffnet einen neuen Tab, ⌘K durchsucht Tabs, Lesezeichen, Verlauf und Befehle.
-tour-done-tip-space = Jeder Space hat eigene Tabs, Cookies und einen eigenen Verlauf. Füge einen über das Menü „Space“ hinzu.
+tour-done-tip-space = Jeder Space hat eigene Tabs, Anmeldungen (Cookies) und einen eigenen Verlauf. Füge einen über das Menü „Space“ hinzu.
 tour-done-tip-settings = Die Einstellungen (⌘,) enthalten alles aus dieser Tour. Über das Menü „Hilfe“ kannst du die Tour erneut anzeigen.
 tour-done-start = Lossurfen

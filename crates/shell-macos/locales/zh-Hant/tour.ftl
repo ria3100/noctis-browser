@@ -50,6 +50,6 @@ tour-development = 開發
 tour-done-title = 一切就緒
 tour-done-message = 你可以試試以下功能：
 tour-done-tip-tab = ⌘T 可打開新標籤頁；⌘K 可搜尋標籤頁、書籤、瀏覽記錄和指令。
-tour-done-tip-space = 每個空間都有各自的標籤頁、Cookie 和瀏覽記錄。可從「空間」選單加入空間。
+tour-done-tip-space = 每個空間都有各自的標籤頁、登入狀態（Cookie）和瀏覽記錄。可從「空間」選單加入空間。
 tour-done-tip-settings = 此導覽中的所有項目都可在「設定」（⌘,）中找到。你可以從「輔助說明」選單再次顯示導覽。
 tour-done-start = 開始瀏覽
