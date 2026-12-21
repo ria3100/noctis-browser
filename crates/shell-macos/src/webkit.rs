@@ -150,6 +150,20 @@ pub(crate) fn tab_label(web_view: &WKWebView) -> String {
     {
         return title;
     }
+    // Going back or forward, the page has no title until it loads, but its history entry has one.
+    // SAFETY: Only reads the back-forward list's current item and its title.
+    let history_title = unsafe {
+        web_view
+            .backForwardList()
+            .currentItem()
+            .and_then(|item| item.title())
+    }
+    .map(|t| t.to_string());
+    if let Some(title) = history_title
+        && !title.is_empty()
+    {
+        return title;
+    }
     web_view
         .url()
         .and_then(|u| u.host())
