@@ -228,10 +228,10 @@ mod tests {
     #[test]
     fn falls_back_to_search() {
         assert_eq!(
-            resolve("rust servo"),
-            "https://duckduckgo.com/?q=rust+servo"
+            resolve("rust webkit"),
+            "https://duckduckgo.com/?q=rust+webkit"
         );
-        assert_eq!(resolve("servo"), "https://duckduckgo.com/?q=servo");
+        assert_eq!(resolve("webkit"), "https://duckduckgo.com/?q=webkit");
     }
 
     #[test]
@@ -246,14 +246,14 @@ mod tests {
 
     #[test]
     fn searches_with_the_chosen_engine() {
-        let search = |engine| resolve_location("rust servo", engine).unwrap().to_string();
+        let search = |engine| resolve_location("rust webkit", engine).unwrap().to_string();
         assert_eq!(
             search(SearchEngine::Google),
-            "https://www.google.com/search?q=rust+servo"
+            "https://www.google.com/search?q=rust+webkit"
         );
         assert_eq!(
             search(SearchEngine::YahooJapan),
-            "https://search.yahoo.co.jp/search?p=rust+servo"
+            "https://search.yahoo.co.jp/search?p=rust+webkit"
         );
         assert_eq!(SearchEngine::default(), SearchEngine::Google, "default");
         for engine in SearchEngine::ALL {
