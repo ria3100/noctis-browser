@@ -98,6 +98,17 @@ describe("risk", () => {
     });
   });
 
+  it("checks the whole text of a button, not just the label it shows", () => {
+    document.body.innerHTML =
+      '<button id="b">Continue with 1 item in your cart and pay $12.99</button>' +
+      '<a id="a" aria-label="Delete account">Open the settings for this profile and more</a>';
+    expect(risk("click", ref("#b"), null, null, false).reason).toEqual({
+      kind: "risky_button",
+      label: "Continue with 1 item in your cart and p…",
+    });
+    expect(risk("click", ref("#a"), null, null, false).reason?.kind).toBe("risky_button");
+  });
+
   it("asks before submitting a form with a password", () => {
     document.body.innerHTML =
       '<form><input id="u"><input type="password"><button type="submit" id="go">Sign in</button></form>';

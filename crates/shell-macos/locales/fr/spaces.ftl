@@ -26,6 +26,7 @@ spaces-editor-key-note =
     Minuscules, chiffres, - et _.
     Utilisée pour le dossier de travail (~/noctis/…) et la variable d’environnement NOCTIS_SPACE des agents externes.
 spaces-editor-key-taken = Un autre espace utilise déjà cette clé.
+spaces-editor-key-folder-exists = Un dossier de travail avec cette clé existe déjà.
 spaces-editor-icon = Icône :
 spaces-editor-color = Couleur :
 

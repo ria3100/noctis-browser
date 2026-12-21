@@ -26,6 +26,7 @@ spaces-editor-key-note =
     可使用小写字母、数字、- 和 _。
     用于工作文件夹（~/noctis/…）和外部智能体的环境变量 NOCTIS_SPACE。
 spaces-editor-key-taken = 此键已被其他空间使用。
+spaces-editor-key-folder-exists = 已存在使用此键的工作文件夹。
 spaces-editor-icon = 图标：
 spaces-editor-color = 颜色：
 

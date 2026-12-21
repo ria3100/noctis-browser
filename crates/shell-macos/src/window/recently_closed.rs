@@ -42,8 +42,20 @@ pub(crate) fn forget(space: Option<&str>) {
         |tab: &crate::session::SavedTab| space.is_none_or(|s| tab.space.as_deref() == Some(s));
     CLOSED_WINDOWS.with_borrow_mut(|windows| {
         for window in windows.iter_mut() {
-            window.tabs.retain(|tab| !matches(tab));
-            window.active = window.active.min(window.tabs.len().saturating_sub(1));
+            let kept: Vec<bool> = window.tabs.iter().map(|tab| !matches(tab)).collect();
+            let mut index = 0;
+            window.tabs.retain(|_| {
+                index += 1;
+                kept[index - 1]
+            });
+            let active = kept.iter().take(window.active).filter(|k| **k).count();
+            window.active = active.min(window.tabs.len().saturating_sub(1));
+            window.split = window.split.and_then(|(left, right)| {
+                Some((kept_index(&kept, left)?, kept_index(&kept, right)?))
+            });
+            window
+                .space_terminals
+                .retain(|(id, _)| space.is_some_and(|s| s != id));
         }
         windows.retain(|window| !window.tabs.is_empty());
     });
@@ -54,6 +66,13 @@ pub(crate) fn forget(space: Option<&str>) {
             .borrow_mut()
             .retain(|closed| !matches(&closed.saved));
     }
+}
+
+/// Index of tab `index` among the kept tabs; `None` if it was removed.
+fn kept_index(kept: &[bool], index: usize) -> Option<usize> {
+    kept.get(index)
+        .copied()?
+        .then(|| kept[..index].iter().filter(|k| **k).count())
 }
 
 impl WindowController {
@@ -210,4 +229,18 @@ impl WindowController {
 pub(crate) fn position(sender: Option<&AnyObject>) -> Option<usize> {
     let item = sender?.downcast_ref::<NSMenuItem>()?;
     usize::try_from(item.tag()).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::kept_index;
+
+    #[test]
+    fn kept_indices_skip_removed_tabs() {
+        let kept = [true, false, true, true];
+        assert_eq!(kept_index(&kept, 0), Some(0));
+        assert_eq!(kept_index(&kept, 1), None);
+        assert_eq!(kept_index(&kept, 3), Some(2));
+        assert_eq!(kept_index(&kept, 4), None);
+    }
 }

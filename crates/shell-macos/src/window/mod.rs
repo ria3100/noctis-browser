@@ -861,8 +861,9 @@ define_class!(
         /// Clears the previous page's translation state and cached translations; a tab that keeps
         /// translating translates the new page when it finishes loading.
         #[unsafe(method(webView:didCommitNavigation:))]
-        fn did_commit_navigation(&self, web_view: &WKWebView, _navigation: Option<&WKNavigation>) {
-            crate::https_only::committed(web_view);
+        fn did_commit_navigation(&self, web_view: &WKWebView, navigation: Option<&WKNavigation>) {
+            crate::https_only::committed(web_view, navigation);
+            self.favicon_page_committed(web_view);
             if let Some(tab) = self.tab_of(web_view) {
                 self.set_translation(tab, translation::Translation::Original);
                 self.forget_translated_page(tab);
@@ -1179,7 +1180,7 @@ define_class!(
         #[unsafe(method(sitePermissionChosen:))]
         fn site_permission_chosen(&self, sender: &objc2_app_kit::NSPopUpButton) {
             if let Some(item) = sender.selectedItem() {
-                site_info::choose(item.tag());
+                site_info::choose(&item);
             }
         }
 
@@ -3101,8 +3102,8 @@ impl WindowController {
         }
         Self::notify_extension_window(&keep, extension_bridge::WindowEvent::Closed);
         let tabs: Vec<Tab> = self.ivars().tabs.borrow_mut().drain(..).collect();
-        for tab in tabs {
-            self.detach_web_view(&tab.web_view);
+        for tab in &tabs {
+            self.release_tab(tab, tabs::Teardown::WindowClosed);
         }
         self.hide_suggestions();
         if let Some(window) = self.ivars().window.get() {

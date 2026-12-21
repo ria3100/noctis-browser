@@ -303,20 +303,6 @@ impl WindowController {
             .is_some_and(|e| e.views.iter().any(|v| v.is_working()))
     }
 
-    pub(crate) fn all_terminal_views(&self) -> Vec<Retained<TerminalView>> {
-        let ivars = self.ivars();
-        let mut views: Vec<_> = ivars
-            .tabs
-            .borrow()
-            .iter()
-            .filter_map(|t| t.terminal.clone())
-            .collect();
-        for entry in ivars.space_terminals.borrow().values() {
-            views.extend(entry.views.iter().cloned());
-        }
-        views
-    }
-
     /// Strip "+" and View > Add Space Terminal: starts a new shell in the space folder and shows it.
     pub(crate) fn new_space_terminal(&self) {
         self.new_space_terminal_with(None);
@@ -440,19 +426,28 @@ impl WindowController {
         }
     }
 
-    /// Strip context menu "Close Terminal": ends the space's `index`-th shell.
-    pub(crate) fn close_space_terminal(&self, index: usize) {
-        let view = self.terminal_space().and_then(|space| {
-            self.ivars()
-                .space_terminals
-                .borrow()
-                .get(&space)
-                .and_then(|e| e.views.get(index).cloned())
-        });
-        if let Some(view) = view {
-            crate::terminal_restore::remember_closed(&view);
+    /// The current space's `index`-th terminal.
+    pub(super) fn space_terminal_at(&self, index: usize) -> Option<Retained<TerminalView>> {
+        let space = self.terminal_space()?;
+        self.ivars()
+            .space_terminals
+            .borrow()
+            .get(&space)
+            .and_then(|e| e.views.get(index).cloned())
+    }
+
+    /// Strip context menu "Close Terminal": ends `view`'s shell if it is still a space terminal.
+    pub(crate) fn close_space_terminal(&self, view: &TerminalView) {
+        let owned = self
+            .ivars()
+            .space_terminals
+            .borrow()
+            .values()
+            .any(|e| e.views.iter().any(|v| is_same_object(&**v, view)));
+        if owned {
+            crate::terminal_restore::remember_closed(view);
             view.destroy_surface();
-            self.space_terminal_closed(&view);
+            self.space_terminal_closed(view);
         }
     }
 

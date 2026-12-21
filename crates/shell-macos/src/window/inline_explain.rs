@@ -8,16 +8,22 @@
 //! hands the selection to the chat; on Macs without Apple Intelligence it shows why and offers the chat instead.
 
 use std::cell::Cell;
+use std::ptr::NonNull;
+use std::rc::Rc;
 
 use block2::RcBlock;
-use objc2::runtime::AnyObject;
+use objc2::rc::{Retained, Weak};
+use objc2::runtime::{AnyObject, NSObjectProtocol, ProtocolObject};
 use objc2::{DefinedClass, MainThreadOnly, Message, sel};
 use objc2_app_kit::{
     NSFont, NSLayoutConstraintOrientation, NSPopover, NSPopoverBehavior, NSProgressIndicator,
     NSProgressIndicatorStyle, NSStackView, NSTextField, NSUserInterfaceLayoutOrientation, NSView,
     NSViewController, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
 };
-use objc2_foundation::{NSEdgeInsets, NSError, NSPoint, NSRect, NSRectEdge, NSSize, NSString};
+use objc2_foundation::{
+    NSEdgeInsets, NSError, NSNotification, NSNotificationCenter, NSPoint, NSRect, NSRectEdge,
+    NSSize, NSString,
+};
 use objc2_web_kit::WKWebView;
 
 use super::WindowController;
@@ -146,6 +152,7 @@ impl WindowController {
         self.ivars()
             .inline_explanation
             .replace(Some((popover.clone(), quoted.clone())));
+        self.forget_explanation_on_close(&popover);
         if let Err(reason) = assistant::availability() {
             spinner.setHidden(true);
             label.setStringValue(&NSString::from_str(&tr!(
@@ -167,6 +174,42 @@ impl WindowController {
             label.setStringValue(&NSString::from_str(&text));
             popover.setContentSize(background.fittingSize());
         });
+    }
+
+    /// Clears `inline_explanation` when `popover`, if still the one it holds, closes.
+    fn forget_explanation_on_close(&self, popover: &NSPopover) {
+        type Observer = Retained<ProtocolObject<dyn NSObjectProtocol>>;
+        let observer: Rc<Cell<Option<Observer>>> = Rc::default();
+        let this = Weak::from(self);
+        let shown = Weak::from(popover);
+        let slot = observer.clone();
+        let center = NSNotificationCenter::defaultCenter();
+        let block = RcBlock::new(move |_: NonNull<NSNotification>| {
+            if let (Some(this), Some(shown)) = (this.load(), shown.load()) {
+                let mut current = this.ivars().inline_explanation.borrow_mut();
+                if current
+                    .as_ref()
+                    .is_some_and(|(popover, _)| crate::ui::is_same_object(&**popover, &*shown))
+                {
+                    *current = None;
+                }
+            }
+            if let Some(token) = slot.take() {
+                // SAFETY: The observer was returned by addObserverForName and is removed only once.
+                unsafe { NSNotificationCenter::defaultCenter().removeObserver(token.as_ref()) };
+            }
+        });
+        // SAFETY: The popover posts this on the main thread, and without a queue the block runs
+        // there synchronously; the block removes its observer when it runs.
+        let token = unsafe {
+            center.addObserverForName_object_queue_usingBlock(
+                Some(objc2_app_kit::NSPopoverDidCloseNotification),
+                Some(popover),
+                None,
+                &block,
+            )
+        };
+        observer.set(Some(token));
     }
 
     /// Hands the selection to the chat and asks for an explanation.

@@ -17,7 +17,7 @@ use objc2_app_kit::{
     NSBox, NSBoxType, NSButton, NSColor, NSControl, NSEvent, NSFont, NSFontWeightSemibold,
     NSImageSymbolConfiguration, NSImageView, NSLayoutConstraintOrientation, NSLineBreakMode,
     NSMenu, NSModalResponse, NSPopUpButton, NSResponder, NSStackView, NSTextField, NSTitlePosition,
-    NSUserInterfaceItemIdentification, NSView,
+    NSView,
 };
 use objc2_foundation::{NSDate, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
 use objc2_web_kit::WKWebsiteDataStore;
@@ -26,6 +26,8 @@ use crate::cocoa::{TargetAction, menu_item};
 use crate::space::{self, SYMBOLS, Space, SpaceColor};
 use crate::ui::{is_same_object, secondary_symbol_button, symbol_image};
 use crate::window::sidebar::{FAVICON_SIZE, TabRow};
+use crate::window::space_terminal::space_directory;
+use crate::window::tabs::Teardown;
 use crate::window::{Tab, tab_groups};
 use crate::window::{TabId, WindowController, all_controllers, controller_for_view};
 use crate::{library, webkit};
@@ -48,13 +50,7 @@ const EDITOR_ROW_HEIGHT: f64 = 30.0;
 /// Space between the note under the key field and the next row.
 const EDITOR_KEY_NOTE_GAP: f64 = 4.0;
 
-/// Identifier of the name field in the create/edit sheet.
-const EDITOR_NAME_IDENTIFIER: &str = "noctis.space-editor.name";
-
-/// Identifier of the key field in the create/edit sheet.
-const EDITOR_KEY_IDENTIFIER: &str = "noctis.space-editor.key";
-
-/// Controls of the open create/edit sheet.
+/// Controls of an open create/edit sheet.
 struct Editor {
     confirm: Weak<NSButton>,
     name: Weak<NSTextField>,
@@ -67,7 +63,8 @@ struct Editor {
 }
 
 impl Editor {
-    /// The key is accepted if valid and unused, or unchanged (keys saved before the rules).
+    /// The key is accepted if valid and unused, or unchanged (keys saved before the rules). A
+    /// changed key of an existing space must not name an existing folder, which it would adopt.
     fn key_problem(&self, key: &str) -> Option<String> {
         if self.space.as_ref().is_some_and(|s| s.key == key) {
             None
@@ -75,6 +72,8 @@ impl Editor {
             Some(tr!("spaces-editor-key-note"))
         } else if space::key_taken(key, self.space.as_ref().map(|s| s.id.as_str())) {
             Some(tr!("spaces-editor-key-taken"))
+        } else if self.space.is_some() && space_directory(key).is_some_and(|dir| dir.exists()) {
+            Some(tr!("spaces-editor-key-folder-exists"))
         } else {
             None
         }
@@ -104,33 +103,44 @@ impl Editor {
     }
 }
 
-thread_local! {
-    static EDITOR: RefCell<Option<Editor>> = const { RefCell::new(None) };
+fn is_field(field: &Weak<NSTextField>, control: &NSControl) -> bool {
+    field.load().is_some_and(|f| is_same_object(&*f, control))
 }
 
-/// Called on text changes in controls of a window's sheets; updates the create/edit sheet when
-/// `control` is its name or key field.
+thread_local! {
+    /// One per open create/edit sheet (each window can show one).
+    static EDITORS: RefCell<Vec<Editor>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Called on text changes in controls of a window's sheets; updates the create/edit sheet whose
+/// name or key field is `control`.
 pub(super) fn editor_text_changed(control: &NSControl) {
-    let Some(identifier) = control.identifier().map(|id| id.to_string()) else {
-        return;
-    };
-    EDITOR.with_borrow_mut(|editor| {
-        let Some(editor) = editor else { return };
-        if identifier == EDITOR_KEY_IDENTIFIER {
-            editor.key_follows_name = false;
-        } else if identifier == EDITOR_NAME_IDENTIFIER {
-            if editor.key_follows_name
-                && let Some(key) = editor.key.load()
-            {
-                let name = control.stringValue().to_string();
-                let suggested = space::suggested_key(&name).unwrap_or_default();
-                key.setStringValue(&NSString::from_str(&suggested));
+    EDITORS.with_borrow_mut(|editors| {
+        for editor in editors.iter_mut() {
+            if is_field(&editor.key, control) {
+                editor.key_follows_name = false;
+            } else if is_field(&editor.name, control) {
+                if editor.key_follows_name
+                    && let Some(key) = editor.key.load()
+                {
+                    let name = control.stringValue().to_string();
+                    let suggested = space::suggested_key(&name).unwrap_or_default();
+                    key.setStringValue(&NSString::from_str(&suggested));
+                }
+            } else {
+                continue;
             }
-        } else {
-            return;
+            editor.refresh();
         }
-        editor.refresh();
     });
+}
+
+/// Removes and returns the editor of the sheet whose name field is `field`.
+fn take_editor(field: &NSTextField) -> Option<Editor> {
+    EDITORS.with_borrow_mut(|editors| {
+        let index = editors.iter().position(|e| is_field(&e.name, field))?;
+        Some(editors.remove(index))
+    })
 }
 
 define_class!(
@@ -735,18 +745,16 @@ impl WindowController {
             NSSize::new(EDITOR_FIELD_WIDTH, note_height - 2.0),
         ));
         form.addSubview(&note);
-        EDITOR.with_borrow_mut(|slot| {
-            let editor = Editor {
-                confirm: Weak::from_retained(&confirm),
-                name: Weak::from_retained(&field),
-                key: Weak::from_retained(&key_field),
-                note: Weak::from_retained(&note),
-                space: space.cloned(),
-                key_follows_name: space.is_none(),
-            };
-            editor.refresh();
-            *slot = Some(editor);
-        });
+        let editor = Editor {
+            confirm: Weak::from_retained(&confirm),
+            name: Weak::from_retained(&field),
+            key: Weak::from_retained(&key_field),
+            note: Weak::from_retained(&note),
+            space: space.cloned(),
+            key_follows_name: space.is_none(),
+        };
+        editor.refresh();
+        EDITORS.with_borrow_mut(|editors| editors.push(editor));
 
         let symbols = symbol_popup(mtm, symbol);
         place(&symbols, 2.0, true);
@@ -757,7 +765,7 @@ impl WindowController {
         alert.layout();
         alert.window().setInitialFirstResponder(Some(&field));
         self.present_alert_sheet(&alert, move |response: NSModalResponse| {
-            let editor = EDITOR.with_borrow_mut(Option::take);
+            let editor = take_editor(&field);
             if response != NSAlertFirstButtonReturn {
                 return;
             }
@@ -781,7 +789,6 @@ impl WindowController {
     /// Key field of the create/edit sheet; its text changes reach `editor_text_changed`.
     fn editor_key_field(&self, key: &str) -> Retained<NSTextField> {
         let field = NSTextField::textFieldWithString(&NSString::from_str(key), self.mtm());
-        field.setIdentifier(Some(&NSString::from_str(EDITOR_KEY_IDENTIFIER)));
         // SAFETY: The controller outlives its sheets; the delegate is weak.
         unsafe { field.setDelegate(Some(ProtocolObject::from_ref(self))) };
         field
@@ -793,7 +800,6 @@ impl WindowController {
         field.setPlaceholderString(Some(&NSString::from_str(&tr!(
             "spaces-editor-name-placeholder"
         ))));
-        field.setIdentifier(Some(&NSString::from_str(EDITOR_NAME_IDENTIFIER)));
         // SAFETY: The controller outlives its sheets; the delegate is weak.
         unsafe { field.setDelegate(Some(ProtocolObject::from_ref(self))) };
         field
@@ -850,14 +856,8 @@ impl WindowController {
             self.add_tab(Some(space::first_id()), None);
         }
         for id in doomed {
-            let removed = {
-                let mut tabs = self.ivars().tabs.borrow_mut();
-                tabs.iter()
-                    .position(|t| t.id == id)
-                    .map(|index| tabs.remove(index))
-            };
-            if let Some(tab) = removed {
-                self.detach_web_view(&tab.web_view);
+            if let Some((_, tab)) = self.take_tab(id) {
+                self.release_tab(&tab, Teardown::SpaceDeleted);
             }
             if self.ivars().active_tab.get() == Some(id) {
                 self.ivars().active_tab.set(None);
@@ -869,6 +869,7 @@ impl WindowController {
                 self.activate_tab(first);
             }
         }
+        self.sync_tab_panels();
         self.refresh_tab_list();
     }
 }

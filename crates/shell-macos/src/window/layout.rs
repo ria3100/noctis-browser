@@ -363,7 +363,7 @@ impl WindowController {
         let Some(panel) = self.ensure_terminal_panel() else {
             return;
         };
-        for other in self.all_terminal_views() {
+        for other in self.terminals() {
             other.setHidden(!is_same_object(&*other, &**view));
         }
         ivars.terminal_view.replace(Some(view.clone()));

@@ -1219,6 +1219,9 @@
 	};
 	const RISKY_WORDS = new RegExp(`(${RISKY_WORD_LIST.map(pattern).join("|")})`, "iu");
 	const isRisky = (label) => RISKY_WORDS.test(label.replaceAll("’", "'"));
+	/** Characters of a control's text shown to the user as its label. */
+	const LABEL_LENGTH = 40;
+	/** All of a control's text, uncut, for the risky-word check. */
 	const words = (el) => {
 		const html = el;
 		return clean([
@@ -1226,16 +1229,17 @@
 			isSecretField(el) ? "" : html.value,
 			el.getAttribute?.("aria-label"),
 			html.title
-		].filter((t) => typeof t === "string" && t !== "").join(" "), 40);
+		].filter((t) => typeof t === "string" && t !== "").join(" "), 1e400);
 	};
 	const sensitiveForm = (form) => {
 		if (!form) return null;
 		if (form.querySelector("input[type=\"password\"]")) return { kind: "password_form" };
 		if (form.querySelector("[autocomplete^=\"cc-\"], input[name*=\"card\" i], input[name*=\"cvc\" i], input[name*=\"cvv\" i]")) return { kind: "card_form" };
 		const button = form.querySelector("[type=\"submit\"], button:not([type=\"button\"])");
-		if (button && isRisky(words(button))) return {
+		const text = button ? words(button) : "";
+		if (isRisky(text)) return {
 			kind: "risky_form",
-			label: words(button)
+			label: clean(text, LABEL_LENGTH)
 		};
 		return null;
 	};
@@ -1253,7 +1257,7 @@
 			const text = words(clickable);
 			if (text && isRisky(text)) return { reason: {
 				kind: "risky_button",
-				label: text
+				label: clean(text, LABEL_LENGTH)
 			} };
 			return { reason: clickable.form && (clickable.type === "submit" || clickable.type === "image") ? sensitiveForm(clickable.form) : null };
 		}

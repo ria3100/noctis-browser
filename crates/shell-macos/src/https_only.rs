@@ -46,11 +46,19 @@ struct Upgrade {
     serial: u64,
 }
 
+/// The warning page shown in a web view.
+struct Warning {
+    /// The `http` URL to continue with; the page is shown under it.
+    http: String,
+    /// The load of the page itself, by address.
+    navigation: Option<usize>,
+}
+
 thread_local! {
     /// By web view, while the upgraded load is in progress.
     static UPGRADES: RefCell<HashMap<usize, Upgrade>> = RefCell::new(HashMap::new());
-    /// By web view showing the warning page: the `http` URL to continue with.
-    static WARNINGS: RefCell<HashMap<usize, String>> = RefCell::new(HashMap::new());
+    /// By web view showing the warning page.
+    static WARNINGS: RefCell<HashMap<usize, Warning>> = RefCell::new(HashMap::new());
     static NEXT_SERIAL: Cell<u64> = const { Cell::new(0) };
     /// Web views loading the warning page, whose load (under the `http` URL) goes ahead once.
     static LOADING_WARNING: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
@@ -216,9 +224,19 @@ fn give_up_later(web_view: &WKWebView, serial: u64) {
     }
 }
 
-/// A load committed: the upgrade, if any, worked.
-pub(crate) fn committed(web_view: &WKWebView) {
+/// A load committed: the upgrade, if any, worked, and any other page replaced the warning page.
+pub(crate) fn committed(web_view: &WKWebView, navigation: Option<&WKNavigation>) {
     UPGRADES.with(|u| u.borrow_mut().remove(&key(web_view)));
+    let navigation = navigation.map(|n| std::ptr::from_ref(n) as usize);
+    WARNINGS.with(|w| {
+        let mut warnings = w.borrow_mut();
+        if warnings
+            .get(&key(web_view))
+            .is_some_and(|warning| navigation.is_none() || warning.navigation != navigation)
+        {
+            warnings.remove(&key(web_view));
+        }
+    });
 }
 
 /// Shows the warning page if `error` ended an upgraded load.
@@ -239,7 +257,6 @@ pub(crate) fn show_warning(web_view: &WKWebView, http: &NSURL) -> Option<Retaine
     UPGRADES.with(|u| u.borrow_mut().remove(&key(web_view)));
     let url = http.absoluteString()?.to_string();
     let host = Url::parse(&url).ok()?.host_str()?.to_owned();
-    WARNINGS.with(|w| w.borrow_mut().insert(key(web_view), url));
     let text = noctis_core::page::CertificateErrorText {
         title: tr!("pages-https-only-title"),
         message: tr!("pages-https-only-message", host = host),
@@ -249,7 +266,15 @@ pub(crate) fn show_warning(web_view: &WKWebView, http: &NSURL) -> Option<Retaine
     };
     let html = noctis_core::page::certificate_error_page(&text, &format!("{CONTINUE_SCHEME}:"));
     LOADING_WARNING.with(|l| l.borrow_mut().push(key(web_view)));
-    web_view.load_html(&html, Some(http))
+    let navigation = web_view.load_html(&html, Some(http));
+    let warning = Warning {
+        http: url,
+        navigation: navigation
+            .as_deref()
+            .map(|n| std::ptr::from_ref(n) as usize),
+    };
+    WARNINGS.with(|w| w.borrow_mut().insert(key(web_view), warning));
+    navigation
 }
 
 /// Handles "Continue with HTTP": `remember` keeps the site (by `http_origin`) and it loads over
@@ -267,9 +292,20 @@ pub(crate) fn continue_http(
     if !clicked {
         return;
     }
-    let Some(url) = WARNINGS.with(|w| w.borrow_mut().remove(&key(web_view))) else {
+    let Some(url) = WARNINGS
+        .with(|w| w.borrow_mut().remove(&key(web_view)))
+        .map(|w| w.http)
+    else {
         return;
     };
+    // The warning page is shown under the `http` URL.
+    let current = web_view
+        .url()
+        .and_then(|u| u.absoluteString())
+        .map(|u| u.to_string());
+    if current.as_deref() != Some(url.as_str()) {
+        return;
+    }
     let Some(origin) = Url::parse(&url).ok().and_then(|u| http_origin(&u)) else {
         return;
     };

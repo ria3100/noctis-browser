@@ -26,6 +26,7 @@ spaces-editor-key-note =
     영문 소문자, 숫자, -, _를 사용할 수 있습니다.
     작업 폴더(~/noctis/…)와 외부 에이전트의 환경 변수 NOCTIS_SPACE에 사용됩니다.
 spaces-editor-key-taken = 다른 스페이스에서 이미 사용 중인 키입니다.
+spaces-editor-key-folder-exists = 이 키의 작업 폴더가 이미 있습니다.
 spaces-editor-icon = 아이콘:
 spaces-editor-color = 색상:
 

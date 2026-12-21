@@ -345,9 +345,11 @@ impl WindowController {
         tabs.insert(to, tab);
         drop(tabs);
         let mut rows = self.ivars().tab_rows.borrow_mut();
-        let row = rows.remove(from);
-        let to = to.min(rows.len());
-        rows.insert(to, row);
+        if from < rows.len() {
+            let row = rows.remove(from);
+            let to = to.min(rows.len());
+            rows.insert(to, row);
+        }
         drop(rows);
         if let (Some(folder), Some(space)) = (&folder, &space) {
             super::tab_groups::expand_folder(space, folder);

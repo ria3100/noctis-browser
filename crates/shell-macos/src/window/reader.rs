@@ -59,8 +59,9 @@ impl WindowController {
         }
         let this = self.retain();
         let page = web_view.clone();
+        let source = page_url(&web_view);
         reader::extract(&web_view, move |article| match article {
-            Some(article) => this.show_reader(&page, article),
+            Some(article) => this.show_reader(&page, article, &source),
             None => this.show_reader_message(
                 &tr!("pages-reader-unavailable"),
                 &tr!("pages-reader-no-article"),
@@ -68,16 +69,18 @@ impl WindowController {
         });
     }
 
-    fn show_reader(&self, web_view: &WKWebView, article: Article) {
+    /// Overlays `article`, extracted from the page at `source`, unless the page has moved on.
+    fn show_reader(&self, web_view: &WKWebView, article: Article, source: &str) {
         let Some(host) = tab_host(web_view) else {
             return;
         };
-        if reader_view_of(web_view).is_some() {
+        if reader_view_of(web_view).is_some()
+            || reader::without_fragment(&page_url(web_view)) != reader::without_fragment(source)
+        {
             return;
         }
-        let source = page_url(web_view);
         let can_save = self.clip_directory(web_view).is_some();
-        let reader = ReaderWebView::make(self.mtm(), host.bounds(), article, &source, can_save);
+        let reader = ReaderWebView::make(self.mtm(), host.bounds(), article, source, can_save);
         reader.setAutoresizingMask(
             NSAutoresizingMaskOptions::ViewWidthSizable
                 | NSAutoresizingMaskOptions::ViewHeightSizable,

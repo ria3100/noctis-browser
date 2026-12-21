@@ -113,7 +113,8 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
 - Space header context menu (`space_context_menu`, `window/spaces.rs`): new tab, edit, delete, new space, run recipe.
 - Space editor sheet (`present_space_editor`, `window/spaces.rs`): an NSAlert with a form accessory: Name, Key, Icon and Color rows
   (labels right-aligned in 70pt, fields 220pt). Under the key field a small wrapping note (two lines in the catalog; its height is measured from the text at the field width, `key_note`) gives the key rules, replaced by a red
-  "already used" message; the confirm button is enabled only with a non-blank name and an accepted key (`Editor::refresh`).
+  "already used" or "folder exists" message; the confirm button is enabled only with a non-blank name and an accepted key (`Editor::refresh`).
+  Each open sheet has its own `Editor` (`EDITORS`), matched by its field objects, so sheets in several windows don't interfere.
   Empty space in the tab list (`tab_list_context_menu`, set on the list's document and scroll views): new tab, new folder, new space (only new tab in private windows).
 - Tab row context menu (`tab_context_menu`, `window/split.rs`): page items first (`add_tab_page_items`, `window/tab_menu.rs`: reload, duplicate, copy URL, add/remove bookmark, mute/unmute), then Split View, pin, folder, sleep, close.
 - Split View (`window/split.rs`): starting it (View > Split View, ⌃⌘V, which also ends it; View > Exit Split View) opens a new tab to the right of the current tab and pairs them (the new tab page overlays only the right side). Dragging a sidebar tab onto the outer `PAGE_EDGE_FRACTION` of the page (`window/tab_drag.rs`) highlights the half it will take with an accent-tinted `NSBox` and pairs it with the tab shown before the drag.

@@ -17,7 +17,7 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObjectProtocol};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{NSEventModifierFlags, NSResponder, NSView};
-use objc2_foundation::{NSError, NSLocale, NSObject, NSRect, NSString, NSURL};
+use objc2_foundation::{NSError, NSLocale, NSObject, NSRect, NSString, NSURL, NSUUID};
 use objc2_web_kit::{
     WKContentWorld, WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate,
     WKNavigationType, WKWebView, WKWebViewConfiguration, WKWebsiteDataStore,
@@ -33,7 +33,8 @@ const CHAR_THRESHOLD: usize = 300;
 /// Name of the content world running the extraction script; also shown in Web Inspector.
 const CONTENT_WORLD: &str = "noctis Reader";
 
-/// Prefix of the overlay's action links, followed by `save` or `close`.
+/// Prefix of the overlay's action links, followed by `save` or `close`, `?` and the overlay's
+/// token, which the article's own links cannot know.
 const READER_SCHEME: &str = "noctis-reader:";
 
 pub(crate) const CLIPS_DIR: &str = "clips";
@@ -147,7 +148,12 @@ fn escape_html(text: &str) -> String {
 }
 
 /// Shows a "save as Markdown" link in the header when `can_save`.
-pub(crate) fn reader_html(article: &Article, url: &str, can_save: bool) -> String {
+/// The href of the overlay action `action` (`save` or `close`).
+fn action_href(action: &str, token: &str) -> String {
+    format!("{READER_SCHEME}{action}?{token}")
+}
+
+pub(crate) fn reader_html(article: &Article, url: &str, can_save: bool, token: &str) -> String {
     let host = url::Url::parse(url)
         .ok()
         .and_then(|u| u.host_str().map(str::to_owned))
@@ -164,7 +170,8 @@ pub(crate) fn reader_html(article: &Article, url: &str, can_save: bool) -> Strin
     };
     let save = if can_save {
         format!(
-            "<a href=\"noctis-reader:save\">{}</a>",
+            "<a href=\"{}\">{}</a>",
+            escape_html(&action_href("save", token)),
             escape_html(&tr!("pages-reader-save"))
         )
     } else {
@@ -188,7 +195,7 @@ pub(crate) fn reader_html(article: &Article, url: &str, can_save: bool) -> Strin
 <style>{style}</style>
 </head>
 <body>
-<nav lang="{ui_lang}"><span class="site">{site}</span><span class="actions">{save}<a href="noctis-reader:close">{close}</a></span></nav>
+<nav lang="{ui_lang}"><span class="site">{site}</span><span class="actions">{save}<a href="{close_href}">{close}</a></span></nav>
 <main>
 <h1>{title}</h1>
 {byline}
@@ -202,6 +209,7 @@ pub(crate) fn reader_html(article: &Article, url: &str, can_save: bool) -> Strin
         content = article.html,
         ui_lang = crate::i18n::language(),
         close = escape_html(&tr!("pages-reader-close")),
+        close_href = escape_html(&action_href("close", token)),
     )
 }
 
@@ -322,6 +330,8 @@ pub(crate) struct ReaderIvars {
     source: RefCell<String>,
     /// Whether the initial HTML has loaded; later navigations are blocked.
     loaded: Cell<bool>,
+    /// Part of the action links' URLs.
+    token: String,
 }
 
 define_class!(
@@ -381,11 +391,13 @@ impl ReaderWebView {
                 .setAllowsContentJavaScript(false);
             configuration
         };
-        let html = reader_html(&article, source, can_save);
+        let token = NSUUID::UUID().UUIDString().to_string();
+        let html = reader_html(&article, source, can_save, &token);
         let this = Self::alloc(mtm).set_ivars(ReaderIvars {
             article: RefCell::new(article),
             source: RefCell::new(without_fragment(source)),
             loaded: Cell::new(false),
+            token,
         });
         // SAFETY: WKWebView's designated initializer, called with correctly typed arguments.
         let this: Retained<Self> =
@@ -416,11 +428,12 @@ impl ReaderWebView {
         else {
             return;
         };
-        if let Some(action) = url.strip_prefix(READER_SCHEME) {
-            match action {
-                "save" => controller.save_reader_clip(self),
-                "close" => controller.close_reader_view(self),
-                _ => {}
+        if url.starts_with(READER_SCHEME) {
+            let token = &self.ivars().token;
+            if url == action_href("save", token) {
+                controller.save_reader_clip(self);
+            } else if url == action_href("close", token) {
+                controller.close_reader_view(self);
             }
             return;
         }
@@ -477,7 +490,7 @@ mod tests {
             html: "<p>本文</p>".into(),
             ..Article::default()
         };
-        let html = reader_html(&article, "https://example.com/", false);
+        let html = reader_html(&article, "https://example.com/", false, "t");
         assert!(html.contains("<h1>&lt;b&gt;x&lt;/b&gt;</h1>"));
         assert!(html.contains("<p>本文</p>"));
         assert!(!html.contains("noctis-reader:save"));
@@ -491,9 +504,9 @@ mod tests {
             html: "<p>texte</p>".into(),
             ..Article::default()
         };
-        let html = reader_html(&article, "https://example.com/", true);
+        let html = reader_html(&article, "https://example.com/", true, "t");
         assert!(html.contains("<html lang=\"fr\" dir=\"ltr\">"), "{html}");
-        assert!(html.contains("<a href=\"noctis-reader:save\">"), "{html}");
+        assert!(html.contains("<a href=\"noctis-reader:save?t\">"), "{html}");
     }
 
     #[test]

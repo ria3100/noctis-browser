@@ -84,11 +84,13 @@ pub(crate) enum State {
 /// `host:port`, including the default port.
 fn host_key(url: &str) -> Option<String> {
     let url = url::Url::parse(url).ok()?;
-    Some(format!(
-        "{}:{}",
-        url.host_str()?,
-        url.port_or_known_default()?
-    ))
+    Some(exception_key(url.host_str()?, url.port_or_known_default()?))
+}
+
+/// `host:port` with IPv6 literals unbracketed, as `NSURLProtectionSpace` reports them.
+fn exception_key(host: &str, port: impl std::fmt::Display) -> String {
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    format!("{}:{port}", host.to_ascii_lowercase())
 }
 
 fn web_view_key(web_view: &WKWebView) -> usize {
@@ -227,7 +229,7 @@ pub(crate) fn server_trust_credential(
     if !method.isEqualToString(unsafe { objc2_foundation::NSURLAuthenticationMethodServerTrust }) {
         return None;
     }
-    let host = format!("{}:{}", space.host(), space.port());
+    let host = exception_key(&space.host().to_string(), space.port());
     let expected = EXCEPTIONS.with(|exceptions| exceptions.borrow().get(&host).cloned())?;
     // SAFETY: NSURLProtectionSpace's serverTrust returns an unowned SecTrustRef.
     let trust: *const OpaqueSecTrust = unsafe { msg_send![&*space, serverTrust] };
@@ -324,7 +326,6 @@ impl WindowController {
         let this = self.retain();
         let web_view = web_view.retain();
         self.present_alert_sheet(&alert, move |response| {
-            crate::window::site_info::end();
             if can_show_certificate && response == NSAlertSecondButtonReturn {
                 this.show_certificate(&web_view);
             }

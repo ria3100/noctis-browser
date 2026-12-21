@@ -5,6 +5,8 @@
 //! Address bar suggestions: open tabs, bookmarks and history, inline completion of the first
 //! matching site, and optional search engine suggestions.
 
+use std::cell::RefCell;
+
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::Sel;
@@ -24,6 +26,21 @@ use crate::webkit::load;
 const MAX_TABS: usize = 3;
 /// Search engine suggestions added after the others.
 const MAX_SEARCH: usize = 4;
+
+/// An inline completion shown in the address bar.
+struct InlineCompletion {
+    /// The window controller, by address.
+    controller: usize,
+    text: String,
+    /// The selected, completed part.
+    location: usize,
+    length: usize,
+}
+
+thread_local! {
+    /// The latest inline completion; ⇥ accepts it only while the field still shows it.
+    static INLINE_COMPLETION: RefCell<Option<InlineCompletion>> = const { RefCell::new(None) };
+}
 
 /// Lowercased words of `typed` all found in `haystack` (also lowercased).
 fn matches_words(typed: &str, haystack: &str) -> bool {
@@ -144,6 +161,14 @@ impl WindowController {
                 let end = completed.encode_utf16().count();
                 editor.setString(&NSString::from_str(&completed));
                 editor.setSelectedRange(NSRange::new(start, end - start));
+                INLINE_COMPLETION.with(|inline| {
+                    inline.replace(Some(InlineCompletion {
+                        controller: std::ptr::from_ref(self) as usize,
+                        text: completed,
+                        location: start,
+                        length: end - start,
+                    }))
+                });
             }
         }
         let popup = self
@@ -252,12 +277,19 @@ impl WindowController {
         }
         if command == sel!(insertTab:) {
             let range = text_view.selectedRange();
-            let length = text_view.string().length();
-            if range.length > 0 && range.location + range.length == length {
-                text_view.setSelectedRange(NSRange::new(length, 0));
-                return true;
+            let text = text_view.string();
+            let shown = INLINE_COMPLETION.with(|inline| {
+                inline.take().is_some_and(|c| {
+                    c.controller == std::ptr::from_ref(self) as usize
+                        && c.location == range.location
+                        && c.length == range.length
+                        && c.text == text.to_string()
+                })
+            });
+            if shown {
+                text_view.setSelectedRange(NSRange::new(text.length(), 0));
             }
-            return false;
+            return shown;
         }
         let Some(popup) = self.ivars().suggestions.get().filter(|p| p.is_visible()) else {
             return false;
@@ -288,6 +320,7 @@ impl WindowController {
 
     pub(crate) fn hide_suggestions(&self) {
         self.ivars().address_typed_len.set(0);
+        INLINE_COMPLETION.with(|inline| inline.replace(None));
         if let Some(popup) = self.ivars().suggestions.get() {
             popup.hide();
         }

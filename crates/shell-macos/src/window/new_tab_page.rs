@@ -122,16 +122,14 @@ define_class!(
 
         #[unsafe(method(editShortcut:))]
         fn edit_shortcut(&self, sender: &objc2_app_kit::NSMenuItem) {
-            if let Ok(index) = usize::try_from(sender.tag()) {
+            if let Some((_, index)) = self.menu_shortcut(sender) {
                 self.edit(Some(index));
             }
         }
 
         #[unsafe(method(removeShortcut:))]
         fn remove_shortcut(&self, sender: &objc2_app_kit::NSMenuItem) {
-            if let (Ok(index), Some(space)) =
-                (usize::try_from(sender.tag()), self.ivars().space.borrow().clone())
-            {
+            if let Some((space, index)) = self.menu_shortcut(sender) {
                 shortcuts::remove(&space, index);
             }
         }
@@ -241,7 +239,7 @@ impl NewTabPage {
             );
             tile.setToolTip(Some(&NSString::from_str(&shortcut.url)));
             // SAFETY: The button retains the menu; its items target this page, which outlives the button.
-            unsafe { tile.setMenu(Some(&self.tile_menu(index))) };
+            unsafe { tile.setMenu(Some(&self.tile_menu(index, &shortcut.url))) };
             grid.addSubview(&tile);
         }
         if list.len() < MAX_SHORTCUTS {
@@ -266,7 +264,8 @@ impl NewTabPage {
         button
     }
 
-    fn tile_menu(&self, index: usize) -> Retained<NSMenu> {
+    /// Items carry the shortcut's index as their tag and its URL as their representedObject.
+    fn tile_menu(&self, index: usize, url: &str) -> Retained<NSMenu> {
         let mtm = self.mtm();
         let menu = NSMenu::new(mtm);
         let entries: [(String, Sel); 2] = [
@@ -280,9 +279,21 @@ impl NewTabPage {
             let item = menu_item(mtm, &title, Some(action), "");
             item.set_target_action(self, action);
             item.setTag(isize::try_from(index).unwrap_or(-1));
+            crate::cocoa::set_represented_object(&item, &NSString::from_str(url));
             menu.addItem(&item);
         }
         menu
+    }
+
+    /// The space and index of the shortcut a `tile_menu` item is for, if it is still there.
+    fn menu_shortcut(&self, item: &objc2_app_kit::NSMenuItem) -> Option<(String, usize)> {
+        let space = self.ivars().space.borrow().clone()?;
+        let index = usize::try_from(item.tag()).ok()?;
+        let url = item.representedObject()?.downcast::<NSString>().ok()?;
+        shortcuts::list(&space)
+            .get(index)
+            .is_some_and(|s| s.url == url.to_string())
+            .then_some((space, index))
     }
 
     pub(crate) fn layout(&self) {
@@ -430,9 +441,18 @@ impl NewTabPage {
                     .to_owned(),
                 title => title.to_owned(),
             };
-            match index {
-                Some(index) => shortcuts::update(&space, index, &title, url.as_str()),
-                None => shortcuts::add(&space, &title, url.as_str()),
+            match (index, &current) {
+                (Some(index), Some(current)) => {
+                    // Skipped if the list changed so that `index` is another shortcut.
+                    let unchanged = shortcuts::list(&space)
+                        .get(index)
+                        .is_some_and(|s| s.url == current.url && s.title == current.title);
+                    if unchanged {
+                        shortcuts::update(&space, index, &title, url.as_str());
+                    }
+                }
+                (Some(_), None) => {}
+                (None, _) => shortcuts::add(&space, &title, url.as_str()),
             }
         });
     }

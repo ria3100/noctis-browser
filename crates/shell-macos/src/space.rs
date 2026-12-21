@@ -151,11 +151,10 @@ pub(crate) struct Space {
 
 impl Space {
     fn personal() -> Space {
-        let name = tr!("spaces-personal");
         Space {
             id: PERSONAL_ID.to_owned(),
-            key: legacy_key(PERSONAL_ID, &name),
-            name,
+            key: PERSONAL_ID.to_owned(),
+            name: tr!("spaces-personal"),
             symbol: "person".to_owned(),
             color: SpaceColor::Blue,
         }
@@ -236,10 +235,18 @@ pub(crate) fn suggested_key(name: &str) -> Option<String> {
     let mut key = base.clone();
     let mut number = 2;
     while key_taken(&key, None) {
-        key = format!("{base}-{number}");
+        key = numbered_key(&base, number);
         number += 1;
     }
     Some(key)
+}
+
+/// `base-number`, with `base` shortened so the result stays within [`MAX_KEY_LENGTH`].
+fn numbered_key(base: &str, number: u32) -> String {
+    let suffix = format!("-{number}");
+    let room = MAX_KEY_LENGTH.saturating_sub(suffix.len());
+    let base = base[..base.len().min(room)].trim_end_matches('-');
+    format!("{base}{suffix}")
 }
 
 /// `name` in lowercase with words joined by `-` (`spaceA` and `Space A` become `space-a`).
@@ -416,7 +423,7 @@ fn decode(item: &AnyObject) -> Option<(Space, bool)> {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_valid_key, key_from_name, legacy_key};
+    use super::{MAX_KEY_LENGTH, is_valid_key, key_from_name, legacy_key, numbered_key};
 
     #[test]
     fn legacy_keys_are_lower_snake_case() {
@@ -447,6 +454,18 @@ mod tests {
         assert_eq!(key_from_name("仕事"), None);
         assert_eq!(key_from_name("仕事 Tokyo"), None);
         assert_eq!(key_from_name("///"), None);
+    }
+
+    #[test]
+    fn numbered_keys_fit() {
+        assert_eq!(numbered_key("work", 2), "work-2");
+        let long = "a".repeat(MAX_KEY_LENGTH);
+        let key = numbered_key(&long, 12);
+        assert_eq!(key.len(), MAX_KEY_LENGTH);
+        assert!(key.ends_with("-12"));
+        assert!(is_valid_key(&key));
+        let dashed = format!("{}-b", "a".repeat(MAX_KEY_LENGTH - 3));
+        assert!(is_valid_key(&numbered_key(&dashed, 2)));
     }
 
     #[test]

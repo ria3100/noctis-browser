@@ -192,9 +192,11 @@ impl WindowController {
             return;
         };
         let (title, confirm) = (tr!("agent-prompts-edit-title"), tr!("agent-prompts-save"));
+        let name = current.name.clone();
         self.edit_agent_prompt_sheet(&title, &confirm, &current, move |prompt| {
             let mut prompts = agent_prompts::prompts();
-            if let Some(slot) = prompts.get_mut(index) {
+            // Skipped if the list changed so that `index` is another prompt.
+            if let Some(slot) = prompts.get_mut(index).filter(|p| p.name == name) {
                 *slot = prompt;
                 agent_prompts::save(prompts);
                 prompts_changed();

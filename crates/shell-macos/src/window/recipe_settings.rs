@@ -514,13 +514,18 @@ impl WindowController {
             if response != NSAlertFirstButtonReturn {
                 return;
             }
-            let Some(saved) = fields.recipe(&recipe, &space_ids) else {
+            let mut list = agent_recipes::recipes();
+            // The scheduler may have run the recipe since the sheet opened.
+            let mut base = recipe.clone();
+            if !new && let Some(stored) = list.iter().find(|r| r.id == base.id) {
+                base.last_slot = stored.last_slot;
+            }
+            let Some(saved) = fields.recipe(&base, &space_ids) else {
                 return;
             };
             if saved.schedule != Schedule::None {
                 crate::notifications::request_authorization();
             }
-            let mut list = agent_recipes::recipes();
             match list.iter_mut().find(|r| r.id == saved.id) {
                 Some(slot) if !new => *slot = saved,
                 _ => list.push(saved),

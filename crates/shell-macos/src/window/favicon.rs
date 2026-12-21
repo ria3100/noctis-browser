@@ -8,24 +8,23 @@
 //! dark-mode icon), which `scripts::FAVICON_WATCH` reports from an isolated content world.
 //! Fetches can overlap, so only the result for the most recently requested URL is used.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+
 use crate::cocoa::WebViewExt;
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
-use objc2::{
-    AllocAnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send,
-};
-use objc2_app_kit::NSImage;
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};
 use objc2_foundation::{
-    NSData, NSError, NSObject, NSObjectProtocol, NSOperationQueue, NSSize, NSString, NSURL,
-    NSURLResponse, NSURLSession, NSURLSessionConfiguration,
+    NSData, NSError, NSObject, NSObjectProtocol, NSOperationQueue, NSString, NSURL, NSURLResponse,
+    NSURLSession, NSURLSessionConfiguration,
 };
 use objc2_web_kit::{
     WKContentWorld, WKScriptMessage, WKScriptMessageHandler, WKUserContentController, WKUserScript,
     WKUserScriptInjectionTime, WKWebView, WKWebViewConfiguration,
 };
 
-use crate::window::sidebar::FAVICON_SIZE;
 use crate::window::{TabId, WindowController, all_controllers};
 
 const MESSAGE_NAME: &str = "noctisFavicon";
@@ -60,6 +59,8 @@ define_class!(
 );
 
 thread_local! {
+    /// By tab, the host of the page it last committed.
+    static COMMITTED_HOSTS: RefCell<HashMap<TabId, Option<String>>> = RefCell::new(HashMap::new());
     /// Shared by every web view configuration.
     static HANDLER: Retained<FaviconHandler> = {
         let mtm = MainThreadMarker::new().expect("web view configurations are created on the main thread");
@@ -92,7 +93,47 @@ pub(crate) fn install_favicon_watch(mtm: MainThreadMarker, configuration: &WKWeb
     }
 }
 
+fn host_of(web_view: &WKWebView) -> Option<String> {
+    let url = url::Url::parse(&web_view.url()?.absoluteString()?.to_string()).ok()?;
+    url.host_str().map(str::to_owned)
+}
+
+/// Drops what is kept for a closed tab.
+pub(super) fn forget_tab(id: TabId) {
+    COMMITTED_HOSTS.with(|hosts| hosts.borrow_mut().remove(&id));
+}
+
 impl WindowController {
+    /// A page committed in `web_view`: on another host, the tab shows the saved icon for it, or
+    /// none, until its own icon is fetched.
+    pub(crate) fn favicon_page_committed(&self, web_view: &WKWebView) {
+        let Some(id) = self.tab_of(web_view) else {
+            return;
+        };
+        let host = host_of(web_view);
+        let previous = COMMITTED_HOSTS.with(|hosts| hosts.borrow_mut().insert(id, host.clone()));
+        if previous.as_ref() == Some(&host) {
+            return;
+        }
+        let url = web_view
+            .url()
+            .and_then(|u| u.absoluteString())
+            .map(|u| u.to_string());
+        {
+            let mut tabs = self.ivars().tabs.borrow_mut();
+            let Some(tab) = tabs.iter_mut().find(|t| t.id == id) else {
+                return;
+            };
+            tab.favicon = tab
+                .space
+                .as_deref()
+                .zip(url.as_deref())
+                .and_then(|(space, url)| crate::favicon_cache::icon(space, url));
+            tab.favicon_href = None;
+        }
+        self.refresh_tab_list();
+    }
+
     /// Fetches the favicon of a page that finished loading and shows it in the sidebar.
     pub(crate) fn fetch_favicon(&self, web_view: &WKWebView) {
         let Some(id) = self.tab_of(web_view) else {
@@ -151,10 +192,9 @@ impl WindowController {
                     let Some(data) = (unsafe { data.as_ref() }) else {
                         return;
                     };
-                    let Some(image) = NSImage::initWithData(NSImage::alloc(), data) else {
+                    let Some(image) = crate::favicon_cache::image_from(data) else {
                         return;
                     };
-                    image.setSize(NSSize::new(FAVICON_SIZE, FAVICON_SIZE));
                     let app = &this;
                     if let Some(tab) =
                         app.ivars().tabs.borrow_mut().iter_mut().find(|t| {

@@ -315,6 +315,10 @@ const RISKY_WORDS = new RegExp(`(${RISKY_WORD_LIST.map(pattern).join("|")})`, "i
 
 export const isRisky = (label: string): boolean => RISKY_WORDS.test(label.replaceAll("’", "'"));
 
+/** Characters of a control's text shown to the user as its label. */
+const LABEL_LENGTH = 40;
+
+/** All of a control's text, uncut, for the risky-word check. */
 const words = (el: Element): string => {
   const html = el as HTMLInputElement;
   return clean(
@@ -326,7 +330,7 @@ const words = (el: Element): string => {
     ]
       .filter((t): t is string => typeof t === "string" && t !== "")
       .join(" "),
-    40,
+    Infinity,
   );
 };
 
@@ -341,8 +345,9 @@ const sensitiveForm = (form: HTMLFormElement | null | undefined): RiskReason | n
     return { kind: "card_form" };
   }
   const button = form.querySelector('[type="submit"], button:not([type="button"])');
-  if (button && isRisky(words(button))) {
-    return { kind: "risky_form", label: words(button) };
+  const text = button ? words(button) : "";
+  if (isRisky(text)) {
+    return { kind: "risky_form", label: clean(text, LABEL_LENGTH) };
   }
   return null;
 };
@@ -381,7 +386,7 @@ export const risk = (
     ) || el) as HTMLInputElement;
     const text = words(clickable);
     if (text && isRisky(text)) {
-      return { reason: { kind: "risky_button", label: text } };
+      return { reason: { kind: "risky_button", label: clean(text, LABEL_LENGTH) } };
     }
     const submits = clickable.form && (clickable.type === "submit" || clickable.type === "image");
     return { reason: submits ? sensitiveForm(clickable.form) : null };

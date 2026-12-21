@@ -717,8 +717,7 @@ impl WindowController {
         ui.pane.set(pane);
         self.show_settings_address();
         self.highlight_settings_nav(Some(pane));
-        ui.sections.borrow_mut().clear();
-        ui.lines.borrow_mut().clear();
+        Self::forget_settings_views(ui);
         let permissions = pane == Pane::SitePermissions;
         ui.scroll.setHidden(permissions);
         if permissions {
@@ -890,8 +889,19 @@ impl WindowController {
         }
     }
 
-    /// A vertical stack with `title` at the top, for cards added with `add_settings_card`.
+    /// Forgets the sections, rows and descriptions of the shown document before another is built.
+    fn forget_settings_views(ui: &SettingsUi) {
+        ui.sections.borrow_mut().clear();
+        ui.lines.borrow_mut().clear();
+        ui.descriptions.borrow_mut().clear();
+    }
+
+    /// A vertical stack with `title` at the top, for cards added with `add_settings_card`. Starts
+    /// a new document, so the previous document's views are forgotten.
     pub(super) fn settings_pane_stack(&self, title: &str) -> Retained<NSStackView> {
+        if let Some(ui) = self.ivars().settings_ui.get() {
+            Self::forget_settings_views(ui);
+        }
         let mtm = self.mtm();
         let stack = NSStackView::new(mtm);
         stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);

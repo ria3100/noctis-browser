@@ -23,6 +23,17 @@ use crate::window::page_web_view::PageWebView;
 use crate::window::{OBSERVED_KEYS, Tab, TabId, WindowController};
 use crate::{notifications, session, space};
 
+/// Why a tab is torn down, which decides what is kept of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Teardown {
+    /// Closed by the user: its terminal goes to Recently Closed Terminals.
+    Closed,
+    /// Its space was deleted: nothing is kept.
+    SpaceDeleted,
+    /// Its window closed: the terminal is left to end with the window.
+    WindowClosed,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Activation {
     Foreground,
@@ -82,7 +93,6 @@ pub(crate) struct AgentTab {
 /// Number of closed tabs kept for ⌘⇧T.
 pub(crate) const MAX_CLOSED_TABS: usize = 20;
 
-/// Saveable form of a tab; `None` for a tab with nothing open.
 /// The tab terminal's content, only while saving at quit.
 fn saved_tab_terminal(tab: &Tab) -> Option<session::SavedTerminal> {
     if !crate::terminal_restore::capturing() {
@@ -99,6 +109,7 @@ fn saved_tab_terminal(tab: &Tab) -> Option<session::SavedTerminal> {
     }
 }
 
+/// Saveable form of a tab; `None` for a tab with nothing open.
 pub(crate) fn snapshot_tab(tab: &Tab) -> Option<session::SavedTab> {
     if let Some(pending) = &tab.pending {
         return Some(session::SavedTab {
@@ -478,14 +489,52 @@ impl WindowController {
         (id, web_view)
     }
 
-    pub(crate) fn close_tab_by_id(&self, id: TabId) {
+    /// Tells extensions tab `id` closes and removes it from the list; pass the tab to
+    /// `release_tab` afterwards.
+    pub(super) fn take_tab(&self, id: TabId) -> Option<(usize, Tab)> {
+        if !self.ivars().tabs.borrow().iter().any(|t| t.id == id) {
+            return None;
+        }
         self.notify_extension_tab_closing(id, false);
-        let (index, tab) = {
-            let mut tabs = self.ivars().tabs.borrow_mut();
-            let Some(index) = tabs.iter().position(|t| t.id == id) else {
-                return;
-            };
-            (index, tabs.remove(index))
+        let index = self.ivars().tabs.borrow().iter().position(|t| t.id == id)?;
+        Some((index, self.ivars().tabs.borrow_mut().remove(index)))
+    }
+
+    /// Releases what a removed tab holds: its web view, cached translations and, unless the
+    /// window closed, its terminal shell and Split View.
+    pub(super) fn release_tab(&self, tab: &Tab, teardown: Teardown) {
+        self.detach_web_view(&tab.web_view);
+        crate::agent::translate::forget_page(tab.id.raw());
+        super::favicon::forget_tab(tab.id);
+        if teardown == Teardown::WindowClosed {
+            return;
+        }
+        if let Some(view) = &tab.terminal {
+            if teardown == Teardown::Closed {
+                self.discard_tab_terminal(view);
+            } else {
+                self.drop_tab_terminal(view);
+            }
+        }
+        self.forget_split_tab(tab.id);
+    }
+
+    /// Ends a tab terminal's shell without keeping it for reopening.
+    fn drop_tab_terminal(&self, view: &crate::terminal::TerminalView) {
+        view.destroy_surface();
+        view.removeFromSuperview();
+        let mut shown = self.ivars().terminal_view.borrow_mut();
+        if shown
+            .as_ref()
+            .is_some_and(|s| crate::ui::is_same_object(&**s, view))
+        {
+            *shown = None;
+        }
+    }
+
+    pub(crate) fn close_tab_by_id(&self, id: TabId) {
+        let Some((index, tab)) = self.take_tab(id) else {
+            return;
         };
         if let Some(saved) = snapshot_tab(&tab) {
             let mut closed = self.ivars().closed_tabs.borrow_mut();
@@ -498,13 +547,8 @@ impl WindowController {
                 closed.remove(0);
             }
         }
-        self.detach_web_view(&tab.web_view);
         // The terminal shell exits with the tab; the conversation is kept and can be reopened from the chat list.
-        if let Some(view) = &tab.terminal {
-            self.discard_tab_terminal(view);
-        }
-        self.forget_split_tab(id);
-        crate::agent::translate::forget_page(id.raw());
+        self.release_tab(&tab, Teardown::Closed);
 
         if self.ivars().active_tab.get() == Some(id) {
             self.ivars().active_tab.set(None);

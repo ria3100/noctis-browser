@@ -26,6 +26,7 @@ spaces-editor-key-note =
     Kleinbuchstaben, Ziffern, - und _.
     Wird für den Arbeitsordner (~/noctis/…) und die Umgebungsvariable NOCTIS_SPACE externer Agenten verwendet.
 spaces-editor-key-taken = Ein anderer Space verwendet diesen Schlüssel bereits.
+spaces-editor-key-folder-exists = Ein Arbeitsordner mit diesem Schlüssel ist bereits vorhanden.
 spaces-editor-icon = Symbol:
 spaces-editor-color = Farbe:
 

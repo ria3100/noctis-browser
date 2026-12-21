@@ -344,10 +344,11 @@ impl Palette {
             let symbol = scope.map_or("magnifyingglass", Scope::symbol);
             icon.setImage(symbol_image(symbol, &tr!("window-search")).as_deref());
         }
-        let entries = match scope {
+        let mut entries = match scope {
             Some(scope) => self.collect_scoped(scope, Scope::parse(query).1),
             None => self.collect(query),
         };
+        entries.truncate(MAX_ROWS);
         self.ivars().entries.replace(entries);
         self.ivars().selected.set(0);
         self.rebuild_rows();
@@ -376,10 +377,12 @@ impl Palette {
                 ));
             }
         }
+        // Search/open and ask come last and always stay within the rows shown.
+        let mut trailing = Vec::new();
         let engine = crate::window::search_engine();
         if let Some(url) = noctis_core::resolve_location(query, engine) {
             let is_search = engine.search_url(query).is_some_and(|s| s == url);
-            entries.push(Entry {
+            trailing.push(Entry {
                 symbol: if is_search {
                     "magnifyingglass"
                 } else {
@@ -403,7 +406,7 @@ impl Palette {
             .filter(|o| !o.is_private() && o.active_web_view().is_some())
         {
             let (known, agent) = owner.page_agent();
-            entries.push(Entry {
+            trailing.push(Entry {
                 symbol: "sparkles",
                 title: tr!(
                     "window-palette-ask",
@@ -415,6 +418,8 @@ impl Palette {
                 action: Action::Ask(query.to_owned()),
             });
         }
+        entries.truncate(MAX_ROWS.saturating_sub(trailing.len()));
+        entries.extend(trailing);
         entries
     }
 

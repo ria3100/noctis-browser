@@ -26,6 +26,7 @@ spaces-editor-key-note =
     Lowercase letters, numbers, - and _.
     Used for the working folder (~/noctis/…) and the external agent environment variable NOCTIS_SPACE.
 spaces-editor-key-taken = Another space already uses this key.
+spaces-editor-key-folder-exists = A working folder with this key already exists.
 spaces-editor-icon = Icon:
 spaces-editor-color = Color:
 

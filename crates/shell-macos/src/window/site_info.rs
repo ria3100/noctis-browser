@@ -4,13 +4,11 @@
 
 //! Site permissions shown in the security info sheet, changed in place.
 
-use std::cell::RefCell;
-
 use objc2::rc::Retained;
 use objc2::{MainThreadOnly, sel};
 use objc2_app_kit::{
-    NSLayoutAttribute, NSPopUpButton, NSStackView, NSStackViewDistribution, NSTextField,
-    NSUserInterfaceLayoutOrientation, NSView,
+    NSLayoutAttribute, NSMenuItem, NSPopUpButton, NSStackView, NSStackViewDistribution,
+    NSTextField, NSUserInterfaceLayoutOrientation, NSView,
 };
 use objc2_foundation::{NSPoint, NSRect, NSString};
 use objc2_web_kit::WKWebView;
@@ -35,11 +33,6 @@ const WIDTH: f64 = 300.0;
 
 /// Popup choices, in order; `None` is ask.
 const CHOICES: [Option<bool>; 3] = [None, Some(true), Some(false)];
-
-thread_local! {
-    /// Space and origin the open sheet's popups change.
-    static TARGET: RefCell<Option<(String, String)>> = const { RefCell::new(None) };
-}
 
 /// e.g. `https://example.com`, matching `site_permissions::origin_key`.
 fn origin_of(web_view: &WKWebView) -> Option<String> {
@@ -67,9 +60,15 @@ fn tag(permission: usize, choice: usize) -> isize {
     isize::try_from(permission * CHOICES.len() + choice).unwrap_or(0)
 }
 
-/// Applies the choice whose item tag is `tag` to the open sheet's site.
-pub(crate) fn choose(tag: isize) {
-    let Ok(tag) = usize::try_from(tag) else {
+/// The representedObject of each popup item: the space and origin the sheet changes, joined by
+/// a newline.
+fn target(space: &str, origin: &str) -> Retained<NSString> {
+    NSString::from_str(&format!("{space}\n{origin}"))
+}
+
+/// Applies the choice of `item`, a popup item of a site-info sheet, to that sheet's site.
+pub(crate) fn choose(item: &NSMenuItem) {
+    let Ok(tag) = usize::try_from(item.tag()) else {
         return;
     };
     let (Some(&permission), Some(&choice)) = (
@@ -78,18 +77,20 @@ pub(crate) fn choose(tag: isize) {
     ) else {
         return;
     };
-    TARGET.with(|target| {
-        if let Some((space, origin)) = target.borrow().as_ref() {
-            match choice {
-                Some(allowed) => site_permissions::set(space, permission, origin, allowed),
-                None => site_permissions::forget(space, permission, origin),
-            }
-        }
-    });
-}
-
-pub(crate) fn end() {
-    TARGET.with(|target| target.replace(None));
+    let Some(target) = item
+        .representedObject()
+        .and_then(|o| o.downcast::<NSString>().ok())
+        .map(|t| t.to_string())
+    else {
+        return;
+    };
+    let Some((space, origin)) = target.split_once('\n') else {
+        return;
+    };
+    match choice {
+        Some(allowed) => site_permissions::set(space, permission, origin, allowed),
+        None => site_permissions::forget(space, permission, origin),
+    }
 }
 
 impl WindowController {
@@ -109,6 +110,7 @@ impl WindowController {
         list.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
         list.setAlignment(NSLayoutAttribute::Leading);
         list.setSpacing(ROW_SPACING);
+        let target = target(&space, &origin);
         for (index, permission) in PERMISSIONS.into_iter().enumerate() {
             let current = site_permissions::get(&space, permission, &origin);
             let titles: Vec<String> = CHOICES.iter().map(|&c| choice_title(c)).collect();
@@ -126,6 +128,9 @@ impl WindowController {
                 sel!(sitePermissionChosen:),
                 POPUP_WIDTH,
             );
+            for item in popup.itemArray() {
+                crate::cocoa::set_represented_object(&item, &target);
+            }
             let label = NSTextField::labelWithString(&NSString::from_str(&permission.title()), mtm);
             let row = NSStackView::new(mtm);
             row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
@@ -139,7 +144,6 @@ impl WindowController {
         }
         let size = list.fittingSize();
         list.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), size));
-        TARGET.with(|target| target.replace(Some((space, origin))));
         Some(Retained::into_super(list))
     }
 }

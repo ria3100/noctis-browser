@@ -25,6 +25,7 @@ spaces-editor-key-note =
     英小文字・数字・-・_ が使えます。
     作業フォルダ（~/noctis/…）と、外部エージェントの環境変数 NOCTIS_SPACE に使います。
 spaces-editor-key-taken = このキーはほかのスペースで使われています。
+spaces-editor-key-folder-exists = このキーの作業フォルダがすでにあります。
 spaces-editor-icon = アイコン:
 spaces-editor-color = 色:
 

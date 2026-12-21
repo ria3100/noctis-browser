@@ -6,14 +6,20 @@
 //! without adding a tab. Clicking outside or Esc closes it; "Open in Tab" turns it into a normal tab,
 //! keeping back/forward history. The preview uses the current tab's space data store.
 
+use std::ffi::c_void;
+
 use objc2::rc::Retained;
-use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
+use objc2::runtime::AnyObject;
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSBox, NSBoxType, NSButton, NSColor, NSEvent, NSLineBreakMode, NSResponder, NSTextField,
     NSTitlePosition, NSUserInterfaceItemIdentification, NSView, NSVisualEffectMaterial,
     NSVisualEffectView, NSWindowOrderingMode,
 };
-use objc2_foundation::{NSObject, NSPoint, NSRect, NSSize, NSString, NSURL, NSURLRequest};
+use objc2_foundation::{
+    NSKeyValueObservingOptions, NSObject, NSObjectNSKeyValueObserverRegistration, NSPoint, NSRect,
+    NSSize, NSString, NSURL, NSURLRequest,
+};
 use objc2_web_kit::WKWebView;
 use url::Url;
 
@@ -32,6 +38,9 @@ const HEADER_HEIGHT: f64 = 40.0;
 /// Alpha of the dimming overlay.
 const DIM_ALPHA: f64 = 0.3;
 
+/// The preview's key path shown in the header.
+const URL_KEY: &str = "URL";
+
 define_class!(
     /// Dimmed area around the card; clicking it closes the preview.
     #[unsafe(super(NSBox, NSView, NSResponder, NSObject))]
@@ -49,6 +58,48 @@ define_class!(
     }
 );
 
+define_class!(
+    /// Keeps the header label (the ivar) showing the preview's current URL.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "NoctisPeekURLObserver"]
+    #[ivars = Retained<NSTextField>]
+    struct PeekUrlObserver;
+
+    impl PeekUrlObserver {
+        #[unsafe(method(observeValueForKeyPath:ofObject:change:context:))]
+        fn observe_value(
+            &self,
+            _key_path: Option<&NSString>,
+            object: Option<&AnyObject>,
+            _change: Option<&AnyObject>,
+            _context: *mut c_void,
+        ) {
+            if let Some(url) = object
+                .and_then(|o| o.downcast_ref::<WKWebView>())
+                .and_then(WebViewExt::url)
+            {
+                self.ivars()
+                    .setStringValue(&NSString::from_str(&display_url(&url)));
+            }
+        }
+    }
+);
+
+impl PeekUrlObserver {
+    fn new(mtm: MainThreadMarker, title: &NSTextField) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(title.retain());
+        // SAFETY: NSObject's init on a freshly allocated instance.
+        unsafe { msg_send![super(this), init] }
+    }
+}
+
+/// `url` decoded for reading.
+fn display_url(url: &NSURL) -> String {
+    url.absoluteString()
+        .map_or_default(|u| u.stringByRemovingPercentEncoding().unwrap_or(u).to_string())
+}
+
 pub(crate) struct Peek {
     overlay: Retained<PeekOverlay>,
     card: Retained<NSView>,
@@ -58,6 +109,17 @@ pub(crate) struct Peek {
     close: Retained<NSButton>,
     web_view: Retained<WKWebView>,
     space: Option<String>,
+    url_observer: Retained<PeekUrlObserver>,
+}
+
+impl Drop for Peek {
+    fn drop(&mut self) {
+        // SAFETY: Removes the observation added in `show_peek`, with the same observer and key.
+        unsafe {
+            self.web_view
+                .removeObserver_forKeyPath(&self.url_observer, &NSString::from_str(URL_KEY));
+        }
+    }
 }
 
 impl WindowController {
@@ -125,10 +187,17 @@ impl WindowController {
             content.addSubview(&card);
         }
         root.addSubview_positioned_relativeTo(&overlay, NSWindowOrderingMode::Above, None);
-        let display = url
-            .absoluteString()
-            .map_or_default(|u| u.stringByRemovingPercentEncoding().unwrap_or(u).to_string());
-        title.setStringValue(&NSString::from_str(&display));
+        title.setStringValue(&NSString::from_str(&display_url(url)));
+        let url_observer = PeekUrlObserver::new(mtm, &title);
+        // SAFETY: The observer is kept in `Peek`, whose Drop removes the observation.
+        unsafe {
+            web_view.addObserver_forKeyPath_options_context(
+                &url_observer,
+                &NSString::from_str(URL_KEY),
+                NSKeyValueObservingOptions::New,
+                std::ptr::null_mut(),
+            );
+        }
         web_view.load_request(&NSURLRequest::requestWithURL(url));
         if let Some(window) = self.ivars().window.get() {
             window.makeFirstResponder(Some(&web_view));
@@ -142,6 +211,7 @@ impl WindowController {
             close,
             web_view,
             space,
+            url_observer,
         }));
         self.layout_peek(self.page_area());
     }
@@ -175,8 +245,11 @@ impl WindowController {
         unsafe { peek.web_view.stopLoading() };
         peek.overlay.removeFromSuperview();
         let configuration = self.configuration_for(peek.space.as_deref());
-        let web_view =
-            self.insert_tab_after_active(peek.space, &configuration, Activation::Foreground);
+        let web_view = self.insert_tab_after_active(
+            peek.space.clone(),
+            &configuration,
+            Activation::Foreground,
+        );
         match state.and_then(|s| s.downcast::<objc2_foundation::NSData>().ok()) {
             // SAFETY: Applies the preview's interactionState (NSData) to a web view that has not loaded anything yet.
             Some(state) => unsafe { web_view.setInteractionState(Some(&state)) },

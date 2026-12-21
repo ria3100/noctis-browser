@@ -110,22 +110,15 @@ impl WindowController {
 
     /// Strip "Close Terminal", asking first if the terminal runs a program.
     pub(crate) fn close_space_terminal_confirming(&self, index: usize) {
-        let running = self
-            .terminal_space()
-            .and_then(|space| {
-                self.ivars()
-                    .space_terminals
-                    .borrow()
-                    .get(&space)
-                    .and_then(|e| e.views.get(index).cloned())
-            })
-            .is_some_and(|v| v.is_running_program());
-        if running {
+        let Some(view) = self.space_terminal_at(index) else {
+            return;
+        };
+        if view.is_running_program() {
             self.ask_close(Closing::Terminal, 1, move |this| {
-                this.close_space_terminal(index);
+                this.close_space_terminal(&view);
             });
         } else {
-            self.close_space_terminal(index);
+            self.close_space_terminal(&view);
         }
     }
 

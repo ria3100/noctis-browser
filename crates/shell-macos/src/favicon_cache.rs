@@ -63,7 +63,8 @@ fn file(space: &str, host: &str) -> Option<PathBuf> {
     folder(space).map(|folder| folder.join(host))
 }
 
-fn image_from(data: &NSData) -> Option<Retained<NSImage>> {
+/// The icon in `data` at sidebar size; `None` if it is not an image or has no width.
+pub(crate) fn image_from(data: &NSData) -> Option<Retained<NSImage>> {
     let image = NSImage::initWithData(NSImage::alloc(), data)?;
     if image.size().width <= 0.0 {
         return None;
