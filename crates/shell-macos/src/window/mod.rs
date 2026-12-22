@@ -30,6 +30,7 @@ mod inline_explain;
 mod inspector_slot;
 mod layout;
 mod new_tab_page;
+mod new_tab_row;
 mod page_web_view;
 mod palette;
 pub(crate) mod passwords;
@@ -48,6 +49,7 @@ mod settings_panes;
 mod settings_search;
 pub(crate) mod settings_window;
 mod sidebar;
+mod sidebar_hover;
 mod sidebar_order;
 mod sidebar_widgets;
 pub(crate) mod site_info;
@@ -371,7 +373,12 @@ pub(crate) struct Ivars {
     /// The tab list's leading and trailing constraints, shifted to move it sideways.
     tab_list_edges: OnceCell<[Retained<NSLayoutConstraint>; 2]>,
     /// Hidden in the favicon-only sidebar.
-    sidebar_new_tab_title: OnceCell<Retained<NSButton>>,
+    /// The New Tab row at the top of a private window's sidebar.
+    private_new_tab_row: OnceCell<new_tab_row::NewTabRow>,
+    /// Keeps row backgrounds under the pointer right while the tab list scrolls.
+    tab_list_scroll_observer: OnceCell<Retained<ProtocolObject<dyn NSObjectProtocol>>>,
+    /// Each listed space's New Tab row, below its tabs.
+    new_tab_rows: RefCell<Vec<new_tab_row::NewTabRow>>,
     /// Same order as `tabs`; rows are created or removed as needed.
     tab_rows: RefCell<Vec<TabRow>>,
     tab_drag: RefCell<Option<TabDrag>>,
@@ -619,6 +626,7 @@ define_class!(
         #[unsafe(method(windowDidBecomeKey:))]
         fn window_did_become_key(&self, _notification: &NSNotification) {
             self.refresh_chrome_backdrop();
+            self.refresh_sidebar_hover();
             self.clear_watched_attention();
             self.note_space_seen();
             Self::notify_extension_window(&self.retain(), extension_bridge::WindowEvent::Focused);
@@ -627,6 +635,7 @@ define_class!(
         #[unsafe(method(windowDidResignKey:))]
         fn window_did_resign_key(&self, _notification: &NSNotification) {
             self.refresh_chrome_backdrop();
+            self.refresh_sidebar_hover();
         }
     }
 
@@ -2075,6 +2084,14 @@ define_class!(
             }
         }
 
+        /// The tag is the space index.
+        #[unsafe(method(newFolderInSpace:))]
+        fn new_folder_in_space(&self, sender: Option<&AnyObject>) {
+            if let Some(space) = self.space_for_tag(sender_tag(sender)) {
+                self.new_folder(space.id, None);
+            }
+        }
+
         #[unsafe(method(newFolderInCurrentSpace:))]
         fn new_folder_in_current_space(&self, _sender: Option<&AnyObject>) {
             if let Some(space) = self.current_space() {
@@ -2140,11 +2157,11 @@ define_class!(
             }
         }
 
-        /// The tag is the space index.
-        #[unsafe(method(toggleSpaceCollapse:))]
-        fn toggle_space_collapse_action(&self, sender: Option<&AnyObject>) {
-            if let Some(space) = self.space_for_tag(sender_tag(sender)) {
-                self.toggle_space_collapse(&space.id);
+        /// The … button of a space header; its tag is the space index.
+        #[unsafe(method(showSpaceMenu:))]
+        fn show_space_menu(&self, sender: &hover_button::HoverButton) {
+            if let Ok(index) = usize::try_from(sender.tag()) {
+                sender.pop_up_below(&self.space_context_menu(index, false));
             }
         }
 

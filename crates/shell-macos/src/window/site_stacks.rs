@@ -479,6 +479,17 @@ impl WindowController {
         save_all_sessions();
     }
 
+    /// The site group headers, for their background under the pointer.
+    pub(crate) fn stack_header_views(&self) -> Vec<Retained<FolderHeaderView>> {
+        self.ivars()
+            .site_stacks
+            .borrow()
+            .headers
+            .iter()
+            .map(|h| h.view.clone())
+            .collect()
+    }
+
     fn stack_header(
         &self,
         tab_list: &NSStackView,
@@ -558,6 +569,8 @@ impl WindowController {
         // SAFETY: FolderHeaderView subclasses NSBox and is ready after init.
         let view: Retained<FolderHeaderView> =
             unsafe { msg_send![FolderHeaderView::alloc(mtm), init] };
+        view.setCornerRadius(super::sidebar::TAB_ROW_CORNER_RADIUS);
+        super::sidebar_hover::track_hover(&view);
         view.setBoxType(NSBoxType::Custom);
         view.setTitlePosition(NSTitlePosition::NoTitle);
         view.setBorderWidth(0.0);

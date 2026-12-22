@@ -284,9 +284,11 @@ impl WindowController {
                 targets.push((center(&header.view), DropTarget::Folder(header.id.clone())));
             }
         }
-        // The end target is one row below the lowest target.
+        // The end target is the space's New Tab row, else one row below the lowest target; the
+        // dragged row never goes further down.
+        let new_tab = space.and_then(|space| self.new_tab_row_center(space, document));
         if let Some(last) = targets.iter().map(|(y, _)| *y).reduce(f64::max) {
-            targets.push((last + TAB_ROW_HEIGHT, DropTarget::End));
+            targets.push((new_tab.unwrap_or(last + TAB_ROW_HEIGHT), DropTarget::End));
         }
         targets
     }

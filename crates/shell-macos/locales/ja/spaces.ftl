@@ -1,5 +1,7 @@
 
 spaces-new-tab-in-named-space = 「{ $name }」に新しいタブを開く
+spaces-space-menu = 「{ $name }」のメニュー
+spaces-new-tab-row = 新しいタブ
 spaces-header-accessibility = { $name }、スペース
 spaces-profile-name-accessibility = { $name }、プロファイル
 spaces-collapse = 「{ $name }」をたたむ

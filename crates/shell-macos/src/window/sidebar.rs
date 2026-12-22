@@ -7,7 +7,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use crate::cocoa::{TargetAction, button};
+use crate::cocoa::TargetAction;
 use crate::ui::is_same_object;
 use objc2::AllocAnyThread;
 use objc2::rc::Retained;
@@ -21,24 +21,21 @@ use objc2_app_kit::{
 use objc2_app_kit::{
     NSAutoresizingMaskOptions, NSBox, NSBoxType, NSButton, NSColor, NSEvent, NSImage,
     NSImageScaling, NSImageSymbolConfiguration, NSImageView, NSLayoutAttribute,
-    NSLayoutConstraintOrientation, NSMenu, NSResponder, NSScrollView, NSStackView, NSTextAlignment,
-    NSTitlePosition, NSTrackingArea, NSTrackingAreaOptions, NSUserInterfaceLayoutOrientation,
-    NSView, NSVisualEffectView,
+    NSLayoutConstraintOrientation, NSMenu, NSResponder, NSScrollView, NSStackView, NSTitlePosition,
+    NSTrackingArea, NSTrackingAreaOptions, NSUserInterfaceLayoutOrientation, NSView,
+    NSVisualEffectView,
 };
 use objc2_foundation::NSNumber;
 use objc2_foundation::{
     NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSUserDefaults,
 };
 
-use crate::ui::{self, FlippedView, secondary_symbol_button, symbol_image};
+use crate::ui::{self, FlippedView, symbol_image};
 use crate::webkit::{is_muted, is_playing_audio, tab_label};
 use crate::window::address_bar::ADDRESS_BAR_FILL_ALPHA;
 
 /// Active row fill alpha in dark mode; light mode uses `ADDRESS_BAR_FILL_ALPHA`.
 pub(crate) const ACTIVE_ROW_DARK_FILL_ALPHA: f64 = 0.18;
-/// Fill alpha of the row under the pointer, in light and dark mode.
-const HOVERED_ROW_FILL_ALPHA: f64 = 0.05;
-const HOVERED_ROW_DARK_FILL_ALPHA: f64 = 0.09;
 /// The title runs under the row's trailing controls and fades out before them: by this much
 /// before the close button (or busy dot), and before the audio button too when it shows.
 const TITLE_CLEAR_INSET: f64 = 24.0;
@@ -66,9 +63,6 @@ pub(crate) const SIDEBAR_COMPACT_THRESHOLD: f64 = 110.0;
 pub(crate) const SIDEBAR_DIVIDER_WIDTH: f64 = 6.0;
 
 pub(crate) const SIDEBAR_PADDING: f64 = 8.0;
-
-/// Aligned with the tab rows' favicons.
-pub(crate) const NEW_TAB_LEADING: f64 = SIDEBAR_PADDING + 10.0;
 
 pub(crate) const TAB_ROW_HEIGHT: f64 = 32.0;
 
@@ -146,6 +140,13 @@ define_class!(
             }
         }
 
+        #[unsafe(method(didCloseMenu:withEvent:))]
+        fn did_close_menu(&self, _menu: &NSMenu, _event: Option<&NSEvent>) {
+            if let Some(app) = controller_for_view(self) {
+                app.refresh_sidebar_hover();
+            }
+        }
+
         #[unsafe(method(mouseExited:))]
         fn mouse_exited(&self, _event: &NSEvent) {
             if let Some(app) = controller_for_view(self) {
@@ -191,7 +192,7 @@ pub(crate) struct TabRow {
     pub(crate) close: Retained<HoverButton>,
     /// Compact-mode close badge shown over the favicon's top-left on hover.
     pub(crate) compact_close: Retained<NSBox>,
-    compact_close_button: Retained<NSButton>,
+    pub(crate) compact_close_button: Retained<HoverButton>,
     pub(crate) busy: Retained<NSBox>,
     /// Favicon leading inset; tabs in folders are indented.
     pub(crate) indent: Retained<objc2_app_kit::NSLayoutConstraint>,
@@ -329,6 +330,10 @@ impl WindowController {
             scroll.setMenu(Some(&empty_menu));
         };
         let _ = self.ivars().tab_list_document.set(document.clone());
+        let _ = self
+            .ivars()
+            .tab_list_scroll_observer
+            .set(self.observe_tab_list_scroll(&scroll.contentView()));
         sidebar.addSubview(&scroll);
 
         let widgets = self.make_sidebar_widgets(&sidebar, SIDEBAR_PADDING);
@@ -336,9 +341,7 @@ impl WindowController {
         // Private windows have no space headers to add tabs from, so they keep a New Tab row.
         let list_top = if self.is_private() {
             let new_tab = self.add_new_tab_row(&sidebar);
-            let top = new_tab.bottomAnchor();
-            let _ = self.ivars().sidebar_new_tab_title.set(new_tab);
-            (top, NEW_TAB_ROW_GAP)
+            (new_tab.bottomAnchor(), NEW_TAB_ROW_GAP)
         } else {
             (sidebar.topAnchor(), SIDEBAR_PADDING)
         };
@@ -378,49 +381,26 @@ impl WindowController {
         (sidebar, tab_list)
     }
 
-    /// The New Tab row at the top of a private window's sidebar; returns its title button.
-    fn add_new_tab_row(&self, sidebar: &NSView) -> Retained<NSButton> {
-        let mtm = self.mtm();
-        let title = tr!("menu-new-tab");
-        let icon = secondary_symbol_button(mtm, "plus", &title, self, sel!(newTab:));
-        icon.setToolTip(Some(&NSString::from_str(&title)));
-        sidebar.addSubview(&icon);
-        let new_tab = button(mtm, &title, self, sel!(newTab:));
-        new_tab.setFont(Some(&row_title_font()));
-        new_tab.setBordered(false);
-        new_tab.setAlignment(NSTextAlignment::Left);
-        new_tab.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
-        new_tab.setContentCompressionResistancePriority_forOrientation(
-            1.0,
-            NSLayoutConstraintOrientation::Horizontal,
-        );
-        new_tab.setTranslatesAutoresizingMaskIntoConstraints(false);
-        sidebar.addSubview(&new_tab);
+    /// The New Tab row at the top of a private window's sidebar.
+    fn add_new_tab_row(&self, sidebar: &NSView) -> Retained<NSView> {
+        let row = self.make_new_tab_row(None);
+        sidebar.addSubview(&row.view);
         for constraint in [
-            new_tab
+            row.view
                 .topAnchor()
                 .constraintEqualToAnchor_constant(&sidebar.topAnchor(), SIDEBAR_PADDING),
-            icon.leadingAnchor()
-                .constraintEqualToAnchor_constant(&sidebar.leadingAnchor(), NEW_TAB_LEADING),
-            icon.centerYAnchor()
-                .constraintEqualToAnchor(&new_tab.centerYAnchor()),
-            icon.widthAnchor().constraintEqualToConstant(FAVICON_SIZE),
-            new_tab
+            row.view
                 .leadingAnchor()
-                .constraintEqualToAnchor_constant(&icon.trailingAnchor(), ROW_TITLE_GAP),
-            new_tab
+                .constraintEqualToAnchor_constant(&sidebar.leadingAnchor(), SIDEBAR_PADDING),
+            row.view
                 .trailingAnchor()
-                .constraintLessThanOrEqualToAnchor_constant(
-                    &sidebar.trailingAnchor(),
-                    -SIDEBAR_PADDING,
-                ),
-            new_tab
-                .heightAnchor()
-                .constraintEqualToConstant(TAB_ROW_HEIGHT),
+                .constraintEqualToAnchor_constant(&sidebar.trailingAnchor(), -SIDEBAR_PADDING),
         ] {
             constraint.setActive(true);
         }
-        new_tab
+        let view = Retained::into_super(Retained::into_super(row.view.clone()));
+        let _ = self.ivars().private_new_tab_row.set(row);
+        view
     }
 
     pub(crate) fn make_tab_row(&self, tab_list: &NSStackView) -> TabRow {
@@ -558,7 +538,7 @@ impl WindowController {
         &self,
         content: &NSView,
         icon: &NSView,
-    ) -> (Retained<NSBox>, Retained<NSButton>) {
+    ) -> (Retained<NSBox>, Retained<HoverButton>) {
         let mtm = self.mtm();
         let badge = NSBox::new(mtm);
         badge.setBoxType(NSBoxType::Custom);
@@ -571,7 +551,8 @@ impl WindowController {
         badge.setTranslatesAutoresizingMaskIntoConstraints(false);
         badge.setHidden(true);
         let label = tr!("sidebar-close-tab");
-        let button = ui::symbol_button(mtm, "xmark", &label, self, sel!(closeTabRow:));
+        let button = HoverButton::new_empty(mtm, self, sel!(closeTabRow:));
+        button.setImage(ui::symbol_image("xmark", &label).as_deref());
         let configuration = NSImageSymbolConfiguration::configurationWithPointSize_weight(
             COMPACT_CLOSE_SYMBOL_SIZE,
             // SAFETY: Reads an immutable AppKit constant.
@@ -645,25 +626,22 @@ impl WindowController {
     /// Marks the row under the pointer as hovered; rows that slid under it (after a tab above
     /// closed) get no mouse-entered event.
     pub(crate) fn refresh_hovered_tab_row(&self) {
-        let Some(window) = self.ivars().window.get() else {
-            return;
-        };
-        if let Some(root) = window.contentView() {
+        self.layout_window();
+        self.hover_tab_row_under_pointer();
+    }
+
+    fn layout_window(&self) {
+        if let Some(root) = self.ivars().window.get().and_then(|w| w.contentView()) {
             root.layoutSubtreeIfNeeded();
         }
-        let point = window.mouseLocationOutsideOfEventStream();
+    }
+
+    /// Without laying out first, so it is safe while the list scrolls.
+    pub(crate) fn hover_tab_row_under_pointer(&self) {
         let rows = self.ivars().tab_rows.borrow();
         let tabs = self.ivars().tabs.borrow();
         let under = tabs.iter().zip(rows.iter()).find_map(|(tab, row)| {
-            let view = &row.background;
-            let local = view.convertPoint_fromView(point, None);
-            let bounds = view.bounds();
-            let inside = !view.isHiddenOrHasHiddenAncestor()
-                && local.x >= 0.0
-                && local.y >= 0.0
-                && local.x < bounds.size.width
-                && local.y < bounds.size.height;
-            inside.then_some(tab.id)
+            super::sidebar_hover::pointer_over(&row.background).then_some(tab.id)
         });
         let previous = self.ivars().hovered_tab.replace(under);
         if previous == under {
@@ -703,14 +681,11 @@ impl WindowController {
             0.0
         };
         row.title.set_clear_inset(inset);
-        let fill = if self.active_tab() == Some(tab.id) {
-            active_row_fill()
-        } else if hovered {
-            crate::ui::label_fill_color(HOVERED_ROW_FILL_ALPHA, HOVERED_ROW_DARK_FILL_ALPHA)
-        } else {
-            NSColor::clearColor()
-        };
-        row.background.setFillColor(&fill);
+        let active = (self.active_tab() == Some(tab.id))
+            .then_some((ADDRESS_BAR_FILL_ALPHA, ACTIVE_ROW_DARK_FILL_ALPHA));
+        row.background
+            .setFillColor(&super::sidebar_hover::row_fill(active, hovered));
+        row.compact_close_button.sync_hover();
     }
 
     pub(crate) fn refresh_tab_list(&self) {
@@ -731,8 +706,8 @@ impl WindowController {
         let active = self.active_tab();
         let compact = self.ivars().sidebar_compact.get();
         let text_alpha = if compact { 0.0 } else { 1.0 };
-        if let Some(new_tab) = self.ivars().sidebar_new_tab_title.get() {
-            new_tab.setAlphaValue(text_alpha);
+        if let Some(new_tab) = self.ivars().private_new_tab_row.get() {
+            new_tab.set_text_alpha(text_alpha);
         }
         drop(rows);
         self.arrange_tab_list(tab_list);
@@ -803,6 +778,8 @@ impl WindowController {
         self.refresh_space_strip();
         self.refresh_split_address();
         self.refresh_hidden_tabs_button();
+        self.layout_window();
+        self.refresh_sidebar_hover();
     }
 
     fn tab_of_row(&self, row: &TabRowView) -> Option<TabId> {

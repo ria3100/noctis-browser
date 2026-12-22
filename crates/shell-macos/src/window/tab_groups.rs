@@ -162,6 +162,27 @@ define_class!(
                 app.toggle_folder_of_header(self);
             }
         }
+
+        #[unsafe(method(mouseEntered:))]
+        fn mouse_entered(&self, _event: &NSEvent) {
+            if let Some(app) = controller_for_view(self) {
+                app.refresh_sidebar_hover();
+            }
+        }
+
+        #[unsafe(method(mouseExited:))]
+        fn mouse_exited(&self, _event: &NSEvent) {
+            if let Some(app) = controller_for_view(self) {
+                app.refresh_sidebar_hover();
+            }
+        }
+
+        #[unsafe(method(didCloseMenu:withEvent:))]
+        fn did_close_menu(&self, _menu: &NSMenu, _event: Option<&NSEvent>) {
+            if let Some(app) = controller_for_view(self) {
+                app.refresh_sidebar_hover();
+            }
+        }
     }
 );
 
@@ -392,6 +413,8 @@ impl WindowController {
         // SAFETY: FolderHeaderView is an NSBox subclass that is usable after init.
         let view: Retained<FolderHeaderView> =
             unsafe { msg_send![FolderHeaderView::alloc(mtm), init] };
+        view.setCornerRadius(super::sidebar::TAB_ROW_CORNER_RADIUS);
+        super::sidebar_hover::track_hover(&view);
         view.setBoxType(NSBoxType::Custom);
         view.setTitlePosition(NSTitlePosition::NoTitle);
         view.setBorderWidth(0.0);

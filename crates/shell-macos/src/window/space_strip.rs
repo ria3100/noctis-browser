@@ -36,7 +36,7 @@ const SPACE_STRIP_HEIGHT: f64 = 30.0;
 const ADD_SIZE: f64 = 28.0;
 /// Space between the row and New Space after it.
 const NEW_SPACE_GAP: f64 = 4.0;
-/// From the sidebar's trailing edge to New Space's center, which lines it up with the headers' "+".
+/// From the sidebar's trailing edge to New Space's center, which lines it up with the headers' "…".
 const NEW_SPACE_CENTER_INSET: f64 = 24.0;
 /// Narrowest width per dot at which all dots keep their full size.
 const LARGE_MIN_CELL: f64 = 32.0;

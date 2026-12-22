@@ -14,8 +14,9 @@ use objc2::{
 use objc2_app_kit::{
     NSAccessibility, NSAccessibilityButtonRole, NSAlert, NSAlertFirstButtonReturn, NSAlertStyle,
     NSBox, NSBoxType, NSButton, NSColor, NSControl, NSEvent, NSFont, NSFontWeightSemibold,
-    NSLayoutConstraintOrientation, NSLineBreakMode, NSMenu, NSMenuItem, NSModalResponse,
-    NSPopUpButton, NSResponder, NSStackView, NSTextField, NSTitlePosition, NSView, NSWorkspace,
+    NSImageView, NSLayoutConstraintOrientation, NSLineBreakMode, NSMenu, NSMenuItem,
+    NSModalResponse, NSPopUpButton, NSResponder, NSStackView, NSTextField, NSTitlePosition, NSView,
+    NSWorkspace,
 };
 use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURL};
 
@@ -24,8 +25,10 @@ use crate::library;
 use crate::space::{
     self, NewSpaceProfile, NewTabChoice, Profile, ProfileId, Scope, Space, SpaceId,
 };
-use crate::ui::{is_same_object, secondary_symbol_button, symbol_image};
+use crate::ui::{is_same_object, symbol_image};
+use crate::window::hover_button::{HOVER_BUTTON_SIZE, HoverButton};
 use crate::window::sidebar::FAVICON_SIZE;
+use crate::window::sidebar_hover::{pointer_over, row_fill, track_hover};
 use crate::window::tabs::Teardown;
 use crate::window::{Tab, tab_groups};
 use crate::window::{TabId, WindowController, all_controllers, controller_for_view};
@@ -38,6 +41,13 @@ pub(crate) const SPACE_HEADER_HEIGHT: f64 = 28.0;
 const SPACE_HEADER_TOP_GAP: f64 = 6.0;
 /// From the header's leading edge to its name, and to its initial in the narrow sidebar.
 pub(crate) const HEADER_LEADING: f64 = 10.0;
+/// Width of the chevron that shows whether a space is collapsed.
+const CHEVRON_WIDTH: f64 = 16.0;
+const CHEVRON_GAP: f64 = 2.0;
+/// How far the pointer may move between press and release for the press to count as a click.
+const CLICK_SLOP: f64 = 4.0;
+/// Puts the … button's center where the New Space button's is in the row of space dots.
+const HEADER_BUTTON_TRAILING: f64 = 5.0;
 const INITIAL_FONT_SIZE: f64 = 13.0;
 
 /// Fill behind the current space's header in the all-spaces view (light and dark).
@@ -467,6 +477,8 @@ define_class!(
     #[unsafe(super(NSBox, NSView, NSResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "NoctisSpaceHeaderView"]
+    #[ivars = Cell<Option<NSPoint>>]
+    /// Where the press began, so a press that turns into a drag does nothing.
     pub(crate) struct SpaceHeaderView;
 
     impl SpaceHeaderView {
@@ -474,7 +486,7 @@ define_class!(
         fn hit_test(&self, point: NSPoint) -> Option<Retained<NSView>> {
             // SAFETY: Calls the superclass hitTest: with the same argument; it returns a view or nil.
             let hit: Option<Retained<NSView>> = unsafe { msg_send![super(self), hitTest: point] };
-            // Everything except the + button (the name) is handled by the header.
+            // Everything except the … button is handled by the header.
             hit.map(|hit| {
                 if hit.isKindOfClass(NSButton::class()) {
                     hit
@@ -485,23 +497,64 @@ define_class!(
         }
 
         #[unsafe(method(mouseUp:))]
-        fn mouse_up(&self, _event: &NSEvent) {
-            if let Some(app) = controller_for_view(self) {
+        fn mouse_up(&self, event: &NSEvent) {
+            let moved = self.ivars().get().is_some_and(|start| {
+                let end = event.locationInWindow();
+                (end.x - start.x).hypot(end.y - start.y) > CLICK_SLOP
+            });
+            if !moved
+                && pointer_over(self)
+                && let Some(app) = controller_for_view(self)
+            {
                 app.space_header_pressed(self);
             }
         }
 
         // mouseUp: is not delivered unless mouseDown: is handled.
         #[unsafe(method(mouseDown:))]
-        fn mouse_down(&self, _event: &NSEvent) {}
+        fn mouse_down(&self, event: &NSEvent) {
+            self.ivars().set(Some(event.locationInWindow()));
+        }
 
-        /// Accessibility press (e.g. VoiceOver) makes the space current like a click.
+        #[unsafe(method(mouseEntered:))]
+        fn mouse_entered(&self, _event: &NSEvent) {
+            if let Some(app) = controller_for_view(self) {
+                app.refresh_sidebar_hover();
+            }
+        }
+
+        #[unsafe(method(mouseExited:))]
+        fn mouse_exited(&self, _event: &NSEvent) {
+            if let Some(app) = controller_for_view(self) {
+                app.refresh_sidebar_hover();
+            }
+        }
+
+        #[unsafe(method(didCloseMenu:withEvent:))]
+        fn did_close_menu(&self, _menu: &NSMenu, _event: Option<&NSEvent>) {
+            if let Some(app) = controller_for_view(self) {
+                app.refresh_sidebar_hover();
+            }
+        }
+
+        /// Accessibility press (e.g. VoiceOver) acts like a click.
         #[unsafe(method(accessibilityPerformPress))]
         fn accessibility_perform_press(&self) -> bool {
             controller_for_view(self).is_some_and(|app| app.space_header_pressed(self))
         }
     }
 );
+
+/// What clicking a space's header does.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HeaderPress {
+    /// The one space the sidebar lists.
+    Nothing,
+    /// Collapses or expands the space's tabs (the all-spaces view).
+    Collapse,
+    /// Makes the space current (the narrow sidebar's all-spaces view, which lists no tabs).
+    Switch,
+}
 
 /// How a space's header is shown.
 #[derive(Clone, Copy)]
@@ -520,19 +573,46 @@ pub(crate) struct SpaceHeader {
     /// The space's mark next to `initial`, in the narrow sidebar.
     initial_mark: Retained<NSBox>,
     title: Retained<NSTextField>,
-    /// Collapses and expands the space's tabs; only in the all-spaces view.
-    chevron: Retained<NSButton>,
-    add: Retained<NSButton>,
+    /// Shows whether the space's tabs are collapsed; only in the all-spaces view.
+    chevron: Retained<NSImageView>,
+    /// Opens the space's menu.
+    more: Retained<HoverButton>,
     /// Blinking yellow dot shown while the space's terminal is running.
     busy: Retained<NSBox>,
+    /// Filled as the current space of the all-spaces view.
+    emphasized: Cell<bool>,
+    press: Cell<HeaderPress>,
+    /// The current space, which clicking does not switch to.
+    current: Cell<bool>,
+}
+
+impl SpaceHeader {
+    pub(crate) fn refresh_hover(&self) {
+        let base = self
+            .emphasized
+            .get()
+            .then_some((CURRENT_HEADER_FILL_ALPHA, CURRENT_HEADER_DARK_FILL_ALPHA));
+        let clickable = match self.press.get() {
+            HeaderPress::Nothing => false,
+            HeaderPress::Collapse => true,
+            HeaderPress::Switch => !self.current.get(),
+        };
+        let hovered = clickable && pointer_over(&self.view);
+        self.view.setFillColor(&row_fill(base, hovered));
+        self.more.sync_hover();
+    }
 }
 
 impl WindowController {
     fn make_space_header(&self, id: &SpaceId) -> SpaceHeader {
         let mtm = self.mtm();
         // SAFETY: SpaceHeaderView is an NSBox subclass that is usable after init.
-        let view: Retained<SpaceHeaderView> =
-            unsafe { msg_send![SpaceHeaderView::alloc(mtm), init] };
+        let view: Retained<SpaceHeaderView> = unsafe {
+            msg_send![
+                super(SpaceHeaderView::alloc(mtm).set_ivars(Cell::new(None))),
+                init
+            ]
+        };
         view.setBoxType(NSBoxType::Custom);
         view.setTitlePosition(NSTitlePosition::NoTitle);
         view.setBorderWidth(0.0);
@@ -540,6 +620,7 @@ impl WindowController {
         view.setFillColor(&NSColor::clearColor());
         view.setContentViewMargins(NSSize::new(0.0, 0.0));
         view.setTranslatesAutoresizingMaskIntoConstraints(false);
+        track_hover(&view);
 
         let title = NSTextField::labelWithString(&NSString::new(), mtm);
         // SAFETY: Reads a constant defined by AppKit.
@@ -556,21 +637,15 @@ impl WindowController {
         );
         title.setTranslatesAutoresizingMaskIntoConstraints(false);
         let name = space::get(id).map_or_default(|s| s.name);
-        let chevron = secondary_symbol_button(
-            mtm,
-            "chevron.down",
-            &tr!("spaces-collapse", name = name.as_str()),
-            self,
-            sel!(toggleSpaceCollapse:),
-        );
+        // The image is set in refresh.
+        let chevron = NSImageView::new(mtm);
+        chevron.setImageScaling(objc2_app_kit::NSImageScaling::ScaleNone);
         chevron.setContentTintColor(Some(&NSColor::tertiaryLabelColor()));
-        let add = secondary_symbol_button(
-            mtm,
-            "plus",
-            &tr!("spaces-new-tab-in-named-space", name = name.as_str()),
-            self,
-            sel!(newTabInSpace:),
-        );
+        chevron.setTranslatesAutoresizingMaskIntoConstraints(false);
+        chevron.setAccessibilityElement(false);
+        let more_label = tr!("spaces-space-menu", name = name.as_str());
+        let more = HoverButton::new(mtm, &more_label, self, sel!(showSpaceMenu:));
+        more.setImage(symbol_image("ellipsis", &more_label).as_deref());
 
         // VoiceOver treats the whole header as one button (its label is set in refresh).
         view.setAccessibilityElement(true);
@@ -582,7 +657,7 @@ impl WindowController {
         content.addSubview(&title);
         let (initial, initial_mark) = add_header_initial(&content);
         content.addSubview(&chevron);
-        content.addSubview(&add);
+        content.addSubview(&more);
         let busy = super::tab_activity::make_header_busy_dot(&content, &chevron);
         let constraints = [
             view.heightAnchor()
@@ -601,21 +676,26 @@ impl WindowController {
                 .constraintEqualToAnchor(&content.centerYAnchor()),
             chevron
                 .trailingAnchor()
-                .constraintEqualToAnchor_constant(&add.leadingAnchor(), -6.0),
-            chevron.widthAnchor().constraintEqualToConstant(16.0),
-            add.centerYAnchor()
+                .constraintEqualToAnchor_constant(&more.leadingAnchor(), -CHEVRON_GAP),
+            chevron
+                .widthAnchor()
+                .constraintEqualToConstant(CHEVRON_WIDTH),
+            more.centerYAnchor()
                 .constraintEqualToAnchor(&content.centerYAnchor()),
-            add.widthAnchor().constraintEqualToConstant(16.0),
         ];
         for constraint in constraints {
             constraint.setActive(true);
         }
-        // In the narrow sidebar the name, chevron and + overflow to the right and are clipped.
-        let add_trailing = add
+        for side in [more.widthAnchor(), more.heightAnchor()] {
+            side.constraintEqualToConstant(HOVER_BUTTON_SIZE)
+                .setActive(true);
+        }
+        // In the narrow sidebar the name, chevron and … overflow to the right and are clipped.
+        let more_trailing = more
             .trailingAnchor()
-            .constraintEqualToAnchor_constant(&content.trailingAnchor(), -8.0);
-        add_trailing.setPriority(500.0);
-        add_trailing.setActive(true);
+            .constraintEqualToAnchor_constant(&content.trailingAnchor(), -HEADER_BUTTON_TRAILING);
+        more_trailing.setPriority(500.0);
+        more_trailing.setActive(true);
         SpaceHeader {
             id: id.to_owned(),
             view,
@@ -623,8 +703,11 @@ impl WindowController {
             initial_mark,
             title,
             chevron,
-            add,
+            more,
             busy,
+            emphasized: Cell::new(false),
+            press: Cell::new(HeaderPress::Nothing),
+            current: Cell::new(false),
         }
     }
 
@@ -662,19 +745,22 @@ impl WindowController {
         let name = NSString::from_str(&space.name);
         header.title.setStringValue(&name);
         let emphasized = all_spaces && current;
-        let (text, fill) = if emphasized {
-            (
-                NSColor::labelColor(),
-                crate::ui::label_fill_color(
-                    CURRENT_HEADER_FILL_ALPHA,
-                    CURRENT_HEADER_DARK_FILL_ALPHA,
-                ),
-            )
+        let text = if emphasized {
+            NSColor::labelColor()
         } else {
-            (NSColor::secondaryLabelColor(), NSColor::clearColor())
+            NSColor::secondaryLabelColor()
         };
         header.title.setTextColor(Some(&text));
-        header.view.setFillColor(&fill);
+        header.emphasized.set(emphasized);
+        header.press.set(if !all_spaces {
+            HeaderPress::Nothing
+        } else if self.ivars().sidebar_compact.get() {
+            HeaderPress::Switch
+        } else {
+            HeaderPress::Collapse
+        });
+        header.current.set(current);
+        header.refresh_hover();
         header
             .initial
             .setStringValue(&NSString::from_str(&first_character(&space.name)));
@@ -695,21 +781,20 @@ impl WindowController {
         header
             .chevron
             .setImage(symbol_image(symbol, &action).as_deref());
-        header
-            .chevron
-            .setToolTip(Some(&NSString::from_str(&action)));
         header.chevron.setHidden(!all_spaces);
-        // The buttons and context menu receive the space's index via tag.
+        // The … button and context menu receive the space's index via tag.
         let tag = isize::try_from(index).unwrap_or(isize::MAX);
-        header.add.setTag(tag);
-        header.chevron.setTag(tag);
-        let add = NSString::from_str(&tr!(
-            "spaces-new-tab-in-named-space",
-            name = space.name.as_str()
-        ));
-        header.add.setToolTip(Some(&add));
-        header.add.setAccessibilityLabel(Some(&add));
-        header.view.setToolTip(Some(&name));
+        header.more.setTag(tag);
+        let menu_label = NSString::from_str(&tr!("spaces-space-menu", name = space.name.as_str()));
+        header.more.setToolTip(Some(&menu_label));
+        header.more.setAccessibilityLabel(Some(&menu_label));
+        let toggles = header.press.get() == HeaderPress::Collapse;
+        // Read by VoiceOver after the name: what pressing does, which tells whether it is open.
+        let help = toggles.then(|| NSString::from_str(&action));
+        header.view.setAccessibilityHelp(help.as_deref());
+        header
+            .view
+            .setToolTip(Some(help.as_deref().unwrap_or(&name)));
         header
             .view
             .setAccessibilityLabel(Some(&NSString::from_str(&tr!(
@@ -737,6 +822,24 @@ impl WindowController {
             ]);
         }
         add_groups(&menu, self, &groups, None);
+        menu
+    }
+
+    /// The menu of `space`'s New Tab row: the empty list's menu, acting on that space.
+    pub(crate) fn new_tab_row_menu(&self, space: Option<&SpaceId>) -> Retained<NSMenu> {
+        let index = space.and_then(|space| space::all().iter().position(|s| s.id == *space));
+        let Some(index) = index else {
+            return self.tab_list_context_menu();
+        };
+        let menu = NSMenu::new(self.mtm());
+        let groups = [
+            vec![(tr!("menu-new-tab"), sel!(newTabInSpace:))],
+            vec![
+                (tr!("sidebar-folder-new"), sel!(newFolderInSpace:)),
+                (tr!("menu-new-space"), sel!(newSpace:)),
+            ],
+        ];
+        add_groups(&menu, self, &groups, isize::try_from(index).ok());
         menu
     }
 
@@ -801,10 +904,18 @@ impl WindowController {
             .iter()
             .find(|h| is_same_object(&*h.view, view))
             .map(|h| h.id.clone());
-        let Some(id) = id else {
-            return false;
-        };
-        self.switch_space(&id);
+        let press = self
+            .ivars()
+            .space_headers
+            .borrow()
+            .iter()
+            .find(|h| is_same_object(&*h.view, view))
+            .map(|h| h.press.get());
+        match (id, press) {
+            (Some(id), Some(HeaderPress::Collapse)) => self.toggle_space_collapse(&id),
+            (Some(id), Some(HeaderPress::Switch)) => self.switch_space(&id),
+            _ => return false,
+        }
         true
     }
 
@@ -842,6 +953,7 @@ impl WindowController {
         let mut order: Vec<Retained<NSView>> = Vec::new();
         let mut keep_folders = Vec::new();
         let mut keep_stacks = Vec::new();
+        let mut keep_new_tab_rows = Vec::new();
         let mut split_shown = false;
         for entry in &entries {
             match entry {
@@ -892,9 +1004,17 @@ impl WindowController {
                         self.push_tab_row(&mut order, entry, *hidden, &mut split_shown);
                     }
                 }
+                SidebarRow::NewTab { space, hidden } => {
+                    let row = self.space_new_tab_row(tab_list, space);
+                    // The narrow sidebar has no room for it.
+                    row.setHidden(*hidden || ivars.sidebar_compact.get());
+                    order.push(Retained::into_super(Retained::into_super(row)));
+                    keep_new_tab_rows.push(space.clone());
+                }
             }
         }
         drop((tabs, rows));
+        self.refresh_new_tab_rows(&keep_new_tab_rows, text_alpha);
         self.prune_folder_headers(&keep_folders);
         self.prune_stack_headers(&keep_stacks);
         self.refresh_split_group(split_shown);
@@ -984,7 +1104,7 @@ impl WindowController {
             header.initial.setAlphaValue(1.0 - alpha);
             header.title.setAlphaValue(alpha);
             header.chevron.setAlphaValue(alpha);
-            header.add.setAlphaValue(alpha);
+            header.more.setAlphaValue(alpha);
         }
     }
 

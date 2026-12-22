@@ -86,7 +86,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   Show, hide, and compact transitions animate over `SIDEBAR_ANIMATION_DURATION` (0.25 s).
 - Rows are `TAB_ROW_HEIGHT` (32pt). The selected row is filled with `labelColor` at `ADDRESS_BAR_FILL_ALPHA` in light mode and `ACTIVE_ROW_DARK_FILL_ALPHA` (slightly whiter) in dark mode (`ui::label_fill_color` follows the theme; the Split View group background uses the same approach).
   The close button (× at `TAB_CLOSE_SYMBOL_SIZE` 14pt in a `HoverButton`; terminal strip items use 10pt) appears only on the hovered row (`NSTrackingArea` with `InVisibleRect`, `hovered_tab`) (`refresh_row_close`). The audio button left of it is a `HoverButton` too.
-  `HoverButton` (`window/hover_button.rs`) is the shared button with a background under the pointer: `labelColor` at 0.1 (0.18 while pressed, also while its context menu is open at 0.1), `HOVER_BUTTON_SIZE` (22pt) square with 6pt corners, centered and narrowed to the button when that is smaller; `new` tints its symbol `secondaryLabelColor`, `labelColor` under the pointer; `sync_hover` fixes the state after the button moves under the pointer. The tab rows' × and audio buttons, the space dots and the dots' "+" use it.
+  `HoverButton` (`window/hover_button.rs`) is the shared button with a background under the pointer: `labelColor` at 0.1 (0.18 while pressed, also while its context menu is open at 0.1), `HOVER_BUTTON_SIZE` (22pt) square with 6pt corners, centered and narrowed to the button when that is smaller; `new` tints its symbol `secondaryLabelColor`, `labelColor` under the pointer; `sync_hover` fixes the state after the button moves under the pointer. `pop_up_below` opens a menu under the button and keeps the background while it is open. The tab rows' × and audio buttons, the compact close badge, the space headers' "…", the space dots and the dots' "+" use it.
   When the agent is operating a tab or the tab's chat is replying, a yellow dot (`window/tab_activity.rs`, 7pt diameter, `systemYellowColor`)
   replaces the close button unless the row is hovered, blinking between opacity 1 and 0.25 every 0.8 s
   (no blinking with Reduce Motion). Pinned rows show the dot instead of the pin while active.
@@ -97,19 +97,19 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   Titles (`window/fading_title.rs`, `FadingTitle`) run under the trailing controls to the row's edge and fade out over 20pt instead of ending in "…";
   the fade ends 24pt before the edge while the close button, pin or dot shows, 48pt when the audio button shows too (`refresh_row_close`).
   Row titles are 14pt (`ROW_TITLE_FONT_SIZE`, `row_title_font`), as are a private window's "New Tab" row and folder and site stack header titles. Rows are 8pt apart (`TAB_LIST_SPACING`); titles start `ROW_TITLE_GAP` (12pt) after the icon, as in "New Tab", folder and site stack headers, so they line up.
-  The hovered row gets a faint fill (`HOVERED_ROW_FILL_ALPHA` 0.05, dark 0.09); the active row keeps its own fill.
+  Clickable rows under the pointer get a faint fill (`window/sidebar_hover.rs`: `HOVER_FILL_ALPHA` 0.05, dark 0.09, added by `row_fill` to the active row's or current header's fill): tab rows, space headers whose click does something, folder and site stack headers, and New Tab rows. `refresh_sidebar_hover` checks every row and `HoverButton` against the pointer (`pointer_over`, which also requires no other window on top) on enter and exit, after `refresh_tab_list`, while the list scrolls (`observe_tab_list_scroll`), after their menus close (`didCloseMenu:withEvent:`) and when the window's key state changes. Use `track_hover` and call it from new clickable sidebar rows.
   In compact mode, the hovered row shows an × on a round base (`COMPACT_CLOSE_SIZE` 14pt, `windowBackgroundColor`) at the top-left corner of the favicon.
 - Tabs are grouped by space (`window/spaces.rs`). Each window has a current space (`noctis_core::tab_layout::Layout::current`,
   switched by `switch_space` in `window/space_switch.rs`), and the sidebar lists the spaces `space::shown_spaces` returns
   for it (`noctis_core::space_nav`, by the profile's `SidebarMode`): in the one-space view only the current space, whose header
-  (`SPACE_HEADER_HEIGHT` 28pt; the name, `HEADER_LEADING` from the edge, truncated at the end with the whole in the tooltip, "+"; in compact mode only the name's first character, `first_character`, with the space's mark from `make_corner_dot`) has no chevron and does nothing when clicked; in the all-spaces
-  view every space of the current profile, each header with a chevron button (`toggleSpaceCollapse:`) and the current one emphasized
-  (`labelColor` text, `CURRENT_HEADER_FILL_ALPHA` fill). Clicking a header (or VoiceOver press) makes its space current (`space_header_pressed`).
+  (`SPACE_HEADER_HEIGHT` 28pt; the name, `HEADER_LEADING` from the edge, truncated at the end with the whole in the tooltip, and "…", a `HoverButton` that opens `space_context_menu` below itself (`showSpaceMenu:`, `spaces-space-menu`), its center `HEADER_BUTTON_TRAILING` from the edge in line with the dots' "+"; in compact mode only the name's first character, `first_character`, with the space's mark from `make_corner_dot`) has no chevron and does nothing when clicked; in the all-spaces
+  view (`space_nav::shows_all_spaces`: the profile's mode is all spaces and it has more than one space) every space of the current profile, each header with a chevron image that only shows the state, and the current one emphasized
+  (`labelColor` text, `CURRENT_HEADER_FILL_ALPHA` fill). Clicking a header (or VoiceOver press; `accessibilityHelp` is `spaces-collapse` / `spaces-expand`) collapses or expands it (`HeaderPress::Collapse`, `space_header_pressed`), or in the compact sidebar makes its space current (`HeaderPress::Switch`); a press that moves more than `CLICK_SLOP` does nothing.
   Views of spaces not listed stay in the stack, hidden. Private windows show no headers.
 - The view is switched by View > Show All Spaces and the space dots' context menus (`toggleSidebarMode:` for the current profile, and
   `toggleProfileSidebarMode:` for the profile of the space whose index is the item's tag; both checked and enabled by
-  `validate_space_item`); the sidebar has no button for it. Normal windows have no New Tab row: the tab list starts `SIDEBAR_PADDING` below the sidebar's top, and new tabs come from the headers' "+" (tooltip and
-  VoiceOver name `spaces-new-tab-in-named-space`), ⌘T or the context menus. Private windows keep the row (`add_new_tab_row`).
+  `validate_space_item`); the sidebar has no button for it. In normal windows each space's rows end with a New Tab row (`window/new_tab_row.rs`, `Row::NewTab` from `sidebar_rows`; `SPACE_ROW_HEIGHT` 24pt, "+" in the favicon column, `spaces-new-tab-row` in `smallSystemFontSize` `secondaryLabelColor` lined up with tab titles; tooltip and
+  VoiceOver name `spaces-new-tab-in-named-space`; menu `new_tab_row_menu`; hidden in compact mode). Drags use its center as the list end of that space. Private windows have one tab-row-sized New Tab row at the top of the sidebar (`add_new_tab_row`).
 - Above the space dots, `ProfileLine` (`add_profile_line`, `refresh_profile_line` in `window/space_strip.rs`) names the current space's profile
   in `smallSystemFontSize` `secondaryLabelColor`, leading at `SIDEBAR_PADDING + HEADER_LEADING` like the header names, truncated at the end with the
   whole in the tooltip; `PROFILE_NAME_HEIGHT` 16pt, or 0 and hidden with one profile, in the compact sidebar and in private windows. It sits outside
@@ -124,7 +124,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   ones (others 4pt), and below `SMALL_MIN_CELL` (17pt) the buttons stay that wide and the row scrolls. Dots are `labelColor` at 0.3, the
   current one 0.42; a mark colors the dot (`Dot::Attention` accent, `Dot::Busy` blinking `systemYellowColor`, `Dot::Unread` a 1.5pt ring)
   at 0.6, or 1.0 on the current space's. "+" (`newSpace:`, a 28pt `HoverButton`) sits outside the scroll view, centered `NEW_SPACE_CENTER_INSET` (24pt) from the sidebar's trailing
-  edge to line up with the headers' "+"; the row ends `NEW_SPACE_GAP` before it (`beside_add`). In the compact sidebar the row and "+"
+  edge to line up with the headers' "…"; the row ends `NEW_SPACE_GAP` before it (`beside_add`). In the compact sidebar the row and "+"
   hide, and the headers' initials show the marks. The current dot has `accessibilitySelected`. Each dot shows one mark
   (`space_mark`; a profile's the strongest of its spaces', `stronger`): `Dot::Attention` (an agent awaiting confirmation, `agent::awaits_approval`, or a terminal needing attention), else `Dot::Busy`,
   else `Dot::Unread` (spaces whose tab posted a site notification while no key window of the active app
@@ -144,7 +144,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   Space menu, ⌃⌘[ ]) slides 24 pt with a fade (0.18 s). Scroll positions are kept per listed space, or per profile in the all-spaces
   view, for the window (`list_position_to_restore`, not saved). `end_space_slide` removes the images
   (new gesture, other switches during a swipe via `left_space`, `spaces_changed`, closing, sidebar resize or toggle). No movement with Reduce Motion.
-- The order of the list's rows (space headers, pinned tabs, folders, site groups, Split View pairs) comes from
+- The order of the list's rows (space headers, pinned tabs, folders, site groups, Split View pairs, New Tab rows) comes from
   `noctis_core::sidebar_rows::rows`, fed by `sidebar_rows` (`window/sidebar_order.rs`). `arrange_tab_list` lays the views out in
   that order, and ⌘1–⌘9 and next/previous tab count its tabs that are not hidden (`visible_tabs`), so they follow the rows on screen.
 - The window's tabs are a `TabList` (`window/tab_list.rs`) whose order, per-space selection and current space are kept by

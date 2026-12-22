@@ -58,11 +58,16 @@ pub enum Row<Id> {
         id: Id,
         hidden: bool,
     },
+    /// "New Tab" below the space's last row; not a tab, so never counted or selected.
+    NewTab {
+        space: SpaceId,
+        hidden: bool,
+    },
 }
 
 /// The rows for `spaces`. In each space, pinned tabs come first, then each folder with its tabs,
 /// then the other tabs, where tabs from a site in `grouped` are listed under one group at the
-/// first one's position. The right tab of the Split View pair `split` follows the left one and
+/// first one's position, then "New Tab" (spaces only, hidden with the space's tabs). The right tab of the Split View pair `split` follows the left one and
 /// shares its place. `grouped` gets a space and the sites of its tabs that can be grouped (in
 /// order, repeated per tab) and returns the sites to group.
 pub fn rows<Id: Copy + Eq>(
@@ -138,6 +143,10 @@ pub fn rows<Id: Copy + Eq>(
                 hidden: hidden || collapsed,
             }));
         }
+        rows.push(Row::NewTab {
+            space: id.clone(),
+            hidden,
+        });
     }
     rows
 }
@@ -300,6 +309,59 @@ mod tests {
         ];
         let rows = rows(&[space("s", tabs)], Some((2, 3)), three_or_more);
         assert_eq!(visible_tabs(&rows), [2, 3, 1, 4, 5]);
+    }
+
+    #[test]
+    fn each_space_ends_with_new_tab_which_is_not_counted() {
+        let mut folder_last = space(
+            "s",
+            vec![
+                tab(1),
+                SidebarTab {
+                    folder: Some("f".into()),
+                    ..tab(2)
+                },
+            ],
+        );
+        folder_last.folders = vec![("f".into(), false)];
+        let empty = space("e", Vec::new());
+        let mut collapsed = space("c", vec![tab(3)]);
+        collapsed.collapsed = true;
+        let mut unlisted = space("u", vec![tab(4)]);
+        unlisted.listed = false;
+        let rows = rows(
+            &[folder_last, empty, collapsed, unlisted],
+            None,
+            three_or_more,
+        );
+        let new_tab = |id: &str, hidden| Row::NewTab {
+            space: SpaceId::new(id),
+            hidden,
+        };
+        // After the loose tab that follows the folder, and right below an empty space's header.
+        assert_eq!(
+            rows[3],
+            Row::Tab {
+                id: 1,
+                hidden: false
+            }
+        );
+        assert_eq!(rows[4], new_tab("s", false));
+        assert_eq!(rows[6], new_tab("e", false));
+        assert_eq!(rows[9], new_tab("c", true));
+        assert_eq!(rows[12], new_tab("u", true));
+        assert_eq!(visible_tabs(&rows), [2, 1]);
+    }
+
+    #[test]
+    fn new_tab_follows_groups_and_the_split_pair() {
+        let tabs = vec![on(1, "a"), on(2, "a"), on(3, "a"), tab(4), tab(5)];
+        let rows = rows(&[space("s", tabs)], Some((4, 5)), three_or_more);
+        assert!(matches!(
+            rows.last(),
+            Some(Row::NewTab { hidden: false, .. })
+        ));
+        assert_eq!(visible_tabs(&rows), [1, 2, 3, 4, 5]);
     }
 
     #[test]

@@ -23,6 +23,8 @@ use crate::cocoa::TargetAction;
 /// Side of the background, and of the tab rows' buttons.
 pub(crate) const HOVER_BUTTON_SIZE: f64 = 22.0;
 const CORNER_RADIUS: f64 = 6.0;
+/// Space between the button and a menu it opens below itself.
+const MENU_GAP: f64 = 4.0;
 /// Background alpha under the pointer and while pressed, applied to the label color.
 const HOVER_ALPHA: f64 = 0.1;
 const PRESSED_ALPHA: f64 = 0.18;
@@ -156,20 +158,27 @@ impl HoverButton {
         this
     }
 
+    /// Opens `menu` just below the button, keeping the background while it is open.
+    pub(crate) fn pop_up_below(&self, menu: &NSMenu) {
+        self.ivars().menu_open.set(true);
+        NSView::setNeedsDisplay(self, true);
+        let height = self.bounds().size.height;
+        let below = if self.isFlipped() {
+            NSPoint::new(0.0, height + MENU_GAP)
+        } else {
+            NSPoint::new(0.0, -MENU_GAP)
+        };
+        menu.popUpMenuPositioningItem_atLocation_inView(None, below, Some(self));
+        self.ivars().menu_open.set(false);
+        self.sync_hover();
+        NSView::setNeedsDisplay(self, true);
+    }
+
     /// Matches the hover state to the pointer. Buttons that move under the pointer (a tab above
     /// closes, the row of dots scrolls or is rearranged) or are hidden under it get no enter or
     /// exit events.
     pub(crate) fn sync_hover(&self) {
-        let inside = !self.isHiddenOrHasHiddenAncestor()
-            && self.window().is_some_and(|window| {
-                let point =
-                    self.convertPoint_fromView(window.mouseLocationOutsideOfEventStream(), None);
-                let visible = self.visibleRect();
-                point.x >= visible.origin.x
-                    && point.y >= visible.origin.y
-                    && point.x < visible.origin.x + visible.size.width
-                    && point.y < visible.origin.y + visible.size.height
-            });
+        let inside = super::sidebar_hover::pointer_over(self);
         if self.ivars().hovered.get() != inside {
             self.set_hovered(inside);
         }

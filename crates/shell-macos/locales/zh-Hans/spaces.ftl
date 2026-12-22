@@ -1,5 +1,7 @@
 
 spaces-new-tab-in-named-space = 在“{ $name }”中打开新标签页
+spaces-space-menu = “{ $name }”的菜单
+spaces-new-tab-row = 新标签页
 # VoiceOver label of a space heading; pressing it makes the space current.
 spaces-header-accessibility = { $name }，空间
 spaces-profile-name-accessibility = { $name }，配置文件
