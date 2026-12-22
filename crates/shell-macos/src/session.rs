@@ -277,15 +277,25 @@ pub fn load() -> Vec<SavedWindow> {
     windows
         .iter()
         .filter_map(|window| {
-            let mut tabs: Vec<SavedTab> = get(&window, "tabs")?
+            let read: Vec<Option<SavedTab>> = get(&window, "tabs")?
                 .downcast::<NSArray>()
                 .ok()?
                 .iter()
-                .filter_map(|tab| read_tab(&tab))
+                .map(|tab| read_tab(&tab))
                 .collect();
+            // Saved indices count unreadable tabs too; map them to the tabs that are kept.
+            let kept_index = |saved: usize| {
+                read.get(saved)?.as_ref()?;
+                Some(read[..saved].iter().filter(|t| t.is_some()).count())
+            };
             let active = get(&window, "active")
                 .and_then(|a| a.downcast::<NSNumber>().ok())
-                .map_or(0, |a| usize::try_from(a.integerValue()).unwrap_or(0));
+                .and_then(|a| usize::try_from(a.integerValue()).ok())
+                .and_then(kept_index)
+                .unwrap_or(0);
+            let split = split_pair(&window, read.len())
+                .and_then(|(left, right)| Some((kept_index(left)?, kept_index(right)?)));
+            let mut tabs: Vec<SavedTab> = read.into_iter().flatten().collect();
             let collapsed = get(&window, "collapsed")
                 .and_then(|c| c.downcast::<NSArray>().ok())
                 .map_or_default(|c| {
@@ -316,7 +326,6 @@ pub fn load() -> Vec<SavedWindow> {
             };
             let chat_width = number("chatWidth");
             let terminal_height = number("terminalHeight");
-            let split = split_pair(&window, tabs.len());
             let split_ratio = number("splitRatio").filter(|r| *r < 1.0);
             let space_terminals = get(&window, "spaceTerminals")
                 .and_then(|t| t.downcast::<NSArray>().ok())
