@@ -18,9 +18,6 @@ const COMMIT_FRACTION: f64 = 0.3;
 const COMMIT_SPEED: f64 = 400.0;
 /// How far back the speed is measured, in seconds.
 const SPEED_WINDOW: f64 = 0.08;
-/// Share of the width the list can be pulled toward a side with no space.
-const EDGE_LIMIT_FRACTION: f64 = 0.2;
-const EDGE_STIFFNESS: f64 = 0.55;
 
 /// The part of a scroll gesture an event belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -145,10 +142,10 @@ impl SwipeTracker {
                 }
                 self.state = State::Swiping;
                 self.swiped = true;
-                self.offset = x;
-                self.samples.push((time, x));
+                self.offset = self.limited(x);
+                self.samples.push((time, self.offset));
                 Step::Swipe {
-                    offset: self.shown_offset(),
+                    offset: self.offset,
                     started: true,
                 }
             }
@@ -162,27 +159,36 @@ impl SwipeTracker {
                     };
                     return Step::Settle(settle);
                 }
-                self.offset = (self.offset + dx).clamp(-self.width, self.width);
+                self.offset = self.limited(self.offset + dx);
                 self.samples.push((time, self.offset));
                 self.samples.retain(|(t, _)| time - t <= SPEED_WINDOW);
                 Step::Swipe {
-                    offset: self.shown_offset(),
+                    offset: self.offset,
                     started: false,
                 }
             }
         }
     }
 
-    /// Where the list is drawn: following the fingers, or held back where there is no space.
+    /// Where the list is drawn.
     #[must_use]
     pub fn shown_offset(&self) -> f64 {
-        if self.target(self.offset).is_some() || self.offset == 0.0 {
-            return self.offset;
-        }
-        let limit = self.width * EDGE_LIMIT_FRACTION;
-        let pulled = self.offset.abs();
-        let resisted = (1.0 - 1.0 / (pulled * EDGE_STIFFNESS / limit + 1.0)) * limit;
-        resisted.copysign(self.offset)
+        self.offset
+    }
+
+    /// `offset` kept within one space, and at 0 on a side with no space.
+    fn limited(&self, offset: f64) -> f64 {
+        let min = if self.neighbors.next {
+            -self.width
+        } else {
+            0.0
+        };
+        let max = if self.neighbors.previous {
+            self.width
+        } else {
+            0.0
+        };
+        offset.clamp(min, max)
     }
 
     /// The offset at which the list shows the space in `direction` in place.
@@ -345,22 +351,80 @@ mod tests {
     }
 
     #[test]
-    fn edges_resist_and_go_back() {
+    fn a_side_with_no_space_does_not_move() {
+        for (previous, next, dx) in [(false, true, 150.0_f64), (true, false, -150.0)] {
+            let mut t = tracker(previous, next);
+            assert_eq!(
+                t.event(Phase::Changed, dx.signum() * 5.0, 0.0, 0.01),
+                Step::Swipe {
+                    offset: 0.0,
+                    started: true
+                }
+            );
+            let time = drag(&mut t, dx, 0.0);
+            assert_eq!(t.shown_offset(), 0.0);
+            assert_eq!(
+                t.event(Phase::Ended, 0.0, 0.0, time + 0.1),
+                Step::Settle(None)
+            );
+        }
+    }
+
+    #[test]
+    fn turning_back_from_an_edge_follows_at_once() {
         let mut t = tracker(false, true);
-        let time = drag(&mut t, 150.0, 0.0);
-        let shown = t.shown_offset();
-        assert!(
-            shown > 0.0 && shown < WIDTH * EDGE_LIMIT_FRACTION,
-            "{shown}"
+        let time = drag(&mut t, 300.0, 0.0);
+        assert_eq!(
+            t.event(Phase::Changed, -10.0, 0.0, time + 0.1),
+            Step::Swipe {
+                offset: -10.0,
+                started: false
+            }
         );
+    }
+
+    #[test]
+    fn coming_back_stops_at_zero() {
+        let mut t = tracker(false, true);
+        let time = drag(&mut t, -50.0, 0.0);
+        let time = drag(&mut t, 120.0, time);
+        assert_eq!(t.shown_offset(), 0.0);
+        assert_eq!(
+            t.event(Phase::Changed, -10.0, 0.0, time + 0.1),
+            Step::Swipe {
+                offset: -10.0,
+                started: false
+            }
+        );
+    }
+
+    #[test]
+    fn a_flick_toward_an_edge_does_not_switch() {
+        let mut t = tracker(false, true);
+        t.event(Phase::Changed, 10.0, 0.0, 0.01);
+        t.event(Phase::Changed, 30.0, 0.0, 0.03);
+        assert_eq!(t.shown_offset(), 0.0);
+        assert_eq!(t.event(Phase::Ended, 0.0, 0.0, 0.04), Step::Settle(None));
+    }
+
+    #[test]
+    fn one_space_in_all_does_not_move() {
+        let mut t = tracker(false, false);
+        assert_eq!(
+            t.event(Phase::Changed, -8.0, 0.0, 0.01),
+            Step::Swipe {
+                offset: 0.0,
+                started: true
+            }
+        );
+        let time = drag(&mut t, 200.0, 0.0);
+        let time = drag(&mut t, -400.0, time);
+        assert_eq!(t.shown_offset(), 0.0);
+        assert!(t.drops_momentum());
         assert_eq!(
             t.event(Phase::Ended, 0.0, 0.0, time + 0.1),
             Step::Settle(None)
         );
-        // Toward the side with a space, it follows the fingers.
-        let mut t = tracker(false, true);
-        drag(&mut t, -50.0, 0.0);
-        assert!((t.shown_offset() + 50.0).abs() < 1e-9);
     }
 
     #[test]
