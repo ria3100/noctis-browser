@@ -12,6 +12,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use crate::cocoa::WebViewExt;
+use crate::space::DataScope;
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
@@ -127,7 +128,8 @@ impl WindowController {
                 return;
             };
             tab.favicon = crate::space::data_scope(&tab.scope)
-                .profile()
+                .as_ref()
+                .and_then(DataScope::profile)
                 .zip(url.as_deref())
                 .and_then(|(profile, url)| crate::favicon_cache::icon(profile, url));
             tab.favicon_href = None;
@@ -175,12 +177,16 @@ impl WindowController {
             }
             tab.favicon_href = Some(wanted.clone());
             // Saved for the page's site; private-window tabs save nothing.
-            crate::space::data_scope(&tab.scope).profile().cloned().zip(
-                tab.web_view
-                    .url()
-                    .and_then(|u| u.absoluteString())
-                    .map(|u| u.to_string()),
-            )
+            crate::space::data_scope(&tab.scope)
+                .as_ref()
+                .and_then(DataScope::profile)
+                .cloned()
+                .zip(
+                    tab.web_view
+                        .url()
+                        .and_then(|u| u.absoluteString())
+                        .map(|u| u.to_string()),
+                )
         };
         // SAFETY: An ephemeral session without a delegate; completion handlers run on the main queue, so main-thread-only objects may be touched.
         let session = self.ivars().favicon_session.get_or_init(|| unsafe {

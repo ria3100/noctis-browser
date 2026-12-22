@@ -42,7 +42,10 @@ impl WindowController {
         let Some((web_view, scope)) = self.menu_tab_page(id) else {
             return;
         };
-        let profile = space::data_scope(&scope).profile().cloned();
+        let profile = space::data_scope(&scope)
+            .as_ref()
+            .and_then(DataScope::profile)
+            .cloned();
         let url = self.menu_tab_url(id);
         let mut items: Vec<(String, Sel)> = vec![
             (tr!("window-tab-reload"), sel!(reloadTabMenuItem:)),
@@ -109,7 +112,7 @@ impl WindowController {
         else {
             return;
         };
-        let DataScope::Profile(profile) = space::data_scope(&scope) else {
+        let Some(DataScope::Profile(profile)) = space::data_scope(&scope) else {
             return;
         };
         let saved = self

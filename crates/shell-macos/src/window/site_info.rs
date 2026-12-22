@@ -16,7 +16,7 @@ use objc2_web_kit::WKWebView;
 use super::WindowController;
 use crate::cocoa::WebViewExt;
 use crate::site_permissions::{self, Permission};
-use crate::space::ProfileId;
+use crate::space::{DataScope, ProfileId};
 use crate::ui::form;
 
 const PERMISSIONS: [Permission; 5] = [
@@ -102,7 +102,9 @@ impl WindowController {
         &self,
         web_view: &WKWebView,
     ) -> Option<Retained<NSView>> {
-        let profile = self.data_scope_of(web_view).profile()?.clone();
+        let Some(DataScope::Profile(profile)) = self.data_scope_of(web_view) else {
+            return None;
+        };
         let origin = origin_of(web_view)?;
         let mtm = self.mtm();
         let list = NSStackView::new(mtm);

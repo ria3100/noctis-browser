@@ -119,7 +119,7 @@ const TAB_ROW_KEYS: [&str; 4] = ["title", "URL", "loading", "_isPlayingAudio"];
 pub(crate) fn refresh_content_blocking() {
     for controller in all_controllers() {
         for tab in controller.ivars().tabs.borrow().iter() {
-            crate::content_blocker::install(&tab.web_view, &space::data_scope(&tab.scope));
+            crate::content_blocker::install(&tab.web_view, space::data_scope(&tab.scope).as_ref());
         }
         controller.refresh_blocker_button();
     }
@@ -931,7 +931,7 @@ define_class!(
                 && let Some(url) = web_view.url().and_then(|u| u.absoluteString())
                 && !url.to_string().starts_with(downloads_page::SCHEME) {
                 let title = web_view.page_title().map_or_default(|t| t.to_string());
-                if let DataScope::Profile(profile) = self.data_scope_of(web_view) {
+                if let Some(DataScope::Profile(profile)) = self.data_scope_of(web_view) {
                     library::record_visit(&profile, &url.to_string(), &title);
                 }
             }
@@ -1080,7 +1080,7 @@ define_class!(
                     && self.is_recording_history()
                     && let Some(url) = web_view.url().and_then(|u| u.absoluteString())
                     && let Some(title) = web_view.page_title()
-                    && let DataScope::Profile(profile) = self.data_scope_of(&web_view)
+                    && let Some(DataScope::Profile(profile)) = self.data_scope_of(&web_view)
                 {
                     library::update_title(&profile, &url.to_string(), &title.to_string());
                 }
@@ -1136,7 +1136,11 @@ define_class!(
             decision_handler: &block2::DynBlock<dyn Fn(objc2::runtime::Bool)>,
         ) {
             let done = decision_handler.copy();
-            let profile = self.data_scope_of(web_view).profile().cloned();
+            let profile = self
+                .data_scope_of(web_view)
+                .as_ref()
+                .and_then(DataScope::profile)
+                .cloned();
             let Some(profile) = profile.filter(|_| notifications::available()) else {
                 // Deny without asking in private windows and when notifications can't be shown
                 // (not launched from the .app).
@@ -2092,7 +2096,9 @@ define_class!(
         #[unsafe(method(toggleSiteContentBlocking:))]
         fn toggle_site_content_blocking(&self, _sender: Option<&AnyObject>) {
             if let Some(host) = self.active_host() {
-                crate::content_blocker::toggle_exception(&space::data_scope(&self.current_scope()), &host);
+                if let Some(scope) = space::data_scope(&self.current_scope()) {
+                    crate::content_blocker::toggle_exception(&scope, &host);
+                }
                 self.refresh_blocker_button();
                 if let Some(web_view) = self.active_web_view() {
                     web_view.reload_page();
@@ -2483,7 +2489,8 @@ define_class!(
                 || action == Some(sel!(screenshotPage:));
             if is_site_blocking {
                 let off = self.active_host().is_some_and(|h| {
-                    crate::content_blocker::is_exception(&space::data_scope(&self.current_scope()), &h)
+                    space::data_scope(&self.current_scope())
+                        .is_some_and(|scope| crate::content_blocker::is_exception(&scope, &h))
                 });
                 item.setState(if off {
                     objc2_app_kit::NSControlStateValueOn
@@ -3228,7 +3235,7 @@ impl WindowController {
         let denied_by_default = permissions
             .iter()
             .any(|p| site_permissions::deny_by_default(*p));
-        let DataScope::Profile(profile) = self.data_scope_of(web_view) else {
+        let Some(DataScope::Profile(profile)) = self.data_scope_of(web_view) else {
             if denied_by_default {
                 done(false);
             } else {

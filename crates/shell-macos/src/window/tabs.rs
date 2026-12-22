@@ -267,7 +267,8 @@ impl WindowController {
                 .any(|o| o == origin);
         }
         self.data_scope_of(web_view)
-            .profile()
+            .as_ref()
+            .and_then(DataScope::profile)
             .is_some_and(|profile| {
                 crate::site_permissions::get(
                     profile,
@@ -283,7 +284,7 @@ impl WindowController {
                 .http_allowed
                 .borrow_mut()
                 .push(origin.to_owned());
-        } else if let DataScope::Profile(profile) = self.data_scope_of(web_view) {
+        } else if let Some(DataScope::Profile(profile)) = self.data_scope_of(web_view) {
             let permission = crate::site_permissions::Permission::InsecureHttp;
             crate::site_permissions::set(&profile, permission, origin, true);
             crate::site_permissions::touch(&profile, origin);
@@ -308,7 +309,8 @@ impl WindowController {
     }
 
     /// Whose site data, history and permissions `web_view`'s tab uses.
-    pub(crate) fn data_scope_of(&self, web_view: &WKWebView) -> DataScope {
+    /// `None` once the tab's space is deleted.
+    pub(crate) fn data_scope_of(&self, web_view: &WKWebView) -> Option<DataScope> {
         data_scope(&self.scope_of(web_view))
     }
 
@@ -321,9 +323,9 @@ impl WindowController {
                 .unwrap_or_else(|| private_configuration(self.mtm()))
         };
         match scope {
-            Scope::Space(id) => space_configuration(self.mtm(), id)
-                .or_else(|| space_configuration(self.mtm(), &space::first_id()))
-                .unwrap_or_else(private),
+            // A deleted space's tab gets a fresh non-persistent store rather than another
+            // profile's.
+            Scope::Space(id) => space_configuration(self.mtm(), id).unwrap_or_else(private),
             Scope::Private => private(),
         }
     }
@@ -448,7 +450,7 @@ impl WindowController {
                 );
             }
         }
-        crate::content_blocker::install(&web_view, &data_scope(&scope));
+        crate::content_blocker::install(&web_view, data_scope(&scope).as_ref());
         let host = NSView::initWithFrame(NSView::alloc(mtm), container.bounds());
         host.setAutoresizingMask(
             NSAutoresizingMaskOptions::ViewWidthSizable
@@ -488,7 +490,7 @@ impl WindowController {
             web_view: web_view.clone(),
             favicon: pending
                 .as_ref()
-                .zip(data_scope(&scope).profile())
+                .zip(data_scope(&scope).as_ref().and_then(DataScope::profile))
                 .and_then(|(p, profile)| crate::favicon_cache::icon(profile, &p.url)),
             favicon_href: None,
             pending,

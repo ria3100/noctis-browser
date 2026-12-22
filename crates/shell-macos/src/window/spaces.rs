@@ -840,7 +840,8 @@ impl WindowController {
 
     /// Closes the deleted space's tabs without adding them to the ⌘⇧T reopen list.
     /// If no tab would remain, first opens an empty tab in the first space.
-    fn remove_space_tabs(&self, id: &SpaceId) {
+    /// Closes the tabs of space `id`, opening one in `fallback` if no shown tab would be left.
+    fn remove_space_tabs(&self, id: &SpaceId, fallback: &SpaceId) {
         let doomed: Vec<TabId> = self
             .ivars()
             .tabs
@@ -874,7 +875,7 @@ impl WindowController {
             .filter(|t| !t.hidden && doomed.contains(&t.id))
             .count();
         if doomed_shown == shown {
-            self.add_tab(Scope::Space(space::first_id()), None);
+            self.add_tab(Scope::Space(fallback.clone()), None);
         }
         for id in doomed {
             if let Some((_, tab)) = self.take_tab(id) {
@@ -913,14 +914,20 @@ pub(crate) fn spaces_changed() {
 
 /// Deletes a space: closes its tabs and removes what belongs to it. A profile left without spaces
 /// goes too, with its site data, history and bookmarks.
+///
+/// Tabs and terminals close while the space is still registered, so what they save on closing goes
+/// to its own profile and is deleted with it; later writes find no profile and are dropped.
 fn delete_space(mtm: MainThreadMarker, target: &Space) {
-    let Some(removed) = space::remove(&target.id) else {
+    let Some(fallback) = space::other_than(&target.id) else {
         return;
     };
     for controller in all_controllers() {
         controller.discard_space_terminals(&target.id);
-        controller.remove_space_tabs(&target.id);
+        controller.remove_space_tabs(&target.id, &fallback);
     }
+    let Some(removed) = space::remove(&target.id) else {
+        return;
+    };
     library::space_removed(&target.id);
     crate::shortcuts::remove_space(&target.id);
     super::recently_closed::forget(Some(&target.id));

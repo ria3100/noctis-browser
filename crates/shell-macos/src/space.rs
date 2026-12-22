@@ -186,6 +186,16 @@ pub(crate) fn update(space: &Space) -> Result<(), KeyError> {
     })
 }
 
+/// The first space other than `id`; `None` if `id` is the only one.
+pub(crate) fn other_than(id: &SpaceId) -> Option<SpaceId> {
+    with_registry(|r| {
+        r.spaces()
+            .iter()
+            .find(|s| s.id != *id)
+            .map(|s| s.id.clone())
+    })
+}
+
 /// Removes a space, and its profile with it. Refuses to remove the last space.
 pub(crate) fn remove(id: &SpaceId) -> Option<Removed> {
     with_registry(|r| {
@@ -214,8 +224,8 @@ fn is_temporary() -> bool {
     crate::profile::is_temporary()
 }
 
-/// An unreadable saved registry is left in place until the next change, so a newer build's
-/// registry is not overwritten at launch.
+/// An unreadable saved registry (e.g. from a newer build) is first copied to a key of its own, so
+/// starting over does not lose it.
 fn load() -> Registry {
     let saved = (!is_temporary())
         .then(|| {
@@ -223,15 +233,23 @@ fn load() -> Registry {
                 .stringForKey(&NSString::from_str(DEFAULTS_REGISTRY))
         })
         .flatten();
-    let Some(saved) = saved else {
-        let registry = initial();
-        save(&registry);
+    if let Some(saved) = &saved
+        && let Some(registry) = Registry::from_json(&saved.to_string())
+    {
         return registry;
-    };
-    Registry::from_json(&saved.to_string()).unwrap_or_else(|| {
-        eprintln!("noctis: could not read the saved spaces; starting with a new one");
-        initial()
-    })
+    }
+    if let Some(saved) = saved {
+        let backup = format!("{DEFAULTS_REGISTRY}.unreadable-{}", crate::library::now());
+        eprintln!("noctis: could not read the saved spaces; kept them as {backup}");
+        // SAFETY: An NSString is a valid property list value.
+        unsafe {
+            NSUserDefaults::standardUserDefaults()
+                .setObject_forKey(Some(&saved), &NSString::from_str(&backup));
+        }
+    }
+    let registry = initial();
+    save(&registry);
+    registry
 }
 
 fn save(registry: &Registry) {
@@ -246,13 +264,12 @@ fn save(registry: &Registry) {
     }
 }
 
-/// The data a tab in `scope` uses; a space whose profile is gone falls back to the first space's.
-pub(crate) fn data_scope(scope: &Scope) -> DataScope {
+/// The data a tab in `scope` uses; `None` once its space is deleted, so nothing is written to
+/// another profile.
+pub(crate) fn data_scope(scope: &Scope) -> Option<DataScope> {
     match scope {
-        Scope::Space(space) => DataScope::Profile(
-            profile_of(space).unwrap_or_else(|| with_registry(|r| r.first_space().profile.clone())),
-        ),
-        Scope::Private => DataScope::Private,
+        Scope::Space(space) => profile_of(space).map(DataScope::Profile),
+        Scope::Private => Some(DataScope::Private),
     }
 }
 

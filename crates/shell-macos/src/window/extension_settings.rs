@@ -461,7 +461,8 @@ impl WindowController {
             return;
         };
         let scope = front.current_scope();
-        let url = extensions::contexts(&crate::space::data_scope(&scope))
+        let url = crate::space::data_scope(&scope)
+            .map_or_default(|data| extensions::contexts(&data))
             .into_iter()
             .find(|(entry, _)| entry.id == id)
             // SAFETY: Reads properties of a loaded extension context.

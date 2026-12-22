@@ -307,7 +307,11 @@ fn profile_of_page(page: usize) -> Option<ProfileId> {
         .find_map(|controller| {
             let web_view =
                 controller.find_web_view(|web_view| page_ref(web_view) as usize == page)?;
-            controller.data_scope_of(&web_view).profile().cloned()
+            controller
+                .data_scope_of(&web_view)
+                .as_ref()
+                .and_then(crate::space::DataScope::profile)
+                .cloned()
         })
 }
 

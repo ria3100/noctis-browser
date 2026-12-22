@@ -63,7 +63,8 @@ impl WindowController {
         let origin = origin.map_or_default(|o| site_permissions::origin_key(&o));
         let decision = self
             .data_scope_of(opener)
-            .profile()
+            .as_ref()
+            .and_then(crate::space::DataScope::profile)
             .and_then(|profile| site_permissions::get(profile, Permission::Popups, &origin));
         if let Some(allowed) = decision {
             return allowed;
@@ -205,7 +206,8 @@ impl WindowController {
     /// Allows the active page's site to open pop-ups from now on.
     pub(super) fn allow_popups_on_site(&self, _sender: Option<&AnyObject>) {
         let profile = crate::space::data_scope(&self.current_scope())
-            .profile()
+            .as_ref()
+            .and_then(crate::space::DataScope::profile)
             .cloned();
         let (Some((origin, _)), Some(profile)) = (self.active_blocked_popups(), profile) else {
             return;

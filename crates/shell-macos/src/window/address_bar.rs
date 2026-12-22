@@ -453,10 +453,9 @@ impl WindowController {
             return;
         };
         let domain = crate::content_blocker::site_domain(&host);
-        let (symbol, tip) = if crate::content_blocker::is_exception(
-            &crate::space::data_scope(&self.current_scope()),
-            &host,
-        ) {
+        let excepted = crate::space::data_scope(&self.current_scope())
+            .is_some_and(|scope| crate::content_blocker::is_exception(&scope, &host));
+        let (symbol, tip) = if excepted {
             (
                 BLOCKER_OFF_SYMBOL,
                 tr!("window-blocker-off", domain = domain),

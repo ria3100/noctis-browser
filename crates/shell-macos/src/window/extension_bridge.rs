@@ -684,7 +684,7 @@ impl WindowController {
             .tabs
             .borrow()
             .iter()
-            .filter(|t| key == Some(&space::data_scope(&t.scope)))
+            .filter(|t| key.is_some() && key == space::data_scope(&t.scope).as_ref())
             .map(|t| t.id)
             .collect()
     }
@@ -762,7 +762,7 @@ impl WindowController {
     }
 
     fn extension_key(&self, id: TabId) -> Option<DataScope> {
-        self.with_tab(id, |t| space::data_scope(&t.scope))
+        self.with_tab(id, |t| space::data_scope(&t.scope)).flatten()
     }
 
     pub(crate) fn notify_extension_tab_opened(&self, id: TabId) {

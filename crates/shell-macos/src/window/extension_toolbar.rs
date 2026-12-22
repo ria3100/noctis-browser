@@ -72,7 +72,8 @@ impl WindowController {
 
     /// Extensions enabled for the current tab, in install order.
     fn current_extensions(&self) -> Vec<(Installed, Retained<WKWebExtensionContext>)> {
-        extensions::contexts(&crate::space::data_scope(&self.current_scope()))
+        crate::space::data_scope(&self.current_scope())
+            .map_or_default(|scope| extensions::contexts(&scope))
     }
 
     /// The extension's action icon for the current tab.

@@ -328,16 +328,17 @@ pub(crate) fn rebuild(scope: &DataScope) {
     }
 }
 
-/// Installs the profile's current rules; called on creation and whenever rules change.
-pub(crate) fn install(web_view: &WKWebView, scope: &DataScope) {
+/// Installs the profile's current rules; called on creation and whenever rules change. Without a
+/// scope (the tab's space is deleted) only the filter lists are installed.
+pub(crate) fn install(web_view: &WKWebView, scope: Option<&DataScope>) {
     // SAFETY: Only adds/removes content rule lists on the web view's userContentController; no
     // other rule lists are installed there.
     unsafe {
         let controller = web_view.configuration().userContentController();
         controller.removeAllContentRuleLists();
         RULE_LISTS.with(|lists| {
-            if let Some(list) = lists.borrow().get(scope) {
-                controller.addContentRuleList(list);
+            if let Some(list) = scope.and_then(|scope| lists.borrow().get(scope).cloned()) {
+                controller.addContentRuleList(&list);
             }
         });
         if enabled() {
