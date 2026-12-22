@@ -95,6 +95,14 @@ impl<Id: Copy + Eq> SpaceTabs<Id> {
         self.shown.iter().chain(&self.hidden).any(|e| e.id == id)
     }
 
+    /// The shown tab now at `index`, else the last one.
+    fn successor(&self, index: usize) -> Option<Id> {
+        self.shown
+            .get(index)
+            .or_else(|| self.shown.last())
+            .map(|e| e.id)
+    }
+
     fn insert_shown(&mut self, entry: Entry<Id>, placement: Placement<Id>) {
         let range = self.range(self.rank(&entry.section));
         let at = match placement {
@@ -238,15 +246,21 @@ impl<Id: Copy + Eq> Layout<Id> {
         }
     }
 
-    /// Removes a tab, returning its index in `order` before removal. A space's selection is
-    /// cleared when its selected tab is removed.
+    /// Removes a tab, returning its index in `order` before removal. When it was the selected tab
+    /// of a space other than the current one, the shown tab that takes its place there (else the
+    /// last) becomes selected; the current space's selection is cleared, as the window shows the
+    /// next tab itself (see `successor_in`).
     pub fn remove(&mut self, id: Id) -> Option<usize> {
         let index = self.order().iter().position(|t| *t == id)?;
+        let current = self.current.clone();
         let space = self.space_of_mut(id)?;
+        let shown_index = space.position(id);
         space.shown.retain(|e| e.id != id);
         space.hidden.retain(|e| e.id != id);
         if space.selected == Some(id) {
-            space.selected = None;
+            space.selected = shown_index
+                .filter(|_| current.as_ref() != Some(&space.scope))
+                .and_then(|index| space.successor(index));
         }
         Some(index)
     }
@@ -436,8 +450,7 @@ impl<Id: Copy + Eq> Layout<Id> {
     /// The tab of `scope` to select after the one at `index` among its shown tabs was removed:
     /// the tab now at that index, else the last one.
     pub fn successor_in(&self, scope: &Scope, index: usize) -> Option<Id> {
-        let tabs = self.tabs_in(scope);
-        tabs.get(index).or_else(|| tabs.last()).copied()
+        self.space(scope)?.successor(index)
     }
 }
 
@@ -664,6 +677,44 @@ mod tests {
         l.remove(1);
         l.set_spaces(&[space("b")]);
         assert_eq!(l.recent_spaces(), [id("b")]);
+    }
+
+    #[test]
+    fn removing_the_selected_tab_of_another_space_selects_its_successor() {
+        let mut l = layout();
+        for id in 1..=4 {
+            add(&mut l, "b", id, Section::Loose);
+        }
+        l.insert(&space("b"), 9, Section::Loose, Placement::End, true);
+        add(&mut l, "a", 10, Section::Loose);
+        l.select(10);
+        let selected = |l: &Layout<u32>| l.selected_in(&space("b"));
+        // Middle: the tab that takes its place.
+        l.select_in_space(2);
+        l.remove(2);
+        assert_eq!(selected(&l), Some(3));
+        // First.
+        l.select_in_space(1);
+        l.remove(1);
+        assert_eq!(selected(&l), Some(3));
+        // Last: the one before it, never the hidden tab.
+        l.select_in_space(4);
+        l.remove(4);
+        assert_eq!(selected(&l), Some(3));
+        // A tab that isn't selected leaves the selection alone.
+        add(&mut l, "b", 5, Section::Loose);
+        l.remove(5);
+        assert_eq!(selected(&l), Some(3));
+        // The only shown tab, with a hidden one left: nothing.
+        l.remove(3);
+        assert_eq!(selected(&l), None);
+        assert_eq!(l.tabs_in(&space("b")), Vec::<u32>::new());
+        // The current space is left to the window, which shows the next tab itself.
+        assert_eq!(l.active(), Some(10));
+        add(&mut l, "a", 11, Section::Loose);
+        l.remove(10);
+        assert_eq!(l.active(), None);
+        assert_eq!(l.successor_in(&space("a"), 0), Some(11));
     }
 
     #[test]
