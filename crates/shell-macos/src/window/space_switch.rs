@@ -23,7 +23,6 @@ use crate::space::{self, Direction, Scope, SidebarMode, SpaceId};
 fn is_unused(tab: &Tab) -> bool {
     tab.pending.is_none()
         && !tab.chat_open
-        && !tab.terminal_open
         && !tab.web_view.is_loading()
         && tab
             .web_view

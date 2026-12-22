@@ -2,12 +2,12 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Space terminals: any number per space (via "+"), separate from per-tab terminals.
+//! The bottom panel's terminals: any number per space (via "+") and window.
 //!
 //! Shells start in the space's working folder (`~/.noctis/<profile key>/<space key>`) and keep
-//! running until the app quits or the space is deleted. The strip atop the bottom terminal panel
-//! switches between the active tab's terminal ("Page") and the space terminals; while a space
-//! terminal is selected, the panel stays open when switching tabs within the space.
+//! running, also while another space is shown, until they exit, the window closes, the app quits or
+//! the space is deleted. The strip atop the panel switches between the current space's terminals;
+//! each space keeps which one is selected and whether the panel is open, whatever the tab.
 
 use std::path::PathBuf;
 
@@ -166,14 +166,6 @@ pub(crate) fn prepare_space_folder(space_id: &SpaceId) -> Option<PathBuf> {
 impl WindowController {
     /// Drops terminal text waiting to be shown (from the last session) in this window.
     pub(crate) fn forget_terminal_text(&self) {
-        for tab in self.ivars().tabs.borrow_mut().iter_mut() {
-            if let Some(restore) = &mut tab.terminal_restore {
-                restore.text.clear();
-            }
-            if let Some(view) = &tab.terminal {
-                view.forget_pending_text();
-            }
-        }
         for entry in self.ivars().space_terminals.borrow().values() {
             for view in &entry.views {
                 view.forget_pending_text();
@@ -181,20 +173,12 @@ impl WindowController {
         }
     }
 
-    /// The space of `panel_tab`; `None` for private windows.
+    /// The current space, whose terminals the panel shows; `None` for private windows.
     pub(super) fn terminal_space(&self) -> Option<SpaceId> {
         if self.is_private() {
             return None;
         }
-        let owner = self.panel_tab()?;
-        let space = self
-            .ivars()
-            .tabs
-            .borrow()
-            .iter()
-            .find(|t| t.id == owner)
-            .and_then(|t| t.scope.space().cloned());
-        Some(space.unwrap_or_else(crate::space::first_id))
+        Some(self.current_space().unwrap_or_else(crate::space::first_id))
     }
 
     /// The space terminal to show in the panel: selected in the current space and open.
@@ -208,42 +192,29 @@ impl WindowController {
             .cloned()
     }
 
-    /// View > Terminal: shows the selected space terminal, if any.
-    pub(crate) fn reopen_space_terminal(&self) {
-        if let Some(space) = self.terminal_space()
-            && let Some(entry) = self.ivars().space_terminals.borrow_mut().get_mut(&space)
-            && let Opening::Show(index) = entry.panel.opening(entry.views.len())
-        {
-            entry.panel = Panel::select(index);
-        }
-    }
-
-    /// Returns true (and remembers it was closed) if a space terminal was shown.
-    pub(crate) fn hide_space_terminal(&self) -> bool {
-        let Some(space) = self.terminal_space() else {
-            return false;
-        };
-        let mut terminals = self.ivars().space_terminals.borrow_mut();
-        match terminals.get_mut(&space) {
-            Some(entry) if entry.panel.shown(entry.views.len()).is_some() => {
-                entry.panel = entry.panel.hide();
-                true
-            }
-            _ => false,
-        }
-    }
-
-    /// Makes a tab terminal's shell start in the space folder with the Noctis connection environment,
-    /// like space terminals. Call before the shell starts; does nothing in private windows.
-    pub(crate) fn prepare_tab_terminal(&self, view: &TerminalView) {
+    /// View > Terminal: shows the current space's selected terminal, or starts one.
+    pub(crate) fn open_space_terminal(&self) {
         let Some(space) = self.terminal_space() else {
             return;
         };
-        if let Some(dir) = prepare_space_folder(&space) {
-            view.set_working_directory(dir);
+        let opening = self
+            .ivars()
+            .space_terminals
+            .borrow()
+            .get(&space)
+            .map_or(Opening::Start, |e| e.panel.opening(e.views.len()));
+        match opening {
+            Opening::Show(index) => self.select_terminal(index),
+            Opening::Start => self.new_space_terminal(),
         }
-        if let Some(environment) = crate::agent::space_terminal_environment(&space) {
-            view.set_environment(environment);
+    }
+
+    /// Remembers that the current space's terminal panel was closed.
+    pub(crate) fn hide_space_terminal(&self) {
+        if let Some(space) = self.terminal_space()
+            && let Some(entry) = self.ivars().space_terminals.borrow_mut().get_mut(&space)
+        {
+            entry.panel = entry.panel.hide();
         }
     }
 
@@ -408,25 +379,23 @@ impl WindowController {
         self.present_terminal(&view, PanelChange::User);
     }
 
-    /// Strip selection: `None` shows the active tab's terminal, otherwise the space's `index`-th one.
-    pub(crate) fn select_terminal(&self, index: Option<usize>) {
+    /// Shows the current space's `index`-th terminal.
+    pub(crate) fn select_terminal(&self, index: usize) {
         let Some(space) = self.terminal_space() else {
             return;
         };
         let view = {
             let mut terminals = self.ivars().space_terminals.borrow_mut();
-            let entry = terminals.entry(space).or_default();
-            let view = index.and_then(|i| entry.views.get(i).cloned());
-            entry.panel = match index {
-                Some(index) if view.is_some() => Panel::select(index),
-                _ => Panel::default(),
+            let Some(entry) = terminals.get_mut(&space) else {
+                return;
             };
+            let Some(view) = entry.views.get(index).cloned() else {
+                return;
+            };
+            entry.panel = Panel::select(index);
             view
         };
-        match view {
-            Some(view) => self.present_terminal(&view, PanelChange::User),
-            None => self.show_terminal(),
-        }
+        self.present_terminal(&view, PanelChange::User);
     }
 
     /// The current space's `index`-th terminal.
@@ -455,9 +424,9 @@ impl WindowController {
         }
     }
 
-    /// Called when `view`'s shell exits. For space terminals, removes it from the strip and returns true;
-    /// if it was shown, switches to another terminal of the space or to the active tab's terminal.
-    pub(crate) fn space_terminal_closed(&self, view: &TerminalView) -> bool {
+    /// Called when `view`'s shell exits: removes it from the strip. If it was shown, switches to
+    /// another terminal of the space, or closes the panel after the last one.
+    pub(crate) fn space_terminal_closed(&self, view: &TerminalView) {
         let next = {
             let mut terminals = self.ivars().space_terminals.borrow_mut();
             let Some((entry, index)) = terminals.values_mut().find_map(|entry| {
@@ -467,7 +436,7 @@ impl WindowController {
                     .position(|v| is_same_object(&**v, view))?;
                 Some((entry, index))
             }) else {
-                return false;
+                return;
             };
             entry.views.remove(index);
             entry.panel = entry.panel.removed(index, entry.views.len());
@@ -487,14 +456,13 @@ impl WindowController {
             self.ivars().terminal_view.replace(None);
             match next {
                 Some(next) => self.present_terminal(&next, PanelChange::User),
-                None if self.panel_tab_terminal_open() => self.show_terminal(),
                 None => self.close_terminal_panel(true),
             }
         }
         self.refresh_terminal_strip();
         // Clear the busy dot if a working terminal was closed.
         self.refresh_busy_dots();
-        true
+        crate::app::save_all_sessions();
     }
 
     /// Space deleted: ends its terminal shells; the working folder is kept.
@@ -503,11 +471,6 @@ impl WindowController {
     pub(crate) fn remember_terminals_on_close(&self) {
         if self.is_private() || crate::app::TERMINATING.with(std::cell::Cell::get) {
             return;
-        }
-        for tab in self.ivars().tabs.borrow().iter() {
-            if let Some(view) = tab.terminal.as_ref().filter(|v| v.has_surface()) {
-                crate::terminal_restore::remember_closed(view, tab.scope.space());
-            }
         }
         for (space, entry) in self.ivars().space_terminals.borrow().iter() {
             for view in entry.views.iter().filter(|v| v.has_surface()) {

@@ -1392,7 +1392,7 @@ impl WindowController {
         }
         for id in doomed {
             if let Some((_, tab)) = self.take_tab(id) {
-                self.release_tab(&tab, Teardown::SpaceDeleted);
+                self.release_tab(&tab, Teardown::Closed);
             }
         }
         if self.active_tab().is_none() {

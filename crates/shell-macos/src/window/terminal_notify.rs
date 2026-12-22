@@ -16,16 +16,17 @@ use objc2::rc::{Retained, Weak};
 use objc2::{DefinedClass, MainThreadMarker};
 use objc2_app_kit::NSApplication;
 
-use super::{TabId, WindowController, all_controllers};
+use super::{WindowController, all_controllers};
 use crate::space::SpaceId;
 use crate::terminal::TerminalView;
 use crate::ui::is_same_object;
 
 const NOTIFY_AFTER: Duration = Duration::from_secs(10);
 
-enum Place {
-    Tab(TabId),
-    Space { space: SpaceId, index: usize },
+/// A terminal's space and its index there.
+struct Place {
+    space: SpaceId,
+    index: usize,
 }
 
 thread_local! {
@@ -44,12 +45,7 @@ pub(crate) fn terminal_command_finished(view: &TerminalView, exit_code: i16, dur
     let Some((controller, place)) = locate(view) else {
         return;
     };
-    // Tab terminals cannot be revealed while "Use terminal" is off.
-    let reachable = controller
-        .reachable_terminals()
-        .iter()
-        .any(|v| crate::ui::is_same_object(&**v, view));
-    if controller.is_private() || !reachable {
+    if controller.is_private() || !super::settings::terminal_enabled() {
         return;
     }
     let title = if exit_code > 0 {
@@ -59,7 +55,7 @@ pub(crate) fn terminal_command_finished(view: &TerminalView, exit_code: i16, dur
     };
     let body = tr!(
         "terminal-notification-body",
-        place = place_name(&controller, &place),
+        place = place_name(&place),
         elapsed = elapsed(duration)
     );
     let serial = SERIAL.with(|s| {
@@ -91,13 +87,7 @@ pub(super) fn reveal(view: &TerminalView) {
     if let Some(window) = controller.window() {
         window.makeKeyAndOrderFront(None);
     }
-    match place {
-        Place::Tab(id) => {
-            controller.activate_tab(id);
-            controller.select_terminal(None);
-        }
-        Place::Space { space, index } => controller.show_space_terminal_of(&space, index),
-    }
+    controller.show_space_terminal_of(&place.space, place.index);
 }
 
 /// Noctis is frontmost, the terminal's window is key, and the terminal is not hidden.
@@ -113,19 +103,6 @@ pub(super) fn watched(view: &TerminalView) -> bool {
 fn locate(view: &TerminalView) -> Option<(Retained<WindowController>, Place)> {
     for controller in all_controllers() {
         let ivars = controller.ivars();
-        let tab = ivars
-            .tabs
-            .borrow()
-            .iter()
-            .find(|t| {
-                t.terminal
-                    .as_ref()
-                    .is_some_and(|v| is_same_object(&**v, view))
-            })
-            .map(|t| t.id);
-        if let Some(id) = tab {
-            return Some((controller, Place::Tab(id)));
-        }
         let space = ivars
             .space_terminals
             .borrow()
@@ -138,29 +115,15 @@ fn locate(view: &TerminalView) -> Option<(Retained<WindowController>, Place)> {
                     .map(|index| (space.clone(), index))
             });
         if let Some((space, index)) = space {
-            return Some((controller, Place::Space { space, index }));
+            return Some((controller, Place { space, index }));
         }
     }
     None
 }
 
-fn place_name(controller: &WindowController, place: &Place) -> String {
-    match place {
-        Place::Tab(id) => {
-            let title = controller
-                .ivars()
-                .tabs
-                .borrow()
-                .iter()
-                .find(|t| t.id == *id)
-                .map_or_default(super::sidebar_widgets::tab_title);
-            tr!("terminal-of-tab", title = title)
-        }
-        Place::Space { space, .. } => {
-            let name = crate::space::get(space).map_or_default(|s| s.name);
-            tr!("terminal-of-space", name = name)
-        }
-    }
+fn place_name(place: &Place) -> String {
+    let name = crate::space::get(&place.space).map_or_default(|s| s.name);
+    tr!("terminal-of-space", name = name)
 }
 
 /// Human-readable duration (hours and minutes, or minutes and seconds).

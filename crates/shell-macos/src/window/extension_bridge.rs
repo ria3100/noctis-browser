@@ -139,7 +139,7 @@ define_class!(
         fn close(&self, _context: &WKWebExtensionContext, done: &DynBlock<dyn Fn(*mut NSError)>) {
             let id = self.ivars().id;
             if let Some(controller) = owner_of(id) {
-                controller.close_tab_confirming(id);
+                controller.close_tab_by_id(id);
             }
             done.call((std::ptr::null_mut(),));
         }

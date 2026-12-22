@@ -682,17 +682,13 @@ impl WindowController {
         let hovered = self.ivars().hovered_tab.get() == Some(tab.id);
         let compact = self.ivars().sidebar_compact.get();
         let busy = !hovered && super::tab_activity::tab_busy(tab);
-        let attention = !hovered
-            && super::settings::terminal_enabled()
-            && tab.terminal.as_ref().is_some_and(|v| v.needs_attention());
-        let dotted = busy || attention;
-        row.close.setHidden(!(hovered || (tab.pinned && !dotted)));
+        row.close.setHidden(!(hovered || (tab.pinned && !busy)));
         super::tab_activity::show_dot(
             &row.busy,
-            match (busy, attention) {
-                (true, _) => super::tab_activity::Dot::Busy,
-                (false, true) => super::tab_activity::Dot::Attention,
-                (false, false) => super::tab_activity::Dot::Hidden,
+            if busy {
+                super::tab_activity::Dot::Busy
+            } else {
+                super::tab_activity::Dot::Hidden
             },
         );
         row.compact_close
@@ -701,7 +697,7 @@ impl WindowController {
         row.audio.sync_hover();
         let inset = if !row.audio.isHidden() {
             TITLE_CLEAR_INSET_WITH_AUDIO
-        } else if !row.close.isHidden() || dotted {
+        } else if !row.close.isHidden() || busy {
             TITLE_CLEAR_INSET
         } else {
             0.0

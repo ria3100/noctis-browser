@@ -27,13 +27,12 @@ pub struct SavedTab {
     pub state: Option<Retained<NSData>>,
     pub pinned: bool,
     pub folder: Option<String>,
-    /// Whether the agent column and bottom terminal were open in this tab.
+    /// Whether the agent column was open in this tab.
     pub chat: bool,
-    pub terminal: bool,
     /// Agent session ID of this tab's conversation.
     pub chat_session: Option<String>,
-    /// The tab terminal's folder and text, saved at quit.
-    pub terminal_restore: Option<SavedTerminal>,
+    /// The terminal the tab had in builds with a terminal per tab; read, never written.
+    pub legacy_terminal: Option<SavedTerminal>,
 }
 
 /// A terminal's folder and the name of the file holding its text (see `terminal_restore`).
@@ -125,30 +124,18 @@ fn tab_dictionary(tab: &SavedTab) -> Retained<AnyObject> {
     if tab.chat {
         entries.push(("chat", object(NSNumber::numberWithBool(true))));
     }
-    if tab.terminal {
-        entries.push(("terminal", object(NSNumber::numberWithBool(true))));
-    }
     if let Some(session) = &tab.chat_session {
         entries.push(("chatSession", object(NSString::from_str(session))));
-    }
-    if let Some(terminal) = &tab.terminal_restore {
-        entries.push((
-            "terminalRestore",
-            terminal_dictionary(terminal, None, false),
-        ));
     }
     dictionary(entries)
 }
 
 fn terminal_dictionary(
     terminal: &SavedTerminal,
-    space: Option<&str>,
+    space: &str,
     selected: bool,
 ) -> Retained<AnyObject> {
-    let mut entries = Vec::new();
-    if let Some(space) = space {
-        entries.push(("space", object(NSString::from_str(space))));
-    }
+    let mut entries = vec![("space", object(NSString::from_str(space)))];
     if selected {
         entries.push(("selected", object(NSNumber::numberWithBool(true))));
     }
@@ -184,7 +171,7 @@ fn read_tab(tab: &AnyObject) -> Option<SavedTab> {
     let chat_session = get(tab, "chatSession")
         .and_then(|s| s.downcast::<NSString>().ok())
         .map(|s| s.to_string());
-    let terminal_restore = get(tab, "terminalRestore").map(|t| read_terminal(&t));
+    let legacy_terminal = get(tab, "terminalRestore").map(|t| read_terminal(&t));
     Some(SavedTab {
         url,
         title,
@@ -193,9 +180,8 @@ fn read_tab(tab: &AnyObject) -> Option<SavedTab> {
         pinned,
         folder,
         chat: flag("chat"),
-        terminal: flag("terminal"),
         chat_session,
-        terminal_restore,
+        legacy_terminal,
     })
 }
 
@@ -257,9 +243,7 @@ fn window_dictionary(window: &SavedWindow) -> Retained<AnyObject> {
         let terminals: Vec<Retained<AnyObject>> = window
             .space_terminals
             .iter()
-            .map(|saved| {
-                terminal_dictionary(&saved.terminal, Some(saved.space.as_str()), saved.selected)
-            })
+            .map(|saved| terminal_dictionary(&saved.terminal, saved.space.as_str(), saved.selected))
             .collect();
         entries.push((
             "spaceTerminals",
@@ -456,4 +440,184 @@ fn get(dictionary: &AnyObject, name: &str) -> Option<Retained<AnyObject>> {
     let dictionary = dictionary.retain().downcast::<NSDictionary>().ok()?;
     let key = key(name);
     dictionary.objectForKey(&object(key))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const S1: &str = "00000000-0000-4000-8000-0000000000b1";
+    const S2: &str = "00000000-0000-4000-8000-0000000000b2";
+
+    fn string(value: &str) -> Retained<AnyObject> {
+        object(NSString::from_str(value))
+    }
+
+    fn number(value: f64) -> Retained<AnyObject> {
+        object(NSNumber::new_f64(value))
+    }
+
+    fn flag() -> Retained<AnyObject> {
+        object(NSNumber::numberWithBool(true))
+    }
+
+    fn array(items: &[Retained<AnyObject>]) -> Retained<AnyObject> {
+        object(NSArray::from_retained_slice(items))
+    }
+
+    /// A window saved by a build with a terminal per tab.
+    fn legacy_session() -> Retained<NSData> {
+        let terminal = |directory: &str, content: &str| {
+            dictionary(vec![
+                ("directory", string(directory)),
+                ("content", string(content)),
+            ])
+        };
+        let tabs = vec![
+            dictionary(vec![
+                ("url", string("https://example.com/")),
+                ("title", string("Example")),
+                ("space", string(S1)),
+                ("state", object(NSData::with_bytes(&[1, 2, 3]))),
+                ("pinned", flag()),
+                ("folder", string("Work")),
+                ("chat", flag()),
+                ("terminal", flag()),
+                ("chatSession", string("session-1")),
+                ("terminalRestore", terminal("notes", "1.txt")),
+            ]),
+            dictionary(vec![
+                ("url", string("https://example.org/")),
+                ("title", string("Other")),
+                ("space", string(S2)),
+                ("terminal", flag()),
+                ("terminalRestore", terminal("/tmp", "2.txt")),
+            ]),
+        ];
+        let space_terminal = dictionary(vec![
+            ("space", string(S1)),
+            ("directory", string(".")),
+            ("content", string("3.txt")),
+        ]);
+        let window = dictionary(vec![
+            ("tabs", array(&tabs)),
+            ("selected", array(&[object(NSNumber::new_usize(1))])),
+            ("collapsed", array(&[string(S2)])),
+            ("current", string(S2)),
+            (
+                "split",
+                array(&[
+                    object(NSNumber::new_usize(0)),
+                    object(NSNumber::new_usize(1)),
+                ]),
+            ),
+            ("splitRatio", number(0.4)),
+            ("chatWidth", number(380.0)),
+            ("terminalHeight", number(260.0)),
+            ("sidebarHidden", flag()),
+            ("frame", string("10 20 1200 800 0 0 1920 1080 ")),
+            ("spaceTerminals", array(&[space_terminal])),
+        ]);
+        let root = dictionary(vec![
+            ("version", object(NSNumber::new_i64(VERSION))),
+            ("windows", array(&[window])),
+        ]);
+        // SAFETY: `root` is a property list made only of NSString, NSNumber, NSData, NSArray and NSDictionary.
+        unsafe {
+            NSPropertyListSerialization::dataWithPropertyList_format_options_error(
+                &root,
+                NSPropertyListFormat::BinaryFormat_v1_0,
+                0,
+            )
+        }
+        .unwrap()
+    }
+
+    /// Everything a saved window keeps, apart from tab terminals.
+    fn summary(window: &SavedWindow) -> String {
+        let tabs: Vec<String> = window
+            .tabs
+            .iter()
+            .map(|t| {
+                format!(
+                    "{} {} {:?} {:?} {} {:?} {} {:?}",
+                    t.url,
+                    t.title,
+                    t.space.as_ref().map(SpaceId::as_str),
+                    t.state.as_ref().map(|s| s.to_vec()),
+                    t.pinned,
+                    t.folder,
+                    t.chat,
+                    t.chat_session,
+                )
+            })
+            .collect();
+        let terminals: Vec<String> = window
+            .space_terminals
+            .iter()
+            .map(|t| {
+                format!(
+                    "{} {:?} {:?} {}",
+                    t.space.as_str(),
+                    t.terminal.directory,
+                    t.terminal.content,
+                    t.selected
+                )
+            })
+            .collect();
+        format!(
+            "{tabs:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {terminals:?}",
+            window.selected,
+            window.current.as_ref().map(SpaceId::as_str),
+            window
+                .collapsed
+                .iter()
+                .map(SpaceId::as_str)
+                .collect::<Vec<_>>(),
+            window.frame,
+            window.sidebar_hidden,
+            window.chat_width,
+            window.terminal_height,
+            window.split,
+            window.split_ratio,
+            window
+                .open_terminals
+                .iter()
+                .map(SpaceId::as_str)
+                .collect::<Vec<_>>(),
+        )
+    }
+
+    #[test]
+    fn tab_terminals_of_an_old_session_are_read_once_and_the_rest_is_kept() {
+        let windows = from_data(&legacy_session());
+        assert_eq!(windows.len(), 1);
+        let legacy: Vec<_> = windows[0]
+            .tabs
+            .iter()
+            .map(|t| {
+                t.legacy_terminal
+                    .as_ref()
+                    .map(|l| (l.directory.clone(), l.content.clone()))
+            })
+            .collect();
+        assert_eq!(
+            legacy,
+            [
+                Some((Some("notes".into()), Some("1.txt".into()))),
+                Some((Some("/tmp".into()), Some("2.txt".into()))),
+            ]
+        );
+        let before = summary(&windows[0]);
+        assert!(before.contains("https://example.com/ Example"));
+        assert!(before.contains("[1, 2, 3]"));
+        assert!(before.contains("session-1"));
+        assert!(before.contains("Some((0, 1))"));
+        assert!(before.contains("3.txt"));
+
+        let saved = from_data(&to_data(&windows).unwrap());
+        assert_eq!(saved.len(), 1);
+        assert_eq!(summary(&saved[0]), before);
+        assert!(saved[0].tabs.iter().all(|t| t.legacy_terminal.is_none()));
+    }
 }

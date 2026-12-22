@@ -1065,12 +1065,6 @@ impl WindowController {
                     Tone::Normal,
                     RowTarget::TabChat(tab.id),
                 )
-            } else if tab.terminal.as_ref().is_some_and(|view| view.is_working()) {
-                (
-                    tr!("sidebar-terminal-running"),
-                    Tone::Normal,
-                    RowTarget::Tab(tab.id),
-                )
             } else {
                 continue;
             };
@@ -1211,27 +1205,12 @@ impl WindowController {
         }
     }
 
+    /// Shows `space` and its `index`-th terminal.
     pub(super) fn show_space_terminal_of(&self, space: &SpaceId, index: usize) {
-        let tab = {
-            let tabs = self.ivars().tabs.borrow();
-            let in_space = |t: &&super::Tab| {
-                t.scope
-                    .space()
-                    .cloned()
-                    .unwrap_or_else(crate::space::first_id)
-                    == *space
-            };
-            let active = self.active_tab();
-            tabs.iter()
-                .filter(in_space)
-                .find(|t| Some(t.id) == active)
-                .or_else(|| tabs.iter().find(in_space))
-                .map(|t| t.id)
-        };
-        if let Some(id) = tab {
-            self.activate_tab(id);
-            self.select_terminal(Some(index));
+        if self.current_space().as_ref() != Some(space) {
+            self.switch_space(space);
         }
+        self.select_terminal(index);
     }
 
     pub(crate) fn sidebar_media_play_pause(&self, tag: isize) {

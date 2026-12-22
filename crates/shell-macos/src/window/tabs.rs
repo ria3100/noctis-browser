@@ -25,14 +25,12 @@ use crate::window::page_web_view::PageWebView;
 use crate::window::{OBSERVED_KEYS, Tab, TabId, WindowController};
 use crate::{notifications, session, space};
 
-/// Why a tab is torn down, which decides what is kept of it.
+/// Why a tab is torn down.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Teardown {
-    /// Closed by the user: its terminal goes to Recently Closed Terminals.
+    /// Closed alone, or with its space.
     Closed,
-    /// Its space was deleted: nothing is kept.
-    SpaceDeleted,
-    /// Its window closed: the terminal is left to end with the window.
+    /// With its window, which drops the rest of its state.
     WindowClosed,
 }
 
@@ -97,22 +95,6 @@ pub(crate) struct AgentTab {
 /// Number of closed tabs kept for ⌘⇧T.
 pub(crate) const MAX_CLOSED_TABS: usize = 20;
 
-/// The tab terminal's content, only while saving at quit.
-fn saved_tab_terminal(tab: &Tab) -> Option<session::SavedTerminal> {
-    if !crate::terminal_restore::capturing() {
-        return None;
-    }
-    match &tab.terminal {
-        Some(view) if view.has_surface() || view.pending_restore().is_some() => {
-            crate::terminal_restore::save(view, tab.scope.space())
-        }
-        _ => tab
-            .terminal_restore
-            .as_ref()
-            .map(crate::terminal_restore::save_restore),
-    }
-}
-
 /// Saveable form of a tab; `None` for a tab with nothing open.
 pub(crate) fn snapshot_tab(tab: &Tab) -> Option<session::SavedTab> {
     if let Some(pending) = &tab.pending {
@@ -124,9 +106,8 @@ pub(crate) fn snapshot_tab(tab: &Tab) -> Option<session::SavedTab> {
             pinned: tab.pinned,
             folder: tab.folder.clone(),
             chat: tab.chat_open,
-            terminal: tab.terminal_open,
             chat_session: tab.chat_session.clone(),
-            terminal_restore: saved_tab_terminal(tab),
+            legacy_terminal: None,
         });
     }
     let url = tab
@@ -148,9 +129,8 @@ pub(crate) fn snapshot_tab(tab: &Tab) -> Option<session::SavedTab> {
         pinned: tab.pinned,
         folder: tab.folder.clone(),
         chat: tab.chat_open,
-        terminal: tab.terminal_open,
         chat_session: tab.chat_session.clone(),
-        terminal_restore: saved_tab_terminal(tab),
+        legacy_terminal: None,
     })
 }
 
@@ -168,7 +148,10 @@ impl WindowController {
             let ids: Vec<TabId> = saved
                 .tabs
                 .into_iter()
-                .map(|tab| {
+                .map(|mut tab| {
+                    if let Some(terminal) = tab.legacy_terminal.take() {
+                        crate::terminal_restore::remember_restored(&terminal, tab.space.as_ref());
+                    }
                     // Tabs of deleted spaces (or saved without a space) go to the first space.
                     let scope = self.scope_for_new_tab(tab.space.as_ref());
                     let configuration = self.configuration_for(&scope);
@@ -448,26 +431,19 @@ impl WindowController {
         let id = TabId::allocate();
         let pinned = pending.as_ref().is_some_and(|p| p.pinned);
         let folder = pending.as_ref().and_then(|p| p.folder.clone());
-        // Also restore the agent column, terminal and conversation. New tabs follow the "new tab"
-        // setting (agents are unavailable in private windows).
-        let terminal_restore = pending
-            .as_ref()
-            .and_then(|p| p.terminal_restore.as_ref())
-            .map(|saved| crate::terminal_restore::load(saved, scope.space()));
+        // Also restore the agent column and conversation. New tabs follow the "new tab" setting
+        // (agents are unavailable in private windows).
         let hidden = activation == Activation::Hidden;
-        let (chat_open, terminal_open, chat_session) = pending.as_ref().map_or_else(
+        let (chat_open, chat_session) = pending.as_ref().map_or_else(
             || {
                 (
                     !hidden
                         && !self.is_private()
                         && super::settings::new_tab_opens_agent_in(scope.space()),
-                    !hidden
-                        && super::settings::new_tab_opens_terminal()
-                        && super::settings::terminal_enabled(),
                     None,
                 )
             },
-            |p| (p.chat, p.terminal, p.chat_session.clone()),
+            |p| (p.chat, p.chat_session.clone()),
         );
         let tab = Tab {
             id,
@@ -490,10 +466,7 @@ impl WindowController {
             has_password_field: false,
             blocked_popups: None,
             chat_open,
-            terminal_open,
             chat_session,
-            terminal: None,
-            terminal_restore,
         };
         self.ivars().tabs.borrow_mut().add(tab, placement);
         self.notify_extension_tab_opened(id);
@@ -524,27 +497,7 @@ impl WindowController {
         if teardown == Teardown::WindowClosed {
             return;
         }
-        if let Some(view) = &tab.terminal {
-            if teardown == Teardown::Closed {
-                self.discard_tab_terminal(view, tab.scope.space());
-            } else {
-                self.drop_tab_terminal(view);
-            }
-        }
         self.forget_split_tab(tab.id);
-    }
-
-    /// Ends a tab terminal's shell without keeping it for reopening.
-    fn drop_tab_terminal(&self, view: &crate::terminal::TerminalView) {
-        view.destroy_surface();
-        view.removeFromSuperview();
-        let mut shown = self.ivars().terminal_view.borrow_mut();
-        if shown
-            .as_ref()
-            .is_some_and(|s| crate::ui::is_same_object(&**s, view))
-        {
-            *shown = None;
-        }
     }
 
     pub(crate) fn close_tab_by_id(&self, id: TabId) {

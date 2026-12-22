@@ -2,8 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Strip along the top of the bottom terminal that switches between the current tab's terminal
-//! ("Page") and the space's terminals. Items use the sidebar tab-row look.
+//! Strip along the top of the bottom terminal that switches between the current space's
+//! terminals. Items use the sidebar tab-row look.
 
 use std::cell::{Cell, OnceCell};
 
@@ -12,7 +12,7 @@ use objc2::rc::Retained;
 use objc2::runtime::NSObjectProtocol;
 use objc2::{AllocAnyThread, DefinedClass, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSBox, NSBoxType, NSButton, NSColor, NSEvent, NSFont, NSFontWeightRegular, NSImage,
+    NSBox, NSBoxType, NSButton, NSColor, NSEvent, NSFont, NSFontWeightRegular,
     NSImageSymbolConfiguration, NSImageView, NSLayoutConstraint, NSLayoutConstraintOrientation,
     NSLineBreakMode, NSMenu, NSResponder, NSStackView, NSTextField, NSTitlePosition,
     NSTrackingArea, NSTrackingAreaOptions, NSUserInterfaceLayoutOrientation, NSView,
@@ -26,9 +26,8 @@ use crate::ui::{secondary_symbol_button, symbol_image};
 
 pub(crate) const STRIP_HEIGHT: f64 = 24.0;
 
+const TERMINAL_SYMBOL: &str = "terminal";
 /// Point size of an item's × symbol.
-/// Icon of the space's own terminals, where tab terminals show the tab's favicon.
-const SPACE_TERMINAL_SYMBOL: &str = "terminal";
 const CLOSE_SYMBOL_SIZE: f64 = 10.0;
 
 const STRIP_SPACING: f64 = 4.0;
@@ -47,14 +46,10 @@ const ITEM_FONT_SIZE: f64 = 12.0;
 
 const ITEM_TITLE_MAX_WIDTH: f64 = 180.0;
 
-/// Tag of the "Page" item; space terminals use their 0-based index.
-const TAB_TERMINAL_TAG: isize = -1;
-
 #[derive(Default)]
 pub(crate) struct StripItemIvars {
-    /// `TAB_TERMINAL_TAG` or a space terminal index.
+    /// The terminal's index among the space's.
     tag: Cell<isize>,
-    closable: Cell<bool>,
     hovered: Cell<bool>,
     /// A program inside reports progress; shows the busy dot.
     working: Cell<bool>,
@@ -80,9 +75,11 @@ define_class!(
             let Some(controller) = super::controller_for_view(self) else {
                 return;
             };
-            let selection = strip_selection(self.ivars().tag.get());
+            let Ok(index) = usize::try_from(self.ivars().tag.get()) else {
+                return;
+            };
             // Switching rebuilds the strip and removes this item, so defer until mouse handling finishes.
-            let block = RcBlock::new(move || controller.select_terminal(selection));
+            let block = RcBlock::new(move || controller.select_terminal(index));
             // SAFETY: The main queue runs the block on the main thread, which is where we are.
             unsafe { NSOperationQueue::mainQueue().addOperationWithBlock(&block) };
         }
@@ -110,7 +107,7 @@ impl StripItem {
     /// Shows the close button while hovered, otherwise the busy dot while working.
     fn update_accessories(&self) {
         let ivars = self.ivars();
-        let hovered = ivars.hovered.get() && ivars.closable.get();
+        let hovered = ivars.hovered.get();
         let working = !hovered && ivars.working.get();
         let attention = !hovered && !working && ivars.attention.get();
         if let Some(close) = ivars.close.get() {
@@ -129,11 +126,7 @@ impl StripItem {
             );
         }
         if let Some(width) = ivars.accessory_width.get() {
-            width.setConstant(if ivars.closable.get() || working || attention {
-                ITEM_ACCESSORY_WIDTH
-            } else {
-                0.0
-            });
+            width.setConstant(ITEM_ACCESSORY_WIDTH);
         }
     }
 
@@ -147,14 +140,8 @@ impl StripItem {
     }
 }
 
-fn strip_selection(tag: isize) -> Option<usize> {
-    usize::try_from(tag).ok()
-}
-
 struct ItemSpec {
     tag: isize,
-    icon: Option<Retained<NSImage>>,
-    icon_tint: Option<Retained<NSColor>>,
     title: String,
     tooltip: String,
     selected: bool,
@@ -200,47 +187,7 @@ impl WindowController {
             .map_or((Vec::new(), None), |e| {
                 (e.views.clone(), e.panel.shown(e.views.len()))
             });
-        let (tab_title, tab_icon, tab_working, tab_attention) = self
-            .panel_tab()
-            .and_then(|owner| {
-                let tabs = self.ivars().tabs.borrow();
-                let tab = tabs.iter().find(|t| t.id == owner)?;
-                Some((
-                    tab.pending.as_ref().map_or_else(
-                        || {
-                            // SAFETY: Reads the web view's title on the main thread.
-                            unsafe { tab.web_view.title() }
-                                .map_or_else(String::new, |s| s.to_string())
-                        },
-                        |p| p.title.clone(),
-                    ),
-                    tab.favicon.clone(),
-                    tab.terminal.as_ref().is_some_and(|v| v.is_working()),
-                    tab.terminal.as_ref().is_some_and(|v| v.needs_attention()),
-                ))
-            })
-            .unwrap_or_default();
         let mut items = Vec::new();
-        // Without the bottom terminal only the space's terminals are listed.
-        if super::settings::terminal_enabled() {
-            items.push(ItemSpec {
-                tag: TAB_TERMINAL_TAG,
-                icon: Some(tab_icon.unwrap_or_else(super::sidebar::default_favicon)),
-                icon_tint: None,
-                title: tr!("terminal-strip-page"),
-                tooltip: if tab_title.is_empty() {
-                    tr!("terminal-strip-current-tab")
-                } else {
-                    tr!(
-                        "terminal-strip-current-tab-named",
-                        title = tab_title.as_str()
-                    )
-                },
-                selected: selected.is_none(),
-                working: tab_working,
-                attention: tab_attention,
-            });
-        }
         let folder = space
             .as_ref()
             .and_then(|s| crate::space::working_folder(&s.id));
@@ -248,8 +195,6 @@ impl WindowController {
         for (index, view) in views.iter().enumerate() {
             items.push(ItemSpec {
                 tag: isize::try_from(index).unwrap_or(isize::MAX),
-                icon: symbol_image(SPACE_TERMINAL_SYMBOL, &space_name),
-                icon_tint: Some(NSColor::secondaryLabelColor()),
                 title: view.shell_title().unwrap_or_else(|| {
                     if count > 1 {
                         format!("{space_name} {}", index + 1)
@@ -333,13 +278,12 @@ impl WindowController {
         item.setTranslatesAutoresizingMaskIntoConstraints(false);
         item.setToolTip(Some(&NSString::from_str(&spec.tooltip)));
         item.ivars().tag.set(spec.tag);
-        item.ivars().closable.set(spec.tag != TAB_TERMINAL_TAG);
         item.ivars().working.set(spec.working);
         item.ivars().attention.set(spec.attention);
 
         let icon = NSImageView::new(mtm);
-        icon.setImage(spec.icon.as_deref());
-        icon.setContentTintColor(spec.icon_tint.as_deref());
+        icon.setImage(symbol_image(TERMINAL_SYMBOL, "").as_deref());
+        icon.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
         icon.setTranslatesAutoresizingMaskIntoConstraints(false);
         let title = NSTextField::labelWithString(&NSString::from_str(&spec.title), mtm);
         title.setFont(Some(&NSFont::systemFontOfSize(ITEM_FONT_SIZE)));
@@ -451,8 +395,8 @@ impl WindowController {
         };
         item.addTrackingArea(&tracking);
 
-        // Space terminals can also be closed from the context menu (or by exiting the shell).
-        if tag != TAB_TERMINAL_TAG {
+        // Terminals can also be closed from the context menu (or by exiting the shell).
+        {
             let menu = NSMenu::new(self.mtm());
             let menu_item = crate::cocoa::menu_item(
                 self.mtm(),

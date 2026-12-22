@@ -167,7 +167,6 @@ pub(super) fn tab_busy(tab: &Tab) -> bool {
             .as_deref()
             .and_then(agent::session_for_key)
             .is_some_and(agent::is_busy)
-        || tab.terminal.as_ref().is_some_and(|view| view.is_working())
 }
 
 impl WindowController {

@@ -218,6 +218,24 @@ pub(crate) fn remember_closed(view: &TerminalView, space: Option<&SpaceId>) {
     });
 }
 
+/// Adds a terminal a tab had in builds with a terminal per tab, saved at their last quit, after
+/// the ones already listed; past `MAX_RECENT` it is dropped.
+pub(crate) fn remember_restored(saved: &SavedTerminal, space: Option<&SpaceId>) {
+    let restore = load(saved, space);
+    if restore.text.is_empty() && restore.directory.is_none() {
+        return;
+    }
+    RECENT.with_borrow_mut(|recent| {
+        if recent.len() < MAX_RECENT {
+            recent.push(Closed {
+                title: String::new(),
+                space: space.cloned(),
+                restore,
+            });
+        }
+    });
+}
+
 /// Records that a key change moved a working folder (or a profile's folder of them).
 pub(crate) fn folder_moved(from: PathBuf, to: PathBuf) {
     MOVES.with_borrow_mut(|moves| moves.push((from, to)));

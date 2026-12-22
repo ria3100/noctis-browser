@@ -507,11 +507,7 @@ impl WindowController {
     pub(super) fn space_mark(&self, space: &SpaceId) -> Dot {
         let tabs = self.ivars().tabs.borrow();
         let in_space = || tabs.iter().filter(|t| t.scope.space() == Some(space));
-        if crate::agent::awaits_approval(space)
-            || self.space_terminals_need_attention(space)
-            || (super::settings::terminal_enabled()
-                && in_space().any(|t| t.terminal.as_ref().is_some_and(|v| v.needs_attention())))
-        {
+        if crate::agent::awaits_approval(space) || self.space_terminals_need_attention(space) {
             Dot::Attention
         } else if self.space_terminals_working(space) || in_space().any(tab_activity::tab_busy) {
             Dot::Busy

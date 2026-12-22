@@ -168,7 +168,7 @@ impl WindowController {
     }
 
     fn terminal_sections(&self) -> Vec<Section> {
-        let mut sections = vec![
+        vec![
             Section::new("terminal", None, vec![self.use_terminal_row()]),
             Section::new(
                 "appearance",
@@ -180,22 +180,7 @@ impl WindowController {
                 Some(tr!("settings-heading-behavior")),
                 self.terminal_behavior_rows(),
             ),
-        ];
-        if super::settings::terminal_enabled() {
-            sections.push(Section::new(
-                "new-tab",
-                Some(tr!("settings-new-tab")),
-                vec![Row {
-                    title: tr!("settings-new-tab-terminal"),
-                    description: Some(tr!("settings-new-tab-terminal-description")),
-                    control: self.settings_switch(
-                        super::settings::new_tab_opens_terminal(),
-                        sel!(newTabTerminalChanged:),
-                    ),
-                }],
-            ));
-        }
-        sections
+        ]
     }
 
     fn privacy_sections(&self) -> Vec<Section> {

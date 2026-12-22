@@ -317,15 +317,10 @@ pub(crate) struct Tab {
     has_password_field: bool,
     /// Shows the blocked pop-ups button in the address bar.
     blocked_popups: Option<popups::BlockedPopups>,
-    /// Whether the agent column and bottom terminal are open for this tab.
+    /// Whether the agent column is open for this tab.
     chat_open: bool,
-    terminal_open: bool,
-    /// Previous terminal content restored from the session, shown when the terminal starts.
-    terminal_restore: Option<crate::terminal_restore::Restore>,
     /// Saved agent session ID; `None` until the user has chatted.
     chat_session: Option<String>,
-    /// Created on first open; its shell exits when the tab closes.
-    terminal: Option<Retained<terminal::TerminalView>>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -980,7 +975,7 @@ define_class!(
         #[unsafe(method(webViewDidClose:))]
         fn web_view_did_close(&self, web_view: &WKWebView) {
             if let Some(tab) = self.tab_of(web_view) {
-                self.close_tab_confirming(tab);
+                self.close_tab_by_id(tab);
             }
         }
 
@@ -1432,7 +1427,7 @@ define_class!(
         #[unsafe(method(closeTab:))]
         fn close_tab(&self, _sender: Option<&AnyObject>) {
             if let Some(tab) = self.active_tab() {
-                self.close_tab_confirming(tab);
+                self.close_tab_by_id(tab);
             }
         }
 
@@ -1581,7 +1576,7 @@ define_class!(
         #[unsafe(method(closeTabRow:))]
         fn close_tab_row(&self, sender: &NSButton) {
             if let Some(id) = TabId::from_tag(sender.tag()) {
-                self.close_tab_confirming(id);
+                self.close_tab_by_id(id);
                 self.refresh_hovered_tab_row();
             }
         }
@@ -1649,7 +1644,7 @@ define_class!(
         #[unsafe(method(closeTabMenuItem:))]
         fn close_tab_menu_item(&self, sender: &NSMenuItem) {
             if let Some(id) = TabId::from_tag(sender.tag()) {
-                self.close_tab_confirming(id);
+                self.close_tab_by_id(id);
             }
         }
 
@@ -2410,13 +2405,6 @@ define_class!(
             }
         }
 
-        #[unsafe(method(newTabTerminalChanged:))]
-        fn new_tab_terminal_changed(&self, sender: &objc2_app_kit::NSSwitch) {
-            settings::set_new_tab_opens_terminal(
-                sender.state() == objc2_app_kit::NSControlStateValueOn,
-            );
-        }
-
         #[unsafe(method(useTerminalChanged:))]
         fn use_terminal_changed(&self, sender: &objc2_app_kit::NSSwitch) {
             settings::set_terminal_enabled(sender.state() == objc2_app_kit::NSControlStateValueOn);
@@ -3091,7 +3079,8 @@ impl WindowController {
         self.place_window(&window, saved_frame.as_deref());
         window.makeKeyAndOrderFront(None);
 
-        // Terminal and chat from the previous session reopen when their tab is shown (sync_tab_panels).
+        // The terminal and chat from the previous session reopen when their space and tab are shown
+        // (sync_tab_panels).
         self.restore_tabs(saved, url);
         // On a new tab page, focus the address bar as when opening a new tab.
         if self.new_tab_page_shown() {

@@ -288,8 +288,7 @@ impl WindowController {
     }
 
     pub(crate) fn show_terminal(&self) {
-        self.reopen_space_terminal();
-        self.open_terminal(PanelChange::User);
+        self.open_space_terminal();
     }
 
     pub(crate) fn ensure_terminal_panel(&self) -> Option<Retained<NSView>> {
@@ -318,51 +317,6 @@ impl WindowController {
         self.make_terminal_strip(&panel);
         let _ = ivars.terminal_panel.set(panel.clone());
         Some(panel)
-    }
-
-    /// Opens `panel_tab`'s terminal (creating it, or restarting an exited shell), or the current
-    /// space's terminal if selected. `PanelChange::User` focuses and animates; `TabSwitch` opens
-    /// immediately and leaves focus on the page.
-    fn open_terminal(&self, change: PanelChange) {
-        if let Some(view) = self.shown_space_terminal() {
-            self.present_terminal(&view, change);
-            return;
-        }
-        if !super::settings::terminal_enabled() {
-            return;
-        }
-        let Some(owner) = self.panel_tab() else {
-            return;
-        };
-        let Some(panel) = self.ensure_terminal_panel() else {
-            return;
-        };
-        let view = {
-            let mut tabs = self.ivars().tabs.borrow_mut();
-            let Some(tab) = tabs.iter_mut().find(|t| t.id == owner) else {
-                return;
-            };
-            tab.terminal_open = true;
-            tab.terminal
-                .get_or_insert_with(|| terminal::add_terminal_view(self.mtm(), &panel))
-                .clone()
-        };
-        // Before the shell starts, launch it in the space's working folder with the key for
-        // connecting to Noctis (home in private windows, which have no space).
-        if !view.has_surface() {
-            self.prepare_tab_terminal(&view);
-            let restore = self
-                .ivars()
-                .tabs
-                .borrow_mut()
-                .iter_mut()
-                .find(|t| t.id == owner)
-                .and_then(|t| t.terminal_restore.take());
-            if let Some(restore) = restore {
-                view.set_restore(restore);
-            }
-        }
-        self.present_terminal(&view, change);
     }
 
     pub(crate) fn present_terminal(
@@ -397,33 +351,9 @@ impl WindowController {
         super::terminal_attention::clear_if_watched(view);
     }
 
-    pub(crate) fn panel_tab_terminal_open(&self) -> bool {
-        let Some(owner) = self.panel_tab() else {
-            return false;
-        };
-        if !super::settings::terminal_enabled() {
-            return false;
-        }
-        self.ivars()
-            .tabs
-            .borrow()
-            .iter()
-            .any(|t| t.id == owner && t.terminal_open)
-    }
-
     /// View > Terminal when open. The shell keeps running so the next open resumes it.
     pub(crate) fn hide_terminal(&self) {
-        if !self.hide_space_terminal()
-            && let Some(owner) = self.panel_tab()
-            && let Some(tab) = self
-                .ivars()
-                .tabs
-                .borrow_mut()
-                .iter_mut()
-                .find(|t| t.id == owner)
-        {
-            tab.terminal_open = false;
-        }
+        self.hide_space_terminal();
         self.close_terminal_panel(true);
     }
 
@@ -450,37 +380,37 @@ impl WindowController {
         }
     }
 
-    /// After a tab switch or Split View change, opens or closes the bottom terminal and agent column
-    /// as `panel_tab` had them and switches to its terminal and conversation, without animation so
-    /// page resizing is not visible.
+    /// After a tab or space switch or a Split View change, opens or closes the bottom terminal as
+    /// the current space has it and the agent column as `panel_tab` has it, and switches to their
+    /// terminal and conversation, without animation so page resizing is not visible.
     pub(crate) fn sync_tab_panels(&self) {
         let Some(owner) = self.panel_tab() else {
             return;
         };
-        let (chat_open, terminal_open, view) = {
-            let tabs = self.ivars().tabs.borrow();
-            let Some(tab) = tabs.iter().find(|t| t.id == owner) else {
-                return;
-            };
-            (
-                tab.chat_open,
-                tab.terminal_open && super::settings::terminal_enabled(),
-                tab.terminal.clone(),
-            )
+        let Some(chat_open) = self
+            .ivars()
+            .tabs
+            .borrow()
+            .iter()
+            .find(|t| t.id == owner)
+            .map(|t| t.chat_open)
+        else {
+            return;
         };
         let ivars = self.ivars();
-        // A selected space terminal stays open regardless of the tab.
-        let space_view = self.shown_space_terminal();
-        if space_view.is_some() || terminal_open {
-            let wanted = space_view.or(view);
-            let shown = ivars.terminal_view.borrow().clone();
-            let same =
-                matches!((&shown, &wanted), (Some(a), Some(b)) if is_same_object(&**a, &**b));
-            if !ivars.terminal_visible.get() || !same {
-                self.open_terminal(PanelChange::TabSwitch);
+        match self.shown_space_terminal() {
+            Some(view) => {
+                let same = ivars
+                    .terminal_view
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|shown| is_same_object(&**shown, &*view));
+                if !ivars.terminal_visible.get() || !same {
+                    self.present_terminal(&view, PanelChange::TabSwitch);
+                }
             }
-        } else if ivars.terminal_visible.get() {
-            self.close_terminal_panel(false);
+            None if ivars.terminal_visible.get() => self.close_terminal_panel(false),
+            None => {}
         }
         self.refresh_terminal_strip();
         if chat_open {
@@ -490,57 +420,21 @@ impl WindowController {
         }
     }
 
-    /// After "Use terminal" changes: closes a shown tab terminal when turned off (its shell keeps
-    /// running) and updates the terminal strip and the Terminal settings pane.
+    /// After "Use terminal" changes: updates the terminal strip and the Terminal settings pane.
     pub(crate) fn apply_terminal_setting(&self) {
-        if !super::settings::terminal_enabled()
-            && self.ivars().terminal_visible.get()
-            && self.shown_space_terminal().is_none()
-        {
-            self.close_terminal_panel(false);
-        }
         self.refresh_terminal_strip();
         self.refresh_settings_pane(super::settings_window::Pane::Terminal);
     }
 
-    /// Whether close_all_terminals would close anything: the panel is open, or a tab or space
-    /// terminal would come back on switching.
+    /// Whether the terminal panel is open, or would open on switching to another space.
     pub(crate) fn has_open_terminals(&self) -> bool {
         let ivars = self.ivars();
         ivars.terminal_visible.get()
-            || ivars.tabs.borrow().iter().any(|tab| tab.terminal_open)
             || ivars
                 .space_terminals
                 .borrow()
                 .values()
                 .any(|entry| entry.panel.shown(entry.views.len()).is_some())
-    }
-
-    /// Closes tab terminals (their shells keep running); space terminals stay.
-    pub(crate) fn close_tab_terminals(&self) {
-        for tab in self.ivars().tabs.borrow_mut().iter_mut() {
-            tab.terminal_open = false;
-        }
-        if self.ivars().terminal_visible.get() && self.shown_space_terminal().is_none() {
-            self.close_terminal_panel(false);
-        }
-        self.refresh_terminal_strip();
-    }
-
-    pub(crate) fn discard_tab_terminal(
-        &self,
-        view: &terminal::TerminalView,
-        space: Option<&crate::space::SpaceId>,
-    ) {
-        if !self.is_private() && view.has_surface() {
-            crate::terminal_restore::remember_closed(view, space);
-        }
-        view.destroy_surface();
-        view.removeFromSuperview();
-        let mut shown = self.ivars().terminal_view.borrow_mut();
-        if shown.as_ref().is_some_and(|s| is_same_object(&**s, view)) {
-            *shown = None;
-        }
     }
 
     fn apply_terminal(&self, animate: bool) {
@@ -602,27 +496,7 @@ impl WindowController {
     }
 
     pub(crate) fn terminal_closed(&self, view: &terminal::TerminalView) {
-        if self.space_terminal_closed(view) {
-            return;
-        }
-        let ivars = self.ivars();
-        if let Some(tab) = ivars.tabs.borrow_mut().iter_mut().find(|t| {
-            t.terminal
-                .as_ref()
-                .is_some_and(|v| is_same_object(&**v, view))
-        }) {
-            tab.terminal_open = false;
-        }
-        let shown = ivars
-            .terminal_view
-            .borrow()
-            .as_ref()
-            .is_some_and(|v| is_same_object(&**v, view));
-        if shown && ivars.terminal_visible.get() {
-            self.close_terminal_panel(true);
-        } else {
-            crate::app::save_all_sessions();
-        }
+        self.space_terminal_closed(view);
     }
 
     pub(crate) fn animate_sidebar(&self) {

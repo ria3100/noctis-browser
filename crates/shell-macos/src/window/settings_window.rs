@@ -606,11 +606,6 @@ impl WindowController {
             ui.overlay.removeFromSuperview();
             Self::clear_settings_search(ui);
         }
-        if !super::settings::terminal_enabled() {
-            for controller in super::all_controllers() {
-                controller.close_tab_terminals();
-            }
-        }
         self.layout_content();
         self.refresh_active_tab_info(super::tabs::AddressText::Replace);
         if let Some(window) = ivars.window.get() {
