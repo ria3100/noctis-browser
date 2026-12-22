@@ -11,7 +11,7 @@
 use std::cell::RefCell;
 
 use block2::RcBlock;
-use objc2::{Message as _, msg_send, sel};
+use objc2::{DefinedClass as _, Message as _, msg_send, sel};
 use objc2_foundation::{NSString, NSUserDefaults};
 use objc2_web_kit::{WKMediaPlaybackState, WKWebView};
 
@@ -70,14 +70,27 @@ impl WindowController {
             return;
         }
         let target = web_view.retain();
+        let controller = objc2::rc::Weak::from(self);
         let handler = RcBlock::new(move |state: WKMediaPlaybackState| {
-            if state == WKMediaPlaybackState::Playing && !is_active(&target) {
+            // The answer is asynchronous: the user may have come back to the tab meanwhile.
+            let shown = controller.load().is_some_and(|c| c.is_tab_shown(previous));
+            if state == WKMediaPlaybackState::Playing && !shown && !is_active(&target) {
                 toggle(&target);
-                AUTO_TABS.with_borrow_mut(|tabs| tabs.push(previous));
+                AUTO_TABS.with_borrow_mut(|tabs| {
+                    if !tabs.contains(&previous) {
+                        tabs.push(previous);
+                    }
+                });
             }
         });
         // SAFETY: The handler runs on the main thread and only captures the retained web view.
         unsafe { web_view.requestMediaPlaybackStateWithCompletionHandler(&handler) };
+    }
+
+    /// Whether tab `id` is on screen: the active tab or its Split View partner.
+    fn is_tab_shown(&self, id: TabId) -> bool {
+        let active = self.ivars().active_tab.get();
+        active == Some(id) || active.is_some_and(|a| self.split_partner_of(a) == Some(id))
     }
 
     /// The tab `id` is shown again: ends Picture in Picture that was started automatically.
