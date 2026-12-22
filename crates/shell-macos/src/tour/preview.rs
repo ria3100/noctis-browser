@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! A small browser window drawn with views on the appearance step, following the choices there:
-//! theme, space color, search engine, ad blocking and cookie consent rejection.
+//! theme, search engine, ad blocking and cookie consent rejection.
 
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
@@ -37,7 +37,7 @@ const TAB_COUNT: usize = 5;
 const TAB_ALPHA: f64 = 0.10;
 const ACTIVE_TAB_ALPHA: f64 = 0.35;
 
-/// Space icon above the tabs.
+/// Space dot above the tabs.
 const SPACE_DOT_SIZE: f64 = 10.0;
 const SPACE_DOT_TOP: f64 = 32.0;
 

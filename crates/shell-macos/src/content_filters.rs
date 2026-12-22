@@ -7,8 +7,8 @@
 //! Lists are downloaded at launch when older than `UPDATE_INTERVAL`, then checked hourly (not
 //! bundled), and settings can update them at once. They are saved, converted by
 //! `noctis_core::filter_list`, and compiled into one WKContentRuleList per list; WebKit caches the
-//! compiled lists across launches. Rules are shared by all spaces. Sites allowed via the address bar
-//! shield (from every space) are appended to each list as exceptions, because WebKit exceptions only
+//! compiled lists across launches. Rules are shared by all profiles. Sites allowed via the address bar
+//! shield (in every profile) are appended to each list as exceptions, because WebKit exceptions only
 //! apply within the same list.
 
 use std::cell::{Cell, RefCell};

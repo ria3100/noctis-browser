@@ -562,7 +562,7 @@ impl TourController {
         self.refresh_preview();
     }
 
-    /// Theme, space color, search engine, ad blocking and cookie consent rejection.
+    /// Theme, search engine, ad blocking and cookie consent rejection.
     fn appearance_rows(&self) -> Vec<Row> {
         let mtm = self.mtm();
         let theme = crate::window::Theme::load();

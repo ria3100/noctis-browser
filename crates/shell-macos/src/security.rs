@@ -4,7 +4,7 @@
 
 //! Connection security: certificate error pages, user-approved certificate exceptions, and the
 //! address bar lock icon. An exception covers only the certificate shown for that host, in the
-//! data store (space or private window) where it was accepted, and lasts until the app quits.
+//! data store (a profile's or a private window's) where it was accepted, and lasts until the app quits.
 
 use crate::cocoa::{NavigationActionExt, WebViewExt};
 use std::cell::RefCell;

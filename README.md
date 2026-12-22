@@ -3,6 +3,8 @@
 A web browser for macOS. It uses WebKit (WKWebView) as its engine and is built in Rust, using AppKit directly through objc2.
 
 - Vertical tabs and spaces (tabs per space; site data and history per profile, which spaces can share)
+- A horizontal two-finger swipe over the sidebar switches spaces
+- Each space has a working folder, `~/.noctis/<profile key>/<space key>/`, where its terminals start and agents keep their files
 - Rounded page view with translucent toolbar and sidebar
 - A Ghostty terminal at the bottom of the window
 - A right-hand column for chatting with local AI agents (Claude Code, Antigravity). Agents can read and operate pages
@@ -38,7 +40,7 @@ Features such as notifications only work when launched from the .app, so use `sc
 |---|---|
 | `crates/shell-macos` | The app itself (AppKit UI, WebKit, terminal, AI chat) |
 | `crates/shell-macos/js` | TypeScript for the scripts injected into web views (bundled into `js/dist`) |
-| `crates/core` | OS-independent logic (address bar input parsing, search engines, error pages, etc.) |
+| `crates/core` | OS-independent logic (address bar input parsing, search engines, error pages, the registry of spaces and profiles, the order of the sidebar's rows, swipe decisions, etc.) |
 | `crates/storage` | Data folder layout (`profiles/<id>/`, `spaces/<id>/`), atomic and versioned files, history and bookmarks (SQLite) |
 | `crates/agent` | UI-independent parts of the AI agent integration (agent communication, MCP) |
 | `crates/agent-bridge` | Relay that agents launch as an MCP server (`noctis-agent`) |

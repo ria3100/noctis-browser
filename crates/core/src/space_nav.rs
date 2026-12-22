@@ -52,17 +52,17 @@ pub fn space_in_profile(
         .or_else(|| registry.spaces_of(profile).next().map(|s| s.id.clone()))
 }
 
-/// An entry in the row of space icons.
+/// An entry in the row of space dots.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StripEntry {
     Space(SpaceId),
-    /// A profile that lists all its spaces and has several, shown as one icon.
+    /// A profile that lists all its spaces and has several, shown as one dot.
     Profile(ProfileId),
     /// Between profiles.
     Separator,
 }
 
-/// The row of space icons: each profile's spaces in order, or one entry for a profile in the
+/// The row of space dots: each profile's spaces in order, or one entry for a profile in the
 /// all-spaces view with more than one space, with separators between profiles.
 pub fn strip_entries(registry: &Registry) -> Vec<StripEntry> {
     let mut entries = Vec::new();
@@ -220,7 +220,7 @@ mod tests {
         expected.extend(spaces(&[5, 6]));
         assert_eq!(strip_entries(&r), expected);
 
-        // A profile with one space keeps its icon even in the all-spaces view.
+        // A profile with one space keeps its dot even in the all-spaces view.
         all_spaces(&mut r, 2);
         all_spaces(&mut r, 3);
         assert_eq!(
