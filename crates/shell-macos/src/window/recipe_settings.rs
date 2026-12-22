@@ -528,6 +528,8 @@ impl WindowController {
             }
             match list.iter_mut().find(|r| r.id == saved.id) {
                 Some(slot) if !new => *slot = saved,
+                // Deleted elsewhere while the sheet was open: stays deleted.
+                None if !new => return,
                 _ => list.push(saved),
             }
             agent_recipes::save(list);
