@@ -318,7 +318,7 @@ impl WindowController {
     }
 
     fn refresh_space_header(&self, header: &SpaceHeader, space: &Space, index: usize) {
-        let collapsed = self.ivars().collapsed_spaces.borrow().contains(&space.id);
+        let collapsed = self.ivars().tabs.borrow().is_collapsed(&space.id);
         let name = NSString::from_str(&space.name);
         header.title.setStringValue(&name);
         header.icon.setImage(
@@ -417,17 +417,16 @@ impl WindowController {
             return false;
         };
         {
-            let mut collapsed = self.ivars().collapsed_spaces.borrow_mut();
-            if !collapsed.remove(&id) {
-                collapsed.insert(id);
-            }
+            let mut tabs = self.ivars().tabs.borrow_mut();
+            let collapsed = tabs.is_collapsed(&id);
+            tabs.set_collapsed(&id, !collapsed);
         }
         self.refresh_tab_list();
         crate::app::save_all_sessions();
         true
     }
 
-    /// Rebuilds the sidebar as space headers followed by their tab rows; rows follow `tabs`, already ordered by space.
+    /// Rebuilds the sidebar as space headers followed by their tab rows; rows follow the order of `tabs`.
     pub(crate) fn arrange_tab_list(&self, tab_list: &NSStackView) {
         let ivars = self.ivars();
         let tabs = ivars.tabs.borrow();
@@ -453,13 +452,12 @@ impl WindowController {
             let spaces = space::all();
             self.sync_space_headers(&spaces);
             let headers = ivars.space_headers.borrow();
-            let collapsed = ivars.collapsed_spaces.borrow();
             for (index, (space, header)) in spaces.iter().zip(headers.iter()).enumerate() {
                 self.refresh_space_header(header, space, index);
                 order.push(Retained::into_super(Retained::into_super(
                     header.view.clone(),
                 )));
-                let hidden = collapsed.contains(&space.id);
+                let hidden = tabs.is_collapsed(&space.id);
                 let folders = tab_groups::folders(Some(&space.id));
                 let in_space = split_ordered(&tabs, &rows, &space.id, ivars.split.get());
                 let in_folder =
@@ -629,7 +627,10 @@ impl WindowController {
     }
 
     pub(crate) fn new_tab_in_space(&self, space: &Space) {
-        self.ivars().collapsed_spaces.borrow_mut().remove(&space.id);
+        self.ivars()
+            .tabs
+            .borrow_mut()
+            .set_collapsed(&space.id, false);
         self.add_tab(Scope::Space(space.id.clone()), None);
         self.select_address_bar();
     }
@@ -848,7 +849,7 @@ impl WindowController {
             .filter(|t| t.scope.space() == Some(id))
             .map(|t| t.id)
             .collect();
-        self.ivars().collapsed_spaces.borrow_mut().remove(id);
+        self.ivars().tabs.borrow_mut().set_collapsed(id, false);
         self.ivars()
             .closed_tabs
             .borrow_mut()
@@ -879,11 +880,8 @@ impl WindowController {
             if let Some((_, tab)) = self.take_tab(id) {
                 self.release_tab(&tab, Teardown::SpaceDeleted);
             }
-            if self.ivars().active_tab.get() == Some(id) {
-                self.ivars().active_tab.set(None);
-            }
         }
-        if self.ivars().active_tab.get().is_none() {
+        if self.active_tab().is_none() {
             let first = self
                 .ivars()
                 .tabs
@@ -902,7 +900,7 @@ impl WindowController {
 
 pub(crate) fn spaces_changed() {
     for controller in all_controllers() {
-        controller.sort_tabs_by_space();
+        controller.sync_spaces();
         controller.refresh_tab_list();
     }
     library::spaces_changed();
@@ -939,7 +937,7 @@ fn delete_space(mtm: MainThreadMarker, target: &Space) {
 /// Sidebar order: the right tab of a Split View (second of `split`) moves right after the left tab
 /// and is returned paired with it, so it lands in the same section (pinned or folder).
 fn split_ordered<'a>(
-    tabs: &'a [Tab],
+    tabs: &'a super::tab_list::TabList,
     rows: &'a [TabRow],
     space: &SpaceId,
     split: Option<(TabId, TabId)>,

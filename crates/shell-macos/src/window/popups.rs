@@ -104,7 +104,7 @@ impl WindowController {
 
     /// The active tab's blocked pop-ups: the origin and the URLs.
     fn active_blocked_popups(&self) -> Option<(String, Vec<String>)> {
-        let active = self.ivars().active_tab.get()?;
+        let active = self.active_tab()?;
         self.ivars()
             .tabs
             .borrow()
@@ -187,7 +187,7 @@ impl WindowController {
         else {
             return;
         };
-        let Some(active) = self.ivars().active_tab.get() else {
+        let Some(active) = self.active_tab() else {
             return;
         };
         self.with_blocked_popups(active, |blocked| {
@@ -213,7 +213,7 @@ impl WindowController {
             return;
         };
         site_permissions::set(&profile, Permission::Popups, &origin, true);
-        if let Some(active) = self.ivars().active_tab.get() {
+        if let Some(active) = self.active_tab() {
             self.clear_blocked_popups(active);
         }
     }

@@ -5,6 +5,7 @@
 //! Pinned tabs and tab folders. Folder lists are saved in each space's folder; tab membership
 //! is saved in the session. Private windows have no folders.
 
+use noctis_core::tab_layout::Section;
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -91,10 +92,14 @@ fn save(space: &SpaceId, list: Vec<Folder>) {
     FOLDERS.with(|cache| cache.borrow_mut().insert(space.clone(), list));
 }
 
+/// Every window follows the new folder order.
 fn update(space: &SpaceId, change: impl FnOnce(&mut Vec<Folder>)) {
     let mut list = folders(Some(space));
     change(&mut list);
     save(space, list);
+    for controller in all_controllers() {
+        controller.sync_spaces();
+    }
 }
 
 /// Expands the folder if collapsed (other windows catch up on their next rebuild).
@@ -130,7 +135,7 @@ pub(crate) fn forget_space(space: &SpaceId) {
 /// Rebuilds every window's sidebar, since other windows may show the same space.
 fn refresh_all() {
     for controller in all_controllers() {
-        controller.sort_tabs_by_space();
+        controller.sync_spaces();
         controller.refresh_tab_list();
     }
     save_all_sessions();
@@ -185,37 +190,32 @@ fn parse_folder_key(sender: &NSMenuItem) -> Option<(SpaceId, String)> {
 
 impl WindowController {
     pub(crate) fn toggle_pin(&self, id: TabId) {
-        if let Some(tab) = self
-            .ivars()
-            .tabs
-            .borrow_mut()
-            .iter_mut()
-            .find(|t| t.id == id)
         {
-            tab.pinned = !tab.pinned;
-            if tab.pinned {
-                tab.folder = None;
-            }
+            let mut tabs = self.ivars().tabs.borrow_mut();
+            let pinned = tabs.find(id).is_some_and(|t| t.pinned);
+            let section = if pinned {
+                Section::Loose
+            } else {
+                Section::Pinned
+            };
+            tabs.set_section(id, section);
         }
-        self.sort_tabs_by_space();
         self.refresh_tab_list();
         save_all_sessions();
     }
 
     pub(crate) fn set_tab_folder(&self, id: TabId, folder: Option<String>) {
-        if let Some(tab) = self
-            .ivars()
-            .tabs
-            .borrow_mut()
-            .iter_mut()
-            .find(|t| t.id == id)
         {
-            if folder.is_some() {
-                tab.pinned = false;
-            }
-            tab.folder = folder;
+            let mut tabs = self.ivars().tabs.borrow_mut();
+            // Taking a tab out of a folder leaves a pinned tab pinned.
+            let pinned = tabs.find(id).is_some_and(|t| t.pinned);
+            let section = match folder {
+                Some(folder) => Section::Folder(folder),
+                None if pinned => Section::Pinned,
+                None => Section::Loose,
+            };
+            tabs.set_section(id, section);
         }
-        self.sort_tabs_by_space();
         self.refresh_tab_list();
         save_all_sessions();
     }
@@ -487,13 +487,11 @@ pub(crate) fn delete_tab_folder(sender: &NSMenuItem) {
         };
         update(&space, |list| list.retain(|f| f.id != folder));
         for controller in all_controllers() {
-            for tab in controller.ivars().tabs.borrow_mut().iter_mut() {
-                if tab.scope.space() == Some(&space)
-                    && tab.folder.as_deref() == Some(folder.as_str())
-                {
-                    tab.folder = None;
-                }
-            }
+            controller
+                .ivars()
+                .tabs
+                .borrow_mut()
+                .remove_folder(&space, &folder);
         }
         refresh_all();
     }

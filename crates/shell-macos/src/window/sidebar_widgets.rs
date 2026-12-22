@@ -1221,7 +1221,7 @@ impl WindowController {
                     .unwrap_or_else(crate::space::first_id)
                     == *space
             };
-            let active = self.ivars().active_tab.get();
+            let active = self.active_tab();
             tabs.iter()
                 .filter(in_space)
                 .find(|t| Some(t.id) == active)

@@ -10,6 +10,7 @@
 //! the site name shared by the tab titles, or the host. Collapsed state is per window and not
 //! saved. Sites excluded via the header's context menu are saved. Private windows never group.
 
+use noctis_core::tab_layout::Section;
 use std::collections::{HashMap, HashSet};
 
 use objc2::rc::Retained;
@@ -476,14 +477,13 @@ impl WindowController {
             return;
         };
         let folder = super::tab_groups::create_folder(&space, &name);
-        for tab in self.ivars().tabs.borrow_mut().iter_mut() {
-            if members.contains(&tab.id) {
-                tab.pinned = false;
-                tab.folder = Some(folder.clone());
+        {
+            let mut tabs = self.ivars().tabs.borrow_mut();
+            for id in &members {
+                tabs.set_section(*id, Section::Folder(folder.clone()));
             }
         }
         for controller in all_controllers() {
-            controller.sort_tabs_by_space();
             controller.refresh_tab_list();
         }
         save_all_sessions();

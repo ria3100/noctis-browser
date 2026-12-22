@@ -114,14 +114,14 @@ struct Job {
 
 impl WindowController {
     pub(crate) fn toggle_translation(&self) {
-        let Some(tab) = self.ivars().active_tab.get() else {
+        let Some(tab) = self.active_tab() else {
             return;
         };
         self.toggle_translation_in(tab, Mode::Replace);
     }
 
     pub(crate) fn toggle_bilingual_translation(&self) {
-        let Some(tab) = self.ivars().active_tab.get() else {
+        let Some(tab) = self.active_tab() else {
             return;
         };
         self.toggle_translation_in(tab, Mode::Bilingual);
@@ -139,9 +139,7 @@ impl WindowController {
     /// As shown on the button and in menus: a tab that keeps translating counts as translated
     /// even when its current page was skipped (already in the target language, no text).
     pub(crate) fn active_translation(&self) -> Translation {
-        self.ivars()
-            .active_tab
-            .get()
+        self.active_tab()
             .map_or_default(|tab| self.shown_translation(tab))
     }
 

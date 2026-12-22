@@ -59,6 +59,7 @@ mod split_sidebar;
 mod tab_activity;
 mod tab_drag;
 pub(crate) mod tab_groups;
+mod tab_list;
 mod tab_menu;
 pub(crate) mod tab_sleep;
 pub(crate) mod tab_switcher;
@@ -437,8 +438,7 @@ pub(crate) struct Ivars {
     frame_backdrop: OnceCell<Retained<NSVisualEffectView>>,
     /// Shared by private-window tabs; normal windows use per-profile configurations.
     configuration: OnceCell<Retained<WKWebViewConfiguration>>,
-    tabs: RefCell<Vec<Tab>>,
-    active_tab: Cell<Option<TabId>>,
+    tabs: RefCell<tab_list::TabList>,
     /// Closed tabs (newest last) with their former index; reopened with Cmd-Shift-T.
     closed_tabs: RefCell<Vec<recently_closed::ClosedTab>>,
     /// Private windows: sites the user chose to open over `http` (by `https_only::http_origin`).
@@ -459,7 +459,6 @@ pub(crate) struct Ivars {
     /// Incremented per notice so an earlier timer does not hide a later one.
     copy_notice_generation: Cell<u64>,
     link_status: OnceCell<link_status::LinkStatus>,
-    collapsed_spaces: RefCell<std::collections::HashSet<SpaceId>>,
     space_headers: RefCell<Vec<spaces::SpaceHeader>>,
     add_space_row: OnceCell<spaces::AddSpaceRow>,
     /// Incremented per translation, to discard results for pages that changed meanwhile.
@@ -1089,7 +1088,7 @@ define_class!(
                 let key = key_path.map(std::string::ToString::to_string);
                 let owed = PageRefresh {
                     tab_list: key.as_deref().is_some_and(|k| TAB_ROW_KEYS.contains(&k)),
-                    active_tab: self.ivars().active_tab.get() == Some(tab),
+                    active_tab: self.active_tab() == Some(tab),
                 };
                 self.schedule_page_refresh(owed);
             }
@@ -1419,7 +1418,7 @@ define_class!(
 
         #[unsafe(method(closeTab:))]
         fn close_tab(&self, _sender: Option<&AnyObject>) {
-            if let Some(tab) = self.ivars().active_tab.get() {
+            if let Some(tab) = self.active_tab() {
                 self.close_tab_confirming(tab);
             }
         }
@@ -2886,6 +2885,7 @@ impl WindowController {
     pub(crate) fn new(mtm: MainThreadMarker, kind: WindowKind) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(Ivars {
             kind,
+            tabs: RefCell::new(tab_list::TabList::new(kind)),
             split_ratio: Cell::new(split::DEFAULT_SPLIT_RATIO),
             ..Ivars::default()
         });
@@ -3111,7 +3111,7 @@ impl WindowController {
             return None;
         }
         let tabs = ivars.tabs.borrow();
-        let active = ivars.active_tab.get();
+        let active = self.active_tab();
         let mut saved = Vec::new();
         let mut active_index = 0;
         // Indexes of the Split View tabs among the saved tabs.
@@ -3135,7 +3135,7 @@ impl WindowController {
         }
         // Drop the pair if either side isn't saved (empty page).
         let split = split_left.zip(split_right);
-        let collapsed = ivars.collapsed_spaces.borrow().iter().cloned().collect();
+        let collapsed = ivars.tabs.borrow().collapsed();
         let frame = ivars
             .window
             .get()
@@ -3167,7 +3167,7 @@ impl WindowController {
             self.notify_extension_tab_closing(id, true);
         }
         Self::notify_extension_window(&keep, extension_bridge::WindowEvent::Closed);
-        let tabs: Vec<Tab> = self.ivars().tabs.borrow_mut().drain(..).collect();
+        let tabs: Vec<Tab> = self.ivars().tabs.borrow_mut().drain();
         for tab in &tabs {
             self.release_tab(tab, tabs::Teardown::WindowClosed);
         }

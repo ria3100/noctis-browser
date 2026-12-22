@@ -102,8 +102,10 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   (`SPACE_HEADER_HEIGHT` 28pt; colored icon, name, arrow, "+") are listed, each followed by that space's tabs.
   Clicking a header collapses it. "Add Space" (「スペースを追加」) is at the end. Private windows show no headers.
   The header icon aligns with the tab row favicon (10pt from the left, `FAVICON_SIZE`) and stays centered in compact mode.
-- `tabs` and `tab_rows` share the same order, sorted by space (`sort_tabs_by_space`). Within a space:
-  pinned → folders (in folder order) → others.
+- The window's tabs are a `TabList` (`window/tab_list.rs`) whose order, per-space selection and current space are kept by
+  `noctis_core::tab_layout::Layout`: spaces in order, and within a space pinned → folders (in folder order) → others, by
+  construction (no re-sorting). `tabs.iter()` and `tab_rows` share this order. Change a tab's place only through
+  `TabList` (`add`, `set_section`, `move_tab`, `swap`, `show`); after the registry or folder lists change, call `sync_spaces`.
   List reordering goes through `arrange_tab_list`; never call `insertArrangedSubview` on rows directly.
 - Pinned tabs and folders (`window/tab_groups.rs`): pinned rows show `pin.fill` instead of the close button.
   Folder headers are `FOLDER_HEADER_HEIGHT` (28pt; folder icon, name, arrow), and their tabs are
@@ -204,7 +206,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
 - The header has the session `NSPopUpButton` on the left (long titles are truncated) and "New Agent" (「新しいエージェント」) and "…" at the right end.
   While the window has hidden tabs (agent tabs opened with `open_tab` `hidden`, `Tab::hidden`), an `eye.slash` button appears left of "New Agent";
   its menu lists them under a disabled "N hidden tabs" header (「非表示のタブ（N 件）」), and choosing one moves it into the sidebar and selects it.
-  Hidden tabs are sorted after the shown tabs (`sort_tabs_by_space`), so code that zips `tabs` with the sidebar rows skips them; they are not saved in the session.
+  Hidden tabs are listed after the shown tabs (`Layout::order`), so code that zips `tabs` with the sidebar rows skips them; they are not saved in the session.
   A pending confirmation for a hidden tab has a "Show Tab" (「タブを表示」) link on its card.
   The right-end buttons use the same `ToolbarButton` and `toolbar_symbol` as the toolbar (background appears on hover).
 - The session picker lists sessions from all spaces, grouped under space headings.

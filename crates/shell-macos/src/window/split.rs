@@ -133,7 +133,7 @@ fn set_corner_radius(web_view: &WKWebView, rounded: bool) {
 impl WindowController {
     pub(crate) fn split_partner(&self) -> Option<TabId> {
         let (left, right) = self.ivars().split.get()?;
-        let active = self.ivars().active_tab.get()?;
+        let active = self.active_tab()?;
         if active == left {
             Some(right)
         } else if active == right {
@@ -162,7 +162,7 @@ impl WindowController {
     }
 
     pub(crate) fn split_with(&self, id: TabId) {
-        let Some(active) = self.ivars().active_tab.get() else {
+        let Some(active) = self.active_tab() else {
             return;
         };
         if !self.can_pair(active, id) {
@@ -174,7 +174,7 @@ impl WindowController {
 
     pub(crate) fn unsplit(&self) {
         self.ivars().split.set(None);
-        if let Some(active) = self.ivars().active_tab.get() {
+        if let Some(active) = self.active_tab() {
             self.activate_tab(active);
         }
     }
@@ -200,7 +200,7 @@ impl WindowController {
 
     /// Opens a blank tab to the right of the active tab and pairs them, focusing the new one.
     fn split_new_tab(&self) -> Option<Retained<WKWebView>> {
-        let left = self.ivars().active_tab.get()?;
+        let left = self.active_tab()?;
         let scope = self
             .ivars()
             .tabs
@@ -232,8 +232,8 @@ impl WindowController {
         if self.split_partner() != Some(id) {
             return;
         }
-        let previous = self.ivars().active_tab.get();
-        self.ivars().active_tab.set(Some(id));
+        let previous = self.active_tab();
+        self.ivars().tabs.borrow_mut().select(id);
         // Both panes stay shown; record the switch for tab sleep, ⌃⇥ order and extensions.
         if let Some(previous) = previous {
             self.touch_tab(previous);
@@ -371,7 +371,7 @@ impl WindowController {
         let mtm = self.mtm();
         let menu = NSMenu::new(mtm);
         self.add_tab_page_items(&menu, id);
-        let active = self.ivars().active_tab.get();
+        let active = self.active_tab();
         if self.split_partner_of(id).is_some() {
             let item = menu_item(
                 mtm,

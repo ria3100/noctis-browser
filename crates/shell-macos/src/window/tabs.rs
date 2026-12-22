@@ -5,7 +5,8 @@
 //! Adding, switching, closing and reopening tabs.
 
 use crate::cocoa::WebViewExt;
-use noctis_core::tabs::{self, Neighbor};
+use noctis_core::tab_layout::Placement;
+use noctis_core::tabs::Neighbor;
 use objc2::rc::Retained;
 use objc2::runtime::{NSObjectProtocol, ProtocolObject};
 use objc2::{ClassType, DefinedClass, MainThreadOnly};
@@ -161,10 +162,9 @@ impl WindowController {
             if let Some(ratio) = saved.split_ratio {
                 self.set_split_ratio(ratio);
             }
-            self.ivars()
-                .collapsed_spaces
-                .borrow_mut()
-                .extend(saved.collapsed);
+            for space in &saved.collapsed {
+                self.ivars().tabs.borrow_mut().set_collapsed(space, true);
+            }
             for (space, terminal) in &saved.space_terminals {
                 self.restore_space_terminal(space, crate::terminal_restore::load(terminal));
             }
@@ -181,6 +181,7 @@ impl WindowController {
                         None,
                         Some(tab),
                         Activation::Background,
+                        Placement::End,
                     )
                     .0
                 })
@@ -202,20 +203,18 @@ impl WindowController {
         }
     }
 
-    /// Scope of the active tab; the first space when there is none.
+    /// The current space's selected tab.
+    pub(crate) fn active_tab(&self) -> Option<TabId> {
+        self.ivars().tabs.borrow().active()
+    }
+
+    /// The window's current space; the first space before one is chosen.
     pub(crate) fn current_scope(&self) -> Scope {
         if self.is_private() {
             return Scope::Private;
         }
-        let active = self.ivars().active_tab.get();
-        let scope = self
-            .ivars()
-            .tabs
-            .borrow()
-            .iter()
-            .find(|t| Some(t.id) == active)
-            .map(|t| t.scope.clone());
-        scope.unwrap_or_else(|| Scope::Space(space::first_id()))
+        let current = self.ivars().tabs.borrow().layout().current().cloned();
+        current.unwrap_or_else(|| Scope::Space(space::first_id()))
     }
 
     /// Space of the active tab; `None` in private windows.
@@ -330,52 +329,9 @@ impl WindowController {
         }
     }
 
-    pub(crate) fn sort_tabs_by_space(&self) {
-        let order: Vec<SpaceId> = space::all().into_iter().map(|w| w.id).collect();
-        // Within a space: pinned, folders (in folder order), then the rest, as in the sidebar.
-        let folders: std::collections::HashMap<SpaceId, Vec<String>> = order
-            .iter()
-            .map(|space| {
-                let ids = super::tab_groups::folders(Some(space))
-                    .into_iter()
-                    .map(|f| f.id)
-                    .collect();
-                (space.clone(), ids)
-            })
-            .collect();
-        let rank = |tab: &Tab| {
-            let space = tab
-                .scope
-                .space()
-                .and_then(|id| order.iter().position(|o| o == id))
-                .unwrap_or(0);
-            let group = if tab.pinned {
-                0
-            } else {
-                tab.folder
-                    .as_ref()
-                    .and_then(|folder| {
-                        let ids = folders.get(tab.scope.space()?)?;
-                        ids.iter().position(|id| id == folder)
-                    })
-                    .map_or(usize::MAX, |index| index + 1)
-            };
-            (tab.hidden, space, group)
-        };
-        self.ivars().tabs.borrow_mut().sort_by_key(rank);
-    }
-
-    fn move_tab_after_active(&self, id: TabId) {
-        let mut tabs = self.ivars().tabs.borrow_mut();
-        let active = self.ivars().active_tab.get();
-        let Some(from) = tabs.iter().position(|t| t.id == id) else {
-            return;
-        };
-        let tab = tabs.remove(from);
-        let to = active
-            .and_then(|active| tabs.iter().position(|t| t.id == active))
-            .map_or(tabs.len(), |index| index + 1);
-        tabs.insert(to, tab);
+    /// Follows changes to the order of spaces and folders.
+    pub(crate) fn sync_spaces(&self) {
+        self.ivars().tabs.borrow_mut().sync_spaces();
     }
 
     pub(crate) fn open_in_new_tab(&self, text: &str) {
@@ -391,8 +347,15 @@ impl WindowController {
 
     pub(crate) fn add_tab(&self, scope: Scope, url: Option<&Url>) -> Retained<WKWebView> {
         let configuration = self.configuration_for(&scope);
-        self.insert_tab(scope, &configuration, url, None, Activation::Foreground)
-            .1
+        self.insert_tab(
+            scope,
+            &configuration,
+            url,
+            None,
+            Activation::Foreground,
+            Placement::End,
+        )
+        .1
     }
 
     /// Adds an empty tab in `scope` right after the active tab (for links). `configuration` may be
@@ -403,10 +366,15 @@ impl WindowController {
         configuration: &WKWebViewConfiguration,
         activation: Activation,
     ) -> Retained<WKWebView> {
-        let (id, web_view) =
-            self.insert_tab(scope, configuration, None, None, Activation::Background);
-        self.move_tab_after_active(id);
-        self.sort_tabs_by_space();
+        let placement = self.active_tab().map_or(Placement::End, Placement::After);
+        let (id, web_view) = self.insert_tab(
+            scope,
+            configuration,
+            None,
+            None,
+            Activation::Background,
+            placement,
+        );
         match activation {
             Activation::Foreground => self.activate_tab(id),
             Activation::Background | Activation::Hidden => {
@@ -424,6 +392,7 @@ impl WindowController {
         url: Option<&Url>,
         pending: Option<session::SavedTab>,
         activation: Activation,
+        placement: Placement<TabId>,
     ) -> (TabId, Retained<WKWebView>) {
         let mtm = self.mtm();
         let container = self.ivars().container.get().expect("window is open");
@@ -485,7 +454,7 @@ impl WindowController {
             },
             |p| (p.chat, p.terminal, p.chat_session.clone()),
         );
-        self.ivars().tabs.borrow_mut().push(Tab {
+        let tab = Tab {
             id,
             web_view: web_view.clone(),
             favicon: pending
@@ -510,8 +479,8 @@ impl WindowController {
             chat_session,
             terminal: None,
             terminal_restore,
-        });
-        self.sort_tabs_by_space();
+        };
+        self.ivars().tabs.borrow_mut().add(tab, placement);
         self.notify_extension_tab_opened(id);
         if let Some(url) = url {
             load(&web_view, url);
@@ -526,12 +495,9 @@ impl WindowController {
     /// Tells extensions tab `id` closes and removes it from the list; pass the tab to
     /// `release_tab` afterwards.
     pub(super) fn take_tab(&self, id: TabId) -> Option<(usize, Tab)> {
-        if !self.ivars().tabs.borrow().iter().any(|t| t.id == id) {
-            return None;
-        }
+        self.ivars().tabs.borrow().find(id)?;
         self.notify_extension_tab_closing(id, false);
-        let index = self.ivars().tabs.borrow().iter().position(|t| t.id == id)?;
-        Some((index, self.ivars().tabs.borrow_mut().remove(index)))
+        self.ivars().tabs.borrow_mut().take(id)
     }
 
     /// Releases what a removed tab holds: its web view, cached translations and, unless the
@@ -584,16 +550,8 @@ impl WindowController {
         // The terminal shell exits with the tab; the conversation is kept and can be reopened from the chat list.
         self.release_tab(&tab, Teardown::Closed);
 
-        if self.ivars().active_tab.get() == Some(id) {
-            self.ivars().active_tab.set(None);
-            let next = {
-                let tabs = self.ivars().tabs.borrow();
-                tabs.get(index)
-                    .or_else(|| tabs.get(index.wrapping_sub(1)))
-                    .filter(|t| !t.hidden)
-                    .or_else(|| tabs.iter().rfind(|t| !t.hidden))
-                    .map(|t| t.id)
-            };
+        if self.active_tab().is_none() {
+            let next = self.ivars().tabs.borrow().layout().successor(index);
             if let Some(next) = next {
                 self.activate_tab(next);
             }
@@ -648,13 +606,8 @@ impl WindowController {
 
     /// Moves a hidden tab into the sidebar; activating the tab does this too.
     fn show_hidden_tab(&self, id: TabId) {
-        let changed = {
-            let mut tabs = self.ivars().tabs.borrow_mut();
-            let tab = tabs.iter_mut().find(|t| t.id == id && t.hidden);
-            tab.map(|t| t.hidden = false).is_some()
-        };
+        let changed = self.ivars().tabs.borrow_mut().show(id);
         if changed {
-            self.sort_tabs_by_space();
             self.refresh_tab_list();
             save_all_sessions();
         }
@@ -696,6 +649,7 @@ impl WindowController {
             } else {
                 Activation::Background
             },
+            Placement::End,
         );
         save_all_sessions();
         id
@@ -704,7 +658,7 @@ impl WindowController {
     /// Marks a tab as operated by the agent. While operated, it stays layered under the active tab so it
     /// isn't throttled when hidden, and focus changes in the page don't steal the user's input focus.
     pub(crate) fn set_agent_operating(&self, id: TabId, operating: bool) {
-        let active = self.ivars().active_tab.get();
+        let active = self.active_tab();
         let mut tabs = self.ivars().tabs.borrow_mut();
         let Some(tab) = tabs.iter_mut().find(|t| t.id == id) else {
             return;
@@ -725,7 +679,7 @@ impl WindowController {
     }
 
     pub(crate) fn agent_tabs(&self) -> Vec<AgentTab> {
-        let active = self.ivars().active_tab.get();
+        let active = self.active_tab();
         self.ivars()
             .tabs
             .borrow()
@@ -757,12 +711,12 @@ impl WindowController {
 
     pub(crate) fn activate_tab(&self, id: TabId) {
         // A tab closed meanwhile (e.g. while ⌃⇥ was held) must not hide every page.
-        if !self.ivars().tabs.borrow().iter().any(|t| t.id == id) {
+        if self.ivars().tabs.borrow().find(id).is_none() {
             return;
         }
         self.show_hidden_tab(id);
         // Switching tabs while settings are open closes settings to show the tab.
-        if self.ivars().active_tab.get() != Some(id) {
+        if self.active_tab() != Some(id) {
             self.close_settings();
         }
         if let Some(find_bar) = self.ivars().find_bar.get() {
@@ -790,7 +744,7 @@ impl WindowController {
         }
         let Some(web_view) = active else { return };
         // The previous tab's sleep timer starts when it stops being shown.
-        let previous = self.ivars().active_tab.get();
+        let previous = self.active_tab();
         if let Some(previous) = previous {
             self.touch_tab(previous);
             if previous != id {
@@ -798,7 +752,7 @@ impl WindowController {
             }
         }
         self.picture_in_picture_on_return(id);
-        self.ivars().active_tab.set(Some(id));
+        self.ivars().tabs.borrow_mut().select(id);
         self.touch_tab(id);
         self.notify_extension_tab_activated(id, previous);
         self.refresh_extension_buttons();
@@ -810,7 +764,7 @@ impl WindowController {
             .find(|t| t.id == id)
             .and_then(|t| t.scope.space().cloned());
         if let Some(space) = space {
-            self.ivars().collapsed_spaces.borrow_mut().remove(&space);
+            self.ivars().tabs.borrow_mut().set_collapsed(&space, false);
         }
         // Expand a collapsed folder or Split View group containing the tab, except on the first
         // activation after restore, which keeps the saved collapse state.
@@ -837,26 +791,22 @@ impl WindowController {
     }
 
     pub(crate) fn activate_tab_number(&self, number: usize) {
-        let count = self.shown_tab_count();
-        if let Some(index) = tabs::index_for_number(number, count) {
-            self.activate_tab_at(index);
+        let id = self.ivars().tabs.borrow().layout().numbered(number);
+        if let Some(id) = id {
+            self.activate_tab(id);
         }
     }
 
     pub(crate) fn activate_neighbor_tab(&self, neighbor: Neighbor) {
-        let index = {
-            let tabs = self.ivars().tabs.borrow();
+        let id = self.active_tab().and_then(|active| {
             self.ivars()
-                .active_tab
-                .get()
-                .and_then(|id| tabs.iter().position(|t| t.id == id))
-                .and_then(|current| {
-                    let count = tabs.iter().filter(|t| !t.hidden).count();
-                    tabs::neighbor_index(current, count, neighbor)
-                })
-        };
-        if let Some(index) = index {
-            self.activate_tab_at(index);
+                .tabs
+                .borrow()
+                .layout()
+                .neighbor(active, neighbor)
+        });
+        if let Some(id) = id {
+            self.activate_tab(id);
         }
     }
 
@@ -878,7 +828,7 @@ impl WindowController {
     }
 
     pub(crate) fn active_web_view(&self) -> Option<Retained<WKWebView>> {
-        let active = self.ivars().active_tab.get()?;
+        let active = self.active_tab()?;
         self.ivars()
             .tabs
             .borrow()

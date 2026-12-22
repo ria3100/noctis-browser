@@ -19,6 +19,7 @@
 //! Dragging a tab onto the left or right edge of the page forms a Split View with the tab that was
 //! shown before the drag, the dragged tab on that side.
 
+use noctis_core::tab_layout::{Placement, Section};
 use std::ptr::NonNull;
 
 use block2::RcBlock;
@@ -93,7 +94,7 @@ impl WindowController {
             snapshot: None,
             grab_offset: 0.0,
             merge: None,
-            previous: self.ivars().active_tab.get().filter(|active| *active != id),
+            previous: self.active_tab().filter(|active| *active != id),
             edge: None,
         }));
         self.activate_tab(id);
@@ -303,49 +304,57 @@ impl WindowController {
             self.unsplit();
         }
         let split = self.ivars().split.get();
-        let mut tabs = self.ivars().tabs.borrow_mut();
-        let Some(dragged) = tabs.get(from) else {
-            return false;
-        };
-        let pinned = dragged.pinned;
-        let scope = dragged.scope.clone();
-        // Folder a row is shown in; the right tab of a Split View is shown with the left tab.
-        let shown_folder = |index: usize| {
-            let tab = tabs.get(index)?;
-            let lead = split
-                .filter(|(_, right)| *right == tab.id)
-                .and_then(|(left, _)| tabs.iter().find(|t| t.id == left))
-                .unwrap_or(tab);
-            lead.folder.clone().filter(|_| !lead.pinned)
-        };
-        let (to, folder) = match target {
-            DropTarget::Row(index) => (*index, shown_folder(*index)),
-            DropTarget::Folder(folder) => {
-                let first = tabs.iter().position(|t| {
-                    t.id != id && !t.pinned && t.folder.as_deref() == Some(folder.as_str())
-                });
-                (first.unwrap_or(from), Some(folder.clone()))
+        let (section, placement) = {
+            let tabs = self.ivars().tabs.borrow();
+            let Some(dragged) = tabs.get(from) else {
+                return false;
+            };
+            if *target == DropTarget::Row(from) {
+                // The order is unchanged, but leaving the pair still requires a refresh.
+                return leaves_split;
             }
-            DropTarget::End => {
-                // Hidden tabs are kept after every shown tab, so they are not the end of the list.
-                let last = tabs.iter().rposition(|t| t.scope == scope && !t.hidden);
-                (last.unwrap_or(from), None)
+            // Section a row is shown in; the right tab of a Split View is shown with the left tab.
+            let shown_section = |tab: &super::Tab| {
+                let lead = split
+                    .filter(|(_, right)| *right == tab.id)
+                    .and_then(|(left, _)| tabs.find(left))
+                    .unwrap_or(tab);
+                match &lead.folder {
+                    Some(folder) if !lead.pinned => Section::Folder(folder.clone()),
+                    _ => Section::Loose,
+                }
+            };
+            match target {
+                DropTarget::Row(index) => {
+                    let Some(other) = tabs.get(*index) else {
+                        return false;
+                    };
+                    let section = if dragged.pinned {
+                        Section::Pinned
+                    } else {
+                        shown_section(other)
+                    };
+                    let placement = if *index > from {
+                        Placement::After(other.id)
+                    } else {
+                        Placement::Before(other.id)
+                    };
+                    (section, placement)
+                }
+                DropTarget::Folder(folder) => (Section::Folder(folder.clone()), Placement::Start),
+                DropTarget::End => (Section::Loose, Placement::End),
             }
         };
-        let folder = if pinned {
-            tabs[from].folder.clone()
-        } else {
-            folder
+        let folder = match &section {
+            Section::Folder(folder) => Some(folder.clone()),
+            Section::Pinned | Section::Loose => None,
         };
-        if to == from && tabs[from].folder == folder {
-            // The order is unchanged, but leaving the pair still requires a refresh.
-            return leaves_split;
-        }
-        let mut tab = tabs.remove(from);
-        let to = to.min(tabs.len());
-        tab.folder.clone_from(&folder);
-        tabs.insert(to, tab);
-        drop(tabs);
+        let (scope, to) = {
+            let mut tabs = self.ivars().tabs.borrow_mut();
+            tabs.move_tab(id, section, placement);
+            let to = tabs.iter().position(|t| t.id == id).unwrap_or(from);
+            (tabs.find(id).map(|t| t.scope.clone()), to)
+        };
         let mut rows = self.ivars().tab_rows.borrow_mut();
         if from < rows.len() {
             let row = rows.remove(from);
@@ -353,7 +362,9 @@ impl WindowController {
             rows.insert(to, row);
         }
         drop(rows);
-        if let (Some(folder), Some(space)) = (&folder, scope.space()) {
+        if let (Some(folder), Some(space)) =
+            (&folder, scope.as_ref().and_then(crate::space::Scope::space))
+        {
             super::tab_groups::expand_folder(space, folder);
         }
         true
@@ -375,14 +386,15 @@ impl WindowController {
         {
             let mut tabs = self.ivars().tabs.borrow_mut();
             let mut rows = self.ivars().tab_rows.borrow_mut();
-            if from == to || from.max(to) >= tabs.len().min(rows.len()) || tabs[to].id != partner {
+            if from == to
+                || from.max(to) >= rows.len()
+                || tabs.get(to).map(|t| t.id) != Some(partner)
+            {
                 return false;
             }
-            let (folder_from, folder_to) = (tabs[from].folder.clone(), tabs[to].folder.clone());
-            tabs.swap(from, to);
+            // Each keeps the place and section of the other.
+            tabs.swap(id, partner);
             rows.swap(from, to);
-            tabs[from].folder = folder_from;
-            tabs[to].folder = folder_to;
         }
         self.ivars().split.set(Some((right, left)));
         self.layout_content();

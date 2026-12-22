@@ -308,7 +308,7 @@ impl WindowController {
         let Some(address_box) = self.ivars().address_box.get() else {
             return;
         };
-        let active = self.ivars().active_tab.get();
+        let active = self.active_tab();
         let split = self.ivars().split.get().zip(self.split_partner());
         let titlebar = self.titlebar_view();
         let layout = match (split, self.split_address_geometry(), &titlebar) {

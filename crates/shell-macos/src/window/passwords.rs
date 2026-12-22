@@ -138,7 +138,7 @@ impl WindowController {
         let Some(button) = self.ivars().password_button.get() else {
             return;
         };
-        let active = self.ivars().active_tab.get();
+        let active = self.active_tab();
         let found = self
             .ivars()
             .tabs

@@ -123,7 +123,7 @@ impl WindowController {
     }
 
     fn sleep_idle_tabs(&self, after: Duration) {
-        let active = self.ivars().active_tab.get();
+        let active = self.active_tab();
         let partner = self.split_partner();
         let idle: Vec<TabId> = self
             .ivars()
@@ -144,7 +144,7 @@ impl WindowController {
     }
 
     pub(crate) fn can_sleep_tab(&self, id: TabId) -> bool {
-        if Some(id) == self.ivars().active_tab.get() || Some(id) == self.split_partner() {
+        if Some(id) == self.active_tab() || Some(id) == self.split_partner() {
             return false;
         }
         self.ivars()
@@ -192,7 +192,7 @@ impl WindowController {
             self.remember_error_page(web_view.load_html(&html, url.as_deref()));
             return;
         }
-        let shown = Some(id) == self.ivars().active_tab.get() || Some(id) == self.split_partner();
+        let shown = Some(id) == self.active_tab() || Some(id) == self.split_partner();
         let agent = self
             .ivars()
             .tabs

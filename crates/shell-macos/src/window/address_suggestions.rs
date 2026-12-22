@@ -93,7 +93,7 @@ impl WindowController {
 
     /// Open tabs in windows of the same kind whose title or URL contains every typed word.
     fn tab_entries(&self, typed: &str) -> Vec<Entry> {
-        let active = self.ivars().active_tab.get();
+        let active = self.active_tab();
         let private = self.is_private();
         let mut entries = Vec::new();
         for controller in super::all_controllers() {

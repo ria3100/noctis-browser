@@ -160,7 +160,7 @@ pub(crate) struct Bar {
 impl WindowController {
     /// Develop menu: toggles the mode for the active tab.
     pub(crate) fn toggle_responsive_design_mode(&self) {
-        let Some(active) = self.ivars().active_tab.get() else {
+        let Some(active) = self.active_tab() else {
             return;
         };
         let (web_view, emulation) = {
@@ -184,7 +184,7 @@ impl WindowController {
     }
 
     fn active_emulation(&self) -> Option<Emulation> {
-        let active = self.ivars().active_tab.get()?;
+        let active = self.active_tab()?;
         self.ivars()
             .tabs
             .borrow()
@@ -194,7 +194,7 @@ impl WindowController {
     }
 
     fn update_emulation(&self, change: impl FnOnce(&mut Emulation)) {
-        let Some(active) = self.ivars().active_tab.get() else {
+        let Some(active) = self.active_tab() else {
             return;
         };
         let changed = {

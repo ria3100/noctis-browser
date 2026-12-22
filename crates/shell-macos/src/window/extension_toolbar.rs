@@ -79,7 +79,7 @@ impl WindowController {
     /// The extension's action icon for the current tab.
     fn extension_icon(&self, context: &WKWebExtensionContext) -> Option<Retained<NSImage>> {
         let size = NSSize::new(EXTENSION_ICON_SIZE, EXTENSION_ICON_SIZE);
-        let tab = self.ivars().active_tab.get().map(tab_object);
+        let tab = self.active_tab().map(tab_object);
         // SAFETY: Only reads values from a loaded context.
         unsafe {
             context
@@ -91,7 +91,7 @@ impl WindowController {
 
     /// Extension name and badge text.
     fn extension_label(&self, context: &WKWebExtensionContext) -> (String, String) {
-        let tab = self.ivars().active_tab.get().map(tab_object);
+        let tab = self.active_tab().map(tab_object);
         // SAFETY: Only reads values from a loaded context.
         unsafe {
             let action = context.actionForTab(tab.as_deref());
@@ -325,7 +325,7 @@ impl WindowController {
         else {
             return;
         };
-        let tab = self.ivars().active_tab.get().map(tab_object);
+        let tab = self.active_tab().map(tab_object);
         // SAFETY: Main thread; only notifies the extension. The delegate presents any popup.
         unsafe { context.performActionForTab(tab.as_deref()) };
     }

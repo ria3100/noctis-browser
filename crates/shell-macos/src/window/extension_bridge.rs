@@ -101,7 +101,7 @@ define_class!(
         #[unsafe(method(isSelectedForWebExtensionContext:))]
         fn is_selected(&self, _context: &WKWebExtensionContext) -> bool {
             let id = self.ivars().id;
-            owner_of(id).is_some_and(|c| c.ivars().active_tab.get() == Some(id))
+            owner_of(id).is_some_and(|c| c.active_tab() == Some(id))
         }
 
         #[unsafe(method(isLoadingCompleteForWebExtensionContext:))]
@@ -243,7 +243,7 @@ define_class!(
         ) -> Option<Retained<ProtocolObject<dyn WKWebExtensionTab>>> {
             let key = key_of_context(context);
             let owner = self.ivars().owner.load();
-            let active = owner.as_ref().and_then(|o| o.ivars().active_tab.get());
+            let active = owner.as_ref().and_then(|o| o.active_tab());
             owner.zip(active).and_then(|(owner, active)| {
                 owner
                     .extension_tab_ids(key.as_ref())
@@ -602,7 +602,14 @@ fn open_tab(
     } else {
         crate::window::Activation::Background
     };
-    let (id, _) = window.insert_tab(scope, &configuration, url.as_ref(), None, activation);
+    let (id, _) = window.insert_tab(
+        scope,
+        &configuration,
+        url.as_ref(),
+        None,
+        activation,
+        noctis_core::tab_layout::Placement::End,
+    );
     Some(tab_object(id))
 }
 
@@ -637,7 +644,7 @@ fn open_window(
         return Some(window_object(&window));
     };
     let window = crate::app::open_browser_window(mtm, None, None, kind);
-    let first_tab = window.ivars().active_tab.get();
+    let first_tab = window.active_tab();
     window.add_tab(scope.clone(), urls.next().as_ref());
     for url in urls {
         window.add_tab(scope.clone(), Some(&url));

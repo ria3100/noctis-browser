@@ -666,7 +666,7 @@ impl WindowController {
             0.0
         };
         row.title.set_clear_inset(inset);
-        let fill = if self.ivars().active_tab.get() == Some(tab.id) {
+        let fill = if self.active_tab() == Some(tab.id) {
             crate::ui::label_fill_color(ADDRESS_BAR_FILL_ALPHA, ACTIVE_ROW_DARK_FILL_ALPHA)
         } else if hovered {
             crate::ui::label_fill_color(HOVERED_ROW_FILL_ALPHA, HOVERED_ROW_DARK_FILL_ALPHA)
@@ -691,7 +691,7 @@ impl WindowController {
             tab_list.removeArrangedSubview(&row.background);
             row.background.removeFromSuperview();
         }
-        let active = self.ivars().active_tab.get();
+        let active = self.active_tab();
         let compact = self.ivars().sidebar_compact.get();
         let text_alpha = if compact { 0.0 } else { 1.0 };
         if let Some(new_tab) = self.ivars().sidebar_new_tab_title.get() {
@@ -877,7 +877,7 @@ impl WindowController {
 /// Favicon leading inset. Tabs in folders are indented; both Split View tabs follow the left tab's
 /// folder. No indentation in compact mode.
 fn row_indent(
-    tabs: &[super::Tab],
+    tabs: &super::tab_list::TabList,
     tab: &super::Tab,
     split: Option<(super::TabId, super::TabId)>,
     compact: bool,
@@ -888,7 +888,7 @@ fn row_indent(
     let split_right = split.is_some_and(|(_, right)| right == tab.id);
     let lead = split
         .filter(|_| split_right)
-        .and_then(|(left, _)| tabs.iter().find(|t| t.id == left))
+        .and_then(|(left, _)| tabs.find(left))
         .unwrap_or(tab);
     let folder = if lead.folder.is_some() && !lead.pinned {
         super::tab_groups::FOLDER_INDENT

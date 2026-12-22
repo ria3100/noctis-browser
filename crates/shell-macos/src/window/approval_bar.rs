@@ -110,7 +110,7 @@ impl WindowController {
 
     /// Shows the oldest confirmation for the active tab, if any.
     pub(crate) fn refresh_approval_bar(&self) {
-        let active = self.ivars().active_tab.get().map(super::TabId::raw);
+        let active = self.active_tab().map(super::TabId::raw);
         let current = PENDING.with(|pending| {
             pending
                 .borrow()

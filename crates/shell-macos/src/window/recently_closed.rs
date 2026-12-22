@@ -4,6 +4,7 @@
 
 //! History > Recently Closed: closed tabs of the front normal window and closed normal windows.
 
+use noctis_core::tab_layout::Placement;
 use std::cell::RefCell;
 
 use objc2::rc::Retained;
@@ -196,22 +197,25 @@ impl WindowController {
         };
         let scope = self.scope_for_new_tab(closed.saved.space.as_ref());
         let configuration = self.configuration_for(&scope);
+        // Before the first tab of the same space now at or after the former index.
+        let placement = {
+            let tabs = self.ivars().tabs.borrow();
+            let layout = tabs.layout();
+            layout
+                .order()
+                .into_iter()
+                .skip(closed.index)
+                .find(|t| layout.scope_of(*t) == Some(&scope))
+                .map_or(Placement::End, Placement::Before)
+        };
         let (id, _) = self.insert_tab(
             scope,
             &configuration,
             None,
             Some(closed.saved),
             super::Activation::Background,
+            placement,
         );
-        {
-            let mut tabs = self.ivars().tabs.borrow_mut();
-            if let Some(from) = tabs.iter().position(|t| t.id == id) {
-                let tab = tabs.remove(from);
-                let index = closed.index.min(tabs.len());
-                tabs.insert(index, tab);
-            }
-        }
-        self.sort_tabs_by_space();
         self.activate_tab(id);
         if let Some(window) = self.ivars().window.get()
             && let Some(web_view) = self.active_web_view()

@@ -11,7 +11,7 @@
 use std::cell::RefCell;
 
 use block2::RcBlock;
-use objc2::{DefinedClass as _, Message as _, msg_send, sel};
+use objc2::{Message as _, msg_send, sel};
 use objc2_foundation::{NSString, NSUserDefaults};
 use objc2_web_kit::{WKMediaPlaybackState, WKWebView};
 
@@ -89,7 +89,7 @@ impl WindowController {
 
     /// Whether tab `id` is on screen: the active tab or its Split View partner.
     fn is_tab_shown(&self, id: TabId) -> bool {
-        let active = self.ivars().active_tab.get();
+        let active = self.active_tab();
         active == Some(id) || active.is_some_and(|a| self.split_partner_of(a) == Some(id))
     }
 

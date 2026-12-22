@@ -277,7 +277,7 @@ impl WindowController {
 
     /// Tab owning the bottom terminal and agent column: the left tab in Split View, else the current tab.
     pub(crate) fn panel_tab(&self) -> Option<TabId> {
-        let active = self.ivars().active_tab.get()?;
+        let active = self.active_tab()?;
         Some(
             self.ivars()
                 .split

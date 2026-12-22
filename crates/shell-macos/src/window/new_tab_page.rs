@@ -657,7 +657,7 @@ impl WindowController {
     /// Overlays the new tab page if the active tab (or either Split View tab) has nothing loaded.
     pub(crate) fn refresh_new_tab_page(&self) {
         let ivars = self.ivars();
-        let candidates = [ivars.active_tab.get(), self.split_partner()];
+        let candidates = [self.active_tab(), self.split_partner()];
         let blank = {
             let tabs = ivars.tabs.borrow();
             candidates.into_iter().flatten().find_map(|id| {
