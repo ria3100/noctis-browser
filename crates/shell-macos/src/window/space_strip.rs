@@ -97,11 +97,16 @@ impl WindowController {
         let label = tr!("spaces-new-space");
         let add = secondary_symbol_button(mtm, "plus", &label, self, sel!(newSpace:));
         add.setToolTip(Some(&NSString::from_str(&label)));
+        // Private windows have no spaces to switch between.
+        scroll.setHidden(self.is_private());
+        let height = if self.is_private() {
+            0.0
+        } else {
+            SPACE_STRIP_HEIGHT
+        };
         let clip = scroll.contentView();
         for constraint in [
-            scroll
-                .heightAnchor()
-                .constraintEqualToConstant(SPACE_STRIP_HEIGHT),
+            scroll.heightAnchor().constraintEqualToConstant(height),
             document
                 .topAnchor()
                 .constraintEqualToAnchor(&clip.topAnchor()),

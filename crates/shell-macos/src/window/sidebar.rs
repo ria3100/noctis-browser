@@ -90,7 +90,6 @@ pub(crate) const ROW_TITLE_FONT_SIZE: f64 = 14.0;
 const TAB_LIST_SPACING: f64 = 8.0;
 /// Space above and below the row of space icons.
 const SPACE_STRIP_GAP: f64 = 4.0;
-/// Inset of the view button from the sidebar padding, matching the + of space headers.
 /// Space between the row of space icons and the view button after it.
 const MODE_BUTTON_GAP: f64 = 4.0;
 /// Space between a private window's New Tab row and the tab list.
