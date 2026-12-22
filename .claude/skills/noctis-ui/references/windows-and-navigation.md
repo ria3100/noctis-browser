@@ -102,7 +102,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
 - Tabs are grouped by space (`window/spaces.rs`). Each window has a current space (`noctis_core::tab_layout::Layout::current`,
   switched by `switch_space` in `window/space_switch.rs`), and the sidebar lists the spaces `space::shown_spaces` returns
   for it (`noctis_core::space_nav`, by the profile's `SidebarMode`): in the one-space view only the current space, whose header
-  (`SPACE_HEADER_HEIGHT` 28pt; the name, or `spaces-header-in-profile` ("Home - Main") with several profiles, `HEADER_LEADING` from the edge, truncated at the end with the whole in the tooltip, "+"; in compact mode only the name's first character, `first_character`, with the space's mark from `make_corner_dot`) has no chevron and does nothing when clicked; in the all-spaces
+  (`SPACE_HEADER_HEIGHT` 28pt; the name, or `spaces-header-in-profile` ("Space - Main") with several profiles, `HEADER_LEADING` from the edge, truncated at the end with the whole in the tooltip, "+"; in compact mode only the name's first character, `first_character`, with the space's mark from `make_corner_dot`) has no chevron and does nothing when clicked; in the all-spaces
   view every space of the current profile, each header with a chevron button (`toggleSpaceCollapse:`) and the current one emphasized
   (`labelColor` text, `CURRENT_HEADER_FILL_ALPHA` fill). Clicking a header (or VoiceOver press) makes its space current (`space_header_pressed`).
   Views of spaces not listed stay in the stack, hidden. Private windows show no headers.
@@ -286,7 +286,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
 - "External Agents" (「外部のエージェント」) in the "Agent" settings pane (`window/agent_client_settings.rs`). After the Allow agent connections switch, "Space for External Agents" (「外部のエージェントの接続先」) is a popup of spaces
   (NSUserDefaults `AgentDefaultSpace`; used when `NOCTIS_CONNECT_SPACE` is unset). Until it is chosen, a first connection naming nothing
   is asked with `agent/space_offer.rs`: the usual NSAlert with an accessory view (Profile pop-up only with several profiles, two radio buttons
-  "Use “Home”" / "Create a Space for Agents (Agents)" with a small note below; deciding is `noctis_core::agent_space`).
+  "Use “Space”" / "Create a Space for Agents (Agents)" with a small note below; deciding is `noctis_core::agent_space`).
   `NOCTIS_CONNECT_SPACE=<profile>/agents` for a space not made yet gets a plain NSAlert (`space_offer::ask_create`, "Create and Allow").
   The next row, "Space per Project", stacks a spaces popup over a selectable monospaced `NOCTIS_CONNECT_SPACE=…` label and a Copy button
   (targets from `agent_space::connect_targets`; choosing saves nothing; rebuilt by `spaces_changed`). Rows for Claude Code, Claude Desktop, Codex, Cursor, Gemini CLI and OpenCode

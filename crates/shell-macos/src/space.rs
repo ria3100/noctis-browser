@@ -23,8 +23,8 @@ use noctis_storage::data_dir::{self, DataDir};
 /// Names and keys of the profile and space created when there is none, the same in every language.
 const INITIAL_PROFILE_NAME: &str = "Main";
 const INITIAL_PROFILE_KEY: &str = "main";
-const INITIAL_SPACE_NAME: &str = "Home";
-const INITIAL_SPACE_KEY: &str = "home";
+const INITIAL_SPACE_NAME: &str = "Space";
+const INITIAL_SPACE_KEY: &str = "space";
 
 /// Under the temp folder, so the temporary profile never writes to the user's home.
 const TEMPORARY_WORK_HOME: &str = "noctis-spaces";
@@ -566,10 +566,13 @@ mod tests {
             (profile.name.as_str(), profile.key.as_str()),
             ("Main", "main")
         );
-        assert_eq!((space.name.as_str(), space.key.as_str()), ("Home", "home"));
+        assert_eq!(
+            (space.name.as_str(), space.key.as_str()),
+            ("Space", "space")
+        );
         assert_eq!(
             registry.working_folder(std::path::Path::new("/Users/me"), &space.id),
-            Some(std::path::PathBuf::from("/Users/me/.noctis/main/home"))
+            Some(std::path::PathBuf::from("/Users/me/.noctis/main/space"))
         );
     }
 }

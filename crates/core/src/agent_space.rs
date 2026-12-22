@@ -168,7 +168,7 @@ mod tests {
     }
 
     fn registry() -> Registry {
-        Registry::new(profile(P1, "main"), space(S1, P1, "home"))
+        Registry::new(profile(P1, "main"), space(S1, P1, "space"))
     }
 
     const FIRST: Request = Request {
@@ -298,7 +298,7 @@ mod tests {
         assert_eq!(
             lines,
             [
-                "NOCTIS_CONNECT_SPACE=main/home",
+                "NOCTIS_CONNECT_SPACE=main/space",
                 "NOCTIS_CONNECT_SPACE=work/agents",
                 "NOCTIS_CONNECT_SPACE=main/agents",
             ]

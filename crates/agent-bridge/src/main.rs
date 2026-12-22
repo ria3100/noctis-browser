@@ -180,7 +180,7 @@ fn refusal_message(reason: &str) -> String {
     let (reason, detail) = reason.split_once(' ').unwrap_or((reason, ""));
     match reason {
         "malformed-space" => format!(
-            "{ACTION_NEEDED} NOCTIS_CONNECT_SPACE must be a profile key and a space key joined by a slash, such as main/home. Set it to one of these, or remove it to connect to the space chosen for external agents in Noctis Settings > Agent: {}",
+            "{ACTION_NEEDED} NOCTIS_CONNECT_SPACE must be a profile key and a space key joined by a slash, such as main/space. Set it to one of these, or remove it to connect to the space chosen for external agents in Noctis Settings > Agent: {}",
             space_list(detail)
         ),
         "unknown-space" => format!(
