@@ -35,8 +35,6 @@ spaces-editor-key-note =
     작업 폴더(~/.noctis/…)와, 프로필 키와 함께 외부 에이전트의 NOCTIS_CONNECT_SPACE(프로필/스페이스)에 사용됩니다.
 spaces-editor-key-taken = 다른 스페이스에서 이미 사용 중인 키입니다.
 spaces-editor-key-folder-exists = 이 키의 작업 폴더가 이미 있습니다.
-spaces-editor-icon = 아이콘:
-spaces-editor-color = 색상:
 
 spaces-delete-last = 마지막 스페이스는 삭제할 수 없습니다
 spaces-delete-title = ‘{ $name }’을(를) 삭제하겠습니까?
@@ -44,30 +42,6 @@ spaces-delete-description = 이 스페이스의 탭이 닫히고, 실행 중인 
 spaces-delete-description-keep-data = 이 스페이스의 탭이 닫히고, 실행 중인 터미널이 종료되며, 대화와 레시피가 삭제됩니다. 쿠키, 사이트 데이터, 방문 기록, 책갈피는 다른 스페이스와 공유하므로 유지됩니다. 작업 폴더는 유지됩니다. 이 작업은 실행 취소할 수 없습니다.
 spaces-delete = 삭제
 
-spaces-icon-person = 사람
-spaces-icon-briefcase = 서류 가방
-spaces-icon-house = 집
-spaces-icon-book = 책
-spaces-icon-graduationcap = 학교
-spaces-icon-hammer = 망치
-spaces-icon-paintbrush = 붓
-spaces-icon-flask = 플라스크
-spaces-icon-cart = 카트
-spaces-icon-airplane = 비행기
-spaces-icon-gamecontroller = 게임
-spaces-icon-music-note = 음악
-spaces-icon-heart = 하트
-spaces-icon-star = 별
-
-spaces-color-blue = 파란색
-spaces-color-purple = 보라색
-spaces-color-pink = 분홍색
-spaces-color-red = 빨간색
-spaces-color-orange = 주황색
-spaces-color-yellow = 노란색
-spaces-color-green = 초록색
-spaces-color-teal = 청록색
-spaces-color-gray = 회색
 spaces-show-working-folder = Finder에서 작업 폴더 보기
 spaces-working-folder-failed = 작업 폴더를 만들 수 없습니다
 spaces-key-change-failed = 키를 변경할 수 없습니다

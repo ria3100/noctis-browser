@@ -34,8 +34,6 @@ spaces-editor-key-note =
     作業フォルダ（~/.noctis/…）と、外部エージェントの環境変数 NOCTIS_CONNECT_SPACE（プロファイル/スペースのキー）に使います。
 spaces-editor-key-taken = このキーはほかのスペースで使われています。
 spaces-editor-key-folder-exists = このキーの作業フォルダがすでにあります。
-spaces-editor-icon = アイコン:
-spaces-editor-color = 色:
 
 spaces-delete-last = 最後のスペースは削除できません
 spaces-delete-title = 「{ $name }」を削除しますか？
@@ -43,30 +41,6 @@ spaces-delete-description = このスペースのタブを閉じ、実行中の�
 spaces-delete-description-keep-data = このスペースのタブを閉じ、実行中のターミナルを終了し、会話とレシピを削除します。Cookie・サイトのデータ・履歴・ブックマークはほかのスペースと共有しているため、削除しません。作業フォルダは残ります。この操作は取り消せません。
 spaces-delete = 削除
 
-spaces-icon-person = 人
-spaces-icon-briefcase = かばん
-spaces-icon-house = 家
-spaces-icon-book = 本
-spaces-icon-graduationcap = 学校
-spaces-icon-hammer = ハンマー
-spaces-icon-paintbrush = 筆
-spaces-icon-flask = フラスコ
-spaces-icon-cart = カート
-spaces-icon-airplane = 飛行機
-spaces-icon-gamecontroller = ゲーム
-spaces-icon-music-note = 音楽
-spaces-icon-heart = ハート
-spaces-icon-star = 星
-
-spaces-color-blue = 青
-spaces-color-purple = 紫
-spaces-color-pink = ピンク
-spaces-color-red = 赤
-spaces-color-orange = オレンジ
-spaces-color-yellow = 黄
-spaces-color-green = 緑
-spaces-color-teal = ティール
-spaces-color-gray = グレー
 spaces-show-working-folder = 作業フォルダを Finder で表示
 spaces-working-folder-failed = 作業フォルダを作成できませんでした
 spaces-key-change-failed = キーを変更できませんでした

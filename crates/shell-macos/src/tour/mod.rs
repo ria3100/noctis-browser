@@ -311,22 +311,6 @@ define_class!(
             }
         }
 
-        #[unsafe(method(tourSpaceColorChanged:))]
-        fn space_color_changed(&self, sender: &NSPopUpButton) {
-            let color = usize::try_from(sender.indexOfSelectedItem())
-                .ok()
-                .and_then(|i| crate::space::SpaceColor::ALL.get(i).copied());
-            if let Some(color) = color
-                && let Some(mut space) = crate::space::get(&crate::space::first_id())
-            {
-                space.color = color;
-                if crate::space::update(&space).is_ok() {
-                    crate::window::spaces_changed();
-                }
-                self.refresh_preview();
-            }
-        }
-
         #[unsafe(method(tourSearchEngineChanged:))]
         fn search_engine_changed(&self, sender: &NSPopUpButton) {
             if let Some(engine) = usize::try_from(sender.indexOfSelectedItem())

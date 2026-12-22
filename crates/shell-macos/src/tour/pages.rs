@@ -18,7 +18,6 @@ use objc2_foundation::{NSRect, NSSize, NSString};
 use super::{ClientRow, TourController, WINDOW_WIDTH, preview};
 use crate::agent::client_config::{self, Client};
 use crate::cocoa::button;
-use crate::space::ColorStyle as _;
 use crate::ui::form;
 use crate::ui::{FlippedView, symbol_image};
 
@@ -575,19 +574,6 @@ impl TourController {
             .iter()
             .position(|t| *t == theme)
             .unwrap_or(0);
-        let space = crate::space::get(&crate::space::first_id());
-        let colors: Vec<(String, isize)> = crate::space::SpaceColor::ALL
-            .iter()
-            .map(|c| (c.title(), 0))
-            .collect();
-        let color_index = space
-            .as_ref()
-            .and_then(|s| {
-                crate::space::SpaceColor::ALL
-                    .iter()
-                    .position(|c| *c == s.color)
-            })
-            .unwrap_or(0);
         let engine = crate::window::search_engine();
         let engines: Vec<(String, isize)> = noctis_core::SearchEngine::ALL
             .iter()
@@ -597,27 +583,12 @@ impl TourController {
             .iter()
             .position(|e| *e == engine)
             .unwrap_or(0);
-        let space_description = space
-            .as_ref()
-            .map(|s| tr!("tour-space-color-description", space = s.name.as_str()));
         vec![
             Row::new(
                 mtm,
                 tr!("tour-theme"),
                 None,
                 popup(mtm, &themes, theme_index, self, sel!(tourThemeChanged:)),
-            ),
-            Row::new(
-                mtm,
-                tr!("tour-space-color"),
-                space_description.as_deref(),
-                popup(
-                    mtm,
-                    &colors,
-                    color_index,
-                    self,
-                    sel!(tourSpaceColorChanged:),
-                ),
             ),
             Row::new(
                 mtm,

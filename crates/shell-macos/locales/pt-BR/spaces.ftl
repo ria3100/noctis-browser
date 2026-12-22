@@ -35,8 +35,6 @@ spaces-editor-key-note =
     Usada na pasta de trabalho (~/.noctis/…) e, com a chave do perfil, em NOCTIS_CONNECT_SPACE (perfil/espaço) dos agentes externos.
 spaces-editor-key-taken = Outro espaço já usa esta chave.
 spaces-editor-key-folder-exists = Já existe uma pasta de trabalho com esta chave.
-spaces-editor-icon = Ícone:
-spaces-editor-color = Cor:
 
 spaces-delete-last = O último espaço não pode ser apagado
 spaces-delete-title = Apagar “{ $name }”?
@@ -44,30 +42,6 @@ spaces-delete-description = As abas deste espaço serão fechadas, seus terminai
 spaces-delete-description-keep-data = As abas deste espaço serão fechadas, seus terminais em execução encerrados e suas conversas e receitas apagadas. Cookies, dados de sites, histórico e favoritos são mantidos, pois outros espaços os compartilham. A pasta de trabalho é mantida. Esta ação não pode ser desfeita.
 spaces-delete = Apagar
 
-spaces-icon-person = Pessoa
-spaces-icon-briefcase = Pasta Executiva
-spaces-icon-house = Casa
-spaces-icon-book = Livro
-spaces-icon-graduationcap = Escola
-spaces-icon-hammer = Martelo
-spaces-icon-paintbrush = Pincel
-spaces-icon-flask = Frasco
-spaces-icon-cart = Carrinho
-spaces-icon-airplane = Avião
-spaces-icon-gamecontroller = Jogo
-spaces-icon-music-note = Música
-spaces-icon-heart = Coração
-spaces-icon-star = Estrela
-
-spaces-color-blue = Azul
-spaces-color-purple = Roxo
-spaces-color-pink = Rosa
-spaces-color-red = Vermelho
-spaces-color-orange = Laranja
-spaces-color-yellow = Amarelo
-spaces-color-green = Verde
-spaces-color-teal = Verde-azulado
-spaces-color-gray = Cinza
 spaces-show-working-folder = Mostrar Pasta de Trabalho no Finder
 spaces-working-folder-failed = Não foi possível criar a pasta de trabalho
 spaces-key-change-failed = Não foi possível alterar a chave

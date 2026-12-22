@@ -152,7 +152,7 @@ pub fn after_removal(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::spaces::{Profile, Space, SpaceColor};
+    use crate::spaces::{Profile, Space};
 
     fn id(n: u32) -> String {
         format!("00000000-0000-4000-8000-{n:012}")
@@ -172,8 +172,6 @@ mod tests {
             profile: profile_id(profile),
             name: format!("s{n}"),
             key: format!("s{n}"),
-            symbol: "person".into(),
-            color: SpaceColor::Blue,
         }
     }
 

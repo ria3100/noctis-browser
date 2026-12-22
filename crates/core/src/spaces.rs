@@ -87,34 +87,6 @@ impl DataScope {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum SpaceColor {
-    Blue,
-    Purple,
-    Pink,
-    Red,
-    Orange,
-    Yellow,
-    Green,
-    Teal,
-    Gray,
-}
-
-impl SpaceColor {
-    pub const ALL: [SpaceColor; 9] = [
-        SpaceColor::Blue,
-        SpaceColor::Purple,
-        SpaceColor::Pink,
-        SpaceColor::Red,
-        SpaceColor::Orange,
-        SpaceColor::Yellow,
-        SpaceColor::Green,
-        SpaceColor::Teal,
-        SpaceColor::Gray,
-    ];
-}
-
 /// How the sidebar lists a profile's spaces.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -145,9 +117,6 @@ pub struct Space {
     /// Chosen by the user: the working folder name and the second part of `NOCTIS_CONNECT_SPACE`.
     /// Unique among the profile's spaces.
     pub key: String,
-    /// SF Symbol name.
-    pub symbol: String,
-    pub color: SpaceColor,
 }
 
 /// Why a change to the registry was refused.
@@ -444,7 +413,7 @@ impl Registry {
         Ok(())
     }
 
-    /// Changes a space's name, icon and color; its key and profile stay.
+    /// Changes a space's name; its key and profile stay.
     pub fn update_space(&mut self, space: Space) -> Result<(), RegistryError> {
         let found = self
             .spaces
@@ -615,8 +584,6 @@ mod tests {
             profile: ProfileId::new(P1),
             name: key.to_owned(),
             key: key.to_owned(),
-            symbol: "person".to_owned(),
-            color: SpaceColor::Blue,
         }
     }
 
@@ -776,6 +743,64 @@ mod tests {
         saved["spaces"].as_array_mut().unwrap().swap(1, 2);
         let read = Registry::from_json(&saved.to_string()).unwrap();
         assert_eq!(keys(&read), ["main", "b", "a"]);
+    }
+
+    #[test]
+    fn a_registry_with_space_icons_and_colors_still_loads() {
+        let saved = format!(
+            r#"{{"version":2,
+            "profiles":[
+                {{"id":"{P1}","name":"Personal","key":"personal","sidebar":"all-spaces"}},
+                {{"id":"{P2}","name":"Work","key":"work"}}],
+            "spaces":[
+                {{"id":"{S1}","profile":"{P1}","name":"Main","key":"main","symbol":"person","color":"blue"}},
+                {{"id":"{S2}","profile":"{P1}","name":"Read","key":"read","symbol":"book","color":"green"}},
+                {{"id":"{S3}","profile":"{P2}","name":"Code","key":"code","symbol":"hammer","color":"orange"}}]}}"#
+        );
+        let r = Registry::from_json(&saved).unwrap();
+        let names = |r: &Registry| {
+            r.spaces()
+                .iter()
+                .map(|s| {
+                    (
+                        s.id.as_str().to_owned(),
+                        s.profile.as_str().to_owned(),
+                        s.name.clone(),
+                        s.key.clone(),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        let expected = [
+            (S1, P1, "Main", "main"),
+            (S2, P1, "Read", "read"),
+            (S3, P2, "Code", "code"),
+        ]
+        .map(|(id, profile, name, key)| {
+            (
+                id.to_owned(),
+                profile.to_owned(),
+                name.to_owned(),
+                key.to_owned(),
+            )
+        });
+        assert_eq!(names(&r), expected);
+        let profiles: Vec<_> = r
+            .profiles()
+            .iter()
+            .map(|p| (p.name.as_str(), p.key.as_str(), p.sidebar))
+            .collect();
+        assert_eq!(
+            profiles,
+            [
+                ("Personal", "personal", SidebarMode::AllSpaces),
+                ("Work", "work", SidebarMode::OneSpace)
+            ]
+        );
+        let json = r.to_json();
+        assert!(!json.contains("symbol") && !json.contains("color"));
+        assert!(json.contains(r#""version":2"#));
+        assert_eq!(names(&Registry::from_json(&json).unwrap()), expected);
     }
 
     #[test]

@@ -35,8 +35,6 @@ spaces-editor-key-note =
     用於工作資料夾（~/.noctis/…），並與設定檔的鍵一起用於外部代理程式的 NOCTIS_CONNECT_SPACE（設定檔/空間）。
 spaces-editor-key-taken = 此鍵已被其他空間使用。
 spaces-editor-key-folder-exists = 已存在使用此鍵的工作資料夾。
-spaces-editor-icon = 圖像：
-spaces-editor-color = 顏色：
 
 spaces-delete-last = 無法刪除最後一個空間
 spaces-delete-title = 要刪除「{ $name }」嗎？
@@ -44,30 +42,6 @@ spaces-delete-description = 此空間的標籤頁會關閉，執行中的終端�
 spaces-delete-description-keep-data = 此空間的標籤頁會關閉，執行中的終端機會結束，對話和配方會刪除。Cookie、網站資料、瀏覽記錄和書籤由其他空間共用，因此會保留。工作資料夾會保留。此動作無法復原。
 spaces-delete = 刪除
 
-spaces-icon-person = 人物
-spaces-icon-briefcase = 公事包
-spaces-icon-house = 房屋
-spaces-icon-book = 書本
-spaces-icon-graduationcap = 學校
-spaces-icon-hammer = 鐵鎚
-spaces-icon-paintbrush = 畫筆
-spaces-icon-flask = 燒瓶
-spaces-icon-cart = 購物車
-spaces-icon-airplane = 飛機
-spaces-icon-gamecontroller = 遊戲
-spaces-icon-music-note = 音樂
-spaces-icon-heart = 愛心
-spaces-icon-star = 星星
-
-spaces-color-blue = 藍色
-spaces-color-purple = 紫色
-spaces-color-pink = 粉紅色
-spaces-color-red = 紅色
-spaces-color-orange = 橙色
-spaces-color-yellow = 黃色
-spaces-color-green = 綠色
-spaces-color-teal = 藍綠色
-spaces-color-gray = 灰色
 spaces-show-working-folder = 在 Finder 中顯示工作資料夾
 spaces-working-folder-failed = 無法建立工作資料夾
 spaces-key-change-failed = 無法變更鍵

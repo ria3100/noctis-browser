@@ -10,14 +10,13 @@ use std::path::PathBuf;
 
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2_app_kit::NSColor;
 use objc2_foundation::{NSArray, NSListFormatter, NSString, NSUUID};
 
 pub(crate) use noctis_core::space_nav::Direction;
 use noctis_core::spaces::Registry;
 pub(crate) use noctis_core::spaces::{
     ConnectNameError, DataScope, Profile, ProfileId, RegistryError, Removed, RemovedProfile, Scope,
-    SidebarMode, Space, SpaceColor, SpaceId, is_valid_key,
+    SidebarMode, Space, SpaceId, is_valid_key,
 };
 use noctis_storage::data_dir::{self, DataDir};
 
@@ -27,81 +26,6 @@ const INITIAL_SPACE_KEY: &str = "main";
 
 /// Under the temp folder, so the temporary profile never writes to the user's home.
 const TEMPORARY_WORK_HOME: &str = "noctis-spaces";
-
-/// Selectable icons (SF Symbol names).
-pub(crate) const SYMBOLS: &[&str] = &[
-    "person",
-    "briefcase",
-    "house",
-    "book",
-    "graduationcap",
-    "hammer",
-    "paintbrush",
-    "flask",
-    "cart",
-    "airplane",
-    "gamecontroller",
-    "music.note",
-    "heart",
-    "star",
-];
-
-/// Menu title and VoiceOver description of one of [`SYMBOLS`].
-pub(crate) fn symbol_description(symbol: &str) -> String {
-    match symbol {
-        "briefcase" => tr!("spaces-icon-briefcase"),
-        "house" => tr!("spaces-icon-house"),
-        "book" => tr!("spaces-icon-book"),
-        "graduationcap" => tr!("spaces-icon-graduationcap"),
-        "hammer" => tr!("spaces-icon-hammer"),
-        "paintbrush" => tr!("spaces-icon-paintbrush"),
-        "flask" => tr!("spaces-icon-flask"),
-        "cart" => tr!("spaces-icon-cart"),
-        "airplane" => tr!("spaces-icon-airplane"),
-        "gamecontroller" => tr!("spaces-icon-gamecontroller"),
-        "music.note" => tr!("spaces-icon-music-note"),
-        "heart" => tr!("spaces-icon-heart"),
-        "star" => tr!("spaces-icon-star"),
-        _ => tr!("spaces-icon-person"),
-    }
-}
-
-/// How a [`SpaceColor`] is shown.
-pub(crate) trait ColorStyle {
-    fn title(self) -> String;
-    /// System colors, which adapt to dark mode and contrast settings.
-    fn color(self) -> Retained<NSColor>;
-}
-
-impl ColorStyle for SpaceColor {
-    fn title(self) -> String {
-        match self {
-            SpaceColor::Blue => tr!("spaces-color-blue"),
-            SpaceColor::Purple => tr!("spaces-color-purple"),
-            SpaceColor::Pink => tr!("spaces-color-pink"),
-            SpaceColor::Red => tr!("spaces-color-red"),
-            SpaceColor::Orange => tr!("spaces-color-orange"),
-            SpaceColor::Yellow => tr!("spaces-color-yellow"),
-            SpaceColor::Green => tr!("spaces-color-green"),
-            SpaceColor::Teal => tr!("spaces-color-teal"),
-            SpaceColor::Gray => tr!("spaces-color-gray"),
-        }
-    }
-
-    fn color(self) -> Retained<NSColor> {
-        match self {
-            SpaceColor::Blue => NSColor::systemBlueColor(),
-            SpaceColor::Purple => NSColor::systemPurpleColor(),
-            SpaceColor::Pink => NSColor::systemPinkColor(),
-            SpaceColor::Red => NSColor::systemRedColor(),
-            SpaceColor::Orange => NSColor::systemOrangeColor(),
-            SpaceColor::Yellow => NSColor::systemYellowColor(),
-            SpaceColor::Green => NSColor::systemGreenColor(),
-            SpaceColor::Teal => NSColor::systemTealColor(),
-            SpaceColor::Gray => NSColor::systemGrayColor(),
-        }
-    }
-}
 
 thread_local! {
     /// Loaded lazily from `registry.json`.
@@ -264,20 +188,12 @@ pub(crate) enum NewSpaceProfile {
 }
 
 /// Adds a space to an existing profile or with a new one.
-pub(crate) fn add(
-    profile: NewSpaceProfile,
-    name: &str,
-    key: &str,
-    symbol: &str,
-    color: SpaceColor,
-) -> Result<Space, RegistryError> {
+pub(crate) fn add(profile: NewSpaceProfile, name: &str, key: &str) -> Result<Space, RegistryError> {
     let mut space = Space {
         id: SpaceId::new(new_id()),
         profile: ProfileId::new(new_id()),
         name: name.to_owned(),
         key: key.to_owned(),
-        symbol: symbol.to_owned(),
-        color,
     };
     with_registry(|r| {
         match profile {
@@ -377,7 +293,7 @@ pub(crate) fn remove_profile(profile: &ProfileId) -> Option<RemovedProfile> {
     })
 }
 
-/// Saves changes to a space's name, icon and color (keys change through `user_profile`).
+/// Saves changes to a space's name (keys change through `user_profile`).
 pub(crate) fn update(space: &Space) -> Result<(), RegistryError> {
     with_registry(|r| {
         r.update_space(space.clone())?;
@@ -512,8 +428,6 @@ fn initial() -> Registry {
             profile: profile.id,
             name: tr!("spaces-main"),
             key: INITIAL_SPACE_KEY.to_owned(),
-            symbol: "person".to_owned(),
-            color: SpaceColor::Blue,
         },
     )
 }

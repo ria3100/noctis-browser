@@ -35,8 +35,6 @@ spaces-editor-key-note =
     Wird für den Arbeitsordner (~/.noctis/…) und, mit dem Profilschlüssel, für NOCTIS_CONNECT_SPACE (Profil/Space) externer Agenten verwendet.
 spaces-editor-key-taken = Ein anderer Space verwendet diesen Schlüssel bereits.
 spaces-editor-key-folder-exists = Ein Arbeitsordner mit diesem Schlüssel ist bereits vorhanden.
-spaces-editor-icon = Symbol:
-spaces-editor-color = Farbe:
 
 spaces-delete-last = Der letzte Space kann nicht gelöscht werden
 spaces-delete-title = „{ $name }“ löschen?
@@ -44,30 +42,6 @@ spaces-delete-description = Die Tabs in diesem Space werden geschlossen, laufend
 spaces-delete-description-keep-data = Die Tabs in diesem Space werden geschlossen, laufende Terminals beendet und seine Gespräche und Rezepte gelöscht. Cookies, Website-Daten, Verlauf und Lesezeichen bleiben erhalten, da andere Spaces sie teilen. Der Arbeitsordner bleibt erhalten. Dies kann nicht widerrufen werden.
 spaces-delete = Löschen
 
-spaces-icon-person = Person
-spaces-icon-briefcase = Aktentasche
-spaces-icon-house = Haus
-spaces-icon-book = Buch
-spaces-icon-graduationcap = Schule
-spaces-icon-hammer = Hammer
-spaces-icon-paintbrush = Pinsel
-spaces-icon-flask = Laborkolben
-spaces-icon-cart = Einkaufswagen
-spaces-icon-airplane = Flugzeug
-spaces-icon-gamecontroller = Spiel
-spaces-icon-music-note = Musik
-spaces-icon-heart = Herz
-spaces-icon-star = Stern
-
-spaces-color-blue = Blau
-spaces-color-purple = Violett
-spaces-color-pink = Rosa
-spaces-color-red = Rot
-spaces-color-orange = Orange
-spaces-color-yellow = Gelb
-spaces-color-green = Grün
-spaces-color-teal = Blaugrün
-spaces-color-gray = Grau
 spaces-show-working-folder = Arbeitsordner im Finder zeigen
 spaces-working-folder-failed = Der Arbeitsordner konnte nicht erstellt werden
 spaces-key-change-failed = Der Schlüssel konnte nicht geändert werden

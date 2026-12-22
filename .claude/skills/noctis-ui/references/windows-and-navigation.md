@@ -96,7 +96,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   Rows of tabs not loaded yet (restored, asleep) take the favicon saved for the site (`favicon_cache.rs`; per profile and host, saved when a favicon downloads); the bookmarks menu uses it too.
   Titles (`window/fading_title.rs`, `FadingTitle`) run under the trailing controls to the row's edge and fade out over 20pt instead of ending in "…";
   the fade ends 24pt before the edge while the close button, pin or dot shows, 48pt when the audio button shows too (`refresh_row_close`).
-  Row titles are 14pt (`ROW_TITLE_FONT_SIZE`, `row_title_font`), as are a private window's "New Tab" row and folder and site stack header titles. Rows are 8pt apart (`TAB_LIST_SPACING`); titles start `ROW_TITLE_GAP` (12pt) after the icon, as in "New Tab", space, folder and site stack headers, so they line up.
+  Row titles are 14pt (`ROW_TITLE_FONT_SIZE`, `row_title_font`), as are a private window's "New Tab" row and folder and site stack header titles. Rows are 8pt apart (`TAB_LIST_SPACING`); titles start `ROW_TITLE_GAP` (12pt) after the icon, as in "New Tab", folder and site stack headers, so they line up.
   The hovered row gets a faint fill (`HOVERED_ROW_FILL_ALPHA` 0.05, dark 0.09); the active row keeps its own fill.
   In compact mode, the hovered row shows an × on a round base (`COMPACT_CLOSE_SIZE` 14pt, `windowBackgroundColor`) at the top-left corner of the favicon.
 - Tabs are grouped by space (`window/spaces.rs`). Each window has a current space (`noctis_core::tab_layout::Layout::current`,
@@ -166,7 +166,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
 - Editor sheets (`present_editor`, `window/spaces.rs`; `Edited::NewSpace` / `Space` / `Profile`): an NSAlert with a `Form` accessory of labeled rows
   (labels right-aligned, at least 70pt and as wide as the longest label; fields 220pt; `Form::arrange` places them top to bottom and sizes the form).
   New Space: Profile pop-up (profiles, separator, New Profile with tag -1; `spaceEditorProfileChanged:`), Profile Name and Profile Key (shown only for New Profile;
-  the form is rearranged and `NSAlert::layout` called again), Name, Key, Icon, Color. Edit Space: a Profile row as text when there are several profiles, then Name, Key, Icon, Color.
+  the form is rearranged and `NSAlert::layout` called again), Name, Key. Edit Space: a Profile row as text when there are several profiles, then Name, Key.
   Edit Profile: Name and Key. Under each key field a small wrapping note (two lines in the catalog; its height is measured from the text at the field width, `note_height`) gives the key rules,
   replaced by a red "already used" or "folder exists" message; the confirm button is enabled only with non-blank names and accepted keys (`Editor::accepted`).
   Each open sheet has its own `Editor` (`EDITORS`), matched by its controls, so sheets in several windows don't interfere.
@@ -409,7 +409,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   pages in the middle, and a bottom bar (Back on the left; Skip/Close and Continue with Return on the right) on the middle steps only;
   the welcome and done pages have a large centered Return button instead. Pages cross-fade over `STEP_FADE_DURATION` (0.2 s, none with Reduce Motion).
   Rows use `ui::form` like Settings (fixed card widths), and every control saves the real setting immediately.
-  The appearance step shows a mini window drawn with `NSBox`es (`tour/preview.rs`) that follows the theme, space color, search engine,
+  The appearance step shows a mini window drawn with `NSBox`es (`tour/preview.rs`) (tinted with the accent color) that follows the theme, search engine,
   blocking and cookie choices. On first launch (`Launch::First`) it is shown instead of the browser window, which opens when it closes;
   from Help > Show Tour… or Settings (`Launch::Later`) Esc and the Skip button close it. `NOCTIS_DEBUG_TOUR=<step>` forces it.
 - Avoid app-modal dialogs (`runModal`); use sheets instead (except where a sheet is impossible, such as inside libghostty callbacks).

@@ -37,8 +37,6 @@ spaces-editor-key-note =
     Used for the working folder (~/.noctis/…) and, with the profile key, for NOCTIS_CONNECT_SPACE (profile/space) of external agents.
 spaces-editor-key-taken = Another space already uses this key.
 spaces-editor-key-folder-exists = A working folder with this key already exists.
-spaces-editor-icon = Icon:
-spaces-editor-color = Color:
 
 spaces-delete-last = The last space cannot be deleted
 spaces-delete-title = Delete “{ $name }”?
@@ -46,30 +44,6 @@ spaces-delete-description = The tabs in this space are closed, its running termi
 spaces-delete-description-keep-data = The tabs in this space are closed, its running terminals quit, and its conversations and recipes are deleted. Cookies, site data, history and bookmarks are kept, as other spaces share them. The working folder is kept. This cannot be undone.
 spaces-delete = Delete
 
-spaces-icon-person = Person
-spaces-icon-briefcase = Briefcase
-spaces-icon-house = House
-spaces-icon-book = Book
-spaces-icon-graduationcap = School
-spaces-icon-hammer = Hammer
-spaces-icon-paintbrush = Paintbrush
-spaces-icon-flask = Flask
-spaces-icon-cart = Cart
-spaces-icon-airplane = Airplane
-spaces-icon-gamecontroller = Game
-spaces-icon-music-note = Music
-spaces-icon-heart = Heart
-spaces-icon-star = Star
-
-spaces-color-blue = Blue
-spaces-color-purple = Purple
-spaces-color-pink = Pink
-spaces-color-red = Red
-spaces-color-orange = Orange
-spaces-color-yellow = Yellow
-spaces-color-green = Green
-spaces-color-teal = Teal
-spaces-color-gray = Gray
 spaces-show-working-folder = Show Working Folder in Finder
 spaces-working-folder-failed = The working folder could not be created
 spaces-key-change-failed = The key could not be changed

@@ -35,8 +35,6 @@ spaces-editor-key-note =
     Utilisée pour le dossier de travail (~/.noctis/…) et, avec la clé du profil, pour NOCTIS_CONNECT_SPACE (profil/espace) des agents externes.
 spaces-editor-key-taken = Un autre espace utilise déjà cette clé.
 spaces-editor-key-folder-exists = Un dossier de travail avec cette clé existe déjà.
-spaces-editor-icon = Icône :
-spaces-editor-color = Couleur :
 
 spaces-delete-last = Le dernier espace ne peut pas être supprimé
 spaces-delete-title = Supprimer « { $name } » ?
@@ -44,30 +42,6 @@ spaces-delete-description = Les onglets de cet espace sont fermés, ses terminau
 spaces-delete-description-keep-data = Les onglets de cet espace sont fermés, ses terminaux en cours sont quittés, et ses conversations et recettes sont supprimées. Les cookies, données de sites, historique et signets sont conservés, car d’autres espaces les partagent. Le dossier de travail est conservé. Cette action est irréversible.
 spaces-delete = Supprimer
 
-spaces-icon-person = Personne
-spaces-icon-briefcase = Porte-documents
-spaces-icon-house = Maison
-spaces-icon-book = Livre
-spaces-icon-graduationcap = École
-spaces-icon-hammer = Marteau
-spaces-icon-paintbrush = Pinceau
-spaces-icon-flask = Fiole
-spaces-icon-cart = Panier
-spaces-icon-airplane = Avion
-spaces-icon-gamecontroller = Jeu
-spaces-icon-music-note = Musique
-spaces-icon-heart = Cœur
-spaces-icon-star = Étoile
-
-spaces-color-blue = Bleu
-spaces-color-purple = Violet
-spaces-color-pink = Rose
-spaces-color-red = Rouge
-spaces-color-orange = Orange
-spaces-color-yellow = Jaune
-spaces-color-green = Vert
-spaces-color-teal = Bleu-vert
-spaces-color-gray = Gris
 spaces-show-working-folder = Afficher le dossier de travail dans le Finder
 spaces-working-folder-failed = Impossible de créer le dossier de travail
 spaces-key-change-failed = Impossible de modifier la clé

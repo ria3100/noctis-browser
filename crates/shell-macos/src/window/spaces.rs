@@ -14,18 +14,14 @@ use objc2::{
 use objc2_app_kit::{
     NSAccessibility, NSAccessibilityButtonRole, NSAlert, NSAlertFirstButtonReturn, NSAlertStyle,
     NSBox, NSBoxType, NSButton, NSColor, NSControl, NSEvent, NSFont, NSFontWeightSemibold,
-    NSImageSymbolConfiguration, NSLayoutConstraintOrientation, NSLineBreakMode, NSMenu,
-    NSModalResponse, NSPopUpButton, NSResponder, NSStackView, NSTextField, NSTitlePosition, NSView,
-    NSWorkspace,
+    NSLayoutConstraintOrientation, NSLineBreakMode, NSMenu, NSModalResponse, NSPopUpButton,
+    NSResponder, NSStackView, NSTextField, NSTitlePosition, NSView, NSWorkspace,
 };
 use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURL};
 
 use crate::cocoa::{TargetAction, menu_item};
 use crate::library;
-use crate::space::{
-    self, ColorStyle as _, NewSpaceProfile, Profile, ProfileId, SYMBOLS, Scope, Space, SpaceColor,
-    SpaceId,
-};
+use crate::space::{self, NewSpaceProfile, Profile, ProfileId, Scope, Space, SpaceId};
 use crate::ui::{is_same_object, secondary_symbol_button, symbol_image};
 use crate::window::sidebar::FAVICON_SIZE;
 use crate::window::tabs::Teardown;
@@ -220,8 +216,6 @@ struct EditorParts {
     popup: Option<Retained<NSPopUpButton>>,
     profile_fields: Option<NamedKey>,
     space_fields: Option<NamedKey>,
-    /// Icon and color choices of a space.
-    looks: Option<(Retained<NSPopUpButton>, Retained<NSPopUpButton>)>,
 }
 
 /// How a form row's control is placed.
@@ -1048,7 +1042,6 @@ impl WindowController {
             popup,
             profile_fields,
             space_fields,
-            looks,
         } = self.editor_parts(&edited, several);
         let form = Form::new(mtm, rows);
         form.arrange(matches!(edited, Edited::NewSpace { profile: None }));
@@ -1079,17 +1072,7 @@ impl WindowController {
             if response != NSAlertFirstButtonReturn || !editor.accepted() {
                 return;
             }
-            let index =
-                |popup: &NSPopUpButton| usize::try_from(popup.indexOfSelectedItem()).unwrap_or(0);
-            let look = looks.as_ref().map(|(symbols, colors)| {
-                let symbol = SYMBOLS.get(index(symbols)).copied().unwrap_or("person");
-                let color = SpaceColor::ALL
-                    .get(index(colors))
-                    .copied()
-                    .unwrap_or(SpaceColor::Blue);
-                (symbol, color)
-            });
-            this.apply_editor(&editor, look);
+            this.apply_editor(&editor);
         });
     }
 
@@ -1100,7 +1083,6 @@ impl WindowController {
         let mut popup = None;
         let mut profile_fields = None;
         let mut space_fields = None;
-        let mut looks = None;
         match edited {
             Edited::NewSpace { profile } => {
                 let choice = self.profile_popup(profile.as_ref());
@@ -1168,40 +1150,20 @@ impl WindowController {
                 false,
             );
             space_fields = Some(fields);
-            let (symbol, color) = space.map_or_else(
-                || ("briefcase".to_owned(), unused_color()),
-                |s| (s.symbol.clone(), s.color),
-            );
-            let symbols = symbol_popup(mtm, &symbol);
-            let colors = color_popup(mtm, color);
-            rows.push(FormRow::new(
-                mtm,
-                &tr!("spaces-editor-icon"),
-                &symbols,
-                RowKind::Popup,
-            ));
-            rows.push(FormRow::new(
-                mtm,
-                &tr!("spaces-editor-color"),
-                &colors,
-                RowKind::Popup,
-            ));
-            looks = Some((symbols, colors));
         }
         EditorParts {
             rows,
             popup,
             profile_fields,
             space_fields,
-            looks,
         }
     }
 
-    /// Saves what a confirmed editor sheet holds. `look` is the chosen icon and color of a space.
-    fn apply_editor(&self, editor: &Editor, look: Option<(&str, SpaceColor)>) {
+    /// Saves what a confirmed editor sheet holds.
+    fn apply_editor(&self, editor: &Editor) {
         match &editor.edited {
             Edited::NewSpace { profile } => {
-                let (Some(fields), Some((symbol, color))) = (&editor.space_fields, look) else {
+                let Some(fields) = &editor.space_fields else {
                     return;
                 };
                 let target = match (profile, &editor.profile_fields) {
@@ -1212,7 +1174,7 @@ impl WindowController {
                     },
                     (None, None) => return,
                 };
-                match space::add(target, &fields.name(), &fields.key(), symbol, color) {
+                match space::add(target, &fields.name(), &fields.key()) {
                     Ok(created) => {
                         spaces_changed();
                         self.new_tab_in_space(&created);
@@ -1221,13 +1183,11 @@ impl WindowController {
                 }
             }
             Edited::Space(original) => {
-                let (Some(fields), Some((symbol, color))) = (&editor.space_fields, look) else {
+                let Some(fields) = &editor.space_fields else {
                     return;
                 };
                 let _ = space::update(&Space {
                     name: fields.name(),
-                    symbol: symbol.to_owned(),
-                    color,
                     ..original.clone()
                 });
                 let key = fields.key();
@@ -1473,15 +1433,6 @@ fn first_character(name: &str) -> String {
     name.substringWithRange(range).to_string()
 }
 
-/// A color no space uses yet, for a new space.
-fn unused_color() -> SpaceColor {
-    let used: Vec<SpaceColor> = space::all().into_iter().map(|s| s.color).collect();
-    SpaceColor::ALL
-        .into_iter()
-        .find(|c| !used.contains(c))
-        .unwrap_or(SpaceColor::Blue)
-}
-
 /// Adds rows for `fields` labeled `labels` (name, key), with `note` under the key field.
 fn push_named_key(
     rows: &mut Vec<FormRow>,
@@ -1588,43 +1539,6 @@ fn note_height(note: &NSTextField, text: &str) -> f64 {
         .cell()
         .map_or(0.0, |cell| cell.cellSizeForBounds(bounds).height);
     text_height.ceil() + EDITOR_KEY_NOTE_GAP
-}
-
-/// Icon choices of the create/edit sheet with `symbol` selected.
-fn symbol_popup(mtm: MainThreadMarker, symbol: &str) -> Retained<NSPopUpButton> {
-    let popup = NSPopUpButton::new(mtm);
-    for name in SYMBOLS {
-        let description = space::symbol_description(name);
-        popup.addItemWithTitle(&NSString::from_str(&description));
-        if let Some(item) = popup.lastItem() {
-            item.setImage(symbol_image(name, &description).as_deref());
-        }
-    }
-    let selected = SYMBOLS.iter().position(|n| *n == symbol).unwrap_or(0);
-    popup.selectItemAtIndex(isize::try_from(selected).unwrap_or(0));
-    popup
-}
-
-/// Color choices of the create/edit sheet with `color` selected.
-fn color_popup(mtm: MainThreadMarker, color: SpaceColor) -> Retained<NSPopUpButton> {
-    let popup = NSPopUpButton::new(mtm);
-    for option in SpaceColor::ALL {
-        let title = option.title();
-        popup.addItemWithTitle(&NSString::from_str(&title));
-        if let Some(item) = popup.lastItem() {
-            let configuration =
-                NSImageSymbolConfiguration::configurationWithHierarchicalColor(&option.color());
-            let swatch = symbol_image("circle.fill", &title)
-                .and_then(|image| image.imageWithSymbolConfiguration(&configuration));
-            item.setImage(swatch.as_deref());
-        }
-    }
-    let selected = SpaceColor::ALL
-        .iter()
-        .position(|c| *c == color)
-        .unwrap_or(0);
-    popup.selectItemAtIndex(isize::try_from(selected).unwrap_or(0));
-    popup
 }
 
 #[cfg(test)]
