@@ -114,7 +114,9 @@ impl Client {
 /// What an interpreter runs.
 #[derive(Debug, PartialEq, Eq)]
 enum Script {
-    File(String),
+    /// A script file, with the separate options given before it: one of them may take the
+    /// "script" as its value (`--require /approved.js evil.js`), so they are part of the identity.
+    File(String, Vec<String>),
     /// Code from the command line or standard input; carries the option that gave it, if any.
     Inline(String),
 }
@@ -210,6 +212,8 @@ fn script_of(family: &str, argv: &[String]) -> Script {
         .find(|(name, _, _)| *name == family)
         .map_or((&[][..], &[][..]), |(_, short, long)| (*short, *long));
     let mut rest = argv.iter().skip(1);
+    // Options that may take the next argument as their value.
+    let mut separate = Vec::new();
     for arg in rest.by_ref() {
         if arg == "--" {
             break;
@@ -225,6 +229,9 @@ fn script_of(family: &str, argv: &[String]) -> Script {
             {
                 return Script::Inline(format!("--{name}"));
             }
+            if !option.contains('=') {
+                separate.push(arg.clone());
+            }
             continue;
         }
         if let Some(cluster) = arg.strip_prefix('-') {
@@ -232,17 +239,45 @@ fn script_of(family: &str, argv: &[String]) -> Script {
             if let Some(letter) = cluster.chars().next().filter(|c| short_options.contains(c)) {
                 return Script::Inline(format!("-{letter}"));
             }
+            if cluster.chars().count() == 1 {
+                separate.push(arg.clone());
+            }
             continue;
         }
         if family == "deno" && DENO_INLINE_COMMANDS.contains(&arg.as_str()) {
             return Script::Inline(arg.clone());
         }
-        return Script::File(arg.clone());
+        // If an option took this as its value, later arguments are still the interpreter's.
+        if !separate.is_empty()
+            && let Some(inline) = argv
+                .iter()
+                .skip_while(|a| *a != arg)
+                .skip(1)
+                .find_map(|a| inline_option(a, short_options, long_options))
+        {
+            return Script::Inline(inline);
+        }
+        return Script::File(arg.clone(), separate);
     }
     rest.next().map_or_else(
         || Script::Inline(String::new()),
-        |arg| Script::File(arg.clone()),
+        |arg| Script::File(arg.clone(), separate),
     )
+}
+
+/// The inline-code option `arg` is, if any.
+fn inline_option(arg: &str, short_options: &[char], long_options: &[&str]) -> Option<String> {
+    if let Some(option) = arg.strip_prefix("--") {
+        let name = option.split('=').next().unwrap_or(option);
+        return long_options
+            .iter()
+            .any(|l| l.strip_prefix("--") == Some(name))
+            .then(|| format!("--{name}"));
+    }
+    let letter = arg.strip_prefix('-')?.chars().next()?;
+    short_options
+        .contains(&letter)
+        .then(|| format!("-{letter}"))
 }
 
 /// Identifies the connecting program from the socket peer. Runs on the connection thread.
@@ -270,17 +305,28 @@ pub(super) fn identify(stream: &UnixStream) -> Option<Client> {
     let script = family.map(|family| script_of(family, &argv));
     let name = if let Some(app) = path.split('/').find_map(|part| part.strip_suffix(".app")) {
         app.to_owned()
-    } else if let Some(Script::File(script)) = &script {
+    } else if let Some(Script::File(script, _)) = &script {
         let base = script.rsplit('/').next().unwrap_or(script);
         base.split('.').next().unwrap_or(base).to_owned()
     } else {
         file
     };
     let (key, shown) = match script {
-        Some(Script::File(script)) => (
+        Some(Script::File(script, options)) if options.is_empty() => (
             format!("{}\t{}", without_versions(&path), without_versions(&script)),
             format!("{path} {script}"),
         ),
+        Some(Script::File(script, options)) => {
+            let options = options.join(" ");
+            (
+                format!(
+                    "{}\t{options}\t{}",
+                    without_versions(&path),
+                    without_versions(&script)
+                ),
+                format!("{path} {options} {script}"),
+            )
+        }
         Some(Script::Inline(option)) => (
             format!(
                 "{INLINE_KEY}\t{}\t{:016x}",
@@ -645,7 +691,7 @@ mod tests {
 
     #[test]
     fn inline_code_is_never_a_script() {
-        let file = |s: &str| Script::File(s.to_owned());
+        let file = |s: &str| Script::File(s.to_owned(), Vec::new());
         let inline = |s: &str| Script::Inline(s.to_owned());
         assert_eq!(
             script_of("node", &argv(&["node", "/a b/cli.js", "-e", "x"])),
@@ -676,6 +722,20 @@ mod tests {
         assert_eq!(
             script_of("ruby", &argv(&["ruby", "-I/Users/me/lib", "tool.rb"])),
             file("tool.rb")
+        );
+        assert_eq!(
+            script_of(
+                "node",
+                &argv(&["node", "--require", "/approved/cli.js", "evil.js"])
+            ),
+            Script::File("/approved/cli.js".into(), vec!["--require".into()])
+        );
+        assert_eq!(
+            script_of(
+                "python",
+                &argv(&["python3", "-W", "/approved/x.py", "-c", "1"])
+            ),
+            inline("-c")
         );
         assert_ne!(
             arguments_hash(&argv(&["-e", "a"])),
