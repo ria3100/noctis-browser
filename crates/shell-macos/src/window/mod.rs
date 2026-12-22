@@ -161,7 +161,8 @@ pub(crate) fn extensions_changed() {
     unsafe { objc2_foundation::NSOperationQueue::mainQueue().addOperationWithBlock(&block) };
 }
 pub(crate) use registry::{
-    all_controllers, controller_for_view, controller_for_window, front_controller, register,
+    all_controllers, controller_for_view, controller_for_window, front_controller,
+    front_normal_controller, register,
 };
 pub(crate) use settings::{Theme, search_engine};
 pub(crate) use tabs::{Activation, AddressText, AgentTab};

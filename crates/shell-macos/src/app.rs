@@ -301,7 +301,7 @@ fn open_pending_urls(mtm: MainThreadMarker) {
     let Some(first) = urls.next() else {
         return;
     };
-    let front = front_controller().filter(|c| !c.is_private());
+    let front = crate::window::front_normal_controller();
     let controller = if let Some(controller) = front {
         controller.add_tab(controller.current_space(), Some(&first));
         controller

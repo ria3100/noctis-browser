@@ -34,6 +34,17 @@ pub(crate) fn front_controller() -> Option<Retained<WindowController>> {
     controllers.last().cloned()
 }
 
+/// The frontmost window that is not private, if any.
+pub(crate) fn front_normal_controller() -> Option<Retained<WindowController>> {
+    let mtm = MainThreadMarker::new()?;
+    NSApplication::sharedApplication(mtm)
+        .orderedWindows()
+        .iter()
+        .filter_map(|window| controller_for_window(&window))
+        .find(|c| !c.is_private())
+        .or_else(|| all_controllers().into_iter().rfind(|c| !c.is_private()))
+}
+
 pub(crate) fn controller_for_window(window: &NSWindow) -> Option<Retained<WindowController>> {
     all_controllers().into_iter().find(|c| {
         c.ivars()
