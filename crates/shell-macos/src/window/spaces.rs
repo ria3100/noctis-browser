@@ -854,7 +854,22 @@ impl WindowController {
             self.refresh_tab_list();
             return;
         }
-        if doomed.len() == self.ivars().tabs.borrow().len() {
+        // Hidden agent tabs do not count: activating one would show it in the sidebar.
+        let shown = self
+            .ivars()
+            .tabs
+            .borrow()
+            .iter()
+            .filter(|t| !t.hidden)
+            .count();
+        let doomed_shown = self
+            .ivars()
+            .tabs
+            .borrow()
+            .iter()
+            .filter(|t| !t.hidden && doomed.contains(&t.id))
+            .count();
+        if doomed_shown == shown {
             self.add_tab(Some(space::first_id()), None);
         }
         for id in doomed {
@@ -866,7 +881,13 @@ impl WindowController {
             }
         }
         if self.ivars().active_tab.get().is_none() {
-            let first = self.ivars().tabs.borrow().first().map(|t| t.id);
+            let first = self
+                .ivars()
+                .tabs
+                .borrow()
+                .iter()
+                .find(|t| !t.hidden)
+                .map(|t| t.id);
             if let Some(first) = first {
                 self.activate_tab(first);
             }
