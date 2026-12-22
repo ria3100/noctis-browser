@@ -386,6 +386,14 @@ define_class!(
                 self.render();
             }
         }
+
+        /// Loads the view again if its process ended (e.g. reclaimed for memory); render redraws
+        /// the conversation once it has loaded.
+        #[unsafe(method(webViewWebContentProcessDidTerminate:))]
+        fn process_did_terminate(&self, web_view: &WKWebView) {
+            self.ivars().loaded.set(false);
+            web_view.load_html(&chat_html(), None);
+        }
     }
 );
 
