@@ -104,7 +104,8 @@ pub fn parse_suggestions(body: &str) -> Vec<String> {
 /// Converts address bar input into a URL to open.
 ///
 /// - Input with a scheme is used as is.
-/// - Host-like input (`example.com`, `localhost:8000`) gets https (http for localhost).
+/// - Host-like input (`example.com`, `localhost:8000`) gets https (http for local hosts and
+///   private addresses).
 /// - Anything else is searched with `engine`.
 pub fn resolve_location(input: &str, engine: SearchEngine) -> Option<Url> {
     let input = input.trim();
@@ -122,11 +123,14 @@ pub fn resolve_location(input: &str, engine: SearchEngine) -> Option<Url> {
             return Some(url);
         }
 
-        if looks_like_host(input) {
-            let scheme = if is_local(input) { "http" } else { "https" };
-            if let Ok(url) = Url::parse(&format!("{scheme}://{input}")) {
-                return Some(url);
+        if looks_like_host(input)
+            && let Ok(url) = Url::parse(&format!("https://{input}"))
+        {
+            // Local hosts and private addresses rarely serve https.
+            if url.host().is_some_and(|host| https_only::is_exempt(&host)) {
+                return Url::parse(&format!("http://{input}")).ok();
             }
+            return Some(url);
         }
     }
 
@@ -154,6 +158,10 @@ fn host_name(input: &str) -> &str {
 }
 
 fn looks_like_host(input: &str) -> bool {
+    // An email address would otherwise open as a host with a user name.
+    if host_part(input).contains('@') {
+        return false;
+    }
     let name = host_name(input);
     if is_local(input) || (name.starts_with('[') && name.ends_with(']')) {
         return true;
@@ -207,11 +215,10 @@ mod tests {
             "https://example.com/path?q=1"
         );
         assert_eq!(resolve("localhost:8000"), "http://localhost:8000/");
-        assert_eq!(resolve("192.168.1.10"), "https://192.168.1.10/");
-        assert_eq!(
-            resolve("192.168.1.10:8080/a"),
-            "https://192.168.1.10:8080/a"
-        );
+        assert_eq!(resolve("192.168.1.10"), "http://192.168.1.10/");
+        assert_eq!(resolve("printer.local"), "http://printer.local/");
+        assert_eq!(resolve("8.8.8.8"), "https://8.8.8.8/");
+        assert_eq!(resolve("192.168.1.10:8080/a"), "http://192.168.1.10:8080/a");
         assert_eq!(resolve("[::1]:8080"), "http://[::1]:8080/");
         assert_eq!(resolve("[2001:db8::1]"), "https://[2001:db8::1]/");
         assert_eq!(resolve("example.co.uk:443"), "https://example.co.uk/");
@@ -232,6 +239,10 @@ mod tests {
             "https://duckduckgo.com/?q=rust+webkit"
         );
         assert_eq!(resolve("webkit"), "https://duckduckgo.com/?q=webkit");
+        assert_eq!(
+            resolve("someone@example.com"),
+            "https://duckduckgo.com/?q=someone%40example.com"
+        );
     }
 
     #[test]
