@@ -874,7 +874,7 @@ define_class!(
         #[unsafe(method(webView:didReceiveAuthenticationChallenge:completionHandler:))]
         fn did_receive_authentication_challenge(
             &self,
-            _web_view: &WKWebView,
+            web_view: &WKWebView,
             challenge: &objc2_foundation::NSURLAuthenticationChallenge,
             completion_handler: &block2::DynBlock<
                 dyn Fn(
@@ -884,7 +884,7 @@ define_class!(
             >,
         ) {
             // Keep using the certificate for sites the user chose to proceed to despite an error.
-            if let Some(credential) = security::server_trust_credential(challenge) {
+            if let Some(credential) = security::server_trust_credential(web_view, challenge) {
                 completion_handler.call((
                     objc2_foundation::NSURLSessionAuthChallengeDisposition::UseCredential,
                     Retained::as_ptr(&credential).cast_mut(),

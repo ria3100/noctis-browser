@@ -3,8 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! Connection security: certificate error pages, user-approved certificate exceptions, and the
-//! address bar lock icon. An exception covers only the certificate shown for that host and
-//! lasts until the app quits.
+//! address bar lock icon. An exception covers only the certificate shown for that host, in the
+//! data store (space or private window) where it was accepted, and lasts until the app quits.
 
 use crate::cocoa::{NavigationActionExt, WebViewExt};
 use std::cell::RefCell;
@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::ffi::c_void;
 
 use objc2::encode::{Encoding, RefEncode};
-use objc2::rc::Retained;
+use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyClass, AnyObject, Sel};
 use objc2::{MainThreadOnly, Message, msg_send};
 use objc2_app_kit::{NSAlert, NSAlertSecondButtonReturn, NSAlertStyle};
@@ -22,7 +22,7 @@ use objc2_foundation::{
     NSURLErrorServerCertificateHasUnknownRoot, NSURLErrorServerCertificateNotYetValid,
     NSURLErrorServerCertificateUntrusted,
 };
-use objc2_web_kit::{WKNavigationAction, WKNavigationType, WKWebView};
+use objc2_web_kit::{WKNavigationAction, WKNavigationType, WKWebView, WKWebsiteDataStore};
 
 use crate::prompts::forwarding_target;
 use crate::window::WindowController;
@@ -65,8 +65,37 @@ struct PendingError {
 thread_local! {
     /// Keyed by web view address.
     static PENDING: RefCell<HashMap<usize, PendingError>> = RefCell::new(HashMap::new());
-    /// `host:port` → DER of the certificate the user accepted.
-    static EXCEPTIONS: RefCell<HashMap<String, Vec<u8>>> = RefCell::new(HashMap::new());
+    static EXCEPTIONS: RefCell<Vec<Exception>> = const { RefCell::new(Vec::new()) };
+}
+
+/// A certificate the user accepted for `host:port` in one data store.
+struct Exception {
+    store: Weak<WKWebsiteDataStore>,
+    host: String,
+    /// DER
+    certificate: Vec<u8>,
+}
+
+fn data_store(web_view: &WKWebView) -> Retained<WKWebsiteDataStore> {
+    // SAFETY: Reads the web view's configuration and its data store.
+    unsafe { web_view.configuration().websiteDataStore() }
+}
+
+/// DER of the certificate accepted for `host` in `web_view`'s data store.
+fn exception(web_view: &WKWebView, host: &str) -> Option<Vec<u8>> {
+    let store = data_store(web_view);
+    EXCEPTIONS.with(|exceptions| {
+        exceptions
+            .borrow()
+            .iter()
+            .find(|e| {
+                e.host == host
+                    && e.store
+                        .load()
+                        .is_some_and(|s| crate::ui::is_same_object(&*s, &*store))
+            })
+            .map(|e| e.certificate.clone())
+    })
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -207,10 +236,19 @@ pub(crate) fn proceed(web_view: &WKWebView, action: &WKNavigationAction) {
     if current_url(web_view).as_deref() != Some(pending.url.as_str()) {
         return;
     }
+    let store = data_store(web_view);
     EXCEPTIONS.with(|exceptions| {
-        exceptions
-            .borrow_mut()
-            .insert(pending.host.clone(), pending.certificate)
+        let mut exceptions = exceptions.borrow_mut();
+        exceptions.retain(|e| {
+            e.store.load().is_some_and(|s| {
+                !(crate::ui::is_same_object(&*s, &*store) && e.host == pending.host)
+            })
+        });
+        exceptions.push(Exception {
+            store: Weak::from_retained(&store),
+            host: pending.host.clone(),
+            certificate: pending.certificate,
+        });
     });
     if let Some(url) = NSURL::URLWithString(&NSString::from_str(&pending.url)) {
         web_view.load_url(&url);
@@ -219,6 +257,7 @@ pub(crate) fn proceed(web_view: &WKWebView, action: &WKNavigationAction) {
 
 /// Credential that continues the connection if the server presents a user-accepted certificate.
 pub(crate) fn server_trust_credential(
+    web_view: &WKWebView,
     challenge: &NSURLAuthenticationChallenge,
 ) -> Option<Retained<NSURLCredential>> {
     let challenge = forwarding_target(challenge, objc2::sel!(protectionSpace));
@@ -230,7 +269,7 @@ pub(crate) fn server_trust_credential(
         return None;
     }
     let host = exception_key(&space.host().to_string(), space.port());
-    let expected = EXCEPTIONS.with(|exceptions| exceptions.borrow().get(&host).cloned())?;
+    let expected = exception(web_view, &host)?;
     // SAFETY: NSURLProtectionSpace's serverTrust returns an unowned SecTrustRef.
     let trust: *const OpaqueSecTrust = unsafe { msg_send![&*space, serverTrust] };
     if leaf_certificate(trust)? != expected {
@@ -261,7 +300,7 @@ pub(crate) fn state(web_view: &WKWebView) -> State {
     if !url.starts_with("https://") {
         return State::None;
     }
-    if host_key(&url).is_some_and(|host| EXCEPTIONS.with(|e| e.borrow().contains_key(&host))) {
+    if host_key(&url).is_some_and(|host| exception(web_view, &host).is_some()) {
         return State::CertificateError;
     }
     // SAFETY: hasOnlySecureContent is a no-argument getter on WKWebView.
