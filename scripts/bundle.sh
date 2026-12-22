@@ -11,10 +11,15 @@
 #      (run target/debug/Noctis.app/Contents/MacOS/noctis directly to see logs)
 set -euo pipefail
 
-# Provisional bundle ID. Changing it resets notification, camera and other permissions.
-BUNDLE_ID="dev.noctis.browser"
-
 root="$(cd "$(dirname "$0")/.." && pwd)"
+# The bundle ID is defined once, in noctis-agent (which launches Noctis by it). macOS keys data and
+# permissions (notifications, camera and so on) to it, so it must not change after release.
+BUNDLE_ID="$(sed -n 's/^const BUNDLE_ID: &str = "\(.*\)";$/\1/p' "$root/crates/agent-bridge/src/main.rs")"
+if [[ -z "$BUNDLE_ID" ]]; then
+    echo "error: BUNDLE_ID not found in crates/agent-bridge/src/main.rs" >&2
+    exit 1
+fi
+
 profile="debug"
 cargo_args=()
 if [[ "${1:-}" == "--release" ]]; then

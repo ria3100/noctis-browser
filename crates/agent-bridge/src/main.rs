@@ -45,7 +45,8 @@ const CLIENT_HELLO: &str = "noctis-agent-client";
 /// Marks messages that need the user to do something.
 const ACTION_NEEDED: &str = "[action needed]";
 
-const BUNDLE_ID: &str = "dev.noctis.browser";
+/// Noctis's bundle ID; scripts/bundle.sh reads it from this line.
+const BUNDLE_ID: &str = "io.github.ria3100.noctis";
 
 /// How long to wait for a launched Noctis to open its socket.
 const LAUNCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
