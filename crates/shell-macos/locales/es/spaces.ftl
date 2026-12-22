@@ -33,6 +33,7 @@ spaces-editor-color = Color:
 spaces-delete-last = No se puede eliminar el último espacio
 spaces-delete-title = ¿Eliminar “{ $name }”?
 spaces-delete-description = Se cerrarán las pestañas de este espacio y se eliminarán todas sus cookies, datos de sitios, historial y marcadores. Esta acción no se puede deshacer.
+spaces-delete-description-keep-data = Se cerrarán las pestañas de este espacio. Las cookies, los datos de sitios, el historial y los marcadores se conservan, porque otros espacios los usan. Esta acción no se puede deshacer.
 spaces-delete = Eliminar
 
 spaces-icon-person = Persona

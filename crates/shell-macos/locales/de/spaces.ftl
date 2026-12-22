@@ -33,6 +33,7 @@ spaces-editor-color = Farbe:
 spaces-delete-last = Der letzte Space kann nicht gelöscht werden
 spaces-delete-title = „{ $name }“ löschen?
 spaces-delete-description = Die Tabs in diesem Space werden geschlossen und seine Cookies, Website-Daten, sein Verlauf und seine Lesezeichen werden vollständig gelöscht. Dies kann nicht widerrufen werden.
+spaces-delete-description-keep-data = Die Tabs in diesem Space werden geschlossen. Cookies, Website-Daten, Verlauf und Lesezeichen bleiben erhalten, da andere Spaces sie verwenden. Dies kann nicht widerrufen werden.
 spaces-delete = Löschen
 
 spaces-icon-person = Person

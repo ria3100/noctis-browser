@@ -19,6 +19,7 @@ privacy-permission-camera = 카메라
 privacy-permission-microphone = 마이크
 privacy-permission-location = 위치
 privacy-permission-agent-actions = 에이전트 조작
+privacy-permission-agent-actions-in-space = 에이전트 조작 ({ $space })
 privacy-permission-popups = 팝업
 privacy-permission-insecure-http = HTTP로 열기
 # Accessibility label of a permission popup in the site permissions list.

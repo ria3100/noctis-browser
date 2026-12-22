@@ -70,7 +70,8 @@ You were started from a terminal inside Noctis (the terminal at the bottom of th
 - The server name depends on the agent: `noctis` in Claude Code (tools such as `mcp__noctis__list_tabs`),
   and `noctis_noctis` in Antigravity, which joins the plugin name and the server name (tools such as `noctis_noctis/list_tabs`).
 - The connection key is passed in the environment variables of the Noctis terminal. It does not connect from terminals outside Noctis.
-- You can only operate the tabs of this space.
+- You can only operate the tabs of this space. History, bookmarks and cookies belong to the space's
+  profile, which other spaces can share, so search_history and list_bookmarks can return pages from them.
 - Always ask the user before anything that cannot be undone, such as signing in, buying, or submitting a form.
 
 ## About this space

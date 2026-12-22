@@ -22,6 +22,7 @@ pub(crate) fn remove_space(space: &SpaceId) {
     crate::agent_recipes::space_removed(space);
     crate::terminal_restore::forget_space(space);
     crate::agent::space_removed(space);
+    crate::site_permissions::forget_space(space);
     if let Some(data) = crate::profile::data_dir()
         && let Err(error) = data.remove_space(space.as_str())
     {

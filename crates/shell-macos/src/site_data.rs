@@ -2,8 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Clear Browsing Data: history, cookies and site data, and caches of every profile (or the chosen
-//! space's) for a chosen period. Private windows never persist any of it.
+//! Clear Browsing Data: history, cookies and site data, and caches of every profile (or a chosen
+//! one, shown by the names of its spaces) for a chosen period. Private windows never persist any of
+//! it.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -21,7 +22,7 @@ use objc2_web_kit::{
     WKWebsiteDataTypeMemoryCache, WKWebsiteDataTypeOfflineWebApplicationCache,
 };
 
-use crate::space::SpaceId;
+use crate::space::{ProfileId, SpaceId};
 use crate::window::WindowController;
 
 const ACCESSORY_WIDTH: f64 = 280.0;
@@ -138,8 +139,8 @@ fn period_popup(mtm: MainThreadMarker) -> Retained<NSPopUpButton> {
     periods
 }
 
-/// All Spaces, then each space in `spaces`.
-fn scope_popup(mtm: MainThreadMarker, spaces: &[crate::space::Space]) -> Retained<NSPopUpButton> {
+/// All Spaces, then each profile in `profiles`, by the names of its spaces.
+fn scope_popup(mtm: MainThreadMarker, profiles: &[ProfileId]) -> Retained<NSPopUpButton> {
     let scope = NSPopUpButton::initWithFrame_pullsDown(
         NSPopUpButton::alloc(mtm),
         NSRect::new(
@@ -149,8 +150,8 @@ fn scope_popup(mtm: MainThreadMarker, spaces: &[crate::space::Space]) -> Retaine
         false,
     );
     crate::cocoa::add_popup_item(&scope, &tr!("privacy-clear-all-spaces"));
-    for space in spaces {
-        crate::cocoa::add_popup_item(&scope, &space.name);
+    for profile in profiles {
+        crate::cocoa::add_popup_item(&scope, &crate::space::profile_title(profile));
     }
     scope
 }
@@ -216,8 +217,8 @@ impl WindowController {
             accessory.addSubview(button);
         }
         let periods = period_popup(mtm);
-        let spaces = crate::space::all();
-        let scope = scope_popup(mtm, &spaces);
+        let profiles = crate::space::profiles();
+        let scope = scope_popup(mtm, &profiles);
         accessory.addSubview(&scope);
         accessory.addSubview(&periods);
         alert.setAccessoryView(Some(&accessory));
@@ -240,44 +241,53 @@ impl WindowController {
             };
             let since = period_start(periods.indexOfSelectedItem());
             // Item 0 is All Spaces.
-            let space = usize::try_from(scope.indexOfSelectedItem() - 1)
+            let profile = usize::try_from(scope.indexOfSelectedItem() - 1)
                 .ok()
-                .and_then(|i| spaces.get(i))
-                .map(|s| s.id.clone());
-            clear_browsing_data(mtm, selection, since, space.as_ref(), &window);
+                .and_then(|i| profiles.get(i));
+            clear_browsing_data(mtm, selection, since, profile, &window);
         });
         alert.beginSheetModalForWindow_completionHandler(window_for_sheet, Some(&handler));
     }
 }
 
-/// Clears `selection` changed since `since` (all time when `None`) in `space` and its profile
+/// Clears `selection` changed since `since` (all time when `None`) in `profile` and all its spaces
 /// (everything when `None`), then reports on `window`. Terminal content and the Downloads list are
 /// not per space, and recently closed tabs and windows have no time, so those are cleared whole.
 fn clear_browsing_data(
     mtm: MainThreadMarker,
     selection: Selection,
     since: Option<i64>,
-    space: Option<&SpaceId>,
+    profile: Option<&ProfileId>,
     window: &NSWindow,
 ) {
-    let profile = match space {
-        Some(space) => match crate::space::profile_of(space) {
-            Some(profile) => Some(profile),
-            None => return,
-        },
-        None => None,
+    if profile.is_some_and(|p| !crate::space::has_profile(p)) {
+        return;
+    }
+    // `None` stands for every space.
+    let spaces: Vec<Option<SpaceId>> = match profile {
+        Some(profile) => crate::space::spaces_of(profile)
+            .into_iter()
+            .map(|s| Some(s.id))
+            .collect(),
+        None => vec![None],
     };
-    let profile = profile.as_ref();
     if selection.history {
         crate::library::clear_history_in(profile, since);
-        crate::window::recently_closed::forget(space);
+        for space in &spaces {
+            crate::window::recently_closed::forget(space.as_ref());
+        }
         crate::favicon_cache::clear_since(profile, since);
         crate::site_permissions::clear_last_used(profile, since);
     }
     if selection.cache {
         let tabs = crate::window::all_controllers()
             .iter()
-            .flat_map(|c| c.tab_ids_in_space(space))
+            .flat_map(|c| {
+                spaces
+                    .iter()
+                    .flat_map(|space| c.tab_ids_in_space(space.as_ref()))
+                    .collect::<Vec<_>>()
+            })
             .collect::<Vec<u64>>();
         crate::agent::translate::forget_pages(|page| tabs.contains(&page));
         crate::favicon_cache::clear(profile);

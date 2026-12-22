@@ -33,6 +33,7 @@ spaces-editor-color = 颜色：
 spaces-delete-last = 无法删除最后一个空间
 spaces-delete-title = 要删除“{ $name }”吗？
 spaces-delete-description = 此空间中的标签页将被关闭，其 Cookie、网站数据、历史记录和书签将全部删除。此操作无法撤销。
+spaces-delete-description-keep-data = 此空间中的标签页将被关闭。Cookie、网站数据、历史记录和书签会保留，因为其他空间也在使用。此操作无法撤销。
 spaces-delete = 删除
 
 spaces-icon-person = 人物

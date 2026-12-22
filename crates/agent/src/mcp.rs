@@ -83,6 +83,7 @@ pub fn parse(line: &str) -> Incoming {
 
 /// Sent to the agent in the initialize result.
 const INSTRUCTIONS: &str = "Tools for the Noctis web browser. You can only see and operate the tabs of one browser space. \
+History, bookmarks and cookies belong to the space's profile, which other spaces can share. \
 Tabs you open stay in the background so the user can keep working; never ask the user to switch tabs for you. \
 Each action returns the page outline after it, so continue from that outline instead of taking a new snapshot. \
 While you carry out a multi-step browser task, do not write progress messages between tool calls: call the next tool right away \

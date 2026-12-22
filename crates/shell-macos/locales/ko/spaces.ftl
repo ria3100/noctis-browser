@@ -33,6 +33,7 @@ spaces-editor-color = 색상:
 spaces-delete-last = 마지막 스페이스는 삭제할 수 없습니다
 spaces-delete-title = ‘{ $name }’을(를) 삭제하겠습니까?
 spaces-delete-description = 이 스페이스의 탭이 닫히고 쿠키, 사이트 데이터, 방문 기록, 책갈피가 모두 삭제됩니다. 이 작업은 실행 취소할 수 없습니다.
+spaces-delete-description-keep-data = 이 스페이스의 탭이 닫힙니다. 쿠키, 사이트 데이터, 방문 기록, 책갈피는 다른 스페이스에서도 사용하므로 유지됩니다. 이 작업은 실행 취소할 수 없습니다.
 spaces-delete = 삭제
 
 spaces-icon-person = 사람

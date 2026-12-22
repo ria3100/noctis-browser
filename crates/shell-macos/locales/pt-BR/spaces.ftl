@@ -33,6 +33,7 @@ spaces-editor-color = Cor:
 spaces-delete-last = O último espaço não pode ser apagado
 spaces-delete-title = Apagar “{ $name }”?
 spaces-delete-description = As abas deste espaço serão fechadas e todos os seus cookies, dados de sites, histórico e favoritos serão apagados. Esta ação não pode ser desfeita.
+spaces-delete-description-keep-data = As abas deste espaço serão fechadas. Os cookies, dados de sites, histórico e favoritos são mantidos, pois outros espaços os usam. Esta ação não pode ser desfeita.
 spaces-delete = Apagar
 
 spaces-icon-person = Pessoa

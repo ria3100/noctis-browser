@@ -274,7 +274,7 @@ pub(crate) fn failure(id: &str) -> Option<String> {
     STATE.with(|s| s.borrow().failed.get(id).cloned())
 }
 
-/// Once loaded, adds it to the controllers of spaces where it is enabled.
+/// Once loaded, adds it to the controllers of profiles where it is enabled.
 fn load_extension(mtm: MainThreadMarker, entry: &Installed) {
     let id = entry.id.clone();
     open_extension(

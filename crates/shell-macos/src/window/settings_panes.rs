@@ -296,17 +296,19 @@ impl WindowController {
             .collect()
     }
 
-    /// Sites where blocking was turned off with the shield button, each with Block Again.
+    /// Sites where blocking was turned off with the shield button, each with Block Again. Labeled
+    /// with the spaces of the profile the exception belongs to.
     fn unblocked_site_rows(&self) -> Vec<Row> {
-        let spaces = crate::space::all();
-        spaces
-            .iter()
-            .flat_map(|space| {
-                crate::content_blocker::exceptions_of(&space.profile)
+        let several = crate::space::all().len() > 1;
+        crate::space::profiles()
+            .into_iter()
+            .flat_map(|profile| {
+                let title = several.then(|| crate::space::profile_title(&profile));
+                crate::content_blocker::exceptions_of(&profile)
                     .into_iter()
-                    .map(move |domain| (space, domain))
+                    .map(move |domain| (profile.clone(), title.clone(), domain))
             })
-            .map(|(space, domain)| {
+            .map(|(profile, title, domain)| {
                 let again = button(
                     self.mtm(),
                     &tr!("settings-block-again"),
@@ -314,12 +316,11 @@ impl WindowController {
                     sel!(blockSiteAgain:),
                 );
                 again.setIdentifier(Some(&NSString::from_str(&format!(
-                    "{}{UNBLOCKED_SEPARATOR}{domain}",
-                    space.profile
+                    "{profile}{UNBLOCKED_SEPARATOR}{domain}"
                 ))));
                 Row {
                     title: domain,
-                    description: (spaces.len() > 1).then(|| space.name.clone()),
+                    description: title,
                     control: Retained::into_super(Retained::into_super(again)),
                 }
             })

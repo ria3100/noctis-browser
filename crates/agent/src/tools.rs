@@ -169,7 +169,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "search_history",
         kind: ToolKind::Read,
-        description: "Search the browsing history by title or URL.",
+        description: "Search the browsing history by title or URL. The history belongs to the space's profile, so it includes pages visited in other spaces that share the profile.",
         params: &[
             p(
                 "query",
@@ -184,7 +184,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "list_bookmarks",
         kind: ToolKind::Read,
-        description: "List bookmarks, optionally filtered by title or URL.",
+        description: "List bookmarks, optionally filtered by title or URL. Bookmarks belong to the space's profile and are shared with other spaces that use it.",
         params: &[p("query", "string", "Words to filter by.", false)],
         takes_tab: TabParam::None,
     },
@@ -830,7 +830,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "cookies",
         kind: ToolKind::Action,
-        description: "Read or change the cookies of the tab's site, including HttpOnly cookies. Only cookies of the tab's site (its domain and parent domains) can be reached. The user is asked every time.",
+        description: "Read or change the cookies of the tab's site, including HttpOnly cookies. Only cookies of the tab's site (its domain and parent domains) can be reached; they belong to the space's profile, so other spaces that share it see the same cookies. The user is asked every time.",
         params: &[
             p(
                 "action",

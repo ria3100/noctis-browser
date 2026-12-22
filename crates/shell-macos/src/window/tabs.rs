@@ -254,7 +254,7 @@ impl WindowController {
             .any(|t| std::ptr::eq(&raw const *t.web_view, web_view) && t.agent_operated)
     }
 
-    /// HTTPS-only: whether the user chose to open `origin` over `http` in this tab's space (in
+    /// HTTPS-only: whether the user chose to open `origin` over `http` in this tab's profile (in
     /// this window, for private windows).
     pub(crate) fn is_http_allowed(&self, web_view: &WKWebView, origin: &str) -> bool {
         if self.is_private() {

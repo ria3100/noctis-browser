@@ -186,15 +186,19 @@ impl WindowController {
         rows
     }
 
-    /// All spaces, or the chosen ones (listed in the description).
+    /// All spaces, or the chosen ones (listed in the description). Spaces sharing a profile are
+    /// enabled together.
     fn extension_spaces_row(&self, entry: &Installed) -> Row {
-        let spaces = crate::space::all();
-        let enabled: Vec<String> = spaces
+        let profiles = crate::space::profiles();
+        let enabled: Vec<String> = profiles
             .iter()
-            .filter(|space| entry.is_enabled(&DataScope::Profile(space.profile.clone())))
-            .map(|space| space.name.clone())
+            .filter(|profile| entry.is_enabled(&DataScope::Profile((*profile).clone())))
+            .flat_map(crate::space::spaces_of)
+            .map(|space| space.name)
             .collect();
-        let all = enabled.len() == spaces.len();
+        let all = profiles
+            .iter()
+            .all(|profile| entry.is_enabled(&DataScope::Profile(profile.clone())));
         let titles = [
             tr!("extensions-spaces-all"),
             tr!("extensions-spaces-chosen"),
@@ -234,7 +238,7 @@ impl WindowController {
         }
     }
 
-    /// A sheet with a checkbox per space.
+    /// A sheet with a checkbox per profile, titled with the names of its spaces.
     fn choose_extension_spaces(&self, id: &str) {
         let Some(entry) = extensions::installed().into_iter().find(|e| e.id == id) else {
             return;
@@ -249,23 +253,23 @@ impl WindowController {
         alert
             .addButtonWithTitle(&NSString::from_str(&tr!("extensions-cancel")))
             .setKeyEquivalent(&NSString::from_str("\u{1b}"));
-        let spaces = crate::space::all();
+        let profiles = crate::space::profiles();
         let list = NSStackView::new(mtm);
         list.setOrientation(objc2_app_kit::NSUserInterfaceLayoutOrientation::Vertical);
         list.setAlignment(objc2_app_kit::NSLayoutAttribute::Leading);
-        let boxes: Vec<(DataScope, Retained<NSButton>)> = spaces
-            .iter()
-            .map(|space| {
+        let boxes: Vec<(DataScope, Retained<NSButton>)> = profiles
+            .into_iter()
+            .map(|profile| {
                 // SAFETY: A checkbox without a target or action.
                 let check = unsafe {
                     NSButton::checkboxWithTitle_target_action(
-                        &NSString::from_str(&space.name),
+                        &NSString::from_str(&crate::space::profile_title(&profile)),
                         None,
                         None,
                         mtm,
                     )
                 };
-                let scope = DataScope::Profile(space.profile.clone());
+                let scope = DataScope::Profile(profile);
                 check.setState(if entry.is_enabled(&scope) {
                     objc2_app_kit::NSControlStateValueOn
                 } else {

@@ -87,13 +87,27 @@ pub fn with_space_storage<R>(space: &SpaceId, f: impl FnOnce(&Storage) -> R) -> 
 }
 
 /// Closes the list windows showing `space`.
-pub fn space_removed(space: &SpaceId) {
+/// Moves the History and Bookmarks windows of a deleted space to another space of its profile, or
+/// closes them if the profile went with it.
+pub fn space_removed(space: &SpaceId, profile: &ProfileId) {
+    let sibling = crate::space::spaces_of(profile).into_iter().next();
     for cell in [&HISTORY_WINDOW, &BOOKMARKS_WINDOW] {
-        if let Some(window) = cell.with(|cell| cell.get().cloned())
-            && window.ivars().space.borrow().as_ref() == Some(space)
-            && let Some(panel) = window.ivars().window.get()
-        {
-            panel.close();
+        let Some(window) = cell.with(|cell| cell.get().cloned()) else {
+            continue;
+        };
+        if window.ivars().space.borrow().as_ref() != Some(space) {
+            continue;
+        }
+        match &sibling {
+            Some(sibling) => {
+                *window.ivars().space.borrow_mut() = Some(sibling.id.clone());
+                window.refresh_title();
+            }
+            None => {
+                if let Some(panel) = window.ivars().window.get() {
+                    panel.close();
+                }
+            }
         }
     }
 }
@@ -608,17 +622,17 @@ impl LibraryWindow {
         let Some(window) = self.ivars().window.get() else {
             return;
         };
-        let space = self
+        // Named after every space sharing the profile, as they share its history and bookmarks.
+        let spaces = self
             .ivars()
             .space
             .borrow()
             .as_ref()
-            .and_then(crate::space::get);
-        let title = match (self.ivars().kind, space) {
-            (Kind::History, Some(space)) => tr!("library-history-in-space", space = space.name),
-            (Kind::Bookmarks, Some(space)) => {
-                tr!("library-bookmarks-in-space", space = space.name)
-            }
+            .and_then(crate::space::profile_of)
+            .map(|profile| crate::space::profile_title(&profile));
+        let title = match (self.ivars().kind, spaces) {
+            (Kind::History, Some(space)) => tr!("library-history-in-space", space = space),
+            (Kind::Bookmarks, Some(space)) => tr!("library-bookmarks-in-space", space = space),
             (Kind::History, None) => tr!("library-history"),
             (Kind::Bookmarks, None) => tr!("library-bookmarks"),
         };

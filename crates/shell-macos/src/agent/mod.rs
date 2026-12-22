@@ -695,10 +695,10 @@ fn request_approval(
         done(Answer::Denied);
         return;
     };
-    let Some(profile) = crate::space::profile_of(&space) else {
+    if !crate::space::has_space(&space) {
         done(Answer::Denied);
         return;
-    };
+    }
     // Risky actions (e.g. irreversible ones) are always asked once, regardless of auto-approve or site permission.
     if let Some(reason) = reason {
         ask_approval(id, tab, tool, site.unwrap_or_default(), Some(reason), done);
@@ -713,11 +713,10 @@ fn request_approval(
         done(Answer::Allowed);
         return;
     }
-    let permission = crate::site_permissions::Permission::AgentActions;
-    let recorded = crate::site_permissions::get(&profile, permission, site);
+    let recorded = crate::site_permissions::agent_allowed(&space, site);
     if auto || recorded.is_some() {
         if recorded == Some(true) {
-            crate::site_permissions::touch(&profile, site);
+            crate::site_permissions::touch_agent(&space, site);
         }
         done(Answer::from_allowed(auto || recorded == Some(true)));
         return;
@@ -856,11 +855,10 @@ pub(crate) fn resolve_approval(id: SessionId, approval: &str, allow: bool) {
     );
     if allow
         && let Some(site) = site
-        && let Some(profile) = crate::space::profile_of(&space)
+        && crate::space::has_space(&space)
     {
-        let permission = crate::site_permissions::Permission::AgentActions;
-        crate::site_permissions::set(&profile, permission, &site, true);
-        crate::site_permissions::touch(&profile, &site);
+        crate::site_permissions::set_agent_allowed(&space, &site, true);
+        crate::site_permissions::touch_agent(&space, &site);
     }
     save(id);
     done(Answer::from_allowed(allow));

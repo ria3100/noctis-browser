@@ -33,6 +33,7 @@ spaces-editor-color = Color:
 spaces-delete-last = The last space cannot be deleted
 spaces-delete-title = Delete “{ $name }”?
 spaces-delete-description = The tabs in this space are closed, and its cookies, site data, history and bookmarks are all deleted. This cannot be undone.
+spaces-delete-description-keep-data = The tabs in this space are closed. Cookies, site data, history and bookmarks are kept, as other spaces use them. This cannot be undone.
 spaces-delete = Delete
 
 spaces-icon-person = Person

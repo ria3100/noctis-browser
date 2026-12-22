@@ -632,9 +632,13 @@ fn open_window(
         .filter_map(|u| u.absoluteString())
         .filter_map(|s| url::Url::parse(&s.to_string()).ok());
     // A new window's first tab is in the first space; another space's window replaces that tab.
+    // Of the profile's spaces, the frontmost window's current one is preferred.
     let first = space::first_id();
+    let preferred = front_controller()
+        .and_then(|c| c.current_space())
+        .unwrap_or_else(|| first.clone());
     let other_space = key
-        .and_then(|key| space::scope_for_data(&key, Some(&first)))
+        .and_then(|key| space::scope_for_data(&key, Some(&preferred)))
         .filter(|scope| kind == WindowKind::Normal && scope.space() != Some(&first));
     let Some(scope) = other_space else {
         let window = crate::app::open_browser_window(mtm, None, urls.next(), kind);
@@ -801,7 +805,7 @@ impl WindowController {
         let Some(controller) = extensions::controller(&key) else {
             return;
         };
-        // Omit the previous tab if it belongs to another space.
+        // Omit the previous tab if it belongs to another profile.
         let previous = previous.filter(|p| self.extension_key(*p).as_ref() == Some(&key));
         // SAFETY: Passes tab proxies on the main thread.
         unsafe {

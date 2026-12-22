@@ -33,6 +33,7 @@ spaces-editor-color = 顏色：
 spaces-delete-last = 無法刪除最後一個空間
 spaces-delete-title = 要刪除「{ $name }」嗎？
 spaces-delete-description = 此空間中的標籤頁會關閉，其 Cookie、網站資料、瀏覽記錄和書籤都會刪除。此動作無法復原。
+spaces-delete-description-keep-data = 此空間中的標籤頁會關閉。Cookie、網站資料、瀏覽記錄和書籤會保留，因為其他空間也在使用。此動作無法復原。
 spaces-delete = 刪除
 
 spaces-icon-person = 人物

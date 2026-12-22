@@ -33,6 +33,7 @@ spaces-editor-color = Colore:
 spaces-delete-last = L’ultimo spazio non può essere eliminato
 spaces-delete-title = Eliminare “{ $name }”?
 spaces-delete-description = I pannelli di questo spazio vengono chiusi e i suoi cookie, dati dei siti, cronologia e preferiti vengono eliminati. Questa azione non può essere annullata.
+spaces-delete-description-keep-data = I pannelli di questo spazio vengono chiusi. Cookie, dati dei siti, cronologia e preferiti vengono mantenuti, perché altri spazi li usano. Questa azione non può essere annullata.
 spaces-delete = Elimina
 
 spaces-icon-person = Persona

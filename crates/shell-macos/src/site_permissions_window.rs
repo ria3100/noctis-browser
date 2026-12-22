@@ -2,9 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! "Site permissions" list in settings: per space, lists notification, camera, microphone and
-//! location permissions per origin, with a popup per kind to change them and a last-used column
-//! for spotting stale sites to remove.
+//! "Site permissions" list in settings: for the chosen space, lists the permissions of its profile
+//! and the space's own agent permissions per origin, with a popup per kind to change them and a
+//! last-used column for spotting stale sites to remove. Spaces sharing a profile show the same site
+//! permissions; the agent column is titled with the space's name.
 
 use std::cell::{OnceCell, RefCell};
 
@@ -40,6 +41,8 @@ const ROW_HEIGHT: f64 = 26.0;
 const SITE_COLUMN_WIDTH: f64 = 180.0;
 /// Fits the longest choice ("Deny").
 const PERMISSION_COLUMN_WIDTH: f64 = 90.0;
+/// Its title includes the space name.
+const AGENT_COLUMN_WIDTH: f64 = 140.0;
 
 /// Fits "2026/12/16 12:34".
 const LAST_USED_COLUMN_WIDTH: f64 = 120.0;
@@ -108,14 +111,9 @@ fn each_page(f: impl Fn(&SitePermissionsWindow)) {
     }
 }
 
-/// Called when permission records change (including after a prompt); reloads lists showing
-/// `profile`.
-pub(crate) fn permissions_changed(profile: &ProfileId) {
-    each_page(|page| {
-        if page.profile().as_ref() == Some(profile) {
-            page.reload();
-        }
-    });
+/// Called when permission records change (including after a prompt).
+pub(crate) fn permissions_changed() {
+    each_page(SitePermissionsWindow::reload);
 }
 
 pub(crate) fn spaces_changed() {
@@ -209,12 +207,18 @@ define_class!(
             else {
                 return;
             };
-            let Some(profile) = self.profile() else {
+            let (Some(space), Some(profile)) = (self.space(), self.profile()) else {
                 return;
             };
             let choice = sender.selectedItem().map_or(CHOICE_ASK, |item| item.tag());
             let allowed = choice == CHOICE_ALLOW;
             match (choice, permission) {
+                (CHOICE_ASK, Permission::AgentActions) => {
+                    site_permissions::forget_agent(&space, &origin);
+                }
+                (_, Permission::AgentActions) => {
+                    site_permissions::set_agent_allowed(&space, &origin, allowed);
+                }
                 (CHOICE_ASK, _) => site_permissions::forget(&profile, permission, &origin),
                 // Allowing notifications also requests macOS notification permission.
                 (_, Permission::Notifications) => {
@@ -227,13 +231,14 @@ define_class!(
         /// Delete button and context menu item: forgets all records of the selected sites.
         #[unsafe(method(forgetSelected:))]
         fn forget_selected(&self, _sender: Option<&AnyObject>) {
-            let Some(profile) = self.profile() else {
+            let (Some(space), Some(profile)) = (self.space(), self.profile()) else {
                 return;
             };
             let origins = self.ivars().origins.borrow().clone();
             for row in self.target_rows() {
                 if let Some(origin) = origins.get(row) {
                     site_permissions::forget_origin(&profile, origin);
+                    site_permissions::forget_agent(&space, origin);
                 }
             }
         }
@@ -252,9 +257,32 @@ impl SitePermissionsWindow {
         unsafe { msg_send![super(this), init] }
     }
 
-    /// The profile whose permissions the page shows: the selected space's.
+    fn space(&self) -> Option<SpaceId> {
+        self.ivars().space.borrow().clone()
+    }
+
+    /// The profile whose site permissions the page shows: the selected space's.
     fn profile(&self) -> Option<ProfileId> {
         space::profile_of(self.ivars().space.borrow().as_ref()?)
+    }
+
+    /// When the site last used a permission, in the profile or by an agent in the space.
+    fn last_used(&self, origin: &str) -> Option<i64> {
+        let profile = self
+            .profile()
+            .and_then(|profile| site_permissions::last_used(&profile, origin));
+        let agent = self
+            .space()
+            .and_then(|space| site_permissions::agent_last_used(&space, origin));
+        profile.max(agent)
+    }
+
+    fn agent_column_title(&self) -> String {
+        let name = self
+            .space()
+            .and_then(|id| space::get(&id))
+            .map_or_default(|s| s.name);
+        tr!("privacy-permission-agent-actions-in-space", space = name)
     }
 
     fn select_space(&self, id: &SpaceId) {
@@ -268,12 +296,26 @@ impl SitePermissionsWindow {
             let index = spaces.iter().position(|w| w.id == *id).unwrap_or(0);
             popup.selectItemAtIndex(index.cast_signed());
         }
+        if let Some(column) = self.ivars().table.get().and_then(|table| {
+            table.tableColumnWithIdentifier(&NSString::from_str(Permission::AgentActions.key()))
+        }) {
+            let title = NSString::from_str(&self.agent_column_title());
+            column.setTitle(&title);
+            column.setHeaderToolTip(Some(&title));
+        }
         self.reload();
     }
 
     fn reload(&self) {
-        let profile = self.profile();
-        let mut origins = profile.as_ref().map_or_default(site_permissions::origins);
+        let mut origins = self
+            .profile()
+            .map_or_default(|p| site_permissions::origins(&p));
+        origins.extend(
+            self.space()
+                .map_or_default(|s| site_permissions::agent_origins(&s)),
+        );
+        origins.sort();
+        origins.dedup();
         let sort = self
             .ivars()
             .table
@@ -288,12 +330,7 @@ impl SitePermissionsWindow {
         if let Some((key, ascending)) = sort {
             if key == COLUMN_LAST_USED {
                 // Sites without a record sort as the oldest.
-                origins.sort_by_key(|origin| {
-                    profile
-                        .as_ref()
-                        .and_then(|p| site_permissions::last_used(p, origin))
-                        .unwrap_or(0)
-                });
+                origins.sort_by_key(|origin| self.last_used(origin).unwrap_or(0));
             }
             if !ascending {
                 origins.reverse();
@@ -345,8 +382,7 @@ impl SitePermissionsWindow {
         let reused = unsafe { table_view.makeViewWithIdentifier_owner(&identifier, None) };
         let Some(permission) = Permission::from_key(&identifier.to_string()) else {
             let text = if identifier.to_string() == COLUMN_LAST_USED {
-                self.profile()
-                    .and_then(|profile| site_permissions::last_used(&profile, &origin))
+                self.last_used(&origin)
                     .map_or_else(|| "-".to_owned(), |time| self.format_time(time))
             } else {
                 origin.clone()
@@ -392,9 +428,13 @@ impl SitePermissionsWindow {
             .and_then(|view| view.downcast::<NSPopUpButton>().ok())
             .unwrap_or_else(|| self.make_choice_popup(&identifier, permission));
         popup.setTag(row);
-        let saved = self
-            .profile()
-            .and_then(|profile| site_permissions::get(&profile, permission, &origin));
+        let saved = if permission == Permission::AgentActions {
+            self.space()
+                .and_then(|space| site_permissions::agent_allowed(&space, &origin))
+        } else {
+            self.profile()
+                .and_then(|profile| site_permissions::get(&profile, permission, &origin))
+        };
         let choice = match saved {
             None => CHOICE_ASK,
             Some(true) => CHOICE_ALLOW,
@@ -446,7 +486,12 @@ impl SitePermissionsWindow {
                 item.setTag(tag);
             }
         }
-        popup.setToolTip(Some(&NSString::from_str(&permission.title())));
+        let title = if permission == Permission::AgentActions {
+            self.agent_column_title()
+        } else {
+            permission.title()
+        };
+        popup.setToolTip(Some(&NSString::from_str(&title)));
         popup.set_target_action(self, sel!(permissionChanged:));
         popup
     }
@@ -463,11 +508,13 @@ impl SitePermissionsWindow {
             objc2_app_kit::NSTableViewColumnAutoresizingStyle::FirstColumnOnlyAutoresizingStyle,
         );
         let mut columns = vec![(COLUMN_SITE, tr!("privacy-column-site"), SITE_COLUMN_WIDTH)];
-        columns.extend(
-            Permission::ALL
-                .iter()
-                .map(|p| (p.key(), p.title(), PERMISSION_COLUMN_WIDTH)),
-        );
+        columns.extend(Permission::ALL.iter().map(|&p| {
+            if p == Permission::AgentActions {
+                (p.key(), self.agent_column_title(), AGENT_COLUMN_WIDTH)
+            } else {
+                (p.key(), p.title(), PERMISSION_COLUMN_WIDTH)
+            }
+        }));
         columns.push((
             COLUMN_LAST_USED,
             tr!("privacy-column-last-used"),

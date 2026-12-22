@@ -2,16 +2,14 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Profiles and spaces (see `noctis_core::spaces`). For now every space has a profile of its
-//! own: adding a space creates its profile, and deleting it deletes the profile.
-//!
-//! The registry is stored in NSUserDefaults as JSON.
+//! Profiles and spaces (see `noctis_core::spaces`), registered in `registry.json`. Deleting a
+//! profile's last space deletes the profile.
 
 use std::cell::{Cell, RefCell};
 
 use objc2::rc::Retained;
 use objc2_app_kit::NSColor;
-use objc2_foundation::NSUUID;
+use objc2_foundation::{NSArray, NSListFormatter, NSString, NSUUID};
 
 use noctis_core::spaces::Registry;
 pub(crate) use noctis_core::spaces::{
@@ -134,7 +132,6 @@ pub(crate) fn by_key(key: &str) -> Option<Space> {
     with_registry(|r| r.by_key(key).cloned())
 }
 
-/// Every profile, in the order of their first spaces.
 pub(crate) fn has_profile(id: &ProfileId) -> bool {
     with_registry(|r| r.profile(id).is_some())
 }
@@ -143,6 +140,7 @@ pub(crate) fn has_space(id: &SpaceId) -> bool {
     with_registry(|r| r.space(id).is_some())
 }
 
+/// Every profile, in display order.
 pub(crate) fn profiles() -> Vec<ProfileId> {
     with_registry(|r| r.profiles().iter().map(|p| p.id.clone()).collect())
 }
@@ -157,27 +155,59 @@ pub(crate) fn first_id() -> SpaceId {
     with_registry(|r| r.first_space().id.clone())
 }
 
-/// Adds a space with a profile of its own.
+/// Adds a space to `profile`, or with a new profile of its own when `None` (or when `profile` no
+/// longer exists).
 pub(crate) fn add(
+    profile: Option<&ProfileId>,
     name: &str,
     key: &str,
     symbol: &str,
     color: SpaceColor,
 ) -> Result<Space, KeyError> {
-    let profile = ProfileId::new(new_id());
-    let space = Space {
+    let mut space = Space {
         id: SpaceId::new(new_id()),
-        profile: profile.clone(),
+        profile: ProfileId::new(new_id()),
         name: name.to_owned(),
         key: key.to_owned(),
         symbol: symbol.to_owned(),
         color,
     };
     with_registry(|r| {
-        r.add_space_with_profile(profile, space.clone())?;
+        let shared = match profile {
+            Some(profile) => {
+                space.profile = profile.clone();
+                r.add_space(space.clone())?
+            }
+            None => false,
+        };
+        if !shared {
+            space.profile = ProfileId::new(new_id());
+            r.add_space_with_profile(space.profile.clone(), space.clone())?;
+        }
         save(r);
         Ok(space)
     })
+}
+
+/// Whether deleting `space` also deletes its profile and the profile's site data.
+pub(crate) fn is_last_of_profile(space: &SpaceId) -> bool {
+    with_registry(|r| r.is_last_of_profile(space))
+}
+
+/// How a profile is named until profiles have names: its spaces' names as a localized list
+/// ("Work and Personal").
+pub(crate) fn profile_title(profile: &ProfileId) -> String {
+    let names: Vec<Retained<NSString>> = spaces_of(profile)
+        .iter()
+        .map(|s| NSString::from_str(&s.name))
+        .collect();
+    NSListFormatter::localizedStringByJoiningStrings(&NSArray::from_retained_slice(&names))
+        .to_string()
+}
+
+/// The spaces sharing `profile`, in display order.
+pub(crate) fn spaces_of(profile: &ProfileId) -> Vec<Space> {
+    with_registry(|r| r.spaces_of(profile).cloned().collect())
 }
 
 /// Whether a space other than `except` uses `key`.

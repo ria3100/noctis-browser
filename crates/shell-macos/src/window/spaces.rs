@@ -22,7 +22,7 @@ use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSSt
 
 use crate::cocoa::{TargetAction, menu_item};
 use crate::library;
-use crate::space::{self, ColorStyle as _, SYMBOLS, Scope, Space, SpaceColor, SpaceId};
+use crate::space::{self, ColorStyle as _, ProfileId, SYMBOLS, Scope, Space, SpaceColor, SpaceId};
 use crate::ui::{is_same_object, secondary_symbol_button, symbol_image};
 use crate::window::sidebar::{FAVICON_SIZE, TabRow};
 use crate::window::space_terminal::space_directory;
@@ -47,6 +47,8 @@ const EDITOR_ROW_HEIGHT: f64 = 30.0;
 
 /// Space between the note under the key field and the next row.
 const EDITOR_KEY_NOTE_GAP: f64 = 4.0;
+
+const SHARE_PROFILE_ENV: &str = "NOCTIS_DEBUG_SHARE_PROFILE";
 
 /// Controls of an open create/edit sheet.
 struct Editor {
@@ -649,7 +651,8 @@ impl WindowController {
             "briefcase",
             color,
             move |name, key, symbol, color| {
-                let Ok(created) = space::add(name, key, symbol, color) else {
+                let profile = shared_profile_for_debugging(&this);
+                let Ok(created) = space::add(profile.as_ref(), name, key, symbol, color) else {
                     return;
                 };
                 spaces_changed();
@@ -810,7 +813,8 @@ impl WindowController {
         field
     }
 
-    /// After confirmation, deletes the space and its data (tabs, cookies, history, bookmarks).
+    /// After confirmation, deletes the space, and its profile's site data, history and bookmarks if
+    /// no other space uses the profile.
     pub(crate) fn confirm_delete_space(&self, target: Space) {
         if space::all().len() <= 1 {
             let alert = NSAlert::new(self.mtm());
@@ -824,7 +828,12 @@ impl WindowController {
             "spaces-delete-title",
             name = target.name.as_str()
         )));
-        alert.setInformativeText(&NSString::from_str(&tr!("spaces-delete-description")));
+        let description = if space::is_last_of_profile(&target.id) {
+            tr!("spaces-delete-description")
+        } else {
+            tr!("spaces-delete-description-keep-data")
+        };
+        alert.setInformativeText(&NSString::from_str(&description));
         let delete = alert.addButtonWithTitle(&NSString::from_str(&tr!("spaces-delete")));
         let cancel = alert.addButtonWithTitle(&NSString::from_str(&tr!("spaces-cancel")));
         let escape = crate::ui::cancel_by_default(&alert, &delete, &cancel);
@@ -837,8 +846,6 @@ impl WindowController {
         });
     }
 
-    /// Closes the deleted space's tabs without adding them to the ⌘⇧T reopen list.
-    /// If no tab would remain, first opens an empty tab in the first space.
     /// Closes the tabs of space `id`, opening one in `fallback` if no shown tab would be left.
     fn remove_space_tabs(&self, id: &SpaceId, fallback: &SpaceId) {
         let doomed: Vec<TabId> = self
@@ -898,6 +905,13 @@ impl WindowController {
     }
 }
 
+/// Debug aid until profiles can be chosen: with `NOCTIS_DEBUG_SHARE_PROFILE` set, a new space shares
+/// the profile of the window's current space.
+fn shared_profile_for_debugging(controller: &WindowController) -> Option<ProfileId> {
+    std::env::var_os(SHARE_PROFILE_ENV)?;
+    space::profile_of(controller.current_scope().space()?)
+}
+
 pub(crate) fn spaces_changed() {
     for controller in all_controllers() {
         controller.sync_spaces();
@@ -924,7 +938,7 @@ fn delete_space(mtm: MainThreadMarker, target: &Space) {
     let Some(removed) = space::remove(&target.id) else {
         return;
     };
-    library::space_removed(&target.id);
+    library::space_removed(&target.id, &target.profile);
     super::recently_closed::forget(Some(&target.id));
     crate::user_profile::remove_space(&target.id);
     super::recipes::recipes_changed();

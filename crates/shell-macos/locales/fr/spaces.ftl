@@ -33,6 +33,7 @@ spaces-editor-color = Couleur :
 spaces-delete-last = Le dernier espace ne peut pas être supprimé
 spaces-delete-title = Supprimer « { $name } » ?
 spaces-delete-description = Les onglets de cet espace sont fermés, et ses cookies, ses données de sites, son historique et ses signets sont tous supprimés. Cette action est irréversible.
+spaces-delete-description-keep-data = Les onglets de cet espace sont fermés. Les cookies, les données de sites, l’historique et les signets sont conservés, car d’autres espaces les utilisent. Cette action est irréversible.
 spaces-delete = Supprimer
 
 spaces-icon-person = Personne

@@ -49,7 +49,7 @@ A list of Noctis features. Most actions are also available from the menu bar; so
 
 - Tabs, site data such as cookies, history, bookmarks, site permissions and new tab shortcuts are kept separate per space (the initial space is Personal).
 - Tabs from all spaces are listed in the sidebar, grouped by space.
-- Spaces can have a name, key, icon and color. Deleting a space also deletes its data.
+- Spaces can have a name, key, icon and color. Deleting a space also deletes its data; site data, history and bookmarks are kept while another space shares them.
 - The Space menu has New Space…, Edit Space… and Delete Space…, which act on the current tab's space.
 - **Space key** (required, in the New Space / Edit Space sheet): lowercase letters, numbers, `-` and `_`, unique among spaces. It names the space's working folder (`~/noctis/<key>`) and is the value external agents put in `NOCTIS_SPACE`. While creating a space, the key follows the name (`spaceA` or "Space A" → `space-a`, with `-2` and so on added if taken) until the key is edited; names with letters outside ASCII (such as Japanese) leave it empty to fill in. A key already used by another space, or (when editing) one whose working folder already exists, is shown in red and the sheet can't be confirmed. Changing the key renames the working folder; renaming the space doesn't. The built-in Personal space's key is always `personal`. Spaces created before keys existed keep their folder name as the key.
 
@@ -122,7 +122,7 @@ A list of Noctis features. Most actions are also available from the menu bar; so
 
 ## Site permissions
 
-- Permissions for notifications, camera, microphone, location, agent actions, pop-ups and opening over HTTP are saved per site and per space.
+- Permissions for notifications, camera, microphone, location, pop-ups and opening over HTTP are saved per site with the space's site data (spaces sharing site data share them). Permission for agent actions is saved per site and per space; the list in Settings titles its column with the space's name.
 - The Permissions for Other Sites card at the top of Settings > Site Permissions sets, for notifications, camera, microphone and location, whether sites without their own decision are asked (Ask, the default) or denied without asking (Don't Allow). A site's saved decision always wins; the default applies in private windows too.
 - **Pop-up blocking**: Windows a page opens without a click or key press are not opened (actions by agents count as clicks). A window the page opens within 5 seconds of a click or key press in it counts as the user's (sign-in windows opened after a request finishes). A button in the address bar lists them for the current page; choosing one opens it in a new tab, and Always Allow Pop-ups on (site) saves a site permission (not offered in private windows). With Don't Allow in Site Permissions, they are blocked without the button.
 - Under Site Permissions in Settings (Noctis > Site Permissions…, `noctis://settings/site-permissions`), permissions can be changed or removed from a list. The last access time is shown as well.

@@ -19,6 +19,7 @@ privacy-permission-camera = 摄像头
 privacy-permission-microphone = 麦克风
 privacy-permission-location = 位置
 privacy-permission-agent-actions = 智能体操作
+privacy-permission-agent-actions-in-space = 智能体操作（{ $space }）
 privacy-permission-popups = 弹出式窗口
 privacy-permission-insecure-http = 通过 HTTP 打开
 # Accessibility label of a permission popup in the site permissions list.

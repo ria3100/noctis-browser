@@ -32,6 +32,7 @@ spaces-editor-color = 色:
 spaces-delete-last = 最後のスペースは削除できません
 spaces-delete-title = 「{ $name }」を削除しますか？
 spaces-delete-description = このスペースのタブを閉じ、Cookie・サイトのデータ・履歴・ブックマークをすべて削除します。この操作は取り消せません。
+spaces-delete-description-keep-data = このスペースのタブを閉じます。Cookie・サイトのデータ・履歴・ブックマークはほかのスペースでも使うため、削除しません。この操作は取り消せません。
 spaces-delete = 削除
 
 spaces-icon-person = 人

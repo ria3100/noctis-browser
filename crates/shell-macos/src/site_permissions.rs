@@ -2,10 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Per-site permissions (notifications, camera, microphone, location, agent actions, pop-ups), stored per profile.
-//!
-//! Stored in NSUserDefaults under `SitePermissions.{profile id}` as `{ "kind origin": allowed }` and
-//! `{ "lastUsed origin": unix seconds }`. Kept in memory only for temporary profiles; unused in private windows.
+//! Per-site permissions (notifications, camera, microphone, location, pop-ups, insecure http),
+//! stored per profile in `site-permissions.json`, and permission for agents to operate a site's
+//! pages, stored per space in `agent-permissions.json`. Kept in memory only for temporary
+//! profiles; unused in private windows.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -16,11 +16,12 @@ use objc2_web_kit::WKSecurityOrigin;
 use serde_json::{Value, json};
 
 use crate::prompts::forwarding_target;
-use crate::space::ProfileId;
+use crate::space::{ProfileId, SpaceId};
 
-/// Followed by the profile ID.
 /// In the profile's folder.
 const FILE: &str = "site-permissions.json";
+/// In the space's folder.
+const AGENT_FILE: &str = "agent-permissions.json";
 const FORMAT_VERSION: u32 = 1;
 
 /// NSUserDefaults key prefix, followed by `Permission::key`; true means deny without asking.
@@ -32,7 +33,7 @@ pub(crate) enum Permission {
     Camera,
     Microphone,
     Geolocation,
-    /// An AI agent operating the site's pages; asked only the first time.
+    /// An AI agent operating the site's pages; asked only the first time. Kept per space.
     AgentActions,
     /// Windows opened without a click or key press; never asked, set from the address bar.
     Popups,
@@ -87,8 +88,32 @@ struct Permissions {
     last_used: HashMap<String, i64>,
 }
 
+/// Who a record belongs to: site permissions to a profile, agent permissions to a space.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+enum Holder {
+    Profile(ProfileId),
+    Space(SpaceId),
+}
+
+impl Holder {
+    fn path(&self) -> Option<std::path::PathBuf> {
+        match self {
+            Holder::Profile(profile) => crate::profile::profile_file(profile, FILE),
+            Holder::Space(space) => crate::profile::space_file(space, AGENT_FILE),
+        }
+    }
+}
+
 thread_local! {
-    static CACHE: RefCell<HashMap<ProfileId, Permissions>> = RefCell::new(HashMap::new());
+    static CACHE: RefCell<HashMap<Holder, Permissions>> = RefCell::new(HashMap::new());
+}
+
+fn profile_holder(profile: &ProfileId, permission: Permission) -> Holder {
+    debug_assert!(
+        permission != Permission::AgentActions,
+        "agent permissions are kept per space"
+    );
+    Holder::Profile(profile.clone())
 }
 
 /// Permissions that have an app-wide default for sites without their own decision.
@@ -133,41 +158,29 @@ pub(crate) fn origin_key(origin: &WKSecurityOrigin) -> String {
 }
 
 pub(crate) fn get(profile: &ProfileId, permission: Permission, origin: &str) -> Option<bool> {
-    with_profile(profile, |permissions| {
-        permissions
-            .decisions
-            .get(&(permission, origin.to_owned()))
-            .copied()
-    })
+    recorded(&profile_holder(profile, permission), permission, origin)
 }
 
 pub(crate) fn set(profile: &ProfileId, permission: Permission, origin: &str, allowed: bool) {
-    with_profile(profile, |permissions| {
-        permissions
-            .decisions
-            .insert((permission, origin.to_owned()), allowed);
-    });
-    save(profile);
+    record(
+        &profile_holder(profile, permission),
+        permission,
+        origin,
+        allowed,
+    );
 }
 
 /// Marks that the site used a permission now (asked, passed by a saved decision, or posted a notification).
 pub(crate) fn touch(profile: &ProfileId, origin: &str) {
-    with_profile(profile, |permissions| {
-        permissions
-            .last_used
-            .insert(origin.to_owned(), crate::library::now());
-    });
-    save(profile);
+    touch_in(&Holder::Profile(profile.clone()), origin);
 }
 
 pub(crate) fn last_used(profile: &ProfileId, origin: &str) -> Option<i64> {
-    with_profile(profile, |permissions| {
-        permissions.last_used.get(origin).copied()
-    })
+    last_used_in(&Holder::Profile(profile.clone()), origin)
 }
 
 pub(crate) fn list(profile: &ProfileId, permission: Permission) -> Vec<(String, bool)> {
-    with_profile(profile, |permissions| {
+    with_holder(&profile_holder(profile, permission), |permissions| {
         permissions
             .decisions
             .iter()
@@ -177,8 +190,125 @@ pub(crate) fn list(profile: &ProfileId, permission: Permission) -> Vec<(String, 
     })
 }
 
+/// Sites with a site permission record in `profile`.
 pub(crate) fn origins(profile: &ProfileId) -> Vec<String> {
-    let mut origins: Vec<String> = with_profile(profile, |permissions| {
+    origins_in(&Holder::Profile(profile.clone()))
+}
+
+pub(crate) fn forget(profile: &ProfileId, permission: Permission, origin: &str) {
+    forget_in(&profile_holder(profile, permission), permission, origin);
+}
+
+pub(crate) fn forget_origin(profile: &ProfileId, origin: &str) {
+    forget_origin_in(&Holder::Profile(profile.clone()), origin);
+}
+
+/// Whether agents in `space` may operate the site's pages; `None` if not decided.
+pub(crate) fn agent_allowed(space: &SpaceId, origin: &str) -> Option<bool> {
+    recorded(
+        &Holder::Space(space.clone()),
+        Permission::AgentActions,
+        origin,
+    )
+}
+
+pub(crate) fn set_agent_allowed(space: &SpaceId, origin: &str, allowed: bool) {
+    record(
+        &Holder::Space(space.clone()),
+        Permission::AgentActions,
+        origin,
+        allowed,
+    );
+}
+
+pub(crate) fn forget_agent(space: &SpaceId, origin: &str) {
+    forget_in(
+        &Holder::Space(space.clone()),
+        Permission::AgentActions,
+        origin,
+    );
+}
+
+/// Marks that an agent in `space` operated the site now.
+pub(crate) fn touch_agent(space: &SpaceId, origin: &str) {
+    touch_in(&Holder::Space(space.clone()), origin);
+}
+
+pub(crate) fn agent_last_used(space: &SpaceId, origin: &str) -> Option<i64> {
+    last_used_in(&Holder::Space(space.clone()), origin)
+}
+
+/// Sites with an agent permission record in `space`.
+pub(crate) fn agent_origins(space: &SpaceId) -> Vec<String> {
+    origins_in(&Holder::Space(space.clone()))
+}
+
+/// Forgets when sites last used a permission since `since` (all of it when `None`), in `profile`
+/// and its spaces, or everywhere; the decisions stay.
+pub(crate) fn clear_last_used(profile: Option<&ProfileId>, since: Option<i64>) {
+    for each in crate::space::profiles() {
+        if profile.is_some_and(|p| *p != each) {
+            continue;
+        }
+        let spaces = crate::space::spaces_of(&each);
+        let holders = std::iter::once(Holder::Profile(each))
+            .chain(spaces.into_iter().map(|space| Holder::Space(space.id)));
+        for holder in holders {
+            with_holder(&holder, |permissions| {
+                permissions
+                    .last_used
+                    .retain(|_, used| since.is_some_and(|since| *used < since));
+            });
+            save(&holder);
+        }
+    }
+}
+
+/// Drops the cached permissions of a deleted profile.
+pub(crate) fn forget_profile(profile: &ProfileId) {
+    CACHE.with(|cache| cache.borrow_mut().remove(&Holder::Profile(profile.clone())));
+}
+
+/// Drops the cached agent permissions of a deleted space.
+pub(crate) fn forget_space(space: &SpaceId) {
+    CACHE.with(|cache| cache.borrow_mut().remove(&Holder::Space(space.clone())));
+}
+
+fn recorded(holder: &Holder, permission: Permission, origin: &str) -> Option<bool> {
+    with_holder(holder, |permissions| {
+        permissions
+            .decisions
+            .get(&(permission, origin.to_owned()))
+            .copied()
+    })
+}
+
+fn record(holder: &Holder, permission: Permission, origin: &str, allowed: bool) {
+    with_holder(holder, |permissions| {
+        permissions
+            .decisions
+            .insert((permission, origin.to_owned()), allowed);
+    });
+    save(holder);
+}
+
+fn touch_in(holder: &Holder, origin: &str) {
+    with_holder(holder, |permissions| {
+        permissions
+            .last_used
+            .insert(origin.to_owned(), crate::library::now());
+    });
+    save(holder);
+}
+
+fn last_used_in(holder: &Holder, origin: &str) -> Option<i64> {
+    with_holder(holder, |permissions| {
+        permissions.last_used.get(origin).copied()
+    })
+}
+
+fn origins_in(holder: &Holder) -> Vec<String> {
+    let mut origins: Vec<String> = with_holder(holder, |permissions| {
         permissions
             .decisions
             .keys()
@@ -190,24 +320,8 @@ pub(crate) fn origins(profile: &ProfileId) -> Vec<String> {
     origins
 }
 
-/// Forgets when sites last used a permission since `since` (all of it when `None`), in `profile`
-/// or every profile; the decisions stay.
-pub(crate) fn clear_last_used(profile: Option<&ProfileId>, since: Option<i64>) {
-    for each in crate::space::profiles() {
-        if profile.is_some_and(|p| *p != each) {
-            continue;
-        }
-        with_profile(&each, |permissions| {
-            permissions
-                .last_used
-                .retain(|_, used| since.is_some_and(|since| *used < since));
-        });
-        save(&each);
-    }
-}
-
-pub(crate) fn forget(profile: &ProfileId, permission: Permission, origin: &str) {
-    with_profile(profile, |permissions| {
+fn forget_in(holder: &Holder, permission: Permission, origin: &str) {
+    with_holder(holder, |permissions| {
         permissions
             .decisions
             .remove(&(permission, origin.to_owned()));
@@ -215,35 +329,29 @@ pub(crate) fn forget(profile: &ProfileId, permission: Permission, origin: &str) 
             permissions.last_used.remove(origin);
         }
     });
-    save(profile);
+    save(holder);
 }
 
-pub(crate) fn forget_origin(profile: &ProfileId, origin: &str) {
-    with_profile(profile, |permissions| {
+fn forget_origin_in(holder: &Holder, origin: &str) {
+    with_holder(holder, |permissions| {
         permissions.decisions.retain(|(_, o), _| o != origin);
         permissions.last_used.remove(origin);
     });
-    save(profile);
+    save(holder);
 }
 
-/// Drops the cached permissions of a deleted profile.
-pub(crate) fn forget_profile(profile: &ProfileId) {
-    CACHE.with(|cache| cache.borrow_mut().remove(profile));
-}
-
-fn with_profile<R>(profile: &ProfileId, f: impl FnOnce(&mut Permissions) -> R) -> R {
+fn with_holder<R>(holder: &Holder, f: impl FnOnce(&mut Permissions) -> R) -> R {
     CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
-        let permissions = cache
-            .entry(profile.clone())
-            .or_insert_with(|| load(profile));
+        let permissions = cache.entry(holder.clone()).or_insert_with(|| load(holder));
         f(permissions)
     })
 }
 
-fn load(profile: &ProfileId) -> Permissions {
+fn load(holder: &Holder) -> Permissions {
     let mut permissions = Permissions::default();
-    let Some(data) = crate::profile::profile_file(profile, FILE)
+    let Some(data) = holder
+        .path()
         .and_then(|path| crate::profile::read_json(&path, FORMAT_VERSION))
     else {
         return permissions;
@@ -252,6 +360,7 @@ fn load(profile: &ProfileId) -> Permissions {
         for (key, allowed) in decisions {
             if let Some((kind, origin)) = key.split_once(' ')
                 && let Some(permission) = Permission::from_key(kind)
+                && (permission == Permission::AgentActions) == matches!(holder, Holder::Space(_))
                 && let Some(allowed) = allowed.as_bool()
             {
                 permissions
@@ -270,12 +379,12 @@ fn load(profile: &ProfileId) -> Permissions {
     permissions
 }
 
-fn save(profile: &ProfileId) {
-    crate::site_permissions_window::permissions_changed(profile);
-    let Some(path) = crate::profile::profile_file(profile, FILE) else {
+fn save(holder: &Holder) {
+    crate::site_permissions_window::permissions_changed();
+    let Some(path) = holder.path() else {
         return;
     };
-    let data = with_profile(profile, |permissions| {
+    let data = with_holder(holder, |permissions| {
         let decisions: serde_json::Map<String, Value> = permissions
             .decisions
             .iter()

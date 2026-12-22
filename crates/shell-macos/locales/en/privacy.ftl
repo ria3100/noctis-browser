@@ -19,6 +19,7 @@ privacy-permission-camera = Camera
 privacy-permission-microphone = Microphone
 privacy-permission-location = Location
 privacy-permission-agent-actions = Agent actions
+privacy-permission-agent-actions-in-space = Agent actions ({ $space })
 privacy-permission-popups = Pop-ups
 privacy-permission-insecure-http = Open over HTTP
 # Accessibility label of a permission popup in the site permissions list.
