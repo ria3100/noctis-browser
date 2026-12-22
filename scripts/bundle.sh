@@ -43,6 +43,28 @@ cp "$root/target/$profile/noctis" "$contents/MacOS/noctis"
 # MCP bridge launched by agents.
 cp "$root/target/$profile/noctis-agent" "$contents/MacOS/noctis-agent"
 
+# The Nix toolchain links its own copy of Apple's libiconv (same exports and compatibility version as the
+# OS's); point the executables at the OS's. Stop if anything else outside the OS is loaded or searched.
+for binary in "$contents/MacOS/noctis" "$contents/MacOS/noctis-agent"; do
+    while read -r dylib; do
+        if [[ "$dylib" == /nix/store/*-libiconv-*/lib/libiconv.2.dylib ]]; then
+            install_name_tool -change "$dylib" /usr/lib/libiconv.2.dylib "$binary" 2>&1 |
+                { grep -v 'invalidate the code signature' >&2 || true; }
+            codesign --force --sign - "$binary" 2>&1 | { grep -v 'replacing existing signature' >&2 || true; }
+        fi
+    done < <(otool -L "$binary" | tail -n +2 | awk '{print $1}')
+    outside="$(
+        otool -L "$binary" | tail -n +2 | awk '{print $1}'
+        otool -l "$binary" | awk '$1 == "cmd" { rpath = ($2 == "LC_RPATH") } rpath && $1 == "path" { print $2 }'
+    )"
+    outside="$(grep -v -E '^(/usr/lib/|/System/)' <<<"$outside" || true)"
+    if [[ -n "$outside" ]]; then
+        echo "error: $(basename "$binary") loads or searches outside /usr/lib and /System:" >&2
+        echo "$outside" >&2
+        exit 1
+    fi
+done
+
 # Add the keys an .app needs to the Info.plist that is also embedded in the executable.
 plist="$contents/Info.plist"
 cp "$root/crates/shell-macos/Info.plist" "$plist"
