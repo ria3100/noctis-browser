@@ -693,6 +693,10 @@ define_class!(
         ) -> bool {
             if self.is_address_bar(control) {
                 self.address_bar_command(text_view, command)
+            } else if !self.is_find_field(control) {
+                // Other fields (sheets' name and key) keep the default: Return and Esc reach the
+                // window's buttons.
+                false
             } else if command == sel!(insertNewline:) {
                 let shift = NSApplication::sharedApplication(self.mtm())
                     .currentEvent()

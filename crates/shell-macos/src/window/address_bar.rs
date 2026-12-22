@@ -393,6 +393,13 @@ impl WindowController {
             .is_some_and(|a| is_same_object(&**a, control))
     }
 
+    pub(crate) fn is_find_field(&self, control: &NSControl) -> bool {
+        self.ivars()
+            .find_bar
+            .get()
+            .is_some_and(|f| is_same_object(&*f.field, control))
+    }
+
     pub(crate) fn refresh_security_button(&self) {
         let Some((button, leading_plain, leading_with_icon)) = self.ivars().security_button.get()
         else {
