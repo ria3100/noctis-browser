@@ -23,6 +23,8 @@ const BUSY_BLINK_DURATION: f64 = 0.8;
 
 const BUSY_BLINK_MIN_OPACITY: f64 = 0.25;
 
+const UNREAD_RING_WIDTH: f64 = 1.5;
+
 /// Layer animation key.
 const BUSY_BLINK_KEY: &str = "noctisBusyBlink";
 
@@ -100,16 +102,24 @@ pub(super) enum Dot {
     Busy,
     /// Steady accent color: a terminal needs attention.
     Attention,
+    /// A steady ring: a space has unread site notifications.
+    Unread,
 }
 
 pub(super) fn show_dot(dot: &NSBox, state: Dot) {
     dot.setHidden(state == Dot::Hidden);
-    let color = if state == Dot::Attention {
-        NSColor::controlAccentColor()
-    } else {
-        NSColor::systemYellowColor()
+    let fill = match state {
+        Dot::Attention => NSColor::controlAccentColor(),
+        Dot::Unread => NSColor::clearColor(),
+        Dot::Hidden | Dot::Busy => NSColor::systemYellowColor(),
     };
-    dot.setFillColor(&color);
+    dot.setFillColor(&fill);
+    if state == Dot::Unread {
+        dot.setBorderColor(&NSColor::secondaryLabelColor());
+        dot.setBorderWidth(UNREAD_RING_WIDTH);
+    } else {
+        dot.setBorderWidth(0.0);
+    }
     let Some(layer) = dot.layer() else {
         return;
     };

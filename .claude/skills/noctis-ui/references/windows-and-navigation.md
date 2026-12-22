@@ -109,8 +109,10 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   the trailing end of the New Tab row, hidden in the compact sidebar and while the profile has one space (`refresh_sidebar_mode_button`).
 - Space icons (`window/space_strip.rs`, `SPACE_STRIP_HEIGHT` 30pt) sit between the tab list and the widgets: a horizontal NSScrollView of
   28pt items (an NSBox with the colored symbol button and a corner dot from `tab_activity::make_corner_dot`), a separator between
-  profiles, and "+" (`newSpace:`). The current item has a `label_fill_color` fill and `accessibilitySelected`; tooltips are `space_label`,
-  VoiceOver labels add the mark (`spaces-strip-item`). The row scrolls the current item into view when the current space or its width changes.
+  profiles, and "+" (`newSpace:`). The current item has a `label_fill_color` fill and `accessibilitySelected`. Each item shows one mark
+  (`space_mark`): `Dot::Attention` (an agent awaiting confirmation, `agent::awaits_approval`, or a terminal needing attention), else `Dot::Busy`,
+  else `Dot::Unread` (a 1.5pt `secondaryLabelColor` ring; spaces whose tab posted a site notification while no key window of the active app
+  showed them, cleared by `note_space_seen`). The tooltip and VoiceOver label are `spaces-strip-item` with the mark. The row scrolls the current item into view when the current space or its width changes.
   An item's menu is the space header's (`space_context_menu`).
 - A space without tabs gets a new tab page when it becomes current (`open_space_page`, remembered in `auto_tab`), closed by `left_space` if
   unused when the window moves to another space.

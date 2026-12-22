@@ -13,6 +13,7 @@ spaces-strip-item =
     { $mark ->
         [busy] { $name }、作業中
         [attention] { $name }、要確認
+        [unread] { $name }、未読の通知
        *[none] { $name }
     }
 spaces-edit-menu = スペースを編集…

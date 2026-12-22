@@ -392,6 +392,12 @@ extern "C" fn show(page: Ref, notification: Ref, _client_info: *const c_void) {
     if manager != 0 {
         (api.manager_did_show)(manager as Ref, id);
     }
+    for controller in crate::window::all_controllers() {
+        if let Some(tab) = controller.find_tab(|web_view| page_ref(web_view) == page) {
+            controller.site_notification_posted(tab);
+            break;
+        }
+    }
 }
 
 extern "C" fn cancel(notification: Ref, _client_info: *const c_void) {

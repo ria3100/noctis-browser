@@ -9,13 +9,17 @@
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadOnly, sel};
 use objc2_app_kit::{
-    NSAccessibility, NSBox, NSBoxType, NSButton, NSColor, NSLayoutConstraintOrientation,
-    NSScrollView, NSStackView, NSTitlePosition, NSUserInterfaceLayoutOrientation, NSView,
+    NSAccessibility, NSApplication, NSBox, NSBoxType, NSButton, NSColor,
+    NSLayoutConstraintOrientation, NSScrollView, NSStackView, NSTitlePosition,
+    NSUserInterfaceLayoutOrientation, NSView, NSWindow,
 };
 use objc2_foundation::{NSSize, NSString};
 
-use super::WindowController;
+use std::cell::RefCell;
+use std::collections::HashSet;
+
 use super::tab_activity::{self, Dot};
+use super::{TabId, WindowController, all_controllers};
 use crate::space::{self, ColorStyle, Space, SpaceId};
 use crate::ui::{self, secondary_symbol_button, symbol_image};
 
@@ -28,11 +32,24 @@ const SEPARATOR_HEIGHT: f64 = 16.0;
 const CURRENT_FILL_ALPHA: f64 = 0.10;
 const CURRENT_DARK_FILL_ALPHA: f64 = 0.18;
 
+thread_local! {
+    /// Spaces with site notifications posted while no watched window showed them; not saved.
+    static UNREAD: RefCell<HashSet<SpaceId>> = RefCell::new(HashSet::new());
+}
+
+pub(crate) fn refresh_all_space_marks() {
+    for controller in all_controllers() {
+        controller.refresh_space_strip_marks();
+    }
+}
+
 struct Item {
     space: SpaceId,
     background: Retained<NSBox>,
     button: Retained<NSButton>,
     dot: Retained<NSBox>,
+    /// The tooltip last set, which names the mark.
+    description: RefCell<String>,
 }
 
 pub(crate) struct SpaceStrip {
@@ -167,11 +184,13 @@ impl WindowController {
             background,
             button,
             dot,
+            description: RefCell::default(),
         }
     }
 
     /// Rebuilds the row when spaces change and updates each icon's state.
     pub(crate) fn refresh_space_strip(&self) {
+        self.note_space_seen();
         let Some(strip) = self.ivars().space_strip.get() else {
             return;
         };
@@ -263,27 +282,77 @@ impl WindowController {
             Dot::Hidden => "none",
             Dot::Busy => "busy",
             Dot::Attention => "attention",
+            Dot::Unread => "unread",
         };
         let description = tr!("spaces-strip-item", name = label, mark = mark);
-        item.button.setToolTip(Some(&NSString::from_str(label)));
+        if *item.description.borrow() == description {
+            return;
+        }
+        item.button
+            .setToolTip(Some(&NSString::from_str(&description)));
         item.button
             .setAccessibilityLabel(Some(&NSString::from_str(&description)));
         tab_activity::show_dot(&item.dot, dot);
+        item.description.replace(description);
     }
 
-    /// Needing attention, else working: the space's terminals or any of its tabs.
+    /// Needing attention (a terminal, or an agent waiting for confirmation), else working (the
+    /// space's terminals or any of its tabs), else unread site notifications.
     fn space_mark(&self, space: &SpaceId) -> Dot {
         let tabs = self.ivars().tabs.borrow();
         let in_space = || tabs.iter().filter(|t| t.scope.space() == Some(space));
-        if self.space_terminals_need_attention(space)
+        if crate::agent::awaits_approval(space)
+            || self.space_terminals_need_attention(space)
             || (super::settings::terminal_enabled()
                 && in_space().any(|t| t.terminal.as_ref().is_some_and(|v| v.needs_attention())))
         {
             Dot::Attention
         } else if self.space_terminals_working(space) || in_space().any(tab_activity::tab_busy) {
             Dot::Busy
+        } else if UNREAD.with(|unread| unread.borrow().contains(space)) {
+            Dot::Unread
         } else {
             Dot::Hidden
+        }
+    }
+
+    /// Key in the frontmost app.
+    fn is_watched(&self) -> bool {
+        NSApplication::sharedApplication(self.mtm()).isActive()
+            && self.window().is_some_and(NSWindow::isKeyWindow)
+    }
+
+    /// Clears the current space's unread mark once this window is watched.
+    pub(crate) fn note_space_seen(&self) {
+        if !self.is_watched() {
+            return;
+        }
+        let Some(space) = self.current_space() else {
+            return;
+        };
+        if UNREAD.with(|unread| unread.borrow_mut().remove(&space)) {
+            refresh_all_space_marks();
+        }
+    }
+
+    /// A site notification came from `tab`: its space is marked unread unless a watched window
+    /// shows it.
+    pub(crate) fn site_notification_posted(&self, tab: TabId) {
+        let space = self
+            .ivars()
+            .tabs
+            .borrow()
+            .iter()
+            .find(|t| t.id == tab)
+            .and_then(|t| t.scope.space().cloned());
+        let Some(space) = space else {
+            return;
+        };
+        let watched = all_controllers()
+            .iter()
+            .any(|c| c.is_watched() && c.current_space().as_ref() == Some(&space));
+        if !watched && UNREAD.with(|unread| unread.borrow_mut().insert(space)) {
+            refresh_all_space_marks();
         }
     }
 

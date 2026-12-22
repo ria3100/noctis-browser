@@ -14,6 +14,7 @@ spaces-strip-item =
     { $mark ->
         [busy] { $name }, trabalhando
         [attention] { $name }, requer atenção
+        [unread] { $name }, notificações não lidas
        *[none] { $name }
     }
 spaces-edit-menu = Editar Espaço…

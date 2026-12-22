@@ -1699,6 +1699,9 @@ pub(crate) fn install() {
             // Toggle the yellow dot on the conversation's tab when its replying state changes.
             if matches!(update, Update::State(_)) {
                 controller.refresh_busy_dots();
+            } else {
+                // Confirmations are asked, answered and dropped with transcript and list changes.
+                controller.refresh_space_strip_marks();
             }
         }
     });

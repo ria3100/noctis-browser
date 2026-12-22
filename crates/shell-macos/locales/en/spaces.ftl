@@ -10,11 +10,12 @@ spaces-header-accessibility = { $name }, space
 spaces-collapse = Collapse “{ $name }”
 spaces-expand = Expand “{ $name }”
 spaces-strip = Spaces
-# VoiceOver label of an icon in the row of spaces; $mark is busy, attention or none.
+# Tooltip and VoiceOver label of an icon in the row of spaces; $mark is attention, busy, unread or none.
 spaces-strip-item =
     { $mark ->
         [busy] { $name }, working
         [attention] { $name }, needs attention
+        [unread] { $name }, unread notifications
        *[none] { $name }
     }
 spaces-edit-menu = Edit Space…

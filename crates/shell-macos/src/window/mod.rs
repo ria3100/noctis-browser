@@ -608,6 +608,7 @@ define_class!(
         fn window_did_become_key(&self, _notification: &NSNotification) {
             self.refresh_chrome_backdrop();
             self.clear_watched_attention();
+            self.note_space_seen();
             Self::notify_extension_window(&self.retain(), extension_bridge::WindowEvent::Focused);
         }
 
