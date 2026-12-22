@@ -33,16 +33,15 @@ privacy-forget = Entfernen
 privacy-forget-tooltip = Alle Einträge der ausgewählten Websites entfernen
 privacy-site-permissions-note = Bei „Fragen“ wird erneut gefragt, wenn eine Website die Berechtigung das nächste Mal anfordert
 privacy-space-label = Space:
-privacy-site-permissions-empty = In diesem Space sind keine Website-Berechtigungen gespeichert
+privacy-site-permissions-empty = Keine Website-Berechtigungen gespeichert
 
 privacy-clear = Löschen
 privacy-clear-browsing-data-title = Browserdaten löschen
-privacy-clear-browsing-data-message = Löscht die ausgewählten Daten für den gewählten Zeitraum aus den gewählten Spaces. Wenn du Cookies und Website-Daten löschst, wirst du von Websites abgemeldet.
+privacy-clear-browsing-data-message = Löscht die ausgewählten Daten für den gewählten Zeitraum. Wenn du Cookies und Website-Daten löschst, wirst du von Websites abgemeldet.
 privacy-clear-browsing-data-done = Die Browserdaten wurden gelöscht.
 privacy-clear-history-option = Verlauf
 privacy-clear-terminal-option = Terminalinhalt
 privacy-clear-downloads-option = Download-Liste
-privacy-clear-all-spaces = Alle Spaces
 privacy-clear-all-time = Gesamter Zeitraum
 
 privacy-page-alert-title = Nachricht von dieser Seite
@@ -59,9 +58,11 @@ privacy-login-not-encrypted = Diese Verbindung ist nicht verschlüsselt, dein Pa
 privacy-permission-request = „{ $host }“ möchte { $what } verwenden
 privacy-permission-request-page = Diese Seite möchte { $what } verwenden
 privacy-permission-request-message = Wenn du es erlaubst, verwendet diese Seite { $what }.
-privacy-permission-request-remembered = Wenn du es erlaubst, verwendet diese Seite { $what }. Deine Wahl wird in diesem Space gespeichert und du wirst nicht erneut gefragt.
+privacy-permission-request-remembered = Wenn du es erlaubst, verwendet diese Seite { $what }. Deine Wahl wird gespeichert und du wirst nicht erneut gefragt.
 privacy-notification-request = „{ $host }“ möchte Mitteilungen senden
-privacy-notification-request-message = Wenn du es erlaubst, erscheinen Mitteilungen dieser Website als macOS-Mitteilungen. Deine Wahl wird in diesem Space gespeichert.
+privacy-notification-request-message = Wenn du es erlaubst, erscheinen Mitteilungen dieser Website als macOS-Mitteilungen. Deine Wahl wird gespeichert.
 
 privacy-cookie-consent = Cookie-Zustimmung ablehnen
 privacy-cookie-consent-description = Wählt in Bannern der gängigen Consent-Management-Tools (OneTrust, Didomi, Cookiebot, Usercentrics) „Alle ablehnen“. Websites, auf denen du bereits gewählt hast oder das Blockieren deaktiviert ist, bleiben unberührt.
+privacy-clear-all-profiles = Alle Profile
+privacy-clear-browsing-data-message-profiles = Löscht die ausgewählten Daten für den gewählten Zeitraum aus den gewählten Profilen. Wenn du Cookies und Website-Daten löschst, wirst du von Websites abgemeldet.

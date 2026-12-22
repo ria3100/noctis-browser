@@ -21,10 +21,6 @@ const STORE_REMOVAL_RETRY_SECONDS: f64 = 1.0;
 
 /// What a key change applies to.
 pub(crate) enum KeyOwner<'a> {
-    #[expect(
-        dead_code,
-        reason = "profile keys become editable with the profile settings"
-    )]
     Profile(&'a ProfileId),
     Space(&'a SpaceId),
 }

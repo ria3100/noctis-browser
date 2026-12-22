@@ -2,7 +2,7 @@
 
 A web browser for macOS. It uses WebKit (WKWebView) as its engine and is built in Rust, using AppKit directly through objc2.
 
-- Vertical tabs and spaces (tabs, site data and history are kept separate per space)
+- Vertical tabs and spaces (tabs per space; site data and history per profile, which spaces can share)
 - Rounded page view with translucent toolbar and sidebar
 - A Ghostty terminal at the bottom of the window
 - A right-hand column for chatting with local AI agents (Claude Code, Antigravity). Agents can read and operate pages
@@ -51,7 +51,6 @@ Features such as notifications only work when launched from the .app, so use `sc
 | `NOCTIS_TEMPORARY_PROFILE=1` | Launch with a temporary profile that is deleted on quit (settings, tabs and history are not saved) |
 | `NOCTIS_SESSION_FILE=<path>` | Change where tabs are saved (tabs are saved here even with a temporary profile) |
 | `NOCTIS_DEBUG_SETTINGS` | Opens settings at launch at a category of `noctis://settings/<category>`: `general`, `appearance`, `tabs`, `browsing`, `terminal`, `agent`, `privacy`, `extensions` or `site-permissions` (a section can follow, as in `agent#prompts`) |
-| `NOCTIS_DEBUG_SHARE_PROFILE` | New spaces share the site data, history and bookmarks (profile) of the window's current space, until profiles can be chosen |
 | `NOCTIS_CONNECT_SPACE=<profile key>/<space key>` | For `noctis-agent` started by an external agent: the space to connect to (default: the one chosen in Settings > Agent) |
 | `NOCTIS_DEBUG_TOUR` | Shows the first-launch tour even if it was seen or the profile is temporary; a number opens that step (`0` is the welcome page) |
 | `NOCTIS_AGENT_DEBUG_*` | For testing AI agents (see `crates/shell-macos/src/agent/mod.rs`) |

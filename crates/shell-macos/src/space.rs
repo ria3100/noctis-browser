@@ -13,11 +13,11 @@ use objc2::runtime::AnyObject;
 use objc2_app_kit::NSColor;
 use objc2_foundation::{NSArray, NSListFormatter, NSString, NSUUID};
 
+use noctis_core::spaces::Registry;
 pub(crate) use noctis_core::spaces::{
-    ConnectNameError, DataScope, ProfileId, RegistryError, Removed, Scope, Space, SpaceColor,
-    SpaceId, is_valid_key,
+    ConnectNameError, DataScope, Profile, ProfileId, RegistryError, Removed, RemovedProfile, Scope,
+    Space, SpaceColor, SpaceId, is_valid_key,
 };
-use noctis_core::spaces::{Profile, Registry};
 use noctis_storage::data_dir::{self, DataDir};
 
 /// Keys of the profile and space created when there is none.
@@ -187,6 +187,14 @@ pub(crate) fn profile_folder(profile: &ProfileId, key: Option<&str>) -> Option<P
     })
 }
 
+/// The folder a profile with `key` would hold its spaces' working folders in.
+pub(crate) fn profile_folder_with_key(key: &str) -> Option<PathBuf> {
+    Some(noctis_core::working_folder::profile_path(
+        &working_home()?,
+        key,
+    ))
+}
+
 pub(crate) fn has_profile(id: &ProfileId) -> bool {
     with_registry(|r| r.profile(id).is_some())
 }
@@ -200,6 +208,44 @@ pub(crate) fn profiles() -> Vec<ProfileId> {
     with_registry(|r| r.profiles().iter().map(|p| p.id.clone()).collect())
 }
 
+pub(crate) fn all_profiles() -> Vec<Profile> {
+    with_registry(|r| r.profiles().to_vec())
+}
+
+pub(crate) fn profile(id: &ProfileId) -> Option<Profile> {
+    with_registry(|r| r.profile(id).cloned())
+}
+
+/// Whether profiles are shown at all: only the Space menu and the New Space sheet mention them
+/// while there is one.
+pub(crate) fn has_several_profiles() -> bool {
+    with_registry(|r| r.profiles().len() > 1)
+}
+
+/// A profile's name, or an empty string if it is gone.
+pub(crate) fn profile_name(id: &ProfileId) -> String {
+    profile(id).map_or_default(|p| p.name)
+}
+
+/// How a space is named where spaces of every profile are listed: with its profile's name while
+/// there are several, as names can repeat across profiles.
+pub(crate) fn space_label(space: &Space) -> String {
+    if has_several_profiles() {
+        tr!(
+            "spaces-space-in-profile",
+            space = space.name.as_str(),
+            profile = profile_name(&space.profile)
+        )
+    } else {
+        space.name.clone()
+    }
+}
+
+/// [`space_label`] of the space `id`; `None` if it is gone.
+pub(crate) fn label_of(id: &SpaceId) -> Option<String> {
+    get(id).map(|space| space_label(&space))
+}
+
 /// The profile whose site data, history and so on the space uses.
 pub(crate) fn profile_of(space: &SpaceId) -> Option<ProfileId> {
     with_registry(|r| r.profile_of(space).cloned())
@@ -210,10 +256,15 @@ pub(crate) fn first_id() -> SpaceId {
     with_registry(|r| r.first_space().id.clone())
 }
 
-/// Adds a space to `profile`, or with a new profile of its own (named and keyed after the space)
-/// when `None`.
+/// The profile a new space goes into.
+pub(crate) enum NewSpaceProfile {
+    Existing(ProfileId),
+    New { name: String, key: String },
+}
+
+/// Adds a space to an existing profile or with a new one.
 pub(crate) fn add(
-    profile: Option<&ProfileId>,
+    profile: NewSpaceProfile,
     name: &str,
     key: &str,
     symbol: &str,
@@ -221,18 +272,26 @@ pub(crate) fn add(
 ) -> Result<Space, RegistryError> {
     let mut space = Space {
         id: SpaceId::new(new_id()),
-        profile: profile.cloned().unwrap_or_else(|| ProfileId::new(new_id())),
+        profile: ProfileId::new(new_id()),
         name: name.to_owned(),
         key: key.to_owned(),
         symbol: symbol.to_owned(),
         color,
     };
     with_registry(|r| {
-        if profile.is_some() {
-            r.add_space(space.clone())?;
-        } else {
-            let created = r.add_space_with_profile(space.profile.clone(), space.clone())?;
-            space.profile = created.id;
+        match profile {
+            NewSpaceProfile::Existing(profile) => {
+                space.profile = profile;
+                r.add_space(space.clone())?;
+            }
+            NewSpaceProfile::New { name, key } => {
+                let profile = Profile {
+                    id: space.profile.clone(),
+                    name,
+                    key,
+                };
+                r.add_space_with_profile(profile, space.clone())?;
+            }
         }
         log_save_error(save(r));
         Ok(space)
@@ -244,13 +303,9 @@ pub(crate) fn is_last_of_profile(space: &SpaceId) -> bool {
     with_registry(|r| r.is_last_of_profile(space))
 }
 
-/// How a profile is shown until profiles are shown by name: its spaces' names as a list in the
-/// display language ("Work and Personal").
-pub(crate) fn profile_title(profile: &ProfileId) -> String {
-    let names: Vec<Retained<NSString>> = spaces_of(profile)
-        .iter()
-        .map(|s| NSString::from_str(&s.name))
-        .collect();
+/// Names as a list in the display language ("Work, Home and Personal").
+pub(crate) fn list_text(names: &[String]) -> String {
+    let names: Vec<Retained<NSString>> = names.iter().map(|n| NSString::from_str(n)).collect();
     let formatter = NSListFormatter::new();
     formatter.setLocale(Some(&crate::library::ui_locale()));
     let items = NSArray::from_retained_slice(&names);
@@ -258,6 +313,22 @@ pub(crate) fn profile_title(profile: &ProfileId) -> String {
     // formatter formats strings as themselves.
     unsafe { formatter.stringFromItems(items.cast_unchecked::<AnyObject>()) }
         .map_or_default(|s| s.to_string())
+}
+
+/// Each profile's name with a space that uses its data: `preferred` if it is in that profile,
+/// else the profile's first space. For choosing where history and bookmarks go.
+pub(crate) fn profile_targets(preferred: Option<&SpaceId>) -> Vec<(String, SpaceId)> {
+    with_registry(|r| {
+        r.profiles()
+            .iter()
+            .filter_map(|profile| {
+                let space = preferred
+                    .filter(|id| r.profile_of(id) == Some(&profile.id))
+                    .or_else(|| r.spaces_of(&profile.id).next().map(|s| &s.id))?;
+                Some((profile.name.clone(), space.clone()))
+            })
+            .collect()
+    })
 }
 
 /// The spaces sharing `profile`, in display order.
@@ -274,6 +345,34 @@ pub(crate) fn key_taken(profile: Option<&ProfileId>, key: &str, except: Option<&
 /// outside ASCII (such as Japanese) or no letters or digits.
 pub(crate) fn suggested_key(profile: Option<&ProfileId>, name: &str) -> Option<String> {
     with_registry(|r| r.suggested_space_key(profile, name))
+}
+
+/// Whether a profile other than `except` uses `key`.
+pub(crate) fn profile_key_taken(key: &str, except: Option<&ProfileId>) -> bool {
+    with_registry(|r| r.profile_key_taken(key, except))
+}
+
+/// As [`suggested_key`], for a profile name.
+pub(crate) fn suggested_profile_key(name: &str) -> Option<String> {
+    with_registry(|r| r.suggested_profile_key(name))
+}
+
+/// Renames a profile (its key changes through `user_profile`).
+pub(crate) fn rename_profile(profile: &ProfileId, name: &str) -> Result<(), RegistryError> {
+    with_registry(|r| {
+        r.rename_profile(profile, name)?;
+        log_save_error(save(r));
+        Ok(())
+    })
+}
+
+/// Removes a profile and its spaces. Refuses to remove the last profile.
+pub(crate) fn remove_profile(profile: &ProfileId) -> Option<RemovedProfile> {
+    with_registry(|r| {
+        let removed = r.remove_profile(profile)?;
+        log_save_error(save(r));
+        Some(removed)
+    })
 }
 
 /// Saves changes to a space's name, icon and color (keys change through `user_profile`).

@@ -263,7 +263,8 @@ pub(crate) fn open_full_disk_access() {
 }
 
 impl WindowController {
-    /// Shows the sheet for choosing the source browser, items and destination space.
+    /// Shows the sheet for choosing the source browser, items and (with several profiles) the
+    /// destination profile.
     pub(crate) fn import_from_browser(&self) {
         let mtm = self.mtm();
         let sources = home().map_or_default(|h| import::detect(&h));
@@ -276,12 +277,18 @@ impl WindowController {
         }
         let alert = NSAlert::new(mtm);
         alert.setMessageText(&NSString::from_str(&tr!("library-import-title")));
-        alert.setInformativeText(&NSString::from_str(&tr!("library-import-message")));
+        let several = crate::space::has_several_profiles();
+        let message = if several {
+            tr!("library-import-message-profiles")
+        } else {
+            tr!("library-import-message")
+        };
+        alert.setInformativeText(&NSString::from_str(&message));
         alert.addButtonWithTitle(&NSString::from_str(&tr!("library-import-confirm")));
         alert
             .addButtonWithTitle(&NSString::from_str(&tr!("library-cancel")))
             .setKeyEquivalent(&NSString::from_str("\u{1b}"));
-        let height = ROW_HEIGHT * 4.0;
+        let height = ROW_HEIGHT * if several { 4.0 } else { 3.0 };
         let form = NSView::initWithFrame(
             NSView::alloc(mtm),
             NSRect::new(
@@ -293,7 +300,9 @@ impl WindowController {
         let row = |n: f64| height - ROW_HEIGHT * n;
         add_label(&form, &tr!("library-import-field-browser"), row(1.0));
         add_label(&form, &tr!("library-import-field-items"), row(2.0));
-        add_label(&form, &tr!("library-import-field-space"), row(4.0));
+        if several {
+            add_label(&form, &tr!("library-import-field-profile"), row(4.0));
+        }
         let popup_frame = |n: f64| {
             NSRect::new(
                 NSPoint::new(x - 3.0, row(n)),
@@ -306,18 +315,17 @@ impl WindowController {
         form.addSubview(&browser);
         let bookmarks = checkbox(&form, &tr!("library-bookmarks"), x, row(2.0));
         let history = checkbox(&form, &tr!("library-history"), x, row(3.0));
-        let spaces: Vec<(SpaceId, String)> = crate::space::all()
-            .into_iter()
-            .map(|s| (s.id, s.name))
-            .collect();
         let current = self.current_space().unwrap_or_else(crate::space::first_id);
-        let space_names: Vec<&str> = spaces.iter().map(|(_, n)| n.as_str()).collect();
-        let space_index = spaces
+        let targets = crate::space::profile_targets(Some(&current));
+        let names: Vec<&str> = targets.iter().map(|(n, _)| n.as_str()).collect();
+        let selected = targets
             .iter()
-            .position(|(id, _)| *id == current)
+            .position(|(_, id)| *id == current)
             .unwrap_or(0);
-        let space = choice_popup(mtm, &space_names, space_index, popup_frame(4.0));
-        form.addSubview(&space);
+        let space = choice_popup(mtm, &names, selected, popup_frame(4.0));
+        if several {
+            form.addSubview(&space);
+        }
         alert.setAccessoryView(Some(&form));
         alert.layout();
         let this = objc2::Message::retain(self);
@@ -330,7 +338,7 @@ impl WindowController {
             let Some(source) = sources.get(index(&browser)).cloned() else {
                 return;
             };
-            let Some((space_id, _)) = spaces.get(index(&space)).cloned() else {
+            let Some((_, space_id)) = targets.get(index(&space)).cloned() else {
                 return;
             };
             let choice = Choice {

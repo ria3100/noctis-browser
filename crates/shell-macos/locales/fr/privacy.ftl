@@ -33,16 +33,15 @@ privacy-forget = Supprimer
 privacy-forget-tooltip = Supprimer tous les enregistrements des sites sélectionnés
 privacy-site-permissions-note = Avec « Demander », la question est reposée la prochaine fois qu’un site en fait la demande
 privacy-space-label = Espace :
-privacy-site-permissions-empty = Aucune autorisation de site enregistrée dans cet espace
+privacy-site-permissions-empty = Aucune autorisation de site n’est enregistrée
 
 privacy-clear = Effacer
 privacy-clear-browsing-data-title = Effacer les données de navigation
-privacy-clear-browsing-data-message = Efface les données cochées pour la période choisie dans les espaces choisis. Effacer les cookies et les données de sites vous déconnecte des sites.
+privacy-clear-browsing-data-message = Efface les données cochées pour la période choisie. L’effacement des cookies et des données de sites vous déconnecte des sites.
 privacy-clear-browsing-data-done = Les données de navigation ont été effacées.
 privacy-clear-history-option = Historique
 privacy-clear-terminal-option = Contenu du terminal
 privacy-clear-downloads-option = Liste des téléchargements
-privacy-clear-all-spaces = Tous les espaces
 privacy-clear-all-time = Tout
 
 privacy-page-alert-title = Message de cette page
@@ -59,9 +58,11 @@ privacy-login-not-encrypted = Cette connexion n’est pas chiffrée : votre mot
 privacy-permission-request = « { $host } » souhaite utiliser { $what }
 privacy-permission-request-page = Cette page souhaite utiliser { $what }
 privacy-permission-request-message = Si vous l’autorisez, cette page utilisera { $what }.
-privacy-permission-request-remembered = Si vous l’autorisez, cette page utilisera { $what }. Votre choix est enregistré dans cet espace et la question ne vous sera plus posée.
+privacy-permission-request-remembered = Si vous l’autorisez, cette page utilisera { $what }. Votre choix est enregistré et la question ne vous sera plus posée.
 privacy-notification-request = « { $host } » souhaite envoyer des notifications
-privacy-notification-request-message = Si vous l’autorisez, les notifications de ce site s’afficheront comme des notifications macOS. Votre choix est enregistré dans cet espace.
+privacy-notification-request-message = Si vous l’autorisez, les notifications de ce site s’affichent comme des notifications macOS. Votre choix est enregistré.
 
 privacy-cookie-consent = Refuser le consentement aux cookies
 privacy-cookie-consent-description = Répond « Tout refuser » aux bannières des principaux outils de gestion du consentement (OneTrust, Didomi, Cookiebot, Usercentrics). Les sites où vous avez déjà fait un choix et ceux où le blocage est désactivé ne sont pas modifiés.
+privacy-clear-all-profiles = Tous les profils
+privacy-clear-browsing-data-message-profiles = Efface les données cochées pour la période choisie dans les profils choisis. L’effacement des cookies et des données de sites vous déconnecte des sites.

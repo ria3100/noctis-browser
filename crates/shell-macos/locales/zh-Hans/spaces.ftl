@@ -19,7 +19,7 @@ spaces-create = 创建
 spaces-edit-title = 编辑空间
 spaces-save = 存储
 spaces-cancel = 取消
-spaces-editor-description = 每个空间都有各自的标签页、登录状态（Cookie）、历史记录和书签。
+spaces-editor-description = 同一配置文件中的空间共享登录状态（Cookie）、历史记录和书签。
 spaces-editor-name = 名称：
 spaces-editor-name-placeholder = 工作
 spaces-editor-key = 键：
@@ -33,8 +33,8 @@ spaces-editor-color = 颜色：
 
 spaces-delete-last = 无法删除最后一个空间
 spaces-delete-title = 要删除“{ $name }”吗？
-spaces-delete-description = 此空间中的标签页将被关闭，其 Cookie、网站数据、历史记录和书签将全部删除。此操作无法撤销。
-spaces-delete-description-keep-data = 此空间中的标签页将被关闭。Cookie、网站数据、历史记录和书签会保留，因为其他空间也在使用。此操作无法撤销。
+spaces-delete-description = 此空间的标签页将被关闭，运行中的终端将退出，对话和配方将被删除。配置文件“{ $profile }”也将连同其 Cookie、网站数据、历史记录和书签一起删除。工作文件夹会保留。此操作无法撤销。
+spaces-delete-description-keep-data = 此空间的标签页将被关闭，运行中的终端将退出，对话和配方将被删除。Cookie、网站数据、历史记录和书签由其他空间共享，因此会保留。工作文件夹会保留。此操作无法撤销。
 spaces-delete = 删除
 
 spaces-icon-person = 人物
@@ -68,3 +68,24 @@ spaces-key-change-folder-exists = { $path } 处已存在项目，因此未重命
 spaces-key-change-move-failed = 无法重命名工作文件夹，因此键未更改：{ $error }
 spaces-key-change-save-failed = 无法保存更改，因此已将工作文件夹恢复原样，键未更改：{ $error }
 spaces-key-change-restore-failed = 无法保存更改，也无法将工作文件夹恢复原样。工作文件夹现在位于 { $path }。（{ $error }）
+spaces-space-in-profile = { $space }（{ $profile }）
+spaces-profile-label = 配置文件：
+spaces-new-profile = 新建配置文件
+spaces-profile-name-label = 配置文件名称：
+spaces-profile-key-label = 配置文件的键：
+spaces-profile-name-placeholder = 工作
+spaces-profile-key-note =
+    可使用小写字母、数字、- 和 _。
+    用于存放其空间工作文件夹的文件夹（~/.noctis/…），以及 NOCTIS_CONNECT_SPACE 的前半部分。
+spaces-profile-key-taken = 此键已被其他配置文件使用。
+spaces-profile-key-folder-exists = ~/.noctis 中已有使用此键的文件夹。
+spaces-profile-edit-title = 编辑配置文件
+spaces-profile-editor-description = 此配置文件中的空间：{ $spaces }。它们共享登录状态（Cookie）、历史记录和书签。
+spaces-edit-profile-menu = 编辑配置文件…
+spaces-delete-profile-menu = 删除配置文件…
+spaces-profile-delete-last = 无法删除最后一个配置文件
+spaces-profile-delete-title = 要删除配置文件“{ $name }”吗？
+spaces-profile-delete-description =
+    { $count ->
+       *[other] 空间 { $spaces } 将连同其标签页、对话和配方一起删除，运行中的终端将退出。
+    }配置文件的 Cookie、网站数据、历史记录和书签也将删除。工作文件夹会保留。此操作无法撤销。

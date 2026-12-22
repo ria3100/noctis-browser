@@ -104,7 +104,7 @@ fn schedule_from(index: usize, weekday: u32, minute: u32) -> Schedule {
 
 fn describe(recipe: &Recipe) -> String {
     let space =
-        crate::space::get(&recipe.space).map_or_else(|| tr!("recipes-space-removed"), |s| s.name);
+        crate::space::label_of(&recipe.space).unwrap_or_else(|| tr!("recipes-space-removed"));
     let agent = recipe.kind.title();
     let summary = if let Some(schedule) = recipe.schedule.describe() {
         tr!(
@@ -498,7 +498,7 @@ impl WindowController {
             .setKeyEquivalent(&NSString::from_str("\u{1b}"));
         let spaces: Vec<(SpaceId, String)> = crate::space::all()
             .into_iter()
-            .map(|s| (s.id, s.name))
+            .map(|s| (s.id.clone(), crate::space::space_label(&s)))
             .collect();
         let fields = make_editor_fields(&recipe, &spaces);
         fields

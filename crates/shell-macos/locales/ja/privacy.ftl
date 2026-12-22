@@ -32,16 +32,15 @@ privacy-forget = 削除
 privacy-forget-tooltip = 選んだサイトの記録をすべて削除する
 privacy-site-permissions-note = 「確認する」にすると、次に求められたときにまた尋ねます
 privacy-space-label = スペース:
-privacy-site-permissions-empty = このスペースには、記録したサイトの許可がありません
+privacy-site-permissions-empty = 記録したサイトの許可はありません
 
 privacy-clear = 消去
 privacy-clear-browsing-data-title = 閲覧データを消去
-privacy-clear-browsing-data-message = チェックしたデータを、選んだ期間とスペースについて消去します。Cookie とサイトのデータを消去すると、サイトからログアウトされます。
+privacy-clear-browsing-data-message = チェックしたデータを、選んだ期間について消去します。Cookie とサイトのデータを消去すると、サイトからログアウトされます。
 privacy-clear-browsing-data-done = 閲覧データを消去しました。
 privacy-clear-history-option = 履歴
 privacy-clear-terminal-option = ターミナルの内容
 privacy-clear-downloads-option = ダウンロードの一覧
-privacy-clear-all-spaces = すべてのスペース
 privacy-clear-all-time = すべて
 
 privacy-page-alert-title = このページからのメッセージ
@@ -57,9 +56,11 @@ privacy-login-not-encrypted = この接続は暗号化されていないため�
 privacy-permission-request = 「{ $host }」が{ $what }の使用を求めています
 privacy-permission-request-page = このページが{ $what }の使用を求めています
 privacy-permission-request-message = 許可すると、このページで{ $what }が使われます。
-privacy-permission-request-remembered = 許可すると、このページで{ $what }が使われます。選んだ内容はこのスペースに記録され、次からは尋ねません。
+privacy-permission-request-remembered = 許可すると、このページで{ $what }が使われます。選んだ内容は記録され、次からは尋ねません。
 privacy-notification-request = 「{ $host }」が通知の送信を求めています
-privacy-notification-request-message = 許可すると、このサイトからの通知が macOS の通知として表示されます。選んだ内容はこのスペースに記録されます。
+privacy-notification-request-message = 許可すると、このサイトからの通知が macOS の通知として表示されます。選んだ内容は記録されます。
 
 privacy-cookie-consent = Cookie の同意を拒否する
 privacy-cookie-consent-description = 主な同意管理ツール（OneTrust・Didomi・Cookiebot・Usercentrics）のバナーに、すべて拒否すると答えます。すでに選んだサイトと、ブロックを止めたサイトでは答えません。
+privacy-clear-all-profiles = すべてのプロファイル
+privacy-clear-browsing-data-message-profiles = チェックしたデータを、選んだ期間とプロファイルについて消去します。Cookie とサイトのデータを消去すると、サイトからログアウトされます。

@@ -297,13 +297,13 @@ impl WindowController {
     }
 
     /// Sites where blocking was turned off with the shield button, each with Block Again. Labeled
-    /// with the spaces of the profile the exception belongs to.
+    /// with the profile the exception belongs to when there are several.
     fn unblocked_site_rows(&self) -> Vec<Row> {
-        let several = crate::space::all().len() > 1;
+        let several = crate::space::has_several_profiles();
         crate::space::profiles()
             .into_iter()
             .flat_map(|profile| {
-                let title = several.then(|| crate::space::profile_title(&profile));
+                let title = several.then(|| crate::space::profile_name(&profile));
                 crate::content_blocker::exceptions_of(&profile)
                     .into_iter()
                     .map(move |domain| (profile.clone(), title.clone(), domain))

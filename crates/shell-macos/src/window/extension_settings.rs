@@ -39,6 +39,8 @@ const STORE_FIELD_HEIGHT: f64 = 24.0;
 const KIND_SPACE: &str = "space";
 const KIND_PRIVATE: &str = "private";
 const KIND_PINNED: &str = "pinned";
+/// On or off in the only profile.
+const KIND_ENABLED: &str = "enabled";
 const KIND_OPTIONS: &str = "options";
 const KIND_REMOVE: &str = "remove";
 const KIND_UPDATE: &str = "update";
@@ -186,22 +188,29 @@ impl WindowController {
         rows
     }
 
-    /// All spaces, or the chosen ones (listed in the description). Spaces sharing a profile are
-    /// enabled together.
+    /// On or off while there is one profile; with several, all profiles or the chosen ones
+    /// (listed in the description).
     fn extension_spaces_row(&self, entry: &Installed) -> Row {
         let profiles = crate::space::profiles();
+        if let [only] = profiles.as_slice() {
+            let on = entry.is_enabled(&DataScope::Profile(only.clone()));
+            return Row {
+                title: tr!("extensions-enabled"),
+                description: None,
+                control: self.extension_switch(on, &format!("{KIND_ENABLED}:{}", entry.id)),
+            };
+        }
         let enabled: Vec<String> = profiles
             .iter()
             .filter(|profile| entry.is_enabled(&DataScope::Profile((*profile).clone())))
-            .flat_map(crate::space::spaces_of)
-            .map(|space| space.name)
+            .map(crate::space::profile_name)
             .collect();
         let all = profiles
             .iter()
             .all(|profile| entry.is_enabled(&DataScope::Profile(profile.clone())));
         let titles = [
-            tr!("extensions-spaces-all"),
-            tr!("extensions-spaces-chosen"),
+            tr!("extensions-profiles-all"),
+            tr!("extensions-profiles-chosen"),
         ];
         let items: Vec<(&str, isize)> = titles.iter().map(|t| (t.as_str(), 0)).collect();
         let popup = self.settings_popup(&items, usize::from(!all), sel!(extensionSpacesChanged:));
@@ -212,18 +221,18 @@ impl WindowController {
         let description = if all {
             None
         } else if enabled.is_empty() {
-            Some(tr!("extensions-spaces-none"))
+            Some(tr!("extensions-profiles-none"))
         } else {
             Some(enabled.join(&tr!("extensions-list-separator")))
         };
         Row {
-            title: tr!("extensions-spaces"),
+            title: tr!("extensions-profiles"),
             description,
             control: popup,
         }
     }
 
-    /// "All spaces" enables it everywhere; "Chosen spaces…" asks which.
+    /// "All Profiles" enables it everywhere; "Chosen Profiles…" asks which.
     pub(crate) fn extension_spaces_changed(&self, sender: &NSPopUpButton) {
         let identifier = sender.identifier().map_or_default(|i| i.to_string());
         let Some((KIND_SPACE, id)) = identifier.split_once(':') else {
@@ -238,7 +247,7 @@ impl WindowController {
         }
     }
 
-    /// A sheet with a checkbox per profile, titled with the names of its spaces.
+    /// A sheet with a checkbox per profile.
     fn choose_extension_spaces(&self, id: &str) {
         let Some(entry) = extensions::installed().into_iter().find(|e| e.id == id) else {
             return;
@@ -246,7 +255,7 @@ impl WindowController {
         let mtm = self.mtm();
         let alert = NSAlert::new(mtm);
         alert.setMessageText(&NSString::from_str(&tr!(
-            "extensions-spaces-title",
+            "extensions-profiles-title",
             name = extension_name(&entry)
         )));
         alert.addButtonWithTitle(&NSString::from_str(&tr!("extensions-spaces-apply")));
@@ -263,7 +272,7 @@ impl WindowController {
                 // SAFETY: A checkbox without a target or action.
                 let check = unsafe {
                     NSButton::checkboxWithTitle_target_action(
-                        &NSString::from_str(&crate::space::profile_title(&profile)),
+                        &NSString::from_str(&crate::space::profile_name(&profile)),
                         None,
                         None,
                         mtm,
@@ -366,6 +375,11 @@ impl WindowController {
         match parts.as_slice() {
             [KIND_PRIVATE, id] => extensions::set_enabled(id, &DataScope::Private, on),
             [KIND_PINNED, id] => extensions::set_pinned(id, on),
+            [KIND_ENABLED, id] => {
+                for profile in crate::space::profiles() {
+                    extensions::set_enabled(id, &DataScope::Profile(profile), on);
+                }
+            }
             _ => {}
         }
     }

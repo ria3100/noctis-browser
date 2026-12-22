@@ -2077,6 +2077,28 @@ define_class!(
             }
         }
 
+        /// From the menu bar, edits the profile of the active tab's space.
+        #[unsafe(method(editProfile:))]
+        fn edit_profile(&self, sender: Option<&AnyObject>) {
+            if let Some(space) = self.space_for_tag(sender_tag(sender)) {
+                self.present_edit_profile(&space.profile);
+            }
+        }
+
+        /// From the menu bar, deletes the profile of the active tab's space.
+        #[unsafe(method(deleteProfile:))]
+        fn delete_profile(&self, sender: Option<&AnyObject>) {
+            if let Some(space) = self.space_for_tag(sender_tag(sender)) {
+                self.confirm_delete_profile(&space.profile);
+            }
+        }
+
+        /// The New Space sheet's profile choice changed.
+        #[unsafe(method(spaceEditorProfileChanged:))]
+        fn space_editor_profile_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
+            spaces::editor_profile_changed(sender);
+        }
+
         /// Opens the space's working folder in Finder, creating it first if needed.
         #[unsafe(method(showWorkingFolder:))]
         fn show_working_folder(&self, sender: Option<&AnyObject>) {
@@ -2464,7 +2486,7 @@ define_class!(
             // Written as one expression: no early bool return inside define_class!.
             let action = item.action();
             // Private windows have no spaces.
-            let is_space = [sel!(newSpace:), sel!(editSpace:), sel!(deleteSpace:), sel!(showWorkingFolder:), sel!(toggleChat:), sel!(newSpaceTerminal:)]
+            let is_space = [sel!(newSpace:), sel!(editSpace:), sel!(deleteSpace:), sel!(showWorkingFolder:), sel!(editProfile:), sel!(toggleChat:), sel!(newSpaceTerminal:)]
                 .iter()
                 .any(|a| action == Some(*a));
             // AI items need a normal window with an active tab.
@@ -2474,6 +2496,8 @@ define_class!(
             if is_ai_page {
                 self.refresh_page_agent_item(item);
             }
+            // The last profile cannot be deleted.
+            let is_delete_profile = action == Some(sel!(deleteProfile:));
             let is_translate = action == Some(sel!(translatePage:));
             let is_reader = action == Some(sel!(toggleReader:));
             if is_reader {
@@ -2557,7 +2581,9 @@ define_class!(
                 };
                 item.setTitle(&NSString::from_str(&title));
             }
-            if is_space_only {
+            if is_delete_profile {
+                !self.is_private() && space::has_several_profiles()
+            } else if is_space_only {
                 !self.is_private()
             } else if is_ai_page || is_clip {
                 !self.is_private() && self.active_host().is_some()

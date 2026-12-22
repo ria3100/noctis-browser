@@ -345,17 +345,16 @@ impl TourController {
             .constraintEqualToConstant(NARROW_WIDTH)
             .setActive(true);
 
-        // The destination only needs choosing when there are several spaces.
-        let spaces = crate::space::all();
-        let space_popup = (spaces.len() > 1).then(|| {
+        // The destination only needs choosing when there are several profiles.
+        let space_popup = crate::space::has_several_profiles().then(|| {
             let popup = NSPopUpButton::new(mtm);
-            for space in &spaces {
-                crate::cocoa::add_popup_item(&popup, &space.name);
+            for (name, _) in crate::space::profile_targets(None) {
+                crate::cocoa::add_popup_item(&popup, &name);
             }
             let line = NSStackView::new(mtm);
             line.setSpacing(8.0);
             line.addArrangedSubview(&NSTextField::labelWithString(
-                &NSString::from_str(&tr!("tour-import-space")),
+                &NSString::from_str(&tr!("tour-import-profile")),
                 mtm,
             ));
             line.addArrangedSubview(&popup);
@@ -477,13 +476,13 @@ impl TourController {
             let Some(source) = ui.sources.get(index).cloned() else {
                 return;
             };
-            let spaces = crate::space::all();
+            let targets = crate::space::profile_targets(None);
             let space = ui
                 .space
                 .as_ref()
                 .and_then(|p| usize::try_from(p.indexOfSelectedItem()).ok())
-                .and_then(|i| spaces.get(i))
-                .map_or_else(crate::space::first_id, |s| s.id.clone());
+                .and_then(|i| targets.get(i))
+                .map_or_else(crate::space::first_id, |(_, id)| id.clone());
             if let Some(button) = &ui.button {
                 button.setEnabled(false);
             }

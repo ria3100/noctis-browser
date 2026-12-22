@@ -117,12 +117,12 @@ fn checkbox(mtm: MainThreadMarker, title: &str, checked: bool, y: f64) -> Retain
     button
 }
 
-/// The period to clear, above the space menu.
-fn period_popup(mtm: MainThreadMarker) -> Retained<NSPopUpButton> {
+/// The period to clear, at `y` (above the profile menu if there is one).
+fn period_popup(mtm: MainThreadMarker, y: f64) -> Retained<NSPopUpButton> {
     let periods = NSPopUpButton::initWithFrame_pullsDown(
         NSPopUpButton::alloc(mtm),
         NSRect::new(
-            NSPoint::new(0.0, POPUP_HEIGHT + GAP),
+            NSPoint::new(0.0, y),
             NSSize::new(ACCESSORY_WIDTH, POPUP_HEIGHT),
         ),
         false,
@@ -139,7 +139,7 @@ fn period_popup(mtm: MainThreadMarker) -> Retained<NSPopUpButton> {
     periods
 }
 
-/// All Spaces, then each profile in `profiles`, by the names of its spaces.
+/// All Profiles, then each profile in `profiles`.
 fn scope_popup(mtm: MainThreadMarker, profiles: &[ProfileId]) -> Retained<NSPopUpButton> {
     let scope = NSPopUpButton::initWithFrame_pullsDown(
         NSPopUpButton::alloc(mtm),
@@ -149,9 +149,9 @@ fn scope_popup(mtm: MainThreadMarker, profiles: &[ProfileId]) -> Retained<NSPopU
         ),
         false,
     );
-    crate::cocoa::add_popup_item(&scope, &tr!("privacy-clear-all-spaces"));
+    crate::cocoa::add_popup_item(&scope, &tr!("privacy-clear-all-profiles"));
     for profile in profiles {
-        crate::cocoa::add_popup_item(&scope, &crate::space::profile_title(profile));
+        crate::cocoa::add_popup_item(&scope, &crate::space::profile_name(profile));
     }
     scope
 }
@@ -161,8 +161,8 @@ fn is_checked(button: &NSButton) -> bool {
 }
 
 impl WindowController {
-    /// Asks what and which period to clear on a sheet over `window_for_sheet`, then clears it
-    /// from every space.
+    /// Asks what, which period and (with several profiles) from which profile to clear on a sheet
+    /// over `window_for_sheet`, then clears it.
     pub(crate) fn confirm_clear_browsing_data(
         &self,
         window_for_sheet: &NSWindow,
@@ -174,11 +174,16 @@ impl WindowController {
         alert.setMessageText(&NSString::from_str(&tr!(
             "privacy-clear-browsing-data-title"
         )));
-        alert.setInformativeText(&NSString::from_str(&tr!(
-            "privacy-clear-browsing-data-message"
-        )));
+        let several = crate::space::has_several_profiles();
+        let message = if several {
+            tr!("privacy-clear-browsing-data-message-profiles")
+        } else {
+            tr!("privacy-clear-browsing-data-message")
+        };
+        alert.setInformativeText(&NSString::from_str(&message));
 
-        let height = 5.0 * ROW_HEIGHT + GAP + 2.0 * POPUP_HEIGHT + GAP;
+        let popups = if several { 2.0 } else { 1.0 };
+        let height = 5.0 * ROW_HEIGHT + GAP + popups * POPUP_HEIGHT + GAP;
         let accessory = NSView::initWithFrame(
             NSView::alloc(mtm),
             NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(ACCESSORY_WIDTH, height)),
@@ -216,10 +221,12 @@ impl WindowController {
         for button in [&history, &site_data, &cache, &terminal, &downloads] {
             accessory.addSubview(button);
         }
-        let periods = period_popup(mtm);
+        let periods = period_popup(mtm, (popups - 1.0) * (POPUP_HEIGHT + GAP));
         let profiles = crate::space::profiles();
         let scope = scope_popup(mtm, &profiles);
-        accessory.addSubview(&scope);
+        if several {
+            accessory.addSubview(&scope);
+        }
         accessory.addSubview(&periods);
         alert.setAccessoryView(Some(&accessory));
 
@@ -240,7 +247,7 @@ impl WindowController {
                 downloads: is_checked(&downloads),
             };
             let since = period_start(periods.indexOfSelectedItem());
-            // Item 0 is All Spaces.
+            // Item 0 is All Profiles, also chosen while the menu is not shown.
             let profile = usize::try_from(scope.indexOfSelectedItem() - 1)
                 .ok()
                 .and_then(|i| profiles.get(i));

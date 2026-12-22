@@ -621,17 +621,21 @@ impl LibraryWindow {
         let Some(window) = self.ivars().window.get() else {
             return;
         };
-        // Named after every space sharing the profile, as they share its history and bookmarks.
-        let spaces = self
+        // Named after the profile, whose spaces share its history and bookmarks, when there are
+        // several.
+        let profile = self
             .ivars()
             .space
             .borrow()
             .as_ref()
             .and_then(crate::space::profile_of)
-            .map(|profile| crate::space::profile_title(&profile));
-        let title = match (self.ivars().kind, spaces) {
-            (Kind::History, Some(space)) => tr!("library-history-in-space", space = space),
-            (Kind::Bookmarks, Some(space)) => tr!("library-bookmarks-in-space", space = space),
+            .filter(|_| crate::space::has_several_profiles())
+            .map(|profile| crate::space::profile_name(&profile));
+        let title = match (self.ivars().kind, profile) {
+            (Kind::History, Some(profile)) => tr!("library-history-in-profile", profile = profile),
+            (Kind::Bookmarks, Some(profile)) => {
+                tr!("library-bookmarks-in-profile", profile = profile)
+            }
             (Kind::History, None) => tr!("library-history"),
             (Kind::Bookmarks, None) => tr!("library-bookmarks"),
         };

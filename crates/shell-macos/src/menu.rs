@@ -617,7 +617,7 @@ fn navigation_and_zoom_items(mtm: MainThreadMarker) -> [Retained<NSMenuItem>; 7]
     ]
 }
 
-/// Edit and delete act on the current tab's space. Tag -1 distinguishes these items from the
+/// Edit and delete act on the current tab's space and its profile. Tag -1 distinguishes these items from the
 /// sidebar context menu's.
 fn space_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     let items = [
@@ -630,6 +630,14 @@ fn space_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
             mtm,
             &tr!("spaces-show-working-folder"),
             Some(sel!(showWorkingFolder:)),
+            "",
+        ),
+        NSMenuItem::separatorItem(mtm),
+        item(mtm, &tr!("menu-edit-profile"), Some(sel!(editProfile:)), ""),
+        item(
+            mtm,
+            &tr!("menu-delete-profile"),
+            Some(sel!(deleteProfile:)),
             "",
         ),
     ];

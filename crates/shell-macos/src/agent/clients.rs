@@ -646,7 +646,7 @@ fn ask(client: &Client, space: &SpaceId) -> bool {
     let Some(mtm) = MainThreadMarker::new() else {
         return false;
     };
-    let space = crate::space::get(space).map_or_default(|s| s.name);
+    let space = crate::space::label_of(space).unwrap_or_default();
     let alert = NSAlert::new(mtm);
     alert.setAlertStyle(NSAlertStyle::Warning);
     alert.setMessageText(&NSString::from_str(&tr!(

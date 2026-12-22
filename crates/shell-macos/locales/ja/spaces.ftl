@@ -18,7 +18,7 @@ spaces-create = 作成
 spaces-edit-title = スペースを編集
 spaces-save = 保存
 spaces-cancel = キャンセル
-spaces-editor-description = スペースごとに、タブ・ログイン状態（Cookie）・履歴・ブックマークが分かれます。
+spaces-editor-description = 同じプロファイルのスペースどうしで、ログイン状態（Cookie）・履歴・ブックマークを共有します。
 spaces-editor-name = 名前:
 spaces-editor-name-placeholder = Work
 spaces-editor-key = キー:
@@ -32,8 +32,8 @@ spaces-editor-color = 色:
 
 spaces-delete-last = 最後のスペースは削除できません
 spaces-delete-title = 「{ $name }」を削除しますか？
-spaces-delete-description = このスペースのタブを閉じ、Cookie・サイトのデータ・履歴・ブックマークをすべて削除します。この操作は取り消せません。
-spaces-delete-description-keep-data = このスペースのタブを閉じます。Cookie・サイトのデータ・履歴・ブックマークはほかのスペースでも使うため、削除しません。この操作は取り消せません。
+spaces-delete-description = このスペースのタブを閉じ、実行中のターミナルを終了し、会話とレシピを削除します。プロファイル「{ $profile }」も、Cookie・サイトのデータ・履歴・ブックマークとともに削除します。作業フォルダは残ります。この操作は取り消せません。
+spaces-delete-description-keep-data = このスペースのタブを閉じ、実行中のターミナルを終了し、会話とレシピを削除します。Cookie・サイトのデータ・履歴・ブックマークはほかのスペースと共有しているため、削除しません。作業フォルダは残ります。この操作は取り消せません。
 spaces-delete = 削除
 
 spaces-icon-person = 人
@@ -67,3 +67,24 @@ spaces-key-change-folder-exists = { $path } に既に同じ名前の項目があ
 spaces-key-change-move-failed = 作業フォルダの名前を変えられなかったため、キーは変更していません: { $error }
 spaces-key-change-save-failed = 変更を保存できなかったため、作業フォルダを元に戻し、キーは変更していません: { $error }
 spaces-key-change-restore-failed = 変更を保存できず、作業フォルダも元に戻せませんでした。作業フォルダは現在 { $path } にあります。（{ $error }）
+spaces-space-in-profile = { $space }（{ $profile }）
+spaces-profile-label = プロファイル:
+spaces-new-profile = 新しいプロファイル
+spaces-profile-name-label = プロファイル名:
+spaces-profile-key-label = プロファイルのキー:
+spaces-profile-name-placeholder = 仕事
+spaces-profile-key-note =
+    英小文字・数字・-・_ が使えます。
+    スペースの作業フォルダをまとめるフォルダ（~/.noctis/…）と、NOCTIS_CONNECT_SPACE の前半に使います。
+spaces-profile-key-taken = このキーはほかのプロファイルで使われています。
+spaces-profile-key-folder-exists = ~/.noctis にこのキーのフォルダがすでにあります。
+spaces-profile-edit-title = プロファイルを編集
+spaces-profile-editor-description = このプロファイルのスペース: { $spaces }。ログイン状態（Cookie）・履歴・ブックマークを共有しています。
+spaces-edit-profile-menu = プロファイルを編集…
+spaces-delete-profile-menu = プロファイルを削除…
+spaces-profile-delete-last = 最後のプロファイルは削除できません
+spaces-profile-delete-title = プロファイル「{ $name }」を削除しますか？
+spaces-profile-delete-description =
+    { $count ->
+       *[other] スペース { $spaces } を削除します。タブを閉じ、実行中のターミナルを終了し、会話とレシピも削除します。
+    }プロファイルの Cookie・サイトのデータ・履歴・ブックマークも削除します。作業フォルダは残ります。この操作は取り消せません。

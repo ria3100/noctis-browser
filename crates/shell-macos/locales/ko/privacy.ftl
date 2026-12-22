@@ -33,16 +33,15 @@ privacy-forget = 제거
 privacy-forget-tooltip = 선택한 사이트의 모든 기록을 제거합니다
 privacy-site-permissions-note = ‘묻기’를 선택하면 사이트가 다음에 요청할 때 다시 묻습니다
 privacy-space-label = 스페이스:
-privacy-site-permissions-empty = 이 스페이스에 기록된 사이트 권한이 없습니다
+privacy-site-permissions-empty = 기록된 사이트 권한이 없습니다
 
 privacy-clear = 지우기
 privacy-clear-browsing-data-title = 브라우징 데이터 지우기
-privacy-clear-browsing-data-message = 선택한 기간의 체크한 데이터를 선택한 스페이스에서 지웁니다. 쿠키 및 사이트 데이터를 지우면 사이트에서 로그아웃됩니다.
+privacy-clear-browsing-data-message = 선택한 기간의 체크한 데이터를 지웁니다. 쿠키와 사이트 데이터를 지우면 사이트에서 로그아웃됩니다.
 privacy-clear-browsing-data-done = 브라우징 데이터를 지웠습니다.
 privacy-clear-history-option = 방문 기록
 privacy-clear-terminal-option = 터미널 내용
 privacy-clear-downloads-option = 다운로드 목록
-privacy-clear-all-spaces = 모든 스페이스
 privacy-clear-all-time = 전체
 
 privacy-page-alert-title = 이 페이지의 메시지
@@ -59,9 +58,11 @@ privacy-login-not-encrypted = 이 연결은 암호화되어 있지 않으므로 
 privacy-permission-request = ‘{ $host }’에서 { $what }를 사용하려고 합니다
 privacy-permission-request-page = 이 페이지에서 { $what }를 사용하려고 합니다
 privacy-permission-request-message = 허용하면 이 페이지에서 { $what }를 사용합니다.
-privacy-permission-request-remembered = 허용하면 이 페이지에서 { $what }를 사용합니다. 선택 사항은 이 스페이스에 기록되며 다시 묻지 않습니다.
+privacy-permission-request-remembered = 허용하면 이 페이지에서 { $what }를 사용합니다. 선택 사항은 기록되며 다시 묻지 않습니다.
 privacy-notification-request = ‘{ $host }’에서 알림을 보내려고 합니다
-privacy-notification-request-message = 허용하면 이 사이트의 알림이 macOS 알림으로 표시됩니다. 선택 사항은 이 스페이스에 기록됩니다.
+privacy-notification-request-message = 허용하면 이 사이트의 알림이 macOS 알림으로 표시됩니다. 선택 사항은 기록됩니다.
 
 privacy-cookie-consent = 쿠키 동의 거부
 privacy-cookie-consent-description = 주요 동의 관리 도구(OneTrust, Didomi, Cookiebot, Usercentrics)의 배너에 ‘모두 거부’로 응답합니다. 이미 선택한 사이트와 차단이 꺼진 사이트는 그대로 둡니다.
+privacy-clear-all-profiles = 모든 프로필
+privacy-clear-browsing-data-message-profiles = 선택한 프로필에서 선택한 기간의 체크한 데이터를 지웁니다. 쿠키와 사이트 데이터를 지우면 사이트에서 로그아웃됩니다.

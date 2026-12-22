@@ -33,16 +33,15 @@ privacy-forget = Remover
 privacy-forget-tooltip = Remove todos os registros dos sites selecionados
 privacy-site-permissions-note = Com “Perguntar”, você será consultado de novo na próxima vez que um site solicitar
 privacy-space-label = Espaço:
-privacy-site-permissions-empty = Nenhuma permissão de site registrada neste espaço
+privacy-site-permissions-empty = Nenhuma permissão de site registrada
 
 privacy-clear = Limpar
 privacy-clear-browsing-data-title = Limpar dados de navegação
-privacy-clear-browsing-data-message = Limpa os dados marcados do período escolhido nos espaços escolhidos. Limpar cookies e dados de sites desconecta você dos sites.
+privacy-clear-browsing-data-message = Limpa os dados marcados do período escolhido. Limpar cookies e dados de sites desconecta você dos sites.
 privacy-clear-browsing-data-done = Os dados de navegação foram limpos.
 privacy-clear-history-option = Histórico
 privacy-clear-terminal-option = Conteúdo do terminal
 privacy-clear-downloads-option = Lista de downloads
-privacy-clear-all-spaces = Todos os espaços
 privacy-clear-all-time = Tudo
 
 privacy-page-alert-title = Mensagem desta página
@@ -59,9 +58,11 @@ privacy-login-not-encrypted = Esta conexão não é criptografada, então sua se
 privacy-permission-request = “{ $host }” quer usar { $what }
 privacy-permission-request-page = Esta página quer usar { $what }
 privacy-permission-request-message = Se você permitir, esta página usará { $what }.
-privacy-permission-request-remembered = Se você permitir, esta página usará { $what }. Sua escolha fica registrada neste espaço e você não será consultado novamente.
+privacy-permission-request-remembered = Se você permitir, esta página usará { $what }. Sua escolha fica registrada e você não será consultado novamente.
 privacy-notification-request = “{ $host }” quer enviar notificações
-privacy-notification-request-message = Se você permitir, as notificações deste site aparecerão como notificações do macOS. Sua escolha fica registrada neste espaço.
+privacy-notification-request-message = Se você permitir, as notificações deste site aparecem como notificações do macOS. Sua escolha fica registrada.
 
 privacy-cookie-consent = Recusar consentimento de cookies
 privacy-cookie-consent-description = Responde “recusar tudo” nos banners das principais ferramentas de gestão de consentimento (OneTrust, Didomi, Cookiebot, Usercentrics). Sites onde você já escolheu e sites com o bloqueio desativado não são afetados.
+privacy-clear-all-profiles = Todos os Perfis
+privacy-clear-browsing-data-message-profiles = Limpa os dados marcados do período escolhido nos perfis escolhidos. Limpar cookies e dados de sites desconecta você dos sites.

@@ -116,12 +116,20 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
 - Same-site stacks (`window/site_stacks.rs`): tabs outside pinned and folders are grouped by host name when there are 3 or more (once grouped, kept down to 2).
   Headers use the same `FolderHeaderView` and height as folder headers: favicon, name, count, arrow. Tabs inside are indented by `FOLDER_INDENT`,
   with the header name stripped from their titles. Collapsed state is per window and not saved. Settings are NSUserDefaults `TabStacks` (default on) and `TabStacksNever`.
-- Space header context menu (`space_context_menu`, `window/spaces.rs`): new tab, edit, delete, Show Working Folder in Finder, new space, run recipe.
+- Space header context menu (`space_context_menu`, `window/spaces.rs`): new tab, edit, delete, Show Working Folder in Finder, new space,
+  then Edit Profile… and Delete Profile… only when there are several profiles (`space::has_several_profiles`), then run recipe.
+  The Space menu bar menu always has Edit Profile…; Delete Profile… is disabled with one profile (`validateMenuItem:`).
   Key changes go through `user_profile::change_key` (folder rename, then registry save, folder moved back on failure); failures are shown in an alert after the editor sheet closes.
-- Space editor sheet (`present_space_editor`, `window/spaces.rs`): an NSAlert with a form accessory: Name, Key, Icon and Color rows
-  (labels right-aligned in 70pt, fields 220pt). Under the key field a small wrapping note (two lines in the catalog; its height is measured from the text at the field width, `key_note`) gives the key rules, replaced by a red
-  "already used" or "folder exists" message; the confirm button is enabled only with a non-blank name and an accepted key (`Editor::refresh`).
-  Each open sheet has its own `Editor` (`EDITORS`), matched by its field objects, so sheets in several windows don't interfere.
+- Editor sheets (`present_editor`, `window/spaces.rs`; `Edited::NewSpace` / `Space` / `Profile`): an NSAlert with a `Form` accessory of labeled rows
+  (labels right-aligned, at least 70pt and as wide as the longest label; fields 220pt; `Form::arrange` places them top to bottom and sizes the form).
+  New Space: Profile pop-up (profiles, separator, New Profile with tag -1; `spaceEditorProfileChanged:`), Profile Name and Profile Key (shown only for New Profile;
+  the form is rearranged and `NSAlert::layout` called again), Name, Key, Icon, Color. Edit Space: a Profile row as text when there are several profiles, then Name, Key, Icon, Color.
+  Edit Profile: Name and Key. Under each key field a small wrapping note (two lines in the catalog; its height is measured from the text at the field width, `note_height`) gives the key rules,
+  replaced by a red "already used" or "folder exists" message; the confirm button is enabled only with non-blank names and accepted keys (`Editor::accepted`).
+  Each open sheet has its own `Editor` (`EDITORS`), matched by its controls, so sheets in several windows don't interfere.
+- Delete Space / Delete Profile confirmations (`confirm_deletion`): warning alerts with Delete and Cancel, Cancel the default (`cancel_by_default`).
+- Where spaces of every profile are listed, `space::space_label` adds the profile's name while there are several profiles; places that choose a profile
+  (Clear Browsing Data, import, extension settings) hide the choice while there is one.
   Empty space in the tab list (`tab_list_context_menu`, set on the list's document and scroll views): new tab, new folder, new space (only new tab in private windows).
 - Tab row context menu (`tab_context_menu`, `window/split.rs`): page items first (`add_tab_page_items`, `window/tab_menu.rs`: reload, duplicate, copy URL, add/remove bookmark, mute/unmute), then Split View, pin, folder, sleep, close.
 - Split View (`window/split.rs`): starting it (View > Split View, ⌃⌘V, which also ends it; View > Exit Split View) opens a new tab to the right of the current tab and pairs them (the new tab page overlays only the right side). Dragging a sidebar tab onto the outer `PAGE_EDGE_FRACTION` of the page (`window/tab_drag.rs`) highlights the half it will take with an accent-tinted `NSBox` and pairs it with the tab shown before the drag.

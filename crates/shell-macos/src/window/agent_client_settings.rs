@@ -47,7 +47,8 @@ impl WindowController {
             ),
         }];
         let spaces = crate::space::all();
-        let names: Vec<(&str, isize)> = spaces.iter().map(|s| (s.name.as_str(), 0)).collect();
+        let labels: Vec<String> = spaces.iter().map(crate::space::space_label).collect();
+        let names: Vec<(&str, isize)> = labels.iter().map(|l| (l.as_str(), 0)).collect();
         let default_space = clients::default_space();
         let selected = spaces
             .iter()
@@ -92,10 +93,10 @@ impl WindowController {
             }
         }));
         for (index, approved) in clients::approved().iter().enumerate() {
-            let space = spaces
-                .iter()
-                .find(|s| s.id == approved.space)
-                .map_or_else(|| tr!("agent-clients-unknown-space"), |s| s.name.clone());
+            let space = spaces.iter().find(|s| s.id == approved.space).map_or_else(
+                || tr!("agent-clients-unknown-space"),
+                crate::space::space_label,
+            );
             rows.push(Row {
                 title: tr!(
                     "agent-clients-approved",

@@ -19,7 +19,7 @@ spaces-create = Create
 spaces-edit-title = Edit Space
 spaces-save = Save
 spaces-cancel = Cancel
-spaces-editor-description = Each space has its own tabs, sign-ins (cookies), history and bookmarks.
+spaces-editor-description = Spaces in the same profile share sign-ins (cookies), history and bookmarks.
 spaces-editor-name = Name:
 spaces-editor-name-placeholder = Work
 spaces-editor-key = Key:
@@ -33,8 +33,8 @@ spaces-editor-color = Color:
 
 spaces-delete-last = The last space cannot be deleted
 spaces-delete-title = Delete “{ $name }”?
-spaces-delete-description = The tabs in this space are closed, and its cookies, site data, history and bookmarks are all deleted. This cannot be undone.
-spaces-delete-description-keep-data = The tabs in this space are closed. Cookies, site data, history and bookmarks are kept, as other spaces use them. This cannot be undone.
+spaces-delete-description = The tabs in this space are closed, its running terminals quit, and its conversations and recipes are deleted. The profile “{ $profile }” is deleted too, with its cookies, site data, history and bookmarks. The working folder is kept. This cannot be undone.
+spaces-delete-description-keep-data = The tabs in this space are closed, its running terminals quit, and its conversations and recipes are deleted. Cookies, site data, history and bookmarks are kept, as other spaces share them. The working folder is kept. This cannot be undone.
 spaces-delete = Delete
 
 spaces-icon-person = Person
@@ -68,3 +68,25 @@ spaces-key-change-folder-exists = Something already exists at { $path }, so the 
 spaces-key-change-move-failed = The working folder could not be renamed, so the key was not changed: { $error }
 spaces-key-change-save-failed = The change could not be saved, so the working folder was put back and the key was not changed: { $error }
 spaces-key-change-restore-failed = The change could not be saved, and the working folder could not be put back. It is now at { $path }. ({ $error })
+spaces-space-in-profile = { $space } ({ $profile })
+spaces-profile-label = Profile:
+spaces-new-profile = New Profile
+spaces-profile-name-label = Profile Name:
+spaces-profile-key-label = Profile Key:
+spaces-profile-name-placeholder = Work
+spaces-profile-key-note =
+    Lowercase letters, numbers, - and _.
+    Names the folder holding its spaces’ working folders (~/.noctis/…) and starts NOCTIS_CONNECT_SPACE.
+spaces-profile-key-taken = Another profile already uses this key.
+spaces-profile-key-folder-exists = A folder with this key already exists in ~/.noctis.
+spaces-profile-edit-title = Edit Profile
+spaces-profile-editor-description = Spaces in this profile: { $spaces }. They share sign-ins (cookies), history and bookmarks.
+spaces-edit-profile-menu = Edit Profile…
+spaces-delete-profile-menu = Delete Profile…
+spaces-profile-delete-last = The last profile cannot be deleted
+spaces-profile-delete-title = Delete the profile “{ $name }”?
+spaces-profile-delete-description =
+    { $count ->
+        [one] The space { $spaces } is deleted with its tabs, conversations and recipes, and its running terminals quit.
+       *[other] The spaces { $spaces } are deleted with their tabs, conversations and recipes, and their running terminals quit.
+    } The profile’s cookies, site data, history and bookmarks are deleted too. Working folders are kept. This cannot be undone.

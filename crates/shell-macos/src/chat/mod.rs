@@ -1103,7 +1103,7 @@ impl ChatPanel {
                 continue;
             }
             menu.addItem(&NSMenuItem::sectionHeaderWithTitle(
-                &NSString::from_str(&space.name),
+                &NSString::from_str(&crate::space::space_label(&space)),
                 mtm,
             ));
             for session in in_space.into_iter().rev() {
@@ -1137,7 +1137,7 @@ impl ChatPanel {
         spaces.sort_by_key(|w| Some(&w.id) != current.as_ref());
         for space in spaces {
             menu.addItem(&NSMenuItem::sectionHeaderWithTitle(
-                &NSString::from_str(&space.name),
+                &NSString::from_str(&crate::space::space_label(&space)),
                 mtm,
             ));
             for kind in AgentKind::ALL.into_iter().chain([AgentKind::External]) {

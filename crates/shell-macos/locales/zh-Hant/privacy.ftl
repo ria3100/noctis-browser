@@ -33,16 +33,15 @@ privacy-forget = 移除
 privacy-forget-tooltip = 移除所選網站的所有記錄
 privacy-site-permissions-note = 選擇「詢問」後，網站下次要求時會再次詢問
 privacy-space-label = 空間：
-privacy-site-permissions-empty = 此空間中沒有記錄任何網站權限
+privacy-site-permissions-empty = 沒有記錄的網站權限
 
 privacy-clear = 清除
 privacy-clear-browsing-data-title = 清除瀏覽資料
-privacy-clear-browsing-data-message = 從所選空間中清除所選時間範圍內勾選的資料。清除 Cookie 和網站資料會讓你登出網站。
+privacy-clear-browsing-data-message = 清除所選時間範圍內勾選的資料。清除 Cookie 和網站資料會讓你登出網站。
 privacy-clear-browsing-data-done = 已清除瀏覽資料。
 privacy-clear-history-option = 瀏覽記錄
 privacy-clear-terminal-option = 終端機內容
 privacy-clear-downloads-option = 下載列表
-privacy-clear-all-spaces = 所有空間
 privacy-clear-all-time = 全部
 
 privacy-page-alert-title = 來自此頁面的訊息
@@ -59,9 +58,11 @@ privacy-login-not-encrypted = 此連線未加密，你的密碼可能會遭到�
 privacy-permission-request = 「{ $host }」想要使用{ $what }
 privacy-permission-request-page = 此頁面想要使用{ $what }
 privacy-permission-request-message = 若允許，此頁面將使用{ $what }。
-privacy-permission-request-remembered = 若允許，此頁面將使用{ $what }。你的選擇會記錄在此空間中，之後不會再次詢問。
+privacy-permission-request-remembered = 若允許，此頁面將使用{ $what }。你的選擇會被記錄，之後不會再次詢問。
 privacy-notification-request = 「{ $host }」想要傳送通知
-privacy-notification-request-message = 若允許，此網站的通知會以 macOS 通知顯示。你的選擇會記錄在此空間中。
+privacy-notification-request-message = 若允許，此網站的通知會以 macOS 通知顯示。你的選擇會被記錄。
 
 privacy-cookie-consent = 拒絕 Cookie 同意要求
 privacy-cookie-consent-description = 在主要同意管理工具（OneTrust、Didomi、Cookiebot、Usercentrics）的橫幅上選擇「全部拒絕」。已做過選擇的網站和已關閉阻擋的網站不受影響。
+privacy-clear-all-profiles = 所有設定檔
+privacy-clear-browsing-data-message-profiles = 從所選設定檔中清除所選時間範圍內勾選的資料。清除 Cookie 和網站資料會讓你登出網站。

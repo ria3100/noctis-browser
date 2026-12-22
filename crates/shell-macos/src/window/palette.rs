@@ -749,8 +749,8 @@ fn tab_entries(query: &str, limit: usize, private: bool) -> Vec<Entry> {
             if matches(&title) || matches(&url) {
                 let space_name = space
                     .space()
-                    .and_then(|s| spaces.iter().find(|x| x.id == *s).map(|x| x.name.clone()))
-                    .unwrap_or_else(|| tr!("window-palette-private"));
+                    .and_then(|s| spaces.iter().find(|x| x.id == *s))
+                    .map_or_else(|| tr!("window-palette-private"), crate::space::space_label);
                 entries.push(Entry {
                     symbol: "square.on.square",
                     title: if title.is_empty() { url.clone() } else { title },
