@@ -2,3 +2,4 @@
 "NSMicrophoneUsageDescription" = "Necessario affinché le pagine web possano usare il microfono.";
 "NSLocationUsageDescription" = "Necessario affinché le pagine web possano usare la tua posizione.";
 "NSLocationWhenInUseUsageDescription" = "Necessario affinché le pagine web possano usare la tua posizione.";
+"NSAppleEventsUsageDescription" = "Necessario affinché i programmi eseguiti nel terminale possano controllare altre app.";

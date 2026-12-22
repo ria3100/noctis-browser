@@ -2,3 +2,4 @@
 "NSMicrophoneUsageDescription" = "网页需要使用麦克风。";
 "NSLocationUsageDescription" = "网页需要使用你的位置。";
 "NSLocationWhenInUseUsageDescription" = "网页需要使用你的位置。";
+"NSAppleEventsUsageDescription" = "在终端中运行的程序需要此权限才能控制其他 App。";

@@ -2,3 +2,4 @@
 "NSMicrophoneUsageDescription" = "Wird benötigt, damit Webseiten das Mikrofon verwenden können.";
 "NSLocationUsageDescription" = "Wird benötigt, damit Webseiten deinen Standort verwenden können.";
 "NSLocationWhenInUseUsageDescription" = "Wird benötigt, damit Webseiten deinen Standort verwenden können.";
+"NSAppleEventsUsageDescription" = "Wird benötigt, damit im Terminal ausgeführte Programme andere Apps steuern können.";

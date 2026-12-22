@@ -56,7 +56,6 @@ for binary in "$contents/MacOS/noctis" "$contents/MacOS/noctis-agent"; do
         if [[ "$dylib" == /nix/store/*-libiconv-*/lib/libiconv.2.dylib ]]; then
             install_name_tool -change "$dylib" /usr/lib/libiconv.2.dylib "$binary" 2>&1 |
                 { grep -v 'invalidate the code signature' >&2 || true; }
-            codesign --force --sign - "$binary" 2>&1 | { grep -v 'replacing existing signature' >&2 || true; }
         fi
     done < <(otool -L "$binary" | tail -n +2 | awk '{print $1}')
     outside="$(
@@ -131,6 +130,15 @@ for dir in "$root"/crates/shell-macos/locales/*/; do
     cp "$dir/InfoPlist.strings" "$contents/Resources/$language.lproj/"
 done
 
-# Ad hoc signature; it changes every build, so camera and other permissions may be asked again.
-codesign --force --sign - --identifier "$BUNDLE_ID" "$app"
+# Ad hoc signature with the Hardened Runtime and entitlements of a notarized build (scripts/release.sh
+# signs again with a Developer ID), inside out. The signature changes every build, so camera and other
+# permissions may be asked again. Debug builds may also be attached to by a debugger.
+entitlements="$root/target/$profile/Noctis.entitlements"
+cp "$root/crates/shell-macos/Noctis.entitlements" "$entitlements"
+if [[ "$profile" == "debug" ]]; then
+    /usr/libexec/PlistBuddy -c "Add :com.apple.security.get-task-allow bool true" "$entitlements"
+fi
+quiet() { "$@" 2>&1 | { grep -v 'replacing existing signature' >&2 || true; }; }
+quiet codesign --force --sign - --options runtime "$contents/MacOS/noctis-agent"
+quiet codesign --force --sign - --options runtime --entitlements "$entitlements" --identifier "$BUNDLE_ID" "$app"
 echo "$app"

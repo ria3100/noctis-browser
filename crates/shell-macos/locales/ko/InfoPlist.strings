@@ -2,3 +2,4 @@
 "NSMicrophoneUsageDescription" = "웹 페이지에서 마이크를 사용하려면 필요합니다.";
 "NSLocationUsageDescription" = "웹 페이지에서 사용자의 위치를 사용하려면 필요합니다.";
 "NSLocationWhenInUseUsageDescription" = "웹 페이지에서 사용자의 위치를 사용하려면 필요합니다.";
+"NSAppleEventsUsageDescription" = "터미널에서 실행하는 프로그램이 다른 앱을 제어하려면 필요합니다.";

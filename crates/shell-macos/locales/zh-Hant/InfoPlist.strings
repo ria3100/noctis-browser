@@ -2,3 +2,4 @@
 "NSMicrophoneUsageDescription" = "網頁需要此權限才能使用麥克風。";
 "NSLocationUsageDescription" = "網頁需要此權限才能使用你的位置。";
 "NSLocationWhenInUseUsageDescription" = "網頁需要此權限才能使用你的位置。";
+"NSAppleEventsUsageDescription" = "在終端機中執行的程式需要此權限才能控制其他 App。";

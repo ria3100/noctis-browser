@@ -2,3 +2,4 @@
 "NSMicrophoneUsageDescription" = "Web ページがマイクを使うために必要です。";
 "NSLocationUsageDescription" = "Web ページが位置情報を使うために必要です。";
 "NSLocationWhenInUseUsageDescription" = "Web ページが位置情報を使うために必要です。";
+"NSAppleEventsUsageDescription" = "ターミナルで実行するプログラムがほかのアプリを操作するために必要です。";

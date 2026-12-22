@@ -52,5 +52,7 @@
 	<string>Needed for web pages to use your location.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Needed for web pages to use your location.</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Needed for programs run in the terminal to control other apps.</string>
 </dict>
 </plist>
