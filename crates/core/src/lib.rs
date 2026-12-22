@@ -12,6 +12,7 @@ pub mod https_only;
 pub mod page;
 pub mod sidebar_rows;
 pub mod space_nav;
+pub mod space_swipe;
 pub mod spaces;
 pub mod tab_layout;
 pub mod tabs;
