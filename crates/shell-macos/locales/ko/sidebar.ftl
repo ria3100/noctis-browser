@@ -1,4 +1,6 @@
 sidebar-new-tab = 새로운 탭
+sidebar-show-all-spaces = 모든 스페이스 보기
+sidebar-show-one-space = 현재 스페이스만 보기
 sidebar-close-tab = 탭 닫기
 sidebar-pin-tab = 탭 고정
 sidebar-unpin-tab = 탭 고정 해제

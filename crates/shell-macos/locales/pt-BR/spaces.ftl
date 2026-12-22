@@ -5,14 +5,20 @@ spaces-new-tab = Nova Aba
 spaces-new-space = Novo Espaço…
 spaces-new-tab-in-space = Abrir uma nova aba neste espaço
 spaces-new-tab-in-named-space = Abrir uma nova aba em “{ $name }”
-spaces-collapsed = Recolhido
-spaces-expanded = Expandido
-# VoiceOver label of a space heading; $state is spaces-collapsed or spaces-expanded.
-spaces-header-accessibility = { $name }, espaço, { $state }
+# VoiceOver label of a space heading; pressing it makes the space current.
+spaces-header-accessibility = { $name }, espaço
+spaces-collapse = Recolher “{ $name }”
+spaces-expand = Expandir “{ $name }”
+spaces-strip = Espaços
+spaces-strip-item =
+    { $mark ->
+        [busy] { $name }, trabalhando
+        [attention] { $name }, requer atenção
+       *[none] { $name }
+    }
 spaces-edit-menu = Editar Espaço…
 spaces-delete-menu = Apagar Espaço…
 spaces-run-recipe = Executar Receita
-spaces-add = Adicionar Espaço
 
 spaces-new-title = Novo Espaço
 spaces-create = Criar

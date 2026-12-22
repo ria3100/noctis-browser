@@ -35,6 +35,7 @@ menu-find-previous = 이전 찾기
 menu-view = 보기
 menu-toggle-sidebar = 사이드바 보기/가리기
 menu-compact-sidebar = 간결한 사이드바
+menu-show-all-spaces = 모든 스페이스 보기
 menu-agent = 에이전트
 menu-run-recipe = 레시피 실행
 menu-summarize-page =
@@ -71,6 +72,8 @@ menu-show-all-history = 모든 방문 기록 보기
 menu-clear-browsing-data = 브라우징 데이터 지우기…
 
 menu-space = 스페이스
+menu-previous-space = 이전 스페이스
+menu-next-space = 다음 스페이스
 menu-new-space = 새로운 스페이스…
 menu-edit-space = 스페이스 편집…
 menu-delete-space = 스페이스 삭제…

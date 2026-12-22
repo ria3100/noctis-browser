@@ -50,8 +50,18 @@ pub(crate) fn forget(space: Option<&SpaceId>) {
                 index += 1;
                 kept[index - 1]
             });
-            let active = kept.iter().take(window.active).filter(|k| **k).count();
-            window.active = active.min(window.tabs.len().saturating_sub(1));
+            window.selected = window
+                .selected
+                .iter()
+                .filter_map(|index| kept_index(&kept, *index))
+                .collect();
+            if window
+                .current
+                .as_ref()
+                .is_some_and(|c| space.is_none_or(|s| s == c))
+            {
+                window.current = None;
+            }
             window.split = window.split.and_then(|(left, right)| {
                 Some((kept_index(&kept, left)?, kept_index(&kept, right)?))
             });
@@ -153,7 +163,12 @@ pub(crate) fn fill_menu(menu: &NSMenu, mtm: MainThreadMarker) {
         windows
             .iter()
             .map(|w| {
-                let active = w.tabs.get(w.active).or_else(|| w.tabs.first());
+                let active = w
+                    .selected
+                    .iter()
+                    .filter_map(|index| w.tabs.get(*index))
+                    .find(|t| t.space == w.current)
+                    .or_else(|| w.tabs.first());
                 let title = active.map_or_else(String::new, |t| short(&t.title, &t.url));
                 (title, w.tabs.len())
             })

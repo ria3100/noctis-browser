@@ -1,4 +1,6 @@
 sidebar-new-tab = Nova Aba
+sidebar-show-all-spaces = Mostrar todos os espaços
+sidebar-show-one-space = Mostrar só o espaço atual
 sidebar-close-tab = Fechar Aba
 sidebar-pin-tab = Fixar Aba
 sidebar-unpin-tab = Desafixar Aba

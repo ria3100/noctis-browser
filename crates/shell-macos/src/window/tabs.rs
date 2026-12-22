@@ -5,7 +5,7 @@
 //! Adding, switching, closing and reopening tabs.
 
 use crate::cocoa::WebViewExt;
-use noctis_core::tab_layout::Placement;
+use noctis_core::tab_layout::{self, Placement};
 use noctis_core::tabs::Neighbor;
 use objc2::rc::Retained;
 use objc2::runtime::{NSObjectProtocol, ProtocolObject};
@@ -157,7 +157,6 @@ pub(crate) fn snapshot_tab(tab: &Tab) -> Option<session::SavedTab> {
 impl WindowController {
     pub(super) fn restore_tabs(&self, saved: Option<session::SavedWindow>, url: Option<Url>) {
         if let Some(saved) = saved {
-            let active = saved.active;
             let split = saved.split;
             if let Some(ratio) = saved.split_ratio {
                 self.set_split_ratio(ratio);
@@ -193,14 +192,30 @@ impl WindowController {
             {
                 self.ivars().split.set(Some((*left, *right)));
             }
-            if let Some(id) = ids.get(active) {
-                self.activate_tab(*id);
+            let current = Scope::Space(
+                saved
+                    .current
+                    .filter(|space| space::get(space).is_some())
+                    .unwrap_or_else(space::first_id),
+            );
+            let mut active = None;
+            for id in saved.selected.iter().filter_map(|index| ids.get(*index)) {
+                let mut tabs = self.ivars().tabs.borrow_mut();
+                if tabs.find(*id).is_some_and(|t| t.scope == current) {
+                    active = Some(*id);
+                } else {
+                    tabs.select_in_space(*id);
+                }
+            }
+            self.ivars().tabs.borrow_mut().set_current(&current);
+            if let Some(id) = active {
+                self.activate_tab(id);
             }
         }
         if let Some(url) = url {
             self.add_tab(self.current_scope(), Some(&url));
-        } else if self.ivars().tabs.borrow().is_empty() {
-            self.add_tab(self.current_scope(), None);
+        } else if self.active_tab().is_none() {
+            self.open_space_page();
         }
     }
 
@@ -534,6 +549,11 @@ impl WindowController {
     }
 
     pub(crate) fn close_tab_by_id(&self, id: TabId) {
+        let index_in_space = {
+            let tabs = self.ivars().tabs.borrow();
+            let scope = tabs.find(id).map(|t| t.scope.clone());
+            scope.and_then(|scope| tabs.layout().tabs_in(&scope).iter().position(|t| *t == id))
+        };
         let Some((index, tab)) = self.take_tab(id) else {
             return;
         };
@@ -551,10 +571,18 @@ impl WindowController {
         // The terminal shell exits with the tab; the conversation is kept and can be reopened from the chat list.
         self.release_tab(&tab, Teardown::Closed);
 
+        // The space stays current: its next tab, else a new tab page if the window keeps tabs.
         if self.active_tab().is_none() {
-            let next = self.ivars().tabs.borrow().layout().successor(index);
+            let next = self
+                .ivars()
+                .tabs
+                .borrow()
+                .layout()
+                .successor_in(&self.current_scope(), index_in_space.unwrap_or(0));
             if let Some(next) = next {
                 self.activate_tab(next);
+            } else if self.shown_tab_count() > 0 {
+                self.open_space_page();
             }
         }
         // Closing the left Split View tab changes which tab owns the terminal and column even if the active tab doesn't change.
@@ -716,6 +744,7 @@ impl WindowController {
             return;
         }
         self.show_hidden_tab(id);
+        let old_scope = self.current_scope();
         // Switching tabs while settings are open closes settings to show the tab.
         if self.active_tab() != Some(id) {
             self.close_settings();
@@ -754,6 +783,9 @@ impl WindowController {
         }
         self.picture_in_picture_on_return(id);
         self.ivars().tabs.borrow_mut().select(id);
+        if self.current_scope() != old_scope {
+            self.left_space(&old_scope);
+        }
         self.touch_tab(id);
         self.notify_extension_tab_activated(id, previous);
         self.refresh_extension_buttons();
@@ -792,20 +824,15 @@ impl WindowController {
     }
 
     pub(crate) fn activate_tab_number(&self, number: usize) {
-        let id = self.ivars().tabs.borrow().layout().numbered(number);
-        if let Some(id) = id {
+        if let Some(id) = tab_layout::numbered(&self.visible_tabs(), number) {
             self.activate_tab(id);
         }
     }
 
     pub(crate) fn activate_neighbor_tab(&self, neighbor: Neighbor) {
-        let id = self.active_tab().and_then(|active| {
-            self.ivars()
-                .tabs
-                .borrow()
-                .layout()
-                .neighbor(active, neighbor)
-        });
+        let id = self
+            .active_tab()
+            .and_then(|active| tab_layout::neighbor(&self.visible_tabs(), active, neighbor));
         if let Some(id) = id {
             self.activate_tab(id);
         }

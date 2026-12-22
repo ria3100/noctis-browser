@@ -38,6 +38,10 @@ pub(crate) const SPACE_HEADER_HEIGHT: f64 = 28.0;
 /// Space above each header except the first.
 const SPACE_HEADER_TOP_GAP: f64 = 6.0;
 
+/// Fill behind the current space's header in the all-spaces view (light and dark).
+const CURRENT_HEADER_FILL_ALPHA: f64 = 0.05;
+const CURRENT_HEADER_DARK_FILL_ALPHA: f64 = 0.09;
+
 /// Width of input fields in the create/edit sheets.
 const EDITOR_FIELD_WIDTH: f64 = 220.0;
 
@@ -438,7 +442,7 @@ define_class!(
         #[unsafe(method(mouseUp:))]
         fn mouse_up(&self, _event: &NSEvent) {
             if let Some(app) = controller_for_view(self) {
-                app.toggle_space_header(self);
+                app.space_header_pressed(self);
             }
         }
 
@@ -446,28 +450,33 @@ define_class!(
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, _event: &NSEvent) {}
 
-        /// Accessibility press (e.g. VoiceOver) toggles collapse like a click.
+        /// Accessibility press (e.g. VoiceOver) makes the space current like a click.
         #[unsafe(method(accessibilityPerformPress))]
         fn accessibility_perform_press(&self) -> bool {
-            controller_for_view(self).is_some_and(|app| app.toggle_space_header(self))
+            controller_for_view(self).is_some_and(|app| app.space_header_pressed(self))
         }
     }
 );
+
+/// How a space's header is shown.
+#[derive(Clone, Copy)]
+enum HeaderRole {
+    /// The one space the sidebar lists: named with its profile, without a collapse button.
+    Only,
+    /// One of the profile's spaces: collapsible, and emphasized when current.
+    Listed { current: bool },
+}
 
 pub(crate) struct SpaceHeader {
     pub(crate) id: SpaceId,
     pub(crate) view: Retained<SpaceHeaderView>,
     icon: Retained<NSImageView>,
     title: Retained<NSTextField>,
-    chevron: Retained<NSImageView>,
+    /// Collapses and expands the space's tabs; only in the all-spaces view.
+    chevron: Retained<NSButton>,
     add: Retained<NSButton>,
     /// Blinking yellow dot shown while the space's terminal is running.
     busy: Retained<NSBox>,
-}
-
-pub(crate) struct AddSpaceRow {
-    view: Retained<NSView>,
-    title: Retained<NSButton>,
 }
 
 impl WindowController {
@@ -479,6 +488,7 @@ impl WindowController {
         view.setBoxType(NSBoxType::Custom);
         view.setTitlePosition(NSTitlePosition::NoTitle);
         view.setBorderWidth(0.0);
+        view.setCornerRadius(super::sidebar::TAB_ROW_CORNER_RADIUS);
         view.setFillColor(&NSColor::clearColor());
         view.setContentViewMargins(NSSize::new(0.0, 0.0));
         view.setTranslatesAutoresizingMaskIntoConstraints(false);
@@ -499,9 +509,15 @@ impl WindowController {
             NSLayoutConstraintOrientation::Horizontal,
         );
         title.setTranslatesAutoresizingMaskIntoConstraints(false);
-        let chevron = NSImageView::new(mtm);
+        let name = space::get(id).map_or_default(|s| s.name);
+        let chevron = secondary_symbol_button(
+            mtm,
+            "chevron.down",
+            &tr!("spaces-collapse", name = name.as_str()),
+            self,
+            sel!(toggleSpaceCollapse:),
+        );
         chevron.setContentTintColor(Some(&NSColor::tertiaryLabelColor()));
-        chevron.setTranslatesAutoresizingMaskIntoConstraints(false);
         let add = secondary_symbol_button(
             mtm,
             "plus",
@@ -516,7 +532,6 @@ impl WindowController {
         view.setAccessibilityRole(Some(unsafe { NSAccessibilityButtonRole }));
         icon.setAccessibilityElement(false);
         title.setAccessibilityElement(false);
-        chevron.setAccessibilityElement(false);
 
         let content = view.contentView().expect("NSBox has a content view");
         content.addSubview(&icon);
@@ -550,6 +565,7 @@ impl WindowController {
             chevron
                 .trailingAnchor()
                 .constraintEqualToAnchor_constant(&add.leadingAnchor(), -6.0),
+            chevron.widthAnchor().constraintEqualToConstant(16.0),
             add.centerYAnchor()
                 .constraintEqualToAnchor(&content.centerYAnchor()),
             add.widthAnchor().constraintEqualToConstant(16.0),
@@ -590,10 +606,40 @@ impl WindowController {
         }
     }
 
-    fn refresh_space_header(&self, header: &SpaceHeader, space: &Space, index: usize) {
-        let collapsed = self.ivars().tabs.borrow().is_collapsed(&space.id);
-        let name = NSString::from_str(&space.name);
+    fn refresh_space_header(
+        &self,
+        header: &SpaceHeader,
+        space: &Space,
+        index: usize,
+        role: HeaderRole,
+    ) {
+        let (all_spaces, current) = match role {
+            HeaderRole::Only => (false, true),
+            HeaderRole::Listed { current } => (true, current),
+        };
+        let collapsed = all_spaces && self.ivars().tabs.borrow().is_collapsed(&space.id);
+        // The single listed space names its profile when there are several.
+        let label = if all_spaces {
+            space.name.clone()
+        } else {
+            space::space_label(space)
+        };
+        let name = NSString::from_str(&label);
         header.title.setStringValue(&name);
+        let emphasized = all_spaces && current;
+        let (text, fill) = if emphasized {
+            (
+                NSColor::labelColor(),
+                crate::ui::label_fill_color(
+                    CURRENT_HEADER_FILL_ALPHA,
+                    CURRENT_HEADER_DARK_FILL_ALPHA,
+                ),
+            )
+        } else {
+            (NSColor::secondaryLabelColor(), NSColor::clearColor())
+        };
+        header.title.setTextColor(Some(&text));
+        header.view.setFillColor(&fill);
         header.icon.setImage(
             symbol_image(&space.symbol, &space.name)
                 .or_else(|| symbol_image("square.stack", &space.name))
@@ -601,17 +647,28 @@ impl WindowController {
         );
         header.icon.setContentTintColor(Some(&space.color.color()));
         super::tab_activity::show_dot(&header.busy, self.space_dot(&space.id));
-        let (symbol, state) = if collapsed {
-            ("chevron.right", tr!("spaces-collapsed"))
+        let (symbol, action) = if collapsed {
+            (
+                "chevron.right",
+                tr!("spaces-expand", name = space.name.as_str()),
+            )
         } else {
-            ("chevron.down", tr!("spaces-expanded"))
+            (
+                "chevron.down",
+                tr!("spaces-collapse", name = space.name.as_str()),
+            )
         };
         header
             .chevron
-            .setImage(symbol_image(symbol, &state).as_deref());
-        // The + button and context menu receive the space's index via tag.
+            .setImage(symbol_image(symbol, &action).as_deref());
+        header
+            .chevron
+            .setToolTip(Some(&NSString::from_str(&action)));
+        header.chevron.setHidden(!all_spaces);
+        // The buttons and context menu receive the space's index via tag.
         let tag = isize::try_from(index).unwrap_or(isize::MAX);
         header.add.setTag(tag);
+        header.chevron.setTag(tag);
         header.add.setToolTip(Some(&NSString::from_str(&tr!(
             "spaces-new-tab-in-named-space",
             name = space.name.as_str()
@@ -621,9 +678,9 @@ impl WindowController {
             .view
             .setAccessibilityLabel(Some(&NSString::from_str(&tr!(
                 "spaces-header-accessibility",
-                name = space.name.as_str(),
-                state = state
+                name = label.as_str()
             ))));
+        header.view.setAccessibilitySelected(current);
         // SAFETY: The header retains the menu; item targets reference the controller weakly.
         unsafe {
             header.view.setMenu(Some(&self.space_context_menu(index)));
@@ -647,7 +704,7 @@ impl WindowController {
         menu
     }
 
-    fn space_context_menu(&self, index: usize) -> Retained<NSMenu> {
+    pub(crate) fn space_context_menu(&self, index: usize) -> Retained<NSMenu> {
         let mtm = self.mtm();
         let menu = NSMenu::new(mtm);
         let tag = isize::try_from(index).unwrap_or(isize::MAX);
@@ -691,7 +748,8 @@ impl WindowController {
         menu
     }
 
-    pub(crate) fn toggle_space_header(&self, view: &SpaceHeaderView) -> bool {
+    /// A header click makes its space current.
+    pub(crate) fn space_header_pressed(&self, view: &SpaceHeaderView) -> bool {
         let id = self
             .ivars()
             .space_headers
@@ -702,14 +760,18 @@ impl WindowController {
         let Some(id) = id else {
             return false;
         };
+        self.switch_space(&id);
+        true
+    }
+
+    pub(crate) fn toggle_space_collapse(&self, space: &SpaceId) {
         {
             let mut tabs = self.ivars().tabs.borrow_mut();
-            let collapsed = tabs.is_collapsed(&id);
-            tabs.set_collapsed(&id, !collapsed);
+            let collapsed = tabs.is_collapsed(space);
+            tabs.set_collapsed(space, !collapsed);
         }
         self.refresh_tab_list();
         crate::app::save_all_sessions();
-        true
     }
 
     /// Rebuilds the sidebar as space headers followed by their tab rows; rows follow the order of `tabs`.
@@ -736,14 +798,28 @@ impl WindowController {
             }
         } else {
             let spaces = space::all();
+            let shown = self.shown_spaces();
+            let all_spaces = self.shows_all_spaces();
+            let current = self.current_space();
             self.sync_space_headers(&spaces);
             let headers = ivars.space_headers.borrow();
             for (index, (space, header)) in spaces.iter().zip(headers.iter()).enumerate() {
-                self.refresh_space_header(header, space, index);
+                // Spaces not listed keep their views in the stack, hidden.
+                let listed = shown.contains(&space.id);
+                let is_current = current.as_ref() == Some(&space.id);
+                let role = if all_spaces {
+                    HeaderRole::Listed {
+                        current: is_current,
+                    }
+                } else {
+                    HeaderRole::Only
+                };
+                self.refresh_space_header(header, space, index, role);
+                header.view.setHidden(!listed);
                 order.push(Retained::into_super(Retained::into_super(
                     header.view.clone(),
                 )));
-                let hidden = tabs.is_collapsed(&space.id);
+                let hidden = !listed || (all_spaces && tabs.is_collapsed(&space.id));
                 let folders = tab_groups::folders(Some(&space.id));
                 let in_space = split_ordered(&tabs, &rows, &space.id, ivars.split.get());
                 let in_folder =
@@ -790,30 +866,16 @@ impl WindowController {
         self.prune_folder_headers(&keep_folders);
         self.prune_stack_headers(&keep_stacks);
         self.refresh_split_group(split_shown);
-        if !self.is_private() {
-            order.push(self.add_space_row().view.clone());
-        }
-        let current = tab_list.arrangedSubviews();
-        let same = current.len() == order.len()
-            && current
-                .iter()
-                .zip(order.iter())
-                .all(|(a, b)| is_same_object(&*a, &**b));
-        if !same {
-            for view in &current {
-                tab_list.removeArrangedSubview(&view);
-            }
-            for view in &order {
-                tab_list.addArrangedSubview(view);
-            }
-        }
+        set_arranged(tab_list, &order);
         if !self.is_private() {
             self.space_header_gaps(tab_list, &order);
         }
     }
 
     fn space_header_gaps(&self, tab_list: &NSStackView, order: &[Retained<NSView>]) {
-        for (index, header) in self.ivars().space_headers.borrow().iter().enumerate() {
+        let headers = self.ivars().space_headers.borrow();
+        let listed = headers.iter().filter(|h| !h.view.isHidden());
+        for (index, header) in listed.enumerate() {
             let position = order
                 .iter()
                 .position(|v| is_same_object(&**v, &*header.view));
@@ -829,52 +891,6 @@ impl WindowController {
                 tab_list.setCustomSpacing_afterView(gap, previous);
             }
         }
-    }
-
-    fn add_space_row(&self) -> &AddSpaceRow {
-        self.ivars().add_space_row.get_or_init(|| {
-            let mtm = self.mtm();
-            let view = NSView::new(mtm);
-            view.setTranslatesAutoresizingMaskIntoConstraints(false);
-            let label = tr!("spaces-add");
-            let icon = secondary_symbol_button(mtm, "plus", &label, self, sel!(newSpace:));
-            icon.setContentTintColor(Some(&NSColor::tertiaryLabelColor()));
-            icon.setToolTip(Some(&NSString::from_str(&label)));
-            let title = crate::cocoa::button(mtm, &label, self, sel!(newSpace:));
-            title.setBordered(false);
-            title.setContentTintColor(Some(&NSColor::tertiaryLabelColor()));
-            title.setFont(Some(&NSFont::systemFontOfSize(
-                NSFont::smallSystemFontSize(),
-            )));
-            title.setTranslatesAutoresizingMaskIntoConstraints(false);
-            // The + and the text do the same thing; expose only the text button to VoiceOver.
-            icon.setAccessibilityElement(false);
-            view.addSubview(&icon);
-            view.addSubview(&title);
-            let constraints = [
-                view.heightAnchor()
-                    .constraintEqualToConstant(SPACE_HEADER_HEIGHT),
-                icon.leadingAnchor()
-                    .constraintEqualToAnchor_constant(&view.leadingAnchor(), 10.0),
-                icon.centerYAnchor()
-                    .constraintEqualToAnchor(&view.centerYAnchor()),
-                icon.widthAnchor().constraintEqualToConstant(FAVICON_SIZE),
-                title.leadingAnchor().constraintEqualToAnchor_constant(
-                    &icon.trailingAnchor(),
-                    super::sidebar::ROW_TITLE_GAP,
-                ),
-                title
-                    .centerYAnchor()
-                    .constraintEqualToAnchor(&view.centerYAnchor()),
-                title
-                    .trailingAnchor()
-                    .constraintLessThanOrEqualToAnchor(&view.trailingAnchor()),
-            ];
-            for constraint in constraints {
-                constraint.setActive(true);
-            }
-            AddSpaceRow { view, title }
-        })
     }
 
     fn sync_space_headers(&self, spaces: &[Space]) {
@@ -893,11 +909,6 @@ impl WindowController {
     }
 
     pub(crate) fn set_space_header_text_alpha(&self, alpha: f64) {
-        if let Some(row) = self.ivars().add_space_row.get() {
-            // Only the + remains in the narrow sidebar (the hidden text button is not clickable).
-            row.title.setAlphaValue(alpha);
-            row.title.setHidden(alpha == 0.0);
-        }
         for header in self.ivars().space_headers.borrow().iter() {
             header.title.setAlphaValue(alpha);
             header.chevron.setAlphaValue(alpha);
@@ -1341,8 +1352,9 @@ impl WindowController {
         });
     }
 
-    /// Closes the tabs of space `id`, opening one in `fallback` if no shown tab would be left.
-    fn remove_space_tabs(&self, id: &SpaceId, fallback: &SpaceId) {
+    /// Closes the tabs of space `id`, first moving to `fallback` if given; a window left without
+    /// a selected tab shows a new tab page.
+    fn remove_space_tabs(&self, id: &SpaceId, fallback: Option<&SpaceId>) {
         let doomed: Vec<TabId> = self
             .ivars()
             .tabs
@@ -1356,27 +1368,8 @@ impl WindowController {
             .closed_tabs
             .borrow_mut()
             .retain(|closed| closed.saved.space.as_ref() != Some(id));
-        if doomed.is_empty() {
-            self.refresh_tab_list();
-            return;
-        }
-        // Hidden agent tabs do not count: activating one would show it in the sidebar.
-        let shown = self
-            .ivars()
-            .tabs
-            .borrow()
-            .iter()
-            .filter(|t| !t.hidden)
-            .count();
-        let doomed_shown = self
-            .ivars()
-            .tabs
-            .borrow()
-            .iter()
-            .filter(|t| !t.hidden && doomed.contains(&t.id))
-            .count();
-        if doomed_shown == shown {
-            self.add_tab(Scope::Space(fallback.clone()), None);
+        if let Some(fallback) = fallback {
+            self.switch_space(fallback);
         }
         for id in doomed {
             if let Some((_, tab)) = self.take_tab(id) {
@@ -1384,19 +1377,28 @@ impl WindowController {
             }
         }
         if self.active_tab().is_none() {
-            let first = self
-                .ivars()
-                .tabs
-                .borrow()
-                .iter()
-                .find(|t| !t.hidden)
-                .map(|t| t.id);
-            if let Some(first) = first {
-                self.activate_tab(first);
-            }
+            self.open_space_page();
         }
         self.sync_tab_panels();
         self.refresh_tab_list();
+    }
+}
+
+/// Makes `order` the stack's arranged views, if it is not already.
+fn set_arranged(stack: &NSStackView, order: &[Retained<NSView>]) {
+    let current = stack.arrangedSubviews();
+    let same = current.len() == order.len()
+        && current
+            .iter()
+            .zip(order.iter())
+            .all(|(a, b)| is_same_object(&*a, &**b));
+    if !same {
+        for view in &current {
+            stack.removeArrangedSubview(&view);
+        }
+        for view in order {
+            stack.addArrangedSubview(view);
+        }
     }
 }
 
@@ -1432,6 +1434,9 @@ fn push_named_key(
 }
 
 pub(crate) fn spaces_changed() {
+    if let Some(mtm) = MainThreadMarker::new() {
+        crate::menu::refresh_space_menu(mtm);
+    }
     for controller in all_controllers() {
         controller.sync_spaces();
         controller.refresh_tab_list();
@@ -1444,18 +1449,18 @@ pub(crate) fn spaces_changed() {
 /// Deletes a profile and its spaces, with everything that belongs to them, as [`delete_space`]
 /// does for one space.
 fn delete_profile(mtm: MainThreadMarker, profile: &ProfileId) {
-    let Some(fallback) = space::all()
+    let spaces: Vec<SpaceId> = space::spaces_of(profile)
         .into_iter()
-        .find(|s| s.profile != *profile)
         .map(|s| s.id)
-    else {
+        .collect();
+    if !space::has_several_profiles() {
         return;
-    };
-    let spaces = space::spaces_of(profile);
+    }
     for controller in all_controllers() {
+        let fallback = controller.space_after_removal(&spaces);
         for space in &spaces {
-            controller.discard_space_terminals(&space.id);
-            controller.remove_space_tabs(&space.id, &fallback);
+            controller.discard_space_terminals(space);
+            controller.remove_space_tabs(space, fallback.as_ref());
         }
     }
     let Some(removed) = space::remove_profile(profile) else {
@@ -1477,12 +1482,14 @@ fn delete_profile(mtm: MainThreadMarker, profile: &ProfileId) {
 /// Tabs and terminals close while the space is still registered, so what they save on closing goes
 /// to its own profile and is deleted with it; later writes find no profile and are dropped.
 fn delete_space(mtm: MainThreadMarker, target: &Space) {
-    let Some(fallback) = space::other_than(&target.id) else {
+    if space::all().len() < 2 {
         return;
-    };
+    }
+    let removed = [target.id.clone()];
     for controller in all_controllers() {
+        let fallback = controller.space_after_removal(&removed);
         controller.discard_space_terminals(&target.id);
-        controller.remove_space_tabs(&target.id, &fallback);
+        controller.remove_space_tabs(&target.id, fallback.as_ref());
     }
     let Some(removed) = space::remove(&target.id) else {
         return;

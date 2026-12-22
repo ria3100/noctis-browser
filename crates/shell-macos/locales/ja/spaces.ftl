@@ -5,13 +5,19 @@ spaces-new-tab = 新しいタブ
 spaces-new-space = 新しいスペース…
 spaces-new-tab-in-space = このスペースに新しいタブを開く
 spaces-new-tab-in-named-space = 「{ $name }」に新しいタブを開く
-spaces-collapsed = たたんでいます
-spaces-expanded = 開いています
-spaces-header-accessibility = { $name }、スペース、{ $state }
+spaces-header-accessibility = { $name }、スペース
+spaces-collapse = 「{ $name }」をたたむ
+spaces-expand = 「{ $name }」を開く
+spaces-strip = スペース
+spaces-strip-item =
+    { $mark ->
+        [busy] { $name }、作業中
+        [attention] { $name }、要確認
+       *[none] { $name }
+    }
 spaces-edit-menu = スペースを編集…
 spaces-delete-menu = スペースを削除…
 spaces-run-recipe = レシピを実行
-spaces-add = スペースを追加
 
 spaces-new-title = 新規スペース
 spaces-create = 作成

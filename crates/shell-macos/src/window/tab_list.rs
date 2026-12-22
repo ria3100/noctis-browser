@@ -66,10 +66,6 @@ impl TabList {
         self.tabs.get(&id)
     }
 
-    pub(crate) fn is_empty(&self) -> bool {
-        self.tabs.is_empty()
-    }
-
     /// The current space's selected tab.
     pub(crate) fn active(&self) -> Option<TabId> {
         self.layout.active()
@@ -98,6 +94,15 @@ impl TabList {
 
     pub(crate) fn select(&mut self, id: TabId) {
         self.layout.select(id);
+    }
+
+    /// Selects a tab without making its space current.
+    pub(crate) fn select_in_space(&mut self, id: TabId) {
+        self.layout.select_in_space(id);
+    }
+
+    pub(crate) fn set_current(&mut self, scope: &Scope) {
+        self.layout.set_current(scope);
     }
 
     /// Lists a hidden tab in the sidebar. Returns false if it was not hidden.

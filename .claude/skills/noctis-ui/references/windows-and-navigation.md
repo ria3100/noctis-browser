@@ -98,10 +98,23 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   Row titles are 14pt (`ROW_TITLE_FONT_SIZE`, `row_title_font`), as are "New Tab" and folder and site stack header titles. Rows are 8pt apart (`TAB_LIST_SPACING`); titles start `ROW_TITLE_GAP` (12pt) after the icon, as in "New Tab", space, folder and site stack headers, so they line up.
   The hovered row gets a faint fill (`HOVERED_ROW_FILL_ALPHA` 0.05, dark 0.09); the active row keeps its own fill.
   In compact mode, the hovered row shows an × on a round base (`COMPACT_CLOSE_SIZE` 14pt, `windowBackgroundColor`) at the top-left corner of the favicon.
-- Tabs are grouped by space (`window/spaces.rs`). Headers for all spaces
-  (`SPACE_HEADER_HEIGHT` 28pt; colored icon, name, arrow, "+") are listed, each followed by that space's tabs.
-  Clicking a header collapses it. "Add Space" (「スペースを追加」) is at the end. Private windows show no headers.
-  The header icon aligns with the tab row favicon (10pt from the left, `FAVICON_SIZE`) and stays centered in compact mode.
+- Tabs are grouped by space (`window/spaces.rs`). Each window has a current space (`noctis_core::tab_layout::Layout::current`,
+  switched by `switch_space` in `window/space_switch.rs`), and the sidebar lists the spaces `space::shown_spaces` returns
+  for it (`noctis_core::space_nav`, by the profile's `SidebarMode`): in the one-space view only the current space, whose header
+  (`SPACE_HEADER_HEIGHT` 28pt; colored icon, `space::space_label`, "+") has no chevron and does nothing when clicked; in the all-spaces
+  view every space of the current profile, each header with a chevron button (`toggleSpaceCollapse:`) and the current one emphasized
+  (`labelColor` text, `CURRENT_HEADER_FILL_ALPHA` fill). Clicking a header (or VoiceOver press) makes its space current (`space_header_pressed`).
+  Views of spaces not listed stay in the stack, hidden. Private windows show no headers.
+- The view button (`rectangle.stack`, filled and accent-tinted in the all-spaces view; `toggleSidebarMode:`, same as View > Show All Spaces) is at
+  the trailing end of the New Tab row, hidden in the compact sidebar and while the profile has one space (`refresh_sidebar_mode_button`).
+- Space icons (`window/space_strip.rs`, `SPACE_STRIP_HEIGHT` 30pt) sit between the tab list and the widgets: a horizontal NSScrollView of
+  28pt items (an NSBox with the colored symbol button and a corner dot from `tab_activity::make_corner_dot`), a separator between
+  profiles, and "+" (`newSpace:`). The current item has a `label_fill_color` fill and `accessibilitySelected`; tooltips are `space_label`,
+  VoiceOver labels add the mark (`spaces-strip-item`). The row scrolls the current item into view when the current space or its width changes.
+  An item's menu is the space header's (`space_context_menu`).
+- A space without tabs gets a new tab page when it becomes current (`open_space_page`, remembered in `auto_tab`), closed by `left_space` if
+  unused when the window moves to another space. ⌘1–⌘9 and next/previous tab use `visible_tabs` (`Layout::visible` with the listed spaces;
+  rows hidden by folder or group collapse are skipped).
 - The window's tabs are a `TabList` (`window/tab_list.rs`) whose order, per-space selection and current space are kept by
   `noctis_core::tab_layout::Layout`: spaces in order, and within a space pinned → folders (in folder order) → others, by
   construction (no re-sorting). `tabs.iter()` and `tab_rows` share this order. Change a tab's place only through
@@ -116,9 +129,12 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
 - Same-site stacks (`window/site_stacks.rs`): tabs outside pinned and folders are grouped by host name when there are 3 or more (once grouped, kept down to 2).
   Headers use the same `FolderHeaderView` and height as folder headers: favicon, name, count, arrow. Tabs inside are indented by `FOLDER_INDENT`,
   with the header name stripped from their titles. Collapsed state is per window and not saved. Settings are NSUserDefaults `TabStacks` (default on) and `TabStacksNever`.
-- Space header context menu (`space_context_menu`, `window/spaces.rs`): new tab, edit, delete, Show Working Folder in Finder, new space,
+- Space header context menu (`space_context_menu`, `window/spaces.rs`; also on the space icons): new tab, edit, delete, Show Working Folder in Finder, new space,
   then Edit Profile… and Delete Profile… only when there are several profiles (`space::has_several_profiles`), then run recipe.
-  The Space menu bar menu always has Edit Profile…; Delete Profile… is disabled with one profile (`validateMenuItem:`).
+  The Space menu bar menu always has Edit Profile…; Delete Profile… is disabled with one profile (`validateMenuItem:`). It also has
+  Previous Space (⌃⌘[) and Next Space (⌃⌘]; `space::step`, disabled at either end) and the list of spaces (`menu::refresh_space_menu`,
+  rebuilt in `spaces_changed`; section headers per profile when there are several; `switchToSpace:` with the space index as tag, checked in
+  `validate_space_item`).
   Key changes go through `user_profile::change_key` (folder rename, then registry save, folder moved back on failure); failures are shown in an alert after the editor sheet closes.
 - Editor sheets (`present_editor`, `window/spaces.rs`; `Edited::NewSpace` / `Space` / `Profile`): an NSAlert with a `Form` accessory of labeled rows
   (labels right-aligned, at least 70pt and as wide as the longest label; fields 220pt; `Form::arrange` places them top to bottom and sizes the form).

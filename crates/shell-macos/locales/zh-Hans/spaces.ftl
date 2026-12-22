@@ -5,14 +5,20 @@ spaces-new-tab = 新建标签页
 spaces-new-space = 新建空间…
 spaces-new-tab-in-space = 在此空间中打开新标签页
 spaces-new-tab-in-named-space = 在“{ $name }”中打开新标签页
-spaces-collapsed = 已折叠
-spaces-expanded = 已展开
-# VoiceOver label of a space heading; $state is spaces-collapsed or spaces-expanded.
-spaces-header-accessibility = { $name }，空间，{ $state }
+# VoiceOver label of a space heading; pressing it makes the space current.
+spaces-header-accessibility = { $name }，空间
+spaces-collapse = 折叠“{ $name }”
+spaces-expand = 展开“{ $name }”
+spaces-strip = 空间
+spaces-strip-item =
+    { $mark ->
+        [busy] { $name }，正在运行
+        [attention] { $name }，需要注意
+       *[none] { $name }
+    }
 spaces-edit-menu = 编辑空间…
 spaces-delete-menu = 删除空间…
 spaces-run-recipe = 运行配方
-spaces-add = 添加空间
 
 spaces-new-title = 新建空间
 spaces-create = 创建

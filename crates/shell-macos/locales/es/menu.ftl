@@ -35,6 +35,7 @@ menu-find-previous = Buscar anterior
 menu-view = Visualización
 menu-toggle-sidebar = Mostrar u ocultar barra lateral
 menu-compact-sidebar = Barra lateral compacta
+menu-show-all-spaces = Mostrar todos los espacios
 menu-agent = Agente
 menu-run-recipe = Ejecutar receta
 menu-summarize-page =
@@ -71,6 +72,8 @@ menu-show-all-history = Mostrar todo el historial
 menu-clear-browsing-data = Borrar datos de navegación…
 
 menu-space = Espacio
+menu-previous-space = Espacio anterior
+menu-next-space = Espacio siguiente
 menu-new-space = Nuevo espacio…
 menu-edit-space = Editar espacio…
 menu-delete-space = Eliminar espacio…

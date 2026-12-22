@@ -1,4 +1,6 @@
 sidebar-new-tab = Nouvel onglet
+sidebar-show-all-spaces = Afficher tous les espaces
+sidebar-show-one-space = Afficher uniquement l’espace actuel
 sidebar-close-tab = Fermer l’onglet
 sidebar-pin-tab = Épingler l’onglet
 sidebar-unpin-tab = Détacher l’onglet

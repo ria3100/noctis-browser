@@ -37,6 +37,8 @@ thread_local! {
     static CLOSED_TERMINALS_MENU: OnceCell<Retained<NSMenu>> = const { OnceCell::new() };
     /// Repopulated with the current space's enabled extensions each time it opens.
     static EXTENSIONS_MENU: OnceCell<Retained<NSMenu>> = const { OnceCell::new() };
+    /// The Space menu, whose list of spaces is rebuilt when spaces change.
+    static SPACE_MENU: OnceCell<Retained<NSMenu>> = const { OnceCell::new() };
     /// View > Run Recipe submenu, repopulated when recipes change.
     static RECIPES_MENU: OnceCell<Retained<NSMenu>> = const { OnceCell::new() };
 }
@@ -471,101 +473,114 @@ fn edit_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     )
 }
 
+/// Show or hide the sidebar, its compact form, and whether it lists all spaces.
+fn sidebar_items(mtm: MainThreadMarker) -> [Retained<NSMenuItem>; 3] {
+    [
+        with_modifiers(
+            item(
+                mtm,
+                &tr!("menu-toggle-sidebar"),
+                Some(sel!(toggleTabSidebar:)),
+                "s",
+            ),
+            NSEventModifierFlags::Command | NSEventModifierFlags::Control,
+        ),
+        item(
+            mtm,
+            &tr!("menu-compact-sidebar"),
+            Some(sel!(toggleCompactSidebar:)),
+            "",
+        ),
+        item(
+            mtm,
+            &tr!("menu-show-all-spaces"),
+            Some(sel!(toggleSidebarMode:)),
+            "",
+        ),
+    ]
+}
+
 fn view_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     submenu(
         mtm,
         &tr!("menu-view"),
-        &[
-            with_modifiers(
-                item(
-                    mtm,
-                    &tr!("menu-toggle-sidebar"),
-                    Some(sel!(toggleTabSidebar:)),
-                    "s",
+        &sidebar_items(mtm)
+            .into_iter()
+            .chain([
+                with_modifiers(
+                    item(mtm, &tr!("menu-agent"), Some(sel!(toggleChat:)), "a"),
+                    NSEventModifierFlags::Command | NSEventModifierFlags::Control,
                 ),
-                NSEventModifierFlags::Command | NSEventModifierFlags::Control,
-            ),
-            item(
-                mtm,
-                &tr!("menu-compact-sidebar"),
-                Some(sel!(toggleCompactSidebar:)),
-                "",
-            ),
-            with_modifiers(
-                item(mtm, &tr!("menu-agent"), Some(sel!(toggleChat:)), "a"),
-                NSEventModifierFlags::Command | NSEventModifierFlags::Control,
-            ),
-            recipes_menu_item(mtm),
-            item(
-                mtm,
-                &tr!("menu-summarize-page", known = "no", agent = ""),
-                Some(sel!(summarizePage:)),
-                "",
-            ),
-            item(
-                mtm,
-                &tr!("menu-ask-about-page", known = "no", agent = ""),
-                Some(sel!(askAboutPage:)),
-                "",
-            ),
-            NSMenuItem::separatorItem(mtm),
-            item(
-                mtm,
-                &tr!("menu-open-location"),
-                Some(sel!(focusAddressBar:)),
-                "l",
-            ),
-            item(mtm, &tr!("menu-reload"), Some(sel!(reloadPage:)), "r"),
-            with_modifiers(
+                recipes_menu_item(mtm),
                 item(
                     mtm,
-                    &tr!("menu-reload-from-origin"),
-                    Some(sel!(reloadFromOrigin:)),
-                    "r",
+                    &tr!("menu-summarize-page", known = "no", agent = ""),
+                    Some(sel!(summarizePage:)),
+                    "",
                 ),
-                COMMAND_SHIFT.union(NSEventModifierFlags::Option),
-            ),
-            NSMenuItem::separatorItem(mtm),
-        ]
-        .into_iter()
-        .chain(navigation_and_zoom_items(mtm))
-        .chain([
-            item(
-                mtm,
-                &tr!("menu-command-palette"),
-                Some(sel!(showCommandPalette:)),
-                "k",
-            ),
-            with_modifiers(
                 item(
                     mtm,
-                    &tr!("menu-split-view"),
-                    Some(sel!(toggleSplitView:)),
-                    "v",
+                    &tr!("menu-ask-about-page", known = "no", agent = ""),
+                    Some(sel!(askAboutPage:)),
+                    "",
                 ),
-                NSEventModifierFlags::Command | NSEventModifierFlags::Control,
-            ),
-            item(
-                mtm,
-                &tr!("menu-exit-split-view"),
-                Some(sel!(unsplitTabs:)),
-                "",
-            ),
-        ])
-        .chain(page_tool_items(mtm))
-        .chain([
-            NSMenuItem::separatorItem(mtm),
-            with_modifiers(
+                NSMenuItem::separatorItem(mtm),
                 item(
                     mtm,
-                    &tr!("menu-show-downloads"),
-                    Some(sel!(showDownloads:)),
+                    &tr!("menu-open-location"),
+                    Some(sel!(focusAddressBar:)),
                     "l",
                 ),
-                COMMAND_OPTION,
-            ),
-        ])
-        .collect::<Vec<_>>(),
+                item(mtm, &tr!("menu-reload"), Some(sel!(reloadPage:)), "r"),
+                with_modifiers(
+                    item(
+                        mtm,
+                        &tr!("menu-reload-from-origin"),
+                        Some(sel!(reloadFromOrigin:)),
+                        "r",
+                    ),
+                    COMMAND_SHIFT.union(NSEventModifierFlags::Option),
+                ),
+                NSMenuItem::separatorItem(mtm),
+            ])
+            .chain(navigation_and_zoom_items(mtm))
+            .chain([
+                item(
+                    mtm,
+                    &tr!("menu-command-palette"),
+                    Some(sel!(showCommandPalette:)),
+                    "k",
+                ),
+                with_modifiers(
+                    item(
+                        mtm,
+                        &tr!("menu-split-view"),
+                        Some(sel!(toggleSplitView:)),
+                        "v",
+                    ),
+                    NSEventModifierFlags::Command | NSEventModifierFlags::Control,
+                ),
+                item(
+                    mtm,
+                    &tr!("menu-exit-split-view"),
+                    Some(sel!(unsplitTabs:)),
+                    "",
+                ),
+            ])
+            .chain(page_tool_items(mtm))
+            .chain([
+                NSMenuItem::separatorItem(mtm),
+                with_modifiers(
+                    item(
+                        mtm,
+                        &tr!("menu-show-downloads"),
+                        Some(sel!(showDownloads:)),
+                        "l",
+                    ),
+                    COMMAND_OPTION,
+                ),
+            ])
+            .collect::<Vec<_>>(),
     )
 }
 
@@ -618,10 +633,31 @@ fn navigation_and_zoom_items(mtm: MainThreadMarker) -> [Retained<NSMenuItem>; 7]
 }
 
 /// Edit and delete act on the current tab's space and its profile. Tag -1 distinguishes these items from the
-/// sidebar context menu's.
+/// sidebar context menu's. The list of spaces follows Next Space (see [`refresh_space_menu`]).
 fn space_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
+    let control_command = NSEventModifierFlags::Control | NSEventModifierFlags::Command;
     let items = [
         item(mtm, &tr!("menu-new-space"), Some(sel!(newSpace:)), ""),
+        NSMenuItem::separatorItem(mtm),
+        with_modifiers(
+            item(
+                mtm,
+                &tr!("menu-previous-space"),
+                Some(sel!(selectPreviousSpace:)),
+                "[",
+            ),
+            control_command,
+        ),
+        with_modifiers(
+            item(
+                mtm,
+                &tr!("menu-next-space"),
+                Some(sel!(selectNextSpace:)),
+                "]",
+            ),
+            control_command,
+        ),
+        NSMenuItem::separatorItem(mtm),
         NSMenuItem::separatorItem(mtm),
         item(mtm, &tr!("menu-edit-space"), Some(sel!(editSpace:)), ""),
         item(mtm, &tr!("menu-delete-space"), Some(sel!(deleteSpace:)), ""),
@@ -644,7 +680,58 @@ fn space_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     for menu_item in &items {
         menu_item.setTag(-1);
     }
-    submenu(mtm, &tr!("menu-space"), &items)
+    let space = submenu(mtm, &tr!("menu-space"), &items);
+    if let Some(menu) = space.submenu() {
+        fill_space_list(&menu, mtm);
+        SPACE_MENU.with(|m| {
+            let _ = m.set(menu);
+        });
+    }
+    space
+}
+
+/// Puts the spaces, under their profile's name when there are several, after Next Space and its
+/// separator. Each item's tag is the space index.
+fn fill_space_list(menu: &NSMenu, mtm: MainThreadMarker) {
+    let listed =
+        |item: &NSMenuItem| item.action() == Some(sel!(switchToSpace:)) || item.isSectionHeader();
+    for item in menu.itemArray() {
+        if listed(&item) {
+            menu.removeItem(&item);
+        }
+    }
+    let Some(next) = menu
+        .itemArray()
+        .iter()
+        .position(|item| item.action() == Some(sel!(selectNextSpace:)))
+    else {
+        return;
+    };
+    let mut at = next + 2;
+    let several = crate::space::has_several_profiles();
+    let mut profile = None;
+    for (index, space) in crate::space::all().into_iter().enumerate() {
+        if several && profile.as_ref() != Some(&space.profile) {
+            let header = NSMenuItem::sectionHeaderWithTitle(
+                &NSString::from_str(&crate::space::profile_name(&space.profile)),
+                mtm,
+            );
+            menu.insertItem_atIndex(&header, isize::try_from(at).unwrap_or(isize::MAX));
+            at += 1;
+            profile = Some(space.profile.clone());
+        }
+        let entry = item(mtm, &space.name, Some(sel!(switchToSpace:)), "");
+        entry.setTag(isize::try_from(index).unwrap_or(isize::MAX));
+        menu.insertItem_atIndex(&entry, isize::try_from(at).unwrap_or(isize::MAX));
+        at += 1;
+    }
+}
+
+/// Rebuilds the Space menu's list of spaces after spaces change.
+pub(crate) fn refresh_space_menu(mtm: MainThreadMarker) {
+    if let Some(menu) = SPACE_MENU.with(|m| m.get().cloned()) {
+        fill_space_list(&menu, mtm);
+    }
 }
 
 fn history_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {

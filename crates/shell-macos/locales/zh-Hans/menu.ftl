@@ -35,6 +35,7 @@ menu-find-previous = 查找上一个
 menu-view = 显示
 menu-toggle-sidebar = 显示或隐藏边栏
 menu-compact-sidebar = 紧凑边栏
+menu-show-all-spaces = 显示所有空间
 menu-agent = 智能体
 menu-run-recipe = 运行配方
 menu-summarize-page =
@@ -71,6 +72,8 @@ menu-show-all-history = 显示所有历史记录
 menu-clear-browsing-data = 清除浏览数据…
 
 menu-space = 空间
+menu-previous-space = 上一个空间
+menu-next-space = 下一个空间
 menu-new-space = 新建空间…
 menu-edit-space = 编辑空间…
 menu-delete-space = 删除空间…

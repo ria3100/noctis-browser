@@ -35,6 +35,7 @@ menu-find-previous = 前を検索
 menu-view = 表示
 menu-toggle-sidebar = サイドバーの表示を切り替える
 menu-compact-sidebar = コンパクトなサイドバー
+menu-show-all-spaces = すべてのスペースを表示
 menu-agent = エージェント
 menu-run-recipe = レシピを実行
 menu-summarize-page =
@@ -71,6 +72,8 @@ menu-show-all-history = すべての履歴を表示
 menu-clear-browsing-data = 閲覧データを消去…
 
 menu-space = スペース
+menu-previous-space = 前のスペース
+menu-next-space = 次のスペース
 menu-new-space = 新規スペース…
 menu-edit-space = スペースを編集…
 menu-delete-space = スペースを削除…

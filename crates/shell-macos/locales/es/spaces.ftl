@@ -5,14 +5,20 @@ spaces-new-tab = Nueva pestaña
 spaces-new-space = Nuevo espacio…
 spaces-new-tab-in-space = Abrir una pestaña nueva en este espacio
 spaces-new-tab-in-named-space = Abrir una pestaña nueva en “{ $name }”
-spaces-collapsed = Contraído
-spaces-expanded = Expandido
-# VoiceOver label of a space heading; $state is spaces-collapsed or spaces-expanded.
-spaces-header-accessibility = { $name }, espacio, { $state }
+# VoiceOver label of a space heading; pressing it makes the space current.
+spaces-header-accessibility = { $name }, espacio
+spaces-collapse = Contraer “{ $name }”
+spaces-expand = Expandir “{ $name }”
+spaces-strip = Espacios
+spaces-strip-item =
+    { $mark ->
+        [busy] { $name }, trabajando
+        [attention] { $name }, requiere atención
+       *[none] { $name }
+    }
 spaces-edit-menu = Editar espacio…
 spaces-delete-menu = Eliminar espacio…
 spaces-run-recipe = Ejecutar receta
-spaces-add = Añadir espacio
 
 spaces-new-title = Nuevo espacio
 spaces-create = Crear

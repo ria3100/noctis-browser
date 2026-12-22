@@ -274,8 +274,16 @@ pub(crate) fn open_browser_window(
     url: Option<Url>,
     kind: WindowKind,
 ) -> Retained<WindowController> {
+    // A new window starts in the current space of the front window.
+    let start = (saved.is_none() && kind == WindowKind::Normal)
+        .then(crate::window::front_normal_controller)
+        .flatten()
+        .and_then(|front| front.current_space());
     let controller = WindowController::new(mtm, kind);
     register(&controller);
+    if let Some(space) = start {
+        controller.start_in_space(&space);
+    }
     controller.open_window(saved, url);
     WindowController::notify_extension_window(
         &controller,

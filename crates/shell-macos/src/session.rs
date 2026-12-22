@@ -44,7 +44,10 @@ pub struct SavedTerminal {
 
 pub struct SavedWindow {
     pub tabs: Vec<SavedTab>,
-    pub active: usize,
+    /// Indices of each space's selected tab.
+    pub selected: Vec<usize>,
+    /// The window's current space; `None` for the first space.
+    pub current: Option<SpaceId>,
     pub collapsed: Vec<SpaceId>,
     /// In NSWindow `stringWithSavedFrame` format.
     pub frame: Option<String>,
@@ -201,14 +204,22 @@ pub fn save(windows: &[SavedWindow]) {
                 .iter()
                 .map(|id| NSString::from_str(id.as_str()))
                 .collect();
+            let selected: Vec<Retained<NSNumber>> = window
+                .selected
+                .iter()
+                .map(|index| NSNumber::new_usize(*index))
+                .collect();
             let mut entries = vec![
                 ("tabs", object(NSArray::from_retained_slice(&tabs))),
-                ("active", object(NSNumber::new_usize(window.active))),
+                ("selected", object(NSArray::from_retained_slice(&selected))),
                 (
                     "collapsed",
                     object(NSArray::from_retained_slice(&collapsed)),
                 ),
             ];
+            if let Some(current) = &window.current {
+                entries.push(("current", object(NSString::from_str(current.as_str()))));
+            }
             if let Some((left, right)) = window.split {
                 let pair = [NSNumber::new_usize(left), NSNumber::new_usize(right)];
                 entries.push(("split", object(NSArray::from_retained_slice(&pair))));
@@ -287,11 +298,18 @@ pub fn load() -> Vec<SavedWindow> {
                 read.get(saved)?.as_ref()?;
                 Some(read[..saved].iter().filter(|t| t.is_some()).count())
             };
-            let active = get(&window, "active")
-                .and_then(|a| a.downcast::<NSNumber>().ok())
-                .and_then(|a| usize::try_from(a.integerValue()).ok())
-                .and_then(kept_index)
-                .unwrap_or(0);
+            let selected = get(&window, "selected")
+                .and_then(|s| s.downcast::<NSArray>().ok())
+                .map_or_default(|s| {
+                    s.iter()
+                        .filter_map(|n| n.downcast::<NSNumber>().ok())
+                        .filter_map(|n| usize::try_from(n.integerValue()).ok())
+                        .filter_map(kept_index)
+                        .collect()
+                });
+            let current = get(&window, "current")
+                .and_then(|c| c.downcast::<NSString>().ok())
+                .map(|c| SpaceId::new(c.to_string()));
             let split = split_pair(&window, read.len())
                 .and_then(|(left, right)| Some((kept_index(left)?, kept_index(right)?)));
             let tabs: Vec<SavedTab> = read.into_iter().flatten().collect();
@@ -333,8 +351,9 @@ pub fn load() -> Vec<SavedWindow> {
                 .and_then(|v| v.downcast::<NSNumber>().ok())
                 .map(|v| v.boolValue());
             (!tabs.is_empty()).then(|| SavedWindow {
-                active: active.min(tabs.len() - 1),
                 tabs,
+                selected,
+                current,
                 collapsed,
                 frame,
                 sidebar_hidden,

@@ -1,4 +1,6 @@
 sidebar-new-tab = Nueva pestaña
+sidebar-show-all-spaces = Mostrar todos los espacios
+sidebar-show-one-space = Mostrar solo el espacio actual
 sidebar-close-tab = Cerrar pestaña
 sidebar-pin-tab = Fijar pestaña
 sidebar-unpin-tab = No fijar pestaña

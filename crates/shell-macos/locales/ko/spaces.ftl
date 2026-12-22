@@ -5,14 +5,20 @@ spaces-new-tab = 새로운 탭
 spaces-new-space = 새로운 스페이스…
 spaces-new-tab-in-space = 이 스페이스에서 새로운 탭 열기
 spaces-new-tab-in-named-space = ‘{ $name }’에서 새로운 탭 열기
-spaces-collapsed = 접힘
-spaces-expanded = 펼쳐짐
-# VoiceOver label of a space heading; $state is spaces-collapsed or spaces-expanded.
-spaces-header-accessibility = { $name }, 스페이스, { $state }
+# VoiceOver label of a space heading; pressing it makes the space current.
+spaces-header-accessibility = { $name }, 스페이스
+spaces-collapse = ‘{ $name }’ 접기
+spaces-expand = ‘{ $name }’ 펼치기
+spaces-strip = 스페이스
+spaces-strip-item =
+    { $mark ->
+        [busy] { $name }, 작업 중
+        [attention] { $name }, 확인 필요
+       *[none] { $name }
+    }
 spaces-edit-menu = 스페이스 편집…
 spaces-delete-menu = 스페이스 삭제…
 spaces-run-recipe = 레시피 실행
-spaces-add = 스페이스 추가
 
 spaces-new-title = 새로운 스페이스
 spaces-create = 생성

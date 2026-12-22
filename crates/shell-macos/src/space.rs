@@ -13,10 +13,11 @@ use objc2::runtime::AnyObject;
 use objc2_app_kit::NSColor;
 use objc2_foundation::{NSArray, NSListFormatter, NSString, NSUUID};
 
+pub(crate) use noctis_core::space_nav::Direction;
 use noctis_core::spaces::Registry;
 pub(crate) use noctis_core::spaces::{
     ConnectNameError, DataScope, Profile, ProfileId, RegistryError, Removed, RemovedProfile, Scope,
-    Space, SpaceColor, SpaceId, is_valid_key,
+    SidebarMode, Space, SpaceColor, SpaceId, is_valid_key,
 };
 use noctis_storage::data_dir::{self, DataDir};
 
@@ -289,6 +290,7 @@ pub(crate) fn add(
                     id: space.profile.clone(),
                     name,
                     key,
+                    sidebar: SidebarMode::default(),
                 };
                 r.add_space_with_profile(profile, space.clone())?;
             }
@@ -436,14 +438,45 @@ pub(crate) fn check_profile_key(profile: &ProfileId, key: &str) -> Result<(), Re
     })
 }
 
-/// The first space other than `id`; `None` if `id` is the only one.
-pub(crate) fn other_than(id: &SpaceId) -> Option<SpaceId> {
+/// How the sidebar lists the spaces of `space`'s profile.
+pub(crate) fn sidebar_mode(space: &SpaceId) -> SidebarMode {
     with_registry(|r| {
-        r.spaces()
-            .iter()
-            .find(|s| s.id != *id)
-            .map(|s| s.id.clone())
+        r.profile_of(space)
+            .and_then(|p| r.profile(p))
+            .map_or_default(|p| p.sidebar)
     })
+}
+
+pub(crate) fn set_sidebar_mode(profile: &ProfileId, mode: SidebarMode) {
+    with_registry(|r| {
+        if r.set_sidebar_mode(profile, mode).is_ok() {
+            log_save_error(save(r));
+        }
+    });
+}
+
+/// See [`noctis_core::space_nav::shown_spaces`].
+pub(crate) fn shown_spaces(current: &SpaceId) -> Vec<SpaceId> {
+    with_registry(|r| noctis_core::space_nav::shown_spaces(r, current))
+}
+
+/// Whether `space`'s profile has more than one space.
+pub(crate) fn can_show_all(space: &SpaceId) -> bool {
+    with_registry(|r| noctis_core::space_nav::can_show_all(r, space))
+}
+
+/// See [`noctis_core::space_nav::step`].
+pub(crate) fn step(current: &SpaceId, direction: Direction, recent: &[SpaceId]) -> Option<SpaceId> {
+    with_registry(|r| noctis_core::space_nav::step(r, current, direction, recent))
+}
+
+/// See [`noctis_core::space_nav::after_removal`]; call before removing.
+pub(crate) fn after_removal(
+    current: &SpaceId,
+    removed: &[SpaceId],
+    recent: &[SpaceId],
+) -> Option<SpaceId> {
+    with_registry(|r| noctis_core::space_nav::after_removal(r, current, removed, recent))
 }
 
 /// Removes a space, and its profile with it. Refuses to remove the last space.
@@ -460,6 +493,7 @@ fn initial() -> Registry {
         id: ProfileId::new(new_id()),
         name: tr!("spaces-personal"),
         key: INITIAL_PROFILE_KEY.to_owned(),
+        sidebar: SidebarMode::default(),
     };
     Registry::new(
         profile.clone(),

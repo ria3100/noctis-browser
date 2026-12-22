@@ -51,6 +51,8 @@ mod sidebar_widgets;
 pub(crate) mod site_info;
 mod site_stacks;
 pub(crate) mod site_zoom;
+mod space_strip;
+mod space_switch;
 pub(crate) mod space_terminal;
 mod spaces;
 mod split;
@@ -460,7 +462,10 @@ pub(crate) struct Ivars {
     copy_notice_generation: Cell<u64>,
     link_status: OnceCell<link_status::LinkStatus>,
     space_headers: RefCell<Vec<spaces::SpaceHeader>>,
-    add_space_row: OnceCell<spaces::AddSpaceRow>,
+    /// The new tab page opened for an empty space, closed if the space is left unused.
+    auto_tab: Cell<Option<TabId>>,
+    space_strip: OnceCell<space_strip::SpaceStrip>,
+    sidebar_mode_button: OnceCell<Retained<NSButton>>,
     /// Incremented per translation, to discard results for pages that changed meanwhile.
     translation_generation: Cell<u64>,
     /// Selected match (1-based) and match count.
@@ -2054,6 +2059,49 @@ define_class!(
         }
 
         /// The tag is the space index.
+        #[unsafe(method(switchToSpace:))]
+        fn switch_to_space(&self, sender: Option<&AnyObject>) {
+            let target = sender_tag(sender)
+                .and_then(|tag| usize::try_from(tag).ok())
+                .and_then(|index| space::all().into_iter().nth(index));
+            if let Some(target) = target {
+                self.switch_space(&target.id);
+            }
+        }
+
+        #[unsafe(method(selectPreviousSpace:))]
+        fn select_previous_space(&self, _sender: Option<&AnyObject>) {
+            self.step_space(space::Direction::Previous);
+        }
+
+        #[unsafe(method(selectNextSpace:))]
+        fn select_next_space(&self, _sender: Option<&AnyObject>) {
+            self.step_space(space::Direction::Next);
+        }
+
+        /// An icon in the sidebar's row of spaces; the tag is the space index.
+        #[unsafe(method(spaceStripPressed:))]
+        fn space_strip_pressed_action(&self, sender: &NSButton) {
+            if let Ok(index) = usize::try_from(sender.tag()) {
+                self.space_strip_pressed(index);
+            }
+        }
+
+        /// Lists one space or all the current profile's spaces in the sidebar.
+        #[unsafe(method(toggleSidebarMode:))]
+        fn toggle_sidebar_mode_action(&self, _sender: Option<&AnyObject>) {
+            self.toggle_sidebar_mode();
+        }
+
+        /// The tag is the space index.
+        #[unsafe(method(toggleSpaceCollapse:))]
+        fn toggle_space_collapse_action(&self, sender: Option<&AnyObject>) {
+            if let Some(space) = self.space_for_tag(sender_tag(sender)) {
+                self.toggle_space_collapse(&space.id);
+            }
+        }
+
+        /// The tag is the space index.
         #[unsafe(method(newTabInSpace:))]
         fn new_tab_in_space_action(&self, sender: Option<&AnyObject>) {
             if let Some(space) = self.space_for_tag(sender_tag(sender)) {
@@ -2581,7 +2629,9 @@ define_class!(
                 };
                 item.setTitle(&NSString::from_str(&title));
             }
-            if is_delete_profile {
+            if let Some(enabled) = self.validate_space_item(item) {
+                enabled
+            } else if is_delete_profile {
                 !self.is_private() && space::has_several_profiles()
             } else if is_space_only {
                 !self.is_private()
@@ -3145,9 +3195,8 @@ impl WindowController {
             return None;
         }
         let tabs = ivars.tabs.borrow();
-        let active = self.active_tab();
         let mut saved = Vec::new();
-        let mut active_index = 0;
+        let mut selected = Vec::new();
         // Indexes of the Split View tabs among the saved tabs.
         let pair = ivars.split.get();
         let (mut split_left, mut split_right) = (None, None);
@@ -3155,8 +3204,8 @@ impl WindowController {
             let Some(entry) = snapshot_tab(tab) else {
                 continue;
             };
-            if Some(tab.id) == active {
-                active_index = saved.len();
+            if tabs.layout().selected_in(&tab.scope) == Some(tab.id) {
+                selected.push(saved.len());
             }
             if let Some((left, right)) = pair {
                 if tab.id == left {
@@ -3176,7 +3225,8 @@ impl WindowController {
             .map(|window| window.stringWithSavedFrame().to_string());
         (!saved.is_empty()).then_some(session::SavedWindow {
             tabs: saved,
-            active: active_index,
+            selected,
+            current: self.current_space(),
             collapsed,
             frame,
             sidebar_hidden: Some(ivars.sidebar_hidden.get()),

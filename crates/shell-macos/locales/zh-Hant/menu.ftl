@@ -35,6 +35,7 @@ menu-find-previous = 尋找上一個
 menu-view = 顯示方式
 menu-toggle-sidebar = 顯示或隱藏側邊欄
 menu-compact-sidebar = 精簡側邊欄
+menu-show-all-spaces = 顯示所有空間
 menu-agent = 代理程式
 menu-run-recipe = 執行配方
 menu-summarize-page =
@@ -71,6 +72,8 @@ menu-show-all-history = 顯示所有瀏覽記錄
 menu-clear-browsing-data = 清除瀏覽資料…
 
 menu-space = 空間
+menu-previous-space = 上一個空間
+menu-next-space = 下一個空間
 menu-new-space = 新增空間…
 menu-edit-space = 編輯空間…
 menu-delete-space = 刪除空間…

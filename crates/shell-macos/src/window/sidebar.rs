@@ -8,6 +8,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use crate::cocoa::{TargetAction, button};
+use crate::space;
 use crate::ui::is_same_object;
 use objc2::AllocAnyThread;
 use objc2::rc::Retained;
@@ -87,6 +88,10 @@ pub(crate) const ROW_TITLE_FONT_SIZE: f64 = 14.0;
 
 /// Vertical gap between rows in the tab list.
 const TAB_LIST_SPACING: f64 = 8.0;
+/// Space above and below the row of space icons.
+const SPACE_STRIP_GAP: f64 = 4.0;
+/// Inset of the view button from the sidebar padding, matching the + of space headers.
+const MODE_BUTTON_TRAILING: f64 = 8.0;
 
 pub(crate) const TAB_CLOSE_SYMBOL_SIZE: f64 = 14.0;
 
@@ -316,6 +321,8 @@ impl WindowController {
         sidebar.addSubview(&scroll);
 
         let widgets = self.make_sidebar_widgets(&sidebar, SIDEBAR_PADDING);
+        let strip = self.add_space_strip(&sidebar, &widgets);
+        let mode = self.add_sidebar_mode_button(&sidebar, &new_tab);
         let clip = scroll.contentView();
         let constraints = [
             new_tab
@@ -347,7 +354,7 @@ impl WindowController {
                 .constraintEqualToAnchor(&sidebar.trailingAnchor()),
             scroll
                 .bottomAnchor()
-                .constraintEqualToAnchor_constant(&widgets.topAnchor(), -SIDEBAR_PADDING),
+                .constraintEqualToAnchor_constant(&strip.topAnchor(), -SPACE_STRIP_GAP),
             document
                 .topAnchor()
                 .constraintEqualToAnchor(&clip.topAnchor()),
@@ -375,11 +382,56 @@ impl WindowController {
         }
         let new_tab_trailing = new_tab
             .trailingAnchor()
-            .constraintEqualToAnchor_constant(&sidebar.trailingAnchor(), -SIDEBAR_PADDING);
+            .constraintEqualToAnchor_constant(&mode.leadingAnchor(), -SIDEBAR_PADDING);
         new_tab_trailing.setPriority(500.0);
         new_tab_trailing.setActive(true);
         let _ = self.ivars().sidebar_new_tab_title.set(new_tab);
+        let _ = self.ivars().sidebar_mode_button.set(mode);
         (sidebar, tab_list)
+    }
+
+    /// The row of space icons, above `widgets`.
+    fn add_space_strip(&self, sidebar: &NSView, widgets: &NSView) -> Retained<NSScrollView> {
+        let strip = self.make_space_strip();
+        sidebar.addSubview(&strip);
+        for constraint in [
+            strip
+                .leadingAnchor()
+                .constraintEqualToAnchor_constant(&sidebar.leadingAnchor(), SIDEBAR_PADDING),
+            strip
+                .trailingAnchor()
+                .constraintEqualToAnchor_constant(&sidebar.trailingAnchor(), -SIDEBAR_PADDING),
+            strip
+                .bottomAnchor()
+                .constraintEqualToAnchor_constant(&widgets.topAnchor(), -SPACE_STRIP_GAP),
+        ] {
+            constraint.setActive(true);
+        }
+        strip
+    }
+
+    /// The button that lists one or all spaces, at the end of the New Tab row.
+    fn add_sidebar_mode_button(&self, sidebar: &NSView, new_tab: &NSView) -> Retained<NSButton> {
+        let mode = secondary_symbol_button(
+            self.mtm(),
+            "rectangle.stack",
+            &self.sidebar_mode_label(),
+            self,
+            sel!(toggleSidebarMode:),
+        );
+        sidebar.addSubview(&mode);
+        for constraint in [
+            mode.centerYAnchor()
+                .constraintEqualToAnchor(&new_tab.centerYAnchor()),
+            mode.trailingAnchor().constraintEqualToAnchor_constant(
+                &sidebar.trailingAnchor(),
+                -(SIDEBAR_PADDING + MODE_BUTTON_TRAILING),
+            ),
+            mode.widthAnchor().constraintEqualToConstant(FAVICON_SIZE),
+        ] {
+            constraint.setActive(true);
+        }
+        mode
     }
 
     pub(crate) fn make_tab_row(&self, tab_list: &NSStackView) -> TabRow {
@@ -697,6 +749,7 @@ impl WindowController {
         if let Some(new_tab) = self.ivars().sidebar_new_tab_title.get() {
             new_tab.setAlphaValue(text_alpha);
         }
+        self.refresh_sidebar_mode_button(compact);
         drop(rows);
         self.arrange_tab_list(tab_list);
         self.set_space_header_text_alpha(text_alpha);
@@ -763,8 +816,35 @@ impl WindowController {
         }
         drop(rows);
         drop(tabs);
+        self.refresh_space_strip();
         self.refresh_split_address();
         self.refresh_hidden_tabs_button();
+    }
+
+    /// Shown in normal windows when the current profile has more than one space.
+    fn refresh_sidebar_mode_button(&self, compact: bool) {
+        let Some(button) = self.ivars().sidebar_mode_button.get() else {
+            return;
+        };
+        let available = self
+            .current_space()
+            .is_some_and(|current| space::can_show_all(&current));
+        button.setHidden(compact || !available);
+        let all = self.shows_all_spaces();
+        let label = self.sidebar_mode_label();
+        let symbol = if all {
+            "rectangle.stack.fill"
+        } else {
+            "rectangle.stack"
+        };
+        button.setImage(ui::symbol_image(symbol, &label).as_deref());
+        button.setToolTip(Some(&NSString::from_str(&label)));
+        let tint = if all {
+            NSColor::controlAccentColor()
+        } else {
+            NSColor::secondaryLabelColor()
+        };
+        button.setContentTintColor(Some(&tint));
     }
 
     fn tab_of_row(&self, row: &TabRowView) -> Option<TabId> {
@@ -853,6 +933,7 @@ impl WindowController {
         }
         if compact == ivars.sidebar_compact.get() {
             self.layout_content();
+            self.refresh_space_strip();
         } else {
             ivars.sidebar_compact.set(compact);
             self.animate_sidebar();

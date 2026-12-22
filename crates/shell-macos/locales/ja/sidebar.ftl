@@ -1,4 +1,6 @@
 sidebar-new-tab = 新しいタブ
+sidebar-show-all-spaces = すべてのスペースを表示
+sidebar-show-one-space = 現在のスペースだけを表示
 sidebar-close-tab = タブを閉じる
 sidebar-pin-tab = ピン留め
 sidebar-unpin-tab = ピン留めを外す

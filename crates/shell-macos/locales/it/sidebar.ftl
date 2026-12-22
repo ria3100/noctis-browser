@@ -1,4 +1,6 @@
 sidebar-new-tab = Nuovo pannello
+sidebar-show-all-spaces = Mostra tutti gli spazi
+sidebar-show-one-space = Mostra solo lo spazio attuale
 sidebar-close-tab = Chiudi pannello
 sidebar-pin-tab = Fissa pannello
 sidebar-unpin-tab = Sblocca pannello
