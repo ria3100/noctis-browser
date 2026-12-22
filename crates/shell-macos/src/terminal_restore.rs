@@ -79,8 +79,7 @@ pub(crate) fn capture(view: &TerminalView, space: Option<&SpaceId>) -> Option<Re
     let text = last_lines(&view.screen_text()?);
     let working = space.and_then(crate::space::working_folder);
     let directory = view.shell_directory().map(|dir| {
-        let dir = MOVES.with_borrow(|moves| noctis_core::working_folder::follow_moves(&dir, moves));
-        SavedFolder::new(&dir, working.as_deref())
+        MOVES.with_borrow(|moves| SavedFolder::from_shell(&dir, working.as_deref(), moves))
     });
     (!text.is_empty() || directory.is_some()).then(|| Restore {
         directory,

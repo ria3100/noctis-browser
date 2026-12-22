@@ -42,6 +42,23 @@ pub enum SavedFolder {
 }
 
 impl SavedFolder {
+    /// A shell's reported folder, kept relative to `working` (its space's working folder now)
+    /// when inside it. A folder outside it may be a stale path from before a key change, so it
+    /// follows `moves` first; one already inside is left alone, as a move of another space's
+    /// folder can name the same path.
+    pub fn from_shell(
+        path: &Path,
+        working: Option<&Path>,
+        moves: &[(PathBuf, PathBuf)],
+    ) -> SavedFolder {
+        let inside = working.is_some_and(|working| path.starts_with(working));
+        if inside {
+            SavedFolder::new(path, working)
+        } else {
+            SavedFolder::new(&follow_moves(path, moves), working)
+        }
+    }
+
     /// `path` relative to `working` if it is inside it.
     pub fn new(path: &Path, working: Option<&Path>) -> SavedFolder {
         working
@@ -186,6 +203,24 @@ mod tests {
             follow_moves(Path::new("/tmp"), &moves),
             PathBuf::from("/tmp")
         );
+    }
+
+    #[test]
+    fn moves_apply_only_to_folders_outside_the_current_working_folder() {
+        // Space A's key changed from main to desk, then space B took main.
+        let moves = [(
+            PathBuf::from("/h/.noctis/p/main"),
+            PathBuf::from("/h/.noctis/p/desk"),
+        )];
+        let b = Path::new("/h/.noctis/p/main");
+        let in_b = SavedFolder::from_shell(&b.join("src"), Some(b), &moves);
+        assert_eq!(in_b, SavedFolder::InWorkingFolder(PathBuf::from("src")));
+        // A's shell still reports the old path.
+        let a = Path::new("/h/.noctis/p/desk");
+        let in_a = SavedFolder::from_shell(&b.join("src"), Some(a), &moves);
+        assert_eq!(in_a, SavedFolder::InWorkingFolder(PathBuf::from("src")));
+        let outside = SavedFolder::from_shell(Path::new("/tmp"), Some(a), &moves);
+        assert_eq!(outside, SavedFolder::Absolute(PathBuf::from("/tmp")));
     }
 
     #[test]
