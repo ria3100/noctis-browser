@@ -136,7 +136,11 @@ pub(crate) fn fill_menu(menu: &NSMenu, mtm: MainThreadMarker) {
             let icon = tab
                 .favicon
                 .as_ref()
-                .map_or_else(super::sidebar::default_favicon, |image| image.copy());
+                // Copied, since the size is set below and the default icon is shared.
+                .map_or_else(
+                    || super::sidebar::default_favicon().copy(),
+                    |image| image.copy(),
+                );
             icon.setSize(NSSize::new(ICON_SIZE, ICON_SIZE));
             item.setImage(Some(&icon));
             menu.addItem(&item);
