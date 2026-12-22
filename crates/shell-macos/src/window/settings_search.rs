@@ -18,8 +18,8 @@ use objc2_foundation::NSString;
 use super::WindowController;
 use super::settings_window::{Pane, Row, Section, SettingsUi};
 
-/// Key code of Return.
-const RETURN_KEY_CODE: u16 = 36;
+/// Key codes of Return and the keypad's Enter.
+const RETURN_KEY_CODES: [u16; 2] = [36, 76];
 
 #[derive(Clone)]
 pub(super) struct Entry {
@@ -121,7 +121,8 @@ impl WindowController {
         let returned = NSApplication::sharedApplication(self.mtm())
             .currentEvent()
             .is_some_and(|event| {
-                event.r#type() == NSEventType::KeyDown && event.keyCode() == RETURN_KEY_CODE
+                event.r#type() == NSEventType::KeyDown
+                    && RETURN_KEY_CODES.contains(&event.keyCode())
             });
         if returned && let Some(first) = results.first() {
             self.open_settings_search_result(first);
