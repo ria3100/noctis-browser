@@ -131,6 +131,15 @@ unsafe impl RefEncode for OpaqueWKPage {
 }
 
 /// The web view's WKPageRef, via a private method; null if unavailable.
+/// Forgets the notifications of a closing page: a later page can reuse its address, and a click
+/// would then bring that page's tab forward.
+pub(crate) fn forget_page(web_view: &WKWebView) {
+    let page = page_ref(web_view) as usize;
+    if page != 0 {
+        SHOWN.with(|shown| shown.borrow_mut().retain(|_, s| s.page != page));
+    }
+}
+
 fn page_ref(web_view: &WKWebView) -> Ref {
     if !crate::webkit::responds_to(web_view, sel!(_pageRefForTransitionToWKWebView)) {
         return std::ptr::null();

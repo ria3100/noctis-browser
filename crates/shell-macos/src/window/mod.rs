@@ -3189,6 +3189,8 @@ impl WindowController {
         }
         web_view.removeFromSuperview();
         security::forget(web_view);
+        crate::https_only::forget(web_view);
+        crate::notifications::forget_page(web_view);
         self.ivars()
             .blocked_port_pages
             .borrow_mut()

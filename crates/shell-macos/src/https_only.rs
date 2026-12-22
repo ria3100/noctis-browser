@@ -119,6 +119,14 @@ pub(crate) fn http_origin(url: &Url) -> Option<String> {
     })
 }
 
+/// Drops the state of a closing web view, so a new one at the same address starts clean.
+pub(crate) fn forget(web_view: &WKWebView) {
+    let key = key(web_view);
+    UPGRADES.with(|u| u.borrow_mut().remove(&key));
+    WARNINGS.with(|w| w.borrow_mut().remove(&key));
+    LOADING_WARNING.with(|l| l.borrow_mut().retain(|k| *k != key));
+}
+
 /// Whether the agent's load in `web_view` ended on the warning page.
 pub(crate) fn is_warning(web_view: &WKWebView) -> bool {
     WARNINGS.with(|w| w.borrow().contains_key(&key(web_view)))
