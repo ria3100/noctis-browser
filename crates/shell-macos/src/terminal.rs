@@ -67,10 +67,11 @@ pub fn prepare_environment() {
     }
     let candidates = [
         gt::RESOURCES_DIR,
-        "/Applications/Ghostty.app/Contents/Resources/ghostty",
+        Some("/Applications/Ghostty.app/Contents/Resources/ghostty"),
     ];
     if let Some(dir) = candidates
-        .iter()
+        .into_iter()
+        .flatten()
         .find(|dir| std::path::Path::new(dir).is_dir())
     {
         // SAFETY: No other threads exist yet (called at the start of `main`).

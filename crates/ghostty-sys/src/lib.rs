@@ -22,5 +22,5 @@
 
 include!("bindings.rs");
 
-/// Shell integration and terminfo location (share/ghostty of the libghostty build).
-pub const RESOURCES_DIR: &str = env!("NOCTIS_GHOSTTY_RESOURCES_DIR");
+/// Shell integration and terminfo location (share/ghostty of the libghostty build); debug builds only.
+pub const RESOURCES_DIR: Option<&str> = option_env!("NOCTIS_GHOSTTY_RESOURCES_DIR");

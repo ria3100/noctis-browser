@@ -43,9 +43,12 @@ fn main() {
     ] {
         println!("cargo:rustc-link-lib=framework={framework}");
     }
-    // Shell integration and terminfo; passed at runtime as GHOSTTY_RESOURCES_DIR.
-    println!(
-        "cargo:rustc-env=NOCTIS_GHOSTTY_RESOURCES_DIR={}",
-        dir.join("share/ghostty").display()
-    );
+    // Shell integration and terminfo; passed at runtime as GHOSTTY_RESOURCES_DIR. Only debug builds
+    // point at the build directory, so release executables carry no path of the build machine.
+    if std::env::var("PROFILE").as_deref() == Ok("debug") {
+        println!(
+            "cargo:rustc-env=NOCTIS_GHOSTTY_RESOURCES_DIR={}",
+            dir.join("share/ghostty").display()
+        );
+    }
 }
