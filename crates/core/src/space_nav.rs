@@ -1,0 +1,255 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Which spaces the sidebar lists, and which space switching moves to, by the current profile's
+//! [`SidebarMode`].
+//!
+//! `recent` lists spaces most recently current first; it decides which space of another profile
+//! to show.
+
+use crate::spaces::{ProfileId, Registry, SidebarMode, SpaceId};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Direction {
+    Previous,
+    Next,
+}
+
+fn mode_of(registry: &Registry, space: &SpaceId) -> Option<SidebarMode> {
+    let profile = registry.profile_of(space)?;
+    Some(registry.profile(profile)?.sidebar)
+}
+
+/// The spaces the sidebar lists while `current` is current.
+pub fn shown_spaces(registry: &Registry, current: &SpaceId) -> Vec<SpaceId> {
+    match (mode_of(registry, current), registry.profile_of(current)) {
+        (Some(SidebarMode::AllSpaces), Some(profile)) => {
+            registry.spaces_of(profile).map(|s| s.id.clone()).collect()
+        }
+        (Some(SidebarMode::OneSpace), _) => vec![current.clone()],
+        _ => Vec::new(),
+    }
+}
+
+/// Whether the sidebar can list more than one space for `space`'s profile.
+pub fn can_show_all(registry: &Registry, space: &SpaceId) -> bool {
+    registry
+        .profile_of(space)
+        .is_some_and(|profile| registry.spaces_of(profile).nth(1).is_some())
+}
+
+/// The space of `profile` that was current most recently, else its first space.
+pub fn space_in_profile(
+    registry: &Registry,
+    profile: &ProfileId,
+    recent: &[SpaceId],
+) -> Option<SpaceId> {
+    recent
+        .iter()
+        .find(|space| registry.profile_of(space) == Some(profile))
+        .cloned()
+        .or_else(|| registry.spaces_of(profile).next().map(|s| s.id.clone()))
+}
+
+fn adjacent<T: PartialEq + Clone>(items: &[T], item: &T, direction: Direction) -> Option<T> {
+    let index = items.iter().position(|i| i == item)?;
+    let target = match direction {
+        Direction::Previous => index.checked_sub(1)?,
+        Direction::Next => index + 1,
+    };
+    items.get(target).cloned()
+}
+
+/// Where Previous or Next Space moves from `current`: the adjacent space while one space is
+/// shown, the adjacent profile while all its spaces are. `None` at either end.
+pub fn step(
+    registry: &Registry,
+    current: &SpaceId,
+    direction: Direction,
+    recent: &[SpaceId],
+) -> Option<SpaceId> {
+    match mode_of(registry, current)? {
+        SidebarMode::OneSpace => {
+            let spaces: Vec<SpaceId> = registry.spaces().iter().map(|s| s.id.clone()).collect();
+            adjacent(&spaces, current, direction)
+        }
+        SidebarMode::AllSpaces => {
+            let profiles: Vec<ProfileId> =
+                registry.profiles().iter().map(|p| p.id.clone()).collect();
+            let profile = adjacent(&profiles, registry.profile_of(current)?, direction)?;
+            space_in_profile(registry, &profile, recent)
+        }
+    }
+}
+
+/// The space to show instead of `current` when the spaces `removed` (`current` among them) are
+/// deleted, given the registry before the deletion: the next remaining space of the same profile,
+/// else the previous one, else a space of the next profile, else of the previous one.
+pub fn after_removal(
+    registry: &Registry,
+    current: &SpaceId,
+    removed: &[SpaceId],
+    recent: &[SpaceId],
+) -> Option<SpaceId> {
+    let profile = registry.profile_of(current)?;
+    let siblings: Vec<&SpaceId> = registry.spaces_of(profile).map(|s| &s.id).collect();
+    let index = siblings.iter().position(|s| *s == current)?;
+    let kept = |space: &&&SpaceId| !removed.contains(space);
+    let sibling = siblings[index + 1..]
+        .iter()
+        .find(kept)
+        .or_else(|| siblings[..index].iter().rev().find(kept));
+    if let Some(sibling) = sibling {
+        return Some((*sibling).clone());
+    }
+    let profiles: Vec<&ProfileId> = registry.profiles().iter().map(|p| &p.id).collect();
+    let index = profiles.iter().position(|p| *p == profile)?;
+    let recent: Vec<SpaceId> = recent
+        .iter()
+        .filter(|s| !removed.contains(s))
+        .cloned()
+        .collect();
+    profiles[index + 1..]
+        .iter()
+        .chain(profiles[..index].iter().rev())
+        .find_map(|p| {
+            space_in_profile(registry, p, &recent).filter(|space| !removed.contains(space))
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::spaces::{Profile, Space, SpaceColor};
+
+    fn id(n: u32) -> String {
+        format!("00000000-0000-4000-8000-{n:012}")
+    }
+
+    fn space_id(n: u32) -> SpaceId {
+        SpaceId::new(id(n))
+    }
+
+    fn profile_id(n: u32) -> ProfileId {
+        ProfileId::new(id(100 + n))
+    }
+
+    fn space(n: u32, profile: u32) -> Space {
+        Space {
+            id: space_id(n),
+            profile: profile_id(profile),
+            name: format!("s{n}"),
+            key: format!("s{n}"),
+            symbol: "person".into(),
+            color: SpaceColor::Blue,
+        }
+    }
+
+    fn profile(n: u32) -> Profile {
+        Profile {
+            id: profile_id(n),
+            name: format!("p{n}"),
+            key: format!("p{n}"),
+            sidebar: SidebarMode::OneSpace,
+        }
+    }
+
+    /// Profile 1 has spaces 1, 2 and 3, profile 2 has space 4, profile 3 has spaces 5 and 6.
+    fn registry() -> Registry {
+        let mut r = Registry::new(profile(1), space(1, 1));
+        r.add_space(space(2, 1)).unwrap();
+        r.add_space(space(3, 1)).unwrap();
+        r.add_space_with_profile(profile(2), space(4, 2)).unwrap();
+        r.add_space_with_profile(profile(3), space(5, 3)).unwrap();
+        r.add_space(space(6, 3)).unwrap();
+        r
+    }
+
+    fn all_spaces(r: &mut Registry, profile: u32) {
+        r.set_sidebar_mode(&profile_id(profile), SidebarMode::AllSpaces)
+            .unwrap();
+    }
+
+    #[test]
+    fn one_space_shows_only_the_current_space() {
+        let mut r = registry();
+        assert_eq!(shown_spaces(&r, &space_id(2)), [space_id(2)]);
+        all_spaces(&mut r, 1);
+        assert_eq!(
+            shown_spaces(&r, &space_id(2)),
+            [space_id(1), space_id(2), space_id(3)]
+        );
+        assert_eq!(shown_spaces(&r, &space_id(4)), [space_id(4)]);
+        assert_eq!(shown_spaces(&r, &space_id(9)), Vec::<SpaceId>::new());
+        assert!(can_show_all(&r, &space_id(1)));
+        assert!(!can_show_all(&r, &space_id(4)));
+    }
+
+    #[test]
+    fn one_space_steps_through_every_profile_and_stops_at_the_ends() {
+        let r = registry();
+        let next = |n| step(&r, &space_id(n), Direction::Next, &[]);
+        let previous = |n| step(&r, &space_id(n), Direction::Previous, &[]);
+        assert_eq!(next(3), Some(space_id(4)));
+        assert_eq!(next(4), Some(space_id(5)));
+        assert_eq!(next(6), None);
+        assert_eq!(previous(4), Some(space_id(3)));
+        assert_eq!(previous(1), None);
+    }
+
+    #[test]
+    fn all_spaces_steps_by_profile_to_its_most_recent_space() {
+        let mut r = registry();
+        all_spaces(&mut r, 1);
+        all_spaces(&mut r, 3);
+        assert_eq!(
+            step(&r, &space_id(2), Direction::Next, &[]),
+            Some(space_id(4))
+        );
+        assert_eq!(step(&r, &space_id(2), Direction::Previous, &[]), None);
+        // Profile 2 shows one space, so its steps go space by space.
+        assert_eq!(
+            step(&r, &space_id(4), Direction::Next, &[]),
+            Some(space_id(5))
+        );
+        let recent = [space_id(4), space_id(3), space_id(6)];
+        assert_eq!(
+            step(&r, &space_id(5), Direction::Previous, &recent),
+            Some(space_id(4))
+        );
+        assert_eq!(
+            step(&r, &space_id(4), Direction::Previous, &recent),
+            Some(space_id(3))
+        );
+        assert_eq!(
+            space_in_profile(&r, &profile_id(3), &recent),
+            Some(space_id(6))
+        );
+        assert_eq!(step(&r, &space_id(6), Direction::Next, &recent), None);
+    }
+
+    #[test]
+    fn removal_moves_to_a_neighbor_in_the_profile_then_to_a_neighboring_profile() {
+        let r = registry();
+        let after = |current, removed: &[u32], recent: &[SpaceId]| {
+            let removed: Vec<SpaceId> = removed.iter().map(|n| space_id(*n)).collect();
+            after_removal(&r, &space_id(current), &removed, recent)
+        };
+        assert_eq!(after(2, &[2], &[]), Some(space_id(3)));
+        assert_eq!(after(3, &[3], &[]), Some(space_id(2)));
+        assert_eq!(after(4, &[4], &[]), Some(space_id(5)));
+        assert_eq!(after(5, &[5, 6], &[]), Some(space_id(4)));
+        assert_eq!(after(2, &[1, 2, 3], &[]), Some(space_id(4)));
+        assert_eq!(after(4, &[4], &[space_id(6)]), Some(space_id(6)));
+        assert_eq!(
+            after(5, &[5, 6], &[space_id(5), space_id(3)]),
+            Some(space_id(4))
+        );
+        let single = Registry::new(profile(1), space(1, 1));
+        assert_eq!(
+            after_removal(&single, &space_id(1), &[space_id(1)], &[]),
+            None
+        );
+    }
+}

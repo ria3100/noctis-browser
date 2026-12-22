@@ -115,6 +115,17 @@ impl SpaceColor {
     ];
 }
 
+/// How the sidebar lists a profile's spaces.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SidebarMode {
+    /// Only the current space's tabs.
+    #[default]
+    OneSpace,
+    /// Every space of the profile, under collapsible headers.
+    AllSpaces,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Profile {
     pub id: ProfileId,
@@ -122,6 +133,8 @@ pub struct Profile {
     /// Chosen by the user: the folder of its spaces' working folders and the first part of
     /// `NOCTIS_CONNECT_SPACE`. Unique among profiles.
     pub key: String,
+    #[serde(default)]
+    pub sidebar: SidebarMode,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -161,6 +174,7 @@ pub struct Removed {
 }
 
 /// The profiles and spaces, in display order. Never empty, and every space's profile exists.
+/// Spaces are kept grouped by profile, in profile order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Registry {
     profiles: Vec<Profile>,
@@ -195,10 +209,11 @@ impl Registry {
         if saved.version != FORMAT_VERSION {
             return None;
         }
-        let registry = Registry {
+        let mut registry = Registry {
             profiles: saved.profiles,
             spaces: saved.spaces,
         };
+        registry.group_spaces();
         registry.is_consistent().then_some(registry)
     }
 
@@ -209,6 +224,19 @@ impl Registry {
             spaces: self.spaces.clone(),
         };
         serde_json::to_string(&serde_json::json!(saved)).unwrap_or_default()
+    }
+
+    /// Orders the spaces by their profile's position, keeping their order within each profile.
+    fn group_spaces(&mut self) {
+        let rank = |space: &Space| {
+            self.profiles
+                .iter()
+                .position(|p| p.id == space.profile)
+                .unwrap_or(usize::MAX)
+        };
+        let mut spaces = std::mem::take(&mut self.spaces);
+        spaces.sort_by_key(rank);
+        self.spaces = spaces;
     }
 
     fn is_consistent(&self) -> bool {
@@ -363,13 +391,14 @@ impl Registry {
         }
     }
 
-    /// Adds `space` at the end, sharing its existing profile `space.profile`.
+    /// Adds `space` after the other spaces of its existing profile `space.profile`.
     pub fn add_space(&mut self, space: Space) -> Result<(), RegistryError> {
         if self.profile(&space.profile).is_none() {
             return Err(RegistryError::UnknownProfile);
         }
         self.check_space_key(&space.profile, &space.key, None)?;
         self.spaces.push(space);
+        self.group_spaces();
         Ok(())
     }
 
@@ -398,6 +427,20 @@ impl Registry {
             .find(|p| p.id == *id)
             .ok_or(RegistryError::UnknownProfile)?;
         name.clone_into(&mut profile.name);
+        Ok(())
+    }
+
+    pub fn set_sidebar_mode(
+        &mut self,
+        id: &ProfileId,
+        mode: SidebarMode,
+    ) -> Result<(), RegistryError> {
+        let profile = self
+            .profiles
+            .iter_mut()
+            .find(|p| p.id == *id)
+            .ok_or(RegistryError::UnknownProfile)?;
+        profile.sidebar = mode;
         Ok(())
     }
 
@@ -582,6 +625,7 @@ mod tests {
             id: ProfileId::new(id),
             name: key.to_uppercase(),
             key: key.into(),
+            sidebar: SidebarMode::default(),
         }
     }
 
@@ -591,6 +635,7 @@ mod tests {
                 id: ProfileId::new(P1),
                 name: "Personal".into(),
                 key: "personal".into(),
+                sidebar: SidebarMode::default(),
             },
             space(S1, "main"),
         )
@@ -717,6 +762,40 @@ mod tests {
         assert_eq!(r.remove_profile(&ProfileId::new(P1)), None);
         assert_eq!(r.remove_profile(&ProfileId::new(P3)), None);
         assert!(Registry::from_json(&r.to_json()).is_some());
+    }
+
+    #[test]
+    fn spaces_stay_grouped_by_profile() {
+        let mut r = registry();
+        r.add_space_with_profile(profile(P2, "work"), space(S2, "a"))
+            .unwrap();
+        r.add_space(space(S3, "b")).unwrap();
+        let keys = |r: &Registry| r.spaces().iter().map(|s| s.key.clone()).collect::<Vec<_>>();
+        assert_eq!(keys(&r), ["main", "b", "a"]);
+        let mut saved: serde_json::Value = serde_json::from_str(&r.to_json()).unwrap();
+        saved["spaces"].as_array_mut().unwrap().swap(1, 2);
+        let read = Registry::from_json(&saved.to_string()).unwrap();
+        assert_eq!(keys(&read), ["main", "b", "a"]);
+    }
+
+    #[test]
+    fn sidebar_mode_is_saved_per_profile_and_defaults_to_one_space() {
+        let mut r = registry();
+        let id = ProfileId::new(P1);
+        assert_eq!(r.profile(&id).unwrap().sidebar, SidebarMode::OneSpace);
+        r.set_sidebar_mode(&id, SidebarMode::AllSpaces).unwrap();
+        let json = r.to_json();
+        assert!(json.contains(r#""sidebar":"all-spaces""#));
+        let read = Registry::from_json(&json).unwrap();
+        assert_eq!(read.profile(&id).unwrap().sidebar, SidebarMode::AllSpaces);
+        let without = json.replace(r#","sidebar":"all-spaces""#, "");
+        assert_ne!(without, json);
+        let read = Registry::from_json(&without).unwrap();
+        assert_eq!(read.profile(&id).unwrap().sidebar, SidebarMode::OneSpace);
+        assert_eq!(
+            r.set_sidebar_mode(&ProfileId::new(P2), SidebarMode::OneSpace),
+            Err(RegistryError::UnknownProfile)
+        );
     }
 
     #[test]
@@ -901,9 +980,10 @@ mod tests {
         let mut two = registry();
         two.add_space_with_profile(profile(P2, "work"), space(S2, "work"))
             .unwrap();
-        let duplicate = two
-            .to_json()
-            .replace("\"key\":\"work\"}", "\"key\":\"personal\"}");
+        let duplicate = two.to_json().replace(
+            "\"key\":\"work\",\"sidebar\"",
+            "\"key\":\"personal\",\"sidebar\"",
+        );
         assert_ne!(duplicate, two.to_json());
         assert_eq!(
             Registry::from_json(&duplicate),

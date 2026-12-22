@@ -11,7 +11,7 @@
 
 use std::ops::Range;
 
-use crate::spaces::Scope;
+use crate::spaces::{Scope, SpaceId};
 use crate::tabs::{Neighbor, index_for_number, neighbor_index};
 
 /// Where a tab is listed within its space.
@@ -133,6 +133,8 @@ impl<Id: Copy + Eq> SpaceTabs<Id> {
 pub struct Layout<Id> {
     spaces: Vec<SpaceTabs<Id>>,
     current: Option<Scope>,
+    /// Spaces that were current, most recent first.
+    recent: Vec<Scope>,
 }
 
 impl<Id: Copy + Eq> Default for Layout<Id> {
@@ -140,6 +142,7 @@ impl<Id: Copy + Eq> Default for Layout<Id> {
         Self {
             spaces: Vec::new(),
             current: None,
+            recent: Vec::new(),
         }
     }
 }
@@ -190,6 +193,9 @@ impl<Id: Copy + Eq> Layout<Id> {
         {
             self.current = None;
         }
+        let spaces = &self.spaces;
+        self.recent
+            .retain(|scope| spaces.iter().any(|s| s.scope == *scope));
     }
 
     /// Sets the space's folder order (folder IDs), moving tabs to match.
@@ -310,14 +316,38 @@ impl<Id: Copy + Eq> Layout<Id> {
             return false;
         };
         space.selected = Some(id);
-        self.current = Some(space.scope.clone());
+        let scope = space.scope.clone();
+        self.make_current(scope);
+        true
+    }
+
+    /// Selects a tab in its space without changing the current space.
+    pub fn select_in_space(&mut self, id: Id) -> bool {
+        let Some(space) = self.space_of_mut(id) else {
+            return false;
+        };
+        space.selected = Some(id);
         true
     }
 
     /// Makes a space current without selecting a tab in it (it may have none).
     pub fn set_current(&mut self, scope: &Scope) {
         self.space_mut(scope);
-        self.current = Some(scope.clone());
+        self.make_current(scope.clone());
+    }
+
+    fn make_current(&mut self, scope: Scope) {
+        self.recent.retain(|s| *s != scope);
+        self.recent.insert(0, scope.clone());
+        self.current = Some(scope);
+    }
+
+    /// Spaces that were current, most recent first.
+    pub fn recent_spaces(&self) -> Vec<SpaceId> {
+        self.recent
+            .iter()
+            .filter_map(|scope| scope.space().cloned())
+            .collect()
     }
 
     pub fn current(&self) -> Option<&Scope> {
@@ -393,32 +423,52 @@ impl<Id: Copy + Eq> Layout<Id> {
         self.len() == 0
     }
 
-    /// The tab to select after the one at `index` in `order` was removed: the tab now at that
-    /// index, else the one before it, else the last shown tab. Never a hidden tab.
-    pub fn successor(&self, index: usize) -> Option<Id> {
-        let order = self.order();
-        let shown = self.shown();
-        order
-            .get(index)
-            .or_else(|| index.checked_sub(1).and_then(|i| order.get(i)))
-            .filter(|id| shown.contains(id))
-            .or_else(|| shown.last())
-            .copied()
+    /// The tab of `scope` to select after the one at `index` among its shown tabs was removed:
+    /// the tab now at that index, else the last one.
+    pub fn successor_in(&self, scope: &Scope, index: usize) -> Option<Id> {
+        let tabs = self.tabs_in(scope);
+        tabs.get(index).or_else(|| tabs.last()).copied()
     }
 
-    /// The shown tab next to `id`, wrapping around.
-    pub fn neighbor(&self, id: Id, neighbor: Neighbor) -> Option<Id> {
-        let shown = self.shown();
-        let current = shown.iter().position(|t| *t == id)?;
-        neighbor_index(current, shown.len(), neighbor).map(|index| shown[index])
+    /// The tabs the sidebar shows when it lists `spaces`, top to bottom: their shown tabs, except
+    /// those of collapsed spaces when `collapsible` and those `folded` away (in a collapsed folder
+    /// or group).
+    pub fn visible(
+        &self,
+        spaces: &[Scope],
+        collapsible: bool,
+        folded: impl Fn(Id) -> bool,
+    ) -> Vec<Id> {
+        spaces
+            .iter()
+            .filter_map(|scope| self.space(scope))
+            .filter(|space| !(collapsible && space.collapsed))
+            .flat_map(|space| space.shown.iter().map(|e| e.id))
+            .filter(|id| !folded(*id))
+            .collect()
     }
+}
 
-    /// The shown tab selected by ⌘`number`.
-    pub fn numbered(&self, number: usize) -> Option<Id> {
-        let shown = self.shown();
-        index_for_number(number, shown.len()).map(|index| shown[index])
+/// The tab of `visible` next to `id`, wrapping around; the first or last when `id` is not
+/// visible.
+pub fn neighbor<Id: Copy + Eq>(visible: &[Id], id: Id, neighbor: Neighbor) -> Option<Id> {
+    match visible.iter().position(|t| *t == id) {
+        Some(current) => {
+            neighbor_index(current, visible.len(), neighbor).map(|index| visible[index])
+        }
+        None => match neighbor {
+            Neighbor::Next => visible.first().copied(),
+            Neighbor::Previous => visible.last().copied(),
+        },
     }
+}
 
+/// The tab of `visible` selected by ⌘`number`.
+pub fn numbered<Id: Copy>(visible: &[Id], number: usize) -> Option<Id> {
+    index_for_number(number, visible.len()).map(|index| visible[index])
+}
+
+impl<Id: Copy + Eq> Layout<Id> {
     pub fn is_collapsed(&self, scope: &Scope) -> bool {
         self.space(scope).is_some_and(|s| s.collapsed)
     }
@@ -566,11 +616,10 @@ mod tests {
         assert_eq!(l.order(), vec![1, 3, 2]);
         assert_eq!(l.shown(), vec![1, 3]);
         assert!(l.is_hidden(2));
-        assert_eq!(l.numbered(9), Some(3));
-        assert_eq!(l.neighbor(3, Neighbor::Next), Some(1));
+        assert_eq!(numbered(&l.shown(), 9), Some(3));
+        assert_eq!(neighbor(&l.shown(), 3, Neighbor::Next), Some(1));
         assert_eq!(l.remove(3), Some(1));
-        // Index 1 now holds the hidden tab: fall back to the last shown tab.
-        assert_eq!(l.successor(1), Some(1));
+        assert_eq!(l.successor_in(&space("a"), 1), Some(1));
         assert!(l.show(2));
         assert_eq!(l.order(), vec![1, 2]);
         assert!(!l.is_hidden(2));
@@ -590,7 +639,63 @@ mod tests {
         assert_eq!(l.selected_in(&space("a")), Some(2));
         assert_eq!(l.remove(3), Some(2));
         assert_eq!(l.active(), None);
-        assert_eq!(l.successor(2), Some(2));
+        assert_eq!(l.successor_in(&space("b"), 0), None);
+        assert!(l.select_in_space(1));
+        assert_eq!(l.current(), Some(&space("b")));
+        assert_eq!(l.selected_in(&space("a")), Some(1));
+    }
+
+    #[test]
+    fn successors_stay_in_the_space() {
+        let mut l = layout();
+        for id in 1..=3 {
+            add(&mut l, "a", id, Section::Loose);
+        }
+        add(&mut l, "b", 4, Section::Loose);
+        assert_eq!(l.remove(2), Some(1));
+        assert_eq!(l.successor_in(&space("a"), 1), Some(3));
+        assert_eq!(l.remove(3), Some(1));
+        assert_eq!(l.successor_in(&space("a"), 1), Some(1));
+    }
+
+    #[test]
+    fn recent_spaces_come_most_recent_first() {
+        let mut l = layout();
+        add(&mut l, "a", 1, Section::Loose);
+        add(&mut l, "b", 2, Section::Loose);
+        l.select(1);
+        l.select(2);
+        l.set_current(&space("c"));
+        l.select(2);
+        let id = |name: &str| SpaceId::new(name);
+        assert_eq!(l.recent_spaces(), [id("b"), id("c"), id("a")]);
+        l.remove(1);
+        l.set_spaces(&[space("b")]);
+        assert_eq!(l.recent_spaces(), [id("b")]);
+    }
+
+    #[test]
+    fn visible_tabs_follow_the_listed_spaces() {
+        let mut l = layout();
+        add(&mut l, "a", 1, Section::Pinned);
+        add(&mut l, "a", 2, folder("f"));
+        add(&mut l, "a", 3, Section::Loose);
+        add(&mut l, "b", 4, Section::Loose);
+        l.insert(&space("b"), 5, Section::Loose, Placement::End, true);
+        let both = [space("a"), space("b")];
+        assert_eq!(l.visible(&both, true, |_| false), [1, 2, 3, 4]);
+        assert_eq!(l.visible(&[space("b")], true, |_| false), [4]);
+        assert_eq!(l.visible(&both, true, |id| id == 2), [1, 3, 4]);
+        l.set_collapsed(&space("a"), true);
+        assert_eq!(l.visible(&both, true, |_| false), [4]);
+        assert_eq!(l.visible(&[space("a")], false, |_| false), [1, 2, 3]);
+        let visible = l.visible(&[space("a")], false, |_| false);
+        assert_eq!(numbered(&visible, 2), Some(2));
+        assert_eq!(numbered(&visible, 9), Some(3));
+        assert_eq!(numbered(&visible, 4), None);
+        assert_eq!(neighbor(&visible, 3, Neighbor::Next), Some(1));
+        assert_eq!(neighbor(&visible, 4, Neighbor::Next), Some(1));
+        assert_eq!(neighbor(&visible, 4, Neighbor::Previous), Some(3));
     }
 
     #[test]

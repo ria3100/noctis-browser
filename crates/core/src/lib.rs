@@ -10,6 +10,7 @@ pub mod filter_list;
 pub mod find;
 pub mod https_only;
 pub mod page;
+pub mod space_nav;
 pub mod spaces;
 pub mod tab_layout;
 pub mod tabs;
