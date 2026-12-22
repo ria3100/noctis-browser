@@ -501,6 +501,24 @@ impl WindowController {
     }
 
     /// Space deleted: ends its terminal shells; the working folder is kept.
+    /// Lists this window's terminals in Recently Closed Terminals as the window closes (not for
+    /// private windows, nor while quitting, which saves them for the next launch).
+    pub(crate) fn remember_terminals_on_close(&self) {
+        if self.is_private() || crate::app::TERMINATING.with(std::cell::Cell::get) {
+            return;
+        }
+        for tab in self.ivars().tabs.borrow().iter() {
+            if let Some(view) = tab.terminal.as_ref().filter(|v| v.has_surface()) {
+                crate::terminal_restore::remember_closed(view, tab.space.as_deref());
+            }
+        }
+        for (space, entry) in self.ivars().space_terminals.borrow().iter() {
+            for view in entry.views.iter().filter(|v| v.has_surface()) {
+                crate::terminal_restore::remember_closed(view, Some(space));
+            }
+        }
+    }
+
     pub(crate) fn discard_space_terminals(&self, space_id: &str) {
         let Some(entry) = self.ivars().space_terminals.borrow_mut().remove(space_id) else {
             return;

@@ -3150,6 +3150,7 @@ impl WindowController {
         if let Some(saved) = self.saved_window() {
             recently_closed::remember_window(saved);
         }
+        self.remember_terminals_on_close();
         let ids: Vec<TabId> = self.ivars().tabs.borrow().iter().map(|t| t.id).collect();
         for id in ids {
             self.notify_extension_tab_closing(id, true);
