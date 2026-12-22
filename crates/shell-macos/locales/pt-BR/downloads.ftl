@@ -26,5 +26,10 @@ downloads-quit-message =
         [one] Há um download em andamento. Ele será pausado e você poderá retomá-lo pelo botão Downloads na próxima vez.
        *[other] Há { $count } downloads em andamento. Eles serão pausados e você poderá retomá-los pelo botão Downloads na próxima vez.
     }
+downloads-quit-private =
+    { $count ->
+        [one] Há um download de uma janela privada em andamento. Ele será interrompido e não poderá ser retomado.
+       *[other] Há { $count } downloads de janelas privadas em andamento. Eles serão interrompidos e não poderão ser retomados.
+    }
 downloads-quit = Encerrar
 downloads-quit-cancel = Cancelar

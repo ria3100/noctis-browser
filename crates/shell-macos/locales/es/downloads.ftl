@@ -26,5 +26,10 @@ downloads-quit-message =
         [one] Hay una descarga en curso. Se pondrá en pausa y podrás reanudarla desde el botón Descargas la próxima vez.
        *[other] Hay { $count } descargas en curso. Se pondrán en pausa y podrás reanudarlas desde el botón Descargas la próxima vez.
     }
+downloads-quit-private =
+    { $count ->
+        [one] Hay una descarga de una ventana privada en curso. Se detendrá y no podrás reanudarla.
+       *[other] Hay { $count } descargas de ventanas privadas en curso. Se detendrán y no podrás reanudarlas.
+    }
 downloads-quit = Salir
 downloads-quit-cancel = Cancelar

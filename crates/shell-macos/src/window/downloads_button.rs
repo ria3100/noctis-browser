@@ -178,7 +178,7 @@ impl WindowController {
         ) else {
             return;
         };
-        let state = downloads::manager(self.mtm()).toolbar_state();
+        let state = downloads::manager(self.mtm()).toolbar_state(self.is_private());
         item.setHidden(state.is_none());
         let running = state.as_ref().is_some_and(|s| s.running);
         let label = tr!("downloads-toolbar");
@@ -290,7 +290,7 @@ impl WindowController {
             &NSFont::boldSystemFontOfSize(NSFont::systemFontSize()),
         ));
         content.addArrangedSubview(&title);
-        let entries = downloads::manager(mtm).recent_entries();
+        let entries = downloads::manager(mtm).recent_entries(self.is_private());
         if entries.is_empty() {
             let empty = NSTextField::labelWithString(
                 &NSString::from_str(&tr!("downloads-recent-empty")),

@@ -507,22 +507,24 @@ impl DownloadManager {
         self.changed(!private);
     }
 
-    /// Every listed download, newest first.
-    pub(crate) fn entries(&self) -> Vec<Entry> {
+    /// Every listed download, newest first. Downloads from private windows are listed only
+    /// when `private` (for private windows).
+    pub(crate) fn entries(&self, private: bool) -> Vec<Entry> {
         self.ensure_loaded();
         self.ivars()
             .items
             .borrow()
             .iter()
             .rev()
+            .filter(|item| private || !item.private)
             .map(entry_of)
             .collect()
     }
 
     /// Downloads for the toolbar panel: running ones and those that ended within the last hour.
-    pub(crate) fn recent_entries(&self) -> Vec<Entry> {
+    pub(crate) fn recent_entries(&self, private: bool) -> Vec<Entry> {
         let since = now().saturating_sub(TOOLBAR_RECENT_SECONDS);
-        self.entries()
+        self.entries(private)
             .into_iter()
             .filter(|e| {
                 e.is_running() || e.is_paused() || e.ended.is_some_and(|ended| ended >= since)
@@ -532,16 +534,16 @@ impl DownloadManager {
     }
 
     /// `None` hides the toolbar button: nothing is running and nothing ended within the last hour.
-    pub(crate) fn toolbar_state(&self) -> Option<ToolbarState> {
+    pub(crate) fn toolbar_state(&self, private: bool) -> Option<ToolbarState> {
         self.ensure_loaded();
         let since = now().saturating_sub(TOOLBAR_RECENT_SECONDS);
         let items = self.ivars().items.borrow();
-        let running: Vec<(i64, i64)> = items
-            .iter()
+        let listed = || items.iter().filter(|item| private || !item.private);
+        let running: Vec<(i64, i64)> = listed()
             .filter_map(|item| item.download.as_deref())
             .map(progress_of)
             .collect();
-        let recent = items.iter().any(|item| {
+        let recent = listed().any(|item| {
             item.record.state == State::Paused
                 || item.record.ended.is_some_and(|ended| ended >= since)
         });
@@ -564,7 +566,7 @@ impl DownloadManager {
     /// Running downloads plus recently finished ones, newest first.
     pub(crate) fn summaries(&self) -> Vec<DownloadSummary> {
         let since = now().saturating_sub(RECENT_FINISHED_SECONDS);
-        self.entries()
+        self.entries(false)
             .into_iter()
             .filter_map(|entry| {
                 let fraction = entry.fraction();
@@ -789,14 +791,12 @@ impl DownloadManager {
         }
     }
 
-    /// Downloads from normal windows that are running.
-    pub(crate) fn running_count(&self) -> usize {
-        self.ivars()
-            .items
-            .borrow()
-            .iter()
-            .filter(|item| item.download.is_some() && !item.private)
-            .count()
+    /// Running downloads from normal windows and from private windows.
+    pub(crate) fn running_counts(&self) -> (usize, usize) {
+        let items = self.ivars().items.borrow();
+        let running = items.iter().filter(|item| item.download.is_some());
+        let private = running.clone().filter(|item| item.private).count();
+        (running.count() - private, private)
     }
 
     /// Pauses running downloads from normal windows before quitting, so the next launch can
@@ -1147,19 +1147,24 @@ fn schedule(delay: f64, action: impl Fn(&DownloadManager) + 'static) {
     }
 }
 
-/// Asks before quitting while downloads from normal windows are running.
+/// Asks before quitting while downloads are running. Those from normal windows are paused for
+/// the next launch; those from private windows stop.
 pub(crate) fn may_quit(mtm: MainThreadMarker) -> bool {
-    let count = manager(mtm).running_count();
-    if count == 0 {
+    let (count, private) = manager(mtm).running_counts();
+    if count == 0 && private == 0 {
         return true;
+    }
+    let mut message = Vec::new();
+    if count > 0 {
+        message.push(tr!("downloads-quit-message", count = count));
+    }
+    if private > 0 {
+        message.push(tr!("downloads-quit-private", count = private));
     }
     let alert = NSAlert::new(mtm);
     alert.setAlertStyle(NSAlertStyle::Warning);
     alert.setMessageText(&NSString::from_str(&tr!("downloads-quit-title")));
-    alert.setInformativeText(&NSString::from_str(&tr!(
-        "downloads-quit-message",
-        count = count
-    )));
+    alert.setInformativeText(&NSString::from_str(&message.join(" ")));
     let quit = alert.addButtonWithTitle(&NSString::from_str(&tr!("downloads-quit")));
     let cancel = alert.addButtonWithTitle(&NSString::from_str(&tr!("downloads-quit-cancel")));
     let _escape = crate::ui::cancel_by_default(&alert, &quit, &cancel);

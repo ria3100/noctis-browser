@@ -26,5 +26,10 @@ downloads-quit-message =
         [one] Ein Download läuft. Er wird angehalten und kann beim nächsten Start über die Taste „Downloads“ fortgesetzt werden.
        *[other] { $count } Downloads laufen. Sie werden angehalten und können beim nächsten Start über die Taste „Downloads“ fortgesetzt werden.
     }
+downloads-quit-private =
+    { $count ->
+        [one] Ein Download aus einem privaten Fenster läuft. Er wird abgebrochen und kann nicht fortgesetzt werden.
+       *[other] { $count } Downloads aus privaten Fenstern laufen. Sie werden abgebrochen und können nicht fortgesetzt werden.
+    }
 downloads-quit = Beenden
 downloads-quit-cancel = Abbrechen

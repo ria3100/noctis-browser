@@ -26,5 +26,10 @@ downloads-quit-message =
         [1] 有一个下载正在进行。它将暂停，下次可以通过“下载”按钮继续。
        *[other] 有 { $count } 个下载正在进行。它们将暂停，下次可以通过“下载”按钮继续。
     }
+downloads-quit-private =
+    { $count ->
+        [1] 有一个来自无痕浏览窗口的下载正在进行。它将停止，且无法继续。
+       *[other] 有 { $count } 个来自无痕浏览窗口的下载正在进行。它们将停止，且无法继续。
+    }
 downloads-quit = 退出
 downloads-quit-cancel = 取消

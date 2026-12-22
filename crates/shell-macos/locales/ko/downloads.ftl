@@ -26,5 +26,10 @@ downloads-quit-message =
         [1] 다운로드가 진행 중입니다. 일시 정지되며, 다음에 다운로드 버튼에서 재개할 수 있습니다.
        *[other] 다운로드 { $count }개가 진행 중입니다. 일시 정지되며, 다음에 다운로드 버튼에서 재개할 수 있습니다.
     }
+downloads-quit-private =
+    { $count ->
+        [1] 개인정보 보호 윈도우의 다운로드가 진행 중입니다. 중단되며 재개할 수 없습니다.
+       *[other] 개인정보 보호 윈도우의 다운로드 { $count }개가 진행 중입니다. 중단되며 재개할 수 없습니다.
+    }
 downloads-quit = 종료
 downloads-quit-cancel = 취소

@@ -26,5 +26,10 @@ downloads-quit-message =
         [one] Un download è in corso. Verrà sospeso e potrai riprenderlo dal pulsante Download la prossima volta.
        *[other] { $count } download sono in corso. Verranno sospesi e potrai riprenderli dal pulsante Download la prossima volta.
     }
+downloads-quit-private =
+    { $count ->
+        [one] Un download da una finestra privata è in corso. Verrà interrotto e non potrà essere ripreso.
+       *[other] { $count } download da finestre private sono in corso. Verranno interrotti e non potranno essere ripresi.
+    }
 downloads-quit = Esci
 downloads-quit-cancel = Annulla

@@ -26,5 +26,10 @@ downloads-quit-message =
         [1] ダウンロードが進行中です。一時停止し、次回ダウンロードボタンから再開できます。
        *[other] { $count } 件のダウンロードが進行中です。一時停止し、次回ダウンロードボタンから再開できます。
     }
+downloads-quit-private =
+    { $count ->
+        [1] プライベートウィンドウのダウンロードが進行中です。中止され、再開できません。
+       *[other] プライベートウィンドウの { $count } 件のダウンロードが進行中です。中止され、再開できません。
+    }
 downloads-quit = 終了
 downloads-quit-cancel = キャンセル

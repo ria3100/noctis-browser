@@ -27,5 +27,10 @@ downloads-quit-message =
         [one] A download is in progress. It will be paused, and you can resume it from the Downloads button next time.
        *[other] { $count } downloads are in progress. They will be paused, and you can resume them from the Downloads button next time.
     }
+downloads-quit-private =
+    { $count ->
+        [one] A download from a private window is in progress. It will stop and cannot be resumed.
+       *[other] { $count } downloads from private windows are in progress. They will stop and cannot be resumed.
+    }
 downloads-quit = Quit
 downloads-quit-cancel = Cancel

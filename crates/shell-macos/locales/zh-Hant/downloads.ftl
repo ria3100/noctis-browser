@@ -26,5 +26,10 @@ downloads-quit-message =
         [1] 有一個下載正在進行。它會暫停，下次可以從「下載」按鈕繼續。
        *[other] 有 { $count } 個下載正在進行。它們會暫停，下次可以從「下載」按鈕繼續。
     }
+downloads-quit-private =
+    { $count ->
+        [1] 有一個來自私密視窗的下載正在進行。它會停止，且無法繼續。
+       *[other] 有 { $count } 個來自私密視窗的下載正在進行。它們會停止，且無法繼續。
+    }
 downloads-quit = 結束
 downloads-quit-cancel = 取消

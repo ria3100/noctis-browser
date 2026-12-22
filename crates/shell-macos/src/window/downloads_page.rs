@@ -230,7 +230,7 @@ fn html_escape(text: &str) -> String {
 fn icon_png(id: u64) -> Option<Vec<u8>> {
     let mtm = MainThreadMarker::new()?;
     let entry = downloads::manager(mtm)
-        .entries()
+        .entries(true)
         .into_iter()
         .find(|e| e.id == id)?;
     png(&entry.icon())
@@ -256,7 +256,7 @@ fn handle(web_view: &WKWebView, message: &DownloadsMessage) {
     let mtm = MainThreadMarker::from(web_view);
     let manager = downloads::manager(mtm);
     match *message {
-        DownloadsMessage::Ready => render(web_view, &page_state(mtm)),
+        DownloadsMessage::Ready => render(web_view, &page_state(mtm, in_private_window(web_view))),
         DownloadsMessage::Open { id } => manager.open(id),
         DownloadsMessage::Reveal { id } => manager.reveal(id),
         DownloadsMessage::Cancel { id } => manager.cancel(id),
@@ -277,11 +277,19 @@ fn handle(web_view: &WKWebView, message: &DownloadsMessage) {
     }
 }
 
-fn page_state(mtm: MainThreadMarker) -> DownloadsPage {
+/// Downloads pages in private windows also list downloads from private windows.
+fn in_private_window(web_view: &WKWebView) -> bool {
+    all_controllers()
+        .into_iter()
+        .find(|c| c.tab_of(web_view).is_some())
+        .is_some_and(|c| c.is_private())
+}
+
+fn page_state(mtm: MainThreadMarker, private: bool) -> DownloadsPage {
     let formatter = day_formatter();
     let mut last_day: Option<(i64, String)> = None;
     let items = downloads::manager(mtm)
-        .entries()
+        .entries(private)
         .iter()
         .map(|entry| {
             let day = day_label(&formatter, entry.started, &mut last_day);
@@ -381,11 +389,11 @@ pub(crate) fn downloads_changed() {
         .iter()
         .flat_map(|c| c.downloads_page_web_views())
         .collect();
-    if !pages.is_empty() {
-        let state = page_state(mtm);
-        for web_view in &pages {
-            render(web_view, &state);
-        }
+    let mut states: [Option<DownloadsPage>; 2] = [None, None];
+    for web_view in &pages {
+        let private = in_private_window(web_view);
+        let state = states[usize::from(private)].get_or_insert_with(|| page_state(mtm, private));
+        render(web_view, state);
     }
     for controller in &controllers {
         controller.refresh_downloads_button();
