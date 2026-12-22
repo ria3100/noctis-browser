@@ -23,6 +23,7 @@ if [[ "${1:-}" == "--release" ]]; then
 fi
 
 cd "$root"
+scripts/licenses.sh --check
 cargo build -q -p noctis-shell-macos -p noctis-agent-bridge "${cargo_args[@]}"
 
 version="$(cargo metadata --format-version 1 --no-deps |
@@ -112,6 +113,9 @@ if [[ "$(cat "$icon_out/hash" 2>/dev/null)" != "$icon_hash" ]]; then
 fi
 mkdir -p "$contents/Resources"
 cp "$icon_out/Assets.car" "$icon_out/AppIcon.icns" "$contents/Resources/"
+
+# Noctis's license and the third-party licenses (Help > Third-Party Licenses opens them).
+cp LICENSE licenses/ThirdPartyLicenses.html licenses/RustStandardLibrary.html "$contents/Resources/"
 
 # One .lproj per UI language so macOS knows the app's localizations (the UI language follows them);
 # each holds the translated permission descriptions.

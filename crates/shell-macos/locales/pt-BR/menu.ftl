@@ -102,6 +102,7 @@ menu-bring-all-to-front = Trazer Todas para a Frente
 
 menu-help = Ajuda
 menu-show-tour = Mostrar Tour…
+menu-third-party-licenses = Licenças de terceiros
 menu-recently-closed = Fechadas Recentemente
 menu-closed-window = { $title } (janela, { $count ->
         [one] 1 aba

@@ -102,6 +102,7 @@ menu-bring-all-to-front = Traer todo al frente
 
 menu-help = Ayuda
 menu-show-tour = Mostrar la guía…
+menu-third-party-licenses = Licencias de terceros
 menu-recently-closed = Cerrado recientemente
 menu-closed-window = { $title } (ventana, { $count ->
         [one] 1 pestaña

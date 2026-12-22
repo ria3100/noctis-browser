@@ -102,6 +102,7 @@ menu-bring-all-to-front = すべてを手前に移動
 
 menu-help = ヘルプ
 menu-show-tour = ツアーを表示…
+menu-third-party-licenses = サードパーティのライセンス
 menu-recently-closed = 最近閉じたタブ
 menu-closed-window = { $title }（ウィンドウ、{ $count } 個のタブ）
 menu-recently-closed-empty = 最近閉じたタブはありません

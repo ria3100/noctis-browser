@@ -88,7 +88,15 @@ pub(crate) fn build_main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     let help = submenu(
         mtm,
         &tr!("menu-help"),
-        &[item(mtm, &tr!("menu-show-tour"), Some(sel!(showTour:)), "")],
+        &[
+            item(mtm, &tr!("menu-show-tour"), Some(sel!(showTour:)), ""),
+            item(
+                mtm,
+                &tr!("menu-third-party-licenses"),
+                Some(sel!(showLicenses:)),
+                "",
+            ),
+        ],
     );
     main.addItem(&window);
     main.addItem(&help);

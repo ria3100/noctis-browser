@@ -61,4 +61,4 @@ Features such as notifications only work when launched from the .app, so use `sc
 
 ## License
 
-[MPL-2.0](LICENSE)
+[MPL-2.0](LICENSE). The licenses of the third-party software included in the app are in [licenses/ThirdPartyLicenses.html](licenses/ThirdPartyLicenses.html) (Help > Third-Party Licenses in the app); regenerate it with `nix develop -c scripts/licenses.sh` when dependencies change (`scripts/bundle.sh` stops while it is out of date).

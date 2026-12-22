@@ -102,6 +102,7 @@ menu-bring-all-to-front = Tout ramener au premier plan
 
 menu-help = Aide
 menu-show-tour = Afficher la présentation…
+menu-third-party-licenses = Licences de tiers
 menu-recently-closed = Fermés récemment
 menu-closed-window = { $title } (fenêtre, { $count ->
         [one] 1 onglet

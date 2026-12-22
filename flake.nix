@@ -27,6 +27,8 @@
           # TypeScript tooling for the embedded scripts (crates/shell-macos/js); packages come from pnpm.
           pkgs.nodejs_24
           pkgs.pnpm
+          # Generates the Rust part of the third-party licenses (scripts/licenses.sh).
+          pkgs.cargo-about
         ];
 
         # The SDK and minimum version go in buildInputs; in packages they clash with the stdenv default SDK.

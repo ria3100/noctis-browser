@@ -275,6 +275,15 @@ define_class!(
             crate::tour::show(self.mtm(), crate::tour::Launch::Later);
         }
 
+        /// Opens the licenses bundled by scripts/bundle.sh in a new tab.
+        #[unsafe(method(showLicenses:))]
+        fn show_licenses(&self, _sender: Option<&AnyObject>) {
+            if let Some(url) = licenses_url() {
+                PENDING_URLS.with_borrow_mut(|pending| pending.push(url));
+                open_pending_urls(self.mtm());
+            }
+        }
+
         /// No new windows while the first-launch tour is shown; the browser window opens after it.
         #[unsafe(method(validateMenuItem:))]
         fn validate_menu_item(&self, item: &objc2_app_kit::NSMenuItem) -> bool {
@@ -360,6 +369,14 @@ pub(crate) fn open_first_window(mtm: MainThreadMarker, url: Option<Url>) {
 
 /// Opens URLs received from other apps in new tabs of the front normal window (a new window if
 /// there is none) and brings it forward.
+fn licenses_url() -> Option<Url> {
+    let path = objc2_foundation::NSBundle::mainBundle().pathForResource_ofType(
+        Some(objc2_foundation::ns_string!("ThirdPartyLicenses")),
+        Some(objc2_foundation::ns_string!("html")),
+    )?;
+    Url::from_file_path(path.to_string()).ok()
+}
+
 fn open_pending_urls(mtm: MainThreadMarker) {
     let urls = PENDING_URLS.with_borrow_mut(std::mem::take);
     let mut urls = urls.into_iter();
