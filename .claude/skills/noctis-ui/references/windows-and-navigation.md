@@ -300,7 +300,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   (`agent/clients.rs`; saved in NSUserDefaults `AgentClients`).
   Scheduled runs are checked by a 5-second timer and, when finished, notify via `notifications::notify_agent` (clicking opens the conversation).
   Text and background colors use CSS variables with `prefers-color-scheme` for separate light and dark styles.
-- The input field is an AppKit `NSTextView` (Enter sends, Shift+Enter inserts a newline). Its background is an `NSBox` (Custom, 12pt corner radius) filled with `labelColor`
+- The input field is an AppKit `NSTextView` (Enter sends, Shift+Enter inserts a newline; Tab and Shift+Tab move the focus with `selectKeyViewFollowingView` / `selectKeyViewPrecedingView`, Option+Tab inserts a tab, and an input method composing text keeps them). Its background is an `NSBox` (Custom, 12pt corner radius) filled with `labelColor`
   at `INPUT_FILL_ALPHA` (0.06), with a border at `INPUT_BORDER_ALPHA` (0.14).
   The outer margin is `INPUT_MARGIN` (12pt), matching the conversation's side margins. The placeholder sits at the same position as typed text.
   The send button is at the bottom right and uses the accent color only when there is input or when it acts as stop. Writing Tools is available only from the context menu.

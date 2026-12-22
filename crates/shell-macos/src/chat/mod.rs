@@ -332,18 +332,27 @@ define_class!(
     }
 
     unsafe impl NSTextViewDelegate for ChatPanel {
-        /// Enter sends; Shift+Enter (or Option+Enter) inserts a newline.
+        /// Enter sends; Shift+Enter (or Option+Enter) inserts a newline. Tab and Shift+Tab move the
+        /// focus (Option+Tab inserts a tab). Not called while an input method composes text.
         #[unsafe(method(textView:doCommandBySelector:))]
-        fn text_view_do_command(&self, _text_view: &NSTextView, selector: Sel) -> bool {
+        fn text_view_do_command(&self, text_view: &NSTextView, selector: Sel) -> bool {
             let newline = selector == sel!(insertNewline:);
             let modifiers = NSApplication::sharedApplication(self.mtm())
                 .currentEvent()
                 .map_or(NSEventModifierFlags::empty(), |event| event.modifierFlags());
             let send = newline && !modifiers.contains(NSEventModifierFlags::Shift);
+            let next = selector == sel!(insertTab:);
+            let previous = selector == sel!(insertBacktab:);
             if send {
                 self.send_or_stop();
+            } else if let Some(window) = text_view.window().filter(|_| next || previous) {
+                if next {
+                    window.selectKeyViewFollowingView(text_view);
+                } else {
+                    window.selectKeyViewPrecedingView(text_view);
+                }
             }
-            send
+            send || next || previous
         }
     }
 
