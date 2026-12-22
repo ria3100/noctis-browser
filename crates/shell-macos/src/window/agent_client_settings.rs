@@ -21,12 +21,15 @@ use objc2_app_kit::{
 use objc2_foundation::{NSArray, NSPoint, NSRect, NSSize, NSString, NSURL};
 
 use super::WindowController;
+use super::settings_panes::POPUP_WIDTH;
 use super::settings_window::{Pane, Row, Section};
 use crate::agent::client_config::{self, Client};
 use crate::agent::clients;
 use crate::cocoa::TargetAction as _;
 
 const CONNECT_LINE_SPACING: f64 = 8.0;
+/// Widest the pop-up of spaces for the `NOCTIS_CONNECT_SPACE` line grows to fit its choices.
+const CONNECT_POPUP_MAX_WIDTH: f64 = 300.0;
 
 /// Width of the text showing what registering adds.
 const SNIPPET_WIDTH: f64 = 420.0;
@@ -157,7 +160,25 @@ impl WindowController {
             .iter()
             .position(|t| *t == ConnectTarget::Space(current.clone()))
             .unwrap_or(0);
-        let popup = self.settings_popup(&names, selected, sel!(agentConnectSpaceChanged:));
+        let popup = crate::ui::form::popup(
+            mtm,
+            &names,
+            selected,
+            self,
+            sel!(agentConnectSpaceChanged:),
+            POPUP_WIDTH,
+        );
+        // Wide enough for the longest choice up to a limit; longer ones are read in the tooltip.
+        let fitted = popup
+            .intrinsicContentSize()
+            .width
+            .clamp(POPUP_WIDTH, CONNECT_POPUP_MAX_WIDTH);
+        for constraint in &popup.constraints() {
+            if constraint.firstAttribute() == objc2_app_kit::NSLayoutAttribute::Width {
+                constraint.setConstant(fitted);
+            }
+        }
+        popup.setToolTip(popup.titleOfSelectedItem().as_deref());
         let title = tr!("agent-clients-connect-space");
         popup.setAccessibilityLabel(Some(&NSString::from_str(&title)));
         let line = NSTextField::labelWithString(
@@ -181,7 +202,7 @@ impl WindowController {
         );
         value.setSpacing(CONNECT_LINE_SPACING);
         let control = NSStackView::stackViewWithViews(
-            &NSArray::from_slice(&[&*popup, &*value as &NSView]),
+            &NSArray::from_slice(&[&*popup as &NSView, &*value as &NSView]),
             mtm,
         );
         control.setOrientation(objc2_app_kit::NSUserInterfaceLayoutOrientation::Vertical);
@@ -195,7 +216,9 @@ impl WindowController {
         }
     }
 
-    pub(super) fn show_connect_line(&self, index: isize) {
+    pub(super) fn show_connect_line(&self, popup: &NSPopUpButton) {
+        popup.setToolTip(popup.titleOfSelectedItem().as_deref());
+        let index = popup.indexOfSelectedItem();
         if let Some((field, lines)) = &*self.ivars().connect_lines.borrow()
             && let Some(line) = usize::try_from(index).ok().and_then(|i| lines.get(i))
         {

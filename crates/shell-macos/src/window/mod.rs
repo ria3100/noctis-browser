@@ -2353,7 +2353,7 @@ define_class!(
 
         #[unsafe(method(agentConnectSpaceChanged:))]
         fn agent_connect_space_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
-            self.show_connect_line(sender.indexOfSelectedItem());
+            self.show_connect_line(sender);
         }
 
         #[unsafe(method(copyAgentConnectSpace:))]
