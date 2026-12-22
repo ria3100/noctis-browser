@@ -3,7 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! Terminal content kept across quitting and closing: each terminal's folder and text. A restored
-//! terminal starts a new shell in that folder with the old text above a separator line.
+//! terminal starts a new shell in that folder with the old text above a separator line. Folders
+//! inside the space's working folder are kept relative to it, so they survive key changes.
 //!
 //! At quit the text goes to files next to the session file (only when the session is saved);
 //! closed terminals are kept in memory for Develop > Recently Closed Terminals.
@@ -22,6 +23,7 @@ use crate::cocoa::{TargetAction as _, menu_item};
 use crate::session::SavedTerminal;
 use crate::space::SpaceId;
 use crate::terminal::TerminalView;
+use noctis_core::working_folder::SavedFolder;
 
 /// Lines of text kept per terminal.
 const MAX_LINES: usize = 2000;
@@ -36,8 +38,18 @@ const FILE_MODE: u32 = 0o600;
 
 #[derive(Clone, Default)]
 pub struct Restore {
-    pub directory: Option<PathBuf>,
+    /// Relative folders are inside `space`'s working folder.
+    pub directory: Option<SavedFolder>,
+    pub space: Option<SpaceId>,
     pub text: String,
+}
+
+impl Restore {
+    /// The folder to start in, with the space's current keys.
+    pub fn folder(&self) -> Option<PathBuf> {
+        let working = self.space.as_ref().and_then(crate::space::working_folder);
+        self.directory.as_ref()?.resolve(working.as_deref())
+    }
 }
 
 struct Closed {
@@ -53,16 +65,28 @@ thread_local! {
     static SERIAL: Cell<u32> = const { Cell::new(0) };
     /// Newest first.
     static RECENT: RefCell<Vec<Closed>> = const { RefCell::new(Vec::new()) };
+    /// Working folders moved by key changes in this run, oldest first. Shells keep reporting the
+    /// old path of the folder they are in.
+    static MOVES: RefCell<Vec<(PathBuf, PathBuf)>> = const { RefCell::new(Vec::new()) };
 }
 
-/// The terminal's folder and text (or its restore still waiting for the shell to start).
-pub(crate) fn capture(view: &TerminalView) -> Option<Restore> {
+/// The folder and text of a terminal of `space` (or its restore still waiting for the shell to
+/// start).
+pub(crate) fn capture(view: &TerminalView, space: Option<&SpaceId>) -> Option<Restore> {
     if let Some(pending) = view.pending_restore() {
         return Some(pending);
     }
     let text = last_lines(&view.screen_text()?);
-    let directory = view.shell_directory();
-    (!text.is_empty() || directory.is_some()).then_some(Restore { directory, text })
+    let working = space.and_then(crate::space::working_folder);
+    let directory = view.shell_directory().map(|dir| {
+        let dir = MOVES.with_borrow(|moves| noctis_core::working_folder::follow_moves(&dir, moves));
+        SavedFolder::new(&dir, working.as_deref())
+    });
+    (!text.is_empty() || directory.is_some()).then(|| Restore {
+        directory,
+        space: space.cloned(),
+        text,
+    })
 }
 
 /// The last `MAX_LINES` lines, without trailing blank lines.
@@ -108,9 +132,9 @@ pub(crate) fn capturing() -> bool {
     CAPTURING.with(Cell::get)
 }
 
-/// Stores `view`'s content for the session being saved at quit.
-pub(crate) fn save(view: &TerminalView) -> Option<SavedTerminal> {
-    Some(save_restore(&capture(view)?))
+/// Stores the content of `view`, a terminal of `space`, for the session being saved at quit.
+pub(crate) fn save(view: &TerminalView, space: Option<&SpaceId>) -> Option<SavedTerminal> {
+    Some(save_restore(&capture(view, space)?))
 }
 
 pub(crate) fn save_restore(restore: &Restore) -> SavedTerminal {
@@ -138,12 +162,13 @@ pub(crate) fn save_restore(restore: &Restore) -> SavedTerminal {
         })
         .flatten();
     SavedTerminal {
-        directory: restore.directory.as_ref().map(|d| d.display().to_string()),
+        directory: restore.directory.as_ref().map(SavedFolder::to_saved),
         content,
     }
 }
 
-pub(crate) fn load(saved: &SavedTerminal) -> Restore {
+/// Reads a saved terminal of `space`.
+pub(crate) fn load(saved: &SavedTerminal, space: Option<&SpaceId>) -> Restore {
     let text = saved
         .content
         .as_deref()
@@ -151,7 +176,8 @@ pub(crate) fn load(saved: &SavedTerminal) -> Restore {
         .and_then(|name| std::fs::read_to_string(directory()?.join(name)).ok())
         .unwrap_or_default();
     Restore {
-        directory: saved.directory.as_ref().map(PathBuf::from),
+        directory: saved.directory.as_deref().and_then(SavedFolder::from_saved),
+        space: space.cloned(),
         text,
     }
 }
@@ -175,7 +201,7 @@ pub(crate) fn clear() {
 
 /// Keeps a user-closed terminal for Develop > Recently Closed Terminals.
 pub(crate) fn remember_closed(view: &TerminalView, space: Option<&SpaceId>) {
-    let Some(restore) = capture(view) else {
+    let Some(restore) = capture(view, space) else {
         return;
     };
     let title = view.shell_title().unwrap_or_default();
@@ -193,6 +219,11 @@ pub(crate) fn remember_closed(view: &TerminalView, space: Option<&SpaceId>) {
     });
 }
 
+/// Records that a key change moved a working folder (or a profile's folder of them).
+pub(crate) fn folder_moved(from: PathBuf, to: PathBuf) {
+    MOVES.with_borrow_mut(|moves| moves.push((from, to)));
+}
+
 /// Drops closed terminals of a deleted space.
 pub(crate) fn forget_space(space: &SpaceId) {
     RECENT.with_borrow_mut(|recent| recent.retain(|closed| closed.space.as_ref() != Some(space)));
@@ -208,11 +239,7 @@ pub(crate) fn fill_menu(menu: &NSMenu, mtm: MainThreadMarker) {
     let controller = crate::window::front_controller().filter(|c| !c.is_private());
     RECENT.with_borrow(|recent| {
         for (index, closed) in recent.iter().enumerate() {
-            let folder = closed
-                .restore
-                .directory
-                .as_ref()
-                .map(|d| d.display().to_string());
+            let folder = closed.restore.folder().map(|d| d.display().to_string());
             let title = if closed.title.is_empty() {
                 folder.clone().unwrap_or_default()
             } else {

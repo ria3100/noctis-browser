@@ -7,18 +7,18 @@
 //! It pipes stdin/stdout to the Noctis socket line by line without interpreting MCP.
 //! The first line carries the session token; Noctis derives the session and space from it,
 //! so neither the agent nor this program can choose which space it touches. Without a token,
-//! the space is the one the user named in `NOCTIS_SPACE` or chose as the default, and the user
+//! the space is the one the user named in `NOCTIS_CONNECT_SPACE` or chose as the default, and the user
 //! approves each program for each space.
 //!
 //! Environment variables:
 //! - `NOCTIS_AGENT_TOKEN`: session token. If unset (registered in an external agent's config),
 //!   sends `noctis-agent-client` instead; Noctis inspects the parent process and asks the user
 //!   for approval the first time the program connects to each space.
-//! - `NOCTIS_SPACE`: without a token, the key of the space to connect to (set in the space's
-//!   settings in Noctis). If unset or empty, the default space chosen in Noctis Settings > Agent.
+//! - `NOCTIS_CONNECT_SPACE`: without a token, the space to connect to as `profile/space` keys
+//!   (set in Noctis). If unset or empty, the default space chosen in Noctis Settings > Agent.
 //! - `NOCTIS_AGENT_SESSION`: without a token, the conversation to connect to (from Copy Connection
 //!   Settings). It is not a secret: the program still needs the user's approval for its space.
-//!   It decides the space; `NOCTIS_SPACE` is then ignored.
+//!   It decides the space; `NOCTIS_CONNECT_SPACE` is then ignored.
 //! - `NOCTIS_AGENT_SOCKET`: socket path. If unset, tries sockets in
 //!   `~/Library/Application Support/noctis/agent/`, launching Noctis in the background when none
 //!   answers.
@@ -66,7 +66,7 @@ fn main() -> ExitCode {
             hello.push(' ');
             hello.push_str(&session);
         }
-        if let Some(space) = variable("NOCTIS_SPACE").map(|s| s.trim().to_owned()) {
+        if let Some(space) = variable("NOCTIS_CONNECT_SPACE").map(|s| s.trim().to_owned()) {
             hello.push_str(" space=");
             hello.push_str(&space);
         }
@@ -169,12 +169,21 @@ fn launch_noctis() -> bool {
         .is_ok_and(|status| status.success())
 }
 
+/// The `profile/space` values Noctis sent, comma-separated.
+fn space_list(detail: &str) -> String {
+    detail.split_whitespace().collect::<Vec<_>>().join(", ")
+}
+
 fn refusal_message(reason: &str) -> String {
     let (reason, detail) = reason.split_once(' ').unwrap_or((reason, ""));
     match reason {
+        "malformed-space" => format!(
+            "{ACTION_NEEDED} NOCTIS_CONNECT_SPACE must be a profile key and a space key joined by a slash, such as personal/main. Set it to one of these, or remove it to connect to the default space: {}",
+            space_list(detail)
+        ),
         "unknown-space" => format!(
-            "{ACTION_NEEDED} no Noctis space has the key in NOCTIS_SPACE. Set NOCTIS_SPACE to one of these space keys (shown in each space's Edit Space sheet in Noctis), or remove it to connect to the default space: {}",
-            detail.split_whitespace().collect::<Vec<_>>().join(", ")
+            "{ACTION_NEEDED} no Noctis space has the keys in NOCTIS_CONNECT_SPACE. Set it to one of these (profile key/space key), or remove it to connect to the default space: {}",
+            space_list(detail)
         ),
         "connections-off" => format!(
             "{ACTION_NEEDED} agent connections are turned off in Noctis. Turn on Allow Agent Connections in Noctis Settings > Agent > External Agents, then reconnect."

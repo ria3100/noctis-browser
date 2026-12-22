@@ -1,4 +1,5 @@
 spaces-personal = 个人
+spaces-main = 主空间
 
 spaces-new-tab = 新建标签页
 spaces-new-space = 新建空间…
@@ -24,7 +25,7 @@ spaces-editor-name-placeholder = 工作
 spaces-editor-key = 键：
 spaces-editor-key-note =
     可使用小写字母、数字、- 和 _。
-    用于工作文件夹（~/noctis/…）和外部智能体的环境变量 NOCTIS_SPACE。
+    用于工作文件夹（~/.noctis/…），并与配置文件的键一起用于外部智能体的 NOCTIS_CONNECT_SPACE（配置文件/空间）。
 spaces-editor-key-taken = 此键已被其他空间使用。
 spaces-editor-key-folder-exists = 已存在使用此键的工作文件夹。
 spaces-editor-icon = 图标：
@@ -60,3 +61,10 @@ spaces-color-yellow = 黄色
 spaces-color-green = 绿色
 spaces-color-teal = 蓝绿色
 spaces-color-gray = 灰色
+spaces-show-working-folder = 在访达中显示工作文件夹
+spaces-working-folder-failed = 无法创建工作文件夹
+spaces-key-change-failed = 无法更改键
+spaces-key-change-folder-exists = { $path } 处已存在项目，因此未重命名工作文件夹。键未更改。
+spaces-key-change-move-failed = 无法重命名工作文件夹，因此键未更改：{ $error }
+spaces-key-change-save-failed = 无法保存更改，因此已将工作文件夹恢复原样，键未更改：{ $error }
+spaces-key-change-restore-failed = 无法保存更改，也无法将工作文件夹恢复原样。工作文件夹现在位于 { $path }。（{ $error }）

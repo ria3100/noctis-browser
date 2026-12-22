@@ -6,7 +6,7 @@
 //!
 //! External configs contain no token. The relay (`noctis-agent`) sends `CLIENT_HELLO` instead, and Noctis
 //! identifies the connecting program from the parent process of the socket peer. The space is the one
-//! whose key the relay passes from `NOCTIS_SPACE`, else the default space chosen in the agent settings.
+//! whose `profile/space` keys the relay passes from `NOCTIS_CONNECT_SPACE`, else the default space chosen in the agent settings.
 //! Each program is approved by the user once per space; it then connects to that space's external agent
 //! session without asking again (revocable in the agent settings). Programs are identified by path,
 //! plus the script path for interpreters such as node.
@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 
 use super::SessionId;
 use super::server::Refusal;
-use crate::space::SpaceId;
+use crate::space::{ConnectNameError, SpaceId};
 
 /// First line the relay sends in place of a token.
 pub(super) const CLIENT_HELLO: &str = "noctis-agent-client";
@@ -32,7 +32,7 @@ pub(super) const CLIENT_HELLO: &str = "noctis-agent-client";
 /// NSUserDefaults key; a JSON array.
 const DEFAULTS_CLIENTS: &str = "AgentClients";
 
-/// NSUserDefaults key; the id of the space agents connect to without `NOCTIS_SPACE`.
+/// NSUserDefaults key; the id of the space agents connect to without `NOCTIS_CONNECT_SPACE`.
 const DEFAULTS_DEFAULT_SPACE: &str = "AgentDefaultSpace";
 
 /// Prefix of the space key in the hello line.
@@ -398,7 +398,7 @@ thread_local! {
 }
 
 /// What follows `CLIENT_HELLO`: the conversation key from `NOCTIS_AGENT_SESSION` and the space key
-/// from `NOCTIS_SPACE` (`<session> space=<key>`, both optional).
+/// from `NOCTIS_CONNECT_SPACE` (`<session> space=<profile>/<space>`, both optional).
 pub(super) fn parse_hello(rest: &str) -> (Option<String>, Option<String>) {
     let rest = rest.trim();
     let (session, space) = match rest.strip_prefix(HELLO_SPACE) {
@@ -412,7 +412,7 @@ pub(super) fn parse_hello(rest: &str) -> (Option<String>, Option<String>) {
     (text(session), space.and_then(text))
 }
 
-/// Space agents connect to without `NOCTIS_SPACE`: the chosen one if it still exists, else the first.
+/// Space agents connect to without `NOCTIS_CONNECT_SPACE`: the chosen one if it still exists, else the first.
 pub(crate) fn default_space() -> SpaceId {
     let chosen = if crate::profile::is_temporary() {
         TEMPORARY_DEFAULT_SPACE.with(|d| d.borrow().clone())
@@ -525,7 +525,7 @@ thread_local! {
 
 /// Checks approval, asking the user if needed (main thread), and sends the session to connect
 /// to on `reply`. `requested` is the key of an external agent conversation to connect to instead of
-/// the approval's own; it decides the space. Otherwise `space_key` (from `NOCTIS_SPACE`) does, else
+/// the approval's own; it decides the space. Otherwise `space_key` (from `NOCTIS_CONNECT_SPACE`) does, else
 /// the default space.
 pub(super) fn authorize(
     client: Client,
@@ -608,13 +608,15 @@ fn target(
         return Ok((Some(id), space));
     }
     let space = match space_key {
-        Some(key) => {
-            crate::space::by_key(key)
-                .ok_or_else(|| {
-                    Refusal::UnknownSpace(crate::space::all().into_iter().map(|s| s.key).collect())
-                })?
-                .id
-        }
+        Some(value) => match crate::space::by_connect_name(value) {
+            Ok(space) => space.id,
+            Err(ConnectNameError::Malformed) => {
+                return Err(Refusal::MalformedSpace(crate::space::connect_names()));
+            }
+            Err(ConnectNameError::Unknown) => {
+                return Err(Refusal::UnknownSpace(crate::space::connect_names()));
+            }
+        },
         None => default_space(),
     };
     Ok((None, space))

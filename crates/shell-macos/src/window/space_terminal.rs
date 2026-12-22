@@ -4,7 +4,7 @@
 
 //! Space terminals: any number per space (via "+"), separate from per-tab terminals.
 //!
-//! Shells start in the space's working folder (`~/noctis/<space key>`) and keep
+//! Shells start in the space's working folder (`~/.noctis/<profile key>/<space key>`) and keep
 //! running until the app quits or the space is deleted. The strip atop the bottom terminal panel
 //! switches between the active tab's terminal ("Page") and the space terminals; while a space
 //! terminal is selected, the panel stays open when switching tabs within the space.
@@ -20,11 +20,6 @@ use crate::space::SpaceId;
 use crate::terminal::{self, TerminalView};
 use crate::ui::is_same_object;
 
-const WORK_ROOT: &str = "noctis";
-
-/// Under the temp folder, so the temporary profile never writes to the user's home.
-const TEMPORARY_WORK_ROOT: &str = "noctis-spaces";
-
 #[derive(Default)]
 pub(crate) struct SpaceTerminals {
     pub(super) views: Vec<Retained<TerminalView>>,
@@ -32,21 +27,6 @@ pub(crate) struct SpaceTerminals {
     pub(super) selected: Option<usize>,
     /// Whether the selection is shown; closing the panel clears it, reopening shows the selection again.
     pub(super) open: bool,
-}
-
-/// Working folder of the space with `key` (see `Space::key`).
-pub(crate) fn space_directory(key: &str) -> Option<PathBuf> {
-    let root = if crate::profile::is_temporary() {
-        std::env::temp_dir().join(TEMPORARY_WORK_ROOT)
-    } else {
-        PathBuf::from(std::env::var_os("HOME")?).join(WORK_ROOT)
-    };
-    Some(root.join(key))
-}
-
-/// Working folder of the space with `id`.
-pub(crate) fn work_directory(id: &SpaceId) -> Option<PathBuf> {
-    space_directory(&crate::space::get(id)?.key)
 }
 
 /// AGENTS.md for agents; `{space}` is replaced with the space name. Files in the working folder are in English.
@@ -60,7 +40,7 @@ You were started from a terminal inside Noctis (the terminal at the bottom of th
 
 - macOS. The shell is the user's default shell.
 - This folder is the working area for this space. Put your output (notes, research, scripts) here.
-- Do not touch the folders of other spaces (the other folders under ~/noctis/).
+- Do not touch the folders of other spaces (the other folders under ~/.noctis/).
 
 ## Browser
 
@@ -162,7 +142,7 @@ fn write_templates(dir: &std::path::Path, space_name: &str) {
 /// Called at launch: adds missing files to existing space folders without creating new folders.
 pub(crate) fn fill_space_folders() {
     for space in crate::space::all() {
-        if let Some(dir) = space_directory(&space.key)
+        if let Some(dir) = crate::space::working_folder(&space.id)
             && dir.is_dir()
         {
             write_templates(&dir, &space.name);
@@ -170,29 +150,16 @@ pub(crate) fn fill_space_folders() {
     }
 }
 
-fn prepare_space_folder(space_id: &SpaceId) -> Option<PathBuf> {
+/// Creates the space's working folder and adds missing template files.
+pub(crate) fn prepare_space_folder(space_id: &SpaceId) -> Option<PathBuf> {
     let space = crate::space::get(space_id)?;
-    let dir = space_directory(&space.key)?;
+    let dir = crate::space::working_folder(space_id)?;
     if let Err(error) = std::fs::create_dir_all(&dir) {
         eprintln!("noctis: could not create the space's work folder: {error}");
         return None;
     }
     write_templates(&dir, &space.name);
     Some(dir)
-}
-
-/// Renames the working folder to match a changed key, unless the target already exists.
-/// Running shells follow the folder.
-pub(crate) fn rename_space_directory(old_key: &str, new_key: &str) {
-    let (Some(old), Some(new)) = (space_directory(old_key), space_directory(new_key)) else {
-        return;
-    };
-    if old == new || !old.is_dir() || new.exists() {
-        return;
-    }
-    if let Err(error) = std::fs::rename(&old, &new) {
-        eprintln!("noctis: could not rename the space's work folder: {error}");
-    }
 }
 
 impl WindowController {
@@ -376,7 +343,8 @@ impl WindowController {
             .iter()
             .flat_map(|(space, entry)| {
                 entry.views.iter().filter_map(move |view| {
-                    crate::terminal_restore::save(view).map(|saved| (space.clone(), saved))
+                    crate::terminal_restore::save(view, Some(space))
+                        .map(|saved| (space.clone(), saved))
                 })
             })
             .collect()

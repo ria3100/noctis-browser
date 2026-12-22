@@ -101,7 +101,7 @@ pub(super) fn string_map(value: &Value) -> std::collections::BTreeMap<String, St
 pub(super) fn work_folder(call: &Call) -> Result<PathBuf, String> {
     let space = with_session(call.session, |s| s.space().to_owned())
         .ok_or_else(|| "this session has ended".to_owned())?;
-    crate::window::space_terminal::work_directory(&space)
+    crate::space::working_folder(&space)
         .ok_or_else(|| "the working folder is not available".to_owned())
 }
 

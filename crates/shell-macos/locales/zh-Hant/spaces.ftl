@@ -1,4 +1,5 @@
 spaces-personal = 個人
+spaces-main = 主要
 
 spaces-new-tab = 新增標籤頁
 spaces-new-space = 新增空間…
@@ -24,7 +25,7 @@ spaces-editor-name-placeholder = 工作
 spaces-editor-key = 鍵：
 spaces-editor-key-note =
     可使用小寫字母、數字、- 和 _。
-    用於工作資料夾（~/noctis/…）和外部代理程式的環境變數 NOCTIS_SPACE。
+    用於工作資料夾（~/.noctis/…），並與設定檔的鍵一起用於外部代理程式的 NOCTIS_CONNECT_SPACE（設定檔/空間）。
 spaces-editor-key-taken = 此鍵已被其他空間使用。
 spaces-editor-key-folder-exists = 已存在使用此鍵的工作資料夾。
 spaces-editor-icon = 圖像：
@@ -60,3 +61,10 @@ spaces-color-yellow = 黃色
 spaces-color-green = 綠色
 spaces-color-teal = 藍綠色
 spaces-color-gray = 灰色
+spaces-show-working-folder = 在 Finder 中顯示工作資料夾
+spaces-working-folder-failed = 無法建立工作資料夾
+spaces-key-change-failed = 無法變更鍵
+spaces-key-change-folder-exists = { $path } 已有項目，因此未重新命名工作資料夾。鍵未變更。
+spaces-key-change-move-failed = 無法重新命名工作資料夾，因此鍵未變更：{ $error }
+spaces-key-change-save-failed = 無法儲存變更，因此已將工作資料夾還原，鍵未變更：{ $error }
+spaces-key-change-restore-failed = 無法儲存變更，也無法還原工作資料夾。工作資料夾目前位於 { $path }。（{ $error }）

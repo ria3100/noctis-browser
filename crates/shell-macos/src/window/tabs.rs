@@ -104,7 +104,7 @@ fn saved_tab_terminal(tab: &Tab) -> Option<session::SavedTerminal> {
     }
     match &tab.terminal {
         Some(view) if view.has_surface() || view.pending_restore().is_some() => {
-            crate::terminal_restore::save(view)
+            crate::terminal_restore::save(view, tab.scope.space())
         }
         _ => tab
             .terminal_restore
@@ -166,7 +166,8 @@ impl WindowController {
                 self.ivars().tabs.borrow_mut().set_collapsed(space, true);
             }
             for (space, terminal) in &saved.space_terminals {
-                self.restore_space_terminal(space, crate::terminal_restore::load(terminal));
+                let restore = crate::terminal_restore::load(terminal, Some(space));
+                self.restore_space_terminal(space, restore);
             }
             let ids: Vec<TabId> = saved
                 .tabs
@@ -440,7 +441,7 @@ impl WindowController {
         let terminal_restore = pending
             .as_ref()
             .and_then(|p| p.terminal_restore.as_ref())
-            .map(crate::terminal_restore::load);
+            .map(|saved| crate::terminal_restore::load(saved, scope.space()));
         let hidden = activation == Activation::Hidden;
         let (chat_open, terminal_open, chat_session) = pending.as_ref().map_or_else(
             || {

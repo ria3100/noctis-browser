@@ -1,4 +1,5 @@
 spaces-personal = Personal
+spaces-main = Main
 
 spaces-new-tab = New Tab
 spaces-new-space = New Space…
@@ -24,7 +25,7 @@ spaces-editor-name-placeholder = Work
 spaces-editor-key = Key:
 spaces-editor-key-note =
     Lowercase letters, numbers, - and _.
-    Used for the working folder (~/noctis/…) and the external agent environment variable NOCTIS_SPACE.
+    Used for the working folder (~/.noctis/…) and, with the profile key, for NOCTIS_CONNECT_SPACE (profile/space) of external agents.
 spaces-editor-key-taken = Another space already uses this key.
 spaces-editor-key-folder-exists = A working folder with this key already exists.
 spaces-editor-icon = Icon:
@@ -60,3 +61,10 @@ spaces-color-yellow = Yellow
 spaces-color-green = Green
 spaces-color-teal = Teal
 spaces-color-gray = Gray
+spaces-show-working-folder = Show Working Folder in Finder
+spaces-working-folder-failed = The working folder could not be created
+spaces-key-change-failed = The key could not be changed
+spaces-key-change-folder-exists = Something already exists at { $path }, so the working folder was not renamed. The key was not changed.
+spaces-key-change-move-failed = The working folder could not be renamed, so the key was not changed: { $error }
+spaces-key-change-save-failed = The change could not be saved, so the working folder was put back and the key was not changed: { $error }
+spaces-key-change-restore-failed = The change could not be saved, and the working folder could not be put back. It is now at { $path }. ({ $error })

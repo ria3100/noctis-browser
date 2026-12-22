@@ -242,7 +242,7 @@ impl WindowController {
         }
         let folder = space
             .as_ref()
-            .and_then(|s| super::space_terminal::space_directory(&s.key));
+            .and_then(|s| crate::space::working_folder(&s.id));
         let count = views.len();
         for (index, view) in views.iter().enumerate() {
             items.push(ItemSpec {

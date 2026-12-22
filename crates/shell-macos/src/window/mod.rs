@@ -2077,6 +2077,14 @@ define_class!(
             }
         }
 
+        /// Opens the space's working folder in Finder, creating it first if needed.
+        #[unsafe(method(showWorkingFolder:))]
+        fn show_working_folder(&self, sender: Option<&AnyObject>) {
+            if let Some(space) = self.space_for_tag(sender_tag(sender)) {
+                self.show_working_folder_of(&space.id);
+            }
+        }
+
         #[unsafe(method(showBlockedPopups:))]
         fn show_blocked_popups_action(&self, sender: &NSView) {
             self.show_blocked_popups(sender);
@@ -2456,7 +2464,7 @@ define_class!(
             // Written as one expression: no early bool return inside define_class!.
             let action = item.action();
             // Private windows have no spaces.
-            let is_space = [sel!(newSpace:), sel!(editSpace:), sel!(deleteSpace:), sel!(toggleChat:), sel!(newSpaceTerminal:)]
+            let is_space = [sel!(newSpace:), sel!(editSpace:), sel!(deleteSpace:), sel!(showWorkingFolder:), sel!(toggleChat:), sel!(newSpaceTerminal:)]
                 .iter()
                 .any(|a| action == Some(*a));
             // AI items need a normal window with an active tab.

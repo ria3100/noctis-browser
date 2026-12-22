@@ -1,4 +1,5 @@
 spaces-personal = Pessoal
+spaces-main = Principal
 
 spaces-new-tab = Nova Aba
 spaces-new-space = Novo Espaço…
@@ -24,7 +25,7 @@ spaces-editor-name-placeholder = Trabalho
 spaces-editor-key = Chave:
 spaces-editor-key-note =
     Letras minúsculas, números, - e _.
-    Usada na pasta de trabalho (~/noctis/…) e na variável de ambiente NOCTIS_SPACE dos agentes externos.
+    Usada na pasta de trabalho (~/.noctis/…) e, com a chave do perfil, em NOCTIS_CONNECT_SPACE (perfil/espaço) dos agentes externos.
 spaces-editor-key-taken = Outro espaço já usa esta chave.
 spaces-editor-key-folder-exists = Já existe uma pasta de trabalho com esta chave.
 spaces-editor-icon = Ícone:
@@ -60,3 +61,10 @@ spaces-color-yellow = Amarelo
 spaces-color-green = Verde
 spaces-color-teal = Verde-azulado
 spaces-color-gray = Cinza
+spaces-show-working-folder = Mostrar Pasta de Trabalho no Finder
+spaces-working-folder-failed = Não foi possível criar a pasta de trabalho
+spaces-key-change-failed = Não foi possível alterar a chave
+spaces-key-change-folder-exists = Já existe um item em { $path }, então a pasta de trabalho não foi renomeada. A chave não foi alterada.
+spaces-key-change-move-failed = Não foi possível renomear a pasta de trabalho, então a chave não foi alterada: { $error }
+spaces-key-change-save-failed = Não foi possível salvar a alteração, então a pasta de trabalho voltou ao lugar e a chave não foi alterada: { $error }
+spaces-key-change-restore-failed = Não foi possível salvar a alteração nem devolver a pasta de trabalho ao lugar. Ela agora está em { $path }. ({ $error })

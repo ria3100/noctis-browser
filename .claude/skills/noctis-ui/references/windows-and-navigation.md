@@ -116,7 +116,8 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
 - Same-site stacks (`window/site_stacks.rs`): tabs outside pinned and folders are grouped by host name when there are 3 or more (once grouped, kept down to 2).
   Headers use the same `FolderHeaderView` and height as folder headers: favicon, name, count, arrow. Tabs inside are indented by `FOLDER_INDENT`,
   with the header name stripped from their titles. Collapsed state is per window and not saved. Settings are NSUserDefaults `TabStacks` (default on) and `TabStacksNever`.
-- Space header context menu (`space_context_menu`, `window/spaces.rs`): new tab, edit, delete, new space, run recipe.
+- Space header context menu (`space_context_menu`, `window/spaces.rs`): new tab, edit, delete, Show Working Folder in Finder, new space, run recipe.
+  Key changes go through `user_profile::change_key` (folder rename, then registry save, folder moved back on failure); failures are shown in an alert after the editor sheet closes.
 - Space editor sheet (`present_space_editor`, `window/spaces.rs`): an NSAlert with a form accessory: Name, Key, Icon and Color rows
   (labels right-aligned in 70pt, fields 220pt). Under the key field a small wrapping note (two lines in the catalog; its height is measured from the text at the field width, `key_note`) gives the key rules, replaced by a red
   "already used" or "folder exists" message; the confirm button is enabled only with a non-blank name and an accepted key (`Editor::refresh`).
@@ -169,7 +170,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
 - A tab's terminal shell also starts in the working folder of the tab's space and receives the environment variable with the key for connecting to Noctis (`prepare_tab_terminal`; private windows start in the home folder and get no key).
 - Notifications when a terminal command finishes are in `window/terminal_notify.rs` (receives libghostty's COMMAND_FINISHED; clicking calls `open_notified_terminal`).
 - The sheet for File > Import from Other Browsers… (「ファイル」>「ほかのブラウザから取り込む…」) is `window/browser_import.rs` (import logic in `noctis_storage::import`).
-- Space terminals (`window/space_terminal.rs`): each space can have any number, added with "+", started in `~/noctis/<space key>` (`space_directory`; `Space::key`, set in the space editor sheet; under a temporary folder with a temporary profile).
+- Space terminals (`window/space_terminal.rs`): each space can have any number, added with "+", started in `~/.noctis/<profile key>/<space key>` (`space::working_folder`, built by `noctis_core::working_folder::path`; `Space::key`, set in the space editor sheet; under a temporary folder with a temporary profile).
   A strip at the top of the frame (`window/terminal_strip.rs`, an `NSStackView` of `STRIP_HEIGHT` 24pt) lists "Page" (the current tab's terminal,
   with favicon), the space terminals (space icon and color, "Personal 1", etc.), and "+" (`secondary_symbol_button`)
   (`refresh_terminal_strip`). Items (`StripItem`, an `NSBox` subclass) look like sidebar tab rows, with 8pt corners;
@@ -222,7 +223,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   the command palette collects items from the menu bar, so recipes appear there too) and "Run Recipe" in the context menu of a space header in the sidebar
   (only that space's recipes). The agent column's "…" menu has "Make This Conversation a Recipe…" (「この会話をレシピにする…」).
 - "External Agents" (「外部のエージェント」) in the "Agent" settings pane (`window/agent_client_settings.rs`). After the Allow agent connections switch, "Default space" (「既定のスペース」) is a popup of spaces
-  (NSUserDefaults `AgentDefaultSpace`; used when `NOCTIS_SPACE` is unset). Rows for Claude Code, Claude Desktop, Codex, Cursor, Gemini CLI and OpenCode
+  (NSUserDefaults `AgentDefaultSpace`; used when `NOCTIS_CONNECT_SPACE` is unset). Rows for Claude Code, Claude Desktop, Codex, Cursor, Gemini CLI and OpenCode
   have "Register" (「登録」, confirmed in a sheet showing the file and the snippet in a monospaced accessory) or "Re-register" (「登録し直す」; when a Noctis in another location is registered);
   once registered, a pull-down "…" button (tooltip 「その他」) with "Show Added Content", "Show in Finder" and "Unregister". A failed change shows the snippet with "Copy" / "Close". Then rows for approved programs, one per program and space
   (name (space), path, "Revoke" (「取り消す」)). Config writing is in `agent/client_config.rs`.

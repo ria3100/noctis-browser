@@ -1168,9 +1168,13 @@ pub(crate) fn on_main(work: impl FnOnce() + Send + 'static) {
 /// - `NOCTIS_AGENT_DEBUG_SHOW_CHAT`: open the chat in the front window at startup.
 /// - `NOCTIS_AGENT_DEBUG_EXTERNAL=<space>`: create an external-agent session and print its key and token.
 ///
-/// `<space>` is a space key.
+/// `<space>` is a space as `profile/space` keys (as in `NOCTIS_CONNECT_SPACE`).
 pub(crate) fn start_debug_session() {
-    let space_of = |key: &str| crate::space::by_key(key.trim()).map(|space| space.id);
+    let space_of = |value: &str| {
+        crate::space::by_connect_name(value)
+            .ok()
+            .map(|space| space.id)
+    };
     if let Ok(space) = std::env::var("NOCTIS_AGENT_DEBUG_EXTERNAL")
         && let Some(space) = space_of(&space)
         && let Some(id) = create_session(&space, AgentKind::External)

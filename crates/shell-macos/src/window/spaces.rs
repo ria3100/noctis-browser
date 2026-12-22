@@ -16,16 +16,15 @@ use objc2_app_kit::{
     NSBox, NSBoxType, NSButton, NSColor, NSControl, NSEvent, NSFont, NSFontWeightSemibold,
     NSImageSymbolConfiguration, NSImageView, NSLayoutConstraintOrientation, NSLineBreakMode,
     NSMenu, NSModalResponse, NSPopUpButton, NSResponder, NSStackView, NSTextField, NSTitlePosition,
-    NSView,
+    NSView, NSWorkspace,
 };
-use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
+use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURL};
 
 use crate::cocoa::{TargetAction, menu_item};
 use crate::library;
 use crate::space::{self, ColorStyle as _, ProfileId, SYMBOLS, Scope, Space, SpaceColor, SpaceId};
 use crate::ui::{is_same_object, secondary_symbol_button, symbol_image};
 use crate::window::sidebar::{FAVICON_SIZE, TabRow};
-use crate::window::space_terminal::space_directory;
 use crate::window::tabs::Teardown;
 use crate::window::{Tab, tab_groups};
 use crate::window::{TabId, WindowController, all_controllers, controller_for_view};
@@ -58,21 +57,29 @@ struct Editor {
     note: Weak<NSTextField>,
     /// The edited space; `None` when creating.
     space: Option<Space>,
+    /// The profile the space is in; `None` while creating one with a new profile.
+    profile: Option<ProfileId>,
     /// While creating, the key follows the name until the key is edited.
     key_follows_name: bool,
 }
 
 impl Editor {
-    /// The key is accepted if valid and unused, or unchanged (keys saved before the rules). A
-    /// changed key of an existing space must not name an existing folder, which it would adopt.
+    /// The key is accepted if unchanged, or valid and unused in the profile. A changed key of an
+    /// existing space must not name an existing folder, which the rename would refuse.
     fn key_problem(&self, key: &str) -> Option<String> {
         if self.space.as_ref().is_some_and(|s| s.key == key) {
             None
         } else if !space::is_valid_key(key) {
             Some(tr!("spaces-editor-key-note"))
-        } else if space::key_taken(key, self.space.as_ref().map(|s| &s.id)) {
+        } else if space::key_taken(
+            self.profile.as_ref(),
+            key,
+            self.space.as_ref().map(|s| &s.id),
+        ) {
             Some(tr!("spaces-editor-key-taken"))
-        } else if self.space.is_some() && space_directory(key).is_some_and(|dir| dir.exists()) {
+        } else if self.space.as_ref().is_some_and(|s| {
+            space::working_folder_with_key(&s.id, key).is_some_and(|dir| dir.exists())
+        }) {
             Some(tr!("spaces-editor-key-folder-exists"))
         } else {
             None
@@ -124,7 +131,8 @@ pub(super) fn editor_text_changed(control: &NSControl) {
                     && let Some(key) = editor.key.load()
                 {
                     let name = control.stringValue().to_string();
-                    let suggested = space::suggested_key(&name).unwrap_or_default();
+                    let suggested =
+                        space::suggested_key(editor.profile.as_ref(), &name).unwrap_or_default();
                     key.setStringValue(&NSString::from_str(&suggested));
                 }
             } else {
@@ -384,6 +392,7 @@ impl WindowController {
             (tr!("spaces-new-tab"), sel!(newTabInSpace:)),
             (tr!("spaces-edit-menu"), sel!(editSpace:)),
             (tr!("spaces-delete-menu"), sel!(deleteSpace:)),
+            (tr!("spaces-show-working-folder"), sel!(showWorkingFolder:)),
             (tr!("spaces-new-space"), sel!(newSpace:)),
         ] {
             let item = menu_item(mtm, &title, None, "");
@@ -663,6 +672,7 @@ impl WindowController {
 
     pub(crate) fn present_edit_space(&self, space: &Space) {
         let original = space.clone();
+        let this = self.retain();
         self.present_space_editor(
             &tr!("spaces-edit-title"),
             &tr!("spaces-save"),
@@ -670,19 +680,44 @@ impl WindowController {
             &space.symbol,
             space.color,
             move |name, key, symbol, color| {
-                let updated = space::update(&Space {
+                let _ = space::update(&Space {
                     name: name.to_owned(),
-                    key: key.to_owned(),
                     symbol: symbol.to_owned(),
                     color,
                     ..original.clone()
                 });
-                if updated.is_ok() {
-                    crate::window::space_terminal::rename_space_directory(&original.key, key);
-                    spaces_changed();
+                if key != original.key {
+                    let owner = crate::user_profile::KeyOwner::Space(&original.id);
+                    if let Err(error) = crate::user_profile::change_key(&owner, key) {
+                        this.show_key_change_error(&error);
+                    }
                 }
+                spaces_changed();
             },
         );
+    }
+
+    pub(crate) fn show_working_folder_of(&self, space: &SpaceId) {
+        let Some(folder) = crate::window::space_terminal::prepare_space_folder(space) else {
+            let alert = NSAlert::new(self.mtm());
+            alert.setAlertStyle(NSAlertStyle::Warning);
+            alert.setMessageText(&NSString::from_str(&tr!("spaces-working-folder-failed")));
+            self.present_alert_sheet(&alert, |_| {});
+            return;
+        };
+        let url = NSURL::fileURLWithPath(&NSString::from_str(&folder.to_string_lossy()));
+        NSWorkspace::sharedWorkspace().openURL(&url);
+    }
+
+    /// Tells the user why a key was not changed. Shown after the editor sheet closes.
+    fn show_key_change_error(&self, error: &crate::user_profile::KeyChangeError) {
+        eprintln!("noctis: could not change the key: {error:?}");
+        let alert = NSAlert::new(self.mtm());
+        alert.setAlertStyle(NSAlertStyle::Warning);
+        alert.setMessageText(&NSString::from_str(&tr!("spaces-key-change-failed")));
+        alert.setInformativeText(&NSString::from_str(&error.message()));
+        let this = self.retain();
+        crate::cocoa::after(0.0, move || this.present_alert_sheet(&alert, |_| {}));
     }
 
     /// Sheet for name, key, icon and color of `space` (a new one if `None`); `done` is called
@@ -759,6 +794,9 @@ impl WindowController {
             key: Weak::from_retained(&key_field),
             note: Weak::from_retained(&note),
             space: space.cloned(),
+            profile: space
+                .map(|s| s.profile.clone())
+                .or_else(|| shared_profile_for_debugging(self)),
             key_follows_name: space.is_none(),
         };
         editor.refresh();

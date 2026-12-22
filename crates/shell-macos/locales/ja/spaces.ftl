@@ -1,4 +1,5 @@
 spaces-personal = Personal
+spaces-main = メイン
 
 spaces-new-tab = 新しいタブ
 spaces-new-space = 新しいスペース…
@@ -23,7 +24,7 @@ spaces-editor-name-placeholder = Work
 spaces-editor-key = キー:
 spaces-editor-key-note =
     英小文字・数字・-・_ が使えます。
-    作業フォルダ（~/noctis/…）と、外部エージェントの環境変数 NOCTIS_SPACE に使います。
+    作業フォルダ（~/.noctis/…）と、外部エージェントの環境変数 NOCTIS_CONNECT_SPACE（プロファイル/スペースのキー）に使います。
 spaces-editor-key-taken = このキーはほかのスペースで使われています。
 spaces-editor-key-folder-exists = このキーの作業フォルダがすでにあります。
 spaces-editor-icon = アイコン:
@@ -59,3 +60,10 @@ spaces-color-yellow = 黄
 spaces-color-green = 緑
 spaces-color-teal = ティール
 spaces-color-gray = グレー
+spaces-show-working-folder = 作業フォルダを Finder で表示
+spaces-working-folder-failed = 作業フォルダを作成できませんでした
+spaces-key-change-failed = キーを変更できませんでした
+spaces-key-change-folder-exists = { $path } に既に同じ名前の項目があるため、作業フォルダの名前を変えられませんでした。キーは変更していません。
+spaces-key-change-move-failed = 作業フォルダの名前を変えられなかったため、キーは変更していません: { $error }
+spaces-key-change-save-failed = 変更を保存できなかったため、作業フォルダを元に戻し、キーは変更していません: { $error }
+spaces-key-change-restore-failed = 変更を保存できず、作業フォルダも元に戻せませんでした。作業フォルダは現在 { $path } にあります。（{ $error }）

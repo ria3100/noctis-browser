@@ -6,19 +6,26 @@
 //! profile's last space deletes the profile.
 
 use std::cell::{Cell, RefCell};
+use std::path::PathBuf;
 
 use objc2::rc::Retained;
+use objc2::runtime::AnyObject;
 use objc2_app_kit::NSColor;
 use objc2_foundation::{NSArray, NSListFormatter, NSString, NSUUID};
 
-use noctis_core::spaces::Registry;
 pub(crate) use noctis_core::spaces::{
-    DataScope, KeyError, ProfileId, Removed, Scope, Space, SpaceColor, SpaceId, is_valid_key,
+    ConnectNameError, DataScope, ProfileId, RegistryError, Removed, Scope, Space, SpaceColor,
+    SpaceId, is_valid_key,
 };
+use noctis_core::spaces::{Profile, Registry};
 use noctis_storage::data_dir::{self, DataDir};
 
-/// Key of the space created when there is none.
-const INITIAL_KEY: &str = "personal";
+/// Keys of the profile and space created when there is none.
+const INITIAL_PROFILE_KEY: &str = "personal";
+const INITIAL_SPACE_KEY: &str = "main";
+
+/// Under the temp folder, so the temporary profile never writes to the user's home.
+const TEMPORARY_WORK_HOME: &str = "noctis-spaces";
 
 /// Selectable icons (SF Symbol names).
 pub(crate) const SYMBOLS: &[&str] = &[
@@ -128,8 +135,56 @@ pub(crate) fn get(id: &SpaceId) -> Option<Space> {
     with_registry(|r| r.space(id).cloned())
 }
 
-pub(crate) fn by_key(key: &str) -> Option<Space> {
-    with_registry(|r| r.by_key(key).cloned())
+/// Every space's `profile/space` keys, in display order.
+pub(crate) fn connect_names() -> Vec<String> {
+    with_registry(|r| {
+        r.spaces()
+            .iter()
+            .filter_map(|s| r.connect_name(&s.id))
+            .collect()
+    })
+}
+
+/// The space a `NOCTIS_CONNECT_SPACE` value (`profile/space` keys) names.
+pub(crate) fn by_connect_name(value: &str) -> Result<Space, ConnectNameError> {
+    with_registry(|r| r.by_connect_name(value).cloned())
+}
+
+/// The folder whose `.noctis` holds the working folders: the home folder, or a temporary folder
+/// for a temporary profile.
+fn working_home() -> Option<PathBuf> {
+    if crate::profile::is_temporary() {
+        Some(std::env::temp_dir().join(TEMPORARY_WORK_HOME))
+    } else {
+        std::env::var_os("HOME").map(PathBuf::from)
+    }
+}
+
+/// The space's working folder (`~/.noctis/<profile key>/<space key>`), which may not exist yet.
+pub(crate) fn working_folder(space: &SpaceId) -> Option<PathBuf> {
+    let home = working_home()?;
+    with_registry(|r| r.working_folder(&home, space))
+}
+
+/// The working folder `space` would have with `key`.
+pub(crate) fn working_folder_with_key(space: &SpaceId, key: &str) -> Option<PathBuf> {
+    let home = working_home()?;
+    with_registry(|r| {
+        let profile = r.profile(r.profile_of(space)?)?;
+        Some(noctis_core::working_folder::path(&home, &profile.key, key))
+    })
+}
+
+/// The folder holding the working folders of `profile`'s spaces, with `key` (its own by default).
+pub(crate) fn profile_folder(profile: &ProfileId, key: Option<&str>) -> Option<PathBuf> {
+    let home = working_home()?;
+    with_registry(|r| {
+        let key = key.map_or_else(
+            || r.profile(profile).map(|p| p.key.clone()),
+            |k| Some(k.to_owned()),
+        )?;
+        Some(noctis_core::working_folder::profile_path(&home, &key))
+    })
 }
 
 pub(crate) fn has_profile(id: &ProfileId) -> bool {
@@ -155,36 +210,31 @@ pub(crate) fn first_id() -> SpaceId {
     with_registry(|r| r.first_space().id.clone())
 }
 
-/// Adds a space to `profile`, or with a new profile of its own when `None` (or when `profile` no
-/// longer exists).
+/// Adds a space to `profile`, or with a new profile of its own (named and keyed after the space)
+/// when `None`.
 pub(crate) fn add(
     profile: Option<&ProfileId>,
     name: &str,
     key: &str,
     symbol: &str,
     color: SpaceColor,
-) -> Result<Space, KeyError> {
+) -> Result<Space, RegistryError> {
     let mut space = Space {
         id: SpaceId::new(new_id()),
-        profile: ProfileId::new(new_id()),
+        profile: profile.cloned().unwrap_or_else(|| ProfileId::new(new_id())),
         name: name.to_owned(),
         key: key.to_owned(),
         symbol: symbol.to_owned(),
         color,
     };
     with_registry(|r| {
-        let shared = match profile {
-            Some(profile) => {
-                space.profile = profile.clone();
-                r.add_space(space.clone())?
-            }
-            None => false,
-        };
-        if !shared {
-            space.profile = ProfileId::new(new_id());
-            r.add_space_with_profile(space.profile.clone(), space.clone())?;
+        if profile.is_some() {
+            r.add_space(space.clone())?;
+        } else {
+            let created = r.add_space_with_profile(space.profile.clone(), space.clone())?;
+            space.profile = created.id;
         }
-        save(r);
+        log_save_error(save(r));
         Ok(space)
     })
 }
@@ -194,15 +244,20 @@ pub(crate) fn is_last_of_profile(space: &SpaceId) -> bool {
     with_registry(|r| r.is_last_of_profile(space))
 }
 
-/// How a profile is named until profiles have names: its spaces' names as a localized list
-/// ("Work and Personal").
+/// How a profile is shown until profiles are shown by name: its spaces' names as a list in the
+/// display language ("Work and Personal").
 pub(crate) fn profile_title(profile: &ProfileId) -> String {
     let names: Vec<Retained<NSString>> = spaces_of(profile)
         .iter()
         .map(|s| NSString::from_str(&s.name))
         .collect();
-    NSListFormatter::localizedStringByJoiningStrings(&NSArray::from_retained_slice(&names))
-        .to_string()
+    let formatter = NSListFormatter::new();
+    formatter.setLocale(Some(&crate::library::ui_locale()));
+    let items = NSArray::from_retained_slice(&names);
+    // SAFETY: Viewing an array of strings as an array of objects only widens the element type; the
+    // formatter formats strings as themselves.
+    unsafe { formatter.stringFromItems(items.cast_unchecked::<AnyObject>()) }
+        .map_or_default(|s| s.to_string())
 }
 
 /// The spaces sharing `profile`, in display order.
@@ -210,24 +265,75 @@ pub(crate) fn spaces_of(profile: &ProfileId) -> Vec<Space> {
     with_registry(|r| r.spaces_of(profile).cloned().collect())
 }
 
-/// Whether a space other than `except` uses `key`.
-pub(crate) fn key_taken(key: &str, except: Option<&SpaceId>) -> bool {
-    with_registry(|r| r.key_taken(key, except))
+/// Whether a space of `profile` other than `except` uses `key`; never for a new profile (`None`).
+pub(crate) fn key_taken(profile: Option<&ProfileId>, key: &str, except: Option<&SpaceId>) -> bool {
+    profile.is_some_and(|profile| with_registry(|r| r.space_key_taken(profile, key, except)))
 }
 
-/// A valid, unused key derived from a space name; `None` if the name has letters outside ASCII
-/// (such as Japanese) or no letters or digits.
-pub(crate) fn suggested_key(name: &str) -> Option<String> {
-    with_registry(|r| r.suggested_key(name))
+/// A valid key derived from a space name, unused in `profile`; `None` if the name has letters
+/// outside ASCII (such as Japanese) or no letters or digits.
+pub(crate) fn suggested_key(profile: Option<&ProfileId>, name: &str) -> Option<String> {
+    with_registry(|r| r.suggested_space_key(profile, name))
 }
 
-/// Saves changes to a space's name, key, icon and color.
-pub(crate) fn update(space: &Space) -> Result<(), KeyError> {
+/// Saves changes to a space's name, icon and color (keys change through `user_profile`).
+pub(crate) fn update(space: &Space) -> Result<(), RegistryError> {
     with_registry(|r| {
-        if r.update_space(space.clone())? {
-            save(r);
-        }
+        r.update_space(space.clone())?;
+        log_save_error(save(r));
         Ok(())
+    })
+}
+
+/// Why a key change was not saved.
+#[derive(Debug)]
+pub(crate) enum KeyChangeError {
+    Registry(RegistryError),
+    Save(String),
+}
+
+/// Sets a space's key and saves; on a failed save the key is set back.
+pub(crate) fn set_space_key(space: &SpaceId, key: &str) -> Result<(), KeyChangeError> {
+    with_registry(|r| {
+        let before = r.clone();
+        r.set_space_key(space, key)
+            .map_err(KeyChangeError::Registry)?;
+        save(r).map_err(|error| {
+            *r = before;
+            KeyChangeError::Save(error)
+        })
+    })
+}
+
+/// Sets a profile's key and saves; on a failed save the key is set back.
+pub(crate) fn set_profile_key(profile: &ProfileId, key: &str) -> Result<(), KeyChangeError> {
+    with_registry(|r| {
+        let before = r.clone();
+        r.set_profile_key(profile, key)
+            .map_err(KeyChangeError::Registry)?;
+        save(r).map_err(|error| {
+            *r = before;
+            KeyChangeError::Save(error)
+        })
+    })
+}
+
+/// Checks a key a space could take, without changing anything.
+pub(crate) fn check_space_key(space: &SpaceId, key: &str) -> Result<(), RegistryError> {
+    with_registry(|r| {
+        let profile = r
+            .profile_of(space)
+            .ok_or(RegistryError::UnknownSpace)?
+            .clone();
+        r.check_space_key(&profile, key, Some(space))
+    })
+}
+
+/// Checks a key a profile could take, without changing anything.
+pub(crate) fn check_profile_key(profile: &ProfileId, key: &str) -> Result<(), RegistryError> {
+    with_registry(|r| {
+        r.profile(profile).ok_or(RegistryError::UnknownProfile)?;
+        r.check_profile_key(key, Some(profile))
     })
 }
 
@@ -245,19 +351,24 @@ pub(crate) fn other_than(id: &SpaceId) -> Option<SpaceId> {
 pub(crate) fn remove(id: &SpaceId) -> Option<Removed> {
     with_registry(|r| {
         let removed = r.remove_space(id)?;
-        save(r);
+        log_save_error(save(r));
         Some(removed)
     })
 }
 
 fn initial() -> Registry {
+    let profile = Profile {
+        id: ProfileId::new(new_id()),
+        name: tr!("spaces-personal"),
+        key: INITIAL_PROFILE_KEY.to_owned(),
+    };
     Registry::new(
-        ProfileId::new(new_id()),
+        profile.clone(),
         Space {
             id: SpaceId::new(new_id()),
-            profile: ProfileId::new(""),
-            name: tr!("spaces-personal"),
-            key: INITIAL_KEY.to_owned(),
+            profile: profile.id,
+            name: tr!("spaces-main"),
+            key: INITIAL_SPACE_KEY.to_owned(),
             symbol: "person".to_owned(),
             color: SpaceColor::Blue,
         },
@@ -293,7 +404,7 @@ fn load() -> Registry {
         }
     }
     let registry = initial();
-    save(&registry);
+    log_save_error(save(&registry));
     registry
 }
 
@@ -303,14 +414,20 @@ fn unsaved_initial() -> Registry {
     initial()
 }
 
-fn save(registry: &Registry) {
+/// Writes `registry.json`; nothing to write for a temporary profile.
+fn save(registry: &Registry) -> Result<(), String> {
     if SAVING_BLOCKED.with(Cell::get) {
-        return;
+        return Err("the saved spaces could not be read, so they are not overwritten".to_owned());
     }
     let Some(data) = crate::profile::data_dir() else {
-        return;
+        return Ok(());
     };
-    if let Err(error) = data_dir::write_atomic(&data.registry(), registry.to_json().as_bytes()) {
+    data_dir::write_atomic(&data.registry(), registry.to_json().as_bytes())
+        .map_err(|error| error.to_string())
+}
+
+fn log_save_error(result: Result<(), String>) {
+    if let Err(error) = result {
         eprintln!("noctis: could not save the spaces: {error}");
     }
 }

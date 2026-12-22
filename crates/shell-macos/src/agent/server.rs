@@ -41,15 +41,19 @@ pub(super) enum Refusal {
     ConversationDeleted,
     /// The token is unknown: its conversation was closed or deleted, or Noctis restarted.
     UnknownToken,
-    /// No space has the key in NOCTIS_SPACE; carries the keys of all spaces.
+    /// NOCTIS_CONNECT_SPACE is not `profile/space`; carries every space's value.
+    MalformedSpace(Vec<String>),
+    /// No space has the keys in NOCTIS_CONNECT_SPACE; carries every space's value.
     UnknownSpace(Vec<String>),
 }
 
 impl Refusal {
-    /// The code, followed by the space keys for `UnknownSpace`.
+    /// The code, followed by the values that name spaces for `MalformedSpace` and `UnknownSpace`.
     fn line(&self) -> String {
         match self {
-            Self::UnknownSpace(keys) => format!("unknown-space {}", keys.join(" ")),
+            Self::MalformedSpace(values) | Self::UnknownSpace(values) => {
+                format!("{} {}", self.code(), values.join(" "))
+            }
             other => other.code().to_owned(),
         }
     }
@@ -61,6 +65,7 @@ impl Refusal {
             Self::Unidentified => "unidentified",
             Self::ConversationDeleted => "conversation-deleted",
             Self::UnknownToken => "unknown-token",
+            Self::MalformedSpace(_) => "malformed-space",
             Self::UnknownSpace(_) => "unknown-space",
         }
     }

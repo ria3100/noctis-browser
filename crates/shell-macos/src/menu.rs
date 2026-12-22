@@ -625,6 +625,13 @@ fn space_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
         NSMenuItem::separatorItem(mtm),
         item(mtm, &tr!("menu-edit-space"), Some(sel!(editSpace:)), ""),
         item(mtm, &tr!("menu-delete-space"), Some(sel!(deleteSpace:)), ""),
+        NSMenuItem::separatorItem(mtm),
+        item(
+            mtm,
+            &tr!("spaces-show-working-folder"),
+            Some(sel!(showWorkingFolder:)),
+            "",
+        ),
     ];
     for menu_item in &items {
         menu_item.setTag(-1);

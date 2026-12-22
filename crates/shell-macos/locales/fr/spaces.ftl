@@ -1,4 +1,5 @@
 spaces-personal = Personnel
+spaces-main = Principal
 
 spaces-new-tab = Nouvel onglet
 spaces-new-space = Nouvel espace…
@@ -24,7 +25,7 @@ spaces-editor-name-placeholder = Travail
 spaces-editor-key = Clé :
 spaces-editor-key-note =
     Minuscules, chiffres, - et _.
-    Utilisée pour le dossier de travail (~/noctis/…) et la variable d’environnement NOCTIS_SPACE des agents externes.
+    Utilisée pour le dossier de travail (~/.noctis/…) et, avec la clé du profil, pour NOCTIS_CONNECT_SPACE (profil/espace) des agents externes.
 spaces-editor-key-taken = Un autre espace utilise déjà cette clé.
 spaces-editor-key-folder-exists = Un dossier de travail avec cette clé existe déjà.
 spaces-editor-icon = Icône :
@@ -60,3 +61,10 @@ spaces-color-yellow = Jaune
 spaces-color-green = Vert
 spaces-color-teal = Bleu-vert
 spaces-color-gray = Gris
+spaces-show-working-folder = Afficher le dossier de travail dans le Finder
+spaces-working-folder-failed = Impossible de créer le dossier de travail
+spaces-key-change-failed = Impossible de modifier la clé
+spaces-key-change-folder-exists = Un élément existe déjà à l’emplacement { $path }, le dossier de travail n’a donc pas été renommé. La clé n’a pas été modifiée.
+spaces-key-change-move-failed = Impossible de renommer le dossier de travail, la clé n’a donc pas été modifiée : { $error }
+spaces-key-change-save-failed = Impossible d’enregistrer la modification : le dossier de travail a été remis en place et la clé n’a pas été modifiée : { $error }
+spaces-key-change-restore-failed = Impossible d’enregistrer la modification et de remettre le dossier de travail en place. Il se trouve maintenant à { $path }. ({ $error })

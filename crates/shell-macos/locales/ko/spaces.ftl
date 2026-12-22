@@ -1,4 +1,5 @@
 spaces-personal = 개인
+spaces-main = 메인
 
 spaces-new-tab = 새로운 탭
 spaces-new-space = 새로운 스페이스…
@@ -24,7 +25,7 @@ spaces-editor-name-placeholder = 업무
 spaces-editor-key = 키:
 spaces-editor-key-note =
     영문 소문자, 숫자, -, _를 사용할 수 있습니다.
-    작업 폴더(~/noctis/…)와 외부 에이전트의 환경 변수 NOCTIS_SPACE에 사용됩니다.
+    작업 폴더(~/.noctis/…)와, 프로필 키와 함께 외부 에이전트의 NOCTIS_CONNECT_SPACE(프로필/스페이스)에 사용됩니다.
 spaces-editor-key-taken = 다른 스페이스에서 이미 사용 중인 키입니다.
 spaces-editor-key-folder-exists = 이 키의 작업 폴더가 이미 있습니다.
 spaces-editor-icon = 아이콘:
@@ -60,3 +61,10 @@ spaces-color-yellow = 노란색
 spaces-color-green = 초록색
 spaces-color-teal = 청록색
 spaces-color-gray = 회색
+spaces-show-working-folder = Finder에서 작업 폴더 보기
+spaces-working-folder-failed = 작업 폴더를 만들 수 없습니다
+spaces-key-change-failed = 키를 변경할 수 없습니다
+spaces-key-change-folder-exists = { $path }에 이미 항목이 있어 작업 폴더의 이름을 바꾸지 않았습니다. 키는 변경되지 않았습니다.
+spaces-key-change-move-failed = 작업 폴더의 이름을 바꿀 수 없어 키를 변경하지 않았습니다: { $error }
+spaces-key-change-save-failed = 변경 사항을 저장할 수 없어 작업 폴더를 되돌렸고 키는 변경하지 않았습니다: { $error }
+spaces-key-change-restore-failed = 변경 사항을 저장할 수 없고 작업 폴더도 되돌릴 수 없었습니다. 작업 폴더는 현재 { $path }에 있습니다. ({ $error })

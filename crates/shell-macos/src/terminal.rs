@@ -1032,7 +1032,7 @@ impl TerminalView {
     /// Starts the shell in `restore`'s folder and shows its text above it. Call before the shell
     /// starts.
     pub fn set_restore(&self, restore: crate::terminal_restore::Restore) {
-        if let Some(dir) = restore.directory.clone().filter(|d| d.is_dir()) {
+        if let Some(dir) = restore.folder().filter(|d| d.is_dir()) {
             self.set_working_directory(dir);
         }
         self.ivars().restore.replace(Some(restore));
