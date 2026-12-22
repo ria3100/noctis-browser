@@ -173,8 +173,10 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   (labels right-aligned, at least 70pt and as wide as the longest label; fields 220pt; `Form::arrange` places them top to bottom and sizes the form).
   New Space: Profile pop-up (profiles, separator, New Profile with tag -1; `spaceEditorProfileChanged:`), Profile Name and Profile Key (shown only for New Profile;
   the form is rearranged and `NSAlert::layout` called again), Name, Key, then "Agent in new tabs" (`new_tab_choice_popup`: `NewTabChoice::ALL`, the first item naming the app-wide setting's value). Edit Space: a Profile row as text when there are several profiles, then Name, Key and the same popup.
-  Edit Profile: Name and Key. Under each key field a small wrapping note (two lines in the catalog; its height is measured from the text at the field width, `note_height`) gives the key rules,
-  replaced by a red "already used" or "folder exists" message; the confirm button is enabled only with non-blank names and accepted keys (`Editor::accepted`).
+  Edit Profile: Name and Key. Right of each key field a "?" (`ui::help_button::help_button`, named "Key Help") shows the key rules as its tooltip and, when pressed, in a popover.
+  Under a key field a small red wrapping note shows a problem with a non-empty key (the rules for invalid characters, "already used", "folder exists"); without one it takes no room
+  (`note_height`), and `Editor::refresh` rearranges the form and lays the sheet out again when its height changes. The window recalculates its key view loop, so Tab
+  reaches the "?" after the key field when Full Keyboard Access is on. The confirm button is enabled only with non-blank names and accepted keys (`Editor::accepted`).
   Each open sheet has its own `Editor` (`EDITORS`), matched by its controls, so sheets in several windows don't interfere.
 - Delete Space / Delete Profile confirmations (`confirm_deletion`): warning alerts with Delete and Cancel, Cancel the default (`cancel_by_default`).
 - Where spaces of every profile are listed, `space::space_label` adds the profile's name while there are several profiles; places that choose a profile

@@ -36,6 +36,7 @@ spaces-editor-key-note =
     작업 폴더(~/.noctis/…)와, 프로필 키와 함께 외부 에이전트의 NOCTIS_CONNECT_SPACE(프로필/스페이스)에 사용됩니다.
 spaces-editor-key-taken = 다른 스페이스에서 이미 사용 중인 키입니다.
 spaces-editor-key-folder-exists = 이 키의 작업 폴더가 이미 있습니다.
+spaces-key-help = 키 도움말
 
 spaces-delete-last = 마지막 스페이스는 삭제할 수 없습니다
 spaces-delete-title = ‘{ $name }’을(를) 삭제하겠습니까?

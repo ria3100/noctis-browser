@@ -5,6 +5,7 @@
 //! Small helpers that build AppKit views.
 
 pub(crate) mod form;
+pub(crate) mod help_button;
 
 use crate::cocoa::keep_when_closed;
 use block2::RcBlock;

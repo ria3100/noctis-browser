@@ -56,6 +56,10 @@ const EDITOR_ROW_HEIGHT: f64 = 30.0;
 /// Space between the note under a key field and the next row.
 const EDITOR_KEY_NOTE_GAP: f64 = 4.0;
 
+/// Size of the "?" button beside a key field, and its distance from the field.
+const EDITOR_HELP_SIZE: f64 = 16.0;
+const EDITOR_HELP_GAP: f64 = 6.0;
+
 /// Tag of the New Profile item in the profile pop-up of the New Space sheet.
 const NEW_PROFILE_TAG: isize = -1;
 
@@ -63,7 +67,10 @@ const NEW_PROFILE_TAG: isize = -1;
 struct NamedKey {
     name: Retained<NSTextField>,
     key: Retained<NSTextField>,
+    /// A problem with the key, under its field; hidden while there is none.
     note: Retained<NSTextField>,
+    /// The "?" beside the key field, explaining keys.
+    help: Retained<NSButton>,
     key_follows_name: bool,
 }
 
@@ -80,16 +87,11 @@ impl NamedKey {
         self.key.stringValue().to_string()
     }
 
-    /// Shows `problem` in red under the key field, or the rules `note` when there is none.
-    fn show(&self, problem: Option<&String>, note: &str) {
+    /// Shows `problem` in red under the key field; nothing while the key is empty.
+    fn show(&self, problem: Option<&String>) {
+        let problem = problem.filter(|_| !self.key.stringValue().is_empty());
         self.note
-            .setStringValue(&NSString::from_str(problem.map_or(note, String::as_str)));
-        let color = if problem.is_some() && !self.key.stringValue().is_empty() {
-            NSColor::systemRedColor()
-        } else {
-            NSColor::secondaryLabelColor()
-        };
-        self.note.setTextColor(Some(&color));
+            .setStringValue(&NSString::from_str(problem.map_or("", String::as_str)));
     }
 }
 
@@ -198,18 +200,22 @@ impl Editor {
         space_ok && profile_ok
     }
 
-    fn refresh(&self) {
+    /// Updates the key problems and the confirm button; returns whether the form's height changed,
+    /// so the sheet needs laying out again.
+    fn refresh(&self) -> bool {
         if let Some(fields) = &self.space_fields {
             let problem = self.space_key_problem(&fields.key());
-            fields.show(problem.as_ref(), &tr!("spaces-editor-key-note"));
+            fields.show(problem.as_ref());
         }
         if let Some(fields) = &self.profile_fields {
             let problem = self.profile_key_problem(&fields.key());
-            fields.show(problem.as_ref(), &tr!("spaces-profile-key-note"));
+            fields.show(problem.as_ref());
         }
         if let Some(button) = self.confirm.load() {
             button.setEnabled(self.accepted());
         }
+        self.form
+            .arrange(matches!(self.edited, Edited::NewSpace { profile: None }))
     }
 
     /// Fills in a following space key again, as the choice of profile changes which keys are free.
@@ -243,8 +249,10 @@ struct FormRow {
     label: Retained<NSTextField>,
     control: Retained<NSView>,
     kind: RowKind,
-    /// A note under the control, and the height it adds.
-    note: Option<(Retained<NSTextField>, f64)>,
+    /// A note under the control, taking room only while it has text.
+    note: Option<Retained<NSTextField>>,
+    /// A button right of the control.
+    accessory: Option<Retained<NSButton>>,
     /// Shown only while a new profile is chosen.
     for_new_profile: bool,
 }
@@ -258,6 +266,7 @@ impl FormRow {
             control: control.retain(),
             kind,
             note: None,
+            accessory: None,
             for_new_profile: false,
         }
     }
@@ -280,8 +289,11 @@ impl Form {
         for row in &rows {
             view.addSubview(&row.label);
             view.addSubview(&row.control);
-            if let Some((note, _)) = &row.note {
+            if let Some(note) = &row.note {
                 view.addSubview(note);
+            }
+            if let Some(accessory) = &row.accessory {
+                view.addSubview(accessory);
             }
         }
         Form {
@@ -291,25 +303,32 @@ impl Form {
         }
     }
 
-    /// Places the rows, hiding those for a new profile unless `new_profile`, and sizes the form.
-    fn arrange(&self, new_profile: bool) {
+    /// Places the rows, hiding those for a new profile unless `new_profile`, and sizes the form;
+    /// returns whether its height changed.
+    fn arrange(&self, new_profile: bool) -> bool {
         let shown = |row: &FormRow| !row.for_new_profile || new_profile;
+        let note_height = |row: &FormRow| row.note.as_ref().map_or(0.0, |note| note_height(note));
         let height: f64 = self
             .rows
             .iter()
             .filter(|row| shown(row))
-            .map(|row| EDITOR_ROW_HEIGHT + row.note.as_ref().map_or(0.0, |(_, h)| *h))
+            .map(|row| EDITOR_ROW_HEIGHT + note_height(row))
             .sum();
         let field_x = self.label_width + 8.0;
-        self.view
-            .setFrameSize(NSSize::new(field_x + EDITOR_FIELD_WIDTH, height));
+        let width = field_x + EDITOR_FIELD_WIDTH + EDITOR_HELP_GAP + EDITOR_HELP_SIZE;
+        let changed = (self.view.frame().size.height - height).abs() > f64::EPSILON;
+        self.view.setFrameSize(NSSize::new(width, height));
         let mut top = height;
         for row in &self.rows {
             let visible = shown(row);
             row.label.setHidden(!visible);
             row.control.setHidden(!visible);
-            if let Some((note, _)) = &row.note {
-                note.setHidden(!visible);
+            let note = row.note.as_ref().map(|note| (note, note_height(row)));
+            if let Some((note, height)) = note {
+                note.setHidden(!visible || height == 0.0);
+            }
+            if let Some(accessory) = &row.accessory {
+                accessory.setHidden(!visible);
             }
             if !visible {
                 continue;
@@ -329,8 +348,17 @@ impl Form {
                 NSPoint::new(field_x - inset, y + offset),
                 NSSize::new(EDITOR_FIELD_WIDTH + inset * 2.0, height),
             ));
+            if let Some(accessory) = &row.accessory {
+                accessory.setFrame(NSRect::new(
+                    NSPoint::new(
+                        field_x + EDITOR_FIELD_WIDTH + EDITOR_HELP_GAP,
+                        y + (height - EDITOR_HELP_SIZE) / 2.0,
+                    ),
+                    NSSize::new(EDITOR_HELP_SIZE, EDITOR_HELP_SIZE),
+                ));
+            }
             top -= EDITOR_ROW_HEIGHT;
-            if let Some((note, note_height)) = &row.note {
+            if let Some((note, note_height)) = note.filter(|(_, h)| *h > 0.0) {
                 note.setFrame(NSRect::new(
                     NSPoint::new(field_x, y - note_height),
                     NSSize::new(EDITOR_FIELD_WIDTH, note_height - 2.0),
@@ -338,6 +366,7 @@ impl Form {
                 top -= note_height;
             }
         }
+        changed
     }
 }
 
@@ -349,7 +378,8 @@ thread_local! {
 /// Called on text changes in controls of a window's sheets; updates the create/edit sheet whose
 /// name or key field is `control`.
 pub(super) fn editor_text_changed(control: &NSControl) {
-    EDITORS.with_borrow_mut(|editors| {
+    let resized: Vec<Retained<NSAlert>> = EDITORS.with_borrow_mut(|editors| {
+        let mut resized = Vec::new();
         for editor in editors.iter_mut() {
             let profile = editor.space_profile().cloned();
             let mut changed = false;
@@ -375,11 +405,16 @@ pub(super) fn editor_text_changed(control: &NSControl) {
                         .setStringValue(&NSString::from_str(&suggested.unwrap_or_default()));
                 }
             }
-            if changed {
-                editor.refresh();
+            if changed && editor.refresh() {
+                resized.extend(editor.alert.load());
             }
         }
+        resized
     });
+    // Laid out outside the borrow, as AppKit may report text changes while doing so.
+    for alert in resized {
+        alert.layout();
+    }
 }
 
 /// The New Space sheet's profile choice changed: shows or hides the new profile's fields.
@@ -399,7 +434,6 @@ pub(super) fn editor_profile_changed(popup: &NSPopUpButton) {
         let new_profile = profile.is_none();
         editor.edited = Edited::NewSpace { profile };
         editor.suggest_space_key();
-        editor.form.arrange(new_profile);
         editor.refresh();
         let first = editor
             .profile_fields
@@ -1066,12 +1100,13 @@ impl WindowController {
         let form = Form::new(mtm, rows);
         form.arrange(matches!(edited, Edited::NewSpace { profile: None }));
         alert.setAccessoryView(Some(&form.view));
-        alert.layout();
         let first = match (&edited, &profile_fields, &space_fields) {
             (Edited::Profile(_), Some(fields), _) | (_, _, Some(fields)) => fields.name.clone(),
             _ => return,
         };
         alert.window().setInitialFirstResponder(Some(&first));
+        // Tab follows the rows (the "?" buttons and pop-ups included), as rows appear and disappear.
+        alert.window().setAutorecalculatesKeyViewLoop(true);
         let editor = Editor {
             alert: Weak::from_retained(&alert),
             confirm: Weak::from_retained(&confirm),
@@ -1083,6 +1118,7 @@ impl WindowController {
             form,
         };
         editor.refresh();
+        alert.layout();
         EDITORS.with_borrow_mut(|editors| editors.push(editor));
 
         let this = self.retain();
@@ -1115,7 +1151,8 @@ impl WindowController {
                     RowKind::Popup,
                 ));
                 popup = Some(choice);
-                let fields = self.named_key_fields("", "", &tr!("spaces-profile-name-placeholder"));
+                let placeholder = tr!("spaces-profile-name-placeholder");
+                let fields = self.named_key_fields("", "", &placeholder, true);
                 push_named_key(
                     &mut rows,
                     &fields,
@@ -1123,7 +1160,6 @@ impl WindowController {
                         tr!("spaces-profile-name-label"),
                         tr!("spaces-profile-key-label"),
                     ],
-                    &tr!("spaces-profile-key-note"),
                     true,
                 );
                 profile_fields = Some(fields);
@@ -1143,12 +1179,11 @@ impl WindowController {
             }
             Edited::Space(_) => {}
             Edited::Profile(profile) => {
-                let fields = self.named_key_fields(&profile.name, &profile.key, "");
+                let fields = self.named_key_fields(&profile.name, &profile.key, "", true);
                 push_named_key(
                     &mut rows,
                     &fields,
                     [tr!("spaces-editor-name"), tr!("spaces-editor-key")],
-                    &tr!("spaces-profile-key-note"),
                     false,
                 );
                 profile_fields = Some(fields);
@@ -1161,14 +1196,13 @@ impl WindowController {
         };
         if new_space || space.is_some() {
             let (name, key) = space.map_or_default(|s| (s.name.clone(), s.key.clone()));
-            let mut fields =
-                self.named_key_fields(&name, &key, &tr!("spaces-editor-name-placeholder"));
+            let placeholder = tr!("spaces-editor-name-placeholder");
+            let mut fields = self.named_key_fields(&name, &key, &placeholder, false);
             fields.key_follows_name = new_space;
             push_named_key(
                 &mut rows,
                 &fields,
                 [tr!("spaces-editor-name"), tr!("spaces-editor-key")],
-                &tr!("spaces-editor-key-note"),
                 false,
             );
             space_fields = Some(fields);
@@ -1282,8 +1316,15 @@ impl WindowController {
         popup
     }
 
-    /// Name and key fields of an editor sheet; their text changes reach `editor_text_changed`.
-    fn named_key_fields(&self, name: &str, key: &str, placeholder: &str) -> NamedKey {
+    /// Name and key fields of an editor sheet, whose help explains profile keys if `profile`; their
+    /// text changes reach `editor_text_changed`.
+    fn named_key_fields(
+        &self,
+        name: &str,
+        key: &str,
+        placeholder: &str,
+        profile: bool,
+    ) -> NamedKey {
         let mtm = self.mtm();
         let name = NSTextField::textFieldWithString(&NSString::from_str(name), mtm);
         if !placeholder.is_empty() {
@@ -1299,10 +1340,18 @@ impl WindowController {
         note.setFont(Some(&NSFont::systemFontOfSize(
             NSFont::smallSystemFontSize(),
         )));
+        note.setTextColor(Some(&NSColor::systemRedColor()));
+        let help = if profile {
+            tr!("spaces-profile-key-note")
+        } else {
+            tr!("spaces-editor-key-note")
+        };
+        let help = crate::ui::help_button::help_button(mtm, &tr!("spaces-key-help"), &help);
         NamedKey {
             name,
             key,
             note,
+            help,
             key_follows_name: true,
         }
     }
@@ -1495,16 +1544,15 @@ fn first_character(name: &str) -> String {
     name.substringWithRange(range).to_string()
 }
 
-/// Adds rows for `fields` labeled `labels` (name, key), with `note` under the key field.
+/// Adds rows for `fields` labeled `labels` (name, key), with the key's problems under its field
+/// and its help button beside it.
 fn push_named_key(
     rows: &mut Vec<FormRow>,
     fields: &NamedKey,
     labels: [String; 2],
-    note: &str,
     for_new_profile: bool,
 ) {
     let mtm = fields.name.mtm();
-    let note_height = note_height(&fields.note, note);
     let [name, key] = labels;
     rows.push(FormRow {
         for_new_profile,
@@ -1512,7 +1560,8 @@ fn push_named_key(
     });
     rows.push(FormRow {
         for_new_profile,
-        note: Some((fields.note.clone(), note_height)),
+        note: Some(fields.note.clone()),
+        accessory: Some(fields.help.clone()),
         ..FormRow::new(mtm, &key, &fields.key, RowKind::Field)
     });
 }
@@ -1590,10 +1639,12 @@ fn delete_space(mtm: MainThreadMarker, target: &Space) {
     spaces_changed();
 }
 
-/// The height a note under a key field needs with `text`: its height at the field width plus the
-/// gap to the next row (the text's length varies by language).
-fn note_height(note: &NSTextField, text: &str) -> f64 {
-    note.setStringValue(&NSString::from_str(text));
+/// The height a note under a key field needs: none while empty, else its height at the field width
+/// plus the gap to the next row (the text's length varies by language).
+fn note_height(note: &NSTextField) -> f64 {
+    if note.stringValue().length() == 0 {
+        return 0.0;
+    }
     let bounds = NSRect::new(
         NSPoint::new(0.0, 0.0),
         NSSize::new(EDITOR_FIELD_WIDTH, f64::MAX),

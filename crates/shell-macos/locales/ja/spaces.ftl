@@ -35,6 +35,7 @@ spaces-editor-key-note =
     作業フォルダ（~/.noctis/…）と、外部エージェントの環境変数 NOCTIS_CONNECT_SPACE（プロファイル/スペースのキー）に使います。
 spaces-editor-key-taken = このキーはほかのスペースで使われています。
 spaces-editor-key-folder-exists = このキーの作業フォルダがすでにあります。
+spaces-key-help = キーの説明
 
 spaces-delete-last = 最後のスペースは削除できません
 spaces-delete-title = 「{ $name }」を削除しますか？

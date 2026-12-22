@@ -36,6 +36,7 @@ spaces-editor-key-note =
     用於工作資料夾（~/.noctis/…），並與設定檔的鍵一起用於外部代理程式的 NOCTIS_CONNECT_SPACE（設定檔/空間）。
 spaces-editor-key-taken = 此鍵已被其他空間使用。
 spaces-editor-key-folder-exists = 已存在使用此鍵的工作資料夾。
+spaces-key-help = 鍵說明
 
 spaces-delete-last = 無法刪除最後一個空間
 spaces-delete-title = 要刪除「{ $name }」嗎？

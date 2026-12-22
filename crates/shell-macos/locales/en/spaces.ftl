@@ -39,6 +39,7 @@ spaces-editor-key-note =
     Used for the working folder (~/.noctis/…) and, with the profile key, for NOCTIS_CONNECT_SPACE (profile/space) of external agents.
 spaces-editor-key-taken = Another space already uses this key.
 spaces-editor-key-folder-exists = A working folder with this key already exists.
+spaces-key-help = Key Help
 
 spaces-delete-last = The last space cannot be deleted
 spaces-delete-title = Delete “{ $name }”?

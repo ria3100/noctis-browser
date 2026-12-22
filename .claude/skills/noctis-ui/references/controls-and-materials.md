@@ -11,6 +11,7 @@ for confirming a sheet or panel, use text buttons. Emphasize at most one button 
 | Purpose | AppKit / objc2 | Noctis function |
 |---|---|---|
 | Symbol only, borderless | `NSButton::buttonWithImage_target_action` + `setBordered(false)` | `ui::symbol_button`, `ui::secondary_symbol_button` (subdued color) |
+| Help ("?") beside a field | `questionmark.circle`, secondary tint, tooltip, `NSPopover` (transient) on press | `ui::help_button::help_button` |
 | Text button | `NSButton::buttonWithTitle_target_action` | `cocoa::button` |
 | Radio buttons | `NSButton::radioButtonWithTitle_target_action` (same parent and same action form one group) | (not used at the moment; use a pop-up for choices) |
 | Glass button (macOS 26) | `NSButton::setBezelStyle(NSBezelStyle::Glass)` | none |
