@@ -146,6 +146,13 @@ pub enum RegistryError {
     UnknownSpace,
 }
 
+/// What removing a profile removed: the profile and its spaces, in display order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RemovedProfile {
+    pub profile: Profile,
+    pub spaces: Vec<Space>,
+}
+
 /// What removing a space removed: the space, and its profile when it was the profile's last.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Removed {
@@ -319,6 +326,12 @@ impl Registry {
         }))
     }
 
+    /// A valid key derived from a profile name, unused by other profiles; `None` as for spaces.
+    pub fn suggested_profile_key(&self, name: &str) -> Option<String> {
+        let base = key_from_name(name)?;
+        Some(unused_key(&base, |key| self.profile_key_taken(key, None)))
+    }
+
     /// Checks that `key` can be the key of a space of `profile`, other than `except`.
     pub fn check_space_key(
         &self,
@@ -360,27 +373,32 @@ impl Registry {
         Ok(())
     }
 
-    /// Adds `space` at the end with a new profile `profile` of its own, named after the space and
-    /// keyed by the space's key (numbered if another profile uses it). Returns the new profile.
+    /// Adds `space` at the end with the new profile `profile`, which gets its name and key.
     pub fn add_space_with_profile(
         &mut self,
-        profile: ProfileId,
+        profile: Profile,
         space: Space,
-    ) -> Result<Profile, RegistryError> {
+    ) -> Result<(), RegistryError> {
+        self.check_profile_key(&profile.key, None)?;
         if !is_valid_key(&space.key) {
             return Err(RegistryError::InvalidKey);
         }
-        let profile = Profile {
-            id: profile,
-            name: space.name.clone(),
-            key: unused_key(&space.key, |key| self.profile_key_taken(key, None)),
-        };
-        self.profiles.push(profile.clone());
         self.spaces.push(Space {
             profile: profile.id.clone(),
             ..space
         });
-        Ok(profile)
+        self.profiles.push(profile);
+        Ok(())
+    }
+
+    pub fn rename_profile(&mut self, id: &ProfileId, name: &str) -> Result<(), RegistryError> {
+        let profile = self
+            .profiles
+            .iter_mut()
+            .find(|p| p.id == *id)
+            .ok_or(RegistryError::UnknownProfile)?;
+        name.clone_into(&mut profile.name);
+        Ok(())
     }
 
     /// Changes a space's name, icon and color; its key and profile stay.
@@ -435,6 +453,20 @@ impl Registry {
             Some(self.profiles.remove(index))
         };
         Some(Removed { space, profile })
+    }
+
+    /// Removes a profile and all its spaces. Refuses the last profile.
+    pub fn remove_profile(&mut self, id: &ProfileId) -> Option<RemovedProfile> {
+        if self.profiles.len() <= 1 {
+            return None;
+        }
+        let index = self.profiles.iter().position(|p| p.id == *id)?;
+        let profile = self.profiles.remove(index);
+        let (spaces, kept) = std::mem::take(&mut self.spaces)
+            .into_iter()
+            .partition(|s| s.profile == *id);
+        self.spaces = kept;
+        Some(RemovedProfile { profile, spaces })
     }
 
     /// The working folder of `space` under the home folder `home`.
@@ -529,6 +561,7 @@ mod tests {
 
     const P1: &str = "00000000-0000-4000-8000-0000000000a1";
     const P2: &str = "00000000-0000-4000-8000-0000000000a2";
+    const P3: &str = "00000000-0000-4000-8000-0000000000a3";
     const S1: &str = "00000000-0000-4000-8000-0000000000b1";
     const S2: &str = "00000000-0000-4000-8000-0000000000b2";
     const S3: &str = "00000000-0000-4000-8000-0000000000b3";
@@ -541,6 +574,14 @@ mod tests {
             key: key.to_owned(),
             symbol: "person".to_owned(),
             color: SpaceColor::Blue,
+        }
+    }
+
+    fn profile(id: &str, key: &str) -> Profile {
+        Profile {
+            id: ProfileId::new(id),
+            name: key.to_uppercase(),
+            key: key.into(),
         }
     }
 
@@ -614,30 +655,68 @@ mod tests {
     }
 
     #[test]
-    fn a_new_profile_is_named_and_keyed_after_its_space() {
+    fn new_profiles_take_the_chosen_name_and_key() {
         let mut r = registry();
-        let profile = r
-            .add_space_with_profile(
-                ProfileId::new(P2),
-                Space {
-                    name: "Personal".into(),
-                    ..space(S2, "personal")
-                },
-            )
-            .unwrap();
         assert_eq!(
-            (profile.name.as_str(), profile.key.as_str()),
-            ("Personal", "personal-2")
+            r.add_space_with_profile(profile(P2, "personal"), space(S2, "main")),
+            Err(RegistryError::KeyTaken)
         );
-        assert_eq!(r.profile_of(&SpaceId::new(S2)), Some(&ProfileId::new(P2)));
         assert_eq!(
-            r.add_space_with_profile(
-                ProfileId::new("00000000-0000-4000-8000-0000000000a3"),
-                space(S3, "Bad")
-            ),
+            r.add_space_with_profile(profile(P2, "Bad"), space(S2, "main")),
             Err(RegistryError::InvalidKey)
         );
-        assert_eq!(r.profiles().len(), 2);
+        assert_eq!(
+            r.add_space_with_profile(profile(P2, "work"), space(S2, "Bad")),
+            Err(RegistryError::InvalidKey)
+        );
+        assert_eq!(r.profiles().len(), 1);
+        r.add_space_with_profile(profile(P2, "work"), space(S2, "main"))
+            .unwrap();
+        assert_eq!(r.profile_of(&SpaceId::new(S2)), Some(&ProfileId::new(P2)));
+        assert_eq!(r.profile(&ProfileId::new(P2)).unwrap().name, "WORK");
+        assert_eq!(r.suggested_profile_key("Work").as_deref(), Some("work-2"));
+        assert_eq!(r.suggested_profile_key("Home").as_deref(), Some("home"));
+        assert_eq!(r.suggested_profile_key("仕事"), None);
+        r.rename_profile(&ProfileId::new(P2), "Job").unwrap();
+        assert_eq!(r.profile(&ProfileId::new(P2)).unwrap().name, "Job");
+        assert_eq!(
+            r.rename_profile(&ProfileId::new(P3), "x"),
+            Err(RegistryError::UnknownProfile)
+        );
+    }
+
+    #[test]
+    fn removing_a_profile_removes_its_spaces_but_never_the_last_profile() {
+        let mut r = registry();
+        assert_eq!(r.remove_profile(&ProfileId::new(P1)), None);
+        r.add_space_with_profile(profile(P2, "work"), space(S2, "a"))
+            .unwrap();
+        r.add_space(space(S3, "b")).unwrap();
+        r.add_space(Space {
+            profile: ProfileId::new(P2),
+            ..space("00000000-0000-4000-8000-0000000000b4", "c")
+        })
+        .unwrap();
+        let removed = r.remove_profile(&ProfileId::new(P2)).unwrap();
+        assert_eq!(removed.profile.key, "work");
+        assert_eq!(
+            removed
+                .spaces
+                .iter()
+                .map(|s| s.key.as_str())
+                .collect::<Vec<_>>(),
+            ["a", "c"]
+        );
+        assert_eq!(
+            r.spaces()
+                .iter()
+                .map(|s| s.key.as_str())
+                .collect::<Vec<_>>(),
+            ["main", "b"]
+        );
+        assert_eq!(r.remove_profile(&ProfileId::new(P1)), None);
+        assert_eq!(r.remove_profile(&ProfileId::new(P3)), None);
+        assert!(Registry::from_json(&r.to_json()).is_some());
     }
 
     #[test]
@@ -645,7 +724,7 @@ mod tests {
         let mut r = registry();
         assert_eq!(r.add_space(space(S2, "main")), Err(RegistryError::KeyTaken));
         assert_eq!(r.add_space(space(S2, "work")), Ok(()));
-        r.add_space_with_profile(ProfileId::new(P2), space(S3, "main"))
+        r.add_space_with_profile(profile(P2, "main"), space(S3, "main"))
             .unwrap();
         assert_eq!(r.find("personal", "main").map(|s| s.id.as_str()), Some(S1));
         assert_eq!(r.find("main", "main").map(|s| s.id.as_str()), Some(S3));
@@ -700,7 +779,7 @@ mod tests {
     fn keys_change_only_to_valid_unused_ones() {
         let mut r = registry();
         r.add_space(space(S2, "work")).unwrap();
-        r.add_space_with_profile(ProfileId::new(P2), space(S3, "solo"))
+        r.add_space_with_profile(profile(P2, "solo"), space(S3, "solo"))
             .unwrap();
         let s2 = SpaceId::new(S2);
         assert_eq!(r.set_space_key(&s2, "main"), Err(RegistryError::KeyTaken));
@@ -761,7 +840,7 @@ mod tests {
             "never the last space"
         );
         r.add_space(space(S2, "work")).unwrap();
-        r.add_space_with_profile(ProfileId::new(P2), space(S3, "solo"))
+        r.add_space_with_profile(profile(P2, "solo"), space(S3, "solo"))
             .unwrap();
         assert!(!r.is_last_of_profile(&SpaceId::new(S1)));
         assert!(r.is_last_of_profile(&SpaceId::new(S3)));
@@ -776,7 +855,7 @@ mod tests {
     #[test]
     fn saved_registries_round_trip() {
         let mut r = registry();
-        r.add_space_with_profile(ProfileId::new(P2), space(S2, "work"))
+        r.add_space_with_profile(profile(P2, "work"), space(S2, "work"))
             .unwrap();
         assert_eq!(Registry::from_json(&r.to_json()), Some(r));
     }
@@ -820,7 +899,7 @@ mod tests {
             "a profile without spaces"
         );
         let mut two = registry();
-        two.add_space_with_profile(ProfileId::new(P2), space(S2, "work"))
+        two.add_space_with_profile(profile(P2, "work"), space(S2, "work"))
             .unwrap();
         let duplicate = two
             .to_json()
