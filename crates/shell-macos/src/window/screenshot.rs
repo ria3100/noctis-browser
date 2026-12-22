@@ -40,6 +40,7 @@ pub(crate) struct SelectorIvars {
     web_view: Weak<WKWebView>,
     start: Cell<Option<NSPoint>>,
     selection: Cell<Option<NSRect>>,
+    finished: Cell<bool>,
 }
 
 define_class!(
@@ -103,6 +104,18 @@ define_class!(
             self.finish(None);
         }
 
+        /// Losing focus (another selection starts, the tab or window changes) cancels, so no
+        /// overlay is left behind where Esc cannot reach it.
+        #[unsafe(method(resignFirstResponder))]
+        fn resign_first_responder(&self) -> bool {
+            // Removed after AppKit finishes moving focus, which must not be changed meanwhile.
+            if !self.ivars().finished.replace(true) {
+                let this = self.retain();
+                crate::cocoa::after(0.0, move || this.removeFromSuperview());
+            }
+            true
+        }
+
         #[unsafe(method(drawRect:))]
         fn draw_rect(&self, _rect: NSRect) {
             let path = NSBezierPath::bezierPathWithRect(self.bounds());
@@ -130,6 +143,7 @@ impl AreaSelector {
             web_view: Weak::from(web_view),
             start: Cell::new(None),
             selection: Cell::new(None),
+            finished: Cell::new(false),
         });
         // SAFETY: NSView's designated initializer with a valid frame.
         let this: Retained<Self> =
@@ -143,6 +157,9 @@ impl AreaSelector {
 
     /// Removes the overlay and captures `selection` (in the overlay's coordinates), if any.
     fn finish(&self, selection: Option<NSRect>) {
+        if self.ivars().finished.replace(true) {
+            return;
+        }
         let web_view = self.ivars().web_view.load();
         self.removeFromSuperview();
         let Some(web_view) = web_view else {
