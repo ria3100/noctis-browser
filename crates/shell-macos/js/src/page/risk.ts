@@ -353,6 +353,12 @@ const sensitiveForm = (form: HTMLFormElement | null | undefined): RiskReason | n
   return null;
 };
 
+/** Card number, security code or expiry, by autocomplete or (as sensitiveForm does) by name/id. */
+const CARD_NAME = /card.?num|cc.?num|cc.?exp|cvc|cvv|csc/i;
+const isCardField = (el: Element): boolean =>
+  (el.getAttribute("autocomplete") || "").toLowerCase().startsWith("cc-") ||
+  (el instanceof HTMLInputElement && CARD_NAME.test(`${el.name} ${el.id}`));
+
 const FRAME_TAGS = new Set(["IFRAME", "FRAME", "EMBED", "OBJECT"]);
 
 export const risk = (
@@ -375,7 +381,7 @@ export const risk = (
     if (el instanceof HTMLInputElement && el.type === "password") {
       return { reason: { kind: "password_input" } };
     }
-    if ((el.getAttribute("autocomplete") || "").startsWith("cc-")) {
+    if (isCardField(el)) {
       return { reason: { kind: "card_input" } };
     }
   }

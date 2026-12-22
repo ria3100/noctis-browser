@@ -28,6 +28,12 @@ describe("risk", () => {
     expect(risk("type", ref("#c"), null, null, false).reason).toEqual({ kind: "card_input" });
   });
 
+  it("asks before typing into card fields named without autocomplete", () => {
+    document.body.innerHTML = '<input name="cardnumber" id="n"><input name="cvc" id="v">';
+    expect(risk("type", ref("#n"), null, null, false).reason).toEqual({ kind: "card_input" });
+    expect(risk("type", ref("#v"), null, null, false).reason).toEqual({ kind: "card_input" });
+  });
+
   it("allows typing into an ordinary field without submitting", () => {
     document.body.innerHTML = '<form><input type="password"><input id="q"></form>';
     expect(risk("type", ref("#q"), null, null, false).reason).toBeNull();
