@@ -1072,9 +1072,7 @@ impl ChatPanel {
                 if let Some(session) = current
                     && !agent::sessions().iter().any(|s| s.id == session)
                 {
-                    self.ivars().session.set(None);
-                    self.render();
-                    self.refresh_input_state();
+                    self.show_session(None);
                 }
                 self.refresh_sessions();
             }
@@ -1575,7 +1573,10 @@ fn add_display_text(item: &mut Value, agent: &str) {
     match item["kind"].as_str() {
         Some("tool") => item["label"] = json!(tool),
         Some("approval") => {
-            item["prompt"] = json!(if item["reason"].is_string() {
+            // One rule for both sides: chat.html words the buttons from `once`.
+            let once = item["reason"].as_str().is_some_and(|r| !r.is_empty());
+            item["once"] = json!(once);
+            item["prompt"] = json!(if once {
                 tr!("agent-approval-once", agent = agent)
             } else {
                 tr!(

@@ -239,7 +239,7 @@ function update(div, item) {
     case "approval": {
       // Answers come back as noctis-approval: links; Markdown can only produce http(s) links.
       div.className = "approval " + item.state;
-      const once = !!item.reason;
+      const once = item.once === true;
       const site = item.site ? `<div class="site">${escape(item.site)}</div>` : "";
       const reason = once ? `<div class="reason">${escape(item.reason)}</div>` : "";
       const head = `<div>${escape(item.prompt || "")}</div>${reason}${site}`;
