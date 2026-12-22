@@ -123,6 +123,9 @@ define_class!(
                 crate::terminal_restore::end_capture();
                 crate::agent::shutdown();
                 TERMINATING.with(|t| t.set(true));
+                if RELAUNCH.take() {
+                    spawn_relaunch();
+                }
                 let waiting = crate::downloads::manager(mtm).pause_for_quit(move || {
                     NSApplication::sharedApplication(mtm).replyToApplicationShouldTerminate(true);
                 });
@@ -132,6 +135,7 @@ define_class!(
                     NSApplicationTerminateReply::TerminateNow
                 }
             } else {
+                RELAUNCH.set(false);
                 NSApplicationTerminateReply::TerminateCancel
             }
         }
@@ -314,7 +318,14 @@ fn open_pending_urls(mtm: MainThreadMarker) {
 }
 
 /// Quits and opens the app again once this process has exited (e.g. to apply a language change).
+/// The relaunch is arranged only once quitting is confirmed, so cancelling it leaves nothing behind.
 pub(crate) fn restart(mtm: MainThreadMarker) {
+    RELAUNCH.set(true);
+    NSApplication::sharedApplication(mtm).terminate(None);
+}
+
+/// Starts a shell that opens the app again after this process exits.
+fn spawn_relaunch() {
     let bundle = objc2_foundation::NSBundle::mainBundle()
         .bundlePath()
         .to_string();
@@ -328,8 +339,8 @@ pub(crate) fn restart(mtm: MainThreadMarker) {
             &bundle,
         ])
         .spawn();
-    if spawned.is_ok() {
-        NSApplication::sharedApplication(mtm).terminate(None);
+    if let Err(error) = spawned {
+        eprintln!("noctis: could not arrange the relaunch: {error}");
     }
 }
 
@@ -378,6 +389,8 @@ thread_local! {
 thread_local! {
     /// Prevents windows closed during termination from erasing the saved tabs.
     pub(crate) static TERMINATING: Cell<bool> = const { Cell::new(false) };
+    /// Set by `restart` until quitting is confirmed or cancelled.
+    static RELAUNCH: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Debug aid: `NOCTIS_DEBUG_SETTINGS=<pane>` (as in `noctis://settings/<pane>`) opens settings at launch.
