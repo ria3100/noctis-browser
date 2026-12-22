@@ -2,8 +2,7 @@
 spaces-new-tab-in-named-space = Ouvrir un nouvel onglet dans « { $name } »
 # VoiceOver label of a space heading; pressing it makes the space current.
 spaces-header-accessibility = { $name }, espace
-spaces-header-in-profile = { $space } - { $profile }
-spaces-profile-header-accessibility = { $name }, profil
+spaces-profile-name-accessibility = { $name }, profil
 spaces-collapse = Réduire « { $name } »
 spaces-expand = Développer « { $name } »
 spaces-strip = Espaces

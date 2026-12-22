@@ -2,8 +2,7 @@
 spaces-new-tab-in-named-space = ‘{ $name }’에서 새로운 탭 열기
 # VoiceOver label of a space heading; pressing it makes the space current.
 spaces-header-accessibility = { $name }, 스페이스
-spaces-header-in-profile = { $space } - { $profile }
-spaces-profile-header-accessibility = { $name }, 프로필
+spaces-profile-name-accessibility = { $name }, 프로필
 spaces-collapse = ‘{ $name }’ 접기
 spaces-expand = ‘{ $name }’ 펼치기
 spaces-strip = 스페이스

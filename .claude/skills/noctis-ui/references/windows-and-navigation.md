@@ -102,19 +102,19 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
 - Tabs are grouped by space (`window/spaces.rs`). Each window has a current space (`noctis_core::tab_layout::Layout::current`,
   switched by `switch_space` in `window/space_switch.rs`), and the sidebar lists the spaces `space::shown_spaces` returns
   for it (`noctis_core::space_nav`, by the profile's `SidebarMode`): in the one-space view only the current space, whose header
-  (`SPACE_HEADER_HEIGHT` 28pt; the name, or `spaces-header-in-profile` ("Space - Main") with several profiles, `HEADER_LEADING` from the edge, truncated at the end with the whole in the tooltip, "+"; in compact mode only the name's first character, `first_character`, with the space's mark from `make_corner_dot`) has no chevron and does nothing when clicked; in the all-spaces
+  (`SPACE_HEADER_HEIGHT` 28pt; the name, `HEADER_LEADING` from the edge, truncated at the end with the whole in the tooltip, "+"; in compact mode only the name's first character, `first_character`, with the space's mark from `make_corner_dot`) has no chevron and does nothing when clicked; in the all-spaces
   view every space of the current profile, each header with a chevron button (`toggleSpaceCollapse:`) and the current one emphasized
   (`labelColor` text, `CURRENT_HEADER_FILL_ALPHA` fill). Clicking a header (or VoiceOver press) makes its space current (`space_header_pressed`).
   Views of spaces not listed stay in the stack, hidden. Private windows show no headers.
-  With several profiles the all-spaces view starts with a profile header (`ProfileHeader`, `refresh_profile_header`): the profile's name in
-  `systemFontSize` semibold `labelColor` (space headers are `smallSystemFontSize` semibold `secondaryLabelColor`), the same height and leading, no chevron, "+" or mark,
-  nothing on click, the profile dot's menu (`profile_context_menu`) and the VoiceOver heading role. It is the stack's first arranged view, hidden
-  (taking no room) with one profile, in the one-space view and in the compact sidebar, so it scrolls and is captured in swipe previews with the list;
-  pressing the dot of a profile's first space also scrolls it into view (`reveal_profile_header_above`).
 - The view is switched by View > Show All Spaces and the space dots' context menus (`toggleSidebarMode:` for the current profile, and
   `toggleProfileSidebarMode:` for the profile of the space whose index is the item's tag; both checked and enabled by
   `validate_space_item`); the sidebar has no button for it. Normal windows have no New Tab row: the tab list starts `SIDEBAR_PADDING` below the sidebar's top, and new tabs come from the headers' "+" (tooltip and
   VoiceOver name `spaces-new-tab-in-named-space`), ⌘T or the context menus. Private windows keep the row (`add_new_tab_row`).
+- Above the space dots, `ProfileLine` (`add_profile_line`, `refresh_profile_line` in `window/space_strip.rs`) names the current space's profile
+  in `smallSystemFontSize` `secondaryLabelColor`, leading at `SIDEBAR_PADDING + HEADER_LEADING` like the header names, truncated at the end with the
+  whole in the tooltip; `PROFILE_NAME_HEIGHT` 16pt, or 0 and hidden with one profile, in the compact sidebar and in private windows. It sits outside
+  the tab list (the list ends above it), so it neither scrolls nor slides with swipes, and is updated with the dots by `refresh_space_strip`.
+  Right-click gives `profile_context_menu`; VoiceOver reads it as static text, `spaces-profile-name-accessibility` ("Main, profile").
 - Space dots (`window/space_strip.rs`, `SPACE_STRIP_HEIGHT` 30pt) sit between the tab list and the widgets: a horizontal NSScrollView of
   `SpaceDot`s (`window/space_dot.rs`: a dot `NSBox` centered in a `HoverButton` as tall as the row) with `PROFILE_GAP` (8pt) more between
   profiles. What it lists is `space_nav::strip_entries` (core), and nothing when that is one dot (`shown_entries`): a profile in the

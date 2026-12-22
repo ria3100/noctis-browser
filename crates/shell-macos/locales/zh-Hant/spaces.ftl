@@ -2,8 +2,7 @@
 spaces-new-tab-in-named-space = 在「{ $name }」中打開新標籤頁
 # VoiceOver label of a space heading; pressing it makes the space current.
 spaces-header-accessibility = { $name }，空間
-spaces-header-in-profile = { $space } - { $profile }
-spaces-profile-header-accessibility = { $name }，設定檔
+spaces-profile-name-accessibility = { $name }，設定檔
 spaces-collapse = 收合「{ $name }」
 spaces-expand = 展開「{ $name }」
 spaces-strip = 空間

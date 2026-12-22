@@ -2,8 +2,7 @@
 spaces-new-tab-in-named-space = Apri un nuovo pannello in “{ $name }”
 # VoiceOver label of a space heading; pressing it makes the space current.
 spaces-header-accessibility = { $name }, spazio
-spaces-header-in-profile = { $space } - { $profile }
-spaces-profile-header-accessibility = { $name }, profilo
+spaces-profile-name-accessibility = { $name }, profilo
 spaces-collapse = Comprimi “{ $name }”
 spaces-expand = Espandi “{ $name }”
 spaces-strip = Spazi

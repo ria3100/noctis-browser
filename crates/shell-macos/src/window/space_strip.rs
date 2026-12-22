@@ -8,14 +8,16 @@
 //! last used space) current. The dots spread over the row while they fit at full size, then shrink
 //! (all but the current one); when even that does not fit the row scrolls sideways and keeps the
 //! current dot in view. Its context menus switch between the one-space and all-spaces views.
+//! While there are several profiles, the current space's profile is named in a line above it.
 
 use noctis_core::space_nav::StripEntry;
 use objc2::rc::Retained;
 use objc2::runtime::Sel;
 use objc2::{DefinedClass, MainThreadOnly, Message, sel};
 use objc2_app_kit::{
-    NSAccessibility, NSApplication, NSLayoutConstraint, NSMenu, NSMenuItem, NSScrollView,
-    NSStackView, NSUserInterfaceLayoutOrientation, NSView, NSWindow,
+    NSAccessibility, NSApplication, NSColor, NSFont, NSLayoutConstraint,
+    NSLayoutConstraintOrientation, NSLineBreakMode, NSMenu, NSMenuItem, NSScrollView, NSStackView,
+    NSTextField, NSUserInterfaceLayoutOrientation, NSView, NSWindow,
 };
 use objc2_foundation::NSString;
 
@@ -42,6 +44,8 @@ const LARGE_MIN_CELL: f64 = 32.0;
 const SMALL_MIN_CELL: f64 = 17.0;
 /// Extra space between the dots of two profiles.
 const PROFILE_GAP: f64 = 8.0;
+/// Height of the line naming the current profile above the row.
+const PROFILE_NAME_HEIGHT: f64 = 16.0;
 
 thread_local! {
     /// Spaces with site notifications posted while no watched window showed them; not saved.
@@ -79,6 +83,14 @@ pub(crate) struct SpaceStrip {
     arranged: std::cell::RefCell<Vec<StripEntry>>,
     /// The space last scrolled into view, and the row's width then.
     revealed: std::cell::RefCell<(Option<SpaceId>, f64)>,
+    profile: ProfileLine,
+}
+
+/// The line naming the current space's profile, and its height (zero while hidden).
+struct ProfileLine {
+    view: Retained<NSView>,
+    name: Retained<NSTextField>,
+    height: Retained<NSLayoutConstraint>,
 }
 
 /// How the row lays out its dots.
@@ -149,13 +161,14 @@ fn stronger(a: Dot, b: Dot) -> Dot {
 }
 
 impl WindowController {
-    /// Built once per window in `sidebar`, its bottom `gap` above `below`.
+    /// Built once per window in `sidebar`, its bottom `gap` above `below`; returns the view at its
+    /// top.
     pub(crate) fn add_space_strip(
         &self,
         sidebar: &NSView,
         below: &NSView,
         gap: f64,
-    ) -> Retained<NSScrollView> {
+    ) -> Retained<NSView> {
         let mtm = self.mtm();
         let stack = NSStackView::new(mtm);
         stack.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
@@ -244,19 +257,122 @@ impl WindowController {
         ] {
             constraint.setActive(true);
         }
-        let scrolled = self.observe_strip_scroll(&clip);
+        let profile = self.add_profile_line(sidebar, &scroll);
+        let top = profile.view.clone();
         let _ = self.ivars().space_strip.set(SpaceStrip {
             scroll: scroll.clone(),
             stack,
             add,
-            _scrolled: scrolled,
+            _scrolled: self.observe_strip_scroll(&clip),
             sidebar: sidebar.retain(),
             beside_add,
             items: std::cell::RefCell::default(),
             arranged: std::cell::RefCell::default(),
             revealed: std::cell::RefCell::default(),
+            profile,
         });
-        scroll
+        top
+    }
+
+    /// The line above `strip`, its text lined up with the space headers' names.
+    fn add_profile_line(&self, sidebar: &NSView, strip: &NSView) -> ProfileLine {
+        let mtm = self.mtm();
+        let line = NSView::new(mtm);
+        line.setTranslatesAutoresizingMaskIntoConstraints(false);
+        line.setHidden(true);
+        let name = NSTextField::labelWithString(&NSString::new(), mtm);
+        name.setFont(Some(&NSFont::systemFontOfSize(
+            NSFont::smallSystemFontSize(),
+        )));
+        name.setTextColor(Some(&NSColor::secondaryLabelColor()));
+        name.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
+        name.setContentCompressionResistancePriority_forOrientation(
+            1.0,
+            NSLayoutConstraintOrientation::Horizontal,
+        );
+        name.setTranslatesAutoresizingMaskIntoConstraints(false);
+        name.setAccessibilityElement(false);
+        line.setAccessibilityElement(true);
+        // SAFETY: Reads a constant defined by AppKit.
+        line.setAccessibilityRole(Some(unsafe {
+            objc2_app_kit::NSAccessibilityStaticTextRole
+        }));
+        line.addSubview(&name);
+        sidebar.addSubview(&line);
+        let height = line.heightAnchor().constraintEqualToConstant(0.0);
+        let leading = super::sidebar::SIDEBAR_PADDING + super::spaces::HEADER_LEADING;
+        for constraint in [
+            height.clone(),
+            line.bottomAnchor()
+                .constraintEqualToAnchor(&strip.topAnchor()),
+            line.leadingAnchor()
+                .constraintEqualToAnchor(&sidebar.leadingAnchor()),
+            line.trailingAnchor()
+                .constraintEqualToAnchor(&sidebar.trailingAnchor()),
+            name.leadingAnchor()
+                .constraintEqualToAnchor_constant(&line.leadingAnchor(), leading),
+            name.trailingAnchor()
+                .constraintLessThanOrEqualToAnchor_constant(&line.trailingAnchor(), -leading),
+            name.centerYAnchor()
+                .constraintEqualToAnchor(&line.centerYAnchor()),
+        ] {
+            constraint.setActive(true);
+        }
+        ProfileLine {
+            view: line,
+            name,
+            height,
+        }
+    }
+
+    /// Names the current space's profile while there are several, except in the narrow sidebar;
+    /// hidden, the line takes no room.
+    fn refresh_profile_line(&self, strip: &SpaceStrip, spaces: &[Space]) {
+        let current = self.current_space().and_then(|id| {
+            spaces
+                .iter()
+                .find(|s| s.id == id)
+                .map(|s| s.profile.clone())
+        });
+        let shown = !self.is_private()
+            && !self.ivars().sidebar_compact.get()
+            && space::has_several_profiles();
+        let profile = current.filter(|_| shown);
+        strip.profile.view.setHidden(profile.is_none());
+        strip.profile.height.setConstant(if profile.is_some() {
+            PROFILE_NAME_HEIGHT
+        } else {
+            0.0
+        });
+        let Some(profile) = profile else {
+            return;
+        };
+        let name = space::profile_name(&profile);
+        strip
+            .profile
+            .name
+            .setStringValue(&NSString::from_str(&name));
+        strip
+            .profile
+            .view
+            .setToolTip(Some(&NSString::from_str(&name)));
+        strip
+            .profile
+            .view
+            .setAccessibilityLabel(Some(&NSString::from_str(&tr!(
+                "spaces-profile-name-accessibility",
+                name = name.as_str()
+            ))));
+        let first = spaces
+            .iter()
+            .position(|s| s.profile == profile)
+            .unwrap_or(0);
+        let menu = self.profile_context_menu(first);
+        // SAFETY: The views retain the menu; item targets reference the controller weakly.
+        unsafe {
+            strip.profile.view.setMenu(Some(&menu));
+            strip.profile.name.setMenu(Some(&menu));
+        }
     }
 
     fn make_space_strip_item(&self, entry: &StripEntry) -> Item {
@@ -296,6 +412,7 @@ impl WindowController {
         strip.add.setHidden(!shows_add);
         strip.beside_add.setActive(shows_add);
         strip.scroll.setHidden(self.is_private() || compact);
+        self.refresh_profile_line(strip, &spaces);
         // The width after a pending change of the sidebar's width.
         strip.sidebar.layoutSubtreeIfNeeded();
         let width = strip.scroll.frame().size.width;
@@ -650,7 +767,6 @@ impl WindowController {
             if let Some(document) = self.ivars().tab_list_document.get() {
                 document.layoutSubtreeIfNeeded();
             }
-            self.reveal_profile_header_above(&target);
             header.view.scrollRectToVisible(header.view.bounds());
         }
     }

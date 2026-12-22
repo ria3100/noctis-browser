@@ -462,7 +462,6 @@ pub(crate) struct Ivars {
     copy_notice_generation: Cell<u64>,
     link_status: OnceCell<link_status::LinkStatus>,
     space_headers: RefCell<Vec<spaces::SpaceHeader>>,
-    profile_header: OnceCell<spaces::ProfileHeader>,
     /// The value shown under the space for external agents in Settings, and the line for each choice.
     connect_lines: RefCell<Option<(Retained<NSTextField>, Vec<String>)>>,
     /// The new tab page opened for an empty space, closed if the space is left unused.

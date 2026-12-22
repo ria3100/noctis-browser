@@ -1,8 +1,7 @@
 
 spaces-new-tab-in-named-space = 「{ $name }」に新しいタブを開く
 spaces-header-accessibility = { $name }、スペース
-spaces-header-in-profile = { $space } - { $profile }
-spaces-profile-header-accessibility = { $name }、プロファイル
+spaces-profile-name-accessibility = { $name }、プロファイル
 spaces-collapse = 「{ $name }」をたたむ
 spaces-expand = 「{ $name }」を開く
 spaces-strip = スペース
