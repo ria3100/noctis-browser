@@ -28,6 +28,8 @@ use objc2_web_kit::{
 use crate::window::{TabId, WindowController, all_controllers};
 
 const MESSAGE_NAME: &str = "noctisFavicon";
+/// Larger downloads are not used as icons (or saved).
+const MAX_FAVICON_BYTES: usize = 1024 * 1024;
 
 define_class!(
     /// Receives messages from the watch script; one instance shared by all windows.
@@ -157,6 +159,11 @@ impl WindowController {
         let Some(url) = NSURL::URLWithString(href) else {
             return;
         };
+        // The page names the URL; never let it point the app at local files or other schemes.
+        let scheme = url.scheme().map(|s| s.to_string().to_ascii_lowercase());
+        if !matches!(scheme.as_deref(), Some("http" | "https" | "data")) {
+            return;
+        }
         let wanted = href.to_string();
         let page = {
             let mut tabs = self.ivars().tabs.borrow_mut();
@@ -192,6 +199,9 @@ impl WindowController {
                     let Some(data) = (unsafe { data.as_ref() }) else {
                         return;
                     };
+                    if data.length() > MAX_FAVICON_BYTES {
+                        return;
+                    }
                     let Some(image) = crate::favicon_cache::image_from(data) else {
                         return;
                     };
