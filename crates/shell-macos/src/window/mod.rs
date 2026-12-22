@@ -371,6 +371,8 @@ pub(crate) struct Ivars {
     tab_list: OnceCell<Retained<NSStackView>>,
     /// Document view of the tab list; also hosts the drag image of a dragged row.
     tab_list_document: OnceCell<Retained<FlippedView>>,
+    /// The tab list's leading and trailing constraints, shifted to move it sideways.
+    tab_list_edges: OnceCell<[Retained<NSLayoutConstraint>; 2]>,
     /// Hidden in the favicon-only sidebar.
     sidebar_new_tab_title: OnceCell<Retained<NSButton>>,
     /// Same order as `tabs`; rows are created or removed as needed.
@@ -468,6 +470,9 @@ pub(crate) struct Ivars {
     auto_tab: Cell<Option<TabId>>,
     space_strip: OnceCell<space_strip::SpaceStrip>,
     space_swipe: space_swipe::SpaceSwipe,
+    /// What the tab list showed when last laid out, and where lists were scrolled to (not saved).
+    list_key: RefCell<Option<sidebar_order::ListKey>>,
+    list_positions: RefCell<std::collections::HashMap<sidebar_order::ListKey, f64>>,
     sidebar_mode_button: OnceCell<Retained<NSButton>>,
     /// Incremented per translation, to discard results for pages that changed meanwhile.
     translation_generation: Cell<u64>,

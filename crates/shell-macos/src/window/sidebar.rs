@@ -257,13 +257,20 @@ fn row_symbol(name: &'static str, label: &str) -> Option<Retained<NSImage>> {
     })
 }
 
-fn make_tab_list(
-    mtm: MainThreadMarker,
-) -> (
-    Retained<NSScrollView>,
-    Retained<FlippedView>,
-    Retained<NSStackView>,
-) {
+/// The fill of the shown tab's row.
+pub(crate) fn active_row_fill() -> Retained<NSColor> {
+    crate::ui::label_fill_color(ADDRESS_BAR_FILL_ALPHA, ACTIVE_ROW_DARK_FILL_ALPHA)
+}
+
+struct TabListViews {
+    scroll: Retained<NSScrollView>,
+    document: Retained<FlippedView>,
+    tab_list: Retained<NSStackView>,
+    /// Leading and trailing, active.
+    edges: [Retained<objc2_app_kit::NSLayoutConstraint>; 2],
+}
+
+fn make_tab_list(mtm: MainThreadMarker) -> TabListViews {
     let tab_list = NSStackView::new(mtm);
     tab_list.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
     tab_list.setAlignment(NSLayoutAttribute::Leading);
@@ -280,7 +287,23 @@ fn make_tab_list(
     scroll.setAutohidesScrollers(true);
     scroll.setDocumentView(Some(&document));
     scroll.setTranslatesAutoresizingMaskIntoConstraints(false);
-    (scroll, document, tab_list)
+    let edges = [
+        tab_list
+            .leadingAnchor()
+            .constraintEqualToAnchor_constant(&document.leadingAnchor(), SIDEBAR_PADDING),
+        tab_list
+            .trailingAnchor()
+            .constraintEqualToAnchor_constant(&document.trailingAnchor(), -SIDEBAR_PADDING),
+    ];
+    for edge in &edges {
+        edge.setActive(true);
+    }
+    TabListViews {
+        scroll,
+        document,
+        tab_list,
+        edges,
+    }
 }
 
 impl WindowController {
@@ -309,7 +332,13 @@ impl WindowController {
         new_tab.setTranslatesAutoresizingMaskIntoConstraints(false);
         sidebar.addSubview(&new_tab);
 
-        let (scroll, document, tab_list) = make_tab_list(mtm);
+        let TabListViews {
+            scroll,
+            document,
+            tab_list,
+            edges,
+        } = make_tab_list(mtm);
+        let _ = self.ivars().tab_list_edges.set(edges);
         // The document may end above the bottom of the list; the scroll view covers the rest.
         let empty_menu = self.tab_list_context_menu();
         // SAFETY: The views retain the menu; item targets reference the controller weakly.
@@ -367,12 +396,6 @@ impl WindowController {
             tab_list
                 .topAnchor()
                 .constraintEqualToAnchor(&document.topAnchor()),
-            tab_list
-                .leadingAnchor()
-                .constraintEqualToAnchor_constant(&document.leadingAnchor(), SIDEBAR_PADDING),
-            tab_list
-                .trailingAnchor()
-                .constraintEqualToAnchor_constant(&document.trailingAnchor(), -SIDEBAR_PADDING),
             document
                 .bottomAnchor()
                 .constraintEqualToAnchor_constant(&tab_list.bottomAnchor(), SIDEBAR_PADDING),
@@ -719,7 +742,7 @@ impl WindowController {
         };
         row.title.set_clear_inset(inset);
         let fill = if self.active_tab() == Some(tab.id) {
-            crate::ui::label_fill_color(ADDRESS_BAR_FILL_ALPHA, ACTIVE_ROW_DARK_FILL_ALPHA)
+            active_row_fill()
         } else if hovered {
             crate::ui::label_fill_color(HOVERED_ROW_FILL_ALPHA, HOVERED_ROW_DARK_FILL_ALPHA)
         } else {

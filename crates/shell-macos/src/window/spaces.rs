@@ -780,6 +780,11 @@ impl WindowController {
         let ivars = self.ivars();
         self.begin_site_stacks();
         let entries = self.sidebar_rows(true);
+        let restore = if self.is_private() {
+            None
+        } else {
+            self.list_position_to_restore()
+        };
         if !self.is_private() {
             let spaces = space::all();
             self.sync_space_headers(&spaces);
@@ -867,6 +872,9 @@ impl WindowController {
         set_arranged(tab_list, &order);
         if !self.is_private() {
             self.space_header_gaps(tab_list, &order);
+        }
+        if let Some(y) = restore {
+            self.scroll_list_to(y);
         }
     }
 

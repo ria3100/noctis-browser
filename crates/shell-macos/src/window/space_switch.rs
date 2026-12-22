@@ -9,6 +9,7 @@
 //! closed again if the window moves to another space before it was used, so passing through empty
 //! spaces leaves no tabs behind.
 
+use noctis_core::sidebar_rows;
 use objc2::DefinedClass;
 use objc2_app_kit::{NSControlStateValueOff, NSControlStateValueOn, NSMenuItem};
 
@@ -56,8 +57,7 @@ impl WindowController {
         if old == scope {
             return;
         }
-        let selected = self.ivars().tabs.borrow().layout().selected_in(&scope);
-        if let Some(id) = selected {
+        if let Some(id) = self.space_selection(target) {
             // Leaving the old space is handled there.
             self.activate_tab(id);
             return;
@@ -72,6 +72,22 @@ impl WindowController {
         self.open_space_page();
         self.close_if_unused(unused, &old);
         save_all_sessions();
+    }
+
+    /// The tab switching to `space` shows: the one last selected there, else the first the sidebar
+    /// lists for it (the first in order when all are folded away); `None` without tabs. Hidden
+    /// tabs don't count.
+    pub(crate) fn space_selection(&self, space: &SpaceId) -> Option<TabId> {
+        let scope = Scope::Space(space.clone());
+        if let Some(id) = self.ivars().tabs.borrow().layout().selected_in(&scope) {
+            return Some(id);
+        }
+        let rows = self.with_listed_space(space, || self.sidebar_rows(false));
+        let tabs = self.ivars().tabs.borrow();
+        sidebar_rows::visible_tabs(&rows)
+            .into_iter()
+            .find(|id| tabs.find(*id).is_some_and(|tab| tab.scope == scope))
+            .or_else(|| tabs.layout().tabs_in(&scope).first().copied())
     }
 
     /// Before the window opens: the space its first tab opens in.

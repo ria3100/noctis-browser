@@ -9,10 +9,20 @@ use std::collections::HashSet;
 
 use noctis_core::sidebar_rows::{self, Row, SidebarSpace, SidebarTab};
 use objc2::DefinedClass;
+use objc2::rc::Retained;
+use objc2_foundation::NSPoint;
 
+use super::sidebar::TabRowView;
 use super::site_stacks::{self, site_host, tab_url};
 use super::{Tab, TabId, WindowController, tab_groups};
-use crate::space;
+use crate::space::{self, ProfileId, SpaceId};
+
+/// Scroll positions are kept per listed space, or per profile in the all-spaces view.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum ListKey {
+    Space(SpaceId),
+    Profile(ProfileId),
+}
 
 impl WindowController {
     /// The sidebar's rows, top to bottom. `update_groups` lets site groups form or dissolve;
@@ -65,6 +75,66 @@ impl WindowController {
         sidebar_rows::rows(&spaces, ivars.split.get(), |space, hosts| {
             self.grouped_sites(space, hosts, update_groups)
         })
+    }
+
+    pub(crate) fn tab_row_background(&self, id: TabId) -> Option<Retained<TabRowView>> {
+        let ivars = self.ivars();
+        let tabs = ivars.tabs.borrow();
+        let rows = ivars.tab_rows.borrow();
+        tabs.iter()
+            .zip(rows.iter())
+            .find(|(tab, _)| tab.id == id)
+            .map(|(_, row)| row.background.clone())
+    }
+
+    /// What the list's scroll position is kept for: the listed space, or its profile in the
+    /// all-spaces view.
+    fn list_key(&self) -> Option<ListKey> {
+        let space = self.listed_space()?;
+        if self.shows_all_spaces() {
+            space::profile_of(&space).map(ListKey::Profile)
+        } else {
+            Some(ListKey::Space(space))
+        }
+    }
+
+    /// Called before the list is laid out: when it now lists something else, remembers where
+    /// the old list was scrolled to and returns where the new one was.
+    pub(crate) fn list_position_to_restore(&self) -> Option<f64> {
+        let ivars = self.ivars();
+        let key = self.list_key();
+        let previous = ivars.list_key.replace(key.clone());
+        if previous == key {
+            return None;
+        }
+        let clip = ivars
+            .tab_list_document
+            .get()?
+            .enclosingScrollView()?
+            .contentView();
+        let mut positions = ivars.list_positions.borrow_mut();
+        if let Some(previous) = previous {
+            positions.insert(previous, clip.bounds().origin.y);
+        }
+        Some(
+            key.and_then(|key| positions.get(&key).copied())
+                .unwrap_or(0.0),
+        )
+    }
+
+    /// Scrolls the laid-out list to `y` from its top, as far as it goes.
+    pub(crate) fn scroll_list_to(&self, y: f64) {
+        let Some(document) = self.ivars().tab_list_document.get() else {
+            return;
+        };
+        let Some(scroll) = document.enclosingScrollView() else {
+            return;
+        };
+        document.layoutSubtreeIfNeeded();
+        let clip = scroll.contentView();
+        let bottom = (document.frame().size.height - clip.bounds().size.height).max(0.0);
+        clip.scrollToPoint(NSPoint::new(0.0, y.clamp(0.0, bottom)));
+        scroll.reflectScrolledClipView(&clip);
     }
 
     /// The tabs the sidebar shows, top to bottom, for ⌘1–⌘9 and next/previous tab.
