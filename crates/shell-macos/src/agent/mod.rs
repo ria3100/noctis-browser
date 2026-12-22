@@ -25,6 +25,7 @@ mod process;
 mod program;
 mod requests;
 mod server;
+mod space_offer;
 pub(crate) mod translate;
 
 pub(crate) use input::is_agent_key_event;

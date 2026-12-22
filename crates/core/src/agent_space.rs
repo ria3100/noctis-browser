@@ -1,0 +1,195 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The space an external agent's first connection goes to: whether to offer one for agents, and
+//! what each choice resolves to.
+
+use crate::spaces::{ProfileId, Registry, Space, SpaceId};
+
+/// Name and key of the space made for agents, the same in every language.
+pub const AGENTS_SPACE_NAME: &str = "Agents";
+pub const AGENTS_SPACE_KEY: &str = "agents";
+
+/// What decides whether a connection may be offered a space for agents.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Request {
+    /// The connection names its space (`NOCTIS_CONNECT_SPACE`) or conversation (`NOCTIS_AGENT_SESSION`).
+    pub names_target: bool,
+    /// The space chosen for external agents in Settings still exists.
+    pub space_chosen: bool,
+    /// Some program has been allowed to connect.
+    pub any_allowed: bool,
+}
+
+/// Offered only to a first connection that names nothing, while no space is chosen and some
+/// profile has no space for agents yet.
+#[must_use]
+pub fn offers_agents_space(registry: &Registry, request: Request) -> bool {
+    !request.names_target
+        && !request.space_chosen
+        && !request.any_allowed
+        && registry
+            .profiles()
+            .iter()
+            .any(|p| agents_space(registry, &p.id).is_none())
+}
+
+/// The profile's space for agents, if it has one.
+#[must_use]
+pub fn agents_space<'a>(registry: &'a Registry, profile: &'a ProfileId) -> Option<&'a Space> {
+    registry
+        .spaces_of(profile)
+        .find(|s| s.key == AGENTS_SPACE_KEY)
+}
+
+/// The two options shown for a profile.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Options {
+    /// The profile's first space.
+    pub first: Space,
+    /// The profile's space for agents, or `None` when it would be created.
+    pub agents: Option<Space>,
+}
+
+#[must_use]
+pub fn options(registry: &Registry, profile: &ProfileId) -> Option<Options> {
+    let first = registry.spaces_of(profile).next()?.clone();
+    let agents = agents_space(registry, profile).cloned();
+    Some(Options { first, agents })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Choice {
+    First,
+    Agents,
+}
+
+/// What a choice comes to, decided again when the answer is given.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Resolved {
+    Use(SpaceId),
+    /// Make the space for agents in this profile.
+    Create(ProfileId),
+}
+
+/// `None` when the profile is gone.
+#[must_use]
+pub fn resolve(registry: &Registry, profile: &ProfileId, choice: Choice) -> Option<Resolved> {
+    let options = options(registry, profile)?;
+    Some(match (choice, options.agents) {
+        (Choice::First, _) => Resolved::Use(options.first.id),
+        (Choice::Agents, Some(agents)) => Resolved::Use(agents.id),
+        (Choice::Agents, None) => Resolved::Create(profile.clone()),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::spaces::{NewTabChoice, Profile, SidebarMode};
+
+    const P1: &str = "00000000-0000-4000-8000-0000000000a1";
+    const P2: &str = "00000000-0000-4000-8000-0000000000a2";
+    const S1: &str = "00000000-0000-4000-8000-0000000000b1";
+    const S2: &str = "00000000-0000-4000-8000-0000000000b2";
+    const S3: &str = "00000000-0000-4000-8000-0000000000b3";
+
+    fn profile(id: &str, key: &str) -> Profile {
+        Profile {
+            id: ProfileId::new(id),
+            name: key.to_uppercase(),
+            key: key.into(),
+            sidebar: SidebarMode::default(),
+        }
+    }
+
+    fn space(id: &str, profile: &str, key: &str) -> Space {
+        Space {
+            id: SpaceId::new(id),
+            profile: ProfileId::new(profile),
+            name: key.to_uppercase(),
+            key: key.into(),
+            new_tab_agent: NewTabChoice::Default,
+        }
+    }
+
+    fn registry() -> Registry {
+        Registry::new(profile(P1, "main"), space(S1, P1, "home"))
+    }
+
+    const FIRST: Request = Request {
+        names_target: false,
+        space_chosen: false,
+        any_allowed: false,
+    };
+
+    #[test]
+    fn offered_only_to_a_first_connection_naming_nothing() {
+        let r = registry();
+        assert!(offers_agents_space(&r, FIRST));
+        for request in [
+            Request {
+                names_target: true,
+                ..FIRST
+            },
+            Request {
+                space_chosen: true,
+                ..FIRST
+            },
+            Request {
+                any_allowed: true,
+                ..FIRST
+            },
+        ] {
+            assert!(!offers_agents_space(&r, request), "{request:?}");
+        }
+    }
+
+    #[test]
+    fn not_offered_once_every_profile_has_a_space_for_agents() {
+        let mut r = registry();
+        r.add_space(space(S2, P1, AGENTS_SPACE_KEY)).unwrap();
+        assert!(!offers_agents_space(&r, FIRST));
+        r.add_space_with_profile(profile(P2, "work"), space(S3, P2, "code"))
+            .unwrap();
+        assert!(offers_agents_space(&r, FIRST));
+    }
+
+    #[test]
+    fn options_name_the_first_space_and_any_space_for_agents() {
+        let mut r = registry();
+        let p1 = ProfileId::new(P1);
+        let shown = options(&r, &p1).unwrap();
+        assert_eq!(shown.first.id, SpaceId::new(S1));
+        assert_eq!(shown.agents, None);
+        assert_eq!(
+            resolve(&r, &p1, Choice::Agents),
+            Some(Resolved::Create(p1.clone()))
+        );
+        assert_eq!(
+            resolve(&r, &p1, Choice::First),
+            Some(Resolved::Use(SpaceId::new(S1)))
+        );
+
+        r.add_space(space(S2, P1, AGENTS_SPACE_KEY)).unwrap();
+        assert_eq!(
+            options(&r, &p1).unwrap().agents.map(|s| s.id),
+            Some(SpaceId::new(S2))
+        );
+        // Answered after the space was made elsewhere: it is used, not made twice.
+        assert_eq!(
+            resolve(&r, &p1, Choice::Agents),
+            Some(Resolved::Use(SpaceId::new(S2)))
+        );
+    }
+
+    #[test]
+    fn a_profile_gone_before_the_answer_resolves_to_nothing() {
+        let r = registry();
+        let gone = ProfileId::new(P2);
+        assert_eq!(options(&r, &gone), None);
+        assert_eq!(resolve(&r, &gone, Choice::First), None);
+        assert_eq!(resolve(&r, &gone, Choice::Agents), None);
+    }
+}

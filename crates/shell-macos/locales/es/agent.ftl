@@ -168,8 +168,8 @@ agent-prompt-default-compare-text = Compara las dos páginas adjuntas y resume e
 agent-clients = Agentes externos
 agent-clients-allow-connections = Permitir conexiones de agentes
 agent-clients-allow-connections-description = Si está desactivado, los agentes externos no pueden conectarse: agentes en el terminal, programas registrados abajo y los que usan ajustes de conexión copiados. No afecta a los agentes de la columna de agente.
-agent-clients-default-space = Espacio predeterminado
-agent-clients-default-space-description = Los agentes externos se conectan a este espacio, salvo que NOCTIS_CONNECT_SPACE indique otro como clave del perfil/clave del espacio. Se pregunta una vez por cada programa y espacio.
+agent-clients-default-space = Espacio para agentes externos
+agent-clients-default-space-description = Los agentes externos se conectan a este espacio, salvo que NOCTIS_CONNECT_SPACE indique otro como clave del perfil/clave del espacio. Mientras no se elija uno, la primera conexión te permite elegirlo o crear un espacio para agentes. Se pregunta una vez por cada programa y espacio.
 agent-clients-registered = Registrado en { $file }.
 agent-clients-unregister = Anular registro
 agent-clients-registered-elsewhere = Hay un Noctis de otra ubicación registrado en { $file }.
@@ -201,6 +201,15 @@ agent-client-connect-message =
     { $path }
 
     Si lo permites, podrá leer y manejar las pestañas del espacio «{ $space }» (las confirmaciones de acciones seguirán apareciendo en la columna del agente).
+agent-client-connect-choose-message =
+    { $path }
+
+    Si lo permites, podrá leer y manejar las pestañas del espacio que elijas (las confirmaciones de acciones seguirán apareciendo en la columna del agente).
+agent-client-use-space = Usar «{ $space }»
+agent-client-create-space = Crear un espacio para agentes ({ $space })
+agent-client-create-space-note = Los separa de tus propias pestañas. Los inicios de sesión se comparten con los demás espacios del mismo perfil.
+agent-client-space-failed-title = «{ $name }» no se ha conectado
+agent-client-space-failed-message = No se ha podido crear ni guardar el espacio de la conexión. Vuelve a conectar para elegir de nuevo.
 agent-client-allow = Permitir
 agent-client-deny = No permitir
 agent-client-bridge-missing = No se ha encontrado noctis-agent

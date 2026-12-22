@@ -6,7 +6,8 @@
 //!
 //! External configs contain no token. The relay (`noctis-agent`) sends `CLIENT_HELLO` instead, and Noctis
 //! identifies the connecting program from the parent process of the socket peer. The space is the one
-//! whose `profile/space` keys the relay passes from `NOCTIS_CONNECT_SPACE`, else the default space chosen in the agent settings.
+//! whose `profile/space` keys the relay passes from `NOCTIS_CONNECT_SPACE`, else the space chosen for external agents in the agent
+//! settings. A first connection naming nothing, before one is chosen, chooses it (`space_offer`).
 //! Each program is approved by the user once per space; it then connects to that space's external agent
 //! session without asking again (revocable in the agent settings). Programs are identified by path,
 //! plus the script path for interpreters such as node.
@@ -414,16 +415,32 @@ pub(super) fn parse_hello(rest: &str) -> (Option<String>, Option<String>) {
 
 /// Space agents connect to without `NOCTIS_CONNECT_SPACE`: the chosen one if it still exists, else the first.
 pub(crate) fn default_space() -> SpaceId {
-    let chosen = if crate::profile::is_temporary() {
+    chosen_space()
+        .filter(|id| crate::space::get(id).is_some())
+        .unwrap_or_else(crate::space::first_id)
+}
+
+/// The space chosen for external agents as saved, which may no longer exist.
+fn chosen_space() -> Option<SpaceId> {
+    if crate::profile::is_temporary() {
         TEMPORARY_DEFAULT_SPACE.with(|d| d.borrow().clone())
     } else {
         NSUserDefaults::standardUserDefaults()
             .stringForKey(&NSString::from_str(DEFAULTS_DEFAULT_SPACE))
             .map(|id| SpaceId::new(id.to_string()))
-    };
-    chosen
-        .filter(|id| crate::space::get(id).is_some())
-        .unwrap_or_else(crate::space::first_id)
+    }
+}
+
+/// Puts back what [`chosen_space`] returned, removing the setting when it was `None`.
+fn restore_chosen_space(previous: Option<&SpaceId>) {
+    match previous {
+        Some(id) => set_default_space(id),
+        None if crate::profile::is_temporary() => {
+            TEMPORARY_DEFAULT_SPACE.with(|d| *d.borrow_mut() = None);
+        }
+        None => NSUserDefaults::standardUserDefaults()
+            .removeObjectForKey(&NSString::from_str(DEFAULTS_DEFAULT_SPACE)),
+    }
 }
 
 pub(crate) fn set_default_space(id: &SpaceId) {
@@ -517,6 +534,10 @@ type Waiter = Box<dyn FnOnce(bool)>;
 type Prompt = ((String, SpaceId), Vec<Waiter>);
 
 thread_local! {
+    /// The program key of the prompt choosing a first connection's space, with the requests naming no
+    /// space that arrived meanwhile; they are decided again after the answer.
+    static OFFER: std::cell::RefCell<Option<(String, Vec<Waiter>)>> =
+        const { std::cell::RefCell::new(None) };
     /// Approval prompts being shown, by program key and space id, with their waiting requests.
     /// The prompt is modal, but other main-queue blocks (later requests) still run meanwhile.
     static PROMPTS: std::cell::RefCell<Vec<Prompt>> =
@@ -533,6 +554,29 @@ pub(super) fn authorize(
     space_key: Option<String>,
     reply: mpsc::Sender<Authorization>,
 ) {
+    if requested.is_none() && space_key.is_none() {
+        let offering = OFFER.with(|offer| offer.borrow().as_ref().map(|(key, _)| key.clone()));
+        if let Some(key) = offering {
+            let same = key == client.key;
+            let waiter: Waiter = Box::new(move |approved| {
+                if same && !approved {
+                    let _ = reply.send(Err(Refusal::Denied));
+                } else {
+                    authorize(client, requested, space_key, reply);
+                }
+            });
+            OFFER.with(|offer| {
+                if let Some((_, waiters)) = offer.borrow_mut().as_mut() {
+                    waiters.push(waiter);
+                }
+            });
+            return;
+        }
+        if offers_agents_space() {
+            offer(&client, &reply);
+            return;
+        }
+    }
     let (requested_session, space) = match target(requested.as_deref(), space_key.as_deref()) {
         Ok(target) => target,
         Err(refusal) => {
@@ -591,6 +635,72 @@ pub(super) fn authorize(
     for waiter in waiters.into_iter().flatten() {
         waiter(session.is_some());
     }
+}
+
+fn offers_agents_space() -> bool {
+    let request = noctis_core::agent_space::Request {
+        names_target: false,
+        space_chosen: chosen_space().is_some_and(|id| crate::space::get(&id).is_some()),
+        any_allowed: !approved().is_empty(),
+    };
+    crate::space::read_registry(|r| noctis_core::agent_space::offers_agents_space(r, request))
+}
+
+/// Asks with the choice of space, then connects to the chosen one, saved as the space for external
+/// agents; requests that arrived meanwhile are decided again after the answer.
+fn offer(client: &Client, reply: &mpsc::Sender<Authorization>) {
+    OFFER.with(|offer| *offer.borrow_mut() = Some((client.key.clone(), Vec::new())));
+    let initial = crate::space::get(&default_space()).map(|s| s.profile);
+    let answer =
+        initial.and_then(|initial| super::space_offer::ask(&client.name, &client.path, &initial));
+    let result = match answer {
+        Some(answer) => connect_chosen(client, &answer),
+        None => Err(Refusal::Denied),
+    };
+    let waiters = OFFER
+        .with(|offer| offer.borrow_mut().take())
+        .map_or_default(|(_, waiters)| waiters);
+    crate::window::agent_client_settings::refresh();
+    let allowed = result.is_ok();
+    let _ = reply.send(result);
+    for waiter in waiters {
+        waiter(allowed);
+    }
+}
+
+/// Makes the chosen space if needed, saves it as the space for external agents and approves the
+/// program there; on failure leaves nothing behind and tells the user.
+fn connect_chosen(client: &Client, answer: &super::space_offer::Answer) -> Authorization {
+    use noctis_core::agent_space::{Resolved, resolve};
+    let failed = || {
+        super::space_offer::show_failure(&client.name);
+        Err(Refusal::SpaceFailed)
+    };
+    let resolved = crate::space::read_registry(|r| resolve(r, &answer.profile, answer.choice));
+    let (space, created) = match resolved {
+        Some(Resolved::Use(space)) => (space, false),
+        Some(Resolved::Create(profile)) => match crate::space::add_agents_space(&profile) {
+            Ok(created) => (created.id, true),
+            Err(error) => {
+                eprintln!("noctis: could not add the space for agents: {error}");
+                return failed();
+            }
+        },
+        None => return failed(),
+    };
+    let previous = chosen_space();
+    set_default_space(&space);
+    let Some(session) = approve(client, &space, None) else {
+        restore_chosen_space(previous.as_ref());
+        if created {
+            crate::space::remove(&space);
+        }
+        return failed();
+    };
+    if created {
+        crate::window::spaces_changed();
+    }
+    Ok((session, space))
 }
 
 /// The requested conversation (if any) and the space id to connect in.

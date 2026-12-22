@@ -165,8 +165,8 @@ agent-prompt-default-compare-text = 比较附加的两个页面，并用表格�
 agent-clients = 外部智能体
 agent-clients-allow-connections = 允许智能体连接
 agent-clients-allow-connections-description = 关闭后，外部智能体无法连接（终端中的智能体、下方注册的程序，以及使用拷贝的连接设置的智能体）。在智能体栏中对话的智能体不受影响。
-agent-clients-default-space = 默认空间
-agent-clients-default-space-description = 除非 NOCTIS_CONNECT_SPACE 以“配置文件的键/空间的键”指定了其他空间，否则外部智能体会连接到此空间。每个程序在每个空间只需允许一次。
+agent-clients-default-space = 外部智能体的连接空间
+agent-clients-default-space-description = 除非 NOCTIS_CONNECT_SPACE 以“配置文件的键/空间的键”指定了其他空间，否则外部智能体会连接到此空间。尚未选择时，可在首次连接的确认中选择，或创建一个智能体专用空间。每个程序在每个空间只需允许一次。
 agent-clients-registered = 已在 { $file } 中注册。
 agent-clients-unregister = 取消注册
 agent-clients-registered-elsewhere = { $file } 中注册的是其他位置的 Noctis。
@@ -198,6 +198,15 @@ agent-client-connect-message =
     { $path }
 
     如果允许，它可以读取和操作“{ $space }”空间中的标签页（操作确认仍会显示在智能体栏中）。
+agent-client-connect-choose-message =
+    { $path }
+
+    如果允许，它可以读取和操作所选空间中的标签页（操作确认仍会显示在智能体栏中）。
+agent-client-use-space = 使用“{ $space }”
+agent-client-create-space = 创建智能体专用空间（{ $space }）
+agent-client-create-space-note = 可与你自己的标签页分开。登录状态与同一配置文件的其他空间共享。
+agent-client-space-failed-title = 未能连接“{ $name }”
+agent-client-space-failed-message = 无法创建或保存连接所用的空间。再次连接即可重新选择。
 agent-client-allow = 允许
 agent-client-deny = 不允许
 agent-client-bridge-missing = 未找到 noctis-agent

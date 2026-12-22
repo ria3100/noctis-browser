@@ -45,6 +45,8 @@ pub(super) enum Refusal {
     MalformedSpace(Vec<String>),
     /// No space has the keys in NOCTIS_CONNECT_SPACE; carries every space's value.
     UnknownSpace(Vec<String>),
+    /// The space chosen for the first connection could not be made or saved.
+    SpaceFailed,
 }
 
 impl Refusal {
@@ -67,6 +69,7 @@ impl Refusal {
             Self::UnknownToken => "unknown-token",
             Self::MalformedSpace(_) => "malformed-space",
             Self::UnknownSpace(_) => "unknown-space",
+            Self::SpaceFailed => "space-failed",
         }
     }
 }

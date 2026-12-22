@@ -224,6 +224,32 @@ pub(crate) fn add(
     })
 }
 
+/// Adds the space for agents to `profile` and saves it, or changes nothing and returns why not.
+pub(crate) fn add_agents_space(profile: &ProfileId) -> Result<Space, String> {
+    use noctis_core::agent_space::{AGENTS_SPACE_KEY, AGENTS_SPACE_NAME};
+    let space = Space {
+        id: SpaceId::new(new_id()),
+        profile: profile.clone(),
+        name: AGENTS_SPACE_NAME.to_owned(),
+        key: AGENTS_SPACE_KEY.to_owned(),
+        new_tab_agent: NewTabChoice::Default,
+    };
+    with_registry(|r| {
+        r.add_space(space.clone())
+            .map_err(|error| format!("{error:?}"))?;
+        if let Err(error) = save(r) {
+            r.remove_space(&space.id);
+            return Err(error);
+        }
+        Ok(space)
+    })
+}
+
+/// Runs `f` on the spaces as they are now.
+pub(crate) fn read_registry<R>(f: impl FnOnce(&Registry) -> R) -> R {
+    with_registry(|r| f(r))
+}
+
 /// Whether deleting `space` also deletes its profile and the profile's site data.
 pub(crate) fn is_last_of_profile(space: &SpaceId) -> bool {
     with_registry(|r| r.is_last_of_profile(space))

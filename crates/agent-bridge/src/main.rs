@@ -7,7 +7,7 @@
 //! It pipes stdin/stdout to the Noctis socket line by line without interpreting MCP.
 //! The first line carries the session token; Noctis derives the session and space from it,
 //! so neither the agent nor this program can choose which space it touches. Without a token,
-//! the space is the one the user named in `NOCTIS_CONNECT_SPACE` or chose as the default, and the user
+//! the space is the one the user named in `NOCTIS_CONNECT_SPACE` or chose for external agents, and the user
 //! approves each program for each space.
 //!
 //! Environment variables:
@@ -15,7 +15,8 @@
 //!   sends `noctis-agent-client` instead; Noctis inspects the parent process and asks the user
 //!   for approval the first time the program connects to each space.
 //! - `NOCTIS_CONNECT_SPACE`: without a token, the space to connect to as `profile/space` keys
-//!   (set in Noctis). If unset or empty, the default space chosen in Noctis Settings > Agent.
+//!   (set in Noctis). If unset or empty, the space chosen for external agents in Noctis Settings > Agent
+//!   (on the first connection, Noctis offers to choose it or make one for agents).
 //! - `NOCTIS_AGENT_SESSION`: without a token, the conversation to connect to (from Copy Connection
 //!   Settings). It is not a secret: the program still needs the user's approval for its space.
 //!   It decides the space; `NOCTIS_CONNECT_SPACE` is then ignored.
@@ -178,11 +179,11 @@ fn refusal_message(reason: &str) -> String {
     let (reason, detail) = reason.split_once(' ').unwrap_or((reason, ""));
     match reason {
         "malformed-space" => format!(
-            "{ACTION_NEEDED} NOCTIS_CONNECT_SPACE must be a profile key and a space key joined by a slash, such as main/home. Set it to one of these, or remove it to connect to the default space: {}",
+            "{ACTION_NEEDED} NOCTIS_CONNECT_SPACE must be a profile key and a space key joined by a slash, such as main/home. Set it to one of these, or remove it to connect to the space chosen for external agents in Noctis Settings > Agent: {}",
             space_list(detail)
         ),
         "unknown-space" => format!(
-            "{ACTION_NEEDED} no Noctis space has the keys in NOCTIS_CONNECT_SPACE. Set it to one of these (profile key/space key), or remove it to connect to the default space: {}",
+            "{ACTION_NEEDED} no Noctis space has the keys in NOCTIS_CONNECT_SPACE. Set it to one of these (profile key/space key), or remove it to connect to the space chosen for external agents in Noctis Settings > Agent: {}",
             space_list(detail)
         ),
         "connections-off" => format!(
@@ -196,6 +197,9 @@ fn refusal_message(reason: &str) -> String {
         ),
         "unknown-token" => format!(
             "{ACTION_NEEDED} Noctis no longer accepts this terminal's connection key: its conversation was closed or deleted, or Noctis was restarted. Start the agent again in a new Noctis terminal."
+        ),
+        "space-failed" => format!(
+            "{ACTION_NEEDED} Noctis could not create or save the space chosen for this connection, so it did not connect. Reconnect to choose again."
         ),
         "unidentified" => "Noctis could not identify the program that started noctis-agent, so it refused the connection. Start noctis-agent from the agent's MCP configuration.".to_owned(),
         _ => "Noctis refused the connection. Update Noctis and noctis-agent to the same version.".to_owned(),

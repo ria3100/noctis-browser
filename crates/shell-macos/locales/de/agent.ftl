@@ -168,8 +168,8 @@ agent-prompt-default-compare-text = Vergleiche die beiden angehängten Seiten un
 agent-clients = Externe Agenten
 agent-clients-allow-connections = Agent-Verbindungen erlauben
 agent-clients-allow-connections-description = Wenn deaktiviert, können externe Agenten keine Verbindung herstellen: Agenten im Terminal, unten registrierte Programme und solche mit kopierten Verbindungseinstellungen. Agenten in der Agent-Spalte sind nicht betroffen.
-agent-clients-default-space = Standard-Space
-agent-clients-default-space-description = Externe Agenten verbinden sich mit diesem Space, sofern NOCTIS_CONNECT_SPACE keinen anderen als Profilschlüssel/Space-Schlüssel angibt. Du wirst pro Programm und Space einmal um Erlaubnis gefragt.
+agent-clients-default-space = Space für externe Agenten
+agent-clients-default-space-description = Externe Agenten verbinden sich mit diesem Space, sofern NOCTIS_CONNECT_SPACE keinen anderen als Profilschlüssel/Space-Schlüssel angibt. Solange keiner gewählt ist, kannst du ihn bei der ersten Verbindung wählen oder einen Space für Agenten erstellen. Du wirst pro Programm und Space einmal um Erlaubnis gefragt.
 agent-clients-registered = Registriert in { $file }.
 agent-clients-unregister = Registrierung aufheben
 agent-clients-registered-elsewhere = In { $file } ist ein Noctis an einem anderen Ort registriert.
@@ -201,6 +201,15 @@ agent-client-connect-message =
     { $path }
 
     Wenn du dies erlaubst, kann der Agent die Tabs im Space „{ $space }“ lesen und bedienen (Bestätigungen für Aktionen erscheinen weiterhin in der Agent-Spalte).
+agent-client-connect-choose-message =
+    { $path }
+
+    Wenn du dies erlaubst, kann der Agent die Tabs im gewählten Space lesen und bedienen (Bestätigungen für Aktionen erscheinen weiterhin in der Agent-Spalte).
+agent-client-use-space = „{ $space }“ verwenden
+agent-client-create-space = Space für Agenten erstellen ({ $space })
+agent-client-create-space-note = Trennt sie von deinen eigenen Tabs. Anmeldungen werden mit den anderen Spaces desselben Profils geteilt.
+agent-client-space-failed-title = „{ $name }“ wurde nicht verbunden
+agent-client-space-failed-message = Der Space für die Verbindung konnte nicht erstellt oder gesichert werden. Verbinde dich erneut, um noch einmal zu wählen.
 agent-client-allow = Erlauben
 agent-client-deny = Nicht erlauben
 agent-client-bridge-missing = noctis-agent wurde nicht gefunden

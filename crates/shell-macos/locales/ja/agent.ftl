@@ -164,8 +164,8 @@ agent-prompt-default-compare-text = 添付した 2 つのページを比べて�
 agent-clients = 外部のエージェント
 agent-clients-allow-connections = エージェントの接続を許可する
 agent-clients-allow-connections-description = オフにすると、外部のエージェントは接続できません（ターミナルのエージェント、下で登録したプログラム、コピーした接続設定を使うもの）。エージェントのカラムで話すエージェントは影響を受けません。
-agent-clients-default-space = 既定のスペース
-agent-clients-default-space-description = 外部のエージェントは、NOCTIS_CONNECT_SPACE でほかのスペースを「プロファイルのキー/スペースのキー」で指定しない限り、このスペースに接続します。接続の許可は、プログラムごと・スペースごとに一度だけ求めます。
+agent-clients-default-space = 外部のエージェントの接続先
+agent-clients-default-space-description = 外部のエージェントは、NOCTIS_CONNECT_SPACE でほかのスペースを「プロファイルのキー/スペースのキー」で指定しない限り、このスペースに接続します。まだ選んでいないときは、最初の接続の確認で選ぶか、エージェント用のスペースを作れます。接続の許可は、プログラムごと・スペースごとに一度だけ求めます。
 agent-clients-registered = { $file } に登録済みです。
 agent-clients-unregister = 登録を解除
 agent-clients-registered-elsewhere = { $file } に別の場所の Noctis が登録されています。
@@ -197,6 +197,15 @@ agent-client-connect-message =
     { $path }
 
     許可すると、「{ $space }」スペースのタブを読んだり操作したりできます（操作の確認は、これまでどおりエージェントのカラムに出ます）。
+agent-client-connect-choose-message =
+    { $path }
+
+    許可すると、選んだスペースのタブを読んだり操作したりできます（操作の確認は、これまでどおりエージェントのカラムに出ます）。
+agent-client-use-space = 「{ $space }」を使う
+agent-client-create-space = エージェント用のスペースを作る（{ $space }）
+agent-client-create-space-note = 自分のタブと分けられます。ログイン状態は同じプロファイルのスペースと共有します。
+agent-client-space-failed-title = 「{ $name }」を接続できませんでした
+agent-client-space-failed-message = 接続先のスペースを作成または保存できませんでした。もう一度接続すると、選び直せます。
 agent-client-allow = 許可
 agent-client-deny = 許可しない
 agent-client-bridge-missing = noctis-agent が見つかりません

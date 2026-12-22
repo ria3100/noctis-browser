@@ -168,8 +168,8 @@ agent-prompt-default-compare-text = Compare the two attached pages and summarize
 agent-clients = External Agents
 agent-clients-allow-connections = Allow agent connections
 agent-clients-allow-connections-description = When off, external agents can’t connect: agents in the terminal, programs registered below, and ones using copied connection settings. Agents you talk to in the agent column are not affected.
-agent-clients-default-space = Default space
-agent-clients-default-space-description = External agents connect to this space unless NOCTIS_CONNECT_SPACE names another one as profile key/space key. You’re asked to allow each program once per space.
+agent-clients-default-space = Space for External Agents
+agent-clients-default-space-description = External agents connect to this space unless NOCTIS_CONNECT_SPACE names another one as profile key/space key. Until one is chosen, the first connection lets you choose it or create a space for agents. You’re asked to allow each program once per space.
 agent-clients-registered = Registered in { $file }.
 agent-clients-unregister = Unregister
 agent-clients-registered-elsewhere = A Noctis from another location is registered in { $file }.
@@ -201,6 +201,15 @@ agent-client-connect-message =
     { $path }
 
     If you allow it, it can read and operate the tabs in the “{ $space }” space (action confirmations still appear in the agent column).
+agent-client-connect-choose-message =
+    { $path }
+
+    If you allow it, it can read and operate the tabs in the space you choose (action confirmations still appear in the agent column).
+agent-client-use-space = Use “{ $space }”
+agent-client-create-space = Create a Space for Agents ({ $space })
+agent-client-create-space-note = Keeps them apart from your own tabs. Sign-ins are shared with the other spaces of the same profile.
+agent-client-space-failed-title = “{ $name }” was not connected
+agent-client-space-failed-message = The space for the connection could not be created or saved. Connect again to choose once more.
 agent-client-allow = Allow
 agent-client-deny = Don’t Allow
 agent-client-bridge-missing = noctis-agent was not found

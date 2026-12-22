@@ -165,8 +165,8 @@ agent-prompt-default-compare-text = 請比較附加的兩個頁面，並以繁�
 agent-clients = 外部代理程式
 agent-clients-allow-connections = 允許代理程式連線
 agent-clients-allow-connections-description = 關閉後，外部代理程式無法連線（終端機中的代理程式、下方註冊的程式，以及使用拷貝的連線設定的代理程式）。在代理程式欄中對話的代理程式不受影響。
-agent-clients-default-space = 預設空間
-agent-clients-default-space-description = 除非 NOCTIS_CONNECT_SPACE 以「設定檔的鍵/空間的鍵」指定了其他空間，否則外部代理程式會連線到此空間。每個程式在每個空間只需允許一次。
+agent-clients-default-space = 外部代理程式的連線空間
+agent-clients-default-space-description = 除非 NOCTIS_CONNECT_SPACE 以「設定檔的鍵/空間的鍵」指定了其他空間，否則外部代理程式會連線到此空間。尚未選擇時，可在第一次連線的確認中選擇，或建立代理程式專用空間。每個程式在每個空間只需允許一次。
 agent-clients-registered = 已在 { $file } 中註冊。
 agent-clients-unregister = 取消註冊
 agent-clients-registered-elsewhere = { $file } 中已註冊其他位置的 Noctis。
@@ -198,6 +198,15 @@ agent-client-connect-message =
     { $path }
 
     若允許，它就能讀取並操作「{ $space }」空間中的標籤頁（操作確認仍會顯示在代理程式欄中）。
+agent-client-connect-choose-message =
+    { $path }
+
+    若允許，它就能讀取並操作所選空間中的標籤頁（操作確認仍會顯示在代理程式欄中）。
+agent-client-use-space = 使用「{ $space }」
+agent-client-create-space = 建立代理程式專用空間（{ $space }）
+agent-client-create-space-note = 可與你自己的標籤頁分開。登入狀態與同一設定檔的其他空間共用。
+agent-client-space-failed-title = 未能連線「{ $name }」
+agent-client-space-failed-message = 無法建立或儲存連線所用的空間。再次連線即可重新選擇。
 agent-client-allow = 允許
 agent-client-deny = 不允許
 agent-client-bridge-missing = 找不到 noctis-agent

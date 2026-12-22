@@ -283,8 +283,10 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   Entry points are Space > Run Recipe (「表示」>「レシピを実行」; `RECIPES_MENU` in `menu.rs`, rebuilt by `recipes_changed` when recipes change;
   the command palette collects items from the menu bar, so recipes appear there too) and "Run Recipe" in the context menu of a space header in the sidebar
   (only that space's recipes). The agent column's "…" menu has "Make This Conversation a Recipe…" (「この会話をレシピにする…」).
-- "External Agents" (「外部のエージェント」) in the "Agent" settings pane (`window/agent_client_settings.rs`). After the Allow agent connections switch, "Default space" (「既定のスペース」) is a popup of spaces
-  (NSUserDefaults `AgentDefaultSpace`; used when `NOCTIS_CONNECT_SPACE` is unset). Rows for Claude Code, Claude Desktop, Codex, Cursor, Gemini CLI and OpenCode
+- "External Agents" (「外部のエージェント」) in the "Agent" settings pane (`window/agent_client_settings.rs`). After the Allow agent connections switch, "Space for External Agents" (「外部のエージェントの接続先」) is a popup of spaces
+  (NSUserDefaults `AgentDefaultSpace`; used when `NOCTIS_CONNECT_SPACE` is unset). Until it is chosen, a first connection naming nothing
+  is asked with `agent/space_offer.rs`: the usual NSAlert with an accessory view (Profile pop-up only with several profiles, two radio buttons
+  "Use “Home”" / "Create a Space for Agents (Agents)" with a small note below; deciding is `noctis_core::agent_space`). Rows for Claude Code, Claude Desktop, Codex, Cursor, Gemini CLI and OpenCode
   have "Register" (「登録」, confirmed in a sheet showing the file and the snippet in a monospaced accessory) or "Re-register" (「登録し直す」; when a Noctis in another location is registered);
   once registered, a pull-down "…" button (tooltip 「その他」) with "Show Added Content", "Show in Finder" and "Unregister". A failed change shows the snippet with "Copy" / "Close". Then rows for approved programs, one per program and space
   (name (space), path, "Revoke" (「取り消す」)). Config writing is in `agent/client_config.rs`.

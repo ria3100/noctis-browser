@@ -6,6 +6,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod agent_space;
 pub mod filter_list;
 pub mod find;
 pub mod https_only;
