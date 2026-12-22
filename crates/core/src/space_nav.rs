@@ -32,6 +32,13 @@ pub fn shown_spaces(registry: &Registry, current: &SpaceId) -> Vec<SpaceId> {
     }
 }
 
+/// Whether the sidebar lists `current`'s profile as all its spaces, with headers that collapse:
+/// the profile is set to the all-spaces view and has more than one space. Otherwise it is shown
+/// like the one-space view, with every tab listed whatever collapse state was saved.
+pub fn shows_all_spaces(registry: &Registry, current: &SpaceId) -> bool {
+    mode_of(registry, current) == Some(SidebarMode::AllSpaces) && can_show_all(registry, current)
+}
+
 /// Whether the sidebar can list more than one space for `space`'s profile.
 pub fn can_show_all(registry: &Registry, space: &SpaceId) -> bool {
     registry
@@ -270,6 +277,19 @@ mod tests {
         assert_eq!(shown_spaces(&r, &space_id(9)), Vec::<SpaceId>::new());
         assert!(can_show_all(&r, &space_id(1)));
         assert!(!can_show_all(&r, &space_id(4)));
+    }
+
+    #[test]
+    fn a_profile_with_one_space_is_shown_like_the_one_space_view() {
+        let mut r = registry();
+        assert!(!shows_all_spaces(&r, &space_id(1)));
+        all_spaces(&mut r, 1);
+        assert!(shows_all_spaces(&r, &space_id(1)));
+        all_spaces(&mut r, 2);
+        assert!(!shows_all_spaces(&r, &space_id(4)));
+        r.add_space(space(7, 2)).unwrap();
+        assert!(shows_all_spaces(&r, &space_id(4)));
+        assert!(!shows_all_spaces(&r, &space_id(9)));
     }
 
     #[test]

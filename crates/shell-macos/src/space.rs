@@ -425,6 +425,11 @@ pub(crate) fn shown_spaces(current: &SpaceId) -> Vec<SpaceId> {
     with_registry(|r| noctis_core::space_nav::shown_spaces(r, current))
 }
 
+/// See [`noctis_core::space_nav::shows_all_spaces`].
+pub(crate) fn shows_all_spaces(current: &SpaceId) -> bool {
+    with_registry(|r| noctis_core::space_nav::shows_all_spaces(r, current))
+}
+
 /// Whether `space`'s profile has more than one space.
 pub(crate) fn can_show_all(space: &SpaceId) -> bool {
     with_registry(|r| noctis_core::space_nav::can_show_all(r, space))

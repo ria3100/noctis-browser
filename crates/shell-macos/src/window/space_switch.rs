@@ -41,9 +41,10 @@ impl WindowController {
             .map_or_default(|current| space::shown_spaces(&current))
     }
 
+    /// See [`noctis_core::space_nav::shows_all_spaces`].
     pub(crate) fn shows_all_spaces(&self) -> bool {
         self.listed_space()
-            .is_some_and(|current| space::sidebar_mode(&current) == SidebarMode::AllSpaces)
+            .is_some_and(|current| space::shows_all_spaces(&current))
     }
 
     /// Makes `target` current, showing the tab it last had selected, else a new tab page.
