@@ -303,3 +303,21 @@ impl NavigationResponseExt for WKNavigationResponse {
         unsafe { self.response() }
     }
 }
+
+/// Calls `f` once on the main thread after `seconds`.
+pub(crate) fn after(seconds: f64, f: impl FnOnce() + 'static) {
+    let f = std::cell::Cell::new(Some(f));
+    let block = block2::RcBlock::new(
+        move |_timer: std::ptr::NonNull<objc2_foundation::NSTimer>| {
+            if let Some(f) = f.take() {
+                f();
+            }
+        },
+    );
+    // SAFETY: The block runs once on the main run loop, which retains the non-repeating timer.
+    unsafe {
+        objc2_foundation::NSTimer::scheduledTimerWithTimeInterval_repeats_block(
+            seconds, false, &block,
+        );
+    }
+}

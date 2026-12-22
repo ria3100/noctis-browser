@@ -8,7 +8,6 @@
 //! session's space are treated as unknown. Page scripts run in a WKContentWorld invisible to the page.
 
 use std::cell::{Cell, OnceCell};
-use std::ptr::NonNull;
 use std::rc::Rc;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -19,7 +18,7 @@ use noctis_agent::tools::{self, ToolKind};
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2_foundation::{NSError, NSString, NSTimer};
+use objc2_foundation::{NSError, NSString};
 use objc2_web_kit::{WKContentWorld, WKFrameInfo, WKWebView};
 use serde_json::{Value, json};
 
@@ -948,19 +947,7 @@ pub(super) fn when_loaded(
     });
 }
 
-/// Calls `f` once on the main thread after `seconds`.
-pub(super) fn after(seconds: f64, f: impl FnOnce() + 'static) {
-    let f = Cell::new(Some(f));
-    let block = RcBlock::new(move |_timer: NonNull<NSTimer>| {
-        if let Some(f) = f.take() {
-            f();
-        }
-    });
-    // SAFETY: The block runs once on the main run loop, which retains the non-repeating timer.
-    unsafe {
-        NSTimer::scheduledTimerWithTimeInterval_repeats_block(seconds, false, &block);
-    }
-}
+pub(super) use crate::cocoa::after;
 
 /// Decodes a page helper result into its contract type.
 pub(super) fn decode<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, String> {

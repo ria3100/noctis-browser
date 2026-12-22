@@ -15,7 +15,6 @@
 
 use std::cell::{Cell, OnceCell};
 use std::ops::Range;
-use std::ptr::NonNull;
 use std::rc::Rc;
 
 use block2::RcBlock;
@@ -23,7 +22,7 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{DefinedClass, MainThreadOnly, Message};
 use objc2_app_kit::{NSAlert, NSAlertStyle};
-use objc2_foundation::{NSError, NSString, NSTimer};
+use objc2_foundation::{NSError, NSString};
 use objc2_web_kit::{WKContentWorld, WKWebView};
 
 use crate::cocoa::WebViewExt;
@@ -218,7 +217,7 @@ impl WindowController {
             return;
         }
         let this = self.retain();
-        after(SAME_DOCUMENT_DELAY, move || {
+        crate::cocoa::after(SAME_DOCUMENT_DELAY, move || {
             let Some(web_view) = this.web_view_of(tab) else {
                 return;
             };
@@ -521,20 +520,6 @@ fn page_without_fragment(web_view: &WKWebView) -> String {
         .and_then(|u| u.absoluteString())
         .map_or_default(|u| u.to_string());
     crate::reader::without_fragment(&url)
-}
-
-/// Calls `f` once on the main thread after `seconds`.
-fn after(seconds: f64, f: impl FnOnce() + 'static) {
-    let f = Cell::new(Some(f));
-    let block = RcBlock::new(move |_timer: NonNull<NSTimer>| {
-        if let Some(f) = f.take() {
-            f();
-        }
-    });
-    // SAFETY: The block runs once on the main run loop, which retains the non-repeating timer.
-    unsafe {
-        NSTimer::scheduledTimerWithTimeInterval_repeats_block(seconds, false, &block);
-    }
 }
 
 fn apply_translated(web_view: &WKWebView, mode: Mode, start: usize, translated: &[String]) {
