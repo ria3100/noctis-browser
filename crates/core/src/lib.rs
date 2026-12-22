@@ -11,6 +11,7 @@ pub mod find;
 pub mod https_only;
 pub mod page;
 pub mod spaces;
+pub mod tab_layout;
 pub mod tabs;
 pub mod zoom;
 
