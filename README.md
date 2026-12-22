@@ -39,7 +39,7 @@ Features such as notifications only work when launched from the .app, so use `sc
 | `crates/shell-macos` | The app itself (AppKit UI, WebKit, terminal, AI chat) |
 | `crates/shell-macos/js` | TypeScript for the scripts injected into web views (bundled into `js/dist`) |
 | `crates/core` | OS-independent logic (address bar input parsing, search engines, error pages, etc.) |
-| `crates/storage` | Storage for history, bookmarks and settings (SQLite) |
+| `crates/storage` | Data folder layout (`profiles/<id>/`, `spaces/<id>/`), atomic and versioned files, history and bookmarks (SQLite) |
 | `crates/agent` | UI-independent parts of the AI agent integration (agent communication, MCP) |
 | `crates/agent-bridge` | Relay that agents launch as an MCP server (`noctis-agent`) |
 | `crates/ghostty-sys` | FFI to libghostty |

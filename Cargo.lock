@@ -580,6 +580,7 @@ dependencies = [
 name = "noctis-storage"
 version = "0.1.0"
 dependencies = [
+ "noctis-core",
  "rusqlite",
  "serde_json",
 ]

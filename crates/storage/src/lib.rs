@@ -10,6 +10,7 @@
 
 use std::path::Path;
 
+pub mod data_dir;
 pub mod import;
 
 pub use rusqlite::Error;

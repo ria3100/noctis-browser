@@ -204,6 +204,8 @@ impl Registry {
             sorted.len() == items.len()
         };
         !self.spaces.is_empty()
+            && self.profiles.iter().all(|p| is_valid_id(p.id.as_str()))
+            && self.spaces.iter().all(|s| is_valid_id(s.id.as_str()))
             && unique(self.profiles.iter().map(|p| p.id.as_str()).collect())
             && unique(self.spaces.iter().map(|s| s.id.as_str()).collect())
             && unique(self.spaces.iter().map(|s| s.key.as_str()).collect())
@@ -319,6 +321,18 @@ impl Registry {
     }
 }
 
+/// Whether `id` is a UUID (`8-4-4-4-12` hexadecimal digits). Profile and space IDs name folders,
+/// so saved IDs in any other form are rejected.
+pub fn is_valid_id(id: &str) -> bool {
+    const GROUPS: [usize; 5] = [8, 4, 4, 4, 12];
+    let parts: Vec<&str> = id.split('-').collect();
+    parts.len() == GROUPS.len()
+        && parts
+            .iter()
+            .zip(GROUPS)
+            .all(|(part, len)| part.len() == len && part.chars().all(|c| c.is_ascii_hexdigit()))
+}
+
 /// Lowercase ASCII letters, digits, `-` and `_`, not starting with `-`.
 pub fn is_valid_key(key: &str) -> bool {
     (1..=MAX_KEY_LENGTH).contains(&key.len())
@@ -382,7 +396,10 @@ mod tests {
     }
 
     fn registry() -> Registry {
-        Registry::new(ProfileId::new("p1"), space("s1", "personal"))
+        Registry::new(
+            ProfileId::new("00000000-0000-4000-8000-0000000000a1"),
+            space("00000000-0000-4000-8000-0000000000b1", "personal"),
+        )
     }
 
     #[test]
@@ -430,8 +447,11 @@ mod tests {
     fn suggested_keys_skip_taken_ones() {
         let mut r = registry();
         assert_eq!(r.suggested_key("Work").as_deref(), Some("work"));
-        r.add_space_with_profile(ProfileId::new("p2"), space("s2", "work"))
-            .unwrap();
+        r.add_space_with_profile(
+            ProfileId::new("00000000-0000-4000-8000-0000000000a2"),
+            space("00000000-0000-4000-8000-0000000000b2", "work"),
+        )
+        .unwrap();
         assert_eq!(r.suggested_key("Work").as_deref(), Some("work-2"));
         assert_eq!(r.suggested_key("仕事"), None);
     }
@@ -439,20 +459,32 @@ mod tests {
     #[test]
     fn each_added_space_gets_its_own_profile() {
         let mut r = registry();
-        r.add_space_with_profile(ProfileId::new("p2"), space("s2", "work"))
-            .unwrap();
+        r.add_space_with_profile(
+            ProfileId::new("00000000-0000-4000-8000-0000000000a2"),
+            space("00000000-0000-4000-8000-0000000000b2", "work"),
+        )
+        .unwrap();
         assert_eq!(r.profiles().len(), 2);
         assert_eq!(
-            r.profile_of(&SpaceId::new("s2")),
-            Some(&ProfileId::new("p2"))
+            r.profile_of(&SpaceId::new("00000000-0000-4000-8000-0000000000b2")),
+            Some(&ProfileId::new("00000000-0000-4000-8000-0000000000a2"))
         );
-        assert_eq!(r.by_key("work").map(|s| &s.id), Some(&SpaceId::new("s2")));
         assert_eq!(
-            r.add_space_with_profile(ProfileId::new("p3"), space("s3", "work")),
+            r.by_key("work").map(|s| &s.id),
+            Some(&SpaceId::new("00000000-0000-4000-8000-0000000000b2"))
+        );
+        assert_eq!(
+            r.add_space_with_profile(
+                ProfileId::new("00000000-0000-4000-8000-0000000000a3"),
+                space("00000000-0000-4000-8000-0000000000b3", "work")
+            ),
             Err(KeyError::Taken)
         );
         assert_eq!(
-            r.add_space_with_profile(ProfileId::new("p3"), space("s3", "Work")),
+            r.add_space_with_profile(
+                ProfileId::new("00000000-0000-4000-8000-0000000000a3"),
+                space("00000000-0000-4000-8000-0000000000b3", "Work")
+            ),
             Err(KeyError::Invalid)
         );
         assert_eq!(r.profiles().len(), 2);
@@ -461,45 +493,70 @@ mod tests {
     #[test]
     fn updating_keeps_the_profile_and_checks_the_key() {
         let mut r = registry();
-        r.add_space_with_profile(ProfileId::new("p2"), space("s2", "work"))
-            .unwrap();
+        r.add_space_with_profile(
+            ProfileId::new("00000000-0000-4000-8000-0000000000a2"),
+            space("00000000-0000-4000-8000-0000000000b2", "work"),
+        )
+        .unwrap();
         let renamed = Space {
             name: "Job".into(),
-            ..space("s2", "job")
+            ..space("00000000-0000-4000-8000-0000000000b2", "job")
         };
         assert_eq!(r.update_space(renamed), Ok(true));
-        let updated = r.space(&SpaceId::new("s2")).unwrap();
+        let updated = r
+            .space(&SpaceId::new("00000000-0000-4000-8000-0000000000b2"))
+            .unwrap();
         assert_eq!(
             (updated.key.as_str(), updated.profile.as_str()),
-            ("job", "p2")
+            ("job", "00000000-0000-4000-8000-0000000000a2")
         );
         assert_eq!(
-            r.update_space(space("s2", "personal")),
+            r.update_space(space("00000000-0000-4000-8000-0000000000b2", "personal")),
             Err(KeyError::Taken)
         );
-        assert_eq!(r.update_space(space("s2", "job")), Ok(true));
+        assert_eq!(
+            r.update_space(space("00000000-0000-4000-8000-0000000000b2", "job")),
+            Ok(true)
+        );
         assert_eq!(r.update_space(space("missing", "other")), Ok(false));
     }
 
     #[test]
     fn removing_a_space_removes_its_profile_but_never_the_last() {
         let mut r = registry();
-        assert_eq!(r.remove_space(&SpaceId::new("s1")), None);
-        r.add_space_with_profile(ProfileId::new("p2"), space("s2", "work"))
+        assert_eq!(
+            r.remove_space(&SpaceId::new("00000000-0000-4000-8000-0000000000b1")),
+            None
+        );
+        r.add_space_with_profile(
+            ProfileId::new("00000000-0000-4000-8000-0000000000a2"),
+            space("00000000-0000-4000-8000-0000000000b2", "work"),
+        )
+        .unwrap();
+        let removed = r
+            .remove_space(&SpaceId::new("00000000-0000-4000-8000-0000000000b1"))
             .unwrap();
-        let removed = r.remove_space(&SpaceId::new("s1")).unwrap();
         assert_eq!(removed.space.key, "personal");
-        assert_eq!(removed.profile.map(|p| p.id), Some(ProfileId::new("p1")));
+        assert_eq!(
+            removed.profile.map(|p| p.id),
+            Some(ProfileId::new("00000000-0000-4000-8000-0000000000a1"))
+        );
         assert_eq!(r.profiles().len(), 1);
-        assert_eq!(r.first_space().id, SpaceId::new("s2"));
+        assert_eq!(
+            r.first_space().id,
+            SpaceId::new("00000000-0000-4000-8000-0000000000b2")
+        );
         assert_eq!(r.remove_space(&SpaceId::new("missing")), None);
     }
 
     #[test]
     fn saved_registries_round_trip() {
         let mut r = registry();
-        r.add_space_with_profile(ProfileId::new("p2"), space("s2", "work"))
-            .unwrap();
+        r.add_space_with_profile(
+            ProfileId::new("00000000-0000-4000-8000-0000000000a2"),
+            space("00000000-0000-4000-8000-0000000000b2", "work"),
+        )
+        .unwrap();
         assert_eq!(Registry::from_json(&r.to_json()), Some(r));
     }
 
@@ -512,7 +569,10 @@ mod tests {
             None
         );
         assert_eq!(
-            Registry::from_json(&json.replace("\"profile\":\"p1\"", "\"profile\":\"x\"")),
+            Registry::from_json(&json.replace(
+                "\"profile\":\"00000000-0000-4000-8000-0000000000a1\"",
+                "\"profile\":\"00000000-0000-4000-8000-0000000000a9\""
+            )),
             None
         );
         assert_eq!(
@@ -523,16 +583,47 @@ mod tests {
         let empty = r#"{"version":1,"profiles":[],"spaces":[]}"#;
         assert_eq!(Registry::from_json(empty), None);
         let orphan = json.replace(
-            r#""profiles":[{"id":"p1"}]"#,
-            r#""profiles":[{"id":"p1"},{"id":"p9"}]"#,
+            r#""profiles":[{"id":"00000000-0000-4000-8000-0000000000a1"}]"#,
+            r#""profiles":[{"id":"00000000-0000-4000-8000-0000000000a1"},{"id":"00000000-0000-4000-8000-0000000000a9"}]"#,
         );
         assert_eq!(Registry::from_json(&orphan), None);
     }
 
     #[test]
+    fn saved_ids_must_be_uuids() {
+        let json = registry().to_json();
+        for bad in [
+            "",
+            "..",
+            "../x",
+            "a/b",
+            "00000000-0000-4000-8000-0000000000a1/..",
+        ] {
+            let changed = json.replace("00000000-0000-4000-8000-0000000000a1", bad);
+            assert_eq!(Registry::from_json(&changed), None, "profile id {bad:?}");
+            let changed = json.replace("00000000-0000-4000-8000-0000000000b1", bad);
+            assert_eq!(Registry::from_json(&changed), None, "space id {bad:?}");
+        }
+    }
+
+    #[test]
+    fn id_format() {
+        assert!(is_valid_id("6E6F6374-6973-4578-9065-6E73696F6E73"));
+        assert!(is_valid_id("6e6f6374-6973-4578-9065-6e73696f6e73"));
+        assert!(!is_valid_id(""));
+        assert!(!is_valid_id(".."));
+        assert!(!is_valid_id("6E6F6374-6973-4578-9065-6E73696F6E7"));
+        assert!(!is_valid_id("6E6F6374-6973-4578-9065-6E73696F6E7G"));
+        assert!(!is_valid_id("6E6F63746-973-4578-9065-6E73696F6E73"));
+    }
+
+    #[test]
     fn scopes() {
-        let space = Scope::Space(SpaceId::new("s1"));
-        assert_eq!(space.space(), Some(&SpaceId::new("s1")));
+        let space = Scope::Space(SpaceId::new("00000000-0000-4000-8000-0000000000b1"));
+        assert_eq!(
+            space.space(),
+            Some(&SpaceId::new("00000000-0000-4000-8000-0000000000b1"))
+        );
         assert!(Scope::Private.is_private());
         assert_eq!(DataScope::Private.profile(), None);
     }
