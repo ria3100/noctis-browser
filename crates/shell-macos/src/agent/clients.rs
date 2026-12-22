@@ -860,10 +860,9 @@ fn ask(client: &Client, space: &SpaceId) -> bool {
         path = client.path.as_str(),
         space = space
     )));
-    alert.addButtonWithTitle(&NSString::from_str(&tr!("agent-client-allow")));
-    alert
-        .addButtonWithTitle(&NSString::from_str(&tr!("agent-client-deny")))
-        .setKeyEquivalent(&NSString::from_str("\u{1b}"));
+    let allow = alert.addButtonWithTitle(&NSString::from_str(&tr!("agent-client-allow")));
+    let deny = alert.addButtonWithTitle(&NSString::from_str(&tr!("agent-client-deny")));
+    let _keys = crate::ui::no_default_button(&alert, &allow, &deny, &deny);
     NSApplication::sharedApplication(mtm).activate();
     alert.runModal() == NSAlertFirstButtonReturn
 }

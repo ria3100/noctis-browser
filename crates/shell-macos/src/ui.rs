@@ -357,6 +357,8 @@ pub(crate) fn make_panel_window(
 
 /// Key code of Esc.
 const ESCAPE_KEY_CODE: u16 = 53;
+/// Key codes of Return and of Enter on the numeric keypad.
+const RETURN_KEY_CODES: [u16; 2] = [36, 76];
 
 /// Removes its key monitor when dropped.
 pub(crate) struct EscapeMonitor(Option<Retained<AnyObject>>);
@@ -394,6 +396,41 @@ pub(crate) fn cancel_by_default(
             return std::ptr::null_mut();
         }
         std::ptr::from_ref(event).cast_mut()
+    });
+    // SAFETY: The handler returns the event unchanged or nil, as the API requires.
+    let monitor = unsafe {
+        NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::KeyDown, &handler)
+    };
+    EscapeMonitor(monitor)
+}
+
+/// A question that grants something and should not be answered by a stray keystroke: Return does
+/// nothing, Esc answers `deny`, and the keyboard focus starts on `focus` (with Full Keyboard Access
+/// on), never on `allow`. `allow` is then chosen by clicking it, or by Space once focused. Call
+/// after the alert's accessory view is set, and keep the returned monitor until it is answered.
+pub(crate) fn no_default_button(
+    alert: &NSAlert,
+    allow: &NSButton,
+    deny: &NSButton,
+    focus: &NSView,
+) -> EscapeMonitor {
+    allow.setKeyEquivalent(&NSString::from_str(""));
+    deny.setKeyEquivalent(&NSString::from_str("\u{1b}"));
+    alert.layout();
+    let window = alert.window();
+    window.setDefaultButtonCell(None);
+    window.setAutorecalculatesKeyViewLoop(true);
+    window.setInitialFirstResponder(Some(focus));
+    let handler = RcBlock::new(move |event: NonNull<NSEvent>| -> *mut NSEvent {
+        // SAFETY: AppKit passes a valid event.
+        let event = unsafe { event.as_ref() };
+        let swallow = event.windowNumber() == window.windowNumber()
+            && RETURN_KEY_CODES.contains(&event.keyCode());
+        if swallow {
+            std::ptr::null_mut()
+        } else {
+            std::ptr::from_ref(event).cast_mut()
+        }
     });
     // SAFETY: The handler returns the event unchanged or nil, as the API requires.
     let monitor = unsafe {

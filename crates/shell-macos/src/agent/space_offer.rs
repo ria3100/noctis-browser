@@ -191,6 +191,7 @@ pub(super) fn ask(name: &str, path: &str, initial: &ProfileId) -> Option<Answer>
         stack.addView_inGravity(view, NSStackViewGravity::Top);
     }
     stack.setCustomSpacing_afterView(2.0, &agents);
+    let first_radio = first.clone();
     let _ = chooser.ivars().first.set(first);
     let _ = chooser.ivars().agents.set(agents);
     chooser.refresh();
@@ -208,10 +209,13 @@ pub(super) fn ask(name: &str, path: &str, initial: &ProfileId) -> Option<Answer>
         path = path
     )));
     alert.setAccessoryView(Some(&stack));
-    alert.addButtonWithTitle(&NSString::from_str(&tr!("agent-client-allow")));
-    alert
-        .addButtonWithTitle(&NSString::from_str(&tr!("agent-client-deny")))
-        .setKeyEquivalent(&NSString::from_str("\u{1b}"));
+    let allow = alert.addButtonWithTitle(&NSString::from_str(&tr!("agent-client-allow")));
+    let deny = alert.addButtonWithTitle(&NSString::from_str(&tr!("agent-client-deny")));
+    let focus: &NSView = match chooser.ivars().popup.get() {
+        Some(popup) => popup,
+        None => &first_radio,
+    };
+    let _keys = crate::ui::no_default_button(&alert, &allow, &deny, focus);
     NSApplication::sharedApplication(mtm).activate();
     if alert.runModal() != NSAlertFirstButtonReturn {
         return None;
@@ -239,10 +243,9 @@ pub(super) fn ask_create(name: &str, path: &str, profile: &str) -> bool {
         profile = profile,
         space = AGENTS_SPACE_NAME
     )));
-    alert.addButtonWithTitle(&NSString::from_str(&tr!("agent-client-create-allow")));
-    alert
-        .addButtonWithTitle(&NSString::from_str(&tr!("agent-client-deny")))
-        .setKeyEquivalent(&NSString::from_str("\u{1b}"));
+    let allow = alert.addButtonWithTitle(&NSString::from_str(&tr!("agent-client-create-allow")));
+    let deny = alert.addButtonWithTitle(&NSString::from_str(&tr!("agent-client-deny")));
+    let _keys = crate::ui::no_default_button(&alert, &allow, &deny, &deny);
     NSApplication::sharedApplication(mtm).activate();
     alert.runModal() == NSAlertFirstButtonReturn
 }
