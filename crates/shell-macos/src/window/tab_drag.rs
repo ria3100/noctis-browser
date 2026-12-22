@@ -326,7 +326,8 @@ impl WindowController {
                 (first.unwrap_or(from), Some(folder.clone()))
             }
             DropTarget::End => {
-                let last = tabs.iter().rposition(|t| t.space == space);
+                // Hidden tabs are kept after every shown tab, so they are not the end of the list.
+                let last = tabs.iter().rposition(|t| t.space == space && !t.hidden);
                 (last.unwrap_or(from), None)
             }
         };
