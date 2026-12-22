@@ -154,11 +154,18 @@ impl WindowController {
         }
     }
 
+    /// Split View pairs only tabs of the same space: the sidebar shows them as one group.
+    pub(crate) fn can_pair(&self, a: TabId, b: TabId) -> bool {
+        let tabs = self.ivars().tabs.borrow();
+        let space = |id: TabId| tabs.iter().find(|t| t.id == id).map(|t| t.space.clone());
+        a != b && space(a).is_some_and(|s| Some(s) == space(b))
+    }
+
     pub(crate) fn split_with(&self, id: TabId) {
         let Some(active) = self.ivars().active_tab.get() else {
             return;
         };
-        if active == id {
+        if !self.can_pair(active, id) {
             return;
         }
         self.ivars().split.set(Some((active, id)));
@@ -382,7 +389,7 @@ impl WindowController {
                 objc2::sel!(toggleSplitView:),
             );
             menu.addItem(&item);
-        } else if active.is_some() {
+        } else if active.is_some_and(|active| self.can_pair(active, id)) {
             let item = menu_item(mtm, &tr!("window-split-with-current"), None, "");
             crate::cocoa::TargetAction::set_target_action(&*item, self, objc2::sel!(splitWithTab:));
             item.setTag(id.tag());

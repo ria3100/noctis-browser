@@ -223,8 +223,9 @@ impl WindowController {
                 let other = self.ivars().tabs.borrow().get(index).map(|t| t.id);
                 let partner = other.is_some() && self.split_partner_of(id) == other;
                 let passed = (row_y - slot).signum() == (center - row_y).signum();
+                let pairs = other.is_some_and(|other| self.can_pair(id, other));
                 if !partner && (center - row_y).abs() <= TAB_MERGE_ZONE {
-                    (None, other)
+                    (None, other.filter(|_| pairs))
                 } else if partner || passed {
                     (Some(DropTarget::Row(index)), None)
                 } else {
@@ -402,7 +403,11 @@ impl WindowController {
         let point = container.convertPoint_fromView(event.locationInWindow(), None);
         let size = container.bounds().size;
         let inside = point.y >= 0.0 && point.y <= size.height && point.x <= size.width;
-        let usable = drag.previous.is_some() && self.split_partner().is_none() && inside;
+        let usable = drag
+            .previous
+            .is_some_and(|previous| self.can_pair(previous, drag.id))
+            && self.split_partner().is_none()
+            && inside;
         let on_right = if !usable {
             None
         } else if point.x >= 0.0 && point.x < size.width * PAGE_EDGE_FRACTION {
