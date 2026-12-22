@@ -330,15 +330,11 @@ fn make_editor_fields(mtm: objc2::MainThreadMarker, prompt: &QuickPrompt) -> Edi
         NSSize::new(EDITOR_FIELD_WIDTH, 24.0),
     ));
     form.addSubview(&name);
-    let text = NSTextField::textFieldWithString(&NSString::from_str(&prompt.text), mtm);
-    text.setPlaceholderString(Some(&NSString::from_str(&tr!(
-        "agent-prompts-text-placeholder"
-    ))));
-    text.setUsesSingleLineMode(false);
-    if let Some(cell) = text.cell() {
-        cell.setWraps(true);
-        cell.setScrollable(false);
-    }
+    let text = crate::ui::multiline_field::multiline_field(
+        mtm,
+        &prompt.text,
+        &tr!("agent-prompts-text-placeholder"),
+    );
     text.setFrame(NSRect::new(
         NSPoint::new(field_x, text_y + 2.0),
         NSSize::new(EDITOR_FIELD_WIDTH, EDITOR_TEXT_HEIGHT),

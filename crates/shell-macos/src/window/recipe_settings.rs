@@ -210,15 +210,11 @@ fn add_text_fields(
         NSSize::new(EDITOR_FIELD_WIDTH, 24.0),
     ));
     form.addSubview(&name);
-    let prompt = NSTextField::textFieldWithString(&NSString::from_str(&recipe.prompt), mtm);
-    prompt.setPlaceholderString(Some(&NSString::from_str(&tr!(
-        "recipes-prompt-placeholder"
-    ))));
-    prompt.setUsesSingleLineMode(false);
-    if let Some(cell) = prompt.cell() {
-        cell.setWraps(true);
-        cell.setScrollable(false);
-    }
+    let prompt = crate::ui::multiline_field::multiline_field(
+        mtm,
+        &recipe.prompt,
+        &tr!("recipes-prompt-placeholder"),
+    );
     prompt.setFrame(NSRect::new(
         NSPoint::new(x, prompt_y + 2.0),
         NSSize::new(EDITOR_FIELD_WIDTH, EDITOR_TEXT_HEIGHT),

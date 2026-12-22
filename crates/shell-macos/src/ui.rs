@@ -6,6 +6,7 @@
 
 pub(crate) mod form;
 pub(crate) mod help_button;
+pub(crate) mod multiline_field;
 
 use crate::cocoa::keep_when_closed;
 use block2::RcBlock;

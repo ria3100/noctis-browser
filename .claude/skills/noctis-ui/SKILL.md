@@ -61,6 +61,7 @@ Use the existing functions before writing new ones.
 | Alert sheets | `WindowController::present_alert_sheet` |
 | Settings-style forms (headed cards of rows: label, description, control on the right) | `ui::form::section`, `ui::form::section_with_header` (icon, description), `ui::form::row`, `ui::form::nested_row`, `ui::form::description_label`, `ui::form::switch`, `ui::form::popup` |
 | Keep a sheet's confirm button disabled until fields are filled | `ui::enable_when_filled` |
+| Multi-line field in a sheet (Return = new line, ⌘Return = default button, Tab = next field) | `ui::multiline_field::multiline_field` |
 | Cancel / Close button that Esc presses (needed for localized titles) | `ui::add_cancel_button` |
 | Esc presses a button that keeps Return (informational alerts, a default Deny) | `ui::close_on_escape` |
 | A question that grants access (no default button: Return does nothing, Esc denies, focus not on allow) | `ui::no_default_button` |
