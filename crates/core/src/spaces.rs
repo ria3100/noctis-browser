@@ -293,6 +293,28 @@ impl Registry {
         Ok(())
     }
 
+    /// Adds `space` at the end, sharing the existing profile `space.profile`. Returns whether that
+    /// profile exists.
+    pub fn add_space(&mut self, space: Space) -> Result<bool, KeyError> {
+        self.check_key(&space.key, None)?;
+        if self.profile(&space.profile).is_none() {
+            return Ok(false);
+        }
+        self.spaces.push(space);
+        Ok(true)
+    }
+
+    /// The spaces sharing `profile`, in display order.
+    pub fn spaces_of<'a>(&'a self, profile: &'a ProfileId) -> impl Iterator<Item = &'a Space> {
+        self.spaces.iter().filter(move |s| s.profile == *profile)
+    }
+
+    /// Whether removing `space` would also remove its profile.
+    pub fn is_last_of_profile(&self, space: &SpaceId) -> bool {
+        self.profile_of(space)
+            .is_some_and(|profile| self.spaces_of(profile).count() == 1)
+    }
+
     /// Replaces the space with `space`'s ID, keeping its profile. Returns whether it exists.
     pub fn update_space(&mut self, space: Space) -> Result<bool, KeyError> {
         self.check_key(&space.key, Some(&space.id))?;
@@ -488,6 +510,45 @@ mod tests {
             Err(KeyError::Invalid)
         );
         assert_eq!(r.profiles().len(), 2);
+    }
+
+    #[test]
+    fn spaces_can_share_a_profile() {
+        let mut r = registry();
+        let shared = ProfileId::new("00000000-0000-4000-8000-0000000000a1");
+        let work = SpaceId::new("00000000-0000-4000-8000-0000000000b2");
+        assert_eq!(
+            r.add_space(Space {
+                profile: shared.clone(),
+                ..space(work.as_str(), "work")
+            }),
+            Ok(true)
+        );
+        assert_eq!(r.profiles().len(), 1);
+        assert_eq!(r.profile_of(&work), Some(&shared));
+        assert_eq!(r.spaces_of(&shared).count(), 2);
+        assert!(!r.is_last_of_profile(&work));
+        assert_eq!(
+            r.add_space(Space {
+                profile: ProfileId::new("00000000-0000-4000-8000-0000000000a9"),
+                ..space("00000000-0000-4000-8000-0000000000b3", "other")
+            }),
+            Ok(false)
+        );
+        assert_eq!(
+            r.add_space(Space {
+                profile: shared.clone(),
+                ..space("00000000-0000-4000-8000-0000000000b3", "work")
+            }),
+            Err(KeyError::Taken)
+        );
+        assert_eq!(r.spaces().len(), 2);
+        assert_eq!(Registry::from_json(&r.to_json()), Some(r.clone()));
+
+        let removed = r.remove_space(&work).unwrap();
+        assert_eq!(removed.profile, None);
+        assert!(r.is_last_of_profile(&SpaceId::new("00000000-0000-4000-8000-0000000000b1")));
+        assert_eq!(r.profiles().len(), 1);
     }
 
     #[test]
