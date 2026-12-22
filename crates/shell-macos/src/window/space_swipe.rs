@@ -492,6 +492,9 @@ fn place(slide: &Slide, offset: f64, animated: bool) {
             view.setFrameOrigin(origin);
         }
     };
+    // The hidden image of the list moves with it, so the settle animation starts where the list
+    // was drawn rather than at the image's last committed position.
+    set(&slide.current, offset);
     if let Some(previous) = &slide.previous {
         set(previous, offset - slide.width);
     }
