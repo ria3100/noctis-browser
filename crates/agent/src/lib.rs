@@ -8,6 +8,7 @@
 //! cross-space operation.
 
 pub mod adapter;
+pub mod instructions;
 pub mod mcp;
 pub mod scope;
 pub mod tools;

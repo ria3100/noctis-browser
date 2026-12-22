@@ -44,12 +44,21 @@ pub struct AcpAdapter {
     next_id: u64,
     /// Selected model and thinking level, sent once the session opens.
     settings: ModelSettings,
+    /// Appended to the agent's system prompt for a new session, where the agent supports it.
+    system: Option<String>,
 }
 
 impl AcpAdapter {
-    pub fn new(cwd: &str, bridge: Bridge, resume: Option<String>, settings: ModelSettings) -> Self {
+    pub fn new(
+        cwd: &str,
+        bridge: Bridge,
+        resume: Option<String>,
+        settings: ModelSettings,
+        system: Option<String>,
+    ) -> Self {
         Self {
             settings,
+            system,
             state: State::Initializing,
             cwd: cwd.to_owned(),
             bridge,
@@ -200,17 +209,23 @@ impl AcpAdapter {
                     output.events.push(AgentEvent::Error(error));
                     return;
                 }
-                let can_load = message["result"]["agentCapabilities"]["loadSession"] == true;
+                let capabilities = &message["result"]["agentCapabilities"];
+                let can_load = capabilities["loadSession"] == true;
+                let can_append =
+                    capabilities["_meta"]["antigravity"]["systemPrompt"]["append"] == true;
                 self.state = State::Opening;
-                let (method, params) = match (&self.resume, can_load) {
-                    (Some(session), true) => (
+                let (method, params) = if let (Some(session), true) = (&self.resume, can_load) {
+                    (
                         "session/load",
                         json!({ "sessionId": session, "cwd": self.cwd, "mcpServers": self.mcp_servers() }),
-                    ),
-                    _ => (
-                        "session/new",
-                        json!({ "cwd": self.cwd, "mcpServers": self.mcp_servers() }),
-                    ),
+                    )
+                } else {
+                    let mut params = json!({ "cwd": self.cwd, "mcpServers": self.mcp_servers() });
+                    if let Some(system) = self.system.as_ref().filter(|_| can_append) {
+                        params["_meta"] =
+                            json!({ "antigravity": { "systemPrompt": { "append": system } } });
+                    }
+                    ("session/new", params)
                 };
                 output.replies.push(request(OPEN_SESSION, method, &params));
             }
@@ -339,7 +354,32 @@ mod tests {
             bridge,
             resume.map(str::to_owned),
             ModelSettings::default(),
+            Some("SYSTEM".into()),
         )
+    }
+
+    #[test]
+    fn the_system_prompt_is_appended_only_where_the_agent_says_it_can_be() {
+        let opened = |capabilities: &str| {
+            let mut a = adapter(None);
+            a.start();
+            let out = a.handle(&format!(
+                r#"{{"jsonrpc":"2.0","id":1,"result":{{"agentCapabilities":{capabilities}}}}}"#
+            ));
+            parse(&out.replies[0])
+        };
+        let new = opened(r#"{"_meta":{"antigravity":{"systemPrompt":{"append":true}}}}"#);
+        assert_eq!(
+            new["params"]["_meta"]["antigravity"]["systemPrompt"]["append"], "SYSTEM",
+            "{new}"
+        );
+        for capabilities in [
+            "{}",
+            r#"{"_meta":{"antigravity":{"systemPrompt":{"append":false}}}}"#,
+        ] {
+            let new = opened(capabilities);
+            assert!(new["params"].get("_meta").is_none(), "{new}");
+        }
     }
 
     fn parse(line: &str) -> Value {
@@ -470,7 +510,7 @@ mod tests {
             effort: Some("low".into()),
             ..ModelSettings::default()
         };
-        let mut a = AcpAdapter::new("/cwd", bridge, None, settings);
+        let mut a = AcpAdapter::new("/cwd", bridge, None, settings, None);
         a.start();
         a.handle(r#"{"jsonrpc":"2.0","id":1,"result":{"agentCapabilities":{}}}"#);
         let out = a.handle(r#"{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s1"}}"#);

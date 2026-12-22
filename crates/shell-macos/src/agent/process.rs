@@ -18,6 +18,7 @@ use std::sync::OnceLock;
 use noctis_agent::adapter::acp::AcpAdapter;
 use noctis_agent::adapter::claude::ClaudeAdapter;
 use noctis_agent::adapter::{AgentEvent, AgentKind, Bridge, ModelSettings, Output};
+use noctis_agent::instructions::Instructions;
 
 use noctis_core::spaces::is_valid_id;
 
@@ -40,7 +41,7 @@ thread_local! {
 
 pub(super) enum Adapter {
     Claude(ClaudeAdapter),
-    Acp(AcpAdapter),
+    Acp(Box<AcpAdapter>),
 }
 
 impl Adapter {
@@ -164,7 +165,16 @@ pub(super) fn append_tool_log(space: &SpaceId, key: &str, line: &str) {
     }
 }
 
+/// Kept in the session folder: what the conversation was given when it started.
+const INSTRUCTIONS_FILE: &str = "instructions.json";
+
 /// `conversation` is the conversation ID to resume (for Claude Code, new conversation IDs are chosen up front too).
+/// A new conversation is given `instructions`, which are kept so that resuming it gives the same
+/// (conversations started without any get none).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each argument is a separate part of the launch"
+)]
 pub(super) fn spawn(
     session: SessionId,
     kind: AgentKind,
@@ -173,10 +183,23 @@ pub(super) fn spawn(
     conversation: &str,
     resume: bool,
     settings: &ModelSettings,
+    instructions: impl FnOnce() -> Instructions,
 ) -> Result<Running, String> {
     let dir = dir.ok_or("the session has no folder")?;
     let cwd = dir.join("cwd");
     create_private_dir(&cwd).map_err(|e| format!("cannot create the session folder: {e}"))?;
+    let kept = dir.join(INSTRUCTIONS_FILE);
+    let instructions = if resume {
+        std::fs::read_to_string(&kept)
+            .ok()
+            .and_then(|text| Instructions::from_json(&text))
+    } else {
+        let given = instructions();
+        if let Err(error) = write_private_file(&kept, &given.to_json()) {
+            eprintln!("noctis: could not keep the agent's instructions: {error}");
+        }
+        Some(given)
+    };
     let bridge = Bridge {
         program: bridge_path().ok_or("noctis-agent is missing from the app")?,
         env: vec![
@@ -204,6 +227,7 @@ pub(super) fn spawn(
                     conversation,
                     resume,
                     settings,
+                    instructions.as_ref(),
                 ),
             )
         }
@@ -219,12 +243,13 @@ pub(super) fn spawn(
             .map_err(|e| format!("cannot write the agent settings: {e}"))?;
             let resume = resume.then(|| conversation.to_owned());
             (
-                Adapter::Acp(AcpAdapter::new(
+                Adapter::Acp(Box::new(AcpAdapter::new(
                     &cwd.display().to_string(),
                     bridge,
                     resume,
                     settings.clone(),
-                )),
+                    instructions.map(|i| i.system),
+                ))),
                 AcpAdapter::agy_arguments(&data.display().to_string()),
             )
         }

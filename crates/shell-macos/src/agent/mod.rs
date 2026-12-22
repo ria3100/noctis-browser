@@ -35,6 +35,7 @@ use std::io::Read;
 
 use block2::RcBlock;
 use noctis_agent::adapter::{AgentEvent, AgentKind, ModelSettings, ToolStatus, uuid_v4};
+use noctis_agent::instructions::Instructions;
 use noctis_agent::scope::{SessionScope, TabKey};
 
 use crate::space::SpaceId;
@@ -505,6 +506,7 @@ pub(crate) fn send_prompt(id: SessionId, text: &str, tabs: &[TabKey]) {
                 &conversation,
                 resume,
                 &session.settings,
+                || side_panel_instructions(session.space()),
             ) {
                 Ok(running) => session.agent = Some(running),
                 Err(error) => return Some(error),
@@ -524,6 +526,19 @@ pub(crate) fn send_prompt(id: SessionId, text: &str, tabs: &[TabKey]) {
     if let Some(error) = error {
         agent_event(id, &AgentEvent::Error(error));
     }
+}
+
+/// What a new conversation in `space` is told: the space's name as it is now and the "About this
+/// space" section of its AGENTS.md.
+fn side_panel_instructions(space: &SpaceId) -> Instructions {
+    let name = crate::space::get(space).map_or_default(|s| s.name);
+    let about = crate::space::working_folder(space)
+        .and_then(|dir| noctis_agent::instructions::read_about(&dir.join("AGENTS.md")));
+    Instructions::new(
+        &name,
+        about.as_ref(),
+        crate::window::settings::terminal_enabled(),
+    )
 }
 
 pub(crate) fn cancel(id: SessionId) {

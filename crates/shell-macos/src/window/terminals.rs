@@ -20,6 +20,7 @@ use crate::session::SavedPanelTerminal;
 use crate::space::SpaceId;
 use crate::terminal::{self, TerminalView};
 use crate::ui::is_same_object;
+use noctis_agent::instructions::ABOUT_HEADING;
 use noctis_core::terminal_panel::{Opening, Panel};
 
 #[derive(Default)]
@@ -29,7 +30,8 @@ pub(crate) struct Terminals {
     pub(super) panel: Panel,
 }
 
-/// AGENTS.md for agents; `{space}` is replaced with the space name. Files in the working folder are in English.
+/// AGENTS.md for agents, up to its "About this space" heading; `{space}` is replaced with the space
+/// name. Files in the working folder are in English.
 const AGENTS_TEMPLATE: &str = "\
 # {space} space
 
@@ -54,7 +56,10 @@ You were started from a terminal inside Noctis (the terminal at the bottom of th
   profile, which other spaces can share, so search_history and list_bookmarks can return pages from them.
 - Always ask the user before anything that cannot be undone, such as signing in, buying, or submitting a form.
 
-## About this space
+";
+
+/// AGENTS.md after its "About this space" heading.
+const ABOUT_TEMPLATE: &str = "
 
 <!-- Describe the purpose of this space, the sites you often use, and any rules here -->
 ";
@@ -107,9 +112,16 @@ const AGY_MCP_TEMPLATE: &str = r#"{
 }
 "#;
 
+fn agents_md(space_name: &str) -> String {
+    format!(
+        "{}{ABOUT_HEADING}{ABOUT_TEMPLATE}",
+        AGENTS_TEMPLATE.replace("{space}", space_name)
+    )
+}
+
 /// Writes the agent docs and MCP config into the working folder, only where missing; user edits are never overwritten.
 fn write_templates(dir: &std::path::Path, space_name: &str) {
-    let agents = AGENTS_TEMPLATE.replace("{space}", space_name);
+    let agents = agents_md(space_name);
     for (file, contents) in [
         ("AGENTS.md", agents.as_str()),
         ("CLAUDE.md", CLAUDE_TEMPLATE),
@@ -530,5 +542,15 @@ impl WindowController {
                 *shown = None;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn an_untouched_agents_md_tells_the_side_panel_nothing() {
+        let md = super::agents_md("Work");
+        assert!(md.contains("\n## About this space\n"));
+        assert_eq!(noctis_agent::instructions::about_section(&md), None);
     }
 }

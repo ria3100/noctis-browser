@@ -15,6 +15,7 @@ use std::collections::HashMap;
 use serde_json::{Value, json};
 
 use super::{AgentEvent, Bridge, ModelSettings, Output, ToolStatus};
+use crate::instructions::Instructions;
 use crate::mcp::SERVER_NAME;
 
 const TOOL_PREFIX: &str = "mcp__noctis__";
@@ -59,6 +60,7 @@ impl ClaudeAdapter {
         conversation: &str,
         resume: bool,
         settings: &ModelSettings,
+        instructions: Option<&Instructions>,
     ) -> Vec<String> {
         let mut args: Vec<String> = [
             "-p",
@@ -79,25 +81,37 @@ impl ClaudeAdapter {
         .into_iter()
         .map(str::to_owned)
         .collect();
+        let mut append: Vec<&str> = instructions
+            .map(|i| i.system.as_str())
+            .into_iter()
+            .collect();
         if settings.delegate {
             args.extend(
                 ["--tools", "Task", "--allowed-tools", "mcp__noctis,Task"].map(str::to_owned),
             );
+            // The space's rules hold for the subagent's actions too.
+            let mut prompt = BROWSER_AGENT_PROMPT.to_owned();
+            if let Some(about) = instructions.and_then(|i| i.about.as_deref()) {
+                prompt.push_str("\n\n");
+                prompt.push_str(about);
+            }
             args.extend([
                 "--agents".to_owned(),
                 json!({
                     BROWSER_AGENT: {
                         "description": BROWSER_AGENT_DESCRIPTION,
-                        "prompt": BROWSER_AGENT_PROMPT,
+                        "prompt": prompt,
                         "model": BROWSER_AGENT_MODEL,
                     }
                 })
                 .to_string(),
-                "--append-system-prompt".to_owned(),
-                DELEGATE_INSTRUCTIONS.to_owned(),
             ]);
+            append.push(DELEGATE_INSTRUCTIONS);
         } else {
             args.extend(["--tools", "", "--allowed-tools", "mcp__noctis"].map(str::to_owned));
+        }
+        if !append.is_empty() {
+            args.extend(["--append-system-prompt".to_owned(), append.join("\n\n")]);
         }
         args.push(if resume { "--resume" } else { "--session-id" }.to_owned());
         args.push(conversation.to_owned());
@@ -249,7 +263,7 @@ mod tests {
 
     #[test]
     fn arguments_disable_builtin_tools_and_choose_resume() {
-        let args = ClaudeAdapter::arguments("{}", "abc", false, &ModelSettings::default());
+        let args = ClaudeAdapter::arguments("{}", "abc", false, &ModelSettings::default(), None);
         let tools = args.iter().position(|a| a == "--tools").expect("--tools");
         assert_eq!(args[tools + 1], "", "no builtin tools");
         assert!(
@@ -261,7 +275,7 @@ mod tests {
             ["--session-id", "abc"],
             "new conversation"
         );
-        let args = ClaudeAdapter::arguments("{}", "abc", true, &ModelSettings::default());
+        let args = ClaudeAdapter::arguments("{}", "abc", true, &ModelSettings::default(), None);
         assert_eq!(&args[args.len() - 2..], ["--resume", "abc"], "resume");
     }
 
@@ -272,7 +286,7 @@ mod tests {
             effort: Some("low".into()),
             ..ModelSettings::default()
         };
-        let args = ClaudeAdapter::arguments("{}", "abc", true, &settings);
+        let args = ClaudeAdapter::arguments("{}", "abc", true, &settings, None);
         assert_eq!(
             &args[args.len() - 4..],
             ["--model", "haiku", "--effort", "low"],
@@ -286,7 +300,7 @@ mod tests {
             delegate: true,
             ..ModelSettings::default()
         };
-        let args = ClaudeAdapter::arguments("{}", "abc", false, &settings);
+        let args = ClaudeAdapter::arguments("{}", "abc", false, &settings, None);
         let tools = args.iter().position(|a| a == "--tools").expect("--tools");
         assert_eq!(args[tools + 1], "Task", "only the subagent tool");
         let agents = args.iter().position(|a| a == "--agents").expect("--agents");
@@ -295,6 +309,41 @@ mod tests {
         assert!(
             args.contains(&"--append-system-prompt".to_owned()),
             "tells the main agent to delegate"
+        );
+    }
+
+    #[test]
+    fn instructions_are_appended_once_and_reach_the_subagent() {
+        let given = Instructions {
+            system: "SYSTEM".into(),
+            about: Some("ABOUT".into()),
+        };
+        let appended = |args: &[String]| -> Vec<String> {
+            args.iter()
+                .enumerate()
+                .filter(|(_, a)| *a == "--append-system-prompt")
+                .map(|(i, _)| args[i + 1].clone())
+                .collect()
+        };
+        let plain =
+            ClaudeAdapter::arguments("{}", "abc", false, &ModelSettings::default(), Some(&given));
+        assert_eq!(appended(&plain), ["SYSTEM"]);
+        let none = ClaudeAdapter::arguments("{}", "abc", false, &ModelSettings::default(), None);
+        assert_eq!(appended(&none), Vec::<String>::new());
+        let delegate = ModelSettings {
+            delegate: true,
+            ..ModelSettings::default()
+        };
+        let args = ClaudeAdapter::arguments("{}", "abc", false, &delegate, Some(&given));
+        assert_eq!(
+            appended(&args),
+            [format!("SYSTEM\n\n{DELEGATE_INSTRUCTIONS}")]
+        );
+        let agents = args.iter().position(|a| a == "--agents").expect("--agents");
+        let agents: Value = serde_json::from_str(&args[agents + 1]).expect("json");
+        assert_eq!(
+            agents["browser"]["prompt"],
+            format!("{BROWSER_AGENT_PROMPT}\n\nABOUT")
         );
     }
 
