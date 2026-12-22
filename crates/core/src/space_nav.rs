@@ -93,7 +93,8 @@ fn adjacent<T: PartialEq + Clone>(items: &[T], item: &T, direction: Direction) -
 }
 
 /// Where Previous or Next Space moves from `current`: the adjacent space while one space is
-/// shown, the adjacent profile while all its spaces are. `None` at either end.
+/// shown, the adjacent profile while all its spaces are. A profile entered that lists all its
+/// spaces shows its most recent space, as its dot does. `None` at either end.
 pub fn step(
     registry: &Registry,
     current: &SpaceId,
@@ -103,7 +104,15 @@ pub fn step(
     match mode_of(registry, current)? {
         SidebarMode::OneSpace => {
             let spaces: Vec<SpaceId> = registry.spaces().iter().map(|s| s.id.clone()).collect();
-            adjacent(&spaces, current, direction)
+            let target = adjacent(&spaces, current, direction)?;
+            let profile = registry.profile_of(&target)?;
+            let entered_all_spaces = Some(profile) != registry.profile_of(current)
+                && mode_of(registry, &target) == Some(SidebarMode::AllSpaces);
+            if entered_all_spaces {
+                space_in_profile(registry, profile, recent)
+            } else {
+                Some(target)
+            }
         }
         SidebarMode::AllSpaces => {
             let profiles: Vec<ProfileId> =
@@ -304,6 +313,82 @@ mod tests {
             Some(space_id(6))
         );
         assert_eq!(step(&r, &space_id(6), Direction::Next, &recent), None);
+    }
+
+    #[test]
+    fn one_space_enters_an_all_spaces_profile_at_its_most_recent_space() {
+        let mut r = registry();
+        all_spaces(&mut r, 1);
+        all_spaces(&mut r, 3);
+        let step_from =
+            |n, direction, recent: &[SpaceId]| step(&r, &space_id(n), direction, recent);
+        // Without recent spaces, the profile's first space, in both directions.
+        assert_eq!(step_from(4, Direction::Previous, &[]), Some(space_id(1)));
+        assert_eq!(step_from(4, Direction::Next, &[]), Some(space_id(5)));
+        // With them, the most recent one.
+        let recent = [space_id(4), space_id(2), space_id(6)];
+        assert_eq!(
+            step_from(4, Direction::Previous, &recent),
+            Some(space_id(2))
+        );
+        assert_eq!(step_from(4, Direction::Next, &recent), Some(space_id(6)));
+        // Leaving the all-spaces profile goes to the profile with one space and back.
+        assert_eq!(step_from(2, Direction::Next, &recent), Some(space_id(4)));
+        assert_eq!(
+            step_from(6, Direction::Previous, &recent),
+            Some(space_id(4))
+        );
+    }
+
+    #[test]
+    fn one_space_enters_a_one_space_profile_at_the_adjacent_space() {
+        let mut r = registry();
+        all_spaces(&mut r, 3);
+        let recent = [space_id(2), space_id(6)];
+        // Profile 1 shows one space: its last space, whatever was recent.
+        assert_eq!(
+            step(&r, &space_id(4), Direction::Previous, &recent),
+            Some(space_id(3))
+        );
+        // Within a profile the steps stay space by space.
+        assert_eq!(
+            step(&r, &space_id(2), Direction::Next, &recent),
+            Some(space_id(3))
+        );
+        // From the all-spaces profile 3 into profile 2's single space.
+        assert_eq!(
+            step(&r, &space_id(6), Direction::Previous, &recent),
+            Some(space_id(4))
+        );
+    }
+
+    #[test]
+    fn all_spaces_enters_a_one_space_profile_at_its_most_recent_space() {
+        let mut r = registry();
+        all_spaces(&mut r, 3);
+        let recent = [space_id(5), space_id(2)];
+        // Profile 1 shows one space but has several: its most recent one, as before.
+        assert_eq!(
+            step(&r, &space_id(5), Direction::Previous, &recent),
+            Some(space_id(4))
+        );
+        all_spaces(&mut r, 2);
+        assert_eq!(
+            step(&r, &space_id(4), Direction::Previous, &recent),
+            Some(space_id(2))
+        );
+    }
+
+    #[test]
+    fn steps_stop_at_both_ends() {
+        let mut r = registry();
+        all_spaces(&mut r, 1);
+        all_spaces(&mut r, 3);
+        assert_eq!(step(&r, &space_id(1), Direction::Previous, &[]), None);
+        assert_eq!(step(&r, &space_id(6), Direction::Next, &[]), None);
+        let single = Registry::new(profile(1), space(1, 1));
+        assert_eq!(step(&single, &space_id(1), Direction::Next, &[]), None);
+        assert_eq!(step(&single, &space_id(1), Direction::Previous, &[]), None);
     }
 
     #[test]
