@@ -28,9 +28,11 @@ impl WindowController {
             .map(|t| (t.web_view.clone(), t.space.clone()))
     }
 
+    /// The tab's URL, the saved one while it sleeps or has not loaded yet.
     fn menu_tab_url(&self, id: TabId) -> Option<String> {
-        let (web_view, _) = self.menu_tab_page(id)?;
-        Some(web_view.url()?.absoluteString()?.to_string())
+        let tabs = self.ivars().tabs.borrow();
+        let url = super::site_stacks::tab_url(tabs.iter().find(|t| t.id == id)?);
+        (!url.is_empty()).then_some(url)
     }
 
     /// Adds the page items for tab `id`, followed by a separator.
@@ -106,7 +108,15 @@ impl WindowController {
         else {
             return;
         };
-        let title = web_view.page_title().map_or_default(|t| t.to_string());
+        let saved = self
+            .ivars()
+            .tabs
+            .borrow()
+            .iter()
+            .find(|t| t.id == id)
+            .and_then(|t| t.pending.as_ref().map(|p| p.title.clone()));
+        let title =
+            saved.unwrap_or_else(|| web_view.page_title().map_or_default(|t| t.to_string()));
         library::toggle_bookmark(&space, &url, &title);
     }
 
