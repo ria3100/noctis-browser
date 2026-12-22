@@ -3,9 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! Site icons saved per profile and host, so tabs that are not loaded (restored at launch, asleep)
-//! and bookmarks show them. Files are the downloaded bytes, in
-//! `~/Library/Application Support/noctis/favicons/<profile>/<host>`; with a temporary profile they
-//! stay in memory. Tabs in private windows neither save nor use them.
+//! and bookmarks show them. Files are the downloaded bytes, in `favicons/<host>` in the profile's
+//! folder; with a temporary profile they stay in memory. Tabs in private windows neither save nor use them.
 
 use std::cell::RefCell;
 use std::collections::HashMap;

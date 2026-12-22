@@ -4,8 +4,8 @@
 
 //! History and bookmark storage (noctis-storage) and their list windows.
 //!
-//! Stored per profile in ~/Library/Application Support/noctis/library-<profile ID>.sqlite3. With
-//! NOCTIS_TEMPORARY_PROFILE the data lives in memory only.
+//! Stored per profile in `library.sqlite3` in the profile's folder. With NOCTIS_TEMPORARY_PROFILE
+//! the data lives in memory only.
 
 use crate::cocoa::{TargetAction, button, menu_item};
 use crate::space::{ProfileId, SpaceId};
@@ -86,7 +86,6 @@ pub fn with_space_storage<R>(space: &SpaceId, f: impl FnOnce(&Storage) -> R) -> 
     with_storage(&crate::space::profile_of(space)?, f)
 }
 
-/// Closes the list windows showing `space`.
 /// Moves the History and Bookmarks windows of a deleted space to another space of its profile, or
 /// closes them if the profile went with it.
 pub fn space_removed(space: &SpaceId, profile: &ProfileId) {
