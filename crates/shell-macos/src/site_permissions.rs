@@ -192,6 +192,22 @@ pub(crate) fn origins(space: &str) -> Vec<String> {
     origins
 }
 
+/// Forgets when sites last used a permission since `since` (all of it when `None`), in `space` or
+/// every space; the decisions stay.
+pub(crate) fn clear_last_used(space: Option<&str>, since: Option<i64>) {
+    for each in crate::space::all() {
+        if space.is_some_and(|s| s != each.id) {
+            continue;
+        }
+        with_space(&each.id, |permissions| {
+            permissions
+                .last_used
+                .retain(|_, used| since.is_some_and(|since| *used < since));
+        });
+        save(&each.id);
+    }
+}
+
 pub(crate) fn forget(space: &str, permission: Permission, origin: &str) {
     with_space(space, |permissions| {
         permissions

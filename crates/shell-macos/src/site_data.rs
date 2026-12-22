@@ -263,6 +263,8 @@ fn clear_browsing_data(
     if selection.history {
         crate::library::clear_history_in(space, since);
         crate::window::recently_closed::forget(space);
+        crate::favicon_cache::clear_since(space, since);
+        crate::site_permissions::clear_last_used(space, since);
     }
     if selection.cache {
         let tabs = crate::window::all_controllers()

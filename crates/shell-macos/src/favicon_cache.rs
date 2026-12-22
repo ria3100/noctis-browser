@@ -114,6 +114,45 @@ pub(crate) fn save(space: &str, url: &str, data: &NSData, image: &NSImage) {
     }
 }
 
+/// Forgets the icons of `space` (every space when `None`) saved since `since` (Unix seconds; all
+/// of them when `None`).
+pub(crate) fn clear_since(space: Option<&str>, since: Option<i64>) {
+    let Some(since) = since else {
+        clear(space);
+        return;
+    };
+    let since = std::time::UNIX_EPOCH + std::time::Duration::from_secs(since.max(0).unsigned_abs());
+    MEMORY.with(|memory| {
+        memory
+            .borrow_mut()
+            .retain(|(each, _), _| space.is_some_and(|s| s != each));
+    });
+    let folders: Vec<PathBuf> = match space {
+        Some(space) => folder(space).into_iter().collect(),
+        None => root()
+            .and_then(|root| std::fs::read_dir(root).ok())
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .collect(),
+    };
+    for file in folders
+        .iter()
+        .filter_map(|folder| std::fs::read_dir(folder).ok())
+        .flatten()
+        .flatten()
+    {
+        let recent = file
+            .metadata()
+            .and_then(|m| m.modified())
+            .is_ok_and(|modified| modified >= since);
+        if recent {
+            let _ = std::fs::remove_file(file.path());
+        }
+    }
+}
+
 /// Forgets the icons of `space`, or of every space when `None`.
 pub(crate) fn clear(space: Option<&str>) {
     MEMORY.with(|memory| {
