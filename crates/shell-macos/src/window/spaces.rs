@@ -901,6 +901,8 @@ fn delete_space(mtm: MainThreadMarker, target: &Space) {
     crate::site_permissions::remove_space(&target.id);
     crate::shortcuts::remove_space(&target.id);
     crate::favicon_cache::clear(Some(&target.id));
+    super::recently_closed::forget(Some(&target.id));
+    crate::terminal_restore::forget_space(&target.id);
     crate::agent_recipes::space_removed(&target.id);
     super::recipes::recipes_changed();
     crate::content_blocker::remove_space(&target.id);

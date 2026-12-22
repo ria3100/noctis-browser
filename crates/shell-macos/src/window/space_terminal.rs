@@ -438,14 +438,15 @@ impl WindowController {
 
     /// Strip context menu "Close Terminal": ends `view`'s shell if it is still a space terminal.
     pub(crate) fn close_space_terminal(&self, view: &TerminalView) {
-        let owned = self
+        let owner = self
             .ivars()
             .space_terminals
             .borrow()
-            .values()
-            .any(|e| e.views.iter().any(|v| is_same_object(&**v, view)));
-        if owned {
-            crate::terminal_restore::remember_closed(view);
+            .iter()
+            .find(|(_, e)| e.views.iter().any(|v| is_same_object(&**v, view)))
+            .map(|(space, _)| space.clone());
+        if let Some(space) = owner {
+            crate::terminal_restore::remember_closed(view, Some(&space));
             view.destroy_surface();
             self.space_terminal_closed(view);
         }

@@ -527,9 +527,9 @@ impl WindowController {
         self.refresh_terminal_strip();
     }
 
-    pub(crate) fn discard_tab_terminal(&self, view: &terminal::TerminalView) {
+    pub(crate) fn discard_tab_terminal(&self, view: &terminal::TerminalView, space: Option<&str>) {
         if !self.is_private() && view.has_surface() {
-            crate::terminal_restore::remember_closed(view);
+            crate::terminal_restore::remember_closed(view, space);
         }
         view.destroy_surface();
         view.removeFromSuperview();

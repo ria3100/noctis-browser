@@ -41,6 +41,8 @@ pub struct Restore {
 
 struct Closed {
     title: String,
+    /// Space the terminal belonged to, so deleting the space drops it.
+    space: Option<String>,
     restore: Restore,
 }
 
@@ -171,15 +173,28 @@ pub(crate) fn clear() {
 }
 
 /// Keeps a user-closed terminal for Develop > Recently Closed Terminals.
-pub(crate) fn remember_closed(view: &TerminalView) {
+pub(crate) fn remember_closed(view: &TerminalView, space: Option<&str>) {
     let Some(restore) = capture(view) else {
         return;
     };
     let title = view.shell_title().unwrap_or_default();
+    let space = space.map(str::to_owned);
     RECENT.with_borrow_mut(|recent| {
-        recent.insert(0, Closed { title, restore });
+        recent.insert(
+            0,
+            Closed {
+                title,
+                space,
+                restore,
+            },
+        );
         recent.truncate(MAX_RECENT);
     });
+}
+
+/// Drops closed terminals of a deleted space.
+pub(crate) fn forget_space(space: &str) {
+    RECENT.with_borrow_mut(|recent| recent.retain(|closed| closed.space.as_deref() != Some(space)));
 }
 
 pub(crate) fn take_closed(index: usize) -> Option<Restore> {

@@ -517,7 +517,7 @@ impl WindowController {
         }
         if let Some(view) = &tab.terminal {
             if teardown == Teardown::Closed {
-                self.discard_tab_terminal(view);
+                self.discard_tab_terminal(view, tab.space.as_deref());
             } else {
                 self.drop_tab_terminal(view);
             }
