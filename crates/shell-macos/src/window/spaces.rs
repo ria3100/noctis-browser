@@ -12,10 +12,11 @@ use objc2::{
     ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel,
 };
 use objc2_app_kit::{
-    NSAccessibility, NSAccessibilityButtonRole, NSAlert, NSAlertFirstButtonReturn, NSAlertStyle,
-    NSBox, NSBoxType, NSButton, NSColor, NSControl, NSEvent, NSFont, NSFontWeightSemibold,
-    NSLayoutConstraintOrientation, NSLineBreakMode, NSMenu, NSMenuItem, NSModalResponse,
-    NSPopUpButton, NSResponder, NSStackView, NSTextField, NSTitlePosition, NSView, NSWorkspace,
+    NSAccessibility, NSAccessibilityButtonRole, NSAccessibilityHeadingRole, NSAlert,
+    NSAlertFirstButtonReturn, NSAlertStyle, NSBox, NSBoxType, NSButton, NSColor, NSControl,
+    NSEvent, NSFont, NSFontWeightSemibold, NSLayoutConstraintOrientation, NSLineBreakMode, NSMenu,
+    NSMenuItem, NSModalResponse, NSPopUpButton, NSResponder, NSStackView, NSTextField,
+    NSTitlePosition, NSView, NSWorkspace,
 };
 use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURL};
 
@@ -478,6 +479,12 @@ enum HeaderRole {
     Listed { current: bool },
 }
 
+/// The profile's name above its spaces in the all-spaces view, while there are several profiles.
+pub(crate) struct ProfileHeader {
+    view: Retained<NSView>,
+    title: Retained<NSTextField>,
+}
+
 pub(crate) struct SpaceHeader {
     pub(crate) id: SpaceId,
     pub(crate) view: Retained<SpaceHeaderView>,
@@ -626,10 +633,14 @@ impl WindowController {
         };
         let collapsed = all_spaces && self.ivars().tabs.borrow().is_collapsed(&space.id);
         // The single listed space names its profile when there are several.
-        let label = if all_spaces {
+        let label = if all_spaces || !space::has_several_profiles() {
             space.name.clone()
         } else {
-            space::space_label(space)
+            tr!(
+                "spaces-header-in-profile",
+                space = space.name.as_str(),
+                profile = space::profile_name(&space.profile)
+            )
         };
         let name = NSString::from_str(&label);
         header.title.setStringValue(&name);
@@ -801,21 +812,7 @@ impl WindowController {
             self.list_position_to_restore()
         };
         if !self.is_private() {
-            let spaces = space::all();
-            self.sync_space_headers(&spaces);
-            let all_spaces = self.shows_all_spaces();
-            let current = self.listed_space();
-            let headers = ivars.space_headers.borrow();
-            for (index, (space, header)) in spaces.iter().zip(headers.iter()).enumerate() {
-                let role = if all_spaces {
-                    HeaderRole::Listed {
-                        current: current.as_ref() == Some(&space.id),
-                    }
-                } else {
-                    HeaderRole::Only
-                };
-                self.refresh_space_header(header, space, index, role);
-            }
+            self.refresh_space_headers();
         }
         let text_alpha = if ivars.sidebar_compact.get() {
             0.0
@@ -826,6 +823,9 @@ impl WindowController {
         let rows = ivars.tab_rows.borrow();
         let row_of = |id: TabId| tabs.iter().zip(rows.iter()).find(|(t, _)| t.id == id);
         let mut order: Vec<Retained<NSView>> = Vec::new();
+        if !self.is_private() {
+            order.push(self.refresh_profile_header(tab_list));
+        }
         let mut keep_folders = Vec::new();
         let mut keep_stacks = Vec::new();
         let mut split_shown = false;
@@ -890,6 +890,119 @@ impl WindowController {
         }
         if let Some(y) = restore {
             self.scroll_list_to(y);
+        }
+    }
+
+    fn refresh_space_headers(&self) {
+        let spaces = space::all();
+        self.sync_space_headers(&spaces);
+        let all_spaces = self.shows_all_spaces();
+        let current = self.listed_space();
+        let headers = self.ivars().space_headers.borrow();
+        for (index, (space, header)) in spaces.iter().zip(headers.iter()).enumerate() {
+            let role = if all_spaces {
+                HeaderRole::Listed {
+                    current: current.as_ref() == Some(&space.id),
+                }
+            } else {
+                HeaderRole::Only
+            };
+            self.refresh_space_header(header, space, index, role);
+        }
+    }
+
+    /// Shown above the spaces in the all-spaces view while there are several profiles, except in
+    /// the narrow sidebar; hidden, it takes no room.
+    fn refresh_profile_header(&self, tab_list: &NSStackView) -> Retained<NSView> {
+        let header = self
+            .ivars()
+            .profile_header
+            .get_or_init(|| self.make_profile_header(tab_list));
+        let listed = self.listed_space().and_then(|id| space::get(&id));
+        let shown = self.shows_all_spaces()
+            && space::has_several_profiles()
+            && !self.ivars().sidebar_compact.get();
+        header.view.setHidden(!shown);
+        if let Some(listed) = listed.filter(|_| shown) {
+            let name = space::profile_name(&listed.profile);
+            header.title.setStringValue(&NSString::from_str(&name));
+            header.view.setToolTip(Some(&NSString::from_str(&name)));
+            header
+                .view
+                .setAccessibilityLabel(Some(&NSString::from_str(&tr!(
+                    "spaces-profile-header-accessibility",
+                    name = name.as_str()
+                ))));
+            let first = space::all()
+                .iter()
+                .position(|s| s.profile == listed.profile)
+                .unwrap_or(0);
+            // SAFETY: The header retains the menu; item targets reference the controller weakly.
+            unsafe {
+                header.view.setMenu(Some(&self.profile_context_menu(first)));
+            }
+        }
+        header.view.clone()
+    }
+
+    fn make_profile_header(&self, tab_list: &NSStackView) -> ProfileHeader {
+        let mtm = self.mtm();
+        let view = NSView::new(mtm);
+        view.setTranslatesAutoresizingMaskIntoConstraints(false);
+        let title = NSTextField::labelWithString(&NSString::new(), mtm);
+        // SAFETY: Reads a constant defined by AppKit.
+        let weight = unsafe { NSFontWeightSemibold };
+        title.setFont(Some(&NSFont::systemFontOfSize_weight(
+            NSFont::systemFontSize(),
+            weight,
+        )));
+        title.setTextColor(Some(&NSColor::labelColor()));
+        title.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
+        title.setContentCompressionResistancePriority_forOrientation(
+            1.0,
+            NSLayoutConstraintOrientation::Horizontal,
+        );
+        title.setTranslatesAutoresizingMaskIntoConstraints(false);
+        title.setAccessibilityElement(false);
+        view.setAccessibilityElement(true);
+        // SAFETY: Reads a constant defined by AppKit.
+        view.setAccessibilityRole(Some(unsafe { NSAccessibilityHeadingRole }));
+        view.addSubview(&title);
+        tab_list.addArrangedSubview(&view);
+        for constraint in [
+            view.heightAnchor()
+                .constraintEqualToConstant(SPACE_HEADER_HEIGHT),
+            view.widthAnchor()
+                .constraintEqualToAnchor(&tab_list.widthAnchor()),
+            title
+                .leadingAnchor()
+                .constraintEqualToAnchor_constant(&view.leadingAnchor(), HEADER_LEADING),
+            title
+                .trailingAnchor()
+                .constraintLessThanOrEqualToAnchor_constant(&view.trailingAnchor(), -8.0),
+            title
+                .centerYAnchor()
+                .constraintEqualToAnchor(&view.centerYAnchor()),
+        ] {
+            constraint.setActive(true);
+        }
+        ProfileHeader { view, title }
+    }
+
+    /// Before scrolling to the first listed space's header, shows the profile header above it.
+    pub(crate) fn reveal_profile_header_above(&self, space: &SpaceId) {
+        let Some(header) = self.ivars().profile_header.get() else {
+            return;
+        };
+        let first = self
+            .ivars()
+            .space_headers
+            .borrow()
+            .iter()
+            .find(|h| !h.view.isHidden())
+            .map(|h| h.id.clone());
+        if !header.view.isHidden() && first.as_ref() == Some(space) {
+            header.view.scrollRectToVisible(header.view.bounds());
         }
     }
 

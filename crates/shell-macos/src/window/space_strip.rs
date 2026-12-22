@@ -434,6 +434,13 @@ impl WindowController {
         let Some(first) = spaces.iter().position(|s| s.profile == *profile) else {
             return;
         };
+        let menu = self.profile_context_menu(first);
+        let label = profile_label(profile, spaces);
+        self.finish_strip_item(item, &menu, is_current, layout, &label);
+    }
+
+    /// The menu of a profile's dot and header; `first` is the index of its first space.
+    pub(crate) fn profile_context_menu(&self, first: usize) -> Retained<NSMenu> {
         let tag = isize::try_from(first).unwrap_or(isize::MAX);
         let menu = NSMenu::new(self.mtm());
         super::spaces::add_groups(
@@ -449,8 +456,7 @@ impl WindowController {
             ],
             Some(tag),
         );
-        let label = profile_label(profile, spaces);
-        self.finish_strip_item(item, &menu, is_current, layout, &label);
+        menu
     }
 
     fn finish_strip_item(
@@ -644,6 +650,7 @@ impl WindowController {
             if let Some(document) = self.ivars().tab_list_document.get() {
                 document.layoutSubtreeIfNeeded();
             }
+            self.reveal_profile_header_above(&target);
             header.view.scrollRectToVisible(header.view.bounds());
         }
     }

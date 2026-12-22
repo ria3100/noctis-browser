@@ -2,6 +2,8 @@
 spaces-new-tab-in-named-space = Abrir uma nova aba em “{ $name }”
 # VoiceOver label of a space heading; pressing it makes the space current.
 spaces-header-accessibility = { $name }, espaço
+spaces-header-in-profile = { $space } - { $profile }
+spaces-profile-header-accessibility = { $name }, perfil
 spaces-collapse = Recolher “{ $name }”
 spaces-expand = Expandir “{ $name }”
 spaces-strip = Espaços

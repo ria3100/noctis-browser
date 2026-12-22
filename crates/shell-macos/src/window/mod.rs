@@ -461,6 +461,7 @@ pub(crate) struct Ivars {
     copy_notice_generation: Cell<u64>,
     link_status: OnceCell<link_status::LinkStatus>,
     space_headers: RefCell<Vec<spaces::SpaceHeader>>,
+    profile_header: OnceCell<spaces::ProfileHeader>,
     /// The new tab page opened for an empty space, closed if the space is left unused.
     auto_tab: Cell<Option<TabId>>,
     space_strip: OnceCell<space_strip::SpaceStrip>,
