@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { redactHar, redactHeaders } from "../src/devtools/analysis.ts";
+import { redactBody, redactHar, redactHeaders } from "../src/devtools/analysis.ts";
 
 describe("redactHeaders", () => {
   it("withholds credential headers in any case", () => {
@@ -46,5 +46,22 @@ describe("redactHar", () => {
       },
       response: { headers: [{ name: "Set-Cookie", value: "(withheld)" }], cookies: [] },
     });
+  });
+});
+
+describe("redactBody", () => {
+  it("withholds secret JSON fields at any depth", () => {
+    expect(
+      JSON.parse(redactBody('{"user":"a","password":"p","data":{"access_token":"t","n":1}}')),
+    ).toEqual({ user: "a", password: "(withheld)", data: { access_token: "(withheld)", n: 1 } });
+  });
+
+  it("withholds secret form fields", () => {
+    expect(redactBody("email=a%40b.c&pass=secret")).toBe("email=a%40b.c&pass=%28withheld%29");
+  });
+
+  it("leaves other bodies alone", () => {
+    expect(redactBody("<p>password</p>")).toBe("<p>password</p>");
+    expect(redactBody("q=books&page=2")).toBe("q=books&page=2");
   });
 });

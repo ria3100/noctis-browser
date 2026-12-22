@@ -209,6 +209,7 @@ pub(super) fn command_reason(call: &Call) -> Option<String> {
         "Storage.",
         "Page.setBootstrapScript",
         "Network.intercept",
+        "Network.getResponseBody",
         "Network.setInterception",
         "DOM.setOuterHTML",
         "DOM.setAttribute",

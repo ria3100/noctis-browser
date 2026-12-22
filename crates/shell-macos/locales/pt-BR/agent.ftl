@@ -73,6 +73,7 @@ agent-risk-password-form = Enviar um formulário com senha
 agent-risk-card-form = Enviar um formulário com dados de cartão
 agent-risk-form = Enviar o formulário “{ $label }” (pode ser irreversível, como uma compra ou exclusão)
 agent-risk-button = Pressionar “{ $label }” (pode ser irreversível, como uma compra ou exclusão)
+agent-risk-frame = Clicar ou pressionar Return dentro de um quadro incorporado cujo conteúdo não pôde ser verificado
 agent-risk-fetch = Enviar uma solicitação { $method } com cookies ({ $url })
 agent-risk-fetch-body = Conteúdo: { $body }
 agent-risk-upload = Passar arquivos da pasta de trabalho para a página ({ $files })

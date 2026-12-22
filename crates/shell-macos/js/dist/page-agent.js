@@ -1400,6 +1400,12 @@
 		};
 		return null;
 	};
+	const FRAME_TAGS = /* @__PURE__ */ new Set([
+		"IFRAME",
+		"FRAME",
+		"EMBED",
+		"OBJECT"
+	]);
 	const risk = (tool, ref, x, y, submit) => {
 		const el = tool === "press_key" ? activeElement() : ref ? element(ref) : x !== null && y !== null ? elementAt(x, y) : null;
 		if (!el || el === document.body) return { reason: null };
@@ -1408,6 +1414,7 @@
 			if ((el.getAttribute("autocomplete") || "").startsWith("cc-")) return { reason: { kind: "card_input" } };
 		}
 		if (tool === "select_option" || (tool === "type" || tool === "press_key") && !submit) return { reason: null };
+		if (FRAME_TAGS.has(el.tagName)) return { reason: { kind: "frame" } };
 		const form = el.form || el.closest?.("form");
 		if (tool === "click") {
 			const clickable = el.closest?.("button, a, [role=\"button\"], input[type=\"submit\"], input[type=\"button\"]") || el;

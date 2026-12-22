@@ -70,6 +70,7 @@ agent-risk-password-form = パスワードを含むフォームの送信
 agent-risk-card-form = カード情報を含むフォームの送信
 agent-risk-form = 「{ $label }」のフォームの送信（購入・削除などの取り消せない操作かもしれません）
 agent-risk-button = 「{ $label }」を押す（購入・削除などの取り消せない操作かもしれません）
+agent-risk-frame = 埋め込まれたフレーム内でのクリックや Enter キーの操作（内容を確認できません）
 agent-risk-fetch = Cookie を付けた { $method } の送信（{ $url }）
 agent-risk-fetch-body = 送る内容: { $body }
 agent-risk-upload = 作業フォルダのファイル（{ $files }）をページに渡す

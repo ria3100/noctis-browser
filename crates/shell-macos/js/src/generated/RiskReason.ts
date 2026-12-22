@@ -3,4 +3,4 @@
 /**
  * Why an action may be irreversible.
  */
-export type RiskReason = { "kind": "password_input" } | { "kind": "card_input" } | { "kind": "password_form" } | { "kind": "card_form" } | { "kind": "risky_form", label: string, } | { "kind": "risky_button", label: string, };
+export type RiskReason = { "kind": "password_input" } | { "kind": "card_input" } | { "kind": "password_form" } | { "kind": "card_form" } | { "kind": "risky_form", label: string, } | { "kind": "risky_button", label: string, } | { "kind": "frame" };

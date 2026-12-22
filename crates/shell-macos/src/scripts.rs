@@ -298,6 +298,9 @@ pub(crate) enum RiskReason {
     RiskyButton {
         label: String,
     },
+    /// Clicking or pressing Enter inside a frame by position, where the element is not checked
+    /// (refs into frames are checked inside the frame).
+    Frame,
 }
 
 impl RiskReason {
@@ -309,6 +312,7 @@ impl RiskReason {
             Self::CardForm => tr!("agent-risk-card-form"),
             Self::RiskyForm { label } => tr!("agent-risk-form", label = label.as_str()),
             Self::RiskyButton { label } => tr!("agent-risk-button", label = label.as_str()),
+            Self::Frame => tr!("agent-risk-frame"),
         }
     }
 }

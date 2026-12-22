@@ -2,8 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Summaries of timeline records and heap snapshots, the text replacement script, and credential
-// redaction for network reads.
+// Summaries of timeline records and heap snapshots, the text replacement script, and redaction of
+// credentials and secret body fields for network reads.
 
 const TOP = 10;
 const HEAP_FIELDS = 4;
@@ -19,6 +19,10 @@ const CREDENTIAL_HEADERS = new Set([
   "x-xsrf-token",
 ]);
 const WITHHELD = "(withheld)";
+// Body fields (JSON keys, form names) whose values are withheld, such as a login form's password.
+const SECRET_KEY =
+  /pass(word|wd|code)?$|^pwd$|secret|token|otp|cvc|cvv|csc|card.?num|cc.?num|security.?code|api.?key|credential|session.?id/i;
+const FORM_BODY = /^[^=&\s]+=[^&]*(&[^=&\s]+=[^&]*)*$/;
 
 interface TimelineRecord {
   type?: string;
@@ -155,6 +159,43 @@ export const redactHeaders = (
     ]),
   );
 
+const redactValue = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(redactValue);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, inner]) => [
+        key,
+        SECRET_KEY.test(key) && (typeof inner === "string" || typeof inner === "number")
+          ? WITHHELD
+          : redactValue(inner),
+      ]),
+    );
+  }
+  return value;
+};
+
+// Withholds secret fields of a JSON or form-encoded body; other bodies are returned as is.
+export const redactBody = (body: string): string => {
+  const trimmed = body.trim();
+  if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+    try {
+      return JSON.stringify(redactValue(JSON.parse(trimmed)));
+    } catch {
+      return body;
+    }
+  }
+  if (!FORM_BODY.test(trimmed)) return body;
+  const params = new URLSearchParams(trimmed);
+  let changed = false;
+  for (const key of new Set(params.keys())) {
+    if (SECRET_KEY.test(key)) {
+      params.set(key, WITHHELD);
+      changed = true;
+    }
+  }
+  return changed ? params.toString() : body;
+};
+
 interface HarHeader {
   name: string;
   value: string;
@@ -162,6 +203,8 @@ interface HarHeader {
 interface HarMessage {
   headers?: HarHeader[];
   cookies?: unknown[];
+  postData?: { text?: string; params?: { name: string; value?: string }[] };
+  content?: { text?: string; encoding?: string };
 }
 
 const redactHarMessage = (message: HarMessage | undefined): void => {
@@ -170,6 +213,13 @@ const redactHarMessage = (message: HarMessage | undefined): void => {
     if (CREDENTIAL_HEADERS.has(header.name.toLowerCase())) header.value = WITHHELD;
   }
   if (message.cookies) message.cookies = [];
+  const post = message.postData;
+  if (post?.text) post.text = redactBody(post.text);
+  for (const param of post?.params ?? []) {
+    if (SECRET_KEY.test(param.name)) param.value = WITHHELD;
+  }
+  const content = message.content;
+  if (content?.text && content.encoding !== "base64") content.text = redactBody(content.text);
 };
 
 // Withholds credential headers and cookies in a HAR archive, in place.

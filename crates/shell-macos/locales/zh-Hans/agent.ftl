@@ -70,6 +70,7 @@ agent-risk-password-form = 提交包含密码的表单
 agent-risk-card-form = 提交包含银行卡信息的表单
 agent-risk-form = 提交“{ $label }”表单（可能无法撤销，如购买或删除）
 agent-risk-button = 按下“{ $label }”（可能无法撤销，如购买或删除）
+agent-risk-frame = 在无法检查内容的嵌入框架内点按或按下 Return 键
 agent-risk-fetch = 发送带 Cookie 的 { $method } 请求（{ $url }）
 agent-risk-fetch-body = 内容：{ $body }
 agent-risk-upload = 将工作文件夹中的文件传给页面（{ $files }）

@@ -73,6 +73,7 @@ agent-risk-password-form = Submitting a form with a password
 agent-risk-card-form = Submitting a form with card details
 agent-risk-form = Submitting the “{ $label }” form (it may be irreversible, such as a purchase or deletion)
 agent-risk-button = Pressing “{ $label }” (it may be irreversible, such as a purchase or deletion)
+agent-risk-frame = Clicking or pressing Enter inside an embedded frame, whose content could not be checked
 agent-risk-fetch = Sending a { $method } request with cookies ({ $url })
 agent-risk-fetch-body = Content: { $body }
 agent-risk-upload = Passing files from the work folder to the page ({ $files })

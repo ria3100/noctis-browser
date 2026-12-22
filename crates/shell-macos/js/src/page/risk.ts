@@ -353,6 +353,8 @@ const sensitiveForm = (form: HTMLFormElement | null | undefined): RiskReason | n
   return null;
 };
 
+const FRAME_TAGS = new Set(["IFRAME", "FRAME", "EMBED", "OBJECT"]);
+
 export const risk = (
   tool: string,
   ref: string | null,
@@ -380,6 +382,8 @@ export const risk = (
   if (tool === "select_option" || ((tool === "type" || tool === "press_key") && !submit)) {
     return { reason: null };
   }
+  // A click by position or a key press inside a frame lands on an element this document cannot see.
+  if (FRAME_TAGS.has(el.tagName)) return { reason: { kind: "frame" } };
   const form = (el as HTMLInputElement).form || el.closest?.("form");
   if (tool === "click") {
     const clickable = (el.closest?.(

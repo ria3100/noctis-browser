@@ -14,6 +14,8 @@
 		"x-xsrf-token"
 	]);
 	const WITHHELD = "(withheld)";
+	const SECRET_KEY = /pass(word|wd|code)?$|^pwd$|secret|token|otp|cvc|cvv|csc|card.?num|cc.?num|security.?code|api.?key|credential|session.?id/i;
+	const FORM_BODY = /^[^=&\s]+=[^&]*(&[^=&\s]+=[^&]*)*$/;
 	const flatten = (records, into = []) => {
 		for (const record of records) {
 			into.push(record);
@@ -130,10 +132,36 @@
 		} : r;
 	});
 	const redactHeaders = (headers) => headers && Object.fromEntries(Object.entries(headers).map(([name, value]) => [name, CREDENTIAL_HEADERS.has(name.toLowerCase()) ? WITHHELD : value]));
+	const redactValue = (value) => {
+		if (Array.isArray(value)) return value.map(redactValue);
+		if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, SECRET_KEY.test(key) && (typeof inner === "string" || typeof inner === "number") ? WITHHELD : redactValue(inner)]));
+		return value;
+	};
+	const redactBody = (body) => {
+		const trimmed = body.trim();
+		if (trimmed.startsWith("{") || trimmed.startsWith("[")) try {
+			return JSON.stringify(redactValue(JSON.parse(trimmed)));
+		} catch {
+			return body;
+		}
+		if (!FORM_BODY.test(trimmed)) return body;
+		const params = new URLSearchParams(trimmed);
+		let changed = false;
+		for (const key of new Set(params.keys())) if (SECRET_KEY.test(key)) {
+			params.set(key, WITHHELD);
+			changed = true;
+		}
+		return changed ? params.toString() : body;
+	};
 	const redactHarMessage = (message) => {
 		if (!message) return;
 		for (const header of message.headers ?? []) if (CREDENTIAL_HEADERS.has(header.name.toLowerCase())) header.value = WITHHELD;
 		if (message.cookies) message.cookies = [];
+		const post = message.postData;
+		if (post?.text) post.text = redactBody(post.text);
+		for (const param of post?.params ?? []) if (SECRET_KEY.test(param.name)) param.value = WITHHELD;
+		const content = message.content;
+		if (content?.text && content.encoding !== "base64") content.text = redactBody(content.text);
 	};
 	const redactHar = (archive) => {
 		const entries = archive.log?.entries ?? [];
@@ -400,7 +428,7 @@
 					error: r.failureReasonText || void 0,
 					request_headers: redactHeaders(r.requestHeaders),
 					response_headers: redactHeaders(r.responseHeaders),
-					request_body: r.requestData ? r.requestData.slice(0, max) : void 0,
+					request_body: r.requestData ? redactBody(r.requestData).slice(0, max) : void 0,
 					size: r.size,
 					timing_ms: t ? {
 						total: ms(t.startTime, t.responseEnd),
@@ -413,7 +441,7 @@
 				if (q.body && r.finished) {
 					const result = await r.requestContent().catch(() => null);
 					if (result && typeof result.rawContent === "string") {
-						item.body = result.rawBase64Encoded ? `(binary, ${result.rawContent.length} base64 characters)` : result.rawContent.slice(0, max);
+						item.body = result.rawBase64Encoded ? `(binary, ${result.rawContent.length} base64 characters)` : redactBody(result.rawContent).slice(0, max);
 						item.body_truncated = !result.rawBase64Encoded && result.rawContent.length > max;
 					}
 				}

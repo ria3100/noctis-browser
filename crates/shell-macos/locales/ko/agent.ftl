@@ -70,6 +70,7 @@ agent-risk-password-form = 암호가 포함된 양식 제출
 agent-risk-card-form = 카드 정보가 포함된 양식 제출
 agent-risk-form = ‘{ $label }’ 양식 제출(구매나 삭제처럼 되돌릴 수 없을 수 있음)
 agent-risk-button = ‘{ $label }’ 누르기(구매나 삭제처럼 되돌릴 수 없을 수 있음)
+agent-risk-frame = 내용을 확인할 수 없는 포함된 프레임 안에서 클릭하거나 Return 키 누르기
 agent-risk-fetch = 쿠키와 함께 { $method } 요청 보내기({ $url })
 agent-risk-fetch-body = 내용: { $body }
 agent-risk-upload = 작업 폴더의 파일을 페이지에 전달({ $files })

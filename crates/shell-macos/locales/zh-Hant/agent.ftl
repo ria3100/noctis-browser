@@ -70,6 +70,7 @@ agent-risk-password-form = 送出含有密碼的表單
 agent-risk-card-form = 送出含有信用卡資料的表單
 agent-risk-form = 送出「{ $label }」表單（可能無法復原，例如購買或刪除）
 agent-risk-button = 按下「{ $label }」（可能無法復原，例如購買或刪除）
+agent-risk-frame = 在無法檢查內容的內嵌框架中按一下或按下 Return 鍵
 agent-risk-fetch = 附帶 Cookie 傳送 { $method } 請求（{ $url }）
 agent-risk-fetch-body = 內容：{ $body }
 agent-risk-upload = 將工作檔案夾中的檔案傳給頁面（{ $files }）

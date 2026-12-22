@@ -85,6 +85,18 @@ describe("risk", () => {
     expect(risk("click", ref("#b"), null, null, false).reason).toBeNull();
   });
 
+  it("asks before clicking into a frame, whose content is not checked", () => {
+    document.body.innerHTML = '<iframe id="f"></iframe>';
+    expect(risk("click", ref("#f"), null, null, false).reason).toEqual({ kind: "frame" });
+  });
+
+  it("asks before pressing Enter in a focused frame, but not other keys", () => {
+    document.body.innerHTML = '<iframe id="f"></iframe>';
+    document.querySelector<HTMLIFrameElement>("#f")?.focus();
+    expect(risk("press_key", null, null, null, true).reason).toEqual({ kind: "frame" });
+    expect(risk("press_key", null, null, null, false).reason).toBeNull();
+  });
+
   it("allows clicking an ordinary button", () => {
     document.body.innerHTML = '<button id="b">次へ</button>';
     expect(risk("click", ref("#b"), null, null, false).reason).toBeNull();
