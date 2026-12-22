@@ -37,6 +37,8 @@ spaces-editor-key-note =
 spaces-editor-key-taken = 此鍵已被其他空間使用。
 spaces-editor-key-folder-exists = 已存在使用此鍵的工作資料夾。
 spaces-key-invalid = 只能使用小寫英文字母、數字、- 和 _。
+spaces-key-leading-dash = 鍵不能以 - 開頭。
+spaces-key-too-long = 鍵最多 { $max } 個字元。
 spaces-space-key-help = 空間的鍵說明
 spaces-profile-key-help = 設定檔的鍵說明
 

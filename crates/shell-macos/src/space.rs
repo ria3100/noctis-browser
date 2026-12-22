@@ -16,9 +16,24 @@ pub(crate) use noctis_core::space_nav::Direction;
 use noctis_core::spaces::Registry;
 pub(crate) use noctis_core::spaces::{
     ConnectNameError, DataScope, NewTabChoice, Profile, ProfileId, RegistryError, Removed,
-    RemovedProfile, Scope, SidebarMode, Space, SpaceId, is_valid_key,
+    RemovedProfile, Scope, SidebarMode, Space, SpaceId,
 };
+use noctis_core::spaces::{KeyProblem, MAX_KEY_LENGTH, key_problem};
 use noctis_storage::data_dir::{self, DataDir};
+
+/// What to tell the user about `key` when it can't be a key, or `None` when it can.
+pub(crate) fn key_problem_message(key: &str) -> Option<String> {
+    key_problem(key).map(problem_message)
+}
+
+/// What to tell the user about a key with `problem`.
+pub(crate) fn problem_message(problem: KeyProblem) -> String {
+    match problem {
+        KeyProblem::Empty | KeyProblem::Characters => tr!("spaces-key-invalid"),
+        KeyProblem::LeadingDash => tr!("spaces-key-leading-dash"),
+        KeyProblem::TooLong => tr!("spaces-key-too-long", max = MAX_KEY_LENGTH),
+    }
+}
 
 /// Names and keys of the profile and space created when there is none, the same in every language.
 const INITIAL_PROFILE_NAME: &str = "Main";

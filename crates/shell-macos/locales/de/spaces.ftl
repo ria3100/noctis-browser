@@ -37,6 +37,8 @@ spaces-editor-key-note =
 spaces-editor-key-taken = Ein anderer Space verwendet diesen Schlüssel bereits.
 spaces-editor-key-folder-exists = Ein Arbeitsordner mit diesem Schlüssel ist bereits vorhanden.
 spaces-key-invalid = Nur Kleinbuchstaben, Ziffern, - und _ sind erlaubt.
+spaces-key-leading-dash = Ein Schlüssel darf nicht mit - beginnen.
+spaces-key-too-long = Schlüssel dürfen höchstens { $max } Zeichen lang sein.
 spaces-space-key-help = Hilfe zum Space-Schlüssel
 spaces-profile-key-help = Hilfe zum Profilschlüssel
 

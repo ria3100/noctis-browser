@@ -155,10 +155,21 @@ impl NewTabChoice {
 /// Why a change to the registry was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RegistryError {
-    InvalidKey,
+    InvalidKey(KeyProblem),
     KeyTaken,
     UnknownProfile,
     UnknownSpace,
+}
+
+/// Why a string can't be a key, in the order they are reported.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyProblem {
+    Empty,
+    /// Characters other than lowercase ASCII letters, digits, `-` and `_`.
+    Characters,
+    LeadingDash,
+    /// Longer than [`MAX_KEY_LENGTH`].
+    TooLong,
 }
 
 /// What removing a profile removed: the profile and its spaces, in display order.
@@ -369,8 +380,8 @@ impl Registry {
         key: &str,
         except: Option<&SpaceId>,
     ) -> Result<(), RegistryError> {
-        if !is_valid_key(key) {
-            Err(RegistryError::InvalidKey)
+        if let Some(problem) = key_problem(key) {
+            Err(RegistryError::InvalidKey(problem))
         } else if self.space_key_taken(profile, key, except) {
             Err(RegistryError::KeyTaken)
         } else {
@@ -384,8 +395,8 @@ impl Registry {
         key: &str,
         except: Option<&ProfileId>,
     ) -> Result<(), RegistryError> {
-        if !is_valid_key(key) {
-            Err(RegistryError::InvalidKey)
+        if let Some(problem) = key_problem(key) {
+            Err(RegistryError::InvalidKey(problem))
         } else if self.profile_key_taken(key, except) {
             Err(RegistryError::KeyTaken)
         } else {
@@ -411,8 +422,8 @@ impl Registry {
         space: Space,
     ) -> Result<(), RegistryError> {
         self.check_profile_key(&profile.key, None)?;
-        if !is_valid_key(&space.key) {
-            return Err(RegistryError::InvalidKey);
+        if let Some(problem) = key_problem(&space.key) {
+            return Err(RegistryError::InvalidKey(problem));
         }
         self.spaces.push(Space {
             profile: profile.id.clone(),
@@ -553,13 +564,26 @@ pub fn is_valid_id(id: &str) -> bool {
             .all(|(part, len)| part.len() == len && part.chars().all(|c| c.is_ascii_hexdigit()))
 }
 
-/// Lowercase ASCII letters, digits, `-` and `_`, not starting with `-`.
+/// Lowercase ASCII letters, digits, `-` and `_`, not starting with `-`, at most
+/// [`MAX_KEY_LENGTH`] long.
 pub fn is_valid_key(key: &str) -> bool {
-    (1..=MAX_KEY_LENGTH).contains(&key.len())
-        && !key.starts_with('-')
-        && key
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
+    key_problem(key).is_none()
+}
+
+/// Why `key` can't be a key: the first of [`KeyProblem`]'s problems it has.
+pub fn key_problem(key: &str) -> Option<KeyProblem> {
+    let allowed = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_';
+    if key.is_empty() {
+        Some(KeyProblem::Empty)
+    } else if !key.bytes().all(allowed) {
+        Some(KeyProblem::Characters)
+    } else if key.starts_with('-') {
+        Some(KeyProblem::LeadingDash)
+    } else if key.len() > MAX_KEY_LENGTH {
+        Some(KeyProblem::TooLong)
+    } else {
+        None
+    }
 }
 
 /// `base-number`, with `base` shortened so the result stays within [`MAX_KEY_LENGTH`].
@@ -643,6 +667,31 @@ mod tests {
     }
 
     #[test]
+    fn key_problems_are_reported_in_order() {
+        let long = "a".repeat(MAX_KEY_LENGTH + 1);
+        let long_dash = format!("-{long}");
+        let long_bad = format!("-{long}A");
+        for (key, problem) in [
+            ("work", None),
+            ("a-b_2", None),
+            (&"a".repeat(MAX_KEY_LENGTH)[..], None),
+            ("", Some(KeyProblem::Empty)),
+            ("Work", Some(KeyProblem::Characters)),
+            ("仕事", Some(KeyProblem::Characters)),
+            ("a b", Some(KeyProblem::Characters)),
+            ("-A", Some(KeyProblem::Characters)),
+            (&long_bad[..], Some(KeyProblem::Characters)),
+            ("-work", Some(KeyProblem::LeadingDash)),
+            (&long_dash[..], Some(KeyProblem::LeadingDash)),
+            (&long[..], Some(KeyProblem::TooLong)),
+            ("_work", None),
+        ] {
+            assert_eq!(key_problem(key), problem, "{key}");
+            assert_eq!(is_valid_key(key), problem.is_none(), "{key}");
+        }
+    }
+
+    #[test]
     fn keys_from_names_are_valid() {
         for (name, key) in [
             ("Work", "work"),
@@ -709,11 +758,11 @@ mod tests {
         );
         assert_eq!(
             r.add_space_with_profile(profile(P2, "Bad"), space(S2, "main")),
-            Err(RegistryError::InvalidKey)
+            Err(RegistryError::InvalidKey(KeyProblem::Characters))
         );
         assert_eq!(
             r.add_space_with_profile(profile(P2, "work"), space(S2, "Bad")),
-            Err(RegistryError::InvalidKey)
+            Err(RegistryError::InvalidKey(KeyProblem::Characters))
         );
         assert_eq!(r.profiles().len(), 1);
         r.add_space_with_profile(profile(P2, "work"), space(S2, "main"))
@@ -952,7 +1001,10 @@ mod tests {
             .unwrap();
         let s2 = SpaceId::new(S2);
         assert_eq!(r.set_space_key(&s2, "main"), Err(RegistryError::KeyTaken));
-        assert_eq!(r.set_space_key(&s2, "Job"), Err(RegistryError::InvalidKey));
+        assert_eq!(
+            r.set_space_key(&s2, "Job"),
+            Err(RegistryError::InvalidKey(KeyProblem::Characters))
+        );
         assert_eq!(
             r.set_space_key(&s2, "solo"),
             Ok(()),
@@ -966,7 +1018,7 @@ mod tests {
         assert_eq!(r.set_profile_key(&p1, "solo"), Err(RegistryError::KeyTaken));
         assert_eq!(
             r.set_profile_key(&p1, "../x"),
-            Err(RegistryError::InvalidKey)
+            Err(RegistryError::InvalidKey(KeyProblem::Characters))
         );
         assert_eq!(r.set_profile_key(&p1, "home"), Ok(()));
         assert_eq!(r.connect_name(&s2).as_deref(), Some("home/solo"));

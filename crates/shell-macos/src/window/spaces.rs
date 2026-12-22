@@ -156,8 +156,8 @@ impl Editor {
         };
         if edited.is_some_and(|s| s.key == key) {
             None
-        } else if !space::is_valid_key(key) {
-            Some(tr!("spaces-key-invalid"))
+        } else if let Some(message) = space::key_problem_message(key) {
+            Some(message)
         } else if space::key_taken(self.space_profile(), key, edited.map(|s| &s.id)) {
             Some(tr!("spaces-editor-key-taken"))
         } else if edited.is_some_and(|s| {
@@ -177,8 +177,8 @@ impl Editor {
         };
         if edited.is_some_and(|p| p.key == key) {
             None
-        } else if !space::is_valid_key(key) {
-            Some(tr!("spaces-key-invalid"))
+        } else if let Some(message) = space::key_problem_message(key) {
+            Some(message)
         } else if space::profile_key_taken(key, edited.map(|p| &p.id)) {
             Some(tr!("spaces-profile-key-taken"))
         } else if space::profile_folder_with_key(key).is_some_and(|dir| dir.exists()) {

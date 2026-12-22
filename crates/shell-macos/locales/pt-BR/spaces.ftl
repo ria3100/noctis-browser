@@ -37,6 +37,8 @@ spaces-editor-key-note =
 spaces-editor-key-taken = Outro espaço já usa esta chave.
 spaces-editor-key-folder-exists = Já existe uma pasta de trabalho com esta chave.
 spaces-key-invalid = Só é possível usar letras minúsculas, números, - e _.
+spaces-key-leading-dash = Uma chave não pode começar com -.
+spaces-key-too-long = As chaves podem ter no máximo { $max } caracteres.
 spaces-space-key-help = Ajuda sobre a chave do espaço
 spaces-profile-key-help = Ajuda sobre a chave do perfil
 

@@ -40,6 +40,8 @@ spaces-editor-key-note =
 spaces-editor-key-taken = Another space already uses this key.
 spaces-editor-key-folder-exists = A working folder with this key already exists.
 spaces-key-invalid = Only lowercase letters, numbers, - and _ can be used.
+spaces-key-leading-dash = A key can’t start with -.
+spaces-key-too-long = Keys can be at most { $max } characters long.
 spaces-space-key-help = Space Key Help
 spaces-profile-key-help = Profile Key Help
 

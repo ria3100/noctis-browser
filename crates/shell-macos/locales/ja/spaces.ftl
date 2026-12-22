@@ -36,6 +36,8 @@ spaces-editor-key-note =
 spaces-editor-key-taken = このキーはほかのスペースで使われています。
 spaces-editor-key-folder-exists = このキーの作業フォルダがすでにあります。
 spaces-key-invalid = 英小文字・数字・-・_ だけが使えます。
+spaces-key-leading-dash = キーの先頭に - は使えません。
+spaces-key-too-long = キーは { $max } 文字までです。
 spaces-space-key-help = スペースのキーの説明
 spaces-profile-key-help = プロファイルのキーの説明
 

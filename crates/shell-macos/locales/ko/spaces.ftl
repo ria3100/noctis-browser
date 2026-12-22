@@ -37,6 +37,8 @@ spaces-editor-key-note =
 spaces-editor-key-taken = 다른 스페이스에서 이미 사용 중인 키입니다.
 spaces-editor-key-folder-exists = 이 키의 작업 폴더가 이미 있습니다.
 spaces-key-invalid = 영문 소문자, 숫자, - 및 _만 사용할 수 있습니다.
+spaces-key-leading-dash = 키는 -로 시작할 수 없습니다.
+spaces-key-too-long = 키는 최대 { $max }자까지 사용할 수 있습니다.
 spaces-space-key-help = 스페이스 키 도움말
 spaces-profile-key-help = 프로필 키 도움말
 
