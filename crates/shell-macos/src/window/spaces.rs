@@ -522,7 +522,7 @@ impl WindowController {
         let add = secondary_symbol_button(
             mtm,
             "plus",
-            &tr!("spaces-new-tab-in-space"),
+            &tr!("spaces-new-tab-in-named-space", name = name.as_str()),
             self,
             sel!(newTabInSpace:),
         );
@@ -670,10 +670,12 @@ impl WindowController {
         let tag = isize::try_from(index).unwrap_or(isize::MAX);
         header.add.setTag(tag);
         header.chevron.setTag(tag);
-        header.add.setToolTip(Some(&NSString::from_str(&tr!(
+        let add = NSString::from_str(&tr!(
             "spaces-new-tab-in-named-space",
             name = space.name.as_str()
-        ))));
+        ));
+        header.add.setToolTip(Some(&add));
+        header.add.setAccessibilityLabel(Some(&add));
         header.view.setToolTip(Some(&name));
         header
             .view

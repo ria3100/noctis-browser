@@ -3,7 +3,6 @@ spaces-main = Main
 
 spaces-new-tab = New Tab
 spaces-new-space = New Space…
-spaces-new-tab-in-space = Open a new tab in this space
 spaces-new-tab-in-named-space = Open a new tab in “{ $name }”
 # VoiceOver label of a space heading; pressing it makes the space current.
 spaces-header-accessibility = { $name }, space

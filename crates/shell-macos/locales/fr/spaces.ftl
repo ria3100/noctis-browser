@@ -3,7 +3,6 @@ spaces-main = Principal
 
 spaces-new-tab = Nouvel onglet
 spaces-new-space = Nouvel espace…
-spaces-new-tab-in-space = Ouvrir un nouvel onglet dans cet espace
 spaces-new-tab-in-named-space = Ouvrir un nouvel onglet dans « { $name } »
 # VoiceOver label of a space heading; pressing it makes the space current.
 spaces-header-accessibility = { $name }, espace

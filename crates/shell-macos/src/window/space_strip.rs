@@ -24,7 +24,7 @@ use crate::space::{self, ColorStyle, Space, SpaceId};
 use crate::ui::{self, secondary_symbol_button, symbol_image};
 
 const SPACE_STRIP_HEIGHT: f64 = 30.0;
-const ITEM_SIZE: f64 = 28.0;
+pub(crate) const ITEM_SIZE: f64 = 28.0;
 const ITEM_CORNER_RADIUS: f64 = 7.0;
 const ITEM_SPACING: f64 = 2.0;
 const SEPARATOR_HEIGHT: f64 = 16.0;

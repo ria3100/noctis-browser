@@ -3,7 +3,6 @@ spaces-main = 主空间
 
 spaces-new-tab = 新建标签页
 spaces-new-space = 新建空间…
-spaces-new-tab-in-space = 在此空间中打开新标签页
 spaces-new-tab-in-named-space = 在“{ $name }”中打开新标签页
 # VoiceOver label of a space heading; pressing it makes the space current.
 spaces-header-accessibility = { $name }，空间

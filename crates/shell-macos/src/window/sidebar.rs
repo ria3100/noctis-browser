@@ -91,7 +91,10 @@ const TAB_LIST_SPACING: f64 = 8.0;
 /// Space above and below the row of space icons.
 const SPACE_STRIP_GAP: f64 = 4.0;
 /// Inset of the view button from the sidebar padding, matching the + of space headers.
-const MODE_BUTTON_TRAILING: f64 = 8.0;
+/// Space between the row of space icons and the view button after it.
+const MODE_BUTTON_GAP: f64 = 4.0;
+/// Space between a private window's New Tab row and the tab list.
+const NEW_TAB_ROW_GAP: f64 = 4.0;
 
 pub(crate) const TAB_CLOSE_SYMBOL_SIZE: f64 = 14.0;
 
@@ -315,23 +318,6 @@ impl WindowController {
         // Keep overflowing text from drawing over the page during the narrowing animation.
         sidebar.setClipsToBounds(true);
 
-        let new_tab_title = tr!("sidebar-new-tab");
-        let new_tab_icon =
-            secondary_symbol_button(mtm, "plus", &new_tab_title, self, sel!(newTab:));
-        new_tab_icon.setToolTip(Some(&NSString::from_str(&new_tab_title)));
-        sidebar.addSubview(&new_tab_icon);
-        let new_tab = button(mtm, &new_tab_title, self, sel!(newTab:));
-        new_tab.setFont(Some(&row_title_font()));
-        new_tab.setBordered(false);
-        new_tab.setAlignment(NSTextAlignment::Left);
-        new_tab.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
-        new_tab.setContentCompressionResistancePriority_forOrientation(
-            1.0,
-            NSLayoutConstraintOrientation::Horizontal,
-        );
-        new_tab.setTranslatesAutoresizingMaskIntoConstraints(false);
-        sidebar.addSubview(&new_tab);
-
         let TabListViews {
             scroll,
             document,
@@ -351,30 +337,22 @@ impl WindowController {
 
         let widgets = self.make_sidebar_widgets(&sidebar, SIDEBAR_PADDING);
         let strip = self.add_space_strip(&sidebar, &widgets);
-        let mode = self.add_sidebar_mode_button(&sidebar, &new_tab);
+        // Private windows have no space headers to add tabs from, so they keep a New Tab row.
+        let list_top = if self.is_private() {
+            let new_tab = self.add_new_tab_row(&sidebar);
+            let top = new_tab.bottomAnchor();
+            let _ = self.ivars().sidebar_new_tab_title.set(new_tab);
+            (top, NEW_TAB_ROW_GAP)
+        } else {
+            let mode = self.add_sidebar_mode_button(&sidebar, &strip);
+            let _ = self.ivars().sidebar_mode_button.set(mode);
+            (sidebar.topAnchor(), SIDEBAR_PADDING)
+        };
         let clip = scroll.contentView();
         let constraints = [
-            new_tab
-                .topAnchor()
-                .constraintEqualToAnchor_constant(&sidebar.topAnchor(), SIDEBAR_PADDING),
-            new_tab_icon
-                .leadingAnchor()
-                .constraintEqualToAnchor_constant(&sidebar.leadingAnchor(), NEW_TAB_LEADING),
-            new_tab_icon
-                .centerYAnchor()
-                .constraintEqualToAnchor(&new_tab.centerYAnchor()),
-            new_tab_icon
-                .widthAnchor()
-                .constraintEqualToConstant(FAVICON_SIZE),
-            new_tab
-                .leadingAnchor()
-                .constraintEqualToAnchor_constant(&new_tab_icon.trailingAnchor(), ROW_TITLE_GAP),
-            new_tab
-                .heightAnchor()
-                .constraintEqualToConstant(TAB_ROW_HEIGHT),
             scroll
                 .topAnchor()
-                .constraintEqualToAnchor_constant(&new_tab.bottomAnchor(), 4.0),
+                .constraintEqualToAnchor_constant(&list_top.0, list_top.1),
             scroll
                 .leadingAnchor()
                 .constraintEqualToAnchor(&sidebar.leadingAnchor()),
@@ -403,27 +381,68 @@ impl WindowController {
         for constraint in constraints {
             constraint.setActive(true);
         }
-        let new_tab_trailing = new_tab
-            .trailingAnchor()
-            .constraintEqualToAnchor_constant(&mode.leadingAnchor(), -SIDEBAR_PADDING);
-        new_tab_trailing.setPriority(500.0);
-        new_tab_trailing.setActive(true);
-        let _ = self.ivars().sidebar_new_tab_title.set(new_tab);
-        let _ = self.ivars().sidebar_mode_button.set(mode);
         (sidebar, tab_list)
+    }
+
+    /// The New Tab row at the top of a private window's sidebar; returns its title button.
+    fn add_new_tab_row(&self, sidebar: &NSView) -> Retained<NSButton> {
+        let mtm = self.mtm();
+        let title = tr!("sidebar-new-tab");
+        let icon = secondary_symbol_button(mtm, "plus", &title, self, sel!(newTab:));
+        icon.setToolTip(Some(&NSString::from_str(&title)));
+        sidebar.addSubview(&icon);
+        let new_tab = button(mtm, &title, self, sel!(newTab:));
+        new_tab.setFont(Some(&row_title_font()));
+        new_tab.setBordered(false);
+        new_tab.setAlignment(NSTextAlignment::Left);
+        new_tab.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
+        new_tab.setContentCompressionResistancePriority_forOrientation(
+            1.0,
+            NSLayoutConstraintOrientation::Horizontal,
+        );
+        new_tab.setTranslatesAutoresizingMaskIntoConstraints(false);
+        sidebar.addSubview(&new_tab);
+        for constraint in [
+            new_tab
+                .topAnchor()
+                .constraintEqualToAnchor_constant(&sidebar.topAnchor(), SIDEBAR_PADDING),
+            icon.leadingAnchor()
+                .constraintEqualToAnchor_constant(&sidebar.leadingAnchor(), NEW_TAB_LEADING),
+            icon.centerYAnchor()
+                .constraintEqualToAnchor(&new_tab.centerYAnchor()),
+            icon.widthAnchor().constraintEqualToConstant(FAVICON_SIZE),
+            new_tab
+                .leadingAnchor()
+                .constraintEqualToAnchor_constant(&icon.trailingAnchor(), ROW_TITLE_GAP),
+            new_tab
+                .trailingAnchor()
+                .constraintLessThanOrEqualToAnchor_constant(
+                    &sidebar.trailingAnchor(),
+                    -SIDEBAR_PADDING,
+                ),
+            new_tab
+                .heightAnchor()
+                .constraintEqualToConstant(TAB_ROW_HEIGHT),
+        ] {
+            constraint.setActive(true);
+        }
+        new_tab
     }
 
     /// The row of space icons, above `widgets`.
     fn add_space_strip(&self, sidebar: &NSView, widgets: &NSView) -> Retained<NSScrollView> {
         let strip = self.make_space_strip();
         sidebar.addSubview(&strip);
+        // Gives way to ending before the view button (`strip_beside_mode`) while that shows.
+        let trailing = strip
+            .trailingAnchor()
+            .constraintEqualToAnchor_constant(&sidebar.trailingAnchor(), -SIDEBAR_PADDING);
+        trailing.setPriority(750.0);
+        trailing.setActive(true);
         for constraint in [
             strip
                 .leadingAnchor()
                 .constraintEqualToAnchor_constant(&sidebar.leadingAnchor(), SIDEBAR_PADDING),
-            strip
-                .trailingAnchor()
-                .constraintEqualToAnchor_constant(&sidebar.trailingAnchor(), -SIDEBAR_PADDING),
             strip
                 .bottomAnchor()
                 .constraintEqualToAnchor_constant(&widgets.topAnchor(), -SPACE_STRIP_GAP),
@@ -433,8 +452,9 @@ impl WindowController {
         strip
     }
 
-    /// The button that lists one or all spaces, at the end of the New Tab row.
-    fn add_sidebar_mode_button(&self, sidebar: &NSView, new_tab: &NSView) -> Retained<NSButton> {
+    /// The button that lists one or all spaces, fixed after the row of space icons, which ends
+    /// before it while it shows.
+    fn add_sidebar_mode_button(&self, sidebar: &NSView, strip: &NSView) -> Retained<NSButton> {
         let mode = secondary_symbol_button(
             self.mtm(),
             "rectangle.stack",
@@ -445,15 +465,20 @@ impl WindowController {
         sidebar.addSubview(&mode);
         for constraint in [
             mode.centerYAnchor()
-                .constraintEqualToAnchor(&new_tab.centerYAnchor()),
-            mode.trailingAnchor().constraintEqualToAnchor_constant(
-                &sidebar.trailingAnchor(),
-                -(SIDEBAR_PADDING + MODE_BUTTON_TRAILING),
-            ),
-            mode.widthAnchor().constraintEqualToConstant(FAVICON_SIZE),
+                .constraintEqualToAnchor(&strip.centerYAnchor()),
+            mode.trailingAnchor()
+                .constraintEqualToAnchor_constant(&sidebar.trailingAnchor(), -SIDEBAR_PADDING),
+            mode.widthAnchor()
+                .constraintEqualToConstant(super::space_strip::ITEM_SIZE),
+            mode.heightAnchor()
+                .constraintEqualToConstant(super::space_strip::ITEM_SIZE),
         ] {
             constraint.setActive(true);
         }
+        let beside_mode = strip
+            .trailingAnchor()
+            .constraintEqualToAnchor_constant(&mode.leadingAnchor(), -MODE_BUTTON_GAP);
+        let _ = self.ivars().strip_beside_mode.set(beside_mode);
         mode
     }
 
@@ -852,7 +877,11 @@ impl WindowController {
         let available = self
             .current_space()
             .is_some_and(|current| space::can_show_all(&current));
-        button.setHidden(compact || !available);
+        let hidden = compact || !available;
+        button.setHidden(hidden);
+        if let Some(beside) = self.ivars().strip_beside_mode.get() {
+            beside.setActive(!hidden);
+        }
         let all = self.shows_all_spaces();
         let label = self.sidebar_mode_label();
         let symbol = if all {

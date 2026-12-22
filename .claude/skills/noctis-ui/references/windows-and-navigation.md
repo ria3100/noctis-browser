@@ -95,7 +95,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   Rows of tabs not loaded yet (restored, asleep) take the favicon saved for the site (`favicon_cache.rs`; per profile and host, saved when a favicon downloads); the bookmarks menu uses it too.
   Titles (`window/fading_title.rs`, `FadingTitle`) run under the trailing controls to the row's edge and fade out over 20pt instead of ending in "…";
   the fade ends 24pt before the edge while the close button, pin or dot shows, 48pt when the audio button shows too (`refresh_row_close`).
-  Row titles are 14pt (`ROW_TITLE_FONT_SIZE`, `row_title_font`), as are "New Tab" and folder and site stack header titles. Rows are 8pt apart (`TAB_LIST_SPACING`); titles start `ROW_TITLE_GAP` (12pt) after the icon, as in "New Tab", space, folder and site stack headers, so they line up.
+  Row titles are 14pt (`ROW_TITLE_FONT_SIZE`, `row_title_font`), as are a private window's "New Tab" row and folder and site stack header titles. Rows are 8pt apart (`TAB_LIST_SPACING`); titles start `ROW_TITLE_GAP` (12pt) after the icon, as in "New Tab", space, folder and site stack headers, so they line up.
   The hovered row gets a faint fill (`HOVERED_ROW_FILL_ALPHA` 0.05, dark 0.09); the active row keeps its own fill.
   In compact mode, the hovered row shows an × on a round base (`COMPACT_CLOSE_SIZE` 14pt, `windowBackgroundColor`) at the top-left corner of the favicon.
 - Tabs are grouped by space (`window/spaces.rs`). Each window has a current space (`noctis_core::tab_layout::Layout::current`,
@@ -105,8 +105,11 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   view every space of the current profile, each header with a chevron button (`toggleSpaceCollapse:`) and the current one emphasized
   (`labelColor` text, `CURRENT_HEADER_FILL_ALPHA` fill). Clicking a header (or VoiceOver press) makes its space current (`space_header_pressed`).
   Views of spaces not listed stay in the stack, hidden. Private windows show no headers.
-- The view button (`rectangle.stack`, filled and accent-tinted in the all-spaces view; `toggleSidebarMode:`, same as View > Show All Spaces) is at
-  the trailing end of the New Tab row, hidden in the compact sidebar and while the profile has one space (`refresh_sidebar_mode_button`).
+- The view button (`rectangle.stack`, filled and accent-tinted in the all-spaces view; `toggleSidebarMode:`, same as View > Show All Spaces) is fixed
+  at the trailing end of the row of space icons (28pt, outside its scroll view; the row ends before it via `strip_beside_mode` while it
+  shows), hidden in the compact sidebar and while the profile has one space (`refresh_sidebar_mode_button`). Normal windows have no
+  New Tab row: the tab list starts `SIDEBAR_PADDING` below the sidebar's top, and new tabs come from the headers' "+" (tooltip and
+  VoiceOver name `spaces-new-tab-in-named-space`), ⌘T or the context menus. Private windows keep the row (`add_new_tab_row`).
 - Space icons (`window/space_strip.rs`, `SPACE_STRIP_HEIGHT` 30pt) sit between the tab list and the widgets: a horizontal NSScrollView of
   28pt items (an NSBox with the colored symbol button and a corner dot from `tab_activity::make_corner_dot`), a separator between
   profiles, and "+" (`newSpace:`). The current item has a `label_fill_color` fill and `accessibilitySelected`. Each item shows one mark
