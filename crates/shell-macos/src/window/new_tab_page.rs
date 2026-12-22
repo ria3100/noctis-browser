@@ -89,6 +89,13 @@ define_class!(
         #[unsafe(method(search:))]
         fn search(&self, sender: &NSTextField) {
             let text = sender.stringValue().to_string();
+            if let Some(location) = super::settings_window::parse_settings_url(&text)
+                && let Some(controller) = controller_for_view(self.view())
+            {
+                sender.setStringValue(&NSString::from_str(""));
+                controller.open_settings_location(&location);
+                return;
+            }
             if let Some(url) = noctis_core::resolve_location(&text, crate::window::search_engine())
                 && let Some(controller) = controller_for_view(self.view())
             {

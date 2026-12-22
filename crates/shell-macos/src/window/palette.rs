@@ -709,6 +709,10 @@ fn is_return_key(mtm: MainThreadMarker) -> bool {
 /// Opens a page by the modifiers held: none for a new tab, ⇧ for the current tab, ⌥ for Split
 /// View, ⌘ for a preview.
 fn open_page(owner: &WindowController, url: &url::Url) {
+    if let Some(location) = super::settings_window::parse_settings_url(url.as_str()) {
+        owner.open_settings_location(&location);
+        return;
+    }
     let flags = NSApplication::sharedApplication(owner.mtm())
         .currentEvent()
         .map_or(NSEventModifierFlags::empty(), |e| e.modifierFlags());
