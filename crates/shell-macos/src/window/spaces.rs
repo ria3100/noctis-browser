@@ -15,8 +15,8 @@ use objc2_app_kit::{
     NSAccessibility, NSAccessibilityButtonRole, NSAlert, NSAlertFirstButtonReturn, NSAlertStyle,
     NSBox, NSBoxType, NSButton, NSColor, NSControl, NSEvent, NSFont, NSFontWeightSemibold,
     NSImageView, NSLayoutConstraintOrientation, NSLineBreakMode, NSMenu, NSMenuItem,
-    NSModalResponse, NSPopUpButton, NSResponder, NSStackView, NSTextField, NSTitlePosition, NSView,
-    NSWorkspace,
+    NSModalResponse, NSPopUpButton, NSResponder, NSStackView, NSStackViewSpacingUseDefault,
+    NSTextField, NSTitlePosition, NSView, NSWorkspace,
 };
 use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURL};
 
@@ -1030,7 +1030,7 @@ impl WindowController {
         self.refresh_split_group(split_shown);
         set_arranged(tab_list, &order);
         if !self.is_private() {
-            self.space_header_gaps(tab_list, &order);
+            space_header_gaps(tab_list, &order);
         }
         if let Some(y) = restore {
             self.scroll_list_to(y);
@@ -1052,34 +1052,6 @@ impl WindowController {
                 HeaderRole::Only
             };
             self.refresh_space_header(header, space, index, role);
-        }
-    }
-
-    fn space_header_gaps(&self, tab_list: &NSStackView, order: &[Retained<NSView>]) {
-        let headers = self.ivars().space_headers.borrow();
-        for header in headers.iter().filter(|h| !h.view.isHidden()) {
-            let Some(position) = order
-                .iter()
-                .position(|v| is_same_object(&**v, &*header.view))
-            else {
-                continue;
-            };
-            // The divider right above a header has its own margins, so nothing is added around it.
-            let shown_before = order[..position].iter().rev().find(|v| !v.isHidden());
-            match shown_before {
-                Some(divider) if divider.isKindOfClass(SpaceDividerView::class()) => {
-                    tab_list.setCustomSpacing_afterView(0.0, divider);
-                    let above = order[..position - 1].iter().rev().find(|v| !v.isHidden());
-                    if let Some(above) = above {
-                        tab_list.setCustomSpacing_afterView(0.0, above);
-                    }
-                }
-                _ => {
-                    if let Some(previous) = position.checked_sub(1).and_then(|p| order.get(p)) {
-                        tab_list.setCustomSpacing_afterView(FIRST_HEADER_TOP_GAP, previous);
-                    }
-                }
-            }
         }
     }
 
@@ -1614,6 +1586,62 @@ fn set_arranged(stack: &NSStackView, order: &[Retained<NSView>]) {
     }
 }
 
+/// What a view of the tab list is, as far as the spacing around space headers goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ListView {
+    Header,
+    Divider,
+    Other,
+}
+
+/// Sets the spacing after every view of `order` from the current arrangement, so a gap set for an
+/// earlier arrangement never stays.
+fn space_header_gaps(tab_list: &NSStackView, order: &[Retained<NSView>]) {
+    let views: Vec<(ListView, bool)> = order
+        .iter()
+        .map(|view| {
+            let kind = if view.isKindOfClass(SpaceHeaderView::class()) {
+                ListView::Header
+            } else if view.isKindOfClass(SpaceDividerView::class()) {
+                ListView::Divider
+            } else {
+                ListView::Other
+            };
+            (kind, !view.isHidden())
+        })
+        .collect();
+    for (view, gap) in order.iter().zip(gaps_after(&views)) {
+        tab_list.setCustomSpacing_afterView(gap.unwrap_or(NSStackViewSpacingUseDefault), view);
+    }
+}
+
+/// The spacing after each of `views` (with whether it is shown), `None` for the stack's default.
+/// The divider right above a header has its own margins, so nothing is added around it; the first
+/// shown header gets `FIRST_HEADER_TOP_GAP` after the view before it.
+fn gaps_after(views: &[(ListView, bool)]) -> Vec<Option<f64>> {
+    let mut gaps = vec![None; views.len()];
+    let shown_before = |end: usize| (0..end).rev().find(|&i| views[i].1);
+    for (position, &(kind, shown)) in views.iter().enumerate() {
+        if kind != ListView::Header || !shown {
+            continue;
+        }
+        match shown_before(position) {
+            Some(divider) if views[divider].0 == ListView::Divider => {
+                gaps[divider] = Some(0.0);
+                if let Some(above) = shown_before(divider) {
+                    gaps[above] = Some(0.0);
+                }
+            }
+            _ => {
+                if let Some(previous) = position.checked_sub(1) {
+                    gaps[previous] = Some(FIRST_HEADER_TOP_GAP);
+                }
+            }
+        }
+    }
+    gaps
+}
+
 /// A header's initial and the mark beside it, hidden until the sidebar narrows.
 fn add_header_initial(content: &NSView) -> (Retained<NSTextField>, Retained<NSBox>) {
     let initial = NSTextField::labelWithString(&NSString::new(), content.mtm());
@@ -1818,7 +1846,75 @@ pub(super) fn add_groups(
 
 #[cfg(test)]
 mod tests {
-    use super::first_character;
+    use super::ListView::{Divider, Header, Other};
+    use super::{FIRST_HEADER_TOP_GAP, ListView, first_character, gaps_after};
+
+    /// Two spaces in the all-spaces view: header, tab, New Tab, divider, header, tab, New Tab.
+    fn two_spaces(first_open: bool) -> Vec<(ListView, bool)> {
+        vec![
+            (Divider, false),
+            (Header, true),
+            (Other, first_open),
+            (Other, first_open),
+            (Divider, true),
+            (Header, true),
+            (Other, true),
+            (Other, true),
+        ]
+    }
+
+    const OPEN: [Option<f64>; 8] = [
+        Some(FIRST_HEADER_TOP_GAP),
+        None,
+        None,
+        Some(0.0),
+        Some(0.0),
+        None,
+        None,
+        None,
+    ];
+
+    #[test]
+    fn collapsing_and_expanding_gives_the_header_its_default_gap_back() {
+        assert_eq!(gaps_after(&two_spaces(true)), OPEN);
+        // Collapsed, the header is the last view shown above the divider.
+        let collapsed = gaps_after(&two_spaces(false));
+        assert_eq!(collapsed[1], Some(0.0));
+        assert_eq!(collapsed[3], None);
+        assert_eq!(gaps_after(&two_spaces(true)), OPEN);
+    }
+
+    #[test]
+    fn a_row_that_was_above_the_divider_gets_its_default_gap_back() {
+        let mut moved = two_spaces(true);
+        // The New Tab row hidden (as in the narrow sidebar) leaves the tab right above the divider.
+        moved[3].1 = false;
+        let gaps = gaps_after(&moved);
+        assert_eq!((gaps[2], gaps[3]), (Some(0.0), None));
+        assert_eq!(gaps_after(&two_spaces(true)), OPEN);
+    }
+
+    #[test]
+    fn the_first_header_and_the_one_space_view() {
+        // Only the second space listed: its divider is hidden, so its header is the first.
+        let one_space = vec![
+            (Divider, false),
+            (Header, false),
+            (Other, false),
+            (Other, false),
+            (Divider, false),
+            (Header, true),
+            (Other, true),
+            (Other, true),
+        ];
+        let gaps = gaps_after(&one_space);
+        assert_eq!(gaps[4], Some(FIRST_HEADER_TOP_GAP));
+        assert_eq!(gaps.iter().filter(|gap| gap.is_some()).count(), 1);
+        // Back in the all-spaces view nothing from the one-space view is left.
+        assert_eq!(gaps_after(&two_spaces(true)), OPEN);
+        // A private window's list has no headers.
+        assert_eq!(gaps_after(&[(Other, true), (Other, true)]), [None, None]);
+    }
 
     #[test]
     fn the_initial_is_a_whole_character() {
