@@ -334,6 +334,9 @@ pub(crate) fn restart(mtm: MainThreadMarker) {
 }
 
 /// Saves every window's tabs for the next launch; skipped while terminating.
+///
+/// With nothing left to save (the last window closed, which also quits, or only private windows
+/// remain) the previous session is kept, so closing the last window restores it like quitting.
 pub(crate) fn save_all_sessions() {
     if TERMINATING.with(Cell::get) {
         return;
@@ -342,6 +345,9 @@ pub(crate) fn save_all_sessions() {
         .iter()
         .filter_map(|c| c.saved_window())
         .collect();
+    if windows.is_empty() {
+        return;
+    }
     session::save(&windows);
 }
 
