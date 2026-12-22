@@ -221,8 +221,12 @@ fn tool_call(state: &Rc<State>, request: &Value, reply: Reply) {
         name,
         arguments,
         Box::new(move |text| {
+            // WebKit expects every reply handler to be called, even after the program ended.
             if finished.finished.get() {
-                return;
+                return reply_with(
+                    &reply,
+                    &json!({ "error": true, "text": "the program has ended" }),
+                );
             }
             let (contents, failed) = super::requests::parse_tool_result(&text);
             let mut texts = Vec::new();
