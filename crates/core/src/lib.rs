@@ -13,6 +13,7 @@ pub mod page;
 pub mod spaces;
 pub mod tab_layout;
 pub mod tabs;
+pub mod working_folder;
 pub mod zoom;
 
 use url::Url;
