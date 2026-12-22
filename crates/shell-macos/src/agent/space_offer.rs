@@ -5,9 +5,9 @@
 //! The prompt for an external program's first connection that also chooses its space: the
 //! profile's first space, or a space for agents.
 
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
 
-use noctis_core::agent_space::{AGENTS_SPACE_NAME, Choice, options};
+use noctis_core::agent_space::{AGENTS_SPACE_NAME, Choice, Options, options};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
@@ -26,7 +26,7 @@ const ACCESSORY_WIDTH: f64 = 300.0;
 const NOTE_INDENT: f64 = 22.0;
 const ROW_SPACING: f64 = 8.0;
 
-/// The profile and option chosen when the program was allowed.
+/// The profile and the option, as shown, allowed for the program.
 pub(super) struct Answer {
     pub(super) profile: ProfileId,
     pub(super) choice: Choice,
@@ -38,6 +38,8 @@ struct Ivars {
     popup: OnceCell<Retained<NSPopUpButton>>,
     first: OnceCell<Retained<NSButton>>,
     agents: OnceCell<Retained<NSButton>>,
+    /// The options as last shown.
+    shown: RefCell<Option<Options>>,
 }
 
 define_class!(
@@ -87,6 +89,7 @@ impl Chooser {
             .profile()
             .and_then(|profile| space::read_registry(|r| options(r, &profile)));
         let Some(shown) = shown else {
+            self.ivars().shown.replace(None);
             return;
         };
         first.setTitle(&NSString::from_str(&tr!(
@@ -108,13 +111,16 @@ impl Chooser {
             first.setState(NSControlStateValueOff);
             agents.setState(NSControlStateValueOn);
         }
+        self.ivars().shown.replace(Some(shown));
     }
 
-    fn choice(&self) -> Choice {
-        match self.ivars().agents.get() {
-            Some(agents) if agents.state() == NSControlStateValueOn => Choice::Agents,
-            _ => Choice::First,
-        }
+    fn choice(&self) -> Option<Choice> {
+        let agents = self
+            .ivars()
+            .agents
+            .get()
+            .is_some_and(|agents| agents.state() == NSControlStateValueOn);
+        Some(self.ivars().shown.borrow().as_ref()?.choice(agents))
     }
 }
 
@@ -212,7 +218,7 @@ pub(super) fn ask(name: &str, path: &str, initial: &ProfileId) -> Option<Answer>
     }
     Some(Answer {
         profile: chooser.profile()?,
-        choice: chooser.choice(),
+        choice: chooser.choice()?,
     })
 }
 

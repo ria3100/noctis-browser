@@ -59,10 +59,25 @@ pub fn options(registry: &Registry, profile: &ProfileId) -> Option<Options> {
     Some(Options { first, agents })
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The option allowed, as it was shown.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Choice {
-    First,
-    Agents,
+    /// Use this space.
+    Use(SpaceId),
+    /// Make the profile's space for agents.
+    Create,
+}
+
+impl Options {
+    /// The option shown first, or the one for agents when `agents` is picked.
+    #[must_use]
+    pub fn choice(&self, agents: bool) -> Choice {
+        match (&self.agents, agents) {
+            (_, false) => Choice::Use(self.first.id.clone()),
+            (Some(existing), true) => Choice::Use(existing.id.clone()),
+            (None, true) => Choice::Create,
+        }
+    }
 }
 
 /// What a choice comes to, decided again when the answer is given.
@@ -73,15 +88,23 @@ pub enum Resolved {
     Create(ProfileId),
 }
 
-/// `None` when the profile is gone.
+/// `None` when the space shown is gone or no longer in `profile`, or the profile is gone. A space
+/// for agents made while asking to make one is used instead.
 #[must_use]
-pub fn resolve(registry: &Registry, profile: &ProfileId, choice: Choice) -> Option<Resolved> {
-    let options = options(registry, profile)?;
-    Some(match (choice, options.agents) {
-        (Choice::First, _) => Resolved::Use(options.first.id),
-        (Choice::Agents, Some(agents)) => Resolved::Use(agents.id),
-        (Choice::Agents, None) => Resolved::Create(profile.clone()),
-    })
+pub fn resolve(registry: &Registry, profile: &ProfileId, choice: &Choice) -> Option<Resolved> {
+    match choice {
+        Choice::Use(id) => registry
+            .space(id)
+            .filter(|s| s.profile == *profile)
+            .map(|s| Resolved::Use(s.id.clone())),
+        Choice::Create => {
+            let options = options(registry, profile)?;
+            Some(options.agents.map_or_else(
+                || Resolved::Create(profile.clone()),
+                |agents| Resolved::Use(agents.id),
+            ))
+        }
+    }
 }
 
 /// Environment variable naming the space as `<profile key>/<space key>`.
@@ -216,23 +239,23 @@ mod tests {
         let shown = options(&r, &p1).unwrap();
         assert_eq!(shown.first.id, SpaceId::new(S1));
         assert_eq!(shown.agents, None);
+        assert_eq!(shown.choice(false), Choice::Use(SpaceId::new(S1)));
+        assert_eq!(shown.choice(true), Choice::Create);
         assert_eq!(
-            resolve(&r, &p1, Choice::Agents),
+            resolve(&r, &p1, &Choice::Create),
             Some(Resolved::Create(p1.clone()))
         );
         assert_eq!(
-            resolve(&r, &p1, Choice::First),
+            resolve(&r, &p1, &shown.choice(false)),
             Some(Resolved::Use(SpaceId::new(S1)))
         );
 
         r.add_space(space(S2, P1, AGENTS_SPACE_KEY)).unwrap();
-        assert_eq!(
-            options(&r, &p1).unwrap().agents.map(|s| s.id),
-            Some(SpaceId::new(S2))
-        );
+        let shown = options(&r, &p1).unwrap();
+        assert_eq!(shown.choice(true), Choice::Use(SpaceId::new(S2)));
         // Answered after the space was made elsewhere: it is used, not made twice.
         assert_eq!(
-            resolve(&r, &p1, Choice::Agents),
+            resolve(&r, &p1, &Choice::Create),
             Some(Resolved::Use(SpaceId::new(S2)))
         );
     }
@@ -242,8 +265,33 @@ mod tests {
         let r = registry();
         let gone = ProfileId::new(P2);
         assert_eq!(options(&r, &gone), None);
-        assert_eq!(resolve(&r, &gone, Choice::First), None);
-        assert_eq!(resolve(&r, &gone, Choice::Agents), None);
+        assert_eq!(resolve(&r, &gone, &Choice::Use(SpaceId::new(S1))), None);
+        assert_eq!(resolve(&r, &gone, &Choice::Create), None);
+    }
+
+    #[test]
+    fn a_space_shown_but_gone_resolves_to_nothing() {
+        let mut r = registry();
+        let p1 = ProfileId::new(P1);
+        r.add_space(space(S2, P1, AGENTS_SPACE_KEY)).unwrap();
+        r.add_space(space(S3, P1, "later")).unwrap();
+        let shown = options(&r, &p1).unwrap();
+        let first = shown.choice(false);
+        let agents = shown.choice(true);
+        // Removed while asking: nothing, rather than the space now first.
+        r.remove_space(&SpaceId::new(S1));
+        assert_eq!(options(&r, &p1).unwrap().first.id, SpaceId::new(S2));
+        assert_eq!(resolve(&r, &p1, &first), None);
+        assert_eq!(
+            resolve(&r, &p1, &agents),
+            Some(Resolved::Use(SpaceId::new(S2)))
+        );
+        r.remove_space(&SpaceId::new(S2));
+        assert_eq!(resolve(&r, &p1, &agents), None);
+        // A space of another profile is not used for this one.
+        r.add_space_with_profile(profile(P2, "work"), space(S1, P2, "s1"))
+            .unwrap();
+        assert_eq!(resolve(&r, &p1, &first), None);
     }
 
     #[test]

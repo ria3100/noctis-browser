@@ -718,7 +718,7 @@ fn offer(client: &Client, reply: &mpsc::Sender<Authorization>) {
 /// program there; on failure leaves nothing behind and tells the user.
 fn connect_chosen(client: &Client, answer: &super::space_offer::Answer) -> Authorization {
     let resolved = crate::space::read_registry(|r| {
-        noctis_core::agent_space::resolve(r, &answer.profile, answer.choice)
+        noctis_core::agent_space::resolve(r, &answer.profile, &answer.choice)
     });
     connect_resolved(client, resolved, true)
 }
@@ -776,7 +776,7 @@ fn ask_to_create(client: &Client, profile: &ProfileId, reply: &mpsc::Sender<Auth
     let allowed = super::space_offer::ask_create(&client.name, &client.path, &profile_name);
     let result = if allowed {
         let resolved = crate::space::read_registry(|r| {
-            noctis_core::agent_space::resolve(r, profile, noctis_core::agent_space::Choice::Agents)
+            noctis_core::agent_space::resolve(r, profile, &noctis_core::agent_space::Choice::Create)
         });
         connect_resolved(client, resolved, false)
     } else {
