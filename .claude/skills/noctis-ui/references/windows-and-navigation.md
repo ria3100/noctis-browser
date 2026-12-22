@@ -106,7 +106,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   view (`space_nav::shows_all_spaces`: the profile's mode is all spaces and it has more than one space) every space of the current profile, each header with a chevron image that only shows the state, and the current one emphasized
   (`labelColor` text, `CURRENT_HEADER_FILL_ALPHA` fill). Clicking a header (or VoiceOver press; `accessibilityHelp` is `spaces-collapse` / `spaces-expand`) collapses or expands it (`HeaderPress::Collapse`, `space_header_pressed`), or in the compact sidebar makes its space current (`HeaderPress::Switch`); a press that moves more than `CLICK_SLOP` does nothing.
   Between listed spaces, `Row::Divider` (from `sidebar_rows`, hidden above the first listed space) places a `SpaceDividerView` (`window/space_divider.rs`): a one-device-pixel line
-  as wide as the rows, with `DIVIDER_MARGIN` 6pt above and below inside the view (`space_header_gaps` sets no extra spacing around it), in `label_fill_color` 0.12 / 0.15
+  inset `TAB_ICON_LEADING` from both sides of the row (in line with the favicons and the headers' names; 16pt long in the narrow sidebar), with `DIVIDER_MARGIN` 6pt above and below inside the view (`space_header_gaps` sets no extra spacing around it), in `label_fill_color` 0.12 / 0.15
   (`separatorColor` is blended into a lighter line than the background by the sidebar's backdrop). `hitTest:` returns nil, so clicks and right-clicks go to the list.
   Views of spaces not listed stay in the stack, hidden. Private windows show no headers.
 - The view is switched by View > Show All Spaces and the space dots' context menus (`toggleSidebarMode:` for the current profile, and

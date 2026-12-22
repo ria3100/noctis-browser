@@ -15,6 +15,7 @@ use objc2_foundation::{NSPoint, NSRect, NSSize};
 use noctis_core::spaces::SpaceId;
 
 use super::WindowController;
+use super::sidebar::TAB_ICON_LEADING;
 
 /// Room above and below the line.
 const DIVIDER_MARGIN: f64 = 6.0;
@@ -67,12 +68,13 @@ impl SpaceDividerView {
         let height = line.heightAnchor().constraintEqualToConstant(1.0);
         for constraint in [
             &*height,
+            // Inset like the tabs' favicons and the headers' names, by the same on both sides.
             &line
                 .leadingAnchor()
-                .constraintEqualToAnchor(&view.leadingAnchor()),
+                .constraintEqualToAnchor_constant(&view.leadingAnchor(), TAB_ICON_LEADING),
             &line
                 .trailingAnchor()
-                .constraintEqualToAnchor(&view.trailingAnchor()),
+                .constraintEqualToAnchor_constant(&view.trailingAnchor(), -TAB_ICON_LEADING),
             &line
                 .centerYAnchor()
                 .constraintEqualToAnchor(&view.centerYAnchor()),
