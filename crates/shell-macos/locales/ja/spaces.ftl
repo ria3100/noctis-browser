@@ -1,8 +1,6 @@
 spaces-personal = Personal
 spaces-main = メイン
 
-spaces-new-tab = 新しいタブ
-spaces-new-space = 新しいスペース…
 spaces-new-tab-in-named-space = 「{ $name }」に新しいタブを開く
 spaces-header-accessibility = { $name }、スペース
 spaces-collapse = 「{ $name }」をたたむ
@@ -16,10 +14,6 @@ spaces-strip-item =
         [unread] { $name }、未読の通知
        *[none] { $name }
     }
-spaces-edit-menu = スペースを編集…
-spaces-delete-menu = スペースを削除…
-spaces-run-recipe = レシピを実行
-
 spaces-new-title = 新規スペース
 spaces-create = 作成
 spaces-edit-title = スペースを編集
@@ -50,6 +44,7 @@ spaces-delete-description-keep-data = このスペースのタブを閉じ、実
 spaces-delete = 削除
 
 spaces-show-working-folder = 作業フォルダを Finder で表示
+spaces-profile-menu = プロファイル
 spaces-working-folder-failed = 作業フォルダを作成できませんでした
 spaces-key-change-failed = キーを変更できませんでした
 spaces-key-change-folder-exists = { $path } に既に同じ名前の項目があるため、作業フォルダの名前を変えられませんでした。キーは変更していません。
@@ -69,8 +64,6 @@ spaces-profile-key-taken = このキーはほかのプロファイルで使わ�
 spaces-profile-key-folder-exists = ~/.noctis にこのキーのフォルダがすでにあります。
 spaces-profile-edit-title = プロファイルを編集
 spaces-profile-editor-description = このプロファイルのスペース: { $spaces }。ログイン状態（Cookie）・履歴・ブックマークを共有しています。
-spaces-edit-profile-menu = プロファイルを編集…
-spaces-delete-profile-menu = プロファイルを削除…
 spaces-profile-delete-last = 最後のプロファイルは削除できません
 spaces-profile-delete-title = プロファイル「{ $name }」を削除しますか？
 spaces-profile-delete-description =

@@ -1,8 +1,6 @@
 spaces-personal = Personal
 spaces-main = Main
 
-spaces-new-tab = New Tab
-spaces-new-space = New Space…
 spaces-new-tab-in-named-space = Open a new tab in “{ $name }”
 # VoiceOver label of a space heading; pressing it makes the space current.
 spaces-header-accessibility = { $name }, space
@@ -19,10 +17,6 @@ spaces-strip-item =
         [unread] { $name }, unread notifications
        *[none] { $name }
     }
-spaces-edit-menu = Edit Space…
-spaces-delete-menu = Delete Space…
-spaces-run-recipe = Run Recipe
-
 spaces-new-title = New Space
 spaces-create = Create
 spaces-edit-title = Edit Space
@@ -54,6 +48,7 @@ spaces-delete-description-keep-data = The tabs in this space are closed, its run
 spaces-delete = Delete
 
 spaces-show-working-folder = Show Working Folder in Finder
+spaces-profile-menu = Profile
 spaces-working-folder-failed = The working folder could not be created
 spaces-key-change-failed = The key could not be changed
 spaces-key-change-folder-exists = Something already exists at { $path }, so the working folder was not renamed. The key was not changed.
@@ -73,8 +68,6 @@ spaces-profile-key-taken = Another profile already uses this key.
 spaces-profile-key-folder-exists = A folder with this key already exists in ~/.noctis.
 spaces-profile-edit-title = Edit Profile
 spaces-profile-editor-description = Spaces in this profile: { $spaces }. They share sign-ins (cookies), history and bookmarks.
-spaces-edit-profile-menu = Edit Profile…
-spaces-delete-profile-menu = Delete Profile…
 spaces-profile-delete-last = The last profile cannot be deleted
 spaces-profile-delete-title = Delete the profile “{ $name }”?
 spaces-profile-delete-description =

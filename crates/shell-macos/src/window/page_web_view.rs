@@ -25,6 +25,8 @@ use crate::window::{WindowController, controller_for_window};
 
 /// Identifier of WebKit's "Copy" context menu item, present only when text is selected.
 const COPY_ITEM_IDENTIFIER: &str = "WKMenuItemIdentifierCopy";
+/// Only in the menu of an empty part of the page (no link, image, selection or field).
+const RELOAD_ITEM_IDENTIFIER: &str = "WKMenuItemIdentifierReload";
 
 const SELECTION_MAX_CHARS: usize = 4000;
 
@@ -63,8 +65,7 @@ define_class!(
             let _: () = unsafe { msg_send![super(self), willOpenMenu: menu, withEvent: event] };
             if let Some(controller) = self.window().and_then(|w| controller_for_window(&w)) {
                 controller.add_peek_menu_item(menu);
-                controller.add_translate_menu_item(menu);
-                controller.add_ai_menu_items(menu);
+                controller.add_page_menu_items(menu);
             }
         }
     }
@@ -85,69 +86,77 @@ impl PageWebView {
 }
 
 impl WindowController {
-    /// Translate Page, or Show Original while translating or translated.
-    fn add_translate_menu_item(&self, menu: &NSMenu) {
-        let title = match self.active_translation() {
-            super::translation::Translation::Original => tr!("menu-translate-page"),
-            _ => tr!("menu-show-original"),
+    /// Explaining the selected text goes near the top (after Preview Link); translating,
+    /// summarizing and asking about the page only over an empty part of it. The agent items are
+    /// not added in private windows.
+    fn add_page_menu_items(&self, menu: &NSMenu) {
+        let mtm = self.mtm();
+        let items = menu.itemArray();
+        let has = |identifier: &str| {
+            items.iter().any(|item| {
+                item.identifier()
+                    .is_some_and(|id| id.to_string() == identifier)
+            })
         };
-        let mtm = self.mtm();
-        menu.addItem(&NSMenuItem::separatorItem(mtm));
-        let item = menu_item(mtm, &title, Some(sel!(translatePage:)), "");
-        item.set_target_action(self, sel!(translatePage:));
-        menu.addItem(&item);
-    }
-
-    /// Not added in private windows.
-    fn add_ai_menu_items(&self, menu: &NSMenu) {
-        if self.is_private() {
-            return;
-        }
-        let mtm = self.mtm();
-        let selected = menu.itemArray().iter().any(|item| {
-            item.identifier()
-                .is_some_and(|id| id.to_string() == COPY_ITEM_IDENTIFIER)
-        });
-        menu.addItem(&NSMenuItem::separatorItem(mtm));
+        let selected = has(COPY_ITEM_IDENTIFIER);
+        let empty_area = has(RELOAD_ITEM_IDENTIFIER);
         let (known, agent) = self.page_agent();
-        let mut entries = vec![
-            (
-                tr!(
-                    "window-ai-summarize-page",
-                    known = known,
-                    agent = agent.clone()
-                ),
-                sel!(summarizePage:),
-            ),
-            (
-                tr!(
-                    "window-ai-ask-about-page",
-                    known = known,
-                    agent = agent.clone()
-                ),
-                sel!(askAboutPage:),
-            ),
-        ];
-        if selected {
-            entries.insert(
-                0,
+        if selected && !self.is_private() {
+            let mut at = items
+                .iter()
+                .position(|item| item.action() == Some(sel!(peekHoveredLink:)))
+                .map_or(0, |peek| peek + 1);
+            for (title, action) in [
                 (
                     tr!("window-ai-explain-selection-inline"),
                     sel!(explainSelectionInline:),
                 ),
-            );
-            entries.insert(
-                1,
                 (
-                    tr!("window-ai-explain-selection", known = known, agent = agent),
+                    tr!(
+                        "window-ai-explain-selection",
+                        known = known,
+                        agent = agent.clone()
+                    ),
                     sel!(explainSelection:),
                 ),
+            ] {
+                let item = menu_item(mtm, &title, Some(action), "");
+                item.set_target_action(self, action);
+                menu.insertItem_atIndex(&item, isize::try_from(at).unwrap_or(isize::MAX));
+                at += 1;
+            }
+            menu.insertItem_atIndex(
+                &NSMenuItem::separatorItem(mtm),
+                isize::try_from(at).unwrap_or(isize::MAX),
             );
         }
-        for (title, action) in entries {
-            let item = menu_item(mtm, &title, Some(action), "");
-            item.set_target_action(self, action);
-            menu.addItem(&item);
+        if !empty_area {
+            return;
+        }
+        let translate = match self.active_translation() {
+            super::translation::Translation::Original => tr!("menu-translate-page"),
+            _ => tr!("menu-show-original"),
+        };
+        let mut groups = vec![vec![(translate, sel!(translatePage:))]];
+        if !self.is_private() {
+            groups.push(vec![
+                (
+                    tr!("menu-summarize-page", known = known, agent = agent.clone()),
+                    sel!(summarizePage:),
+                ),
+                (
+                    tr!("menu-ask-about-page", known = known, agent = agent),
+                    sel!(askAboutPage:),
+                ),
+            ]);
+        }
+        for group in groups {
+            menu.addItem(&NSMenuItem::separatorItem(mtm));
+            for (title, action) in group {
+                let item = menu_item(mtm, &title, Some(action), "");
+                item.set_target_action(self, action);
+                menu.addItem(&item);
+            }
         }
     }
 

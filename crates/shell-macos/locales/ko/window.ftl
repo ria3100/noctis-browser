@@ -9,16 +9,7 @@ window-agent = 에이전트
 window-agent-open = 에이전트 열기
 window-agent-close = 에이전트 닫기
 
-window-new-tab = 새로운 탭
 window-new-tab-label = 새로운 탭
-window-new-window = 새로운 윈도우
-window-history = 방문 기록
-window-bookmarks = 책갈피
-window-downloads = 다운로드
-window-settings = 설정…
-window-responsive-design-mode = 반응형 디자인 모드
-window-show-web-inspector = 웹 속성 보기
-window-terminal = 터미널
 window-more = 더 보기
 window-zoom = 확대/축소
 window-zoom-out = 축소
@@ -84,16 +75,6 @@ window-new-tab-page-cancel = 취소
 window-new-tab-page-name = 이름
 window-new-tab-page-url = URL
 
-window-ai-summarize-page =
-    { $known ->
-        [yes] { $agent }(으)로 이 페이지 요약
-       *[no] 에이전트로 이 페이지 요약
-    }
-window-ai-ask-about-page =
-    { $known ->
-        [yes] 이 페이지에 대해 { $agent }에게 묻기
-       *[no] 이 페이지에 대해 에이전트에게 묻기
-    }
 window-ai-explain-selection-inline = 여기에서 선택 항목 설명
 window-ai-explain-selection =
     { $known ->
@@ -124,16 +105,11 @@ window-translation-engine-claude = Claude Code
 window-translation-engine-agy = Antigravity
 
 window-split-divider = Split View 너비
-window-split-view = Split View
-window-split-stop = Split View 종료
 window-split-with-current = 현재 탭과 Split View
-window-tab-reload = 다시 로드
 window-tab-duplicate = 탭 복제
-window-tab-copy-url = URL 복사
 window-tab-add-bookmark = 책갈피 추가
 window-tab-remove-bookmark = 책갈피 제거
 window-sleep-tab = 탭 잠자기
-window-close-tab = 탭 닫기
 window-agent-approval-title = 에이전트 확인
 window-agent-approval-site = { $agent }이(가) { $site }에서 ‘{ $action }’을(를) 하려고 합니다
 window-agent-approval-risk = { $agent }이(가) 다음 동작을 하려고 합니다: { $reason }

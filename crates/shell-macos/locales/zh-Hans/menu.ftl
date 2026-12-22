@@ -1,3 +1,4 @@
+menu-about = 关于 Noctis
 menu-hide-app = 隐藏 Noctis
 menu-hide-others = 隐藏其他
 menu-show-all = 全部显示
@@ -66,6 +67,8 @@ menu-translate-bilingual = 翻译并对照原文
 menu-allow-ads-on-site = 不在此网站上拦截广告
 menu-picture-in-picture = 画中画
 menu-show-downloads = 显示下载项
+
+menu-page = 页面
 
 menu-history = 历史记录
 menu-show-all-history = 显示所有历史记录

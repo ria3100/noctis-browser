@@ -1,8 +1,6 @@
 spaces-personal = Personnel
 spaces-main = Principal
 
-spaces-new-tab = Nouvel onglet
-spaces-new-space = Nouvel espace…
 spaces-new-tab-in-named-space = Ouvrir un nouvel onglet dans « { $name } »
 # VoiceOver label of a space heading; pressing it makes the space current.
 spaces-header-accessibility = { $name }, espace
@@ -17,10 +15,6 @@ spaces-strip-item =
         [unread] { $name }, notifications non lues
        *[none] { $name }
     }
-spaces-edit-menu = Modifier l’espace…
-spaces-delete-menu = Supprimer l’espace…
-spaces-run-recipe = Exécuter une recette
-
 spaces-new-title = Nouvel espace
 spaces-create = Créer
 spaces-edit-title = Modifier l’espace
@@ -51,6 +45,7 @@ spaces-delete-description-keep-data = Les onglets de cet espace sont fermés, se
 spaces-delete = Supprimer
 
 spaces-show-working-folder = Afficher le dossier de travail dans le Finder
+spaces-profile-menu = Profil
 spaces-working-folder-failed = Impossible de créer le dossier de travail
 spaces-key-change-failed = Impossible de modifier la clé
 spaces-key-change-folder-exists = Un élément existe déjà à l’emplacement { $path }, le dossier de travail n’a donc pas été renommé. La clé n’a pas été modifiée.
@@ -70,8 +65,6 @@ spaces-profile-key-taken = Un autre profil utilise déjà cette clé.
 spaces-profile-key-folder-exists = Un dossier portant cette clé existe déjà dans ~/.noctis.
 spaces-profile-edit-title = Modifier le profil
 spaces-profile-editor-description = Espaces de ce profil : { $spaces }. Ils partagent les connexions (cookies), l’historique et les signets.
-spaces-edit-profile-menu = Modifier le profil…
-spaces-delete-profile-menu = Supprimer le profil…
 spaces-profile-delete-last = Le dernier profil ne peut pas être supprimé
 spaces-profile-delete-title = Supprimer le profil « { $name } » ?
 spaces-profile-delete-description =

@@ -375,14 +375,14 @@ impl WindowController {
         if self.split_partner_of(id).is_some() {
             let item = menu_item(
                 mtm,
-                &tr!("window-split-stop"),
+                &tr!("menu-exit-split-view"),
                 Some(objc2::sel!(unsplitTabs:)),
                 "",
             );
             crate::cocoa::TargetAction::set_target_action(&*item, self, objc2::sel!(unsplitTabs:));
             menu.addItem(&item);
         } else if active == Some(id) {
-            let item = menu_item(mtm, &tr!("window-split-view"), None, "");
+            let item = menu_item(mtm, &tr!("menu-split-view"), None, "");
             crate::cocoa::TargetAction::set_target_action(
                 &*item,
                 self,
@@ -404,7 +404,7 @@ impl WindowController {
         menu.setAutoenablesItems(false);
         menu.addItem(&sleep);
         menu.addItem(&objc2_app_kit::NSMenuItem::separatorItem(mtm));
-        let item = menu_item(mtm, &tr!("window-close-tab"), None, "");
+        let item = menu_item(mtm, &tr!("menu-close-tab"), None, "");
         crate::cocoa::TargetAction::set_target_action(&*item, self, objc2::sel!(closeTabMenuItem:));
         item.setTag(id.tag());
         menu.addItem(&item);

@@ -1,8 +1,6 @@
 spaces-personal = Pessoal
 spaces-main = Principal
 
-spaces-new-tab = Nova Aba
-spaces-new-space = Novo Espaço…
 spaces-new-tab-in-named-space = Abrir uma nova aba em “{ $name }”
 # VoiceOver label of a space heading; pressing it makes the space current.
 spaces-header-accessibility = { $name }, espaço
@@ -17,10 +15,6 @@ spaces-strip-item =
         [unread] { $name }, notificações não lidas
        *[none] { $name }
     }
-spaces-edit-menu = Editar Espaço…
-spaces-delete-menu = Apagar Espaço…
-spaces-run-recipe = Executar Receita
-
 spaces-new-title = Novo Espaço
 spaces-create = Criar
 spaces-edit-title = Editar Espaço
@@ -51,6 +45,7 @@ spaces-delete-description-keep-data = As abas deste espaço serão fechadas, seu
 spaces-delete = Apagar
 
 spaces-show-working-folder = Mostrar Pasta de Trabalho no Finder
+spaces-profile-menu = Perfil
 spaces-working-folder-failed = Não foi possível criar a pasta de trabalho
 spaces-key-change-failed = Não foi possível alterar a chave
 spaces-key-change-folder-exists = Já existe um item em { $path }, então a pasta de trabalho não foi renomeada. A chave não foi alterada.
@@ -70,8 +65,6 @@ spaces-profile-key-taken = Outro perfil já usa esta chave.
 spaces-profile-key-folder-exists = Já existe uma pasta com esta chave em ~/.noctis.
 spaces-profile-edit-title = Editar Perfil
 spaces-profile-editor-description = Espaços deste perfil: { $spaces }. Eles compartilham logins (cookies), histórico e favoritos.
-spaces-edit-profile-menu = Editar Perfil…
-spaces-delete-profile-menu = Apagar Perfil…
 spaces-profile-delete-last = O último perfil não pode ser apagado
 spaces-profile-delete-title = Apagar o perfil “{ $name }”?
 spaces-profile-delete-description =

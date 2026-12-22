@@ -9,16 +9,7 @@ window-agent = 代理程式
 window-agent-open = 打開代理程式
 window-agent-close = 關閉代理程式
 
-window-new-tab = 新增標籤頁
 window-new-tab-label = 新增標籤頁
-window-new-window = 新增視窗
-window-history = 瀏覽記錄
-window-bookmarks = 書籤
-window-downloads = 下載項目
-window-settings = 設定…
-window-responsive-design-mode = 回應式設計模式
-window-show-web-inspector = 顯示網頁檢閱器
-window-terminal = 終端機
 window-more = 更多
 window-zoom = 縮放
 window-zoom-out = 縮小
@@ -84,16 +75,6 @@ window-new-tab-page-cancel = 取消
 window-new-tab-page-name = 名稱
 window-new-tab-page-url = URL
 
-window-ai-summarize-page =
-    { $known ->
-        [yes] 使用 { $agent } 摘要此頁面
-       *[no] 使用代理程式摘要此頁面
-    }
-window-ai-ask-about-page =
-    { $known ->
-        [yes] 針對此頁面詢問 { $agent }
-       *[no] 針對此頁面詢問代理程式
-    }
 window-ai-explain-selection-inline = 在此說明所選內容
 window-ai-explain-selection =
     { $known ->
@@ -124,16 +105,11 @@ window-translation-engine-claude = Claude Code
 window-translation-engine-agy = Antigravity
 
 window-split-divider = Split View 寬度
-window-split-view = Split View
-window-split-stop = 結束 Split View
 window-split-with-current = 與目前標籤頁以 Split View 顯示
-window-tab-reload = 重新載入
 window-tab-duplicate = 複製標籤頁
-window-tab-copy-url = 拷貝 URL
 window-tab-add-bookmark = 加入書籤
 window-tab-remove-bookmark = 移除書籤
 window-sleep-tab = 讓標籤頁進入睡眠
-window-close-tab = 關閉標籤頁
 window-agent-approval-title = 代理程式確認
 window-agent-approval-site = { $agent } 想在 { $site } 上「{ $action }」
 window-agent-approval-risk = { $agent } 想執行以下操作：{ $reason }

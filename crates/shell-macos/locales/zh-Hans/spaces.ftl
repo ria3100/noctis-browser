@@ -1,8 +1,6 @@
 spaces-personal = 个人
 spaces-main = 主空间
 
-spaces-new-tab = 新建标签页
-spaces-new-space = 新建空间…
 spaces-new-tab-in-named-space = 在“{ $name }”中打开新标签页
 # VoiceOver label of a space heading; pressing it makes the space current.
 spaces-header-accessibility = { $name }，空间
@@ -17,10 +15,6 @@ spaces-strip-item =
         [unread] { $name }，未读通知
        *[none] { $name }
     }
-spaces-edit-menu = 编辑空间…
-spaces-delete-menu = 删除空间…
-spaces-run-recipe = 运行配方
-
 spaces-new-title = 新建空间
 spaces-create = 创建
 spaces-edit-title = 编辑空间
@@ -51,6 +45,7 @@ spaces-delete-description-keep-data = 此空间的标签页将被关闭，运行
 spaces-delete = 删除
 
 spaces-show-working-folder = 在访达中显示工作文件夹
+spaces-profile-menu = 配置文件
 spaces-working-folder-failed = 无法创建工作文件夹
 spaces-key-change-failed = 无法更改键
 spaces-key-change-folder-exists = { $path } 处已存在项目，因此未重命名工作文件夹。键未更改。
@@ -70,8 +65,6 @@ spaces-profile-key-taken = 此键已被其他配置文件使用。
 spaces-profile-key-folder-exists = ~/.noctis 中已有使用此键的文件夹。
 spaces-profile-edit-title = 编辑配置文件
 spaces-profile-editor-description = 此配置文件中的空间：{ $spaces }。它们共享登录状态（Cookie）、历史记录和书签。
-spaces-edit-profile-menu = 编辑配置文件…
-spaces-delete-profile-menu = 删除配置文件…
 spaces-profile-delete-last = 无法删除最后一个配置文件
 spaces-profile-delete-title = 要删除配置文件“{ $name }”吗？
 spaces-profile-delete-description =

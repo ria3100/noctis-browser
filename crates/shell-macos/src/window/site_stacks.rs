@@ -605,18 +605,26 @@ impl WindowController {
             constraint.setActive(true);
         }
         let menu = NSMenu::new(mtm);
-        for (title, action) in [
-            (tr!("sidebar-site-stack-close"), sel!(closeTabStack:)),
-            (
-                tr!("sidebar-site-stack-move-to-folder"),
-                sel!(moveTabStackToFolder:),
-            ),
-            (tr!("sidebar-site-stack-never"), sel!(neverStackSite:)),
-        ] {
-            let item = menu_item(mtm, &title, None, "");
-            item.set_target_action(self, action);
-            set_represented_object(&item, &stack_key(space, host));
-            menu.addItem(&item);
+        let groups = [
+            vec![
+                (
+                    tr!("sidebar-site-stack-move-to-folder"),
+                    sel!(moveTabStackToFolder:),
+                ),
+                (tr!("sidebar-site-stack-never"), sel!(neverStackSite:)),
+            ],
+            vec![(tr!("sidebar-site-stack-close"), sel!(closeTabStack:))],
+        ];
+        for (index, group) in groups.into_iter().enumerate() {
+            if index > 0 {
+                menu.addItem(&NSMenuItem::separatorItem(mtm));
+            }
+            for (title, action) in group {
+                let item = menu_item(mtm, &title, None, "");
+                item.set_target_action(self, action);
+                set_represented_object(&item, &stack_key(space, host));
+                menu.addItem(&item);
+            }
         }
         // SAFETY: Only sets the header view's context menu, which the view retains.
         unsafe { view.setMenu(Some(&menu)) };

@@ -33,6 +33,8 @@ pub(crate) const MORE_MENU_GAP: f64 = 4.0;
 
 /// SF Symbols point size.
 const TOOLBAR_SYMBOL_POINT_SIZE: f64 = 13.0;
+/// Icon of the "…" menu's New Private Window.
+const PRIVATE_WINDOW_SYMBOL: &str = "hand.raised";
 
 pub(crate) fn toolbar_symbol(name: &str, description: &str) -> Option<Retained<NSImage>> {
     let image = symbol_image(name, description)?;
@@ -248,36 +250,43 @@ impl WindowController {
             menu.addItem(&menu_item);
         };
         entry(
-            tr!("window-new-tab"),
+            tr!("menu-new-tab"),
             "plus",
             Some(sel!(newTab:)),
             "t",
             command,
         );
         entry(
-            tr!("window-new-window"),
+            tr!("menu-new-window"),
             "macwindow",
             Some(sel!(newWindow:)),
             "n",
             command,
         );
+        entry(
+            tr!("menu-new-private-window"),
+            PRIVATE_WINDOW_SYMBOL,
+            Some(sel!(newPrivateWindow:)),
+            "n",
+            command | NSEventModifierFlags::Shift,
+        );
         menu.addItem(&NSMenuItem::separatorItem(mtm));
         entry(
-            tr!("window-history"),
+            tr!("menu-show-all-history"),
             "clock.arrow.circlepath",
             Some(sel!(showHistory:)),
             "y",
             command,
         );
         entry(
-            tr!("window-bookmarks"),
+            tr!("menu-show-all-bookmarks"),
             "bookmark",
             Some(sel!(showBookmarks:)),
             "b",
             command_option,
         );
         entry(
-            tr!("window-downloads"),
+            tr!("menu-show-downloads"),
             "arrow.down.circle",
             Some(sel!(showDownloads:)),
             "l",
@@ -289,29 +298,15 @@ impl WindowController {
         menu.addItem(&zoom);
         menu.addItem(&NSMenuItem::separatorItem(mtm));
         entry(
-            tr!("window-settings"),
+            tr!("menu-settings"),
             "gearshape",
             Some(sel!(showSettings:)),
             ",",
             command,
         );
-        menu.addItem(&NSMenuItem::separatorItem(mtm));
+        menu.addItem(&crate::menu::terminal_separator(mtm));
         entry(
-            tr!("window-responsive-design-mode"),
-            "rectangle.and.hand.point.up.left",
-            Some(sel!(toggleResponsiveDesignMode:)),
-            "r",
-            command_option,
-        );
-        entry(
-            tr!("window-show-web-inspector"),
-            "wrench.and.screwdriver",
-            Some(sel!(showWebInspector:)),
-            "i",
-            command_option,
-        );
-        entry(
-            tr!("window-terminal"),
+            tr!("menu-toggle-terminal"),
             "terminal",
             Some(sel!(toggleTerminal:)),
             "`",

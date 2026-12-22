@@ -1,4 +1,3 @@
-sidebar-new-tab = Nouvel onglet
 sidebar-close-tab = Fermer l’onglet
 sidebar-pin-tab = Épingler l’onglet
 sidebar-unpin-tab = Détacher l’onglet

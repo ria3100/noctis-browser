@@ -381,7 +381,7 @@ impl WindowController {
     /// The New Tab row at the top of a private window's sidebar; returns its title button.
     fn add_new_tab_row(&self, sidebar: &NSView) -> Retained<NSButton> {
         let mtm = self.mtm();
-        let title = tr!("sidebar-new-tab");
+        let title = tr!("menu-new-tab");
         let icon = secondary_symbol_button(mtm, "plus", &title, self, sel!(newTab:));
         icon.setToolTip(Some(&NSString::from_str(&title)));
         sidebar.addSubview(&icon);

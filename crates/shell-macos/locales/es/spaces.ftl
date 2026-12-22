@@ -1,8 +1,6 @@
 spaces-personal = Personal
 spaces-main = Principal
 
-spaces-new-tab = Nueva pestaña
-spaces-new-space = Nuevo espacio…
 spaces-new-tab-in-named-space = Abrir una pestaña nueva en “{ $name }”
 # VoiceOver label of a space heading; pressing it makes the space current.
 spaces-header-accessibility = { $name }, espacio
@@ -17,10 +15,6 @@ spaces-strip-item =
         [unread] { $name }, notificaciones sin leer
        *[none] { $name }
     }
-spaces-edit-menu = Editar espacio…
-spaces-delete-menu = Eliminar espacio…
-spaces-run-recipe = Ejecutar receta
-
 spaces-new-title = Nuevo espacio
 spaces-create = Crear
 spaces-edit-title = Editar espacio
@@ -51,6 +45,7 @@ spaces-delete-description-keep-data = Se cerrarán las pestañas y las terminale
 spaces-delete = Eliminar
 
 spaces-show-working-folder = Mostrar carpeta de trabajo en el Finder
+spaces-profile-menu = Perfil
 spaces-working-folder-failed = No se pudo crear la carpeta de trabajo
 spaces-key-change-failed = No se pudo cambiar la clave
 spaces-key-change-folder-exists = Ya existe un elemento en { $path }, así que no se renombró la carpeta de trabajo. La clave no se cambió.
@@ -70,8 +65,6 @@ spaces-profile-key-taken = Otro perfil ya usa esta clave.
 spaces-profile-key-folder-exists = Ya existe una carpeta con esta clave en ~/.noctis.
 spaces-profile-edit-title = Editar perfil
 spaces-profile-editor-description = Espacios de este perfil: { $spaces }. Comparten inicios de sesión (cookies), historial y marcadores.
-spaces-edit-profile-menu = Editar perfil…
-spaces-delete-profile-menu = Eliminar perfil…
 spaces-profile-delete-last = No se puede eliminar el último perfil
 spaces-profile-delete-title = ¿Eliminar el perfil “{ $name }”?
 spaces-profile-delete-description =

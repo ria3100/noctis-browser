@@ -1,4 +1,3 @@
-sidebar-new-tab = 新しいタブ
 sidebar-close-tab = タブを閉じる
 sidebar-pin-tab = ピン留め
 sidebar-unpin-tab = ピン留めを外す

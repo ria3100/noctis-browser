@@ -1,4 +1,3 @@
-sidebar-new-tab = New Tab
 sidebar-close-tab = Close Tab
 sidebar-pin-tab = Pin Tab
 sidebar-unpin-tab = Unpin Tab

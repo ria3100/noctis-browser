@@ -1,4 +1,3 @@
-sidebar-new-tab = 새로운 탭
 sidebar-close-tab = 탭 닫기
 sidebar-pin-tab = 탭 고정
 sidebar-unpin-tab = 탭 고정 해제

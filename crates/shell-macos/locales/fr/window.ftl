@@ -9,16 +9,7 @@ window-agent = Agent
 window-agent-open = Ouvrir l’agent
 window-agent-close = Fermer l’agent
 
-window-new-tab = Nouvel onglet
 window-new-tab-label = Nouvel onglet
-window-new-window = Nouvelle fenêtre
-window-history = Historique
-window-bookmarks = Signets
-window-downloads = Téléchargements
-window-settings = Réglages…
-window-responsive-design-mode = Mode de conception adaptative
-window-show-web-inspector = Afficher l’inspecteur web
-window-terminal = Terminal
 window-more = Plus
 window-zoom = Zoom
 window-zoom-out = Zoom arrière
@@ -84,16 +75,6 @@ window-new-tab-page-cancel = Annuler
 window-new-tab-page-name = Nom
 window-new-tab-page-url = URL
 
-window-ai-summarize-page =
-    { $known ->
-        [yes] Résumer cette page avec { $agent }
-       *[no] Résumer cette page avec l’agent
-    }
-window-ai-ask-about-page =
-    { $known ->
-        [yes] Interroger { $agent } sur cette page
-       *[no] Interroger l’agent sur cette page
-    }
 window-ai-explain-selection-inline = Expliquer la sélection ici
 window-ai-explain-selection =
     { $known ->
@@ -124,16 +105,11 @@ window-translation-engine-claude = Claude Code
 window-translation-engine-agy = Antigravity
 
 window-split-divider = Largeur de Split View
-window-split-view = Split View
-window-split-stop = Quitter Split View
 window-split-with-current = Split View avec l’onglet actuel
-window-tab-reload = Recharger
 window-tab-duplicate = Dupliquer l’onglet
-window-tab-copy-url = Copier l’URL
 window-tab-add-bookmark = Ajouter un signet
 window-tab-remove-bookmark = Supprimer le signet
 window-sleep-tab = Mettre l’onglet en veille
-window-close-tab = Fermer l’onglet
 window-agent-approval-title = Confirmation de l’agent
 window-agent-approval-site = { $agent } souhaite « { $action } » sur { $site }
 window-agent-approval-risk = { $agent } souhaite effectuer ceci : { $reason }

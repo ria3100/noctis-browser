@@ -9,16 +9,7 @@ window-agent = Agente
 window-agent-open = Apri l’agente
 window-agent-close = Chiudi l’agente
 
-window-new-tab = Nuovo pannello
 window-new-tab-label = Nuovo pannello
-window-new-window = Nuova finestra
-window-history = Cronologia
-window-bookmarks = Preferiti
-window-downloads = Download
-window-settings = Impostazioni…
-window-responsive-design-mode = Modalità design responsivo
-window-show-web-inspector = Mostra Inspector web
-window-terminal = Terminale
 window-more = Altro
 window-zoom = Zoom
 window-zoom-out = Riduci
@@ -84,16 +75,6 @@ window-new-tab-page-cancel = Annulla
 window-new-tab-page-name = Nome
 window-new-tab-page-url = URL
 
-window-ai-summarize-page =
-    { $known ->
-        [yes] Riassumi questa pagina con { $agent }
-       *[no] Riassumi questa pagina con l’agente
-    }
-window-ai-ask-about-page =
-    { $known ->
-        [yes] Chiedi a { $agent } riguardo a questa pagina
-       *[no] Chiedi all’agente riguardo a questa pagina
-    }
 window-ai-explain-selection-inline = Spiega la selezione qui
 window-ai-explain-selection =
     { $known ->
@@ -124,16 +105,11 @@ window-translation-engine-claude = Claude Code
 window-translation-engine-agy = Antigravity
 
 window-split-divider = Larghezza Split View
-window-split-view = Split View
-window-split-stop = Esci da Split View
 window-split-with-current = Split View con il pannello attuale
-window-tab-reload = Ricarica
 window-tab-duplicate = Duplica pannello
-window-tab-copy-url = Copia URL
 window-tab-add-bookmark = Aggiungi segnalibro
 window-tab-remove-bookmark = Rimuovi segnalibro
 window-sleep-tab = Sospendi pannello
-window-close-tab = Chiudi pannello
 window-agent-approval-title = Conferma dell’agente
 window-agent-approval-site = { $agent } vuole “{ $action }” su { $site }
 window-agent-approval-risk = { $agent } vuole fare questo: { $reason }

@@ -8,7 +8,7 @@
 use objc2::rc::Retained;
 use objc2::runtime::Sel;
 use objc2::{DefinedClass, MainThreadOnly, sel};
-use objc2_app_kit::{NSMenu, NSMenuItem, NSPasteboard, NSPasteboardTypeString};
+use objc2_app_kit::{NSMenu, NSPasteboard, NSPasteboardTypeString};
 use objc2_foundation::NSString;
 use objc2_web_kit::WKWebView;
 
@@ -36,7 +36,7 @@ impl WindowController {
         (!url.is_empty()).then_some(url)
     }
 
-    /// Adds the page items for tab `id`, followed by a separator.
+    /// Adds the page items for tab `id`.
     pub(super) fn add_tab_page_items(&self, menu: &NSMenu, id: TabId) {
         let mtm = self.mtm();
         let Some((web_view, scope)) = self.menu_tab_page(id) else {
@@ -48,11 +48,11 @@ impl WindowController {
             .cloned();
         let url = self.menu_tab_url(id);
         let mut items: Vec<(String, Sel)> = vec![
-            (tr!("window-tab-reload"), sel!(reloadTabMenuItem:)),
+            (tr!("menu-reload"), sel!(reloadTabMenuItem:)),
             (tr!("window-tab-duplicate"), sel!(duplicateTabMenuItem:)),
         ];
         if url.is_some() {
-            items.push((tr!("window-tab-copy-url"), sel!(copyTabURLMenuItem:)));
+            items.push((tr!("menu-copy-page-url"), sel!(copyTabURLMenuItem:)));
         }
         if let (Some(url), Some(profile)) = (&url, &profile) {
             let title = if library::is_bookmarked(profile, url) {
@@ -74,7 +74,6 @@ impl WindowController {
             item.setTag(id.tag());
             menu.addItem(&item);
         }
-        menu.addItem(&NSMenuItem::separatorItem(mtm));
     }
 
     pub(super) fn reload_tab(&self, id: TabId) {

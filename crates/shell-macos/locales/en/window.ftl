@@ -9,16 +9,7 @@ window-agent = Agent
 window-agent-open = Open the agent
 window-agent-close = Close the agent
 
-window-new-tab = New Tab
 window-new-tab-label = New Tab
-window-new-window = New Window
-window-history = History
-window-bookmarks = Bookmarks
-window-downloads = Downloads
-window-settings = Settings…
-window-responsive-design-mode = Responsive Design Mode
-window-show-web-inspector = Show Web Inspector
-window-terminal = Terminal
 window-more = More
 window-zoom = Zoom
 window-zoom-out = Zoom out
@@ -84,16 +75,6 @@ window-new-tab-page-cancel = Cancel
 window-new-tab-page-name = Name
 window-new-tab-page-url = URL
 
-window-ai-summarize-page =
-    { $known ->
-        [yes] Summarize This Page with { $agent }
-       *[no] Summarize This Page with the Agent
-    }
-window-ai-ask-about-page =
-    { $known ->
-        [yes] Ask { $agent } About This Page
-       *[no] Ask the Agent About This Page
-    }
 window-ai-explain-selection-inline = Explain Selection Here
 window-ai-explain-selection =
     { $known ->
@@ -124,16 +105,11 @@ window-translation-engine-claude = Claude Code
 window-translation-engine-agy = Antigravity
 
 window-split-divider = Split View width
-window-split-view = Split View
-window-split-stop = Exit Split View
 window-split-with-current = Split View with Current Tab
-window-tab-reload = Reload
 window-tab-duplicate = Duplicate Tab
-window-tab-copy-url = Copy URL
 window-tab-add-bookmark = Add Bookmark
 window-tab-remove-bookmark = Remove Bookmark
 window-sleep-tab = Put Tab to Sleep
-window-close-tab = Close Tab
 window-agent-approval-title = Agent confirmation
 window-agent-approval-site = { $agent } wants to “{ $action }” on { $site }
 window-agent-approval-risk = { $agent } wants to do this: { $reason }

@@ -7,15 +7,15 @@
 use std::cell::{Cell, RefCell};
 
 use objc2::rc::{Retained, Weak};
-use objc2::runtime::ProtocolObject;
+use objc2::runtime::{ProtocolObject, Sel};
 use objc2::{
     ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel,
 };
 use objc2_app_kit::{
     NSAccessibility, NSAccessibilityButtonRole, NSAlert, NSAlertFirstButtonReturn, NSAlertStyle,
     NSBox, NSBoxType, NSButton, NSColor, NSControl, NSEvent, NSFont, NSFontWeightSemibold,
-    NSLayoutConstraintOrientation, NSLineBreakMode, NSMenu, NSModalResponse, NSPopUpButton,
-    NSResponder, NSStackView, NSTextField, NSTitlePosition, NSView, NSWorkspace,
+    NSLayoutConstraintOrientation, NSLineBreakMode, NSMenu, NSMenuItem, NSModalResponse,
+    NSPopUpButton, NSResponder, NSStackView, NSTextField, NSTitlePosition, NSView, NSWorkspace,
 };
 use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURL};
 
@@ -691,7 +691,9 @@ impl WindowController {
         header.view.setAccessibilitySelected(current);
         // SAFETY: The header retains the menu; item targets reference the controller weakly.
         unsafe {
-            header.view.setMenu(Some(&self.space_context_menu(index)));
+            header
+                .view
+                .setMenu(Some(&self.space_context_menu(index, false)));
         };
     }
 
@@ -699,47 +701,29 @@ impl WindowController {
     pub(crate) fn tab_list_context_menu(&self) -> Retained<NSMenu> {
         let mtm = self.mtm();
         let menu = NSMenu::new(mtm);
-        let mut items = vec![(tr!("sidebar-new-tab"), sel!(newTab:))];
+        let mut groups = vec![vec![(tr!("menu-new-tab"), sel!(newTab:))]];
         if !self.is_private() {
-            items.push((tr!("sidebar-folder-new"), sel!(newFolderInCurrentSpace:)));
-            items.push((tr!("spaces-new-space"), sel!(newSpace:)));
+            groups.push(vec![
+                (tr!("sidebar-folder-new"), sel!(newFolderInCurrentSpace:)),
+                (tr!("menu-new-space"), sel!(newSpace:)),
+            ]);
         }
-        for (title, action) in items {
-            let item = menu_item(mtm, &title, None, "");
-            item.set_target_action(self, action);
-            menu.addItem(&item);
-        }
+        add_groups(&menu, self, &groups, None);
         menu
     }
 
-    pub(crate) fn space_context_menu(&self, index: usize) -> Retained<NSMenu> {
+    /// The menu of space `index`'s header, and with Show All Spaces (`on_dot`) of its dot.
+    pub(crate) fn space_context_menu(&self, index: usize, on_dot: bool) -> Retained<NSMenu> {
         let mtm = self.mtm();
         let menu = NSMenu::new(mtm);
         let tag = isize::try_from(index).unwrap_or(isize::MAX);
-        for (title, action) in [
-            (tr!("spaces-new-tab"), sel!(newTabInSpace:)),
-            (tr!("spaces-edit-menu"), sel!(editSpace:)),
-            (tr!("spaces-delete-menu"), sel!(deleteSpace:)),
-            (tr!("spaces-show-working-folder"), sel!(showWorkingFolder:)),
-            (tr!("spaces-new-space"), sel!(newSpace:)),
-        ] {
+        let item = |title: String, action: Sel| {
             let item = menu_item(mtm, &title, None, "");
             item.set_target_action(self, action);
             item.setTag(tag);
-            menu.addItem(&item);
-        }
-        if space::has_several_profiles() {
-            menu.addItem(&objc2_app_kit::NSMenuItem::separatorItem(mtm));
-            for (title, action) in [
-                (tr!("spaces-edit-profile-menu"), sel!(editProfile:)),
-                (tr!("spaces-delete-profile-menu"), sel!(deleteProfile:)),
-            ] {
-                let item = menu_item(mtm, &title, None, "");
-                item.set_target_action(self, action);
-                item.setTag(tag);
-                menu.addItem(&item);
-            }
-        }
+            item
+        };
+        menu.addItem(&item(tr!("menu-new-tab"), sel!(newTabInSpace:)));
         if let Some(space) = space::all().into_iter().nth(index) {
             let recipes = NSMenu::new(mtm);
             super::recipes::fill_recipe_menu(&recipes, Some(&space.id), mtm);
@@ -748,11 +732,35 @@ impl WindowController {
                     item.set_target_action(self, action);
                 }
             }
-            let item = menu_item(mtm, &tr!("spaces-run-recipe"), None, "");
+            let item = menu_item(mtm, &tr!("menu-run-recipe"), None, "");
             item.setSubmenu(Some(&recipes));
-            menu.addItem(&objc2_app_kit::NSMenuItem::separatorItem(mtm));
             menu.addItem(&item);
         }
+        menu.addItem(&NSMenuItem::separatorItem(mtm));
+        menu.addItem(&item(tr!("menu-edit-space"), sel!(editSpace:)));
+        menu.addItem(&item(
+            tr!("spaces-show-working-folder"),
+            sel!(showWorkingFolder:),
+        ));
+        menu.addItem(&NSMenuItem::separatorItem(mtm));
+        menu.addItem(&item(tr!("menu-new-space"), sel!(newSpace:)));
+        if on_dot {
+            menu.addItem(&item(
+                tr!("menu-show-all-spaces"),
+                sel!(toggleProfileSidebarMode:),
+            ));
+        }
+        if space::has_several_profiles() {
+            let profile = NSMenu::new(mtm);
+            profile.addItem(&item(tr!("menu-edit-profile"), sel!(editProfile:)));
+            profile.addItem(&item(tr!("menu-delete-profile"), sel!(deleteProfile:)));
+            let parent = menu_item(mtm, &tr!("spaces-profile-menu"), None, "");
+            parent.setSubmenu(Some(&profile));
+            menu.addItem(&NSMenuItem::separatorItem(mtm));
+            menu.addItem(&parent);
+        }
+        menu.addItem(&NSMenuItem::separatorItem(mtm));
+        menu.addItem(&item(tr!("menu-delete-space"), sel!(deleteSpace:)));
         menu
     }
 
@@ -1595,6 +1603,29 @@ fn note_height(note: &NSTextField, text: &str) -> f64 {
         .cell()
         .map_or(0.0, |cell| cell.cellSizeForBounds(bounds).height);
     text_height.ceil() + EDITOR_KEY_NOTE_GAP
+}
+
+/// Adds `groups` of (title, action) items to `menu`, separated by lines, each item tagged with `tag`.
+pub(super) fn add_groups(
+    menu: &NSMenu,
+    target: &WindowController,
+    groups: &[Vec<(String, Sel)>],
+    tag: Option<isize>,
+) {
+    let mtm = target.mtm();
+    for (index, group) in groups.iter().enumerate() {
+        if index > 0 {
+            menu.addItem(&NSMenuItem::separatorItem(mtm));
+        }
+        for (title, action) in group {
+            let item = menu_item(mtm, title, None, "");
+            item.set_target_action(target, *action);
+            if let Some(tag) = tag {
+                item.setTag(tag);
+            }
+            menu.addItem(&item);
+        }
+    }
 }
 
 #[cfg(test)]

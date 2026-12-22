@@ -39,7 +39,7 @@ thread_local! {
     static EXTENSIONS_MENU: OnceCell<Retained<NSMenu>> = const { OnceCell::new() };
     /// The Space menu, whose list of spaces is rebuilt when spaces change.
     static SPACE_MENU: OnceCell<Retained<NSMenu>> = const { OnceCell::new() };
-    /// View > Run Recipe submenu, repopulated when recipes change.
+    /// Space > Run Recipe submenu, repopulated when recipes change.
     static RECIPES_MENU: OnceCell<Retained<NSMenu>> = const { OnceCell::new() };
 }
 
@@ -66,8 +66,8 @@ pub(crate) fn build_main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     main.addItem(&file_menu(mtm));
     main.addItem(&edit_menu(mtm));
     main.addItem(&view_menu(mtm));
+    main.addItem(&page_menu(mtm));
     main.addItem(&history_menu(mtm));
-    main.addItem(&space_menu(mtm));
     let bookmarks = bookmarks_menu_item(mtm);
     if let Some(menu) = bookmarks.submenu() {
         BOOKMARKS_MENU.with(|m| {
@@ -75,6 +75,7 @@ pub(crate) fn build_main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
         });
     }
     main.addItem(&bookmarks);
+    main.addItem(&space_menu(mtm));
     let extensions = submenu(mtm, &tr!("menu-extensions"), &[]);
     if let Some(menu) = extensions.submenu() {
         EXTENSIONS_MENU.with(|m| {
@@ -135,6 +136,9 @@ fn find_action(menu: &NSMenu, action: Sel) -> Option<Retained<NSMenuItem>> {
     })
 }
 
+/// Tag of `terminal_separator`.
+const TERMINAL_SEPARATOR_TAG: isize = -2;
+
 /// Hides or shows the terminal items in `menu` and its submenus; hidden items ignore their shortcuts.
 pub(crate) fn hide_terminal_items(menu: &NSMenu, hidden: bool) {
     let actions = [
@@ -146,6 +150,7 @@ pub(crate) fn hide_terminal_items(menu: &NSMenu, hidden: bool) {
         if item
             .action()
             .is_some_and(|action| actions.contains(&action))
+            || (item.isSeparatorItem() && item.tag() == TERMINAL_SEPARATOR_TAG)
         {
             item.setHidden(hidden);
         }
@@ -260,6 +265,21 @@ fn app_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
         mtm,
         crate::app::APP_NAME,
         &[
+            item(
+                mtm,
+                &tr!("menu-about"),
+                Some(sel!(orderFrontStandardAboutPanel:)),
+                "",
+            ),
+            NSMenuItem::separatorItem(mtm),
+            item(mtm, &tr!("menu-settings"), Some(sel!(showSettings:)), ","),
+            item(
+                mtm,
+                &tr!("menu-site-permissions"),
+                Some(sel!(showSitePermissions:)),
+                "",
+            ),
+            NSMenuItem::separatorItem(mtm),
             item(mtm, &tr!("menu-hide-app"), Some(sel!(hide:)), "h"),
             with_modifiers(
                 item(
@@ -274,14 +294,6 @@ fn app_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
                 mtm,
                 &tr!("menu-show-all"),
                 Some(sel!(unhideAllApplications:)),
-                "",
-            ),
-            NSMenuItem::separatorItem(mtm),
-            item(mtm, &tr!("menu-settings"), Some(sel!(showSettings:)), ","),
-            item(
-                mtm,
-                &tr!("menu-site-permissions"),
-                Some(sel!(showSitePermissions:)),
                 "",
             ),
             NSMenuItem::separatorItem(mtm),
@@ -318,97 +330,47 @@ fn screenshot_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
 }
 
 fn file_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
-    let mut items = vec![
-        item(mtm, &tr!("menu-new-tab"), Some(sel!(newTab:)), "t"),
-        item(mtm, &tr!("menu-new-window"), Some(sel!(newWindow:)), "n"),
-        with_modifiers(
+    submenu(
+        mtm,
+        &tr!("menu-file"),
+        &[
+            item(mtm, &tr!("menu-new-tab"), Some(sel!(newTab:)), "t"),
+            item(mtm, &tr!("menu-new-window"), Some(sel!(newWindow:)), "n"),
+            with_modifiers(
+                item(
+                    mtm,
+                    &tr!("menu-new-private-window"),
+                    Some(sel!(newPrivateWindow:)),
+                    "n",
+                ),
+                COMMAND_SHIFT,
+            ),
             item(
                 mtm,
-                &tr!("menu-new-private-window"),
-                Some(sel!(newPrivateWindow:)),
-                "n",
+                &tr!("menu-open-location"),
+                Some(sel!(focusAddressBar:)),
+                "l",
             ),
-            COMMAND_SHIFT,
-        ),
-        item(mtm, &tr!("menu-close-tab"), Some(sel!(closeTab:)), "w"),
-        with_modifiers(
+            NSMenuItem::separatorItem(mtm),
+            item(mtm, &tr!("menu-close-tab"), Some(sel!(closeTab:)), "w"),
+            with_modifiers(
+                item(
+                    mtm,
+                    &tr!("menu-close-window"),
+                    Some(sel!(performClose:)),
+                    close_window_key(),
+                ),
+                COMMAND_SHIFT,
+            ),
+            NSMenuItem::separatorItem(mtm),
             item(
                 mtm,
-                &tr!("menu-close-window"),
-                Some(sel!(performClose:)),
-                close_window_key(),
+                &tr!("menu-import-from-browser"),
+                Some(sel!(importFromBrowser:)),
+                "",
             ),
-            COMMAND_SHIFT,
-        ),
-        NSMenuItem::separatorItem(mtm),
-        item(mtm, &tr!("menu-export-pdf"), Some(sel!(exportPDF:)), ""),
-        screenshot_menu(mtm),
-        item(
-            mtm,
-            &tr!("menu-import-from-browser"),
-            Some(sel!(importFromBrowser:)),
-            "",
-        ),
-        item(
-            mtm,
-            &tr!("menu-save-markdown"),
-            Some(sel!(saveMarkdownClip:)),
-            "",
-        ),
-        with_modifiers(
-            item(
-                mtm,
-                &tr!("menu-reopen-closed-tab"),
-                Some(sel!(reopenClosedTab:)),
-                "t",
-            ),
-            COMMAND_SHIFT,
-        ),
-        NSMenuItem::separatorItem(mtm),
-        with_modifiers(
-            item(mtm, &tr!("menu-next-tab"), Some(sel!(selectNextTab:)), "]"),
-            COMMAND_SHIFT,
-        ),
-        with_modifiers(
-            item(
-                mtm,
-                &tr!("menu-previous-tab"),
-                Some(sel!(selectPreviousTab:)),
-                "[",
-            ),
-            COMMAND_SHIFT,
-        ),
-        NSMenuItem::separatorItem(mtm),
-        // The title switches to Unmute Tab in validateMenuItem.
-        with_modifiers(
-            item(
-                mtm,
-                &tr!("sidebar-media-mute"),
-                Some(sel!(toggleActiveTabMute:)),
-                "m",
-            ),
-            COMMAND_SHIFT,
-        ),
-    ];
-    // ⌘1–⌘9 work as shortcuts without appearing in the menu.
-    for number in 1..=9 {
-        let title = if number == 9 {
-            tr!("menu-last-tab")
-        } else {
-            tr!("menu-tab-number", number = number)
-        };
-        let entry = item(
-            mtm,
-            &title,
-            Some(sel!(selectTabByNumber:)),
-            &number.to_string(),
-        );
-        entry.setTag(number);
-        entry.setHidden(true);
-        entry.setAllowsKeyEquivalentWhenHidden(true);
-        items.push(entry);
-    }
-    submenu(mtm, &tr!("menu-file"), &items)
+        ],
+    )
 }
 
 /// Edit actions are handled by the first responder (WKWebView or the address bar).
@@ -515,40 +477,7 @@ fn view_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
                     item(mtm, &tr!("menu-agent"), Some(sel!(toggleChat:)), "a"),
                     NSEventModifierFlags::Command | NSEventModifierFlags::Control,
                 ),
-                recipes_menu_item(mtm),
-                item(
-                    mtm,
-                    &tr!("menu-summarize-page", known = "no", agent = ""),
-                    Some(sel!(summarizePage:)),
-                    "",
-                ),
-                item(
-                    mtm,
-                    &tr!("menu-ask-about-page", known = "no", agent = ""),
-                    Some(sel!(askAboutPage:)),
-                    "",
-                ),
                 NSMenuItem::separatorItem(mtm),
-                item(
-                    mtm,
-                    &tr!("menu-open-location"),
-                    Some(sel!(focusAddressBar:)),
-                    "l",
-                ),
-                item(mtm, &tr!("menu-reload"), Some(sel!(reloadPage:)), "r"),
-                with_modifiers(
-                    item(
-                        mtm,
-                        &tr!("menu-reload-from-origin"),
-                        Some(sel!(reloadFromOrigin:)),
-                        "r",
-                    ),
-                    COMMAND_SHIFT.union(NSEventModifierFlags::Option),
-                ),
-                NSMenuItem::separatorItem(mtm),
-            ])
-            .chain(navigation_and_zoom_items(mtm))
-            .chain([
                 item(
                     mtm,
                     &tr!("menu-command-palette"),
@@ -570,9 +499,10 @@ fn view_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
                     Some(sel!(unsplitTabs:)),
                     "",
                 ),
-            ])
-            .chain(page_tool_items(mtm))
-            .chain([
+                NSMenuItem::separatorItem(mtm),
+                item(mtm, &tr!("menu-zoom-in"), Some(sel!(zoomIn:)), "+"),
+                item(mtm, &tr!("menu-zoom-out"), Some(sel!(zoomOut:)), "-"),
+                item(mtm, &tr!("menu-actual-size"), Some(sel!(actualSize:)), "0"),
                 NSMenuItem::separatorItem(mtm),
                 with_modifiers(
                     item(
@@ -588,52 +518,86 @@ fn view_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     )
 }
 
-/// Reader, translation and ad blocking for the current page, after a separator.
-fn page_tool_items(mtm: MainThreadMarker) -> Vec<Retained<NSMenuItem>> {
-    vec![
-        NSMenuItem::separatorItem(mtm),
-        with_modifiers(
-            item(mtm, &tr!("menu-reader"), Some(sel!(toggleReader:)), "r"),
-            COMMAND_SHIFT,
-        ),
-        item(
-            mtm,
-            &tr!("menu-translate-page"),
-            Some(sel!(translatePage:)),
-            "",
-        ),
-        item(
-            mtm,
-            &tr!("menu-translate-bilingual"),
-            Some(sel!(translatePageBilingual:)),
-            "",
-        ),
-        item(
-            mtm,
-            &tr!("menu-allow-ads-on-site"),
-            Some(sel!(toggleSiteContentBlocking:)),
-            "",
-        ),
-        item(
-            mtm,
-            &tr!("menu-picture-in-picture"),
-            Some(sel!(togglePictureInPicture:)),
-            "",
-        ),
-    ]
-}
-
-/// Back, forward and zoom, with separators around them.
-fn navigation_and_zoom_items(mtm: MainThreadMarker) -> [Retained<NSMenuItem>; 7] {
-    [
-        item(mtm, &tr!("menu-back"), Some(sel!(goBack:)), "["),
-        item(mtm, &tr!("menu-forward"), Some(sel!(goForward:)), "]"),
-        NSMenuItem::separatorItem(mtm),
-        item(mtm, &tr!("menu-zoom-in"), Some(sel!(zoomIn:)), "+"),
-        item(mtm, &tr!("menu-zoom-out"), Some(sel!(zoomOut:)), "-"),
-        item(mtm, &tr!("menu-actual-size"), Some(sel!(actualSize:)), "0"),
-        NSMenuItem::separatorItem(mtm),
-    ]
+/// Actions on the current page.
+fn page_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
+    submenu(
+        mtm,
+        &tr!("menu-page"),
+        &[
+            item(mtm, &tr!("menu-reload"), Some(sel!(reloadPage:)), "r"),
+            with_modifiers(
+                item(
+                    mtm,
+                    &tr!("menu-reload-from-origin"),
+                    Some(sel!(reloadFromOrigin:)),
+                    "r",
+                ),
+                COMMAND_SHIFT.union(NSEventModifierFlags::Option),
+            ),
+            NSMenuItem::separatorItem(mtm),
+            with_modifiers(
+                item(mtm, &tr!("menu-reader"), Some(sel!(toggleReader:)), "r"),
+                COMMAND_SHIFT,
+            ),
+            item(
+                mtm,
+                &tr!("menu-translate-page"),
+                Some(sel!(translatePage:)),
+                "",
+            ),
+            item(
+                mtm,
+                &tr!("menu-translate-bilingual"),
+                Some(sel!(translatePageBilingual:)),
+                "",
+            ),
+            NSMenuItem::separatorItem(mtm),
+            item(
+                mtm,
+                &tr!("menu-summarize-page", known = "no", agent = ""),
+                Some(sel!(summarizePage:)),
+                "",
+            ),
+            item(
+                mtm,
+                &tr!("menu-ask-about-page", known = "no", agent = ""),
+                Some(sel!(askAboutPage:)),
+                "",
+            ),
+            NSMenuItem::separatorItem(mtm),
+            item(
+                mtm,
+                &tr!("menu-allow-ads-on-site"),
+                Some(sel!(toggleSiteContentBlocking:)),
+                "",
+            ),
+            item(
+                mtm,
+                &tr!("menu-picture-in-picture"),
+                Some(sel!(togglePictureInPicture:)),
+                "",
+            ),
+            // The title switches to Unmute Tab in validateMenuItem.
+            with_modifiers(
+                item(
+                    mtm,
+                    &tr!("sidebar-media-mute"),
+                    Some(sel!(toggleActiveTabMute:)),
+                    "m",
+                ),
+                COMMAND_SHIFT,
+            ),
+            NSMenuItem::separatorItem(mtm),
+            item(
+                mtm,
+                &tr!("menu-save-markdown"),
+                Some(sel!(saveMarkdownClip:)),
+                "",
+            ),
+            item(mtm, &tr!("menu-export-pdf"), Some(sel!(exportPDF:)), ""),
+            screenshot_menu(mtm),
+        ],
+    )
 }
 
 /// Edit and delete act on the current tab's space and its profile. Tag -1 distinguishes these items from the
@@ -664,16 +628,17 @@ fn space_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
         NSMenuItem::separatorItem(mtm),
         NSMenuItem::separatorItem(mtm),
         item(mtm, &tr!("menu-edit-space"), Some(sel!(editSpace:)), ""),
-        item(mtm, &tr!("menu-delete-space"), Some(sel!(deleteSpace:)), ""),
-        NSMenuItem::separatorItem(mtm),
         item(
             mtm,
             &tr!("spaces-show-working-folder"),
             Some(sel!(showWorkingFolder:)),
             "",
         ),
+        recipes_menu_item(mtm),
         NSMenuItem::separatorItem(mtm),
         item(mtm, &tr!("menu-edit-profile"), Some(sel!(editProfile:)), ""),
+        NSMenuItem::separatorItem(mtm),
+        item(mtm, &tr!("menu-delete-space"), Some(sel!(deleteSpace:)), ""),
         item(
             mtm,
             &tr!("menu-delete-profile"),
@@ -743,13 +708,26 @@ fn history_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
         mtm,
         &tr!("menu-history"),
         &[
+            item(mtm, &tr!("menu-back"), Some(sel!(goBack:)), "["),
+            item(mtm, &tr!("menu-forward"), Some(sel!(goForward:)), "]"),
+            NSMenuItem::separatorItem(mtm),
+            with_modifiers(
+                item(
+                    mtm,
+                    &tr!("menu-reopen-closed-tab"),
+                    Some(sel!(reopenClosedTab:)),
+                    "t",
+                ),
+                COMMAND_SHIFT,
+            ),
+            recently_closed_item(mtm),
+            NSMenuItem::separatorItem(mtm),
             item(
                 mtm,
                 &tr!("menu-show-all-history"),
                 Some(sel!(showHistory:)),
                 "y",
             ),
-            recently_closed_item(mtm),
             NSMenuItem::separatorItem(mtm),
             with_modifiers(
                 item(
@@ -791,26 +769,57 @@ fn bookmarks_menu_item(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
 
 /// AppKit appends the list of open windows.
 fn window_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
-    submenu(
-        mtm,
-        &tr!("menu-window"),
-        &[
+    let mut items = vec![
+        item(
+            mtm,
+            &tr!("menu-minimize"),
+            Some(sel!(performMiniaturize:)),
+            "m",
+        ),
+        item(mtm, &tr!("menu-zoom"), Some(sel!(performZoom:)), ""),
+        NSMenuItem::separatorItem(mtm),
+        with_modifiers(
             item(
                 mtm,
-                &tr!("menu-minimize"),
-                Some(sel!(performMiniaturize:)),
-                "m",
+                &tr!("menu-previous-tab"),
+                Some(sel!(selectPreviousTab:)),
+                "[",
             ),
-            item(mtm, &tr!("menu-zoom"), Some(sel!(performZoom:)), ""),
-            NSMenuItem::separatorItem(mtm),
-            item(
-                mtm,
-                &tr!("menu-bring-all-to-front"),
-                Some(sel!(arrangeInFront:)),
-                "",
-            ),
-        ],
-    )
+            COMMAND_SHIFT,
+        ),
+        with_modifiers(
+            item(mtm, &tr!("menu-next-tab"), Some(sel!(selectNextTab:)), "]"),
+            COMMAND_SHIFT,
+        ),
+    ];
+    // ⌘1–⌘9 work as shortcuts without appearing in the menu.
+    for number in 1..=9 {
+        let title = if number == 9 {
+            tr!("menu-last-tab")
+        } else {
+            tr!("menu-tab-number", number = number)
+        };
+        let entry = item(
+            mtm,
+            &title,
+            Some(sel!(selectTabByNumber:)),
+            &number.to_string(),
+        );
+        entry.setTag(number);
+        entry.setHidden(true);
+        entry.setAllowsKeyEquivalentWhenHidden(true);
+        items.push(entry);
+    }
+    items.extend([
+        NSMenuItem::separatorItem(mtm),
+        item(
+            mtm,
+            &tr!("menu-bring-all-to-front"),
+            Some(sel!(arrangeInFront:)),
+            "",
+        ),
+    ]);
+    submenu(mtm, &tr!("menu-window"), &items)
 }
 
 fn develop_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
@@ -836,6 +845,7 @@ fn develop_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
                 ),
                 COMMAND_OPTION,
             ),
+            terminal_separator(mtm),
             with_modifiers(
                 item(
                     mtm,
@@ -866,4 +876,11 @@ fn develop_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
             closed_terminals_item(mtm),
         ],
     )
+}
+
+/// A separator above terminal items, hidden with them.
+pub(crate) fn terminal_separator(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
+    let separator = NSMenuItem::separatorItem(mtm);
+    separator.setTag(TERMINAL_SEPARATOR_TAG);
+    separator
 }

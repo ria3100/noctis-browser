@@ -9,16 +9,7 @@ window-agent = 智能体
 window-agent-open = 打开智能体
 window-agent-close = 关闭智能体
 
-window-new-tab = 新建标签页
 window-new-tab-label = 新标签页
-window-new-window = 新建窗口
-window-history = 历史记录
-window-bookmarks = 书签
-window-downloads = 下载项
-window-settings = 设置…
-window-responsive-design-mode = 响应式设计模式
-window-show-web-inspector = 显示网页检查器
-window-terminal = 终端
 window-more = 更多
 window-zoom = 缩放
 window-zoom-out = 缩小
@@ -84,16 +75,6 @@ window-new-tab-page-cancel = 取消
 window-new-tab-page-name = 名称
 window-new-tab-page-url = URL
 
-window-ai-summarize-page =
-    { $known ->
-        [yes] 用 { $agent } 总结此页面
-       *[no] 用智能体总结此页面
-    }
-window-ai-ask-about-page =
-    { $known ->
-        [yes] 向 { $agent } 询问此页面
-       *[no] 向智能体询问此页面
-    }
 window-ai-explain-selection-inline = 在此解释所选内容
 window-ai-explain-selection =
     { $known ->
@@ -124,16 +105,11 @@ window-translation-engine-claude = Claude Code
 window-translation-engine-agy = Antigravity
 
 window-split-divider = 分屏浏览宽度
-window-split-view = 分屏浏览
-window-split-stop = 退出分屏浏览
 window-split-with-current = 与当前标签页分屏浏览
-window-tab-reload = 重新载入
 window-tab-duplicate = 复制标签页
-window-tab-copy-url = 拷贝 URL
 window-tab-add-bookmark = 添加书签
 window-tab-remove-bookmark = 移除书签
 window-sleep-tab = 让标签页休眠
-window-close-tab = 关闭标签页
 window-agent-approval-title = 智能体确认
 window-agent-approval-site = { $agent } 想在 { $site } 上“{ $action }”
 window-agent-approval-risk = { $agent } 想执行以下操作：{ $reason }

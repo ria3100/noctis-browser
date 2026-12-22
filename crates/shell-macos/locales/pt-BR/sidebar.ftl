@@ -1,4 +1,3 @@
-sidebar-new-tab = Nova Aba
 sidebar-close-tab = Fechar Aba
 sidebar-pin-tab = Fixar Aba
 sidebar-unpin-tab = Desafixar Aba

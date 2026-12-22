@@ -9,16 +9,7 @@ window-agent = エージェント
 window-agent-open = エージェントを開く
 window-agent-close = エージェントを閉じる
 
-window-new-tab = 新規タブ
 window-new-tab-label = 新しいタブ
-window-new-window = 新規ウィンドウ
-window-history = 履歴
-window-bookmarks = ブックマーク
-window-downloads = ダウンロード
-window-settings = 設定…
-window-responsive-design-mode = レスポンシブデザインモード
-window-show-web-inspector = Web インスペクタを表示
-window-terminal = ターミナル
 window-more = その他
 window-zoom = ズーム
 window-zoom-out = 縮小
@@ -82,16 +73,6 @@ window-new-tab-page-cancel = キャンセル
 window-new-tab-page-name = 名前
 window-new-tab-page-url = URL
 
-window-ai-summarize-page =
-    { $known ->
-        [yes] このページを { $agent } で要約
-       *[no] このページをエージェントで要約
-    }
-window-ai-ask-about-page =
-    { $known ->
-        [yes] このページについて { $agent } に質問
-       *[no] このページについてエージェントに質問
-    }
 window-ai-explain-selection-inline = 選択した部分をその場で解説
 window-ai-explain-selection =
     { $known ->
@@ -120,16 +101,11 @@ window-translation-engine-claude = Claude Code
 window-translation-engine-agy = Antigravity
 
 window-split-divider = Split View の幅
-window-split-view = Split View
-window-split-stop = Split View をやめる
 window-split-with-current = 表示中のタブと Split View
-window-tab-reload = 再読み込み
 window-tab-duplicate = タブを複製
-window-tab-copy-url = URL をコピー
 window-tab-add-bookmark = ブックマークに追加
 window-tab-remove-bookmark = ブックマークから削除
 window-sleep-tab = タブをスリープ
-window-close-tab = タブを閉じる
 window-agent-approval-title = エージェントの確認
 window-agent-approval-site = { $agent } が { $site } で「{ $action }」をしようとしています
 window-agent-approval-risk = { $agent } が次の操作をしようとしています: { $reason }

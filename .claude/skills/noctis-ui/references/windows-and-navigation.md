@@ -124,8 +124,8 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   (`space_mark`; a profile's the strongest of its spaces', `stronger`): `Dot::Attention` (an agent awaiting confirmation, `agent::awaits_approval`, or a terminal needing attention), else `Dot::Busy`,
   else `Dot::Unread` (spaces whose tab posted a site notification while no key window of the active app
   showed them, cleared by `note_space_seen`). The tooltip and VoiceOver label are `spaces-strip-item` with the mark (for a profile, `spaces-strip-profile` as the name). The row scrolls the current dot into view when the current space or its width changes; scrolling and rearranging call `sync_space_strip_hover`.
-  A dot's menu is the space header's (`space_context_menu`) plus a separator and Show All Spaces for its profile; a profile's dot has
-  New Space… (`newSpaceInProfile:`), Edit Profile…, Delete Profile…, a separator and Show All Spaces, all tagged with its first space's
+  A dot's menu is the space header's (`space_context_menu(index, true)`, which adds Show All Spaces for its profile after New Space…); a profile's dot has
+  New Space… (`newSpaceInProfile:`) and Show All Spaces | Edit Profile… | Delete Profile…, all tagged with its first space's
   index; the scroll view, its document and "+" share `space_strip_menu` (New Space…, Show All Spaces for the current profile).
 - A space without tabs gets a new tab page when it becomes current (`open_space_page`, remembered in `auto_tab`), closed by `left_space` if
   unused when the window moves to another space.
@@ -156,9 +156,10 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
 - Same-site stacks (`window/site_stacks.rs`): tabs outside pinned and folders are grouped by host name when there are 3 or more (once grouped, kept down to 2).
   Headers use the same `FolderHeaderView` and height as folder headers: favicon, name, count, arrow. Tabs inside are indented by `FOLDER_INDENT`,
   with the header name stripped from their titles. Collapsed state is per window and not saved. Settings are NSUserDefaults `TabStacks` (default on) and `TabStacksNever`.
-- Space header context menu (`space_context_menu`, `window/spaces.rs`; also on the space dots): new tab, edit, delete, Show Working Folder in Finder, new space,
-  then Edit Profile… and Delete Profile… only when there are several profiles (`space::has_several_profiles`), then run recipe.
-  The Space menu bar menu always has Edit Profile…; Delete Profile… is disabled with one profile (`validateMenuItem:`). It also has
+- Space header context menu (`space_context_menu`, `window/spaces.rs`; also on the space dots): New Tab, Run Recipe | Edit Space…, Show Working Folder in Finder |
+  New Space… | a Profile submenu with Edit Profile… and Delete Profile… only when there are several profiles (`space::has_several_profiles`) | Delete Space….
+  The Space menu bar menu (New Space… | Previous/Next | the spaces | Edit Space…, Show Working Folder, Run Recipe | Edit Profile… | Delete Space…, Delete Profile…)
+  always has Edit Profile…; Delete Profile… is disabled with one profile (`validateMenuItem:`). It also has
   Previous Space (⌃⌘[) and Next Space (⌃⌘]; `space::step`, disabled at either end) and the list of spaces (`menu::refresh_space_menu`,
   rebuilt in `spaces_changed`; section headers per profile when there are several; `switchToSpace:` with the space index as tag, checked in
   `validate_space_item`).
@@ -173,8 +174,11 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
 - Delete Space / Delete Profile confirmations (`confirm_deletion`): warning alerts with Delete and Cancel, Cancel the default (`cancel_by_default`).
 - Where spaces of every profile are listed, `space::space_label` adds the profile's name while there are several profiles; places that choose a profile
   (Clear Browsing Data, import, extension settings) hide the choice while there is one.
-  Empty space in the tab list (`tab_list_context_menu`, set on the list's document and scroll views): new tab, new folder, new space (only new tab in private windows).
-- Tab row context menu (`tab_context_menu`, `window/split.rs`): page items first (`add_tab_page_items`, `window/tab_menu.rs`: reload, duplicate, copy URL, add/remove bookmark, mute/unmute), then Split View, pin, folder, sleep, close.
+  Empty space in the tab list (`tab_list_context_menu`, set on the list's document and scroll views): New Tab | New Folder…, New Space… (only New Tab in private windows).
+- Context menus list frequent items first, then editing and organizing, then closing and deleting (an irreversible delete last), separated by lines when they have three or more items
+  (`spaces::add_groups` builds grouped menus). The same action uses the same `menu-*` string as the menu bar and the "…" menu.
+- Tab row context menu (`tab_context_menu`, `window/split.rs`): page items first (`add_tab_page_items`, `window/tab_menu.rs`: reload, duplicate, copy page URL, add/remove bookmark, mute/unmute) and Split View | pin, folder, sleep | close.
+  A site group header: Move to New Folder, Never Group This Site | Close All. History and bookmark lists (`library.rs`): open, copy URL | delete (history) or rename | delete (bookmarks).
 - Split View (`window/split.rs`): starting it (View > Split View, ⌃⌘V, which also ends it; View > Exit Split View) opens a new tab to the right of the current tab and pairs them (the new tab page overlays only the right side). Dragging a sidebar tab onto the outer `PAGE_EDGE_FRACTION` of the page (`window/tab_drag.rs`) highlights the half it will take with an accent-tinted `NSBox` and pairs it with the tab shown before the drag.
   Each tab's web view lives in a per-tab container (`tab_host` in `tabs.rs`) placed on the panel; in Split View the containers occupy the left and right halves of the panel
   (because the Web Inspector is positioned to match the web view's parent size; show/hide and corner rounding are also applied to the container).
@@ -271,7 +275,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   the list and edit sheet in the "Agent" settings pane (「エージェント」) are in `window/agent_prompt_settings.rs`). Not shown for external agents.
 - Agent recipes (`agent_recipes.rs` saves them in each space's folder, `spaces/<id>/recipes.json`; running and scheduled runs are in `window/recipes.rs`;
   the "Recipes" (「レシピ」) list, edit sheet, and variable-prompt sheet in the "Agent" settings pane are in `window/recipe_settings.rs`).
-  Entry points are View > Run Recipe (「表示」>「レシピを実行」; `RECIPES_MENU` in `menu.rs`, rebuilt by `recipes_changed` when recipes change;
+  Entry points are Space > Run Recipe (「表示」>「レシピを実行」; `RECIPES_MENU` in `menu.rs`, rebuilt by `recipes_changed` when recipes change;
   the command palette collects items from the menu bar, so recipes appear there too) and "Run Recipe" in the context menu of a space header in the sidebar
   (only that space's recipes). The agent column's "…" menu has "Make This Conversation a Recipe…" (「この会話をレシピにする…」).
 - "External Agents" (「外部のエージェント」) in the "Agent" settings pane (`window/agent_client_settings.rs`). After the Allow agent connections switch, "Default space" (「既定のスペース」) is a popup of spaces
@@ -292,8 +296,9 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
 - The row below the input (`INPUT_BOTTOM_ROW_HEIGHT` 34pt) has, from the left, the attach-tab button (`paperclip`),
   the attached tabs (small buttons in an `NSStackView`; clicking removes one), and the send button at the right end.
   Only tabs in the session's space can be attached. Sent messages show the attached tab titles in small text.
-- "Summarize This Page with AI" and "Ask AI About This Page" (「このページを AI で要約」「このページについて AI に質問」) are in the View menu and the page context
-  menu (`willOpenMenu:withEvent:` in `PageWebView`). With text selected, "Have AI Explain the Selection" (「選択した部分を AI に説明してもらう」) also appears.
+- "Summarize This Page with AI" and "Ask AI About This Page" (「このページを AI で要約」「このページについて AI に質問」) are in the Page menu and, with Translate Page, at the end of the page context
+  menu over an empty part of the page only (`add_page_menu_items` from `willOpenMenu:withEvent:` in `PageWebView`; detected by WebKit's Reload item). With text selected, the two explain items
+  go at the top (after Preview Link), followed by a separator.
   Not shown and unavailable in private windows.
 - "Delegate Browser Actions to Haiku" (「ブラウザの操作を Haiku に任せる」) in the "…" menu (Claude Code only, a checkmark toggle) keeps the conversation on the selected model
   and delegates page actions to a Haiku subagent. Delegated calls appear in the chat as "Delegating actions to Haiku" (「Haiku に操作を任せる」).
@@ -304,7 +309,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
 
 ### Responsive design mode (`window/responsive.rs`)
 
-- Entered and exited for the current tab from the Develop menu (「開発」) and the toolbar's "…" (⌥⌘R). State is per tab.
+- Entered and exited for the current tab from the Develop menu (「開発」, ⌥⌘R). State is per tab.
 - A device bar appears at the top of the page panel (device, width × height, orientation, screen scale, iPhone User Agent, exit),
   and the web view is resized to the device and centered. Devices larger than the panel are scaled down with `_setViewScale:`,
   and devicePixelRatio is restored with `_setOverrideDeviceScaleFactor:` (both private APIs).

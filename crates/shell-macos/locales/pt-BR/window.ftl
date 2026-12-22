@@ -9,16 +9,7 @@ window-agent = Agente
 window-agent-open = Abrir o agente
 window-agent-close = Fechar o agente
 
-window-new-tab = Nova Aba
 window-new-tab-label = Nova Aba
-window-new-window = Nova Janela
-window-history = Histórico
-window-bookmarks = Favoritos
-window-downloads = Downloads
-window-settings = Ajustes…
-window-responsive-design-mode = Modo de Design Responsivo
-window-show-web-inspector = Mostrar Inspetor da Web
-window-terminal = Terminal
 window-more = Mais
 window-zoom = Zoom
 window-zoom-out = Reduzir
@@ -84,16 +75,6 @@ window-new-tab-page-cancel = Cancelar
 window-new-tab-page-name = Nome
 window-new-tab-page-url = URL
 
-window-ai-summarize-page =
-    { $known ->
-        [yes] Resumir Esta Página com { $agent }
-       *[no] Resumir Esta Página com o Agente
-    }
-window-ai-ask-about-page =
-    { $known ->
-        [yes] Perguntar a { $agent } sobre Esta Página
-       *[no] Perguntar ao Agente sobre Esta Página
-    }
 window-ai-explain-selection-inline = Explicar Seleção Aqui
 window-ai-explain-selection =
     { $known ->
@@ -124,16 +105,11 @@ window-translation-engine-claude = Claude Code
 window-translation-engine-agy = Antigravity
 
 window-split-divider = Largura da Split View
-window-split-view = Split View
-window-split-stop = Sair da Split View
 window-split-with-current = Split View com a Aba Atual
-window-tab-reload = Recarregar
 window-tab-duplicate = Duplicar Aba
-window-tab-copy-url = Copiar URL
 window-tab-add-bookmark = Adicionar Favorito
 window-tab-remove-bookmark = Remover Favorito
 window-sleep-tab = Suspender Aba
-window-close-tab = Fechar Aba
 window-agent-approval-title = Confirmação do agente
 window-agent-approval-site = { $agent } quer “{ $action }” em { $site }
 window-agent-approval-risk = { $agent } quer fazer isto: { $reason }

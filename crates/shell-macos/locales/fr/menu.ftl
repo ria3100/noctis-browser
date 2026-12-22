@@ -1,3 +1,4 @@
+menu-about = À propos de Noctis
 menu-hide-app = Masquer Noctis
 menu-hide-others = Masquer les autres
 menu-show-all = Tout afficher
@@ -66,6 +67,8 @@ menu-translate-bilingual = Traduire à côté de l’original
 menu-allow-ads-on-site = Ne pas bloquer les publicités sur ce site
 menu-picture-in-picture = Image dans l’image
 menu-show-downloads = Afficher les téléchargements
+
+menu-page = Page
 
 menu-history = Historique
 menu-show-all-history = Afficher tout l’historique

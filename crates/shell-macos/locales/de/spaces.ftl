@@ -1,8 +1,6 @@
 spaces-personal = Persönlich
 spaces-main = Haupt
 
-spaces-new-tab = Neuer Tab
-spaces-new-space = Neuer Space …
 spaces-new-tab-in-named-space = Neuen Tab in „{ $name }“ öffnen
 # VoiceOver label of a space heading; pressing it makes the space current.
 spaces-header-accessibility = { $name }, Space
@@ -17,10 +15,6 @@ spaces-strip-item =
         [unread] { $name }, ungelesene Mitteilungen
        *[none] { $name }
     }
-spaces-edit-menu = Space bearbeiten …
-spaces-delete-menu = Space löschen …
-spaces-run-recipe = Rezept ausführen
-
 spaces-new-title = Neuer Space
 spaces-create = Erstellen
 spaces-edit-title = Space bearbeiten
@@ -51,6 +45,7 @@ spaces-delete-description-keep-data = Die Tabs in diesem Space werden geschlosse
 spaces-delete = Löschen
 
 spaces-show-working-folder = Arbeitsordner im Finder zeigen
+spaces-profile-menu = Profil
 spaces-working-folder-failed = Der Arbeitsordner konnte nicht erstellt werden
 spaces-key-change-failed = Der Schlüssel konnte nicht geändert werden
 spaces-key-change-folder-exists = Unter { $path } gibt es bereits ein Objekt, daher wurde der Arbeitsordner nicht umbenannt. Der Schlüssel wurde nicht geändert.
@@ -70,8 +65,6 @@ spaces-profile-key-taken = Ein anderes Profil verwendet diesen Schlüssel bereit
 spaces-profile-key-folder-exists = In ~/.noctis gibt es bereits einen Ordner mit diesem Schlüssel.
 spaces-profile-edit-title = Profil bearbeiten
 spaces-profile-editor-description = Spaces in diesem Profil: { $spaces }. Sie teilen Anmeldungen (Cookies), Verlauf und Lesezeichen.
-spaces-edit-profile-menu = Profil bearbeiten …
-spaces-delete-profile-menu = Profil löschen …
 spaces-profile-delete-last = Das letzte Profil kann nicht gelöscht werden
 spaces-profile-delete-title = Profil „{ $name }“ löschen?
 spaces-profile-delete-description =

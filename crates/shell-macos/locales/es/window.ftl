@@ -9,16 +9,7 @@ window-agent = Agente
 window-agent-open = Abrir el agente
 window-agent-close = Cerrar el agente
 
-window-new-tab = Nueva pestaña
 window-new-tab-label = Nueva pestaña
-window-new-window = Nueva ventana
-window-history = Historial
-window-bookmarks = Marcadores
-window-downloads = Descargas
-window-settings = Ajustes…
-window-responsive-design-mode = Modo de diseño adaptable
-window-show-web-inspector = Mostrar inspector web
-window-terminal = Terminal
 window-more = Más
 window-zoom = Zoom
 window-zoom-out = Reducir
@@ -84,16 +75,6 @@ window-new-tab-page-cancel = Cancelar
 window-new-tab-page-name = Nombre
 window-new-tab-page-url = URL
 
-window-ai-summarize-page =
-    { $known ->
-        [yes] Resumir esta página con { $agent }
-       *[no] Resumir esta página con el agente
-    }
-window-ai-ask-about-page =
-    { $known ->
-        [yes] Preguntar a { $agent } sobre esta página
-       *[no] Preguntar al agente sobre esta página
-    }
 window-ai-explain-selection-inline = Explicar la selección aquí
 window-ai-explain-selection =
     { $known ->
@@ -124,16 +105,11 @@ window-translation-engine-claude = Claude Code
 window-translation-engine-agy = Antigravity
 
 window-split-divider = Anchura de Split View
-window-split-view = Split View
-window-split-stop = Salir de Split View
 window-split-with-current = Split View con la pestaña actual
-window-tab-reload = Volver a cargar
 window-tab-duplicate = Duplicar pestaña
-window-tab-copy-url = Copiar URL
 window-tab-add-bookmark = Añadir marcador
 window-tab-remove-bookmark = Eliminar marcador
 window-sleep-tab = Suspender pestaña
-window-close-tab = Cerrar pestaña
 window-agent-approval-title = Confirmación del agente
 window-agent-approval-site = { $agent } quiere “{ $action }” en { $site }
 window-agent-approval-risk = { $agent } quiere hacer esto: { $reason }

@@ -1,4 +1,3 @@
-sidebar-new-tab = 新建标签页
 sidebar-close-tab = 关闭标签页
 sidebar-pin-tab = 固定标签页
 sidebar-unpin-tab = 取消固定标签页

@@ -1,8 +1,6 @@
 spaces-personal = 개인
 spaces-main = 메인
 
-spaces-new-tab = 새로운 탭
-spaces-new-space = 새로운 스페이스…
 spaces-new-tab-in-named-space = ‘{ $name }’에서 새로운 탭 열기
 # VoiceOver label of a space heading; pressing it makes the space current.
 spaces-header-accessibility = { $name }, 스페이스
@@ -17,10 +15,6 @@ spaces-strip-item =
         [unread] { $name }, 읽지 않은 알림
        *[none] { $name }
     }
-spaces-edit-menu = 스페이스 편집…
-spaces-delete-menu = 스페이스 삭제…
-spaces-run-recipe = 레시피 실행
-
 spaces-new-title = 새로운 스페이스
 spaces-create = 생성
 spaces-edit-title = 스페이스 편집
@@ -51,6 +45,7 @@ spaces-delete-description-keep-data = 이 스페이스의 탭이 닫히고, 실�
 spaces-delete = 삭제
 
 spaces-show-working-folder = Finder에서 작업 폴더 보기
+spaces-profile-menu = 프로필
 spaces-working-folder-failed = 작업 폴더를 만들 수 없습니다
 spaces-key-change-failed = 키를 변경할 수 없습니다
 spaces-key-change-folder-exists = { $path }에 이미 항목이 있어 작업 폴더의 이름을 바꾸지 않았습니다. 키는 변경되지 않았습니다.
@@ -70,8 +65,6 @@ spaces-profile-key-taken = 다른 프로필이 이미 이 키를 사용하고 �
 spaces-profile-key-folder-exists = ~/.noctis에 이 키의 폴더가 이미 있습니다.
 spaces-profile-edit-title = 프로필 편집
 spaces-profile-editor-description = 이 프로필의 스페이스: { $spaces }. 로그인 상태(쿠키), 방문 기록, 책갈피를 공유합니다.
-spaces-edit-profile-menu = 프로필 편집…
-spaces-delete-profile-menu = 프로필 삭제…
 spaces-profile-delete-last = 마지막 프로필은 삭제할 수 없습니다
 spaces-profile-delete-title = 프로필 ‘{ $name }’을(를) 삭제하겠습니까?
 spaces-profile-delete-description =

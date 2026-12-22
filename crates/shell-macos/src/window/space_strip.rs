@@ -172,7 +172,7 @@ impl WindowController {
         scroll.setDocumentView(Some(&document));
         scroll.setTranslatesAutoresizingMaskIntoConstraints(false);
         scroll.setAccessibilityLabel(Some(&NSString::from_str(&tr!("spaces-strip"))));
-        let label = tr!("spaces-new-space");
+        let label = tr!("menu-new-space");
         let add = HoverButton::new(mtm, &label, self, sel!(newSpace:));
         add.setImage(crate::ui::symbol_image("plus", &label).as_deref());
         let menu = self.space_strip_menu();
@@ -418,10 +418,7 @@ impl WindowController {
         layout: DotLayout,
     ) {
         let label = space::space_label(space);
-        let tag = isize::try_from(index).unwrap_or(isize::MAX);
-        let menu = self.space_context_menu(index);
-        menu.addItem(&NSMenuItem::separatorItem(self.mtm()));
-        menu.addItem(&self.show_all_spaces_item(sel!(toggleProfileSidebarMode:), tag));
+        let menu = self.space_context_menu(index, true);
         self.finish_strip_item(item, &menu, is_current, layout, &label);
     }
 
@@ -439,18 +436,19 @@ impl WindowController {
         };
         let tag = isize::try_from(first).unwrap_or(isize::MAX);
         let menu = NSMenu::new(self.mtm());
-        for (title, action) in [
-            (tr!("spaces-new-space"), sel!(newSpaceInProfile:)),
-            (tr!("spaces-edit-profile-menu"), sel!(editProfile:)),
-            (tr!("spaces-delete-profile-menu"), sel!(deleteProfile:)),
-        ] {
-            let entry = menu_item(self.mtm(), &title, None, "");
-            entry.set_target_action(self, action);
-            entry.setTag(tag);
-            menu.addItem(&entry);
-        }
-        menu.addItem(&NSMenuItem::separatorItem(self.mtm()));
-        menu.addItem(&self.show_all_spaces_item(sel!(toggleProfileSidebarMode:), tag));
+        super::spaces::add_groups(
+            &menu,
+            self,
+            &[
+                vec![
+                    (tr!("menu-new-space"), sel!(newSpaceInProfile:)),
+                    (tr!("menu-show-all-spaces"), sel!(toggleProfileSidebarMode:)),
+                ],
+                vec![(tr!("menu-edit-profile"), sel!(editProfile:))],
+                vec![(tr!("menu-delete-profile"), sel!(deleteProfile:))],
+            ],
+            Some(tag),
+        );
         let label = profile_label(profile, spaces);
         self.finish_strip_item(item, &menu, is_current, layout, &label);
     }
@@ -592,7 +590,7 @@ impl WindowController {
     /// The menu of the row's empty part and of New Space.
     fn space_strip_menu(&self) -> Retained<NSMenu> {
         let menu = NSMenu::new(self.mtm());
-        let new_space = menu_item(self.mtm(), &tr!("spaces-new-space"), None, "");
+        let new_space = menu_item(self.mtm(), &tr!("menu-new-space"), None, "");
         new_space.set_target_action(self, sel!(newSpace:));
         menu.addItem(&new_space);
         menu.addItem(&self.show_all_spaces_item(sel!(toggleSidebarMode:), 0));

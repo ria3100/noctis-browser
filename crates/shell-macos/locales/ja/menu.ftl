@@ -1,3 +1,4 @@
+menu-about = Noctis について
 menu-hide-app = Noctis を隠す
 menu-hide-others = ほかを隠す
 menu-show-all = すべてを表示
@@ -66,6 +67,8 @@ menu-translate-bilingual = 原文と訳文を並べて翻訳
 menu-allow-ads-on-site = このサイトで広告をブロックしない
 menu-picture-in-picture = ピクチャ・イン・ピクチャ
 menu-show-downloads = ダウンロードを表示
+
+menu-page = ページ
 
 menu-history = 履歴
 menu-show-all-history = すべての履歴を表示

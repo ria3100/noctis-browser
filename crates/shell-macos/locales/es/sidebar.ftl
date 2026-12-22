@@ -1,4 +1,3 @@
-sidebar-new-tab = Nueva pestaña
 sidebar-close-tab = Cerrar pestaña
 sidebar-pin-tab = Fijar pestaña
 sidebar-unpin-tab = No fijar pestaña

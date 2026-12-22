@@ -1,4 +1,3 @@
-sidebar-new-tab = Neuer Tab
 sidebar-close-tab = Tab schließen
 sidebar-pin-tab = Tab fixieren
 sidebar-unpin-tab = Tab lösen

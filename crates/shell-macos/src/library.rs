@@ -19,11 +19,11 @@ use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAlert, NSAutoresizingMaskOptions, NSBezelStyle, NSButton, NSColor, NSControlStateValueOn,
-    NSControlTextEditingDelegate, NSFont, NSLineBreakMode, NSMenu, NSModalResponse, NSPasteboard,
-    NSPasteboardTypeString, NSPopUpButton, NSScrollView, NSSearchField, NSTableColumn, NSTableView,
-    NSTableViewDataSource, NSTableViewDelegate, NSTableViewStyle, NSTextField,
-    NSUserInterfaceItemIdentification, NSView, NSViewBoundsDidChangeNotification, NSWindow,
-    NSWindowDidDeminiaturizeNotification, NSWindowStyleMask,
+    NSControlTextEditingDelegate, NSFont, NSLineBreakMode, NSMenu, NSMenuItem, NSModalResponse,
+    NSPasteboard, NSPasteboardTypeString, NSPopUpButton, NSScrollView, NSSearchField,
+    NSTableColumn, NSTableView, NSTableViewDataSource, NSTableViewDelegate, NSTableViewStyle,
+    NSTextField, NSUserInterfaceItemIdentification, NSView, NSViewBoundsDidChangeNotification,
+    NSWindow, NSWindowDidDeminiaturizeNotification, NSWindowStyleMask,
 };
 use objc2_foundation::{
     NSCalendar, NSDate, NSDateFormatter, NSDateFormatterStyle, NSIndexSet, NSInteger, NSLocale,
@@ -1088,24 +1088,33 @@ impl LibraryWindow {
     fn make_context_menu(&self) -> Retained<NSMenu> {
         let mtm = self.mtm();
         let menu = NSMenu::new(mtm);
-        let items: Vec<(String, Sel)> = match self.ivars().kind {
+        let open = vec![
+            (tr!("library-open-in-new-tab"), sel!(openInNewTab:)),
+            (tr!("library-copy-url"), sel!(copyURL:)),
+        ];
+        let groups: Vec<Vec<(String, Sel)>> = match self.ivars().kind {
             Kind::History => vec![
-                (tr!("library-open-in-new-tab"), sel!(openInNewTab:)),
-                (tr!("library-copy-url"), sel!(copyURL:)),
-                (tr!("library-delete-from-history"), sel!(deleteRows:)),
-                (tr!("library-delete-site-history"), sel!(deleteSiteHistory:)),
+                open,
+                vec![
+                    (tr!("library-delete-from-history"), sel!(deleteRows:)),
+                    (tr!("library-delete-site-history"), sel!(deleteSiteHistory:)),
+                ],
             ],
             Kind::Bookmarks => vec![
-                (tr!("library-open-in-new-tab"), sel!(openInNewTab:)),
-                (tr!("library-copy-url"), sel!(copyURL:)),
-                (tr!("library-rename-row"), sel!(renameRow:)),
-                (tr!("library-delete-from-bookmarks"), sel!(deleteRows:)),
+                open,
+                vec![(tr!("library-rename-row"), sel!(renameRow:))],
+                vec![(tr!("library-delete-from-bookmarks"), sel!(deleteRows:))],
             ],
         };
-        for (title, action) in items {
-            let item = menu_item(mtm, &title, None, "");
-            item.set_target_action(self, action);
-            menu.addItem(&item);
+        for (index, group) in groups.into_iter().enumerate() {
+            if index > 0 {
+                menu.addItem(&NSMenuItem::separatorItem(mtm));
+            }
+            for (title, action) in group {
+                let item = menu_item(mtm, &title, None, "");
+                item.set_target_action(self, action);
+                menu.addItem(&item);
+            }
         }
         menu
     }

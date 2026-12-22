@@ -1,8 +1,6 @@
 spaces-personal = 個人
 spaces-main = 主要
 
-spaces-new-tab = 新增標籤頁
-spaces-new-space = 新增空間…
 spaces-new-tab-in-named-space = 在「{ $name }」中打開新標籤頁
 # VoiceOver label of a space heading; pressing it makes the space current.
 spaces-header-accessibility = { $name }，空間
@@ -17,10 +15,6 @@ spaces-strip-item =
         [unread] { $name }，未讀通知
        *[none] { $name }
     }
-spaces-edit-menu = 編輯空間…
-spaces-delete-menu = 刪除空間…
-spaces-run-recipe = 執行配方
-
 spaces-new-title = 新增空間
 spaces-create = 建立
 spaces-edit-title = 編輯空間
@@ -51,6 +45,7 @@ spaces-delete-description-keep-data = 此空間的標籤頁會關閉，執行中
 spaces-delete = 刪除
 
 spaces-show-working-folder = 在 Finder 中顯示工作資料夾
+spaces-profile-menu = 設定檔
 spaces-working-folder-failed = 無法建立工作資料夾
 spaces-key-change-failed = 無法變更鍵
 spaces-key-change-folder-exists = { $path } 已有項目，因此未重新命名工作資料夾。鍵未變更。
@@ -70,8 +65,6 @@ spaces-profile-key-taken = 此鍵已被其他設定檔使用。
 spaces-profile-key-folder-exists = ~/.noctis 中已有使用此鍵的資料夾。
 spaces-profile-edit-title = 編輯設定檔
 spaces-profile-editor-description = 此設定檔中的空間：{ $spaces }。它們共用登入狀態（Cookie）、瀏覽記錄和書籤。
-spaces-edit-profile-menu = 編輯設定檔…
-spaces-delete-profile-menu = 刪除設定檔…
 spaces-profile-delete-last = 無法刪除最後一個設定檔
 spaces-profile-delete-title = 要刪除設定檔「{ $name }」嗎？
 spaces-profile-delete-description =

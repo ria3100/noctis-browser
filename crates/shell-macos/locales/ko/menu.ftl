@@ -1,3 +1,4 @@
+menu-about = Noctis에 관하여
 menu-hide-app = Noctis 가리기
 menu-hide-others = 기타 가리기
 menu-show-all = 모두 보기
@@ -66,6 +67,8 @@ menu-translate-bilingual = 원문과 함께 번역
 menu-allow-ads-on-site = 이 사이트에서 광고 차단 안 함
 menu-picture-in-picture = 화면 속 화면
 menu-show-downloads = 다운로드 보기
+
+menu-page = 페이지
 
 menu-history = 방문 기록
 menu-show-all-history = 모든 방문 기록 보기

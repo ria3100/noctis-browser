@@ -1,4 +1,3 @@
-sidebar-new-tab = Nuovo pannello
 sidebar-close-tab = Chiudi pannello
 sidebar-pin-tab = Fissa pannello
 sidebar-unpin-tab = Sblocca pannello
