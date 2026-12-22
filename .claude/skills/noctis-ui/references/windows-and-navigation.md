@@ -230,7 +230,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   Develop > Show or Hide Terminal (`toggleTerminal:`, ⌃`) shows the selected one or starts one (`show_terminal`); closing the frame resets only `open`.
   The selection and open state are saved per window (session `spaceTerminals` with `selected`, and `openTerminals`) and restored without starting shells.
   A strip at the top of the frame (`window/terminal_strip.rs`, an `NSStackView` of `STRIP_HEIGHT` 24pt) lists the current space's terminals
-  (the `terminal` symbol, "Personal 1", etc.) and "+" (`secondary_symbol_button`)
+  (the `terminal` symbol, "Home 1", etc.) and "+" (`secondary_symbol_button`)
   (`refresh_terminal_strip`). Items (`StripItem`, an `NSBox` subclass) look like sidebar tab rows, with 8pt corners;
   only the selected one is filled with `ACTIVE_ROW_DARK_FILL_ALPHA`, and items show a 10pt × only on hover.
   Running items show a yellow dot in the × position (`refresh_strip_busy`). They can also be closed from the context menu;

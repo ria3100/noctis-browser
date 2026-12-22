@@ -1,5 +1,3 @@
-spaces-personal = 個人
-spaces-main = 主要
 
 spaces-new-tab-in-named-space = 在「{ $name }」中打開新標籤頁
 # VoiceOver label of a space heading; pressing it makes the space current.

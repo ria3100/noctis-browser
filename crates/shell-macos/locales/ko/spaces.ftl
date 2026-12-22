@@ -1,5 +1,3 @@
-spaces-personal = 개인
-spaces-main = 메인
 
 spaces-new-tab-in-named-space = ‘{ $name }’에서 새로운 탭 열기
 # VoiceOver label of a space heading; pressing it makes the space current.

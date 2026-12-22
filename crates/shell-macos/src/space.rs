@@ -20,9 +20,11 @@ pub(crate) use noctis_core::spaces::{
 };
 use noctis_storage::data_dir::{self, DataDir};
 
-/// Keys of the profile and space created when there is none.
-const INITIAL_PROFILE_KEY: &str = "personal";
-const INITIAL_SPACE_KEY: &str = "main";
+/// Names and keys of the profile and space created when there is none, the same in every language.
+const INITIAL_PROFILE_NAME: &str = "Main";
+const INITIAL_PROFILE_KEY: &str = "main";
+const INITIAL_SPACE_NAME: &str = "Home";
+const INITIAL_SPACE_KEY: &str = "home";
 
 /// Under the temp folder, so the temporary profile never writes to the user's home.
 const TEMPORARY_WORK_HOME: &str = "noctis-spaces";
@@ -423,7 +425,7 @@ pub(crate) fn remove(id: &SpaceId) -> Option<Removed> {
 fn initial() -> Registry {
     let profile = Profile {
         id: ProfileId::new(new_id()),
-        name: tr!("spaces-personal"),
+        name: INITIAL_PROFILE_NAME.to_owned(),
         key: INITIAL_PROFILE_KEY.to_owned(),
         sidebar: SidebarMode::default(),
     };
@@ -432,7 +434,7 @@ fn initial() -> Registry {
         Space {
             id: SpaceId::new(new_id()),
             profile: profile.id,
-            name: tr!("spaces-main"),
+            name: INITIAL_SPACE_NAME.to_owned(),
             key: INITIAL_SPACE_KEY.to_owned(),
             new_tab_agent: NewTabChoice::Default,
         },
@@ -522,5 +524,26 @@ pub(crate) fn scope_for_data(scope: &DataScope, preferred: Option<&SpaceId>) -> 
                 })?;
             Some(Scope::Space(space))
         }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_first_profile_and_space_are_main_and_home() {
+        let registry = initial();
+        let profile = &registry.profiles()[0];
+        let space = &registry.spaces()[0];
+        assert_eq!(
+            (profile.name.as_str(), profile.key.as_str()),
+            ("Main", "main")
+        );
+        assert_eq!((space.name.as_str(), space.key.as_str()), ("Home", "home"));
+        assert_eq!(
+            registry.working_folder(std::path::Path::new("/Users/me"), &space.id),
+            Some(std::path::PathBuf::from("/Users/me/.noctis/main/home"))
+        );
     }
 }

@@ -1,5 +1,3 @@
-spaces-personal = Personale
-spaces-main = Principale
 
 spaces-new-tab-in-named-space = Apri un nuovo pannello in “{ $name }”
 # VoiceOver label of a space heading; pressing it makes the space current.

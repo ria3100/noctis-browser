@@ -1,5 +1,3 @@
-spaces-personal = Personal
-spaces-main = メイン
 
 spaces-new-tab-in-named-space = 「{ $name }」に新しいタブを開く
 spaces-header-accessibility = { $name }、スペース
