@@ -317,6 +317,12 @@ impl WindowController {
             "`",
             NSEventModifierFlags::Control,
         );
+        // Private windows have no terminal.
+        if self.is_private()
+            && let Some(terminal) = menu.itemArray().lastObject()
+        {
+            terminal.setEnabled(false);
+        }
 
         // Same look as the left buttons; the menu pops up below it.
         let more = tr!("window-more");
