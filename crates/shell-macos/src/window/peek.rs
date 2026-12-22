@@ -5,11 +5,13 @@
 //! Link quick preview (Peek): ⇧-click or the context menu shows the link in a card over the page
 //! without adding a tab. Clicking outside or Esc closes it; "Open in Tab" turns it into a normal tab,
 //! keeping back/forward history. The preview uses the current tab's space data store.
+//! Navigations a tab would handle specially (HTTPS-Only warnings, other schemes, downloads,
+//! new windows) move to a tab, where the usual checks run.
 
 use std::ffi::c_void;
 
 use objc2::rc::Retained;
-use objc2::runtime::AnyObject;
+use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSBox, NSBoxType, NSButton, NSColor, NSEvent, NSLineBreakMode, NSResponder, NSTextField,
@@ -17,16 +19,19 @@ use objc2_app_kit::{
     NSVisualEffectView, NSWindowOrderingMode,
 };
 use objc2_foundation::{
-    NSKeyValueObservingOptions, NSObject, NSObjectNSKeyValueObserverRegistration, NSPoint, NSRect,
-    NSSize, NSString, NSURL, NSURLRequest,
+    NSKeyValueObservingOptions, NSObject, NSObjectNSKeyValueObserverRegistration, NSObjectProtocol,
+    NSPoint, NSRect, NSSize, NSString, NSURL, NSURLRequest,
 };
-use objc2_web_kit::WKWebView;
+use objc2_web_kit::{
+    WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate, WKNavigationResponse,
+    WKNavigationResponsePolicy, WKUIDelegate, WKWebView, WKWebViewConfiguration, WKWindowFeatures,
+};
 use url::Url;
 
 use super::layout::PAGE_CORNER_RADIUS;
 use super::tabs::Activation;
 use super::{WindowController, controller_for_view};
-use crate::cocoa::{WebViewExt, button};
+use crate::cocoa::{NavigationActionExt, NavigationResponseExt, WebViewExt, button};
 use crate::ui::{round_corners, symbol_button};
 
 /// Inset of the card from the page area's edges.
@@ -86,6 +91,115 @@ define_class!(
     }
 );
 
+define_class!(
+    /// Navigation and UI delegate of the preview.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "NoctisPeekDelegate"]
+    struct PeekDelegate;
+
+    unsafe impl NSObjectProtocol for PeekDelegate {}
+
+    unsafe impl WKNavigationDelegate for PeekDelegate {
+        #[unsafe(method(webView:decidePolicyForNavigationAction:decisionHandler:))]
+        fn decide_policy_for_navigation_action(
+            &self,
+            web_view: &WKWebView,
+            action: &WKNavigationAction,
+            decision_handler: &block2::DynBlock<dyn Fn(WKNavigationActionPolicy)>,
+        ) {
+            let Some(controller) = controller_for_view(web_view) else {
+                decision_handler.call((WKNavigationActionPolicy::Cancel,));
+                return;
+            };
+            let url = action.request_url();
+            let scheme = url.as_ref().and_then(|u| u.scheme()).map(|s| s.to_string());
+            let web = matches!(
+                scheme.as_deref(),
+                Some("http" | "https" | "about" | "data" | "blob")
+            );
+            if !action.targets_main_frame() {
+                decision_handler.call((WKNavigationActionPolicy::Allow,));
+            } else if !web {
+                decision_handler.call((WKNavigationActionPolicy::Cancel,));
+                hand_off(&controller, url.as_deref());
+            } else {
+                let decision = crate::https_only::decide(web_view, action, |origin| {
+                    controller.is_http_allowed(web_view, origin)
+                });
+                match decision {
+                    crate::https_only::Decision::Allow => {
+                        decision_handler.call((WKNavigationActionPolicy::Allow,));
+                    }
+                    crate::https_only::Decision::Upgrade(upgraded) => {
+                        decision_handler.call((WKNavigationActionPolicy::Cancel,));
+                        web_view.load_url(&upgraded);
+                    }
+                    crate::https_only::Decision::Warn(_) => {
+                        decision_handler.call((WKNavigationActionPolicy::Cancel,));
+                        hand_off(&controller, url.as_deref());
+                    }
+                }
+            }
+        }
+
+        #[unsafe(method(webView:decidePolicyForNavigationResponse:decisionHandler:))]
+        fn decide_policy_for_navigation_response(
+            &self,
+            web_view: &WKWebView,
+            response: &WKNavigationResponse,
+            decision_handler: &block2::DynBlock<dyn Fn(WKNavigationResponsePolicy)>,
+        ) {
+            if response.is_for_main_frame() && !response.can_show_mime_type() {
+                decision_handler.call((WKNavigationResponsePolicy::Cancel,));
+                if let Some(controller) = controller_for_view(web_view) {
+                    hand_off(&controller, response.url_response().URL().as_deref());
+                }
+            } else {
+                decision_handler.call((WKNavigationResponsePolicy::Allow,));
+            }
+        }
+    }
+
+    unsafe impl WKUIDelegate for PeekDelegate {
+        #[unsafe(method_id(webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:))]
+        fn create_web_view(
+            &self,
+            web_view: &WKWebView,
+            _configuration: &WKWebViewConfiguration,
+            action: &WKNavigationAction,
+            _window_features: &WKWindowFeatures,
+        ) -> Option<Retained<WKWebView>> {
+            if let Some(controller) = controller_for_view(web_view)
+                && let Some(url) = action.request_url().and_then(|u| u.absoluteString())
+            {
+                controller.open_in_new_tab(&url.to_string());
+            }
+            None
+        }
+    }
+);
+
+impl PeekDelegate {
+    fn new(mtm: MainThreadMarker) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(());
+        // SAFETY: NSObject's init on a freshly allocated instance.
+        unsafe { msg_send![super(this), init] }
+    }
+}
+
+/// Closes the preview and opens `url` in a tab, after the current delegate call returns.
+fn hand_off(controller: &WindowController, url: Option<&NSURL>) {
+    let Some(url) = url.and_then(NSURL::absoluteString).map(|u| u.to_string()) else {
+        return;
+    };
+    let controller = controller.retain();
+    crate::cocoa::after(0.0, move || {
+        controller.close_peek();
+        controller.open_in_new_tab(&url);
+    });
+}
+
 impl PeekUrlObserver {
     fn new(mtm: MainThreadMarker, title: &NSTextField) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(title.retain());
@@ -110,6 +224,8 @@ pub(crate) struct Peek {
     web_view: Retained<WKWebView>,
     space: Option<String>,
     url_observer: Retained<PeekUrlObserver>,
+    /// Kept alive here: web views hold their delegates weakly.
+    _delegate: Retained<PeekDelegate>,
 }
 
 impl Drop for Peek {
@@ -181,6 +297,12 @@ impl WindowController {
         };
         // SAFETY: Enables two-finger swipe navigation; no preconditions.
         unsafe { web_view.setAllowsBackForwardNavigationGestures(true) };
+        let delegate = PeekDelegate::new(mtm);
+        // SAFETY: `Peek` keeps the delegate for as long as the web view is shown.
+        unsafe {
+            web_view.setNavigationDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+            web_view.setUIDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+        }
         card.addSubview(&web_view);
         card.addSubview(&header);
         if let Some(content) = overlay.contentView() {
@@ -212,6 +334,7 @@ impl WindowController {
             web_view,
             space,
             url_observer,
+            _delegate: delegate,
         }));
         self.layout_peek(self.page_area());
     }
