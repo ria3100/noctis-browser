@@ -19,7 +19,7 @@ use objc2_foundation::{NSObject, NSRect, NSString};
 use crate::cocoa::TargetAction;
 
 /// Side of the square button and its hover background.
-pub(crate) const ROW_CLOSE_BUTTON_SIZE: f64 = 22.0;
+pub(crate) const ROW_BUTTON_SIZE: f64 = 22.0;
 const CORNER_RADIUS: f64 = 6.0;
 /// Background alpha under the pointer and while pressed, applied to the label color.
 const HOVER_ALPHA: f64 = 0.1;
@@ -29,11 +29,11 @@ define_class!(
     /// The ivar tracks whether the pointer is over the button.
     #[unsafe(super(NSButton, NSControl, NSView, NSResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "NoctisRowCloseButton"]
+    #[name = "NoctisRowButton"]
     #[ivars = Cell<bool>]
-    pub(crate) struct RowCloseButton;
+    pub(crate) struct RowButton;
 
-    impl RowCloseButton {
+    impl RowButton {
         #[unsafe(method(updateTrackingAreas))]
         fn update_tracking_areas(&self) {
             for area in self.trackingAreas() {
@@ -89,7 +89,7 @@ define_class!(
     }
 );
 
-impl RowCloseButton {
+impl RowButton {
     pub(crate) fn new(
         mtm: MainThreadMarker,
         label: &str,
