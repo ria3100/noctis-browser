@@ -6,6 +6,7 @@
 //! conversation's own prompt.
 
 use std::cell::RefCell;
+use std::rc::Rc;
 
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, sel};
@@ -25,6 +26,9 @@ const MAX_WIDTH: f64 = 640.0;
 const MARGIN: f64 = 10.0;
 const CORNER_RADIUS: f64 = HEIGHT / 2.0;
 const SYMBOL: &str = "hand.raised.fill";
+/// Seconds the buttons ignore clicks after a confirmation appears in the bar, so a click meant
+/// for the previous one (or for the page) cannot answer it unseen.
+const INPUT_DELAY: f64 = 0.6;
 
 /// A confirmation waiting for an answer, for the tab the action targets.
 struct Pending {
@@ -43,7 +47,10 @@ thread_local! {
 pub(crate) struct ApprovalBar {
     glass: FloatingGlass,
     label: Retained<NSTextField>,
+    deny: Retained<NSButton>,
     allow: Retained<NSButton>,
+    /// The confirmation shown, which the buttons answer.
+    shown: Rc<RefCell<Option<(SessionId, String)>>>,
 }
 
 /// Shows a confirmation on `tab`'s page until it is answered or withdrawn.
@@ -109,14 +116,22 @@ impl WindowController {
                 .borrow()
                 .iter()
                 .find(|p| Some(p.tab) == active)
-                .map(|p| (p.text.clone(), p.per_site))
+                .map(|p| (p.session, p.approval.clone(), p.text.clone(), p.per_site))
         });
         if current.is_none() && self.ivars().approval_bar.get().is_none() {
             return;
         }
         let bar = self.approval_bar();
+        let key = current
+            .as_ref()
+            .map(|(session, approval, ..)| (*session, approval.clone()));
+        let changed = *bar.shown.borrow() != key;
+        bar.shown.replace(key.clone());
+        if changed && key.is_some() {
+            bar.hold_input(key);
+        }
         match current {
-            Some((text, per_site)) => {
+            Some((_, _, text, per_site)) => {
                 bar.label.setStringValue(&NSString::from_str(&text));
                 bar.label.setToolTip(Some(&NSString::from_str(&text)));
                 bar.allow.setTitle(&NSString::from_str(&if per_site {
@@ -153,17 +168,30 @@ impl WindowController {
     }
 
     pub(super) fn answer_approval_bar(&self, allow: bool) {
-        let active = self.ivars().active_tab.get().map(super::TabId::raw);
-        let current = PENDING.with(|pending| {
-            pending
-                .borrow()
-                .iter()
-                .find(|p| Some(p.tab) == active)
-                .map(|p| (p.session, p.approval.clone()))
-        });
-        if let Some((session, approval)) = current {
+        let shown = self
+            .ivars()
+            .approval_bar
+            .get()
+            .and_then(|bar| bar.shown.borrow().clone());
+        if let Some((session, approval)) = shown {
             crate::agent::resolve_approval(session, &approval, allow);
         }
+    }
+}
+
+impl ApprovalBar {
+    /// Disables the buttons for `INPUT_DELAY`, then enables them if `key` is still shown.
+    fn hold_input(&self, key: Option<(SessionId, String)>) {
+        for button in [&self.deny, &self.allow] {
+            button.setEnabled(false);
+        }
+        let (deny, allow, shown) = (self.deny.clone(), self.allow.clone(), self.shown.clone());
+        crate::cocoa::after(INPUT_DELAY, move || {
+            if *shown.borrow() == key {
+                deny.setEnabled(true);
+                allow.setEnabled(true);
+            }
+        });
     }
 }
 
@@ -195,7 +223,7 @@ fn make(mtm: MainThreadMarker, target: &WindowController) -> ApprovalBar {
     let views: [Retained<NSView>; 4] = [
         Retained::into_super(Retained::into_super(icon)),
         Retained::into_super(Retained::into_super(label.clone())),
-        Retained::into_super(Retained::into_super(deny)),
+        Retained::into_super(Retained::into_super(deny.clone())),
         Retained::into_super(Retained::into_super(allow.clone())),
     ];
     let stack = NSStackView::stackViewWithViews(&NSArray::from_retained_slice(&views), mtm);
@@ -224,6 +252,8 @@ fn make(mtm: MainThreadMarker, target: &WindowController) -> ApprovalBar {
     ApprovalBar {
         glass,
         label,
+        deny,
         allow,
+        shown: Rc::new(RefCell::new(None)),
     }
 }
