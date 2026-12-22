@@ -210,6 +210,11 @@ agent-client-create-space = Create a Space for Agents ({ $space })
 agent-client-create-space-note = Keeps them apart from your own tabs. Sign-ins are shared with the other spaces of the same profile.
 agent-client-space-failed-title = “{ $name }” was not connected
 agent-client-space-failed-message = The space for the connection could not be created or saved. Connect again to choose once more.
+agent-client-create-connect-message =
+    { $path }
+
+    This creates a space for agents ({ $space }) in “{ $profile }” and connects to it. If you allow it, it can read and operate the tabs in that space (action confirmations still appear in the agent column). Sign-ins are shared with the other spaces of “{ $profile }”.
+agent-client-create-allow = Create and Allow
 agent-client-allow = Allow
 agent-client-deny = Don’t Allow
 agent-client-bridge-missing = noctis-agent was not found

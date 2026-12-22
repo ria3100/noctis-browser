@@ -207,6 +207,11 @@ agent-client-create-space = 에이전트용 스페이스 만들기({ $space })
 agent-client-create-space-note = 내 탭과 분리할 수 있습니다. 로그인 상태는 같은 프로필의 스페이스와 공유됩니다.
 agent-client-space-failed-title = ‘{ $name }’을(를) 연결하지 못했습니다
 agent-client-space-failed-message = 연결할 스페이스를 만들거나 저장하지 못했습니다. 다시 연결하면 다시 선택할 수 있습니다.
+agent-client-create-connect-message =
+    { $path }
+
+    ‘{ $profile }’에 에이전트용 스페이스({ $space })를 만들어 연결합니다. 허용하면 해당 스페이스의 탭을 읽고 조작할 수 있습니다(조작 확인은 계속 에이전트 열에 표시됨). 로그인 상태는 ‘{ $profile }’의 다른 스페이스와 공유됩니다.
+agent-client-create-allow = 만들고 허용
 agent-client-allow = 허용
 agent-client-deny = 허용 안 함
 agent-client-bridge-missing = noctis-agent를 찾을 수 없습니다

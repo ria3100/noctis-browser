@@ -210,6 +210,11 @@ agent-client-create-space = Crea uno spazio per gli agenti ({ $space })
 agent-client-create-space-note = Li separa dai tuoi pannelli. Gli accessi sono condivisi con gli altri spazi dello stesso profilo.
 agent-client-space-failed-title = «{ $name }» non è stato collegato
 agent-client-space-failed-message = Non è stato possibile creare o salvare lo spazio della connessione. Collegati di nuovo per scegliere ancora.
+agent-client-create-connect-message =
+    { $path }
+
+    Verrà creato uno spazio per gli agenti ({ $space }) in «{ $profile }» e collegato. Se lo consenti, potrà leggere e usare i pannelli di quello spazio (le conferme delle azioni appaiono comunque nella colonna dell’agente). Gli accessi sono condivisi con gli altri spazi di «{ $profile }».
+agent-client-create-allow = Crea e consenti
 agent-client-allow = Consenti
 agent-client-deny = Non consentire
 agent-client-bridge-missing = noctis-agent non è stato trovato

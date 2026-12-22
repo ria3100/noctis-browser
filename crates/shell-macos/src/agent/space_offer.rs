@@ -216,6 +216,31 @@ pub(super) fn ask(name: &str, path: &str, initial: &ProfileId) -> Option<Answer>
     })
 }
 
+/// Asks whether to make `profile`'s space for agents and let the program connect to it.
+pub(super) fn ask_create(name: &str, path: &str, profile: &str) -> bool {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return false;
+    };
+    let alert = NSAlert::new(mtm);
+    alert.setAlertStyle(NSAlertStyle::Warning);
+    alert.setMessageText(&NSString::from_str(&tr!(
+        "agent-client-connect-title",
+        name = name
+    )));
+    alert.setInformativeText(&NSString::from_str(&tr!(
+        "agent-client-create-connect-message",
+        path = path,
+        profile = profile,
+        space = AGENTS_SPACE_NAME
+    )));
+    alert.addButtonWithTitle(&NSString::from_str(&tr!("agent-client-create-allow")));
+    alert
+        .addButtonWithTitle(&NSString::from_str(&tr!("agent-client-deny")))
+        .setKeyEquivalent(&NSString::from_str("\u{1b}"));
+    NSApplication::sharedApplication(mtm).activate();
+    alert.runModal() == NSAlertFirstButtonReturn
+}
+
 /// Tells the user the program was not connected because its space could not be made or saved.
 pub(super) fn show_failure(name: &str) {
     let Some(mtm) = MainThreadMarker::new() else {

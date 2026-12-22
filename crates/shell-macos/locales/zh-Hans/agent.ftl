@@ -207,6 +207,11 @@ agent-client-create-space = 创建智能体专用空间（{ $space }）
 agent-client-create-space-note = 可与你自己的标签页分开。登录状态与同一配置文件的其他空间共享。
 agent-client-space-failed-title = 未能连接“{ $name }”
 agent-client-space-failed-message = 无法创建或保存连接所用的空间。再次连接即可重新选择。
+agent-client-create-connect-message =
+    { $path }
+
+    将在“{ $profile }”中创建智能体专用空间（{ $space }）并连接。如果允许，它可以读取和操作该空间中的标签页（操作确认仍会显示在智能体栏中）。登录状态与“{ $profile }”的其他空间共享。
+agent-client-create-allow = 创建并允许
 agent-client-allow = 允许
 agent-client-deny = 不允许
 agent-client-bridge-missing = 未找到 noctis-agent

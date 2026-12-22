@@ -84,6 +84,20 @@ pub fn resolve(registry: &Registry, profile: &ProfileId, choice: Choice) -> Opti
     })
 }
 
+/// The profile a `NOCTIS_CONNECT_SPACE` value names with the space key `agents` while that profile
+/// has no such space yet, so connecting may create it.
+#[must_use]
+pub fn creatable_agents_space(registry: &Registry, value: &str) -> Option<ProfileId> {
+    let (profile, space) = value.trim().split_once('/')?;
+    if space != AGENTS_SPACE_KEY {
+        return None;
+    }
+    let profile = registry.profiles().iter().find(|p| p.key == profile)?;
+    agents_space(registry, &profile.id)
+        .is_none()
+        .then(|| profile.id.clone())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -191,5 +205,36 @@ mod tests {
         assert_eq!(options(&r, &gone), None);
         assert_eq!(resolve(&r, &gone, Choice::First), None);
         assert_eq!(resolve(&r, &gone, Choice::Agents), None);
+    }
+
+    #[test]
+    fn only_a_profile_key_with_agents_may_create() {
+        let mut r = registry();
+        r.add_space_with_profile(profile(P2, "work"), space(S2, P2, "code"))
+            .unwrap();
+        assert_eq!(
+            creatable_agents_space(&r, "work/agents"),
+            Some(ProfileId::new(P2))
+        );
+        assert_eq!(
+            creatable_agents_space(&r, " main/agents "),
+            Some(ProfileId::new(P1))
+        );
+        for value in [
+            "nobody/agents",
+            "work/agnets",
+            "work/Agents",
+            "Work/agents",
+            "",
+            "work",
+            "/agents",
+            "work/agents/",
+            "work//agents",
+            "work/agents/x",
+        ] {
+            assert_eq!(creatable_agents_space(&r, value), None, "{value:?}");
+        }
+        r.add_space(space(S3, P2, AGENTS_SPACE_KEY)).unwrap();
+        assert_eq!(creatable_agents_space(&r, "work/agents"), None, "exists");
     }
 }

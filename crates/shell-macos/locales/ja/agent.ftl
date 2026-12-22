@@ -206,6 +206,11 @@ agent-client-create-space = エージェント用のスペースを作る（{ $s
 agent-client-create-space-note = 自分のタブと分けられます。ログイン状態は同じプロファイルのスペースと共有します。
 agent-client-space-failed-title = 「{ $name }」を接続できませんでした
 agent-client-space-failed-message = 接続先のスペースを作成または保存できませんでした。もう一度接続すると、選び直せます。
+agent-client-create-connect-message =
+    { $path }
+
+    「{ $profile }」に、エージェント用のスペース（{ $space }）を作って接続します。許可すると、そのスペースのタブを読んだり操作したりできます（操作の確認は、これまでどおりエージェントのカラムに出ます）。ログイン状態は「{ $profile }」のほかのスペースと共有します。
+agent-client-create-allow = 作って許可
 agent-client-allow = 許可
 agent-client-deny = 許可しない
 agent-client-bridge-missing = noctis-agent が見つかりません

@@ -207,6 +207,11 @@ agent-client-create-space = 建立代理程式專用空間（{ $space }）
 agent-client-create-space-note = 可與你自己的標籤頁分開。登入狀態與同一設定檔的其他空間共用。
 agent-client-space-failed-title = 未能連線「{ $name }」
 agent-client-space-failed-message = 無法建立或儲存連線所用的空間。再次連線即可重新選擇。
+agent-client-create-connect-message =
+    { $path }
+
+    將在「{ $profile }」中建立代理程式專用空間（{ $space }）並連線。若允許，它就能讀取並操作該空間中的標籤頁（操作確認仍會顯示在代理程式欄中）。登入狀態與「{ $profile }」的其他空間共用。
+agent-client-create-allow = 建立並允許
 agent-client-allow = 允許
 agent-client-deny = 不允許
 agent-client-bridge-missing = 找不到 noctis-agent

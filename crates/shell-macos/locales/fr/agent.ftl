@@ -210,6 +210,11 @@ agent-client-create-space = Créer un espace pour les agents ({ $space })
 agent-client-create-space-note = Les sépare de vos propres onglets. Les connexions sont partagées avec les autres espaces du même profil.
 agent-client-space-failed-title = « { $name } » n’a pas été connecté
 agent-client-space-failed-message = L’espace de la connexion n’a pas pu être créé ou enregistré. Connectez-vous de nouveau pour choisir encore.
+agent-client-create-connect-message =
+    { $path }
+
+    Un espace pour les agents ({ $space }) sera créé dans « { $profile } » et connecté. Si vous l’autorisez, il pourra lire et piloter les onglets de cet espace (les demandes de confirmation des actions s’affichent toujours dans la colonne de l’agent). Les connexions sont partagées avec les autres espaces de « { $profile } ».
+agent-client-create-allow = Créer et autoriser
 agent-client-allow = Autoriser
 agent-client-deny = Ne pas autoriser
 agent-client-bridge-missing = noctis-agent est introuvable

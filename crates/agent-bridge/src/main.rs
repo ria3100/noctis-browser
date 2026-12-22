@@ -15,6 +15,7 @@
 //!   sends `noctis-agent-client` instead; Noctis inspects the parent process and asks the user
 //!   for approval the first time the program connects to each space.
 //! - `NOCTIS_CONNECT_SPACE`: without a token, the space to connect to as `profile/space` keys
+//!   (`profile/agents` naming a space not made yet asks to make it)
 //!   (set in Noctis). If unset or empty, the space chosen for external agents in Noctis Settings > Agent
 //!   (on the first connection, Noctis offers to choose it or make one for agents).
 //! - `NOCTIS_AGENT_SESSION`: without a token, the conversation to connect to (from Copy Connection
@@ -183,7 +184,7 @@ fn refusal_message(reason: &str) -> String {
             space_list(detail)
         ),
         "unknown-space" => format!(
-            "{ACTION_NEEDED} no Noctis space has the keys in NOCTIS_CONNECT_SPACE. Set it to one of these (profile key/space key), or remove it to connect to the space chosen for external agents in Noctis Settings > Agent: {}",
+            "{ACTION_NEEDED} no Noctis space has the keys in NOCTIS_CONNECT_SPACE. Set it to one of these (profile key/space key), or to a profile key followed by /agents to have Noctis offer to create a space for agents in that profile, or remove it to connect to the space chosen for external agents in Noctis Settings > Agent: {}",
             space_list(detail)
         ),
         "connections-off" => format!(

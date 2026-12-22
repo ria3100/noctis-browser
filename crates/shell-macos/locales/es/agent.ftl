@@ -210,6 +210,11 @@ agent-client-create-space = Crear un espacio para agentes ({ $space })
 agent-client-create-space-note = Los separa de tus propias pestañas. Los inicios de sesión se comparten con los demás espacios del mismo perfil.
 agent-client-space-failed-title = «{ $name }» no se ha conectado
 agent-client-space-failed-message = No se ha podido crear ni guardar el espacio de la conexión. Vuelve a conectar para elegir de nuevo.
+agent-client-create-connect-message =
+    { $path }
+
+    Se creará un espacio para agentes ({ $space }) en «{ $profile }» y se conectará a él. Si lo permites, podrá leer y manejar las pestañas de ese espacio (las confirmaciones de acciones seguirán apareciendo en la columna del agente). Los inicios de sesión se comparten con los demás espacios de «{ $profile }».
+agent-client-create-allow = Crear y permitir
 agent-client-allow = Permitir
 agent-client-deny = No permitir
 agent-client-bridge-missing = No se ha encontrado noctis-agent
