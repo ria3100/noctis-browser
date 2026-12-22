@@ -165,6 +165,8 @@ fn download(url: &str, done: impl Fn(Result<Vec<u8>, String>) + 'static) {
         session
             .dataTaskWithURL_completionHandler(&url, &handler)
             .resume();
+        // The session is released once its task finishes.
+        session.finishTasksAndInvalidate();
     }
 }
 
