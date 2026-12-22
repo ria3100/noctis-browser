@@ -995,9 +995,9 @@ pub(crate) fn external_setup(id: SessionId) -> Option<(String, String)> {
     Some((command, config))
 }
 
-/// Environment for space terminal shells; agents inside (e.g. Claude Code) read it via `.mcp.json`
+/// Environment for terminal shells; agents inside (e.g. Claude Code) read it via `.mcp.json`
 /// to reach the space's single external-agent session. The token is never written to a file.
-pub(crate) fn space_terminal_environment(space: &SpaceId) -> Option<Vec<(String, String)>> {
+pub(crate) fn terminal_environment(space: &SpaceId) -> Option<Vec<(String, String)>> {
     let existing = SESSIONS.with(|sessions| {
         sessions
             .borrow()

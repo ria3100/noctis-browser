@@ -90,7 +90,7 @@ menu-develop = 開発
 menu-show-web-inspector = Web インスペクタを表示
 menu-responsive-design-mode = レスポンシブデザインモード
 menu-toggle-terminal = ターミナルの表示を切り替える
-menu-new-space-terminal = スペースのターミナルを追加
+menu-new-terminal = 新規ターミナル
 
 menu-window = ウィンドウ
 menu-minimize = しまう

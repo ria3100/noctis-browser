@@ -144,7 +144,7 @@ impl WindowController {
             for space in &saved.collapsed {
                 self.ivars().tabs.borrow_mut().set_collapsed(space, true);
             }
-            self.restore_space_terminals(&saved.space_terminals, &saved.open_terminals);
+            self.restore_terminals(&saved.terminals, &saved.open_terminals);
             let ids: Vec<TabId> = saved
                 .tabs
                 .into_iter()

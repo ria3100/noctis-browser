@@ -342,7 +342,12 @@ define_class!(
 
         #[unsafe(method(tourTerminalChanged:))]
         fn terminal_changed(&self, sender: &NSSwitch) {
-            crate::window::settings::set_terminal_enabled(is_on(sender));
+            let on = is_on(sender);
+            if on || crate::window::terminal_close::terminal_may_turn_off(self.mtm()) {
+                crate::window::settings::set_terminal_enabled(on);
+            } else {
+                sender.setState(objc2_app_kit::NSControlStateValueOn);
+            }
         }
     }
 );

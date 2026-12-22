@@ -55,8 +55,6 @@ settings-tab-sleep-hours = { $hours ->
    *[other] { $hours } ore
 }
 settings-new-tab = Nuovo pannello
-settings-new-tab-terminal = Apri il terminale
-settings-new-tab-terminal-description = Aprendo un nuovo pannello si apre anche il terminale in basso in quel pannello.
 settings-new-tab-agent = Apri l’agente
 settings-new-tab-agent-description = Aprendo un nuovo pannello si apre anche la colonna dell’agente in quel pannello (tranne nelle finestre private). Ogni spazio può cambiarlo in “Modifica spazio…”.
 
@@ -70,7 +68,6 @@ settings-site-data = Cookie e dati dei siti
 settings-clear = Cancella…
 settings-use-terminal = Usa il terminale
 settings-use-terminal-description = Consente di aprire un terminale in basso nella finestra.
-settings-use-terminal-description-closing = Consente di aprire un terminale in basso nella finestra. I terminali aperti verranno chiusi alla chiusura di Impostazioni.
 settings-close-window-shortcut = Chiudi le finestre con ⇧⌘W
 settings-close-window-shortcut-description = Se disattivato, ⇧⌘W non fa nulla, così una finestra non viene chiusa per errore. File > Chiudi finestra funziona comunque.
 settings-tour = Presentazione

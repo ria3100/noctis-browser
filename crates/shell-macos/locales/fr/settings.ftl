@@ -55,8 +55,6 @@ settings-tab-sleep-hours = { $hours ->
    *[other] { $hours } heures
 }
 settings-new-tab = Nouvel onglet
-settings-new-tab-terminal = Ouvrir le terminal
-settings-new-tab-terminal-description = L’ouverture d’un nouvel onglet ouvre aussi le terminal du bas dans cet onglet.
 settings-new-tab-agent = Ouvrir l’agent
 settings-new-tab-agent-description = L’ouverture d’un nouvel onglet ouvre aussi la colonne de l’agent dans cet onglet (sauf dans les fenêtres privées). Chaque espace peut le modifier dans « Modifier l’espace… ».
 
@@ -70,7 +68,6 @@ settings-site-data = Cookies et données de sites
 settings-clear = Effacer…
 settings-use-terminal = Utiliser le terminal
 settings-use-terminal-description = Permet d’ouvrir un terminal en bas de la fenêtre.
-settings-use-terminal-description-closing = Permet d’ouvrir un terminal en bas de la fenêtre. Les terminaux ouverts se fermeront à la fermeture des Réglages.
 settings-close-window-shortcut = Fermer les fenêtres avec ⇧⌘W
 settings-close-window-shortcut-description = Si cette option est désactivée, ⇧⌘W ne fait rien, pour ne pas fermer une fenêtre par erreur. Fichier > Fermer la fenêtre reste disponible.
 settings-tour = Présentation

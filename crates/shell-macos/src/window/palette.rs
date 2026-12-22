@@ -342,7 +342,7 @@ impl Palette {
             .map_or_else(String::new, |f| f.stringValue().to_string());
         let query = query.trim();
         let (scope, _) = Scope::parse(query);
-        let terminal = self.owner().is_some_and(|o| o.can_open_space_terminal());
+        let terminal = self.owner().is_some_and(|o| o.can_open_terminal());
         let scope = scope.filter(|s| *s != Scope::Terminal || terminal);
         if let Some(icon) = self.ivars().icon.get() {
             let symbol = scope.map_or("magnifyingglass", Scope::symbol);
@@ -689,7 +689,7 @@ impl Palette {
             }
             Action::Terminal(command) => {
                 if let Some(owner) = owner {
-                    owner.run_in_new_space_terminal(&command);
+                    owner.run_in_new_terminal(&command);
                 }
             }
         }

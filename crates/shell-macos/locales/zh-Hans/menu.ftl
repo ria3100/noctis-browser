@@ -90,7 +90,7 @@ menu-develop = 开发
 menu-show-web-inspector = 显示网页检查器
 menu-responsive-design-mode = 响应式设计模式
 menu-toggle-terminal = 显示或隐藏终端
-menu-new-space-terminal = 新建空间终端
+menu-new-terminal = 新建终端
 
 menu-window = 窗口
 menu-minimize = 最小化

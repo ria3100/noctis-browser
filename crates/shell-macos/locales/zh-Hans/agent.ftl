@@ -164,7 +164,7 @@ agent-prompt-default-compare-text = 比较附加的两个页面，并用表格�
 
 agent-clients = 外部智能体
 agent-clients-allow-connections = 允许智能体连接
-agent-clients-allow-connections-description = 关闭后，外部智能体无法连接（空间终端中的智能体、下方注册的程序，以及使用拷贝的连接设置的智能体）。在智能体栏中对话的智能体不受影响。
+agent-clients-allow-connections-description = 关闭后，外部智能体无法连接（终端中的智能体、下方注册的程序，以及使用拷贝的连接设置的智能体）。在智能体栏中对话的智能体不受影响。
 agent-clients-default-space = 默认空间
 agent-clients-default-space-description = 除非 NOCTIS_CONNECT_SPACE 以“配置文件的键/空间的键”指定了其他空间，否则外部智能体会连接到此空间。每个程序在每个空间只需允许一次。
 agent-clients-registered = 已在 { $file } 中注册。

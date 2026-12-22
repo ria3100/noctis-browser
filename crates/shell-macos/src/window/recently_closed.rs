@@ -66,7 +66,7 @@ pub(crate) fn forget(space: Option<&SpaceId>) {
                 Some((kept_index(&kept, left)?, kept_index(&kept, right)?))
             });
             window
-                .space_terminals
+                .terminals
                 .retain(|saved| space.is_some_and(|s| *s != saved.space));
             window
                 .open_terminals

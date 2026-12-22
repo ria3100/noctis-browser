@@ -287,10 +287,6 @@ impl WindowController {
         )
     }
 
-    pub(crate) fn show_terminal(&self) {
-        self.open_space_terminal();
-    }
-
     pub(crate) fn ensure_terminal_panel(&self) -> Option<Retained<NSView>> {
         let ivars = self.ivars();
         if let Some(panel) = ivars.terminal_panel.get() {
@@ -336,7 +332,7 @@ impl WindowController {
         }
         ivars.terminal_view.replace(Some(view.clone()));
         self.refresh_terminal_strip();
-        self.space_terminal_presented(view);
+        self.terminal_presented(view);
         self.layout_content();
         ivars.terminal_visible.set(true);
         crate::app::save_all_sessions();
@@ -353,7 +349,7 @@ impl WindowController {
 
     /// View > Terminal when open. The shell keeps running so the next open resumes it.
     pub(crate) fn hide_terminal(&self) {
-        self.hide_space_terminal();
+        self.remember_terminal_hidden();
         self.close_terminal_panel(true);
     }
 
@@ -398,7 +394,7 @@ impl WindowController {
             return;
         };
         let ivars = self.ivars();
-        match self.shown_space_terminal() {
+        match self.shown_terminal() {
             Some(view) => {
                 let same = ivars
                     .terminal_view
@@ -424,17 +420,6 @@ impl WindowController {
     pub(crate) fn apply_terminal_setting(&self) {
         self.refresh_terminal_strip();
         self.refresh_settings_pane(super::settings_window::Pane::Terminal);
-    }
-
-    /// Whether the terminal panel is open, or would open on switching to another space.
-    pub(crate) fn has_open_terminals(&self) -> bool {
-        let ivars = self.ivars();
-        ivars.terminal_visible.get()
-            || ivars
-                .space_terminals
-                .borrow()
-                .values()
-                .any(|entry| entry.panel.shown(entry.views.len()).is_some())
     }
 
     fn apply_terminal(&self, animate: bool) {
@@ -493,10 +478,6 @@ impl WindowController {
                 .setDouble_forKey(height, &NSString::from_str(DEFAULTS_TERMINAL_HEIGHT));
             crate::app::save_all_sessions();
         }
-    }
-
-    pub(crate) fn terminal_closed(&self, view: &terminal::TerminalView) {
-        self.space_terminal_closed(view);
     }
 
     pub(crate) fn animate_sidebar(&self) {

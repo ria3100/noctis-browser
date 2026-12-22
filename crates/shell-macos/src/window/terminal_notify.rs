@@ -87,7 +87,7 @@ pub(super) fn reveal(view: &TerminalView) {
     if let Some(window) = controller.window() {
         window.makeKeyAndOrderFront(None);
     }
-    controller.show_space_terminal_of(&place.space, place.index);
+    controller.show_terminal_of(&place.space, place.index);
 }
 
 /// Noctis is frontmost, the terminal's window is key, and the terminal is not hidden.
@@ -103,17 +103,13 @@ pub(super) fn watched(view: &TerminalView) -> bool {
 fn locate(view: &TerminalView) -> Option<(Retained<WindowController>, Place)> {
     for controller in all_controllers() {
         let ivars = controller.ivars();
-        let space = ivars
-            .space_terminals
-            .borrow()
-            .iter()
-            .find_map(|(space, entry)| {
-                entry
-                    .views
-                    .iter()
-                    .position(|v| is_same_object(&**v, view))
-                    .map(|index| (space.clone(), index))
-            });
+        let space = ivars.terminals.borrow().iter().find_map(|(space, entry)| {
+            entry
+                .views
+                .iter()
+                .position(|v| is_same_object(&**v, view))
+                .map(|index| (space.clone(), index))
+        });
         if let Some((space, index)) = space {
             return Some((controller, Place { space, index }));
         }

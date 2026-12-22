@@ -562,7 +562,7 @@ enum RowTarget {
     Tab(TabId),
     /// Switches to the tab and opens its agent column (when awaiting confirmation).
     TabChat(TabId),
-    SpaceTerminal {
+    Terminal {
         space: SpaceId,
         index: usize,
     },
@@ -1082,7 +1082,7 @@ impl WindowController {
             });
         }
         let mut spaces: Vec<(SpaceId, usize)> = Vec::new();
-        for (space, entry) in ivars.space_terminals.borrow().iter() {
+        for (space, entry) in ivars.terminals.borrow().iter() {
             for (index, view) in entry.views.iter().enumerate() {
                 if view.is_working() {
                     spaces.push((space.clone(), index));
@@ -1097,7 +1097,7 @@ impl WindowController {
                 title: tr!("sidebar-space-terminal", space = name, number = index + 1),
                 detail: tr!("sidebar-terminal-running"),
                 tone: Tone::Normal,
-                target: RowTarget::SpaceTerminal { space, index },
+                target: RowTarget::Terminal { space, index },
                 media: None,
             });
         }
@@ -1193,8 +1193,8 @@ impl WindowController {
                 self.activate_tab(id);
                 self.show_chat();
             }
-            Some(RowTarget::SpaceTerminal { space, index }) => {
-                self.show_space_terminal_of(&space, index);
+            Some(RowTarget::Terminal { space, index }) => {
+                self.show_terminal_of(&space, index);
             }
             Some(RowTarget::OpenFile(path)) => {
                 let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
@@ -1206,7 +1206,7 @@ impl WindowController {
     }
 
     /// Shows `space` and its `index`-th terminal.
-    pub(super) fn show_space_terminal_of(&self, space: &SpaceId, index: usize) {
+    pub(super) fn show_terminal_of(&self, space: &SpaceId, index: usize) {
         if self.current_space().as_ref() != Some(space) {
             self.switch_space(space);
         }

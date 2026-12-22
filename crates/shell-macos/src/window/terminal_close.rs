@@ -23,7 +23,7 @@ impl WindowController {
     /// Every terminal of this window.
     pub(crate) fn terminals(&self) -> Vec<Retained<TerminalView>> {
         self.ivars()
-            .space_terminals
+            .terminals
             .borrow()
             .values()
             .flat_map(|entry| entry.views.iter().cloned())
@@ -69,16 +69,16 @@ impl WindowController {
     }
 
     /// Strip "Close Terminal", asking first if the terminal runs a program.
-    pub(crate) fn close_space_terminal_confirming(&self, index: usize) {
-        let Some(view) = self.space_terminal_at(index) else {
+    pub(crate) fn close_terminal_confirming(&self, index: usize) {
+        let Some(view) = self.terminal_at(index) else {
             return;
         };
         if view.is_running_program() {
             self.ask_close(Closing::Terminal, 1, move |this| {
-                this.close_space_terminal(&view);
+                this.close_terminal(&view);
             });
         } else {
-            self.close_space_terminal(&view);
+            self.close_terminal(&view);
         }
     }
 
@@ -97,26 +97,48 @@ impl WindowController {
     }
 }
 
-/// For applicationShouldTerminate: asks once for all windows; returns whether to quit.
-pub(crate) fn app_may_quit(mtm: MainThreadMarker) -> bool {
-    let count: usize = super::all_controllers()
+/// Programs running in the terminals of every window.
+fn running_program_count() -> usize {
+    super::all_controllers()
         .iter()
         .map(|c| c.running_terminal_count())
-        .sum();
+        .sum()
+}
+
+/// Asks before ending every terminal while programs run in them; returns whether to go on.
+fn confirm_ending_all(mtm: MainThreadMarker, title: &str, confirm: &str) -> bool {
+    let count = running_program_count();
     if count == 0 {
         return true;
     }
     let alert = NSAlert::new(mtm);
     alert.setAlertStyle(NSAlertStyle::Warning);
-    alert.setMessageText(&NSString::from_str(&tr!(
-        "terminal-close-running-title-quit"
-    )));
+    alert.setMessageText(&NSString::from_str(title));
     alert.setInformativeText(&NSString::from_str(&tr!(
         "terminal-close-running-message",
         count = count
     )));
-    let quit = alert.addButtonWithTitle(&NSString::from_str(&tr!("terminal-quit")));
+    let confirm = alert.addButtonWithTitle(&NSString::from_str(confirm));
     let cancel = alert.addButtonWithTitle(&NSString::from_str(&tr!("terminal-cancel")));
-    let _escape = crate::ui::cancel_by_default(&alert, &quit, &cancel);
+    let _escape = crate::ui::cancel_by_default(&alert, &confirm, &cancel);
     alert.runModal() == NSAlertFirstButtonReturn
+}
+
+/// For applicationShouldTerminate: asks once for all windows; returns whether to quit.
+pub(crate) fn app_may_quit(mtm: MainThreadMarker) -> bool {
+    confirm_ending_all(
+        mtm,
+        &tr!("terminal-close-running-title-quit"),
+        &tr!("terminal-quit"),
+    )
+}
+
+/// Before turning "Use terminal" off, which ends every terminal: asks once for all windows if
+/// programs run in them; returns whether to turn it off.
+pub(crate) fn terminal_may_turn_off(mtm: MainThreadMarker) -> bool {
+    confirm_ending_all(
+        mtm,
+        &tr!("terminal-turn-off-running-title"),
+        &tr!("terminal-turn-off"),
+    )
 }

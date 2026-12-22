@@ -41,8 +41,8 @@ pub struct SavedTerminal {
     pub content: Option<String>,
 }
 
-/// A space terminal of a window, in strip order.
-pub struct SavedSpaceTerminal {
+/// A terminal of a window and its space, in strip order.
+pub struct SavedPanelTerminal {
     pub space: SpaceId,
     pub terminal: SavedTerminal,
     /// Selected in the strip for its space.
@@ -66,8 +66,8 @@ pub struct SavedWindow {
     /// Left and right tab indices of the Split View, if any.
     pub split: Option<(usize, usize)>,
     pub split_ratio: Option<f64>,
-    /// Space terminals, saved at quit.
-    pub space_terminals: Vec<SavedSpaceTerminal>,
+    /// Terminals, saved at quit.
+    pub terminals: Vec<SavedPanelTerminal>,
     /// Spaces whose terminal is open in this window.
     pub open_terminals: Vec<SpaceId>,
 }
@@ -239,9 +239,9 @@ fn window_dictionary(window: &SavedWindow) -> Retained<AnyObject> {
     if let Some(frame) = &window.frame {
         entries.push(("frame", object(NSString::from_str(frame))));
     }
-    if !window.space_terminals.is_empty() {
+    if !window.terminals.is_empty() {
         let terminals: Vec<Retained<AnyObject>> = window
-            .space_terminals
+            .terminals
             .iter()
             .map(|saved| terminal_dictionary(&saved.terminal, saved.space.as_str(), saved.selected))
             .collect();
@@ -359,14 +359,14 @@ fn from_data(data: &NSData) -> Vec<SavedWindow> {
             let chat_width = number("chatWidth");
             let terminal_height = number("terminalHeight");
             let split_ratio = number("splitRatio").filter(|r| *r < 1.0);
-            let space_terminals = get(&window, "spaceTerminals")
+            let terminals = get(&window, "spaceTerminals")
                 .and_then(|t| t.downcast::<NSArray>().ok())
                 .map_or_default(|terminals| {
                     terminals
                         .iter()
                         .filter_map(|t| {
                             let space = get(&t, "space")?.downcast::<NSString>().ok()?;
-                            Some(SavedSpaceTerminal {
+                            Some(SavedPanelTerminal {
                                 space: SpaceId::new(space.to_string()),
                                 terminal: read_terminal(&t),
                                 selected: get(&t, "selected")
@@ -390,7 +390,7 @@ fn from_data(data: &NSData) -> Vec<SavedWindow> {
                 terminal_height,
                 split,
                 split_ratio,
-                space_terminals,
+                terminals,
                 open_terminals,
             })
         })
@@ -494,7 +494,7 @@ mod tests {
                 ("terminalRestore", terminal("/tmp", "2.txt")),
             ]),
         ];
-        let space_terminal = dictionary(vec![
+        let terminal = dictionary(vec![
             ("space", string(S1)),
             ("directory", string(".")),
             ("content", string("3.txt")),
@@ -516,7 +516,7 @@ mod tests {
             ("terminalHeight", number(260.0)),
             ("sidebarHidden", flag()),
             ("frame", string("10 20 1200 800 0 0 1920 1080 ")),
-            ("spaceTerminals", array(&[space_terminal])),
+            ("spaceTerminals", array(&[terminal])),
         ]);
         let root = dictionary(vec![
             ("version", object(NSNumber::new_i64(VERSION))),
@@ -553,7 +553,7 @@ mod tests {
             })
             .collect();
         let terminals: Vec<String> = window
-            .space_terminals
+            .terminals
             .iter()
             .map(|t| {
                 format!(

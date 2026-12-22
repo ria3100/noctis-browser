@@ -52,8 +52,6 @@ settings-tab-sleep-never = しない
 settings-tab-sleep-minutes = { $minutes } 分
 settings-tab-sleep-hours = { $hours } 時間
 settings-new-tab = 新しいタブ
-settings-new-tab-terminal = ターミナルを開く
-settings-new-tab-terminal-description = 新しいタブを開くと、そのタブで下部のターミナルも開きます。
 settings-new-tab-agent = エージェントを開く
 settings-new-tab-agent-description = 新しいタブを開くと、そのタブでエージェントのカラムも開きます（プライベートウィンドウを除く）。スペースごとに「スペースを編集…」で変えられます。
 
@@ -67,7 +65,6 @@ settings-site-data = Cookie とサイトのデータ
 settings-clear = 消去…
 settings-use-terminal = ターミナルを使う
 settings-use-terminal-description = ウィンドウの下部にターミナルを開けるようにします。
-settings-use-terminal-description-closing = ウィンドウの下部にターミナルを開けるようにします。設定を閉じると、開いているターミナルは閉じられます。
 settings-close-window-shortcut = ⇧⌘W でウィンドウを閉じる
 settings-close-window-shortcut-description = オフにすると ⇧⌘W に反応せず、誤ってウィンドウを閉じません。「ファイル」>「ウィンドウを閉じる」は使えます。
 settings-tour = ツアー

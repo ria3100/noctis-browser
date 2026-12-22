@@ -56,7 +56,6 @@ mod space_dot;
 mod space_strip;
 mod space_swipe;
 mod space_switch;
-pub(crate) mod space_terminal;
 mod spaces;
 mod split;
 mod split_address;
@@ -74,6 +73,7 @@ pub(crate) mod terminal_close;
 mod terminal_notify;
 mod terminal_settings_rows;
 mod terminal_strip;
+pub(crate) mod terminals;
 mod toolbar;
 mod toolbar_button;
 mod translation;
@@ -447,13 +447,13 @@ pub(crate) struct Ivars {
     /// Sheets currently shown (e.g. page dialogs), retained until closed.
     sheets: RefCell<Vec<Retained<NSWindow>>>,
     terminal_panel: OnceCell<Retained<NSView>>,
-    /// Terminal currently in the bottom panel (panel_tab's); per-tab terminals are owned by Tab.
+    /// Terminal currently in the bottom panel.
     terminal_view: RefCell<Option<Retained<terminal::TerminalView>>>,
     terminal_visible: Cell<bool>,
     terminal_height: Cell<f64>,
-    /// Strip switching between the tab terminal and the space terminals.
+    /// Strip switching between the current space's terminals.
     terminal_strip: OnceCell<Retained<objc2_app_kit::NSStackView>>,
-    space_terminals: RefCell<std::collections::HashMap<SpaceId, space_terminal::SpaceTerminals>>,
+    terminals: RefCell<std::collections::HashMap<SpaceId, terminals::Terminals>>,
     find_bar: OnceCell<find_bar::FindBar>,
     approval_bar: OnceCell<approval_bar::ApprovalBar>,
     copy_notice: OnceCell<copy_notice::CopyNotice>,
@@ -648,7 +648,7 @@ define_class!(
                 self.rebuild_bookmarks_menu(menu);
             } else {
                 self.refresh_zoom_label();
-                menu::set_action_hidden(menu, sel!(toggleTerminal:), !settings::terminal_enabled());
+                menu::hide_terminal_items(menu, !settings::terminal_enabled());
             }
         }
     }
@@ -2407,7 +2407,12 @@ define_class!(
 
         #[unsafe(method(useTerminalChanged:))]
         fn use_terminal_changed(&self, sender: &objc2_app_kit::NSSwitch) {
-            settings::set_terminal_enabled(sender.state() == objc2_app_kit::NSControlStateValueOn);
+            let on = sender.state() == objc2_app_kit::NSControlStateValueOn;
+            if on || terminal_close::terminal_may_turn_off(self.mtm()) {
+                settings::set_terminal_enabled(on);
+            } else {
+                sender.setState(objc2_app_kit::NSControlStateValueOn);
+            }
         }
 
         #[unsafe(method(showTour:))]
@@ -2548,7 +2553,7 @@ define_class!(
             // Written as one expression: no early bool return inside define_class!.
             let action = item.action();
             // Private windows have no spaces.
-            let is_space = [sel!(newSpace:), sel!(newSpaceInProfile:), sel!(editSpace:), sel!(deleteSpace:), sel!(showWorkingFolder:), sel!(editProfile:), sel!(toggleChat:), sel!(newSpaceTerminal:)]
+            let is_space = [sel!(newSpace:), sel!(newSpaceInProfile:), sel!(editSpace:), sel!(deleteSpace:), sel!(showWorkingFolder:), sel!(editProfile:), sel!(toggleChat:), sel!(toggleTerminal:), sel!(newTerminal:), sel!(reopenClosedTerminal:)]
                 .iter()
                 .any(|a| action == Some(*a));
             // AI items need a normal window with an active tab.
@@ -2658,7 +2663,7 @@ define_class!(
             } else if is_screenshot {
                 self.active_web_view().is_some()
             } else if is_next_attention {
-                terminal_attention::any()
+                !self.is_private() && terminal_attention::any()
             } else if is_site_blocking {
                 crate::content_blocker::enabled() && self.active_host().is_some()
             } else if is_bilingual {
@@ -2829,22 +2834,22 @@ define_class!(
             self.show_next_attention_terminal();
         }
 
-        #[unsafe(method(newSpaceTerminal:))]
-        fn new_space_terminal_action(&self, _sender: Option<&AnyObject>) {
-            self.new_space_terminal();
+        #[unsafe(method(newTerminal:))]
+        fn new_terminal_action(&self, _sender: Option<&AnyObject>) {
+            self.new_terminal();
         }
 
-        #[unsafe(method(closeSpaceTerminalButton:))]
-        fn close_space_terminal_button(&self, sender: &NSButton) {
+        #[unsafe(method(closeTerminalButton:))]
+        fn close_terminal_button(&self, sender: &NSButton) {
             if let Ok(index) = usize::try_from(sender.tag()) {
-                self.close_space_terminal_confirming(index);
+                self.close_terminal_confirming(index);
             }
         }
 
-        #[unsafe(method(closeSpaceTerminal:))]
-        fn close_space_terminal_action(&self, sender: &NSMenuItem) {
+        #[unsafe(method(closeTerminal:))]
+        fn close_terminal_action(&self, sender: &NSMenuItem) {
             if let Ok(index) = usize::try_from(sender.tag()) {
-                self.close_space_terminal_confirming(index);
+                self.close_terminal_confirming(index);
             }
         }
 
@@ -3249,7 +3254,7 @@ impl WindowController {
             terminal_height: Some(ivars.terminal_height.get()),
             split,
             split_ratio: split.map(|_| self.split_ratio()),
-            space_terminals: self.saved_space_terminals(),
+            terminals: self.saved_terminals(),
             open_terminals: self.open_terminal_spaces(),
         })
     }

@@ -90,7 +90,7 @@ define_class!(
             crate::window::user_activity::install();
             crate::window::start_recipe_scheduler();
             // Adds missing template files (e.g. AGENTS.md) to existing space folders.
-            crate::window::space_terminal::fill_space_folders();
+            crate::window::terminals::fill_space_folders();
             crate::agent::start_debug_session();
             LAUNCHED.with(|l| l.set(true));
             if saved.is_empty() {

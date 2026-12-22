@@ -167,7 +167,7 @@ agent-prompt-default-compare-text = Compara las dos páginas adjuntas y resume e
 
 agent-clients = Agentes externos
 agent-clients-allow-connections = Permitir conexiones de agentes
-agent-clients-allow-connections-description = Si está desactivado, los agentes externos no pueden conectarse: agentes en los terminales de espacio, programas registrados abajo y los que usan ajustes de conexión copiados. No afecta a los agentes de la columna de agente.
+agent-clients-allow-connections-description = Si está desactivado, los agentes externos no pueden conectarse: agentes en el terminal, programas registrados abajo y los que usan ajustes de conexión copiados. No afecta a los agentes de la columna de agente.
 agent-clients-default-space = Espacio predeterminado
 agent-clients-default-space-description = Los agentes externos se conectan a este espacio, salvo que NOCTIS_CONNECT_SPACE indique otro como clave del perfil/clave del espacio. Se pregunta una vez por cada programa y espacio.
 agent-clients-registered = Registrado en { $file }.

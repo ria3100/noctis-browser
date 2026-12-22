@@ -90,7 +90,7 @@ menu-develop = 開發
 menu-show-web-inspector = 顯示網頁檢閱器
 menu-responsive-design-mode = 回應式設計模式
 menu-toggle-terminal = 顯示或隱藏終端機
-menu-new-space-terminal = 新增空間終端機
+menu-new-terminal = 新增終端機
 
 menu-window = 視窗
 menu-minimize = 縮到最小

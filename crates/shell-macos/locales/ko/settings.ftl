@@ -52,8 +52,6 @@ settings-tab-sleep-never = 안 함
 settings-tab-sleep-minutes = { $minutes }분
 settings-tab-sleep-hours = { $hours }시간
 settings-new-tab = 새로운 탭
-settings-new-tab-terminal = 터미널 열기
-settings-new-tab-terminal-description = 새로운 탭을 열면 해당 탭의 하단 터미널도 함께 엽니다.
 settings-new-tab-agent = 에이전트 열기
 settings-new-tab-agent-description = 새로운 탭을 열면 해당 탭의 에이전트 열도 함께 엽니다(개인정보 보호 윈도우 제외). 스페이스마다 ‘스페이스 편집…’에서 바꿀 수 있습니다.
 
@@ -67,7 +65,6 @@ settings-site-data = 쿠키 및 사이트 데이터
 settings-clear = 지우기…
 settings-use-terminal = 터미널 사용
 settings-use-terminal-description = 윈도우 하단에서 터미널을 열 수 있습니다.
-settings-use-terminal-description-closing = 윈도우 하단에서 터미널을 열 수 있습니다. 설정을 닫으면 열려 있는 터미널이 닫힙니다.
 settings-close-window-shortcut = ⇧⌘W로 윈도우 닫기
 settings-close-window-shortcut-description = 끄면 ⇧⌘W가 동작하지 않아 실수로 윈도우를 닫지 않습니다. 파일 > 윈도우 닫기는 사용할 수 있습니다.
 settings-tour = 둘러보기

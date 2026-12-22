@@ -52,8 +52,6 @@ settings-tab-sleep-never = 永不
 settings-tab-sleep-minutes = { $minutes } 分鐘
 settings-tab-sleep-hours = { $hours } 小時
 settings-new-tab = 新標籤頁
-settings-new-tab-terminal = 打開終端機
-settings-new-tab-terminal-description = 打開新標籤頁時，也會在該標籤頁中打開下方的終端機。
 settings-new-tab-agent = 打開代理程式
 settings-new-tab-agent-description = 打開新標籤頁時，也會在該標籤頁中打開代理程式欄（私密視窗除外）。每個空間可在「編輯空間…」中更改。
 
@@ -67,7 +65,6 @@ settings-site-data = Cookie 和網站資料
 settings-clear = 清除…
 settings-use-terminal = 使用終端機
 settings-use-terminal-description = 可在視窗底部打開終端機。
-settings-use-terminal-description-closing = 可在視窗底部打開終端機。關閉「設定」後，已打開的終端機將會關閉。
 settings-close-window-shortcut = 使用 ⇧⌘W 關閉視窗
 settings-close-window-shortcut-description = 關閉後，⇧⌘W 不會有作用，避免誤關視窗。「檔案」>「關閉視窗」仍可使用。
 settings-tour = 導覽

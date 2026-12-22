@@ -55,8 +55,6 @@ settings-tab-sleep-hours = { $hours ->
    *[other] { $hours } hours
 }
 settings-new-tab = New Tab
-settings-new-tab-terminal = Open the terminal
-settings-new-tab-terminal-description = Opening a new tab also opens the bottom terminal in that tab.
 settings-new-tab-agent = Open the agent
 settings-new-tab-agent-description = Opening a new tab also opens the agent column in that tab (except in private windows). Each space can override this (Edit Space…).
 
@@ -70,7 +68,6 @@ settings-site-data = Cookies and site data
 settings-clear = Clear…
 settings-use-terminal = Use terminal
 settings-use-terminal-description = Lets you open a terminal at the bottom of the window.
-settings-use-terminal-description-closing = Lets you open a terminal at the bottom of the window. Open terminals close when you close Settings.
 settings-close-window-shortcut = Close windows with ⇧⌘W
 settings-close-window-shortcut-description = When off, ⇧⌘W does nothing, so a window isn’t closed by mistake. File > Close Window still works.
 settings-tour = Tour

@@ -234,17 +234,7 @@ impl WindowController {
     fn use_terminal_row(&self) -> Row {
         Row {
             title: tr!("settings-use-terminal"),
-            description: Some(
-                if !super::settings::terminal_enabled()
-                    && super::all_controllers()
-                        .iter()
-                        .any(|c| c.has_open_terminals())
-                {
-                    tr!("settings-use-terminal-description-closing")
-                } else {
-                    tr!("settings-use-terminal-description")
-                },
-            ),
+            description: Some(tr!("settings-use-terminal-description")),
             control: self.settings_switch(
                 super::settings::terminal_enabled(),
                 sel!(useTerminalChanged:),

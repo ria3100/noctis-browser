@@ -84,9 +84,9 @@ impl WindowController {
     }
 
     /// Whether a terminal of space `space_id` is marked.
-    pub(crate) fn space_terminals_need_attention(&self, space_id: &SpaceId) -> bool {
+    pub(crate) fn terminals_need_attention(&self, space_id: &SpaceId) -> bool {
         self.ivars()
-            .space_terminals
+            .terminals
             .borrow()
             .get(space_id)
             .is_some_and(|e| e.views.iter().any(|v| v.needs_attention()))

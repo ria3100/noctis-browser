@@ -90,7 +90,7 @@ menu-develop = 개발자용
 menu-show-web-inspector = 웹 속성 보기
 menu-responsive-design-mode = 반응형 디자인 모드
 menu-toggle-terminal = 터미널 보기/가리기
-menu-new-space-terminal = 새로운 스페이스 터미널
+menu-new-terminal = 새로운 터미널
 
 menu-window = 윈도우
 menu-minimize = 최소화

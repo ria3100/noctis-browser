@@ -164,7 +164,7 @@ agent-prompt-default-compare-text = 請比較附加的兩個頁面，並以繁�
 
 agent-clients = 外部代理程式
 agent-clients-allow-connections = 允許代理程式連線
-agent-clients-allow-connections-description = 關閉後，外部代理程式無法連線（空間終端機中的代理程式、下方註冊的程式，以及使用拷貝的連線設定的代理程式）。在代理程式欄中對話的代理程式不受影響。
+agent-clients-allow-connections-description = 關閉後，外部代理程式無法連線（終端機中的代理程式、下方註冊的程式，以及使用拷貝的連線設定的代理程式）。在代理程式欄中對話的代理程式不受影響。
 agent-clients-default-space = 預設空間
 agent-clients-default-space-description = 除非 NOCTIS_CONNECT_SPACE 以「設定檔的鍵/空間的鍵」指定了其他空間，否則外部代理程式會連線到此空間。每個程式在每個空間只需允許一次。
 agent-clients-registered = 已在 { $file } 中註冊。

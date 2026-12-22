@@ -95,22 +95,14 @@ pub(crate) fn build_main_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     let app = NSApplication::sharedApplication(mtm);
     app.setWindowsMenu(window.submenu().as_deref());
     app.setHelpMenu(help.submenu().as_deref());
-    set_action_hidden(
-        &main,
-        sel!(toggleTerminal:),
-        !crate::window::settings::terminal_enabled(),
-    );
+    hide_terminal_items(&main, !crate::window::settings::terminal_enabled());
     main
 }
 
-/// Hides or shows the main menu's bottom terminal item to match the setting.
+/// Hides or shows the main menu's terminal items to match the setting.
 pub(crate) fn apply_terminal_setting(mtm: MainThreadMarker) {
     if let Some(main) = NSApplication::sharedApplication(mtm).mainMenu() {
-        set_action_hidden(
-            &main,
-            sel!(toggleTerminal:),
-            !crate::window::settings::terminal_enabled(),
-        );
+        hide_terminal_items(&main, !crate::window::settings::terminal_enabled());
     }
 }
 
@@ -143,14 +135,26 @@ fn find_action(menu: &NSMenu, action: Sel) -> Option<Retained<NSMenuItem>> {
     })
 }
 
-/// Hides items sending `action` in `menu` and its submenus; hidden items ignore their shortcuts.
-pub(crate) fn set_action_hidden(menu: &NSMenu, action: Sel, hidden: bool) {
+/// Hides or shows the terminal items in `menu` and its submenus; hidden items ignore their shortcuts.
+pub(crate) fn hide_terminal_items(menu: &NSMenu, hidden: bool) {
+    let actions = [
+        sel!(toggleTerminal:),
+        sel!(newTerminal:),
+        sel!(nextAttentionTerminal:),
+    ];
     for item in menu.itemArray() {
-        if item.action() == Some(action) {
+        if item
+            .action()
+            .is_some_and(|action| actions.contains(&action))
+        {
             item.setHidden(hidden);
         }
         if let Some(submenu) = item.submenu() {
-            set_action_hidden(&submenu, action, hidden);
+            if is_closed_terminals_menu(&submenu) {
+                item.setHidden(hidden);
+            } else {
+                hide_terminal_items(&submenu, hidden);
+            }
         }
     }
 }
@@ -844,8 +848,8 @@ fn develop_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
             with_modifiers(
                 item(
                     mtm,
-                    &tr!("menu-new-space-terminal"),
-                    Some(sel!(newSpaceTerminal:)),
+                    &tr!("menu-new-terminal"),
+                    Some(sel!(newTerminal:)),
                     "`",
                 ),
                 NSEventModifierFlags::Control.union(NSEventModifierFlags::Option),

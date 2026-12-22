@@ -598,9 +598,9 @@ impl WindowController {
     fn space_dot(&self, space_id: &SpaceId) -> super::tab_activity::Dot {
         if self.ivars().sidebar_compact.get() {
             super::tab_activity::Dot::Hidden
-        } else if self.space_terminals_working(space_id) {
+        } else if self.terminals_working(space_id) {
             super::tab_activity::Dot::Busy
-        } else if self.space_terminals_need_attention(space_id) {
+        } else if self.terminals_need_attention(space_id) {
             super::tab_activity::Dot::Attention
         } else {
             super::tab_activity::Dot::Hidden
@@ -986,7 +986,7 @@ impl WindowController {
     }
 
     pub(crate) fn show_working_folder_of(&self, space: &SpaceId) {
-        let Some(folder) = crate::window::space_terminal::prepare_space_folder(space) else {
+        let Some(folder) = crate::window::terminals::prepare_space_folder(space) else {
             let alert = NSAlert::new(self.mtm());
             alert.setAlertStyle(NSAlertStyle::Warning);
             alert.setMessageText(&NSString::from_str(&tr!("spaces-working-folder-failed")));
@@ -1538,7 +1538,7 @@ fn delete_profile(mtm: MainThreadMarker, profile: &ProfileId) {
     for controller in all_controllers() {
         let fallback = controller.space_after_removal(&spaces);
         for space in &spaces {
-            controller.discard_space_terminals(space);
+            controller.discard_terminals(space);
             controller.remove_space_tabs(space, fallback.as_ref());
         }
     }
@@ -1567,7 +1567,7 @@ fn delete_space(mtm: MainThreadMarker, target: &Space) {
     let removed = [target.id.clone()];
     for controller in all_controllers() {
         let fallback = controller.space_after_removal(&removed);
-        controller.discard_space_terminals(&target.id);
+        controller.discard_terminals(&target.id);
         controller.remove_space_tabs(&target.id, fallback.as_ref());
     }
     let Some(removed) = space::remove(&target.id) else {

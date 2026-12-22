@@ -90,7 +90,7 @@ menu-develop = Desarrollo
 menu-show-web-inspector = Mostrar inspector web
 menu-responsive-design-mode = Modo de diseño adaptable
 menu-toggle-terminal = Mostrar u ocultar terminal
-menu-new-space-terminal = Nuevo terminal del espacio
+menu-new-terminal = Nuevo terminal
 
 menu-window = Ventana
 menu-minimize = Minimizar

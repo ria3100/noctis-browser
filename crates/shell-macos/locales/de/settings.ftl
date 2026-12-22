@@ -55,8 +55,6 @@ settings-tab-sleep-hours = { $hours ->
    *[other] { $hours } Stunden
 }
 settings-new-tab = Neuer Tab
-settings-new-tab-terminal = Terminal öffnen
-settings-new-tab-terminal-description = Beim Öffnen eines neuen Tabs wird auch das Terminal unten in diesem Tab geöffnet.
 settings-new-tab-agent = Agent öffnen
 settings-new-tab-agent-description = Beim Öffnen eines neuen Tabs wird auch die Agent-Spalte in diesem Tab geöffnet (außer in privaten Fenstern). Jeder Space kann das unter „Space bearbeiten …“ ändern.
 
@@ -70,7 +68,6 @@ settings-site-data = Cookies und Website-Daten
 settings-clear = Löschen …
 settings-use-terminal = Terminal verwenden
 settings-use-terminal-description = Ermöglicht das Öffnen eines Terminals unten im Fenster.
-settings-use-terminal-description-closing = Ermöglicht das Öffnen eines Terminals unten im Fenster. Offene Terminals werden geschlossen, wenn du die Einstellungen schließt.
 settings-close-window-shortcut = Fenster mit ⇧⌘W schließen
 settings-close-window-shortcut-description = Wenn deaktiviert, bewirkt ⇧⌘W nichts, damit kein Fenster versehentlich geschlossen wird. „Ablage“ > „Fenster schließen“ funktioniert weiterhin.
 settings-tour = Tour

@@ -52,8 +52,6 @@ settings-tab-sleep-never = 永不
 settings-tab-sleep-minutes = { $minutes } 分钟
 settings-tab-sleep-hours = { $hours } 小时
 settings-new-tab = 新标签页
-settings-new-tab-terminal = 打开终端
-settings-new-tab-terminal-description = 打开新标签页时，同时在该标签页中打开底部终端。
 settings-new-tab-agent = 打开智能体
 settings-new-tab-agent-description = 打开新标签页时，同时在该标签页中打开智能体栏（无痕浏览窗口除外）。每个空间可在“编辑空间…”中更改。
 
@@ -67,7 +65,6 @@ settings-site-data = Cookie 和网站数据
 settings-clear = 清除…
 settings-use-terminal = 使用终端
 settings-use-terminal-description = 可在窗口底部打开终端。
-settings-use-terminal-description-closing = 可在窗口底部打开终端。关闭设置后，已打开的终端将被关闭。
 settings-close-window-shortcut = 使用 ⇧⌘W 关闭窗口
 settings-close-window-shortcut-description = 关闭后，⇧⌘W 不起作用，避免误关窗口。“文件”>“关闭窗口”仍可使用。
 settings-tour = 导览

@@ -16,14 +16,14 @@ use objc2::{DefinedClass, MainThreadOnly};
 
 use super::WindowController;
 use super::layout::PanelChange;
-use crate::session::SavedSpaceTerminal;
+use crate::session::SavedPanelTerminal;
 use crate::space::SpaceId;
 use crate::terminal::{self, TerminalView};
 use crate::ui::is_same_object;
 use noctis_core::terminal_panel::{Opening, Panel};
 
 #[derive(Default)]
-pub(crate) struct SpaceTerminals {
+pub(crate) struct Terminals {
     pub(super) views: Vec<Retained<TerminalView>>,
     /// The selection among `views` and whether the panel shows it; no selection means "Page"
     /// (the active tab's terminal).
@@ -66,7 +66,7 @@ const CLAUDE_TEMPLATE: &str = "\
 <!-- Add anything only Claude Code needs to know here -->
 ";
 
-/// .mcp.json; the token and bridge path come from the space terminal's environment variables.
+/// .mcp.json; the token and bridge path come from the terminal's environment variables.
 const MCP_TEMPLATE: &str = r#"{
   "mcpServers": {
     "noctis": {
@@ -166,7 +166,7 @@ pub(crate) fn prepare_space_folder(space_id: &SpaceId) -> Option<PathBuf> {
 impl WindowController {
     /// Drops terminal text waiting to be shown (from the last session) in this window.
     pub(crate) fn forget_terminal_text(&self) {
-        for entry in self.ivars().space_terminals.borrow().values() {
+        for entry in self.ivars().terminals.borrow().values() {
             for view in &entry.views {
                 view.forget_pending_text();
             }
@@ -181,10 +181,10 @@ impl WindowController {
         Some(self.current_space().unwrap_or_else(crate::space::first_id))
     }
 
-    /// The space terminal to show in the panel: selected in the current space and open.
-    pub(crate) fn shown_space_terminal(&self) -> Option<Retained<TerminalView>> {
+    /// The terminal to show in the panel: selected in the current space and open.
+    pub(crate) fn shown_terminal(&self) -> Option<Retained<TerminalView>> {
         let space = self.terminal_space()?;
-        let terminals = self.ivars().space_terminals.borrow();
+        let terminals = self.ivars().terminals.borrow();
         let entry = terminals.get(&space)?;
         entry
             .views
@@ -193,40 +193,43 @@ impl WindowController {
     }
 
     /// View > Terminal: shows the current space's selected terminal, or starts one.
-    pub(crate) fn open_space_terminal(&self) {
+    pub(crate) fn show_terminal(&self) {
         let Some(space) = self.terminal_space() else {
             return;
         };
+        if !super::settings::terminal_enabled() {
+            return;
+        }
         let opening = self
             .ivars()
-            .space_terminals
+            .terminals
             .borrow()
             .get(&space)
             .map_or(Opening::Start, |e| e.panel.opening(e.views.len()));
         match opening {
             Opening::Show(index) => self.select_terminal(index),
-            Opening::Start => self.new_space_terminal(),
+            Opening::Start => self.new_terminal(),
         }
     }
 
     /// Remembers that the current space's terminal panel was closed.
-    pub(crate) fn hide_space_terminal(&self) {
+    pub(crate) fn remember_terminal_hidden(&self) {
         if let Some(space) = self.terminal_space()
-            && let Some(entry) = self.ivars().space_terminals.borrow_mut().get_mut(&space)
+            && let Some(entry) = self.ivars().terminals.borrow_mut().get_mut(&space)
         {
             entry.panel = entry.panel.hide();
         }
     }
 
-    /// Called when `view` is shown in the panel; for space terminals, restores missing working folder
+    /// Called when `view` is shown in the panel; restores missing working folder
     /// files (deleted ones or newly added templates) every time.
-    pub(crate) fn space_terminal_presented(&self, view: &TerminalView) {
+    pub(crate) fn terminal_presented(&self, view: &TerminalView) {
         let Some(space) = self.terminal_space() else {
             return;
         };
         let owned = self
             .ivars()
-            .space_terminals
+            .terminals
             .borrow()
             .get(&space)
             .is_some_and(|e| e.views.iter().any(|v| is_same_object(&**v, view)));
@@ -235,81 +238,81 @@ impl WindowController {
         }
     }
 
-    /// Whether a program in any space terminal (e.g. Claude Code) reports it is working.
-    pub(crate) fn space_terminals_working(&self, space_id: &SpaceId) -> bool {
+    /// Whether a program in any of the space's terminals (e.g. Claude Code) reports it is working.
+    pub(crate) fn terminals_working(&self, space_id: &SpaceId) -> bool {
         self.ivars()
-            .space_terminals
+            .terminals
             .borrow()
             .get(space_id)
             .is_some_and(|e| e.views.iter().any(|v| v.is_working()))
     }
 
-    /// Strip "+" and View > Add Space Terminal: starts a new shell in the space folder and shows it.
-    pub(crate) fn new_space_terminal(&self) {
-        self.new_space_terminal_with(None);
+    /// Strip "+" and Develop > New Terminal: starts a new shell in the space folder and shows it.
+    pub(crate) fn new_terminal(&self) {
+        self.new_terminal_with(None);
     }
 
-    /// Whether a space terminal can be opened in this window now.
-    pub(crate) fn can_open_space_terminal(&self) -> bool {
-        self.terminal_space().is_some()
+    /// Whether a terminal can be opened in this window now.
+    pub(crate) fn can_open_terminal(&self) -> bool {
+        super::settings::terminal_enabled() && self.terminal_space().is_some()
     }
 
-    /// Like new_space_terminal, typing `command` and Return into the new shell.
-    pub(crate) fn run_in_new_space_terminal(&self, command: &str) {
-        self.new_space_terminal_with(Some(command));
+    /// Like new_terminal, typing `command` and Return into the new shell.
+    pub(crate) fn run_in_new_terminal(&self, command: &str) {
+        self.new_terminal_with(Some(command));
     }
 
-    fn new_space_terminal_with(&self, command: Option<&str>) {
-        self.open_new_space_terminal(command, None);
+    fn new_terminal_with(&self, command: Option<&str>) {
+        self.open_new_terminal(command, None);
     }
 
-    /// Develop > Recently Closed Terminals: reopens one as a space terminal.
+    /// Develop > Recently Closed Terminals: reopens one in the current space.
     pub(crate) fn reopen_closed_terminal(&self, index: usize) {
-        if self.can_open_space_terminal()
+        if self.can_open_terminal()
             && let Some(restore) = crate::terminal_restore::take_closed(index)
         {
-            self.open_new_space_terminal(None, Some(restore));
+            self.open_new_terminal(None, Some(restore));
         }
     }
 
-    /// A space terminal created for `space_id`, not started yet.
-    fn make_space_terminal(&self, space_id: &SpaceId) -> Option<Retained<TerminalView>> {
+    /// A terminal created for `space_id`, not started yet.
+    fn make_terminal(&self, space_id: &SpaceId) -> Option<Retained<TerminalView>> {
         let panel = self.ensure_terminal_panel()?;
         let view = terminal::add_terminal_view(self.mtm(), &panel);
         if let Some(dir) = prepare_space_folder(space_id) {
             view.set_working_directory(dir);
         }
         // Token for agents run inside to connect to Noctis (referenced by the folder's .mcp.json).
-        if let Some(environment) = crate::agent::space_terminal_environment(space_id) {
+        if let Some(environment) = crate::agent::terminal_environment(space_id) {
             view.set_environment(environment);
         }
         Some(view)
     }
 
-    /// Adds the space terminals saved at the last quit to the strip, without starting them, with
+    /// Adds the terminals saved at the last quit to the strip, without starting them, with
     /// the selection and open state saved with them.
-    pub(crate) fn restore_space_terminals(&self, saved: &[SavedSpaceTerminal], open: &[SpaceId]) {
+    pub(crate) fn restore_terminals(&self, saved: &[SavedPanelTerminal], open: &[SpaceId]) {
         let mut selected = std::collections::HashMap::new();
         for terminal in saved {
             let space = &terminal.space;
             if crate::space::get(space).is_none() {
                 continue;
             }
-            let Some(view) = self.make_space_terminal(space) else {
+            let Some(view) = self.make_terminal(space) else {
                 continue;
             };
             view.set_restore(crate::terminal_restore::load(
                 &terminal.terminal,
                 Some(space),
             ));
-            let mut terminals = self.ivars().space_terminals.borrow_mut();
+            let mut terminals = self.ivars().terminals.borrow_mut();
             let entry = terminals.entry(space.clone()).or_default();
             if terminal.selected {
                 selected.insert(space.clone(), entry.views.len());
             }
             entry.views.push(view);
         }
-        for (space, entry) in self.ivars().space_terminals.borrow_mut().iter_mut() {
+        for (space, entry) in self.ivars().terminals.borrow_mut().iter_mut() {
             entry.panel = Panel::restored(
                 entry.views.len(),
                 selected.get(space).copied(),
@@ -318,12 +321,12 @@ impl WindowController {
         }
     }
 
-    /// Space terminals' content, only while saving at quit.
-    pub(crate) fn saved_space_terminals(&self) -> Vec<SavedSpaceTerminal> {
+    /// The terminals' content, only while saving at quit.
+    pub(crate) fn saved_terminals(&self) -> Vec<SavedPanelTerminal> {
         if !crate::terminal_restore::capturing() {
             return Vec::new();
         }
-        let terminals = self.ivars().space_terminals.borrow();
+        let terminals = self.ivars().terminals.borrow();
         terminals
             .iter()
             .flat_map(|(space, entry)| {
@@ -332,7 +335,7 @@ impl WindowController {
                     .iter()
                     .enumerate()
                     .filter_map(move |(index, view)| {
-                        Some(SavedSpaceTerminal {
+                        Some(SavedPanelTerminal {
                             space: space.clone(),
                             terminal: crate::terminal_restore::save(view, Some(space))?,
                             selected: entry.panel.selected == Some(index),
@@ -345,7 +348,7 @@ impl WindowController {
     /// The spaces whose terminal this window shows when it is their turn.
     pub(crate) fn open_terminal_spaces(&self) -> Vec<SpaceId> {
         self.ivars()
-            .space_terminals
+            .terminals
             .borrow()
             .iter()
             .filter(|(_, entry)| entry.panel.shown(entry.views.len()).is_some())
@@ -353,15 +356,18 @@ impl WindowController {
             .collect()
     }
 
-    fn open_new_space_terminal(
+    fn open_new_terminal(
         &self,
         command: Option<&str>,
         restore: Option<crate::terminal_restore::Restore>,
     ) {
+        if !self.can_open_terminal() {
+            return;
+        }
         let Some(space_id) = self.terminal_space() else {
             return;
         };
-        let Some(view) = self.make_space_terminal(&space_id) else {
+        let Some(view) = self.make_terminal(&space_id) else {
             return;
         };
         if let Some(command) = command {
@@ -371,7 +377,7 @@ impl WindowController {
             view.set_restore(restore);
         }
         {
-            let mut terminals = self.ivars().space_terminals.borrow_mut();
+            let mut terminals = self.ivars().terminals.borrow_mut();
             let entry = terminals.entry(space_id).or_default();
             entry.views.push(view.clone());
             entry.panel = Panel::select(entry.views.len() - 1);
@@ -385,7 +391,7 @@ impl WindowController {
             return;
         };
         let view = {
-            let mut terminals = self.ivars().space_terminals.borrow_mut();
+            let mut terminals = self.ivars().terminals.borrow_mut();
             let Some(entry) = terminals.get_mut(&space) else {
                 return;
             };
@@ -399,20 +405,20 @@ impl WindowController {
     }
 
     /// The current space's `index`-th terminal.
-    pub(super) fn space_terminal_at(&self, index: usize) -> Option<Retained<TerminalView>> {
+    pub(super) fn terminal_at(&self, index: usize) -> Option<Retained<TerminalView>> {
         let space = self.terminal_space()?;
         self.ivars()
-            .space_terminals
+            .terminals
             .borrow()
             .get(&space)
             .and_then(|e| e.views.get(index).cloned())
     }
 
-    /// Strip context menu "Close Terminal": ends `view`'s shell if it is still a space terminal.
-    pub(crate) fn close_space_terminal(&self, view: &TerminalView) {
+    /// Strip context menu "Close Terminal": ends `view`'s shell if it is still in the strip.
+    pub(crate) fn close_terminal(&self, view: &TerminalView) {
         let owner = self
             .ivars()
-            .space_terminals
+            .terminals
             .borrow()
             .iter()
             .find(|(_, e)| e.views.iter().any(|v| is_same_object(&**v, view)))
@@ -420,15 +426,15 @@ impl WindowController {
         if let Some(space) = owner {
             crate::terminal_restore::remember_closed(view, Some(&space));
             view.destroy_surface();
-            self.space_terminal_closed(view);
+            self.terminal_closed(view);
         }
     }
 
     /// Called when `view`'s shell exits: removes it from the strip. If it was shown, switches to
     /// another terminal of the space, or closes the panel after the last one.
-    pub(crate) fn space_terminal_closed(&self, view: &TerminalView) {
+    pub(crate) fn terminal_closed(&self, view: &TerminalView) {
         let next = {
-            let mut terminals = self.ivars().space_terminals.borrow_mut();
+            let mut terminals = self.ivars().terminals.borrow_mut();
             let Some((entry, index)) = terminals.values_mut().find_map(|entry| {
                 let index = entry
                     .views
@@ -465,22 +471,43 @@ impl WindowController {
         crate::app::save_all_sessions();
     }
 
-    /// Space deleted: ends its terminal shells; the working folder is kept.
     /// Lists this window's terminals in Recently Closed Terminals as the window closes (not for
     /// private windows, nor while quitting, which saves them for the next launch).
     pub(crate) fn remember_terminals_on_close(&self) {
         if self.is_private() || crate::app::TERMINATING.with(std::cell::Cell::get) {
             return;
         }
-        for (space, entry) in self.ivars().space_terminals.borrow().iter() {
+        for (space, entry) in self.ivars().terminals.borrow().iter() {
             for view in entry.views.iter().filter(|v| v.has_surface()) {
                 crate::terminal_restore::remember_closed(view, Some(space));
             }
         }
     }
 
-    pub(crate) fn discard_space_terminals(&self, space_id: &SpaceId) {
-        let Some(entry) = self.ivars().space_terminals.borrow_mut().remove(space_id) else {
+    /// "Use terminal" turned off: ends every shell of this window and lists them in Recently
+    /// Closed Terminals.
+    pub(crate) fn end_terminals(&self) {
+        if self.ivars().terminal_visible.get() {
+            self.close_terminal_panel(false);
+        }
+        let entries = self.ivars().terminals.take();
+        for (space, entry) in &entries {
+            for view in &entry.views {
+                if !self.is_private() {
+                    crate::terminal_restore::remember_closed(view, Some(space));
+                }
+                view.destroy_surface();
+                view.removeFromSuperview();
+            }
+        }
+        self.ivars().terminal_view.replace(None);
+        self.refresh_terminal_strip();
+        self.refresh_busy_dots();
+    }
+
+    /// Space deleted: ends its terminal shells; the working folder is kept.
+    pub(crate) fn discard_terminals(&self, space_id: &SpaceId) {
+        let Some(entry) = self.ivars().terminals.borrow_mut().remove(space_id) else {
             return;
         };
         for view in &entry.views {

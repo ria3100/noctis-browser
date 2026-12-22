@@ -57,13 +57,19 @@ fn set_string(key: &str, value: &str) {
     }
 }
 
-/// Whether the bottom terminal is available (space terminals always are).
+/// Whether the bottom terminal is available.
 pub(crate) fn terminal_enabled() -> bool {
     bool_on_by_default(DEFAULTS_USE_TERMINAL)
 }
 
 /// Saves the setting and updates menus and windows; see `WindowController::apply_terminal_setting`.
+/// Turning it off ends every terminal (see `terminal_close::terminal_may_turn_off`).
 pub(crate) fn set_terminal_enabled(on: bool) {
+    if !on {
+        for controller in super::all_controllers() {
+            controller.end_terminals();
+        }
+    }
     NSUserDefaults::standardUserDefaults()
         .setBool_forKey(on, &NSString::from_str(DEFAULTS_USE_TERMINAL));
     if let Some(mtm) = MainThreadMarker::new() {

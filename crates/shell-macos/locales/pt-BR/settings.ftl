@@ -55,8 +55,6 @@ settings-tab-sleep-hours = { $hours ->
    *[other] { $hours } horas
 }
 settings-new-tab = Nova Aba
-settings-new-tab-terminal = Abrir o terminal
-settings-new-tab-terminal-description = Ao abrir uma nova aba, o terminal inferior também é aberto nela.
 settings-new-tab-agent = Abrir o agente
 settings-new-tab-agent-description = Ao abrir uma nova aba, a coluna do agente também é aberta nela (exceto em janelas privadas). Cada espaço pode mudar isso em “Editar Espaço…”.
 
@@ -70,7 +68,6 @@ settings-site-data = Cookies e dados de sites
 settings-clear = Limpar…
 settings-use-terminal = Usar terminal
 settings-use-terminal-description = Permite abrir um terminal na parte inferior da janela.
-settings-use-terminal-description-closing = Permite abrir um terminal na parte inferior da janela. Os terminais abertos serão fechados ao fechar os Ajustes.
 settings-close-window-shortcut = Fechar janelas com ⇧⌘W
 settings-close-window-shortcut-description = Quando desativado, ⇧⌘W não faz nada, para que uma janela não seja fechada por engano. Arquivo > Fechar Janela continua funcionando.
 settings-tour = Tour

@@ -181,7 +181,7 @@ impl WindowController {
         let space_name = space.as_ref().map_or_else(String::new, |s| s.name.clone());
         let (views, selected) = self
             .ivars()
-            .space_terminals
+            .terminals
             .borrow()
             .get(&space_id)
             .map_or((Vec::new(), None), |e| {
@@ -235,7 +235,7 @@ impl WindowController {
             "plus",
             &tr!("terminal-strip-add"),
             self,
-            sel!(newSpaceTerminal:),
+            sel!(newTerminal:),
         );
         add.setToolTip(Some(&NSString::from_str(&tr!("terminal-strip-add"))));
         add.widthAnchor()
@@ -365,7 +365,7 @@ impl WindowController {
             "xmark",
             &tr!("terminal-close"),
             self,
-            sel!(closeSpaceTerminalButton:),
+            sel!(closeTerminalButton:),
         );
         close.setSymbolConfiguration(Some(
             &NSImageSymbolConfiguration::configurationWithPointSize_weight(
@@ -401,15 +401,11 @@ impl WindowController {
             let menu_item = crate::cocoa::menu_item(
                 self.mtm(),
                 &tr!("terminal-close"),
-                Some(sel!(closeSpaceTerminal:)),
+                Some(sel!(closeTerminal:)),
                 "",
             );
             menu_item.setTag(tag);
-            crate::cocoa::TargetAction::set_target_action(
-                &*menu_item,
-                self,
-                sel!(closeSpaceTerminal:),
-            );
+            crate::cocoa::TargetAction::set_target_action(&*menu_item, self, sel!(closeTerminal:));
             menu.addItem(&menu_item);
             // SAFETY: The item retains the menu; menu item targets (the controller) are weak.
             unsafe { item.setMenu(Some(&menu)) };
