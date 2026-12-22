@@ -189,7 +189,11 @@ impl WindowController {
 
     /// Adds the search engine's suggestions when enabled (never in private windows).
     fn fetch_search_suggestions(&self, typed: String, generation: u64, items: Vec<Entry>) {
-        if self.is_private() || !super::settings::search_suggestions_enabled() {
+        // Addresses (including pasted URLs) stay local: the search engine only gets searches.
+        if self.is_private()
+            || !super::settings::search_suggestions_enabled()
+            || noctis_core::is_address_like(&typed)
+        {
             return;
         }
         let Some(address) = super::search_engine()

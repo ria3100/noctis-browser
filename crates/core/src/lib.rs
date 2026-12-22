@@ -112,29 +112,38 @@ pub fn resolve_location(input: &str, engine: SearchEngine) -> Option<Url> {
     if input.is_empty() {
         return None;
     }
+    address(input).or_else(|| engine.search_url(input))
+}
 
-    if !input.contains(char::is_whitespace) {
-        if let Ok(url) = Url::parse(input)
-            && matches!(
-                url.scheme(),
-                "http" | "https" | "file" | "about" | "data" | "noctis"
-            )
-        {
-            return Some(url);
-        }
+/// Whether input could reveal a page the user means to visit rather than search for: it opens
+/// as an address, or contains a URL. Such input is not sent for search suggestions.
+pub fn is_address_like(input: &str) -> bool {
+    let input = input.trim();
+    input.contains("://") || address(input).is_some()
+}
 
-        if looks_like_host(input)
-            && let Ok(url) = Url::parse(&format!("https://{input}"))
-        {
-            // Local hosts and private addresses rarely serve https.
-            if url.host().is_some_and(|host| https_only::is_exempt(&host)) {
-                return Url::parse(&format!("http://{input}")).ok();
-            }
-            return Some(url);
-        }
+/// The URL that `input` (trimmed) opens as an address, if it is one.
+fn address(input: &str) -> Option<Url> {
+    if input.is_empty() || input.contains(char::is_whitespace) {
+        return None;
     }
-
-    engine.search_url(input)
+    if let Ok(url) = Url::parse(input)
+        && matches!(
+            url.scheme(),
+            "http" | "https" | "file" | "about" | "data" | "noctis"
+        )
+    {
+        return Some(url);
+    }
+    if !looks_like_host(input) {
+        return None;
+    }
+    let url = Url::parse(&format!("https://{input}")).ok()?;
+    // Local hosts and private addresses rarely serve https.
+    if url.host().is_some_and(|host| https_only::is_exempt(&host)) {
+        return Url::parse(&format!("http://{input}")).ok();
+    }
+    Some(url)
 }
 
 fn host_part(input: &str) -> &str {
@@ -243,6 +252,14 @@ mod tests {
             resolve("someone@example.com"),
             "https://duckduckgo.com/?q=someone%40example.com"
         );
+    }
+
+    #[test]
+    fn tells_addresses_from_searches() {
+        assert!(is_address_like("example.com/private?token=1"));
+        assert!(is_address_like("see https://example.com/a"));
+        assert!(!is_address_like("rust webkit"));
+        assert!(!is_address_like("3.14"));
     }
 
     #[test]
