@@ -157,7 +157,7 @@ impl Editor {
         if edited.is_some_and(|s| s.key == key) {
             None
         } else if !space::is_valid_key(key) {
-            Some(tr!("spaces-editor-key-note"))
+            Some(tr!("spaces-key-invalid"))
         } else if space::key_taken(self.space_profile(), key, edited.map(|s| &s.id)) {
             Some(tr!("spaces-editor-key-taken"))
         } else if edited.is_some_and(|s| {
@@ -178,7 +178,7 @@ impl Editor {
         if edited.is_some_and(|p| p.key == key) {
             None
         } else if !space::is_valid_key(key) {
-            Some(tr!("spaces-profile-key-note"))
+            Some(tr!("spaces-key-invalid"))
         } else if space::profile_key_taken(key, edited.map(|p| &p.id)) {
             Some(tr!("spaces-profile-key-taken"))
         } else if space::profile_folder_with_key(key).is_some_and(|dir| dir.exists()) {
@@ -1341,12 +1341,15 @@ impl WindowController {
             NSFont::smallSystemFontSize(),
         )));
         note.setTextColor(Some(&NSColor::systemRedColor()));
-        let help = if profile {
-            tr!("spaces-profile-key-note")
+        let (label, help) = if profile {
+            (
+                tr!("spaces-profile-key-help"),
+                tr!("spaces-profile-key-note"),
+            )
         } else {
-            tr!("spaces-editor-key-note")
+            (tr!("spaces-space-key-help"), tr!("spaces-editor-key-note"))
         };
-        let help = crate::ui::help_button::help_button(mtm, &tr!("spaces-key-help"), &help);
+        let help = crate::ui::help_button::help_button(mtm, &label, &help);
         NamedKey {
             name,
             key,

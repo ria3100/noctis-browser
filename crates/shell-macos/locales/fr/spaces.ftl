@@ -36,7 +36,9 @@ spaces-editor-key-note =
     Utilisée pour le dossier de travail (~/.noctis/…) et, avec la clé du profil, pour NOCTIS_CONNECT_SPACE (profil/espace) des agents externes.
 spaces-editor-key-taken = Un autre espace utilise déjà cette clé.
 spaces-editor-key-folder-exists = Un dossier de travail avec cette clé existe déjà.
-spaces-key-help = Aide sur la clé
+spaces-key-invalid = Seuls les lettres minuscules, les chiffres, - et _ sont autorisés.
+spaces-space-key-help = Aide sur la clé de l’espace
+spaces-profile-key-help = Aide sur la clé du profil
 
 spaces-delete-last = Le dernier espace ne peut pas être supprimé
 spaces-delete-title = Supprimer « { $name } » ?

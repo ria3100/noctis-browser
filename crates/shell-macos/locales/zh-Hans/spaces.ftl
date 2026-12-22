@@ -36,7 +36,9 @@ spaces-editor-key-note =
     用于工作文件夹（~/.noctis/…），并与配置文件的键一起用于外部智能体的 NOCTIS_CONNECT_SPACE（配置文件/空间）。
 spaces-editor-key-taken = 此键已被其他空间使用。
 spaces-editor-key-folder-exists = 已存在使用此键的工作文件夹。
-spaces-key-help = 键说明
+spaces-key-invalid = 只能使用小写英文字母、数字、- 和 _。
+spaces-space-key-help = 空间的键说明
+spaces-profile-key-help = 配置文件的键说明
 
 spaces-delete-last = 无法删除最后一个空间
 spaces-delete-title = 要删除“{ $name }”吗？

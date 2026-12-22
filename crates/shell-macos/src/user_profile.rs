@@ -44,7 +44,7 @@ impl KeyChangeError {
     pub(crate) fn message(&self) -> String {
         match self {
             Self::Key(RegistryError::KeyTaken) => tr!("spaces-editor-key-taken"),
-            Self::Key(_) => tr!("spaces-editor-key-note"),
+            Self::Key(_) => tr!("spaces-key-invalid"),
             Self::FolderExists(path) => {
                 tr!(
                     "spaces-key-change-folder-exists",
