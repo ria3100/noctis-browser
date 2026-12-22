@@ -32,6 +32,15 @@ spaces-editor-description = Spaces in the same profile share sign-ins (cookies),
 spaces-editor-name = Name:
 spaces-editor-name-placeholder = Work
 spaces-editor-key = Key:
+spaces-editor-new-tab-agent = Agent in new tabs:
+# The first choice for a space follows the app-wide setting; $setting is open or dont-open.
+spaces-new-tab-default =
+    { $setting ->
+        [open] Default (Open)
+       *[dont-open] Default (Don’t Open)
+    }
+spaces-new-tab-open = Open
+spaces-new-tab-dont-open = Don’t Open
 spaces-editor-key-note =
     Lowercase letters, numbers, - and _.
     Used for the working folder (~/.noctis/…) and, with the profile key, for NOCTIS_CONNECT_SPACE (profile/space) of external agents.

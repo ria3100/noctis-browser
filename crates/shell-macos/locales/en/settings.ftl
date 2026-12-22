@@ -58,7 +58,7 @@ settings-new-tab = New Tab
 settings-new-tab-terminal = Open the terminal
 settings-new-tab-terminal-description = Opening a new tab also opens the bottom terminal in that tab.
 settings-new-tab-agent = Open the agent
-settings-new-tab-agent-description = Opening a new tab also opens the agent column in that tab (except in private windows).
+settings-new-tab-agent-description = Opening a new tab also opens the agent column in that tab (except in private windows). Each space can override this (Edit Space…).
 
 settings-content-blocking = Block ads and trackers
 settings-content-blocking-description = Stops ads and trackers and hides cookie consent banners. Turn it off for a site with the shield button in the address bar.

@@ -30,6 +30,14 @@ spaces-editor-description = 同一配置文件中的空间共享登录状态（C
 spaces-editor-name = 名称：
 spaces-editor-name-placeholder = 工作
 spaces-editor-key = 键：
+spaces-editor-new-tab-agent = 新标签页中的智能体：
+spaces-new-tab-default =
+    { $setting ->
+        [open] 默认（打开）
+       *[dont-open] 默认（不打开）
+    }
+spaces-new-tab-open = 打开
+spaces-new-tab-dont-open = 不打开
 spaces-editor-key-note =
     可使用小写字母、数字、- 和 _。
     用于工作文件夹（~/.noctis/…），并与配置文件的键一起用于外部智能体的 NOCTIS_CONNECT_SPACE（配置文件/空间）。

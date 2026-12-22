@@ -29,6 +29,14 @@ spaces-editor-description = 同じプロファイルのスペースどうしで�
 spaces-editor-name = 名前:
 spaces-editor-name-placeholder = Work
 spaces-editor-key = キー:
+spaces-editor-new-tab-agent = 新しいタブのエージェント:
+spaces-new-tab-default =
+    { $setting ->
+        [open] 既定（開く）
+       *[dont-open] 既定（開かない）
+    }
+spaces-new-tab-open = 開く
+spaces-new-tab-dont-open = 開かない
 spaces-editor-key-note =
     英小文字・数字・-・_ が使えます。
     作業フォルダ（~/.noctis/…）と、外部エージェントの環境変数 NOCTIS_CONNECT_SPACE（プロファイル/スペースのキー）に使います。

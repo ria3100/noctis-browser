@@ -30,6 +30,14 @@ spaces-editor-description = 同一設定檔中的空間會共用登入狀態（C
 spaces-editor-name = 名稱：
 spaces-editor-name-placeholder = 工作
 spaces-editor-key = 鍵：
+spaces-editor-new-tab-agent = 新標籤頁中的代理程式：
+spaces-new-tab-default =
+    { $setting ->
+        [open] 預設（打開）
+       *[dont-open] 預設（不打開）
+    }
+spaces-new-tab-open = 打開
+spaces-new-tab-dont-open = 不打開
 spaces-editor-key-note =
     可使用小寫字母、數字、- 和 _。
     用於工作資料夾（~/.noctis/…），並與設定檔的鍵一起用於外部代理程式的 NOCTIS_CONNECT_SPACE（設定檔/空間）。

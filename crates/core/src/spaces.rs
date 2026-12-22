@@ -117,6 +117,39 @@ pub struct Space {
     /// Chosen by the user: the working folder name and the second part of `NOCTIS_CONNECT_SPACE`.
     /// Unique among the profile's spaces.
     pub key: String,
+    /// Whether a new tab in the space opens the agent column.
+    #[serde(default, skip_serializing_if = "NewTabChoice::is_default")]
+    pub new_tab_agent: NewTabChoice,
+}
+
+/// A space's choice for something new tabs open, over the app-wide setting.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum NewTabChoice {
+    /// Follows the app-wide setting.
+    #[default]
+    Default,
+    Open,
+    DontOpen,
+}
+
+impl NewTabChoice {
+    pub const ALL: [Self; 3] = [Self::Default, Self::Open, Self::DontOpen];
+
+    #[must_use]
+    pub fn is_default(&self) -> bool {
+        *self == Self::Default
+    }
+
+    /// Whether a new tab opens it, given the app-wide setting.
+    #[must_use]
+    pub fn opens(self, app_wide: bool) -> bool {
+        match self {
+            Self::Default => app_wide,
+            Self::Open => true,
+            Self::DontOpen => false,
+        }
+    }
 }
 
 /// Why a change to the registry was refused.
@@ -413,7 +446,7 @@ impl Registry {
         Ok(())
     }
 
-    /// Changes a space's name; its key and profile stay.
+    /// Changes a space's name and choices; its key and profile stay.
     pub fn update_space(&mut self, space: Space) -> Result<(), RegistryError> {
         let found = self
             .spaces
@@ -584,6 +617,7 @@ mod tests {
             profile: ProfileId::new(P1),
             name: key.to_owned(),
             key: key.to_owned(),
+            new_tab_agent: NewTabChoice::Default,
         }
     }
 
@@ -743,6 +777,37 @@ mod tests {
         saved["spaces"].as_array_mut().unwrap().swap(1, 2);
         let read = Registry::from_json(&saved.to_string()).unwrap();
         assert_eq!(keys(&read), ["main", "b", "a"]);
+    }
+
+    #[test]
+    fn a_space_choice_overrides_the_app_wide_setting_for_new_tabs() {
+        for app_wide in [false, true] {
+            assert_eq!(NewTabChoice::Default.opens(app_wide), app_wide);
+            assert!(NewTabChoice::Open.opens(app_wide));
+            assert!(!NewTabChoice::DontOpen.opens(app_wide));
+        }
+    }
+
+    #[test]
+    fn a_new_tab_choice_is_saved_only_when_not_the_default() {
+        let mut r = registry();
+        let json = r.to_json();
+        assert!(!json.contains("new_tab_agent"));
+        let id = SpaceId::new(S1);
+        for choice in [
+            NewTabChoice::Open,
+            NewTabChoice::DontOpen,
+            NewTabChoice::Default,
+        ] {
+            let space = Space {
+                new_tab_agent: choice,
+                ..r.space(&id).unwrap().clone()
+            };
+            r.update_space(space).unwrap();
+            let read = Registry::from_json(&r.to_json()).unwrap();
+            assert_eq!(read.space(&id).unwrap().new_tab_agent, choice);
+        }
+        assert_eq!(r.to_json(), json);
     }
 
     #[test]

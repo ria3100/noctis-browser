@@ -58,7 +58,7 @@ settings-new-tab = Nova Aba
 settings-new-tab-terminal = Abrir o terminal
 settings-new-tab-terminal-description = Ao abrir uma nova aba, o terminal inferior também é aberto nela.
 settings-new-tab-agent = Abrir o agente
-settings-new-tab-agent-description = Ao abrir uma nova aba, a coluna do agente também é aberta nela (exceto em janelas privadas).
+settings-new-tab-agent-description = Ao abrir uma nova aba, a coluna do agente também é aberta nela (exceto em janelas privadas). Cada espaço pode mudar isso em “Editar Espaço…”.
 
 settings-content-blocking = Bloquear anúncios e rastreadores
 settings-content-blocking-description = Bloqueia anúncios e rastreadores e oculta banners de consentimento de cookies. Desative para um site com o botão de escudo na barra de endereço.

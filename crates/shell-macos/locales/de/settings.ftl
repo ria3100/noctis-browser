@@ -58,7 +58,7 @@ settings-new-tab = Neuer Tab
 settings-new-tab-terminal = Terminal öffnen
 settings-new-tab-terminal-description = Beim Öffnen eines neuen Tabs wird auch das Terminal unten in diesem Tab geöffnet.
 settings-new-tab-agent = Agent öffnen
-settings-new-tab-agent-description = Beim Öffnen eines neuen Tabs wird auch die Agent-Spalte in diesem Tab geöffnet (außer in privaten Fenstern).
+settings-new-tab-agent-description = Beim Öffnen eines neuen Tabs wird auch die Agent-Spalte in diesem Tab geöffnet (außer in privaten Fenstern). Jeder Space kann das unter „Space bearbeiten …“ ändern.
 
 settings-content-blocking = Werbung und Tracker blockieren
 settings-content-blocking-description = Stoppt Werbung und Tracker und blendet Cookie-Banner aus. Mit der Schild-Taste in der Adressleiste lässt es sich für eine Website deaktivieren.

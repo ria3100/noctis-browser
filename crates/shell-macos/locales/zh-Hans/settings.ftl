@@ -55,7 +55,7 @@ settings-new-tab = 新标签页
 settings-new-tab-terminal = 打开终端
 settings-new-tab-terminal-description = 打开新标签页时，同时在该标签页中打开底部终端。
 settings-new-tab-agent = 打开智能体
-settings-new-tab-agent-description = 打开新标签页时，同时在该标签页中打开智能体栏（无痕浏览窗口除外）。
+settings-new-tab-agent-description = 打开新标签页时，同时在该标签页中打开智能体栏（无痕浏览窗口除外）。每个空间可在“编辑空间…”中更改。
 
 settings-content-blocking = 拦截广告和跟踪器
 settings-content-blocking-description = 阻止广告和跟踪器，并隐藏 Cookie 同意横幅。可通过地址栏中的盾牌按钮为某个网站关闭此功能。

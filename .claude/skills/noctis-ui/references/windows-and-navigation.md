@@ -166,7 +166,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
 - Editor sheets (`present_editor`, `window/spaces.rs`; `Edited::NewSpace` / `Space` / `Profile`): an NSAlert with a `Form` accessory of labeled rows
   (labels right-aligned, at least 70pt and as wide as the longest label; fields 220pt; `Form::arrange` places them top to bottom and sizes the form).
   New Space: Profile pop-up (profiles, separator, New Profile with tag -1; `spaceEditorProfileChanged:`), Profile Name and Profile Key (shown only for New Profile;
-  the form is rearranged and `NSAlert::layout` called again), Name, Key. Edit Space: a Profile row as text when there are several profiles, then Name, Key.
+  the form is rearranged and `NSAlert::layout` called again), Name, Key, then "Agent in new tabs" (`new_tab_choice_popup`: `NewTabChoice::ALL`, the first item naming the app-wide setting's value). Edit Space: a Profile row as text when there are several profiles, then Name, Key and the same popup.
   Edit Profile: Name and Key. Under each key field a small wrapping note (two lines in the catalog; its height is measured from the text at the field width, `note_height`) gives the key rules,
   replaced by a red "already used" or "folder exists" message; the confirm button is enabled only with non-blank names and accepted keys (`Editor::accepted`).
   Each open sheet has its own `Editor` (`EDITORS`), matched by its controls, so sheets in several windows don't interfere.
@@ -232,7 +232,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   The working folder receives templates for `AGENTS.md`, `CLAUDE.md`, `.mcp.json`, `.claude/settings.json` (`enabledMcpjsonServers`), and `.agents/plugins/noctis/` (a folder plugin for agy; it inherits environment variables as-is, so the relay is launched via `/bin/sh -c`) (`write_templates`, only missing files; run by `space_terminal_presented` each time a space terminal is shown, and by `fill_space_folders` at launch for existing working folders), and the shell gets
   the environment variables from `agent::space_terminal_environment` (socket, key, relay path) (`TerminalView::set_environment`).
   New tabs (not restored ones) are created with the terminal or agent column open if Settings "Tabs > New Tab" (「タブ > 新しいタブ」; NSUserDefaults `NewTabOpensTerminal` and `NewTabOpensAgent`, default off)
-  is on (`insert_tab`; the column never opens in private windows).
+  is on (`insert_tab`; the column never opens in private windows). For the agent, a space's `Space::new_tab_agent` (`NewTabChoice`, saved in registry.json only when not Default) overrides the setting (`settings::new_tab_opens_agent_in`).
 - Settings "General > Development > Use terminal" (「ターミナルを使う」; NSUserDefaults `UseTerminal`, unset = on) hides the tab terminal:
   `menu::apply_terminal_setting` hides `toggleTerminal:` items, the More menu skips it, the strip drops "Page", `sync_tab_panels`
   keeps it closed, and the Tabs pane drops the "open the terminal" row (`WindowController::apply_terminal_setting`). Space terminals stay available;

@@ -30,6 +30,14 @@ spaces-editor-description = Espaços do mesmo perfil compartilham logins (cookie
 spaces-editor-name = Nome:
 spaces-editor-name-placeholder = Trabalho
 spaces-editor-key = Chave:
+spaces-editor-new-tab-agent = Agente em novas abas:
+spaces-new-tab-default =
+    { $setting ->
+        [open] Padrão (abrir)
+       *[dont-open] Padrão (não abrir)
+    }
+spaces-new-tab-open = Abrir
+spaces-new-tab-dont-open = Não abrir
 spaces-editor-key-note =
     Letras minúsculas, números, - e _.
     Usada na pasta de trabalho (~/.noctis/…) e, com a chave do perfil, em NOCTIS_CONNECT_SPACE (perfil/espaço) dos agentes externos.

@@ -58,7 +58,7 @@ settings-new-tab = Nuovo pannello
 settings-new-tab-terminal = Apri il terminale
 settings-new-tab-terminal-description = Aprendo un nuovo pannello si apre anche il terminale in basso in quel pannello.
 settings-new-tab-agent = Apri l’agente
-settings-new-tab-agent-description = Aprendo un nuovo pannello si apre anche la colonna dell’agente in quel pannello (tranne nelle finestre private).
+settings-new-tab-agent-description = Aprendo un nuovo pannello si apre anche la colonna dell’agente in quel pannello (tranne nelle finestre private). Ogni spazio può cambiarlo in “Modifica spazio…”.
 
 settings-content-blocking = Blocca pubblicità e tracker
 settings-content-blocking-description = Blocca pubblicità e tracker e nasconde i banner per il consenso ai cookie. Disattivalo per un sito con il pulsante a forma di scudo nella barra degli indirizzi.

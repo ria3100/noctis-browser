@@ -58,7 +58,7 @@ settings-new-tab = Nouvel onglet
 settings-new-tab-terminal = Ouvrir le terminal
 settings-new-tab-terminal-description = L’ouverture d’un nouvel onglet ouvre aussi le terminal du bas dans cet onglet.
 settings-new-tab-agent = Ouvrir l’agent
-settings-new-tab-agent-description = L’ouverture d’un nouvel onglet ouvre aussi la colonne de l’agent dans cet onglet (sauf dans les fenêtres privées).
+settings-new-tab-agent-description = L’ouverture d’un nouvel onglet ouvre aussi la colonne de l’agent dans cet onglet (sauf dans les fenêtres privées). Chaque espace peut le modifier dans « Modifier l’espace… ».
 
 settings-content-blocking = Bloquer les publicités et les traqueurs
 settings-content-blocking-description = Bloque les publicités et les traqueurs et masque les bannières de consentement aux cookies. Désactivez le blocage pour un site avec le bouton en forme de bouclier dans la barre d’adresse.

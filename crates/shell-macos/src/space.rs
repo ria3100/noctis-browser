@@ -15,8 +15,8 @@ use objc2_foundation::{NSArray, NSListFormatter, NSString, NSUUID};
 pub(crate) use noctis_core::space_nav::Direction;
 use noctis_core::spaces::Registry;
 pub(crate) use noctis_core::spaces::{
-    ConnectNameError, DataScope, Profile, ProfileId, RegistryError, Removed, RemovedProfile, Scope,
-    SidebarMode, Space, SpaceId, is_valid_key,
+    ConnectNameError, DataScope, NewTabChoice, Profile, ProfileId, RegistryError, Removed,
+    RemovedProfile, Scope, SidebarMode, Space, SpaceId, is_valid_key,
 };
 use noctis_storage::data_dir::{self, DataDir};
 
@@ -188,12 +188,18 @@ pub(crate) enum NewSpaceProfile {
 }
 
 /// Adds a space to an existing profile or with a new one.
-pub(crate) fn add(profile: NewSpaceProfile, name: &str, key: &str) -> Result<Space, RegistryError> {
+pub(crate) fn add(
+    profile: NewSpaceProfile,
+    name: &str,
+    key: &str,
+    new_tab_agent: NewTabChoice,
+) -> Result<Space, RegistryError> {
     let mut space = Space {
         id: SpaceId::new(new_id()),
         profile: ProfileId::new(new_id()),
         name: name.to_owned(),
         key: key.to_owned(),
+        new_tab_agent,
     };
     with_registry(|r| {
         match profile {
@@ -428,6 +434,7 @@ fn initial() -> Registry {
             profile: profile.id,
             name: tr!("spaces-main"),
             key: INITIAL_SPACE_KEY.to_owned(),
+            new_tab_agent: NewTabChoice::Default,
         },
     )
 }

@@ -461,7 +461,9 @@ impl WindowController {
         let (chat_open, terminal_open, chat_session) = pending.as_ref().map_or_else(
             || {
                 (
-                    !hidden && !self.is_private() && super::settings::new_tab_opens_agent(),
+                    !hidden
+                        && !self.is_private()
+                        && super::settings::new_tab_opens_agent_in(scope.space()),
                     !hidden
                         && super::settings::new_tab_opens_terminal()
                         && super::settings::terminal_enabled(),

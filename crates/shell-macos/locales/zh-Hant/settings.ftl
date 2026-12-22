@@ -55,7 +55,7 @@ settings-new-tab = 新標籤頁
 settings-new-tab-terminal = 打開終端機
 settings-new-tab-terminal-description = 打開新標籤頁時，也會在該標籤頁中打開下方的終端機。
 settings-new-tab-agent = 打開代理程式
-settings-new-tab-agent-description = 打開新標籤頁時，也會在該標籤頁中打開代理程式欄（私密視窗除外）。
+settings-new-tab-agent-description = 打開新標籤頁時，也會在該標籤頁中打開代理程式欄（私密視窗除外）。每個空間可在「編輯空間…」中更改。
 
 settings-content-blocking = 阻擋廣告和追蹤器
 settings-content-blocking-description = 阻擋廣告和追蹤器，並隱藏 Cookie 同意橫幅。可使用網址列中的盾牌按鈕對個別網站關閉。

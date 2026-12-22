@@ -58,7 +58,7 @@ settings-new-tab = Nueva pestaña
 settings-new-tab-terminal = Abrir el terminal
 settings-new-tab-terminal-description = Al abrir una pestaña nueva, también se abre el terminal inferior en ella.
 settings-new-tab-agent = Abrir el agente
-settings-new-tab-agent-description = Al abrir una pestaña nueva, también se abre la columna del agente en ella (salvo en ventanas privadas).
+settings-new-tab-agent-description = Al abrir una pestaña nueva, también se abre la columna del agente en ella (salvo en ventanas privadas). Cada espacio puede cambiarlo en “Editar espacio…”.
 
 settings-content-blocking = Bloquear anuncios y rastreadores
 settings-content-blocking-description = Bloquea anuncios y rastreadores y oculta los avisos de consentimiento de cookies. Desactívalo para un sitio con el botón del escudo de la barra de direcciones.

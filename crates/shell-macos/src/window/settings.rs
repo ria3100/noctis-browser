@@ -145,6 +145,14 @@ pub(crate) fn new_tab_opens_agent() -> bool {
     NSUserDefaults::standardUserDefaults().boolForKey(&NSString::from_str(DEFAULTS_NEW_TAB_AGENT))
 }
 
+/// Whether a new tab in `space` opens the agent: the space's choice, else the app-wide setting.
+pub(crate) fn new_tab_opens_agent_in(space: Option<&crate::space::SpaceId>) -> bool {
+    space
+        .and_then(crate::space::get)
+        .map_or_default(|s| s.new_tab_agent)
+        .opens(new_tab_opens_agent())
+}
+
 pub(crate) fn set_new_tab_opens_terminal(on: bool) {
     NSUserDefaults::standardUserDefaults()
         .setBool_forKey(on, &NSString::from_str(DEFAULTS_NEW_TAB_TERMINAL));

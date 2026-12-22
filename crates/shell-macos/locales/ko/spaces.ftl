@@ -30,6 +30,14 @@ spaces-editor-description = 같은 프로필의 스페이스는 로그인 상태
 spaces-editor-name = 이름:
 spaces-editor-name-placeholder = 업무
 spaces-editor-key = 키:
+spaces-editor-new-tab-agent = 새로운 탭의 에이전트:
+spaces-new-tab-default =
+    { $setting ->
+        [open] 기본 (열기)
+       *[dont-open] 기본 (열지 않음)
+    }
+spaces-new-tab-open = 열기
+spaces-new-tab-dont-open = 열지 않음
 spaces-editor-key-note =
     영문 소문자, 숫자, -, _를 사용할 수 있습니다.
     작업 폴더(~/.noctis/…)와, 프로필 키와 함께 외부 에이전트의 NOCTIS_CONNECT_SPACE(프로필/스페이스)에 사용됩니다.

@@ -21,7 +21,9 @@ use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSSt
 
 use crate::cocoa::{TargetAction, menu_item};
 use crate::library;
-use crate::space::{self, NewSpaceProfile, Profile, ProfileId, Scope, Space, SpaceId};
+use crate::space::{
+    self, NewSpaceProfile, NewTabChoice, Profile, ProfileId, Scope, Space, SpaceId,
+};
 use crate::ui::{is_same_object, secondary_symbol_button, symbol_image};
 use crate::window::sidebar::FAVICON_SIZE;
 use crate::window::tabs::Teardown;
@@ -113,10 +115,20 @@ struct Editor {
     profile_fields: Option<NamedKey>,
     /// The New Space sheet's profile choice.
     popup: Option<Retained<NSPopUpButton>>,
+    /// The space's choice of opening the agent in new tabs (`NewTabChoice::ALL` order).
+    new_tab_agent: Option<Retained<NSPopUpButton>>,
     form: Form,
 }
 
 impl Editor {
+    fn new_tab_agent_choice(&self) -> NewTabChoice {
+        self.new_tab_agent
+            .as_ref()
+            .and_then(|popup| usize::try_from(popup.indexOfSelectedItem()).ok())
+            .and_then(|index| NewTabChoice::ALL.get(index).copied())
+            .unwrap_or_default()
+    }
+
     /// The profile a space key must be unique in; `None` for a new profile, where any key fits.
     fn space_profile(&self) -> Option<&ProfileId> {
         match &self.edited {
@@ -216,6 +228,7 @@ struct EditorParts {
     popup: Option<Retained<NSPopUpButton>>,
     profile_fields: Option<NamedKey>,
     space_fields: Option<NamedKey>,
+    new_tab_agent: Option<Retained<NSPopUpButton>>,
 }
 
 /// How a form row's control is placed.
@@ -1042,6 +1055,7 @@ impl WindowController {
             popup,
             profile_fields,
             space_fields,
+            new_tab_agent,
         } = self.editor_parts(&edited, several);
         let form = Form::new(mtm, rows);
         form.arrange(matches!(edited, Edited::NewSpace { profile: None }));
@@ -1059,6 +1073,7 @@ impl WindowController {
             space_fields,
             profile_fields,
             popup,
+            new_tab_agent,
             form,
         };
         editor.refresh();
@@ -1083,6 +1098,7 @@ impl WindowController {
         let mut popup = None;
         let mut profile_fields = None;
         let mut space_fields = None;
+        let mut new_tab_agent = None;
         match edited {
             Edited::NewSpace { profile } => {
                 let choice = self.profile_popup(profile.as_ref());
@@ -1150,12 +1166,25 @@ impl WindowController {
                 false,
             );
             space_fields = Some(fields);
+            let choice = new_tab_choice_popup(
+                mtm,
+                space.map_or_default(|s| s.new_tab_agent),
+                super::settings::new_tab_opens_agent(),
+            );
+            rows.push(FormRow::new(
+                mtm,
+                &tr!("spaces-editor-new-tab-agent"),
+                &choice,
+                RowKind::Popup,
+            ));
+            new_tab_agent = Some(choice);
         }
         EditorParts {
             rows,
             popup,
             profile_fields,
             space_fields,
+            new_tab_agent,
         }
     }
 
@@ -1174,7 +1203,8 @@ impl WindowController {
                     },
                     (None, None) => return,
                 };
-                match space::add(target, &fields.name(), &fields.key()) {
+                let new_tab_agent = editor.new_tab_agent_choice();
+                match space::add(target, &fields.name(), &fields.key(), new_tab_agent) {
                     Ok(created) => {
                         spaces_changed();
                         self.new_tab_in_space(&created);
@@ -1188,6 +1218,7 @@ impl WindowController {
                 };
                 let _ = space::update(&Space {
                     name: fields.name(),
+                    new_tab_agent: editor.new_tab_agent_choice(),
                     ..original.clone()
                 });
                 let key = fields.key();
@@ -1421,6 +1452,31 @@ fn add_header_initial(content: &NSView) -> (Retained<NSTextField>, Retained<NSBo
     }
     let mark = super::tab_activity::make_corner_dot(content, &initial);
     (initial, mark)
+}
+
+/// Choices of a new tab setting for a space, in `NewTabChoice::ALL` order, with `choice` selected;
+/// the first names what the app-wide setting (`app_wide`) does.
+fn new_tab_choice_popup(
+    mtm: MainThreadMarker,
+    choice: NewTabChoice,
+    app_wide: bool,
+) -> Retained<NSPopUpButton> {
+    let popup = NSPopUpButton::new(mtm);
+    let app_wide = if app_wide { "open" } else { "dont-open" };
+    for option in NewTabChoice::ALL {
+        let title = match option {
+            NewTabChoice::Default => tr!("spaces-new-tab-default", setting = app_wide),
+            NewTabChoice::Open => tr!("spaces-new-tab-open"),
+            NewTabChoice::DontOpen => tr!("spaces-new-tab-dont-open"),
+        };
+        crate::cocoa::add_popup_item(&popup, &title);
+    }
+    let index = NewTabChoice::ALL
+        .iter()
+        .position(|c| *c == choice)
+        .unwrap_or(0);
+    popup.selectItemAtIndex(isize::try_from(index).unwrap_or(0));
+    popup
 }
 
 /// The first user-perceived character of `name` (a whole emoji or a letter with its marks).

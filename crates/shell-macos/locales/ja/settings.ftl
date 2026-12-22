@@ -55,7 +55,7 @@ settings-new-tab = 新しいタブ
 settings-new-tab-terminal = ターミナルを開く
 settings-new-tab-terminal-description = 新しいタブを開くと、そのタブで下部のターミナルも開きます。
 settings-new-tab-agent = エージェントを開く
-settings-new-tab-agent-description = 新しいタブを開くと、そのタブでエージェントのカラムも開きます（プライベートウィンドウを除く）。
+settings-new-tab-agent-description = 新しいタブを開くと、そのタブでエージェントのカラムも開きます（プライベートウィンドウを除く）。スペースごとに「スペースを編集…」で変えられます。
 
 settings-content-blocking = 広告とトラッカーをブロックする
 settings-content-blocking-description = 広告・トラッカーを止め、Cookie の同意バナーを隠します。サイトごとの切り替えは、アドレスバーの盾のボタンでできます。

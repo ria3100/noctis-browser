@@ -55,7 +55,7 @@ settings-new-tab = 새로운 탭
 settings-new-tab-terminal = 터미널 열기
 settings-new-tab-terminal-description = 새로운 탭을 열면 해당 탭의 하단 터미널도 함께 엽니다.
 settings-new-tab-agent = 에이전트 열기
-settings-new-tab-agent-description = 새로운 탭을 열면 해당 탭의 에이전트 열도 함께 엽니다(개인정보 보호 윈도우 제외).
+settings-new-tab-agent-description = 새로운 탭을 열면 해당 탭의 에이전트 열도 함께 엽니다(개인정보 보호 윈도우 제외). 스페이스마다 ‘스페이스 편집…’에서 바꿀 수 있습니다.
 
 settings-content-blocking = 광고 및 추적기 차단
 settings-content-blocking-description = 광고와 추적기를 차단하고 쿠키 동의 배너를 숨깁니다. 주소 막대의 방패 버튼으로 사이트별로 끌 수 있습니다.
