@@ -7,7 +7,7 @@
 //!
 //! The registry is stored in NSUserDefaults as JSON.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use objc2::rc::Retained;
 use objc2_app_kit::NSColor;
@@ -98,8 +98,11 @@ impl ColorStyle for SpaceColor {
 }
 
 thread_local! {
-    /// Loaded lazily from NSUserDefaults.
+    /// Loaded lazily from `registry.json`.
     static REGISTRY: RefCell<Option<Registry>> = const { RefCell::new(None) };
+    /// Set when the saved registry could be neither read nor set aside: the fresh one used instead
+    /// is not saved over it while Noctis runs.
+    static SAVING_BLOCKED: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Main thread only: another thread would load its own copy.
@@ -247,17 +250,16 @@ fn load() -> Registry {
                     "noctis: could not read the spaces; kept them as {}",
                     aside.display()
                 ),
-                // Keep the file and run on a fresh registry that is not saved over it.
                 Err(error) => {
                     eprintln!("noctis: could not read or set aside the spaces: {error}");
-                    return initial();
+                    return unsaved_initial();
                 }
             }
         }
         Ok(None) => {}
         Err(error) => {
             eprintln!("noctis: could not read the spaces: {error}");
-            return initial();
+            return unsaved_initial();
         }
     }
     let registry = initial();
@@ -265,7 +267,16 @@ fn load() -> Registry {
     registry
 }
 
+/// Keeps the saved file that could not be read by not saving for the rest of the run.
+fn unsaved_initial() -> Registry {
+    SAVING_BLOCKED.with(|blocked| blocked.set(true));
+    initial()
+}
+
 fn save(registry: &Registry) {
+    if SAVING_BLOCKED.with(Cell::get) {
+        return;
+    }
     let Some(data) = crate::profile::data_dir() else {
         return;
     };
