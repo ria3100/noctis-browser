@@ -119,7 +119,7 @@ const TAB_ROW_KEYS: [&str; 4] = ["title", "URL", "loading", "_isPlayingAudio"];
 pub(crate) fn refresh_content_blocking() {
     for controller in all_controllers() {
         for tab in controller.ivars().tabs.borrow().iter() {
-            crate::content_blocker::install(&tab.web_view, tab.space.as_deref());
+            crate::content_blocker::install(&tab.web_view, &space::data_scope(&tab.scope));
         }
         controller.refresh_blocker_button();
     }
@@ -208,6 +208,7 @@ use url::Url;
 use crate::app::{open_browser_window, save_all_sessions};
 use crate::pdf::write_pdf;
 use crate::site_permissions::{self, Permission};
+use crate::space::{DataScope, Scope, SpaceId};
 use crate::ui::{self, FlippedView, is_same_object};
 use crate::webkit::{blocked_port_of, responds_to, show_blocked_port_page};
 use crate::webkit::{
@@ -295,8 +296,7 @@ pub(crate) struct Tab {
     pending: Option<session::SavedTab>,
     translation: translation::Translation,
     translation_follow: translation::Follow,
-    /// `None` for private-window tabs.
-    space: Option<String>,
+    scope: Scope,
     /// Operated by an agent: kept visible beneath the active tab even when not selected.
     agent_operated: bool,
     /// Opened by an agent without showing it: left out of the sidebar and other tab lists, and
@@ -435,7 +435,7 @@ pub(crate) struct Ivars {
     /// Area holding the web views, right of the sidebar; its top extends under the toolbar.
     container: OnceCell<Retained<NSView>>,
     frame_backdrop: OnceCell<Retained<NSVisualEffectView>>,
-    /// Shared by private-window tabs; normal windows use per-space configurations.
+    /// Shared by private-window tabs; normal windows use per-profile configurations.
     configuration: OnceCell<Retained<WKWebViewConfiguration>>,
     tabs: RefCell<Vec<Tab>>,
     active_tab: Cell<Option<TabId>>,
@@ -452,14 +452,14 @@ pub(crate) struct Ivars {
     terminal_height: Cell<f64>,
     /// Strip switching between the tab terminal and the space terminals.
     terminal_strip: OnceCell<Retained<objc2_app_kit::NSStackView>>,
-    space_terminals: RefCell<std::collections::HashMap<String, space_terminal::SpaceTerminals>>,
+    space_terminals: RefCell<std::collections::HashMap<SpaceId, space_terminal::SpaceTerminals>>,
     find_bar: OnceCell<find_bar::FindBar>,
     approval_bar: OnceCell<approval_bar::ApprovalBar>,
     copy_notice: OnceCell<copy_notice::CopyNotice>,
     /// Incremented per notice so an earlier timer does not hide a later one.
     copy_notice_generation: Cell<u64>,
     link_status: OnceCell<link_status::LinkStatus>,
-    collapsed_spaces: RefCell<std::collections::HashSet<String>>,
+    collapsed_spaces: RefCell<std::collections::HashSet<SpaceId>>,
     space_headers: RefCell<Vec<spaces::SpaceHeader>>,
     add_space_row: OnceCell<spaces::AddSpaceRow>,
     /// Incremented per translation, to discard results for pages that changed meanwhile.
@@ -788,9 +788,9 @@ define_class!(
             if let Some(activation) = link_new_tab_disposition(navigation_action) {
                 decision_handler.call((WKNavigationActionPolicy::Cancel,));
                 let request = navigation_action.url_request();
-                let space = self.space_of(web_view);
-                let configuration = self.configuration_for(space.as_deref());
-                let web_view = self.insert_tab_after_active(space, &configuration, activation);
+                let scope = self.scope_of(web_view);
+                let configuration = self.configuration_for(&scope);
+                let web_view = self.insert_tab_after_active(scope, &configuration, activation);
                 web_view.load_request(&request);
                 return;
             }
@@ -931,8 +931,9 @@ define_class!(
                 && let Some(url) = web_view.url().and_then(|u| u.absoluteString())
                 && !url.to_string().starts_with(downloads_page::SCHEME) {
                 let title = web_view.page_title().map_or_default(|t| t.to_string());
-                let space = self.space_of(web_view).unwrap_or_else(space::first_id);
-                library::record_visit(&space, &url.to_string(), &title);
+                if let DataScope::Profile(profile) = self.data_scope_of(web_view) {
+                    library::record_visit(&profile, &url.to_string(), &title);
+                }
             }
             save_all_sessions();
         }
@@ -959,8 +960,8 @@ define_class!(
             let activation =
                 link_new_tab_disposition(navigation_action).unwrap_or(Activation::Foreground);
             self.allows_popup(web_view, navigation_action).then(|| {
-                let space = self.space_of(web_view);
-                self.insert_tab_after_active(space, configuration, activation)
+                let scope = self.scope_of(web_view);
+                self.insert_tab_after_active(scope, configuration, activation)
             })
         }
 
@@ -1079,9 +1080,9 @@ define_class!(
                     && self.is_recording_history()
                     && let Some(url) = web_view.url().and_then(|u| u.absoluteString())
                     && let Some(title) = web_view.page_title()
+                    && let DataScope::Profile(profile) = self.data_scope_of(&web_view)
                 {
-                    let space = self.space_of(&web_view).unwrap_or_else(space::first_id);
-                    library::update_title(&space, &url.to_string(), &title.to_string());
+                    library::update_title(&profile, &url.to_string(), &title.to_string());
                 }
                 // Rebuilding the sidebar and toolbar is slow and a navigation changes several
                 // properties at once (e.g. during a swipe back), so do it once, after the burst.
@@ -1135,16 +1136,16 @@ define_class!(
             decision_handler: &block2::DynBlock<dyn Fn(objc2::runtime::Bool)>,
         ) {
             let done = decision_handler.copy();
-            let space = self.space_of(web_view);
-            let Some(space) = space.filter(|_| notifications::available()) else {
+            let profile = self.data_scope_of(web_view).profile().cloned();
+            let Some(profile) = profile.filter(|_| notifications::available()) else {
                 // Deny without asking in private windows and when notifications can't be shown
                 // (not launched from the .app).
                 done.call((objc2::runtime::Bool::NO,));
                 return;
             };
             let key = site_permissions::origin_key(origin);
-            site_permissions::touch(&space, &key);
-            if let Some(allowed) = site_permissions::get(&space, Permission::Notifications, &key) {
+            site_permissions::touch(&profile, &key);
+            if let Some(allowed) = site_permissions::get(&profile, Permission::Notifications, &key) {
                 done.call((objc2::runtime::Bool::new(allowed),));
                 return;
             }
@@ -1153,7 +1154,7 @@ define_class!(
                 return;
             }
             self.present_notification_permission(origin, move |allowed| {
-                notifications::set_permission(&space, &key, allowed);
+                notifications::set_permission(&profile, &key, allowed);
                 done.call((objc2::runtime::Bool::new(allowed),));
             });
         }
@@ -1244,10 +1245,10 @@ define_class!(
             let Some(url) = sender.representedObject().and_then(|o| o.downcast::<NSURL>().ok()) else {
                 return;
             };
-            let space = self.current_space();
-            let configuration = self.configuration_for(space.as_deref());
+            let scope = self.current_scope();
+            let configuration = self.configuration_for(&scope);
             let web_view =
-                self.insert_tab_after_active(space, &configuration, Activation::Background);
+                self.insert_tab_after_active(scope, &configuration, Activation::Background);
             web_view.load_url(&url);
         }
 
@@ -1384,8 +1385,10 @@ define_class!(
 
         #[unsafe(method(toggleBookmark:))]
         fn toggle_bookmark(&self, _sender: Option<&AnyObject>) {
-            if let Some((url, title)) = self.current_page() {
-                library::toggle_bookmark(&self.library_space(), &url, &title);
+            if let Some((url, title)) = self.current_page()
+                && let Some(profile) = self.library_profile()
+            {
+                library::toggle_bookmark(&profile, &url, &title);
             }
         }
 
@@ -2089,7 +2092,7 @@ define_class!(
         #[unsafe(method(toggleSiteContentBlocking:))]
         fn toggle_site_content_blocking(&self, _sender: Option<&AnyObject>) {
             if let Some(host) = self.active_host() {
-                crate::content_blocker::toggle_exception(self.current_space().as_deref(), &host);
+                crate::content_blocker::toggle_exception(&space::data_scope(&self.current_scope()), &host);
                 self.refresh_blocker_button();
                 if let Some(web_view) = self.active_web_view() {
                     web_view.reload_page();
@@ -2480,7 +2483,7 @@ define_class!(
                 || action == Some(sel!(screenshotPage:));
             if is_site_blocking {
                 let off = self.active_host().is_some_and(|h| {
-                    crate::content_blocker::is_exception(self.current_space().as_deref(), &h)
+                    crate::content_blocker::is_exception(&space::data_scope(&self.current_scope()), &h)
                 });
                 item.setState(if off {
                     objc2_app_kit::NSControlStateValueOn
@@ -2962,7 +2965,7 @@ impl WindowController {
         }
         let _ = ivars.container.set(container);
         // Private windows get a configuration that shares no cookies etc. with other windows;
-        // normal windows use per-space configurations.
+        // normal windows use per-profile configurations.
         if self.is_private() {
             let _ = ivars.configuration.set(private_configuration(mtm));
         }
@@ -3225,7 +3228,7 @@ impl WindowController {
         let denied_by_default = permissions
             .iter()
             .any(|p| site_permissions::deny_by_default(*p));
-        let Some(space) = self.space_of(web_view) else {
+        let DataScope::Profile(profile) = self.data_scope_of(web_view) else {
             if denied_by_default {
                 done(false);
             } else {
@@ -3234,10 +3237,10 @@ impl WindowController {
             return;
         };
         let key = site_permissions::origin_key(origin);
-        site_permissions::touch(&space, &key);
+        site_permissions::touch(&profile, &key);
         let saved: Vec<Option<bool>> = permissions
             .iter()
-            .map(|p| site_permissions::get(&space, *p, &key))
+            .map(|p| site_permissions::get(&profile, *p, &key))
             .collect();
         if saved.contains(&Some(false)) {
             done(false);
@@ -3254,7 +3257,7 @@ impl WindowController {
         let permissions = permissions.to_vec();
         self.present_permission(origin, what, true, move |granted| {
             for permission in &permissions {
-                site_permissions::set(&space, *permission, &key, granted);
+                site_permissions::set(&profile, *permission, &key, granted);
             }
             done(granted);
         });

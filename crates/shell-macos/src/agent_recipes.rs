@@ -8,6 +8,7 @@
 //!
 //! The list is shared by all windows and stored as JSON in NSUserDefaults under `AgentRecipes`.
 
+use crate::space::SpaceId;
 use std::cell::RefCell;
 
 use noctis_agent::adapter::AgentKind;
@@ -163,7 +164,7 @@ pub(crate) struct Recipe {
     pub(crate) name: String,
     /// May contain `{{name}}` / `{{name=default}}` variables.
     pub(crate) prompt: String,
-    pub(crate) space: String,
+    pub(crate) space: SpaceId,
     pub(crate) kind: AgentKind,
     pub(crate) schedule: Schedule,
     /// `Schedule::slot` of the last scheduled run.
@@ -189,7 +190,7 @@ impl Recipe {
             id: text("id")?,
             name: text("name")?,
             prompt: text("prompt").unwrap_or_default(),
-            space: text("space")?,
+            space: SpaceId::new(text("space")?),
             kind: value["kind"]
                 .as_str()
                 .and_then(AgentKind::from_key)
@@ -326,10 +327,10 @@ pub(crate) fn update(id: &str, change: impl FnOnce(&mut Recipe)) {
     }
 }
 
-pub(crate) fn space_removed(space: &str) {
+pub(crate) fn space_removed(space: &SpaceId) {
     let list = recipes();
-    if list.iter().any(|r| r.space == space) {
-        save(list.into_iter().filter(|r| r.space != space).collect());
+    if list.iter().any(|r| r.space == *space) {
+        save(list.into_iter().filter(|r| r.space != *space).collect());
     }
 }
 
@@ -342,7 +343,7 @@ mod tests {
             id: "r1".into(),
             name: "朝のまとめ".into(),
             prompt: "{{話題=Rust}} のニュースをまとめて".into(),
-            space: "s1".into(),
+            space: SpaceId::new("s1"),
             kind: AgentKind::Agy,
             schedule,
             last_slot: Some(3),

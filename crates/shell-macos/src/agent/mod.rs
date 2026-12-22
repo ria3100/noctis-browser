@@ -35,6 +35,8 @@ use std::io::Read;
 use block2::RcBlock;
 use noctis_agent::adapter::{AgentEvent, AgentKind, ModelSettings, ToolStatus, uuid_v4};
 use noctis_agent::scope::{SessionScope, TabKey};
+
+use crate::space::SpaceId;
 use noctis_agent::transcript::{Approval, Change, Item, Notice, NoticeLevel, Transcript};
 use objc2_foundation::NSOperationQueue;
 use serde_json::{Value, json};
@@ -90,7 +92,7 @@ pub(crate) struct Session {
 }
 
 impl Session {
-    pub(crate) fn space(&self) -> &str {
+    pub(crate) fn space(&self) -> &SpaceId {
         self.scope.space()
     }
 }
@@ -98,7 +100,7 @@ impl Session {
 #[derive(Debug, Clone)]
 pub(crate) struct SessionSummary {
     pub(crate) id: SessionId,
-    pub(crate) space: String,
+    pub(crate) space: SpaceId,
     pub(crate) kind: AgentKind,
     pub(crate) title: String,
 }
@@ -139,13 +141,13 @@ fn notify(update: Update) {
 }
 
 /// `None` if the socket cannot be opened.
-pub(crate) fn create_session(space: &str, kind: AgentKind) -> Option<SessionId> {
+pub(crate) fn create_session(space: &SpaceId, kind: AgentKind) -> Option<SessionId> {
     create_session_for(space, kind, false, None)
 }
 
 /// A conversation started by the recipe named `recipe`.
 pub(crate) fn create_recipe_session(
-    space: &str,
+    space: &SpaceId,
     kind: AgentKind,
     recipe: &str,
 ) -> Option<SessionId> {
@@ -153,7 +155,7 @@ pub(crate) fn create_recipe_session(
 }
 
 fn create_session_for(
-    space: &str,
+    space: &SpaceId,
     kind: AgentKind,
     terminal: bool,
     recipe: Option<String>,
@@ -161,7 +163,7 @@ fn create_session_for(
     let key = uuid_v4(random_bytes()?);
     let id = insert_session(SavedSession {
         key,
-        space: space.to_owned(),
+        space: space.clone(),
         kind,
         created: crate::library::now(),
         conversation: None,
@@ -179,7 +181,7 @@ fn create_session_for(
 
 struct SavedSession {
     key: String,
-    space: String,
+    space: SpaceId,
     kind: AgentKind,
     created: i64,
     conversation: Option<String>,
@@ -265,7 +267,7 @@ pub(crate) fn load_sessions() {
         .filter_map(|entry| read_saved(&entry.path()))
         .collect();
     saved.sort_by_key(|s| s.created);
-    let spaces: Vec<String> = crate::space::all().into_iter().map(|w| w.id).collect();
+    let spaces: Vec<SpaceId> = crate::space::all().into_iter().map(|w| w.id).collect();
     // Sessions of unknown spaces are skipped, not deleted: deleting a space removes its sessions
     // (`space_removed`), and spaces that fail to load must not take their conversations with them.
     for session in saved {
@@ -289,11 +291,7 @@ fn read_saved(dir: &std::path::Path) -> Option<SavedSession> {
     }
     Some(SavedSession {
         key,
-        // Fall back to the legacy `workspace` key.
-        space: meta["space"]
-            .as_str()
-            .or_else(|| meta["workspace"].as_str())?
-            .to_owned(),
+        space: SpaceId::new(meta["space"].as_str()?),
         kind: AgentKind::from_key(meta["kind"].as_str()?)?,
         created: meta["created"].as_i64().unwrap_or_default(),
         conversation: meta["conversation"].as_str().map(str::to_owned),
@@ -374,7 +372,7 @@ pub(crate) fn sessions() -> Vec<SessionSummary> {
             .iter()
             .map(|s| SessionSummary {
                 id: s.id,
-                space: s.space().to_owned(),
+                space: s.space().clone(),
                 kind: s.kind,
                 title: s
                     .transcript
@@ -694,7 +692,11 @@ fn request_approval(
     reason: Option<String>,
     done: ApprovalReply,
 ) {
-    let Some((space, auto)) = with_session(id, |s| (s.space().to_owned(), s.auto_approve)) else {
+    let Some((space, auto)) = with_session(id, |s| (s.space().clone(), s.auto_approve)) else {
+        done(Answer::Denied);
+        return;
+    };
+    let Some(profile) = crate::space::profile_of(&space) else {
         done(Answer::Denied);
         return;
     };
@@ -713,10 +715,10 @@ fn request_approval(
         return;
     }
     let permission = crate::site_permissions::Permission::AgentActions;
-    let recorded = crate::site_permissions::get(&space, permission, site);
+    let recorded = crate::site_permissions::get(&profile, permission, site);
     if auto || recorded.is_some() {
         if recorded == Some(true) {
-            crate::site_permissions::touch(&space, site);
+            crate::site_permissions::touch(&profile, site);
         }
         done(Answer::from_allowed(auto || recorded == Some(true)));
         return;
@@ -838,7 +840,7 @@ pub(crate) fn resolve_approval(id: SessionId, approval: &str, allow: bool) {
                 } if id == approval && !site.is_empty() => Some(site.clone()),
                 _ => None,
             });
-        Some((done, site, s.space().to_owned()))
+        Some((done, site, s.space().clone()))
     })
     .flatten();
     let Some((done, site, space)) = found else {
@@ -853,10 +855,13 @@ pub(crate) fn resolve_approval(id: SessionId, approval: &str, allow: bool) {
             Approval::Denied
         },
     );
-    if allow && let Some(site) = site {
+    if allow
+        && let Some(site) = site
+        && let Some(profile) = crate::space::profile_of(&space)
+    {
         let permission = crate::site_permissions::Permission::AgentActions;
-        crate::site_permissions::set(&space, permission, &site, true);
-        crate::site_permissions::touch(&space, &site);
+        crate::site_permissions::set(&profile, permission, &site, true);
+        crate::site_permissions::touch(&profile, &site);
     }
     save(id);
     done(Answer::from_allowed(allow));
@@ -985,7 +990,7 @@ pub(crate) fn external_setup(id: SessionId) -> Option<(String, String)> {
 
 /// Environment for space terminal shells; agents inside (e.g. Claude Code) read it via `.mcp.json`
 /// to reach the space's single external-agent session. The token is never written to a file.
-pub(crate) fn space_terminal_environment(space: &str) -> Option<Vec<(String, String)>> {
+pub(crate) fn space_terminal_environment(space: &SpaceId) -> Option<Vec<(String, String)>> {
     let existing = SESSIONS.with(|sessions| {
         sessions
             .borrow()
@@ -1080,7 +1085,7 @@ fn close_session(id: SessionId, forget: bool) {
     }
 }
 
-pub(crate) fn space_removed(space: &str) {
+pub(crate) fn space_removed(space: &SpaceId) {
     let ids: Vec<SessionId> = SESSIONS.with(|sessions| {
         sessions
             .borrow()
@@ -1159,9 +1164,13 @@ pub(crate) fn on_main(work: impl FnOnce() + Send + 'static) {
 /// - `NOCTIS_AGENT_DEBUG_MODEL=<model>:<effort>`: model for the prompt session above.
 /// - `NOCTIS_AGENT_DEBUG_SHOW_CHAT`: open the chat in the front window at startup.
 /// - `NOCTIS_AGENT_DEBUG_EXTERNAL=<space>`: create an external-agent session and print its key and token.
+///
+/// `<space>` is a space key.
 pub(crate) fn start_debug_session() {
+    let space_of = |key: &str| crate::space::by_key(key.trim()).map(|space| space.id);
     if let Ok(space) = std::env::var("NOCTIS_AGENT_DEBUG_EXTERNAL")
-        && let Some(id) = create_session(space.trim(), AgentKind::External)
+        && let Some(space) = space_of(&space)
+        && let Some(id) = create_session(&space, AgentKind::External)
     {
         with_session(id, |s| {
             eprintln!(
@@ -1171,8 +1180,8 @@ pub(crate) fn start_debug_session() {
         });
     }
     if let Ok(spaces) = std::env::var("NOCTIS_AGENT_DEBUG") {
-        for space in spaces.split(',').map(str::trim).filter(|w| !w.is_empty()) {
-            if let Some(id) = create_session(space, AgentKind::ClaudeCode) {
+        for space in spaces.split(',').filter_map(space_of) {
+            if let Some(id) = create_session(&space, AgentKind::ClaudeCode) {
                 if std::env::var_os("NOCTIS_AGENT_DEBUG_AUTO_APPROVE").is_some() {
                     set_auto_approve(id, true);
                 }
@@ -1192,10 +1201,10 @@ pub(crate) fn start_debug_session() {
         else {
             return;
         };
-        let Some(kind) = AgentKind::from_key(kind) else {
+        let (Some(kind), Some(space)) = (AgentKind::from_key(kind), space_of(space)) else {
             return;
         };
-        if let Some(id) = create_session(space, kind) {
+        if let Some(id) = create_session(&space, kind) {
             if std::env::var_os("NOCTIS_AGENT_DEBUG_AUTO_APPROVE").is_some() {
                 set_auto_approve(id, true);
             }

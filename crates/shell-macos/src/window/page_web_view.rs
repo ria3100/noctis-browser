@@ -164,7 +164,7 @@ impl WindowController {
                 .borrow()
                 .iter()
                 .find(|t| t.id == owner)
-                .map(|t| (t.chat_session.clone(), t.space.clone()))
+                .map(|t| (t.chat_session.clone(), t.scope.space().cloned()))
         });
         let Some((key, space)) = tab else {
             return ("no", String::new());
@@ -206,7 +206,7 @@ impl WindowController {
         let Some(tab) = self.agent_tabs().into_iter().find(|tab| tab.active) else {
             return;
         };
-        let Some(space) = tab.space else {
+        let Some(space) = tab.scope.space().cloned() else {
             return;
         };
         if !self.chat_visible() {

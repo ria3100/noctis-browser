@@ -127,7 +127,7 @@ impl WindowController {
     /// Opens a link from the reader: in a new tab when ⌘ is held, otherwise in the same tab.
     pub(crate) fn open_reader_link(&self, reader: &ReaderWebView, url: &url::Url, new_tab: bool) {
         if new_tab {
-            self.add_tab(self.current_space(), Some(url));
+            self.add_tab(self.current_scope(), Some(url));
             return;
         }
         if let Some(page) = self.page_under_reader(reader)

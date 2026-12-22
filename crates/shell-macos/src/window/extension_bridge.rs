@@ -3,8 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! Bridges web extensions to Noctis tabs and windows via proxies holding only a tab ID or a weak
-//! WindowController. There is one extension controller per space, so extensions see only that space's
-//! tabs; the private controller sees only private window tabs.
+//! WindowController. There is one extension controller per profile, so extensions see only the tabs
+//! using that profile; the private controller sees only private window tabs.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -30,7 +30,8 @@ use objc2_web_kit::{
 
 use super::{TabId, WindowController, WindowKind, all_controllers, front_controller};
 use crate::cocoa::WebViewExt;
-use crate::extensions::{self, PRIVATE_KEY};
+use crate::extensions;
+use crate::space::{self, DataScope};
 
 pub(crate) struct TabIvars {
     id: TabId,
@@ -60,7 +61,7 @@ define_class!(
             let key = key_of_context(context);
             owner_of(id)
                 .and_then(|c| {
-                    c.extension_tab_ids(key.as_deref())
+                    c.extension_tab_ids(key.as_ref())
                         .iter()
                         .position(|t| *t == id)
                 })
@@ -228,7 +229,7 @@ define_class!(
                 .ivars()
                 .owner
                 .load()
-                .map_or_default(|c| c.extension_tab_ids(key.as_deref()))
+                .map_or_default(|c| c.extension_tab_ids(key.as_ref()))
                 .into_iter()
                 .map(tab_object)
                 .collect();
@@ -245,7 +246,7 @@ define_class!(
             let active = owner.as_ref().and_then(|o| o.ivars().active_tab.get());
             owner.zip(active).and_then(|(owner, active)| {
                 owner
-                    .extension_tab_ids(key.as_deref())
+                    .extension_tab_ids(key.as_ref())
                     .contains(&active)
                     .then(|| tab_object(active))
             })
@@ -553,15 +554,15 @@ fn owner_of(id: TabId) -> Option<Retained<WindowController>> {
         .find(|c| c.ivars().tabs.borrow().iter().any(|t| t.id == id))
 }
 
-/// Controller key of a context: a space ID or PRIVATE_KEY.
-fn key_of_context(context: &WKWebExtensionContext) -> Option<String> {
+/// Whose controller a context belongs to.
+fn key_of_context(context: &WKWebExtensionContext) -> Option<DataScope> {
     // SAFETY: Reads the controller of a loaded context.
     let controller = unsafe { context.webExtensionController() }?;
-    extensions::key_of_controller(&controller)
+    extensions::scope_of_controller(&controller)
 }
 
 fn windows_for(controller: &WKWebExtensionController) -> Vec<Retained<WindowController>> {
-    let private = extensions::key_of_controller(controller).as_deref() == Some(PRIVATE_KEY);
+    let private = extensions::scope_of_controller(controller) == Some(DataScope::Private);
     let Some(mtm) = MainThreadMarker::new() else {
         return Vec::new();
     };
@@ -582,36 +583,37 @@ fn windows_for(controller: &WKWebExtensionController) -> Vec<Retained<WindowCont
         .collect()
 }
 
-/// Opens a tab requested by an extension, in the controller's space in the frontmost window.
+/// Opens a tab requested by an extension in the frontmost window, in its current space if that
+/// uses the controller's profile.
 fn open_tab(
     controller: &WKWebExtensionController,
     url: Option<&NSURL>,
     active: bool,
 ) -> Option<Retained<ProtocolObject<dyn WKWebExtensionTab>>> {
-    let key = extensions::key_of_controller(controller)?;
+    let key = extensions::scope_of_controller(controller)?;
     let window = windows_for(controller).into_iter().next()?;
-    let space = (key != PRIVATE_KEY).then_some(key);
+    let scope = space::scope_for_data(&key, window.current_space().as_ref())?;
     let url = url
         .and_then(objc2_foundation::NSURL::absoluteString)
         .and_then(|s| url::Url::parse(&s.to_string()).ok());
-    let configuration = window.configuration_for(space.as_deref());
+    let configuration = window.configuration_for(&scope);
     let activation = if active {
         crate::window::Activation::Foreground
     } else {
         crate::window::Activation::Background
     };
-    let (id, _) = window.insert_tab(space, &configuration, url.as_ref(), None, activation);
+    let (id, _) = window.insert_tab(scope, &configuration, url.as_ref(), None, activation);
     Some(tab_object(id))
 }
 
-/// Opens a window requested by an extension, with its tabs in the controller's space.
+/// Opens a window requested by an extension, with its tabs in a space of the controller's profile.
 fn open_window(
     controller: &WKWebExtensionController,
     configuration: &WKWebExtensionWindowConfiguration,
 ) -> Option<Retained<ProtocolObject<dyn WKWebExtensionWindow>>> {
     let mtm = MainThreadMarker::new()?;
-    let key = extensions::key_of_controller(controller);
-    let kind = if key.as_deref() == Some(PRIVATE_KEY) {
+    let key = extensions::scope_of_controller(controller);
+    let kind = if key == Some(DataScope::Private) {
         WindowKind::Private
     } else {
         WindowKind::Normal
@@ -623,24 +625,22 @@ fn open_window(
         .filter_map(|u| u.absoluteString())
         .filter_map(|s| url::Url::parse(&s.to_string()).ok());
     // A new window's first tab is in the first space; another space's window replaces that tab.
-    let other_space = key.filter(|key| {
-        kind == WindowKind::Normal
-            && crate::space::get(key).is_some()
-            && *key != crate::space::first_id()
-    });
-    let Some(space) = other_space else {
+    let first = space::first_id();
+    let other_space = key
+        .and_then(|key| space::scope_for_data(&key, Some(&first)))
+        .filter(|scope| kind == WindowKind::Normal && scope.space() != Some(&first));
+    let Some(scope) = other_space else {
         let window = crate::app::open_browser_window(mtm, None, urls.next(), kind);
         for url in urls {
-            let space = window.current_space();
-            window.add_tab(space, Some(&url));
+            window.add_tab(window.current_scope(), Some(&url));
         }
         return Some(window_object(&window));
     };
     let window = crate::app::open_browser_window(mtm, None, None, kind);
     let first_tab = window.ivars().active_tab.get();
-    window.add_tab(Some(space.clone()), urls.next().as_ref());
+    window.add_tab(scope.clone(), urls.next().as_ref());
     for url in urls {
-        window.add_tab(Some(space.clone()), Some(&url));
+        window.add_tab(scope.clone(), Some(&url));
     }
     if let Some(id) = first_tab {
         window.close_tab_by_id(id);
@@ -678,20 +678,13 @@ fn ask_permission(
 }
 
 impl WindowController {
-    /// Tabs visible to extensions: those in space `key`, or all tabs in a private window.
-    pub(crate) fn extension_tab_ids(&self, key: Option<&str>) -> Vec<TabId> {
-        let private = self.is_private();
+    /// Tabs visible to the extensions of `key`: those using its data.
+    pub(crate) fn extension_tab_ids(&self, key: Option<&DataScope>) -> Vec<TabId> {
         self.ivars()
             .tabs
             .borrow()
             .iter()
-            .filter(|t| {
-                if private {
-                    key == Some(PRIVATE_KEY)
-                } else {
-                    t.space.as_deref() == key
-                }
-            })
+            .filter(|t| key == Some(&space::data_scope(&t.scope)))
             .map(|t| t.id)
             .collect()
     }
@@ -768,11 +761,8 @@ impl WindowController {
         }
     }
 
-    fn extension_key(&self, id: TabId) -> Option<String> {
-        if self.is_private() {
-            return Some(PRIVATE_KEY.to_owned());
-        }
-        self.with_tab(id, |t| t.space.clone()).flatten()
+    fn extension_key(&self, id: TabId) -> Option<DataScope> {
+        self.with_tab(id, |t| space::data_scope(&t.scope))
     }
 
     pub(crate) fn notify_extension_tab_opened(&self, id: TabId) {
@@ -805,7 +795,7 @@ impl WindowController {
             return;
         };
         // Omit the previous tab if it belongs to another space.
-        let previous = previous.filter(|p| self.extension_key(*p).as_deref() == Some(&key));
+        let previous = previous.filter(|p| self.extension_key(*p).as_ref() == Some(&key));
         // SAFETY: Passes tab proxies on the main thread.
         unsafe {
             controller.didActivateTab_previousActiveTab(
@@ -833,14 +823,10 @@ impl WindowController {
     }
 
     pub(crate) fn notify_extension_window(this: &Retained<Self>, event: WindowEvent) {
-        let key = if this.is_private() {
-            PRIVATE_KEY.to_owned()
-        } else {
-            this.current_space().unwrap_or_default()
-        };
+        let private = this.is_private();
         let window = window_object(this);
         for (k, controller) in extensions::installed_controllers() {
-            if (k == PRIVATE_KEY) != (key == PRIVATE_KEY) {
+            if (k == DataScope::Private) != private {
                 continue;
             }
             // SAFETY: Passes the window proxy on the main thread.

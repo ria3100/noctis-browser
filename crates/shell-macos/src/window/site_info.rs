@@ -16,6 +16,7 @@ use objc2_web_kit::WKWebView;
 use super::WindowController;
 use crate::cocoa::WebViewExt;
 use crate::site_permissions::{self, Permission};
+use crate::space::ProfileId;
 use crate::ui::form;
 
 const PERMISSIONS: [Permission; 5] = [
@@ -60,10 +61,10 @@ fn tag(permission: usize, choice: usize) -> isize {
     isize::try_from(permission * CHOICES.len() + choice).unwrap_or(0)
 }
 
-/// The representedObject of each popup item: the space and origin the sheet changes, joined by
-/// a newline.
-fn target(space: &str, origin: &str) -> Retained<NSString> {
-    NSString::from_str(&format!("{space}\n{origin}"))
+/// The representedObject of each popup item: the profile and origin the sheet changes, joined
+/// by a newline.
+fn target(profile: &ProfileId, origin: &str) -> Retained<NSString> {
+    NSString::from_str(&format!("{profile}\n{origin}"))
 }
 
 /// Applies the choice of `item`, a popup item of a site-info sheet, to that sheet's site.
@@ -84,12 +85,13 @@ pub(crate) fn choose(item: &NSMenuItem) {
     else {
         return;
     };
-    let Some((space, origin)) = target.split_once('\n') else {
+    let Some((profile, origin)) = target.split_once('\n') else {
         return;
     };
+    let profile = ProfileId::new(profile);
     match choice {
-        Some(allowed) => site_permissions::set(space, permission, origin, allowed),
-        None => site_permissions::forget(space, permission, origin),
+        Some(allowed) => site_permissions::set(&profile, permission, origin, allowed),
+        None => site_permissions::forget(&profile, permission, origin),
     }
 }
 
@@ -100,19 +102,16 @@ impl WindowController {
         &self,
         web_view: &WKWebView,
     ) -> Option<Retained<NSView>> {
-        if self.is_private() {
-            return None;
-        }
-        let space = self.space_of(web_view)?;
+        let profile = self.data_scope_of(web_view).profile()?.clone();
         let origin = origin_of(web_view)?;
         let mtm = self.mtm();
         let list = NSStackView::new(mtm);
         list.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
         list.setAlignment(NSLayoutAttribute::Leading);
         list.setSpacing(ROW_SPACING);
-        let target = target(&space, &origin);
+        let target = target(&profile, &origin);
         for (index, permission) in PERMISSIONS.into_iter().enumerate() {
-            let current = site_permissions::get(&space, permission, &origin);
+            let current = site_permissions::get(&profile, permission, &origin);
             let titles: Vec<String> = CHOICES.iter().map(|&c| choice_title(c)).collect();
             let items: Vec<(&str, isize)> = titles
                 .iter()

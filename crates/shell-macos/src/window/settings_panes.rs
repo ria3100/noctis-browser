@@ -302,7 +302,7 @@ impl WindowController {
         spaces
             .iter()
             .flat_map(|space| {
-                crate::content_blocker::exceptions_of(&space.id)
+                crate::content_blocker::exceptions_of(&space.profile)
                     .into_iter()
                     .map(move |domain| (space, domain))
             })
@@ -315,7 +315,7 @@ impl WindowController {
                 );
                 again.setIdentifier(Some(&NSString::from_str(&format!(
                     "{}{UNBLOCKED_SEPARATOR}{domain}",
-                    space.id
+                    space.profile
                 ))));
                 Row {
                     title: domain,
@@ -326,17 +326,21 @@ impl WindowController {
             .collect()
     }
 
-    /// A Block Again button was pressed: removes that site's exception in its space.
+    /// A Block Again button was pressed: removes that site's exception in its profile.
     pub(crate) fn block_site_again(sender: &NSButton) {
         let Some(identifier) = sender.identifier().map(|i| i.to_string()) else {
             return;
         };
-        if let Some((space, domain)) = identifier.split_once(UNBLOCKED_SEPARATOR)
-            && crate::content_blocker::exceptions_of(space)
-                .iter()
-                .any(|d| d == domain)
+        let Some((profile, domain)) = identifier.split_once(UNBLOCKED_SEPARATOR) else {
+            return;
+        };
+        let profile = crate::space::ProfileId::new(profile);
+        if crate::content_blocker::exceptions_of(&profile)
+            .iter()
+            .any(|d| d == domain)
         {
-            crate::content_blocker::toggle_exception(Some(space), domain);
+            let scope = crate::space::DataScope::Profile(profile);
+            crate::content_blocker::toggle_exception(&scope, domain);
             for controller in super::all_controllers() {
                 controller.refresh_blocker_button();
                 controller.refresh_settings_pane(Pane::Privacy);

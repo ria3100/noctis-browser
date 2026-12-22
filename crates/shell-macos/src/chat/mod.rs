@@ -38,6 +38,7 @@ use crate::agent_prompts::{PromptDelivery, PromptTarget};
 use crate::cocoa::{
     NavigationActionExt, TargetAction, WebViewExt, menu_item, set_represented_object,
 };
+use crate::space::{Scope, SpaceId};
 use crate::ui::{self, secondary_symbol_button};
 use crate::window::{
     TabId, ToolbarButton, WindowController, all_controllers, controller_for_view, toolbar_symbol,
@@ -159,7 +160,7 @@ define_class!(
             if let Some((kind, space)) = spec.split_once(NEW_CHAT_SEPARATOR)
                 && let Some(kind) = AgentKind::from_key(kind)
             {
-                self.start_new_chat(space, kind);
+                self.start_new_chat(&SpaceId::new(space), kind);
             }
         }
 
@@ -762,7 +763,7 @@ impl ChatPanel {
     }
 
     /// Space for attachments: the shown session's space, else the window's.
-    fn attach_space(&self) -> Option<String> {
+    fn attach_space(&self) -> Option<SpaceId> {
         let session = self.ivars().session.get();
         session
             .and_then(|id| agent::sessions().into_iter().find(|s| s.id == id))
@@ -779,7 +780,7 @@ impl ChatPanel {
         let tabs: Vec<_> = all_controllers()
             .into_iter()
             .flat_map(|c| c.agent_tabs())
-            .filter(|tab| space.is_some() && tab.space == space)
+            .filter(|tab| space.is_some() && tab.scope.space() == space.as_ref())
             .collect();
         if tabs.is_empty() {
             let item = menu_item(mtm, &tr!("agent-chat-attach-none"), None, "");
@@ -854,19 +855,19 @@ impl ChatPanel {
 
     /// Summarize-page and ask-about-page actions. Sends `prompt` immediately if given; otherwise attaches
     /// the tab and focuses the input.
-    pub(crate) fn ask_about_tab(&self, key: u64, space: &str, prompt: Option<&str>) {
+    pub(crate) fn ask_about_tab(&self, key: u64, space: &SpaceId, prompt: Option<&str>) {
         self.ask_with_tabs(&[key], space, prompt.unwrap_or_default(), prompt.is_some());
     }
 
     /// Asks with tabs `keys` in the shown conversation (creating a Claude Code one if none). If `send`, sends
     /// immediately (or leaves it in the input while replying); otherwise puts `text` in the input, attaches the
     /// tabs and focuses the input.
-    fn ask_with_tabs(&self, keys: &[u64], space: &str, text: &str, send: bool) {
+    fn ask_with_tabs(&self, keys: &[u64], space: &SpaceId, text: &str, send: bool) {
         let sessions = agent::sessions();
         let usable = |id: SessionId| {
             sessions
                 .iter()
-                .any(|s| s.id == id && s.space == space && s.kind != AgentKind::External)
+                .any(|s| s.id == id && s.space == *space && s.kind != AgentKind::External)
         };
         let session = self
             .ivars()
@@ -935,7 +936,7 @@ impl ChatPanel {
                 all_controllers()
                     .into_iter()
                     .flat_map(|c| c.agent_tabs())
-                    .filter(|t| space.is_some() && t.space == space)
+                    .filter(|t| space.is_some() && t.scope.space() == space.as_ref())
                     .map(|t| t.id.raw())
                     .collect()
             }
@@ -956,10 +957,10 @@ impl ChatPanel {
     }
 
     /// Space for quick prompts: the active tab's space, else the window's.
-    fn prompt_space(&self) -> Option<String> {
+    fn prompt_space(&self) -> Option<SpaceId> {
         controller_for_view(self.view())
             .and_then(|c| c.agent_tabs().into_iter().find(|t| t.active))
-            .and_then(|t| t.space)
+            .and_then(|t| t.scope.space().cloned())
             .or_else(|| self.window_space())
     }
 
@@ -974,7 +975,9 @@ impl ChatPanel {
         let tabs: Vec<_> = all_controllers()
             .into_iter()
             .flat_map(|c| c.agent_tabs())
-            .filter(|t| space.is_some() && t.space == space && t.id.raw() != active)
+            .filter(|t| {
+                space.is_some() && t.scope.space() == space.as_ref() && t.id.raw() != active
+            })
             .collect();
         if tabs.is_empty() {
             let item = menu_item(mtm, &tr!("agent-chat-compare-none"), None, "");
@@ -1010,7 +1013,7 @@ impl ChatPanel {
         self.render();
     }
 
-    fn start_new_chat(&self, space: &str, kind: AgentKind) {
+    fn start_new_chat(&self, space: &SpaceId, kind: AgentKind) {
         if let Some(session) = agent::create_session(space, kind) {
             self.show_session(Some(session));
             if let Some(window) = self.view().window() {
@@ -1049,7 +1052,7 @@ impl ChatPanel {
     }
 
     /// `None` in private windows.
-    fn window_space(&self) -> Option<String> {
+    fn window_space(&self) -> Option<SpaceId> {
         controller_for_view(self.view())?.current_space()
     }
 
@@ -1317,14 +1320,14 @@ impl ChatPanel {
                 let space = crate::space::all()
                     .into_iter()
                     .find(|w| w.id == summary.space)
-                    .map_or(summary.space.clone(), |w| w.name);
+                    .map_or_else(|| summary.space.to_string(), |w| w.name);
                 tr!("agent-chat-external-intro", space = space)
             }
             Some(summary) => {
                 let space = crate::space::all()
                     .into_iter()
                     .find(|w| w.id == summary.space)
-                    .map_or(summary.space.clone(), |w| w.name);
+                    .map_or_else(|| summary.space.to_string(), |w| w.name);
                 tr!(
                     "agent-chat-intro",
                     agent = summary.kind.title(),
@@ -1408,8 +1411,8 @@ impl ChatPanel {
             .and_then(|id| agent::sessions().into_iter().find(|s| s.id == id))
             .map(|s| s.space);
         if let Some(controller) = controller_for_view(self.view()) {
-            let space = space.or_else(|| controller.current_space());
-            controller.add_tab(space, Some(&url));
+            let scope = space.map_or_else(|| controller.current_scope(), Scope::Space);
+            controller.add_tab(scope, Some(&url));
         }
     }
 }
@@ -1674,7 +1677,7 @@ pub(crate) fn reveal(session: SessionId) {
     };
     let controller = controllers
         .iter()
-        .find(|c| c.current_space().as_deref() == Some(space.as_str()))
+        .find(|c| c.current_space().as_ref() == Some(&space))
         .or_else(|| controllers.iter().find(|c| !c.is_private()));
     if let Some(controller) = controller {
         if !controller.chat_visible() {

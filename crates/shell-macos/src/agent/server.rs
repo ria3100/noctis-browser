@@ -8,6 +8,7 @@
 //! token; unknown tokens are dropped. After that, MCP JSON-RPC arrives one line at a time and
 //! tool calls run on the main thread.
 
+use crate::space::SpaceId;
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
@@ -86,7 +87,7 @@ struct Connection {
     session: SessionId,
     external: bool,
     /// Approved program key and space id, for connections authorized by a hello.
-    client: Option<(String, String)>,
+    client: Option<(String, SpaceId)>,
     stream: UnixStream,
 }
 
@@ -119,7 +120,7 @@ fn drop_connections(matches: impl Fn(&Connection) -> bool) {
 fn register(
     session: SessionId,
     external: bool,
-    client: Option<(String, String)>,
+    client: Option<(String, SpaceId)>,
     stream: &UnixStream,
 ) -> Result<Option<u64>, Refusal> {
     let mut connections = connections();
@@ -253,7 +254,7 @@ pub(super) fn disconnect(session: SessionId) {
 }
 
 /// Drops the connections a program made after being approved for `space`.
-pub(super) fn disconnect_client(key: &str, space: &str) {
+pub(super) fn disconnect_client(key: &str, space: &SpaceId) {
     drop_connections(|connection| {
         connection
             .client

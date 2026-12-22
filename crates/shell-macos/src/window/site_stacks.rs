@@ -24,6 +24,7 @@ use super::sidebar::{FAVICON_SIZE, TabRow, default_favicon};
 use super::tab_groups::{FOLDER_HEADER_HEIGHT, FolderHeaderView};
 use super::{Tab, TabId, WindowController, all_controllers, save_all_sessions};
 use crate::cocoa::{TargetAction, WebViewExt, menu_item, set_represented_object};
+use crate::space::SpaceId;
 use crate::ui::{is_same_object, symbol_image};
 
 /// Tab count that starts a group.
@@ -43,14 +44,14 @@ const SEPARATORS: [&str; 6] = [" | ", " · ", " – ", " — ", " - ", ": "];
 #[derive(Default)]
 pub(crate) struct SiteStacks {
     /// Currently grouped hosts per space, so groups survive dropping to `STACK_KEEP` tabs.
-    stacked: HashMap<String, HashSet<String>>,
-    collapsed: HashSet<(String, String)>,
+    stacked: HashMap<SpaceId, HashSet<String>>,
+    collapsed: HashSet<(SpaceId, String)>,
     headers: Vec<StackHeader>,
     members: HashMap<TabId, (String, String)>,
 }
 
 struct StackHeader {
-    space: String,
+    space: SpaceId,
     host: String,
     view: Retained<FolderHeaderView>,
     icon: Retained<NSImageView>,
@@ -236,18 +237,18 @@ fn refresh_all() {
     }
 }
 
-fn stack_key(space: &str, host: &str) -> Retained<NSString> {
+fn stack_key(space: &SpaceId, host: &str) -> Retained<NSString> {
     NSString::from_str(&format!("{space}\t{host}"))
 }
 
-fn parse_stack_key(sender: &NSMenuItem) -> Option<(String, String)> {
+fn parse_stack_key(sender: &NSMenuItem) -> Option<(SpaceId, String)> {
     let key = sender
         .representedObject()?
         .downcast::<NSString>()
         .ok()?
         .to_string();
     let (space, host) = key.split_once('\t')?;
-    Some((space.to_owned(), host.to_owned()))
+    Some((SpaceId::new(space), host.to_owned()))
 }
 
 /// Uses the saved URL while the tab sleeps.
@@ -303,12 +304,12 @@ impl WindowController {
         &self,
         tab_list: &NSStackView,
         order: &mut Vec<Retained<NSView>>,
-        space: &str,
+        space: &SpaceId,
         loose: &[(&Tab, &TabRow)],
         hidden: bool,
         split_shown: &mut bool,
         text_alpha: f64,
-        keep: &mut Vec<(String, String)>,
+        keep: &mut Vec<(SpaceId, String)>,
     ) {
         let on = enabled();
         // Split View pairs stay together and are not grouped.
@@ -324,7 +325,7 @@ impl WindowController {
             let mut stacks = self.ivars().site_stacks.borrow_mut();
             let previous = stacks.stacked.get(space).cloned().unwrap_or_default();
             let stacked = next_stacked(hosts.iter().flatten(), &previous, &never_stacked());
-            stacks.stacked.insert(space.to_owned(), stacked.clone());
+            stacks.stacked.insert(space.clone(), stacked.clone());
             stacked
         };
         let mut shown: HashSet<&String> = HashSet::new();
@@ -350,7 +351,7 @@ impl WindowController {
                 for (tab, _) in &members {
                     stacks.members.insert(tab.id, (host.clone(), name.clone()));
                 }
-                stacks.collapsed.contains(&(space.to_owned(), host.clone()))
+                stacks.collapsed.contains(&(space.clone(), host.clone()))
             };
             let favicon = members[0].0.favicon.clone().unwrap_or_else(default_favicon);
             let header = self.stack_header(tab_list, space, host);
@@ -367,7 +368,7 @@ impl WindowController {
             for member in members {
                 self.push_tab_row(order, *member, hidden || collapsed, split_shown);
             }
-            keep.push((space.to_owned(), host.clone()));
+            keep.push((space.clone(), host.clone()));
         }
     }
 
@@ -387,7 +388,7 @@ impl WindowController {
         }
     }
 
-    pub(crate) fn prune_stack_headers(&self, keep: &[(String, String)]) {
+    pub(crate) fn prune_stack_headers(&self, keep: &[(SpaceId, String)]) {
         self.ivars().site_stacks.borrow_mut().headers.retain(|h| {
             let alive = keep
                 .iter()
@@ -431,7 +432,7 @@ impl WindowController {
                 .borrow()
                 .iter()
                 .find(|t| t.id == id)
-                .and_then(|t| t.space.clone());
+                .and_then(|t| t.scope.space().cloned());
             match (space, stacks.members.get(&id).map(|(host, _)| host.clone())) {
                 (Some(space), Some(host)) => stacks.collapsed.remove(&(space, host)),
                 _ => false,
@@ -442,7 +443,7 @@ impl WindowController {
         }
     }
 
-    fn stack_members(&self, space: &str, host: &str) -> Vec<TabId> {
+    fn stack_members(&self, space: &SpaceId, host: &str) -> Vec<TabId> {
         self.ivars()
             .site_stacks
             .borrow()
@@ -455,7 +456,7 @@ impl WindowController {
                     .tabs
                     .borrow()
                     .iter()
-                    .any(|t| t.id == *id && t.space.as_deref() == Some(space))
+                    .any(|t| t.id == *id && t.scope.space() == Some(space))
             })
             .collect()
     }
@@ -491,7 +492,7 @@ impl WindowController {
     fn stack_header(
         &self,
         tab_list: &NSStackView,
-        space: &str,
+        space: &SpaceId,
         host: &str,
     ) -> Retained<FolderHeaderView> {
         let existing = self
@@ -500,7 +501,7 @@ impl WindowController {
             .borrow()
             .headers
             .iter()
-            .find(|h| h.space == space && h.host == host)
+            .find(|h| h.space == *space && h.host == host)
             .map(|h| h.view.clone());
         if let Some(view) = existing {
             return view;
@@ -557,7 +558,12 @@ impl WindowController {
             .setAccessibilityLabel(Some(&NSString::from_str(&tooltip)));
     }
 
-    fn make_stack_header(&self, tab_list: &NSStackView, space: &str, host: &str) -> StackHeader {
+    fn make_stack_header(
+        &self,
+        tab_list: &NSStackView,
+        space: &SpaceId,
+        host: &str,
+    ) -> StackHeader {
         let mtm = self.mtm();
         // SAFETY: FolderHeaderView subclasses NSBox and is ready after init.
         let view: Retained<FolderHeaderView> =
@@ -625,7 +631,7 @@ impl WindowController {
         // SAFETY: Only sets the header view's context menu, which the view retains.
         unsafe { view.setMenu(Some(&menu)) };
         StackHeader {
-            space: space.to_owned(),
+            space: space.clone(),
             host: host.to_owned(),
             view,
             icon,

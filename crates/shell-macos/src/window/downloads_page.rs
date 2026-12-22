@@ -410,18 +410,14 @@ pub(crate) fn downloads_changed() {
 impl WindowController {
     /// Switches to a downloads tab in the current space, or opens one.
     pub(crate) fn show_downloads_page(&self) {
-        let space = if self.is_private() {
-            None
-        } else {
-            self.current_space()
-        };
+        let scope = self.current_scope();
         let existing = self
             .ivars()
             .tabs
             .borrow()
             .iter()
             .find(|tab| {
-                tab.space == space && tab_url(tab).is_some_and(|url| is_downloads_url(&url))
+                tab.scope == scope && tab_url(tab).is_some_and(|url| is_downloads_url(&url))
             })
             .map(|tab| tab.id);
         if let Some(id) = existing {
@@ -429,7 +425,7 @@ impl WindowController {
             return;
         }
         if let Ok(url) = Url::parse(DOWNLOADS_URL) {
-            self.add_tab(space, Some(&url));
+            self.add_tab(scope, Some(&url));
         }
     }
 

@@ -126,11 +126,10 @@ impl WindowController {
             let Some(tab) = tabs.iter_mut().find(|t| t.id == id) else {
                 return;
             };
-            tab.favicon = tab
-                .space
-                .as_deref()
+            tab.favicon = crate::space::data_scope(&tab.scope)
+                .profile()
                 .zip(url.as_deref())
-                .and_then(|(space, url)| crate::favicon_cache::icon(space, url));
+                .and_then(|(profile, url)| crate::favicon_cache::icon(profile, url));
             tab.favicon_href = None;
         }
         self.refresh_tab_list();
@@ -175,8 +174,8 @@ impl WindowController {
                 return;
             }
             tab.favicon_href = Some(wanted.clone());
-            // Saved for the page's site; private-window tabs have no space and save nothing.
-            tab.space.clone().zip(
+            // Saved for the page's site; private-window tabs save nothing.
+            crate::space::data_scope(&tab.scope).profile().cloned().zip(
                 tab.web_view
                     .url()
                     .and_then(|u| u.absoluteString())
@@ -211,8 +210,8 @@ impl WindowController {
                             t.id == id && t.favicon_href.as_deref() == Some(wanted.as_str())
                         })
                     {
-                        if let Some((space, url)) = &page {
-                            crate::favicon_cache::save(space, url, data, &image);
+                        if let Some((profile, url)) = &page {
+                            crate::favicon_cache::save(profile, url, data, &image);
                         }
                         tab.favicon = Some(image);
                     }

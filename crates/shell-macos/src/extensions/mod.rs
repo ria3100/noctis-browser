@@ -7,7 +7,7 @@
 //! The installed list is saved to `~/Library/Application Support/noctis/Extensions/extensions.json`,
 //! next to the extension files (ZIP or folder); Safari extensions are read in place from their app.
 //!
-//! Extension settings and storage are per space, so each space gets its own
+//! Extension settings and storage are per profile, so each profile gets its own
 //! WKWebExtensionController attached to its web view configuration. Private windows share one
 //! non-persistent controller that loads only extensions allowed in private windows.
 //!
@@ -33,8 +33,7 @@ use objc2_web_kit::{
 };
 use serde_json::{Value, json};
 
-/// Controller key for private windows; never collides with a space ID.
-pub(crate) const PRIVATE_KEY: &str = "private";
+use crate::space::{DataScope, ProfileId};
 
 const REGISTRY_FILE: &str = "extensions.json";
 const TEMPORARY_REGISTRY_EXTENSION: &str = "json.tmp";
@@ -42,10 +41,6 @@ const UNREADABLE_REGISTRY_EXTENSION: &str = "json.unreadable";
 
 /// Extension pages are served from `webkit-extension://<extension id>/`.
 const EXTENSION_SCHEME: &str = "webkit-extension";
-
-/// Data store ID for Personal's extension pages. Must stay fixed or page data is lost. Separate from
-/// Personal's default data store, where ITP removes background registrations and stops them.
-const PERSONAL_PAGES_STORE_ID: &str = "6E6F6374-6973-4578-9065-6E73696F6E73";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Source {
@@ -65,8 +60,8 @@ pub(crate) struct Installed {
     pub(crate) path: PathBuf,
     /// Version at install time, used for update checks.
     pub(crate) version: String,
-    /// Spaces where it is disabled; storing these keeps it enabled in newly created spaces.
-    pub(crate) disabled_spaces: Vec<String>,
+    /// Profiles where it is disabled; storing these keeps it enabled in newly created profiles.
+    pub(crate) disabled_profiles: Vec<ProfileId>,
     pub(crate) private: bool,
     /// Shows a toolbar button; unpinned ones are reached through the puzzle button menu.
     pub(crate) pinned: bool,
@@ -79,12 +74,10 @@ pub(crate) struct Installed {
 }
 
 impl Installed {
-    /// `key` is a space ID or PRIVATE_KEY.
-    pub(crate) fn is_enabled(&self, key: &str) -> bool {
-        if key == PRIVATE_KEY {
-            self.private
-        } else {
-            !self.disabled_spaces.iter().any(|s| s == key)
+    pub(crate) fn is_enabled(&self, scope: &DataScope) -> bool {
+        match scope {
+            DataScope::Private => self.private,
+            DataScope::Profile(profile) => !self.disabled_profiles.contains(profile),
         }
     }
 
@@ -100,7 +93,7 @@ impl Installed {
             "storeId": store_id,
             "path": self.path.to_string_lossy(),
             "version": self.version,
-            "disabledSpaces": self.disabled_spaces,
+            "disabledProfiles": self.disabled_profiles,
             "private": self.private,
             "pinned": self.pinned,
             "checkedAt": self.checked_at,
@@ -122,13 +115,13 @@ impl Installed {
             source,
             path: PathBuf::from(text("path")?),
             version: text("version").unwrap_or_default(),
-            disabled_spaces: value
-                .get("disabledSpaces")
+            disabled_profiles: value
+                .get("disabledProfiles")
                 .and_then(Value::as_array)
                 .map_or_default(|list| {
                     list.iter()
                         .filter_map(Value::as_str)
-                        .map(str::to_owned)
+                        .map(ProfileId::new)
                         .collect()
                 }),
             private: value
@@ -160,8 +153,8 @@ struct State {
     loaded: HashMap<String, Retained<WKWebExtension>>,
     /// Load errors, shown in settings.
     failed: HashMap<String, String>,
-    /// Per space, plus private.
-    controllers: HashMap<String, Retained<WKWebExtensionController>>,
+    /// Per profile, plus private.
+    controllers: HashMap<DataScope, Retained<WKWebExtensionController>>,
     updates: HashMap<String, HeldUpdate>,
 }
 
@@ -190,7 +183,7 @@ pub(crate) fn directory() -> Option<PathBuf> {
     Some(PathBuf::from(home).join("Library/Application Support/noctis/Extensions"))
 }
 
-/// At launch: reads the list and starts loading; each space enables extensions as they finish loading.
+/// At launch: reads the list and starts loading; each profile enables extensions as they finish loading.
 pub(crate) fn init(mtm: MainThreadMarker) {
     // The temporary profile doesn't carry over extensions from the previous run.
     if crate::profile::is_temporary()
@@ -295,8 +288,8 @@ fn load_extension(mtm: MainThreadMarker, entry: &Installed) {
                     state.failed.remove(&id);
                     state.loaded.insert(id.clone(), extension);
                 });
-                for (key, controller) in installed_controllers() {
-                    load_context_if_enabled(&controller, &id, &key);
+                for (scope, controller) in installed_controllers() {
+                    load_context_if_enabled(&controller, &id, &scope);
                 }
                 crate::window::extensions_changed();
             }
@@ -354,7 +347,7 @@ impl<T: objc2::Message> RetainRef for T {
     }
 }
 
-pub(crate) fn installed_controllers() -> Vec<(String, Retained<WKWebExtensionController>)> {
+pub(crate) fn installed_controllers() -> Vec<(DataScope, Retained<WKWebExtensionController>)> {
     STATE.with(|s| {
         s.borrow()
             .controllers
@@ -364,11 +357,11 @@ pub(crate) fn installed_controllers() -> Vec<(String, Retained<WKWebExtensionCon
     })
 }
 
-pub(crate) fn controller(key: &str) -> Option<Retained<WKWebExtensionController>> {
-    STATE.with(|s| s.borrow().controllers.get(key).cloned())
+pub(crate) fn controller(scope: &DataScope) -> Option<Retained<WKWebExtensionController>> {
+    STATE.with(|s| s.borrow().controllers.get(scope).cloned())
 }
 
-pub(crate) fn key_of_controller(controller: &WKWebExtensionController) -> Option<String> {
+pub(crate) fn scope_of_controller(controller: &WKWebExtensionController) -> Option<DataScope> {
     STATE.with(|s| {
         s.borrow()
             .controllers
@@ -384,9 +377,9 @@ pub(crate) fn id_of_context(context: &WKWebExtensionContext) -> String {
     unsafe { context.uniqueIdentifier() }.to_string()
 }
 
-/// Contexts of extensions enabled for `key`, in install order.
-pub(crate) fn contexts(key: &str) -> Vec<(Installed, Retained<WKWebExtensionContext>)> {
-    let Some(controller) = controller(key) else {
+/// Contexts of extensions enabled for `scope`, in install order.
+pub(crate) fn contexts(scope: &DataScope) -> Vec<(Installed, Retained<WKWebExtensionContext>)> {
+    let Some(controller) = controller(scope) else {
         return Vec::new();
     };
     installed()
@@ -400,83 +393,54 @@ pub(crate) fn contexts(key: &str) -> Vec<(Installed, Retained<WKWebExtensionCont
         .collect()
 }
 
-/// Attaches `key`'s controller (created if needed) to a web view configuration. `store` is the space's
-/// data store, used both for tab data seen by extension APIs (cookies etc.) and for extension pages
-/// (background, popup, options).
+/// Attaches `scope`'s controller (created if needed) to a web view configuration. `store` is the
+/// profile's data store, used both for tab data seen by extension APIs (cookies etc.) and for
+/// extension pages (background, popup, options).
 pub(crate) fn attach(
     mtm: MainThreadMarker,
     configuration: &WKWebViewConfiguration,
-    key: &str,
+    scope: &DataScope,
     store: &WKWebsiteDataStore,
 ) {
-    let controller = controller(key).unwrap_or_else(|| make_controller(mtm, key, store));
+    let controller = controller(scope).unwrap_or_else(|| make_controller(mtm, scope, store));
     // SAFETY: Sets the controller on a freshly created configuration on the main thread.
     unsafe { configuration.setWebExtensionController(Some(&controller)) };
-}
-
-/// Data store for extension pages (background, popup, options): a dedicated one for Personal,
-/// the space's own store otherwise.
-fn pages_store(
-    mtm: MainThreadMarker,
-    key: &str,
-    store: &WKWebsiteDataStore,
-) -> Retained<WKWebsiteDataStore> {
-    if key == crate::space::PERSONAL_ID
-        && let Some(pages) = personal_pages_store(mtm)
-    {
-        return pages;
-    }
-    store.retain()
-}
-
-/// Dedicated data store for Personal's extension pages (`None` for the temporary profile).
-/// It is separate from the space's store, so clearing browsing data must clear it too.
-pub(crate) fn personal_pages_store(mtm: MainThreadMarker) -> Option<Retained<WKWebsiteDataStore>> {
-    if crate::profile::is_temporary() {
-        return None;
-    }
-    let id = NSUUID::initWithUUIDString(
-        <NSUUID as objc2::AnyThread>::alloc(),
-        &NSString::from_str(PERSONAL_PAGES_STORE_ID),
-    )?;
-    // SAFETY: Fetches a data store by ID on the main thread.
-    Some(unsafe { WKWebsiteDataStore::dataStoreForIdentifier(&id, mtm) })
 }
 
 /// Determines where the controller's storage (chrome.storage etc.) lives.
 fn controller_configuration(
     mtm: MainThreadMarker,
-    key: &str,
+    scope: &DataScope,
 ) -> Retained<WKWebExtensionControllerConfiguration> {
+    let id = scope
+        .profile()
+        .filter(|_| !crate::profile::is_temporary())
+        .and_then(crate::webkit::profile_store_id);
     // SAFETY: Creates a configuration on the main thread.
     unsafe {
-        if crate::profile::is_temporary() || key == PRIVATE_KEY {
-            WKWebExtensionControllerConfiguration::nonPersistentConfiguration(mtm)
-        } else {
-            match crate::webkit::space_store_id(key) {
-                Some(id) => {
-                    WKWebExtensionControllerConfiguration::configurationWithIdentifier(&id, mtm)
-                }
-                None => WKWebExtensionControllerConfiguration::defaultConfiguration(mtm),
+        match id {
+            Some(id) => {
+                WKWebExtensionControllerConfiguration::configurationWithIdentifier(&id, mtm)
             }
+            None => WKWebExtensionControllerConfiguration::nonPersistentConfiguration(mtm),
         }
     }
 }
 
 fn make_controller(
     mtm: MainThreadMarker,
-    key: &str,
+    scope: &DataScope,
     store: &WKWebsiteDataStore,
 ) -> Retained<WKWebExtensionController> {
     // SAFETY: Creates the configuration and controller and sets the delegate on the main thread.
     // The delegate lives in a thread_local until the app exits.
     let controller = unsafe {
-        let configuration = controller_configuration(mtm, key);
+        let configuration = controller_configuration(mtm, scope);
         configuration.setDefaultWebsiteDataStore(Some(store));
-        // Without this, extension pages run in the default data store (Personal's), mixing data from other
-        // spaces, the temporary profile and private windows, and ITP removes background registrations and stops them.
+        // Without this, extension pages run in the default data store, mixing data from other
+        // profiles, the temporary profile and private windows, and ITP removes background registrations and stops them.
         let page_configuration = configuration.webViewConfiguration();
-        page_configuration.setWebsiteDataStore(&pages_store(mtm, key, store));
+        page_configuration.setWebsiteDataStore(store);
         configuration.setWebViewConfiguration(Some(&page_configuration));
         let controller = WKWebExtensionController::initWithConfiguration(
             WKWebExtensionController::alloc(mtm),
@@ -490,19 +454,19 @@ fn make_controller(
     STATE.with(|s| {
         s.borrow_mut()
             .controllers
-            .insert(key.to_owned(), controller.clone());
+            .insert(scope.clone(), controller.clone());
     });
     for entry in installed() {
-        load_context_if_enabled(&controller, &entry.id, key);
+        load_context_if_enabled(&controller, &entry.id, scope);
     }
     controller
 }
 
-/// Adds the extension to the controller if it is enabled for `key` and loaded.
-fn load_context_if_enabled(controller: &WKWebExtensionController, id: &str, key: &str) {
+/// Adds the extension to the controller if it is enabled for `scope` and loaded.
+fn load_context_if_enabled(controller: &WKWebExtensionController, id: &str, scope: &DataScope) {
     let enabled = installed()
         .iter()
-        .any(|entry| entry.id == id && entry.is_enabled(key));
+        .any(|entry| entry.id == id && entry.is_enabled(scope));
     let Some(extension) = extension(id) else {
         return;
     };
@@ -561,7 +525,9 @@ fn load_context_if_enabled(controller: &WKWebExtensionController, id: &str, key:
         }
         // WebKit treats pages in non-persistent data stores as private. The temporary profile uses only
         // non-persistent stores, so without this content scripts would never be injected.
-        context.setHasAccessToPrivateData(key == PRIVATE_KEY || crate::profile::is_temporary());
+        context.setHasAccessToPrivateData(
+            *scope == DataScope::Private || crate::profile::is_temporary(),
+        );
         if let Err(error) = controller.loadExtensionContext_error(&context) {
             eprintln!(
                 "noctis: could not enable extension {id}: {}",
@@ -592,20 +558,19 @@ fn update_entry(id: &str, change: impl FnOnce(&mut Installed)) {
     save_registry();
 }
 
-pub(crate) fn set_enabled(id: &str, key: &str, enabled: bool) {
-    update_entry(id, |entry| {
-        if key == PRIVATE_KEY {
-            entry.private = enabled;
-        } else {
-            entry.disabled_spaces.retain(|s| s != key);
+pub(crate) fn set_enabled(id: &str, scope: &DataScope, enabled: bool) {
+    update_entry(id, |entry| match scope {
+        DataScope::Private => entry.private = enabled,
+        DataScope::Profile(profile) => {
+            entry.disabled_profiles.retain(|p| p != profile);
             if !enabled {
-                entry.disabled_spaces.push(key.to_owned());
+                entry.disabled_profiles.push(profile.clone());
             }
         }
     });
-    if let Some(controller) = controller(key) {
+    if let Some(controller) = controller(scope) {
         if enabled {
-            load_context_if_enabled(&controller, id, key);
+            load_context_if_enabled(&controller, id, scope);
         } else {
             unload_context(&controller, id);
         }
@@ -616,9 +581,9 @@ pub(crate) fn set_enabled(id: &str, key: &str, enabled: bool) {
 /// `None` lets the extension access every site it requests; otherwise only `hosts`.
 pub(crate) fn set_allowed_sites(id: &str, hosts: Option<Vec<String>>) {
     update_entry(id, |entry| entry.allowed_sites = hosts);
-    for (key, controller) in installed_controllers() {
+    for (scope, controller) in installed_controllers() {
         unload_context(&controller, id);
-        load_context_if_enabled(&controller, id, &key);
+        load_context_if_enabled(&controller, id, &scope);
     }
     crate::window::extensions_changed();
 }
@@ -679,8 +644,8 @@ pub(crate) fn add(entry: Installed, extension: Retained<WKWebExtension>) {
         state.failed.remove(&id);
     });
     save_registry();
-    for (key, controller) in installed_controllers() {
-        load_context_if_enabled(&controller, &id, &key);
+    for (scope, controller) in installed_controllers() {
+        load_context_if_enabled(&controller, &id, &scope);
     }
     crate::window::extensions_changed();
 }
@@ -692,8 +657,8 @@ pub(crate) fn replace(id: &str, version: &str, extension: Retained<WKWebExtensio
     }
     update_entry(id, |entry| version.clone_into(&mut entry.version));
     STATE.with(|s| s.borrow_mut().loaded.insert(id.to_owned(), extension));
-    for (key, controller) in installed_controllers() {
-        load_context_if_enabled(&controller, id, &key);
+    for (scope, controller) in installed_controllers() {
+        load_context_if_enabled(&controller, id, &scope);
     }
     crate::window::extensions_changed();
 }
@@ -830,23 +795,24 @@ pub(crate) fn remove(mtm: MainThreadMarker, id: &str) {
     crate::window::extensions_changed();
 }
 
-/// Removes the extension's storage (chrome.storage etc.) from every space's controller.
+/// Removes the extension's storage (chrome.storage etc.) from every profile's controller.
 /// Extension page data (localStorage etc.) can't be removed via the API, so `purge::run` deletes it
 /// from disk on the next launch. Doesn't wait for completion; a reinstall gets a new ID anyway.
 fn remove_data(mtm: MainThreadMarker, id: &str) {
-    // Create controllers for spaces that don't have one yet just to clear them (persistent ones only).
+    // Create controllers for profiles that don't have one yet just to clear them (persistent ones only).
     let mut controllers: Vec<_> = installed_controllers()
         .into_iter()
         .map(|(_, c)| c)
         .collect();
     if !crate::profile::is_temporary() {
-        for space in crate::space::all() {
-            if controller(&space.id).is_none() {
+        for profile in crate::space::profiles() {
+            let scope = DataScope::Profile(profile);
+            if controller(&scope).is_none() {
                 // SAFETY: Creates a controller from a configuration on the main thread, without a delegate.
                 controllers.push(unsafe {
                     WKWebExtensionController::initWithConfiguration(
                         WKWebExtensionController::alloc(mtm),
-                        &controller_configuration(mtm, &space.id),
+                        &controller_configuration(mtm, &scope),
                     )
                 });
             }
@@ -894,8 +860,12 @@ fn remove_controller_data(mtm: MainThreadMarker, controller: &WKWebExtensionCont
     }
 }
 
-pub(crate) fn forget_space(space: &str) {
-    STATE.with(|s| s.borrow_mut().controllers.remove(space));
+pub(crate) fn forget_profile(profile: &ProfileId) {
+    STATE.with(|s| {
+        s.borrow_mut()
+            .controllers
+            .remove(&DataScope::Profile(profile.clone()))
+    });
 }
 
 pub(crate) fn new_id() -> String {

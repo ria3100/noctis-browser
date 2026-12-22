@@ -222,7 +222,7 @@ pub(crate) struct Peek {
     open: Retained<NSButton>,
     close: Retained<NSButton>,
     web_view: Retained<WKWebView>,
-    space: Option<String>,
+    scope: crate::space::Scope,
     url_observer: Retained<PeekUrlObserver>,
     /// Kept alive here: web views hold their delegates weakly.
     _delegate: Retained<PeekDelegate>,
@@ -285,8 +285,8 @@ impl WindowController {
         header.addSubview(&open);
         header.addSubview(&close);
 
-        let space = self.current_space();
-        let configuration = self.configuration_for(space.as_deref());
+        let scope = self.current_scope();
+        let configuration = self.configuration_for(&scope);
         // SAFETY: Calls WKWebView's designated initializer with correctly typed arguments.
         let web_view = unsafe {
             WKWebView::initWithFrame_configuration(
@@ -332,7 +332,7 @@ impl WindowController {
             open,
             close,
             web_view,
-            space,
+            scope,
             url_observer,
             _delegate: delegate,
         }));
@@ -367,9 +367,9 @@ impl WindowController {
         // SAFETY: stopLoading takes no arguments.
         unsafe { peek.web_view.stopLoading() };
         peek.overlay.removeFromSuperview();
-        let configuration = self.configuration_for(peek.space.as_deref());
+        let configuration = self.configuration_for(&peek.scope);
         let web_view = self.insert_tab_after_active(
-            peek.space.clone(),
+            peek.scope.clone(),
             &configuration,
             Activation::Foreground,
         );

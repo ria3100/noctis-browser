@@ -268,7 +268,7 @@ impl WindowController {
             .zip(rows.iter())
             .enumerate()
             .filter(|(_, (tab, row))| {
-                tab.space == dragged.space
+                tab.scope == dragged.scope
                     && tab.pinned == dragged.pinned
                     && !row.background.isHidden()
             })
@@ -277,9 +277,9 @@ impl WindowController {
         if dragged.pinned {
             return targets;
         }
-        let space = dragged.space.as_deref();
+        let space = dragged.scope.space();
         for header in self.ivars().folder_headers.borrow().iter() {
-            if Some(header.space.as_str()) == space && !header.view.isHidden() {
+            if Some(&header.space) == space && !header.view.isHidden() {
                 targets.push((center(&header.view), DropTarget::Folder(header.id.clone())));
             }
         }
@@ -308,7 +308,7 @@ impl WindowController {
             return false;
         };
         let pinned = dragged.pinned;
-        let space = dragged.space.clone();
+        let scope = dragged.scope.clone();
         // Folder a row is shown in; the right tab of a Split View is shown with the left tab.
         let shown_folder = |index: usize| {
             let tab = tabs.get(index)?;
@@ -328,7 +328,7 @@ impl WindowController {
             }
             DropTarget::End => {
                 // Hidden tabs are kept after every shown tab, so they are not the end of the list.
-                let last = tabs.iter().rposition(|t| t.space == space && !t.hidden);
+                let last = tabs.iter().rposition(|t| t.scope == scope && !t.hidden);
                 (last.unwrap_or(from), None)
             }
         };
@@ -353,7 +353,7 @@ impl WindowController {
             rows.insert(to, row);
         }
         drop(rows);
-        if let (Some(folder), Some(space)) = (&folder, &space) {
+        if let (Some(folder), Some(space)) = (&folder, scope.space()) {
             super::tab_groups::expand_folder(space, folder);
         }
         true

@@ -25,6 +25,7 @@ use serde_json::{Value, json};
 use super::{SessionId, with_session};
 use crate::cocoa::WebViewExt;
 use crate::scripts::{self, PageCall, Risk, WaitCondition, WaitState};
+use crate::space::Scope;
 use crate::window::{AgentTab, WindowController, all_controllers, front_controller};
 
 const CONTENT_WORLD: &str = "noctis-agent";
@@ -203,8 +204,7 @@ fn list_tabs(call: Call) {
     with_session(call.session, |session| {
         for controller in all_controllers() {
             for tab in controller.agent_tabs() {
-                let Some(handle) = session.scope.handle_for(tab.id.raw(), tab.space.as_deref())
-                else {
+                let Some(handle) = session.scope.handle_for(tab.id.raw(), &tab.scope) else {
                     continue;
                 };
                 let mut entry = json!({ "tab": handle, "title": tab.title, "url": tab.url });
@@ -235,10 +235,10 @@ fn search_history(call: Call) {
         .unwrap_or(DEFAULT_HISTORY_LIMIT)
         .clamp(1, MAX_HISTORY_LIMIT);
     let limit = usize::try_from(limit).unwrap_or(usize::MAX);
-    let Some(space) = with_session(call.session, |s| s.space().to_owned()) else {
+    let Some(space) = with_session(call.session, |s| s.space().clone()) else {
         return;
     };
-    let entries = crate::library::with_storage(&space, |s| s.history(&query, limit))
+    let entries = crate::library::with_space_storage(&space, |s| s.history(&query, limit))
         .and_then(Result::ok)
         .unwrap_or_default();
     let list: Vec<Value> = entries
@@ -254,10 +254,10 @@ fn list_bookmarks(call: Call) {
         .unwrap_or_default()
         .trim()
         .to_owned();
-    let Some(space) = with_session(call.session, |s| s.space().to_owned()) else {
+    let Some(space) = with_session(call.session, |s| s.space().clone()) else {
         return;
     };
-    let bookmarks = crate::library::with_storage(&space, |s| s.bookmarks(&query))
+    let bookmarks = crate::library::with_space_storage(&space, |s| s.bookmarks(&query))
         .and_then(Result::ok)
         .unwrap_or_default();
     let list: Vec<Value> = bookmarks
@@ -274,7 +274,7 @@ fn with_tab(call: Call, f: fn(Call, &WindowController, AgentTab)) {
         let key = match &handle {
             Some(handle) => session
                 .scope
-                .resolve(handle, |key| find_tab(key).map(|(_, tab)| tab.space))
+                .resolve(handle, |key| find_tab(key).map(|(_, tab)| tab.scope))
                 .map_err(|error| error.to_string())?,
             None => default_tab(session)?,
         };
@@ -303,17 +303,17 @@ fn is_internal_page(url: &str) -> bool {
 fn default_tab(session: &mut super::Session) -> Result<u64, String> {
     if let Some(key) = session.last_tab
         && let Some((_, tab)) = find_tab(key)
-        && session.scope.contains(tab.space.as_deref())
+        && session.scope.contains(&tab.scope)
     {
         return Ok(key);
     }
     let current = front_controller()
         .and_then(|controller| controller.agent_tabs().into_iter().find(|tab| tab.active))
-        .filter(|tab| session.scope.contains(tab.space.as_deref()));
+        .filter(|tab| session.scope.contains(&tab.scope));
     match current {
         Some(tab) => {
             // Register a handle so the id matches list_tabs.
-            session.scope.handle_for(tab.id.raw(), tab.space.as_deref());
+            session.scope.handle_for(tab.id.raw(), &tab.scope);
             Ok(tab.id.raw())
         }
         None => Err("no tab specified; call list_tabs and pass a tab id".into()),
@@ -590,8 +590,7 @@ pub(super) struct AttachedTab {
 /// `None` if the tab is not in the session's space.
 pub(super) fn attach(session: SessionId, key: u64) -> Option<AttachedTab> {
     let (_, tab) = find_tab(key)?;
-    let handle =
-        with_session(session, |s| s.scope.handle_for(key, tab.space.as_deref())).flatten()?;
+    let handle = with_session(session, |s| s.scope.handle_for(key, &tab.scope)).flatten()?;
     Some(AttachedTab {
         handle,
         title: tab.title,
@@ -828,7 +827,7 @@ fn open_tab(call: Call) {
             if answer != super::Answer::Allowed {
                 return call.finish(Err(answer.refusal("opening this site")));
             }
-            let Some(space) = with_session(session, |s| s.space().to_owned()) else {
+            let Some(space) = with_session(session, |s| s.space().clone()) else {
                 return call.finish(Err("this session has ended".into()));
             };
             // Prefer a window with tabs in that space, else the frontmost normal window.
@@ -838,7 +837,7 @@ fn open_tab(call: Call) {
                 .find(|c| {
                     c.agent_tabs()
                         .iter()
-                        .any(|t| t.space.as_deref() == Some(space.as_str()))
+                        .any(|t| t.scope.space() == Some(&space))
                 })
                 .or_else(|| controllers.iter().find(|c| !c.is_private()))
                 .cloned();
@@ -846,8 +845,10 @@ fn open_tab(call: Call) {
                 return call.finish(Err("no browser window is open".into()));
             };
             let id = controller.open_background_tab(&space, &url, hidden);
-            let handle =
-                with_session(session, |s| s.scope.handle_for(id.raw(), Some(&space))).flatten();
+            let handle = with_session(session, |s| {
+                s.scope.handle_for(id.raw(), &Scope::Space(space.clone()))
+            })
+            .flatten();
             let Some(handle) = handle else {
                 return call.finish(Err("could not open the tab".into()));
             };

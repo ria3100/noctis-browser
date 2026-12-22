@@ -320,8 +320,9 @@ define_class!(
                 && let Some(mut space) = crate::space::get(&crate::space::first_id())
             {
                 space.color = color;
-                crate::space::update(&space);
-                crate::window::spaces_changed();
+                if crate::space::update(&space).is_ok() {
+                    crate::window::spaces_changed();
+                }
                 self.refresh_preview();
             }
         }

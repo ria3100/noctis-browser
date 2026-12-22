@@ -15,6 +15,7 @@ use objc2_foundation::{NSCopying, NSSize, NSString};
 use super::{WindowController, WindowKind};
 use crate::cocoa::{TargetAction, menu_item};
 use crate::session::{SavedTab, SavedWindow};
+use crate::space::SpaceId;
 
 /// Tabs listed in the menu, newest first.
 const MENU_TABS: usize = 15;
@@ -37,9 +38,9 @@ thread_local! {
 
 /// Forgets closed tabs and windows of `space` (every space when `None`); a closed window keeps
 /// its tabs of other spaces.
-pub(crate) fn forget(space: Option<&str>) {
+pub(crate) fn forget(space: Option<&SpaceId>) {
     let matches =
-        |tab: &crate::session::SavedTab| space.is_none_or(|s| tab.space.as_deref() == Some(s));
+        |tab: &crate::session::SavedTab| space.is_none_or(|s| tab.space.as_ref() == Some(s));
     CLOSED_WINDOWS.with_borrow_mut(|windows| {
         for window in windows.iter_mut() {
             let kept: Vec<bool> = window.tabs.iter().map(|tab| !matches(tab)).collect();
@@ -77,12 +78,12 @@ fn kept_index(kept: &[bool], index: usize) -> Option<usize> {
 
 impl WindowController {
     /// Raw IDs of this window's tabs in `space` (all tabs when `None`).
-    pub(crate) fn tab_ids_in_space(&self, space: Option<&str>) -> Vec<u64> {
+    pub(crate) fn tab_ids_in_space(&self, space: Option<&SpaceId>) -> Vec<u64> {
         self.ivars()
             .tabs
             .borrow()
             .iter()
-            .filter(|tab| space.is_none_or(|s| tab.space.as_deref() == Some(s)))
+            .filter(|tab| space.is_none_or(|s| tab.scope.space() == Some(s)))
             .map(|tab| tab.id.raw())
             .collect()
     }
@@ -193,10 +194,10 @@ impl WindowController {
         let Some(closed) = closed else {
             return;
         };
-        let space = self.space_for_new_tab(closed.saved.space.as_deref());
-        let configuration = self.configuration_for(space.as_deref());
+        let scope = self.scope_for_new_tab(closed.saved.space.as_ref());
+        let configuration = self.configuration_for(&scope);
         let (id, _) = self.insert_tab(
-            space,
+            scope,
             &configuration,
             None,
             Some(closed.saved),

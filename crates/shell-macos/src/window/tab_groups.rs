@@ -19,6 +19,7 @@ use objc2_foundation::{NSObject, NSPoint, NSSize, NSString, NSUserDefaults};
 
 use super::{TabId, WindowController, all_controllers, controller_for_view, save_all_sessions};
 use crate::cocoa::{TargetAction, menu_item, set_represented_object};
+use crate::space::SpaceId;
 use crate::ui::{is_same_object, symbol_image};
 
 /// NSUserDefaults key prefix, followed by the space ID; the value is a JSON string.
@@ -38,23 +39,23 @@ pub(crate) struct Folder {
 }
 
 thread_local! {
-    static FOLDERS: RefCell<HashMap<String, Vec<Folder>>> = RefCell::new(HashMap::new());
+    static FOLDERS: RefCell<HashMap<SpaceId, Vec<Folder>>> = RefCell::new(HashMap::new());
 }
 
-pub(crate) fn folders(space: Option<&str>) -> Vec<Folder> {
+pub(crate) fn folders(space: Option<&SpaceId>) -> Vec<Folder> {
     let Some(space) = space else {
         return Vec::new();
     };
     FOLDERS.with(|cache| {
         cache
             .borrow_mut()
-            .entry(space.to_owned())
+            .entry(space.clone())
             .or_insert_with(|| load(space))
             .clone()
     })
 }
 
-fn load(space: &str) -> Vec<Folder> {
+fn load(space: &SpaceId) -> Vec<Folder> {
     if crate::profile::is_temporary() {
         return Vec::new();
     }
@@ -81,7 +82,7 @@ fn load(space: &str) -> Vec<Folder> {
         .collect()
 }
 
-fn save(space: &str, list: Vec<Folder>) {
+fn save(space: &SpaceId, list: Vec<Folder>) {
     if !crate::profile::is_temporary() {
         let json = serde_json::Value::Array(
             list.iter()
@@ -98,17 +99,17 @@ fn save(space: &str, list: Vec<Folder>) {
             );
         }
     }
-    FOLDERS.with(|cache| cache.borrow_mut().insert(space.to_owned(), list));
+    FOLDERS.with(|cache| cache.borrow_mut().insert(space.clone(), list));
 }
 
-fn update(space: &str, change: impl FnOnce(&mut Vec<Folder>)) {
+fn update(space: &SpaceId, change: impl FnOnce(&mut Vec<Folder>)) {
     let mut list = folders(Some(space));
     change(&mut list);
     save(space, list);
 }
 
 /// Expands the folder if collapsed (other windows catch up on their next rebuild).
-pub(crate) fn expand_folder(space: &str, folder: &str) {
+pub(crate) fn expand_folder(space: &SpaceId, folder: &str) {
     let collapsed = folders(Some(space))
         .iter()
         .any(|f| f.id == folder && f.collapsed);
@@ -121,7 +122,7 @@ pub(crate) fn expand_folder(space: &str, folder: &str) {
     }
 }
 
-pub(crate) fn create_folder(space: &str, name: &str) -> String {
+pub(crate) fn create_folder(space: &SpaceId, name: &str) -> String {
     let id = uuid_string();
     update(space, |list| {
         list.push(Folder {
@@ -133,7 +134,7 @@ pub(crate) fn create_folder(space: &str, name: &str) -> String {
     id
 }
 
-pub(crate) fn remove_space(space: &str) {
+pub(crate) fn remove_space(space: &SpaceId) {
     NSUserDefaults::standardUserDefaults()
         .removeObjectForKey(&NSString::from_str(&format!("{DEFAULTS_FOLDERS}{space}")));
     FOLDERS.with(|cache| cache.borrow_mut().remove(space));
@@ -173,7 +174,7 @@ define_class!(
 );
 
 pub(crate) struct FolderHeader {
-    pub(crate) space: String,
+    pub(crate) space: SpaceId,
     pub(crate) id: String,
     pub(crate) view: Retained<FolderHeaderView>,
     title: Retained<NSTextField>,
@@ -181,18 +182,18 @@ pub(crate) struct FolderHeader {
 }
 
 /// Menu item represented object identifying a folder (space ID and folder ID).
-fn folder_key(space: &str, folder: &str) -> Retained<NSString> {
+fn folder_key(space: &SpaceId, folder: &str) -> Retained<NSString> {
     NSString::from_str(&format!("{space}\t{folder}"))
 }
 
-fn parse_folder_key(sender: &NSMenuItem) -> Option<(String, String)> {
+fn parse_folder_key(sender: &NSMenuItem) -> Option<(SpaceId, String)> {
     let key = sender
         .representedObject()?
         .downcast::<NSString>()
         .ok()?
         .to_string();
     let (space, folder) = key.split_once('\t')?;
-    Some((space.to_owned(), folder.to_owned()))
+    Some((SpaceId::new(space), folder.to_owned()))
 }
 
 impl WindowController {
@@ -264,7 +265,7 @@ impl WindowController {
     }
 
     /// Asks for a name and adds a folder to `space`, moving tab `id` into it if given.
-    pub(crate) fn new_folder(&self, space: String, id: Option<TabId>) {
+    pub(crate) fn new_folder(&self, space: SpaceId, id: Option<TabId>) {
         let this = self.retain();
         let default_name = tr!("sidebar-folder-default-name");
         self.ask_folder_name(
@@ -287,13 +288,13 @@ impl WindowController {
         );
     }
 
-    fn tab_space(&self, id: TabId) -> Option<String> {
+    fn tab_space(&self, id: TabId) -> Option<SpaceId> {
         self.ivars()
             .tabs
             .borrow()
             .iter()
             .find(|t| t.id == id)
-            .and_then(|t| t.space.clone())
+            .and_then(|t| t.scope.space().cloned())
     }
 
     /// Expands the folder containing the tab. The right tab of a Split View is listed with the left
@@ -312,7 +313,7 @@ impl WindowController {
             .borrow()
             .iter()
             .find(|t| t.id == lead && !t.pinned)
-            .and_then(|t| Some((t.space.clone()?, t.folder.clone()?)));
+            .and_then(|t| Some((t.scope.space().cloned()?, t.folder.clone()?)));
         let Some((space, folder)) = folder else {
             return;
         };
@@ -349,7 +350,7 @@ impl WindowController {
     pub(crate) fn folder_header(
         &self,
         tab_list: &NSStackView,
-        space: &str,
+        space: &SpaceId,
         folder: &Folder,
         text_alpha: f64,
     ) -> Retained<FolderHeaderView> {
@@ -358,7 +359,7 @@ impl WindowController {
             .folder_headers
             .borrow()
             .iter()
-            .position(|h| h.space == space && h.id == folder.id);
+            .position(|h| h.space == *space && h.id == folder.id);
         let index = index.unwrap_or_else(|| {
             let header = self.make_folder_header(tab_list, space, &folder.id);
             let mut headers = self.ivars().folder_headers.borrow_mut();
@@ -386,7 +387,7 @@ impl WindowController {
         header.view.clone()
     }
 
-    pub(crate) fn prune_folder_headers(&self, keep: &[(String, String)]) {
+    pub(crate) fn prune_folder_headers(&self, keep: &[(SpaceId, String)]) {
         self.ivars().folder_headers.borrow_mut().retain(|h| {
             let alive = keep.iter().any(|(s, f)| *s == h.space && *f == h.id);
             if !alive {
@@ -399,7 +400,7 @@ impl WindowController {
     fn make_folder_header(
         &self,
         tab_list: &NSStackView,
-        space: &str,
+        space: &SpaceId,
         folder: &str,
     ) -> FolderHeader {
         let mtm = self.mtm();
@@ -464,7 +465,7 @@ impl WindowController {
         // SAFETY: Sets the header's right-click menu, which the header retains.
         unsafe { view.setMenu(Some(&menu)) };
         FolderHeader {
-            space: space.to_owned(),
+            space: space.clone(),
             id: folder.to_owned(),
             view,
             title,
@@ -500,7 +501,7 @@ pub(crate) fn delete_tab_folder(sender: &NSMenuItem) {
         update(&space, |list| list.retain(|f| f.id != folder));
         for controller in all_controllers() {
             for tab in controller.ivars().tabs.borrow_mut().iter_mut() {
-                if tab.space.as_deref() == Some(space.as_str())
+                if tab.scope.space() == Some(&space)
                     && tab.folder.as_deref() == Some(folder.as_str())
                 {
                     tab.folder = None;
@@ -519,7 +520,7 @@ impl WindowController {
             let Some(tab) = tabs.iter().find(|t| t.id == id) else {
                 return;
             };
-            (tab.pinned, tab.folder.clone(), tab.space.clone())
+            (tab.pinned, tab.folder.clone(), tab.scope.space().cloned())
         };
         let pin = menu_item(
             mtm,

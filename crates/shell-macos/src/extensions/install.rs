@@ -380,7 +380,7 @@ pub(crate) fn commit(pending: Pending) -> Result<(), String> {
         source: pending.source.clone(),
         path,
         version,
-        disabled_spaces: Vec::new(),
+        disabled_profiles: Vec::new(),
         private: false,
         pinned: false,
         checked_at: now(),

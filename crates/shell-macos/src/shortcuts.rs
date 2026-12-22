@@ -8,6 +8,7 @@
 //! (title, URL, icon data). Icons are fetched from the site with an ephemeral session.
 //! The temporary profile keeps them in memory only.
 
+use crate::space::SpaceId;
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -39,25 +40,25 @@ pub(crate) struct Shortcut {
 
 thread_local! {
     /// Main thread only.
-    static CACHE: RefCell<HashMap<String, Vec<Shortcut>>> = RefCell::new(HashMap::new());
+    static CACHE: RefCell<HashMap<SpaceId, Vec<Shortcut>>> = RefCell::new(HashMap::new());
     static SESSION: RefCell<Option<Retained<NSURLSession>>> = const { RefCell::new(None) };
 }
 
-fn defaults_key(space: &str) -> Retained<NSString> {
+fn defaults_key(space: &SpaceId) -> Retained<NSString> {
     NSString::from_str(&format!("{DEFAULTS_PREFIX}{space}"))
 }
 
-pub(crate) fn list(space: &str) -> Vec<Shortcut> {
+pub(crate) fn list(space: &SpaceId) -> Vec<Shortcut> {
     CACHE.with(|cache| {
         cache
             .borrow_mut()
-            .entry(space.to_owned())
+            .entry(space.clone())
             .or_insert_with(|| read(space))
             .clone()
     })
 }
 
-fn read(space: &str) -> Vec<Shortcut> {
+fn read(space: &SpaceId) -> Vec<Shortcut> {
     if crate::profile::is_temporary() {
         return Vec::new();
     }
@@ -88,7 +89,7 @@ fn read(space: &str) -> Vec<Shortcut> {
 }
 
 /// Saves and refreshes the new tab page.
-pub(crate) fn replace(space: &str, shortcuts: Vec<Shortcut>) {
+pub(crate) fn replace(space: &SpaceId, shortcuts: Vec<Shortcut>) {
     let shortcuts: Vec<Shortcut> = shortcuts.into_iter().take(MAX_SHORTCUTS).collect();
     if !crate::profile::is_temporary() {
         let entries: Vec<Retained<NSDictionary<NSString, AnyObject>>> = shortcuts
@@ -115,13 +116,13 @@ pub(crate) fn replace(space: &str, shortcuts: Vec<Shortcut>) {
         }
     }
     CACHE.with(|cache| {
-        cache.borrow_mut().insert(space.to_owned(), shortcuts);
+        cache.borrow_mut().insert(space.clone(), shortcuts);
     });
     crate::window::shortcuts_changed();
 }
 
 /// Does nothing at the limit. The icon is fetched afterwards.
-pub(crate) fn add(space: &str, title: &str, url: &str) {
+pub(crate) fn add(space: &SpaceId, title: &str, url: &str) {
     let mut shortcuts = list(space);
     if shortcuts.len() >= MAX_SHORTCUTS {
         return;
@@ -136,7 +137,7 @@ pub(crate) fn add(space: &str, title: &str, url: &str) {
 }
 
 /// Refetches the icon if the URL changed.
-pub(crate) fn update(space: &str, index: usize, title: &str, url: &str) {
+pub(crate) fn update(space: &SpaceId, index: usize, title: &str, url: &str) {
     let mut shortcuts = list(space);
     let Some(shortcut) = shortcuts.get_mut(index) else {
         return;
@@ -153,7 +154,7 @@ pub(crate) fn update(space: &str, index: usize, title: &str, url: &str) {
     }
 }
 
-pub(crate) fn remove(space: &str, index: usize) {
+pub(crate) fn remove(space: &SpaceId, index: usize) {
     let mut shortcuts = list(space);
     if index < shortcuts.len() {
         shortcuts.remove(index);
@@ -161,7 +162,7 @@ pub(crate) fn remove(space: &str, index: usize) {
     }
 }
 
-pub(crate) fn remove_space(space: &str) {
+pub(crate) fn remove_space(space: &SpaceId) {
     CACHE.with(|cache| {
         cache.borrow_mut().remove(space);
     });
@@ -169,7 +170,7 @@ pub(crate) fn remove_space(space: &str) {
 }
 
 /// Fetches the site icon and stores it in every shortcut with the same URL.
-fn fetch_icon(space: &str, url: &str) {
+fn fetch_icon(space: &SpaceId, url: &str) {
     let Ok(parsed) = url::Url::parse(url) else {
         return;
     };
@@ -180,10 +181,10 @@ fn fetch_icon(space: &str, url: &str) {
         .iter()
         .filter_map(|path| parsed.join(path).ok().map(|u| u.to_string()))
         .collect();
-    try_icon(space.to_owned(), url.to_owned(), candidates, 0);
+    try_icon(space.clone(), url.to_owned(), candidates, 0);
 }
 
-fn try_icon(space: String, url: String, candidates: Vec<String>, index: usize) {
+fn try_icon(space: SpaceId, url: String, candidates: Vec<String>, index: usize) {
     let Some(candidate) = candidates.get(index).cloned() else {
         return;
     };
@@ -224,7 +225,7 @@ fn try_icon(space: String, url: String, candidates: Vec<String>, index: usize) {
     task.resume();
 }
 
-fn set_icon(space: &str, url: &str, icon: &NSData) {
+fn set_icon(space: &SpaceId, url: &str, icon: &NSData) {
     let mut shortcuts = list(space);
     let mut changed = false;
     for shortcut in shortcuts.iter_mut().filter(|s| s.url == url) {

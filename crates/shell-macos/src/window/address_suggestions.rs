@@ -144,7 +144,7 @@ impl WindowController {
         if !typed.trim().is_empty() {
             items = self.tab_entries(&typed);
             let tab_urls: Vec<String> = items.iter().map(|e| e.text.clone()).collect();
-            let stored = library::with_storage(&self.library_space(), |s| {
+            let stored = library::with_space_storage(&self.library_space(), |s| {
                 s.suggestions(&typed, suggestions::LIMIT)
             })
             .and_then(Result::ok)

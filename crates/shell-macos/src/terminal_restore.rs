@@ -20,6 +20,7 @@ use objc2_foundation::NSString;
 
 use crate::cocoa::{TargetAction as _, menu_item};
 use crate::session::SavedTerminal;
+use crate::space::SpaceId;
 use crate::terminal::TerminalView;
 
 /// Lines of text kept per terminal.
@@ -42,7 +43,7 @@ pub struct Restore {
 struct Closed {
     title: String,
     /// Space the terminal belonged to, so deleting the space drops it.
-    space: Option<String>,
+    space: Option<SpaceId>,
     restore: Restore,
 }
 
@@ -173,12 +174,12 @@ pub(crate) fn clear() {
 }
 
 /// Keeps a user-closed terminal for Develop > Recently Closed Terminals.
-pub(crate) fn remember_closed(view: &TerminalView, space: Option<&str>) {
+pub(crate) fn remember_closed(view: &TerminalView, space: Option<&SpaceId>) {
     let Some(restore) = capture(view) else {
         return;
     };
     let title = view.shell_title().unwrap_or_default();
-    let space = space.map(str::to_owned);
+    let space = space.cloned();
     RECENT.with_borrow_mut(|recent| {
         recent.insert(
             0,
@@ -193,8 +194,8 @@ pub(crate) fn remember_closed(view: &TerminalView, space: Option<&str>) {
 }
 
 /// Drops closed terminals of a deleted space.
-pub(crate) fn forget_space(space: &str) {
-    RECENT.with_borrow_mut(|recent| recent.retain(|closed| closed.space.as_deref() != Some(space)));
+pub(crate) fn forget_space(space: &SpaceId) {
+    RECENT.with_borrow_mut(|recent| recent.retain(|closed| closed.space.as_ref() != Some(space)));
 }
 
 pub(crate) fn take_closed(index: usize) -> Option<Restore> {

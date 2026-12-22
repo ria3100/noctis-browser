@@ -17,6 +17,7 @@ use objc2::{DefinedClass, MainThreadMarker};
 use objc2_app_kit::NSApplication;
 
 use super::{TabId, WindowController, all_controllers};
+use crate::space::SpaceId;
 use crate::terminal::TerminalView;
 use crate::ui::is_same_object;
 
@@ -24,7 +25,7 @@ const NOTIFY_AFTER: Duration = Duration::from_secs(10);
 
 enum Place {
     Tab(TabId),
-    Space { space: String, index: usize },
+    Space { space: SpaceId, index: usize },
 }
 
 thread_local! {

@@ -52,8 +52,7 @@ impl WindowController {
         let Some(host) = url.host().map(|h| h.to_string()) else {
             return;
         };
-        let space = self.space_of(web_view);
-        if crate::content_blocker::is_exception(space.as_deref(), &host) {
+        if crate::content_blocker::is_exception(&self.data_scope_of(web_view), &host) {
             return;
         }
         web_view.evaluate_script(crate::scripts::COOKIE_CONSENT, None);

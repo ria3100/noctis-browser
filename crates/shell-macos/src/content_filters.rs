@@ -351,11 +351,11 @@ fn on_main(work: impl Fn() + Send + 'static) {
     unsafe { NSOperationQueue::mainQueue().addOperationWithBlock(&block) };
 }
 
-/// Allowed sites from every space (excluding private windows).
+/// Allowed sites from every profile (excluding private windows).
 fn exceptions() -> Vec<String> {
-    let mut domains: Vec<String> = crate::space::all()
+    let mut domains: Vec<String> = crate::space::profiles()
         .iter()
-        .flat_map(|s| crate::content_blocker::exceptions_of(&s.id))
+        .flat_map(crate::content_blocker::exceptions_of)
         .collect();
     domains.sort();
     domains.dedup();

@@ -2,9 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Clear Browsing Data: history, cookies and site data, and caches of every space for a chosen
-//! period, plus the extension pages' data store of the Personal space. Private windows never
-//! persist any of it.
+//! Clear Browsing Data: history, cookies and site data, and caches of every profile (or the chosen
+//! space's) for a chosen period. Private windows never persist any of it.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -22,6 +21,7 @@ use objc2_web_kit::{
     WKWebsiteDataTypeMemoryCache, WKWebsiteDataTypeOfflineWebApplicationCache,
 };
 
+use crate::space::SpaceId;
 use crate::window::WindowController;
 
 const ACCESSORY_WIDTH: f64 = 280.0;
@@ -244,27 +244,35 @@ impl WindowController {
                 .ok()
                 .and_then(|i| spaces.get(i))
                 .map(|s| s.id.clone());
-            clear_browsing_data(mtm, selection, since, space.as_deref(), &window);
+            clear_browsing_data(mtm, selection, since, space.as_ref(), &window);
         });
         alert.beginSheetModalForWindow_completionHandler(window_for_sheet, Some(&handler));
     }
 }
 
-/// Clears `selection` changed since `since` (all time when `None`) in `space` (every space when
-/// `None`), then reports on `window`. Terminal content and the Downloads list are not per space,
-/// and recently closed tabs and windows have no time, so those are cleared whole.
+/// Clears `selection` changed since `since` (all time when `None`) in `space` and its profile
+/// (everything when `None`), then reports on `window`. Terminal content and the Downloads list are
+/// not per space, and recently closed tabs and windows have no time, so those are cleared whole.
 fn clear_browsing_data(
     mtm: MainThreadMarker,
     selection: Selection,
     since: Option<i64>,
-    space: Option<&str>,
+    space: Option<&SpaceId>,
     window: &NSWindow,
 ) {
+    let profile = match space {
+        Some(space) => match crate::space::profile_of(space) {
+            Some(profile) => Some(profile),
+            None => return,
+        },
+        None => None,
+    };
+    let profile = profile.as_ref();
     if selection.history {
-        crate::library::clear_history_in(space, since);
+        crate::library::clear_history_in(profile, since);
         crate::window::recently_closed::forget(space);
-        crate::favicon_cache::clear_since(space, since);
-        crate::site_permissions::clear_last_used(space, since);
+        crate::favicon_cache::clear_since(profile, since);
+        crate::site_permissions::clear_last_used(profile, since);
     }
     if selection.cache {
         let tabs = crate::window::all_controllers()
@@ -272,7 +280,7 @@ fn clear_browsing_data(
             .flat_map(|c| c.tab_ids_in_space(space))
             .collect::<Vec<u64>>();
         crate::agent::translate::forget_pages(|page| tabs.contains(&page));
-        crate::favicon_cache::clear(space);
+        crate::favicon_cache::clear(profile);
     }
     if selection.terminal {
         crate::terminal_restore::clear();
@@ -283,25 +291,22 @@ fn clear_browsing_data(
     let mut stores: Vec<Retained<WKWebsiteDataStore>> = Vec::new();
     if selection.site_data || selection.cache {
         stores.extend(
-            crate::space::all()
+            crate::space::profiles()
                 .iter()
-                .filter(|each| space.is_none_or(|s| s == each.id))
+                .filter(|each| profile.is_none_or(|p| p == *each))
                 .map(|each| {
                     // The temporary profile's stores are not persistent: only the configuration
                     // holds the one its pages use.
                     if crate::profile::is_temporary() {
                         // SAFETY: Getter of a configuration on the main thread.
                         unsafe {
-                            crate::webkit::space_configuration(mtm, &each.id).websiteDataStore()
+                            crate::webkit::profile_configuration(mtm, each).websiteDataStore()
                         }
                     } else {
-                        crate::webkit::space_data_store(mtm, &each.id)
+                        crate::webkit::profile_data_store(mtm, each)
                     }
                 }),
         );
-        if space.is_none_or(|s| s == crate::space::PERSONAL_ID) {
-            stores.extend(crate::extensions::personal_pages_store(mtm));
-        }
     }
     let remaining = Rc::new(Cell::new(stores.len()));
     let window = window.retain();

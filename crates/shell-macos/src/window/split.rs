@@ -157,7 +157,7 @@ impl WindowController {
     /// Split View pairs only tabs of the same space: the sidebar shows them as one group.
     pub(crate) fn can_pair(&self, a: TabId, b: TabId) -> bool {
         let tabs = self.ivars().tabs.borrow();
-        let space = |id: TabId| tabs.iter().find(|t| t.id == id).map(|t| t.space.clone());
+        let space = |id: TabId| tabs.iter().find(|t| t.id == id).map(|t| t.scope.clone());
         a != b && space(a).is_some_and(|s| Some(s) == space(b))
     }
 
@@ -201,16 +201,16 @@ impl WindowController {
     /// Opens a blank tab to the right of the active tab and pairs them, focusing the new one.
     fn split_new_tab(&self) -> Option<Retained<WKWebView>> {
         let left = self.ivars().active_tab.get()?;
-        let space = self
+        let scope = self
             .ivars()
             .tabs
             .borrow()
             .iter()
             .find(|t| t.id == left)
-            .and_then(|t| t.space.clone());
-        let configuration = self.configuration_for(space.as_deref());
+            .map(|t| t.scope.clone())?;
+        let configuration = self.configuration_for(&scope);
         let web_view = self.insert_tab_after_active(
-            space,
+            scope,
             &configuration,
             super::tabs::Activation::Background,
         );

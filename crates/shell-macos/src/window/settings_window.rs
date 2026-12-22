@@ -850,7 +850,11 @@ impl WindowController {
         }
     }
 
-    fn make_site_permissions_page(&self, ui: &SettingsUi, space: &str) -> PermissionsPage {
+    fn make_site_permissions_page(
+        &self,
+        ui: &SettingsUi,
+        space: &crate::space::SpaceId,
+    ) -> PermissionsPage {
         let mtm = self.mtm();
         let holder = NSView::new(mtm);
         ui.plate.addSubview(&holder);

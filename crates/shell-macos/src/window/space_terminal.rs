@@ -16,6 +16,7 @@ use objc2::{DefinedClass, MainThreadOnly};
 
 use super::WindowController;
 use super::layout::PanelChange;
+use crate::space::SpaceId;
 use crate::terminal::{self, TerminalView};
 use crate::ui::is_same_object;
 
@@ -44,7 +45,7 @@ pub(crate) fn space_directory(key: &str) -> Option<PathBuf> {
 }
 
 /// Working folder of the space with `id`.
-pub(crate) fn work_directory(id: &str) -> Option<PathBuf> {
+pub(crate) fn work_directory(id: &SpaceId) -> Option<PathBuf> {
     space_directory(&crate::space::get(id)?.key)
 }
 
@@ -168,7 +169,7 @@ pub(crate) fn fill_space_folders() {
     }
 }
 
-fn prepare_space_folder(space_id: &str) -> Option<PathBuf> {
+fn prepare_space_folder(space_id: &SpaceId) -> Option<PathBuf> {
     let space = crate::space::get(space_id)?;
     let dir = space_directory(&space.key)?;
     if let Err(error) = std::fs::create_dir_all(&dir) {
@@ -212,7 +213,7 @@ impl WindowController {
     }
 
     /// The space of `panel_tab`; `None` for private windows.
-    pub(super) fn terminal_space(&self) -> Option<String> {
+    pub(super) fn terminal_space(&self) -> Option<SpaceId> {
         if self.is_private() {
             return None;
         }
@@ -223,7 +224,7 @@ impl WindowController {
             .borrow()
             .iter()
             .find(|t| t.id == owner)
-            .and_then(|t| t.space.clone());
+            .and_then(|t| t.scope.space().cloned());
         Some(space.unwrap_or_else(crate::space::first_id))
     }
 
@@ -295,7 +296,7 @@ impl WindowController {
     }
 
     /// Whether a program in any space terminal (e.g. Claude Code) reports it is working.
-    pub(crate) fn space_terminals_working(&self, space_id: &str) -> bool {
+    pub(crate) fn space_terminals_working(&self, space_id: &SpaceId) -> bool {
         self.ivars()
             .space_terminals
             .borrow()
@@ -332,7 +333,7 @@ impl WindowController {
     }
 
     /// A space terminal created for `space_id`, not started yet.
-    fn make_space_terminal(&self, space_id: &str) -> Option<Retained<TerminalView>> {
+    fn make_space_terminal(&self, space_id: &SpaceId) -> Option<Retained<TerminalView>> {
         let panel = self.ensure_terminal_panel()?;
         let view = terminal::add_terminal_view(self.mtm(), &panel);
         if let Some(dir) = prepare_space_folder(space_id) {
@@ -348,7 +349,7 @@ impl WindowController {
     /// Adds a space terminal saved at the last quit to the strip, without showing it.
     pub(crate) fn restore_space_terminal(
         &self,
-        space_id: &str,
+        space_id: &SpaceId,
         restore: crate::terminal_restore::Restore,
     ) {
         if crate::space::get(space_id).is_none() {
@@ -359,13 +360,13 @@ impl WindowController {
         };
         view.set_restore(restore);
         let mut terminals = self.ivars().space_terminals.borrow_mut();
-        let entry = terminals.entry(space_id.to_owned()).or_default();
+        let entry = terminals.entry(space_id.clone()).or_default();
         entry.views.push(view);
         entry.selected = Some(entry.views.len() - 1);
     }
 
     /// Space terminals' content, only while saving at quit.
-    pub(crate) fn saved_space_terminals(&self) -> Vec<(String, crate::session::SavedTerminal)> {
+    pub(crate) fn saved_space_terminals(&self) -> Vec<(SpaceId, crate::session::SavedTerminal)> {
         if !crate::terminal_restore::capturing() {
             return Vec::new();
         }
@@ -509,7 +510,7 @@ impl WindowController {
         }
         for tab in self.ivars().tabs.borrow().iter() {
             if let Some(view) = tab.terminal.as_ref().filter(|v| v.has_surface()) {
-                crate::terminal_restore::remember_closed(view, tab.space.as_deref());
+                crate::terminal_restore::remember_closed(view, tab.scope.space());
             }
         }
         for (space, entry) in self.ivars().space_terminals.borrow().iter() {
@@ -519,7 +520,7 @@ impl WindowController {
         }
     }
 
-    pub(crate) fn discard_space_terminals(&self, space_id: &str) {
+    pub(crate) fn discard_space_terminals(&self, space_id: &SpaceId) {
         let Some(entry) = self.ivars().space_terminals.borrow_mut().remove(space_id) else {
             return;
         };

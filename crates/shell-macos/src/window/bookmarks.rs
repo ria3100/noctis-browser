@@ -29,7 +29,9 @@ impl WindowController {
             button.setHidden(true);
             return;
         };
-        let bookmarked = library::is_bookmarked(&self.library_space(), &url);
+        let bookmarked = self
+            .library_profile()
+            .is_some_and(|profile| library::is_bookmarked(&profile, &url));
         let (symbol, label) = if bookmarked {
             ("star.fill", tr!("sidebar-bookmark-remove"))
         } else {
@@ -52,17 +54,20 @@ impl WindowController {
         while menu.numberOfItems() > BOOKMARKS_MENU_FIXED_ITEMS {
             menu.removeItemAtIndex(BOOKMARKS_MENU_FIXED_ITEMS);
         }
+        let Some(profile) = self.library_profile() else {
+            return;
+        };
         if let Some(toggle) = menu.itemAtIndex(0) {
             let bookmarked = self
                 .current_page()
-                .is_some_and(|(url, _)| library::is_bookmarked(&self.library_space(), &url));
+                .is_some_and(|(url, _)| library::is_bookmarked(&profile, &url));
             toggle.setTitle(&NSString::from_str(&if bookmarked {
                 tr!("sidebar-bookmark-remove-page")
             } else {
                 tr!("sidebar-bookmark-add-page")
             }));
         }
-        let bookmarks = library::bookmarks(&self.library_space());
+        let bookmarks = library::bookmarks(&profile);
         if bookmarks.is_empty() {
             let empty = NSMenuItem::new(mtm);
             empty.setTitle(&NSString::from_str(&tr!("sidebar-bookmarks-empty")));
@@ -80,7 +85,7 @@ impl WindowController {
             item.set_target_action(self, sel!(openBookmark:));
             set_represented_object(&item, &NSString::from_str(&bookmark.url));
             item.setToolTip(Some(&NSString::from_str(&bookmark.url)));
-            let icon = crate::favicon_cache::icon(&self.library_space(), &bookmark.url);
+            let icon = crate::favicon_cache::icon(&profile, &bookmark.url);
             item.setImage(Some(&icon.unwrap_or_else(default_favicon)));
             menu.addItem(&item);
         }

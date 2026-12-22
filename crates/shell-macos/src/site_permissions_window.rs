@@ -25,7 +25,7 @@ use objc2_foundation::{
 use crate::cocoa::{TargetAction, button, menu_item};
 use crate::library::index_set_to_vec;
 use crate::site_permissions::{self, Permission};
-use crate::space;
+use crate::space::{self, ProfileId, SpaceId};
 
 /// Initial size; subviews autoresize to fit the host view.
 const PAGE_WIDTH: f64 = 870.0;
@@ -73,7 +73,7 @@ pub(crate) struct SitePermissionsPage {
     pub(crate) view: Retained<NSView>,
 }
 
-pub(crate) fn make_page(mtm: MainThreadMarker, space: &str) -> SitePermissionsPage {
+pub(crate) fn make_page(mtm: MainThreadMarker, space: &SpaceId) -> SitePermissionsPage {
     let controller = SitePermissionsWindow::new(mtm);
     let view = NSView::initWithFrame(
         NSView::alloc(mtm),
@@ -90,7 +90,7 @@ pub(crate) fn make_page(mtm: MainThreadMarker, space: &str) -> SitePermissionsPa
 }
 
 impl SitePermissionsPage {
-    pub(crate) fn show_space(&self, space: &str) {
+    pub(crate) fn show_space(&self, space: &SpaceId) {
         self.controller.select_space(space);
     }
 }
@@ -108,10 +108,11 @@ fn each_page(f: impl Fn(&SitePermissionsWindow)) {
     }
 }
 
-/// Called when permission records change (including after a prompt); reloads lists showing `space`.
-pub(crate) fn permissions_changed(space: &str) {
+/// Called when permission records change (including after a prompt); reloads lists showing
+/// `profile`.
+pub(crate) fn permissions_changed(profile: &ProfileId) {
     each_page(|page| {
-        if *page.ivars().space.borrow() == space {
+        if page.profile().as_ref() == Some(profile) {
             page.reload();
         }
     });
@@ -119,19 +120,20 @@ pub(crate) fn permissions_changed(space: &str) {
 
 pub(crate) fn spaces_changed() {
     each_page(|page| {
-        let current = page.ivars().space.borrow().clone();
-        let current = if space::get(&current).is_some() {
-            current
-        } else {
-            space::first_id()
-        };
+        let current = page
+            .ivars()
+            .space
+            .borrow()
+            .clone()
+            .filter(|id| space::get(id).is_some())
+            .unwrap_or_else(space::first_id);
         page.select_space(&current);
     });
 }
 
 #[derive(Default)]
 pub(crate) struct Ivars {
-    space: RefCell<String>,
+    space: RefCell<Option<SpaceId>>,
     origins: RefCell<Vec<String>>,
     table: OnceCell<Retained<NSTableView>>,
     spaces: OnceCell<Retained<NSPopUpButton>>,
@@ -207,26 +209,31 @@ define_class!(
             else {
                 return;
             };
-            let space = self.ivars().space.borrow().clone();
+            let Some(profile) = self.profile() else {
+                return;
+            };
             let choice = sender.selectedItem().map_or(CHOICE_ASK, |item| item.tag());
+            let allowed = choice == CHOICE_ALLOW;
             match (choice, permission) {
-                (CHOICE_ASK, _) => site_permissions::forget(&space, permission, &origin),
+                (CHOICE_ASK, _) => site_permissions::forget(&profile, permission, &origin),
                 // Allowing notifications also requests macOS notification permission.
                 (_, Permission::Notifications) => {
-                    crate::notifications::set_permission(&space, &origin, choice == CHOICE_ALLOW);
+                    crate::notifications::set_permission(&profile, &origin, allowed);
                 }
-                _ => site_permissions::set(&space, permission, &origin, choice == CHOICE_ALLOW),
+                _ => site_permissions::set(&profile, permission, &origin, allowed),
             }
         }
 
         /// Delete button and context menu item: forgets all records of the selected sites.
         #[unsafe(method(forgetSelected:))]
         fn forget_selected(&self, _sender: Option<&AnyObject>) {
-            let space = self.ivars().space.borrow().clone();
+            let Some(profile) = self.profile() else {
+                return;
+            };
             let origins = self.ivars().origins.borrow().clone();
             for row in self.target_rows() {
                 if let Some(origin) = origins.get(row) {
-                    site_permissions::forget_origin(&space, origin);
+                    site_permissions::forget_origin(&profile, origin);
                 }
             }
         }
@@ -245,23 +252,28 @@ impl SitePermissionsWindow {
         unsafe { msg_send![super(this), init] }
     }
 
-    fn select_space(&self, id: &str) {
-        id.clone_into(&mut self.ivars().space.borrow_mut());
+    /// The profile whose permissions the page shows: the selected space's.
+    fn profile(&self) -> Option<ProfileId> {
+        space::profile_of(self.ivars().space.borrow().as_ref()?)
+    }
+
+    fn select_space(&self, id: &SpaceId) {
+        *self.ivars().space.borrow_mut() = Some(id.clone());
         if let Some(popup) = self.ivars().spaces.get() {
             popup.removeAllItems();
             let spaces = space::all();
             for item in &spaces {
                 crate::cocoa::add_popup_item(popup, &item.name);
             }
-            let index = spaces.iter().position(|w| w.id == id).unwrap_or(0);
+            let index = spaces.iter().position(|w| w.id == *id).unwrap_or(0);
             popup.selectItemAtIndex(index.cast_signed());
         }
         self.reload();
     }
 
     fn reload(&self) {
-        let space = self.ivars().space.borrow().clone();
-        let mut origins = site_permissions::origins(&space);
+        let profile = self.profile();
+        let mut origins = profile.as_ref().map_or_default(site_permissions::origins);
         let sort = self
             .ivars()
             .table
@@ -276,8 +288,12 @@ impl SitePermissionsWindow {
         if let Some((key, ascending)) = sort {
             if key == COLUMN_LAST_USED {
                 // Sites without a record sort as the oldest.
-                origins
-                    .sort_by_key(|origin| site_permissions::last_used(&space, origin).unwrap_or(0));
+                origins.sort_by_key(|origin| {
+                    profile
+                        .as_ref()
+                        .and_then(|p| site_permissions::last_used(p, origin))
+                        .unwrap_or(0)
+                });
             }
             if !ascending {
                 origins.reverse();
@@ -329,7 +345,8 @@ impl SitePermissionsWindow {
         let reused = unsafe { table_view.makeViewWithIdentifier_owner(&identifier, None) };
         let Some(permission) = Permission::from_key(&identifier.to_string()) else {
             let text = if identifier.to_string() == COLUMN_LAST_USED {
-                site_permissions::last_used(&self.ivars().space.borrow(), &origin)
+                self.profile()
+                    .and_then(|profile| site_permissions::last_used(&profile, &origin))
                     .map_or_else(|| "-".to_owned(), |time| self.format_time(time))
             } else {
                 origin.clone()
@@ -375,8 +392,10 @@ impl SitePermissionsWindow {
             .and_then(|view| view.downcast::<NSPopUpButton>().ok())
             .unwrap_or_else(|| self.make_choice_popup(&identifier, permission));
         popup.setTag(row);
-        let choice = match site_permissions::get(&self.ivars().space.borrow(), permission, &origin)
-        {
+        let saved = self
+            .profile()
+            .and_then(|profile| site_permissions::get(&profile, permission, &origin));
+        let choice = match saved {
             None => CHOICE_ASK,
             Some(true) => CHOICE_ALLOW,
             Some(false) => CHOICE_DENY,

@@ -80,7 +80,6 @@ define_class!(
                 .or_else(|| PENDING_URLS.with_borrow_mut(|urls| (!urls.is_empty()).then(|| urls.remove(0))));
             let saved = session::load();
             crate::agent::load_sessions();
-            crate::https_only::migrate_legacy_allowed();
             crate::chat::install();
             // Reads the extension list before any web view configuration is created.
             crate::extensions::init(mtm);
@@ -303,13 +302,13 @@ fn open_pending_urls(mtm: MainThreadMarker) {
     };
     let front = crate::window::front_normal_controller();
     let controller = if let Some(controller) = front {
-        controller.add_tab(controller.current_space(), Some(&first));
+        controller.add_tab(controller.current_scope(), Some(&first));
         controller
     } else {
         open_browser_window(mtm, None, Some(first), WindowKind::Normal)
     };
     for url in urls {
-        controller.add_tab(controller.current_space(), Some(&url));
+        controller.add_tab(controller.current_scope(), Some(&url));
     }
     if let Some(window) = controller.window() {
         window.makeKeyAndOrderFront(None);

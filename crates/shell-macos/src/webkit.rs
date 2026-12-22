@@ -24,59 +24,67 @@ use objc2_web_kit::{
 use url::Url;
 
 use crate::security;
+use crate::space::{DataScope, ProfileId, SpaceId};
 use crate::window::Activation;
 
 thread_local! {
-    /// Per-space configurations (including the data store), shared by all windows.
-    static CONFIGURATIONS: RefCell<HashMap<String, Retained<WKWebViewConfiguration>>> =
+    /// Per-profile configurations (including the data store), shared by all windows and spaces.
+    static CONFIGURATIONS: RefCell<HashMap<ProfileId, Retained<WKWebViewConfiguration>>> =
         RefCell::new(HashMap::new());
 }
 
-pub(crate) fn space_configuration(
+pub(crate) fn profile_configuration(
     mtm: MainThreadMarker,
-    space: &str,
+    profile: &ProfileId,
 ) -> Retained<WKWebViewConfiguration> {
     CONFIGURATIONS.with(|configurations| {
         configurations
             .borrow_mut()
-            .entry(space.to_owned())
+            .entry(profile.clone())
             .or_insert_with(|| {
-                let store = space_data_store(mtm, space);
+                let store = profile_data_store(mtm, profile);
                 let configuration = make_configuration(mtm, &store);
-                crate::extensions::attach(mtm, &configuration, space, &store);
+                let scope = DataScope::Profile(profile.clone());
+                crate::extensions::attach(mtm, &configuration, &scope, &store);
                 configuration
             })
             .clone()
     })
 }
 
-/// Call when deleting a space, before removing its data store.
-pub(crate) fn forget_space_configuration(space: &str) {
-    CONFIGURATIONS.with(|configurations| configurations.borrow_mut().remove(space));
+/// The configuration for tabs of `space`, which use its profile's.
+pub(crate) fn space_configuration(
+    mtm: MainThreadMarker,
+    space: &SpaceId,
+) -> Option<Retained<WKWebViewConfiguration>> {
+    let profile = crate::space::profile_of(space)?;
+    Some(profile_configuration(mtm, &profile))
 }
 
-/// Data store ID for a space; `None` for Personal, which uses the default store.
-pub(crate) fn space_store_id(space: &str) -> Option<Retained<NSUUID>> {
-    if space == crate::space::PERSONAL_ID {
-        return None;
-    }
-    NSUUID::initWithUUIDString(NSUUID::alloc(), &NSString::from_str(space))
+/// Call when deleting a profile, before removing its data store.
+pub(crate) fn forget_profile_configuration(profile: &ProfileId) {
+    CONFIGURATIONS.with(|configurations| configurations.borrow_mut().remove(profile));
 }
 
-/// Personal uses the default data store; the temporary profile uses a non-persistent one.
-pub(crate) fn space_data_store(mtm: MainThreadMarker, space: &str) -> Retained<WKWebsiteDataStore> {
+/// Data store ID of a profile, which is its ID.
+pub(crate) fn profile_store_id(profile: &ProfileId) -> Option<Retained<NSUUID>> {
+    NSUUID::initWithUUIDString(NSUUID::alloc(), &NSString::from_str(profile.as_str()))
+}
+
+/// The temporary profile uses a non-persistent store.
+pub(crate) fn profile_data_store(
+    mtm: MainThreadMarker,
+    profile: &ProfileId,
+) -> Retained<WKWebsiteDataStore> {
+    let id = profile_store_id(profile).filter(|_| !crate::profile::is_temporary());
     // SAFETY: Creates or fetches a data store on the main thread.
     let store = unsafe {
-        if crate::profile::is_temporary() {
-            WKWebsiteDataStore::nonPersistentDataStore(mtm)
-        } else {
-            match space_store_id(space) {
-                Some(id) => WKWebsiteDataStore::dataStoreForIdentifier(&id, mtm),
-                None => WKWebsiteDataStore::defaultDataStore(mtm),
-            }
+        match id {
+            Some(id) => WKWebsiteDataStore::dataStoreForIdentifier(&id, mtm),
+            None => WKWebsiteDataStore::nonPersistentDataStore(mtm),
         }
     };
-    crate::notifications::attach_data_store(&store, space);
+    crate::notifications::attach_data_store(&store, profile);
     store
 }
 
@@ -84,7 +92,7 @@ pub(crate) fn private_configuration(mtm: MainThreadMarker) -> Retained<WKWebView
     // SAFETY: Only creates a non-persistent data store.
     let store = unsafe { WKWebsiteDataStore::nonPersistentDataStore(mtm) };
     let configuration = make_configuration(mtm, &store);
-    crate::extensions::attach(mtm, &configuration, crate::extensions::PRIVATE_KEY, &store);
+    crate::extensions::attach(mtm, &configuration, &DataScope::Private, &store);
     configuration
 }
 

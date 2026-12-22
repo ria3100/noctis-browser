@@ -2,9 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Per-site permissions (notifications, camera, microphone, location, agent actions, pop-ups), stored per space.
+//! Per-site permissions (notifications, camera, microphone, location, agent actions, pop-ups), stored per profile.
 //!
-//! Stored in NSUserDefaults under `SitePermissions.{space id}` as `{ "kind origin": allowed }` and
+//! Stored in NSUserDefaults under `SitePermissions.{profile id}` as `{ "kind origin": allowed }` and
 //! `{ "lastUsed origin": unix seconds }`. Kept in memory only for temporary profiles; unused in private windows.
 
 use std::cell::RefCell;
@@ -15,12 +15,10 @@ use objc2_foundation::{NSMutableDictionary, NSNumber, NSString, NSUserDefaults};
 use objc2_web_kit::WKSecurityOrigin;
 
 use crate::prompts::forwarding_target;
+use crate::space::ProfileId;
 
-/// Followed by the space ID.
+/// Followed by the profile ID.
 const DEFAULTS_PREFIX: &str = "SitePermissions.";
-
-/// Legacy notification-permission key, read as Personal's and migrated on the next save.
-const LEGACY_NOTIFICATIONS_KEY: &str = "NotificationPermissions";
 
 /// NSUserDefaults key prefix, followed by `Permission::key`; true means deny without asking.
 const DEFAULTS_DENY_PREFIX: &str = "PermissionDenyByDefault.";
@@ -90,7 +88,7 @@ struct Permissions {
 const LAST_USED_KEY: &str = "lastUsed";
 
 thread_local! {
-    static CACHE: RefCell<HashMap<String, Permissions>> = RefCell::new(HashMap::new());
+    static CACHE: RefCell<HashMap<ProfileId, Permissions>> = RefCell::new(HashMap::new());
 }
 
 /// Permissions that have an app-wide default for sites without their own decision.
@@ -134,8 +132,8 @@ pub(crate) fn origin_key(origin: &WKSecurityOrigin) -> String {
     }
 }
 
-pub(crate) fn get(space: &str, permission: Permission, origin: &str) -> Option<bool> {
-    with_space(space, |permissions| {
+pub(crate) fn get(profile: &ProfileId, permission: Permission, origin: &str) -> Option<bool> {
+    with_profile(profile, |permissions| {
         permissions
             .decisions
             .get(&(permission, origin.to_owned()))
@@ -143,33 +141,33 @@ pub(crate) fn get(space: &str, permission: Permission, origin: &str) -> Option<b
     })
 }
 
-pub(crate) fn set(space: &str, permission: Permission, origin: &str, allowed: bool) {
-    with_space(space, |permissions| {
+pub(crate) fn set(profile: &ProfileId, permission: Permission, origin: &str, allowed: bool) {
+    with_profile(profile, |permissions| {
         permissions
             .decisions
             .insert((permission, origin.to_owned()), allowed);
     });
-    save(space);
+    save(profile);
 }
 
 /// Marks that the site used a permission now (asked, passed by a saved decision, or posted a notification).
-pub(crate) fn touch(space: &str, origin: &str) {
-    with_space(space, |permissions| {
+pub(crate) fn touch(profile: &ProfileId, origin: &str) {
+    with_profile(profile, |permissions| {
         permissions
             .last_used
             .insert(origin.to_owned(), crate::library::now());
     });
-    save(space);
+    save(profile);
 }
 
-pub(crate) fn last_used(space: &str, origin: &str) -> Option<i64> {
-    with_space(space, |permissions| {
+pub(crate) fn last_used(profile: &ProfileId, origin: &str) -> Option<i64> {
+    with_profile(profile, |permissions| {
         permissions.last_used.get(origin).copied()
     })
 }
 
-pub(crate) fn list(space: &str, permission: Permission) -> Vec<(String, bool)> {
-    with_space(space, |permissions| {
+pub(crate) fn list(profile: &ProfileId, permission: Permission) -> Vec<(String, bool)> {
+    with_profile(profile, |permissions| {
         permissions
             .decisions
             .iter()
@@ -179,8 +177,8 @@ pub(crate) fn list(space: &str, permission: Permission) -> Vec<(String, bool)> {
     })
 }
 
-pub(crate) fn origins(space: &str) -> Vec<String> {
-    let mut origins: Vec<String> = with_space(space, |permissions| {
+pub(crate) fn origins(profile: &ProfileId) -> Vec<String> {
+    let mut origins: Vec<String> = with_profile(profile, |permissions| {
         permissions
             .decisions
             .keys()
@@ -192,24 +190,24 @@ pub(crate) fn origins(space: &str) -> Vec<String> {
     origins
 }
 
-/// Forgets when sites last used a permission since `since` (all of it when `None`), in `space` or
-/// every space; the decisions stay.
-pub(crate) fn clear_last_used(space: Option<&str>, since: Option<i64>) {
-    for each in crate::space::all() {
-        if space.is_some_and(|s| s != each.id) {
+/// Forgets when sites last used a permission since `since` (all of it when `None`), in `profile`
+/// or every profile; the decisions stay.
+pub(crate) fn clear_last_used(profile: Option<&ProfileId>, since: Option<i64>) {
+    for each in crate::space::profiles() {
+        if profile.is_some_and(|p| *p != each) {
             continue;
         }
-        with_space(&each.id, |permissions| {
+        with_profile(&each, |permissions| {
             permissions
                 .last_used
                 .retain(|_, used| since.is_some_and(|since| *used < since));
         });
-        save(&each.id);
+        save(&each);
     }
 }
 
-pub(crate) fn forget(space: &str, permission: Permission, origin: &str) {
-    with_space(space, |permissions| {
+pub(crate) fn forget(profile: &ProfileId, permission: Permission, origin: &str) {
+    with_profile(profile, |permissions| {
         permissions
             .decisions
             .remove(&(permission, origin.to_owned()));
@@ -217,96 +215,77 @@ pub(crate) fn forget(space: &str, permission: Permission, origin: &str) {
             permissions.last_used.remove(origin);
         }
     });
-    save(space);
+    save(profile);
 }
 
-pub(crate) fn forget_origin(space: &str, origin: &str) {
-    with_space(space, |permissions| {
+pub(crate) fn forget_origin(profile: &ProfileId, origin: &str) {
+    with_profile(profile, |permissions| {
         permissions.decisions.retain(|(_, o), _| o != origin);
         permissions.last_used.remove(origin);
     });
-    save(space);
+    save(profile);
 }
 
-pub(crate) fn remove_space(space: &str) {
-    CACHE.with(|cache| cache.borrow_mut().remove(space));
+pub(crate) fn remove_profile(profile: &ProfileId) {
+    CACHE.with(|cache| cache.borrow_mut().remove(profile));
     if !crate::profile::is_temporary() {
-        NSUserDefaults::standardUserDefaults().removeObjectForKey(&defaults_key(space));
+        NSUserDefaults::standardUserDefaults().removeObjectForKey(&defaults_key(profile));
     }
 }
 
-fn defaults_key(space: &str) -> objc2::rc::Retained<NSString> {
-    NSString::from_str(&format!("{DEFAULTS_PREFIX}{space}"))
+fn defaults_key(profile: &ProfileId) -> objc2::rc::Retained<NSString> {
+    NSString::from_str(&format!("{DEFAULTS_PREFIX}{profile}"))
 }
 
-fn with_space<R>(space: &str, f: impl FnOnce(&mut Permissions) -> R) -> R {
+fn with_profile<R>(profile: &ProfileId, f: impl FnOnce(&mut Permissions) -> R) -> R {
     CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
-        let permissions = cache.entry(space.to_owned()).or_insert_with(|| load(space));
+        let permissions = cache
+            .entry(profile.clone())
+            .or_insert_with(|| load(profile));
         f(permissions)
     })
 }
 
-fn load(space: &str) -> Permissions {
+fn load(profile: &ProfileId) -> Permissions {
     let mut permissions = Permissions::default();
     if crate::profile::is_temporary() {
         return permissions;
     }
     let defaults = NSUserDefaults::standardUserDefaults();
-    match defaults.dictionaryForKey(&defaults_key(space)) {
-        Some(dictionary) => {
-            for key in dictionary.allKeys() {
-                let Some(value) = dictionary
-                    .objectForKey(&key)
-                    .and_then(|v| v.downcast::<NSNumber>().ok())
-                else {
-                    continue;
-                };
-                let key = key.to_string();
-                let Some((kind, origin)) = key.split_once(' ') else {
-                    continue;
-                };
-                if kind == LAST_USED_KEY {
-                    permissions
-                        .last_used
-                        .insert(origin.to_owned(), value.longLongValue());
-                } else if let Some(permission) = Permission::from_key(kind) {
-                    permissions
-                        .decisions
-                        .insert((permission, origin.to_owned()), value.boolValue());
-                }
+    if let Some(dictionary) = defaults.dictionaryForKey(&defaults_key(profile)) {
+        for key in dictionary.allKeys() {
+            let Some(value) = dictionary
+                .objectForKey(&key)
+                .and_then(|v| v.downcast::<NSNumber>().ok())
+            else {
+                continue;
+            };
+            let key = key.to_string();
+            let Some((kind, origin)) = key.split_once(' ') else {
+                continue;
+            };
+            if kind == LAST_USED_KEY {
+                permissions
+                    .last_used
+                    .insert(origin.to_owned(), value.longLongValue());
+            } else if let Some(permission) = Permission::from_key(kind) {
+                permissions
+                    .decisions
+                    .insert((permission, origin.to_owned()), value.boolValue());
             }
         }
-        // Legacy notification permissions belong to Personal; they move to the new key on the next save.
-        None if space == crate::space::PERSONAL_ID => {
-            if let Some(dictionary) =
-                defaults.dictionaryForKey(&NSString::from_str(LEGACY_NOTIFICATIONS_KEY))
-            {
-                for origin in dictionary.allKeys() {
-                    if let Some(value) = dictionary
-                        .objectForKey(&origin)
-                        .and_then(|v| v.downcast::<NSNumber>().ok())
-                    {
-                        permissions.decisions.insert(
-                            (Permission::Notifications, origin.to_string()),
-                            value.boolValue(),
-                        );
-                    }
-                }
-            }
-        }
-        None => {}
     }
     permissions
 }
 
-fn save(space: &str) {
-    crate::site_permissions_window::permissions_changed(space);
+fn save(profile: &ProfileId) {
+    crate::site_permissions_window::permissions_changed(profile);
     if crate::profile::is_temporary() {
         return;
     }
     let dictionary = NSMutableDictionary::<NSString, NSNumber>::new();
-    with_space(space, |permissions| {
+    with_profile(profile, |permissions| {
         for ((permission, origin), allowed) in &permissions.decisions {
             dictionary.insert(
                 &*NSString::from_str(&format!("{} {origin}", permission.key())),
@@ -323,6 +302,6 @@ fn save(space: &str) {
     // SAFETY: NSDictionary<NSString, NSNumber> is a valid property-list value.
     unsafe {
         NSUserDefaults::standardUserDefaults()
-            .setObject_forKey(Some(&dictionary), &defaults_key(space));
+            .setObject_forKey(Some(&dictionary), &defaults_key(profile));
     }
 }

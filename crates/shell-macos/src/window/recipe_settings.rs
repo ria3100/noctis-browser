@@ -25,6 +25,7 @@ use super::settings_window::{Row, Section};
 use crate::agent::{self, SessionId};
 use crate::agent_recipes::{self, HOUR_INTERVALS, LocalNow, Recipe, Schedule};
 use crate::cocoa::{TargetAction as _, button};
+use crate::space::SpaceId;
 
 /// Prompt length shown in the list description, in characters.
 const DESCRIPTION_MAX_CHARS: usize = 50;
@@ -145,7 +146,7 @@ struct EditorFields {
 
 impl EditorFields {
     /// Returns `None` if the name or prompt is empty. Keeps `base`'s ID and last-run slot.
-    fn recipe(&self, base: &Recipe, spaces: &[String]) -> Option<Recipe> {
+    fn recipe(&self, base: &Recipe, spaces: &[SpaceId]) -> Option<Recipe> {
         let name = self.name.stringValue().to_string().trim().to_owned();
         let prompt = self.prompt.stringValue().to_string().trim().to_owned();
         if name.is_empty() || prompt.is_empty() {
@@ -272,7 +273,7 @@ fn time_popups(
     [weekday, hour, minute]
 }
 
-fn make_editor_fields(recipe: &Recipe, spaces: &[(String, String)]) -> EditorFields {
+fn make_editor_fields(recipe: &Recipe, spaces: &[(SpaceId, String)]) -> EditorFields {
     let mtm = objc2::MainThreadMarker::new().expect("settings open on the main thread");
     let height = EDITOR_ROW_HEIGHT * 6.0 + EDITOR_TEXT_HEIGHT + 8.0;
     let width = EDITOR_LABEL_WIDTH + 8.0 + EDITOR_FIELD_WIDTH;
@@ -495,7 +496,7 @@ impl WindowController {
         alert
             .addButtonWithTitle(&NSString::from_str(&tr!("recipes-cancel")))
             .setKeyEquivalent(&NSString::from_str("\u{1b}"));
-        let spaces: Vec<(String, String)> = crate::space::all()
+        let spaces: Vec<(SpaceId, String)> = crate::space::all()
             .into_iter()
             .map(|s| (s.id, s.name))
             .collect();
@@ -508,7 +509,7 @@ impl WindowController {
         alert.setAccessoryView(Some(&fields.form));
         alert.layout();
         alert.window().setInitialFirstResponder(Some(&fields.name));
-        let space_ids: Vec<String> = spaces.into_iter().map(|(id, _)| id).collect();
+        let space_ids: Vec<SpaceId> = spaces.into_iter().map(|(id, _)| id).collect();
         self.present_alert_sheet(&alert, move |response: NSModalResponse| {
             let _ = &watch;
             if response != NSAlertFirstButtonReturn {

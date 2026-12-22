@@ -453,15 +453,17 @@ impl WindowController {
             return;
         };
         let domain = crate::content_blocker::site_domain(&host);
-        let (symbol, tip) =
-            if crate::content_blocker::is_exception(self.current_space().as_deref(), &host) {
-                (
-                    BLOCKER_OFF_SYMBOL,
-                    tr!("window-blocker-off", domain = domain),
-                )
-            } else {
-                (BLOCKER_ON_SYMBOL, tr!("window-blocker-on", domain = domain))
-            };
+        let (symbol, tip) = if crate::content_blocker::is_exception(
+            &crate::space::data_scope(&self.current_scope()),
+            &host,
+        ) {
+            (
+                BLOCKER_OFF_SYMBOL,
+                tr!("window-blocker-off", domain = domain),
+            )
+        } else {
+            (BLOCKER_ON_SYMBOL, tr!("window-blocker-on", domain = domain))
+        };
         button.setImage(symbol_image(symbol, &tr!("window-ad-blocking")).as_deref());
         button.setToolTip(Some(&NSString::from_str(&tip)));
     }

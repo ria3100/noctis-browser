@@ -12,6 +12,7 @@ use objc2::rc::Retained;
 
 use super::terminal_notify::{reveal, watched};
 use super::{WindowController, all_controllers};
+use crate::space::SpaceId;
 use crate::terminal::TerminalView;
 use crate::ui::is_same_object;
 
@@ -83,7 +84,7 @@ impl WindowController {
     }
 
     /// Whether a terminal of space `space_id` is marked.
-    pub(crate) fn space_terminals_need_attention(&self, space_id: &str) -> bool {
+    pub(crate) fn space_terminals_need_attention(&self, space_id: &SpaceId) -> bool {
         self.ivars()
             .space_terminals
             .borrow()

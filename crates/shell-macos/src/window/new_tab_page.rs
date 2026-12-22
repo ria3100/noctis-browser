@@ -25,6 +25,7 @@ use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSSt
 
 use crate::cocoa::{TargetAction, WebViewExt, menu_item};
 use crate::shortcuts::{self, MAX_SHORTCUTS, Shortcut};
+use crate::space::SpaceId;
 use crate::ui::{FlippedView, symbol_image};
 use crate::window::{WindowController, all_controllers, controller_for_view};
 
@@ -72,7 +73,7 @@ pub(crate) struct NewTabPageIvars {
     field: OnceCell<Retained<NSTextField>>,
     grid: OnceCell<Retained<FlippedView>>,
     /// `None` in private windows, which show no shortcuts.
-    space: RefCell<Option<String>>,
+    space: RefCell<Option<SpaceId>>,
     /// Number of shortcuts, excluding the add button.
     count: Cell<usize>,
 }
@@ -211,8 +212,8 @@ impl NewTabPage {
     }
 
     /// Rebuilds the shortcuts for `space`; `None` shows none.
-    pub(crate) fn show_space(&self, space: Option<&str>) {
-        self.ivars().space.replace(space.map(str::to_owned));
+    pub(crate) fn show_space(&self, space: Option<&SpaceId>) {
+        self.ivars().space.replace(space.cloned());
         self.rebuild();
     }
 
@@ -293,7 +294,7 @@ impl NewTabPage {
     }
 
     /// The space and index of the shortcut a `tile_menu` item is for, if it is still there.
-    fn menu_shortcut(&self, item: &objc2_app_kit::NSMenuItem) -> Option<(String, usize)> {
+    fn menu_shortcut(&self, item: &objc2_app_kit::NSMenuItem) -> Option<(SpaceId, usize)> {
         let space = self.ivars().space.borrow().clone()?;
         let index = usize::try_from(item.tag()).ok()?;
         let url = item.representedObject()?.downcast::<NSString>().ok()?;
@@ -668,7 +669,7 @@ impl WindowController {
                         .url()
                         .and_then(|u| u.absoluteString())
                         .is_none_or(|u| u.to_string() == "about:blank");
-                empty.then(|| (id, tab.space.clone()))
+                empty.then(|| (id, tab.scope.space().cloned()))
             })
         };
         let previous = ivars
@@ -685,7 +686,7 @@ impl WindowController {
             self.layout_content();
         }
         let page = self.new_tab_page();
-        page.show_space(space.as_deref());
+        page.show_space(space.as_ref());
         page.view().setHidden(false);
     }
 

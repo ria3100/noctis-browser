@@ -24,6 +24,7 @@ use serde_json::{Value, json};
 
 use super::SessionId;
 use super::server::Refusal;
+use crate::space::SpaceId;
 
 /// First line the relay sends in place of a token.
 pub(super) const CLIENT_HELLO: &str = "noctis-agent-client";
@@ -378,7 +379,7 @@ pub(crate) struct Approved {
     pub(crate) key: String,
     pub(crate) name: String,
     pub(crate) path: String,
-    pub(crate) space: String,
+    pub(crate) space: SpaceId,
     /// `session_key` to connect to.
     session: String,
 }
@@ -393,7 +394,7 @@ thread_local! {
     /// Approvals made in a temporary profile; never persisted.
     static TEMPORARY: std::cell::RefCell<Vec<Approved>> = const { std::cell::RefCell::new(Vec::new()) };
     /// Default space chosen in a temporary profile; never persisted.
-    static TEMPORARY_DEFAULT_SPACE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+    static TEMPORARY_DEFAULT_SPACE: std::cell::RefCell<Option<SpaceId>> = const { std::cell::RefCell::new(None) };
 }
 
 /// What follows `CLIENT_HELLO`: the conversation key from `NOCTIS_AGENT_SESSION` and the space key
@@ -412,28 +413,28 @@ pub(super) fn parse_hello(rest: &str) -> (Option<String>, Option<String>) {
 }
 
 /// Space agents connect to without `NOCTIS_SPACE`: the chosen one if it still exists, else the first.
-pub(crate) fn default_space() -> String {
+pub(crate) fn default_space() -> SpaceId {
     let chosen = if crate::profile::is_temporary() {
         TEMPORARY_DEFAULT_SPACE.with(|d| d.borrow().clone())
     } else {
         NSUserDefaults::standardUserDefaults()
             .stringForKey(&NSString::from_str(DEFAULTS_DEFAULT_SPACE))
-            .map(|id| id.to_string())
+            .map(|id| SpaceId::new(id.to_string()))
     };
     chosen
         .filter(|id| crate::space::get(id).is_some())
         .unwrap_or_else(crate::space::first_id)
 }
 
-pub(crate) fn set_default_space(id: &str) {
+pub(crate) fn set_default_space(id: &SpaceId) {
     if crate::profile::is_temporary() {
-        TEMPORARY_DEFAULT_SPACE.with(|d| *d.borrow_mut() = Some(id.to_owned()));
+        TEMPORARY_DEFAULT_SPACE.with(|d| *d.borrow_mut() = Some(id.clone()));
         return;
     }
     // SAFETY: Stores an NSString, which is a valid property-list value.
     unsafe {
         NSUserDefaults::standardUserDefaults().setObject_forKey(
-            Some(&NSString::from_str(id)),
+            Some(&NSString::from_str(id.as_str())),
             &NSString::from_str(DEFAULTS_DEFAULT_SPACE),
         );
     }
@@ -459,7 +460,7 @@ pub(crate) fn approved() -> Vec<Approved> {
                 key: text("key")?,
                 name: text("name")?,
                 path: text("path")?,
-                space: text("space")?,
+                space: SpaceId::new(text("space")?),
                 session: text("session")?,
             })
         })
@@ -488,10 +489,10 @@ fn save(list: Vec<Approved>) {
 }
 
 /// Revokes a program's approval for a space and disconnects it there; the conversation is kept.
-pub(crate) fn revoke(key: &str, space: &str) {
+pub(crate) fn revoke(key: &str, space: &SpaceId) {
     let mut list = approved();
     let before = list.len();
-    list.retain(|a| a.key != key || a.space != space);
+    list.retain(|a| a.key != key || a.space != *space);
     if list.len() == before {
         return;
     }
@@ -500,20 +501,20 @@ pub(crate) fn revoke(key: &str, space: &str) {
 }
 
 /// Removes approvals that connect to a deleted space.
-pub(super) fn space_removed(space: &str) {
+pub(super) fn space_removed(space: &SpaceId) {
     let mut list = approved();
-    list.retain(|a| a.space != space);
+    list.retain(|a| a.space != *space);
     save(list);
 }
 
 /// The session to connect to and the space id it belongs to.
-pub(super) type Authorization = Result<(SessionId, String), Refusal>;
+pub(super) type Authorization = Result<(SessionId, SpaceId), Refusal>;
 
 /// Called with whether the program was approved, by requests that arrived while it was being asked.
 type Waiter = Box<dyn FnOnce(bool)>;
 
 /// A shown prompt's program key and space id, and its waiting requests.
-type Prompt = ((String, String), Vec<Waiter>);
+type Prompt = ((String, SpaceId), Vec<Waiter>);
 
 thread_local! {
     /// Approval prompts being shown, by program key and space id, with their waiting requests.
@@ -596,11 +597,11 @@ pub(super) fn authorize(
 fn target(
     requested: Option<&str>,
     space_key: Option<&str>,
-) -> Result<(Option<SessionId>, String), Refusal> {
+) -> Result<(Option<SessionId>, SpaceId), Refusal> {
     if let Some(key) = requested {
         let id = super::session_for_key(key).ok_or(Refusal::ConversationDeleted)?;
         let space = super::with_session(id, |s| {
-            (s.kind == AgentKind::External && !s.terminal).then(|| s.space().to_owned())
+            (s.kind == AgentKind::External && !s.terminal).then(|| s.space().clone())
         })
         .flatten()
         .ok_or(Refusal::ConversationDeleted)?;
@@ -620,18 +621,18 @@ fn target(
 }
 
 /// Records the program's approval for `space`, connecting to `requested` or a new conversation.
-fn approve(client: &Client, space: &str, requested: Option<SessionId>) -> Option<SessionId> {
+fn approve(client: &Client, space: &SpaceId, requested: Option<SessionId>) -> Option<SessionId> {
     let id = match requested {
         Some(id) => id,
         None => super::create_session(space, AgentKind::External)?,
     };
     let mut list = approved();
-    list.retain(|a| a.key != client.key || a.space != space);
+    list.retain(|a| a.key != client.key || a.space != *space);
     list.push(Approved {
         key: client.key.clone(),
         name: client.name.clone(),
         path: client.path.clone(),
-        space: space.to_owned(),
+        space: space.clone(),
         session: super::session_key(id)?,
     });
     save(list);
@@ -639,7 +640,7 @@ fn approve(client: &Client, space: &str, requested: Option<SessionId>) -> Option
 }
 
 /// Asks whether the program may connect to `space`.
-fn ask(client: &Client, space: &str) -> bool {
+fn ask(client: &Client, space: &SpaceId) -> bool {
     let Some(mtm) = MainThreadMarker::new() else {
         return false;
     };

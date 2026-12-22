@@ -92,7 +92,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   (no blinking with Reduce Motion). Pinned rows show the dot instead of the pin while active.
   Space headers show the same dot left of the collapse arrow while one of that space's terminals is running (`make_header_busy_dot`, `refresh_space_busy_dots`).
   The same slot shows a steady accent-color dot when a terminal needs attention (`tab_activity::Dot::Attention`, `window/terminal_attention.rs`); the blinking yellow dot takes priority. Terminal strip items use the same dots.
-  Rows of tabs not loaded yet (restored, asleep) take the favicon saved for the site (`favicon_cache.rs`; per space and host, saved when a favicon downloads); the bookmarks menu uses it too.
+  Rows of tabs not loaded yet (restored, asleep) take the favicon saved for the site (`favicon_cache.rs`; per profile and host, saved when a favicon downloads); the bookmarks menu uses it too.
   Titles (`window/fading_title.rs`, `FadingTitle`) run under the trailing controls to the row's edge and fade out over 20pt instead of ending in "…";
   the fade ends 24pt before the edge while the close button, pin or dot shows, 48pt when the audio button shows too (`refresh_row_close`).
   Row titles are 14pt (`ROW_TITLE_FONT_SIZE`, `row_title_font`), as are "New Tab" and folder and site stack header titles. Rows are 8pt apart (`TAB_LIST_SPACING`); titles start `ROW_TITLE_GAP` (12pt) after the icon, as in "New Tab", space, folder and site stack headers, so they line up.

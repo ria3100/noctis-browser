@@ -369,7 +369,7 @@ impl Palette {
         }
         let owner = self.owner();
         if let Some(space) = owner.as_ref().and_then(|o| o.current_space()) {
-            let pages = crate::library::with_storage(&space, |storage| {
+            let pages = crate::library::with_space_storage(&space, |storage| {
                 storage.suggestions(query, MAX_PAGES).unwrap_or_default()
             })
             .unwrap_or_default();
@@ -448,7 +448,7 @@ impl Palette {
                     return Vec::new();
                 };
                 let pages: Vec<(String, String)> =
-                    crate::library::with_storage(&space, |storage| {
+                    crate::library::with_space_storage(&space, |storage| {
                         if scope == Scope::Bookmarks {
                             storage.bookmarks(query).map(|list| {
                                 list.into_iter()
@@ -748,7 +748,8 @@ fn tab_entries(query: &str, limit: usize, private: bool) -> Vec<Entry> {
             }
             if matches(&title) || matches(&url) {
                 let space_name = space
-                    .and_then(|s| spaces.iter().find(|x| x.id == s).map(|x| x.name.clone()))
+                    .space()
+                    .and_then(|s| spaces.iter().find(|x| x.id == *s).map(|x| x.name.clone()))
                     .unwrap_or_else(|| tr!("window-palette-private"));
                 entries.push(Entry {
                     symbol: "square.on.square",
@@ -815,7 +816,7 @@ impl WindowController {
     }
 
     /// Tabs for the palette: ID, title, URL, space.
-    fn tab_summaries(&self) -> Vec<(TabId, String, String, Option<String>)> {
+    fn tab_summaries(&self) -> Vec<(TabId, String, String, crate::space::Scope)> {
         self.ivars()
             .tabs
             .borrow()
@@ -836,7 +837,7 @@ impl WindowController {
                     .map(|u| u.to_string())
                     .or_else(|| tab.pending.as_ref().map(|p| p.url.clone()))
                     .unwrap_or_default();
-                (tab.id, title, url, tab.space.clone())
+                (tab.id, title, url, tab.scope.clone())
             })
             .collect()
     }

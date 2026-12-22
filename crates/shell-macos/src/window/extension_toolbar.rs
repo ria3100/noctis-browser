@@ -21,7 +21,7 @@ use super::extension_bridge::tab_object;
 use super::toolbar::toolbar_symbol;
 use super::toolbar_button::{ButtonToolbarItem, TOOLBAR_BUTTON_HEIGHT, ToolbarButton};
 use crate::cocoa::{TargetAction, WebViewExt, menu_item};
-use crate::extensions::{self, Installed, PRIVATE_KEY};
+use crate::extensions::{self, Installed};
 
 pub(crate) const ITEM_EXTENSIONS: &str = "noctis.extensions";
 
@@ -70,19 +70,9 @@ impl WindowController {
         Retained::into_super(item)
     }
 
-    /// Key of the extension controller for the current tab.
-    fn current_extension_key(&self) -> Option<String> {
-        if self.is_private() {
-            Some(PRIVATE_KEY.to_owned())
-        } else {
-            self.current_space()
-        }
-    }
-
-    /// Extensions enabled in the current space, in install order.
+    /// Extensions enabled for the current tab, in install order.
     fn current_extensions(&self) -> Vec<(Installed, Retained<WKWebExtensionContext>)> {
-        self.current_extension_key()
-            .map_or_default(|key| extensions::contexts(&key))
+        extensions::contexts(&crate::space::data_scope(&self.current_scope()))
     }
 
     /// The extension's action icon for the current tab.

@@ -5,8 +5,8 @@
 //! Ad and tracker blocking with WebKit's WKContentRuleList.
 //!
 //! Blocks third-party loads from well-known ad/tracker domains. Per-site exceptions are stored
-//! per space (in memory only for private windows and temporary profiles); each space gets its own
-//! compiled rule list. Filter-list rules (EasyList etc.) are built separately in
+//! per profile (in memory only for private windows and temporary profiles); each profile gets its
+//! own compiled rule list. Filter-list rules (EasyList etc.) are built separately in
 //! `crate::content_filters` and installed in every tab.
 
 use std::cell::RefCell;
@@ -18,17 +18,19 @@ use objc2::rc::Retained;
 use objc2_foundation::{NSArray, NSError, NSString, NSUserDefaults};
 use objc2_web_kit::{WKContentRuleList, WKContentRuleListStore, WKWebView};
 
+use crate::space::{DataScope, ProfileId};
+
 /// NSUserDefaults key; enabled when unset.
 const DEFAULTS_ENABLED: &str = "ContentBlocking";
 
-/// NSUserDefaults key prefix for exception domains; the space ID is appended.
+/// NSUserDefaults key prefix for exception domains; the profile ID is appended.
 const DEFAULTS_EXCEPTIONS: &str = "ContentBlockingExceptions.";
 
-/// Prefix of the rule list identifier stored in WebKit; the space ID is appended.
+/// Prefix of the rule list identifier stored in WebKit; the profile ID is appended.
 const RULE_LIST_ID: &str = "noctis-content-blocker.";
 
-/// Used in place of a space ID for private windows.
-const PRIVATE_KEY: &str = "private";
+/// Rule list identifier suffix for private windows.
+const PRIVATE_SUFFIX: &str = "private";
 
 /// Subdomains are blocked too.
 const BLOCKED_DOMAINS: &[&str] = &[
@@ -143,20 +145,21 @@ const BLOCKED_DOMAINS: &[&str] = &[
     "sharethis.com",
 ];
 thread_local! {
-    /// Compiled lists by space; absent while compiling or when disabled.
-    static RULE_LISTS: RefCell<HashMap<String, Retained<WKContentRuleList>>> =
+    /// Compiled lists by profile; absent while compiling or when disabled.
+    static RULE_LISTS: RefCell<HashMap<DataScope, Retained<WKContentRuleList>>> =
         RefCell::new(HashMap::new());
-    /// Unsaved exceptions (private windows and temporary-profile spaces).
-    static MEMORY_EXCEPTIONS: RefCell<HashMap<String, Vec<String>>> =
+    /// Unsaved exceptions (private windows and temporary profiles).
+    static MEMORY_EXCEPTIONS: RefCell<HashMap<DataScope, Vec<String>>> =
         RefCell::new(HashMap::new());
 }
 
-fn key(space: Option<&str>) -> &str {
-    space.unwrap_or(PRIVATE_KEY)
+/// Suffix of the NSUserDefaults key and rule list identifier.
+fn suffix(scope: &DataScope) -> &str {
+    scope.profile().map_or(PRIVATE_SUFFIX, ProfileId::as_str)
 }
 
-fn in_memory(space: Option<&str>) -> bool {
-    space.is_none() || crate::profile::is_temporary()
+fn in_memory(scope: &DataScope) -> bool {
+    *scope == DataScope::Private || crate::profile::is_temporary()
 }
 
 /// The host without a leading `www.`; exceptions are toggled per this domain.
@@ -176,23 +179,23 @@ pub(crate) fn set_enabled(enabled: bool) {
     rebuild_all();
 }
 
-fn exceptions(space: Option<&str>) -> Vec<String> {
-    if in_memory(space) {
-        return MEMORY_EXCEPTIONS.with(|e| e.borrow().get(key(space)).cloned().unwrap_or_default());
+fn exceptions(scope: &DataScope) -> Vec<String> {
+    if in_memory(scope) {
+        return MEMORY_EXCEPTIONS.with(|e| e.borrow().get(scope).cloned().unwrap_or_default());
     }
     NSUserDefaults::standardUserDefaults()
         .stringArrayForKey(&NSString::from_str(&format!(
             "{DEFAULTS_EXCEPTIONS}{}",
-            key(space)
+            suffix(scope)
         )))
         .map_or_else(Vec::new, |hosts| {
             hosts.iter().map(|h| h.to_string()).collect()
         })
 }
 
-fn save_exceptions(space: Option<&str>, domains: Vec<String>) {
-    if in_memory(space) {
-        MEMORY_EXCEPTIONS.with(|e| e.borrow_mut().insert(key(space).to_owned(), domains));
+fn save_exceptions(scope: &DataScope, domains: Vec<String>) {
+    if in_memory(scope) {
+        MEMORY_EXCEPTIONS.with(|e| e.borrow_mut().insert(scope.clone(), domains));
         return;
     }
     let array = NSArray::from_retained_slice(
@@ -205,46 +208,47 @@ fn save_exceptions(space: Option<&str>, domains: Vec<String>) {
     unsafe {
         NSUserDefaults::standardUserDefaults().setObject_forKey(
             Some(&array),
-            &NSString::from_str(&format!("{DEFAULTS_EXCEPTIONS}{}", key(space))),
+            &NSString::from_str(&format!("{DEFAULTS_EXCEPTIONS}{}", suffix(scope))),
         );
     }
 }
 
 /// Also used as exceptions for the filter lists.
-pub(crate) fn exceptions_of(space: &str) -> Vec<String> {
-    exceptions(Some(space))
+pub(crate) fn exceptions_of(profile: &ProfileId) -> Vec<String> {
+    exceptions(&DataScope::Profile(profile.clone()))
 }
 
-pub(crate) fn is_exception(space: Option<&str>, host: &str) -> bool {
+pub(crate) fn is_exception(scope: &DataScope, host: &str) -> bool {
     let domain = site_domain(host);
-    exceptions(space).contains(&domain)
+    exceptions(scope).contains(&domain)
 }
 
-pub(crate) fn toggle_exception(space: Option<&str>, host: &str) {
+pub(crate) fn toggle_exception(scope: &DataScope, host: &str) {
     let domain = site_domain(host);
-    let mut domains = exceptions(space);
+    let mut domains = exceptions(scope);
     if let Some(index) = domains.iter().position(|h| *h == domain) {
         domains.remove(index);
     } else {
         domains.push(domain.clone());
     }
-    save_exceptions(space, domains);
-    rebuild(space);
+    save_exceptions(scope, domains);
+    rebuild(scope);
     // Private-window exceptions stay out of the filter lists so they are never written to disk.
-    if space.is_some() {
+    if *scope != DataScope::Private {
         crate::content_filters::exceptions_changed(move || {
             crate::window::reload_tabs_on_domain(&domain);
         });
     }
 }
 
-/// Removes a deleted space's exceptions and rule list.
-pub(crate) fn remove_space(space: &str) {
+/// Removes a deleted profile's exceptions and rule list.
+pub(crate) fn remove_profile(profile: &ProfileId) {
     NSUserDefaults::standardUserDefaults().removeObjectForKey(&NSString::from_str(&format!(
-        "{DEFAULTS_EXCEPTIONS}{space}"
+        "{DEFAULTS_EXCEPTIONS}{profile}"
     )));
-    MEMORY_EXCEPTIONS.with(|e| e.borrow_mut().remove(space));
-    RULE_LISTS.with(|lists| lists.borrow_mut().remove(space));
+    let scope = DataScope::Profile(profile.clone());
+    MEMORY_EXCEPTIONS.with(|e| e.borrow_mut().remove(&scope));
+    RULE_LISTS.with(|lists| lists.borrow_mut().remove(&scope));
 }
 
 /// WebKit url-filter regex matching the domain and its subdomains.
@@ -275,18 +279,18 @@ fn rules_json(exceptions: &[String]) -> String {
 /// Called at launch and when settings change.
 pub(crate) fn rebuild_all() {
     crate::content_filters::start();
-    for space in crate::space::all() {
-        rebuild(Some(&space.id));
+    for profile in crate::space::profiles() {
+        rebuild(&DataScope::Profile(profile));
     }
-    rebuild(None);
+    rebuild(&DataScope::Private);
 }
 
-/// Recompiles the space's rules and reinstalls them in its tabs (removes them when disabled).
-pub(crate) fn rebuild(space: Option<&str>) {
+/// Recompiles the profile's rules and reinstalls them in its tabs (removes them when disabled).
+pub(crate) fn rebuild(scope: &DataScope) {
     let Some(mtm) = MainThreadMarker::new() else {
         return;
     };
-    let list_key = key(space).to_owned();
+    let list_key = scope.clone();
     if !enabled() {
         RULE_LISTS.with(|lists| lists.borrow_mut().remove(&list_key));
         crate::window::refresh_content_blocking();
@@ -296,7 +300,7 @@ pub(crate) fn rebuild(space: Option<&str>) {
     let Some(store) = (unsafe { WKContentRuleListStore::defaultStore(mtm) }) else {
         return;
     };
-    let identifier = NSString::from_str(&format!("{RULE_LIST_ID}{list_key}"));
+    let identifier = NSString::from_str(&format!("{RULE_LIST_ID}{}", suffix(scope)));
     let done = RcBlock::new(move |list: *mut WKContentRuleList, error: *mut NSError| {
         // SAFETY: WebKit calls this on the main thread with the compiled list or nil.
         let list = unsafe { list.as_ref() }.map(objc2::Message::retain);
@@ -318,21 +322,21 @@ pub(crate) fn rebuild(space: Option<&str>) {
     unsafe {
         store.compileContentRuleListForIdentifier_encodedContentRuleList_completionHandler(
             Some(&identifier),
-            Some(&NSString::from_str(&rules_json(&exceptions(space)))),
+            Some(&NSString::from_str(&rules_json(&exceptions(scope)))),
             Some(&done),
         );
     }
 }
 
-/// Installs the space's current rules; called on creation and whenever rules change.
-pub(crate) fn install(web_view: &WKWebView, space: Option<&str>) {
+/// Installs the profile's current rules; called on creation and whenever rules change.
+pub(crate) fn install(web_view: &WKWebView, scope: &DataScope) {
     // SAFETY: Only adds/removes content rule lists on the web view's userContentController; no
     // other rule lists are installed there.
     unsafe {
         let controller = web_view.configuration().userContentController();
         controller.removeAllContentRuleLists();
         RULE_LISTS.with(|lists| {
-            if let Some(list) = lists.borrow().get(key(space)) {
+            if let Some(list) = lists.borrow().get(scope) {
                 controller.addContentRuleList(list);
             }
         });

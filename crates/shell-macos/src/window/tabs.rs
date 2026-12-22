@@ -18,6 +18,7 @@ use objc2_web_kit::{WKWebView, WKWebViewConfiguration};
 use url::Url;
 
 use crate::app::save_all_sessions;
+use crate::space::{DataScope, ProfileId, Scope, SpaceId, data_scope};
 use crate::webkit::{load, private_configuration, show_error_page, space_configuration};
 use crate::window::page_web_view::PageWebView;
 use crate::window::{OBSERVED_KEYS, Tab, TabId, WindowController};
@@ -84,8 +85,7 @@ fn send_to_back(web_view: &WKWebView) {
 pub(crate) struct AgentTab {
     pub(crate) id: TabId,
     pub(crate) web_view: Retained<WKWebView>,
-    /// `None` for private window tabs.
-    pub(crate) space: Option<String>,
+    pub(crate) scope: Scope,
     pub(crate) url: String,
     pub(crate) title: String,
     pub(crate) active: bool,
@@ -118,7 +118,7 @@ pub(crate) fn snapshot_tab(tab: &Tab) -> Option<session::SavedTab> {
         return Some(session::SavedTab {
             url: pending.url.clone(),
             title: pending.title.clone(),
-            space: tab.space.clone(),
+            space: tab.scope.space().cloned(),
             state: pending.state.clone(),
             pinned: tab.pinned,
             folder: tab.folder.clone(),
@@ -139,7 +139,7 @@ pub(crate) fn snapshot_tab(tab: &Tab) -> Option<session::SavedTab> {
     Some(session::SavedTab {
         url,
         title: tab.web_view.page_title().map_or_default(|t| t.to_string()),
-        space: tab.space.clone(),
+        space: tab.scope.space().cloned(),
         state: tab
             .web_view
             .interaction_state()
@@ -173,10 +173,10 @@ impl WindowController {
                 .into_iter()
                 .map(|tab| {
                     // Tabs of deleted spaces (or saved without a space) go to the first space.
-                    let space = self.space_for_new_tab(tab.space.as_deref());
-                    let configuration = self.configuration_for(space.as_deref());
+                    let scope = self.scope_for_new_tab(tab.space.as_ref());
+                    let configuration = self.configuration_for(&scope);
                     self.insert_tab(
-                        space,
+                        scope,
                         &configuration,
                         None,
                         Some(tab),
@@ -196,41 +196,53 @@ impl WindowController {
             }
         }
         if let Some(url) = url {
-            self.add_tab(self.current_space(), Some(&url));
+            self.add_tab(self.current_scope(), Some(&url));
         } else if self.ivars().tabs.borrow().is_empty() {
-            self.add_tab(self.current_space(), None);
+            self.add_tab(self.current_scope(), None);
         }
     }
 
-    pub(crate) fn current_space(&self) -> Option<String> {
+    /// Scope of the active tab; the first space when there is none.
+    pub(crate) fn current_scope(&self) -> Scope {
         if self.is_private() {
-            return None;
+            return Scope::Private;
         }
         let active = self.ivars().active_tab.get();
-        let space = self
+        let scope = self
             .ivars()
             .tabs
             .borrow()
             .iter()
             .find(|t| Some(t.id) == active)
-            .and_then(|t| t.space.clone());
-        Some(space.unwrap_or_else(space::first_id))
+            .map(|t| t.scope.clone());
+        scope.unwrap_or_else(|| Scope::Space(space::first_id()))
     }
 
-    pub(crate) fn library_space(&self) -> String {
+    /// Space of the active tab; `None` in private windows.
+    pub(crate) fn current_space(&self) -> Option<SpaceId> {
+        self.current_scope().space().cloned()
+    }
+
+    /// Space whose history and bookmarks the window's lists show (the first space in private
+    /// windows).
+    pub(crate) fn library_space(&self) -> SpaceId {
         self.current_space().unwrap_or_else(space::first_id)
     }
 
-    /// Space for a new tab: `requested`, or the first space if it no longer exists.
-    /// `None` in private windows.
-    pub(crate) fn space_for_new_tab(&self, requested: Option<&str>) -> Option<String> {
+    /// Profile whose history and bookmarks the window shows.
+    pub(crate) fn library_profile(&self) -> Option<ProfileId> {
+        space::profile_of(&self.library_space())
+    }
+
+    /// Scope for a new tab: `requested`, or the first space if it no longer exists.
+    pub(crate) fn scope_for_new_tab(&self, requested: Option<&SpaceId>) -> Scope {
         if self.is_private() {
-            return None;
+            return Scope::Private;
         }
-        Some(
+        Scope::Space(
             requested
                 .filter(|id| space::get(id).is_some())
-                .map_or_else(space::first_id, ToOwned::to_owned),
+                .map_or_else(space::first_id, Clone::clone),
         )
     }
 
@@ -254,13 +266,15 @@ impl WindowController {
                 .iter()
                 .any(|o| o == origin);
         }
-        self.space_of(web_view).is_some_and(|space| {
-            crate::site_permissions::get(
-                &space,
-                crate::site_permissions::Permission::InsecureHttp,
-                origin,
-            ) == Some(true)
-        })
+        self.data_scope_of(web_view)
+            .profile()
+            .is_some_and(|profile| {
+                crate::site_permissions::get(
+                    profile,
+                    crate::site_permissions::Permission::InsecureHttp,
+                    origin,
+                ) == Some(true)
+            })
     }
 
     pub(crate) fn allow_http(&self, web_view: &WKWebView, origin: &str) {
@@ -269,43 +283,55 @@ impl WindowController {
                 .http_allowed
                 .borrow_mut()
                 .push(origin.to_owned());
-        } else if let Some(space) = self.space_of(web_view) {
+        } else if let DataScope::Profile(profile) = self.data_scope_of(web_view) {
             let permission = crate::site_permissions::Permission::InsecureHttp;
-            crate::site_permissions::set(&space, permission, origin, true);
-            crate::site_permissions::touch(&space, origin);
+            crate::site_permissions::set(&profile, permission, origin, true);
+            crate::site_permissions::touch(&profile, origin);
         }
     }
 
-    pub(crate) fn space_of(&self, web_view: &WKWebView) -> Option<String> {
+    /// Scope of `web_view`'s tab, falling back to the active tab's.
+    pub(crate) fn scope_of(&self, web_view: &WKWebView) -> Scope {
         let found = self
             .ivars()
             .tabs
             .borrow()
             .iter()
             .find(|t| std::ptr::eq(&raw const *t.web_view, web_view))
-            .map(|t| t.space.clone());
-        found.unwrap_or_else(|| self.current_space())
+            .map(|t| t.scope.clone());
+        found.unwrap_or_else(|| self.current_scope())
     }
 
-    pub(crate) fn configuration_for(
-        &self,
-        space: Option<&str>,
-    ) -> Retained<WKWebViewConfiguration> {
-        match space {
-            Some(id) => space_configuration(self.mtm(), id),
-            None => self
-                .ivars()
+    /// Space of `web_view`'s tab; `None` in private windows.
+    pub(crate) fn space_of(&self, web_view: &WKWebView) -> Option<SpaceId> {
+        self.scope_of(web_view).space().cloned()
+    }
+
+    /// Whose site data, history and permissions `web_view`'s tab uses.
+    pub(crate) fn data_scope_of(&self, web_view: &WKWebView) -> DataScope {
+        data_scope(&self.scope_of(web_view))
+    }
+
+    pub(crate) fn configuration_for(&self, scope: &Scope) -> Retained<WKWebViewConfiguration> {
+        let private = || {
+            self.ivars()
                 .configuration
                 .get()
                 .cloned()
-                .unwrap_or_else(|| private_configuration(self.mtm())),
+                .unwrap_or_else(|| private_configuration(self.mtm()))
+        };
+        match scope {
+            Scope::Space(id) => space_configuration(self.mtm(), id)
+                .or_else(|| space_configuration(self.mtm(), &space::first_id()))
+                .unwrap_or_else(private),
+            Scope::Private => private(),
         }
     }
 
     pub(crate) fn sort_tabs_by_space(&self) {
-        let order: Vec<String> = space::all().into_iter().map(|w| w.id).collect();
+        let order: Vec<SpaceId> = space::all().into_iter().map(|w| w.id).collect();
         // Within a space: pinned, folders (in folder order), then the rest, as in the sidebar.
-        let folders: std::collections::HashMap<String, Vec<String>> = order
+        let folders: std::collections::HashMap<SpaceId, Vec<String>> = order
             .iter()
             .map(|space| {
                 let ids = super::tab_groups::folders(Some(space))
@@ -317,8 +343,8 @@ impl WindowController {
             .collect();
         let rank = |tab: &Tab| {
             let space = tab
-                .space
-                .as_ref()
+                .scope
+                .space()
                 .and_then(|id| order.iter().position(|o| o == id))
                 .unwrap_or(0);
             let group = if tab.pinned {
@@ -327,7 +353,7 @@ impl WindowController {
                 tab.folder
                     .as_ref()
                     .and_then(|folder| {
-                        let ids = folders.get(tab.space.as_deref().unwrap_or_default())?;
+                        let ids = folders.get(tab.scope.space()?)?;
                         ids.iter().position(|id| id == folder)
                     })
                     .map_or(usize::MAX, |index| index + 1)
@@ -354,29 +380,29 @@ impl WindowController {
         let Some(url) = noctis_core::resolve_location(text, crate::window::search_engine()) else {
             return;
         };
-        self.add_tab(self.current_space(), Some(&url));
+        self.add_tab(self.current_scope(), Some(&url));
     }
 
     pub(crate) fn open_blank_tab(&self) {
-        self.add_tab(self.current_space(), None);
+        self.add_tab(self.current_scope(), None);
     }
 
-    pub(crate) fn add_tab(&self, space: Option<String>, url: Option<&Url>) -> Retained<WKWebView> {
-        let configuration = self.configuration_for(space.as_deref());
-        self.insert_tab(space, &configuration, url, None, Activation::Foreground)
+    pub(crate) fn add_tab(&self, scope: Scope, url: Option<&Url>) -> Retained<WKWebView> {
+        let configuration = self.configuration_for(&scope);
+        self.insert_tab(scope, &configuration, url, None, Activation::Foreground)
             .1
     }
 
-    /// Adds an empty tab in `space` right after the active tab (for links). `configuration` may be
+    /// Adds an empty tab in `scope` right after the active tab (for links). `configuration` may be
     /// the one WebKit passed for window.open.
     pub(crate) fn insert_tab_after_active(
         &self,
-        space: Option<String>,
+        scope: Scope,
         configuration: &WKWebViewConfiguration,
         activation: Activation,
     ) -> Retained<WKWebView> {
         let (id, web_view) =
-            self.insert_tab(space, configuration, None, None, Activation::Background);
+            self.insert_tab(scope, configuration, None, None, Activation::Background);
         self.move_tab_after_active(id);
         self.sort_tabs_by_space();
         match activation {
@@ -391,7 +417,7 @@ impl WindowController {
 
     pub(crate) fn insert_tab(
         &self,
-        space: Option<String>,
+        scope: Scope,
         configuration: &WKWebViewConfiguration,
         url: Option<&Url>,
         pending: Option<session::SavedTab>,
@@ -422,7 +448,7 @@ impl WindowController {
                 );
             }
         }
-        crate::content_blocker::install(&web_view, space.as_deref());
+        crate::content_blocker::install(&web_view, &data_scope(&scope));
         let host = NSView::initWithFrame(NSView::alloc(mtm), container.bounds());
         host.setAutoresizingMask(
             NSAutoresizingMaskOptions::ViewWidthSizable
@@ -462,13 +488,13 @@ impl WindowController {
             web_view: web_view.clone(),
             favicon: pending
                 .as_ref()
-                .zip(space.as_deref())
-                .and_then(|(p, space)| crate::favicon_cache::icon(space, &p.url)),
+                .zip(data_scope(&scope).profile())
+                .and_then(|(p, profile)| crate::favicon_cache::icon(profile, &p.url)),
             favicon_href: None,
             pending,
             translation: crate::window::translation::Translation::default(),
             translation_follow: crate::window::translation::Follow::default(),
-            space,
+            scope,
             agent_operated: false,
             hidden,
             responsive: None,
@@ -517,7 +543,7 @@ impl WindowController {
         }
         if let Some(view) = &tab.terminal {
             if teardown == Teardown::Closed {
-                self.discard_tab_terminal(view, tab.space.as_deref());
+                self.discard_tab_terminal(view, tab.scope.space());
             } else {
                 self.drop_tab_terminal(view);
             }
@@ -655,10 +681,11 @@ impl WindowController {
     }
 
     /// Opens `url` without selecting it; a `hidden` tab is also left out of the sidebar.
-    pub(crate) fn open_background_tab(&self, space: &str, url: &Url, hidden: bool) -> TabId {
-        let configuration = self.configuration_for(Some(space));
+    pub(crate) fn open_background_tab(&self, space: &SpaceId, url: &Url, hidden: bool) -> TabId {
+        let scope = Scope::Space(space.clone());
+        let configuration = self.configuration_for(&scope);
         let (id, _) = self.insert_tab(
-            Some(space.to_owned()),
+            scope,
             &configuration,
             Some(url),
             None,
@@ -715,7 +742,7 @@ impl WindowController {
                 AgentTab {
                     id: tab.id,
                     web_view: tab.web_view.clone(),
-                    space: tab.space.clone(),
+                    scope: tab.scope.clone(),
                     url,
                     title,
                     active: Some(tab.id) == active,
@@ -779,7 +806,7 @@ impl WindowController {
             .borrow()
             .iter()
             .find(|t| t.id == id)
-            .and_then(|t| t.space.clone());
+            .and_then(|t| t.scope.space().cloned());
         if let Some(space) = space {
             self.ivars().collapsed_spaces.borrow_mut().remove(&space);
         }

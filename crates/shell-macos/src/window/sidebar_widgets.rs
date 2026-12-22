@@ -34,6 +34,7 @@ use serde_json::{Value, json};
 use super::settings_window::{Pane, Row, Section};
 use super::{TabId, WindowController};
 use crate::cocoa::{TargetAction, WebViewExt, menu_item};
+use crate::space::SpaceId;
 use crate::ui::{secondary_symbol_button, symbol_image};
 use crate::webkit::{is_muted, is_playing_audio, set_muted, tab_label};
 
@@ -562,7 +563,7 @@ enum RowTarget {
     /// Switches to the tab and opens its agent column (when awaiting confirmation).
     TabChat(TabId),
     SpaceTerminal {
-        space: String,
+        space: SpaceId,
         index: usize,
     },
     OpenFile(PathBuf),
@@ -1086,7 +1087,7 @@ impl WindowController {
                 media: None,
             });
         }
-        let mut spaces: Vec<(String, usize)> = Vec::new();
+        let mut spaces: Vec<(SpaceId, usize)> = Vec::new();
         for (space, entry) in ivars.space_terminals.borrow().iter() {
             for (index, view) in entry.views.iter().enumerate() {
                 if view.is_working() {
@@ -1210,11 +1211,16 @@ impl WindowController {
         }
     }
 
-    pub(super) fn show_space_terminal_of(&self, space: &str, index: usize) {
+    pub(super) fn show_space_terminal_of(&self, space: &SpaceId, index: usize) {
         let tab = {
             let tabs = self.ivars().tabs.borrow();
-            let in_space =
-                |t: &&super::Tab| t.space.clone().unwrap_or_else(crate::space::first_id) == space;
+            let in_space = |t: &&super::Tab| {
+                t.scope
+                    .space()
+                    .cloned()
+                    .unwrap_or_else(crate::space::first_id)
+                    == *space
+            };
             let active = self.ivars().active_tab.get();
             tabs.iter()
                 .filter(in_space)

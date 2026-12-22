@@ -14,6 +14,7 @@ use objc2_app_kit::{
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
 use super::pages::{filled_box, flipped_view};
+use crate::space::ColorStyle as _;
 use crate::window::Theme;
 
 /// Inset of the sidebar and page panels from the window edge, and their corner radius.

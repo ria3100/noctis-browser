@@ -23,6 +23,7 @@ use objc2_foundation::{
 
 use super::WindowController;
 use super::agent_prompt_settings::choice_popup;
+use crate::space::SpaceId;
 
 /// Sheet layout: label column width, field width, row height.
 const LABEL_WIDTH: f64 = 90.0;
@@ -121,7 +122,7 @@ fn read_bookmarks(source: &Source) -> Result<Vec<Bookmark>, ImportError> {
     }
 }
 
-fn run_import(source: &Source, space: &str, choice: Choice) -> Result<Imported, ImportError> {
+fn run_import(source: &Source, space: &SpaceId, choice: Choice) -> Result<Imported, ImportError> {
     let read_marks: Vec<Bookmark> = if choice.bookmarks {
         read_bookmarks(source)?
     } else {
@@ -141,7 +142,7 @@ fn run_import(source: &Source, space: &str, choice: Choice) -> Result<Imported, 
             ..b
         })
         .collect();
-    let result = crate::library::with_storage(space, |storage| {
+    let result = crate::library::with_space_storage(space, |storage| {
         let bookmarks = storage.import_bookmarks(&read_marks)?;
         let history = storage.import_history(&read_history)?;
         Ok::<_, noctis_storage::Error>(Imported { bookmarks, history })
@@ -233,7 +234,7 @@ pub(crate) struct ImportFailure {
 }
 
 /// Imports bookmarks and history from `source` into `space`; returns the summary to show.
-pub(crate) fn import_everything(source: &Source, space: &str) -> Result<String, ImportFailure> {
+pub(crate) fn import_everything(source: &Source, space: &SpaceId) -> Result<String, ImportFailure> {
     let choice = Choice {
         bookmarks: true,
         history: true,
@@ -305,7 +306,7 @@ impl WindowController {
         form.addSubview(&browser);
         let bookmarks = checkbox(&form, &tr!("library-bookmarks"), x, row(2.0));
         let history = checkbox(&form, &tr!("library-history"), x, row(3.0));
-        let spaces: Vec<(String, String)> = crate::space::all()
+        let spaces: Vec<(SpaceId, String)> = crate::space::all()
             .into_iter()
             .map(|s| (s.id, s.name))
             .collect();
@@ -351,7 +352,7 @@ impl WindowController {
         });
     }
 
-    fn finish_import(&self, source: &Source, space: &str, choice: Choice) {
+    fn finish_import(&self, source: &Source, space: &SpaceId, choice: Choice) {
         let alert = NSAlert::new(self.mtm());
         match run_import(source, space, choice) {
             Ok(imported) => {

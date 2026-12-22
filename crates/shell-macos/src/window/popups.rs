@@ -61,10 +61,10 @@ impl WindowController {
             )
         };
         let origin = origin.map_or_default(|o| site_permissions::origin_key(&o));
-        let space = self.space_of(opener).filter(|_| !self.is_private());
-        let decision = space
-            .as_deref()
-            .and_then(|space| site_permissions::get(space, Permission::Popups, &origin));
+        let decision = self
+            .data_scope_of(opener)
+            .profile()
+            .and_then(|profile| site_permissions::get(profile, Permission::Popups, &origin));
         if let Some(allowed) = decision {
             return allowed;
         }
@@ -198,17 +198,19 @@ impl WindowController {
             }
         });
         if let Ok(url) = url::Url::parse(&url) {
-            self.add_tab(self.current_space(), Some(&url));
+            self.add_tab(self.current_scope(), Some(&url));
         }
     }
 
     /// Allows the active page's site to open pop-ups from now on.
     pub(super) fn allow_popups_on_site(&self, _sender: Option<&AnyObject>) {
-        let (Some((origin, _)), Some(space)) = (self.active_blocked_popups(), self.current_space())
-        else {
+        let profile = crate::space::data_scope(&self.current_scope())
+            .profile()
+            .cloned();
+        let (Some((origin, _)), Some(profile)) = (self.active_blocked_popups(), profile) else {
             return;
         };
-        site_permissions::set(&space, Permission::Popups, &origin, true);
+        site_permissions::set(&profile, Permission::Popups, &origin, true);
         if let Some(active) = self.ivars().active_tab.get() {
             self.clear_blocked_popups(active);
         }

@@ -22,6 +22,7 @@ use objc2_foundation::{NSObject, NSOperationQueue, NSRect, NSSize, NSString};
 use super::WindowController;
 use super::address_bar::ADDRESS_BAR_FILL_ALPHA;
 use super::sidebar::{ACTIVE_ROW_DARK_FILL_ALPHA, FAVICON_SIZE, TAB_ROW_CORNER_RADIUS};
+use crate::space::ColorStyle as _;
 use crate::ui::{secondary_symbol_button, symbol_image};
 
 pub(crate) const STRIP_HEIGHT: f64 = 24.0;

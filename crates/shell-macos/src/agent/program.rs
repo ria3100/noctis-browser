@@ -409,15 +409,18 @@ pub(super) fn browser_config(call: Call) {
         .ok()
         .map(|p| p.display().to_string());
     let facts = with_session(call.session, |session| {
-        let space = session.space().to_owned();
-        let name = crate::space::get(&space).map_or_else(String::new, |s| s.name);
+        let space = crate::space::get(session.space());
+        let exceptions = space.as_ref().map_or(0, |s| {
+            crate::content_blocker::exceptions_of(&s.profile).len()
+        });
+        let name = space.map_or_else(String::new, |s| s.name);
         json!({
             "noctis_version": env!("CARGO_PKG_VERSION"),
             "webkit_safari_version": crate::webkit::safari_version(),
             "content_blocking": {
                 "enabled": crate::content_blocker::enabled(),
                 "filter_lists_loaded": crate::content_filters::rule_lists().len(),
-                "sites_not_blocked_in_space": crate::content_blocker::exceptions_of(&space).len(),
+                "sites_not_blocked_in_space": exceptions,
             },
             "cookie_banner_rejection": crate::window::cookie_consent::enabled(),
             "agent": {

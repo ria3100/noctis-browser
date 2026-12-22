@@ -6,7 +6,7 @@
 //!
 //! WKWebView has no public API for receiving web notifications, so this uses WebKit's private C API
 //! (WKNotificationManagerSetProvider etc.) and posts them via UNUserNotificationCenter, which only works
-//! when launched from a .app (see scripts/bundle.sh). Per-site permissions are stored per space in site_permissions.
+//! when launched from a .app (see scripts/bundle.sh). Per-site permissions are stored per profile in site_permissions.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -33,6 +33,7 @@ use objc2_user_notifications::{
 use objc2_web_kit::{WKWebView, WKWebsiteDataStore};
 
 use crate::site_permissions::{self, Permission};
+use crate::space::ProfileId;
 
 type Ref = *const c_void;
 
@@ -159,8 +160,8 @@ struct Shown {
 thread_local! {
     static MANAGER: Cell<usize> = const { Cell::new(0) };
     static SHOWN: RefCell<HashMap<u64, Shown>> = RefCell::new(HashMap::new());
-    /// Keyed by space ID; data stores hold their delegate weakly.
-    static STORE_DELEGATES: RefCell<HashMap<String, Retained<DataStoreDelegate>>> =
+    /// Keyed by profile; data stores hold their delegate weakly.
+    static STORE_DELEGATES: RefCell<HashMap<ProfileId, Retained<DataStoreDelegate>>> =
         RefCell::new(HashMap::new());
     static CENTER_DELEGATE: RefCell<Option<Retained<NotificationCenterDelegate>>> =
         const { RefCell::new(None) };
@@ -274,39 +275,39 @@ fn notify_app(key: &str, value: u64, title: &str, body: &str) {
         .addNotificationRequest_withCompletionHandler(&request, None);
 }
 
-/// Records a site's notification permission in a space and, if allowed, requests macOS permission.
+/// Records a site's notification permission in a profile and, if allowed, requests macOS permission.
 ///
 /// Other open pages are not told: WebKit's notification manager is app-wide, so that would leak the
-/// permission into other spaces. WebKit informs the requesting page itself.
-pub(crate) fn set_permission(space: &str, origin: &str, allowed: bool) {
-    site_permissions::set(space, Permission::Notifications, origin, allowed);
+/// permission into other profiles. WebKit informs the requesting page itself.
+pub(crate) fn set_permission(profile: &ProfileId, origin: &str, allowed: bool) {
+    site_permissions::set(profile, Permission::Notifications, origin, allowed);
     if allowed {
         request_authorization();
     }
 }
 
-pub(crate) fn attach_data_store(store: &WKWebsiteDataStore, space: &str) {
+pub(crate) fn attach_data_store(store: &WKWebsiteDataStore, profile: &ProfileId) {
     if !crate::webkit::responds_to(store, sel!(set_delegate:)) {
         return;
     }
     let delegate = STORE_DELEGATES.with(|delegates| {
         delegates
             .borrow_mut()
-            .entry(space.to_owned())
-            .or_insert_with(|| DataStoreDelegate::new(space))
+            .entry(profile.clone())
+            .or_insert_with(|| DataStoreDelegate::new(profile))
             .clone()
     });
     // SAFETY: Checked private setter (`_delegate` is weak); STORE_DELEGATES keeps the delegate alive.
     let () = unsafe { msg_send![store, set_delegate: &*delegate] };
 }
 
-fn space_of_page(page: usize) -> Option<String> {
+fn profile_of_page(page: usize) -> Option<ProfileId> {
     crate::window::all_controllers()
         .into_iter()
         .find_map(|controller| {
             let web_view =
                 controller.find_web_view(|web_view| page_ref(web_view) as usize == page)?;
-            controller.space_of(&web_view)
+            controller.data_scope_of(&web_view).profile().cloned()
         })
 }
 
@@ -331,13 +332,13 @@ extern "C" fn show(page: Ref, notification: Ref, _client_info: *const c_void) {
         api,
         (api.security_origin_copy_to_string)((api.notification_get_security_origin)(notification)),
     );
-    // Drop notifications from pages whose space has not allowed the origin.
-    let Some(space) = space_of_page(page as usize).filter(|space| {
-        site_permissions::get(space, Permission::Notifications, &origin) == Some(true)
+    // Drop notifications from pages whose profile has not allowed the origin.
+    let Some(profile) = profile_of_page(page as usize).filter(|profile| {
+        site_permissions::get(profile, Permission::Notifications, &origin) == Some(true)
     }) else {
         return;
     };
-    site_permissions::touch(&space, &origin);
+    site_permissions::touch(&profile, &origin);
     let silent = (api.notification_get_alert)(notification) == ALERT_SILENT;
     // Notifications with the same tag replace each other (Notification API spec).
     let identifier = if tag.is_empty() {
@@ -408,7 +409,7 @@ extern "C" fn remove_notification_manager(_manager: Ref, _client_info: *const c_
 
 extern "C" fn clear_notifications(_ids: Ref, _client_info: *const c_void) {}
 
-/// App-wide permission list. Kept empty because per-space permissions go through the data store
+/// App-wide permission list. Kept empty because per-profile permissions go through the data store
 /// delegate. WebKit takes ownership of the returned WKDictionary.
 extern "C" fn notification_permissions(_client_info: *const c_void) -> Ref {
     let Some(api) = api() else {
@@ -510,9 +511,9 @@ impl NotificationCenterDelegate {
     }
 }
 
-/// Delegate for WebKit's private `_WKWebsiteDataStoreDelegate`; supplies the space's notification permissions.
+/// Delegate for WebKit's private `_WKWebsiteDataStoreDelegate`; supplies the profile's notification permissions.
 struct DataStoreDelegateIvars {
-    space: String,
+    profile: ProfileId,
 }
 
 define_class!(
@@ -534,7 +535,7 @@ define_class!(
         ) -> Retained<NSDictionary<NSString, NSNumber>> {
             let dictionary = NSMutableDictionary::<NSString, NSNumber>::new();
             for (origin, allowed) in
-                site_permissions::list(&self.ivars().space, Permission::Notifications)
+                site_permissions::list(&self.ivars().profile, Permission::Notifications)
             {
                 dictionary.insert(&*NSString::from_str(&origin), &*NSNumber::new_bool(allowed));
             }
@@ -544,10 +545,10 @@ define_class!(
 );
 
 impl DataStoreDelegate {
-    fn new(space: &str) -> Retained<Self> {
+    fn new(profile: &ProfileId) -> Retained<Self> {
         let mtm = MainThreadMarker::new().expect("data stores are created on the main thread");
         let this = Self::alloc(mtm).set_ivars(DataStoreDelegateIvars {
-            space: space.to_owned(),
+            profile: profile.clone(),
         });
         // SAFETY: Initializes the freshly allocated object (ivars already set) with NSObject's init.
         unsafe { msg_send![super(this), init] }

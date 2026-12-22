@@ -15,17 +15,18 @@ use objc2_web_kit::WKWebView;
 use super::tabs::Activation;
 use super::{TabId, WindowController};
 use crate::cocoa::{TargetAction, WebViewExt, menu_item};
-use crate::library;
+use crate::space::{DataScope, Scope};
 use crate::webkit::{is_muted, load, set_muted};
+use crate::{library, space};
 
 impl WindowController {
-    fn menu_tab_page(&self, id: TabId) -> Option<(Retained<WKWebView>, Option<String>)> {
+    fn menu_tab_page(&self, id: TabId) -> Option<(Retained<WKWebView>, Scope)> {
         self.ivars()
             .tabs
             .borrow()
             .iter()
             .find(|t| t.id == id)
-            .map(|t| (t.web_view.clone(), t.space.clone()))
+            .map(|t| (t.web_view.clone(), t.scope.clone()))
     }
 
     /// The tab's URL, the saved one while it sleeps or has not loaded yet.
@@ -38,9 +39,10 @@ impl WindowController {
     /// Adds the page items for tab `id`, followed by a separator.
     pub(super) fn add_tab_page_items(&self, menu: &NSMenu, id: TabId) {
         let mtm = self.mtm();
-        let Some((web_view, space)) = self.menu_tab_page(id) else {
+        let Some((web_view, scope)) = self.menu_tab_page(id) else {
             return;
         };
+        let profile = space::data_scope(&scope).profile().cloned();
         let url = self.menu_tab_url(id);
         let mut items: Vec<(String, Sel)> = vec![
             (tr!("window-tab-reload"), sel!(reloadTabMenuItem:)),
@@ -49,8 +51,8 @@ impl WindowController {
         if url.is_some() {
             items.push((tr!("window-tab-copy-url"), sel!(copyTabURLMenuItem:)));
         }
-        if let (Some(url), Some(space)) = (&url, &space) {
-            let title = if library::is_bookmarked(space, url) {
+        if let (Some(url), Some(profile)) = (&url, &profile) {
+            let title = if library::is_bookmarked(profile, url) {
                 tr!("window-tab-remove-bookmark")
             } else {
                 tr!("window-tab-add-bookmark")
@@ -80,15 +82,15 @@ impl WindowController {
 
     /// Opens the tab's URL in a new tab right after it.
     pub(super) fn duplicate_tab(&self, id: TabId) {
-        let (Some(url), Some((_, space))) = (
+        let (Some(url), Some((_, scope))) = (
             self.menu_tab_url(id).and_then(|u| url::Url::parse(&u).ok()),
             self.menu_tab_page(id),
         ) else {
             return;
         };
         self.activate_tab(id);
-        let configuration = self.configuration_for(space.as_deref());
-        let web_view = self.insert_tab_after_active(space, &configuration, Activation::Foreground);
+        let configuration = self.configuration_for(&scope);
+        let web_view = self.insert_tab_after_active(scope, &configuration, Activation::Foreground);
         load(&web_view, &url);
     }
 
@@ -103,9 +105,11 @@ impl WindowController {
     }
 
     pub(super) fn bookmark_tab(&self, id: TabId) {
-        let (Some(url), Some((web_view, Some(space)))) =
-            (self.menu_tab_url(id), self.menu_tab_page(id))
+        let (Some(url), Some((web_view, scope))) = (self.menu_tab_url(id), self.menu_tab_page(id))
         else {
+            return;
+        };
+        let DataScope::Profile(profile) = space::data_scope(&scope) else {
             return;
         };
         let saved = self
@@ -117,7 +121,7 @@ impl WindowController {
             .and_then(|t| t.pending.as_ref().map(|p| p.title.clone()));
         let title =
             saved.unwrap_or_else(|| web_view.page_title().map_or_default(|t| t.to_string()));
-        library::toggle_bookmark(&space, &url, &title);
+        library::toggle_bookmark(&profile, &url, &title);
     }
 
     pub(super) fn mute_tab(&self, id: TabId) {

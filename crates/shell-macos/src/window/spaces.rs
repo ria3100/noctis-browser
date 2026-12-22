@@ -19,11 +19,11 @@ use objc2_app_kit::{
     NSMenu, NSModalResponse, NSPopUpButton, NSResponder, NSStackView, NSTextField, NSTitlePosition,
     NSView,
 };
-use objc2_foundation::{NSDate, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
+use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
 use objc2_web_kit::WKWebsiteDataStore;
 
 use crate::cocoa::{TargetAction, menu_item};
-use crate::space::{self, SYMBOLS, Space, SpaceColor};
+use crate::space::{self, ColorStyle as _, ProfileId, SYMBOLS, Scope, Space, SpaceColor, SpaceId};
 use crate::ui::{is_same_object, secondary_symbol_button, symbol_image};
 use crate::window::sidebar::{FAVICON_SIZE, TabRow};
 use crate::window::space_terminal::space_directory;
@@ -70,7 +70,7 @@ impl Editor {
             None
         } else if !space::is_valid_key(key) {
             Some(tr!("spaces-editor-key-note"))
-        } else if space::key_taken(key, self.space.as_ref().map(|s| s.id.as_str())) {
+        } else if space::key_taken(key, self.space.as_ref().map(|s| &s.id)) {
             Some(tr!("spaces-editor-key-taken"))
         } else if self.space.is_some() && space_directory(key).is_some_and(|dir| dir.exists()) {
             Some(tr!("spaces-editor-key-folder-exists"))
@@ -184,7 +184,7 @@ define_class!(
 );
 
 pub(crate) struct SpaceHeader {
-    pub(crate) id: String,
+    pub(crate) id: SpaceId,
     pub(crate) view: Retained<SpaceHeaderView>,
     icon: Retained<NSImageView>,
     title: Retained<NSTextField>,
@@ -200,7 +200,7 @@ pub(crate) struct AddSpaceRow {
 }
 
 impl WindowController {
-    fn make_space_header(&self, id: &str) -> SpaceHeader {
+    fn make_space_header(&self, id: &SpaceId) -> SpaceHeader {
         let mtm = self.mtm();
         // SAFETY: SpaceHeaderView is an NSBox subclass that is usable after init.
         let view: Retained<SpaceHeaderView> =
@@ -303,7 +303,7 @@ impl WindowController {
         }
     }
 
-    fn space_dot(&self, space_id: &str) -> super::tab_activity::Dot {
+    fn space_dot(&self, space_id: &SpaceId) -> super::tab_activity::Dot {
         if self.space_terminals_working(space_id) {
             super::tab_activity::Dot::Busy
         } else if self.space_terminals_need_attention(space_id) {
@@ -632,7 +632,7 @@ impl WindowController {
 
     pub(crate) fn new_tab_in_space(&self, space: &Space) {
         self.ivars().collapsed_spaces.borrow_mut().remove(&space.id);
-        self.add_tab(Some(space.id.clone()), None);
+        self.add_tab(Scope::Space(space.id.clone()), None);
         self.select_address_bar();
     }
 
@@ -650,7 +650,9 @@ impl WindowController {
             "briefcase",
             color,
             move |name, key, symbol, color| {
-                let created = space::add(name, key, symbol, color);
+                let Ok(created) = space::add(name, key, symbol, color) else {
+                    return;
+                };
                 spaces_changed();
                 this.new_tab_in_space(&created);
             },
@@ -666,15 +668,17 @@ impl WindowController {
             &space.symbol,
             space.color,
             move |name, key, symbol, color| {
-                crate::window::space_terminal::rename_space_directory(&original.key, key);
-                space::update(&Space {
+                let updated = space::update(&Space {
                     name: name.to_owned(),
                     key: key.to_owned(),
                     symbol: symbol.to_owned(),
                     color,
                     ..original.clone()
                 });
-                spaces_changed();
+                if updated.is_ok() {
+                    crate::window::space_terminal::rename_space_directory(&original.key, key);
+                    spaces_changed();
+                }
             },
         );
     }
@@ -836,20 +840,20 @@ impl WindowController {
 
     /// Closes the deleted space's tabs without adding them to the ⌘⇧T reopen list.
     /// If no tab would remain, first opens an empty tab in the first space.
-    fn remove_space_tabs(&self, id: &str) {
+    fn remove_space_tabs(&self, id: &SpaceId) {
         let doomed: Vec<TabId> = self
             .ivars()
             .tabs
             .borrow()
             .iter()
-            .filter(|t| t.space.as_deref() == Some(id))
+            .filter(|t| t.scope.space() == Some(id))
             .map(|t| t.id)
             .collect();
         self.ivars().collapsed_spaces.borrow_mut().remove(id);
         self.ivars()
             .closed_tabs
             .borrow_mut()
-            .retain(|closed| closed.saved.space.as_deref() != Some(id));
+            .retain(|closed| closed.saved.space.as_ref() != Some(id));
         if doomed.is_empty() {
             self.refresh_tab_list();
             return;
@@ -870,7 +874,7 @@ impl WindowController {
             .filter(|t| !t.hidden && doomed.contains(&t.id))
             .count();
         if doomed_shown == shown {
-            self.add_tab(Some(space::first_id()), None);
+            self.add_tab(Scope::Space(space::first_id()), None);
         }
         for id in doomed {
             if let Some((_, tab)) = self.take_tab(id) {
@@ -907,64 +911,56 @@ pub(crate) fn spaces_changed() {
     crate::app::save_all_sessions();
 }
 
-/// Deletes a space: closes its tabs and removes its site data, history and bookmarks.
+/// Deletes a space: closes its tabs and removes what belongs to it. A profile left without spaces
+/// goes too, with its site data, history and bookmarks.
 fn delete_space(mtm: MainThreadMarker, target: &Space) {
-    if !space::remove(&target.id) {
+    let Some(removed) = space::remove(&target.id) else {
         return;
-    }
+    };
     for controller in all_controllers() {
         controller.discard_space_terminals(&target.id);
         controller.remove_space_tabs(&target.id);
     }
-    webkit::forget_space_configuration(&target.id);
-    crate::extensions::forget_space(&target.id);
-    library::remove_space(&target.id);
-    crate::site_permissions::remove_space(&target.id);
+    library::space_removed(&target.id);
     crate::shortcuts::remove_space(&target.id);
-    crate::favicon_cache::clear(Some(&target.id));
     super::recently_closed::forget(Some(&target.id));
     crate::terminal_restore::forget_space(&target.id);
     crate::agent_recipes::space_removed(&target.id);
     super::recipes::recipes_changed();
-    crate::content_blocker::remove_space(&target.id);
     crate::window::tab_groups::remove_space(&target.id);
     crate::agent::space_removed(&target.id);
-    remove_site_data(mtm, &target.id);
+    if let Some(profile) = removed.profile {
+        remove_profile(mtm, &profile.id);
+    }
     spaces_changed();
 }
 
-/// Removes a space's site data. Personal uses the default data store, so only its contents are removed.
-fn remove_site_data(mtm: MainThreadMarker, id: &str) {
+fn remove_profile(mtm: MainThreadMarker, profile: &ProfileId) {
+    webkit::forget_profile_configuration(profile);
+    crate::extensions::forget_profile(profile);
+    library::remove_profile(profile);
+    crate::site_permissions::remove_profile(profile);
+    crate::favicon_cache::clear(Some(profile));
+    crate::content_blocker::remove_profile(profile);
+    remove_site_data(mtm, profile);
+}
+
+fn remove_site_data(mtm: MainThreadMarker, profile: &ProfileId) {
     if crate::profile::is_temporary() {
         return;
     }
-    match webkit::space_store_id(id) {
-        Some(store_id) => {
-            let done = RcBlock::new(|error: *mut objc2_foundation::NSError| {
-                // SAFETY: WebKit calls this on the main thread with an error or nil.
-                if let Some(error) = unsafe { error.as_ref() } {
-                    eprintln!("noctis: could not remove the space's data: {error:?}");
-                }
-            });
-            // SAFETY: Removes the data store after its tabs are closed and configuration dropped; the completion handler runs on the main thread.
-            unsafe {
-                WKWebsiteDataStore::removeDataStoreForIdentifier_completionHandler(
-                    &store_id, &done, mtm,
-                );
-            }
+    let Some(store_id) = webkit::profile_store_id(profile) else {
+        return;
+    };
+    let done = RcBlock::new(|error: *mut objc2_foundation::NSError| {
+        // SAFETY: WebKit calls this on the main thread with an error or nil.
+        if let Some(error) = unsafe { error.as_ref() } {
+            eprintln!("noctis: could not remove the profile's data: {error:?}");
         }
-        None => {
-            // SAFETY: Removes all data types from the default data store.
-            unsafe {
-                let store = WKWebsiteDataStore::defaultDataStore(mtm);
-                let done = RcBlock::new(|| {});
-                store.removeDataOfTypes_modifiedSince_completionHandler(
-                    &WKWebsiteDataStore::allWebsiteDataTypes(mtm),
-                    &NSDate::distantPast(),
-                    &done,
-                );
-            }
-        }
+    });
+    // SAFETY: Removes the data store after its tabs are closed and configuration dropped; the completion handler runs on the main thread.
+    unsafe {
+        WKWebsiteDataStore::removeDataStoreForIdentifier_completionHandler(&store_id, &done, mtm);
     }
 }
 
@@ -973,13 +969,13 @@ fn remove_site_data(mtm: MainThreadMarker, id: &str) {
 fn split_ordered<'a>(
     tabs: &'a [Tab],
     rows: &'a [TabRow],
-    space: &str,
+    space: &SpaceId,
     split: Option<(TabId, TabId)>,
 ) -> Vec<(&'a Tab, &'a TabRow)> {
     let mut entries: Vec<(&Tab, &TabRow)> = tabs
         .iter()
         .zip(rows.iter())
-        .filter(|(tab, _)| tab.space.as_deref() == Some(space))
+        .filter(|(tab, _)| tab.scope.space() == Some(space))
         .collect();
     let Some((left, right)) = split else {
         return entries;

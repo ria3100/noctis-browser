@@ -4,7 +4,7 @@
 
 //! HTTPS-only mode: top-level `http` loads are opened over `https`
 //! (`noctis_core::https_only::upgrade`). When that fails, or the site sends the load back to
-//! `http`, a warning page offers to continue over `http`; the window remembers that per space as
+//! `http`, a warning page offers to continue over `http`; the window remembers that per profile as
 //! a site permission (in private windows, until the window closes). Agents operating a tab can't
 //! continue; they are told the load stopped.
 
@@ -17,7 +17,6 @@ use block2::RcBlock;
 use objc2::rc::{Retained, Weak};
 use objc2_foundation::{NSError, NSString, NSTimer, NSURL, NSURLErrorCancelled, NSUserDefaults};
 
-use crate::site_permissions::{self, Permission};
 use objc2_web_kit::{WKNavigation, WKNavigationAction, WKNavigationType, WKWebView};
 use url::Url;
 
@@ -34,9 +33,6 @@ const DEFAULTS_ENABLED: &str = "HttpsOnly";
 /// Seconds an upgraded load may go without committing before it counts as failed; sites without
 /// `https` often never answer on its port.
 const UPGRADE_TIMEOUT: f64 = 10.0;
-
-/// Hosts allowed over `http` before this was kept per space; moved into every space at launch.
-const LEGACY_DEFAULTS_ALLOWED: &str = "HttpsOnlyAllowedHosts";
 
 /// A load this mode moved to `https`.
 struct Upgrade {
@@ -85,29 +81,6 @@ pub(crate) fn set_enabled(on: bool) {
 
 fn key(web_view: &WKWebView) -> usize {
     std::ptr::from_ref(web_view) as usize
-}
-
-/// Moves sites allowed over `http` from the old app-wide list into every space's permissions.
-pub(crate) fn migrate_legacy_allowed() {
-    if crate::profile::is_temporary() {
-        return;
-    }
-    let defaults = NSUserDefaults::standardUserDefaults();
-    let key = NSString::from_str(LEGACY_DEFAULTS_ALLOWED);
-    let Some(hosts) = defaults.stringArrayForKey(&key) else {
-        return;
-    };
-    for space in crate::space::all() {
-        for host in &hosts {
-            site_permissions::set(
-                &space.id,
-                Permission::InsecureHttp,
-                &format!("http://{host}"),
-                true,
-            );
-        }
-    }
-    defaults.removeObjectForKey(&key);
 }
 
 /// The site permission key of an `http` URL, e.g. `http://example.com:8080`.

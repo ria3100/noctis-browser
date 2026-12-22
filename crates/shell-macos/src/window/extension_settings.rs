@@ -24,7 +24,8 @@ use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 use super::WindowController;
 use super::settings_window::{Row, Section};
 use crate::cocoa::TargetAction;
-use crate::extensions::{self, Installed, PRIVATE_KEY, Source, install};
+use crate::extensions::{self, Installed, Source, install};
+use crate::space::DataScope;
 
 /// Size of the icon next to an extension's name.
 const ICON_SIZE: f64 = 16.0;
@@ -190,7 +191,7 @@ impl WindowController {
         let spaces = crate::space::all();
         let enabled: Vec<String> = spaces
             .iter()
-            .filter(|space| entry.is_enabled(&space.id))
+            .filter(|space| entry.is_enabled(&DataScope::Profile(space.profile.clone())))
             .map(|space| space.name.clone())
             .collect();
         let all = enabled.len() == spaces.len();
@@ -225,8 +226,8 @@ impl WindowController {
             return;
         };
         if sender.indexOfSelectedItem() == 0 {
-            for space in crate::space::all() {
-                extensions::set_enabled(id, &space.id, true);
+            for profile in crate::space::profiles() {
+                extensions::set_enabled(id, &DataScope::Profile(profile), true);
             }
         } else {
             self.choose_extension_spaces(id);
@@ -252,7 +253,7 @@ impl WindowController {
         let list = NSStackView::new(mtm);
         list.setOrientation(objc2_app_kit::NSUserInterfaceLayoutOrientation::Vertical);
         list.setAlignment(objc2_app_kit::NSLayoutAttribute::Leading);
-        let boxes: Vec<(String, Retained<NSButton>)> = spaces
+        let boxes: Vec<(DataScope, Retained<NSButton>)> = spaces
             .iter()
             .map(|space| {
                 // SAFETY: A checkbox without a target or action.
@@ -264,13 +265,14 @@ impl WindowController {
                         mtm,
                     )
                 };
-                check.setState(if entry.is_enabled(&space.id) {
+                let scope = DataScope::Profile(space.profile.clone());
+                check.setState(if entry.is_enabled(&scope) {
                     objc2_app_kit::NSControlStateValueOn
                 } else {
                     objc2_app_kit::NSControlStateValueOff
                 });
                 list.addArrangedSubview(&check);
-                (space.id.clone(), check)
+                (scope, check)
             })
             .collect();
         list.setFrameSize(list.fittingSize());
@@ -279,9 +281,9 @@ impl WindowController {
         let this = self.retain();
         self.present_alert_sheet(&alert, move |response| {
             if response == NSAlertFirstButtonReturn {
-                for (space, check) in &boxes {
+                for (scope, check) in &boxes {
                     let on = check.state() == objc2_app_kit::NSControlStateValueOn;
-                    extensions::set_enabled(&id, space, on);
+                    extensions::set_enabled(&id, scope, on);
                 }
             }
             this.refresh_extension_settings();
@@ -358,7 +360,7 @@ impl WindowController {
         let identifier = sender.identifier().map_or_default(|i| i.to_string());
         let parts: Vec<&str> = identifier.splitn(3, ':').collect();
         match parts.as_slice() {
-            [KIND_PRIVATE, id] => extensions::set_enabled(id, PRIVATE_KEY, on),
+            [KIND_PRIVATE, id] => extensions::set_enabled(id, &DataScope::Private, on),
             [KIND_PINNED, id] => extensions::set_pinned(id, on),
             _ => {}
         }
@@ -458,12 +460,8 @@ impl WindowController {
         let Some(front) = super::front_controller() else {
             return;
         };
-        let key = if front.is_private() {
-            PRIVATE_KEY.to_owned()
-        } else {
-            front.current_space().unwrap_or_default()
-        };
-        let url = extensions::contexts(&key)
+        let scope = front.current_scope();
+        let url = extensions::contexts(&crate::space::data_scope(&scope))
             .into_iter()
             .find(|(entry, _)| entry.id == id)
             // SAFETY: Reads properties of a loaded extension context.
@@ -477,8 +475,7 @@ impl WindowController {
             );
             return;
         };
-        let space = (key != PRIVATE_KEY).then_some(key);
-        front.add_tab(space, Some(&url));
+        front.add_tab(scope, Some(&url));
         if let Some(window) = front.window() {
             window.makeKeyAndOrderFront(None);
         }

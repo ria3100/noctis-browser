@@ -18,6 +18,7 @@ use objc2_foundation::{NSRect, NSSize, NSString};
 use super::{ClientRow, TourController, WINDOW_WIDTH, preview};
 use crate::agent::client_config::{self, Client};
 use crate::cocoa::button;
+use crate::space::ColorStyle as _;
 use crate::ui::form;
 use crate::ui::{FlippedView, symbol_image};
 

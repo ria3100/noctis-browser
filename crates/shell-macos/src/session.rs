@@ -7,6 +7,7 @@
 
 use std::path::PathBuf;
 
+use crate::space::SpaceId;
 use objc2::Message;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
@@ -21,7 +22,7 @@ pub struct SavedTab {
     pub url: String,
     pub title: String,
     /// `None` for tabs saved without a space.
-    pub space: Option<String>,
+    pub space: Option<SpaceId>,
     /// Back/forward history (WKWebView `interactionState`).
     pub state: Option<Retained<NSData>>,
     pub pinned: bool,
@@ -44,7 +45,7 @@ pub struct SavedTerminal {
 pub struct SavedWindow {
     pub tabs: Vec<SavedTab>,
     pub active: usize,
-    pub collapsed: Vec<String>,
+    pub collapsed: Vec<SpaceId>,
     /// In NSWindow `stringWithSavedFrame` format.
     pub frame: Option<String>,
     /// `None` if not saved; NSUserDefaults is used instead.
@@ -56,7 +57,7 @@ pub struct SavedWindow {
     pub split: Option<(usize, usize)>,
     pub split_ratio: Option<f64>,
     /// Space terminals by space ID, in strip order, saved at quit.
-    pub space_terminals: Vec<(String, SavedTerminal)>,
+    pub space_terminals: Vec<(SpaceId, SavedTerminal)>,
 }
 
 /// Whether tabs were ever saved (Noctis was used before).
@@ -100,7 +101,7 @@ fn tab_dictionary(tab: &SavedTab) -> Retained<AnyObject> {
         entries.push(("state", object(state.clone())));
     }
     if let Some(space) = &tab.space {
-        entries.push(("space", object(NSString::from_str(space))));
+        entries.push(("space", object(NSString::from_str(space.as_str()))));
     }
     if tab.pinned {
         entries.push(("pinned", object(NSNumber::numberWithBool(true))));
@@ -143,11 +144,9 @@ fn read_tab(tab: &AnyObject) -> Option<SavedTab> {
         .and_then(|t| t.downcast::<NSString>().ok())
         .map_or_default(|t| t.to_string());
     let state = get(tab, "state").and_then(|s| s.downcast::<NSData>().ok());
-    // Older files store this under the `workspace` key.
     let space = get(tab, "space")
-        .or_else(|| get(tab, "workspace"))
         .and_then(|w| w.downcast::<NSString>().ok())
-        .map(|w| w.to_string());
+        .map(|w| SpaceId::new(w.to_string()));
     let pinned = get(tab, "pinned")
         .and_then(|p| p.downcast::<NSNumber>().ok())
         .is_some_and(|p| p.boolValue());
@@ -200,7 +199,7 @@ pub fn save(windows: &[SavedWindow]) {
             let collapsed: Vec<Retained<NSString>> = window
                 .collapsed
                 .iter()
-                .map(|id| NSString::from_str(id))
+                .map(|id| NSString::from_str(id.as_str()))
                 .collect();
             let mut entries = vec![
                 ("tabs", object(NSArray::from_retained_slice(&tabs))),
@@ -233,7 +232,7 @@ pub fn save(windows: &[SavedWindow]) {
                 let terminals: Vec<Retained<AnyObject>> = window
                     .space_terminals
                     .iter()
-                    .map(|(space, terminal)| terminal_dictionary(terminal, Some(space)))
+                    .map(|(space, terminal)| terminal_dictionary(terminal, Some(space.as_str())))
                     .collect();
                 entries.push((
                     "spaceTerminals",
@@ -295,29 +294,21 @@ pub fn load() -> Vec<SavedWindow> {
                 .unwrap_or(0);
             let split = split_pair(&window, read.len())
                 .and_then(|(left, right)| Some((kept_index(left)?, kept_index(right)?)));
-            let mut tabs: Vec<SavedTab> = read.into_iter().flatten().collect();
+            let tabs: Vec<SavedTab> = read.into_iter().flatten().collect();
             let collapsed = get(&window, "collapsed")
                 .and_then(|c| c.downcast::<NSArray>().ok())
                 .map_or_default(|c| {
                     c.iter()
-                        .filter_map(|id| id.downcast::<NSString>().ok().map(|id| id.to_string()))
+                        .filter_map(|id| {
+                            id.downcast::<NSString>()
+                                .ok()
+                                .map(|id| SpaceId::new(id.to_string()))
+                        })
                         .collect()
                 });
             let frame = get(&window, "frame")
                 .and_then(|f| f.downcast::<NSString>().ok())
                 .map(|f| f.to_string());
-            let flag = |key| {
-                get(&window, key)
-                    .and_then(|v| v.downcast::<NSNumber>().ok())
-                    .is_some_and(|v| v.boolValue())
-            };
-            // Older files store chat/terminal per window; apply them to the active tab.
-            let legacy = tabs.iter().all(|t| !t.chat && !t.terminal);
-            let last = tabs.len().saturating_sub(1);
-            if legacy && let Some(tab) = tabs.get_mut(active.min(last)) {
-                tab.chat = flag("chat");
-                tab.terminal = flag("terminal");
-            }
             let number = |key| {
                 get(&window, key)
                     .and_then(|v| v.downcast::<NSNumber>().ok())
@@ -334,7 +325,7 @@ pub fn load() -> Vec<SavedWindow> {
                         .iter()
                         .filter_map(|t| {
                             let space = get(&t, "space")?.downcast::<NSString>().ok()?;
-                            Some((space.to_string(), read_terminal(&t)))
+                            Some((SpaceId::new(space.to_string()), read_terminal(&t)))
                         })
                         .collect()
                 });

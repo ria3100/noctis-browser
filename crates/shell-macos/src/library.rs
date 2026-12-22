@@ -4,10 +4,11 @@
 
 //! History and bookmark storage (noctis-storage) and their list windows.
 //!
-//! Stored per space in ~/Library/Application Support/noctis/: Personal uses library.sqlite3,
-//! other spaces library-<ID>.sqlite3. With NOCTIS_TEMPORARY_PROFILE the data lives in memory only.
+//! Stored per profile in ~/Library/Application Support/noctis/library-<profile ID>.sqlite3. With
+//! NOCTIS_TEMPORARY_PROFILE the data lives in memory only.
 
 use crate::cocoa::{TargetAction, button, menu_item};
+use crate::space::{ProfileId, SpaceId};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -49,37 +50,32 @@ const COLUMN_URL: &str = "url";
 const COLUMN_TIME: &str = "time";
 
 thread_local! {
-    static STORAGE: RefCell<HashMap<String, Storage>> = RefCell::new(HashMap::new());
+    static STORAGE: RefCell<HashMap<ProfileId, Storage>> = RefCell::new(HashMap::new());
     static HISTORY_WINDOW: OnceCell<Retained<LibraryWindow>> = const { OnceCell::new() };
     static BOOKMARKS_WINDOW: OnceCell<Retained<LibraryWindow>> = const { OnceCell::new() };
 }
 
 /// `None` means in-memory.
-fn path(space: &str) -> Option<PathBuf> {
+fn path(profile: &ProfileId) -> Option<PathBuf> {
     if crate::profile::is_temporary() {
         return None;
     }
     let home = std::env::var_os("HOME")?;
-    let name = if space == crate::space::PERSONAL_ID {
-        "library.sqlite3".to_owned()
-    } else {
-        format!("library-{space}.sqlite3")
-    };
     Some(
         PathBuf::from(home)
             .join("Library/Application Support/noctis")
-            .join(name),
+            .join(format!("library-{profile}.sqlite3")),
     )
 }
 
 /// A library that fails to open is retried on the next call.
-pub fn with_storage<R>(space: &str, f: impl FnOnce(&Storage) -> R) -> Option<R> {
+pub fn with_storage<R>(profile: &ProfileId, f: impl FnOnce(&Storage) -> R) -> Option<R> {
     STORAGE.with(|cell| {
         let mut libraries = cell.borrow_mut();
-        if !libraries.contains_key(space) {
-            match Storage::open(path(space).as_deref()) {
+        if !libraries.contains_key(profile) {
+            match Storage::open(path(profile).as_deref()) {
                 Ok(storage) => {
-                    libraries.insert(space.to_owned(), storage);
+                    libraries.insert(profile.clone(), storage);
                 }
                 Err(error) => {
                     eprintln!("noctis: could not open history: {error}");
@@ -87,26 +83,35 @@ pub fn with_storage<R>(space: &str, f: impl FnOnce(&Storage) -> R) -> Option<R> 
                 }
             }
         }
-        libraries.get(space).map(f)
+        libraries.get(profile).map(f)
     })
 }
 
-pub fn remove_space(space: &str) {
-    STORAGE.with(|cell| cell.borrow_mut().remove(space));
-    if let Some(path) = path(space) {
+/// The library of `space`'s profile.
+pub fn with_space_storage<R>(space: &SpaceId, f: impl FnOnce(&Storage) -> R) -> Option<R> {
+    with_storage(&crate::space::profile_of(space)?, f)
+}
+
+/// Closes the list windows showing `space`.
+pub fn space_removed(space: &SpaceId) {
+    for cell in [&HISTORY_WINDOW, &BOOKMARKS_WINDOW] {
+        if let Some(window) = cell.with(|cell| cell.get().cloned())
+            && window.ivars().space.borrow().as_ref() == Some(space)
+            && let Some(panel) = window.ivars().window.get()
+        {
+            panel.close();
+        }
+    }
+}
+
+pub fn remove_profile(profile: &ProfileId) {
+    STORAGE.with(|cell| cell.borrow_mut().remove(profile));
+    if let Some(path) = path(profile) {
         // Also remove SQLite's WAL and shared-memory files.
         for suffix in ["", "-wal", "-shm"] {
             let mut file = path.clone().into_os_string();
             file.push(suffix);
             let _ = std::fs::remove_file(file);
-        }
-    }
-    for cell in [&HISTORY_WINDOW, &BOOKMARKS_WINDOW] {
-        if let Some(window) = cell.with(|cell| cell.get().cloned())
-            && *window.ivars().space.borrow() == space
-            && let Some(panel) = window.ivars().window.get()
-        {
-            panel.close();
         }
     }
 }
@@ -123,11 +128,11 @@ fn is_recordable(url: &str) -> bool {
     url.starts_with("http://") || url.starts_with("https://") || url.starts_with("file://")
 }
 
-pub fn record_visit(space: &str, url: &str, title: &str) {
+pub fn record_visit(profile: &ProfileId, url: &str, title: &str) {
     if !is_recordable(url) {
         return;
     }
-    with_storage(space, |s| {
+    with_storage(profile, |s| {
         if let Err(error) = s.record_visit(url, title, now()) {
             eprintln!("noctis: could not save history: {error}");
         }
@@ -136,11 +141,11 @@ pub fn record_visit(space: &str, url: &str, title: &str) {
 }
 
 /// Records the title learned after the page loads.
-pub fn update_title(space: &str, url: &str, title: &str) {
+pub fn update_title(profile: &ProfileId, url: &str, title: &str) {
     if !is_recordable(url) {
         return;
     }
-    with_storage(space, |s| {
+    with_storage(profile, |s| {
         if let Err(error) = s.update_title(url, title) {
             eprintln!("noctis: could not save history: {error}");
         }
@@ -148,7 +153,7 @@ pub fn update_title(space: &str, url: &str, title: &str) {
     refresh_history_window();
 }
 
-pub fn show_history(mtm: MainThreadMarker, space: &str) {
+pub fn show_history(mtm: MainThreadMarker, space: &SpaceId) {
     let window = HISTORY_WINDOW.with(|cell| {
         cell.get_or_init(|| LibraryWindow::new(mtm, Kind::History))
             .clone()
@@ -156,7 +161,7 @@ pub fn show_history(mtm: MainThreadMarker, space: &str) {
     window.show(space);
 }
 
-pub fn show_bookmarks(mtm: MainThreadMarker, space: &str) {
+pub fn show_bookmarks(mtm: MainThreadMarker, space: &SpaceId) {
     let window = BOOKMARKS_WINDOW.with(|cell| {
         cell.get_or_init(|| LibraryWindow::new(mtm, Kind::Bookmarks))
             .clone()
@@ -172,13 +177,13 @@ pub fn spaces_changed() {
     }
 }
 
-/// Clears history visited since `since` (all of it when `None`) from `space`, or every space.
-pub(crate) fn clear_history_in(space: Option<&str>, since: Option<i64>) {
-    for each in crate::space::all() {
-        if space.is_some_and(|s| s != each.id) {
+/// Clears history visited since `since` (all of it when `None`) from `profile`, or every profile.
+pub(crate) fn clear_history_in(profile: Option<&ProfileId>, since: Option<i64>) {
+    for each in crate::space::profiles() {
+        if profile.is_some_and(|p| *p != each) {
             continue;
         }
-        if let Some(Err(error)) = with_storage(&each.id, |s| s.clear_history(since)) {
+        if let Some(Err(error)) = with_storage(&each, |s| s.clear_history(since)) {
             eprintln!("noctis: could not clear history: {error}");
         }
     }
@@ -217,17 +222,17 @@ pub fn is_bookmarkable(url: &str) -> bool {
     is_recordable(url)
 }
 
-pub fn is_bookmarked(space: &str, url: &str) -> bool {
-    with_storage(space, |s| s.is_bookmarked(url))
+pub fn is_bookmarked(profile: &ProfileId, url: &str) -> bool {
+    with_storage(profile, |s| s.is_bookmarked(url))
         .and_then(Result::ok)
         .unwrap_or(false)
 }
 
-pub fn toggle_bookmark(space: &str, url: &str, title: &str) {
+pub fn toggle_bookmark(profile: &ProfileId, url: &str, title: &str) {
     if !is_bookmarkable(url) {
         return;
     }
-    let result = with_storage(space, |s| -> Result<(), noctis_storage::Error> {
+    let result = with_storage(profile, |s| -> Result<(), noctis_storage::Error> {
         if s.is_bookmarked(url)? {
             s.remove_bookmark(url)
         } else {
@@ -241,8 +246,8 @@ pub fn toggle_bookmark(space: &str, url: &str, title: &str) {
 }
 
 /// In insertion order.
-pub fn bookmarks(space: &str) -> Vec<noctis_storage::Bookmark> {
-    with_storage(space, |s| s.bookmarks(""))
+pub fn bookmarks(profile: &ProfileId) -> Vec<noctis_storage::Bookmark> {
+    with_storage(profile, |s| s.bookmarks(""))
         .and_then(Result::ok)
         .unwrap_or_default()
 }
@@ -334,7 +339,7 @@ fn group_by_site(entries: Vec<Row>) -> Vec<Row> {
 #[derive(Default)]
 pub struct Ivars {
     kind: Kind,
-    space: RefCell<String>,
+    space: RefCell<Option<SpaceId>>,
     window: OnceCell<Retained<NSWindow>>,
     table: OnceCell<Retained<NSTableView>>,
     search: OnceCell<Retained<NSSearchField>>,
@@ -596,8 +601,8 @@ impl LibraryWindow {
         unsafe { msg_send![super(this), init] }
     }
 
-    fn show(&self, space: &str) {
-        space.clone_into(&mut self.ivars().space.borrow_mut());
+    fn show(&self, space: &SpaceId) {
+        *self.ivars().space.borrow_mut() = Some(space.clone());
         let window = self.ivars().window.get_or_init(|| self.make_window());
         self.refresh_title();
         self.reload();
@@ -608,14 +613,20 @@ impl LibraryWindow {
     }
 
     fn with_library<R>(&self, f: impl FnOnce(&Storage) -> R) -> Option<R> {
-        with_storage(&self.ivars().space.borrow(), f)
+        let space = self.ivars().space.borrow().clone()?;
+        with_space_storage(&space, f)
     }
 
     fn refresh_title(&self) {
         let Some(window) = self.ivars().window.get() else {
             return;
         };
-        let space = crate::space::get(&self.ivars().space.borrow());
+        let space = self
+            .ivars()
+            .space
+            .borrow()
+            .as_ref()
+            .and_then(crate::space::get);
         let title = match (self.ivars().kind, space) {
             (Kind::History, Some(space)) => tr!("library-history-in-space", space = space.name),
             (Kind::Bookmarks, Some(space)) => {

@@ -22,6 +22,7 @@ use super::{WindowController, all_controllers};
 use crate::agent::{self, SessionId};
 use crate::agent_recipes::{self, LocalNow, Recipe};
 use crate::cocoa::{menu_item, set_represented_object};
+use crate::space::SpaceId;
 
 /// Interval in seconds for checking schedules and running recipes.
 const TICK_SECONDS: f64 = 5.0;
@@ -178,11 +179,11 @@ pub(crate) fn recipes_changed() {
 
 /// Fills `menu` with recipes (only those of `space` when given). Items use the runRecipe:
 /// action with the recipe ID as representedObject.
-pub(crate) fn fill_recipe_menu(menu: &NSMenu, space: Option<&str>, mtm: MainThreadMarker) {
+pub(crate) fn fill_recipe_menu(menu: &NSMenu, space: Option<&SpaceId>, mtm: MainThreadMarker) {
     menu.removeAllItems();
     let recipes: Vec<Recipe> = agent_recipes::recipes()
         .into_iter()
-        .filter(|r| space.is_none_or(|s| r.space == s))
+        .filter(|r| space.is_none_or(|s| r.space == *s))
         .collect();
     if recipes.is_empty() {
         let item = menu_item(mtm, &tr!("recipes-menu-none"), None, "");
