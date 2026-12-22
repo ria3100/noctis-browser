@@ -286,7 +286,18 @@ fn clear_browsing_data(
             crate::space::all()
                 .iter()
                 .filter(|each| space.is_none_or(|s| s == each.id))
-                .map(|each| crate::webkit::space_data_store(mtm, &each.id)),
+                .map(|each| {
+                    // The temporary profile's stores are not persistent: only the configuration
+                    // holds the one its pages use.
+                    if crate::profile::is_temporary() {
+                        // SAFETY: Getter of a configuration on the main thread.
+                        unsafe {
+                            crate::webkit::space_configuration(mtm, &each.id).websiteDataStore()
+                        }
+                    } else {
+                        crate::webkit::space_data_store(mtm, &each.id)
+                    }
+                }),
         );
         if space.is_none_or(|s| s == crate::space::PERSONAL_ID) {
             stores.extend(crate::extensions::personal_pages_store(mtm));
