@@ -9,12 +9,9 @@
     {
       "layers" : [
         {
-          "blend-mode" : "normal",
-          "fill" : "none",
-          "glass" : true,
           "hidden" : false,
-          "image-name" : "Vector.png",
-          "name" : "Vector",
+          "image-name" : "Vector 2.png",
+          "name" : "Vector 2",
           "position" : {
             "scale" : 0.3,
             "translation-in-points" : [
