@@ -5,7 +5,8 @@
 #
 # Builds the release disk image target/release/Noctis-<version>.dmg from a clean work tree:
 # release build, Developer ID signature (inside out), disk image, its signature, notarization,
-# stapling and a Gatekeeper check, then prints its SHA-256. Publishing and tagging are done by hand
+# stapling and a Gatekeeper check, then prints its SHA-256 and writes the cask with it to
+# target/release/noctis.rb. Publishing and tagging are done by hand
 # (docs/RELEASING.md). Run in the Nix devShell: nix develop -c scripts/release.sh
 #
 # Usage: scripts/release.sh [--identity <name>] [--notary-profile <name>]
@@ -98,4 +99,11 @@ else
     xcrun stapler staple "$dmg"
     spctl --assess --type open --context context:primary-signature --verbose "$dmg"
 fi
-shasum -a 256 "$dmg"
+sha256="$(shasum -a 256 "$dmg" | cut -d' ' -f1)"
+echo "$sha256  $dmg"
+if ! $unsigned; then
+    # The cask for the tap, with this release's version and checksum.
+    sed -e "s/^  version \".*\"$/  version \"$version\"/" -e "s/^  sha256 \".*\"$/  sha256 \"$sha256\"/" \
+        packaging/homebrew/noctis.rb >target/release/noctis.rb
+    echo "target/release/noctis.rb"
+fi
