@@ -82,6 +82,7 @@ window-new-tab-page-delete = Supprimer
 window-new-tab-page-done = Terminé
 window-new-tab-page-cancel = Annuler
 window-new-tab-page-name = Nom
+window-new-tab-page-url = URL
 
 window-ai-summarize-page =
     { $known ->

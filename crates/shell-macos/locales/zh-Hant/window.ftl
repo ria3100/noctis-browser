@@ -82,6 +82,7 @@ window-new-tab-page-delete = 刪除
 window-new-tab-page-done = 完成
 window-new-tab-page-cancel = 取消
 window-new-tab-page-name = 名稱
+window-new-tab-page-url = URL
 
 window-ai-summarize-page =
     { $known ->

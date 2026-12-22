@@ -5,6 +5,7 @@ sidebar-unpin-tab = Tab lösen
 sidebar-web-page = Webseite
 sidebar-width = Breite der Seitenleiste
 sidebar-cancel = Abbrechen
+sidebar-ok = OK
 sidebar-expand = Aufklappen
 sidebar-collapse = Zuklappen
 

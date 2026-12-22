@@ -80,6 +80,7 @@ window-new-tab-page-delete = 削除
 window-new-tab-page-done = 完了
 window-new-tab-page-cancel = キャンセル
 window-new-tab-page-name = 名前
+window-new-tab-page-url = URL
 
 window-ai-summarize-page =
     { $known ->

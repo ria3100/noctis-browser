@@ -5,6 +5,7 @@ sidebar-unpin-tab = 取消固定标签页
 sidebar-web-page = 网页
 sidebar-width = 边栏宽度
 sidebar-cancel = 取消
+sidebar-ok = 好
 sidebar-expand = 展开
 sidebar-collapse = 折叠
 

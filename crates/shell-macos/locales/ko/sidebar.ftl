@@ -5,6 +5,7 @@ sidebar-unpin-tab = 탭 고정 해제
 sidebar-web-page = 웹 페이지
 sidebar-width = 사이드바 너비
 sidebar-cancel = 취소
+sidebar-ok = 확인
 sidebar-expand = 펼치기
 sidebar-collapse = 접기
 

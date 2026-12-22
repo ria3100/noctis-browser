@@ -5,6 +5,7 @@ sidebar-unpin-tab = Sblocca pannello
 sidebar-web-page = Pagina web
 sidebar-width = Larghezza barra laterale
 sidebar-cancel = Annulla
+sidebar-ok = OK
 sidebar-expand = Espandi
 sidebar-collapse = Comprimi
 

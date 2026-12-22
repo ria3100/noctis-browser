@@ -5,6 +5,7 @@ sidebar-unpin-tab = No fijar pestaña
 sidebar-web-page = Página web
 sidebar-width = Anchura de la barra lateral
 sidebar-cancel = Cancelar
+sidebar-ok = Aceptar
 sidebar-expand = Expandir
 sidebar-collapse = Contraer
 

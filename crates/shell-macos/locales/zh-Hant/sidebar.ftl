@@ -5,6 +5,7 @@ sidebar-unpin-tab = 取消固定標籤頁
 sidebar-web-page = 網頁
 sidebar-width = 側邊欄寬度
 sidebar-cancel = 取消
+sidebar-ok = 好
 sidebar-expand = 展開
 sidebar-collapse = 收合
 

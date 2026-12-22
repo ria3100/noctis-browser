@@ -5,6 +5,7 @@ sidebar-unpin-tab = Unpin Tab
 sidebar-web-page = Web page
 sidebar-width = Sidebar width
 sidebar-cancel = Cancel
+sidebar-ok = OK
 sidebar-expand = Expand
 sidebar-collapse = Collapse
 

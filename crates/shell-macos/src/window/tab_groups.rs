@@ -239,7 +239,7 @@ impl WindowController {
         let field = NSTextField::textFieldWithString(&NSString::from_str(initial), mtm);
         field.setFrameSize(NSSize::new(NAME_FIELD_WIDTH, 22.0));
         alert.setAccessoryView(Some(&field));
-        alert.addButtonWithTitle(&NSString::from_str("OK"));
+        alert.addButtonWithTitle(&NSString::from_str(&tr!("sidebar-ok")));
         alert
             .addButtonWithTitle(&NSString::from_str(&tr!("sidebar-cancel")))
             .setKeyEquivalent(&NSString::from_str("\u{1b}"));

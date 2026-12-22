@@ -5,6 +5,7 @@ sidebar-unpin-tab = Détacher l’onglet
 sidebar-web-page = Page web
 sidebar-width = Largeur de la barre latérale
 sidebar-cancel = Annuler
+sidebar-ok = OK
 sidebar-expand = Développer
 sidebar-collapse = Réduire
 

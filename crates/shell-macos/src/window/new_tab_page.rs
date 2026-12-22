@@ -406,7 +406,7 @@ impl NewTabPage {
             NSSize::new(280.0, 24.0),
         ));
         let address = NSTextField::new(mtm);
-        address.setPlaceholderString(Some(&NSString::from_str("URL")));
+        address.setPlaceholderString(Some(&NSString::from_str(&tr!("window-new-tab-page-url"))));
         address.setFrame(NSRect::new(
             NSPoint::new(0.0, 32.0),
             NSSize::new(280.0, 24.0),

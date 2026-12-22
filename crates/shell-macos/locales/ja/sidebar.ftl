@@ -5,6 +5,7 @@ sidebar-unpin-tab = ピン留めを外す
 sidebar-web-page = Web ページ
 sidebar-width = サイドバーの幅
 sidebar-cancel = キャンセル
+sidebar-ok = OK
 sidebar-expand = 開く
 sidebar-collapse = たたむ
 

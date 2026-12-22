@@ -5,6 +5,7 @@ sidebar-unpin-tab = Desafixar Aba
 sidebar-web-page = Página web
 sidebar-width = Largura da barra lateral
 sidebar-cancel = Cancelar
+sidebar-ok = OK
 sidebar-expand = Expandir
 sidebar-collapse = Recolher
 
