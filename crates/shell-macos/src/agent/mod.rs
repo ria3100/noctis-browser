@@ -266,11 +266,11 @@ pub(crate) fn load_sessions() {
         .collect();
     saved.sort_by_key(|s| s.created);
     let spaces: Vec<String> = crate::space::all().into_iter().map(|w| w.id).collect();
+    // Sessions of unknown spaces are skipped, not deleted: deleting a space removes its sessions
+    // (`space_removed`), and spaces that fail to load must not take their conversations with them.
     for session in saved {
         if spaces.contains(&session.space) {
             insert_session(session);
-        } else {
-            process::remove_data(&session.key, session.kind, session.conversation.as_deref());
         }
     }
 }
