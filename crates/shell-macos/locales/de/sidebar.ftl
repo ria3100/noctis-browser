@@ -1,6 +1,4 @@
 sidebar-new-tab = Neuer Tab
-sidebar-show-all-spaces = Alle Spaces zeigen
-sidebar-show-one-space = Nur den aktuellen Space zeigen
 sidebar-close-tab = Tab schließen
 sidebar-pin-tab = Tab fixieren
 sidebar-unpin-tab = Tab lösen

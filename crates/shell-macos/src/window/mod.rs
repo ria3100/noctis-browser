@@ -473,9 +473,6 @@ pub(crate) struct Ivars {
     /// What the tab list showed when last laid out, and where lists were scrolled to (not saved).
     list_key: RefCell<Option<sidebar_order::ListKey>>,
     list_positions: RefCell<std::collections::HashMap<sidebar_order::ListKey, f64>>,
-    sidebar_mode_button: OnceCell<Retained<NSButton>>,
-    /// Ends the row of space icons before the view button; active while that shows.
-    strip_beside_mode: OnceCell<Retained<NSLayoutConstraint>>,
     /// Incremented per translation, to discard results for pages that changed meanwhile.
     translation_generation: Cell<u64>,
     /// Selected match (1-based) and match count.

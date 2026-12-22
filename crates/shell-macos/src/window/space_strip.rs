@@ -3,14 +3,15 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The row of space icons at the bottom of the sidebar: every space of every profile, grouped by
-//! profile, then a button for a new space. Clicking an icon makes its space current; the row
-//! scrolls sideways when it does not fit and keeps the current space in view.
+//! profile, and after it a button for a new space fixed at the sidebar's edge. Clicking an icon
+//! makes its space current; the row scrolls sideways when it does not fit and keeps the current
+//! space in view. Its context menus switch between the one-space and all-spaces views.
 
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadOnly, sel};
 use objc2_app_kit::{
-    NSAccessibility, NSApplication, NSBox, NSBoxType, NSButton, NSColor,
-    NSLayoutConstraintOrientation, NSScrollView, NSStackView, NSTitlePosition,
+    NSAccessibility, NSApplication, NSBox, NSBoxType, NSButton, NSColor, NSLayoutConstraint,
+    NSLayoutConstraintOrientation, NSMenu, NSMenuItem, NSScrollView, NSStackView, NSTitlePosition,
     NSUserInterfaceLayoutOrientation, NSView, NSWindow,
 };
 use objc2_foundation::{NSSize, NSString};
@@ -20,14 +21,19 @@ use std::collections::HashSet;
 
 use super::tab_activity::{self, Dot};
 use super::{TabId, WindowController, all_controllers};
+use crate::cocoa::{TargetAction, menu_item};
 use crate::space::{self, ColorStyle, Space, SpaceId};
 use crate::ui::{self, secondary_symbol_button, symbol_image};
 
 const SPACE_STRIP_HEIGHT: f64 = 30.0;
-pub(crate) const ITEM_SIZE: f64 = 28.0;
+const ITEM_SIZE: f64 = 28.0;
 const ITEM_CORNER_RADIUS: f64 = 7.0;
 const ITEM_SPACING: f64 = 2.0;
 const SEPARATOR_HEIGHT: f64 = 16.0;
+/// Space between the row and New Space after it.
+const NEW_SPACE_GAP: f64 = 4.0;
+/// From the sidebar's trailing edge to New Space's center, which lines it up with the headers' "+".
+const NEW_SPACE_CENTER_INSET: f64 = 24.0;
 /// Fill behind the current space's icon (light and dark).
 const CURRENT_FILL_ALPHA: f64 = 0.10;
 const CURRENT_DARK_FILL_ALPHA: f64 = 0.18;
@@ -55,7 +61,10 @@ struct Item {
 pub(crate) struct SpaceStrip {
     scroll: Retained<NSScrollView>,
     stack: Retained<NSStackView>,
+    /// New Space, outside the row; hidden in the narrow sidebar.
     add: Retained<NSButton>,
+    /// Ends the row before `add`; active while that shows.
+    beside_add: Retained<NSLayoutConstraint>,
     items: std::cell::RefCell<Vec<Item>>,
     /// Space IDs, with `None` between profiles, of the items shown.
     arranged: std::cell::RefCell<Vec<Option<SpaceId>>>,
@@ -76,8 +85,13 @@ fn arrangement(spaces: &[Space]) -> Vec<Option<SpaceId>> {
 }
 
 impl WindowController {
-    /// Built once per window, above the sidebar's bottom edge.
-    pub(crate) fn make_space_strip(&self) -> Retained<NSScrollView> {
+    /// Built once per window in `sidebar`, its bottom `gap` above `below`.
+    pub(crate) fn add_space_strip(
+        &self,
+        sidebar: &NSView,
+        below: &NSView,
+        gap: f64,
+    ) -> Retained<NSScrollView> {
         let mtm = self.mtm();
         let stack = NSStackView::new(mtm);
         stack.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
@@ -97,15 +111,42 @@ impl WindowController {
         let label = tr!("spaces-new-space");
         let add = secondary_symbol_button(mtm, "plus", &label, self, sel!(newSpace:));
         add.setToolTip(Some(&NSString::from_str(&label)));
+        let menu = self.space_strip_menu();
+        // SAFETY: The views retain the menu; item targets reference the controller weakly.
+        unsafe {
+            scroll.setMenu(Some(&menu));
+            document.setMenu(Some(&menu));
+            add.setMenu(Some(&menu));
+        }
         // Private windows have no spaces to switch between.
         scroll.setHidden(self.is_private());
+        add.setHidden(self.is_private());
+        sidebar.addSubview(&scroll);
+        sidebar.addSubview(&add);
         let height = if self.is_private() {
             0.0
         } else {
             SPACE_STRIP_HEIGHT
         };
         let clip = scroll.contentView();
+        // Gives way to ending before New Space (`beside_add`) while that shows.
+        let trailing = scroll.trailingAnchor().constraintEqualToAnchor_constant(
+            &sidebar.trailingAnchor(),
+            -super::sidebar::SIDEBAR_PADDING,
+        );
+        trailing.setPriority(750.0);
+        trailing.setActive(true);
+        let beside_add = scroll
+            .trailingAnchor()
+            .constraintEqualToAnchor_constant(&add.leadingAnchor(), -NEW_SPACE_GAP);
         for constraint in [
+            scroll.leadingAnchor().constraintEqualToAnchor_constant(
+                &sidebar.leadingAnchor(),
+                super::sidebar::SIDEBAR_PADDING,
+            ),
+            scroll
+                .bottomAnchor()
+                .constraintEqualToAnchor_constant(&below.topAnchor(), -gap),
             scroll.heightAnchor().constraintEqualToConstant(height),
             document
                 .topAnchor()
@@ -130,6 +171,12 @@ impl WindowController {
                 .constraintEqualToAnchor(&document.centerYAnchor()),
             add.widthAnchor().constraintEqualToConstant(ITEM_SIZE),
             add.heightAnchor().constraintEqualToConstant(ITEM_SIZE),
+            add.centerYAnchor()
+                .constraintEqualToAnchor(&scroll.centerYAnchor()),
+            add.centerXAnchor().constraintEqualToAnchor_constant(
+                &sidebar.trailingAnchor(),
+                -NEW_SPACE_CENTER_INSET,
+            ),
         ] {
             constraint.setActive(true);
         }
@@ -137,6 +184,7 @@ impl WindowController {
             scroll: scroll.clone(),
             stack,
             add,
+            beside_add,
             items: std::cell::RefCell::default(),
             arranged: std::cell::RefCell::default(),
             revealed: std::cell::RefCell::default(),
@@ -204,6 +252,10 @@ impl WindowController {
         if *strip.arranged.borrow() != arranged {
             self.arrange_space_strip(strip, &arranged);
         }
+        // The narrow sidebar has room for the current space's icon only.
+        let shows_add = !self.is_private() && !self.ivars().sidebar_compact.get();
+        strip.add.setHidden(!shows_add);
+        strip.beside_add.setActive(shows_add);
         let current = self.current_space();
         let tags = spaces.iter().map(|s| s.id.clone()).collect::<Vec<_>>();
         for item in strip.items.borrow().iter() {
@@ -250,7 +302,6 @@ impl WindowController {
                 strip.stack.addArrangedSubview(&separator);
             }
         }
-        strip.stack.addArrangedSubview(&strip.add);
         strip.items.replace(items);
         strip.arranged.replace(arranged.to_vec());
         strip.revealed.replace((None, 0.0));
@@ -267,9 +318,12 @@ impl WindowController {
         item.button
             .setTag(isize::try_from(index).unwrap_or(isize::MAX));
         item.button.setAccessibilitySelected(is_current);
+        let menu = self.space_context_menu(index);
+        menu.addItem(&NSMenuItem::separatorItem(self.mtm()));
+        menu.addItem(&self.show_all_spaces_item());
         // SAFETY: The button retains the menu; item targets reference the controller weakly.
         unsafe {
-            item.button.setMenu(Some(&self.space_context_menu(index)));
+            item.button.setMenu(Some(&menu));
         }
         let fill = if is_current {
             ui::label_fill_color(CURRENT_FILL_ALPHA, CURRENT_DARK_FILL_ALPHA)
@@ -372,6 +426,23 @@ impl WindowController {
                 self.show_strip_mark(item, &space::space_label(space));
             }
         }
+    }
+
+    /// Checked in the all-spaces view by `validate_space_item`, like View > Show All Spaces.
+    fn show_all_spaces_item(&self) -> Retained<NSMenuItem> {
+        let item = menu_item(self.mtm(), &tr!("menu-show-all-spaces"), None, "");
+        item.set_target_action(self, sel!(toggleSidebarMode:));
+        item
+    }
+
+    /// The menu of the row's empty part and of New Space.
+    fn space_strip_menu(&self) -> Retained<NSMenu> {
+        let menu = NSMenu::new(self.mtm());
+        let new_space = menu_item(self.mtm(), &tr!("spaces-new-space"), None, "");
+        new_space.set_target_action(self, sel!(newSpace:));
+        menu.addItem(&new_space);
+        menu.addItem(&self.show_all_spaces_item());
+        menu
     }
 
     fn reveal_current_in_strip(&self, strip: &SpaceStrip) {

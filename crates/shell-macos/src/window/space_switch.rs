@@ -202,13 +202,4 @@ impl WindowController {
             None
         }
     }
-
-    /// Tooltip and VoiceOver label of the sidebar button that switches the view.
-    pub(crate) fn sidebar_mode_label(&self) -> String {
-        if self.shows_all_spaces() {
-            tr!("sidebar-show-one-space")
-        } else {
-            tr!("sidebar-show-all-spaces")
-        }
-    }
 }

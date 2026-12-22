@@ -1,6 +1,4 @@
 sidebar-new-tab = 新建标签页
-sidebar-show-all-spaces = 显示所有空间
-sidebar-show-one-space = 只显示当前空间
 sidebar-close-tab = 关闭标签页
 sidebar-pin-tab = 固定标签页
 sidebar-unpin-tab = 取消固定标签页
