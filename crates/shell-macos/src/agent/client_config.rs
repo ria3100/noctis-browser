@@ -221,10 +221,13 @@ fn claude(args: &[&str]) -> Result<(), String> {
 
 /// Reads, edits and saves the config file, starting from empty if it does not exist.
 /// Writes go through a temp file in the same folder so a failure never corrupts the original.
+/// A symbolic link is followed so the file it points to is edited, and the file's permissions
+/// are kept.
 fn edit_text(client: Client, change: impl FnOnce(&str) -> Option<String>) -> Result<(), String> {
     let path = client
         .path()
         .ok_or_else(|| tr!("agent-client-home-missing"))?;
+    let path = std::fs::canonicalize(&path).unwrap_or(path);
     let before = match std::fs::read_to_string(&path) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
@@ -239,7 +242,12 @@ fn edit_text(client: Client, change: impl FnOnce(&str) -> Option<String>) -> Res
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     let temporary = path.with_extension("noctis-tmp");
+    let permissions = std::fs::metadata(&path).ok().map(|m| m.permissions());
     std::fs::write(&temporary, after)
+        .and_then(|()| match permissions {
+            Some(permissions) => std::fs::set_permissions(&temporary, permissions),
+            None => Ok(()),
+        })
         .and_then(|()| std::fs::rename(&temporary, &path))
         .map_err(|error| {
             let _ = std::fs::remove_file(&temporary);
