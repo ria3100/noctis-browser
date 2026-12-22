@@ -493,9 +493,7 @@ impl WindowController {
         alert.setMessageText(&NSString::from_str(title));
         alert.setInformativeText(&NSString::from_str(&tr!("recipes-editor-message")));
         let confirm = alert.addButtonWithTitle(&NSString::from_str(confirm));
-        alert
-            .addButtonWithTitle(&NSString::from_str(&tr!("recipes-cancel")))
-            .setKeyEquivalent(&NSString::from_str("\u{1b}"));
+        crate::ui::add_cancel_button(&alert, &tr!("recipes-cancel"));
         let spaces: Vec<(SpaceId, String)> = crate::space::all()
             .into_iter()
             .map(|s| (s.id.clone(), crate::space::space_label(&s)))
@@ -553,9 +551,7 @@ impl WindowController {
         )));
         alert.setInformativeText(&NSString::from_str(&tr!("recipes-variables-message")));
         alert.addButtonWithTitle(&NSString::from_str(&tr!("recipes-run")));
-        alert
-            .addButtonWithTitle(&NSString::from_str(&tr!("recipes-cancel")))
-            .setKeyEquivalent(&NSString::from_str("\u{1b}"));
+        crate::ui::add_cancel_button(&alert, &tr!("recipes-cancel"));
         let height = EDITOR_ROW_HEIGHT * row_count(variables.len());
         let form = NSView::initWithFrame(
             NSView::alloc(mtm),

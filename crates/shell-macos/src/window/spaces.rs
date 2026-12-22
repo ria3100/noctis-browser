@@ -1086,9 +1086,7 @@ impl WindowController {
             alert.setInformativeText(&NSString::from_str(&description));
         }
         let confirm = alert.addButtonWithTitle(&NSString::from_str(&confirm));
-        alert
-            .addButtonWithTitle(&NSString::from_str(&tr!("spaces-cancel")))
-            .setKeyEquivalent(&NSString::from_str("\u{1b}"));
+        crate::ui::add_cancel_button(&alert, &tr!("spaces-cancel"));
 
         let EditorParts {
             rows,

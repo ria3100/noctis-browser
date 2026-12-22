@@ -285,9 +285,7 @@ impl WindowController {
         };
         alert.setInformativeText(&NSString::from_str(&message));
         alert.addButtonWithTitle(&NSString::from_str(&tr!("library-import-confirm")));
-        alert
-            .addButtonWithTitle(&NSString::from_str(&tr!("library-cancel")))
-            .setKeyEquivalent(&NSString::from_str("\u{1b}"));
+        crate::ui::add_cancel_button(&alert, &tr!("library-cancel"));
         let height = ROW_HEIGHT * if several { 4.0 } else { 3.0 };
         let form = NSView::initWithFrame(
             NSView::alloc(mtm),
@@ -394,9 +392,7 @@ impl WindowController {
                     alert.addButtonWithTitle(&NSString::from_str(&tr!(
                         "library-import-open-settings"
                     )));
-                    alert
-                        .addButtonWithTitle(&NSString::from_str(&tr!("library-import-close")))
-                        .setKeyEquivalent(&NSString::from_str("\u{1b}"));
+                    crate::ui::add_cancel_button(&alert, &tr!("library-import-close"));
                 }
                 self.present_alert_sheet(&alert, move |response| {
                     if permission && response == NSAlertFirstButtonReturn {

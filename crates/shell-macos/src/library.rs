@@ -515,9 +515,7 @@ define_class!(
             field.setFrameSize(NSSize::new(280.0, 22.0));
             alert.setAccessoryView(Some(&field));
             alert.addButtonWithTitle(&NSString::from_str(&tr!("library-rename")));
-            alert
-                .addButtonWithTitle(&NSString::from_str(&tr!("library-cancel")))
-                .setKeyEquivalent(&NSString::from_str("\u{1b}"));
+            crate::ui::add_cancel_button(&alert, &tr!("library-cancel"));
             alert.window().setInitialFirstResponder(Some(&field));
             let this = self.retain();
             let handler = RcBlock::new(move |response: NSModalResponse| {

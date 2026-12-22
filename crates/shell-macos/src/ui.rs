@@ -384,15 +384,29 @@ pub(crate) fn cancel_by_default(
     confirm.setKeyEquivalent(&NSString::from_str(""));
     confirm.setHasDestructiveAction(true);
     cancel.setKeyEquivalent(&NSString::from_str("\r"));
+    close_on_escape(alert, cancel)
+}
+
+/// Adds a Cancel (or Close) button titled `title` that Esc presses. AppKit gives Esc only to a
+/// button titled "Cancel" in English, so localized titles need it set.
+pub(crate) fn add_cancel_button(alert: &NSAlert, title: &str) -> Retained<NSButton> {
+    let button = alert.addButtonWithTitle(&NSString::from_str(title));
+    button.setKeyEquivalent(&NSString::from_str("\u{1b}"));
+    button
+}
+
+/// Esc presses `button` of `alert`, which keeps its own key equivalent (such as Return on the
+/// default button). Keep the returned monitor until the alert is answered.
+pub(crate) fn close_on_escape(alert: &NSAlert, button: &NSButton) -> EscapeMonitor {
     let window = alert.window();
-    let cancel = cancel.retain();
+    let button = button.retain();
     let handler = RcBlock::new(move |event: NonNull<NSEvent>| -> *mut NSEvent {
         // SAFETY: AppKit passes a valid event.
         let event = unsafe { event.as_ref() };
         let in_alert = event.windowNumber() == window.windowNumber();
         if in_alert && event.keyCode() == ESCAPE_KEY_CODE {
-            // SAFETY: Clicking the alert's own Cancel button with no sender.
-            unsafe { cancel.performClick(None) };
+            // SAFETY: Clicking the alert's own button with no sender.
+            unsafe { button.performClick(None) };
             return std::ptr::null_mut();
         }
         std::ptr::from_ref(event).cast_mut()

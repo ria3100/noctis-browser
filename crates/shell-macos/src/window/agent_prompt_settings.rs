@@ -250,9 +250,7 @@ impl WindowController {
         alert.setMessageText(&NSString::from_str(title));
         alert.setInformativeText(&NSString::from_str(&tr!("agent-prompts-editor-message")));
         let confirm = alert.addButtonWithTitle(&NSString::from_str(confirm));
-        alert
-            .addButtonWithTitle(&NSString::from_str(&tr!("agent-cancel")))
-            .setKeyEquivalent(&NSString::from_str("\u{1b}"));
+        crate::ui::add_cancel_button(&alert, &tr!("agent-cancel"));
 
         let EditorFields {
             form,

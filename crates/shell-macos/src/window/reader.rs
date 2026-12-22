@@ -201,10 +201,12 @@ impl WindowController {
             "pages-reader-saved-message",
             path = format!("{}/{name}", reader::CLIPS_DIR)
         )));
-        alert.addButtonWithTitle(&NSString::from_str(&tr!("pages-ok")));
+        let ok = alert.addButtonWithTitle(&NSString::from_str(&tr!("pages-ok")));
         alert.addButtonWithTitle(&NSString::from_str(&tr!("pages-show-in-finder")));
+        let escape = crate::ui::close_on_escape(&alert, &ok);
         let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
         self.present_alert_sheet(&alert, move |response| {
+            let _ = &escape;
             if response == objc2_app_kit::NSAlertSecondButtonReturn {
                 NSWorkspace::sharedWorkspace().activateFileViewerSelectingURLs(
                     &objc2_foundation::NSArray::from_slice(&[&*url]),

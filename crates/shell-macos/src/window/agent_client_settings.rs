@@ -304,7 +304,7 @@ impl WindowController {
         }));
         alert.setAccessoryView(Some(&snippet_view(self, &client.snippet(&bridge))));
         alert.addButtonWithTitle(&NSString::from_str(&tr!("agent-clients-register")));
-        alert.addButtonWithTitle(&NSString::from_str(&tr!("agent-cancel")));
+        crate::ui::add_cancel_button(&alert, &tr!("agent-cancel"));
         let this = objc2::Message::retain(self);
         self.present_alert_sheet(&alert, move |response| {
             if response == NSAlertFirstButtonReturn {
@@ -340,7 +340,7 @@ impl WindowController {
     fn present_snippet(&self, alert: &NSAlert, snippet: String) {
         alert.setAccessoryView(Some(&snippet_view(self, &snippet)));
         alert.addButtonWithTitle(&NSString::from_str(&tr!("agent-clients-copy")));
-        alert.addButtonWithTitle(&NSString::from_str(&tr!("agent-clients-close")));
+        crate::ui::add_cancel_button(alert, &tr!("agent-clients-close"));
         self.present_alert_sheet(alert, move |response| {
             if response == NSAlertFirstButtonReturn {
                 let pasteboard = NSPasteboard::generalPasteboard();
@@ -414,9 +414,11 @@ impl WindowController {
             name = approved.name.as_str()
         )));
         alert.setInformativeText(&NSString::from_str(&tr!("agent-clients-revoke-message")));
-        alert.addButtonWithTitle(&NSString::from_str(&tr!("agent-clients-revoke")));
-        alert.addButtonWithTitle(&NSString::from_str(&tr!("agent-cancel")));
+        let revoke = alert.addButtonWithTitle(&NSString::from_str(&tr!("agent-clients-revoke")));
+        let cancel = alert.addButtonWithTitle(&NSString::from_str(&tr!("agent-cancel")));
+        let escape = crate::ui::cancel_by_default(&alert, &revoke, &cancel);
         self.present_alert_sheet(&alert, move |response| {
+            let _ = &escape;
             if response == NSAlertFirstButtonReturn {
                 clients::revoke(&approved.key, &approved.space);
                 refresh();

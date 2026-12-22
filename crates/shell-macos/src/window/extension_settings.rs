@@ -259,9 +259,7 @@ impl WindowController {
             name = extension_name(&entry)
         )));
         alert.addButtonWithTitle(&NSString::from_str(&tr!("extensions-spaces-apply")));
-        alert
-            .addButtonWithTitle(&NSString::from_str(&tr!("extensions-cancel")))
-            .setKeyEquivalent(&NSString::from_str("\u{1b}"));
+        crate::ui::add_cancel_button(&alert, &tr!("extensions-cancel"));
         let profiles = crate::space::profiles();
         let list = NSStackView::new(mtm);
         list.setOrientation(objc2_app_kit::NSUserInterfaceLayoutOrientation::Vertical);
@@ -459,9 +457,7 @@ impl WindowController {
         alert.setInformativeText(&NSString::from_str(&lines.join("\n\n")));
         alert.addButtonWithTitle(&NSString::from_str(&tr!("extensions-update-allow")));
         alert.addButtonWithTitle(&NSString::from_str(&tr!("extensions-update-keep")));
-        alert
-            .addButtonWithTitle(&NSString::from_str(&tr!("extensions-cancel")))
-            .setKeyEquivalent(&NSString::from_str("\u{1b}"));
+        crate::ui::add_cancel_button(&alert, &tr!("extensions-cancel"));
         let id = id.to_owned();
         let mtm = self.mtm();
         self.present_alert_sheet(&alert, move |response| {
@@ -506,9 +502,7 @@ impl WindowController {
         alert.setMessageText(&NSString::from_str(&tr!("extensions-store-title")));
         alert.setInformativeText(&NSString::from_str(&tr!("extensions-store-message")));
         alert.addButtonWithTitle(&NSString::from_str(&tr!("extensions-add-confirm")));
-        alert
-            .addButtonWithTitle(&NSString::from_str(&tr!("extensions-cancel")))
-            .setKeyEquivalent(&NSString::from_str("\u{1b}"));
+        crate::ui::add_cancel_button(&alert, &tr!("extensions-cancel"));
         let field = NSTextField::initWithFrame(
             NSTextField::alloc(mtm),
             NSRect::new(
@@ -620,9 +614,7 @@ impl WindowController {
             }
         }
         alert.addButtonWithTitle(&NSString::from_str(&tr!("extensions-add-confirm")));
-        alert
-            .addButtonWithTitle(&NSString::from_str(&tr!("extensions-cancel")))
-            .setKeyEquivalent(&NSString::from_str("\u{1b}"));
+        crate::ui::add_cancel_button(&alert, &tr!("extensions-cancel"));
         // The completion handler is a reusable Fn, so take the pending install only once.
         let pending = Rc::new(std::cell::RefCell::new(Some(pending)));
         let this = self.retain();

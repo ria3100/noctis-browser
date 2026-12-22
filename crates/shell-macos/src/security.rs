@@ -352,7 +352,8 @@ impl WindowController {
         alert.setAlertStyle(NSAlertStyle::Informational);
         alert.setMessageText(&NSString::from_str(&title));
         alert.setInformativeText(&NSString::from_str(&message));
-        alert.addButtonWithTitle(&NSString::from_str(&tr!("privacy-ok")));
+        let ok = alert.addButtonWithTitle(&NSString::from_str(&tr!("privacy-ok")));
+        let escape = crate::ui::close_on_escape(&alert, &ok);
         if let Some(controls) = self.site_permission_controls(web_view) {
             alert.setAccessoryView(Some(&controls));
         }
@@ -365,6 +366,7 @@ impl WindowController {
         let this = self.retain();
         let web_view = web_view.retain();
         self.present_alert_sheet(&alert, move |response| {
+            let _ = &escape;
             if can_show_certificate && response == NSAlertSecondButtonReturn {
                 this.show_certificate(&web_view);
             }

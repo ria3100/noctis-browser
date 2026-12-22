@@ -497,9 +497,11 @@ unsafe extern "C" fn confirm_read_clipboard(
             "{}\n\n{preview}",
             tr!("terminal-paste-warning")
         )));
-        alert.addButtonWithTitle(&NSString::from_str(&tr!("terminal-paste")));
-        alert.addButtonWithTitle(&NSString::from_str(&tr!("terminal-cancel")));
+        let paste = alert.addButtonWithTitle(&NSString::from_str(&tr!("terminal-paste")));
+        let cancel = alert.addButtonWithTitle(&NSString::from_str(&tr!("terminal-cancel")));
+        let escape = crate::ui::cancel_by_default(&alert, &paste, &cancel);
         let paste = alert.runModal() == NSAlertFirstButtonReturn;
+        drop(escape);
         // The shell may have exited while the dialog was up; check again.
         if !is_same_surface() {
             return;

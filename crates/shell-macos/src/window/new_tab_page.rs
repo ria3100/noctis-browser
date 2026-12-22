@@ -401,7 +401,7 @@ impl NewTabPage {
             tr!("window-new-tab-page-add-shortcut")
         }));
         alert.addButtonWithTitle(&NSString::from_str(&tr!("window-new-tab-page-done")));
-        alert.addButtonWithTitle(&NSString::from_str(&tr!("window-new-tab-page-cancel")));
+        crate::ui::add_cancel_button(&alert, &tr!("window-new-tab-page-cancel"));
         let accessory = flipped_view(mtm);
         accessory.setFrame(NSRect::new(
             NSPoint::new(0.0, 0.0),

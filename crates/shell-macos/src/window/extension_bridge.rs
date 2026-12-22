@@ -680,10 +680,12 @@ fn ask_permission(
     alert.setInformativeText(&NSString::from_str(&names.join("\n")));
     let allow = alert.addButtonWithTitle(&NSString::from_str(&tr!("extensions-permission-allow")));
     let deny = alert.addButtonWithTitle(&NSString::from_str(&tr!("extensions-permission-deny")));
-    // Return denies; granting takes a deliberate click.
+    // Return and Esc deny; granting takes a deliberate click.
     allow.setKeyEquivalent(&NSString::from_str(""));
     deny.setKeyEquivalent(&NSString::from_str("\r"));
+    let escape = crate::ui::close_on_escape(&alert, &deny);
     controller.present_alert_sheet(&alert, move |response| {
+        let _ = &escape;
         done(response == NSAlertFirstButtonReturn);
     });
 }

@@ -228,9 +228,7 @@ impl WindowController {
         field.setFrameSize(NSSize::new(NAME_FIELD_WIDTH, 22.0));
         alert.setAccessoryView(Some(&field));
         alert.addButtonWithTitle(&NSString::from_str(&tr!("sidebar-ok")));
-        alert
-            .addButtonWithTitle(&NSString::from_str(&tr!("sidebar-cancel")))
-            .setKeyEquivalent(&NSString::from_str("\u{1b}"));
+        crate::ui::add_cancel_button(&alert, &tr!("sidebar-cancel"));
         alert.window().setInitialFirstResponder(Some(&field));
         self.present_alert_sheet(&alert, move |response: NSModalResponse| {
             // The first button (OK) returns NSAlertFirstButtonReturn (1000).
