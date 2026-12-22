@@ -154,6 +154,19 @@ fn capture_frame(session: SessionId, generation: u64) {
             .map(|gif| gif.web_view.clone())
     });
     let Some(web_view) = web_view else { return };
+    // Stops once the tab closes or moves out of the session's space.
+    let tab_space = crate::window::all_controllers()
+        .iter()
+        .find_map(|c| c.tab_of(&web_view).and_then(|_| c.space_of(&web_view)));
+    let session_space = super::with_session(session, |s| s.space().to_owned());
+    if tab_space.is_none() || tab_space != session_space {
+        GIFS.with(|gifs| {
+            if let Some(gif) = gifs.borrow_mut().get_mut(&session) {
+                gif.recording = false;
+            }
+        });
+        return;
+    }
     snapshot(
         &web_view,
         None,
@@ -595,8 +608,9 @@ fn encode(
     Some(data.to_vec())
 }
 
-/// The image upload_image puts into the page: a working-folder file or the last screenshot.
-fn upload_source(call: &Call) -> Result<UploadFile, String> {
+/// The image upload_image puts into the page (a working-folder file or the last screenshot), and
+/// the name of where it comes from.
+fn upload_source(call: &Call) -> Result<(UploadFile, String), String> {
     let filename = call.arguments["filename"]
         .as_str()
         .filter(|name| !name.trim().is_empty())
@@ -617,23 +631,30 @@ fn upload_source(call: &Call) -> Result<UploadFile, String> {
             })?;
         (SCREENSHOT_NAME.to_owned(), "image/png", png)
     };
-    Ok(UploadFile {
-        name: filename.unwrap_or(name),
+    let file = UploadFile {
+        name: filename.unwrap_or_else(|| name.clone()),
         mime: mime.to_owned(),
         data: NSData::with_bytes(&bytes)
             .base64EncodedStringWithOptions(NSDataBase64EncodingOptions::empty())
             .to_string(),
-    })
+    };
+    Ok((file, name))
 }
 
 pub(super) fn upload_image_reason(call: &Call) -> Result<String, String> {
-    let file = upload_source(call)?;
-    Ok(tr!("agent-risk-upload", files = file.name))
+    // The real source is shown: the name the page sees is the agent's choice.
+    let (file, source) = upload_source(call)?;
+    let files = if file.name == source {
+        source
+    } else {
+        format!("{source} → {}", file.name)
+    };
+    Ok(tr!("agent-risk-upload", files = files))
 }
 
 pub(super) fn run_upload_image(call: Call, web_view: Retained<WKWebView>) {
     let file = match upload_source(&call) {
-        Ok(file) => file,
+        Ok((file, _)) => file,
         Err(message) => return call.finish(Err(message)),
     };
     let drop = PageCall::Drop {
