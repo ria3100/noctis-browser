@@ -237,7 +237,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   is on (`insert_tab`; the column never opens in private windows). A space's `Space::new_tab_agent` (`NewTabChoice`, saved in registry.json only when not Default) overrides the setting (`settings::new_tab_opens_agent_in`).
 - Settings "General > Development > Use terminal" (「ターミナルを使う」; NSUserDefaults `UseTerminal`, unset = on): turning it off asks first while programs run
   (`terminal_close::terminal_may_turn_off`, the same alert as quitting), then `settings::set_terminal_enabled` ends every terminal into Recently Closed Terminals
-  (`end_terminals`), and `menu::hide_terminal_items` hides the terminal items in the main menu and the More menu (`menuWillOpen:`).
+  (`end_terminals`; while off, `restore_terminals` lists saved ones there and `shown_terminal` shows none), and `menu::hide_terminal_items` hides the terminal items in the main menu and the More menu (`menuWillOpen:`).
 - `window/layout.rs`. Height is `TERMINAL_DEFAULT_HEIGHT` (280pt), minimum `TERMINAL_MIN_HEIGHT` (80pt),
   and at least `TERMINAL_MIN_PAGE_HEIGHT` (120pt) of page is kept. The divider is grabbable over `DIVIDER_HIT_HEIGHT` (5pt).
 - Open/close animates over `TERMINAL_ANIMATION_DURATION` (0.25 s). Height is saved in settings.

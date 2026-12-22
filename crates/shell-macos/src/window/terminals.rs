@@ -182,6 +182,9 @@ impl WindowController {
 
     /// The terminal to show in the panel: selected in the current space and open.
     pub(crate) fn shown_terminal(&self) -> Option<Retained<TerminalView>> {
+        if !super::settings::terminal_enabled() {
+            return None;
+        }
         let space = self.terminal_space()?;
         let terminals = self.ivars().terminals.borrow();
         let entry = terminals.get(&space)?;
@@ -290,11 +293,18 @@ impl WindowController {
 
     /// Adds the terminals saved at the last quit to the strip, without starting them, with
     /// the selection and open state saved with them.
+    /// While "Use terminal" is off, lists them in Recently Closed Terminals instead, as turning it
+    /// off does.
     pub(crate) fn restore_terminals(&self, saved: &[SavedPanelTerminal], open: &[SpaceId]) {
+        let enabled = super::settings::terminal_enabled();
         let mut selected = std::collections::HashMap::new();
         for terminal in saved {
             let space = &terminal.space;
             if crate::space::get(space).is_none() {
+                continue;
+            }
+            if !enabled {
+                crate::terminal_restore::remember_restored(&terminal.terminal, Some(space));
                 continue;
             }
             let Some(view) = self.make_terminal(space) else {

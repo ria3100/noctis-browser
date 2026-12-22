@@ -218,8 +218,9 @@ pub(crate) fn remember_closed(view: &TerminalView, space: Option<&SpaceId>) {
     });
 }
 
-/// Adds a terminal a tab had in builds with a terminal per tab, saved at their last quit, after
-/// the ones already listed; past `MAX_RECENT` it is dropped.
+/// Adds a terminal saved at the last quit but not restored (a tab's, from builds with a terminal
+/// per tab, or one saved while "Use terminal" is off) after the ones already listed; past
+/// `MAX_RECENT` it is dropped.
 pub(crate) fn remember_restored(saved: &SavedTerminal, space: Option<&SpaceId>) {
     let restore = load(saved, space);
     if restore.text.is_empty() && restore.directory.is_none() {
