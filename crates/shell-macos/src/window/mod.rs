@@ -509,9 +509,13 @@ define_class!(
         #[unsafe(method(sendEvent:))]
         fn send_event(&self, event: &NSEvent) {
             self.notify_user_interaction(event);
-            // SAFETY: Calls NSWindow's sendEvent: with the same argument.
-            unsafe {
-                let _: () = msg_send![super(self), sendEvent: event];
+            let closed_peek = controller_for_window(self)
+                .is_some_and(|controller| controller.close_peek_on_escape(event));
+            if !closed_peek {
+                // SAFETY: Calls NSWindow's sendEvent: with the same argument.
+                unsafe {
+                    let _: () = msg_send![super(self), sendEvent: event];
+                }
             }
         }
     }

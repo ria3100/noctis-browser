@@ -329,7 +329,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
 
 ### Link preview (`window/peek.rs`)
 - A dark scrim (`PeekOverlay`, `DIM_ALPHA`) covers the page area, with a rounded panel inset by `CARD_INSET` (36pt).
-  Above the panel is a `HEADER_HEIGHT` (40pt, `HeaderView` material) strip (URL, "Open in Tab" (「タブで開く」), close). Esc closes it.
+  Above the panel is a `HEADER_HEIGHT` (40pt, `HeaderView` material) strip (URL, "Open in Tab" (「タブで開く」), close). Esc closes it: `BrowserWindow`'s `sendEvent:` asks `close_peek_on_escape` first, which leaves Esc to the address bar and the find field when they have the focus and to text being composed (`hasMarkedText`); the close button has no key equivalent.
 
 ### Inline explanation (`window/inline_explain.rs`)
 - An `NSPopover` (Transient) appears below the selection, containing text, a spinner, and "Continue with Agent" (「エージェントで続ける」) on a `Popover` material background.

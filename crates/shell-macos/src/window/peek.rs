@@ -14,9 +14,10 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSBox, NSBoxType, NSButton, NSColor, NSEvent, NSLineBreakMode, NSResponder, NSTextField,
-    NSTitlePosition, NSUserInterfaceItemIdentification, NSView, NSVisualEffectMaterial,
-    NSVisualEffectView, NSWindowOrderingMode,
+    NSBox, NSBoxType, NSButton, NSColor, NSControl, NSEvent, NSEventModifierFlags, NSEventType,
+    NSLineBreakMode, NSResponder, NSTextField, NSTextView, NSTitlePosition,
+    NSUserInterfaceItemIdentification, NSView, NSVisualEffectMaterial, NSVisualEffectView,
+    NSWindowOrderingMode,
 };
 use objc2_foundation::{
     NSKeyValueObservingOptions, NSObject, NSObjectNSKeyValueObserverRegistration, NSObjectProtocol,
@@ -33,6 +34,17 @@ use super::tabs::Activation;
 use super::{WindowController, controller_for_view};
 use crate::cocoa::{NavigationActionExt, NavigationResponseExt, WebViewExt, button};
 use crate::ui::{round_corners, symbol_button};
+
+/// Key code of Esc.
+const ESCAPE_KEY_CODE: u16 = 53;
+
+/// Whether `responder` has marked (still being composed) text, such as an input method's.
+fn is_composing(responder: &NSResponder) -> bool {
+    // SAFETY: hasMarkedText takes no arguments and returns BOOL; it is sent only to responders
+    // that implement it (NSTextInputClient).
+    responder.respondsToSelector(sel!(hasMarkedText))
+        && unsafe { msg_send![responder, hasMarkedText] }
+}
 
 /// Inset of the card from the page area's edges.
 const CARD_INSET: f64 = 36.0;
@@ -280,7 +292,6 @@ impl WindowController {
             sel!(closePeek:),
         );
         close.setToolTip(Some(&NSString::from_str(&tr!("window-peek-close-tooltip"))));
-        close.setKeyEquivalent(&NSString::from_str("\u{1b}"));
         header.addSubview(&title);
         header.addSubview(&open);
         header.addSubview(&close);
@@ -337,6 +348,46 @@ impl WindowController {
             _delegate: delegate,
         }));
         self.layout_peek(self.page_area());
+    }
+
+    /// Esc closes the preview (see `BrowserWindow`'s `sendEvent:`), unless the address bar or the
+    /// find field has the focus, which handle it themselves, or text is being composed; returns
+    /// whether it closed.
+    pub(crate) fn close_peek_on_escape(&self, event: &NSEvent) -> bool {
+        let plain_escape = event.r#type() == NSEventType::KeyDown
+            && event.keyCode() == ESCAPE_KEY_CODE
+            && !event.modifierFlags().intersects(
+                NSEventModifierFlags::Command
+                    | NSEventModifierFlags::Option
+                    | NSEventModifierFlags::Control
+                    | NSEventModifierFlags::Shift,
+            );
+        let responder = self
+            .window()
+            .and_then(objc2_app_kit::NSWindow::firstResponder);
+        let closes = plain_escape
+            && self.ivars().peek.borrow().is_some()
+            && responder
+                .as_ref()
+                .is_none_or(|r| !self.handles_own_escape(r) && !is_composing(r));
+        if closes {
+            self.close_peek();
+        }
+        closes
+    }
+
+    /// Whether `responder` is the field editor of the address bar or the find field.
+    fn handles_own_escape(&self, responder: &NSResponder) -> bool {
+        responder
+            .downcast_ref::<NSTextView>()
+            .filter(|t| t.isFieldEditor())
+            .and_then(NSTextView::delegate)
+            .is_some_and(|delegate| {
+                let delegate: &AnyObject = ProtocolObject::as_ref(&*delegate);
+                delegate
+                    .downcast_ref::<NSControl>()
+                    .is_some_and(|c| self.is_address_bar(c) || self.is_find_field(c))
+            })
     }
 
     pub(crate) fn close_peek(&self) {
