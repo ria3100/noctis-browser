@@ -107,7 +107,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   List reordering goes through `arrange_tab_list`; never call `insertArrangedSubview` on rows directly.
 - Pinned tabs and folders (`window/tab_groups.rs`): pinned rows show `pin.fill` instead of the close button.
   Folder headers are `FOLDER_HEADER_HEIGHT` (28pt; folder icon, name, arrow), and their tabs are
-  indented by `FOLDER_INDENT` (14pt) (no indent in compact mode). The folder list is in NSUserDefaults `TabFolders.<space>`.
+  indented by `FOLDER_INDENT` (14pt) (no indent in compact mode). The folder list is in the space's folder (`spaces/<id>/tab-folders.json`).
   Dragging (`window/tab_drag.rs`) moves to the target closest to the drag image's center (`DropTarget`: a tab row, a folder header, or the list end):
   onto a row puts it in that row's folder, onto a header at the top of that folder, at the end outside any folder (pinned tabs reorder only among pinned tabs).
 - Sleep (`window/tab_sleep.rs`): unloaded tabs (`pending`) show their titles at the same intensity as other tabs.
@@ -214,7 +214,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   When the conversation is empty, quick prompt buttons (rounded `a.prompt`) and a gear (`a.settings`) are stacked below the intro text,
   received as `noctis-prompt:<index|settings>` links (`agent_prompts.rs` saves them in NSUserDefaults `AgentQuickPrompts`;
   the list and edit sheet in the "Agent" settings pane (「エージェント」) are in `window/agent_prompt_settings.rs`). Not shown for external agents.
-- Agent recipes (`agent_recipes.rs` saves them in NSUserDefaults `AgentRecipes`; running and scheduled runs are in `window/recipes.rs`;
+- Agent recipes (`agent_recipes.rs` saves them in each space's folder, `spaces/<id>/recipes.json`; running and scheduled runs are in `window/recipes.rs`;
   the "Recipes" (「レシピ」) list, edit sheet, and variable-prompt sheet in the "Agent" settings pane are in `window/recipe_settings.rs`).
   Entry points are View > Run Recipe (「表示」>「レシピを実行」; `RECIPES_MENU` in `menu.rs`, rebuilt by `recipes_changed` when recipes change;
   the command palette collects items from the menu bar, so recipes appear there too) and "Run Recipe" in the context menu of a space header in the sidebar

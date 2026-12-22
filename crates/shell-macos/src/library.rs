@@ -11,7 +11,6 @@ use crate::cocoa::{TargetAction, button, menu_item};
 use crate::space::{ProfileId, SpaceId};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
-use std::path::PathBuf;
 
 use block2::RcBlock;
 use noctis_storage::Storage;
@@ -45,6 +44,9 @@ const LOAD_MORE_MARGIN: f64 = 400.0;
 
 const PERIOD_POPUP_WIDTH: f64 = 150.0;
 
+/// In the profile's folder.
+const LIBRARY_FILE: &str = "library.sqlite3";
+
 const COLUMN_TITLE: &str = "title";
 const COLUMN_URL: &str = "url";
 const COLUMN_TIME: &str = "time";
@@ -55,25 +57,17 @@ thread_local! {
     static BOOKMARKS_WINDOW: OnceCell<Retained<LibraryWindow>> = const { OnceCell::new() };
 }
 
-/// `None` means in-memory.
-fn path(profile: &ProfileId) -> Option<PathBuf> {
-    if crate::profile::is_temporary() {
+/// A library that fails to open is retried on the next call. `None` for a profile that is not
+/// registered; a temporary profile's library is in memory.
+pub fn with_storage<R>(profile: &ProfileId, f: impl FnOnce(&Storage) -> R) -> Option<R> {
+    if !crate::space::has_profile(profile) {
         return None;
     }
-    let home = std::env::var_os("HOME")?;
-    Some(
-        PathBuf::from(home)
-            .join("Library/Application Support/noctis")
-            .join(format!("library-{profile}.sqlite3")),
-    )
-}
-
-/// A library that fails to open is retried on the next call.
-pub fn with_storage<R>(profile: &ProfileId, f: impl FnOnce(&Storage) -> R) -> Option<R> {
     STORAGE.with(|cell| {
         let mut libraries = cell.borrow_mut();
         if !libraries.contains_key(profile) {
-            match Storage::open(path(profile).as_deref()) {
+            let path = crate::profile::profile_file(profile, LIBRARY_FILE);
+            match Storage::open(path.as_deref()) {
                 Ok(storage) => {
                     libraries.insert(profile.clone(), storage);
                 }
@@ -104,16 +98,9 @@ pub fn space_removed(space: &SpaceId) {
     }
 }
 
-pub fn remove_profile(profile: &ProfileId) {
+/// Closes the profile's database before its folder is deleted.
+pub fn forget_profile(profile: &ProfileId) {
     STORAGE.with(|cell| cell.borrow_mut().remove(profile));
-    if let Some(path) = path(profile) {
-        // Also remove SQLite's WAL and shared-memory files.
-        for suffix in ["", "-wal", "-shm"] {
-            let mut file = path.clone().into_os_string();
-            file.push(suffix);
-            let _ = std::fs::remove_file(file);
-        }
-    }
 }
 
 /// Unix seconds.

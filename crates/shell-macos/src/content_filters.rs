@@ -379,8 +379,9 @@ fn directory() -> Option<PathBuf> {
     Some(PathBuf::from(home).join("Library/Application Support/noctis/filters"))
 }
 
-/// A temp folder for the temporary profile, WebKit's default store otherwise.
-fn store() -> Option<Retained<WKContentRuleListStore>> {
+/// Where rule lists are compiled: a temp folder for the temporary profile, WebKit's default store
+/// otherwise.
+pub(crate) fn store() -> Option<Retained<WKContentRuleListStore>> {
     let mtm = MainThreadMarker::new()?;
     if crate::profile::is_temporary() {
         let dir = directory()?.join("compiled");

@@ -248,7 +248,7 @@ fn last_item_number(transcript: &Transcript) -> u64 {
         .unwrap_or(0)
 }
 
-/// Loads saved sessions at startup, deleting those whose space no longer exists. Also opens the
+/// Loads the saved sessions of every space at startup. Also opens the
 /// socket so external agents configured with Noctis can connect at any time.
 pub(crate) fn load_sessions() {
     server::set_external_allowed(crate::window::settings::agent_connections_allowed());
@@ -256,24 +256,22 @@ pub(crate) fn load_sessions() {
     if crate::profile::is_temporary() {
         return;
     }
-    let Some(root) = process::sessions_root() else {
-        return;
-    };
-    let Ok(entries) = std::fs::read_dir(&root) else {
-        return;
-    };
-    let mut saved: Vec<SavedSession> = entries
-        .flatten()
-        .filter_map(|entry| read_saved(&entry.path()))
+    let mut saved: Vec<SavedSession> = crate::space::all()
+        .into_iter()
+        .filter_map(|space| {
+            let entries = std::fs::read_dir(process::conversations_dir(&space.id)?).ok()?;
+            Some((space.id, entries))
+        })
+        .flat_map(|(space, entries)| {
+            entries
+                .flatten()
+                .filter_map(|entry| read_saved(&entry.path()))
+                .filter(move |session| session.space == space)
+        })
         .collect();
     saved.sort_by_key(|s| s.created);
-    let spaces: Vec<SpaceId> = crate::space::all().into_iter().map(|w| w.id).collect();
-    // Sessions of unknown spaces are skipped, not deleted: deleting a space removes its sessions
-    // (`space_removed`), and spaces that fail to load must not take their conversations with them.
     for session in saved {
-        if spaces.contains(&session.space) {
-            insert_session(session);
-        }
+        insert_session(session);
     }
 }
 
@@ -337,6 +335,7 @@ fn save(id: SessionId) {
             meta["recipe"] = json!(recipe);
         }
         process::write_session_files(
+            session.space(),
             &session.key,
             &meta.to_string(),
             &session.transcript.to_json().to_string(),
@@ -490,7 +489,7 @@ pub(crate) fn send_prompt(id: SessionId, text: &str, tabs: &[TabKey]) {
             match process::spawn(
                 id,
                 session.kind,
-                &session.key,
+                process::session_dir(session.space(), &session.key),
                 &session.endpoint,
                 &conversation,
                 resume,
@@ -1028,7 +1027,7 @@ fn record_tool_call(id: SessionId, tool: &str, arguments: &Value, error: Option<
             "arguments": arguments,
             "error": error,
         });
-        process::append_tool_log(&session.key, &line.to_string());
+        process::append_tool_log(session.space(), &session.key, &line.to_string());
     });
 }
 
@@ -1043,15 +1042,16 @@ pub(crate) fn clear_session(id: SessionId) {
         session.busy = false;
         session.transcript = Transcript::default();
         (
+            session.space().clone(),
             session.key.clone(),
             session.kind,
             session.conversation.take(),
         )
     });
-    let Some((key, kind, conversation)) = old else {
+    let Some((space, key, kind, conversation)) = old else {
         return;
     };
-    process::remove_data(&key, kind, conversation.as_deref());
+    process::remove_data(&space, &key, kind, conversation.as_deref());
     save(id);
     notify(Update::Reset(id));
     notify(Update::State(id));
@@ -1081,7 +1081,12 @@ fn close_session(id: SessionId, forget: bool) {
     }
     server::revoke(&session.endpoint.token, session.id);
     if forget || crate::profile::is_temporary() {
-        process::remove_data(&session.key, session.kind, session.conversation.as_deref());
+        process::remove_data(
+            session.space(),
+            &session.key,
+            session.kind,
+            session.conversation.as_deref(),
+        );
     }
 }
 

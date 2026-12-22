@@ -11,14 +11,13 @@ use std::cell::RefCell;
 
 use objc2::rc::Retained;
 use objc2_app_kit::NSColor;
-use objc2_foundation::{NSString, NSUUID, NSUserDefaults};
+use objc2_foundation::NSUUID;
 
 use noctis_core::spaces::Registry;
 pub(crate) use noctis_core::spaces::{
     DataScope, KeyError, ProfileId, Removed, Scope, Space, SpaceColor, SpaceId, is_valid_key,
 };
-
-const DEFAULTS_REGISTRY: &str = "SpaceRegistry";
+use noctis_storage::data_dir::{self, DataDir};
 
 /// Key of the space created when there is none.
 const INITIAL_KEY: &str = "personal";
@@ -103,7 +102,12 @@ thread_local! {
     static REGISTRY: RefCell<Option<Registry>> = const { RefCell::new(None) };
 }
 
+/// Main thread only: another thread would load its own copy.
 fn with_registry<R>(f: impl FnOnce(&mut Registry) -> R) -> R {
+    debug_assert!(
+        objc2::MainThreadMarker::new().is_some(),
+        "the registry is used off the main thread"
+    );
     REGISTRY.with(|cell| {
         let mut cell = cell.borrow_mut();
         f(cell.get_or_insert_with(load))
@@ -128,6 +132,14 @@ pub(crate) fn by_key(key: &str) -> Option<Space> {
 }
 
 /// Every profile, in the order of their first spaces.
+pub(crate) fn has_profile(id: &ProfileId) -> bool {
+    with_registry(|r| r.profile(id).is_some())
+}
+
+pub(crate) fn has_space(id: &SpaceId) -> bool {
+    with_registry(|r| r.space(id).is_some())
+}
+
 pub(crate) fn profiles() -> Vec<ProfileId> {
     with_registry(|r| r.profiles().iter().map(|p| p.id.clone()).collect())
 }
@@ -219,32 +231,33 @@ fn initial() -> Registry {
     )
 }
 
-/// Temporary profiles do not persist the registry.
-fn is_temporary() -> bool {
-    crate::profile::is_temporary()
-}
-
-/// An unreadable saved registry (e.g. from a newer build) is first copied to a key of its own, so
-/// starting over does not lose it.
+/// An unreadable `registry.json` (e.g. from a newer build) is renamed aside first, so starting
+/// over does not lose it.
 fn load() -> Registry {
-    let saved = (!is_temporary())
-        .then(|| {
-            NSUserDefaults::standardUserDefaults()
-                .stringForKey(&NSString::from_str(DEFAULTS_REGISTRY))
-        })
-        .flatten();
-    if let Some(saved) = &saved
-        && let Some(registry) = Registry::from_json(&saved.to_string())
-    {
-        return registry;
-    }
-    if let Some(saved) = saved {
-        let backup = format!("{DEFAULTS_REGISTRY}.unreadable-{}", crate::library::now());
-        eprintln!("noctis: could not read the saved spaces; kept them as {backup}");
-        // SAFETY: An NSString is a valid property list value.
-        unsafe {
-            NSUserDefaults::standardUserDefaults()
-                .setObject_forKey(Some(&saved), &NSString::from_str(&backup));
+    let Some(path) = crate::profile::data_dir().map(DataDir::registry) else {
+        return initial();
+    };
+    match data_dir::read(&path) {
+        Ok(Some(text)) => {
+            if let Some(registry) = Registry::from_json(&text) {
+                return registry;
+            }
+            match data_dir::set_aside(&path, crate::library::now()) {
+                Ok(aside) => eprintln!(
+                    "noctis: could not read the spaces; kept them as {}",
+                    aside.display()
+                ),
+                // Keep the file and run on a fresh registry that is not saved over it.
+                Err(error) => {
+                    eprintln!("noctis: could not read or set aside the spaces: {error}");
+                    return initial();
+                }
+            }
+        }
+        Ok(None) => {}
+        Err(error) => {
+            eprintln!("noctis: could not read the spaces: {error}");
+            return initial();
         }
     }
     let registry = initial();
@@ -253,14 +266,11 @@ fn load() -> Registry {
 }
 
 fn save(registry: &Registry) {
-    if is_temporary() {
+    let Some(data) = crate::profile::data_dir() else {
         return;
-    }
-    let json = NSString::from_str(&registry.to_json());
-    // SAFETY: An NSString is a valid property list value.
-    unsafe {
-        NSUserDefaults::standardUserDefaults()
-            .setObject_forKey(Some(&json), &NSString::from_str(DEFAULTS_REGISTRY));
+    };
+    if let Err(error) = data_dir::write_atomic(&data.registry(), registry.to_json().as_bytes()) {
+        eprintln!("noctis: could not save the spaces: {error}");
     }
 }
 

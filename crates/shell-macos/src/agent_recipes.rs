@@ -12,10 +12,12 @@ use crate::space::SpaceId;
 use std::cell::RefCell;
 
 use noctis_agent::adapter::AgentKind;
-use objc2_foundation::{NSDateFormatter, NSString, NSTimeZone, NSUserDefaults};
+use objc2_foundation::{NSDateFormatter, NSTimeZone};
 use serde_json::{Value, json};
 
-const DEFAULTS_KEY: &str = "AgentRecipes";
+/// In the space's folder.
+const FILE: &str = "recipes.json";
+const FORMAT_VERSION: u32 = 1;
 
 const SECONDS_PER_DAY: i64 = 86_400;
 
@@ -270,18 +272,16 @@ fn split_placeholder(body: &str) -> (&str, &str) {
     }
 }
 
-pub(crate) fn parse_recipes(json: &str) -> Vec<Recipe> {
-    serde_json::from_str::<Value>(json)
-        .ok()
-        .and_then(|v| v.as_array().cloned())
-        .unwrap_or_default()
-        .iter()
+pub(crate) fn parse_recipes(data: &Value) -> Vec<Recipe> {
+    data.as_array()
+        .into_iter()
+        .flatten()
         .filter_map(Recipe::from_json)
         .collect()
 }
 
-pub(crate) fn format_recipes(recipes: &[Recipe]) -> String {
-    Value::Array(recipes.iter().map(Recipe::to_json).collect()).to_string()
+pub(crate) fn format_recipes(recipes: &[Recipe]) -> Value {
+    Value::Array(recipes.iter().map(Recipe::to_json).collect())
 }
 
 thread_local! {
@@ -289,34 +289,45 @@ thread_local! {
     static RECIPES: RefCell<Option<Vec<Recipe>>> = const { RefCell::new(None) };
 }
 
+/// Every space's recipes, oldest first.
 pub(crate) fn recipes() -> Vec<Recipe> {
-    RECIPES.with(|cell| {
-        cell.borrow_mut()
-            .get_or_insert_with(|| {
-                if crate::profile::is_temporary() {
-                    return Vec::new();
-                }
-                NSUserDefaults::standardUserDefaults()
-                    .stringForKey(&NSString::from_str(DEFAULTS_KEY))
-                    .map_or_default(|s| parse_recipes(&s.to_string()))
-            })
-            .clone()
-    })
+    RECIPES.with(|cell| cell.borrow_mut().get_or_insert_with(load).clone())
 }
 
-pub(crate) fn save(recipes: Vec<Recipe>) {
-    let json = format_recipes(&recipes);
-    RECIPES.with(|cell| *cell.borrow_mut() = Some(recipes));
-    if crate::profile::is_temporary() {
-        return;
+fn load() -> Vec<Recipe> {
+    let mut list: Vec<Recipe> = crate::space::all()
+        .into_iter()
+        .flat_map(|space| {
+            let data = crate::profile::space_file(&space.id, FILE)
+                .and_then(|path| crate::profile::read_json(&path, FORMAT_VERSION))
+                .unwrap_or_default();
+            parse_recipes(&data)
+                .into_iter()
+                .filter(move |recipe| recipe.space == space.id)
+        })
+        .collect();
+    list.sort_by(|a, b| a.id.cmp(&b.id));
+    list
+}
+
+/// Writes the files of the spaces whose recipes changed.
+pub(crate) fn save(list: Vec<Recipe>) {
+    let before = recipes();
+    for space in crate::space::all() {
+        let of_space = |list: &[Recipe]| -> Vec<Recipe> {
+            list.iter()
+                .filter(|r| r.space == space.id)
+                .cloned()
+                .collect()
+        };
+        let after = of_space(&list);
+        if after != of_space(&before)
+            && let Some(path) = crate::profile::space_file(&space.id, FILE)
+        {
+            crate::profile::write_json(&path, FORMAT_VERSION, &format_recipes(&after));
+        }
     }
-    // SAFETY: NSString is a property-list type that NSUserDefaults can store.
-    unsafe {
-        NSUserDefaults::standardUserDefaults().setObject_forKey(
-            Some(&NSString::from_str(&json)),
-            &NSString::from_str(DEFAULTS_KEY),
-        );
-    }
+    RECIPES.with(|cell| *cell.borrow_mut() = Some(list));
 }
 
 pub(crate) fn update(id: &str, change: impl FnOnce(&mut Recipe)) {
@@ -327,11 +338,13 @@ pub(crate) fn update(id: &str, change: impl FnOnce(&mut Recipe)) {
     }
 }
 
+/// Forgets a deleted space's recipes (its file goes with its folder).
 pub(crate) fn space_removed(space: &SpaceId) {
-    let list = recipes();
-    if list.iter().any(|r| r.space == *space) {
-        save(list.into_iter().filter(|r| r.space != *space).collect());
-    }
+    RECIPES.with(|cell| {
+        if let Some(list) = cell.borrow_mut().as_mut() {
+            list.retain(|r| r.space != *space);
+        }
+    });
 }
 
 #[cfg(test)]
@@ -362,7 +375,7 @@ mod tests {
             recipe(Schedule::Every { hours: 6 }),
         ];
         assert_eq!(parse_recipes(&format_recipes(&list)), list);
-        assert_eq!(parse_recipes("[{\"name\":\"x\"}, 3]"), Vec::new());
+        assert_eq!(parse_recipes(&json!([{ "name": "x" }, 3])), Vec::new());
     }
 
     #[test]

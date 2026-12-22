@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Pinned tabs and tab folders. Folder lists are saved per space in NSUserDefaults; tab membership
+//! Pinned tabs and tab folders. Folder lists are saved in each space's folder; tab membership
 //! is saved in the session. Private windows have no folders.
 
 use std::cell::RefCell;
@@ -15,15 +15,16 @@ use objc2_app_kit::{
     NSModalResponse, NSModalResponseOK, NSResponder, NSStackView, NSTextField, NSTitlePosition,
     NSView,
 };
-use objc2_foundation::{NSObject, NSPoint, NSSize, NSString, NSUserDefaults};
+use objc2_foundation::{NSObject, NSPoint, NSSize, NSString};
 
 use super::{TabId, WindowController, all_controllers, controller_for_view, save_all_sessions};
 use crate::cocoa::{TargetAction, menu_item, set_represented_object};
 use crate::space::SpaceId;
 use crate::ui::{is_same_object, symbol_image};
 
-/// NSUserDefaults key prefix, followed by the space ID; the value is a JSON string.
-const DEFAULTS_FOLDERS: &str = "TabFolders.";
+/// In the space's folder.
+const FOLDERS_FILE: &str = "tab-folders.json";
+const FOLDERS_VERSION: u32 = 1;
 
 /// Folder header height, also used as the indent of tabs in a folder.
 pub(crate) const FOLDER_HEADER_HEIGHT: f64 = 28.0;
@@ -56,15 +57,9 @@ pub(crate) fn folders(space: Option<&SpaceId>) -> Vec<Folder> {
 }
 
 fn load(space: &SpaceId) -> Vec<Folder> {
-    if crate::profile::is_temporary() {
-        return Vec::new();
-    }
-    let Some(json) = NSUserDefaults::standardUserDefaults()
-        .stringForKey(&NSString::from_str(&format!("{DEFAULTS_FOLDERS}{space}")))
+    let Some(serde_json::Value::Array(items)) = crate::profile::space_file(space, FOLDERS_FILE)
+        .and_then(|path| crate::profile::read_json(&path, FOLDERS_VERSION))
     else {
-        return Vec::new();
-    };
-    let Ok(serde_json::Value::Array(items)) = serde_json::from_str(&json.to_string()) else {
         return Vec::new();
     };
     items
@@ -83,7 +78,7 @@ fn load(space: &SpaceId) -> Vec<Folder> {
 }
 
 fn save(space: &SpaceId, list: Vec<Folder>) {
-    if !crate::profile::is_temporary() {
+    if let Some(path) = crate::profile::space_file(space, FOLDERS_FILE) {
         let json = serde_json::Value::Array(
             list.iter()
                 .map(
@@ -91,13 +86,7 @@ fn save(space: &SpaceId, list: Vec<Folder>) {
                 )
                 .collect(),
         );
-        // SAFETY: Stores an NSString, a valid property list value.
-        unsafe {
-            NSUserDefaults::standardUserDefaults().setObject_forKey(
-                Some(&NSString::from_str(&json.to_string())),
-                &NSString::from_str(&format!("{DEFAULTS_FOLDERS}{space}")),
-            );
-        }
+        crate::profile::write_json(&path, FOLDERS_VERSION, &json);
     }
     FOLDERS.with(|cache| cache.borrow_mut().insert(space.clone(), list));
 }
@@ -134,9 +123,7 @@ pub(crate) fn create_folder(space: &SpaceId, name: &str) -> String {
     id
 }
 
-pub(crate) fn remove_space(space: &SpaceId) {
-    NSUserDefaults::standardUserDefaults()
-        .removeObjectForKey(&NSString::from_str(&format!("{DEFAULTS_FOLDERS}{space}")));
+pub(crate) fn forget_space(space: &SpaceId) {
     FOLDERS.with(|cache| cache.borrow_mut().remove(space));
 }
 

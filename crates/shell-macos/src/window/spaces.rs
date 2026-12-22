@@ -6,7 +6,6 @@
 
 use std::cell::RefCell;
 
-use block2::RcBlock;
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::ProtocolObject;
 use objc2::{
@@ -20,17 +19,16 @@ use objc2_app_kit::{
     NSView,
 };
 use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
-use objc2_web_kit::WKWebsiteDataStore;
 
 use crate::cocoa::{TargetAction, menu_item};
-use crate::space::{self, ColorStyle as _, ProfileId, SYMBOLS, Scope, Space, SpaceColor, SpaceId};
+use crate::library;
+use crate::space::{self, ColorStyle as _, SYMBOLS, Scope, Space, SpaceColor, SpaceId};
 use crate::ui::{is_same_object, secondary_symbol_button, symbol_image};
 use crate::window::sidebar::{FAVICON_SIZE, TabRow};
 use crate::window::space_terminal::space_directory;
 use crate::window::tabs::Teardown;
 use crate::window::{Tab, tab_groups};
 use crate::window::{TabId, WindowController, all_controllers, controller_for_view};
-use crate::{library, webkit};
 
 /// Height of a space header.
 pub(crate) const SPACE_HEADER_HEIGHT: f64 = 28.0;
@@ -929,46 +927,13 @@ fn delete_space(mtm: MainThreadMarker, target: &Space) {
         return;
     };
     library::space_removed(&target.id);
-    crate::shortcuts::remove_space(&target.id);
     super::recently_closed::forget(Some(&target.id));
-    crate::terminal_restore::forget_space(&target.id);
-    crate::agent_recipes::space_removed(&target.id);
+    crate::user_profile::remove_space(&target.id);
     super::recipes::recipes_changed();
-    crate::window::tab_groups::remove_space(&target.id);
-    crate::agent::space_removed(&target.id);
     if let Some(profile) = removed.profile {
-        remove_profile(mtm, &profile.id);
+        crate::user_profile::remove_profile(mtm, &profile.id);
     }
     spaces_changed();
-}
-
-fn remove_profile(mtm: MainThreadMarker, profile: &ProfileId) {
-    webkit::forget_profile_configuration(profile);
-    crate::extensions::forget_profile(profile);
-    library::remove_profile(profile);
-    crate::site_permissions::remove_profile(profile);
-    crate::favicon_cache::clear(Some(profile));
-    crate::content_blocker::remove_profile(profile);
-    remove_site_data(mtm, profile);
-}
-
-fn remove_site_data(mtm: MainThreadMarker, profile: &ProfileId) {
-    if crate::profile::is_temporary() {
-        return;
-    }
-    let Some(store_id) = webkit::profile_store_id(profile) else {
-        return;
-    };
-    let done = RcBlock::new(|error: *mut objc2_foundation::NSError| {
-        // SAFETY: WebKit calls this on the main thread with an error or nil.
-        if let Some(error) = unsafe { error.as_ref() } {
-            eprintln!("noctis: could not remove the profile's data: {error:?}");
-        }
-    });
-    // SAFETY: Removes the data store after its tabs are closed and configuration dropped; the completion handler runs on the main thread.
-    unsafe {
-        WKWebsiteDataStore::removeDataStoreForIdentifier_completionHandler(&store_id, &done, mtm);
-    }
 }
 
 /// Sidebar order: the right tab of a Split View (second of `split`) moves right after the left tab

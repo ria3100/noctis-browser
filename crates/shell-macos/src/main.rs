@@ -51,6 +51,7 @@ mod terminal_settings;
 mod tour;
 mod translate;
 mod ui;
+mod user_profile;
 mod webkit;
 mod window;
 

@@ -11,14 +11,17 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use objc2::sel;
-use objc2_foundation::{NSMutableDictionary, NSNumber, NSString, NSUserDefaults};
+use objc2_foundation::{NSString, NSUserDefaults};
 use objc2_web_kit::WKSecurityOrigin;
+use serde_json::{Value, json};
 
 use crate::prompts::forwarding_target;
 use crate::space::ProfileId;
 
 /// Followed by the profile ID.
-const DEFAULTS_PREFIX: &str = "SitePermissions.";
+/// In the profile's folder.
+const FILE: &str = "site-permissions.json";
+const FORMAT_VERSION: u32 = 1;
 
 /// NSUserDefaults key prefix, followed by `Permission::key`; true means deny without asking.
 const DEFAULTS_DENY_PREFIX: &str = "PermissionDenyByDefault.";
@@ -83,9 +86,6 @@ struct Permissions {
     decisions: HashMap<(Permission, String), bool>,
     last_used: HashMap<String, i64>,
 }
-
-/// Key prefix for last-used times; followed by the origin.
-const LAST_USED_KEY: &str = "lastUsed";
 
 thread_local! {
     static CACHE: RefCell<HashMap<ProfileId, Permissions>> = RefCell::new(HashMap::new());
@@ -226,15 +226,9 @@ pub(crate) fn forget_origin(profile: &ProfileId, origin: &str) {
     save(profile);
 }
 
-pub(crate) fn remove_profile(profile: &ProfileId) {
+/// Drops the cached permissions of a deleted profile.
+pub(crate) fn forget_profile(profile: &ProfileId) {
     CACHE.with(|cache| cache.borrow_mut().remove(profile));
-    if !crate::profile::is_temporary() {
-        NSUserDefaults::standardUserDefaults().removeObjectForKey(&defaults_key(profile));
-    }
-}
-
-fn defaults_key(profile: &ProfileId) -> objc2::rc::Retained<NSString> {
-    NSString::from_str(&format!("{DEFAULTS_PREFIX}{profile}"))
 }
 
 fn with_profile<R>(profile: &ProfileId, f: impl FnOnce(&mut Permissions) -> R) -> R {
@@ -249,30 +243,27 @@ fn with_profile<R>(profile: &ProfileId, f: impl FnOnce(&mut Permissions) -> R) -
 
 fn load(profile: &ProfileId) -> Permissions {
     let mut permissions = Permissions::default();
-    if crate::profile::is_temporary() {
+    let Some(data) = crate::profile::profile_file(profile, FILE)
+        .and_then(|path| crate::profile::read_json(&path, FORMAT_VERSION))
+    else {
         return permissions;
-    }
-    let defaults = NSUserDefaults::standardUserDefaults();
-    if let Some(dictionary) = defaults.dictionaryForKey(&defaults_key(profile)) {
-        for key in dictionary.allKeys() {
-            let Some(value) = dictionary
-                .objectForKey(&key)
-                .and_then(|v| v.downcast::<NSNumber>().ok())
-            else {
-                continue;
-            };
-            let key = key.to_string();
-            let Some((kind, origin)) = key.split_once(' ') else {
-                continue;
-            };
-            if kind == LAST_USED_KEY {
-                permissions
-                    .last_used
-                    .insert(origin.to_owned(), value.longLongValue());
-            } else if let Some(permission) = Permission::from_key(kind) {
+    };
+    if let Some(decisions) = data["decisions"].as_object() {
+        for (key, allowed) in decisions {
+            if let Some((kind, origin)) = key.split_once(' ')
+                && let Some(permission) = Permission::from_key(kind)
+                && let Some(allowed) = allowed.as_bool()
+            {
                 permissions
                     .decisions
-                    .insert((permission, origin.to_owned()), value.boolValue());
+                    .insert((permission, origin.to_owned()), allowed);
+            }
+        }
+    }
+    if let Some(last_used) = data["lastUsed"].as_object() {
+        for (origin, time) in last_used {
+            if let Some(time) = time.as_i64() {
+                permissions.last_used.insert(origin.clone(), time);
             }
         }
     }
@@ -281,27 +272,21 @@ fn load(profile: &ProfileId) -> Permissions {
 
 fn save(profile: &ProfileId) {
     crate::site_permissions_window::permissions_changed(profile);
-    if crate::profile::is_temporary() {
+    let Some(path) = crate::profile::profile_file(profile, FILE) else {
         return;
-    }
-    let dictionary = NSMutableDictionary::<NSString, NSNumber>::new();
-    with_profile(profile, |permissions| {
-        for ((permission, origin), allowed) in &permissions.decisions {
-            dictionary.insert(
-                &*NSString::from_str(&format!("{} {origin}", permission.key())),
-                &*NSNumber::new_bool(*allowed),
-            );
-        }
-        for (origin, time) in &permissions.last_used {
-            dictionary.insert(
-                &*NSString::from_str(&format!("{LAST_USED_KEY} {origin}")),
-                &*NSNumber::new_i64(*time),
-            );
-        }
+    };
+    let data = with_profile(profile, |permissions| {
+        let decisions: serde_json::Map<String, Value> = permissions
+            .decisions
+            .iter()
+            .map(|((permission, origin), allowed)| {
+                (
+                    format!("{} {origin}", permission.key()),
+                    Value::Bool(*allowed),
+                )
+            })
+            .collect();
+        json!({ "decisions": decisions, "lastUsed": permissions.last_used })
     });
-    // SAFETY: NSDictionary<NSString, NSNumber> is a valid property-list value.
-    unsafe {
-        NSUserDefaults::standardUserDefaults()
-            .setObject_forKey(Some(&dictionary), &defaults_key(profile));
-    }
+    crate::profile::write_json(&path, FORMAT_VERSION, &data);
 }

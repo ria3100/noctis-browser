@@ -15,17 +15,19 @@ use std::collections::HashMap;
 use block2::RcBlock;
 use objc2::AllocAnyThread;
 use objc2::rc::Retained;
-use objc2::runtime::AnyObject;
 use objc2_app_kit::NSImage;
 use objc2_foundation::{
-    NSArray, NSData, NSDictionary, NSError, NSOperationQueue, NSString, NSURL, NSURLResponse,
-    NSURLSession, NSURLSessionConfiguration, NSUserDefaults,
+    NSData, NSDataBase64DecodingOptions, NSDataBase64EncodingOptions, NSError, NSOperationQueue,
+    NSString, NSURL, NSURLResponse, NSURLSession, NSURLSessionConfiguration,
 };
+use serde_json::{Value, json};
 
 /// 5 columns × 2 rows.
 pub(crate) const MAX_SHORTCUTS: usize = 10;
 
-const DEFAULTS_PREFIX: &str = "NewTabShortcuts.";
+/// In the space's folder.
+const FILE: &str = "shortcuts.json";
+const FORMAT_VERSION: u32 = 1;
 
 /// Tried in order, largest first.
 const ICON_PATHS: [&str; 2] = ["/apple-touch-icon.png", "/favicon.ico"];
@@ -44,10 +46,6 @@ thread_local! {
     static SESSION: RefCell<Option<Retained<NSURLSession>>> = const { RefCell::new(None) };
 }
 
-fn defaults_key(space: &SpaceId) -> Retained<NSString> {
-    NSString::from_str(&format!("{DEFAULTS_PREFIX}{space}"))
-}
-
 pub(crate) fn list(space: &SpaceId) -> Vec<Shortcut> {
     CACHE.with(|cache| {
         cache
@@ -59,29 +57,25 @@ pub(crate) fn list(space: &SpaceId) -> Vec<Shortcut> {
 }
 
 fn read(space: &SpaceId) -> Vec<Shortcut> {
-    if crate::profile::is_temporary() {
-        return Vec::new();
-    }
-    let Some(array) = NSUserDefaults::standardUserDefaults().arrayForKey(&defaults_key(space))
+    let Some(data) = crate::profile::space_file(space, FILE)
+        .and_then(|path| crate::profile::read_json(&path, FORMAT_VERSION))
     else {
         return Vec::new();
     };
-    array
-        .iter()
+    data.as_array()
+        .into_iter()
+        .flatten()
         .filter_map(|entry| {
-            let entry = entry.downcast::<NSDictionary>().ok()?;
-            let string = |key: &str| {
-                entry
-                    .objectForKey(&NSString::from_str(key))
-                    .and_then(|v| v.downcast::<NSString>().ok())
-                    .map(|v| v.to_string())
-            };
             Some(Shortcut {
-                title: string("title")?,
-                url: string("url")?,
-                icon: entry
-                    .objectForKey(&NSString::from_str("icon"))
-                    .and_then(|v| v.downcast::<NSData>().ok()),
+                title: entry["title"].as_str()?.to_owned(),
+                url: entry["url"].as_str()?.to_owned(),
+                icon: entry["icon"].as_str().and_then(|icon| {
+                    NSData::initWithBase64EncodedString_options(
+                        NSData::alloc(),
+                        &NSString::from_str(icon),
+                        NSDataBase64DecodingOptions::empty(),
+                    )
+                }),
             })
         })
         .take(MAX_SHORTCUTS)
@@ -91,29 +85,21 @@ fn read(space: &SpaceId) -> Vec<Shortcut> {
 /// Saves and refreshes the new tab page.
 pub(crate) fn replace(space: &SpaceId, shortcuts: Vec<Shortcut>) {
     let shortcuts: Vec<Shortcut> = shortcuts.into_iter().take(MAX_SHORTCUTS).collect();
-    if !crate::profile::is_temporary() {
-        let entries: Vec<Retained<NSDictionary<NSString, AnyObject>>> = shortcuts
+    if let Some(path) = crate::profile::space_file(space, FILE) {
+        let entries: Vec<Value> = shortcuts
             .iter()
             .map(|shortcut| {
-                let mut keys = vec![NSString::from_str("title"), NSString::from_str("url")];
-                let mut values: Vec<Retained<AnyObject>> = vec![
-                    Retained::into_super(Retained::into_super(NSString::from_str(&shortcut.title))),
-                    Retained::into_super(Retained::into_super(NSString::from_str(&shortcut.url))),
-                ];
+                let mut entry = json!({ "title": shortcut.title, "url": shortcut.url });
                 if let Some(icon) = &shortcut.icon {
-                    keys.push(NSString::from_str("icon"));
-                    values.push(Retained::into_super(Retained::into_super(icon.clone())));
+                    entry["icon"] = json!(
+                        icon.base64EncodedStringWithOptions(NSDataBase64EncodingOptions::empty())
+                            .to_string()
+                    );
                 }
-                let keys: Vec<&NSString> = keys.iter().map(|k| &**k).collect();
-                NSDictionary::from_retained_objects(&keys, &values)
+                entry
             })
             .collect();
-        let array = NSArray::from_retained_slice(&entries);
-        // SAFETY: An array of NSString/NSData dictionaries is a valid property list.
-        unsafe {
-            NSUserDefaults::standardUserDefaults()
-                .setObject_forKey(Some(&array), &defaults_key(space));
-        }
+        crate::profile::write_json(&path, FORMAT_VERSION, &Value::Array(entries));
     }
     CACHE.with(|cache| {
         cache.borrow_mut().insert(space.clone(), shortcuts);
@@ -162,11 +148,10 @@ pub(crate) fn remove(space: &SpaceId, index: usize) {
     }
 }
 
-pub(crate) fn remove_space(space: &SpaceId) {
+pub(crate) fn forget_space(space: &SpaceId) {
     CACHE.with(|cache| {
         cache.borrow_mut().remove(space);
     });
-    NSUserDefaults::standardUserDefaults().removeObjectForKey(&defaults_key(space));
 }
 
 /// Fetches the site icon and stores it in every shortcut with the same URL.
