@@ -42,9 +42,11 @@ const HOVERED_ROW_DARK_FILL_ALPHA: f64 = 0.09;
 /// The title runs under the row's trailing controls and fades out before them: by this much
 /// before the close button (or busy dot), and before the audio button too when it shows.
 const TITLE_CLEAR_INSET: f64 = 24.0;
-const TITLE_CLEAR_INSET_WITH_AUDIO: f64 = 46.0;
+const TITLE_CLEAR_INSET_WITH_AUDIO: f64 = 48.0;
 /// Inset of the close button from the row's trailing edge; its × stays 8pt from the edge.
 const CLOSE_TRAILING: f64 = 5.0;
+/// Gap between the audio button and the close button.
+const AUDIO_GAP: f64 = 2.0;
 use crate::window::fading_title::FadingTitle;
 use crate::window::row_close_button::{ROW_CLOSE_BUTTON_SIZE, RowCloseButton};
 use crate::window::{TabId, WindowController, controller_for_view};
@@ -181,7 +183,7 @@ pub(crate) struct TabRow {
     pub(crate) background: Retained<TabRowView>,
     pub(crate) icon: Retained<NSImageView>,
     pub(crate) title: Retained<FadingTitle>,
-    pub(crate) audio: Retained<NSButton>,
+    pub(crate) audio: Retained<RowCloseButton>,
     pub(crate) close: Retained<RowCloseButton>,
     /// Compact-mode close badge shown over the favicon's top-left on hover.
     pub(crate) compact_close: Retained<NSBox>,
@@ -213,7 +215,7 @@ fn layout_tab_row_horizontally(
             .constraintEqualToAnchor(&close.trailingAnchor()),
         audio
             .trailingAnchor()
-            .constraintEqualToAnchor_constant(&close.leadingAnchor(), -4.0),
+            .constraintEqualToAnchor_constant(&close.leadingAnchor(), -AUDIO_GAP),
     ];
     for constraint in layout {
         constraint.setActive(true);
@@ -405,14 +407,7 @@ impl WindowController {
 
         let close = self.make_tab_close_button();
 
-        let audio = secondary_symbol_button(
-            mtm,
-            "speaker.wave.2.fill",
-            &tr!("sidebar-media-mute"),
-            self,
-            sel!(toggleTabMute:),
-        );
-        audio.setHidden(true);
+        let audio = self.make_tab_audio_button();
 
         // VoiceOver treats the whole row as one tab button named by the title (set in refresh_tab_list),
         // so it stays usable in compact mode; the favicon and title are not exposed separately.
@@ -455,7 +450,6 @@ impl WindowController {
             audio
                 .centerYAnchor()
                 .constraintEqualToAnchor(&content.centerYAnchor()),
-            audio.widthAnchor().constraintEqualToConstant(18.0),
         ];
         for constraint in common {
             constraint.setActive(true);
@@ -505,6 +499,18 @@ impl WindowController {
                 .setActive(true);
         }
         close
+    }
+
+    fn make_tab_audio_button(&self) -> Retained<RowCloseButton> {
+        let label = tr!("sidebar-media-mute");
+        let audio = RowCloseButton::new(self.mtm(), &label, self, sel!(toggleTabMute:));
+        audio.setImage(row_symbol("speaker.wave.2.fill", &label).as_deref());
+        audio.setHidden(true);
+        for side in [audio.widthAnchor(), audio.heightAnchor()] {
+            side.constraintEqualToConstant(ROW_CLOSE_BUTTON_SIZE)
+                .setActive(true);
+        }
+        audio
     }
 
     fn make_compact_close(
@@ -651,6 +657,7 @@ impl WindowController {
         row.compact_close
             .setHidden(!(compact && hovered && !tab.pinned));
         row.close.sync_hover();
+        row.audio.sync_hover();
         let inset = if !row.audio.isHidden() {
             TITLE_CLEAR_INSET_WITH_AUDIO
         } else if !row.close.isHidden() || dotted {

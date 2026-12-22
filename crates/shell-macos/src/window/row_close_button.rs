@@ -2,7 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Close (or unpin) button of a sidebar tab row, with a rounded background under the pointer.
+//! Trailing buttons of a sidebar tab row (close or unpin, and audio), with a rounded background
+//! under the pointer.
 
 use std::cell::Cell;
 
