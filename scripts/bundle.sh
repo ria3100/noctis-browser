@@ -56,8 +56,40 @@ set_key CFBundleVersion "$version"
 set_key CFBundleDevelopmentRegion en
 set_key LSMinimumSystemVersion 26.0
 set_key NSPrincipalClass NSApplication
+set_key CFBundleIconFile AppIcon
+set_key CFBundleIconName AppIcon
 plutil -replace NSHighResolutionCapable -bool true "$plist"
 plutil -lint -s "$plist"
+
+# Compile the Icon Composer icon with Xcode's actool, skipped while the icon is unchanged.
+# The Nix devShell points DEVELOPER_DIR, SDKROOT and xcrun at its SDK, which has no actool, so use Xcode's.
+icon="$root/crates/shell-macos/AppIcon.icon"
+icon_out="$root/target/app-icon"
+actool_args=(--platform macosx --minimum-deployment-target 26.0 --app-icon AppIcon
+    --output-format human-readable-text --errors --warnings)
+icon_hash="$(cd "$icon" && { echo "${actool_args[*]}"; find . -type f ! -name .DS_Store -print0 | sort -z | xargs -0 shasum; } | shasum | cut -d' ' -f1)"
+if [[ "$(cat "$icon_out/hash" 2>/dev/null)" != "$icon_hash" ]]; then
+    xcode="$(env -u DEVELOPER_DIR /usr/bin/xcode-select -p)"
+    if ! env -u SDKROOT DEVELOPER_DIR="$xcode" /usr/bin/xcrun --find actool >/dev/null 2>&1; then
+        echo "error: actool not found in $xcode; install Xcode and select it with xcode-select" >&2
+        exit 1
+    fi
+    rm -rf "$icon_out"
+    mkdir -p "$icon_out"
+    if ! env -u SDKROOT DEVELOPER_DIR="$xcode" /usr/bin/xcrun actool "$icon" --compile "$icon_out" \
+        --output-partial-info-plist "$icon_out/partial.plist" "${actool_args[@]}" >"$icon_out/log" 2>&1 ||
+        grep -q ': error:' "$icon_out/log" ||
+        [[ ! -s "$icon_out/Assets.car" || ! -s "$icon_out/AppIcon.icns" ]]; then
+        cat "$icon_out/log" >&2
+        echo "error: actool did not produce Assets.car and AppIcon.icns from $icon" >&2
+        rm -rf "$icon_out"
+        exit 1
+    fi
+    grep ': warning:' "$icon_out/log" >&2 || true
+    echo "$icon_hash" >"$icon_out/hash"
+fi
+mkdir -p "$contents/Resources"
+cp "$icon_out/Assets.car" "$icon_out/AppIcon.icns" "$contents/Resources/"
 
 # One .lproj per UI language so macOS knows the app's localizations (the UI language follows them);
 # each holds the translated permission descriptions.

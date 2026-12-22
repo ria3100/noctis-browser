@@ -26,6 +26,8 @@ The development environment is provided by a Nix flake (Rust toolchain, macOS 26
 scripts/build-libghostty.sh
 
 # 2. Build and bundle into target/debug/Noctis.app (--release also works)
+#    Requires Xcode (its actool compiles the app icon, crates/shell-macos/AppIcon.icon;
+#    this is skipped while the icon is unchanged)
 nix develop -c scripts/bundle.sh
 
 # 3. Launch
