@@ -697,6 +697,12 @@ define_class!(
         ) -> bool {
             if self.is_address_bar(control) {
                 self.address_bar_command(text_view, command)
+            } else if self.is_settings_search_field(control) {
+                let newline = command == sel!(insertNewline:);
+                if let Some(field) = control.downcast_ref::<objc2_app_kit::NSSearchField>().filter(|_| newline) {
+                    self.open_first_settings_search_result(field);
+                }
+                newline
             } else if !self.is_find_field(control) {
                 // Other fields (sheets' name and key) keep the default: Return and Esc reach the
                 // window's buttons.

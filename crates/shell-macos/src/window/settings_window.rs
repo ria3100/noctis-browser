@@ -433,6 +433,8 @@ impl WindowController {
             "settings-search-placeholder"
         ))));
         search.set_target_action(self, sel!(settingsSearchChanged:));
+        // SAFETY: `self` lives until the window closes; the delegate is weak.
+        unsafe { search.setDelegate(Some(objc2::runtime::ProtocolObject::from_ref(self))) };
         search.setTranslatesAutoresizingMaskIntoConstraints(false);
         column.addSubview(&search);
         for constraint in [

@@ -397,7 +397,7 @@ active tab (`close_front_item`), and nothing while one of its panels (the comman
   The content of each category is in `window/settings_panes.rs` (`settings_sections` returns `Section`s of `Row`s; nested rows go in `Section::children`).
   Links into Settings open a section, not just the category: `open_settings_at(Pane::Agent, Some("prompts"))` or `noctis://settings/agent#prompts`.
   `reveal_settings_item` scrolls there, and when a row is named, flashes it with the accent color.
-- The search field (`window/settings_search.rs`) matches every word against row titles, descriptions, section headings, category names and pop-up choices, hides categories without results, and lists the results by category with a Show button; Return opens the first result.
+- The search field (`window/settings_search.rs`) matches every word against row titles, descriptions, section headings, category names and pop-up choices, hides categories without results, and lists the results by category with a Show button. Return opens the first result: the window controller, as the field's delegate, acts on `insertNewline:` (so Return that confirms composed text, Esc, leaving the field and the clear button never open one).
 - Settings are grouped in rounded cards under headings, built with `ui::form` (fills the right panel between 480pt and 680pt wide, so cards do not stretch in wide windows; description wrap width is updated when the width changes).
   Every card has a heading, except a lone master switch at the top of a category (Use terminal) and the add row of Extensions.
   Consecutive rows on one topic share a card, separated by lines; start a new card only with a heading or for an unrelated row.

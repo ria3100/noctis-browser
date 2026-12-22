@@ -10,16 +10,11 @@ use std::cell::RefCell;
 
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadOnly, sel};
-use objc2_app_kit::{
-    NSApplication, NSEventType, NSPopUpButton, NSSearchField, NSTextField, NSView,
-};
+use objc2_app_kit::{NSControl, NSPopUpButton, NSSearchField, NSTextField, NSView};
 use objc2_foundation::NSString;
 
 use super::WindowController;
 use super::settings_window::{Pane, Row, Section, SettingsUi};
-
-/// Key codes of Return and the keypad's Enter.
-const RETURN_KEY_CODES: [u16; 2] = [36, 76];
 
 #[derive(Clone)]
 pub(super) struct Entry {
@@ -93,7 +88,28 @@ impl WindowController {
             .collect()
     }
 
-    /// The search field changed or Return was pressed in it.
+    pub(crate) fn is_settings_search_field(&self, control: &NSControl) -> bool {
+        self.ivars()
+            .settings_ui
+            .get()
+            .is_some_and(|ui| crate::ui::is_same_object(&*ui.search, control))
+    }
+
+    /// Return in the search field (not one that confirms composed text): opens the first result
+    /// of the current text.
+    pub(crate) fn open_first_settings_search_result(&self, field: &NSSearchField) {
+        self.settings_search_changed(field);
+        let first = self
+            .ivars()
+            .settings_ui
+            .get()
+            .and_then(|ui| ui.search_state.results.borrow().first().cloned());
+        if let Some(first) = first {
+            self.open_settings_search_result(&first);
+        }
+    }
+
+    /// The search field's text changed.
     pub(crate) fn settings_search_changed(&self, field: &NSSearchField) {
         let Some(ui) = self.ivars().settings_ui.get() else {
             return;
@@ -118,16 +134,6 @@ impl WindowController {
             .filter(|entry| matches(&entry.text, &query))
             .cloned()
             .collect();
-        let returned = NSApplication::sharedApplication(self.mtm())
-            .currentEvent()
-            .is_some_and(|event| {
-                event.r#type() == NSEventType::KeyDown
-                    && RETURN_KEY_CODES.contains(&event.keyCode())
-            });
-        if returned && let Some(first) = results.first() {
-            self.open_settings_search_result(first);
-            return;
-        }
         for ((row, _), pane) in ui.nav.iter().zip(Pane::ALL) {
             row.setHidden(!results.iter().any(|entry| entry.pane == pane));
         }
