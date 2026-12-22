@@ -727,6 +727,10 @@ impl WindowController {
     }
 
     pub(crate) fn activate_tab(&self, id: TabId) {
+        // A tab closed meanwhile (e.g. while ⌃⇥ was held) must not hide every page.
+        if !self.ivars().tabs.borrow().iter().any(|t| t.id == id) {
+            return;
+        }
         self.show_hidden_tab(id);
         // Switching tabs while settings are open closes settings to show the tab.
         if self.ivars().active_tab.get() != Some(id) {

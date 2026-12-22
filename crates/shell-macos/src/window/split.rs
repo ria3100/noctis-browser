@@ -225,7 +225,15 @@ impl WindowController {
         if self.split_partner() != Some(id) {
             return;
         }
+        let previous = self.ivars().active_tab.get();
         self.ivars().active_tab.set(Some(id));
+        // Both panes stay shown; record the switch for tab sleep, ⌃⇥ order and extensions.
+        if let Some(previous) = previous {
+            self.touch_tab(previous);
+        }
+        self.touch_tab(id);
+        self.notify_extension_tab_activated(id, previous);
+        self.refresh_extension_buttons();
         self.refresh_tab_list();
         self.refresh_active_tab_info(AddressText::Replace);
         self.layout_content();
