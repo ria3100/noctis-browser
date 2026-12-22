@@ -367,8 +367,6 @@ pub(crate) fn open_first_window(mtm: MainThreadMarker, url: Option<Url>) {
     show_debug_settings();
 }
 
-/// Opens URLs received from other apps in new tabs of the front normal window (a new window if
-/// there is none) and brings it forward.
 fn licenses_url() -> Option<Url> {
     let path = objc2_foundation::NSBundle::mainBundle().pathForResource_ofType(
         Some(objc2_foundation::ns_string!("ThirdPartyLicenses")),
@@ -377,6 +375,8 @@ fn licenses_url() -> Option<Url> {
     Url::from_file_path(path.to_string()).ok()
 }
 
+/// Opens URLs received from other apps in new tabs of the front normal window (a new window if
+/// there is none) and brings it forward.
 fn open_pending_urls(mtm: MainThreadMarker) {
     let urls = PENDING_URLS.with_borrow_mut(std::mem::take);
     let mut urls = urls.into_iter();

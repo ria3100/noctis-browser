@@ -10,7 +10,7 @@ How to publish a release of Noctis: a notarized disk image on GitHub and a Homeb
 2. Store notarization credentials in the keychain under a profile name, with an app-specific password
    from account.apple.com and your team ID:
    `xcrun notarytool store-credentials <profile>`.
-3. Create a tap repository (for example `ria3100/homebrew-noctis`) with an empty `Casks/` folder.
+3. Create the tap repository `ria3100/homebrew-tap` with an empty `Casks/` folder.
 
 The identity and the profile name stay outside the repository. Pass them as environment variables
 (`NOCTIS_SIGN_IDENTITY`, `NOCTIS_NOTARY_PROFILE`) or as `--identity` / `--notary-profile`.
@@ -36,7 +36,7 @@ The identity and the profile name stay outside the repository. Pass them as envi
 5. Create a GitHub release for the tag and attach `Noctis-<version>.dmg`
    (the cask downloads it from `releases/download/v<version>/Noctis-<version>.dmg`).
 6. Copy `target/release/noctis.rb` to `Casks/noctis.rb` in the tap, check it with `brew style` and
-   `brew audit --cask noctis`, and push. Users then install with `brew install --cask <owner>/<tap>/noctis`.
+   `brew audit --cask noctis`, and push. Users then install with `brew install --cask ria3100/tap/noctis`.
 
 ## Notes
 
