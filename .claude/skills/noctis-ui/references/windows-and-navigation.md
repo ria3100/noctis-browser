@@ -276,7 +276,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
 - The session picker lists sessions from all spaces, grouped under space headings.
 - The conversation view is a WKWebView (`chat/chat.html`; non-persistent data store, CSP forbids external loads, transparent background).
   Markdown is HTML-escaped before formatting, and only http(s) links are allowed.
-  Links open in a new tab in the session's space. Answers to confirmation cards arrive as `noctis-approval:` links.
+  Links open in a new tab in the session's space. Answers to confirmation cards arrive as `noctis-approval:` links; the answer links have `role="button"` and `tabindex="0"` so Tab reaches them without Option, Return or Space presses them, and `:focus-visible` draws the focus ring (cards never take the focus by themselves).
   When the conversation is empty, quick prompt buttons (rounded `a.prompt`) and a gear (`a.settings`) are stacked below the intro text,
   received as `noctis-prompt:<index|settings>` links (`agent_prompts.rs` saves them in NSUserDefaults `AgentQuickPrompts`;
   the list and edit sheet in the "Agent" settings pane (「エージェント」) are in `window/agent_prompt_settings.rs`). Not shown for external agents.
