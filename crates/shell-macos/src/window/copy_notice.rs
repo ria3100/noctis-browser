@@ -21,11 +21,22 @@ const HEIGHT: f64 = 32.0;
 /// Inset from the page's top edge.
 const MARGIN: f64 = 10.0;
 const CORNER_RADIUS: f64 = HEIGHT / 2.0;
-const SYMBOL: &str = "checkmark.circle.fill";
+const DONE_SYMBOL: &str = "checkmark.circle.fill";
+const HINT_SYMBOL: &str = "info.circle.fill";
+const FAILED_SYMBOL: &str = "exclamationmark.triangle.fill";
 const SHOW_SECONDS: f64 = 1.5;
+
+/// What a notice reports, which sets its icon.
+#[derive(Clone, Copy)]
+pub(crate) enum Notice {
+    Done,
+    Hint,
+    Failed,
+}
 
 pub(crate) struct CopyNotice {
     glass: FloatingGlass,
+    icon: Retained<NSImageView>,
     label: Retained<NSTextField>,
     stack: Retained<NSStackView>,
 }
@@ -80,6 +91,10 @@ impl WindowController {
     }
 
     pub(super) fn show_copy_notice(&self, text: &str) {
+        self.show_notice(Notice::Done, text);
+    }
+
+    pub(super) fn show_notice(&self, kind: Notice, text: &str) {
         let notice = self.ivars().copy_notice.get_or_init(|| {
             let notice = make(self.mtm());
             if let Some(root) = self.ivars().window.get().and_then(|w| w.contentView()) {
@@ -87,6 +102,15 @@ impl WindowController {
             }
             notice
         });
+        let (symbol, color) = match kind {
+            Notice::Done => (DONE_SYMBOL, NSColor::systemGreenColor()),
+            Notice::Hint => (HINT_SYMBOL, NSColor::secondaryLabelColor()),
+            Notice::Failed => (FAILED_SYMBOL, NSColor::systemOrangeColor()),
+        };
+        notice
+            .icon
+            .setImage(crate::ui::symbol_image(symbol, "").as_deref());
+        notice.icon.setContentTintColor(Some(&color));
         notice.label.setStringValue(&NSString::from_str(text));
         notice.glass.refresh_theme();
         notice.glass.view.setHidden(false);
@@ -129,14 +153,12 @@ fn make(mtm: MainThreadMarker) -> CopyNotice {
     glass.glass.setContentView(Some(&content));
 
     let icon = NSImageView::new(mtm);
-    icon.setImage(crate::ui::symbol_image(SYMBOL, "").as_deref());
-    icon.setContentTintColor(Some(&NSColor::systemGreenColor()));
     let label = NSTextField::labelWithString(&NSString::from_str(""), mtm);
     label.setFont(Some(&NSFont::systemFontOfSize(
         NSFont::smallSystemFontSize(),
     )));
     let views: [Retained<NSView>; 2] = [
-        Retained::into_super(Retained::into_super(icon)),
+        Retained::into_super(Retained::into_super(icon.clone())),
         Retained::into_super(Retained::into_super(label.clone())),
     ];
     let stack = NSStackView::stackViewWithViews(&NSArray::from_retained_slice(&views), mtm);
@@ -170,6 +192,7 @@ fn make(mtm: MainThreadMarker) -> CopyNotice {
     glass.view.setHidden(true);
     CopyNotice {
         glass,
+        icon,
         label,
         stack,
     }

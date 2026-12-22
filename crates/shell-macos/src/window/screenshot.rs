@@ -176,7 +176,10 @@ impl WindowController {
         if let Some(window) = web_view.window() {
             window.makeFirstResponder(Some(&selector));
         }
-        self.show_copy_notice(&tr!("screenshot-select-hint"));
+        self.show_notice(
+            super::copy_notice::Notice::Hint,
+            &tr!("screenshot-select-hint"),
+        );
     }
 
     pub(crate) fn screenshot_visible(&self) {
@@ -197,7 +200,10 @@ impl WindowController {
             Ok(png) => this.deliver_screenshot(&png),
             Err(message) => {
                 eprintln!("noctis: screenshot failed: {message}");
-                this.show_copy_notice(&tr!("screenshot-failed"));
+                this.show_notice(
+                    super::copy_notice::Notice::Failed,
+                    &tr!("screenshot-failed"),
+                );
             }
         });
     }
