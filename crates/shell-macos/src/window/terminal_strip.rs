@@ -198,7 +198,7 @@ impl WindowController {
             .borrow()
             .get(&space_id)
             .map_or((Vec::new(), None), |e| {
-                (e.views.clone(), e.selected.filter(|_| e.open))
+                (e.views.clone(), e.panel.shown(e.views.len()))
             });
         let (tab_title, tab_icon, tab_working, tab_attention) = self
             .panel_tab()

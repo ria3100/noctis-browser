@@ -42,6 +42,14 @@ pub struct SavedTerminal {
     pub content: Option<String>,
 }
 
+/// A space terminal of a window, in strip order.
+pub struct SavedSpaceTerminal {
+    pub space: SpaceId,
+    pub terminal: SavedTerminal,
+    /// Selected in the strip for its space.
+    pub selected: bool,
+}
+
 pub struct SavedWindow {
     pub tabs: Vec<SavedTab>,
     /// Indices of each space's selected tab.
@@ -59,8 +67,10 @@ pub struct SavedWindow {
     /// Left and right tab indices of the Split View, if any.
     pub split: Option<(usize, usize)>,
     pub split_ratio: Option<f64>,
-    /// Space terminals by space ID, in strip order, saved at quit.
-    pub space_terminals: Vec<(SpaceId, SavedTerminal)>,
+    /// Space terminals, saved at quit.
+    pub space_terminals: Vec<SavedSpaceTerminal>,
+    /// Spaces whose terminal is open in this window.
+    pub open_terminals: Vec<SpaceId>,
 }
 
 /// Whether tabs were ever saved (Noctis was used before).
@@ -122,15 +132,25 @@ fn tab_dictionary(tab: &SavedTab) -> Retained<AnyObject> {
         entries.push(("chatSession", object(NSString::from_str(session))));
     }
     if let Some(terminal) = &tab.terminal_restore {
-        entries.push(("terminalRestore", terminal_dictionary(terminal, None)));
+        entries.push((
+            "terminalRestore",
+            terminal_dictionary(terminal, None, false),
+        ));
     }
     dictionary(entries)
 }
 
-fn terminal_dictionary(terminal: &SavedTerminal, space: Option<&str>) -> Retained<AnyObject> {
+fn terminal_dictionary(
+    terminal: &SavedTerminal,
+    space: Option<&str>,
+    selected: bool,
+) -> Retained<AnyObject> {
     let mut entries = Vec::new();
     if let Some(space) = space {
         entries.push(("space", object(NSString::from_str(space))));
+    }
+    if selected {
+        entries.push(("selected", object(NSNumber::numberWithBool(true))));
     }
     if let Some(directory) = &terminal.directory {
         entries.push(("directory", object(NSString::from_str(directory))));
@@ -191,85 +211,104 @@ fn read_terminal(dictionary: &AnyObject) -> SavedTerminal {
     }
 }
 
-pub fn save(windows: &[SavedWindow]) {
-    let Some(path) = path() else {
-        return;
-    };
-    let windows: Vec<Retained<AnyObject>> = windows
+fn window_dictionary(window: &SavedWindow) -> Retained<AnyObject> {
+    let tabs: Vec<Retained<AnyObject>> = window.tabs.iter().map(tab_dictionary).collect();
+    let collapsed: Vec<Retained<NSString>> = window
+        .collapsed
         .iter()
-        .map(|window| {
-            let tabs: Vec<Retained<AnyObject>> = window.tabs.iter().map(tab_dictionary).collect();
-            let collapsed: Vec<Retained<NSString>> = window
-                .collapsed
-                .iter()
-                .map(|id| NSString::from_str(id.as_str()))
-                .collect();
-            let selected: Vec<Retained<NSNumber>> = window
-                .selected
-                .iter()
-                .map(|index| NSNumber::new_usize(*index))
-                .collect();
-            let mut entries = vec![
-                ("tabs", object(NSArray::from_retained_slice(&tabs))),
-                ("selected", object(NSArray::from_retained_slice(&selected))),
-                (
-                    "collapsed",
-                    object(NSArray::from_retained_slice(&collapsed)),
-                ),
-            ];
-            if let Some(current) = &window.current {
-                entries.push(("current", object(NSString::from_str(current.as_str()))));
-            }
-            if let Some((left, right)) = window.split {
-                let pair = [NSNumber::new_usize(left), NSNumber::new_usize(right)];
-                entries.push(("split", object(NSArray::from_retained_slice(&pair))));
-            }
-            if let Some(ratio) = window.split_ratio {
-                entries.push(("splitRatio", object(NSNumber::new_f64(ratio))));
-            }
-            if let Some(width) = window.chat_width {
-                entries.push(("chatWidth", object(NSNumber::new_f64(width))));
-            }
-            if let Some(height) = window.terminal_height {
-                entries.push(("terminalHeight", object(NSNumber::new_f64(height))));
-            }
-            if let Some(hidden) = window.sidebar_hidden {
-                entries.push(("sidebarHidden", object(NSNumber::numberWithBool(hidden))));
-            }
-            if let Some(frame) = &window.frame {
-                entries.push(("frame", object(NSString::from_str(frame))));
-            }
-            if !window.space_terminals.is_empty() {
-                let terminals: Vec<Retained<AnyObject>> = window
-                    .space_terminals
-                    .iter()
-                    .map(|(space, terminal)| terminal_dictionary(terminal, Some(space.as_str())))
-                    .collect();
-                entries.push((
-                    "spaceTerminals",
-                    object(NSArray::from_retained_slice(&terminals)),
-                ));
-            }
-            dictionary(entries)
-        })
+        .map(|id| NSString::from_str(id.as_str()))
         .collect();
+    let selected: Vec<Retained<NSNumber>> = window
+        .selected
+        .iter()
+        .map(|index| NSNumber::new_usize(*index))
+        .collect();
+    let mut entries = vec![
+        ("tabs", object(NSArray::from_retained_slice(&tabs))),
+        ("selected", object(NSArray::from_retained_slice(&selected))),
+        (
+            "collapsed",
+            object(NSArray::from_retained_slice(&collapsed)),
+        ),
+    ];
+    if let Some(current) = &window.current {
+        entries.push(("current", object(NSString::from_str(current.as_str()))));
+    }
+    if let Some((left, right)) = window.split {
+        let pair = [NSNumber::new_usize(left), NSNumber::new_usize(right)];
+        entries.push(("split", object(NSArray::from_retained_slice(&pair))));
+    }
+    if let Some(ratio) = window.split_ratio {
+        entries.push(("splitRatio", object(NSNumber::new_f64(ratio))));
+    }
+    if let Some(width) = window.chat_width {
+        entries.push(("chatWidth", object(NSNumber::new_f64(width))));
+    }
+    if let Some(height) = window.terminal_height {
+        entries.push(("terminalHeight", object(NSNumber::new_f64(height))));
+    }
+    if let Some(hidden) = window.sidebar_hidden {
+        entries.push(("sidebarHidden", object(NSNumber::numberWithBool(hidden))));
+    }
+    if let Some(frame) = &window.frame {
+        entries.push(("frame", object(NSString::from_str(frame))));
+    }
+    if !window.space_terminals.is_empty() {
+        let terminals: Vec<Retained<AnyObject>> = window
+            .space_terminals
+            .iter()
+            .map(|saved| {
+                terminal_dictionary(&saved.terminal, Some(saved.space.as_str()), saved.selected)
+            })
+            .collect();
+        entries.push((
+            "spaceTerminals",
+            object(NSArray::from_retained_slice(&terminals)),
+        ));
+    }
+    if !window.open_terminals.is_empty() {
+        let spaces: Vec<Retained<NSString>> = window
+            .open_terminals
+            .iter()
+            .map(|id| NSString::from_str(id.as_str()))
+            .collect();
+        entries.push((
+            "openTerminals",
+            object(NSArray::from_retained_slice(&spaces)),
+        ));
+    }
+    dictionary(entries)
+}
+
+/// The session as a binary property list.
+fn to_data(windows: &[SavedWindow]) -> Option<Retained<NSData>> {
+    let windows: Vec<Retained<AnyObject>> = windows.iter().map(window_dictionary).collect();
     let root = dictionary(vec![
         ("version", object(NSNumber::new_i64(VERSION))),
         ("windows", object(NSArray::from_retained_slice(&windows))),
     ]);
     // SAFETY: `root` is a property list made only of NSString, NSNumber, NSData, NSArray and NSDictionary.
-    let data = match unsafe {
+    match unsafe {
         NSPropertyListSerialization::dataWithPropertyList_format_options_error(
             &root,
             NSPropertyListFormat::BinaryFormat_v1_0,
             0,
         )
     } {
-        Ok(data) => data,
+        Ok(data) => Some(data),
         Err(error) => {
             eprintln!("noctis: could not save tabs: {error:?}");
-            return;
+            None
         }
+    }
+}
+
+pub fn save(windows: &[SavedWindow]) {
+    let Some(path) = path() else {
+        return;
+    };
+    let Some(data) = to_data(windows) else {
+        return;
     };
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
@@ -281,7 +320,16 @@ pub fn save(windows: &[SavedWindow]) {
 }
 
 pub fn load() -> Vec<SavedWindow> {
-    let Some(windows) = read_windows() else {
+    let Some(path) = path() else {
+        return Vec::new();
+    };
+    NSData::dataWithContentsOfFile(&NSString::from_str(&path.to_string_lossy()))
+        .map_or_default(|data| from_data(&data))
+}
+
+/// The windows in a session property list.
+fn from_data(data: &NSData) -> Vec<SavedWindow> {
+    let Some(windows) = read_windows(data) else {
         return Vec::new();
     };
     windows
@@ -313,17 +361,8 @@ pub fn load() -> Vec<SavedWindow> {
             let split = split_pair(&window, read.len())
                 .and_then(|(left, right)| Some((kept_index(left)?, kept_index(right)?)));
             let tabs: Vec<SavedTab> = read.into_iter().flatten().collect();
-            let collapsed = get(&window, "collapsed")
-                .and_then(|c| c.downcast::<NSArray>().ok())
-                .map_or_default(|c| {
-                    c.iter()
-                        .filter_map(|id| {
-                            id.downcast::<NSString>()
-                                .ok()
-                                .map(|id| SpaceId::new(id.to_string()))
-                        })
-                        .collect()
-                });
+            let collapsed = space_list(&window, "collapsed");
+            let open_terminals = space_list(&window, "openTerminals");
             let frame = get(&window, "frame")
                 .and_then(|f| f.downcast::<NSString>().ok())
                 .map(|f| f.to_string());
@@ -343,7 +382,13 @@ pub fn load() -> Vec<SavedWindow> {
                         .iter()
                         .filter_map(|t| {
                             let space = get(&t, "space")?.downcast::<NSString>().ok()?;
-                            Some((SpaceId::new(space.to_string()), read_terminal(&t)))
+                            Some(SavedSpaceTerminal {
+                                space: SpaceId::new(space.to_string()),
+                                terminal: read_terminal(&t),
+                                selected: get(&t, "selected")
+                                    .and_then(|v| v.downcast::<NSNumber>().ok())
+                                    .is_some_and(|v| v.boolValue()),
+                            })
                         })
                         .collect()
                 });
@@ -362,18 +407,32 @@ pub fn load() -> Vec<SavedWindow> {
                 split,
                 split_ratio,
                 space_terminals,
+                open_terminals,
             })
         })
         .collect()
 }
 
-fn read_windows() -> Option<Retained<NSArray>> {
-    let path = path()?;
-    let data = NSData::dataWithContentsOfFile(&NSString::from_str(&path.to_string_lossy()))?;
+/// The space IDs listed under `name`.
+fn space_list(window: &AnyObject, name: &str) -> Vec<SpaceId> {
+    get(window, name)
+        .and_then(|c| c.downcast::<NSArray>().ok())
+        .map_or_default(|c| {
+            c.iter()
+                .filter_map(|id| {
+                    id.downcast::<NSString>()
+                        .ok()
+                        .map(|id| SpaceId::new(id.to_string()))
+                })
+                .collect()
+        })
+}
+
+fn read_windows(data: &NSData) -> Option<Retained<NSArray>> {
     // SAFETY: Only parses the file contents as an immutable property list.
     let root = unsafe {
         NSPropertyListSerialization::propertyListWithData_options_format_error(
-            &data,
+            data,
             NSPropertyListMutabilityOptions::Immutable,
             std::ptr::null_mut(),
         )

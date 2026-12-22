@@ -3261,6 +3261,7 @@ impl WindowController {
             split,
             split_ratio: split.map(|_| self.split_ratio()),
             space_terminals: self.saved_space_terminals(),
+            open_terminals: self.open_terminal_spaces(),
         })
     }
 

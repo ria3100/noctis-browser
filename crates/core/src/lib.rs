@@ -16,6 +16,7 @@ pub mod space_swipe;
 pub mod spaces;
 pub mod tab_layout;
 pub mod tabs;
+pub mod terminal_panel;
 pub mod working_folder;
 pub mod zoom;
 

@@ -67,7 +67,10 @@ pub(crate) fn forget(space: Option<&SpaceId>) {
             });
             window
                 .space_terminals
-                .retain(|(id, _)| space.is_some_and(|s| s != id));
+                .retain(|saved| space.is_some_and(|s| *s != saved.space));
+            window
+                .open_terminals
+                .retain(|id| space.is_some_and(|s| s != id));
         }
         windows.retain(|window| !window.tabs.is_empty());
     });

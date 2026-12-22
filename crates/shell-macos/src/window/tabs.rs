@@ -164,10 +164,7 @@ impl WindowController {
             for space in &saved.collapsed {
                 self.ivars().tabs.borrow_mut().set_collapsed(space, true);
             }
-            for (space, terminal) in &saved.space_terminals {
-                let restore = crate::terminal_restore::load(terminal, Some(space));
-                self.restore_space_terminal(space, restore);
-            }
+            self.restore_space_terminals(&saved.space_terminals, &saved.open_terminals);
             let ids: Vec<TabId> = saved
                 .tabs
                 .into_iter()

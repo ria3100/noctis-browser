@@ -513,7 +513,7 @@ impl WindowController {
                 .space_terminals
                 .borrow()
                 .values()
-                .any(|entry| entry.open && entry.selected.is_some())
+                .any(|entry| entry.panel.shown(entry.views.len()).is_some())
     }
 
     /// Closes tab terminals (their shells keep running); space terminals stay.
