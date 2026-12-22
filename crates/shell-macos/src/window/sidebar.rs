@@ -274,7 +274,7 @@ fn make_tab_list(
     let document: Retained<FlippedView> = unsafe { msg_send![FlippedView::alloc(mtm), init] };
     document.setTranslatesAutoresizingMaskIntoConstraints(false);
     document.addSubview(&tab_list);
-    let scroll = NSScrollView::new(mtm);
+    let scroll = Retained::into_super(super::space_swipe::SwipeScrollView::new(mtm));
     scroll.setDrawsBackground(false);
     scroll.setHasVerticalScroller(true);
     scroll.setAutohidesScrollers(true);
@@ -924,6 +924,7 @@ impl WindowController {
     /// Follows the cursor `x` while dragging. Below `SIDEBAR_COMPACT_THRESHOLD` switches to
     /// favicon-only, animating the transition.
     pub(crate) fn resize_sidebar(&self, x: f64) {
+        self.end_space_slide();
         let ivars = self.ivars();
         let compact = x < SIDEBAR_COMPACT_THRESHOLD;
         if !compact {

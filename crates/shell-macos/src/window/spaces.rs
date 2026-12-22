@@ -784,7 +784,7 @@ impl WindowController {
             let spaces = space::all();
             self.sync_space_headers(&spaces);
             let all_spaces = self.shows_all_spaces();
-            let current = self.current_space();
+            let current = self.listed_space();
             let headers = ivars.space_headers.borrow();
             for (index, (space, header)) in spaces.iter().zip(headers.iter()).enumerate() {
                 let role = if all_spaces {
@@ -1436,6 +1436,7 @@ pub(crate) fn spaces_changed() {
         crate::menu::refresh_space_menu(mtm);
     }
     for controller in all_controllers() {
+        controller.end_space_slide();
         controller.sync_spaces();
         controller.refresh_tab_list();
     }

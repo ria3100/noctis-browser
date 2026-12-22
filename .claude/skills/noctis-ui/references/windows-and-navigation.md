@@ -116,6 +116,13 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   An item's menu is the space header's (`space_context_menu`).
 - A space without tabs gets a new tab page when it becomes current (`open_space_page`, remembered in `auto_tab`), closed by `left_space` if
   unused when the window moves to another space.
+- Swiping between spaces (`window/space_swipe.rs`): the tab list's scroll view is a `SwipeScrollView`, whose `scrollWheel:` asks
+  `space_swipe_event`; `noctis_core::space_swipe::SwipeTracker` decides (held events until the direction is known, then a vertical scroll
+  or a swipe; distance 30% of the width or 400 pt/s commits; rubber band at the ends; momentum after a swipe is dropped; no phase scrolls).
+  Images of the list and of the neighbors (laid out with `listed_space` overridden, `preview_image`) slide in a `PassThroughView`
+  above the list, which turns transparent; `settle_space_slide` switches first, then animates for 0.2 s (`SETTLE_DURATION`).
+  `switch_space_with_slide` (icons, Space menu, ⌃⌘[ ]) slides 24 pt with a fade (0.18 s). `end_space_slide` removes the images
+  (new gesture, other switches during a swipe via `left_space`, `spaces_changed`, closing, sidebar resize or toggle). No movement with Reduce Motion.
 - The order of the list's rows (space headers, pinned tabs, folders, site groups, Split View pairs) comes from
   `noctis_core::sidebar_rows::rows`, fed by `sidebar_rows` (`window/sidebar_order.rs`). `arrange_tab_list` lays the views out in
   that order, and ⌘1–⌘9 and next/previous tab count its tabs that are not hidden (`visible_tabs`), so they follow the rows on screen.

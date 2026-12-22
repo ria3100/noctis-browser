@@ -388,7 +388,7 @@ impl WindowController {
         let Some(target) = space::all().into_iter().nth(index) else {
             return;
         };
-        self.switch_space(&target.id);
+        self.switch_space_with_slide(&target.id);
         if !self.shows_all_spaces() {
             return;
         }

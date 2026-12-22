@@ -626,6 +626,7 @@ impl WindowController {
     }
 
     pub(crate) fn animate_sidebar(&self) {
+        self.end_space_slide();
         let this = self.retain();
         let changes = RcBlock::new(move |context: NonNull<NSAnimationContext>| {
             // SAFETY: AppKit passes a context valid for the duration of the animation.
@@ -634,7 +635,10 @@ impl WindowController {
             context.setAllowsImplicitAnimation(true);
             this.refresh_tab_list();
         });
-        NSAnimationContext::runAnimationGroup(&changes);
+        // The space icons scroll the current one into view at the new width.
+        let this = self.retain();
+        let completion = RcBlock::new(move || this.refresh_space_strip());
+        NSAnimationContext::runAnimationGroup_completionHandler(&changes, Some(&completion));
     }
 }
 

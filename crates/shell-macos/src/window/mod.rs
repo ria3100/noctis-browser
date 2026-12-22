@@ -53,6 +53,7 @@ pub(crate) mod site_info;
 mod site_stacks;
 pub(crate) mod site_zoom;
 mod space_strip;
+mod space_swipe;
 mod space_switch;
 pub(crate) mod space_terminal;
 mod spaces;
@@ -466,6 +467,7 @@ pub(crate) struct Ivars {
     /// The new tab page opened for an empty space, closed if the space is left unused.
     auto_tab: Cell<Option<TabId>>,
     space_strip: OnceCell<space_strip::SpaceStrip>,
+    space_swipe: space_swipe::SpaceSwipe,
     sidebar_mode_button: OnceCell<Retained<NSButton>>,
     /// Incremented per translation, to discard results for pages that changed meanwhile.
     translation_generation: Cell<u64>,
@@ -2067,7 +2069,7 @@ define_class!(
                 .and_then(|tag| usize::try_from(tag).ok())
                 .and_then(|index| space::all().into_iter().nth(index));
             if let Some(target) = target {
-                self.switch_space(&target.id);
+                self.switch_space_with_slide(&target.id);
             }
         }
 
@@ -3244,6 +3246,7 @@ impl WindowController {
     pub(crate) fn window_closed(&self) {
         // Removing from CONTROLLERS drops the last strong reference, so keep self alive until return.
         let keep = self.retain();
+        self.end_space_slide();
         if let Some(saved) = self.saved_window() {
             recently_closed::remember_window(saved);
         }

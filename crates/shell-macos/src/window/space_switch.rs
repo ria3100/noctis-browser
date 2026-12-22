@@ -37,12 +37,12 @@ fn is_unused(tab: &Tab) -> bool {
 impl WindowController {
     /// The spaces the sidebar lists; none in private windows.
     pub(crate) fn shown_spaces(&self) -> Vec<SpaceId> {
-        self.current_space()
+        self.listed_space()
             .map_or_default(|current| space::shown_spaces(&current))
     }
 
     pub(crate) fn shows_all_spaces(&self) -> bool {
-        self.current_space()
+        self.listed_space()
             .is_some_and(|current| space::sidebar_mode(&current) == SidebarMode::AllSpaces)
     }
 
@@ -90,6 +90,7 @@ impl WindowController {
 
     /// Called after the current space changed from `old`.
     pub(crate) fn left_space(&self, old: &Scope) {
+        self.interrupt_space_swipe();
         let unused = self.ivars().auto_tab.take();
         self.close_if_unused(unused, old);
     }
@@ -123,7 +124,7 @@ impl WindowController {
 
     pub(crate) fn step_space(&self, direction: Direction) {
         if let Some(target) = self.space_step_target(direction) {
-            self.switch_space(&target);
+            self.switch_space_with_slide(&target);
         }
     }
 
@@ -137,6 +138,7 @@ impl WindowController {
 
     /// Switches the current profile between listing one space and all its spaces.
     pub(crate) fn toggle_sidebar_mode(&self) {
+        self.end_space_slide();
         let Some(current) = self.current_space() else {
             return;
         };
