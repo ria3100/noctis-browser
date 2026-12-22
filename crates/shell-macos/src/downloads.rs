@@ -148,6 +148,16 @@ struct Item {
     auto_retries: u8,
     /// Paused by a network error and waiting for an automatic retry.
     retrying: bool,
+    pausing: Pausing,
+}
+
+/// A pause waiting for WebKit to hand over the resume data.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Pausing {
+    No,
+    Yes,
+    /// Resume was chosen meanwhile; it runs once the resume data arrives.
+    ThenResume,
 }
 
 /// What a listed download is doing, for the downloads page and the toolbar panel.
@@ -288,6 +298,9 @@ pub struct Ivars {
     next_id: Cell<u64>,
     loaded: Cell<bool>,
     timer: RefCell<Option<Retained<NSTimer>>>,
+    /// When the scheduled refresh runs that hides the toolbar button once the last ended download
+    /// is no longer recent (Unix seconds; 0 when none is scheduled).
+    expiry: Cell<u64>,
 }
 
 define_class!(
@@ -454,6 +467,7 @@ impl DownloadManager {
                     resume_data,
                     auto_retries: 0,
                     retrying: false,
+                    pausing: Pausing::No,
                 }
             })
             .collect();
@@ -502,6 +516,7 @@ impl DownloadManager {
             resume_data: None,
             auto_retries: 0,
             retrying: false,
+            pausing: Pausing::No,
         });
         self.ensure_timer();
         self.changed(!private);
@@ -647,17 +662,28 @@ impl DownloadManager {
         else {
             return;
         };
-        Self::cancel_keeping_resume_data(id, &download, || {});
+        self.cancel_keeping_resume_data(id, &download, || {});
         self.changed(true);
     }
 
     /// Cancels `download` and stores its resume data; a download that can't be resumed fails.
-    fn cancel_keeping_resume_data(id: u64, download: &WKDownload, done: impl Fn() + 'static) {
+    fn cancel_keeping_resume_data(
+        &self,
+        id: u64,
+        download: &WKDownload,
+        done: impl Fn() + 'static,
+    ) {
+        self.with_item(id, |item| item.pausing = Pausing::Yes);
         let block = RcBlock::new(move |data: *mut NSData| {
             let manager =
                 manager(MainThreadMarker::new().expect("WebKit calls back on the main thread"));
             // SAFETY: WebKit passes resume data or nil.
             let data = unsafe { data.as_ref() }.map(NSData::retain);
+            let resume = manager
+                .with_item(id, |item| {
+                    std::mem::replace(&mut item.pausing, Pausing::No) == Pausing::ThenResume
+                })
+                .unwrap_or(false);
             let partial = manager
                 .with_item(id, |item| {
                     if item.record.state != State::Paused {
@@ -677,6 +703,9 @@ impl DownloadManager {
             manager.store_resume_data(id);
             manager.changed(true);
             done();
+            if resume {
+                manager.resume(id);
+            }
         });
         // SAFETY: `download` is a valid WKDownload; the completion handler runs on the main thread.
         unsafe { download.cancel(Some(&block)) };
@@ -687,6 +716,10 @@ impl DownloadManager {
         let Some(resumable) = self
             .with_item(id, |item| {
                 if !matches!(item.record.state, State::Paused | State::Failed) {
+                    return None;
+                }
+                if item.pausing != Pausing::No {
+                    item.pausing = Pausing::ThenResume;
                     return None;
                 }
                 item.retrying = false;
@@ -791,10 +824,13 @@ impl DownloadManager {
         }
     }
 
-    /// Running downloads from normal windows and from private windows.
+    /// Running downloads from normal windows and from private windows. Downloads still waiting
+    /// for a destination are not counted: they have nothing to pause yet.
     pub(crate) fn running_counts(&self) -> (usize, usize) {
         let items = self.ivars().items.borrow();
-        let running = items.iter().filter(|item| item.download.is_some());
+        let running = items
+            .iter()
+            .filter(|item| item.download.is_some() && item.record.state == State::Running);
         let private = running.clone().filter(|item| item.private).count();
         (running.count() - private, private)
     }
@@ -835,7 +871,7 @@ impl DownloadManager {
         for (id, download) in downloads {
             let remaining = Rc::clone(&remaining);
             let finish = finish.clone();
-            Self::cancel_keeping_resume_data(id, &download, move || {
+            self.cancel_keeping_resume_data(id, &download, move || {
                 remaining.set(remaining.get().saturating_sub(1));
                 if remaining.get() == 0 {
                     finish();
@@ -1020,6 +1056,38 @@ impl DownloadManager {
             self.save();
         }
         crate::window::downloads_changed();
+        self.schedule_expiry();
+    }
+
+    /// The toolbar lists downloads that ended within the last hour; refreshes each time one stops
+    /// being recent, so the list shrinks and the button hides by itself.
+    fn schedule_expiry(&self) {
+        let now = now();
+        let since = now.saturating_sub(TOOLBAR_RECENT_SECONDS);
+        let next = self
+            .ivars()
+            .items
+            .borrow()
+            .iter()
+            .filter_map(|item| item.record.ended)
+            .filter(|ended| *ended >= since)
+            .min()
+            .map(|ended| ended + TOOLBAR_RECENT_SECONDS + 1);
+        let Some(next) = next else {
+            return;
+        };
+        let scheduled = self.ivars().expiry.get();
+        if scheduled > now && scheduled <= next {
+            return;
+        }
+        self.ivars().expiry.set(next);
+        #[expect(clippy::cast_precision_loss, reason = "the delay is at most an hour")]
+        let delay = next.saturating_sub(now) as f64;
+        crate::cocoa::after(delay, move || {
+            let manager = manager(MainThreadMarker::new().expect("timers run on the main thread"));
+            manager.ivars().expiry.set(0);
+            manager.changed(false);
+        });
     }
 
     fn save(&self) {
