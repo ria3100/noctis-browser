@@ -635,7 +635,7 @@ impl WindowController {
             context.setAllowsImplicitAnimation(true);
             this.refresh_tab_list();
         });
-        // The space icons scroll the current one into view at the new width.
+        // The space dots are laid out for the new width.
         let this = self.retain();
         let completion = RcBlock::new(move || this.refresh_space_strip());
         NSAnimationContext::runAnimationGroup_completionHandler(&changes, Some(&completion));

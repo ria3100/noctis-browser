@@ -22,12 +22,13 @@ use objc2_foundation::{NSObject, NSOperationQueue, NSRect, NSSize, NSString};
 use super::WindowController;
 use super::address_bar::ADDRESS_BAR_FILL_ALPHA;
 use super::sidebar::{ACTIVE_ROW_DARK_FILL_ALPHA, FAVICON_SIZE, TAB_ROW_CORNER_RADIUS};
-use crate::space::ColorStyle as _;
 use crate::ui::{secondary_symbol_button, symbol_image};
 
 pub(crate) const STRIP_HEIGHT: f64 = 24.0;
 
 /// Point size of an item's × symbol.
+/// Icon of the space's own terminals, where tab terminals show the tab's favicon.
+const SPACE_TERMINAL_SYMBOL: &str = "terminal";
 const CLOSE_SYMBOL_SIZE: f64 = 10.0;
 
 const STRIP_SPACING: f64 = 4.0;
@@ -247,11 +248,8 @@ impl WindowController {
         for (index, view) in views.iter().enumerate() {
             items.push(ItemSpec {
                 tag: isize::try_from(index).unwrap_or(isize::MAX),
-                icon: space
-                    .as_ref()
-                    .and_then(|s| symbol_image(&s.symbol, &s.name))
-                    .or_else(|| symbol_image("square.stack", &space_name)),
-                icon_tint: space.as_ref().map(|s| s.color.color()),
+                icon: symbol_image(SPACE_TERMINAL_SYMBOL, &space_name),
+                icon_tint: Some(NSColor::secondaryLabelColor()),
                 title: view.shell_title().unwrap_or_else(|| {
                     if count > 1 {
                         format!("{space_name} {}", index + 1)

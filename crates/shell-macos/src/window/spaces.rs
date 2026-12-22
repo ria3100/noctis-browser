@@ -14,9 +14,9 @@ use objc2::{
 use objc2_app_kit::{
     NSAccessibility, NSAccessibilityButtonRole, NSAlert, NSAlertFirstButtonReturn, NSAlertStyle,
     NSBox, NSBoxType, NSButton, NSColor, NSControl, NSEvent, NSFont, NSFontWeightSemibold,
-    NSImageSymbolConfiguration, NSImageView, NSLayoutConstraintOrientation, NSLineBreakMode,
-    NSMenu, NSModalResponse, NSPopUpButton, NSResponder, NSStackView, NSTextField, NSTitlePosition,
-    NSView, NSWorkspace,
+    NSImageSymbolConfiguration, NSLayoutConstraintOrientation, NSLineBreakMode, NSMenu,
+    NSModalResponse, NSPopUpButton, NSResponder, NSStackView, NSTextField, NSTitlePosition, NSView,
+    NSWorkspace,
 };
 use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURL};
 
@@ -38,6 +38,9 @@ pub(crate) const SPACE_HEADER_HEIGHT: f64 = 28.0;
 
 /// Space above each header except the first.
 const SPACE_HEADER_TOP_GAP: f64 = 6.0;
+/// From the header's leading edge to its name, and to its initial in the narrow sidebar.
+const HEADER_LEADING: f64 = 10.0;
+const INITIAL_FONT_SIZE: f64 = 13.0;
 
 /// Fill behind the current space's header in the all-spaces view (light and dark).
 const CURRENT_HEADER_FILL_ALPHA: f64 = 0.05;
@@ -430,7 +433,7 @@ define_class!(
         fn hit_test(&self, point: NSPoint) -> Option<Retained<NSView>> {
             // SAFETY: Calls the superclass hitTest: with the same argument; it returns a view or nil.
             let hit: Option<Retained<NSView>> = unsafe { msg_send![super(self), hitTest: point] };
-            // Everything except the + button (icon, name) is handled by the header.
+            // Everything except the + button (the name) is handled by the header.
             hit.map(|hit| {
                 if hit.isKindOfClass(NSButton::class()) {
                     hit
@@ -471,7 +474,10 @@ enum HeaderRole {
 pub(crate) struct SpaceHeader {
     pub(crate) id: SpaceId,
     pub(crate) view: Retained<SpaceHeaderView>,
-    icon: Retained<NSImageView>,
+    /// The name's first character, shown instead of the name in the narrow sidebar.
+    initial: Retained<NSTextField>,
+    /// The space's mark next to `initial`, in the narrow sidebar.
+    initial_mark: Retained<NSBox>,
     title: Retained<NSTextField>,
     /// Collapses and expands the space's tabs; only in the all-spaces view.
     chevron: Retained<NSButton>,
@@ -494,8 +500,6 @@ impl WindowController {
         view.setContentViewMargins(NSSize::new(0.0, 0.0));
         view.setTranslatesAutoresizingMaskIntoConstraints(false);
 
-        let icon = NSImageView::new(mtm);
-        icon.setTranslatesAutoresizingMaskIntoConstraints(false);
         let title = NSTextField::labelWithString(&NSString::new(), mtm);
         // SAFETY: Reads a constant defined by AppKit.
         let weight = unsafe { NSFontWeightSemibold };
@@ -531,29 +535,20 @@ impl WindowController {
         view.setAccessibilityElement(true);
         // SAFETY: Reads a constant defined by AppKit.
         view.setAccessibilityRole(Some(unsafe { NSAccessibilityButtonRole }));
-        icon.setAccessibilityElement(false);
         title.setAccessibilityElement(false);
 
         let content = view.contentView().expect("NSBox has a content view");
-        content.addSubview(&icon);
         content.addSubview(&title);
+        let (initial, initial_mark) = add_header_initial(&content);
         content.addSubview(&chevron);
         content.addSubview(&add);
         let busy = super::tab_activity::make_header_busy_dot(&content, &chevron);
         let constraints = [
             view.heightAnchor()
                 .constraintEqualToConstant(SPACE_HEADER_HEIGHT),
-            // Same position as tab row favicons, so it stays centered in the narrow sidebar.
-            icon.leadingAnchor()
-                .constraintEqualToAnchor_constant(&content.leadingAnchor(), 10.0),
-            icon.centerYAnchor()
-                .constraintEqualToAnchor(&content.centerYAnchor()),
-            icon.widthAnchor().constraintEqualToConstant(FAVICON_SIZE),
-            icon.heightAnchor().constraintEqualToConstant(FAVICON_SIZE),
-            title.leadingAnchor().constraintEqualToAnchor_constant(
-                &icon.trailingAnchor(),
-                super::sidebar::ROW_TITLE_GAP,
-            ),
+            title
+                .leadingAnchor()
+                .constraintEqualToAnchor_constant(&content.leadingAnchor(), HEADER_LEADING),
             title
                 .centerYAnchor()
                 .constraintEqualToAnchor(&content.centerYAnchor()),
@@ -583,7 +578,8 @@ impl WindowController {
         SpaceHeader {
             id: id.to_owned(),
             view,
-            icon,
+            initial,
+            initial_mark,
             title,
             chevron,
             add,
@@ -591,8 +587,11 @@ impl WindowController {
         }
     }
 
+    /// The dot by the chevron; the narrow sidebar shows the mark by the initial instead.
     fn space_dot(&self, space_id: &SpaceId) -> super::tab_activity::Dot {
-        if self.space_terminals_working(space_id) {
+        if self.ivars().sidebar_compact.get() {
+            super::tab_activity::Dot::Hidden
+        } else if self.space_terminals_working(space_id) {
             super::tab_activity::Dot::Busy
         } else if self.space_terminals_need_attention(space_id) {
             super::tab_activity::Dot::Attention
@@ -641,12 +640,11 @@ impl WindowController {
         };
         header.title.setTextColor(Some(&text));
         header.view.setFillColor(&fill);
-        header.icon.setImage(
-            symbol_image(&space.symbol, &space.name)
-                .or_else(|| symbol_image("square.stack", &space.name))
-                .as_deref(),
-        );
-        header.icon.setContentTintColor(Some(&space.color.color()));
+        header
+            .initial
+            .setStringValue(&NSString::from_str(&first_character(&space.name)));
+        header.initial.setTextColor(Some(&text));
+        super::tab_activity::show_dot(&header.initial_mark, self.initial_mark(&space.id));
         super::tab_activity::show_dot(&header.busy, self.space_dot(&space.id));
         let (symbol, action) = if collapsed {
             (
@@ -916,8 +914,27 @@ impl WindowController {
         }
     }
 
+    /// Updates the marks the narrow sidebar shows by the headers' initials.
+    pub(crate) fn refresh_space_header_marks(&self) {
+        for header in self.ivars().space_headers.borrow().iter() {
+            super::tab_activity::show_dot(&header.initial_mark, self.initial_mark(&header.id));
+            super::tab_activity::show_dot(&header.busy, self.space_dot(&header.id));
+        }
+    }
+
+    /// Only in the narrow sidebar, where the row of dots is gone.
+    fn initial_mark(&self, space: &SpaceId) -> super::tab_activity::Dot {
+        if self.ivars().sidebar_compact.get() {
+            self.space_mark(space)
+        } else {
+            super::tab_activity::Dot::Hidden
+        }
+    }
+
+    /// The names and buttons fade to `alpha` and the initials the other way.
     pub(crate) fn set_space_header_text_alpha(&self, alpha: f64) {
         for header in self.ivars().space_headers.borrow().iter() {
+            header.initial.setAlphaValue(1.0 - alpha);
             header.title.setAlphaValue(alpha);
             header.chevron.setAlphaValue(alpha);
             header.add.setAlphaValue(alpha);
@@ -1413,6 +1430,49 @@ fn set_arranged(stack: &NSStackView, order: &[Retained<NSView>]) {
     }
 }
 
+/// A header's initial and the mark beside it, hidden until the sidebar narrows.
+fn add_header_initial(content: &NSView) -> (Retained<NSTextField>, Retained<NSBox>) {
+    let initial = NSTextField::labelWithString(&NSString::new(), content.mtm());
+    // SAFETY: Reads a constant defined by AppKit.
+    let weight = unsafe { NSFontWeightSemibold };
+    initial.setFont(Some(&NSFont::systemFontOfSize_weight(
+        INITIAL_FONT_SIZE,
+        weight,
+    )));
+    initial.setAlignment(objc2_app_kit::NSTextAlignment::Center);
+    initial.setLineBreakMode(NSLineBreakMode::ByClipping);
+    initial.setTranslatesAutoresizingMaskIntoConstraints(false);
+    initial.setAccessibilityElement(false);
+    initial.setAlphaValue(0.0);
+    content.addSubview(&initial);
+    // Where tab rows have their favicons, so it stays centered in the narrow sidebar.
+    for constraint in [
+        initial
+            .leadingAnchor()
+            .constraintEqualToAnchor_constant(&content.leadingAnchor(), HEADER_LEADING),
+        initial
+            .centerYAnchor()
+            .constraintEqualToAnchor(&content.centerYAnchor()),
+        initial
+            .widthAnchor()
+            .constraintEqualToConstant(FAVICON_SIZE),
+    ] {
+        constraint.setActive(true);
+    }
+    let mark = super::tab_activity::make_corner_dot(content, &initial);
+    (initial, mark)
+}
+
+/// The first user-perceived character of `name` (a whole emoji or a letter with its marks).
+fn first_character(name: &str) -> String {
+    let name = NSString::from_str(name.trim());
+    if name.length() == 0 {
+        return String::new();
+    }
+    let range = name.rangeOfComposedCharacterSequenceAtIndex(0);
+    name.substringWithRange(range).to_string()
+}
+
 /// A color no space uses yet, for a new space.
 fn unused_color() -> SpaceColor {
     let used: Vec<SpaceColor> = space::all().into_iter().map(|s| s.color).collect();
@@ -1565,4 +1625,19 @@ fn color_popup(mtm: MainThreadMarker, color: SpaceColor) -> Retained<NSPopUpButt
         .unwrap_or(0);
     popup.selectItemAtIndex(isize::try_from(selected).unwrap_or(0));
     popup
+}
+
+#[cfg(test)]
+mod tests {
+    use super::first_character;
+
+    #[test]
+    fn the_initial_is_a_whole_character() {
+        assert_eq!(first_character("Work"), "W");
+        assert_eq!(first_character(" 仕事"), "仕");
+        assert_eq!(first_character("e\u{301}cole"), "e\u{301}");
+        assert_eq!(first_character("👩‍💻 Code"), "👩‍💻");
+        assert_eq!(first_character("🇯🇵"), "🇯🇵");
+        assert_eq!(first_character(""), "");
+    }
 }

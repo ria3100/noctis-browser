@@ -85,7 +85,8 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   the clock style in `SidebarClock` (JSON); both are changed in the "Appearance" settings pane (「外観」) and the context menu.
   Show, hide, and compact transitions animate over `SIDEBAR_ANIMATION_DURATION` (0.25 s).
 - Rows are `TAB_ROW_HEIGHT` (32pt). The selected row is filled with `labelColor` at `ADDRESS_BAR_FILL_ALPHA` in light mode and `ACTIVE_ROW_DARK_FILL_ALPHA` (slightly whiter) in dark mode (`ui::label_fill_color` follows the theme; the Split View group background uses the same approach).
-  The close button (× at `TAB_CLOSE_SYMBOL_SIZE` 14pt in a 22pt `RowButton` that shows a rounded background, 6pt corners, under the pointer; terminal strip items use 10pt) appears only on the hovered row (`NSTrackingArea` with `InVisibleRect`, `hovered_tab`) (`refresh_row_close`). The audio button left of it uses the same 22pt `RowButton`.
+  The close button (× at `TAB_CLOSE_SYMBOL_SIZE` 14pt in a `HoverButton`; terminal strip items use 10pt) appears only on the hovered row (`NSTrackingArea` with `InVisibleRect`, `hovered_tab`) (`refresh_row_close`). The audio button left of it is a `HoverButton` too.
+  `HoverButton` (`window/hover_button.rs`) is the shared button with a background under the pointer: `labelColor` at 0.1 (0.18 while pressed, also while its context menu is open at 0.1), `HOVER_BUTTON_SIZE` (22pt) square with 6pt corners, centered and narrowed to the button when that is smaller; `new` tints its symbol `secondaryLabelColor`, `labelColor` under the pointer; `sync_hover` fixes the state after the button moves under the pointer. The tab rows' × and audio buttons, the space dots and the dots' "+" use it.
   When the agent is operating a tab, the tab's chat is replying, or a program in the tab's terminal reports that it is running
   (OSC 9;4, sent by Claude Code; considered stopped after 15 s without updates), a yellow dot (`window/tab_activity.rs`, 7pt diameter, `systemYellowColor`)
   replaces the close button unless the row is hovered, blinking between opacity 1 and 0.25 every 0.8 s
@@ -101,26 +102,29 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
 - Tabs are grouped by space (`window/spaces.rs`). Each window has a current space (`noctis_core::tab_layout::Layout::current`,
   switched by `switch_space` in `window/space_switch.rs`), and the sidebar lists the spaces `space::shown_spaces` returns
   for it (`noctis_core::space_nav`, by the profile's `SidebarMode`): in the one-space view only the current space, whose header
-  (`SPACE_HEADER_HEIGHT` 28pt; colored icon, `space::space_label`, "+") has no chevron and does nothing when clicked; in the all-spaces
+  (`SPACE_HEADER_HEIGHT` 28pt; `space::space_label` `HEADER_LEADING` from the edge, "+"; in compact mode only the name's first character, `first_character`, with the space's mark from `make_corner_dot`) has no chevron and does nothing when clicked; in the all-spaces
   view every space of the current profile, each header with a chevron button (`toggleSpaceCollapse:`) and the current one emphasized
   (`labelColor` text, `CURRENT_HEADER_FILL_ALPHA` fill). Clicking a header (or VoiceOver press) makes its space current (`space_header_pressed`).
   Views of spaces not listed stay in the stack, hidden. Private windows show no headers.
-- The view is switched by View > Show All Spaces and the space icons' context menus (`toggleSidebarMode:` for the current profile, and
+- The view is switched by View > Show All Spaces and the space dots' context menus (`toggleSidebarMode:` for the current profile, and
   `toggleProfileSidebarMode:` for the profile of the space whose index is the item's tag; both checked and enabled by
   `validate_space_item`); the sidebar has no button for it. Normal windows have no New Tab row: the tab list starts `SIDEBAR_PADDING` below the sidebar's top, and new tabs come from the headers' "+" (tooltip and
   VoiceOver name `spaces-new-tab-in-named-space`), ⌘T or the context menus. Private windows keep the row (`add_new_tab_row`).
-- Space icons (`window/space_strip.rs`, `SPACE_STRIP_HEIGHT` 30pt) sit between the tab list and the widgets: a horizontal NSScrollView of
-  28pt items (an NSBox with the colored symbol button and a corner dot from `tab_activity::make_corner_dot`) and a separator between
-  profiles. What it lists is `space_nav::strip_entries` (core): a profile in the all-spaces view with more than one space is one item
-  whose button has no image and sits over up to `MAX_GLYPHS` colored symbols (`glyph_frames`: two of `GLYPH_PAIR_SIZE` side by side, or a
-  2x2 grid of `GLYPH_GRID_SIZE`). Pressing it goes to the current space if it is in the profile, else `space_in_profile` with the recent
-  spaces (as `step` does); the button tag is the item's position. "+" (`newSpace:`, 28pt) sits outside the scroll view, centered `NEW_SPACE_CENTER_INSET` (24pt) from the sidebar's trailing
-  edge to line up with the headers' "+"; the row ends `NEW_SPACE_GAP` before it (`beside_add`), and in the compact sidebar "+" hides
-  and the row runs to the edge. The current item has a `label_fill_color` fill and `accessibilitySelected`. Each item shows one mark
-  (`space_mark`; a profile's item the strongest of its spaces', `stronger`): `Dot::Attention` (an agent awaiting confirmation, `agent::awaits_approval`, or a terminal needing attention), else `Dot::Busy`,
-  else `Dot::Unread` (a 1.5pt `secondaryLabelColor` ring; spaces whose tab posted a site notification while no key window of the active app
-  showed them, cleared by `note_space_seen`). The tooltip and VoiceOver label are `spaces-strip-item` with the mark (for a profile, `spaces-strip-profile` as the name). The row scrolls the current item into view when the current space or its width changes.
-  An item's menu is the space header's (`space_context_menu`) plus a separator and Show All Spaces for its profile; a profile's item has
+- Space dots (`window/space_strip.rs`, `SPACE_STRIP_HEIGHT` 30pt) sit between the tab list and the widgets: a horizontal NSScrollView of
+  `SpaceDot`s (`window/space_dot.rs`: a dot `NSBox` centered in a `HoverButton` as tall as the row) with `PROFILE_GAP` (8pt) more between
+  profiles. What it lists is `space_nav::strip_entries` (core), and nothing when that is one dot (`shown_entries`): a profile in the
+  all-spaces view with more than one space is one dot. Pressing it goes to the current space if it is in the profile, else
+  `space_in_profile` with the recent spaces (as `step` does); the button tag is the item's position. `dot_layout` gives each button the
+  row's width divided among the dots (floored): at `LARGE_MIN_CELL` (32pt) or more all dots are 8pt, below it only the current and marked
+  ones (others 4pt), and below `SMALL_MIN_CELL` (17pt) the buttons stay that wide and the row scrolls. Dots are `labelColor` at 0.3, the
+  current one 0.42; a mark colors the dot (`Dot::Attention` accent, `Dot::Busy` blinking `systemYellowColor`, `Dot::Unread` a 1.5pt ring)
+  at 0.6, or 1.0 on the current space's. "+" (`newSpace:`, a 28pt `HoverButton`) sits outside the scroll view, centered `NEW_SPACE_CENTER_INSET` (24pt) from the sidebar's trailing
+  edge to line up with the headers' "+"; the row ends `NEW_SPACE_GAP` before it (`beside_add`). In the compact sidebar the row and "+"
+  hide, and the headers' initials show the marks. The current dot has `accessibilitySelected`. Each dot shows one mark
+  (`space_mark`; a profile's the strongest of its spaces', `stronger`): `Dot::Attention` (an agent awaiting confirmation, `agent::awaits_approval`, or a terminal needing attention), else `Dot::Busy`,
+  else `Dot::Unread` (spaces whose tab posted a site notification while no key window of the active app
+  showed them, cleared by `note_space_seen`). The tooltip and VoiceOver label are `spaces-strip-item` with the mark (for a profile, `spaces-strip-profile` as the name). The row scrolls the current dot into view when the current space or its width changes; scrolling and rearranging call `sync_space_strip_hover`.
+  A dot's menu is the space header's (`space_context_menu`) plus a separator and Show All Spaces for its profile; a profile's dot has
   New Space… (`newSpaceInProfile:`), Edit Profile…, Delete Profile…, a separator and Show All Spaces, all tagged with its first space's
   index; the scroll view, its document and "+" share `space_strip_menu` (New Space…, Show All Spaces for the current profile).
 - A space without tabs gets a new tab page when it becomes current (`open_space_page`, remembered in `auto_tab`), closed by `left_space` if
@@ -131,7 +135,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   The list itself moves (its leading and trailing constraints, `shift_list`), so it looks as at rest; only the neighbors are images
   (laid out with `listed_space` overridden at their remembered scroll position, with the tab they will select highlighted, drawn in
   the plain appearance: `preview_image`), in a `PassThroughView` above the list. `settle_space_slide` switches first, so the space's
-  own list slides into place while an image of the old one leaves; 0.2 s (`SETTLE_DURATION`). `switch_space_with_slide` (icons,
+  own list slides into place while an image of the old one leaves; 0.2 s (`SETTLE_DURATION`). `switch_space_with_slide` (dots,
   Space menu, ⌃⌘[ ]) slides 24 pt with a fade (0.18 s). Scroll positions are kept per listed space, or per profile in the all-spaces
   view, for the window (`list_position_to_restore`, not saved). `end_space_slide` removes the images
   (new gesture, other switches during a swipe via `left_space`, `spaces_changed`, closing, sidebar resize or toggle). No movement with Reduce Motion.
@@ -152,7 +156,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
 - Same-site stacks (`window/site_stacks.rs`): tabs outside pinned and folders are grouped by host name when there are 3 or more (once grouped, kept down to 2).
   Headers use the same `FolderHeaderView` and height as folder headers: favicon, name, count, arrow. Tabs inside are indented by `FOLDER_INDENT`,
   with the header name stripped from their titles. Collapsed state is per window and not saved. Settings are NSUserDefaults `TabStacks` (default on) and `TabStacksNever`.
-- Space header context menu (`space_context_menu`, `window/spaces.rs`; also on the space icons): new tab, edit, delete, Show Working Folder in Finder, new space,
+- Space header context menu (`space_context_menu`, `window/spaces.rs`; also on the space dots): new tab, edit, delete, Show Working Folder in Finder, new space,
   then Edit Profile… and Delete Profile… only when there are several profiles (`space::has_several_profiles`), then run recipe.
   The Space menu bar menu always has Edit Profile…; Delete Profile… is disabled with one profile (`validateMenuItem:`). It also has
   Previous Space (⌃⌘[) and Next Space (⌃⌘]; `space::step`, disabled at either end) and the list of spaces (`menu::refresh_space_menu`,
@@ -219,7 +223,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
 - The sheet for File > Import from Other Browsers… (「ファイル」>「ほかのブラウザから取り込む…」) is `window/browser_import.rs` (import logic in `noctis_storage::import`).
 - Space terminals (`window/space_terminal.rs`): each space can have any number, added with "+", started in `~/.noctis/<profile key>/<space key>` (`space::working_folder`, built by `noctis_core::working_folder::path`; `Space::key`, set in the space editor sheet; under a temporary folder with a temporary profile).
   A strip at the top of the frame (`window/terminal_strip.rs`, an `NSStackView` of `STRIP_HEIGHT` 24pt) lists "Page" (the current tab's terminal,
-  with favicon), the space terminals (space icon and color, "Personal 1", etc.), and "+" (`secondary_symbol_button`)
+  with favicon), the space terminals (the `terminal` symbol, "Personal 1", etc.), and "+" (`secondary_symbol_button`)
   (`refresh_terminal_strip`). Items (`StripItem`, an `NSBox` subclass) look like sidebar tab rows, with 8pt corners;
   only the selected one is filled with `ACTIVE_ROW_DARK_FILL_ALPHA`, and space terminals show a 10pt × only on hover.
   Running items show a yellow dot in the × position (`refresh_strip_busy`). They can also be closed from the context menu.

@@ -48,7 +48,7 @@ const CLOSE_TRAILING: f64 = 5.0;
 /// Gap between the audio button and the close button.
 const AUDIO_GAP: f64 = 2.0;
 use crate::window::fading_title::FadingTitle;
-use crate::window::row_button::{ROW_BUTTON_SIZE, RowButton};
+use crate::window::hover_button::{HOVER_BUTTON_SIZE, HoverButton};
 use crate::window::{TabId, WindowController, controller_for_view};
 
 pub(crate) const SIDEBAR_WIDTH: f64 = 240.0;
@@ -87,7 +87,7 @@ pub(crate) const ROW_TITLE_FONT_SIZE: f64 = 14.0;
 
 /// Vertical gap between rows in the tab list.
 const TAB_LIST_SPACING: f64 = 8.0;
-/// Space above and below the row of space icons.
+/// Space above and below the row of space dots.
 const SPACE_STRIP_GAP: f64 = 4.0;
 /// Space between a private window's New Tab row and the tab list.
 const NEW_TAB_ROW_GAP: f64 = 4.0;
@@ -187,8 +187,8 @@ pub(crate) struct TabRow {
     pub(crate) background: Retained<TabRowView>,
     pub(crate) icon: Retained<NSImageView>,
     pub(crate) title: Retained<FadingTitle>,
-    pub(crate) audio: Retained<RowButton>,
-    pub(crate) close: Retained<RowButton>,
+    pub(crate) audio: Retained<HoverButton>,
+    pub(crate) close: Retained<HoverButton>,
     /// Compact-mode close badge shown over the favicon's top-left on hover.
     pub(crate) compact_close: Retained<NSBox>,
     compact_close_button: Retained<NSButton>,
@@ -524,9 +524,9 @@ impl WindowController {
         }
     }
 
-    fn make_tab_close_button(&self) -> Retained<RowButton> {
+    fn make_tab_close_button(&self) -> Retained<HoverButton> {
         let label = tr!("sidebar-close-tab");
-        let close = RowButton::new(self.mtm(), &label, self, sel!(closeTabRow:));
+        let close = HoverButton::new(self.mtm(), &label, self, sel!(closeTabRow:));
         close.setImage(row_symbol("xmark", &label).as_deref());
         close.setSymbolConfiguration(Some(
             &NSImageSymbolConfiguration::configurationWithPointSize_weight(
@@ -536,19 +536,19 @@ impl WindowController {
             ),
         ));
         for side in [close.widthAnchor(), close.heightAnchor()] {
-            side.constraintEqualToConstant(ROW_BUTTON_SIZE)
+            side.constraintEqualToConstant(HOVER_BUTTON_SIZE)
                 .setActive(true);
         }
         close
     }
 
-    fn make_tab_audio_button(&self) -> Retained<RowButton> {
+    fn make_tab_audio_button(&self) -> Retained<HoverButton> {
         let label = tr!("sidebar-media-mute");
-        let audio = RowButton::new(self.mtm(), &label, self, sel!(toggleTabMute:));
+        let audio = HoverButton::new(self.mtm(), &label, self, sel!(toggleTabMute:));
         audio.setImage(row_symbol("speaker.wave.2.fill", &label).as_deref());
         audio.setHidden(true);
         for side in [audio.widthAnchor(), audio.heightAnchor()] {
-            side.constraintEqualToConstant(ROW_BUTTON_SIZE)
+            side.constraintEqualToConstant(HOVER_BUTTON_SIZE)
                 .setActive(true);
         }
         audio

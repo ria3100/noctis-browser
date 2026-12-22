@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! Switching spaces with a two-finger horizontal swipe over the sidebar's tab list, and the short
-//! slide when the space changes from an icon or the keyboard.
+//! slide when the space changes from a dot or the keyboard.
 //!
 //! `noctis_core::space_swipe` decides what a gesture does. While it moves, images of the list and
 //! of the neighboring spaces' lists slide in a view above the (transparent) list; the window
@@ -34,7 +34,7 @@ use crate::ui;
 
 /// Seconds for the list to settle after the fingers lift.
 const SETTLE_DURATION: f64 = 0.2;
-/// Seconds and distance (pt) of the slide when switching from an icon or the keyboard.
+/// Seconds and distance (pt) of the slide when switching from a dot or the keyboard.
 const SHORT_SLIDE_DURATION: f64 = 0.18;
 const SHORT_SLIDE_DISTANCE: f64 = 24.0;
 
@@ -427,7 +427,7 @@ impl WindowController {
         }
     }
 
-    /// Switches to `target` from an icon, a menu or the keyboard; when the sidebar then lists
+    /// Switches to `target` from a dot, a menu or the keyboard; when the sidebar then lists
     /// other spaces, the old list fades out to one side as the new one comes in from the other.
     pub(crate) fn switch_space_with_slide(&self, target: &SpaceId) {
         self.end_space_slide();

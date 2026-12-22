@@ -120,6 +120,11 @@ pub(super) fn show_dot(dot: &NSBox, state: Dot) {
     } else {
         dot.setBorderWidth(0.0);
     }
+    set_blinking(dot, state == Dot::Busy);
+}
+
+/// Blinks `dot` (which wants a layer) unless Reduce Motion is on.
+pub(super) fn set_blinking(dot: &NSView, on: bool) {
     let Some(layer) = dot.layer() else {
         return;
     };
@@ -127,8 +132,7 @@ pub(super) fn show_dot(dot: &NSBox, state: Dot) {
     // SAFETY: Passes an NSString to CALayer's animationForKey:, which returns an animation or nil.
     let blinking: Option<Retained<AnyObject>> =
         unsafe { msg_send![&*layer, animationForKey: &*key] };
-    let blink = state == Dot::Busy
-        && !NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion();
+    let blink = on && !NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion();
     if blink == blinking.is_some() {
         return;
     }
