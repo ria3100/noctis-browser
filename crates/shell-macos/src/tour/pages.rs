@@ -349,7 +349,7 @@ impl TourController {
         let space_popup = (spaces.len() > 1).then(|| {
             let popup = NSPopUpButton::new(mtm);
             for space in &spaces {
-                popup.addItemWithTitle(&NSString::from_str(&space.name));
+                crate::cocoa::add_popup_item(&popup, &space.name);
             }
             let line = NSStackView::new(mtm);
             line.setSpacing(8.0);

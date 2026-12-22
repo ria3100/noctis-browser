@@ -251,7 +251,7 @@ impl SitePermissionsWindow {
             popup.removeAllItems();
             let spaces = space::all();
             for item in &spaces {
-                popup.addItemWithTitle(&NSString::from_str(&item.name));
+                crate::cocoa::add_popup_item(popup, &item.name);
             }
             let index = spaces.iter().position(|w| w.id == id).unwrap_or(0);
             popup.selectItemAtIndex(index.cast_signed());

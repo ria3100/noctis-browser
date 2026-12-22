@@ -334,7 +334,7 @@ pub(crate) fn popup(
 ) -> Retained<NSPopUpButton> {
     let popup = NSPopUpButton::new(mtm);
     for (title, tag) in items {
-        popup.addItemWithTitle(&NSString::from_str(title));
+        crate::cocoa::add_popup_item(&popup, title);
         if let Some(item) = popup.lastItem() {
             item.setTag(*tag);
         }

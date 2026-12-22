@@ -390,7 +390,7 @@ pub(super) fn choice_popup(
 ) -> Retained<NSPopUpButton> {
     let popup = NSPopUpButton::new(mtm);
     for title in titles {
-        popup.addItemWithTitle(&NSString::from_str(title.as_ref()));
+        crate::cocoa::add_popup_item(&popup, title.as_ref());
     }
     popup.selectItemAtIndex(isize::try_from(selected).unwrap_or(0));
     popup.setFrame(frame);

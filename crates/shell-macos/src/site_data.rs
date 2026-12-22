@@ -148,9 +148,9 @@ fn scope_popup(mtm: MainThreadMarker, spaces: &[crate::space::Space]) -> Retaine
         ),
         false,
     );
-    scope.addItemWithTitle(&NSString::from_str(&tr!("privacy-clear-all-spaces")));
+    crate::cocoa::add_popup_item(&scope, &tr!("privacy-clear-all-spaces"));
     for space in spaces {
-        scope.addItemWithTitle(&NSString::from_str(&space.name));
+        crate::cocoa::add_popup_item(&scope, &space.name);
     }
     scope
 }
