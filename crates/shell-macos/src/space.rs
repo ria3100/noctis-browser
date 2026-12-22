@@ -465,6 +465,16 @@ pub(crate) fn can_show_all(space: &SpaceId) -> bool {
     with_registry(|r| noctis_core::space_nav::can_show_all(r, space))
 }
 
+/// See [`noctis_core::space_nav::strip_entries`].
+pub(crate) fn strip_entries() -> Vec<noctis_core::space_nav::StripEntry> {
+    with_registry(|r| noctis_core::space_nav::strip_entries(r))
+}
+
+/// See [`noctis_core::space_nav::space_in_profile`].
+pub(crate) fn space_in_profile(profile: &ProfileId, recent: &[SpaceId]) -> Option<SpaceId> {
+    with_registry(|r| noctis_core::space_nav::space_in_profile(r, profile, recent))
+}
+
 /// See [`noctis_core::space_nav::step`].
 pub(crate) fn step(current: &SpaceId, direction: Direction, recent: &[SpaceId]) -> Option<SpaceId> {
     with_registry(|r| noctis_core::space_nav::step(r, current, direction, recent))

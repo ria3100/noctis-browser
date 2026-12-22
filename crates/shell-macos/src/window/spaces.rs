@@ -940,10 +940,13 @@ impl WindowController {
         self.select_address_bar();
     }
 
-    pub(crate) fn present_new_space(&self) {
-        let profile = self
-            .current_space()
-            .and_then(|space| space::profile_of(&space))
+    /// The New Space sheet with `profile` chosen, else the current space's.
+    pub(crate) fn present_new_space(&self, profile: Option<ProfileId>) {
+        let profile = profile
+            .or_else(|| {
+                self.current_space()
+                    .and_then(|space| space::profile_of(&space))
+            })
             .or_else(|| space::profiles().into_iter().next());
         self.present_editor(Edited::NewSpace { profile });
     }

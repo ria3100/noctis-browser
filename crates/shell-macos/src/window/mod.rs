@@ -2063,7 +2063,15 @@ define_class!(
 
         #[unsafe(method(newSpace:))]
         fn new_space(&self, _sender: Option<&AnyObject>) {
-            self.present_new_space();
+            self.present_new_space(None);
+        }
+
+        /// The New Space sheet with the profile of the space whose index is the tag.
+        #[unsafe(method(newSpaceInProfile:))]
+        fn new_space_in_profile(&self, sender: Option<&AnyObject>) {
+            if let Some(space) = self.space_for_tag(sender_tag(sender)) {
+                self.present_new_space(Some(space.profile));
+            }
         }
 
         /// The tag is the space index.
@@ -2098,7 +2106,17 @@ define_class!(
         /// Lists one space or all the current profile's spaces in the sidebar.
         #[unsafe(method(toggleSidebarMode:))]
         fn toggle_sidebar_mode_action(&self, _sender: Option<&AnyObject>) {
-            self.toggle_sidebar_mode();
+            if let Some(current) = self.current_space() {
+                self.toggle_sidebar_mode(&current);
+            }
+        }
+
+        /// The same for the profile of the space whose index is the tag.
+        #[unsafe(method(toggleProfileSidebarMode:))]
+        fn toggle_profile_sidebar_mode_action(&self, sender: Option<&AnyObject>) {
+            if let Some(space) = self.space_for_tag(sender_tag(sender)) {
+                self.toggle_sidebar_mode(&space.id);
+            }
         }
 
         /// The tag is the space index.
@@ -2542,7 +2560,7 @@ define_class!(
             // Written as one expression: no early bool return inside define_class!.
             let action = item.action();
             // Private windows have no spaces.
-            let is_space = [sel!(newSpace:), sel!(editSpace:), sel!(deleteSpace:), sel!(showWorkingFolder:), sel!(editProfile:), sel!(toggleChat:), sel!(newSpaceTerminal:)]
+            let is_space = [sel!(newSpace:), sel!(newSpaceInProfile:), sel!(editSpace:), sel!(deleteSpace:), sel!(showWorkingFolder:), sel!(editProfile:), sel!(toggleChat:), sel!(newSpaceTerminal:)]
                 .iter()
                 .any(|a| action == Some(*a));
             // AI items need a normal window with an active tab.

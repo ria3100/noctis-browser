@@ -7,7 +7,7 @@
 //! Each tab owns one WKWebView; only the selected tab's view is visible.
 
 // WindowController's define_class! has many methods and exceeds the default macro recursion depth (128).
-#![recursion_limit = "256"]
+#![recursion_limit = "512"]
 
 #[macro_use]
 mod i18n;

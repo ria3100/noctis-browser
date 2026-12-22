@@ -52,6 +52,37 @@ pub fn space_in_profile(
         .or_else(|| registry.spaces_of(profile).next().map(|s| s.id.clone()))
 }
 
+/// An entry in the row of space icons.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StripEntry {
+    Space(SpaceId),
+    /// A profile that lists all its spaces and has several, shown as one icon.
+    Profile(ProfileId),
+    /// Between profiles.
+    Separator,
+}
+
+/// The row of space icons: each profile's spaces in order, or one entry for a profile in the
+/// all-spaces view with more than one space, with separators between profiles.
+pub fn strip_entries(registry: &Registry) -> Vec<StripEntry> {
+    let mut entries = Vec::new();
+    for profile in registry.profiles() {
+        let spaces: Vec<&SpaceId> = registry.spaces_of(&profile.id).map(|s| &s.id).collect();
+        if spaces.is_empty() {
+            continue;
+        }
+        if !entries.is_empty() {
+            entries.push(StripEntry::Separator);
+        }
+        if profile.sidebar == SidebarMode::AllSpaces && spaces.len() > 1 {
+            entries.push(StripEntry::Profile(profile.id.clone()));
+        } else {
+            entries.extend(spaces.into_iter().cloned().map(StripEntry::Space));
+        }
+    }
+    entries
+}
+
 fn adjacent<T: PartialEq + Clone>(items: &[T], item: &T, direction: Direction) -> Option<T> {
     let index = items.iter().position(|i| i == item)?;
     let target = match direction {
@@ -169,6 +200,53 @@ mod tests {
     fn all_spaces(r: &mut Registry, profile: u32) {
         r.set_sidebar_mode(&profile_id(profile), SidebarMode::AllSpaces)
             .unwrap();
+    }
+
+    #[test]
+    fn the_strip_groups_profiles_that_list_all_their_spaces() {
+        use StripEntry::{Profile, Separator, Space};
+        let mut r = registry();
+        let spaces = |ns: &[u32]| ns.iter().map(|n| Space(space_id(*n))).collect::<Vec<_>>();
+        let mut expected = spaces(&[1, 2, 3]);
+        expected.push(Separator);
+        expected.extend(spaces(&[4]));
+        expected.push(Separator);
+        expected.extend(spaces(&[5, 6]));
+        assert_eq!(strip_entries(&r), expected);
+
+        // Mixed: profile 1 grouped, profile 3 not.
+        all_spaces(&mut r, 1);
+        let mut expected = vec![Profile(profile_id(1)), Separator];
+        expected.extend(spaces(&[4]));
+        expected.push(Separator);
+        expected.extend(spaces(&[5, 6]));
+        assert_eq!(strip_entries(&r), expected);
+
+        // A profile with one space keeps its icon even in the all-spaces view.
+        all_spaces(&mut r, 2);
+        all_spaces(&mut r, 3);
+        assert_eq!(
+            strip_entries(&r),
+            [
+                Profile(profile_id(1)),
+                Separator,
+                Space(space_id(4)),
+                Separator,
+                Profile(profile_id(3)),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_strip_with_one_profile_has_no_separator() {
+        let mut r = Registry::new(profile(1), space(1, 1));
+        assert_eq!(strip_entries(&r), [StripEntry::Space(space_id(1))]);
+        all_spaces(&mut r, 1);
+        assert_eq!(strip_entries(&r), [StripEntry::Space(space_id(1))]);
+        for n in 2..=6 {
+            r.add_space(space(n, 1)).unwrap();
+        }
+        assert_eq!(strip_entries(&r), [StripEntry::Profile(profile_id(1))]);
     }
 
     #[test]

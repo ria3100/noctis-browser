@@ -152,17 +152,13 @@ impl WindowController {
         space::after_removal(&current, removed, &recent)
     }
 
-    /// Switches the current profile between listing one space and all its spaces.
-    pub(crate) fn toggle_sidebar_mode(&self) {
+    /// Switches `space`'s profile between listing one space and all its spaces.
+    pub(crate) fn toggle_sidebar_mode(&self, space: &SpaceId) {
         self.end_space_slide();
-        let Some(current) = self.current_space() else {
+        let (Some(profile), true) = (space::profile_of(space), space::can_show_all(space)) else {
             return;
         };
-        let (Some(profile), true) = (space::profile_of(&current), space::can_show_all(&current))
-        else {
-            return;
-        };
-        let mode = match space::sidebar_mode(&current) {
+        let mode = match space::sidebar_mode(space) {
             SidebarMode::OneSpace => SidebarMode::AllSpaces,
             SidebarMode::AllSpaces => SidebarMode::OneSpace,
         };
@@ -198,6 +194,14 @@ impl WindowController {
                 self.current_space()
                     .is_some_and(|current| space::can_show_all(&current)),
             )
+        } else if action == objc2::sel!(toggleProfileSidebarMode:) {
+            let space = self.space_for_tag(Some(item.tag()));
+            state(
+                space
+                    .as_ref()
+                    .is_some_and(|s| space::sidebar_mode(&s.id) == SidebarMode::AllSpaces),
+            );
+            Some(space.is_some_and(|s| space::can_show_all(&s.id)))
         } else {
             None
         }

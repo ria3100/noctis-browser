@@ -9,6 +9,7 @@ spaces-header-accessibility = { $name }, 스페이스
 spaces-collapse = ‘{ $name }’ 접기
 spaces-expand = ‘{ $name }’ 펼치기
 spaces-strip = 스페이스
+spaces-strip-profile = { $profile }({ $spaces })
 spaces-strip-item =
     { $mark ->
         [busy] { $name }, 작업 중

@@ -9,6 +9,7 @@ spaces-header-accessibility = { $name }, Space
 spaces-collapse = „{ $name }“ zuklappen
 spaces-expand = „{ $name }“ aufklappen
 spaces-strip = Spaces
+spaces-strip-profile = { $profile } ({ $spaces })
 spaces-strip-item =
     { $mark ->
         [busy] { $name }, arbeitet

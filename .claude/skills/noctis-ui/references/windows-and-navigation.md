@@ -105,19 +105,24 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   view every space of the current profile, each header with a chevron button (`toggleSpaceCollapse:`) and the current one emphasized
   (`labelColor` text, `CURRENT_HEADER_FILL_ALPHA` fill). Clicking a header (or VoiceOver press) makes its space current (`space_header_pressed`).
   Views of spaces not listed stay in the stack, hidden. Private windows show no headers.
-- The view is switched by View > Show All Spaces and the space icons' context menus (`toggleSidebarMode:`, checked and enabled by
+- The view is switched by View > Show All Spaces and the space icons' context menus (`toggleSidebarMode:` for the current profile, and
+  `toggleProfileSidebarMode:` for the profile of the space whose index is the item's tag; both checked and enabled by
   `validate_space_item`); the sidebar has no button for it. Normal windows have no New Tab row: the tab list starts `SIDEBAR_PADDING` below the sidebar's top, and new tabs come from the headers' "+" (tooltip and
   VoiceOver name `spaces-new-tab-in-named-space`), ⌘T or the context menus. Private windows keep the row (`add_new_tab_row`).
 - Space icons (`window/space_strip.rs`, `SPACE_STRIP_HEIGHT` 30pt) sit between the tab list and the widgets: a horizontal NSScrollView of
   28pt items (an NSBox with the colored symbol button and a corner dot from `tab_activity::make_corner_dot`) and a separator between
-  profiles. "+" (`newSpace:`, 28pt) sits outside the scroll view, centered `NEW_SPACE_CENTER_INSET` (24pt) from the sidebar's trailing
+  profiles. What it lists is `space_nav::strip_entries` (core): a profile in the all-spaces view with more than one space is one item
+  whose button has no image and sits over up to `MAX_GLYPHS` colored symbols (`glyph_frames`: two of `GLYPH_PAIR_SIZE` side by side, or a
+  2x2 grid of `GLYPH_GRID_SIZE`). Pressing it goes to the current space if it is in the profile, else `space_in_profile` with the recent
+  spaces (as `step` does); the button tag is the item's position. "+" (`newSpace:`, 28pt) sits outside the scroll view, centered `NEW_SPACE_CENTER_INSET` (24pt) from the sidebar's trailing
   edge to line up with the headers' "+"; the row ends `NEW_SPACE_GAP` before it (`beside_add`), and in the compact sidebar "+" hides
   and the row runs to the edge. The current item has a `label_fill_color` fill and `accessibilitySelected`. Each item shows one mark
-  (`space_mark`): `Dot::Attention` (an agent awaiting confirmation, `agent::awaits_approval`, or a terminal needing attention), else `Dot::Busy`,
+  (`space_mark`; a profile's item the strongest of its spaces', `stronger`): `Dot::Attention` (an agent awaiting confirmation, `agent::awaits_approval`, or a terminal needing attention), else `Dot::Busy`,
   else `Dot::Unread` (a 1.5pt `secondaryLabelColor` ring; spaces whose tab posted a site notification while no key window of the active app
-  showed them, cleared by `note_space_seen`). The tooltip and VoiceOver label are `spaces-strip-item` with the mark. The row scrolls the current item into view when the current space or its width changes.
-  An item's menu is the space header's (`space_context_menu`) plus a separator and Show All Spaces; the scroll view, its document and
-  "+" share `space_strip_menu` (New Space…, Show All Spaces).
+  showed them, cleared by `note_space_seen`). The tooltip and VoiceOver label are `spaces-strip-item` with the mark (for a profile, `spaces-strip-profile` as the name). The row scrolls the current item into view when the current space or its width changes.
+  An item's menu is the space header's (`space_context_menu`) plus a separator and Show All Spaces for its profile; a profile's item has
+  New Space… (`newSpaceInProfile:`), Edit Profile…, Delete Profile…, a separator and Show All Spaces, all tagged with its first space's
+  index; the scroll view, its document and "+" share `space_strip_menu` (New Space…, Show All Spaces for the current profile).
 - A space without tabs gets a new tab page when it becomes current (`open_space_page`, remembered in `auto_tab`), closed by `left_space` if
   unused when the window moves to another space.
 - Swiping between spaces (`window/space_swipe.rs`): the tab list's scroll view is a `SwipeScrollView`, whose `scrollWheel:` asks

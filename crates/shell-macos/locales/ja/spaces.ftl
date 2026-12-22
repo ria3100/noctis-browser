@@ -8,6 +8,7 @@ spaces-header-accessibility = { $name }、スペース
 spaces-collapse = 「{ $name }」をたたむ
 spaces-expand = 「{ $name }」を開く
 spaces-strip = スペース
+spaces-strip-profile = { $profile }（{ $spaces }）
 spaces-strip-item =
     { $mark ->
         [busy] { $name }、作業中

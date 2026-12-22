@@ -3,18 +3,21 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The row of space icons at the bottom of the sidebar: every space of every profile, grouped by
-//! profile, and after it a button for a new space fixed at the sidebar's edge. Clicking an icon
-//! makes its space current; the row scrolls sideways when it does not fit and keeps the current
-//! space in view. Its context menus switch between the one-space and all-spaces views.
+//! profile, with one icon for a profile that lists all its spaces, and after it a button for a new
+//! space fixed at the sidebar's edge. Clicking an icon makes its space (or its profile's last used
+//! space) current; the row scrolls sideways when it does not fit and keeps the current item in
+//! view. Its context menus switch between the one-space and all-spaces views.
 
+use noctis_core::space_nav::StripEntry;
 use objc2::rc::Retained;
+use objc2::runtime::Sel;
 use objc2::{DefinedClass, MainThreadOnly, sel};
 use objc2_app_kit::{
-    NSAccessibility, NSApplication, NSBox, NSBoxType, NSButton, NSColor, NSLayoutConstraint,
-    NSLayoutConstraintOrientation, NSMenu, NSMenuItem, NSScrollView, NSStackView, NSTitlePosition,
-    NSUserInterfaceLayoutOrientation, NSView, NSWindow,
+    NSAccessibility, NSApplication, NSBox, NSBoxType, NSButton, NSColor, NSImageScaling,
+    NSImageView, NSLayoutConstraint, NSLayoutConstraintOrientation, NSMenu, NSMenuItem,
+    NSScrollView, NSStackView, NSTitlePosition, NSUserInterfaceLayoutOrientation, NSView, NSWindow,
 };
-use objc2_foundation::{NSSize, NSString};
+use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -22,7 +25,7 @@ use std::collections::HashSet;
 use super::tab_activity::{self, Dot};
 use super::{TabId, WindowController, all_controllers};
 use crate::cocoa::{TargetAction, menu_item};
-use crate::space::{self, ColorStyle, Space, SpaceId};
+use crate::space::{self, ColorStyle, ProfileId, Space, SpaceId};
 use crate::ui::{self, secondary_symbol_button, symbol_image};
 
 const SPACE_STRIP_HEIGHT: f64 = 30.0;
@@ -34,6 +37,11 @@ const SEPARATOR_HEIGHT: f64 = 16.0;
 const NEW_SPACE_GAP: f64 = 4.0;
 /// From the sidebar's trailing edge to New Space's center, which lines it up with the headers' "+".
 const NEW_SPACE_CENTER_INSET: f64 = 24.0;
+/// Size of the spaces' icons inside a profile's icon: two side by side, or a grid of up to four.
+const GLYPH_PAIR_SIZE: f64 = 11.0;
+const GLYPH_GRID_SIZE: f64 = 10.0;
+const GLYPH_GAP: f64 = 2.0;
+const MAX_GLYPHS: usize = 4;
 /// Fill behind the current space's icon (light and dark).
 const CURRENT_FILL_ALPHA: f64 = 0.10;
 const CURRENT_DARK_FILL_ALPHA: f64 = 0.18;
@@ -50,9 +58,14 @@ pub(crate) fn refresh_all_space_marks() {
 }
 
 struct Item {
-    space: SpaceId,
+    /// A space or a profile.
+    entry: StripEntry,
     background: Retained<NSBox>,
     button: Retained<NSButton>,
+    /// A profile's spaces' icons, under the (imageless) button.
+    glyphs: Retained<NSView>,
+    /// The symbols and colors `glyphs` shows.
+    glyph_key: RefCell<Vec<(String, space::SpaceColor)>>,
     dot: Retained<NSBox>,
     /// The tooltip last set, which names the mark.
     description: RefCell<String>,
@@ -66,22 +79,79 @@ pub(crate) struct SpaceStrip {
     /// Ends the row before `add`; active while that shows.
     beside_add: Retained<NSLayoutConstraint>,
     items: std::cell::RefCell<Vec<Item>>,
-    /// Space IDs, with `None` between profiles, of the items shown.
-    arranged: std::cell::RefCell<Vec<Option<SpaceId>>>,
+    /// What the row shows.
+    arranged: std::cell::RefCell<Vec<StripEntry>>,
     /// The space last scrolled into view, and the row's width then.
     revealed: std::cell::RefCell<(Option<SpaceId>, f64)>,
 }
 
-/// The items for `spaces`: their IDs in order, `None` where the profile changes.
-fn arrangement(spaces: &[Space]) -> Vec<Option<SpaceId>> {
-    let mut arranged = Vec::new();
-    for (index, space) in spaces.iter().enumerate() {
-        if index > 0 && spaces[index - 1].profile != space.profile {
-            arranged.push(None);
+/// Where a profile's icon draws its first `count` spaces' icons, in a 28pt square.
+fn glyph_frames(count: usize) -> Vec<NSRect> {
+    let center = ITEM_SIZE / 2.0;
+    let rect = |x: f64, y: f64, size: f64| NSRect::new(NSPoint::new(x, y), NSSize::new(size, size));
+    match count {
+        0 => Vec::new(),
+        1 => vec![rect(
+            center - GLYPH_PAIR_SIZE / 2.0,
+            center - GLYPH_PAIR_SIZE / 2.0,
+            GLYPH_PAIR_SIZE,
+        )],
+        2 => {
+            let y = center - GLYPH_PAIR_SIZE / 2.0;
+            vec![
+                rect(
+                    center - GLYPH_GAP / 2.0 - GLYPH_PAIR_SIZE,
+                    y,
+                    GLYPH_PAIR_SIZE,
+                ),
+                rect(center + GLYPH_GAP / 2.0, y, GLYPH_PAIR_SIZE),
+            ]
         }
-        arranged.push(Some(space.id.clone()));
+        _ => {
+            let low = center - GLYPH_GAP / 2.0 - GLYPH_GRID_SIZE;
+            let high = center + GLYPH_GAP / 2.0;
+            // Top row first (the view is not flipped).
+            [(low, high), (high, high), (low, low), (high, low)]
+                .into_iter()
+                .take(count.min(MAX_GLYPHS))
+                .map(|(x, y)| rect(x, y, GLYPH_GRID_SIZE))
+                .collect()
+        }
     }
-    arranged
+}
+
+/// Whether the item for `entry` stands for `space`.
+fn entry_has(entry: &StripEntry, space: &SpaceId) -> bool {
+    match entry {
+        StripEntry::Space(id) => id == space,
+        StripEntry::Profile(profile) => space::profile_of(space).as_ref() == Some(profile),
+        StripEntry::Separator => false,
+    }
+}
+
+/// "Personal (Main and Work)": the profile's name and its spaces'.
+fn profile_label(profile: &ProfileId, spaces: &[Space]) -> String {
+    let names: Vec<String> = spaces
+        .iter()
+        .filter(|s| s.profile == *profile)
+        .map(|s| s.name.clone())
+        .collect();
+    tr!(
+        "spaces-strip-profile",
+        profile = space::profile_name(profile),
+        spaces = space::list_text(&names)
+    )
+}
+
+/// Which of two marks a profile's icon shows: needing attention, else working, else unread.
+fn stronger(a: Dot, b: Dot) -> Dot {
+    let rank = |dot: Dot| match dot {
+        Dot::Hidden => 0,
+        Dot::Unread => 1,
+        Dot::Busy => 2,
+        Dot::Attention => 3,
+    };
+    if rank(b) > rank(a) { b } else { a }
 }
 
 impl WindowController {
@@ -192,7 +262,7 @@ impl WindowController {
         scroll
     }
 
-    fn make_space_strip_item(&self, space: &SpaceId) -> Item {
+    fn make_space_strip_item(&self, entry: &StripEntry) -> Item {
         let mtm = self.mtm();
         let background = NSBox::new(mtm);
         background.setBoxType(NSBoxType::Custom);
@@ -202,6 +272,9 @@ impl WindowController {
         background.setContentViewMargins(NSSize::new(0.0, 0.0));
         background.setTranslatesAutoresizingMaskIntoConstraints(false);
         let content = background.contentView().expect("NSBox has a content view");
+        let glyphs = NSView::new(mtm);
+        glyphs.setTranslatesAutoresizingMaskIntoConstraints(false);
+        content.addSubview(&glyphs);
         let button =
             secondary_symbol_button(mtm, "square.stack", "", self, sel!(spaceStripPressed:));
         content.addSubview(&button);
@@ -225,6 +298,14 @@ impl WindowController {
             button
                 .bottomAnchor()
                 .constraintEqualToAnchor(&content.bottomAnchor()),
+            glyphs
+                .leadingAnchor()
+                .constraintEqualToAnchor(&content.leadingAnchor()),
+            glyphs
+                .bottomAnchor()
+                .constraintEqualToAnchor(&content.bottomAnchor()),
+            glyphs.widthAnchor().constraintEqualToConstant(ITEM_SIZE),
+            glyphs.heightAnchor().constraintEqualToConstant(ITEM_SIZE),
         ] {
             constraint.setActive(true);
         }
@@ -233,9 +314,11 @@ impl WindowController {
             NSLayoutConstraintOrientation::Horizontal,
         );
         Item {
-            space: space.clone(),
+            entry: entry.clone(),
             background,
             button,
+            glyphs,
+            glyph_key: RefCell::default(),
             dot,
             description: RefCell::default(),
         }
@@ -248,7 +331,7 @@ impl WindowController {
             return;
         };
         let spaces = space::all();
-        let arranged = arrangement(&spaces);
+        let arranged = space::strip_entries();
         if *strip.arranged.borrow() != arranged {
             self.arrange_space_strip(strip, &arranged);
         }
@@ -257,14 +340,23 @@ impl WindowController {
         strip.add.setHidden(!shows_add);
         strip.beside_add.setActive(shows_add);
         let current = self.current_space();
-        let tags = spaces.iter().map(|s| s.id.clone()).collect::<Vec<_>>();
-        for item in strip.items.borrow().iter() {
-            let Some(space) = spaces.iter().find(|s| s.id == item.space) else {
-                continue;
-            };
-            let is_current = current.as_ref() == Some(&space.id);
-            let index = tags.iter().position(|id| *id == space.id).unwrap_or(0);
-            self.refresh_strip_item(item, space, index, is_current);
+        for (position, item) in strip.items.borrow().iter().enumerate() {
+            item.button
+                .setTag(isize::try_from(position).unwrap_or(isize::MAX));
+            let is_current = current
+                .as_ref()
+                .is_some_and(|current| entry_has(&item.entry, current));
+            match &item.entry {
+                StripEntry::Space(id) => {
+                    if let Some(index) = spaces.iter().position(|s| s.id == *id) {
+                        self.refresh_strip_item(item, &spaces[index], index, is_current);
+                    }
+                }
+                StripEntry::Profile(profile) => {
+                    self.refresh_profile_item(item, profile, &spaces, is_current);
+                }
+                StripEntry::Separator => {}
+            }
         }
         // Only when the current space or the row's width changes, so it does not undo scrolling.
         let width = strip.scroll.frame().size.width;
@@ -275,7 +367,7 @@ impl WindowController {
         }
     }
 
-    fn arrange_space_strip(&self, strip: &SpaceStrip, arranged: &[Option<SpaceId>]) {
+    fn arrange_space_strip(&self, strip: &SpaceStrip, arranged: &[StripEntry]) {
         let mtm = self.mtm();
         for view in strip.stack.arrangedSubviews() {
             strip.stack.removeArrangedSubview(&view);
@@ -284,14 +376,7 @@ impl WindowController {
         let mut old: Vec<Item> = strip.items.borrow_mut().drain(..).collect();
         let mut items = Vec::new();
         for entry in arranged {
-            if let Some(space) = entry {
-                let item = match old.iter().position(|i| i.space == *space) {
-                    Some(index) => old.remove(index),
-                    None => self.make_space_strip_item(space),
-                };
-                strip.stack.addArrangedSubview(&item.background);
-                items.push(item);
-            } else {
+            if *entry == StripEntry::Separator {
                 let separator = NSBox::new(mtm);
                 separator.setBoxType(NSBoxType::Separator);
                 separator.setTranslatesAutoresizingMaskIntoConstraints(false);
@@ -300,6 +385,13 @@ impl WindowController {
                     .constraintEqualToConstant(SEPARATOR_HEIGHT)
                     .setActive(true);
                 strip.stack.addArrangedSubview(&separator);
+            } else {
+                let item = match old.iter().position(|i| i.entry == *entry) {
+                    Some(index) => old.remove(index),
+                    None => self.make_space_strip_item(entry),
+                };
+                strip.stack.addArrangedSubview(&item.background);
+                items.push(item);
             }
         }
         strip.items.replace(items);
@@ -315,15 +407,75 @@ impl WindowController {
                 .as_deref(),
         );
         item.button.setContentTintColor(Some(&space.color.color()));
-        item.button
-            .setTag(isize::try_from(index).unwrap_or(isize::MAX));
-        item.button.setAccessibilitySelected(is_current);
+        let tag = isize::try_from(index).unwrap_or(isize::MAX);
         let menu = self.space_context_menu(index);
         menu.addItem(&NSMenuItem::separatorItem(self.mtm()));
-        menu.addItem(&self.show_all_spaces_item());
+        menu.addItem(&self.show_all_spaces_item(sel!(toggleProfileSidebarMode:), tag));
+        self.finish_strip_item(item, &menu, is_current, &label);
+    }
+
+    /// A profile's icon: its first spaces' icons in their colors.
+    fn refresh_profile_item(
+        &self,
+        item: &Item,
+        profile: &ProfileId,
+        spaces: &[Space],
+        is_current: bool,
+    ) {
+        let members: Vec<(usize, &Space)> = spaces
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.profile == *profile)
+            .collect();
+        let Some(&(first, _)) = members.first() else {
+            return;
+        };
+        let key: Vec<(String, space::SpaceColor)> = members
+            .iter()
+            .take(MAX_GLYPHS)
+            .map(|(_, s)| (s.symbol.clone(), s.color))
+            .collect();
+        if *item.glyph_key.borrow() != key {
+            for view in item.glyphs.subviews() {
+                view.removeFromSuperview();
+            }
+            for ((symbol, color), frame) in key.iter().zip(glyph_frames(key.len())) {
+                let image = symbol_image(symbol, "").or_else(|| symbol_image("square.stack", ""));
+                let Some(image) = image else {
+                    continue;
+                };
+                let view = NSImageView::imageViewWithImage(&image, self.mtm());
+                view.setImageScaling(NSImageScaling::ScaleProportionallyUpOrDown);
+                view.setContentTintColor(Some(&color.color()));
+                view.setFrame(frame);
+                item.glyphs.addSubview(&view);
+            }
+            item.glyph_key.replace(key);
+        }
+        item.button.setImage(None);
+        let tag = isize::try_from(first).unwrap_or(isize::MAX);
+        let menu = NSMenu::new(self.mtm());
+        for (title, action) in [
+            (tr!("spaces-new-space"), sel!(newSpaceInProfile:)),
+            (tr!("spaces-edit-profile-menu"), sel!(editProfile:)),
+            (tr!("spaces-delete-profile-menu"), sel!(deleteProfile:)),
+        ] {
+            let entry = menu_item(self.mtm(), &title, None, "");
+            entry.set_target_action(self, action);
+            entry.setTag(tag);
+            menu.addItem(&entry);
+        }
+        menu.addItem(&NSMenuItem::separatorItem(self.mtm()));
+        menu.addItem(&self.show_all_spaces_item(sel!(toggleProfileSidebarMode:), tag));
+        let label = profile_label(profile, spaces);
+        self.finish_strip_item(item, &menu, is_current, &label);
+    }
+
+    fn finish_strip_item(&self, item: &Item, menu: &NSMenu, is_current: bool, label: &str) {
+        item.button.setAccessibilitySelected(is_current);
         // SAFETY: The button retains the menu; item targets reference the controller weakly.
         unsafe {
-            item.button.setMenu(Some(&menu));
+            item.button.setMenu(Some(menu));
         }
         let fill = if is_current {
             ui::label_fill_color(CURRENT_FILL_ALPHA, CURRENT_DARK_FILL_ALPHA)
@@ -331,12 +483,19 @@ impl WindowController {
             NSColor::clearColor()
         };
         item.background.setFillColor(&fill);
-        self.show_strip_mark(item, &label);
+        self.show_strip_mark(item, label);
     }
 
     /// The icon's dot and the name VoiceOver reads, which includes the mark.
     fn show_strip_mark(&self, item: &Item, label: &str) {
-        let dot = self.space_mark(&item.space);
+        let dot = match &item.entry {
+            StripEntry::Space(space) => self.space_mark(space),
+            StripEntry::Profile(profile) => space::spaces_of(profile)
+                .iter()
+                .map(|s| self.space_mark(&s.id))
+                .fold(Dot::Hidden, stronger),
+            StripEntry::Separator => Dot::Hidden,
+        };
         let mark = match dot {
             Dot::Hidden => "none",
             Dot::Busy => "busy",
@@ -422,16 +581,26 @@ impl WindowController {
         };
         let spaces = space::all();
         for item in strip.items.borrow().iter() {
-            if let Some(space) = spaces.iter().find(|s| s.id == item.space) {
-                self.show_strip_mark(item, &space::space_label(space));
+            match &item.entry {
+                StripEntry::Space(id) => {
+                    if let Some(space) = spaces.iter().find(|s| s.id == *id) {
+                        self.show_strip_mark(item, &space::space_label(space));
+                    }
+                }
+                StripEntry::Profile(profile) => {
+                    self.show_strip_mark(item, &profile_label(profile, &spaces));
+                }
+                StripEntry::Separator => {}
             }
         }
     }
 
-    /// Checked in the all-spaces view by `validate_space_item`, like View > Show All Spaces.
-    fn show_all_spaces_item(&self) -> Retained<NSMenuItem> {
+    /// Show All Spaces, for the current profile (`toggleSidebarMode:`) or the profile of the space
+    /// whose index is `tag` (`toggleProfileSidebarMode:`); checked by `validate_space_item`.
+    fn show_all_spaces_item(&self, action: Sel, tag: isize) -> Retained<NSMenuItem> {
         let item = menu_item(self.mtm(), &tr!("menu-show-all-spaces"), None, "");
-        item.set_target_action(self, sel!(toggleSidebarMode:));
+        item.set_target_action(self, action);
+        item.setTag(tag);
         item
     }
 
@@ -441,14 +610,16 @@ impl WindowController {
         let new_space = menu_item(self.mtm(), &tr!("spaces-new-space"), None, "");
         new_space.set_target_action(self, sel!(newSpace:));
         menu.addItem(&new_space);
-        menu.addItem(&self.show_all_spaces_item());
+        menu.addItem(&self.show_all_spaces_item(sel!(toggleSidebarMode:), 0));
         menu
     }
 
     fn reveal_current_in_strip(&self, strip: &SpaceStrip) {
-        let current = self.current_space();
+        let Some(current) = self.current_space() else {
+            return;
+        };
         let items = strip.items.borrow();
-        let Some(item) = items.iter().find(|i| Some(&i.space) == current.as_ref()) else {
+        let Some(item) = items.iter().find(|i| entry_has(&i.entry, &current)) else {
             return;
         };
         if let Some(document) = strip.scroll.documentView() {
@@ -458,18 +629,34 @@ impl WindowController {
             .scrollRectToVisible(item.background.bounds());
     }
 
-    /// An icon was clicked: its space becomes current, and in the all-spaces view the list
-    /// scrolls to its header.
-    pub(crate) fn space_strip_pressed(&self, index: usize) {
-        let Some(target) = space::all().into_iter().nth(index) else {
+    /// The icon at `position` was clicked: its space becomes current, or for a profile's icon the
+    /// current space if it is in the profile, else the profile's last used space. In the
+    /// all-spaces view the list then scrolls to that space's header.
+    pub(crate) fn space_strip_pressed(&self, position: usize) {
+        let Some(strip) = self.ivars().space_strip.get() else {
             return;
         };
-        self.switch_space_with_slide(&target.id);
+        let entry = strip.items.borrow().get(position).map(|i| i.entry.clone());
+        let current = self.current_space();
+        let target = match entry {
+            Some(StripEntry::Space(space)) => Some(space),
+            Some(StripEntry::Profile(profile)) => current
+                .filter(|c| space::profile_of(c).as_ref() == Some(&profile))
+                .or_else(|| {
+                    let recent = self.ivars().tabs.borrow().layout().recent_spaces();
+                    space::space_in_profile(&profile, &recent)
+                }),
+            _ => None,
+        };
+        let Some(target) = target else {
+            return;
+        };
+        self.switch_space_with_slide(&target);
         if !self.shows_all_spaces() {
             return;
         }
         let headers = self.ivars().space_headers.borrow();
-        if let Some(header) = headers.iter().find(|h| h.id == target.id) {
+        if let Some(header) = headers.iter().find(|h| h.id == target) {
             if let Some(document) = self.ivars().tab_list_document.get() {
                 document.layoutSubtreeIfNeeded();
             }
@@ -481,24 +668,23 @@ impl WindowController {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::space::{ProfileId, SpaceColor};
 
-    fn space(id: &str, profile: &str) -> Space {
-        Space {
-            id: SpaceId::new(id),
-            profile: ProfileId::new(profile),
-            name: id.into(),
-            key: id.into(),
-            symbol: "person".into(),
-            color: SpaceColor::Blue,
+    #[test]
+    fn a_profile_icon_shows_up_to_four_spaces() {
+        assert_eq!(glyph_frames(2).len(), 2);
+        assert_eq!(glyph_frames(3).len(), 3);
+        assert_eq!(glyph_frames(6).len(), MAX_GLYPHS);
+        for frame in glyph_frames(4) {
+            assert!(frame.origin.x >= 0.0 && frame.origin.y >= 0.0);
+            assert!(frame.origin.x + frame.size.width <= ITEM_SIZE);
+            assert!(frame.origin.y + frame.size.height <= ITEM_SIZE);
         }
     }
 
     #[test]
-    fn profiles_are_separated() {
-        let spaces = [space("a", "p"), space("b", "p"), space("c", "q")];
-        let id = |s: &str| Some(SpaceId::new(s));
-        assert_eq!(arrangement(&spaces), [id("a"), id("b"), None, id("c")]);
-        assert_eq!(arrangement(&[]), Vec::<Option<SpaceId>>::new());
+    fn the_strongest_mark_wins() {
+        let marks = [Dot::Unread, Dot::Busy, Dot::Hidden];
+        assert!(marks.into_iter().fold(Dot::Hidden, stronger) == Dot::Busy);
+        assert!(stronger(Dot::Attention, Dot::Busy) == Dot::Attention);
     }
 }

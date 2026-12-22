@@ -9,6 +9,7 @@ spaces-header-accessibility = { $name }，空間
 spaces-collapse = 收合「{ $name }」
 spaces-expand = 展開「{ $name }」
 spaces-strip = 空間
+spaces-strip-profile = { $profile }（{ $spaces }）
 spaces-strip-item =
     { $mark ->
         [busy] { $name }，正在執行

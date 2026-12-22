@@ -10,6 +10,8 @@ spaces-collapse = Collapse “{ $name }”
 spaces-expand = Expand “{ $name }”
 spaces-strip = Spaces
 # Tooltip and VoiceOver label of an icon in the row of spaces; $mark is attention, busy, unread or none.
+# A profile's icon in the row of spaces: the profile's name and its spaces' names as a list.
+spaces-strip-profile = { $profile } ({ $spaces })
 spaces-strip-item =
     { $mark ->
         [busy] { $name }, working
