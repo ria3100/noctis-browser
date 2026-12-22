@@ -397,6 +397,7 @@ impl SitePermissionsWindow {
             let formatter = NSDateFormatter::new();
             formatter.setDateStyle(NSDateFormatterStyle::ShortStyle);
             formatter.setTimeStyle(NSDateFormatterStyle::ShortStyle);
+            formatter.setLocale(Some(&crate::library::ui_locale()));
             formatter
         });
         #[expect(
