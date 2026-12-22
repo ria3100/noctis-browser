@@ -463,6 +463,8 @@ pub(crate) struct Ivars {
     link_status: OnceCell<link_status::LinkStatus>,
     space_headers: RefCell<Vec<spaces::SpaceHeader>>,
     profile_header: OnceCell<spaces::ProfileHeader>,
+    /// The value shown under the space for external agents in Settings, and the line for each choice.
+    connect_lines: RefCell<Option<(Retained<NSTextField>, Vec<String>)>>,
     /// The new tab page opened for an empty space, closed if the space is left unused.
     auto_tab: Cell<Option<TabId>>,
     space_strip: OnceCell<space_strip::SpaceStrip>,
@@ -2347,6 +2349,16 @@ define_class!(
             settings::set_agent_connections_allowed(
                 sender.state() == objc2_app_kit::NSControlStateValueOn,
             );
+        }
+
+        #[unsafe(method(agentConnectSpaceChanged:))]
+        fn agent_connect_space_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
+            self.show_connect_line(sender.indexOfSelectedItem());
+        }
+
+        #[unsafe(method(copyAgentConnectSpace:))]
+        fn copy_agent_connect_space(&self, _sender: Option<&AnyObject>) {
+            self.copy_connect_line();
         }
 
         #[unsafe(method(agentDefaultSpaceChanged:))]

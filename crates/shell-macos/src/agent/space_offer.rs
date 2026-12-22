@@ -23,7 +23,7 @@ use crate::space::{self, ProfileId};
 /// Width of the choices under the message.
 const ACCESSORY_WIDTH: f64 = 300.0;
 /// Indent of the note under the second choice, to line up with its title.
-const NOTE_INDENT: f64 = 18.0;
+const NOTE_INDENT: f64 = 22.0;
 const ROW_SPACING: f64 = 8.0;
 
 /// The profile and option chosen when the program was allowed.

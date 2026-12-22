@@ -287,7 +287,9 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   (NSUserDefaults `AgentDefaultSpace`; used when `NOCTIS_CONNECT_SPACE` is unset). Until it is chosen, a first connection naming nothing
   is asked with `agent/space_offer.rs`: the usual NSAlert with an accessory view (Profile pop-up only with several profiles, two radio buttons
   "Use “Home”" / "Create a Space for Agents (Agents)" with a small note below; deciding is `noctis_core::agent_space`).
-  `NOCTIS_CONNECT_SPACE=<profile>/agents` for a space not made yet gets a plain NSAlert (`space_offer::ask_create`, "Create and Allow"). Rows for Claude Code, Claude Desktop, Codex, Cursor, Gemini CLI and OpenCode
+  `NOCTIS_CONNECT_SPACE=<profile>/agents` for a space not made yet gets a plain NSAlert (`space_offer::ask_create`, "Create and Allow").
+  The next row, "Space per Project", stacks a spaces popup over a selectable monospaced `NOCTIS_CONNECT_SPACE=…` label and a Copy button
+  (targets from `agent_space::connect_targets`; choosing saves nothing; rebuilt by `spaces_changed`). Rows for Claude Code, Claude Desktop, Codex, Cursor, Gemini CLI and OpenCode
   have "Register" (「登録」, confirmed in a sheet showing the file and the snippet in a monospaced accessory) or "Re-register" (「登録し直す」; when a Noctis in another location is registered);
   once registered, a pull-down "…" button (tooltip 「その他」) with "Show Added Content", "Show in Finder" and "Unregister". A failed change shows the snippet with "Copy" / "Close". Then rows for approved programs, one per program and space
   (name (space), path, "Revoke" (「取り消す」)). Config writing is in `agent/client_config.rs`.

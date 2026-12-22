@@ -1643,6 +1643,7 @@ pub(crate) fn spaces_changed() {
     }
     library::spaces_changed();
     crate::site_permissions_window::spaces_changed();
+    super::agent_client_settings::refresh();
     crate::app::save_all_sessions();
 }
 

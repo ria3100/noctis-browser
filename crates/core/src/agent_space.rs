@@ -84,6 +84,9 @@ pub fn resolve(registry: &Registry, profile: &ProfileId, choice: Choice) -> Opti
     })
 }
 
+/// Environment variable naming the space as `<profile key>/<space key>`.
+pub const CONNECT_SPACE_VARIABLE: &str = "NOCTIS_CONNECT_SPACE";
+
 /// The profile a `NOCTIS_CONNECT_SPACE` value names with the space key `agents` while that profile
 /// has no such space yet, so connecting may create it.
 #[must_use]
@@ -98,6 +101,41 @@ pub fn creatable_agents_space(registry: &Registry, value: &str) -> Option<Profil
         .then(|| profile.id.clone())
 }
 
+/// A choice for the variable shown in Settings.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ConnectTarget {
+    Space(SpaceId),
+    /// The profile's space for agents, made on the first connection.
+    CreateAgents(ProfileId),
+}
+
+/// Every space, then the space for agents of each profile without one.
+#[must_use]
+pub fn connect_targets(registry: &Registry) -> Vec<ConnectTarget> {
+    let spaces = registry
+        .spaces()
+        .iter()
+        .map(|s| ConnectTarget::Space(s.id.clone()));
+    let creatable = registry
+        .profiles()
+        .iter()
+        .filter(|p| agents_space(registry, &p.id).is_none())
+        .map(|p| ConnectTarget::CreateAgents(p.id.clone()));
+    spaces.chain(creatable).collect()
+}
+
+/// `NOCTIS_CONNECT_SPACE=<profile key>/<space key>` for `target`.
+#[must_use]
+pub fn connect_line(registry: &Registry, target: &ConnectTarget) -> Option<String> {
+    let name = match target {
+        ConnectTarget::Space(space) => registry.connect_name(space)?,
+        ConnectTarget::CreateAgents(profile) => {
+            format!("{}/{AGENTS_SPACE_KEY}", registry.profile(profile)?.key)
+        }
+    };
+    Some(format!("{CONNECT_SPACE_VARIABLE}={name}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -108,6 +146,7 @@ mod tests {
     const S1: &str = "00000000-0000-4000-8000-0000000000b1";
     const S2: &str = "00000000-0000-4000-8000-0000000000b2";
     const S3: &str = "00000000-0000-4000-8000-0000000000b3";
+    const P3: &str = "00000000-0000-4000-8000-0000000000a3";
 
     fn profile(id: &str, key: &str) -> Profile {
         Profile {
@@ -236,5 +275,37 @@ mod tests {
         }
         r.add_space(space(S3, P2, AGENTS_SPACE_KEY)).unwrap();
         assert_eq!(creatable_agents_space(&r, "work/agents"), None, "exists");
+    }
+
+    #[test]
+    fn targets_list_spaces_then_spaces_to_create() {
+        let mut r = registry();
+        r.add_space_with_profile(profile(P2, "work"), space(S2, P2, AGENTS_SPACE_KEY))
+            .unwrap();
+        let targets = connect_targets(&r);
+        assert_eq!(
+            targets,
+            [
+                ConnectTarget::Space(SpaceId::new(S1)),
+                ConnectTarget::Space(SpaceId::new(S2)),
+                ConnectTarget::CreateAgents(ProfileId::new(P1)),
+            ]
+        );
+        let lines: Vec<_> = targets
+            .iter()
+            .map(|t| connect_line(&r, t).unwrap())
+            .collect();
+        assert_eq!(
+            lines,
+            [
+                "NOCTIS_CONNECT_SPACE=main/home",
+                "NOCTIS_CONNECT_SPACE=work/agents",
+                "NOCTIS_CONNECT_SPACE=main/agents",
+            ]
+        );
+        assert_eq!(
+            connect_line(&r, &ConnectTarget::CreateAgents(ProfileId::new(P3))),
+            None
+        );
     }
 }

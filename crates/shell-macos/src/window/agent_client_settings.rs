@@ -2,20 +2,21 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! External agent connections in the agent settings pane: the default space, a Register button
+//! External agent connections in the agent settings pane: the space for external agents, the
+//! `NOCTIS_CONNECT_SPACE` line to copy for another space, a Register button
 //! for each client's config (a "…" menu once registered), followed by approved programs (one row
 //! per space) and revoke buttons.
 //!
 //! Registering first shows the file and what is added. When the file can't be changed (e.g. JSON
 //! with comments), the addition is shown to copy and add by hand.
 
-use objc2::MainThreadOnly;
 use objc2::rc::Retained;
 use objc2::runtime::Sel;
 use objc2::sel;
+use objc2::{DefinedClass, MainThreadOnly};
 use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSFont, NSPasteboard, NSPasteboardTypeString,
-    NSPopUpButton, NSTextField, NSView, NSWorkspace,
+    NSAccessibility, NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSFont, NSPasteboard,
+    NSPasteboardTypeString, NSPopUpButton, NSStackView, NSTextField, NSView, NSWorkspace,
 };
 use objc2_foundation::{NSArray, NSPoint, NSRect, NSSize, NSString, NSURL};
 
@@ -24,6 +25,8 @@ use super::settings_window::{Pane, Row, Section};
 use crate::agent::client_config::{self, Client};
 use crate::agent::clients;
 use crate::cocoa::TargetAction as _;
+
+const CONNECT_LINE_SPACING: f64 = 8.0;
 
 /// Width of the text showing what registering adds.
 const SNIPPET_WIDTH: f64 = 420.0;
@@ -59,6 +62,7 @@ impl WindowController {
             description: Some(tr!("agent-clients-default-space-description")),
             control: self.settings_popup(&names, selected, sel!(agentDefaultSpaceChanged:)),
         });
+        rows.push(self.connect_space_row(&default_space));
         rows.extend(Client::ALL.iter().enumerate().map(|(index, client)| {
             let registered = client_config::registered(*client);
             let (description, title, action) = match &registered {
@@ -112,6 +116,107 @@ impl WindowController {
             });
         }
         Section::new("clients", Some(tr!("agent-clients")), rows)
+    }
+
+    /// The `NOCTIS_CONNECT_SPACE` line for a chosen space, to copy into an agent's environment;
+    /// choosing does not change any setting.
+    fn connect_space_row(&self, current: &crate::space::SpaceId) -> Row {
+        use noctis_core::agent_space::{
+            AGENTS_SPACE_NAME, ConnectTarget, connect_line, connect_targets,
+        };
+        let mtm = self.mtm();
+        let (targets, lines) = crate::space::read_registry(|r| {
+            let targets = connect_targets(r);
+            let lines: Vec<String> = targets
+                .iter()
+                .map(|t| connect_line(r, t).unwrap_or_default())
+                .collect();
+            (targets, lines)
+        });
+        let several = crate::space::has_several_profiles();
+        let labels: Vec<String> = targets
+            .iter()
+            .map(|target| match target {
+                ConnectTarget::Space(id) => crate::space::label_of(id).unwrap_or_default(),
+                ConnectTarget::CreateAgents(profile) => {
+                    let space = if several {
+                        tr!(
+                            "spaces-space-in-profile",
+                            space = AGENTS_SPACE_NAME,
+                            profile = crate::space::profile_name(profile)
+                        )
+                    } else {
+                        AGENTS_SPACE_NAME.to_owned()
+                    };
+                    tr!("agent-clients-create-on-connect", space = space)
+                }
+            })
+            .collect();
+        let names: Vec<(&str, isize)> = labels.iter().map(|l| (l.as_str(), 0)).collect();
+        let selected = targets
+            .iter()
+            .position(|t| *t == ConnectTarget::Space(current.clone()))
+            .unwrap_or(0);
+        let popup = self.settings_popup(&names, selected, sel!(agentConnectSpaceChanged:));
+        let title = tr!("agent-clients-connect-space");
+        popup.setAccessibilityLabel(Some(&NSString::from_str(&title)));
+        let line = NSTextField::labelWithString(
+            &NSString::from_str(lines.get(selected).map_or("", String::as_str)),
+            mtm,
+        );
+        line.setSelectable(true);
+        line.setFont(Some(&NSFont::monospacedSystemFontOfSize_weight(
+            NSFont::smallSystemFontSize(),
+            0.0,
+        )));
+        let copy = crate::cocoa::button(
+            mtm,
+            &tr!("agent-clients-copy"),
+            self,
+            sel!(copyAgentConnectSpace:),
+        );
+        let value = NSStackView::stackViewWithViews(
+            &NSArray::from_slice(&[&*line as &NSView, &*copy as &NSView]),
+            mtm,
+        );
+        value.setSpacing(CONNECT_LINE_SPACING);
+        let control = NSStackView::stackViewWithViews(
+            &NSArray::from_slice(&[&*popup, &*value as &NSView]),
+            mtm,
+        );
+        control.setOrientation(objc2_app_kit::NSUserInterfaceLayoutOrientation::Vertical);
+        control.setAlignment(objc2_app_kit::NSLayoutAttribute::Trailing);
+        control.setSpacing(CONNECT_LINE_SPACING);
+        self.ivars().connect_lines.replace(Some((line, lines)));
+        Row {
+            title,
+            description: Some(tr!("agent-clients-connect-space-description")),
+            control: Retained::into_super(control),
+        }
+    }
+
+    pub(super) fn show_connect_line(&self, index: isize) {
+        if let Some((field, lines)) = &*self.ivars().connect_lines.borrow()
+            && let Some(line) = usize::try_from(index).ok().and_then(|i| lines.get(i))
+        {
+            field.setStringValue(&NSString::from_str(line));
+        }
+    }
+
+    pub(super) fn copy_connect_line(&self) {
+        let Some(line) = self
+            .ivars()
+            .connect_lines
+            .borrow()
+            .as_ref()
+            .map(|(field, _)| field.stringValue())
+        else {
+            return;
+        };
+        let pasteboard = NSPasteboard::generalPasteboard();
+        pasteboard.clearContents();
+        // SAFETY: Reads an AppKit-defined constant.
+        pasteboard.setString_forType(&line, unsafe { NSPasteboardTypeString });
     }
 
     /// The "…" menu of a registered client; items carry `index` in their tags.
