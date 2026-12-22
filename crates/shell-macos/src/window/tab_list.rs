@@ -101,6 +101,10 @@ impl TabList {
         self.layout.select_in_space(id);
     }
 
+    pub(crate) fn restore_recent(&mut self, recent: &[Scope]) {
+        self.layout.restore_recent(recent);
+    }
+
     pub(crate) fn set_current(&mut self, scope: &Scope) {
         self.layout.set_current(scope);
     }

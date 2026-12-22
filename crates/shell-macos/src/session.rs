@@ -56,6 +56,8 @@ pub struct SavedWindow {
     /// The window's current space; `None` for the first space.
     pub current: Option<SpaceId>,
     pub collapsed: Vec<SpaceId>,
+    /// Spaces that were current, most recent first.
+    pub recent: Vec<SpaceId>,
     /// In NSWindow `stringWithSavedFrame` format.
     pub frame: Option<String>,
     /// `None` if not saved; NSUserDefaults is used instead.
@@ -204,6 +206,11 @@ fn window_dictionary(window: &SavedWindow) -> Retained<AnyObject> {
         .iter()
         .map(|id| NSString::from_str(id.as_str()))
         .collect();
+    let recent: Vec<Retained<NSString>> = window
+        .recent
+        .iter()
+        .map(|id| NSString::from_str(id.as_str()))
+        .collect();
     let selected: Vec<Retained<NSNumber>> = window
         .selected
         .iter()
@@ -216,6 +223,7 @@ fn window_dictionary(window: &SavedWindow) -> Retained<AnyObject> {
             "collapsed",
             object(NSArray::from_retained_slice(&collapsed)),
         ),
+        ("recent", object(NSArray::from_retained_slice(&recent))),
     ];
     if let Some(current) = &window.current {
         entries.push(("current", object(NSString::from_str(current.as_str()))));
@@ -346,6 +354,7 @@ fn from_data(data: &NSData) -> Vec<SavedWindow> {
                 .and_then(|(left, right)| Some((kept_index(left)?, kept_index(right)?)));
             let tabs: Vec<SavedTab> = read.into_iter().flatten().collect();
             let collapsed = space_list(&window, "collapsed");
+            let recent = space_list(&window, "recent");
             let open_terminals = space_list(&window, "openTerminals");
             let frame = get(&window, "frame")
                 .and_then(|f| f.downcast::<NSString>().ok())
@@ -384,6 +393,7 @@ fn from_data(data: &NSData) -> Vec<SavedWindow> {
                 selected,
                 current,
                 collapsed,
+                recent,
                 frame,
                 sidebar_hidden,
                 chat_width,
@@ -566,11 +576,16 @@ mod tests {
             })
             .collect();
         format!(
-            "{tabs:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {terminals:?}",
+            "{tabs:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {terminals:?}",
             window.selected,
             window.current.as_ref().map(SpaceId::as_str),
             window
                 .collapsed
+                .iter()
+                .map(SpaceId::as_str)
+                .collect::<Vec<_>>(),
+            window
+                .recent
                 .iter()
                 .map(SpaceId::as_str)
                 .collect::<Vec<_>>(),
@@ -586,6 +601,46 @@ mod tests {
                 .map(SpaceId::as_str)
                 .collect::<Vec<_>>(),
         )
+    }
+
+    #[test]
+    fn recent_spaces_are_kept_and_values_that_are_not_ids_skipped() {
+        let tab = dictionary(vec![
+            ("url", string("https://example.com/")),
+            ("space", string(S1)),
+        ]);
+        let window = dictionary(vec![
+            ("tabs", array(&[tab])),
+            (
+                "recent",
+                array(&[string(S2), object(NSNumber::new_usize(3)), string(S1)]),
+            ),
+        ]);
+        let root = dictionary(vec![
+            ("version", object(NSNumber::new_i64(VERSION))),
+            ("windows", array(&[window])),
+        ]);
+        // SAFETY: `root` is a property list made only of NSString, NSNumber, NSArray and NSDictionary.
+        let data = unsafe {
+            NSPropertyListSerialization::dataWithPropertyList_format_options_error(
+                &root,
+                NSPropertyListFormat::BinaryFormat_v1_0,
+                0,
+            )
+        }
+        .unwrap();
+        let windows = from_data(&data);
+        let recent = |w: &SavedWindow| {
+            w.recent
+                .iter()
+                .map(|s| s.as_str().to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(recent(&windows[0]), [S2, S1]);
+        let saved = from_data(&to_data(&windows).unwrap());
+        assert_eq!(recent(&saved[0]), [S2, S1]);
+        // Sessions saved before recent spaces were kept have none.
+        assert_eq!(from_data(&legacy_session())[0].recent, []);
     }
 
     #[test]

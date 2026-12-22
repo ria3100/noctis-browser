@@ -187,7 +187,16 @@ impl WindowController {
                     tabs.select_in_space(*id);
                 }
             }
-            self.ivars().tabs.borrow_mut().set_current(&current);
+            let recent: Vec<Scope> = saved
+                .recent
+                .iter()
+                .filter(|space| space::get(space).is_some())
+                .map(|space| Scope::Space(space.clone()))
+                .collect();
+            let mut tabs = self.ivars().tabs.borrow_mut();
+            tabs.restore_recent(&recent);
+            tabs.set_current(&current);
+            drop(tabs);
             if let Some(id) = active {
                 self.activate_tab(id);
             }

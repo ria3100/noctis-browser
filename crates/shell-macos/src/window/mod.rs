@@ -3284,6 +3284,7 @@ impl WindowController {
             selected,
             current: self.current_space(),
             collapsed,
+            recent: tabs.layout().recent_spaces(),
             frame,
             sidebar_hidden: Some(ivars.sidebar_hidden.get()),
             chat_width: Some(ivars.chat_width.get()),

@@ -342,6 +342,16 @@ impl<Id: Copy + Eq> Layout<Id> {
         self.current = Some(scope);
     }
 
+    /// Restores the order of recently current spaces (most recent first) ahead of the spaces
+    /// current since; spaces the layout doesn't have are skipped.
+    pub fn restore_recent(&mut self, recent: &[Scope]) {
+        for scope in recent {
+            if self.space(scope).is_some() && !self.recent.contains(scope) {
+                self.recent.push(scope.clone());
+            }
+        }
+    }
+
     /// Spaces that were current, most recent first.
     pub fn recent_spaces(&self) -> Vec<SpaceId> {
         self.recent
@@ -654,6 +664,23 @@ mod tests {
         l.remove(1);
         l.set_spaces(&[space("b")]);
         assert_eq!(l.recent_spaces(), [id("b")]);
+    }
+
+    #[test]
+    fn restored_recent_spaces_skip_unknown_ones_and_follow_spaces_current_since() {
+        let mut l = layout();
+        l.set_spaces(&[space("a"), space("b"), space("c")]);
+        let id = |name: &str| SpaceId::new(name);
+        l.restore_recent(&[space("b"), space("gone"), space("a"), space("b")]);
+        assert_eq!(l.recent_spaces(), [id("b"), id("a")]);
+        l.set_current(&space("c"));
+        assert_eq!(l.recent_spaces(), [id("c"), id("b"), id("a")]);
+        let mut l = layout();
+        l.set_current(&space("a"));
+        l.restore_recent(&[space("b"), space("a")]);
+        assert_eq!(l.recent_spaces(), [id("a"), id("b")]);
+        l.restore_recent(&[]);
+        assert_eq!(l.recent_spaces(), [id("a"), id("b")]);
     }
 
     #[test]
