@@ -29,6 +29,7 @@ use crate::ui::{is_same_object, symbol_image};
 use crate::window::hover_button::{HOVER_BUTTON_SIZE, HoverButton};
 use crate::window::sidebar::FAVICON_SIZE;
 use crate::window::sidebar_hover::{pointer_over, row_fill, track_hover};
+use crate::window::space_divider::SpaceDividerView;
 use crate::window::tabs::Teardown;
 use crate::window::{Tab, tab_groups};
 use crate::window::{TabId, WindowController, all_controllers, controller_for_view};
@@ -37,8 +38,8 @@ use noctis_core::sidebar_rows::Row as SidebarRow;
 /// Height of a space header.
 pub(crate) const SPACE_HEADER_HEIGHT: f64 = 28.0;
 
-/// Space above each header except the first.
-const SPACE_HEADER_TOP_GAP: f64 = 6.0;
+/// Spacing after the view before the first listed header.
+const FIRST_HEADER_TOP_GAP: f64 = 2.0;
 /// From the header's leading edge to its name, and to its initial in the narrow sidebar.
 pub(crate) const HEADER_LEADING: f64 = 10.0;
 /// Width of the chevron that shows whether a space is collapsed.
@@ -474,11 +475,12 @@ fn take_editor(button: &NSButton) -> Option<Editor> {
 }
 
 define_class!(
+    /// A space's header. Its ivar is where a press began, so a press that turns into a drag
+    /// does nothing.
     #[unsafe(super(NSBox, NSView, NSResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "NoctisSpaceHeaderView"]
     #[ivars = Cell<Option<NSPoint>>]
-    /// Where the press began, so a press that turns into a drag does nothing.
     pub(crate) struct SpaceHeaderView;
 
     impl SpaceHeaderView {
@@ -843,7 +845,8 @@ impl WindowController {
         menu
     }
 
-    /// The menu of space `index`'s header, and with Show All Spaces (`on_dot`) of its dot.
+    /// The menu of space `index`'s header, or with `on_dot` of its dot, which adds the items for
+    /// the profile and all its spaces.
     pub(crate) fn space_context_menu(&self, index: usize, on_dot: bool) -> Retained<NSMenu> {
         let mtm = self.mtm();
         let menu = NSMenu::new(mtm);
@@ -873,22 +876,23 @@ impl WindowController {
             tr!("spaces-show-working-folder"),
             sel!(showWorkingFolder:),
         ));
-        menu.addItem(&NSMenuItem::separatorItem(mtm));
-        menu.addItem(&item(tr!("menu-new-space"), sel!(newSpace:)));
+        // The dots also stand for the profile and its spaces as a whole.
         if on_dot {
+            menu.addItem(&NSMenuItem::separatorItem(mtm));
+            menu.addItem(&item(tr!("menu-new-space"), sel!(newSpace:)));
             menu.addItem(&item(
                 tr!("menu-show-all-spaces"),
                 sel!(toggleProfileSidebarMode:),
             ));
-        }
-        if space::has_several_profiles() {
-            let profile = NSMenu::new(mtm);
-            profile.addItem(&item(tr!("menu-edit-profile"), sel!(editProfile:)));
-            profile.addItem(&item(tr!("menu-delete-profile"), sel!(deleteProfile:)));
-            let parent = menu_item(mtm, &tr!("spaces-profile-menu"), None, "");
-            parent.setSubmenu(Some(&profile));
-            menu.addItem(&NSMenuItem::separatorItem(mtm));
-            menu.addItem(&parent);
+            if space::has_several_profiles() {
+                let profile = NSMenu::new(mtm);
+                profile.addItem(&item(tr!("menu-edit-profile"), sel!(editProfile:)));
+                profile.addItem(&item(tr!("menu-delete-profile"), sel!(deleteProfile:)));
+                let parent = menu_item(mtm, &tr!("spaces-profile-menu"), None, "");
+                parent.setSubmenu(Some(&profile));
+                menu.addItem(&NSMenuItem::separatorItem(mtm));
+                menu.addItem(&parent);
+            }
         }
         menu.addItem(&NSMenuItem::separatorItem(mtm));
         menu.addItem(&item(tr!("menu-delete-space"), sel!(deleteSpace:)));
@@ -954,9 +958,14 @@ impl WindowController {
         let mut keep_folders = Vec::new();
         let mut keep_stacks = Vec::new();
         let mut keep_new_tab_rows = Vec::new();
+        let mut keep_dividers = Vec::new();
         let mut split_shown = false;
         for entry in &entries {
             match entry {
+                SidebarRow::Divider { space, hidden } => {
+                    order.push(self.space_divider(tab_list, space, *hidden));
+                    keep_dividers.push(space.clone());
+                }
                 SidebarRow::Space { space, hidden } => {
                     let headers = ivars.space_headers.borrow();
                     if let Some(header) = headers.iter().find(|h| h.id == *space) {
@@ -1015,6 +1024,7 @@ impl WindowController {
         }
         drop((tabs, rows));
         self.refresh_new_tab_rows(&keep_new_tab_rows, text_alpha);
+        self.prune_space_dividers(&keep_dividers);
         self.prune_folder_headers(&keep_folders);
         self.prune_stack_headers(&keep_stacks);
         self.refresh_split_group(split_shown);
@@ -1047,21 +1057,28 @@ impl WindowController {
 
     fn space_header_gaps(&self, tab_list: &NSStackView, order: &[Retained<NSView>]) {
         let headers = self.ivars().space_headers.borrow();
-        let listed = headers.iter().filter(|h| !h.view.isHidden());
-        for (index, header) in listed.enumerate() {
-            let position = order
+        for header in headers.iter().filter(|h| !h.view.isHidden()) {
+            let Some(position) = order
                 .iter()
-                .position(|v| is_same_object(&**v, &*header.view));
-            if let Some(previous) = position
-                .and_then(|p| p.checked_sub(1))
-                .and_then(|p| order.get(p))
-            {
-                let gap = if index == 0 {
-                    2.0
-                } else {
-                    SPACE_HEADER_TOP_GAP + 2.0
-                };
-                tab_list.setCustomSpacing_afterView(gap, previous);
+                .position(|v| is_same_object(&**v, &*header.view))
+            else {
+                continue;
+            };
+            // The divider right above a header has its own margins, so nothing is added around it.
+            let shown_before = order[..position].iter().rev().find(|v| !v.isHidden());
+            match shown_before {
+                Some(divider) if divider.isKindOfClass(SpaceDividerView::class()) => {
+                    tab_list.setCustomSpacing_afterView(0.0, divider);
+                    let above = order[..position - 1].iter().rev().find(|v| !v.isHidden());
+                    if let Some(above) = above {
+                        tab_list.setCustomSpacing_afterView(0.0, above);
+                    }
+                }
+                _ => {
+                    if let Some(previous) = position.checked_sub(1).and_then(|p| order.get(p)) {
+                        tab_list.setCustomSpacing_afterView(FIRST_HEADER_TOP_GAP, previous);
+                    }
+                }
             }
         }
     }

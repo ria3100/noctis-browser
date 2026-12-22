@@ -119,6 +119,8 @@ impl ToolbarButton {
         );
         // SAFETY: Calls NSButton's designated initializer inherited from NSView.
         let this: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
+        // Keeps the visible rect, and with it the tracked area, inside the bounds.
+        this.setClipsToBounds(true);
         this.setIdentifier(Some(&NSString::from_str(identifier)));
         this.setBordered(false);
         this.setImage(image);

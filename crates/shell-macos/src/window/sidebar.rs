@@ -491,6 +491,8 @@ impl WindowController {
             )
         };
         background.addTrackingArea(&tracking);
+        // Keeps the visible rect, and with it the tracked area, inside the row.
+        background.setClipsToBounds(true);
         TabRow {
             background,
             icon,

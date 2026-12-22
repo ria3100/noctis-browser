@@ -37,6 +37,11 @@ pub struct SidebarSpace<Id> {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Row<Id> {
+    /// The line above a space's header that sets it apart from the listed space before it.
+    Divider {
+        space: SpaceId,
+        hidden: bool,
+    },
     Space {
         space: SpaceId,
         hidden: bool,
@@ -65,20 +70,28 @@ pub enum Row<Id> {
     },
 }
 
-/// The rows for `spaces`. In each space, pinned tabs come first, then each folder with its tabs,
+/// The rows for `spaces`. Each space's header comes after a divider, shown only when a listed
+/// space comes before it. In each space, pinned tabs come first, then each folder with its tabs,
 /// then the other tabs, where tabs from a site in `grouped` are listed under one group at the
-/// first one's position, then "New Tab" (spaces only, hidden with the space's tabs). The right tab of the Split View pair `split` follows the left one and
-/// shares its place. `grouped` gets a space and the sites of its tabs that can be grouped (in
-/// order, repeated per tab) and returns the sites to group.
+/// first one's position, then "New Tab" (spaces only, hidden with the space's tabs). The right
+/// tab of the Split View pair `split` follows the left one and shares its place. `grouped` gets
+/// a space and the sites of its tabs that can be grouped (in order, repeated per tab) and returns
+/// the sites to group.
 pub fn rows<Id: Copy + Eq>(
     spaces: &[SidebarSpace<Id>],
     split: Option<(Id, Id)>,
     mut grouped: impl FnMut(&SpaceId, &[&str]) -> HashSet<String>,
 ) -> Vec<Row<Id>> {
     let mut rows = Vec::new();
+    let mut listed_before = false;
     for space in spaces {
         let hidden = !space.listed || space.collapsed;
         if let Some(id) = &space.space {
+            rows.push(Row::Divider {
+                space: id.clone(),
+                hidden: !space.listed || !listed_before,
+            });
+            listed_before |= space.listed;
             rows.push(Row::Space {
                 space: id.clone(),
                 hidden: !space.listed,
@@ -236,7 +249,7 @@ mod tests {
         let rows = rows(&[space("s", tabs)], None, three_or_more);
         assert_eq!(visible_tabs(&rows), [1, 3, 5, 2, 4]);
         assert!(
-            matches!(&rows[1], Row::Group { host, members, .. } if host == "a" && *members == [1, 3, 5])
+            matches!(&rows[2], Row::Group { host, members, .. } if host == "a" && *members == [1, 3, 5])
         );
     }
 
@@ -340,16 +353,16 @@ mod tests {
         };
         // After the loose tab that follows the folder, and right below an empty space's header.
         assert_eq!(
-            rows[3],
+            rows[4],
             Row::Tab {
                 id: 1,
                 hidden: false
             }
         );
-        assert_eq!(rows[4], new_tab("s", false));
-        assert_eq!(rows[6], new_tab("e", false));
-        assert_eq!(rows[9], new_tab("c", true));
-        assert_eq!(rows[12], new_tab("u", true));
+        assert_eq!(rows[5], new_tab("s", false));
+        assert_eq!(rows[8], new_tab("e", false));
+        assert_eq!(rows[12], new_tab("c", true));
+        assert_eq!(rows[16], new_tab("u", true));
         assert_eq!(visible_tabs(&rows), [2, 1]);
     }
 
@@ -362,6 +375,41 @@ mod tests {
             Some(Row::NewTab { hidden: false, .. })
         ));
         assert_eq!(visible_tabs(&rows), [1, 2, 3, 4, 5]);
+    }
+
+    fn dividers(rows: &[Row<u32>]) -> Vec<(&str, bool)> {
+        rows.iter()
+            .filter_map(|row| match row {
+                Row::Divider { space, hidden } => Some((space.as_str(), *hidden)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn listed_spaces_are_divided_from_the_one_before() {
+        let mut collapsed = space("b", vec![tab(2)]);
+        collapsed.collapsed = true;
+        let all = [space("a", vec![tab(1)]), collapsed, space("c", Vec::new())];
+        let rows = rows(&all, None, three_or_more);
+        // Not above the first space, and between collapsed spaces as well.
+        assert_eq!(dividers(&rows), [("a", true), ("b", false), ("c", false)]);
+        assert!(matches!(&rows[0], Row::Divider { .. }));
+        assert!(matches!(&rows[1], Row::Space { .. }));
+    }
+
+    #[test]
+    fn a_single_listed_space_has_no_divider() {
+        let mut first = space("a", vec![tab(1)]);
+        first.listed = false;
+        let mut last = space("c", vec![tab(3)]);
+        last.listed = false;
+        let rows = rows(
+            &[first, space("b", vec![tab(2)]), last],
+            None,
+            three_or_more,
+        );
+        assert_eq!(dividers(&rows), [("a", true), ("b", true), ("c", true)]);
     }
 
     #[test]

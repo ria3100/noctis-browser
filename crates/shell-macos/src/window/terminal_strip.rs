@@ -381,6 +381,8 @@ impl WindowController {
     }
 
     fn attach_strip_item_events(&self, item: &StripItem, tag: isize) {
+        // Keeps the visible rect, and with it the tracked area, inside the item.
+        item.setClipsToBounds(true);
         // SAFETY: The owner is the item itself, which also owns the tracking area, so it never outlives the owner.
         let tracking = unsafe {
             NSTrackingArea::initWithRect_options_owner_userInfo(

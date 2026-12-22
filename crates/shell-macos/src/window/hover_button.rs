@@ -126,6 +126,8 @@ impl HoverButton {
         let this = Self::alloc(mtm).set_ivars(State::default());
         // SAFETY: Calls NSButton's designated initializer inherited from NSView.
         let this: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: NSRect::ZERO] };
+        // Keeps the visible rect, and with it the tracked area, inside the bounds.
+        this.setClipsToBounds(true);
         this.setBordered(false);
         this.set_target_action(target, action);
         this.setTranslatesAutoresizingMaskIntoConstraints(false);

@@ -55,6 +55,7 @@ mod sidebar_widgets;
 pub(crate) mod site_info;
 mod site_stacks;
 pub(crate) mod site_zoom;
+mod space_divider;
 mod space_dot;
 mod space_strip;
 mod space_swipe;
@@ -372,13 +373,14 @@ pub(crate) struct Ivars {
     tab_list_document: OnceCell<Retained<FlippedView>>,
     /// The tab list's leading and trailing constraints, shifted to move it sideways.
     tab_list_edges: OnceCell<[Retained<NSLayoutConstraint>; 2]>,
-    /// Hidden in the favicon-only sidebar.
     /// The New Tab row at the top of a private window's sidebar.
     private_new_tab_row: OnceCell<new_tab_row::NewTabRow>,
     /// Keeps row backgrounds under the pointer right while the tab list scrolls.
     tab_list_scroll_observer: OnceCell<Retained<ProtocolObject<dyn NSObjectProtocol>>>,
     /// Each listed space's New Tab row, below its tabs.
     new_tab_rows: RefCell<Vec<new_tab_row::NewTabRow>>,
+    /// The lines between spaces in the all-spaces view.
+    space_dividers: RefCell<Vec<Retained<space_divider::SpaceDividerView>>>,
     /// Same order as `tabs`; rows are created or removed as needed.
     tab_rows: RefCell<Vec<TabRow>>,
     tab_drag: RefCell<Option<TabDrag>>,
@@ -2162,6 +2164,7 @@ define_class!(
         fn show_space_menu(&self, sender: &hover_button::HoverButton) {
             if let Ok(index) = usize::try_from(sender.tag()) {
                 sender.pop_up_below(&self.space_context_menu(index, false));
+                self.refresh_sidebar_hover();
             }
         }
 

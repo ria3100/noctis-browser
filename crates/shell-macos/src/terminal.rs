@@ -923,6 +923,8 @@ impl TerminalView {
             )
         };
         this.addTrackingArea(&tracking);
+        // Keeps the visible rect, and with it the tracked area, inside the terminal.
+        this.setClipsToBounds(true);
         this
     }
 
