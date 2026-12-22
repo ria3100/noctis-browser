@@ -966,7 +966,7 @@ define_class!(
         #[unsafe(method(webViewDidClose:))]
         fn web_view_did_close(&self, web_view: &WKWebView) {
             if let Some(tab) = self.tab_of(web_view) {
-                self.close_tab_by_id(tab);
+                self.close_tab_confirming(tab);
             }
         }
 

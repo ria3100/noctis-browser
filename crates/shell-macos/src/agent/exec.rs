@@ -711,6 +711,12 @@ fn run_action_now(call: Call, key: u64) {
             settle(call, web_view, "reloaded".into());
         }
         "close_tab" => {
+            if controller.tab_runs_program(tab.id) {
+                return call.finish(Err(
+                    "a program is running in this tab's terminal; ask the user to close the tab"
+                        .into(),
+                ));
+            }
             super::release_closed_tab(call.session, key);
             controller.close_tab_by_id(tab.id);
             let closed = json!({ "closed": call.arguments["tab"] });

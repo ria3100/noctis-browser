@@ -17,6 +17,7 @@ use crate::terminal::TerminalView;
 enum Closing {
     Terminal,
     Tab,
+    Tabs,
     Window,
 }
 
@@ -67,6 +68,10 @@ impl WindowController {
                 tr!("terminal-close-running-title-tab"),
                 tr!("terminal-close-tab"),
             ),
+            Closing::Tabs => (
+                tr!("terminal-close-running-title-tabs"),
+                tr!("terminal-close-tabs"),
+            ),
             Closing::Window => (
                 tr!("terminal-close-running-title-window"),
                 tr!("terminal-close-window"),
@@ -91,20 +96,39 @@ impl WindowController {
         });
     }
 
-    /// Closes tab `id` from a user action, asking first if its terminal runs a program.
+    /// Closes tab `id` from a user, page or extension action, asking first if its terminal runs a
+    /// program.
     pub(crate) fn close_tab_confirming(&self, id: TabId) {
-        let running = self
-            .ivars()
+        if self.tab_runs_program(id) {
+            self.ask_close(Closing::Tab, 1, move |this| this.close_tab_by_id(id));
+        } else {
+            self.close_tab_by_id(id);
+        }
+    }
+
+    /// Whether tab `id`'s terminal runs a program other than the shell.
+    pub(crate) fn tab_runs_program(&self, id: TabId) -> bool {
+        self.ivars()
             .tabs
             .borrow()
             .iter()
             .find(|t| t.id == id)
             .and_then(|t| t.terminal.clone())
-            .is_some_and(|v| v.is_running_program());
-        if running {
-            self.ask_close(Closing::Tab, 1, move |this| this.close_tab_by_id(id));
+            .is_some_and(|v| v.is_running_program())
+    }
+
+    /// Closes tabs `ids` together, asking first if any of their terminals runs a program.
+    pub(crate) fn close_tabs_confirming(&self, ids: Vec<TabId>) {
+        let count = ids.iter().filter(|id| self.tab_runs_program(**id)).count();
+        let close = move |this: &Self| {
+            for id in &ids {
+                this.close_tab_by_id(*id);
+            }
+        };
+        if count > 0 {
+            self.ask_close(Closing::Tabs, count, close);
         } else {
-            self.close_tab_by_id(id);
+            close(self);
         }
     }
 

@@ -462,9 +462,7 @@ impl WindowController {
 
     pub(crate) fn close_tab_stack(&self, sender: &NSMenuItem) {
         if let Some((space, host)) = parse_stack_key(sender) {
-            for id in self.stack_members(&space, &host) {
-                self.close_tab_by_id(id);
-            }
+            self.close_tabs_confirming(self.stack_members(&space, &host));
         }
     }
 
