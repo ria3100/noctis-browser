@@ -188,13 +188,19 @@ impl WindowController {
             message.push('\n');
             message.push_str(&tr!("privacy-login-not-encrypted"));
         }
+        // The password field when a user name is filled in.
+        let focus: &NSView = if user.stringValue().length() == 0 {
+            &user
+        } else {
+            &password
+        };
         let user_for_handler = user.clone();
         let password_for_handler = password.clone();
         self.alert_sheet_titled(
             &tr!("privacy-login-title", host = host),
             &message,
             &[tr!("privacy-login"), tr!("privacy-cancel")],
-            Some(&fields),
+            Some((&fields, focus)),
             move |ok| {
                 if ok {
                     let credential = NSURLCredential::credentialWithUser_password_persistence(
@@ -275,18 +281,18 @@ impl WindowController {
             &tr!("privacy-page-alert-title"),
             message,
             buttons,
-            accessory,
+            accessory.map(|view| (view, view)),
             on_close,
         );
     }
 
-    /// Like `alert_sheet`, with a title.
+    /// Like `alert_sheet`, with a title; `accessory` is the accessory view and the view to focus.
     fn alert_sheet_titled(
         &self,
         title: &str,
         message: &str,
         buttons: &[impl AsRef<str>],
-        accessory: Option<&NSView>,
+        accessory: Option<(&NSView, &NSView)>,
         on_close: impl Fn(bool) + 'static,
     ) {
         let alert = NSAlert::new(self.mtm());
@@ -300,10 +306,10 @@ impl WindowController {
                 button.setKeyEquivalent(&ns("\u{1b}"));
             }
         }
-        if let Some(accessory) = accessory {
+        if let Some((accessory, focus)) = accessory {
             alert.setAccessoryView(Some(accessory));
             alert.layout();
-            alert.window().setInitialFirstResponder(Some(accessory));
+            alert.window().setInitialFirstResponder(Some(focus));
         }
 
         self.present_alert_sheet(&alert, move |response| {

@@ -363,6 +363,9 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
 | Sheet | Confirmation or input that blocks that window | Confirmations, file selection, clearing site data, connection info |
 | Popover / child window | Temporary UI right next to a control | Address bar suggestions (`suggestions.rs`, child window) |
 
+Page dialogs and the HTTP login sheet (`prompts.rs`, `alert_sheet_titled`) take the accessory view together with the
+view to focus: the login sheet focuses the user name field, or the password field when a user name is filled in.
+
 While a browser window shows a sheet, `NoctisApplication` (`app.rs`) hides every responder outside the sheet from
 `targetForAction:to:from:` and `sendAction:to:from:` (`sheet_gate.rs`): menu items other than editing and Quit are disabled and
 their shortcuts do nothing, so nothing acts on the window behind. ⌘W (`closeTab:`) closes the key window when it is not a
