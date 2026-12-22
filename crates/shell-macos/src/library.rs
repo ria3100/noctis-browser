@@ -27,8 +27,8 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{
     NSCalendar, NSDate, NSDateFormatter, NSDateFormatterStyle, NSIndexSet, NSInteger, NSLocale,
-    NSNotification, NSNotificationCenter, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize,
-    NSString,
+    NSMutableIndexSet, NSNotification, NSNotificationCenter, NSObject, NSObjectProtocol, NSPoint,
+    NSRect, NSSize, NSString,
 };
 
 const WINDOW_WIDTH: f64 = 680.0;
@@ -189,7 +189,7 @@ pub(crate) fn clear_history_in(space: Option<&str>, since: Option<i64>) {
 fn refresh_history_window() {
     if let Some(window) = HISTORY_WINDOW.with(|cell| cell.get().cloned()) {
         if window.ivars().window.get().is_some_and(|w| w.isVisible()) {
-            window.reload();
+            window.reload_in_place();
         } else {
             window.ivars().stale.set(true);
         }
@@ -198,7 +198,7 @@ fn refresh_history_window() {
 
 fn bookmarks_changed() {
     if let Some(window) = BOOKMARKS_WINDOW.with(|cell| cell.get().cloned()) {
-        window.reload();
+        window.reload_in_place();
     }
     for app in crate::window::all_controllers() {
         app.refresh_bookmark_button();
@@ -421,7 +421,7 @@ define_class!(
         #[unsafe(method(windowDeminiaturized:))]
         fn window_deminiaturized(&self, _notification: &NSNotification) {
             if self.ivars().stale.get() {
-                self.reload();
+                self.reload_in_place();
             }
         }
 
@@ -482,7 +482,7 @@ define_class!(
                 }
             });
             match kind {
-                Kind::History => self.reload(),
+                Kind::History => self.reload_in_place(),
                 Kind::Bookmarks => bookmarks_changed(),
             }
         }
@@ -627,7 +627,45 @@ impl LibraryWindow {
         window.setTitle(&NSString::from_str(&title));
     }
 
+    /// Reloads after a change made elsewhere (a visit, a deletion), keeping the loaded rows, the
+    /// selection and the scroll position.
+    fn reload_in_place(&self) {
+        let Some(table) = self.ivars().table.get() else {
+            return;
+        };
+        let selected: Vec<String> = {
+            let rows = self.ivars().rows.borrow();
+            let indexes = table.selectedRowIndexes();
+            rows.iter()
+                .enumerate()
+                .filter(|(index, _)| indexes.containsIndex(*index))
+                .map(|(_, row)| row.url.clone())
+                .collect()
+        };
+        let loaded = self.ivars().rows.borrow().len();
+        let origin = table.visibleRect().origin;
+        self.load_rows(loaded);
+        let indexes = NSMutableIndexSet::new();
+        for (index, row) in self.ivars().rows.borrow().iter().enumerate() {
+            if selected.contains(&row.url) {
+                indexes.addIndex(index);
+            }
+        }
+        table.selectRowIndexes_byExtendingSelection(&indexes, false);
+        table.scrollPoint(origin);
+    }
+
+    /// Reloads for a new search, period or grouping: back to the top.
     fn reload(&self) {
+        let Some(table) = self.ivars().table.get() else {
+            return;
+        };
+        self.load_rows(0);
+        table.scrollRowToVisible(0);
+    }
+
+    /// Loads the rows; history loads at least `at_least` entries (whole pages).
+    fn load_rows(&self, at_least: usize) {
         let Some(table) = self.ivars().table.get() else {
             return;
         };
@@ -646,8 +684,9 @@ impl LibraryWindow {
                 group_by_site(entries)
             }
             Kind::History => {
-                let entries = self.history_rows(query, HISTORY_PAGE, 0);
-                self.ivars().complete.set(entries.len() < HISTORY_PAGE);
+                let limit = at_least.div_ceil(HISTORY_PAGE).max(1) * HISTORY_PAGE;
+                let entries = self.history_rows(query, limit, 0);
+                self.ivars().complete.set(entries.len() < limit);
                 entries
             }
             Kind::Bookmarks => self
@@ -665,7 +704,6 @@ impl LibraryWindow {
         };
         *self.ivars().rows.borrow_mut() = rows;
         table.reloadData();
-        table.scrollRowToVisible(0);
     }
 
     fn search_query(&self) -> String {
