@@ -596,6 +596,17 @@ impl WindowController {
         self.show_settings_pane(pane.unwrap_or_else(|| ui.pane.get()));
     }
 
+    /// What ⌘W closes: settings, else the previewed page, else the active tab.
+    pub(crate) fn close_front_item(&self) {
+        if self.settings_visible() {
+            self.close_settings();
+        } else if self.ivars().peek.borrow().is_some() {
+            self.close_peek();
+        } else if let Some(tab) = self.active_tab() {
+            self.close_tab_by_id(tab);
+        }
+    }
+
     pub(crate) fn close_settings(&self) {
         let ivars = self.ivars();
         if !ivars.settings_visible.get() {

@@ -229,8 +229,15 @@ define_class!(
     }
 );
 
+/// Whether `window` is the tour's window.
+pub(crate) fn is_tour_window(window: &NSWindow) -> bool {
+    current()
+        .and_then(|c| c.ivars().window.get().cloned())
+        .is_some_and(|w| std::ptr::eq(&raw const *w, window))
+}
+
 /// Closes the tour window; `windowWillClose:` does the rest.
-fn end_tour() {
+pub(crate) fn end_tour() {
     if let Some(window) = current().and_then(|c| c.ivars().window.get().cloned()) {
         window.close();
     }

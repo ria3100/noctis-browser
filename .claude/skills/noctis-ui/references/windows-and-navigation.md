@@ -363,6 +363,12 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
 | Sheet | Confirmation or input that blocks that window | Confirmations, file selection, clearing site data, connection info |
 | Popover / child window | Temporary UI right next to a control | Address bar suggestions (`suggestions.rs`, child window) |
 
+While a browser window shows a sheet, `NoctisApplication` (`app.rs`) hides every responder outside the sheet from
+`targetForAction:to:from:` and `sendAction:to:from:` (`sheet_gate.rs`): menu items other than editing and Quit are disabled and
+their shortcuts do nothing, so nothing acts on the window behind. ⌘W (`closeTab:`) closes the key window when it is not a
+browser window (the tour ends as with Esc); in a browser window it closes settings, else the previewed page, else the
+active tab (`close_front_item`), and nothing while one of its panels (the command palette) is key.
+
 - Auxiliary windows are created with `ui::make_panel_window` and not released on close (`keep_when_closed`).
   Use `setFrameAutosaveName` for those that remember their size and `setMinSize` for those that must not shrink too far.
 - Settings (`window/settings_window.rs`) is not an auxiliary window; it shows a `SettingsOverlay` over the main window's content below the toolbar

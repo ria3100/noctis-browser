@@ -40,6 +40,41 @@ define_class!(
                 let () = unsafe { msg_send![super(self), sendEvent: event] };
             }
         }
+
+        /// Hides targets behind a browser window's sheet (see `sheet_gate`); this also disables
+        /// their menu items.
+        #[unsafe(method(targetForAction:to:from:))]
+        fn target_for_action(
+            &self,
+            action: Option<Sel>,
+            to: *mut AnyObject,
+            from: *mut AnyObject,
+        ) -> *mut AnyObject {
+            // SAFETY: Calls NSApplication's implementation with the same arguments; returns an
+            // unretained object or null.
+            let found: *mut AnyObject =
+                unsafe { msg_send![super(self), targetForAction: action, to: to, from: from] };
+            if to.is_null() {
+                crate::sheet_gate::filter_target(action, found)
+            } else {
+                found
+            }
+        }
+
+        /// Drops actions with no target that only a responder behind a browser window's sheet
+        /// would receive.
+        #[unsafe(method(sendAction:to:from:))]
+        fn send_action(&self, action: Sel, to: *mut AnyObject, from: *mut AnyObject) -> bool {
+            let blocked = to.is_null() && {
+                // SAFETY: As above, on NSApplication's implementation.
+                let found: *mut AnyObject = unsafe {
+                    msg_send![super(self), targetForAction: Some(action), to: to, from: from]
+                };
+                !found.is_null() && crate::sheet_gate::filter_target(Some(action), found).is_null()
+            };
+            // SAFETY: Calls NSApplication's sendAction:to:from: with the same arguments.
+            !blocked && unsafe { msg_send![super(self), sendAction: action, to: to, from: from] }
+        }
     }
 );
 
@@ -210,6 +245,29 @@ define_class!(
         #[unsafe(method(newPrivateWindow:))]
         fn new_private_window(&self, _sender: Option<&AnyObject>) {
             open_browser_window(self.mtm(), None, None, WindowKind::Private);
+        }
+
+        /// ⌘W in a window that is not a browser window closes that window (the tour ends as with
+        /// Esc); in a browser window it closes what is in front (see `close_front_item`).
+        #[unsafe(method(closeTab:))]
+        fn close_tab(&self, _sender: Option<&AnyObject>) {
+            let mtm = self.mtm();
+            match NSApplication::sharedApplication(mtm).keyWindow() {
+                Some(key) => {
+                    if let Some(controller) = crate::window::controller_for_window(&key) {
+                        controller.close_front_item();
+                    } else if crate::tour::is_tour_window(&key) {
+                        crate::tour::end_tour();
+                    } else {
+                        key.performClose(None);
+                    }
+                }
+                None => {
+                    if let Some(controller) = front_controller() {
+                        controller.close_front_item();
+                    }
+                }
+            }
         }
 
         #[unsafe(method(showTour:))]

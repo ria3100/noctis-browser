@@ -1433,8 +1433,13 @@ define_class!(
 
         #[unsafe(method(closeTab:))]
         fn close_tab(&self, _sender: Option<&AnyObject>) {
-            if let Some(tab) = self.active_tab() {
-                self.close_tab_by_id(tab);
+            let key = NSApplication::sharedApplication(self.mtm()).keyWindow();
+            let key_is_other = key.is_some_and(|key| {
+                self.window().is_none_or(|w| !std::ptr::eq(&raw const *w, &raw const *key))
+            });
+            // A panel of this window (the command palette) is key: nothing to close behind it.
+            if !key_is_other {
+                self.close_front_item();
             }
         }
 

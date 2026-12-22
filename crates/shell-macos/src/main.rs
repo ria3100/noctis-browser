@@ -37,6 +37,7 @@ mod reader;
 mod scripts;
 mod security;
 mod session;
+mod sheet_gate;
 mod shortcuts;
 mod site_data;
 mod site_permissions;
