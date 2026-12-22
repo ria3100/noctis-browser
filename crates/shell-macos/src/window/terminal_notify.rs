@@ -43,7 +43,12 @@ pub(crate) fn terminal_command_finished(view: &TerminalView, exit_code: i16, dur
     let Some((controller, place)) = locate(view) else {
         return;
     };
-    if controller.is_private() {
+    // Tab terminals cannot be revealed while "Use terminal" is off.
+    let reachable = controller
+        .reachable_terminals()
+        .iter()
+        .any(|v| crate::ui::is_same_object(&**v, view));
+    if controller.is_private() || !reachable {
         return;
     }
     let title = if exit_code > 0 {
