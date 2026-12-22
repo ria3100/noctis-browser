@@ -79,7 +79,7 @@ Calls whose preconditions the caller must uphold (KVO, delegates, private APIs) 
 - Every user-visible string goes through `tr!` and the Fluent catalogs (`crates/shell-macos/locales/<language>/<area>.ftl`; see "UI strings" in CLAUDE.md). English is the source; edit `en`, then every other language.
 - English: Title Case for menu items, buttons and window titles; sentence case for descriptions, tooltips and messages. Short verb phrases or nouns ("New Tab", "Clear History…").
 - Japanese keeps the established wording: no です・ます form, short verb phrases or nouns (「新しいタブ」「履歴を消去…」).
-- Other languages follow Apple's macOS/Safari terminology and capitalization for that language (e.g. sentence case for French, Spanish, Italian and Portuguese menus; German uses a space before "…"). Terms: space, profile (de/fr Profil, es/pt-BR Perfil, it Profilo, ja プロファイル, ko 프로필, zh-Hans 配置文件, zh-Hant 設定檔), agent, work folder, Split View (Apple's name in each language).
+- Other languages follow Apple's macOS terminology and capitalization for that language (e.g. sentence case for French, Spanish, Italian and Portuguese menus; German uses a space before "…"). Terms: space, profile (de/fr Profil, es/pt-BR Perfil, it Profilo, ja プロファイル, ko 프로필, zh-Hans 配置文件, zh-Hant 設定檔), agent, work folder, Split View (Apple's name in each language).
 - Items that ask for further input or confirmation when clicked end with "…" (a single ellipsis character) in every language.
 - Use Fluent variables for inserted values and selectors for plurals, so translations can reorder and inflect; never join translated fragments in code.
 - Image-only buttons get an `accessibilityDescription` (the second argument of `symbol_image`) and a tooltip, both localized.

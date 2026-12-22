@@ -87,11 +87,11 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
 - Rows are `TAB_ROW_HEIGHT` (32pt). The selected row is filled with `labelColor` at `ADDRESS_BAR_FILL_ALPHA` in light mode and `ACTIVE_ROW_DARK_FILL_ALPHA` (slightly whiter) in dark mode (`ui::label_fill_color` follows the theme; the Split View group background uses the same approach).
   The close button (× at `TAB_CLOSE_SYMBOL_SIZE` 14pt in a `HoverButton`; terminal strip items use 10pt) appears only on the hovered row (`NSTrackingArea` with `InVisibleRect`, `hovered_tab`) (`refresh_row_close`). The audio button left of it is a `HoverButton` too.
   `HoverButton` (`window/hover_button.rs`) is the shared button with a background under the pointer: `labelColor` at 0.1 (0.18 while pressed, also while its context menu is open at 0.1), `HOVER_BUTTON_SIZE` (22pt) square with 6pt corners, centered and narrowed to the button when that is smaller; `new` tints its symbol `secondaryLabelColor`, `labelColor` under the pointer; `sync_hover` fixes the state after the button moves under the pointer. The tab rows' × and audio buttons, the space dots and the dots' "+" use it.
-  When the agent is operating a tab, the tab's chat is replying, or a program in the tab's terminal reports that it is running
-  (OSC 9;4, sent by Claude Code; considered stopped after 15 s without updates), a yellow dot (`window/tab_activity.rs`, 7pt diameter, `systemYellowColor`)
+  When the agent is operating a tab or the tab's chat is replying, a yellow dot (`window/tab_activity.rs`, 7pt diameter, `systemYellowColor`)
   replaces the close button unless the row is hovered, blinking between opacity 1 and 0.25 every 0.8 s
   (no blinking with Reduce Motion). Pinned rows show the dot instead of the pin while active.
-  Space headers show the same dot left of the collapse arrow while one of that space's terminals is running (`make_header_busy_dot`, `refresh_space_busy_dots`).
+  Space headers show the same dot left of the collapse arrow while a program in one of that space's terminals reports that it is running
+  (OSC 9;4, sent by Claude Code; considered stopped after 15 s without updates) (`make_header_busy_dot`, `refresh_space_busy_dots`). Tab rows show no terminal marks.
   The same slot shows a steady accent-color dot when a terminal needs attention (`tab_activity::Dot::Attention`, `window/terminal_attention.rs`); the blinking yellow dot takes priority. Terminal strip items use the same dots.
   Rows of tabs not loaded yet (restored, asleep) take the favicon saved for the site (`favicon_cache.rs`; per profile and host, saved when a favicon downloads); the bookmarks menu uses it too.
   Titles (`window/fading_title.rs`, `FadingTitle`) run under the trailing controls to the row's edge and fade out over 20pt instead of ending in "…";
@@ -212,31 +212,32 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
 
 ## 4. Bottom terminal
 
-- The terminal and agent column are per tab. The tab holds the open/closed state, the shell (`Tab::terminal`), and the conversation (`Tab::chat_session`,
+- The agent column is per tab. The tab holds the open/closed state and the conversation (`Tab::chat_session`,
   an ID for session saving); switching tabs or changing the Split View pair makes `sync_tab_panels`
-  apply that tab's state. In Split View, the left tab's (`panel_tab`) is shown. The frame (`terminal_panel`) is
-  one per window and holds each tab's `TerminalView`, hiding all but the current tab's.
-  Closing a tab terminates its shell (`discard_tab_terminal`) but keeps the conversation (it can be reopened from the chat's conversation list).
-  Open state and conversation are saved with the tab (session `chat`, `terminal`, `chatSession`) and restored to the same tab on next launch.
-- A tab's terminal shell also starts in the working folder of the tab's space and receives the environment variable with the key for connecting to Noctis (`prepare_tab_terminal`; private windows start in the home folder and get no key).
+  apply that tab's state. In Split View, the left tab's (`panel_tab`) is shown.
+  Open state and conversation are saved with the tab (session `chat`, `chatSession`) and restored to the same tab on next launch.
+- The terminals belong to the space (see below); the frame (`terminal_panel`) is one per window and holds every `TerminalView`, hiding all but the shown one.
 - Notifications when a terminal command finishes are in `window/terminal_notify.rs` (receives libghostty's COMMAND_FINISHED; clicking calls `open_notified_terminal`).
 - The sheet for File > Import from Other Browsers… (「ファイル」>「ほかのブラウザから取り込む…」) is `window/browser_import.rs` (import logic in `noctis_storage::import`).
-- Space terminals (`window/space_terminal.rs`): each space can have any number, added with "+", started in `~/.noctis/<profile key>/<space key>` (`space::working_folder`, built by `noctis_core::working_folder::path`; `Space::key`, set in the space editor sheet; under a temporary folder with a temporary profile).
-  A strip at the top of the frame (`window/terminal_strip.rs`, an `NSStackView` of `STRIP_HEIGHT` 24pt) lists "Page" (the current tab's terminal,
-  with favicon), the space terminals (the `terminal` symbol, "Personal 1", etc.), and "+" (`secondary_symbol_button`)
+- Terminals (`window/terminals.rs`): each space can have any number per window, added with "+", started in `~/.noctis/<profile key>/<space key>` (`space::working_folder`, built by `noctis_core::working_folder::path`; `Space::key`, set in the space editor sheet; under a temporary folder with a temporary profile).
+  Each space's `Terminals` holds its views and a `noctis_core::terminal_panel::Panel` (selected index and open state); the pure decisions
+  (what opening shows, what closing one selects, what a restored session selects) are in `Panel`. `sync_tab_panels` shows the current space's
+  selected terminal when it is open (`shown_terminal`) and closes the frame otherwise, so tab switches and Split View don't change it.
+  Develop > Show or Hide Terminal (`toggleTerminal:`, ⌃`) shows the selected one or starts one (`show_terminal`); closing the frame resets only `open`.
+  The selection and open state are saved per window (session `spaceTerminals` with `selected`, and `openTerminals`) and restored without starting shells.
+  A strip at the top of the frame (`window/terminal_strip.rs`, an `NSStackView` of `STRIP_HEIGHT` 24pt) lists the current space's terminals
+  (the `terminal` symbol, "Personal 1", etc.) and "+" (`secondary_symbol_button`)
   (`refresh_terminal_strip`). Items (`StripItem`, an `NSBox` subclass) look like sidebar tab rows, with 8pt corners;
-  only the selected one is filled with `ACTIVE_ROW_DARK_FILL_ALPHA`, and space terminals show a 10pt × only on hover.
-  Running items show a yellow dot in the × position (`refresh_strip_busy`). They can also be closed from the context menu.
-  While one is selected, `SpaceTerminals::open` keeps the frame open when switching between tabs in the same space (`shown_space_terminal`).
-  Closing the frame resets only `open`; reopening shows the previously selected one. Private windows get no strip.
-  The working folder receives templates for `AGENTS.md`, `CLAUDE.md`, `.mcp.json`, `.claude/settings.json` (`enabledMcpjsonServers`), and `.agents/plugins/noctis/` (a folder plugin for agy; it inherits environment variables as-is, so the relay is launched via `/bin/sh -c`) (`write_templates`, only missing files; run by `space_terminal_presented` each time a space terminal is shown, and by `fill_space_folders` at launch for existing working folders), and the shell gets
-  the environment variables from `agent::space_terminal_environment` (socket, key, relay path) (`TerminalView::set_environment`).
-  New tabs (not restored ones) are created with the terminal or agent column open if Settings "Tabs > New Tab" (「タブ > 新しいタブ」; NSUserDefaults `NewTabOpensTerminal` and `NewTabOpensAgent`, default off)
-  is on (`insert_tab`; the column never opens in private windows). For the agent, a space's `Space::new_tab_agent` (`NewTabChoice`, saved in registry.json only when not Default) overrides the setting (`settings::new_tab_opens_agent_in`).
-- Settings "General > Development > Use terminal" (「ターミナルを使う」; NSUserDefaults `UseTerminal`, unset = on) hides the tab terminal:
-  `menu::apply_terminal_setting` hides `toggleTerminal:` items, the More menu skips it, the strip drops "Page", `sync_tab_panels`
-  keeps it closed, and the Tabs pane drops the "open the terminal" row (`WindowController::apply_terminal_setting`). Space terminals stay available;
-  closing Settings with the setting off runs `close_all_terminals` in every window (panel closed, no tab or space terminal reopens; shells keep running).
+  only the selected one is filled with `ACTIVE_ROW_DARK_FILL_ALPHA`, and items show a 10pt × only on hover.
+  Running items show a yellow dot in the × position (`refresh_strip_busy`). They can also be closed from the context menu;
+  closing the last one closes the frame (`terminal_closed`). Private windows get no strip, and the terminal menu items are disabled there (`validateMenuItem:`).
+  The working folder receives templates for `AGENTS.md`, `CLAUDE.md`, `.mcp.json`, `.claude/settings.json` (`enabledMcpjsonServers`), and `.agents/plugins/noctis/` (a folder plugin for agy; it inherits environment variables as-is, so the relay is launched via `/bin/sh -c`) (`write_templates`, only missing files; run by `terminal_presented` each time a terminal is shown, and by `fill_space_folders` at launch for existing working folders), and the shell gets
+  the environment variables from `agent::terminal_environment` (socket, key, relay path) (`TerminalView::set_environment`).
+  New tabs (not restored ones) are created with the agent column open if Settings "Tabs > New Tab" (「タブ > 新しいタブ」; NSUserDefaults `NewTabOpensAgent`, default off)
+  is on (`insert_tab`; the column never opens in private windows). A space's `Space::new_tab_agent` (`NewTabChoice`, saved in registry.json only when not Default) overrides the setting (`settings::new_tab_opens_agent_in`).
+- Settings "General > Development > Use terminal" (「ターミナルを使う」; NSUserDefaults `UseTerminal`, unset = on): turning it off asks first while programs run
+  (`terminal_close::terminal_may_turn_off`, the same alert as quitting), then `settings::set_terminal_enabled` ends every terminal into Recently Closed Terminals
+  (`end_terminals`), and `menu::hide_terminal_items` hides the terminal items in the main menu and the More menu (`menuWillOpen:`).
 - `window/layout.rs`. Height is `TERMINAL_DEFAULT_HEIGHT` (280pt), minimum `TERMINAL_MIN_HEIGHT` (80pt),
   and at least `TERMINAL_MIN_PAGE_HEIGHT` (120pt) of page is kept. The divider is grabbable over `DIVIDER_HIT_HEIGHT` (5pt).
 - Open/close animates over `TERMINAL_ANIMATION_DURATION` (0.25 s). Height is saved in settings.

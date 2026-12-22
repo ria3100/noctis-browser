@@ -533,7 +533,7 @@ mod tests {
         .unwrap()
     }
 
-    /// Everything a saved window keeps, apart from tab terminals.
+    /// Everything a saved window keeps, apart from legacy tab terminals.
     fn summary(window: &SavedWindow) -> String {
         let tabs: Vec<String> = window
             .tabs

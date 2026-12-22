@@ -25,8 +25,7 @@ use noctis_core::terminal_panel::{Opening, Panel};
 #[derive(Default)]
 pub(crate) struct Terminals {
     pub(super) views: Vec<Retained<TerminalView>>,
-    /// The selection among `views` and whether the panel shows it; no selection means "Page"
-    /// (the active tab's terminal).
+    /// The selection among `views` and whether the panel shows it.
     pub(super) panel: Panel,
 }
 

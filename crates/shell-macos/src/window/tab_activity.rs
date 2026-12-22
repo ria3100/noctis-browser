@@ -3,8 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! Blinking yellow "busy" dot shown in a sidebar tab row in place of the (hidden) close button when
-//! an agent is operating the tab, the tab's agent chat is replying, or a program in the tab's terminal
-//! reports progress (OSC 9;4). Space headers show the same dot while their terminal reports progress.
+//! an agent is operating the tab or the tab's agent chat is replying. Space headers show the same dot
+//! while one of their terminals reports progress (OSC 9;4).
 //! The dot does not blink when Reduce Motion is on.
 
 use objc2::rc::Retained;

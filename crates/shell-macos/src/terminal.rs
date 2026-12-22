@@ -1752,7 +1752,7 @@ pub fn make_panel(mtm: MainThreadMarker, frame: NSRect) -> Retained<NSView> {
     panel
 }
 
-/// Adds one tab's terminal to `panel`, above the backdrop and below the divider.
+/// Adds a terminal to `panel`, above the backdrop and below the divider.
 pub fn add_terminal_view(mtm: MainThreadMarker, panel: &NSView) -> Retained<TerminalView> {
     let size = panel.bounds().size;
     let terminal = TerminalView::new(
