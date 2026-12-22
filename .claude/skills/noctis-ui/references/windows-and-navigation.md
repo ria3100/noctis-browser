@@ -113,8 +113,10 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   VoiceOver labels add the mark (`spaces-strip-item`). The row scrolls the current item into view when the current space or its width changes.
   An item's menu is the space header's (`space_context_menu`).
 - A space without tabs gets a new tab page when it becomes current (`open_space_page`, remembered in `auto_tab`), closed by `left_space` if
-  unused when the window moves to another space. ⌘1–⌘9 and next/previous tab use `visible_tabs` (`Layout::visible` with the listed spaces;
-  rows hidden by folder or group collapse are skipped).
+  unused when the window moves to another space.
+- The order of the list's rows (space headers, pinned tabs, folders, site groups, Split View pairs) comes from
+  `noctis_core::sidebar_rows::rows`, fed by `sidebar_rows` (`window/sidebar_order.rs`). `arrange_tab_list` lays the views out in
+  that order, and ⌘1–⌘9 and next/previous tab count its tabs that are not hidden (`visible_tabs`), so they follow the rows on screen.
 - The window's tabs are a `TabList` (`window/tab_list.rs`) whose order, per-space selection and current space are kept by
   `noctis_core::tab_layout::Layout`: spaces in order, and within a space pinned → folders (in folder order) → others, by
   construction (no re-sorting). `tabs.iter()` and `tab_rows` share this order. Change a tab's place only through

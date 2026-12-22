@@ -234,24 +234,14 @@ impl WindowController {
 
     fn refresh_strip_item(&self, item: &Item, space: &Space, index: usize, is_current: bool) {
         let label = space::space_label(space);
-        let dot = self.space_mark(&space.id);
-        let mark = match dot {
-            Dot::Hidden => "none",
-            Dot::Busy => "busy",
-            Dot::Attention => "attention",
-        };
-        let description = tr!("spaces-strip-item", name = label.as_str(), mark = mark);
         item.button.setImage(
-            symbol_image(&space.symbol, &description)
-                .or_else(|| symbol_image("square.stack", &description))
+            symbol_image(&space.symbol, &label)
+                .or_else(|| symbol_image("square.stack", &label))
                 .as_deref(),
         );
         item.button.setContentTintColor(Some(&space.color.color()));
         item.button
             .setTag(isize::try_from(index).unwrap_or(isize::MAX));
-        item.button.setToolTip(Some(&NSString::from_str(&label)));
-        item.button
-            .setAccessibilityLabel(Some(&NSString::from_str(&description)));
         item.button.setAccessibilitySelected(is_current);
         // SAFETY: The button retains the menu; item targets reference the controller weakly.
         unsafe {
@@ -263,32 +253,50 @@ impl WindowController {
             NSColor::clearColor()
         };
         item.background.setFillColor(&fill);
+        self.show_strip_mark(item, &label);
+    }
+
+    /// The icon's dot and the name VoiceOver reads, which includes the mark.
+    fn show_strip_mark(&self, item: &Item, label: &str) {
+        let dot = self.space_mark(&item.space);
+        let mark = match dot {
+            Dot::Hidden => "none",
+            Dot::Busy => "busy",
+            Dot::Attention => "attention",
+        };
+        let description = tr!("spaces-strip-item", name = label, mark = mark);
+        item.button.setToolTip(Some(&NSString::from_str(label)));
+        item.button
+            .setAccessibilityLabel(Some(&NSString::from_str(&description)));
         tab_activity::show_dot(&item.dot, dot);
     }
 
-    /// Working (blinking) or needing attention: the space's terminals or any of its tabs.
+    /// Needing attention, else working: the space's terminals or any of its tabs.
     fn space_mark(&self, space: &SpaceId) -> Dot {
         let tabs = self.ivars().tabs.borrow();
         let in_space = || tabs.iter().filter(|t| t.scope.space() == Some(space));
-        if self.space_terminals_working(space) || in_space().any(tab_activity::tab_busy) {
-            Dot::Busy
-        } else if self.space_terminals_need_attention(space)
+        if self.space_terminals_need_attention(space)
             || (super::settings::terminal_enabled()
                 && in_space().any(|t| t.terminal.as_ref().is_some_and(|v| v.needs_attention())))
         {
             Dot::Attention
+        } else if self.space_terminals_working(space) || in_space().any(tab_activity::tab_busy) {
+            Dot::Busy
         } else {
             Dot::Hidden
         }
     }
 
-    /// Updates only the icons' marks.
+    /// Updates the icons' marks and the names that include them.
     pub(crate) fn refresh_space_strip_marks(&self) {
         let Some(strip) = self.ivars().space_strip.get() else {
             return;
         };
+        let spaces = space::all();
         for item in strip.items.borrow().iter() {
-            tab_activity::show_dot(&item.dot, self.space_mark(&item.space));
+            if let Some(space) = spaces.iter().find(|s| s.id == item.space) {
+                self.show_strip_mark(item, &space::space_label(space));
+            }
         }
     }
 

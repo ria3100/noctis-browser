@@ -429,24 +429,6 @@ impl<Id: Copy + Eq> Layout<Id> {
         let tabs = self.tabs_in(scope);
         tabs.get(index).or_else(|| tabs.last()).copied()
     }
-
-    /// The tabs the sidebar shows when it lists `spaces`, top to bottom: their shown tabs, except
-    /// those of collapsed spaces when `collapsible` and those `folded` away (in a collapsed folder
-    /// or group).
-    pub fn visible(
-        &self,
-        spaces: &[Scope],
-        collapsible: bool,
-        folded: impl Fn(Id) -> bool,
-    ) -> Vec<Id> {
-        spaces
-            .iter()
-            .filter_map(|scope| self.space(scope))
-            .filter(|space| !(collapsible && space.collapsed))
-            .flat_map(|space| space.shown.iter().map(|e| e.id))
-            .filter(|id| !folded(*id))
-            .collect()
-    }
 }
 
 /// The tab of `visible` next to `id`, wrapping around; the first or last when `id` is not
@@ -675,21 +657,8 @@ mod tests {
     }
 
     #[test]
-    fn visible_tabs_follow_the_listed_spaces() {
-        let mut l = layout();
-        add(&mut l, "a", 1, Section::Pinned);
-        add(&mut l, "a", 2, folder("f"));
-        add(&mut l, "a", 3, Section::Loose);
-        add(&mut l, "b", 4, Section::Loose);
-        l.insert(&space("b"), 5, Section::Loose, Placement::End, true);
-        let both = [space("a"), space("b")];
-        assert_eq!(l.visible(&both, true, |_| false), [1, 2, 3, 4]);
-        assert_eq!(l.visible(&[space("b")], true, |_| false), [4]);
-        assert_eq!(l.visible(&both, true, |id| id == 2), [1, 3, 4]);
-        l.set_collapsed(&space("a"), true);
-        assert_eq!(l.visible(&both, true, |_| false), [4]);
-        assert_eq!(l.visible(&[space("a")], false, |_| false), [1, 2, 3]);
-        let visible = l.visible(&[space("a")], false, |_| false);
+    fn numbers_and_neighbors_count_visible_tabs() {
+        let visible = [1, 2, 3];
         assert_eq!(numbered(&visible, 2), Some(2));
         assert_eq!(numbered(&visible, 9), Some(3));
         assert_eq!(numbered(&visible, 4), None);

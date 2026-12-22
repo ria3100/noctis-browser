@@ -47,6 +47,7 @@ mod settings_panes;
 mod settings_search;
 pub(crate) mod settings_window;
 mod sidebar;
+mod sidebar_order;
 mod sidebar_widgets;
 pub(crate) mod site_info;
 mod site_stacks;

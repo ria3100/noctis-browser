@@ -27,10 +27,11 @@ use crate::space::{
     SpaceId,
 };
 use crate::ui::{is_same_object, secondary_symbol_button, symbol_image};
-use crate::window::sidebar::{FAVICON_SIZE, TabRow};
+use crate::window::sidebar::FAVICON_SIZE;
 use crate::window::tabs::Teardown;
 use crate::window::{Tab, tab_groups};
 use crate::window::{TabId, WindowController, all_controllers, controller_for_view};
+use noctis_core::sidebar_rows::Row as SidebarRow;
 
 /// Height of a space header.
 pub(crate) const SPACE_HEADER_HEIGHT: f64 = 28.0;
@@ -777,92 +778,89 @@ impl WindowController {
     /// Rebuilds the sidebar as space headers followed by their tab rows; rows follow the order of `tabs`.
     pub(crate) fn arrange_tab_list(&self, tab_list: &NSStackView) {
         let ivars = self.ivars();
-        let tabs = ivars.tabs.borrow();
-        let rows = ivars.tab_rows.borrow();
-        let mut order: Vec<Retained<NSView>> = Vec::new();
-        let mut keep_folders = Vec::new();
-        let mut keep_stacks = Vec::new();
         self.begin_site_stacks();
-        let mut split_shown = false;
-        let text_alpha = if ivars.sidebar_compact.get() {
-            0.0
-        } else {
-            1.0
-        };
-        if self.is_private() {
-            for row in rows.iter() {
-                row.background.setHidden(false);
-                order.push(Retained::into_super(Retained::into_super(
-                    row.background.clone(),
-                )));
-            }
-        } else {
+        let entries = self.sidebar_rows(true);
+        if !self.is_private() {
             let spaces = space::all();
-            let shown = self.shown_spaces();
+            self.sync_space_headers(&spaces);
             let all_spaces = self.shows_all_spaces();
             let current = self.current_space();
-            self.sync_space_headers(&spaces);
             let headers = ivars.space_headers.borrow();
             for (index, (space, header)) in spaces.iter().zip(headers.iter()).enumerate() {
-                // Spaces not listed keep their views in the stack, hidden.
-                let listed = shown.contains(&space.id);
-                let is_current = current.as_ref() == Some(&space.id);
                 let role = if all_spaces {
                     HeaderRole::Listed {
-                        current: is_current,
+                        current: current.as_ref() == Some(&space.id),
                     }
                 } else {
                     HeaderRole::Only
                 };
                 self.refresh_space_header(header, space, index, role);
-                header.view.setHidden(!listed);
-                order.push(Retained::into_super(Retained::into_super(
-                    header.view.clone(),
-                )));
-                let hidden = !listed || (all_spaces && tabs.is_collapsed(&space.id));
-                let folders = tab_groups::folders(Some(&space.id));
-                let in_space = split_ordered(&tabs, &rows, &space.id, ivars.split.get());
-                let in_folder =
-                    |tab: &Tab, id: &str| !tab.pinned && tab.folder.as_deref() == Some(id);
-                let loose =
-                    |tab: &Tab| !tab.pinned && !folders.iter().any(|f| in_folder(tab, &f.id));
-                for (tab, row) in in_space.iter().filter(|(tab, _)| tab.pinned) {
-                    self.push_tab_row(&mut order, (tab, row), hidden, &mut split_shown);
-                }
-                for folder in &folders {
-                    let header = self.folder_header(tab_list, &space.id, folder, text_alpha);
-                    header.setHidden(hidden);
-                    order.push(Retained::into_super(Retained::into_super(header)));
-                    for (tab, row) in in_space
-                        .iter()
-                        .filter(|(tab, _)| in_folder(tab, &folder.id))
-                    {
-                        self.push_tab_row(
-                            &mut order,
-                            (tab, row),
-                            hidden || folder.collapsed,
-                            &mut split_shown,
-                        );
-                    }
-                    keep_folders.push((space.id.clone(), folder.id.clone()));
-                }
-                let loose_rows: Vec<(&Tab, &TabRow)> = in_space
-                    .iter()
-                    .filter(|(tab, _)| loose(tab))
-                    .copied()
-                    .collect();
-                self.push_loose_rows(
-                    tab_list,
-                    &mut order,
-                    &space.id,
-                    &loose_rows,
-                    hidden,
-                    &mut split_shown,
-                    text_alpha,
-                    &mut keep_stacks,
-                );
             }
         }
+        let text_alpha = if ivars.sidebar_compact.get() {
+            0.0
+        } else {
+            1.0
+        };
+        let tabs = ivars.tabs.borrow();
+        let rows = ivars.tab_rows.borrow();
+        let row_of = |id: TabId| tabs.iter().zip(rows.iter()).find(|(t, _)| t.id == id);
+        let mut order: Vec<Retained<NSView>> = Vec::new();
+        let mut keep_folders = Vec::new();
+        let mut keep_stacks = Vec::new();
+        let mut split_shown = false;
+        for entry in &entries {
+            match entry {
+                SidebarRow::Space { space, hidden } => {
+                    let headers = ivars.space_headers.borrow();
+                    if let Some(header) = headers.iter().find(|h| h.id == *space) {
+                        header.view.setHidden(*hidden);
+                        order.push(Retained::into_super(Retained::into_super(
+                            header.view.clone(),
+                        )));
+                    }
+                }
+                SidebarRow::Folder {
+                    space: Some(space),
+                    folder,
+                    hidden,
+                } => {
+                    let folders = tab_groups::folders(Some(space));
+                    if let Some(folder) = folders.iter().find(|f| f.id == *folder) {
+                        let header = self.folder_header(tab_list, space, folder, text_alpha);
+                        header.setHidden(*hidden);
+                        order.push(Retained::into_super(Retained::into_super(header)));
+                        keep_folders.push((space.clone(), folder.id.clone()));
+                    }
+                }
+                SidebarRow::Folder { space: None, .. } => {}
+                SidebarRow::Group {
+                    space,
+                    host,
+                    members,
+                    collapsed,
+                    hidden,
+                } => {
+                    let members: Vec<&Tab> = members
+                        .iter()
+                        .filter_map(|id| row_of(*id).map(|(t, _)| t))
+                        .collect();
+                    if let Some(header) =
+                        self.group_header(tab_list, space, host, &members, *collapsed, text_alpha)
+                    {
+                        header.setHidden(*hidden);
+                        order.push(Retained::into_super(Retained::into_super(header)));
+                    }
+                    keep_stacks.push((space.clone(), host.clone()));
+                }
+                SidebarRow::Tab { id, hidden } => {
+                    if let Some(entry) = row_of(*id) {
+                        self.push_tab_row(&mut order, entry, *hidden, &mut split_shown);
+                    }
+                }
+            }
+        }
+        drop((tabs, rows));
         self.prune_folder_headers(&keep_folders);
         self.prune_stack_headers(&keep_stacks);
         self.refresh_split_group(split_shown);
@@ -1502,35 +1500,6 @@ fn delete_space(mtm: MainThreadMarker, target: &Space) {
         crate::user_profile::remove_profile(mtm, &profile.id);
     }
     spaces_changed();
-}
-
-/// Sidebar order: the right tab of a Split View (second of `split`) moves right after the left tab
-/// and is returned paired with it, so it lands in the same section (pinned or folder).
-fn split_ordered<'a>(
-    tabs: &'a super::tab_list::TabList,
-    rows: &'a [TabRow],
-    space: &SpaceId,
-    split: Option<(TabId, TabId)>,
-) -> Vec<(&'a Tab, &'a TabRow)> {
-    let mut entries: Vec<(&Tab, &TabRow)> = tabs
-        .iter()
-        .zip(rows.iter())
-        .filter(|(tab, _)| tab.scope.space() == Some(space))
-        .collect();
-    let Some((left, right)) = split else {
-        return entries;
-    };
-    let (Some(l), Some(r)) = (
-        entries.iter().position(|(t, _)| t.id == left),
-        entries.iter().position(|(t, _)| t.id == right),
-    ) else {
-        return entries;
-    };
-    let (_, right_row) = entries.remove(r);
-    let l = if r < l { l - 1 } else { l };
-    let left_tab = entries[l].0;
-    entries.insert(l + 1, (left_tab, right_row));
-    entries
 }
 
 /// The height a note under a key field needs with `text`: its height at the field width plus the

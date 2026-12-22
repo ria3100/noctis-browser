@@ -21,7 +21,7 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSArray, NSSize, NSString, NSUserDefaults};
 
-use super::sidebar::{FAVICON_SIZE, TabRow, default_favicon};
+use super::sidebar::{FAVICON_SIZE, default_favicon};
 use super::tab_groups::{FOLDER_HEADER_HEIGHT, FolderHeaderView};
 use super::{Tab, TabId, WindowController, all_controllers, save_all_sessions};
 use crate::cocoa::{TargetAction, WebViewExt, menu_item, set_represented_object};
@@ -297,80 +297,68 @@ impl WindowController {
         self.ivars().site_stacks.borrow_mut().members.clear();
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "takes arrange_tab_list's in-progress state as is"
-    )]
-    pub(crate) fn push_loose_rows(
+    /// The sites to group in `space` among `hosts` (its loose tabs' sites, repeated per tab).
+    /// `update` remembers them, so a group stays when it drops to `STACK_KEEP` tabs.
+    pub(crate) fn grouped_sites(
+        &self,
+        space: &SpaceId,
+        hosts: &[&str],
+        update: bool,
+    ) -> HashSet<String> {
+        let mut stacks = self.ivars().site_stacks.borrow_mut();
+        let previous = stacks.stacked.get(space).cloned().unwrap_or_default();
+        if !update {
+            return previous;
+        }
+        let hosts: Vec<String> = hosts.iter().map(|h| (*h).to_owned()).collect();
+        let stacked = next_stacked(hosts.iter(), &previous, &never_stacked());
+        stacks.stacked.insert(space.clone(), stacked.clone());
+        stacked
+    }
+
+    pub(crate) fn collapsed_groups(&self, space: &SpaceId) -> Vec<String> {
+        self.ivars()
+            .site_stacks
+            .borrow()
+            .collapsed
+            .iter()
+            .filter(|(s, _)| s == space)
+            .map(|(_, host)| host.clone())
+            .collect()
+    }
+
+    /// The header of the group of `members` (from `host`), updated.
+    pub(crate) fn group_header(
         &self,
         tab_list: &NSStackView,
-        order: &mut Vec<Retained<NSView>>,
         space: &SpaceId,
-        loose: &[(&Tab, &TabRow)],
-        hidden: bool,
-        split_shown: &mut bool,
+        host: &str,
+        members: &[&Tab],
+        collapsed: bool,
         text_alpha: f64,
-        keep: &mut Vec<(SpaceId, String)>,
-    ) {
-        let on = enabled();
-        // Split View pairs stay together and are not grouped.
-        let hosts: Vec<Option<String>> = loose
-            .iter()
-            .map(|(tab, _)| {
-                (on && self.split_partner_of(tab.id).is_none())
-                    .then(|| site_host(&tab_url(tab)))
-                    .flatten()
-            })
-            .collect();
-        let stacked = {
+    ) -> Option<Retained<FolderHeaderView>> {
+        let first = members.first()?;
+        let titles: Vec<String> = members.iter().map(|t| tab_title(t)).collect();
+        let name = stack_name(&titles, host);
+        {
             let mut stacks = self.ivars().site_stacks.borrow_mut();
-            let previous = stacks.stacked.get(space).cloned().unwrap_or_default();
-            let stacked = next_stacked(hosts.iter().flatten(), &previous, &never_stacked());
-            stacks.stacked.insert(space.clone(), stacked.clone());
-            stacked
-        };
-        let mut shown: HashSet<&String> = HashSet::new();
-        for (entry, host) in loose.iter().zip(&hosts) {
-            let Some(host) = host.as_ref().filter(|h| stacked.contains(*h)) else {
-                self.push_tab_row(order, *entry, hidden, split_shown);
-                continue;
-            };
-            // The group sits at the first tab's position, with the remaining tabs under it.
-            if !shown.insert(host) {
-                continue;
+            for tab in members {
+                stacks
+                    .members
+                    .insert(tab.id, (host.to_owned(), name.clone()));
             }
-            let members: Vec<&(&Tab, &TabRow)> = loose
-                .iter()
-                .zip(&hosts)
-                .filter(|(_, h)| h.as_ref() == Some(host))
-                .map(|(m, _)| m)
-                .collect();
-            let titles: Vec<String> = members.iter().map(|(t, _)| tab_title(t)).collect();
-            let name = stack_name(&titles, host);
-            let collapsed = {
-                let mut stacks = self.ivars().site_stacks.borrow_mut();
-                for (tab, _) in &members {
-                    stacks.members.insert(tab.id, (host.clone(), name.clone()));
-                }
-                stacks.collapsed.contains(&(space.clone(), host.clone()))
-            };
-            let favicon = members[0].0.favicon.clone().unwrap_or_else(default_favicon);
-            let header = self.stack_header(tab_list, space, host);
-            self.refresh_stack_header(
-                &header,
-                &name,
-                members.len(),
-                &favicon,
-                collapsed,
-                text_alpha,
-            );
-            header.setHidden(hidden);
-            order.push(Retained::into_super(Retained::into_super(header)));
-            for member in members {
-                self.push_tab_row(order, *member, hidden || collapsed, split_shown);
-            }
-            keep.push((space.clone(), host.clone()));
         }
+        let favicon = first.favicon.clone().unwrap_or_else(default_favicon);
+        let header = self.stack_header(tab_list, space, host);
+        self.refresh_stack_header(
+            &header,
+            &name,
+            members.len(),
+            &favicon,
+            collapsed,
+            text_alpha,
+        );
+        Some(header)
     }
 
     pub(crate) fn site_stack_name(&self, id: TabId) -> Option<String> {

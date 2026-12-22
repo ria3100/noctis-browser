@@ -46,25 +46,6 @@ impl WindowController {
             .is_some_and(|current| space::sidebar_mode(&current) == SidebarMode::AllSpaces)
     }
 
-    /// The tabs the sidebar shows, top to bottom (what ⌘1–⌘9 and Next Tab count).
-    pub(crate) fn visible_tabs(&self) -> Vec<TabId> {
-        let tabs = self.ivars().tabs.borrow();
-        let rows = self.ivars().tab_rows.borrow();
-        let folded: Vec<TabId> = tabs
-            .iter()
-            .zip(rows.iter())
-            .filter(|(_, row)| row.background.isHidden())
-            .map(|(tab, _)| tab.id)
-            .collect();
-        let spaces: Vec<Scope> = if self.is_private() {
-            vec![Scope::Private]
-        } else {
-            self.shown_spaces().into_iter().map(Scope::Space).collect()
-        };
-        tabs.layout()
-            .visible(&spaces, self.shows_all_spaces(), |id| folded.contains(&id))
-    }
-
     /// Makes `target` current, showing the tab it last had selected, else a new tab page.
     pub(crate) fn switch_space(&self, target: &SpaceId) {
         if self.is_private() || space::get(target).is_none() {
