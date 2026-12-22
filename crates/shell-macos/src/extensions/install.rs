@@ -113,10 +113,29 @@ pub(crate) fn crx_to_zip(bytes: &[u8]) -> Option<&[u8]> {
     bytes.get(start..)
 }
 
+const PENDING_PREFIX: &str = "pending-";
+
+/// Removes downloads left from the last run: held updates and unanswered installs live only in
+/// memory, and updates are downloaded again.
+pub(crate) fn remove_leftover_pending() {
+    let Some(entries) = super::directory().and_then(|d| std::fs::read_dir(d).ok()) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if entry
+            .file_name()
+            .to_string_lossy()
+            .starts_with(PENDING_PREFIX)
+        {
+            remove_path(&entry.path());
+        }
+    }
+}
+
 fn pending_path(extension: &str) -> Option<PathBuf> {
     let directory = super::directory()?;
     std::fs::create_dir_all(&directory).ok()?;
-    Some(directory.join(format!("pending-{}{extension}", super::new_id())))
+    Some(directory.join(format!("{PENDING_PREFIX}{}{extension}", super::new_id())))
 }
 
 /// Downloads `url`; `done` is called on the main thread.

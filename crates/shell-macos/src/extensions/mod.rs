@@ -198,6 +198,7 @@ pub(crate) fn init(mtm: MainThreadMarker) {
     {
         let _ = std::fs::remove_dir_all(directory);
     }
+    install::remove_leftover_pending();
     let installed = read_registry().unwrap_or_default();
     STATE.with(|state| state.borrow_mut().installed.clone_from(&installed));
     for entry in &installed {
