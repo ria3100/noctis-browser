@@ -24,6 +24,7 @@ mod extension_toolbar;
 mod fading_title;
 pub(crate) mod favicon;
 mod find;
+mod focus_return;
 mod hover_button;
 mod inline_explain;
 mod inspector_slot;
@@ -428,9 +429,12 @@ pub(crate) struct Ivars {
     site_stacks: RefCell<site_stacks::SiteStacks>,
     chat_divider: OnceCell<Retained<NSView>>,
     chat_visible: Cell<bool>,
+    /// The focus before the user opened the agent column.
+    chat_focus: RefCell<Option<focus_return::FocusReturn>>,
     chat_width: Cell<f64>,
     sidebar_widgets: OnceCell<sidebar_widgets::SidebarWidgets>,
     settings_visible: Cell<bool>,
+    settings_focus: RefCell<Option<focus_return::FocusReturn>>,
     settings_ui: OnceCell<settings_window::SettingsUi>,
     zoom_label: OnceCell<Retained<NSTextField>>,
     /// Completion handlers run on the main thread.

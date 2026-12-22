@@ -19,7 +19,7 @@ use crate::agent::{self, SessionId};
 use crate::chat::{
     CHAT_DEFAULT_WIDTH, CHAT_MAX_WIDTH, CHAT_MIN_WIDTH, ChatPanel, DEFAULTS_CHAT_WIDTH,
 };
-use crate::ui::{animation_duration, is_same_object};
+use crate::ui::animation_duration;
 use crate::window::layout::PanelChange;
 use crate::window::{TabId, WindowController, controller_for_view};
 
@@ -175,14 +175,20 @@ impl WindowController {
         crate::app::save_all_sessions();
         panel.view().setHidden(false);
         if change == PanelChange::User {
+            if !was_visible || ivars.chat_focus.borrow().is_none() {
+                ivars.chat_focus.replace(self.remember_focus());
+            }
             window.makeFirstResponder(Some(panel.input()));
+        } else if !was_visible {
+            ivars.chat_focus.replace(None);
         }
         if !was_visible {
             self.apply_chat(change == PanelChange::User);
         }
     }
 
-    /// Closes the column; the conversation continues. Returns focus to the page if the input had it.
+    /// Closes the column; the conversation continues. Focus in the column returns to where it was
+    /// before the column was opened, or to the page.
     pub(crate) fn hide_chat(&self) {
         if let Some(owner) = self.panel_tab()
             && let Some(tab) = self
@@ -203,19 +209,19 @@ impl WindowController {
         ivars.chat_visible.set(false);
         self.refresh_chat_button();
         crate::app::save_all_sessions();
+        // Before the column hides, which moves its focus elsewhere.
+        let focus_was_in = ivars.chat_panel.get().is_some_and(|panel| {
+            ivars
+                .window
+                .get()
+                .and_then(|w| w.firstResponder())
+                .and_then(|r| r.downcast::<NSView>().ok())
+                .is_some_and(|focused| focused.isDescendantOf(panel.view()))
+        });
         self.apply_chat(animate);
-        let Some(window) = ivars.window.get() else {
-            return;
-        };
-        let focused_chat = match (window.firstResponder(), ivars.chat_panel.get()) {
-            (Some(responder), Some(panel)) => is_same_object(&*responder, panel.input()),
-            _ => false,
-        };
-        if focused_chat {
-            match self.active_web_view() {
-                Some(web_view) => window.makeFirstResponder(Some(&web_view)),
-                None => window.makeFirstResponder(None),
-            };
+        let saved = ivars.chat_focus.take();
+        if focus_was_in {
+            self.return_focus(saved, true);
         }
     }
 

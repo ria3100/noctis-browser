@@ -363,6 +363,12 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
 | Sheet | Confirmation or input that blocks that window | Confirmations, file selection, clearing site data, connection info |
 | Popover / child window | Temporary UI right next to a control | Address bar suggestions (`suggestions.rs`, child window) |
 
+Settings, the link preview and the agent column (when opened from a menu or button) return the focus on closing to
+where it was when they opened (`window/focus_return.rs`: `remember_focus` on opening, `focus_is_in` before the view
+leaves, `return_focus` after). A text field being edited, such as the address bar, gets back its text and selection
+without opening the suggestions. The focus goes to the page when that place is gone, hidden or in another tab, and
+stays where it is when the user moved it out of the closing view.
+
 Page dialogs and the HTTP login sheet (`prompts.rs`, `alert_sheet_titled`) take the accessory view together with the
 view to focus: the login sheet focuses the user name field, or the password field when a user name is filled in.
 

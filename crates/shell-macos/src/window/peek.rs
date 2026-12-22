@@ -238,6 +238,7 @@ pub(crate) struct Peek {
     url_observer: Retained<PeekUrlObserver>,
     /// Kept alive here: web views hold their delegates weakly.
     _delegate: Retained<PeekDelegate>,
+    focus: Option<super::focus_return::FocusReturn>,
 }
 
 impl Drop for Peek {
@@ -332,6 +333,7 @@ impl WindowController {
             );
         }
         web_view.load_request(&NSURLRequest::requestWithURL(url));
+        let focus = self.remember_focus();
         if let Some(window) = self.ivars().window.get() {
             window.makeFirstResponder(Some(&web_view));
         }
@@ -346,6 +348,7 @@ impl WindowController {
             scope,
             url_observer,
             _delegate: delegate,
+            focus,
         }));
         self.layout_peek(self.page_area());
     }
@@ -391,17 +394,14 @@ impl WindowController {
     }
 
     pub(crate) fn close_peek(&self) {
-        let Some(peek) = self.ivars().peek.take() else {
+        let Some(mut peek) = self.ivars().peek.take() else {
             return;
         };
         // SAFETY: stopLoading takes no arguments.
         unsafe { peek.web_view.stopLoading() };
+        let focus_was_in = self.focus_is_in(&peek.overlay);
         peek.overlay.removeFromSuperview();
-        if let Some(window) = self.ivars().window.get()
-            && let Some(active) = self.active_web_view()
-        {
-            window.makeFirstResponder(Some(&active));
-        }
+        self.return_focus(peek.focus.take(), focus_was_in);
     }
 
     /// Moves the previewed page into a new tab after the active one.

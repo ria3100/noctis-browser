@@ -586,6 +586,7 @@ impl WindowController {
         let ui = ivars.settings_ui.get_or_init(|| self.make_settings_ui());
         if !ivars.settings_visible.get() {
             ivars.settings_visible.set(true);
+            ivars.settings_focus.replace(self.remember_focus());
             // Same width as the sidebar, but wide enough for names even when compact or hidden.
             ui.nav_width
                 .setConstant(ivars.sidebar_width.get().max(SIDEBAR_WIDTH));
@@ -615,18 +616,15 @@ impl WindowController {
             return;
         }
         ivars.settings_visible.set(false);
+        let mut focus_was_in = true;
         if let Some(ui) = ivars.settings_ui.get() {
+            focus_was_in = self.focus_is_in(&ui.overlay);
             ui.overlay.removeFromSuperview();
             Self::clear_settings_search(ui);
         }
         self.layout_content();
         self.refresh_active_tab_info(super::tabs::AddressText::Replace);
-        if let Some(window) = ivars.window.get() {
-            match self.active_web_view() {
-                Some(web_view) => window.makeFirstResponder(Some(&web_view)),
-                None => window.makeFirstResponder(None),
-            };
-        }
+        self.return_focus(ivars.settings_focus.take(), focus_was_in);
     }
 
     /// Lays out the overlay below the toolbar (`height` is the height below the toolbar).
