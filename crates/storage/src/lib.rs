@@ -85,8 +85,11 @@ impl Storage {
                  );",
             )?;
         }
-        self.connection
-            .pragma_update(None, "user_version", SCHEMA_VERSION)?;
+        // A database from a newer build keeps its version, so that build does not migrate it again.
+        if version < SCHEMA_VERSION {
+            self.connection
+                .pragma_update(None, "user_version", SCHEMA_VERSION)?;
+        }
         Ok(())
     }
 
@@ -389,6 +392,20 @@ mod tests {
             1
         );
         assert_eq!(s.import_bookmarks(&[bookmark]).unwrap(), 0);
+    }
+
+    #[test]
+    fn keeps_a_newer_schema_version() {
+        let s = storage();
+        s.connection
+            .pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+            .unwrap();
+        s.migrate().unwrap();
+        let version: i32 = s
+            .connection
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, SCHEMA_VERSION + 1);
     }
 
     #[test]
