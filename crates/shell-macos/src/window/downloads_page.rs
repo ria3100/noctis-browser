@@ -155,14 +155,21 @@ fn is_host(url: &Url) -> bool {
 /// `task` must be a live task WebKit passed to the scheme handler, on the main thread.
 unsafe fn serve(task: &ProtocolObject<dyn WKURLSchemeTask>) {
     // SAFETY: Guaranteed by the caller.
-    let Some(url) = (unsafe { task.request() }).URL() else {
+    let request = unsafe { task.request() };
+    let Some(url) = request.URL() else {
         return;
     };
     let parsed = url
         .absoluteString()
         .and_then(|u| Url::parse(&u.to_string()).ok());
+    // Icons go only to the downloads page, so other pages cannot probe which downloads exist.
+    let from_page = request
+        .mainDocumentURL()
+        .and_then(|u| u.absoluteString())
+        .is_some_and(|u| is_downloads_url(&u.to_string()));
     let body = parsed.filter(is_host).and_then(|u| match u.path() {
         "" | "/" => Some(("text/html; charset=utf-8", page_html().into_bytes())),
+        _ if !from_page => None,
         path => path
             .strip_prefix(ICON_PATH)
             .and_then(|id| id.parse().ok())
@@ -370,7 +377,6 @@ fn render(web_view: &WKWebView, page: &DownloadsPage) {
     web_view.evaluate_script(&scripts::downloads_render(page), None);
 }
 
-/// Updates every open downloads page, the toolbar buttons and their panels.
 /// A web view to resume or restart a download in: the active one of a window of the same kind
 /// (so private downloads keep using the private data store).
 pub(crate) fn download_web_view(private: bool) -> Option<Retained<WKWebView>> {
@@ -380,6 +386,7 @@ pub(crate) fn download_web_view(private: bool) -> Option<Retained<WKWebView>> {
         .find_map(|c| c.active_web_view())
 }
 
+/// Updates every open downloads page, the toolbar buttons and their panels.
 pub(crate) fn downloads_changed() {
     let Some(mtm) = MainThreadMarker::new() else {
         return;
