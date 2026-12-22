@@ -12,6 +12,8 @@ import type { MockSpec } from "../generated/MockSpec.ts";
 import type { Overrides } from "../generated/Overrides.ts";
 import type { ResponseQuery } from "../generated/ResponseQuery.ts";
 import {
+  redactHar,
+  redactHeaders,
   summarizeHeap,
   summarizeTimeline,
   textReplaceScript,
@@ -368,8 +370,8 @@ const install = () => {
         mime_type: r.mimeType,
         failed: r.failed || undefined,
         error: r.failureReasonText || undefined,
-        request_headers: r.requestHeaders,
-        response_headers: r.responseHeaders,
+        request_headers: redactHeaders(r.requestHeaders),
+        response_headers: redactHeaders(r.responseHeaders),
         request_body: r.requestData ? r.requestData.slice(0, max) : undefined,
         size: r.size,
         timing_ms: t
@@ -480,7 +482,7 @@ const install = () => {
   // HAR of traffic recorded since attaching, limited to URLs containing `filter`.
   const har = async (filter: string | null) => {
     const chosen = allResources().filter((r) => !filter || r.url.includes(filter));
-    const archive = await WI.HARBuilder.buildArchive(chosen);
+    const archive = redactHar(await WI.HARBuilder.buildArchive(chosen));
     return { entries: chosen.length, har: JSON.stringify(archive, null, 1) };
   };
 

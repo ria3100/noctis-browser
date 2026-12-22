@@ -136,7 +136,12 @@ impl Call {
                     .collect();
                 mcp::tool_result(&self.id, &contents, false)
             }
-            Err(message) => mcp::tool_result(&self.id, &[Content::Text(message)], true),
+            // Errors can carry page text too (exceptions, console output, nested results).
+            Err(message) => mcp::tool_result(
+                &self.id,
+                &[Content::Text(mcp::mark_untrusted(&message))],
+                true,
+            ),
         };
         self.reply.send(text);
     }
@@ -283,9 +288,17 @@ fn with_tab(call: Call, f: fn(Call, &WindowController, AgentTab)) {
         None => return call.finish(Err("this session has ended".into())),
     };
     match find_tab(key) {
+        Some((_, tab)) if is_internal_page(&tab.url) => call.finish(Err(
+            "this tab shows a Noctis page, which agents cannot use; use another tab".into(),
+        )),
         Some((controller, tab)) => f(call, &controller, tab),
         None => call.finish(Err("the tab has been closed".into())),
     }
+}
+
+/// Noctis's own pages (e.g. downloads) reach privileged handlers and show data of every space.
+fn is_internal_page(url: &str) -> bool {
+    url::Url::parse(url).is_ok_and(|url| url.scheme() == crate::window::downloads_page::SCHEME)
 }
 
 fn default_tab(session: &mut super::Session) -> Result<u64, String> {
@@ -457,6 +470,14 @@ fn action_on_tab(call: Call, _controller: &WindowController, tab: AgentTab) {
                 Err(message) => call.finish(Err(message)),
             };
         }
+        "network_mock" => {
+            let reason = super::devtools::mock_reason(&call);
+            return approve_action(call, key, site.as_deref(), reason);
+        }
+        "emulate" => {
+            let reason = super::devtools::emulate_reason(&call);
+            return approve_action(call, key, site.as_deref(), reason);
+        }
         "performance" => {
             let reason = super::devtools::performance_reason(&call);
             return approve_action(call, key, site.as_deref(), reason);
@@ -490,6 +511,8 @@ fn action_on_tab(call: Call, _controller: &WindowController, tab: AgentTab) {
 fn approve_action(call: Call, key: u64, site: Option<&str>, reason: Option<String>) {
     let session = call.session;
     let tool = call.tool.clone();
+    // navigate is approved for its destination; everything else for the site the tab shows.
+    let approved = (tool != "navigate").then(|| site.map(str::to_owned));
     super::request_approval(
         session,
         Some(key),
@@ -498,6 +521,13 @@ fn approve_action(call: Call, key: u64, site: Option<&str>, reason: Option<Strin
         reason,
         Box::new(move |answer| {
             if answer == super::Answer::Allowed {
+                if let Some(approved) = approved
+                    && find_tab(key).map(|(_, tab)| site_of(&tab.url)) != Some(approved)
+                {
+                    return call.finish(Err(
+                        "the tab moved to another site while waiting for approval, so the action was not done; check the tab and try again".into(),
+                    ));
+                }
                 run_action(call, key);
             } else {
                 call.finish(Err(answer.refusal("this action")));
@@ -507,21 +537,47 @@ fn approve_action(call: Call, key: u64, site: Option<&str>, reason: Option<Strin
 }
 
 /// Confirmation reason if the script could read page data or send it elsewhere.
+/// This is a heuristic: it also flags dynamic code and computed property access, which could hide
+/// the other words.
 fn script_risk(code: &str) -> Option<String> {
-    const SENSITIVE: [&str; 9] = [
+    const SENSITIVE: &[&str] = &[
         "cookie",
         "localStorage",
         "sessionStorage",
         "indexedDB",
+        "caches",
         "fetch(",
         "XMLHttpRequest",
         "sendBeacon",
         "WebSocket",
+        "EventSource",
         "credentials",
+        "Image(",
+        ".src",
+        "location",
+        "open(",
+        "postMessage",
+        "eval(",
+        "Function(",
+        "import(",
+        "atob(",
+        "fromCharCode",
+        "\\x",
+        "\\u",
+        "](",
+        "window[",
+        "document[",
+        "globalThis[",
+        "self[",
+        "Reflect.",
+        ".click(",
+        "dispatchEvent",
+        "submit",
     ];
+    let code = code.to_lowercase();
     SENSITIVE
         .iter()
-        .any(|word| code.contains(word))
+        .any(|word| code.contains(&word.to_lowercase()))
         .then(|| tr!("agent-risk-script"))
 }
 
@@ -1132,10 +1188,37 @@ mod tests {
     }
 
     #[test]
+    fn noctis_pages_are_internal() {
+        assert!(is_internal_page("noctis://downloads"));
+        assert!(!is_internal_page("https://example.com/"));
+        assert!(!is_internal_page(""), "blank tab");
+    }
+
+    #[test]
     fn script_risk_flags_data_access() {
         assert!(script_risk("document.cookie").is_some(), "cookie");
         assert!(script_risk("fetch('https://x')").is_some(), "network");
         assert!(script_risk("document.title").is_none(), "harmless");
+        assert!(
+            script_risk("return document.querySelectorAll('img').length").is_none(),
+            "harmless query"
+        );
+    }
+
+    #[test]
+    fn script_risk_flags_hidden_access_and_actions() {
+        assert!(
+            script_risk(r#"document["coo"+"kie"]"#).is_some(),
+            "computed"
+        );
+        assert!(
+            script_risk(r#"window["fe"+"tch"]("/x")"#).is_some(),
+            "computed call"
+        );
+        assert!(script_risk("eval(atob('Zm9v'))").is_some(), "dynamic code");
+        assert!(script_risk("new Image().src = u").is_some(), "beacon");
+        assert!(script_risk("button.click()").is_some(), "click");
+        assert!(script_risk("form.requestSubmit()").is_some(), "submit");
     }
 
     #[test]

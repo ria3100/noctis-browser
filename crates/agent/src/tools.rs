@@ -465,7 +465,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "run_javascript",
         kind: ToolKind::Action,
-        description: "Run JavaScript in the page, like the Web Inspector's console. The code runs as the body of an async function in the page's own context (it can see the page's variables, localStorage and so on); use return to give back a value, which is converted to JSON. Prefer the other tools when they are enough.",
+        description: "Run JavaScript in the page, like the Web Inspector's console. Scripts that may reach cookies, stored data or the network, press buttons or submit forms, or hide what they do (computed property names, eval) ask the user every time. The code runs as the body of an async function in the page's own context (it can see the page's variables, localStorage and so on); use return to give back a value, which is converted to JSON. Prefer the other tools when they are enough.",
         params: &[p(
             "code",
             "string",
@@ -650,7 +650,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "devtools_command",
         kind: ToolKind::Action,
-        description: "Send a raw WebKit Web Inspector protocol command to the tab (WebKit's own inspector protocol), e.g. {\"method\": \"Page.getResourceTree\"} or {\"method\": \"CSS.getComputedStyleForNode\", \"params\": {...}}. Returns the command's result. Commands touching cookies, storage or script execution ask the user every time. Prefer the other tools when they are enough.",
+        description: "Send a raw WebKit Web Inspector protocol command to the tab (WebKit's own inspector protocol), e.g. {\"method\": \"Page.getResourceTree\"} or {\"method\": \"CSS.getComputedStyleForNode\", \"params\": {...}}. Returns the command's result. Commands touching cookies, storage, script execution or request interception ask the user every time. Prefer the other tools when they are enough.",
         params: &[
             p(
                 "method",
@@ -665,7 +665,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "network_mock",
         kind: ToolKind::Action,
-        description: "Intercept the tab's requests whose URL matches a regular expression, to test how the page handles an API's responses or errors. At the request stage (default) a rule answers with a fixed response without reaching the network, fails the request (error), or sends it on with changes (modify). At the response stage it replaces the real response after the server has answered, keeping its headers unless given (body or path is required). Any rule can add a delay. Rules stay until removed or cleared, or until the session ends.",
+        description: "Intercept the tab's requests whose URL matches a regular expression, to test how the page handles an API's responses or errors. At the request stage (default) a rule answers with a fixed response without reaching the network, fails the request (error), or sends it on with changes (modify). At the response stage it replaces the real response after the server has answered, keeping its headers unless given (body or path is required). Any rule can add a delay. Rules stay until removed or cleared, or until the session ends. Adding a rule asks the user every time.",
         params: &[
             p(
                 "action",
@@ -926,7 +926,7 @@ pub const TOOLS: &[Tool] = &[
             p(
                 "init_script",
                 "string",
-                "JavaScript run before the page's scripts on every load from now on (\"\" removes it).",
+                "JavaScript run before the page's scripts on every load from now on (\"\" removes it). Setting one asks the user every time.",
                 false,
             ),
             p(

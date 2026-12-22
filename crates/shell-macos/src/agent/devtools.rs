@@ -197,7 +197,8 @@ fn retry(
     }
 }
 
-/// Confirmation reason for devtools_command methods touching cookies, storage or script execution; `None` otherwise.
+/// Confirmation reason for devtools_command methods touching cookies, storage, script execution or
+/// request interception; `None` otherwise.
 pub(super) fn command_reason(call: &Call) -> Option<String> {
     let method = call.arguments["method"].as_str().unwrap_or_default();
     let sensitive = [
@@ -206,11 +207,33 @@ pub(super) fn command_reason(call: &Call) -> Option<String> {
         "DOMStorage.",
         "IndexedDB.",
         "Storage.",
+        "Page.setBootstrapScript",
+        "Network.intercept",
+        "Network.setInterception",
+        "DOM.setOuterHTML",
+        "DOM.setAttribute",
     ]
     .iter()
     .any(|prefix| method.starts_with(prefix))
         || method.contains("Cookie");
     sensitive.then(|| tr!("agent-risk-devtools", method = method))
+}
+
+/// Mocks can rewrite requests and answer them with any content, on every site the tab visits,
+/// so adding one is always confirmed.
+pub(super) fn mock_reason(call: &Call) -> Option<String> {
+    (call.arguments["action"] == "add").then(|| {
+        let url = call.arguments["url"].as_str().unwrap_or_default();
+        tr!("agent-risk-network-mock", url = url)
+    })
+}
+
+/// An init script runs in every page the tab loads, so it is always confirmed.
+pub(super) fn emulate_reason(call: &Call) -> Option<String> {
+    call.arguments["init_script"]
+        .as_str()
+        .is_some_and(|script| !script.trim().is_empty())
+        .then(|| tr!("agent-risk-script"))
 }
 
 pub(super) fn run_action(call: Call, controller: &WindowController, tab: &AgentTab) {

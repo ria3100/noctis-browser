@@ -2,10 +2,23 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Summaries of timeline records and heap snapshots, and the text replacement script.
+// Summaries of timeline records and heap snapshots, the text replacement script, and credential
+// redaction for network reads.
 
 const TOP = 10;
 const HEAP_FIELDS = 4;
+// Headers carrying credentials; network reads are not confirmed, so their values are withheld.
+const CREDENTIAL_HEADERS = new Set([
+  "authorization",
+  "proxy-authorization",
+  "cookie",
+  "set-cookie",
+  "x-api-key",
+  "x-auth-token",
+  "x-csrf-token",
+  "x-xsrf-token",
+]);
+const WITHHELD = "(withheld)";
 
 interface TimelineRecord {
   type?: string;
@@ -130,3 +143,41 @@ export const withoutScreenshots = (records: unknown[]): unknown[] =>
         ? { ...(r as object), children: withoutScreenshots(children) }
         : r;
     });
+
+export const redactHeaders = (
+  headers: Record<string, string> | undefined,
+): Record<string, string> | undefined =>
+  headers &&
+  Object.fromEntries(
+    Object.entries(headers).map(([name, value]) => [
+      name,
+      CREDENTIAL_HEADERS.has(name.toLowerCase()) ? WITHHELD : value,
+    ]),
+  );
+
+interface HarHeader {
+  name: string;
+  value: string;
+}
+interface HarMessage {
+  headers?: HarHeader[];
+  cookies?: unknown[];
+}
+
+const redactHarMessage = (message: HarMessage | undefined): void => {
+  if (!message) return;
+  for (const header of message.headers ?? []) {
+    if (CREDENTIAL_HEADERS.has(header.name.toLowerCase())) header.value = WITHHELD;
+  }
+  if (message.cookies) message.cookies = [];
+};
+
+// Withholds credential headers and cookies in a HAR archive, in place.
+export const redactHar = <T>(archive: T): T => {
+  const entries = (archive as { log?: { entries?: unknown[] } }).log?.entries ?? [];
+  for (const entry of entries as { request?: HarMessage; response?: HarMessage }[]) {
+    redactHarMessage(entry.request);
+    redactHarMessage(entry.response);
+  }
+  return archive;
+};

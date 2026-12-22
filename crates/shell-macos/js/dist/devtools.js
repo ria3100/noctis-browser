@@ -3,6 +3,17 @@
 	// src/devtools/analysis.ts
 	const TOP = 10;
 	const HEAP_FIELDS = 4;
+	const CREDENTIAL_HEADERS = /* @__PURE__ */ new Set([
+		"authorization",
+		"proxy-authorization",
+		"cookie",
+		"set-cookie",
+		"x-api-key",
+		"x-auth-token",
+		"x-csrf-token",
+		"x-xsrf-token"
+	]);
+	const WITHHELD = "(withheld)";
 	const flatten = (records, into = []) => {
 		for (const record of records) {
 			into.push(record);
@@ -118,6 +129,20 @@
 			children: withoutScreenshots(children)
 		} : r;
 	});
+	const redactHeaders = (headers) => headers && Object.fromEntries(Object.entries(headers).map(([name, value]) => [name, CREDENTIAL_HEADERS.has(name.toLowerCase()) ? WITHHELD : value]));
+	const redactHarMessage = (message) => {
+		if (!message) return;
+		for (const header of message.headers ?? []) if (CREDENTIAL_HEADERS.has(header.name.toLowerCase())) header.value = WITHHELD;
+		if (message.cookies) message.cookies = [];
+	};
+	const redactHar = (archive) => {
+		const entries = archive.log?.entries ?? [];
+		for (const entry of entries) {
+			redactHarMessage(entry.request);
+			redactHarMessage(entry.response);
+		}
+		return archive;
+	};
 	// src/entries/devtools.ts
 	const MAX_EVENTS = 1e3;
 	const MAX_EVENT_CHARS = 2e3;
@@ -373,8 +398,8 @@
 					mime_type: r.mimeType,
 					failed: r.failed || void 0,
 					error: r.failureReasonText || void 0,
-					request_headers: r.requestHeaders,
-					response_headers: r.responseHeaders,
+					request_headers: redactHeaders(r.requestHeaders),
+					response_headers: redactHeaders(r.responseHeaders),
 					request_body: r.requestData ? r.requestData.slice(0, max) : void 0,
 					size: r.size,
 					timing_ms: t ? {
@@ -479,7 +504,7 @@
 		};
 		const har = async (filter) => {
 			const chosen = allResources().filter((r) => !filter || r.url.includes(filter));
-			const archive = await WI.HARBuilder.buildArchive(chosen);
+			const archive = redactHar(await WI.HARBuilder.buildArchive(chosen));
 			return {
 				entries: chosen.length,
 				har: JSON.stringify(archive, null, 1)
