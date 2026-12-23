@@ -28,6 +28,7 @@ use objc2_foundation::{
 };
 
 use crate::cocoa::{WebViewExt, keep_when_closed};
+use crate::ui::tokens::{radius, spacing, text};
 use crate::ui::{round_corners, symbol_image};
 use crate::window::{TabId, WindowController, all_controllers};
 
@@ -47,7 +48,6 @@ const MAX_TABS: usize = 6;
 const MAX_COMMANDS: usize = 6;
 const MAX_PAGES: usize = 5;
 const HINT_HEIGHT: f64 = 24.0;
-const HINT_FONT_SIZE: f64 = 11.0;
 /// Virtual key codes of Return and keypad Enter.
 const RETURN_KEYS: [u16; 2] = [36, 76];
 
@@ -276,7 +276,7 @@ impl Palette {
             &NSString::from_str(&tr!("window-palette-open-hint")),
             mtm,
         );
-        hint.setFont(Some(&NSFont::systemFontOfSize(HINT_FONT_SIZE)));
+        hint.setFont(Some(&NSFont::systemFontOfSize(text::caption())));
         hint.setTextColor(Some(&NSColor::secondaryLabelColor()));
         hint.setAlignment(objc2_app_kit::NSTextAlignment::Center);
         hint.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
@@ -551,7 +551,7 @@ impl Palette {
         row.setBoxType(NSBoxType::Custom);
         row.setTitlePosition(NSTitlePosition::NoTitle);
         row.setBorderWidth(0.0);
-        row.setCornerRadius(8.0);
+        row.setCornerRadius(radius::ROW);
         row.setContentViewMargins(NSSize::new(0.0, 0.0));
         row.setFillColor(&NSColor::clearColor());
         row.heightAnchor()
@@ -587,9 +587,9 @@ impl Palette {
         stack.setSpacing(10.0);
         stack.setEdgeInsets(objc2_foundation::NSEdgeInsets {
             top: 0.0,
-            left: 12.0,
+            left: spacing::MEDIUM,
             bottom: 0.0,
-            right: 12.0,
+            right: spacing::MEDIUM,
         });
         stack.setTranslatesAutoresizingMaskIntoConstraints(false);
         if let Some(content) = row.contentView() {

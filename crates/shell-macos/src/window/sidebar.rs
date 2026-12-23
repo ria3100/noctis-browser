@@ -30,12 +30,10 @@ use objc2_foundation::{
     NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSUserDefaults,
 };
 
+use crate::ui::tokens::{fill, radius, spacing, text};
 use crate::ui::{self, FlippedView, symbol_image};
 use crate::webkit::{is_muted, is_playing_audio, tab_label};
-use crate::window::address_bar::ADDRESS_BAR_FILL_ALPHA;
 
-/// Active row fill alpha in dark mode; light mode uses `ADDRESS_BAR_FILL_ALPHA`.
-pub(crate) const ACTIVE_ROW_DARK_FILL_ALPHA: f64 = 0.18;
 /// The title runs under the row's trailing controls and fades out before them: by this much
 /// before the close button (or busy dot), and before the audio button too when it shows.
 const TITLE_CLEAR_INSET: f64 = 24.0;
@@ -43,7 +41,7 @@ const TITLE_CLEAR_INSET_WITH_AUDIO: f64 = 48.0;
 /// Inset of the close button from the row's trailing edge; its × stays 8pt from the edge.
 const CLOSE_TRAILING: f64 = 5.0;
 /// Gap between the audio button and the close button.
-const AUDIO_GAP: f64 = 2.0;
+const AUDIO_GAP: f64 = spacing::TIGHT;
 use crate::window::fading_title::FadingTitle;
 use crate::window::hover_button::{HOVER_BUTTON_SIZE, HoverButton};
 use crate::window::{TabId, WindowController, controller_for_view};
@@ -62,11 +60,9 @@ pub(crate) const SIDEBAR_COMPACT_THRESHOLD: f64 = 110.0;
 /// Width of the resize handle, centered on the sidebar's right edge.
 pub(crate) const SIDEBAR_DIVIDER_WIDTH: f64 = 6.0;
 
-pub(crate) const SIDEBAR_PADDING: f64 = 8.0;
+pub(crate) const SIDEBAR_PADDING: f64 = spacing::STANDARD;
 
 pub(crate) const TAB_ROW_HEIGHT: f64 = 32.0;
-
-pub(crate) const TAB_ROW_CORNER_RADIUS: f64 = 8.0;
 
 pub(super) const TAB_ICON_LEADING: f64 = 10.0;
 
@@ -74,17 +70,17 @@ pub(crate) const FAVICON_SIZE: f64 = 16.0;
 
 /// Gap between a row's icon and its title, shared by tab rows, "New Tab" and space headers so
 /// their titles line up.
-pub(crate) const ROW_TITLE_GAP: f64 = 12.0;
+pub(crate) const ROW_TITLE_GAP: f64 = spacing::MEDIUM;
 
 /// Title size in tab rows and in rows styled like them ("New Tab", folder and site stack headers).
-pub(crate) const ROW_TITLE_FONT_SIZE: f64 = 14.0;
+pub(crate) const ROW_TITLE_FONT_SIZE: f64 = text::SIDEBAR_ROW;
 
 /// Vertical gap between rows in the tab list.
-const TAB_LIST_SPACING: f64 = 8.0;
+const TAB_LIST_SPACING: f64 = spacing::STANDARD;
 /// Space above and below the row of space dots.
-const SPACE_STRIP_GAP: f64 = 4.0;
+const SPACE_STRIP_GAP: f64 = spacing::SMALL;
 /// Space between a private window's New Tab row and the tab list.
-const NEW_TAB_ROW_GAP: f64 = 4.0;
+const NEW_TAB_ROW_GAP: f64 = spacing::SMALL;
 
 pub(crate) const TAB_CLOSE_SYMBOL_SIZE: f64 = 14.0;
 
@@ -259,7 +255,7 @@ fn row_symbol(name: &'static str, label: &str) -> Option<Retained<NSImage>> {
 
 /// The fill of the shown tab's row.
 pub(crate) fn active_row_fill() -> Retained<NSColor> {
-    crate::ui::label_fill_color(ADDRESS_BAR_FILL_ALPHA, ACTIVE_ROW_DARK_FILL_ALPHA)
+    fill::color(fill::SELECTED)
 }
 
 struct TabListViews {
@@ -410,7 +406,7 @@ impl WindowController {
         background.setBoxType(NSBoxType::Custom);
         background.setTitlePosition(NSTitlePosition::NoTitle);
         background.setBorderWidth(0.0);
-        background.setCornerRadius(TAB_ROW_CORNER_RADIUS);
+        background.setCornerRadius(radius::ROW);
         background.setContentViewMargins(NSSize::new(0.0, 0.0));
         background.setTranslatesAutoresizingMaskIntoConstraints(false);
 
@@ -683,8 +679,7 @@ impl WindowController {
             0.0
         };
         row.title.set_clear_inset(inset);
-        let active = (self.active_tab() == Some(tab.id))
-            .then_some((ADDRESS_BAR_FILL_ALPHA, ACTIVE_ROW_DARK_FILL_ALPHA));
+        let active = (self.active_tab() == Some(tab.id)).then_some(fill::SELECTED);
         row.background
             .setFillColor(&super::sidebar_hover::row_fill(active, hovered));
         row.compact_close_button.sync_hover();

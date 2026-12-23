@@ -18,6 +18,7 @@ use objc2_app_kit::{
 use objc2_foundation::{NSArray, NSObject, NSObjectProtocol, NSPoint, NSString};
 
 use crate::security;
+use crate::ui::tokens::{fill, radius, spacing, text};
 use crate::ui::{is_same_object, secondary_symbol_button, symbol_image};
 use crate::window::WindowController;
 
@@ -106,17 +107,6 @@ pub(crate) const ADDRESS_BAR_MAX_WIDTH: f64 = 640.0;
 /// items, so toolbar.rs puts it in a container it can overflow.
 pub(crate) const ADDRESS_BAR_HEIGHT: f64 = 24.0;
 
-/// Matches the sidebar tab rows.
-pub(crate) const ADDRESS_BAR_CORNER_RADIUS: f64 = super::sidebar::TAB_ROW_CORNER_RADIUS;
-
-pub(crate) const ADDRESS_BAR_FONT_SIZE: f64 = 13.0;
-
-/// Background opacity, relative to the label color.
-pub(crate) const ADDRESS_BAR_FILL_ALPHA: f64 = 0.1;
-
-/// Dark appearance; matches the active tab row in the sidebar.
-const ADDRESS_BAR_DARK_FILL_ALPHA: f64 = 0.18;
-
 pub(crate) const ADDRESS_BAR_PADDING: f64 = 10.0;
 
 pub(crate) const PRIVATE_ADDRESS_BAR_ALPHA: f64 = 0.35;
@@ -147,7 +137,7 @@ impl WindowController {
         address_bar.setDrawsBackground(false);
         address_bar.setFocusRingType(NSFocusRingType::None);
         address_bar.setUsesSingleLineMode(true);
-        address_bar.setFont(Some(&NSFont::systemFontOfSize(ADDRESS_BAR_FONT_SIZE)));
+        address_bar.setFont(Some(&NSFont::systemFontOfSize(text::body())));
         // White in dark appearance; the standard label color looks grayish.
         address_bar.setTextColor(Some(&crate::ui::appearance_color(
             NSColor::labelColor(),
@@ -262,12 +252,12 @@ impl WindowController {
         plate.setBoxType(NSBoxType::Custom);
         plate.setTitlePosition(NSTitlePosition::NoTitle);
         plate.setBorderWidth(0.0);
-        plate.setCornerRadius(ADDRESS_BAR_CORNER_RADIUS);
+        plate.setCornerRadius(radius::ROW);
         plate.setContentViewMargins(objc2_foundation::NSSize::new(0.0, 0.0));
         let fill = if self.is_private() {
             NSColor::systemPurpleColor().colorWithAlphaComponent(PRIVATE_ADDRESS_BAR_ALPHA)
         } else {
-            crate::ui::label_fill_color(ADDRESS_BAR_FILL_ALPHA, ADDRESS_BAR_DARK_FILL_ALPHA)
+            fill::color(fill::SELECTED)
         };
         plate.setFillColor(&fill);
         plate.setTranslatesAutoresizingMaskIntoConstraints(false);
@@ -339,10 +329,10 @@ impl WindowController {
         leading_plain.setActive(true);
         let leading_with_icon = address_bar
             .leadingAnchor()
-            .constraintEqualToAnchor_constant(&security_button.trailingAnchor(), 4.0);
+            .constraintEqualToAnchor_constant(&security_button.trailingAnchor(), spacing::SMALL);
         address_bar
             .trailingAnchor()
-            .constraintEqualToAnchor_constant(&trailing.leadingAnchor(), -4.0)
+            .constraintEqualToAnchor_constant(&trailing.leadingAnchor(), -spacing::SMALL)
             .setActive(true);
         address_bar
             .centerYAnchor()

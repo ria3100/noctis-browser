@@ -30,12 +30,13 @@ use super::tab_activity::{self, Dot};
 use super::{TabId, WindowController, all_controllers};
 use crate::cocoa::{TargetAction, menu_item};
 use crate::space::{self, ProfileId, Space, SpaceId};
+use crate::ui::tokens::spacing;
 
 const SPACE_STRIP_HEIGHT: f64 = 30.0;
 /// Side of New Space.
 const ADD_SIZE: f64 = 28.0;
 /// Space between the row and New Space after it.
-const NEW_SPACE_GAP: f64 = 4.0;
+const NEW_SPACE_GAP: f64 = spacing::SMALL;
 /// From the sidebar's trailing edge to New Space's center, which lines it up with the headers' "…".
 const NEW_SPACE_CENTER_INSET: f64 = 24.0;
 /// Narrowest width per dot at which all dots keep their full size.
@@ -43,7 +44,7 @@ const LARGE_MIN_CELL: f64 = 32.0;
 /// Narrowest width per dot; below it the row scrolls.
 const SMALL_MIN_CELL: f64 = 17.0;
 /// Extra space between the dots of two profiles.
-pub(super) const PROFILE_GAP: f64 = 8.0;
+pub(super) const PROFILE_GAP: f64 = spacing::STANDARD;
 /// Height of the line naming the current profile above the row.
 const PROFILE_NAME_HEIGHT: f64 = 16.0;
 

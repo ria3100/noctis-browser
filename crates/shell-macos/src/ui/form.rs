@@ -5,6 +5,7 @@
 //! Settings-style forms: headed cards of rows with a label, an optional description and a
 //! control on the right, sized like the system's settings. Used by Settings and the tour.
 
+use super::tokens::{spacing, text};
 use crate::cocoa::TargetAction;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
@@ -21,8 +22,7 @@ use objc2_foundation::{NSObjectProtocol, NSSize, NSString};
 pub(crate) const CARD_CORNER_RADIUS: f64 = 12.0;
 pub(crate) const CARD_FILL_ALPHA: f64 = 0.05;
 
-/// Section heading font size and the gap between a heading and its card.
-const SECTION_TITLE_FONT_SIZE: f64 = 13.0;
+/// Between a section heading and its card.
 const SECTION_TITLE_GAP: f64 = 6.0;
 
 /// Row minimum height and insets.
@@ -31,10 +31,8 @@ const ROW_VERTICAL_INSET: f64 = 10.0;
 pub(crate) const ROW_HORIZONTAL_INSET: f64 = 10.0;
 
 /// Gap between a row's labels and its control, and between the title and the description.
-const ROW_SPACING: f64 = 16.0;
-const ROW_LABEL_SPACING: f64 = 2.0;
-
-const ROW_DESCRIPTION_FONT_SIZE: f64 = 11.0;
+const ROW_SPACING: f64 = spacing::LARGE;
+const ROW_LABEL_SPACING: f64 = spacing::TIGHT;
 
 /// Extra leading inset of rows nested under another row.
 pub(crate) const NESTED_ROW_INDENT: f64 = 22.0;
@@ -59,7 +57,7 @@ pub(crate) fn description_margin(control_width: f64) -> f64 {
 /// A row description: small, secondary and wrapping.
 pub(crate) fn description_label(mtm: MainThreadMarker, text: &str) -> Retained<NSTextField> {
     let field = NSTextField::wrappingLabelWithString(&NSString::from_str(text), mtm);
-    field.setFont(Some(&NSFont::systemFontOfSize(ROW_DESCRIPTION_FONT_SIZE)));
+    field.setFont(Some(&NSFont::systemFontOfSize(text::caption())));
     field.setTextColor(Some(&NSColor::secondaryLabelColor()));
     field.setContentCompressionResistancePriority_forOrientation(
         250.0,
@@ -215,7 +213,7 @@ pub(crate) fn section_with_header(
     stack.setSpacing(SECTION_TITLE_GAP);
     if let Some(heading) = header.title {
         let label = NSTextField::labelWithString(&NSString::from_str(heading), mtm);
-        label.setFont(Some(&NSFont::boldSystemFontOfSize(SECTION_TITLE_FONT_SIZE)));
+        label.setFont(Some(&NSFont::boldSystemFontOfSize(text::body())));
         label.setTextColor(Some(&NSColor::secondaryLabelColor()));
         match header.icon {
             Some(icon) => {

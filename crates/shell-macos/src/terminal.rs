@@ -9,6 +9,7 @@
 //! (macos/Sources/Ghostty/Surface View/SurfaceView_AppKit.swift).
 
 use crate::cocoa::pasteboard_string_type;
+use crate::ui::tokens::radius;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::ptr::{self, NonNull};
@@ -1707,7 +1708,7 @@ pub fn set_panel_active(panel: &NSView, active: bool) {
 /// `add_terminal_view`.
 pub fn make_panel(mtm: MainThreadMarker, frame: NSRect) -> Retained<NSView> {
     let panel = NSView::initWithFrame(NSView::alloc(mtm), frame);
-    crate::ui::round_corners(&panel, crate::window::PAGE_CORNER_RADIUS);
+    crate::ui::round_corners(&panel, radius::PANEL);
     let width = frame.size.width;
     let height = frame.size.height;
     let backdrop = make_backdrop(mtm, NSRect::new(NSPoint::new(0.0, 0.0), frame.size));

@@ -13,6 +13,7 @@ use objc2_app_kit::{
 
 use super::sidebar::TabRow;
 use super::{Tab, WindowController};
+use crate::ui::tokens::radius;
 
 /// Group fill opacity, applied to the label color (light / dark appearance).
 const SPLIT_GROUP_FILL_ALPHA: f64 = 0.05;
@@ -21,7 +22,7 @@ const SPLIT_GROUP_DARK_FILL_ALPHA: f64 = 0.1;
 const SPLIT_GROUP_BORDER_WIDTH: f64 = 1.0;
 
 /// Matches the tab row corner radius.
-const SPLIT_GROUP_CORNER_RADIUS: f64 = 8.0;
+const SPLIT_GROUP_CORNER_RADIUS: f64 = radius::ROW;
 
 impl WindowController {
     /// Appends a tab row to the sidebar list. Sets `split_shown` when a visible row belongs to the

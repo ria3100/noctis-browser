@@ -20,6 +20,7 @@ use objc2_app_kit::{
 use objc2_foundation::{NSObject, NSPoint, NSRect, NSSize, NSString};
 
 use crate::cocoa::TargetAction;
+use crate::ui::tokens::radius;
 use crate::window::controller_for_window;
 use crate::window::toolbar::toolbar_symbol;
 
@@ -30,7 +31,7 @@ pub(crate) const TOOLBAR_BUTTON_SIZE: f64 = 29.0;
 /// (AppKit draws the icon slightly off center).
 pub(crate) const TOOLBAR_BUTTON_HEIGHT: f64 = 33.0;
 
-const TOOLBAR_BUTTON_CORNER_RADIUS: f64 = 6.0;
+const TOOLBAR_BUTTON_CORNER_RADIUS: f64 = radius::BUTTON;
 
 /// Hover and pressed background alpha, applied to the label color.
 const TOOLBAR_BUTTON_HOVER_ALPHA: f64 = 0.1;

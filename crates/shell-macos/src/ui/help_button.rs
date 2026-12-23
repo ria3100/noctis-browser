@@ -13,13 +13,14 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSRectEdge, NSSize, NSString};
 
+use super::tokens::spacing;
 use std::cell::{OnceCell, RefCell};
 
 const SYMBOL: &str = "questionmark.circle";
 /// Width the popover's text wraps at.
 const TEXT_WIDTH: f64 = 260.0;
 /// Space around the popover's text.
-const PADDING: f64 = 12.0;
+const PADDING: f64 = spacing::MEDIUM;
 
 #[derive(Default)]
 struct Ivars {

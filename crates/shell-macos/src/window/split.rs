@@ -14,9 +14,10 @@ use objc2_app_kit::{
 use objc2_foundation::{NSObject, NSPoint, NSRect, NSSize, NSString};
 use objc2_web_kit::WKWebView;
 
-use super::layout::{PAGE_CORNER_RADIUS, PAGE_MARGIN};
+use super::layout::PAGE_MARGIN;
 use super::{AddressText, TabId, WindowController, controller_for_view, save_all_sessions};
 use crate::cocoa::menu_item;
+use crate::ui::tokens::radius;
 use crate::ui::{is_same_object, round_corners};
 
 pub(super) const SPLIT_GAP: f64 = PAGE_MARGIN;
@@ -121,7 +122,7 @@ fn set_corner_radius(web_view: &WKWebView, rounded: bool) {
         return;
     };
     if rounded {
-        round_corners(&host, PAGE_CORNER_RADIUS);
+        round_corners(&host, radius::PANEL);
     } else if let Some(layer) = host.layer() {
         // SAFETY: Sets the CALayer's cornerRadius (CGFloat) to 0.
         unsafe {

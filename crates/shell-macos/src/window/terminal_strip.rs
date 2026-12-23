@@ -20,8 +20,8 @@ use objc2_app_kit::{
 use objc2_foundation::{NSObject, NSOperationQueue, NSRect, NSSize, NSString};
 
 use super::WindowController;
-use super::address_bar::ADDRESS_BAR_FILL_ALPHA;
-use super::sidebar::{ACTIVE_ROW_DARK_FILL_ALPHA, FAVICON_SIZE, TAB_ROW_CORNER_RADIUS};
+use super::sidebar::FAVICON_SIZE;
+use crate::ui::tokens::{fill, radius, spacing};
 use crate::ui::{secondary_symbol_button, symbol_image};
 
 pub(crate) const STRIP_HEIGHT: f64 = 24.0;
@@ -30,14 +30,14 @@ const TERMINAL_SYMBOL: &str = "terminal";
 /// Point size of an item's × symbol.
 const CLOSE_SYMBOL_SIZE: f64 = 10.0;
 
-const STRIP_SPACING: f64 = 4.0;
+const STRIP_SPACING: f64 = spacing::SMALL;
 
-const ITEM_PADDING: f64 = 8.0;
+const ITEM_PADDING: f64 = spacing::STANDARD;
 
 const ITEM_ICON_GAP: f64 = 6.0;
 
 /// Gap between the title and the close-button/busy-dot slot.
-const ITEM_ACCESSORY_GAP: f64 = 4.0;
+const ITEM_ACCESSORY_GAP: f64 = spacing::SMALL;
 
 /// Width of the close-button/busy-dot slot.
 const ITEM_ACCESSORY_WIDTH: f64 = 16.0;
@@ -268,10 +268,10 @@ impl WindowController {
         item.setBoxType(NSBoxType::Custom);
         item.setTitlePosition(NSTitlePosition::NoTitle);
         item.setBorderWidth(0.0);
-        item.setCornerRadius(TAB_ROW_CORNER_RADIUS);
+        item.setCornerRadius(radius::ROW);
         item.setContentViewMargins(NSSize::new(0.0, 0.0));
         item.setFillColor(&*if spec.selected {
-            crate::ui::label_fill_color(ADDRESS_BAR_FILL_ALPHA, ACTIVE_ROW_DARK_FILL_ALPHA)
+            fill::color(fill::SELECTED)
         } else {
             NSColor::clearColor()
         });

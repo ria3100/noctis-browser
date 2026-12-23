@@ -32,6 +32,7 @@ use objc2_foundation::{NSPoint, NSRect, NSSize};
 
 use crate::app::save_all_sessions;
 use crate::ui::animation_duration;
+use crate::ui::tokens::{motion, radius};
 use crate::window::sidebar::{TAB_ROW_HEIGHT, TabRowView};
 use crate::window::{TabId, WindowController};
 
@@ -62,7 +63,7 @@ pub(crate) struct TabDrag {
 pub(crate) const TAB_DRAG_THRESHOLD: f64 = 4.0;
 
 /// Seconds; used for rows shifting during the drag and the dropped row settling.
-pub(crate) const TAB_MOVE_ANIMATION_DURATION: f64 = 0.15;
+pub(crate) const TAB_MOVE_ANIMATION_DURATION: f64 = motion::SHORT;
 
 /// Snapshot center within this distance (pt) of another row's center counts as hovering it.
 const TAB_MERGE_ZONE: f64 = TAB_ROW_HEIGHT / 4.0;
@@ -75,7 +76,7 @@ const PAGE_EDGE_FRACTION: f64 = 0.2;
 /// Opacity of the accent color over the half of the page the dropped tab will take.
 const PAGE_EDGE_HIGHLIGHT_ALPHA: f64 = 0.18;
 
-const PAGE_EDGE_HIGHLIGHT_RADIUS: f64 = 10.0;
+const PAGE_EDGE_HIGHLIGHT_RADIUS: f64 = radius::PANEL;
 
 impl WindowController {
     pub(crate) fn begin_tab_drag(&self, row: &TabRowView, event: &NSEvent) {

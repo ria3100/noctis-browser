@@ -20,13 +20,13 @@ use objc2_app_kit::{
 use objc2_foundation::{NSEdgeInsets, NSObject, NSPoint, NSRect, NSSize, NSString, NSTimer};
 
 use super::WindowController;
-use super::address_bar::ADDRESS_BAR_FILL_ALPHA;
-use super::layout::{PAGE_CORNER_RADIUS, PAGE_MARGIN};
+use super::layout::PAGE_MARGIN;
 use super::settings_panes::POPUP_WIDTH;
 use super::settings_search::SearchState;
-use super::sidebar::{ACTIVE_ROW_DARK_FILL_ALPHA, SIDEBAR_WIDTH, TAB_ROW_CORNER_RADIUS};
+use super::sidebar::SIDEBAR_WIDTH;
 use crate::cocoa::{TargetAction as _, button};
 use crate::ui::form;
+use crate::ui::tokens::{fill, radius, spacing, text};
 use crate::ui::{FlippedView, secondary_symbol_button, symbol_image};
 
 /// Horizontal inset of the pane list (its width follows the sidebar width when opened).
@@ -38,10 +38,10 @@ const NAV_CLOSE_TRAILING: f64 = 14.0;
 /// Top/leading inset and font size of the Settings title.
 const NAV_TITLE_TOP: f64 = 14.0;
 const NAV_TITLE_LEADING: f64 = 18.0;
-const NAV_TITLE_FONT_SIZE: f64 = 17.0;
+const NAV_TITLE_FONT_SIZE: f64 = text::HEADING;
 
 /// Gaps above and below the search field.
-const NAV_SEARCH_TOP: f64 = 12.0;
+const NAV_SEARCH_TOP: f64 = spacing::MEDIUM;
 const NAV_SEARCH_BOTTOM: f64 = 10.0;
 
 /// Followed by the pane slug.
@@ -49,11 +49,11 @@ const SETTINGS_URL_PREFIX: &str = "noctis://settings";
 
 /// Pane list row height and spacing.
 const NAV_ROW_HEIGHT: f64 = 30.0;
-const NAV_ROW_SPACING: f64 = 2.0;
+const NAV_ROW_SPACING: f64 = spacing::TIGHT;
 
 /// Insets of the right side.
 const PANE_INSET: f64 = 28.0;
-const PANE_TOP: f64 = 24.0;
+const PANE_TOP: f64 = spacing::SECTION;
 
 /// Pane title font size and card spacing.
 const PANE_TITLE_FONT_SIZE: f64 = 20.0;
@@ -69,7 +69,7 @@ const PERMISSIONS_DEFAULTS_GAP: f64 = 14.0;
 /// Highlight of an item found by search or opened by a link: fill opacity, corner radius,
 /// how long it stays and how long it fades.
 const HIGHLIGHT_ALPHA: f64 = 0.2;
-const HIGHLIGHT_CORNER_RADIUS: f64 = 8.0;
+const HIGHLIGHT_CORNER_RADIUS: f64 = radius::ROW;
 const HIGHLIGHT_SECONDS: f64 = 1.2;
 const HIGHLIGHT_FADE_SECONDS: f64 = 0.4;
 
@@ -336,7 +336,7 @@ impl WindowController {
         plate_box.setBoxType(NSBoxType::Custom);
         plate_box.setTitlePosition(NSTitlePosition::NoTitle);
         plate_box.setBorderWidth(0.0);
-        plate_box.setCornerRadius(PAGE_CORNER_RADIUS);
+        plate_box.setCornerRadius(radius::PANEL);
         plate_box.setFillColor(&NSColor::windowBackgroundColor());
         plate_box.setContentViewMargins(NSSize::new(0.0, 0.0));
         plate_box.setTranslatesAutoresizingMaskIntoConstraints(false);
@@ -517,7 +517,7 @@ impl WindowController {
         row.setBoxType(NSBoxType::Custom);
         row.setTitlePosition(NSTitlePosition::NoTitle);
         row.setBorderWidth(0.0);
-        row.setCornerRadius(TAB_ROW_CORNER_RADIUS);
+        row.setCornerRadius(radius::ROW);
         row.setFillColor(&NSColor::clearColor());
         row.setContentViewMargins(NSSize::new(0.0, 0.0));
         row.setTranslatesAutoresizingMaskIntoConstraints(false);
@@ -535,7 +535,7 @@ impl WindowController {
             row.heightAnchor().constraintEqualToConstant(NAV_ROW_HEIGHT),
             button
                 .leadingAnchor()
-                .constraintEqualToAnchor_constant(&inner.leadingAnchor(), 8.0),
+                .constraintEqualToAnchor_constant(&inner.leadingAnchor(), spacing::STANDARD),
             button
                 .trailingAnchor()
                 .constraintEqualToAnchor(&inner.trailingAnchor()),
@@ -750,10 +750,7 @@ impl WindowController {
         for ((row, button), candidate) in ui.nav.iter().zip(Pane::ALL) {
             let selected = Some(candidate) == pane;
             let (fill, tint) = if selected {
-                (
-                    crate::ui::label_fill_color(ADDRESS_BAR_FILL_ALPHA, ACTIVE_ROW_DARK_FILL_ALPHA),
-                    NSColor::labelColor(),
-                )
+                (fill::color(fill::SELECTED), NSColor::labelColor())
             } else {
                 (NSColor::clearColor(), NSColor::secondaryLabelColor())
             };

@@ -26,6 +26,7 @@ use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSSt
 use crate::cocoa::{TargetAction, WebViewExt, menu_item};
 use crate::shortcuts::{self, MAX_SHORTCUTS, Shortcut};
 use crate::space::SpaceId;
+use crate::ui::tokens::{fill, radius, spacing};
 use crate::ui::{FlippedView, symbol_image};
 use crate::window::{WindowController, all_controllers, controller_for_view};
 
@@ -37,12 +38,12 @@ const SEARCH_FONT_SIZE: f64 = 16.0;
 
 /// Search field fill and border alpha, relative to the label color.
 const SEARCH_FILL_ALPHA: f64 = 0.06;
-const SEARCH_BORDER_ALPHA: f64 = 0.14;
+const SEARCH_BORDER_ALPHA: f64 = fill::BORDER;
 
 /// Shortcut tile size and gap, in points.
 const TILE_WIDTH: f64 = 104.0;
 const TILE_HEIGHT: f64 = 100.0;
-const TILE_GAP: f64 = 8.0;
+const TILE_GAP: f64 = spacing::STANDARD;
 
 const TILE_COLUMNS: usize = 5;
 
@@ -53,7 +54,7 @@ const TILE_FAVICON_SIZE: f64 = 26.0;
 /// Icon circle and hover background alpha (relative to the label color), and corner radius.
 const TILE_ICON_FILL_ALPHA: f64 = 0.08;
 const TILE_HOVER_ALPHA: f64 = 0.07;
-const TILE_CORNER_RADIUS: f64 = 10.0;
+const TILE_CORNER_RADIUS: f64 = radius::PANEL;
 
 /// Gap between the search field and the shortcuts, in points.
 const SEARCH_TO_GRID: f64 = 36.0;
@@ -165,7 +166,7 @@ impl NewTabPage {
         let mtm = self.mtm();
         // Same backdrop as the chat column: tinted desktop blur whose density follows the window's active state.
         let root = crate::ui::chrome_backdrop(mtm);
-        crate::ui::round_corners(&root, crate::window::layout::PAGE_CORNER_RADIUS);
+        crate::ui::round_corners(&root, radius::PANEL);
         let content = flipped_view(mtm);
         content.setAutoresizingMask(
             objc2_app_kit::NSAutoresizingMaskOptions::ViewWidthSizable

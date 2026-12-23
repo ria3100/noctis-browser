@@ -20,6 +20,7 @@ use url::Url;
 
 use crate::app::save_all_sessions;
 use crate::space::{DataScope, ProfileId, Scope, SpaceId, data_scope};
+use crate::ui::tokens::radius;
 use crate::webkit::{load, private_configuration, show_error_page, space_configuration};
 use crate::window::page_web_view::PageWebView;
 use crate::window::{OBSERVED_KEYS, Tab, TabId, WindowController};
@@ -915,7 +916,7 @@ fn hide_background_until_drawn(web_view: &WKWebView) {
         return;
     }
     let backdrop = crate::ui::chrome_backdrop(web_view.mtm());
-    crate::ui::round_corners(&backdrop, super::layout::PAGE_CORNER_RADIUS);
+    crate::ui::round_corners(&backdrop, radius::PANEL);
     let active = web_view
         .window()
         .is_some_and(|w| w.isKeyWindow() || w.isMainWindow());

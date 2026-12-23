@@ -20,11 +20,12 @@ use crate::chat::{
     CHAT_DEFAULT_WIDTH, CHAT_MAX_WIDTH, CHAT_MIN_WIDTH, ChatPanel, DEFAULTS_CHAT_WIDTH,
 };
 use crate::ui::animation_duration;
+use crate::ui::tokens::motion;
 use crate::window::layout::PanelChange;
 use crate::window::{TabId, WindowController, controller_for_view};
 
 /// Open/close animation duration, in seconds.
-const CHAT_ANIMATION_DURATION: f64 = 0.25;
+const CHAT_ANIMATION_DURATION: f64 = motion::STANDARD;
 
 /// Width of the drag handle on the column's left edge, in points.
 pub(crate) const CHAT_DIVIDER_WIDTH: f64 = 6.0;

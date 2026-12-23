@@ -23,27 +23,27 @@ use objc2_app_kit::{
 use objc2_foundation::{NSArray, NSObject, NSPoint, NSString};
 
 use super::address_bar::{
-    ADDRESS_BAR_FONT_SIZE, ADDRESS_BAR_HEIGHT, ADDRESS_BAR_MAX_WIDTH, ADDRESS_BAR_MIN_WIDTH,
-    ADDRESS_BAR_PADDING,
+    ADDRESS_BAR_HEIGHT, ADDRESS_BAR_MAX_WIDTH, ADDRESS_BAR_MIN_WIDTH, ADDRESS_BAR_PADDING,
 };
 use super::registry::controller_for_view;
 use super::toolbar::toolbar_symbol;
 use super::toolbar_button::{TOOLBAR_BUTTON_SIZE, ToolbarButton};
 use super::{TabId, WindowController};
 use crate::cocoa::WebViewExt;
+use crate::ui::tokens::{spacing, text};
 use crate::ui::{OverflowView, is_same_object};
 
 /// Gap between the per-pane buttons and the capsule; `PANE_BUTTON_SPACING` is between buttons.
-const PANE_BUTTONS_GAP: f64 = 4.0;
-const PANE_BUTTON_SPACING: f64 = 2.0;
+const PANE_BUTTONS_GAP: f64 = spacing::SMALL;
+const PANE_BUTTON_SPACING: f64 = spacing::TIGHT;
 
 const PANE_BUTTONS_WIDTH: f64 = TOOLBAR_BUTTON_SIZE * 3.0 + PANE_BUTTON_SPACING * 2.0;
 
 /// Between the capsule and the page edges in Split View.
-const SPLIT_ADDRESS_INSET: f64 = 16.0;
+const SPLIT_ADDRESS_INSET: f64 = spacing::LARGE;
 
 /// Between the capsule and the toolbar buttons on either side.
-const SPLIT_ADDRESS_BUTTON_MARGIN: f64 = 12.0;
+const SPLIT_ADDRESS_BUTTON_MARGIN: f64 = spacing::MEDIUM;
 
 /// Reserved on the right when the trailing button position is unknown (no chat button).
 const TOOLBAR_TRAILING_RESERVE: f64 = 60.0;
@@ -157,7 +157,7 @@ impl WindowController {
         let content = NSView::new(mtm);
         peer.setContentView(Some(&content));
         let peer_label = NSTextField::labelWithString(&NSString::from_str(""), mtm);
-        peer_label.setFont(Some(&NSFont::systemFontOfSize(ADDRESS_BAR_FONT_SIZE)));
+        peer_label.setFont(Some(&NSFont::systemFontOfSize(text::body())));
         peer_label.setTextColor(Some(&NSColor::secondaryLabelColor()));
         peer_label.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
         peer_label.setTranslatesAutoresizingMaskIntoConstraints(false);

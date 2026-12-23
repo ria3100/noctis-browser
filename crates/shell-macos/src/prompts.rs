@@ -24,6 +24,7 @@ use objc2_foundation::{
 };
 use objc2_web_kit::{WKOpenPanelParameters, WKSecurityOrigin};
 
+use crate::ui::tokens::spacing;
 use crate::window::WindowController;
 
 fn ns(text: &str) -> Retained<NSString> {
@@ -167,7 +168,7 @@ impl WindowController {
             mtm,
         );
         fields.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-        fields.setSpacing(8.0);
+        fields.setSpacing(spacing::STANDARD);
         fields.setFrame(NSRect::new(
             NSPoint::new(0.0, 0.0),
             NSSize::new(260.0, 56.0),

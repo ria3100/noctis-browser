@@ -25,6 +25,7 @@ use crate::library;
 use crate::space::{
     self, NewSpaceProfile, NewTabChoice, Profile, ProfileId, Scope, Space, SpaceId,
 };
+use crate::ui::tokens::{radius, spacing, text};
 use crate::ui::{is_same_object, symbol_image};
 use crate::window::sidebar::FAVICON_SIZE;
 use crate::window::sidebar_hover::{pointer_over, row_fill, track_hover};
@@ -37,11 +38,11 @@ use noctis_core::sidebar_rows::Row as SidebarRow;
 pub(crate) const SPACE_HEADER_HEIGHT: f64 = 28.0;
 
 /// Spacing after the view before the first listed header.
-const FIRST_HEADER_TOP_GAP: f64 = 2.0;
+const FIRST_HEADER_TOP_GAP: f64 = spacing::TIGHT;
 /// Spacing above a header after the rows of the space before it, which sets the spaces apart.
-const SPACE_GAP: f64 = 24.0;
+const SPACE_GAP: f64 = spacing::SECTION;
 /// Spacing above a header right after a collapsed space's header.
-const COLLAPSED_SPACE_GAP: f64 = 4.0;
+const COLLAPSED_SPACE_GAP: f64 = spacing::SMALL;
 /// From the header's leading edge to its name, and to its initial in the narrow sidebar.
 pub(crate) const HEADER_LEADING: f64 = 10.0;
 /// The size of the name, a little smaller than tab titles; New Tab rows use it too.
@@ -49,14 +50,13 @@ pub(crate) const HEADER_FONT_SIZE: f64 = 12.0;
 /// The chevron's symbol size, which matches the name's size.
 const CHEVRON_SYMBOL_SIZE: f64 = 9.0;
 /// Between the name and the chevron.
-const CHEVRON_GAP: f64 = 4.0;
+const CHEVRON_GAP: f64 = spacing::SMALL;
 /// From the chevron to the dot, the least room left between them.
 const DOT_GAP: f64 = 6.0;
 /// From the header's trailing edge to the center of its dot: where tab rows center theirs.
 const DOT_CENTER_TRAILING: f64 = 16.0;
 /// How far the pointer may move between press and release for the press to count as a click.
 const CLICK_SLOP: f64 = 4.0;
-const INITIAL_FONT_SIZE: f64 = 13.0;
 
 /// Width of input fields in the create/edit sheets.
 const EDITOR_FIELD_WIDTH: f64 = 220.0;
@@ -68,7 +68,7 @@ const EDITOR_LABEL_WIDTH: f64 = 70.0;
 const EDITOR_ROW_HEIGHT: f64 = 30.0;
 
 /// Space between the note under a key field and the next row.
-const EDITOR_KEY_NOTE_GAP: f64 = 4.0;
+const EDITOR_KEY_NOTE_GAP: f64 = spacing::SMALL;
 
 /// Size of the "?" button beside a key field, and its distance from the field.
 const EDITOR_HELP_SIZE: f64 = 16.0;
@@ -634,7 +634,7 @@ impl WindowController {
         view.setBoxType(NSBoxType::Custom);
         view.setTitlePosition(NSTitlePosition::NoTitle);
         view.setBorderWidth(0.0);
-        view.setCornerRadius(super::sidebar::TAB_ROW_CORNER_RADIUS);
+        view.setCornerRadius(radius::ROW);
         view.setFillColor(&NSColor::clearColor());
         view.setContentViewMargins(NSSize::new(0.0, 0.0));
         view.setTranslatesAutoresizingMaskIntoConstraints(false);
@@ -1651,10 +1651,7 @@ fn add_header_initial(content: &NSView) -> (Retained<NSTextField>, Retained<NSBo
     let initial = NSTextField::labelWithString(&NSString::new(), content.mtm());
     // SAFETY: Reads a constant defined by AppKit.
     let weight = unsafe { NSFontWeightSemibold };
-    initial.setFont(Some(&NSFont::systemFontOfSize_weight(
-        INITIAL_FONT_SIZE,
-        weight,
-    )));
+    initial.setFont(Some(&NSFont::systemFontOfSize_weight(text::body(), weight)));
     initial.setAlignment(objc2_app_kit::NSTextAlignment::Center);
     initial.setLineBreakMode(NSLineBreakMode::ByClipping);
     initial.setTranslatesAutoresizingMaskIntoConstraints(false);

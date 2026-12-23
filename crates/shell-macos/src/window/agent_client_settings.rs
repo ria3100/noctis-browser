@@ -26,8 +26,9 @@ use super::settings_window::{Pane, Row, Section};
 use crate::agent::client_config::{self, Client};
 use crate::agent::clients;
 use crate::cocoa::TargetAction as _;
+use crate::ui::tokens::spacing;
 
-const CONNECT_LINE_SPACING: f64 = 8.0;
+const CONNECT_LINE_SPACING: f64 = spacing::STANDARD;
 /// Widest the pop-up of spaces for the `NOCTIS_CONNECT_SPACE` line grows to fit its choices.
 const CONNECT_POPUP_MAX_WIDTH: f64 = 300.0;
 

@@ -39,6 +39,7 @@ use crate::cocoa::{
     NavigationActionExt, TargetAction, WebViewExt, menu_item, set_represented_object,
 };
 use crate::space::{Scope, SpaceId};
+use crate::ui::tokens::{fill, radius, spacing};
 use crate::ui::{self, secondary_symbol_button};
 use crate::window::{
     TabId, ToolbarButton, WindowController, all_controllers, controller_for_view, toolbar_symbol,
@@ -73,10 +74,10 @@ const INPUT_BOTTOM_ROW_HEIGHT: f64 = 34.0;
 const CHIP_TITLE_MAX_CHARS: usize = 16;
 
 /// Points.
-const PADDING: f64 = 8.0;
+const PADDING: f64 = spacing::STANDARD;
 
 /// Outer margin of the input (sides and bottom), matching the conversation's side margin.
-const INPUT_MARGIN: f64 = 12.0;
+const INPUT_MARGIN: f64 = spacing::MEDIUM;
 
 /// Inset of the text inside the input (sides and top), in points.
 const INPUT_TEXT_INSET: f64 = 10.0;
@@ -85,7 +86,7 @@ const INPUT_CORNER_RADIUS: f64 = 12.0;
 
 /// Input fill and border alpha, relative to the label color.
 const INPUT_FILL_ALPHA: f64 = 0.06;
-const INPUT_BORDER_ALPHA: f64 = 0.14;
+const INPUT_BORDER_ALPHA: f64 = fill::BORDER;
 
 const SEND_SYMBOL_POINT_SIZE: f64 = 22.0;
 
@@ -452,7 +453,7 @@ impl ChatPanel {
         let mtm = self.mtm();
         let root = ui::chrome_backdrop(mtm);
         // Rounded panel matching the page.
-        ui::round_corners(&root, crate::window::PAGE_CORNER_RADIUS);
+        ui::round_corners(&root, radius::PANEL);
         root.setAutoresizingMask(NSAutoresizingMaskOptions::ViewHeightSizable);
         root.setClipsToBounds(true);
 
@@ -574,7 +575,7 @@ impl ChatPanel {
         input_box.addSubview(&attach);
         let chips = NSStackView::new(mtm);
         chips.setOrientation(objc2_app_kit::NSUserInterfaceLayoutOrientation::Horizontal);
-        chips.setSpacing(4.0);
+        chips.setSpacing(spacing::SMALL);
         chips.setTranslatesAutoresizingMaskIntoConstraints(false);
         // When space runs out, clip the trailing tabs.
         chips.setClippingResistancePriority_forOrientation(

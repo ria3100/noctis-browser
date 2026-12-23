@@ -27,6 +27,7 @@ use super::WindowController;
 use super::toolbar::toolbar_symbol;
 use super::toolbar_button::{ButtonToolbarItem, ToolbarButton};
 use crate::downloads::{self, Entry};
+use crate::ui::tokens::spacing;
 
 pub(crate) const ITEM_DOWNLOADS: &str = "noctis.downloads";
 
@@ -47,7 +48,7 @@ const UNKNOWN_FRACTION: f64 = 0.25;
 
 const PANEL_WIDTH: f64 = 340.0;
 
-const PANEL_PADDING: f64 = 12.0;
+const PANEL_PADDING: f64 = spacing::MEDIUM;
 
 const PANEL_ROW_SPACING: f64 = 10.0;
 
@@ -348,7 +349,7 @@ impl WindowController {
         let text = NSStackView::new(mtm);
         text.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
         text.setAlignment(NSLayoutAttribute::Leading);
-        text.setSpacing(2.0);
+        text.setSpacing(spacing::TIGHT);
         let name = crate::cocoa::button(mtm, &entry.name, self, sel!(downloadsPanelRow:));
         name.setBordered(false);
         name.setAlignment(objc2_app_kit::NSTextAlignment::Left);

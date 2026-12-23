@@ -8,6 +8,7 @@ use crate::cocoa::TargetAction;
 use std::fmt::Write;
 
 use crate::ui::FloatingGlass;
+use crate::ui::tokens::{radius, spacing};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{MainThreadMarker, MainThreadOnly, sel};
@@ -22,7 +23,7 @@ pub const HEIGHT: f64 = 40.0;
 /// Inset from the page's top-right corner.
 pub const MARGIN: f64 = 10.0;
 /// Capsule shape, matching macOS 26 toolbar buttons.
-const CORNER_RADIUS: f64 = HEIGHT / 2.0;
+const CORNER_RADIUS: f64 = radius::capsule(HEIGHT);
 const FIELD_WIDTH: f64 = 190.0;
 const COUNT_WIDTH: f64 = 64.0;
 /// Short English text so it fits in `COUNT_WIDTH`.
@@ -107,7 +108,7 @@ pub fn make(
     let stack = NSStackView::stackViewWithViews(&NSArray::from_retained_slice(&views), mtm);
     stack.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
     stack.setAlignment(NSLayoutAttribute::CenterY);
-    stack.setSpacing(8.0);
+    stack.setSpacing(spacing::STANDARD);
     stack.setEdgeInsets(NSEdgeInsets {
         top: 0.0,
         left: 10.0,

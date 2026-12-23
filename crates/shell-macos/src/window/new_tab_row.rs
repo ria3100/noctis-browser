@@ -18,20 +18,20 @@ use objc2_app_kit::{
 use objc2_foundation::{NSObject, NSPoint, NSSize, NSString};
 
 use super::sidebar::{
-    FAVICON_SIZE, ROW_TITLE_GAP, TAB_ICON_LEADING, TAB_ROW_CORNER_RADIUS, TAB_ROW_HEIGHT,
-    row_title_font,
+    FAVICON_SIZE, ROW_TITLE_GAP, TAB_ICON_LEADING, TAB_ROW_HEIGHT, row_title_font,
 };
 use super::sidebar_hover::{pointer_over, row_fill, track_hover};
 use super::{WindowController, controller_for_view};
 use crate::space::{self, SpaceId};
 use crate::ui::symbol_image;
+use crate::ui::tokens::{radius, spacing};
 
 /// Height of a space's New Tab row, lower than a tab row.
 const SPACE_ROW_HEIGHT: f64 = 24.0;
 /// Size of a space's row's "+", in proportion to its text.
 const SPACE_PLUS_SYMBOL_SIZE: f64 = 11.0;
 /// The least room between the row's trailing edge and its text.
-const ROW_TEXT_INSET: f64 = 8.0;
+const ROW_TEXT_INSET: f64 = spacing::STANDARD;
 
 define_class!(
     /// Opens a new tab in its space (or, without one, in the current space) when clicked.
@@ -150,7 +150,7 @@ impl WindowController {
         view.setBoxType(NSBoxType::Custom);
         view.setTitlePosition(NSTitlePosition::NoTitle);
         view.setBorderWidth(0.0);
-        view.setCornerRadius(TAB_ROW_CORNER_RADIUS);
+        view.setCornerRadius(radius::ROW);
         view.setFillColor(&NSColor::clearColor());
         view.setContentViewMargins(NSSize::new(0.0, 0.0));
         view.setTranslatesAutoresizingMaskIntoConstraints(false);

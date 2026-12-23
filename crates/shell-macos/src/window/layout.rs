@@ -18,14 +18,13 @@ use super::responsive::Emulation;
 use super::terminal_strip::STRIP_HEIGHT;
 use crate::ui::animation_duration;
 use crate::ui::is_same_object;
+use crate::ui::tokens::{motion, spacing};
 use crate::window::sidebar::{SIDEBAR_COMPACT_WIDTH, SIDEBAR_DIVIDER_WIDTH};
 use crate::window::{TabId, WindowController};
 use crate::{find_bar, terminal};
 
 /// Gap between the page panel and the window edges, chat and terminal.
-pub(crate) const PAGE_MARGIN: f64 = 8.0;
-
-pub(crate) const PAGE_CORNER_RADIUS: f64 = 10.0;
+pub(crate) const PAGE_MARGIN: f64 = spacing::STANDARD;
 
 const TERMINAL_INSET: f64 = 6.0;
 
@@ -33,13 +32,13 @@ pub(crate) const TERMINAL_DEFAULT_HEIGHT: f64 = 280.0;
 
 pub(crate) const TERMINAL_MIN_HEIGHT: f64 = 80.0;
 
-pub(crate) const TERMINAL_ANIMATION_DURATION: f64 = 0.25;
+pub(crate) const TERMINAL_ANIMATION_DURATION: f64 = motion::STANDARD;
 
 /// Minimum page height left when the terminal is enlarged.
 pub(crate) const TERMINAL_MIN_PAGE_HEIGHT: f64 = 120.0;
 
 /// In seconds.
-pub(crate) const SIDEBAR_ANIMATION_DURATION: f64 = 0.25;
+pub(crate) const SIDEBAR_ANIMATION_DURATION: f64 = motion::STANDARD;
 
 pub(crate) const DEFAULTS_TERMINAL_HEIGHT: &str = "TerminalHeight";
 

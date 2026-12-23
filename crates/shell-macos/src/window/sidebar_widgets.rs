@@ -35,13 +35,14 @@ use super::settings_window::{Pane, Row, Section};
 use super::{TabId, WindowController};
 use crate::cocoa::{TargetAction, WebViewExt, menu_item};
 use crate::space::SpaceId;
+use crate::ui::tokens::{radius, spacing};
 use crate::ui::{secondary_symbol_button, symbol_image};
 use crate::webkit::{is_muted, is_playing_audio, set_muted, tab_label};
 
-const WIDGET_SPACING: f64 = 8.0;
+const WIDGET_SPACING: f64 = spacing::STANDARD;
 
 /// Card corner radius and fill alpha (relative to the label color).
-const WIDGET_CORNER_RADIUS: f64 = 10.0;
+const WIDGET_CORNER_RADIUS: f64 = radius::PANEL;
 const WIDGET_FILL_ALPHA: f64 = 0.06;
 
 const WIDGET_INSET: f64 = 10.0;
@@ -51,7 +52,7 @@ const WIDGET_TITLE_FONT_SIZE: f64 = 12.0;
 const WIDGET_DETAIL_FONT_SIZE: f64 = 10.0;
 
 const WIDGET_ICON_SIZE: f64 = 16.0;
-const WIDGET_ICON_GAP: f64 = 8.0;
+const WIDGET_ICON_GAP: f64 = spacing::STANDARD;
 
 const WIDGET_MAX_ROWS: usize = 4;
 
@@ -66,7 +67,7 @@ const ROW_TAG_STRIDE: isize = 1000;
 
 const CLOCK_LINES: usize = 3;
 
-const CLOCK_LINE_SPACING: f64 = 2.0;
+const CLOCK_LINE_SPACING: f64 = spacing::TIGHT;
 
 const CLOCK_FORMAT_FIELD_WIDTH: f64 = 150.0;
 
@@ -912,7 +913,10 @@ impl WindowController {
                 .constraintEqualToAnchor(&row.bottomAnchor()),
             labels
                 .trailingAnchor()
-                .constraintLessThanOrEqualToAnchor_constant(&buttons.leadingAnchor(), -4.0),
+                .constraintLessThanOrEqualToAnchor_constant(
+                    &buttons.leadingAnchor(),
+                    -spacing::SMALL,
+                ),
             buttons
                 .trailingAnchor()
                 .constraintEqualToAnchor(&row.trailingAnchor()),
@@ -935,7 +939,7 @@ impl WindowController {
     fn media_buttons(&self, entry: &Entry) -> Retained<NSStackView> {
         let mtm = self.mtm();
         let buttons = NSStackView::new(mtm);
-        buttons.setSpacing(2.0);
+        buttons.setSpacing(spacing::TIGHT);
         buttons.setTranslatesAutoresizingMaskIntoConstraints(false);
         if let Some((tab, playing, muted)) = entry.media {
             let (symbol, label) = if playing {

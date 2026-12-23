@@ -19,16 +19,16 @@ use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 use objc2_web_kit::WKWebView;
 
 use crate::cocoa::{TargetAction, WebViewExt};
+use crate::ui::tokens::{radius, spacing};
 use crate::ui::{FlippedView, round_corners, symbol_button};
 use crate::webkit::{set_device_scale_override, set_view_scale};
 use crate::window::WindowController;
-use crate::window::layout::PAGE_CORNER_RADIUS;
 
 /// Device bar height, in points.
 const BAR_HEIGHT: f64 = 40.0;
 
 /// Margin around the device screen, in points.
-const CANVAS_MARGIN: f64 = 16.0;
+const CANVAS_MARGIN: f64 = spacing::LARGE;
 
 /// Width of the width/height fields, in points.
 const SIZE_FIELD_WIDTH: f64 = 56.0;
@@ -340,7 +340,7 @@ impl WindowController {
         canvas.setBoxType(NSBoxType::Custom);
         canvas.setTitlePosition(NSTitlePosition::NoTitle);
         canvas.setBorderWidth(0.0);
-        canvas.setCornerRadius(PAGE_CORNER_RADIUS);
+        canvas.setCornerRadius(radius::PANEL);
         canvas.setFillColor(&NSColor::windowBackgroundColor());
 
         let devices = device_popup(mtm);
@@ -418,7 +418,7 @@ impl WindowController {
         let stack =
             NSStackView::stackViewWithViews(&objc2_foundation::NSArray::from_slice(&views), mtm);
         stack.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-        stack.setSpacing(8.0);
+        stack.setSpacing(spacing::STANDARD);
         stack.setTranslatesAutoresizingMaskIntoConstraints(false);
         // SAFETY: FlippedView subclasses NSView and is usable after `init`.
         let flipped: Retained<FlippedView> =
@@ -433,7 +433,7 @@ impl WindowController {
             .centerYAnchor()
             .constraintEqualToAnchor(&view.centerYAnchor())
             .setActive(true);
-        round_corners(&canvas, PAGE_CORNER_RADIUS);
+        round_corners(&canvas, radius::PANEL);
         Bar {
             view,
             devices,

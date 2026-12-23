@@ -19,17 +19,18 @@ use objc2_app_kit::{
 use objc2_foundation::{NSArray, NSCopying, NSPoint, NSRect, NSSet, NSSize, NSString};
 
 use crate::ui::symbol_image;
+use crate::ui::tokens::spacing;
 use crate::window::WindowController;
 use crate::window::toolbar_button::{ButtonToolbarItem, TOOLBAR_BUTTON_HEIGHT, ToolbarButton};
 
 /// Spacing between the left buttons, in points (button centers 31 pt apart).
-const TOOLBAR_BUTTON_SPACING: f64 = 2.0;
+const TOOLBAR_BUTTON_SPACING: f64 = spacing::TIGHT;
 
 /// Slightly wider gap between the sidebar and back buttons, in points.
 const SIDEBAR_BUTTON_SPACING: f64 = 5.0;
 
 /// Gap between the "…" button and its menu, in points.
-pub(crate) const MORE_MENU_GAP: f64 = 4.0;
+pub(crate) const MORE_MENU_GAP: f64 = spacing::SMALL;
 
 /// SF Symbols point size.
 const TOOLBAR_SYMBOL_POINT_SIZE: f64 = 13.0;

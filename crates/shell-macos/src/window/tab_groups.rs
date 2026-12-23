@@ -21,6 +21,7 @@ use objc2_foundation::{NSObject, NSPoint, NSSize, NSString};
 use super::{TabId, WindowController, all_controllers, controller_for_view, save_all_sessions};
 use crate::cocoa::{TargetAction, menu_item, set_represented_object};
 use crate::space::SpaceId;
+use crate::ui::tokens::{radius, spacing};
 use crate::ui::{is_same_object, symbol_image};
 
 /// In the space's folder.
@@ -413,7 +414,7 @@ impl WindowController {
         // SAFETY: FolderHeaderView is an NSBox subclass that is usable after init.
         let view: Retained<FolderHeaderView> =
             unsafe { msg_send![FolderHeaderView::alloc(mtm), init] };
-        view.setCornerRadius(super::sidebar::TAB_ROW_CORNER_RADIUS);
+        view.setCornerRadius(radius::ROW);
         super::sidebar_hover::track_hover(&view);
         view.setBoxType(NSBoxType::Custom);
         view.setTitlePosition(NSTitlePosition::NoTitle);
@@ -437,7 +438,7 @@ impl WindowController {
         let views: [&NSView; 3] = [&icon, &title, &chevron];
         let stack =
             NSStackView::stackViewWithViews(&objc2_foundation::NSArray::from_slice(&views), mtm);
-        stack.setSpacing(8.0);
+        stack.setSpacing(spacing::STANDARD);
         stack.setCustomSpacing_afterView(super::sidebar::ROW_TITLE_GAP, &icon);
         stack.setTranslatesAutoresizingMaskIntoConstraints(false);
         let content = view.contentView().expect("NSBox has a content view");
@@ -453,7 +454,10 @@ impl WindowController {
                 .constraintEqualToAnchor_constant(&content.leadingAnchor(), 10.0),
             stack
                 .trailingAnchor()
-                .constraintLessThanOrEqualToAnchor_constant(&content.trailingAnchor(), -8.0),
+                .constraintLessThanOrEqualToAnchor_constant(
+                    &content.trailingAnchor(),
+                    -spacing::STANDARD,
+                ),
             stack
                 .centerYAnchor()
                 .constraintEqualToAnchor(&content.centerYAnchor()),

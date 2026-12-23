@@ -8,6 +8,7 @@
 //! Rows sit in a non-key child panel so focus stays in the field; ↑↓ select, click/Enter opens.
 
 use crate::cocoa::keep_when_closed;
+use crate::ui::tokens::{radius, spacing, text};
 use std::cell::{Cell, RefCell};
 
 use objc2::rc::Retained;
@@ -25,8 +26,8 @@ pub const LIMIT: usize = 8;
 const ROW_HEIGHT: f64 = 30.0;
 const PADDING: f64 = 6.0;
 /// Gap between the address bar and the list.
-const GAP: f64 = 4.0;
-const CORNER_RADIUS: f64 = 10.0;
+const GAP: f64 = spacing::SMALL;
+const CORNER_RADIUS: f64 = radius::PANEL;
 /// Corner radius of the selected row's highlight.
 const ROW_CORNER_RADIUS: f64 = 6.0;
 const ICON_SIZE: f64 = 16.0;
@@ -150,7 +151,7 @@ impl SuggestionRow {
             suggestion.title.clone()
         };
         let label = NSTextField::labelWithString(&NSString::from_str(&title), mtm);
-        label.setFont(Some(&NSFont::systemFontOfSize(13.0)));
+        label.setFont(Some(&NSFont::systemFontOfSize(text::body())));
         label.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
         let detail = match suggestion.kind {
             Kind::Tab(_) => format!(
@@ -162,7 +163,7 @@ impl SuggestionRow {
             Kind::Bookmark | Kind::History => format!("— {}", display_url(&suggestion.text)),
         };
         let url = NSTextField::labelWithString(&NSString::from_str(&detail), mtm);
-        url.setFont(Some(&NSFont::systemFontOfSize(13.0)));
+        url.setFont(Some(&NSFont::systemFontOfSize(text::body())));
         url.setTextColor(Some(&NSColor::secondaryLabelColor()));
         url.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
         let text = NSStackView::stackViewWithViews(

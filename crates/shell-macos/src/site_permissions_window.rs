@@ -27,11 +27,12 @@ use crate::cocoa::{TargetAction, button, menu_item};
 use crate::library::index_set_to_vec;
 use crate::site_permissions::{self, Permission};
 use crate::space::{self, ProfileId, SpaceId};
+use crate::ui::tokens::spacing;
 
 /// Initial size; subviews autoresize to fit the host view.
 const PAGE_WIDTH: f64 = 870.0;
 const PAGE_HEIGHT: f64 = 400.0;
-const MARGIN: f64 = 12.0;
+const MARGIN: f64 = spacing::MEDIUM;
 const TOP_BAR_HEIGHT: f64 = 26.0;
 const BOTTOM_BAR_HEIGHT: f64 = 44.0;
 const SPACE_LABEL_WIDTH: f64 = 100.0;
@@ -398,9 +399,10 @@ impl SitePermissionsWindow {
                     label.setTranslatesAutoresizingMaskIntoConstraints(false);
                     cell.addSubview(&label);
                     for constraint in [
-                        label
-                            .leadingAnchor()
-                            .constraintEqualToAnchor_constant(&cell.leadingAnchor(), 2.0),
+                        label.leadingAnchor().constraintEqualToAnchor_constant(
+                            &cell.leadingAnchor(),
+                            spacing::TIGHT,
+                        ),
                         label
                             .trailingAnchor()
                             .constraintEqualToAnchor(&cell.trailingAnchor()),

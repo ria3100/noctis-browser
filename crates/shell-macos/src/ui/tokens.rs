@@ -1,0 +1,83 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The UI's scale of corner radii, spacing, text sizes, fills and durations.
+//!
+//! New views pick from these steps by role. A value that has to sit outside the scale stays a
+//! constant in the module that uses it, under a name that says why.
+
+pub(crate) mod radius {
+    /// Small buttons: toolbar and hover buttons.
+    pub(crate) const BUTTON: f64 = 6.0;
+    /// Rows: tabs, list rows, the address bar.
+    pub(crate) const ROW: f64 = 8.0;
+    /// Pages, panels and cards.
+    pub(crate) const PANEL: f64 = 10.0;
+
+    /// A capsule `height` tall.
+    pub(crate) const fn capsule(height: f64) -> f64 {
+        height / 2.0
+    }
+}
+
+/// Gaps, padding and insets.
+pub(crate) mod spacing {
+    /// Between a label and its description, or between buttons in a cluster.
+    pub(crate) const TIGHT: f64 = 2.0;
+    /// Between an icon or accessory and what it belongs to.
+    pub(crate) const SMALL: f64 = 4.0;
+    /// Between controls and rows, and the padding of rows and small panels.
+    pub(crate) const STANDARD: f64 = 8.0;
+    /// The padding of panels and popovers.
+    pub(crate) const MEDIUM: f64 = 12.0;
+    /// Between groups of rows, and window margins.
+    pub(crate) const LARGE: f64 = 16.0;
+    /// Between sections.
+    pub(crate) const SECTION: f64 = 24.0;
+}
+
+/// Font sizes in points.
+pub(crate) mod text {
+    use objc2_app_kit::NSFont;
+
+    /// Notes, descriptions and secondary details (11pt).
+    pub(crate) fn caption() -> f64 {
+        NSFont::smallSystemFontSize()
+    }
+
+    /// Body text and controls (13pt).
+    pub(crate) fn body() -> f64 {
+        NSFont::systemFontSize()
+    }
+
+    /// Titles of sidebar rows.
+    pub(crate) const SIDEBAR_ROW: f64 = 14.0;
+    /// Headings of a window's or column's parts.
+    pub(crate) const HEADING: f64 = 17.0;
+}
+
+/// Fills in `labelColor`, as (light, dark) alpha; `color` resolves them by theme.
+pub(crate) mod fill {
+    use objc2::rc::Retained;
+    use objc2_app_kit::NSColor;
+
+    /// Under the pointer, and the faint fill of cards and fields.
+    pub(crate) const HOVER: (f64, f64) = (0.05, 0.09);
+    /// Selected or current: the shown tab, the address bar, a pressed button.
+    pub(crate) const SELECTED: (f64, f64) = (0.10, 0.18);
+    /// Borders of fields and cards, in both themes.
+    pub(crate) const BORDER: f64 = 0.14;
+
+    pub(crate) fn color((light, dark): (f64, f64)) -> Retained<NSColor> {
+        super::super::label_fill_color(light, dark)
+    }
+}
+
+/// Animation durations in seconds; pass them through `ui::animation_duration` for Reduce Motion.
+pub(crate) mod motion {
+    /// Small moves and fades: rows sliding, highlights.
+    pub(crate) const SHORT: f64 = 0.15;
+    /// Showing and hiding columns and panels.
+    pub(crate) const STANDARD: f64 = 0.25;
+}

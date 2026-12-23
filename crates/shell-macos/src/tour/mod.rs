@@ -29,6 +29,7 @@ use objc2_foundation::{
 use url::Url;
 
 use crate::ui::animation_duration;
+use crate::ui::tokens::spacing;
 
 /// Raise to show a revised tour once to everyone who saw an older one.
 const TOUR_VERSION: isize = 1;
@@ -54,8 +55,8 @@ const DOT_CENTER_Y: f64 = 30.0;
 const DOT_INACTIVE_ALPHA: f64 = 0.25;
 
 /// Bottom bar buttons: horizontal inset, spacing, and width.
-const BAR_INSET: f64 = 24.0;
-const BAR_BUTTON_SPACING: f64 = 12.0;
+const BAR_INSET: f64 = spacing::SECTION;
+const BAR_BUTTON_SPACING: f64 = spacing::MEDIUM;
 const BAR_BUTTON_WIDTH: f64 = 96.0;
 
 /// Fade-in duration of a page when the step changes.

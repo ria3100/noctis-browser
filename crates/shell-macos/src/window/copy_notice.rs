@@ -16,11 +16,12 @@ use objc2_foundation::{NSArray, NSEdgeInsets, NSPoint, NSRect, NSSize, NSString,
 use super::WindowController;
 use crate::cocoa::WebViewExt;
 use crate::ui::FloatingGlass;
+use crate::ui::tokens::{radius, spacing};
 
 const HEIGHT: f64 = 32.0;
 /// Inset from the page's top edge.
 const MARGIN: f64 = 10.0;
-const CORNER_RADIUS: f64 = HEIGHT / 2.0;
+const CORNER_RADIUS: f64 = radius::capsule(HEIGHT);
 const DONE_SYMBOL: &str = "checkmark.circle.fill";
 const HINT_SYMBOL: &str = "info.circle.fill";
 const FAILED_SYMBOL: &str = "exclamationmark.triangle.fill";
@@ -167,7 +168,7 @@ fn make(mtm: MainThreadMarker) -> CopyNotice {
     stack.setSpacing(6.0);
     stack.setEdgeInsets(NSEdgeInsets {
         top: 0.0,
-        left: 12.0,
+        left: spacing::MEDIUM,
         bottom: 0.0,
         right: 14.0,
     });

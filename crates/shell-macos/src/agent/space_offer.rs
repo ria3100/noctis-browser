@@ -19,12 +19,13 @@ use objc2_app_kit::{
 use objc2_foundation::{NSEdgeInsets, NSObject, NSObjectProtocol, NSSize, NSString};
 
 use crate::space::{self, ProfileId};
+use crate::ui::tokens::spacing;
 
 /// Width of the choices under the message.
 const ACCESSORY_WIDTH: f64 = 300.0;
 /// Indent of the note under the second choice, to line up with its title.
 const NOTE_INDENT: f64 = 22.0;
-const ROW_SPACING: f64 = 8.0;
+const ROW_SPACING: f64 = spacing::STANDARD;
 
 /// The profile and the option, as shown, allowed for the program.
 pub(super) struct Answer {

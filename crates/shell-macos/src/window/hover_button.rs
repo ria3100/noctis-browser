@@ -19,10 +19,11 @@ use objc2_app_kit::{
 use objc2_foundation::{NSObject, NSPoint, NSRect, NSSize, NSString};
 
 use crate::cocoa::TargetAction;
+use crate::ui::tokens::radius;
 
 /// Side of the background, and of the tab rows' buttons.
 pub(crate) const HOVER_BUTTON_SIZE: f64 = 22.0;
-const CORNER_RADIUS: f64 = 6.0;
+const CORNER_RADIUS: f64 = radius::BUTTON;
 /// Background alpha under the pointer and while pressed, applied to the label color.
 const HOVER_ALPHA: f64 = 0.1;
 const PRESSED_ALPHA: f64 = 0.18;

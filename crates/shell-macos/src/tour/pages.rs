@@ -19,6 +19,7 @@ use super::{ClientRow, TourController, WINDOW_WIDTH, preview};
 use crate::agent::client_config::{self, Client};
 use crate::cocoa::button;
 use crate::ui::form;
+use crate::ui::tokens::{spacing, text};
 use crate::ui::{FlippedView, symbol_image};
 
 pub(super) const BUTTON_HEIGHT: f64 = 32.0;
@@ -27,10 +28,9 @@ pub(super) const BUTTON_HEIGHT: f64 = 32.0;
 const PAGE_INSET: f64 = 64.0;
 
 /// Header: title top and font size, message font size and gap below the title.
-const TITLE_TOP: f64 = 12.0;
+const TITLE_TOP: f64 = spacing::MEDIUM;
 const TITLE_FONT_SIZE: f64 = 26.0;
-const MESSAGE_FONT_SIZE: f64 = 13.0;
-const MESSAGE_GAP: f64 = 8.0;
+const MESSAGE_GAP: f64 = spacing::STANDARD;
 
 /// Top of the content below the header.
 const CONTENT_TOP: f64 = 112.0;
@@ -54,10 +54,9 @@ const PREVIEW_HEIGHT: f64 = 230.0;
 /// Welcome and done pages: icon size and top, gaps between the stacked items.
 const ICON_SIZE: f64 = 112.0;
 const ICON_TOP: f64 = 40.0;
-const STACK_GAP: f64 = 16.0;
+const STACK_GAP: f64 = spacing::LARGE;
 const CENTERED_TEXT_WIDTH: f64 = 560.0;
 const LARGE_BUTTON_WIDTH: f64 = 180.0;
-const HINT_FONT_SIZE: f64 = 11.0;
 
 /// Done page tips: icon size and spacing.
 const TIP_ICON_SIZE: f64 = 18.0;
@@ -145,12 +144,7 @@ fn header(page: &NSView, title: &str, message: &str) {
     let width = WINDOW_WIDTH - PAGE_INSET * 2.0;
     let title = label(mtm, title, &NSFont::boldSystemFontOfSize(TITLE_FONT_SIZE));
     place(&title, page, PAGE_INSET, TITLE_TOP, None);
-    let message = wrapping_label(
-        mtm,
-        message,
-        &NSFont::systemFontOfSize(MESSAGE_FONT_SIZE),
-        width,
-    );
+    let message = wrapping_label(mtm, message, &NSFont::systemFontOfSize(text::body()), width);
     message.setTextColor(Some(&NSColor::secondaryLabelColor()));
     message.setTranslatesAutoresizingMaskIntoConstraints(false);
     page.addSubview(&message);
@@ -298,7 +292,7 @@ impl TourController {
         let message = wrapping_label(
             mtm,
             &tr!("tour-welcome-message"),
-            &NSFont::systemFontOfSize(MESSAGE_FONT_SIZE + 1.0),
+            &NSFont::systemFontOfSize(text::body() + 1.0),
             CENTERED_TEXT_WIDTH,
         );
         message.setAlignment(NSTextAlignment::Center);
@@ -311,7 +305,7 @@ impl TourController {
             } else {
                 tr!("tour-welcome-hint-later")
             },
-            &NSFont::systemFontOfSize(HINT_FONT_SIZE),
+            &NSFont::systemFontOfSize(text::caption()),
         );
         hint.setTextColor(Some(&NSColor::tertiaryLabelColor()));
         centered_stack(page, &[&icon, &title, &message, &start, &hint]);
@@ -326,7 +320,7 @@ impl TourController {
             let none = wrapping_label(
                 mtm,
                 &tr!("tour-import-none"),
-                &NSFont::systemFontOfSize(MESSAGE_FONT_SIZE),
+                &NSFont::systemFontOfSize(text::body()),
                 NARROW_WIDTH,
             );
             none.setTextColor(Some(&NSColor::secondaryLabelColor()));
@@ -338,7 +332,7 @@ impl TourController {
         let controls = NSStackView::new(mtm);
         controls.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
         controls.setAlignment(NSLayoutAttribute::Leading);
-        controls.setSpacing(12.0);
+        controls.setSpacing(spacing::MEDIUM);
         controls.addArrangedSubview(&card);
         card.widthAnchor()
             .constraintEqualToConstant(NARROW_WIDTH)
@@ -351,7 +345,7 @@ impl TourController {
                 crate::cocoa::add_popup_item(&popup, &name);
             }
             let line = NSStackView::new(mtm);
-            line.setSpacing(8.0);
+            line.setSpacing(spacing::STANDARD);
             line.addArrangedSubview(&NSTextField::labelWithString(
                 &NSString::from_str(&tr!("tour-import-profile")),
                 mtm,
@@ -375,7 +369,7 @@ impl TourController {
         let status = wrapping_label(
             mtm,
             "",
-            &NSFont::systemFontOfSize(MESSAGE_FONT_SIZE - 1.0),
+            &NSFont::systemFontOfSize(text::body() - 1.0),
             NARROW_WIDTH,
         );
         status.setTextColor(Some(&NSColor::secondaryLabelColor()));
@@ -412,9 +406,9 @@ impl TourController {
         list.setAlignment(NSLayoutAttribute::Leading);
         list.setSpacing(10.0);
         list.setEdgeInsets(objc2_foundation::NSEdgeInsets {
-            top: 12.0,
+            top: spacing::MEDIUM,
             left: form::ROW_HORIZONTAL_INSET,
-            bottom: 12.0,
+            bottom: spacing::MEDIUM,
             right: form::ROW_HORIZONTAL_INSET,
         });
         // Radio buttons with the same superview and action form a group (arrow keys, VoiceOver).
@@ -780,7 +774,7 @@ impl TourController {
         let message = label(
             mtm,
             &tr!("tour-done-message"),
-            &NSFont::systemFontOfSize(MESSAGE_FONT_SIZE + 1.0),
+            &NSFont::systemFontOfSize(text::body() + 1.0),
         );
         message.setTextColor(Some(&NSColor::secondaryLabelColor()));
         let tips = NSStackView::new(mtm);
@@ -810,7 +804,7 @@ impl TourController {
             line.addArrangedSubview(&wrapping_label(
                 mtm,
                 &text,
-                &NSFont::systemFontOfSize(MESSAGE_FONT_SIZE),
+                &NSFont::systemFontOfSize(text::body()),
                 CENTERED_TEXT_WIDTH - TIP_ICON_SIZE - 10.0,
             ));
             tips.addArrangedSubview(&line);

@@ -19,12 +19,13 @@ use objc2_foundation::{NSArray, NSEdgeInsets, NSPoint, NSRect, NSSize, NSString}
 use super::WindowController;
 use crate::agent::SessionId;
 use crate::ui::FloatingGlass;
+use crate::ui::tokens::{radius, spacing};
 
 const HEIGHT: f64 = 40.0;
 const MAX_WIDTH: f64 = 640.0;
 /// Inset from the page's top edge and sides.
 const MARGIN: f64 = 10.0;
-const CORNER_RADIUS: f64 = HEIGHT / 2.0;
+const CORNER_RADIUS: f64 = radius::capsule(HEIGHT);
 const SYMBOL: &str = "hand.raised.fill";
 /// Seconds the buttons ignore clicks after a confirmation appears in the bar, so a click meant
 /// for the previous one (or for the page) cannot answer it unseen.
@@ -229,12 +230,12 @@ fn make(mtm: MainThreadMarker, target: &WindowController) -> ApprovalBar {
     let stack = NSStackView::stackViewWithViews(&NSArray::from_retained_slice(&views), mtm);
     stack.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
     stack.setAlignment(NSLayoutAttribute::CenterY);
-    stack.setSpacing(8.0);
+    stack.setSpacing(spacing::STANDARD);
     stack.setEdgeInsets(NSEdgeInsets {
         top: 0.0,
         left: 14.0,
         bottom: 0.0,
-        right: 8.0,
+        right: spacing::STANDARD,
     });
     stack.setTranslatesAutoresizingMaskIntoConstraints(false);
     content.addSubview(&stack);

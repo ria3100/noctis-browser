@@ -9,6 +9,7 @@
 
 use crate::cocoa::{TargetAction, button, menu_item};
 use crate::space::{ProfileId, SpaceId};
+use crate::ui::tokens::spacing;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 
@@ -33,7 +34,7 @@ use objc2_foundation::{
 
 const WINDOW_WIDTH: f64 = 680.0;
 const WINDOW_HEIGHT: f64 = 460.0;
-const MARGIN: f64 = 12.0;
+const MARGIN: f64 = spacing::MEDIUM;
 const SEARCH_HEIGHT: f64 = 24.0;
 const BOTTOM_BAR_HEIGHT: f64 = 44.0;
 /// History entries loaded at a time; more load when scrolling near the end.

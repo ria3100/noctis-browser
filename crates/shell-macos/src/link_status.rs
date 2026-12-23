@@ -5,6 +5,7 @@
 //! Liquid Glass overlay at the bottom left of the page showing the hovered link's URL.
 
 use crate::ui::FloatingGlass;
+use crate::ui::tokens::{radius, spacing};
 use objc2::rc::Retained;
 use objc2::{MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{NSColor, NSFont, NSLineBreakMode, NSTextField, NSView};
@@ -14,15 +15,15 @@ use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 pub const HEIGHT: f64 = 26.0;
 
 /// Inset from the page's bottom-left corner.
-pub const MARGIN: f64 = 8.0;
+pub const MARGIN: f64 = spacing::STANDARD;
 
 /// Maximum width as a fraction of the page width; longer URLs are truncated in the middle.
 pub const MAX_WIDTH_RATIO: f64 = 0.6;
 
-const PADDING: f64 = 12.0;
+const PADDING: f64 = spacing::MEDIUM;
 
 /// Capsule shape, matching the find bar.
-const CORNER_RADIUS: f64 = HEIGHT / 2.0;
+const CORNER_RADIUS: f64 = radius::capsule(HEIGHT);
 
 pub struct LinkStatus {
     pub glass: FloatingGlass,

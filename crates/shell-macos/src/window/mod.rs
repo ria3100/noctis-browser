@@ -92,7 +92,6 @@ pub(crate) use browser_import::{
     detect_sources, import_everything, open_full_disk_access, source_name,
 };
 pub(crate) use downloads_page::{download_web_view, downloads_changed};
-pub(crate) use layout::PAGE_CORNER_RADIUS;
 pub(crate) use new_tab_page::shortcuts_changed;
 pub(crate) use recipes::{
     fill_recipe_menu, open_agent_session, start_scheduler as start_recipe_scheduler,
@@ -224,6 +223,7 @@ use crate::app::{open_browser_window, save_all_sessions};
 use crate::pdf::write_pdf;
 use crate::site_permissions::{self, Permission};
 use crate::space::{DataScope, Scope, SpaceId};
+use crate::ui::tokens::radius;
 use crate::ui::{self, FlippedView, is_same_object};
 use crate::webkit::{blocked_port_of, responds_to, show_blocked_port_page};
 use crate::webkit::{
@@ -3162,7 +3162,7 @@ impl WindowController {
 
         // Web view area: a rounded panel slightly inset from the window (positioned in layout_content).
         let container = NSView::initWithFrame(NSView::alloc(mtm), bounds);
-        ui::round_corners(&container, layout::PAGE_CORNER_RADIUS);
+        ui::round_corners(&container, radius::PANEL);
         root.addSubview(&container);
 
         // Toolbar background blur, above the page (height set in layout_content).

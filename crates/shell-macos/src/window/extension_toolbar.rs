@@ -22,6 +22,7 @@ use super::toolbar::toolbar_symbol;
 use super::toolbar_button::{ButtonToolbarItem, TOOLBAR_BUTTON_HEIGHT, ToolbarButton};
 use crate::cocoa::{TargetAction, WebViewExt, menu_item};
 use crate::extensions::{self, Installed};
+use crate::ui::tokens::spacing;
 
 pub(crate) const ITEM_EXTENSIONS: &str = "noctis.extensions";
 
@@ -31,7 +32,7 @@ const EXTENSIONS_WANT_SITE_SYMBOL: &str = "puzzlepiece.extension.fill";
 
 const EXTENSION_ICON_SIZE: f64 = 16.0;
 
-const EXTENSION_BUTTON_SPACING: f64 = 2.0;
+const EXTENSION_BUTTON_SPACING: f64 = spacing::TIGHT;
 
 impl WindowController {
     pub(crate) fn make_extensions_item(&self, identifier: &NSString) -> Retained<NSToolbarItem> {

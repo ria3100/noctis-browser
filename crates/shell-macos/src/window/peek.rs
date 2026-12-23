@@ -30,10 +30,10 @@ use objc2_web_kit::{
 };
 use url::Url;
 
-use super::layout::PAGE_CORNER_RADIUS;
 use super::tabs::Activation;
 use super::{WindowController, controller_for_view};
 use crate::cocoa::{NavigationActionExt, NavigationResponseExt, WebViewExt, button};
+use crate::ui::tokens::radius;
 use crate::ui::{round_corners, symbol_button};
 
 /// Key code of Esc.
@@ -318,12 +318,12 @@ impl WindowController {
         overlay.setBoxType(NSBoxType::Custom);
         overlay.setTitlePosition(NSTitlePosition::NoTitle);
         overlay.setBorderWidth(0.0);
-        overlay.setCornerRadius(PAGE_CORNER_RADIUS);
+        overlay.setCornerRadius(radius::PANEL);
         overlay.setContentViewMargins(NSSize::new(0.0, 0.0));
         overlay.setFillColor(&NSColor::blackColor().colorWithAlphaComponent(DIM_ALPHA));
 
         let card = NSView::new(mtm);
-        round_corners(&card, PAGE_CORNER_RADIUS);
+        round_corners(&card, radius::PANEL);
         let header = NSVisualEffectView::new(mtm);
         header.setMaterial(NSVisualEffectMaterial::HeaderView);
         let title = NSTextField::labelWithString(&NSString::from_str(""), mtm);

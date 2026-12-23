@@ -23,13 +23,14 @@ use objc2_web_kit::{
 };
 
 use crate::space::{ProfileId, SpaceId};
+use crate::ui::tokens::spacing;
 use crate::window::WindowController;
 
 const ACCESSORY_WIDTH: f64 = 280.0;
 const ROW_HEIGHT: f64 = 24.0;
 const POPUP_HEIGHT: f64 = 26.0;
 /// Space between the checkboxes and the period.
-const GAP: f64 = 8.0;
+const GAP: f64 = spacing::STANDARD;
 
 /// What to clear; the dialog starts with these checked.
 #[derive(Clone, Copy)]

@@ -23,9 +23,7 @@ use objc2_app_kit::{
 use objc2_foundation::{NSNotification, NSNotificationCenter, NSObjectProtocol, NSPoint, NSRect};
 
 use super::WindowController;
-
-/// Fill alpha a row gains under the pointer, in light and dark mode.
-pub(crate) const HOVER_FILL_ALPHA: (f64, f64) = (0.05, 0.09);
+use crate::ui::tokens::fill;
 
 /// A row's fill: `base` (light and dark alpha) for a selected or current row, plus the hover fill
 /// under the pointer.
@@ -36,7 +34,7 @@ pub(crate) fn row_fill(base: Option<(f64, f64)>, hovered: bool) -> Retained<NSCo
 }
 
 fn fill_alphas(base: Option<(f64, f64)>, hovered: bool) -> Option<(f64, f64)> {
-    let hover = hovered.then_some(HOVER_FILL_ALPHA);
+    let hover = hovered.then_some(fill::HOVER);
     match (base, hover) {
         (Some(base), Some(hover)) => Some((base.0 + hover.0, base.1 + hover.1)),
         (Some(alphas), None) | (None, Some(alphas)) => Some(alphas),
