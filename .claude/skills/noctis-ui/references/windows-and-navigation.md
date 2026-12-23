@@ -27,17 +27,17 @@ make the page a rounded panel slightly smaller than the window, and surround it 
 
 **Noctis implementation** (`window/toolbar.rs`)
 - Items: `ITEM_NAVIGATION` (left; a single item with the sidebar, back, forward, and reload buttons in an `NSStackView`),
-  `ITEM_ADDRESS` (center, `setCenteredItemIdentifiers`), `ITEM_EXTENSIONS` (web extensions: the puzzle button plus buttons for extensions set to show in the toolbar (「ツールバーに表示」); the whole item is hidden when no extensions are installed; the puzzle symbol switches to `puzzlepiece.extension.fill` in the accent color while an extension limited to allowed sites asks for the current site (`refresh_extension_site_mark`); `window/extension_toolbar.rs`), `ITEM_DOWNLOADS` (hidden unless a download is running or paused, or one ended within the last hour; a `DownloadRing` drawn over the icon shows overall progress; clicking shows an `NSPopover` with recent downloads (row buttons: pause and stop while running, resume and stop while paused, retry when failed, Show in Finder when finished) and Show All Downloads (「すべてのダウンロードを表示」); `window/downloads_button.rs`), `ITEM_CHAT` (toggles the agent column; accent color while open; not present in private windows), `ITEM_MORE` (far right; shows a menu below the button).
+  `ITEM_ADDRESS` (center, `setCenteredItemIdentifiers`), `ITEM_EXTENSIONS` (web extensions: the puzzle button plus buttons for extensions set to show in the toolbar (「ツールバーに表示」); the whole item is hidden when no extensions are installed; the puzzle symbol switches to `puzzlepiece.extension.fill` while an extension limited to allowed sites asks for the current site (`refresh_extension_site_mark`); `window/extension_toolbar.rs`), `ITEM_DOWNLOADS` (hidden unless a download is running or paused, or one ended within the last hour; a `DownloadRing` drawn over the icon shows overall progress; clicking shows an `NSPopover` with recent downloads (row buttons: pause and stop while running, resume and stop while paused, retry when failed, Show in Finder when finished) and Show All Downloads (「すべてのダウンロードを表示」); `window/downloads_button.rs`), `ITEM_CHAT` (toggles the agent column; the selected fill while open (`IconButton::set_on`); not present in private windows), `ITEM_MORE` (far right; shows a menu below the button).
 - Address field text is white in the dark theme (`ui::appearance_color`; the standard color leans gray). In Split View, the capsule for the side that is not the target of actions stays `secondaryLabelColor`.
 - The lock button opens the security info sheet (`present_security_info`, `security.rs`); its accessory view (`window/site_info.rs`) lists the site's permissions, each label with a 140pt popup (Ask / Allow / Don't Allow) that applies on change.
-- At the right end of the address bar (`window/address_bar.rs`), an `NSStackView` holds the Add to Noctis button (`window/extension_store.rs`; accent-tinted, shown on Chrome Web Store extension pages), the blocked pop-ups button (`window/popups.rs`; shown when the page's pop-ups were blocked, opens a menu to open one or always allow the site), the key (opens the Passwords app), translate, the ad-block shield, and the star (bookmark)
+- At the right end of the address bar (`window/address_bar.rs`), an `NSStackView` holds the Add to Noctis button (`window/extension_store.rs`; in the text color, shown on Chrome Web Store extension pages), the blocked pop-ups button (`window/popups.rs`; shown when the page's pop-ups were blocked, opens a menu to open one or always allow the site), the key (opens the Passwords app), translate, the ad-block shield, and the star (bookmark)
   (`secondary_symbol_button`; hidden on pages where they don't apply, and the stack closes the gap). Translate shows only for a page in another language than `translate::preferred_language()` and while translating or translated (`window/page_language.rs`: `PAGE_TEXT_SAMPLE` reads up to 600 characters of text nodes in the client world after loading and same-document changes, `classify` needs `MIN_SAMPLE_LETTERS`, `RETRY_DELAYS` for later text, only the active tab, results per tab dropped on commit). Translate is tinted
-  with the accent color while translating and after translation, and stays tinted while the tab keeps translating
+  in the text color while translating and after translation, and stays tinted while the tab keeps translating
   the pages it moves to (even on a page skipped because it is already in the target language). The shield toggles per domain of the current page and shows `shield.slash` when blocking is off; otherwise it shows only after an ad was blocked on the page (`window/ad_blocks.rs`: the private `_webView:contentRuleListWithIdentifier:performedAction:forURL:` with `blockedLoad`, ad lists by identifier and the built-in list by `content_blocker::is_ad_host`; cleared on commit, kept per back/forward item).
   The key (`key`, `window/passwords.rs`) appears only when the page has an `input[type=password]`. A script running in the client world
   (`MutationObserver`) watches for such fields and reports changes via `noctisPasswordField`. It also checks on load completion (for pages restored from cache).
   `setDisplayMode(IconOnly)`.
-- Buttons are `toolbar_button::ToolbarButton` (29pt square, borderless; on hover, draws a rounded background centered on the icon).
+- Buttons are `toolbar_button::toolbar_button`, an `IconButton` 29pt square whose background is centered on the icon.
   Separate items would get wide spacing from the toolbar, so the left buttons are grouped into one item to control spacing.
 - AppKit does not validate items containing buttons. `ButtonToolbarItem`'s `validate` queries
   `WindowController::toolbar_button_state` with the button's `identifier` (`ITEM_BACK`, etc.).
@@ -85,8 +85,8 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   the clock style in `SidebarClock` (JSON); both are changed in the "Appearance" settings pane (「外観」) and the context menu.
   Show, hide, and compact transitions animate over `SIDEBAR_ANIMATION_DURATION` (0.25 s).
 - Rows are `TAB_ROW_HEIGHT` (32pt). The selected row is filled with `fill::SELECTED` (`fill::color` follows the theme; the Split View group background uses `fill::HOVER`).
-  The close button (× at `TAB_CLOSE_SYMBOL_SIZE` 14pt in a `HoverButton`; terminal strip items use 10pt) appears only on the hovered row (`NSTrackingArea` with `InVisibleRect`, `hovered_tab`) (`refresh_row_close`). The audio button left of it is a `HoverButton` too.
-  `HoverButton` (`window/hover_button.rs`) is the shared button with a background under the pointer: `labelColor` at 0.1 (0.18 while pressed, also while its context menu is open at 0.1), `HOVER_BUTTON_SIZE` (22pt) square with 6pt corners, centered and narrowed to the button when that is smaller; `new` tints its symbol `secondaryLabelColor`, `labelColor` under the pointer; `sync_hover` fixes the state after the button moves under the pointer. The tab rows' × and audio buttons, the compact close badge, the space dots and the dots' "+" use it.
+  The close button (× at `TAB_CLOSE_SYMBOL_SIZE` 14pt in an `IconButton`; terminal strip items use 10pt) appears only on the hovered row (`NSTrackingArea` with `InVisibleRect`, `hovered_tab`) (`refresh_row_close`). The audio button left of it is an `IconButton` too.
+  `IconButton` (`ui/icon_button.rs`, the icon button of docs/DESIGN.md) is the shared button with a background under the pointer: `icon_button::SIZE` (22pt) square with `radius::BUTTON` corners, centered and narrowed to the button when that is smaller (`set_background` for another size or centering on the image); `new` tints its symbol `secondary_text`, `text` under the pointer; `set_on` keeps the selected fill for a toggle; `sync_hover` fixes the state after the button moves under the pointer; `set_press_handler` runs before the click (the space dots' drag). The toolbar, the find bar, the tab rows' × and audio buttons, the compact close badge, the space dots and the dots' "+" use it.
   When the agent is operating a tab or the tab's chat is replying, a yellow dot (`window/tab_activity.rs`, 7pt diameter, `systemYellowColor`)
   replaces the close button unless the row is hovered, blinking between opacity 1 and 0.25 every 0.8 s
   (no blinking with Reduce Motion). Pinned rows show the dot instead of the pin while active.
@@ -97,7 +97,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   Titles (`window/fading_title.rs`, `FadingTitle`) run under the trailing controls to the row's edge and fade out over 20pt instead of ending in "…";
   the fade ends 24pt before the edge while the close button, pin or dot shows, 48pt when the audio button shows too (`refresh_row_close`).
   Row titles are 14pt (`ROW_TITLE_FONT_SIZE`, `row_title_font`), as are a private window's "New Tab" row and folder and site stack header titles. Rows are 8pt apart (`TAB_LIST_SPACING`); titles start `ROW_TITLE_GAP` (12pt) after the icon, as in "New Tab", folder and site stack headers, so they line up.
-  Clickable rows under the pointer get a faint fill (`window/sidebar_hover.rs`: `fill::HOVER`, added by `row_fill` to the active row's fill): tab rows, space headers whose click does something, folder and site stack headers, and New Tab rows. `refresh_sidebar_hover` checks every row and `HoverButton` against the pointer (`pointer_over`: inside the view's bounds and its visible rect, with no other window on top) on enter and exit, after `refresh_tab_list`, while the list scrolls (`observe_tab_list_scroll`), after their menus close (`didCloseMenu:withEvent:`) and when the window's key state changes. Use `track_hover` and call it from new clickable sidebar rows. Views with an `InVisibleRect` tracking area clip to their bounds (`setClipsToBounds(true)`): otherwise their visible rect, and with it the tracked area, reaches out to the clipping ancestor's.
+  Clickable rows under the pointer get a faint fill (`ui::row::fill` / `ui::row::selected_fill`: `fill::HOVER`, added to the selected fill on the active row): tab rows, space headers whose click does something, folder and site stack headers, and New Tab rows. `refresh_sidebar_hover` (`window/sidebar_hover.rs`) checks every row and `IconButton` against the pointer (`ui::hover::pointer_over`: inside the view's bounds and its visible rect, with no other window on top) on enter and exit, after `refresh_tab_list`, while the list scrolls (`observe_tab_list_scroll`), after their menus close (`didCloseMenu:withEvent:`) and when the window's key state changes. Use `ui::hover::track_hover` and call it from new clickable sidebar rows. Views with an `InVisibleRect` tracking area clip to their bounds (`setClipsToBounds(true)`): otherwise their visible rect, and with it the tracked area, reaches out to the clipping ancestor's.
   In compact mode, the hovered row shows an × on a round base (`COMPACT_CLOSE_SIZE` 14pt, `windowBackgroundColor`) at the top-left corner of the favicon.
 - Tabs are grouped by space (`window/spaces.rs`). Each window has a current space (`noctis_core::tab_layout::Layout::current`,
   switched by `switch_space` in `window/space_switch.rs`), and the sidebar lists the spaces `space::shown_spaces` returns
@@ -118,14 +118,14 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   the tab list (the list ends above it), so it neither scrolls nor slides with swipes, and is updated with the dots by `refresh_space_strip`.
   Right-click gives `profile_context_menu`; VoiceOver reads it as static text, `spaces-profile-name-accessibility` ("Main, profile").
 - Space dots (`window/space_strip.rs`, `SPACE_STRIP_HEIGHT` 30pt) sit between the tab list and the widgets: a horizontal NSScrollView of
-  `SpaceDot`s (`window/space_dot.rs`: a dot `NSBox` centered in a `HoverButton` as tall as the row) with `PROFILE_GAP` (8pt) more between
+  `SpaceDot`s (`window/space_dot.rs`: a dot `NSBox` centered in an `IconButton` as tall as the row) with `PROFILE_GAP` (8pt) more between
   profiles. What it lists is `space_nav::strip_entries` (core), and nothing when that is one dot (`shown_entries`): a profile in the
   all-spaces view with more than one space is one dot. Pressing it goes to the current space if it is in the profile, else
   `space_in_profile` with the recent spaces (as `step` does); the button tag is the item's position. `dot_layout` gives each button the
   row's width divided among the dots (floored): at `LARGE_MIN_CELL` (32pt) or more all dots are 8pt, below it only the current and marked
   ones (others 4pt), and below `SMALL_MIN_CELL` (17pt) the buttons stay that wide and the row scrolls. Dots are `labelColor` at 0.3, the
   current one 0.42; a mark colors the dot (`Dot::Attention` accent, `Dot::Busy` blinking `systemYellowColor`, `Dot::Unread` a 1.5pt ring)
-  at 0.6, or 1.0 on the current space's. "+" (`newSpace:`, a 28pt `HoverButton`) sits outside the scroll view, centered `NEW_SPACE_CENTER_INSET` (24pt) from the sidebar's trailing
+  at 0.6, or 1.0 on the current space's. "+" (`newSpace:`, a 28pt `IconButton`) sits outside the scroll view, centered `NEW_SPACE_CENTER_INSET` (24pt) from the sidebar's trailing
   edge to line up with the headers' dots; the row ends `NEW_SPACE_GAP` before it (`beside_add`). In the compact sidebar the row and "+"
   hide, and the headers' initials show the marks. The current dot has `accessibilitySelected`. Each dot shows one mark
   (`space_mark`; a profile's the strongest of its spaces', `stronger`): `Dot::Attention` (an agent awaiting confirmation, `agent::awaits_approval`, or a terminal needing attention), else `Dot::Busy`,
@@ -135,7 +135,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   New Space… (`newSpaceInProfile:`) and Show All Spaces | Edit Profile… | Delete Profile…, all tagged with its first space's
   index; the scroll view, its document and "+" share `space_strip_menu` (New Space…, Show All Spaces for the current profile).
 - Reordering spaces (`window/space_order.rs`, `Registry::move_space` in core): only within a profile. Presses on a space's dot
-  (`HoverButton::set_reorders_spaces`, `press_space_dot`) and on an all-spaces header (`press_space_header`) are followed to their release by
+  (`IconButton::set_press_handler` with `space_order::press_space_dot`) and on an all-spaces header (`press_space_header`) are followed to their release by
   `press_drag::follow` (`window/press_drag.rs`), which starts a drag after `TAB_DRAG_THRESHOLD` along the row (sideways for dots, vertical for
   headers), runs periodic updates for scrolling at the ends, and cancels on Esc; a press released earlier is a click. A dot drag hides the dot,
   moves its image along the row and rearranges the profile's dots in the stack (animated like tab rows, `TAB_MOVE_ANIMATION_DURATION`), scrolling
@@ -200,7 +200,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   (`spaces::add_groups` builds grouped menus). The same action uses the same `menu-*` string as the menu bar and the "…" menu.
 - Tab row context menu (`tab_context_menu`, `window/split.rs`): page items first (`add_tab_page_items`, `window/tab_menu.rs`: reload, duplicate, copy page URL, add/remove bookmark, mute/unmute) and Split View | pin, folder, sleep | close.
   A site group header: Move to New Folder, Never Group This Site | Close All. History and bookmark lists (`library.rs`): open, copy URL | delete (history) or rename | delete (bookmarks).
-- Split View (`window/split.rs`): starting it (View > Split View, ⌃⌘V, which also ends it; View > Exit Split View) opens a new tab to the right of the current tab and pairs them (the new tab page overlays only the right side). Dragging a sidebar tab onto the outer `PAGE_EDGE_FRACTION` of the page (`window/tab_drag.rs`) highlights the half it will take with an accent-tinted `NSBox` and pairs it with the tab shown before the drag.
+- Split View (`window/split.rs`): starting it (View > Split View, ⌃⌘V, which also ends it; View > Exit Split View) opens a new tab to the right of the current tab and pairs them (the new tab page overlays only the right side). Dragging a sidebar tab onto the outer `PAGE_EDGE_FRACTION` of the page (`window/tab_drag.rs`) highlights the half it will take with an `NSBox` at the selected fill and pairs it with the tab shown before the drag.
   Each tab's web view lives in a per-tab container (`tab_host` in `tabs.rs`) placed on the panel; in Split View the containers occupy the left and right halves of the panel
   (because the Web Inspector is positioned to match the web view's parent size; show/hide and corner rounding are also applied to the container).
   The docked Web Inspector resizes an empty `InspectorSlot` in the container instead of the web view (private `_setInspectorAttachmentView:`),
@@ -213,7 +213,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   Dragging one row onto the other swaps left and right (`swap_split_by_drag` in `tab_drag.rs`).
   Dragging outside the pair (another row, a folder header, the list end) ends Split View and moves the tab there (`move_dragged_tab`).
   Dropping onto the middle of another tab row (within `TAB_MERGE_ZONE` of its center) pairs that tab (left) with the dragged tab (right).
-  While hovering, the row gets an accent-colored outline (`mark_merge_target`); other rows only shift once the drag image's center passes their middle. Switching to a paired tab
+  While hovering, the row gets an outline in the text color (`mark_merge_target`); other rows only shift once the drag image's center passes their middle. Switching to a paired tab
   inside a collapsed folder expands the folder (`reveal_tab_group`). Split View is ended from the row context menu. The toolbar address bar is split
   left/right inside a container (`AddressHolder` in `split_address.rs`) (treating the pages as 50:50, each placed directly above its page; if they overlap the toolbar's left or right buttons, they shrink while staying centered),
   with the real address bar on the side that is the target of actions and a URL-only capsule (`PeerAddress`; clicking switches to that side) on the other.
@@ -286,7 +286,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   its menu lists them under a disabled "N hidden tabs" header (「非表示のタブ（N 件）」), and choosing one moves it into the sidebar and selects it.
   Hidden tabs are listed after the shown tabs (`Layout::order`), so code that zips `tabs` with the sidebar rows skips them; they are not saved in the session.
   A pending confirmation for a hidden tab has a "Show Tab" (「タブを表示」) link on its card.
-  The right-end buttons use the same `ToolbarButton` and `toolbar_symbol` as the toolbar (background appears on hover).
+  The right-end buttons use the same `toolbar_button` and `toolbar_symbol` as the toolbar (background appears on hover).
 - The session picker lists sessions from all spaces, grouped under space headings.
 - The conversation view is a WKWebView (`chat/chat.html`; non-persistent data store, CSP forbids external loads, transparent background).
   Markdown is HTML-escaped before formatting, and only http(s) links are allowed.
@@ -317,7 +317,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
 - The input field is an AppKit `NSTextView` (Enter sends, Shift+Enter inserts a newline; Tab and Shift+Tab move the focus with `selectKeyViewFollowingView` / `selectKeyViewPrecedingView`, Option+Tab inserts a tab, and an input method composing text keeps them). Its background is `ui::field_box` (an `NSBox`, `radius::PANEL`, filled with `fill::HOVER` and bordered at `fill::BORDER`),
   as is the new tab page's search field (as a capsule).
   The outer margin is `INPUT_MARGIN` (12pt), matching the conversation's side margins. The placeholder sits at the same position as typed text.
-  The send button is at the bottom right and uses the accent color only when there is input or when it acts as stop. Writing Tools is available only from the context menu.
+  The send button is at the bottom right and uses the text color only when there is input or when it acts as stop. Writing Tools is available only from the context menu.
 - Tabs the agent is operating are not hidden but stacked beneath the current tab (`set_agent_operating`),
   because hiding a tab with `setHidden` makes WebKit throttle it.
 - The row below the input (`INPUT_BOTTOM_ROW_HEIGHT` 34pt) has, from the left, the attach-tab button (`paperclip`),
@@ -416,13 +416,13 @@ active tab (`close_front_item`), and nothing while one of its panels (the comman
 
   The content of each category is in `window/settings_panes.rs` (`settings_sections` returns `Section`s of `Row`s; nested rows go in `Section::children`).
   Links into Settings open a section, not just the category: `open_settings_at(Pane::Agent, Some("prompts"))` or `noctis://settings/agent#prompts`.
-  `reveal_settings_item` scrolls there, and when a row is named, flashes it with the accent color.
+  `reveal_settings_item` scrolls there, and when a row is named, flashes it with the selected fill (no fade with Reduce Motion).
 - The search field (`window/settings_search.rs`) matches every word against row titles, descriptions, section headings, category names and pop-up choices, hides categories without results, and lists the results by category with a Show button. Return opens the first result: the window controller, as the field's delegate, acts on `insertNewline:` (so Return that confirms composed text, Esc, leaving the field and the clear button never open one).
 - Settings are grouped in rounded cards under headings, built with `ui::form` (fills the right panel between 480pt and 680pt wide, so cards do not stretch in wide windows; description wrap width is updated when the width changes).
   Every card has a heading, except a lone master switch at the top of a category (Use terminal) and the add row of Extensions.
   Consecutive rows on one topic share a card, separated by lines; start a new card only with a heading or for an unrelated row.
   A section can have an icon (extensions) and a description shown between the heading and the card; a section with only a description has no card (an empty list explained in words).
-  On/off uses `form::switch`, choices use `form::popup` (200pt wide), and actions like clearing use `cocoa::button`.
+  On/off uses `form::switch`, choices use `form::popup` (200pt wide), and actions use `ui::button::button` (`Kind::Normal`, `Kind::Destructive` for Clear… and Delete…).
   `form::row` gives a row's switch or pop-up button (also a switch inside a stack) the row title as its accessibility label; controls without a row title of their own (the clock's line fields, the filter list disclosure) get `setAccessibilityLabel`.
   Rows that only apply in some state are hidden (clock rows when the clock widget is off) or disabled (a recipe's weekday and time when the schedule does not use them).
   Long or rarely needed status goes behind a disclosure (`NSBezelStyle::Disclosure`, filter list details).
@@ -457,7 +457,7 @@ active tab (`close_front_item`), and nothing while one of its panels (the comman
   pages in the middle, and a bottom bar (Back on the left; Skip/Close and Continue with Return on the right) on the middle steps only;
   the welcome and done pages have a large centered Return button instead. Pages cross-fade over `STEP_FADE_DURATION` (0.25 s, none with Reduce Motion).
   Rows use `ui::form` like Settings (fixed card widths), and every control saves the real setting immediately.
-  The appearance step shows a mini window drawn with `NSBox`es (`tour/preview.rs`) (tinted with the accent color) that follows the theme, search engine,
+  The appearance step shows a mini window drawn with `NSBox`es (`tour/preview.rs`) (in the text color) that follows the theme, search engine,
   blocking and cookie choices. On first launch (`Launch::First`) it is shown instead of the browser window, which opens when it closes;
   from Help > Show Tour… or Settings (`Launch::Later`) Esc and the Skip button close it. `NOCTIS_DEBUG_TOUR=<step>` forces it.
 - Avoid app-modal dialogs (`runModal`); use sheets instead (except where a sheet is impossible, such as inside libghostty callbacks).

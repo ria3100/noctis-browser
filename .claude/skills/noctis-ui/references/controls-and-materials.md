@@ -12,7 +12,8 @@ for confirming a sheet or panel, use text buttons. Emphasize at most one button 
 |---|---|---|
 | Symbol only, borderless | `NSButton::buttonWithImage_target_action` + `setBordered(false)` | `ui::symbol_button`, `ui::secondary_symbol_button` (subdued color) |
 | Help ("?") beside a field | `questionmark.circle`, secondary tint, tooltip, `NSPopover` (transient) on press | `ui::help_button::help_button` |
-| Text button | `NSButton::buttonWithTitle_target_action` | `cocoa::button` |
+| Text button in a custom screen (primary, normal, destructive; docs/DESIGN.md) | `NSButton` subclass drawing its own background | `ui::button::button` |
+| Text button in a standard sheet or alert | `NSButton::buttonWithTitle_target_action` | `cocoa::button` |
 | Radio buttons | `NSButton::radioButtonWithTitle_target_action` (same parent and same action form one group) | (not used at the moment; use a pop-up for choices) |
 | Glass button (macOS 26) | `NSButton::setBezelStyle(NSBezelStyle::Glass)` | none |
 | Button shape (macOS 26) | `NSButton::setBorderShape(NSControlBorderShape::Capsule, etc.)` | none |
@@ -35,12 +36,13 @@ for confirming a sheet or panel, use text buttons. Emphasize at most one button 
 
 | Purpose | AppKit | Noctis example |
 |---|---|---|
-| Single-line input | `NSTextField` | Address bar (`window/address_bar.rs`) |
-| Search | `NSSearchField` (`setSendsSearchStringImmediately`) | Find-in-page (`find_bar.rs`), list search (`library.rs`) |
+| Single-line input in a custom screen | `NSTextField` with `ui::field::FieldCell` | `ui::field::text_field`; `set_error` and `error_label` for a reason below (space sheet key) |
+| Search in a custom screen | `NSSearchField` with `ui::field::SearchFieldCell` | `ui::field::search_field` (find bar, settings search) |
+| Address bar, large search, lists | `NSTextField` / `NSSearchField` | `window/address_bar.rs`, the new tab page's search (`ui::field_box`), `library.rs` |
 
 - Enter commits, Esc cancels (or closes). In the address bar, Esc closes the suggestions and puts back the page's address, selected (`address_bar_command`). Receive suggestions while typing via `controlTextDidChange:`.
 - When a field is brought to the front, select all its text (`cocoa::select_all_text`) so it is easy to overwrite.
-- Auxiliary text such as match counts uses `secondaryLabelColor`. Make the field wide enough for the longest string. Short status text in narrow fields may be in English (`find_bar::NOT_FOUND_LABEL`). A toggle beside a field (the find bar's Match Case) is a `PushOnPushOff` symbol button whose tint is the accent color while on (`find_bar::set_case_sensitive`).
+- Auxiliary text such as match counts uses `secondaryLabelColor`. Make the field wide enough for the longest string. Short status text in narrow fields may be in English (`find_bar::NOT_FOUND_LABEL`). A toggle beside a field (the find bar's Match Case) is a `PushOnPushOff` `IconButton` that keeps the selected fill while on (`find_bar::set_case_sensitive`).
 
 ## 4. Materials and Liquid Glass
 
@@ -88,7 +90,7 @@ for confirming a sheet or panel, use text buttons. Emphasize at most one button 
 |---|---|---|
 | `window/mod.rs` toolbar background | `ui::chrome_backdrop` (background color over `FullScreenUI`) | — |
 | `window/sidebar.rs` sidebar | Same as above | — |
-| `window/toolbar_button.rs` toolbar buttons | Borderless `NSButton` with a custom-drawn rounded hover background (no Glass base) | — |
+| `window/toolbar_button.rs` toolbar buttons | `IconButton` (no Glass base) | — |
 | `window/address_bar.rs` address bar | No Glass. An `NSBox` (`style_address_plate`: rounded corners, same fill as the active tab row in the sidebar; purple in private windows). The other pane's capsule in Split View (`PeerAddress`) is the same | — |
 | `find_bar.rs` find-in-page bar | `ui::FloatingGlass` (`Regular`, capsule) | — |
 | `link_status.rs` link URL (bottom left of the page) | `ui::FloatingGlass` (`Regular`, capsule, 26pt tall). Receives updates via the private delegate method `_webView:mouseDidMoveOverElement:withFlags:userInfo:` | — |
@@ -96,24 +98,21 @@ for confirming a sheet or panel, use text buttons. Emphasize at most one button 
 
 ## 5. Color
 
-- Specify colors by meaning. Don't hard-code RGB.
+Colors by role are in docs/DESIGN.md and `ui::tokens::color` / `fill`; use the role, not the `NSColor` call.
+Noctis-only colors stay where they are used:
 
-| Purpose | `NSColor` |
+| Color | Use |
 |---|---|
-| Body text, primary symbols | `labelColor` |
-| Secondary text, subdued symbols | `secondaryLabelColor` (even weaker: `tertiaryLabelColor`) |
-| Separators, borders | `separatorColor` |
-| Selected (emphasized) | `selectedContentBackgroundColor`, `controlAccentColor` |
-| Backgrounds | `windowBackgroundColor`, `controlBackgroundColor` |
-| State colors | `system*Color`, e.g. `systemPurpleColor` (private), `systemYellowColor` (bookmarked) |
+| `systemPurpleColor` | private windows (address bar plate) |
+| `systemYellowColor` | bookmarked star, the busy (working) dot |
+| `whiteColor` / `blackColor` | dark text over the address bar in a dark private window, capture and screenshot overlays, glass tint, peek dim, fading masks |
 
-- Make light fills with the scale's `fill` steps (`fill::color(fill::HOVER)`, etc.; `labelColor` at an alpha per theme).
-- Don't convey state with color alone. Add a symbol or text.
+Kept exceptions: the downloads panel and inline explain keep the `Popover` material; the downloads panel's `NSProgressIndicator` and the downloads page (HTML, `AccentColor`) keep the accent the system or page draws.
+Make colors derived from a semantic color (a new alpha) at draw time or in a dynamic provider (`ui::label_fill_color`, `ui::appearance_color`): made outside, they keep the theme current when they were made.
 
 ## 6. Text
 
-- Use the system font (`NSFont::systemFontOfSize`, `NSFont::systemFontSize()`) and pick sizes from the standard values.
-  De-emphasize secondary text with color rather than a smaller size.
+- Use the system font with the `text` steps; the rules (color, then weight, then size; at most three sizes) are in docs/DESIGN.md.
 - Only the terminal needs a monospaced font (drawn by libghostty).
 - For text that may be truncated, use `setLineBreakMode(TruncatingTail)` and a tooltip showing the full text.
 

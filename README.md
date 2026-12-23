@@ -9,7 +9,7 @@ A web browser for macOS. It uses WebKit (WKWebView) as its engine and is built i
 - A Ghostty terminal at the bottom of the window
 - A right-hand column for chatting with local AI agents (Claude Code, Antigravity). Agents can read and operate pages
 
-See [docs/FEATURES.md](docs/FEATURES.md) for the full list of features.
+See [docs/FEATURES.md](docs/FEATURES.md) for the full list of features, and [docs/DESIGN.md](docs/DESIGN.md) for the design system the UI follows.
 
 ## Requirements
 
