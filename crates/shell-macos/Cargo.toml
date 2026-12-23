@@ -26,6 +26,9 @@ objc2-foundation.workspace = true
 objc2-app-kit.workspace = true
 objc2-web-kit.workspace = true
 objc2-user-notifications.workspace = true
+objc2-core-foundation = { workspace = true, default-features = false, features = ["std", "block2", "CFCGTypes", "CFData", "CFDictionary", "CFNumber", "CFRunLoop", "CFString"] }
+objc2-core-graphics = { workspace = true, default-features = false, features = ["std", "CGBitmapContext", "CGColorSpace", "CGContext", "CGImage"] }
+dispatch2.workspace = true
 block2.workspace = true
 gif.workspace = true
 noctis-ghostty-sys.workspace = true
