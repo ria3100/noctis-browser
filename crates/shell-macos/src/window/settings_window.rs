@@ -26,7 +26,7 @@ use super::settings_search::SearchState;
 use super::sidebar::SIDEBAR_WIDTH;
 use crate::cocoa::{TargetAction as _, button};
 use crate::ui::form;
-use crate::ui::tokens::{fill, motion, radius, spacing, text};
+use crate::ui::tokens::{color, fill, motion, radius, spacing, text};
 use crate::ui::{FlippedView, secondary_symbol_button, symbol_image};
 
 /// Horizontal inset of the pane list (its width follows the sidebar width when opened).
@@ -338,7 +338,7 @@ impl WindowController {
         plate_box.setTitlePosition(NSTitlePosition::NoTitle);
         plate_box.setBorderWidth(0.0);
         plate_box.setCornerRadius(radius::PANEL);
-        plate_box.setFillColor(&NSColor::windowBackgroundColor());
+        plate_box.setFillColor(&color::page());
         plate_box.setContentViewMargins(NSSize::new(0.0, 0.0));
         plate_box.setTranslatesAutoresizingMaskIntoConstraints(false);
         overlay.addSubview(&plate_box);
@@ -528,7 +528,7 @@ impl WindowController {
         button.setImagePosition(objc2_app_kit::NSCellImagePosition::ImageLeading);
         button.setAlignment(objc2_app_kit::NSTextAlignment::Left);
         button.setImageHugsTitle(true);
-        button.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
+        button.setContentTintColor(Some(&color::secondary_text()));
         button.setTranslatesAutoresizingMaskIntoConstraints(false);
         let inner = row.contentView().expect("NSBox has a content view");
         inner.addSubview(&button);
@@ -751,9 +751,9 @@ impl WindowController {
         for ((row, button), candidate) in ui.nav.iter().zip(Pane::ALL) {
             let selected = Some(candidate) == pane;
             let (fill, tint) = if selected {
-                (fill::color(fill::SELECTED), NSColor::labelColor())
+                (fill::color(fill::SELECTED), color::text())
             } else {
-                (NSColor::clearColor(), NSColor::secondaryLabelColor())
+                (NSColor::clearColor(), color::secondary_text())
             };
             row.setFillColor(&fill);
             button.setContentTintColor(Some(&tint));
@@ -1084,7 +1084,7 @@ fn flash(view: &NSView) {
     highlight.setTitlePosition(NSTitlePosition::NoTitle);
     highlight.setBorderWidth(0.0);
     highlight.setCornerRadius(HIGHLIGHT_CORNER_RADIUS);
-    highlight.setFillColor(&NSColor::controlAccentColor().colorWithAlphaComponent(HIGHLIGHT_ALPHA));
+    highlight.setFillColor(&color::accent().colorWithAlphaComponent(HIGHLIGHT_ALPHA));
     highlight.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), view.bounds().size));
     highlight.setAutoresizingMask(
         NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable,

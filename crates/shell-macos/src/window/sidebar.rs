@@ -30,7 +30,7 @@ use objc2_foundation::{
     NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSUserDefaults,
 };
 
-use crate::ui::tokens::{fill, radius, spacing, text};
+use crate::ui::tokens::{color, fill, radius, spacing, text};
 use crate::ui::{self, FlippedView, symbol_image};
 use crate::webkit::{is_muted, is_playing_audio, tab_label};
 
@@ -544,8 +544,8 @@ impl WindowController {
         badge.setBoxType(NSBoxType::Custom);
         badge.setTitlePosition(NSTitlePosition::NoTitle);
         badge.setBorderWidth(0.5);
-        badge.setBorderColor(&NSColor::separatorColor());
-        badge.setFillColor(&NSColor::windowBackgroundColor());
+        badge.setBorderColor(&fill::border());
+        badge.setFillColor(&color::window());
         badge.setCornerRadius(COMPACT_CLOSE_SIZE / 2.0);
         badge.setContentViewMargins(NSSize::new(0.0, 0.0));
         badge.setTranslatesAutoresizingMaskIntoConstraints(false);
@@ -559,7 +559,7 @@ impl WindowController {
             unsafe { objc2_app_kit::NSFontWeightBold },
         );
         button.setSymbolConfiguration(Some(&configuration));
-        button.setContentTintColor(Some(&NSColor::labelColor()));
+        button.setContentTintColor(Some(&color::text()));
         button.setToolTip(Some(&NSString::from_str(&label)));
         button.setTranslatesAutoresizingMaskIntoConstraints(false);
         let inner = badge.contentView().expect("NSBox has a content view");

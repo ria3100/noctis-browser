@@ -24,7 +24,7 @@ use super::sidebar_hover::{pointer_over, row_fill, track_hover};
 use super::{WindowController, controller_for_view};
 use crate::space::{self, SpaceId};
 use crate::ui::symbol_image;
-use crate::ui::tokens::{radius, spacing, text};
+use crate::ui::tokens::{color, radius, spacing, text};
 
 /// Height of a space's New Tab row, lower than a tab row.
 const SPACE_ROW_HEIGHT: f64 = 24.0;
@@ -116,9 +116,9 @@ impl NewTabRow {
         self.view.setFillColor(&row_fill(None, hovered));
         if self.space.is_some() {
             let color = if hovered {
-                NSColor::labelColor()
+                color::text()
             } else {
-                NSColor::secondaryLabelColor()
+                color::secondary_text()
             };
             self.icon.setContentTintColor(Some(&color));
             self.title.setTextColor(Some(&color));
@@ -163,7 +163,7 @@ impl WindowController {
         let icon = NSImageView::new(mtm);
         icon.setImage(symbol_image("plus", &text).as_deref());
         icon.setImageScaling(NSImageScaling::ScaleNone);
-        icon.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
+        icon.setContentTintColor(Some(&color::secondary_text()));
         icon.setTranslatesAutoresizingMaskIntoConstraints(false);
         let title = NSTextField::labelWithString(&NSString::from_str(&text), mtm);
         let (font, height) = if space.is_some() {
@@ -179,7 +179,7 @@ impl WindowController {
             (row_title_font(), TAB_ROW_HEIGHT)
         };
         title.setFont(Some(&font));
-        title.setTextColor(Some(&NSColor::secondaryLabelColor()));
+        title.setTextColor(Some(&color::secondary_text()));
         title.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
         title.setContentCompressionResistancePriority_forOrientation(
             1.0,

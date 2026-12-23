@@ -20,7 +20,7 @@ use noctis_core::space_nav::StripEntry;
 use objc2::rc::Retained;
 use objc2::{AllocAnyThread, DefinedClass, MainThreadOnly, Message};
 use objc2_app_kit::{
-    NSAnimationContext, NSBox, NSBoxType, NSColor, NSEvent, NSImage, NSImageView,
+    NSAnimationContext, NSBox, NSBoxType, NSEvent, NSImage, NSImageView,
     NSStackViewSpacingUseDefault, NSTitlePosition, NSView,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize};
@@ -31,6 +31,7 @@ use super::press_drag::{self, Axis, Drag, Press};
 use super::spaces::SpaceHeaderView;
 use super::tab_drag::TAB_MOVE_ANIMATION_DURATION;
 use crate::space::{self, Direction, ProfileId, SpaceId};
+use crate::ui::tokens::color;
 use crate::ui::{animation_duration, is_same_object};
 use crate::window::sidebar_hover::pointer_over;
 
@@ -391,7 +392,7 @@ impl Drag for HeaderDrag {
         marker.setCornerRadius(MARKER_HEIGHT / 2.0);
         // The headers' gray at full strength, so it stands out in the gaps; a fill made from it with
         // `label_fill_color` would be blended lighter by the sidebar's backdrop in the light theme.
-        marker.setFillColor(&NSColor::labelColor());
+        marker.setFillColor(&color::text());
         marker.setHidden(true);
         document.addSubview(&marker);
         self.header.setAlphaValue(DRAGGED_HEADER_ALPHA);

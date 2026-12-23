@@ -26,7 +26,7 @@ use super::tab_groups::{FOLDER_HEADER_HEIGHT, FolderHeaderView};
 use super::{Tab, TabId, WindowController, all_controllers, save_all_sessions};
 use crate::cocoa::{TargetAction, WebViewExt, menu_item, set_represented_object};
 use crate::space::SpaceId;
-use crate::ui::tokens::{radius, spacing};
+use crate::ui::tokens::{color, radius, spacing};
 use crate::ui::{is_same_object, symbol_image};
 
 /// Tab count that starts a group.
@@ -582,15 +582,15 @@ impl WindowController {
         let title = NSTextField::labelWithString(&NSString::from_str(""), mtm);
         title.setFont(Some(&super::sidebar::row_title_font()));
         title.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
-        title.setTextColor(Some(&NSColor::secondaryLabelColor()));
+        title.setTextColor(Some(&color::secondary_text()));
         title.setContentCompressionResistancePriority_forOrientation(
             1.0,
             objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
         );
         let count = NSTextField::labelWithString(&NSString::from_str(""), mtm);
-        count.setTextColor(Some(&NSColor::tertiaryLabelColor()));
+        count.setTextColor(Some(&color::tertiary_text()));
         let chevron = NSImageView::new(mtm);
-        chevron.setContentTintColor(Some(&NSColor::tertiaryLabelColor()));
+        chevron.setContentTintColor(Some(&color::tertiary_text()));
         let views: [&NSView; 4] = [&icon, &title, &count, &chevron];
         let stack = NSStackView::stackViewWithViews(&NSArray::from_slice(&views), mtm);
         stack.setSpacing(spacing::STANDARD);

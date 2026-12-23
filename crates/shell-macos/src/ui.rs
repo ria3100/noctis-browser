@@ -4,6 +4,7 @@
 
 //! Small helpers that build AppKit views.
 
+pub(crate) mod button;
 pub(crate) mod form;
 pub(crate) mod help_button;
 pub(crate) mod multiline_field;
@@ -15,7 +16,9 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};
 use objc2_app_kit::{
-    NSAlert, NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua,
+    NSAlert, NSAppearance, NSAppearanceCustomization,
+    NSAppearanceNameAccessibilityHighContrastAqua,
+    NSAppearanceNameAccessibilityHighContrastDarkAqua, NSAppearanceNameAqua,
     NSAppearanceNameDarkAqua, NSAutoresizingMaskOptions, NSBackingStoreType, NSBox, NSBoxType,
     NSButton, NSColor, NSEvent, NSEventMask, NSFont, NSGlassEffectView, NSGlassEffectViewStyle,
     NSImage, NSResponder, NSTextField, NSTitlePosition, NSView, NSVisualEffectBlendingMode,
@@ -74,7 +77,7 @@ pub(crate) fn secondary_symbol_button(
     action: Sel,
 ) -> Retained<NSButton> {
     let button = symbol_button(mtm, symbol, description, target, action);
-    button.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
+    button.setContentTintColor(Some(&tokens::color::secondary_text()));
     button.setTranslatesAutoresizingMaskIntoConstraints(false);
     button
 }
@@ -149,7 +152,7 @@ pub(crate) fn set_translucent_backdrop_active(
 }
 
 fn chrome_backdrop_tint(alpha: f64) -> Retained<NSColor> {
-    NSColor::windowBackgroundColor().colorWithAlphaComponent(alpha)
+    tokens::color::window().colorWithAlphaComponent(alpha)
 }
 
 /// Matches the chrome backdrop to the window's active state: translucent even while inactive, slightly
@@ -187,7 +190,7 @@ pub(crate) fn set_chrome_backdrop_tint(backdrop: &NSVisualEffectView, alpha: f64
 pub(crate) fn caption_label(mtm: MainThreadMarker, text: &str) -> Retained<NSTextField> {
     let label = NSTextField::labelWithString(&NSString::from_str(text), mtm);
     label.setFont(Some(&NSFont::systemFontOfSize(tokens::text::caption())));
-    label.setTextColor(Some(&NSColor::secondaryLabelColor()));
+    label.setTextColor(Some(&tokens::color::secondary_text()));
     label
 }
 
@@ -199,7 +202,7 @@ pub(crate) fn field_box(mtm: MainThreadMarker, corner_radius: f64) -> Retained<N
     field_box.setBorderWidth(1.0);
     field_box.setCornerRadius(corner_radius);
     field_box.setFillColor(&tokens::fill::color(tokens::fill::HOVER));
-    field_box.setBorderColor(&NSColor::labelColor().colorWithAlphaComponent(tokens::fill::BORDER));
+    field_box.setBorderColor(&tokens::fill::border());
     field_box
 }
 
@@ -313,12 +316,52 @@ pub(crate) fn is_dark(appearance: &NSAppearance) -> bool {
         .is_some_and(|name| name.isEqualToString(dark))
 }
 
-/// Label color at `light_alpha` or `dark_alpha` by theme. Resolved at draw time, so it follows theme changes.
+/// Whether `appearance` is one of the high-contrast ones used with Increase Contrast.
+fn is_increased_contrast(appearance: &NSAppearance) -> bool {
+    // SAFETY: Reads AppKit-defined constants.
+    let names = unsafe {
+        [
+            NSAppearanceNameAqua,
+            NSAppearanceNameDarkAqua,
+            NSAppearanceNameAccessibilityHighContrastAqua,
+            NSAppearanceNameAccessibilityHighContrastDarkAqua,
+        ]
+    };
+    appearance
+        .bestMatchFromAppearancesWithNames(&NSArray::from_slice(&names))
+        .is_some_and(|name| name.isEqualToString(names[2]) || name.isEqualToString(names[3]))
+}
+
+/// How much stronger fills are with Increase Contrast.
+const INCREASED_CONTRAST_FILL_SCALE: f64 = 2.0;
+
+/// Label color at `light_alpha` or `dark_alpha` by theme, stronger with Increase Contrast.
+/// Resolved at draw time, so it follows theme and setting changes.
 pub(crate) fn label_fill_color(light_alpha: f64, dark_alpha: f64) -> Retained<NSColor> {
-    appearance_color(
-        NSColor::labelColor().colorWithAlphaComponent(light_alpha),
-        NSColor::labelColor().colorWithAlphaComponent(dark_alpha),
-    )
+    let fill = |alpha: f64| {
+        let strong = (alpha * INCREASED_CONTRAST_FILL_SCALE).min(1.0);
+        (
+            NSColor::labelColor().colorWithAlphaComponent(alpha),
+            NSColor::labelColor().colorWithAlphaComponent(strong),
+        )
+    };
+    let (light, light_strong) = fill(light_alpha);
+    let (dark, dark_strong) = fill(dark_alpha);
+    let provider = RcBlock::new(move |appearance: NonNull<NSAppearance>| {
+        // SAFETY: AppKit passes an appearance valid while the color is resolved.
+        let appearance = unsafe { appearance.as_ref() };
+        let dark_theme = is_dark(appearance);
+        let strong = is_increased_contrast(appearance);
+        let color = match (dark_theme, strong) {
+            (false, false) => &light,
+            (false, true) => &light_strong,
+            (true, false) => &dark,
+            (true, true) => &dark_strong,
+        };
+        NonNull::from(&**color)
+    });
+    // SAFETY: The color retains the provider block, which owns the returned colors.
+    unsafe { NSColor::colorWithName_dynamicProvider(None, &provider) }
 }
 
 /// `light` or `dark` by theme. Resolved at draw time, so it follows theme changes.

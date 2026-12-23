@@ -14,7 +14,7 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSBezierPath, NSBox, NSBoxType, NSButton, NSColor, NSFont, NSImageView, NSLayoutAttribute,
+    NSBezierPath, NSBox, NSBoxType, NSButton, NSFont, NSImageView, NSLayoutAttribute,
     NSLayoutConstraintOrientation, NSLineBreakMode, NSPopover, NSPopoverBehavior,
     NSProgressIndicator, NSProgressIndicatorStyle, NSStackView, NSStackViewDistribution,
     NSTextField, NSToolbarItem, NSUserInterfaceItemIdentification,
@@ -27,7 +27,7 @@ use super::WindowController;
 use super::toolbar::toolbar_symbol;
 use super::toolbar_button::{ButtonToolbarItem, ToolbarButton};
 use crate::downloads::{self, Entry};
-use crate::ui::tokens::spacing;
+use crate::ui::tokens::{color, spacing};
 
 pub(crate) const ITEM_DOWNLOADS: &str = "noctis.downloads";
 
@@ -93,7 +93,7 @@ define_class!(
                     center, radius, 0.0, 360.0,
                 );
                 track.setLineWidth(RING_LINE_WIDTH);
-                NSColor::secondaryLabelColor()
+                color::secondary_text()
                     .colorWithAlphaComponent(RING_TRACK_ALPHA)
                     .setStroke();
                 track.stroke();
@@ -106,7 +106,7 @@ define_class!(
                     true,
                 );
                 arc.setLineWidth(RING_LINE_WIDTH);
-                NSColor::controlAccentColor().setStroke();
+                color::accent().setStroke();
                 arc.stroke();
             }
         }
@@ -297,7 +297,7 @@ impl WindowController {
                 &NSString::from_str(&tr!("downloads-recent-empty")),
                 mtm,
             );
-            empty.setTextColor(Some(&NSColor::secondaryLabelColor()));
+            empty.setTextColor(Some(&color::secondary_text()));
             content.addArrangedSubview(&empty);
         }
         for entry in &entries {

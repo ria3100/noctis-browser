@@ -26,7 +26,7 @@ use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSSt
 use crate::cocoa::{TargetAction, WebViewExt, menu_item};
 use crate::shortcuts::{self, MAX_SHORTCUTS, Shortcut};
 use crate::space::SpaceId;
-use crate::ui::tokens::{fill, radius, spacing, text};
+use crate::ui::tokens::{color, fill, radius, spacing, text};
 use crate::ui::{FlippedView, symbol_image};
 use crate::window::{WindowController, all_controllers, controller_for_view};
 
@@ -172,7 +172,7 @@ impl NewTabPage {
 
         let search_icon = NSImageView::new(mtm);
         search_icon.setImage(symbol_image("magnifyingglass", &tr!("window-search")).as_deref());
-        search_icon.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
+        search_icon.setContentTintColor(Some(&color::secondary_text()));
         search_icon.setImageScaling(NSImageScaling::ScaleProportionallyUpOrDown);
         content.addSubview(&search_icon);
 
@@ -497,7 +497,7 @@ fn composed_icon(favicon: Option<Retained<NSImage>>, symbol: &str) -> Retained<N
             favicon.drawInRect(inner(NSSize::new(TILE_FAVICON_SIZE, TILE_FAVICON_SIZE)));
         } else if let Some(symbol) = &symbol {
             // SF Symbols are template images; tint with the label color before drawing.
-            let tinted = tinted(symbol, &NSColor::secondaryLabelColor());
+            let tinted = tinted(symbol, &color::secondary_text());
             tinted.drawInRect(inner(symbol.size()));
         }
         Bool::YES
@@ -612,7 +612,7 @@ impl TileButton {
         this.setClipsToBounds(true);
         this.setBordered(false);
         this.setImageScaling(NSImageScaling::ScaleNone);
-        this.setContentTintColor(Some(&NSColor::labelColor()));
+        this.setContentTintColor(Some(&color::text()));
         this
     }
 }

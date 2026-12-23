@@ -13,14 +13,14 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
-    NSBezierPath, NSButton, NSColor, NSControl, NSEvent, NSImage, NSImageScaling, NSResponder,
-    NSStackView, NSToolbarItem, NSTrackingArea, NSTrackingAreaOptions,
-    NSUserInterfaceItemIdentification, NSView,
+    NSBezierPath, NSButton, NSControl, NSEvent, NSImage, NSImageScaling, NSResponder, NSStackView,
+    NSToolbarItem, NSTrackingArea, NSTrackingAreaOptions, NSUserInterfaceItemIdentification,
+    NSView,
 };
 use objc2_foundation::{NSObject, NSPoint, NSRect, NSSize, NSString};
 
 use crate::cocoa::TargetAction;
-use crate::ui::tokens::radius;
+use crate::ui::tokens::{color, radius};
 use crate::window::controller_for_window;
 use crate::window::toolbar::toolbar_symbol;
 
@@ -89,7 +89,7 @@ define_class!(
                 } else {
                     TOOLBAR_BUTTON_HOVER_ALPHA
                 };
-                NSColor::labelColor().colorWithAlphaComponent(alpha).setFill();
+                color::text().colorWithAlphaComponent(alpha).setFill();
                 NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(
                     self.hover_rect(),
                     TOOLBAR_BUTTON_CORNER_RADIUS,
@@ -128,7 +128,7 @@ impl ToolbarButton {
         this.setImageScaling(NSImageScaling::ScaleNone);
         this.setToolTip(Some(&NSString::from_str(label)));
         this.set_target_action(target, action);
-        this.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
+        this.setContentTintColor(Some(&color::secondary_text()));
         this.setTranslatesAutoresizingMaskIntoConstraints(false);
         this.widthAnchor()
             .constraintEqualToConstant(TOOLBAR_BUTTON_SIZE)
@@ -159,9 +159,9 @@ impl ToolbarButton {
     fn set_hovered(&self, hovered: bool) {
         self.ivars().set(hovered);
         let tint = if hovered {
-            NSColor::labelColor()
+            color::text()
         } else {
-            NSColor::secondaryLabelColor()
+            color::secondary_text()
         };
         self.setContentTintColor(Some(&tint));
         NSView::setNeedsDisplay(self, true);

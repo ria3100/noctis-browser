@@ -19,7 +19,7 @@ use super::{ClientRow, TourController, WINDOW_WIDTH, preview};
 use crate::agent::client_config::{self, Client};
 use crate::cocoa::button;
 use crate::ui::form;
-use crate::ui::tokens::{fill, spacing, text};
+use crate::ui::tokens::{color, fill, spacing, text};
 use crate::ui::{FlippedView, symbol_image};
 
 pub(super) const BUTTON_HEIGHT: f64 = 32.0;
@@ -148,7 +148,7 @@ fn header(page: &NSView, title: &str, message: &str) {
     let title = label(mtm, title, &NSFont::boldSystemFontOfSize(TITLE_FONT_SIZE));
     place(&title, page, PAGE_INSET, TITLE_TOP, None);
     let message = wrapping_label(mtm, message, &NSFont::systemFontOfSize(text::body()), width);
-    message.setTextColor(Some(&NSColor::secondaryLabelColor()));
+    message.setTextColor(Some(&color::secondary_text()));
     message.setTranslatesAutoresizingMaskIntoConstraints(false);
     page.addSubview(&message);
     for constraint in [
@@ -299,7 +299,7 @@ impl TourController {
             CENTERED_TEXT_WIDTH,
         );
         message.setAlignment(NSTextAlignment::Center);
-        message.setTextColor(Some(&NSColor::secondaryLabelColor()));
+        message.setTextColor(Some(&color::secondary_text()));
         let start = large_button(mtm, &tr!("tour-start"), self, sel!(tourContinue:));
         let hint = label(
             mtm,
@@ -310,7 +310,7 @@ impl TourController {
             },
             &NSFont::systemFontOfSize(text::caption()),
         );
-        hint.setTextColor(Some(&NSColor::tertiaryLabelColor()));
+        hint.setTextColor(Some(&color::tertiary_text()));
         centered_stack(page, &[&icon, &title, &message, &start, &hint]);
     }
 
@@ -326,7 +326,7 @@ impl TourController {
                 &NSFont::systemFontOfSize(text::body()),
                 NARROW_WIDTH,
             );
-            none.setTextColor(Some(&NSColor::secondaryLabelColor()));
+            none.setTextColor(Some(&color::secondary_text()));
             place(&none, page, x, CONTENT_TOP, Some(NARROW_WIDTH));
             return;
         }
@@ -375,7 +375,7 @@ impl TourController {
             &NSFont::systemFontOfSize(text::caption()),
             NARROW_WIDTH,
         );
-        status.setTextColor(Some(&NSColor::secondaryLabelColor()));
+        status.setTextColor(Some(&color::secondary_text()));
         status.setHidden(true);
         controls.addArrangedSubview(&status);
         let settings = button(
@@ -642,7 +642,7 @@ impl TourController {
                     &NSString::from_str(&tr!("tour-agent-checking")),
                     mtm,
                 );
-                status.setTextColor(Some(&NSColor::secondaryLabelColor()));
+                status.setTextColor(Some(&color::secondary_text()));
                 statuses.push(status.clone());
                 Row {
                     title: kind.title().to_owned(),
@@ -709,9 +709,9 @@ impl TourController {
     pub(super) fn show_agents_found(&self, found: &[bool]) {
         for (status, found) in self.ivars().agent_status.borrow().iter().zip(found) {
             let (text, color) = if *found {
-                (tr!("tour-agent-found"), NSColor::systemGreenColor())
+                (tr!("tour-agent-found"), color::success())
             } else {
-                (tr!("tour-agent-missing"), NSColor::secondaryLabelColor())
+                (tr!("tour-agent-missing"), color::secondary_text())
             };
             status.setStringValue(&NSString::from_str(&text));
             status.setTextColor(Some(&color));
@@ -779,7 +779,7 @@ impl TourController {
             &tr!("tour-done-message"),
             &NSFont::systemFontOfSize(WELCOME_LEAD_FONT_SIZE),
         );
-        message.setTextColor(Some(&NSColor::secondaryLabelColor()));
+        message.setTextColor(Some(&color::secondary_text()));
         let tips = NSStackView::new(mtm);
         tips.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
         tips.setAlignment(NSLayoutAttribute::Leading);
@@ -794,7 +794,7 @@ impl TourController {
             line.setAlignment(NSLayoutAttribute::Top);
             let image = NSImageView::new(mtm);
             image.setImage(symbol_image(symbol, "").as_deref());
-            image.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
+            image.setContentTintColor(Some(&color::secondary_text()));
             image
                 .widthAnchor()
                 .constraintEqualToConstant(TIP_ICON_SIZE)

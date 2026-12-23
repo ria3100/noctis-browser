@@ -7,9 +7,7 @@
 
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadOnly, Message};
-use objc2_app_kit::{
-    NSBox, NSBoxType, NSColor, NSStackView, NSTitlePosition, NSView, NSWindowOrderingMode,
-};
+use objc2_app_kit::{NSBox, NSBoxType, NSStackView, NSTitlePosition, NSView, NSWindowOrderingMode};
 
 use super::sidebar::TabRow;
 use super::{Tab, WindowController};
@@ -85,7 +83,7 @@ impl WindowController {
             .extend(constraints);
         // Recolor every time so a theme change picks up the new appearance.
         group.setFillColor(&fill::color(fill::HOVER));
-        group.setBorderColor(&NSColor::separatorColor());
+        group.setBorderColor(&fill::border());
         group.setHidden(false);
     }
 }

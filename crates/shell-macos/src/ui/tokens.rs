@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The UI's scale of corner radii, spacing, text sizes, fills and durations.
+//! The UI's scale of corner radii, spacing, text sizes, colors, fills and durations.
 //!
 //! New views pick from these steps by role. A value that has to sit outside the scale stays a
 //! constant in the module that uses it, under a name that says why.
@@ -59,7 +59,63 @@ pub(crate) mod text {
     pub(crate) const TITLE: f64 = 22.0;
 }
 
-/// Fills in `labelColor`, as (light, dark) alpha; `color` resolves them by theme.
+/// Colors by role. They are AppKit's semantic colors, so they follow the theme, the accent color
+/// and Increase Contrast. Colors that belong to one app's own meaning stay where they are used.
+pub(crate) mod color {
+    use objc2::rc::Retained;
+    use objc2_app_kit::{NSColor, NSVisualEffectMaterial};
+
+    /// Body text, titles, and the icon of a control under the pointer or turned on.
+    pub(crate) fn text() -> Retained<NSColor> {
+        NSColor::labelColor()
+    }
+
+    /// Descriptions, quiet headings and resting icons.
+    pub(crate) fn secondary_text() -> Retained<NSColor> {
+        NSColor::secondaryLabelColor()
+    }
+
+    /// Only what can go unread: counts, chevrons, grips.
+    pub(crate) fn tertiary_text() -> Retained<NSColor> {
+        NSColor::tertiaryLabelColor()
+    }
+
+    /// The window behind the sidebar and toolbar.
+    pub(crate) fn window() -> Retained<NSColor> {
+        NSColor::windowBackgroundColor()
+    }
+
+    /// Pages drawn by the app, and the text on a primary button.
+    pub(crate) fn page() -> Retained<NSColor> {
+        NSColor::textBackgroundColor()
+    }
+
+    /// Floating surfaces: menus, suggestions, popovers and panels over the window.
+    pub(crate) const FLOATING: NSVisualEffectMaterial = NSVisualEffectMaterial::Menu;
+
+    /// Only for a switch that is on, the focus ring and notification dots.
+    pub(crate) fn accent() -> Retained<NSColor> {
+        NSColor::controlAccentColor()
+    }
+
+    /// Deleting, and errors.
+    pub(crate) fn danger() -> Retained<NSColor> {
+        NSColor::systemRedColor()
+    }
+
+    /// Something that needs a look or a decision.
+    pub(crate) fn warning() -> Retained<NSColor> {
+        NSColor::systemOrangeColor()
+    }
+
+    /// Done.
+    pub(crate) fn success() -> Retained<NSColor> {
+        NSColor::systemGreenColor()
+    }
+}
+
+/// Fills in the text color, as (light, dark) alpha; `color` resolves them by theme and makes
+/// them stronger with Increase Contrast.
 pub(crate) mod fill {
     use objc2::rc::Retained;
     use objc2_app_kit::NSColor;
@@ -68,11 +124,15 @@ pub(crate) mod fill {
     pub(crate) const HOVER: (f64, f64) = (0.05, 0.09);
     /// Selected or current: the shown tab, the address bar, a pressed button.
     pub(crate) const SELECTED: (f64, f64) = (0.10, 0.18);
-    /// Borders of fields and cards, in both themes.
+    /// Borders of fields and cards, and separators, in both themes.
     pub(crate) const BORDER: f64 = 0.14;
 
     pub(crate) fn color((light, dark): (f64, f64)) -> Retained<NSColor> {
         super::super::label_fill_color(light, dark)
+    }
+
+    pub(crate) fn border() -> Retained<NSColor> {
+        color((BORDER, BORDER))
     }
 }
 

@@ -10,7 +10,7 @@ use objc2::rc::Retained;
 use objc2::runtime::{ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadOnly, sel};
 use objc2_app_kit::{
-    NSBox, NSBoxType, NSColor, NSEventModifierFlags, NSFontWeightRegular, NSImage,
+    NSBox, NSBoxType, NSEventModifierFlags, NSFontWeightRegular, NSImage,
     NSImageSymbolConfiguration, NSLayoutAttribute, NSMenu, NSMenuItem, NSStackView,
     NSTextAlignment, NSTextField, NSToolbar, NSToolbarDisplayMode,
     NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem, NSToolbarItemVisibilityPriorityHigh,
@@ -19,7 +19,7 @@ use objc2_app_kit::{
 use objc2_foundation::{NSArray, NSCopying, NSPoint, NSRect, NSSet, NSSize, NSString};
 
 use crate::ui::symbol_image;
-use crate::ui::tokens::spacing;
+use crate::ui::tokens::{color, spacing};
 use crate::window::WindowController;
 use crate::window::toolbar_button::{ButtonToolbarItem, TOOLBAR_BUTTON_HEIGHT, ToolbarButton};
 
@@ -213,10 +213,7 @@ impl WindowController {
             return;
         };
         let (tint, tip) = if self.chat_visible() {
-            (
-                Some(NSColor::controlAccentColor()),
-                tr!("window-agent-close"),
-            )
+            (Some(color::accent()), tr!("window-agent-close"))
         } else {
             (None, tr!("window-agent-open"))
         };

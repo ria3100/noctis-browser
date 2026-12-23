@@ -25,14 +25,12 @@ use std::ptr::NonNull;
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::{AllocAnyThread, DefinedClass, MainThreadOnly, Message};
-use objc2_app_kit::{
-    NSAnimationContext, NSBox, NSBoxType, NSColor, NSEvent, NSImage, NSImageView, NSView,
-};
+use objc2_app_kit::{NSAnimationContext, NSBox, NSBoxType, NSEvent, NSImage, NSImageView, NSView};
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 
 use crate::app::save_all_sessions;
 use crate::ui::animation_duration;
-use crate::ui::tokens::{motion, radius};
+use crate::ui::tokens::{color, motion, radius};
 use crate::window::sidebar::{TAB_ROW_HEIGHT, TabRowView};
 use crate::window::{TabId, WindowController};
 
@@ -246,8 +244,7 @@ impl WindowController {
             return;
         };
         if let Some(row) = self.ivars().tab_rows.borrow().get(index) {
-            row.background
-                .setBorderColor(&NSColor::controlAccentColor());
+            row.background.setBorderColor(&color::accent());
             row.background
                 .setBorderWidth(if on { TAB_MERGE_BORDER_WIDTH } else { 0.0 });
         }
@@ -444,9 +441,8 @@ impl WindowController {
             highlight.setBoxType(NSBoxType::Custom);
             highlight.setBorderWidth(0.0);
             highlight.setCornerRadius(PAGE_EDGE_HIGHLIGHT_RADIUS);
-            highlight.setFillColor(
-                &NSColor::controlAccentColor().colorWithAlphaComponent(PAGE_EDGE_HIGHLIGHT_ALPHA),
-            );
+            highlight
+                .setFillColor(&color::accent().colorWithAlphaComponent(PAGE_EDGE_HIGHLIGHT_ALPHA));
             highlight.setFrame(NSRect::new(
                 NSPoint::new(if right { half } else { 0.0 }, 0.0),
                 NSSize::new(half, size.height),

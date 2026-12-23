@@ -21,7 +21,7 @@ use objc2_foundation::{NSObject, NSPoint, NSSize, NSString};
 use super::{TabId, WindowController, all_controllers, controller_for_view, save_all_sessions};
 use crate::cocoa::{TargetAction, menu_item, set_represented_object};
 use crate::space::SpaceId;
-use crate::ui::tokens::{radius, spacing};
+use crate::ui::tokens::{color, radius, spacing};
 use crate::ui::{is_same_object, symbol_image};
 
 /// In the space's folder.
@@ -424,17 +424,17 @@ impl WindowController {
         view.setTranslatesAutoresizingMaskIntoConstraints(false);
         let icon = NSImageView::new(mtm);
         icon.setImage(symbol_image("folder", &tr!("sidebar-folder")).as_deref());
-        icon.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
+        icon.setContentTintColor(Some(&color::secondary_text()));
         let title = NSTextField::labelWithString(&NSString::from_str(""), mtm);
         title.setFont(Some(&super::sidebar::row_title_font()));
         title.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
-        title.setTextColor(Some(&NSColor::secondaryLabelColor()));
+        title.setTextColor(Some(&color::secondary_text()));
         title.setContentCompressionResistancePriority_forOrientation(
             1.0,
             objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
         );
         let chevron = NSImageView::new(mtm);
-        chevron.setContentTintColor(Some(&NSColor::tertiaryLabelColor()));
+        chevron.setContentTintColor(Some(&color::tertiary_text()));
         let views: [&NSView; 3] = [&icon, &title, &chevron];
         let stack =
             NSStackView::stackViewWithViews(&objc2_foundation::NSArray::from_slice(&views), mtm);

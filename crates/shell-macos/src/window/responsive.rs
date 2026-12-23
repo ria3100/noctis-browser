@@ -11,15 +11,14 @@
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadOnly, sel};
 use objc2_app_kit::{
-    NSBox, NSBoxType, NSButton, NSColor, NSControlSize, NSFont, NSMenuItem, NSPopUpButton,
-    NSStackView, NSTextField, NSTitlePosition, NSUserInterfaceLayoutOrientation, NSView,
-    NSWindowOrderingMode,
+    NSBox, NSBoxType, NSButton, NSControlSize, NSFont, NSMenuItem, NSPopUpButton, NSStackView,
+    NSTextField, NSTitlePosition, NSUserInterfaceLayoutOrientation, NSView, NSWindowOrderingMode,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 use objc2_web_kit::WKWebView;
 
 use crate::cocoa::{TargetAction, WebViewExt};
-use crate::ui::tokens::{radius, spacing};
+use crate::ui::tokens::{color, radius, spacing};
 use crate::ui::{FlippedView, round_corners, symbol_button};
 use crate::webkit::{set_device_scale_override, set_view_scale};
 use crate::window::WindowController;
@@ -341,7 +340,7 @@ impl WindowController {
         canvas.setTitlePosition(NSTitlePosition::NoTitle);
         canvas.setBorderWidth(0.0);
         canvas.setCornerRadius(radius::PANEL);
-        canvas.setFillColor(&NSColor::windowBackgroundColor());
+        canvas.setFillColor(&color::page());
 
         let devices = device_popup(mtm);
         devices.set_target_action(self, sel!(responsiveDeviceSelected:));
@@ -365,7 +364,7 @@ impl WindowController {
         let width = size_field();
         let height = size_field();
         let times = NSTextField::labelWithString(&NSString::from_str("×"), mtm);
-        times.setTextColor(Some(&NSColor::secondaryLabelColor()));
+        times.setTextColor(Some(&color::secondary_text()));
 
         let rotate = symbol_button(
             mtm,

@@ -11,15 +11,15 @@ use std::rc::Rc;
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, sel};
 use objc2_app_kit::{
-    NSButton, NSColor, NSFont, NSImageView, NSLayoutAttribute, NSLineBreakMode, NSStackView,
-    NSTextField, NSUserInterfaceLayoutOrientation, NSView,
+    NSButton, NSFont, NSImageView, NSLayoutAttribute, NSLineBreakMode, NSStackView, NSTextField,
+    NSUserInterfaceLayoutOrientation, NSView,
 };
 use objc2_foundation::{NSArray, NSEdgeInsets, NSPoint, NSRect, NSSize, NSString};
 
 use super::WindowController;
 use crate::agent::SessionId;
 use crate::ui::FloatingGlass;
-use crate::ui::tokens::{radius, spacing};
+use crate::ui::tokens::{color, radius, spacing};
 
 const HEIGHT: f64 = 40.0;
 const MAX_WIDTH: f64 = 640.0;
@@ -204,7 +204,7 @@ fn make(mtm: MainThreadMarker, target: &WindowController) -> ApprovalBar {
 
     let icon = NSImageView::new(mtm);
     icon.setImage(crate::ui::symbol_image(SYMBOL, &tr!("window-agent-approval-title")).as_deref());
-    icon.setContentTintColor(Some(&NSColor::systemOrangeColor()));
+    icon.setContentTintColor(Some(&color::warning()));
     let label = NSTextField::labelWithString(&NSString::from_str(""), mtm);
     label.setFont(Some(&NSFont::systemFontOfSize(
         NSFont::smallSystemFontSize(),

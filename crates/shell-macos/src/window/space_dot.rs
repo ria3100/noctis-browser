@@ -16,6 +16,7 @@ use objc2_foundation::NSSize;
 
 use super::hover_button::HoverButton;
 use super::tab_activity::{self, Dot};
+use crate::ui::tokens::color;
 
 const LARGE_SIZE: f64 = 8.0;
 const SMALL_SIZE: f64 = 4.0;
@@ -105,9 +106,9 @@ impl SpaceDot {
             (Some(_), true) => 1.0,
         };
         let color = match mark {
-            Some(Dot::Attention) => NSColor::controlAccentColor(),
+            Some(Dot::Attention) => color::accent(),
             Some(Dot::Busy) => NSColor::systemYellowColor(),
-            _ => NSColor::labelColor(),
+            _ => color::text(),
         }
         .colorWithAlphaComponent(alpha);
         if mark == Some(Dot::Unread) {

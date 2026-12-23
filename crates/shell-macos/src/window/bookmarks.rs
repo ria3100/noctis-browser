@@ -12,6 +12,7 @@ use objc2_foundation::NSString;
 use crate::library;
 use crate::menu::{BOOKMARKS_MENU_FIXED_ITEMS, BOOKMARKS_MENU_LIMIT};
 use crate::ui::symbol_image;
+use crate::ui::tokens::color;
 use crate::window::WindowController;
 use crate::window::sidebar::default_favicon;
 
@@ -42,7 +43,7 @@ impl WindowController {
         let tint = if bookmarked {
             NSColor::systemYellowColor()
         } else {
-            NSColor::secondaryLabelColor()
+            color::secondary_text()
         };
         button.setContentTintColor(Some(&tint));
         button.setHidden(false);

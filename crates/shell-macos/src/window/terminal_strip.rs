@@ -21,7 +21,7 @@ use objc2_foundation::{NSObject, NSOperationQueue, NSRect, NSSize, NSString};
 
 use super::WindowController;
 use super::sidebar::FAVICON_SIZE;
-use crate::ui::tokens::{fill, radius, spacing, text};
+use crate::ui::tokens::{color, fill, radius, spacing, text};
 use crate::ui::{secondary_symbol_button, symbol_image};
 
 pub(crate) const STRIP_HEIGHT: f64 = 24.0;
@@ -281,14 +281,14 @@ impl WindowController {
 
         let icon = NSImageView::new(mtm);
         icon.setImage(symbol_image(TERMINAL_SYMBOL, "").as_deref());
-        icon.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
+        icon.setContentTintColor(Some(&color::secondary_text()));
         icon.setTranslatesAutoresizingMaskIntoConstraints(false);
         let title = NSTextField::labelWithString(&NSString::from_str(&spec.title), mtm);
         title.setFont(Some(&NSFont::systemFontOfSize(text::caption())));
         title.setTextColor(Some(&*if spec.selected {
-            NSColor::labelColor()
+            color::text()
         } else {
-            NSColor::secondaryLabelColor()
+            color::secondary_text()
         }));
         title.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
         title.setContentCompressionResistancePriority_forOrientation(

@@ -35,7 +35,7 @@ use super::settings_window::{Pane, Row, Section};
 use super::{TabId, WindowController};
 use crate::cocoa::{TargetAction, WebViewExt, menu_item};
 use crate::space::SpaceId;
-use crate::ui::tokens::{fill, radius, spacing, text};
+use crate::ui::tokens::{color, fill, radius, spacing, text};
 use crate::ui::{secondary_symbol_button, symbol_image};
 use crate::webkit::{is_muted, is_playing_audio, set_muted, tab_label};
 
@@ -843,7 +843,7 @@ impl WindowController {
                     count = entries.len() - WIDGET_MAX_ROWS
                 ),
                 &NSFont::systemFontOfSize(text::caption()),
-                &NSColor::tertiaryLabelColor(),
+                &color::tertiary_text(),
             );
             card.list.addArrangedSubview(&more);
         }
@@ -867,11 +867,11 @@ impl WindowController {
             mtm,
             &entry.title,
             &NSFont::systemFontOfSize(text::body()),
-            &NSColor::labelColor(),
+            &color::text(),
         ));
         let detail_color = match entry.tone {
-            Tone::Normal => NSColor::secondaryLabelColor(),
-            Tone::Attention => NSColor::systemOrangeColor(),
+            Tone::Normal => color::secondary_text(),
+            Tone::Attention => color::warning(),
         };
         labels.addArrangedSubview(&small_label(
             mtm,

@@ -8,13 +8,13 @@ use crate::cocoa::TargetAction;
 use std::fmt::Write;
 
 use crate::ui::FloatingGlass;
-use crate::ui::tokens::{radius, spacing};
+use crate::ui::tokens::{color, radius, spacing};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{MainThreadMarker, MainThreadOnly, sel};
 use objc2_app_kit::{
-    NSColor, NSFont, NSLayoutAttribute, NSSearchField, NSSearchFieldDelegate, NSStackView,
-    NSTextField, NSUserInterfaceLayoutOrientation, NSView,
+    NSFont, NSLayoutAttribute, NSSearchField, NSSearchFieldDelegate, NSStackView, NSTextField,
+    NSUserInterfaceLayoutOrientation, NSView,
 };
 use objc2_foundation::{NSArray, NSEdgeInsets, NSPoint, NSRect, NSSize, NSString};
 
@@ -70,7 +70,7 @@ pub fn make(
         NSFont::smallSystemFontSize(),
         0.0,
     )));
-    count.setTextColor(Some(&NSColor::secondaryLabelColor()));
+    count.setTextColor(Some(&color::secondary_text()));
     count.setAlignment(objc2_app_kit::NSTextAlignment::Right);
     count
         .widthAnchor()
@@ -145,9 +145,9 @@ pub fn set_case_sensitive(button: &objc2_app_kit::NSButton, on: bool) {
         objc2_app_kit::NSControlStateValueOff
     });
     let tint = if on {
-        NSColor::controlAccentColor()
+        color::accent()
     } else {
-        NSColor::secondaryLabelColor()
+        color::secondary_text()
     };
     button.setContentTintColor(Some(&tint));
 }

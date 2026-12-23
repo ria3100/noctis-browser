@@ -13,13 +13,13 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
-    NSBezierPath, NSButton, NSColor, NSControl, NSEvent, NSEventModifierFlags, NSImageScaling,
-    NSMenu, NSResponder, NSTrackingArea, NSTrackingAreaOptions, NSView,
+    NSBezierPath, NSButton, NSControl, NSEvent, NSEventModifierFlags, NSImageScaling, NSMenu,
+    NSResponder, NSTrackingArea, NSTrackingAreaOptions, NSView,
 };
 use objc2_foundation::{NSObject, NSPoint, NSRect, NSSize, NSString};
 
 use crate::cocoa::TargetAction;
-use crate::ui::tokens::radius;
+use crate::ui::tokens::{color, radius};
 
 /// Side of the background, and of the tab rows' buttons.
 pub(crate) const HOVER_BUTTON_SIZE: f64 = 22.0;
@@ -110,7 +110,7 @@ define_class!(
             let pressed = self.isHighlighted();
             if ivars.hovered.get() || ivars.menu_open.get() || pressed {
                 let alpha = if pressed { PRESSED_ALPHA } else { HOVER_ALPHA };
-                NSColor::labelColor().colorWithAlphaComponent(alpha).setFill();
+                color::text().colorWithAlphaComponent(alpha).setFill();
                 NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(
                     background_rect(self.bounds().size),
                     CORNER_RADIUS,
@@ -157,7 +157,7 @@ impl HoverButton {
         let this = Self::make(mtm, target, action);
         this.setImageScaling(NSImageScaling::ScaleNone);
         this.setToolTip(Some(&NSString::from_str(label)));
-        this.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
+        this.setContentTintColor(Some(&color::secondary_text()));
         this.ivars().tints.set(true);
         this
     }
@@ -191,9 +191,9 @@ impl HoverButton {
         self.ivars().hovered.set(hovered);
         if self.ivars().tints.get() {
             let tint = if hovered {
-                NSColor::labelColor()
+                color::text()
             } else {
-                NSColor::secondaryLabelColor()
+                color::secondary_text()
             };
             self.setContentTintColor(Some(&tint));
         }

@@ -5,13 +5,13 @@
 //! Settings-style forms: headed cards of rows with a label, an optional description and a
 //! control on the right, sized like the system's settings. Used by Settings and the tour.
 
-use super::tokens::{fill, radius, spacing, text};
+use super::tokens::{color, fill, radius, spacing, text};
 use crate::cocoa::TargetAction;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{ClassType, MainThreadMarker};
 use objc2_app_kit::{
-    NSAccessibility, NSBox, NSBoxType, NSColor, NSControlSize, NSControlStateValueOff,
+    NSAccessibility, NSBox, NSBoxType, NSControlSize, NSControlStateValueOff,
     NSControlStateValueOn, NSFont, NSImage, NSImageScaling, NSImageView, NSLayoutAttribute,
     NSLayoutConstraintOrientation, NSPopUpButton, NSStackView, NSSwitch, NSTextField,
     NSTitlePosition, NSUserInterfaceLayoutOrientation, NSView,
@@ -57,7 +57,7 @@ pub(crate) fn description_margin(control_width: f64) -> f64 {
 pub(crate) fn description_label(mtm: MainThreadMarker, text: &str) -> Retained<NSTextField> {
     let field = NSTextField::wrappingLabelWithString(&NSString::from_str(text), mtm);
     field.setFont(Some(&NSFont::systemFontOfSize(text::caption())));
-    field.setTextColor(Some(&NSColor::secondaryLabelColor()));
+    field.setTextColor(Some(&color::secondary_text()));
     field.setContentCompressionResistancePriority_forOrientation(
         250.0,
         NSLayoutConstraintOrientation::Horizontal,
@@ -213,7 +213,7 @@ pub(crate) fn section_with_header(
     if let Some(heading) = header.title {
         let label = NSTextField::labelWithString(&NSString::from_str(heading), mtm);
         label.setFont(Some(&NSFont::boldSystemFontOfSize(text::body())));
-        label.setTextColor(Some(&NSColor::secondaryLabelColor()));
+        label.setTextColor(Some(&color::secondary_text()));
         match header.icon {
             Some(icon) => {
                 let image = NSImageView::imageViewWithImage(icon, mtm);

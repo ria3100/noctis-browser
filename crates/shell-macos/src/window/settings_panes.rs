@@ -8,7 +8,7 @@ use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::{MainThreadOnly, Message, sel};
 use objc2_app_kit::{
-    NSAccessibility, NSBezelStyle, NSButton, NSButtonType, NSColor, NSControlStateValueOff,
+    NSAccessibility, NSBezelStyle, NSButton, NSButtonType, NSControlStateValueOff,
     NSControlStateValueOn, NSModalResponse, NSModalResponseOK, NSOpenPanel, NSPopUpButton,
     NSUserInterfaceItemIdentification, NSView,
 };
@@ -19,6 +19,7 @@ use super::settings::{Theme, TranslationEngine, search_engine, translation_engin
 use super::settings_window::{Pane, Row, Section};
 use crate::cocoa::button;
 use crate::ui::form;
+use crate::ui::tokens::color;
 
 /// Popup button width.
 pub(super) const POPUP_WIDTH: f64 = 200.0;
@@ -405,7 +406,7 @@ impl WindowController {
                         &NSString::from_str(&status(list.updated, list.failed, list.downloading)),
                         self.mtm(),
                     );
-                    label.setTextColor(Some(&NSColor::secondaryLabelColor()));
+                    label.setTextColor(Some(&color::secondary_text()));
                     Row {
                         title: list.name.to_owned(),
                         description: None,

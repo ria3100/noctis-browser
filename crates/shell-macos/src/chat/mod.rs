@@ -39,7 +39,7 @@ use crate::cocoa::{
     NavigationActionExt, TargetAction, WebViewExt, menu_item, set_represented_object,
 };
 use crate::space::{Scope, SpaceId};
-use crate::ui::tokens::{radius, spacing};
+use crate::ui::tokens::{color, radius, spacing};
 use crate::ui::{self, secondary_symbol_button};
 use crate::window::{
     TabId, ToolbarButton, WindowController, all_controllers, controller_for_view, toolbar_symbol,
@@ -1373,9 +1373,9 @@ impl ChatPanel {
             send.setToolTip(Some(&NSString::from_str(&tooltip)));
             send.setHidden(external);
             let color = if busy || self.input().string().length() > 0 {
-                NSColor::controlAccentColor()
+                color::accent()
             } else {
-                NSColor::tertiaryLabelColor()
+                color::tertiary_text()
             };
             send.setContentTintColor(Some(&color));
         }

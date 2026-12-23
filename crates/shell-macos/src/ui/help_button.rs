@@ -8,12 +8,12 @@
 use objc2::rc::{Retained, Weak};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAccessibility, NSButton, NSColor, NSFont, NSPopover, NSPopoverBehavior, NSTextField, NSView,
+    NSAccessibility, NSButton, NSFont, NSPopover, NSPopoverBehavior, NSTextField, NSView,
     NSViewController,
 };
 use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSRectEdge, NSSize, NSString};
 
-use super::tokens::spacing;
+use super::tokens::{color, spacing};
 use std::cell::{OnceCell, RefCell};
 
 const SYMBOL: &str = "questionmark.circle";
@@ -60,7 +60,7 @@ pub(crate) fn help_button(mtm: MainThreadMarker, label: &str, text: &str) -> Ret
     let target: Retained<HelpTarget> = unsafe { msg_send![super(target), init] };
     let _ = target.ivars().text.set(text.to_owned());
     let button = super::symbol_button(mtm, SYMBOL, label, &target, sel!(showHelp:));
-    button.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
+    button.setContentTintColor(Some(&color::secondary_text()));
     button.setToolTip(Some(&NSString::from_str(text)));
     button.setAccessibilityLabel(Some(&NSString::from_str(label)));
     TARGETS.with_borrow_mut(|targets| {

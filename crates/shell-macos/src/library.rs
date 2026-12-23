@@ -9,7 +9,7 @@
 
 use crate::cocoa::{TargetAction, button, menu_item};
 use crate::space::{ProfileId, SpaceId};
-use crate::ui::tokens::spacing;
+use crate::ui::tokens::{color, spacing};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 
@@ -19,7 +19,7 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAlert, NSAutoresizingMaskOptions, NSBezelStyle, NSButton, NSColor, NSControlStateValueOn,
+    NSAlert, NSAutoresizingMaskOptions, NSBezelStyle, NSButton, NSControlStateValueOn,
     NSControlTextEditingDelegate, NSFont, NSLineBreakMode, NSMenu, NSMenuItem, NSModalResponse,
     NSPasteboard, NSPasteboardTypeString, NSPopUpButton, NSScrollView, NSSearchField,
     NSTableColumn, NSTableView, NSTableViewDataSource, NSTableViewDelegate, NSTableViewStyle,
@@ -583,7 +583,7 @@ impl LibraryWindow {
                 label.setIdentifier(Some(&identifier));
                 label.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
                 if identifier.to_string() != COLUMN_TITLE {
-                    label.setTextColor(Some(&NSColor::secondaryLabelColor()));
+                    label.setTextColor(Some(&color::secondary_text()));
                 }
                 label
             });

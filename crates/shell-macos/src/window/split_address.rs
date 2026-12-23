@@ -17,7 +17,7 @@ use std::cell::{Cell, RefCell};
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSBox, NSColor, NSEvent, NSFont, NSLayoutConstraint, NSLineBreakMode, NSResponder, NSStackView,
+    NSBox, NSEvent, NSFont, NSLayoutConstraint, NSLineBreakMode, NSResponder, NSStackView,
     NSTextField, NSView,
 };
 use objc2_foundation::{NSArray, NSObject, NSPoint, NSString};
@@ -30,7 +30,7 @@ use super::toolbar::toolbar_symbol;
 use super::toolbar_button::{TOOLBAR_BUTTON_SIZE, ToolbarButton};
 use super::{TabId, WindowController};
 use crate::cocoa::WebViewExt;
-use crate::ui::tokens::{spacing, text};
+use crate::ui::tokens::{color, spacing, text};
 use crate::ui::{OverflowView, is_same_object};
 
 /// Gap between the per-pane buttons and the capsule; `PANE_BUTTON_SPACING` is between buttons.
@@ -158,7 +158,7 @@ impl WindowController {
         peer.setContentView(Some(&content));
         let peer_label = NSTextField::labelWithString(&NSString::from_str(""), mtm);
         peer_label.setFont(Some(&NSFont::systemFontOfSize(text::body())));
-        peer_label.setTextColor(Some(&NSColor::secondaryLabelColor()));
+        peer_label.setTextColor(Some(&color::secondary_text()));
         peer_label.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
         peer_label.setTranslatesAutoresizingMaskIntoConstraints(false);
         content.addSubview(&peer_label);

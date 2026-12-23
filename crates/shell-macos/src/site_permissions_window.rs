@@ -13,7 +13,7 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAccessibility, NSAutoresizingMaskOptions, NSBezelStyle, NSButton, NSColor, NSControlSize,
+    NSAccessibility, NSAutoresizingMaskOptions, NSBezelStyle, NSButton, NSControlSize,
     NSControlTextEditingDelegate, NSFont, NSLineBreakMode, NSMenu, NSPopUpButton, NSScrollView,
     NSTableCellView, NSTableColumn, NSTableView, NSTableViewDataSource, NSTableViewDelegate,
     NSTableViewStyle, NSTextField, NSUserInterfaceItemIdentification, NSView,
@@ -27,7 +27,7 @@ use crate::cocoa::{TargetAction, button, menu_item};
 use crate::library::index_set_to_vec;
 use crate::site_permissions::{self, Permission};
 use crate::space::{self, ProfileId, SpaceId};
-use crate::ui::tokens::spacing;
+use crate::ui::tokens::{color, spacing};
 
 /// Initial size; subviews autoresize to fit the host view.
 const PAGE_WIDTH: f64 = 870.0;
@@ -421,7 +421,7 @@ impl SitePermissionsWindow {
             {
                 label.setStringValue(&NSString::from_str(&text));
                 if identifier.to_string() == COLUMN_LAST_USED {
-                    label.setTextColor(Some(&NSColor::secondaryLabelColor()));
+                    label.setTextColor(Some(&color::secondary_text()));
                 }
             }
             return Some(Retained::into_super(cell));
@@ -627,7 +627,7 @@ impl SitePermissionsWindow {
             &NSString::from_str(&tr!("privacy-site-permissions-empty")),
             mtm,
         );
-        empty.setTextColor(Some(&NSColor::secondaryLabelColor()));
+        empty.setTextColor(Some(&color::secondary_text()));
         empty.setAlignment(objc2_app_kit::NSTextAlignment::Center);
         let scroll_frame = scroll.frame();
         empty.setFrame(NSRect::new(

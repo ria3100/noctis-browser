@@ -8,15 +8,15 @@ use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message};
 use objc2_app_kit::{
-    NSColor, NSFont, NSImageView, NSLayoutAttribute, NSPasteboard, NSPasteboardTypeString,
-    NSStackView, NSTextField, NSUserInterfaceLayoutOrientation, NSView,
+    NSFont, NSImageView, NSLayoutAttribute, NSPasteboard, NSPasteboardTypeString, NSStackView,
+    NSTextField, NSUserInterfaceLayoutOrientation, NSView,
 };
 use objc2_foundation::{NSArray, NSEdgeInsets, NSPoint, NSRect, NSSize, NSString, NSTimer};
 
 use super::WindowController;
 use crate::cocoa::WebViewExt;
 use crate::ui::FloatingGlass;
-use crate::ui::tokens::{radius, spacing};
+use crate::ui::tokens::{color, radius, spacing};
 
 const HEIGHT: f64 = 32.0;
 /// Inset from the page's top edge.
@@ -104,9 +104,9 @@ impl WindowController {
             notice
         });
         let (symbol, color) = match kind {
-            Notice::Done => (DONE_SYMBOL, NSColor::systemGreenColor()),
-            Notice::Hint => (HINT_SYMBOL, NSColor::secondaryLabelColor()),
-            Notice::Failed => (FAILED_SYMBOL, NSColor::systemOrangeColor()),
+            Notice::Done => (DONE_SYMBOL, color::success()),
+            Notice::Hint => (HINT_SYMBOL, color::secondary_text()),
+            Notice::Failed => (FAILED_SYMBOL, color::warning()),
         };
         notice
             .icon

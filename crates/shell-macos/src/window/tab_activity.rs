@@ -15,6 +15,7 @@ use objc2_foundation::{NSNumber, NSSize, NSString};
 
 use super::{Tab, WindowController};
 use crate::agent;
+use crate::ui::tokens::color;
 
 const BUSY_DOT_SIZE: f64 = 7.0;
 
@@ -97,13 +98,13 @@ pub(super) enum Dot {
 pub(super) fn show_dot(dot: &NSBox, state: Dot) {
     dot.setHidden(state == Dot::Hidden);
     let fill = match state {
-        Dot::Attention => NSColor::controlAccentColor(),
+        Dot::Attention => color::accent(),
         Dot::Unread => NSColor::clearColor(),
         Dot::Hidden | Dot::Busy => NSColor::systemYellowColor(),
     };
     dot.setFillColor(&fill);
     if state == Dot::Unread {
-        dot.setBorderColor(&NSColor::secondaryLabelColor());
+        dot.setBorderColor(&color::secondary_text());
         dot.setBorderWidth(UNREAD_RING_WIDTH);
     } else {
         dot.setBorderWidth(0.0);

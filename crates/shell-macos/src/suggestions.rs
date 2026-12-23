@@ -8,7 +8,7 @@
 //! Rows sit in a non-key child panel so focus stays in the field; ↑↓ select, click/Enter opens.
 
 use crate::cocoa::keep_when_closed;
-use crate::ui::tokens::{radius, spacing, text};
+use crate::ui::tokens::{color, radius, spacing, text};
 use std::cell::{Cell, RefCell};
 
 use objc2::rc::Retained;
@@ -16,8 +16,8 @@ use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_se
 use objc2_app_kit::{
     NSBackingStoreType, NSBox, NSBoxType, NSColor, NSEvent, NSFont, NSImageView, NSLayoutAttribute,
     NSLineBreakMode, NSPanel, NSStackView, NSTextField, NSTitlePosition,
-    NSUserInterfaceLayoutOrientation, NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial,
-    NSVisualEffectState, NSVisualEffectView, NSWindow, NSWindowOrderingMode, NSWindowStyleMask,
+    NSUserInterfaceLayoutOrientation, NSView, NSVisualEffectBlendingMode, NSVisualEffectState,
+    NSVisualEffectView, NSWindow, NSWindowOrderingMode, NSWindowStyleMask,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
@@ -135,7 +135,7 @@ impl SuggestionRow {
             &crate::ui::symbol_image(symbol, &description).expect("SF Symbol exists"),
             mtm,
         );
-        icon.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
+        icon.setContentTintColor(Some(&color::secondary_text()));
         icon.setFrame(NSRect::new(
             NSPoint::new(10.0, (ROW_HEIGHT - ICON_SIZE) / 2.0),
             NSSize::new(ICON_SIZE, ICON_SIZE),
@@ -164,7 +164,7 @@ impl SuggestionRow {
         };
         let url = NSTextField::labelWithString(&NSString::from_str(&detail), mtm);
         url.setFont(Some(&NSFont::systemFontOfSize(text::body())));
-        url.setTextColor(Some(&NSColor::secondaryLabelColor()));
+        url.setTextColor(Some(&color::secondary_text()));
         url.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
         let text = NSStackView::stackViewWithViews(
             &objc2_foundation::NSArray::from_retained_slice(&[
@@ -235,7 +235,7 @@ impl SuggestionsPopup {
         panel.setHidesOnDeactivate(true);
 
         let effect = NSVisualEffectView::new(mtm);
-        effect.setMaterial(NSVisualEffectMaterial::Menu);
+        effect.setMaterial(color::FLOATING);
         effect.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
         effect.setState(NSVisualEffectState::Active);
         effect.setWantsLayer(true);

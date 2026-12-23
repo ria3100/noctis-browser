@@ -25,7 +25,7 @@ use crate::library;
 use crate::space::{
     self, NewSpaceProfile, NewTabChoice, Profile, ProfileId, Scope, Space, SpaceId,
 };
-use crate::ui::tokens::{radius, spacing, text};
+use crate::ui::tokens::{color, radius, spacing, text};
 use crate::ui::{is_same_object, symbol_image};
 use crate::window::sidebar::FAVICON_SIZE;
 use crate::window::sidebar_hover::{pointer_over, row_fill, track_hover};
@@ -640,7 +640,7 @@ impl WindowController {
 
         let title = NSTextField::labelWithString(&NSString::new(), mtm);
         title.setFont(Some(&NSFont::systemFontOfSize(text::body())));
-        title.setTextColor(Some(&NSColor::secondaryLabelColor()));
+        title.setTextColor(Some(&color::secondary_text()));
         title.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
         title.setContentCompressionResistancePriority_forOrientation(
             1.0,
@@ -657,7 +657,7 @@ impl WindowController {
                 unsafe { NSFontWeightSemibold },
             ),
         ));
-        chevron.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
+        chevron.setContentTintColor(Some(&color::secondary_text()));
         chevron.setContentCompressionResistancePriority_forOrientation(
             1000.0,
             NSLayoutConstraintOrientation::Horizontal,
@@ -759,9 +759,9 @@ impl WindowController {
         header.title.setStringValue(&name);
         // The current space of the all-spaces view stands out by its brighter name alone.
         let text = if all_spaces && current {
-            NSColor::labelColor()
+            color::text()
         } else {
-            NSColor::secondaryLabelColor()
+            color::secondary_text()
         };
         header.title.setTextColor(Some(&text));
         header.chevron.setContentTintColor(Some(&text));
@@ -1448,7 +1448,7 @@ impl WindowController {
         note.setFont(Some(&NSFont::systemFontOfSize(
             NSFont::smallSystemFontSize(),
         )));
-        note.setTextColor(Some(&NSColor::systemRedColor()));
+        note.setTextColor(Some(&color::danger()));
         let (label, help) = if profile {
             (
                 tr!("spaces-profile-key-help"),

@@ -20,15 +20,14 @@ use objc2_app_kit::{
     NSControl, NSControlTextEditingDelegate, NSFocusRingType, NSFont, NSImageView, NSLineBreakMode,
     NSMenu, NSMenuItem, NSPanel, NSResponder, NSStackView, NSTextField, NSTextFieldDelegate,
     NSTextView, NSTitlePosition, NSUserInterfaceLayoutOrientation, NSVisualEffectBlendingMode,
-    NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView, NSWindow, NSWindowDelegate,
-    NSWindowStyleMask,
+    NSVisualEffectState, NSVisualEffectView, NSWindow, NSWindowDelegate, NSWindowStyleMask,
 };
 use objc2_foundation::{
     NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURL,
 };
 
 use crate::cocoa::{WebViewExt, keep_when_closed};
-use crate::ui::tokens::{radius, spacing, text};
+use crate::ui::tokens::{color, radius, spacing, text};
 use crate::ui::{round_corners, symbol_image};
 use crate::window::{TabId, WindowController, all_controllers};
 
@@ -240,7 +239,7 @@ impl Palette {
         panel.setDelegate(Some(ProtocolObject::from_ref(self)));
 
         let effect = NSVisualEffectView::new(mtm);
-        effect.setMaterial(NSVisualEffectMaterial::Menu);
+        effect.setMaterial(color::FLOATING);
         effect.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
         effect.setState(NSVisualEffectState::Active);
         round_corners(&effect, CORNER_RADIUS);
@@ -248,7 +247,7 @@ impl Palette {
 
         let icon = NSImageView::new(mtm);
         icon.setImage(symbol_image("magnifyingglass", &tr!("window-search")).as_deref());
-        icon.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
+        icon.setContentTintColor(Some(&color::secondary_text()));
         icon.setFrame(NSRect::new(
             NSPoint::new(18.0, 0.0),
             NSSize::new(20.0, FIELD_HEIGHT),
@@ -277,7 +276,7 @@ impl Palette {
             mtm,
         );
         hint.setFont(Some(&NSFont::systemFontOfSize(text::caption())));
-        hint.setTextColor(Some(&NSColor::secondaryLabelColor()));
+        hint.setTextColor(Some(&color::secondary_text()));
         hint.setAlignment(objc2_app_kit::NSTextAlignment::Center);
         hint.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
         hint.setHidden(true);
@@ -563,7 +562,7 @@ impl Palette {
 
         let icon = NSImageView::new(mtm);
         icon.setImage(symbol_image(entry.symbol, "").as_deref());
-        icon.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
+        icon.setContentTintColor(Some(&color::secondary_text()));
         let title = NSTextField::labelWithString(&NSString::from_str(&entry.title), mtm);
         title.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
         title.setContentCompressionResistancePriority_forOrientation(
@@ -571,7 +570,7 @@ impl Palette {
             objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
         );
         let detail = NSTextField::labelWithString(&NSString::from_str(&entry.detail), mtm);
-        detail.setTextColor(Some(&NSColor::secondaryLabelColor()));
+        detail.setTextColor(Some(&color::secondary_text()));
         detail.setFont(Some(&NSFont::systemFontOfSize(
             NSFont::smallSystemFontSize(),
         )));
@@ -637,9 +636,9 @@ impl Palette {
                             .font()
                             .is_some_and(|f| f.pointSize() < NSFont::systemFontSize())
                         {
-                            NSColor::secondaryLabelColor()
+                            color::secondary_text()
                         } else {
-                            NSColor::labelColor()
+                            color::text()
                         };
                         label.setTextColor(Some(&color));
                     }

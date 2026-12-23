@@ -18,7 +18,7 @@ use objc2_app_kit::{
 use objc2_foundation::{NSArray, NSObject, NSObjectProtocol, NSPoint, NSString};
 
 use crate::security;
-use crate::ui::tokens::{fill, radius, spacing, text};
+use crate::ui::tokens::{color, fill, radius, spacing, text};
 use crate::ui::{is_same_object, secondary_symbol_button, symbol_image};
 use crate::window::WindowController;
 
@@ -140,7 +140,7 @@ impl WindowController {
         address_bar.setFont(Some(&NSFont::systemFontOfSize(text::body())));
         // White in dark appearance; the standard label color looks grayish.
         address_bar.setTextColor(Some(&crate::ui::appearance_color(
-            NSColor::labelColor(),
+            color::text(),
             NSColor::whiteColor(),
         )));
         address_bar.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
@@ -180,7 +180,7 @@ impl WindowController {
             sel!(addExtensionFromPage:),
         );
         store_button.setToolTip(Some(&NSString::from_str(&tr!("extensions-add-to-noctis"))));
-        store_button.setContentTintColor(Some(&objc2_app_kit::NSColor::controlAccentColor()));
+        store_button.setContentTintColor(Some(&color::accent()));
         let password_button = secondary_symbol_button(
             mtm,
             PASSWORD_SYMBOL,
@@ -421,13 +421,13 @@ impl WindowController {
         }
         let (tint, tip) = match translation {
             super::translation::Translation::Original => {
-                (NSColor::secondaryLabelColor(), tr!("window-translate-page"))
+                (color::secondary_text(), tr!("window-translate-page"))
             }
             super::translation::Translation::Translating(_) => {
-                (NSColor::controlAccentColor(), tr!("window-translating"))
+                (color::accent(), tr!("window-translating"))
             }
             super::translation::Translation::Translated => {
-                (NSColor::controlAccentColor(), tr!("window-show-original"))
+                (color::accent(), tr!("window-show-original"))
             }
         };
         button.setContentTintColor(Some(&tint));

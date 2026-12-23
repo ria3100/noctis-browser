@@ -29,7 +29,7 @@ use objc2_foundation::{
 use url::Url;
 
 use crate::ui::animation_duration;
-use crate::ui::tokens::{motion, spacing};
+use crate::ui::tokens::{color, motion, spacing};
 
 /// Raise to show a revised tour once to everyone who saw an older one.
 const TOUR_VERSION: isize = 1;
@@ -480,7 +480,7 @@ impl TourController {
                     mtm,
                     NSRect::new(NSPoint::new(x, 0.0), NSSize::new(DOT_SIZE, DOT_SIZE)),
                     DOT_SIZE / 2.0,
-                    &objc2_app_kit::NSColor::labelColor(),
+                    &color::text(),
                 );
                 view.addSubview(&dot);
                 dot
@@ -550,7 +550,7 @@ impl TourController {
         }
         for (i, dot) in ivars.dots.borrow().iter().enumerate() {
             let alpha = if i == index { 1.0 } else { DOT_INACTIVE_ALPHA };
-            dot.setFillColor(&objc2_app_kit::NSColor::labelColor().colorWithAlphaComponent(alpha));
+            dot.setFillColor(&color::text().colorWithAlphaComponent(alpha));
         }
         if let Some(view) = ivars.dots_view.get() {
             let label = tr!("tour-step", step = index + 1, count = Step::ALL.len());

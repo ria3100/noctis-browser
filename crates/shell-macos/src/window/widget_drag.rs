@@ -9,12 +9,13 @@ use objc2::rc::Retained;
 use objc2::runtime::NSObject;
 use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
-    NSAccessibility, NSBox, NSBoxType, NSColor, NSControl, NSCursor, NSEvent, NSEventMask,
-    NSEventType, NSImageView, NSResponder, NSStackView, NSTitlePosition, NSView,
+    NSAccessibility, NSBox, NSBoxType, NSControl, NSCursor, NSEvent, NSEventMask, NSEventType,
+    NSImageView, NSResponder, NSStackView, NSTitlePosition, NSView,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 
 use super::sidebar_widgets::{WidgetKind, move_widget_to};
+use crate::ui::tokens::color;
 
 const GRIP_SYMBOL: &str = "line.3.horizontal";
 
@@ -46,7 +47,7 @@ impl WidgetGrip {
         // SAFETY: WidgetGrip is an NSImageView subclass without ivars of its own, usable after init.
         let grip: Retained<Self> = unsafe { msg_send![Self::alloc(mtm), init] };
         grip.setImage(crate::ui::symbol_image(GRIP_SYMBOL, "").as_deref());
-        grip.setContentTintColor(Some(&NSColor::tertiaryLabelColor()));
+        grip.setContentTintColor(Some(&color::tertiary_text()));
         grip.setTag(kind.tag());
         // The move up and down buttons next to it do the same for VoiceOver.
         if let Some(cell) = grip.cell() {
@@ -99,7 +100,7 @@ fn track_drag(grip: &WidgetGrip) {
     marker.setBoxType(NSBoxType::Custom);
     marker.setTitlePosition(NSTitlePosition::NoTitle);
     marker.setBorderWidth(0.0);
-    marker.setFillColor(&NSColor::controlAccentColor());
+    marker.setFillColor(&color::accent());
     list.addSubview(&marker);
     let cursor = NSCursor::closedHandCursor();
     cursor.push();

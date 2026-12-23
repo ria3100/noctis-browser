@@ -33,7 +33,7 @@ use url::Url;
 use super::tabs::Activation;
 use super::{WindowController, controller_for_view};
 use crate::cocoa::{NavigationActionExt, NavigationResponseExt, WebViewExt, button};
-use crate::ui::tokens::radius;
+use crate::ui::tokens::{color, radius};
 use crate::ui::{round_corners, symbol_button};
 
 /// Key code of Esc.
@@ -328,7 +328,7 @@ impl WindowController {
         header.setMaterial(NSVisualEffectMaterial::HeaderView);
         let title = NSTextField::labelWithString(&NSString::from_str(""), mtm);
         title.setLineBreakMode(NSLineBreakMode::ByTruncatingMiddle);
-        title.setTextColor(Some(&NSColor::secondaryLabelColor()));
+        title.setTextColor(Some(&color::secondary_text()));
         let open = button(
             mtm,
             &tr!("window-peek-open-in-tab"),

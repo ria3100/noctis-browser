@@ -14,6 +14,7 @@ use objc2_app_kit::{
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
 use super::pages::{filled_box, flipped_view};
+use crate::ui::tokens::{color, fill};
 use crate::window::Theme;
 
 /// Inset of the sidebar and page panels from the window edge, and their corner radius.
@@ -69,7 +70,7 @@ pub(crate) struct Preview {
 fn small_label(mtm: MainThreadMarker, text: &str, frame: NSRect) -> Retained<NSTextField> {
     let field = NSTextField::labelWithString(&NSString::from_str(text), mtm);
     field.setFont(Some(&NSFont::systemFontOfSize(SMALL_FONT_SIZE)));
-    field.setTextColor(Some(&NSColor::secondaryLabelColor()));
+    field.setTextColor(Some(&color::secondary_text()));
     field.setFrame(frame);
     field
 }
@@ -86,10 +87,10 @@ impl Preview {
             mtm,
             rect(0.0, 0.0, size.width, size.height),
             WINDOW_RADIUS,
-            &NSColor::windowBackgroundColor(),
+            &color::window(),
         );
         background.setBorderWidth(1.0);
-        background.setBorderColor(&NSColor::separatorColor());
+        background.setBorderColor(&fill::border());
         root.addSubview(&background);
 
         let sidebar = filled_box(
@@ -105,7 +106,7 @@ impl Preview {
                 mtm,
                 rect(x, LIGHT_TOP, LIGHT_SIZE, LIGHT_SIZE),
                 LIGHT_SIZE / 2.0,
-                &NSColor::tertiaryLabelColor(),
+                &color::tertiary_text(),
             ));
         }
         let space_dot = filled_box(
@@ -124,7 +125,7 @@ impl Preview {
                 mtm,
                 rect(INSET * 2.0, y, tab_width, TAB_HEIGHT),
                 TAB_HEIGHT / 3.0,
-                &NSColor::labelColor().colorWithAlphaComponent(TAB_ALPHA),
+                &color::text().colorWithAlphaComponent(TAB_ALPHA),
             );
             root.addSubview(&tab);
             if index == 0 {
@@ -139,7 +140,7 @@ impl Preview {
             mtm,
             rect(content_x, INSET + 2.0, content_width, ADDRESS_HEIGHT),
             ADDRESS_HEIGHT / 3.0,
-            &NSColor::labelColor().colorWithAlphaComponent(ADDRESS_ALPHA),
+            &color::text().colorWithAlphaComponent(ADDRESS_ALPHA),
         ));
         let search = small_label(
             mtm,
@@ -159,7 +160,7 @@ impl Preview {
             mtm,
             rect(content_x, page_y, content_width, page_height),
             PANEL_RADIUS,
-            &NSColor::textBackgroundColor(),
+            &color::page(),
         ));
         let text_x = content_x + 12.0;
         let text_width = content_width - 24.0;
@@ -170,7 +171,7 @@ impl Preview {
                 mtm,
                 rect(text_x, y, text_width * fraction, LINE_HEIGHT),
                 LINE_HEIGHT / 2.0,
-                &NSColor::labelColor().colorWithAlphaComponent(LINE_ALPHA),
+                &color::text().colorWithAlphaComponent(LINE_ALPHA),
             ));
         }
         let ad_y = page_y + 14.0 + LINE_STEP * 6.0 + 4.0;
@@ -178,7 +179,7 @@ impl Preview {
             mtm,
             rect(text_x, ad_y, AD_SIZE.width, AD_SIZE.height),
             4.0,
-            &NSColor::systemOrangeColor().colorWithAlphaComponent(AD_ALPHA),
+            &color::warning().colorWithAlphaComponent(AD_ALPHA),
         );
         if let Some(inner) = ad.contentView() {
             let text = small_label(
@@ -198,7 +199,7 @@ impl Preview {
                 COOKIE_HEIGHT,
             ),
             5.0,
-            &NSColor::labelColor().colorWithAlphaComponent(COOKIE_ALPHA),
+            &color::text().colorWithAlphaComponent(COOKIE_ALPHA),
         );
         if let Some(inner) = cookie.contentView() {
             let text = small_label(
@@ -236,7 +237,7 @@ impl Preview {
             Theme::System => Some(NSApplication::sharedApplication(mtm).effectiveAppearance()),
         };
         self.root.setAppearance(appearance.as_deref());
-        let color = NSColor::controlAccentColor();
+        let color = color::accent();
         self.sidebar
             .setFillColor(&color.colorWithAlphaComponent(SIDEBAR_TINT_ALPHA));
         self.active_tab
