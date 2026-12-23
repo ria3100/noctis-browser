@@ -125,7 +125,7 @@ impl Preview {
                 mtm,
                 rect(INSET * 2.0, y, tab_width, TAB_HEIGHT),
                 TAB_HEIGHT / 3.0,
-                &color::text().colorWithAlphaComponent(TAB_ALPHA),
+                &crate::ui::with_alpha(&color::text(), TAB_ALPHA),
             );
             root.addSubview(&tab);
             if index == 0 {
@@ -140,7 +140,7 @@ impl Preview {
             mtm,
             rect(content_x, INSET + 2.0, content_width, ADDRESS_HEIGHT),
             ADDRESS_HEIGHT / 3.0,
-            &color::text().colorWithAlphaComponent(ADDRESS_ALPHA),
+            &crate::ui::with_alpha(&color::text(), ADDRESS_ALPHA),
         ));
         let search = small_label(
             mtm,
@@ -171,7 +171,7 @@ impl Preview {
                 mtm,
                 rect(text_x, y, text_width * fraction, LINE_HEIGHT),
                 LINE_HEIGHT / 2.0,
-                &color::text().colorWithAlphaComponent(LINE_ALPHA),
+                &crate::ui::with_alpha(&color::text(), LINE_ALPHA),
             ));
         }
         let ad_y = page_y + 14.0 + LINE_STEP * 6.0 + 4.0;
@@ -179,7 +179,7 @@ impl Preview {
             mtm,
             rect(text_x, ad_y, AD_SIZE.width, AD_SIZE.height),
             4.0,
-            &color::warning().colorWithAlphaComponent(AD_ALPHA),
+            &crate::ui::with_alpha(&color::warning(), AD_ALPHA),
         );
         if let Some(inner) = ad.contentView() {
             let text = small_label(
@@ -199,7 +199,7 @@ impl Preview {
                 COOKIE_HEIGHT,
             ),
             5.0,
-            &color::text().colorWithAlphaComponent(COOKIE_ALPHA),
+            &crate::ui::with_alpha(&color::text(), COOKIE_ALPHA),
         );
         if let Some(inner) = cookie.contentView() {
             let text = small_label(
@@ -239,9 +239,9 @@ impl Preview {
         self.root.setAppearance(appearance.as_deref());
         let color = color::text();
         self.sidebar
-            .setFillColor(&color.colorWithAlphaComponent(SIDEBAR_TINT_ALPHA));
+            .setFillColor(&crate::ui::with_alpha(&color, SIDEBAR_TINT_ALPHA));
         self.active_tab
-            .setFillColor(&color.colorWithAlphaComponent(ACTIVE_TAB_ALPHA));
+            .setFillColor(&crate::ui::with_alpha(&color, ACTIVE_TAB_ALPHA));
         self.space_dot.setFillColor(&color);
         let engine = crate::window::search_engine();
         self.search.setStringValue(&NSString::from_str(&tr!(

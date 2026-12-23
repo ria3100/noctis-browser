@@ -157,7 +157,7 @@ pub(crate) fn set_translucent_backdrop_active(
 }
 
 fn chrome_backdrop_tint(alpha: f64) -> Retained<NSColor> {
-    tokens::color::window().colorWithAlphaComponent(alpha)
+    with_alpha(&tokens::color::window(), alpha)
 }
 
 /// Matches the chrome backdrop to the window's active state: translucent even while inactive, slightly
@@ -178,16 +178,7 @@ pub(crate) fn set_chrome_backdrop_tint(backdrop: &NSVisualEffectView, alpha: f64
         .firstObject()
         .and_then(|view| view.downcast::<NSBox>().ok())
     {
-        // colorWithAlphaComponent resolves against the current drawing appearance; resolve with this view's
-        // appearance so a theme switch takes effect immediately.
-        let color = Cell::new(None);
-        let resolve = RcBlock::new(|| color.set(Some(chrome_backdrop_tint(alpha))));
-        backdrop
-            .effectiveAppearance()
-            .performAsCurrentDrawingAppearance(&resolve);
-        if let Some(color) = color.take() {
-            tint.setFillColor(&color);
-        }
+        tint.setFillColor(&chrome_backdrop_tint(alpha));
     }
 }
 
@@ -360,6 +351,43 @@ pub(crate) fn label_fill_color(light_alpha: f64, dark_alpha: f64) -> Retained<NS
         let dark_theme = is_dark(appearance);
         let strong = is_increased_contrast(appearance);
         let color = match (dark_theme, strong) {
+            (false, false) => &light,
+            (false, true) => &light_strong,
+            (true, false) => &dark,
+            (true, true) => &dark_strong,
+        };
+        NonNull::from(&**color)
+    });
+    // SAFETY: The color retains the provider block, which owns the returned colors.
+    unsafe { NSColor::colorWithName_dynamicProvider(None, &provider) }
+}
+
+/// `base` at `alpha`, resolved for the theme it is drawn in. `colorWithAlphaComponent` alone
+/// resolves `base` once, for the theme current when it is called.
+pub(crate) fn with_alpha(base: &NSColor, alpha: f64) -> Retained<NSColor> {
+    // SAFETY: Reads AppKit-defined constants.
+    let names = unsafe {
+        [
+            NSAppearanceNameAqua,
+            NSAppearanceNameDarkAqua,
+            NSAppearanceNameAccessibilityHighContrastAqua,
+            NSAppearanceNameAccessibilityHighContrastDarkAqua,
+        ]
+    };
+    let [light, dark, light_strong, dark_strong] = names.map(|name| {
+        let resolved = Cell::new(None);
+        if let Some(appearance) = NSAppearance::appearanceNamed(name) {
+            let resolve = RcBlock::new(|| resolved.set(Some(base.colorWithAlphaComponent(alpha))));
+            appearance.performAsCurrentDrawingAppearance(&resolve);
+        }
+        resolved
+            .take()
+            .unwrap_or_else(|| base.colorWithAlphaComponent(alpha))
+    });
+    let provider = RcBlock::new(move |appearance: NonNull<NSAppearance>| {
+        // SAFETY: AppKit passes an appearance valid while the color is resolved.
+        let appearance = unsafe { appearance.as_ref() };
+        let color = match (is_dark(appearance), is_increased_contrast(appearance)) {
             (false, false) => &light,
             (false, true) => &light_strong,
             (true, false) => &dark,

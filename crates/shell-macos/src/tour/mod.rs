@@ -563,7 +563,7 @@ impl TourController {
         }
         for (i, dot) in ivars.dots.borrow().iter().enumerate() {
             let alpha = if i == index { 1.0 } else { DOT_INACTIVE_ALPHA };
-            dot.setFillColor(&color::text().colorWithAlphaComponent(alpha));
+            dot.setFillColor(&crate::ui::with_alpha(&color::text(), alpha));
         }
         if let Some(view) = ivars.dots_view.get() {
             let label = tr!("tour-step", step = index + 1, count = Step::ALL.len());

@@ -255,7 +255,7 @@ impl WindowController {
         plate.setCornerRadius(radius::ROW);
         plate.setContentViewMargins(objc2_foundation::NSSize::new(0.0, 0.0));
         let fill = if self.is_private() {
-            NSColor::systemPurpleColor().colorWithAlphaComponent(PRIVATE_ADDRESS_BAR_ALPHA)
+            crate::ui::with_alpha(&NSColor::systemPurpleColor(), PRIVATE_ADDRESS_BAR_ALPHA)
         } else {
             fill::color(fill::SELECTED)
         };

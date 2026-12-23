@@ -109,8 +109,8 @@ impl SpaceDot {
             Some(Dot::Attention) => color::accent(),
             Some(Dot::Busy) => NSColor::systemYellowColor(),
             _ => color::text(),
-        }
-        .colorWithAlphaComponent(alpha);
+        };
+        let color = crate::ui::with_alpha(&color, alpha);
         if mark == Some(Dot::Unread) {
             self.dot.setFillColor(&NSColor::clearColor());
             self.dot.setBorderColor(&color);
