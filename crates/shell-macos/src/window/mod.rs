@@ -4,6 +4,7 @@
 
 //! One browser window: tabs, toolbar, sidebar and bottom terminal.
 
+mod ad_blocks;
 mod address_bar;
 mod address_suggestions;
 pub(crate) mod agent_client_settings;
@@ -213,8 +214,9 @@ use objc2_foundation::{
 use objc2_web_kit::{
     WKBackForwardListItem, WKDownload, WKMediaCaptureType, WKNavigation, WKNavigationAction,
     WKNavigationActionPolicy, WKNavigationDelegate, WKNavigationResponse,
-    WKNavigationResponsePolicy, WKPermissionDecision, WKSecurityOrigin, WKUIDelegate,
-    WKWebExtensionTabChangedProperties, WKWebView, WKWebViewConfiguration, WKWindowFeatures,
+    WKNavigationResponsePolicy, WKNavigationType, WKPermissionDecision, WKSecurityOrigin,
+    WKUIDelegate, WKWebExtensionTabChangedProperties, WKWebView, WKWebViewConfiguration,
+    WKWindowFeatures,
 };
 use url::Url;
 
@@ -310,6 +312,7 @@ pub(crate) struct Tab {
     translation: translation::Translation,
     translation_follow: translation::Follow,
     language_check: page_language::Check,
+    ad_record: ad_blocks::Record,
     scope: Scope,
     /// Operated by an agent: kept visible beneath the active tab even when not selected.
     agent_operated: bool,
@@ -788,6 +791,13 @@ define_class!(
             navigation_action: &WKNavigationAction,
             decision_handler: &block2::DynBlock<dyn Fn(WKNavigationActionPolicy)>,
         ) {
+            if navigation_action.targets_main_frame()
+                && let Some(tab) = self.tab_of(web_view)
+            {
+                // SAFETY: No-argument getter.
+                let kind = unsafe { navigation_action.navigationType() };
+                self.ad_navigation_started(tab, kind == WKNavigationType::BackForward);
+            }
             // "Show anyway" on a certificate error page.
             let is_proceed = navigation_action.request_url()
                 .and_then(|url| url.scheme())
@@ -946,6 +956,7 @@ define_class!(
                 self.set_translation(tab, translation::Translation::Original);
                 self.forget_translated_page(tab);
                 self.forget_page_language(tab);
+                self.ad_page_committed(tab, web_view);
                 crate::agent::translate::forget_page(tab.raw());
                 self.set_has_password_field(tab, false);
                 self.clear_blocked_popups(tab);
@@ -1252,6 +1263,20 @@ define_class!(
             tabs::restore_background(web_view);
             if let Some(event) = crate::swipe::Event::rendering_progress(events) {
                 crate::swipe::notify(web_view, &event);
+            }
+        }
+
+        /// Private delegate: a rule list acted on a load of the page (`ad_blocks`).
+        #[unsafe(method(_webView:contentRuleListWithIdentifier:performedAction:forURL:))]
+        fn content_rule_list_performed_action(
+            &self,
+            web_view: &WKWebView,
+            identifier: &NSString,
+            action: &AnyObject,
+            url: &NSURL,
+        ) {
+            if let Some(tab) = self.tab_of(web_view) {
+                self.rule_list_acted(tab, web_view, identifier, action, url);
             }
         }
 

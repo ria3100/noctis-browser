@@ -467,6 +467,7 @@ impl WindowController {
             translation: crate::window::translation::Translation::default(),
             translation_follow: crate::window::translation::Follow::default(),
             language_check: crate::window::page_language::Check::default(),
+            ad_record: crate::window::ad_blocks::Record::default(),
             scope,
             agent_operated: false,
             hidden,

@@ -444,7 +444,8 @@ impl WindowController {
         button.setToolTip(Some(&NSString::from_str(&tip)));
     }
 
-    /// Hidden when ad blocking can't apply.
+    /// Shown on web pages where an ad was blocked (`ad_blocks`), and on sites where blocking is
+    /// off so it can be turned back on; hidden when ad blocking can't apply.
     pub(crate) fn refresh_blocker_button(&self) {
         let Some(button) = self.ivars().blocker_button.get() else {
             return;
@@ -452,13 +453,18 @@ impl WindowController {
         let host = self.active_host();
         let usable =
             crate::content_blocker::enabled() && host.is_some() && !self.settings_visible();
-        button.setHidden(!usable);
-        let Some(host) = host.filter(|_| usable) else {
+        let excepted = host.as_ref().is_some_and(|host| {
+            crate::space::data_scope(&self.current_scope())
+                .is_some_and(|scope| crate::content_blocker::is_exception(&scope, host))
+        });
+        let shown = usable && (excepted || self.active_page_blocked_ads());
+        if button.isHidden() == shown {
+            button.setHidden(!shown);
+        }
+        let Some(host) = host.filter(|_| shown) else {
             return;
         };
         let domain = crate::content_blocker::site_domain(&host);
-        let excepted = crate::space::data_scope(&self.current_scope())
-            .is_some_and(|scope| crate::content_blocker::is_exception(&scope, &host));
         let (symbol, tip) = if excepted {
             (
                 BLOCKER_OFF_SYMBOL,

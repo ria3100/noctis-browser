@@ -33,28 +33,21 @@ const RULE_LIST_ID: &str = "noctis-content-blocker.";
 /// Rule list identifier suffix for private windows.
 const PRIVATE_SUFFIX: &str = "private";
 
-/// Subdomains are blocked too.
-const BLOCKED_DOMAINS: &[&str] = &[
-    // Google ads and analytics
+/// Ad domains; subdomains are blocked too.
+const AD_DOMAINS: &[&str] = &[
+    // Google ads
     "doubleclick.net",
     "googlesyndication.com",
     "googleadservices.com",
     "googletagservices.com",
-    "google-analytics.com",
     "adservice.google.com",
     "pagead2.googlesyndication.com",
     "imasdk.googleapis.com",
-    // Social network trackers
-    "connect.facebook.net",
+    // Social network ads
     "ads-twitter.com",
-    "analytics.twitter.com",
     "ads.linkedin.com",
-    "px.ads.linkedin.com",
-    "analytics.tiktok.com",
     "ads.pinterest.com",
-    "ct.pinterest.com",
-    "sc-static.net",
-    // Ad networks
+    // Ad networks and ad verification
     "adnxs.com",
     "adsrvr.org",
     "advertising.com",
@@ -79,9 +72,6 @@ const BLOCKED_DOMAINS: &[&str] = &[
     "adform.net",
     "mathtag.com",
     "turn.com",
-    "rlcdn.com",
-    "bluekai.com",
-    "demdex.net",
     "everesttech.net",
     "moatads.com",
     "adsafeprotected.com",
@@ -97,7 +87,8 @@ const BLOCKED_DOMAINS: &[&str] = &[
     "unityads.unity3d.com",
     "inmobi.com",
     "yahoo-ads.jp",
-    // Japanese ad networks
+    "lijit.com",
+    // Japanese ad networks and affiliates
     "i-mobile.co.jp",
     "microad.jp",
     "socdm.com",
@@ -115,7 +106,28 @@ const BLOCKED_DOMAINS: &[&str] = &[
     "accesstrade.net",
     "adlantis.jp",
     "yads.yahoo.co.jp",
+];
+
+/// Analytics and tracker domains; subdomains are blocked too.
+const TRACKER_DOMAINS: &[&str] = &[
+    // Google analytics
+    "google-analytics.com",
+    // Social network and tag trackers
+    "connect.facebook.net",
+    "analytics.twitter.com",
+    "px.ads.linkedin.com",
+    "analytics.tiktok.com",
+    "ct.pinterest.com",
+    "sc-static.net",
     "yjtag.yahoo.co.jp",
+    // Data brokers
+    "rlcdn.com",
+    "bluekai.com",
+    "demdex.net",
+    "krxd.net",
+    "exelator.com",
+    "tapad.com",
+    "agkn.com",
     // Analytics and session recording
     "hotjar.com",
     "mouseflow.com",
@@ -137,11 +149,6 @@ const BLOCKED_DOMAINS: &[&str] = &[
     "adjust.com",
     "appsflyer.com",
     "optimizely.com",
-    "krxd.net",
-    "exelator.com",
-    "tapad.com",
-    "agkn.com",
-    "lijit.com",
     "addthis.com",
     "sharethis.com",
 ];
@@ -166,6 +173,27 @@ fn exceptions_file(scope: &DataScope) -> Option<PathBuf> {
 }
 
 /// The host without a leading `www.`; exceptions are toggled per this domain.
+/// Whether the built-in list blocks `host` as an ad domain rather than a tracker: the most
+/// specific domain that matches decides (`px.ads.linkedin.com` is a tracker under an ad domain).
+pub(crate) fn is_ad_host(host: &str) -> bool {
+    let longest = |domains: &[&str]| {
+        domains
+            .iter()
+            .filter(|domain| host == **domain || host.ends_with(&format!(".{domain}")))
+            .map(|domain| domain.len())
+            .max()
+    };
+    match (longest(AD_DOMAINS), longest(TRACKER_DOMAINS)) {
+        (Some(ad), Some(tracker)) => ad > tracker,
+        (ad, _) => ad.is_some(),
+    }
+}
+
+/// Whether `identifier` names the built-in list (rather than a filter list).
+pub(crate) fn is_builtin_list(identifier: &str) -> bool {
+    identifier.starts_with(RULE_LIST_ID)
+}
+
 pub(crate) fn site_domain(host: &str) -> String {
     host.strip_prefix("www.").unwrap_or(host).to_owned()
 }
@@ -253,8 +281,9 @@ fn domain_filter(domain: &str) -> String {
 }
 
 fn rules_json(exceptions: &[String]) -> String {
-    let mut rules: Vec<serde_json::Value> = BLOCKED_DOMAINS
+    let mut rules: Vec<serde_json::Value> = AD_DOMAINS
         .iter()
+        .chain(TRACKER_DOMAINS)
         .map(|domain| {
             serde_json::json!({
                 "trigger": { "url-filter": domain_filter(domain), "load-type": ["third-party"] },
@@ -352,7 +381,7 @@ mod tests {
         let rules = json.as_array().expect("array");
         assert_eq!(
             rules.len(),
-            BLOCKED_DOMAINS.len() + 1,
+            AD_DOMAINS.len() + TRACKER_DOMAINS.len() + 1,
             "one rule per domain plus exception"
         );
         assert_eq!(
@@ -360,6 +389,17 @@ mod tests {
             "ignore-previous-rules",
             "exception last"
         );
+    }
+
+    #[test]
+    fn ad_hosts_and_trackers_are_told_apart() {
+        assert!(is_ad_host("securepubads.g.doubleclick.net"));
+        assert!(is_ad_host("a8.net"));
+        assert!(!is_ad_host("www.google-analytics.com"));
+        assert!(!is_ad_host("px.ads.linkedin.com"));
+        assert!(!is_ad_host("notdoubleclick.net"));
+        assert!(is_builtin_list("noctis-content-blocker.private"));
+        assert!(!is_builtin_list("noctis-filter.easylist"));
     }
 
     #[test]
