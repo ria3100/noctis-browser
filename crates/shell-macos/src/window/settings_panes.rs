@@ -21,8 +21,9 @@ use crate::ui::button::{Kind as ButtonKind, button as ui_button};
 use crate::ui::form;
 use crate::ui::tokens::color;
 
-/// Popup button width.
+/// Popup button width, and the most it widens to for a long choice.
 pub(super) const POPUP_WIDTH: f64 = 200.0;
+pub(super) const POPUP_MAX_WIDTH: f64 = 300.0;
 
 /// Between the space ID and the domain in a Block Again button's identifier.
 const UNBLOCKED_SEPARATOR: char = '\n';

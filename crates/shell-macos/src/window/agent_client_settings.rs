@@ -21,7 +21,7 @@ use objc2_app_kit::{
 use objc2_foundation::{NSArray, NSPoint, NSRect, NSSize, NSString, NSURL};
 
 use super::WindowController;
-use super::settings_panes::POPUP_WIDTH;
+use super::settings_panes::{POPUP_MAX_WIDTH, POPUP_WIDTH};
 use super::settings_window::{Pane, Row, Section};
 use crate::agent::client_config::{self, Client};
 use crate::agent::clients;
@@ -33,8 +33,6 @@ const CONNECT_LINE_SPACING: f64 = spacing::STANDARD;
 
 /// Shown before "Registered".
 const REGISTERED_SYMBOL: &str = "checkmark.circle";
-/// Widest the pop-up of spaces for the `NOCTIS_CONNECT_SPACE` line grows to fit its choices.
-const CONNECT_POPUP_MAX_WIDTH: f64 = 300.0;
 
 /// Width of the text showing what registering adds.
 const SNIPPET_WIDTH: f64 = 420.0;
@@ -185,16 +183,8 @@ impl WindowController {
             sel!(agentConnectSpaceChanged:),
             POPUP_WIDTH,
         );
-        // Wide enough for the longest choice up to a limit; longer ones are read in the tooltip.
-        let fitted = popup
-            .intrinsicContentSize()
-            .width
-            .clamp(POPUP_WIDTH, CONNECT_POPUP_MAX_WIDTH);
-        for constraint in &popup.constraints() {
-            if constraint.firstAttribute() == objc2_app_kit::NSLayoutAttribute::Width {
-                constraint.setConstant(fitted);
-            }
-        }
+        crate::ui::form::fit_popup_width(&popup, POPUP_WIDTH, POPUP_MAX_WIDTH);
+        // A choice longer than the widest popup is read in the tooltip.
         popup.setToolTip(popup.titleOfSelectedItem().as_deref());
         let title = tr!("agent-clients-connect-space");
         popup.setAccessibilityLabel(Some(&NSString::from_str(&title)));

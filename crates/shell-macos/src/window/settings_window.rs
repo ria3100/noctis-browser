@@ -1142,6 +1142,7 @@ impl WindowController {
         action: Sel,
     ) -> Retained<NSView> {
         let popup = form::popup(self.mtm(), items, selected, self, action, POPUP_WIDTH);
+        form::fit_popup_width(&popup, POPUP_WIDTH, super::settings_panes::POPUP_MAX_WIDTH);
         Retained::into_super(Retained::into_super(Retained::into_super(popup)))
     }
 }

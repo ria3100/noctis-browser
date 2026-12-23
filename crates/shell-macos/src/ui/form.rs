@@ -514,6 +514,16 @@ pub(crate) fn switch(
 }
 
 /// A popup `width` wide listing `items` (title, tag), with `selected` chosen.
+/// Widens `popup` (from `popup`) to its longest choice, between `min` and `max`.
+pub(crate) fn fit_popup_width(popup: &NSPopUpButton, min: f64, max: f64) {
+    let width = popup.intrinsicContentSize().width.clamp(min, max);
+    for constraint in &popup.constraints() {
+        if constraint.firstAttribute() == NSLayoutAttribute::Width {
+            constraint.setConstant(width);
+        }
+    }
+}
+
 pub(crate) fn popup(
     mtm: MainThreadMarker,
     items: &[(&str, isize)],
