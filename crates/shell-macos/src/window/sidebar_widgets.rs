@@ -35,7 +35,7 @@ use super::settings_window::{Pane, Row, Section};
 use super::{TabId, WindowController};
 use crate::cocoa::{TargetAction, WebViewExt, menu_item};
 use crate::space::SpaceId;
-use crate::ui::tokens::{radius, spacing};
+use crate::ui::tokens::{radius, spacing, text};
 use crate::ui::{secondary_symbol_button, symbol_image};
 use crate::webkit::{is_muted, is_playing_audio, set_muted, tab_label};
 
@@ -47,9 +47,6 @@ const WIDGET_FILL_ALPHA: f64 = 0.06;
 
 const WIDGET_INSET: f64 = spacing::MEDIUM;
 const WIDGET_ROW_SPACING: f64 = spacing::STANDARD;
-
-const WIDGET_TITLE_FONT_SIZE: f64 = 12.0;
-const WIDGET_DETAIL_FONT_SIZE: f64 = 10.0;
 
 const WIDGET_ICON_SIZE: f64 = 16.0;
 const WIDGET_ICON_GAP: f64 = spacing::STANDARD;
@@ -846,7 +843,7 @@ impl WindowController {
                     "sidebar-widget-more",
                     count = entries.len() - WIDGET_MAX_ROWS
                 ),
-                &NSFont::systemFontOfSize(WIDGET_DETAIL_FONT_SIZE),
+                &NSFont::systemFontOfSize(text::caption()),
                 &NSColor::tertiaryLabelColor(),
             );
             card.list.addArrangedSubview(&more);
@@ -870,7 +867,7 @@ impl WindowController {
         labels.addArrangedSubview(&small_label(
             mtm,
             &entry.title,
-            &NSFont::systemFontOfSize(WIDGET_TITLE_FONT_SIZE),
+            &NSFont::systemFontOfSize(text::body()),
             &NSColor::labelColor(),
         ));
         let detail_color = match entry.tone {
@@ -880,7 +877,7 @@ impl WindowController {
         labels.addArrangedSubview(&small_label(
             mtm,
             &entry.detail,
-            &NSFont::systemFontOfSize(WIDGET_DETAIL_FONT_SIZE),
+            &NSFont::systemFontOfSize(text::caption()),
             &detail_color,
         ));
         row.addSubview(&labels);

@@ -26,7 +26,7 @@ use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSSt
 use crate::cocoa::{TargetAction, WebViewExt, menu_item};
 use crate::shortcuts::{self, MAX_SHORTCUTS, Shortcut};
 use crate::space::SpaceId;
-use crate::ui::tokens::{fill, radius, spacing};
+use crate::ui::tokens::{fill, radius, spacing, text};
 use crate::ui::{FlippedView, symbol_image};
 use crate::window::{WindowController, all_controllers, controller_for_view};
 
@@ -34,7 +34,7 @@ use crate::window::{WindowController, all_controllers, controller_for_view};
 const SEARCH_MAX_WIDTH: f64 = 560.0;
 const SEARCH_HEIGHT: f64 = 46.0;
 
-const SEARCH_FONT_SIZE: f64 = 16.0;
+const SEARCH_FONT_SIZE: f64 = text::HEADING;
 
 /// Search field fill and border alpha, relative to the label color.
 const SEARCH_FILL_ALPHA: f64 = 0.06;

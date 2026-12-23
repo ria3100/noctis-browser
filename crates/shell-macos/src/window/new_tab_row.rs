@@ -24,7 +24,7 @@ use super::sidebar_hover::{pointer_over, row_fill, track_hover};
 use super::{WindowController, controller_for_view};
 use crate::space::{self, SpaceId};
 use crate::ui::symbol_image;
-use crate::ui::tokens::{radius, spacing};
+use crate::ui::tokens::{radius, spacing, text};
 
 /// Height of a space's New Tab row, lower than a tab row.
 const SPACE_ROW_HEIGHT: f64 = 24.0;
@@ -174,10 +174,7 @@ impl WindowController {
                     unsafe { objc2_app_kit::NSFontWeightRegular },
                 ),
             ));
-            (
-                NSFont::systemFontOfSize(super::spaces::HEADER_FONT_SIZE),
-                SPACE_ROW_HEIGHT,
-            )
+            (NSFont::systemFontOfSize(text::body()), SPACE_ROW_HEIGHT)
         } else {
             (row_title_font(), TAB_ROW_HEIGHT)
         };

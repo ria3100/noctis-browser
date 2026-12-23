@@ -45,8 +45,6 @@ const SPACE_GAP: f64 = spacing::SECTION;
 const COLLAPSED_SPACE_GAP: f64 = spacing::SMALL;
 /// From the header's leading edge to its name, and to its initial in the narrow sidebar.
 pub(crate) const HEADER_LEADING: f64 = super::sidebar::TAB_ICON_LEADING;
-/// The size of the name, a little smaller than tab titles; New Tab rows use it too.
-pub(crate) const HEADER_FONT_SIZE: f64 = 12.0;
 /// The chevron's symbol size, which matches the name's size.
 const CHEVRON_SYMBOL_SIZE: f64 = 9.0;
 /// Between the name and the chevron.
@@ -641,7 +639,7 @@ impl WindowController {
         track_hover(&view);
 
         let title = NSTextField::labelWithString(&NSString::new(), mtm);
-        title.setFont(Some(&NSFont::systemFontOfSize(HEADER_FONT_SIZE)));
+        title.setFont(Some(&NSFont::systemFontOfSize(text::body())));
         title.setTextColor(Some(&NSColor::secondaryLabelColor()));
         title.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
         title.setContentCompressionResistancePriority_forOrientation(

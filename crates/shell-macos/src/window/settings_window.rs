@@ -57,7 +57,7 @@ const PANE_INSET: f64 = spacing::SECTION;
 const PANE_TOP: f64 = spacing::SECTION;
 
 /// Pane title font size and card spacing.
-const PANE_TITLE_FONT_SIZE: f64 = 20.0;
+const PANE_TITLE_FONT_SIZE: f64 = text::TITLE;
 const SECTION_SPACING: f64 = spacing::SECTION;
 
 /// Cards fill the right side's width between these.

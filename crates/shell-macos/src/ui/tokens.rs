@@ -53,8 +53,10 @@ pub(crate) mod text {
 
     /// Titles of sidebar rows.
     pub(crate) const SIDEBAR_ROW: f64 = 14.0;
-    /// Headings of a window's or column's parts.
+    /// Headings of a window's or column's parts, and large search fields.
     pub(crate) const HEADING: f64 = 17.0;
+    /// Titles of a page or pane.
+    pub(crate) const TITLE: f64 = 22.0;
 }
 
 /// Fills in `labelColor`, as (light, dark) alpha; `color` resolves them by theme.

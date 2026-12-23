@@ -21,7 +21,7 @@ use objc2_foundation::{NSObject, NSOperationQueue, NSRect, NSSize, NSString};
 
 use super::WindowController;
 use super::sidebar::FAVICON_SIZE;
-use crate::ui::tokens::{fill, radius, spacing};
+use crate::ui::tokens::{fill, radius, spacing, text};
 use crate::ui::{secondary_symbol_button, symbol_image};
 
 pub(crate) const STRIP_HEIGHT: f64 = 24.0;
@@ -41,8 +41,6 @@ const ITEM_ACCESSORY_GAP: f64 = spacing::SMALL;
 
 /// Width of the close-button/busy-dot slot.
 const ITEM_ACCESSORY_WIDTH: f64 = 16.0;
-
-const ITEM_FONT_SIZE: f64 = 12.0;
 
 const ITEM_TITLE_MAX_WIDTH: f64 = 180.0;
 
@@ -286,7 +284,7 @@ impl WindowController {
         icon.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
         icon.setTranslatesAutoresizingMaskIntoConstraints(false);
         let title = NSTextField::labelWithString(&NSString::from_str(&spec.title), mtm);
-        title.setFont(Some(&NSFont::systemFontOfSize(ITEM_FONT_SIZE)));
+        title.setFont(Some(&NSFont::systemFontOfSize(text::caption())));
         title.setTextColor(Some(&*if spec.selected {
             NSColor::labelColor()
         } else {

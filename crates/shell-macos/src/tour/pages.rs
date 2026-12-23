@@ -29,7 +29,10 @@ const PAGE_INSET: f64 = 64.0;
 
 /// Header: title top and font size, message font size and gap below the title.
 const TITLE_TOP: f64 = spacing::MEDIUM;
-const TITLE_FONT_SIZE: f64 = 26.0;
+const TITLE_FONT_SIZE: f64 = text::TITLE;
+/// The welcome and last pages' title and lead text, larger than the other pages'.
+const WELCOME_TITLE_FONT_SIZE: f64 = 30.0;
+const WELCOME_LEAD_FONT_SIZE: f64 = 14.0;
 const MESSAGE_GAP: f64 = spacing::STANDARD;
 
 /// Top of the content below the header.
@@ -287,12 +290,12 @@ impl TourController {
         let title = label(
             mtm,
             &tr!("tour-welcome-title"),
-            &NSFont::boldSystemFontOfSize(TITLE_FONT_SIZE + 4.0),
+            &NSFont::boldSystemFontOfSize(WELCOME_TITLE_FONT_SIZE),
         );
         let message = wrapping_label(
             mtm,
             &tr!("tour-welcome-message"),
-            &NSFont::systemFontOfSize(text::body() + 1.0),
+            &NSFont::systemFontOfSize(WELCOME_LEAD_FONT_SIZE),
             CENTERED_TEXT_WIDTH,
         );
         message.setAlignment(NSTextAlignment::Center);
@@ -369,7 +372,7 @@ impl TourController {
         let status = wrapping_label(
             mtm,
             "",
-            &NSFont::systemFontOfSize(text::body() - 1.0),
+            &NSFont::systemFontOfSize(text::caption()),
             NARROW_WIDTH,
         );
         status.setTextColor(Some(&NSColor::secondaryLabelColor()));
@@ -769,12 +772,12 @@ impl TourController {
         let title = label(
             mtm,
             &tr!("tour-done-title"),
-            &NSFont::boldSystemFontOfSize(TITLE_FONT_SIZE + 4.0),
+            &NSFont::boldSystemFontOfSize(WELCOME_TITLE_FONT_SIZE),
         );
         let message = label(
             mtm,
             &tr!("tour-done-message"),
-            &NSFont::systemFontOfSize(text::body() + 1.0),
+            &NSFont::systemFontOfSize(WELCOME_LEAD_FONT_SIZE),
         );
         message.setTextColor(Some(&NSColor::secondaryLabelColor()));
         let tips = NSStackView::new(mtm);
