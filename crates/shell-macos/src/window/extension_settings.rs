@@ -26,6 +26,7 @@ use super::settings_window::{Row, Section};
 use crate::cocoa::TargetAction;
 use crate::extensions::{self, Installed, Source, install};
 use crate::space::DataScope;
+use crate::ui::button::Kind as ButtonKind;
 
 /// Size of the icon next to an extension's name.
 const ICON_SIZE: f64 = 16.0;
@@ -361,7 +362,12 @@ impl WindowController {
     }
 
     fn extension_button(&self, title: &str, kind: &str, id: &str) -> Retained<NSView> {
-        let view = self.settings_button(title, sel!(extensionButtonPressed:));
+        let look = if kind == KIND_REMOVE {
+            ButtonKind::Destructive
+        } else {
+            ButtonKind::Normal
+        };
+        let view = self.settings_button_of(look, title, sel!(extensionButtonPressed:));
         view.setIdentifier(Some(&NSString::from_str(&format!("{kind}:{id}"))));
         view
     }

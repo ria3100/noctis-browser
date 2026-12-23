@@ -16,7 +16,7 @@ use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 use super::WindowController;
 use super::settings_window::{Pane, Row, Section};
 use crate::agent_prompts::{self, PromptDelivery, PromptTarget, QuickPrompt};
-use crate::cocoa::button;
+use crate::ui::button::{Kind as ButtonKind, button as ui_button};
 use crate::ui::secondary_symbol_button;
 use crate::ui::tokens::spacing;
 
@@ -146,15 +146,17 @@ impl WindowController {
         down.setToolTip(Some(&NSString::from_str(&tr!("agent-prompts-move-down"))));
         down.setTag(tag);
         down.setEnabled(index < last);
-        let edit = button(
+        let edit = ui_button(
             mtm,
+            ButtonKind::Normal,
             &tr!("agent-prompts-edit-button"),
             self,
             sel!(editAgentPrompt:),
         );
         edit.setTag(tag);
-        let delete = button(
+        let delete = ui_button(
             mtm,
+            ButtonKind::Destructive,
             &tr!("agent-prompts-delete-ask"),
             self,
             sel!(deleteAgentPrompt:),

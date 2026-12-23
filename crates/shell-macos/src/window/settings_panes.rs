@@ -17,7 +17,7 @@ use objc2_foundation::{NSDate, NSDateFormatter, NSDateFormatterStyle, NSString, 
 use super::WindowController;
 use super::settings::{Theme, TranslationEngine, search_engine, translation_engine};
 use super::settings_window::{Pane, Row, Section};
-use crate::cocoa::button;
+use crate::ui::button::{Kind as ButtonKind, button as ui_button};
 use crate::ui::form;
 use crate::ui::tokens::color;
 
@@ -226,7 +226,11 @@ impl WindowController {
                 vec![Row {
                     title: tr!("settings-clear-browsing-data"),
                     description: Some(tr!("settings-clear-browsing-data-description")),
-                    control: self.settings_button(&tr!("settings-clear"), sel!(clearBrowsingData:)),
+                    control: self.settings_button_of(
+                        ButtonKind::Destructive,
+                        &tr!("settings-clear"),
+                        sel!(clearBrowsingData:),
+                    ),
                 }],
             ),
         ]
@@ -285,8 +289,9 @@ impl WindowController {
                     .map(move |domain| (profile.clone(), title.clone(), domain))
             })
             .map(|(profile, title, domain)| {
-                let again = button(
+                let again = ui_button(
                     self.mtm(),
+                    ButtonKind::Normal,
                     &tr!("settings-block-again"),
                     self,
                     sel!(blockSiteAgain:),
@@ -350,8 +355,9 @@ impl WindowController {
         };
         let lists = crate::content_filters::statuses();
         let latest = lists.iter().filter_map(|list| list.updated).max();
-        let update = button(
+        let update = ui_button(
             self.mtm(),
+            ButtonKind::Normal,
             &tr!("settings-filter-lists-update"),
             self,
             sel!(updateFilterLists:),
@@ -476,8 +482,9 @@ impl WindowController {
 
     fn default_browser_row(&self) -> Row {
         let is_default = super::settings::is_default_browser();
-        let button = button(
+        let button = ui_button(
             self.mtm(),
+            ButtonKind::Normal,
             &tr!("settings-default-browser-make"),
             self,
             sel!(makeDefaultBrowser:),

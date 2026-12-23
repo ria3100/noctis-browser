@@ -26,6 +26,7 @@ use super::settings_window::{Pane, Row, Section};
 use crate::agent::client_config::{self, Client};
 use crate::agent::clients;
 use crate::cocoa::TargetAction as _;
+use crate::ui::button::{Kind as ButtonKind, button as ui_button};
 use crate::ui::tokens::spacing;
 
 const CONNECT_LINE_SPACING: f64 = spacing::STANDARD;
@@ -191,8 +192,9 @@ impl WindowController {
             NSFont::smallSystemFontSize(),
             0.0,
         )));
-        let copy = crate::cocoa::button(
+        let copy = ui_button(
             mtm,
+            ButtonKind::Normal,
             &tr!("agent-clients-copy"),
             self,
             sel!(copyAgentConnectSpace:),
@@ -279,7 +281,12 @@ impl WindowController {
 
     /// Text button carrying `index` in its tag.
     fn tagged_button(&self, title: &str, action: Sel, index: usize) -> Retained<NSView> {
-        let button = crate::cocoa::button(self.mtm(), title, self, action);
+        let kind = if action == sel!(revokeAgentClient:) {
+            ButtonKind::Destructive
+        } else {
+            ButtonKind::Normal
+        };
+        let button = ui_button(self.mtm(), kind, title, self, action);
         button.setTag(isize::try_from(index).unwrap_or(0));
         Retained::into_super(Retained::into_super(button))
     }

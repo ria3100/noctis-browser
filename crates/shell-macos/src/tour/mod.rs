@@ -29,6 +29,7 @@ use objc2_foundation::{
 use url::Url;
 
 use crate::ui::animation_duration;
+use crate::ui::button::{Kind as ButtonKind, button as ui_button};
 use crate::ui::tokens::{color, motion, spacing};
 
 /// Raise to show a revised tour once to everyone who saw an older one.
@@ -512,9 +513,21 @@ impl TourController {
                 NSSize::new(BAR_BUTTON_WIDTH, pages::BUTTON_HEIGHT),
             )
         };
-        let back = crate::cocoa::button(mtm, &tr!("tour-back"), self, sel!(tourBack:));
+        let back = ui_button(
+            mtm,
+            ButtonKind::Normal,
+            &tr!("tour-back"),
+            self,
+            sel!(tourBack:),
+        );
         back.setFrame(frame(BAR_INSET));
-        let next = crate::cocoa::button(mtm, &tr!("tour-continue"), self, sel!(tourContinue:));
+        let next = ui_button(
+            mtm,
+            ButtonKind::Primary,
+            &tr!("tour-continue"),
+            self,
+            sel!(tourContinue:),
+        );
         next.setKeyEquivalent(&NSString::from_str("\r"));
         let next_x = WINDOW_WIDTH - BAR_INSET - BAR_BUTTON_WIDTH;
         next.setFrame(frame(next_x));
@@ -523,7 +536,7 @@ impl TourController {
         } else {
             tr!("tour-close")
         };
-        let skip = crate::cocoa::button(mtm, &skip_title, self, sel!(tourEnd:));
+        let skip = ui_button(mtm, ButtonKind::Normal, &skip_title, self, sel!(tourEnd:));
         skip.setFrame(frame(next_x - BAR_BUTTON_SPACING - BAR_BUTTON_WIDTH));
         for button in [&back, &skip, &next] {
             bar.addSubview(button);

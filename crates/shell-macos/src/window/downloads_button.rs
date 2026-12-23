@@ -27,6 +27,7 @@ use super::WindowController;
 use super::toolbar::toolbar_symbol;
 use super::toolbar_button::{ButtonToolbarItem, toolbar_button};
 use crate::downloads::{self, Entry};
+use crate::ui::button::{Kind as ButtonKind, button as ui_button};
 use crate::ui::tokens::{color, spacing};
 
 pub(crate) const ITEM_DOWNLOADS: &str = "noctis.downloads";
@@ -314,8 +315,9 @@ impl WindowController {
             .widthAnchor()
             .constraintEqualToConstant(PANEL_WIDTH - PANEL_PADDING * 2.0)
             .setActive(true);
-        let all = crate::cocoa::button(
+        let all = ui_button(
             mtm,
+            ButtonKind::Normal,
             &tr!("downloads-show-all"),
             self,
             sel!(showAllDownloads:),

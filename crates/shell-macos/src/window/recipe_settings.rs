@@ -24,8 +24,9 @@ use super::recipes::recipes_changed;
 use super::settings_window::{Row, Section};
 use crate::agent::{self, SessionId};
 use crate::agent_recipes::{self, HOUR_INTERVALS, LocalNow, Recipe, Schedule};
-use crate::cocoa::{TargetAction as _, button};
+use crate::cocoa::TargetAction as _;
 use crate::space::SpaceId;
+use crate::ui::button::{Kind as ButtonKind, button as ui_button};
 use crate::ui::tokens::spacing;
 
 /// Prompt length shown in the list description, in characters.
@@ -382,12 +383,16 @@ impl WindowController {
         let tag = isize::try_from(index).unwrap_or(0);
         let controls = NSStackView::new(mtm);
         controls.setSpacing(spacing::STANDARD);
-        for (title, action) in [
-            (run, sel!(runRecipeAt:)),
-            (tr!("recipes-edit"), sel!(editRecipe:)),
-            (tr!("recipes-delete-ask"), sel!(deleteRecipe:)),
+        for (kind, title, action) in [
+            (ButtonKind::Normal, run, sel!(runRecipeAt:)),
+            (ButtonKind::Normal, tr!("recipes-edit"), sel!(editRecipe:)),
+            (
+                ButtonKind::Destructive,
+                tr!("recipes-delete-ask"),
+                sel!(deleteRecipe:),
+            ),
         ] {
-            let control = button(mtm, &title, self, action);
+            let control = ui_button(mtm, kind, &title, self, action);
             control.setTag(tag);
             controls.addArrangedSubview(&control);
         }

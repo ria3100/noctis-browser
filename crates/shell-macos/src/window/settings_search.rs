@@ -15,6 +15,7 @@ use objc2_foundation::NSString;
 
 use super::WindowController;
 use super::settings_window::{Pane, Row, Section, SettingsUi};
+use crate::ui::button::{Kind as ButtonKind, button as ui_button};
 
 #[derive(Clone)]
 pub(super) struct Entry {
@@ -157,8 +158,9 @@ impl WindowController {
                 .enumerate()
                 .filter(|(_, entry)| entry.pane == pane)
                 .map(|(index, entry)| {
-                    let show = crate::cocoa::button(
+                    let show = ui_button(
                         self.mtm(),
+                        ButtonKind::Normal,
                         &tr!("settings-search-show"),
                         self,
                         sel!(settingsSearchResultChosen:),

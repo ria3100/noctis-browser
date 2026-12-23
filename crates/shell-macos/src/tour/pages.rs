@@ -17,7 +17,7 @@ use objc2_foundation::{NSRect, NSSize, NSString};
 
 use super::{ClientRow, TourController, WINDOW_WIDTH, preview};
 use crate::agent::client_config::{self, Client};
-use crate::cocoa::button;
+use crate::ui::button::{Kind as ButtonKind, button as ui_button};
 use crate::ui::form;
 use crate::ui::tokens::{color, fill, spacing, text};
 use crate::ui::{FlippedView, symbol_image};
@@ -248,7 +248,7 @@ fn large_button(
     target: &TourController,
     action: Sel,
 ) -> Retained<NSButton> {
-    let button = button(mtm, title, target, action);
+    let button = ui_button(mtm, ButtonKind::Primary, title, target, action);
     button.setControlSize(NSControlSize::Large);
     button.setKeyEquivalent(&NSString::from_str("\r"));
     button
@@ -360,7 +360,13 @@ impl TourController {
 
         let action_line = NSStackView::new(mtm);
         action_line.setSpacing(spacing::MEDIUM);
-        let import = button(mtm, &tr!("tour-import-button"), self, sel!(tourImport:));
+        let import = ui_button(
+            mtm,
+            ButtonKind::Normal,
+            &tr!("tour-import-button"),
+            self,
+            sel!(tourImport:),
+        );
         let spinner = NSProgressIndicator::new(mtm);
         spinner.setStyle(NSProgressIndicatorStyle::Spinning);
         spinner.setControlSize(NSControlSize::Small);
@@ -378,8 +384,9 @@ impl TourController {
         status.setTextColor(Some(&color::secondary_text()));
         status.setHidden(true);
         controls.addArrangedSubview(&status);
-        let settings = button(
+        let settings = ui_button(
             mtm,
+            ButtonKind::Normal,
             &tr!("tour-import-open-settings"),
             self,
             sel!(tourOpenFullDiskAccess:),
@@ -678,7 +685,8 @@ impl TourController {
             .enumerate()
             .map(|(index, client)| {
                 let description = form::description_label(mtm, "");
-                let button = button(mtm, "", self, sel!(tourRegisterClient:));
+                let button =
+                    ui_button(mtm, ButtonKind::Normal, "", self, sel!(tourRegisterClient:));
                 button.setTag(isize::try_from(index).unwrap_or(0));
                 clients.push(ClientRow {
                     client: *client,

@@ -25,6 +25,7 @@ use super::settings_panes::POPUP_WIDTH;
 use super::settings_search::SearchState;
 use super::sidebar::SIDEBAR_WIDTH;
 use crate::cocoa::{TargetAction as _, button};
+use crate::ui::button::{Kind as ButtonKind, button as ui_button};
 use crate::ui::form;
 use crate::ui::tokens::{color, fill, motion, radius, spacing, text};
 use crate::ui::{FlippedView, secondary_symbol_button, symbol_image};
@@ -1060,7 +1061,16 @@ impl WindowController {
     }
 
     pub(super) fn settings_button(&self, title: &str, action: Sel) -> Retained<NSView> {
-        let button = button(self.mtm(), title, self, action);
+        self.settings_button_of(ButtonKind::Normal, title, action)
+    }
+
+    pub(super) fn settings_button_of(
+        &self,
+        kind: ButtonKind,
+        title: &str,
+        action: Sel,
+    ) -> Retained<NSView> {
+        let button = ui_button(self.mtm(), kind, title, self, action);
         Retained::into_super(Retained::into_super(button))
     }
 

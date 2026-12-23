@@ -19,6 +19,7 @@ use objc2_foundation::{NSArray, NSEdgeInsets, NSPoint, NSRect, NSSize, NSString}
 use super::WindowController;
 use crate::agent::SessionId;
 use crate::ui::FloatingGlass;
+use crate::ui::button::{Kind as ButtonKind, button as ui_button};
 use crate::ui::tokens::{color, radius, spacing};
 
 const HEIGHT: f64 = 40.0;
@@ -214,13 +215,20 @@ fn make(mtm: MainThreadMarker, target: &WindowController) -> ApprovalBar {
         250.0,
         objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
     );
-    let deny = crate::cocoa::button(
+    let deny = ui_button(
         mtm,
+        ButtonKind::Normal,
         &tr!("agent-approval-deny"),
         target,
         sel!(denyAgentApproval:),
     );
-    let allow = crate::cocoa::button(mtm, "", target, sel!(allowAgentApproval:));
+    let allow = ui_button(
+        mtm,
+        ButtonKind::Primary,
+        "",
+        target,
+        sel!(allowAgentApproval:),
+    );
     let views: [Retained<NSView>; 4] = [
         Retained::into_super(Retained::into_super(icon)),
         Retained::into_super(Retained::into_super(label.clone())),
