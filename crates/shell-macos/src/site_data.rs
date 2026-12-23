@@ -280,6 +280,7 @@ fn clear_browsing_data(
     };
     if selection.history {
         crate::library::clear_history_in(profile, since);
+        crate::swipe::forget_pages();
         for space in &spaces {
             crate::window::recently_closed::forget(space.as_ref());
         }

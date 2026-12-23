@@ -24,8 +24,9 @@ use objc2_foundation::{
     NSPoint, NSRect, NSSize, NSString, NSURL, NSURLRequest,
 };
 use objc2_web_kit::{
-    WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate, WKNavigationResponse,
-    WKNavigationResponsePolicy, WKUIDelegate, WKWebView, WKWebViewConfiguration, WKWindowFeatures,
+    WKBackForwardListItem, WKNavigation, WKNavigationAction, WKNavigationActionPolicy,
+    WKNavigationDelegate, WKNavigationResponse, WKNavigationResponsePolicy, WKUIDelegate,
+    WKWebView, WKWebViewConfiguration, WKWindowFeatures,
 };
 use url::Url;
 
@@ -92,10 +93,11 @@ define_class!(
             _change: Option<&AnyObject>,
             _context: *mut c_void,
         ) {
-            if let Some(url) = object
-                .and_then(|o| o.downcast_ref::<WKWebView>())
-                .and_then(WebViewExt::url)
-            {
+            let web_view = object.and_then(|o| o.downcast_ref::<WKWebView>());
+            if let Some(web_view) = web_view {
+                crate::swipe::notify(web_view, &crate::swipe::Event::UrlChanged);
+            }
+            if let Some(url) = web_view.and_then(WebViewExt::url) {
                 self.ivars()
                     .setStringValue(&NSString::from_str(&display_url(&url)));
             }
@@ -170,6 +172,54 @@ define_class!(
             } else {
                 decision_handler.call((WKNavigationResponsePolicy::Allow,));
             }
+        }
+
+        #[unsafe(method(webView:didCommitNavigation:))]
+        fn did_commit_navigation(&self, web_view: &WKWebView, _navigation: Option<&WKNavigation>) {
+            crate::swipe::notify(web_view, &crate::swipe::Event::Committed);
+        }
+
+        #[unsafe(method(webView:didFinishNavigation:))]
+        fn did_finish_navigation(&self, web_view: &WKWebView, _navigation: Option<&WKNavigation>) {
+            crate::swipe::notify(web_view, &crate::swipe::Event::Finished);
+        }
+    }
+
+    /// Private navigation delegate methods.
+    impl PeekDelegate {
+        #[unsafe(method(_webView:renderingProgressDidChange:))]
+        fn rendering_progress_did_change(&self, web_view: &WKWebView, events: usize) {
+            if let Some(event) = crate::swipe::Event::rendering_progress(events) {
+                crate::swipe::notify(web_view, &event);
+            }
+        }
+
+        #[unsafe(method(_webViewDidBeginNavigationGesture:))]
+        fn did_begin_navigation_gesture(&self, web_view: &WKWebView) {
+            crate::swipe::notify(web_view, &crate::swipe::Event::GestureBegan);
+        }
+
+        #[unsafe(method(_webViewWillEndNavigationGesture:withNavigationToBackForwardListItem:))]
+        fn will_end_navigation_gesture(
+            &self,
+            web_view: &WKWebView,
+            item: Option<&WKBackForwardListItem>,
+        ) {
+            crate::swipe::notify(web_view, &crate::swipe::Event::gesture_end(item, false));
+        }
+
+        #[unsafe(method(_webViewDidEndNavigationGesture:withNavigationToBackForwardListItem:))]
+        fn did_end_navigation_gesture(
+            &self,
+            web_view: &WKWebView,
+            item: Option<&WKBackForwardListItem>,
+        ) {
+            crate::swipe::notify(web_view, &crate::swipe::Event::gesture_end(item, true));
+        }
+
+        #[unsafe(method(_webViewDidRemoveNavigationGestureSnapshot:))]
+        fn did_remove_navigation_gesture_snapshot(&self, web_view: &WKWebView) {
+            crate::swipe::notify(web_view, &crate::swipe::Event::SnapshotRemoved);
         }
     }
 
@@ -248,6 +298,7 @@ impl Drop for Peek {
             self.web_view
                 .removeObserver_forKeyPath(&self.url_observer, &NSString::from_str(URL_KEY));
         }
+        crate::swipe::notify(&self.web_view, &crate::swipe::Event::Closed);
     }
 }
 
@@ -309,6 +360,7 @@ impl WindowController {
         };
         // SAFETY: Enables two-finger swipe navigation; no preconditions.
         unsafe { web_view.setAllowsBackForwardNavigationGestures(true) };
+        crate::swipe::observe_rendering_progress(&web_view, 0);
         let delegate = PeekDelegate::new(mtm);
         // SAFETY: `Peek` keeps the delegate for as long as the web view is shown.
         unsafe {

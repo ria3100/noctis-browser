@@ -14,10 +14,10 @@ use std::ptr::NonNull;
 use std::sync::OnceLock;
 
 use block2::RcBlock;
-use objc2::rc::{Retained, Weak};
+use objc2::rc::Weak;
 use objc2::runtime::{AnyClass, AnyObject, ClassBuilder, Sel};
 use objc2::{msg_send, sel};
-use objc2_foundation::{NSArray, NSRunLoop, NSRunLoopCommonModes, NSString, NSTimer};
+use objc2_foundation::{NSRunLoop, NSRunLoopCommonModes, NSTimer};
 use objc2_web_kit::WKWebView;
 
 /// How much darker than WebKit's shadow (6%) it is drawn.
@@ -47,9 +47,7 @@ pub(crate) fn watch(web_view: &WKWebView) {
     let block = RcBlock::new(move |timer: NonNull<NSTimer>| {
         ticks.set(ticks.get() + 1);
         let found = weak.load().is_some_and(|web_view| {
-            // SAFETY: NSView's `layer` returns its CALayer or nil.
-            let layer: Option<Retained<AnyObject>> = unsafe { msg_send![&*web_view, layer] };
-            layer.is_some_and(|layer| darken(&layer, LAYER_DEPTH))
+            crate::swipe::web_view_layer(&web_view).is_some_and(|layer| darken(&layer, LAYER_DEPTH))
         });
         if found || ticks.get() >= POLL_TICKS {
             // SAFETY: The timer passed to its own block is valid during the call.
@@ -67,37 +65,23 @@ pub(crate) fn watch(web_view: &WKWebView) {
 
 /// Switches the shadow layer below `layer` (a CALayer) to the darker class; whether it was found.
 fn darken(layer: &AnyObject, depth: usize) -> bool {
-    // SAFETY: CALayer's `sublayers` returns an NSArray of CALayers or nil.
-    let sublayers: Option<Retained<NSArray<AnyObject>>> = unsafe { msg_send![layer, sublayers] };
-    let Some(sublayers) = sublayers else {
+    let Some(sublayer) = crate::swipe::find_layer(layer, SHADOW_LAYER_NAME, depth) else {
         return false;
     };
-    for sublayer in &sublayers {
-        // SAFETY: CALayer's `name` returns an NSString or nil.
-        let name: Option<Retained<NSString>> = unsafe { msg_send![&*sublayer, name] };
-        if name.is_some_and(|name| name.to_string() == SHADOW_LAYER_NAME) {
-            let (Some(superclass), Some(class)) =
-                (AnyClass::get(SHADOW_SUPERCLASS), shadow_class())
-            else {
-                return false;
-            };
-            if sublayer.class() == superclass {
-                // SAFETY: `class` is a subclass of the layer's own class without instance
-                // variables, overriding only `setOpacity:` with the same signature.
-                unsafe { AnyObject::set_class(&sublayer, class) };
-                // SAFETY: CALayer's `opacity` property is a float; set again through the override.
-                unsafe {
-                    let opacity: f32 = msg_send![&*sublayer, opacity];
-                    let _: () = msg_send![&*sublayer, setOpacity: opacity];
-                }
-            }
-            return true;
-        }
-        if depth > 0 && darken(&sublayer, depth - 1) {
-            return true;
+    let (Some(superclass), Some(class)) = (AnyClass::get(SHADOW_SUPERCLASS), shadow_class()) else {
+        return false;
+    };
+    if sublayer.class() == superclass {
+        // SAFETY: `class` is a subclass of the layer's own class without instance
+        // variables, overriding only `setOpacity:` with the same signature.
+        unsafe { AnyObject::set_class(&sublayer, class) };
+        // SAFETY: CALayer's `opacity` property is a float; set again through the override.
+        unsafe {
+            let opacity: f32 = msg_send![&*sublayer, opacity];
+            let _: () = msg_send![&*sublayer, setOpacity: opacity];
         }
     }
-    false
+    true
 }
 
 /// The CAGradientLayer subclass whose `setOpacity:` scales the value, or `None` if

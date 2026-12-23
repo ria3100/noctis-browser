@@ -411,6 +411,7 @@ impl WindowController {
             web_view.setNavigationDelegate(Some(ProtocolObject::from_ref(self)));
             web_view.setUIDelegate(Some(ProtocolObject::from_ref(self)));
             web_view.setAllowsBackForwardNavigationGestures(true);
+            crate::swipe::observe_rendering_progress(&web_view, 0);
             web_view.setAllowsMagnification(true);
             // Allow inspection via showWebInspector and remote Web Inspector.
             web_view.setInspectable(true);
@@ -901,15 +902,6 @@ fn set_draws_background(web_view: &WKWebView, draws: bool) {
     }
 }
 
-fn set_observed_rendering_progress(web_view: &WKWebView, events: usize) {
-    if web_view.respondsToSelector(objc2::sel!(_setObservedRenderingProgressEvents:)) {
-        // SAFETY: Private WKWebView setter taking `_WKRenderingProgressEvents` (NSUInteger); checked with respondsToSelector.
-        unsafe {
-            let _: () = objc2::msg_send![web_view, _setObservedRenderingProgressEvents: events];
-        }
-    }
-}
-
 /// A tab loading its saved page (restored at launch, woken from sleep) shows the new tab page's
 /// backdrop instead of a white page until the page draws something, in the dark appearance.
 fn hide_background_until_drawn(web_view: &WKWebView) {
@@ -936,7 +928,7 @@ fn hide_background_until_drawn(web_view: &WKWebView) {
         Some(web_view),
     );
     set_draws_background(web_view, false);
-    set_observed_rendering_progress(web_view, FIRST_VISUAL_LAYOUT);
+    crate::swipe::observe_rendering_progress(web_view, FIRST_VISUAL_LAYOUT);
 }
 
 /// Undoes `hide_background_until_drawn` once the page has drawn, finished or failed.
@@ -949,7 +941,7 @@ pub(crate) fn restore_background(web_view: &WKWebView) {
         return;
     }
     set_draws_background(web_view, true);
-    set_observed_rendering_progress(web_view, 0);
+    crate::swipe::observe_rendering_progress(web_view, 0);
     // SAFETY: Only reads the parent view.
     if let Some(host) = unsafe { web_view.superview() } {
         for view in host.subviews() {

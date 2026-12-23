@@ -211,10 +211,10 @@ use objc2_foundation::{
     NSURL, NSURLSession, NSUserDefaults,
 };
 use objc2_web_kit::{
-    WKDownload, WKMediaCaptureType, WKNavigation, WKNavigationAction, WKNavigationActionPolicy,
-    WKNavigationDelegate, WKNavigationResponse, WKNavigationResponsePolicy, WKPermissionDecision,
-    WKSecurityOrigin, WKUIDelegate, WKWebExtensionTabChangedProperties, WKWebView,
-    WKWebViewConfiguration, WKWindowFeatures,
+    WKBackForwardListItem, WKDownload, WKMediaCaptureType, WKNavigation, WKNavigationAction,
+    WKNavigationActionPolicy, WKNavigationDelegate, WKNavigationResponse,
+    WKNavigationResponsePolicy, WKPermissionDecision, WKSecurityOrigin, WKUIDelegate,
+    WKWebExtensionTabChangedProperties, WKWebView, WKWebViewConfiguration, WKWindowFeatures,
 };
 use url::Url;
 
@@ -941,6 +941,7 @@ define_class!(
         /// translating translates the new page when it finishes loading.
         #[unsafe(method(webView:didCommitNavigation:))]
         fn did_commit_navigation(&self, web_view: &WKWebView, navigation: Option<&WKNavigation>) {
+            crate::swipe::notify(web_view, &crate::swipe::Event::Committed);
             crate::https_only::committed(web_view, navigation);
             self.favicon_page_committed(web_view);
             if let Some(tab) = self.tab_of(web_view) {
@@ -955,6 +956,7 @@ define_class!(
 
         #[unsafe(method(webView:didFinishNavigation:))]
         fn did_finish_navigation(&self, web_view: &WKWebView, navigation: Option<&WKNavigation>) {
+            crate::swipe::notify(web_view, &crate::swipe::Event::Finished);
             tabs::restore_background(web_view);
             if let Some(tab) = self.tab_of(web_view) {
                 self.continue_translation(tab);
@@ -1111,6 +1113,7 @@ define_class!(
                     _ => WKWebExtensionTabChangedProperties::None,
                 };
                 if changed == WKWebExtensionTabChangedProperties::URL {
+                    crate::swipe::notify(&web_view, &crate::swipe::Event::UrlChanged);
                     self.page_url_changed_for_reader(&web_view);
                     self.page_url_changed_for_translation(tab, &web_view);
                 }
@@ -1242,13 +1245,45 @@ define_class!(
             self.show_link_status(url.as_deref());
         }
 
-        /// Private delegate: "Download Image" / "Download Linked File" from the context menu.
-        /// Observed only while a restored tab hides its background (`tabs::restore_background`).
+        /// Private delegate: the events observed with `swipe::observe_rendering_progress`.
         #[unsafe(method(_webView:renderingProgressDidChange:))]
-        fn rendering_progress_did_change(&self, web_view: &WKWebView, _events: usize) {
+        fn rendering_progress_did_change(&self, web_view: &WKWebView, events: usize) {
             tabs::restore_background(web_view);
+            if let Some(event) = crate::swipe::Event::rendering_progress(events) {
+                crate::swipe::notify(web_view, &event);
+            }
         }
 
+        /// Private delegate, as are the other navigation gesture methods.
+        #[unsafe(method(_webViewDidBeginNavigationGesture:))]
+        fn did_begin_navigation_gesture(&self, web_view: &WKWebView) {
+            crate::swipe::notify(web_view, &crate::swipe::Event::GestureBegan);
+        }
+
+        #[unsafe(method(_webViewWillEndNavigationGesture:withNavigationToBackForwardListItem:))]
+        fn will_end_navigation_gesture(
+            &self,
+            web_view: &WKWebView,
+            item: Option<&WKBackForwardListItem>,
+        ) {
+            crate::swipe::notify(web_view, &crate::swipe::Event::gesture_end(item, false));
+        }
+
+        #[unsafe(method(_webViewDidEndNavigationGesture:withNavigationToBackForwardListItem:))]
+        fn did_end_navigation_gesture(
+            &self,
+            web_view: &WKWebView,
+            item: Option<&WKBackForwardListItem>,
+        ) {
+            crate::swipe::notify(web_view, &crate::swipe::Event::gesture_end(item, true));
+        }
+
+        #[unsafe(method(_webViewDidRemoveNavigationGestureSnapshot:))]
+        fn did_remove_navigation_gesture_snapshot(&self, web_view: &WKWebView) {
+            crate::swipe::notify(web_view, &crate::swipe::Event::SnapshotRemoved);
+        }
+
+        /// Private delegate: "Download Image" / "Download Linked File" from the context menu.
         #[unsafe(method(_webView:contextMenuDidCreateDownload:))]
         fn context_menu_did_create_download(&self, _web_view: &WKWebView, download: &WKDownload) {
             downloads::manager(self.mtm()).start(download, self.is_private());
@@ -3381,6 +3416,7 @@ impl WindowController {
             host.removeFromSuperview();
         }
         web_view.removeFromSuperview();
+        crate::swipe::notify(web_view, &crate::swipe::Event::Closed);
         security::forget(web_view);
         crate::https_only::forget(web_view);
         crate::notifications::forget_page(web_view);
