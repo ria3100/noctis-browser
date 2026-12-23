@@ -104,7 +104,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   for it (`noctis_core::space_nav`, by the profile's `SidebarMode`): in the one-space view only the current space, whose header
   (`SPACE_HEADER_HEIGHT` 28pt; the name, `HEADER_LEADING` from the edge, truncated at the end with the whole in the tooltip, and "…", a `HoverButton` that opens `space_context_menu` below itself (`showSpaceMenu:`, `spaces-space-menu`), its center `HEADER_BUTTON_TRAILING` from the edge in line with the dots' "+"; in compact mode only the name's first character, `first_character`, with the space's mark from `make_corner_dot`) has no chevron and does nothing when clicked; in the all-spaces
   view (`space_nav::shows_all_spaces`: the profile's mode is all spaces and it has more than one space) every space of the current profile, each header with a chevron image that only shows the state, and the current one emphasized
-  (`labelColor` text, `CURRENT_HEADER_FILL_ALPHA` fill). Clicking a header (or VoiceOver press; `accessibilityHelp` is `spaces-collapse` / `spaces-expand`) collapses or expands it (`HeaderPress::Collapse`, `space_header_pressed`), or in the compact sidebar makes its space current (`HeaderPress::Switch`); a press that moves more than `CLICK_SLOP` does nothing.
+  (`labelColor` text, `CURRENT_HEADER_FILL_ALPHA` fill). Clicking a header (or VoiceOver press; `accessibilityHelp` is `spaces-collapse` / `spaces-expand`) collapses or expands it (`HeaderPress::Collapse`, `space_header_pressed`), or in the compact sidebar makes its space current (`HeaderPress::Switch`); a press that moves more than `CLICK_SLOP` is not a click. Headers of the all-spaces view (`SpaceHeader::drags`) are dragged up and down to reorder spaces (see the reordering item below).
   Between listed spaces, `Row::Divider` (from `sidebar_rows`, hidden above the first listed space) places a `SpaceDividerView` (`window/space_divider.rs`): a one-device-pixel line
   inset `TAB_ICON_LEADING` from both sides of the row (in line with the favicons and the headers' names; 16pt long in the narrow sidebar), with `DIVIDER_MARGIN` 6pt above and below inside the view (`space_header_gaps` sets no extra spacing around it), in `label_fill_color` 0.12 / 0.15
   (`separatorColor` is blended into a lighter line than the background by the sidebar's backdrop). `hitTest:` returns nil, so clicks and right-clicks go to the list.
@@ -135,6 +135,18 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   A dot's menu is the space header's (`space_context_menu(index, true)`, which adds New Space…, Show All Spaces for its profile and the Profile submenu before Delete Space…); a profile's dot has
   New Space… (`newSpaceInProfile:`) and Show All Spaces | Edit Profile… | Delete Profile…, all tagged with its first space's
   index; the scroll view, its document and "+" share `space_strip_menu` (New Space…, Show All Spaces for the current profile).
+- Reordering spaces (`window/space_order.rs`, `Registry::move_space` in core): only within a profile. Presses on a space's dot
+  (`HoverButton::set_reorders_spaces`, `press_space_dot`) and on an all-spaces header (`press_space_header`) are followed to their release by
+  `press_drag::follow` (`window/press_drag.rs`), which starts a drag after `TAB_DRAG_THRESHOLD` along the row (sideways for dots, vertical for
+  headers), runs periodic updates for scrolling at the ends, and cancels on Esc; a press released earlier is a click. A dot drag hides the dot,
+  moves its image along the row and rearranges the profile's dots in the stack (animated like tab rows, `TAB_MOVE_ANIMATION_DURATION`), scrolling
+  the row `STRIP_SCROLL_STEP` per update within `STRIP_EDGE` of its ends. A header drag dims the header (`DRAGGED_HEADER_ALPHA`), moves its
+  image with the pointer and shows a `MARKER_HEIGHT` accent line at the border between spaces (a divider's middle, the first header's top or
+  the last row's bottom); the list autoscrolls as a tab drag does. Releasing beyond `CANCEL_DISTANCE` from the row or list (the image fades to
+  `CANCELLING_ALPHA` there), Esc, or a change to the profile's spaces or the row meanwhile cancels and restores; otherwise `move_space` saves
+  once and calls `spaces_changed`. `move_space` keeps the default space of external agents when the first space changes. Menus: Move Up /
+  Move Down (`moveSpaceUp:` / `moveSpaceDown:`, `menu-move-space-up` / `-down`; the space index as tag, `-1` in the menu bar for the current
+  space; enabled by `validate_space_item` through `space_order::can_move`).
 - A space without tabs gets a new tab page when it becomes current (`open_space_page`, remembered in `auto_tab`), closed by `left_space` if
   unused when the window moves to another space.
 - Swiping between spaces (`window/space_swipe.rs`): the tab list's scroll view is a `SwipeScrollView`, whose `scrollWheel:` asks
@@ -164,9 +176,9 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
 - Same-site stacks (`window/site_stacks.rs`): tabs outside pinned and folders are grouped by host name when there are 3 or more (once grouped, kept down to 2).
   Headers use the same `FolderHeaderView` and height as folder headers: favicon, name, count, arrow. Tabs inside are indented by `FOLDER_INDENT`,
   with the header name stripped from their titles. Collapsed state is per window and not saved. Settings are NSUserDefaults `TabStacks` (default on) and `TabStacksNever`.
-- Space header context menu (`space_context_menu`, `window/spaces.rs`; header "…" and right-click): only items acting on that space: New Tab, Run Recipe | Edit Space…, Show Working Folder in Finder |
+- Space header context menu (`space_context_menu`, `window/spaces.rs`; header "…" and right-click): only items acting on that space: New Tab, Run Recipe | Edit Space…, Show Working Folder in Finder | Move Up, Move Down |
   Delete Space…. On a space dot (`on_dot`) it also has New Space…, Show All Spaces | a Profile submenu with Edit Profile… and Delete Profile… only when there are several profiles (`space::has_several_profiles`) before Delete Space….
-  The Space menu bar menu (New Space… | Previous/Next | the spaces | Edit Space…, Show Working Folder, Run Recipe | Edit Profile… | Delete Space…, Delete Profile…)
+  The Space menu bar menu (New Space… | Previous/Next | the spaces | Edit Space…, Show Working Folder, Run Recipe | Move Up, Move Down | Edit Profile… | Delete Space…, Delete Profile…)
   always has Edit Profile…; Delete Profile… is disabled with one profile (`validateMenuItem:`). It also has
   Previous Space (⌃⌘[) and Next Space (⌃⌘]; `space::step`, disabled at either end) and the list of spaces (`menu::refresh_space_menu`,
   rebuilt in `spaces_changed`; section headers per profile when there are several; `switchToSpace:` with the space index as tag, checked in

@@ -43,7 +43,7 @@ const LARGE_MIN_CELL: f64 = 32.0;
 /// Narrowest width per dot; below it the row scrolls.
 const SMALL_MIN_CELL: f64 = 17.0;
 /// Extra space between the dots of two profiles.
-const PROFILE_GAP: f64 = 8.0;
+pub(super) const PROFILE_GAP: f64 = 8.0;
 /// Height of the line naming the current profile above the row.
 const PROFILE_NAME_HEIGHT: f64 = 16.0;
 
@@ -58,10 +58,10 @@ pub(crate) fn refresh_all_space_marks() {
     }
 }
 
-struct Item {
+pub(super) struct Item {
     /// A space or a profile.
-    entry: StripEntry,
-    dot: SpaceDot,
+    pub(super) entry: StripEntry,
+    pub(super) dot: SpaceDot,
     width: Retained<NSLayoutConstraint>,
     /// The tooltip last set, which names the mark.
     description: RefCell<String>,
@@ -70,17 +70,17 @@ struct Item {
 pub(crate) struct SpaceStrip {
     /// Holds the row.
     sidebar: Retained<NSView>,
-    scroll: Retained<NSScrollView>,
-    stack: Retained<NSStackView>,
+    pub(super) scroll: Retained<NSScrollView>,
+    pub(super) stack: Retained<NSStackView>,
     /// New Space, outside the row; hidden in the narrow sidebar.
     add: Retained<HoverButton>,
     /// Watches the row scroll, to clear the background under the pointer.
     _scrolled: Retained<objc2::runtime::ProtocolObject<dyn objc2_foundation::NSObjectProtocol>>,
     /// Ends the row before `add`; active while that shows.
     beside_add: Retained<NSLayoutConstraint>,
-    items: std::cell::RefCell<Vec<Item>>,
+    pub(super) items: std::cell::RefCell<Vec<Item>>,
     /// What the row shows.
-    arranged: std::cell::RefCell<Vec<StripEntry>>,
+    pub(super) arranged: std::cell::RefCell<Vec<StripEntry>>,
     /// The space last scrolled into view, and the row's width then.
     revealed: std::cell::RefCell<(Option<SpaceId>, f64)>,
     profile: ProfileLine,
@@ -377,6 +377,7 @@ impl WindowController {
 
     fn make_space_strip_item(&self, entry: &StripEntry) -> Item {
         let dot = SpaceDot::new(self.mtm(), self, sel!(spaceStripPressed:));
+        dot.button.set_reorders_spaces(true);
         let width = dot
             .button
             .widthAnchor()

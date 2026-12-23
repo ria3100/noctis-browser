@@ -188,6 +188,17 @@ impl WindowController {
                 .and_then(|index| space::all().into_iter().nth(index));
             state(target.as_ref().map(|s| &s.id) == self.current_space().as_ref());
             Some(!self.is_private() && target.is_some())
+        } else if action == objc2::sel!(moveSpaceUp:) || action == objc2::sel!(moveSpaceDown:) {
+            let direction = if action == objc2::sel!(moveSpaceUp:) {
+                Direction::Previous
+            } else {
+                Direction::Next
+            };
+            let space = self.space_for_tag(Some(item.tag()));
+            Some(
+                !self.is_private()
+                    && space.is_some_and(|s| super::space_order::can_move(&s.id, direction)),
+            )
         } else if action == objc2::sel!(toggleSidebarMode:) {
             state(self.shows_all_spaces());
             Some(

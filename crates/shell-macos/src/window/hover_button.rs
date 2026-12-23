@@ -4,7 +4,7 @@
 
 //! A borderless button with a rounded background under the pointer, while pressed and while its
 //! context menu is open. Used by tab rows (close or unpin, and audio) and by the row of space dots
-//! (the dots and New Space). The background is centered and narrowed to the button when the button
+//! (the dots and New Space), whose dots can also be dragged. The background is centered and narrowed to the button when the button
 //! is smaller.
 
 use std::cell::Cell;
@@ -13,8 +13,8 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
-    NSBezierPath, NSButton, NSColor, NSControl, NSEvent, NSImageScaling, NSMenu, NSResponder,
-    NSTrackingArea, NSTrackingAreaOptions, NSView,
+    NSBezierPath, NSButton, NSColor, NSControl, NSEvent, NSEventModifierFlags, NSImageScaling,
+    NSMenu, NSResponder, NSTrackingArea, NSTrackingAreaOptions, NSView,
 };
 use objc2_foundation::{NSObject, NSPoint, NSRect, NSSize, NSString};
 
@@ -35,6 +35,8 @@ pub(crate) struct State {
     menu_open: Cell<bool>,
     /// Whether the symbol turns from secondary to label color under the pointer.
     tints: Cell<bool>,
+    /// A space's dot, whose presses may drag it (see `WindowController::press_space_dot`).
+    reorders_spaces: Cell<bool>,
 }
 
 define_class!(
@@ -76,6 +78,18 @@ define_class!(
         #[unsafe(method(mouseExited:))]
         fn mouse_exited(&self, _event: &NSEvent) {
             self.set_hovered(false);
+        }
+
+        #[unsafe(method(mouseDown:))]
+        fn mouse_down(&self, event: &NSEvent) {
+            let handled = self.ivars().reorders_spaces.get()
+                && !event.modifierFlags().contains(NSEventModifierFlags::Control)
+                && super::controller_for_view(self)
+                    .is_some_and(|app| app.press_space_dot(self, event));
+            if !handled {
+                // SAFETY: Calls NSButton's implementation with the received event unchanged.
+                let () = unsafe { msg_send![super(self), mouseDown: event] };
+            }
         }
 
         #[unsafe(method(willOpenMenu:withEvent:))]
@@ -158,6 +172,10 @@ impl HoverButton {
         let this = Self::make(mtm, target, action);
         this.setTitle(&NSString::new());
         this
+    }
+
+    pub(crate) fn set_reorders_spaces(&self, reorders: bool) {
+        self.ivars().reorders_spaces.set(reorders);
     }
 
     /// Opens `menu` just below the button, keeping the background while it is open.

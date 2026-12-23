@@ -159,6 +159,8 @@ pub enum RegistryError {
     KeyTaken,
     UnknownProfile,
     UnknownSpace,
+    /// A position past the last of the profile's spaces.
+    PositionOutOfRange,
 }
 
 /// Why a string can't be a key, in the order they are reported.
@@ -334,6 +336,13 @@ impl Registry {
         self.spaces.iter().filter(move |s| s.profile == *profile)
     }
 
+    /// `space`'s position among its profile's spaces, and how many the profile has.
+    pub fn position_in_profile(&self, space: &SpaceId) -> Option<(usize, usize)> {
+        let profile = self.profile_of(space)?;
+        let position = self.spaces_of(profile).position(|s| s.id == *space)?;
+        Some((position, self.spaces_of(profile).count()))
+    }
+
     /// Whether removing `space` would also remove its profile.
     pub fn is_last_of_profile(&self, space: &SpaceId) -> bool {
         self.profile_of(space)
@@ -495,6 +504,34 @@ impl Registry {
         Ok(())
     }
 
+    /// Moves `id` to `position` among its profile's spaces (0 is the first); spaces of other
+    /// profiles keep their places. Returns whether the order changed.
+    pub fn move_space(&mut self, id: &SpaceId, position: usize) -> Result<bool, RegistryError> {
+        let (from, count) = self
+            .position_in_profile(id)
+            .ok_or(RegistryError::UnknownSpace)?;
+        if position >= count {
+            return Err(RegistryError::PositionOutOfRange);
+        }
+        if position == from {
+            return Ok(false);
+        }
+        let profile = self
+            .profile_of(id)
+            .ok_or(RegistryError::UnknownSpace)?
+            .clone();
+        let slots: Vec<usize> = (0..self.spaces.len())
+            .filter(|&i| self.spaces[i].profile == profile)
+            .collect();
+        let mut order: Vec<Space> = slots.iter().map(|&i| self.spaces[i].clone()).collect();
+        let moved = order.remove(from);
+        order.insert(position, moved);
+        for (slot, space) in slots.into_iter().zip(order) {
+            self.spaces[slot] = space;
+        }
+        Ok(true)
+    }
+
     /// Removes a space, and its profile if it has no other space. Refuses the last space.
     pub fn remove_space(&mut self, id: &SpaceId) -> Option<Removed> {
         if self.spaces.len() <= 1 {
@@ -634,6 +671,8 @@ mod tests {
     const S1: &str = "00000000-0000-4000-8000-0000000000b1";
     const S2: &str = "00000000-0000-4000-8000-0000000000b2";
     const S3: &str = "00000000-0000-4000-8000-0000000000b3";
+    const S4: &str = "00000000-0000-4000-8000-0000000000b4";
+    const S5: &str = "00000000-0000-4000-8000-0000000000b5";
 
     fn space(id: &str, key: &str) -> Space {
         Space {
@@ -991,6 +1030,52 @@ mod tests {
             r.by_connect_name("other/work"),
             Err(ConnectNameError::Unknown)
         );
+    }
+
+    fn ids(r: &Registry) -> Vec<&str> {
+        r.spaces().iter().map(|s| s.id.as_str()).collect()
+    }
+
+    #[test]
+    fn spaces_move_within_their_profile() {
+        let mut r = registry();
+        r.add_space(space(S2, "work")).unwrap();
+        r.add_space_with_profile(profile(P2, "solo"), space(S3, "solo"))
+            .unwrap();
+        r.add_space(Space {
+            profile: ProfileId::new(P2),
+            ..space(S4, "side")
+        })
+        .unwrap();
+        r.add_space(space(S5, "play")).unwrap();
+        assert_eq!(ids(&r), [S1, S2, S5, S3, S4]);
+        let s5 = SpaceId::new(S5);
+        assert_eq!(r.position_in_profile(&s5), Some((2, 3)));
+        assert_eq!(r.move_space(&s5, 0), Ok(true));
+        assert_eq!(ids(&r), [S5, S1, S2, S3, S4]);
+        assert_eq!(r.first_space().id, s5);
+        assert_eq!(r.move_space(&SpaceId::new(S1), 2), Ok(true));
+        assert_eq!(ids(&r), [S5, S2, S1, S3, S4]);
+        assert_eq!(r.move_space(&SpaceId::new(S4), 0), Ok(true));
+        assert_eq!(
+            ids(&r),
+            [S5, S2, S1, S4, S3],
+            "other profiles keep their places"
+        );
+        let before = r.clone();
+        assert_eq!(r.move_space(&SpaceId::new(S2), 1), Ok(false));
+        assert_eq!(
+            r.move_space(&SpaceId::new(S2), 3),
+            Err(RegistryError::PositionOutOfRange)
+        );
+        assert_eq!(
+            r.move_space(&SpaceId::new("missing"), 0),
+            Err(RegistryError::UnknownSpace)
+        );
+        assert_eq!(r, before);
+        assert_eq!(r.position_in_profile(&SpaceId::new("missing")), None);
+        let saved = Registry::from_json(&r.to_json()).unwrap();
+        assert_eq!(saved, r, "the order is saved");
     }
 
     #[test]

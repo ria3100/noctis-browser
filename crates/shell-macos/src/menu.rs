@@ -608,7 +608,7 @@ fn page_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     )
 }
 
-/// Edit and delete act on the current tab's space and its profile. Tag -1 distinguishes these items from the
+/// Edit, move and delete act on the current tab's space and its profile. Tag -1 distinguishes these items from the
 /// sidebar context menu's. The list of spaces follows Next Space (see [`refresh_space_menu`]).
 fn space_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     let control_command = NSEventModifierFlags::Control | NSEventModifierFlags::Command;
@@ -643,6 +643,19 @@ fn space_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
             "",
         ),
         recipes_menu_item(mtm),
+        NSMenuItem::separatorItem(mtm),
+        item(
+            mtm,
+            &tr!("menu-move-space-up"),
+            Some(sel!(moveSpaceUp:)),
+            "",
+        ),
+        item(
+            mtm,
+            &tr!("menu-move-space-down"),
+            Some(sel!(moveSpaceDown:)),
+            "",
+        ),
         NSMenuItem::separatorItem(mtm),
         item(mtm, &tr!("menu-edit-profile"), Some(sel!(editProfile:)), ""),
         NSMenuItem::separatorItem(mtm),

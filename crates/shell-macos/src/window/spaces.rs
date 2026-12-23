@@ -13,10 +13,10 @@ use objc2::{
 };
 use objc2_app_kit::{
     NSAccessibility, NSAccessibilityButtonRole, NSAlert, NSAlertFirstButtonReturn, NSAlertStyle,
-    NSBox, NSBoxType, NSButton, NSColor, NSControl, NSEvent, NSFont, NSFontWeightSemibold,
-    NSImageView, NSLayoutConstraintOrientation, NSLineBreakMode, NSMenu, NSMenuItem,
-    NSModalResponse, NSPopUpButton, NSResponder, NSStackView, NSStackViewSpacingUseDefault,
-    NSTextField, NSTitlePosition, NSView, NSWorkspace,
+    NSBox, NSBoxType, NSButton, NSColor, NSControl, NSEvent, NSEventModifierFlags, NSFont,
+    NSFontWeightSemibold, NSImageView, NSLayoutConstraintOrientation, NSLineBreakMode, NSMenu,
+    NSMenuItem, NSModalResponse, NSPopUpButton, NSResponder, NSStackView,
+    NSStackViewSpacingUseDefault, NSTextField, NSTitlePosition, NSView, NSWorkspace,
 };
 use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURL};
 
@@ -475,8 +475,8 @@ fn take_editor(button: &NSButton) -> Option<Editor> {
 }
 
 define_class!(
-    /// A space's header. Its ivar is where a press began, so a press that turns into a drag
-    /// does nothing.
+    /// A space's header. Its ivar is where a press began, so a press that moves does not count
+    /// as a click.
     #[unsafe(super(NSBox, NSView, NSResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "NoctisSpaceHeaderView"]
@@ -512,10 +512,15 @@ define_class!(
             }
         }
 
-        // mouseUp: is not delivered unless mouseDown: is handled.
+        /// A header that can be dragged follows the press to its end here; others get
+        /// `mouseUp:`, which is not delivered unless `mouseDown:` is handled.
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, event: &NSEvent) {
             self.ivars().set(Some(event.locationInWindow()));
+            let control = event.modifierFlags().contains(NSEventModifierFlags::Control);
+            if !control && let Some(app) = controller_for_view(self) {
+                app.press_space_header(self, event);
+            }
         }
 
         #[unsafe(method(mouseEntered:))]
@@ -589,6 +594,12 @@ pub(crate) struct SpaceHeader {
 }
 
 impl SpaceHeader {
+    /// Whether the header can be dragged to reorder its space: it is one of the spaces the
+    /// all-spaces view lists.
+    pub(crate) fn drags(&self) -> bool {
+        self.press.get() != HeaderPress::Nothing
+    }
+
     pub(crate) fn refresh_hover(&self) {
         let base = self
             .emphasized
@@ -876,6 +887,9 @@ impl WindowController {
             tr!("spaces-show-working-folder"),
             sel!(showWorkingFolder:),
         ));
+        menu.addItem(&NSMenuItem::separatorItem(mtm));
+        menu.addItem(&item(tr!("menu-move-space-up"), sel!(moveSpaceUp:)));
+        menu.addItem(&item(tr!("menu-move-space-down"), sel!(moveSpaceDown:)));
         // The dots also stand for the profile and its spaces as a whole.
         if on_dot {
             menu.addItem(&NSMenuItem::separatorItem(mtm));

@@ -459,6 +459,23 @@ pub(crate) fn after_removal(
     with_registry(|r| noctis_core::space_nav::after_removal(r, current, removed, recent))
 }
 
+/// See [`Registry::position_in_profile`].
+pub(crate) fn position_in_profile(space: &SpaceId) -> Option<(usize, usize)> {
+    with_registry(|r| r.position_in_profile(space))
+}
+
+/// Moves `space` to `position` among its profile's spaces and saves; false when the order is
+/// unchanged or the move was refused.
+pub(crate) fn move_within_profile(space: &SpaceId, position: usize) -> bool {
+    with_registry(|r| {
+        let moved = r.move_space(space, position) == Ok(true);
+        if moved {
+            log_save_error(save(r));
+        }
+        moved
+    })
+}
+
 /// Removes a space, and its profile with it. Refuses to remove the last space.
 pub(crate) fn remove(id: &SpaceId) -> Option<Removed> {
     with_registry(|r| {

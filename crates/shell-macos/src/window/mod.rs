@@ -38,6 +38,7 @@ pub(crate) mod passwords;
 mod peek;
 pub(crate) mod picture_in_picture;
 mod popups;
+mod press_drag;
 mod reader;
 pub(crate) mod recently_closed;
 mod recipe_settings;
@@ -58,6 +59,7 @@ mod site_stacks;
 pub(crate) mod site_zoom;
 mod space_divider;
 mod space_dot;
+mod space_order;
 mod space_strip;
 mod space_swipe;
 mod space_switch;
@@ -2157,6 +2159,23 @@ define_class!(
         fn toggle_profile_sidebar_mode_action(&self, sender: Option<&AnyObject>) {
             if let Some(space) = self.space_for_tag(sender_tag(sender)) {
                 self.toggle_sidebar_mode(&space.id);
+            }
+        }
+
+        /// Moves the space whose index is the tag (the current space from the menu bar) one
+        /// place toward the start of its profile's spaces.
+        #[unsafe(method(moveSpaceUp:))]
+        fn move_space_up(&self, sender: Option<&AnyObject>) {
+            if let Some(space) = self.space_for_tag(sender_tag(sender)).filter(|_| !self.is_private()) {
+                space_order::move_space_by(&space.id, space::Direction::Previous);
+            }
+        }
+
+        /// The same toward the end.
+        #[unsafe(method(moveSpaceDown:))]
+        fn move_space_down(&self, sender: Option<&AnyObject>) {
+            if let Some(space) = self.space_for_tag(sender_tag(sender)).filter(|_| !self.is_private()) {
+                space_order::move_space_by(&space.id, space::Direction::Next);
             }
         }
 
