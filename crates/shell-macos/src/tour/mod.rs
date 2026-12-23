@@ -29,7 +29,7 @@ use objc2_foundation::{
 use url::Url;
 
 use crate::ui::animation_duration;
-use crate::ui::tokens::spacing;
+use crate::ui::tokens::{motion, spacing};
 
 /// Raise to show a revised tour once to everyone who saw an older one.
 const TOUR_VERSION: isize = 1;
@@ -60,7 +60,7 @@ const BAR_BUTTON_SPACING: f64 = spacing::MEDIUM;
 const BAR_BUTTON_WIDTH: f64 = 96.0;
 
 /// Fade-in duration of a page when the step changes.
-const STEP_FADE_DURATION: f64 = 0.2;
+const STEP_FADE_DURATION: f64 = motion::STANDARD;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Step {

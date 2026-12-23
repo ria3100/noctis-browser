@@ -26,7 +26,7 @@ use super::settings_search::SearchState;
 use super::sidebar::SIDEBAR_WIDTH;
 use crate::cocoa::{TargetAction as _, button};
 use crate::ui::form;
-use crate::ui::tokens::{fill, radius, spacing, text};
+use crate::ui::tokens::{fill, motion, radius, spacing, text};
 use crate::ui::{FlippedView, secondary_symbol_button, symbol_image};
 
 /// Horizontal inset of the pane list (its width follows the sidebar width when opened).
@@ -72,7 +72,7 @@ const PERMISSIONS_DEFAULTS_GAP: f64 = spacing::LARGE;
 const HIGHLIGHT_ALPHA: f64 = 0.2;
 const HIGHLIGHT_CORNER_RADIUS: f64 = radius::ROW;
 const HIGHLIGHT_SECONDS: f64 = 1.2;
-const HIGHLIGHT_FADE_SECONDS: f64 = 0.4;
+const HIGHLIGHT_FADE_SECONDS: f64 = motion::STANDARD;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Pane {

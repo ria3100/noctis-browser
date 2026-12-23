@@ -31,11 +31,12 @@ use super::sidebar::SIDEBAR_PADDING;
 use super::{WindowController, controller_for_view};
 use crate::space::{self, SpaceId};
 use crate::ui;
+use crate::ui::tokens::motion;
 
 /// Seconds for the list to settle after the fingers lift.
-const SETTLE_DURATION: f64 = 0.2;
+const SETTLE_DURATION: f64 = motion::SHORT;
 /// Seconds and distance (pt) of the slide when switching from a dot or the keyboard.
-const SHORT_SLIDE_DURATION: f64 = 0.18;
+const SHORT_SLIDE_DURATION: f64 = motion::SHORT;
 const SHORT_SLIDE_DISTANCE: f64 = 24.0;
 
 /// The list moving with images of the lists beside it, while a swipe or slide runs.
