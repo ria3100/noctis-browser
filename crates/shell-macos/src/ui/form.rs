@@ -5,7 +5,7 @@
 //! Settings-style forms: headed cards of rows with a label, an optional description and a
 //! control on the right, sized like the system's settings. Used by Settings and the tour.
 
-use super::tokens::{spacing, text};
+use super::tokens::{radius, spacing, text};
 use crate::cocoa::TargetAction;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
@@ -19,7 +19,7 @@ use objc2_app_kit::{
 use objc2_foundation::{NSObjectProtocol, NSSize, NSString};
 
 /// Card corner radius and fill (opacity relative to the label color).
-pub(crate) const CARD_CORNER_RADIUS: f64 = 12.0;
+pub(crate) const CARD_CORNER_RADIUS: f64 = radius::PANEL;
 pub(crate) const CARD_FILL_ALPHA: f64 = 0.05;
 
 /// Between a section heading and its card.

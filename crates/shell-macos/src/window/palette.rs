@@ -40,7 +40,7 @@ const MAX_ROWS: usize = 10;
 
 const TOP_OFFSET: f64 = 90.0;
 
-const CORNER_RADIUS: f64 = 14.0;
+const CORNER_RADIUS: f64 = radius::PANEL;
 
 const FIELD_FONT_SIZE: f64 = 18.0;
 

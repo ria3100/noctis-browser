@@ -23,15 +23,15 @@ use objc2_foundation::{NSArray, NSEdgeInsets, NSPoint, NSRect, NSSize, NSString}
 use super::{TabId, WindowController};
 use crate::terminal::TerminalView;
 use crate::ui::FloatingGlass;
-use crate::ui::tokens::{spacing, text};
+use crate::ui::tokens::{radius, spacing, text};
 
 const TAB_KEY_CODE: u16 = 48;
 const ESCAPE_KEY_CODE: u16 = 53;
 const WIDTH: f64 = 420.0;
 const ROW_HEIGHT: f64 = 28.0;
 const PADDING: f64 = spacing::STANDARD;
-const CORNER_RADIUS: f64 = 14.0;
-const ROW_CORNER_RADIUS: f64 = 7.0;
+const CORNER_RADIUS: f64 = radius::PANEL;
+const ROW_CORNER_RADIUS: f64 = radius::ROW;
 /// Rows shown at once; the list scrolls to keep the selection visible.
 const MAX_ROWS: usize = 12;
 const SELECTED_LIGHT_ALPHA: f64 = 0.12;

@@ -82,7 +82,7 @@ const INPUT_MARGIN: f64 = spacing::MEDIUM;
 /// Inset of the text inside the input (sides and top), in points.
 const INPUT_TEXT_INSET: f64 = 10.0;
 
-const INPUT_CORNER_RADIUS: f64 = 12.0;
+const INPUT_CORNER_RADIUS: f64 = radius::PANEL;
 
 /// Input fill and border alpha, relative to the label color.
 const INPUT_FILL_ALPHA: f64 = 0.06;

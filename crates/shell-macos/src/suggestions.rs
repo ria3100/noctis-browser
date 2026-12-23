@@ -29,7 +29,7 @@ const PADDING: f64 = 6.0;
 const GAP: f64 = spacing::SMALL;
 const CORNER_RADIUS: f64 = radius::PANEL;
 /// Corner radius of the selected row's highlight.
-const ROW_CORNER_RADIUS: f64 = 6.0;
+const ROW_CORNER_RADIUS: f64 = radius::ROW;
 const ICON_SIZE: f64 = 16.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
