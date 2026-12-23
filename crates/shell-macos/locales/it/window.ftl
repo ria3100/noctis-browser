@@ -73,6 +73,8 @@ window-new-tab-page-done = Fine
 window-new-tab-page-cancel = Annulla
 window-new-tab-page-name = Nome
 window-new-tab-page-url = URL
+window-new-tab-page-closed-tab = { $title }, { $time }
+window-new-tab-page-recently-closed = Pannelli chiusi di recente
 
 window-ai-explain-selection-inline = Spiega la selezione qui
 window-ai-explain-selection =

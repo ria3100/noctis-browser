@@ -71,6 +71,8 @@ window-new-tab-page-done = 完了
 window-new-tab-page-cancel = キャンセル
 window-new-tab-page-name = 名前
 window-new-tab-page-url = URL
+window-new-tab-page-closed-tab = { $title }、{ $time }
+window-new-tab-page-recently-closed = 最近閉じたタブ
 
 window-ai-explain-selection-inline = 選択した部分をその場で解説
 window-ai-explain-selection =

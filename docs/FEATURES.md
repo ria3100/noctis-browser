@@ -83,8 +83,9 @@ A list of Noctis features. Most actions are also available from the menu bar; so
 
 ## New tab page
 
-- Empty tabs show a search field and shortcuts. This page is also shown at launch when there are no tabs to open.
+- Empty tabs show a search field, shortcuts and the space's recently closed tabs. This page is also shown at launch when there are no tabs to open.
 - Each space has up to 10 shortcuts, shown with the site icon and title. Right-click to edit or delete.
+- Below the shortcuts, up to 3 tabs recently closed in the same space and window are listed with the time they were closed; choosing one reopens it in place of the empty tab. They are not shown in private windows, and clearing history removes them. When the page does not fit (a short window, Split View, the agent column), it scrolls.
 
 ## Viewing and interacting with pages
 

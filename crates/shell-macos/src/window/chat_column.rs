@@ -280,6 +280,9 @@ impl WindowController {
         });
         let this = self.retain();
         let completion = RcBlock::new(move || {
+            // Views placed from the page frame (the new tab page) read it mid-animation, so place
+            // them again at the final size.
+            this.layout_content();
             let ivars = this.ivars();
             if !ivars.chat_visible.get()
                 && let Some(panel) = ivars.chat_panel.get()

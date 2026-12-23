@@ -73,6 +73,8 @@ window-new-tab-page-done = 완료
 window-new-tab-page-cancel = 취소
 window-new-tab-page-name = 이름
 window-new-tab-page-url = URL
+window-new-tab-page-closed-tab = { $title }, { $time }
+window-new-tab-page-recently-closed = 최근에 닫은 탭
 
 window-ai-explain-selection-inline = 여기에서 선택 항목 설명
 window-ai-explain-selection =

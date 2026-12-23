@@ -4,8 +4,9 @@
 
 //! New tab page, overlaid on tabs that have nothing loaded.
 //!
-//! A search field (default engine; URLs also accepted) above a grid of the space's shortcuts. Built from
-//! AppKit views rather than a web page so pages cannot reach it.
+//! A search field (default engine; URLs also accepted) above a grid of the space's shortcuts and
+//! the space's recently closed tabs. Built from AppKit views rather than a web page so pages
+//! cannot reach it.
 
 use std::cell::{Cell, OnceCell, RefCell};
 
@@ -16,56 +17,79 @@ use objc2::{
     AllocAnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
 };
 use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSBezierPath, NSBox, NSButton, NSCellImagePosition, NSColor,
-    NSControl, NSEvent, NSFocusRingType, NSFont, NSImage, NSImageScaling, NSImageView,
-    NSLineBreakMode, NSMenu, NSResponder, NSTextField, NSTrackingArea, NSTrackingAreaOptions,
-    NSView, NSVisualEffectView,
+    NSAlert, NSAlertFirstButtonReturn, NSBezierPath, NSButton, NSCellImagePosition, NSColor,
+    NSControl, NSEvent, NSFont, NSImage, NSImageScaling, NSLineBreakMode, NSMenu, NSResponder,
+    NSScrollView, NSSearchField, NSTextField, NSTrackingArea, NSTrackingAreaOptions, NSView,
+    NSVisualEffectView,
 };
-use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
+use objc2_foundation::{
+    NSCalendar, NSDate, NSDateFormatter, NSDateFormatterStyle, NSObject, NSObjectProtocol, NSPoint,
+    NSRect, NSSize, NSString,
+};
 
 use crate::cocoa::{TargetAction, WebViewExt, menu_item};
 use crate::shortcuts::{self, MAX_SHORTCUTS, Shortcut};
 use crate::space::SpaceId;
 use crate::ui::tokens::{color, fill, radius, spacing, text};
-use crate::ui::{FlippedView, symbol_image};
+use crate::ui::{FlippedView, field, list_row, symbol_image};
 use crate::window::{WindowController, all_controllers, controller_for_view};
 
-/// Search field size, in points.
-const SEARCH_MAX_WIDTH: f64 = 560.0;
-const SEARCH_HEIGHT: f64 = 46.0;
-
-const SEARCH_FONT_SIZE: f64 = text::HEADING;
+/// Width of the search field and the recently closed tabs.
+const CONTENT_MAX_WIDTH: f64 = 640.0;
+/// Least space beside the content.
+const SIDE_INSET: f64 = spacing::SECTION;
 
 /// Shortcut tile size and gap, in points.
-const TILE_WIDTH: f64 = 104.0;
+const TILE_WIDTH: f64 = 120.0;
 const TILE_HEIGHT: f64 = 100.0;
 const TILE_GAP: f64 = spacing::STANDARD;
 
 const TILE_COLUMNS: usize = 5;
 
-/// Icon circle size and the favicon size inside it, in points.
-const TILE_ICON_SIZE: f64 = 48.0;
-const TILE_FAVICON_SIZE: f64 = 26.0;
+/// Icon size and the favicon size inside it, in points.
+const TILE_ICON_SIZE: f64 = 56.0;
+const TILE_FAVICON_SIZE: f64 = 32.0;
 
 const TILE_CORNER_RADIUS: f64 = radius::PANEL;
 
-/// Gap between the search field and the shortcuts, in points.
-const SEARCH_TO_GRID: f64 = 36.0;
+const SEARCH_TO_GRID: f64 = spacing::SECTION;
+const GRID_TO_RECENT: f64 = spacing::SECTION * 1.5;
+const HEADING_TO_ROWS: f64 = spacing::SMALL;
 
-/// Top of the content as a fraction of the page height.
-const CONTENT_TOP_RATIO: f64 = 0.28;
+/// Top of the content as a fraction of the page height, and the least top and bottom margins
+/// when the page is too short for it.
+const CONTENT_TOP_RATIO: f64 = 0.18;
+const CONTENT_MIN_TOP: f64 = spacing::SECTION * 2.0;
+const CONTENT_BOTTOM: f64 = spacing::SECTION * 2.0;
+
+/// Recently closed tabs listed.
+pub(crate) const MAX_RECENT: usize = 3;
 
 /// Distinguishes the add button from shortcut indices.
 const ADD_TAG: isize = -1;
 
+/// A recently closed tab listed on the page.
+pub(crate) struct RecentTab {
+    /// Position in the window's `closed_tabs`.
+    pub(crate) position: usize,
+    pub(crate) url: String,
+    pub(crate) title: String,
+    pub(crate) favicon: Option<Retained<NSImage>>,
+    pub(crate) closed_at: Retained<NSDate>,
+}
+
 #[derive(Default)]
 pub(crate) struct NewTabPageIvars {
     root: OnceCell<Retained<NSVisualEffectView>>,
+    scroll: OnceCell<Retained<NSScrollView>>,
     content: OnceCell<Retained<FlippedView>>,
-    search_box: OnceCell<Retained<NSBox>>,
-    search_icon: OnceCell<Retained<NSImageView>>,
-    field: OnceCell<Retained<NSTextField>>,
+    field: OnceCell<Retained<NSSearchField>>,
     grid: OnceCell<Retained<FlippedView>>,
+    recent_heading: OnceCell<Retained<NSTextField>>,
+    recent: OnceCell<Retained<FlippedView>>,
+    /// Position and URL of each listed closed tab, by the row's tag.
+    recent_tabs: RefCell<Vec<(usize, String)>>,
+    time_formatter: OnceCell<Retained<NSDateFormatter>>,
     /// `None` in private windows, which show no shortcuts.
     space: RefCell<Option<SpaceId>>,
     /// Number of shortcuts, excluding the add button.
@@ -122,6 +146,18 @@ define_class!(
             }
         }
 
+        #[unsafe(method(reopenClosedTab:))]
+        fn reopen_closed_tab(&self, sender: &NSButton) {
+            let entry = usize::try_from(sender.tag())
+                .ok()
+                .and_then(|index| self.ivars().recent_tabs.borrow().get(index).cloned());
+            if let Some((position, url)) = entry
+                && let Some(controller) = controller_for_view(self.view())
+            {
+                controller.reopen_closed_tab_from_new_tab_page(position, &url);
+            }
+        }
+
         #[unsafe(method(editShortcut:))]
         fn edit_shortcut(&self, sender: &objc2_app_kit::NSMenuItem) {
             if let Some((_, index)) = self.menu_shortcut(sender) {
@@ -160,48 +196,113 @@ impl NewTabPage {
         // Same backdrop as the chat column: tinted desktop blur whose density follows the window's active state.
         let root = crate::ui::chrome_backdrop(mtm);
         crate::ui::round_corners(&root, radius::PANEL);
+        // Scrolls when the page is too short for its content.
+        let scroll = NSScrollView::new(mtm);
+        scroll.setDrawsBackground(false);
+        scroll.setHasVerticalScroller(true);
+        scroll.setAutohidesScrollers(true);
         let content = flipped_view(mtm);
-        content.setAutoresizingMask(
-            objc2_app_kit::NSAutoresizingMaskOptions::ViewWidthSizable
-                | objc2_app_kit::NSAutoresizingMaskOptions::ViewHeightSizable,
-        );
-        root.addSubview(&content);
+        scroll.setDocumentView(Some(&content));
+        root.addSubview(&scroll);
 
-        let search_box = crate::ui::field_box(mtm, radius::capsule(SEARCH_HEIGHT));
-        content.addSubview(&search_box);
-
-        let search_icon = NSImageView::new(mtm);
-        search_icon.setImage(symbol_image("magnifyingglass", &tr!("window-search")).as_deref());
-        search_icon.setContentTintColor(Some(&color::secondary_text()));
-        search_icon.setImageScaling(NSImageScaling::ScaleProportionallyUpOrDown);
-        content.addSubview(&search_icon);
-
-        let field = NSTextField::new(mtm);
-        field.setBezeled(false);
-        field.setDrawsBackground(false);
-        field.setFocusRingType(NSFocusRingType::None);
-        field.setFont(Some(&NSFont::systemFontOfSize(SEARCH_FONT_SIZE)));
-        field.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
-        field.cell().inspect(|cell| cell.setScrollable(true));
+        let field = field::large_search_field(mtm);
+        field.setSendsWholeSearchString(true);
         field.set_target_action(self, sel!(search:));
         content.addSubview(&field);
 
         let grid = flipped_view(mtm);
         content.addSubview(&grid);
 
+        let heading = NSTextField::labelWithString(
+            &NSString::from_str(&tr!("window-new-tab-page-recently-closed")),
+            mtm,
+        );
+        heading.setFont(Some(&NSFont::systemFontOfSize(text::caption())));
+        heading.setTextColor(Some(&color::secondary_text()));
+        content.addSubview(&heading);
+
+        let recent = flipped_view(mtm);
+        content.addSubview(&recent);
+
         let ivars = self.ivars();
         let _ = ivars.root.set(root);
+        let _ = ivars.scroll.set(scroll);
         let _ = ivars.content.set(content);
-        let _ = ivars.search_box.set(search_box);
-        let _ = ivars.search_icon.set(search_icon);
         let _ = ivars.field.set(field);
         let _ = ivars.grid.set(grid);
+        let _ = ivars.recent_heading.set(heading);
+        let _ = ivars.recent.set(recent);
     }
 
-    /// Rebuilds the shortcuts for `space`; `None` shows none.
-    pub(crate) fn show_space(&self, space: Option<&SpaceId>) {
+    /// Rebuilds the shortcuts for `space` (`None` shows none) and lists `recent`.
+    pub(crate) fn show_space(&self, space: Option<&SpaceId>, recent: &[RecentTab]) {
         self.ivars().space.replace(space.cloned());
+        self.show_recent(recent);
         self.rebuild();
+    }
+
+    fn show_recent(&self, recent: &[RecentTab]) {
+        let ivars = self.ivars();
+        let Some(list) = ivars.recent.get() else {
+            return;
+        };
+        for view in list.subviews() {
+            view.removeFromSuperview();
+        }
+        let mtm = self.mtm();
+        for (index, tab) in recent.iter().take(MAX_RECENT).enumerate() {
+            let icon = tab
+                .favicon
+                .clone()
+                .unwrap_or_else(super::sidebar::default_favicon);
+            let title = if tab.title.trim().is_empty() {
+                tab.url.as_str()
+            } else {
+                tab.title.as_str()
+            };
+            let time = self.closed_time(&tab.closed_at);
+            let row = list_row::list_row(
+                mtm,
+                &icon,
+                title,
+                &time,
+                &tr!(
+                    "window-new-tab-page-closed-tab",
+                    title = title,
+                    time = time.as_str()
+                ),
+                self,
+                sel!(reopenClosedTab:),
+            );
+            row.setTag(isize::try_from(index).unwrap_or(-1));
+            row.setToolTip(Some(&NSString::from_str(&tab.url)));
+            list.addSubview(&row);
+        }
+        ivars.recent_tabs.replace(
+            recent
+                .iter()
+                .take(MAX_RECENT)
+                .map(|tab| (tab.position, tab.url.clone()))
+                .collect(),
+        );
+    }
+
+    /// The time alone for today, else the day and the time.
+    fn closed_time(&self, date: &NSDate) -> String {
+        let formatter = self.ivars().time_formatter.get_or_init(|| {
+            let formatter = NSDateFormatter::new();
+            formatter.setDoesRelativeDateFormatting(true);
+            formatter.setLocale(Some(&crate::library::ui_locale()));
+            formatter
+        });
+        let today = NSCalendar::currentCalendar().isDateInToday(date);
+        formatter.setDateStyle(if today {
+            NSDateFormatterStyle::NoStyle
+        } else {
+            NSDateFormatterStyle::ShortStyle
+        });
+        formatter.setTimeStyle(NSDateFormatterStyle::ShortStyle);
+        formatter.stringFromDate(date).to_string()
     }
 
     fn rebuild(&self) {
@@ -239,7 +340,10 @@ impl NewTabPage {
         }
         if list.len() < MAX_SHORTCUTS {
             let icon = composed_icon(None, "plus");
-            let tile = self.make_tile(&tr!("window-new-tab-page-add-shortcut"), &icon, ADD_TAG);
+            let name = tr!("window-new-tab-page-add-shortcut");
+            let tile = self.make_tile(&name, &icon, ADD_TAG);
+            // The name can be cut off in a tile.
+            tile.setToolTip(Some(&NSString::from_str(&name)));
             grid.addSubview(&tile);
         }
         self.layout();
@@ -250,9 +354,7 @@ impl NewTabPage {
         button.setTitle(&NSString::from_str(title));
         button.setImage(Some(icon));
         button.setImagePosition(NSCellImagePosition::ImageAbove);
-        button.setFont(Some(&NSFont::systemFontOfSize(
-            NSFont::smallSystemFontSize(),
-        )));
+        button.setFont(Some(&NSFont::systemFontOfSize(text::caption())));
         button.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
         button.setTag(tag);
         button.set_target_action(self, sel!(openShortcut:));
@@ -293,42 +395,22 @@ impl NewTabPage {
 
     pub(crate) fn layout(&self) {
         let ivars = self.ivars();
-        let (Some(root), Some(search_box), Some(icon), Some(field), Some(grid)) = (
+        let (Some(root), Some(scroll), Some(content), Some(field), Some(grid)) = (
             ivars.root.get(),
-            ivars.search_box.get(),
-            ivars.search_icon.get(),
+            ivars.scroll.get(),
+            ivars.content.get(),
             ivars.field.get(),
             ivars.grid.get(),
         ) else {
             return;
         };
-        if let Some(content) = ivars.content.get() {
-            content.setFrame(root.bounds());
-        }
-        let bounds = root.bounds();
-        let width = (bounds.size.width - 48.0).clamp(0.0, SEARCH_MAX_WIDTH);
-        let x = ((bounds.size.width - width) / 2.0).round();
-        let top = (bounds.size.height * CONTENT_TOP_RATIO).round();
-        search_box.setFrame(NSRect::new(
-            NSPoint::new(x, top),
-            NSSize::new(width, SEARCH_HEIGHT),
-        ));
-        let icon_size = 18.0;
-        icon.setFrame(NSRect::new(
-            NSPoint::new(x + 16.0, top + (SEARCH_HEIGHT - icon_size) / 2.0),
-            NSSize::new(icon_size, icon_size),
-        ));
-        let field_height = field.intrinsicContentSize().height.max(20.0);
-        field.setFrame(NSRect::new(
-            NSPoint::new(
-                x + 16.0 + icon_size + 8.0,
-                top + ((SEARCH_HEIGHT - field_height) / 2.0).round(),
-            ),
-            NSSize::new(
-                (width - 16.0 - icon_size - 8.0 - 18.0).max(0.0),
-                field_height,
-            ),
-        ));
+        let (Some(heading), Some(recent)) = (ivars.recent_heading.get(), ivars.recent.get()) else {
+            return;
+        };
+        scroll.setFrame(root.bounds());
+        let page = scroll.contentSize();
+        let width = (page.width - SIDE_INSET * 2.0).clamp(0.0, CONTENT_MAX_WIDTH);
+        let x = ((page.width - width) / 2.0).round();
 
         // Reduce columns when the tiles don't fit.
         let tiles = grid.subviews();
@@ -338,7 +420,7 @@ impl NewTabPage {
             clippy::cast_sign_loss,
             reason = "the column count derived from the width is a small positive number"
         )]
-        let fit = ((bounds.size.width - 48.0 + TILE_GAP) / (TILE_WIDTH + TILE_GAP))
+        let fit = ((page.width - SIDE_INSET * 2.0 + TILE_GAP) / (TILE_WIDTH + TILE_GAP))
             .floor()
             .max(1.0) as usize;
         let columns = TILE_COLUMNS.min(fit).min(count.max(1));
@@ -349,14 +431,36 @@ impl NewTabPage {
         )]
         let (grid_width, grid_height) = (
             columns as f64 * (TILE_WIDTH + TILE_GAP) - TILE_GAP,
-            rows as f64 * (TILE_HEIGHT + TILE_GAP) - TILE_GAP,
+            (rows as f64 * (TILE_HEIGHT + TILE_GAP) - TILE_GAP).max(0.0),
         );
+        let recent_rows = recent.subviews();
+        let has_recent = !recent_rows.is_empty();
+        #[expect(clippy::cast_precision_loss, reason = "at most MAX_RECENT rows")]
+        let recent_height = recent_rows.len() as f64 * list_row::HEIGHT;
+        let heading_height = heading.intrinsicContentSize().height;
+        let below_grid = if has_recent {
+            GRID_TO_RECENT + heading_height + HEADING_TO_ROWS + recent_height
+        } else {
+            0.0
+        };
+        let block = field::LARGE_HEIGHT + SEARCH_TO_GRID + grid_height + below_grid;
+        let top = (page.height * CONTENT_TOP_RATIO)
+            .round()
+            .min(page.height - block - CONTENT_BOTTOM)
+            .max(CONTENT_MIN_TOP);
+        content.setFrame(NSRect::new(
+            NSPoint::new(0.0, 0.0),
+            NSSize::new(page.width, page.height.max(top + block + CONTENT_BOTTOM)),
+        ));
+
+        field.setFrame(NSRect::new(
+            NSPoint::new(x, top),
+            NSSize::new(width, field::LARGE_HEIGHT),
+        ));
+        let grid_top = top + field::LARGE_HEIGHT + SEARCH_TO_GRID;
         grid.setFrame(NSRect::new(
-            NSPoint::new(
-                ((bounds.size.width - grid_width) / 2.0).round(),
-                top + SEARCH_HEIGHT + SEARCH_TO_GRID,
-            ),
-            NSSize::new(grid_width.max(0.0), grid_height.max(0.0)),
+            NSPoint::new(((page.width - grid_width) / 2.0).round(), grid_top),
+            NSSize::new(grid_width.max(0.0), grid_height),
         ));
         for (index, tile) in tiles.iter().enumerate() {
             #[expect(clippy::cast_precision_loss, reason = "positions are small")]
@@ -367,6 +471,26 @@ impl NewTabPage {
                     row * (TILE_HEIGHT + TILE_GAP),
                 ),
                 NSSize::new(TILE_WIDTH, TILE_HEIGHT),
+            ));
+        }
+
+        heading.setHidden(!has_recent);
+        recent.setHidden(!has_recent);
+        let heading_top = grid_top + grid_height + GRID_TO_RECENT;
+        heading.setFrame(NSRect::new(
+            NSPoint::new(x + spacing::STANDARD, heading_top),
+            NSSize::new((width - spacing::STANDARD * 2.0).max(0.0), heading_height),
+        ));
+        recent.setFrame(NSRect::new(
+            NSPoint::new(x, heading_top + heading_height + HEADING_TO_ROWS),
+            NSSize::new(width, recent_height),
+        ));
+        for (index, row) in recent_rows.iter().enumerate() {
+            #[expect(clippy::cast_precision_loss, reason = "at most MAX_RECENT rows")]
+            let y = index as f64 * list_row::HEIGHT;
+            row.setFrame(NSRect::new(
+                NSPoint::new(0.0, y),
+                NSSize::new(width, list_row::HEIGHT),
             ));
         }
     }
@@ -483,7 +607,12 @@ fn composed_icon(favicon: Option<Retained<NSImage>>, symbol: &str) -> Retained<N
     let handler = RcBlock::new(move |rect: NSRect| -> Bool {
         // Resolved with the drawing appearance, so it follows light/dark.
         fill::color(fill::HOVER).setFill();
-        NSBezierPath::bezierPathWithOvalInRect(rect).fill();
+        NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(
+            rect,
+            TILE_CORNER_RADIUS,
+            TILE_CORNER_RADIUS,
+        )
+        .fill();
         let inner = |size: NSSize| {
             NSRect::new(
                 NSPoint::new(
@@ -671,8 +800,54 @@ impl WindowController {
             self.layout_content();
         }
         let page = self.new_tab_page();
-        page.show_space(space.as_ref());
+        page.show_space(space.as_ref(), &self.recent_closed_tabs(space.as_ref()));
         page.view().setHidden(false);
+    }
+
+    /// The newest closed tabs of `space` for the new tab page; none in private windows.
+    fn recent_closed_tabs(&self, space: Option<&SpaceId>) -> Vec<RecentTab> {
+        if self.is_private() || space.is_none() {
+            return Vec::new();
+        }
+        self.ivars()
+            .closed_tabs
+            .borrow()
+            .iter()
+            .enumerate()
+            .rev()
+            .filter(|(_, closed)| closed.saved.space.as_ref() == space)
+            .take(MAX_RECENT)
+            .map(|(position, closed)| RecentTab {
+                position,
+                url: closed.saved.url.clone(),
+                title: closed.saved.title.clone(),
+                favicon: closed.favicon.clone(),
+                closed_at: closed.closed_at.clone(),
+            })
+            .collect()
+    }
+
+    /// Reopens the closed tab at `position` if it is still `url`, in place of the empty tab
+    /// showing the page unless that tab is in Split View.
+    pub(crate) fn reopen_closed_tab_from_new_tab_page(&self, position: usize, url: &str) {
+        let current = self
+            .ivars()
+            .closed_tabs
+            .borrow()
+            .get(position)
+            .is_some_and(|closed| closed.saved.url == url);
+        if !current {
+            return;
+        }
+        let blank = self
+            .ivars()
+            .new_tab_page_tab
+            .get()
+            .filter(|id| self.split_partner_of(*id).is_none());
+        self.reopen_closed_tab_at(position);
+        if let Some(blank) = blank {
+            self.close_tab_by_id(blank);
+        }
     }
 
     pub(crate) fn new_tab_page_shown(&self) -> bool {

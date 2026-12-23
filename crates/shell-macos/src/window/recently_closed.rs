@@ -30,6 +30,7 @@ pub(crate) struct ClosedTab {
     pub(crate) index: usize,
     pub(crate) saved: SavedTab,
     pub(crate) favicon: Option<Retained<NSImage>>,
+    pub(crate) closed_at: Retained<objc2_foundation::NSDate>,
 }
 
 thread_local! {
@@ -80,6 +81,7 @@ pub(crate) fn forget(space: Option<&SpaceId>) {
             .closed_tabs
             .borrow_mut()
             .retain(|closed| !matches(&closed.saved));
+        controller.refresh_new_tab_page();
     }
 }
 

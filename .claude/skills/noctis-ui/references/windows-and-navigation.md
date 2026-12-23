@@ -314,8 +314,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   (`agent/clients.rs`; saved in NSUserDefaults `AgentClients`).
   Scheduled runs are checked by a 5-second timer and, when finished, notify via `notifications::notify_agent` (clicking opens the conversation).
   Text and background colors use CSS variables with `prefers-color-scheme` for separate light and dark styles.
-- The input field is an AppKit `NSTextView` (Enter sends, Shift+Enter inserts a newline; Tab and Shift+Tab move the focus with `selectKeyViewFollowingView` / `selectKeyViewPrecedingView`, Option+Tab inserts a tab, and an input method composing text keeps them). Its background is `ui::field_box` (an `NSBox`, `radius::PANEL`, filled with `fill::HOVER` and bordered at `fill::BORDER`),
-  as is the new tab page's search field (as a capsule).
+- The input field is an AppKit `NSTextView` (Enter sends, Shift+Enter inserts a newline; Tab and Shift+Tab move the focus with `selectKeyViewFollowingView` / `selectKeyViewPrecedingView`, Option+Tab inserts a tab, and an input method composing text keeps them). Its background is `ui::field_box` (an `NSBox`, `radius::PANEL`, filled with `fill::HOVER` and bordered at `fill::BORDER`).
   The outer margin is `INPUT_MARGIN` (12pt), matching the conversation's side margins. The placeholder sits at the same position as typed text.
   The send button is at the bottom right and uses the text color only when there is input or when it acts as stop. Writing Tools is available only from the context menu.
 - Tabs the agent is operating are not hidden but stacked beneath the current tab (`set_agent_operating`),
@@ -363,11 +362,17 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
 - Overlays tabs with nothing loaded (no URL or about:blank, not loading, not awaiting restore).
   Built from AppKit components rather than a web page (so page scripts cannot touch it).
 - The background is `ui::chrome_backdrop`, same as the chat column, and its active/inactive opacity is matched via `set_work_area_backdrop_active`.
-- A centered search field (capsule, 46pt tall, max width 560pt; `noctis_core::resolve_location` decides URL vs. search),
-  with the space's shortcuts (`shortcuts.rs`; up to 10, 5 columns) below it, shown as icons and titles.
+- From the top, centered in a column up to 640pt wide (`CONTENT_MAX_WIDTH`): the search field (`ui::field::large_search_field`, searching on Return;
+  `noctis_core::resolve_location` decides URL vs. search) at 18% of the page height (`CONTENT_TOP_RATIO`, less when the page is short),
+  the space's shortcuts (`shortcuts.rs`; up to 10, in up to 5 columns of 120 × 108pt tiles with a 56pt rounded icon; fewer columns when narrow),
+  then "Recently Closed Tabs" (「最近閉じたタブ」): up to 3 of the window's closed tabs of the same space, newest first (`ui::list_row`: favicon, title, the time closed, with the day when not today).
+  Pressing one reopens it as History > Recently Closed does and closes the empty tab that showed the page (kept when it is in Split View); the heading is hidden when the list is empty.
+  The list follows `closed_tabs`, so tabs removed by clearing history are not shown, and it is rebuilt when a tab closes (`close_tab_by_id`) or history is cleared (`recently_closed::forget`).
+  The content sits in a transparent `NSScrollView`, so it scrolls when the page is too short (a short window, one side of Split View, beside the agent column).
   Shortcuts are edited or deleted via the context menu and added with the final "Add Shortcut" (「ショートカットを追加」). Icons are the site's
   apple-touch-icon or favicon.ico, fetched in a session that keeps no cookies, falling back to a globe symbol.
 - Private windows show only the search field.
+- Opening a new tab focuses the address bar, not this field, so typing at once goes there.
 
 ## 6. Auxiliary windows, sheets, and popovers
 

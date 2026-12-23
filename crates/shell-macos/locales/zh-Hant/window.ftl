@@ -73,6 +73,8 @@ window-new-tab-page-done = 完成
 window-new-tab-page-cancel = 取消
 window-new-tab-page-name = 名稱
 window-new-tab-page-url = URL
+window-new-tab-page-closed-tab = { $title }，{ $time }
+window-new-tab-page-recently-closed = 最近關閉的標籤頁
 
 window-ai-explain-selection-inline = 在此說明所選內容
 window-ai-explain-selection =

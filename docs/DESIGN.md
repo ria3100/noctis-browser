@@ -87,9 +87,13 @@ A symbol without a border, in the secondary text color and the text color under 
 
 A capsule with the same fill and border as an input field, the magnifier on the left and the clear button on the right (both the system's). Typing searches at once.
 
+A screen built around one search (the new tab page) uses the large size: 48 tall, text in the heading size, and it searches when Return is pressed.
+
 ### Rows
 
 Clickable rows in lists: clear at rest, the hover fill under the pointer, the selected fill when selected or current, and both added together for a selected row under the pointer. Radius 8. Text stays the normal text color in every state.
+
+A list row (`ui::list_row`) is such a row as one button, 32 tall: a 16 icon, the title, and a detail at the trailing end (a time, a count) in the caption size and the secondary text color. The pressed row takes the selected fill. VoiceOver reads it as one button named with the title and the detail.
 
 ### Switches and popups
 

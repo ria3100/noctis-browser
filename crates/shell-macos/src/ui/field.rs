@@ -13,8 +13,8 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
-    NSBezierPath, NSCell, NSEvent, NSFont, NSSearchField, NSSearchFieldCell, NSText, NSTextField,
-    NSTextFieldCell, NSView,
+    NSBezierPath, NSCell, NSControlSize, NSEvent, NSFont, NSSearchField, NSSearchFieldCell, NSText,
+    NSTextField, NSTextFieldCell, NSView,
 };
 use objc2_foundation::{NSInteger, NSObject, NSRect, NSSize, NSString};
 
@@ -22,6 +22,10 @@ use super::tokens::{color, fill, radius, spacing, text};
 
 /// Height of input and search fields.
 const HEIGHT: f64 = 28.0;
+/// Height of the large search field, the main control of a screen.
+pub(crate) const LARGE_HEIGHT: f64 = 48.0;
+/// Inset of the large search field's magnifier from the leading end.
+const LARGE_LEADING_INSET: f64 = spacing::LARGE;
 /// Inset of a multi-line field's text from the top and bottom, which puts its first line where a
 /// single-line field's text is.
 const MULTILINE_VERTICAL_INSET: f64 = 6.0;
@@ -170,6 +174,50 @@ define_class!(
     struct SearchFieldCell;
 
     impl SearchFieldCell {
+        #[unsafe(method(searchButtonRectForBounds:))]
+        fn search_button_rect(&self, bounds: NSRect) -> NSRect {
+            // SAFETY: Calls NSSearchFieldCell's implementation of the same method.
+            let rect: NSRect = unsafe { msg_send![super(self), searchButtonRectForBounds: bounds] };
+            if self.is_large() {
+                centered(bounds, NSRect::new(
+                    objc2_foundation::NSPoint::new(bounds.origin.x + LARGE_LEADING_INSET - spacing::SMALL, rect.origin.y),
+                    rect.size,
+                ))
+            } else {
+                rect
+            }
+        }
+
+        #[unsafe(method(searchTextRectForBounds:))]
+        fn search_text_rect(&self, bounds: NSRect) -> NSRect {
+            // SAFETY: Calls NSSearchFieldCell's implementation of the same method.
+            let rect: NSRect = unsafe { msg_send![super(self), searchTextRectForBounds: bounds] };
+            if self.is_large() {
+                let leading = LARGE_LEADING_INSET + spacing::STANDARD * 2.0;
+                let trailing = rect.origin.x + rect.size.width;
+                centered(bounds, NSRect::new(
+                    objc2_foundation::NSPoint::new(bounds.origin.x + leading, rect.origin.y),
+                    NSSize::new(trailing - bounds.origin.x - leading, self.line_height()),
+                ))
+            } else {
+                rect
+            }
+        }
+
+        #[unsafe(method(cancelButtonRectForBounds:))]
+        fn cancel_button_rect(&self, bounds: NSRect) -> NSRect {
+            // SAFETY: Calls NSSearchFieldCell's implementation of the same method.
+            let rect: NSRect = unsafe { msg_send![super(self), cancelButtonRectForBounds: bounds] };
+            if self.is_large() {
+                centered(bounds, NSRect::new(
+                    objc2_foundation::NSPoint::new(rect.origin.x - spacing::STANDARD, rect.origin.y),
+                    rect.size,
+                ))
+            } else {
+                rect
+            }
+        }
+
         /// Draws the capsule in place of the system bezel; the magnifier, text and clear button
         /// are the cell's own.
         #[unsafe(method(drawWithFrame:inView:))]
@@ -189,6 +237,29 @@ define_class!(
         }
     }
 );
+
+impl SearchFieldCell {
+    fn is_large(&self) -> bool {
+        self.controlSize() == NSControlSize::Large
+    }
+
+    fn line_height(&self) -> f64 {
+        self.font().map_or(HEIGHT, |font| {
+            (font.ascender() - font.descender() + font.leading()).ceil()
+        })
+    }
+}
+
+/// `rect` moved to the vertical middle of `bounds`.
+fn centered(bounds: NSRect, rect: NSRect) -> NSRect {
+    NSRect::new(
+        objc2_foundation::NSPoint::new(
+            rect.origin.x,
+            (bounds.origin.y + (bounds.size.height - rect.size.height) / 2.0).round(),
+        ),
+        rect.size,
+    )
+}
 
 /// An editable single-line input field showing `value`.
 pub(crate) fn text_field(mtm: MainThreadMarker, value: &str) -> Retained<NSTextField> {
@@ -243,20 +314,36 @@ pub(crate) fn error_label(mtm: MainThreadMarker) -> Retained<NSTextField> {
 
 /// A search field: a capsule with the magnifier at the leading end and a clear button.
 pub(crate) fn search_field(mtm: MainThreadMarker) -> Retained<NSSearchField> {
+    let field = make_search_field(mtm, NSControlSize::Regular, text::body());
+    field
+        .heightAnchor()
+        .constraintEqualToConstant(HEIGHT)
+        .setActive(true);
+    field
+}
+
+/// The search field in the heading size, for a screen built around it. Placed by its frame,
+/// `LARGE_HEIGHT` tall.
+pub(crate) fn large_search_field(mtm: MainThreadMarker) -> Retained<NSSearchField> {
+    make_search_field(mtm, NSControlSize::Large, text::HEADING)
+}
+
+fn make_search_field(
+    mtm: MainThreadMarker,
+    size: NSControlSize,
+    font_size: f64,
+) -> Retained<NSSearchField> {
     // SAFETY: Calls NSSearchFieldCell's designated initializer.
     let cell: Retained<SearchFieldCell> =
         unsafe { msg_send![SearchFieldCell::alloc(mtm), initTextCell: &*NSString::new()] };
+    cell.setControlSize(size);
     let field = NSSearchField::new(mtm);
     field.setCell(Some(&cell));
     field.setEditable(true);
     field.setSelectable(true);
     field.setBezeled(true);
-    field.setFont(Some(&NSFont::systemFontOfSize(text::body())));
+    field.setFont(Some(&NSFont::systemFontOfSize(font_size)));
     cell.setScrollable(true);
     cell.setUsesSingleLineMode(true);
-    field
-        .heightAnchor()
-        .constraintEqualToConstant(HEIGHT)
-        .setActive(true);
     field
 }

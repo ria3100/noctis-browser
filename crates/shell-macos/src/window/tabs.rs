@@ -528,6 +528,7 @@ impl WindowController {
                 index,
                 saved,
                 favicon: tab.favicon.clone(),
+                closed_at: objc2_foundation::NSDate::now(),
             });
             if closed.len() > MAX_CLOSED_TABS {
                 closed.remove(0);
@@ -553,6 +554,8 @@ impl WindowController {
         // Closing the left Split View tab changes which tab owns the terminal and column even if the active tab doesn't change.
         self.sync_tab_panels();
         self.refresh_tab_list();
+        // Lists the tab among the recently closed ones if a new tab page is shown.
+        self.refresh_new_tab_page();
         save_all_sessions();
 
         if self.shown_tab_count() == 0

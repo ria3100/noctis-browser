@@ -23,7 +23,7 @@ use objc2_foundation::{NSArray, NSEdgeInsets, NSSize, NSString};
 use super::button::{self, Kind};
 use super::icon_button::{self, IconButton};
 use super::tokens::{color, fill, motion, radius, spacing, text};
-use super::{field, form, help_button, reveal, row, symbol_image};
+use super::{field, form, help_button, list_row, reveal, row, symbol_image};
 
 const ENV: &str = "NOCTIS_DEBUG_DESIGN";
 const WINDOW_SIZE: NSSize = NSSize::new(1360.0, 900.0);
@@ -40,6 +40,9 @@ const FOCUS_RING_WIDTH: f64 = 3.0;
 /// Width of the form example and of its multi-line field.
 const FORM_WIDTH: f64 = 600.0;
 const MULTILINE_WIDTH: f64 = 240.0;
+const MULTILINE_HEIGHT: f64 = 60.0;
+/// Width of the large search field and the list rows below it.
+const LARGE_WIDTH: f64 = 480.0;
 
 define_class!(
     /// Receives the parts' actions, which do nothing here.
@@ -133,6 +136,8 @@ fn theme_column(
         states_table(mtm, target),
         heading(mtm, "Form", text::HEADING),
         form_parts(mtm, target),
+        heading(mtm, "Large search field and list rows", text::HEADING),
+        large_parts(mtm, target),
         heading(mtm, "Rows", text::HEADING),
         rows(mtm),
         heading(mtm, "Floating surface", text::HEADING),
@@ -521,6 +526,10 @@ fn form_parts(mtm: MainThreadMarker, target: &Target) -> Retained<NSView> {
         .widthAnchor()
         .constraintEqualToConstant(MULTILINE_WIDTH)
         .setActive(true);
+    multiline
+        .heightAnchor()
+        .constraintEqualToConstant(MULTILINE_HEIGHT)
+        .setActive(true);
     let multiline: Retained<NSView> = Retained::into_super(Retained::into_super(multiline));
     let text = form::row_with_help(mtm, "Multi-line", None, None, &multiline, rows_width, false);
     let items: Vec<Retained<NSView>> = ["Item, actions hidden", "Item under the pointer"]
@@ -547,6 +556,55 @@ fn form_parts(mtm: MainThreadMarker, target: &Target) -> Retained<NSView> {
         .constraintEqualToConstant(FORM_WIDTH)
         .setActive(true);
     Retained::into_super(section)
+}
+
+/// The large search field over list rows, the second shown as if pointed at.
+fn large_parts(mtm: MainThreadMarker, target: &Target) -> Retained<NSView> {
+    let search = field::large_search_field(mtm);
+    search.setPlaceholderString(Some(&NSString::from_str("Search or enter an address")));
+    search.setTranslatesAutoresizingMaskIntoConstraints(false);
+    search
+        .heightAnchor()
+        .constraintEqualToConstant(field::LARGE_HEIGHT)
+        .setActive(true);
+    let mut views: Vec<Retained<NSView>> = vec![Retained::into_super(Retained::into_super(
+        Retained::into_super(search),
+    ))];
+    for (index, (title, detail)) in [
+        ("A closed page", "10:24"),
+        ("Under the pointer", "Yesterday, 18:02"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let icon = symbol_image("globe", "").unwrap_or_default();
+        let line = list_row::list_row(mtm, &icon, title, detail, title, target, sel!(galleryNoop:));
+        if index == 1 {
+            list_row::show_hover(&line);
+        }
+        line.heightAnchor()
+            .constraintEqualToConstant(list_row::HEIGHT)
+            .setActive(true);
+        views.push(Retained::into_super(Retained::into_super(line)));
+    }
+    let list = stack(
+        mtm,
+        NSUserInterfaceLayoutOrientation::Vertical,
+        spacing::STANDARD,
+        &views,
+    );
+    for view in &views {
+        view.widthAnchor()
+            .constraintEqualToConstant(LARGE_WIDTH)
+            .setActive(true);
+    }
+    list.setEdgeInsets(NSEdgeInsets {
+        top: spacing::LARGE,
+        left: spacing::LARGE,
+        bottom: spacing::LARGE,
+        right: spacing::LARGE,
+    });
+    surface(mtm, &list, &color::page())
 }
 
 /// Sidebar rows on the window color: normal, under the pointer, selected, and selected with
