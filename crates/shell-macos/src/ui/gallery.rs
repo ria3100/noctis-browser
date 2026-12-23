@@ -494,11 +494,11 @@ fn text_button(
     (into_view(&control), radius::BUTTON)
 }
 
-/// A split section: a row with a "?" and a note, a row with a multi-line field, and rows whose
+/// A Settings group: a row with a "?" and a note, a row with a multi-line field, and rows whose
 /// actions show only under the pointer or with the focus (the second shown as if pointed at).
 fn form_parts(mtm: MainThreadMarker, target: &Target) -> Retained<NSView> {
     let action = sel!(galleryNoop:);
-    let rows_width = form::split_rows_width(FORM_WIDTH, false);
+    let rows_width = FORM_WIDTH;
     let note = form::description_label(mtm, "A short note that matters stays on screen.");
     let help: Retained<NSView> =
         Retained::into_super(Retained::into_super(help_button::help_button(
@@ -550,12 +550,12 @@ fn form_parts(mtm: MainThreadMarker, target: &Target) -> Retained<NSView> {
         })
         .collect();
     let rows: Vec<Retained<NSView>> = [setting, text].into_iter().chain(items).collect();
-    let section = form::split_section(mtm, Some("Heading"), None, None, &rows);
+    let section = form::group(mtm, Some("Heading"), None, None, &rows);
     section
         .widthAnchor()
         .constraintEqualToConstant(FORM_WIDTH)
         .setActive(true);
-    Retained::into_super(section)
+    section
 }
 
 /// The large search field over list rows, the second shown as if pointed at.
@@ -830,6 +830,7 @@ fn colors(mtm: MainThreadMarker) -> Retained<NSView> {
                     "Selected",
                     "Selected, pressed",
                 ),
+                swatch(mtm, &fill::color(fill::CARD), "Card", "Settings cards"),
                 swatch(mtm, &fill::border(), "Border", "Borders, separators"),
             ],
         ),

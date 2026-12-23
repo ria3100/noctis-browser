@@ -122,6 +122,9 @@ pub(crate) mod fill {
 
     /// Under the pointer, and the faint fill of cards and fields.
     pub(crate) const HOVER: (f64, f64) = (0.05, 0.09);
+    /// The surface of a Settings card: just apart from the page, so the controls on it keep their
+    /// own fill.
+    pub(crate) const CARD: (f64, f64) = (0.025, 0.045);
     /// Selected or current: the shown tab, the address bar, a pressed button.
     pub(crate) const SELECTED: (f64, f64) = (0.10, 0.18);
     /// Borders of fields and cards, and separators, in both themes.

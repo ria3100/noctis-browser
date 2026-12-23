@@ -13,7 +13,7 @@ Every corner radius, gap, text size, fill and duration is a named step. Pick by 
 | Radius | 6 button, 8 row, 10 panel, capsule (half the height) | small buttons; rows, inputs, selection; panels, popovers, cards, large fields; floating bars, search fields, pills |
 | Spacing | 2 tight, 4 small, 8 standard, 12 medium, 16 large, 24 section | a label and its description, buttons in a cluster; a small mark and its owner; an icon and its text, controls, rows; padding of panels and form rows; groups, window margins, indents; sections |
 | Text | 11 caption, 13 body, 14 list row, 17 heading, 22 title | notes and descriptions; body and controls; rows of a sidebar list; headings and large search fields; page titles. 11 and 13 are the system's small and regular sizes |
-| Fill | hover 0.05 / 0.09, selected 0.10 / 0.18, border 0.14 (the text color at that alpha, light / dark) | under the pointer, and the faint fill of fields; selected, current or pressed; borders and separators |
+| Fill | card 0.025 / 0.045, hover 0.05 / 0.09, selected 0.10 / 0.18, border 0.14 (the text color at that alpha, light / dark) | the surface of a Settings card; under the pointer, and the faint fill of fields; selected, current or pressed; borders and separators |
 | Motion | short 0.15 s, standard 0.25 s | color changes, fades, rows sliding; panels showing, hiding and moving. None with Reduce Motion |
 
 With Increase Contrast the fills are twice as strong (at most opaque).
@@ -30,7 +30,7 @@ Colors are named by role, and each role is a system semantic color, so they foll
 | Window | `windowBackgroundColor` | the window's own surfaces: sidebar, toolbar |
 | Page | `textBackgroundColor` | content surfaces: forms, documents |
 | Floating | the menu material | lists and panels that float over the window: suggestions, palettes |
-| Hover, Selected, Border | the fills above | see the scale |
+| Card, Hover, Selected, Border | the fills above | see the scale |
 | Accent | `controlAccentColor` | only a switch that is on, the focus ring and notification dots |
 | Danger | `systemRedColor` | deleting, errors |
 | Warning | `systemOrangeColor` | something that needs a look or a decision |
@@ -101,8 +101,9 @@ The system's. A switch is for an on/off setting that takes effect at once; a pop
 
 ### Forms
 
-- A form is a column of sections, at most 820 wide and centered. Each section starts with a thin line at the border fill; its heading (13 semibold, the text color) sits in a 180-wide column on the left and its rows on the right, 24 apart. Below 600 the heading goes above its rows.
-- A row has the setting's name on the leading side and its control at the trailing edge. Below the name, a description in the caption size and the secondary text color only when it adds something the name does not say, in one short line. Rows are not filled and have no hover fill, since they are not clickable themselves.
+- A form is a column of groups, at most 720 wide and centered, the same at every width. A group is its heading (13 semibold, the text color) and below it, 8 apart, a card of its rows: radius 10, a border at the border fill, the card fill, and lines between the rows from edge to edge. Groups are 24 apart.
+- The page title, the headings and anything outside a card (an empty list's note, an extension's description) start where the row titles inside the cards start, so the cards reach 16 further out on each side.
+- A row has the setting's name on the leading side and its control at the trailing edge. Below the name, a description in the caption size and the secondary text color only when it adds something the name does not say, in one short line. Rows have insets of 12 above and below and 16 at the sides; the control sits at the trailing edge, centered on the name and description (a control of several lines lines its first line up with the name). Rows have no hover fill, since they are not clickable themselves.
 - A longer explanation goes behind a "?" help button beside the name (`ui::help_button`). What a setting deletes, sends outside the app, costs or risks is never only behind the "?": a short note stays on screen.
 - Rows in a list of items (prompts, approved programs, sites) show their edit, delete and reorder buttons only under the pointer or while one of them has the keyboard focus. The buttons stay in place and in the key loop, and VoiceOver reaches them at all times.
 
@@ -110,7 +111,7 @@ The system's. A switch is for an on/off setting that takes effect at once; a pop
 
 - The window surface for the window's frame (sidebar, toolbar), the page surface for content.
 - Floating lists and panels use the floating material with radius 10. Selected rows in them use the selected fill.
-- Cards and groups of rows: the page surface or the hover fill, radius 10, border at the border fill.
+- Settings cards: the card fill, just apart from the page so that the buttons, popups and fields on them keep their own fill; radius 10, border at the border fill. Other cards of rows (the tour): the hover fill, radius 10.
 
 ## Exceptions
 

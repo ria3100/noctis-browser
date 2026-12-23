@@ -3,8 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! Settings-style forms: rows with a label, an optional description and a control on the right,
-//! grouped in headed cards (the tour) or in split sections with the heading in a column on the
-//! left (Settings).
+//! grouped in headed cards: the tour's, and Settings' bordered groups whose heading lines up with
+//! the row titles.
 
 use super::tokens::{color, fill, radius, spacing, text};
 use crate::cocoa::TargetAction;
@@ -44,28 +44,32 @@ pub(crate) const NESTED_ROW_INDENT: f64 = spacing::SECTION;
 const SECTION_ICON_SIZE: f64 = 16.0;
 const SECTION_ICON_GAP: f64 = spacing::STANDARD;
 
-/// Width of a split section's heading column, and the gap between it and the rows.
-pub(crate) const SPLIT_HEADING_WIDTH: f64 = 180.0;
-const SPLIT_GAP: f64 = spacing::SECTION;
-/// Space between a split section's line and its content, and below the content.
-const SPLIT_PADDING: f64 = spacing::SECTION;
-/// Gap between the heading and the rows when the heading sits above them.
-const SPLIT_STACKED_GAP: f64 = spacing::STANDARD;
+/// Leading and trailing inset of the rows in a Settings group, and of the text outside its card
+/// (page titles, headings, notes), which lines that text up with the row titles.
+pub(crate) const TEXT_INSET: f64 = spacing::LARGE;
+/// Between a group's heading (or note) and its card.
+const GROUP_HEADING_GAP: f64 = spacing::STANDARD;
 
 /// Between a row title and its "?" button.
 const HELP_GAP: f64 = spacing::SMALL;
 
+/// Priority of a fitted popup's width: below the row labels' compression resistance, above the
+/// popup's own (lowered, as its natural width is its longest choice).
+const FITTED_POPUP_PRIORITY: f32 = 500.0;
+
 /// Switches use the small size, as in the system's settings.
 const SWITCH_SIZE: NSControlSize = NSControlSize::Small;
 
-/// Wrap width of a description in a card `card_width` wide whose row control is `control_width`.
-pub(crate) fn description_width(card_width: f64, control_width: f64) -> f64 {
-    card_width - description_margin(control_width)
+/// How much narrower than the card a description wraps in a row with side insets `inset` whose
+/// control is `control_width`.
+fn row_margin(inset: f64, control_width: f64) -> f64 {
+    inset * 2.0 + ROW_SPACING + control_width
 }
 
-/// How much narrower than the card a row description wraps when the row control is `control_width`.
+/// How much narrower than the card a description wraps in a Settings row (`row_with_help`) whose
+/// control is `control_width`.
 pub(crate) fn description_margin(control_width: f64) -> f64 {
-    ROW_HORIZONTAL_INSET * 2.0 + ROW_SPACING + control_width
+    row_margin(TEXT_INSET, control_width)
 }
 
 /// A row description: small, secondary and wrapping.
@@ -106,11 +110,19 @@ pub(crate) fn row(
     control: &NSView,
     card_width: f64,
 ) -> Retained<NSView> {
-    indented_row(mtm, title, None, description, control, card_width, 0.0)
+    indented_row(
+        mtm,
+        title,
+        None,
+        description,
+        control,
+        card_width,
+        (ROW_HORIZONTAL_INSET, 0.0),
+    )
 }
 
-/// A row with a "?" button (`ui::help_button`) after its title, nested under the row above when
-/// `nested`.
+/// A row of a Settings group, with a "?" button (`ui::help_button`) after its title, nested under
+/// the row above when `nested`.
 pub(crate) fn row_with_help(
     mtm: MainThreadMarker,
     title: &str,
@@ -128,7 +140,7 @@ pub(crate) fn row_with_help(
         description,
         control,
         card_width - indent,
-        indent,
+        (TEXT_INSET, indent),
     )
 }
 
@@ -139,7 +151,7 @@ fn indented_row(
     description: Option<&NSTextField>,
     control: &NSView,
     card_width: f64,
-    indent: f64,
+    (inset, indent): (f64, f64),
 ) -> Retained<NSView> {
     let labels = NSStackView::new(mtm);
     labels.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
@@ -158,12 +170,14 @@ fn indented_row(
     labels.addArrangedSubview(&title_line);
     if let Some(description) = description {
         // Set the wrap width up front, or the wrapped height comes out wrong.
-        description
-            .setPreferredMaxLayoutWidth(description_width(card_width, control.fittingSize().width));
+        description.setPreferredMaxLayoutWidth(
+            card_width - row_margin(inset, control.fittingSize().width),
+        );
         labels.addArrangedSubview(description);
     }
+    // Above `FITTED_POPUP_PRIORITY`, so a fitted popup narrows first.
     labels.setContentCompressionResistancePriority_forOrientation(
-        250.0,
+        objc2_app_kit::NSLayoutPriorityDefaultHigh,
         NSLayoutConstraintOrientation::Horizontal,
     );
     label_unnamed_controls(title, control);
@@ -184,7 +198,7 @@ fn indented_row(
             .constraintGreaterThanOrEqualToConstant(ROW_MIN_HEIGHT),
         labels
             .leadingAnchor()
-            .constraintEqualToAnchor_constant(&line.leadingAnchor(), ROW_HORIZONTAL_INSET + indent),
+            .constraintEqualToAnchor_constant(&line.leadingAnchor(), inset + indent),
         labels
             .topAnchor()
             .constraintGreaterThanOrEqualToAnchor_constant(&line.topAnchor(), ROW_VERTICAL_INSET),
@@ -196,7 +210,7 @@ fn indented_row(
             .constraintLessThanOrEqualToAnchor_constant(&control.leadingAnchor(), -ROW_SPACING),
         control
             .trailingAnchor()
-            .constraintEqualToAnchor_constant(&line.trailingAnchor(), -ROW_HORIZONTAL_INSET),
+            .constraintEqualToAnchor_constant(&line.trailingAnchor(), -inset),
         control
             .topAnchor()
             .constraintGreaterThanOrEqualToAnchor_constant(&line.topAnchor(), ROW_CONTROL_INSET),
@@ -308,6 +322,19 @@ fn add_card(
     rows: &[Retained<NSView>],
     card_width: Option<f64>,
 ) {
+    let card = card(mtm, rows, ROW_HORIZONTAL_INSET);
+    stack.addArrangedSubview(&card);
+    match card_width {
+        Some(width) => card.widthAnchor().constraintEqualToConstant(width),
+        None => card
+            .widthAnchor()
+            .constraintEqualToAnchor(&stack.widthAnchor()),
+    }
+    .setActive(true);
+}
+
+/// A rounded card holding `rows`, separated by lines `separator_inset` short of each side.
+fn card(mtm: MainThreadMarker, rows: &[Retained<NSView>], separator_inset: f64) -> Retained<NSBox> {
     let card = NSBox::new(mtm);
     card.setBoxType(NSBoxType::Custom);
     card.setTitlePosition(NSTitlePosition::NoTitle);
@@ -327,7 +354,7 @@ fn add_card(
             list.addArrangedSubview(&separator);
             separator
                 .widthAnchor()
-                .constraintEqualToAnchor_constant(&list.widthAnchor(), -ROW_HORIZONTAL_INSET * 2.0)
+                .constraintEqualToAnchor_constant(&list.widthAnchor(), -separator_inset * 2.0)
                 .setActive(true);
         }
         list.addArrangedSubview(line);
@@ -337,13 +364,6 @@ fn add_card(
     }
     let inner = card.contentView().expect("NSBox has a content view");
     inner.addSubview(&list);
-    stack.addArrangedSubview(&card);
-    let card_width = match card_width {
-        Some(width) => card.widthAnchor().constraintEqualToConstant(width),
-        None => card
-            .widthAnchor()
-            .constraintEqualToAnchor(&stack.widthAnchor()),
-    };
     for constraint in [
         list.leadingAnchor()
             .constraintEqualToAnchor(&inner.leadingAnchor()),
@@ -352,148 +372,85 @@ fn add_card(
         list.topAnchor().constraintEqualToAnchor(&inner.topAnchor()),
         list.bottomAnchor()
             .constraintEqualToAnchor(&inner.bottomAnchor()),
-        card_width,
     ] {
         constraint.setActive(true);
     }
+    card
 }
 
-/// A section with a line above it, its heading (and `icon`) in a column on the left and `rows`
-/// on the right, below `note` when there is one. `set_split_stacked` puts the heading above the
-/// rows instead, for narrow widths.
-pub(crate) fn split_section(
+/// `view` in a holder `TEXT_INSET` narrower on each side, so text outside a card lines up with
+/// the row titles inside it.
+pub(crate) fn text_inset(mtm: MainThreadMarker, view: &NSView) -> Retained<NSView> {
+    let holder = NSStackView::new(mtm);
+    holder.setEdgeInsets(objc2_foundation::NSEdgeInsets {
+        top: 0.0,
+        left: TEXT_INSET,
+        bottom: 0.0,
+        right: TEXT_INSET,
+    });
+    holder.addArrangedSubview(view);
+    Retained::into_super(holder)
+}
+
+/// A Settings group: its heading (and `icon`), then `note` when there is one, then a bordered card
+/// holding `rows` with lines from edge to edge. The heading and the note line up with the row
+/// titles, so the card reaches `TEXT_INSET` further out on each side.
+pub(crate) fn group(
     mtm: MainThreadMarker,
     heading: Option<&str>,
     icon: Option<&NSImage>,
     note: Option<&NSView>,
     rows: &[Retained<NSView>],
-) -> Retained<NSStackView> {
-    let line = NSBox::new(mtm);
-    line.setBoxType(NSBoxType::Custom);
-    line.setTitlePosition(NSTitlePosition::NoTitle);
-    line.setBorderWidth(0.0);
-    line.setFillColor(&fill::border());
-    line.heightAnchor()
-        .constraintEqualToConstant(1.0)
-        .setActive(true);
-
-    let heading_column = NSStackView::new(mtm);
-    heading_column.setSpacing(SECTION_ICON_GAP);
-    heading_column.setAlignment(NSLayoutAttribute::FirstBaseline);
-    heading_column.setEdgeInsets(objc2_foundation::NSEdgeInsets {
-        top: ROW_VERTICAL_INSET,
-        left: 0.0,
-        bottom: 0.0,
-        right: 0.0,
-    });
-    if let Some(icon) = icon {
-        let image = NSImageView::imageViewWithImage(icon, mtm);
-        image.setImageScaling(NSImageScaling::ScaleProportionallyUpOrDown);
-        for side in [image.widthAnchor(), image.heightAnchor()] {
-            side.constraintEqualToConstant(SECTION_ICON_SIZE)
-                .setActive(true);
+) -> Retained<NSView> {
+    let stack = NSStackView::new(mtm);
+    stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
+    stack.setAlignment(NSLayoutAttribute::Leading);
+    stack.setSpacing(GROUP_HEADING_GAP);
+    let mut views: Vec<Retained<NSView>> = Vec::new();
+    if heading.is_some() || icon.is_some() {
+        let line = NSStackView::new(mtm);
+        line.setSpacing(SECTION_ICON_GAP);
+        line.setAlignment(NSLayoutAttribute::FirstBaseline);
+        if let Some(icon) = icon {
+            let image = NSImageView::imageViewWithImage(icon, mtm);
+            image.setImageScaling(NSImageScaling::ScaleProportionallyUpOrDown);
+            for side in [image.widthAnchor(), image.heightAnchor()] {
+                side.constraintEqualToConstant(SECTION_ICON_SIZE)
+                    .setActive(true);
+            }
+            line.addArrangedSubview(&image);
         }
-        heading_column.addArrangedSubview(&image);
+        if let Some(heading) = heading {
+            let label = NSTextField::wrappingLabelWithString(&NSString::from_str(heading), mtm);
+            // SAFETY: Reads an AppKit-defined constant.
+            let weight = unsafe { objc2_app_kit::NSFontWeightSemibold };
+            label.setFont(Some(&NSFont::systemFontOfSize_weight(text::body(), weight)));
+            label.setTextColor(Some(&color::text()));
+            label.setContentCompressionResistancePriority_forOrientation(
+                250.0,
+                NSLayoutConstraintOrientation::Horizontal,
+            );
+            line.addArrangedSubview(&label);
+        }
+        views.push(text_inset(mtm, &line));
     }
-    if let Some(heading) = heading {
-        let label = NSTextField::wrappingLabelWithString(&NSString::from_str(heading), mtm);
-        // SAFETY: Reads an AppKit-defined constant.
-        let weight = unsafe { objc2_app_kit::NSFontWeightSemibold };
-        label.setFont(Some(&NSFont::systemFontOfSize_weight(text::body(), weight)));
-        label.setTextColor(Some(&color::text()));
-        label.setPreferredMaxLayoutWidth(SPLIT_HEADING_WIDTH - SECTION_ICON_SIZE);
-        heading_column.addArrangedSubview(&label);
+    if let Some(note) = note {
+        views.push(text_inset(mtm, note));
     }
-    heading_column
-        .widthAnchor()
-        .constraintEqualToConstant(SPLIT_HEADING_WIDTH)
-        .setActive(true);
-
-    let rows_column = NSStackView::new(mtm);
-    rows_column.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-    rows_column.setAlignment(NSLayoutAttribute::Leading);
-    rows_column.setSpacing(0.0);
-    let mut lines: Vec<&NSView> = note.into_iter().collect();
-    lines.extend(rows.iter().map(|row| &**row));
-    for view in lines {
-        rows_column.addArrangedSubview(view);
+    if !rows.is_empty() {
+        let card = card(mtm, rows, 0.0);
+        card.setBorderWidth(1.0);
+        card.setBorderColor(&fill::border());
+        card.setFillColor(&fill::color(fill::CARD));
+        views.push(Retained::into_super(card));
+    }
+    for view in &views {
+        stack.addArrangedSubview(view);
         view.widthAnchor()
-            .constraintEqualToAnchor(&rows_column.widthAnchor())
+            .constraintEqualToAnchor(&stack.widthAnchor())
             .setActive(true);
     }
-    rows_column
-        .setContentHuggingPriority_forOrientation(1.0, NSLayoutConstraintOrientation::Horizontal);
-
-    let body = NSStackView::new(mtm);
-    body.setAlignment(NSLayoutAttribute::Top);
-    body.setSpacing(SPLIT_GAP);
-    body.addArrangedSubview(&heading_column);
-    body.addArrangedSubview(&rows_column);
-    // Only holds while stacked; side by side, the heading column takes its share first.
-    let fill_width = rows_column
-        .widthAnchor()
-        .constraintEqualToAnchor(&body.widthAnchor());
-    fill_width.setPriority(objc2_app_kit::NSLayoutPriorityDefaultHigh);
-    fill_width.setActive(true);
-
-    let section = NSStackView::new(mtm);
-    section.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-    section.setAlignment(NSLayoutAttribute::Leading);
-    section.setSpacing(SPLIT_PADDING);
-    section.setEdgeInsets(objc2_foundation::NSEdgeInsets {
-        top: 0.0,
-        left: 0.0,
-        bottom: SPLIT_PADDING,
-        right: 0.0,
-    });
-    let line: Retained<NSView> = Retained::into_super(line);
-    let body_view: Retained<NSView> = Retained::into_super(body);
-    for view in [&line, &body_view] {
-        section.addArrangedSubview(view);
-        view.widthAnchor()
-            .constraintEqualToAnchor(&section.widthAnchor())
-            .setActive(true);
-    }
-    section
-}
-
-/// Puts a `split_section`'s heading above its rows, or back in its column on the left.
-pub(crate) fn set_split_stacked(section: &NSStackView, stacked: bool) {
-    let Some(body) = section
-        .arrangedSubviews()
-        .iter()
-        .nth(1)
-        .and_then(|view| view.downcast::<NSStackView>().ok())
-    else {
-        return;
-    };
-    body.setOrientation(if stacked {
-        NSUserInterfaceLayoutOrientation::Vertical
-    } else {
-        NSUserInterfaceLayoutOrientation::Horizontal
-    });
-    body.setAlignment(if stacked {
-        NSLayoutAttribute::Leading
-    } else {
-        NSLayoutAttribute::Top
-    });
-    body.setSpacing(if stacked {
-        SPLIT_STACKED_GAP
-    } else {
-        SPLIT_GAP
-    });
-    if let Some(heading) = body.arrangedSubviews().firstObject() {
-        heading.setHidden(stacked && heading.subviews().is_empty());
-    }
-}
-
-/// Width of a `split_section`'s rows in a section `width` wide.
-pub(crate) fn split_rows_width(width: f64, stacked: bool) -> f64 {
-    if stacked {
-        width
-    } else {
-        width - SPLIT_HEADING_WIDTH - SPLIT_GAP
-    }
+    Retained::into_super(stack)
 }
 
 pub(crate) fn switch(
@@ -514,13 +471,28 @@ pub(crate) fn switch(
 }
 
 /// A popup `width` wide listing `items` (title, tag), with `selected` chosen.
-/// Widens `popup` (from `popup`) to its longest choice, between `min` and `max`.
+/// Widens `popup` (from `popup`) to its longest choice, between `min` and `max`. Short of room
+/// it narrows back towards `min` before the row title is cut off.
 pub(crate) fn fit_popup_width(popup: &NSPopUpButton, min: f64, max: f64) {
     let width = popup.intrinsicContentSize().width.clamp(min, max);
     for constraint in &popup.constraints() {
         if constraint.firstAttribute() == NSLayoutAttribute::Width {
-            constraint.setConstant(width);
+            constraint.setActive(false);
         }
+    }
+    popup.setContentCompressionResistancePriority_forOrientation(
+        objc2_app_kit::NSLayoutPriorityDefaultLow,
+        NSLayoutConstraintOrientation::Horizontal,
+    );
+    let fitted = popup.widthAnchor().constraintEqualToConstant(width);
+    fitted.setPriority(FITTED_POPUP_PRIORITY);
+    for constraint in [
+        fitted,
+        popup
+            .widthAnchor()
+            .constraintGreaterThanOrEqualToConstant(min),
+    ] {
+        constraint.setActive(true);
     }
 }
 

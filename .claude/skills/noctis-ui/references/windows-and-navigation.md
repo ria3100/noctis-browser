@@ -423,14 +423,14 @@ active tab (`close_front_item`), and nothing while one of its panels (the comman
   Links into Settings open a section, not just the category: `open_settings_at(Pane::Agent, Some("prompts"))` or `noctis://settings/agent#prompts`.
   `reveal_settings_item` scrolls there, and when a row is named, flashes it with the selected fill (no fade with Reduce Motion).
 - The search field (`window/settings_search.rs`) matches every word against row titles, descriptions, section headings, category names and pop-up choices, hides categories without results, and lists the results by category with a Show button. Return opens the first result: the window controller, as the field's delegate, acts on `insertNewline:` (so Return that confirms composed text, Esc, leaving the field and the clear button never open one).
-- Each section is a `form::split_section`: a line, the heading (and the extension's icon) in a 180pt column on the left, the rows on the right; the content is 320–820pt wide and centered in the panel (`fit_settings_content`),
-  and below 600pt the headings go above their rows (`form::set_split_stacked`; description wrap widths follow). Rows have no cards, separators or hover fill.
+- Each section is a `form::group`: the heading (and the extension's icon), the description if any, then a bordered card of the rows with separators from edge to edge; the cards are 320–720pt wide and centered in the panel (`fit_settings_content`; description wrap widths follow), the same at every width.
+  The title, headings and descriptions are inset by `form::TEXT_INSET` (`form::text_inset`), so they start where the row titles do and the cards reach that far out. Site Permissions keeps its card and the table at the table's full width, with the title and heading inset the same way. Rows have no hover fill.
   Every section has a heading, except a lone master switch at the top of a category (Use terminal) and the add row of Extensions.
   A section can have a description shown above its rows; a section with only a description is an empty list explained in words.
   Category icons sit centered in a fixed-width frame (`ui::symbol_in_column`, `NAV_ICON_WIDTH`), so the names start at the same place.
   `Row::help` puts the text behind a "?" beside the title (`form::row_with_help`, VoiceOver name `settings-help-label`); search matches it too.
   `Row::reveal` makes the row a `ui::reveal::reveal_row`: the control (edit, delete, reorder, Revoke, Reset, Block Again) is transparent until the pointer is over the row or it has the focus, and stays in the key loop and for VoiceOver.
-  On/off uses `form::switch`, choices use `form::popup` (200pt wide), and actions use `ui::button::button` (`Kind::Normal`, `Kind::Destructive` for Clear… and Delete…).
+  On/off uses `form::switch`, choices use `form::popup` (200pt wide; `settings_popup` widens it to its longest choice up to 300pt, and it narrows back before the row title is cut off), and actions use `ui::button::button` (`Kind::Normal`, `Kind::Destructive` for Clear… and Delete…).
   `form::row` gives a row's switch or pop-up button (also a switch inside a stack) the row title as its accessibility label; controls without a row title of their own (the clock's line fields, the filter list disclosure) get `setAccessibilityLabel`.
   Descriptions: none when the name says it all; one short line when useful; longer explanations in `help`. What deletes data, sends data outside, costs or risks keeps a short note on screen (`*-note` keys) with the full text in `help`.
   Rows that only apply in some state are hidden (clock rows when the clock widget is off) or disabled (a recipe's weekday and time when the schedule does not use them).
@@ -449,11 +449,11 @@ active tab (`close_front_item`), and nothing while one of its panels (the comman
 
   | Item | Value |
   |---|---|
-  | Split section | 1pt line at `fill::border()`, 24pt above and below; heading column 180pt, 24pt to the rows |
-  | Split heading | 13pt semibold, text color |
+  | Settings group | heading 13pt semibold, text color, inset `TEXT_INSET` (16pt), 8pt above the card; 24pt between groups |
+  | Settings card | `radius::PANEL`, 1pt border `fill::border()`, fill `fill::CARD`, separators from edge to edge |
   | Card (tour, widgets) | `radius::PANEL`, fill `fill::HOVER` |
   | Card heading | 13pt bold, secondary label color, 8pt above the card |
-  | Row | min height 44pt, insets 12pt (top/bottom and left/right), 16pt between labels and control |
+  | Row | min height 44pt, insets 12pt (top/bottom and left/right; left/right 16pt in Settings), 16pt between labels and control |
   | Row text | title 13pt regular, description 11pt secondary, 2pt apart |
   | Between rows | `NSBoxType::Separator`, inset 12pt on each side |
   | Switch | `NSControlSize::Small` (44 × 20pt) |

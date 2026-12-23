@@ -60,19 +60,14 @@ const NAV_ROW_SPACING: f64 = spacing::TIGHT;
 const PANE_INSET: f64 = spacing::SECTION;
 const PANE_TOP: f64 = spacing::SECTION * 2.0;
 
-/// Pane title font size, and the gap below the title and between the site permission cards.
+/// Pane title font size, and the gap below the title and between groups.
 const PANE_TITLE_FONT_SIZE: f64 = text::TITLE;
 const SECTION_SPACING: f64 = spacing::SECTION;
 
-/// The content fills the right side's width up to `CONTENT_MAX_WIDTH`, centered; below
-/// `CONTENT_MIN_WIDTH` it scrolls sideways.
+/// The cards fill the right side's width up to `CONTENT_MAX_WIDTH`, centered, which keeps row
+/// titles near their controls; below `CONTENT_MIN_WIDTH` the content scrolls sideways.
 const CONTENT_MIN_WIDTH: f64 = 320.0;
-const CONTENT_MAX_WIDTH: f64 = 820.0;
-/// Below this content width, section headings sit above their rows.
-const STACKED_BELOW: f64 = 600.0;
-
-/// Gap between the site permission defaults and the table below them.
-const PERMISSIONS_DEFAULTS_GAP: f64 = spacing::LARGE;
+const CONTENT_MAX_WIDTH: f64 = 720.0;
 
 /// Highlight of an item found by search or opened by a link: corner radius, how long it stays
 /// and how long it fades.
@@ -239,11 +234,8 @@ pub(crate) struct SettingsUi {
     /// Site permissions page, created on first selection.
     permissions: RefCell<Option<PermissionsPage>>,
     pane: Cell<Pane>,
-    /// Width of the rows of a section, for wrapping descriptions.
+    /// Width of the cards, for wrapping descriptions.
     card_width: Cell<f64>,
-    /// Whether section headings sit above their rows, and the sections shown.
-    stacked: Cell<bool>,
-    splits: RefCell<Vec<Retained<NSStackView>>>,
     /// Descriptions and how much narrower than the card they wrap, for updating the wrap width
     /// when the card resizes.
     descriptions: RefCell<Vec<(Retained<NSTextField>, f64)>>,
@@ -421,8 +413,6 @@ impl WindowController {
             permissions: RefCell::new(None),
             pane: Cell::new(Pane::General),
             card_width: Cell::new(CONTENT_MAX_WIDTH),
-            stacked: Cell::new(false),
-            splits: RefCell::new(Vec::new()),
             descriptions: RefCell::new(Vec::new()),
             sections: RefCell::new(Vec::new()),
             lines: RefCell::new(Vec::new()),
@@ -659,19 +649,11 @@ impl WindowController {
         }
     }
 
-    /// Matches the sections' layout and the descriptions' wrap width to the right side's width.
+    /// Matches the descriptions' wrap width to the right side's width.
     fn fit_settings_content(ui: &SettingsUi) {
         ui.overlay.layoutSubtreeIfNeeded();
-        let content = (ui.plate.bounds().size.width - PANE_INSET * 2.0)
+        let card_width = (ui.plate.bounds().size.width - PANE_INSET * 2.0)
             .clamp(CONTENT_MIN_WIDTH, CONTENT_MAX_WIDTH);
-        let stacked = content < STACKED_BELOW;
-        if stacked != ui.stacked.get() {
-            ui.stacked.set(stacked);
-            for split in ui.splits.borrow().iter() {
-                form::set_split_stacked(split, stacked);
-            }
-        }
-        let card_width = form::split_rows_width(content, stacked);
         if (card_width - ui.card_width.get()).abs() >= 1.0 {
             ui.card_width.set(card_width);
             for (description, margin) in ui.descriptions.borrow().iter() {
@@ -855,10 +837,8 @@ impl WindowController {
         page.holder.addSubview(&view);
         // As wide as the table below, which needs the room for its columns.
         let constraints = vec![
-            view.topAnchor().constraintEqualToAnchor_constant(
-                &page.title.bottomAnchor(),
-                PERMISSIONS_DEFAULTS_GAP,
-            ),
+            view.topAnchor()
+                .constraintEqualToAnchor_constant(&page.title.bottomAnchor(), SECTION_SPACING),
             view.leadingAnchor()
                 .constraintEqualToAnchor(&page.list.leadingAnchor()),
             view.trailingAnchor()
@@ -909,9 +889,10 @@ impl WindowController {
             title
                 .topAnchor()
                 .constraintEqualToAnchor_constant(&holder.topAnchor(), PANE_TOP),
-            title
-                .leadingAnchor()
-                .constraintEqualToAnchor_constant(&holder.leadingAnchor(), PANE_INSET),
+            title.leadingAnchor().constraintEqualToAnchor_constant(
+                &holder.leadingAnchor(),
+                PANE_INSET + form::TEXT_INSET,
+            ),
             list.leadingAnchor()
                 .constraintEqualToAnchor_constant(&holder.leadingAnchor(), PANE_INSET),
             list.trailingAnchor()
@@ -936,7 +917,6 @@ impl WindowController {
         ui.sections.borrow_mut().clear();
         ui.lines.borrow_mut().clear();
         ui.descriptions.borrow_mut().clear();
-        ui.splits.borrow_mut().clear();
     }
 
     /// A vertical stack with `title` at the top, for cards added with `add_settings_card`. Starts
@@ -949,7 +929,7 @@ impl WindowController {
         let stack = NSStackView::new(mtm);
         stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
         stack.setAlignment(objc2_app_kit::NSLayoutAttribute::Leading);
-        stack.setSpacing(0.0);
+        stack.setSpacing(SECTION_SPACING);
         stack.setEdgeInsets(NSEdgeInsets {
             top: PANE_TOP,
             left: PANE_INSET,
@@ -959,8 +939,7 @@ impl WindowController {
         stack.setTranslatesAutoresizingMaskIntoConstraints(false);
         let title = NSTextField::labelWithString(&NSString::from_str(title), mtm);
         title.setFont(Some(&NSFont::boldSystemFontOfSize(PANE_TITLE_FONT_SIZE)));
-        stack.addArrangedSubview(&title);
-        stack.setCustomSpacing_afterView(SECTION_SPACING, &title);
+        stack.addArrangedSubview(&form::text_inset(mtm, &title));
         stack
     }
 
@@ -979,32 +958,16 @@ impl WindowController {
             .collect();
         let description = section.description.as_deref().map(|text| {
             let label = form::description_label(self.mtm(), text);
-            self.track_description(&label, form::ROW_HORIZONTAL_INSET * 2.0);
+            self.track_description(&label, form::TEXT_INSET * 2.0);
             label
         });
-        let note = description.map(|label| {
-            let holder = NSStackView::new(self.mtm());
-            holder.setEdgeInsets(NSEdgeInsets {
-                top: spacing::MEDIUM,
-                left: form::ROW_HORIZONTAL_INSET,
-                bottom: spacing::MEDIUM,
-                right: form::ROW_HORIZONTAL_INSET,
-            });
-            holder.addArrangedSubview(&label);
-            Retained::into_super(holder)
-        });
-        let split = form::split_section(
+        form::group(
             self.mtm(),
             section.heading.as_deref(),
             section.icon.as_deref(),
-            note.as_deref(),
+            description.as_deref().map(|label| &***label),
             &lines,
-        );
-        if let Some(ui) = self.ivars().settings_ui.get() {
-            form::set_split_stacked(&split, ui.stacked.get());
-            ui.splits.borrow_mut().push(split.clone());
-        }
-        Retained::into_super(split)
+        )
     }
 
     /// Sets the wrap width of `label`, `margin` narrower than the card, and keeps it on resize.

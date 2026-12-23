@@ -151,7 +151,7 @@ impl WindowController {
                 &NSString::from_str(&tr!("settings-search-none")),
                 self.mtm(),
             );
-            stack.addArrangedSubview(&none);
+            stack.addArrangedSubview(&crate::ui::form::text_inset(self.mtm(), &none));
         }
         for pane in Pane::ALL {
             let rows: Vec<Row> = results
