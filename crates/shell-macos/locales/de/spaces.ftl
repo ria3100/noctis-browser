@@ -1,6 +1,5 @@
 
 spaces-new-tab-in-named-space = Neuen Tab in „{ $name }“ öffnen
-spaces-space-menu = Menü für „{ $name }“
 spaces-new-tab-row = Neuer Tab
 # VoiceOver label of a space heading; pressing it makes the space current.
 spaces-header-accessibility = { $name }, Space

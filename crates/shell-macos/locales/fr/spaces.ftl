@@ -1,6 +1,5 @@
 
 spaces-new-tab-in-named-space = Ouvrir un nouvel onglet dans « { $name } »
-spaces-space-menu = Menu de « { $name } »
 spaces-new-tab-row = Nouvel onglet
 # VoiceOver label of a space heading; pressing it makes the space current.
 spaces-header-accessibility = { $name }, espace

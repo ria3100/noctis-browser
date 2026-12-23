@@ -334,40 +334,37 @@ struct HeaderDrag {
 
 impl HeaderDrag {
     /// The borders between the profile's spaces in the list's document, from above the first to
-    /// below the last.
+    /// below the last: the top of the first header, the middle of the gap above each other one,
+    /// and the bottom of the list.
     fn borders(&self, document: &NSView) -> Vec<f64> {
         let ivars = self.controller.ivars();
         let headers = ivars.space_headers.borrow();
-        let dividers = ivars.space_dividers.borrow();
         let frame = |view: &NSView| view.convertRect_toView(view.bounds(), Some(document));
-        let mut borders = Vec::new();
-        for (index, id) in self.order.iter().enumerate() {
-            let divider = dividers
-                .iter()
-                .find(|d| d.ivars().space == *id && !d.isHidden());
-            let border = match (index, divider) {
-                (0, _) | (_, None) => headers
-                    .iter()
-                    .find(|h| h.id == *id)
-                    .map(|h| frame(&h.view).origin.y),
-                (_, Some(divider)) => {
-                    let frame = frame(divider);
-                    Some(frame.origin.y + frame.size.height / 2.0)
-                }
-            };
-            borders.extend(border);
-        }
-        let bottom = ivars.tab_list.get().and_then(|list| {
+        let bottom_of = |view: &NSView| {
+            let frame = frame(view);
+            frame.origin.y + frame.size.height
+        };
+        let shown: Vec<Retained<NSView>> = ivars.tab_list.get().map_or_else(Vec::new, |list| {
             list.arrangedSubviews()
                 .iter()
                 .filter(|view| !view.isHidden())
-                .map(|view| {
-                    let frame = frame(&view);
-                    frame.origin.y + frame.size.height
-                })
-                .reduce(f64::max)
+                .collect()
         });
-        borders.extend(bottom);
+        let mut borders = Vec::new();
+        for (index, id) in self.order.iter().enumerate() {
+            let Some(header) = headers.iter().find(|h| h.id == *id) else {
+                continue;
+            };
+            let top = frame(&header.view).origin.y;
+            let above = shown
+                .iter()
+                .position(|view| is_same_object(&**view, &*header.view))
+                .and_then(|position| position.checked_sub(1))
+                .filter(|_| index > 0)
+                .map(|position| bottom_of(&shown[position]));
+            borders.push(above.map_or(top, |above| f64::midpoint(above, top)));
+        }
+        borders.extend(shown.iter().map(|view| bottom_of(view)).reduce(f64::max));
         borders
     }
 
@@ -392,7 +389,9 @@ impl Drag for HeaderDrag {
         marker.setTitlePosition(NSTitlePosition::NoTitle);
         marker.setBorderWidth(0.0);
         marker.setCornerRadius(MARKER_HEIGHT / 2.0);
-        marker.setFillColor(&NSColor::controlAccentColor());
+        // The headers' gray at full strength, so it stands out in the gaps; a fill made from it with
+        // `label_fill_color` would be blended lighter by the sidebar's backdrop in the light theme.
+        marker.setFillColor(&NSColor::labelColor());
         marker.setHidden(true);
         document.addSubview(&marker);
         self.header.setAlphaValue(DRAGGED_HEADER_ALPHA);

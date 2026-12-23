@@ -57,7 +57,6 @@ mod sidebar_widgets;
 pub(crate) mod site_info;
 mod site_stacks;
 pub(crate) mod site_zoom;
-mod space_divider;
 mod space_dot;
 mod space_order;
 mod space_strip;
@@ -382,8 +381,6 @@ pub(crate) struct Ivars {
     tab_list_scroll_observer: OnceCell<Retained<ProtocolObject<dyn NSObjectProtocol>>>,
     /// Each listed space's New Tab row, below its tabs.
     new_tab_rows: RefCell<Vec<new_tab_row::NewTabRow>>,
-    /// The lines between spaces in the all-spaces view.
-    space_dividers: RefCell<Vec<Retained<space_divider::SpaceDividerView>>>,
     /// Same order as `tabs`; rows are created or removed as needed.
     tab_rows: RefCell<Vec<TabRow>>,
     tab_drag: RefCell<Option<TabDrag>>,
@@ -2211,15 +2208,6 @@ define_class!(
         fn move_space_down(&self, sender: Option<&AnyObject>) {
             if let Some(space) = self.space_for_tag(sender_tag(sender)).filter(|_| !self.is_private()) {
                 space_order::move_space_by(&space.id, space::Direction::Next);
-            }
-        }
-
-        /// The … button of a space header; its tag is the space index.
-        #[unsafe(method(showSpaceMenu:))]
-        fn show_space_menu(&self, sender: &hover_button::HoverButton) {
-            if let Ok(index) = usize::try_from(sender.tag()) {
-                sender.pop_up_below(&self.space_context_menu(index, false));
-                self.refresh_sidebar_hover();
             }
         }
 

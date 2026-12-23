@@ -28,9 +28,6 @@ const UNREAD_RING_WIDTH: f64 = 1.5;
 /// Layer animation key.
 const BUSY_BLINK_KEY: &str = "noctisBusyBlink";
 
-/// Gap between a space header's dot and its collapse chevron.
-const HEADER_BUSY_DOT_GAP: f64 = 6.0;
-
 /// Created hidden, centered on the close button `close`.
 pub(super) fn make_busy_dot(content: &NSView, close: &NSView) -> Retained<NSBox> {
     let dot = new_busy_dot(content);
@@ -45,18 +42,9 @@ pub(super) fn make_busy_dot(content: &NSView, close: &NSView) -> Retained<NSBox>
     dot
 }
 
-/// Created hidden, just left of the collapse chevron `chevron`.
-pub(super) fn make_header_busy_dot(content: &NSView, chevron: &NSView) -> Retained<NSBox> {
-    let dot = new_busy_dot(content);
-    for constraint in [
-        dot.trailingAnchor()
-            .constraintEqualToAnchor_constant(&chevron.leadingAnchor(), -HEADER_BUSY_DOT_GAP),
-        dot.centerYAnchor()
-            .constraintEqualToAnchor(&chevron.centerYAnchor()),
-    ] {
-        constraint.setActive(true);
-    }
-    dot
+/// Created hidden; the header places it.
+pub(super) fn make_header_busy_dot(content: &NSView) -> Retained<NSBox> {
+    new_busy_dot(content)
 }
 
 /// Created hidden, at the top trailing corner of `view`.

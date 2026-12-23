@@ -1,6 +1,5 @@
 
 spaces-new-tab-in-named-space = ‘{ $name }’에서 새로운 탭 열기
-spaces-space-menu = ‘{ $name }’ 메뉴
 spaces-new-tab-row = 새로운 탭
 # VoiceOver label of a space heading; pressing it makes the space current.
 spaces-header-accessibility = { $name }, 스페이스

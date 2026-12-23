@@ -14,8 +14,8 @@ use objc2::{
 use objc2_app_kit::{
     NSAccessibility, NSAccessibilityButtonRole, NSAlert, NSAlertFirstButtonReturn, NSAlertStyle,
     NSBox, NSBoxType, NSButton, NSColor, NSControl, NSEvent, NSEventModifierFlags, NSFont,
-    NSFontWeightSemibold, NSImageView, NSLayoutConstraintOrientation, NSLineBreakMode, NSMenu,
-    NSMenuItem, NSModalResponse, NSPopUpButton, NSResponder, NSStackView,
+    NSFontWeightSemibold, NSImageSymbolConfiguration, NSImageView, NSLayoutConstraintOrientation,
+    NSLineBreakMode, NSMenu, NSMenuItem, NSModalResponse, NSPopUpButton, NSResponder, NSStackView,
     NSStackViewSpacingUseDefault, NSTextField, NSTitlePosition, NSView, NSWorkspace,
 };
 use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURL};
@@ -26,10 +26,8 @@ use crate::space::{
     self, NewSpaceProfile, NewTabChoice, Profile, ProfileId, Scope, Space, SpaceId,
 };
 use crate::ui::{is_same_object, symbol_image};
-use crate::window::hover_button::{HOVER_BUTTON_SIZE, HoverButton};
 use crate::window::sidebar::FAVICON_SIZE;
 use crate::window::sidebar_hover::{pointer_over, row_fill, track_hover};
-use crate::window::space_divider::SpaceDividerView;
 use crate::window::tabs::Teardown;
 use crate::window::{Tab, tab_groups};
 use crate::window::{TabId, WindowController, all_controllers, controller_for_view};
@@ -40,20 +38,25 @@ pub(crate) const SPACE_HEADER_HEIGHT: f64 = 28.0;
 
 /// Spacing after the view before the first listed header.
 const FIRST_HEADER_TOP_GAP: f64 = 2.0;
+/// Spacing above a header after the rows of the space before it, which sets the spaces apart.
+const SPACE_GAP: f64 = 24.0;
+/// Spacing above a header right after a collapsed space's header.
+const COLLAPSED_SPACE_GAP: f64 = 4.0;
 /// From the header's leading edge to its name, and to its initial in the narrow sidebar.
 pub(crate) const HEADER_LEADING: f64 = 10.0;
-/// Width of the chevron that shows whether a space is collapsed.
-const CHEVRON_WIDTH: f64 = 16.0;
-const CHEVRON_GAP: f64 = 2.0;
+/// The size of the name, a little smaller than tab titles; New Tab rows use it too.
+pub(crate) const HEADER_FONT_SIZE: f64 = 12.0;
+/// The chevron's symbol size, which matches the name's size.
+const CHEVRON_SYMBOL_SIZE: f64 = 9.0;
+/// Between the name and the chevron.
+const CHEVRON_GAP: f64 = 4.0;
+/// From the chevron to the dot, the least room left between them.
+const DOT_GAP: f64 = 6.0;
+/// From the header's trailing edge to the center of its dot: where tab rows center theirs.
+const DOT_CENTER_TRAILING: f64 = 16.0;
 /// How far the pointer may move between press and release for the press to count as a click.
 const CLICK_SLOP: f64 = 4.0;
-/// Puts the … button's center where the New Space button's is in the row of space dots.
-const HEADER_BUTTON_TRAILING: f64 = 5.0;
 const INITIAL_FONT_SIZE: f64 = 13.0;
-
-/// Fill behind the current space's header in the all-spaces view (light and dark).
-const CURRENT_HEADER_FILL_ALPHA: f64 = 0.05;
-const CURRENT_HEADER_DARK_FILL_ALPHA: f64 = 0.09;
 
 /// Width of input fields in the create/edit sheets.
 const EDITOR_FIELD_WIDTH: f64 = 220.0;
@@ -488,14 +491,7 @@ define_class!(
         fn hit_test(&self, point: NSPoint) -> Option<Retained<NSView>> {
             // SAFETY: Calls the superclass hitTest: with the same argument; it returns a view or nil.
             let hit: Option<Retained<NSView>> = unsafe { msg_send![super(self), hitTest: point] };
-            // Everything except the … button is handled by the header.
-            hit.map(|hit| {
-                if hit.isKindOfClass(NSButton::class()) {
-                    hit
-                } else {
-                    Retained::into_super(Retained::into_super(self.retain()))
-                }
-            })
+            hit.map(|_| Retained::into_super(Retained::into_super(self.retain())))
         }
 
         #[unsafe(method(mouseUp:))]
@@ -549,6 +545,24 @@ define_class!(
         fn accessibility_perform_press(&self) -> bool {
             controller_for_view(self).is_some_and(|app| app.space_header_pressed(self))
         }
+
+        /// VoiceOver's Show Menu opens the context menu below the header.
+        #[unsafe(method(accessibilityPerformShowMenu))]
+        fn accessibility_perform_show_menu(&self) -> bool {
+            let menu = self.menu();
+            if let Some(menu) = &menu {
+                let below = if self.isFlipped() {
+                    NSPoint::new(0.0, self.bounds().size.height)
+                } else {
+                    NSPoint::new(0.0, 0.0)
+                };
+                menu.popUpMenuPositioningItem_atLocation_inView(None, below, Some(self));
+                if let Some(app) = controller_for_view(self) {
+                    app.refresh_sidebar_hover();
+                }
+            }
+            menu.is_some()
+        }
     }
 );
 
@@ -582,12 +596,8 @@ pub(crate) struct SpaceHeader {
     title: Retained<NSTextField>,
     /// Shows whether the space's tabs are collapsed; only in the all-spaces view.
     chevron: Retained<NSImageView>,
-    /// Opens the space's menu.
-    more: Retained<HoverButton>,
     /// Blinking yellow dot shown while the space's terminal is running.
     busy: Retained<NSBox>,
-    /// Filled as the current space of the all-spaces view.
-    emphasized: Cell<bool>,
     press: Cell<HeaderPress>,
     /// The current space, which clicking does not switch to.
     current: Cell<bool>,
@@ -601,18 +611,13 @@ impl SpaceHeader {
     }
 
     pub(crate) fn refresh_hover(&self) {
-        let base = self
-            .emphasized
-            .get()
-            .then_some((CURRENT_HEADER_FILL_ALPHA, CURRENT_HEADER_DARK_FILL_ALPHA));
         let clickable = match self.press.get() {
             HeaderPress::Nothing => false,
             HeaderPress::Collapse => true,
             HeaderPress::Switch => !self.current.get(),
         };
         let hovered = clickable && pointer_over(&self.view);
-        self.view.setFillColor(&row_fill(base, hovered));
-        self.more.sync_hover();
+        self.view.setFillColor(&row_fill(None, hovered));
     }
 }
 
@@ -636,12 +641,7 @@ impl WindowController {
         track_hover(&view);
 
         let title = NSTextField::labelWithString(&NSString::new(), mtm);
-        // SAFETY: Reads a constant defined by AppKit.
-        let weight = unsafe { NSFontWeightSemibold };
-        title.setFont(Some(&NSFont::systemFontOfSize_weight(
-            NSFont::smallSystemFontSize(),
-            weight,
-        )));
+        title.setFont(Some(&NSFont::systemFontOfSize(HEADER_FONT_SIZE)));
         title.setTextColor(Some(&NSColor::secondaryLabelColor()));
         title.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
         title.setContentCompressionResistancePriority_forOrientation(
@@ -649,16 +649,27 @@ impl WindowController {
             NSLayoutConstraintOrientation::Horizontal,
         );
         title.setTranslatesAutoresizingMaskIntoConstraints(false);
-        let name = space::get(id).map_or_default(|s| s.name);
         // The image is set in refresh.
         let chevron = NSImageView::new(mtm);
         chevron.setImageScaling(objc2_app_kit::NSImageScaling::ScaleNone);
-        chevron.setContentTintColor(Some(&NSColor::tertiaryLabelColor()));
+        chevron.setSymbolConfiguration(Some(
+            &NSImageSymbolConfiguration::configurationWithPointSize_weight(
+                CHEVRON_SYMBOL_SIZE,
+                // SAFETY: Reads a constant defined by AppKit.
+                unsafe { NSFontWeightSemibold },
+            ),
+        ));
+        chevron.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
+        chevron.setContentCompressionResistancePriority_forOrientation(
+            1000.0,
+            NSLayoutConstraintOrientation::Horizontal,
+        );
+        chevron.setContentHuggingPriority_forOrientation(
+            1000.0,
+            NSLayoutConstraintOrientation::Horizontal,
+        );
         chevron.setTranslatesAutoresizingMaskIntoConstraints(false);
         chevron.setAccessibilityElement(false);
-        let more_label = tr!("spaces-space-menu", name = name.as_str());
-        let more = HoverButton::new(mtm, &more_label, self, sel!(showSpaceMenu:));
-        more.setImage(symbol_image("ellipsis", &more_label).as_deref());
 
         // VoiceOver treats the whole header as one button (its label is set in refresh).
         view.setAccessibilityElement(true);
@@ -670,8 +681,7 @@ impl WindowController {
         content.addSubview(&title);
         let (initial, initial_mark) = add_header_initial(&content);
         content.addSubview(&chevron);
-        content.addSubview(&more);
-        let busy = super::tab_activity::make_header_busy_dot(&content, &chevron);
+        let busy = super::tab_activity::make_header_busy_dot(&content);
         let constraints = [
             view.heightAnchor()
                 .constraintEqualToConstant(SPACE_HEADER_HEIGHT),
@@ -681,34 +691,28 @@ impl WindowController {
             title
                 .centerYAnchor()
                 .constraintEqualToAnchor(&content.centerYAnchor()),
-            title
-                .trailingAnchor()
-                .constraintLessThanOrEqualToAnchor_constant(&busy.leadingAnchor(), -4.0),
+            chevron
+                .leadingAnchor()
+                .constraintEqualToAnchor_constant(&title.trailingAnchor(), CHEVRON_GAP),
             chevron
                 .centerYAnchor()
                 .constraintEqualToAnchor(&content.centerYAnchor()),
+            // Room for the dot is kept whether it shows or not, so the name never moves.
             chevron
                 .trailingAnchor()
-                .constraintEqualToAnchor_constant(&more.leadingAnchor(), -CHEVRON_GAP),
-            chevron
-                .widthAnchor()
-                .constraintEqualToConstant(CHEVRON_WIDTH),
-            more.centerYAnchor()
+                .constraintLessThanOrEqualToAnchor_constant(&busy.leadingAnchor(), -DOT_GAP),
+            busy.centerYAnchor()
                 .constraintEqualToAnchor(&content.centerYAnchor()),
         ];
         for constraint in constraints {
             constraint.setActive(true);
         }
-        for side in [more.widthAnchor(), more.heightAnchor()] {
-            side.constraintEqualToConstant(HOVER_BUTTON_SIZE)
-                .setActive(true);
-        }
-        // In the narrow sidebar the name, chevron and … overflow to the right and are clipped.
-        let more_trailing = more
-            .trailingAnchor()
-            .constraintEqualToAnchor_constant(&content.trailingAnchor(), -HEADER_BUTTON_TRAILING);
-        more_trailing.setPriority(500.0);
-        more_trailing.setActive(true);
+        // In the narrow sidebar the name, chevron and dot overflow to the right and are clipped.
+        let dot_trailing = busy
+            .centerXAnchor()
+            .constraintEqualToAnchor_constant(&content.trailingAnchor(), -DOT_CENTER_TRAILING);
+        dot_trailing.setPriority(500.0);
+        dot_trailing.setActive(true);
         SpaceHeader {
             id: id.to_owned(),
             view,
@@ -716,9 +720,7 @@ impl WindowController {
             initial_mark,
             title,
             chevron,
-            more,
             busy,
-            emphasized: Cell::new(false),
             press: Cell::new(HeaderPress::Nothing),
             current: Cell::new(false),
         }
@@ -757,14 +759,14 @@ impl WindowController {
         let collapsed = all_spaces && self.ivars().tabs.borrow().is_collapsed(&space.id);
         let name = NSString::from_str(&space.name);
         header.title.setStringValue(&name);
-        let emphasized = all_spaces && current;
-        let text = if emphasized {
+        // The current space of the all-spaces view stands out by its brighter name alone.
+        let text = if all_spaces && current {
             NSColor::labelColor()
         } else {
             NSColor::secondaryLabelColor()
         };
         header.title.setTextColor(Some(&text));
-        header.emphasized.set(emphasized);
+        header.chevron.setContentTintColor(Some(&text));
         header.press.set(if !all_spaces {
             HeaderPress::Nothing
         } else if self.ivars().sidebar_compact.get() {
@@ -795,12 +797,6 @@ impl WindowController {
             .chevron
             .setImage(symbol_image(symbol, &action).as_deref());
         header.chevron.setHidden(!all_spaces);
-        // The … button and context menu receive the space's index via tag.
-        let tag = isize::try_from(index).unwrap_or(isize::MAX);
-        header.more.setTag(tag);
-        let menu_label = NSString::from_str(&tr!("spaces-space-menu", name = space.name.as_str()));
-        header.more.setToolTip(Some(&menu_label));
-        header.more.setAccessibilityLabel(Some(&menu_label));
         let toggles = header.press.get() == HeaderPress::Collapse;
         // Read by VoiceOver after the name: what pressing does, which tells whether it is open.
         let help = toggles.then(|| NSString::from_str(&action));
@@ -972,14 +968,9 @@ impl WindowController {
         let mut keep_folders = Vec::new();
         let mut keep_stacks = Vec::new();
         let mut keep_new_tab_rows = Vec::new();
-        let mut keep_dividers = Vec::new();
         let mut split_shown = false;
         for entry in &entries {
             match entry {
-                SidebarRow::Divider { space, hidden } => {
-                    order.push(self.space_divider(tab_list, space, *hidden));
-                    keep_dividers.push(space.clone());
-                }
                 SidebarRow::Space { space, hidden } => {
                     let headers = ivars.space_headers.borrow();
                     if let Some(header) = headers.iter().find(|h| h.id == *space) {
@@ -1038,7 +1029,6 @@ impl WindowController {
         }
         drop((tabs, rows));
         self.refresh_new_tab_rows(&keep_new_tab_rows, text_alpha);
-        self.prune_space_dividers(&keep_dividers);
         self.prune_folder_headers(&keep_folders);
         self.prune_stack_headers(&keep_stacks);
         self.refresh_split_group(split_shown);
@@ -1101,13 +1091,12 @@ impl WindowController {
         }
     }
 
-    /// The names and buttons fade to `alpha` and the initials the other way.
+    /// The names and chevrons fade to `alpha` and the initials the other way.
     pub(crate) fn set_space_header_text_alpha(&self, alpha: f64) {
         for header in self.ivars().space_headers.borrow().iter() {
             header.initial.setAlphaValue(1.0 - alpha);
             header.title.setAlphaValue(alpha);
             header.chevron.setAlphaValue(alpha);
-            header.more.setAlphaValue(alpha);
         }
     }
 
@@ -1604,7 +1593,6 @@ fn set_arranged(stack: &NSStackView, order: &[Retained<NSView>]) {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ListView {
     Header,
-    Divider,
     Other,
 }
 
@@ -1616,8 +1604,6 @@ fn space_header_gaps(tab_list: &NSStackView, order: &[Retained<NSView>]) {
         .map(|view| {
             let kind = if view.isKindOfClass(SpaceHeaderView::class()) {
                 ListView::Header
-            } else if view.isKindOfClass(SpaceDividerView::class()) {
-                ListView::Divider
             } else {
                 ListView::Other
             };
@@ -1630,21 +1616,24 @@ fn space_header_gaps(tab_list: &NSStackView, order: &[Retained<NSView>]) {
 }
 
 /// The spacing after each of `views` (with whether it is shown), `None` for the stack's default.
-/// The divider right above a header has its own margins, so nothing is added around it; the first
-/// shown header gets `FIRST_HEADER_TOP_GAP` after the view before it.
+/// Spaces are set apart by `SPACE_GAP` above each shown header after the first, or by
+/// `COLLAPSED_SPACE_GAP` right after a collapsed space's header; the first shown header gets
+/// `FIRST_HEADER_TOP_GAP` after the view before it.
 fn gaps_after(views: &[(ListView, bool)]) -> Vec<Option<f64>> {
     let mut gaps = vec![None; views.len()];
-    let shown_before = |end: usize| (0..end).rev().find(|&i| views[i].1);
+    let mut header_shown = false;
     for (position, &(kind, shown)) in views.iter().enumerate() {
         if kind != ListView::Header || !shown {
             continue;
         }
-        match shown_before(position) {
-            Some(divider) if views[divider].0 == ListView::Divider => {
-                gaps[divider] = Some(0.0);
-                if let Some(above) = shown_before(divider) {
-                    gaps[above] = Some(0.0);
-                }
+        let shown_before = (0..position).rev().find(|&i| views[i].1);
+        match shown_before {
+            Some(above) if header_shown => {
+                gaps[above] = Some(if views[above].0 == ListView::Header {
+                    COLLAPSED_SPACE_GAP
+                } else {
+                    SPACE_GAP
+                });
             }
             _ => {
                 if let Some(previous) = position.checked_sub(1) {
@@ -1652,6 +1641,7 @@ fn gaps_after(views: &[(ListView, bool)]) -> Vec<Option<f64>> {
                 }
             }
         }
+        header_shown = true;
     }
     gaps
 }
@@ -1860,69 +1850,63 @@ pub(super) fn add_groups(
 
 #[cfg(test)]
 mod tests {
-    use super::ListView::{Divider, Header, Other};
-    use super::{FIRST_HEADER_TOP_GAP, ListView, first_character, gaps_after};
+    use super::ListView::{Header, Other};
+    use super::{
+        COLLAPSED_SPACE_GAP, FIRST_HEADER_TOP_GAP, ListView, SPACE_GAP, first_character, gaps_after,
+    };
 
-    /// Two spaces in the all-spaces view: header, tab, New Tab, divider, header, tab, New Tab.
+    /// Two spaces in the all-spaces view: header, tab, New Tab, header, tab, New Tab.
     fn two_spaces(first_open: bool) -> Vec<(ListView, bool)> {
         vec![
-            (Divider, false),
             (Header, true),
             (Other, first_open),
             (Other, first_open),
-            (Divider, true),
             (Header, true),
             (Other, true),
             (Other, true),
         ]
     }
 
-    const OPEN: [Option<f64>; 8] = [
-        Some(FIRST_HEADER_TOP_GAP),
-        None,
-        None,
-        Some(0.0),
-        Some(0.0),
-        None,
-        None,
-        None,
-    ];
+    const OPEN: [Option<f64>; 6] = [None, None, Some(SPACE_GAP), None, None, None];
 
     #[test]
-    fn collapsing_and_expanding_gives_the_header_its_default_gap_back() {
+    fn nothing_is_added_above_the_first_space() {
         assert_eq!(gaps_after(&two_spaces(true)), OPEN);
-        // Collapsed, the header is the last view shown above the divider.
+        assert_eq!(gaps_after(&two_spaces(true))[0], None);
+    }
+
+    #[test]
+    fn collapsed_spaces_follow_each_other_closely() {
         let collapsed = gaps_after(&two_spaces(false));
-        assert_eq!(collapsed[1], Some(0.0));
-        assert_eq!(collapsed[3], None);
+        assert_eq!(collapsed[0], Some(COLLAPSED_SPACE_GAP));
+        assert_eq!(collapsed[2], None);
+        // Expanding again gives the rows their gaps back.
         assert_eq!(gaps_after(&two_spaces(true)), OPEN);
     }
 
     #[test]
-    fn a_row_that_was_above_the_divider_gets_its_default_gap_back() {
+    fn the_gap_follows_the_last_row_shown() {
         let mut moved = two_spaces(true);
-        // The New Tab row hidden (as in the narrow sidebar) leaves the tab right above the divider.
-        moved[3].1 = false;
+        // The New Tab row hidden (as in the narrow sidebar) leaves the tab right above the header.
+        moved[2].1 = false;
         let gaps = gaps_after(&moved);
-        assert_eq!((gaps[2], gaps[3]), (Some(0.0), None));
+        assert_eq!((gaps[1], gaps[2]), (Some(SPACE_GAP), None));
         assert_eq!(gaps_after(&two_spaces(true)), OPEN);
     }
 
     #[test]
     fn the_first_header_and_the_one_space_view() {
-        // Only the second space listed: its divider is hidden, so its header is the first.
+        // Only the second space listed: the first one's views are hidden.
         let one_space = vec![
-            (Divider, false),
             (Header, false),
             (Other, false),
             (Other, false),
-            (Divider, false),
             (Header, true),
             (Other, true),
             (Other, true),
         ];
         let gaps = gaps_after(&one_space);
-        assert_eq!(gaps[4], Some(FIRST_HEADER_TOP_GAP));
+        assert_eq!(gaps[2], Some(FIRST_HEADER_TOP_GAP));
         assert_eq!(gaps.iter().filter(|gap| gap.is_some()).count(), 1);
         // Back in the all-spaces view nothing from the one-space view is left.
         assert_eq!(gaps_after(&two_spaces(true)), OPEN);
