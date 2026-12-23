@@ -18,8 +18,6 @@ pages-certificate-not-yet-valid = 인증서가 아직 유효하지 않습니다.
 
 pages-reader-save = 작업 폴더에 Markdown으로 저장
 pages-reader-close = 닫기
-pages-reader-show-tooltip = 읽기 도우미로 보기
-pages-reader-close-tooltip = 읽기 도우미 닫기
 pages-reader-unavailable = 이 페이지는 읽기 도우미로 볼 수 없음
 pages-reader-no-article = 이 페이지에서 본문을 찾을 수 없습니다.
 pages-reader-cannot-save = 저장할 수 없음

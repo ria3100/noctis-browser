@@ -18,8 +18,6 @@ pages-certificate-not-yet-valid = 憑證尚未生效。
 
 pages-reader-save = 以 Markdown 儲存至工作檔案夾
 pages-reader-close = 關閉
-pages-reader-show-tooltip = 在閱讀器中顯示
-pages-reader-close-tooltip = 關閉閱讀器
 pages-reader-unavailable = 無法在閱讀器中顯示此頁面
 pages-reader-no-article = 此頁面中找不到文章。
 pages-reader-cannot-save = 無法儲存

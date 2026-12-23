@@ -19,7 +19,6 @@ window-full-screen = 전체 화면
 window-address-placeholder = 검색 또는 웹 사이트 이름 입력
 window-address-placeholder-private = 개인정보 보호 브라우징 — 검색 또는 웹 사이트 이름 입력
 window-open-passwords = 암호 앱 열기
-window-reader-mode = 읽기 도우미
 window-translate = 번역
 window-ad-blocking = 광고 차단
 window-add-bookmark = 책갈피 추가

@@ -19,7 +19,6 @@ window-full-screen = Vollbild
 window-address-placeholder = Suchbegriff oder Websitenamen eingeben
 window-address-placeholder-private = Privates Surfen – Suchbegriff oder Websitenamen eingeben
 window-open-passwords = App „Passwörter“ öffnen
-window-reader-mode = Reader
 window-translate = Übersetzen
 window-ad-blocking = Werbeblocker
 window-add-bookmark = Lesezeichen hinzufügen

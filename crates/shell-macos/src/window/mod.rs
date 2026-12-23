@@ -398,7 +398,6 @@ pub(crate) struct Ivars {
     /// Ad-block and translation button inside the address bar.
     blocker_button: OnceCell<Retained<NSButton>>,
     translate_button: OnceCell<Retained<NSButton>>,
-    reader_button: OnceCell<Retained<NSButton>>,
     password_button: OnceCell<Retained<NSButton>>,
     popup_button: OnceCell<Retained<NSButton>>,
     /// Shown on Chrome Web Store extension pages.
@@ -1111,7 +1110,7 @@ define_class!(
                 };
                 if changed == WKWebExtensionTabChangedProperties::URL {
                     crate::swipe::notify(&web_view, &crate::swipe::Event::UrlChanged);
-                    self.page_url_changed_for_reader(&web_view);
+                    reader::page_url_changed_for_reader(&web_view);
                     self.page_url_changed_for_translation(tab, &web_view);
                 }
                 if changed != WKWebExtensionTabChangedProperties::None {

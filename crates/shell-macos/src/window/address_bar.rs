@@ -172,7 +172,7 @@ impl WindowController {
         address_bar
     }
 
-    fn make_trailing_buttons(&self) -> (Retained<NSStackView>, [Retained<NSButton>; 7]) {
+    fn make_trailing_buttons(&self) -> (Retained<NSStackView>, [Retained<NSButton>; 6]) {
         let mtm = self.mtm();
         let popup_button = secondary_symbol_button(
             mtm,
@@ -199,13 +199,6 @@ impl WindowController {
             sel!(openPasswordsApp:),
         );
         password_button.setToolTip(Some(&NSString::from_str(&tr!("window-open-passwords"))));
-        let reader_button = secondary_symbol_button(
-            mtm,
-            super::reader::READER_SYMBOL,
-            &tr!("window-reader-mode"),
-            self,
-            sel!(toggleReader:),
-        );
         let translate_button = secondary_symbol_button(
             mtm,
             TRANSLATE_SYMBOL,
@@ -232,7 +225,6 @@ impl WindowController {
                 store_button.as_super().as_super(),
                 popup_button.as_super().as_super(),
                 password_button.as_super().as_super(),
-                reader_button.as_super().as_super(),
                 translate_button.as_super().as_super(),
                 blocker_button.as_super().as_super(),
                 bookmark_button.as_super().as_super(),
@@ -245,7 +237,6 @@ impl WindowController {
             &store_button,
             &popup_button,
             &password_button,
-            &reader_button,
             &translate_button,
             &blocker_button,
             &bookmark_button,
@@ -258,7 +249,6 @@ impl WindowController {
                 store_button,
                 popup_button,
                 password_button,
-                reader_button,
                 translate_button,
                 blocker_button,
                 bookmark_button,
@@ -328,7 +318,6 @@ impl WindowController {
                 store_button,
                 popup_button,
                 password_button,
-                reader_button,
                 translate_button,
                 blocker_button,
                 bookmark_button,
@@ -369,7 +358,6 @@ impl WindowController {
         let _ = ivars.address_box.set(address_box);
         let _ = ivars.bookmark_button.set(bookmark_button);
         let _ = ivars.translate_button.set(translate_button);
-        let _ = ivars.reader_button.set(reader_button);
         let _ = ivars.password_button.set(password_button);
         let _ = ivars.popup_button.set(popup_button);
         let _ = ivars.store_button.set(store_button);
@@ -444,7 +432,6 @@ impl WindowController {
         };
         button.setContentTintColor(Some(&tint));
         button.setToolTip(Some(&NSString::from_str(&tip)));
-        self.refresh_reader_button();
     }
 
     /// Hidden when ad blocking can't apply.

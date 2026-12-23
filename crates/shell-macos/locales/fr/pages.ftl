@@ -18,8 +18,6 @@ pages-certificate-not-yet-valid = Le certificat n’est pas encore valide.
 
 pages-reader-save = Enregistrer en Markdown dans le dossier de travail
 pages-reader-close = Fermer
-pages-reader-show-tooltip = Afficher dans le Lecteur
-pages-reader-close-tooltip = Fermer le Lecteur
 pages-reader-unavailable = Impossible d’afficher cette page dans le Lecteur
 pages-reader-no-article = Aucun article trouvé sur cette page.
 pages-reader-cannot-save = Enregistrement impossible

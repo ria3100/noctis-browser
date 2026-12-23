@@ -10,7 +10,7 @@
 use objc2::rc::Retained;
 use objc2::runtime::NSObjectProtocol;
 use objc2::{ClassType, DefinedClass, MainThreadOnly, Message};
-use objc2_app_kit::{NSAlert, NSAutoresizingMaskOptions, NSColor, NSWorkspace};
+use objc2_app_kit::{NSAlert, NSAutoresizingMaskOptions, NSWorkspace};
 use objc2_foundation::{NSString, NSURL};
 use objc2_web_kit::WKWebView;
 
@@ -18,8 +18,6 @@ use super::WindowController;
 use super::tabs::tab_host;
 use crate::cocoa::WebViewExt;
 use crate::reader::{self, Article, ReaderWebView};
-
-pub(super) const READER_SYMBOL: &str = "doc.plaintext";
 
 fn page_url(web_view: &WKWebView) -> String {
     web_view
@@ -89,7 +87,6 @@ impl WindowController {
         if let Some(window) = self.ivars().window.get() {
             window.makeFirstResponder(Some(&reader));
         }
-        self.refresh_reader_button();
     }
 
     pub(crate) fn close_reader_view(&self, reader: &ReaderWebView) {
@@ -97,19 +94,6 @@ impl WindowController {
         reader.removeFromSuperview();
         if let (Some(window), Some(page)) = (self.ivars().window.get(), page) {
             window.makeFirstResponder(Some(&page));
-        }
-        self.refresh_reader_button();
-    }
-
-    /// Closes the reader if the page navigated to a different document.
-    pub(crate) fn page_url_changed_for_reader(&self, web_view: &WKWebView) {
-        let Some(reader) = reader_view_of(web_view) else {
-            return;
-        };
-        let current = reader::without_fragment(&page_url(web_view));
-        if current != reader.source() {
-            reader.removeFromSuperview();
-            self.refresh_reader_button();
         }
     }
 
@@ -226,25 +210,15 @@ impl WindowController {
         self.active_web_view()
             .is_some_and(|web_view| reader_view_of(&web_view).is_some())
     }
+}
 
-    /// Syncs the reader button with the active tab; hidden for non-web pages.
-    pub(crate) fn refresh_reader_button(&self) {
-        let Some(button) = self.ivars().reader_button.get() else {
-            return;
-        };
-        button.setHidden(self.active_host().is_none() || self.settings_visible());
-        let (tint, tip) = if self.reader_active() {
-            (
-                NSColor::controlAccentColor(),
-                tr!("pages-reader-close-tooltip"),
-            )
-        } else {
-            (
-                NSColor::secondaryLabelColor(),
-                tr!("pages-reader-show-tooltip"),
-            )
-        };
-        button.setContentTintColor(Some(&tint));
-        button.setToolTip(Some(&NSString::from_str(&tip)));
+/// Closes the reader if the page navigated to a different document.
+pub(super) fn page_url_changed_for_reader(web_view: &WKWebView) {
+    let Some(reader) = reader_view_of(web_view) else {
+        return;
+    };
+    let current = reader::without_fragment(&page_url(web_view));
+    if current != reader.source() {
+        reader.removeFromSuperview();
     }
 }

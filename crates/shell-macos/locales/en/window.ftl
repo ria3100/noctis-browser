@@ -19,7 +19,6 @@ window-full-screen = Full screen
 window-address-placeholder = Search or enter website name
 window-address-placeholder-private = Private Browsing — Search or enter website name
 window-open-passwords = Open the Passwords app
-window-reader-mode = Reader mode
 window-translate = Translate
 window-ad-blocking = Ad blocking
 window-add-bookmark = Add bookmark

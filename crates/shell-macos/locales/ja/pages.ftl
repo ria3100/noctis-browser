@@ -17,8 +17,6 @@ pages-certificate-not-yet-valid = 証明書がまだ有効になっていませ�
 
 pages-reader-save = Markdown で作業フォルダに保存
 pages-reader-close = 閉じる
-pages-reader-show-tooltip = リーダーモードで表示
-pages-reader-close-tooltip = リーダーモードを閉じる
 pages-reader-unavailable = リーダーモードで表示できません
 pages-reader-no-article = このページでは本文を見つけられませんでした。
 pages-reader-cannot-save = 保存できません
