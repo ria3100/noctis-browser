@@ -343,15 +343,17 @@ const INCREASED_CONTRAST_FILL_SCALE: f64 = 2.0;
 /// Label color at `light_alpha` or `dark_alpha` by theme, stronger with Increase Contrast.
 /// Resolved at draw time, so it follows theme and setting changes.
 pub(crate) fn label_fill_color(light_alpha: f64, dark_alpha: f64) -> Retained<NSColor> {
-    let fill = |alpha: f64| {
+    // The text color's own components: deriving from `labelColor` here would fix the fill to
+    // whichever theme is current when it is created.
+    let fill = |white: f64, alpha: f64| {
         let strong = (alpha * INCREASED_CONTRAST_FILL_SCALE).min(1.0);
         (
-            NSColor::labelColor().colorWithAlphaComponent(alpha),
-            NSColor::labelColor().colorWithAlphaComponent(strong),
+            NSColor::colorWithWhite_alpha(white, alpha),
+            NSColor::colorWithWhite_alpha(white, strong),
         )
     };
-    let (light, light_strong) = fill(light_alpha);
-    let (dark, dark_strong) = fill(dark_alpha);
+    let (light, light_strong) = fill(0.0, light_alpha);
+    let (dark, dark_strong) = fill(1.0, dark_alpha);
     let provider = RcBlock::new(move |appearance: NonNull<NSAppearance>| {
         // SAFETY: AppKit passes an appearance valid while the color is resolved.
         let appearance = unsafe { appearance.as_ref() };
