@@ -42,7 +42,7 @@ const COLUMN_GAP: f64 = 32.0;
 const NARROW_WIDTH: f64 = 520.0;
 
 /// Gap between the sections of a column.
-const SECTION_SPACING: f64 = 18.0;
+const SECTION_SPACING: f64 = spacing::LARGE;
 
 /// Popup width on the appearance page.
 const POPUP_WIDTH: f64 = 150.0;
@@ -60,7 +60,7 @@ const LARGE_BUTTON_WIDTH: f64 = 180.0;
 
 /// Done page tips: icon size and spacing.
 const TIP_ICON_SIZE: f64 = 18.0;
-const TIP_SPACING: f64 = 14.0;
+const TIP_SPACING: f64 = spacing::LARGE;
 
 pub(super) fn flipped_view(mtm: MainThreadMarker, frame: NSRect) -> Retained<FlippedView> {
     // SAFETY: FlippedView is an NSView subclass that is usable after init.
@@ -356,7 +356,7 @@ impl TourController {
         });
 
         let action_line = NSStackView::new(mtm);
-        action_line.setSpacing(10.0);
+        action_line.setSpacing(spacing::MEDIUM);
         let import = button(mtm, &tr!("tour-import-button"), self, sel!(tourImport:));
         let spinner = NSProgressIndicator::new(mtm);
         spinner.setStyle(NSProgressIndicatorStyle::Spinning);
@@ -404,7 +404,7 @@ impl TourController {
         let list = NSStackView::new(mtm);
         list.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
         list.setAlignment(NSLayoutAttribute::Leading);
-        list.setSpacing(10.0);
+        list.setSpacing(spacing::MEDIUM);
         list.setEdgeInsets(objc2_foundation::NSEdgeInsets {
             top: spacing::MEDIUM,
             left: form::ROW_HORIZONTAL_INSET,
@@ -787,7 +787,7 @@ impl TourController {
             ("gearshape", tr!("tour-done-tip-settings")),
         ] {
             let line = NSStackView::new(mtm);
-            line.setSpacing(10.0);
+            line.setSpacing(spacing::MEDIUM);
             line.setAlignment(NSLayoutAttribute::Top);
             let image = NSImageView::new(mtm);
             image.setImage(symbol_image(symbol, "").as_deref());

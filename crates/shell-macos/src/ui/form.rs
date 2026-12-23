@@ -23,23 +23,23 @@ pub(crate) const CARD_CORNER_RADIUS: f64 = radius::PANEL;
 pub(crate) const CARD_FILL_ALPHA: f64 = 0.05;
 
 /// Between a section heading and its card.
-const SECTION_TITLE_GAP: f64 = 6.0;
+const SECTION_TITLE_GAP: f64 = spacing::STANDARD;
 
 /// Row minimum height and insets.
 const ROW_MIN_HEIGHT: f64 = 44.0;
-const ROW_VERTICAL_INSET: f64 = 10.0;
-pub(crate) const ROW_HORIZONTAL_INSET: f64 = 10.0;
+const ROW_VERTICAL_INSET: f64 = spacing::MEDIUM;
+pub(crate) const ROW_HORIZONTAL_INSET: f64 = spacing::MEDIUM;
 
 /// Gap between a row's labels and its control, and between the title and the description.
 const ROW_SPACING: f64 = spacing::LARGE;
 const ROW_LABEL_SPACING: f64 = spacing::TIGHT;
 
 /// Extra leading inset of rows nested under another row.
-pub(crate) const NESTED_ROW_INDENT: f64 = 22.0;
+pub(crate) const NESTED_ROW_INDENT: f64 = spacing::SECTION;
 
 /// Section heading icon size and its gap to the heading text.
 const SECTION_ICON_SIZE: f64 = 16.0;
-const SECTION_ICON_GAP: f64 = 6.0;
+const SECTION_ICON_GAP: f64 = spacing::STANDARD;
 
 /// Switches use the small size, as in the system's settings.
 const SWITCH_SIZE: NSControlSize = NSControlSize::Small;

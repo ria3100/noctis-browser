@@ -27,7 +27,7 @@ use crate::window::toolbar_button::{ButtonToolbarItem, TOOLBAR_BUTTON_HEIGHT, To
 const TOOLBAR_BUTTON_SPACING: f64 = spacing::TIGHT;
 
 /// Slightly wider gap between the sidebar and back buttons, in points.
-const SIDEBAR_BUTTON_SPACING: f64 = 5.0;
+const SIDEBAR_BUTTON_SPACING: f64 = spacing::SMALL;
 
 /// Gap between the "…" button and its menu, in points.
 pub(crate) const MORE_MENU_GAP: f64 = spacing::SMALL;

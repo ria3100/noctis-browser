@@ -50,7 +50,7 @@ const PANEL_WIDTH: f64 = 340.0;
 
 const PANEL_PADDING: f64 = spacing::MEDIUM;
 
-const PANEL_ROW_SPACING: f64 = 10.0;
+const PANEL_ROW_SPACING: f64 = spacing::STANDARD;
 
 const PANEL_ICON_SIZE: f64 = 32.0;
 

@@ -18,6 +18,7 @@ use crate::cocoa::WebViewExt;
 use crate::site_permissions::{self, Permission};
 use crate::space::{DataScope, ProfileId};
 use crate::ui::form;
+use crate::ui::tokens::spacing;
 
 const PERMISSIONS: [Permission; 5] = [
     Permission::Camera,
@@ -28,7 +29,7 @@ const PERMISSIONS: [Permission; 5] = [
 ];
 
 const POPUP_WIDTH: f64 = 140.0;
-const ROW_SPACING: f64 = 6.0;
+const ROW_SPACING: f64 = spacing::STANDARD;
 /// Width of the sheet's accessory view.
 const WIDTH: f64 = 300.0;
 

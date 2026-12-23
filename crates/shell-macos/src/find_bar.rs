@@ -21,7 +21,7 @@ use objc2_foundation::{NSArray, NSEdgeInsets, NSPoint, NSRect, NSSize, NSString}
 pub const WIDTH: f64 = 392.0;
 pub const HEIGHT: f64 = 40.0;
 /// Inset from the page's top-right corner.
-pub const MARGIN: f64 = 10.0;
+pub const MARGIN: f64 = spacing::MEDIUM;
 /// Capsule shape, matching macOS 26 toolbar buttons.
 const CORNER_RADIUS: f64 = radius::capsule(HEIGHT);
 const FIELD_WIDTH: f64 = 190.0;
@@ -111,9 +111,9 @@ pub fn make(
     stack.setSpacing(spacing::STANDARD);
     stack.setEdgeInsets(NSEdgeInsets {
         top: 0.0,
-        left: 10.0,
+        left: spacing::MEDIUM,
         bottom: 0.0,
-        right: 14.0,
+        right: spacing::MEDIUM,
     });
     stack.setTranslatesAutoresizingMaskIntoConstraints(false);
     content.addSubview(&stack);

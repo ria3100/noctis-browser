@@ -80,7 +80,7 @@ const PADDING: f64 = spacing::STANDARD;
 const INPUT_MARGIN: f64 = spacing::MEDIUM;
 
 /// Inset of the text inside the input (sides and top), in points.
-const INPUT_TEXT_INSET: f64 = 10.0;
+const INPUT_TEXT_INSET: f64 = spacing::MEDIUM;
 
 const INPUT_CORNER_RADIUS: f64 = radius::PANEL;
 

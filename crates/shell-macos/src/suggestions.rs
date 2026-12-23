@@ -24,7 +24,7 @@ use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 /// Maximum number of suggestions shown.
 pub const LIMIT: usize = 8;
 const ROW_HEIGHT: f64 = 30.0;
-const PADDING: f64 = 6.0;
+const PADDING: f64 = spacing::SMALL;
 /// Gap between the address bar and the list.
 const GAP: f64 = spacing::SMALL;
 const CORNER_RADIUS: f64 = radius::PANEL;
@@ -174,7 +174,7 @@ impl SuggestionRow {
             mtm,
         );
         text.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-        text.setSpacing(6.0);
+        text.setSpacing(spacing::STANDARD);
         // Truncate the URL first when narrow.
         url.setContentCompressionResistancePriority_forOrientation(
             200.0,

@@ -64,7 +64,9 @@ pub(crate) const SIDEBAR_PADDING: f64 = spacing::STANDARD;
 
 pub(crate) const TAB_ROW_HEIGHT: f64 = 32.0;
 
-pub(super) const TAB_ICON_LEADING: f64 = 10.0;
+/// Centers favicons in the compact sidebar; headers and the New Tab row line up with it.
+pub(super) const TAB_ICON_LEADING: f64 =
+    (SIDEBAR_COMPACT_WIDTH - FAVICON_SIZE) / 2.0 - SIDEBAR_PADDING;
 
 pub(crate) const FAVICON_SIZE: f64 = 16.0;
 

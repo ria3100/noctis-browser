@@ -18,6 +18,7 @@ use super::settings_window::{Pane, Row, Section};
 use crate::agent_prompts::{self, PromptDelivery, PromptTarget, QuickPrompt};
 use crate::cocoa::button;
 use crate::ui::secondary_symbol_button;
+use crate::ui::tokens::spacing;
 
 const DESCRIPTION_MAX_CHARS: usize = 60;
 
@@ -124,7 +125,7 @@ impl WindowController {
         let mtm = self.mtm();
         let tag = isize::try_from(index).unwrap_or(0);
         let controls = NSStackView::new(mtm);
-        controls.setSpacing(6.0);
+        controls.setSpacing(spacing::STANDARD);
         let up = secondary_symbol_button(
             mtm,
             "chevron.up",

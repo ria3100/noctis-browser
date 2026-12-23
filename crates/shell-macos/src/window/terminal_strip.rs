@@ -34,7 +34,7 @@ const STRIP_SPACING: f64 = spacing::SMALL;
 
 const ITEM_PADDING: f64 = spacing::STANDARD;
 
-const ITEM_ICON_GAP: f64 = 6.0;
+const ITEM_ICON_GAP: f64 = spacing::STANDARD;
 
 /// Gap between the title and the close-button/busy-dot slot.
 const ITEM_ACCESSORY_GAP: f64 = spacing::SMALL;

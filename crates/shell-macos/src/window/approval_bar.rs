@@ -24,7 +24,7 @@ use crate::ui::tokens::{radius, spacing};
 const HEIGHT: f64 = 40.0;
 const MAX_WIDTH: f64 = 640.0;
 /// Inset from the page's top edge and sides.
-const MARGIN: f64 = 10.0;
+const MARGIN: f64 = spacing::MEDIUM;
 const CORNER_RADIUS: f64 = radius::capsule(HEIGHT);
 const SYMBOL: &str = "hand.raised.fill";
 /// Seconds the buttons ignore clicks after a confirmation appears in the bar, so a click meant
@@ -233,7 +233,7 @@ fn make(mtm: MainThreadMarker, target: &WindowController) -> ApprovalBar {
     stack.setSpacing(spacing::STANDARD);
     stack.setEdgeInsets(NSEdgeInsets {
         top: 0.0,
-        left: 14.0,
+        left: spacing::MEDIUM,
         bottom: 0.0,
         right: spacing::STANDARD,
     });

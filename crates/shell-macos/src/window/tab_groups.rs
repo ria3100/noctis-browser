@@ -30,7 +30,7 @@ const FOLDERS_VERSION: u32 = 1;
 
 /// Folder header height, also used as the indent of tabs in a folder.
 pub(crate) const FOLDER_HEADER_HEIGHT: f64 = 28.0;
-pub(crate) const FOLDER_INDENT: f64 = 14.0;
+pub(crate) const FOLDER_INDENT: f64 = spacing::LARGE;
 
 const NAME_FIELD_WIDTH: f64 = 260.0;
 
@@ -449,9 +449,10 @@ impl WindowController {
                 .constraintEqualToConstant(FOLDER_HEADER_HEIGHT),
             view.widthAnchor()
                 .constraintEqualToAnchor(&tab_list.widthAnchor()),
-            stack
-                .leadingAnchor()
-                .constraintEqualToAnchor_constant(&content.leadingAnchor(), 10.0),
+            stack.leadingAnchor().constraintEqualToAnchor_constant(
+                &content.leadingAnchor(),
+                super::sidebar::TAB_ICON_LEADING,
+            ),
             stack
                 .trailingAnchor()
                 .constraintLessThanOrEqualToAnchor_constant(

@@ -107,14 +107,14 @@ pub(crate) const ADDRESS_BAR_MAX_WIDTH: f64 = 640.0;
 /// items, so toolbar.rs puts it in a container it can overflow.
 pub(crate) const ADDRESS_BAR_HEIGHT: f64 = 24.0;
 
-pub(crate) const ADDRESS_BAR_PADDING: f64 = 10.0;
+pub(crate) const ADDRESS_BAR_PADDING: f64 = spacing::STANDARD;
 
 pub(crate) const PRIVATE_ADDRESS_BAR_ALPHA: f64 = 0.35;
 
 /// Gap between the right edge and the bookmark star.
-pub(crate) const BOOKMARK_BUTTON_INSET: f64 = 6.0;
+pub(crate) const BOOKMARK_BUTTON_INSET: f64 = spacing::SMALL;
 
-const TRAILING_BUTTON_SPACING: f64 = 6.0;
+const TRAILING_BUTTON_SPACING: f64 = spacing::SMALL;
 
 /// Shown only on pages with a password field.
 const PASSWORD_SYMBOL: &str = "key";

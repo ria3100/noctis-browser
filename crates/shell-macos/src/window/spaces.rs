@@ -44,7 +44,7 @@ const SPACE_GAP: f64 = spacing::SECTION;
 /// Spacing above a header right after a collapsed space's header.
 const COLLAPSED_SPACE_GAP: f64 = spacing::SMALL;
 /// From the header's leading edge to its name, and to its initial in the narrow sidebar.
-pub(crate) const HEADER_LEADING: f64 = 10.0;
+pub(crate) const HEADER_LEADING: f64 = super::sidebar::TAB_ICON_LEADING;
 /// The size of the name, a little smaller than tab titles; New Tab rows use it too.
 pub(crate) const HEADER_FONT_SIZE: f64 = 12.0;
 /// The chevron's symbol size, which matches the name's size.
@@ -52,7 +52,7 @@ const CHEVRON_SYMBOL_SIZE: f64 = 9.0;
 /// Between the name and the chevron.
 const CHEVRON_GAP: f64 = spacing::SMALL;
 /// From the chevron to the dot, the least room left between them.
-const DOT_GAP: f64 = 6.0;
+const DOT_GAP: f64 = spacing::STANDARD;
 /// From the header's trailing edge to the center of its dot: where tab rows center theirs.
 const DOT_CENTER_TRAILING: f64 = 16.0;
 /// How far the pointer may move between press and release for the press to count as a click.
@@ -72,7 +72,7 @@ const EDITOR_KEY_NOTE_GAP: f64 = spacing::SMALL;
 
 /// Size of the "?" button beside a key field, and its distance from the field.
 const EDITOR_HELP_SIZE: f64 = 16.0;
-const EDITOR_HELP_GAP: f64 = 6.0;
+const EDITOR_HELP_GAP: f64 = spacing::STANDARD;
 
 /// Tag of the New Profile item in the profile pop-up of the New Space sheet.
 const NEW_PROFILE_TAG: isize = -1;

@@ -26,7 +26,7 @@ use crate::{find_bar, terminal};
 /// Gap between the page panel and the window edges, chat and terminal.
 pub(crate) const PAGE_MARGIN: f64 = spacing::STANDARD;
 
-const TERMINAL_INSET: f64 = 6.0;
+const TERMINAL_INSET: f64 = spacing::STANDARD;
 
 pub(crate) const TERMINAL_DEFAULT_HEIGHT: f64 = 280.0;
 

@@ -25,9 +25,9 @@ pub(crate) mod radius {
 pub(crate) mod spacing {
     /// Between a label and its description, or between buttons in a cluster.
     pub(crate) const TIGHT: f64 = 2.0;
-    /// Between an icon or accessory and what it belongs to.
+    /// Between a small accessory (a dot, a chevron, a badge) and what it belongs to.
     pub(crate) const SMALL: f64 = 4.0;
-    /// Between controls and rows, and the padding of rows and small panels.
+    /// Between an icon and its text, between controls and rows, and the padding of rows.
     pub(crate) const STANDARD: f64 = 8.0;
     /// The padding of panels and popovers.
     pub(crate) const MEDIUM: f64 = 12.0;

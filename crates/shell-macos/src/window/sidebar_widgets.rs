@@ -45,8 +45,8 @@ const WIDGET_SPACING: f64 = spacing::STANDARD;
 const WIDGET_CORNER_RADIUS: f64 = radius::PANEL;
 const WIDGET_FILL_ALPHA: f64 = 0.06;
 
-const WIDGET_INSET: f64 = 10.0;
-const WIDGET_ROW_SPACING: f64 = 6.0;
+const WIDGET_INSET: f64 = spacing::MEDIUM;
+const WIDGET_ROW_SPACING: f64 = spacing::STANDARD;
 
 const WIDGET_TITLE_FONT_SIZE: f64 = 12.0;
 const WIDGET_DETAIL_FONT_SIZE: f64 = 10.0;
@@ -1280,7 +1280,7 @@ impl WindowController {
             .enumerate()
             .map(|(index, (kind, on))| {
                 let controls = NSStackView::new(mtm);
-                controls.setSpacing(6.0);
+                controls.setSpacing(spacing::STANDARD);
                 let up = self.widget_button(
                     "chevron.up",
                     &tr!("sidebar-widget-move-up"),
@@ -1356,7 +1356,7 @@ impl WindowController {
         let mtm = self.mtm();
         let line_tag = isize::try_from(index).unwrap_or(0);
         let controls = NSStackView::new(mtm);
-        controls.setSpacing(6.0);
+        controls.setSpacing(spacing::STANDARD);
         let field = NSTextField::textFieldWithString(&NSString::from_str(&line.format), mtm);
         field.setPlaceholderString(Some(&NSString::from_str(&tr!(
             "sidebar-clock-format-placeholder"

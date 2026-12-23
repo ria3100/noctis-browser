@@ -20,7 +20,7 @@ use crate::ui::tokens::{radius, spacing};
 
 const HEIGHT: f64 = 32.0;
 /// Inset from the page's top edge.
-const MARGIN: f64 = 10.0;
+const MARGIN: f64 = spacing::MEDIUM;
 const CORNER_RADIUS: f64 = radius::capsule(HEIGHT);
 const DONE_SYMBOL: &str = "checkmark.circle.fill";
 const HINT_SYMBOL: &str = "info.circle.fill";
@@ -165,12 +165,12 @@ fn make(mtm: MainThreadMarker) -> CopyNotice {
     let stack = NSStackView::stackViewWithViews(&NSArray::from_retained_slice(&views), mtm);
     stack.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
     stack.setAlignment(NSLayoutAttribute::CenterY);
-    stack.setSpacing(6.0);
+    stack.setSpacing(spacing::STANDARD);
     stack.setEdgeInsets(NSEdgeInsets {
         top: 0.0,
         left: spacing::MEDIUM,
         bottom: 0.0,
-        right: 14.0,
+        right: spacing::MEDIUM,
     });
     stack.setTranslatesAutoresizingMaskIntoConstraints(false);
     content.addSubview(&stack);

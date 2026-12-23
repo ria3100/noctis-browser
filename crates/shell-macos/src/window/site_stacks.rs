@@ -606,9 +606,10 @@ impl WindowController {
                 .constraintEqualToAnchor(&tab_list.widthAnchor()),
             icon.widthAnchor().constraintEqualToConstant(FAVICON_SIZE),
             icon.heightAnchor().constraintEqualToConstant(FAVICON_SIZE),
-            stack
-                .leadingAnchor()
-                .constraintEqualToAnchor_constant(&content.leadingAnchor(), 10.0),
+            stack.leadingAnchor().constraintEqualToAnchor_constant(
+                &content.leadingAnchor(),
+                super::sidebar::TAB_ICON_LEADING,
+            ),
             stack
                 .trailingAnchor()
                 .constraintLessThanOrEqualToAnchor_constant(

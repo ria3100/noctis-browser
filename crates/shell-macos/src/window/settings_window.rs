@@ -30,19 +30,20 @@ use crate::ui::tokens::{fill, radius, spacing, text};
 use crate::ui::{FlippedView, secondary_symbol_button, symbol_image};
 
 /// Horizontal inset of the pane list (its width follows the sidebar width when opened).
-const NAV_INSET: f64 = 10.0;
+const NAV_INSET: f64 = spacing::STANDARD;
 
 /// Trailing inset of the close button.
-const NAV_CLOSE_TRAILING: f64 = 14.0;
+const NAV_CLOSE_TRAILING: f64 = spacing::MEDIUM;
 
-/// Top/leading inset and font size of the Settings title.
-const NAV_TITLE_TOP: f64 = 14.0;
-const NAV_TITLE_LEADING: f64 = 18.0;
+/// Top inset and font size of the Settings title; its leading edge lines up with the sidebar's
+/// favicons.
+const NAV_TITLE_TOP: f64 = spacing::MEDIUM;
+const NAV_TITLE_LEADING: f64 = super::sidebar::SIDEBAR_PADDING + super::sidebar::TAB_ICON_LEADING;
 const NAV_TITLE_FONT_SIZE: f64 = text::HEADING;
 
 /// Gaps above and below the search field.
 const NAV_SEARCH_TOP: f64 = spacing::MEDIUM;
-const NAV_SEARCH_BOTTOM: f64 = 10.0;
+const NAV_SEARCH_BOTTOM: f64 = spacing::STANDARD;
 
 /// Followed by the pane slug.
 const SETTINGS_URL_PREFIX: &str = "noctis://settings";
@@ -52,19 +53,19 @@ const NAV_ROW_HEIGHT: f64 = 30.0;
 const NAV_ROW_SPACING: f64 = spacing::TIGHT;
 
 /// Insets of the right side.
-const PANE_INSET: f64 = 28.0;
+const PANE_INSET: f64 = spacing::SECTION;
 const PANE_TOP: f64 = spacing::SECTION;
 
 /// Pane title font size and card spacing.
 const PANE_TITLE_FONT_SIZE: f64 = 20.0;
-const SECTION_SPACING: f64 = 22.0;
+const SECTION_SPACING: f64 = spacing::SECTION;
 
 /// Cards fill the right side's width between these.
 const CARD_MIN_WIDTH: f64 = 480.0;
 const CARD_MAX_WIDTH: f64 = 680.0;
 
 /// Gap between the site permission defaults and the table below them.
-const PERMISSIONS_DEFAULTS_GAP: f64 = 14.0;
+const PERMISSIONS_DEFAULTS_GAP: f64 = spacing::LARGE;
 
 /// Highlight of an item found by search or opened by a link: fill opacity, corner radius,
 /// how long it stays and how long it fades.

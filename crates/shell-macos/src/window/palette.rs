@@ -584,7 +584,7 @@ impl Palette {
         let stack =
             NSStackView::stackViewWithViews(&objc2_foundation::NSArray::from_slice(&views), mtm);
         stack.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-        stack.setSpacing(10.0);
+        stack.setSpacing(spacing::STANDARD);
         stack.setEdgeInsets(objc2_foundation::NSEdgeInsets {
             top: 0.0,
             left: spacing::MEDIUM,

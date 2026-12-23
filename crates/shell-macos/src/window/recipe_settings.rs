@@ -26,6 +26,7 @@ use crate::agent::{self, SessionId};
 use crate::agent_recipes::{self, HOUR_INTERVALS, LocalNow, Recipe, Schedule};
 use crate::cocoa::{TargetAction as _, button};
 use crate::space::SpaceId;
+use crate::ui::tokens::spacing;
 
 /// Prompt length shown in the list description, in characters.
 const DESCRIPTION_MAX_CHARS: usize = 50;
@@ -380,7 +381,7 @@ impl WindowController {
         let mtm = self.mtm();
         let tag = isize::try_from(index).unwrap_or(0);
         let controls = NSStackView::new(mtm);
-        controls.setSpacing(6.0);
+        controls.setSpacing(spacing::STANDARD);
         for (title, action) in [
             (run, sel!(runRecipeAt:)),
             (tr!("recipes-edit"), sel!(editRecipe:)),

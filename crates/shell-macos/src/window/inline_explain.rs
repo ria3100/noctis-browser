@@ -29,10 +29,11 @@ use objc2_web_kit::WKWebView;
 use super::WindowController;
 use crate::assistant;
 use crate::cocoa::{WebViewExt, button};
+use crate::ui::tokens::spacing;
 
 /// Popover content width and padding, in points.
 const POPOVER_WIDTH: f64 = 360.0;
-const POPOVER_PADDING: f64 = 14.0;
+const POPOVER_PADDING: f64 = spacing::MEDIUM;
 
 /// Maximum characters of selection sent to the model.
 const MAX_CHARS: usize = 2000;
@@ -101,7 +102,7 @@ impl WindowController {
             NSStackView::stackViewWithViews(&objc2_foundation::NSArray::from_slice(&views), mtm);
         stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
         stack.setAlignment(objc2_app_kit::NSLayoutAttribute::Leading);
-        stack.setSpacing(10.0);
+        stack.setSpacing(spacing::STANDARD);
         stack.setEdgeInsets(NSEdgeInsets {
             top: POPOVER_PADDING,
             left: POPOVER_PADDING,

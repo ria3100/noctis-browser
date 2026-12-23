@@ -50,7 +50,7 @@ const BOTTOM_HEIGHT: f64 = 64.0;
 
 /// Step dots: diameter, spacing, and vertical center.
 const DOT_SIZE: f64 = 7.0;
-const DOT_SPACING: f64 = 10.0;
+const DOT_SPACING: f64 = spacing::STANDARD;
 const DOT_CENTER_Y: f64 = 30.0;
 const DOT_INACTIVE_ALPHA: f64 = 0.25;
 
