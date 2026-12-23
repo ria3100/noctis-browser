@@ -121,6 +121,34 @@ cp "$icon_out/Assets.car" "$icon_out/AppIcon.icns" "$contents/Resources/"
 # Noctis's license and the third-party licenses (Help > Third-Party Licenses opens them).
 cp LICENSE licenses/ThirdPartyLicenses.html licenses/RustStandardLibrary.html "$contents/Resources/"
 
+# The terminal's files: Ghostty's shell integration and terminfo from the libghostty build (libghostty
+# finds terminfo at ghostty/../terminfo) and Noctis's own color themes. Ghostty's themes are not
+# distributed (their licenses vary or are unknown).
+ghostty_share="${NOCTIS_LIBGHOSTTY_DIR:-$root/target/libghostty}/share"
+for required in ghostty/shell-integration/bash/ghostty.bash ghostty/shell-integration/zsh/.zshenv \
+    ghostty/shell-integration/zsh/ghostty-integration terminfo/78/xterm-ghostty; do
+    if [[ ! -f "$ghostty_share/$required" ]]; then
+        echo "error: $ghostty_share/$required not found; run scripts/build-libghostty.sh" >&2
+        exit 1
+    fi
+done
+resources="$contents/Resources"
+rm -rf "$resources/ghostty" "$resources/terminfo" "$resources/terminal-themes"
+copy_tree() { ditto --norsrc --noextattr --noacl "$1" "$2"; }
+copy_tree "$ghostty_share/ghostty/shell-integration" "$resources/ghostty/shell-integration"
+copy_tree "$ghostty_share/terminfo" "$resources/terminfo"
+copy_tree "$root/crates/shell-macos/terminal-themes" "$resources/terminal-themes"
+if [[ -e "$resources/ghostty/themes" || ! -f "$resources/ghostty/shell-integration/zsh/.zshenv" ]]; then
+    echo "error: unexpected terminal files in $resources/ghostty" >&2
+    exit 1
+fi
+while IFS= read -r link; do
+    if [[ "$(readlink "$link")" == /* ]]; then
+        echo "error: $link points outside the app" >&2
+        exit 1
+    fi
+done < <(find "$resources/ghostty" "$resources/terminfo" "$resources/terminal-themes" -type l)
+
 # One .lproj per UI language so macOS knows the app's localizations (the UI language follows them);
 # each holds the translated permission descriptions.
 rm -rf "$contents/Resources"/*.lproj

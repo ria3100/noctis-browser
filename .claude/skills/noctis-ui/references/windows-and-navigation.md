@@ -269,7 +269,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
 - Open/close animates over `TERMINAL_ANIMATION_DURATION` (0.25 s). Height is saved in settings.
 - The backdrop uses the same blur as the agent column, with tint at 5% when active and 10% when inactive
   (`BACKDROP_ACTIVE_TINT_ALPHA` and `BACKDROP_INACTIVE_TINT_ALPHA` in `terminal.rs`).
-  The terminal colors come from the Ghostty config and assume a dark background, so the backdrop always uses the dark appearance regardless of theme.
+  The backdrop follows the terminal panel's appearance (the terminal theme setting; Light uses Noctis's light colors in `terminal-themes/`).
   Inside Noctis only, Ghostty's `background-opacity` is overridden to 0 so this backdrop shows through (the user's config file is not modified).
 
 ## 5. Agent column (right side)

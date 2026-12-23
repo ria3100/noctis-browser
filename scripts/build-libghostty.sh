@@ -40,6 +40,7 @@ rm -rf "$out"
 mkdir -p "$out/lib" "$out/include" "$out/share"
 cp "$src/macos/GhosttyKit.xcframework/macos-arm64/libghostty-internal.a" "$out/lib/libghostty.a"
 cp "$src/include/ghostty.h" "$out/include/"
-# Shell integration, terminfo and themes (referenced via GHOSTTY_RESOURCES_DIR).
+# Shell integration, terminfo and themes (referenced via GHOSTTY_RESOURCES_DIR by debug builds run outside
+# the app; scripts/bundle.sh copies all but the themes into the app).
 cp -R "$src/zig-out/share/ghostty" "$src/zig-out/share/terminfo" "$out/share/"
 echo "libghostty $GHOSTTY_VERSION -> $out"

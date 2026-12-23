@@ -1,0 +1,28 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+#
+# Terminal colors for the Light setting and the light side of System.
+
+background = #fbfbfc
+foreground = #23262b
+cursor-color = #23262b
+cursor-text = #fbfbfc
+selection-background = #c9dcf7
+selection-foreground = #23262b
+palette = 0=#2a2d33
+palette = 1=#b42a2f
+palette = 2=#2c7a33
+palette = 3=#8a6100
+palette = 4=#2457c5
+palette = 5=#8f3ca6
+palette = 6=#137485
+palette = 7=#d4d6da
+palette = 8=#6a6f78
+palette = 9=#c4373c
+palette = 10=#2f8233
+palette = 11=#946900
+palette = 12=#3863d0
+palette = 13=#9d47b3
+palette = 14=#177c8c
+palette = 15=#eceef1

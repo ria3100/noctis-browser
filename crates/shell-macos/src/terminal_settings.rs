@@ -20,10 +20,6 @@ const DEFAULTS_NOTIFY: &str = "TerminalNotifyFinished";
 const DEFAULTS_PREVENT_SLEEP: &str = "TerminalPreventSleep";
 const DEFAULTS_RESTORE_CONTENT: &str = "TerminalRestoreContent";
 
-/// Ghostty themes used when no theme name is set and the colors must suit a light background.
-const DEFAULT_LIGHT_THEME: &str = "Builtin Light";
-const DEFAULT_DARK_THEME: &str = "Builtin Dark";
-
 /// Font size choices in points; 0 keeps the Ghostty config.
 pub(crate) const FONT_SIZES: [u32; 11] = [0, 10, 11, 12, 13, 14, 15, 16, 18, 20, 24];
 
@@ -180,8 +176,7 @@ pub(crate) fn set_prevent_sleep(on: bool) {
 /// Ghostty configuration lines for the current settings, loaded after the user's config files.
 pub(crate) fn config_overrides() -> String {
     overrides(&Values {
-        theme: theme(),
-        theme_name: theme_name(),
+        theme: crate::terminal_themes::theme_value(theme(), &theme_name()),
         font_family: font_family(),
         font_size: font_size(),
         scrollback_megabytes: scrollback_megabytes(),
@@ -190,8 +185,8 @@ pub(crate) fn config_overrides() -> String {
 }
 
 struct Values {
-    theme: Theme,
-    theme_name: String,
+    /// The `theme` value, if any.
+    theme: Option<String>,
     font_family: String,
     font_size: u32,
     scrollback_megabytes: u32,
@@ -206,18 +201,7 @@ fn overrides(values: &Values) -> String {
         "keybind = ctrl+tab=unbind".to_owned(),
         "keybind = ctrl+shift+tab=unbind".to_owned(),
     ];
-    let theme = if values.theme_name.is_empty() {
-        match values.theme {
-            Theme::Dark => None,
-            Theme::Light => Some(DEFAULT_LIGHT_THEME.to_owned()),
-            Theme::System => Some(format!(
-                "light:{DEFAULT_LIGHT_THEME},dark:{DEFAULT_DARK_THEME}"
-            )),
-        }
-    } else {
-        Some(values.theme_name.clone())
-    };
-    if let Some(theme) = theme {
+    if let Some(theme) = &values.theme {
         lines.push(format!("theme = {theme}"));
     }
     if !values.font_family.is_empty() {
@@ -251,8 +235,7 @@ mod tests {
 
     fn values() -> Values {
         Values {
-            theme: Theme::Dark,
-            theme_name: String::new(),
+            theme: None,
             font_family: String::new(),
             font_size: 0,
             scrollback_megabytes: 0,
@@ -269,23 +252,12 @@ mod tests {
     }
 
     #[test]
-    fn light_and_system_pick_matching_themes_unless_named() {
-        let light = Values {
-            theme: Theme::Light,
+    fn writes_the_theme() {
+        let text = overrides(&Values {
+            theme: Some("light:/a,dark:/b".to_owned()),
             ..values()
-        };
-        assert!(overrides(&light).contains("theme = Builtin Light\n"));
-        let system = Values {
-            theme: Theme::System,
-            ..values()
-        };
-        assert!(overrides(&system).contains("theme = light:Builtin Light,dark:Builtin Dark\n"));
-        let named = Values {
-            theme: Theme::Light,
-            theme_name: "Nord".to_owned(),
-            ..values()
-        };
-        assert!(overrides(&named).contains("theme = Nord\n"));
+        });
+        assert!(text.contains("theme = light:/a,dark:/b\n"));
     }
 
     #[test]

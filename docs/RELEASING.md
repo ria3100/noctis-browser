@@ -19,7 +19,7 @@ The identity and the profile name stay outside the repository. Pass them as envi
 
 1. Set the version in `[workspace.package]` of `Cargo.toml`, update `packaging/homebrew/noctis.rb`'s
    `version`, commit, and make sure the work tree is clean.
-2. If dependencies changed, run `nix develop -c scripts/licenses.sh` and commit the result
+2. If dependencies changed (including `GHOSTTY_VERSION`), run `nix develop -c scripts/licenses.sh` and commit the result
    (`scripts/bundle.sh` stops while it is out of date).
 3. Build, sign, notarize and check the disk image:
 
@@ -42,5 +42,13 @@ The identity and the profile name stay outside the repository. Pass them as envi
 
 - Changing the bundle ID (`BUNDLE_ID` in `crates/agent-bridge/src/main.rs`) after a release separates
   users' settings, site data and permissions from the earlier builds.
+- `scripts/bundle.sh` copies Ghostty's shell integration and terminfo from the libghostty build into
+  `Contents/Resources/ghostty` and `Contents/Resources/terminfo`, and Noctis's terminal colors
+  (`crates/shell-macos/terminal-themes`) into `Contents/Resources/terminal-themes`. It stops if a file is
+  missing or Ghostty's themes end up in the app; Ghostty's themes are not distributed because many have
+  unknown or non-free licenses. The bash and zsh shell integration is GPL-3.0-or-later.
+- `licenses/texts` holds license texts that the Ghostty source tree lacks (GPL-3.0, bash-preexec, simdutf,
+  Dear Bindings), downloaded from each project at the version Ghostty uses. When updating Ghostty, check
+  those versions and replace the texts if they changed.
 - The entitlements are in `crates/shell-macos/Noctis.entitlements`; `scripts/bundle.sh` already signs every
   build with them and the Hardened Runtime, ad hoc.

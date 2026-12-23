@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 SOURCE_URL = "https://github.com/ria3100/noctis-browser"
+ROOT = Path(__file__).resolve().parent.parent
 
 STYLE = """
 :root { color-scheme: light dark; }
@@ -22,7 +23,12 @@ h2 { margin-top: 2.5em; } h3 { margin-bottom: .3em; }
 def read_path(spec, ghostty, zig):
     """Reads a manifest file entry, optionally cut from `from` through `to`."""
     path = spec["path"]
-    full = zig / path[4:] if path.startswith("zig:") else ghostty / path
+    if path.startswith("zig:"):
+        full = zig / path[4:]
+    elif path.startswith("noctis:"):
+        full = ROOT / path[7:]
+    else:
+        full = ghostty / path
     text = full.read_text(encoding="utf-8", errors="replace")
     if "from" in spec:
         start = text.index(spec["from"])
@@ -57,7 +63,8 @@ def rust_section(about, runtime):
 def ghostty_section(manifest, ghostty, zig):
     out = [
         "<h2 id='libghostty'>Terminal (libghostty) and what it includes</h2>",
-        "<p>libghostty is linked statically into Noctis.</p>",
+        "<p>libghostty is linked statically into Noctis. Its shell integration scripts and terminfo "
+        "are included as files in Noctis.app/Contents/Resources (ghostty and terminfo).</p>",
     ]
     missing = []
     for comp in manifest["components"]:

@@ -33,6 +33,9 @@ use objc2_foundation::{
 
 const DIVIDER_HIT_HEIGHT: f64 = 5.0;
 
+/// Folder in Resources holding Ghostty's shell integration; terminfo is next to it.
+const BUNDLED_GHOSTTY_RESOURCES: &str = "ghostty";
+
 /// How often, and how many times, to look for a new shell's terminal device to show restored text.
 const RESTORE_POLL_SECONDS: f64 = 0.01;
 const RESTORE_TRIES: u32 = 200;
@@ -59,24 +62,30 @@ thread_local! {
 static APP: std::sync::atomic::AtomicPtr<c_void> =
     std::sync::atomic::AtomicPtr::new(ptr::null_mut());
 
-/// Points libghostty at shell integration and terminfo. Call at the start of `main`, before
-/// any threads exist.
+/// Points libghostty at shell integration and terminfo (found at `../terminfo` from it): the
+/// copies in the app (scripts/bundle.sh), or the libghostty build for debug builds run outside
+/// the app. Call at the start of `main`, before any threads exist.
 pub fn prepare_environment() {
     if std::env::var_os("GHOSTTY_RESOURCES_DIR").is_some() {
         return;
     }
-    let candidates = [
-        gt::RESOURCES_DIR,
-        Some("/Applications/Ghostty.app/Contents/Resources/ghostty"),
-    ];
-    if let Some(dir) = candidates
+    let bundled = app_resources().map(|dir| dir.join(BUNDLED_GHOSTTY_RESOURCES));
+    let build = gt::RESOURCES_DIR.map(std::path::PathBuf::from);
+    if let Some(dir) = [bundled, build]
         .into_iter()
         .flatten()
-        .find(|dir| std::path::Path::new(dir).is_dir())
+        .find(|dir| dir.join("shell-integration").is_dir())
     {
         // SAFETY: No other threads exist yet (called at the start of `main`).
         unsafe { std::env::set_var("GHOSTTY_RESOURCES_DIR", dir) };
     }
+}
+
+/// The app's Resources folder (the executable's folder when run outside the app).
+pub(crate) fn app_resources() -> Option<std::path::PathBuf> {
+    objc2_foundation::NSBundle::mainBundle()
+        .resourcePath()
+        .map(|path| std::path::PathBuf::from(path.to_string()))
 }
 
 fn runtime_app() -> Option<gt::ghostty_app_t> {

@@ -49,6 +49,7 @@ mod swipe_shadow;
 mod terminal;
 mod terminal_restore;
 mod terminal_settings;
+mod terminal_themes;
 mod tour;
 mod translate;
 mod ui;

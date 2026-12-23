@@ -5,7 +5,8 @@
 #
 # Regenerates the third-party licenses bundled into the app (licenses/ThirdPartyLicenses.html and
 # licenses/RustStandardLibrary.html) from the license files of what the executables include:
-# Rust crates (cargo-about), the Rust standard library, and libghostty's parts (licenses/libghostty.json).
+# Rust crates (cargo-about), the Rust standard library, and libghostty's parts and the terminal files
+# bundled into the app (licenses/libghostty.json).
 # Run in the Nix devShell after scripts/build-libghostty.sh.
 #
 # Usage: scripts/licenses.sh           regenerate
@@ -24,7 +25,7 @@ npm_imports() {
 inputs_hash() {
     {
         cat Cargo.lock Cargo.toml crates/*/Cargo.toml rust-toolchain.toml flake.lock \
-            licenses/about.toml licenses/libghostty.json scripts/licenses.sh scripts/licenses.py
+            licenses/about.toml licenses/libghostty.json licenses/texts/* scripts/licenses.sh scripts/licenses.py
         grep '^GHOSTTY_VERSION=' scripts/build-libghostty.sh
         npm_imports
     } | shasum -a 256 | cut -d' ' -f1
