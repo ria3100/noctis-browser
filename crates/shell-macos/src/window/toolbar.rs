@@ -19,9 +19,9 @@ use objc2_app_kit::{
 use objc2_foundation::{NSArray, NSCopying, NSPoint, NSRect, NSSet, NSSize, NSString};
 
 use crate::ui::symbol_image;
-use crate::ui::tokens::{color, spacing};
+use crate::ui::tokens::spacing;
 use crate::window::WindowController;
-use crate::window::toolbar_button::{ButtonToolbarItem, TOOLBAR_BUTTON_HEIGHT, ToolbarButton};
+use crate::window::toolbar_button::{ButtonToolbarItem, TOOLBAR_BUTTON_HEIGHT, toolbar_button};
 
 /// Spacing between the left buttons, in points (button centers 31 pt apart).
 const TOOLBAR_BUTTON_SPACING: f64 = spacing::TIGHT;
@@ -174,7 +174,7 @@ impl WindowController {
             ),
         ] {
             let image = toolbar_symbol(symbol, &label);
-            let button = ToolbarButton::new(mtm, id, image.as_deref(), &label, self, action);
+            let button = toolbar_button(mtm, id, image.as_deref(), &label, self, action);
             stack.addArrangedSubview(&button);
             if id == ITEM_SIDEBAR {
                 stack.setCustomSpacing_afterView(SIDEBAR_BUTTON_SPACING, &button);
@@ -193,7 +193,7 @@ impl WindowController {
         let mtm = self.mtm();
         let label = tr!("window-agent");
         let image = toolbar_symbol(CHAT_SYMBOL, &label);
-        let button = ToolbarButton::new(
+        let button = toolbar_button(
             mtm,
             ITEM_CHAT,
             image.as_deref(),
@@ -212,12 +212,13 @@ impl WindowController {
         let Some(button) = self.ivars().chat_button.get() else {
             return;
         };
-        let (tint, tip) = if self.chat_visible() {
-            (Some(color::accent()), tr!("window-agent-close"))
+        let visible = self.chat_visible();
+        let tip = if visible {
+            tr!("window-agent-close")
         } else {
-            (None, tr!("window-agent-open"))
+            tr!("window-agent-open")
         };
-        button.setContentTintColor(tint.as_deref());
+        button.set_on(visible);
         button.setToolTip(Some(&NSString::from_str(&tip)));
     }
 
@@ -320,7 +321,7 @@ impl WindowController {
         // Same look as the left buttons; the menu pops up below it.
         let more = tr!("window-more");
         let image = toolbar_symbol("ellipsis", &more);
-        let button = ToolbarButton::new(
+        let button = toolbar_button(
             mtm,
             ITEM_MORE,
             image.as_deref(),

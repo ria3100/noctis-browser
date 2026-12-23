@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! A dot standing for a space (or a profile) in the row at the bottom of the sidebar, drawn in a
-//! [`HoverButton`] that is wider than the dot. Its size and brightness show whether its space is
+//! [`IconButton`] that is wider than the dot. Its size and brightness show whether its space is
 //! current, and its color the space's mark.
 
 use std::cell::Cell;
@@ -14,8 +14,8 @@ use objc2::runtime::{AnyObject, Sel};
 use objc2_app_kit::{NSBox, NSBoxType, NSColor, NSLayoutConstraint, NSTitlePosition};
 use objc2_foundation::NSSize;
 
-use super::hover_button::HoverButton;
 use super::tab_activity::{self, Dot};
+use crate::ui::icon_button::IconButton;
 use crate::ui::tokens::color;
 
 const LARGE_SIZE: f64 = 8.0;
@@ -28,7 +28,7 @@ const MARK_ALPHA: f64 = 0.6;
 const RING_WIDTH: f64 = 1.5;
 
 pub(super) struct SpaceDot {
-    pub(super) button: Retained<HoverButton>,
+    pub(super) button: Retained<IconButton>,
     dot: Retained<NSBox>,
     /// The dot's width and height.
     size: [Retained<NSLayoutConstraint>; 2],
@@ -39,7 +39,7 @@ pub(super) struct SpaceDot {
 
 impl SpaceDot {
     pub(super) fn new(mtm: MainThreadMarker, target: &AnyObject, action: Sel) -> Self {
-        let button = HoverButton::new_empty(mtm, target, action);
+        let button = IconButton::new_empty(mtm, target, action);
         let dot = NSBox::new(mtm);
         dot.setBoxType(NSBoxType::Custom);
         dot.setTitlePosition(NSTitlePosition::NoTitle);

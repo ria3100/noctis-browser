@@ -4,7 +4,7 @@
 
 //! Keeps the background of the sidebar's clickable rows under the pointer: tab rows, space headers
 //! that switch spaces, folder and site group headers, and the New Tab rows. Small buttons use
-//! `HoverButton` instead.
+//! `IconButton` instead.
 //!
 //! Rows are checked against the pointer whenever one reports it entered or left, the list is
 //! rearranged or scrolled, a menu closes or the window's key state changes, so a background never

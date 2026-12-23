@@ -42,8 +42,8 @@ const TITLE_CLEAR_INSET_WITH_AUDIO: f64 = 48.0;
 const CLOSE_TRAILING: f64 = 5.0;
 /// Gap between the audio button and the close button.
 const AUDIO_GAP: f64 = spacing::TIGHT;
+use crate::ui::icon_button::{self, IconButton};
 use crate::window::fading_title::FadingTitle;
-use crate::window::hover_button::{HOVER_BUTTON_SIZE, HoverButton};
 use crate::window::{TabId, WindowController, controller_for_view};
 
 pub(crate) const SIDEBAR_WIDTH: f64 = 240.0;
@@ -186,11 +186,11 @@ pub(crate) struct TabRow {
     pub(crate) background: Retained<TabRowView>,
     pub(crate) icon: Retained<NSImageView>,
     pub(crate) title: Retained<FadingTitle>,
-    pub(crate) audio: Retained<HoverButton>,
-    pub(crate) close: Retained<HoverButton>,
+    pub(crate) audio: Retained<IconButton>,
+    pub(crate) close: Retained<IconButton>,
     /// Compact-mode close badge shown over the favicon's top-left on hover.
     pub(crate) compact_close: Retained<NSBox>,
-    pub(crate) compact_close_button: Retained<HoverButton>,
+    pub(crate) compact_close_button: Retained<IconButton>,
     pub(crate) busy: Retained<NSBox>,
     /// Favicon leading inset; tabs in folders are indented.
     pub(crate) indent: Retained<objc2_app_kit::NSLayoutConstraint>,
@@ -504,9 +504,9 @@ impl WindowController {
         }
     }
 
-    fn make_tab_close_button(&self) -> Retained<HoverButton> {
+    fn make_tab_close_button(&self) -> Retained<IconButton> {
         let label = tr!("sidebar-close-tab");
-        let close = HoverButton::new(self.mtm(), &label, self, sel!(closeTabRow:));
+        let close = IconButton::new(self.mtm(), &label, self, sel!(closeTabRow:));
         close.setImage(row_symbol("xmark", &label).as_deref());
         close.setSymbolConfiguration(Some(
             &NSImageSymbolConfiguration::configurationWithPointSize_weight(
@@ -516,19 +516,19 @@ impl WindowController {
             ),
         ));
         for side in [close.widthAnchor(), close.heightAnchor()] {
-            side.constraintEqualToConstant(HOVER_BUTTON_SIZE)
+            side.constraintEqualToConstant(icon_button::SIZE)
                 .setActive(true);
         }
         close
     }
 
-    fn make_tab_audio_button(&self) -> Retained<HoverButton> {
+    fn make_tab_audio_button(&self) -> Retained<IconButton> {
         let label = tr!("sidebar-media-mute");
-        let audio = HoverButton::new(self.mtm(), &label, self, sel!(toggleTabMute:));
+        let audio = IconButton::new(self.mtm(), &label, self, sel!(toggleTabMute:));
         audio.setImage(row_symbol("speaker.wave.2.fill", &label).as_deref());
         audio.setHidden(true);
         for side in [audio.widthAnchor(), audio.heightAnchor()] {
-            side.constraintEqualToConstant(HOVER_BUTTON_SIZE)
+            side.constraintEqualToConstant(icon_button::SIZE)
                 .setActive(true);
         }
         audio
@@ -538,7 +538,7 @@ impl WindowController {
         &self,
         content: &NSView,
         icon: &NSView,
-    ) -> (Retained<NSBox>, Retained<HoverButton>) {
+    ) -> (Retained<NSBox>, Retained<IconButton>) {
         let mtm = self.mtm();
         let badge = NSBox::new(mtm);
         badge.setBoxType(NSBoxType::Custom);
@@ -551,7 +551,7 @@ impl WindowController {
         badge.setTranslatesAutoresizingMaskIntoConstraints(false);
         badge.setHidden(true);
         let label = tr!("sidebar-close-tab");
-        let button = HoverButton::new_empty(mtm, self, sel!(closeTabRow:));
+        let button = IconButton::new_empty(mtm, self, sel!(closeTabRow:));
         button.setImage(ui::symbol_image("xmark", &label).as_deref());
         let configuration = NSImageSymbolConfiguration::configurationWithPointSize_weight(
             COMPACT_CLOSE_SYMBOL_SIZE,

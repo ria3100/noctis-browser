@@ -25,7 +25,7 @@ use objc2_foundation::{NSEdgeInsets, NSPoint, NSRect, NSRectEdge, NSSize, NSStri
 
 use super::WindowController;
 use super::toolbar::toolbar_symbol;
-use super::toolbar_button::{ButtonToolbarItem, ToolbarButton};
+use super::toolbar_button::{ButtonToolbarItem, toolbar_button};
 use crate::downloads::{self, Entry};
 use crate::ui::tokens::{color, spacing};
 
@@ -139,7 +139,7 @@ impl WindowController {
         let mtm = self.mtm();
         let label = tr!("downloads-toolbar");
         let image = toolbar_symbol(IDLE_SYMBOL, &label);
-        let button = ToolbarButton::new(
+        let button = toolbar_button(
             mtm,
             ITEM_DOWNLOADS,
             image.as_deref(),

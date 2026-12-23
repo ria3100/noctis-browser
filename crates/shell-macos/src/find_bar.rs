@@ -8,6 +8,7 @@ use crate::cocoa::TargetAction;
 use std::fmt::Write;
 
 use crate::ui::FloatingGlass;
+use crate::ui::icon_button::{self, IconButton};
 use crate::ui::tokens::{color, radius, spacing};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
@@ -36,7 +37,7 @@ pub struct FindBar {
     /// e.g. "3 / 12" or "Not found".
     pub count: Retained<NSTextField>,
     /// Match case toggle.
-    pub case_sensitive: Retained<objc2_app_kit::NSButton>,
+    pub case_sensitive: Retained<IconButton>,
 }
 
 /// Controls call `findFieldChanged:` / `findCaseSensitiveChanged:` / `findPrevious:` / `findNext:` /
@@ -77,26 +78,33 @@ pub fn make(
         .constraintEqualToConstant(COUNT_WIDTH)
         .setActive(true);
 
-    let button = |symbol: &str, label: &str, action| {
-        let button = crate::ui::symbol_button(mtm, symbol, label, target, action);
-        button.setToolTip(Some(&NSString::from_str(label)));
-        Retained::into_super(Retained::into_super(button))
+    let icon_button = |symbol: &str, label: &str, action| {
+        let button = IconButton::new(mtm, label, target, action);
+        button.setImage(crate::ui::symbol_image(symbol, label).as_deref());
+        for side in [button.widthAnchor(), button.heightAnchor()] {
+            side.constraintEqualToConstant(icon_button::SIZE)
+                .setActive(true);
+        }
+        button
     };
-    let case_label = tr!("window-find-case-sensitive");
-    let case_sensitive = crate::ui::symbol_button(
-        mtm,
+    let button = |symbol: &str, label: &str, action| {
+        Retained::into_super(Retained::into_super(Retained::into_super(icon_button(
+            symbol, label, action,
+        ))))
+    };
+    let case_sensitive = icon_button(
         "textformat",
-        &case_label,
-        target,
+        &tr!("window-find-case-sensitive"),
         sel!(findCaseSensitiveChanged:),
     );
     case_sensitive.setButtonType(objc2_app_kit::NSButtonType::PushOnPushOff);
-    case_sensitive.setToolTip(Some(&NSString::from_str(&case_label)));
     set_case_sensitive(&case_sensitive, false);
     let views: [Retained<NSView>; 6] = [
         Retained::into_super(Retained::into_super(Retained::into_super(field.clone()))),
         Retained::into_super(Retained::into_super(count.clone())),
-        Retained::into_super(Retained::into_super(case_sensitive.clone())),
+        Retained::into_super(Retained::into_super(Retained::into_super(
+            case_sensitive.clone(),
+        ))),
         button(
             "chevron.up",
             &tr!("window-find-previous"),
@@ -137,19 +145,13 @@ pub fn make(
     }
 }
 
-/// Shows the toggle's state with the accent color.
-pub fn set_case_sensitive(button: &objc2_app_kit::NSButton, on: bool) {
+pub fn set_case_sensitive(button: &IconButton, on: bool) {
     button.setState(if on {
         objc2_app_kit::NSControlStateValueOn
     } else {
         objc2_app_kit::NSControlStateValueOff
     });
-    let tint = if on {
-        color::accent()
-    } else {
-        color::secondary_text()
-    };
-    button.setContentTintColor(Some(&tint));
+    button.set_on(on);
 }
 
 /// Encodes `text` as a double-quoted JavaScript string literal.

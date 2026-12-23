@@ -42,7 +42,8 @@ use crate::space::{Scope, SpaceId};
 use crate::ui::tokens::{color, radius, spacing};
 use crate::ui::{self, secondary_symbol_button};
 use crate::window::{
-    TabId, ToolbarButton, WindowController, all_controllers, controller_for_view, toolbar_symbol,
+    IconButton, TabId, WindowController, all_controllers, controller_for_view, toolbar_button,
+    toolbar_symbol,
 };
 
 /// Alpha of the window background tint over the column's backdrop while active; higher than the sidebar for legibility.
@@ -107,8 +108,8 @@ pub(crate) struct ChatPanelIvars {
     placeholder: OnceCell<Retained<NSTextField>>,
     send: OnceCell<Retained<NSButton>>,
     /// Lists the window's hidden tabs; shown only while there are any.
-    hidden_tabs: OnceCell<Retained<ToolbarButton>>,
-    attach: OnceCell<Retained<ToolbarButton>>,
+    hidden_tabs: OnceCell<Retained<IconButton>>,
+    attach: OnceCell<Retained<IconButton>>,
     chips: OnceCell<Retained<NSStackView>>,
     /// Tab keys to attach to the next message.
     attached: RefCell<Vec<u64>>,
@@ -471,7 +472,7 @@ impl ChatPanel {
         popup.setAccessibilityLabel(Some(&NSString::from_str(&tr!("agent-chat-picker"))));
         root.addSubview(&popup);
         // Right-hand buttons look like toolbar buttons (background on hover).
-        let new_chat = ToolbarButton::new(
+        let new_chat = toolbar_button(
             mtm,
             "noctis.chat.new",
             toolbar_symbol("square.and.pencil", &tr!("agent-chat-new")).as_deref(),
@@ -480,7 +481,7 @@ impl ChatPanel {
             sel!(showNewChatMenu:),
         );
         root.addSubview(&new_chat);
-        let hidden_tabs = ToolbarButton::new(
+        let hidden_tabs = toolbar_button(
             mtm,
             "noctis.chat.hidden-tabs",
             toolbar_symbol(HIDDEN_TABS_SYMBOL, &tr!("agent-chat-hidden-tabs")).as_deref(),
@@ -490,7 +491,7 @@ impl ChatPanel {
         );
         hidden_tabs.setHidden(true);
         root.addSubview(&hidden_tabs);
-        let more = ToolbarButton::new(
+        let more = toolbar_button(
             mtm,
             "noctis.chat.more",
             toolbar_symbol("ellipsis", &tr!("agent-chat-more")).as_deref(),
@@ -552,7 +553,7 @@ impl ChatPanel {
         send.setToolTip(Some(&NSString::from_str(&tr!("agent-chat-send-tooltip"))));
         input_box.addSubview(&send);
         // Bottom left: attach button and attached tabs.
-        let attach = ToolbarButton::new(
+        let attach = toolbar_button(
             mtm,
             "noctis.chat.attach",
             toolbar_symbol("paperclip", &tr!("agent-chat-attach")).as_deref(),

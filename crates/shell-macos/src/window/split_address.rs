@@ -27,9 +27,10 @@ use super::address_bar::{
 };
 use super::registry::controller_for_view;
 use super::toolbar::toolbar_symbol;
-use super::toolbar_button::{TOOLBAR_BUTTON_SIZE, ToolbarButton};
+use super::toolbar_button::{TOOLBAR_BUTTON_SIZE, toolbar_button};
 use super::{TabId, WindowController};
 use crate::cocoa::WebViewExt;
+use crate::ui::icon_button::IconButton;
 use crate::ui::tokens::{color, spacing, text};
 use crate::ui::{OverflowView, is_same_object};
 
@@ -106,9 +107,9 @@ pub(crate) struct AddressHolder {
 
 struct PaneButtons {
     stack: Retained<NSStackView>,
-    back: Retained<ToolbarButton>,
-    forward: Retained<ToolbarButton>,
-    reload: Retained<ToolbarButton>,
+    back: Retained<IconButton>,
+    forward: Retained<IconButton>,
+    reload: Retained<IconButton>,
 }
 
 /// Button tags are `side (0 or 1) × 3 + action`.
@@ -204,7 +205,7 @@ impl WindowController {
         let mtm = self.mtm();
         let button = |action: PaneAction, id: &str, symbol: &str, label: &str| {
             let image = toolbar_symbol(symbol, label);
-            let button = ToolbarButton::new(
+            let button = toolbar_button(
                 mtm,
                 id,
                 image.as_deref(),

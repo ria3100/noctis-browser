@@ -26,12 +26,12 @@ use objc2_app_kit::{
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 
 use super::WindowController;
-use super::hover_button::HoverButton;
 use super::press_drag::{self, Axis, Drag, Press};
 use super::spaces::SpaceHeaderView;
 use super::tab_drag::TAB_MOVE_ANIMATION_DURATION;
 use crate::space::{self, Direction, ProfileId, SpaceId};
 use crate::ui::hover::pointer_over;
+use crate::ui::icon_button::IconButton;
 use crate::ui::tokens::color;
 use crate::ui::{animation_duration, is_same_object};
 
@@ -129,7 +129,7 @@ fn animate(changes: impl Fn() + 'static) {
 /// Dragging a space's dot. The profile's other dots make room where it would go.
 struct DotDrag {
     controller: Retained<WindowController>,
-    button: Retained<HoverButton>,
+    button: Retained<IconButton>,
     space: SpaceId,
     profile: ProfileId,
     /// The profile's spaces when the press began.
@@ -137,7 +137,7 @@ struct DotDrag {
     /// The row's entries when the press began.
     arranged: Vec<StripEntry>,
     /// The profile's dots as the press began, and where the first is among the row's views.
-    group: Vec<Retained<HoverButton>>,
+    group: Vec<Retained<IconButton>>,
     first: usize,
     /// Whether the row has a gap after the profile's last dot.
     gap_after: bool,
@@ -481,11 +481,19 @@ impl Drag for HeaderDrag {
     }
 }
 
+/// A press on a space's dot, unless Control is held (which opens its menu).
+pub(crate) fn press_space_dot(button: &IconButton, event: &NSEvent) -> bool {
+    !event
+        .modifierFlags()
+        .contains(objc2_app_kit::NSEventModifierFlags::Control)
+        && super::controller_for_view(button).is_some_and(|app| app.press_space_dot(button, event))
+}
+
 impl WindowController {
     /// A press on a space's dot: a drag along the row moves the space among its profile's
     /// others, and a click selects it. Returns false for a dot that cannot be dragged (a
     /// profile's, or the only space of its profile), which then behaves as a plain button.
-    pub(crate) fn press_space_dot(&self, button: &HoverButton, event: &NSEvent) -> bool {
+    pub(crate) fn press_space_dot(&self, button: &IconButton, event: &NSEvent) -> bool {
         let Some(window) = self.window() else {
             return false;
         };
@@ -505,7 +513,7 @@ impl WindowController {
         true
     }
 
-    fn dot_drag(&self, button: &HoverButton) -> Option<DotDrag> {
+    fn dot_drag(&self, button: &IconButton) -> Option<DotDrag> {
         let strip = self.ivars().space_strip.get()?;
         let items = strip.items.borrow();
         let item = items
@@ -520,7 +528,7 @@ impl WindowController {
         if order.len() < 2 {
             return None;
         }
-        let group: Vec<Retained<HoverButton>> = order
+        let group: Vec<Retained<IconButton>> = order
             .iter()
             .filter_map(|id| {
                 items

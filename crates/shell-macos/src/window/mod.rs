@@ -27,7 +27,6 @@ pub(crate) mod favicon;
 mod find;
 mod focus_return;
 mod held_mouse_button;
-mod hover_button;
 mod inline_explain;
 mod inspector_slot;
 mod layout;
@@ -173,6 +172,7 @@ pub(crate) fn extensions_changed() {
     // SAFETY: The main queue runs the block on the main thread; we are on the main thread too.
     unsafe { objc2_foundation::NSOperationQueue::mainQueue().addOperationWithBlock(&block) };
 }
+pub(crate) use crate::ui::icon_button::IconButton;
 pub(crate) use registry::{
     all_controllers, controller_for_view, controller_for_window, front_controller,
     front_normal_controller, register,
@@ -180,7 +180,7 @@ pub(crate) use registry::{
 pub(crate) use settings::{Theme, search_engine};
 pub(crate) use tabs::{Activation, AddressText, AgentTab};
 pub(crate) use toolbar::toolbar_symbol;
-pub(crate) use toolbar_button::ToolbarButton;
+pub(crate) use toolbar_button::toolbar_button;
 
 use crate::cocoa::{
     NavigationActionExt, NavigationResponseExt, WebViewExt, keep_when_closed, select_all_text,
@@ -414,10 +414,10 @@ pub(crate) struct Ivars {
     extension_buttons: RefCell<Vec<(String, Retained<NSButton>)>>,
     /// Extension IDs referenced by button/menu tags, in order of extensions enabled in the current space.
     extension_ids: RefCell<Vec<String>>,
-    chat_button: OnceCell<Retained<toolbar_button::ToolbarButton>>,
+    chat_button: OnceCell<Retained<IconButton>>,
     /// Hidden while there are no recent downloads.
     downloads_item: OnceCell<Retained<NSToolbarItem>>,
-    downloads_button: OnceCell<Retained<toolbar_button::ToolbarButton>>,
+    downloads_button: OnceCell<Retained<IconButton>>,
     downloads_ring: OnceCell<Retained<downloads_button::DownloadRing>>,
     /// The open downloads popover and its content.
     downloads_panel: RefCell<Option<(Retained<objc2_app_kit::NSPopover>, Retained<NSStackView>)>>,

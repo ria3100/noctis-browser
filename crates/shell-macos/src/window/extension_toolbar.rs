@@ -18,7 +18,7 @@ use objc2_web_kit::{WKWebExtensionAction, WKWebExtensionContext};
 use super::WindowController;
 use super::extension_bridge::tab_object;
 use super::toolbar::toolbar_symbol;
-use super::toolbar_button::{ButtonToolbarItem, TOOLBAR_BUTTON_HEIGHT, ToolbarButton};
+use super::toolbar_button::{ButtonToolbarItem, TOOLBAR_BUTTON_HEIGHT, toolbar_button};
 use crate::cocoa::{TargetAction, WebViewExt, menu_item};
 use crate::extensions::{self, Installed};
 use crate::ui::tokens::{color, spacing};
@@ -45,7 +45,7 @@ impl WindowController {
             .setActive(true);
         let label = tr!("extensions-toolbar");
         let image = toolbar_symbol(EXTENSIONS_SYMBOL, &label);
-        let button = ToolbarButton::new(
+        let button = toolbar_button(
             mtm,
             ITEM_EXTENSIONS,
             image.as_deref(),
@@ -139,7 +139,7 @@ impl WindowController {
                     badge = badge.as_str()
                 )
             };
-            let button = ToolbarButton::new(
+            let button = toolbar_button(
                 self.mtm(),
                 ITEM_EXTENSIONS,
                 self.extension_icon(context).as_deref(),

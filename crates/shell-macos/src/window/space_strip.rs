@@ -24,12 +24,12 @@ use objc2_foundation::NSString;
 use std::cell::RefCell;
 use std::collections::HashSet;
 
-use super::hover_button::HoverButton;
 use super::space_dot::SpaceDot;
 use super::tab_activity::{self, Dot};
 use super::{TabId, WindowController, all_controllers};
 use crate::cocoa::{TargetAction, menu_item};
 use crate::space::{self, ProfileId, Space, SpaceId};
+use crate::ui::icon_button::IconButton;
 use crate::ui::tokens::spacing;
 
 const SPACE_STRIP_HEIGHT: f64 = 30.0;
@@ -74,7 +74,7 @@ pub(crate) struct SpaceStrip {
     pub(super) scroll: Retained<NSScrollView>,
     pub(super) stack: Retained<NSStackView>,
     /// New Space, outside the row; hidden in the narrow sidebar.
-    add: Retained<HoverButton>,
+    add: Retained<IconButton>,
     /// Watches the row scroll, to clear the background under the pointer.
     _scrolled: Retained<objc2::runtime::ProtocolObject<dyn objc2_foundation::NSObjectProtocol>>,
     /// Ends the row before `add`; active while that shows.
@@ -187,7 +187,7 @@ impl WindowController {
         scroll.setTranslatesAutoresizingMaskIntoConstraints(false);
         scroll.setAccessibilityLabel(Some(&NSString::from_str(&tr!("spaces-strip"))));
         let label = tr!("menu-new-space");
-        let add = HoverButton::new(mtm, &label, self, sel!(newSpace:));
+        let add = IconButton::new(mtm, &label, self, sel!(newSpace:));
         add.setImage(crate::ui::symbol_image("plus", &label).as_deref());
         let menu = self.space_strip_menu();
         // SAFETY: The views retain the menu; item targets reference the controller weakly.
@@ -374,7 +374,8 @@ impl WindowController {
 
     fn make_space_strip_item(&self, entry: &StripEntry) -> Item {
         let dot = SpaceDot::new(self.mtm(), self, sel!(spaceStripPressed:));
-        dot.button.set_reorders_spaces(true);
+        dot.button
+            .set_press_handler(Some(super::space_order::press_space_dot));
         let width = dot
             .button
             .widthAnchor()
