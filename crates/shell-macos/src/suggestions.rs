@@ -116,7 +116,7 @@ impl SuggestionRow {
         background.setTitlePosition(NSTitlePosition::NoTitle);
         background.setBorderWidth(0.0);
         background.setCornerRadius(ROW_CORNER_RADIUS);
-        background.setFillColor(&NSColor::selectedContentBackgroundColor());
+        background.setFillColor(&crate::ui::row::selected_fill(false));
         background.setHidden(true);
         background.setFrame(frame);
         background.setAutoresizingMask(

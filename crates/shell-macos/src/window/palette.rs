@@ -620,7 +620,7 @@ impl Palette {
         self.ivars().selected.set(index);
         for (i, row) in self.ivars().rows.borrow().iter().enumerate() {
             let fill = if i == index {
-                NSColor::selectedContentBackgroundColor().colorWithAlphaComponent(0.85)
+                crate::ui::row::selected_fill(false)
             } else {
                 NSColor::clearColor()
             };
@@ -630,9 +630,7 @@ impl Palette {
             {
                 for view in stack.subviews() {
                     if let Ok(label) = view.downcast::<NSTextField>() {
-                        let color = if i == index {
-                            NSColor::alternateSelectedControlTextColor()
-                        } else if label
+                        let color = if label
                             .font()
                             .is_some_and(|f| f.pointSize() < NSFont::systemFontSize())
                         {

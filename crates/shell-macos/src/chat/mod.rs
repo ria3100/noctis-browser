@@ -1374,7 +1374,7 @@ impl ChatPanel {
             send.setToolTip(Some(&NSString::from_str(&tooltip)));
             send.setHidden(external);
             let color = if busy || self.input().string().length() > 0 {
-                color::accent()
+                color::text()
             } else {
                 color::tertiary_text()
             };

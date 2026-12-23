@@ -100,7 +100,7 @@ fn track_drag(grip: &WidgetGrip) {
     marker.setBoxType(NSBoxType::Custom);
     marker.setTitlePosition(NSTitlePosition::NoTitle);
     marker.setBorderWidth(0.0);
-    marker.setFillColor(&color::accent());
+    marker.setFillColor(&color::text());
     list.addSubview(&marker);
     let cursor = NSCursor::closedHandCursor();
     cursor.push();

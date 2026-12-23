@@ -106,7 +106,7 @@ define_class!(
                     true,
                 );
                 arc.setLineWidth(RING_LINE_WIDTH);
-                color::accent().setStroke();
+                color::text().setStroke();
                 arc.stroke();
             }
         }

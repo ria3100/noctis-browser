@@ -237,7 +237,7 @@ impl Preview {
             Theme::System => Some(NSApplication::sharedApplication(mtm).effectiveAppearance()),
         };
         self.root.setAppearance(appearance.as_deref());
-        let color = color::accent();
+        let color = color::text();
         self.sidebar
             .setFillColor(&color.colorWithAlphaComponent(SIDEBAR_TINT_ALPHA));
         self.active_tab

@@ -30,7 +30,7 @@ use objc2_foundation::{NSPoint, NSRect, NSSize};
 
 use crate::app::save_all_sessions;
 use crate::ui::animation_duration;
-use crate::ui::tokens::{color, motion, radius};
+use crate::ui::tokens::{color, fill, motion, radius};
 use crate::window::sidebar::{TAB_ROW_HEIGHT, TabRowView};
 use crate::window::{TabId, WindowController};
 
@@ -70,9 +70,6 @@ const TAB_MERGE_BORDER_WIDTH: f64 = 2.0;
 
 /// Part of the page width, at each side, where dropping a tab forms a Split View.
 const PAGE_EDGE_FRACTION: f64 = 0.2;
-
-/// Opacity of the accent color over the half of the page the dropped tab will take.
-const PAGE_EDGE_HIGHLIGHT_ALPHA: f64 = 0.18;
 
 const PAGE_EDGE_HIGHLIGHT_RADIUS: f64 = radius::PANEL;
 
@@ -244,7 +241,7 @@ impl WindowController {
             return;
         };
         if let Some(row) = self.ivars().tab_rows.borrow().get(index) {
-            row.background.setBorderColor(&color::accent());
+            row.background.setBorderColor(&color::text());
             row.background
                 .setBorderWidth(if on { TAB_MERGE_BORDER_WIDTH } else { 0.0 });
         }
@@ -441,8 +438,7 @@ impl WindowController {
             highlight.setBoxType(NSBoxType::Custom);
             highlight.setBorderWidth(0.0);
             highlight.setCornerRadius(PAGE_EDGE_HIGHLIGHT_RADIUS);
-            highlight
-                .setFillColor(&color::accent().colorWithAlphaComponent(PAGE_EDGE_HIGHLIGHT_ALPHA));
+            highlight.setFillColor(&fill::color(fill::SELECTED));
             highlight.setFrame(NSRect::new(
                 NSPoint::new(if right { half } else { 0.0 }, 0.0),
                 NSSize::new(half, size.height),

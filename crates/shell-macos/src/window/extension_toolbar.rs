@@ -21,7 +21,7 @@ use super::toolbar::toolbar_symbol;
 use super::toolbar_button::{ButtonToolbarItem, TOOLBAR_BUTTON_HEIGHT, toolbar_button};
 use crate::cocoa::{TargetAction, WebViewExt, menu_item};
 use crate::extensions::{self, Installed};
-use crate::ui::tokens::{color, spacing};
+use crate::ui::tokens::spacing;
 
 pub(crate) const ITEM_EXTENSIONS: &str = "noctis.extensions";
 
@@ -203,7 +203,6 @@ impl WindowController {
         };
         button.setImage(toolbar_symbol(symbol, &label).as_deref());
         button.setToolTip(Some(&NSString::from_str(&label)));
-        button.setContentTintColor(wanting.then(color::accent).as_deref());
     }
 
     pub(crate) fn allow_extension_on_site(&self, tag: isize) {

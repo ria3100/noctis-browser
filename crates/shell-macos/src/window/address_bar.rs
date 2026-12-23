@@ -180,7 +180,7 @@ impl WindowController {
             sel!(addExtensionFromPage:),
         );
         store_button.setToolTip(Some(&NSString::from_str(&tr!("extensions-add-to-noctis"))));
-        store_button.setContentTintColor(Some(&color::accent()));
+        store_button.setContentTintColor(Some(&color::text()));
         let password_button = secondary_symbol_button(
             mtm,
             PASSWORD_SYMBOL,
@@ -424,10 +424,10 @@ impl WindowController {
                 (color::secondary_text(), tr!("window-translate-page"))
             }
             super::translation::Translation::Translating(_) => {
-                (color::accent(), tr!("window-translating"))
+                (color::text(), tr!("window-translating"))
             }
             super::translation::Translation::Translated => {
-                (color::accent(), tr!("window-show-original"))
+                (color::text(), tr!("window-show-original"))
             }
         };
         button.setContentTintColor(Some(&tint));

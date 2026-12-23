@@ -67,9 +67,8 @@ const CARD_MAX_WIDTH: f64 = 680.0;
 /// Gap between the site permission defaults and the table below them.
 const PERMISSIONS_DEFAULTS_GAP: f64 = spacing::LARGE;
 
-/// Highlight of an item found by search or opened by a link: fill opacity, corner radius,
-/// how long it stays and how long it fades.
-const HIGHLIGHT_ALPHA: f64 = 0.2;
+/// Highlight of an item found by search or opened by a link: corner radius, how long it stays
+/// and how long it fades.
 const HIGHLIGHT_CORNER_RADIUS: f64 = radius::ROW;
 const HIGHLIGHT_SECONDS: f64 = 1.2;
 const HIGHLIGHT_FADE_SECONDS: f64 = motion::STANDARD;
@@ -1076,7 +1075,7 @@ impl WindowController {
     }
 }
 
-/// Highlights `view` briefly with the accent color.
+/// Highlights `view` briefly.
 fn flash(view: &NSView) {
     let mtm = view.mtm();
     let highlight = NSBox::new(mtm);
@@ -1084,7 +1083,7 @@ fn flash(view: &NSView) {
     highlight.setTitlePosition(NSTitlePosition::NoTitle);
     highlight.setBorderWidth(0.0);
     highlight.setCornerRadius(HIGHLIGHT_CORNER_RADIUS);
-    highlight.setFillColor(&color::accent().colorWithAlphaComponent(HIGHLIGHT_ALPHA));
+    highlight.setFillColor(&fill::color(fill::SELECTED));
     highlight.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), view.bounds().size));
     highlight.setAutoresizingMask(
         NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable,
