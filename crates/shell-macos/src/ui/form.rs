@@ -2,8 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Settings-style forms: headed cards of rows with a label, an optional description and a
-//! control on the right, sized like the system's settings. Used by Settings and the tour.
+//! Settings-style forms: rows with a label, an optional description and a control on the right,
+//! grouped in headed cards (the tour) or in split sections with the heading in a column on the
+//! left (Settings).
 
 use super::tokens::{color, fill, radius, spacing, text};
 use crate::cocoa::TargetAction;
@@ -39,6 +40,17 @@ pub(crate) const NESTED_ROW_INDENT: f64 = spacing::SECTION;
 /// Section heading icon size and its gap to the heading text.
 const SECTION_ICON_SIZE: f64 = 16.0;
 const SECTION_ICON_GAP: f64 = spacing::STANDARD;
+
+/// Width of a split section's heading column, and the gap between it and the rows.
+pub(crate) const SPLIT_HEADING_WIDTH: f64 = 180.0;
+const SPLIT_GAP: f64 = spacing::SECTION;
+/// Space between a split section's line and its content, and below the content.
+const SPLIT_PADDING: f64 = spacing::SECTION;
+/// Gap between the heading and the rows when the heading sits above them.
+const SPLIT_STACKED_GAP: f64 = spacing::STANDARD;
+
+/// Between a row title and its "?" button.
+const HELP_GAP: f64 = spacing::SMALL;
 
 /// Switches use the small size, as in the system's settings.
 const SWITCH_SIZE: NSControlSize = NSControlSize::Small;
@@ -91,30 +103,36 @@ pub(crate) fn row(
     control: &NSView,
     card_width: f64,
 ) -> Retained<NSView> {
-    indented_row(mtm, title, description, control, card_width, 0.0)
+    indented_row(mtm, title, None, description, control, card_width, 0.0)
 }
 
-/// A row that belongs to the row above it, with its labels indented.
-pub(crate) fn nested_row(
+/// A row with a "?" button (`ui::help_button`) after its title, nested under the row above when
+/// `nested`.
+pub(crate) fn row_with_help(
     mtm: MainThreadMarker,
     title: &str,
+    help: Option<&NSView>,
     description: Option<&NSTextField>,
     control: &NSView,
     card_width: f64,
+    nested: bool,
 ) -> Retained<NSView> {
+    let indent = if nested { NESTED_ROW_INDENT } else { 0.0 };
     indented_row(
         mtm,
         title,
+        help,
         description,
         control,
-        card_width - NESTED_ROW_INDENT,
-        NESTED_ROW_INDENT,
+        card_width - indent,
+        indent,
     )
 }
 
 fn indented_row(
     mtm: MainThreadMarker,
     title: &str,
+    help: Option<&NSView>,
     description: Option<&NSTextField>,
     control: &NSView,
     card_width: f64,
@@ -124,10 +142,17 @@ fn indented_row(
     labels.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
     labels.setAlignment(NSLayoutAttribute::Leading);
     labels.setSpacing(ROW_LABEL_SPACING);
-    labels.addArrangedSubview(&NSTextField::labelWithString(
-        &NSString::from_str(title),
-        mtm,
-    ));
+    let title_label = NSTextField::labelWithString(&NSString::from_str(title), mtm);
+    match help {
+        Some(help) => {
+            let line = NSStackView::new(mtm);
+            line.setSpacing(HELP_GAP);
+            line.addArrangedSubview(&title_label);
+            line.addArrangedSubview(help);
+            labels.addArrangedSubview(&line);
+        }
+        None => labels.addArrangedSubview(&title_label),
+    }
     if let Some(description) = description {
         // Set the wrap width up front, or the wrapped height comes out wrong.
         description
@@ -300,6 +325,144 @@ fn add_card(
         card_width,
     ] {
         constraint.setActive(true);
+    }
+}
+
+/// A section with a line above it, its heading (and `icon`) in a column on the left and `rows`
+/// on the right, below `note` when there is one. `set_split_stacked` puts the heading above the
+/// rows instead, for narrow widths.
+pub(crate) fn split_section(
+    mtm: MainThreadMarker,
+    heading: Option<&str>,
+    icon: Option<&NSImage>,
+    note: Option<&NSView>,
+    rows: &[Retained<NSView>],
+) -> Retained<NSStackView> {
+    let line = NSBox::new(mtm);
+    line.setBoxType(NSBoxType::Custom);
+    line.setTitlePosition(NSTitlePosition::NoTitle);
+    line.setBorderWidth(0.0);
+    line.setFillColor(&fill::border());
+    line.heightAnchor()
+        .constraintEqualToConstant(1.0)
+        .setActive(true);
+
+    let heading_column = NSStackView::new(mtm);
+    heading_column.setSpacing(SECTION_ICON_GAP);
+    heading_column.setAlignment(NSLayoutAttribute::FirstBaseline);
+    heading_column.setEdgeInsets(objc2_foundation::NSEdgeInsets {
+        top: ROW_VERTICAL_INSET,
+        left: 0.0,
+        bottom: 0.0,
+        right: 0.0,
+    });
+    if let Some(icon) = icon {
+        let image = NSImageView::imageViewWithImage(icon, mtm);
+        image.setImageScaling(NSImageScaling::ScaleProportionallyUpOrDown);
+        for side in [image.widthAnchor(), image.heightAnchor()] {
+            side.constraintEqualToConstant(SECTION_ICON_SIZE)
+                .setActive(true);
+        }
+        heading_column.addArrangedSubview(&image);
+    }
+    if let Some(heading) = heading {
+        let label = NSTextField::wrappingLabelWithString(&NSString::from_str(heading), mtm);
+        // SAFETY: Reads an AppKit-defined constant.
+        let weight = unsafe { objc2_app_kit::NSFontWeightSemibold };
+        label.setFont(Some(&NSFont::systemFontOfSize_weight(text::body(), weight)));
+        label.setTextColor(Some(&color::text()));
+        label.setPreferredMaxLayoutWidth(SPLIT_HEADING_WIDTH - SECTION_ICON_SIZE);
+        heading_column.addArrangedSubview(&label);
+    }
+    heading_column
+        .widthAnchor()
+        .constraintEqualToConstant(SPLIT_HEADING_WIDTH)
+        .setActive(true);
+
+    let rows_column = NSStackView::new(mtm);
+    rows_column.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
+    rows_column.setAlignment(NSLayoutAttribute::Leading);
+    rows_column.setSpacing(0.0);
+    let mut lines: Vec<&NSView> = note.into_iter().collect();
+    lines.extend(rows.iter().map(|row| &**row));
+    for view in lines {
+        rows_column.addArrangedSubview(view);
+        view.widthAnchor()
+            .constraintEqualToAnchor(&rows_column.widthAnchor())
+            .setActive(true);
+    }
+    rows_column
+        .setContentHuggingPriority_forOrientation(1.0, NSLayoutConstraintOrientation::Horizontal);
+
+    let body = NSStackView::new(mtm);
+    body.setAlignment(NSLayoutAttribute::Top);
+    body.setSpacing(SPLIT_GAP);
+    body.addArrangedSubview(&heading_column);
+    body.addArrangedSubview(&rows_column);
+    // Only holds while stacked; side by side, the heading column takes its share first.
+    let fill_width = rows_column
+        .widthAnchor()
+        .constraintEqualToAnchor(&body.widthAnchor());
+    fill_width.setPriority(objc2_app_kit::NSLayoutPriorityDefaultHigh);
+    fill_width.setActive(true);
+
+    let section = NSStackView::new(mtm);
+    section.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
+    section.setAlignment(NSLayoutAttribute::Leading);
+    section.setSpacing(SPLIT_PADDING);
+    section.setEdgeInsets(objc2_foundation::NSEdgeInsets {
+        top: 0.0,
+        left: 0.0,
+        bottom: SPLIT_PADDING,
+        right: 0.0,
+    });
+    let line: Retained<NSView> = Retained::into_super(line);
+    let body_view: Retained<NSView> = Retained::into_super(body);
+    for view in [&line, &body_view] {
+        section.addArrangedSubview(view);
+        view.widthAnchor()
+            .constraintEqualToAnchor(&section.widthAnchor())
+            .setActive(true);
+    }
+    section
+}
+
+/// Puts a `split_section`'s heading above its rows, or back in its column on the left.
+pub(crate) fn set_split_stacked(section: &NSStackView, stacked: bool) {
+    let Some(body) = section
+        .arrangedSubviews()
+        .iter()
+        .nth(1)
+        .and_then(|view| view.downcast::<NSStackView>().ok())
+    else {
+        return;
+    };
+    body.setOrientation(if stacked {
+        NSUserInterfaceLayoutOrientation::Vertical
+    } else {
+        NSUserInterfaceLayoutOrientation::Horizontal
+    });
+    body.setAlignment(if stacked {
+        NSLayoutAttribute::Leading
+    } else {
+        NSLayoutAttribute::Top
+    });
+    body.setSpacing(if stacked {
+        SPLIT_STACKED_GAP
+    } else {
+        SPLIT_GAP
+    });
+    if let Some(heading) = body.arrangedSubviews().firstObject() {
+        heading.setHidden(stacked && heading.subviews().is_empty());
+    }
+}
+
+/// Width of a `split_section`'s rows in a section `width` wide.
+pub(crate) fn split_rows_width(width: f64, stacked: bool) -> f64 {
+    if stacked {
+        width
+    } else {
+        width - SPLIT_HEADING_WIDTH - SPLIT_GAP
     }
 }
 

@@ -73,6 +73,7 @@ extensions-site-access-all = すべてのサイト
 extensions-site-access-allowed = 許可したサイトだけ
 extensions-site-access-all-description = 求めるすべてのサイトのページを読み書きできます。
 extensions-site-access-allowed-description = 下のサイトだけを読み書きできます。求めているサイトでは拡張機能のボタンに印が付き、そこから許可できます。
+extensions-site-access-allowed-note = 下のサイトだけを読み書きできます。
 extensions-site-remove = 削除
 extensions-allow-on-site = 「{ $name }」を { $host } で許可
 extensions-toolbar-wants-site = 拡張機能（このサイトへのアクセスを求めているものがあります）

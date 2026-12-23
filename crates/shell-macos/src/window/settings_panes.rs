@@ -37,6 +37,8 @@ impl WindowController {
                 vec![Row {
                     title: tr!("settings-theme"),
                     description: Some(tr!("settings-theme-description")),
+                    help: None,
+                    reveal: false,
                     control: self.theme_popup(),
                 }],
             )]
@@ -73,7 +75,9 @@ impl WindowController {
                 vec![
                     Row {
                         title: tr!("settings-close-window-shortcut"),
-                        description: Some(tr!("settings-close-window-shortcut-description")),
+                        description: None,
+                        help: Some(tr!("settings-close-window-shortcut-description")),
+                        reveal: false,
                         control: self.settings_switch(
                             super::settings::close_window_shortcut_enabled(),
                             sel!(closeWindowShortcutChanged:),
@@ -81,7 +85,9 @@ impl WindowController {
                     },
                     Row {
                         title: tr!("settings-tour"),
-                        description: Some(tr!("settings-tour-description")),
+                        description: None,
+                        help: None,
+                        reveal: false,
                         control: self.settings_button(&tr!("settings-tour-show"), sel!(showTour:)),
                     },
                 ],
@@ -96,7 +102,9 @@ impl WindowController {
                 Some(tr!("settings-heading-behavior")),
                 std::iter::once(Row {
                     title: tr!("settings-tab-sleep"),
-                    description: Some(tr!("settings-tab-sleep-description")),
+                    description: None,
+                    help: Some(tr!("settings-tab-sleep-description")),
+                    reveal: false,
                     control: self.tab_sleep_popup(),
                 })
                 .chain(self.site_stack_rows())
@@ -107,7 +115,9 @@ impl WindowController {
                 Some(tr!("settings-new-tab")),
                 vec![Row {
                     title: tr!("settings-new-tab-agent"),
-                    description: Some(tr!("settings-new-tab-agent-description")),
+                    description: None,
+                    help: Some(tr!("settings-new-tab-agent-description")),
+                    reveal: false,
                     control: self.settings_switch(
                         super::settings::new_tab_opens_agent(),
                         sel!(newTabAgentChanged:),
@@ -125,12 +135,16 @@ impl WindowController {
                 vec![
                     Row {
                         title: tr!("settings-search-engine"),
-                        description: Some(tr!("settings-search-engine-description")),
+                        description: None,
+                        help: None,
+                        reveal: false,
                         control: self.search_engine_popup(),
                     },
                     Row {
                         title: tr!("settings-search-suggestions"),
-                        description: Some(tr!("settings-search-suggestions-description")),
+                        description: Some(tr!("settings-search-suggestions-note")),
+                        help: Some(tr!("settings-search-suggestions-description")),
+                        reveal: false,
                         control: self.settings_switch(
                             super::settings::search_suggestions_enabled(),
                             sel!(searchSuggestionsChanged:),
@@ -158,7 +172,9 @@ impl WindowController {
                 Some(tr!("settings-heading-video")),
                 vec![Row {
                     title: tr!("settings-auto-picture-in-picture"),
-                    description: Some(tr!("settings-auto-picture-in-picture-description")),
+                    description: None,
+                    help: Some(tr!("settings-auto-picture-in-picture-description")),
+                    reveal: false,
                     control: self.settings_switch(
                         super::picture_in_picture::auto_enabled(),
                         sel!(autoPictureInPictureChanged:),
@@ -203,7 +219,9 @@ impl WindowController {
                 vec![
                     Row {
                         title: tr!("settings-content-blocking"),
-                        description: Some(tr!("settings-content-blocking-description")),
+                        description: None,
+                        help: Some(tr!("settings-content-blocking-description")),
+                        reveal: false,
                         control: self.settings_switch(
                             crate::content_blocker::enabled(),
                             sel!(contentBlockingChanged:),
@@ -212,7 +230,9 @@ impl WindowController {
                     self.cookie_consent_row(),
                     Row {
                         title: tr!("settings-https-only"),
-                        description: Some(tr!("settings-https-only-description")),
+                        description: None,
+                        help: Some(tr!("settings-https-only-description")),
+                        reveal: false,
                         control: self
                             .settings_switch(crate::https_only::enabled(), sel!(httpsOnlyChanged:)),
                     },
@@ -226,6 +246,8 @@ impl WindowController {
                 vec![Row {
                     title: tr!("settings-clear-browsing-data"),
                     description: Some(tr!("settings-clear-browsing-data-description")),
+                    help: None,
+                    reveal: false,
                     control: self.settings_button_of(
                         ButtonKind::Destructive,
                         &tr!("settings-clear"),
@@ -239,7 +261,9 @@ impl WindowController {
     fn use_terminal_row(&self) -> Row {
         Row {
             title: tr!("settings-use-terminal"),
-            description: Some(tr!("settings-use-terminal-description")),
+            description: Some(tr!("settings-use-terminal-note")),
+            help: Some(tr!("settings-use-terminal-description")),
+            reveal: false,
             control: self.settings_switch(
                 super::settings::terminal_enabled(),
                 sel!(useTerminalChanged:),
@@ -268,6 +292,8 @@ impl WindowController {
                 Row {
                     title: permission.title(),
                     description: None,
+                    help: None,
+                    reveal: false,
                     control: Retained::into_super(Retained::into_super(Retained::into_super(
                         popup,
                     ))),
@@ -302,6 +328,8 @@ impl WindowController {
                 Row {
                     title: domain,
                     description: title,
+                    help: None,
+                    reveal: true,
                     control: Retained::into_super(Retained::into_super(again)),
                 }
             })
@@ -394,16 +422,19 @@ impl WindowController {
                         lists.iter().any(|list| list.failed),
                         crate::content_filters::is_downloading(),
                     )),
+                    help: Some(tr!("settings-filter-lists-description")),
+                    reveal: false,
                     control: Retained::into_super(Retained::into_super(update)),
                 },
                 Row {
                     title: tr!("settings-filter-lists-details"),
                     description: None,
+                    help: None,
+                    reveal: false,
                     control: Retained::into_super(Retained::into_super(details)),
                 },
             ],
         );
-        section.description = Some(tr!("settings-filter-lists-description"));
         if expanded {
             let rows = lists
                 .iter()
@@ -416,6 +447,8 @@ impl WindowController {
                     Row {
                         title: list.name.to_owned(),
                         description: None,
+                        help: None,
+                        reveal: false,
                         control: Retained::into_super(Retained::into_super(label)),
                     }
                 })
@@ -433,6 +466,8 @@ impl WindowController {
             Row {
                 title: tr!("settings-download-folder"),
                 description: Some(shown.to_string()),
+                help: None,
+                reveal: false,
                 control: self.settings_button(
                     &tr!("settings-download-folder-choose"),
                     sel!(chooseDownloadFolder:),
@@ -440,7 +475,9 @@ impl WindowController {
             },
             Row {
                 title: tr!("settings-download-ask"),
-                description: Some(tr!("settings-download-ask-description")),
+                description: None,
+                help: Some(tr!("settings-download-ask-description")),
+                reveal: false,
                 control: self.settings_switch(
                     super::settings::ask_where_to_save(),
                     sel!(downloadAskChanged:),
@@ -492,11 +529,9 @@ impl WindowController {
         button.setEnabled(!is_default);
         Row {
             title: tr!("settings-default-browser"),
-            description: Some(if is_default {
-                tr!("settings-default-browser-is-default")
-            } else {
-                tr!("settings-default-browser-description")
-            }),
+            description: is_default.then(|| tr!("settings-default-browser-is-default")),
+            help: Some(tr!("settings-default-browser-description")),
+            reveal: false,
             control: Retained::into_super(Retained::into_super(button)),
         }
     }
@@ -523,13 +558,17 @@ impl WindowController {
         }
         let mut rows = vec![Row {
             title: tr!("settings-language"),
-            description: Some(tr!("settings-language-description")),
+            description: Some(tr!("settings-language-note")),
+            help: Some(tr!("settings-language-description")),
+            reveal: false,
             control: popup,
         }];
         if crate::i18n::restart_needed() {
             rows.push(Row {
                 title: tr!("settings-language-restart-title"),
                 description: None,
+                help: None,
+                reveal: false,
                 control: self.settings_button(&tr!("settings-language-restart"), sel!(restartApp:)),
             });
         }
@@ -572,6 +611,8 @@ impl WindowController {
         let mut rows = vec![Row {
             title: tr!("settings-page-translation"),
             description: Some(tr!("settings-page-translation-description")),
+            help: None,
+            reveal: false,
             control: self.translation_popup(),
         }];
         if let Some(kind) = translation_engine().agent() {
@@ -582,6 +623,8 @@ impl WindowController {
             rows.push(Row {
                 title: tr!("settings-translation-model"),
                 description: Some(tr!("settings-translation-model-description")),
+                help: None,
+                reveal: false,
                 control: self.settings_popup(&items, selected, sel!(translationModelChanged:)),
             });
         }

@@ -277,7 +277,9 @@ impl WindowController {
     pub(super) fn site_stack_rows(&self) -> Vec<super::settings_window::Row> {
         let mut rows = vec![super::settings_window::Row {
             title: tr!("sidebar-site-stacks"),
-            description: Some(tr!("sidebar-site-stacks-description")),
+            description: None,
+            help: Some(tr!("sidebar-site-stacks-description")),
+            reveal: false,
             control: self.settings_switch(enabled(), sel!(tabStacksChanged:)),
         }];
         let never = never_stacked();
@@ -285,6 +287,8 @@ impl WindowController {
             rows.push(super::settings_window::Row {
                 title: tr!("sidebar-site-stacks-never"),
                 description: Some(never.join(&tr!("sidebar-list-separator"))),
+                help: None,
+                reveal: false,
                 control: self.settings_button(
                     &tr!("sidebar-site-stacks-clear-never"),
                     sel!(clearNeverStack:),

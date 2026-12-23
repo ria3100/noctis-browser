@@ -39,7 +39,9 @@ impl WindowController {
         vec![
             Row {
                 title: tr!("settings-terminal-theme"),
-                description: Some(tr!("settings-terminal-theme-description")),
+                description: None,
+                help: Some(tr!("settings-terminal-theme-description")),
+                reveal: false,
                 control: popup(
                     &themes,
                     Theme::ALL
@@ -51,19 +53,25 @@ impl WindowController {
             },
             Row {
                 title: tr!("settings-terminal-theme-name"),
-                description: Some(tr!("settings-terminal-theme-name-description")),
+                description: None,
+                help: Some(tr!("settings-terminal-theme-name-description")),
+                reveal: false,
                 control: self
                     .settings_text_field(&settings::theme_name(), sel!(terminalThemeNameChanged:)),
             },
             Row {
                 title: tr!("settings-terminal-font"),
                 description: None,
+                help: None,
+                reveal: false,
                 control: self
                     .settings_text_field(&settings::font_family(), sel!(terminalFontChanged:)),
             },
             Row {
                 title: tr!("settings-terminal-font-size"),
                 description: None,
+                help: None,
+                reveal: false,
                 control: popup(
                     &sizes,
                     FONT_SIZES
@@ -92,6 +100,8 @@ impl WindowController {
         let mut rows = vec![Row {
             title: tr!("settings-terminal-scrollback"),
             description: Some(tr!("settings-terminal-scrollback-description")),
+            help: None,
+            reveal: false,
             control: self.settings_popup(
                 &items,
                 SCROLLBACK_SIZES
@@ -109,7 +119,9 @@ impl WindowController {
         vec![
             Row {
                 title: tr!("settings-terminal-option-as-meta"),
-                description: Some(tr!("settings-terminal-option-as-meta-description")),
+                description: None,
+                help: Some(tr!("settings-terminal-option-as-meta-description")),
+                reveal: false,
                 control: self.settings_switch(
                     settings::option_as_meta(),
                     sel!(terminalOptionAsMetaChanged:),
@@ -117,13 +129,17 @@ impl WindowController {
             },
             Row {
                 title: tr!("settings-terminal-notify"),
-                description: Some(tr!("settings-terminal-notify-description")),
+                description: None,
+                help: Some(tr!("settings-terminal-notify-description")),
+                reveal: false,
                 control: self
                     .settings_switch(settings::notify_finished(), sel!(terminalNotifyChanged:)),
             },
             Row {
                 title: tr!("settings-terminal-restore-content"),
-                description: Some(tr!("settings-terminal-restore-content-description")),
+                description: Some(tr!("settings-terminal-restore-content-note")),
+                help: Some(tr!("settings-terminal-restore-content-description")),
+                reveal: false,
                 control: self.settings_switch(
                     settings::restore_content(),
                     sel!(terminalRestoreContentChanged:),
@@ -131,7 +147,9 @@ impl WindowController {
             },
             Row {
                 title: tr!("settings-terminal-prevent-sleep"),
-                description: Some(tr!("settings-terminal-prevent-sleep-description")),
+                description: None,
+                help: Some(tr!("settings-terminal-prevent-sleep-description")),
+                reveal: false,
                 control: self.settings_switch(
                     settings::prevent_sleep(),
                     sel!(terminalPreventSleepChanged:),

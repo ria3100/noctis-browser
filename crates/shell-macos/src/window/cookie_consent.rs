@@ -33,7 +33,9 @@ impl WindowController {
     pub(super) fn cookie_consent_row(&self) -> super::settings_window::Row {
         super::settings_window::Row {
             title: tr!("privacy-cookie-consent"),
-            description: Some(tr!("privacy-cookie-consent-description")),
+            description: None,
+            help: Some(tr!("privacy-cookie-consent-description")),
+            reveal: false,
             control: self.settings_switch(enabled(), objc2::sel!(rejectCookieConsentChanged:)),
         }
     }

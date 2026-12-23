@@ -61,6 +61,7 @@ fn entry(pane: Pane, section: &Section, row: &Row) -> Entry {
     let mut words = vec![pane.title(), row.title.clone()];
     words.extend(section.heading.clone());
     words.extend(row.description.clone());
+    words.extend(row.help.clone());
     popup_titles(&row.control, &mut words);
     Entry {
         pane,
@@ -169,6 +170,8 @@ impl WindowController {
                     Row {
                         title: entry.title.clone(),
                         description: entry.heading.clone(),
+                        help: None,
+                        reveal: false,
                         control: Retained::into_super(Retained::into_super(show)),
                     }
                 })

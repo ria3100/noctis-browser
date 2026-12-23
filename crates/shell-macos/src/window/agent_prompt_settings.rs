@@ -17,7 +17,7 @@ use super::WindowController;
 use super::settings_window::{Pane, Row, Section};
 use crate::agent_prompts::{self, PromptDelivery, PromptTarget, QuickPrompt};
 use crate::ui::button::{Kind as ButtonKind, button as ui_button};
-use crate::ui::secondary_symbol_button;
+use crate::ui::icon_button::IconButton;
 use crate::ui::tokens::spacing;
 
 const DESCRIPTION_MAX_CHARS: usize = 60;
@@ -88,12 +88,16 @@ impl WindowController {
                     target = prompt.target.title(),
                     delivery = prompt.delivery.title()
                 )),
+                help: None,
+                reveal: true,
                 control: self.agent_prompt_controls(index, last),
             })
             .collect();
         rows.push(Row {
             title: tr!("agent-prompts-add"),
-            description: Some(tr!("agent-prompts-add-description")),
+            description: None,
+            help: Some(tr!("agent-prompts-add-description")),
+            reveal: false,
             control: self.settings_button(&tr!("agent-prompts-add-button"), sel!(addAgentPrompt:)),
         });
         let confirm = [
@@ -106,7 +110,9 @@ impl WindowController {
                 Some(tr!("settings-heading-safety")),
                 vec![Row {
                     title: tr!("settings-agent-confirm"),
-                    description: Some(tr!("settings-agent-confirm-description")),
+                    description: Some(tr!("settings-agent-confirm-note")),
+                    help: Some(tr!("settings-agent-confirm-description")),
+                    reveal: false,
                     control: self.settings_popup(
                         &[(confirm[0].as_str(), 0), (confirm[1].as_str(), 1)],
                         usize::from(super::settings::agent_confirms_risky_only()),
@@ -126,24 +132,34 @@ impl WindowController {
         let tag = isize::try_from(index).unwrap_or(0);
         let controls = NSStackView::new(mtm);
         controls.setSpacing(spacing::STANDARD);
-        let up = secondary_symbol_button(
+        let up = IconButton::new(
             mtm,
-            "chevron.up",
             &tr!("agent-prompts-move-up"),
             self,
             sel!(agentPromptMoveUp:),
         );
-        up.setToolTip(Some(&NSString::from_str(&tr!("agent-prompts-move-up"))));
+        up.setImage(
+            crate::ui::symbol_image("chevron.up", &tr!("agent-prompts-move-up")).as_deref(),
+        );
+        for side in [up.widthAnchor(), up.heightAnchor()] {
+            side.constraintEqualToConstant(crate::ui::icon_button::SIZE)
+                .setActive(true);
+        }
         up.setTag(tag);
         up.setEnabled(index > 0);
-        let down = secondary_symbol_button(
+        let down = IconButton::new(
             mtm,
-            "chevron.down",
             &tr!("agent-prompts-move-down"),
             self,
             sel!(agentPromptMoveDown:),
         );
-        down.setToolTip(Some(&NSString::from_str(&tr!("agent-prompts-move-down"))));
+        down.setImage(
+            crate::ui::symbol_image("chevron.down", &tr!("agent-prompts-move-down")).as_deref(),
+        );
+        for side in [down.widthAnchor(), down.heightAnchor()] {
+            side.constraintEqualToConstant(crate::ui::icon_button::SIZE)
+                .setActive(true);
+        }
         down.setTag(tag);
         down.setEnabled(index < last);
         let edit = ui_button(
@@ -162,7 +178,10 @@ impl WindowController {
             sel!(deleteAgentPrompt:),
         );
         delete.setTag(tag);
-        for view in [&up, &down, &edit, &delete] {
+        for view in [&*up, &*down] {
+            controls.addArrangedSubview(view);
+        }
+        for view in [&edit, &delete] {
             controls.addArrangedSubview(view);
         }
         Retained::into_super(controls)

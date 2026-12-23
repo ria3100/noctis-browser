@@ -60,7 +60,11 @@ Use the existing functions before writing new ones.
 | Auxiliary windows (history, site permissions) | `ui::make_panel_window` |
 | Top-aligned scroll content | `ui::FlippedView` |
 | Alert sheets | `WindowController::present_alert_sheet` |
-| Settings-style forms (headed cards of rows: label, description, control on the right) | `ui::form::section`, `ui::form::section_with_header` (icon, description), `ui::form::row`, `ui::form::nested_row`, `ui::form::description_label`, `ui::form::switch`, `ui::form::popup` |
+| Settings-style forms (sections with the heading on the left and rows on the right) | `ui::form::split_section`, `ui::form::set_split_stacked` (heading above the rows in narrow widths), `ui::form::row_with_help` (a "?" beside the name), `ui::form::description_label`, `ui::form::switch`, `ui::form::popup` |
+| Cards of rows (the tour, sidebar widget settings) | `ui::form::section`, `ui::form::section_with_header`, `ui::form::row` |
+| "?" with a longer explanation | `ui::help_button::help_button` |
+| List rows whose buttons show under the pointer or with the focus | `ui::reveal::reveal_row` |
+| Multi-line input field | `ui::field::multiline_text_field` (`ui::multiline_field` adds the editing behavior) |
 | Keep a sheet's confirm button disabled until fields are filled | `ui::enable_when_filled` |
 | Icon buttons with a background under the pointer (and "on" for toggles) | `ui::icon_button::IconButton` |
 | Row backgrounds and pointer tracking for clickable rows | `ui::row::fill`, `ui::row::selected_fill`, `ui::hover::track_hover`, `refresh_sidebar_hover` |
@@ -91,7 +95,7 @@ In code the scale is `ui/tokens.rs` (`radius`, `spacing`, `text`, `color`, `fill
 
 Noctis-only rules:
 - Noctis-only colors (private purple, bookmark yellow) and the kept exceptions are in [references/controls-and-materials.md](references/controls-and-materials.md) §5.
-- Settings and the new tab page use the parts but keep their layout until they are rebuilt.
+- The new tab page uses the parts but keeps its layout until it is rebuilt.
 - Shared parts outside the table above: `ui::field_box` (the faint bordered box behind a large text field: the new tab search, the agent input), `ui::caption_label` (a single-line note), `form::description_label` (a wrapping note).
 - Values off the scale stay a `const` in the module that uses it, named and commented for why: alignment (the sidebar's favicon inset `TAB_ICON_LEADING`, which centers favicons in the compact sidebar; the settings title lining up with it), a specific look (the tour's welcome title), or a layout position (palette and peek offsets).
 - Sizes of windows, columns, rows and icons, timeouts, the tour's preview drawing, backdrop opacity and terminal colors are not part of the scale.

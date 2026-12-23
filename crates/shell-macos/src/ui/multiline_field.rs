@@ -74,13 +74,8 @@ pub(crate) fn multiline_field(
     text: &str,
     placeholder: &str,
 ) -> Retained<NSTextField> {
-    let field = NSTextField::textFieldWithString(&NSString::from_str(text), mtm);
+    let field = super::field::multiline_text_field(mtm, text);
     field.setPlaceholderString(Some(&NSString::from_str(placeholder)));
-    field.setUsesSingleLineMode(false);
-    if let Some(cell) = field.cell() {
-        cell.setWraps(true);
-        cell.setScrollable(false);
-    }
     // SAFETY: Initializes a freshly allocated object using NSObject's init.
     let delegate: Retained<MultilineDelegate> =
         unsafe { msg_send![MultilineDelegate::alloc(mtm), init] };

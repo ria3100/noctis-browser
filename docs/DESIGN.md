@@ -95,6 +95,13 @@ Clickable rows in lists: clear at rest, the hover fill under the pointer, the se
 
 The system's. A switch is for an on/off setting that takes effect at once; a popup is for one choice among a few. Both sit at the trailing edge of a form row, with the setting's name and description on the leading side.
 
+### Forms
+
+- A form is a column of sections, at most 820 wide and centered. Each section starts with a thin line at the border fill; its heading (13 semibold, the text color) sits in a 180-wide column on the left and its rows on the right, 24 apart. Below 600 the heading goes above its rows.
+- A row has the setting's name on the leading side and its control at the trailing edge. Below the name, a description in the caption size and the secondary text color only when it adds something the name does not say, in one short line. Rows are not filled and have no hover fill, since they are not clickable themselves.
+- A longer explanation goes behind a "?" help button beside the name (`ui::help_button`). What a setting deletes, sends outside the app, costs or risks is never only behind the "?": a short note stays on screen.
+- Rows in a list of items (prompts, approved programs, sites) show their edit, delete and reorder buttons only under the pointer or while one of them has the keyboard focus. The buttons stay in place and in the key loop, and VoiceOver reaches them at all times.
+
 ### Surfaces
 
 - The window surface for the window's frame (sidebar, toolbar), the page surface for content.

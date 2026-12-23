@@ -74,6 +74,7 @@ extensions-site-access-all = All sites
 extensions-site-access-allowed = Only allowed sites
 extensions-site-access-all-description = Can read and change the pages of every site it asks for.
 extensions-site-access-allowed-description = Can read and change only the sites below. Sites it asks for are marked on the extensions button, where you can allow them.
+extensions-site-access-allowed-note = Can read and change only the sites below.
 extensions-site-remove = Remove
 extensions-allow-on-site = Allow “{ $name }” on { $host }
 extensions-toolbar-wants-site = Extensions (one asks for this site)

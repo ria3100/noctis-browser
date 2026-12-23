@@ -72,6 +72,22 @@ define_class!(
             let () = unsafe { msg_send![super(self), updateTrackingAreas] };
         }
 
+        #[unsafe(method(becomeFirstResponder))]
+        fn become_first_responder(&self) -> bool {
+            // SAFETY: Calls NSResponder's implementation of the same method.
+            let became: bool = unsafe { msg_send![super(self), becomeFirstResponder] };
+            super::reveal::focus_changed(self, became);
+            became
+        }
+
+        #[unsafe(method(resignFirstResponder))]
+        fn resign_first_responder(&self) -> bool {
+            // SAFETY: Calls NSResponder's implementation of the same method.
+            let resigned: bool = unsafe { msg_send![super(self), resignFirstResponder] };
+            super::reveal::focus_changed(self, !resigned);
+            resigned
+        }
+
         #[unsafe(method(mouseEntered:))]
         fn mouse_entered(&self, _event: &NSEvent) {
             self.set_hovered(true);

@@ -307,8 +307,8 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   The next row, "Space per Project", stacks a spaces popup (wider than other settings popups, up to
   `CONNECT_POPUP_MAX_WIDTH`, to fit its choices; the selection is also its tooltip) over a selectable monospaced `NOCTIS_CONNECT_SPACE=…` label and a Copy button
   (targets from `agent_space::connect_targets`; choosing saves nothing; rebuilt by `spaces_changed`). Rows for Claude Code, Claude Desktop, Codex, Cursor, Gemini CLI and OpenCode
-  have "Register" (「登録」, confirmed in a sheet showing the file and the snippet in a monospaced accessory) or "Re-register" (「登録し直す」; when a Noctis in another location is registered);
-  once registered, a pull-down "…" button (tooltip 「その他」) with "Show Added Content", "Show in Finder" and "Unregister". A failed change shows the snippet with "Copy" / "Close". Then rows for approved programs, one per program and space
+  have "Register" (「登録」, confirmed in a sheet showing the file and the snippet in a monospaced accessory) or "Re-register" (「登録し直す」; when a Noctis in another location is registered, which stays described on screen);
+  once registered, a check mark and "Registered" (「登録済み」, `registered_client_control`) followed by a pull-down "…" button (tooltip 「その他」) with "Show Added Content", "Show in Finder" and "Unregister". The config file's location is in the row's "?". A failed change shows the snippet with "Copy" / "Close". Then rows for approved programs, one per program and space
   (name (space), path, "Revoke" (「取り消す」)). Config writing is in `agent/client_config.rs`.
   A program connecting to a space for the first time brings the app to the front and asks for approval in a modal NSAlert that names the space
   (`agent/clients.rs`; saved in NSUserDefaults `AgentClients`).
@@ -418,19 +418,23 @@ active tab (`close_front_item`), and nothing while one of its panels (the comman
   Links into Settings open a section, not just the category: `open_settings_at(Pane::Agent, Some("prompts"))` or `noctis://settings/agent#prompts`.
   `reveal_settings_item` scrolls there, and when a row is named, flashes it with the selected fill (no fade with Reduce Motion).
 - The search field (`window/settings_search.rs`) matches every word against row titles, descriptions, section headings, category names and pop-up choices, hides categories without results, and lists the results by category with a Show button. Return opens the first result: the window controller, as the field's delegate, acts on `insertNewline:` (so Return that confirms composed text, Esc, leaving the field and the clear button never open one).
-- Settings are grouped in rounded cards under headings, built with `ui::form` (fills the right panel between 480pt and 680pt wide, so cards do not stretch in wide windows; description wrap width is updated when the width changes).
-  Every card has a heading, except a lone master switch at the top of a category (Use terminal) and the add row of Extensions.
-  Consecutive rows on one topic share a card, separated by lines; start a new card only with a heading or for an unrelated row.
-  A section can have an icon (extensions) and a description shown between the heading and the card; a section with only a description has no card (an empty list explained in words).
+- Each section is a `form::split_section`: a line, the heading (and the extension's icon) in a 180pt column on the left, the rows on the right; the content is 320–820pt wide and centered in the panel (`fit_settings_content`),
+  and below 600pt the headings go above their rows (`form::set_split_stacked`; description wrap widths follow). Rows have no cards, separators or hover fill.
+  Every section has a heading, except a lone master switch at the top of a category (Use terminal) and the add row of Extensions.
+  A section can have a description shown above its rows; a section with only a description is an empty list explained in words.
+  Category icons sit centered in a fixed-width frame (`ui::symbol_in_column`, `NAV_ICON_WIDTH`), so the names start at the same place.
+  `Row::help` puts the text behind a "?" beside the title (`form::row_with_help`, VoiceOver name `settings-help-label`); search matches it too.
+  `Row::reveal` makes the row a `ui::reveal::reveal_row`: the control (edit, delete, reorder, Revoke, Reset, Block Again) is transparent until the pointer is over the row or it has the focus, and stays in the key loop and for VoiceOver.
   On/off uses `form::switch`, choices use `form::popup` (200pt wide), and actions use `ui::button::button` (`Kind::Normal`, `Kind::Destructive` for Clear… and Delete…).
   `form::row` gives a row's switch or pop-up button (also a switch inside a stack) the row title as its accessibility label; controls without a row title of their own (the clock's line fields, the filter list disclosure) get `setAccessibilityLabel`.
+  Descriptions: none when the name says it all; one short line when useful; longer explanations in `help`. What deletes data, sends data outside, costs or risks keeps a short note on screen (`*-note` keys) with the full text in `help`.
   Rows that only apply in some state are hidden (clock rows when the clock widget is off) or disabled (a recipe's weekday and time when the schedule does not use them).
   Long or rarely needed status goes behind a disclosure (`NSBezelStyle::Disclosure`, filter list details).
   Deleting an item from a list asks first (`confirm_delete`, Cancel is the default); an editing sheet keeps Add / Save disabled until the required fields are filled (`ui::enable_when_filled`).
   Reordering a list uses a grip (`widget_drag.rs`) for dragging, and keeps the ↑↓ buttons for keyboard and VoiceOver; the grip itself is hidden from accessibility.
 - Wording in Settings:
   - Switch titles say what turning it on does, as an action phrase (ja 「広告とトラッカーをブロックする」, en "Block ads and trackers"). Pop-up rows are named by the setting (「翻訳エンジン」).
-  - Descriptions are full sentences ending with 「。」 / "." in every language; Japanese descriptions use です・ます.
+  - Descriptions and help texts are full sentences ending with 「。」 / "." in every language; Japanese descriptions use です・ます.
   - Do not repeat in a row's description what the section description already says.
   - Permission choices are 「尋ねる / 許可 / 許可しない」 ("Ask / Allow / Don't Allow").
   - Theme choices are ordered System, Light, Dark everywhere.
@@ -440,8 +444,10 @@ active tab (`close_front_item`), and nothing while one of its panels (the comman
 
   | Item | Value |
   |---|---|
-  | Card | `radius::PANEL`, fill `fill::HOVER` |
-  | Heading | 13pt bold, secondary label color, 8pt above the card |
+  | Split section | 1pt line at `fill::border()`, 24pt above and below; heading column 180pt, 24pt to the rows |
+  | Split heading | 13pt semibold, text color |
+  | Card (tour, widgets) | `radius::PANEL`, fill `fill::HOVER` |
+  | Card heading | 13pt bold, secondary label color, 8pt above the card |
   | Row | min height 44pt, insets 12pt (top/bottom and left/right), 16pt between labels and control |
   | Row text | title 13pt regular, description 11pt secondary, 2pt apart |
   | Between rows | `NSBoxType::Separator`, inset 12pt on each side |
@@ -449,7 +455,7 @@ active tab (`close_front_item`), and nothing while one of its panels (the comman
   | Popup, button | regular size (24pt high) |
 
   Do not set these values elsewhere; change them in `ui/form.rs`.
-  "Site Permissions" (「サイトの許可」) is a table, so the list from `site_permissions_window::make_page` is placed directly on the panel below the card of default permissions, instead of in a card.
+  "Site Permissions" (「サイトの許可」) is a table, so the list from `site_permissions_window::make_page` is placed directly on the panel below the section of default permissions.
   To add a setting, add a row to `settings_sections` (value reading/writing is in `window/settings.rs`).
   The "Extensions" pane (「拡張機能」) is `window/extension_settings.rs`. Per-extension switches and buttons encode which extension and which action in their identifier.
 - The tour (`tour/`) is its own window (`make_panel_window`, `WINDOW_WIDTH` × `WINDOW_HEIGHT` = 880 × 600pt,

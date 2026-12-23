@@ -12,6 +12,7 @@ pub(crate) mod help_button;
 pub(crate) mod hover;
 pub(crate) mod icon_button;
 pub(crate) mod multiline_field;
+pub(crate) mod reveal;
 pub(crate) mod row;
 pub(crate) mod tokens;
 
@@ -54,6 +55,32 @@ pub(crate) fn symbol_image(name: &str, description: &str) -> Option<Retained<NSI
         &NSString::from_str(name),
         Some(&NSString::from_str(description)),
     )
+}
+
+/// The symbol `name` centered in an image `width` wide, so that buttons with icons of different
+/// widths before their titles start the titles at the same place.
+pub(crate) fn symbol_in_column(
+    name: &str,
+    description: &str,
+    width: f64,
+) -> Option<Retained<NSImage>> {
+    let symbol = symbol_image(name, description)?;
+    let size = symbol.size();
+    let handler = RcBlock::new(move |rect: NSRect| -> objc2::runtime::Bool {
+        symbol.drawInRect(NSRect::new(
+            NSPoint::new((rect.size.width - size.width) / 2.0, 0.0),
+            size,
+        ));
+        objc2::runtime::Bool::YES
+    });
+    let image = NSImage::imageWithSize_flipped_drawingHandler(
+        NSSize::new(width.max(size.width), size.height),
+        false,
+        &handler,
+    );
+    image.setTemplate(true);
+    image.setAccessibilityDescription(Some(&NSString::from_str(description)));
+    Some(image)
 }
 
 /// Borderless SF Symbols button that sends `action` to `target`.

@@ -74,6 +74,7 @@ extensions-site-access-all = 모든 사이트
 extensions-site-access-allowed = 허용한 사이트만
 extensions-site-access-all-description = 요청하는 모든 사이트의 페이지를 읽고 변경할 수 있습니다.
 extensions-site-access-allowed-description = 아래 사이트만 읽고 변경할 수 있습니다. 요청하는 사이트에서는 확장 프로그램 버튼에 표시되며, 거기서 허용할 수 있습니다.
+extensions-site-access-allowed-note = 아래 사이트만 읽고 변경할 수 있습니다.
 extensions-site-remove = 제거
 extensions-allow-on-site = { $host }에서 ‘{ $name }’ 허용
 extensions-toolbar-wants-site = 확장 프로그램(이 사이트에 대한 접근을 요청하는 항목이 있음)

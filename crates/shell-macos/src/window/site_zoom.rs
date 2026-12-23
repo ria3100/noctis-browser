@@ -179,12 +179,15 @@ impl WindowController {
             .unwrap_or(0);
         let mut rows = vec![Row {
             title: tr!("settings-default-zoom"),
-            description: Some(tr!("settings-default-zoom-description")),
+            description: None,
+            help: Some(tr!("settings-default-zoom-description")),
+            reveal: false,
             control: self.settings_popup(&items, selected, sel!(defaultZoomChanged:)),
         }];
         for (index, (host, zoom)) in sites().into_iter().enumerate() {
-            let button = crate::cocoa::button(
+            let button = crate::ui::button::button(
                 self.mtm(),
+                crate::ui::button::Kind::Normal,
                 &tr!("settings-site-zoom-reset"),
                 self,
                 sel!(resetSiteZoom:),
@@ -193,6 +196,8 @@ impl WindowController {
             rows.push(Row {
                 title: host,
                 description: Some(percent(zoom)),
+                help: None,
+                reveal: true,
                 control: Retained::into_super(Retained::into_super(button)),
             });
         }

@@ -27,9 +27,12 @@ use crate::agent::client_config::{self, Client};
 use crate::agent::clients;
 use crate::cocoa::TargetAction as _;
 use crate::ui::button::{Kind as ButtonKind, button as ui_button};
-use crate::ui::tokens::spacing;
+use crate::ui::tokens::{color, spacing};
 
 const CONNECT_LINE_SPACING: f64 = spacing::STANDARD;
+
+/// Shown before "Registered".
+const REGISTERED_SYMBOL: &str = "checkmark.circle";
 /// Widest the pop-up of spaces for the `NOCTIS_CONNECT_SPACE` line grows to fit its choices.
 const CONNECT_POPUP_MAX_WIDTH: f64 = 300.0;
 
@@ -48,7 +51,9 @@ impl WindowController {
         let bridge = crate::agent::bridge_path();
         let mut rows = vec![Row {
             title: tr!("agent-clients-allow-connections"),
-            description: Some(tr!("agent-clients-allow-connections-description")),
+            description: Some(tr!("agent-clients-allow-connections-note")),
+            help: Some(tr!("agent-clients-allow-connections-description")),
+            reveal: false,
             control: self.settings_switch(
                 super::settings::agent_connections_allowed(),
                 sel!(agentConnectionsChanged:),
@@ -64,40 +69,48 @@ impl WindowController {
             .unwrap_or(0);
         rows.push(Row {
             title: tr!("agent-clients-default-space"),
-            description: Some(tr!("agent-clients-default-space-description")),
+            description: None,
+            help: Some(tr!("agent-clients-default-space-description")),
+            reveal: false,
             control: self.settings_popup(&names, selected, sel!(agentDefaultSpaceChanged:)),
         });
         rows.push(self.connect_space_row(&default_space));
         rows.extend(Client::ALL.iter().enumerate().map(|(index, client)| {
             let registered = client_config::registered(*client);
-            let (description, title, action) = match &registered {
+            let (description, help, title, action) = match &registered {
                 Some(path) if Some(path) == bridge.as_ref() => {
                     return Row {
                         title: client.title().into(),
-                        description: Some(tr!(
-                            "agent-clients-registered",
-                            file = client.location()
-                        )),
-                        control: self.registered_client_menu(index),
+                        description: None,
+                        help: Some(tr!("agent-clients-registered", file = client.location())),
+                        reveal: false,
+                        control: self.registered_client_control(index),
                     };
                 }
                 Some(_) => (
-                    tr!(
+                    Some(tr!(
                         "agent-clients-registered-elsewhere",
                         file = client.location()
-                    ),
+                    )),
+                    None,
                     tr!("agent-clients-reregister"),
                     sel!(registerAgentClient:),
                 ),
                 None => (
-                    tr!("agent-clients-not-registered", file = client.location()),
+                    None,
+                    Some(tr!(
+                        "agent-clients-not-registered",
+                        file = client.location()
+                    )),
                     tr!("agent-clients-register"),
                     sel!(registerAgentClient:),
                 ),
             };
             Row {
                 title: client.title().into(),
-                description: Some(description),
+                description,
+                help,
+                reveal: false,
                 control: self.tagged_button(&title, action, index),
             }
         }));
@@ -113,6 +126,8 @@ impl WindowController {
                     space = space
                 ),
                 description: Some(approved.path.clone()),
+                help: None,
+                reveal: true,
                 control: self.tagged_button(
                     &tr!("agent-clients-revoke"),
                     sel!(revokeAgentClient:),
@@ -214,7 +229,9 @@ impl WindowController {
         self.ivars().connect_lines.replace(Some((line, lines)));
         Row {
             title,
-            description: Some(tr!("agent-clients-connect-space-description")),
+            description: None,
+            help: Some(tr!("agent-clients-connect-space-description")),
+            reveal: false,
             control: Retained::into_super(control),
         }
     }
@@ -243,6 +260,24 @@ impl WindowController {
         pasteboard.clearContents();
         // SAFETY: Reads an AppKit-defined constant.
         pasteboard.setString_forType(&line, unsafe { NSPasteboardTypeString });
+    }
+
+    /// "Registered" with a check mark, then the "…" menu.
+    fn registered_client_control(&self, index: usize) -> Retained<NSView> {
+        let mtm = self.mtm();
+        let status = tr!("agent-clients-registered-status");
+        let mark = objc2_app_kit::NSImageView::new(mtm);
+        mark.setImage(crate::ui::symbol_image(REGISTERED_SYMBOL, &status).as_deref());
+        mark.setContentTintColor(Some(&color::secondary_text()));
+        let label = NSTextField::labelWithString(&NSString::from_str(&status), mtm);
+        label.setTextColor(Some(&color::secondary_text()));
+        let stack = NSStackView::new(mtm);
+        stack.setSpacing(spacing::SMALL);
+        stack.addArrangedSubview(&mark);
+        stack.addArrangedSubview(&label);
+        stack.setCustomSpacing_afterView(spacing::STANDARD, &label);
+        stack.addArrangedSubview(&self.registered_client_menu(index));
+        Retained::into_super(stack)
     }
 
     /// The "…" menu of a registered client; items carry `index` in their tags.

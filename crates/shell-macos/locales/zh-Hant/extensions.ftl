@@ -74,6 +74,7 @@ extensions-site-access-all = 所有網站
 extensions-site-access-allowed = 僅允許的網站
 extensions-site-access-all-description = 可以讀取和更改其要求的所有網站的頁面。
 extensions-site-access-allowed-description = 只能讀取和更改下方的網站。它要求存取的網站會在延伸功能按鈕上標示，可在那裡允許。
+extensions-site-access-allowed-note = 只能讀取和更改下方的網站。
 extensions-site-remove = 移除
 extensions-allow-on-site = 允許「{ $name }」存取 { $host }
 extensions-toolbar-wants-site = 延伸功能（有延伸功能要求存取此網站）

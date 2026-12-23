@@ -23,7 +23,7 @@ use objc2_foundation::{NSArray, NSEdgeInsets, NSSize, NSString};
 use super::button::{self, Kind};
 use super::icon_button::{self, IconButton};
 use super::tokens::{color, fill, motion, radius, spacing, text};
-use super::{field, form, row, symbol_image};
+use super::{field, form, help_button, reveal, row, symbol_image};
 
 const ENV: &str = "NOCTIS_DEBUG_DESIGN";
 const WINDOW_SIZE: NSSize = NSSize::new(1360.0, 900.0);
@@ -37,6 +37,9 @@ const ROW_HEIGHT: f64 = 32.0;
 const FIELD_WIDTH: f64 = 92.0;
 /// Width of the focus ring drawn around a part shown as focused.
 const FOCUS_RING_WIDTH: f64 = 3.0;
+/// Width of the form example and of its multi-line field.
+const FORM_WIDTH: f64 = 600.0;
+const MULTILINE_WIDTH: f64 = 240.0;
 
 define_class!(
     /// Receives the parts' actions, which do nothing here.
@@ -128,6 +131,8 @@ fn theme_column(
         caption(mtm, title),
         heading(mtm, "Parts", text::HEADING),
         states_table(mtm, target),
+        heading(mtm, "Form", text::HEADING),
+        form_parts(mtm, target),
         heading(mtm, "Rows", text::HEADING),
         rows(mtm),
         heading(mtm, "Floating surface", text::HEADING),
@@ -482,6 +487,66 @@ fn text_button(
         Shown::Normal | Shown::Focused => {}
     }
     (into_view(&control), radius::BUTTON)
+}
+
+/// A split section: a row with a "?" and a note, a row with a multi-line field, and rows whose
+/// actions show only under the pointer or with the focus (the second shown as if pointed at).
+fn form_parts(mtm: MainThreadMarker, target: &Target) -> Retained<NSView> {
+    let action = sel!(galleryNoop:);
+    let rows_width = form::split_rows_width(FORM_WIDTH, false);
+    let note = form::description_label(mtm, "A short note that matters stays on screen.");
+    let help: Retained<NSView> =
+        Retained::into_super(Retained::into_super(help_button::help_button(
+            mtm,
+            "About Setting",
+            "Longer help moves behind the “?” button.",
+        )));
+    let switch: Retained<NSView> = Retained::into_super(Retained::into_super(form::switch(
+        mtm, true, target, action,
+    )));
+    let setting = form::row_with_help(
+        mtm,
+        "Setting",
+        Some(&help),
+        Some(&note),
+        &switch,
+        rows_width,
+        false,
+    );
+    let multiline = field::multiline_text_field(
+        mtm,
+        "A field that wraps its text over several lines when it is long.",
+    );
+    multiline
+        .widthAnchor()
+        .constraintEqualToConstant(MULTILINE_WIDTH)
+        .setActive(true);
+    let multiline: Retained<NSView> = Retained::into_super(Retained::into_super(multiline));
+    let text = form::row_with_help(mtm, "Multi-line", None, None, &multiline, rows_width, false);
+    let items: Vec<Retained<NSView>> = ["Item, actions hidden", "Item under the pointer"]
+        .into_iter()
+        .enumerate()
+        .map(|(index, title)| {
+            let actions = NSStackView::new(mtm);
+            actions.setSpacing(spacing::STANDARD);
+            for (kind, name) in [(Kind::Normal, "Edit"), (Kind::Destructive, "Delete…")] {
+                actions.addArrangedSubview(&button::button(mtm, kind, name, target, action));
+            }
+            let line = form::row_with_help(mtm, title, None, None, &actions, rows_width, false);
+            let line = reveal::reveal_row(mtm, &line, &actions);
+            if index == 1 {
+                reveal::show_actions(&line);
+            }
+            line
+        })
+        .collect();
+    let rows: Vec<Retained<NSView>> = [setting, text].into_iter().chain(items).collect();
+    let section = form::split_section(mtm, Some("Heading"), None, None, &rows);
+    section
+        .widthAnchor()
+        .constraintEqualToConstant(FORM_WIDTH)
+        .setActive(true);
+    Retained::into_super(section)
 }
 
 /// Sidebar rows on the window color: normal, under the pointer, selected, and selected with

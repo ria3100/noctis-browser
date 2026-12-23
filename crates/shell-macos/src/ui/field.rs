@@ -22,6 +22,15 @@ use super::tokens::{color, fill, radius, spacing, text};
 
 /// Height of input and search fields.
 const HEIGHT: f64 = 28.0;
+/// Inset of a multi-line field's text from the top and bottom, which puts its first line where a
+/// single-line field's text is.
+const MULTILINE_VERTICAL_INSET: f64 = 6.0;
+
+#[derive(Default)]
+struct FieldState {
+    error: Cell<bool>,
+    multiline: Cell<bool>,
+}
 
 /// Fills and outlines `frame`, rounded by `corner`; the border is red on an error.
 fn draw_box(frame: NSRect, corner: f64, error: bool) {
@@ -50,37 +59,60 @@ define_class!(
     #[unsafe(super(NSTextFieldCell, NSCell, NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "NoctisFieldCell"]
-    #[ivars = Cell<bool>]
+    #[ivars = FieldState]
     struct FieldCell;
 
     impl FieldCell {
-        /// The text's area: inset at the sides and centered vertically.
+        /// The text's area: inset at the sides, and centered vertically on one line or inset
+        /// from the top on several.
         #[unsafe(method(drawingRectForBounds:))]
         fn drawing_rect_for_bounds(&self, rect: NSRect) -> NSRect {
+            let multiline = self.ivars().multiline.get();
+            let vertical = if multiline { MULTILINE_VERTICAL_INSET } else { 0.0 };
             let mut inner = NSRect::new(
-                objc2_foundation::NSPoint::new(rect.origin.x + spacing::STANDARD, rect.origin.y),
-                NSSize::new((rect.size.width - spacing::STANDARD * 2.0).max(0.0), rect.size.height),
+                objc2_foundation::NSPoint::new(
+                    rect.origin.x + spacing::STANDARD,
+                    rect.origin.y + vertical,
+                ),
+                NSSize::new(
+                    (rect.size.width - spacing::STANDARD * 2.0).max(0.0),
+                    (rect.size.height - vertical * 2.0).max(0.0),
+                ),
             );
             // SAFETY: Calls NSTextFieldCell's implementation of the same method.
             inner = unsafe { msg_send![super(self), drawingRectForBounds: inner] };
-            // SAFETY: Calls NSCell's implementation, which measures the text without the inset.
-            let size: NSSize = unsafe { msg_send![super(self), cellSizeForBounds: rect] };
-            let height = size.height.min(rect.size.height);
-            inner.origin.y = rect.origin.y + (rect.size.height - height) / 2.0;
-            inner.size.height = height;
+            if !multiline {
+                // SAFETY: Calls NSCell's implementation, which measures the text without the inset.
+                let size: NSSize = unsafe { msg_send![super(self), cellSizeForBounds: rect] };
+                let height = size.height.min(rect.size.height);
+                inner.origin.y = rect.origin.y + (rect.size.height - height) / 2.0;
+                inner.size.height = height;
+            }
             inner
         }
 
         #[unsafe(method(cellSizeForBounds:))]
         fn cell_size_for_bounds(&self, rect: NSRect) -> NSSize {
+            let vertical = if self.ivars().multiline.get() {
+                MULTILINE_VERTICAL_INSET * 2.0
+            } else {
+                0.0
+            };
+            let inner = NSRect::new(
+                rect.origin,
+                NSSize::new((rect.size.width - spacing::STANDARD * 2.0).max(0.0), rect.size.height),
+            );
             // SAFETY: Calls NSTextFieldCell's implementation of the same method.
-            let size: NSSize = unsafe { msg_send![super(self), cellSizeForBounds: rect] };
-            NSSize::new(size.width + spacing::STANDARD * 2.0, size.height.max(HEIGHT))
+            let size: NSSize = unsafe { msg_send![super(self), cellSizeForBounds: inner] };
+            NSSize::new(
+                size.width + spacing::STANDARD * 2.0,
+                (size.height + vertical).max(HEIGHT),
+            )
         }
 
         #[unsafe(method(drawWithFrame:inView:))]
         fn draw_with_frame(&self, frame: NSRect, view: &NSView) {
-            draw_box(frame, radius::ROW, self.ivars().get());
+            draw_box(frame, radius::ROW, self.ivars().error.get());
             self.drawInteriorWithFrame_inView(frame, view);
         }
 
@@ -160,7 +192,7 @@ define_class!(
 
 /// An editable single-line input field showing `value`.
 pub(crate) fn text_field(mtm: MainThreadMarker, value: &str) -> Retained<NSTextField> {
-    let cell = FieldCell::alloc(mtm).set_ivars(Cell::new(false));
+    let cell = FieldCell::alloc(mtm).set_ivars(FieldState::default());
     // SAFETY: Calls NSTextFieldCell's designated initializer.
     let cell: Retained<FieldCell> =
         unsafe { msg_send![super(cell), initTextCell: &*NSString::from_str(value)] };
@@ -177,11 +209,25 @@ pub(crate) fn text_field(mtm: MainThreadMarker, value: &str) -> Retained<NSTextF
     field
 }
 
+/// An editable field showing `value` that wraps its text over several lines.
+pub(crate) fn multiline_text_field(mtm: MainThreadMarker, value: &str) -> Retained<NSTextField> {
+    let field = text_field(mtm, value);
+    if let Some(cell) = field.cell() {
+        if let Ok(cell) = cell.clone().downcast::<FieldCell>() {
+            cell.ivars().multiline.set(true);
+        }
+        cell.setUsesSingleLineMode(false);
+        cell.setScrollable(false);
+        cell.setWraps(true);
+    }
+    field
+}
+
 /// Shows whether `field` (from `text_field`) holds an error; put the reason in a label below it.
 pub(crate) fn set_error(field: &NSTextField, error: bool) {
     if let Some(cell) = field.cell()
         && let Ok(cell) = cell.downcast::<FieldCell>()
-        && cell.ivars().replace(error) != error
+        && cell.ivars().error.replace(error) != error
     {
         NSView::setNeedsDisplay(field, true);
     }

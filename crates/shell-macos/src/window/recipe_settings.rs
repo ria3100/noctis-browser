@@ -360,12 +360,16 @@ impl WindowController {
             .map(|(index, recipe)| Row {
                 title: recipe.name.clone(),
                 description: Some(describe(recipe)),
+                help: None,
+                reveal: true,
                 control: self.recipe_controls(index, recipe),
             })
             .collect();
         rows.push(Row {
             title: tr!("recipes-add"),
-            description: Some(tr!("recipes-add-description")),
+            description: None,
+            help: Some(tr!("recipes-add-description")),
+            reveal: false,
             control: self.settings_button(&tr!("recipes-add-button"), sel!(addRecipe:)),
         });
         Section::new("recipes", Some(tr!("recipes-heading")), rows)

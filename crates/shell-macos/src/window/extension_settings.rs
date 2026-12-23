@@ -62,7 +62,9 @@ impl WindowController {
     fn extension_add_rows(&self) -> Vec<Row> {
         vec![Row {
             title: tr!("extensions-add-title-row"),
-            description: Some(tr!("extensions-add-description")),
+            description: None,
+            help: Some(tr!("extensions-add-description")),
+            reveal: false,
             control: self.extension_add_menu(),
         }]
     }
@@ -146,12 +148,16 @@ impl WindowController {
         let mut rows = vec![Row {
             title: tr!("extensions-source"),
             description: Some(info.join("\n")),
+            help: None,
+            reveal: false,
             control: self.extension_button(&tr!("extensions-remove"), KIND_REMOVE, &entry.id),
         }];
         if let Some((version, sites, permissions)) = extensions::held_update(&entry.id) {
             rows.push(Row {
                 title: tr!("extensions-update-available", version = version),
                 description: Some(access_lines(&sites, &permissions).join("\n")),
+                help: None,
+                reveal: false,
                 control: self.extension_button(
                     &tr!("extensions-update-review"),
                     KIND_UPDATE,
@@ -163,12 +169,16 @@ impl WindowController {
         rows.push(Row {
             title: tr!("extensions-private"),
             description: Some(tr!("extensions-private-description")),
+            help: None,
+            reveal: false,
             control: self.extension_switch(entry.private, &format!("{KIND_PRIVATE}:{}", entry.id)),
         });
         rows.extend(self.site_access_rows(entry));
         rows.push(Row {
             title: tr!("extensions-pin"),
-            description: Some(tr!("extensions-pin-description")),
+            description: None,
+            help: Some(tr!("extensions-pin-description")),
+            reveal: false,
             control: self.extension_switch(entry.pinned, &format!("{KIND_PINNED}:{}", entry.id)),
         });
         if extension
@@ -178,7 +188,9 @@ impl WindowController {
         {
             rows.push(Row {
                 title: tr!("extensions-options"),
-                description: Some(tr!("extensions-options-description")),
+                description: None,
+                help: Some(tr!("extensions-options-description")),
+                reveal: false,
                 control: self.extension_button(
                     &tr!("extensions-options-open"),
                     KIND_OPTIONS,
@@ -198,6 +210,8 @@ impl WindowController {
             return Row {
                 title: tr!("extensions-enabled"),
                 description: None,
+                help: None,
+                reveal: false,
                 control: self.extension_switch(on, &format!("{KIND_ENABLED}:{}", entry.id)),
             };
         }
@@ -229,6 +243,8 @@ impl WindowController {
         Row {
             title: tr!("extensions-profiles"),
             description,
+            help: None,
+            reveal: false,
             control: popup,
         }
     }
@@ -321,16 +337,23 @@ impl WindowController {
         let mut rows = vec![Row {
             title: tr!("extensions-site-access"),
             description: Some(if entry.allowed_sites.is_some() {
-                tr!("extensions-site-access-allowed-description")
+                tr!("extensions-site-access-allowed-note")
             } else {
                 tr!("extensions-site-access-all-description")
             }),
+            help: entry
+                .allowed_sites
+                .is_some()
+                .then(|| tr!("extensions-site-access-allowed-description")),
+            reveal: false,
             control: popup,
         }];
         for host in entry.allowed_sites.iter().flatten() {
             rows.push(Row {
                 title: host.clone(),
                 description: None,
+                help: None,
+                reveal: true,
                 control: self.extension_button(
                     &tr!("extensions-site-remove"),
                     KIND_SITE,

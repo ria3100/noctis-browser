@@ -1300,6 +1300,8 @@ impl WindowController {
                 Row {
                     title: kind.title(),
                     description: Some(kind.description()),
+                    help: None,
+                    reveal: false,
                     control: Retained::into_super(controls),
                 }
             })
@@ -1320,6 +1322,8 @@ impl WindowController {
             Row {
                 title: tr!("sidebar-clock-design"),
                 description: None,
+                help: None,
+                reveal: false,
                 control: self.widget_popup(
                     &ClockDesign::ALL.map(ClockDesign::title),
                     design,
@@ -1330,6 +1334,8 @@ impl WindowController {
             Row {
                 title: tr!("sidebar-clock-alignment"),
                 description: None,
+                help: None,
+                reveal: false,
                 control: self.widget_popup(
                     &ClockAlignment::ALL.map(ClockAlignment::title),
                     alignment,
@@ -1342,6 +1348,8 @@ impl WindowController {
             rows.push(Row {
                 title: tr!("sidebar-clock-line", number = index + 1),
                 description: (index == 0).then(|| tr!("sidebar-clock-format-description")),
+                help: None,
+                reveal: false,
                 control: self.clock_line_controls(index, line),
             });
         }
