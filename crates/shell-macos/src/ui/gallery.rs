@@ -388,7 +388,7 @@ fn states_table(mtm: MainThreadMarker, target: &Target) -> Retained<NSView> {
         }),
         ("Search", &|shown| {
             let search = field::search_field(mtm);
-            search.setPlaceholderString(Some(&NSString::from_str("Search")));
+            search.setPlaceholderString(Some(&NSString::from_str("Find")));
             search.setEnabled(shown != Shown::Disabled);
             search
                 .widthAnchor()
