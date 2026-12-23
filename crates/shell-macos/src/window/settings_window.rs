@@ -1103,7 +1103,8 @@ fn flash(view: &NSView) {
         let target = highlight.clone();
         let changes = RcBlock::new(move |context: std::ptr::NonNull<NSAnimationContext>| {
             // SAFETY: AppKit passes the current animation context.
-            unsafe { context.as_ref() }.setDuration(HIGHLIGHT_FADE_SECONDS);
+            unsafe { context.as_ref() }
+                .setDuration(crate::ui::animation_duration(HIGHLIGHT_FADE_SECONDS));
             target.animator().setAlphaValue(0.0);
         });
         let removed = highlight.clone();
