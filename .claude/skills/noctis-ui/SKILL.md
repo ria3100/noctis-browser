@@ -77,9 +77,24 @@ Calls whose preconditions the caller must uphold (KVO, delegates, private APIs) 
 ### Dimensions and constants
 - Dimensions, durations, opacity, and SF Symbol names live as `const` at the top of the module that uses them, with a short English doc comment only when the name isn't self-explanatory.
   If several modules use one, make it `pub(crate)` and share it.
-- Current values: sidebar 160–480pt (default 240pt, resizable by dragging; compact 52pt), tab row 32pt, address bar height 24pt (8pt of padding above and below in the toolbar, corner radius 8pt to match the tab row, 13pt text; the toolbar caps items at about 23pt, so it sits in a `ui::OverflowView` and overflows),
-  toolbar buttons 29pt square (13pt icon, 6pt hover-background corner radius, centers 31pt apart),
-  list row and panel corner radius 8–10pt, favicons 16pt, animations 0.15–0.25 s. Match these for new controls.
+- Corner radii, spacing, text sizes, fills and durations come from the scale in `ui/tokens.rs` (below); don't write those numbers in place.
+- Current sizes (outside the scale): sidebar 160–480pt (default 240pt, resizable by dragging; compact 52pt), tab row 32pt, address bar height 24pt (8pt of padding above and below in the toolbar; the toolbar caps items at about 23pt, so it sits in a `ui::OverflowView` and overflows),
+  toolbar buttons 29pt square (13pt icon, centers 31pt apart), favicons 16pt. Match these for new controls.
+
+### The scale (`ui/tokens.rs`)
+Pick by role; use the step's name, not its number.
+
+| Kind | Steps | Use |
+|---|---|---|
+| `radius` | `BUTTON` 6, `ROW` 8, `PANEL` 10, `capsule(height)` | small buttons; tab and list rows, the address bar, selection highlights; pages, panels, popovers, cards, large fields; floating bars and pills |
+| `spacing` | `TIGHT` 2, `SMALL` 4, `STANDARD` 8, `MEDIUM` 12, `LARGE` 16, `SECTION` 24 | a label and its description, buttons in a cluster; a small accessory (dot, chevron) and its owner; an icon and its text, controls, rows, row padding; padding of panels, popovers, floating bars and form rows; groups of rows, window margins, indents; sections |
+| `text` | `caption()` 11, `body()` 13, `SIDEBAR_ROW` 14, `HEADING` 17, `TITLE` 22 | notes, descriptions, details; body text and controls; sidebar row titles; headings and large search fields; page and pane titles. 11 and 13 are the system's `smallSystemFontSize` / `systemFontSize` |
+| `fill` (`labelColor`, light / dark) | `HOVER` 0.05 / 0.09, `SELECTED` 0.10 / 0.18, `BORDER` 0.14 | under the pointer, and the faint fill of cards and fields; the shown tab, the address bar, a selected row; borders of fields. `fill::color` resolves by theme |
+| `motion` | `SHORT` 0.15s, `STANDARD` 0.25s | rows sliding, fades of highlights; showing and hiding columns, panels and pages. Pass through `ui::animation_duration` for Reduce Motion |
+
+- Shared parts: `ui::field_box` (the faint bordered box behind a large text field), `ui::caption_label` (a single-line note), `form::description_label` (a wrapping note), `sidebar_hover::row_fill` (row fills with hover).
+- A value that must sit off the scale stays a `const` in the module that uses it, named and commented for why: alignment (the sidebar's favicon inset `TAB_ICON_LEADING`, which centers favicons in the compact sidebar; the settings title lining up with it), a specific look (the toolbar and hover buttons' single-alpha fills, the tour's welcome title), or a layout position (palette and peek offsets). Don't add steps for one view.
+- Sizes of windows, columns, rows and icons, timeouts, the tour's preview drawing, backdrop opacity and terminal colors are not part of the scale.
 
 ### UI text
 - Every user-visible string goes through `tr!` and the Fluent catalogs (`crates/shell-macos/locales/<language>/<area>.ftl`; see "UI strings" in CLAUDE.md). English is the source; edit `en`, then every other language.

@@ -92,7 +92,7 @@ for confirming a sheet or panel, use text buttons. Emphasize at most one button 
 | `window/address_bar.rs` address bar | No Glass. An `NSBox` (`style_address_plate`: rounded corners, same fill as the active tab row in the sidebar; purple in private windows). The other pane's capsule in Split View (`PeerAddress`) is the same | — |
 | `find_bar.rs` find-in-page bar | `ui::FloatingGlass` (`Regular`, capsule) | — |
 | `link_status.rs` link URL (bottom left of the page) | `ui::FloatingGlass` (`Regular`, capsule, 26pt tall). Receives updates via the private delegate method `_webView:mouseDidMoveOverElement:withFlags:userInfo:` | — |
-| `suggestions.rs` address bar suggestions | `NSVisualEffectView` (`Menu`) in a child window, 10pt corner radius | Same as above |
+| `suggestions.rs` address bar suggestions | `NSVisualEffectView` (`Menu`) in a child window, `radius::PANEL` corners (rows `radius::ROW`, 4pt inset) | Same as above |
 
 ## 5. Color
 
@@ -107,8 +107,7 @@ for confirming a sheet or panel, use text buttons. Emphasize at most one button 
 | Backgrounds | `windowBackgroundColor`, `controlBackgroundColor` |
 | State colors | `system*Color`, e.g. `systemPurpleColor` (private), `systemYellowColor` (bookmarked) |
 
-- Make light fills with `labelColor().colorWithAlphaComponent(...)` (works in both light and dark).
-  Put the alpha in a constant (`ADDRESS_BAR_FILL_ALPHA`, etc.).
+- Make light fills with the scale's `fill` steps (`fill::color(fill::HOVER)`, etc.; `labelColor` at an alpha per theme).
 - Don't convey state with color alone. Add a symbol or text.
 
 ## 6. Text

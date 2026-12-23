@@ -9,9 +9,9 @@ make the page a rounded panel slightly smaller than the window, and surround it 
 - Style: `Titled | Closable | Miniaturizable | Resizable | FullSizeContentView`
 - `setTitleVisibility(Hidden)`, `setTitlebarAppearsTransparent(true)`, `setToolbarStyle(UnifiedCompact)`
 - The page panel (`container`) sits below the toolbar, with `layout::PAGE_MARGIN` (8pt) to the right, bottom, chat, and terminal,
-  and corners rounded by `layout::PAGE_CORNER_RADIUS` (10pt, `ui::round_corners`). The gap to the sidebar exists only when the sidebar is hidden.
+  and corners rounded by `radius::PANEL` (10pt, `ui::round_corners`). The gap to the sidebar exists only when the sidebar is hidden.
   The surroundings are filled with `frame_backdrop` (`ui::chrome_backdrop`). The chat and terminal are panels with the same corner radius,
-  with the same margin to the window edge and the page (terminal text is inset 6pt inside its panel).
+  with the same margin to the window edge and the page (terminal text is inset 8pt inside its panel).
   The new tab page, the link URL, and the find-in-page bar sit inside the panel.
 - Initial size is `INITIAL_WIDTH` × `INITIAL_HEIGHT` (1200 × 800).
 
@@ -84,7 +84,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   with media play/mute buttons placed on top. Order and visibility are saved in `SidebarWidgets` ("agents,-media,…"),
   the clock style in `SidebarClock` (JSON); both are changed in the "Appearance" settings pane (「外観」) and the context menu.
   Show, hide, and compact transitions animate over `SIDEBAR_ANIMATION_DURATION` (0.25 s).
-- Rows are `TAB_ROW_HEIGHT` (32pt). The selected row is filled with `labelColor` at `ADDRESS_BAR_FILL_ALPHA` in light mode and `ACTIVE_ROW_DARK_FILL_ALPHA` (slightly whiter) in dark mode (`ui::label_fill_color` follows the theme; the Split View group background uses the same approach).
+- Rows are `TAB_ROW_HEIGHT` (32pt). The selected row is filled with `fill::SELECTED` (`fill::color` follows the theme; the Split View group background uses `fill::HOVER`).
   The close button (× at `TAB_CLOSE_SYMBOL_SIZE` 14pt in a `HoverButton`; terminal strip items use 10pt) appears only on the hovered row (`NSTrackingArea` with `InVisibleRect`, `hovered_tab`) (`refresh_row_close`). The audio button left of it is a `HoverButton` too.
   `HoverButton` (`window/hover_button.rs`) is the shared button with a background under the pointer: `labelColor` at 0.1 (0.18 while pressed, also while its context menu is open at 0.1), `HOVER_BUTTON_SIZE` (22pt) square with 6pt corners, centered and narrowed to the button when that is smaller; `new` tints its symbol `secondaryLabelColor`, `labelColor` under the pointer; `sync_hover` fixes the state after the button moves under the pointer. The tab rows' × and audio buttons, the compact close badge, the space dots and the dots' "+" use it.
   When the agent is operating a tab or the tab's chat is replying, a yellow dot (`window/tab_activity.rs`, 7pt diameter, `systemYellowColor`)
@@ -97,12 +97,12 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   Titles (`window/fading_title.rs`, `FadingTitle`) run under the trailing controls to the row's edge and fade out over 20pt instead of ending in "…";
   the fade ends 24pt before the edge while the close button, pin or dot shows, 48pt when the audio button shows too (`refresh_row_close`).
   Row titles are 14pt (`ROW_TITLE_FONT_SIZE`, `row_title_font`), as are a private window's "New Tab" row and folder and site stack header titles. Rows are 8pt apart (`TAB_LIST_SPACING`); titles start `ROW_TITLE_GAP` (12pt) after the icon, as in "New Tab", folder and site stack headers, so they line up.
-  Clickable rows under the pointer get a faint fill (`window/sidebar_hover.rs`: `HOVER_FILL_ALPHA` 0.05, dark 0.09, added by `row_fill` to the active row's fill): tab rows, space headers whose click does something, folder and site stack headers, and New Tab rows. `refresh_sidebar_hover` checks every row and `HoverButton` against the pointer (`pointer_over`: inside the view's bounds and its visible rect, with no other window on top) on enter and exit, after `refresh_tab_list`, while the list scrolls (`observe_tab_list_scroll`), after their menus close (`didCloseMenu:withEvent:`) and when the window's key state changes. Use `track_hover` and call it from new clickable sidebar rows. Views with an `InVisibleRect` tracking area clip to their bounds (`setClipsToBounds(true)`): otherwise their visible rect, and with it the tracked area, reaches out to the clipping ancestor's.
+  Clickable rows under the pointer get a faint fill (`window/sidebar_hover.rs`: `fill::HOVER`, added by `row_fill` to the active row's fill): tab rows, space headers whose click does something, folder and site stack headers, and New Tab rows. `refresh_sidebar_hover` checks every row and `HoverButton` against the pointer (`pointer_over`: inside the view's bounds and its visible rect, with no other window on top) on enter and exit, after `refresh_tab_list`, while the list scrolls (`observe_tab_list_scroll`), after their menus close (`didCloseMenu:withEvent:`) and when the window's key state changes. Use `track_hover` and call it from new clickable sidebar rows. Views with an `InVisibleRect` tracking area clip to their bounds (`setClipsToBounds(true)`): otherwise their visible rect, and with it the tracked area, reaches out to the clipping ancestor's.
   In compact mode, the hovered row shows an × on a round base (`COMPACT_CLOSE_SIZE` 14pt, `windowBackgroundColor`) at the top-left corner of the favicon.
 - Tabs are grouped by space (`window/spaces.rs`). Each window has a current space (`noctis_core::tab_layout::Layout::current`,
   switched by `switch_space` in `window/space_switch.rs`), and the sidebar lists the spaces `space::shown_spaces` returns
   for it (`noctis_core::space_nav`, by the profile's `SidebarMode`): in the one-space view only the current space, whose header
-  (`SPACE_HEADER_HEIGHT` 28pt; the name in `HEADER_FONT_SIZE` (12pt, regular) `secondaryLabelColor`, `HEADER_LEADING` from the edge, truncated at the end with the whole in the tooltip; right-click and VoiceOver's Show Menu (`accessibilityPerformShowMenu`) open `space_context_menu`; in compact mode only the name's first character, `first_character`, with the space's mark from `make_corner_dot`) has no chevron and does nothing when clicked; in the all-spaces
+  (`SPACE_HEADER_HEIGHT` 28pt; the name in `text::body()` (13pt, regular) `secondaryLabelColor`, `HEADER_LEADING` from the edge, truncated at the end with the whole in the tooltip; right-click and VoiceOver's Show Menu (`accessibilityPerformShowMenu`) open `space_context_menu`; in compact mode only the name's first character, `first_character`, with the space's mark from `make_corner_dot`) has no chevron and does nothing when clicked; in the all-spaces
   view (`space_nav::shows_all_spaces`: the profile's mode is all spaces and it has more than one space) every space of the current profile, each header with a chevron image that only shows the state, `CHEVRON_GAP` after the name (`CHEVRON_SYMBOL_SIZE` 9pt, tinted like the name, never compressed, so the name truncates first), and the current one brighter
   (`labelColor` name, chevron and compact initial; no fill). Clicking a header (or VoiceOver press; `accessibilityHelp` is `spaces-collapse` / `spaces-expand`) collapses or expands it (`HeaderPress::Collapse`, `space_header_pressed`), or in the compact sidebar makes its space current (`HeaderPress::Switch`); a press that moves more than `CLICK_SLOP` is not a click. Headers of the all-spaces view (`SpaceHeader::drags`) are dragged up and down to reorder spaces (see the reordering item below).
   Spaces are separated by spacing only (`space_header_gaps`, `gaps_after`): `SPACE_GAP` (24pt) after the last shown view above each shown header but the first,
@@ -110,7 +110,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   Views of spaces not listed stay in the stack, hidden. Private windows show no headers.
 - The view is switched by View > Show All Spaces and the space dots' context menus (`toggleSidebarMode:` for the current profile, and
   `toggleProfileSidebarMode:` for the profile of the space whose index is the item's tag; both checked and enabled by
-  `validate_space_item`); the sidebar has no button for it. In normal windows each space's rows end with a New Tab row (`window/new_tab_row.rs`, `Row::NewTab` from `sidebar_rows`; `SPACE_ROW_HEIGHT` 24pt, "+" (`SPACE_PLUS_SYMBOL_SIZE` 11pt) centered in the favicon column and `spaces-new-tab-row` (`HEADER_FONT_SIZE`) starting at the tab titles' column, both `secondaryLabelColor` and `labelColor` under the pointer (`NewTabRow::refresh_hover`), the text truncated at the end when narrow; tooltip and
+  `validate_space_item`); the sidebar has no button for it. In normal windows each space's rows end with a New Tab row (`window/new_tab_row.rs`, `Row::NewTab` from `sidebar_rows`; `SPACE_ROW_HEIGHT` 24pt, "+" (`SPACE_PLUS_SYMBOL_SIZE` 11pt) centered in the favicon column and `spaces-new-tab-row` (`text::body()`, like the headers) starting at the tab titles' column, both `secondaryLabelColor` and `labelColor` under the pointer (`NewTabRow::refresh_hover`), the text truncated at the end when narrow; tooltip and
   VoiceOver name `spaces-new-tab-in-named-space`; menu `new_tab_row_menu`; hidden in compact mode). Drags use its center as the list end of that space. Private windows have one tab-row-sized New Tab row at the top of the sidebar (`add_new_tab_row`).
 - Above the space dots, `ProfileLine` (`add_profile_line`, `refresh_profile_line` in `window/space_strip.rs`) names the current space's profile
   in `smallSystemFontSize` `secondaryLabelColor`, leading at `SIDEBAR_PADDING + HEADER_LEADING` like the header names, truncated at the end with the
@@ -154,8 +154,8 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   The list itself moves (its leading and trailing constraints, `shift_list`), so it looks as at rest; only the neighbors are images
   (laid out with `listed_space` overridden at their remembered scroll position, with the tab they will select highlighted, drawn in
   the plain appearance: `preview_image`), in a `PassThroughView` above the list. `settle_space_slide` switches first, so the space's
-  own list slides into place while an image of the old one leaves; 0.2 s (`SETTLE_DURATION`). `switch_space_with_slide` (dots,
-  Space menu, ⌃⌘[ ]) slides 24 pt with a fade (0.18 s). Scroll positions are kept per listed space, or per profile in the all-spaces
+  own list slides into place while an image of the old one leaves; 0.15 s (`SETTLE_DURATION`). `switch_space_with_slide` (dots,
+  Space menu, ⌃⌘[ ]) slides 24 pt with a fade (0.15 s). Scroll positions are kept per listed space, or per profile in the all-spaces
   view, for the window (`list_position_to_restore`, not saved). `end_space_slide` removes the images
   (new gesture, other switches during a swipe via `left_space`, `spaces_changed`, closing, sidebar resize or toggle). No movement with Reduce Motion.
 - The order of the list's rows (space headers, pinned tabs, folders, site groups, Split View pairs, New Tab rows) comes from
@@ -168,7 +168,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   List reordering goes through `arrange_tab_list`; never call `insertArrangedSubview` on rows directly.
 - Pinned tabs and folders (`window/tab_groups.rs`): pinned rows show `pin.fill` instead of the close button.
   Folder headers are `FOLDER_HEADER_HEIGHT` (28pt; folder icon, name, arrow), and their tabs are
-  indented by `FOLDER_INDENT` (14pt) (no indent in compact mode). The folder list is in the space's folder (`spaces/<id>/tab-folders.json`).
+  indented by `FOLDER_INDENT` (16pt) (no indent in compact mode). The folder list is in the space's folder (`spaces/<id>/tab-folders.json`).
   Dragging (`window/tab_drag.rs`) moves to the target closest to the drag image's center (`DropTarget`: a tab row, a folder header, or the list end):
   onto a row puts it in that row's folder, onto a header at the top of that folder, at the end outside any folder (pinned tabs reorder only among pinned tabs).
 - Sleep (`window/tab_sleep.rs`): unloaded tabs (`pending`) show their titles at the same intensity as other tabs.
@@ -225,8 +225,8 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   Each side is at least `MIN_PANE_WIDTH` (200pt), and it snaps to 50:50 within `SNAP_DISTANCE` (20pt) of center.
   Double-click resets to 50:50. The ratio is saved in the session.
 - Tab switcher (`window/tab_switcher.rs`, ⌃⇥ / ⌃⇧⇥): a `FloatingGlass` list (420pt wide, 28pt rows, up to 12) centered on the page while ⌃ is held; the selected row has the same fill as the sidebar's active tab. An app-wide local key monitor handles Tab, Esc and the ⌃ release. It does nothing while a terminal is the first responder; `TerminalView` takes ⌃⇥ / ⌃⇧⇥ in `performKeyEquivalent:` because AppKit never sends them to `keyDown:`.
-- Agent confirmation bar (`window/approval_bar.rs`): a `FloatingGlass` capsule (40pt high, up to 640pt wide) centered 10pt below the page's top edge, with an orange `hand.raised.fill`, a truncating label (full text in the tooltip), and Don't Allow / Allow buttons. Shown while the active tab has a pending agent confirmation; it disappears when answered here, in the agent column, or on timeout.
-- Command palette (`window/palette.rs`, ⌘K): a borderless panel floating near the top of the window (`Menu` material, 14pt corners). A leading `:` `>` `@` `#` `/` limits the results to commands, a terminal command, tabs, bookmarks or history; the field icon changes to show the scope. While results open pages, a centered 11pt secondary label at the bottom lists the modifiers (↩ new tab, ⇧↩ this tab, ⌥↩ Split View, ⌘↩ preview; `open_page`).
+- Agent confirmation bar (`window/approval_bar.rs`): a `FloatingGlass` capsule (40pt high, up to 640pt wide) centered 12pt below the page's top edge, with an orange `hand.raised.fill`, a truncating label (full text in the tooltip), and Don't Allow / Allow buttons. Shown while the active tab has a pending agent confirmation; it disappears when answered here, in the agent column, or on timeout.
+- Command palette (`window/palette.rs`, ⌘K): a borderless panel floating near the top of the window (`Menu` material, `radius::PANEL` corners). A leading `:` `>` `@` `#` `/` limits the results to commands, a terminal command, tabs, bookmarks or history; the field icon changes to show the scope. While results open pages, a centered 11pt secondary label at the bottom lists the modifiers (↩ new tab, ⇧↩ this tab, ⌥↩ Split View, ⌘↩ preview; `open_page`).
 
 **Differences from the standard AppKit approach**
 - The standard is `NSSplitViewController` with `NSSplitViewItem::sidebarWithViewController`. On macOS 26
@@ -253,7 +253,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   A strip at the top of the frame (`window/terminal_strip.rs`, an `NSStackView` of `STRIP_HEIGHT` 24pt) lists the current space's terminals
   (the `terminal` symbol, "Home 1", etc.) and "+" (`secondary_symbol_button`)
   (`refresh_terminal_strip`). Items (`StripItem`, an `NSBox` subclass) look like sidebar tab rows, with 8pt corners;
-  only the selected one is filled with `ACTIVE_ROW_DARK_FILL_ALPHA`, and items show a 10pt × only on hover.
+  only the selected one is filled with `fill::SELECTED`, and items show a 10pt × only on hover.
   Running items show a yellow dot in the × position (`refresh_strip_busy`). They can also be closed from the context menu;
   closing the last one closes the frame (`terminal_closed`). Private windows get no strip, and the terminal menu items are disabled there (`validateMenuItem:`).
   The working folder receives templates for `AGENTS.md`, `CLAUDE.md`, `.mcp.json`, `.claude/settings.json` (`enabledMcpjsonServers`), and `.agents/plugins/noctis/` (a folder plugin for agy; it inherits environment variables as-is, so the relay is launched via `/bin/sh -c`) (`write_templates`, only missing files; run by `terminal_presented` each time a terminal is shown, and by `fill_space_folders` at launch for existing working folders), and the shell gets
@@ -314,8 +314,8 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   (`agent/clients.rs`; saved in NSUserDefaults `AgentClients`).
   Scheduled runs are checked by a 5-second timer and, when finished, notify via `notifications::notify_agent` (clicking opens the conversation).
   Text and background colors use CSS variables with `prefers-color-scheme` for separate light and dark styles.
-- The input field is an AppKit `NSTextView` (Enter sends, Shift+Enter inserts a newline; Tab and Shift+Tab move the focus with `selectKeyViewFollowingView` / `selectKeyViewPrecedingView`, Option+Tab inserts a tab, and an input method composing text keeps them). Its background is an `NSBox` (Custom, 12pt corner radius) filled with `labelColor`
-  at `INPUT_FILL_ALPHA` (0.06), with a border at `INPUT_BORDER_ALPHA` (0.14).
+- The input field is an AppKit `NSTextView` (Enter sends, Shift+Enter inserts a newline; Tab and Shift+Tab move the focus with `selectKeyViewFollowingView` / `selectKeyViewPrecedingView`, Option+Tab inserts a tab, and an input method composing text keeps them). Its background is `ui::field_box` (an `NSBox`, `radius::PANEL`, filled with `fill::HOVER` and bordered at `fill::BORDER`),
+  as is the new tab page's search field (as a capsule).
   The outer margin is `INPUT_MARGIN` (12pt), matching the conversation's side margins. The placeholder sits at the same position as typed text.
   The send button is at the bottom right and uses the accent color only when there is input or when it acts as stop. Writing Tools is available only from the context menu.
 - Tabs the agent is operating are not hidden but stacked beneath the current tab (`set_agent_operating`),
@@ -440,11 +440,11 @@ active tab (`close_front_item`), and nothing while one of its panels (the comman
 
   | Item | Value |
   |---|---|
-  | Card | corner radius 12pt, fill `labelColor` at 5% |
-  | Heading | 13pt bold, secondary label color, 6pt above the card |
-  | Row | min height 44pt, insets 10pt (top/bottom and left/right), 16pt between labels and control |
+  | Card | `radius::PANEL`, fill `fill::HOVER` |
+  | Heading | 13pt bold, secondary label color, 8pt above the card |
+  | Row | min height 44pt, insets 12pt (top/bottom and left/right), 16pt between labels and control |
   | Row text | title 13pt regular, description 11pt secondary, 2pt apart |
-  | Between rows | `NSBoxType::Separator`, inset 10pt on each side |
+  | Between rows | `NSBoxType::Separator`, inset 12pt on each side |
   | Switch | `NSControlSize::Small` (44 × 20pt) |
   | Popup, button | regular size (24pt high) |
 
@@ -455,7 +455,7 @@ active tab (`close_front_item`), and nothing while one of its panels (the comman
 - The tour (`tour/`) is its own window (`make_panel_window`, `WINDOW_WIDTH` × `WINDOW_HEIGHT` = 880 × 600pt,
   transparent full-size title bar, only the close button, always `NSAppearanceNameDarkAqua`). Step dots at the top (VoiceOver "step n of m"),
   pages in the middle, and a bottom bar (Back on the left; Skip/Close and Continue with Return on the right) on the middle steps only;
-  the welcome and done pages have a large centered Return button instead. Pages cross-fade over `STEP_FADE_DURATION` (0.2 s, none with Reduce Motion).
+  the welcome and done pages have a large centered Return button instead. Pages cross-fade over `STEP_FADE_DURATION` (0.25 s, none with Reduce Motion).
   Rows use `ui::form` like Settings (fixed card widths), and every control saves the real setting immediately.
   The appearance step shows a mini window drawn with `NSBox`es (`tour/preview.rs`) (tinted with the accent color) that follows the theme, search engine,
   blocking and cookie choices. On first launch (`Launch::First`) it is shown instead of the browser window, which opens when it closes;
