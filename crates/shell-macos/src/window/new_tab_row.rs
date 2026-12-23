@@ -2,8 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The New Tab rows: one below each listed space's last row, smaller than a tab row, and one at
-//! the top of a private window's sidebar, sized like a tab row.
+//! The New Tab rows: one below each listed space's last row, lower than a tab row and in the
+//! headers' smaller text, and one at the top of a private window's sidebar, sized like a tab row.
+//! Both line "+" up with the favicons and the text with tab titles.
 
 use std::cell::RefCell;
 
@@ -11,8 +12,8 @@ use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadOnly, Message, define_class, msg_send};
 use objc2_app_kit::{
     NSAccessibility, NSAccessibilityButtonRole, NSBox, NSBoxType, NSColor, NSEvent, NSFont,
-    NSImageScaling, NSImageView, NSLayoutConstraintOrientation, NSLayoutGuide, NSLineBreakMode,
-    NSMenu, NSResponder, NSTextField, NSTitlePosition, NSView,
+    NSImageScaling, NSImageSymbolConfiguration, NSImageView, NSLayoutConstraintOrientation,
+    NSLineBreakMode, NSMenu, NSResponder, NSTextField, NSTitlePosition, NSView,
 };
 use objc2_foundation::{NSObject, NSPoint, NSSize, NSString};
 
@@ -27,9 +28,9 @@ use crate::ui::symbol_image;
 
 /// Height of a space's New Tab row, lower than a tab row.
 const SPACE_ROW_HEIGHT: f64 = 24.0;
-/// Between "+" and the text of a space's New Tab row.
-const CENTERED_GAP: f64 = 4.0;
-/// The least room between the row's edges and its "+" and text.
+/// Size of a space's row's "+", in proportion to its text.
+const SPACE_PLUS_SYMBOL_SIZE: f64 = 11.0;
+/// The least room between the row's trailing edge and its text.
 const ROW_TEXT_INSET: f64 = 8.0;
 
 define_class!(
@@ -104,13 +105,24 @@ pub(crate) struct NewTabRow {
     /// `None` for a private window's row.
     pub(crate) space: Option<SpaceId>,
     pub(crate) view: Retained<NewTabRowView>,
+    icon: Retained<NSImageView>,
     title: Retained<NSTextField>,
 }
 
 impl NewTabRow {
+    /// A space's row also brightens its "+" and text under the pointer.
     pub(crate) fn refresh_hover(&self) {
-        self.view
-            .setFillColor(&row_fill(None, pointer_over(&self.view)));
+        let hovered = pointer_over(&self.view);
+        self.view.setFillColor(&row_fill(None, hovered));
+        if self.space.is_some() {
+            let color = if hovered {
+                NSColor::labelColor()
+            } else {
+                NSColor::secondaryLabelColor()
+            };
+            self.icon.setContentTintColor(Some(&color));
+            self.title.setTextColor(Some(&color));
+        }
     }
 
     /// Fades the title out in the narrow sidebar.
@@ -155,8 +167,15 @@ impl WindowController {
         icon.setTranslatesAutoresizingMaskIntoConstraints(false);
         let title = NSTextField::labelWithString(&NSString::from_str(&text), mtm);
         let (font, height) = if space.is_some() {
+            icon.setSymbolConfiguration(Some(
+                &NSImageSymbolConfiguration::configurationWithPointSize_weight(
+                    SPACE_PLUS_SYMBOL_SIZE,
+                    // SAFETY: Reads a constant defined by AppKit.
+                    unsafe { objc2_app_kit::NSFontWeightRegular },
+                ),
+            ));
             (
-                NSFont::systemFontOfSize(NSFont::smallSystemFontSize()),
+                NSFont::systemFontOfSize(super::spaces::HEADER_FONT_SIZE),
                 SPACE_ROW_HEIGHT,
             )
         } else {
@@ -198,11 +217,21 @@ impl WindowController {
         ] {
             constraint.setActive(true);
         }
-        place_icon_and_title(&content, &icon, &title, space.is_some());
+        for constraint in [
+            icon.leadingAnchor()
+                .constraintEqualToAnchor_constant(&content.leadingAnchor(), TAB_ICON_LEADING),
+            icon.widthAnchor().constraintEqualToConstant(FAVICON_SIZE),
+            title
+                .leadingAnchor()
+                .constraintEqualToAnchor_constant(&icon.trailingAnchor(), ROW_TITLE_GAP),
+        ] {
+            constraint.setActive(true);
+        }
         track_hover(&view);
         NewTabRow {
             space: space.cloned(),
             view,
+            icon,
             title,
         }
     }
@@ -267,51 +296,5 @@ impl WindowController {
             .find(|row| row.space.as_ref() == Some(space) && !row.view.isHidden())?;
         let frame = row.view.convertRect_toView(row.view.bounds(), Some(view));
         Some(frame.origin.y + frame.size.height / 2.0)
-    }
-}
-
-/// The private window's row lines "+" up with the favicons and the text with tab titles; a
-/// space's row puts them together in the middle, the text truncated when the row is narrow.
-fn place_icon_and_title(content: &NSView, icon: &NSImageView, title: &NSTextField, centered: bool) {
-    if centered {
-        // "+" and the text together in the middle, the text truncated when the row is narrow.
-        let pair = NSLayoutGuide::new();
-        content.addLayoutGuide(&pair);
-        title.setContentHuggingPriority_forOrientation(
-            500.0,
-            NSLayoutConstraintOrientation::Horizontal,
-        );
-        let middle = pair
-            .centerXAnchor()
-            .constraintEqualToAnchor(&content.centerXAnchor());
-        middle.setPriority(750.0);
-        for constraint in [
-            middle,
-            pair.leadingAnchor()
-                .constraintEqualToAnchor(&icon.leadingAnchor()),
-            pair.trailingAnchor()
-                .constraintEqualToAnchor(&title.trailingAnchor()),
-            icon.leadingAnchor()
-                .constraintGreaterThanOrEqualToAnchor_constant(
-                    &content.leadingAnchor(),
-                    ROW_TEXT_INSET,
-                ),
-            title
-                .leadingAnchor()
-                .constraintEqualToAnchor_constant(&icon.trailingAnchor(), CENTERED_GAP),
-        ] {
-            constraint.setActive(true);
-        }
-    } else {
-        for constraint in [
-            icon.leadingAnchor()
-                .constraintEqualToAnchor_constant(&content.leadingAnchor(), TAB_ICON_LEADING),
-            icon.widthAnchor().constraintEqualToConstant(FAVICON_SIZE),
-            title
-                .leadingAnchor()
-                .constraintEqualToAnchor_constant(&icon.trailingAnchor(), ROW_TITLE_GAP),
-        ] {
-            constraint.setActive(true);
-        }
     }
 }
