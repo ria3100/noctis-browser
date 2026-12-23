@@ -7,7 +7,9 @@
 pub(crate) mod button;
 pub(crate) mod form;
 pub(crate) mod help_button;
+pub(crate) mod hover;
 pub(crate) mod multiline_field;
+pub(crate) mod row;
 pub(crate) mod tokens;
 
 use crate::cocoa::keep_when_closed;

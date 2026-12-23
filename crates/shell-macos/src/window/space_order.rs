@@ -31,9 +31,9 @@ use super::press_drag::{self, Axis, Drag, Press};
 use super::spaces::SpaceHeaderView;
 use super::tab_drag::TAB_MOVE_ANIMATION_DURATION;
 use crate::space::{self, Direction, ProfileId, SpaceId};
+use crate::ui::hover::pointer_over;
 use crate::ui::tokens::color;
 use crate::ui::{animation_duration, is_same_object};
-use crate::window::sidebar_hover::pointer_over;
 
 /// Releasing farther than this from the row of dots, or from the tab list for a header, cancels.
 const CANCEL_DISTANCE: f64 = 40.0;

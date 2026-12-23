@@ -181,7 +181,7 @@ impl HoverButton {
     /// closes, the row of dots scrolls or is rearranged) or are hidden under it get no enter or
     /// exit events.
     pub(crate) fn sync_hover(&self) {
-        let inside = super::sidebar_hover::pointer_over(self);
+        let inside = crate::ui::hover::pointer_over(self);
         if self.ivars().hovered.get() != inside {
             self.set_hovered(inside);
         }

@@ -20,9 +20,10 @@ use objc2_foundation::{NSObject, NSPoint, NSSize, NSString};
 use super::sidebar::{
     FAVICON_SIZE, ROW_TITLE_GAP, TAB_ICON_LEADING, TAB_ROW_HEIGHT, row_title_font,
 };
-use super::sidebar_hover::{pointer_over, row_fill, track_hover};
 use super::{WindowController, controller_for_view};
 use crate::space::{self, SpaceId};
+use crate::ui::hover::{pointer_over, track_hover};
+use crate::ui::row;
 use crate::ui::symbol_image;
 use crate::ui::tokens::{color, radius, spacing, text};
 
@@ -113,7 +114,7 @@ impl NewTabRow {
     /// A space's row also brightens its "+" and text under the pointer.
     pub(crate) fn refresh_hover(&self) {
         let hovered = pointer_over(&self.view);
-        self.view.setFillColor(&row_fill(None, hovered));
+        self.view.setFillColor(&row::fill(hovered));
         if self.space.is_some() {
             let color = if hovered {
                 color::text()

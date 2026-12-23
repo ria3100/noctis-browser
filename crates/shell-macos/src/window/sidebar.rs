@@ -257,7 +257,7 @@ fn row_symbol(name: &'static str, label: &str) -> Option<Retained<NSImage>> {
 
 /// The fill of the shown tab's row.
 pub(crate) fn active_row_fill() -> Retained<NSColor> {
-    fill::color(fill::SELECTED)
+    crate::ui::row::selected_fill(false)
 }
 
 struct TabListViews {
@@ -641,7 +641,7 @@ impl WindowController {
         let rows = self.ivars().tab_rows.borrow();
         let tabs = self.ivars().tabs.borrow();
         let under = tabs.iter().zip(rows.iter()).find_map(|(tab, row)| {
-            super::sidebar_hover::pointer_over(&row.background).then_some(tab.id)
+            crate::ui::hover::pointer_over(&row.background).then_some(tab.id)
         });
         let previous = self.ivars().hovered_tab.replace(under);
         if previous == under {
@@ -681,9 +681,13 @@ impl WindowController {
             0.0
         };
         row.title.set_clear_inset(inset);
-        let active = (self.active_tab() == Some(tab.id)).then_some(fill::SELECTED);
-        row.background
-            .setFillColor(&super::sidebar_hover::row_fill(active, hovered));
+        let active = self.active_tab() == Some(tab.id);
+        let fill = if active {
+            crate::ui::row::selected_fill(hovered)
+        } else {
+            crate::ui::row::fill(hovered)
+        };
+        row.background.setFillColor(&fill);
         row.compact_close_button.sync_hover();
     }
 

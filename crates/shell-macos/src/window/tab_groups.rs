@@ -415,7 +415,7 @@ impl WindowController {
         let view: Retained<FolderHeaderView> =
             unsafe { msg_send![FolderHeaderView::alloc(mtm), init] };
         view.setCornerRadius(radius::ROW);
-        super::sidebar_hover::track_hover(&view);
+        crate::ui::hover::track_hover(&view);
         view.setBoxType(NSBoxType::Custom);
         view.setTitlePosition(NSTitlePosition::NoTitle);
         view.setBorderWidth(0.0);

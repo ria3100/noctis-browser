@@ -25,10 +25,11 @@ use crate::library;
 use crate::space::{
     self, NewSpaceProfile, NewTabChoice, Profile, ProfileId, Scope, Space, SpaceId,
 };
+use crate::ui::hover::{pointer_over, track_hover};
+use crate::ui::row;
 use crate::ui::tokens::{color, radius, spacing, text};
 use crate::ui::{is_same_object, symbol_image};
 use crate::window::sidebar::FAVICON_SIZE;
-use crate::window::sidebar_hover::{pointer_over, row_fill, track_hover};
 use crate::window::tabs::Teardown;
 use crate::window::{Tab, tab_groups};
 use crate::window::{TabId, WindowController, all_controllers, controller_for_view};
@@ -615,7 +616,7 @@ impl SpaceHeader {
             HeaderPress::Switch => !self.current.get(),
         };
         let hovered = clickable && pointer_over(&self.view);
-        self.view.setFillColor(&row_fill(None, hovered));
+        self.view.setFillColor(&row::fill(hovered));
     }
 }
 
