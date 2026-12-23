@@ -35,7 +35,7 @@ use super::settings_window::{Pane, Row, Section};
 use super::{TabId, WindowController};
 use crate::cocoa::{TargetAction, WebViewExt, menu_item};
 use crate::space::SpaceId;
-use crate::ui::tokens::{radius, spacing, text};
+use crate::ui::tokens::{fill, radius, spacing, text};
 use crate::ui::{secondary_symbol_button, symbol_image};
 use crate::webkit::{is_muted, is_playing_audio, set_muted, tab_label};
 
@@ -43,7 +43,6 @@ const WIDGET_SPACING: f64 = spacing::STANDARD;
 
 /// Card corner radius and fill alpha (relative to the label color).
 const WIDGET_CORNER_RADIUS: f64 = radius::PANEL;
-const WIDGET_FILL_ALPHA: f64 = 0.06;
 
 const WIDGET_INSET: f64 = spacing::MEDIUM;
 const WIDGET_ROW_SPACING: f64 = spacing::STANDARD;
@@ -696,7 +695,7 @@ impl WindowController {
         view.setTitlePosition(NSTitlePosition::NoTitle);
         view.setBorderWidth(0.0);
         view.setCornerRadius(WIDGET_CORNER_RADIUS);
-        view.setFillColor(&NSColor::labelColor().colorWithAlphaComponent(WIDGET_FILL_ALPHA));
+        view.setFillColor(&fill::color(fill::HOVER));
         view.setContentViewMargins(NSSize::new(0.0, 0.0));
         view.setTranslatesAutoresizingMaskIntoConstraints(false);
         view.setHidden(true);

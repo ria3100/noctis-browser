@@ -13,11 +13,7 @@ use objc2_app_kit::{
 
 use super::sidebar::TabRow;
 use super::{Tab, WindowController};
-use crate::ui::tokens::radius;
-
-/// Group fill opacity, applied to the label color (light / dark appearance).
-const SPLIT_GROUP_FILL_ALPHA: f64 = 0.05;
-const SPLIT_GROUP_DARK_FILL_ALPHA: f64 = 0.1;
+use crate::ui::tokens::{fill, radius};
 
 const SPLIT_GROUP_BORDER_WIDTH: f64 = 1.0;
 
@@ -88,10 +84,7 @@ impl WindowController {
             .borrow_mut()
             .extend(constraints);
         // Recolor every time so a theme change picks up the new appearance.
-        group.setFillColor(&crate::ui::label_fill_color(
-            SPLIT_GROUP_FILL_ALPHA,
-            SPLIT_GROUP_DARK_FILL_ALPHA,
-        ));
+        group.setFillColor(&fill::color(fill::HOVER));
         group.setBorderColor(&NSColor::separatorColor());
         group.setHidden(false);
     }

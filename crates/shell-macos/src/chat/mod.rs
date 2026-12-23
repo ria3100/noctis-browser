@@ -84,8 +84,7 @@ const INPUT_TEXT_INSET: f64 = spacing::MEDIUM;
 
 const INPUT_CORNER_RADIUS: f64 = radius::PANEL;
 
-/// Input fill and border alpha, relative to the label color.
-const INPUT_FILL_ALPHA: f64 = 0.06;
+/// Input border alpha, relative to the label color.
 const INPUT_BORDER_ALPHA: f64 = fill::BORDER;
 
 const SEND_SYMBOL_POINT_SIZE: f64 = 22.0;
@@ -521,7 +520,7 @@ impl ChatPanel {
         input_fill.setBorderWidth(1.0);
         input_fill.setCornerRadius(INPUT_CORNER_RADIUS);
         // A faded label color; AppKit follows appearance changes.
-        input_fill.setFillColor(&NSColor::labelColor().colorWithAlphaComponent(INPUT_FILL_ALPHA));
+        input_fill.setFillColor(&fill::color(fill::HOVER));
         input_fill
             .setBorderColor(&NSColor::labelColor().colorWithAlphaComponent(INPUT_BORDER_ALPHA));
         input_fill.setTranslatesAutoresizingMaskIntoConstraints(false);

@@ -23,7 +23,7 @@ use objc2_foundation::{NSArray, NSEdgeInsets, NSPoint, NSRect, NSSize, NSString}
 use super::{TabId, WindowController};
 use crate::terminal::TerminalView;
 use crate::ui::FloatingGlass;
-use crate::ui::tokens::{radius, spacing, text};
+use crate::ui::tokens::{fill, radius, spacing, text};
 
 const TAB_KEY_CODE: u16 = 48;
 const ESCAPE_KEY_CODE: u16 = 53;
@@ -34,8 +34,6 @@ const CORNER_RADIUS: f64 = radius::PANEL;
 const ROW_CORNER_RADIUS: f64 = radius::ROW;
 /// Rows shown at once; the list scrolls to keep the selection visible.
 const MAX_ROWS: usize = 12;
-const SELECTED_LIGHT_ALPHA: f64 = 0.12;
-const SELECTED_DARK_ALPHA: f64 = 0.18;
 
 struct Switch {
     controller: Retained<WindowController>,
@@ -252,7 +250,7 @@ fn make_row(
     row.setCornerRadius(ROW_CORNER_RADIUS);
     row.setContentViewMargins(NSSize::new(0.0, 0.0));
     row.setFillColor(&*if selected {
-        crate::ui::label_fill_color(SELECTED_LIGHT_ALPHA, SELECTED_DARK_ALPHA)
+        fill::color(fill::SELECTED)
     } else {
         NSColor::clearColor()
     });

@@ -36,8 +36,7 @@ const SEARCH_HEIGHT: f64 = 46.0;
 
 const SEARCH_FONT_SIZE: f64 = text::HEADING;
 
-/// Search field fill and border alpha, relative to the label color.
-const SEARCH_FILL_ALPHA: f64 = 0.06;
+/// Search field border alpha, relative to the label color.
 const SEARCH_BORDER_ALPHA: f64 = fill::BORDER;
 
 /// Shortcut tile size and gap, in points.
@@ -51,9 +50,6 @@ const TILE_COLUMNS: usize = 5;
 const TILE_ICON_SIZE: f64 = 48.0;
 const TILE_FAVICON_SIZE: f64 = 26.0;
 
-/// Icon circle and hover background alpha (relative to the label color), and corner radius.
-const TILE_ICON_FILL_ALPHA: f64 = 0.08;
-const TILE_HOVER_ALPHA: f64 = 0.07;
 const TILE_CORNER_RADIUS: f64 = radius::PANEL;
 
 /// Gap between the search field and the shortcuts, in points.
@@ -179,7 +175,7 @@ impl NewTabPage {
         search_box.setTitlePosition(NSTitlePosition::NoTitle);
         search_box.setBorderWidth(1.0);
         search_box.setCornerRadius(SEARCH_HEIGHT / 2.0);
-        search_box.setFillColor(&NSColor::labelColor().colorWithAlphaComponent(SEARCH_FILL_ALPHA));
+        search_box.setFillColor(&fill::color(fill::HOVER));
         search_box
             .setBorderColor(&NSColor::labelColor().colorWithAlphaComponent(SEARCH_BORDER_ALPHA));
         content.addSubview(&search_box);
@@ -496,9 +492,7 @@ fn composed_icon(favicon: Option<Retained<NSImage>>, symbol: &str) -> Retained<N
     });
     let handler = RcBlock::new(move |rect: NSRect| -> Bool {
         // Resolved with the drawing appearance, so it follows light/dark.
-        NSColor::labelColor()
-            .colorWithAlphaComponent(TILE_ICON_FILL_ALPHA)
-            .setFill();
+        fill::color(fill::HOVER).setFill();
         NSBezierPath::bezierPathWithOvalInRect(rect).fill();
         let inner = |size: NSSize| {
             NSRect::new(
@@ -605,9 +599,7 @@ define_class!(
         #[unsafe(method(drawRect:))]
         fn draw_rect(&self, rect: NSRect) {
             if self.ivars().get() || self.isHighlighted() {
-                NSColor::labelColor()
-                    .colorWithAlphaComponent(TILE_HOVER_ALPHA)
-                    .setFill();
+                fill::color(fill::HOVER).setFill();
                 NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(
                     self.bounds(),
                     TILE_CORNER_RADIUS,

@@ -5,7 +5,7 @@
 //! Settings-style forms: headed cards of rows with a label, an optional description and a
 //! control on the right, sized like the system's settings. Used by Settings and the tour.
 
-use super::tokens::{radius, spacing, text};
+use super::tokens::{fill, radius, spacing, text};
 use crate::cocoa::TargetAction;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
@@ -20,7 +20,6 @@ use objc2_foundation::{NSObjectProtocol, NSSize, NSString};
 
 /// Card corner radius and fill (opacity relative to the label color).
 pub(crate) const CARD_CORNER_RADIUS: f64 = radius::PANEL;
-pub(crate) const CARD_FILL_ALPHA: f64 = 0.05;
 
 /// Between a section heading and its card.
 const SECTION_TITLE_GAP: f64 = spacing::STANDARD;
@@ -259,7 +258,7 @@ fn add_card(
     card.setTitlePosition(NSTitlePosition::NoTitle);
     card.setBorderWidth(0.0);
     card.setCornerRadius(CARD_CORNER_RADIUS);
-    card.setFillColor(&NSColor::labelColor().colorWithAlphaComponent(CARD_FILL_ALPHA));
+    card.setFillColor(&fill::color(fill::HOVER));
     card.setContentViewMargins(NSSize::new(0.0, 0.0));
     card.setTranslatesAutoresizingMaskIntoConstraints(false);
     let list = NSStackView::new(mtm);

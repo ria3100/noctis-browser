@@ -19,7 +19,7 @@ use super::{ClientRow, TourController, WINDOW_WIDTH, preview};
 use crate::agent::client_config::{self, Client};
 use crate::cocoa::button;
 use crate::ui::form;
-use crate::ui::tokens::{spacing, text};
+use crate::ui::tokens::{fill, spacing, text};
 use crate::ui::{FlippedView, symbol_image};
 
 pub(super) const BUTTON_HEIGHT: f64 = 32.0;
@@ -441,7 +441,7 @@ impl TourController {
             mtm,
             NSRect::ZERO,
             form::CARD_CORNER_RADIUS,
-            &NSColor::labelColor().colorWithAlphaComponent(form::CARD_FILL_ALPHA),
+            &fill::color(fill::HOVER),
         );
         let inner = card.contentView().expect("NSBox has a content view");
         list.setTranslatesAutoresizingMaskIntoConstraints(false);
