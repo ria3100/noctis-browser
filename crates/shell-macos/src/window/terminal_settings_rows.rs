@@ -142,7 +142,7 @@ impl WindowController {
 
     /// Text field that sends `action` when editing ends; empty shows "Ghostty config".
     fn settings_text_field(&self, value: &str, action: Sel) -> Retained<NSView> {
-        let field = NSTextField::textFieldWithString(&NSString::from_str(value), self.mtm());
+        let field = crate::ui::field::text_field(self.mtm(), value);
         field.setPlaceholderString(Some(&NSString::from_str(&tr!(
             "settings-terminal-from-ghostty"
         ))));

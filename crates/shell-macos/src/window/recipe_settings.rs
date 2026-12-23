@@ -205,7 +205,7 @@ fn add_text_fields(
     prompt_y: f64,
 ) -> (Retained<NSTextField>, Retained<NSTextField>) {
     let mtm = form.mtm();
-    let name = NSTextField::textFieldWithString(&NSString::from_str(&recipe.name), mtm);
+    let name = crate::ui::field::text_field(mtm, &recipe.name);
     name.setPlaceholderString(Some(&NSString::from_str(&tr!("recipes-name-placeholder"))));
     name.setFrame(NSRect::new(
         NSPoint::new(x, name_y + 2.0),
@@ -570,7 +570,7 @@ impl WindowController {
                 &tr!("recipes-variable-label", name = name.as_str()),
                 y,
             );
-            let field = NSTextField::textFieldWithString(&NSString::from_str(default), mtm);
+            let field = crate::ui::field::text_field(mtm, default);
             field.setFrame(NSRect::new(
                 NSPoint::new(EDITOR_LABEL_WIDTH + 8.0, y + 2.0),
                 NSSize::new(EDITOR_FIELD_WIDTH, 24.0),

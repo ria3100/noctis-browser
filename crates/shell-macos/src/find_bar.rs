@@ -54,7 +54,7 @@ pub fn make(
     let content = NSView::initWithFrame(NSView::alloc(mtm), frame);
     glass.glass.setContentView(Some(&content));
 
-    let field = NSSearchField::new(mtm);
+    let field = crate::ui::field::search_field(mtm);
     field.setPlaceholderString(Some(&NSString::from_str(&tr!("window-find-placeholder"))));
     // Search on every keystroke; Enter goes to the next match.
     field.setSendsSearchStringImmediately(true);

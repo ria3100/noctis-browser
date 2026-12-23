@@ -105,6 +105,7 @@ impl NamedKey {
         let problem = problem.filter(|_| !self.key.stringValue().is_empty());
         self.note
             .setStringValue(&NSString::from_str(problem.map_or("", String::as_str)));
+        crate::ui::field::set_error(&self.key, problem.is_some());
     }
 }
 
@@ -1435,21 +1436,17 @@ impl WindowController {
         profile: bool,
     ) -> NamedKey {
         let mtm = self.mtm();
-        let name = NSTextField::textFieldWithString(&NSString::from_str(name), mtm);
+        let name = crate::ui::field::text_field(mtm, name);
         if !placeholder.is_empty() {
             name.setPlaceholderString(Some(&NSString::from_str(placeholder)));
         }
-        let key = NSTextField::textFieldWithString(&NSString::from_str(key), mtm);
+        let key = crate::ui::field::text_field(mtm, key);
         // SAFETY: The controller outlives its sheets; the delegate is weak.
         unsafe {
             name.setDelegate(Some(ProtocolObject::from_ref(self)));
             key.setDelegate(Some(ProtocolObject::from_ref(self)));
         }
-        let note = NSTextField::wrappingLabelWithString(&NSString::new(), mtm);
-        note.setFont(Some(&NSFont::systemFontOfSize(
-            NSFont::smallSystemFontSize(),
-        )));
-        note.setTextColor(Some(&color::danger()));
+        let note = crate::ui::field::error_label(mtm);
         let (label, help) = if profile {
             (
                 tr!("spaces-profile-key-help"),

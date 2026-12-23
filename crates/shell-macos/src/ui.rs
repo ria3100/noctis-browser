@@ -5,6 +5,7 @@
 //! Small helpers that build AppKit views.
 
 pub(crate) mod button;
+pub(crate) mod field;
 pub(crate) mod form;
 pub(crate) mod help_button;
 pub(crate) mod hover;

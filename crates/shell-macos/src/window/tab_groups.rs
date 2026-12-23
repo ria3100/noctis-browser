@@ -246,7 +246,7 @@ impl WindowController {
         let mtm = self.mtm();
         let alert = NSAlert::new(mtm);
         alert.setMessageText(&NSString::from_str(message));
-        let field = NSTextField::textFieldWithString(&NSString::from_str(initial), mtm);
+        let field = crate::ui::field::text_field(mtm, initial);
         field.setFrameSize(NSSize::new(NAME_FIELD_WIDTH, 22.0));
         alert.setAccessoryView(Some(&field));
         alert.addButtonWithTitle(&NSString::from_str(&tr!("sidebar-ok")));

@@ -324,7 +324,7 @@ fn make_editor_fields(mtm: objc2::MainThreadMarker, prompt: &QuickPrompt) -> Edi
         ));
         form.addSubview(&label);
     }
-    let name = NSTextField::textFieldWithString(&NSString::from_str(&prompt.name), mtm);
+    let name = crate::ui::field::text_field(mtm, &prompt.name);
     name.setPlaceholderString(Some(&NSString::from_str(&tr!(
         "agent-prompts-name-placeholder"
     ))));

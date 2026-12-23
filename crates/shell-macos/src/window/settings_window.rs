@@ -429,7 +429,7 @@ impl WindowController {
         title.setFont(Some(&NSFont::boldSystemFontOfSize(NAV_TITLE_FONT_SIZE)));
         title.setTranslatesAutoresizingMaskIntoConstraints(false);
         column.addSubview(&title);
-        let search = NSSearchField::new(mtm);
+        let search = crate::ui::field::search_field(mtm);
         search.setPlaceholderString(Some(&NSString::from_str(&tr!(
             "settings-search-placeholder"
         ))));
