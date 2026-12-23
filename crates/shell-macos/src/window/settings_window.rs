@@ -853,20 +853,16 @@ impl WindowController {
         let view = self.settings_section_view(&section);
         view.setTranslatesAutoresizingMaskIntoConstraints(false);
         page.holder.addSubview(&view);
-        let fill = view
-            .widthAnchor()
-            .constraintEqualToAnchor_constant(&page.holder.widthAnchor(), -PANE_INSET * 2.0);
-        fill.setPriority(objc2_app_kit::NSLayoutPriorityDefaultHigh);
+        // As wide as the table below, which needs the room for its columns.
         let constraints = vec![
             view.topAnchor().constraintEqualToAnchor_constant(
                 &page.title.bottomAnchor(),
                 PERMISSIONS_DEFAULTS_GAP,
             ),
             view.leadingAnchor()
-                .constraintEqualToAnchor_constant(&page.holder.leadingAnchor(), PANE_INSET),
-            view.widthAnchor()
-                .constraintLessThanOrEqualToConstant(CONTENT_MAX_WIDTH),
-            fill,
+                .constraintEqualToAnchor(&page.list.leadingAnchor()),
+            view.trailingAnchor()
+                .constraintEqualToAnchor(&page.list.trailingAnchor()),
             page.list
                 .topAnchor()
                 .constraintEqualToAnchor_constant(&view.bottomAnchor(), SECTION_SPACING),

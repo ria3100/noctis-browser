@@ -28,6 +28,9 @@ const SECTION_TITLE_GAP: f64 = spacing::STANDARD;
 /// Row minimum height and insets.
 const ROW_MIN_HEIGHT: f64 = 44.0;
 const ROW_VERTICAL_INSET: f64 = spacing::MEDIUM;
+/// Space above and below a control: where a regular-size control (24pt) sits in a row of the
+/// minimum height, so a taller control keeps the same distance to the rows around it.
+const ROW_CONTROL_INSET: f64 = (ROW_MIN_HEIGHT - 24.0) / 2.0;
 pub(crate) const ROW_HORIZONTAL_INSET: f64 = spacing::MEDIUM;
 
 /// Gap between a row's labels and its control, and between the title and the description.
@@ -143,16 +146,16 @@ fn indented_row(
     labels.setAlignment(NSLayoutAttribute::Leading);
     labels.setSpacing(ROW_LABEL_SPACING);
     let title_label = NSTextField::labelWithString(&NSString::from_str(title), mtm);
-    match help {
-        Some(help) => {
-            let line = NSStackView::new(mtm);
-            line.setSpacing(HELP_GAP);
-            line.addArrangedSubview(&title_label);
-            line.addArrangedSubview(help);
-            labels.addArrangedSubview(&line);
-        }
-        None => labels.addArrangedSubview(&title_label),
-    }
+    let title_line: Retained<NSView> = if let Some(help) = help {
+        let line = NSStackView::new(mtm);
+        line.setSpacing(HELP_GAP);
+        line.addArrangedSubview(&title_label);
+        line.addArrangedSubview(help);
+        Retained::into_super(line)
+    } else {
+        Retained::into_super(Retained::into_super(title_label.clone()))
+    };
+    labels.addArrangedSubview(&title_line);
     if let Some(description) = description {
         // Set the wrap width up front, or the wrapped height comes out wrong.
         description
@@ -164,6 +167,12 @@ fn indented_row(
         NSLayoutConstraintOrientation::Horizontal,
     );
     label_unnamed_controls(title, control);
+    // A control of several lines (a stack) lines its first line up with the title, instead of
+    // both being centered.
+    let first_line = control
+        .downcast_ref::<NSStackView>()
+        .filter(|stack| stack.orientation() == NSUserInterfaceLayoutOrientation::Vertical)
+        .and_then(|stack| stack.arrangedSubviews().firstObject());
     let line = NSView::new(mtm);
     line.setTranslatesAutoresizingMaskIntoConstraints(false);
     labels.setTranslatesAutoresizingMaskIntoConstraints(false);
@@ -183,18 +192,39 @@ fn indented_row(
             .bottomAnchor()
             .constraintLessThanOrEqualToAnchor_constant(&line.bottomAnchor(), -ROW_VERTICAL_INSET),
         labels
-            .centerYAnchor()
-            .constraintEqualToAnchor(&line.centerYAnchor()),
-        labels
             .trailingAnchor()
             .constraintLessThanOrEqualToAnchor_constant(&control.leadingAnchor(), -ROW_SPACING),
         control
             .trailingAnchor()
             .constraintEqualToAnchor_constant(&line.trailingAnchor(), -ROW_HORIZONTAL_INSET),
         control
-            .centerYAnchor()
-            .constraintEqualToAnchor(&line.centerYAnchor()),
+            .topAnchor()
+            .constraintGreaterThanOrEqualToAnchor_constant(&line.topAnchor(), ROW_CONTROL_INSET),
+        control
+            .bottomAnchor()
+            .constraintLessThanOrEqualToAnchor_constant(&line.bottomAnchor(), -ROW_CONTROL_INSET),
     ] {
+        constraint.setActive(true);
+    }
+    let vertical = match &first_line {
+        Some(first) => [
+            title_line
+                .centerYAnchor()
+                .constraintEqualToAnchor(&first.centerYAnchor()),
+            control
+                .topAnchor()
+                .constraintEqualToAnchor_constant(&line.topAnchor(), ROW_CONTROL_INSET),
+        ],
+        None => [
+            labels
+                .centerYAnchor()
+                .constraintEqualToAnchor(&line.centerYAnchor()),
+            control
+                .centerYAnchor()
+                .constraintEqualToAnchor(&line.centerYAnchor()),
+        ],
+    };
+    for constraint in vertical {
         constraint.setActive(true);
     }
     line

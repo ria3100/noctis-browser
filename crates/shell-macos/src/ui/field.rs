@@ -24,8 +24,13 @@ use super::tokens::{color, fill, radius, spacing, text};
 const HEIGHT: f64 = 28.0;
 /// Height of the large search field, the main control of a screen.
 pub(crate) const LARGE_HEIGHT: f64 = 48.0;
-/// Inset of the large search field's magnifier from the leading end.
+/// Inset of the large search field's magnifier from the leading end, and the gap between the
+/// magnifier and the text.
 const LARGE_LEADING_INSET: f64 = spacing::LARGE;
+const LARGE_ICON_GAP: f64 = spacing::STANDARD;
+/// The large field's magnifier, sized to its text.
+const LARGE_MAGNIFIER_SIZE: f64 = 18.0;
+const LARGE_MAGNIFIER_POINT_SIZE: f64 = text::HEADING;
 /// Inset of a multi-line field's text from the top and bottom, which puts its first line where a
 /// single-line field's text is.
 const MULTILINE_VERTICAL_INSET: f64 = 6.0;
@@ -178,14 +183,7 @@ define_class!(
         fn search_button_rect(&self, bounds: NSRect) -> NSRect {
             // SAFETY: Calls NSSearchFieldCell's implementation of the same method.
             let rect: NSRect = unsafe { msg_send![super(self), searchButtonRectForBounds: bounds] };
-            if self.is_large() {
-                centered(bounds, NSRect::new(
-                    objc2_foundation::NSPoint::new(bounds.origin.x + LARGE_LEADING_INSET - spacing::SMALL, rect.origin.y),
-                    rect.size,
-                ))
-            } else {
-                rect
-            }
+            if self.is_large() { large_magnifier_rect(bounds) } else { rect }
         }
 
         #[unsafe(method(searchTextRectForBounds:))]
@@ -193,11 +191,12 @@ define_class!(
             // SAFETY: Calls NSSearchFieldCell's implementation of the same method.
             let rect: NSRect = unsafe { msg_send![super(self), searchTextRectForBounds: bounds] };
             if self.is_large() {
-                let leading = LARGE_LEADING_INSET + spacing::STANDARD * 2.0;
-                let trailing = rect.origin.x + rect.size.width;
+                let magnifier = large_magnifier_rect(bounds);
+                let leading = magnifier.origin.x + magnifier.size.width + LARGE_ICON_GAP;
+                let trailing = self.large_cancel_rect(bounds).origin.x - spacing::SMALL;
                 centered(bounds, NSRect::new(
-                    objc2_foundation::NSPoint::new(bounds.origin.x + leading, rect.origin.y),
-                    NSSize::new(trailing - bounds.origin.x - leading, self.line_height()),
+                    objc2_foundation::NSPoint::new(leading, rect.origin.y),
+                    NSSize::new((trailing - leading).max(0.0), self.line_height()),
                 ))
             } else {
                 rect
@@ -206,15 +205,11 @@ define_class!(
 
         #[unsafe(method(cancelButtonRectForBounds:))]
         fn cancel_button_rect(&self, bounds: NSRect) -> NSRect {
-            // SAFETY: Calls NSSearchFieldCell's implementation of the same method.
-            let rect: NSRect = unsafe { msg_send![super(self), cancelButtonRectForBounds: bounds] };
             if self.is_large() {
-                centered(bounds, NSRect::new(
-                    objc2_foundation::NSPoint::new(rect.origin.x - spacing::STANDARD, rect.origin.y),
-                    rect.size,
-                ))
+                self.large_cancel_rect(bounds)
             } else {
-                rect
+                // SAFETY: Calls NSSearchFieldCell's implementation of the same method.
+                unsafe { msg_send![super(self), cancelButtonRectForBounds: bounds] }
             }
         }
 
@@ -239,6 +234,18 @@ define_class!(
 );
 
 impl SearchFieldCell {
+    /// The system's clear button, moved in from the trailing end as far as the magnifier is.
+    fn large_cancel_rect(&self, bounds: NSRect) -> NSRect {
+        // SAFETY: Calls NSSearchFieldCell's implementation of cancelButtonRectForBounds:.
+        let rect: NSRect = unsafe { msg_send![super(self), cancelButtonRectForBounds: bounds] };
+        let x = bounds.origin.x + bounds.size.width - LARGE_LEADING_INSET - rect.size.width
+            + spacing::SMALL;
+        centered(
+            bounds,
+            NSRect::new(objc2_foundation::NSPoint::new(x, rect.origin.y), rect.size),
+        )
+    }
+
     fn is_large(&self) -> bool {
         self.controlSize() == NSControlSize::Large
     }
@@ -248,6 +255,16 @@ impl SearchFieldCell {
             (font.ascender() - font.descender() + font.leading()).ceil()
         })
     }
+}
+
+fn large_magnifier_rect(bounds: NSRect) -> NSRect {
+    centered(
+        bounds,
+        NSRect::new(
+            objc2_foundation::NSPoint::new(bounds.origin.x + LARGE_LEADING_INSET, bounds.origin.y),
+            NSSize::new(LARGE_MAGNIFIER_SIZE, LARGE_MAGNIFIER_SIZE),
+        ),
+    )
 }
 
 /// `rect` moved to the vertical middle of `bounds`.
@@ -325,7 +342,28 @@ pub(crate) fn search_field(mtm: MainThreadMarker) -> Retained<NSSearchField> {
 /// The search field in the heading size, for a screen built around it. Placed by its frame,
 /// `LARGE_HEIGHT` tall.
 pub(crate) fn large_search_field(mtm: MainThreadMarker) -> Retained<NSSearchField> {
-    make_search_field(mtm, NSControlSize::Large, text::HEADING)
+    let field = make_search_field(mtm, NSControlSize::Large, text::HEADING);
+    let magnifier = super::symbol_image("magnifyingglass", "").map(|image| {
+        let configuration =
+            objc2_app_kit::NSImageSymbolConfiguration::configurationWithPointSize_weight(
+                LARGE_MAGNIFIER_POINT_SIZE,
+                // SAFETY: Reads an immutable AppKit-defined constant.
+                unsafe { objc2_app_kit::NSFontWeightRegular },
+            );
+        image
+            .imageWithSymbolConfiguration(&configuration)
+            .unwrap_or(image)
+    });
+    if let Some(cell) = field
+        .cell()
+        .and_then(|cell| cell.downcast::<NSSearchFieldCell>().ok())
+        && let Some(button) = cell.searchButtonCell()
+        && let Some(magnifier) = magnifier
+    {
+        button.setImage(Some(&magnifier));
+        button.setImageScaling(objc2_app_kit::NSImageScaling::ScaleProportionallyDown);
+    }
+    field
 }
 
 fn make_search_field(
