@@ -21,7 +21,7 @@ use noctis_agent::adapter::AgentKind;
 
 use crate::agent;
 use crate::cocoa::{TargetAction, WebViewExt, menu_item};
-use crate::window::{WindowController, controller_for_window};
+use crate::window::{WindowController, controller_for_window, held_mouse_button};
 
 /// Identifier of WebKit's "Copy" context menu item, present only when text is selected.
 const COPY_ITEM_IDENTIFIER: &str = "WKMenuItemIdentifierCopy";
@@ -57,6 +57,16 @@ define_class!(
             if event.phase().contains(NSEventPhase::Began) {
                 crate::swipe_shadow::watch(self);
             }
+        }
+
+        /// A two-finger tap can be released before WebKit reads the button state, which pages
+        /// then see as a right press with no buttons held.
+        #[unsafe(method(rightMouseDown:))]
+        fn right_mouse_down(&self, event: &NSEvent) {
+            held_mouse_button::while_held(held_mouse_button::RIGHT_BUTTON, || {
+                // SAFETY: Calls WKWebView's implementation with the received event unchanged.
+                let _: () = unsafe { msg_send![super(self), rightMouseDown: event] };
+            });
         }
 
         #[unsafe(method(willOpenMenu:withEvent:))]

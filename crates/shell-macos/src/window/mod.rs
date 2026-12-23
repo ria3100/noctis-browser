@@ -25,6 +25,7 @@ mod fading_title;
 pub(crate) mod favicon;
 mod find;
 mod focus_return;
+mod held_mouse_button;
 mod hover_button;
 mod inline_explain;
 mod inspector_slot;
