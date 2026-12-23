@@ -229,3 +229,11 @@ pub(crate) fn button(
     this.set_target_action(target, action);
     Retained::into_super(this)
 }
+
+/// Shows `button` (from `button`) as if the pointer were over it, for the design gallery.
+pub(crate) fn show_hover(button: &NSButton) {
+    if let Some(button) = button.downcast_ref::<Button>() {
+        button.ivars().hovered.set(true);
+        NSView::setNeedsDisplay(button, true);
+    }
+}

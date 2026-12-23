@@ -7,6 +7,7 @@
 pub(crate) mod button;
 pub(crate) mod field;
 pub(crate) mod form;
+pub(crate) mod gallery;
 pub(crate) mod help_button;
 pub(crate) mod hover;
 pub(crate) mod icon_button;

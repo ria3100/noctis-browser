@@ -232,6 +232,11 @@ impl IconButton {
         }
     }
 
+    /// Shows the button as if the pointer were over it, for the design gallery.
+    pub(crate) fn show_hover(&self) {
+        self.set_hovered(true);
+    }
+
     pub(crate) fn set_press_handler(&self, press: Option<PressHandler>) {
         self.ivars().press.set(press);
     }
