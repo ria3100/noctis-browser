@@ -39,7 +39,7 @@ use crate::cocoa::{
     NavigationActionExt, TargetAction, WebViewExt, menu_item, set_represented_object,
 };
 use crate::space::{Scope, SpaceId};
-use crate::ui::tokens::{fill, radius, spacing};
+use crate::ui::tokens::{radius, spacing};
 use crate::ui::{self, secondary_symbol_button};
 use crate::window::{
     TabId, ToolbarButton, WindowController, all_controllers, controller_for_view, toolbar_symbol,
@@ -83,9 +83,6 @@ const INPUT_MARGIN: f64 = spacing::MEDIUM;
 const INPUT_TEXT_INSET: f64 = spacing::MEDIUM;
 
 const INPUT_CORNER_RADIUS: f64 = radius::PANEL;
-
-/// Input border alpha, relative to the label color.
-const INPUT_BORDER_ALPHA: f64 = fill::BORDER;
 
 const SEND_SYMBOL_POINT_SIZE: f64 = 22.0;
 
@@ -514,15 +511,7 @@ impl ChatPanel {
 
         // Bottom: input.
         let input_box = NSView::new(mtm);
-        let input_fill = NSBox::new(mtm);
-        input_fill.setBoxType(NSBoxType::Custom);
-        input_fill.setTitlePosition(objc2_app_kit::NSTitlePosition::NoTitle);
-        input_fill.setBorderWidth(1.0);
-        input_fill.setCornerRadius(INPUT_CORNER_RADIUS);
-        // A faded label color; AppKit follows appearance changes.
-        input_fill.setFillColor(&fill::color(fill::HOVER));
-        input_fill
-            .setBorderColor(&NSColor::labelColor().colorWithAlphaComponent(INPUT_BORDER_ALPHA));
+        let input_fill = ui::field_box(mtm, INPUT_CORNER_RADIUS);
         input_fill.setTranslatesAutoresizingMaskIntoConstraints(false);
         input_box.addSubview(&input_fill);
         input_box.setTranslatesAutoresizingMaskIntoConstraints(false);

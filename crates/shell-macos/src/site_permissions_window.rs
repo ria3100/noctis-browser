@@ -556,14 +556,7 @@ impl SitePermissionsWindow {
 
     fn add_bottom_bar(&self, content: &NSView, size: NSSize) {
         let mtm = self.mtm();
-        let note = NSTextField::labelWithString(
-            &NSString::from_str(&tr!("privacy-site-permissions-note")),
-            mtm,
-        );
-        note.setTextColor(Some(&NSColor::secondaryLabelColor()));
-        note.setFont(Some(&NSFont::systemFontOfSize(
-            NSFont::smallSystemFontSize(),
-        )));
+        let note = crate::ui::caption_label(mtm, &tr!("privacy-site-permissions-note"));
         note.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
         let forget = button(mtm, &tr!("privacy-forget"), self, sel!(forgetSelected:));
         forget.setBezelStyle(NSBezelStyle::Push);

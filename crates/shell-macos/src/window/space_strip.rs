@@ -15,9 +15,9 @@ use objc2::rc::Retained;
 use objc2::runtime::Sel;
 use objc2::{DefinedClass, MainThreadOnly, Message, sel};
 use objc2_app_kit::{
-    NSAccessibility, NSApplication, NSColor, NSFont, NSLayoutConstraint,
-    NSLayoutConstraintOrientation, NSLineBreakMode, NSMenu, NSMenuItem, NSScrollView, NSStackView,
-    NSTextField, NSUserInterfaceLayoutOrientation, NSView, NSWindow,
+    NSAccessibility, NSApplication, NSLayoutConstraint, NSLayoutConstraintOrientation,
+    NSLineBreakMode, NSMenu, NSMenuItem, NSScrollView, NSStackView, NSTextField,
+    NSUserInterfaceLayoutOrientation, NSView, NSWindow,
 };
 use objc2_foundation::NSString;
 
@@ -281,11 +281,7 @@ impl WindowController {
         let line = NSView::new(mtm);
         line.setTranslatesAutoresizingMaskIntoConstraints(false);
         line.setHidden(true);
-        let name = NSTextField::labelWithString(&NSString::new(), mtm);
-        name.setFont(Some(&NSFont::systemFontOfSize(
-            NSFont::smallSystemFontSize(),
-        )));
-        name.setTextColor(Some(&NSColor::secondaryLabelColor()));
+        let name = crate::ui::caption_label(mtm, "");
         name.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
         name.setContentCompressionResistancePriority_forOrientation(
             1.0,

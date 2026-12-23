@@ -382,11 +382,7 @@ impl WindowController {
                 .constraintEqualToAnchor(&text.widthAnchor())
                 .setActive(true);
         }
-        let status = NSTextField::labelWithString(&NSString::from_str(&entry.status_text()), mtm);
-        status.setFont(Some(&NSFont::systemFontOfSize(
-            NSFont::smallSystemFontSize(),
-        )));
-        status.setTextColor(Some(&NSColor::secondaryLabelColor()));
+        let status = crate::ui::caption_label(mtm, &entry.status_text());
         text.addArrangedSubview(&status);
         text.setContentHuggingPriority_forOrientation(
             1.0,

@@ -8,7 +8,7 @@ use crate::ui::FloatingGlass;
 use crate::ui::tokens::{radius, spacing};
 use objc2::rc::Retained;
 use objc2::{MainThreadMarker, MainThreadOnly};
-use objc2_app_kit::{NSColor, NSFont, NSLineBreakMode, NSTextField, NSView};
+use objc2_app_kit::{NSLineBreakMode, NSTextField, NSView};
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
 /// Height in points.
@@ -41,11 +41,7 @@ impl LinkStatus {
         let content = NSView::initWithFrame(NSView::alloc(mtm), frame);
         glass.glass.setContentView(Some(&content));
 
-        let label = NSTextField::labelWithString(&NSString::from_str(""), mtm);
-        label.setFont(Some(&NSFont::systemFontOfSize(
-            NSFont::smallSystemFontSize(),
-        )));
-        label.setTextColor(Some(&NSColor::secondaryLabelColor()));
+        let label = crate::ui::caption_label(mtm, "");
         // Keep the domain and the tail visible.
         label.setLineBreakMode(NSLineBreakMode::ByTruncatingMiddle);
         label.setTranslatesAutoresizingMaskIntoConstraints(false);

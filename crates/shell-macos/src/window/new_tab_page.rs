@@ -16,10 +16,10 @@ use objc2::{
     AllocAnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
 };
 use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSBezierPath, NSBox, NSBoxType, NSButton,
-    NSCellImagePosition, NSColor, NSControl, NSEvent, NSFocusRingType, NSFont, NSImage,
-    NSImageScaling, NSImageView, NSLineBreakMode, NSMenu, NSResponder, NSTextField,
-    NSTitlePosition, NSTrackingArea, NSTrackingAreaOptions, NSView, NSVisualEffectView,
+    NSAlert, NSAlertFirstButtonReturn, NSBezierPath, NSBox, NSButton, NSCellImagePosition, NSColor,
+    NSControl, NSEvent, NSFocusRingType, NSFont, NSImage, NSImageScaling, NSImageView,
+    NSLineBreakMode, NSMenu, NSResponder, NSTextField, NSTrackingArea, NSTrackingAreaOptions,
+    NSView, NSVisualEffectView,
 };
 use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
 
@@ -35,9 +35,6 @@ const SEARCH_MAX_WIDTH: f64 = 560.0;
 const SEARCH_HEIGHT: f64 = 46.0;
 
 const SEARCH_FONT_SIZE: f64 = text::HEADING;
-
-/// Search field border alpha, relative to the label color.
-const SEARCH_BORDER_ALPHA: f64 = fill::BORDER;
 
 /// Shortcut tile size and gap, in points.
 const TILE_WIDTH: f64 = 104.0;
@@ -170,14 +167,7 @@ impl NewTabPage {
         );
         root.addSubview(&content);
 
-        let search_box = NSBox::new(mtm);
-        search_box.setBoxType(NSBoxType::Custom);
-        search_box.setTitlePosition(NSTitlePosition::NoTitle);
-        search_box.setBorderWidth(1.0);
-        search_box.setCornerRadius(SEARCH_HEIGHT / 2.0);
-        search_box.setFillColor(&fill::color(fill::HOVER));
-        search_box
-            .setBorderColor(&NSColor::labelColor().colorWithAlphaComponent(SEARCH_BORDER_ALPHA));
+        let search_box = crate::ui::field_box(mtm, radius::capsule(SEARCH_HEIGHT));
         content.addSubview(&search_box);
 
         let search_icon = NSImageView::new(mtm);

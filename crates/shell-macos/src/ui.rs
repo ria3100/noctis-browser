@@ -17,9 +17,10 @@ use objc2::{MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};
 use objc2_app_kit::{
     NSAlert, NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua,
     NSAppearanceNameDarkAqua, NSAutoresizingMaskOptions, NSBackingStoreType, NSBox, NSBoxType,
-    NSButton, NSColor, NSEvent, NSEventMask, NSGlassEffectView, NSGlassEffectViewStyle, NSImage,
-    NSResponder, NSTitlePosition, NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial,
-    NSVisualEffectState, NSVisualEffectView, NSWindow, NSWindowStyleMask, NSWorkspace,
+    NSButton, NSColor, NSEvent, NSEventMask, NSFont, NSGlassEffectView, NSGlassEffectViewStyle,
+    NSImage, NSResponder, NSTextField, NSTitlePosition, NSView, NSVisualEffectBlendingMode,
+    NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView, NSWindow, NSWindowStyleMask,
+    NSWorkspace,
 };
 use objc2_foundation::{NSArray, NSObject, NSPoint, NSRect, NSSize, NSString};
 use std::cell::Cell;
@@ -180,6 +181,26 @@ pub(crate) fn set_chrome_backdrop_tint(backdrop: &NSVisualEffectView, alpha: f64
             tint.setFillColor(&color);
         }
     }
+}
+
+/// A single-line note in the small size and the secondary label color.
+pub(crate) fn caption_label(mtm: MainThreadMarker, text: &str) -> Retained<NSTextField> {
+    let label = NSTextField::labelWithString(&NSString::from_str(text), mtm);
+    label.setFont(Some(&NSFont::systemFontOfSize(tokens::text::caption())));
+    label.setTextColor(Some(&NSColor::secondaryLabelColor()));
+    label
+}
+
+/// The faint, bordered box behind a large text field, rounded by `corner_radius`.
+pub(crate) fn field_box(mtm: MainThreadMarker, corner_radius: f64) -> Retained<NSBox> {
+    let field_box = NSBox::new(mtm);
+    field_box.setBoxType(NSBoxType::Custom);
+    field_box.setTitlePosition(NSTitlePosition::NoTitle);
+    field_box.setBorderWidth(1.0);
+    field_box.setCornerRadius(corner_radius);
+    field_box.setFillColor(&tokens::fill::color(tokens::fill::HOVER));
+    field_box.setBorderColor(&NSColor::labelColor().colorWithAlphaComponent(tokens::fill::BORDER));
+    field_box
 }
 
 /// Rounds the corners and clips overflowing content.

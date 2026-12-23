@@ -13,8 +13,8 @@ use objc2::runtime::AnyObject;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSApplication, NSButton,
-    NSControlStateValueOff, NSControlStateValueOn, NSFont, NSPopUpButton, NSStackView,
-    NSStackViewGravity, NSTextField, NSUserInterfaceLayoutOrientation, NSView,
+    NSControlStateValueOff, NSControlStateValueOn, NSPopUpButton, NSStackView, NSStackViewGravity,
+    NSTextField, NSUserInterfaceLayoutOrientation, NSView,
 };
 use objc2_foundation::{NSEdgeInsets, NSObject, NSObjectProtocol, NSSize, NSString};
 
@@ -169,14 +169,7 @@ pub(super) fn ask(name: &str, path: &str, initial: &ProfileId) -> Option<Answer>
     let first = radio("");
     let agents = radio("");
     first.setState(NSControlStateValueOn);
-    let note = NSTextField::wrappingLabelWithString(
-        &NSString::from_str(&tr!("agent-client-create-space-note")),
-        mtm,
-    );
-    note.setFont(Some(&NSFont::systemFontOfSize(
-        NSFont::smallSystemFontSize(),
-    )));
-    note.setTextColor(Some(&objc2_app_kit::NSColor::secondaryLabelColor()));
+    let note = crate::ui::form::description_label(mtm, &tr!("agent-client-create-space-note"));
     note.setPreferredMaxLayoutWidth(ACCESSORY_WIDTH - NOTE_INDENT);
     let note_row = NSStackView::stackViewWithViews(
         &objc2_foundation::NSArray::from_slice(&[&*note as &NSView]),
