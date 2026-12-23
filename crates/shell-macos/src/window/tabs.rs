@@ -466,6 +466,7 @@ impl WindowController {
             pending,
             translation: crate::window::translation::Translation::default(),
             translation_follow: crate::window::translation::Follow::default(),
+            language_check: crate::window::page_language::Check::default(),
             scope,
             agent_operated: false,
             hidden,

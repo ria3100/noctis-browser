@@ -40,6 +40,8 @@ pub(crate) const SELECTION: &str = expression!("selection.js");
 /// Evaluate to a [`Collected`] as JSON.
 pub(crate) const TRANSLATION_COLLECT: &str = expression!("translation-collect.js");
 pub(crate) const TRANSLATION_BILINGUAL: &str = expression!("translation-bilingual.js");
+/// Evaluates to a short sample of the page's text, for telling its language.
+pub(crate) const PAGE_TEXT_SAMPLE: &str = expression!("page-text-sample.js");
 /// The downloads page (`noctis://downloads`); installs `window.__noctisDownloads`.
 pub(crate) const DOWNLOADS_PAGE: &str = include_str!("../js/dist/downloads-page.js");
 

@@ -32,6 +32,7 @@ mod inspector_slot;
 mod layout;
 mod new_tab_page;
 mod new_tab_row;
+mod page_language;
 mod page_web_view;
 mod palette;
 pub(crate) mod passwords;
@@ -308,6 +309,7 @@ pub(crate) struct Tab {
     pending: Option<session::SavedTab>,
     translation: translation::Translation,
     translation_follow: translation::Follow,
+    language_check: page_language::Check,
     scope: Scope,
     /// Operated by an agent: kept visible beneath the active tab even when not selected.
     agent_operated: bool,
@@ -943,6 +945,7 @@ define_class!(
             if let Some(tab) = self.tab_of(web_view) {
                 self.set_translation(tab, translation::Translation::Original);
                 self.forget_translated_page(tab);
+                self.forget_page_language(tab);
                 crate::agent::translate::forget_page(tab.raw());
                 self.set_has_password_field(tab, false);
                 self.clear_blocked_popups(tab);
@@ -956,6 +959,7 @@ define_class!(
             tabs::restore_background(web_view);
             if let Some(tab) = self.tab_of(web_view) {
                 self.continue_translation(tab);
+                self.check_page_language(tab);
             }
             self.fetch_favicon(web_view);
             self.check_password_field(web_view);
@@ -1112,6 +1116,7 @@ define_class!(
                     crate::swipe::notify(&web_view, &crate::swipe::Event::UrlChanged);
                     reader::page_url_changed_for_reader(&web_view);
                     self.page_url_changed_for_translation(tab, &web_view);
+                    self.page_url_changed_for_language(tab, &web_view);
                 }
                 if changed != WKWebExtensionTabChangedProperties::None {
                     self.notify_extension_tab_changed(&web_view, changed);

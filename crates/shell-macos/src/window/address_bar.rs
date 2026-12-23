@@ -413,13 +413,23 @@ impl WindowController {
 }
 
 impl WindowController {
-    /// Hidden on non-web pages.
+    /// Shown on web pages in another language than the user's, and while translating or
+    /// translated (`page_language`).
     pub(crate) fn refresh_translate_button(&self) {
         let Some(button) = self.ivars().translate_button.get() else {
             return;
         };
-        button.setHidden(self.active_host().is_none() || self.settings_visible());
-        let (tint, tip) = match self.active_translation() {
+        if let Some(tab) = self.active_tab() {
+            self.check_page_language(tab);
+        }
+        let translation = self.active_translation();
+        let shown = self.active_host().is_some()
+            && !self.settings_visible()
+            && super::page_language::shows_button(translation, self.active_page_language());
+        if button.isHidden() == shown {
+            button.setHidden(!shown);
+        }
+        let (tint, tip) = match translation {
             super::translation::Translation::Original => {
                 (NSColor::secondaryLabelColor(), tr!("window-translate-page"))
             }

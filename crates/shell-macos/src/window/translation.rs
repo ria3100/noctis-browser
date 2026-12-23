@@ -232,7 +232,7 @@ impl WindowController {
         });
     }
 
-    fn translation_of(&self, tab: TabId) -> Translation {
+    pub(super) fn translation_of(&self, tab: TabId) -> Translation {
         self.ivars()
             .tabs
             .borrow()
