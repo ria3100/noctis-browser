@@ -157,7 +157,7 @@ impl WindowController {
         peer.setHidden(true);
         let content = NSView::new(mtm);
         peer.setContentView(Some(&content));
-        let peer_label = NSTextField::labelWithString(&NSString::from_str(""), mtm);
+        let peer_label = super::address_bar::HostElidingLabel::label(mtm);
         peer_label.setFont(Some(&NSFont::systemFontOfSize(text::body())));
         peer_label.setTextColor(Some(&color::secondary_text()));
         peer_label.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);

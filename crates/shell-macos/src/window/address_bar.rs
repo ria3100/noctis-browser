@@ -15,7 +15,7 @@ use objc2_app_kit::{
     NSFocusRingType, NSFont, NSLineBreakMode, NSResponder, NSStackView, NSTextField,
     NSTitlePosition, NSView,
 };
-use objc2_foundation::{NSArray, NSObject, NSObjectProtocol, NSPoint, NSString};
+use objc2_foundation::{NSArray, NSCopying, NSObject, NSObjectProtocol, NSPoint, NSRect, NSString};
 
 use crate::security;
 use crate::ui::tokens::{color, fill, radius, spacing, text};
@@ -56,6 +56,14 @@ define_class!(
     struct AddressField;
 
     impl AddressField {
+        #[unsafe(method(drawRect:))]
+        fn draw_rect(&self, dirty: NSRect) {
+            if !draw_eliding_host(self) {
+                // SAFETY: Calls the superclass NSTextField implementation.
+                let _: () = unsafe { msg_send![super(self), drawRect: dirty] };
+            }
+        }
+
         #[unsafe(method(becomeFirstResponder))]
         fn become_first_responder(&self) -> bool {
             // Edit the whole URL when the field shows it cut short.
@@ -94,6 +102,115 @@ define_class!(
         }
     }
 );
+
+define_class!(
+    /// A label showing a URL that keeps the end of the host visible (`draw_eliding_host`).
+    #[unsafe(super(NSTextField, NSControl, NSView, NSResponder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "NoctisHostElidingLabel"]
+    pub(crate) struct HostElidingLabel;
+
+    impl HostElidingLabel {
+        #[unsafe(method(drawRect:))]
+        fn draw_rect(&self, dirty: NSRect) {
+            if !draw_eliding_host(self) {
+                // SAFETY: Calls the superclass NSTextField implementation.
+                let _: () = unsafe { msg_send![super(self), drawRect: dirty] };
+            }
+        }
+    }
+);
+
+impl HostElidingLabel {
+    pub(crate) fn label(mtm: MainThreadMarker) -> Retained<NSTextField> {
+        // SAFETY: An NSTextField class method called on the subclass returns a subclass instance.
+        let label: Retained<Self> =
+            unsafe { msg_send![Self::class(), labelWithString: &*NSString::from_str("")] };
+        let _ = mtm;
+        Retained::into_super(label)
+    }
+}
+
+/// Byte index in `host` (which may end with a port) where its registrable domain starts, roughly:
+/// the last two labels, or three for a short second-level label under a country code (`co.uk`).
+fn registrable_start(host: &str) -> usize {
+    let name = &host[..host.rfind(':').unwrap_or(host.len())];
+    let dots: Vec<usize> = name.match_indices('.').map(|(i, _)| i).collect();
+    let labels: Vec<&str> = name.split('.').collect();
+    let country_second_level = labels.len() >= 3
+        && labels[labels.len() - 1].len() == 2
+        && labels[labels.len() - 2].len() <= 3;
+    let keep = if country_second_level { 3 } else { 2 };
+    match dots.len().checked_sub(keep) {
+        Some(index) => dots[index] + 1,
+        None => 0,
+    }
+}
+
+/// A URL with the start of its host replaced by "…" when the URL does not fit (`fits`) and its
+/// host would be cut, so that the end of the host, with the registrable domain, stays in view.
+/// `None` when nothing needs to change.
+pub(crate) fn elide_host(text: &str, fits: impl Fn(&str) -> bool) -> Option<String> {
+    let start = text.find("://")? + 3;
+    if fits(text) {
+        return None;
+    }
+    let rest = &text[start..];
+    let authority = &rest[..rest.find(['/', '?', '#']).unwrap_or(rest.len())];
+    let host_start = start + authority.rfind('@').map_or(0, |i| i + 1);
+    let host_end = start + authority.len();
+    let (head, host, tail) = (
+        &text[..host_start],
+        &text[host_start..host_end],
+        &text[host_end..],
+    );
+    if host.is_empty() || host.starts_with('[') || fits(&text[..host_end]) {
+        return None;
+    }
+    // The fewest characters cut from the start of the host that let it fit, never cutting into
+    // the registrable domain; without the scheme when that does not fit.
+    let domain = registrable_start(host);
+    let cuts: Vec<usize> = host
+        .char_indices()
+        .map(|(i, _)| i)
+        .skip(1)
+        .take_while(|&i| i <= domain)
+        .collect();
+    let shortest = |head: &str| {
+        let shown = |cut: usize| format!("{head}…{}", &host[cut..]);
+        let first = cuts.partition_point(|&cut| !fits(&shown(cut)));
+        cuts.get(first).map(|&cut| shown(cut))
+    };
+    let mut shown = shortest(head)
+        .or_else(|| shortest(""))
+        .unwrap_or_else(|| format!("…{}", &host[domain..]));
+    shown.push_str(tail);
+    Some(shown)
+}
+
+/// Draws `field`'s text with `elide_host` applied while it is not being edited; false when the
+/// field draws itself (editing, or nothing to elide). The text itself (what VoiceOver reads and
+/// what editing starts from) is not changed.
+fn draw_eliding_host(field: &NSTextField) -> bool {
+    if field.currentEditor().is_some() {
+        return false;
+    }
+    let Some(cell) = field.cell() else {
+        return false;
+    };
+    let bounds = field.bounds();
+    let copy = cell.copy();
+    let fits = |text: &str| {
+        copy.setStringValue(&NSString::from_str(text));
+        copy.cellSize().width <= bounds.size.width
+    };
+    let Some(shown) = elide_host(&field.stringValue().to_string(), fits) else {
+        return false;
+    };
+    copy.setStringValue(&NSString::from_str(&shown));
+    copy.drawWithFrame_inView(bounds, field);
+    true
+}
 
 thread_local! {
     /// Set when a click focused the address bar; the text is selected when that click ends.
@@ -473,5 +590,75 @@ impl WindowController {
         };
         button.setImage(symbol_image(symbol, &tr!("window-ad-blocking")).as_deref());
         button.setToolTip(Some(&NSString::from_str(&tip)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fits(width: usize) -> impl Fn(&str) -> bool {
+        move |text: &str| text.chars().count() <= width
+    }
+
+    #[test]
+    fn long_hosts_keep_their_end() {
+        let url = "https://login.bank.example.com.account-verify.secure.evil.test/signin?x=1";
+        let shown = elide_host(url, fits(40)).unwrap();
+        assert!(shown.starts_with("https://…"), "{shown}");
+        assert!(shown.contains("secure.evil.test/signin"), "{shown}");
+        let host_part = shown.split('/').nth(2).unwrap();
+        assert!(
+            format!("https://{host_part}").chars().count() <= 40,
+            "{shown}"
+        );
+    }
+
+    #[test]
+    fn urls_that_fit_or_whose_host_fits_are_unchanged() {
+        assert_eq!(elide_host("https://example.com/a", fits(40)), None);
+        let long_path = format!("https://example.com/{}", "a".repeat(100));
+        assert_eq!(
+            elide_host(&long_path, fits(40)),
+            None,
+            "the tail is cut as before"
+        );
+        assert_eq!(elide_host("about:blank", fits(5)), None, "no host");
+        assert_eq!(
+            elide_host("https://[::1]:8080/a/b/c", fits(5)),
+            None,
+            "IPv6"
+        );
+    }
+
+    #[test]
+    fn very_narrow_fields_drop_the_scheme() {
+        let shown = elide_host("https://aaaaaaaaaaaaaaaa.evil.test/x", fits(12)).unwrap();
+        assert!(shown.starts_with('…'), "{shown}");
+        assert!(shown.contains("evil.test"), "{shown}");
+        let shown = elide_host("https://aaaaaaaaaaaaaaaa.evil.co.uk/x", fits(9)).unwrap();
+        assert!(shown.starts_with("…evil.co.uk"), "{shown}");
+    }
+
+    #[test]
+    fn registrable_domains_are_found_roughly() {
+        fn start(host: &str) -> &str {
+            &host[registrable_start(host)..]
+        }
+        assert_eq!(start("a.b.example.com"), "example.com");
+        assert_eq!(start("a.example.co.uk"), "example.co.uk");
+        assert_eq!(start("example.com:8080"), "example.com:8080");
+        assert_eq!(start("localhost"), "localhost");
+    }
+
+    #[test]
+    fn user_info_and_ports_stay_around_the_host() {
+        let shown = elide_host(
+            "https://user@aaaaaaaaaaaaaaaaaaaa.evil.test:8443/x",
+            fits(32),
+        )
+        .unwrap();
+        assert!(shown.starts_with("https://user@…"), "{shown}");
+        assert!(shown.ends_with("evil.test:8443/x"), "{shown}");
     }
 }
