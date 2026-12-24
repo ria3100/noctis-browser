@@ -62,10 +62,8 @@ const URL_KEY: &str = "URL";
 /// Shows the preview's URL (`page_url::shown`) in the header `title`.
 fn show_url(title: &NSTextField, web_view: &WKWebView) {
     if let Some(url) = crate::page_url::shown(web_view) {
-        let url = NSString::from_str(&url);
-        let url = url.stringByRemovingPercentEncoding().unwrap_or(url);
         title.setStringValue(&NSString::from_str(&crate::ui::display_text(
-            &url.to_string(),
+            &noctis_core::link_display::link_display(&url),
         )));
     }
 }
@@ -330,7 +328,7 @@ impl PeekUrlObserver {
 /// `url` decoded for reading.
 fn display_url(url: &NSURL) -> String {
     url.absoluteString()
-        .map_or_default(|u| u.stringByRemovingPercentEncoding().unwrap_or(u).to_string())
+        .map_or_default(|u| noctis_core::link_display::link_display(&u.to_string()))
 }
 
 pub(crate) struct Peek {
@@ -388,8 +386,9 @@ impl WindowController {
         round_corners(&card, radius::PANEL);
         let header = NSVisualEffectView::new(mtm);
         header.setMaterial(NSVisualEffectMaterial::HeaderView);
-        let title = NSTextField::labelWithString(&NSString::from_str(""), mtm);
-        title.setLineBreakMode(NSLineBreakMode::ByTruncatingMiddle);
+        let title = super::HostElidingLabel::label(mtm);
+        // A host that does not fit loses its start, never its registrable domain.
+        title.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
         title.setTextColor(Some(&color::secondary_text()));
         let open = button(
             mtm,
