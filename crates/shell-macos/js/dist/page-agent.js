@@ -467,13 +467,21 @@
 		const top = elementAt(x, y);
 		return top !== null && (containsComposed(el, top) || containsComposed(top, el));
 	};
+	let trustedMoves = 0;
+	if (typeof window !== "undefined") window.addEventListener("mousemove", (e) => {
+		if (e.isTrusted) trustedMoves++;
+	}, {
+		capture: true,
+		passive: true
+	});
 	const pagePoint = (at) => ({
 		x: at.x,
 		y: at.y,
 		label: at.label,
 		viewport: window.innerWidth,
 		native: !opensPicker(at.el) && reaches(at.el, at.x, at.y),
-		target: remember(at.el)
+		target: remember(at.el),
+		moves: trustedMoves
 	});
 	const point = (ref, x, y) => pagePoint(resolvePoint(ref, x, y));
 	const html5Source = (el) => {

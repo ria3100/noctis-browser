@@ -19,4 +19,8 @@ native: boolean,
 /**
  * Ref of the element the point reaches.
  */
-target: string | null, };
+target: string | null, 
+/**
+ * How many real pointer moves the document has seen, to tell when a native move arrived.
+ */
+moves: number, };

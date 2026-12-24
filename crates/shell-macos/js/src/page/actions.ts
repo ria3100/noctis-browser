@@ -125,6 +125,17 @@ const reaches = (el: Element, x: number, y: number): boolean => {
   return top !== null && (containsComposed(el, top) || containsComposed(top, el));
 };
 
+let trustedMoves = 0;
+if (typeof window !== "undefined") {
+  window.addEventListener(
+    "mousemove",
+    (e) => {
+      if (e.isTrusted) trustedMoves++;
+    },
+    { capture: true, passive: true },
+  );
+}
+
 const pagePoint = (at: { el: Element; x: number; y: number; label: string }): PagePoint => ({
   x: at.x,
   y: at.y,
@@ -132,6 +143,7 @@ const pagePoint = (at: { el: Element; x: number; y: number; label: string }): Pa
   viewport: window.innerWidth,
   native: !opensPicker(at.el) && reaches(at.el, at.x, at.y),
   target: remember(at.el),
+  moves: trustedMoves,
 });
 
 export const point = (ref: string | null, x: number | null, y: number | null): PagePoint =>

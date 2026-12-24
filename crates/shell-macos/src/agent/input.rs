@@ -102,6 +102,11 @@ fn with_frame_refs(call: &Call, mut text: String) -> String {
 }
 
 /// Whether `point` reaches the element the risk check found for the approved action, if any.
+/// How many times, and how often in seconds, to look for the pointer move to reach the page
+/// before checking what is under the pointer.
+const MOVE_TRIES: u32 = 5;
+const MOVE_RETRY: f64 = 0.02;
+
 /// Largest distance, in points, at which a point resolved again counts as the same location.
 const SAME_LOCATION: f64 = 0.5;
 
@@ -139,12 +144,13 @@ fn click(call: Call, web_view: Retained<WKWebView>, fallback: PageCall) {
             // The page may move another element (or a frame) under the pointer as it arrives.
             let target = web_view.clone();
             after_mouse_events(&target, move || {
-                let expected = point.target.clone();
+                let expected = (point.target.clone(), point.moves);
                 still_under_pointer(
                     call,
                     web_view,
                     expected,
                     location,
+                    0,
                     move |call, web_view, same| {
                         if !same {
                             return call.finish(Err(POINTER_TARGET_CHANGED.into()));
@@ -173,13 +179,22 @@ fn click(call: Call, web_view: Retained<WKWebView>, fallback: PageCall) {
 fn still_under_pointer(
     call: Call,
     web_view: Retained<WKWebView>,
-    expected: Option<String>,
+    expected: (Option<String>, u32),
     location: NSPoint,
+    tries: u32,
     done: impl FnOnce(Call, Retained<WKWebView>, bool) + 'static,
 ) {
     let target = web_view.clone();
     run_page_function(&target, &point_call(&call), move |result| {
-        let again = match result.and_then(decode::<PagePoint>) {
+        let (expected, moves) = expected;
+        let result = result.and_then(decode::<PagePoint>);
+        // The page sees the move a little after WebKit reports the events handled.
+        if result.as_ref().is_ok_and(|again| again.moves == moves) && tries < MOVE_TRIES {
+            return after(MOVE_RETRY, move || {
+                still_under_pointer(call, web_view, (expected, moves), location, tries + 1, done);
+            });
+        }
+        let again = match result {
             // A ref resolves to the topmost element within it, which hover styles may change.
             Ok(again)
                 if again.native

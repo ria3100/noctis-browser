@@ -390,6 +390,7 @@ pub(super) fn screenshot(call: Call, web_view: Retained<WKWebView>) {
                 viewport: 0.0,
                 native: false,
                 target: None,
+                moves: 0,
             };
             let reference = call.arguments["ref"].as_str().map(str::to_owned);
             let target = web_view.clone();

@@ -425,6 +425,7 @@ fn top_point(
                         native: point.native && inside,
                         label: point.label,
                         target: point.target,
+                        moves: point.moves,
                     };
                     match parent {
                         Some(parent) => top_point(&web_view, &parent, moved, done),

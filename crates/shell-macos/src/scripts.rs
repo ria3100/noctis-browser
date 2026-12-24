@@ -259,6 +259,9 @@ pub(crate) struct PagePoint {
     pub(crate) native: bool,
     /// Ref of the element the point reaches.
     pub(crate) target: Option<String>,
+    /// How many real pointer moves the document has seen, to tell when a native move arrived.
+    #[serde(default)]
+    pub(crate) moves: u32,
 }
 
 #[derive(Deserialize, Serialize, TS)]
