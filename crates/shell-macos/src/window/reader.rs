@@ -76,7 +76,15 @@ impl WindowController {
             return;
         }
         let can_save = self.clip_directory(web_view).is_some();
-        let reader = ReaderWebView::make(self.mtm(), host.bounds(), article, source, can_save);
+        let scope = self.data_scope_of(web_view);
+        let reader = ReaderWebView::make(
+            self.mtm(),
+            host.bounds(),
+            article,
+            source,
+            can_save,
+            scope.as_ref(),
+        );
         reader.setAutoresizingMask(
             NSAutoresizingMaskOptions::ViewWidthSizable
                 | NSAutoresizingMaskOptions::ViewHeightSizable,

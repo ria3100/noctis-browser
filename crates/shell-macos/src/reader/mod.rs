@@ -378,6 +378,7 @@ impl ReaderWebView {
         article: Article,
         source: &str,
         can_save: bool,
+        scope: Option<&crate::space::DataScope>,
     ) -> Retained<Self> {
         // SAFETY: Creates a configuration with a non-persistent data store and JavaScript disabled.
         let configuration = unsafe {
@@ -403,6 +404,8 @@ impl ReaderWebView {
         unsafe {
             this.setNavigationDelegate(Some(objc2::runtime::ProtocolObject::from_ref(&*this)));
         }
+        // The article's images and media are blocked as in the tab.
+        crate::content_blocker::install(&this, scope);
         // Resolve relative URLs (images etc.) against the page URL.
         let base = NSURL::URLWithString(&NSString::from_str(source));
         this.load_html(&html, base.as_deref());

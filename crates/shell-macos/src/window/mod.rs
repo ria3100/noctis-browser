@@ -135,7 +135,11 @@ const TAB_ROW_KEYS: [&str; 4] = ["title", "URL", "loading", "_isPlayingAudio"];
 pub(crate) fn refresh_content_blocking() {
     for controller in all_controllers() {
         for tab in controller.ivars().tabs.borrow().iter() {
-            crate::content_blocker::install(&tab.web_view, space::data_scope(&tab.scope).as_ref());
+            let scope = space::data_scope(&tab.scope);
+            crate::content_blocker::install(&tab.web_view, scope.as_ref());
+            if let Some(reader) = reader::reader_view_of(&tab.web_view) {
+                crate::content_blocker::install(&reader, scope.as_ref());
+            }
         }
         controller.refresh_blocker_button();
     }
