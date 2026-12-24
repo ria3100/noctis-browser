@@ -13,6 +13,9 @@ privacy-security-mixed = 与“{ $host }”的连接并非完全安全
 privacy-security-mixed-message = 此页面的部分内容是在未加密的情况下载入的。
 privacy-security-certificate-message = 无法验证此网站的证书。
 privacy-show-certificate = 显示证书
+privacy-certificate-exception-title = 要在证书未经验证的情况下显示“{ $host }”吗？
+privacy-certificate-exception-message = 在退出前，Noctis 将信任“{ $host }”的此证书。有人可能正在冒充此网站，以窃取密码、信用卡号或其他信息。
+privacy-certificate-exception-confirm = 显示页面
 
 privacy-permission-notifications = 通知
 privacy-permission-camera = 摄像头

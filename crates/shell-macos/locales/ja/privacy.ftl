@@ -13,6 +13,9 @@ privacy-security-mixed = 「{ $host }」への接続は完全には安全では�
 privacy-security-mixed-message = このページの一部は暗号化されずに読み込まれています。
 privacy-security-certificate-message = この Web サイトの証明書を確認できませんでした。
 privacy-show-certificate = 証明書を表示
+privacy-certificate-exception-title = 確認できない証明書のまま「{ $host }」を表示しますか？
+privacy-certificate-exception-message = 終了するまで「{ $host }」のこの証明書を信頼します。第三者がこのサイトになりすまし、パスワードやクレジットカード番号などの情報を盗もうとしている可能性があります。
+privacy-certificate-exception-confirm = ページを表示
 
 privacy-permission-notifications = 通知
 privacy-permission-camera = カメラ

@@ -15,14 +15,16 @@ use objc2::encode::{Encoding, RefEncode};
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyClass, AnyObject, Sel};
 use objc2::{MainThreadOnly, Message, msg_send};
-use objc2_app_kit::{NSAlert, NSAlertSecondButtonReturn, NSAlertStyle};
+use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSAlertSecondButtonReturn, NSAlertStyle};
 use objc2_foundation::{
     NSArray, NSData, NSError, NSInteger, NSString, NSURL, NSURLAuthenticationChallenge,
     NSURLCredential, NSURLErrorServerCertificateHasBadDate,
     NSURLErrorServerCertificateHasUnknownRoot, NSURLErrorServerCertificateNotYetValid,
     NSURLErrorServerCertificateUntrusted,
 };
-use objc2_web_kit::{WKNavigationAction, WKNavigationType, WKWebView, WKWebsiteDataStore};
+use objc2_web_kit::{
+    WKNavigation, WKNavigationAction, WKNavigationType, WKWebView, WKWebsiteDataStore,
+};
 
 use crate::prompts::forwarding_target;
 use crate::window::WindowController;
@@ -53,18 +55,33 @@ unsafe extern "C" {
 #[link(name = "SecurityInterface", kind = "framework")]
 unsafe extern "C" {}
 
-/// Certificate error currently shown in a web view.
+/// Certificate error currently shown in a web view, from the load that failed (not from the
+/// warning page, which the page's scripts could change).
 struct PendingError {
+    /// Tells this error apart from a later one in the same web view.
+    id: u64,
     url: String,
     /// `host:port`
     host: String,
     /// DER
     certificate: Vec<u8>,
+    /// The warning page's load; any other load in the web view drops the error.
+    navigation: Option<usize>,
+}
+
+/// "Show anyway" was clicked on the warning page for `host`; the exception is stored only if the
+/// user confirms and the warning is still shown (`proceed`).
+pub(crate) struct ProceedRequest {
+    key: usize,
+    id: u64,
+    /// Host name of the failed load, for the confirmation.
+    pub(crate) host: String,
 }
 
 thread_local! {
     /// Keyed by web view address.
     static PENDING: RefCell<HashMap<usize, PendingError>> = RefCell::new(HashMap::new());
+    static NEXT_ERROR_ID: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     static EXCEPTIONS: RefCell<Vec<Exception>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -174,13 +191,19 @@ pub(crate) fn certificate_error_page(web_view: &WKWebView, error: &NSError) -> O
     let certificate = leaf_certificate(Retained::as_ptr(&trust).cast())?;
     let host = host_key(&url)?;
     let display_host = url::Url::parse(&url).ok()?.host_str()?.to_owned();
+    let id = NEXT_ERROR_ID.with(|next| {
+        next.set(next.get() + 1);
+        next.get()
+    });
     PENDING.with(|pending| {
         pending.borrow_mut().insert(
             web_view_key(web_view),
             PendingError {
+                id,
                 url,
                 host,
                 certificate,
+                navigation: None,
             },
         )
     });
@@ -215,25 +238,96 @@ pub(crate) fn forget(web_view: &WKWebView) {
     PENDING.with(|pending| pending.borrow_mut().remove(&web_view_key(web_view)));
 }
 
-/// Handles "show anyway": adds the certificate exception and loads the original page.
-/// Accepts only main-frame link clicks in the web view showing the error page.
-pub(crate) fn proceed(web_view: &WKWebView, action: &WKNavigationAction) {
+fn navigation_id(navigation: Option<&WKNavigation>) -> Option<usize> {
+    navigation.map(|n| std::ptr::from_ref(n) as usize)
+}
+
+/// Whether the load `navigation` is the warning page's own (`warning`), the only load that keeps a
+/// recorded error.
+fn is_warning_load(warning: Option<usize>, navigation: Option<usize>) -> bool {
+    warning.is_some() && warning == navigation
+}
+
+/// The warning page for the error just recorded in `web_view` loads with `navigation`.
+pub(crate) fn warning_page_loading(web_view: &WKWebView, navigation: Option<&WKNavigation>) {
+    PENDING.with(|pending| {
+        if let Some(error) = pending.borrow_mut().get_mut(&web_view_key(web_view)) {
+            error.navigation = navigation_id(navigation);
+        }
+    });
+}
+
+/// A main frame load started or committed in `web_view`: unless it is the warning page's own
+/// load, the warning is gone, even if the load is for the same URL.
+pub(crate) fn navigation_changed(web_view: &WKWebView, navigation: Option<&WKNavigation>) {
+    let id = navigation_id(navigation);
+    PENDING.with(|pending| {
+        let mut pending = pending.borrow_mut();
+        let key = web_view_key(web_view);
+        if pending
+            .get(&key)
+            .is_some_and(|error| !is_warning_load(error.navigation, id))
+        {
+            pending.remove(&key);
+        }
+    });
+}
+
+/// Whether `web_view` shows the warning page for a certificate error.
+pub(crate) fn shows_certificate_warning(web_view: &WKWebView) -> bool {
+    let url = current_url(web_view);
+    PENDING.with(|pending| {
+        pending
+            .borrow()
+            .get(&web_view_key(web_view))
+            .is_some_and(|error| url.as_deref() == Some(error.url.as_str()))
+    })
+}
+
+/// "Show anyway" on the warning page: a main-frame link click in the web view showing it.
+pub(crate) fn proceed_request(
+    web_view: &WKWebView,
+    action: &WKNavigationAction,
+) -> Option<ProceedRequest> {
     let clicked = action.navigation_type() == WKNavigationType::LinkActivated
         // SAFETY: Reads targetFrame and calls isMainFrame on the WKFrameInfo that responds to it.
         && unsafe { action.targetFrame() }.is_some_and(|frame| unsafe {
             forwarding_target(&*frame, objc2::sel!(isMainFrame)).isMainFrame()
         });
-    if !clicked {
-        return;
+    if !clicked || !shows_certificate_warning(web_view) {
+        return None;
     }
     let key = web_view_key(web_view);
-    let Some(pending) = PENDING.with(|pending| pending.borrow_mut().remove(&key)) else {
-        return;
-    };
-    // The error page is loaded under the original page's URL.
-    if current_url(web_view).as_deref() != Some(pending.url.as_str()) {
+    PENDING.with(|pending| {
+        let pending = pending.borrow();
+        let error = pending.get(&key)?;
+        Some(ProceedRequest {
+            key,
+            id: error.id,
+            host: url::Url::parse(&error.url).ok()?.host_str()?.to_owned(),
+        })
+    })
+}
+
+/// The user confirmed `request`: adds the certificate exception and loads the original page, if
+/// the same warning is still shown in `web_view`.
+pub(crate) fn proceed(web_view: &WKWebView, request: &ProceedRequest) {
+    if request.key != web_view_key(web_view) || !shows_certificate_warning(web_view) {
         return;
     }
+    let Some(pending) = PENDING.with(|pending| {
+        let mut pending = pending.borrow_mut();
+        if pending
+            .get(&request.key)
+            .is_some_and(|e| e.id == request.id)
+        {
+            pending.remove(&request.key)
+        } else {
+            None
+        }
+    }) else {
+        return;
+    };
     let store = data_store(web_view);
     EXCEPTIONS.with(|exceptions| {
         let mut exceptions = exceptions.borrow_mut();
@@ -322,6 +416,39 @@ pub(crate) fn symbol(state: State) -> Option<(&'static str, String)> {
 }
 
 impl WindowController {
+    /// Asks before storing the certificate exception that "show anyway" requests. Cancel is the
+    /// default; nothing is stored if the tab moves on or closes meanwhile (`proceed`).
+    pub(crate) fn confirm_certificate_exception(
+        &self,
+        web_view: &WKWebView,
+        request: ProceedRequest,
+    ) {
+        let alert = NSAlert::new(self.mtm());
+        alert.setAlertStyle(NSAlertStyle::Warning);
+        alert.setMessageText(&NSString::from_str(&tr!(
+            "privacy-certificate-exception-title",
+            host = request.host.as_str()
+        )));
+        alert.setInformativeText(&NSString::from_str(&tr!(
+            "privacy-certificate-exception-message",
+            host = request.host.as_str()
+        )));
+        let confirm = alert.addButtonWithTitle(&NSString::from_str(&tr!(
+            "privacy-certificate-exception-confirm"
+        )));
+        let cancel = alert.addButtonWithTitle(&NSString::from_str(&tr!("privacy-cancel")));
+        let escape = crate::ui::cancel_by_default(&alert, &confirm, &cancel);
+        let web_view = Weak::new(web_view);
+        self.present_alert_sheet(&alert, move |response| {
+            let _ = &escape;
+            if response == NSAlertFirstButtonReturn
+                && let Some(web_view) = web_view.load()
+            {
+                proceed(&web_view, &request);
+            }
+        });
+    }
+
     pub(crate) fn present_security_info(&self, web_view: &WKWebView) {
         let state = state(web_view);
         let host = current_url(web_view)
@@ -397,5 +524,31 @@ impl WindowController {
                 showGroup: true
             ];
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_warning_page_load_keeps_the_error() {
+        assert!(is_warning_load(Some(1), Some(1)));
+        assert!(!is_warning_load(Some(1), Some(2)));
+        assert!(!is_warning_load(Some(1), None));
+        assert!(!is_warning_load(None, None));
+        assert!(!is_warning_load(None, Some(1)));
+    }
+
+    #[test]
+    fn exception_keys_include_the_port() {
+        assert_eq!(
+            host_key("https://example.com/a").as_deref(),
+            Some("example.com:443")
+        );
+        assert_eq!(
+            host_key("https://127.0.0.1:8443/").as_deref(),
+            Some("127.0.0.1:8443")
+        );
     }
 }

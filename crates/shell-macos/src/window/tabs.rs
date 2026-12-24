@@ -875,7 +875,9 @@ impl WindowController {
     }
 
     pub(crate) fn show_error_page(&self, web_view: &WKWebView, error: &NSError) {
-        self.remember_error_page(show_error_page(web_view, error));
+        let navigation = show_error_page(web_view, error);
+        crate::security::warning_page_loading(web_view, navigation.as_deref());
+        self.remember_error_page(navigation);
     }
 
     /// Remembers an error page navigation so it is not recorded in history when it finishes.

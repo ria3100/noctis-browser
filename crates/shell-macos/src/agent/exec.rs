@@ -740,6 +740,11 @@ pub(super) fn settle(call: Call, web_view: Retained<WKWebView>, done: String) {
                     "{done}, but Noctis stopped the page: HTTPS-only mode is on and the site could not be opened over https. Only the user can choose to open it over http (on the warning page shown in the tab); tell the user if the page is needed"
                 )));
             }
+            if crate::security::shows_certificate_warning(&web_view) {
+                return call.finish(Err(format!(
+                    "{done}, but Noctis stopped the page: the site's certificate could not be verified, so the page may not be from the real site. Only the user can choose to show it anyway (on the warning page shown in the tab, then in Noctis's confirmation); tell the user if the page is needed"
+                )));
+            }
             // Attach the new page outline so the agent can continue without calling page_snapshot again.
             let target = web_view.clone();
             super::frames::snapshot(&target, move |result| {

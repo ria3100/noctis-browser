@@ -13,6 +13,9 @@ privacy-security-mixed = ‘{ $host }’에 대한 연결이 완전히 안전하
 privacy-security-mixed-message = 이 페이지의 일부가 암호화 없이 로드되었습니다.
 privacy-security-certificate-message = 이 웹 사이트의 인증서를 확인할 수 없습니다.
 privacy-show-certificate = 인증서 보기
+privacy-certificate-exception-title = 확인되지 않은 인증서로 “{ $host }”을(를) 표시하겠습니까?
+privacy-certificate-exception-message = Noctis를 종료할 때까지 “{ $host }”의 이 인증서를 신뢰합니다. 누군가 이 사이트를 사칭하여 암호, 신용카드 번호 또는 기타 정보를 훔치려 할 수 있습니다.
+privacy-certificate-exception-confirm = 페이지 보기
 
 privacy-permission-notifications = 알림
 privacy-permission-camera = 카메라

@@ -13,6 +13,9 @@ privacy-security-mixed = Your connection to “{ $host }” is not fully secure
 privacy-security-mixed-message = Parts of this page were loaded without encryption.
 privacy-security-certificate-message = The certificate of this website couldn’t be verified.
 privacy-show-certificate = Show Certificate
+privacy-certificate-exception-title = Show “{ $host }” without a verified certificate?
+privacy-certificate-exception-message = Noctis will trust this certificate for “{ $host }” until you quit. Someone may be impersonating this site to steal passwords, credit card numbers or other information.
+privacy-certificate-exception-confirm = Show Page
 
 privacy-permission-notifications = Notifications
 privacy-permission-camera = Camera

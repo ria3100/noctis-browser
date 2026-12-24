@@ -13,6 +13,9 @@ privacy-security-mixed = Tu conexión con “{ $host }” no es totalmente segur
 privacy-security-mixed-message = Algunas partes de esta página se han cargado sin cifrado.
 privacy-security-certificate-message = No se ha podido verificar el certificado de este sitio web.
 privacy-show-certificate = Mostrar certificado
+privacy-certificate-exception-title = ¿Mostrar “{ $host }” sin un certificado verificado?
+privacy-certificate-exception-message = Noctis confiará en este certificado para “{ $host }” hasta que salgas. Alguien podría estar suplantando este sitio para robar contraseñas, números de tarjetas de crédito u otra información.
+privacy-certificate-exception-confirm = Mostrar página
 
 privacy-permission-notifications = Notificaciones
 privacy-permission-camera = Cámara

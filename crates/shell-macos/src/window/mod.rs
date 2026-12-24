@@ -802,9 +802,14 @@ define_class!(
             let is_proceed = navigation_action.request_url()
                 .and_then(|url| url.scheme())
                 .is_some_and(|scheme| scheme.to_string() == security::PROCEED_SCHEME);
+            // An agent operating the tab can't choose it, and the user confirms it in a sheet.
             if is_proceed {
                 decision_handler.call((WKNavigationActionPolicy::Cancel,));
-                security::proceed(web_view, navigation_action);
+                if !self.is_agent_operated(web_view)
+                    && let Some(request) = security::proceed_request(web_view, navigation_action)
+                {
+                    self.confirm_certificate_exception(web_view, request);
+                }
                 return;
             }
             // "Continue with HTTP" on the HTTPS-only warning page.
@@ -953,6 +958,7 @@ define_class!(
         /// translating translates the new page when it finishes loading.
         #[unsafe(method(webView:didCommitNavigation:))]
         fn did_commit_navigation(&self, web_view: &WKWebView, navigation: Option<&WKNavigation>) {
+            security::navigation_changed(web_view, navigation);
             crate::page_url::did_commit(web_view);
             reader::page_committed_for_reader(web_view);
             self.page_url_settled(web_view);
@@ -969,6 +975,15 @@ define_class!(
                 self.clear_blocked_popups(tab);
             }
             self.apply_site_zoom(web_view);
+        }
+
+        #[unsafe(method(webView:didStartProvisionalNavigation:))]
+        fn did_start_provisional_navigation(
+            &self,
+            web_view: &WKWebView,
+            navigation: Option<&WKNavigation>,
+        ) {
+            security::navigation_changed(web_view, navigation);
         }
 
         #[unsafe(method(webView:didFinishNavigation:))]
