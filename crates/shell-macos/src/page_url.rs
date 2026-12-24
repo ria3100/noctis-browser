@@ -13,34 +13,64 @@
 
 use std::cell::RefCell;
 
+use objc2::Message;
 use objc2::rc::{Retained, Weak};
 use objc2_foundation::{NSString, NSURL};
 use objc2_web_kit::{WKNavigation, WKWebView};
 
 use crate::cocoa::WebViewExt;
 
-/// Identity of a `WKNavigation`.
-type NavigationId = usize;
+/// A `WKNavigation`, held so that no other load can take its address while it is compared
+/// against, and equal only to itself.
+#[derive(Clone)]
+struct Navigation(Retained<WKNavigation>);
+
+impl Navigation {
+    fn of(navigation: Option<&WKNavigation>) -> Option<Self> {
+        navigation.map(|n| Self(n.retain()))
+    }
+}
+
+impl PartialEq for Navigation {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(&raw const *self.0, &raw const *other.0)
+    }
+}
+
+impl std::fmt::Debug for Navigation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Navigation({:p})", &raw const *self.0)
+    }
+}
 
 /// A load the user started, shown until it commits or ends.
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Requested {
+#[derive(Clone, Debug, PartialEq)]
+struct Requested<N> {
     url: String,
     /// `None` for a load whose navigation is not known (restoring a saved tab into a web view
     /// that has never shown a page).
-    navigation: Option<NavigationId>,
+    navigation: Option<N>,
 }
 
-/// URL state of one web view.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct PageUrl {
+/// URL state of one web view. `N` identifies a load (`Navigation`; plain numbers in tests).
+#[derive(Clone, Debug, PartialEq)]
+struct PageUrl<N = Navigation> {
     committed: Option<String>,
-    requested: Option<Requested>,
+    requested: Option<Requested<N>>,
 }
 
-impl PageUrl {
+impl<N> Default for PageUrl<N> {
+    fn default() -> Self {
+        Self {
+            committed: None,
+            requested: None,
+        }
+    }
+}
+
+impl<N: PartialEq> PageUrl<N> {
     /// The user started loading `url` with `navigation`.
-    fn user_load(&mut self, url: String, navigation: Option<NavigationId>) {
+    fn user_load(&mut self, url: String, navigation: Option<N>) {
         self.requested = Some(Requested { url, navigation });
     }
 
@@ -56,18 +86,18 @@ impl PageUrl {
     }
 
     /// The load `navigation` failed or was cancelled before committing.
-    fn failed(&mut self, navigation: Option<NavigationId>) {
+    fn failed(&mut self, navigation: Option<&N>) {
         if self
             .requested
             .as_ref()
-            .is_some_and(|r| r.navigation.is_none() || r.navigation == navigation)
+            .is_some_and(|r| r.navigation.is_none() || r.navigation.as_ref() == navigation)
         {
             self.requested = None;
         }
     }
 
     /// The user's load of `from` was replaced by Noctis with a load of `url` (an HTTPS upgrade).
-    fn replace_request(&mut self, from: &str, url: String, navigation: Option<NavigationId>) {
+    fn replace_request(&mut self, from: &str, url: String, navigation: Option<N>) {
         if self.requested.as_ref().is_some_and(|r| r.url == from) {
             self.user_load(url, navigation);
         }
@@ -92,10 +122,6 @@ impl PageUrl {
 
 thread_local! {
     static STATES: RefCell<Vec<(Weak<WKWebView>, PageUrl)>> = const { RefCell::new(Vec::new()) };
-}
-
-fn navigation_id(navigation: Option<&WKNavigation>) -> Option<NavigationId> {
-    navigation.map(|n| std::ptr::from_ref(n) as usize)
 }
 
 fn url_string(web_view: &WKWebView) -> Option<String> {
@@ -129,7 +155,7 @@ pub(crate) fn load_for_user(web_view: &WKWebView, url: &NSURL) {
     let text = url.absoluteString().map(|s| s.to_string());
     if let Some(text) = text {
         with_state(web_view, |state| {
-            state.user_load(text, navigation_id(navigation.as_deref()));
+            state.user_load(text, Navigation::of(navigation.as_deref()));
         });
     }
 }
@@ -167,7 +193,9 @@ pub(crate) fn did_same_document(web_view: &WKWebView) {
 
 /// A main frame load failed before committing, or was cancelled.
 pub(crate) fn did_fail(web_view: &WKWebView, navigation: Option<&WKNavigation>) {
-    with_state(web_view, |state| state.failed(navigation_id(navigation)));
+    with_state(web_view, |state| {
+        state.failed(Navigation::of(navigation).as_ref());
+    });
 }
 
 /// Noctis replaced the user's load of `from` with a load of `url` (`navigation`).
@@ -184,7 +212,7 @@ pub(crate) fn replaced(
         state.replace_request(
             &from.to_string(),
             url.to_string(),
-            navigation_id(navigation),
+            Navigation::of(navigation),
         );
     });
 }
@@ -209,12 +237,101 @@ pub(crate) fn shown(web_view: &WKWebView) -> Option<String> {
     with_state(web_view, |state| state.shown().map(str::to_owned))
 }
 
+/// Where a tab's saved form takes its page from.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum SaveFrom {
+    /// The saved page a restored or woken tab is loading again, until a page of its own commits.
+    Restoring,
+    Committed,
+    /// The URL being loaded, for a tab that never showed a page.
+    Loading,
+    Nothing,
+}
+
+pub(crate) fn is_blank(url: &str) -> bool {
+    url.is_empty() || url == "about:blank"
+}
+
+/// For saving only; what is shown and site checks use `committed` / `shown`.
+pub(crate) fn save_from(
+    restoring: bool,
+    committed: Option<&str>,
+    loading: Option<&str>,
+) -> SaveFrom {
+    if restoring {
+        SaveFrom::Restoring
+    } else if committed.is_some_and(|url| !is_blank(url)) {
+        SaveFrom::Committed
+    } else if loading.is_some_and(|url| !is_blank(url)) {
+        SaveFrom::Loading
+    } else {
+        SaveFrom::Nothing
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn committed_at(url: &str) -> PageUrl {
-        let mut state = PageUrl::default();
+    #[test]
+    fn saves_the_committed_page() {
+        let page = Some("https://a.example/");
+        assert_eq!(
+            save_from(false, page, Some("https://b.example/")),
+            SaveFrom::Committed
+        );
+        assert_eq!(save_from(false, page, page), SaveFrom::Committed);
+    }
+
+    #[test]
+    fn a_new_tab_loading_saves_its_url() {
+        assert_eq!(
+            save_from(false, None, Some("https://a.example/")),
+            SaveFrom::Loading
+        );
+    }
+
+    #[test]
+    fn a_restored_or_woken_tab_saves_its_saved_page_until_it_commits() {
+        // Restoring at launch: nothing committed yet.
+        assert_eq!(
+            save_from(true, None, Some("https://a.example/")),
+            SaveFrom::Restoring
+        );
+        // Waking from sleep: about:blank committed, then a load that fails or hangs.
+        assert_eq!(
+            save_from(true, Some("about:blank"), None),
+            SaveFrom::Restoring
+        );
+        assert_eq!(
+            save_from(true, Some("about:blank"), Some("https://a.example/")),
+            SaveFrom::Restoring
+        );
+    }
+
+    #[test]
+    fn a_tab_that_opened_nothing_is_not_saved() {
+        assert_eq!(save_from(false, None, None), SaveFrom::Nothing);
+        assert_eq!(
+            save_from(false, Some("about:blank"), Some("about:blank")),
+            SaveFrom::Nothing
+        );
+        assert_eq!(
+            save_from(false, Some("about:blank"), Some("")),
+            SaveFrom::Nothing
+        );
+    }
+
+    #[test]
+    fn a_page_opened_tab_loading_after_about_blank_saves_its_url() {
+        assert_eq!(
+            save_from(false, Some("about:blank"), Some("https://a.example/")),
+            SaveFrom::Loading
+        );
+    }
+
+    fn committed_at(url: &str) -> PageUrl<usize> {
+        let mut state = PageUrl::<usize>::default();
         state.committed(Some(url.into()));
         state
     }
@@ -235,7 +352,7 @@ mod tests {
         assert_eq!(state.shown(), Some("https://b.example/landing"));
 
         state.user_load("https://c.example/".into(), Some(2));
-        state.failed(Some(2));
+        state.failed(Some(&2));
         assert_eq!(state.shown(), Some("https://b.example/landing"));
     }
 
@@ -243,7 +360,7 @@ mod tests {
     fn other_loads_do_not_end_the_user_load() {
         let mut state = committed_at("https://a.example/");
         state.user_load("https://b.example/".into(), Some(1));
-        state.failed(Some(7));
+        state.failed(Some(&7));
         assert_eq!(state.shown(), Some("https://b.example/"));
     }
 
@@ -252,7 +369,7 @@ mod tests {
         let mut state = committed_at("https://attacker.example/");
         state.user_load("https://b.example/".into(), Some(1));
         // The page starts its own load; WebKit cancels the user's.
-        state.failed(Some(1));
+        state.failed(Some(&1));
         assert_eq!(state.shown(), Some("https://attacker.example/"));
     }
 
@@ -273,7 +390,7 @@ mod tests {
         state.user_load("http://b.example/".into(), Some(1));
         state.replace_request("http://b.example/", "https://b.example/".into(), Some(2));
         assert_eq!(state.shown(), Some("https://b.example/"));
-        state.failed(Some(1));
+        state.failed(Some(&1));
         assert_eq!(state.shown(), Some("https://b.example/"));
         state.replace_request(
             "http://other.example/",
@@ -285,11 +402,11 @@ mod tests {
 
     #[test]
     fn restored_tabs_show_their_url_until_the_first_page() {
-        let mut state = PageUrl::default();
+        let mut state = PageUrl::<usize>::default();
         assert!(!state.has_committed());
         state.user_load("https://saved.example/".into(), None);
         assert_eq!(state.shown(), Some("https://saved.example/"));
-        state.failed(Some(5));
+        state.failed(Some(&5));
         assert_eq!(state.shown(), None);
     }
 

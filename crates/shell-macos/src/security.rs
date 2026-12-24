@@ -66,7 +66,7 @@ struct PendingError {
     /// DER
     certificate: Vec<u8>,
     /// The warning page's load; any other load in the web view drops the error.
-    navigation: Option<usize>,
+    navigation: Option<Retained<WKNavigation>>,
 }
 
 /// "Show anyway" was clicked on the warning page for `host`; the exception is stored only if the
@@ -238,13 +238,10 @@ pub(crate) fn forget(web_view: &WKWebView) {
     PENDING.with(|pending| pending.borrow_mut().remove(&web_view_key(web_view)));
 }
 
-fn navigation_id(navigation: Option<&WKNavigation>) -> Option<usize> {
-    navigation.map(|n| std::ptr::from_ref(n) as usize)
-}
-
 /// Whether the load `navigation` is the warning page's own (`warning`), the only load that keeps a
-/// recorded error.
-fn is_warning_load(warning: Option<usize>, navigation: Option<usize>) -> bool {
+/// recorded error. Compared by identity; the warning's navigation is held, so its address is not
+/// reused meanwhile.
+fn is_warning_load<T>(warning: Option<*const T>, navigation: Option<*const T>) -> bool {
     warning.is_some() && warning == navigation
 }
 
@@ -252,7 +249,7 @@ fn is_warning_load(warning: Option<usize>, navigation: Option<usize>) -> bool {
 pub(crate) fn warning_page_loading(web_view: &WKWebView, navigation: Option<&WKNavigation>) {
     PENDING.with(|pending| {
         if let Some(error) = pending.borrow_mut().get_mut(&web_view_key(web_view)) {
-            error.navigation = navigation_id(navigation);
+            error.navigation = navigation.map(Message::retain);
         }
     });
 }
@@ -260,14 +257,13 @@ pub(crate) fn warning_page_loading(web_view: &WKWebView, navigation: Option<&WKN
 /// A main frame load started or committed in `web_view`: unless it is the warning page's own
 /// load, the warning is gone, even if the load is for the same URL.
 pub(crate) fn navigation_changed(web_view: &WKWebView, navigation: Option<&WKNavigation>) {
-    let id = navigation_id(navigation);
+    let id = navigation.map(std::ptr::from_ref);
     PENDING.with(|pending| {
         let mut pending = pending.borrow_mut();
         let key = web_view_key(web_view);
-        if pending
-            .get(&key)
-            .is_some_and(|error| !is_warning_load(error.navigation, id))
-        {
+        if pending.get(&key).is_some_and(|error| {
+            !is_warning_load(error.navigation.as_deref().map(std::ptr::from_ref), id)
+        }) {
             pending.remove(&key);
         }
     });
@@ -533,11 +529,13 @@ mod tests {
 
     #[test]
     fn only_the_warning_page_load_keeps_the_error() {
-        assert!(is_warning_load(Some(1), Some(1)));
-        assert!(!is_warning_load(Some(1), Some(2)));
-        assert!(!is_warning_load(Some(1), None));
-        assert!(!is_warning_load(None, None));
-        assert!(!is_warning_load(None, Some(1)));
+        let (a, b) = (1u8, 2u8);
+        let (a, b): (*const u8, *const u8) = (&raw const a, &raw const b);
+        assert!(is_warning_load(Some(a), Some(a)));
+        assert!(!is_warning_load(Some(a), Some(b)));
+        assert!(!is_warning_load(Some(a), None));
+        assert!(!is_warning_load::<u8>(None, None));
+        assert!(!is_warning_load(None, Some(a)));
     }
 
     #[test]

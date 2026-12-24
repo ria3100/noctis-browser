@@ -326,7 +326,9 @@ impl WindowController {
             holder
                 .peer_label
                 .setStringValue(&NSString::from_str(&crate::ui::display_text(&url)));
-            holder.peer.setToolTip(Some(&NSString::from_str(&url)));
+            holder
+                .peer
+                .setToolTip(Some(&NSString::from_str(&crate::ui::display_text(&url))));
         }
         self.refresh_pane_buttons(holder, matches!(layout, Layout::Split { .. }));
         let titlebar = titlebar.as_ref().map(|(view, close)| (&**view, &**close));

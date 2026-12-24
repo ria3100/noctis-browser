@@ -517,8 +517,13 @@ impl WindowController {
         let Some(peek) = self.ivars().peek.take() else {
             return;
         };
-        let state = peek.web_view.interaction_state();
-        let url = crate::page_url::committed(&peek.web_view);
+        let committed = crate::page_url::committed(&peek.web_view);
+        // Before its first page commits, the preview has no history to carry over: the new tab
+        // loads the URL it was opening.
+        let state = committed
+            .as_ref()
+            .and_then(|_| peek.web_view.interaction_state());
+        let url = committed.or_else(|| crate::page_url::shown(&peek.web_view));
         // SAFETY: stopLoading takes no arguments.
         unsafe { peek.web_view.stopLoading() };
         peek.overlay.removeFromSuperview();

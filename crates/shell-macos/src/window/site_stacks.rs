@@ -531,7 +531,9 @@ impl WindowController {
         else {
             return;
         };
-        header.title.setStringValue(&NSString::from_str(name));
+        header
+            .title
+            .setStringValue(&NSString::from_str(&crate::ui::display_text(name)));
         header
             .count
             .setStringValue(&NSString::from_str(&count.to_string()));
@@ -554,6 +556,7 @@ impl WindowController {
             host = header.host.as_str(),
             count = count
         );
+        let tooltip = crate::ui::display_text(&tooltip);
         header.view.setToolTip(Some(&NSString::from_str(&tooltip)));
         header
             .view

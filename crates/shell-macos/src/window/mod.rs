@@ -307,6 +307,8 @@ pub(crate) struct Tab {
     favicon_href: Option<String>,
     /// Restored but not yet loaded; loaded on first display.
     pending: Option<session::SavedTab>,
+    /// What a restored or woken tab saves until a page of its own commits.
+    restoring: Option<Restoring>,
     translation: translation::Translation,
     translation_follow: translation::Follow,
     language_check: page_language::Check,
@@ -331,6 +333,13 @@ pub(crate) struct Tab {
     chat_open: bool,
     /// Saved agent session ID; `None` until the user has chatted.
     chat_session: Option<String>,
+}
+
+/// The saved page a tab is loading again (`Tab::restoring`).
+pub(crate) struct Restoring {
+    url: String,
+    title: String,
+    state: Option<Retained<objc2_foundation::NSData>>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -960,6 +969,7 @@ define_class!(
         fn did_commit_navigation(&self, web_view: &WKWebView, navigation: Option<&WKNavigation>) {
             security::navigation_changed(web_view, navigation);
             crate::page_url::did_commit(web_view);
+            self.forget_restoring_on_commit(web_view, navigation);
             reader::page_committed_for_reader(web_view);
             self.page_url_settled(web_view);
             crate::swipe::notify(web_view, &crate::swipe::Event::Committed);
@@ -3552,6 +3562,32 @@ pub(crate) fn choose_theme(mtm: MainThreadMarker, theme: Theme) {
 }
 
 impl WindowController {
+    /// A restored or woken tab keeps its saved page until a page of its own commits; blank pages
+    /// and error pages don't count.
+    fn forget_restoring_on_commit(&self, web_view: &WKWebView, navigation: Option<&WKNavigation>) {
+        let is_error_page = navigation.is_some_and(|navigation| {
+            self.ivars()
+                .error_pages
+                .borrow()
+                .iter()
+                .any(|n| std::ptr::eq(&raw const **n, navigation))
+        });
+        let is_blank =
+            crate::page_url::committed(web_view).is_none_or(|url| crate::page_url::is_blank(&url));
+        if is_error_page || is_blank {
+            return;
+        }
+        if let Some(tab) = self
+            .ivars()
+            .tabs
+            .borrow_mut()
+            .iter_mut()
+            .find(|t| std::ptr::eq(&raw const *t.web_view, web_view))
+        {
+            tab.restoring = None;
+        }
+    }
+
     /// The URL `page_url` names for `web_view` may have changed; refreshes what shows it.
     fn page_url_settled(&self, web_view: &WKWebView) {
         if let Some(tab) = self.tab_of(web_view) {

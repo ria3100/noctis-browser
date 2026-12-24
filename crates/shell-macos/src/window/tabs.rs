@@ -111,18 +111,41 @@ pub(crate) fn snapshot_tab(tab: &Tab) -> Option<session::SavedTab> {
             legacy_terminal: None,
         });
     }
-    let url = crate::page_url::committed(&tab.web_view).unwrap_or_default();
-    if url.is_empty() || url == "about:blank" {
-        return None;
-    }
+    let committed = crate::page_url::committed(&tab.web_view);
+    let loading = tab
+        .web_view
+        .url()
+        .and_then(|u| u.absoluteString())
+        .map(|u| u.to_string());
+    let page_title = || tab.web_view.page_title().map_or_default(|t| t.to_string());
+    let (url, title, state) = match crate::page_url::save_from(
+        tab.restoring.is_some(),
+        committed.as_deref(),
+        loading.as_deref(),
+    ) {
+        crate::page_url::SaveFrom::Restoring => {
+            let restoring = tab.restoring.as_ref()?;
+            (
+                restoring.url.clone(),
+                restoring.title.clone(),
+                restoring.state.clone(),
+            )
+        }
+        crate::page_url::SaveFrom::Committed => (
+            committed?,
+            page_title(),
+            tab.web_view
+                .interaction_state()
+                .and_then(|s| s.downcast::<NSData>().ok()),
+        ),
+        crate::page_url::SaveFrom::Loading => (loading?, page_title(), None),
+        crate::page_url::SaveFrom::Nothing => return None,
+    };
     Some(session::SavedTab {
         url,
-        title: tab.web_view.page_title().map_or_default(|t| t.to_string()),
+        title,
         space: tab.scope.space().cloned(),
-        state: tab
-            .web_view
-            .interaction_state()
-            .and_then(|s| s.downcast::<NSData>().ok()),
+        state,
         pinned: tab.pinned,
         folder: tab.folder.clone(),
         chat: tab.chat_open,
@@ -461,6 +484,7 @@ impl WindowController {
                 .and_then(|(p, profile)| crate::favicon_cache::icon(profile, &p.url)),
             favicon_href: None,
             pending,
+            restoring: None,
             translation: crate::window::translation::Translation::default(),
             translation_follow: crate::window::translation::Follow::default(),
             language_check: crate::window::page_language::Check::default(),
@@ -613,7 +637,15 @@ impl WindowController {
             .borrow_mut()
             .iter_mut()
             .find(|t| t.id == id)
-            .and_then(|t| t.pending.take().map(|p| (t.web_view.clone(), p)));
+            .and_then(|t| {
+                let pending = t.pending.take()?;
+                t.restoring = Some(super::Restoring {
+                    url: pending.url.clone(),
+                    title: pending.title.clone(),
+                    state: pending.state.clone(),
+                });
+                Some((t.web_view.clone(), pending))
+            });
         if let Some((web_view, pending)) = pending {
             hide_background_until_drawn(&web_view);
             match &pending.state {
