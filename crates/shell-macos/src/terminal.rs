@@ -339,36 +339,41 @@ unsafe extern "C" fn action(
             let url = String::from_utf8_lossy(bytes).into_owned();
             let new_tab = objc2_app_kit::NSEvent::modifierFlags_class()
                 .contains(objc2_app_kit::NSEventModifierFlags::Shift);
-            on_main(move || {
-                let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
-                match terminal_link(&url, home.as_deref()) {
-                    TerminalLink::Web(web) => {
-                        let Some(delegate) = crate::window::front_controller() else {
-                            return;
-                        };
-                        if new_tab {
-                            delegate.add_tab(delegate.current_scope(), Some(&web));
-                        } else if let Some(web) = objc2_foundation::NSURL::URLWithString(
-                            &NSString::from_str(web.as_str()),
-                        ) {
-                            delegate.show_peek(&web);
-                        }
-                    }
-                    TerminalLink::File(path) if path.exists() => {
-                        let url = objc2_foundation::NSURL::fileURLWithPath(&NSString::from_str(
-                            &path.to_string_lossy(),
-                        ));
-                        objc2_app_kit::NSWorkspace::sharedWorkspace()
-                            .activateFileViewerSelectingURLs(
-                                &objc2_foundation::NSArray::from_retained_slice(&[url]),
-                            );
-                    }
-                    TerminalLink::File(_) | TerminalLink::Other => {}
-                }
-            });
+            on_main(move || open_link(&url, new_tab));
             true
         }
         _ => false,
+    }
+}
+
+/// Opens a ⌘-clicked terminal link: see GHOSTTY_ACTION_OPEN_URL in `action`.
+fn open_link(url: &str, new_tab: bool) {
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    match terminal_link(url, home.as_deref()) {
+        TerminalLink::Web(web) => {
+            let Some(delegate) = crate::window::front_controller() else {
+                return;
+            };
+            if new_tab {
+                delegate.add_tab(delegate.current_scope(), Some(&web));
+            } else if let Some(web) =
+                objc2_foundation::NSURL::URLWithString(&NSString::from_str(web.as_str()))
+            {
+                delegate.show_peek(&web);
+            }
+        }
+        TerminalLink::File(path) => {
+            let Some(path) = file_candidates(&path).into_iter().find(|p| p.exists()) else {
+                return;
+            };
+            let url = objc2_foundation::NSURL::fileURLWithPath(&NSString::from_str(
+                &path.to_string_lossy(),
+            ));
+            objc2_app_kit::NSWorkspace::sharedWorkspace().activateFileViewerSelectingURLs(
+                &objc2_foundation::NSArray::from_retained_slice(&[url]),
+            );
+        }
+        TerminalLink::Other => {}
     }
 }
 
@@ -1857,6 +1862,27 @@ fn terminal_link(text: &str, home: Option<&std::path::Path>) -> TerminalLink {
     }
 }
 
+/// Where a file link may point: the path itself, then without a `:line` or `:line:column` at
+/// its end (as compilers print them).
+fn file_candidates(path: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut candidates = vec![path.to_path_buf()];
+    let Some(text) = path.to_str() else {
+        return candidates;
+    };
+    let is_number = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+    let mut base = text;
+    for _ in 0..2 {
+        match base.rsplit_once(':') {
+            Some((head, tail)) if is_number(tail) && !head.is_empty() => base = head,
+            _ => break,
+        }
+    }
+    if base != text {
+        candidates.push(base.into());
+    }
+    candidates
+}
+
 /// The text a paste confirmation shows: all of it when short, else its start, how much more
 /// there is, and its end.
 fn paste_preview(text: &str) -> String {
@@ -1919,6 +1945,25 @@ mod tests {
             assert_eq!(terminal_link(other, home), TerminalLink::Other, "{other}");
         }
         assert_eq!(terminal_link("~/a", None), TerminalLink::Other);
+    }
+
+    #[test]
+    fn file_links_with_line_numbers_also_name_the_file() {
+        let candidates = |text: &str| file_candidates(Path::new(text));
+        assert_eq!(candidates("/a/b.rs"), vec![PathBuf::from("/a/b.rs")]);
+        assert_eq!(
+            candidates("/a/b.rs:12"),
+            vec![PathBuf::from("/a/b.rs:12"), PathBuf::from("/a/b.rs")]
+        );
+        assert_eq!(
+            candidates("/a/b.rs:12:5"),
+            vec![PathBuf::from("/a/b.rs:12:5"), PathBuf::from("/a/b.rs")]
+        );
+        assert_eq!(candidates("/a/b.rs:x"), vec![PathBuf::from("/a/b.rs:x")]);
+        assert_eq!(
+            candidates("/a/b:1:2:3"),
+            vec![PathBuf::from("/a/b:1:2:3"), PathBuf::from("/a/b:1")]
+        );
     }
 
     #[test]
