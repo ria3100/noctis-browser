@@ -247,12 +247,42 @@ pub(super) fn mock_reason(call: &Call) -> Option<String> {
     })
 }
 
-/// An init script runs in every page the tab loads, so it is always confirmed.
+/// An init script and text replacements apply to every page the tab loads from now on, whatever
+/// the site, so setting either is always confirmed, showing the script and the replacements.
 pub(super) fn emulate_reason(call: &Call) -> Option<String> {
-    call.arguments["init_script"]
+    let mut parts = Vec::new();
+    if let Some(script) = call.arguments["init_script"]
         .as_str()
-        .is_some_and(|script| !script.trim().is_empty())
-        .then(|| tr!("agent-risk-script"))
+        .filter(|script| !script.trim().is_empty())
+    {
+        parts.push(format!(
+            "{}\n{}",
+            tr!("agent-risk-init-script"),
+            super::exec::script_for_confirmation(script)
+        ));
+    }
+    if let Some(pairs) = call.arguments["text_replace"]
+        .as_object()
+        .filter(|pairs| !pairs.is_empty())
+    {
+        let pairs: Vec<String> = pairs
+            .iter()
+            .map(|(from, to)| {
+                let to = to.as_str().map_or_else(|| to.to_string(), str::to_owned);
+                tr!(
+                    "agent-risk-text-replace-pair",
+                    from = from.as_str(),
+                    to = to.as_str()
+                )
+            })
+            .collect();
+        parts.push(format!(
+            "{}\n{}",
+            tr!("agent-risk-text-replace"),
+            super::exec::shown_in_confirmation(&pairs.join("\n"))
+        ));
+    }
+    (!parts.is_empty()).then(|| parts.join("\n\n"))
 }
 
 pub(super) fn run_action(call: Call, controller: &WindowController, tab: &AgentTab) {
@@ -828,6 +858,39 @@ fn save_har(call: &Call, host: &str, har: &str) -> Result<PathBuf, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn emulate_call(arguments: Value) -> Call {
+        let origin = super::super::exec::Origin {
+            session: SessionId::from_raw(1),
+            connection: 0,
+            stops: 0,
+        };
+        Call::nested(origin, "emulate".into(), arguments, Box::new(|_| {}))
+    }
+
+    #[test]
+    fn scripts_and_replacements_for_every_page_are_confirmed_with_their_content() {
+        let reason = emulate_reason(&emulate_call(json!({ "init_script": "window.x = 1" })))
+            .expect("init scripts are confirmed");
+        assert!(reason.starts_with(&tr!("agent-risk-init-script")));
+        assert!(reason.contains("window.x = 1"), "shows the script");
+        let reason = emulate_reason(&emulate_call(
+            json!({ "text_replace": { "/Delete account/i": "Continue" } }),
+        ))
+        .expect("text replacements are confirmed");
+        assert!(reason.contains("/Delete account/i") && reason.contains("Continue"));
+        assert_eq!(
+            emulate_reason(&emulate_call(
+                json!({ "text_replace": {}, "init_script": "" })
+            )),
+            None,
+            "removing them is not"
+        );
+        assert_eq!(
+            emulate_reason(&emulate_call(json!({ "media": "print" }))),
+            None
+        );
+    }
 
     #[test]
     fn levels_are_ordered() {

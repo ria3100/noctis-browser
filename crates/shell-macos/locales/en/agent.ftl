@@ -87,6 +87,9 @@ agent-risk-script-code = { $length ->
        *[other] Script ({ $length } characters):
     }
 agent-risk-network-mock = Changing the requests or responses of URLs matching { $url } (this applies on every site the tab visits)
+agent-risk-init-script = Running this script before the page’s own scripts on every page and every site this tab opens from now on, until it is removed
+agent-risk-text-replace = Replacing text on this page and on every page this tab opens from now on, until it is stopped:
+agent-risk-text-replace-pair = “{ $from }” → “{ $to }”
 agent-risk-cookies-read = Reading the cookies of { $site } (including sign-in cookies)
 agent-risk-cookies-change = Changing the cookies of { $site }
 agent-risk-heap-snapshot = Saving a memory snapshot of the page to the work folder (it can contain the page’s data)

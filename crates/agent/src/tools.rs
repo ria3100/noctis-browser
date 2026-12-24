@@ -926,13 +926,13 @@ pub const TOOLS: &[Tool] = &[
             p(
                 "init_script",
                 "string",
-                "JavaScript run before the page's scripts on every load from now on (\"\" removes it). Setting one asks the user every time.",
+                "JavaScript run before the page's scripts on every load from now on, on any site (\"\" removes it). Setting one asks the user every time.",
                 false,
             ),
             p(
                 "text_replace",
                 "object",
-                "Replace text on the page now and on every load, as {\"text or /regex/flags\": \"replacement\"} ({} stops).",
+                "Replace text on the page now and on every load, on any site, as {\"text or /regex/flags\": \"replacement\"} ({} stops). Setting replacements asks the user every time.",
                 false,
             ),
             p("reset", "boolean", "Undo all emulation in the tab.", false),

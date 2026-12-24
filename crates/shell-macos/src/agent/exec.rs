@@ -936,16 +936,21 @@ fn script_step(risky: bool, has_site: bool, denied: bool, granted: bool) -> Scri
 }
 
 /// The script as shown in its confirmation: its length, then the code (the start of very long code).
-fn script_for_confirmation(code: &str) -> String {
-    let length = code.chars().count();
-    let mut shown: String = code.chars().take(MAX_SHOWN_SCRIPT_CHARS).collect();
-    if length > MAX_SHOWN_SCRIPT_CHARS {
+pub(super) fn script_for_confirmation(code: &str) -> String {
+    format!(
+        "{}\n{}",
+        tr!("agent-risk-script-code", length = code.chars().count()),
+        shown_in_confirmation(code)
+    )
+}
+
+/// Text as shown in a confirmation, where it scrolls: the start of very long text.
+pub(super) fn shown_in_confirmation(text: &str) -> String {
+    let mut shown: String = text.chars().take(MAX_SHOWN_SCRIPT_CHARS).collect();
+    if text.chars().count() > MAX_SHOWN_SCRIPT_CHARS {
         shown.push('…');
     }
-    format!(
-        "{}\n{shown}",
-        tr!("agent-risk-script-code", length = length)
-    )
+    shown
 }
 
 /// Forgets the scripts allowed in a session's conversations, or in one connection's.

@@ -87,6 +87,9 @@ agent-risk-script-code = { $length ->
        *[other] Script ({ $length } caratteri):
     }
 agent-risk-network-mock = Modifica delle richieste o delle risposte degli URL che corrispondono a { $url } (vale per ogni sito visitato nel pannello)
+agent-risk-init-script = Esecuzione di questo script prima degli script della pagina su ogni pagina e ogni sito che il pannello aprirà da ora in poi, finché non viene rimosso
+agent-risk-text-replace = Sostituzione del testo in questa pagina e in ogni pagina che il pannello aprirà da ora in poi, finché non viene interrotta:
+agent-risk-text-replace-pair = “{ $from }” → “{ $to }”
 agent-risk-cookies-read = Leggere i cookie di { $site } (inclusi quelli di accesso)
 agent-risk-cookies-change = Modificare i cookie di { $site }
 agent-risk-heap-snapshot = Salvare un’istantanea della memoria della pagina nella cartella di lavoro (può contenere dati della pagina)
