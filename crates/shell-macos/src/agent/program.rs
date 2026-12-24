@@ -18,7 +18,9 @@ use noctis_agent::mcp::Content;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
-use objc2_foundation::{NSError, NSObject, NSObjectProtocol, NSRect, NSString};
+use objc2_foundation::{
+    NSError, NSNumber, NSObject, NSObjectNSKeyValueCoding, NSObjectProtocol, NSRect, NSString,
+};
 use objc2_web_kit::{
     WKContentWorld, WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate,
     WKScriptMessage, WKScriptMessageHandlerWithReply, WKUserContentController, WKWebView,
@@ -283,10 +285,16 @@ pub(super) fn run(call: Call) {
         // SAFETY: NSObject's init on a freshly allocated instance with ivars set.
         unsafe { msg_send![super(this), init] }
     };
-    // SAFETY: Builds a configuration with a non-persistent store and the reply handler in the page world.
+    // SAFETY: Builds a configuration with a non-persistent store and the reply handler in the page
+    // world. The private preference is a WKPreferences key set to NSNumber (BOOL) via setValue:forKey:.
     let web_view = unsafe {
         let configuration = WKWebViewConfiguration::new(mtm);
         configuration.setWebsiteDataStore(&WKWebsiteDataStore::nonPersistentDataStore(mtm));
+        // The CSP does not cover WebRTC, whose ICE servers would be reached without a request.
+        configuration.preferences().setValue_forKey(
+            Some(&NSNumber::new_bool(false)),
+            &NSString::from_str("peerConnectionEnabled"),
+        );
         configuration
             .userContentController()
             .addScriptMessageHandlerWithReply_contentWorld_name(
@@ -328,6 +336,13 @@ pub(super) fn run(call: Call) {
         }
     });
     when_ready(web_view, READY_ATTEMPTS, move |web_view| {
+        let Some(web_view) = web_view else {
+            let Some(call) = call.take() else { return };
+            release(session);
+            return call.finish(Err(
+                "the program page could not be prepared without network access, so the program was not run".into(),
+            ));
+        };
         let body = format!("{PRELUDE}\n{code}\n{EPILOGUE}");
         execute(&web_view, &body, move |result| {
             let Some(call) = call.take() else { return };
@@ -362,19 +377,22 @@ fn program_result(result: Result<Value, String>, calls: u32) -> Result<Vec<Conte
     )])
 }
 
-/// Waits until the empty page (with its CSP) has loaded.
+/// Waits until the empty page (with its CSP) has loaded without peer connections; `None` when it
+/// does not within `left` checks.
 fn when_ready(
     web_view: Retained<WKWebView>,
     left: u32,
-    f: impl FnOnce(Retained<WKWebView>) + 'static,
+    f: impl FnOnce(Option<Retained<WKWebView>>) + 'static,
 ) {
     let target = web_view.clone();
-    let check = "JSON.stringify({ ok: document.documentElement && document.documentElement.dataset.ready === '1' })";
+    let check = "JSON.stringify({ ok: document.documentElement?.dataset.ready === '1' && typeof RTCPeerConnection === 'undefined' && typeof webkitRTCPeerConnection === 'undefined' })";
     // SAFETY: On the main thread; only obtains the page world.
     let world = unsafe { WKContentWorld::pageWorld(MainThreadMarker::from(&*target)) };
     super::exec::evaluate(&target, check, &world, move |result| {
-        if result == Ok(Value::Bool(true)) || left == 0 {
-            f(web_view);
+        if result == Ok(Value::Bool(true)) {
+            f(Some(web_view));
+        } else if left == 0 {
+            f(None);
         } else {
             after(READY_INTERVAL, move || when_ready(web_view, left - 1, f));
         }
