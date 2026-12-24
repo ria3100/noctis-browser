@@ -182,9 +182,7 @@ pub(crate) use tabs::{Activation, AddressText, AgentTab};
 pub(crate) use toolbar::toolbar_symbol;
 pub(crate) use toolbar_button::toolbar_button;
 
-use crate::cocoa::{
-    NavigationActionExt, NavigationResponseExt, WebViewExt, keep_when_closed, select_all_text,
-};
+use crate::cocoa::{NavigationActionExt, WebViewExt, keep_when_closed, select_all_text};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::ffi::c_void;
 
@@ -227,7 +225,7 @@ use crate::ui::tokens::radius;
 use crate::ui::{self, FlippedView, is_same_object};
 use crate::webkit::{blocked_port_of, responds_to, show_blocked_port_page};
 use crate::webkit::{
-    is_attachment, is_muted, link_new_tab_disposition, load, permission_decision,
+    is_download, is_muted, link_new_tab_disposition, load, permission_decision,
     private_configuration, set_muted, show_inspector,
 };
 use crate::window::find::FindMode;
@@ -890,10 +888,7 @@ define_class!(
             navigation_response: &WKNavigationResponse,
             decision_handler: &block2::DynBlock<dyn Fn(WKNavigationResponsePolicy)>,
         ) {
-            let download = navigation_response.is_for_main_frame()
-                && (!navigation_response.can_show_mime_type()
-                    || is_attachment(&navigation_response.url_response()));
-            let policy = if download {
+            let policy = if is_download(navigation_response) {
                 WKNavigationResponsePolicy::Download
             } else {
                 WKNavigationResponsePolicy::Allow

@@ -164,9 +164,11 @@ define_class!(
             response: &WKNavigationResponse,
             decision_handler: &block2::DynBlock<dyn Fn(WKNavigationResponsePolicy)>,
         ) {
-            if response.is_for_main_frame() && !response.can_show_mime_type() {
+            if crate::webkit::is_download(response) {
                 decision_handler.call((WKNavigationResponsePolicy::Cancel,));
-                if let Some(controller) = controller_for_view(web_view) {
+                if response.is_for_main_frame()
+                    && let Some(controller) = controller_for_view(web_view)
+                {
                     hand_off(&controller, response.url_response().URL().as_deref());
                 }
             } else {

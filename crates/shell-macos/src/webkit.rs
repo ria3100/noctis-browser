@@ -4,7 +4,7 @@
 
 //! WKWebView configuration and small web view helpers, including WebKit private APIs.
 
-use crate::cocoa::{NavigationActionExt, WebViewExt};
+use crate::cocoa::{NavigationActionExt, NavigationResponseExt, WebViewExt};
 use objc2::runtime::Sel;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -497,7 +497,14 @@ pub(crate) fn permission_decision(granted: bool) -> WKPermissionDecision {
     }
 }
 
-pub(crate) fn is_attachment(response: &NSURLResponse) -> bool {
+/// Whether a response is to be saved, not shown. Attachments count in every frame: a site may send
+/// untrusted files that way so that they never run in its origin.
+pub(crate) fn is_download(response: &impl NavigationResponseExt) -> bool {
+    is_attachment(&response.url_response())
+        || (response.is_for_main_frame() && !response.can_show_mime_type())
+}
+
+fn is_attachment(response: &NSURLResponse) -> bool {
     let Ok(http) = response
         .retain()
         .downcast::<objc2_foundation::NSHTTPURLResponse>()
@@ -565,4 +572,77 @@ pub(crate) fn blocked_port_of(action: &WKNavigationAction) -> Option<(Retained<N
     let parsed = Url::parse(&url.absoluteString()?.to_string()).ok()?;
     let port = noctis_core::page::blocked_port(&parsed)?;
     Some((url, port))
+}
+
+#[cfg(test)]
+mod tests {
+    use objc2::AllocAnyThread;
+    use objc2::rc::Retained;
+    use objc2_foundation::{NSDictionary, NSHTTPURLResponse, NSString, NSURL, NSURLResponse};
+
+    use super::is_download;
+    use crate::cocoa::NavigationResponseExt;
+
+    struct Response {
+        main_frame: bool,
+        can_show: bool,
+        disposition: Option<&'static str>,
+    }
+
+    impl NavigationResponseExt for Response {
+        fn is_for_main_frame(&self) -> bool {
+            self.main_frame
+        }
+        fn can_show_mime_type(&self) -> bool {
+            self.can_show
+        }
+        fn url_response(&self) -> Retained<NSURLResponse> {
+            let url = NSURL::URLWithString(&NSString::from_str("https://192.0.2.1/file")).unwrap();
+            let headers = self.disposition.map(|value| {
+                NSDictionary::from_slices(
+                    &[&*NSString::from_str("Content-Disposition")],
+                    &[&*NSString::from_str(value)],
+                )
+            });
+            NSHTTPURLResponse::initWithURL_statusCode_HTTPVersion_headerFields(
+                NSHTTPURLResponse::alloc(),
+                &url,
+                200,
+                None,
+                headers.as_deref(),
+            )
+            .unwrap()
+            .into_super()
+        }
+    }
+
+    fn responses(disposition: Option<&'static str>) -> [Response; 4] {
+        [(true, true), (true, false), (false, true), (false, false)].map(
+            |(main_frame, can_show)| Response {
+                main_frame,
+                can_show,
+                disposition,
+            },
+        )
+    }
+
+    #[test]
+    fn attachments_are_downloads_in_every_frame() {
+        for value in ["attachment", " Attachment; filename=\"a.html\""] {
+            assert_eq!(
+                responses(Some(value)).map(|r| is_download(&r)),
+                [true, true, true, true]
+            );
+        }
+    }
+
+    #[test]
+    fn other_responses_are_downloads_only_when_the_page_cannot_be_shown() {
+        for disposition in [None, Some("inline"), Some("inline; filename=attachment")] {
+            assert_eq!(
+                responses(disposition).map(|r| is_download(&r)),
+                [false, true, false, false]
+            );
+        }
+    }
 }
