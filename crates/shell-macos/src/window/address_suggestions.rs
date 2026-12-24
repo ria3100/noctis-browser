@@ -12,7 +12,7 @@ use noctis_core::SearchEngine;
 use objc2::rc::Retained;
 use objc2::runtime::Sel;
 use objc2::{DefinedClass, MainThreadOnly, sel};
-use objc2_app_kit::{NSTextInputClient, NSTextView};
+use objc2_app_kit::{NSEventModifierFlags, NSTextInputClient, NSTextView};
 use objc2_foundation::{
     NSData, NSError, NSHTTPURLResponse, NSRange, NSString, NSURL, NSURLResponse, NSURLSession,
 };
@@ -31,6 +31,23 @@ enum NewTabEntry {
     /// A settings address, which Return opens in place.
     Settings,
     Open(Url),
+}
+
+/// How ⌘Return with `flags` opens a new tab: behind the active one with ⌘ alone, in front with
+/// ⌘⇧, as for links. `None` for other keys.
+fn new_tab_activation(flags: NSEventModifierFlags) -> Option<super::Activation> {
+    let held = flags
+        & (NSEventModifierFlags::Command
+            | NSEventModifierFlags::Shift
+            | NSEventModifierFlags::Control
+            | NSEventModifierFlags::Option);
+    if held == NSEventModifierFlags::Command {
+        Some(super::Activation::Background)
+    } else if held == NSEventModifierFlags::Command | NSEventModifierFlags::Shift {
+        Some(super::Activation::Foreground)
+    } else {
+        None
+    }
 }
 
 /// `text` is the field's text, which a chosen suggestion or inline completion has filled in.
@@ -301,12 +318,13 @@ impl WindowController {
     /// ↑↓ choose a suggestion, Esc closes the list and puts back the page's address (selected),
     /// ⇥ accepts an inline completion. Returns true if handled.
     pub(crate) fn address_bar_command(&self, text_view: &NSTextView, command: Sel) -> bool {
-        // ⌘Return and ⌘Enter, which don't arrive as insertNewline:. While text is being composed
-        // they belong to the input method.
-        if crate::ui::current_return_key(self.mtm()).is_some_and(crate::ui::is_command_only)
+        // ⌘Return and ⌘⇧Return (and Enter), which don't arrive as insertNewline:. While text is
+        // being composed they belong to the input method.
+        if let Some(activation) =
+            crate::ui::current_return_key(self.mtm()).and_then(new_tab_activation)
             && !text_view.hasMarkedText()
         {
-            self.open_address_in_new_tab(text_view);
+            self.open_address_in_new_tab(text_view, activation);
             return true;
         }
         if command == sel!(cancelOperation:) {
@@ -363,7 +381,9 @@ impl WindowController {
 
     /// ⌘Return: opens what Return would open in a new tab after the active one, leaving the
     /// active tab's page and address as they were.
-    fn open_address_in_new_tab(&self, text_view: &NSTextView) {
+    /// Opens what the field holds in a new tab after the active one, like a link ⌘-clicked
+    /// (`activation` Background) or ⌘⇧-clicked (Foreground).
+    fn open_address_in_new_tab(&self, text_view: &NSTextView, activation: super::Activation) {
         let selected = self
             .ivars()
             .suggestions
@@ -389,25 +409,31 @@ impl WindowController {
                 }
             }
             NewTabEntry::Open(url) => {
+                let foreground = matches!(activation, super::Activation::Foreground);
                 self.hide_suggestions();
-                self.close_settings();
-                // The active tab keeps its page: put its address back before leaving it.
+                if foreground {
+                    self.close_settings();
+                }
+                // The active tab keeps its page: put its address back.
                 self.refresh_active_tab_info(super::AddressText::Replace);
                 if let Some(address_bar) = self.ivars().address_bar.get() {
                     text_view.setString(&address_bar.stringValue());
                 }
                 let scope = self.current_scope();
                 let configuration = self.configuration_for(&scope);
-                let web_view = self.insert_tab_after_active(
-                    scope,
-                    &configuration,
-                    super::Activation::Foreground,
-                );
+                let web_view = self.insert_tab_after_active(scope, &configuration, activation);
                 crate::webkit::load_for_user(&web_view, &url);
-                if let Some(address_bar) = self.ivars().address_bar.get() {
-                    address_bar.setStringValue(&NSString::from_str(url.as_str()));
+                if foreground {
+                    if let Some(address_bar) = self.ivars().address_bar.get() {
+                        address_bar.setStringValue(&NSString::from_str(url.as_str()));
+                    }
+                    self.focus_page_after_key(&web_view);
+                } else if self.new_tab_page_shown() {
+                    // The new tab page's place to type is the address bar: leave it empty there.
+                    text_view.setString(&NSString::new());
+                } else if let Some(page) = self.active_web_view() {
+                    self.focus_page_after_key(&page);
                 }
-                self.focus_page_after_key(&web_view);
             }
         }
     }
@@ -478,6 +504,23 @@ pub(crate) fn switch_to_tab(id: u64) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn command_return_opens_behind_and_with_shift_in_front() {
+        use super::super::Activation;
+        use objc2_app_kit::NSEventModifierFlags as F;
+        assert!(matches!(
+            super::new_tab_activation(F::Command),
+            Some(Activation::Background)
+        ));
+        assert!(matches!(
+            super::new_tab_activation(F::Command | F::Shift | F::NumericPad),
+            Some(Activation::Foreground)
+        ));
+        assert!(super::new_tab_activation(F::Command | F::Option).is_none());
+        assert!(super::new_tab_activation(F::Shift).is_none());
+        assert!(super::new_tab_activation(F::empty()).is_none());
+    }
+
     use super::{Kind, NewTabEntry, SearchEngine, completion, new_tab_entry};
 
     fn open(url: &str) -> NewTabEntry {

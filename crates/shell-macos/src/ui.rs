@@ -510,16 +510,6 @@ pub(crate) fn current_return_key(mtm: MainThreadMarker) -> Option<NSEventModifie
         .map(|e| e.modifierFlags())
 }
 
-/// Whether `flags` hold ⌘ and no other of ⇧, ⌃ and ⌥.
-pub(crate) fn is_command_only(flags: NSEventModifierFlags) -> bool {
-    let held = flags
-        & (NSEventModifierFlags::Command
-            | NSEventModifierFlags::Shift
-            | NSEventModifierFlags::Control
-            | NSEventModifierFlags::Option);
-    held == NSEventModifierFlags::Command
-}
-
 /// Removes its key monitor when dropped.
 pub(crate) struct EscapeMonitor(Option<Retained<AnyObject>>);
 
