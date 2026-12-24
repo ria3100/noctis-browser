@@ -79,6 +79,7 @@ agent-risk-upload = 将工作文件夹中的文件传给页面（{ $files }）
 agent-risk-recipient = 接收方：{ $origin }
 agent-risk-in-frame = 嵌入在 { $page } 中的 { $frame } 框架内
 agent-risk-devtools = 运行网页检查器命令 { $method }（可读写 Cookie 和存储的数据、运行脚本或拦截请求）
+agent-risk-devtools-params = 参数（{ $length } 个字符）：
 agent-risk-script = 运行可读取 Cookie 和存储的数据、与其他网站通信，或点按按钮和提交表单的脚本
 agent-risk-script-first = 在 { $site } 上运行脚本（如果允许，此对话可继续在此网站上运行脚本而不再询问，始终需要确认的脚本除外）
 agent-risk-dialog-confirm = 对网页的询问“{ $message }”回答“好”

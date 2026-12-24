@@ -79,6 +79,7 @@ agent-risk-upload = 작업 폴더의 파일을 페이지에 전달({ $files })
 agent-risk-recipient = 받는 곳: { $origin }
 agent-risk-in-frame = { $page }에 삽입된 { $frame }의 프레임 안
 agent-risk-devtools = 웹 속성 명령 { $method } 실행(쿠키와 저장된 데이터를 읽고 쓰거나, 스크립트를 실행하거나, 요청을 가로챌 수 있음)
+agent-risk-devtools-params = 매개변수({ $length }자):
 agent-risk-script = 쿠키와 저장된 데이터를 읽거나, 다른 사이트와 통신하거나, 버튼을 누르고 양식을 제출할 수 있는 스크립트 실행
 agent-risk-script-first = { $site }에서 스크립트 실행(허용하면 이 대화에서는 항상 확인하는 스크립트를 제외하고 이 사이트의 스크립트를 묻지 않고 계속 실행할 수 있음)
 agent-risk-dialog-confirm = 페이지의 질문 “{ $message }”에 확인으로 답하기

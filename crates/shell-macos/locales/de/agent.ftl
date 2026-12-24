@@ -88,6 +88,10 @@ agent-risk-upload = Übergabe von Dateien aus dem Arbeitsordner an die Seite ({ 
 agent-risk-recipient = Empfänger: { $origin }
 agent-risk-in-frame = In einem Frame von { $frame }, eingebettet in { $page }
 agent-risk-devtools = Ausführen des Webinformationen-Befehls { $method } (kann Cookies und gespeicherte Daten lesen und schreiben, Skripte ausführen oder Anfragen abfangen)
+agent-risk-devtools-params = { $length ->
+        [one] Parameter (1 Zeichen):
+       *[other] Parameter ({ $length } Zeichen):
+    }
 agent-risk-script = Ausführen eines Skripts, das Cookies und gespeicherte Daten lesen, mit anderen Websites kommunizieren oder auf Tasten klicken und Formulare senden kann
 agent-risk-script-first = Ausführen eines Skripts auf { $site } (wenn du es erlaubst, kann diese Unterhaltung weitere Skripte auf dieser Website ohne Nachfrage ausführen, außer solchen, die immer bestätigt werden)
 agent-risk-dialog-confirm = Bestätigen der Frage der Seite „{ $message }“ mit OK

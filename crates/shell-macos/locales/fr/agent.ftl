@@ -88,6 +88,10 @@ agent-risk-upload = Transmission de fichiers du dossier de travail à la page ({
 agent-risk-recipient = Destinataire : { $origin }
 agent-risk-in-frame = Dans un cadre de { $frame } intégré à { $page }
 agent-risk-devtools = Exécution de la commande { $method } de l’inspecteur web (peut lire et modifier les cookies et les données stockées, exécuter des scripts ou intercepter des requêtes)
+agent-risk-devtools-params = { $length ->
+        [one] Paramètres (1 caractère) :
+       *[other] Paramètres ({ $length } caractères) :
+    }
 agent-risk-script = Exécution d’un script pouvant lire les cookies et les données stockées, communiquer avec d’autres sites, ou cliquer sur des boutons et envoyer des formulaires
 agent-risk-script-first = Exécution d’un script sur { $site } (si vous l’autorisez, cette conversation pourra continuer à exécuter des scripts sur ce site sans demander, sauf ceux toujours confirmés)
 agent-risk-dialog-confirm = Répondre OK à la question de la page « { $message } »

@@ -263,7 +263,32 @@ pub(super) fn command_reason(arguments: &Value) -> Result<Option<String>, String
         ));
     }
     let confirmed = !UNCONFIRMED_COMMANDS.contains(&method);
-    Ok(confirmed.then(|| tr!("agent-risk-devtools", method = method)))
+    Ok(confirmed.then(|| {
+        let reason = tr!("agent-risk-devtools", method = method);
+        match command_params(arguments) {
+            Some(params) => format!(
+                "{reason}\n{}\n{}",
+                tr!(
+                    "agent-risk-devtools-params",
+                    length = params.chars().count()
+                ),
+                super::exec::shown_in_confirmation(&params)
+            ),
+            None => reason,
+        }
+    }))
+}
+
+/// The params a devtools_command sends, as JSON, unless there are none.
+fn command_params(arguments: &Value) -> Option<String> {
+    let params = arguments.get("params")?;
+    let empty = params.is_null()
+        || params.as_object().is_some_and(serde_json::Map::is_empty)
+        || params.as_array().is_some_and(Vec::is_empty);
+    if empty {
+        return None;
+    }
+    serde_json::to_string_pretty(params).ok()
 }
 
 /// Mocks can rewrite requests and answer them with any content, on every site the tab visits,
@@ -983,6 +1008,31 @@ mod tests {
 
     fn reason(method: &str, params: &Value) -> Result<Option<String>, String> {
         command_reason(&json!({ "method": method, "params": params }))
+    }
+
+    #[test]
+    fn command_confirmations_show_the_params_sent() {
+        let params = json!({ "expression": "document.cookie", "returnByValue": true });
+        let shown = reason("Runtime.evaluate", &params).unwrap().unwrap();
+        assert!(shown.contains(&serde_json::to_string_pretty(&params).unwrap()));
+        let plain = reason("Runtime.evaluate", &json!({})).unwrap().unwrap();
+        assert_eq!(plain.lines().count(), 1, "nothing added for empty params");
+        let missing = command_reason(&json!({ "method": "Runtime.enable" }))
+            .unwrap()
+            .unwrap();
+        assert_eq!(missing.lines().count(), 1);
+        assert_eq!(
+            reason("CSS.enable", &params),
+            Ok(None),
+            "unconfirmed stays unconfirmed"
+        );
+        let long = json!({ "expression": "x".repeat(30_000) });
+        assert!(
+            reason("Runtime.evaluate", &long)
+                .unwrap()
+                .unwrap()
+                .ends_with('…')
+        );
     }
 
     #[test]

@@ -79,6 +79,7 @@ agent-risk-upload = 作業フォルダのファイル（{ $files }）をペー�
 agent-risk-recipient = 渡し先: { $origin }
 agent-risk-in-frame = { $page } に埋め込まれた { $frame } のフレームの中
 agent-risk-devtools = Web インスペクタの命令 { $method } の実行（Cookie・保存データの読み書き、スクリプトの実行、通信の横取りができます）
+agent-risk-devtools-params = パラメータ（{ $length } 文字）:
 agent-risk-script = Cookie や保存データを読んだり、外部と通信したり、ボタンを押したりフォームを送信したりできるスクリプトの実行
 agent-risk-script-first = { $site } でのスクリプトの実行（許可すると、この会話ではこのサイトのスクリプトを、毎回確認するものを除いて尋ねずに実行できる）
 agent-risk-dialog-confirm = ページの問い「{ $message }」に OK で答える

@@ -88,6 +88,10 @@ agent-risk-upload = Pasar archivos de la carpeta de trabajo a la página ({ $fil
 agent-risk-recipient = Destinatario: { $origin }
 agent-risk-in-frame = Dentro de un marco de { $frame } incrustado en { $page }
 agent-risk-devtools = Ejecutar el comando { $method } del inspector web (puede leer y escribir cookies y datos guardados, ejecutar scripts o interceptar solicitudes)
+agent-risk-devtools-params = { $length ->
+        [one] Parámetros (1 carácter):
+       *[other] Parámetros ({ $length } caracteres):
+    }
 agent-risk-script = Ejecutar un script que puede leer cookies y datos guardados, comunicarse con otros sitios, o pulsar botones y enviar formularios
 agent-risk-script-first = Ejecutar un script en { $site } (si lo permites, esta conversación podrá seguir ejecutando scripts en este sitio sin preguntar, salvo los que siempre se confirman)
 agent-risk-dialog-confirm = Responder Aceptar a la pregunta de la página «{ $message }»

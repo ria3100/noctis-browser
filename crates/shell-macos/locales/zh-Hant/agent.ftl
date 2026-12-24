@@ -79,6 +79,7 @@ agent-risk-upload = 將工作檔案夾中的檔案傳給頁面（{ $files }）
 agent-risk-recipient = 接收方：{ $origin }
 agent-risk-in-frame = 嵌入在 { $page } 中的 { $frame } 框架內
 agent-risk-devtools = 執行網頁檢閱器指令 { $method }（可讀寫 Cookie 和儲存的資料、執行指令碼或攔截請求）
+agent-risk-devtools-params = 參數（{ $length } 個字元）：
 agent-risk-script = 執行可讀取 Cookie 和儲存的資料、與其他網站通訊，或按下按鈕和傳送表單的指令碼
 agent-risk-script-first = 在 { $site } 上執行指令碼（如果允許，此對話可繼續在此網站上執行指令碼而不再詢問，一律需要確認的指令碼除外）
 agent-risk-dialog-confirm = 對網頁的詢問「{ $message }」回答「好」
