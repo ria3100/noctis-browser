@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { consoleEntry, remoteText } from "../src/devtools/console.ts";
+import { consoleEntry, remoteText, sharedUntilFailed } from "../src/devtools/console.ts";
 import { shortenStyles } from "../src/devtools/styles.ts";
 
 const time = new Date("2026-12-24T00:00:00Z");
@@ -215,5 +215,44 @@ describe("shortenStyles", () => {
     const shown = shortenStyles(matched, {}, new Set(["color"]), ["form"], false);
     expect((shown.rules as unknown[]).length).toBe(2);
     expect(shown.withheld_rules).toBeUndefined();
+  });
+});
+
+describe("sharedUntilFailed", () => {
+  it("makes calls made while it runs wait for the same run", async () => {
+    let runs = 0;
+    let finish = () => {};
+    const attach = sharedUntilFailed(async () => {
+      runs += 1;
+      await new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      return runs;
+    });
+    let secondDone = false;
+    const first = attach();
+    const second = attach().then((value) => {
+      secondDone = true;
+      return value;
+    });
+    await Promise.resolve();
+    expect(secondDone).toBe(false);
+    finish();
+    expect(await first).toBe(1);
+    expect(await second).toBe(1);
+    expect(await attach()).toBe(1);
+    expect(runs).toBe(1);
+  });
+
+  it("runs again after a failure", async () => {
+    let runs = 0;
+    const attach = sharedUntilFailed(async () => {
+      runs += 1;
+      if (runs === 1) throw new Error("not ready");
+      return runs;
+    });
+    await expect(attach()).rejects.toThrow("not ready");
+    expect(await attach()).toBe(2);
+    expect(await attach()).toBe(2);
   });
 });

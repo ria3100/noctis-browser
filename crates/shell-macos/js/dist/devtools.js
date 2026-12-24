@@ -577,6 +577,20 @@
 		if (location) entry.location = location;
 		return entry;
 	};
+	/**
+	* Runs `run` once; calls made meanwhile or later share its promise, so they wait until it is done.
+	* After a failure the next call runs it again.
+	*/
+	const sharedUntilFailed = (run) => {
+		let running = null;
+		return () => {
+			running ??= run().catch((error) => {
+				running = null;
+				throw error;
+			});
+			return running;
+		};
+	};
 	// src/devtools/events.ts
 	const WITHHELD = "(withheld)";
 	const BODY_WITHHELD = "(withheld; read bodies with network_response)";
@@ -848,7 +862,6 @@
 		let timeline = null;
 		const consoleEntries = [];
 		let droppedConsole = 0;
-		let consoleAttached = false;
 		let replaying = false;
 		const keepConsole = (entry) => {
 			consoleEntries.push(entry);
@@ -924,9 +937,7 @@
 			}
 			return result;
 		};
-		const attach = async () => {
-			if (consoleAttached) return true;
-			consoleAttached = true;
+		const attach = sharedUntilFailed(async () => {
 			const agent = agentFor("Console");
 			consoleEntries.length = 0;
 			replaying = true;
@@ -937,7 +948,7 @@
 				replaying = false;
 			}
 			return true;
-		};
+		});
 		const readConsole = async (clear) => {
 			await attach();
 			const result = {

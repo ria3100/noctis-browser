@@ -21,7 +21,12 @@ import {
   textReplaceScript,
   withoutScreenshots,
 } from "../devtools/analysis.ts";
-import { type ConsoleEntry, type ConsoleMessage, consoleEntry } from "../devtools/console.ts";
+import {
+  type ConsoleEntry,
+  type ConsoleMessage,
+  consoleEntry,
+  sharedUntilFailed,
+} from "../devtools/console.ts";
 import { eventParams } from "../devtools/events.ts";
 import { type InlineStyles, type MatchedStyles, shortenStyles } from "../devtools/styles.ts";
 import type { StyleQuery } from "../generated/StyleQuery.ts";
@@ -187,7 +192,6 @@ const install = () => {
   // Console messages since attaching, across navigations, newest last.
   const consoleEntries: ConsoleEntry[] = [];
   let droppedConsole = 0;
-  let consoleAttached = false;
   // While the backend sends its stored messages again for us, the frontend has seen them already.
   let replaying = false;
   const keepConsole = (entry: ConsoleEntry) => {
@@ -271,9 +275,7 @@ const install = () => {
 
   // Asks the backend to send the page's stored console messages again, so that those logged
   // before this script was installed are kept too.
-  const attach = async () => {
-    if (consoleAttached) return true;
-    consoleAttached = true;
+  const attach = sharedUntilFailed(async () => {
     const agent = agentFor("Console");
     consoleEntries.length = 0;
     replaying = true;
@@ -284,7 +286,7 @@ const install = () => {
       replaying = false;
     }
     return true;
-  };
+  });
 
   const readConsole = async (clear: boolean) => {
     await attach();

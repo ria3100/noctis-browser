@@ -136,3 +136,18 @@ export const consoleEntry = (message: ConsoleMessage, time: Date): ConsoleEntry 
   if (location) entry.location = location;
   return entry;
 };
+
+/**
+ * Runs `run` once; calls made meanwhile or later share its promise, so they wait until it is done.
+ * After a failure the next call runs it again.
+ */
+export const sharedUntilFailed = <T>(run: () => Promise<T>): (() => Promise<T>) => {
+  let running: Promise<T> | null = null;
+  return () => {
+    running ??= run().catch((error: unknown) => {
+      running = null;
+      throw error;
+    });
+    return running;
+  };
+};
