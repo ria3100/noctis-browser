@@ -335,7 +335,6 @@ impl NavigationResponseExt for WKNavigationResponse {
     }
 }
 
-/// Calls `f` once on the main thread after `seconds`.
 /// A session that keeps no cookies, cache or credentials, for requests made outside any profile
 /// (icons, search suggestions, filter lists), so servers cannot link them across profiles or
 /// across a clearing of browsing data. Completion handlers run on `queue`, or on a background
@@ -364,6 +363,7 @@ pub(crate) fn background_session() -> Retained<NSURLSession> {
     BACKGROUND_SESSION.with(|cell| cell.get_or_init(|| stateless_session(None)).clone())
 }
 
+/// Calls `f` once on the main thread after `seconds`.
 pub(crate) fn after(seconds: f64, f: impl FnOnce() + 'static) {
     let f = std::cell::Cell::new(Some(f));
     let block = block2::RcBlock::new(
