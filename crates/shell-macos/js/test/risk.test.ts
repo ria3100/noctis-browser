@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { remember } from "../src/page/refs.ts";
 import { isRisky, risk } from "../src/page/risk.ts";
@@ -125,6 +125,21 @@ describe("risk", () => {
     expect(risk("press_key", null, null, null, false).reason).toBeNull();
   });
 
+  it("asks before Enter in a focused frame when a form is named activeElement", () => {
+    document.body.innerHTML = '<form name="activeElement"></form><iframe id="f"></iframe>';
+    document.querySelector<HTMLIFrameElement>("#f")?.focus();
+    // WebKit returns named forms in place of built-in document members.
+    Object.defineProperty(document, "activeElement", {
+      configurable: true,
+      value: document.querySelector("form"),
+    });
+    try {
+      expect(risk("press_key", null, null, null, true).reason).toEqual({ kind: "frame" });
+    } finally {
+      Reflect.deleteProperty(document, "activeElement");
+    }
+  });
+
   it("allows clicking an ordinary button", () => {
     document.body.innerHTML = '<button id="b">次へ</button>';
     expect(risk("click", ref("#b"), null, null, false).reason).toBeNull();
@@ -154,6 +169,21 @@ describe("risk", () => {
       '<form><input id="u"><input type="password"><button type="submit" id="go">Sign in</button></form>';
     expect(risk("click", ref("#go"), null, null, false).reason).toEqual({ kind: "password_form" });
     expect(risk("type", ref("#u"), null, null, true).reason).toEqual({ kind: "password_form" });
+  });
+
+  it("sees a form's fields when a control is named after a built-in member", () => {
+    for (const name of ["elements", "querySelectorAll", "closest", "tagName"]) {
+      document.body.innerHTML = `<form><input name="${name}" id="u"><input type="password"><button type="submit" id="go">Sign in</button></form>`;
+      // WebKit returns named controls in place of built-in form members.
+      const form = document.querySelector("form") as HTMLFormElement;
+      Object.defineProperty(form, name, { value: document.querySelector("#u") });
+      expect(risk("click", ref("#go"), null, null, false).reason).toEqual({
+        kind: "password_form",
+      });
+      expect(risk("type", ref("#u"), null, null, true).reason).toEqual({
+        kind: "password_form",
+      });
+    }
   });
 
   it("asks before submitting a form with card fields", () => {
@@ -256,14 +286,13 @@ describe("risk of clicks", () => {
   it("judges the element a click on a wrapper's ref reaches", () => {
     document.body.innerHTML = '<div id="w"><button id="b" aria-label="Delete">🗑</button></div>';
     const button = document.querySelector("#b");
-    const original = document.elementFromPoint.bind(document);
-    document.elementFromPoint = () => button;
+    const spy = vi.spyOn(Document.prototype, "elementFromPoint").mockReturnValue(button);
     try {
       const result = risk("click", ref("#w"), null, null, false);
       expect(result.reason).toEqual({ kind: "risky_button", label: "🗑 Delete" });
       expect(result.target).toBe(ref("#b"));
     } finally {
-      document.elementFromPoint = original;
+      spy.mockRestore();
     }
   });
 
@@ -271,12 +300,11 @@ describe("risk of clicks", () => {
     document.body.innerHTML =
       '<form><input type="password"><div id="w"><button id="b">Continue</button></div></form>';
     const button = document.querySelector("#b");
-    const original = document.elementFromPoint.bind(document);
-    document.elementFromPoint = () => button;
+    const spy = vi.spyOn(Document.prototype, "elementFromPoint").mockReturnValue(button);
     try {
       expect(risk("click", ref("#w"), null, null, false).reason).toEqual({ kind: "password_form" });
     } finally {
-      document.elementFromPoint = original;
+      spy.mockRestore();
     }
   });
 });

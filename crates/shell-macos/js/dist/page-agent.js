@@ -1,9 +1,33 @@
 // Generated from crates/shell-macos/js by `pnpm build`. Do not edit.
 (function() {
 	// src/page/dom.ts
+	const getter = (proto, name) => {
+		for (let p = proto; p; p = Object.getPrototypeOf(p)) {
+			const owner = p;
+			if (Object.getOwnPropertyDescriptor(owner, name)?.get) return (target) => Reflect.get(owner, name, target);
+		}
+		throw new Error(`no built-in ${name}`);
+	};
+	const formControlsOf = getter(HTMLFormElement.prototype, "elements");
+	const activeElementOf = getter(Document.prototype, "activeElement");
+	const bodyOf = getter(Document.prototype, "body");
+	const tagNameOf = getter(Element.prototype, "tagName");
+	const innerTextOf = getter(HTMLElement.prototype, "innerText");
+	const titleOf = getter(HTMLElement.prototype, "title");
+	const isContentEditableOf = getter(HTMLElement.prototype, "isContentEditable");
+	const formControls = (form) => Array.from(formControlsOf(form));
+	const documentBody = () => bodyOf(document);
+	const tagName = (el) => tagNameOf(el);
+	const innerText = (el) => innerTextOf(el);
+	const title = (el) => titleOf(el);
+	const isContentEditable = (el) => isContentEditableOf(el) === true;
+	const closestTo = (el, selector) => Element.prototype.closest.call(el, selector);
+	const matchesSelector = (el, selector) => Element.prototype.matches.call(el, selector);
+	const descendants = (el, selector) => Array.from(Element.prototype.querySelectorAll.call(el, selector));
+	const attribute = (el, name) => Element.prototype.getAttribute.call(el, name);
 	/** The innermost element at a viewport point, descending into open shadow roots. */
 	const elementAt = (x, y) => {
-		let el = document.elementFromPoint(x, y);
+		let el = Document.prototype.elementFromPoint.call(document, x, y);
 		while (el?.shadowRoot) {
 			const inner = el.shadowRoot.elementFromPoint(x, y);
 			if (!inner || inner === el) break;
@@ -18,7 +42,7 @@
 	};
 	/** The focused element, descending into open shadow roots. */
 	const activeElement = () => {
-		let el = document.activeElement;
+		let el = activeElementOf(document);
 		while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
 		return el;
 	};
@@ -1995,7 +2019,7 @@
 	const slottedText = (el) => {
 		return [
 			...el instanceof HTMLSlotElement ? [el] : [],
-			...Array.from(el.querySelectorAll?.("slot") ?? []),
+			...descendants(el, "slot").filter((slot) => slot instanceof HTMLSlotElement),
 			...Array.from(el.shadowRoot?.querySelectorAll("slot") ?? [])
 		].flatMap((slot) => slot.assignedNodes({ flatten: true })).map((node) => (node instanceof HTMLElement ? node.innerText : node.textContent) ?? "").join(" ");
 	};
@@ -2006,16 +2030,16 @@
 	*/
 	const labelParts = (el) => {
 		const html = el;
-		const descendants = Array.from(el.querySelectorAll?.(NAMED_DESCENDANTS) ?? []).slice(0, MAX_NAMED_DESCENDANTS);
+		const named = descendants(el, NAMED_DESCENDANTS).slice(0, MAX_NAMED_DESCENDANTS);
 		const parts = [
-			html.innerText,
+			el instanceof HTMLElement ? innerText(el) : "",
 			isSecretField(el) ? "" : html.value,
-			el.getAttribute?.("aria-label"),
-			el.getAttribute?.("alt"),
-			html.title,
+			attribute(el, "aria-label"),
+			attribute(el, "alt"),
+			el instanceof HTMLElement ? title(el) : "",
 			el instanceof HTMLElement ? label$1(el) : "",
 			...Array.from(html.labels ?? []).map((l) => l.innerText),
-			...descendants.map((d) => d.getAttribute("alt") || d.getAttribute("aria-label") || d.getAttribute("title") || (d.localName === "title" ? d.textContent : "")),
+			...named.map((d) => d.getAttribute("alt") || d.getAttribute("aria-label") || d.getAttribute("title") || (d.localName === "title" ? d.textContent : "")),
 			slottedText(el)
 		];
 		return [...new Set(parts.filter((t) => typeof t === "string" && t.trim() !== "").map((t) => clean(t)))];
@@ -2026,11 +2050,11 @@
 		return parts.some(isRisky) ? clean(parts.join(" "), LABEL_LENGTH) : null;
 	};
 	/** The button that submits `form` on Enter in one of its fields: its first submit button. */
-	const defaultButton = (form) => Array.from(form.elements).find((el) => el instanceof HTMLButtonElement && el.type === "submit" || el instanceof HTMLInputElement && (el.type === "submit" || el.type === "image")) ?? null;
+	const defaultButton = (form) => formControls(form).find((el) => el instanceof HTMLButtonElement && el.type === "submit" || el instanceof HTMLInputElement && (el.type === "submit" || el.type === "image")) ?? null;
 	/** Submitting `form` with `submitter` (or its default button). */
 	const sensitiveForm = (form, submitter) => {
 		if (!form) return null;
-		const fields = Array.from(form.elements);
+		const fields = formControls(form);
 		if (fields.some((el) => secretKind(el) === "password")) return { kind: "password_form" };
 		if (fields.some((el) => isCardField(el))) return { kind: "card_form" };
 		const button = submitter ?? defaultButton(form);
@@ -2053,8 +2077,8 @@
 	const submits = (el) => el instanceof HTMLButtonElement && el.type === "submit" || el instanceof HTMLInputElement && (el.type === "submit" || el.type === "image");
 	/** Pressing `el` (by a click, or Enter or Space while it has focus). */
 	const pressReason = (el) => {
-		if (FRAME_TAGS.has(el.tagName)) return { kind: "frame" };
-		const clickable = el.closest?.(CLICKABLE) ?? el;
+		if (FRAME_TAGS.has(tagName(el))) return { kind: "frame" };
+		const clickable = closestTo(el, CLICKABLE) ?? el;
 		for (const candidate of /* @__PURE__ */ new Set([el, clickable])) {
 			const label = riskyLabel(candidate);
 			if (label) return {
@@ -2083,12 +2107,14 @@
 		const name = key.length === 1 ? key : key.toLowerCase();
 		const enter = ENTER_KEYS.has(name);
 		if (!enter && !SPACE_KEYS.has(name)) return null;
-		if (FRAME_TAGS.has(el.tagName)) return { kind: "frame" };
-		if (el.matches?.(CLICKABLE)) return pressReason(el);
+		if (FRAME_TAGS.has(tagName(el))) return { kind: "frame" };
+		if (matchesSelector(el, CLICKABLE)) return pressReason(el);
 		if (!enter) return null;
-		if (el instanceof HTMLTextAreaElement || el instanceof HTMLElement && el.isContentEditable) return null;
-		return sensitiveForm(el.form ?? el.closest?.("form"), null);
+		if (el instanceof HTMLTextAreaElement || el instanceof HTMLElement && isContentEditable(el)) return null;
+		return sensitiveForm(formOf(el), null);
 	};
+	/** The form a control belongs to, or the form around an element (a form itself included). */
+	const formOf = (el) => el instanceof HTMLFormElement ? el : el.form ?? closestTo(el, "form");
 	const none = (target) => ({
 		reason: null,
 		target: target ? remember(target) : null
@@ -2100,7 +2126,7 @@
 	const risk = (tool, ref, x, y, submit, key = null) => {
 		if (tool === "press_key") {
 			const focused = activeElement();
-			if (!focused || focused === document.body) return none(null);
+			if (!focused || focused === documentBody()) return none(null);
 			return {
 				reason: keyReason(focused, key ?? (submit ? "Enter" : "")),
 				target: remember(focused)
@@ -2110,19 +2136,20 @@
 			if (!ref && (x === null || y === null)) return none(null);
 			const hit = resolvePoint(ref, x, y).el;
 			const own = ref ? element(ref) : hit;
-			if (hit === document.body && own === document.body) return none(hit);
+			const body = documentBody();
+			if (hit === body && own === body) return none(hit);
 			return {
 				reason: pressReason(hit) ?? (own === hit ? null : pressReason(own)),
 				target: remember(hit)
 			};
 		}
 		const el = ref ? element(ref) : null;
-		if (!el || el === document.body) return none(el);
+		if (!el || el === documentBody()) return none(el);
 		let reason = null;
 		if (tool === "type") {
 			if (secretKind(el) === "password") reason = { kind: "password_input" };
 			else if (isCardField(el)) reason = { kind: "card_input" };
-			else if (submit || key === "Enter" && el instanceof HTMLInputElement) reason = FRAME_TAGS.has(el.tagName) ? { kind: "frame" } : sensitiveForm(el.form ?? el.closest?.("form"), null);
+			else if (submit || key === "Enter" && el instanceof HTMLInputElement) reason = FRAME_TAGS.has(tagName(el)) ? { kind: "frame" } : sensitiveForm(formOf(el), null);
 		}
 		return {
 			reason,

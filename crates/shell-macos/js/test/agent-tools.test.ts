@@ -253,7 +253,7 @@ describe("underPointer", () => {
     document.body.innerHTML =
       '<button id="go"><span id="label">Go</span></button><div id="over">ad</div>';
     const button = ref("#go");
-    vi.spyOn(document, "elementFromPoint").mockReturnValue(document.querySelector("#go"));
+    vi.spyOn(Document.prototype, "elementFromPoint").mockReturnValue(document.querySelector("#go"));
     const { moves } = point(button, null, null);
     return { button, moves };
   };
@@ -276,7 +276,7 @@ describe("underPointer", () => {
     const { button, moves } = setup();
     realMove();
     // The button moved up 2px: nothing is at the old center any more.
-    vi.spyOn(document, "elementFromPoint").mockReturnValue(null);
+    vi.spyOn(Document.prototype, "elementFromPoint").mockReturnValue(null);
     hovering("html", "body", "#go");
     expect(underPointer(button, null, 10, 10, moves)).toEqual({ moved: true, same: true });
   });
@@ -298,7 +298,9 @@ describe("underPointer", () => {
   it("checks the topmost element at the point until a real move arrives", () => {
     const { button, moves } = setup();
     expect(underPointer(button, null, 10, 10, moves)).toEqual({ moved: false, same: true });
-    vi.spyOn(document, "elementFromPoint").mockReturnValue(document.querySelector("#over"));
+    vi.spyOn(Document.prototype, "elementFromPoint").mockReturnValue(
+      document.querySelector("#over"),
+    );
     expect(underPointer(button, null, 10, 10, moves).same).toBe(false);
   });
 });

@@ -10,7 +10,19 @@ import type { RiskReason } from "../generated/RiskReason.ts";
 import { isSecretField, secretKind } from "../shared/secret.ts";
 import { clean } from "../shared/text.ts";
 import { resolvePoint } from "./actions.ts";
-import { activeElement } from "./dom.ts";
+import {
+  activeElement,
+  attribute,
+  closestTo,
+  descendants,
+  documentBody,
+  formControls,
+  innerText,
+  isContentEditable,
+  matchesSelector,
+  tagName,
+  title,
+} from "./dom.ts";
 import { label as outlineLabel } from "./outline.ts";
 import { element, remember } from "./refs.ts";
 
@@ -454,7 +466,7 @@ const MAX_NAMED_DESCENDANTS = 20;
 const slottedText = (el: Element): string => {
   const slots = [
     ...(el instanceof HTMLSlotElement ? [el] : []),
-    ...Array.from(el.querySelectorAll?.("slot") ?? []),
+    ...descendants(el, "slot").filter((slot) => slot instanceof HTMLSlotElement),
     ...Array.from(el.shadowRoot?.querySelectorAll("slot") ?? []),
   ];
   return slots
@@ -470,19 +482,16 @@ const slottedText = (el: Element): string => {
  */
 const labelParts = (el: Element): string[] => {
   const html = el as HTMLInputElement;
-  const descendants = Array.from(el.querySelectorAll?.(NAMED_DESCENDANTS) ?? []).slice(
-    0,
-    MAX_NAMED_DESCENDANTS,
-  );
+  const named = descendants(el, NAMED_DESCENDANTS).slice(0, MAX_NAMED_DESCENDANTS);
   const parts = [
-    html.innerText,
+    el instanceof HTMLElement ? innerText(el) : "",
     isSecretField(el) ? "" : html.value,
-    el.getAttribute?.("aria-label"),
-    el.getAttribute?.("alt"),
-    html.title,
+    attribute(el, "aria-label"),
+    attribute(el, "alt"),
+    el instanceof HTMLElement ? title(el) : "",
     el instanceof HTMLElement ? outlineLabel(el) : "",
     ...Array.from(html.labels ?? []).map((l) => l.innerText),
-    ...descendants.map(
+    ...named.map(
       (d) =>
         d.getAttribute("alt") ||
         d.getAttribute("aria-label") ||
@@ -508,7 +517,7 @@ const riskyLabel = (el: Element): string | null => {
 
 /** The button that submits `form` on Enter in one of its fields: its first submit button. */
 const defaultButton = (form: HTMLFormElement): Element | null =>
-  Array.from(form.elements).find(
+  formControls(form).find(
     (el) =>
       (el instanceof HTMLButtonElement && el.type === "submit") ||
       (el instanceof HTMLInputElement && (el.type === "submit" || el.type === "image")),
@@ -520,7 +529,7 @@ const sensitiveForm = (
   submitter: Element | null,
 ): RiskReason | null => {
   if (!form) return null;
-  const fields = Array.from(form.elements);
+  const fields = formControls(form);
   if (fields.some((el) => secretKind(el) === "password")) return { kind: "password_form" };
   if (fields.some((el) => isCardField(el))) return { kind: "card_form" };
   const button = submitter ?? defaultButton(form);
@@ -546,8 +555,8 @@ const submits = (el: Element): el is HTMLButtonElement | HTMLInputElement =>
 /** Pressing `el` (by a click, or Enter or Space while it has focus). */
 const pressReason = (el: Element): RiskReason | null => {
   // A press inside a frame lands on an element this document cannot see.
-  if (FRAME_TAGS.has(el.tagName)) return { kind: "frame" };
-  const clickable = el.closest?.(CLICKABLE) ?? el;
+  if (FRAME_TAGS.has(tagName(el))) return { kind: "frame" };
+  const clickable = closestTo(el, CLICKABLE) ?? el;
   for (const candidate of new Set([el, clickable])) {
     const label = riskyLabel(candidate);
     if (label) return { kind: "risky_button", label };
@@ -565,16 +574,22 @@ const keyReason = (el: Element, key: string): RiskReason | null => {
   const name = key.length === 1 ? key : key.toLowerCase();
   const enter = ENTER_KEYS.has(name);
   if (!enter && !SPACE_KEYS.has(name)) return null;
-  if (FRAME_TAGS.has(el.tagName)) return { kind: "frame" };
-  if (el.matches?.(CLICKABLE)) return pressReason(el);
+  if (FRAME_TAGS.has(tagName(el))) return { kind: "frame" };
+  if (matchesSelector(el, CLICKABLE)) return pressReason(el);
   if (!enter) return null;
   // Enter inserts a line in text areas and editable content.
-  if (el instanceof HTMLTextAreaElement || (el instanceof HTMLElement && el.isContentEditable)) {
+  if (el instanceof HTMLTextAreaElement || (el instanceof HTMLElement && isContentEditable(el))) {
     return null;
   }
   // Elsewhere in a form, Enter submits it with its default button.
-  return sensitiveForm((el as HTMLInputElement).form ?? el.closest?.("form"), null);
+  return sensitiveForm(formOf(el), null);
 };
+
+/** The form a control belongs to, or the form around an element (a form itself included). */
+const formOf = (el: Element): HTMLFormElement | null =>
+  el instanceof HTMLFormElement
+    ? el
+    : ((el as HTMLInputElement).form ?? (closestTo(el, "form") as HTMLFormElement | null));
 
 const none = (target: Element | null): Risk => ({
   reason: null,
@@ -595,7 +610,7 @@ export const risk = (
 ): Risk => {
   if (tool === "press_key") {
     const focused = activeElement();
-    if (!focused || focused === document.body) return none(null);
+    if (!focused || focused === documentBody()) return none(null);
     return {
       reason: keyReason(focused, key ?? (submit ? "Enter" : "")),
       target: remember(focused),
@@ -606,23 +621,22 @@ export const risk = (
     // The element a real click reaches: the topmost one at the point.
     const hit = resolvePoint(ref, x, y).el;
     const own = ref ? element(ref) : hit;
-    if (hit === document.body && own === document.body) return none(hit);
+    const body = documentBody();
+    if (hit === body && own === body) return none(hit);
     return {
       reason: pressReason(hit) ?? (own === hit ? null : pressReason(own)),
       target: remember(hit),
     };
   }
   const el = ref ? element(ref) : null;
-  if (!el || el === document.body) return none(el);
+  if (!el || el === documentBody()) return none(el);
   let reason: RiskReason | null = null;
   if (tool === "type") {
     if (secretKind(el) === "password") reason = { kind: "password_input" };
     else if (isCardField(el)) reason = { kind: "card_input" };
     // A line break typed into a one-line field may act as Enter.
     else if (submit || (key === "Enter" && el instanceof HTMLInputElement)) {
-      reason = FRAME_TAGS.has(el.tagName)
-        ? { kind: "frame" }
-        : sensitiveForm((el as HTMLInputElement).form ?? el.closest?.("form"), null);
+      reason = FRAME_TAGS.has(tagName(el)) ? { kind: "frame" } : sensitiveForm(formOf(el), null);
     }
   }
   return { reason, target: remember(el) };
