@@ -61,6 +61,7 @@ agent-approval-site = { $agent } wants to use “{ $action }” on this site
 agent-name-unknown = The agent
 agent-approval-allow-once = Allow Once
 agent-approval-allow-site = Allow on This Site
+agent-approval-read-in-column = Read in Agent Column
 agent-approval-allowed-once = Allowed (this time only)
 agent-approval-allowed-site = Allowed (you can revoke this in Site Permissions)
 agent-approval-deny = Don’t Allow

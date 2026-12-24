@@ -61,6 +61,7 @@ agent-approval-site = { $agent } möchte auf dieser Website „{ $action }“ ve
 agent-name-unknown = Der Agent
 agent-approval-allow-once = Einmal erlauben
 agent-approval-allow-site = Auf dieser Website erlauben
+agent-approval-read-in-column = In der Agent-Spalte lesen
 agent-approval-allowed-once = Erlaubt (nur dieses Mal)
 agent-approval-allowed-site = Erlaubt (in den Website-Berechtigungen widerrufbar)
 agent-approval-deny = Nicht erlauben

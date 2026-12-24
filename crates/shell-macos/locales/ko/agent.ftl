@@ -58,6 +58,7 @@ agent-approval-site = { $agent }이(가) 이 사이트에서 ‘{ $action }’�
 agent-name-unknown = 에이전트
 agent-approval-allow-once = 한 번 허용
 agent-approval-allow-site = 이 사이트에서 허용
+agent-approval-read-in-column = 에이전트 열에서 읽기
 agent-approval-allowed-once = 허용됨(이번 한 번만)
 agent-approval-allowed-site = 허용됨(사이트 권한에서 취소 가능)
 agent-approval-deny = 허용 안 함

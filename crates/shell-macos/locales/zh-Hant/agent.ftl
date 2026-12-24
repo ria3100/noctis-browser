@@ -58,6 +58,7 @@ agent-approval-site = { $agent } 想要在此網站上使用「{ $action }」
 agent-name-unknown = 代理程式
 agent-approval-allow-once = 允許一次
 agent-approval-allow-site = 在此網站上允許
+agent-approval-read-in-column = 在代理程式欄中閱讀
 agent-approval-allowed-once = 已允許（僅限這次）
 agent-approval-allowed-site = 已允許（可在「網站權限」中撤銷）
 agent-approval-deny = 不允許

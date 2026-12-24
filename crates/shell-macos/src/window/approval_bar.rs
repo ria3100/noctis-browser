@@ -5,7 +5,7 @@
 //! Agent action confirmations shown at the top of the page they concern, alongside the
 //! conversation's own prompt.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use objc2::rc::Retained;
@@ -53,6 +53,11 @@ pub(crate) struct ApprovalBar {
     allow: Retained<NSButton>,
     /// The confirmation shown, which the buttons answer.
     shown: Rc<RefCell<Option<(SessionId, String)>>>,
+    /// Whether allowing records a site permission, for the shown confirmation.
+    per_site: Cell<bool>,
+    /// The label cannot show the whole confirmation: the second button opens it in the chat
+    /// column instead of allowing, so nothing is allowed unread.
+    cut_off: Cell<bool>,
 }
 
 /// Shows a confirmation on `tab`'s page until it is answered or withdrawn.
@@ -136,11 +141,7 @@ impl WindowController {
             Some((_, _, text, per_site)) => {
                 bar.label.setStringValue(&NSString::from_str(&text));
                 bar.label.setToolTip(Some(&NSString::from_str(&text)));
-                bar.allow.setTitle(&NSString::from_str(&if per_site {
-                    tr!("agent-approval-allow-site")
-                } else {
-                    tr!("agent-approval-allow-once")
-                }));
+                bar.per_site.set(per_site);
                 bar.glass.refresh_theme();
                 bar.glass.view.setHidden(false);
                 self.layout_approval_bar(self.page_area());
@@ -161,6 +162,7 @@ impl WindowController {
             ),
             NSSize::new(width, HEIGHT),
         ));
+        bar.fit_label();
     }
 
     pub(super) fn refresh_approval_bar_theme(&self) {
@@ -175,13 +177,39 @@ impl WindowController {
             .approval_bar
             .get()
             .and_then(|bar| bar.shown.borrow().clone());
-        if let Some((session, approval)) = shown {
-            crate::agent::resolve_approval(session, &approval, allow);
+        let cut_off = self
+            .ivars()
+            .approval_bar
+            .get()
+            .is_some_and(|bar| bar.cut_off.get());
+        match shown {
+            Some((session, _)) if allow && cut_off => crate::chat::reveal(session),
+            Some((session, approval)) => {
+                crate::agent::resolve_approval(session, &approval, allow);
+            }
+            None => {}
         }
     }
 }
 
 impl ApprovalBar {
+    /// Titles the second button for whether the whole confirmation fits on the label.
+    fn fit_label(&self) {
+        self.glass.view.layoutSubtreeIfNeeded();
+        let text = self.label.stringValue().to_string();
+        let cut_off = text.contains('\n')
+            || self.label.intrinsicContentSize().width > self.label.frame().size.width + 0.5;
+        self.cut_off.set(cut_off);
+        let title = if cut_off {
+            tr!("agent-approval-read-in-column")
+        } else if self.per_site.get() {
+            tr!("agent-approval-allow-site")
+        } else {
+            tr!("agent-approval-allow-once")
+        };
+        self.allow.setTitle(&NSString::from_str(&title));
+    }
+
     /// Disables the buttons for `INPUT_DELAY`, then enables them if `key` is still shown.
     fn hold_input(&self, key: Option<(SessionId, String)>) {
         for button in [&self.deny, &self.allow] {
@@ -264,5 +292,7 @@ fn make(mtm: MainThreadMarker, target: &WindowController) -> ApprovalBar {
         deny,
         allow,
         shown: Rc::new(RefCell::new(None)),
+        per_site: Cell::new(false),
+        cut_off: Cell::new(false),
     }
 }

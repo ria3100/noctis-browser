@@ -58,6 +58,7 @@ agent-approval-site = { $agent } 想要在此网站上执行“{ $action }”
 agent-name-unknown = 智能体
 agent-approval-allow-once = 允许一次
 agent-approval-allow-site = 在此网站上允许
+agent-approval-read-in-column = 在智能体栏中阅读
 agent-approval-allowed-once = 已允许（仅此一次）
 agent-approval-allowed-site = 已允许（可在“网站权限”中撤销）
 agent-approval-deny = 不允许

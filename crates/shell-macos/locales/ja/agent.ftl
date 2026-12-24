@@ -58,6 +58,7 @@ agent-approval-site = { $agent } が次のサイトで「{ $action }」をしよ
 agent-name-unknown = エージェント
 agent-approval-allow-once = 今回だけ許可
 agent-approval-allow-site = このサイトで許可
+agent-approval-read-in-column = エージェントのカラムで読む
 agent-approval-allowed-once = 許可しました（この 1 回だけ）
 agent-approval-allowed-site = 許可しました（サイトの許可で取り消せます）
 agent-approval-deny = 許可しない
