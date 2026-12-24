@@ -51,6 +51,11 @@
   .user .tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; white-space: normal; }
   .user .tabs span { font-size: 11px; color: var(--secondary); border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; }
   .approval .reason { margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 16em; overflow-y: auto; }
+  /* Text that does not fit is set apart, with a scroll bar that stays visible, so the rest is not missed. */
+  .approval .reason.overflows { overflow-y: scroll; margin-bottom: 4px; padding: 4px 6px; border-radius: 6px; background: var(--bubble); border: 1px solid var(--line); }
+  .approval .reason.overflows::-webkit-scrollbar { width: 8px; }
+  .approval .reason.overflows::-webkit-scrollbar-thumb { background: var(--secondary); border-radius: 4px; }
+  .approval .reason.overflows::-webkit-scrollbar-track { background: transparent; }
   .user {
     background: var(--bubble);
     border-radius: 10px;
@@ -135,6 +140,13 @@ function showEmpty(placeholder, list) {
   settings.innerHTML = GEAR_SVG;
   prompts.replaceChildren(...links, settings);
 }
+
+// Marks confirmation texts that need scrolling (checked again when the column's width changes).
+const reasonSizes = new ResizeObserver((entries) => {
+  for (const { target } of entries) {
+    target.classList.toggle("overflows", target.scrollHeight > target.clientHeight + 1);
+  }
+});
 
 const escape = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -259,7 +271,10 @@ function update(div, item) {
       const tail = item.state === "pending"
         ? `<div class="buttons"><a class="allow" role="button" tabindex="0" href="noctis-approval:${id}:allow">${allowLabel}</a><a role="button" tabindex="0" href="noctis-approval:${id}:deny">${escape(STRINGS.deny)}</a>${showTab}</div>`
         : `<div class="result">${item.state === "allowed" ? allowedLabel : escape(STRINGS.denied)}</div>`;
+      for (const old of div.querySelectorAll(".reason")) reasonSizes.unobserve(old);
       div.innerHTML = head + tail;
+      const reasonElement = div.querySelector(".reason");
+      if (reasonElement) reasonSizes.observe(reasonElement);
       break;
     }
   }
