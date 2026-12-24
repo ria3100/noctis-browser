@@ -262,12 +262,15 @@ fn risk_calls(call: &Call) -> Vec<PageCall> {
             let line_break = text.contains(['\n', '\r']).then(|| "Enter".to_owned());
             vec![risk("type", start, arguments["submit"] == true, line_break)]
         }
-        "press_key" => vec![risk(
-            "press_key",
-            start,
-            false,
-            optional_text(arguments, "key"),
-        )],
+        // The key goes to the focused element, so no ref or point is passed on.
+        "press_key" => vec![PageCall::Risk {
+            tool: "press_key".to_owned(),
+            reference: None,
+            x: None,
+            y: None,
+            submit: false,
+            key: optional_text(arguments, "key"),
+        }],
         "drag" => vec![
             risk("click", start, false, None),
             risk("click", ("to_ref", "to_x", "to_y"), false, None),
@@ -283,29 +286,35 @@ struct Checked {
     targets: Vec<Option<String>>,
 }
 
-/// Runs `calls` in order. A check that fails (e.g. the element is gone) gives no reason; the
-/// action itself then reports the error.
+/// Runs `calls` in order. A check that fails (e.g. the element is gone) fails them all, so that
+/// the action is not done unchecked.
 fn run_checks(
     web_view: Retained<WKWebView>,
     mut calls: VecDeque<PageCall>,
     mut found: Checked,
-    done: Box<dyn FnOnce(Checked)>,
+    done: Box<dyn FnOnce(Result<Checked, String>)>,
 ) {
     let Some(next) = calls.pop_front() else {
-        return done(found);
+        return done(Ok(found));
     };
     let target = web_view.clone();
     run_page_function(&target, &next, move |result| {
-        let risk = result.and_then(decode::<Risk>).ok();
+        let risk = match result.and_then(decode::<Risk>) {
+            Ok(risk) => risk,
+            Err(message) => return done(Err(check_failed(&message))),
+        };
         if found.reason.is_none() {
-            found.reason = risk
-                .as_ref()
-                .and_then(|r| r.reason.as_ref())
-                .map(crate::scripts::RiskReason::text);
+            found.reason = risk.reason.as_ref().map(crate::scripts::RiskReason::text);
         }
-        found.targets.push(risk.and_then(|r| r.target));
+        found.targets.push(risk.target);
         run_checks(web_view, calls, found, done);
     });
+}
+
+fn check_failed(message: &str) -> String {
+    format!(
+        "could not check what the action would reach, so it was not done: {message}. Read the page again (page_snapshot) and use a current ref"
+    )
 }
 
 /// Destination for the MCP result JSON.
@@ -804,6 +813,10 @@ fn action_on_tab(call: Call, _controller: &WindowController, tab: AgentTab) {
         checks.into(),
         found,
         Box::new(move |checked| {
+            let checked = match checked {
+                Ok(checked) => checked,
+                Err(message) => return call.finish(Err(message)),
+            };
             let reason = checked.reason.clone();
             approve_action(
                 call,
@@ -977,6 +990,10 @@ fn approve_action(
                 found,
                 Box::new(move |again| {
                     set_awaiting(session, key, false);
+                    let again = match again {
+                        Ok(again) => again,
+                        Err(message) => return call.finish(Err(message)),
+                    };
                     if again != checked {
                         return call.finish(Err(TARGET_CHANGED.into()));
                     }
@@ -1810,6 +1827,16 @@ mod tests {
             key[0]["args"]["key"], " ",
             "Space is judged as well as Enter"
         );
+        let stray = checks_of(
+            "press_key",
+            json!({ "key": "Enter", "ref": "f99e1", "x": 1.0, "y": 2.0 }),
+        );
+        assert_eq!(
+            stray[0]["args"]["ref"],
+            Value::Null,
+            "press_key takes no ref"
+        );
+        assert_eq!(stray[0]["args"]["x"], Value::Null);
         let typed = checks_of("type", json!({ "ref": "e1", "submit": true }));
         assert_eq!(typed[0]["args"]["submit"], true);
         assert_eq!(checks_of("scroll", json!({})), Vec::<Value>::new());
