@@ -85,6 +85,8 @@ agent-risk-fetch-headers = { $count ->
     }
 agent-risk-fetch-redirect = Seguir una redirección de esta petición, cuyo destino no se conoce de antemano
 agent-risk-upload = Pasar archivos de la carpeta de trabajo a la página ({ $files })
+agent-risk-recipient = Destinatario: { $origin }
+agent-risk-in-frame = Dentro de un marco de { $frame } incrustado en { $page }
 agent-risk-devtools = Ejecutar el comando { $method } del inspector web (puede leer y escribir cookies y datos guardados, ejecutar scripts o interceptar solicitudes)
 agent-risk-script = Ejecutar un script que puede leer cookies y datos guardados, comunicarse con otros sitios, o pulsar botones y enviar formularios
 agent-risk-script-first = Ejecutar un script en { $site } (si lo permites, esta conversación podrá seguir ejecutando scripts en este sitio sin preguntar, salvo los que siempre se confirman)

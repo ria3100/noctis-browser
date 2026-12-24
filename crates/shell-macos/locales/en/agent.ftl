@@ -85,6 +85,8 @@ agent-risk-fetch-headers = { $count ->
     }
 agent-risk-fetch-redirect = Following a redirect of this request, whose destination is not known beforehand
 agent-risk-upload = Passing files from the work folder to the page ({ $files })
+agent-risk-recipient = Recipient: { $origin }
+agent-risk-in-frame = Inside a frame from { $frame } embedded in { $page }
 agent-risk-devtools = Running the Web Inspector command { $method } (it can read and write cookies and stored data, run scripts, or intercept requests)
 agent-risk-script = Running a script that can read cookies and stored data, communicate with other sites, or click buttons and submit forms
 agent-risk-script-first = Running a script on { $site } (if you allow it, this conversation can keep running scripts on this site without asking, except ones that are always confirmed)

@@ -801,6 +801,15 @@ impl PageSite {
         }
     }
 
+    /// How the page is named in confirmations.
+    fn label(&self) -> String {
+        match self {
+            Self::Site(origin) => origin.clone(),
+            Self::Blank => "about:blank".into(),
+            Self::File(url) | Self::Unknown(url) => shown_dialog_text(url),
+        }
+    }
+
     /// Why every action on the page is confirmed, if it is.
     fn note(&self) -> Option<String> {
         match self {
@@ -850,6 +859,14 @@ fn page_site(url: &str, opener: Option<&str>) -> PageSite {
     }
 }
 
+/// The origin of a subframe's document.
+pub(super) fn frame_site(frame: &super::frames::Frame) -> PageSite {
+    let info = crate::prompts::forwarding_target(&*frame.info, objc2::sel!(securityOrigin));
+    // SAFETY: `forwarding_target` returned the real WKFrameInfo, which responds to securityOrigin.
+    let origin = unsafe { info.securityOrigin() };
+    page_site(&crate::site_permissions::origin_key(&origin), None)
+}
+
 /// The page on screen in `tab`, not a load in flight (the saved URL while it sleeps).
 pub(super) fn tab_site(tab: &AgentTab) -> PageSite {
     if tab.pending {
@@ -870,9 +887,12 @@ struct Target {
     /// The tab's page when the action was asked for, which the tab must still show once it is
     /// allowed; `None` for navigate, which leaves it.
     page: Option<PageSite>,
-    /// The site looked up in permissions and shown when it is not the page's: navigate's
-    /// destination, or the frame a ref is in.
+    /// The site looked up in permissions and shown when it is not the page's or the frame's:
+    /// navigate's and fetch's destination.
     site: Option<String>,
+    /// The frame a ref is in (its number and document), whose origin the action is approved for
+    /// and which must still have it once the action is allowed.
+    frame: Option<(u32, PageSite)>,
 }
 
 impl Target {
@@ -880,29 +900,57 @@ impl Target {
         Self {
             page: Some(page),
             site: None,
+            frame: None,
         }
+    }
+
+    /// The document the action reaches: the frame's, or else the page's.
+    fn document(&self) -> Option<&PageSite> {
+        self.frame
+            .as_ref()
+            .map(|(_, frame)| frame)
+            .or(self.page.as_ref())
     }
 
     fn site(&self) -> Option<String> {
         self.site.clone().or_else(|| {
-            self.page
-                .as_ref()
+            self.document()
                 .and_then(PageSite::origin)
                 .map(str::to_owned)
         })
     }
 
-    /// The reason to ask, with the page's note when the page has no site to look up.
+    /// The reason to ask: with the document's note when it has no site to look up, and, when
+    /// the action reaches a frame of another origin, both origins.
     fn reason(&self, reason: Option<String>) -> Option<String> {
         let note = if self.site().is_none() {
-            self.page.as_ref().and_then(PageSite::note)
+            self.document().and_then(PageSite::note)
         } else {
             None
         };
-        match (note, reason) {
+        let reason = match (note, reason) {
             (Some(note), Some(reason)) => Some(format!("{note}\n{reason}")),
             (note, reason) => note.or(reason),
+        }?;
+        match (&self.frame, &self.page) {
+            (Some((_, frame)), Some(page)) if frame != page => Some(format!(
+                "{reason}\n{}",
+                tr!(
+                    "agent-risk-in-frame",
+                    frame = frame.label(),
+                    page = page.label()
+                )
+            )),
+            _ => Some(reason),
         }
+    }
+
+    /// Who receives what the action passes (uploaded files).
+    fn recipient(&self) -> String {
+        tr!(
+            "agent-risk-recipient",
+            origin = self.document().map_or_default(PageSite::label)
+        )
     }
 }
 
@@ -918,10 +966,6 @@ fn web_url(call: &Call) -> Result<url::Url, String> {
 }
 
 /// Locks the tab and runs the action after site confirmation.
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "matches the function signature with_tab expects"
-)]
 fn action_on_tab(call: Call, _controller: &WindowController, tab: AgentTab) {
     let key = tab.id.raw();
     let page = tab_site(&tab);
@@ -930,6 +974,7 @@ fn action_on_tab(call: Call, _controller: &WindowController, tab: AgentTab) {
             Ok(url) => Target {
                 page: None,
                 site: site_of(url.as_str()),
+                frame: None,
             },
             Err(message) => return call.finish(Err(message)),
         }
@@ -950,11 +995,40 @@ fn action_on_tab(call: Call, _controller: &WindowController, tab: AgentTab) {
         arguments.remove(DIALOG_ARGUMENT);
         arguments.remove(FOLLOW_ARGUMENT);
     }
-    call.page = target.page.clone();
+    call.page.clone_from(&target.page);
+    let Some(number) = frame_number(&call) else {
+        return decide(call, key, &tab, page, target);
+    };
+    // List the frames again, so that the frame's current document is the one approved.
+    let web_view = tab.web_view.clone();
+    super::frames::list(&web_view, move |frames| {
+        let Some(frame) = frames.iter().find(|f| f.number == number) else {
+            return call.finish(Err(format!(
+                "frame f{number} is no longer on the page; take a new page_snapshot"
+            )));
+        };
+        let target = Target {
+            frame: Some((number, frame_site(frame))),
+            ..target
+        };
+        decide(call, key, &tab, page, target);
+    });
+}
+
+/// The frame the call's refs are in, if they are in one.
+fn frame_number(call: &Call) -> Option<u32> {
+    ["ref", "to_ref"]
+        .iter()
+        .find_map(|name| super::frames::split_ref(call.arguments[*name].as_str()?))
+        .map(|(number, _)| number)
+}
+
+/// Asks for the action as its kind needs, then runs it.
+fn decide(call: Call, key: u64, tab: &AgentTab, page: PageSite, target: Target) {
     // Check first whether the action may be irreversible, and ask with a reason if so.
     let checks = risk_calls(&call);
     match call.tool.as_str() {
-        "fetch" => return approve_fetch(call, key, &tab, page),
+        "fetch" => return approve_fetch(call, key, tab, page),
         // Always confirmed, except a few harmless commands, which are confirmed per site.
         "devtools_command" => {
             return match super::devtools::command_reason(&call.arguments) {
@@ -965,7 +1039,10 @@ fn action_on_tab(call: Call, _controller: &WindowController, tab: AgentTab) {
         // Validate the files first and always confirm, showing their names.
         "upload_file" => {
             return match super::requests::upload_reason(&call) {
-                Ok(reason) => approve_action(call, key, target, Some(reason), None),
+                Ok(reason) => {
+                    let reason = format!("{reason}\n{}", target.recipient());
+                    approve_action(call, key, target, Some(reason), None);
+                }
                 Err(message) => call.finish(Err(message)),
             };
         }
@@ -987,10 +1064,13 @@ fn action_on_tab(call: Call, _controller: &WindowController, tab: AgentTab) {
             let reason = super::devtools::performance_reason(&call);
             return approve_action(call, key, target, reason, None);
         }
-        "handle_dialog" => return approve_dialog(call, key, target, &tab),
+        "handle_dialog" => return approve_dialog(call, key, target, tab),
         "upload_image" => {
             return match super::capture::upload_image_reason(&call) {
-                Ok(reason) => approve_action(call, key, target, Some(reason), None),
+                Ok(reason) => {
+                    let reason = format!("{reason}\n{}", target.recipient());
+                    approve_action(call, key, target, Some(reason), None);
+                }
                 Err(message) => call.finish(Err(message)),
             };
         }
@@ -1051,6 +1131,7 @@ fn approve_fetch(mut call: Call, key: u64, tab: &AgentTab, page: PageSite) {
     let target = Target {
         page: Some(page),
         site: Some(destination),
+        frame: None,
     };
     approve_action(call, key, target, Some(reason), None);
 }
@@ -1238,49 +1319,75 @@ fn approve_action(
                 set_awaiting(session, key, false);
                 return call.finish(Err(answer.refusal("this action")));
             }
-            let tab = find_tab(key).map(|(_, tab)| tab);
+            let Some((_, tab)) = find_tab(key) else {
+                set_awaiting(session, key, false);
+                return call.finish(Err("the tab has been closed".into()));
+            };
             if let Some(approved) = &target.page
-                && tab.as_ref().map(tab_site).as_ref() != Some(approved)
+                && tab_site(&tab) != *approved
             {
                 set_awaiting(session, key, false);
                 return call.finish(Err(
                     "the tab moved to another site while waiting for approval, so the action was not done; check the tab and try again".into(),
                 ));
             }
-            let (Some(After::Recheck(checked)), Some(tab)) = (&then, tab) else {
-                if let Some(After::Grant(grant)) = then {
-                    SCRIPT_GRANTS.with(|all| all.borrow_mut().insert(grant));
-                }
-                set_awaiting(session, key, false);
-                return run_action(call, key);
+            let Some((number, approved)) = target.frame else {
+                return run_allowed(call, key, &tab, then);
             };
-            let checked = checked.clone();
-            let found = Checked {
-                reason: None,
-                targets: Vec::new(),
-            };
-            run_checks(
-                tab.web_view,
-                risk_calls(&call).into(),
-                found,
-                Box::new(move |again| {
+            let web_view = tab.web_view.clone();
+            super::frames::list(&web_view, move |frames| {
+                let now = frames.iter().find(|f| f.number == number).map(frame_site);
+                if now.as_ref() != Some(&approved) {
                     set_awaiting(session, key, false);
-                    let again = match again {
-                        Ok(again) => again,
-                        Err(message) => return call.finish(Err(message)),
-                    };
-                    if again != checked {
-                        return call.finish(Err(TARGET_CHANGED.into()));
-                    }
-                    let mut call = call;
-                    for (name, target) in TARGET_ARGUMENTS.iter().zip(again.targets) {
-                        if let Some(target) = target {
-                            call.arguments[*name] = json!(target);
-                        }
-                    }
-                    run_action(call, key);
-                }),
-            );
+                    return call.finish(Err(
+                        "the frame moved to another site while waiting for approval, so the action was not done; take a new page_snapshot".into(),
+                    ));
+                }
+                run_allowed(call, key, &tab, then);
+            });
+        }),
+    );
+}
+
+/// Runs an action the user allowed, after checking again what it reaches if `then` says so.
+fn run_allowed(call: Call, key: u64, tab: &AgentTab, then: Option<After>) {
+    let session = call.session;
+    let checked = match then {
+        Some(After::Recheck(checked)) => checked,
+        Some(After::Grant(grant)) => {
+            SCRIPT_GRANTS.with(|all| all.borrow_mut().insert(grant));
+            set_awaiting(session, key, false);
+            return run_action(call, key);
+        }
+        None => {
+            set_awaiting(session, key, false);
+            return run_action(call, key);
+        }
+    };
+    let found = Checked {
+        reason: None,
+        targets: Vec::new(),
+    };
+    run_checks(
+        tab.web_view.clone(),
+        risk_calls(&call).into(),
+        found,
+        Box::new(move |again| {
+            set_awaiting(session, key, false);
+            let again = match again {
+                Ok(again) => again,
+                Err(message) => return call.finish(Err(message)),
+            };
+            if again != checked {
+                return call.finish(Err(TARGET_CHANGED.into()));
+            }
+            let mut call = call;
+            for (name, target) in TARGET_ARGUMENTS.iter().zip(again.targets) {
+                if let Some(target) = target {
+                    call.arguments[*name] = json!(target);
+                }
+            }
+            run_action(call, key);
         }),
     );
 }
@@ -2168,11 +2275,36 @@ mod tests {
             Target::page(PageSite::Site("https://a.com".into())).reason(None),
             None
         );
-        let frame = Target {
+        let fetch = Target {
             page: Some(PageSite::Unknown("data:,".into())),
             site: Some("https://b.com".into()),
+            frame: None,
         };
-        assert_eq!(frame.reason(None), None, "looked up for its own site");
+        assert_eq!(fetch.reason(None), None, "looked up for its own site");
+    }
+
+    #[test]
+    fn actions_in_frames_are_approved_for_the_frame() {
+        let target = Target {
+            page: Some(PageSite::Site("https://shop.com".into())),
+            site: None,
+            frame: Some((2, PageSite::Site("https://ads.com".into()))),
+        };
+        assert_eq!(target.site().as_deref(), Some("https://ads.com"));
+        assert_eq!(
+            target.reason(None),
+            None,
+            "asked like other actions on the site"
+        );
+        let reason = target.reason(Some("upload".into())).unwrap();
+        assert!(reason.contains("https://ads.com") && reason.contains("https://shop.com"));
+        assert!(target.recipient().contains("https://ads.com"));
+        let opaque = Target {
+            frame: Some((3, PageSite::Unknown("://".into()))),
+            ..target
+        };
+        assert_eq!(opaque.site(), None, "not the page's site");
+        assert!(opaque.reason(None).is_some(), "asked every time");
     }
 
     #[test]
