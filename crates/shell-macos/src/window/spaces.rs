@@ -571,10 +571,8 @@ define_class!(
 enum HeaderPress {
     /// The one space the sidebar lists.
     Nothing,
-    /// Collapses or expands the space's tabs (the all-spaces view).
+    /// Collapses or expands the space's tabs (the all-spaces view, at any sidebar width).
     Collapse,
-    /// Makes the space current (the narrow sidebar's all-spaces view, which lists no tabs).
-    Switch,
 }
 
 /// How a space's header is shown.
@@ -599,8 +597,6 @@ pub(crate) struct SpaceHeader {
     /// Blinking yellow dot shown while the space's terminal is running.
     busy: Retained<NSBox>,
     press: Cell<HeaderPress>,
-    /// The current space, which clicking does not switch to.
-    current: Cell<bool>,
 }
 
 impl SpaceHeader {
@@ -611,11 +607,7 @@ impl SpaceHeader {
     }
 
     pub(crate) fn refresh_hover(&self) {
-        let clickable = match self.press.get() {
-            HeaderPress::Nothing => false,
-            HeaderPress::Collapse => true,
-            HeaderPress::Switch => !self.current.get(),
-        };
+        let clickable = self.press.get() == HeaderPress::Collapse;
         let hovered = clickable && pointer_over(&self.view);
         self.view.setFillColor(&row::fill(hovered));
     }
@@ -722,7 +714,6 @@ impl WindowController {
             chevron,
             busy,
             press: Cell::new(HeaderPress::Nothing),
-            current: Cell::new(false),
         }
     }
 
@@ -767,14 +758,11 @@ impl WindowController {
         };
         header.title.setTextColor(Some(&text));
         header.chevron.setContentTintColor(Some(&text));
-        header.press.set(if !all_spaces {
-            HeaderPress::Nothing
-        } else if self.ivars().sidebar_compact.get() {
-            HeaderPress::Switch
-        } else {
+        header.press.set(if all_spaces {
             HeaderPress::Collapse
+        } else {
+            HeaderPress::Nothing
         });
-        header.current.set(current);
         header.refresh_hover();
         header
             .initial
@@ -909,7 +897,7 @@ impl WindowController {
         menu
     }
 
-    /// A header click makes its space current.
+    /// A header click collapses or expands its space.
     pub(crate) fn space_header_pressed(&self, view: &SpaceHeaderView) -> bool {
         let id = self
             .ivars()
@@ -927,7 +915,6 @@ impl WindowController {
             .map(|h| h.press.get());
         match (id, press) {
             (Some(id), Some(HeaderPress::Collapse)) => self.toggle_space_collapse(&id),
-            (Some(id), Some(HeaderPress::Switch)) => self.switch_space(&id),
             _ => return false,
         }
         true
