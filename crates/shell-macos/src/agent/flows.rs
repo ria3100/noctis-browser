@@ -378,10 +378,9 @@ fn next_step(
             arguments.insert("tab".into(), json!(handle));
         }
         arguments.insert("__replay".into(), json!(true));
-        let session = call.session;
         let tool = step.tool.clone();
         let inner = Call::nested(
-            (session, call.connection),
+            call.origin(),
             tool.clone(),
             Value::Object(arguments),
             Box::new(move |text| {

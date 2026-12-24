@@ -283,14 +283,13 @@ fn run_step(call: Call, mut rest: VecDeque<(String, Value)>, mut results: Vec<Co
     let Some((tool, arguments)) = rest.pop_front() else {
         return call.finish(Ok(results));
     };
-    let session = call.session;
     let number = results
         .iter()
         .filter(|c| matches!(c, Content::Text(t) if t.starts_with('[')))
         .count()
         + 1;
     let inner = Call::nested(
-        (session, call.connection),
+        call.origin(),
         tool.clone(),
         arguments,
         Box::new(move |text| {

@@ -91,6 +91,8 @@ pub(crate) struct Session {
     terminal: bool,
     /// The recipe that started this conversation: confirmations wait longer and are notified.
     recipe: Option<String>,
+    /// Times the user stopped the agent; calls started before the last stop do not run more steps.
+    stops: u64,
 }
 
 impl Session {
@@ -229,6 +231,7 @@ fn insert_session(saved: SavedSession) -> Option<SessionId> {
             next_approval,
             terminal: saved.terminal,
             recipe: saved.recipe,
+            stops: 0,
         });
     });
     Some(id)
@@ -542,12 +545,30 @@ fn side_panel_instructions(space: &SpaceId) -> Instructions {
 }
 
 pub(crate) fn cancel(id: SessionId) {
+    stop_running(id);
     let events = with_session(id, |session| session.agent.as_mut().map(process::cancel))
         .flatten()
         .unwrap_or_default();
     for event in events {
         agent_event(id, &event);
     }
+}
+
+/// Stops the session's running program, batches and flows: calls made before now run no more
+/// steps.
+fn stop_running(id: SessionId) {
+    with_session(id, |s| s.stops += 1);
+    program::release(id);
+}
+
+/// The value calls started now carry, compared by [`is_stopped`].
+fn stop_count(id: SessionId) -> u64 {
+    with_session(id, |s| s.stops).unwrap_or_default()
+}
+
+/// Whether the user stopped the agent after a call carrying `stops` started.
+fn is_stopped(id: SessionId, stops: u64) -> bool {
+    with_session(id, |s| s.stops != stops).unwrap_or(true)
 }
 
 /// Handles an agent event on the main thread: updates session state and transcript, then notifies the UI.
@@ -696,6 +717,7 @@ pub(crate) fn user_interacted(key: TabKey) {
     });
     let Some(id) = id else { return };
     let busy = is_busy(id);
+    stop_running(id);
     finish_turn(id);
     if busy {
         cancel(id);
@@ -883,6 +905,7 @@ fn expire_approval(id: SessionId, approval: &str) {
     };
     set_approval_state(id, approval, Approval::Denied);
     save(id);
+    stop_running(id);
     done(Answer::NoResponse);
     let Some(Some(recipe)) = with_session(id, |s| s.recipe.clone()) else {
         return;
@@ -1111,6 +1134,7 @@ fn record_tool_call(id: SessionId, tool: &str, arguments: &Value, error: Option<
 
 /// Clears the conversation (/clear), keeping the session's space and agent.
 pub(crate) fn clear_session(id: SessionId) {
+    stop_running(id);
     finish_turn(id);
     let old = with_session(id, |session| {
         if let Some(running) = &mut session.agent {

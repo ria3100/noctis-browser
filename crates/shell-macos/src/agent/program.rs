@@ -77,8 +77,7 @@ return JSON.stringify({ result: __result === undefined ? null : __result, log: _
 ";
 
 struct State {
-    session: SessionId,
-    connection: u64,
+    origin: super::exec::Origin,
     calls: Cell<u32>,
     finished: Cell<bool>,
 }
@@ -138,15 +137,24 @@ type Reply = RcBlock<dyn Fn(*mut AnyObject, *mut NSString)>;
 struct Program {
     web_view: Retained<WKWebView>,
     state: Rc<State>,
+    /// The `run` call, until it is answered.
+    call: Rc<Cell<Option<Call>>>,
 }
 
 thread_local! {
     static PROGRAMS: RefCell<HashMap<SessionId, Program>> = RefCell::new(HashMap::new());
 }
 
+/// Ends the session's program; a `run` call still waiting for it is answered that it was stopped.
 pub(super) fn release(session: SessionId) {
     if let Some(program) = PROGRAMS.with(|all| all.borrow_mut().remove(&session)) {
         teardown(&program);
+        if let Some(call) = program.call.take() {
+            let calls = program.state.calls.get();
+            call.finish(Err(format!(
+                "the program was stopped ({calls} tool call(s) made)"
+            )));
+        }
     }
 }
 
@@ -218,7 +226,7 @@ fn tool_call(state: &Rc<State>, request: &Value, reply: Reply) {
         .unwrap_or_else(|| json!({}));
     let finished = state.clone();
     let inner = Call::nested(
-        (state.session, state.connection),
+        state.origin,
         name,
         arguments,
         Box::new(move |text| {
@@ -266,8 +274,7 @@ pub(super) fn run(call: Call) {
         return call.finish(Err("not on the main thread".into()));
     };
     let state = Rc::new(State {
-        session,
-        connection: call.connection,
+        origin: call.origin(),
         calls: Cell::new(0),
         finished: Cell::new(false),
     });
@@ -296,18 +303,19 @@ pub(super) fn run(call: Call) {
         web_view.loadHTMLString_baseURL(&NSString::from_str(PAGE), None);
         web_view
     };
+    let call = Rc::new(Cell::new(Some(call)));
     PROGRAMS.with(|all| {
         all.borrow_mut().insert(
             session,
             Program {
                 web_view: web_view.clone(),
                 state: state.clone(),
+                call: call.clone(),
             },
         );
     });
     // The handler must live as long as the program; the controller keeps it.
     drop(handler);
-    let call = Rc::new(Cell::new(Some(call)));
     let timed_out = call.clone();
     let timeout_state = state.clone();
     after(timeout, move || {

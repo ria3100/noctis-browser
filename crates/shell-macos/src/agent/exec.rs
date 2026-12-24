@@ -350,23 +350,35 @@ pub(super) struct Call {
     pub(super) tool: String,
     pub(super) arguments: Value,
     reply: Reply,
+    /// The session's stop count when the outermost call started (see `super::is_stopped`).
+    stops: u64,
 }
 
 impl Call {
-    /// A call inside `batch`; the result goes to `done`.
+    /// A call made by another (a step of `batch`, a flow or a program); the result goes to `done`.
     pub(super) fn nested(
-        (session, connection): (SessionId, u64),
+        parent: Origin,
         tool: String,
         arguments: Value,
         done: Box<dyn FnOnce(String)>,
     ) -> Self {
         Self {
-            session,
-            connection,
+            session: parent.session,
+            connection: parent.connection,
             id: Value::Null,
             tool,
             arguments,
             reply: Reply::Callback(done),
+            stops: parent.stops,
+        }
+    }
+
+    /// What calls made by this one inherit.
+    pub(super) fn origin(&self) -> Origin {
+        Origin {
+            session: self.session,
+            connection: self.connection,
+            stops: self.stops,
         }
     }
 
@@ -409,6 +421,14 @@ impl Call {
     }
 }
 
+/// The conversation a call belongs to, passed on to the calls it makes.
+#[derive(Clone, Copy)]
+pub(super) struct Origin {
+    pub(super) session: SessionId,
+    pub(super) connection: u64,
+    pub(super) stops: u64,
+}
+
 /// Runs a tool; called by the server on the main thread.
 pub(super) fn call(
     (session, connection): (SessionId, u64),
@@ -424,6 +444,7 @@ pub(super) fn call(
         tool: name.to_owned(),
         arguments,
         reply,
+        stops: super::stop_count(session),
     });
 }
 
@@ -438,6 +459,11 @@ pub(super) fn run(call: Call) {
     if with_session(session, |_| ()).is_none() {
         call.finish(Err("this session has ended".into()));
         return;
+    }
+    if super::is_stopped(session, call.stops) {
+        return call.finish(Err(
+            "the user stopped the agent, so this and the remaining steps were not run".into(),
+        ));
     }
     let Some(tool) = tools::find(name) else {
         call.finish(Err(format!("unknown tool: {name}")));
@@ -1799,7 +1825,11 @@ mod tests {
 
     fn checks_of(tool: &str, arguments: Value) -> Vec<Value> {
         let call = Call::nested(
-            (SessionId::from_raw(1), 0),
+            Origin {
+                session: SessionId::from_raw(1),
+                connection: 0,
+                stops: 0,
+            },
             tool.into(),
             arguments,
             Box::new(|_| {}),
