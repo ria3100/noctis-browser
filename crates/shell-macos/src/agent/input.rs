@@ -102,6 +102,11 @@ fn with_frame_refs(call: &Call, mut text: String) -> String {
 }
 
 /// Whether `point` reaches the element the risk check found for the approved action, if any.
+/// Largest distance, in points, at which a point resolved again counts as the same location.
+const SAME_LOCATION: f64 = 0.5;
+
+const POINTER_TARGET_CHANGED: &str = "another element came under the pointer as it moved onto the target, so the click was not done; read the page again (page_snapshot) and decide again";
+
 fn reaches_target(call: &Call, argument: &str, point: &PagePoint) -> bool {
     call.arguments[argument]
         .as_str()
@@ -130,21 +135,73 @@ fn click(call: Call, web_view: Retained<WKWebView>, fallback: PageCall) {
             let (Some(flags), Some(location)) = (flags, native_location(&web_view, &point)) else {
                 return synthetic(call, web_view, &fallback);
             };
-            let mouse = Mouse::new(&web_view, flags);
-            mouse.send(NSEventType::MouseMoved, location, 0);
-            for clicks in 1..=count {
-                mouse.send(NSEventType::LeftMouseDown, location, clicks);
-                mouse.send(NSEventType::LeftMouseUp, location, clicks);
-            }
-            let kind = match count {
-                2 => "double-clicked",
-                3 => "triple-clicked",
-                _ => "clicked",
-            };
-            let done = format!("{kind} {}", point.label);
-            after_mouse_events(&web_view.clone(), move || settle(call, web_view, done));
+            Mouse::new(&web_view, flags).send(NSEventType::MouseMoved, location, 0);
+            // The page may move another element (or a frame) under the pointer as it arrives.
+            let target = web_view.clone();
+            after_mouse_events(&target, move || {
+                let expected = point.target.clone();
+                still_under_pointer(
+                    call,
+                    web_view,
+                    expected,
+                    location,
+                    move |call, web_view, same| {
+                        if !same {
+                            return call.finish(Err(POINTER_TARGET_CHANGED.into()));
+                        }
+                        let mouse = Mouse::new(&web_view, flags);
+                        for clicks in 1..=count {
+                            mouse.send(NSEventType::LeftMouseDown, location, clicks);
+                            mouse.send(NSEventType::LeftMouseUp, location, clicks);
+                        }
+                        let kind = match count {
+                            2 => "double-clicked",
+                            3 => "triple-clicked",
+                            _ => "clicked",
+                        };
+                        let done = format!("{kind} {}", point.label);
+                        after_mouse_events(&web_view.clone(), move || settle(call, web_view, done));
+                    },
+                );
+            });
         },
     );
+}
+
+/// Resolves the call's point again and passes whether `expected` is still the element topmost at
+/// `location`.
+fn still_under_pointer(
+    call: Call,
+    web_view: Retained<WKWebView>,
+    expected: Option<String>,
+    location: NSPoint,
+    done: impl FnOnce(Call, Retained<WKWebView>, bool) + 'static,
+) {
+    let target = web_view.clone();
+    run_page_function(&target, &point_call(&call), move |result| {
+        let again = match result.and_then(decode::<PagePoint>) {
+            // A ref resolves to the topmost element within it, which hover styles may change.
+            Ok(again)
+                if again.native
+                    && (call.arguments["ref"].is_string() || again.target == expected)
+                    && reaches_target(&call, "__target", &again) =>
+            {
+                again
+            }
+            _ => return done(call, web_view, false),
+        };
+        let reference = optional_text(&call.arguments, "ref");
+        let target = web_view.clone();
+        frames::place(&target, reference.as_deref(), again, move |again| {
+            let same = again
+                .and_then(|again| native_location(&web_view, &again))
+                .is_some_and(|at| {
+                    (at.x - location.x).abs() < SAME_LOCATION
+                        && (at.y - location.y).abs() < SAME_LOCATION
+                });
+            done(call, web_view, same);
+        });
+    });
 }
 
 /// Resolves the call's target point (in the top-level viewport) and passes it to `f`.
