@@ -825,6 +825,23 @@ define_class!(
                 }
                 return;
             }
+            // The HTTPS-only warning page's own URL.
+            match crate::https_only::warning_navigation(web_view, navigation_action) {
+                None => {}
+                Some(crate::https_only::WarningNavigation::Allow) => {
+                    decision_handler.call((WKNavigationActionPolicy::Allow,));
+                    return;
+                }
+                Some(crate::https_only::WarningNavigation::Cancel) => {
+                    decision_handler.call((WKNavigationActionPolicy::Cancel,));
+                    return;
+                }
+                Some(crate::https_only::WarningNavigation::Load(url)) => {
+                    decision_handler.call((WKNavigationActionPolicy::Cancel,));
+                    web_view.load_url(&url);
+                    return;
+                }
+            }
             // "Continue with HTTP" on the HTTPS-only warning page.
             // An agent operating the tab can't choose it.
             if navigation_action.request_url().is_some_and(|url| crate::https_only::is_continue(&url)) {

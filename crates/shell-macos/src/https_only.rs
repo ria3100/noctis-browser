@@ -16,12 +16,8 @@ use std::ptr::NonNull;
 
 use block2::RcBlock;
 
-use objc2::AnyThread;
 use objc2::rc::{Retained, Weak};
-use objc2_foundation::{
-    NSData, NSDictionary, NSError, NSHTTPURLResponse, NSString, NSTimer, NSURL,
-    NSURLErrorCancelled, NSURLRequest, NSUserDefaults,
-};
+use objc2_foundation::{NSError, NSString, NSTimer, NSURL, NSURLErrorCancelled, NSUserDefaults};
 
 use objc2_web_kit::{WKFrameInfo, WKNavigation, WKNavigationAction, WKNavigationType, WKWebView};
 use url::Url;
@@ -34,8 +30,11 @@ use crate::ui::is_same_object;
 /// intercepts it.
 pub(crate) const CONTINUE_SCHEME: &str = "noctis-continue-http";
 
-/// The warning page's policy: an opaque origin (scripts still run for its Back button).
-const WARNING_PAGE_POLICY: &str = "sandbox allow-scripts";
+/// Scheme of the warning page's own URL, `noctis-warning://<token>/?u=<http URL>`. Its origin is
+/// not the site's, so pages of the site (frames, windows that opened it) can't reach into it.
+/// Nothing serves the scheme: the page is loaded as HTML under it, and any other load of such a
+/// URL (reload, back and forward, restoring the tab) loads the `http` URL again instead.
+const WARNING_SCHEME: &str = "noctis-warning";
 
 /// Absent means on.
 const DEFAULTS_ENABLED: &str = "HttpsOnly";
@@ -78,7 +77,7 @@ thread_local! {
     /// By web view showing the warning page.
     static WARNINGS: RefCell<HashMap<usize, Warning>> = RefCell::new(HashMap::new());
     static NEXT_SERIAL: Cell<u64> = const { Cell::new(0) };
-    /// Web views loading the warning page, whose load (under the `http` URL) goes ahead once.
+    /// Web views loading the warning page, whose load goes ahead once.
     static LOADING_WARNING: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -184,14 +183,6 @@ pub(crate) fn decide(
     allowed: impl Fn(&str) -> bool,
 ) -> Decision {
     if !enabled() || !action.targets_main_frame() {
-        return Decision::Allow;
-    }
-    let is_warning_page = LOADING_WARNING.with(|l| {
-        let mut loading = l.borrow_mut();
-        let found = loading.iter().position(|k| *k == key(web_view));
-        found.map(|index| loading.swap_remove(index)).is_some()
-    });
-    if is_warning_page {
         return Decision::Allow;
     }
     let request = action.url_request();
@@ -339,8 +330,9 @@ pub(crate) fn show_warning(
         },
     };
     let html = noctis_core::page::certificate_error_page(&text, &continue_href(&token));
+    let base = NSURL::URLWithString(&NSString::from_str(&warning_url(&token, &url)?))?;
     LOADING_WARNING.with(|l| l.borrow_mut().push(key(web_view)));
-    let navigation = load_sandboxed(web_view, http, &html);
+    let navigation = web_view.load_html(&html, Some(&base));
     let warning = Warning {
         http: url,
         navigation: navigation
@@ -362,37 +354,6 @@ fn is_main_frame_of(frame: &WKFrameInfo, web_view: &WKWebView) -> bool {
                 .webView()
                 .is_some_and(|w| is_same_object(&*w, web_view))
     }
-}
-
-/// Loads `html` under `url` as a document with an opaque origin, so that pages of the site
-/// (frames, windows that opened it) can't reach into it. No network I/O happens.
-fn load_sandboxed(web_view: &WKWebView, url: &NSURL, html: &str) -> Option<Retained<WKNavigation>> {
-    let headers = NSDictionary::from_slices(
-        &[
-            &*NSString::from_str("Content-Type"),
-            &*NSString::from_str("Content-Security-Policy"),
-        ],
-        &[
-            &*NSString::from_str("text/html; charset=utf-8"),
-            &*NSString::from_str(WARNING_PAGE_POLICY),
-        ],
-    );
-    let response = NSHTTPURLResponse::initWithURL_statusCode_HTTPVersion_headerFields(
-        NSHTTPURLResponse::alloc(),
-        url,
-        200,
-        None,
-        Some(&headers),
-    )?;
-    let data = NSData::with_bytes(html.as_bytes());
-    // SAFETY: Passes a valid request, response and data on the main thread.
-    Some(unsafe {
-        web_view.loadSimulatedRequest_response_responseData(
-            &NSURLRequest::requestWithURL(url),
-            &response,
-            &data,
-        )
-    })
 }
 
 /// Handles "Continue with HTTP": `remember` keeps the site (by `http_origin`) and it loads over
@@ -425,11 +386,10 @@ pub(crate) fn continue_http(
     else {
         return;
     };
-    // The warning page is shown under the `http` URL.
     let current = web_view
         .url()
         .and_then(|u| u.absoluteString())
-        .map(|u| u.to_string());
+        .and_then(|u| http_of_warning(&u.to_string()));
     if current.as_deref() != Some(url.as_str()) {
         return;
     }
@@ -440,6 +400,70 @@ pub(crate) fn continue_http(
     if let Some(url) = NSURL::URLWithString(&NSString::from_str(&url)) {
         web_view.load_url(&url);
     }
+}
+
+/// The warning page's own URL for `token` and the `http` URL it is about.
+fn warning_url(token: &str, http: &str) -> Option<String> {
+    let mut url = Url::parse(&format!("{WARNING_SCHEME}://{token}/")).ok()?;
+    url.query_pairs_mut().append_pair("u", http);
+    Some(url.into())
+}
+
+/// The `http` URL a warning page's own URL is about.
+fn http_of_warning(url: &str) -> Option<String> {
+    let url = Url::parse(url).ok()?;
+    if url.scheme() != WARNING_SCHEME {
+        return None;
+    }
+    let (_, http) = url.query_pairs().find(|(key, _)| key == "u")?;
+    Url::parse(&http)
+        .ok()
+        .filter(|http| http.scheme() == "http")
+        .map(String::from)
+}
+
+/// `url` as the user knows it: the `http` URL for the warning page, else unchanged.
+pub(crate) fn display_url(url: String) -> String {
+    http_of_warning(&url).unwrap_or(url)
+}
+
+/// What to do with a navigation to a warning page's own URL.
+pub(crate) enum WarningNavigation {
+    /// The warning page Noctis is loading.
+    Allow,
+    Cancel,
+    /// Cancel, and load this `http` URL instead (it is checked again like any load).
+    Load(Retained<NSURL>),
+}
+
+/// `None` unless the navigation goes to a warning page's own URL.
+pub(crate) fn warning_navigation(
+    web_view: &WKWebView,
+    action: &WKNavigationAction,
+) -> Option<WarningNavigation> {
+    let url = action.request_url()?.absoluteString()?.to_string();
+    if !url
+        .get(..=WARNING_SCHEME.len())
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(&format!("{WARNING_SCHEME}:")))
+    {
+        return None;
+    }
+    if !action.targets_main_frame() {
+        return Some(WarningNavigation::Cancel);
+    }
+    let loading = LOADING_WARNING.with(|l| {
+        let mut loading = l.borrow_mut();
+        let found = loading.iter().position(|k| *k == key(web_view));
+        found.map(|index| loading.swap_remove(index)).is_some()
+    });
+    if loading {
+        return Some(WarningNavigation::Allow);
+    }
+    Some(
+        http_of_warning(&url)
+            .and_then(|http| NSURL::URLWithString(&NSString::from_str(&http)))
+            .map_or(WarningNavigation::Cancel, WarningNavigation::Load),
+    )
 }
 
 /// Whether `url` is the warning page's "Continue with HTTP" link.
@@ -466,6 +490,28 @@ mod tests {
             "site allowed over http"
         );
         assert_eq!(plan(true, Site::Allowed), Plan::Allow);
+    }
+
+    #[test]
+    fn warning_page_urls_name_the_http_url() {
+        let http = "http://shop.test/a?b=c&d=e#f";
+        let own = warning_url("0123abcd", http).unwrap();
+        assert!(own.starts_with("noctis-warning://0123abcd/?u="));
+        assert_eq!(http_of_warning(&own).as_deref(), Some(http));
+        assert_eq!(display_url(own), http);
+        assert_eq!(display_url(http.to_owned()), http);
+        assert_eq!(
+            http_of_warning("noctis-warning://x/?u=https%3A%2F%2Fa.test%2F"),
+            None
+        );
+        assert_eq!(
+            http_of_warning("noctis-warning://x/?u=file%3A%2F%2F%2Fetc"),
+            None
+        );
+        assert_eq!(
+            http_of_warning("https://a.test/?u=http%3A%2F%2Fb.test%2F"),
+            None
+        );
     }
 
     #[test]

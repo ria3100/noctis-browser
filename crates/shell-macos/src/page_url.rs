@@ -124,11 +124,12 @@ thread_local! {
     static STATES: RefCell<Vec<(Weak<WKWebView>, PageUrl)>> = const { RefCell::new(Vec::new()) };
 }
 
+/// The web view's URL as the user knows it (the `http` URL for the HTTPS-only warning page).
 fn url_string(web_view: &WKWebView) -> Option<String> {
     web_view
         .url()
         .and_then(|u| u.absoluteString())
-        .map(|s| s.to_string())
+        .map(|s| crate::https_only::display_url(s.to_string()))
 }
 
 fn with_state<R>(web_view: &WKWebView, f: impl FnOnce(&mut PageUrl) -> R) -> R {

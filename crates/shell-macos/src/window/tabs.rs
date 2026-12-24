@@ -116,7 +116,7 @@ pub(crate) fn snapshot_tab(tab: &Tab) -> Option<session::SavedTab> {
         .web_view
         .url()
         .and_then(|u| u.absoluteString())
-        .map(|u| u.to_string());
+        .map(|u| crate::https_only::display_url(u.to_string()));
     let page_title = || tab.web_view.page_title().map_or_default(|t| t.to_string());
     let (url, title, state) = match crate::page_url::save_from(
         tab.restoring.is_some(),
@@ -739,7 +739,7 @@ impl WindowController {
                         tab.web_view
                             .url()
                             .and_then(|u| u.absoluteString())
-                            .map_or_default(|u| u.to_string()),
+                            .map_or_default(|u| crate::https_only::display_url(u.to_string())),
                         tab.web_view.page_title().map_or_default(|t| t.to_string()),
                     ),
                 };
@@ -869,7 +869,7 @@ impl WindowController {
 
     pub(crate) fn active_host(&self) -> Option<String> {
         let url = self.active_web_view()?.url()?.absoluteString()?.to_string();
-        let url = Url::parse(&url).ok()?;
+        let url = Url::parse(&crate::https_only::display_url(url)).ok()?;
         matches!(url.scheme(), "http" | "https")
             .then(|| url.host_str().map(str::to_owned))
             .flatten()
@@ -943,7 +943,7 @@ impl WindowController {
 
     pub(crate) fn current_page(&self) -> Option<(String, String)> {
         let web_view = self.active_web_view()?;
-        let url = web_view.url()?.absoluteString()?.to_string();
+        let url = crate::https_only::display_url(web_view.url()?.absoluteString()?.to_string());
         let title = web_view.page_title().map_or_default(|t| t.to_string());
         Some((url, title))
     }
