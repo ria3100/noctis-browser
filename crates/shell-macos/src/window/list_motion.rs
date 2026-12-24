@@ -23,8 +23,13 @@ use crate::ui::{self, is_same_object, tokens::motion};
 const SLIDE_KEY: &str = "noctisListSlide";
 const HIDE_KEY: &str = "noctisListHide";
 const TURN_KEY: &str = "noctisListTurn";
-/// Frames of the chevron's quarter turn.
-const TURN_STEPS: u32 = 12;
+const FADE_KEY: &str = "noctisListFade";
+/// How much of the part shows (0 to 1) when its image starts to appear and when it is fully
+/// opaque.
+const FADE_START: f64 = 0.0;
+const FADE_END: f64 = 1.0;
+/// Frames of the chevron's quarter turn and of the part's fade.
+const MOTION_STEPS: u32 = 12;
 /// Slides shorter than this are not worth animating.
 const MIN_SLIDE: f64 = 1.0;
 
@@ -235,6 +240,7 @@ impl WindowController {
         }
         let view = add_image(&overlay, &images.part, extent);
         slide(&view, from - extent, to - extent, duration);
+        fade(&view, from / extent, to / extent, duration);
         let mut slid = Vec::new();
         let mut hidden: Vec<Retained<NSView>> = Vec::new();
         for placed in after {
@@ -529,6 +535,22 @@ fn slide(view: &NSView, from: f64, to: f64, duration: f64) {
     );
 }
 
+/// The part's opacity when `shown` (0 to 1) of it shows.
+fn fade_opacity(shown: f64) -> f64 {
+    ((shown - FADE_START) / (FADE_END - FADE_START)).clamp(0.0, 1.0)
+}
+
+/// Fades `view` with the part showing from `from` to `to` (0 to 1), in step with its slide.
+fn fade(view: &NSView, from: f64, to: f64, duration: f64) {
+    let values: Vec<Retained<AnyObject>> = (0..=MOTION_STEPS)
+        .map(|step| {
+            let shown = from + (to - from) * f64::from(step) / f64::from(MOTION_STEPS);
+            number(fade_opacity(shown))
+        })
+        .collect();
+    animate(view, FADE_KEY, "opacity", &values, duration);
+}
+
 /// Keeps `view` out of sight for `duration`, while an image of it shows instead.
 fn hide(view: &NSView, duration: f64) {
     animate(
@@ -601,9 +623,9 @@ fn turn(chevron: &NSImageView, from: f64, to: f64, duration: f64) {
     // SAFETY: Reads the superview, retained only for the check.
     let flipped = unsafe { chevron.superview() }.is_some_and(|s| s.isFlipped());
     let sign = if flipped { -1.0 } else { 1.0 };
-    let values: Vec<Retained<AnyObject>> = (0..=TURN_STEPS)
+    let values: Vec<Retained<AnyObject>> = (0..=MOTION_STEPS)
         .filter_map(|step| {
-            let degrees = from + (to - from) * f64::from(step) / f64::from(TURN_STEPS);
+            let degrees = from + (to - from) * f64::from(step) / f64::from(MOTION_STEPS);
             let transform = rotation(sign * degrees, size.width / 2.0, size.height / 2.0);
             // SAFETY: valueWithCATransform3D: wraps a CATransform3D passed by value.
             unsafe { msg_send![class, valueWithCATransform3D: transform] }
@@ -615,6 +637,14 @@ fn turn(chevron: &NSImageView, from: f64, to: f64, duration: f64) {
 #[cfg(test)]
 mod tests {
     use super::{chevron_turn, ease_in_out, rotation, shown_at};
+
+    #[test]
+    fn the_part_is_clear_when_hidden_and_opaque_when_shown() {
+        assert!(super::fade_opacity(0.0).abs() < 1e-9);
+        assert!((super::fade_opacity(1.0) - 1.0).abs() < 1e-9);
+        let half = super::fade_opacity(0.5);
+        assert!(half > 0.0 && half < 1.0);
+    }
 
     #[test]
     fn the_curve_starts_and_ends_slowly() {
