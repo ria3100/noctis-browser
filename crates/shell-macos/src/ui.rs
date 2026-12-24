@@ -48,6 +48,35 @@ pub(crate) fn display_text(text: &str) -> std::borrow::Cow<'_, str> {
     }
 }
 
+/// Text from a site or an extension shown inside Noctis's own message: on one line, without
+/// control or direction-changing characters (which could fake where it ends), cut to `max`
+/// characters with "…".
+pub(crate) fn untrusted_line(text: &str, max: usize) -> String {
+    let is_hidden = |c: char| {
+        c.is_control()
+            || matches!(
+                c,
+                '\u{061C}'
+                    | '\u{200E}'
+                    | '\u{200F}'
+                    | '\u{2028}'
+                    | '\u{2029}'
+                    | '\u{202A}'..='\u{202E}'
+                    | '\u{2066}'..='\u{2069}'
+            )
+    };
+    let line: String = text
+        .chars()
+        .map(|c| if c.is_whitespace() { ' ' } else { c })
+        .filter(|c| !is_hidden(*c))
+        .collect();
+    let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
+    match line.char_indices().nth(max) {
+        Some((end, _)) => format!("{}…", &line[..end]),
+        None => line,
+    }
+}
+
 define_class!(
     /// Top-left origin, so scroll view contents stack from the top.
     #[unsafe(super(NSView, NSResponder, NSObject))]
@@ -659,6 +688,15 @@ pub(crate) fn enable_when_filled(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn untrusted_text_stays_on_one_short_line() {
+        assert_eq!(untrusted_line("a\nb\r\tc", 10), "a b c");
+        assert_eq!(untrusted_line("x\u{202E}gnp.exe\u{2069}", 20), "xgnp.exe");
+        assert_eq!(untrusted_line("abcdef", 3), "abc…");
+        assert_eq!(untrusted_line("あいう", 3), "あいう");
+        assert_eq!(untrusted_line("  spaced   out \u{2028} ", 20), "spaced out");
+    }
 
     #[test]
     fn display_text_cuts_long_text_at_a_character() {

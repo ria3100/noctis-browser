@@ -49,12 +49,13 @@ privacy-clear-all-time = Tutto
 
 privacy-page-alert-title = Messaggio da questa pagina
 privacy-page-alert-title-host = Messaggio da “{ $host }”
+privacy-page-dialog-stop = Interrompi le finestre di dialogo di questa pagina
 privacy-login = Accedi
 privacy-login-title = Accedi a { $host }
 privacy-login-user-name = Nome utente
 privacy-login-password = Password
 privacy-login-required = È richiesto l’accesso.
-privacy-login-required-realm = È richiesto l’accesso a “{ $realm }”.
+privacy-login-server-text = Il server indica: “{ $text }”
 privacy-login-failed = Il nome utente o la password non sono corretti.
 privacy-login-not-encrypted = Questa connessione non è crittografata, quindi la password potrebbe essere intercettata.
 

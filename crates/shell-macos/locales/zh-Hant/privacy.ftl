@@ -49,12 +49,13 @@ privacy-clear-all-time = 全部
 
 privacy-page-alert-title = 來自此頁面的訊息
 privacy-page-alert-title-host = 來自「{ $host }」的訊息
+privacy-page-dialog-stop = 停止此頁面的對話框
 privacy-login = 登入
 privacy-login-title = 登入 { $host }
 privacy-login-user-name = 使用者名稱
 privacy-login-password = 密碼
 privacy-login-required = 需要登入。
-privacy-login-required-realm = 需要登入「{ $realm }」。
+privacy-login-server-text = 伺服器提供的文字：「{ $text }」
 privacy-login-failed = 使用者名稱或密碼不正確。
 privacy-login-not-encrypted = 此連線未加密，你的密碼可能會遭到攔截。
 

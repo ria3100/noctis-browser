@@ -8,6 +8,7 @@
 //! calling twice makes WebKit throw.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use block2::RcBlock;
@@ -15,9 +16,9 @@ use objc2::rc::{Retained, Weak};
 use objc2::runtime::Bool;
 use objc2::{DefinedClass, MainThreadOnly};
 use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSModalResponse, NSModalResponseAbort,
-    NSModalResponseOK, NSOpenPanel, NSSecureTextField, NSStackView, NSTextField,
-    NSUserInterfaceLayoutOrientation, NSView, NSWindow,
+    NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSControlStateValueOn, NSModalResponse,
+    NSModalResponseAbort, NSModalResponseOK, NSOpenPanel, NSSecureTextField, NSStackView,
+    NSTextField, NSUserInterfaceLayoutOrientation, NSView, NSWindow,
 };
 use objc2_foundation::{
     NSArray, NSPoint, NSRect, NSSize, NSString, NSURL, NSURLAuthenticationChallenge,
@@ -29,6 +30,11 @@ use objc2_web_kit::{WKFrameInfo, WKOpenPanelParameters, WKSecurityOrigin, WKWebV
 
 use crate::ui::tokens::spacing;
 use crate::window::WindowController;
+
+/// From this dialog of a page on, its sheet offers to stop the page's dialogs.
+const OFFER_STOP_FROM: u32 = 2;
+/// Most characters of the server's realm shown in the login sheet.
+const REALM_MAX_CHARS: usize = 60;
 
 /// Whether a sheet's first button grants something (see `alert_sheet_titled`).
 #[derive(Clone, Copy)]
@@ -98,9 +104,51 @@ pub(crate) struct OpenDialog {
     sheet: RefCell<Option<Retained<NSWindow>>>,
 }
 
+/// The dialogs a page has shown since it was committed.
+#[derive(Default)]
+struct PageDialogs {
+    shown: u32,
+    /// The user stopped them: further ones are answered as cancelled.
+    stopped: bool,
+}
+
 thread_local! {
     static OPEN_DIALOGS: RefCell<Vec<Rc<OpenDialog>>> = const { RefCell::new(Vec::new()) };
     static LAST_DIALOG_ID: Cell<u64> = const { Cell::new(0) };
+    /// By web view address.
+    static PAGE_DIALOGS: RefCell<HashMap<usize, PageDialogs>> = RefCell::new(HashMap::new());
+}
+
+fn page_key(web_view: &WKWebView) -> usize {
+    std::ptr::from_ref(web_view) as usize
+}
+
+/// A new page in `web_view`, or the web view is closing: its dialogs count from zero again.
+pub(crate) fn forget_page_dialogs(web_view: &WKWebView) {
+    PAGE_DIALOGS.with(|pages| pages.borrow_mut().remove(&page_key(web_view)));
+}
+
+fn page_dialogs_stopped(web_view: &WKWebView) -> bool {
+    PAGE_DIALOGS.with(|pages| {
+        pages
+            .borrow()
+            .get(&page_key(web_view))
+            .is_some_and(|page| page.stopped)
+    })
+}
+
+/// Counts a dialog about to be shown; whether its sheet offers to stop the page's dialogs.
+fn count_page_dialog(key: usize) -> bool {
+    PAGE_DIALOGS.with(|pages| {
+        let mut pages = pages.borrow_mut();
+        let page = pages.entry(key).or_default();
+        page.shown += 1;
+        page.shown >= OFFER_STOP_FROM
+    })
+}
+
+fn stop_page_dialogs(key: usize) {
+    PAGE_DIALOGS.with(|pages| pages.borrow_mut().entry(key).or_default().stopped = true);
 }
 
 impl OpenDialog {
@@ -213,7 +261,50 @@ pub(crate) fn answer_dialog(
 }
 
 /// A dialog of a tab that is not shown, held until the tab is shown.
-pub(crate) struct HeldDialog(Rc<OpenDialog>);
+pub(crate) enum HeldDialog {
+    Page(Rc<OpenDialog>),
+    Login(HeldLogin),
+}
+
+/// An HTTP login a tab that is not shown asked for.
+pub(crate) struct HeldLogin {
+    web_view: Weak<WKWebView>,
+    challenge: Retained<NSURLAuthenticationChallenge>,
+    done: RcBlock<dyn Fn(NSURLSessionAuthChallengeDisposition, *mut NSURLCredential)>,
+}
+
+impl HeldDialog {
+    fn web_view(&self) -> Option<Retained<WKWebView>> {
+        match self {
+            Self::Page(open) => open.web_view.load(),
+            Self::Login(login) => login.web_view.load(),
+        }
+    }
+
+    fn is_answered(&self) -> bool {
+        match self {
+            Self::Page(open) => open.is_answered(),
+            Self::Login(_) => false,
+        }
+    }
+
+    fn cancel(&self) {
+        match self {
+            Self::Page(open) => open.cancel(),
+            Self::Login(login) => login_cancelled(&login.done),
+        }
+    }
+}
+
+/// Cancelling a login falls back to WebKit's handling, which shows the server's 401 page.
+fn login_cancelled(
+    done: &RcBlock<dyn Fn(NSURLSessionAuthChallengeDisposition, *mut NSURLCredential)>,
+) {
+    done.call((
+        NSURLSessionAuthChallengeDisposition::PerformDefaultHandling,
+        std::ptr::null_mut(),
+    ));
+}
 
 /// The title of a page dialog: the calling frame's host, if it has one.
 fn page_dialog_title(host: &str) -> String {
@@ -246,6 +337,10 @@ impl WindowController {
         dialog: PageDialog,
     ) {
         let open = OpenDialog::new(web_view, frame_host(frame), message.to_string(), dialog);
+        if page_dialogs_stopped(web_view) {
+            open.cancel();
+            return;
+        }
         crate::agent::page_dialog_opened(web_view);
         if open.is_answered() {
             return;
@@ -256,7 +351,7 @@ impl WindowController {
             self.ivars()
                 .held_dialogs
                 .borrow_mut()
-                .push(HeldDialog(open));
+                .push(HeldDialog::Page(open));
         }
     }
 
@@ -276,10 +371,10 @@ impl WindowController {
         {
             let mut held = self.ivars().held_dialogs.borrow_mut();
             for dialog in std::mem::take(&mut *held) {
-                if dialog.0.is_answered() {
+                if dialog.is_answered() {
                     continue;
                 }
-                match dialog.0.web_view.load() {
+                match dialog.web_view() {
                     Some(w) if self.shows_web_view(&w) => ready.push(dialog),
                     Some(w) if self.tab_of(&w).is_some() => held.push(dialog),
                     _ => gone.push(dialog),
@@ -287,10 +382,13 @@ impl WindowController {
             }
         }
         for held in gone {
-            held.0.cancel();
+            held.cancel();
         }
         for held in ready {
-            self.present_page_dialog(&held.0);
+            match held {
+                HeldDialog::Page(open) => self.present_page_dialog(&open),
+                HeldDialog::Login(login) => self.present_login(&login.challenge, login.done),
+            }
         }
     }
 
@@ -300,15 +398,14 @@ impl WindowController {
         let cancelled: Vec<HeldDialog> = {
             let mut held = self.ivars().held_dialogs.borrow_mut();
             let (cancelled, kept) = std::mem::take(&mut *held).into_iter().partition(|d| {
-                d.0.web_view
-                    .load()
+                d.web_view()
                     .is_none_or(|w| crate::ui::is_same_object(&*w, web_view))
             });
             *held = kept;
             cancelled
         };
         for held in cancelled {
-            held.0.cancel();
+            held.cancel();
         }
     }
 
@@ -332,11 +429,17 @@ impl WindowController {
         };
         let answered = open.clone();
         let field_for_handler = field.clone();
+        let stop = open.web_view.load().and_then(|web_view| {
+            let key = page_key(&web_view);
+            count_page_dialog(key)
+                .then(|| Box::new(move || stop_page_dialogs(key)) as Box<dyn Fn()>)
+        });
         let sheet = self.alert_sheet(
             &info.host,
             &info.message,
             &buttons,
             field.as_deref().map(|f| &***f),
+            stop,
             move |ok| {
                 let text = field_for_handler.as_ref().map(|f| f.stringValue());
                 answered.answer(ok, text, SheetAction::Leave);
@@ -376,9 +479,30 @@ impl WindowController {
         panel.beginSheetModalForWindow_completionHandler(window, &handler);
     }
 
-    /// HTTP authentication (Basic etc.): asks for credentials; cancelling falls back to default
-    /// handling, which shows the server's 401 page. Other challenges (e.g. server trust) use WebKit's default.
+    /// HTTP authentication (Basic etc.) for `web_view`: asks for credentials, once its tab is
+    /// shown; cancelling falls back to default handling, which shows the server's 401 page. Other
+    /// challenges (e.g. server trust) use WebKit's default.
     pub(crate) fn present_authentication(
+        &self,
+        web_view: &WKWebView,
+        challenge: &NSURLAuthenticationChallenge,
+        done: RcBlock<dyn Fn(NSURLSessionAuthChallengeDisposition, *mut NSURLCredential)>,
+    ) {
+        if self.shows_web_view(web_view) {
+            self.present_login(challenge, done);
+        } else {
+            self.ivars()
+                .held_dialogs
+                .borrow_mut()
+                .push(HeldDialog::Login(HeldLogin {
+                    web_view: Weak::new(web_view),
+                    challenge: objc2::Message::retain(challenge),
+                    done,
+                }));
+        }
+    }
+
+    fn present_login(
         &self,
         challenge: &NSURLAuthenticationChallenge,
         done: RcBlock<dyn Fn(NSURLSessionAuthChallengeDisposition, *mut NSURLCredential)>,
@@ -440,12 +564,7 @@ impl WindowController {
         ));
 
         let host = space.host().to_string();
-        let mut message = match space.realm().map(|r| r.to_string()) {
-            Some(realm) if !realm.is_empty() => {
-                tr!("privacy-login-required-realm", realm = realm)
-            }
-            _ => tr!("privacy-login-required"),
-        };
+        let mut message = tr!("privacy-login-required");
         if challenge.previousFailureCount() > 0 {
             message.push('\n');
             message.push_str(&tr!("privacy-login-failed"));
@@ -453,6 +572,15 @@ impl WindowController {
         if !space.receivesCredentialSecurely() {
             message.push('\n');
             message.push_str(&tr!("privacy-login-not-encrypted"));
+        }
+        // The server writes the realm: last, marked as its words, on one short line.
+        let realm = space
+            .realm()
+            .map(|realm| crate::ui::untrusted_line(&realm.to_string(), REALM_MAX_CHARS))
+            .filter(|realm| !realm.is_empty());
+        if let Some(realm) = realm {
+            message.push_str("\n\n");
+            message.push_str(&tr!("privacy-login-server-text", text = realm));
         }
         // The password field when a user name is filled in.
         let focus: &NSView = if user.stringValue().length() == 0 {
@@ -468,6 +596,7 @@ impl WindowController {
             &[tr!("privacy-login"), tr!("privacy-cancel")],
             Some((&fields, focus)),
             Grant::No,
+            None,
             move |ok| {
                 if ok {
                     let credential = NSURLCredential::credentialWithUser_password_persistence(
@@ -480,10 +609,7 @@ impl WindowController {
                         Retained::as_ptr(&credential).cast_mut(),
                     ));
                 } else {
-                    done.call((
-                        NSURLSessionAuthChallengeDisposition::PerformDefaultHandling,
-                        std::ptr::null_mut(),
-                    ));
+                    login_cancelled(&done);
                 }
             },
         );
@@ -515,6 +641,7 @@ impl WindowController {
             &[tr!("privacy-allow"), tr!("privacy-deny")],
             None,
             Grant::Yes,
+            None,
             done,
         );
     }
@@ -534,6 +661,7 @@ impl WindowController {
             &[tr!("privacy-allow"), tr!("privacy-deny")],
             None,
             Grant::Yes,
+            None,
             done,
         );
     }
@@ -546,6 +674,7 @@ impl WindowController {
         message: &str,
         buttons: &[impl AsRef<str>],
         accessory: Option<&NSView>,
+        stop: Option<Box<dyn Fn()>>,
         on_close: impl Fn(bool) + 'static,
     ) -> Retained<NSWindow> {
         self.alert_sheet_titled(
@@ -554,13 +683,19 @@ impl WindowController {
             buttons,
             accessory.map(|view| (view, view)),
             Grant::No,
+            stop,
             on_close,
         )
     }
 
     /// Like `alert_sheet`, with a title; `accessory` is the accessory view and the view to focus.
-    /// With `Grant::Yes`, the first button grants something and Return does not press it.
+    /// With `Grant::Yes`, the first button grants something and Return does not press it. With
+    /// `stop`, a checkbox offers to stop the page's dialogs and `stop` runs when it is checked.
     /// Returns the sheet.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "each sheet sets a different few of them"
+    )]
     fn alert_sheet_titled(
         &self,
         title: &str,
@@ -568,6 +703,7 @@ impl WindowController {
         buttons: &[impl AsRef<str>],
         accessory: Option<(&NSView, &NSView)>,
         grant: Grant,
+        stop: Option<Box<dyn Fn()>>,
         on_close: impl Fn(bool) + 'static,
     ) -> Retained<NSWindow> {
         let alert = NSAlert::new(self.mtm());
@@ -588,6 +724,12 @@ impl WindowController {
             alert.layout();
             alert.window().setInitialFirstResponder(Some(focus));
         }
+        let stop_box = stop.as_ref().and_then(|_| {
+            alert.setShowsSuppressionButton(true);
+            let button = alert.suppressionButton()?;
+            button.setTitle(&ns(&tr!("privacy-page-dialog-stop")));
+            Some(button)
+        });
         let keys = match (grant, added.as_slice()) {
             (Grant::Yes, [allow, deny, ..]) => {
                 Some(crate::ui::no_default_button(&alert, allow, deny, deny))
@@ -597,6 +739,13 @@ impl WindowController {
 
         self.present_alert_sheet(&alert, move |response| {
             let _ = &keys;
+            if let Some(stop) = &stop
+                && stop_box
+                    .as_ref()
+                    .is_some_and(|b| b.state() == NSControlStateValueOn)
+            {
+                stop();
+            }
             on_close(response == NSAlertFirstButtonReturn);
         });
         alert.window()

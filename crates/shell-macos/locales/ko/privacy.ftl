@@ -49,12 +49,13 @@ privacy-clear-all-time = 전체
 
 privacy-page-alert-title = 이 페이지의 메시지
 privacy-page-alert-title-host = ‘{ $host }’의 메시지
+privacy-page-dialog-stop = 이 페이지의 대화상자 중단
 privacy-login = 로그인
 privacy-login-title = { $host }에 로그인
 privacy-login-user-name = 사용자 이름
 privacy-login-password = 암호
 privacy-login-required = 로그인이 필요합니다.
-privacy-login-required-realm = ‘{ $realm }’에 로그인해야 합니다.
+privacy-login-server-text = 서버의 문구: “{ $text }”
 privacy-login-failed = 사용자 이름 또는 암호가 올바르지 않습니다.
 privacy-login-not-encrypted = 이 연결은 암호화되어 있지 않으므로 누군가 암호를 가로챌 수 있습니다.
 

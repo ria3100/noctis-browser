@@ -988,7 +988,7 @@ define_class!(
                 ));
                 return;
             }
-            self.present_authentication(challenge, completion_handler.copy());
+            self.present_authentication(web_view, challenge, completion_handler.copy());
         }
 
         /// Clears the previous page's translation state and cached translations; a tab that keeps
@@ -997,6 +997,7 @@ define_class!(
         fn did_commit_navigation(&self, web_view: &WKWebView, navigation: Option<&WKNavigation>) {
             security::navigation_changed(web_view, navigation);
             self.cancel_held_dialogs(web_view);
+            crate::prompts::forget_page_dialogs(web_view);
             crate::page_url::did_commit(web_view);
             crate::agent::page_committed(web_view);
             self.forget_restoring_on_commit(web_view, navigation);
@@ -3522,6 +3523,7 @@ impl WindowController {
         crate::swipe::notify(web_view, &crate::swipe::Event::Closed);
         security::forget(web_view);
         self.cancel_held_dialogs(web_view);
+        crate::prompts::forget_page_dialogs(web_view);
         crate::https_only::forget(web_view);
         crate::notifications::forget_page(web_view);
         self.ivars()

@@ -49,12 +49,13 @@ privacy-clear-all-time = 全部
 
 privacy-page-alert-title = 来自此页面的消息
 privacy-page-alert-title-host = 来自“{ $host }”的消息
+privacy-page-dialog-stop = 停止此页面的对话框
 privacy-login = 登录
 privacy-login-title = 登录 { $host }
 privacy-login-user-name = 用户名
 privacy-login-password = 密码
 privacy-login-required = 需要登录。
-privacy-login-required-realm = 需要登录“{ $realm }”。
+privacy-login-server-text = 服务器提供的文字：“{ $text }”
 privacy-login-failed = 用户名或密码不正确。
 privacy-login-not-encrypted = 此连接未加密，你的密码可能会被截获。
 

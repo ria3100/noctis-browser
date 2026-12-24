@@ -48,12 +48,13 @@ privacy-clear-all-time = すべて
 
 privacy-page-alert-title = このページからのメッセージ
 privacy-page-alert-title-host = 「{ $host }」からのメッセージ
+privacy-page-dialog-stop = このページのダイアログを止める
 privacy-login = ログイン
 privacy-login-title = { $host } にログイン
 privacy-login-user-name = ユーザー名
 privacy-login-password = パスワード
 privacy-login-required = ログインが必要です。
-privacy-login-required-realm = 「{ $realm }」へのログインが必要です。
+privacy-login-server-text = サーバーからの文: 「{ $text }」
 privacy-login-failed = ユーザー名またはパスワードが正しくありません。
 privacy-login-not-encrypted = この接続は暗号化されていないため、パスワードが盗み見られるおそれがあります。
 
