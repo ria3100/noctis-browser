@@ -11,8 +11,8 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSEvent, NSEventPhase, NSMenu, NSMenuItem, NSResponder, NSUserInterfaceItemIdentification,
-    NSView,
+    NSEvent, NSEventPhase, NSEventType, NSMenu, NSMenuItem, NSResponder,
+    NSUserInterfaceItemIdentification, NSView,
 };
 use objc2_foundation::{NSError, NSObject, NSRect, NSString};
 use objc2_web_kit::{WKWebView, WKWebViewConfiguration};
@@ -37,12 +37,14 @@ define_class!(
     pub(crate) struct PageWebView;
 
     impl PageWebView {
-        /// When focused while in Split View, make this pane the active tab.
+        /// When the user focuses it (a click in it or a key such as Tab) while in Split View,
+        /// make this pane the active tab.
         #[unsafe(method(becomeFirstResponder))]
         fn become_first_responder(&self) -> bool {
             // SAFETY: Calls WKWebView's implementation (no arguments, returns BOOL).
             let accepted: bool = unsafe { msg_send![super(self), becomeFirstResponder] };
             if accepted
+                && is_focused_by_user(self)
                 && let Some(controller) = self.window().and_then(|w| controller_for_window(&w))
             {
                 controller.focus_split_web_view(self);
@@ -91,8 +93,55 @@ impl PageWebView {
         let this: Retained<Self> = unsafe {
             msg_send![Self::alloc(mtm), initWithFrame: frame, configuration: configuration]
         };
-        Retained::into_super(this)
+        let web_view = Retained::into_super(this);
+        crate::webkit::suppress_page_focus(&web_view);
+        web_view
     }
+}
+
+/// Seconds an event stays the reason for a focus change.
+const USER_EVENT_MAX_AGE: f64 = 1.0;
+
+/// The event behind a focus change, as far as it matters.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FocusEvent {
+    /// A mouse button pressed inside the view.
+    PressInside,
+    /// A mouse button pressed elsewhere.
+    PressOutside,
+    Key,
+    Other,
+}
+
+fn focuses_by_user(event: FocusEvent, age: f64) -> bool {
+    matches!(event, FocusEvent::PressInside | FocusEvent::Key) && age <= USER_EVENT_MAX_AGE
+}
+
+/// Whether the event being handled is the user's click in `view` or key press in its window.
+fn is_focused_by_user(view: &NSView) -> bool {
+    let mtm = view.mtm();
+    let Some(event) = objc2_app_kit::NSApplication::sharedApplication(mtm).currentEvent() else {
+        return false;
+    };
+    let same_window = event
+        .window(mtm)
+        .zip(view.window())
+        .is_some_and(|(a, b)| crate::ui::is_same_object(&*a, &*b));
+    let kind = match event.r#type() {
+        _ if !same_window => FocusEvent::Other,
+        NSEventType::LeftMouseDown | NSEventType::RightMouseDown | NSEventType::OtherMouseDown => {
+            let point = view.convertPoint_fromView(event.locationInWindow(), None);
+            if view.mouse_inRect(point, view.bounds()) {
+                FocusEvent::PressInside
+            } else {
+                FocusEvent::PressOutside
+            }
+        }
+        NSEventType::KeyDown => FocusEvent::Key,
+        _ => FocusEvent::Other,
+    };
+    let age = objc2_foundation::NSProcessInfo::processInfo().systemUptime() - event.timestamp();
+    focuses_by_user(kind, age)
 }
 
 impl WindowController {
@@ -264,5 +313,28 @@ impl WindowController {
             )));
         });
         web_view.evaluate_script("String(window.getSelection() || '')", Some(&completion));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FocusEvent, focuses_by_user};
+
+    #[test]
+    fn only_the_users_click_or_key_switches_panes() {
+        assert!(focuses_by_user(FocusEvent::PressInside, 0.0));
+        assert!(focuses_by_user(FocusEvent::Key, 0.2));
+        assert!(
+            !focuses_by_user(FocusEvent::PressOutside, 0.0),
+            "click elsewhere"
+        );
+        assert!(
+            !focuses_by_user(FocusEvent::Other, 0.0),
+            "no user event (page script)"
+        );
+        assert!(
+            !focuses_by_user(FocusEvent::PressInside, 5.0),
+            "an old click"
+        );
     }
 }

@@ -239,27 +239,37 @@ pub(crate) fn set_muted(web_view: &WKWebView, muted: bool) {
     }
 }
 
-/// Toggles private API settings for web views the agent operates in the background.
+/// Keeps the page's own focus changes (`focus()`, `autofocus`) from making the web view the
+/// window's first responder, so a page can't take the keyboard from another field, pane or tab.
+/// Clicks, the Tab key and Noctis itself still move the first responder; within a web view that
+/// already has it, the page moves focus as usual. Set on every tab and never lifted. Private
+/// `_setShouldSuppressFirstResponderChanges:`; does nothing where unavailable.
+pub(crate) fn suppress_page_focus(web_view: &WKWebView) {
+    // SAFETY: Checked with respondsToSelector:, then calls a method taking a single BOOL.
+    unsafe {
+        let responds: bool =
+            msg_send![web_view, respondsToSelector: sel!(_setShouldSuppressFirstResponderChanges:)];
+        if responds {
+            let _: () = msg_send![web_view, _setShouldSuppressFirstResponderChanges: true];
+        }
+    }
+}
+
+/// Toggles private API settings for web views the agent operates in the background: disabling
+/// `_setWindowOcclusionDetectionEnabled:` keeps work from being throttled while occluded. Page
+/// focus stays suppressed either way (`suppress_page_focus`).
 ///
-/// - Disabling `_setWindowOcclusionDetectionEnabled:` keeps work from being throttled while occluded.
-/// - Enabling `_setShouldSuppressFirstResponderChanges:` keeps in-page focus changes from stealing
-///   the window's first responder (e.g. a field the user is typing in).
-///
-/// Does nothing where unavailable (it still works, but slower while hidden and may steal focus).
+/// Does nothing where unavailable (it still works, but slower while hidden).
 pub(crate) fn set_agent_operating(web_view: &WKWebView, operating: bool) {
-    // SAFETY: Checked with respondsToSelector:, then calls methods taking a single BOOL.
+    // SAFETY: Checked with respondsToSelector:, then calls a method taking a single BOOL.
     unsafe {
         let responds: bool =
             msg_send![web_view, respondsToSelector: sel!(_setWindowOcclusionDetectionEnabled:)];
         if responds {
             let _: () = msg_send![web_view, _setWindowOcclusionDetectionEnabled: !operating];
         }
-        let responds: bool =
-            msg_send![web_view, respondsToSelector: sel!(_setShouldSuppressFirstResponderChanges:)];
-        if responds {
-            let _: () = msg_send![web_view, _setShouldSuppressFirstResponderChanges: operating];
-        }
     }
+    suppress_page_focus(web_view);
 }
 
 /// Whether [`frame_tree`] is available (private `_frames:`).

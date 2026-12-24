@@ -1032,6 +1032,7 @@ define_class!(
                 self.continue_translation(tab);
                 self.check_page_language(tab);
             }
+            self.focus_page_if_nothing_focused(web_view);
             self.fetch_favicon(web_view);
             self.check_password_field(web_view);
             self.reject_cookie_consent(web_view);
@@ -3597,6 +3598,23 @@ pub(crate) fn choose_theme(mtm: MainThreadMarker, theme: Theme) {
 }
 
 impl WindowController {
+    /// Gives the shown page the keyboard when nothing in the window has it, as the page's own
+    /// `autofocus` would; it can't take the keyboard itself (`webkit::suppress_page_focus`).
+    fn focus_page_if_nothing_focused(&self, web_view: &WKWebView) {
+        let Some(window) = self.ivars().window.get() else {
+            return;
+        };
+        let is_active = self
+            .active_web_view()
+            .is_some_and(|active| is_same_object(&*active, web_view));
+        let nothing_focused = window
+            .firstResponder()
+            .is_none_or(|responder| is_same_object(&*responder, &***window));
+        if is_active && nothing_focused {
+            window.makeFirstResponder(Some(web_view));
+        }
+    }
+
     /// Focuses `web_view` once the key being handled (Return in the address bar) is done;
     /// otherwise the same key reaches an autofocused input on the page and submits the form.
     pub(crate) fn focus_page_after_key(&self, web_view: &WKWebView) {
