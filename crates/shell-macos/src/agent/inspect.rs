@@ -13,7 +13,7 @@ use block2::RcBlock;
 use noctis_agent::mcp::Content;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2::{MainThreadMarker, msg_send, sel};
+use objc2::{MainThreadMarker, Message, msg_send, sel};
 use objc2_foundation::{NSData, NSError, NSString};
 use objc2_web_kit::{WKContentWorld, WKWebView};
 use serde_json::{Value, json};
@@ -93,6 +93,7 @@ fn reply(call: Call, result: Result<Value, String>) {
 /// The original HTML the server returned, via the private `_getMainResourceDataWithCompletionHandler:`,
 /// using the data already loaded instead of refetching.
 fn page_source(call: Call, web_view: &WKWebView, offset: u64, max: u64) {
+    let target = web_view.retain();
     let url = web_view
         .url()
         .and_then(|u| u.absoluteString())
@@ -113,7 +114,21 @@ fn page_source(call: Call, web_view: &WKWebView, offset: u64, max: u64) {
             return call.finish(Err("could not get the original source; call page_html without source to get the current DOM".into()));
         };
         let text = String::from_utf8_lossy(&data.to_vec()).into_owned();
-        call.text(&slice(&text, &url, offset, max));
+        let url = url.clone();
+        // Secret field values are withheld in the page, which parses the text without running it.
+        run_page_function(
+            &target,
+            &PageCall::SafeSource { text },
+            move |result| match result.and_then(|value| {
+                value
+                    .as_str()
+                    .map(str::to_owned)
+                    .ok_or_else(|| "unexpected result from the page".to_owned())
+            }) {
+                Ok(text) => call.text(&slice(&text, &url, offset, max)),
+                Err(message) => call.finish(Err(message)),
+            },
+        );
     });
     // SAFETY: Private API, checked with respondsToSelector; it takes a single completion handler
     // receiving (NSData *, NSError *) and returns nothing.

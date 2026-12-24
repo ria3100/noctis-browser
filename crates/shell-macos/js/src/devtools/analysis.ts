@@ -3,27 +3,18 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // Summaries of timeline records and heap snapshots, the text replacement script, and redaction of
-// credentials and secret body fields for network reads.
+// credentials and secret body fields for network reads (and the fetch tool).
+
+import {
+  WITHHELD,
+  isCredentialHeader,
+  isHtml,
+  isSecretKey,
+  safeHtmlSource,
+} from "../shared/secret.ts";
 
 const TOP = 10;
 const HEAP_FIELDS = 4;
-// Headers carrying credentials; network reads are not confirmed, so their values are withheld.
-const CREDENTIAL_HEADERS = new Set([
-  "authorization",
-  "proxy-authorization",
-  "cookie",
-  "set-cookie",
-  "x-api-key",
-  "x-auth-token",
-  "x-csrf-token",
-  "x-xsrf-token",
-]);
-const WITHHELD = "(withheld)";
-// Body fields (JSON keys, form names) whose values are withheld, such as a login form's password.
-const SECRET_KEY =
-  /pass(word|wd|code)?$|^pwd$|secret|token|otp|cvc|cvv|csc|card.?num|cc.?num|security.?code|api.?key|credential|session.?id/i;
-const FORM_BODY = /^[^=&\s]+=[^&]*(&[^=&\s]+=[^&]*)*$/;
-
 interface TimelineRecord {
   type?: string;
   startTime?: number;
@@ -155,45 +146,118 @@ export const redactHeaders = (
   Object.fromEntries(
     Object.entries(headers).map(([name, value]) => [
       name,
-      CREDENTIAL_HEADERS.has(name.toLowerCase()) ? WITHHELD : value,
+      isCredentialHeader(name) ? WITHHELD : value,
     ]),
   );
 
+/** A header's value by case-insensitive name. */
+export const headerValue = (headers: Record<string, string> | undefined, name: string): string =>
+  Object.entries(headers ?? {}).find(([key]) => key.toLowerCase() === name)?.[1] ?? "";
+
+/** The value with everything under a secret key withheld, or the same value if nothing is. */
 const redactValue = (value: unknown): unknown => {
-  if (Array.isArray(value)) return value.map(redactValue);
+  if (Array.isArray(value)) {
+    const items = value.map(redactValue);
+    return items.some((item, index) => item !== value[index]) ? items : value;
+  }
   if (value && typeof value === "object") {
-    return Object.fromEntries(
-      Object.entries(value).map(([key, inner]) => [
-        key,
-        SECRET_KEY.test(key) && (typeof inner === "string" || typeof inner === "number")
-          ? WITHHELD
-          : redactValue(inner),
-      ]),
-    );
+    let changed = false;
+    const entries = Object.entries(value).map(([key, inner]) => {
+      const redacted =
+        isSecretKey(key) && inner !== null && inner !== "" ? WITHHELD : redactValue(inner);
+      if (redacted !== inner) changed = true;
+      return [key, redacted];
+    });
+    return changed ? Object.fromEntries(entries) : value;
   }
   return value;
 };
 
-// Withholds secret fields of a JSON or form-encoded body; other bodies are returned as is.
-export const redactBody = (body: string): string => {
-  const trimmed = body.trim();
-  if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
-    try {
-      return JSON.stringify(redactValue(JSON.parse(trimmed)));
-    } catch {
-      return body;
-    }
+// Prefixes that keep a JSON response from running as a script.
+const JSON_GUARD = /^\s*(\)\]\}'?,?|while\s*\(\s*1\s*\)\s*;|for\s*\(\s*;\s*;\s*\)\s*;)\s*/;
+const FORM_BODY = /^[^=&\s]+=[^&]*(&[^=&\s]+=[^&]*)*$/;
+// A secret-like name used as a key in text that could not be parsed.
+const SECRET_MENTION =
+  /(pass(word|wd|phrase|code)?|pwd|secret|token|api.?key|session.?id|csrf|xsrf|credential|cvc|cvv|card.?number|otp)["'\]]?\s*[:=]/i;
+// Code and style sheets: their text names variables, not submitted values.
+const CODE_TYPE = /javascript|ecmascript|css|wasm/i;
+
+const unparsed = (body: string, type: string): string =>
+  !CODE_TYPE.test(type) && SECRET_MENTION.test(body)
+    ? `${WITHHELD} the body could not be parsed and names secret-like fields`
+    : body;
+
+const redactJson = (body: string): string | null => {
+  const guard = JSON_GUARD.exec(body)?.[0] ?? "";
+  const rest = body.slice(guard.length).trim();
+  if (!rest.startsWith("{") && !rest.startsWith("[")) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rest);
+  } catch {
+    return null;
   }
-  if (!FORM_BODY.test(trimmed)) return body;
-  const params = new URLSearchParams(trimmed);
+  const redacted = redactValue(parsed);
+  return redacted === parsed ? body : guard + JSON.stringify(redacted);
+};
+
+const redactForm = (body: string): string => {
+  const params = new URLSearchParams(body.trim());
   let changed = false;
   for (const key of new Set(params.keys())) {
-    if (SECRET_KEY.test(key)) {
+    if (isSecretKey(key)) {
       params.set(key, WITHHELD);
       changed = true;
     }
   }
   return changed ? params.toString() : body;
+};
+
+// Parts of a multipart body; a part's name comes from its Content-Disposition.
+const redactMultipart = (body: string, boundary: string): string | null => {
+  const delimiter = `--${boundary}`;
+  if (!body.includes(delimiter)) return null;
+  const parts = body.split(delimiter);
+  let changed = false;
+  const redacted = parts.map((part, index) => {
+    if (index === 0 || part.startsWith("--")) return part;
+    const split = part.search(/\r?\n\r?\n/);
+    if (split < 0) return part;
+    const head = part.slice(0, split);
+    const separator = /\r?\n\r?\n/.exec(part.slice(split))?.[0] ?? "\n\n";
+    const content = part.slice(split + separator.length);
+    const name = /\bname="([^"]*)"/i.exec(head)?.[1] ?? "";
+    const type = /^content-type:\s*(.+)$/im.exec(head)?.[1] ?? "";
+    const ending = /\r?\n$/.exec(content)?.[0] ?? "";
+    const value = content.slice(0, content.length - ending.length);
+    const next = isSecretKey(name) && value !== "" ? WITHHELD : redactBody(value, type);
+    if (next === value) return part;
+    changed = true;
+    return head + separator + next + ending;
+  });
+  return changed ? redacted.join(delimiter) : body;
+};
+
+/**
+ * A request or response body with secret values withheld: secret fields of JSON, form and
+ * multipart bodies, and secret input values in HTML. A body with nothing to withhold comes back
+ * unchanged, as does a body that cannot be parsed unless it names secret-like fields.
+ */
+export const redactBody = (body: string, contentType = ""): string => {
+  const type = contentType.toLowerCase();
+  const boundary =
+    /boundary="?([^";]+)"?/i.exec(contentType)?.[1] ??
+    /^--([^\r\n]{1,200})\r?\n[Cc]ontent-[Dd]isposition/.exec(body)?.[1] ??
+    null;
+  if (boundary) {
+    const multipart = redactMultipart(body, boundary);
+    if (multipart !== null) return multipart;
+  }
+  if (isHtml(body, type)) return safeHtmlSource(body);
+  const json = redactJson(body);
+  if (json !== null) return json;
+  if (/x-www-form-urlencoded/.test(type) || FORM_BODY.test(body.trim())) return redactForm(body);
+  return unparsed(body, type);
 };
 
 interface HarHeader {
@@ -203,23 +267,25 @@ interface HarHeader {
 interface HarMessage {
   headers?: HarHeader[];
   cookies?: unknown[];
-  postData?: { text?: string; params?: { name: string; value?: string }[] };
-  content?: { text?: string; encoding?: string };
+  postData?: { text?: string; mimeType?: string; params?: { name: string; value?: string }[] };
+  content?: { text?: string; mimeType?: string; encoding?: string };
 }
 
 const redactHarMessage = (message: HarMessage | undefined): void => {
   if (!message) return;
   for (const header of message.headers ?? []) {
-    if (CREDENTIAL_HEADERS.has(header.name.toLowerCase())) header.value = WITHHELD;
+    if (isCredentialHeader(header.name)) header.value = WITHHELD;
   }
   if (message.cookies) message.cookies = [];
   const post = message.postData;
-  if (post?.text) post.text = redactBody(post.text);
+  if (post?.text) post.text = redactBody(post.text, post.mimeType);
   for (const param of post?.params ?? []) {
-    if (SECRET_KEY.test(param.name)) param.value = WITHHELD;
+    if (isSecretKey(param.name)) param.value = WITHHELD;
   }
   const content = message.content;
-  if (content?.text && content.encoding !== "base64") content.text = redactBody(content.text);
+  if (content?.text && content.encoding !== "base64") {
+    content.text = redactBody(content.text, content.mimeType);
+  }
 };
 
 // Withholds credential headers and cookies in a HAR archive, in place.

@@ -4,6 +4,7 @@
 
 import type { WaitCondition } from "../generated/WaitCondition.ts";
 import type { WaitState } from "../generated/WaitState.ts";
+import { checkSelector } from "../shared/secret.ts";
 import { clean } from "../shared/text.ts";
 import { label, role, visible } from "./outline.ts";
 
@@ -33,6 +34,7 @@ export const urlMatches = (pattern: string, href: string): boolean => {
 const elements = (c: WaitCondition): Element[] => {
   let list: Element[] = [];
   if (c.selector) {
+    checkSelector(c.selector);
     try {
       list = Array.from(document.querySelectorAll(c.selector));
     } catch (e) {

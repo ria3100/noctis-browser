@@ -4,6 +4,7 @@
 
 // Durable descriptions of elements, so recorded flows can find them again on a later visit.
 import type { Locator } from "../generated/Locator.ts";
+import { checkSelector } from "../shared/secret.ts";
 import { clean } from "../shared/text.ts";
 import { label, role, visible } from "./outline.ts";
 import { element, remember } from "./refs.ts";
@@ -54,6 +55,7 @@ const candidates = (): HTMLElement[] =>
 
 /** A ref for the element the locator describes; role and name first, then the CSS path, then text. */
 export const resolve = (locator: Locator): string => {
+  if (locator.selector) checkSelector(locator.selector);
   if (locator.role) {
     const name = locator.name ?? "";
     const matches = candidates().filter((el) => role(el) === locator.role && label(el) === name);

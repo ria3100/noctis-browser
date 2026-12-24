@@ -180,6 +180,10 @@ pub(crate) enum PageCall {
         selector: String,
         limit: u32,
     },
+    /// HTML text with the values of secret fields replaced.
+    SafeSource {
+        text: String,
+    },
     Inspect {
         #[serde(rename = "ref")]
         reference: Option<String>,

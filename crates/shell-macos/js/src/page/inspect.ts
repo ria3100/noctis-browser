@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // Web Inspector-like reads: HTML, element search and details, and resource timing.
-import { isSecretField, safeOuterHTML } from "../shared/secret.ts";
+import { checkSelector, isSecretField, safeOuterHTML } from "../shared/secret.ts";
 import { clean } from "../shared/text.ts";
 import { visible } from "./outline.ts";
 import { remember, target } from "./refs.ts";
@@ -95,6 +95,7 @@ const brief = (el: Element) => {
 };
 
 export const find = (selector: string, limit: number) => {
+  checkSelector(selector);
   const all = document.querySelectorAll(selector);
   const max = Math.min(Math.max(1, limit | 0 || 50), 200);
   return { total: all.length, matches: Array.from(all).slice(0, max).map(brief) };

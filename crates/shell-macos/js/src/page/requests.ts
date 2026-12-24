@@ -5,9 +5,13 @@
 import type { ActionDone } from "../generated/ActionDone.ts";
 import type { Rect } from "../generated/Rect.ts";
 import type { UploadFile } from "../generated/UploadFile.ts";
+import { redactBody } from "../devtools/analysis.ts";
 import { element, target } from "./refs.ts";
 
-/** Fetch with the page's cookies and CORS rules; the body is returned only for text responses. */
+/**
+ * Fetch with the page's cookies and CORS rules; the body is returned only for text responses, with
+ * secret values withheld as in network reads.
+ */
 export const request = async (
   url: string,
   method: string,
@@ -27,7 +31,11 @@ export const request = async (
     !type ||
     /^(text\/|application\/(json|xml|javascript|x-www-form-urlencoded))|\+(json|xml)\b/i.test(type);
   const text =
-    method === "HEAD" ? "" : textual ? await response.text() : `(binary response: ${type})`;
+    method === "HEAD"
+      ? ""
+      : textual || /html/i.test(type)
+        ? redactBody(await response.text(), type)
+        : `(binary response: ${type})`;
   return {
     status: response.status,
     status_text: response.statusText,

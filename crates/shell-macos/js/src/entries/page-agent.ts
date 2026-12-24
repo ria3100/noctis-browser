@@ -25,6 +25,7 @@ import { locate, resolve } from "../page/locator.ts";
 import { snapshot } from "../page/outline.ts";
 import { drop, rect, request, settle, upload } from "../page/requests.ts";
 import { risk } from "../page/risk.ts";
+import { safeHtmlSource, watchPasswordFields } from "../shared/secret.ts";
 import { waitFor } from "../page/wait.ts";
 
 type Name = PageCall["fn"];
@@ -66,6 +67,7 @@ const handlers: Handlers = {
   scroll: (a) => scroll(a.direction, a.ref),
   html: (a) => html(a.ref, a.selector, a.offset, a.max),
   find: (a) => find(a.selector, a.limit),
+  safe_source: (a) => safeHtmlSource(a.text),
   inspect: (a) => inspect(a.ref, a.selector, a.styles),
   network: (a) => network(a.filter, a.type, a.limit),
   request: (a) => request(a.url, a.method, a.headers, a.body, a.max),
@@ -73,6 +75,7 @@ const handlers: Handlers = {
 };
 
 const call = (c: PageCall): unknown => {
+  watchPasswordFields();
   const handler = handlers[c.fn] as (args: unknown) => unknown;
   return handler("args" in c ? c.args : undefined);
 };

@@ -2,6 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import { checkSelector } from "../shared/secret.ts";
+
 // Element refs (e1, e2, ...) are stable per element across snapshots and exist only in the
 // agent content world.
 const refs = new Map<string, WeakRef<Element>>();
@@ -36,6 +38,7 @@ export const element = (ref: string): HTMLElement => {
 export const target = (ref: string | null, selector: string | null): HTMLElement | null => {
   if (ref) return element(ref);
   if (selector) {
+    checkSelector(selector);
     const el = document.querySelector(selector);
     if (!el) throw new Error(`no element matches ${selector}`);
     return el as HTMLElement;

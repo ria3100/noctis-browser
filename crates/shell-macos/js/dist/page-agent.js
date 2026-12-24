@@ -22,6 +22,252 @@
 		while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
 		return el;
 	};
+	// src/shared/secret.ts
+	const WITHHELD = "(withheld)";
+	const HIDDEN = "(hidden)";
+	const SECRET_AUTOCOMPLETE = {
+		"current-password": "password",
+		"new-password": "password",
+		"one-time-code": "code",
+		"cc-number": "card",
+		"cc-csc": "card",
+		"cc-exp": "card",
+		"cc-exp-month": "card",
+		"cc-exp-year": "card"
+	};
+	/** The words of a name: `user[newPassword2]` gives user, new, password, 2. */
+	const nameWords = (name) => name.normalize("NFKC").replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2").replace(/(\p{Lu}+)(\p{Lu}\p{Ll})/gu, "$1 $2").replace(/(\p{L})(\p{N})/gu, "$1 $2").replace(/(\p{N})(\p{L})/gu, "$1 $2").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+	const FIELD_WORDS = {
+		password: "password",
+		passwd: "password",
+		passphrase: "password",
+		pwd: "password",
+		pass: "password",
+		pin: "password",
+		pincode: "password",
+		passcode: "code",
+		otp: "code",
+		totp: "code",
+		cvc: "card",
+		cvv: "card",
+		csc: "card",
+		cardnumber: "card",
+		cardnum: "card",
+		ccnumber: "card",
+		ccnum: "card",
+		ccexp: "card",
+		cardexpiry: "card",
+		expmonth: "card",
+		expyear: "card"
+	};
+	const FIELD_PAIRS = [
+		[
+			"card",
+			[
+				"number",
+				"num",
+				"no",
+				"exp",
+				"expiry",
+				"expiration",
+				"cvc",
+				"cvv",
+				"code"
+			],
+			"card"
+		],
+		[
+			"cc",
+			[
+				"number",
+				"num",
+				"exp",
+				"expiry",
+				"expiration",
+				"csc",
+				"cvc",
+				"cvv"
+			],
+			"card"
+		],
+		[
+			"exp",
+			[
+				"month",
+				"year",
+				"date"
+			],
+			"card"
+		],
+		[
+			"expiry",
+			[
+				"month",
+				"year",
+				"date"
+			],
+			"card"
+		],
+		[
+			"expiration",
+			[
+				"month",
+				"year",
+				"date"
+			],
+			"card"
+		],
+		[
+			"security",
+			["code"],
+			"card"
+		],
+		[
+			"one",
+			["time"],
+			"code"
+		],
+		[
+			"verification",
+			["code"],
+			"code"
+		]
+	];
+	/** The kind of secret a form field's name or id marks, if any. */
+	const secretNameKind = (name) => {
+		const words = nameWords(name);
+		if (words.length === 1 && words[0] === "card") return "card";
+		for (const [index, word] of words.entries()) {
+			const single = FIELD_WORDS[word];
+			if (single) return single;
+			const next = words[index + 1];
+			const pair = next === void 0 ? void 0 : FIELD_PAIRS.find(([first, seconds]) => first === word && seconds.includes(next));
+			if (pair) return pair[2];
+		}
+		return null;
+	};
+	const KEY_WORDS = /* @__PURE__ */ new Set([
+		"secret",
+		"secrets",
+		"token",
+		"tokens",
+		"credential",
+		"credentials",
+		"apikey",
+		"apikeys",
+		"accesstoken",
+		"refreshtoken",
+		"idtoken",
+		"authtoken",
+		"csrftoken",
+		"xsrftoken",
+		"sessionid",
+		"sessiontoken",
+		"clientsecret",
+		"privatekey",
+		"signature",
+		"csrf",
+		"xsrf",
+		"authorization"
+	]);
+	const KEY_PAIRS = [
+		["api", ["key", "keys"]],
+		["private", ["key"]],
+		["secret", ["key"]],
+		["access", ["key"]],
+		["signing", ["key"]],
+		["session", [
+			"id",
+			"key",
+			"token"
+		]],
+		["auth", ["code", "key"]]
+	];
+	/** Whether a JSON key or form field name holds a secret; its whole value is withheld. */
+	const isSecretKey = (name) => {
+		if (secretNameKind(name)) return true;
+		const words = nameWords(name);
+		return words.some((word, index) => {
+			if (KEY_WORDS.has(word)) return true;
+			const next = words[index + 1];
+			return next !== void 0 && KEY_PAIRS.some(([first, seconds]) => first === word && seconds.includes(next));
+		});
+	};
+	const formerPasswords = /* @__PURE__ */ new WeakSet();
+	let watched = null;
+	const watch = (doc) => {
+		if (watched === doc || typeof MutationObserver === "undefined" || !doc.documentElement) return;
+		watched = doc;
+		for (const input of doc.querySelectorAll("input")) if (input.type === "password") formerPasswords.add(input);
+		new MutationObserver((records) => {
+			for (const record of records) if (record.oldValue?.toLowerCase() === "password") formerPasswords.add(record.target);
+		}).observe(doc.documentElement, {
+			attributes: true,
+			attributeFilter: ["type"],
+			attributeOldValue: true,
+			subtree: true
+		});
+	};
+	/** Starts remembering the page's password fields, so that they stay secret if shown as text. */
+	const watchPasswordFields = () => {
+		if (typeof document !== "undefined") watch(document);
+	};
+	/** The kind of secret a form field holds, judged by its type, autocomplete and name. */
+	const secretKind = (el) => {
+		if (!(el instanceof HTMLInputElement)) return null;
+		if (el.ownerDocument === document) watch(document);
+		if (el.type === "password") {
+			formerPasswords.add(el);
+			return "password";
+		}
+		if (formerPasswords.has(el)) return "password";
+		for (const token of (el.getAttribute("autocomplete") || "").toLowerCase().split(/\s+/)) {
+			const kind = SECRET_AUTOCOMPLETE[token];
+			if (kind) return kind;
+		}
+		return secretNameKind(el.name) ?? secretNameKind(el.id);
+	};
+	const isSecretField = (el) => secretKind(el) !== null;
+	/** outerHTML with the value attribute of secret fields replaced. */
+	const safeOuterHTML = (el) => {
+		const inputs = (root) => root instanceof HTMLInputElement ? [root] : Array.from(root.querySelectorAll("input"));
+		const original = inputs(el);
+		if (!original.some((i) => isSecretField(i) && i.hasAttribute("value"))) return el.outerHTML;
+		const copy = el.cloneNode(true);
+		const copied = inputs(copy);
+		original.forEach((input, index) => {
+			if (isSecretField(input)) copied[index]?.setAttribute("value", HIDDEN);
+		});
+		return copy.outerHTML;
+	};
+	const HTML_START = /^\s*(<!--[\s\S]*?-->\s*)*<(!doctype|html|head|body|form|input|div|span|meta|title|link|script|style|table|main|section|header|nav|p)[\s>/]/i;
+	/** Whether a text body is HTML, by its MIME type or how it starts. */
+	const isHtml = (text, mimeType = "") => /\bhtml\b/i.test(mimeType) || HTML_START.test(text.replace(/^\uFEFF/, ""));
+	/**
+	* HTML text with the value attribute of secret fields replaced. DOMParser builds an inert
+	* document: its scripts do not run and its images do not load. Text without such values comes
+	* back unchanged.
+	*/
+	const safeHtmlSource = (text) => {
+		if (!/<input/i.test(text) || typeof DOMParser === "undefined") return text;
+		const doc = new DOMParser().parseFromString(text, "text/html");
+		const secrets = Array.from(doc.querySelectorAll("input")).filter((input) => input.hasAttribute("value") && isSecretField(input));
+		if (secrets.length === 0) return text;
+		for (const input of secrets) input.setAttribute("value", HIDDEN);
+		const d = doc.doctype;
+		return (d ? `<!DOCTYPE ${d.name}${d.publicId ? ` PUBLIC "${d.publicId}"` : ""}${d.systemId ? ` "${d.systemId}"` : ""}>\n` : "") + doc.documentElement.outerHTML;
+	};
+	const decodeCss = (selector) => selector.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\\([0-9a-f]{1,6})\s?/gi, (_, hex) => String.fromCodePoint(Math.min(Number.parseInt(hex, 16), 1114111) || 65533)).replace(/\\(.)/g, "$1");
+	/** Whether a selector tests the value attribute. */
+	const testsValueAttribute = (selector) => /\[\s*(?:[\w*-]*\|)?value\s*(?:[~|^$*]?=|\])/i.test(decodeCss(selector));
+	/**
+	* Refuses a selector that tests the value attribute on a page where a secret field has one: its
+	* matches, their count or a `:has` around them would tell the value.
+	*/
+	const checkSelector = (selector, root = document) => {
+		if (!testsValueAttribute(selector)) return;
+		if (Array.from(root.querySelectorAll("input[value]")).some(isSecretField)) throw new Error("selectors that test the value attribute cannot be used on this page, which has password, card or one-time-code fields; select by other attributes");
+	};
 	// src/page/refs.ts
 	const refs = /* @__PURE__ */ new Map();
 	const refOf = /* @__PURE__ */ new WeakMap();
@@ -49,6 +295,7 @@
 	const target = (ref, selector) => {
 		if (ref) return element(ref);
 		if (selector) {
+			checkSelector(selector);
 			const el = document.querySelector(selector);
 			if (!el) throw new Error(`no element matches ${selector}`);
 			return el;
@@ -540,48 +787,6 @@
 			};
 		})
 	});
-	// src/shared/secret.ts
-	const SECRET_AUTOCOMPLETE = /* @__PURE__ */ new Set([
-		"current-password",
-		"new-password",
-		"one-time-code",
-		"cc-number",
-		"cc-csc",
-		"cc-exp",
-		"cc-exp-month",
-		"cc-exp-year"
-	]);
-	const SECRET_NAME = /card.?num|cc.?num|cvc|cvv|csc|security.?code|otp|one.?time|totp|passcode|verification.?code/i;
-	const CARD_NAME = /card|cc.?num|cc.?exp|cvc|cvv|csc/i;
-	/** The kind of secret a form field holds, judged by its type, autocomplete and name. */
-	const secretKind = (el) => {
-		if (!(el instanceof HTMLInputElement)) return null;
-		if (el.type === "password") return "password";
-		const tokens = (el.getAttribute("autocomplete") || "").toLowerCase().split(/\s+/);
-		if (tokens.some((t) => t.startsWith("cc-"))) return "card";
-		if (tokens.some((t) => t.endsWith("-password"))) return "password";
-		if (tokens.includes("one-time-code")) return "code";
-		const name = `${el.name} ${el.id}`;
-		if (CARD_NAME.test(name)) return "card";
-		return SECRET_NAME.test(name) ? "code" : null;
-	};
-	const isSecretField = (el) => {
-		if (!(el instanceof HTMLInputElement)) return false;
-		if (el.type === "password") return true;
-		return (el.getAttribute("autocomplete") || "").toLowerCase().split(/\s+/).some((t) => SECRET_AUTOCOMPLETE.has(t)) || SECRET_NAME.test(`${el.name} ${el.id}`);
-	};
-	/** outerHTML with the value attribute of secret fields replaced. */
-	const safeOuterHTML = (el) => {
-		const inputs = (root) => root instanceof HTMLInputElement ? [root] : Array.from(root.querySelectorAll("input"));
-		const original = inputs(el);
-		if (!original.some((i) => isSecretField(i) && i.hasAttribute("value"))) return el.outerHTML;
-		const copy = el.cloneNode(true);
-		const copied = inputs(copy);
-		original.forEach((input, index) => {
-			if (isSecretField(input)) copied[index]?.setAttribute("value", "(hidden)");
-		});
-		return copy.outerHTML;
-	};
 	// src/shared/text.ts
 	/** Collapses whitespace and cuts to `max` characters with an ellipsis. */
 	const clean = (text, max = 80) => {
@@ -822,6 +1027,7 @@
 		};
 	};
 	const find = (selector, limit) => {
+		checkSelector(selector);
 		const all = document.querySelectorAll(selector);
 		const max = Math.min(Math.max(1, limit | 0 || 50), 200);
 		return {
@@ -968,6 +1174,7 @@
 	const candidates = () => Array.from(document.querySelectorAll("body *")).filter(visible);
 	/** A ref for the element the locator describes; role and name first, then the CSS path, then text. */
 	const resolve = (locator) => {
+		if (locator.selector) checkSelector(locator.selector);
 		if (locator.role) {
 			const name = locator.name ?? "";
 			const matches = candidates().filter((el) => role(el) === locator.role && label(el) === name);
@@ -990,8 +1197,97 @@
 		}
 		throw new Error(`could not find the element (${locator.role ?? "element"} "${locator.name ?? locator.text ?? ""}")`);
 	};
+	// src/devtools/analysis.ts
+	/** The value with everything under a secret key withheld, or the same value if nothing is. */
+	const redactValue = (value) => {
+		if (Array.isArray(value)) {
+			const items = value.map(redactValue);
+			return items.some((item, index) => item !== value[index]) ? items : value;
+		}
+		if (value && typeof value === "object") {
+			let changed = false;
+			const entries = Object.entries(value).map(([key, inner]) => {
+				const redacted = isSecretKey(key) && inner !== null && inner !== "" ? WITHHELD : redactValue(inner);
+				if (redacted !== inner) changed = true;
+				return [key, redacted];
+			});
+			return changed ? Object.fromEntries(entries) : value;
+		}
+		return value;
+	};
+	const JSON_GUARD = /^\s*(\)\]\}'?,?|while\s*\(\s*1\s*\)\s*;|for\s*\(\s*;\s*;\s*\)\s*;)\s*/;
+	const FORM_BODY = /^[^=&\s]+=[^&]*(&[^=&\s]+=[^&]*)*$/;
+	const SECRET_MENTION = /(pass(word|wd|phrase|code)?|pwd|secret|token|api.?key|session.?id|csrf|xsrf|credential|cvc|cvv|card.?number|otp)["'\]]?\s*[:=]/i;
+	const CODE_TYPE = /javascript|ecmascript|css|wasm/i;
+	const unparsed = (body, type) => !CODE_TYPE.test(type) && SECRET_MENTION.test(body) ? `${WITHHELD} the body could not be parsed and names secret-like fields` : body;
+	const redactJson = (body) => {
+		const guard = JSON_GUARD.exec(body)?.[0] ?? "";
+		const rest = body.slice(guard.length).trim();
+		if (!rest.startsWith("{") && !rest.startsWith("[")) return null;
+		let parsed;
+		try {
+			parsed = JSON.parse(rest);
+		} catch {
+			return null;
+		}
+		const redacted = redactValue(parsed);
+		return redacted === parsed ? body : guard + JSON.stringify(redacted);
+	};
+	const redactForm = (body) => {
+		const params = new URLSearchParams(body.trim());
+		let changed = false;
+		for (const key of new Set(params.keys())) if (isSecretKey(key)) {
+			params.set(key, WITHHELD);
+			changed = true;
+		}
+		return changed ? params.toString() : body;
+	};
+	const redactMultipart = (body, boundary) => {
+		const delimiter = `--${boundary}`;
+		if (!body.includes(delimiter)) return null;
+		const parts = body.split(delimiter);
+		let changed = false;
+		const redacted = parts.map((part, index) => {
+			if (index === 0 || part.startsWith("--")) return part;
+			const split = part.search(/\r?\n\r?\n/);
+			if (split < 0) return part;
+			const head = part.slice(0, split);
+			const separator = /\r?\n\r?\n/.exec(part.slice(split))?.[0] ?? "\n\n";
+			const content = part.slice(split + separator.length);
+			const name = /\bname="([^"]*)"/i.exec(head)?.[1] ?? "";
+			const type = /^content-type:\s*(.+)$/im.exec(head)?.[1] ?? "";
+			const ending = /\r?\n$/.exec(content)?.[0] ?? "";
+			const value = content.slice(0, content.length - ending.length);
+			const next = isSecretKey(name) && value !== "" ? WITHHELD : redactBody(value, type);
+			if (next === value) return part;
+			changed = true;
+			return head + separator + next + ending;
+		});
+		return changed ? redacted.join(delimiter) : body;
+	};
+	/**
+	* A request or response body with secret values withheld: secret fields of JSON, form and
+	* multipart bodies, and secret input values in HTML. A body with nothing to withhold comes back
+	* unchanged, as does a body that cannot be parsed unless it names secret-like fields.
+	*/
+	const redactBody = (body, contentType = "") => {
+		const type = contentType.toLowerCase();
+		const boundary = /boundary="?([^";]+)"?/i.exec(contentType)?.[1] ?? /^--([^\r\n]{1,200})\r?\n[Cc]ontent-[Dd]isposition/.exec(body)?.[1] ?? null;
+		if (boundary) {
+			const multipart = redactMultipart(body, boundary);
+			if (multipart !== null) return multipart;
+		}
+		if (isHtml(body, type)) return safeHtmlSource(body);
+		const json = redactJson(body);
+		if (json !== null) return json;
+		if (/x-www-form-urlencoded/.test(type) || FORM_BODY.test(body.trim())) return redactForm(body);
+		return unparsed(body, type);
+	};
 	// src/page/requests.ts
-	/** Fetch with the page's cookies and CORS rules; the body is returned only for text responses. */
+	/**
+	* Fetch with the page's cookies and CORS rules; the body is returned only for text responses, with
+	* secret values withheld as in network reads.
+	*/
 	const request = async (url, method, headers, body, max) => {
 		const response = await fetch(new URL(url, location.href).href, {
 			method,
@@ -1002,7 +1298,7 @@
 		});
 		const type = response.headers.get("content-type") || "";
 		const textual = !type || /^(text\/|application\/(json|xml|javascript|x-www-form-urlencoded))|\+(json|xml)\b/i.test(type);
-		const text = method === "HEAD" ? "" : textual ? await response.text() : `(binary response: ${type})`;
+		const text = method === "HEAD" ? "" : textual || /html/i.test(type) ? redactBody(await response.text(), type) : `(binary response: ${type})`;
 		return {
 			status: response.status,
 			status_text: response.statusText,
@@ -1624,10 +1920,13 @@
 	};
 	const elements = (c) => {
 		let list = [];
-		if (c.selector) try {
-			list = Array.from(document.querySelectorAll(c.selector));
-		} catch (e) {
-			throw new Error(`not a valid CSS selector: ${c.selector}`, { cause: e });
+		if (c.selector) {
+			checkSelector(c.selector);
+			try {
+				list = Array.from(document.querySelectorAll(c.selector));
+			} catch (e) {
+				throw new Error(`not a valid CSS selector: ${c.selector}`, { cause: e });
+			}
 		}
 		if (c.role) {
 			const wanted = c.role.toLowerCase();
@@ -1697,12 +1996,14 @@
 		scroll: (a) => scroll(a.direction, a.ref),
 		html: (a) => html(a.ref, a.selector, a.offset, a.max),
 		find: (a) => find(a.selector, a.limit),
+		safe_source: (a) => safeHtmlSource(a.text),
 		inspect: (a) => inspect(a.ref, a.selector, a.styles),
 		network: (a) => network(a.filter, a.type, a.limit),
 		request: (a) => request(a.url, a.method, a.headers, a.body, a.max),
 		upload: (a) => upload(a.ref, a.files)
 	};
 	const call = (c) => {
+		watchPasswordFields();
 		return (0, handlers[c.fn])("args" in c ? c.args : void 0);
 	};
 	globalThis.__noctisAgent ??= { call };

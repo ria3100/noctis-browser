@@ -12,6 +12,7 @@ import type { MockSpec } from "../generated/MockSpec.ts";
 import type { Overrides } from "../generated/Overrides.ts";
 import type { ResponseQuery } from "../generated/ResponseQuery.ts";
 import {
+  headerValue,
   redactBody,
   redactHar,
   redactHeaders,
@@ -373,7 +374,9 @@ const install = () => {
         error: r.failureReasonText || undefined,
         request_headers: redactHeaders(r.requestHeaders),
         response_headers: redactHeaders(r.responseHeaders),
-        request_body: r.requestData ? redactBody(r.requestData).slice(0, max) : undefined,
+        request_body: r.requestData
+          ? redactBody(r.requestData, headerValue(r.requestHeaders, "content-type")).slice(0, max)
+          : undefined,
         size: r.size,
         timing_ms: t
           ? {
@@ -390,7 +393,7 @@ const install = () => {
         if (result && typeof result.rawContent === "string") {
           item.body = result.rawBase64Encoded
             ? `(binary, ${result.rawContent.length} base64 characters)`
-            : redactBody(result.rawContent).slice(0, max);
+            : redactBody(result.rawContent, r.mimeType ?? "").slice(0, max);
           item.body_truncated = !result.rawBase64Encoded && result.rawContent.length > max;
         }
       }
