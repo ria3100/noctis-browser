@@ -164,7 +164,10 @@ pub(crate) fn elide_host(text: &str, fits: impl Fn(&str) -> bool) -> Option<Stri
         &text[host_start..host_end],
         &text[host_end..],
     );
-    if host.is_empty() || host.starts_with('[') || fits(&text[..host_end]) {
+    // With more after the host, the field ends what it shows with "…", which needs room too.
+    let ends_cut = if tail.is_empty() { "" } else { "…" };
+    let fits_up_to_host = |shown: &str| fits(&format!("{shown}{ends_cut}"));
+    if host.is_empty() || host.starts_with('[') || fits_up_to_host(&text[..host_end]) {
         return None;
     }
     // The fewest characters cut from the start of the host that let it fit, never cutting into
@@ -178,7 +181,7 @@ pub(crate) fn elide_host(text: &str, fits: impl Fn(&str) -> bool) -> Option<Stri
         .collect();
     let shortest = |head: &str| {
         let shown = |cut: usize| format!("{head}…{}", &host[cut..]);
-        let first = cuts.partition_point(|&cut| !fits(&shown(cut)));
+        let first = cuts.partition_point(|&cut| !fits_up_to_host(&shown(cut)));
         cuts.get(first).map(|&cut| shown(cut))
     };
     let mut shown = shortest(head)
@@ -628,6 +631,29 @@ mod tests {
             elide_host("https://[::1]:8080/a/b/c", fits(5)),
             None,
             "IPv6"
+        );
+    }
+
+    #[test]
+    fn the_fields_own_ellipsis_after_the_host_is_counted() {
+        let url = "https://aaaa.bbbb.cccc.evil.test/signin";
+        let up_to_host = "https://aaaa.bbbb.cccc.evil.test".chars().count();
+        // The host alone fits, but not with the "…" the field puts after it.
+        let shown = elide_host(url, fits(up_to_host)).unwrap();
+        let before_tail = shown.strip_suffix("/signin").unwrap();
+        assert!(before_tail.starts_with("https://…"), "{shown}");
+        assert!(before_tail.ends_with("evil.test"), "{shown}");
+        assert!(before_tail.chars().count() < up_to_host, "{shown}");
+        assert_eq!(
+            elide_host(url, fits(up_to_host + 1)),
+            None,
+            "host and … fit"
+        );
+        let bare = "https://aaaa.bbbb.cccc.evil.test";
+        assert_eq!(
+            elide_host(bare, fits(up_to_host)),
+            None,
+            "nothing after the host"
         );
     }
 
