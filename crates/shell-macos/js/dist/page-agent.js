@@ -775,6 +775,12 @@
 		el.focus({ preventScroll: true });
 		return containsComposed(el, activeElement());
 	};
+	/** Whether focus is still in the field and not in a frame inside it. */
+	const focused = (ref) => {
+		const el = element(ref);
+		const active = activeElement();
+		return document.hasFocus() && containsComposed(el, active) && !["iframe", "frame"].includes(active?.localName ?? "");
+	};
 	const normalize = (text) => text.replace(/\s+/g, " ").trim();
 	/** Whether the field holds exactly `text` (contenteditable: ignoring whitespace differences). */
 	const typed = (ref, text) => {
@@ -2175,6 +2181,7 @@
 		locate: (a) => locate(a.ref),
 		resolve: (a) => resolve(a.locator),
 		type: (a) => type(a.ref, a.text, a.submit),
+		focused: (a) => focused(a.ref),
 		press_key: (a) => pressKey(a.key, a.modifiers),
 		select: (a) => select(a.ref, a.value),
 		scroll: (a) => scroll(a.direction, a.ref),

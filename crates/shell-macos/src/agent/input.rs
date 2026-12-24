@@ -283,7 +283,30 @@ fn drag_between(
     }
 }
 
+/// Native typing goes to whichever document has focus when the text arrives, so in a frame, or
+/// on a page with frames of other sites, the text is set by the script of the field's document.
 fn type_text(call: Call, web_view: Retained<WKWebView>, fallback: PageCall) {
+    let reference = text_argument(&call.arguments, "ref");
+    if frames::split_ref(&reference).is_some() {
+        return synthetic(call, web_view, &fallback);
+    }
+    if !crate::webkit::can_list_frames(&web_view) {
+        return synthetic(call, web_view, &fallback);
+    }
+    let target = web_view.clone();
+    frames::list(&target, move |frames| {
+        let page = super::exec::web_view_site(&web_view);
+        if frames
+            .iter()
+            .any(|frame| super::exec::frame_site(frame) != page)
+        {
+            return synthetic(call, web_view, &fallback);
+        }
+        type_natively(call, web_view, fallback);
+    });
+}
+
+fn type_natively(call: Call, web_view: Retained<WKWebView>, fallback: PageCall) {
     let reference = text_argument(&call.arguments, "ref");
     let focus = PageCall::FocusText {
         reference: reference.clone(),
@@ -297,28 +320,43 @@ fn type_text(call: Call, web_view: Retained<WKWebView>, fallback: PageCall) {
         if !focused || web_view.window().is_none() {
             return synthetic(call, web_view, &fallback);
         }
-        let text = text_argument(&call.arguments, "text");
-        replace_text(&web_view, &text);
-        let check = PageCall::Typed {
+        let check = PageCall::Focused {
             reference: reference.clone(),
-            text,
         };
         let target = web_view.clone();
         run_page_function(&target, &check, move |result| {
-            if result.ok() != Some(serde_json::Value::Bool(true)) {
-                // The field did not take the text (e.g. an editor that handles input itself).
+            // The page may have moved focus since; the text goes only into the field.
+            if result.ok() != Some(serde_json::Value::Bool(true)) || web_view.window().is_none() {
                 return synthetic(call, web_view, &fallback);
             }
-            if call.arguments["submit"] != true {
-                return settle(call, web_view, format!("typed into {reference}"));
-            }
-            let done = format!("typed into {reference} and pressed Enter");
-            if send_key(&web_view, &ENTER, NSEventModifierFlags::empty()) {
-                after_key_events(move || settle(call, web_view, done));
-            } else {
-                settle(call, web_view, format!("typed into {reference}"));
-            }
+            insert_and_check(call, web_view, fallback);
         });
+    });
+}
+
+fn insert_and_check(call: Call, web_view: Retained<WKWebView>, fallback: PageCall) {
+    let reference = text_argument(&call.arguments, "ref");
+    let text = text_argument(&call.arguments, "text");
+    replace_text(&web_view, &text);
+    let check = PageCall::Typed {
+        reference: reference.clone(),
+        text,
+    };
+    let target = web_view.clone();
+    run_page_function(&target, &check, move |result| {
+        if result.ok() != Some(serde_json::Value::Bool(true)) {
+            // The field did not take the text (e.g. an editor that handles input itself).
+            return synthetic(call, web_view, &fallback);
+        }
+        if call.arguments["submit"] != true {
+            return settle(call, web_view, format!("typed into {reference}"));
+        }
+        let done = format!("typed into {reference} and pressed Enter");
+        if send_key(&web_view, &ENTER, NSEventModifierFlags::empty()) {
+            after_key_events(move || settle(call, web_view, done));
+        } else {
+            settle(call, web_view, format!("typed into {reference}"));
+        }
     });
 }
 

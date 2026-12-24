@@ -14,6 +14,7 @@ import {
 import {
   click,
   drag,
+  focused,
   hover,
   parseModifiers,
   pressKey,
@@ -229,5 +230,18 @@ describe("analysis", () => {
     expect(document.querySelector("p")?.textContent).toBe("Hello Bob, x");
     expect(document.querySelector("script")?.textContent).toBe("Alice");
     expect(textReplaceScript([["a", "b"]])).toContain('[["a","b"]]');
+  });
+});
+
+describe("focused", () => {
+  it("is true only while focus stays in the field", () => {
+    document.body.innerHTML = '<input id="a"><input id="b">';
+    const a = ref("#a");
+    (document.querySelector("#a") as HTMLInputElement).focus();
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    expect(focused(a)).toBe(true);
+    (document.querySelector("#b") as HTMLInputElement).focus();
+    expect(focused(a)).toBe(false);
+    vi.restoreAllMocks();
   });
 });

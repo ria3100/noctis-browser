@@ -114,6 +114,11 @@ pub(crate) enum PageCall {
         #[serde(rename = "ref")]
         reference: String,
     },
+    /// Whether focus is still in the text field, with nothing focused in a frame.
+    Focused {
+        #[serde(rename = "ref")]
+        reference: String,
+    },
     /// Whether a text field now holds exactly `text`.
     Typed {
         #[serde(rename = "ref")]

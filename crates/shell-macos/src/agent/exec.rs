@@ -877,7 +877,7 @@ pub(super) fn tab_site(tab: &AgentTab) -> PageSite {
 }
 
 /// The page `web_view` shows, not a load in flight.
-fn web_view_site(web_view: &WKWebView) -> PageSite {
+pub(super) fn web_view_site(web_view: &WKWebView) -> PageSite {
     let url = crate::page_url::committed(web_view).unwrap_or_default();
     page_site(&url, crate::page_url::opener(web_view).as_deref())
 }

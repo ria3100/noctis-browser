@@ -426,6 +426,17 @@ export const focusText = (ref: string): boolean => {
   return containsComposed(el, activeElement());
 };
 
+/** Whether focus is still in the field and not in a frame inside it. */
+export const focused = (ref: string): boolean => {
+  const el = element(ref);
+  const active = activeElement();
+  return (
+    document.hasFocus() &&
+    containsComposed(el, active) &&
+    !["iframe", "frame"].includes(active?.localName ?? "")
+  );
+};
+
 const normalize = (text: string): string => text.replace(/\s+/g, " ").trim();
 
 /** Whether the field holds exactly `text` (contenteditable: ignoring whitespace differences). */
