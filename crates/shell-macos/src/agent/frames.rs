@@ -30,6 +30,10 @@ const MAX_FRAMES: usize = 10;
 /// Nesting depth of subframes to list.
 const MAX_DEPTH: usize = 4;
 
+/// Subframes listed for checks that must see every frame (hiding secrets, other sites' frames,
+/// files in frames); a page with more counts as not fully listed.
+const MAX_ALL_FRAMES: usize = 2000;
+
 /// Elements listed per subframe outline.
 const MAX_FRAME_LINES: usize = 150;
 
@@ -127,6 +131,54 @@ pub(super) fn list(web_view: &WKWebView, done: impl FnOnce(Vec<Frame>) + 'static
     });
 }
 
+/// Every subframe of a page, for checks that must not miss one.
+pub(super) struct AllFrames {
+    pub(super) infos: Vec<Retained<WKFrameInfo>>,
+    /// False when the frames could not be listed or there were too many.
+    pub(super) complete: bool,
+}
+
+/// Lists every subframe at any depth, up to [`MAX_ALL_FRAMES`].
+pub(super) fn list_all(web_view: &WKWebView, done: impl FnOnce(AllFrames) + 'static) {
+    if !crate::webkit::can_list_frames(web_view) {
+        return done(AllFrames {
+            infos: Vec::new(),
+            complete: false,
+        });
+    }
+    crate::webkit::frame_tree(web_view, move |root| {
+        let Some(root) = root else {
+            return done(AllFrames {
+                infos: Vec::new(),
+                complete: false,
+            });
+        };
+        let mut infos = Vec::new();
+        let mut pending = children(&root);
+        let mut complete = true;
+        while let Some(node) = pending.pop() {
+            if infos.len() >= MAX_ALL_FRAMES {
+                complete = false;
+                break;
+            }
+            if let Some(info) = node_info(&node) {
+                infos.push(info);
+            }
+            pending.extend(children(&node));
+        }
+        done(AllFrames { infos, complete });
+    });
+}
+
+/// The URL of the document in a frame.
+pub(super) fn frame_url(info: &WKFrameInfo) -> String {
+    // SAFETY: Reads the request of a frame info on the main thread.
+    unsafe { info.request() }
+        .URL()
+        .and_then(|u| u.absoluteString())
+        .map_or_default(|u| u.to_string())
+}
+
 /// A frame before numbering: its info, WebKit frame ID and parent's index in the list.
 struct Found {
     info: Retained<WKFrameInfo>,
@@ -206,11 +258,7 @@ fn number(web_view: &WKWebView, found: Vec<Found>) -> Vec<Frame> {
             .into_iter()
             .zip(&numbers)
             .map(|(frame, &number)| {
-                // SAFETY: Reads the request of a frame info on the main thread.
-                let url = unsafe { frame.info.request() }
-                    .URL()
-                    .and_then(|u| u.absoluteString())
-                    .map_or_default(|u| u.to_string());
+                let url = frame_url(&frame.info);
                 Frame {
                     number,
                     parent: frame.parent.map(|p| numbers[p]),
@@ -426,6 +474,7 @@ fn top_point(
                         label: point.label,
                         target: point.target,
                         moves: point.moves,
+                        local: point.local,
                     };
                     match parent {
                         Some(parent) => top_point(&web_view, &parent, moved, done),

@@ -484,6 +484,34 @@
 		moves: trustedMoves
 	});
 	const point = (ref, x, y) => pagePoint(resolvePoint(ref, x, y));
+	/** The deepest element in the hover state, in shadow roots too. */
+	const deepestHovered = () => {
+		let root = document;
+		let found = null;
+		for (;;) {
+			const hovered = root.querySelectorAll(":hover");
+			const last = hovered[hovered.length - 1];
+			if (!last) return found;
+			found = last;
+			if (!last.shadowRoot) return found;
+			root = last.shadowRoot;
+		}
+	};
+	/**
+	* Whether the pointer is over `container` (or the ref's element) or something inside it: the
+	* element the page hovered for a real move that arrived since `moves`, or else the topmost
+	* element at the point. Nothing is scrolled or measured again.
+	*/
+	const underPointer = (ref, container, x, y, moves) => {
+		const name = container ?? ref;
+		if (!name) throw new Error("give ref or container");
+		const moved = trustedMoves !== moves;
+		const hit = moved ? deepestHovered() : elementAt(x, y);
+		return {
+			moved,
+			same: hit !== null && containsComposed(element(name), hit)
+		};
+	};
 	const html5Source = (el) => {
 		const source = el.closest("[draggable=\"true\"]") ?? el;
 		return source.draggable || source instanceof HTMLImageElement || source instanceof HTMLAnchorElement && source.href !== "";
@@ -2190,6 +2218,7 @@
 		resolve: (a) => resolve(a.locator),
 		type: (a) => type(a.ref, a.text, a.submit),
 		focused: (a) => focused(a.ref),
+		under_pointer: (a) => underPointer(a.ref, a.container, a.x, a.y, a.moves),
 		press_key: (a) => pressKey(a.key, a.modifiers),
 		select: (a) => select(a.ref, a.value),
 		scroll: (a) => scroll(a.direction, a.ref),

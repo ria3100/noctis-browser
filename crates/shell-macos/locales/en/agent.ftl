@@ -102,6 +102,12 @@ agent-risk-text-replace = Replacing text on this page and on every page this tab
 agent-risk-text-replace-pair = “{ $from }” → “{ $to }”
 agent-risk-file-page = Acting on a file on this Mac ({ $url }), which site permissions do not cover
 agent-risk-file-read = Reading a file on this Mac ({ $url }), which site permissions do not cover
+agent-risk-file-frames =
+    { $count ->
+        [one] Also includes a file shown in a frame on this page:
+       *[other] Also includes { $count } files shown in frames on this page:
+    }
+agent-risk-frames-unchecked = Not every frame on this page could be checked, so it may show other files too
 agent-risk-unknown-page = Acting on a page without a site ({ $url }), which site permissions do not cover
 agent-risk-cookies-read = Reading the cookies of { $site } (including sign-in cookies)
 agent-risk-cookies-change = Changing the cookies of { $site }

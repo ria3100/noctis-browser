@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   replaceText,
@@ -17,8 +17,10 @@ import {
   focused,
   hover,
   parseModifiers,
+  point,
   pressKey,
   type as typeInto,
+  underPointer,
 } from "../src/page/actions.ts";
 import { containsComposed } from "../src/page/dom.ts";
 import { cssPath, locate, resolve } from "../src/page/locator.ts";
@@ -243,5 +245,60 @@ describe("focused", () => {
     (document.querySelector("#b") as HTMLInputElement).focus();
     expect(focused(a)).toBe(false);
     vi.restoreAllMocks();
+  });
+});
+
+describe("underPointer", () => {
+  const setup = (): { button: string; moves: number } => {
+    document.body.innerHTML =
+      '<button id="go"><span id="label">Go</span></button><div id="over">ad</div>';
+    const button = ref("#go");
+    vi.spyOn(document, "elementFromPoint").mockReturnValue(document.querySelector("#go"));
+    const { moves } = point(button, null, null);
+    return { button, moves };
+  };
+  const hovering = (...selectors: string[]) => {
+    const original = document.querySelectorAll.bind(document);
+    vi.spyOn(document, "querySelectorAll").mockImplementation(((query: string) =>
+      query === ":hover"
+        ? selectors.map((s) => document.querySelector(s))
+        : original(query)) as typeof document.querySelectorAll);
+  };
+  const realMove = () => {
+    const move = new MouseEvent("mousemove");
+    Object.defineProperty(move, "isTrusted", { value: true });
+    window.dispatchEvent(move);
+  };
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it("accepts a button that shifts on hover, since positions are not measured again", () => {
+    const { button, moves } = setup();
+    realMove();
+    // The button moved up 2px: nothing is at the old center any more.
+    vi.spyOn(document, "elementFromPoint").mockReturnValue(null);
+    hovering("html", "body", "#go");
+    expect(underPointer(button, null, 10, 10, moves)).toEqual({ moved: true, same: true });
+  });
+
+  it("accepts a button that grows on hover, hovering its label", () => {
+    const { button, moves } = setup();
+    realMove();
+    hovering("html", "body", "#go", "#label");
+    expect(underPointer(button, null, 10, 10, moves)).toEqual({ moved: true, same: true });
+  });
+
+  it("refuses when another element slides under the pointer", () => {
+    const { button, moves } = setup();
+    realMove();
+    hovering("html", "body", "#over");
+    expect(underPointer(button, null, 10, 10, moves).same).toBe(false);
+  });
+
+  it("checks the topmost element at the point until a real move arrives", () => {
+    const { button, moves } = setup();
+    expect(underPointer(button, null, 10, 10, moves)).toEqual({ moved: false, same: true });
+    vi.spyOn(document, "elementFromPoint").mockReturnValue(document.querySelector("#over"));
+    expect(underPointer(button, null, 10, 10, moves).same).toBe(false);
   });
 });

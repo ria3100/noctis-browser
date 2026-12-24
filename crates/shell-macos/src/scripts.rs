@@ -137,6 +137,17 @@ pub(crate) enum PageCall {
     },
     /// Load and paint timings of the page.
     Metrics,
+    /// Whether the element under the pointer is `container` (or the ref's element) or inside it:
+    /// the deepest hovered element once a real move with more than `moves` moves arrived, else
+    /// the topmost element at `x`, `y` ([`UnderPointer`]).
+    UnderPointer {
+        #[serde(rename = "ref")]
+        reference: Option<String>,
+        container: Option<String>,
+        x: f64,
+        y: f64,
+        moves: u32,
+    },
     /// Hides the text of secret fields other than passwords for an agent's screenshot; returns
     /// how many.
     MaskSecrets,
@@ -246,7 +257,7 @@ pub(crate) struct ActionDone {
 }
 
 /// A point in the viewport, in CSS pixels, for native input.
-#[derive(Deserialize, Serialize, TS)]
+#[derive(Clone, Deserialize, Serialize, TS)]
 #[ts(export)]
 pub(crate) struct PagePoint {
     pub(crate) x: f64,
@@ -262,6 +273,19 @@ pub(crate) struct PagePoint {
     /// How many real pointer moves the document has seen, to tell when a native move arrived.
     #[serde(default)]
     pub(crate) moves: u32,
+    /// The point in its own document's viewport, before it is placed in the top-level one.
+    #[serde(skip)]
+    #[ts(skip)]
+    pub(crate) local: (f64, f64),
+}
+
+/// Whether the pointer is still over the approved element ([`PageCall::UnderPointer`]).
+#[derive(Deserialize, Serialize, TS)]
+#[ts(export)]
+pub(crate) struct UnderPointer {
+    /// Whether a real pointer move has reached the document since the point was resolved.
+    pub(crate) moved: bool,
+    pub(crate) same: bool,
 }
 
 #[derive(Deserialize, Serialize, TS)]

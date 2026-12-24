@@ -29,7 +29,7 @@ use super::exec::{
     text_argument,
 };
 use super::frames;
-use crate::scripts::{ActionDone, DragPoints, PageCall, PagePoint};
+use crate::scripts::{ActionDone, DragPoints, PageCall, PagePoint, UnderPointer};
 
 /// Pointer moves between the start and end of a drag.
 const DRAG_STEPS: u32 = 8;
@@ -101,17 +101,14 @@ fn with_frame_refs(call: &Call, mut text: String) -> String {
     text
 }
 
-/// Whether `point` reaches the element the risk check found for the approved action, if any.
 /// How many times, and how often in seconds, to look for the pointer move to reach the page
 /// before checking what is under the pointer.
 const MOVE_TRIES: u32 = 5;
 const MOVE_RETRY: f64 = 0.02;
 
-/// Largest distance, in points, at which a point resolved again counts as the same location.
-const SAME_LOCATION: f64 = 0.5;
-
 const POINTER_TARGET_CHANGED: &str = "another element came under the pointer as it moved onto the target, so the click was not done; read the page again (page_snapshot) and decide again";
 
+/// Whether `point` reaches the element the risk check found for the approved action, if any.
 fn reaches_target(call: &Call, argument: &str, point: &PagePoint) -> bool {
     call.arguments[argument]
         .as_str()
@@ -144,78 +141,66 @@ fn click(call: Call, web_view: Retained<WKWebView>, fallback: PageCall) {
             // The page may move another element (or a frame) under the pointer as it arrives.
             let target = web_view.clone();
             after_mouse_events(&target, move || {
-                let expected = (point.target.clone(), point.moves);
-                still_under_pointer(
-                    call,
-                    web_view,
-                    expected,
-                    location,
-                    0,
-                    move |call, web_view, same| {
-                        if !same {
-                            return call.finish(Err(POINTER_TARGET_CHANGED.into()));
-                        }
-                        let mouse = Mouse::new(&web_view, flags);
-                        for clicks in 1..=count {
-                            mouse.send(NSEventType::LeftMouseDown, location, clicks);
-                            mouse.send(NSEventType::LeftMouseUp, location, clicks);
-                        }
-                        let kind = match count {
-                            2 => "double-clicked",
-                            3 => "triple-clicked",
-                            _ => "clicked",
-                        };
-                        let done = format!("{kind} {}", point.label);
-                        after_mouse_events(&web_view.clone(), move || settle(call, web_view, done));
-                    },
-                );
+                let checked = point.clone();
+                still_under_pointer(call, web_view, checked, 0, move |call, web_view, same| {
+                    if !same {
+                        return call.finish(Err(POINTER_TARGET_CHANGED.into()));
+                    }
+                    let mouse = Mouse::new(&web_view, flags);
+                    for clicks in 1..=count {
+                        mouse.send(NSEventType::LeftMouseDown, location, clicks);
+                        mouse.send(NSEventType::LeftMouseUp, location, clicks);
+                    }
+                    let kind = match count {
+                        2 => "double-clicked",
+                        3 => "triple-clicked",
+                        _ => "clicked",
+                    };
+                    let done = format!("{kind} {}", point.label);
+                    after_mouse_events(&web_view.clone(), move || settle(call, web_view, done));
+                });
             });
         },
     );
 }
 
-/// Resolves the call's point again and passes whether `expected` is still the element topmost at
-/// `location`.
+/// Passes whether the element the pointer is over, as the page saw the move (or, if the move
+/// has not reached it, the topmost one where the point was resolved), is still the approved
+/// element, or else the ref's element or the one found at the point, or inside it. Positions are
+/// not resolved again, so elements that shift or grow on hover still count.
 fn still_under_pointer(
     call: Call,
     web_view: Retained<WKWebView>,
-    expected: (Option<String>, u32),
-    location: NSPoint,
+    point: PagePoint,
     tries: u32,
     done: impl FnOnce(Call, Retained<WKWebView>, bool) + 'static,
 ) {
+    let reference = optional_text(&call.arguments, "ref");
+    let container = optional_text(&call.arguments, "__target").or_else(|| {
+        if reference.is_some() {
+            None
+        } else {
+            point.target.clone()
+        }
+    });
+    let check = PageCall::UnderPointer {
+        reference,
+        container,
+        x: point.local.0,
+        y: point.local.1,
+        moves: point.moves,
+    };
     let target = web_view.clone();
-    run_page_function(&target, &point_call(&call), move |result| {
-        let (expected, moves) = expected;
-        let result = result.and_then(decode::<PagePoint>);
+    run_page_function(&target, &check, move |result| {
+        let under = result.and_then(decode::<UnderPointer>);
         // The page sees the move a little after WebKit reports the events handled.
-        if result.as_ref().is_ok_and(|again| again.moves == moves) && tries < MOVE_TRIES {
+        if under.as_ref().is_ok_and(|under| !under.moved) && tries < MOVE_TRIES {
             return after(MOVE_RETRY, move || {
-                still_under_pointer(call, web_view, (expected, moves), location, tries + 1, done);
+                still_under_pointer(call, web_view, point, tries + 1, done);
             });
         }
-        let again = match result {
-            // A ref resolves to the topmost element within it, which hover styles may change.
-            Ok(again)
-                if again.native
-                    && (call.arguments["ref"].is_string() || again.target == expected)
-                    && reaches_target(&call, "__target", &again) =>
-            {
-                again
-            }
-            _ => return done(call, web_view, false),
-        };
-        let reference = optional_text(&call.arguments, "ref");
-        let target = web_view.clone();
-        frames::place(&target, reference.as_deref(), again, move |again| {
-            let same = again
-                .and_then(|again| native_location(&web_view, &again))
-                .is_some_and(|at| {
-                    (at.x - location.x).abs() < SAME_LOCATION
-                        && (at.y - location.y).abs() < SAME_LOCATION
-                });
-            done(call, web_view, same);
-        });
+        let same = under.is_ok_and(|under| under.same);
+        done(call, web_view, same);
     });
 }
 
@@ -239,6 +224,7 @@ fn with_point(
         if let Some(reference) = &reference {
             point.label.clone_from(reference);
         }
+        point.local = (point.x, point.y);
         let target = web_view.clone();
         frames::place(
             &target,
@@ -362,15 +348,14 @@ fn type_text(call: Call, web_view: Retained<WKWebView>, fallback: PageCall) {
     if frames::split_ref(&reference).is_some() {
         return synthetic(call, web_view, &fallback);
     }
-    if !crate::webkit::can_list_frames(&web_view) {
-        return synthetic(call, web_view, &fallback);
-    }
     let target = web_view.clone();
-    frames::list(&target, move |frames| {
+    frames::list_all(&target, move |frames| {
         let page = super::exec::web_view_site(&web_view);
-        if frames
-            .iter()
-            .any(|frame| super::exec::frame_site(frame) != page)
+        if !frames.complete
+            || frames
+                .infos
+                .iter()
+                .any(|info| super::exec::info_site(info) != page)
         {
             return synthetic(call, web_view, &fallback);
         }

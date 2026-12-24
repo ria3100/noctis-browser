@@ -128,7 +128,6 @@ pub(super) fn fail_in_flight(web_view: &WKWebView) {
     }
 }
 
-/// How a page dialog is described to agents.
 /// The tab's open dialog as agents see it: without its text on pages that need a confirmation to
 /// read (local files) or that agents cannot use.
 fn agent_dialog(web_view: &WKWebView) -> Option<crate::prompts::DialogInfo> {
@@ -140,6 +139,7 @@ fn agent_dialog(web_view: &WKWebView) -> Option<crate::prompts::DialogInfo> {
     Some(dialog)
 }
 
+/// How a page dialog is described to agents.
 fn dialog_description(dialog: &crate::prompts::DialogInfo) -> String {
     let from = if dialog.host.is_empty() {
         String::new()
@@ -683,33 +683,105 @@ fn page_tool(call: Call, controller: &WindowController, tab: AgentTab) {
     }
 }
 
-/// Reads of a local file are confirmed every time: site permissions do not cover files, and the
-/// file can show others in frames.
+/// Reads of a local file are confirmed every time: site permissions do not cover files. The
+/// confirmation lists the files the page shows in frames, which the read includes, and the read
+/// is refused if a frame with another file appears before it.
 fn approve_file_read(call: Call, tab: &AgentTab, url: String) {
     let key = tab.id.raw();
-    let reason = tr!("agent-risk-file-read", url = url.as_str());
-    let page = PageSite::File(url);
-    let session = call.session;
-    let tool = call.tool.clone();
-    super::request_approval(
-        session,
-        Some(key),
-        &tool,
-        None,
-        Some(reason),
-        Box::new(move |answer| {
-            if answer != super::Answer::Allowed {
-                return call.finish(Err(answer.refusal("reading this file")));
-            }
-            match find_tab(key) {
-                Some((controller, tab)) if tab_site(&tab) == page => {
-                    read_page(call, &controller, tab);
+    file_frames(tab, move |files| {
+        let mut reason = tr!("agent-risk-file-read", url = url.as_str());
+        if let Some(note) = files.note() {
+            reason = format!("{reason}\n{note}");
+        }
+        let page = PageSite::File(url);
+        let session = call.session;
+        let tool = call.tool.clone();
+        super::request_approval(
+            session,
+            Some(key),
+            &tool,
+            None,
+            Some(reason),
+            Box::new(move |answer| {
+                if answer != super::Answer::Allowed {
+                    return call.finish(Err(answer.refusal("reading this file")));
                 }
-                Some(_) => call.finish(Err(MOVED_AWAY.into())),
-                None => call.finish(Err("the tab has been closed".into())),
-            }
-        }),
-    );
+                let (controller, tab) = match find_tab(key) {
+                    Some((controller, tab)) if tab_site(&tab) == page => (controller, tab),
+                    Some(_) => return call.finish(Err(MOVED_AWAY.into())),
+                    None => return call.finish(Err("the tab has been closed".into())),
+                };
+                let web_view = tab.web_view.clone();
+                files_in_frames(&web_view, tab.pending, move |now| {
+                    if files.covers(&now) {
+                        read_page(call, &controller, tab);
+                    } else {
+                        call.finish(Err(NEW_FILE_FRAME.into()));
+                    }
+                });
+            }),
+        );
+    });
+}
+
+const NEW_FILE_FRAME: &str = "a frame showing a file that was not in the confirmation appeared on the page while waiting for approval, so nothing was done; read the page again and try again";
+
+/// The files a page from a file shows in its frames, as listed in a confirmation.
+struct FileFrames {
+    urls: Vec<String>,
+    /// False when not every frame could be checked (or the tab is asleep).
+    complete: bool,
+}
+
+impl FileFrames {
+    /// Lines added to a confirmation: the files, and whether some frames could not be checked.
+    fn note(&self) -> Option<String> {
+        let mut lines = Vec::new();
+        if !self.urls.is_empty() {
+            lines.push(tr!("agent-risk-file-frames", count = self.urls.len()));
+            lines.extend(self.urls.iter().map(|url| shown_dialog_text(url)));
+        }
+        if !self.complete {
+            lines.push(tr!("agent-risk-frames-unchecked"));
+        }
+        (!lines.is_empty()).then(|| lines.join("\n"))
+    }
+
+    /// Whether `now` shows only files the confirmation listed, and was checked as fully.
+    fn covers(&self, now: &FileFrames) -> bool {
+        (now.complete || !self.complete) && now.urls.iter().all(|url| self.urls.contains(url))
+    }
+}
+
+/// The files shown in frames of the page in `tab`.
+fn file_frames(tab: &AgentTab, done: impl FnOnce(FileFrames) + 'static) {
+    files_in_frames(&tab.web_view, tab.pending, done);
+}
+
+fn files_in_frames(web_view: &WKWebView, asleep: bool, done: impl FnOnce(FileFrames) + 'static) {
+    if asleep {
+        return done(FileFrames {
+            urls: Vec::new(),
+            complete: false,
+        });
+    }
+    super::frames::list_all(web_view, move |frames| {
+        let mut urls: Vec<String> = frames
+            .infos
+            .iter()
+            .map(|info| super::frames::frame_url(info))
+            .filter(|url| {
+                url.get(..5)
+                    .is_some_and(|s| s.eq_ignore_ascii_case("file:"))
+            })
+            .collect();
+        urls.sort();
+        urls.dedup();
+        done(FileFrames {
+            urls,
+            complete: frames.complete,
+        });
+    });
 }
 
 fn read_page(call: Call, controller: &WindowController, tab: AgentTab) {
@@ -861,7 +933,12 @@ fn page_site(url: &str, opener: Option<&str>) -> PageSite {
 
 /// The origin of a subframe's document.
 pub(super) fn frame_site(frame: &super::frames::Frame) -> PageSite {
-    let info = crate::prompts::forwarding_target(&*frame.info, objc2::sel!(securityOrigin));
+    info_site(&frame.info)
+}
+
+/// The origin of the document in the frame `info` describes.
+pub(super) fn info_site(info: &WKFrameInfo) -> PageSite {
+    let info = crate::prompts::forwarding_target(info, objc2::sel!(securityOrigin));
     // SAFETY: `forwarding_target` returned the real WKFrameInfo, which responds to securityOrigin.
     let origin = unsafe { info.securityOrigin() };
     page_site(&crate::site_permissions::origin_key(&origin), None)
@@ -1303,10 +1380,33 @@ fn approve_action(
     reason: Option<String>,
     then: Option<After>,
 ) {
+    // On a page from a file, the files it shows in frames are listed and checked again.
+    if matches!(target.page, Some(PageSite::File(_)))
+        && let Some((_, tab)) = find_tab(key)
+    {
+        return file_frames(&tab, move |files| {
+            ask_action(call, key, target, reason, then, Some(files));
+        });
+    }
+    ask_action(call, key, target, reason, then, None);
+}
+
+fn ask_action(
+    call: Call,
+    key: u64,
+    target: Target,
+    reason: Option<String>,
+    then: Option<After>,
+    files: Option<FileFrames>,
+) {
     let session = call.session;
     let tool = call.tool.clone();
     let site = target.site();
     let reason = target.reason(reason);
+    let reason = match (reason, files.as_ref().and_then(FileFrames::note)) {
+        (Some(reason), Some(note)) => Some(format!("{reason}\n{note}")),
+        (reason, note) => reason.or(note),
+    };
     set_awaiting(session, key, true);
     super::request_approval(
         session,
@@ -1332,7 +1432,7 @@ fn approve_action(
                 ));
             }
             let Some((number, approved)) = target.frame else {
-                return run_allowed(call, key, &tab, then);
+                return run_unless_new_files(call, key, tab, then, files);
             };
             let web_view = tab.web_view.clone();
             super::frames::list(&web_view, move |frames| {
@@ -1343,10 +1443,32 @@ fn approve_action(
                         "the frame moved to another site while waiting for approval, so the action was not done; take a new page_snapshot".into(),
                     ));
                 }
-                run_allowed(call, key, &tab, then);
+                run_unless_new_files(call, key, tab, then, files);
             });
         }),
     );
+}
+
+/// [`run_allowed`], unless the page from a file now shows a file the confirmation did not list.
+fn run_unless_new_files(
+    call: Call,
+    key: u64,
+    tab: AgentTab,
+    then: Option<After>,
+    files: Option<FileFrames>,
+) {
+    let Some(files) = files else {
+        return run_allowed(call, key, &tab, then);
+    };
+    let web_view = tab.web_view.clone();
+    files_in_frames(&web_view, tab.pending, move |now| {
+        if files.covers(&now) {
+            run_allowed(call, key, &tab, then);
+        } else {
+            set_awaiting(call.session, key, false);
+            call.finish(Err(NEW_FILE_FRAME.into()));
+        }
+    });
 }
 
 /// Runs an action the user allowed, after checking again what it reaches if `then` says so.
@@ -2111,6 +2233,30 @@ mod tests {
             default_text: default_text.map(str::to_owned),
             host: "example.com".into(),
         }
+    }
+
+    #[test]
+    fn file_frames_cover_only_what_was_listed() {
+        let frames = |urls: &[&str], complete| FileFrames {
+            urls: urls.iter().map(|u| (*u).to_owned()).collect(),
+            complete,
+        };
+        let asked = frames(&["file:///a/b.html"], true);
+        assert!(asked.covers(&frames(&[], true)));
+        assert!(asked.covers(&frames(&["file:///a/b.html"], true)));
+        assert!(!asked.covers(&frames(&["file:///secret.html"], true)));
+        assert!(
+            !asked.covers(&frames(&["file:///a/b.html"], false)),
+            "no longer fully checked"
+        );
+        assert!(
+            frames(&[], false).covers(&frames(&[], false)),
+            "the user was told"
+        );
+        assert!(frames(&[], true).note().is_none());
+        let note = frames(&["file:///a/b.html"], false).note().unwrap();
+        assert!(note.contains("file:///a/b.html"));
+        assert_eq!(note.lines().count(), 3);
     }
 
     #[test]

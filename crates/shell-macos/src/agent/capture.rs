@@ -313,9 +313,14 @@ fn with_secrets_hidden(
     done: ImageDone,
 ) {
     let target = web_view.retain();
-    super::frames::list(web_view, move |frames| {
+    super::frames::list_all(web_view, move |frames| {
+        if !frames.complete {
+            return done(Err(
+                "could not list every frame of the page, so card and code fields could not be hidden; the capture was not taken".into(),
+            ));
+        }
         let documents: Vec<Option<Retained<WKFrameInfo>>> = std::iter::once(None)
-            .chain(frames.into_iter().map(|frame| Some(frame.info)))
+            .chain(frames.infos.into_iter().map(Some))
             .collect();
         let again = documents.clone();
         let page = target.clone();
@@ -391,6 +396,7 @@ pub(super) fn screenshot(call: Call, web_view: Retained<WKWebView>) {
                 native: false,
                 target: None,
                 moves: 0,
+                local: (0.0, 0.0),
             };
             let reference = call.arguments["ref"].as_str().map(str::to_owned);
             let target = web_view.clone();

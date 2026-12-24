@@ -19,6 +19,7 @@ import {
   select,
   type,
   typed,
+  underPointer,
 } from "../page/actions.ts";
 import { frameBoxes, frameSize } from "../page/frames.ts";
 import { find, html, inspect, metrics, network } from "../page/inspect.ts";
@@ -67,6 +68,7 @@ const handlers: Handlers = {
   resolve: (a) => resolve(a.locator),
   type: (a) => type(a.ref, a.text, a.submit),
   focused: (a) => focused(a.ref),
+  under_pointer: (a) => underPointer(a.ref, a.container, a.x, a.y, a.moves),
   press_key: (a) => pressKey(a.key, a.modifiers),
   select: (a) => select(a.ref, a.value),
   scroll: (a) => scroll(a.direction, a.ref),

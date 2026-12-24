@@ -7,6 +7,7 @@
 import type { ActionDone } from "../generated/ActionDone.ts";
 import type { DragPoints } from "../generated/DragPoints.ts";
 import type { PagePoint } from "../generated/PagePoint.ts";
+import type { UnderPointer } from "../generated/UnderPointer.ts";
 import { activeElement, containsComposed, elementAt } from "./dom.ts";
 import { element, remember } from "./refs.ts";
 
@@ -148,6 +149,39 @@ const pagePoint = (at: { el: Element; x: number; y: number; label: string }): Pa
 
 export const point = (ref: string | null, x: number | null, y: number | null): PagePoint =>
   pagePoint(resolvePoint(ref, x, y));
+
+/** The deepest element in the hover state, in shadow roots too. */
+const deepestHovered = (): Element | null => {
+  let root: Document | ShadowRoot = document;
+  let found: Element | null = null;
+  for (;;) {
+    const hovered: NodeListOf<Element> = root.querySelectorAll(":hover");
+    const last: Element | undefined = hovered[hovered.length - 1];
+    if (!last) return found;
+    found = last;
+    if (!last.shadowRoot) return found;
+    root = last.shadowRoot;
+  }
+};
+
+/**
+ * Whether the pointer is over `container` (or the ref's element) or something inside it: the
+ * element the page hovered for a real move that arrived since `moves`, or else the topmost
+ * element at the point. Nothing is scrolled or measured again.
+ */
+export const underPointer = (
+  ref: string | null,
+  container: string | null,
+  x: number,
+  y: number,
+  moves: number,
+): UnderPointer => {
+  const name = container ?? ref;
+  if (!name) throw new Error("give ref or container");
+  const moved = trustedMoves !== moves;
+  const hit = moved ? deepestHovered() : elementAt(x, y);
+  return { moved, same: hit !== null && containsComposed(element(name), hit) };
+};
 
 const html5Source = (el: Element): boolean => {
   const source = el.closest('[draggable="true"]') ?? el;
