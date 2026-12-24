@@ -62,6 +62,8 @@ impl Storage {
             None => Connection::open_in_memory()?,
         };
         connection.pragma_update(None, "journal_mode", "WAL")?;
+        // Deleted rows are overwritten, so cleared history does not stay in free pages.
+        connection.pragma_update(None, "secure_delete", "ON")?;
         let storage = Self { connection };
         storage.migrate()?;
         Ok(storage)
@@ -168,7 +170,16 @@ impl Storage {
     pub fn delete_history(&self, url: &str) -> Result<(), Error> {
         self.connection
             .execute("DELETE FROM history WHERE url = ?1", params![url])?;
+        self.checkpoint();
         Ok(())
+    }
+
+    /// Writes the WAL into the database and empties it, so deleted history does not stay in
+    /// older frames. A checkpoint blocked by a reader leaves it for the next one.
+    fn checkpoint(&self) {
+        let _ = self
+            .connection
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
     }
 
     /// Deletes the history entries whose URL `matches`; returns how many.
@@ -184,6 +195,7 @@ impl Storage {
             deleted += transaction.execute("DELETE FROM history WHERE url = ?1", params![url])?;
         }
         transaction.commit()?;
+        self.checkpoint();
         Ok(deleted)
     }
 
@@ -193,6 +205,7 @@ impl Storage {
             "DELETE FROM history WHERE last_visit >= ?1",
             params![since.unwrap_or(i64::MIN)],
         )?;
+        self.checkpoint();
         Ok(())
     }
 
@@ -362,6 +375,30 @@ mod tests {
 
     fn storage() -> Storage {
         Storage::open(None).expect("in-memory database")
+    }
+
+    #[test]
+    fn cleared_history_leaves_no_wal_frames_and_is_overwritten() {
+        let folder = std::env::temp_dir().join(format!("noctis-storage-{}", std::process::id()));
+        let path = folder.join("library.sqlite3");
+        let s = Storage::open(Some(&path)).expect("database");
+        let secure: i64 = s
+            .connection
+            .pragma_query_value(None, "secure_delete", |row| row.get(0))
+            .expect("pragma");
+        assert_eq!(secure, 1);
+        s.record_visit("https://secret.example/?q=token", "Secret", 100)
+            .unwrap();
+        s.clear_history(None).unwrap();
+        let wal = std::fs::metadata(folder.join("library.sqlite3-wal")).map_or(0, |m| m.len());
+        assert_eq!(wal, 0, "the WAL is truncated");
+        drop(s);
+        let bytes = std::fs::read(&path).expect("read");
+        assert!(
+            !bytes.windows(6).any(|w| w == b"secret"),
+            "the deleted row is overwritten"
+        );
+        std::fs::remove_dir_all(&folder).expect("cleanup");
     }
 
     #[test]
