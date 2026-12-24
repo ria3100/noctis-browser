@@ -29,8 +29,10 @@ downloads-quit-message =
     }
 downloads-quit-private =
     { $count ->
-        [one] A download from a private window is in progress. It will stop and cannot be resumed.
-       *[other] { $count } downloads from private windows are in progress. They will stop and cannot be resumed.
+        [one] A download from a private window isn’t finished. It will stop, and the part received will be deleted.
+       *[other] { $count } downloads from private windows aren’t finished. They will stop, and the parts received will be deleted.
     }
 downloads-quit = Quit
 downloads-quit-cancel = Cancel
+downloads-close-private-title = Close the last private window while downloading?
+downloads-close-private = Close Window

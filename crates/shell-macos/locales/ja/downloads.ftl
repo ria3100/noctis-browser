@@ -28,8 +28,10 @@ downloads-quit-message =
     }
 downloads-quit-private =
     { $count ->
-        [1] プライベートウィンドウのダウンロードが進行中です。中止され、再開できません。
-       *[other] プライベートウィンドウの { $count } 件のダウンロードが進行中です。中止され、再開できません。
+        [1] プライベートウィンドウのダウンロードが終わっていません。中止され、受信済みの部分は削除されます。
+       *[other] プライベートウィンドウの { $count } 件のダウンロードが終わっていません。中止され、受信済みの部分は削除されます。
     }
 downloads-quit = 終了
 downloads-quit-cancel = キャンセル
+downloads-close-private-title = ダウンロード中に最後のプライベートウィンドウを閉じますか？
+downloads-close-private = ウィンドウを閉じる

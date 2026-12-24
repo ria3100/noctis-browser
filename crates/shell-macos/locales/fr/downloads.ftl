@@ -28,8 +28,10 @@ downloads-quit-message =
     }
 downloads-quit-private =
     { $count ->
-        [one] Un téléchargement provenant d’une fenêtre privée est en cours. Il sera arrêté et ne pourra pas être repris.
-       *[other] { $count } téléchargements provenant de fenêtres privées sont en cours. Ils seront arrêtés et ne pourront pas être repris.
+        [one] Un téléchargement provenant d’une fenêtre privée n’est pas terminé. Il sera arrêté et la partie reçue sera supprimée.
+       *[other] { $count } téléchargements provenant de fenêtres privées ne sont pas terminés. Ils seront arrêtés et les parties reçues seront supprimées.
     }
 downloads-quit = Quitter
 downloads-quit-cancel = Annuler
+downloads-close-private-title = Fermer la dernière fenêtre privée pendant un téléchargement ?
+downloads-close-private = Fermer la fenêtre

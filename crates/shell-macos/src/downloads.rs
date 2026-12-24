@@ -493,11 +493,13 @@ define_class!(
                         item.record.ended = Some(now());
                     }
                 }
-                // Without resume data the partial file is of no use.
+                // Without resume data the partial file is of no use. The path is forgotten with it,
+                // so nothing deletes whatever takes the name later.
                 let partial = if item.resume_data.is_none() || item.record.state == State::Cancelled
                 {
                     item.resume_data = None;
-                    item.record.path.clone()
+                    item.record.replaces = None;
+                    item.record.path.take()
                 } else {
                     None
                 };
@@ -784,12 +786,14 @@ impl DownloadManager {
                     if item.record.state != State::Paused {
                         return None;
                     }
-                    // Without usable resume data, resuming starts over.
+                    // Without usable resume data, resuming starts over; the partial file and its
+                    // path are dropped.
                     item.resume_data = data.clone().filter(|_| !item.record.resumed);
-                    item.resume_data
-                        .is_none()
-                        .then(|| item.record.path.clone())
-                        .flatten()
+                    if item.resume_data.is_some() {
+                        return None;
+                    }
+                    item.record.replaces = None;
+                    item.record.path.take()
                 })
                 .flatten();
             if let Some(path) = partial {
@@ -947,21 +951,127 @@ impl DownloadManager {
             .collect()
     }
 
-    /// Running downloads from normal windows and from private windows. Downloads still waiting
-    /// for a destination are not counted: they have nothing to pause yet.
-    pub(crate) fn running_counts(&self) -> (usize, usize) {
-        let items = self.ivars().items.borrow();
-        let running = items
+    /// Running downloads from normal windows. Downloads still waiting for a destination are not
+    /// counted: they have nothing to pause yet.
+    fn running_normal_count(&self) -> usize {
+        self.ivars()
+            .items
+            .borrow()
             .iter()
-            .filter(|item| item.download.is_some() && item.record.state == State::Running);
-        let private = running.clone().filter(|item| item.private).count();
-        (running.count() - private, private)
+            .filter(|item| {
+                !item.private && item.download.is_some() && item.record.state == State::Running
+            })
+            .count()
     }
 
-    /// Pauses running downloads from normal windows before quitting, so the next launch can
-    /// offer to resume them; calls `done` once WebKit has handed over their resume data (or after
-    /// a timeout). Returns false, without calling `done`, when nothing is running.
+    /// Unfinished downloads from private windows: running, waiting for a destination, or paused
+    /// or failed with a partial file kept.
+    pub(crate) fn unfinished_private_count(&self) -> usize {
+        self.ivars()
+            .items
+            .borrow()
+            .iter()
+            .filter(|item| item.private && is_unfinished(item))
+            .count()
+    }
+
+    /// Before quitting: pauses running downloads from normal windows, so the next launch can
+    /// offer to resume them, and discards those from private windows ([`Self::discard_private`]).
+    /// Calls `done` once WebKit has stopped them (or after a timeout). Returns false, without
+    /// calling `done`, when nothing needs waiting for.
     pub(crate) fn pause_for_quit(&self, done: impl Fn() + 'static) -> bool {
+        let remaining = Rc::new(Cell::new(2_u8));
+        let part = move || {
+            remaining.set(remaining.get().saturating_sub(1));
+            if remaining.get() == 0 {
+                done();
+            }
+        };
+        let part = Rc::new(part);
+        let pausing = {
+            let part = Rc::clone(&part);
+            self.pause_normal_for_quit(move || part())
+        };
+        let discarding = {
+            let part = Rc::clone(&part);
+            self.discard_private(move || part())
+        };
+        match (pausing, discarding) {
+            (false, false) => false,
+            (true, true) => true,
+            _ => {
+                part();
+                true
+            }
+        }
+    }
+
+    /// Stops the unfinished downloads of private windows, deletes their partial files and drops
+    /// every private download from the list; finished files stay. Calls `done` once WebKit has
+    /// stopped them, or after a timeout (the files are deleted then anyway). Returns false,
+    /// without calling `done`, when none was running.
+    pub(crate) fn discard_private(&self, done: impl Fn() + 'static) -> bool {
+        let removed: Vec<Item> = {
+            let mut items = self.ivars().items.borrow_mut();
+            let (removed, kept) = std::mem::take(&mut *items)
+                .into_iter()
+                .partition(|item| item.private);
+            *items = kept;
+            removed
+        };
+        if removed.is_empty() {
+            return false;
+        }
+        let mut partials = Vec::new();
+        let mut running = Vec::new();
+        for item in removed {
+            if !is_unfinished(&item) {
+                continue;
+            }
+            partials.extend(item.record.path.clone());
+            if let Some(download) = item.download {
+                running.push(download);
+            }
+        }
+        self.changed(false);
+        let delete = {
+            let partials = partials.clone();
+            move || {
+                for path in &partials {
+                    let _ = std::fs::remove_file(path);
+                }
+            }
+        };
+        if running.is_empty() {
+            delete();
+            return false;
+        }
+        let remaining = Rc::new(Cell::new(running.len()));
+        let done = Rc::new(Cell::new(Some(Box::new(done) as Box<dyn Fn()>)));
+        let finish = Rc::new(move || {
+            delete();
+            if let Some(done) = done.take() {
+                done();
+            }
+        });
+        for download in running {
+            let remaining = Rc::clone(&remaining);
+            let finish = Rc::clone(&finish);
+            let block = RcBlock::new(move |_resume_data: *mut NSData| {
+                remaining.set(remaining.get().saturating_sub(1));
+                if remaining.get() == 0 {
+                    finish();
+                }
+            });
+            // SAFETY: `download` is a valid WKDownload; the handler runs on the main thread.
+            unsafe { download.cancel(Some(&block)) };
+        }
+        schedule(QUIT_PAUSE_TIMEOUT, move |_| finish());
+        true
+    }
+
+    /// Pauses running downloads from normal windows; see [`Self::pause_for_quit`].
+    fn pause_normal_for_quit(&self, done: impl Fn() + 'static) -> bool {
         let downloads: Vec<(u64, Retained<WKDownload>)> = self
             .ivars()
             .items
@@ -1251,7 +1361,8 @@ impl DownloadManager {
             .items
             .borrow()
             .iter()
-            .filter(|i| i.download.is_some())
+            // Running downloads, and paused or failed ones that can go on into their partial file.
+            .filter(|i| i.download.is_some() || i.resume_data.is_some())
             .filter_map(|i| i.record.path.clone())
             .collect();
         // First the original name, then "name 2.ext" and so on.
@@ -1339,9 +1450,11 @@ fn schedule(delay: f64, action: impl Fn(&DownloadManager) + 'static) {
 }
 
 /// Asks before quitting while downloads are running. Those from normal windows are paused for
-/// the next launch; those from private windows stop.
+/// the next launch; unfinished ones from private windows stop and their partial files go.
 pub(crate) fn may_quit(mtm: MainThreadMarker) -> bool {
-    let (count, private) = manager(mtm).running_counts();
+    let manager = manager(mtm);
+    let count = manager.running_normal_count();
+    let private = manager.unfinished_private_count();
     if count == 0 && private == 0 {
         return true;
     }
@@ -1527,6 +1640,15 @@ fn now() -> u64 {
 }
 
 /// An unused temporary name next to `target`.
+fn is_unfinished(item: &Item) -> bool {
+    item.download.is_some()
+        || matches!(
+            item.record.state,
+            State::Starting | State::Running | State::Paused
+        )
+        || item.resume_data.is_some()
+}
+
 fn replacement_path(target: &Path) -> PathBuf {
     let name = file_name(target);
     let mut path = target.with_file_name(format!("{name}.{REPLACEMENT_EXTENSION}"));

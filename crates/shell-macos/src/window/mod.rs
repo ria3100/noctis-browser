@@ -624,7 +624,7 @@ define_class!(
         /// Asks first when a terminal of the window runs a program.
         #[unsafe(method(windowShouldClose:))]
         fn window_should_close(&self, _sender: &NSWindow) -> bool {
-            self.window_may_close()
+            self.private_downloads_may_close() && self.window_may_close()
         }
 
         #[unsafe(method(windowWillClose:))]
@@ -3496,7 +3496,11 @@ impl WindowController {
             }
             window.setDelegate(None);
         }
+        let last_private = self.is_private() && !downloads_button::other_private_window_open(self);
         registry::unregister(self);
+        if last_private {
+            self.forget_private_session();
+        }
         save_all_sessions();
     }
 

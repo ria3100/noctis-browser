@@ -28,8 +28,10 @@ downloads-quit-message =
     }
 downloads-quit-private =
     { $count ->
-        [1] 有一个来自无痕浏览窗口的下载正在进行。它将停止，且无法继续。
-       *[other] 有 { $count } 个来自无痕浏览窗口的下载正在进行。它们将停止，且无法继续。
+        [1] 有一个来自无痕浏览窗口的下载尚未完成。它将停止，已接收的部分将被删除。
+       *[other] 有 { $count } 个来自无痕浏览窗口的下载尚未完成。它们将停止，已接收的部分将被删除。
     }
 downloads-quit = 退出
 downloads-quit-cancel = 取消
+downloads-close-private-title = 要在下载时关闭最后一个无痕浏览窗口吗？
+downloads-close-private = 关闭窗口

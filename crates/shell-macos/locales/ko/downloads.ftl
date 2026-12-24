@@ -28,8 +28,10 @@ downloads-quit-message =
     }
 downloads-quit-private =
     { $count ->
-        [1] 개인정보 보호 윈도우의 다운로드가 진행 중입니다. 중단되며 재개할 수 없습니다.
-       *[other] 개인정보 보호 윈도우의 다운로드 { $count }개가 진행 중입니다. 중단되며 재개할 수 없습니다.
+        [1] 개인정보 보호 윈도우의 다운로드가 완료되지 않았습니다. 중단되며 받은 부분은 삭제됩니다.
+       *[other] 개인정보 보호 윈도우의 다운로드 { $count }개가 완료되지 않았습니다. 중단되며 받은 부분은 삭제됩니다.
     }
 downloads-quit = 종료
 downloads-quit-cancel = 취소
+downloads-close-private-title = 다운로드 중에 마지막 개인정보 보호 윈도우를 닫겠습니까?
+downloads-close-private = 윈도우 닫기

@@ -28,8 +28,10 @@ downloads-quit-message =
     }
 downloads-quit-private =
     { $count ->
-        [1] 有一個來自私密視窗的下載正在進行。它會停止，且無法繼續。
-       *[other] 有 { $count } 個來自私密視窗的下載正在進行。它們會停止，且無法繼續。
+        [1] 有一個來自私密視窗的下載尚未完成。它會停止，已接收的部分會被刪除。
+       *[other] 有 { $count } 個來自私密視窗的下載尚未完成。它們會停止，已接收的部分會被刪除。
     }
 downloads-quit = 結束
 downloads-quit-cancel = 取消
+downloads-close-private-title = 要在下載時關閉最後一個私密視窗嗎？
+downloads-close-private = 關閉視窗

@@ -28,8 +28,10 @@ downloads-quit-message =
     }
 downloads-quit-private =
     { $count ->
-        [one] Ein Download aus einem privaten Fenster läuft. Er wird abgebrochen und kann nicht fortgesetzt werden.
-       *[other] { $count } Downloads aus privaten Fenstern laufen. Sie werden abgebrochen und können nicht fortgesetzt werden.
+        [one] Ein Download aus einem privaten Fenster ist nicht abgeschlossen. Er wird abgebrochen und der bereits geladene Teil gelöscht.
+       *[other] { $count } Downloads aus privaten Fenstern sind nicht abgeschlossen. Sie werden abgebrochen und die bereits geladenen Teile gelöscht.
     }
 downloads-quit = Beenden
 downloads-quit-cancel = Abbrechen
+downloads-close-private-title = Letztes privates Fenster während eines Downloads schließen?
+downloads-close-private = Fenster schließen

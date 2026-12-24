@@ -12,12 +12,12 @@ use std::cell::Cell;
 
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSBezierPath, NSBox, NSBoxType, NSButton, NSFont, NSImageView, NSLayoutAttribute,
-    NSLayoutConstraintOrientation, NSLineBreakMode, NSPopover, NSPopoverBehavior,
-    NSProgressIndicator, NSProgressIndicatorStyle, NSStackView, NSStackViewDistribution,
-    NSTextField, NSToolbarItem, NSUserInterfaceItemIdentification,
+    NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSBezierPath, NSBox, NSBoxType, NSButton,
+    NSFont, NSImageView, NSLayoutAttribute, NSLayoutConstraintOrientation, NSLineBreakMode,
+    NSPopover, NSPopoverBehavior, NSProgressIndicator, NSProgressIndicatorStyle, NSStackView,
+    NSStackViewDistribution, NSTextField, NSToolbarItem, NSUserInterfaceItemIdentification,
     NSUserInterfaceLayoutOrientation, NSView, NSViewController, NSVisualEffectMaterial,
     NSVisualEffectState, NSVisualEffectView,
 };
@@ -467,4 +467,51 @@ fn row_actions(entry: &Entry) -> Vec<(&'static str, &'static str, String)> {
 
 fn row_tag(id: u64) -> isize {
     isize::try_from(id).unwrap_or(-1)
+}
+
+impl WindowController {
+    /// For windowShouldClose: closing the last private window ends its unfinished downloads, so
+    /// it asks first; on confirm it discards them and closes again.
+    pub(crate) fn private_downloads_may_close(&self) -> bool {
+        if !self.is_private() || other_private_window_open(self) {
+            return true;
+        }
+        let mtm = self.mtm();
+        let count = downloads::manager(mtm).unfinished_private_count();
+        if count == 0 {
+            return true;
+        }
+        let alert = NSAlert::new(mtm);
+        alert.setAlertStyle(NSAlertStyle::Warning);
+        alert.setMessageText(&NSString::from_str(&tr!("downloads-close-private-title")));
+        alert.setInformativeText(&NSString::from_str(&tr!(
+            "downloads-quit-private",
+            count = count
+        )));
+        let close = alert.addButtonWithTitle(&NSString::from_str(&tr!("downloads-close-private")));
+        let cancel = alert.addButtonWithTitle(&NSString::from_str(&tr!("downloads-quit-cancel")));
+        let escape = crate::ui::cancel_by_default(&alert, &close, &cancel);
+        let this = self.retain();
+        self.present_alert_sheet(&alert, move |response| {
+            let _ = &escape;
+            if response == NSAlertFirstButtonReturn {
+                downloads::manager(this.mtm()).discard_private(|| {});
+                if let Some(window) = this.ivars().window.get() {
+                    window.performClose(None);
+                }
+            }
+        });
+        false
+    }
+
+    /// After the last private window closed: nothing of its session stays listed.
+    pub(crate) fn forget_private_session(&self) {
+        downloads::manager(self.mtm()).discard_private(|| {});
+    }
+}
+
+pub(super) fn other_private_window_open(this: &WindowController) -> bool {
+    super::registry::all_controllers()
+        .iter()
+        .any(|c| c.is_private() && !std::ptr::eq(&raw const **c, this))
 }

@@ -28,8 +28,10 @@ downloads-quit-message =
     }
 downloads-quit-private =
     { $count ->
-        [one] Hay una descarga de una ventana privada en curso. Se detendrá y no podrás reanudarla.
-       *[other] Hay { $count } descargas de ventanas privadas en curso. Se detendrán y no podrás reanudarlas.
+        [one] Una descarga de una ventana privada no ha terminado. Se detendrá y se eliminará la parte recibida.
+       *[other] { $count } descargas de ventanas privadas no han terminado. Se detendrán y se eliminarán las partes recibidas.
     }
 downloads-quit = Salir
 downloads-quit-cancel = Cancelar
+downloads-close-private-title = ¿Cerrar la última ventana privada durante una descarga?
+downloads-close-private = Cerrar ventana

@@ -28,8 +28,10 @@ downloads-quit-message =
     }
 downloads-quit-private =
     { $count ->
-        [one] Há um download de uma janela privada em andamento. Ele será interrompido e não poderá ser retomado.
-       *[other] Há { $count } downloads de janelas privadas em andamento. Eles serão interrompidos e não poderão ser retomados.
+        [one] Um download de uma janela privada não terminou. Ele será interrompido e a parte recebida será apagada.
+       *[other] { $count } downloads de janelas privadas não terminaram. Eles serão interrompidos e as partes recebidas serão apagadas.
     }
 downloads-quit = Encerrar
 downloads-quit-cancel = Cancelar
+downloads-close-private-title = Fechar a última janela privada durante um download?
+downloads-close-private = Fechar janela
