@@ -93,7 +93,8 @@ pub(crate) mod color {
     /// Floating surfaces: menus, suggestions, popovers and panels over the window.
     pub(crate) const FLOATING: NSVisualEffectMaterial = NSVisualEffectMaterial::Menu;
 
-    /// Only for a switch that is on, the focus ring and notification dots.
+    /// Only for a switch that is on, the focus ring and notification dots, and for the address
+    /// bar's translate button while the page is translated.
     pub(crate) fn accent() -> Retained<NSColor> {
         NSColor::controlAccentColor()
     }

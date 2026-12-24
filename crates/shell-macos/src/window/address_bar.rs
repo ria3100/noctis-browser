@@ -554,8 +554,9 @@ impl WindowController {
             super::translation::Translation::Translating(_) => {
                 (color::text(), tr!("window-translating"))
             }
+            // The one toggle shown in the accent: the page differs from what the site sent.
             super::translation::Translation::Translated => {
-                (color::text(), tr!("window-show-original"))
+                (color::accent(), tr!("window-show-original"))
             }
         };
         button.setContentTintColor(Some(&tint));

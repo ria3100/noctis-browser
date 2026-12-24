@@ -31,12 +31,12 @@ Colors are named by role, and each role is a system semantic color, so they foll
 | Page | `textBackgroundColor` | content surfaces: forms, documents |
 | Floating | the menu material | lists and panels that float over the window: suggestions, palettes |
 | Card, Hover, Selected, Border | the fills above | see the scale |
-| Accent | `controlAccentColor` | only a switch that is on, the focus ring and notification dots |
+| Accent | `controlAccentColor` | only a switch that is on, the focus ring and notification dots (one exception below) |
 | Danger | `systemRedColor` | deleting, errors |
 | Warning | `systemOrangeColor` | something that needs a look or a decision |
 | Success | `systemGreenColor` | done |
 
-- Everything else is monochrome. Selection, a toggle that is on, progress and highlights use the text color and the fills, not the accent.
+- Everything else is monochrome. Selection, a toggle that is on, progress and highlights use the text color and the fills, not the accent. The exception is the address bar's translate button, which is in the accent while the page shows a translation, since what is on screen is not what the site sent.
 - A selected row keeps the normal text color on the selected fill; text is not inverted to white.
 - State never rests on color alone. On and off, selected and not, differ also by fill, symbol (the `.fill` variant for on) or weight.
 - A color that means something only in one app (a mode, a kind of item) stays at the place it is used, not in the roles.
