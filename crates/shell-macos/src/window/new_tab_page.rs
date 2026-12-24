@@ -779,8 +779,10 @@ impl WindowController {
             let tabs = ivars.tabs.borrow();
             candidates.into_iter().flatten().find_map(|id| {
                 let tab = tabs.iter().find(|t| t.id == id)?;
+                // A blank page a page opened stays itself: that page can still write into it.
                 let empty = tab.pending.is_none()
                     && !tab.web_view.is_loading()
+                    && crate::page_url::opener(&tab.web_view).is_none()
                     && tab
                         .web_view
                         .url()

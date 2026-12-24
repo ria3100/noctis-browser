@@ -260,6 +260,17 @@ pub(crate) fn shown(web_view: &WKWebView) -> Option<String> {
     with_state(web_view, |state| state.shown().map(str::to_owned))
 }
 
+/// What the address bar shows for `web_view`: nothing for a blank page Noctis opened (the new tab
+/// page), but `about:blank` for one a page opened, which that page can still write into.
+pub(crate) fn address(web_view: &WKWebView) -> String {
+    let opened_by_page = opener(web_view).is_some();
+    match shown(web_view) {
+        Some(url) if opened_by_page || url != "about:blank" => url,
+        _ if opened_by_page => "about:blank".to_owned(),
+        _ => String::new(),
+    }
+}
+
 /// Where a tab's saved form takes its page from.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum SaveFrom {

@@ -960,9 +960,7 @@ impl WindowController {
         let Some(address_bar) = self.ivars().address_bar.get() else {
             return;
         };
-        let url = crate::page_url::shown(web_view)
-            .filter(|s| s != "about:blank")
-            .unwrap_or_default();
+        let url = crate::page_url::address(web_view);
         address_bar.setStringValue(&NSString::from_str(&crate::ui::display_text(&url)));
     }
 

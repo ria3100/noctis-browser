@@ -394,10 +394,11 @@ impl WindowController {
         let tabs = self.ivars().tabs.borrow();
         let tab = tabs.iter().find(|t| t.id == id)?;
         let url = match &tab.pending {
+            Some(pending) if pending.url == "about:blank" => return None,
             Some(pending) => pending.url.clone(),
-            None => crate::page_url::shown(&tab.web_view)?,
+            None => crate::page_url::address(&tab.web_view),
         };
-        (url != "about:blank").then_some(url)
+        (!url.is_empty()).then_some(url)
     }
 
     /// The other capsule was clicked: focus that tab and its address bar.
