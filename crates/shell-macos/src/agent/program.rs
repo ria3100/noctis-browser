@@ -78,6 +78,7 @@ return JSON.stringify({ result: __result === undefined ? null : __result, log: _
 
 struct State {
     session: SessionId,
+    connection: u64,
     calls: Cell<u32>,
     finished: Cell<bool>,
 }
@@ -217,7 +218,7 @@ fn tool_call(state: &Rc<State>, request: &Value, reply: Reply) {
         .unwrap_or_else(|| json!({}));
     let finished = state.clone();
     let inner = Call::nested(
-        state.session,
+        (state.session, state.connection),
         name,
         arguments,
         Box::new(move |text| {
@@ -266,6 +267,7 @@ pub(super) fn run(call: Call) {
     };
     let state = Rc::new(State {
         session,
+        connection: call.connection,
         calls: Cell::new(0),
         finished: Cell::new(false),
     });

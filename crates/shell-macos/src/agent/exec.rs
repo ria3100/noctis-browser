@@ -26,7 +26,7 @@ use serde_json::{Value, json};
 use super::{SessionId, with_session};
 use crate::cocoa::WebViewExt;
 use crate::scripts::{self, PageCall, Risk, WaitCondition, WaitState};
-use crate::space::Scope;
+use crate::space::{Scope, SpaceId};
 use crate::window::{AgentTab, WindowController, all_controllers, front_controller};
 
 const CONTENT_WORLD: &str = "noctis-agent";
@@ -65,7 +65,20 @@ thread_local! {
     /// Tabs (by session) with an action waiting for the user's answer; the session's other actions
     /// on the tab are refused meanwhile, so they cannot change what the user is shown.
     static AWAITING: RefCell<HashSet<(SessionId, u64)>> = RefCell::new(HashSet::new());
+    /// Sites where a conversation may run scripts without asking; kept in memory only.
+    static SCRIPT_GRANTS: RefCell<HashSet<ScriptGrant>> = RefCell::new(HashSet::new());
 }
+
+#[derive(PartialEq, Eq, Hash)]
+struct ScriptGrant {
+    session: SessionId,
+    connection: u64,
+    space: SpaceId,
+    site: String,
+}
+
+/// Characters of a script shown in its confirmation.
+const MAX_SHOWN_SCRIPT_CHARS: usize = 20_000;
 
 /// Arguments holding the elements the risk check found, compared when the action resolves its
 /// point; set only by Noctis.
@@ -181,6 +194,8 @@ pub(super) type Outcome = Result<Vec<Content>, String>;
 /// One call; logs and replies when finished.
 pub(super) struct Call {
     pub(super) session: SessionId,
+    /// The connection an external agent called through (each is its own conversation), or 0.
+    pub(super) connection: u64,
     id: Value,
     pub(super) tool: String,
     pub(super) arguments: Value,
@@ -190,13 +205,14 @@ pub(super) struct Call {
 impl Call {
     /// A call inside `batch`; the result goes to `done`.
     pub(super) fn nested(
-        session: SessionId,
+        (session, connection): (SessionId, u64),
         tool: String,
         arguments: Value,
         done: Box<dyn FnOnce(String)>,
     ) -> Self {
         Self {
             session,
+            connection,
             id: Value::Null,
             tool,
             arguments,
@@ -244,9 +260,16 @@ impl Call {
 }
 
 /// Runs a tool; called by the server on the main thread.
-pub(super) fn call(session: SessionId, id: Value, name: &str, arguments: Value, reply: Reply) {
+pub(super) fn call(
+    (session, connection): (SessionId, u64),
+    id: Value,
+    name: &str,
+    arguments: Value,
+    reply: Reply,
+) {
     run(Call {
         session,
+        connection,
         id,
         tool: name.to_owned(),
         arguments,
@@ -584,11 +607,11 @@ fn action_on_tab(call: Call, _controller: &WindowController, tab: AgentTab) {
         }
         _ => {}
     }
+    if call.tool == "run_javascript" {
+        return approve_script(call, key, site);
+    }
     if checks.is_empty() {
-        let reason = (call.tool == "run_javascript")
-            .then(|| script_risk(call.arguments["code"].as_str().unwrap_or_default()))
-            .flatten();
-        return approve_action(call, key, site.as_deref(), reason, None);
+        return approve_action(call, key, site.as_deref(), None, None);
     }
     let found = Checked {
         reason: None,
@@ -600,20 +623,101 @@ fn action_on_tab(call: Call, _controller: &WindowController, tab: AgentTab) {
         found,
         Box::new(move |checked| {
             let reason = checked.reason.clone();
-            approve_action(call, key, site.as_deref(), reason, Some(checked));
+            approve_action(
+                call,
+                key,
+                site.as_deref(),
+                reason,
+                Some(After::Recheck(checked)),
+            );
         }),
     );
 }
 
-/// Asks for the action as needed and runs it once allowed. With `checked`, the risk checks run
-/// again after the answer; the action runs only if they find the same reason and elements, and
-/// then only on those elements.
+/// Asks before a script runs: every time for scripts `script_risk` flags, and otherwise once per
+/// conversation, space and site, whatever the site permission and confirmation settings.
+fn approve_script(call: Call, key: u64, site: Option<String>) {
+    let code = call.arguments["code"].as_str().unwrap_or_default();
+    let shown = script_for_confirmation(code);
+    if let Some(reason) = script_risk(code) {
+        let reason = format!("{reason}\n{shown}");
+        return approve_action(call, key, site.as_deref(), Some(reason), None);
+    }
+    // Nothing to protect without a site (e.g. a blank page).
+    let Some(site) = site else {
+        return approve_action(call, key, None, None, None);
+    };
+    let Some(space) = with_session(call.session, |s| s.space().clone()) else {
+        return call.finish(Err("this session has ended".into()));
+    };
+    let grant = ScriptGrant {
+        session: call.session,
+        connection: call.connection,
+        space,
+        site,
+    };
+    if SCRIPT_GRANTS.with(|all| all.borrow().contains(&grant)) {
+        // A site the user has since denied stays denied.
+        let denied =
+            crate::site_permissions::agent_allowed(&grant.space, &grant.site) == Some(false);
+        if denied {
+            approve_action(call, key, Some(&grant.site), None, None);
+        } else {
+            run_action(call, key);
+        }
+        return;
+    }
+    let reason = format!(
+        "{}\n{shown}",
+        tr!("agent-risk-script-first", site = grant.site.as_str())
+    );
+    let site = grant.site.clone();
+    approve_action(
+        call,
+        key,
+        Some(&site),
+        Some(reason),
+        Some(After::Grant(grant)),
+    );
+}
+
+/// The script as shown in its confirmation: its length, then the code (the start of very long code).
+fn script_for_confirmation(code: &str) -> String {
+    let length = code.chars().count();
+    let mut shown: String = code.chars().take(MAX_SHOWN_SCRIPT_CHARS).collect();
+    if length > MAX_SHOWN_SCRIPT_CHARS {
+        shown.push('…');
+    }
+    format!(
+        "{}\n{shown}",
+        tr!("agent-risk-script-code", length = length)
+    )
+}
+
+/// Forgets the scripts allowed in a session's conversations, or in one connection's.
+pub(super) fn forget_scripts(session: SessionId, connection: Option<u64>) {
+    SCRIPT_GRANTS.with(|all| {
+        all.borrow_mut().retain(|grant| {
+            grant.session != session || connection.is_some_and(|c| c != grant.connection)
+        });
+    });
+}
+
+/// What to do once the user allows an action.
+enum After {
+    /// Run the risk checks again; act only if they find the same reason and elements.
+    Recheck(Checked),
+    /// Let the conversation run scripts on the site without asking again.
+    Grant(ScriptGrant),
+}
+
+/// Asks for the action as needed and runs it once allowed (see `After`).
 fn approve_action(
     call: Call,
     key: u64,
     site: Option<&str>,
     reason: Option<String>,
-    checked: Option<Checked>,
+    then: Option<After>,
 ) {
     let session = call.session;
     let tool = call.tool.clone();
@@ -640,10 +744,14 @@ fn approve_action(
                     "the tab moved to another site while waiting for approval, so the action was not done; check the tab and try again".into(),
                 ));
             }
-            let (Some(checked), Some(tab)) = (checked, tab) else {
+            let (Some(After::Recheck(checked)), Some(tab)) = (&then, tab) else {
+                if let Some(After::Grant(grant)) = then {
+                    SCRIPT_GRANTS.with(|all| all.borrow_mut().insert(grant));
+                }
                 set_awaiting(session, key, false);
                 return run_action(call, key);
             };
+            let checked = checked.clone();
             let found = Checked {
                 reason: None,
                 targets: Vec::new(),
@@ -708,11 +816,53 @@ fn script_risk(code: &str) -> Option<String> {
         "dispatchEvent",
         "submit",
     ];
-    let code = code.to_lowercase();
+    // Without whitespace, and also without comments, so that `fetch (` and `fetch/**/(` match.
+    let compact = |text: &str| {
+        text.chars()
+            .filter(|c| !c.is_whitespace())
+            .collect::<String>()
+            .to_lowercase()
+    };
+    let forms = [compact(code), compact(&without_comments(code))];
     SENSITIVE
         .iter()
-        .any(|word| code.contains(&word.to_lowercase()))
+        .any(|word| {
+            let word = word.to_lowercase();
+            forms.iter().any(|form| form.contains(&word))
+        })
         .then(|| tr!("agent-risk-script"))
+}
+
+/// JavaScript with block and line comments (including `<!--` and `-->` lines) removed, read
+/// naively: comment markers inside strings also count, which only finds more words.
+fn without_comments(code: &str) -> String {
+    let mut out = String::with_capacity(code.len());
+    let mut rest = code;
+    while !rest.is_empty() {
+        let block = rest.find("/*");
+        let line = ["//", "<!--", "-->"]
+            .iter()
+            .filter_map(|m| rest.find(m))
+            .min();
+        match (block, line) {
+            (Some(b), l) if l.is_none_or(|l| b < l) => {
+                out.push_str(&rest[..b]);
+                rest = rest[b + 2..]
+                    .split_once("*/")
+                    .map_or("", |(_, after)| after);
+            }
+            (_, Some(l)) => {
+                out.push_str(&rest[..l]);
+                rest = rest[l..].split_once('\n').map_or("", |(_, after)| after);
+                out.push('\n');
+            }
+            _ => {
+                out.push_str(rest);
+                rest = "";
+            }
+        }
+    }
+    out
 }
 
 /// Tab attached to the chat: the id given to the agent, plus title and URL.
@@ -1317,7 +1467,7 @@ mod tests {
 
     fn checks_of(tool: &str, arguments: Value) -> Vec<Value> {
         let call = Call::nested(
-            SessionId::from_raw(1),
+            (SessionId::from_raw(1), 0),
             tool.into(),
             arguments,
             Box::new(|_| {}),
@@ -1355,6 +1505,54 @@ mod tests {
         assert!(is_internal_page("noctis://downloads"));
         assert!(!is_internal_page("https://example.com/"));
         assert!(!is_internal_page(""), "blank tab");
+    }
+
+    #[test]
+    fn script_risk_sees_through_spacing_and_comments() {
+        for code in [
+            "fetch ('https://x')",
+            "fetch\n('https://x')",
+            "fetch/* no */('https://x')",
+            "fetch // no\n('https://x')",
+            "document . cookie",
+            "new Image ()",
+            "el .click ()",
+            "const u = 'https://a'; fetch('https://x')",
+            "x\n<!-- y\nfetch('https://x')",
+        ] {
+            assert!(script_risk(code).is_some(), "{code}");
+        }
+        assert!(script_risk("return document.title // the title").is_none());
+        assert!(script_risk("/* list */ return [1, 2].length").is_none());
+    }
+
+    #[test]
+    fn comments_are_removed() {
+        assert_eq!(without_comments("a/* b */c// d\ne"), "ac\ne");
+        assert_eq!(without_comments("a/* open"), "a");
+    }
+
+    #[test]
+    fn script_grants_are_per_conversation() {
+        let grant = |session, connection| ScriptGrant {
+            session: SessionId::from_raw(session),
+            connection,
+            space: SpaceId::new("s"),
+            site: "https://a.example".into(),
+        };
+        SCRIPT_GRANTS.with(|all| {
+            let mut all = all.borrow_mut();
+            all.insert(grant(1, 1));
+            all.insert(grant(1, 2));
+            all.insert(grant(2, 0));
+        });
+        forget_scripts(SessionId::from_raw(1), Some(1));
+        let left = || SCRIPT_GRANTS.with(|all| all.borrow().len());
+        assert_eq!(left(), 2, "only the closed connection's grant goes");
+        assert!(SCRIPT_GRANTS.with(|all| all.borrow().contains(&grant(1, 2))));
+        forget_scripts(SessionId::from_raw(1), None);
+        assert_eq!(left(), 1, "the session's grants go when it ends");
+        forget_scripts(SessionId::from_raw(2), None);
     }
 
     #[test]

@@ -290,7 +290,7 @@ fn run_step(call: Call, mut rest: VecDeque<(String, Value)>, mut results: Vec<Co
         .count()
         + 1;
     let inner = Call::nested(
-        session,
+        (session, call.connection),
         tool.clone(),
         arguments,
         Box::new(move |text| {

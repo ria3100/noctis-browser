@@ -465,7 +465,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "run_javascript",
         kind: ToolKind::Action,
-        description: "Run JavaScript in the page, like the Web Inspector's console. Scripts that may reach cookies, stored data or the network, press buttons or submit forms, or hide what they do (computed property names, eval) ask the user every time. The code runs as the body of an async function in the page's own context (it can see the page's variables, localStorage and so on); use return to give back a value, which is converted to JSON. Prefer the other tools when they are enough.",
+        description: "Run JavaScript in the page, like the Web Inspector's console. The first script on each site in a conversation is shown to the user to allow (whatever the site permission and confirmation settings); once allowed, later scripts on that site in the same conversation run without asking. Scripts that may reach cookies, stored data or the network, press buttons or submit forms, or hide what they do (computed property names, eval) ask the user every time. The code runs as the body of an async function in the page's own context (it can see the page's variables, localStorage and so on); use return to give back a value, which is converted to JSON. Prefer the other tools when they are enough.",
         params: &[p(
             "code",
             "string",

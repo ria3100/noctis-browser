@@ -1094,6 +1094,7 @@ fn close_session(id: SessionId, forget: bool) {
     capture::release(id);
     flows::release(id);
     program::release(id);
+    exec::forget_scripts(id, None);
     let removed = SESSIONS.with(|sessions| {
         let mut sessions = sessions.borrow_mut();
         let index = sessions.iter().position(|s| s.id == id)?;

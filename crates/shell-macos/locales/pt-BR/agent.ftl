@@ -79,6 +79,11 @@ agent-risk-fetch-body = Conteúdo: { $body }
 agent-risk-upload = Passar arquivos da pasta de trabalho para a página ({ $files })
 agent-risk-devtools = Executar o comando { $method } do Inspetor da Web (pode ler e gravar cookies e dados armazenados, executar scripts ou interceptar solicitações)
 agent-risk-script = Executar um script que pode ler cookies e dados armazenados, comunicar-se com outros sites, ou clicar em botões e enviar formulários
+agent-risk-script-first = Executar um script em { $site } (se você permitir, esta conversa poderá continuar executando scripts neste site sem perguntar, exceto os que são sempre confirmados)
+agent-risk-script-code = { $length ->
+        [one] Script (1 caractere):
+       *[other] Script ({ $length } caracteres):
+    }
 agent-risk-network-mock = Alterar as solicitações ou respostas de URLs que correspondem a { $url } (vale para todos os sites visitados na aba)
 agent-risk-cookies-read = Ler os cookies de { $site } (incluindo os de login)
 agent-risk-cookies-change = Alterar os cookies de { $site }

@@ -381,7 +381,7 @@ fn next_step(
         let session = call.session;
         let tool = step.tool.clone();
         let inner = Call::nested(
-            session,
+            (session, call.connection),
             tool.clone(),
             Value::Object(arguments),
             Box::new(move |text| {

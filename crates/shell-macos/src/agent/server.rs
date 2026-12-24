@@ -88,7 +88,7 @@ static TOKENS: Mutex<Option<HashMap<String, (SessionId, bool)>>> = Mutex::new(No
 /// Open relay connections; removed when they close.
 static CONNECTIONS: Mutex<Vec<Connection>> = Mutex::new(Vec::new());
 
-static NEXT_CONNECTION: AtomicU64 = AtomicU64::new(0);
+static NEXT_CONNECTION: AtomicU64 = AtomicU64::new(1);
 
 struct Connection {
     id: u64,
@@ -355,9 +355,11 @@ fn serve(stream: UnixStream) {
                 arguments,
             } => {
                 let reply = reply.clone();
+                // Each connection of an external agent is its own conversation.
+                let conversation = (session, if external { connection.unwrap_or(0) } else { 0 });
                 super::on_main(move || {
                     super::exec::call(
-                        session,
+                        conversation,
                         id,
                         &name,
                         arguments,
@@ -366,6 +368,9 @@ fn serve(stream: UnixStream) {
                 });
             }
         }
+    }
+    if external && let Some(connection) = connection {
+        super::on_main(move || super::exec::forget_scripts(session, Some(connection)));
     }
     // Another connection may have opened since; only the session's last one cleans up.
     if unregister(connection, session) {

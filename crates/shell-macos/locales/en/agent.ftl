@@ -79,6 +79,11 @@ agent-risk-fetch-body = Content: { $body }
 agent-risk-upload = Passing files from the work folder to the page ({ $files })
 agent-risk-devtools = Running the Web Inspector command { $method } (it can read and write cookies and stored data, run scripts, or intercept requests)
 agent-risk-script = Running a script that can read cookies and stored data, communicate with other sites, or click buttons and submit forms
+agent-risk-script-first = Running a script on { $site } (if you allow it, this conversation can keep running scripts on this site without asking, except ones that are always confirmed)
+agent-risk-script-code = { $length ->
+        [one] Script (1 character):
+       *[other] Script ({ $length } characters):
+    }
 agent-risk-network-mock = Changing the requests or responses of URLs matching { $url } (this applies on every site the tab visits)
 agent-risk-cookies-read = Reading the cookies of { $site } (including sign-in cookies)
 agent-risk-cookies-change = Changing the cookies of { $site }

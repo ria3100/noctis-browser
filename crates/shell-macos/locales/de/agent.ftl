@@ -79,6 +79,11 @@ agent-risk-fetch-body = Inhalt: { $body }
 agent-risk-upload = Übergabe von Dateien aus dem Arbeitsordner an die Seite ({ $files })
 agent-risk-devtools = Ausführen des Webinformationen-Befehls { $method } (kann Cookies und gespeicherte Daten lesen und schreiben, Skripte ausführen oder Anfragen abfangen)
 agent-risk-script = Ausführen eines Skripts, das Cookies und gespeicherte Daten lesen, mit anderen Websites kommunizieren oder auf Tasten klicken und Formulare senden kann
+agent-risk-script-first = Ausführen eines Skripts auf { $site } (wenn du es erlaubst, kann diese Unterhaltung weitere Skripte auf dieser Website ohne Nachfrage ausführen, außer solchen, die immer bestätigt werden)
+agent-risk-script-code = { $length ->
+        [one] Skript (1 Zeichen):
+       *[other] Skript ({ $length } Zeichen):
+    }
 agent-risk-network-mock = Ändern der Anfragen oder Antworten von URLs, die { $url } entsprechen (gilt für jede Website, die der Tab aufruft)
 agent-risk-cookies-read = Cookies von { $site } lesen (einschließlich Anmelde-Cookies)
 agent-risk-cookies-change = Cookies von { $site } ändern
