@@ -164,8 +164,8 @@ impl WindowController {
         self.refresh_extension_site_mark();
     }
 
-    /// The active page's URL and host, when it is a web page.
-    /// The page on screen (its committed URL, not one still loading) and its host, for http(s).
+    /// The active page's URL and host, when it is a web page: the page on screen (its committed
+    /// URL), not one still loading.
     fn active_site(&self) -> Option<(Retained<NSURL>, String)> {
         let web_view = self.active_web_view()?;
         let url = crate::page_url::committed_url(&web_view)?;

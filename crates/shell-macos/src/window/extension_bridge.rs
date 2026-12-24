@@ -617,10 +617,10 @@ fn open_tab(
     Some(tab_object(id))
 }
 
-/// Opens a window requested by an extension, with its tabs in a space of the controller's profile.
-/// Opens a window for `windows.create`: private for the private windows' extensions, else in a
-/// space of the extension's own profile (the frontmost window's current one when it is of that
-/// profile). Returns why not, for the extension, when it can't.
+/// Opens a window requested by an extension (`windows.create`): private for the private windows'
+/// extensions, else with its tabs in a space of the extension's own profile (the frontmost
+/// window's current one when it is of that profile). Returns why not, for the extension, when it
+/// can't.
 fn open_window(
     controller: &WKWebExtensionController,
     configuration: &WKWebExtensionWindowConfiguration,

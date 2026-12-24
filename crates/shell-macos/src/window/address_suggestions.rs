@@ -93,8 +93,6 @@ fn matches_words(typed: &str, haystack: &str) -> bool {
         .all(|word| haystack.contains(word))
 }
 
-/// The site, or the rest of the URL, that `typed` is the start of, for inline completion.
-/// Completes to the host while `typed` has no path, else to the whole URL.
 /// The inline completion of `typed` from the first of `urls` that completes it. While a host is
 /// typed, none when it already is the host of one of them, so that a longer host that only starts
 /// with it is never put in its place.
@@ -127,6 +125,8 @@ fn stays_on_typed_site(typed: &str, host: &str) -> bool {
     !typed.contains('.') || super::address_bar::registrable_start(host) < typed.len()
 }
 
+/// The site, or the rest of the URL, that `typed` is the start of, for inline completion.
+/// Completes to the host while `typed` has no path, else to the whole URL.
 pub(super) fn completion(typed: &str, url: &str) -> Option<String> {
     if typed.is_empty() || typed.contains(char::is_whitespace) {
         return None;
