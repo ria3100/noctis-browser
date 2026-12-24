@@ -22,6 +22,7 @@ import {
 import { frameBoxes, frameSize } from "../page/frames.ts";
 import { find, html, inspect, metrics, network } from "../page/inspect.ts";
 import { locate, resolve } from "../page/locator.ts";
+import { maskSecrets, unmaskSecrets } from "../page/mask.ts";
 import { snapshot } from "../page/outline.ts";
 import { drop, rect, request, settle, upload } from "../page/requests.ts";
 import { risk } from "../page/risk.ts";
@@ -59,6 +60,8 @@ const handlers: Handlers = {
   rect: (a) => rect(a.ref, a.selector),
   drop: (a) => drop(a.ref, a.file),
   metrics: () => metrics(),
+  mask_secrets: () => maskSecrets(),
+  unmask_secrets: () => unmaskSecrets(),
   locate: (a) => locate(a.ref),
   resolve: (a) => resolve(a.locator),
   type: (a) => type(a.ref, a.text, a.submit),

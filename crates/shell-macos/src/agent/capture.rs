@@ -6,6 +6,8 @@
 //!
 //! The last screenshot of each session is kept as PNG so upload_image can put it into a page.
 //! gif_creator captures the tab a few times a second while recording and writes an animated GIF.
+//! While an agent's capture is taken, the text of card number, security code and one-time code
+//! fields is shown as dots, in every frame.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -22,7 +24,7 @@ use objc2_app_kit::{
 use objc2_foundation::{
     NSData, NSDataBase64EncodingOptions, NSDictionary, NSError, NSNumber, NSPoint, NSRect, NSSize,
 };
-use objc2_web_kit::{WKSnapshotConfiguration, WKWebView};
+use objc2_web_kit::{WKFrameInfo, WKSnapshotConfiguration, WKWebView};
 use serde_json::{Value, json};
 
 use super::SessionId;
@@ -167,7 +169,7 @@ fn capture_frame(session: SessionId, generation: u64) {
         });
         return;
     }
-    snapshot(
+    agent_snapshot(
         &web_view,
         None,
         Box::new(move |image| {
@@ -303,10 +305,69 @@ fn write_gif(path: &std::path::Path, frames: Vec<GifFrame>) -> Result<(), String
 
 type ImageDone = Box<dyn FnOnce(Result<Retained<NSBitmapImageRep>, String>)>;
 
+/// Runs `capture` with the text of secret fields hidden in every frame (as the text tools
+/// withhold it), and shows it again once the capture ends, whether it worked or not.
+fn with_secrets_hidden(
+    web_view: &WKWebView,
+    capture: impl FnOnce(ImageDone) + 'static,
+    done: ImageDone,
+) {
+    let target = web_view.retain();
+    super::frames::list(web_view, move |frames| {
+        let documents: Vec<Option<Retained<WKFrameInfo>>> = std::iter::once(None)
+            .chain(frames.into_iter().map(|frame| Some(frame.info)))
+            .collect();
+        let again = documents.clone();
+        let page = target.clone();
+        in_every_frame(&page, &documents, &PageCall::MaskSecrets, move || {
+            capture(Box::new(move |image| {
+                in_every_frame(&target, &again, &PageCall::UnmaskSecrets, move || {
+                    done(image);
+                });
+            }));
+        });
+    });
+}
+
+/// Runs `call` in each of `documents` (`None` for the main frame), then `done`, whatever the
+/// results.
+fn in_every_frame(
+    web_view: &WKWebView,
+    documents: &[Option<Retained<WKFrameInfo>>],
+    call: &PageCall,
+    done: impl FnOnce() + 'static,
+) {
+    let left = std::rc::Rc::new(Cell::new(documents.len()));
+    let done = std::rc::Rc::new(Cell::new(Some(done)));
+    for document in documents {
+        let (left, done) = (left.clone(), done.clone());
+        super::exec::run_page_function_in(web_view, document.as_deref(), call, move |_| {
+            left.set(left.get() - 1);
+            if left.get() == 0
+                && let Some(done) = done.take()
+            {
+                done();
+            }
+        });
+    }
+}
+
+/// An agent's snapshot: `snapshot` with secret fields hidden.
+fn agent_snapshot(web_view: &WKWebView, rect: Option<NSRect>, done: ImageDone) {
+    let target = web_view.retain();
+    with_secrets_hidden(web_view, move |done| snapshot(&target, rect, done), done);
+}
+
+/// An agent's capture of the whole page: `full_page` with secret fields hidden.
+fn agent_full_page(web_view: &WKWebView, done: ImageDone) {
+    let target = web_view.retain();
+    with_secrets_hidden(web_view, move |done| full_page(&target, done), done);
+}
+
 pub(super) fn screenshot(call: Call, web_view: Retained<WKWebView>) {
     let arguments = &call.arguments;
     if arguments["full_page"] == true {
-        return full_page(&web_view, Box::new(move |image| finish(call, image)));
+        return agent_full_page(&web_view, Box::new(move |image| finish(call, image)));
     }
     let reference = arguments["ref"].as_str().map(str::to_owned);
     let selector = arguments["selector"].as_str().map(str::to_owned);
@@ -342,7 +403,7 @@ pub(super) fn screenshot(call: Call, web_view: Retained<WKWebView>) {
                     y: corner.y,
                     ..rect
                 };
-                snapshot(
+                agent_snapshot(
                     &web_view,
                     Some(view_rect(&web_view, &rect)),
                     Box::new(move |image| finish(call, image)),
@@ -371,7 +432,7 @@ pub(super) fn screenshot(call: Call, web_view: Retained<WKWebView>) {
     } else {
         None
     };
-    snapshot(
+    agent_snapshot(
         &web_view,
         rect.map(|rect| view_rect(&web_view, &rect)),
         Box::new(move |image| finish(call, image)),

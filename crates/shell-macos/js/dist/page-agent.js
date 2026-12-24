@@ -1295,6 +1295,50 @@
 		}
 		throw new Error(`could not find the element (${locator.role ?? "element"} "${locator.name ?? locator.text ?? ""}")`);
 	};
+	// src/page/mask.ts
+	const PROPERTY = "-webkit-text-security";
+	/** Hidden text shows again by itself after this long, in case the capture never ends. */
+	const MASK_TIMEOUT_MS = 15e3;
+	const masked = [];
+	let restoreTimer;
+	/** Filled secret fields other than passwords (which show dots already), in shadow roots too. */
+	const secretFields = (root, found) => {
+		for (const el of root.querySelectorAll("*")) {
+			if (el instanceof HTMLInputElement && el.type !== "password" && el.value && isSecretField(el)) found.push(el);
+			if (el.shadowRoot) secretFields(el.shadowRoot, found);
+		}
+	};
+	/** Shows the text of the fields hidden by `maskSecrets` again, as it was. */
+	const unmaskSecrets = () => {
+		clearTimeout(restoreTimer);
+		const count = masked.length;
+		for (const { el, value, priority, hadStyle } of masked.splice(0)) {
+			if (value) el.style.setProperty(PROPERTY, value, priority);
+			else el.style.removeProperty(PROPERTY);
+			if (!hadStyle && el.style.length === 0) el.removeAttribute("style");
+		}
+		return count;
+	};
+	/**
+	* Hides the text of card number, security code and one-time code fields as dots, for an agent's
+	* screenshot; `unmaskSecrets` shows it again.
+	*/
+	const maskSecrets = () => {
+		unmaskSecrets();
+		const found = [];
+		secretFields(document, found);
+		for (const el of found) {
+			masked.push({
+				el,
+				value: el.style.getPropertyValue(PROPERTY),
+				priority: el.style.getPropertyPriority(PROPERTY),
+				hadStyle: el.hasAttribute("style")
+			});
+			el.style.setProperty(PROPERTY, "disc", "important");
+		}
+		if (found.length > 0) restoreTimer = setTimeout(unmaskSecrets, MASK_TIMEOUT_MS);
+		return found.length;
+	};
 	// src/devtools/analysis.ts
 	/** The value with everything under a secret key withheld, or the same value if nothing is. */
 	const redactValue = (value) => {
@@ -2126,6 +2170,8 @@
 		rect: (a) => rect(a.ref, a.selector),
 		drop: (a) => drop(a.ref, a.file),
 		metrics: () => metrics(),
+		mask_secrets: () => maskSecrets(),
+		unmask_secrets: () => unmaskSecrets(),
 		locate: (a) => locate(a.ref),
 		resolve: (a) => resolve(a.locator),
 		type: (a) => type(a.ref, a.text, a.submit),

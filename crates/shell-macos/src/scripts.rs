@@ -132,6 +132,11 @@ pub(crate) enum PageCall {
     },
     /// Load and paint timings of the page.
     Metrics,
+    /// Hides the text of secret fields other than passwords for an agent's screenshot; returns
+    /// how many.
+    MaskSecrets,
+    /// Shows the text hidden by [`PageCall::MaskSecrets`] again.
+    UnmaskSecrets,
     /// A [`Locator`] for an element, to find it again later.
     Locate {
         #[serde(rename = "ref")]
