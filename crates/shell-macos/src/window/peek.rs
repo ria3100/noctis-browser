@@ -5,8 +5,8 @@
 //! Link quick preview (Peek): ⇧-click or the context menu shows the link in a card over the page
 //! without adding a tab. Clicking outside or Esc closes it; "Open in Tab" turns it into a normal tab,
 //! keeping back/forward history. The preview uses the current tab's space data store.
-//! Navigations a tab would handle specially (HTTPS-Only warnings, other schemes, downloads,
-//! new windows) move to a tab, where the usual checks run.
+//! HTTPS-Only warnings, downloads and new windows (after the pop-up check) move to a tab, for web
+//! addresses only; other schemes only close the preview.
 
 use std::ffi::c_void;
 
@@ -21,7 +21,7 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{
     NSError, NSKeyValueObservingOptions, NSObject, NSObjectNSKeyValueObserverRegistration,
-    NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURL,
+    NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURL, NSURLRequest,
 };
 use objc2_web_kit::{
     WKBackForwardListItem, WKNavigation, WKNavigationAction, WKNavigationActionPolicy,
@@ -287,9 +287,11 @@ define_class!(
             _window_features: &WKWindowFeatures,
         ) -> Option<Retained<WKWebView>> {
             if let Some(controller) = controller_for_view(web_view)
-                && let Some(url) = action.request_url().and_then(|u| u.absoluteString())
+                && controller.allows_popup(web_view, action)
             {
-                controller.open_in_new_tab(&url.to_string());
+                // SAFETY: A no-argument getter of the action WebKit passed in.
+                let request = unsafe { action.request() };
+                controller.open_from_page(&request);
             }
             None
         }
@@ -304,15 +306,16 @@ impl PeekDelegate {
     }
 }
 
-/// Closes the preview and opens `url` in a tab, after the current delegate call returns.
+/// Closes the preview and opens `url` in a tab, after the current delegate call returns. An
+/// address a tab can't load from a page (an app's scheme, Noctis's pages, files) only closes it.
 fn hand_off(controller: &WindowController, url: Option<&NSURL>) {
-    let Some(url) = url.and_then(NSURL::absoluteString).map(|u| u.to_string()) else {
-        return;
-    };
+    let request = url.map(NSURLRequest::requestWithURL);
     let controller = controller.retain();
     crate::cocoa::after(0.0, move || {
         controller.close_peek();
-        controller.open_in_new_tab(&url);
+        if let Some(request) = &request {
+            controller.open_from_page(request);
+        }
     });
 }
 

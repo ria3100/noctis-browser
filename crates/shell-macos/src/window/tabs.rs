@@ -13,6 +13,7 @@ use objc2::{ClassType, DefinedClass, MainThreadOnly};
 use objc2_app_kit::{NSAppearanceCustomization, NSAutoresizingMaskOptions, NSView};
 use objc2_foundation::{
     NSData, NSError, NSKeyValueObservingOptions, NSObjectNSKeyValueObserverRegistration, NSString,
+    NSURLRequest,
 };
 use objc2_web_kit::WKNavigation;
 use objc2_web_kit::{WKWebView, WKWebViewConfiguration};
@@ -379,6 +380,21 @@ impl WindowController {
             return;
         };
         self.add_tab(self.current_scope(), Some(&url));
+    }
+
+    /// Opens in a new tab what a page asked for (a window or redirect from the link preview, a
+    /// download's address): only web addresses, never Noctis's pages, files or a search.
+    /// Returns whether a tab opened.
+    pub(crate) fn open_from_page(&self, request: &NSURLRequest) -> bool {
+        let Some(url) = request
+            .URL()
+            .and_then(|u| u.absoluteString())
+            .and_then(|u| url_a_page_may_open(&u.to_string()))
+        else {
+            return false;
+        };
+        self.add_tab(self.current_scope(), Some(&url));
+        true
     }
 
     pub(crate) fn open_blank_tab(&self) {
@@ -1008,6 +1024,36 @@ pub(crate) fn restore_background(web_view: &WKWebView) {
             if view.isKindOfClass(objc2_app_kit::NSVisualEffectView::class()) {
                 view.removeFromSuperview();
             }
+        }
+    }
+}
+
+/// `text` as an address a page may have opened in a tab: http and https only.
+pub(crate) fn url_a_page_may_open(text: &str) -> Option<Url> {
+    Url::parse(text)
+        .ok()
+        .filter(|url| matches!(url.scheme(), "http" | "https"))
+}
+
+#[cfg(test)]
+mod page_url_tests {
+    use super::url_a_page_may_open;
+
+    #[test]
+    fn pages_open_only_web_addresses() {
+        assert!(url_a_page_may_open("https://example.com/a").is_some());
+        assert!(url_a_page_may_open("HTTP://example.com/").is_some());
+        for text in [
+            "noctis://downloads",
+            "file:///etc/passwd",
+            "mailto:a@example.com",
+            "com.example.app:/callback?code=1",
+            "javascript:alert(1)",
+            "about:blank",
+            "example.com",
+            "search words",
+        ] {
+            assert!(url_a_page_may_open(text).is_none(), "{text}");
         }
     }
 }

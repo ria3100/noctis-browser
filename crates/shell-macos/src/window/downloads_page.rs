@@ -15,8 +15,8 @@ use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_cl
 use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSImage};
 use objc2_foundation::{
     NSData, NSDate, NSDateFormatter, NSDateFormatterStyle, NSDictionary, NSError,
-    NSHTTPURLResponse, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString,
-    NSURLErrorDomain, NSURLErrorFileDoesNotExist,
+    NSHTTPURLResponse, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURL,
+    NSURLErrorDomain, NSURLErrorFileDoesNotExist, NSURLRequest,
 };
 use objc2_web_kit::{
     WKContentWorld, WKNavigationAction, WKNavigationType, WKScriptMessage, WKScriptMessageHandler,
@@ -352,11 +352,12 @@ fn handle(web_view: &WKWebView, message: &DownloadsMessage) {
         DownloadsMessage::Clear => manager.clear(),
         DownloadsMessage::OpenSource { id } => {
             if let Some(url) = manager.source_url(id)
+                && let Some(url) = NSURL::URLWithString(&NSString::from_str(&url))
                 && let Some(controller) = all_controllers()
                     .into_iter()
                     .find(|c| c.tab_of(web_view).is_some())
             {
-                controller.open_in_new_tab(&url);
+                controller.open_from_page(&NSURLRequest::requestWithURL(&url));
             }
         }
     }
