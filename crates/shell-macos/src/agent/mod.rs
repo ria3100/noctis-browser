@@ -645,8 +645,9 @@ impl Answer {
 
 type ApprovalReply = Box<dyn FnOnce(Answer)>;
 
-/// End of turn: release locked tabs and deny pending approvals.
+/// End of turn: release locked tabs, deny pending approvals and stop recording.
 fn finish_turn(id: SessionId) {
+    capture::stop_recording(id);
     let (tabs, approvals) = with_session(id, |s| {
         if std::mem::take(&mut s.restart_after_turn) {
             stop_agent(s);
@@ -720,8 +721,11 @@ pub(crate) fn page_dialog_opened(web_view: &objc2_web_kit::WKWebView) {
     exec::fail_in_flight(web_view);
 }
 
-/// The user clicked or typed in a tab: stop the agent operating it and tell the chat.
+/// The user clicked or typed in a tab: stop recording it and the agent operating it, and tell
+/// the chat.
 pub(crate) fn user_interacted(key: TabKey) {
+    // External agents hold no tab between calls, so recordings stop by tab.
+    capture::stop_recording_tab(key);
     let id = SESSIONS.with(|sessions| {
         sessions
             .borrow()
@@ -1150,6 +1154,7 @@ fn record_tool_call(id: SessionId, tool: &str, arguments: &Value, error: Option<
 pub(crate) fn clear_session(id: SessionId) {
     stop_running(id);
     finish_turn(id);
+    release_page_changes(id);
     let old = with_session(id, |session| {
         if let Some(running) = &mut session.agent {
             running.kill();
@@ -1174,6 +1179,16 @@ pub(crate) fn clear_session(id: SessionId) {
     notify(Update::List);
 }
 
+/// Undoes what the conversation set up in tabs (inspector changes, recordings, flows, programs)
+/// and forgets the scripts it was allowed to run.
+fn release_page_changes(id: SessionId) {
+    devtools::release(id);
+    capture::release(id);
+    flows::release(id);
+    program::release(id);
+    exec::forget_scripts(id, None);
+}
+
 pub(crate) fn delete_session(id: SessionId) {
     close_session(id, true);
     notify(Update::List);
@@ -1182,11 +1197,7 @@ pub(crate) fn delete_session(id: SessionId) {
 /// Stops the agent, revokes the token and disconnects the relay. `forget` also deletes the records.
 fn close_session(id: SessionId, forget: bool) {
     finish_turn(id);
-    devtools::release(id);
-    capture::release(id);
-    flows::release(id);
-    program::release(id);
-    exec::forget_scripts(id, None);
+    release_page_changes(id);
     let removed = SESSIONS.with(|sessions| {
         let mut sessions = sessions.borrow_mut();
         let index = sessions.iter().position(|s| s.id == id)?;

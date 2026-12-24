@@ -623,7 +623,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "gif_creator",
         kind: ToolKind::Read,
-        description: "Record the tab as an animated GIF, e.g. to show the user what you did. start_recording captures the tab a few times a second (unchanged frames are merged); stop_recording stops; export writes the GIF to gif/ in the space's working folder; clear discards the frames.",
+        description: "Record the tab as an animated GIF, e.g. to show the user what you did. start_recording captures the tab a few times a second (unchanged frames are merged); stop_recording stops (recording also stops at the end of your turn and when the user clicks or types in the tab); export writes the GIF to gif/ in the space's working folder; clear discards the frames.",
         params: &[
             p(
                 "action",

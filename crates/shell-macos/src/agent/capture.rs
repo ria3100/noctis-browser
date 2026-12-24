@@ -119,6 +119,28 @@ pub(super) fn release(session: SessionId) {
     GIFS.with(|gifs| gifs.borrow_mut().remove(&session));
 }
 
+/// Stops the session's recording, keeping its frames for export.
+pub(super) fn stop_recording(session: SessionId) {
+    GIFS.with(|gifs| {
+        if let Some(gif) = gifs.borrow_mut().get_mut(&session) {
+            gif.recording = false;
+        }
+    });
+}
+
+/// Stops every recording of the tab `key`, whichever session started it.
+pub(super) fn stop_recording_tab(key: u64) {
+    let controllers = crate::window::all_controllers();
+    GIFS.with(|gifs| {
+        for gif in gifs.borrow_mut().values_mut() {
+            let tab = controllers.iter().find_map(|c| c.tab_of(&gif.web_view));
+            if tab.is_some_and(|tab| tab.raw() == key) {
+                gif.recording = false;
+            }
+        }
+    });
+}
+
 /// gif_creator.
 pub(super) fn gif(call: Call, web_view: &WKWebView) {
     let session = call.session;
