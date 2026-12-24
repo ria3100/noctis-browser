@@ -54,6 +54,8 @@ struct Syntax {
     joined_value: &'static [&'static str],
     /// Options whose value is what runs (`python -m module`, `java -jar app.jar`).
     runs_value: &'static [&'static str],
+    /// Those of `runs_value` whose value names a module or class, not a file.
+    runs_module: &'static [&'static str],
     /// Options that run code from the command line or a prompt.
     inline: &'static [&'static str],
     /// Subcommands before what runs (`deno run`).
@@ -112,6 +114,7 @@ const INTERPRETERS: [Syntax; 11] = [
         ],
         joined_value: &[],
         runs_value: &[],
+        runs_module: &[],
         inline: &[
             "-e",
             "--eval",
@@ -121,7 +124,7 @@ const INTERPRETERS: [Syntax; 11] = [
             "--interactive",
             "--run",
         ],
-        subcommands: &[],
+        subcommands: &["inspect"],
         inline_subcommands: &[],
     },
     Syntax {
@@ -154,6 +157,7 @@ const INTERPRETERS: [Syntax; 11] = [
         ],
         joined_value: &[],
         runs_value: &[],
+        runs_module: &[],
         inline: &["-e", "--eval", "-p", "--print"],
         subcommands: &["run", "x", "test"],
         inline_subcommands: &["exec", "repl"],
@@ -178,12 +182,18 @@ const INTERPRETERS: [Syntax; 11] = [
             "--reporter",
             "--junit-path",
             "--preload",
+            "--require",
+            "--conditions",
+            "--node-modules-linker",
+            "--min-dep-age",
+            "--inspect-publish-uid",
         ],
         joined_value: &[],
         runs_value: &[],
+        runs_module: &[],
         inline: &[],
-        subcommands: &["run", "serve", "test", "bench", "task", "x"],
-        inline_subcommands: &["eval", "repl"],
+        subcommands: &["run", "watch", "serve", "test", "bench", "task", "x"],
+        inline_subcommands: &["eval", "repl", "jupyter", "sandbox"],
     },
     Syntax {
         name: "python",
@@ -191,6 +201,7 @@ const INTERPRETERS: [Syntax; 11] = [
         takes_value: &["-W", "-X", "--check-hash-based-pycs"],
         joined_value: &[],
         runs_value: &["-m"],
+        runs_module: &["-m"],
         inline: &["-c"],
         subcommands: &[],
         inline_subcommands: &[],
@@ -213,8 +224,9 @@ const INTERPRETERS: [Syntax; 11] = [
             "--backtrace-limit",
             "--crash-report",
         ],
-        joined_value: &["-x", "-0", "-W", "-K", "-T"],
+        joined_value: &["-x", "-0", "-W", "-K", "-T", "-i"],
         runs_value: &[],
+        runs_module: &[],
         inline: &["-e"],
         subcommands: &[],
         inline_subcommands: &[],
@@ -225,6 +237,7 @@ const INTERPRETERS: [Syntax; 11] = [
         takes_value: &["-I"],
         joined_value: &["-M", "-m", "-x", "-i", "-l", "-0", "-C", "-d", "-D", "-V"],
         runs_value: &[],
+        runs_module: &[],
         inline: &["-e", "-E"],
         subcommands: &[],
         inline_subcommands: &[],
@@ -235,6 +248,7 @@ const INTERPRETERS: [Syntax; 11] = [
         takes_value: &["-c", "-d", "-z", "-t"],
         joined_value: &[],
         runs_value: &["-f", "-F"],
+        runs_module: &[],
         inline: &["-r", "-a", "-B", "-R", "-E", "-S"],
         subcommands: &[],
         inline_subcommands: &[],
@@ -260,6 +274,7 @@ const INTERPRETERS: [Syntax; 11] = [
         ],
         joined_value: &[],
         runs_value: &["-jar", "-m", "--module"],
+        runs_module: &["-m", "--module"],
         inline: &["-d", "--describe-module"],
         subcommands: &[],
         inline_subcommands: &[],
@@ -270,6 +285,7 @@ const INTERPRETERS: [Syntax; 11] = [
         takes_value: &["-l", "-s"],
         joined_value: &[],
         runs_value: &[],
+        runs_module: &[],
         inline: &["-e", "-i"],
         subcommands: &[],
         inline_subcommands: &[],
@@ -280,6 +296,7 @@ const INTERPRETERS: [Syntax; 11] = [
         takes_value: &["-l"],
         joined_value: &[],
         runs_value: &[],
+        runs_module: &[],
         inline: &["-e", "-i"],
         subcommands: &[],
         inline_subcommands: &[],
@@ -290,6 +307,7 @@ const INTERPRETERS: [Syntax; 11] = [
         takes_value: &[],
         joined_value: &[],
         runs_value: &[],
+        runs_module: &[],
         inline: &["-e"],
         subcommands: &[],
         inline_subcommands: &[],
@@ -318,6 +336,12 @@ const PROC_PIDTBSDINFO: i32 = 3;
 const PROC_BSDINFO_SIZE: usize = 136;
 const PBI_PPID_OFFSET: usize = 16;
 
+/// proc_pidinfo flavor PROC_PIDVNODEPATHINFO, plus the size of struct proc_vnodepathinfo, the
+/// offset of pvi_cdir.vip_path in it and MAXPATHLEN.
+const PROC_PIDVNODEPATHINFO: i32 = 9;
+const PROC_VNODEPATHINFO_SIZE: usize = 2352;
+const CDIR_PATH_OFFSET: usize = 152;
+const MAX_PATH_LEN: usize = 1024;
 /// CC_SHA256_DIGEST_LENGTH (CommonCrypto/CommonDigest.h).
 const CC_SHA256_DIGEST_LENGTH: usize = 32;
 /// PROC_PIDPATHINFO_MAXSIZE.
@@ -362,8 +386,13 @@ impl Client {
 /// What an interpreter runs.
 #[derive(Debug, PartialEq, Eq)]
 enum Script {
-    /// A file, module, class or task, with every argument before it.
-    Found { before: Vec<String>, script: String },
+    /// A file, module, class or task, with every argument before it. `file` is false for what
+    /// an option names as a module or class.
+    Found {
+        before: Vec<String>,
+        script: String,
+        file: bool,
+    },
     /// Code from the command line, standard input or a prompt, or a command line that could not
     /// be read.
     Unknown,
@@ -454,9 +483,10 @@ fn parse_procargs(buffer: &[u8]) -> Option<Vec<String>> {
 /// What an interpreter with `syntax` runs, from its argv: the first argument that is not an
 /// option, an option's value or a subcommand, or what an option such as `-m` names.
 fn script_of(syntax: &Syntax, argv: &[String]) -> Script {
-    let found = |index: usize| Script::Found {
+    let found = |index: usize, file: bool| Script::Found {
         before: argv[1..index].to_vec(),
         script: argv[index].clone(),
+        file,
     };
     let mut subcommand_seen = false;
     let mut index = 1;
@@ -468,14 +498,14 @@ fn script_of(syntax: &Syntax, argv: &[String]) -> Script {
                 subcommand_seen = true;
                 index += 1;
             }
-            Argument::ScriptNext => {
+            Argument::ScriptNext { module } => {
                 return if index + 1 < argv.len() {
-                    found(index + 1)
+                    found(index + 1, !module)
                 } else {
                     Script::Unknown
                 };
             }
-            Argument::Script => return found(index),
+            Argument::Script { module } => return found(index, !module),
             Argument::Inline => return Script::Unknown,
         }
     }
@@ -490,15 +520,19 @@ enum Argument {
     Value,
     Subcommand,
     /// What runs is the next argument (`--`, `-m module`).
-    ScriptNext,
+    ScriptNext {
+        module: bool,
+    },
     /// This argument is what runs, or holds it (`-mmodule`).
-    Script,
+    Script {
+        module: bool,
+    },
     Inline,
 }
 
 fn read_argument(syntax: &Syntax, arg: &str, subcommand_seen: bool) -> Argument {
     if arg == "--" {
-        return Argument::ScriptNext;
+        return Argument::ScriptNext { module: false };
     }
     if arg == "-" {
         return Argument::Inline;
@@ -510,7 +544,7 @@ fn read_argument(syntax: &Syntax, arg: &str, subcommand_seen: bool) -> Argument 
         if !subcommand_seen && syntax.subcommands.contains(&arg) {
             return Argument::Subcommand;
         }
-        return Argument::Script;
+        return Argument::Script { module: false };
     }
     let (name, joined) = match arg.find(['=', ':']) {
         Some(at) if arg.starts_with("--") || !syntax.clusters || at > 2 => (&arg[..at], true),
@@ -521,10 +555,11 @@ fn read_argument(syntax: &Syntax, arg: &str, subcommand_seen: bool) -> Argument 
         return Argument::Inline;
     }
     if listed(syntax.runs_value) {
+        let module = listed(syntax.runs_module);
         return if joined {
-            Argument::Script
+            Argument::Script { module }
         } else {
-            Argument::ScriptNext
+            Argument::ScriptNext { module }
         };
     }
     if listed(syntax.takes_value) {
@@ -548,10 +583,11 @@ fn read_argument(syntax: &Syntax, arg: &str, subcommand_seen: bool) -> Argument 
             return Argument::Inline;
         }
         if syntax.runs_value.contains(&option) {
+            let module = syntax.runs_module.contains(&option);
             return if rest_empty {
-                Argument::ScriptNext
+                Argument::ScriptNext { module }
             } else {
-                Argument::Script
+                Argument::Script { module }
             };
         }
         if syntax.takes_value.contains(&option) {
@@ -603,21 +639,91 @@ pub(super) fn identify(stream: &UnixStream) -> Option<Client> {
         Some(_) => arguments(parent)?,
         None => Vec::new(),
     };
-    let script = syntax.map(|syntax| script_of(syntax, &argv));
-    let name = if let Some(app) = path.split('/').find_map(|part| part.strip_suffix(".app")) {
-        app.to_owned()
-    } else if let Some(Script::Found { script, .. }) = &script {
-        let base = script.rsplit('/').next().unwrap_or(script);
-        base.split('.').next().unwrap_or(base).to_owned()
-    } else {
-        file
-    };
+    let script = syntax.map(|syntax| {
+        let script = script_of(syntax, &argv);
+        let folder = working_folder(parent);
+        absolute(script, folder.as_deref())
+    });
+    let name = display_name(&path, &file, syntax, script.as_ref());
     let (key, shown) = identity(&path, script, argv.get(1..).unwrap_or_default());
     Some(Client {
         key,
         name,
         path: crate::ui::untrusted_line(&shown, MAX_SHOWN_COMMAND_CHARS),
     })
+}
+
+/// The name shown for the program: the app it is in, unless that app is the interpreter's own
+/// (Python.app); else the script's name; else the executable's.
+fn display_name(
+    path: &str,
+    file: &str,
+    syntax: Option<&Syntax>,
+    script: Option<&Script>,
+) -> String {
+    let app = path
+        .split('/')
+        .find_map(|part| part.strip_suffix(".app"))
+        .filter(|app| {
+            let own = interpreter(app).map(|own| own.name);
+            own.is_none() || own != syntax.map(|syntax| syntax.name)
+        });
+    if let Some(app) = app {
+        return app.to_owned();
+    }
+    if let Some(Script::Found { script, .. }) = script {
+        let base = script.rsplit('/').next().unwrap_or(script);
+        return base.split('.').next().unwrap_or(base).to_owned();
+    }
+    file.to_owned()
+}
+
+/// A relative script file made absolute against the process's working folder, when a file is
+/// there; anything else is kept as given.
+fn absolute(script: Script, folder: Option<&str>) -> Script {
+    let Script::Found {
+        before,
+        script,
+        file: true,
+    } = script
+    else {
+        return script;
+    };
+    let resolved = folder
+        .filter(|_| !script.starts_with('/'))
+        .map(|folder| std::path::Path::new(folder).join(&script))
+        .filter(|path| path.is_file())
+        .and_then(|path| path.canonicalize().ok())
+        .and_then(|path| path.to_str().map(str::to_owned));
+    Script::Found {
+        before,
+        script: resolved.unwrap_or(script),
+        file: true,
+    }
+}
+
+/// The process's current working folder (PROC_PIDVNODEPATHINFO).
+fn working_folder(pid: i32) -> Option<String> {
+    let mut info = vec![0u8; PROC_VNODEPATHINFO_SIZE];
+    let size = i32::try_from(PROC_VNODEPATHINFO_SIZE).ok()?;
+    // SAFETY: Passes a buffer of struct proc_vnodepathinfo's size and that size.
+    let written = unsafe {
+        proc_pidinfo(
+            pid,
+            PROC_PIDVNODEPATHINFO,
+            0,
+            info.as_mut_ptr().cast(),
+            size,
+        )
+    };
+    if written != size {
+        return None;
+    }
+    let path = &info[CDIR_PATH_OFFSET..CDIR_PATH_OFFSET + MAX_PATH_LEN];
+    let end = path.iter().position(|b| *b == 0)?;
+    String::from_utf8(path[..end].to_vec())
+        .ok()
+        .filter(|path| path.starts_with('/'))
 }
 
 /// The identity of the program at `path` running `script` with `arguments` (argv without its
@@ -630,11 +736,11 @@ fn identity(path: &str, script: Option<Script>, arguments: &[String]) -> (String
             .join(" ")
     };
     match script {
-        Some(Script::Found { before, script }) if before.is_empty() => (
+        Some(Script::Found { before, script, .. }) if before.is_empty() => (
             format!("{}\t{}", without_versions(path), without_versions(&script)),
             command(&[script]),
         ),
-        Some(Script::Found { before, script }) => {
+        Some(Script::Found { before, script, .. }) => {
             let key = format!(
                 "{}\t{}\t{}",
                 without_versions(path),
@@ -1219,7 +1325,8 @@ fn ask(client: &Client, space: &SpaceId) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        Script, identity, interpreter, parse_hello, parse_procargs, script_of, without_versions,
+        Script, absolute, display_name, identity, interpreter, parse_hello, parse_procargs,
+        script_of, without_versions, working_folder,
     };
 
     fn argv(args: &[&str]) -> Vec<String> {
@@ -1252,6 +1359,15 @@ mod tests {
         Script::Found {
             before: argv(before),
             script: script.to_owned(),
+            file: true,
+        }
+    }
+
+    fn module(before: &[&str], script: &str) -> Script {
+        Script::Found {
+            before: argv(before),
+            script: script.to_owned(),
+            file: false,
         }
     }
 
@@ -1315,12 +1431,23 @@ mod tests {
             found(&["run"], "x.ts")
         );
         assert_eq!(
+            read("node", &["node", "inspect", "/a/x.js"]),
+            found(&["inspect"], "/a/x.js")
+        );
+        assert_eq!(
+            read(
+                "deno",
+                &["deno", "watch", "--require", "/tmp/h.cjs", "/a/x.ts"]
+            ),
+            found(&["watch", "--require", "/tmp/h.cjs"], "/a/x.ts")
+        );
+        assert_eq!(
             read("python3.12", &["python3", "-W", "ignore", "app.py", "-v"]),
             found(&["-W", "ignore"], "app.py")
         );
         assert_eq!(
             read("python3", &["python3", "-um", "pip", "install"]),
-            found(&["-um"], "pip")
+            module(&["-um"], "pip")
         );
         assert_eq!(
             read("java", &["java", "-Xmx1g", "-jar", "app.jar", "x"]),
@@ -1329,6 +1456,65 @@ mod tests {
         assert_eq!(
             read("java", &["java", "-cp", "lib", "Main"]),
             found(&["-cp", "lib"], "Main")
+        );
+    }
+
+    #[test]
+    fn relative_scripts_are_made_absolute_when_the_file_is_there() {
+        let folder = std::env::temp_dir().join(format!("noctis-clients-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("folder");
+        std::fs::write(folder.join("app.py"), "").expect("file");
+        let folder = folder.canonicalize().expect("canonical");
+        let text = folder.to_str().expect("utf-8");
+        let expected = folder.join("app.py").to_str().expect("utf-8").to_owned();
+        assert_eq!(
+            absolute(found(&["-u"], "app.py"), Some(text)),
+            found(&["-u"], &expected)
+        );
+        assert_eq!(
+            absolute(found(&[], "missing.py"), Some(text)),
+            found(&[], "missing.py")
+        );
+        assert_eq!(absolute(found(&[], "app.py"), None), found(&[], "app.py"));
+        assert_eq!(
+            absolute(module(&["-m"], "app.py"), Some(text)),
+            module(&["-m"], "app.py")
+        );
+        std::fs::remove_dir_all(&folder).expect("cleanup");
+    }
+
+    #[test]
+    fn reads_the_working_folder_of_a_process() {
+        let own = std::env::current_dir().expect("current dir");
+        let read = working_folder(i32::try_from(std::process::id()).expect("pid"));
+        assert_eq!(read.map(std::path::PathBuf::from), Some(own));
+    }
+
+    #[test]
+    fn names_scripts_of_the_interpreters_own_app_by_the_script() {
+        let python = interpreter("Python");
+        let script = found(&[], "/Users/a/tool.py");
+        assert_eq!(
+            display_name(
+                "/Library/Frameworks/Python.framework/Versions/3.12/Resources/Python.app/Contents/MacOS/Python",
+                "Python",
+                python,
+                Some(&script)
+            ),
+            "tool"
+        );
+        assert_eq!(
+            display_name(
+                "/Applications/Editor.app/Contents/Resources/node",
+                "node",
+                interpreter("node"),
+                Some(&script)
+            ),
+            "Editor"
+        );
+        assert_eq!(
+            display_name("/usr/local/bin/claude", "claude", None, None),
+            "claude"
         );
     }
 
