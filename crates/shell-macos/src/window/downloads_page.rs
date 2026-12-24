@@ -20,14 +20,19 @@ use objc2_foundation::{
 };
 use objc2_web_kit::{
     WKContentWorld, WKScriptMessage, WKScriptMessageHandler, WKURLSchemeHandler, WKURLSchemeTask,
-    WKUserContentController, WKWebView, WKWebViewConfiguration,
+    WKUserContentController, WKWebView, WKWebViewConfiguration, WKWebsiteDataStore,
 };
 use url::Url;
+
+use std::cell::RefCell;
+use std::collections::HashMap;
 
 use super::{WindowController, all_controllers};
 use crate::cocoa::WebViewExt;
 use crate::downloads::{self, Entry};
 use crate::scripts::{self, DownloadsItem, DownloadsMessage, DownloadsPage, DownloadsStrings};
+use crate::space::ProfileId;
+use crate::ui::is_same_object;
 
 pub(crate) const SCHEME: &str = "noctis";
 
@@ -377,8 +382,66 @@ fn render(web_view: &WKWebView, page: &DownloadsPage) {
     web_view.evaluate_script(&scripts::downloads_render(page), None);
 }
 
-/// A web view to resume or restart a download in: the active one of a window of the same kind
-/// (so private downloads keep using the private data store).
+thread_local! {
+    /// Hidden web views for downloads of profiles with no open tab, kept for the downloads.
+    static HIDDEN_DOWNLOAD_VIEWS: RefCell<HashMap<ProfileId, Retained<WKWebView>>> =
+        RefCell::new(HashMap::new());
+}
+
+fn store_of(web_view: &WKWebView) -> Retained<WKWebsiteDataStore> {
+    // SAFETY: Reads the configuration and data store of a web view on the main thread.
+    unsafe { web_view.configuration().websiteDataStore() }
+}
+
+/// A web view of any window whose site data is `store`, preferring shown tabs.
+pub(crate) fn store_download_web_view(store: &WKWebsiteDataStore) -> Option<Retained<WKWebView>> {
+    let controllers = all_controllers();
+    let active = controllers.iter().filter_map(|c| c.active_web_view());
+    let all: Vec<Retained<WKWebView>> = controllers
+        .iter()
+        .flat_map(|c| {
+            c.ivars()
+                .tabs
+                .borrow()
+                .iter()
+                .map(|t| t.web_view.clone())
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    active
+        .chain(all)
+        .find(|web_view| is_same_object(&*store_of(web_view), store))
+}
+
+/// A web view with `profile`'s site data: an open one, else a hidden one made for downloads.
+pub(crate) fn profile_download_web_view(profile: &ProfileId) -> Option<Retained<WKWebView>> {
+    let mtm = MainThreadMarker::new()?;
+    let configuration = crate::webkit::profile_configuration(mtm, profile);
+    // SAFETY: Reads the data store of a configuration on the main thread.
+    let store = unsafe { configuration.websiteDataStore() };
+    if let Some(web_view) = store_download_web_view(&store) {
+        return Some(web_view);
+    }
+    Some(HIDDEN_DOWNLOAD_VIEWS.with(|views| {
+        views
+            .borrow_mut()
+            .entry(profile.clone())
+            .or_insert_with(|| {
+                // SAFETY: Creates a web view with the profile's configuration on the main thread.
+                unsafe {
+                    WKWebView::initWithFrame_configuration(
+                        WKWebView::alloc(mtm),
+                        NSRect::ZERO,
+                        &configuration,
+                    )
+                }
+            })
+            .clone()
+    }))
+}
+
+/// A web view to resume or restart an older download without a recorded profile in: the active
+/// one of a window of the same kind (so private downloads keep using the private data store).
 pub(crate) fn download_web_view(private: bool) -> Option<Retained<WKWebView>> {
     all_controllers()
         .into_iter()

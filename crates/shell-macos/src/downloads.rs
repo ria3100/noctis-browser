@@ -22,7 +22,7 @@ use std::rc::Rc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use block2::RcBlock;
-use objc2::rc::Retained;
+use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};
 use objc2_app_kit::{
@@ -35,7 +35,9 @@ use objc2_foundation::{
     NSPropertyListFormat, NSPropertyListSerialization, NSRunLoop, NSRunLoopCommonModes, NSString,
     NSTimer, NSURL, NSURLQuarantinePropertiesKey, NSURLRequest, NSURLResponse,
 };
-use objc2_web_kit::{WKDownload, WKDownloadDelegate};
+use objc2_web_kit::{WKDownload, WKDownloadDelegate, WKWebView, WKWebsiteDataStore};
+
+use crate::space::ProfileId;
 use serde::{Deserialize, Serialize};
 
 /// Seconds between progress updates while downloads are running.
@@ -134,6 +136,87 @@ struct Record {
     /// next to it, so a failed download keeps the original.
     #[serde(default)]
     replaces: Option<PathBuf>,
+    /// Profile whose site data the download used; missing in records from older versions.
+    #[serde(default)]
+    profile: Option<ProfileId>,
+}
+
+/// Whose cookies and other site data a download uses: a profile's, or the non-persistent store
+/// of the private window (or the tab of a deleted space) it came from.
+#[derive(Clone)]
+pub(crate) enum DownloadScope {
+    Profile(ProfileId),
+    Store(Weak<WKWebsiteDataStore>),
+}
+
+/// Where a download goes on (resume, retry, restart).
+#[derive(Debug, PartialEq, Eq)]
+enum Route {
+    /// A web view of its profile, a hidden one if none is open.
+    Profile,
+    /// A web view of its private store.
+    Store,
+    /// An older record without a profile: the active web view of a window of the same kind,
+    /// only when the user asks.
+    Legacy,
+    /// Not at all: its private window closed, or an older record retried automatically.
+    Skip,
+}
+
+/// What is known of a download's scope when it goes on.
+#[derive(Clone, Copy)]
+enum ScopeState {
+    Profile,
+    /// A private store, still open or not.
+    Store {
+        open: bool,
+    },
+    /// An older record without a profile.
+    Unknown,
+}
+
+/// What makes a download go on.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Trigger {
+    User,
+    /// A retry after a network error.
+    Automatic,
+}
+
+fn route(scope: ScopeState, trigger: Trigger) -> Route {
+    let automatic = trigger == Trigger::Automatic;
+    match scope {
+        ScopeState::Profile => Route::Profile,
+        ScopeState::Store { open: true } => Route::Store,
+        ScopeState::Store { open: false } => Route::Skip,
+        ScopeState::Unknown if automatic => Route::Skip,
+        ScopeState::Unknown => Route::Legacy,
+    }
+}
+
+/// A web view that requests with the site data of `scope` (see `Route`).
+fn web_view_for(
+    scope: Option<&DownloadScope>,
+    private: bool,
+    trigger: Trigger,
+) -> Option<Retained<WKWebView>> {
+    let state = match scope {
+        Some(DownloadScope::Profile(_)) => ScopeState::Profile,
+        Some(DownloadScope::Store(store)) => ScopeState::Store {
+            open: store.load().is_some(),
+        },
+        None => ScopeState::Unknown,
+    };
+    match (route(state, trigger), scope) {
+        (Route::Profile, Some(DownloadScope::Profile(profile))) => {
+            crate::window::profile_download_web_view(profile)
+        }
+        (Route::Store, Some(DownloadScope::Store(store))) => {
+            crate::window::store_download_web_view(&*store.load()?)
+        }
+        (Route::Legacy, _) => crate::window::download_web_view(private),
+        _ => None,
+    }
 }
 
 struct Item {
@@ -141,6 +224,8 @@ struct Item {
     /// Set while running in this launch.
     download: Option<Retained<WKDownload>>,
     private: bool,
+    /// `None` for older records without a profile.
+    scope: Option<DownloadScope>,
     /// Page the download started from.
     referrer: Option<String>,
     /// Lets a paused or failed download go on from where it stopped; the partial file stays.
@@ -460,6 +545,7 @@ impl DownloadManager {
                     record.state = State::Failed;
                 }
                 Item {
+                    scope: record.profile.clone().map(DownloadScope::Profile),
                     record,
                     download: None,
                     private: false,
@@ -474,7 +560,7 @@ impl DownloadManager {
     }
 
     /// A page load turned into a download: decide the destination and list it.
-    pub fn start(&self, download: &WKDownload, private: bool) {
+    pub fn start(&self, download: &WKDownload, private: bool, scope: DownloadScope) {
         self.ensure_loaded();
         // SAFETY: `self` is the shared DownloadManager, never freed before exit, so the weak delegate reference never dangles.
         unsafe { download.setDelegate(Some(ProtocolObject::from_ref(self))) };
@@ -509,9 +595,14 @@ impl DownloadManager {
                 expected: 0,
                 resumed: false,
                 replaces: None,
+                profile: match &scope {
+                    DownloadScope::Profile(profile) => Some(profile.clone()),
+                    DownloadScope::Store(_) => None,
+                },
             },
             download: Some(download.retain()),
             private,
+            scope: Some(scope),
             referrer,
             resume_data: None,
             auto_retries: 0,
@@ -713,6 +804,11 @@ impl DownloadManager {
 
     /// Goes on with a paused download, or starts it over when it has no resume data.
     pub(crate) fn resume(&self, id: u64) {
+        self.resume_with(id, Trigger::User);
+    }
+
+    /// `resume`; older records without a profile are not retried automatically.
+    fn resume_with(&self, id: u64, trigger: Trigger) {
         let Some(resumable) = self
             .with_item(id, |item| {
                 if !matches!(item.record.state, State::Paused | State::Failed) {
@@ -723,17 +819,21 @@ impl DownloadManager {
                     return None;
                 }
                 item.retrying = false;
-                Some(item.resume_data.clone().map(|data| (data, item.private)))
+                Some(
+                    item.resume_data
+                        .clone()
+                        .map(|data| (data, item.private, item.scope.clone())),
+                )
             })
             .flatten()
         else {
             return;
         };
-        let Some((data, private)) = resumable else {
-            self.restart(id);
+        let Some((data, private, scope)) = resumable else {
+            self.restart(id, trigger);
             return;
         };
-        let Some(web_view) = crate::window::download_web_view(private) else {
+        let Some(web_view) = web_view_for(scope.as_ref(), private, trigger) else {
             return;
         };
         let block = RcBlock::new(move |download: NonNull<WKDownload>| {
@@ -754,15 +854,15 @@ impl DownloadManager {
         }
     }
 
-    fn restart(&self, id: u64) {
-        let Some((url, private)) =
-            self.with_item(id, |item| (item.record.url.clone(), item.private))
-        else {
+    fn restart(&self, id: u64, trigger: Trigger) {
+        let Some((url, private, scope)) = self.with_item(id, |item| {
+            (item.record.url.clone(), item.private, item.scope.clone())
+        }) else {
             return;
         };
         let (Some(url), Some(web_view)) = (
             NSURL::URLWithString(&NSString::from_str(&url)),
-            crate::window::download_web_view(private),
+            web_view_for(scope.as_ref(), private, trigger),
         ) else {
             return;
         };
@@ -820,7 +920,7 @@ impl DownloadManager {
 
     fn auto_retry(&self, id: u64) {
         if self.with_item(id, |item| item.retrying) == Some(true) {
-            self.resume(id);
+            self.resume_with(id, Trigger::Automatic);
         }
     }
 
@@ -1430,7 +1530,37 @@ pub(crate) fn byte_count(bytes: i64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Record, State};
+    use super::{Record, Route, ScopeState, State, Trigger, route};
+
+    #[test]
+    fn downloads_go_on_only_with_their_own_site_data() {
+        assert_eq!(route(ScopeState::Profile, Trigger::User), Route::Profile);
+        assert_eq!(
+            route(ScopeState::Profile, Trigger::Automatic),
+            Route::Profile,
+            "automatic retry"
+        );
+        assert_eq!(
+            route(ScopeState::Store { open: true }, Trigger::Automatic),
+            Route::Store
+        );
+        let closed = ScopeState::Store { open: false };
+        assert_eq!(
+            route(closed, Trigger::User),
+            Route::Skip,
+            "private window closed"
+        );
+        assert_eq!(
+            route(ScopeState::Unknown, Trigger::User),
+            Route::Legacy,
+            "older record, by the user"
+        );
+        assert_eq!(
+            route(ScopeState::Unknown, Trigger::Automatic),
+            Route::Skip,
+            "older record, automatic"
+        );
+    }
 
     #[test]
     fn records_round_trip_through_json() {
@@ -1447,6 +1577,7 @@ mod tests {
             expected: 0,
             resumed: false,
             replaces: None,
+            profile: Some(crate::space::ProfileId::new("p")),
         };
         let json = serde_json::to_string(&[record]).unwrap();
         assert!(json.contains(r#""state":"finished""#));
@@ -1455,5 +1586,14 @@ mod tests {
         assert_eq!(back[0].id, 7);
         assert_eq!(back[0].ended, Some(1_800_000_010));
         assert!(back[0].state == State::Finished);
+        assert_eq!(back[0].profile, Some(crate::space::ProfileId::new("p")));
+        let old: Record = serde_json::from_str(
+            r#"{"id":1,"name":"a","path":null,"url":"https://a.test/a","bytes":0,"state":"failed","started":1,"ended":null}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            old.profile, None,
+            "records from older versions have no profile"
+        );
     }
 }

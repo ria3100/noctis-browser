@@ -90,7 +90,9 @@ mod widget_drag;
 pub(crate) use browser_import::{
     detect_sources, import_everything, open_full_disk_access, source_name,
 };
-pub(crate) use downloads_page::{download_web_view, downloads_changed};
+pub(crate) use downloads_page::{
+    download_web_view, downloads_changed, profile_download_web_view, store_download_web_view,
+};
 pub(crate) use new_tab_page::shortcuts_changed;
 pub(crate) use recipes::{
     fill_recipe_menu, open_agent_session, start_scheduler as start_recipe_scheduler,
@@ -926,7 +928,7 @@ define_class!(
         ) {
             crate::page_url::forget_request(web_view);
             self.page_url_settled(web_view);
-            downloads::manager(self.mtm()).start(download, self.is_private());
+            downloads::manager(self.mtm()).start(download, self.is_private(), self.download_scope(web_view));
         }
 
         #[unsafe(method(webView:navigationResponse:didBecomeDownload:))]
@@ -938,7 +940,7 @@ define_class!(
         ) {
             crate::page_url::forget_request(web_view);
             self.page_url_settled(web_view);
-            downloads::manager(self.mtm()).start(download, self.is_private());
+            downloads::manager(self.mtm()).start(download, self.is_private(), self.download_scope(web_view));
         }
 
         /// Login requests such as HTTP Basic auth.
@@ -1372,8 +1374,8 @@ define_class!(
 
         /// Private delegate: "Download Image" / "Download Linked File" from the context menu.
         #[unsafe(method(_webView:contextMenuDidCreateDownload:))]
-        fn context_menu_did_create_download(&self, _web_view: &WKWebView, download: &WKDownload) {
-            downloads::manager(self.mtm()).start(download, self.is_private());
+        fn context_menu_did_create_download(&self, web_view: &WKWebView, download: &WKDownload) {
+            downloads::manager(self.mtm()).start(download, self.is_private(), self.download_scope(web_view));
         }
 
         /// Private delegate: adjusts new tab/window items before the context menu is shown.

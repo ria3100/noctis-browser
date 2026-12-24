@@ -332,6 +332,21 @@ impl WindowController {
         self.scope_of(web_view).space().cloned()
     }
 
+    /// Whose site data a download from `web_view` uses: its profile's, or its own store in
+    /// private windows and tabs of deleted spaces.
+    pub(crate) fn download_scope(&self, web_view: &WKWebView) -> crate::downloads::DownloadScope {
+        match self.data_scope_of(web_view) {
+            Some(DataScope::Profile(profile)) if !self.is_private() => {
+                crate::downloads::DownloadScope::Profile(profile)
+            }
+            _ => {
+                // SAFETY: Reads the configuration and data store of a web view on the main thread.
+                let store = unsafe { web_view.configuration().websiteDataStore() };
+                crate::downloads::DownloadScope::Store(objc2::rc::Weak::from_retained(&store))
+            }
+        }
+    }
+
     /// Whose site data, history and permissions `web_view`'s tab uses.
     /// `None` once the tab's space is deleted.
     pub(crate) fn data_scope_of(&self, web_view: &WKWebView) -> Option<DataScope> {
