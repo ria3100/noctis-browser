@@ -90,6 +90,25 @@ impl WindowController {
         false
     }
 
+    /// The tab for a window `opener` asks for (`createWebView`), in the opener's space and made
+    /// from `configuration`; WebKit loads it.
+    pub(super) fn new_tab_for_window(
+        &self,
+        opener: &WKWebView,
+        configuration: &objc2_web_kit::WKWebViewConfiguration,
+        action: &WKNavigationAction,
+        activation: super::Activation,
+    ) -> Retained<WKWebView> {
+        let scope = self.scope_of(opener);
+        let created = self.insert_tab_after_active(scope, configuration, activation);
+        // SAFETY: sourceFrame and securityOrigin are getters without arguments.
+        let origin = unsafe { action.sourceFrame().map(|f| f.securityOrigin()) };
+        if let Some(origin) = origin {
+            crate::page_url::set_opener(&created, site_permissions::origin_key(&origin));
+        }
+        created
+    }
+
     /// Forgets the tab's blocked pop-ups (a new page was committed).
     pub(super) fn clear_blocked_popups(&self, tab: TabId) {
         self.with_blocked_popups(tab, |blocked| *blocked = None);

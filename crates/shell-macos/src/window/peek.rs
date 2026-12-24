@@ -15,9 +15,8 @@ use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSBox, NSBoxType, NSButton, NSColor, NSControl, NSEvent, NSEventModifierFlags, NSEventType,
-    NSLineBreakMode, NSResponder, NSTextField, NSTextView, NSTitlePosition,
-    NSUserInterfaceItemIdentification, NSView, NSVisualEffectMaterial, NSVisualEffectView,
-    NSWindowOrderingMode,
+    NSLineBreakMode, NSResponder, NSTextField, NSTextView, NSTitlePosition, NSView,
+    NSVisualEffectMaterial, NSVisualEffectView, NSWindowOrderingMode,
 };
 use objc2_foundation::{
     NSError, NSKeyValueObservingOptions, NSObject, NSObjectNSKeyValueObserverRegistration,
@@ -363,15 +362,35 @@ impl WindowController {
         let Some(url) = request.URL() else {
             return;
         };
-        let url = &*url;
+        let scope = self.current_scope();
+        let configuration = self.configuration_for(&scope);
+        if let Some(web_view) = self.open_peek(scope, &configuration, &url) {
+            crate::page_url::load_request_for_user(&web_view, request);
+        }
+    }
+
+    /// The link preview's web view for a window WebKit asks for (`createWebView`), which WebKit
+    /// then loads as the page's own navigation.
+    pub(crate) fn peek_for_new_window(
+        &self,
+        opener: &WKWebView,
+        configuration: &WKWebViewConfiguration,
+        url: &NSURL,
+    ) -> Option<Retained<WKWebView>> {
+        self.open_peek(self.scope_of(opener), configuration, url)
+    }
+
+    /// Shows the link preview for `url` with a web view made from `configuration`, not loaded yet.
+    fn open_peek(
+        &self,
+        scope: crate::space::Scope,
+        configuration: &WKWebViewConfiguration,
+        url: &NSURL,
+    ) -> Option<Retained<WKWebView>> {
         self.close_peek();
-        let Some(container) = self.ivars().container.get() else {
-            return;
-        };
+        let container = self.ivars().container.get()?;
         // SAFETY: Only reads the container's superview (the window content).
-        let Some(root) = (unsafe { container.superview() }) else {
-            return;
-        };
+        let root = unsafe { container.superview() }?;
         let mtm = self.mtm();
         // SAFETY: PeekOverlay subclasses NSBox and is usable after init.
         let overlay: Retained<PeekOverlay> = unsafe { msg_send![PeekOverlay::alloc(mtm), init] };
@@ -409,14 +428,12 @@ impl WindowController {
         header.addSubview(&open);
         header.addSubview(&close);
 
-        let scope = self.current_scope();
-        let configuration = self.configuration_for(&scope);
         // SAFETY: Calls WKWebView's designated initializer with correctly typed arguments.
         let web_view = unsafe {
             WKWebView::initWithFrame_configuration(
                 WKWebView::alloc(mtm),
                 NSRect::ZERO,
-                &configuration,
+                configuration,
             )
         };
         // SAFETY: Enables two-finger swipe navigation; no preconditions.
@@ -447,7 +464,6 @@ impl WindowController {
                 std::ptr::null_mut(),
             );
         }
-        crate::page_url::load_request_for_user(&web_view, request);
         let focus = self.remember_focus();
         if let Some(window) = self.ivars().window.get() {
             window.makeFirstResponder(Some(&web_view));
@@ -459,13 +475,14 @@ impl WindowController {
             title,
             open,
             close,
-            web_view,
+            web_view: web_view.clone(),
             scope,
             url_observer,
             _delegate: delegate,
             focus,
         }));
         self.layout_peek(self.page_area());
+        Some(web_view)
     }
 
     /// Esc closes the preview (see `BrowserWindow`'s `sendEvent:`), unless the address bar or the
@@ -599,22 +616,11 @@ impl WindowController {
 
     /// Adds "Preview Link" to the context menu, only when opened over a link.
     pub(crate) fn add_peek_menu_item(&self, menu: &objc2_app_kit::NSMenu) {
-        let on_link = menu.itemArray().iter().any(|item| {
-            item.identifier()
-                .is_some_and(|id| id.to_string().starts_with("WKMenuItemIdentifierOpenLink"))
-        });
-        if !on_link || self.ivars().hovered_link.borrow().is_none() {
+        if !self.has_context_link() {
             return;
         }
         let item = crate::cocoa::menu_item(self.mtm(), &tr!("window-peek-link"), None, "");
-        crate::cocoa::TargetAction::set_target_action(&*item, self, sel!(peekHoveredLink:));
+        crate::cocoa::TargetAction::set_target_action(&*item, self, sel!(peekContextLink:));
         menu.insertItem_atIndex(&item, 0);
-    }
-
-    pub(crate) fn peek_hovered_link(&self) {
-        let link = self.ivars().hovered_link.borrow().clone();
-        if let Some(url) = link.and_then(|l| NSURL::URLWithString(&NSString::from_str(&l))) {
-            self.show_peek(&NSURLRequest::requestWithURL(&url));
-        }
     }
 }

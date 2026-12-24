@@ -450,8 +450,8 @@ pub(crate) struct Ivars {
     split_ratio: Cell<f64>,
     split_drag: Cell<split::SplitDrag>,
     peek: RefCell<Option<peek::Peek>>,
-    /// Used by the "preview link" context menu item.
-    hovered_link: RefCell<Option<String>>,
+    /// The link the context menu was last opened on.
+    context_link: RefCell<Option<context_menu::ContextLink>>,
     /// Popover shown next to selected text, with the selected text.
     inline_explanation: RefCell<Option<(Retained<objc2_app_kit::NSPopover>, String)>>,
     folder_headers: RefCell<Vec<tab_groups::FolderHeader>>,
@@ -1085,16 +1085,18 @@ define_class!(
             // (and uses the opener's configuration).
             let activation =
                 link_new_tab_disposition(navigation_action).unwrap_or(Activation::Foreground);
-            self.allows_popup(web_view, navigation_action).then(|| {
-                let scope = self.scope_of(web_view);
-                let created = self.insert_tab_after_active(scope, configuration, activation);
-                // SAFETY: sourceFrame and securityOrigin are getters without arguments.
-                let origin = unsafe { navigation_action.sourceFrame().map(|f| f.securityOrigin()) };
-                if let Some(origin) = origin {
-                    crate::page_url::set_opener(&created, site_permissions::origin_key(&origin));
+            match self.window_for_context_link(web_view, navigation_action) {
+                Some((context_menu::LinkTarget::Preview, url)) => {
+                    self.peek_for_new_window(web_view, configuration, &url)
                 }
-                created
-            })
+                // Opened in the background, as with Cmd-click.
+                Some((context_menu::LinkTarget::Tab, _)) => {
+                    Some(self.new_tab_for_window(web_view, configuration, navigation_action, Activation::Background))
+                }
+                None => self.allows_popup(web_view, navigation_action).then(|| {
+                    self.new_tab_for_window(web_view, configuration, navigation_action, activation)
+                }),
+            }
         }
 
         #[unsafe(method(webViewDidClose:))]
@@ -1348,7 +1350,6 @@ define_class!(
                     value?.downcast::<NSURL>().ok()
                 })
                 .and_then(|url| url.absoluteString());
-            self.ivars().hovered_link.replace(link.as_ref().map(ToString::to_string));
             let url = link.map(|url| noctis_core::link_display::link_display(&url.to_string()));
             self.show_link_status(url.as_deref());
         }
@@ -1421,7 +1422,7 @@ define_class!(
             _user_info: Option<&AnyObject>,
             completion_handler: &block2::DynBlock<dyn Fn(*mut NSMenu)>,
         ) {
-            self.adjust_context_menu(menu, element);
+            self.adjust_context_menu(web_view, menu, element);
             if let Some(tab) = self.tab_of(web_view) {
                 self.add_extension_menu_items(menu, tab);
             }
@@ -1785,9 +1786,14 @@ define_class!(
             self.close_peek();
         }
 
-        #[unsafe(method(peekHoveredLink:))]
-        fn peek_hovered_link_action(&self, _sender: Option<&AnyObject>) {
-            self.peek_hovered_link();
+        #[unsafe(method(peekContextLink:))]
+        fn peek_context_link(&self, _sender: Option<&AnyObject>) {
+            self.forward_context_link(context_menu::LinkTarget::Preview);
+        }
+
+        #[unsafe(method(openContextLinkInNewTab:))]
+        fn open_context_link_in_new_tab(&self, _sender: Option<&AnyObject>) {
+            self.forward_context_link(context_menu::LinkTarget::Tab);
         }
 
         #[unsafe(method(reloadTabMenuItem:))]

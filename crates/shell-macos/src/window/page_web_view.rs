@@ -163,7 +163,7 @@ impl WindowController {
         if selected && !self.is_private() {
             let mut at = items
                 .iter()
-                .position(|item| item.action() == Some(sel!(peekHoveredLink:)))
+                .position(|item| item.action() == Some(sel!(peekContextLink:)))
                 .map_or(0, |peek| peek + 1);
             for (title, action) in [
                 (
