@@ -18,6 +18,28 @@ beforeEach(() => {
 });
 
 describe("risk", () => {
+  it.each([
+    ['<button id="b"><img alt="Delete"></button>', "image alt"],
+    [
+      '<span id="n">Delete account</span><button id="b" aria-labelledby="n">×</button>',
+      "aria-labelledby",
+    ],
+    ['<label for="b">Place order</label><input type="submit" id="b" value="→">', "label element"],
+    ['<input type="image" id="b" alt="Buy now" src="x.png">', "image input"],
+    ['<button id="b"><svg><title>Delete</title></svg></button>', "icon title"],
+  ])("reads the name of %s (%s)", (html) => {
+    document.body.innerHTML = html;
+    expect(risk("click", ref("#b"), null, null, false).reason?.kind).toBe("risky_button");
+  });
+
+  it("reads text slotted into a control's shadow tree", () => {
+    document.body.innerHTML = '<x-button id="b">Delete account</x-button>';
+    const host = document.querySelector("#b") as HTMLElement;
+    host.attachShadow({ mode: "open" }).innerHTML = '<button id="inner"><slot></slot></button>';
+    const inner = host.shadowRoot?.querySelector("button") as HTMLElement;
+    expect(risk("click", remember(inner), null, null, false).reason?.kind).toBe("risky_button");
+  });
+
   it("asks before typing into a password field", () => {
     document.body.innerHTML = '<input type="password" id="p">';
     expect(risk("type", ref("#p"), null, null, false).reason).toEqual({ kind: "password_input" });

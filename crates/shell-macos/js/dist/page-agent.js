@@ -1384,16 +1384,18 @@
 	// src/page/requests.ts
 	/**
 	* Fetch with the page's cookies and CORS rules; the body is returned only for text responses, with
-	* secret values withheld as in network reads.
+	* secret values withheld as in network reads. Without `follow`, a redirect is not followed but
+	* reported, since it may lead to another origin.
 	*/
-	const request = async (url, method, headers, body, max) => {
+	const request = async (url, method, headers, body, max, follow) => {
 		const response = await fetch(new URL(url, location.href).href, {
 			method,
 			headers,
 			body: body ?? void 0,
 			credentials: "include",
-			redirect: "follow"
+			redirect: follow ? "follow" : "manual"
 		});
+		if (response.type === "opaqueredirect") return { redirect_blocked: true };
 		const type = response.headers.get("content-type") || "";
 		const textual = !type || /^(text\/|application\/(json|xml|javascript|x-www-form-urlencoded))|\+(json|xml)\b/i.test(type);
 		const text = method === "HEAD" ? "" : textual || /html/i.test(type) ? redactBody(await response.text(), type) : `(binary response: ${type})`;
@@ -1899,15 +1901,38 @@
 	const isRisky = (label) => RISKY_WORDS.test(normalizeLabel(label));
 	/** Characters of a control's text shown to the user as its label. */
 	const LABEL_LENGTH = 40;
-	/** A control's texts (content, value, accessible name, title), each checked on its own. */
+	/** Descendants whose names count as a control's text (images, icons, titled elements). */
+	const NAMED_DESCENDANTS = "img[alt], input[type=image][alt], [aria-label], [title], svg title";
+	/** Descendants read for names, at most. */
+	const MAX_NAMED_DESCENDANTS = 20;
+	/** The text of the nodes assigned to the slots in a control's shadow tree or in the control. */
+	const slottedText = (el) => {
+		return [
+			...el instanceof HTMLSlotElement ? [el] : [],
+			...Array.from(el.querySelectorAll?.("slot") ?? []),
+			...Array.from(el.shadowRoot?.querySelectorAll("slot") ?? [])
+		].flatMap((slot) => slot.assignedNodes({ flatten: true })).map((node) => (node instanceof HTMLElement ? node.innerText : node.textContent) ?? "").join(" ");
+	};
+	/**
+	* A control's texts, each checked on its own: its visible text and value, the name the page
+	* outline shows (aria-labelledby, label elements, alt), its title, the names of images and icons
+	* inside it, and text placed in its slots.
+	*/
 	const labelParts = (el) => {
 		const html = el;
-		return [
+		const descendants = Array.from(el.querySelectorAll?.(NAMED_DESCENDANTS) ?? []).slice(0, MAX_NAMED_DESCENDANTS);
+		const parts = [
 			html.innerText,
 			isSecretField(el) ? "" : html.value,
 			el.getAttribute?.("aria-label"),
-			html.title
-		].filter((t) => typeof t === "string" && t.trim() !== "");
+			el.getAttribute?.("alt"),
+			html.title,
+			el instanceof HTMLElement ? label$1(el) : "",
+			...Array.from(html.labels ?? []).map((l) => l.innerText),
+			...descendants.map((d) => d.getAttribute("alt") || d.getAttribute("aria-label") || d.getAttribute("title") || (d.localName === "title" ? d.textContent : "")),
+			slottedText(el)
+		];
+		return [...new Set(parts.filter((t) => typeof t === "string" && t.trim() !== "").map((t) => clean(t)))];
 	};
 	/** The label to show when one of the control's texts reads as risky. */
 	const riskyLabel = (el) => {
@@ -2112,7 +2137,7 @@
 		safe_source: (a) => safeHtmlSource(a.text),
 		inspect: (a) => inspect(a.ref, a.selector, a.styles),
 		network: (a) => network(a.filter, a.type, a.limit),
-		request: (a) => request(a.url, a.method, a.headers, a.body, a.max),
+		request: (a) => request(a.url, a.method, a.headers, a.body, a.max, a.follow),
 		upload: (a) => upload(a.ref, a.files)
 	};
 	const call = (c) => {
