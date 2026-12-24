@@ -26,11 +26,11 @@ use objc2_app_kit::{
     NSAlert, NSAppearance, NSAppearanceCustomization,
     NSAppearanceNameAccessibilityHighContrastAqua,
     NSAppearanceNameAccessibilityHighContrastDarkAqua, NSAppearanceNameAqua,
-    NSAppearanceNameDarkAqua, NSAutoresizingMaskOptions, NSBackingStoreType, NSBox, NSBoxType,
-    NSButton, NSColor, NSEvent, NSEventMask, NSFont, NSGlassEffectView, NSGlassEffectViewStyle,
-    NSImage, NSResponder, NSTextField, NSTitlePosition, NSView, NSVisualEffectBlendingMode,
-    NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView, NSWindow, NSWindowStyleMask,
-    NSWorkspace,
+    NSAppearanceNameDarkAqua, NSApplication, NSAutoresizingMaskOptions, NSBackingStoreType, NSBox,
+    NSBoxType, NSButton, NSColor, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSFont,
+    NSGlassEffectView, NSGlassEffectViewStyle, NSImage, NSResponder, NSTextField, NSTitlePosition,
+    NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState,
+    NSVisualEffectView, NSWindow, NSWindowStyleMask, NSWorkspace,
 };
 use objc2_foundation::{NSArray, NSObject, NSPoint, NSRect, NSSize, NSString};
 use std::cell::Cell;
@@ -500,6 +500,25 @@ pub(crate) fn make_panel_window(
 const ESCAPE_KEY_CODE: u16 = 53;
 /// Key codes of Return and of Enter on the numeric keypad.
 const RETURN_KEY_CODES: [u16; 2] = [36, 76];
+
+/// Modifier keys held with the Return or Enter key being handled, if it is one. The field editor
+/// turns these keys into insertNewline: only without ⌘.
+pub(crate) fn current_return_key(mtm: MainThreadMarker) -> Option<NSEventModifierFlags> {
+    NSApplication::sharedApplication(mtm)
+        .currentEvent()
+        .filter(|e| e.r#type() == NSEventType::KeyDown && RETURN_KEY_CODES.contains(&e.keyCode()))
+        .map(|e| e.modifierFlags())
+}
+
+/// Whether `flags` hold ⌘ and no other of ⇧, ⌃ and ⌥.
+pub(crate) fn is_command_only(flags: NSEventModifierFlags) -> bool {
+    let held = flags
+        & (NSEventModifierFlags::Command
+            | NSEventModifierFlags::Shift
+            | NSEventModifierFlags::Control
+            | NSEventModifierFlags::Option);
+    held == NSEventModifierFlags::Command
+}
 
 /// Removes its key monitor when dropped.
 pub(crate) struct EscapeMonitor(Option<Retained<AnyObject>>);

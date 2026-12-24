@@ -8,10 +8,11 @@
 use std::cell::RefCell;
 
 use block2::RcBlock;
+use noctis_core::SearchEngine;
 use objc2::rc::Retained;
 use objc2::runtime::Sel;
 use objc2::{DefinedClass, MainThreadOnly, sel};
-use objc2_app_kit::NSTextView;
+use objc2_app_kit::{NSTextInputClient, NSTextView};
 use objc2_foundation::{
     NSData, NSError, NSHTTPURLResponse, NSRange, NSString, NSURL, NSURLResponse, NSURLSession,
 };
@@ -20,6 +21,31 @@ use url::Url;
 use super::WindowController;
 use crate::library;
 use crate::suggestions::{self, Entry, Kind};
+
+/// What ⌘Return in the address bar opens.
+#[derive(Debug, PartialEq, Eq)]
+enum NewTabEntry {
+    Nothing,
+    /// An open tab chosen in the suggestions: switched to, as with Return.
+    Tab(u64),
+    /// A settings address, which Return opens in place.
+    Settings,
+    Open(Url),
+}
+
+/// `text` is the field's text, which a chosen suggestion or inline completion has filled in.
+fn new_tab_entry(text: &str, selected: Option<Kind>, engine: SearchEngine) -> NewTabEntry {
+    if let Some(Kind::Tab(id)) = selected {
+        return NewTabEntry::Tab(id);
+    }
+    if text.trim().is_empty() {
+        return NewTabEntry::Nothing;
+    }
+    if super::settings_window::parse_settings_url(text).is_some() {
+        return NewTabEntry::Settings;
+    }
+    noctis_core::resolve_location(text, engine).map_or(NewTabEntry::Nothing, NewTabEntry::Open)
+}
 
 /// Open tabs listed before bookmarks and history.
 const MAX_TABS: usize = 3;
@@ -275,6 +301,14 @@ impl WindowController {
     /// ↑↓ choose a suggestion, Esc closes the list and puts back the page's address (selected),
     /// ⇥ accepts an inline completion. Returns true if handled.
     pub(crate) fn address_bar_command(&self, text_view: &NSTextView, command: Sel) -> bool {
+        // ⌘Return and ⌘Enter, which don't arrive as insertNewline:. While text is being composed
+        // they belong to the input method.
+        if crate::ui::current_return_key(self.mtm()).is_some_and(crate::ui::is_command_only)
+            && !text_view.hasMarkedText()
+        {
+            self.open_address_in_new_tab(text_view);
+            return true;
+        }
         if command == sel!(cancelOperation:) {
             self.hide_suggestions();
             self.refresh_active_tab_info(super::AddressText::Replace);
@@ -325,6 +359,57 @@ impl WindowController {
             text_view.setString(&NSString::from_str(&text));
         }
         true
+    }
+
+    /// ⌘Return: opens what Return would open in a new tab after the active one, leaving the
+    /// active tab's page and address as they were.
+    fn open_address_in_new_tab(&self, text_view: &NSTextView) {
+        let selected = self
+            .ivars()
+            .suggestions
+            .get()
+            .filter(|p| p.is_visible())
+            .and_then(|p| p.selected_entry().map(|e| e.kind));
+        let text = text_view.string().to_string();
+        match new_tab_entry(&text, selected, super::search_engine()) {
+            NewTabEntry::Nothing => {}
+            NewTabEntry::Tab(id) => {
+                if let Some(popup) = self.ivars().suggestions.get() {
+                    text_view.setString(&NSString::from_str(&popup.typed()));
+                }
+                self.hide_suggestions();
+                self.refresh_active_tab_info(super::AddressText::Replace);
+                switch_to_tab(id);
+            }
+            NewTabEntry::Settings => {
+                // As Return does.
+                self.hide_suggestions();
+                if let Some(location) = super::settings_window::parse_settings_url(&text) {
+                    self.open_settings_location(&location);
+                }
+            }
+            NewTabEntry::Open(url) => {
+                self.hide_suggestions();
+                self.close_settings();
+                // The active tab keeps its page: put its address back before leaving it.
+                self.refresh_active_tab_info(super::AddressText::Replace);
+                if let Some(address_bar) = self.ivars().address_bar.get() {
+                    text_view.setString(&address_bar.stringValue());
+                }
+                let scope = self.current_scope();
+                let configuration = self.configuration_for(&scope);
+                let web_view = self.insert_tab_after_active(
+                    scope,
+                    &configuration,
+                    super::Activation::Foreground,
+                );
+                crate::webkit::load_for_user(&web_view, &url);
+                if let Some(address_bar) = self.ivars().address_bar.get() {
+                    address_bar.setStringValue(&NSString::from_str(url.as_str()));
+                }
+                self.focus_page_after_key(&web_view);
+            }
+        }
     }
 
     pub(crate) fn hide_suggestions(&self) {
@@ -393,7 +478,52 @@ pub(crate) fn switch_to_tab(id: u64) {
 
 #[cfg(test)]
 mod tests {
-    use super::completion;
+    use super::{Kind, NewTabEntry, SearchEngine, completion, new_tab_entry};
+
+    fn open(url: &str) -> NewTabEntry {
+        NewTabEntry::Open(url::Url::parse(url).unwrap())
+    }
+
+    #[test]
+    fn command_return_opens_what_return_would() {
+        let engine = SearchEngine::DuckDuckGo;
+        assert_eq!(
+            new_tab_entry("example.com", None, engine),
+            open("https://example.com/")
+        );
+        assert_eq!(
+            new_tab_entry("rust book", None, engine),
+            NewTabEntry::Open(engine.search_url("rust book").unwrap())
+        );
+        // A chosen bookmark or history entry has put its URL in the field.
+        assert_eq!(
+            new_tab_entry("https://a.example/x", Some(Kind::History), engine),
+            open("https://a.example/x")
+        );
+    }
+
+    #[test]
+    fn command_return_switches_to_a_chosen_tab_and_leaves_settings_to_return() {
+        let engine = SearchEngine::DuckDuckGo;
+        assert_eq!(
+            new_tab_entry("a", Some(Kind::Tab(7)), engine),
+            NewTabEntry::Tab(7)
+        );
+        assert_eq!(
+            new_tab_entry("noctis://settings", None, engine),
+            NewTabEntry::Settings
+        );
+    }
+
+    #[test]
+    fn command_return_on_an_empty_field_does_nothing() {
+        let engine = SearchEngine::DuckDuckGo;
+        assert_eq!(new_tab_entry("", None, engine), NewTabEntry::Nothing);
+        assert_eq!(
+            new_tab_entry("   ", Some(Kind::Search), engine),
+            NewTabEntry::Nothing
+        );
+    }
 
     #[test]
     fn completes_hosts_then_paths() {

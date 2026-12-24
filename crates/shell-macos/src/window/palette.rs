@@ -47,8 +47,6 @@ const MAX_TABS: usize = 6;
 const MAX_COMMANDS: usize = 6;
 const MAX_PAGES: usize = 5;
 const HINT_HEIGHT: f64 = 24.0;
-/// Virtual key codes of Return and keypad Enter.
-const RETURN_KEYS: [u16; 2] = [36, 76];
 
 enum Action {
     /// Brings another window to the front if needed.
@@ -171,7 +169,7 @@ define_class!(
                     self.select((selected + count - 1) % count);
                 }
                 true
-            } else if command == sel!(insertNewline:) || command == sel!(insertNewlineIgnoringFieldEditor:) || is_return_key(self.mtm()) {
+            } else if command == sel!(insertNewline:) || command == sel!(insertNewlineIgnoringFieldEditor:) || crate::ui::current_return_key(self.mtm()).is_some() {
                 self.run_selected();
                 true
             } else if command == sel!(cancelOperation:) {
@@ -691,16 +689,6 @@ impl Palette {
             }
         }
     }
-}
-
-/// Whether the key being handled is Return or Enter, including with ⌘, which the field editor
-/// does not turn into insertNewline:.
-fn is_return_key(mtm: MainThreadMarker) -> bool {
-    NSApplication::sharedApplication(mtm)
-        .currentEvent()
-        .is_some_and(|e| {
-            e.r#type() == objc2_app_kit::NSEventType::KeyDown && RETURN_KEYS.contains(&e.keyCode())
-        })
 }
 
 /// Opens a page by the modifiers held: none for a new tab, ⇧ for the current tab, ⌥ for Split

@@ -1447,20 +1447,7 @@ define_class!(
             if let Some(web_view) = self.active_web_view() {
                 sender.setStringValue(&NSString::from_str(url.as_str()));
                 crate::webkit::load_for_user(&web_view, &url);
-                if let Some(window) = self.ivars().window.get() {
-                    // Focus the page only after this Enter is handled; otherwise the same Enter
-                    // reaches an autofocused input on the page and submits the form.
-                    // SAFETY: NSObject's `- performSelector:withObject:afterDelay:` (no return value,
-                    // delay is an f64 NSTimeInterval); the run loop retains web_view until the call.
-                    unsafe {
-                        let _: () = msg_send![
-                            &**window,
-                            performSelector: sel!(makeFirstResponder:),
-                            withObject: &*web_view,
-                            afterDelay: 0.0f64
-                        ];
-                    }
-                }
+                self.focus_page_after_key(&web_view);
             }
         }
 
@@ -3562,6 +3549,23 @@ pub(crate) fn choose_theme(mtm: MainThreadMarker, theme: Theme) {
 }
 
 impl WindowController {
+    /// Focuses `web_view` once the key being handled (Return in the address bar) is done;
+    /// otherwise the same key reaches an autofocused input on the page and submits the form.
+    pub(crate) fn focus_page_after_key(&self, web_view: &WKWebView) {
+        if let Some(window) = self.ivars().window.get() {
+            // SAFETY: NSObject's `- performSelector:withObject:afterDelay:` (no return value,
+            // delay is an f64 NSTimeInterval); the run loop retains web_view until the call.
+            unsafe {
+                let _: () = msg_send![
+                    &**window,
+                    performSelector: sel!(makeFirstResponder:),
+                    withObject: web_view,
+                    afterDelay: 0.0f64
+                ];
+            }
+        }
+    }
+
     /// A restored or woken tab keeps its saved page until a page of its own commits; blank pages
     /// and error pages don't count.
     fn forget_restoring_on_commit(&self, web_view: &WKWebView, navigation: Option<&WKNavigation>) {
