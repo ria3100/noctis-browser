@@ -1075,6 +1075,7 @@ fn action_on_tab(call: Call, _controller: &WindowController, tab: AgentTab) {
         }
         arguments.remove(DIALOG_ARGUMENT);
         arguments.remove(FOLLOW_ARGUMENT);
+        super::flows::remove_recording_arguments(arguments);
     }
     call.page.clone_from(&target.page);
     let Some(number) = frame_number(&call) else {

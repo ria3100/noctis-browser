@@ -109,6 +109,40 @@ fn parameter_field(tool: &str) -> Option<&'static str> {
     }
 }
 
+/// Removes the arguments recording adds, so that a call cannot bring its own.
+pub(super) fn remove_recording_arguments(arguments: &mut Map<String, Value>) {
+    arguments.remove(SECRET_SLOT);
+    for (_, slot) in REF_ARGUMENTS {
+        arguments.remove(slot);
+    }
+}
+
+/// What recording still has to add to a call's arguments before it runs.
+#[derive(Debug, PartialEq, Eq)]
+enum Pending {
+    /// The locator for the element ref in `argument`, kept in `slot`.
+    Locator {
+        argument: &'static str,
+        slot: &'static str,
+    },
+    /// Whether a type call's field takes a secret.
+    Secret,
+    None,
+}
+
+fn pending(tool: &str, arguments: &Value) -> Pending {
+    if let Some((argument, slot)) = REF_ARGUMENTS
+        .iter()
+        .find(|(argument, slot)| arguments[*argument].is_string() && arguments[*slot].is_null())
+    {
+        return Pending::Locator { argument, slot };
+    }
+    if tool == "type" && arguments[SECRET_SLOT].is_null() {
+        return Pending::Secret;
+    }
+    Pending::None
+}
+
 /// Before an action runs while recording: adds locators for its element refs, then calls `next`.
 pub(super) fn with_locators(
     mut call: Call,
@@ -119,19 +153,15 @@ pub(super) fn with_locators(
     if !recording(call.session) || !RECORDED.contains(&call.tool.as_str()) {
         return next(call, key);
     }
-    let Some((argument, slot)) = REF_ARGUMENTS.iter().find(|(argument, slot)| {
-        call.arguments[*argument].is_string() && call.arguments[*slot].is_null()
-    }) else {
-        if call.tool == "type" && call.arguments[SECRET_SLOT].is_null() {
-            return mark_secret(call, key, web_view, next);
-        }
-        return next(call, key);
+    let (argument, slot) = match pending(&call.tool, &call.arguments) {
+        Pending::Locator { argument, slot } => (argument, slot),
+        Pending::Secret => return mark_secret(call, key, web_view, next),
+        Pending::None => return next(call, key),
     };
-    let reference = call.arguments[*argument]
+    let reference = call.arguments[argument]
         .as_str()
         .unwrap_or_default()
         .to_owned();
-    let slot = *slot;
     let target = web_view.clone();
     run_page_function(&target, &PageCall::Locate { reference }, move |result| {
         // Without a locator the step still replays with its ref, which may fail later.
@@ -666,5 +696,35 @@ mod tests {
         assert_eq!(steps[1].arguments["text"], json!("shoes"));
         let saved = serde_json::to_string(&steps).expect("serialize");
         assert!(!saved.contains("hunter2"));
+    }
+
+    #[test]
+    fn arguments_a_call_brings_are_removed_and_added_again_in_order() {
+        let mut arguments = json!({
+            "ref": "e1",
+            "text": "hunter2",
+            SECRET_SLOT: false,
+            "__locator": { "selector": "#fake" },
+            "__to_locator": false,
+        });
+        remove_recording_arguments(arguments.as_object_mut().expect("object"));
+        assert_eq!(arguments, json!({ "ref": "e1", "text": "hunter2" }));
+        assert_eq!(
+            pending("type", &arguments),
+            Pending::Locator {
+                argument: "ref",
+                slot: "__locator"
+            }
+        );
+        arguments["__locator"] = json!(false);
+        assert_eq!(pending("type", &arguments), Pending::Secret);
+        arguments[SECRET_SLOT] = json!(true);
+        assert_eq!(pending("type", &arguments), Pending::None);
+        // A second pass of the same call (with_locators again after a redirect) adds nothing.
+        assert_eq!(pending("type", &arguments), Pending::None);
+        assert_eq!(
+            pending("click", &json!({ "ref": "e1", "__locator": false })),
+            Pending::None
+        );
     }
 }
