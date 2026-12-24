@@ -14,7 +14,8 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSError, NSString, NSURL, NSURLRequest, NSURLResponse};
 use objc2_web_kit::{
-    WKNavigation, WKNavigationAction, WKNavigationResponse, WKNavigationType, WKWebView,
+    WKContentWorld, WKNavigation, WKNavigationAction, WKNavigationResponse, WKNavigationType,
+    WKWebView,
 };
 
 /// Controls that send `action` to `target` when activated (buttons, menu items, toolbar items).
@@ -149,6 +150,13 @@ pub(crate) trait WebViewExt {
         script: &str,
         completion: Option<&DynBlock<dyn Fn(*mut AnyObject, *mut NSError)>>,
     );
+    /// `evaluate_script` in the main frame's client world, where the page's own scripts can't
+    /// change the functions the script calls.
+    fn evaluate_in_client_world(
+        &self,
+        script: &str,
+        completion: Option<&DynBlock<dyn Fn(*mut AnyObject, *mut NSError)>>,
+    );
     /// Pauses all audio and video on the page, including iframes.
     fn pause_all_media(&self);
 }
@@ -230,6 +238,23 @@ impl WebViewExt for WKWebView {
         // SAFETY: Passes a string and a correctly typed completion handler or nil.
         unsafe {
             self.evaluateJavaScript_completionHandler(&NSString::from_str(script), completion);
+        }
+    }
+    fn evaluate_in_client_world(
+        &self,
+        script: &str,
+        completion: Option<&DynBlock<dyn Fn(*mut AnyObject, *mut NSError)>>,
+    ) {
+        // SAFETY: Reads a world provided by WebKit, then passes a string, the main frame (nil),
+        // the world and a correctly typed completion handler or nil.
+        unsafe {
+            let world = WKContentWorld::defaultClientWorld(self.mtm());
+            self.evaluateJavaScript_inFrame_inContentWorld_completionHandler(
+                &NSString::from_str(script),
+                None,
+                &world,
+                completion,
+            );
         }
     }
     fn pause_all_media(&self) {

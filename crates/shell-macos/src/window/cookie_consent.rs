@@ -7,9 +7,11 @@
 //!
 //! The platforms often load late, so the script polls for `WATCH_SECONDS`. Sites where the user
 //! already chose, and sites with blocking disabled, are left alone. The script runs in the page
-//! world because the APIs live there. Other banners are only hidden by cosmetic filters.
+//! world because the APIs live there, without counting as a click. Other banners are only hidden
+//! by cosmetic filters.
 
-use objc2_foundation::{NSString, NSUserDefaults};
+use objc2::runtime::AnyObject;
+use objc2_foundation::{NSError, NSObjectProtocol, NSString, NSUserDefaults};
 use objc2_web_kit::WKWebView;
 
 use super::WindowController;
@@ -60,6 +62,25 @@ impl WindowController {
         {
             return;
         }
-        web_view.evaluate_script(crate::scripts::COOKIE_CONSENT, None);
+        evaluate_without_user_gesture(web_view, crate::scripts::COOKIE_CONSENT);
+    }
+}
+
+/// Runs `script` in the page's world without counting it as a click, so that page functions it
+/// calls (consent managers' own APIs) can't open pop-ups. Private API; skipped if missing.
+fn evaluate_without_user_gesture(web_view: &WKWebView, script: &str) {
+    let selector = objc2::sel!(_evaluateJavaScriptWithoutUserGesture:completionHandler:);
+    if !web_view.respondsToSelector(selector) {
+        return;
+    }
+    let completion: Option<&block2::DynBlock<dyn Fn(*mut AnyObject, *mut NSError)>> = None;
+    // SAFETY: The web view responds to this private method, which takes an NSString and a
+    // completion block (nil here) and returns nothing.
+    unsafe {
+        let _: () = objc2::msg_send![
+            web_view,
+            _evaluateJavaScriptWithoutUserGesture: &*NSString::from_str(script),
+            completionHandler: completion
+        ];
     }
 }

@@ -118,7 +118,7 @@ impl WindowController {
                 .is_some_and(NSNumber::boolValue);
             this.set_has_password_field(id, found);
         });
-        web_view.evaluate_script(PASSWORD_FIELD_SCRIPT, Some(&handler));
+        web_view.evaluate_in_client_world(PASSWORD_FIELD_SCRIPT, Some(&handler));
     }
 
     pub(crate) fn set_has_password_field(&self, id: TabId, found: bool) {

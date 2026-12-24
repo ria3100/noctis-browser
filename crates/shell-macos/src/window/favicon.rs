@@ -153,7 +153,7 @@ impl WindowController {
             };
             this.download_favicon(id, href);
         });
-        web_view.evaluate_script(crate::scripts::FAVICON, Some(&handler));
+        web_view.evaluate_in_client_world(crate::scripts::FAVICON, Some(&handler));
     }
 
     pub(crate) fn download_favicon(&self, id: TabId, href: &NSString) {
