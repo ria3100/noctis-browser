@@ -141,9 +141,14 @@ const escape = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/
 // Inline formatting; input is already escaped.
 function inline(text) {
   const codes = [];
+  // Opening link tags are held as <N> until both link patterns have run, so neither matches inside a tag.
+  // The only raw "<" in the input is from <br>, so it cannot contain <N>.
+  const urls = [];
+  const openLink = (url) => `<${urls.push(url) - 1}>`;
   let s = text.replace(/`([^`]+)`/g, (_, c) => { codes.push(c); return `\u0000${codes.length - 1}\u0000`; });
-  s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, label, url) => `<a href="${url}">${label}</a>`);
-  s = s.replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, (_, pre, url) => `${pre}<a href="${url}">${url}</a>`);
+  s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, label, url) => `${openLink(url)}${label}</a>`);
+  s = s.replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, (_, pre, url) => `${pre}${openLink(url)}${url}</a>`);
+  s = s.replace(/<(\d+)>/g, (_, i) => `<a href="${urls[Number(i)]}">`);
   s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
   s = s.replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<em>$2</em>");
   return s.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${codes[Number(i)]}</code>`);

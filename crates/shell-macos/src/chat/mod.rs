@@ -1782,6 +1782,8 @@ fn send_symbol(name: &str, description: &str) -> Option<Retained<NSImage>> {
 
 #[cfg(test)]
 mod tests {
+    use objc2::runtime::AnyClass;
+
     use super::*;
 
     #[test]
@@ -1789,6 +1791,62 @@ mod tests {
         let html = chat_html();
         assert!(!html.contains(CHAT_STRINGS_MARKER), "strings");
         assert!(!html.contains(CHAT_LANG_MARKER), "language");
+    }
+
+    /// Runs `markdown()` from chat.html in a bare JavaScript context, which has no DOM or network.
+    fn render_markdown(source: &str) -> String {
+        let start = CHAT_HTML.find("const escape =").expect("start of markdown");
+        let end = CHAT_HTML
+            .find("function element(")
+            .expect("end of markdown");
+        let script = format!("{}\nmarkdown({});", &CHAT_HTML[start..end], json!(source));
+        let class = AnyClass::get(c"JSContext").expect("JavaScriptCore is loaded with WebKit");
+        // SAFETY: `+[JSContext new]` takes no arguments and returns a new object.
+        let context: Retained<AnyObject> = unsafe { msg_send![class, new] };
+        // SAFETY: `-evaluateScript:` takes an NSString and returns a nullable JSValue.
+        let value: Option<Retained<AnyObject>> =
+            unsafe { msg_send![&context, evaluateScript: &*NSString::from_str(&script)] };
+        let value = value.expect("script result");
+        // SAFETY: `-[JSValue toString]` takes no arguments and returns a nullable NSString.
+        let html: Option<Retained<NSString>> = unsafe { msg_send![&value, toString] };
+        html.expect("string result").to_string()
+    }
+
+    #[test]
+    fn link_url_containing_a_url_stays_in_its_attribute() {
+        assert_eq!(
+            render_markdown("[x](https://192.0.2.1/(https://192.0.2.1/onclick='1'/z)"),
+            r#"<p><a href="https://192.0.2.1/(https://192.0.2.1/onclick='1'/z">x</a></p>"#
+        );
+    }
+
+    #[test]
+    fn inline_markdown_renders() {
+        let cases = [
+            (
+                "**[x](https://192.0.2.1/a)** (https://192.0.2.1/b) *i* `c`",
+                r#"<p><strong><a href="https://192.0.2.1/a">x</a></strong> (<a href="https://192.0.2.1/b">https://192.0.2.1/b</a>) <em>i</em> <code>c</code></p>"#,
+            ),
+            (
+                "<0> [x](https://192.0.2.1/)\n<1>",
+                r#"<p>&lt;0&gt; <a href="https://192.0.2.1/">x</a><br>&lt;1&gt;</p>"#,
+            ),
+            (
+                "[x](https://192.0.2.1/?q=`b`)",
+                r#"<p><a href="https://192.0.2.1/?q=<code>b</code>">x</a></p>"#,
+            ),
+            (
+                "https://192.0.2.1/で`npm start`を実行 する",
+                r#"<p><a href="https://192.0.2.1/で<code>npm start</code>を実行">https://192.0.2.1/で<code>npm start</code>を実行</a> する</p>"#,
+            ),
+            (
+                "[x](https://192.0.2.1/web/*/a/*)",
+                r#"<p><a href="https://192.0.2.1/web/<em>/a/</em>">x</a></p>"#,
+            ),
+        ];
+        for (source, html) in cases {
+            assert_eq!(render_markdown(source), html, "{source}");
+        }
     }
 
     #[test]
