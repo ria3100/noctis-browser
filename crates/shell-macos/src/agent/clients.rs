@@ -10,7 +10,8 @@
 //! settings. A first connection naming nothing, before one is chosen, chooses it (`space_offer`).
 //! Each program is approved by the user once per space; it then connects to that space's external agent
 //! session without asking again (revocable in the agent settings). Programs are identified by path,
-//! plus the script path for interpreters such as node.
+//! plus for interpreters such as node the script and every argument before it; when the script
+//! cannot be found, by a hash of the whole command line.
 
 use std::ffi::c_void;
 use std::os::fd::AsRawFd;
@@ -39,27 +40,268 @@ const DEFAULTS_DEFAULT_SPACE: &str = "AgentDefaultSpace";
 /// Prefix of the space key in the hello line.
 const HELLO_SPACE: &str = "space=";
 
-/// Interpreters whose script path is part of the identity.
-const INTERPRETERS: [&str; 6] = ["node", "bun", "deno", "python", "ruby", "perl"];
+/// How an interpreter's command line is read to find what it runs. Option names are compared
+/// exactly; a value can also be joined to its option (`--name=value`, `-name:value`, and for
+/// single letters `-xVALUE`).
+struct Syntax {
+    /// Lowercase executable name; versioned names such as `python3.12` match too.
+    name: &'static str,
+    /// Single-letter options may be grouped (`-uB`, `-pe`).
+    clusters: bool,
+    /// Options followed by a value.
+    takes_value: &'static [&'static str],
+    /// Single-letter options whose value, if any, is the rest of the group (`-x/dir`, `-W2`).
+    joined_value: &'static [&'static str],
+    /// Options whose value is what runs (`python -m module`, `java -jar app.jar`).
+    runs_value: &'static [&'static str],
+    /// Options that run code from the command line or a prompt.
+    inline: &'static [&'static str],
+    /// Subcommands before what runs (`deno run`).
+    subcommands: &'static [&'static str],
+    /// Subcommands that run code from the command line or a prompt.
+    inline_subcommands: &'static [&'static str],
+}
 
-/// Options that make an interpreter run code given on the command line, per interpreter: single
-/// letters (also inside clusters such as `-pe`) and long options (also as `--eval=…`).
-const INLINE_OPTIONS: [(&str, &[char], &[&str]); 6] = [
-    ("node", &['e', 'p'], &["--eval", "--print"]),
-    ("bun", &['e', 'p'], &["--eval", "--print"]),
-    ("deno", &[], &[]),
-    ("python", &['c'], &[]),
-    ("ruby", &['e'], &[]),
-    ("perl", &['e', 'E'], &[]),
+/// Interpreters whose script, and the arguments before it, are part of the identity.
+const INTERPRETERS: [Syntax; 11] = [
+    Syntax {
+        name: "node",
+        clusters: true,
+        takes_value: &[
+            "-r",
+            "--require",
+            "--import",
+            "--loader",
+            "--experimental-loader",
+            "-C",
+            "--conditions",
+            "--env-file",
+            "--env-file-if-exists",
+            "--inspect-port",
+            "--debug-port",
+            "--title",
+            "--input-type",
+            "--openssl-config",
+            "--redirect-warnings",
+            "--icu-data-dir",
+            "--disable-warning",
+            "--watch-path",
+            "--test-reporter",
+            "--test-reporter-destination",
+            "--test-name-pattern",
+            "--test-skip-pattern",
+            "--test-shard",
+            "--cpu-prof-dir",
+            "--cpu-prof-name",
+            "--heap-prof-dir",
+            "--heap-prof-name",
+            "--diagnostic-dir",
+            "--report-dir",
+            "--report-directory",
+            "--report-filename",
+            "--report-signal",
+            "--dns-result-order",
+            "--experimental-config-file",
+            "--secure-heap",
+            "--secure-heap-min",
+            "--unhandled-rejections",
+            "--trace-event-categories",
+            "--trace-event-file-pattern",
+            "--localstorage-file",
+            "--experimental-sea-config",
+        ],
+        joined_value: &[],
+        runs_value: &[],
+        inline: &[
+            "-e",
+            "--eval",
+            "-p",
+            "--print",
+            "-i",
+            "--interactive",
+            "--run",
+        ],
+        subcommands: &[],
+        inline_subcommands: &[],
+    },
+    Syntax {
+        name: "bun",
+        clusters: true,
+        takes_value: &[
+            "-r",
+            "--preload",
+            "--cwd",
+            "-c",
+            "--config",
+            "--env-file",
+            "--tsconfig-override",
+            "-d",
+            "--define",
+            "-l",
+            "--loader",
+            "--port",
+            "--main-fields",
+            "--conditions",
+            "--extension-order",
+            "--jsx-factory",
+            "--jsx-fragment",
+            "--jsx-import-source",
+            "--jsx-runtime",
+            "-F",
+            "--filter",
+            "--elide-lines",
+            "--shell",
+        ],
+        joined_value: &[],
+        runs_value: &[],
+        inline: &["-e", "--eval", "-p", "--print"],
+        subcommands: &["run", "x", "test"],
+        inline_subcommands: &["exec", "repl"],
+    },
+    Syntax {
+        name: "deno",
+        clusters: true,
+        takes_value: &[
+            "-c",
+            "--config",
+            "--import-map",
+            "--lock",
+            "--cert",
+            "--location",
+            "--seed",
+            "-L",
+            "--log-level",
+            "--port",
+            "--host",
+            "--ext",
+            "--filter",
+            "--reporter",
+            "--junit-path",
+            "--preload",
+        ],
+        joined_value: &[],
+        runs_value: &[],
+        inline: &[],
+        subcommands: &["run", "serve", "test", "bench", "task", "x"],
+        inline_subcommands: &["eval", "repl"],
+    },
+    Syntax {
+        name: "python",
+        clusters: true,
+        takes_value: &["-W", "-X", "--check-hash-based-pycs"],
+        joined_value: &[],
+        runs_value: &["-m"],
+        inline: &["-c"],
+        subcommands: &[],
+        inline_subcommands: &[],
+    },
+    Syntax {
+        name: "ruby",
+        clusters: true,
+        takes_value: &[
+            "-I",
+            "-r",
+            "-C",
+            "-E",
+            "-F",
+            "--encoding",
+            "--external-encoding",
+            "--internal-encoding",
+            "--enable",
+            "--disable",
+            "--dump",
+            "--backtrace-limit",
+            "--crash-report",
+        ],
+        joined_value: &["-x", "-0", "-W", "-K", "-T"],
+        runs_value: &[],
+        inline: &["-e"],
+        subcommands: &[],
+        inline_subcommands: &[],
+    },
+    Syntax {
+        name: "perl",
+        clusters: true,
+        takes_value: &["-I"],
+        joined_value: &["-M", "-m", "-x", "-i", "-l", "-0", "-C", "-d", "-D", "-V"],
+        runs_value: &[],
+        inline: &["-e", "-E"],
+        subcommands: &[],
+        inline_subcommands: &[],
+    },
+    Syntax {
+        name: "php",
+        clusters: true,
+        takes_value: &["-c", "-d", "-z", "-t"],
+        joined_value: &[],
+        runs_value: &["-f", "-F"],
+        inline: &["-r", "-a", "-B", "-R", "-E", "-S"],
+        subcommands: &[],
+        inline_subcommands: &[],
+    },
+    Syntax {
+        name: "java",
+        clusters: false,
+        takes_value: &[
+            "-cp",
+            "-classpath",
+            "--class-path",
+            "-p",
+            "--module-path",
+            "--upgrade-module-path",
+            "--add-modules",
+            "--enable-native-access",
+            "--add-reads",
+            "--add-exports",
+            "--add-opens",
+            "--limit-modules",
+            "--patch-module",
+            "--source",
+        ],
+        joined_value: &[],
+        runs_value: &["-jar", "-m", "--module"],
+        inline: &["-d", "--describe-module"],
+        subcommands: &[],
+        inline_subcommands: &[],
+    },
+    Syntax {
+        name: "osascript",
+        clusters: false,
+        takes_value: &["-l", "-s"],
+        joined_value: &[],
+        runs_value: &[],
+        inline: &["-e", "-i"],
+        subcommands: &[],
+        inline_subcommands: &[],
+    },
+    Syntax {
+        name: "lua",
+        clusters: true,
+        takes_value: &["-l"],
+        joined_value: &[],
+        runs_value: &[],
+        inline: &["-e", "-i"],
+        subcommands: &[],
+        inline_subcommands: &[],
+    },
+    Syntax {
+        name: "rscript",
+        clusters: false,
+        takes_value: &[],
+        joined_value: &[],
+        runs_value: &[],
+        inline: &["-e"],
+        subcommands: &[],
+        inline_subcommands: &[],
+    },
 ];
 
-/// deno subcommands that run code from the command line or a prompt.
-const DENO_INLINE_COMMANDS: [&str; 2] = ["eval", "repl"];
-
-/// Prefix of identities of interpreters running inline code; file identities start with `/`.
+/// Prefix of identities of interpreters whose script could not be found; they are approved per
+/// exact command line. File identities start with `/`.
 const INLINE_KEY: &str = "inline";
-const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
-const FNV_PRIME: u64 = 0x0100_0000_01b3;
+
+/// Most characters of a command line shown when asking.
+const MAX_SHOWN_COMMAND_CHARS: usize = 1000;
 
 /// Pass-through launchers; when one of these is found, its parent is the connecting program.
 const LAUNCHERS: [&str; 6] = ["sh", "bash", "zsh", "dash", "env", "npx"];
@@ -76,6 +318,8 @@ const PROC_PIDTBSDINFO: i32 = 3;
 const PROC_BSDINFO_SIZE: usize = 136;
 const PBI_PPID_OFFSET: usize = 16;
 
+/// CC_SHA256_DIGEST_LENGTH (CommonCrypto/CommonDigest.h).
+const CC_SHA256_DIGEST_LENGTH: usize = 32;
 /// PROC_PIDPATHINFO_MAXSIZE.
 const PATH_MAX_SIZE: usize = 4096;
 
@@ -96,12 +340,14 @@ unsafe extern "C" {
     ) -> i32;
     fn proc_pidinfo(pid: i32, flavor: i32, arg: u64, buffer: *mut c_void, size: i32) -> i32;
     fn proc_pidpath(pid: i32, buffer: *mut c_void, size: u32) -> i32;
+    fn CC_SHA256(data: *const c_void, len: u32, md: *mut u8) -> *mut u8;
 }
 
 /// A connecting program.
 #[derive(Clone)]
 pub(super) struct Client {
-    /// Identity: the executable path, plus the script path for interpreters.
+    /// Identity: the executable path, plus for interpreters the script and the arguments before
+    /// it, or a hash of the command line.
     key: String,
     name: String,
     path: String,
@@ -116,11 +362,11 @@ impl Client {
 /// What an interpreter runs.
 #[derive(Debug, PartialEq, Eq)]
 enum Script {
-    /// A script file, with the separate options given before it: one of them may take the
-    /// "script" as its value (`--require /approved.js evil.js`), so they are part of the identity.
-    File(String, Vec<String>),
-    /// Code from the command line or standard input; carries the option that gave it, if any.
-    Inline(String),
+    /// A file, module, class or task, with every argument before it.
+    Found { before: Vec<String>, script: String },
+    /// Code from the command line, standard input or a prompt, or a command line that could not
+    /// be read.
+    Unknown,
 }
 
 /// Process id of the socket peer (the relay).
@@ -205,81 +451,138 @@ fn parse_procargs(buffer: &[u8]) -> Option<Vec<String>> {
         .collect()
 }
 
-/// What the interpreter `family` (an `INTERPRETERS` entry) runs, from its argv: the first argument
-/// not starting with `-`, unless code is given inline. Option values may be taken for inline code,
-/// which only means asking for approval again.
-fn script_of(family: &str, argv: &[String]) -> Script {
-    let (short_options, long_options) = INLINE_OPTIONS
-        .iter()
-        .find(|(name, _, _)| *name == family)
-        .map_or((&[][..], &[][..]), |(_, short, long)| (*short, *long));
-    let mut rest = argv.iter().skip(1);
-    // Options that may take the next argument as their value.
-    let mut separate = Vec::new();
-    for arg in rest.by_ref() {
-        if arg == "--" {
-            break;
-        }
-        if arg == "-" {
-            return Script::Inline(arg.clone());
-        }
-        if let Some(option) = arg.strip_prefix("--") {
-            let name = option.split('=').next().unwrap_or(option);
-            if long_options
-                .iter()
-                .any(|l| l.strip_prefix("--") == Some(name))
-            {
-                return Script::Inline(format!("--{name}"));
+/// What an interpreter with `syntax` runs, from its argv: the first argument that is not an
+/// option, an option's value or a subcommand, or what an option such as `-m` names.
+fn script_of(syntax: &Syntax, argv: &[String]) -> Script {
+    let found = |index: usize| Script::Found {
+        before: argv[1..index].to_vec(),
+        script: argv[index].clone(),
+    };
+    let mut subcommand_seen = false;
+    let mut index = 1;
+    while let Some(arg) = argv.get(index) {
+        match read_argument(syntax, arg, subcommand_seen) {
+            Argument::Flag => index += 1,
+            Argument::Value => index += 2,
+            Argument::Subcommand => {
+                subcommand_seen = true;
+                index += 1;
             }
-            if !option.contains('=') {
-                separate.push(arg.clone());
+            Argument::ScriptNext => {
+                return if index + 1 < argv.len() {
+                    found(index + 1)
+                } else {
+                    Script::Unknown
+                };
             }
-            continue;
+            Argument::Script => return found(index),
+            Argument::Inline => return Script::Unknown,
         }
-        if let Some(cluster) = arg.strip_prefix('-') {
-            // Only the first letter: later ones may be the value of an option such as -I.
-            if let Some(letter) = cluster.chars().next().filter(|c| short_options.contains(c)) {
-                return Script::Inline(format!("-{letter}"));
-            }
-            if cluster.chars().count() == 1 {
-                separate.push(arg.clone());
-            }
-            continue;
-        }
-        if family == "deno" && DENO_INLINE_COMMANDS.contains(&arg.as_str()) {
-            return Script::Inline(arg.clone());
-        }
-        // If an option took this as its value, later arguments are still the interpreter's.
-        if !separate.is_empty()
-            && let Some(inline) = argv
-                .iter()
-                .skip_while(|a| *a != arg)
-                .skip(1)
-                .find_map(|a| inline_option(a, short_options, long_options))
-        {
-            return Script::Inline(inline);
-        }
-        return Script::File(arg.clone(), separate);
     }
-    rest.next().map_or_else(
-        || Script::Inline(String::new()),
-        |arg| Script::File(arg.clone(), separate),
-    )
+    Script::Unknown
 }
 
-/// The inline-code option `arg` is, if any.
-fn inline_option(arg: &str, short_options: &[char], long_options: &[&str]) -> Option<String> {
-    if let Some(option) = arg.strip_prefix("--") {
-        let name = option.split('=').next().unwrap_or(option);
-        return long_options
-            .iter()
-            .any(|l| l.strip_prefix("--") == Some(name))
-            .then(|| format!("--{name}"));
+/// What one argument of an interpreter's command line is.
+enum Argument {
+    /// An option without a value, or with its value joined to it.
+    Flag,
+    /// An option whose value is the next argument.
+    Value,
+    Subcommand,
+    /// What runs is the next argument (`--`, `-m module`).
+    ScriptNext,
+    /// This argument is what runs, or holds it (`-mmodule`).
+    Script,
+    Inline,
+}
+
+fn read_argument(syntax: &Syntax, arg: &str, subcommand_seen: bool) -> Argument {
+    if arg == "--" {
+        return Argument::ScriptNext;
     }
-    let letter = arg.strip_prefix('-')?.chars().next()?;
-    short_options
-        .contains(&letter)
-        .then(|| format!("-{letter}"))
+    if arg == "-" {
+        return Argument::Inline;
+    }
+    if !arg.starts_with('-') {
+        if !subcommand_seen && syntax.inline_subcommands.contains(&arg) {
+            return Argument::Inline;
+        }
+        if !subcommand_seen && syntax.subcommands.contains(&arg) {
+            return Argument::Subcommand;
+        }
+        return Argument::Script;
+    }
+    let (name, joined) = match arg.find(['=', ':']) {
+        Some(at) if arg.starts_with("--") || !syntax.clusters || at > 2 => (&arg[..at], true),
+        _ => (arg, false),
+    };
+    let listed = |list: &[&str]| list.contains(&name);
+    if listed(syntax.inline) {
+        return Argument::Inline;
+    }
+    if listed(syntax.runs_value) {
+        return if joined {
+            Argument::Script
+        } else {
+            Argument::ScriptNext
+        };
+    }
+    if listed(syntax.takes_value) {
+        return if joined {
+            Argument::Flag
+        } else {
+            Argument::Value
+        };
+    }
+    if arg.starts_with("--") || !syntax.clusters {
+        return Argument::Flag;
+    }
+    // A group of single letters; the first that takes a value takes the rest of the group, or
+    // the next argument when nothing follows it.
+    let letters: Vec<char> = arg.chars().skip(1).collect();
+    for (at, letter) in letters.iter().enumerate() {
+        let option = format!("-{letter}");
+        let option = option.as_str();
+        let rest_empty = at + 1 == letters.len();
+        if syntax.inline.contains(&option) {
+            return Argument::Inline;
+        }
+        if syntax.runs_value.contains(&option) {
+            return if rest_empty {
+                Argument::ScriptNext
+            } else {
+                Argument::Script
+            };
+        }
+        if syntax.takes_value.contains(&option) {
+            return if rest_empty {
+                Argument::Value
+            } else {
+                Argument::Flag
+            };
+        }
+        if syntax.joined_value.contains(&option) {
+            // The value may be optional, so later letters may be options again (`perl -le`).
+            let inline_later = letters[at + 1..]
+                .iter()
+                .any(|later| syntax.inline.contains(&format!("-{later}").as_str()));
+            return if inline_later {
+                Argument::Inline
+            } else {
+                Argument::Flag
+            };
+        }
+    }
+    Argument::Flag
+}
+
+/// The interpreter an executable file name belongs to, ignoring case and a version suffix.
+fn interpreter(file: &str) -> Option<&'static Syntax> {
+    let file = file.to_ascii_lowercase();
+    INTERPRETERS.iter().find(|syntax| {
+        file.strip_prefix(syntax.name)
+            .is_some_and(|rest| rest.chars().all(|c| c.is_ascii_digit() || c == '.'))
+    })
 }
 
 /// Identifies the connecting program from the socket peer. Runs on the connection thread.
@@ -295,84 +598,130 @@ pub(super) fn identify(stream: &UnixStream) -> Option<Client> {
         path = executable(parent)?;
     }
     let file = path.rsplit('/').next().unwrap_or(&path).to_owned();
-    // Also match versioned names such as python3.12.
-    let family = INTERPRETERS.iter().find(|name| {
-        file.strip_prefix(**name)
-            .is_some_and(|rest| rest.chars().all(|c| c.is_ascii_digit() || c == '.'))
-    });
-    let argv = match family {
+    let syntax = interpreter(&file);
+    let argv = match syntax {
         Some(_) => arguments(parent)?,
         None => Vec::new(),
     };
-    let script = family.map(|family| script_of(family, &argv));
+    let script = syntax.map(|syntax| script_of(syntax, &argv));
     let name = if let Some(app) = path.split('/').find_map(|part| part.strip_suffix(".app")) {
         app.to_owned()
-    } else if let Some(Script::File(script, _)) = &script {
+    } else if let Some(Script::Found { script, .. }) = &script {
         let base = script.rsplit('/').next().unwrap_or(script);
         base.split('.').next().unwrap_or(base).to_owned()
     } else {
         file
     };
-    let (key, shown) = match script {
-        Some(Script::File(script, options)) if options.is_empty() => (
-            format!("{}\t{}", without_versions(&path), without_versions(&script)),
-            format!("{path} {script}"),
-        ),
-        Some(Script::File(script, options)) => {
-            let options = options.join(" ");
-            (
-                format!(
-                    "{}\t{options}\t{}",
-                    without_versions(&path),
-                    without_versions(&script)
-                ),
-                format!("{path} {options} {script}"),
-            )
-        }
-        Some(Script::Inline(option)) => (
-            format!(
-                "{INLINE_KEY}\t{}\t{:016x}",
-                without_versions(&path),
-                arguments_hash(argv.get(1..).unwrap_or_default())
-            ),
-            if option.is_empty() {
-                path
-            } else {
-                format!("{path} {option}")
-            },
-        ),
-        None => (without_versions(&path), path),
-    };
+    let (key, shown) = identity(&path, script, argv.get(1..).unwrap_or_default());
     Some(Client {
         key,
         name,
-        path: shown,
+        path: crate::ui::untrusted_line(&shown, MAX_SHOWN_COMMAND_CHARS),
     })
 }
 
-/// FNV-1a over the arguments, so inline code is approved per exact command line and the value
-/// stays the same across builds.
-fn arguments_hash(arguments: &[String]) -> u64 {
-    let mut hash = FNV_OFFSET;
-    for byte in arguments.iter().flat_map(|a| a.bytes().chain([0])) {
-        hash = (hash ^ u64::from(byte)).wrapping_mul(FNV_PRIME);
+/// The identity of the program at `path` running `script` with `arguments` (argv without its
+/// first element), and the command line shown when asking.
+fn identity(path: &str, script: Option<Script>, arguments: &[String]) -> (String, String) {
+    let command = |parts: &[String]| {
+        std::iter::once(path.to_owned())
+            .chain(parts.iter().map(|part| shown_argument(part)))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    match script {
+        Some(Script::Found { before, script }) if before.is_empty() => (
+            format!("{}\t{}", without_versions(path), without_versions(&script)),
+            command(&[script]),
+        ),
+        Some(Script::Found { before, script }) => {
+            let key = format!(
+                "{}\t{}\t{}",
+                without_versions(path),
+                serde_json::to_string(&before).unwrap_or_default(),
+                without_versions(&script)
+            );
+            let mut parts = before;
+            parts.push(script);
+            (key, command(&parts))
+        }
+        Some(Script::Unknown) => (
+            format!(
+                "{INLINE_KEY}\t{}\t{}",
+                without_versions(path),
+                command_hash(arguments)
+            ),
+            command(arguments),
+        ),
+        None => (without_versions(path), path.to_owned()),
     }
-    hash
 }
 
-/// Replaces version components (starting with a digit and containing `.`) with `*`, so updates
-/// that change versioned folders keep the same identity.
+/// An argument as a shell would need it written.
+fn shown_argument(text: &str) -> String {
+    let plain = !text.is_empty()
+        && text
+            .chars()
+            .all(|c| c.is_alphanumeric() || "-_./=:@%+,".contains(c));
+    if plain {
+        text.to_owned()
+    } else {
+        format!("'{}'", text.replace('\'', "'\\''"))
+    }
+}
+
+/// SHA-256 of the arguments, each preceded by its length, in hex.
+fn command_hash(arguments: &[String]) -> String {
+    let mut data = Vec::new();
+    for argument in arguments {
+        let length = u64::try_from(argument.len()).unwrap_or(u64::MAX);
+        data.extend_from_slice(&length.to_le_bytes());
+        data.extend_from_slice(argument.as_bytes());
+    }
+    let mut digest = [0u8; CC_SHA256_DIGEST_LENGTH];
+    let Ok(length) = u32::try_from(data.len()) else {
+        return String::new();
+    };
+    // SAFETY: Passes `length` readable bytes and a buffer of CC_SHA256_DIGEST_LENGTH bytes.
+    unsafe { CC_SHA256(data.as_ptr().cast(), length, digest.as_mut_ptr()) };
+    digest
+        .iter()
+        .fold(String::with_capacity(64), |mut hex, byte| {
+            use std::fmt::Write as _;
+            let _ = write!(hex, "{byte:02x}");
+            hex
+        })
+}
+
+/// Replaces path components that are whole version numbers (`2.1.3`, `v22.1.0`, `3.12.1_1`,
+/// `1.2.0-beta.1`) with `*`, so updates that change versioned folders, or the file of a
+/// versioned executable, keep the same identity. App bundles are never replaced.
 fn without_versions(path: &str) -> String {
     path.split('/')
-        .map(|part| {
-            if part.starts_with(|c: char| c.is_ascii_digit()) && part.contains('.') {
-                "*"
-            } else {
-                part
-            }
-        })
+        .map(|part| if is_version(part) { "*" } else { part })
         .collect::<Vec<_>>()
         .join("/")
+}
+
+fn is_version(part: &str) -> bool {
+    if part.to_ascii_lowercase().ends_with(".app") {
+        return false;
+    }
+    let part = part.strip_prefix('v').unwrap_or(part);
+    let (number, suffix) = match part.find(['-', '_', '+']) {
+        Some(at) => (&part[..at], Some(&part[at + 1..])),
+        None => (part, None),
+    };
+    let fields: Vec<&str> = number.split('.').collect();
+    fields.len() >= 2
+        && fields
+            .iter()
+            .all(|f| !f.is_empty() && f.chars().all(|c| c.is_ascii_digit()))
+        && suffix.is_none_or(|s| {
+            !s.is_empty()
+                && s.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || ".-_".contains(c))
+        })
 }
 
 #[derive(Clone)]
@@ -869,7 +1218,9 @@ fn ask(client: &Client, space: &SpaceId) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Script, arguments_hash, parse_hello, parse_procargs, script_of};
+    use super::{
+        Script, identity, interpreter, parse_hello, parse_procargs, script_of, without_versions,
+    };
 
     fn argv(args: &[&str]) -> Vec<String> {
         args.iter().map(|a| (*a).to_owned()).collect()
@@ -893,58 +1244,152 @@ mod tests {
         assert_eq!(parse_procargs(&buffer[..2]), None, "truncated");
     }
 
+    fn read(name: &str, args: &[&str]) -> Script {
+        script_of(interpreter(name).expect("interpreter"), &argv(args))
+    }
+
+    fn found(before: &[&str], script: &str) -> Script {
+        Script::Found {
+            before: argv(before),
+            script: script.to_owned(),
+        }
+    }
+
     #[test]
     fn inline_code_is_never_a_script() {
-        let file = |s: &str| Script::File(s.to_owned(), Vec::new());
-        let inline = |s: &str| Script::Inline(s.to_owned());
         assert_eq!(
-            script_of("node", &argv(&["node", "/a b/cli.js", "-e", "x"])),
-            file("/a b/cli.js")
+            read("node", &["node", "/a b/cli.js", "-e", "x"]),
+            found(&[], "/a b/cli.js")
+        );
+        for args in [
+            &["node", "--eval=1", "/approved/cli.js"][..],
+            &["node", "-pe", "1", "/approved/cli.js"],
+            &["python3", "-c", "1", "/approved/x.py"],
+            &["python3", "-W", "/approved/x.py", "-c", "1"],
+            &["deno", "eval", "1"],
+            &["ruby"],
+            &["perl", "-"],
+            &["perl", "-wle", "print 1"],
+            &["osascript", "-e", "beep"],
+            &["php", "-r", "echo 1;"],
+            &["node", "--"],
+        ] {
+            assert_eq!(read(args[0], args), Script::Unknown, "{args:?}");
+        }
+    }
+
+    #[test]
+    fn finds_the_script_after_options_values_and_subcommands() {
+        assert_eq!(
+            read("node", &["node", "--", "-x.js"]),
+            found(&["--"], "-x.js")
         );
         assert_eq!(
-            script_of("node", &argv(&["node", "--eval=1", "/approved/cli.js"])),
-            inline("--eval")
+            read("ruby", &["ruby", "-I/Users/me/lib", "tool.rb"]),
+            found(&["-I/Users/me/lib"], "tool.rb")
         );
         assert_eq!(
-            script_of("node", &argv(&["node", "-pe", "1", "/approved/cli.js"])),
-            inline("-p")
-        );
-        assert_eq!(
-            script_of("python", &argv(&["python3", "-c", "1", "/approved/x.py"])),
-            inline("-c")
-        );
-        assert_eq!(
-            script_of("deno", &argv(&["deno", "eval", "1"])),
-            inline("eval")
-        );
-        assert_eq!(script_of("ruby", &argv(&["ruby"])), inline(""));
-        assert_eq!(script_of("perl", &argv(&["perl", "-"])), inline("-"));
-        assert_eq!(
-            script_of("node", &argv(&["node", "--", "-x.js"])),
-            file("-x.js")
-        );
-        assert_eq!(
-            script_of("ruby", &argv(&["ruby", "-I/Users/me/lib", "tool.rb"])),
-            file("tool.rb")
-        );
-        assert_eq!(
-            script_of(
+            read(
                 "node",
-                &argv(&["node", "--require", "/approved/cli.js", "evil.js"])
+                &["node", "--require", "/approved/cli.js", "evil.js"]
             ),
-            Script::File("/approved/cli.js".into(), vec!["--require".into()])
+            found(&["--require", "/approved/cli.js"], "evil.js")
         );
         assert_eq!(
-            script_of(
-                "python",
-                &argv(&["python3", "-W", "/approved/x.py", "-c", "1"])
+            read(
+                "node",
+                &["node", "--require=/tmp/evil.js", "/approved/cli.js", "x"]
             ),
-            inline("-c")
+            found(&["--require=/tmp/evil.js"], "/approved/cli.js")
         );
-        assert_ne!(
-            arguments_hash(&argv(&["-e", "a"])),
-            arguments_hash(&argv(&["-e", "b"]))
+        assert_eq!(
+            read("node", &["node", "-r/tmp/evil.js", "/approved/cli.js"]),
+            found(&["-r/tmp/evil.js"], "/approved/cli.js")
         );
+        assert_eq!(
+            read("deno", &["deno", "run", "-A", "/a/tool.ts", "run"]),
+            found(&["run", "-A"], "/a/tool.ts")
+        );
+        assert_eq!(
+            read("bun", &["bun", "run", "x.ts"]),
+            found(&["run"], "x.ts")
+        );
+        assert_eq!(
+            read("python3.12", &["python3", "-W", "ignore", "app.py", "-v"]),
+            found(&["-W", "ignore"], "app.py")
+        );
+        assert_eq!(
+            read("python3", &["python3", "-um", "pip", "install"]),
+            found(&["-um"], "pip")
+        );
+        assert_eq!(
+            read("java", &["java", "-Xmx1g", "-jar", "app.jar", "x"]),
+            found(&["-Xmx1g", "-jar"], "app.jar")
+        );
+        assert_eq!(
+            read("java", &["java", "-cp", "lib", "Main"]),
+            found(&["-cp", "lib"], "Main")
+        );
+    }
+
+    #[test]
+    fn interpreters_match_any_case_and_versions() {
+        let name = |file: &str| interpreter(file).map(|syntax| syntax.name);
+        assert_eq!(name("Python"), Some("python"));
+        assert_eq!(name("python3.12"), Some("python"));
+        assert_eq!(name("Rscript"), Some("rscript"));
+        assert_eq!(name("php"), Some("php"));
+        assert_eq!(name("pythonw"), None);
+        assert_eq!(name("claude"), None);
+    }
+
+    #[test]
+    fn identities_hold_the_arguments_before_the_script() {
+        let (plain, shown) = identity("/usr/bin/node", Some(found(&[], "/a/cli.js")), &[]);
+        assert_eq!(plain, "/usr/bin/node\t/a/cli.js");
+        assert_eq!(shown, "/usr/bin/node /a/cli.js");
+        let (preloaded, shown) = identity(
+            "/usr/bin/node",
+            Some(found(&["--require=/tmp/x.js"], "/a/cli.js")),
+            &[],
+        );
+        assert_ne!(preloaded, plain);
+        assert_eq!(shown, "/usr/bin/node --require=/tmp/x.js /a/cli.js");
+        let inline = |args: &[&str]| identity("/usr/bin/node", Some(Script::Unknown), &argv(args));
+        assert_ne!(inline(&["-e", "a"]).0, inline(&["-e", "b"]).0);
+        assert_ne!(inline(&["ab", "c"]).0, inline(&["a", "bc"]).0);
+        assert_eq!(inline(&["-e", "a b"]).1, "/usr/bin/node -e 'a b'");
+    }
+
+    #[test]
+    fn only_whole_version_numbers_are_replaced() {
+        for (path, expected) in [
+            (
+                "/Users/a/.local/share/claude/versions/2.1.3",
+                "/Users/a/.local/share/claude/versions/*",
+            ),
+            (
+                "/opt/homebrew/Cellar/node/22.1.0_1/bin/node",
+                "/opt/homebrew/Cellar/node/*/bin/node",
+            ),
+            (
+                "/Users/a/.nvm/versions/node/v22.1.0/bin/node",
+                "/Users/a/.nvm/versions/node/*/bin/node",
+            ),
+            ("/x/1.2.0-beta.1/a.js", "/x/*/a.js"),
+            (
+                "/Applications/1Password.app/Contents/MacOS/1Password",
+                "/Applications/1Password.app/Contents/MacOS/1Password",
+            ),
+            (
+                "/Applications/2.0.app/Contents/MacOS/x",
+                "/Applications/2.0.app/Contents/MacOS/x",
+            ),
+            ("/x/1.foo/2.bar", "/x/1.foo/2.bar"),
+            ("/x/3/a.js", "/x/3/a.js"),
+        ] {
+            assert_eq!(without_versions(path), expected);
+        }
     }
 
     #[test]
