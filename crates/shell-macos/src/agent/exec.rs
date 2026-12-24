@@ -451,10 +451,12 @@ fn action_on_tab(call: Call, _controller: &WindowController, tab: AgentTab) {
                 Some(reason) => approve_action(call, key, site.as_deref(), Some(reason)),
             };
         }
-        // Commands touching cookies, storage or scripts are always confirmed; others per site.
+        // Always confirmed, except a few harmless commands, which are confirmed per site.
         "devtools_command" => {
-            let reason = super::devtools::command_reason(&call);
-            return approve_action(call, key, site.as_deref(), reason);
+            return match super::devtools::command_reason(&call.arguments) {
+                Ok(reason) => approve_action(call, key, site.as_deref(), reason),
+                Err(message) => call.finish(Err(message)),
+            };
         }
         // Validate the files first and always confirm, showing their names.
         "upload_file" => {

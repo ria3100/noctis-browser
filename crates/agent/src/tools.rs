@@ -650,7 +650,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "devtools_command",
         kind: ToolKind::Action,
-        description: "Send a raw WebKit Web Inspector protocol command to the tab (WebKit's own inspector protocol), e.g. {\"method\": \"Page.getResourceTree\"} or {\"method\": \"CSS.getComputedStyleForNode\", \"params\": {...}}. Returns the command's result. Commands touching cookies, storage, script execution or request interception ask the user every time. Prefer the other tools when they are enough.",
+        description: "Send a raw WebKit Web Inspector protocol command to the tab (WebKit's own inspector protocol), e.g. {\"method\": \"Page.getResourceTree\"} or {\"method\": \"CSS.getComputedStyleForNode\", \"params\": {...}}. Returns the command's result. Every command asks the user every time, except a few that only read styles, layers, console messages or the resource tree (CSS.enable, CSS.getAllStyleSheets, CSS.getComputedStyleForNode, CSS.getFontDataForNode, CSS.getInlineStylesForNode, CSS.getMatchedStylesForNode, CSS.getSupportedCSSProperties, Console.enable, LayerTree.enable, LayerTree.layersForNode, LayerTree.reasonsForCompositingLayer, Page.getResourceTree). Page.overrideSetting needs params.setting and is refused for WebSecurityEnabled. Prefer the other tools when they are enough.",
         params: &[
             p(
                 "method",

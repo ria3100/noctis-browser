@@ -45,6 +45,27 @@ const PERF_FOLDER: &str = "perf";
 /// Milliseconds.
 const MAX_MOCK_DELAY_MS: u32 = 60_000;
 
+/// The devtools_command methods that need no confirmation of their own. Sending any command also
+/// opens its domain's events to devtools_events, so nothing from DOM (attribute values) or Network
+/// (request headers) belongs here.
+const UNCONFIRMED_COMMANDS: [&str; 12] = [
+    "CSS.enable",
+    "CSS.getAllStyleSheets",
+    "CSS.getComputedStyleForNode",
+    "CSS.getFontDataForNode",
+    "CSS.getInlineStylesForNode",
+    "CSS.getMatchedStylesForNode",
+    "CSS.getSupportedCSSProperties",
+    "Console.enable",
+    "LayerTree.enable",
+    "LayerTree.layersForNode",
+    "LayerTree.reasonsForCompositingLayer",
+    "Page.getResourceTree",
+];
+
+/// The `Page.overrideSetting` name that turns off the same-origin policy.
+const WEB_SECURITY_SETTING: &str = "WebSecurityEnabled";
+
 /// What a session changed in a tab, to revert later.
 #[derive(Default, Clone, Copy)]
 struct Changed {
@@ -197,27 +218,23 @@ fn retry(
     }
 }
 
-/// Confirmation reason for devtools_command methods touching cookies, storage, script execution or
-/// request interception; `None` otherwise.
-pub(super) fn command_reason(call: &Call) -> Option<String> {
-    let method = call.arguments["method"].as_str().unwrap_or_default();
-    let sensitive = [
-        "Runtime.",
-        "Debugger.",
-        "DOMStorage.",
-        "IndexedDB.",
-        "Storage.",
-        "Page.setBootstrapScript",
-        "Network.intercept",
-        "Network.getResponseBody",
-        "Network.setInterception",
-        "DOM.setOuterHTML",
-        "DOM.setAttribute",
-    ]
-    .iter()
-    .any(|prefix| method.starts_with(prefix))
-        || method.contains("Cookie");
-    sensitive.then(|| tr!("agent-risk-devtools", method = method))
+/// Confirmation reason for a devtools_command call, `None` for the methods in
+/// [`UNCONFIRMED_COMMANDS`], or an error if the command is refused.
+pub(super) fn command_reason(arguments: &Value) -> Result<Option<String>, String> {
+    let method = arguments["method"].as_str().unwrap_or_default();
+    // The inspector also reads inherited parameters, which a `__proto__` key can supply, so the
+    // setting must be named by params itself.
+    if method.starts_with("Page.overrideSetting")
+        && arguments["params"]["setting"]
+            .as_str()
+            .is_none_or(|setting| setting == WEB_SECURITY_SETTING)
+    {
+        return Err(format!(
+            "Page.overrideSetting needs params.setting, naming a setting other than {WEB_SECURITY_SETTING}, which cannot be changed"
+        ));
+    }
+    let confirmed = !UNCONFIRMED_COMMANDS.contains(&method);
+    Ok(confirmed.then(|| tr!("agent-risk-devtools", method = method)))
 }
 
 /// Mocks can rewrite requests and answer them with any content, on every site the tab visits,
@@ -687,4 +704,94 @@ fn save_har(call: &Call, host: &str, har: &str) -> Result<PathBuf, String> {
         })
         .collect();
     super::requests::save_output(call, HAR_FOLDER, &safe, "har", har.as_bytes())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn reason(method: &str, params: &Value) -> Result<Option<String>, String> {
+        command_reason(&json!({ "method": method, "params": params }))
+    }
+
+    #[test]
+    fn listed_commands_need_no_reason() {
+        for method in UNCONFIRMED_COMMANDS {
+            assert_eq!(reason(method, &json!({})), Ok(None), "{method}");
+        }
+    }
+
+    #[test]
+    fn other_commands_are_confirmed() {
+        for method in [
+            "Audit.run",
+            "CSS.setStyleSheetText",
+            "DOM.getOuterHTML",
+            "DOM.insertAdjacentHTML",
+            "DOM.setOuterHTML",
+            "Heap.snapshot",
+            "Network.enable",
+            "Network.getResponseBody",
+            "Network.loadResource",
+            "Page.getCookies",
+            "Page.getResourceContent",
+            "Page.setBootstrapScript",
+            "Runtime.evaluate",
+            "Target.sendMessageToTarget",
+            // Not exact matches of a listed command.
+            "Page.getResourceTree.x",
+            "page.getResourceTree",
+            " Page.getResourceTree",
+            "Unknown.command",
+            "",
+        ] {
+            assert!(
+                matches!(reason(method, &json!({})), Ok(Some(_))),
+                "{method}"
+            );
+        }
+        assert!(
+            matches!(command_reason(&json!({})), Ok(Some(_))),
+            "no method"
+        );
+    }
+
+    #[test]
+    fn web_security_cannot_be_overridden() {
+        for params in [
+            r#"{"setting":"WebSecurityEnabled","value":false}"#,
+            r#"{"setting":"WebSecurityEnabled"}"#,
+            r#"{"setting":"\u0057ebSecurityEnabled","value":false}"#,
+            r#"{"setting":"ImagesEnabled","setting":"WebSecurityEnabled","value":false}"#,
+            r#"{"__proto__":{"setting":"WebSecurityEnabled","value":false}}"#,
+            r#"{"setting":["WebSecurityEnabled"],"value":false}"#,
+            r#"{"setting":null,"value":false}"#,
+            r#"{"value":false}"#,
+            "{}",
+            "null",
+            r#"[{"setting":"WebSecurityEnabled"}]"#,
+        ] {
+            let parsed = serde_json::from_str(params).expect("valid JSON");
+            for method in ["Page.overrideSetting", "Page.overrideSetting.x"] {
+                assert!(reason(method, &parsed).is_err(), "{method} {params}");
+            }
+        }
+        assert!(
+            command_reason(&json!({ "method": "Page.overrideSetting" })).is_err(),
+            "no params"
+        );
+    }
+
+    #[test]
+    fn other_settings_are_confirmed() {
+        for params in [
+            json!({ "setting": "ImagesEnabled", "value": false }),
+            json!({ "setting": "ScriptEnabled" }),
+        ] {
+            assert!(
+                matches!(reason("Page.overrideSetting", &params), Ok(Some(_))),
+                "{params}"
+            );
+        }
+    }
 }
