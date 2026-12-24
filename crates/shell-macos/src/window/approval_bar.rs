@@ -22,7 +22,12 @@ use crate::ui::FloatingGlass;
 use crate::ui::button::{Kind as ButtonKind, button as ui_button};
 use crate::ui::tokens::{color, radius, spacing};
 
+/// Height of the bar when its text fits on one line.
 const HEIGHT: f64 = 40.0;
+/// Lines of text the bar shows before it sends the confirmation to the agent column.
+const MAX_LINES: usize = 3;
+/// Space above and below the text when it takes more than one line.
+const TEXT_INSET: f64 = spacing::MEDIUM;
 const MAX_WIDTH: f64 = 640.0;
 /// Inset from the page's top edge and sides.
 const MARGIN: f64 = spacing::MEDIUM;
@@ -48,6 +53,7 @@ thread_local! {
 
 pub(crate) struct ApprovalBar {
     glass: FloatingGlass,
+    icon: Retained<NSImageView>,
     label: Retained<NSTextField>,
     deny: Retained<NSButton>,
     allow: Retained<NSButton>,
@@ -55,8 +61,8 @@ pub(crate) struct ApprovalBar {
     shown: Rc<RefCell<Option<(SessionId, String)>>>,
     /// Whether allowing records a site permission, for the shown confirmation.
     per_site: Cell<bool>,
-    /// The label cannot show the whole confirmation: the second button opens it in the chat
-    /// column instead of allowing, so nothing is allowed unread.
+    /// The label cannot show the whole confirmation in `MAX_LINES` lines: the second button
+    /// opens it in the agent column instead of allowing, so nothing is allowed unread.
     cut_off: Cell<bool>,
 }
 
@@ -155,14 +161,21 @@ impl WindowController {
             return;
         };
         let width = (page.size.width - MARGIN * 2.0).clamp(0.0, MAX_WIDTH);
-        bar.glass.view.setFrame(NSRect::new(
-            NSPoint::new(
-                page.origin.x + (page.size.width - width) / 2.0,
-                page.origin.y + page.size.height - HEIGHT - MARGIN,
-            ),
-            NSSize::new(width, HEIGHT),
-        ));
-        bar.fit_label();
+        let height = bar.fit_label(width);
+        let place = |height: f64| {
+            bar.glass.view.setFrame(NSRect::new(
+                NSPoint::new(
+                    page.origin.x + (page.size.width - width) / 2.0,
+                    page.origin.y + page.size.height - height - MARGIN,
+                ),
+                NSSize::new(width, height),
+            ));
+        };
+        place(height);
+        if bar.check_fit() {
+            let lines = bar.lines_at(bar.label.frame().size.width).min(MAX_LINES);
+            place(bar.height_for(lines, bar.label.frame().size.width));
+        }
     }
 
     pub(super) fn refresh_approval_bar_theme(&self) {
@@ -193,21 +206,90 @@ impl WindowController {
 }
 
 impl ApprovalBar {
-    /// Titles the second button for whether the whole confirmation fits on the label.
-    fn fit_label(&self) {
-        self.glass.view.layoutSubtreeIfNeeded();
-        let text = self.label.stringValue().to_string();
-        let cut_off = text.contains('\n')
-            || self.label.intrinsicContentSize().width > self.label.frame().size.width + 0.5;
-        self.cut_off.set(cut_off);
-        let title = if cut_off {
-            tr!("agent-approval-read-in-column")
-        } else if self.per_site.get() {
+    /// Wraps the text to the room the bar of `width` leaves it, titles the second button for
+    /// whether it fits in `MAX_LINES` lines, and returns the bar's height.
+    fn fit_label(&self, width: f64) -> f64 {
+        let allow_title = if self.per_site.get() {
             tr!("agent-approval-allow-site")
         } else {
             tr!("agent-approval-allow-once")
         };
-        self.allow.setTitle(&NSString::from_str(&title));
+        self.allow.setTitle(&NSString::from_str(&allow_title));
+        let mut lines = self.lines_at(self.text_width(width));
+        let cut_off = lines > MAX_LINES;
+        self.cut_off.set(cut_off);
+        if cut_off {
+            self.allow
+                .setTitle(&NSString::from_str(&tr!("agent-approval-read-in-column")));
+            lines = MAX_LINES;
+        }
+        let text_width = self.text_width(width);
+        self.label.setPreferredMaxLayoutWidth(text_width);
+        self.height_for(lines, text_width)
+    }
+
+    /// The bar's height for `lines` lines of text at `width`.
+    fn height_for(&self, lines: usize, width: f64) -> f64 {
+        if lines <= 1 {
+            return HEIGHT;
+        }
+        #[expect(clippy::cast_precision_loss, reason = "at most MAX_LINES lines")]
+        let text = self.line_height(width) * lines.min(MAX_LINES) as f64;
+        (text + TEXT_INSET * 2.0).max(HEIGHT)
+    }
+
+    /// The width left for the text in a bar of `width`.
+    fn text_width(&self, width: f64) -> f64 {
+        let others = self.icon.fittingSize().width
+            + self.deny.fittingSize().width
+            + self.allow.fittingSize().width;
+        (width - spacing::MEDIUM - spacing::STANDARD - spacing::STANDARD * 3.0 - others).max(1.0)
+    }
+
+    /// Lines the text takes when wrapped at `width`, line breaks included.
+    fn lines_at(&self, width: f64) -> usize {
+        let text = self.measured_height(&self.label.stringValue().to_string(), width);
+        let line = self.measured_height("X", width).max(1.0);
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a small positive count"
+        )]
+        let lines = (text / line).round().max(1.0) as usize;
+        lines
+    }
+
+    /// Height of one line of the label's text.
+    fn line_height(&self, width: f64) -> f64 {
+        self.measured_height("X", width).max(1.0)
+    }
+
+    /// Height of `text` in the label's font wrapped at `width`, with no limit on lines.
+    fn measured_height(&self, text: &str, width: f64) -> f64 {
+        let probe =
+            NSTextField::wrappingLabelWithString(&NSString::from_str(text), self.label.mtm());
+        probe.setFont(self.label.font().as_deref());
+        probe.cell().map_or(0.0, |cell| {
+            cell.cellSizeForBounds(NSRect::new(
+                NSPoint::new(0.0, 0.0),
+                NSSize::new(width, 1.0e6),
+            ))
+            .height
+        })
+    }
+
+    /// After layout: if the label ended up narrower than measured and the text no longer fits,
+    /// sends it to the agent column too.
+    fn check_fit(&self) -> bool {
+        self.glass.view.layoutSubtreeIfNeeded();
+        let width = self.label.frame().size.width;
+        if self.cut_off.get() || width <= 0.0 || self.lines_at(width) <= MAX_LINES {
+            return false;
+        }
+        self.cut_off.set(true);
+        self.allow
+            .setTitle(&NSString::from_str(&tr!("agent-approval-read-in-column")));
+        true
     }
 
     /// Disables the buttons for `INPUT_DELAY`, then enables them if `key` is still shown.
@@ -238,9 +320,20 @@ fn make(mtm: MainThreadMarker, target: &WindowController) -> ApprovalBar {
     label.setFont(Some(&NSFont::systemFontOfSize(
         NSFont::smallSystemFontSize(),
     )));
-    label.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
+    label.setLineBreakMode(NSLineBreakMode::ByWordWrapping);
+    label.setUsesSingleLineMode(false);
+    label.setMaximumNumberOfLines(isize::try_from(MAX_LINES).unwrap_or(isize::MAX));
+    if let Some(cell) = label.cell() {
+        cell.setWraps(true);
+        cell.setTruncatesLastVisibleLine(true);
+    }
     label.setContentCompressionResistancePriority_forOrientation(
         250.0,
+        objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
+    );
+    // The text takes the room the buttons leave, so they stay at the trailing end.
+    label.setContentHuggingPriority_forOrientation(
+        1.0,
         objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
     );
     let deny = ui_button(
@@ -258,7 +351,7 @@ fn make(mtm: MainThreadMarker, target: &WindowController) -> ApprovalBar {
         sel!(allowAgentApproval:),
     );
     let views: [Retained<NSView>; 4] = [
-        Retained::into_super(Retained::into_super(icon)),
+        Retained::into_super(Retained::into_super(icon.clone())),
         Retained::into_super(Retained::into_super(label.clone())),
         Retained::into_super(Retained::into_super(deny.clone())),
         Retained::into_super(Retained::into_super(allow.clone())),
@@ -288,6 +381,7 @@ fn make(mtm: MainThreadMarker, target: &WindowController) -> ApprovalBar {
     glass.view.setHidden(true);
     ApprovalBar {
         glass,
+        icon,
         label,
         deny,
         allow,
