@@ -913,10 +913,19 @@ impl WindowController {
             .iter()
             .find(|h| is_same_object(&*h.view, view))
             .map(|h| h.press.get());
-        match (id, press) {
-            (Some(id), Some(HeaderPress::Collapse)) => self.toggle_space_collapse(&id),
-            _ => return false,
-        }
+        let (Some(id), Some(HeaderPress::Collapse)) = (id, press) else {
+            return false;
+        };
+        let chevron = self
+            .ivars()
+            .space_headers
+            .borrow()
+            .iter()
+            .find(|h| h.id == id)
+            .map(|h| h.chevron.clone());
+        self.toggle_with_motion(view, chevron.as_deref(), || {
+            self.toggle_space_collapse(&id);
+        });
         true
     }
 
@@ -1026,6 +1035,7 @@ impl WindowController {
         if let Some(y) = restore {
             self.scroll_list_to(y);
         }
+        self.stop_list_motion_if_rearranged();
     }
 
     fn refresh_space_headers(&self) {

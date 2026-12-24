@@ -864,6 +864,7 @@ impl WindowController {
     /// Follows the cursor `x` while dragging. Below `SIDEBAR_COMPACT_THRESHOLD` switches to
     /// favicon-only, animating the transition.
     pub(crate) fn resize_sidebar(&self, x: f64) {
+        self.stop_list_motion();
         self.end_space_slide();
         let ivars = self.ivars();
         let compact = x < SIDEBAR_COMPACT_THRESHOLD;

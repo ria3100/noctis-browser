@@ -377,6 +377,7 @@ impl HeaderDrag {
 
 impl Drag for HeaderDrag {
     fn begin(&mut self, start: NSPoint) -> bool {
+        self.controller.stop_list_motion();
         let Some(document) = self.controller.ivars().tab_list_document.get() else {
             return false;
         };

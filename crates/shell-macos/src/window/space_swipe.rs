@@ -77,6 +77,11 @@ fn reduce_motion() -> bool {
 /// `view` as it looks at rest. Drawn into an image, the sidebar's vibrant colors would lose the
 /// blending that brightens them on screen, so the view is drawn in its theme's plain appearance.
 fn snapshot(view: &NSView) -> Option<Retained<NSImage>> {
+    snapshot_rect(view, view.bounds())
+}
+
+/// `rect` of `view` as it looks at rest, drawn as [`snapshot`] draws.
+pub(super) fn snapshot_rect(view: &NSView, rect: NSRect) -> Option<Retained<NSImage>> {
     // SAFETY: Reads AppKit-defined constants.
     let (aqua, dark) = unsafe { (NSAppearanceNameAqua, NSAppearanceNameDarkAqua) };
     let plain = NSAppearance::appearanceNamed(if ui::is_dark(&view.effectiveAppearance()) {
@@ -86,13 +91,12 @@ fn snapshot(view: &NSView) -> Option<Retained<NSImage>> {
     });
     let previous = view.appearance();
     view.setAppearance(plain.as_deref());
-    let bounds = view.bounds();
-    let bitmap = view.bitmapImageRepForCachingDisplayInRect(bounds);
+    let bitmap = view.bitmapImageRepForCachingDisplayInRect(rect);
     if let Some(bitmap) = &bitmap {
-        view.cacheDisplayInRect_toBitmapImageRep(bounds, bitmap);
+        view.cacheDisplayInRect_toBitmapImageRep(rect, bitmap);
     }
     view.setAppearance(previous.as_deref());
-    let image = NSImage::initWithSize(NSImage::alloc(), bounds.size);
+    let image = NSImage::initWithSize(NSImage::alloc(), rect.size);
     image.addRepresentation(&Retained::into_super(bitmap?));
     Some(image)
 }
@@ -102,7 +106,7 @@ define_class!(
     #[unsafe(super(NSView, NSResponder, objc2_foundation::NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "NoctisSlideOverlay"]
-    struct PassThroughView;
+    pub(super) struct PassThroughView;
 
     impl PassThroughView {
         #[unsafe(method_id(hitTest:))]
@@ -318,6 +322,7 @@ impl WindowController {
     }
 
     fn start_space_slide(&self) {
+        self.stop_list_motion();
         if reduce_motion() {
             return;
         }

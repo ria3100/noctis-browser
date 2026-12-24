@@ -390,6 +390,19 @@ impl WindowController {
         });
     }
 
+    pub(super) fn stack_header_chevron(
+        &self,
+        view: &FolderHeaderView,
+    ) -> Option<Retained<NSImageView>> {
+        self.ivars()
+            .site_stacks
+            .borrow()
+            .headers
+            .iter()
+            .find(|h| is_same_object(&*h.view, view))
+            .map(|h| h.chevron.clone())
+    }
+
     /// Called for headers that are not folder headers; returns true if a group was found.
     pub(crate) fn toggle_stack_of_header(&self, view: &FolderHeaderView) -> bool {
         let key = {

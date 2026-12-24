@@ -30,6 +30,7 @@ mod held_mouse_button;
 mod inline_explain;
 mod inspector_slot;
 mod layout;
+mod list_motion;
 mod new_tab_page;
 mod new_tab_row;
 mod page_language;
@@ -495,6 +496,7 @@ pub(crate) struct Ivars {
     auto_tab: Cell<Option<TabId>>,
     space_strip: OnceCell<space_strip::SpaceStrip>,
     space_swipe: space_swipe::SpaceSwipe,
+    list_motion: RefCell<Option<list_motion::ListMotion>>,
     /// What the tab list showed when last laid out, and where lists were scrolled to (not saved).
     list_key: RefCell<Option<sidebar_order::ListKey>>,
     list_positions: RefCell<std::collections::HashMap<sidebar_order::ListKey, f64>>,

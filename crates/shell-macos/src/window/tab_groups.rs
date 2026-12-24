@@ -334,6 +334,20 @@ impl WindowController {
     }
 
     fn toggle_folder_of_header(&self, view: &FolderHeaderView) {
+        let chevron = self
+            .ivars()
+            .folder_headers
+            .borrow()
+            .iter()
+            .find(|h| is_same_object(&*h.view, view))
+            .map(|h| h.chevron.clone())
+            .or_else(|| self.stack_header_chevron(view));
+        self.toggle_with_motion(view, chevron.as_deref(), || {
+            self.toggle_folder_or_stack(view);
+        });
+    }
+
+    fn toggle_folder_or_stack(&self, view: &FolderHeaderView) {
         let found = self
             .ivars()
             .folder_headers

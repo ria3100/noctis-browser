@@ -75,6 +75,7 @@ const PAGE_EDGE_HIGHLIGHT_RADIUS: f64 = radius::PANEL;
 
 impl WindowController {
     pub(crate) fn begin_tab_drag(&self, row: &TabRowView, event: &NSEvent) {
+        self.stop_list_motion();
         let index = self
             .ivars()
             .tab_rows
