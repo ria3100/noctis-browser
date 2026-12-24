@@ -6,20 +6,13 @@
 //! deleted spaces and profiles (call after the space or profile is removed from the registry, so
 //! nothing writes to their folders again).
 
-use block2::RcBlock;
 use objc2::MainThreadMarker;
-use objc2_foundation::{NSArray, NSUUID};
-use objc2_web_kit::WKWebsiteDataStore;
-use std::ptr::NonNull;
 
 use std::path::PathBuf;
 
 use noctis_storage::folder_move::{MoveError, move_then_save};
 
 use crate::space::{KeyChangeError as SaveError, ProfileId, RegistryError, SpaceId};
-
-const STORE_REMOVAL_ATTEMPTS: u32 = 5;
-const STORE_REMOVAL_RETRY_SECONDS: f64 = 1.0;
 
 /// What a key change applies to.
 pub(crate) enum KeyOwner<'a> {
@@ -138,6 +131,7 @@ pub(crate) fn remove_space(space: &SpaceId) {
 /// Closes and forgets what is open for the profile, deletes its folder (history, bookmarks, site
 /// icons, site permissions, blocking exceptions), then its WebKit data store and extension state.
 pub(crate) fn remove_profile(mtm: MainThreadMarker, profile: &ProfileId) {
+    crate::profile_removal::record(profile);
     crate::window::forget_hidden_download_view(profile);
     crate::webkit::forget_profile_configuration(profile);
     crate::extensions::forget_profile(profile);
@@ -150,113 +144,5 @@ pub(crate) fn remove_profile(mtm: MainThreadMarker, profile: &ProfileId) {
     {
         eprintln!("noctis: could not remove the profile's folder: {error}");
     }
-    remove_site_data(mtm, profile);
-}
-
-/// At launch, before any data store is used: removes the WebKit data stores and extension
-/// storage of profiles that no longer exist (their removal failed, or Noctis quit first). Only
-/// when the saved profiles were read in full, and only for IDs of a profile's form; the default
-/// store and private windows' stores have none.
-pub(crate) fn remove_orphaned_data(mtm: MainThreadMarker) {
-    if crate::profile::is_temporary() {
-        return;
-    }
-    let Some(known) = crate::space::saved_profile_ids() else {
-        return;
-    };
-    if let Some(root) = crate::extensions::purge::webkit_directory() {
-        for folder in crate::extensions::purge::subdirectories(&root.join("WebExtensions")) {
-            let name = folder.file_name().and_then(|n| n.to_str());
-            if name.is_some_and(|name| is_orphaned(&known, name))
-                && let Err(error) = std::fs::remove_dir_all(&folder)
-            {
-                eprintln!("noctis: could not delete a removed profile's extension data: {error}");
-            }
-        }
-    }
-    let found = RcBlock::new(move |ids: NonNull<NSArray<NSUUID>>| {
-        // SAFETY: WebKit passes an array of identifiers.
-        let ids = unsafe { ids.as_ref() };
-        for id in ids {
-            if !is_orphaned(&known, &id.UUIDString().to_string()) {
-                continue;
-            }
-            let done = RcBlock::new(|error: *mut objc2_foundation::NSError| {
-                // SAFETY: WebKit calls this on the main thread with an error or nil.
-                if let Some(error) = unsafe { error.as_ref() } {
-                    eprintln!("noctis: could not remove a removed profile's data: {error:?}");
-                }
-            });
-            // SAFETY: No web view uses a store of a profile that does not exist; the completion
-            // handler runs on the main thread.
-            unsafe {
-                WKWebsiteDataStore::removeDataStoreForIdentifier_completionHandler(&id, &done, mtm);
-            }
-        }
-    });
-    // SAFETY: On the main thread; the completion handler runs on the main thread.
-    unsafe { WKWebsiteDataStore::fetchAllDataStoreIdentifiers(&found, mtm) };
-}
-
-/// Whether a stored ID belongs to no profile in `known` (the full saved list, never empty).
-fn is_orphaned(known: &[String], id: &str) -> bool {
-    !known.is_empty()
-        && noctis_core::spaces::is_valid_id(id)
-        && !known.iter().any(|k| k.eq_ignore_ascii_case(id))
-}
-
-fn remove_site_data(mtm: MainThreadMarker, profile: &ProfileId) {
-    if crate::profile::is_temporary() {
-        return;
-    }
-    remove_data_store(mtm, profile.clone(), 1);
-}
-
-/// WebKit refuses while web views of the store are still alive, which they can be for a moment
-/// after their tabs close; tries again after a delay.
-fn remove_data_store(mtm: MainThreadMarker, profile: ProfileId, attempt: u32) {
-    let Some(store_id) = crate::webkit::profile_store_id(&profile) else {
-        return;
-    };
-    let done = RcBlock::new(move |error: *mut objc2_foundation::NSError| {
-        // SAFETY: WebKit calls this on the main thread with an error or nil.
-        let Some(error) = (unsafe { error.as_ref() }) else {
-            return;
-        };
-        if attempt < STORE_REMOVAL_ATTEMPTS {
-            let profile = profile.clone();
-            crate::cocoa::after(STORE_REMOVAL_RETRY_SECONDS, move || {
-                remove_data_store(mtm, profile, attempt + 1);
-            });
-        } else {
-            eprintln!("noctis: could not remove the profile's data: {error:?}");
-        }
-    });
-    // SAFETY: Removes the data store after its tabs are closed and configuration dropped; the
-    // completion handler runs on the main thread.
-    unsafe {
-        WKWebsiteDataStore::removeDataStoreForIdentifier_completionHandler(&store_id, &done, mtm);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::is_orphaned;
-
-    #[test]
-    fn only_ids_of_no_saved_profile_are_orphaned() {
-        let known = vec!["0F8E5D1C-2B3A-4C5D-8E9F-0A1B2C3D4E5F".to_owned()];
-        assert!(!is_orphaned(&known, "0F8E5D1C-2B3A-4C5D-8E9F-0A1B2C3D4E5F"));
-        assert!(
-            !is_orphaned(&known, "0f8e5d1c-2b3a-4c5d-8e9f-0a1b2c3d4e5f"),
-            "case"
-        );
-        assert!(is_orphaned(&known, "11111111-2222-3333-4444-555555555555"));
-        assert!(!is_orphaned(&known, "Default"), "not a profile ID");
-        assert!(!is_orphaned(&known, "private"));
-        assert!(
-            !is_orphaned(&[], "11111111-2222-3333-4444-555555555555"),
-            "no list"
-        );
-    }
+    crate::profile_removal::remove(mtm, profile);
 }

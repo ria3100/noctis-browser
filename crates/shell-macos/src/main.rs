@@ -33,6 +33,7 @@ mod notifications;
 mod page_url;
 mod pdf;
 mod profile;
+mod profile_removal;
 mod prompts;
 mod reader;
 mod scripts;

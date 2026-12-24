@@ -146,23 +146,6 @@ pub(crate) fn has_space(id: &SpaceId) -> bool {
 }
 
 /// Every profile, in display order.
-/// The profile IDs in the saved registry, read afresh; `None` when the file is missing,
-/// unreadable or inconsistent, rather than the fresh registry used then.
-pub(crate) fn saved_profile_ids() -> Option<Vec<String>> {
-    let path = crate::profile::data_dir()?.registry();
-    profile_ids_in(&data_dir::read(&path).ok()??)
-}
-
-fn profile_ids_in(text: &str) -> Option<Vec<String>> {
-    let registry = Registry::from_json(text)?;
-    let ids: Vec<String> = registry
-        .profiles()
-        .iter()
-        .map(|p| p.id.as_str().to_owned())
-        .collect();
-    (!ids.is_empty()).then_some(ids)
-}
-
 pub(crate) fn profiles() -> Vec<ProfileId> {
     with_registry(|r| r.profiles().iter().map(|p| p.id.clone()).collect())
 }
@@ -610,29 +593,6 @@ pub(crate) fn scope_for_data(scope: &DataScope, preferred: Option<&SpaceId>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn only_a_complete_saved_registry_lists_profiles() {
-        let registry = initial();
-        let id = registry.profiles()[0].id.as_str().to_owned();
-        assert_eq!(profile_ids_in(&registry.to_json()), Some(vec![id]));
-        assert_eq!(profile_ids_in(""), None);
-        assert_eq!(profile_ids_in("{"), None);
-        assert_eq!(
-            profile_ids_in(r#"{"version":1,"profiles":[],"spaces":[]}"#),
-            None
-        );
-        let mut value: serde_json::Value = serde_json::from_str(&registry.to_json()).expect("json");
-        value["version"] = serde_json::json!(999);
-        assert_eq!(profile_ids_in(&value.to_string()), None, "another version");
-        value = serde_json::from_str(&registry.to_json()).expect("json");
-        value["spaces"] = serde_json::json!([]);
-        assert_eq!(
-            profile_ids_in(&value.to_string()),
-            None,
-            "a profile without spaces"
-        );
-    }
 
     #[test]
     fn the_first_profile_and_space_are_main_and_home() {
