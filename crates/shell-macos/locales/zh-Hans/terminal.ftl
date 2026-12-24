@@ -6,6 +6,16 @@ terminal-strip-add = 新建终端
 terminal-paste-title = 要粘贴此文本吗？
 terminal-paste-warning = 它可能会作为命令运行。
 terminal-paste = 粘贴
+terminal-paste-more =
+    { $lines ->
+        [0] ……另有 { $chars } 个字符。结尾为：
+        [one] ……另有 { $chars } 个字符（1 行）。结尾为：
+       *[other] ……另有 { $chars } 个字符（{ $lines } 行）。结尾为：
+    }
+terminal-clipboard-read-title = 要允许终端中的程序读取剪贴板吗？
+terminal-clipboard-read-warning = 终端中的程序正在尝试读取剪贴板。读取的内容可能会被发送到其他地方，例如通过 SSH 连接的另一台电脑。剪贴板的内容：
+terminal-clipboard-read-allow = 允许
+terminal-clipboard-read-deny = 不允许
 
 terminal-command-failed = 命令失败（退出代码 { $code }）
 terminal-command-finished = 命令已完成

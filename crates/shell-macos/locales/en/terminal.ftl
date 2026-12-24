@@ -6,6 +6,16 @@ terminal-strip-add = New Terminal
 terminal-paste-title = Paste this text?
 terminal-paste-warning = It may be run as a command.
 terminal-paste = Paste
+terminal-paste-more =
+    { $lines ->
+        [0] …and { $chars } more characters. It ends with:
+        [one] …and { $chars } more characters on 1 more line. It ends with:
+       *[other] …and { $chars } more characters on { $lines } more lines. It ends with:
+    }
+terminal-clipboard-read-title = Let a program in the terminal read the clipboard?
+terminal-clipboard-read-warning = A program in the terminal is trying to read the clipboard. What it reads can be sent elsewhere, such as to another computer over SSH. The clipboard contains:
+terminal-clipboard-read-allow = Allow
+terminal-clipboard-read-deny = Don’t Allow
 
 terminal-command-failed = Command failed (exit code { $code })
 terminal-command-finished = Command finished

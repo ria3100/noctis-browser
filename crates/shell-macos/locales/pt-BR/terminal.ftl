@@ -6,6 +6,16 @@ terminal-strip-add = Novo Terminal
 terminal-paste-title = Colar este texto?
 terminal-paste-warning = Ele pode ser executado como comando.
 terminal-paste = Colar
+terminal-paste-more =
+    { $lines ->
+        [0] …e mais { $chars } caracteres. Termina com:
+        [one] …e mais { $chars } caracteres em mais 1 linha. Termina com:
+       *[other] …e mais { $chars } caracteres em mais { $lines } linhas. Termina com:
+    }
+terminal-clipboard-read-title = Permitir que um programa do terminal leia a área de transferência?
+terminal-clipboard-read-warning = Um programa do terminal está tentando ler a área de transferência. O que ele ler pode ser enviado a outro lugar, como a outro computador via SSH. A área de transferência contém:
+terminal-clipboard-read-allow = Permitir
+terminal-clipboard-read-deny = Não Permitir
 
 terminal-command-failed = O comando falhou (código de saída { $code })
 terminal-command-finished = Comando concluído

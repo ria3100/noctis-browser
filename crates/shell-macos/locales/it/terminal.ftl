@@ -6,6 +6,16 @@ terminal-strip-add = Nuovo terminale
 terminal-paste-title = Incollare questo testo?
 terminal-paste-warning = Potrebbe essere eseguito come comando.
 terminal-paste = Incolla
+terminal-paste-more =
+    { $lines ->
+        [0] …e altri { $chars } caratteri. Termina con:
+        [one] …e altri { $chars } caratteri su 1 altra riga. Termina con:
+       *[other] …e altri { $chars } caratteri su altre { $lines } righe. Termina con:
+    }
+terminal-clipboard-read-title = Consentire a un programma del terminale di leggere gli appunti?
+terminal-clipboard-read-warning = Un programma del terminale sta cercando di leggere gli appunti. Ciò che legge può essere inviato altrove, ad esempio a un altro computer tramite SSH. Gli appunti contengono:
+terminal-clipboard-read-allow = Consenti
+terminal-clipboard-read-deny = Non consentire
 
 terminal-command-failed = Comando non riuscito (codice di uscita { $code })
 terminal-command-finished = Comando completato

@@ -6,6 +6,16 @@ terminal-strip-add = Nouveau terminal
 terminal-paste-title = Coller ce texte ?
 terminal-paste-warning = Il pourrait être exécuté comme une commande.
 terminal-paste = Coller
+terminal-paste-more =
+    { $lines ->
+        [0] … et { $chars } caractères de plus. Le texte se termine par :
+        [one] … et { $chars } caractères de plus sur 1 ligne de plus. Le texte se termine par :
+       *[other] … et { $chars } caractères de plus sur { $lines } lignes de plus. Le texte se termine par :
+    }
+terminal-clipboard-read-title = Autoriser un programme du terminal à lire le presse-papiers ?
+terminal-clipboard-read-warning = Un programme du terminal tente de lire le presse-papiers. Ce qu’il lit peut être envoyé ailleurs, par exemple à un autre ordinateur via SSH. Le presse-papiers contient :
+terminal-clipboard-read-allow = Autoriser
+terminal-clipboard-read-deny = Ne pas autoriser
 
 terminal-command-failed = Échec de la commande (code de sortie { $code })
 terminal-command-finished = Commande terminée

@@ -6,6 +6,16 @@ terminal-strip-add = Neues Terminal
 terminal-paste-title = Diesen Text einsetzen?
 terminal-paste-warning = Er könnte als Befehl ausgeführt werden.
 terminal-paste = Einsetzen
+terminal-paste-more =
+    { $lines ->
+        [0] … und { $chars } weitere Zeichen. Der Text endet mit:
+        [one] … und { $chars } weitere Zeichen in 1 weiteren Zeile. Der Text endet mit:
+       *[other] … und { $chars } weitere Zeichen in { $lines } weiteren Zeilen. Der Text endet mit:
+    }
+terminal-clipboard-read-title = Einem Programm im Terminal das Lesen der Zwischenablage erlauben?
+terminal-clipboard-read-warning = Ein Programm im Terminal versucht, die Zwischenablage zu lesen. Was es liest, kann weitergegeben werden, etwa über SSH an einen anderen Computer. Die Zwischenablage enthält:
+terminal-clipboard-read-allow = Erlauben
+terminal-clipboard-read-deny = Nicht erlauben
 
 terminal-command-failed = Befehl fehlgeschlagen (Exit-Code { $code })
 terminal-command-finished = Befehl abgeschlossen

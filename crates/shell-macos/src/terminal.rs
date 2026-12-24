@@ -44,6 +44,8 @@ const TAB_KEY_CODE: u16 = 48;
 
 /// Characters of pasted text shown in the paste confirmation.
 const PASTE_PREVIEW_CHARS: usize = 600;
+/// Characters shown of the end of a paste longer than the preview.
+const PASTE_TAIL_CHARS: usize = 200;
 
 /// libghostty app (config and state shared by all terminals), created on first use.
 struct Runtime {
@@ -324,7 +326,8 @@ unsafe extern "C" fn action(
             });
             true
         }
-        // ⌘-click previews web links in Peek; ⌘⇧-click, and other links, open a new tab.
+        // ⌘-click previews web links in Peek and ⌘⇧-click opens them in a new tab; existing
+        // files are shown in Finder; other links are neither opened nor searched for.
         gt::GHOSTTY_ACTION_OPEN_URL => {
             // SAFETY: The tag is GHOSTTY_ACTION_OPEN_URL, so `open_url` is the active union field.
             let open = unsafe { action.action.open_url };
@@ -337,17 +340,30 @@ unsafe extern "C" fn action(
             let new_tab = objc2_app_kit::NSEvent::modifierFlags_class()
                 .contains(objc2_app_kit::NSEventModifierFlags::Shift);
             on_main(move || {
-                let Some(delegate) = crate::window::front_controller() else {
-                    return;
-                };
-                let web =
-                    objc2_foundation::NSURL::URLWithString(&NSString::from_str(&url)).filter(|u| {
-                        u.scheme()
-                            .is_some_and(|s| matches!(s.to_string().as_str(), "http" | "https"))
-                    });
-                match web {
-                    Some(web) if !new_tab => delegate.show_peek(&web),
-                    _ => delegate.open_in_new_tab(&url),
+                let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+                match terminal_link(&url, home.as_deref()) {
+                    TerminalLink::Web(web) => {
+                        let Some(delegate) = crate::window::front_controller() else {
+                            return;
+                        };
+                        if new_tab {
+                            delegate.add_tab(delegate.current_scope(), Some(&web));
+                        } else if let Some(web) = objc2_foundation::NSURL::URLWithString(
+                            &NSString::from_str(web.as_str()),
+                        ) {
+                            delegate.show_peek(&web);
+                        }
+                    }
+                    TerminalLink::File(path) if path.exists() => {
+                        let url = objc2_foundation::NSURL::fileURLWithPath(&NSString::from_str(
+                            &path.to_string_lossy(),
+                        ));
+                        objc2_app_kit::NSWorkspace::sharedWorkspace()
+                            .activateFileViewerSelectingURLs(
+                                &objc2_foundation::NSArray::from_retained_slice(&[url]),
+                            );
+                    }
+                    TerminalLink::File(_) | TerminalLink::Other => {}
                 }
             });
             true
@@ -453,7 +469,7 @@ unsafe extern "C" fn confirm_read_clipboard(
     userdata: *mut c_void,
     confirm: *const gt::ghostty_clipboard_confirm_s,
     state: *mut c_void,
-    _request: gt::ghostty_clipboard_request_e,
+    request: gt::ghostty_clipboard_request_e,
 ) {
     // SAFETY: `userdata` is the surface userdata libghostty passes (see `view_from`).
     let Some(view) = (unsafe { view_from(userdata) }) else {
@@ -502,14 +518,35 @@ unsafe extern "C" fn confirm_read_clipboard(
         let surface = view.ivars().surface.get();
         let state = state as *mut c_void;
         let alert = NSAlert::new(view.mtm());
-        alert.setMessageText(&NSString::from_str(&tr!("terminal-paste-title")));
-        let preview: String = text.chars().take(PASTE_PREVIEW_CHARS).collect();
+        // A program asking for the clipboard (OSC 52, OSC 5522) gets it sent, not pasted.
+        let program_reads = matches!(
+            request,
+            gt::GHOSTTY_CLIPBOARD_REQUEST_OSC_52_READ
+                | gt::GHOSTTY_CLIPBOARD_REQUEST_KITTY_READ
+                | gt::GHOSTTY_CLIPBOARD_REQUEST_LIST
+        );
+        let (title, warning, confirm, cancel) = if program_reads {
+            (
+                tr!("terminal-clipboard-read-title"),
+                tr!("terminal-clipboard-read-warning"),
+                tr!("terminal-clipboard-read-allow"),
+                tr!("terminal-clipboard-read-deny"),
+            )
+        } else {
+            (
+                tr!("terminal-paste-title"),
+                tr!("terminal-paste-warning"),
+                tr!("terminal-paste"),
+                tr!("terminal-cancel"),
+            )
+        };
+        alert.setMessageText(&NSString::from_str(&title));
         alert.setInformativeText(&NSString::from_str(&format!(
-            "{}\n\n{preview}",
-            tr!("terminal-paste-warning")
+            "{warning}\n\n{}",
+            paste_preview(&text)
         )));
-        let paste = alert.addButtonWithTitle(&NSString::from_str(&tr!("terminal-paste")));
-        let cancel = alert.addButtonWithTitle(&NSString::from_str(&tr!("terminal-cancel")));
+        let paste = alert.addButtonWithTitle(&NSString::from_str(&confirm));
+        let cancel = alert.addButtonWithTitle(&NSString::from_str(&cancel));
         let escape = crate::ui::cancel_by_default(&alert, &paste, &cancel);
         let paste = alert.runModal() == NSAlertFirstButtonReturn;
         drop(escape);
@@ -533,7 +570,8 @@ unsafe extern "C" fn write_clipboard(
     len: usize,
     confirm: bool,
 ) {
-    // Reject writes that need confirmation (OSC 52, ...).
+    // libghostty asks to confirm a write only when its clipboard-write setting is "ask"; those
+    // are refused. With its default ("allow"), OSC 52 writes arrive unconfirmed and are written.
     if confirm || location != gt::GHOSTTY_CLIPBOARD_STANDARD || content.is_null() {
         return;
     }
@@ -1789,4 +1827,112 @@ pub fn add_terminal_view(mtm: MainThreadMarker, panel: &NSView) -> Retained<Term
         backdrop.as_deref(),
     );
     terminal
+}
+
+/// What a ⌘-clicked link in the terminal is.
+#[derive(Debug, PartialEq, Eq)]
+enum TerminalLink {
+    Web(url::Url),
+    /// An absolute path (also `~/…` and `file://`), which may not exist.
+    File(std::path::PathBuf),
+    Other,
+}
+
+fn terminal_link(text: &str, home: Option<&std::path::Path>) -> TerminalLink {
+    if let Ok(url) = url::Url::parse(text) {
+        return match url.scheme() {
+            "http" | "https" => TerminalLink::Web(url),
+            "file" => url
+                .to_file_path()
+                .map_or(TerminalLink::Other, TerminalLink::File),
+            _ => TerminalLink::Other,
+        };
+    }
+    if text.starts_with('/') {
+        return TerminalLink::File(text.into());
+    }
+    match (text.strip_prefix("~/"), home) {
+        (Some(rest), Some(home)) => TerminalLink::File(home.join(rest)),
+        _ => TerminalLink::Other,
+    }
+}
+
+/// The text a paste confirmation shows: all of it when short, else its start, how much more
+/// there is, and its end.
+fn paste_preview(text: &str) -> String {
+    let total = text.chars().count();
+    if total <= PASTE_PREVIEW_CHARS + PASTE_TAIL_CHARS {
+        return text.to_owned();
+    }
+    let head_end = text
+        .char_indices()
+        .nth(PASTE_PREVIEW_CHARS)
+        .map_or(text.len(), |(i, _)| i);
+    let tail_start = text
+        .char_indices()
+        .nth(total - PASTE_TAIL_CHARS)
+        .map_or(text.len(), |(i, _)| i);
+    let rest = &text[head_end..];
+    format!(
+        "{}\n\n{}\n\n{}",
+        &text[..head_end],
+        tr!(
+            "terminal-paste-more",
+            chars = total - PASTE_PREVIEW_CHARS,
+            lines = rest.matches('\n').count()
+        ),
+        &text[tail_start..]
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn terminal_links_open_by_kind() {
+        let home = Some(Path::new("/Users/me"));
+        assert!(matches!(
+            terminal_link("https://example.com/", home),
+            TerminalLink::Web(_)
+        ));
+        assert_eq!(
+            terminal_link("/tmp/a.txt", home),
+            TerminalLink::File(PathBuf::from("/tmp/a.txt"))
+        );
+        assert_eq!(
+            terminal_link("~/src/main.rs", home),
+            TerminalLink::File(PathBuf::from("/Users/me/src/main.rs"))
+        );
+        assert_eq!(
+            terminal_link("file:///tmp/b", home),
+            TerminalLink::File(PathBuf::from("/tmp/b"))
+        );
+        for other in [
+            "mailto:a@example.com",
+            "ssh://host",
+            "src/main.rs",
+            "noctis://downloads",
+            "words",
+        ] {
+            assert_eq!(terminal_link(other, home), TerminalLink::Other, "{other}");
+        }
+        assert_eq!(terminal_link("~/a", None), TerminalLink::Other);
+    }
+
+    #[test]
+    fn long_pastes_show_how_much_more_and_the_end() {
+        let short = "echo hi\n".repeat(10);
+        assert_eq!(paste_preview(&short), short);
+        let long = format!("{}{}END", "a".repeat(700), "\nb".repeat(300));
+        let preview = paste_preview(&long);
+        assert!(preview.starts_with(&"a".repeat(600)));
+        assert!(preview.ends_with("END"));
+        assert!(preview.contains(&tr!(
+            "terminal-paste-more",
+            chars = long.chars().count() - 600,
+            lines = 300
+        )));
+    }
 }
