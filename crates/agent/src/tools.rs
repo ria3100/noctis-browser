@@ -575,7 +575,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "flow_save",
         kind: ToolKind::Read,
-        description: "Stop recording and save the flow in flows/ in the space's working folder. params turns the value of a recorded step into a parameter that flow_run can change: the text of type or wait_for, the url of navigate, the value of select_option, the key of press_key.",
+        description: "Stop recording and save the flow in flows/ in the space's working folder. params turns the value of a recorded step into a parameter that flow_run can change: the text of type or wait_for, the url of navigate, the value of select_option, the key of press_key. Text typed into password or card fields is not saved: each such step becomes a required parameter without a default (secret_<step> unless you name it), which flow_run must be given.",
         params: &[
             p(
                 "name",
@@ -595,7 +595,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "flow_list",
         kind: ToolKind::Read,
-        description: "List the saved flows with their step counts and parameters (with the recorded values as defaults).",
+        description: "List the saved flows with their step counts and parameters (with the recorded values as defaults; required lists those that flow_run must be given).",
         params: &[],
         takes_tab: TabParam::None,
     },

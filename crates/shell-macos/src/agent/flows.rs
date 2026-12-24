@@ -20,7 +20,7 @@ use serde_json::{Map, Value, json};
 
 use super::SessionId;
 use super::exec::{Call, decode, run_page_function};
-use crate::scripts::{Locator, PageCall};
+use crate::scripts::{Locator, PageCall, Risk, RiskReason};
 use crate::window::{AgentTab, WindowController};
 
 const FLOW_FOLDER: &str = "flows";
@@ -28,6 +28,8 @@ const FLOW_FOLDER: &str = "flows";
 /// Steps kept per recording.
 const MAX_STEPS: usize = 200;
 
+/// Argument set while recording on type calls into password and card fields.
+const SECRET_SLOT: &str = "__secret";
 /// Tools whose successful calls are recorded.
 const RECORDED: [&str; 15] = [
     "click",
@@ -58,6 +60,10 @@ struct Step {
     locator: Option<Locator>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     to_locator: Option<Locator>,
+    /// Typed into a password or card field: the text is not saved, and a required parameter
+    /// gives it at replay.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    secret: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -66,6 +72,9 @@ struct Parameter {
     step: usize,
     field: String,
     default: Value,
+    /// Has no default and must be given to flow_run.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    required: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -113,6 +122,9 @@ pub(super) fn with_locators(
     let Some((argument, slot)) = REF_ARGUMENTS.iter().find(|(argument, slot)| {
         call.arguments[*argument].is_string() && call.arguments[*slot].is_null()
     }) else {
+        if call.tool == "type" && call.arguments[SECRET_SLOT].is_null() {
+            return mark_secret(call, key, web_view, next);
+        }
         return next(call, key);
     };
     let reference = call.arguments[*argument]
@@ -125,6 +137,30 @@ pub(super) fn with_locators(
         // Without a locator the step still replays with its ref, which may fail later.
         let locator = result.and_then(decode::<Locator>).ok();
         call.arguments[slot] = serde_json::to_value(locator).unwrap_or(Value::Bool(false));
+        with_locators(call, key, web_view, next);
+    });
+}
+
+/// Marks a type call whose field takes a password or card details, so its text is not recorded.
+/// A field that cannot be checked counts as one.
+fn mark_secret(mut call: Call, key: u64, web_view: Retained<WKWebView>, next: fn(Call, u64)) {
+    let check = PageCall::Risk {
+        tool: "type".to_owned(),
+        reference: call.arguments["ref"].as_str().map(str::to_owned),
+        x: call.arguments["x"].as_f64(),
+        y: call.arguments["y"].as_f64(),
+        submit: false,
+        key: None,
+    };
+    let target = web_view.clone();
+    run_page_function(&target, &check, move |result| {
+        let secret = result.and_then(decode::<Risk>).map_or(true, |risk| {
+            matches!(
+                risk.reason,
+                Some(RiskReason::PasswordInput | RiskReason::CardInput)
+            )
+        });
+        call.arguments[SECRET_SLOT] = json!(secret);
         with_locators(call, key, web_view, next);
     });
 }
@@ -145,6 +181,10 @@ pub(super) fn record(session: SessionId, tool: &str, arguments: &Value, ok: bool
         let mut arguments = arguments.as_object().cloned().unwrap_or_default();
         let locator = take_locator(&mut arguments, "__locator");
         let to_locator = take_locator(&mut arguments, "__to_locator");
+        let secret = arguments.get(SECRET_SLOT) == Some(&Value::Bool(true));
+        if secret {
+            arguments.remove("text");
+        }
         arguments.remove("tab");
         arguments.retain(|name, _| !name.starts_with("__"));
         steps.push(Step {
@@ -152,6 +192,7 @@ pub(super) fn record(session: SessionId, tool: &str, arguments: &Value, ok: bool
             arguments,
             locator,
             to_locator,
+            secret,
         });
     });
 }
@@ -217,39 +258,10 @@ fn save(call: Call) {
     if steps.is_empty() {
         return call.finish(Err("no actions were recorded yet".into()));
     }
-    let mut params = HashMap::new();
-    if let Some(map) = call.arguments["params"].as_object().cloned() {
-        for (param, number) in &map {
-            let step = number
-                .as_u64()
-                .and_then(|n| usize::try_from(n).ok())
-                .unwrap_or(0);
-            let Some(recorded) = step.checked_sub(1).and_then(|i| steps.get(i)) else {
-                return call.finish(Err(format!(
-                    "params.{param}: step {number} does not exist (1 to {})",
-                    steps.len()
-                )));
-            };
-            let Some(field) = parameter_field(&recorded.tool) else {
-                return call.finish(Err(format!(
-                    "params.{param}: step {step} ({}) has no value to replace",
-                    recorded.tool
-                )));
-            };
-            params.insert(
-                param.to_owned(),
-                Parameter {
-                    step,
-                    field: field.to_owned(),
-                    default: recorded
-                        .arguments
-                        .get(field)
-                        .cloned()
-                        .unwrap_or(Value::Null),
-                },
-            );
-        }
-    }
+    let params = match parameters(&steps, call.arguments["params"].as_object()) {
+        Ok(params) => params,
+        Err(message) => return call.finish(Err(message)),
+    };
     let flow = Flow {
         name: name.clone(),
         params,
@@ -275,6 +287,101 @@ fn save(call: Call) {
     }));
 }
 
+/// The flow's parameters from flow_save's `params` (name → step number). Steps typed into
+/// password or card fields get a required parameter without a default, named `secret_<step>`
+/// unless one is given.
+fn parameters(
+    steps: &[Step],
+    given: Option<&Map<String, Value>>,
+) -> Result<HashMap<String, Parameter>, String> {
+    let mut params = HashMap::new();
+    for (param, number) in given.into_iter().flatten() {
+        let step = number
+            .as_u64()
+            .and_then(|n| usize::try_from(n).ok())
+            .unwrap_or(0);
+        let Some(recorded) = step.checked_sub(1).and_then(|i| steps.get(i)) else {
+            return Err(format!(
+                "params.{param}: step {number} does not exist (1 to {})",
+                steps.len()
+            ));
+        };
+        let Some(field) = parameter_field(&recorded.tool) else {
+            return Err(format!(
+                "params.{param}: step {step} ({}) has no value to replace",
+                recorded.tool
+            ));
+        };
+        params.insert(
+            param.to_owned(),
+            Parameter {
+                step,
+                field: field.to_owned(),
+                default: recorded
+                    .arguments
+                    .get(field)
+                    .cloned()
+                    .unwrap_or(Value::Null),
+                required: recorded.secret,
+            },
+        );
+    }
+    for (index, recorded) in steps.iter().enumerate() {
+        let step = index + 1;
+        if recorded.secret && !params.values().any(|p| p.step == step) {
+            params.insert(
+                format!("secret_{step}"),
+                Parameter {
+                    step,
+                    field: "text".to_owned(),
+                    default: Value::Null,
+                    required: true,
+                },
+            );
+        }
+    }
+    Ok(params)
+}
+
+/// The flow's steps with the given parameter values; fails for an unknown or missing one.
+fn with_parameters(flow: &Flow, given: &Map<String, Value>) -> Result<Vec<Step>, String> {
+    let mut steps = flow.steps.clone();
+    for (param, value) in given {
+        let Some(parameter) = flow.params.get(param) else {
+            return Err(format!(
+                "the flow has no parameter {param} (it has: {})",
+                flow.params.keys().cloned().collect::<Vec<_>>().join(", ")
+            ));
+        };
+        if let Some(step) = parameter
+            .step
+            .checked_sub(1)
+            .and_then(|index| steps.get_mut(index))
+        {
+            step.arguments
+                .insert(parameter.field.clone(), value.clone());
+        }
+    }
+    let mut missing: Vec<&String> = flow
+        .params
+        .iter()
+        .filter(|(name, p)| p.required && !given.contains_key(*name))
+        .map(|(name, _)| name)
+        .collect();
+    if !missing.is_empty() {
+        missing.sort();
+        return Err(format!(
+            "give params {}: they were typed into password or card fields, so the flow does not keep them",
+            missing
+                .iter()
+                .map(|n| n.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
+    Ok(steps)
+}
+
 fn list(call: Call) {
     let folder = match super::requests::work_folder(&call) {
         Ok(folder) => folder.join(FLOW_FOLDER),
@@ -292,10 +399,18 @@ fn list(call: Call) {
                     .iter()
                     .map(|(name, p)| (name.clone(), p.default.clone()))
                     .collect();
+                let mut required: Vec<&String> = flow
+                    .params
+                    .iter()
+                    .filter(|(_, p)| p.required)
+                    .map(|(name, _)| name)
+                    .collect();
+                required.sort();
                 flows.push(json!({
                     "name": flow.name,
                     "steps": flow.steps.len(),
                     "params": params,
+                    "required": required,
                 }));
             }
         }
@@ -323,27 +438,14 @@ pub(super) fn run(call: Call, _controller: &WindowController, tab: AgentTab) {
         Ok(flow) => flow,
         Err(message) => return call.finish(Err(message)),
     };
-    let mut steps = flow.steps.clone();
     let given = call.arguments["params"]
         .as_object()
         .cloned()
         .unwrap_or_default();
-    for (param, value) in &given {
-        let Some(parameter) = flow.params.get(param) else {
-            return call.finish(Err(format!(
-                "the flow has no parameter {param} (it has: {})",
-                flow.params.keys().cloned().collect::<Vec<_>>().join(", ")
-            )));
-        };
-        if let Some(step) = parameter
-            .step
-            .checked_sub(1)
-            .and_then(|index| steps.get_mut(index))
-        {
-            step.arguments
-                .insert(parameter.field.clone(), value.clone());
-        }
-    }
+    let steps = match with_parameters(&flow, &given) {
+        Ok(steps) => steps,
+        Err(message) => return call.finish(Err(message)),
+    };
     let from = super::exec::number(&call.arguments["from"], 1).max(1) as usize;
     if from > steps.len() {
         return call.finish(Err(format!("from must be 1 to {}", steps.len())));
@@ -476,6 +578,7 @@ mod tests {
                     step: 1,
                     field: "text".into(),
                     default: json!("shoes"),
+                    required: false,
                 },
             )]),
             steps: vec![Step {
@@ -491,11 +594,77 @@ mod tests {
                     text: None,
                 }),
                 to_locator: None,
+                secret: false,
             }],
         };
         let text = serde_json::to_string(&flow).expect("serialize");
         let back: Flow = serde_json::from_str(&text).expect("parse");
         assert_eq!(back.steps[0].locator, flow.steps[0].locator);
         assert_eq!(back.params["q"].default, json!("shoes"));
+    }
+
+    fn step(tool: &str, arguments: &Value, secret: bool) -> Step {
+        Step {
+            tool: tool.into(),
+            arguments: arguments.as_object().cloned().unwrap_or_default(),
+            locator: None,
+            to_locator: None,
+            secret,
+        }
+    }
+
+    #[test]
+    fn secret_steps_need_a_value_at_replay() {
+        let steps = vec![
+            step("type", &json!({ "text": "me@example.com" }), false),
+            step("type", &json!({}), true),
+            step("type", &json!({}), true),
+        ];
+        let given = json!({ "user": 1, "password": 2 });
+        let params = parameters(&steps, given.as_object()).expect("params");
+        assert!(!params["user"].required);
+        assert_eq!(params["user"].default, json!("me@example.com"));
+        assert!(params["password"].required);
+        assert_eq!(params["password"].default, Value::Null);
+        assert!(params["secret_3"].required);
+        assert_eq!(params["secret_3"].step, 3);
+        let flow = Flow {
+            name: "login".into(),
+            params,
+            steps,
+        };
+        let missing = with_parameters(&flow, &Map::new()).expect_err("missing");
+        assert!(missing.contains("password, secret_3"), "{missing}");
+        let values = json!({ "password": "a", "secret_3": "b" });
+        let filled = with_parameters(&flow, values.as_object().expect("object")).expect("steps");
+        assert_eq!(filled[1].arguments["text"], json!("a"));
+        assert_eq!(filled[2].arguments["text"], json!("b"));
+    }
+
+    #[test]
+    fn secret_text_is_not_recorded() {
+        let session = SessionId::from_raw(u64::MAX);
+        RECORDING.with(|all| all.borrow_mut().insert(session, Vec::new()));
+        record(
+            session,
+            "type",
+            &json!({ "ref": "e1", "text": "hunter2", SECRET_SLOT: true }),
+            true,
+        );
+        record(
+            session,
+            "type",
+            &json!({ "ref": "e2", "text": "shoes", SECRET_SLOT: false }),
+            true,
+        );
+        let steps = RECORDING
+            .with(|all| all.borrow_mut().remove(&session))
+            .expect("steps");
+        assert!(steps[0].secret);
+        assert!(steps[0].arguments.get("text").is_none());
+        assert!(!steps[0].arguments.contains_key(SECRET_SLOT));
+        assert_eq!(steps[1].arguments["text"], json!("shoes"));
+        let saved = serde_json::to_string(&steps).expect("serialize");
+        assert!(!saved.contains("hunter2"));
     }
 }
