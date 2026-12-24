@@ -1048,7 +1048,13 @@ impl DownloadManager {
         }
         let remaining = Rc::new(Cell::new(running.len()));
         let done = Rc::new(Cell::new(Some(Box::new(done) as Box<dyn Fn()>)));
+        // Runs once, when WebKit has stopped them all or at the timeout, whichever comes first:
+        // a later delete could remove a new file saved under the same name.
+        let finished = Cell::new(false);
         let finish = Rc::new(move || {
+            if finished.replace(true) {
+                return;
+            }
             delete();
             if let Some(done) = done.take() {
                 done();
@@ -1639,7 +1645,6 @@ fn now() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
-/// An unused temporary name next to `target`.
 fn is_unfinished(item: &Item) -> bool {
     item.download.is_some()
         || matches!(
@@ -1649,6 +1654,7 @@ fn is_unfinished(item: &Item) -> bool {
         || item.resume_data.is_some()
 }
 
+/// An unused temporary name next to `target`.
 fn replacement_path(target: &Path) -> PathBuf {
     let name = file_name(target);
     let mut path = target.with_file_name(format!("{name}.{REPLACEMENT_EXTENSION}"));
