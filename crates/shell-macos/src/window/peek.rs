@@ -153,7 +153,7 @@ define_class!(
                 decision_handler.call((WKNavigationActionPolicy::Allow,));
             } else if !web {
                 decision_handler.call((WKNavigationActionPolicy::Cancel,));
-                hand_off(&controller, url.as_deref());
+                hand_off(&controller, Some(action.url_request()));
             } else {
                 let decision = crate::https_only::decide(web_view, action, |origin| {
                     controller.is_http_allowed(web_view, origin)
@@ -177,7 +177,7 @@ define_class!(
                     }
                     crate::https_only::Decision::Warn(..) => {
                         decision_handler.call((WKNavigationActionPolicy::Cancel,));
-                        hand_off(&controller, url.as_deref());
+                        hand_off(&controller, Some(action.url_request()));
                     }
                 }
             }
@@ -195,7 +195,11 @@ define_class!(
                 if response.is_for_main_frame()
                     && let Some(controller) = controller_for_view(web_view)
                 {
-                    hand_off(&controller, response.url_response().URL().as_deref());
+                    let url = response.url_response().URL();
+                    hand_off(
+                        &controller,
+                        url.map(|url| NSURLRequest::requestWithURL(&url)),
+                    );
                 }
             } else {
                 decision_handler.call((WKNavigationResponsePolicy::Allow,));
@@ -304,10 +308,9 @@ impl PeekDelegate {
     }
 }
 
-/// Closes the preview and opens `url` in a tab, after the current delegate call returns. An
+/// Closes the preview and opens `request` in a tab, after the current delegate call returns. An
 /// address a tab can't load from a page (an app's scheme, Noctis's pages, files) only closes it.
-fn hand_off(controller: &WindowController, url: Option<&NSURL>) {
-    let request = url.map(NSURLRequest::requestWithURL);
+fn hand_off(controller: &WindowController, request: Option<Retained<NSURLRequest>>) {
     let controller = controller.retain();
     crate::cocoa::after(0.0, move || {
         controller.close_peek();

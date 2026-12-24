@@ -258,10 +258,7 @@ pub(crate) fn upgraded_request(
     https: &NSURL,
 ) -> Retained<NSURLRequest> {
     let original = action.url_request();
-    let is_get = original
-        .HTTPMethod()
-        .is_none_or(|method| method.to_string().eq_ignore_ascii_case("GET"));
-    if !is_get || original.HTTPBody().is_some() || original.HTTPBodyStream().is_some() {
+    if !crate::page_url::is_plain_get(&original) {
         return NSURLRequest::requestWithURL(https);
     }
     let request = original.mutableCopy();

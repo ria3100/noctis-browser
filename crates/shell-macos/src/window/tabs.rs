@@ -384,16 +384,25 @@ impl WindowController {
 
     /// Opens in a new tab what a page asked for (a window or redirect from the link preview, a
     /// download's address): only web addresses, never Noctis's pages, files or a search.
-    /// Returns whether a tab opened.
+    /// A GET request loads as it is, so that the page stays its initiator; anything else opens
+    /// its address with a new GET request. Returns whether a tab opened.
     pub(crate) fn open_from_page(&self, request: &NSURLRequest) -> bool {
-        let Some(url) = request
-            .URL()
-            .and_then(|u| u.absoluteString())
-            .and_then(|u| url_a_page_may_open(&u.to_string()))
-        else {
+        let Some(url) = request.URL() else {
             return false;
         };
-        self.add_tab(self.current_scope(), Some(&url));
+        if url
+            .absoluteString()
+            .and_then(|u| url_a_page_may_open(&u.to_string()))
+            .is_none()
+        {
+            return false;
+        }
+        let web_view = self.add_tab(self.current_scope(), None);
+        if crate::page_url::is_plain_get(request) {
+            crate::page_url::load_request_for_user(&web_view, request);
+        } else {
+            crate::page_url::load_for_user(&web_view, &url);
+        }
         true
     }
 

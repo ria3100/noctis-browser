@@ -177,6 +177,15 @@ pub(crate) fn load_for_user(web_view: &WKWebView, url: &NSURL) {
     load_request_for_user(web_view, &NSURLRequest::requestWithURL(url));
 }
 
+/// Whether `request` is a GET without a body, which can be sent again elsewhere as it is.
+pub(crate) fn is_plain_get(request: &NSURLRequest) -> bool {
+    request
+        .HTTPMethod()
+        .is_none_or(|method| method.to_string().eq_ignore_ascii_case("GET"))
+        && request.HTTPBody().is_none()
+        && request.HTTPBodyStream().is_none()
+}
+
 /// [`load_for_user`] with a given request.
 pub(crate) fn load_request_for_user(web_view: &WKWebView, request: &NSURLRequest) {
     let navigation = web_view.load_request(request);
