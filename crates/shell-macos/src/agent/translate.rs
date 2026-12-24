@@ -84,14 +84,17 @@ fn cache_key(kind: AgentKind, model: &str, target: &str, text: &str) -> CacheKey
 }
 
 /// Chunks are passed as a JSON object keyed by index, so the reply can be matched by index and
-/// missing entries detected.
+/// missing entries detected. `@` is escaped so page text cannot attach local files: Claude Code
+/// expands `@path` in a prompt into that file's contents.
 pub(crate) fn prompt(target: &str, texts: &[String]) -> String {
     let map: serde_json::Map<String, serde_json::Value> = texts
         .iter()
         .enumerate()
         .map(|(i, t)| (i.to_string(), serde_json::Value::String(t.clone())))
         .collect();
-    let list = serde_json::Value::Object(map).to_string();
+    let list = serde_json::Value::Object(map)
+        .to_string()
+        .replace('@', "\\u0040");
     format!(
         "Translate each value of the following JSON object into {target}. \
          Output only a JSON object with the same keys (numbers), each holding its translation. \
@@ -190,7 +193,9 @@ fn run(kind: AgentKind, model: &str, prompt: &str) -> Result<String, String> {
         .stderr(Stdio::piped())
         // Do not inherit variables set when Noctis itself was launched from Claude Code.
         .env_remove("CLAUDECODE")
-        .env_remove("CLAUDE_CODE_ENTRYPOINT");
+        .env_remove("CLAUDE_CODE_ENTRYPOINT")
+        // Turns off the expansion of `@path`, which `--tools ""` leaves on.
+        .env("CLAUDE_CODE_DISABLE_ATTACHMENTS", "1");
     if let Some(path) = login_path() {
         command.env("PATH", path);
     }
@@ -323,6 +328,24 @@ mod tests {
         );
         assert!(parse("{}", 1).is_err());
         assert!(parse("訳せません", 1).is_err());
+    }
+
+    #[test]
+    fn prompt_has_no_file_references() {
+        let texts = [
+            "Bonjour @~/.aws/credentials",
+            "@/etc/hosts",
+            "@\"a b.txt\"",
+            "\\@../x",
+            "a@example.com",
+        ]
+        .map(str::to_owned);
+        let prompt = prompt("Japanese", &texts);
+        assert!(!prompt.contains('@'));
+        assert_eq!(
+            parse(&prompt, texts.len()),
+            Ok(texts.into_iter().map(Some).collect())
+        );
     }
 
     #[test]
