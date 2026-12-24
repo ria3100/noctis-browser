@@ -133,6 +133,22 @@
 			"code"
 		]
 	];
+	const FIELD_PARTS = [
+		[/passw(or)?d|passphrase|pwd|pass$/, "password"],
+		[/card(num|no|exp)|creditcard|ccnum|ccexp|cvv|cvc|securitycode/, "card"],
+		[/^otp|otp$|onetime|verificationcode|passcode/, "code"]
+	];
+	const ORDINARY_WORDS = /* @__PURE__ */ new Set([
+		"bypass",
+		"compass",
+		"encompass",
+		"overpass",
+		"underpass",
+		"surpass",
+		"trespass",
+		"impass"
+	]);
+	const partKind = (word) => ORDINARY_WORDS.has(word) ? null : FIELD_PARTS.find(([part]) => part.test(word))?.[1] ?? null;
 	/** The kind of secret a form field's name or id marks, if any. */
 	const secretNameKind = (name) => {
 		const words = nameWords(name);
@@ -143,6 +159,10 @@
 			const next = words[index + 1];
 			const pair = next === void 0 ? void 0 : FIELD_PAIRS.find(([first, seconds]) => first === word && seconds.includes(next));
 			if (pair) return pair[2];
+		}
+		for (const word of words) {
+			const kind = partKind(word);
+			if (kind) return kind;
 		}
 		return null;
 	};
@@ -184,11 +204,14 @@
 		["auth", ["code", "key"]]
 	];
 	/** Whether a JSON key or form field name holds a secret; its whole value is withheld. */
+	const KEY_PARTS = /token|secret|apikey|accesskey|privatekey|sessionid|sessionkey|csrf|xsrf|credential/;
+	const ORDINARY_KEY = /tokeni[sz]|secretar/;
 	const isSecretKey = (name) => {
 		if (secretNameKind(name)) return true;
 		const words = nameWords(name);
 		return words.some((word, index) => {
 			if (KEY_WORDS.has(word)) return true;
+			if (KEY_PARTS.test(word) && !ORDINARY_KEY.test(word)) return true;
 			const next = words[index + 1];
 			return next !== void 0 && KEY_PAIRS.some(([first, seconds]) => first === word && seconds.includes(next));
 		});
@@ -257,7 +280,53 @@
 		const d = doc.doctype;
 		return (d ? `<!DOCTYPE ${d.name}${d.publicId ? ` PUBLIC "${d.publicId}"` : ""}${d.systemId ? ` "${d.systemId}"` : ""}>\n` : "") + doc.documentElement.outerHTML;
 	};
-	const decodeCss = (selector) => selector.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\\([0-9a-f]{1,6})\s?/gi, (_, hex) => String.fromCodePoint(Math.min(Number.parseInt(hex, 16), 1114111) || 65533)).replace(/\\(.)/g, "$1");
+	/**
+	* The selector as CSS reads it outside strings: comments removed and escapes (`\76 alue`, `\v`)
+	* decoded, which could hide an attribute name. Strings are kept as written, so comment markers or
+	* escapes inside them do not shift what counts as code. An escaped quote outside a string stays
+	* a plain character.
+	*/
+	const decodeCss = (selector) => {
+		let out = "";
+		let quote = null;
+		let i = 0;
+		while (i < selector.length) {
+			const c = selector.charAt(i);
+			if (quote) {
+				if (c === "\\") {
+					out += selector.slice(i, i + 2);
+					i += 2;
+					continue;
+				}
+				if (c === quote || c === "\n") quote = null;
+				out += c;
+				i += 1;
+			} else if (c === "\"" || c === "'") {
+				quote = c;
+				out += c;
+				i += 1;
+			} else if (selector.startsWith("/*", i)) {
+				const end = selector.indexOf("*/", i + 2);
+				i = end < 0 ? selector.length : end + 2;
+			} else if (c === "\\") {
+				const hex = /^[0-9a-f]{1,6}\s?/i.exec(selector.slice(i + 1, i + 8));
+				if (hex) {
+					const code = Number.parseInt(hex[0], 16);
+					const decoded = String.fromCodePoint(Math.min(code, 1114111) || 65533);
+					out += decoded === "\"" || decoded === "'" ? "_" : decoded;
+					i += 1 + hex[0].length;
+				} else {
+					const next = selector.charAt(i + 1);
+					out += next === "\"" || next === "'" ? "_" : next;
+					i += 2;
+				}
+			} else {
+				out += c;
+				i += 1;
+			}
+		}
+		return out;
+	};
 	/** Whether a selector tests the value attribute. */
 	const testsValueAttribute = (selector) => /\[\s*(?:[\w*-]*\|)?value\s*(?:[~|^$*]?=|\])/i.test(decodeCss(selector));
 	/**
@@ -1856,9 +1925,24 @@
 		return submits(clickable) && clickable.form ? sensitiveForm(clickable.form, clickable) : null;
 	};
 	/** Enter or Space on the focused element. */
+	const ENTER_KEYS = /* @__PURE__ */ new Set([
+		"enter",
+		"return",
+		"numpadenter",
+		"\r",
+		"\n",
+		"\r\n"
+	]);
+	const SPACE_KEYS = /* @__PURE__ */ new Set([
+		" ",
+		"space",
+		"spacebar",
+		"\xA0"
+	]);
 	const keyReason = (el, key) => {
-		const enter = key === "Enter";
-		if (!enter && key !== " " && key !== "Space") return null;
+		const name = key.length === 1 ? key : key.toLowerCase();
+		const enter = ENTER_KEYS.has(name);
+		if (!enter && !SPACE_KEYS.has(name)) return null;
 		if (FRAME_TAGS.has(el.tagName)) return { kind: "frame" };
 		if (el.matches?.(CLICKABLE)) return pressReason(el);
 		if (!enter) return null;
@@ -1898,7 +1982,7 @@
 		if (tool === "type") {
 			if (secretKind(el) === "password") reason = { kind: "password_input" };
 			else if (isCardField(el)) reason = { kind: "card_input" };
-			else if (submit) reason = FRAME_TAGS.has(el.tagName) ? { kind: "frame" } : sensitiveForm(el.form ?? el.closest?.("form"), null);
+			else if (submit || key === "Enter" && el instanceof HTMLInputElement) reason = FRAME_TAGS.has(el.tagName) ? { kind: "frame" } : sensitiveForm(el.form ?? el.closest?.("form"), null);
 		}
 		return {
 			reason,

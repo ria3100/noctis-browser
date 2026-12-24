@@ -111,6 +111,22 @@
 			"code"
 		]
 	];
+	const FIELD_PARTS = [
+		[/passw(or)?d|passphrase|pwd|pass$/, "password"],
+		[/card(num|no|exp)|creditcard|ccnum|ccexp|cvv|cvc|securitycode/, "card"],
+		[/^otp|otp$|onetime|verificationcode|passcode/, "code"]
+	];
+	const ORDINARY_WORDS = /* @__PURE__ */ new Set([
+		"bypass",
+		"compass",
+		"encompass",
+		"overpass",
+		"underpass",
+		"surpass",
+		"trespass",
+		"impass"
+	]);
+	const partKind = (word) => ORDINARY_WORDS.has(word) ? null : FIELD_PARTS.find(([part]) => part.test(word))?.[1] ?? null;
 	/** The kind of secret a form field's name or id marks, if any. */
 	const secretNameKind = (name) => {
 		const words = nameWords(name);
@@ -121,6 +137,10 @@
 			const next = words[index + 1];
 			const pair = next === void 0 ? void 0 : FIELD_PAIRS.find(([first, seconds]) => first === word && seconds.includes(next));
 			if (pair) return pair[2];
+		}
+		for (const word of words) {
+			const kind = partKind(word);
+			if (kind) return kind;
 		}
 		return null;
 	};
@@ -162,11 +182,14 @@
 		["auth", ["code", "key"]]
 	];
 	/** Whether a JSON key or form field name holds a secret; its whole value is withheld. */
+	const KEY_PARTS = /token|secret|apikey|accesskey|privatekey|sessionid|sessionkey|csrf|xsrf|credential/;
+	const ORDINARY_KEY = /tokeni[sz]|secretar/;
 	const isSecretKey = (name) => {
 		if (secretNameKind(name)) return true;
 		const words = nameWords(name);
 		return words.some((word, index) => {
 			if (KEY_WORDS.has(word)) return true;
+			if (KEY_PARTS.test(word) && !ORDINARY_KEY.test(word)) return true;
 			const next = words[index + 1];
 			return next !== void 0 && KEY_PAIRS.some(([first, seconds]) => first === word && seconds.includes(next));
 		});

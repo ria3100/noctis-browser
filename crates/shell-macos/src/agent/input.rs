@@ -323,6 +323,33 @@ fn type_text(call: Call, web_view: Retained<WKWebView>, fallback: PageCall) {
 }
 
 fn press_key(call: Call, web_view: Retained<WKWebView>, fallback: &PageCall) {
+    // After a confirmation, the key goes only to the element focused when the user answered.
+    let Some(expected) = call.arguments["__target"].as_str().map(str::to_owned) else {
+        return press_key_now(call, web_view, fallback);
+    };
+    let check = PageCall::Risk {
+        tool: "press_key".into(),
+        reference: None,
+        x: None,
+        y: None,
+        submit: false,
+        key: optional_text(&call.arguments, "key"),
+    };
+    let fallback = fallback.clone();
+    let target = web_view.clone();
+    run_page_function(&target, &check, move |result| {
+        let focused = result
+            .and_then(decode::<crate::scripts::Risk>)
+            .ok()
+            .and_then(|risk| risk.target);
+        if focused.as_deref() != Some(expected.as_str()) {
+            return call.finish(Err(super::exec::TARGET_CHANGED.into()));
+        }
+        press_key_now(call, web_view, &fallback);
+    });
+}
+
+fn press_key_now(call: Call, web_view: Retained<WKWebView>, fallback: &PageCall) {
     let key = text_argument(&call.arguments, "key");
     let modifiers = text_argument(&call.arguments, "modifiers");
     let named = NAMED_KEYS.iter().find(|k| k.name == key);

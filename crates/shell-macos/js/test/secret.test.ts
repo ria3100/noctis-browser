@@ -12,6 +12,8 @@ import {
   nameWords,
   safeHtmlSource,
   safeOuterHTML,
+  secretNameKind,
+  testsValueAttribute,
 } from "../src/shared/secret.ts";
 
 const parse = (html: string): Element => {
@@ -203,5 +205,75 @@ describe("checkSelector", () => {
   it("allows value tests where no secret field has a value", () => {
     document.body.innerHTML = '<input type="password"><input name="q" value="x">';
     expect(() => checkSelector('[value="x"]')).not.toThrow();
+  });
+});
+
+describe("secret words written together", () => {
+  it.each([
+    "userpassword",
+    "newpassword",
+    "loginpass",
+    "creditcardnumber",
+    "securitycode",
+    "otpcode",
+    "smsotp",
+    "txtcvv",
+    "usertoken",
+    "secretkey",
+    "tokenvalue",
+    "oldpwd",
+  ])("withholds the key %s", (name) => {
+    expect({ name, secret: isSecretKey(name) }).toEqual({ name, secret: true });
+  });
+
+  it.each([
+    "creditcardnumber",
+    "securitycode",
+    "verificationcode",
+    "onetimecode",
+    "otpcode",
+    "smsotp",
+    "txtcvv",
+    "oldpwd",
+  ])("marks the field %s", (name) => {
+    expect({ name, kind: secretNameKind(name) !== null }).toEqual({ name, kind: true });
+  });
+
+  it.each([
+    "keyboard",
+    "tokenize",
+    "tokenizer",
+    "monkey",
+    "compass",
+    "bypass",
+    "passenger",
+    "shipping",
+    "spinner",
+    "pinterest",
+    "secretary",
+    "footprint",
+  ])("keeps %s", (name) => {
+    expect({ name, secret: isSecretKey(name) }).toEqual({ name, secret: false });
+  });
+});
+
+describe("checkSelector strings", () => {
+  it("is not misled by comment markers or escapes inside strings", () => {
+    document.body.innerHTML = '<input type="password" value="hunter2">';
+    for (const selector of [
+      'input:not([x="/*"])[value^="a"]:not([y="*/"])',
+      "input:not([x='/*'])[value^='a']:not([y='*/'])",
+      'input:not([x="/*"])[/**/value^="a"]',
+      'input[x="\\"/*"][value^="a"]',
+      'input[x="a\\\\"][value^="a"]',
+      'input[x="\\22"][value^="a"]',
+      'input\\"[value^="a"]',
+    ]) {
+      expect({ selector, refused: testsValueAttribute(selector) }).toEqual({
+        selector,
+        refused: true,
+      });
+    }
+    expect(testsValueAttribute('input[x="/*"][name="q"]')).toBe(false);
   });
 });

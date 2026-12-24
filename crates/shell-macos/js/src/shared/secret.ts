@@ -71,6 +71,27 @@ const FIELD_PAIRS: [string, string[], SecretKind][] = [
   ["verification", ["code"], "code"],
 ];
 
+// Secret words written together with others in one word (`userpassword`, `smsotp`, `txtcvv`).
+const FIELD_PARTS: [RegExp, SecretKind][] = [
+  [/passw(or)?d|passphrase|pwd|pass$/, "password"],
+  [/card(num|no|exp)|creditcard|ccnum|ccexp|cvv|cvc|securitycode/, "card"],
+  [/^otp|otp$|onetime|verificationcode|passcode/, "code"],
+];
+// Ordinary words that contain the parts above.
+const ORDINARY_WORDS = new Set([
+  "bypass",
+  "compass",
+  "encompass",
+  "overpass",
+  "underpass",
+  "surpass",
+  "trespass",
+  "impass",
+]);
+
+const partKind = (word: string): SecretKind | null =>
+  ORDINARY_WORDS.has(word) ? null : (FIELD_PARTS.find(([part]) => part.test(word))?.[1] ?? null);
+
 /** The kind of secret a form field's name or id marks, if any. */
 export const secretNameKind = (name: string): SecretKind | null => {
   const words = nameWords(name);
@@ -85,6 +106,10 @@ export const secretNameKind = (name: string): SecretKind | null => {
         ? undefined
         : FIELD_PAIRS.find(([first, seconds]) => first === word && seconds.includes(next));
     if (pair) return pair[2];
+  }
+  for (const word of words) {
+    const kind = partKind(word);
+    if (kind) return kind;
   }
   return null;
 };
@@ -125,11 +150,17 @@ const KEY_PAIRS: [string, string[]][] = [
 ];
 
 /** Whether a JSON key or form field name holds a secret; its whole value is withheld. */
+// Key words written together with others (`usertoken`, `secretkey`), and ordinary words with them.
+const KEY_PARTS =
+  /token|secret|apikey|accesskey|privatekey|sessionid|sessionkey|csrf|xsrf|credential/;
+const ORDINARY_KEY = /tokeni[sz]|secretar/;
+
 export const isSecretKey = (name: string): boolean => {
   if (secretNameKind(name)) return true;
   const words = nameWords(name);
   return words.some((word, index) => {
     if (KEY_WORDS.has(word)) return true;
+    if (KEY_PARTS.test(word) && !ORDINARY_KEY.test(word)) return true;
     const next = words[index + 1];
     return (
       next !== undefined &&
@@ -235,14 +266,55 @@ export const safeHtmlSource = (text: string): string => {
   return doctype + doc.documentElement.outerHTML;
 };
 
-// Comments and escapes (`\76 alue`, `\v`), which could hide an attribute name.
-const decodeCss = (selector: string): string =>
-  selector
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replace(/\\([0-9a-f]{1,6})\s?/gi, (_, hex: string) =>
-      String.fromCodePoint(Math.min(Number.parseInt(hex, 16), 0x10ffff) || 0xfffd),
-    )
-    .replace(/\\(.)/g, "$1");
+/**
+ * The selector as CSS reads it outside strings: comments removed and escapes (`\76 alue`, `\v`)
+ * decoded, which could hide an attribute name. Strings are kept as written, so comment markers or
+ * escapes inside them do not shift what counts as code. An escaped quote outside a string stays
+ * a plain character.
+ */
+const decodeCss = (selector: string): string => {
+  let out = "";
+  let quote: string | null = null;
+  let i = 0;
+  while (i < selector.length) {
+    const c = selector.charAt(i);
+    if (quote) {
+      if (c === "\\") {
+        out += selector.slice(i, i + 2);
+        i += 2;
+        continue;
+      }
+      // A line break ends a string as well (CSS then rejects the selector).
+      if (c === quote || c === "\n") quote = null;
+      out += c;
+      i += 1;
+    } else if (c === '"' || c === "'") {
+      quote = c;
+      out += c;
+      i += 1;
+    } else if (selector.startsWith("/*", i)) {
+      const end = selector.indexOf("*/", i + 2);
+      i = end < 0 ? selector.length : end + 2;
+    } else if (c === "\\") {
+      const hex = /^[0-9a-f]{1,6}\s?/i.exec(selector.slice(i + 1, i + 8));
+      if (hex) {
+        const code = Number.parseInt(hex[0], 16);
+        const decoded = String.fromCodePoint(Math.min(code, 0x10ffff) || 0xfffd);
+        // A decoded quote is part of a name, not the start of a string.
+        out += decoded === '"' || decoded === "'" ? "_" : decoded;
+        i += 1 + hex[0].length;
+      } else {
+        const next = selector.charAt(i + 1);
+        out += next === '"' || next === "'" ? "_" : next;
+        i += 2;
+      }
+    } else {
+      out += c;
+      i += 1;
+    }
+  }
+  return out;
+};
 
 /** Whether a selector tests the value attribute. */
 export const testsValueAttribute = (selector: string): boolean =>

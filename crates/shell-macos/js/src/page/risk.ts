@@ -510,9 +510,15 @@ const pressReason = (el: Element): RiskReason | null => {
 };
 
 /** Enter or Space on the focused element. */
+// Names and characters that act as Enter or Space: synthetic events give "\r" the key code 13,
+// which pages that check key codes read as Enter.
+const ENTER_KEYS = new Set(["enter", "return", "numpadenter", "\r", "\n", "\r\n"]);
+const SPACE_KEYS = new Set([" ", "space", "spacebar", "\u00a0"]);
+
 const keyReason = (el: Element, key: string): RiskReason | null => {
-  const enter = key === "Enter";
-  if (!enter && key !== " " && key !== "Space") return null;
+  const name = key.length === 1 ? key : key.toLowerCase();
+  const enter = ENTER_KEYS.has(name);
+  if (!enter && !SPACE_KEYS.has(name)) return null;
   if (FRAME_TAGS.has(el.tagName)) return { kind: "frame" };
   if (el.matches?.(CLICKABLE)) return pressReason(el);
   if (!enter) return null;
@@ -566,7 +572,8 @@ export const risk = (
   if (tool === "type") {
     if (secretKind(el) === "password") reason = { kind: "password_input" };
     else if (isCardField(el)) reason = { kind: "card_input" };
-    else if (submit) {
+    // A line break typed into a one-line field may act as Enter.
+    else if (submit || (key === "Enter" && el instanceof HTMLInputElement)) {
       reason = FRAME_TAGS.has(el.tagName)
         ? { kind: "frame" }
         : sensitiveForm((el as HTMLInputElement).form ?? el.closest?.("form"), null);

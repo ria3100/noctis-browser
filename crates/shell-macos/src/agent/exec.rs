@@ -120,7 +120,12 @@ fn risk_calls(call: &Call) -> Vec<PageCall> {
     let start = ("ref", "x", "y");
     match call.tool.as_str() {
         "click" | "select_option" => vec![risk(&call.tool, start, false, None)],
-        "type" => vec![risk("type", start, arguments["submit"] == true, None)],
+        "type" => {
+            // A line break in the text is judged like the Enter that submit presses.
+            let text = arguments["text"].as_str().unwrap_or_default();
+            let line_break = text.contains(['\n', '\r']).then(|| "Enter".to_owned());
+            vec![risk("type", start, arguments["submit"] == true, line_break)]
+        }
         "press_key" => vec![risk(
             "press_key",
             start,
@@ -608,7 +613,7 @@ fn action_on_tab(call: Call, _controller: &WindowController, tab: AgentTab) {
         _ => {}
     }
     if call.tool == "run_javascript" {
-        return approve_script(call, key, site);
+        return approve_script(call, key, site.as_deref());
     }
     if checks.is_empty() {
         return approve_action(call, key, site.as_deref(), None, None);
@@ -636,49 +641,67 @@ fn action_on_tab(call: Call, _controller: &WindowController, tab: AgentTab) {
 
 /// Asks before a script runs: every time for scripts `script_risk` flags, and otherwise once per
 /// conversation, space and site, whatever the site permission and confirmation settings.
-fn approve_script(call: Call, key: u64, site: Option<String>) {
+fn approve_script(call: Call, key: u64, site: Option<&str>) {
     let code = call.arguments["code"].as_str().unwrap_or_default();
     let shown = script_for_confirmation(code);
-    if let Some(reason) = script_risk(code) {
-        let reason = format!("{reason}\n{shown}");
-        return approve_action(call, key, site.as_deref(), Some(reason), None);
-    }
-    // Nothing to protect without a site (e.g. a blank page).
-    let Some(site) = site else {
-        return approve_action(call, key, None, None, None);
-    };
-    let Some(space) = with_session(call.session, |s| s.space().clone()) else {
-        return call.finish(Err("this session has ended".into()));
-    };
-    let grant = ScriptGrant {
+    let risk = script_risk(code);
+    let space = with_session(call.session, |s| s.space().clone());
+    let grant = site.zip(space).map(|(site, space)| ScriptGrant {
         session: call.session,
         connection: call.connection,
         space,
-        site,
-    };
-    if SCRIPT_GRANTS.with(|all| all.borrow().contains(&grant)) {
-        // A site the user has since denied stays denied.
-        let denied =
-            crate::site_permissions::agent_allowed(&grant.space, &grant.site) == Some(false);
-        if denied {
-            approve_action(call, key, Some(&grant.site), None, None);
-        } else {
-            run_action(call, key);
+        site: site.to_owned(),
+    });
+    let denied = grant
+        .as_ref()
+        .is_some_and(|g| crate::site_permissions::agent_allowed(&g.space, &g.site) == Some(false));
+    let granted = grant
+        .as_ref()
+        .is_some_and(|g| SCRIPT_GRANTS.with(|all| all.borrow().contains(g)));
+    match script_step(risk.is_some(), grant.is_some(), denied, granted) {
+        ScriptStep::AskEveryTime => {
+            let reason = format!("{}\n{shown}", risk.unwrap_or_default());
+            approve_action(call, key, site, Some(reason), None);
         }
-        return;
+        ScriptStep::AsOtherActions => approve_action(call, key, site, None, None),
+        ScriptStep::Run => run_action(call, key),
+        ScriptStep::AskFirst => {
+            let reason = format!(
+                "{}\n{shown}",
+                tr!("agent-risk-script-first", site = site.unwrap_or_default())
+            );
+            approve_action(call, key, site, Some(reason), grant.map(After::Grant));
+        }
     }
-    let reason = format!(
-        "{}\n{shown}",
-        tr!("agent-risk-script-first", site = grant.site.as_str())
-    );
-    let site = grant.site.clone();
-    approve_action(
-        call,
-        key,
-        Some(&site),
-        Some(reason),
-        Some(After::Grant(grant)),
-    );
+}
+
+/// How `approve_script` handles a script.
+#[derive(Debug, PartialEq, Eq)]
+enum ScriptStep {
+    /// Flagged by `script_risk`: asked every time, as before per-site script permissions.
+    AskEveryTime,
+    /// Like other actions: allowed without a site, refused on a site the user does not allow.
+    AsOtherActions,
+    /// Allowed earlier in this conversation on this site.
+    Run,
+    /// The first script on the site in this conversation.
+    AskFirst,
+}
+
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "four independent facts about one script, compared in tests"
+)]
+fn script_step(risky: bool, has_site: bool, denied: bool, granted: bool) -> ScriptStep {
+    if risky {
+        ScriptStep::AskEveryTime
+    } else if !has_site || denied {
+        ScriptStep::AsOtherActions
+    } else if granted {
+        ScriptStep::Run
+    } else {
+        ScriptStep::AskFirst
+    }
 }
 
 /// The script as shown in its confirmation: its length, then the code (the start of very long code).
@@ -1524,6 +1547,48 @@ mod tests {
         }
         assert!(script_risk("return document.title // the title").is_none());
         assert!(script_risk("/* list */ return [1, 2].length").is_none());
+    }
+
+    #[test]
+    fn script_steps() {
+        use ScriptStep::{AsOtherActions, AskEveryTime, AskFirst, Run};
+        assert_eq!(
+            script_step(true, true, true, false),
+            AskEveryTime,
+            "flagged, site denied"
+        );
+        assert_eq!(
+            script_step(true, true, false, true),
+            AskEveryTime,
+            "flagged, granted"
+        );
+        assert_eq!(
+            script_step(false, true, true, false),
+            AsOtherActions,
+            "site denied"
+        );
+        assert_eq!(
+            script_step(false, true, true, true),
+            AsOtherActions,
+            "denied after granting"
+        );
+        assert_eq!(
+            script_step(false, false, false, false),
+            AsOtherActions,
+            "no site"
+        );
+        assert_eq!(script_step(false, true, false, true), Run);
+        assert_eq!(script_step(false, true, false, false), AskFirst);
+    }
+
+    #[test]
+    fn line_breaks_in_typed_text_are_judged_like_enter() {
+        let typed = checks_of("type", json!({ "ref": "e1", "text": "a\nb" }));
+        assert_eq!(typed[0]["args"]["key"], "Enter");
+        let typed = checks_of("type", json!({ "ref": "e1", "text": "a\rb" }));
+        assert_eq!(typed[0]["args"]["key"], "Enter");
+        let plain = checks_of("type", json!({ "ref": "e1", "text": "ab" }));
+        assert_eq!(plain[0]["args"]["key"], Value::Null);
     }
 
     #[test]

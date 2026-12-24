@@ -198,6 +198,29 @@ describe("risk of key presses", () => {
     expect(risk("press_key", null, null, null, false, "Tab").reason).toBeNull();
   });
 
+  it("treats other names and characters of Enter and Space alike", () => {
+    document.body.innerHTML = '<button id="d">Delete account</button>';
+    focus("#d");
+    for (const key of ["\r", "\n", "Return", "enter", "NumpadEnter", "Spacebar", "space"]) {
+      expect({ key, reason: risk("press_key", null, null, null, false, key).reason }).toEqual({
+        key,
+        reason: { kind: "risky_button", label: "Delete account" },
+      });
+    }
+    expect(risk("press_key", null, null, null, false, "Escape").reason).toBeNull();
+  });
+
+  it("judges a line break typed into a one-line field like Enter", () => {
+    document.body.innerHTML =
+      '<form><input id="q"><textarea id="t"></textarea><button>Buy now</button></form>';
+    expect(risk("type", ref("#q"), null, null, false, "Enter").reason).toEqual({
+      kind: "risky_form",
+      label: "Buy now",
+    });
+    expect(risk("type", ref("#t"), null, null, false, "Enter").reason).toBeNull();
+    expect(risk("type", ref("#q"), null, null, false).reason).toBeNull();
+  });
+
   it("returns the focused element as the target", () => {
     document.body.innerHTML = '<button id="d">Next</button>';
     focus("#d");
