@@ -16,8 +16,12 @@ use std::ptr::NonNull;
 
 use block2::RcBlock;
 
+use objc2::AnyThread;
 use objc2::rc::{Retained, Weak};
-use objc2_foundation::{NSError, NSString, NSTimer, NSURL, NSURLErrorCancelled, NSUserDefaults};
+use objc2_foundation::{
+    NSData, NSDictionary, NSError, NSHTTPURLResponse, NSString, NSTimer, NSURL,
+    NSURLErrorCancelled, NSURLRequest, NSUserDefaults,
+};
 
 use objc2_web_kit::{WKFrameInfo, WKNavigation, WKNavigationAction, WKNavigationType, WKWebView};
 use url::Url;
@@ -29,6 +33,9 @@ use crate::ui::is_same_object;
 /// Link target of "Continue with HTTP" on the warning page. Pages cannot open it; Noctis
 /// intercepts it.
 pub(crate) const CONTINUE_SCHEME: &str = "noctis-continue-http";
+
+/// The warning page's policy: an opaque origin (scripts still run for its Back button).
+const WARNING_PAGE_POLICY: &str = "sandbox allow-scripts";
 
 /// Absent means on.
 const DEFAULTS_ENABLED: &str = "HttpsOnly";
@@ -333,7 +340,7 @@ pub(crate) fn show_warning(
     };
     let html = noctis_core::page::certificate_error_page(&text, &continue_href(&token));
     LOADING_WARNING.with(|l| l.borrow_mut().push(key(web_view)));
-    let navigation = web_view.load_html(&html, Some(http));
+    let navigation = load_sandboxed(web_view, http, &html);
     let warning = Warning {
         http: url,
         navigation: navigation
@@ -355,6 +362,37 @@ fn is_main_frame_of(frame: &WKFrameInfo, web_view: &WKWebView) -> bool {
                 .webView()
                 .is_some_and(|w| is_same_object(&*w, web_view))
     }
+}
+
+/// Loads `html` under `url` as a document with an opaque origin, so that pages of the site
+/// (frames, windows that opened it) can't reach into it. No network I/O happens.
+fn load_sandboxed(web_view: &WKWebView, url: &NSURL, html: &str) -> Option<Retained<WKNavigation>> {
+    let headers = NSDictionary::from_slices(
+        &[
+            &*NSString::from_str("Content-Type"),
+            &*NSString::from_str("Content-Security-Policy"),
+        ],
+        &[
+            &*NSString::from_str("text/html; charset=utf-8"),
+            &*NSString::from_str(WARNING_PAGE_POLICY),
+        ],
+    );
+    let response = NSHTTPURLResponse::initWithURL_statusCode_HTTPVersion_headerFields(
+        NSHTTPURLResponse::alloc(),
+        url,
+        200,
+        None,
+        Some(&headers),
+    )?;
+    let data = NSData::with_bytes(html.as_bytes());
+    // SAFETY: Passes a valid request, response and data on the main thread.
+    Some(unsafe {
+        web_view.loadSimulatedRequest_response_responseData(
+            &NSURLRequest::requestWithURL(url),
+            &response,
+            &data,
+        )
+    })
 }
 
 /// Handles "Continue with HTTP": `remember` keeps the site (by `http_origin`) and it loads over
