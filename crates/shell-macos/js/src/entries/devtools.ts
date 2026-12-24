@@ -20,6 +20,7 @@ import {
   textReplaceScript,
   withoutScreenshots,
 } from "../devtools/analysis.ts";
+import { eventParams } from "../devtools/events.ts";
 
 interface Rule {
   id: string;
@@ -200,14 +201,13 @@ const install = () => {
     const chosen = events.filter((e) => !prefix || e.method.startsWith(prefix));
     const max = Math.min(Math.max(limit || 50, 1), MAX_EVENTS);
     const list = chosen.slice(-max).map((e) => {
-      const params = JSON.stringify(e.params ?? {});
+      const shown = eventParams(e.method, e.params ?? {});
+      const params = JSON.stringify(shown);
       return {
         method: e.method,
         time_ms: Math.round(e.time),
         params:
-          params.length > MAX_EVENT_CHARS
-            ? `${params.slice(0, MAX_EVENT_CHARS)}… (cut)`
-            : (e.params ?? {}),
+          params.length > MAX_EVENT_CHARS ? `${params.slice(0, MAX_EVENT_CHARS)}… (cut)` : shown,
       };
     });
     const result = {

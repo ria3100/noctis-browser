@@ -789,7 +789,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "devtools_events",
         kind: ToolKind::Read,
-        description: "Read Web Inspector protocol events of the domains you sent devtools_command commands to (e.g. after \"Network.enable\" or \"Console.enable\"), newest last. Up to the last 1000 events are kept.",
+        description: "Read Web Inspector protocol events of the domains you sent devtools_command commands to (e.g. after \"Network.enable\" or \"Console.enable\"), newest last. Up to the last 1000 events are kept. Values that may hold page or session data are returned as \"(withheld)\": Network header values other than common harmless ones (content-type, content-length, cache-control, ...), request and response bodies, WebSocket messages and cookies, and stored values, attribute values and text in DOM and DOMStorage events. Read a response with network_response.",
         params: &[
             p(
                 "prefix",

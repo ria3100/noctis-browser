@@ -13,7 +13,7 @@
 		"x-csrf-token",
 		"x-xsrf-token"
 	]);
-	const WITHHELD = "(withheld)";
+	const WITHHELD$1 = "(withheld)";
 	const SECRET_KEY = /pass(word|wd|code)?$|^pwd$|secret|token|otp|cvc|cvv|csc|card.?num|cc.?num|security.?code|api.?key|credential|session.?id/i;
 	const FORM_BODY = /^[^=&\s]+=[^&]*(&[^=&\s]+=[^&]*)*$/;
 	const flatten = (records, into = []) => {
@@ -131,10 +131,10 @@
 			children: withoutScreenshots(children)
 		} : r;
 	});
-	const redactHeaders = (headers) => headers && Object.fromEntries(Object.entries(headers).map(([name, value]) => [name, CREDENTIAL_HEADERS.has(name.toLowerCase()) ? WITHHELD : value]));
+	const redactHeaders = (headers) => headers && Object.fromEntries(Object.entries(headers).map(([name, value]) => [name, CREDENTIAL_HEADERS.has(name.toLowerCase()) ? WITHHELD$1 : value]));
 	const redactValue = (value) => {
 		if (Array.isArray(value)) return value.map(redactValue);
-		if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, SECRET_KEY.test(key) && (typeof inner === "string" || typeof inner === "number") ? WITHHELD : redactValue(inner)]));
+		if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, SECRET_KEY.test(key) && (typeof inner === "string" || typeof inner === "number") ? WITHHELD$1 : redactValue(inner)]));
 		return value;
 	};
 	const redactBody = (body) => {
@@ -148,18 +148,18 @@
 		const params = new URLSearchParams(trimmed);
 		let changed = false;
 		for (const key of new Set(params.keys())) if (SECRET_KEY.test(key)) {
-			params.set(key, WITHHELD);
+			params.set(key, WITHHELD$1);
 			changed = true;
 		}
 		return changed ? params.toString() : body;
 	};
 	const redactHarMessage = (message) => {
 		if (!message) return;
-		for (const header of message.headers ?? []) if (CREDENTIAL_HEADERS.has(header.name.toLowerCase())) header.value = WITHHELD;
+		for (const header of message.headers ?? []) if (CREDENTIAL_HEADERS.has(header.name.toLowerCase())) header.value = WITHHELD$1;
 		if (message.cookies) message.cookies = [];
 		const post = message.postData;
 		if (post?.text) post.text = redactBody(post.text);
-		for (const param of post?.params ?? []) if (SECRET_KEY.test(param.name)) param.value = WITHHELD;
+		for (const param of post?.params ?? []) if (SECRET_KEY.test(param.name)) param.value = WITHHELD$1;
 		const content = message.content;
 		if (content?.text && content.encoding !== "base64") content.text = redactBody(content.text);
 	};
@@ -170,6 +170,91 @@
 			redactHarMessage(entry.response);
 		}
 		return archive;
+	};
+	// src/devtools/events.ts
+	const WITHHELD = "(withheld)";
+	const BODY_WITHHELD = "(withheld; read bodies with network_response)";
+	const HARMLESS_HEADERS = /* @__PURE__ */ new Set([
+		"accept",
+		"accept-encoding",
+		"accept-language",
+		"accept-ranges",
+		"access-control-allow-methods",
+		"age",
+		"cache-control",
+		"connection",
+		"content-encoding",
+		"content-language",
+		"content-length",
+		"content-type",
+		"cross-origin-embedder-policy",
+		"cross-origin-opener-policy",
+		"cross-origin-resource-policy",
+		"date",
+		"expires",
+		"keep-alive",
+		"last-modified",
+		"pragma",
+		"referrer-policy",
+		"sec-fetch-dest",
+		"sec-fetch-mode",
+		"sec-fetch-site",
+		"strict-transport-security",
+		"timing-allow-origin",
+		"transfer-encoding",
+		"vary",
+		"x-content-type-options",
+		"x-frame-options"
+	]);
+	const HEADER_FIELDS = /* @__PURE__ */ new Set([
+		"headers",
+		"requestHeaders",
+		"responseHeaders"
+	]);
+	const BODY_FIELDS = /* @__PURE__ */ new Set([
+		"postData",
+		"payloadData",
+		"body",
+		"content"
+	]);
+	const COOKIE_FIELDS = /* @__PURE__ */ new Set(["cookie", "cookies"]);
+	const VALUE_FIELDS = /* @__PURE__ */ new Set([
+		"value",
+		"newValue",
+		"oldValue",
+		"nodeValue",
+		"characterData"
+	]);
+	const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+	const harmlessHeaders = (headers) => {
+		if (!isObject(headers)) return WITHHELD;
+		return Object.fromEntries(Object.entries(headers).map(([name, value]) => [name, HARMLESS_HEADERS.has(name.toLowerCase()) ? value : WITHHELD]));
+	};
+	const attributeNames = (attributes) => Array.isArray(attributes) ? attributes.map((item, index) => index % 2 === 0 ? item : WITHHELD) : WITHHELD;
+	const withhold = (value, network) => {
+		if (Array.isArray(value)) return value.map((item) => withhold(item, network));
+		if (!isObject(value)) return value;
+		return Object.fromEntries(Object.entries(value).map(([key, inner]) => {
+			if (COOKIE_FIELDS.has(key)) return [key, WITHHELD];
+			if (HEADER_FIELDS.has(key)) return [key, harmlessHeaders(inner)];
+			if (network && BODY_FIELDS.has(key)) return [key, BODY_WITHHELD];
+			if (!network && VALUE_FIELDS.has(key)) return [key, WITHHELD];
+			if (!network && key === "attributes") return [key, attributeNames(inner)];
+			return [key, withhold(inner, network)];
+		}));
+	};
+	const NETWORK_DOMAINS = /* @__PURE__ */ new Set(["Network"]);
+	const VALUE_DOMAINS = /* @__PURE__ */ new Set([
+		"DOM",
+		"DOMStorage",
+		"IndexedDB",
+		"Database"
+	]);
+	const eventParams = (method, params) => {
+		const [domain = ""] = method.split(".");
+		if (NETWORK_DOMAINS.has(domain)) return withhold(params, true);
+		if (VALUE_DOMAINS.has(domain)) return withhold(params, false);
+		return params;
 	};
 	// src/entries/devtools.ts
 	const MAX_EVENTS = 1e3;
@@ -303,11 +388,12 @@
 			const chosen = events.filter((e) => !prefix || e.method.startsWith(prefix));
 			const max = Math.min(Math.max(limit || 50, 1), MAX_EVENTS);
 			const list = chosen.slice(-max).map((e) => {
-				const params = JSON.stringify(e.params ?? {});
+				const shown = eventParams(e.method, e.params ?? {});
+				const params = JSON.stringify(shown);
 				return {
 					method: e.method,
 					time_ms: Math.round(e.time),
-					params: params.length > MAX_EVENT_CHARS ? `${params.slice(0, MAX_EVENT_CHARS)}… (cut)` : e.params ?? {}
+					params: params.length > MAX_EVENT_CHARS ? `${params.slice(0, MAX_EVENT_CHARS)}… (cut)` : shown
 				};
 			});
 			const result = {
