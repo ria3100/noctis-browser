@@ -396,7 +396,11 @@ stays where it is when the user moved it out of the closing view.
 
 Page dialogs and the HTTP login sheet (`prompts.rs`, `alert_sheet_titled`) take the accessory view together with the
 view to focus: the login sheet focuses the user name field, or the password field when a user name is filled in.
-Page dialogs are titled with the calling frame's host (`privacy-page-alert-title-host`) and wait in `held_dialogs` while their tab is not shown (`present_held_dialogs`, `cancel_held_dialogs`).
+Page dialogs are titled with the calling frame's host (`privacy-page-alert-title-host`) and wait in `held_dialogs` while their tab is not shown (`present_held_dialogs`, `cancel_held_dialogs`); HTTP logins wait there too (`HeldDialog::Login`).
+From a page's second dialog on, the sheet shows NSAlert's suppression checkbox titled `privacy-page-dialog-stop` (the `stop` argument of `alert_sheet_titled`).
+Text a site or extension wrote that goes inside Noctis's own message (the login realm, manifest names, versions, sites and permissions) passes through `ui::untrusted_line` (one line, no control or bidi characters, cut short) and comes after Noctis's own sentences.
+The extension install confirmation and the terminal clipboard read confirmation grant something: Add uses `ui::no_default_button`; the clipboard read uses `ui::cancel_by_default`.
+Closing the last private window with unfinished private downloads asks first (`private_downloads_may_close`, `downloads_button.rs`) with `ui::cancel_by_default`.
 Permission sheets (camera, microphone, location, notifications) pass `Grant::Yes`, which uses `ui::no_default_button`.
 
 While a browser window shows a sheet, `NoctisApplication` (`app.rs`) hides every responder outside the sheet from
