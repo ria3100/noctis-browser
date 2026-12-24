@@ -1751,7 +1751,7 @@ define_class!(
 
         #[unsafe(method(allowExtensionOnSite:))]
         fn allow_extension_on_site_action(&self, sender: &NSMenuItem) {
-            self.allow_extension_on_site(sender.tag());
+            self.allow_extension_on_site(sender);
         }
 
         #[unsafe(method(extensionButtonPressed:))]

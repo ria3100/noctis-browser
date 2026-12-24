@@ -30,6 +30,11 @@ use crate::ui::button::Kind as ButtonKind;
 
 /// Size of the icon next to an extension's name.
 const ICON_SIZE: f64 = 16.0;
+/// Most characters shown of an extension's name, of its version and of one site pattern or
+/// permission name, which its manifest sets.
+const MANIFEST_NAME_MAX_CHARS: usize = 60;
+const MANIFEST_VERSION_MAX_CHARS: usize = 30;
+const MANIFEST_ITEM_MAX_CHARS: usize = 100;
 
 /// Width of the Chrome Web Store URL field.
 const STORE_FIELD_WIDTH: f64 = 320.0;
@@ -141,7 +146,7 @@ impl WindowController {
             if !unsupported.is_empty() {
                 info.push(tr!(
                     "extensions-unsupported-permissions",
-                    permissions = join_list(&unsupported)
+                    permissions = join_list(&manifest_items(&unsupported))
                 ));
             }
         }
@@ -639,6 +644,8 @@ impl WindowController {
                     .map_or_else(String::new, |v| v.to_string()),
             )
         };
+        let name = crate::ui::untrusted_line(&name, MANIFEST_NAME_MAX_CHARS);
+        let version = crate::ui::untrusted_line(&version, MANIFEST_VERSION_MAX_CHARS);
         let extensions::Access {
             permissions,
             sites: patterns,
@@ -648,7 +655,7 @@ impl WindowController {
         if !unsupported.is_empty() {
             lines.push(tr!(
                 "extensions-install-unsupported",
-                permissions = join_list(&unsupported)
+                permissions = join_list(&manifest_items(&unsupported))
             ));
         }
         lines.push(tr!("extensions-install-all-spaces"));
@@ -666,12 +673,15 @@ impl WindowController {
                 alert.setIcon(Some(&icon));
             }
         }
-        alert.addButtonWithTitle(&NSString::from_str(&tr!("extensions-add-confirm")));
-        crate::ui::add_cancel_button(&alert, &tr!("extensions-cancel"));
+        let add = alert.addButtonWithTitle(&NSString::from_str(&tr!("extensions-add-confirm")));
+        let cancel = crate::ui::add_cancel_button(&alert, &tr!("extensions-cancel"));
+        // Granting every site and permission takes a deliberate click.
+        let keys = crate::ui::no_default_button(&alert, &add, &cancel, &cancel);
         // The completion handler is a reusable Fn, so take the pending install only once.
         let pending = Rc::new(std::cell::RefCell::new(Some(pending)));
         let this = self.retain();
         self.present_alert_sheet(&alert, move |response| {
+            let _ = &keys;
             let Some(pending) = pending.borrow_mut().take() else {
                 return;
             };
@@ -714,15 +724,26 @@ fn source_text(source: &Source) -> String {
 fn access_lines(sites: &[String], permissions: &[String]) -> Vec<String> {
     let mut lines = Vec::new();
     if !sites.is_empty() {
-        lines.push(tr!("extensions-install-sites", sites = join_list(sites)));
+        lines.push(tr!(
+            "extensions-install-sites",
+            sites = join_list(&manifest_items(sites))
+        ));
     }
     if !permissions.is_empty() {
         lines.push(tr!(
             "extensions-install-permissions",
-            permissions = join_list(permissions)
+            permissions = join_list(&manifest_items(permissions))
         ));
     }
     lines
+}
+
+/// Site patterns or permission names from a manifest, each on one short line.
+fn manifest_items(items: &[String]) -> Vec<String> {
+    items
+        .iter()
+        .map(|item| crate::ui::untrusted_line(item, MANIFEST_ITEM_MAX_CHARS))
+        .collect()
 }
 
 /// Joins names into one line with the UI language's separator.

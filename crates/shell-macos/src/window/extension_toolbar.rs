@@ -31,6 +31,9 @@ const EXTENSIONS_WANT_SITE_SYMBOL: &str = "puzzlepiece.extension.fill";
 
 const EXTENSION_ICON_SIZE: f64 = 16.0;
 
+/// Most characters of an extension's name in menus that change its access or settings.
+const NAME_MAX_CHARS: usize = 60;
+
 const EXTENSION_BUTTON_SPACING: f64 = spacing::TIGHT;
 
 impl WindowController {
@@ -162,8 +165,10 @@ impl WindowController {
     }
 
     /// The active page's URL and host, when it is a web page.
+    /// The page on screen (its committed URL, not one still loading) and its host, for http(s).
     fn active_site(&self) -> Option<(Retained<NSURL>, String)> {
-        let url = self.active_web_view()?.url()?;
+        let web_view = self.active_web_view()?;
+        let url = crate::page_url::committed_url(&web_view)?;
         let scheme = url.scheme()?.to_string();
         if scheme != "http" && scheme != "https" {
             return None;
@@ -205,11 +210,22 @@ impl WindowController {
         button.setToolTip(Some(&NSString::from_str(&label)));
     }
 
-    pub(crate) fn allow_extension_on_site(&self, tag: isize) {
-        let (Some(id), Some((_, host))) = (self.extension_id_at(tag), self.active_site()) else {
+    /// Grants exactly the extension and host the clicked item named.
+    pub(crate) fn allow_extension_on_site(&self, item: &NSMenuItem) {
+        let Some(target) = item
+            .representedObject()
+            .and_then(|o| o.downcast::<NSString>().ok())
+            .map(|t| t.to_string())
+        else {
             return;
         };
-        extensions::allow_site(&id, &host);
+        let Some((id, host)) = target.split_once('\n') else {
+            return;
+        };
+        if !self.current_extensions().iter().any(|(e, _)| e.id == id) {
+            return;
+        }
+        extensions::allow_site(id, host);
         if let Some(web_view) = self.active_web_view() {
             web_view.reload_page();
         }
@@ -247,22 +263,28 @@ impl WindowController {
         if let (false, Some((_, host))) = (wanting.is_empty(), self.active_site()) {
             menu.addItem(&NSMenuItem::separatorItem(mtm));
             for index in wanting {
-                let Some((_, context)) = current.get(index) else {
+                let Some((entry, context)) = current.get(index) else {
                     continue;
                 };
-                let (name, _) = self.extension_label(context);
                 let item = menu_item(
                     mtm,
                     &tr!(
                         "extensions-allow-on-site",
-                        name = name.as_str(),
+                        name = extension_name(context),
                         host = host.as_str()
                     ),
                     None,
                     "",
                 );
                 item.set_target_action(self, sel!(allowExtensionOnSite:));
-                item.setTag(isize::try_from(index).unwrap_or(0));
+                // SAFETY: An NSString is a valid object for representedObject.
+                unsafe {
+                    item.setRepresentedObject(Some(&NSString::from_str(&format!(
+                        "{}\n{host}",
+                        entry.id
+                    ))));
+                }
+                item.setImage(self.extension_icon(context).as_deref());
                 menu.addItem(&item);
             }
         }
@@ -270,8 +292,8 @@ impl WindowController {
             menu.addItem(&NSMenuItem::separatorItem(mtm));
             let pinned = NSMenu::new(mtm);
             for (index, (entry, context)) in current.iter().enumerate() {
-                let (name, _) = self.extension_label(context);
-                let item = menu_item(mtm, &name, None, "");
+                let item = menu_item(mtm, &extension_name(context), None, "");
+                item.setImage(self.extension_icon(context).as_deref());
                 item.set_target_action(self, sel!(toggleExtensionPinned:));
                 item.setTag(isize::try_from(index).unwrap_or(0));
                 item.setState(if entry.pinned {
@@ -375,4 +397,15 @@ pub(crate) fn sender_tag(sender: Option<&AnyObject>) -> Option<isize> {
         return Some(item.tag());
     }
     sender.downcast_ref::<NSButton>().map(|b| b.tag())
+}
+
+/// The name an extension was installed under, for items that change its access or settings (its
+/// action label, which it can change at any time, is not used there).
+fn extension_name(context: &WKWebExtensionContext) -> String {
+    // SAFETY: Reads a value of a loaded context.
+    let name = unsafe { context.webExtension().displayName() }.map(|n| n.to_string());
+    crate::ui::untrusted_line(
+        &name.unwrap_or_else(|| tr!("extensions-unnamed")),
+        NAME_MAX_CHARS,
+    )
 }
