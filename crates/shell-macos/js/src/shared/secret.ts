@@ -17,6 +17,21 @@ const SECRET_AUTOCOMPLETE = new Set([
 const SECRET_NAME =
   /card.?num|cc.?num|cvc|cvv|csc|security.?code|otp|one.?time|totp|passcode|verification.?code/i;
 
+const CARD_NAME = /card|cc.?num|cc.?exp|cvc|cvv|csc/i;
+
+/** The kind of secret a form field holds, judged by its type, autocomplete and name. */
+export const secretKind = (el: Element): "password" | "card" | "code" | null => {
+  if (!(el instanceof HTMLInputElement)) return null;
+  if (el.type === "password") return "password";
+  const tokens = (el.getAttribute("autocomplete") || "").toLowerCase().split(/\s+/);
+  if (tokens.some((t) => t.startsWith("cc-"))) return "card";
+  if (tokens.some((t) => t.endsWith("-password"))) return "password";
+  if (tokens.includes("one-time-code")) return "code";
+  const name = `${el.name} ${el.id}`;
+  if (CARD_NAME.test(name)) return "card";
+  return SECRET_NAME.test(name) ? "code" : null;
+};
+
 export const isSecretField = (el: Element): el is HTMLInputElement => {
   if (!(el instanceof HTMLInputElement)) return false;
   if (el.type === "password") return true;

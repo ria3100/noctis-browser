@@ -45,7 +45,7 @@ const handlers: Handlers = {
   },
   selection: () => ({ text: String(window.getSelection() || "") }),
   wait_for: waitFor,
-  risk: (a) => risk(a.tool, a.ref, a.x, a.y, a.submit),
+  risk: (a) => risk(a.tool, a.ref, a.x, a.y, a.submit, a.key),
   click: (a) => click(a.ref, a.x, a.y, a.button, a.count, a.modifiers),
   hover: (a) => hover(a.ref, a.x, a.y),
   drag: (a) => drag(a.ref, a.x, a.y, a.to_ref, a.to_x, a.to_y, a.modifiers),

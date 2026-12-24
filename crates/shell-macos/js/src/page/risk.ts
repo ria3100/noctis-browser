@@ -7,13 +7,16 @@
 // containing them. The app words the reasons in the UI language.
 import type { Risk } from "../generated/Risk.ts";
 import type { RiskReason } from "../generated/RiskReason.ts";
-import { isSecretField } from "../shared/secret.ts";
+import { isSecretField, secretKind } from "../shared/secret.ts";
 import { clean } from "../shared/text.ts";
-import { element } from "./refs.ts";
-import { activeElement, elementAt } from "./dom.ts";
+import { resolvePoint } from "./actions.ts";
+import { activeElement } from "./dom.ts";
+import { element, remember } from "./refs.ts";
 
 // Words for purchases, payments, deletion, cancellation and transfers in the UI languages, matched
-// anywhere in a label (with `’` read as `'`). A leading `^` matches only at the start of a word.
+// anywhere in a label after normalizing it (`normalizeLabel`). A leading `^` matches only at the
+// start of a word, a trailing `$` only at its end, and a leading `=` only the whole label, for
+// words such as "remove" that also name harmless controls ("Remove filter").
 const RISKY_WORD_LIST = [
   // ja
   "購入",
@@ -29,6 +32,18 @@ const RISKY_WORD_LIST = [
   "申し込",
   "申込",
   "契約",
+  "購読する",
+  "定期購入",
+  "寄付",
+  "出金",
+  "引き出す",
+  "アカウントを無効",
+  "消去",
+  "ゴミ箱を空",
+  "レジに進む",
+  "登録を解除",
+  "メンバーシップをキャンセル",
+  "サブスクリプションをキャンセル",
   // en
   "purchase",
   "buy",
@@ -42,6 +57,40 @@ const RISKY_WORD_LIST = [
   "cancel subscription",
   "transfer",
   "send money",
+  "place your order",
+  "submit order",
+  "confirm order",
+  "complete order",
+  "complete purchase",
+  "order now",
+  "=check out",
+  "check out now",
+  "proceed to check out",
+  "^subscribe",
+  "^donat",
+  "^withdraw",
+  "=remove",
+  "remove account",
+  "remove card",
+  "remove payment",
+  "remove member",
+  "remove user",
+  "remove permanently",
+  "permanently remove",
+  "^deactivat",
+  "cancel membership",
+  "cancel my membership",
+  "end membership",
+  "cancel my subscription",
+  "cancel plan",
+  "cancel order",
+  "^erase$",
+  "erase all",
+  "erase data",
+  "empty trash",
+  "empty the trash",
+  "empty bin",
+  "empty recycle bin",
   // de
   "^kaufen",
   "kauf abschließen",
@@ -73,6 +122,15 @@ const RISKY_WORD_LIST = [
   "auszahlen",
   "geld abheben",
   "spenden",
+  "^abonnieren",
+  "jetzt abonnieren",
+  "^spende",
+  "geld abheben",
+  "=entfernen",
+  "konto entfernen",
+  "mitgliedschaft kündigen",
+  "papierkorb leeren",
+  "zur kasse",
   // fr
   "acheter",
   "^commander",
@@ -106,6 +164,14 @@ const RISKY_WORD_LIST = [
   "retirer de l'argent",
   "effectuer un retrait",
   "faire un don",
+  "^s'abonner",
+  "abonnez-vous",
+  "=retirer",
+  "annuler l'adhésion",
+  "^effacer",
+  "vider la corbeille",
+  "passer à la caisse",
+  "passer au paiement",
   // es
   "comprar",
   "finalizar compra",
@@ -143,6 +209,16 @@ const RISKY_WORD_LIST = [
   "retirar fondos",
   "donar ahora",
   "hacer una donación",
+  "^suscribir",
+  "^suscríbete",
+  "^donar",
+  "=retirar",
+  "=quitar",
+  "vaciar papelera",
+  "vaciar la papelera",
+  "ir a caja",
+  "ir a pagar",
+  "tramitar pedido",
   // it
   "acquista",
   "compra ora",
@@ -183,6 +259,13 @@ const RISKY_WORD_LIST = [
   "preleva",
   "fai una donazione",
   "dona ora",
+  "^abbonati",
+  "^abbonarsi",
+  "=rimuovi",
+  "rimuovi account",
+  "svuota cestino",
+  "svuota il cestino",
+  "vai alla cassa",
   // pt
   "finalizar compra",
   "concluir compra",
@@ -217,6 +300,14 @@ const RISKY_WORD_LIST = [
   "sacar dinheiro",
   "solicitar saque",
   "^doar",
+  "^assinar",
+  "^assine",
+  "=remover",
+  "remover conta",
+  "esvaziar lixeira",
+  "esvaziar a lixeira",
+  "ir para o pagamento",
+  "finalizar pedido",
   // zh-Hans
   "购买",
   "下单",
@@ -245,6 +336,14 @@ const RISKY_WORD_LIST = [
   "充值",
   "打赏",
   "捐款",
+  "订阅",
+  "捐赠",
+  "取款",
+  "清空回收站",
+  "去结算",
+  "结算",
+  "移除账号",
+  "抹掉",
   // zh-Hant
   "購買",
   "下單",
@@ -275,6 +374,12 @@ const RISKY_WORD_LIST = [
   "提領",
   "提款",
   "儲值",
+  "訂閱",
+  "捐贈",
+  "清空垃圾桶",
+  "清空資源回收筒",
+  "結帳",
+  "移除帳號",
   // ko
   "구매",
   "주문",
@@ -305,102 +410,167 @@ const RISKY_WORD_LIST = [
   "인출",
   "기부",
   "후원",
+  "구독하기",
+  "구독 신청",
+  "휴지통 비우기",
+  "=제거",
+  "계정 삭제",
 ];
 
+const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 const pattern = (word: string): string => {
-  const escaped = word.replace(/^\^/, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return word.startsWith("^") ? `(?<!\\p{L})${escaped}` : escaped;
+  if (word.startsWith("=")) return `^[\\s\\p{P}]*${escape(word.slice(1))}[\\s\\p{P}]*$`;
+  const start = word.startsWith("^");
+  const end = word.endsWith("$");
+  const core = escape(word.slice(start ? 1 : 0, end ? -1 : undefined));
+  return `${start ? "(?<![\\p{L}\\p{N}])" : ""}${core}${end ? "(?![\\p{L}\\p{N}])" : ""}`;
 };
 
 const RISKY_WORDS = new RegExp(`(${RISKY_WORD_LIST.map(pattern).join("|")})`, "iu");
 
-export const isRisky = (label: string): boolean => RISKY_WORDS.test(label.replaceAll("’", "'"));
+/** Text as compared with the words: NFKC, without soft hyphens and zero-width characters. */
+export const normalizeLabel = (text: string): string =>
+  text
+    .normalize("NFKC")
+    .replace(/[\u00AD\u180E\u200B-\u200F\u2060-\u2064\uFEFF]/g, "")
+    .replaceAll("’", "'")
+    .replace(/\s+/g, " ")
+    .trim();
+
+export const isRisky = (label: string): boolean => RISKY_WORDS.test(normalizeLabel(label));
 
 /** Characters of a control's text shown to the user as its label. */
 const LABEL_LENGTH = 40;
 
-/** All of a control's text, uncut, for the risky-word check. */
-const words = (el: Element): string => {
+/** A control's texts (content, value, accessible name, title), each checked on its own. */
+const labelParts = (el: Element): string[] => {
   const html = el as HTMLInputElement;
-  return clean(
-    [
-      html.innerText,
-      isSecretField(el) ? "" : html.value,
-      el.getAttribute?.("aria-label"),
-      html.title,
-    ]
-      .filter((t): t is string => typeof t === "string" && t !== "")
-      .join(" "),
-    Infinity,
-  );
+  return [
+    html.innerText,
+    isSecretField(el) ? "" : html.value,
+    el.getAttribute?.("aria-label"),
+    html.title,
+  ].filter((t): t is string => typeof t === "string" && t.trim() !== "");
 };
 
-const sensitiveForm = (form: HTMLFormElement | null | undefined): RiskReason | null => {
+/** The label to show when one of the control's texts reads as risky. */
+const riskyLabel = (el: Element): string | null => {
+  const parts = labelParts(el);
+  return parts.some(isRisky) ? clean(parts.join(" "), LABEL_LENGTH) : null;
+};
+
+/** The button that submits `form` on Enter in one of its fields: its first submit button. */
+const defaultButton = (form: HTMLFormElement): Element | null =>
+  Array.from(form.elements).find(
+    (el) =>
+      (el instanceof HTMLButtonElement && el.type === "submit") ||
+      (el instanceof HTMLInputElement && (el.type === "submit" || el.type === "image")),
+  ) ?? null;
+
+/** Submitting `form` with `submitter` (or its default button). */
+const sensitiveForm = (
+  form: HTMLFormElement | null | undefined,
+  submitter: Element | null,
+): RiskReason | null => {
   if (!form) return null;
-  if (form.querySelector('input[type="password"]')) return { kind: "password_form" };
-  if (
-    form.querySelector(
-      '[autocomplete^="cc-"], input[name*="card" i], input[name*="cvc" i], input[name*="cvv" i]',
-    )
-  ) {
-    return { kind: "card_form" };
-  }
-  const button = form.querySelector('[type="submit"], button:not([type="button"])');
-  const text = button ? words(button) : "";
-  if (isRisky(text)) {
-    return { kind: "risky_form", label: clean(text, LABEL_LENGTH) };
-  }
-  return null;
+  const fields = Array.from(form.elements);
+  if (fields.some((el) => secretKind(el) === "password")) return { kind: "password_form" };
+  if (fields.some((el) => isCardField(el))) return { kind: "card_form" };
+  const button = submitter ?? defaultButton(form);
+  const label = button ? riskyLabel(button) : null;
+  return label ? { kind: "risky_form", label } : null;
 };
 
-/** Card number, security code or expiry, by autocomplete or (as sensitiveForm does) by name/id. */
-const CARD_NAME = /card.?num|cc.?num|cc.?exp|cvc|cvv|csc/i;
+/** Card number, security code or expiry, by autocomplete or by name/id. */
 const isCardField = (el: Element): boolean =>
   (el.getAttribute("autocomplete") || "").toLowerCase().startsWith("cc-") ||
-  (el instanceof HTMLInputElement && CARD_NAME.test(`${el.name} ${el.id}`));
+  secretKind(el) === "card";
 
 const FRAME_TAGS = new Set(["IFRAME", "FRAME", "EMBED", "OBJECT"]);
 
+const CLICKABLE =
+  'button, a, [role="button"], [role="link"], [role="menuitem"], summary, input[type="submit"], input[type="button"], input[type="image"], input[type="reset"]';
+
+/** Whether a control submits its form when pressed. */
+const submits = (el: Element): el is HTMLButtonElement | HTMLInputElement =>
+  (el instanceof HTMLButtonElement && el.type === "submit") ||
+  (el instanceof HTMLInputElement && (el.type === "submit" || el.type === "image"));
+
+/** Pressing `el` (by a click, or Enter or Space while it has focus). */
+const pressReason = (el: Element): RiskReason | null => {
+  // A press inside a frame lands on an element this document cannot see.
+  if (FRAME_TAGS.has(el.tagName)) return { kind: "frame" };
+  const clickable = el.closest?.(CLICKABLE) ?? el;
+  for (const candidate of new Set([el, clickable])) {
+    const label = riskyLabel(candidate);
+    if (label) return { kind: "risky_button", label };
+  }
+  return submits(clickable) && clickable.form ? sensitiveForm(clickable.form, clickable) : null;
+};
+
+/** Enter or Space on the focused element. */
+const keyReason = (el: Element, key: string): RiskReason | null => {
+  const enter = key === "Enter";
+  if (!enter && key !== " " && key !== "Space") return null;
+  if (FRAME_TAGS.has(el.tagName)) return { kind: "frame" };
+  if (el.matches?.(CLICKABLE)) return pressReason(el);
+  if (!enter) return null;
+  // Enter inserts a line in text areas and editable content.
+  if (el instanceof HTMLTextAreaElement || (el instanceof HTMLElement && el.isContentEditable)) {
+    return null;
+  }
+  // Elsewhere in a form, Enter submits it with its default button.
+  return sensitiveForm((el as HTMLInputElement).form ?? el.closest?.("form"), null);
+};
+
+const none = (target: Element | null): Risk => ({
+  reason: null,
+  target: target ? remember(target) : null,
+});
+
+/**
+ * Whether the action may be irreversible, and the element it would reach (as a ref), which is
+ * checked again after the user answers so that a changed page does not receive the action.
+ */
 export const risk = (
   tool: string,
   ref: string | null,
   x: number | null,
   y: number | null,
   submit: boolean,
+  key: string | null = null,
 ): Risk => {
-  const el =
-    tool === "press_key"
-      ? activeElement()
-      : ref
-        ? element(ref)
-        : x !== null && y !== null
-          ? elementAt(x, y)
-          : null;
-  if (!el || el === document.body) return { reason: null };
-  if (tool === "type") {
-    if (el instanceof HTMLInputElement && el.type === "password") {
-      return { reason: { kind: "password_input" } };
-    }
-    if (isCardField(el)) {
-      return { reason: { kind: "card_input" } };
-    }
+  if (tool === "press_key") {
+    const focused = activeElement();
+    if (!focused || focused === document.body) return none(null);
+    return {
+      reason: keyReason(focused, key ?? (submit ? "Enter" : "")),
+      target: remember(focused),
+    };
   }
-  if (tool === "select_option" || ((tool === "type" || tool === "press_key") && !submit)) {
-    return { reason: null };
-  }
-  // A click by position or a key press inside a frame lands on an element this document cannot see.
-  if (FRAME_TAGS.has(el.tagName)) return { reason: { kind: "frame" } };
-  const form = (el as HTMLInputElement).form || el.closest?.("form");
   if (tool === "click") {
-    const clickable = (el.closest?.(
-      'button, a, [role="button"], input[type="submit"], input[type="button"]',
-    ) || el) as HTMLInputElement;
-    const text = words(clickable);
-    if (text && isRisky(text)) {
-      return { reason: { kind: "risky_button", label: clean(text, LABEL_LENGTH) } };
-    }
-    const submits = clickable.form && (clickable.type === "submit" || clickable.type === "image");
-    return { reason: submits ? sensitiveForm(clickable.form) : null };
+    if (!ref && (x === null || y === null)) return none(null);
+    // The element a real click reaches: the topmost one at the point.
+    const hit = resolvePoint(ref, x, y).el;
+    const own = ref ? element(ref) : hit;
+    if (hit === document.body && own === document.body) return none(hit);
+    return {
+      reason: pressReason(hit) ?? (own === hit ? null : pressReason(own)),
+      target: remember(hit),
+    };
   }
-  return { reason: sensitiveForm(form) };
+  const el = ref ? element(ref) : null;
+  if (!el || el === document.body) return none(el);
+  let reason: RiskReason | null = null;
+  if (tool === "type") {
+    if (secretKind(el) === "password") reason = { kind: "password_input" };
+    else if (isCardField(el)) reason = { kind: "card_input" };
+    else if (submit) {
+      reason = FRAME_TAGS.has(el.tagName)
+        ? { kind: "frame" }
+        : sensitiveForm((el as HTMLInputElement).form ?? el.closest?.("form"), null);
+    }
+  }
+  return { reason, target: remember(el) };
 };

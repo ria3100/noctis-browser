@@ -328,6 +328,7 @@ pub(super) fn screenshot(call: Call, web_view: Retained<WKWebView>) {
                 label: String::new(),
                 viewport: 0.0,
                 native: false,
+                target: None,
             };
             let reference = call.arguments["ref"].as_str().map(str::to_owned);
             let target = web_view.clone();

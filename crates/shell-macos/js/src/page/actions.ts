@@ -8,7 +8,7 @@ import type { ActionDone } from "../generated/ActionDone.ts";
 import type { DragPoints } from "../generated/DragPoints.ts";
 import type { PagePoint } from "../generated/PagePoint.ts";
 import { activeElement, containsComposed, elementAt } from "./dom.ts";
-import { element } from "./refs.ts";
+import { element, remember } from "./refs.ts";
 
 type Scrolled = ActionDone & { at_top?: boolean; at_bottom?: boolean };
 
@@ -131,6 +131,7 @@ const pagePoint = (at: { el: Element; x: number; y: number; label: string }): Pa
   label: at.label,
   viewport: window.innerWidth,
   native: !opensPicker(at.el) && reaches(at.el, at.x, at.y),
+  target: remember(at.el),
 });
 
 export const point = (ref: string | null, x: number | null, y: number | null): PagePoint =>

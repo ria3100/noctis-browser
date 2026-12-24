@@ -66,6 +66,8 @@ pub(crate) enum PageCall {
         x: Option<f64>,
         y: Option<f64>,
         submit: bool,
+        /// The key of a press_key call.
+        key: Option<String>,
     },
     Click {
         #[serde(rename = "ref")]
@@ -241,6 +243,8 @@ pub(crate) struct PagePoint {
     pub(crate) viewport: f64,
     /// False where native events would open on-screen UI (pickers) or hit another element.
     pub(crate) native: bool,
+    /// Ref of the element the point reaches.
+    pub(crate) target: Option<String>,
 }
 
 #[derive(Deserialize, Serialize, TS)]
@@ -281,6 +285,8 @@ pub(crate) struct FrameBoxes {
 #[ts(export)]
 pub(crate) struct Risk {
     pub(crate) reason: Option<RiskReason>,
+    /// Ref of the element the action would reach, compared again before acting.
+    pub(crate) target: Option<String>,
 }
 
 /// Why an action may be irreversible.

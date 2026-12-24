@@ -7,7 +7,8 @@
 //! Tabs are always resolved through [`SessionScope`](noctis_agent::scope::SessionScope); tabs outside the
 //! session's space are treated as unknown. Page scripts run in a WKContentWorld invisible to the page.
 
-use std::cell::{Cell, OnceCell};
+use std::cell::{Cell, OnceCell, RefCell};
+use std::collections::{HashSet, VecDeque};
 use std::rc::Rc;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -61,6 +62,96 @@ const MAX_HISTORY_LIMIT: u64 = 200;
 
 thread_local! {
     static WORLD: OnceCell<Retained<WKContentWorld>> = const { OnceCell::new() };
+    /// Tabs (by session) with an action waiting for the user's answer; the session's other actions
+    /// on the tab are refused meanwhile, so they cannot change what the user is shown.
+    static AWAITING: RefCell<HashSet<(SessionId, u64)>> = RefCell::new(HashSet::new());
+}
+
+/// Arguments holding the elements the risk check found, compared when the action resolves its
+/// point; set only by Noctis.
+const TARGET_ARGUMENTS: [&str; 2] = ["__target", "__to_target"];
+
+fn set_awaiting(session: SessionId, key: u64, awaiting: bool) {
+    AWAITING.with(|all| {
+        let mut all = all.borrow_mut();
+        if awaiting {
+            all.insert((session, key));
+        } else {
+            all.remove(&(session, key));
+        }
+    });
+}
+
+fn is_awaiting(session: SessionId, key: u64) -> bool {
+    AWAITING.with(|all| all.borrow().contains(&(session, key)))
+}
+
+/// The error for an action whose target changed while the user was asked.
+pub(super) const TARGET_CHANGED: &str = "the page changed while the user was asked: the element the action would reach, or its label, is not the one in the confirmation, so the action was not done; read the page again (page_snapshot) and decide again";
+
+/// Risk checks for an action: the element it reaches, and for drag both ends, as clicks (a drag
+/// that starts and ends on a button presses it).
+fn risk_calls(call: &Call) -> Vec<PageCall> {
+    let arguments = &call.arguments;
+    let risk =
+        |tool: &str, (reference, x, y): (&str, &str, &str), submit: bool, key: Option<String>| {
+            PageCall::Risk {
+                tool: tool.to_owned(),
+                reference: optional_text(arguments, reference),
+                x: arguments[x].as_f64(),
+                y: arguments[y].as_f64(),
+                submit,
+                key,
+            }
+        };
+    let start = ("ref", "x", "y");
+    match call.tool.as_str() {
+        "click" | "select_option" => vec![risk(&call.tool, start, false, None)],
+        "type" => vec![risk("type", start, arguments["submit"] == true, None)],
+        "press_key" => vec![risk(
+            "press_key",
+            start,
+            false,
+            optional_text(arguments, "key"),
+        )],
+        "drag" => vec![
+            risk("click", start, false, None),
+            risk("click", ("to_ref", "to_x", "to_y"), false, None),
+        ],
+        _ => Vec::new(),
+    }
+}
+
+/// What the risk checks found: the first reason, and the element each check reached.
+#[derive(Clone, PartialEq, Eq)]
+struct Checked {
+    reason: Option<String>,
+    targets: Vec<Option<String>>,
+}
+
+/// Runs `calls` in order. A check that fails (e.g. the element is gone) gives no reason; the
+/// action itself then reports the error.
+fn run_checks(
+    web_view: Retained<WKWebView>,
+    mut calls: VecDeque<PageCall>,
+    mut found: Checked,
+    done: Box<dyn FnOnce(Checked)>,
+) {
+    let Some(next) = calls.pop_front() else {
+        return done(found);
+    };
+    let target = web_view.clone();
+    run_page_function(&target, &next, move |result| {
+        let risk = result.and_then(decode::<Risk>).ok();
+        if found.reason.is_none() {
+            found.reason = risk
+                .as_ref()
+                .and_then(|r| r.reason.as_ref())
+                .map(crate::scripts::RiskReason::text);
+        }
+        found.targets.push(risk.and_then(|r| r.target));
+        run_checks(web_view, calls, found, done);
+    });
 }
 
 /// Destination for the MCP result JSON.
@@ -434,95 +525,101 @@ fn action_on_tab(call: Call, _controller: &WindowController, tab: AgentTab) {
     if let Err(message) = super::lock_tab(call.session, key) {
         return call.finish(Err(message));
     }
-    // Check first whether the action may be irreversible, and ask with a reason if so.
-    let check = match call.tool.as_str() {
-        "click" | "type" | "select_option" | "press_key" => {
-            let submit = match call.tool.as_str() {
-                "type" => call.arguments["submit"] == true,
-                "press_key" => call.arguments["key"] == "Enter",
-                _ => false,
-            };
-            Some(PageCall::Risk {
-                tool: call.tool.clone(),
-                reference: optional_text(&call.arguments, "ref"),
-                x: call.arguments["x"].as_f64(),
-                y: call.arguments["y"].as_f64(),
-                submit,
-            })
+    if is_awaiting(call.session, key) {
+        return call.finish(Err("another action on this tab is waiting for the user's confirmation; wait until it is answered, then read the page again before acting".into()));
+    }
+    let mut call = call;
+    if let Some(arguments) = call.arguments.as_object_mut() {
+        for name in TARGET_ARGUMENTS {
+            arguments.remove(name);
         }
-        _ => None,
-    };
+    }
+    // Check first whether the action may be irreversible, and ask with a reason if so.
+    let checks = risk_calls(&call);
     match call.tool.as_str() {
         // GET/HEAD are not confirmed, like reads; other methods always are, showing the body.
         "fetch" => {
             return match super::requests::fetch_reason(&call) {
                 None => run_action(call, key),
-                Some(reason) => approve_action(call, key, site.as_deref(), Some(reason)),
+                Some(reason) => approve_action(call, key, site.as_deref(), Some(reason), None),
             };
         }
         // Always confirmed, except a few harmless commands, which are confirmed per site.
         "devtools_command" => {
             return match super::devtools::command_reason(&call.arguments) {
-                Ok(reason) => approve_action(call, key, site.as_deref(), reason),
+                Ok(reason) => approve_action(call, key, site.as_deref(), reason, None),
                 Err(message) => call.finish(Err(message)),
             };
         }
         // Validate the files first and always confirm, showing their names.
         "upload_file" => {
             return match super::requests::upload_reason(&call) {
-                Ok(reason) => approve_action(call, key, site.as_deref(), Some(reason)),
+                Ok(reason) => approve_action(call, key, site.as_deref(), Some(reason), None),
                 Err(message) => call.finish(Err(message)),
             };
         }
         "cookies" => {
             return match super::cookies::reason(&call, &tab.url) {
-                Ok(reason) => approve_action(call, key, site.as_deref(), Some(reason)),
+                Ok(reason) => approve_action(call, key, site.as_deref(), Some(reason), None),
                 Err(message) => call.finish(Err(message)),
             };
         }
         "network_mock" => {
             let reason = super::devtools::mock_reason(&call);
-            return approve_action(call, key, site.as_deref(), reason);
+            return approve_action(call, key, site.as_deref(), reason, None);
         }
         "emulate" => {
             let reason = super::devtools::emulate_reason(&call);
-            return approve_action(call, key, site.as_deref(), reason);
+            return approve_action(call, key, site.as_deref(), reason, None);
         }
         "performance" => {
             let reason = super::devtools::performance_reason(&call);
-            return approve_action(call, key, site.as_deref(), reason);
+            return approve_action(call, key, site.as_deref(), reason, None);
         }
         "upload_image" => {
             return match super::capture::upload_image_reason(&call) {
-                Ok(reason) => approve_action(call, key, site.as_deref(), Some(reason)),
+                Ok(reason) => approve_action(call, key, site.as_deref(), Some(reason), None),
                 Err(message) => call.finish(Err(message)),
             };
         }
         _ => {}
     }
-    if let Some(check) = check {
-        run_page_function(&tab.web_view, &check, move |result| {
-            // If the check fails (e.g. the element is gone), proceed; the action itself will report the error.
-            let reason = result
-                .and_then(decode::<Risk>)
-                .ok()
-                .and_then(|risk| risk.reason)
-                .map(|reason| reason.text());
-            approve_action(call, key, site.as_deref(), reason);
-        });
-    } else {
+    if checks.is_empty() {
         let reason = (call.tool == "run_javascript")
             .then(|| script_risk(call.arguments["code"].as_str().unwrap_or_default()))
             .flatten();
-        approve_action(call, key, site.as_deref(), reason);
+        return approve_action(call, key, site.as_deref(), reason, None);
     }
+    let found = Checked {
+        reason: None,
+        targets: Vec::new(),
+    };
+    run_checks(
+        tab.web_view.clone(),
+        checks.into(),
+        found,
+        Box::new(move |checked| {
+            let reason = checked.reason.clone();
+            approve_action(call, key, site.as_deref(), reason, Some(checked));
+        }),
+    );
 }
 
-fn approve_action(call: Call, key: u64, site: Option<&str>, reason: Option<String>) {
+/// Asks for the action as needed and runs it once allowed. With `checked`, the risk checks run
+/// again after the answer; the action runs only if they find the same reason and elements, and
+/// then only on those elements.
+fn approve_action(
+    call: Call,
+    key: u64,
+    site: Option<&str>,
+    reason: Option<String>,
+    checked: Option<Checked>,
+) {
     let session = call.session;
     let tool = call.tool.clone();
     // navigate is approved for its destination; everything else for the site the tab shows.
     let approved = (tool != "navigate").then(|| site.map(str::to_owned));
+    set_awaiting(session, key, true);
     super::request_approval(
         session,
         Some(key),
@@ -530,18 +627,45 @@ fn approve_action(call: Call, key: u64, site: Option<&str>, reason: Option<Strin
         site,
         reason,
         Box::new(move |answer| {
-            if answer == super::Answer::Allowed {
-                if let Some(approved) = approved
-                    && find_tab(key).map(|(_, tab)| tab_site(&tab)) != Some(approved)
-                {
-                    return call.finish(Err(
-                        "the tab moved to another site while waiting for approval, so the action was not done; check the tab and try again".into(),
-                    ));
-                }
-                run_action(call, key);
-            } else {
-                call.finish(Err(answer.refusal("this action")));
+            if answer != super::Answer::Allowed {
+                set_awaiting(session, key, false);
+                return call.finish(Err(answer.refusal("this action")));
             }
+            let tab = find_tab(key).map(|(_, tab)| tab);
+            if let Some(approved) = approved
+                && tab.as_ref().map(tab_site) != Some(approved)
+            {
+                set_awaiting(session, key, false);
+                return call.finish(Err(
+                    "the tab moved to another site while waiting for approval, so the action was not done; check the tab and try again".into(),
+                ));
+            }
+            let (Some(checked), Some(tab)) = (checked, tab) else {
+                set_awaiting(session, key, false);
+                return run_action(call, key);
+            };
+            let found = Checked {
+                reason: None,
+                targets: Vec::new(),
+            };
+            run_checks(
+                tab.web_view,
+                risk_calls(&call).into(),
+                found,
+                Box::new(move |again| {
+                    set_awaiting(session, key, false);
+                    if again != checked {
+                        return call.finish(Err(TARGET_CHANGED.into()));
+                    }
+                    let mut call = call;
+                    for (name, target) in TARGET_ARGUMENTS.iter().zip(again.targets) {
+                        if let Some(target) = target {
+                            call.arguments[*name] = json!(target);
+                        }
+                    }
+                    run_action(call, key);
+                }),
+            );
         }),
     );
 }
@@ -1189,6 +1313,41 @@ mod tests {
             "reported by the page"
         );
         assert!(!may_have_acted("scroll", &json!({}), lost), "cannot submit");
+    }
+
+    fn checks_of(tool: &str, arguments: Value) -> Vec<Value> {
+        let call = Call::nested(
+            SessionId::from_raw(1),
+            tool.into(),
+            arguments,
+            Box::new(|_| {}),
+        );
+        risk_calls(&call)
+            .iter()
+            .map(|c| serde_json::to_value(c).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn actions_that_press_controls_are_checked() {
+        let drag = checks_of("drag", json!({ "ref": "e1", "to_ref": "e2" }));
+        assert_eq!(drag.len(), 2, "both ends of a drag");
+        assert_eq!(drag[0]["args"]["tool"], "click");
+        assert_eq!(drag[0]["args"]["ref"], "e1");
+        assert_eq!(drag[1]["args"]["ref"], "e2");
+        let points = checks_of(
+            "drag",
+            json!({ "x": 1.0, "y": 2.0, "to_x": 3.0, "to_y": 4.0 }),
+        );
+        assert_eq!(points[1]["args"]["x"], 3.0);
+        let key = checks_of("press_key", json!({ "key": " " }));
+        assert_eq!(
+            key[0]["args"]["key"], " ",
+            "Space is judged as well as Enter"
+        );
+        let typed = checks_of("type", json!({ "ref": "e1", "submit": true }));
+        assert_eq!(typed[0]["args"]["submit"], true);
+        assert_eq!(checks_of("scroll", json!({})), Vec::<Value>::new());
     }
 
     #[test]

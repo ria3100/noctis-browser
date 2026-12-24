@@ -101,6 +101,13 @@ fn with_frame_refs(call: &Call, mut text: String) -> String {
     text
 }
 
+/// Whether `point` reaches the element the risk check found for the approved action, if any.
+fn reaches_target(call: &Call, argument: &str, point: &PagePoint) -> bool {
+    call.arguments[argument]
+        .as_str()
+        .is_none_or(|expected| point.target.as_deref() == Some(expected))
+}
+
 fn point_call(call: &Call) -> PageCall {
     PageCall::Point {
         reference: optional_text(&call.arguments, "ref"),
@@ -111,17 +118,16 @@ fn point_call(call: &Call) -> PageCall {
 
 fn click(call: Call, web_view: Retained<WKWebView>, fallback: PageCall) {
     let button = text_argument(&call.arguments, "button");
-    let flags = modifier_flags(&text_argument(&call.arguments, "modifiers"));
-    let (Some(flags), "" | "left") = (flags, button.as_str()) else {
-        return synthetic(call, web_view, &fallback);
-    };
+    let flags = modifier_flags(&text_argument(&call.arguments, "modifiers"))
+        .filter(|_| matches!(button.as_str(), "" | "left"));
     let count = number(&call.arguments["count"], 1).clamp(1, 3);
+    // The point is resolved even for synthetic clicks, to check the element the user approved.
     with_point(
         call,
         web_view,
         fallback,
         move |call, web_view, fallback, point| {
-            let Some(location) = native_location(&web_view, &point) else {
+            let (Some(flags), Some(location)) = (flags, native_location(&web_view, &point)) else {
                 return synthetic(call, web_view, &fallback);
             };
             let mouse = Mouse::new(&web_view, flags);
@@ -154,6 +160,9 @@ fn with_point(
             Ok(point) => point,
             Err(message) => return finish_action_error(call, message),
         };
+        if !reaches_target(&call, "__target", &point) {
+            return call.finish(Err(super::exec::TARGET_CHANGED.into()));
+        }
         let reference = optional_text(&call.arguments, "ref");
         if let Some(reference) = &reference {
             point.label.clone_from(reference);
@@ -197,9 +206,7 @@ fn hover(call: Call, web_view: Retained<WKWebView>, fallback: PageCall) {
 }
 
 fn drag(call: Call, web_view: Retained<WKWebView>, fallback: PageCall) {
-    let Some(flags) = modifier_flags(&text_argument(&call.arguments, "modifiers")) else {
-        return synthetic(call, web_view, &fallback);
-    };
+    let flags = modifier_flags(&text_argument(&call.arguments, "modifiers"));
     let points = PageCall::DragPoints {
         reference: optional_text(&call.arguments, "ref"),
         x: call.arguments["x"].as_f64(),
@@ -217,6 +224,14 @@ fn drag(call: Call, web_view: Retained<WKWebView>, fallback: PageCall) {
         let reference = optional_text(&call.arguments, "ref")
             .or_else(|| optional_text(&call.arguments, "to_ref"));
         let target = web_view.clone();
+        if !reaches_target(&call, "__target", &points.from)
+            || !reaches_target(&call, "__to_target", &points.to)
+        {
+            return call.finish(Err(super::exec::TARGET_CHANGED.into()));
+        }
+        let Some(flags) = flags else {
+            return synthetic(call, web_view, &fallback);
+        };
         let DragPoints { mut from, mut to } = points;
         if let Some(reference) = optional_text(&call.arguments, "ref") {
             from.label = reference;

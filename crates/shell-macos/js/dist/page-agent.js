@@ -156,7 +156,8 @@
 		y: at.y,
 		label: at.label,
 		viewport: window.innerWidth,
-		native: !opensPicker(at.el) && reaches(at.el, at.x, at.y)
+		native: !opensPicker(at.el) && reaches(at.el, at.x, at.y),
+		target: remember(at.el)
 	});
 	const point = (ref, x, y) => pagePoint(resolvePoint(ref, x, y));
 	const html5Source = (el) => {
@@ -551,6 +552,19 @@
 		"cc-exp-year"
 	]);
 	const SECRET_NAME = /card.?num|cc.?num|cvc|cvv|csc|security.?code|otp|one.?time|totp|passcode|verification.?code/i;
+	const CARD_NAME = /card|cc.?num|cc.?exp|cvc|cvv|csc/i;
+	/** The kind of secret a form field holds, judged by its type, autocomplete and name. */
+	const secretKind = (el) => {
+		if (!(el instanceof HTMLInputElement)) return null;
+		if (el.type === "password") return "password";
+		const tokens = (el.getAttribute("autocomplete") || "").toLowerCase().split(/\s+/);
+		if (tokens.some((t) => t.startsWith("cc-"))) return "card";
+		if (tokens.some((t) => t.endsWith("-password"))) return "password";
+		if (tokens.includes("one-time-code")) return "code";
+		const name = `${el.name} ${el.id}`;
+		if (CARD_NAME.test(name)) return "card";
+		return SECRET_NAME.test(name) ? "code" : null;
+	};
 	const isSecretField = (el) => {
 		if (!(el instanceof HTMLInputElement)) return false;
 		if (el.type === "password") return true;
@@ -1102,6 +1116,18 @@
 		"申し込",
 		"申込",
 		"契約",
+		"購読する",
+		"定期購入",
+		"寄付",
+		"出金",
+		"引き出す",
+		"アカウントを無効",
+		"消去",
+		"ゴミ箱を空",
+		"レジに進む",
+		"登録を解除",
+		"メンバーシップをキャンセル",
+		"サブスクリプションをキャンセル",
 		"purchase",
 		"buy",
 		"place order",
@@ -1114,6 +1140,40 @@
 		"cancel subscription",
 		"transfer",
 		"send money",
+		"place your order",
+		"submit order",
+		"confirm order",
+		"complete order",
+		"complete purchase",
+		"order now",
+		"=check out",
+		"check out now",
+		"proceed to check out",
+		"^subscribe",
+		"^donat",
+		"^withdraw",
+		"=remove",
+		"remove account",
+		"remove card",
+		"remove payment",
+		"remove member",
+		"remove user",
+		"remove permanently",
+		"permanently remove",
+		"^deactivat",
+		"cancel membership",
+		"cancel my membership",
+		"end membership",
+		"cancel my subscription",
+		"cancel plan",
+		"cancel order",
+		"^erase$",
+		"erase all",
+		"erase data",
+		"empty trash",
+		"empty the trash",
+		"empty bin",
+		"empty recycle bin",
 		"^kaufen",
 		"kauf abschließen",
 		"kauf bestätigen",
@@ -1144,6 +1204,15 @@
 		"auszahlen",
 		"geld abheben",
 		"spenden",
+		"^abonnieren",
+		"jetzt abonnieren",
+		"^spende",
+		"geld abheben",
+		"=entfernen",
+		"konto entfernen",
+		"mitgliedschaft kündigen",
+		"papierkorb leeren",
+		"zur kasse",
 		"acheter",
 		"^commander",
 		"passer commande",
@@ -1176,6 +1245,14 @@
 		"retirer de l'argent",
 		"effectuer un retrait",
 		"faire un don",
+		"^s'abonner",
+		"abonnez-vous",
+		"=retirer",
+		"annuler l'adhésion",
+		"^effacer",
+		"vider la corbeille",
+		"passer à la caisse",
+		"passer au paiement",
 		"comprar",
 		"finalizar compra",
 		"confirmar compra",
@@ -1212,6 +1289,16 @@
 		"retirar fondos",
 		"donar ahora",
 		"hacer una donación",
+		"^suscribir",
+		"^suscríbete",
+		"^donar",
+		"=retirar",
+		"=quitar",
+		"vaciar papelera",
+		"vaciar la papelera",
+		"ir a caja",
+		"ir a pagar",
+		"tramitar pedido",
 		"acquista",
 		"compra ora",
 		"conferma ordine",
@@ -1251,6 +1338,13 @@
 		"preleva",
 		"fai una donazione",
 		"dona ora",
+		"^abbonati",
+		"^abbonarsi",
+		"=rimuovi",
+		"rimuovi account",
+		"svuota cestino",
+		"svuota il cestino",
+		"vai alla cassa",
 		"finalizar compra",
 		"concluir compra",
 		"confirmar compra",
@@ -1284,6 +1378,14 @@
 		"sacar dinheiro",
 		"solicitar saque",
 		"^doar",
+		"^assinar",
+		"^assine",
+		"=remover",
+		"remover conta",
+		"esvaziar lixeira",
+		"esvaziar a lixeira",
+		"ir para o pagamento",
+		"finalizar pedido",
 		"购买",
 		"下单",
 		"提交订单",
@@ -1311,6 +1413,14 @@
 		"充值",
 		"打赏",
 		"捐款",
+		"订阅",
+		"捐赠",
+		"取款",
+		"清空回收站",
+		"去结算",
+		"结算",
+		"移除账号",
+		"抹掉",
 		"購買",
 		"下單",
 		"送出訂單",
@@ -1340,6 +1450,12 @@
 		"提領",
 		"提款",
 		"儲值",
+		"訂閱",
+		"捐贈",
+		"清空垃圾桶",
+		"清空資源回收筒",
+		"結帳",
+		"移除帳號",
 		"구매",
 		"주문",
 		"결제",
@@ -1368,67 +1484,130 @@
 		"출금",
 		"인출",
 		"기부",
-		"후원"
+		"후원",
+		"구독하기",
+		"구독 신청",
+		"휴지통 비우기",
+		"=제거",
+		"계정 삭제"
 	];
+	const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 	const pattern = (word) => {
-		const escaped = word.replace(/^\^/, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-		return word.startsWith("^") ? `(?<!\\p{L})${escaped}` : escaped;
+		if (word.startsWith("=")) return `^[\\s\\p{P}]*${escape(word.slice(1))}[\\s\\p{P}]*$`;
+		const start = word.startsWith("^");
+		const end = word.endsWith("$");
+		const core = escape(word.slice(start ? 1 : 0, end ? -1 : void 0));
+		return `${start ? "(?<![\\p{L}\\p{N}])" : ""}${core}${end ? "(?![\\p{L}\\p{N}])" : ""}`;
 	};
 	const RISKY_WORDS = new RegExp(`(${RISKY_WORD_LIST.map(pattern).join("|")})`, "iu");
-	const isRisky = (label) => RISKY_WORDS.test(label.replaceAll("’", "'"));
+	/** Text as compared with the words: NFKC, without soft hyphens and zero-width characters. */
+	const normalizeLabel = (text) => text.normalize("NFKC").replace(/[\u00AD\u180E\u200B-\u200F\u2060-\u2064\uFEFF]/g, "").replaceAll("’", "'").replace(/\s+/g, " ").trim();
+	const isRisky = (label) => RISKY_WORDS.test(normalizeLabel(label));
 	/** Characters of a control's text shown to the user as its label. */
 	const LABEL_LENGTH = 40;
-	/** All of a control's text, uncut, for the risky-word check. */
-	const words = (el) => {
+	/** A control's texts (content, value, accessible name, title), each checked on its own. */
+	const labelParts = (el) => {
 		const html = el;
-		return clean([
+		return [
 			html.innerText,
 			isSecretField(el) ? "" : html.value,
 			el.getAttribute?.("aria-label"),
 			html.title
-		].filter((t) => typeof t === "string" && t !== "").join(" "), 1e400);
+		].filter((t) => typeof t === "string" && t.trim() !== "");
 	};
-	const sensitiveForm = (form) => {
+	/** The label to show when one of the control's texts reads as risky. */
+	const riskyLabel = (el) => {
+		const parts = labelParts(el);
+		return parts.some(isRisky) ? clean(parts.join(" "), LABEL_LENGTH) : null;
+	};
+	/** The button that submits `form` on Enter in one of its fields: its first submit button. */
+	const defaultButton = (form) => Array.from(form.elements).find((el) => el instanceof HTMLButtonElement && el.type === "submit" || el instanceof HTMLInputElement && (el.type === "submit" || el.type === "image")) ?? null;
+	/** Submitting `form` with `submitter` (or its default button). */
+	const sensitiveForm = (form, submitter) => {
 		if (!form) return null;
-		if (form.querySelector("input[type=\"password\"]")) return { kind: "password_form" };
-		if (form.querySelector("[autocomplete^=\"cc-\"], input[name*=\"card\" i], input[name*=\"cvc\" i], input[name*=\"cvv\" i]")) return { kind: "card_form" };
-		const button = form.querySelector("[type=\"submit\"], button:not([type=\"button\"])");
-		const text = button ? words(button) : "";
-		if (isRisky(text)) return {
+		const fields = Array.from(form.elements);
+		if (fields.some((el) => secretKind(el) === "password")) return { kind: "password_form" };
+		if (fields.some((el) => isCardField(el))) return { kind: "card_form" };
+		const button = submitter ?? defaultButton(form);
+		const label = button ? riskyLabel(button) : null;
+		return label ? {
 			kind: "risky_form",
-			label: clean(text, LABEL_LENGTH)
-		};
-		return null;
+			label
+		} : null;
 	};
-	/** Card number, security code or expiry, by autocomplete or (as sensitiveForm does) by name/id. */
-	const CARD_NAME = /card.?num|cc.?num|cc.?exp|cvc|cvv|csc/i;
-	const isCardField = (el) => (el.getAttribute("autocomplete") || "").toLowerCase().startsWith("cc-") || el instanceof HTMLInputElement && CARD_NAME.test(`${el.name} ${el.id}`);
+	/** Card number, security code or expiry, by autocomplete or by name/id. */
+	const isCardField = (el) => (el.getAttribute("autocomplete") || "").toLowerCase().startsWith("cc-") || secretKind(el) === "card";
 	const FRAME_TAGS = /* @__PURE__ */ new Set([
 		"IFRAME",
 		"FRAME",
 		"EMBED",
 		"OBJECT"
 	]);
-	const risk = (tool, ref, x, y, submit) => {
-		const el = tool === "press_key" ? activeElement() : ref ? element(ref) : x !== null && y !== null ? elementAt(x, y) : null;
-		if (!el || el === document.body) return { reason: null };
-		if (tool === "type") {
-			if (el instanceof HTMLInputElement && el.type === "password") return { reason: { kind: "password_input" } };
-			if (isCardField(el)) return { reason: { kind: "card_input" } };
-		}
-		if (tool === "select_option" || (tool === "type" || tool === "press_key") && !submit) return { reason: null };
-		if (FRAME_TAGS.has(el.tagName)) return { reason: { kind: "frame" } };
-		const form = el.form || el.closest?.("form");
-		if (tool === "click") {
-			const clickable = el.closest?.("button, a, [role=\"button\"], input[type=\"submit\"], input[type=\"button\"]") || el;
-			const text = words(clickable);
-			if (text && isRisky(text)) return { reason: {
+	const CLICKABLE = "button, a, [role=\"button\"], [role=\"link\"], [role=\"menuitem\"], summary, input[type=\"submit\"], input[type=\"button\"], input[type=\"image\"], input[type=\"reset\"]";
+	/** Whether a control submits its form when pressed. */
+	const submits = (el) => el instanceof HTMLButtonElement && el.type === "submit" || el instanceof HTMLInputElement && (el.type === "submit" || el.type === "image");
+	/** Pressing `el` (by a click, or Enter or Space while it has focus). */
+	const pressReason = (el) => {
+		if (FRAME_TAGS.has(el.tagName)) return { kind: "frame" };
+		const clickable = el.closest?.(CLICKABLE) ?? el;
+		for (const candidate of /* @__PURE__ */ new Set([el, clickable])) {
+			const label = riskyLabel(candidate);
+			if (label) return {
 				kind: "risky_button",
-				label: clean(text, LABEL_LENGTH)
-			} };
-			return { reason: clickable.form && (clickable.type === "submit" || clickable.type === "image") ? sensitiveForm(clickable.form) : null };
+				label
+			};
 		}
-		return { reason: sensitiveForm(form) };
+		return submits(clickable) && clickable.form ? sensitiveForm(clickable.form, clickable) : null;
+	};
+	/** Enter or Space on the focused element. */
+	const keyReason = (el, key) => {
+		const enter = key === "Enter";
+		if (!enter && key !== " " && key !== "Space") return null;
+		if (FRAME_TAGS.has(el.tagName)) return { kind: "frame" };
+		if (el.matches?.(CLICKABLE)) return pressReason(el);
+		if (!enter) return null;
+		if (el instanceof HTMLTextAreaElement || el instanceof HTMLElement && el.isContentEditable) return null;
+		return sensitiveForm(el.form ?? el.closest?.("form"), null);
+	};
+	const none = (target) => ({
+		reason: null,
+		target: target ? remember(target) : null
+	});
+	/**
+	* Whether the action may be irreversible, and the element it would reach (as a ref), which is
+	* checked again after the user answers so that a changed page does not receive the action.
+	*/
+	const risk = (tool, ref, x, y, submit, key = null) => {
+		if (tool === "press_key") {
+			const focused = activeElement();
+			if (!focused || focused === document.body) return none(null);
+			return {
+				reason: keyReason(focused, key ?? (submit ? "Enter" : "")),
+				target: remember(focused)
+			};
+		}
+		if (tool === "click") {
+			if (!ref && (x === null || y === null)) return none(null);
+			const hit = resolvePoint(ref, x, y).el;
+			const own = ref ? element(ref) : hit;
+			if (hit === document.body && own === document.body) return none(hit);
+			return {
+				reason: pressReason(hit) ?? (own === hit ? null : pressReason(own)),
+				target: remember(hit)
+			};
+		}
+		const el = ref ? element(ref) : null;
+		if (!el || el === document.body) return none(el);
+		let reason = null;
+		if (tool === "type") {
+			if (secretKind(el) === "password") reason = { kind: "password_input" };
+			else if (isCardField(el)) reason = { kind: "card_input" };
+			else if (submit) reason = FRAME_TAGS.has(el.tagName) ? { kind: "frame" } : sensitiveForm(el.form ?? el.closest?.("form"), null);
+		}
+		return {
+			reason,
+			target: remember(el)
+		};
 	};
 	// src/page/wait.ts
 	const CANDIDATES = "a, button, input, select, textarea, summary, details, [role], [contenteditable=\"\"], [contenteditable=\"true\"], [tabindex], h1, h2, h3, h4, h5, h6, img, dialog";
@@ -1497,7 +1676,7 @@
 		},
 		selection: () => ({ text: String(window.getSelection() || "") }),
 		wait_for: waitFor,
-		risk: (a) => risk(a.tool, a.ref, a.x, a.y, a.submit),
+		risk: (a) => risk(a.tool, a.ref, a.x, a.y, a.submit, a.key),
 		click: (a) => click(a.ref, a.x, a.y, a.button, a.count, a.modifiers),
 		hover: (a) => hover(a.ref, a.x, a.y),
 		drag: (a) => drag(a.ref, a.x, a.y, a.to_ref, a.to_x, a.to_y, a.modifiers),

@@ -15,4 +15,8 @@ viewport: number,
 /**
  * False where native events would open on-screen UI (pickers) or hit another element.
  */
-native: boolean, };
+native: boolean, 
+/**
+ * Ref of the element the point reaches.
+ */
+target: string | null, };

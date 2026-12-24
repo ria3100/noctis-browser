@@ -5,7 +5,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { remember } from "../src/page/refs.ts";
-import { risk } from "../src/page/risk.ts";
+import { isRisky, risk } from "../src/page/risk.ts";
 
 const ref = (selector: string): string => {
   const el = document.querySelector<HTMLElement>(selector);
@@ -155,5 +155,132 @@ describe("risk", () => {
 
   it("throws for a ref that is gone (the caller then runs the action, which reports it)", () => {
     expect(() => risk("click", "e999999", null, null, false)).toThrow("no longer on the page");
+  });
+});
+
+const focus = (selector: string): void => {
+  const el = document.querySelector<HTMLElement>(selector);
+  if (!el) throw new Error(`missing ${selector}`);
+  el.focus();
+};
+
+describe("risk of key presses", () => {
+  it("asks before Enter or Space on a focused risky button outside a form", () => {
+    document.body.innerHTML = '<button id="d">Delete account</button>';
+    focus("#d");
+    for (const key of ["Enter", " "]) {
+      expect(risk("press_key", null, null, null, false, key).reason).toEqual({
+        kind: "risky_button",
+        label: "Delete account",
+      });
+    }
+  });
+
+  it("judges the focused submit button, not the form's first one", () => {
+    document.body.innerHTML =
+      '<form><input id="q"><button id="save">Save</button><button id="buy">Buy now</button></form>';
+    focus("#buy");
+    expect(risk("press_key", null, null, null, false, "Enter").reason).toEqual({
+      kind: "risky_button",
+      label: "Buy now",
+    });
+    focus("#q");
+    expect(risk("press_key", null, null, null, false, "Enter").reason).toBeNull();
+  });
+
+  it("does not ask for Space in a text field or Enter in a text area", () => {
+    document.body.innerHTML =
+      '<form><input type="password"><input id="q"><textarea id="t"></textarea><button>Buy</button></form>';
+    focus("#q");
+    expect(risk("press_key", null, null, null, false, " ").reason).toBeNull();
+    focus("#t");
+    expect(risk("press_key", null, null, null, false, "Enter").reason).toBeNull();
+    expect(risk("press_key", null, null, null, false, "Tab").reason).toBeNull();
+  });
+
+  it("returns the focused element as the target", () => {
+    document.body.innerHTML = '<button id="d">Next</button>';
+    focus("#d");
+    const result = risk("press_key", null, null, null, false, "Enter");
+    expect(result.reason).toBeNull();
+    expect(result.target).toBe(ref("#d"));
+  });
+});
+
+describe("risk of clicks", () => {
+  it("judges the element a click on a wrapper's ref reaches", () => {
+    document.body.innerHTML = '<div id="w"><button id="b" aria-label="Delete">🗑</button></div>';
+    const button = document.querySelector("#b");
+    const original = document.elementFromPoint.bind(document);
+    document.elementFromPoint = () => button;
+    try {
+      const result = risk("click", ref("#w"), null, null, false);
+      expect(result.reason).toEqual({ kind: "risky_button", label: "🗑 Delete" });
+      expect(result.target).toBe(ref("#b"));
+    } finally {
+      document.elementFromPoint = original;
+    }
+  });
+
+  it("judges a wrapper around a submit button of a password form", () => {
+    document.body.innerHTML =
+      '<form><input type="password"><div id="w"><button id="b">Continue</button></div></form>';
+    const button = document.querySelector("#b");
+    const original = document.elementFromPoint.bind(document);
+    document.elementFromPoint = () => button;
+    try {
+      expect(risk("click", ref("#w"), null, null, false).reason).toEqual({ kind: "password_form" });
+    } finally {
+      document.elementFromPoint = original;
+    }
+  });
+});
+
+describe("isRisky", () => {
+  it("finds purchase, deletion and cancellation labels", () => {
+    for (const label of [
+      "Place your order",
+      "Check out",
+      "Subscribe",
+      "Donate",
+      "Withdraw",
+      "Remove",
+      "Deactivate account",
+      "Cancel membership",
+      "Erase",
+      "Empty trash",
+      "Mitgliedschaft kündigen",
+      "Vider la corbeille",
+      "Vaciar papelera",
+      "Svuota cestino",
+      "Esvaziar lixeira",
+      "ゴミ箱を空にする",
+      "清空回收站",
+      "清空垃圾桶",
+      "휴지통 비우기",
+    ]) {
+      expect({ label, risky: isRisky(label) }).toEqual({ label, risky: true });
+    }
+  });
+
+  it("normalizes soft hyphens, zero-width characters, width and spacing", () => {
+    for (const label of ["De\u00ADlete", "Pur\u200Bchase", "ＤＥＬＥＴＥ", "Place  your\norder"]) {
+      expect({ label, risky: isRisky(label) }).toEqual({ label, risky: true });
+    }
+  });
+
+  it("leaves common harmless labels alone", () => {
+    for (const label of [
+      "Remove filter",
+      "Add to order",
+      "Order by",
+      "Check out our blog",
+      "Eraser",
+      "Sort",
+      "Next",
+      "Save",
+    ]) {
+      expect({ label, risky: isRisky(label) }).toEqual({ label, risky: false });
+    }
   });
 });
