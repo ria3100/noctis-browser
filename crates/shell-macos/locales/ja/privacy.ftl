@@ -47,6 +47,7 @@ privacy-clear-downloads-option = ダウンロードの一覧
 privacy-clear-all-time = すべて
 
 privacy-page-alert-title = このページからのメッセージ
+privacy-page-alert-title-host = 「{ $host }」からのメッセージ
 privacy-login = ログイン
 privacy-login-title = { $host } にログイン
 privacy-login-user-name = ユーザー名

@@ -8,9 +8,9 @@
 //! calling twice makes WebKit throw.
 
 use block2::RcBlock;
-use objc2::MainThreadOnly;
-use objc2::rc::Retained;
+use objc2::rc::{Retained, Weak};
 use objc2::runtime::Bool;
+use objc2::{DefinedClass, MainThreadOnly};
 use objc2_app_kit::{
     NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSModalResponse, NSModalResponseOK,
     NSOpenPanel, NSSecureTextField, NSStackView, NSTextField, NSUserInterfaceLayoutOrientation,
@@ -22,18 +22,175 @@ use objc2_foundation::{
     NSURLAuthenticationMethodHTTPDigest, NSURLAuthenticationMethodNTLM, NSURLCredential,
     NSURLCredentialPersistence, NSURLSessionAuthChallengeDisposition,
 };
-use objc2_web_kit::{WKOpenPanelParameters, WKSecurityOrigin};
+use objc2_web_kit::{WKFrameInfo, WKOpenPanelParameters, WKSecurityOrigin, WKWebView};
 
 use crate::ui::tokens::spacing;
 use crate::window::WindowController;
+
+/// Whether a sheet's first button grants something (see `alert_sheet_titled`).
+#[derive(Clone, Copy)]
+enum Grant {
+    Yes,
+    No,
+}
 
 fn ns(text: &str) -> Retained<NSString> {
     NSString::from_str(text)
 }
 
+/// A page's alert, confirm or prompt, with WebKit's completion handler.
+pub(crate) enum PageDialog {
+    Alert(RcBlock<dyn Fn()>),
+    Confirm(RcBlock<dyn Fn(Bool)>),
+    Prompt {
+        default_text: Option<Retained<NSString>>,
+        done: RcBlock<dyn Fn(*mut NSString)>,
+    },
+}
+
+impl PageDialog {
+    /// Answers as if the user cancelled.
+    fn cancel(self) {
+        match self {
+            Self::Alert(done) => done.call(()),
+            Self::Confirm(done) => done.call((Bool::NO,)),
+            Self::Prompt { done, .. } => done.call((std::ptr::null_mut(),)),
+        }
+    }
+}
+
+/// A dialog of a tab that is not shown, held until the tab is shown.
+pub(crate) struct HeldDialog {
+    web_view: Weak<WKWebView>,
+    host: String,
+    message: Retained<NSString>,
+    dialog: PageDialog,
+}
+
+/// The tab a page dialog comes from.
+#[derive(Clone, Copy)]
+enum DialogTab {
+    Shown,
+    AgentOperated,
+    Hidden,
+}
+
+/// Whether a page dialog waits: shown at once for shown tabs and agent-operated tabs, otherwise
+/// once its tab is shown, so that it never appears over another site's page.
+fn holds_dialog(tab: DialogTab) -> bool {
+    matches!(tab, DialogTab::Hidden)
+}
+
+/// The title of a page dialog: the calling frame's host, if it has one.
+fn page_dialog_title(host: &str) -> String {
+    if host.is_empty() {
+        tr!("privacy-page-alert-title")
+    } else {
+        tr!("privacy-page-alert-title-host", host = host)
+    }
+}
+
+/// The host of `frame`'s security origin ("" for none).
+fn frame_host(frame: &WKFrameInfo) -> String {
+    let frame = forwarding_target(frame, objc2::sel!(securityOrigin));
+    // SAFETY: `forwarding_target` returned the real WKFrameInfo that responds to securityOrigin.
+    let origin = unsafe { frame.securityOrigin() };
+    let origin = forwarding_target(&*origin, objc2::sel!(host));
+    // SAFETY: `forwarding_target` returned the real WKSecurityOrigin that responds to `host`.
+    unsafe { origin.host() }.to_string()
+}
+
 impl WindowController {
-    pub(crate) fn present_alert(&self, message: &NSString, done: RcBlock<dyn Fn()>) {
+    /// Shows a page dialog from `frame` of `web_view`, or holds it until the tab is shown.
+    pub(crate) fn page_dialog(
+        &self,
+        web_view: &WKWebView,
+        frame: &WKFrameInfo,
+        message: &NSString,
+        dialog: PageDialog,
+    ) {
+        let host = frame_host(frame);
+        let tab = if self.shows_web_view(web_view) {
+            DialogTab::Shown
+        } else if self.is_agent_operated(web_view) {
+            DialogTab::AgentOperated
+        } else {
+            DialogTab::Hidden
+        };
+        if holds_dialog(tab) {
+            self.ivars().held_dialogs.borrow_mut().push(HeldDialog {
+                web_view: Weak::new(web_view),
+                host,
+                message: ns(&message.to_string()),
+                dialog,
+            });
+        } else {
+            self.present_page_dialog(&host, message, dialog);
+        }
+    }
+
+    /// Whether `web_view` is on screen: the active tab, or the other side of Split View.
+    fn shows_web_view(&self, web_view: &WKWebView) -> bool {
+        let Some(tab) = self.tab_of(web_view) else {
+            return false;
+        };
+        self.active_tab() == Some(tab) || self.split_partner() == Some(tab)
+    }
+
+    /// Shows the held dialogs whose tabs are now shown, and cancels those whose tabs left this
+    /// window.
+    pub(crate) fn present_held_dialogs(&self) {
+        let mut ready = Vec::new();
+        let mut gone = Vec::new();
+        {
+            let mut held = self.ivars().held_dialogs.borrow_mut();
+            for dialog in std::mem::take(&mut *held) {
+                match dialog.web_view.load() {
+                    Some(w) if self.shows_web_view(&w) => ready.push(dialog),
+                    Some(w) if self.tab_of(&w).is_some() => held.push(dialog),
+                    _ => gone.push(dialog),
+                }
+            }
+        }
+        for held in gone {
+            held.dialog.cancel();
+        }
+        for held in ready {
+            self.present_page_dialog(&held.host, &held.message, held.dialog);
+        }
+    }
+
+    /// Cancels the held dialogs of `web_view` (closed or moving to another page), and of web
+    /// views that are gone.
+    pub(crate) fn cancel_held_dialogs(&self, web_view: &WKWebView) {
+        let cancelled: Vec<HeldDialog> = {
+            let mut held = self.ivars().held_dialogs.borrow_mut();
+            let (cancelled, kept) = std::mem::take(&mut *held).into_iter().partition(|d| {
+                d.web_view
+                    .load()
+                    .is_none_or(|w| crate::ui::is_same_object(&*w, web_view))
+            });
+            *held = kept;
+            cancelled
+        };
+        for held in cancelled {
+            held.dialog.cancel();
+        }
+    }
+
+    fn present_page_dialog(&self, host: &str, message: &NSString, dialog: PageDialog) {
+        match dialog {
+            PageDialog::Alert(done) => self.present_alert(host, message, done),
+            PageDialog::Confirm(done) => self.present_confirm(host, message, done),
+            PageDialog::Prompt { default_text, done } => {
+                self.present_text_input(host, message, default_text.as_deref(), done);
+            }
+        }
+    }
+
+    fn present_alert(&self, host: &str, message: &NSString, done: RcBlock<dyn Fn()>) {
         self.alert_sheet(
+            host,
             &message.to_string(),
             &[tr!("privacy-ok")],
             None,
@@ -41,15 +198,16 @@ impl WindowController {
         );
     }
 
-    pub(crate) fn present_confirm(&self, message: &NSString, done: RcBlock<dyn Fn(Bool)>) {
+    fn present_confirm(&self, host: &str, message: &NSString, done: RcBlock<dyn Fn(Bool)>) {
         let buttons = [tr!("privacy-ok"), tr!("privacy-cancel")];
-        self.alert_sheet(&message.to_string(), &buttons, None, move |ok| {
+        self.alert_sheet(host, &message.to_string(), &buttons, None, move |ok| {
             done.call((Bool::new(ok),));
         });
     }
 
-    pub(crate) fn present_text_input(
+    fn present_text_input(
         &self,
+        host: &str,
         prompt: &NSString,
         default_text: Option<&NSString>,
         done: RcBlock<dyn Fn(*mut NSString)>,
@@ -69,6 +227,7 @@ impl WindowController {
         ));
         let field_for_handler = field.clone();
         self.alert_sheet(
+            host,
             &prompt.to_string(),
             &[tr!("privacy-ok"), tr!("privacy-cancel")],
             Some(&field),
@@ -202,6 +361,7 @@ impl WindowController {
             &message,
             &[tr!("privacy-login"), tr!("privacy-cancel")],
             Some((&fields, focus)),
+            Grant::No,
             move |ok| {
                 if ok {
                     let credential = NSURLCredential::credentialWithUser_password_persistence(
@@ -248,6 +408,7 @@ impl WindowController {
             },
             &[tr!("privacy-allow"), tr!("privacy-deny")],
             None,
+            Grant::Yes,
             done,
         );
     }
@@ -266,54 +427,69 @@ impl WindowController {
             &tr!("privacy-notification-request-message"),
             &[tr!("privacy-allow"), tr!("privacy-deny")],
             None,
+            Grant::Yes,
             done,
         );
     }
 
-    /// Shows an NSAlert sheet and calls `on_close(first button pressed)` when it closes.
+    /// Shows a page dialog's NSAlert sheet, titled with the calling frame's `host`, and calls
+    /// `on_close(first button pressed)` when it closes.
     fn alert_sheet(
         &self,
+        host: &str,
         message: &str,
         buttons: &[impl AsRef<str>],
         accessory: Option<&NSView>,
         on_close: impl Fn(bool) + 'static,
     ) {
         self.alert_sheet_titled(
-            &tr!("privacy-page-alert-title"),
+            &page_dialog_title(host),
             message,
             buttons,
             accessory.map(|view| (view, view)),
+            Grant::No,
             on_close,
         );
     }
 
     /// Like `alert_sheet`, with a title; `accessory` is the accessory view and the view to focus.
+    /// With `Grant::Yes`, the first button grants something and Return does not press it.
     fn alert_sheet_titled(
         &self,
         title: &str,
         message: &str,
         buttons: &[impl AsRef<str>],
         accessory: Option<(&NSView, &NSView)>,
+        grant: Grant,
         on_close: impl Fn(bool) + 'static,
     ) {
         let alert = NSAlert::new(self.mtm());
         alert.setAlertStyle(NSAlertStyle::Informational);
         alert.setMessageText(&ns(title));
         alert.setInformativeText(&ns(message));
+        let mut added = Vec::new();
         for (index, title) in buttons.iter().enumerate() {
             let button = alert.addButtonWithTitle(&ns(title.as_ref()));
             // Esc for the second button (Cancel / Deny); AppKit only assigns it for English "Cancel".
             if index == 1 {
                 button.setKeyEquivalent(&ns("\u{1b}"));
             }
+            added.push(button);
         }
         if let Some((accessory, focus)) = accessory {
             alert.setAccessoryView(Some(accessory));
             alert.layout();
             alert.window().setInitialFirstResponder(Some(focus));
         }
+        let keys = match (grant, added.as_slice()) {
+            (Grant::Yes, [allow, deny, ..]) => {
+                Some(crate::ui::no_default_button(&alert, allow, deny, deny))
+            }
+            _ => None,
+        };
 
         self.present_alert_sheet(&alert, move |response| {
+            let _ = &keys;
             on_close(response == NSAlertFirstButtonReturn);
         });
     }
@@ -351,5 +527,23 @@ pub(crate) fn forwarding_target<T: objc2::Message>(
     match unsafe { Retained::retain(target.cast::<T>()) } {
         Some(target) => target,
         None => object.retain(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dialogs_of_hidden_tabs_wait() {
+        assert!(!holds_dialog(DialogTab::Shown));
+        assert!(holds_dialog(DialogTab::Hidden));
+        assert!(!holds_dialog(DialogTab::AgentOperated), "as before");
+    }
+
+    #[test]
+    fn dialog_titles_name_the_host() {
+        assert!(page_dialog_title("example.com").contains("example.com"));
+        assert_eq!(page_dialog_title(""), tr!("privacy-page-alert-title"));
     }
 }

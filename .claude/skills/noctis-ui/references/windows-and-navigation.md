@@ -393,6 +393,8 @@ stays where it is when the user moved it out of the closing view.
 
 Page dialogs and the HTTP login sheet (`prompts.rs`, `alert_sheet_titled`) take the accessory view together with the
 view to focus: the login sheet focuses the user name field, or the password field when a user name is filled in.
+Page dialogs are titled with the calling frame's host (`privacy-page-alert-title-host`) and wait in `held_dialogs` while their tab is not shown (`present_held_dialogs`, `cancel_held_dialogs`).
+Permission sheets (camera, microphone, location, notifications) pass `Grant::Yes`, which uses `ui::no_default_button`.
 
 While a browser window shows a sheet, `NoctisApplication` (`app.rs`) hides every responder outside the sheet from
 `targetForAction:to:from:` and `sendAction:to:from:` (`sheet_gate.rs`): menu items other than editing and Quit are disabled and

@@ -48,6 +48,7 @@ privacy-clear-downloads-option = 下載列表
 privacy-clear-all-time = 全部
 
 privacy-page-alert-title = 來自此頁面的訊息
+privacy-page-alert-title-host = 來自「{ $host }」的訊息
 privacy-login = 登入
 privacy-login-title = 登入 { $host }
 privacy-login-user-name = 使用者名稱

@@ -816,6 +816,7 @@ impl WindowController {
         if self.ivars().split.get().is_some() {
             self.layout_content();
         }
+        self.present_held_dialogs();
         save_all_sessions();
     }
 

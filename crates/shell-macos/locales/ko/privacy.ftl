@@ -48,6 +48,7 @@ privacy-clear-downloads-option = 다운로드 목록
 privacy-clear-all-time = 전체
 
 privacy-page-alert-title = 이 페이지의 메시지
+privacy-page-alert-title-host = ‘{ $host }’의 메시지
 privacy-login = 로그인
 privacy-login-title = { $host }에 로그인
 privacy-login-user-name = 사용자 이름

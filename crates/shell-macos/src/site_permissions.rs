@@ -139,6 +139,13 @@ pub(crate) fn set_deny_by_default(permission: Permission, deny: bool) {
     );
 }
 
+/// Whether decisions for an `origin_key` may be saved and reused: not for origins without a host
+/// (opaque origins such as sandboxed pages, which all share one key, and local files).
+pub(crate) fn is_rememberable(key: &str) -> bool {
+    key.split_once("://")
+        .is_some_and(|(_, rest)| !rest.is_empty() && !rest.starts_with(':'))
+}
+
 /// e.g. `https://example.com`, with `:8080` appended for non-default ports.
 pub(crate) fn origin_key(origin: &WKSecurityOrigin) -> String {
     let origin = forwarding_target(origin, sel!(host));
@@ -398,4 +405,18 @@ fn save(holder: &Holder) {
         json!({ "decisions": decisions, "lastUsed": permissions.last_used })
     });
     crate::profile::write_json(&path, FORMAT_VERSION, &data);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn origins_without_a_host_are_not_remembered() {
+        assert!(is_rememberable("https://example.com"));
+        assert!(is_rememberable("http://localhost:8080"));
+        assert!(!is_rememberable("://"), "opaque origin");
+        assert!(!is_rememberable("file://"), "local file");
+        assert!(!is_rememberable("https://:443"));
+    }
 }

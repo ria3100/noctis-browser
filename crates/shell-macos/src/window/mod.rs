@@ -505,6 +505,8 @@ pub(crate) struct Ivars {
     find_generation: Cell<u64>,
     /// Web views loading the blocked-port error page, which has the same URL and must be let through.
     blocked_port_pages: RefCell<Vec<Retained<WKWebView>>>,
+    /// Page dialogs of tabs not shown, waiting for their tab (`present_held_dialogs`).
+    pub(crate) held_dialogs: RefCell<Vec<crate::prompts::HeldDialog>>,
 }
 
 define_class!(
@@ -968,6 +970,7 @@ define_class!(
         #[unsafe(method(webView:didCommitNavigation:))]
         fn did_commit_navigation(&self, web_view: &WKWebView, navigation: Option<&WKNavigation>) {
             security::navigation_changed(web_view, navigation);
+            self.cancel_held_dialogs(web_view);
             crate::page_url::did_commit(web_view);
             self.forget_restoring_on_commit(web_view, navigation);
             reader::page_committed_for_reader(web_view);
@@ -994,6 +997,7 @@ define_class!(
             navigation: Option<&WKNavigation>,
         ) {
             security::navigation_changed(web_view, navigation);
+            self.cancel_held_dialogs(web_view);
         }
 
         #[unsafe(method(webView:didFinishNavigation:))]
@@ -1062,35 +1066,41 @@ define_class!(
         #[unsafe(method(webView:runJavaScriptAlertPanelWithMessage:initiatedByFrame:completionHandler:))]
         fn run_alert(
             &self,
-            _web_view: &WKWebView,
+            web_view: &WKWebView,
             message: &NSString,
-            _frame: &objc2_web_kit::WKFrameInfo,
+            frame: &objc2_web_kit::WKFrameInfo,
             completion_handler: &block2::DynBlock<dyn Fn()>,
         ) {
-            self.present_alert(message, completion_handler.copy());
+            let dialog = crate::prompts::PageDialog::Alert(completion_handler.copy());
+            self.page_dialog(web_view, frame, message, dialog);
         }
 
         #[unsafe(method(webView:runJavaScriptConfirmPanelWithMessage:initiatedByFrame:completionHandler:))]
         fn run_confirm(
             &self,
-            _web_view: &WKWebView,
+            web_view: &WKWebView,
             message: &NSString,
-            _frame: &objc2_web_kit::WKFrameInfo,
+            frame: &objc2_web_kit::WKFrameInfo,
             completion_handler: &block2::DynBlock<dyn Fn(objc2::runtime::Bool)>,
         ) {
-            self.present_confirm(message, completion_handler.copy());
+            let dialog = crate::prompts::PageDialog::Confirm(completion_handler.copy());
+            self.page_dialog(web_view, frame, message, dialog);
         }
 
         #[unsafe(method(webView:runJavaScriptTextInputPanelWithPrompt:defaultText:initiatedByFrame:completionHandler:))]
         fn run_text_input(
             &self,
-            _web_view: &WKWebView,
+            web_view: &WKWebView,
             prompt: &NSString,
             default_text: Option<&NSString>,
-            _frame: &objc2_web_kit::WKFrameInfo,
+            frame: &objc2_web_kit::WKFrameInfo,
             completion_handler: &block2::DynBlock<dyn Fn(*mut NSString)>,
         ) {
-            self.present_text_input(prompt, default_text, completion_handler.copy());
+            let dialog = crate::prompts::PageDialog::Prompt {
+                default_text: default_text.map(|t| NSString::from_str(&t.to_string())),
+                done: completion_handler.copy(),
+            };
+            self.page_dialog(web_view, frame, prompt, dialog);
         }
 
         #[unsafe(method(webView:requestMediaCapturePermissionForOrigin:initiatedByFrame:type:decisionHandler:))]
@@ -1250,6 +1260,12 @@ define_class!(
                 return;
             };
             let key = site_permissions::origin_key(origin);
+            // Notification permission is looked up by origin when a notification is shown, so an
+            // origin without a host, whose decision is not stored, cannot be given it.
+            if !site_permissions::is_rememberable(&key) {
+                done.call((objc2::runtime::Bool::NO,));
+                return;
+            }
             site_permissions::touch(&profile, &key);
             if let Some(allowed) = site_permissions::get(&profile, Permission::Notifications, &key) {
                 done.call((objc2::runtime::Bool::new(allowed),));
@@ -3467,6 +3483,7 @@ impl WindowController {
         web_view.removeFromSuperview();
         crate::swipe::notify(web_view, &crate::swipe::Event::Closed);
         security::forget(web_view);
+        self.cancel_held_dialogs(web_view);
         crate::https_only::forget(web_view);
         crate::notifications::forget_page(web_view);
         self.ivars()
@@ -3503,7 +3520,15 @@ impl WindowController {
         let denied_by_default = permissions
             .iter()
             .any(|p| site_permissions::deny_by_default(*p));
-        let Some(DataScope::Profile(profile)) = self.data_scope_of(web_view) else {
+        let key = site_permissions::origin_key(origin);
+        // Private windows, and origins without a host, ask every time and store nothing.
+        let profile = match self.data_scope_of(web_view) {
+            Some(DataScope::Profile(profile)) if site_permissions::is_rememberable(&key) => {
+                Some(profile)
+            }
+            _ => None,
+        };
+        let Some(profile) = profile else {
             if denied_by_default {
                 done(false);
             } else {
@@ -3511,7 +3536,6 @@ impl WindowController {
             }
             return;
         };
-        let key = site_permissions::origin_key(origin);
         site_permissions::touch(&profile, &key);
         let saved: Vec<Option<bool>> = permissions
             .iter()

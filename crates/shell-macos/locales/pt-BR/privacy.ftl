@@ -48,6 +48,7 @@ privacy-clear-downloads-option = Lista de downloads
 privacy-clear-all-time = Tudo
 
 privacy-page-alert-title = Mensagem desta página
+privacy-page-alert-title-host = Mensagem de “{ $host }”
 privacy-login = Iniciar Sessão
 privacy-login-title = Iniciar sessão em { $host }
 privacy-login-user-name = Nome de usuário

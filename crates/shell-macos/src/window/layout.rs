@@ -163,6 +163,10 @@ impl WindowController {
         }
         self.layout_approval_bar(page);
         self.layout_copy_notice(page);
+        // A tab that joined Split View is shown now.
+        if ivars.split.get().is_some() && !ivars.held_dialogs.borrow().is_empty() {
+            self.present_held_dialogs();
+        }
     }
 
     /// Places tab containers and web views to fit the page panel (`page`). Re-applied every time

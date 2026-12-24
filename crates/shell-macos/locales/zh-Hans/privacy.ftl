@@ -48,6 +48,7 @@ privacy-clear-downloads-option = 下载列表
 privacy-clear-all-time = 全部
 
 privacy-page-alert-title = 来自此页面的消息
+privacy-page-alert-title-host = 来自“{ $host }”的消息
 privacy-login = 登录
 privacy-login-title = 登录 { $host }
 privacy-login-user-name = 用户名
