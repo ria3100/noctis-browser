@@ -133,7 +133,7 @@ impl HostElidingLabel {
 
 /// Byte index in `host` (which may end with a port) where its registrable domain starts, roughly:
 /// the last two labels, or three for a short second-level label under a country code (`co.uk`).
-fn registrable_start(host: &str) -> usize {
+pub(super) fn registrable_start(host: &str) -> usize {
     let name = &host[..host.rfind(':').unwrap_or(host.len())];
     let dots: Vec<usize> = name.match_indices('.').map(|(i, _)| i).collect();
     let labels: Vec<&str> = name.split('.').collect();

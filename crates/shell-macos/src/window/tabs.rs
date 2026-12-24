@@ -929,17 +929,41 @@ impl WindowController {
         }
         if self.settings_visible() {
             self.show_settings_address();
-        } else if let Some(address_bar) = self.ivars().address_bar.get()
-            && (address_text == AddressText::Replace || address_bar.currentEditor().is_none())
-        {
-            let url = crate::page_url::shown(&web_view)
-                .filter(|s| s != "about:blank")
-                .unwrap_or_default();
-            address_bar.setStringValue(&NSString::from_str(&crate::ui::display_text(&url)));
+        } else if address_text == AddressText::Replace {
+            self.set_address_text(&web_view);
+        } else {
+            self.show_page_address();
         }
         self.refresh_bookmark_button();
         self.refresh_security_button();
         self.refresh_split_address();
+    }
+
+    /// Shows the active page's address in the address bar unless it is being edited (editing
+    /// ended without loading puts the page's address back).
+    pub(crate) fn show_page_address(&self) {
+        if self.settings_visible()
+            || self
+                .ivars()
+                .address_bar
+                .get()
+                .is_none_or(|bar| bar.currentEditor().is_some())
+        {
+            return;
+        }
+        if let Some(web_view) = self.active_web_view() {
+            self.set_address_text(&web_view);
+        }
+    }
+
+    fn set_address_text(&self, web_view: &WKWebView) {
+        let Some(address_bar) = self.ivars().address_bar.get() else {
+            return;
+        };
+        let url = crate::page_url::shown(web_view)
+            .filter(|s| s != "about:blank")
+            .unwrap_or_default();
+        address_bar.setStringValue(&NSString::from_str(&crate::ui::display_text(&url)));
     }
 
     pub(crate) fn show_error_page(&self, web_view: &WKWebView, error: &NSError) {

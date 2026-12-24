@@ -716,6 +716,9 @@ define_class!(
                 && self.is_address_bar(&control)
             {
                 self.hide_suggestions();
+                // After Return's action or a suggestion's load has run, so it shows their address.
+                let this = self.retain();
+                crate::cocoa::after(0.0, move || this.show_page_address());
             }
         }
 

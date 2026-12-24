@@ -95,6 +95,38 @@ fn matches_words(typed: &str, haystack: &str) -> bool {
 
 /// The site, or the rest of the URL, that `typed` is the start of, for inline completion.
 /// Completes to the host while `typed` has no path, else to the whole URL.
+/// The inline completion of `typed` from the first of `urls` that completes it. While a host is
+/// typed, none when it already is the host of one of them, so that a longer host that only starts
+/// with it is never put in its place.
+pub(super) fn inline_completion<'a>(
+    typed: &str,
+    urls: impl Iterator<Item = &'a str> + Clone,
+) -> Option<String> {
+    let typed_host = typed.to_lowercase();
+    let typed_host = typed_host.trim_end_matches('/');
+    let typed_host = typed_host
+        .strip_prefix("https://")
+        .or_else(|| typed_host.strip_prefix("http://"))
+        .unwrap_or(typed_host);
+    let is_typed_host = |url: &str| {
+        let Ok(url) = Url::parse(url) else {
+            return false;
+        };
+        url.host_str()
+            .is_some_and(|host| host == typed_host || host.strip_prefix("www.") == Some(typed_host))
+    };
+    if !typed_host.contains('/') && urls.clone().any(is_typed_host) {
+        return None;
+    }
+    urls.into_iter().find_map(|url| completion(typed, url))
+}
+
+/// Whether completing a typed host (`typed`, no path yet) to `host` stays on the site being
+/// typed: once a dot is typed, the host's registrable domain has to start within the typed text.
+fn stays_on_typed_site(typed: &str, host: &str) -> bool {
+    !typed.contains('.') || super::address_bar::registrable_start(host) < typed.len()
+}
+
 pub(super) fn completion(typed: &str, url: &str) -> Option<String> {
     if typed.is_empty() || typed.contains(char::is_whitespace) {
         return None;
@@ -111,6 +143,17 @@ pub(super) fn completion(typed: &str, url: &str) -> Option<String> {
     candidates.into_iter().flatten().find_map(|candidate| {
         if !candidate.to_lowercase().starts_with(&lower) || candidate.len() <= typed.len() {
             return None;
+        }
+        let scheme = ["https://", "http://"]
+            .into_iter()
+            .find(|scheme| lower.starts_with(scheme))
+            .map_or(0, str::len);
+        let (typed_rest, candidate_rest) = (lower.get(scheme..)?, candidate.get(scheme..)?);
+        if !typed_rest.contains('/') {
+            let host = &candidate_rest[..candidate_rest.find('/').unwrap_or(candidate_rest.len())];
+            if !stays_on_typed_site(typed_rest, host) {
+                return None;
+            }
         }
         let host_end = candidate
             .find('/')
@@ -200,10 +243,13 @@ impl WindowController {
             );
         }
         if grew {
-            let completed = items
-                .iter()
-                .filter(|e| e.kind != Kind::Search)
-                .find_map(|e| completion(&typed, &e.text));
+            let completed = inline_completion(
+                &typed,
+                items
+                    .iter()
+                    .filter(|e| e.kind != Kind::Search)
+                    .map(|e| e.text.as_str()),
+            );
             if let Some(completed) = completed {
                 let start = typed.encode_utf16().count();
                 let end = completed.encode_utf16().count();
@@ -520,7 +566,7 @@ mod tests {
         assert!(super::new_tab_activation(F::empty()).is_none());
     }
 
-    use super::{Kind, NewTabEntry, SearchEngine, completion, new_tab_entry};
+    use super::{Kind, NewTabEntry, SearchEngine, completion, inline_completion, new_tab_entry};
 
     fn open(url: &str) -> NewTabEntry {
         NewTabEntry::Open(url::Url::parse(url).unwrap())
@@ -587,5 +633,59 @@ mod tests {
         );
         assert_eq!(completion("example.com", "https://example.com/"), None);
         assert_eq!(completion("foo bar", "https://foo.com/"), None);
+    }
+
+    #[test]
+    fn completes_only_within_the_typed_site() {
+        assert_eq!(
+            completion("github.co", "https://github.com/").as_deref(),
+            Some("github.com")
+        );
+        assert_eq!(
+            completion("github.com", "https://github.com.evil.io/"),
+            None
+        );
+        assert_eq!(
+            completion("github.com", "https://github.com.au/").as_deref(),
+            Some("github.com.au")
+        );
+        assert_eq!(completion("a.b", "https://a.bc.example.com/"), None);
+        assert_eq!(
+            completion("mail.goo", "https://mail.google.com/").as_deref(),
+            Some("mail.google.com")
+        );
+        assert_eq!(
+            completion("https://github.com", "https://github.com.evil.io/"),
+            None
+        );
+        assert_eq!(
+            completion("git", "https://github.com.evil.io/").as_deref(),
+            Some("github.com.evil.io"),
+            "no dot typed yet"
+        );
+    }
+
+    #[test]
+    fn a_typed_host_that_is_listed_is_not_completed() {
+        let urls = ["https://github.company.example/", "https://github.com/"];
+        assert_eq!(inline_completion("github.com", urls.into_iter()), None);
+        assert_eq!(
+            inline_completion("github.co", urls.into_iter()).as_deref(),
+            Some("github.company.example")
+        );
+        let urls = ["https://example.org/", "https://www.exam.com/"];
+        assert_eq!(
+            inline_completion("exam.com", urls.into_iter()),
+            None,
+            "www."
+        );
+        assert_eq!(
+            inline_completion("exam", urls.into_iter()).as_deref(),
+            Some("example.org")
+        );
+        assert_eq!(
+            inline_completion("github.com/a", ["https://github.com/abc"].into_iter()).as_deref(),
+            Some("github.com/abc")
+        );
     }
 }
