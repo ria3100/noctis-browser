@@ -102,6 +102,14 @@ agent-risk-script-code = { $length ->
        *[other] Script ({ $length } caracteres):
     }
 agent-risk-network-mock = Cambiar las solicitudes o respuestas de las URL que coinciden con { $url } (se aplica en todos los sitios que visite la pestaña)
+agent-risk-mock-only-method = Solo solicitudes { $method }
+agent-risk-mock-only-body = Solo solicitudes cuyo cuerpo coincide con { $pattern }
+agent-risk-mock-response-stage = Después de que responda el servidor, sustituyendo la respuesta real
+agent-risk-mock-fail = Hacerlas fallar con un error de red ({ $error })
+agent-risk-mock-status = Responder con el estado { $status }
+agent-risk-mock-content-type = Tipo de contenido: { $kind }
+agent-risk-mock-response-headers = Encabezados de respuesta:
+agent-risk-mock-response-body = Cuerpo de la respuesta (la página lo recibe como si lo enviara el sitio):
 agent-risk-mock-file = Responder con el contenido de { $path } de la carpeta de trabajo, que recibe la página
 agent-risk-mock-redirect = Enviarlas a { $url } en su lugar
 agent-risk-mock-method = Cambiar su método a { $method }
