@@ -70,7 +70,8 @@ impl WindowController {
                 this.show_inline_explanation(&view, &selection);
             }
         });
-        web_view.evaluate_script(crate::scripts::SELECTION, Some(&completion));
+        // The page cannot replace getSelection in the client world.
+        web_view.evaluate_in_client_world(crate::scripts::SELECTION, Some(&completion));
     }
 
     fn show_inline_explanation(&self, web_view: &WKWebView, selection: &Selection) {
@@ -225,7 +226,12 @@ impl WindowController {
             .map(|line| format!("> {line}"))
             .collect::<Vec<_>>()
             .join("\n");
-        self.ask_ai_about_page(Some(&tr!("agent-explain-chat-prompt", quote = quoted)));
+        let shown = tr!("agent-explain-chat-prompt", quote = quoted.as_str());
+        let sent = tr!(
+            "agent-explain-chat-prompt",
+            quote = noctis_agent::mcp::mark_untrusted(&quoted)
+        );
+        self.ask_ai_about_page_as(Some((&shown, &sent)));
     }
 }
 

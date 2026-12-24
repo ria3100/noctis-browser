@@ -475,6 +475,12 @@ pub(crate) fn has_pending_approval(id: SessionId) -> bool {
 /// Sends a user message, launching the agent if stopped (resuming any conversation).
 /// `tabs` are attached tabs; only those in the session's space are passed on, by ID, title and URL.
 pub(crate) fn send_prompt(id: SessionId, text: &str, tabs: &[TabKey]) {
+    send_prompt_as(id, text, text, tabs);
+}
+
+/// Sends `sent` to the agent, showing `shown` as the user's message (the same text without the
+/// untrusted-content marks around page text).
+pub(crate) fn send_prompt_as(id: SessionId, shown: &str, sent: &str, tabs: &[TabKey]) {
     if with_session(id, |s| s.kind == AgentKind::External).unwrap_or(true) {
         return;
     }
@@ -485,11 +491,11 @@ pub(crate) fn send_prompt(id: SessionId, text: &str, tabs: &[TabKey]) {
     let first = with_session(id, |s| s.transcript.is_empty()).unwrap_or(false);
     let change = with_session(id, |s| {
         s.transcript.push(Item::User {
-            text: text.to_owned(),
+            text: shown.to_owned(),
             tabs: attached.iter().map(|t| t.title.clone()).collect(),
         })
     });
-    let prompt = exec::prompt_with_tabs(text, &attached);
+    let prompt = exec::prompt_with_tabs(sent, &attached);
     let text = prompt.as_str();
     if let Some(change) = change {
         notify(Update::Changed(id, change));

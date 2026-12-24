@@ -854,14 +854,18 @@ impl ChatPanel {
 
     /// Summarize-page and ask-about-page actions. Sends `prompt` immediately if given; otherwise attaches
     /// the tab and focuses the input.
-    pub(crate) fn ask_about_tab(&self, key: u64, space: &SpaceId, prompt: Option<&str>) {
-        self.ask_with_tabs(&[key], space, prompt.unwrap_or_default(), prompt.is_some());
+    /// `prompt` is the text shown and the text sent; they differ when page text in it is marked
+    /// as untrusted for the agent.
+    pub(crate) fn ask_about_tab(&self, key: u64, space: &SpaceId, prompt: Option<(&str, &str)>) {
+        let (text, sent) = prompt.unwrap_or_default();
+        self.ask_with_tabs(&[key], space, (text, sent), prompt.is_some());
     }
 
     /// Asks with tabs `keys` in the shown conversation (creating a Claude Code one if none). If `send`, sends
-    /// immediately (or leaves it in the input while replying); otherwise puts `text` in the input, attaches the
-    /// tabs and focuses the input.
-    fn ask_with_tabs(&self, keys: &[u64], space: &SpaceId, text: &str, send: bool) {
+    /// immediately the second text of `prompt`, showing the first (or leaves the first in the input while
+    /// replying); otherwise puts the first in the input, attaches the tabs and focuses the input.
+    fn ask_with_tabs(&self, keys: &[u64], space: &SpaceId, prompt: (&str, &str), send: bool) {
+        let (text, for_agent) = prompt;
         let sessions = agent::sessions();
         let usable = |id: SessionId| {
             sessions
@@ -881,7 +885,7 @@ impl ChatPanel {
             self.show_session(Some(session));
         }
         if send && !text.is_empty() && !agent::is_busy(session) {
-            agent::send_prompt(session, text, keys);
+            agent::send_prompt_as(session, text, for_agent, keys);
             return;
         }
         if !text.is_empty() {
@@ -952,7 +956,7 @@ impl ChatPanel {
             return;
         };
         let send = prompt.delivery == PromptDelivery::Send;
-        self.ask_with_tabs(keys, &space, &prompt.text, send);
+        self.ask_with_tabs(keys, &space, (&prompt.text, &prompt.text), send);
     }
 
     /// Space for quick prompts: the active tab's space, else the window's.

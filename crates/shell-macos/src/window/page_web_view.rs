@@ -268,6 +268,12 @@ impl WindowController {
 
     /// Opens the chat with the active tab attached; sends `prompt` immediately if given.
     pub(crate) fn ask_ai_about_page(&self, prompt: Option<&str>) {
+        self.ask_ai_about_page_as(prompt.map(|text| (text, text)));
+    }
+
+    /// `ask_ai_about_page` with the text shown in the chat and the text sent to the agent, which
+    /// marks page text in it as untrusted.
+    pub(crate) fn ask_ai_about_page_as(&self, prompt: Option<(&str, &str)>) {
         if self.is_private() {
             return;
         }
@@ -307,12 +313,13 @@ impl WindowController {
                 .map(|line| format!("> {line}"))
                 .collect::<Vec<_>>()
                 .join("\n");
-            this.ask_ai_about_page(Some(&format!(
-                "{}\n\n{quoted}",
-                tr!("window-ai-explain-selection-prompt")
-            )));
+            let prompt = tr!("window-ai-explain-selection-prompt");
+            let shown = format!("{prompt}\n\n{quoted}");
+            let sent = format!("{prompt}\n\n{}", noctis_agent::mcp::mark_untrusted(&quoted));
+            this.ask_ai_about_page_as(Some((&shown, &sent)));
         });
-        web_view.evaluate_script("String(window.getSelection() || '')", Some(&completion));
+        // The page cannot replace getSelection in the client world.
+        web_view.evaluate_in_client_world("String(window.getSelection() || '')", Some(&completion));
     }
 }
 
