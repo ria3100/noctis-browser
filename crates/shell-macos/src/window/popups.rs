@@ -14,7 +14,7 @@ use objc2_foundation::{NSString, NSURLRequest};
 use objc2_web_kit::{WKNavigationAction, WKWebView};
 
 use super::{TabId, WindowController};
-use crate::cocoa::{TargetAction, WebViewExt, menu_item, set_represented_object};
+use crate::cocoa::{TargetAction, menu_item, set_represented_object};
 use crate::site_permissions::{self, Permission};
 
 pub(super) const POPUP_BLOCKED_SYMBOL: &str = "rectangle.on.rectangle.slash";
@@ -221,7 +221,7 @@ impl WindowController {
             super::Activation::Foreground,
             noctis_core::tab_layout::Placement::End,
         );
-        web_view.load_request(&request);
+        crate::page_url::load_request_for_user(&web_view, &request);
     }
 
     /// Allows the active page's site to open pop-ups from now on.
