@@ -91,7 +91,8 @@ pub(crate) use browser_import::{
     detect_sources, import_everything, open_full_disk_access, source_name,
 };
 pub(crate) use downloads_page::{
-    download_web_view, downloads_changed, profile_download_web_view, store_download_web_view,
+    download_web_view, downloads_changed, forget_hidden_download_view, profile_download_web_view,
+    store_download_web_view,
 };
 pub(crate) use new_tab_page::shortcuts_changed;
 pub(crate) use recipes::{

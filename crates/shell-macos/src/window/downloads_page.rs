@@ -456,7 +456,8 @@ fn render(web_view: &WKWebView, page: &DownloadsPage) {
 }
 
 thread_local! {
-    /// Hidden web views for downloads of profiles with no open tab, kept for the downloads.
+    /// Hidden web views for downloads of profiles with no open tab, kept while the profile has
+    /// downloads going on.
     static HIDDEN_DOWNLOAD_VIEWS: RefCell<HashMap<ProfileId, Retained<WKWebView>>> =
         RefCell::new(HashMap::new());
 }
@@ -541,6 +542,18 @@ pub(crate) fn downloads_changed() {
     for controller in &controllers {
         controller.refresh_downloads_button();
     }
+    let in_use = downloads::manager(mtm).profiles_in_use();
+    HIDDEN_DOWNLOAD_VIEWS.with(|views| {
+        views
+            .borrow_mut()
+            .retain(|profile, _| in_use.contains(profile));
+    });
+}
+
+/// Drops the hidden web view kept for `profile`'s downloads, so its data store can be removed.
+pub(crate) fn forget_hidden_download_view(profile: &ProfileId) {
+    let view = HIDDEN_DOWNLOAD_VIEWS.with(|views| views.borrow_mut().remove(profile));
+    drop(view);
 }
 
 impl WindowController {

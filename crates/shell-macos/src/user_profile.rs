@@ -136,6 +136,7 @@ pub(crate) fn remove_space(space: &SpaceId) {
 /// Closes and forgets what is open for the profile, deletes its folder (history, bookmarks, site
 /// icons, site permissions, blocking exceptions), then its WebKit data store and extension state.
 pub(crate) fn remove_profile(mtm: MainThreadMarker, profile: &ProfileId) {
+    crate::window::forget_hidden_download_view(profile);
     crate::webkit::forget_profile_configuration(profile);
     crate::extensions::forget_profile(profile);
     crate::library::forget_profile(profile);

@@ -234,6 +234,8 @@ struct Item {
     /// Paused by a network error and waiting for an automatic retry.
     retrying: bool,
     pausing: Pausing,
+    /// Handed to WebKit to resume, until the download is attached again.
+    resuming: bool,
 }
 
 /// A pause waiting for WebKit to hand over the resume data.
@@ -553,6 +555,7 @@ impl DownloadManager {
                     resume_data,
                     auto_retries: 0,
                     retrying: false,
+                    resuming: false,
                     pausing: Pausing::No,
                 }
             })
@@ -607,6 +610,7 @@ impl DownloadManager {
             resume_data: None,
             auto_retries: 0,
             retrying: false,
+            resuming: false,
             pausing: Pausing::No,
         });
         self.ensure_timer();
@@ -819,6 +823,7 @@ impl DownloadManager {
                     return None;
                 }
                 item.retrying = false;
+                item.resuming = item.resume_data.is_some();
                 Some(
                     item.resume_data
                         .clone()
@@ -834,6 +839,7 @@ impl DownloadManager {
             return;
         };
         let Some(web_view) = web_view_for(scope.as_ref(), private, trigger) else {
+            self.with_item(id, |item| item.resuming = false);
             return;
         };
         let block = RcBlock::new(move |download: NonNull<WKDownload>| {
@@ -892,6 +898,7 @@ impl DownloadManager {
         // SAFETY: `self` is the shared DownloadManager, never freed before exit, so the weak delegate reference never dangles.
         unsafe { download.setDelegate(Some(ProtocolObject::from_ref(self))) };
         let attached = self.with_item(id, |item| {
+            item.resuming = false;
             if !matches!(
                 item.record.state,
                 State::Starting | State::Paused | State::Failed
@@ -922,6 +929,22 @@ impl DownloadManager {
         if self.with_item(id, |item| item.retrying) == Some(true) {
             self.resume_with(id, Trigger::Automatic);
         }
+    }
+
+    /// Profiles whose downloads are going on or about to (starting, running, being resumed).
+    pub(crate) fn profiles_in_use(&self) -> Vec<ProfileId> {
+        self.ivars()
+            .items
+            .borrow()
+            .iter()
+            .filter(|item| {
+                item.download.is_some() || item.resuming || item.record.state == State::Starting
+            })
+            .filter_map(|item| match &item.scope {
+                Some(DownloadScope::Profile(profile)) => Some(profile.clone()),
+                _ => None,
+            })
+            .collect()
     }
 
     /// Running downloads from normal windows and from private windows. Downloads still waiting
