@@ -367,11 +367,15 @@ define_class!(
             _context: &WKWebExtensionContext,
             done: &DynBlock<dyn Fn(*mut ProtocolObject<dyn WKWebExtensionWindow>, *mut NSError)>,
         ) {
-            let window = open_window(controller, configuration);
-            let pointer = window
-                .as_ref()
-                .map_or(std::ptr::null_mut(), |w| Retained::as_ptr(w).cast_mut());
-            done.call((pointer, std::ptr::null_mut()));
+            match open_window(controller, configuration) {
+                Ok(window) => {
+                    done.call((Retained::as_ptr(&window).cast_mut(), std::ptr::null_mut()));
+                }
+                Err(reason) => {
+                    let error = extension_error(reason);
+                    done.call((std::ptr::null_mut(), Retained::as_ptr(&error).cast_mut()));
+                }
+            }
         }
 
         #[unsafe(method(webExtensionController:openOptionsPageForExtensionContext:completionHandler:))]
@@ -614,49 +618,59 @@ fn open_tab(
 }
 
 /// Opens a window requested by an extension, with its tabs in a space of the controller's profile.
+/// Opens a window for `windows.create`: private for the private windows' extensions, else in a
+/// space of the extension's own profile (the frontmost window's current one when it is of that
+/// profile). Returns why not, for the extension, when it can't.
 fn open_window(
     controller: &WKWebExtensionController,
     configuration: &WKWebExtensionWindowConfiguration,
-) -> Option<Retained<ProtocolObject<dyn WKWebExtensionWindow>>> {
-    let mtm = MainThreadMarker::new()?;
-    let key = extensions::scope_of_controller(controller);
-    let kind = if key == Some(DataScope::Private) {
-        WindowKind::Private
-    } else {
-        WindowKind::Normal
-    };
+) -> Result<Retained<ProtocolObject<dyn WKWebExtensionWindow>>, &'static str> {
+    let mtm = MainThreadMarker::new().ok_or("not on the main thread")?;
+    let key = extensions::scope_of_controller(controller).ok_or("no profile for the extension")?;
     // SAFETY: Reads the configuration WebKit passed in.
-    let urls = unsafe { configuration.tabURLs() };
+    let (urls, private) = unsafe { (configuration.tabURLs(), configuration.shouldBePrivate()) };
     let mut urls = urls
         .iter()
         .filter_map(|u| u.absoluteString())
         .filter_map(|s| url::Url::parse(&s.to_string()).ok());
-    // A new window's first tab is in the first space; another space's window replaces that tab.
-    // Of the profile's spaces, the frontmost window's current one is preferred.
-    let first = space::first_id();
-    let preferred = front_controller()
-        .and_then(|c| c.current_space())
-        .unwrap_or_else(|| first.clone());
-    let other_space = key
-        .and_then(|key| space::scope_for_data(&key, Some(&preferred)))
-        .filter(|scope| kind == WindowKind::Normal && scope.space() != Some(&first));
-    let Some(scope) = other_space else {
-        let window = crate::app::open_browser_window(mtm, None, urls.next(), kind);
+    if key == DataScope::Private {
+        let window = crate::app::open_browser_window(mtm, None, urls.next(), WindowKind::Private);
         for url in urls {
             window.add_tab(window.current_scope(), Some(&url));
         }
-        return Some(window_object(&window));
-    };
-    let window = crate::app::open_browser_window(mtm, None, None, kind);
-    let first_tab = window.active_tab();
-    window.add_tab(scope.clone(), urls.next().as_ref());
+        return Ok(window_object(&window));
+    }
+    if private {
+        return Err("this extension cannot open private windows");
+    }
+    let preferred = front_controller().and_then(|c| c.current_space());
+    let scope = space::scope_for_data(&key, preferred.as_ref())
+        .ok_or("the extension's profile has no space")?;
+    let space = scope
+        .space()
+        .ok_or("the extension's profile has no space")?;
+    let window = crate::app::open_browser_window_in_space(mtm, space, urls.next());
     for url in urls {
         window.add_tab(scope.clone(), Some(&url));
     }
-    if let Some(id) = first_tab {
-        window.close_tab_by_id(id);
+    Ok(window_object(&window))
+}
+
+/// An error for an extension's API call; its text is for the extension, not the user.
+fn extension_error(reason: &str) -> Retained<NSError> {
+    let value: Retained<objc2::runtime::AnyObject> =
+        Retained::into_super(Retained::into_super(NSString::from_str(reason)));
+    // SAFETY: Reads a constant defined by Foundation.
+    let key = unsafe { objc2_foundation::NSLocalizedDescriptionKey };
+    let info = objc2_foundation::NSDictionary::from_retained_objects(&[key], &[value]);
+    // SAFETY: The user info holds an NSString under NSLocalizedDescriptionKey, as expected.
+    unsafe {
+        NSError::errorWithDomain_code_userInfo(
+            &NSString::from_str("NoctisWebExtension"),
+            1,
+            Some(&info),
+        )
     }
-    Some(window_object(&window))
 }
 
 /// Asks in a sheet on the frontmost window when an extension requests permissions later.

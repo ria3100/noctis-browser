@@ -347,6 +347,25 @@ pub(crate) fn open_browser_window(
         .then(crate::window::front_normal_controller)
         .flatten()
         .and_then(|front| front.current_space());
+    open_window_starting_in(mtm, saved, url, kind, start)
+}
+
+/// A normal window that starts in `space`, with `url` as its first tab.
+pub(crate) fn open_browser_window_in_space(
+    mtm: MainThreadMarker,
+    space: &crate::space::SpaceId,
+    url: Option<Url>,
+) -> Retained<WindowController> {
+    open_window_starting_in(mtm, None, url, WindowKind::Normal, Some(space.clone()))
+}
+
+fn open_window_starting_in(
+    mtm: MainThreadMarker,
+    saved: Option<session::SavedWindow>,
+    url: Option<Url>,
+    kind: WindowKind,
+    start: Option<crate::space::SpaceId>,
+) -> Retained<WindowController> {
     let controller = WindowController::new(mtm, kind);
     register(&controller);
     if let Some(space) = start {
