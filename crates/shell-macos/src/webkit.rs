@@ -27,6 +27,13 @@ use crate::security;
 use crate::space::{DataScope, ProfileId, SpaceId};
 use crate::window::Activation;
 
+/// `WKNavigationAction.buttonNumber` of a click with the left button. It holds the button as a
+/// mask (left 1, right 2, middle 4), and 0 when no mouse button caused the navigation, as for
+/// clicks made by scripts.
+const LEFT_BUTTON: isize = 1;
+/// `WKNavigationAction.buttonNumber` of a click with the middle button.
+const MIDDLE_BUTTON: isize = 4;
+
 thread_local! {
     /// Per-profile configurations (including the data store), shared by all windows and spaces.
     static CONFIGURATIONS: RefCell<HashMap<ProfileId, Retained<WKWebViewConfiguration>>> =
@@ -486,8 +493,7 @@ pub(crate) fn link_new_tab_disposition(action: &WKNavigationAction) -> Option<Ac
         return None;
     }
     let flags = action.modifier_flags();
-    // buttonNumber: 0 left, 1 right, 2 middle.
-    let middle = action.button_number() == 2;
+    let middle = action.button_number() == MIDDLE_BUTTON;
     if !(flags.contains(NSEventModifierFlags::Command) || middle) {
         return None;
     }
@@ -498,11 +504,15 @@ pub(crate) fn link_new_tab_disposition(action: &WKNavigationAction) -> Option<Ac
     })
 }
 
-/// A plain ⇧-left-click on a link, which opens a preview.
+/// A plain ⇧-left-click on a link, which opens a preview. Clicks made by scripts have no button
+/// and do not.
 pub(crate) fn is_peek_click(action: &WKNavigationAction) -> bool {
-    let flags = action.modifier_flags();
     action.navigation_type() == WKNavigationType::LinkActivated
-        && action.button_number() == 0
+        && opens_peek(action.button_number(), action.modifier_flags())
+}
+
+fn opens_peek(button: isize, flags: NSEventModifierFlags) -> bool {
+    button == LEFT_BUTTON
         && flags.contains(NSEventModifierFlags::Shift)
         && !flags.intersects(
             NSEventModifierFlags::Command
@@ -599,6 +609,22 @@ pub(crate) fn blocked_port_of(action: &WKNavigationAction) -> Option<(Retained<N
 #[cfg(test)]
 mod tests {
     use objc2::AllocAnyThread;
+    use objc2_app_kit::NSEventModifierFlags;
+
+    use super::{LEFT_BUTTON, MIDDLE_BUTTON, opens_peek};
+
+    #[test]
+    fn only_a_real_shift_left_click_opens_a_preview() {
+        assert!(opens_peek(LEFT_BUTTON, NSEventModifierFlags::Shift));
+        assert!(!opens_peek(0, NSEventModifierFlags::Shift), "script click");
+        assert!(!opens_peek(MIDDLE_BUTTON, NSEventModifierFlags::Shift));
+        assert!(!opens_peek(LEFT_BUTTON, NSEventModifierFlags::empty()));
+        assert!(!opens_peek(
+            LEFT_BUTTON,
+            NSEventModifierFlags::Shift | NSEventModifierFlags::Command
+        ));
+    }
+
     use objc2::rc::Retained;
     use objc2_foundation::{NSDictionary, NSHTTPURLResponse, NSString, NSURL, NSURLResponse};
 
