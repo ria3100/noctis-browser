@@ -16,8 +16,8 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use block2::RcBlock;
-use objc2::MainThreadMarker;
 use objc2::rc::Retained;
+use objc2::{MainThreadMarker, Message};
 use objc2_foundation::{
     NSBundle, NSData, NSDictionary, NSError, NSOperationQueue, NSString, NSTimer, NSURL,
     NSURLResponse, NSURLSession, NSURLSessionConfiguration,
@@ -52,6 +52,15 @@ pub(crate) struct Pending {
 }
 
 impl Pending {
+    /// A Safari extension as its app installed it, for reviewing what it now requests.
+    pub(crate) fn in_place(path: &Path, extension: &WKWebExtension) -> Self {
+        Self {
+            source: Source::Safari,
+            path: path.to_owned(),
+            extension: extension.retain(),
+        }
+    }
+
     pub(crate) fn discard(self) {
         if self.source != Source::Safari {
             remove_path(&self.path);
@@ -467,6 +476,7 @@ pub(crate) fn commit(pending: Pending) -> Result<(), String> {
         checked_at: now(),
         skipped_version: None,
         allowed_sites: None,
+        approved: Some(super::requested_access(&pending.extension)),
     };
     let reopened = entry.clone();
     let moved = reopened.source != Source::Safari;

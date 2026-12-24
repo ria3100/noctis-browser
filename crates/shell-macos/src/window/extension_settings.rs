@@ -152,7 +152,7 @@ impl WindowController {
             reveal: false,
             control: self.extension_button(&tr!("extensions-remove"), KIND_REMOVE, &entry.id),
         }];
-        if let Some((version, sites, permissions)) = extensions::held_update(&entry.id) {
+        if let Some((version, sites, permissions, _)) = extensions::held_update(&entry.id) {
             rows.push(Row {
                 title: tr!("extensions-update-available", version = version),
                 description: Some(access_lines(&sites, &permissions).join("\n")),
@@ -468,7 +468,7 @@ impl WindowController {
 
     /// Asks whether to install an update that needs more access.
     fn confirm_update(&self, id: &str) {
-        let Some((version, sites, permissions)) = extensions::held_update(id) else {
+        let Some((version, sites, permissions, in_place)) = extensions::held_update(id) else {
             return;
         };
         // SAFETY: Reads properties of a loaded extension.
@@ -476,16 +476,37 @@ impl WindowController {
             .and_then(|e| unsafe { e.displayName() })
             .map_or_else(|| tr!("extensions-unnamed"), |n| n.to_string());
         let alert = NSAlert::new(self.mtm());
-        alert.setMessageText(&NSString::from_str(&tr!(
-            "extensions-update-title",
-            name = name,
-            version = version
-        )));
-        let mut lines = vec![tr!("extensions-update-message")];
+        // A Safari extension's app has already updated it; until allowed, it runs without the
+        // added access.
+        let (title, message, allow, keep) = if in_place {
+            (
+                tr!(
+                    "extensions-access-added-title",
+                    name = name.as_str(),
+                    version = version.as_str()
+                ),
+                tr!("extensions-access-added-message"),
+                tr!("extensions-access-added-allow"),
+                tr!("extensions-access-added-keep"),
+            )
+        } else {
+            (
+                tr!(
+                    "extensions-update-title",
+                    name = name.as_str(),
+                    version = version.as_str()
+                ),
+                tr!("extensions-update-message"),
+                tr!("extensions-update-allow"),
+                tr!("extensions-update-keep"),
+            )
+        };
+        alert.setMessageText(&NSString::from_str(&title));
+        let mut lines = vec![message];
         lines.extend(access_lines(&sites, &permissions));
         alert.setInformativeText(&NSString::from_str(&lines.join("\n\n")));
-        alert.addButtonWithTitle(&NSString::from_str(&tr!("extensions-update-allow")));
-        alert.addButtonWithTitle(&NSString::from_str(&tr!("extensions-update-keep")));
+        alert.addButtonWithTitle(&NSString::from_str(&allow));
+        alert.addButtonWithTitle(&NSString::from_str(&keep));
         crate::ui::add_cancel_button(&alert, &tr!("extensions-cancel"));
         let id = id.to_owned();
         let mtm = self.mtm();
@@ -618,7 +639,10 @@ impl WindowController {
                     .map_or_else(String::new, |v| v.to_string()),
             )
         };
-        let (permissions, patterns) = extensions::requested_access(extension);
+        let extensions::Access {
+            permissions,
+            sites: patterns,
+        } = extensions::requested_access(extension);
         let mut lines = access_lines(&patterns, &permissions);
         let unsupported = extensions::unsupported_permissions(extension);
         if !unsupported.is_empty() {

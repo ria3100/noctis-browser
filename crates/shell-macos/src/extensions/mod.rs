@@ -71,6 +71,63 @@ pub(crate) struct Installed {
     pub(crate) skipped_version: Option<String>,
     /// Hosts the extension may access; `None` grants every site it requests.
     pub(crate) allowed_sites: Option<Vec<String>>,
+    /// The permissions and match patterns the user approved (at install or in an accepted
+    /// update); only those still requested are granted. `None` until recorded for an extension
+    /// installed by an older version.
+    pub(crate) approved: Option<Access>,
+}
+
+/// Permissions and match patterns, as text.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Access {
+    pub(crate) permissions: Vec<String>,
+    pub(crate) sites: Vec<String>,
+}
+
+impl Access {
+    /// What `requested` asks for beyond `self`.
+    fn added_in(&self, requested: &Access) -> Access {
+        Access {
+            permissions: requested
+                .permissions
+                .iter()
+                .filter(|p| !self.permissions.contains(p))
+                .cloned()
+                .collect(),
+            sites: requested
+                .sites
+                .iter()
+                .filter(|s| !self.sites.contains(s))
+                .cloned()
+                .collect(),
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.permissions.is_empty() && self.sites.is_empty()
+    }
+
+    fn to_json(&self) -> Value {
+        json!({ "permissions": self.permissions, "sites": self.sites })
+    }
+
+    fn from_json(value: &Value) -> Option<Self> {
+        let list = |key: &str| -> Option<Vec<String>> {
+            Some(
+                value
+                    .get(key)?
+                    .as_array()?
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect(),
+            )
+        };
+        Some(Self {
+            permissions: list("permissions")?,
+            sites: list("sites")?,
+        })
+    }
 }
 
 impl Installed {
@@ -99,6 +156,7 @@ impl Installed {
             "checkedAt": self.checked_at,
             "skippedVersion": self.skipped_version,
             "allowedSites": self.allowed_sites,
+            "approved": self.approved.as_ref().map(Access::to_json),
         })
     }
 
@@ -143,6 +201,7 @@ impl Installed {
                         .map(str::to_owned)
                         .collect()
                 }),
+            approved: value.get("approved").and_then(Access::from_json),
         })
     }
 }
@@ -283,6 +342,7 @@ fn load_extension(mtm: MainThreadMarker, entry: &Installed) {
         &entry.path,
         move |result| match result {
             Ok(extension) => {
+                review_access(&id, &extension);
                 STATE.with(|s| {
                     let mut state = s.borrow_mut();
                     state.failed.remove(&id);
@@ -490,17 +550,24 @@ fn load_context_if_enabled(controller: &WKWebExtensionController, id: &str, scop
         }
         context.setInspectable(true);
         context.setInspectionName(extension.displayName().as_deref());
-        // The user approved the full list at install time, so grant all requested permissions and sites.
+        // Only what the user approved and the extension still requests.
+        let entry = installed().into_iter().find(|entry| entry.id == id);
+        let requested = requested_access(&extension);
+        let granted = entry
+            .as_ref()
+            .and_then(|entry| entry.approved.as_ref())
+            .map_or_else(Access::default, |approved| {
+                granted_access(approved, &requested)
+            });
         for permission in &extension.requestedPermissions() {
-            context.setPermissionStatus_forPermission(
-                WKWebExtensionContextPermissionStatus::GrantedExplicitly,
-                &permission,
-            );
+            if granted.permissions.contains(&permission.to_string()) {
+                context.setPermissionStatus_forPermission(
+                    WKWebExtensionContextPermissionStatus::GrantedExplicitly,
+                    &permission,
+                );
+            }
         }
-        let allowed_sites = installed()
-            .into_iter()
-            .find(|entry| entry.id == id)
-            .and_then(|entry| entry.allowed_sites);
+        let allowed_sites = entry.and_then(|entry| entry.allowed_sites);
         if let Some(hosts) = allowed_sites {
             for host in hosts {
                 if let Some(pattern) = WKWebExtensionMatchPattern::matchPatternWithScheme_host_path(
@@ -517,10 +584,12 @@ fn load_context_if_enabled(controller: &WKWebExtensionController, id: &str, scop
             }
         } else {
             for pattern in &extension.requestedPermissionMatchPatterns() {
-                context.setPermissionStatus_forMatchPattern(
-                    WKWebExtensionContextPermissionStatus::GrantedExplicitly,
-                    &pattern,
-                );
+                if granted.sites.contains(&pattern.string().to_string()) {
+                    context.setPermissionStatus_forMatchPattern(
+                        WKWebExtensionContextPermissionStatus::GrantedExplicitly,
+                        &pattern,
+                    );
+                }
             }
         }
         // WebKit treats pages in non-persistent data stores as private. The temporary profile uses only
@@ -655,7 +724,11 @@ pub(crate) fn replace(id: &str, version: &str, extension: Retained<WKWebExtensio
     for (_, controller) in installed_controllers() {
         unload_context(&controller, id);
     }
-    update_entry(id, |entry| version.clone_into(&mut entry.version));
+    let approved = requested_access(&extension);
+    update_entry(id, |entry| {
+        version.clone_into(&mut entry.version);
+        entry.approved = Some(approved);
+    });
     STATE.with(|s| s.borrow_mut().loaded.insert(id.to_owned(), extension));
     for (scope, controller) in installed_controllers() {
         load_context_if_enabled(&controller, id, &scope);
@@ -674,8 +747,59 @@ pub(crate) fn skipped_version(id: &str) -> Option<String> {
         .and_then(|e| e.skipped_version)
 }
 
+/// At load: records what an extension from an older version requests as approved, once; holds
+/// what a Safari extension, which its app can change at any time, now requests beyond what was
+/// approved, for the user to review like a store update (until then it runs without it).
+fn review_access(id: &str, extension: &WKWebExtension) {
+    let Some(entry) = installed().into_iter().find(|e| e.id == id) else {
+        return;
+    };
+    let requested = requested_access(extension);
+    let Some(approved) = entry.approved else {
+        update_entry(id, |entry| entry.approved = Some(requested));
+        return;
+    };
+    let added = approved.added_in(&requested);
+    // SAFETY: Only reads a value of a loaded extension.
+    let version = unsafe { extension.version() }.map_or_else(String::new, |v| v.to_string());
+    if entry.source != Source::Safari
+        || added.is_empty()
+        || entry.skipped_version.as_deref() == Some(version.as_str())
+    {
+        return;
+    }
+    hold_update(
+        id,
+        HeldUpdate {
+            version,
+            sites: added.sites,
+            permissions: added.permissions,
+            pending: install::Pending::in_place(&entry.path, extension),
+        },
+    );
+}
+
+/// The approved part of what an extension requests (both as from `requested_access`).
+fn granted_access(approved: &Access, requested: &Access) -> Access {
+    let added = approved.added_in(requested);
+    Access {
+        permissions: requested
+            .permissions
+            .iter()
+            .filter(|p| !added.permissions.contains(p))
+            .cloned()
+            .collect(),
+        sites: requested
+            .sites
+            .iter()
+            .filter(|s| !added.sites.contains(s))
+            .cloned()
+            .collect(),
+    }
+}
+
 /// Requested permissions and match patterns, sorted.
-pub(crate) fn requested_access(extension: &WKWebExtension) -> (Vec<String>, Vec<String>) {
+pub(crate) fn requested_access(extension: &WKWebExtension) -> Access {
     // SAFETY: Only reads values of a loaded extension.
     let (mut permissions, mut sites): (Vec<String>, Vec<String>) = unsafe {
         (
@@ -693,24 +817,15 @@ pub(crate) fn requested_access(extension: &WKWebExtension) -> (Vec<String>, Vec<
     };
     permissions.sort();
     sites.sort();
-    (permissions, sites)
+    Access { permissions, sites }
 }
 
 /// Sites and permissions `new` requests that the installed version does not. Everything counts as
 /// added when the installed version could not be loaded.
 pub(crate) fn added_access(id: &str, new: &WKWebExtension) -> (Vec<String>, Vec<String>) {
-    let (permissions, sites) = requested_access(new);
-    let (old_permissions, old_sites) = extension(id).map_or_default(|e| requested_access(&e));
-    (
-        sites
-            .into_iter()
-            .filter(|s| !old_sites.contains(s))
-            .collect(),
-        permissions
-            .into_iter()
-            .filter(|p| !old_permissions.contains(p))
-            .collect(),
-    )
+    let old = extension(id).map_or_default(|e| requested_access(&e));
+    let added = old.added_in(&requested_access(new));
+    (added.sites, added.permissions)
 }
 
 pub(crate) fn hold_update(id: &str, update: HeldUpdate) {
@@ -721,13 +836,18 @@ pub(crate) fn hold_update(id: &str, update: HeldUpdate) {
     crate::window::extensions_changed();
 }
 
-/// The held update's version and added sites and permissions.
-pub(crate) fn held_update(id: &str) -> Option<(String, Vec<String>, Vec<String>)> {
+/// The held update's version and added sites and permissions, and whether it is already in
+/// place (a Safari extension its app updated) rather than a download waiting to be installed.
+pub(crate) fn held_update(id: &str) -> Option<(String, Vec<String>, Vec<String>, bool)> {
     STATE.with(|s| {
-        s.borrow()
-            .updates
-            .get(id)
-            .map(|u| (u.version.clone(), u.sites.clone(), u.permissions.clone()))
+        s.borrow().updates.get(id).map(|u| {
+            (
+                u.version.clone(),
+                u.sites.clone(),
+                u.permissions.clone(),
+                u.pending.source == Source::Safari,
+            )
+        })
     })
 }
 
@@ -744,7 +864,12 @@ pub(crate) fn accept_update(mtm: MainThreadMarker, id: &str) {
         entry.skipped_version = None;
         entry.checked_at = install::now();
     });
-    install::apply_update(mtm, id, &path, update.pending, update.version);
+    if update.pending.source == Source::Safari {
+        // Already in place: approve what it requests and load it again with that.
+        replace(id, &update.version, update.pending.extension);
+    } else {
+        install::apply_update(mtm, id, &path, update.pending, update.version);
+    }
     crate::window::extensions_changed();
 }
 
@@ -914,4 +1039,57 @@ pub(crate) fn unsupported_permissions(extension: &WKWebExtension) -> Vec<String>
     unsupported.sort();
     unsupported.dedup();
     unsupported
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn access(permissions: &[&str], sites: &[&str]) -> Access {
+        Access {
+            permissions: permissions.iter().map(|p| (*p).to_owned()).collect(),
+            sites: sites.iter().map(|s| (*s).to_owned()).collect(),
+        }
+    }
+
+    #[test]
+    fn only_approved_access_that_is_still_requested_is_granted() {
+        let approved = access(&["storage", "tabs"], &["*://a.test/*"]);
+        let requested = access(&["storage", "cookies"], &["*://a.test/*", "<all_urls>"]);
+        assert_eq!(
+            granted_access(&approved, &requested),
+            access(&["storage"], &["*://a.test/*"])
+        );
+        assert_eq!(
+            approved.added_in(&requested),
+            access(&["cookies"], &["<all_urls>"])
+        );
+        assert!(approved.added_in(&approved).is_empty());
+    }
+
+    #[test]
+    fn approved_access_is_saved() {
+        let entry = Installed {
+            id: "x".into(),
+            source: Source::Safari,
+            path: PathBuf::from("/Applications/A.app/Contents/PlugIns/E.appex"),
+            version: "1".into(),
+            disabled_profiles: Vec::new(),
+            private: false,
+            pinned: false,
+            checked_at: 0,
+            skipped_version: None,
+            allowed_sites: None,
+            approved: Some(access(&["tabs"], &["*://a.test/*"])),
+        };
+        let back = Installed::from_json(&entry.to_json()).unwrap();
+        assert_eq!(back.approved, entry.approved);
+        let mut old = entry.to_json();
+        old.as_object_mut().unwrap().remove("approved");
+        assert_eq!(
+            Installed::from_json(&old).unwrap().approved,
+            None,
+            "older registry"
+        );
+    }
 }
