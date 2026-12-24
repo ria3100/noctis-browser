@@ -379,10 +379,9 @@ impl WindowController {
         true
     }
 
-    /// ⌘Return: opens what Return would open in a new tab after the active one, leaving the
-    /// active tab's page and address as they were.
-    /// Opens what the field holds in a new tab after the active one, like a link ⌘-clicked
-    /// (`activation` Background) or ⌘⇧-clicked (Foreground).
+    /// ⌘Return and ⌘⇧Return: opens what Return would open in a new tab after the active one,
+    /// like a link ⌘-clicked (`activation` Background) or ⌘⇧-clicked (Foreground), leaving the
+    /// active tab's page as it was.
     fn open_address_in_new_tab(&self, text_view: &NSTextView, activation: super::Activation) {
         let selected = self
             .ivars()
