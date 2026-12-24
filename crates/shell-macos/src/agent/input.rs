@@ -103,7 +103,7 @@ fn with_frame_refs(call: &Call, mut text: String) -> String {
 
 /// How many times, and how often in seconds, to look for the pointer move to reach the page
 /// before checking what is under the pointer.
-const MOVE_TRIES: u32 = 5;
+const MOVE_TRIES: u32 = 8;
 const MOVE_RETRY: f64 = 0.02;
 
 const POINTER_TARGET_CHANGED: &str = "another element came under the pointer as it moved onto the target, so the click was not done; read the page again (page_snapshot) and decide again";
@@ -139,26 +139,25 @@ fn click(call: Call, web_view: Retained<WKWebView>, fallback: PageCall) {
             };
             Mouse::new(&web_view, flags).send(NSEventType::MouseMoved, location, 0);
             // The page may move another element (or a frame) under the pointer as it arrives.
-            let target = web_view.clone();
-            after_mouse_events(&target, move || {
-                let checked = point.clone();
-                still_under_pointer(call, web_view, checked, 0, move |call, web_view, same| {
-                    if !same {
-                        return call.finish(Err(POINTER_TARGET_CHANGED.into()));
-                    }
-                    let mouse = Mouse::new(&web_view, flags);
-                    for clicks in 1..=count {
-                        mouse.send(NSEventType::LeftMouseDown, location, clicks);
-                        mouse.send(NSEventType::LeftMouseUp, location, clicks);
-                    }
-                    let kind = match count {
-                        2 => "double-clicked",
-                        3 => "triple-clicked",
-                        _ => "clicked",
-                    };
-                    let done = format!("{kind} {}", point.label);
-                    after_mouse_events(&web_view.clone(), move || settle(call, web_view, done));
-                });
+            // WebKit may not report a lone move handled until the next mouse event, so the check
+            // waits for the move to reach the page instead.
+            let checked = point.clone();
+            still_under_pointer(call, web_view, checked, 0, move |call, web_view, same| {
+                if !same {
+                    return call.finish(Err(POINTER_TARGET_CHANGED.into()));
+                }
+                let mouse = Mouse::new(&web_view, flags);
+                for clicks in 1..=count {
+                    mouse.send(NSEventType::LeftMouseDown, location, clicks);
+                    mouse.send(NSEventType::LeftMouseUp, location, clicks);
+                }
+                let kind = match count {
+                    2 => "double-clicked",
+                    3 => "triple-clicked",
+                    _ => "clicked",
+                };
+                let done = format!("{kind} {}", point.label);
+                after_mouse_events(&web_view.clone(), move || settle(call, web_view, done));
             });
         },
     );
