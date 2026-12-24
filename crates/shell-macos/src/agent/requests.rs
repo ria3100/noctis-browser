@@ -207,8 +207,22 @@ pub(super) fn file_name(path: &Path) -> String {
         .map_or_else(String::new, |n| n.to_string_lossy().into_owned())
 }
 
+/// `path` (inside the work folder) as the confirmation shows it: relative to the work folder.
+pub(super) fn shown_path(call: &Call, path: &Path) -> String {
+    let folder = work_folder(call).and_then(|f| f.canonicalize().map_err(|e| e.to_string()));
+    folder
+        .ok()
+        .and_then(|folder| path.strip_prefix(folder).ok().map(Path::to_path_buf))
+        .unwrap_or_else(|| path.to_path_buf())
+        .to_string_lossy()
+        .into_owned()
+}
+
 pub(super) fn upload_reason(call: &Call) -> Result<String, String> {
-    let names: Vec<String> = upload_paths(call)?.iter().map(|p| file_name(p)).collect();
+    let names: Vec<String> = upload_paths(call)?
+        .iter()
+        .map(|p| shown_path(call, p))
+        .collect();
     Ok(tr!(
         "agent-risk-upload",
         files = names.join(&tr!("agent-list-separator"))

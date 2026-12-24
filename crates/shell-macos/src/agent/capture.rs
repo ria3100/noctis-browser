@@ -29,6 +29,7 @@ use serde_json::{Value, json};
 
 use super::SessionId;
 use super::exec::{Call, decode, run_page_function, settle, text_argument};
+use crate::cocoa::WebViewExt;
 use crate::scripts::{ActionDone, PageCall, PagePoint, Rect, UploadFile};
 
 /// Longest side of a returned image, in pixels, unless full_resolution is set.
@@ -58,6 +59,9 @@ const MAX_GIF_FRAMES: usize = 600;
 /// gif crate quantization speed (1 best to 30 fastest).
 const GIF_SPEED: i32 = 10;
 const SCREENSHOT_NAME: &str = "screenshot.png";
+/// Most characters of a screenshot's page title and address in the upload confirmation.
+const SHOWN_TITLE_CHARS: usize = 80;
+const SHOWN_URL_CHARS: usize = 200;
 
 struct GifFrame {
     width: u16,
@@ -75,9 +79,34 @@ struct GifRecording {
     frames: Vec<GifFrame>,
 }
 
+/// A screenshot as PNG, with the page it shows.
+#[derive(Clone)]
+struct Screenshot {
+    png: Vec<u8>,
+    source: PageSource,
+}
+
+/// The title and address of a captured page.
+#[derive(Clone)]
+struct PageSource {
+    title: String,
+    url: String,
+}
+
+impl PageSource {
+    fn of(web_view: &WKWebView) -> Self {
+        Self {
+            title: web_view
+                .page_title()
+                .map_or_else(String::new, |t| t.to_string()),
+            url: crate::page_url::committed(web_view).unwrap_or_default(),
+        }
+    }
+}
+
 thread_local! {
-    /// PNG of each session's last screenshot.
-    static LAST: RefCell<HashMap<SessionId, Vec<u8>>> = RefCell::new(HashMap::new());
+    /// Each session's last screenshot.
+    static LAST: RefCell<HashMap<SessionId, Screenshot>> = RefCell::new(HashMap::new());
     static GIFS: RefCell<HashMap<SessionId, GifRecording>> = RefCell::new(HashMap::new());
     /// Calls waiting for a GIF being encoded on another thread.
     static EXPORTS: RefCell<HashMap<u64, Call>> = RefCell::new(HashMap::new());
@@ -370,9 +399,13 @@ fn agent_full_page(web_view: &WKWebView, done: ImageDone) {
 }
 
 pub(super) fn screenshot(call: Call, web_view: Retained<WKWebView>) {
+    let source = PageSource::of(&web_view);
     let arguments = &call.arguments;
     if arguments["full_page"] == true {
-        return agent_full_page(&web_view, Box::new(move |image| finish(call, image)));
+        return agent_full_page(
+            &web_view,
+            Box::new(move |image| finish(call, source, image)),
+        );
     }
     let reference = arguments["ref"].as_str().map(str::to_owned);
     let selector = arguments["selector"].as_str().map(str::to_owned);
@@ -413,7 +446,7 @@ pub(super) fn screenshot(call: Call, web_view: Retained<WKWebView>) {
                 agent_snapshot(
                     &web_view,
                     Some(view_rect(&web_view, &rect)),
-                    Box::new(move |image| finish(call, image)),
+                    Box::new(move |image| finish(call, source, image)),
                 );
             });
         });
@@ -442,7 +475,7 @@ pub(super) fn screenshot(call: Call, web_view: Retained<WKWebView>) {
     agent_snapshot(
         &web_view,
         rect.map(|rect| view_rect(&web_view, &rect)),
-        Box::new(move |image| finish(call, image)),
+        Box::new(move |image| finish(call, source, image)),
     );
 }
 
@@ -490,7 +523,7 @@ fn view_rect(web_view: &WKWebView, rect: &Rect) -> NSRect {
 }
 
 /// Keeps the PNG, saves it if asked, and returns a JPEG.
-fn finish(call: Call, image: Result<Retained<NSBitmapImageRep>, String>) {
+fn finish(call: Call, source: PageSource, image: Result<Retained<NSBitmapImageRep>, String>) {
     let image = match image {
         Ok(image) => image,
         Err(message) => return call.finish(Err(message)),
@@ -525,7 +558,10 @@ fn finish(call: Call, image: Result<Retained<NSBitmapImageRep>, String>) {
     else {
         return call.finish(Err("could not encode the screenshot".into()));
     };
-    LAST.with(|last| last.borrow_mut().insert(call.session, png));
+    LAST.with(|last| {
+        last.borrow_mut()
+            .insert(call.session, Screenshot { png, source })
+    });
     contents.push(Content::Jpeg(
         NSData::with_bytes(&jpeg)
             .base64EncodedStringWithOptions(NSDataBase64EncodingOptions::empty())
@@ -684,53 +720,69 @@ fn encode(
 }
 
 /// The image upload_image puts into the page (a working-folder file or the last screenshot), and
-/// the name of where it comes from.
+/// where it comes from as the confirmation names it.
 fn upload_source(call: &Call) -> Result<(UploadFile, String), String> {
     let filename = call.arguments["filename"]
         .as_str()
         .filter(|name| !name.trim().is_empty())
         .map(str::to_owned);
-    let (name, mime, bytes) = if let Some(text) = call.arguments["path"].as_str() {
+    let (name, shown, mime, bytes) = if let Some(text) = call.arguments["path"].as_str() {
         let path = super::requests::work_file(call, text)?;
         let mime = super::requests::mime_type(&path);
         if !mime.starts_with("image/") {
             return Err(format!("{text} is not an image"));
         }
         let bytes = std::fs::read(&path).map_err(|e| format!("cannot read {text}: {e}"))?;
-        (super::requests::file_name(&path), mime, bytes)
+        let name = super::requests::file_name(&path);
+        let shown = super::requests::shown_path(call, &path);
+        (name, shown, mime, bytes)
     } else {
-        let png = LAST
+        let shot = LAST
             .with(|last| last.borrow().get(&call.session).cloned())
             .ok_or_else(|| {
                 "there is no screenshot yet; call page_screenshot first, or pass path".to_owned()
             })?;
-        (SCREENSHOT_NAME.to_owned(), "image/png", png)
+        let shown = tr!(
+            "agent-upload-screenshot",
+            title = crate::ui::untrusted_line(&shot.source.title, SHOWN_TITLE_CHARS),
+            url = crate::ui::untrusted_line(&shot.source.url, SHOWN_URL_CHARS)
+        );
+        (SCREENSHOT_NAME.to_owned(), shown, "image/png", shot.png)
     };
     let file = UploadFile {
-        name: filename.unwrap_or_else(|| name.clone()),
+        name: filename.unwrap_or(name),
         mime: mime.to_owned(),
         data: NSData::with_bytes(&bytes)
             .base64EncodedStringWithOptions(NSDataBase64EncodingOptions::empty())
             .to_string(),
     };
-    Ok((file, name))
+    Ok((file, shown))
 }
 
-pub(super) fn upload_image_reason(call: &Call) -> Result<String, String> {
-    // The real source is shown: the name the page sees is the agent's choice.
+/// The confirmation, and the file it shows, which the call passes once allowed.
+pub(super) fn upload_image_reason(call: &Call) -> Result<(String, UploadFile), String> {
+    // The real source is shown, then the name the page sees, which is the agent's choice.
     let (file, source) = upload_source(call)?;
-    let files = if file.name == source {
-        source
+    let reason = if call.arguments["path"].is_string() {
+        let files = if file.name == source {
+            source
+        } else {
+            format!("{source} → {}", file.name)
+        };
+        tr!("agent-risk-upload", files = files)
     } else {
-        format!("{source} → {}", file.name)
+        tr!(
+            "agent-risk-upload-screenshot",
+            source = source,
+            name = file.name.as_str()
+        )
     };
-    Ok(tr!("agent-risk-upload", files = files))
+    Ok((reason, file))
 }
 
-pub(super) fn run_upload_image(call: Call, web_view: Retained<WKWebView>) {
-    let file = match upload_source(&call) {
-        Ok((file, _)) => file,
-        Err(message) => return call.finish(Err(message)),
+pub(super) fn run_upload_image(mut call: Call, web_view: Retained<WKWebView>) {
+    let Some(file) = call.approved_file.take() else {
+        return call.finish(Err("upload_image was not confirmed".into()));
     };
     let drop = PageCall::Drop {
         reference: text_argument(&call.arguments, "ref"),

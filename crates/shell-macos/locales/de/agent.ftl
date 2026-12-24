@@ -101,6 +101,14 @@ agent-risk-script-code = { $length ->
        *[other] Skript ({ $length } Zeichen):
     }
 agent-risk-network-mock = Ändern der Anfragen oder Antworten von URLs, die { $url } entsprechen (gilt für jede Website, die der Tab aufruft)
+agent-risk-mock-file = Beantworten mit dem Inhalt von { $path } aus dem Arbeitsordner, den die Seite erhält
+agent-risk-mock-redirect = Stattdessen Senden an { $url }
+agent-risk-mock-method = Ändern der Methode in { $method }
+agent-risk-mock-headers = Setzen dieser Anfrage-Header:
+agent-risk-mock-body = Ersetzen des Anfrageinhalts durch:
+agent-risk-extra-headers = Hinzufügen dieser Header zu jeder Anfrage auf jeder Website, die der Tab aufruft, bis sie entfernt werden:
+agent-upload-screenshot = das letzte Bildschirmfoto, von „{ $title }“ ({ $url })
+agent-risk-upload-screenshot = Übergabe von { $source } an die Seite als { $name }
 agent-risk-init-script = Ausführen dieses Skripts vor den Skripts der Seite auf jeder Seite und jeder Website, die der Tab ab jetzt öffnet, bis es entfernt wird
 agent-risk-text-replace = Ersetzen von Text auf dieser Seite und auf jeder Seite, die der Tab ab jetzt öffnet, bis es beendet wird:
 agent-risk-text-replace-pair = „{ $from }“ → „{ $to }“

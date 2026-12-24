@@ -101,6 +101,14 @@ agent-risk-script-code = { $length ->
        *[other] Script ({ $length } caratteri):
     }
 agent-risk-network-mock = Modifica delle richieste o delle risposte degli URL che corrispondono a { $url } (vale per ogni sito visitato nel pannello)
+agent-risk-mock-file = Risposta con il contenuto di { $path } della cartella di lavoro, che la pagina riceve
+agent-risk-mock-redirect = Invio a { $url } al loro posto
+agent-risk-mock-method = Modifica del metodo in { $method }
+agent-risk-mock-headers = Impostazione di queste intestazioni di richiesta:
+agent-risk-mock-body = Sostituzione del corpo della richiesta con:
+agent-risk-extra-headers = Aggiunta di queste intestazioni a ogni richiesta su ogni sito visitato nel pannello, finché non vengono rimosse:
+agent-upload-screenshot = l’ultima istantanea, di “{ $title }” ({ $url })
+agent-risk-upload-screenshot = Passaggio di { $source } alla pagina come { $name }
 agent-risk-init-script = Esecuzione di questo script prima degli script della pagina su ogni pagina e ogni sito che il pannello aprirà da ora in poi, finché non viene rimosso
 agent-risk-text-replace = Sostituzione del testo in questa pagina e in ogni pagina che il pannello aprirà da ora in poi, finché non viene interrotta:
 agent-risk-text-replace-pair = “{ $from }” → “{ $to }”

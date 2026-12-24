@@ -101,6 +101,14 @@ agent-risk-script-code = { $length ->
        *[other] Script ({ $length } caracteres):
     }
 agent-risk-network-mock = Cambiar las solicitudes o respuestas de las URL que coinciden con { $url } (se aplica en todos los sitios que visite la pestaña)
+agent-risk-mock-file = Responder con el contenido de { $path } de la carpeta de trabajo, que recibe la página
+agent-risk-mock-redirect = Enviarlas a { $url } en su lugar
+agent-risk-mock-method = Cambiar su método a { $method }
+agent-risk-mock-headers = Establecer estos encabezados de solicitud:
+agent-risk-mock-body = Sustituir el cuerpo de la solicitud por:
+agent-risk-extra-headers = Añadir estos encabezados a cada solicitud en todos los sitios que visite la pestaña, hasta que se quiten:
+agent-upload-screenshot = la última captura de pantalla, de “{ $title }” ({ $url })
+agent-risk-upload-screenshot = Pasar { $source } a la página como { $name }
 agent-risk-init-script = Ejecutar este script antes que los scripts de la página en todas las páginas y todos los sitios que abra la pestaña a partir de ahora, hasta que se elimine
 agent-risk-text-replace = Reemplazar texto en esta página y en todas las páginas que abra la pestaña a partir de ahora, hasta que se detenga:
 agent-risk-text-replace-pair = «{ $from }» → «{ $to }»

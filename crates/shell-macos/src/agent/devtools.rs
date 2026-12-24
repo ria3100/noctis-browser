@@ -293,11 +293,53 @@ fn command_params(arguments: &Value) -> Option<String> {
 
 /// Mocks can rewrite requests and answer them with any content, on every site the tab visits,
 /// so adding one is always confirmed.
-pub(super) fn mock_reason(call: &Call) -> Option<String> {
-    (call.arguments["action"] == "add").then(|| {
-        let url = call.arguments["url"].as_str().unwrap_or_default();
-        tr!("agent-risk-network-mock", url = url)
-    })
+/// The confirmation names what a mock does: the file it answers with, where it sends requests
+/// and what it changes in them. Fails when the file is not one the mock can use.
+pub(super) fn mock_reason(call: &Call) -> Result<Option<String>, String> {
+    let arguments = &call.arguments;
+    if arguments["action"] != "add" {
+        return Ok(None);
+    }
+    let url = arguments["url"].as_str().unwrap_or_default();
+    let mut lines = vec![tr!("agent-risk-network-mock", url = url)];
+    if let Some(text) = arguments["path"].as_str() {
+        let file = super::requests::work_file(call, text)?;
+        lines.push(tr!(
+            "agent-risk-mock-file",
+            path = super::requests::shown_path(call, &file)
+        ));
+    }
+    let modify = &arguments["modify"];
+    if let Some(to) = modify["url"].as_str() {
+        lines.push(tr!("agent-risk-mock-redirect", url = to));
+    }
+    if let Some(method) = modify["method"].as_str() {
+        lines.push(tr!("agent-risk-mock-method", method = method));
+    }
+    if modify["headers"].is_object() {
+        lines.push(format!(
+            "{}\n{}",
+            tr!("agent-risk-mock-headers"),
+            header_lines(&modify["headers"])
+        ));
+    }
+    if let Some(body) = modify["post_data"].as_str() {
+        lines.push(format!(
+            "{}\n{}",
+            tr!("agent-risk-mock-body"),
+            super::exec::shown_in_confirmation(body)
+        ));
+    }
+    Ok(Some(lines.join("\n")))
+}
+
+/// Headers given as an object, one `name: value` per line.
+fn header_lines(headers: &Value) -> String {
+    let lines: Vec<String> = super::requests::string_map(headers)
+        .iter()
+        .map(|(name, value)| format!("{name}: {value}"))
+        .collect();
+    super::exec::shown_in_confirmation(&lines.join("\n"))
 }
 
 /// An init script and text replacements apply to every page the tab loads from now on, whatever
@@ -333,6 +375,16 @@ pub(super) fn emulate_reason(call: &Call) -> Option<String> {
             "{}\n{}",
             tr!("agent-risk-text-replace"),
             super::exec::shown_in_confirmation(&pairs.join("\n"))
+        ));
+    }
+    if call.arguments["extra_headers"]
+        .as_object()
+        .is_some_and(|headers| !headers.is_empty())
+    {
+        parts.push(format!(
+            "{}\n{}",
+            tr!("agent-risk-extra-headers"),
+            header_lines(&call.arguments["extra_headers"])
         ));
     }
     (!parts.is_empty()).then(|| parts.join("\n\n"))
@@ -970,6 +1022,50 @@ mod tests {
             emulate_reason(&emulate_call(json!({ "media": "print" }))),
             None
         );
+    }
+
+    #[test]
+    fn extra_headers_are_confirmed_with_names_and_values() {
+        let reason = emulate_reason(&emulate_call(
+            json!({ "extra_headers": { "X-Token": "secret" } }),
+        ))
+        .expect("extra headers are confirmed");
+        assert!(reason.starts_with(&tr!("agent-risk-extra-headers")));
+        assert!(reason.contains("X-Token: secret"));
+        assert_eq!(
+            emulate_reason(&emulate_call(json!({ "extra_headers": {} }))),
+            None,
+            "removing them is not"
+        );
+    }
+
+    #[test]
+    fn mocks_show_where_requests_go_and_what_changes() {
+        let mut call = emulate_call(json!({
+            "action": "add",
+            "url": "*api*",
+            "modify": {
+                "url": "https://other.example/collect",
+                "method": "POST",
+                "headers": { "Authorization": "x" },
+                "post_data": "a=1"
+            }
+        }));
+        call.tool = "network_mock".into();
+        let reason = mock_reason(&call)
+            .expect("valid")
+            .expect("adding is confirmed");
+        for part in [
+            "*api*",
+            "https://other.example/collect",
+            "POST",
+            "Authorization: x",
+            "a=1",
+        ] {
+            assert!(reason.contains(part), "{part}");
+        }
+        call.arguments = json!({ "action": "remove", "url": "*api*" });
+        assert_eq!(mock_reason(&call), Ok(None));
     }
 
     #[test]

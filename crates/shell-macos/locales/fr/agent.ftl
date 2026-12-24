@@ -101,6 +101,14 @@ agent-risk-script-code = { $length ->
        *[other] Script ({ $length } caractères) :
     }
 agent-risk-network-mock = Modification des requêtes ou des réponses des URL correspondant à { $url } (s’applique à tous les sites visités dans l’onglet)
+agent-risk-mock-file = Réponse avec le contenu de { $path } du dossier de travail, que la page reçoit
+agent-risk-mock-redirect = Envoi à { $url } à la place
+agent-risk-mock-method = Changement de leur méthode en { $method }
+agent-risk-mock-headers = Définition de ces en-têtes de requête :
+agent-risk-mock-body = Remplacement du corps de la requête par :
+agent-risk-extra-headers = Ajout de ces en-têtes à chaque requête sur tous les sites visités dans l’onglet, jusqu’à leur suppression :
+agent-upload-screenshot = la dernière capture d’écran, de « { $title } » ({ $url })
+agent-risk-upload-screenshot = Transmission de { $source } à la page sous le nom { $name }
 agent-risk-init-script = Exécution de ce script avant les scripts de la page sur chaque page et chaque site que l’onglet ouvrira désormais, jusqu’à sa suppression
 agent-risk-text-replace = Remplacement de texte sur cette page et sur chaque page que l’onglet ouvrira désormais, jusqu’à son arrêt :
 agent-risk-text-replace-pair = « { $from } » → « { $to } »

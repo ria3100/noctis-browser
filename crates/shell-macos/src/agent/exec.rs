@@ -369,6 +369,8 @@ pub(super) struct Call {
     /// The tab's page an action was decided for (`None` for navigate and reads), checked again
     /// right before steps that start later.
     pub(super) page: Option<PageSite>,
+    /// The file upload_image showed in its confirmation, which it passes.
+    pub(super) approved_file: Option<crate::scripts::UploadFile>,
 }
 
 impl Call {
@@ -388,6 +390,7 @@ impl Call {
             reply: Reply::Callback(done),
             stops: parent.stops,
             page: None,
+            approved_file: None,
         }
     }
 
@@ -464,6 +467,7 @@ pub(super) fn call(
         reply,
         stops: super::stop_count(session),
         page: None,
+        approved_file: None,
     });
 }
 
@@ -1130,8 +1134,10 @@ fn decide(call: Call, key: u64, tab: &AgentTab, page: PageSite, target: Target) 
             };
         }
         "network_mock" => {
-            let reason = super::devtools::mock_reason(&call);
-            return approve_action(call, key, target, reason, None);
+            return match super::devtools::mock_reason(&call) {
+                Ok(reason) => approve_action(call, key, target, reason, None),
+                Err(message) => call.finish(Err(message)),
+            };
         }
         "emulate" => {
             let reason = super::devtools::emulate_reason(&call);
@@ -1142,9 +1148,12 @@ fn decide(call: Call, key: u64, tab: &AgentTab, page: PageSite, target: Target) 
             return approve_action(call, key, target, reason, None);
         }
         "handle_dialog" => return approve_dialog(call, key, target, tab),
+        // The image is fixed when asking, so the one shown is the one passed.
         "upload_image" => {
+            let mut call = call;
             return match super::capture::upload_image_reason(&call) {
-                Ok(reason) => {
+                Ok((reason, file)) => {
+                    call.approved_file = Some(file);
                     let reason = format!("{reason}\n{}", target.recipient());
                     approve_action(call, key, target, Some(reason), None);
                 }
