@@ -5,7 +5,8 @@
 //! Ad and tracker blocking with WebKit's WKContentRuleList.
 //!
 //! Blocks third-party loads from well-known ad/tracker domains. Per-site exceptions are stored
-//! per profile (in memory only for private windows and temporary profiles); each profile gets its
+//! per profile (in memory only for temporary profiles, and for private windows until the last
+//! one closes; their list is compiled in a folder deleted right after); each profile gets its
 //! own compiled rule list. Filter-list rules (EasyList etc.) are built separately in
 //! `crate::content_filters` and installed in every tab.
 
@@ -15,8 +16,8 @@ use std::path::PathBuf;
 
 use block2::RcBlock;
 use objc2::rc::Retained;
-use objc2_foundation::{NSError, NSString, NSUserDefaults};
-use objc2_web_kit::{WKContentRuleList, WKWebView};
+use objc2_foundation::{NSError, NSString, NSURL, NSUserDefaults};
+use objc2_web_kit::{WKContentRuleList, WKContentRuleListStore, WKWebView};
 
 use crate::space::{DataScope, ProfileId};
 
@@ -304,6 +305,7 @@ fn rules_json(exceptions: &[String]) -> String {
 /// Called at launch and when settings change.
 pub(crate) fn rebuild_all() {
     crate::content_filters::start();
+    remove_saved_private_list();
     for profile in crate::space::profiles() {
         rebuild(&DataScope::Profile(profile));
     }
@@ -318,11 +320,22 @@ pub(crate) fn rebuild(scope: &DataScope) {
         crate::window::refresh_content_blocking();
         return;
     }
-    let Some(store) = crate::content_filters::store() else {
+    // Private windows' exceptions name the sites visited: their list is compiled in a folder of
+    // its own that is deleted once compiled, as the compiled list is kept in memory.
+    let private_folder = (*scope == DataScope::Private).then(private_store_folder);
+    let store = match &private_folder {
+        Some(folder) => folder.as_deref().and_then(store_at),
+        None => crate::content_filters::store(),
+    };
+    let Some(store) = store else {
         return;
     };
+    let private_folder = private_folder.flatten();
     let identifier = NSString::from_str(&format!("{RULE_LIST_ID}{}", suffix(scope)));
     let done = RcBlock::new(move |list: *mut WKContentRuleList, error: *mut NSError| {
+        if let Some(folder) = &private_folder {
+            let _ = std::fs::remove_dir_all(folder);
+        }
         // SAFETY: WebKit calls this on the main thread with the compiled list or nil.
         let list = unsafe { list.as_ref() }.map(objc2::Message::retain);
         // SAFETY: Likewise, the error or nil.
@@ -346,6 +359,49 @@ pub(crate) fn rebuild(scope: &DataScope) {
             Some(&NSString::from_str(&rules_json(&exceptions(scope)))),
             Some(&done),
         );
+    }
+}
+
+/// Forgets the exceptions made in private windows, once the last one has closed.
+pub(crate) fn forget_private() {
+    EXCEPTIONS.with(|e| e.borrow_mut().remove(&DataScope::Private));
+    rebuild(&DataScope::Private);
+}
+
+/// A new, empty folder for compiling the private windows' list.
+fn private_store_folder() -> Option<PathBuf> {
+    thread_local! {
+        static COUNT: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    }
+    let count = COUNT.with(|c| {
+        c.set(c.get() + 1);
+        c.get()
+    });
+    let folder = std::env::temp_dir().join(format!(
+        "noctis-private-rules-{}-{count}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&folder).ok()?;
+    Some(folder)
+}
+
+fn store_at(folder: &std::path::Path) -> Option<Retained<WKContentRuleListStore>> {
+    let mtm = objc2::MainThreadMarker::new()?;
+    let url = NSURL::fileURLWithPath(&NSString::from_str(&folder.to_string_lossy()));
+    // SAFETY: On the main thread, creates a store at a writable folder URL.
+    unsafe { WKContentRuleListStore::storeWithURL(Some(&url), mtm) }
+}
+
+/// Earlier versions compiled the private windows' list, with its exceptions, in the saved store.
+fn remove_saved_private_list() {
+    let Some(store) = crate::content_filters::store() else {
+        return;
+    };
+    let identifier = NSString::from_str(&format!("{RULE_LIST_ID}{PRIVATE_SUFFIX}"));
+    let done = RcBlock::new(|_: *mut NSError| {});
+    // SAFETY: Passes an identifier and a completion handler of the expected type.
+    unsafe {
+        store.removeContentRuleListForIdentifier_completionHandler(Some(&identifier), Some(&done));
     }
 }
 

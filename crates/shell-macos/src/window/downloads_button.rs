@@ -504,9 +504,10 @@ impl WindowController {
         false
     }
 
-    /// After the last private window closed: nothing of its session stays listed.
+    /// After the last private window closed: nothing of its session stays listed or kept.
     pub(crate) fn forget_private_session(&self) {
         downloads::manager(self.mtm()).discard_private(|| {});
+        crate::content_blocker::forget_private();
     }
 }
 
