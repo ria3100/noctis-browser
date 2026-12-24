@@ -6,14 +6,15 @@
 //! after one) are not opened. The address
 //! bar shows a button listing them, to open one or to always allow the site (a site permission).
 
+use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Bool, NSObjectProtocol};
 use objc2::{DefinedClass, MainThreadOnly, msg_send, sel};
 use objc2_app_kit::{NSMenu, NSMenuItem, NSView};
-use objc2_foundation::NSString;
+use objc2_foundation::{NSString, NSURLRequest};
 use objc2_web_kit::{WKNavigationAction, WKWebView};
 
 use super::{TabId, WindowController};
-use crate::cocoa::{TargetAction, menu_item, set_represented_object};
+use crate::cocoa::{TargetAction, WebViewExt, menu_item, set_represented_object};
 use crate::site_permissions::{self, Permission};
 
 pub(super) const POPUP_BLOCKED_SYMBOL: &str = "rectangle.on.rectangle.slash";
@@ -31,6 +32,9 @@ pub(super) struct BlockedPopups {
     origin: String,
     /// Empty for windows opened without a URL.
     urls: Vec<String>,
+    /// The page's requests for `urls`, opened as they are so that WebKit still sees the page as
+    /// their initiator (cross-site requests keep SameSite=Strict cookies out).
+    requests: Vec<Retained<NSURLRequest>>,
 }
 
 /// Whether WebKit counts the action as coming from a click or key press; scripts Noctis runs (such
@@ -54,12 +58,13 @@ impl WindowController {
             return true;
         }
         // SAFETY: sourceFrame, securityOrigin, request and URL are getters without arguments.
-        let (origin, url) = unsafe {
+        let (origin, request) = unsafe {
             (
                 action.sourceFrame().map(|f| f.securityOrigin()),
-                action.request().URL(),
+                action.request(),
             )
         };
+        let url = request.URL();
         let origin = origin.map_or_default(|o| site_permissions::origin_key(&o));
         let decision = self
             .data_scope_of(opener)
@@ -78,6 +83,7 @@ impl WindowController {
                 origin.clone_into(&mut blocked.origin);
                 if !blocked.urls.contains(&url) {
                     blocked.urls.push(url);
+                    blocked.requests.push(request);
                 }
             });
         }
@@ -190,17 +196,32 @@ impl WindowController {
         let Some(active) = self.active_tab() else {
             return;
         };
+        let mut request = None;
         self.with_blocked_popups(active, |blocked| {
             if let Some(list) = blocked {
-                list.urls.retain(|u| *u != url);
+                if let Some(index) = list.urls.iter().position(|u| *u == url) {
+                    list.urls.remove(index);
+                    request = Some(list.requests.remove(index));
+                }
                 if list.urls.iter().all(String::is_empty) {
                     *blocked = None;
                 }
             }
         });
-        if let Ok(url) = url::Url::parse(&url) {
-            self.add_tab(self.current_scope(), Some(&url));
-        }
+        let Some(request) = request else {
+            return;
+        };
+        let scope = self.current_scope();
+        let configuration = self.configuration_for(&scope);
+        let (_, web_view) = self.insert_tab(
+            scope,
+            &configuration,
+            None,
+            None,
+            super::Activation::Foreground,
+            noctis_core::tab_layout::Placement::End,
+        );
+        web_view.load_request(&request);
     }
 
     /// Allows the active page's site to open pop-ups from now on.

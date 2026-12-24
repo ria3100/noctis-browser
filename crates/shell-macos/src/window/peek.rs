@@ -360,7 +360,12 @@ impl Drop for Peek {
 }
 
 impl WindowController {
-    pub(crate) fn show_peek(&self, url: &NSURL) {
+    /// Shows `request` in the link preview; a link's own request keeps the page as its initiator.
+    pub(crate) fn show_peek(&self, request: &NSURLRequest) {
+        let Some(url) = request.URL() else {
+            return;
+        };
+        let url = &*url;
         self.close_peek();
         let Some(container) = self.ivars().container.get() else {
             return;
@@ -443,7 +448,7 @@ impl WindowController {
                 std::ptr::null_mut(),
             );
         }
-        crate::page_url::load_for_user(&web_view, url);
+        crate::page_url::load_request_for_user(&web_view, request);
         let focus = self.remember_focus();
         if let Some(window) = self.ivars().window.get() {
             window.makeFirstResponder(Some(&web_view));
@@ -610,7 +615,7 @@ impl WindowController {
     pub(crate) fn peek_hovered_link(&self) {
         let link = self.ivars().hovered_link.borrow().clone();
         if let Some(url) = link.and_then(|l| NSURL::URLWithString(&NSString::from_str(&l))) {
-            self.show_peek(&url);
+            self.show_peek(&NSURLRequest::requestWithURL(&url));
         }
     }
 }

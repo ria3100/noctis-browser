@@ -359,7 +359,7 @@ fn open_link(url: &str, new_tab: bool) {
             } else if let Some(web) =
                 objc2_foundation::NSURL::URLWithString(&NSString::from_str(web.as_str()))
             {
-                delegate.show_peek(&web);
+                delegate.show_peek(&objc2_foundation::NSURLRequest::requestWithURL(&web));
             }
         }
         TerminalLink::File(path) => {

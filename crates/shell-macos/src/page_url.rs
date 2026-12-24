@@ -15,7 +15,7 @@ use std::cell::RefCell;
 
 use objc2::Message;
 use objc2::rc::{Retained, Weak};
-use objc2_foundation::{NSString, NSURL};
+use objc2_foundation::{NSString, NSURL, NSURLRequest};
 use objc2_web_kit::{WKNavigation, WKWebView};
 
 use crate::cocoa::WebViewExt;
@@ -174,8 +174,16 @@ fn with_state<R>(web_view: &WKWebView, f: impl FnOnce(&mut PageUrl) -> R) -> R {
 
 /// Loads `url` in `web_view` and shows it until the load commits or ends.
 pub(crate) fn load_for_user(web_view: &WKWebView, url: &NSURL) {
-    let navigation = web_view.load_url(url);
-    let text = url.absoluteString().map(|s| s.to_string());
+    load_request_for_user(web_view, &NSURLRequest::requestWithURL(url));
+}
+
+/// [`load_for_user`] with a given request.
+pub(crate) fn load_request_for_user(web_view: &WKWebView, request: &NSURLRequest) {
+    let navigation = web_view.load_request(request);
+    let text = request
+        .URL()
+        .and_then(|url| url.absoluteString())
+        .map(|s| s.to_string());
     if let Some(text) = text {
         with_state(web_view, |state| {
             state.user_load(text, Navigation::of(navigation.as_deref()));

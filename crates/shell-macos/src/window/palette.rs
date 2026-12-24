@@ -703,7 +703,7 @@ fn open_page(owner: &WindowController, url: &url::Url) {
         .map_or(NSEventModifierFlags::empty(), |e| e.modifierFlags());
     if flags.contains(NSEventModifierFlags::Command) {
         if let Some(url) = NSURL::URLWithString(&NSString::from_str(url.as_str())) {
-            owner.show_peek(&url);
+            owner.show_peek(&objc2_foundation::NSURLRequest::requestWithURL(&url));
         }
     } else if flags.contains(NSEventModifierFlags::Option) {
         owner.split_with_url(url);
