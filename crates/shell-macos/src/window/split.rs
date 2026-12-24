@@ -195,7 +195,7 @@ impl WindowController {
     pub(crate) fn split_with_url(&self, url: &url::Url) {
         self.unsplit();
         if let Some(web_view) = self.split_new_tab() {
-            crate::webkit::load(&web_view, url);
+            crate::webkit::load_for_user(&web_view, url);
         }
     }
 

@@ -150,7 +150,10 @@ impl SuggestionRow {
         } else {
             suggestion.title.clone()
         };
-        let label = NSTextField::labelWithString(&NSString::from_str(&title), mtm);
+        let label = NSTextField::labelWithString(
+            &NSString::from_str(&crate::ui::display_text(&title)),
+            mtm,
+        );
         label.setFont(Some(&NSFont::systemFontOfSize(text::body())));
         label.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
         let detail = match suggestion.kind {
@@ -162,7 +165,10 @@ impl SuggestionRow {
             Kind::Search => String::new(),
             Kind::Bookmark | Kind::History => format!("— {}", display_url(&suggestion.text)),
         };
-        let url = NSTextField::labelWithString(&NSString::from_str(&detail), mtm);
+        let url = NSTextField::labelWithString(
+            &NSString::from_str(&crate::ui::display_text(&detail)),
+            mtm,
+        );
         url.setFont(Some(&NSFont::systemFontOfSize(text::body())));
         url.setTextColor(Some(&color::secondary_text()));
         url.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);

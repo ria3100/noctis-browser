@@ -118,10 +118,7 @@ pub(crate) fn extract(web_view: &WKWebView, done: impl Fn(Option<Article>) + 'st
             })
             .clone()
     });
-    let url = web_view
-        .url()
-        .and_then(|u| u.absoluteString())
-        .map_or_default(|u| u.to_string());
+    let url = crate::page_url::committed(web_view).unwrap_or_default();
     let completion = RcBlock::new(move |result: *mut AnyObject, _error: *mut NSError| {
         // SAFETY: WebKit calls this on the main thread with a string or nil.
         let html = unsafe { result.as_ref() }

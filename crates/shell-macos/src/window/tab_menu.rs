@@ -16,7 +16,7 @@ use super::tabs::Activation;
 use super::{TabId, WindowController};
 use crate::cocoa::{TargetAction, WebViewExt, menu_item};
 use crate::space::{DataScope, Scope};
-use crate::webkit::{is_muted, load, set_muted};
+use crate::webkit::{is_muted, set_muted};
 use crate::{library, space};
 
 impl WindowController {
@@ -93,7 +93,7 @@ impl WindowController {
         self.activate_tab(id);
         let configuration = self.configuration_for(&scope);
         let web_view = self.insert_tab_after_active(scope, &configuration, Activation::Foreground);
-        load(&web_view, &url);
+        crate::webkit::load_for_user(&web_view, &url);
     }
 
     pub(super) fn copy_tab_url(&self, id: TabId) {

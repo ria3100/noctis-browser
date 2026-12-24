@@ -126,11 +126,9 @@ fn web_view_key(web_view: &WKWebView) -> usize {
     std::ptr::from_ref::<WKWebView>(web_view) as usize
 }
 
+/// URL of the page on screen, not of a load in flight.
 fn current_url(web_view: &WKWebView) -> Option<String> {
-    web_view
-        .url()
-        .and_then(|u| u.absoluteString())
-        .map(|s| s.to_string())
+    crate::page_url::committed(web_view)
 }
 
 /// DER of the server (leaf) certificate.

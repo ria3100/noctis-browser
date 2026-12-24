@@ -720,8 +720,10 @@ impl WindowController {
         let split = self.ivars().split.get();
         for (tab, row) in tabs.iter().zip(rows.iter()) {
             let label = match &tab.pending {
-                Some(pending) if !pending.title.is_empty() => pending.title.clone(),
-                Some(pending) => pending.url.clone(),
+                Some(pending) if !pending.title.is_empty() => {
+                    crate::ui::display_text(&pending.title).into_owned()
+                }
+                Some(pending) => crate::ui::display_text(&pending.url).into_owned(),
                 None => tab_label(&tab.web_view),
             };
             // Tabs inside a site stack omit the stack's name from their label.

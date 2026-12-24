@@ -14,7 +14,6 @@ use objc2_foundation::{NSPoint, NSRect, NSString};
 use objc2_web_kit::WKWebView;
 
 use super::WindowController;
-use crate::cocoa::WebViewExt;
 use crate::site_permissions::{self, Permission};
 use crate::space::{DataScope, ProfileId};
 use crate::ui::form;
@@ -38,7 +37,7 @@ const CHOICES: [Option<bool>; 3] = [None, Some(true), Some(false)];
 
 /// e.g. `https://example.com`, matching `site_permissions::origin_key`.
 fn origin_of(web_view: &WKWebView) -> Option<String> {
-    let url = url::Url::parse(&web_view.url()?.absoluteString()?.to_string()).ok()?;
+    let url = url::Url::parse(&crate::page_url::committed(web_view)?).ok()?;
     if !matches!(url.scheme(), "http" | "https") {
         return None;
     }

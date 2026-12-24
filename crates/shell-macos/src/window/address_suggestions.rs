@@ -20,7 +20,6 @@ use url::Url;
 use super::WindowController;
 use crate::library;
 use crate::suggestions::{self, Entry, Kind};
-use crate::webkit::load;
 
 /// Open tabs listed before bookmarks and history.
 const MAX_TABS: usize = 3;
@@ -364,7 +363,7 @@ impl WindowController {
             if let Some(address_bar) = self.ivars().address_bar.get() {
                 address_bar.setStringValue(&NSString::from_str(url.as_str()));
             }
-            load(&web_view, &url);
+            crate::webkit::load_for_user(&web_view, &url);
             if let Some(window) = self.ivars().window.get() {
                 window.makeFirstResponder(Some(&web_view));
             }

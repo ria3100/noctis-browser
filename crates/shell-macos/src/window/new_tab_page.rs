@@ -255,11 +255,12 @@ impl NewTabPage {
                 .favicon
                 .clone()
                 .unwrap_or_else(super::sidebar::default_favicon);
-            let title = if tab.title.trim().is_empty() {
+            let title = crate::ui::display_text(if tab.title.trim().is_empty() {
                 tab.url.as_str()
             } else {
                 tab.title.as_str()
-            };
+            });
+            let title = title.as_ref();
             let time = self.closed_time(&tab.closed_at);
             let row = list_row::list_row(
                 mtm,
@@ -275,7 +276,9 @@ impl NewTabPage {
                 sel!(reopenClosedTab:),
             );
             row.setTag(isize::try_from(index).unwrap_or(-1));
-            row.setToolTip(Some(&NSString::from_str(&tab.url)));
+            row.setToolTip(Some(&NSString::from_str(&crate::ui::display_text(
+                &tab.url,
+            ))));
             list.addSubview(&row);
         }
         ivars.recent_tabs.replace(
@@ -761,7 +764,7 @@ impl WindowController {
             })
             .or_else(|| self.active_web_view());
         if let Some(web_view) = web_view {
-            crate::webkit::load(&web_view, url);
+            crate::webkit::load_for_user(&web_view, url);
             if let Some(window) = self.ivars().window.get() {
                 window.makeFirstResponder(Some(&web_view));
             }

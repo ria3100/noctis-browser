@@ -323,7 +323,9 @@ impl WindowController {
         };
         if let Some((_, partner)) = split {
             let url = self.tab_url(partner).unwrap_or_default();
-            holder.peer_label.setStringValue(&NSString::from_str(&url));
+            holder
+                .peer_label
+                .setStringValue(&NSString::from_str(&crate::ui::display_text(&url)));
             holder.peer.setToolTip(Some(&NSString::from_str(&url)));
         }
         self.refresh_pane_buttons(holder, matches!(layout, Layout::Split { .. }));
@@ -391,7 +393,7 @@ impl WindowController {
         let tab = tabs.iter().find(|t| t.id == id)?;
         let url = match &tab.pending {
             Some(pending) => pending.url.clone(),
-            None => tab.web_view.url()?.absoluteString()?.to_string(),
+            None => crate::page_url::shown(&tab.web_view)?,
         };
         (url != "about:blank").then_some(url)
     }

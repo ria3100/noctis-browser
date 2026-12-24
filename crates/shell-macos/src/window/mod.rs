@@ -225,8 +225,8 @@ use crate::ui::tokens::radius;
 use crate::ui::{self, FlippedView, is_same_object};
 use crate::webkit::{blocked_port_of, responds_to, show_blocked_port_page};
 use crate::webkit::{
-    is_download, is_muted, link_new_tab_disposition, load, permission_decision,
-    private_configuration, set_muted, show_inspector,
+    is_download, is_muted, link_new_tab_disposition, permission_decision, private_configuration,
+    set_muted, show_inspector,
 };
 use crate::window::find::FindMode;
 use crate::window::layout::{DEFAULTS_TERMINAL_HEIGHT, TERMINAL_DEFAULT_HEIGHT};
@@ -759,9 +759,11 @@ define_class!(
         fn did_fail_provisional_navigation(
             &self,
             web_view: &WKWebView,
-            _navigation: Option<&WKNavigation>,
+            navigation: Option<&WKNavigation>,
             error: &NSError,
         ) {
+            crate::page_url::did_fail(web_view, navigation);
+            self.page_url_settled(web_view);
             tabs::restore_background(web_view);
             if let Some(navigation) = crate::https_only::show_failure(web_view, error) {
                 self.remember_error_page(Some(navigation));
@@ -846,7 +848,10 @@ define_class!(
                 crate::https_only::Decision::Allow => {}
                 crate::https_only::Decision::Upgrade(url) => {
                     decision_handler.call((WKNavigationActionPolicy::Cancel,));
-                    web_view.load_url(&url);
+                    let navigation = web_view.load_url(&url);
+                    if let Some(from) = navigation_action.request_url() {
+                        crate::page_url::replaced(web_view, &from, &url, navigation.as_deref());
+                    }
                     return;
                 }
                 crate::https_only::Decision::Warn(url) => {
@@ -899,20 +904,24 @@ define_class!(
         #[unsafe(method(webView:navigationAction:didBecomeDownload:))]
         fn navigation_action_did_become_download(
             &self,
-            _web_view: &WKWebView,
+            web_view: &WKWebView,
             _navigation_action: &WKNavigationAction,
             download: &WKDownload,
         ) {
+            crate::page_url::forget_request(web_view);
+            self.page_url_settled(web_view);
             downloads::manager(self.mtm()).start(download, self.is_private());
         }
 
         #[unsafe(method(webView:navigationResponse:didBecomeDownload:))]
         fn navigation_response_did_become_download(
             &self,
-            _web_view: &WKWebView,
+            web_view: &WKWebView,
             _navigation_response: &WKNavigationResponse,
             download: &WKDownload,
         ) {
+            crate::page_url::forget_request(web_view);
+            self.page_url_settled(web_view);
             downloads::manager(self.mtm()).start(download, self.is_private());
         }
 
@@ -944,6 +953,9 @@ define_class!(
         /// translating translates the new page when it finishes loading.
         #[unsafe(method(webView:didCommitNavigation:))]
         fn did_commit_navigation(&self, web_view: &WKWebView, navigation: Option<&WKNavigation>) {
+            crate::page_url::did_commit(web_view);
+            reader::page_committed_for_reader(web_view);
+            self.page_url_settled(web_view);
             crate::swipe::notify(web_view, &crate::swipe::Event::Committed);
             crate::https_only::committed(web_view, navigation);
             self.favicon_page_committed(web_view);
@@ -1145,6 +1157,19 @@ define_class!(
                 };
                 self.schedule_page_refresh(owed);
             }
+        }
+
+        /// Private `WKNavigationDelegatePrivate` method: the page changed its URL without loading
+        /// another document (history API, fragment).
+        #[unsafe(method(_webView:navigation:didSameDocumentNavigation:))]
+        fn did_same_document_navigation(
+            &self,
+            web_view: &WKWebView,
+            _navigation: Option<&WKNavigation>,
+            _kind: isize,
+        ) {
+            crate::page_url::did_same_document(web_view);
+            self.page_url_settled(web_view);
         }
 
         #[unsafe(method(applyPageRefresh))]
@@ -1351,7 +1376,7 @@ define_class!(
             let configuration = self.configuration_for(&scope);
             let web_view =
                 self.insert_tab_after_active(scope, &configuration, Activation::Background);
-            web_view.load_url(&url);
+            crate::page_url::load_for_user(&web_view, &url);
         }
 
         /// Opens a private window when invoked from a private window.
@@ -1396,7 +1421,7 @@ define_class!(
             }
             if let Some(web_view) = self.active_web_view() {
                 sender.setStringValue(&NSString::from_str(url.as_str()));
-                load(&web_view, &url);
+                crate::webkit::load_for_user(&web_view, &url);
                 if let Some(window) = self.ivars().window.get() {
                     // Focus the page only after this Enter is handled; otherwise the same Enter
                     // reaches an autofocused input on the page and submits the form.
@@ -1506,7 +1531,7 @@ define_class!(
             };
             match self.active_web_view() {
                 Some(web_view) => {
-                    load(&web_view, &url);
+                    crate::webkit::load_for_user(&web_view, &url);
                     if let Some(window) = self.ivars().window.get() {
                         window.makeFirstResponder(Some(&web_view));
                     }
@@ -3512,6 +3537,16 @@ pub(crate) fn choose_theme(mtm: MainThreadMarker, theme: Theme) {
 }
 
 impl WindowController {
+    /// The URL `page_url` names for `web_view` may have changed; refreshes what shows it.
+    fn page_url_settled(&self, web_view: &WKWebView) {
+        if let Some(tab) = self.tab_of(web_view) {
+            self.schedule_page_refresh(PageRefresh {
+                tab_list: true,
+                active_tab: self.active_tab() == Some(tab),
+            });
+        }
+    }
+
     fn schedule_page_refresh(&self, owed: PageRefresh) {
         let pending = self.ivars().page_refresh.take();
         let merged = pending.map_or(owed, |p| PageRefresh {

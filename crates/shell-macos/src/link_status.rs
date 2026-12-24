@@ -65,7 +65,8 @@ impl LinkStatus {
     pub fn set_url(&self, url: Option<&str>) {
         match url {
             Some(url) => {
-                self.label.setStringValue(&NSString::from_str(url));
+                self.label
+                    .setStringValue(&NSString::from_str(&crate::ui::display_text(url)));
                 if self.view.isHidden() {
                     self.glass.refresh_theme();
                 }

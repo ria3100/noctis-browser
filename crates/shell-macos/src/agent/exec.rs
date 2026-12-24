@@ -396,6 +396,15 @@ fn site_of(url: &str) -> Option<String> {
     matches!(url.scheme(), "http" | "https").then(|| url.origin().ascii_serialization())
 }
 
+/// Site of the page on screen in `tab`, not of a load in flight (the saved URL while it sleeps).
+fn tab_site(tab: &AgentTab) -> Option<String> {
+    if tab.pending {
+        site_of(&tab.url)
+    } else {
+        site_of(&crate::page_url::committed(&tab.web_view)?)
+    }
+}
+
 /// Only http(s); URLs that open other apps are rejected.
 fn web_url(call: &Call) -> Result<url::Url, String> {
     let text = call.arguments["url"].as_str().unwrap_or_default();
@@ -420,7 +429,7 @@ fn action_on_tab(call: Call, _controller: &WindowController, tab: AgentTab) {
             Err(message) => return call.finish(Err(message)),
         }
     } else {
-        site_of(&tab.url)
+        tab_site(&tab)
     };
     if let Err(message) = super::lock_tab(call.session, key) {
         return call.finish(Err(message));
@@ -523,7 +532,7 @@ fn approve_action(call: Call, key: u64, site: Option<&str>, reason: Option<Strin
         Box::new(move |answer| {
             if answer == super::Answer::Allowed {
                 if let Some(approved) = approved
-                    && find_tab(key).map(|(_, tab)| site_of(&tab.url)) != Some(approved)
+                    && find_tab(key).map(|(_, tab)| tab_site(&tab)) != Some(approved)
                 {
                     return call.finish(Err(
                         "the tab moved to another site while waiting for approval, so the action was not done; check the tab and try again".into(),

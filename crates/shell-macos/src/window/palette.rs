@@ -722,7 +722,7 @@ fn open_page(owner: &WindowController, url: &url::Url) {
     } else if flags.contains(NSEventModifierFlags::Shift)
         && let Some(web_view) = owner.active_web_view()
     {
-        crate::webkit::load(&web_view, url);
+        crate::webkit::load_for_user(&web_view, url);
     } else {
         owner.open_in_new_tab(url.as_str());
     }

@@ -24,7 +24,7 @@ use objc2_foundation::{NSArray, NSSize, NSString, NSUserDefaults};
 use super::sidebar::{FAVICON_SIZE, default_favicon};
 use super::tab_groups::{FOLDER_HEADER_HEIGHT, FolderHeaderView};
 use super::{Tab, TabId, WindowController, all_controllers, save_all_sessions};
-use crate::cocoa::{TargetAction, WebViewExt, menu_item, set_represented_object};
+use crate::cocoa::{TargetAction, menu_item, set_represented_object};
 use crate::space::SpaceId;
 use crate::ui::tokens::{color, radius, spacing};
 use crate::ui::{is_same_object, symbol_image};
@@ -257,11 +257,7 @@ fn parse_stack_key(sender: &NSMenuItem) -> Option<(SpaceId, String)> {
 pub(super) fn tab_url(tab: &Tab) -> String {
     match &tab.pending {
         Some(pending) => pending.url.clone(),
-        None => tab
-            .web_view
-            .url()
-            .and_then(|u| u.absoluteString())
-            .map_or_default(|u| u.to_string()),
+        None => crate::page_url::committed(&tab.web_view).unwrap_or_default(),
     }
 }
 

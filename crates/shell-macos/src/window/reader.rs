@@ -4,8 +4,9 @@
 
 //! Showing and hiding the reader view, and saving the article as Markdown (logic in `crate::reader`).
 //!
-//! The reader view is overlaid on the page inside the tab host (`tabs::tab_host`). It closes when
-//! the page navigates to another URL, but not on fragment-only changes.
+//! The reader view is overlaid on the page inside the tab host (`tabs::tab_host`). Its source is the
+//! committed page (`page_url`); it closes when another page commits or the page moves to another
+//! URL, but not on fragment-only changes.
 
 use objc2::rc::Retained;
 use objc2::runtime::NSObjectProtocol;
@@ -20,10 +21,7 @@ use crate::cocoa::WebViewExt;
 use crate::reader::{self, Article, ReaderWebView};
 
 fn page_url(web_view: &WKWebView) -> String {
-    web_view
-        .url()
-        .and_then(|u| u.absoluteString())
-        .map_or_default(|u| u.to_string())
+    crate::page_url::committed(web_view).unwrap_or_default()
 }
 
 pub(super) fn reader_view_of(web_view: &WKWebView) -> Option<Retained<ReaderWebView>> {
@@ -212,7 +210,14 @@ impl WindowController {
     }
 }
 
-/// Closes the reader if the page navigated to a different document.
+/// Closes the reader when another page commits in the main frame.
+pub(super) fn page_committed_for_reader(web_view: &WKWebView) {
+    if let Some(reader) = reader_view_of(web_view) {
+        reader.removeFromSuperview();
+    }
+}
+
+/// Closes the reader if the page moved to a different URL.
 pub(super) fn page_url_changed_for_reader(web_view: &WKWebView) {
     let Some(reader) = reader_view_of(web_view) else {
         return;

@@ -21,7 +21,6 @@ use objc2_foundation::{
 };
 use objc2_web_kit::{WKHTTPCookieStore, WKWebView};
 
-use crate::cocoa::WebViewExt;
 use serde_json::{Value, json};
 
 use super::exec::Call;
@@ -40,8 +39,7 @@ fn domain_matches(domain: &str, host: &str) -> bool {
 }
 
 fn host(web_view: &WKWebView) -> Option<String> {
-    web_view
-        .url()
+    crate::page_url::committed_url(web_view)
         .and_then(|url| url.host())
         .map(|host| host.to_string())
         .filter(|host| !host.is_empty())

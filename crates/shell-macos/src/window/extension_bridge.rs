@@ -729,8 +729,7 @@ impl WindowController {
     fn extension_tab_url(&self, id: TabId) -> Option<Retained<NSURL>> {
         self.with_tab(id, |t| match &t.pending {
             Some(p) => NSURL::URLWithString(&NSString::from_str(&p.url)),
-            // SAFETY: Reads the web view URL on the main thread.
-            None => unsafe { t.web_view.URL() },
+            None => crate::page_url::committed_url(&t.web_view),
         })
         .flatten()
     }

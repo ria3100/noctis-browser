@@ -20,8 +20,8 @@ use objc2_app_kit::{
     NSWindowOrderingMode,
 };
 use objc2_foundation::{
-    NSKeyValueObservingOptions, NSObject, NSObjectNSKeyValueObserverRegistration, NSObjectProtocol,
-    NSPoint, NSRect, NSSize, NSString, NSURL, NSURLRequest,
+    NSError, NSKeyValueObservingOptions, NSObject, NSObjectNSKeyValueObserverRegistration,
+    NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURL,
 };
 use objc2_web_kit::{
     WKBackForwardListItem, WKNavigation, WKNavigationAction, WKNavigationActionPolicy,
@@ -59,6 +59,27 @@ const DIM_ALPHA: f64 = 0.3;
 /// The preview's key path shown in the header.
 const URL_KEY: &str = "URL";
 
+/// Shows the preview's URL (`page_url::shown`) in the header `title`.
+fn show_url(title: &NSTextField, web_view: &WKWebView) {
+    if let Some(url) = crate::page_url::shown(web_view) {
+        let url = NSString::from_str(&url);
+        let url = url.stringByRemovingPercentEncoding().unwrap_or(url);
+        title.setStringValue(&NSString::from_str(&crate::ui::display_text(
+            &url.to_string(),
+        )));
+    }
+}
+
+/// The URL `page_url` names for the preview `web_view` may have changed.
+fn refresh_title(web_view: &WKWebView) {
+    if let Some(controller) = controller_for_view(web_view)
+        && let Some(peek) = controller.ivars().peek.borrow().as_ref()
+        && crate::ui::is_same_object(&*peek.web_view, web_view)
+    {
+        show_url(&peek.title, web_view);
+    }
+}
+
 define_class!(
     /// Dimmed area around the card; clicking it closes the preview.
     #[unsafe(super(NSBox, NSView, NSResponder, NSObject))]
@@ -77,7 +98,7 @@ define_class!(
 );
 
 define_class!(
-    /// Keeps the header label (the ivar) showing the preview's current URL.
+    /// Keeps the header label (the ivar) showing the preview's URL (`page_url::shown`).
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "NoctisPeekURLObserver"]
@@ -97,9 +118,8 @@ define_class!(
             if let Some(web_view) = web_view {
                 crate::swipe::notify(web_view, &crate::swipe::Event::UrlChanged);
             }
-            if let Some(url) = web_view.and_then(WebViewExt::url) {
-                self.ivars()
-                    .setStringValue(&NSString::from_str(&display_url(&url)));
+            if let Some(web_view) = web_view {
+                show_url(self.ivars(), web_view);
             }
         }
     }
@@ -147,7 +167,15 @@ define_class!(
                     }
                     crate::https_only::Decision::Upgrade(upgraded) => {
                         decision_handler.call((WKNavigationActionPolicy::Cancel,));
-                        web_view.load_url(&upgraded);
+                        let navigation = web_view.load_url(&upgraded);
+                        if let Some(from) = &url {
+                            crate::page_url::replaced(
+                                web_view,
+                                from,
+                                &upgraded,
+                                navigation.as_deref(),
+                            );
+                        }
                     }
                     crate::https_only::Decision::Warn(_) => {
                         decision_handler.call((WKNavigationActionPolicy::Cancel,));
@@ -178,7 +206,20 @@ define_class!(
 
         #[unsafe(method(webView:didCommitNavigation:))]
         fn did_commit_navigation(&self, web_view: &WKWebView, _navigation: Option<&WKNavigation>) {
+            crate::page_url::did_commit(web_view);
+            refresh_title(web_view);
             crate::swipe::notify(web_view, &crate::swipe::Event::Committed);
+        }
+
+        #[unsafe(method(webView:didFailProvisionalNavigation:withError:))]
+        fn did_fail_provisional_navigation(
+            &self,
+            web_view: &WKWebView,
+            navigation: Option<&WKNavigation>,
+            _error: &NSError,
+        ) {
+            crate::page_url::did_fail(web_view, navigation);
+            refresh_title(web_view);
         }
 
         #[unsafe(method(webView:didFinishNavigation:))]
@@ -189,6 +230,17 @@ define_class!(
 
     /// Private navigation delegate methods.
     impl PeekDelegate {
+        #[unsafe(method(_webView:navigation:didSameDocumentNavigation:))]
+        fn did_same_document_navigation(
+            &self,
+            web_view: &WKWebView,
+            _navigation: Option<&WKNavigation>,
+            _kind: isize,
+        ) {
+            crate::page_url::did_same_document(web_view);
+            refresh_title(web_view);
+        }
+
         #[unsafe(method(_webView:renderingProgressDidChange:))]
         fn rendering_progress_did_change(&self, web_view: &WKWebView, events: usize) {
             if let Some(event) = crate::swipe::Event::rendering_progress(events) {
@@ -375,7 +427,9 @@ impl WindowController {
             content.addSubview(&card);
         }
         root.addSubview_positioned_relativeTo(&overlay, NSWindowOrderingMode::Above, None);
-        title.setStringValue(&NSString::from_str(&display_url(url)));
+        title.setStringValue(&NSString::from_str(&crate::ui::display_text(&display_url(
+            url,
+        ))));
         let url_observer = PeekUrlObserver::new(mtm, &title);
         // SAFETY: The observer is kept in `Peek`, whose Drop removes the observation.
         unsafe {
@@ -386,7 +440,7 @@ impl WindowController {
                 std::ptr::null_mut(),
             );
         }
-        web_view.load_request(&NSURLRequest::requestWithURL(url));
+        crate::page_url::load_for_user(&web_view, url);
         let focus = self.remember_focus();
         if let Some(window) = self.ivars().window.get() {
             window.makeFirstResponder(Some(&web_view));
@@ -464,11 +518,7 @@ impl WindowController {
             return;
         };
         let state = peek.web_view.interaction_state();
-        let url = peek
-            .web_view
-            .url()
-            .and_then(|u| u.absoluteString())
-            .map(|u| u.to_string());
+        let url = crate::page_url::committed(&peek.web_view);
         // SAFETY: stopLoading takes no arguments.
         unsafe { peek.web_view.stopLoading() };
         peek.overlay.removeFromSuperview();
@@ -479,11 +529,16 @@ impl WindowController {
             Activation::Foreground,
         );
         match state.and_then(|s| s.downcast::<objc2_foundation::NSData>().ok()) {
-            // SAFETY: Applies the preview's interactionState (NSData) to a web view that has not loaded anything yet.
-            Some(state) => unsafe { web_view.setInteractionState(Some(&state)) },
+            Some(state) => {
+                if let Some(url) = &url {
+                    crate::page_url::restoring(&web_view, url);
+                }
+                // SAFETY: Applies the preview's interactionState (NSData) to a web view that has not loaded anything yet.
+                unsafe { web_view.setInteractionState(Some(&state)) };
+            }
             None => {
                 if let Some(url) = url.and_then(|u| Url::parse(&u).ok()) {
-                    crate::webkit::load(&web_view, &url);
+                    crate::webkit::load_for_user(&web_view, &url);
                 }
             }
         }

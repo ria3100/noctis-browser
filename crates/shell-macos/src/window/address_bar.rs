@@ -58,6 +58,14 @@ define_class!(
     impl AddressField {
         #[unsafe(method(becomeFirstResponder))]
         fn become_first_responder(&self) -> bool {
+            // Edit the whole URL when the field shows it cut short.
+            if let Some(full) = super::controller_for_view(self)
+                .and_then(|controller| controller.active_web_view())
+                .and_then(|web_view| crate::page_url::shown(&web_view))
+                && self.stringValue().to_string() == crate::ui::display_text(&full)
+            {
+                self.setStringValue(&NSString::from_str(&full));
+            }
             // SAFETY: Calls the superclass NSTextField implementation.
             let became: bool = unsafe { msg_send![super(self), becomeFirstResponder] };
             let by_click = NSApplication::sharedApplication(self.mtm())

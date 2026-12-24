@@ -36,6 +36,18 @@ use objc2_foundation::{NSArray, NSObject, NSPoint, NSRect, NSSize, NSString};
 use std::cell::Cell;
 use std::ptr::NonNull;
 
+/// Most characters of a URL or title handed to an AppKit view; pages can make them megabytes long,
+/// which stalls layout. Copying and editing use the whole text.
+const DISPLAY_MAX_CHARS: usize = 2048;
+
+/// `text` cut to `DISPLAY_MAX_CHARS` characters (with "…") for showing in a view.
+pub(crate) fn display_text(text: &str) -> std::borrow::Cow<'_, str> {
+    match text.char_indices().nth(DISPLAY_MAX_CHARS) {
+        Some((end, _)) => std::borrow::Cow::Owned(format!("{}…", &text[..end])),
+        None => std::borrow::Cow::Borrowed(text),
+    }
+}
+
 define_class!(
     /// Top-left origin, so scroll view contents stack from the top.
     #[unsafe(super(NSView, NSResponder, NSObject))]
@@ -633,4 +645,20 @@ pub(crate) fn enable_when_filled(
         })
         .collect();
     TextWatch(observers)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn display_text_cuts_long_text_at_a_character() {
+        assert_eq!(display_text("short"), "short");
+        let exact = "a".repeat(DISPLAY_MAX_CHARS);
+        assert_eq!(display_text(&exact), exact);
+        let long = "あ".repeat(DISPLAY_MAX_CHARS + 5);
+        let shown = display_text(&long);
+        assert_eq!(shown.chars().count(), DISPLAY_MAX_CHARS + 1);
+        assert!(shown.ends_with('…'));
+    }
 }

@@ -30,6 +30,7 @@ mod library;
 mod link_status;
 mod menu;
 mod notifications;
+mod page_url;
 mod pdf;
 mod profile;
 mod prompts;

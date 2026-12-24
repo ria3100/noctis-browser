@@ -111,11 +111,7 @@ pub(crate) fn snapshot_tab(tab: &Tab) -> Option<session::SavedTab> {
             legacy_terminal: None,
         });
     }
-    let url = tab
-        .web_view
-        .url()
-        .and_then(|u| u.absoluteString())
-        .map_or_default(|u| u.to_string());
+    let url = crate::page_url::committed(&tab.web_view).unwrap_or_default();
     if url.is_empty() || url == "about:blank" {
         return None;
     }
@@ -484,7 +480,7 @@ impl WindowController {
         self.ivars().tabs.borrow_mut().add(tab, placement);
         self.notify_extension_tab_opened(id);
         if let Some(url) = url {
-            load(&web_view, url);
+            crate::webkit::load_for_user(&web_view, url);
         }
         match activation {
             Activation::Foreground => self.activate_tab(id),
@@ -621,11 +617,16 @@ impl WindowController {
         if let Some((web_view, pending)) = pending {
             hide_background_until_drawn(&web_view);
             match &pending.state {
-                // SAFETY: Restores the saved interactionState (NSData) into a web view that has not loaded yet.
-                Some(state) => unsafe { web_view.setInteractionState(Some(state)) },
+                Some(state) => {
+                    crate::page_url::restoring(&web_view, &pending.url);
+                    // SAFETY: Restores the saved interactionState (NSData) into a web view that has not loaded yet.
+                    unsafe { web_view.setInteractionState(Some(state)) };
+                }
                 None => {
-                    if let Ok(url) = Url::parse(&pending.url) {
-                        load(&web_view, &url);
+                    if let Some(url) =
+                        objc2_foundation::NSURL::URLWithString(&NSString::from_str(&pending.url))
+                    {
+                        crate::page_url::load_restored(&web_view, &url);
                     }
                 }
             }
@@ -636,10 +637,11 @@ impl WindowController {
     pub(crate) fn open_background_tab(&self, space: &SpaceId, url: &Url, hidden: bool) -> TabId {
         let scope = Scope::Space(space.clone());
         let configuration = self.configuration_for(&scope);
-        let (id, _) = self.insert_tab(
+        // An agent's load, not shown before it commits.
+        let (id, web_view) = self.insert_tab(
             scope,
             &configuration,
-            Some(url),
+            None,
             None,
             if hidden {
                 Activation::Hidden
@@ -648,6 +650,7 @@ impl WindowController {
             },
             Placement::End,
         );
+        load(&web_view, url);
         save_all_sessions();
         id
     }
@@ -852,22 +855,19 @@ impl WindowController {
             .map(|t| t.to_string())
             .filter(|t| !t.is_empty());
         if let Some(window) = self.ivars().window.get() {
-            window.setTitle(&NSString::from_str(
+            window.setTitle(&NSString::from_str(&crate::ui::display_text(
                 title.as_deref().unwrap_or(crate::app::APP_NAME),
-            ));
+            )));
         }
         if self.settings_visible() {
             self.show_settings_address();
         } else if let Some(address_bar) = self.ivars().address_bar.get()
             && (address_text == AddressText::Replace || address_bar.currentEditor().is_none())
         {
-            let url = web_view
-                .url()
-                .and_then(|u| u.absoluteString())
-                .map(|s| s.to_string())
+            let url = crate::page_url::shown(&web_view)
                 .filter(|s| s != "about:blank")
                 .unwrap_or_default();
-            address_bar.setStringValue(&NSString::from_str(&url));
+            address_bar.setStringValue(&NSString::from_str(&crate::ui::display_text(&url)));
         }
         self.refresh_bookmark_button();
         self.refresh_security_button();

@@ -152,7 +152,20 @@ pub(crate) fn load(web_view: &WKWebView, url: &Url) {
     }
 }
 
+/// Loads `url` for the user, showing it in the address bar until the load commits or ends
+/// (`page_url`). Loads a page or an agent starts use `load`.
+pub(crate) fn load_for_user(web_view: &WKWebView, url: &Url) {
+    if let Some(ns_url) = NSURL::URLWithString(&NSString::from_str(url.as_str())) {
+        crate::page_url::load_for_user(web_view, &ns_url);
+    }
+}
+
+/// Sidebar label of a tab, cut for display.
 pub(crate) fn tab_label(web_view: &WKWebView) -> String {
+    crate::ui::display_text(&full_tab_label(web_view)).into_owned()
+}
+
+fn full_tab_label(web_view: &WKWebView) -> String {
     if let Some(title) = web_view.page_title().map(|t| t.to_string())
         && !title.is_empty()
     {
@@ -172,10 +185,9 @@ pub(crate) fn tab_label(web_view: &WKWebView) -> String {
     {
         return title;
     }
-    web_view
-        .url()
-        .and_then(|u| u.host())
-        .map_or_else(|| tr!("window-new-tab-label"), |h| h.to_string())
+    crate::page_url::shown(web_view)
+        .and_then(|u| url::Url::parse(&u).ok()?.host_str().map(str::to_owned))
+        .unwrap_or_else(|| tr!("window-new-tab-label"))
 }
 
 /// Audio-muted bit of `_WKMediaMutedState`.
