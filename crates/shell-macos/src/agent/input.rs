@@ -40,6 +40,9 @@ const KEY_DELAY: f64 = 0.05;
 /// Seconds to let mouse events reach the page where WebKit cannot report it.
 const MOUSE_DELAY: f64 = 0.15;
 
+/// Seconds to wait for WebKit to report mouse events handled before reading the page anyway.
+const MOUSE_WAIT_LIMIT: f64 = 1.0;
+
 /// Key-down events remembered to recognize them when WebKit passes them back unhandled.
 const SENT_KEY_LIMIT: usize = 32;
 
@@ -257,7 +260,13 @@ fn hover(call: Call, web_view: Retained<WKWebView>, fallback: PageCall) {
                 0,
             );
             let done = format!("moved the pointer over {}", point.label);
-            after_mouse_events(&web_view.clone(), move || settle(call, web_view, done));
+            // WebKit may not report a lone move handled until the next mouse event, so this
+            // waits briefly for the move to reach the page instead (it does not when the window
+            // is inactive).
+            let checked = point.clone();
+            still_under_pointer(call, web_view, checked, 0, move |call, web_view, _| {
+                settle(call, web_view, done);
+            });
         },
     );
 }
@@ -557,13 +566,18 @@ impl<'a> Mouse<'a> {
     }
 }
 
-/// Calls `f` once WebKit has passed the mouse events to the page, or once the page opens a
-/// dialog, which keeps WebKit from reporting that until it is answered.
+/// Calls `f` once WebKit has passed the mouse events to the page, once the page opens a
+/// dialog, which keeps WebKit from reporting that until it is answered, or after
+/// [`MOUSE_WAIT_LIMIT`] if WebKit does not report it.
 fn after_mouse_events(web_view: &WKWebView, f: impl FnOnce() + 'static) {
     if crate::webkit::can_wait_for_mouse_events(web_view) {
         let Some(pending) = super::exec::in_flight(web_view, move |_| f()) else {
             return;
         };
+        let late = pending.clone();
+        after(MOUSE_WAIT_LIMIT, move || {
+            super::exec::complete(&late, Ok(serde_json::Value::Null));
+        });
         crate::webkit::after_pending_mouse_events(web_view, move || {
             super::exec::complete(&pending, Ok(serde_json::Value::Null));
         });
