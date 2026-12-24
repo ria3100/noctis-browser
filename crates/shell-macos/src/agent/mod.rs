@@ -174,7 +174,7 @@ fn create_session_for(
         transcript: Transcript::default(),
         auto_approve: false,
         settings: ModelSettings::default(),
-        token: None,
+        had_token: false,
         terminal,
         recipe,
     })?;
@@ -192,8 +192,9 @@ struct SavedSession {
     transcript: Transcript,
     auto_approve: bool,
     settings: ModelSettings,
-    /// External agent token; stays stable across launches because it is written into the agent's config.
-    token: Option<String>,
+    /// The file still holds a connection token from an earlier version, which is removed: tokens
+    /// are made at each launch and kept in memory only.
+    had_token: bool,
     terminal: bool,
     recipe: Option<String>,
 }
@@ -204,10 +205,7 @@ fn insert_session(saved: SavedSession) -> Option<SessionId> {
         last.set(last.get() + 1);
         last.get()
     }));
-    let token = match saved.token {
-        Some(token) => token,
-        None => random_token()?,
-    };
+    let token = random_token()?;
     server::allow(&token, id, saved.kind == AgentKind::External);
     let next_approval = last_item_number(&saved.transcript);
     SESSIONS.with(|sessions| {
@@ -276,7 +274,12 @@ pub(crate) fn load_sessions() {
         .collect();
     saved.sort_by_key(|s| s.created);
     for session in saved {
-        insert_session(session);
+        let had_token = session.had_token;
+        if let Some(id) = insert_session(session)
+            && had_token
+        {
+            save(id);
+        }
     }
 }
 
@@ -305,10 +308,7 @@ fn read_saved(dir: &std::path::Path) -> Option<SavedSession> {
             effort: meta["effort"].as_str().map(str::to_owned),
             delegate: meta["delegate"] == true,
         },
-        token: meta["token"]
-            .as_str()
-            .filter(|t| t.len() == 64 && t.chars().all(|c| c.is_ascii_hexdigit()))
-            .map(str::to_owned),
+        had_token: meta.get("token").is_some(),
         terminal: meta["terminal"] == true,
         recipe: meta["recipe"].as_str().map(str::to_owned),
     })
@@ -330,9 +330,6 @@ fn save(id: SessionId) {
             "effort": session.settings.effort,
             "delegate": session.settings.delegate,
         });
-        if session.kind == AgentKind::External {
-            meta["token"] = json!(session.endpoint.token);
-        }
         if session.terminal {
             meta["terminal"] = json!(true);
         }
