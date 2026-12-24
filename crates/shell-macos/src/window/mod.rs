@@ -872,9 +872,9 @@ define_class!(
                     }
                     return;
                 }
-                crate::https_only::Decision::Warn(url) => {
+                crate::https_only::Decision::Warn(url, kind) => {
                     decision_handler.call((WKNavigationActionPolicy::Cancel,));
-                    self.remember_error_page(crate::https_only::show_warning(web_view, &url));
+                    self.remember_error_page(crate::https_only::show_warning(web_view, &url, kind));
                     return;
                 }
             }

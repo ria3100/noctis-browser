@@ -41,3 +41,6 @@ pages-https-only-title = Conexão segura indisponível
 pages-https-only-message = Não é possível abrir { $host } com uma conexão segura (HTTPS).
 pages-https-only-warning = Com HTTP, o que você envia e recebe neste site pode ser lido ou alterado por outras pessoas na rede.
 pages-https-only-continue = Continuar com HTTP
+pages-https-only-not-sent-title = Formulário não enviado
+pages-https-only-not-sent-message = O formulário não foi enviado para { $host } porque não pode ser enviado por uma conexão segura (HTTPS).
+pages-https-only-not-sent-warning = Com HTTP, o que você envia e recebe neste site pode ser lido ou alterado por outras pessoas na rede. Continuar abre a página com HTTP sem enviar o formulário; para enviá-lo, volte e envie-o novamente.

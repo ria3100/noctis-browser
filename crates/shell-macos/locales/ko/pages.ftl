@@ -41,3 +41,6 @@ pages-https-only-title = 보안 연결을 사용할 수 없음
 pages-https-only-message = { $host }을(를) 보안 연결(HTTPS)로 열 수 없습니다.
 pages-https-only-warning = HTTP에서는 이 사이트와 주고받는 내용을 네트워크의 다른 사람이 읽거나 바꿀 수 있습니다.
 pages-https-only-continue = HTTP로 계속
+pages-https-only-not-sent-title = 양식을 보내지 않음
+pages-https-only-not-sent-message = { $host }에 보안 연결(HTTPS)로 보낼 수 없어 양식을 보내지 않았습니다.
+pages-https-only-not-sent-warning = HTTP에서는 이 사이트에서 주고받는 내용을 네트워크의 다른 사람이 읽거나 변경할 수 있습니다. 계속하면 양식을 보내지 않고 HTTP로 페이지를 엽니다. 보내려면 뒤로 돌아가 다시 보내십시오.

@@ -5,8 +5,10 @@
 //! HTTPS-only mode: top-level `http` loads are opened over `https`
 //! (`noctis_core::https_only::upgrade`). When that fails, or the site sends the load back to
 //! `http`, a warning page offers to continue over `http`; the window remembers that per profile as
-//! a site permission (in private windows, until the window closes). Agents operating a tab can't
-//! continue; they are told the load stopped.
+//! a site permission (in private windows, until the window closes). Other main-frame requests
+//! to such sites (form posts) are not sent and show the warning instead; continuing then opens
+//! the page without sending them. Agents operating a tab can't continue; they are told the load
+//! stopped.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -17,11 +19,12 @@ use block2::RcBlock;
 use objc2::rc::{Retained, Weak};
 use objc2_foundation::{NSError, NSString, NSTimer, NSURL, NSURLErrorCancelled, NSUserDefaults};
 
-use objc2_web_kit::{WKNavigation, WKNavigationAction, WKNavigationType, WKWebView};
+use objc2_web_kit::{WKFrameInfo, WKNavigation, WKNavigationAction, WKNavigationType, WKWebView};
 use url::Url;
 
 use crate::cocoa::{NavigationActionExt, WebViewExt};
 use crate::prompts::forwarding_target;
+use crate::ui::is_same_object;
 
 /// Link target of "Continue with HTTP" on the warning page. Pages cannot open it; Noctis
 /// intercepts it.
@@ -48,6 +51,18 @@ struct Warning {
     http: String,
     /// The load of the page itself, by address.
     navigation: Option<usize>,
+    /// Unguessable part of this page's "Continue with HTTP" link, so other documents can't
+    /// follow it.
+    token: String,
+}
+
+/// Why the warning page is shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WarningKind {
+    /// The site could not be opened over `https`.
+    Unavailable,
+    /// A form or other non-GET request to the site was not sent.
+    NotSent,
 }
 
 thread_local! {
@@ -64,8 +79,57 @@ pub(crate) enum Decision {
     Allow,
     /// Cancel and load this `https` URL instead.
     Upgrade(Retained<NSURL>),
-    /// The upgraded load was sent back to `http`: cancel and show the warning for this URL.
-    Warn(Retained<NSURL>),
+    /// Cancel and show the warning for this `http` URL.
+    Warn(Retained<NSURL>, WarningKind),
+}
+
+/// What happens to a main-frame request to an `http` URL this mode applies to.
+#[derive(Debug, PartialEq, Eq)]
+enum Plan {
+    Allow,
+    Upgrade,
+    Warn(WarningKind),
+}
+
+/// What is known of a site a request goes to.
+#[derive(Clone, Copy)]
+enum Site {
+    /// The user chose `http` for it.
+    Allowed,
+    /// It sent an upgraded load back to `http`.
+    RedirectedBack,
+    Other,
+}
+
+fn plan(is_get: bool, site: Site) -> Plan {
+    match (site, is_get) {
+        (Site::Allowed, _) => Plan::Allow,
+        (_, false) => Plan::Warn(WarningKind::NotSent),
+        (Site::RedirectedBack, true) => Plan::Warn(WarningKind::Unavailable),
+        (Site::Other, true) => Plan::Upgrade,
+    }
+}
+
+/// The "Continue with HTTP" link of a warning page with `token`.
+fn continue_href(token: &str) -> String {
+    format!("{CONTINUE_SCHEME}:{token}")
+}
+
+/// Whether `url` is the "Continue with HTTP" link of the warning page with `token`.
+fn is_continue_of(url: &str, token: &str) -> bool {
+    !token.is_empty()
+        && url
+            .strip_prefix(CONTINUE_SCHEME)
+            .and_then(|rest| rest.strip_prefix(':'))
+            .is_some_and(|given| {
+                // Compared in full, without stopping at the first difference.
+                given.len() == token.len()
+                    && given
+                        .bytes()
+                        .zip(token.bytes())
+                        .fold(0, |diff, (a, b)| diff | (a ^ b))
+                        == 0
+            })
 }
 
 pub(crate) fn enabled() -> bool {
@@ -140,19 +204,27 @@ pub(crate) fn decide(
     let Some(upgraded) = noctis_core::https_only::upgrade(&url) else {
         return Decision::Allow;
     };
-    if !is_get || http_origin(&url).is_some_and(|origin| allowed(&origin)) {
-        return Decision::Allow;
-    }
     let redirected_back = UPGRADES.with(|u| {
         u.borrow()
             .get(&key(web_view))
             .is_some_and(|up| up.host == host)
     });
-    if redirected_back {
-        return match NSURL::URLWithString(&NSString::from_str(url.as_str())) {
-            Some(http) => Decision::Warn(http),
-            None => Decision::Allow,
-        };
+    let site = if http_origin(&url).is_some_and(|origin| allowed(&origin)) {
+        Site::Allowed
+    } else if redirected_back {
+        Site::RedirectedBack
+    } else {
+        Site::Other
+    };
+    match plan(is_get, site) {
+        Plan::Allow => return Decision::Allow,
+        Plan::Warn(kind) => {
+            return match NSURL::URLWithString(&NSString::from_str(url.as_str())) {
+                Some(http) => Decision::Warn(http, kind),
+                None => Decision::Allow,
+            };
+        }
+        Plan::Upgrade => {}
     }
     let Some(https) = NSURL::URLWithString(&NSString::from_str(upgraded.as_str())) else {
         return Decision::Allow;
@@ -191,7 +263,7 @@ fn give_up_later(web_view: &WKWebView, serial: u64) {
         if let Some(http) = http.and_then(|h| NSURL::URLWithString(&NSString::from_str(&h))) {
             UPGRADES.with(|u| u.borrow_mut().remove(&key(&web_view)));
             web_view.stop_loading();
-            let navigation = show_warning(&web_view, &http);
+            let navigation = show_warning(&web_view, &http, WarningKind::Unavailable);
             for controller in crate::window::all_controllers() {
                 if controller.tab_of(&web_view).is_some() {
                     controller.remember_error_page(navigation.clone());
@@ -230,22 +302,36 @@ pub(crate) fn show_failure(
         return None;
     }
     let http = NSURL::URLWithString(&NSString::from_str(&upgrade.http))?;
-    show_warning(web_view, &http)
+    show_warning(web_view, &http, WarningKind::Unavailable)
 }
 
 /// Loads the warning page for `http` (under that URL) in `web_view`.
-pub(crate) fn show_warning(web_view: &WKWebView, http: &NSURL) -> Option<Retained<WKNavigation>> {
+pub(crate) fn show_warning(
+    web_view: &WKWebView,
+    http: &NSURL,
+    kind: WarningKind,
+) -> Option<Retained<WKNavigation>> {
     UPGRADES.with(|u| u.borrow_mut().remove(&key(web_view)));
     let url = http.absoluteString()?.to_string();
     let host = Url::parse(&url).ok()?.host_str()?.to_owned();
-    let text = noctis_core::page::CertificateErrorText {
-        title: tr!("pages-https-only-title"),
-        message: tr!("pages-https-only-message", host = host),
-        warning: tr!("pages-https-only-warning"),
-        back: tr!("pages-back"),
-        proceed: tr!("pages-https-only-continue"),
+    let token = crate::agent::random_token()?;
+    let text = match kind {
+        WarningKind::Unavailable => noctis_core::page::CertificateErrorText {
+            title: tr!("pages-https-only-title"),
+            message: tr!("pages-https-only-message", host = host),
+            warning: tr!("pages-https-only-warning"),
+            back: tr!("pages-back"),
+            proceed: tr!("pages-https-only-continue"),
+        },
+        WarningKind::NotSent => noctis_core::page::CertificateErrorText {
+            title: tr!("pages-https-only-not-sent-title"),
+            message: tr!("pages-https-only-not-sent-message", host = host),
+            warning: tr!("pages-https-only-not-sent-warning"),
+            back: tr!("pages-back"),
+            proceed: tr!("pages-https-only-continue"),
+        },
     };
-    let html = noctis_core::page::certificate_error_page(&text, &format!("{CONTINUE_SCHEME}:"));
+    let html = noctis_core::page::certificate_error_page(&text, &continue_href(&token));
     LOADING_WARNING.with(|l| l.borrow_mut().push(key(web_view)));
     let navigation = web_view.load_html(&html, Some(http));
     let warning = Warning {
@@ -253,24 +339,46 @@ pub(crate) fn show_warning(web_view: &WKWebView, http: &NSURL) -> Option<Retaine
         navigation: navigation
             .as_deref()
             .map(|n| std::ptr::from_ref(n) as usize),
+        token,
     };
     WARNINGS.with(|w| w.borrow_mut().insert(key(web_view), warning));
     navigation
 }
 
+/// Whether `frame` is the main frame of `web_view`.
+fn is_main_frame_of(frame: &WKFrameInfo, web_view: &WKWebView) -> bool {
+    let frame = forwarding_target(frame, objc2::sel!(isMainFrame));
+    // SAFETY: No-argument getters on a WKFrameInfo that responds to them.
+    unsafe {
+        frame.isMainFrame()
+            && frame
+                .webView()
+                .is_some_and(|w| is_same_object(&*w, web_view))
+    }
+}
+
 /// Handles "Continue with HTTP": `remember` keeps the site (by `http_origin`) and it loads over
-/// `http`. Accepts only main-frame link clicks in the web view showing the warning page.
+/// `http`. Accepts only clicks on the link of the warning page shown in `web_view`, made in that
+/// page's own main frame.
 pub(crate) fn continue_http(
     web_view: &WKWebView,
     action: &WKNavigationAction,
     remember: impl FnOnce(&str),
 ) {
+    // SAFETY: No-argument getters.
+    let (target, source) = unsafe { (action.targetFrame(), action.sourceFrame()) };
     let clicked = action.navigation_type() == WKNavigationType::LinkActivated
-        // SAFETY: Reads targetFrame and calls isMainFrame on the WKFrameInfo that responds to it.
-        && unsafe { action.targetFrame() }.is_some_and(|frame| unsafe {
-            forwarding_target(&*frame, objc2::sel!(isMainFrame)).isMainFrame()
-        });
-    if !clicked {
+        && target.is_some_and(|frame| is_main_frame_of(&frame, web_view))
+        && source.is_some_and(|frame| is_main_frame_of(&frame, web_view));
+    let link = action
+        .request_url()
+        .and_then(|u| u.absoluteString())
+        .map(|u| u.to_string());
+    let matches = |warning: &Warning| {
+        link.as_deref()
+            .is_some_and(|link| is_continue_of(link, &warning.token))
+    };
+    if !clicked || !WARNINGS.with(|w| w.borrow().get(&key(web_view)).is_some_and(matches)) {
         return;
     }
     let Some(url) = WARNINGS
@@ -300,4 +408,42 @@ pub(crate) fn continue_http(
 pub(crate) fn is_continue(url: &NSURL) -> bool {
     url.scheme()
         .is_some_and(|scheme| scheme.to_string() == CONTINUE_SCHEME)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_get_requests_are_upgraded_and_others_are_not_sent() {
+        let unavailable = Plan::Warn(WarningKind::Unavailable);
+        let not_sent = Plan::Warn(WarningKind::NotSent);
+        assert_eq!(plan(true, Site::Other), Plan::Upgrade);
+        assert_eq!(plan(true, Site::RedirectedBack), unavailable);
+        assert_eq!(plan(false, Site::Other), not_sent);
+        assert_eq!(plan(false, Site::RedirectedBack), not_sent);
+        assert_eq!(
+            plan(false, Site::Allowed),
+            Plan::Allow,
+            "site allowed over http"
+        );
+        assert_eq!(plan(true, Site::Allowed), Plan::Allow);
+    }
+
+    #[test]
+    fn continue_link_needs_the_page_token() {
+        let token = "0123abcd";
+        assert!(is_continue_of(&continue_href(token), token));
+        assert!(!is_continue_of(&format!("{CONTINUE_SCHEME}:"), token));
+        assert!(!is_continue_of(
+            &format!("{CONTINUE_SCHEME}:0123abce"),
+            token
+        ));
+        assert!(!is_continue_of(
+            &format!("{CONTINUE_SCHEME}:0123abcd0"),
+            token
+        ));
+        assert!(!is_continue_of(&format!("{CONTINUE_SCHEME}:"), ""));
+        assert!(!is_continue_of("https://example.com/0123abcd", token));
+    }
 }

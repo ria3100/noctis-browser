@@ -41,3 +41,6 @@ pages-https-only-title = Keine sichere Verbindung verfügbar
 pages-https-only-message = { $host } kann nicht über eine sichere Verbindung (HTTPS) geöffnet werden.
 pages-https-only-warning = Über HTTP können andere im Netzwerk lesen oder ändern, was du mit dieser Website austauschst.
 pages-https-only-continue = Mit HTTP fortfahren
+pages-https-only-not-sent-title = Formular nicht gesendet
+pages-https-only-not-sent-message = Das Formular wurde nicht an { $host } gesendet, weil es nicht über eine sichere Verbindung (HTTPS) gesendet werden kann.
+pages-https-only-not-sent-warning = Über HTTP können andere im Netzwerk lesen oder ändern, was du auf dieser Website sendest und empfängst. Fortfahren öffnet die Seite über HTTP, ohne das Formular zu senden. Um es zu senden, gehe zurück und sende es erneut.

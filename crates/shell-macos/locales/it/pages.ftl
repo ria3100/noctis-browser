@@ -41,3 +41,6 @@ pages-https-only-title = Connessione sicura non disponibile
 pages-https-only-message = { $host } non può essere aperto con una connessione sicura (HTTPS).
 pages-https-only-warning = Con HTTP, ciò che invii e ricevi su questo sito può essere letto o modificato da altri nella rete.
 pages-https-only-continue = Continua con HTTP
+pages-https-only-not-sent-title = Modulo non inviato
+pages-https-only-not-sent-message = Il modulo non è stato inviato a { $host } perché non può essere inviato tramite una connessione sicura (HTTPS).
+pages-https-only-not-sent-warning = Con HTTP, ciò che invii e ricevi su questo sito può essere letto o modificato da altri sulla rete. Continuando, la pagina si apre in HTTP senza inviare il modulo; per inviarlo, torna indietro e invialo di nuovo.

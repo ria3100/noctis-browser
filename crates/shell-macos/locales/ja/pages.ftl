@@ -40,3 +40,6 @@ pages-https-only-title = 安全な接続を利用できません
 pages-https-only-message = { $host } は安全な接続（HTTPS）で開けません。
 pages-https-only-warning = HTTP では、このサイトとやり取りする内容がネットワーク上のほかの人に読まれたり書き換えられたりするおそれがあります。
 pages-https-only-continue = HTTP で続ける
+pages-https-only-not-sent-title = フォームを送信していません
+pages-https-only-not-sent-message = { $host } へは安全な接続（HTTPS）で送信できないため、フォームを送信していません。
+pages-https-only-not-sent-warning = HTTP では、このサイトで送受信する内容をネットワーク上の第三者に読まれたり書き換えられたりするおそれがあります。続けると、フォームを送信せずに HTTP でページを開きます。送信するには、戻ってもう一度送信してください。

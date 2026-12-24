@@ -177,7 +177,7 @@ define_class!(
                             );
                         }
                     }
-                    crate::https_only::Decision::Warn(_) => {
+                    crate::https_only::Decision::Warn(..) => {
                         decision_handler.call((WKNavigationActionPolicy::Cancel,));
                         hand_off(&controller, url.as_deref());
                     }

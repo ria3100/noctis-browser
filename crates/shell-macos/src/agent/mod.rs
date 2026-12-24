@@ -1153,7 +1153,7 @@ fn random_bytes<const N: usize>() -> Option<[u8; N]> {
 }
 
 /// Unguessable token: 32 random bytes as hex.
-fn random_token() -> Option<String> {
+pub(crate) fn random_token() -> Option<String> {
     let bytes: [u8; 32] = random_bytes()?;
     Some(
         bytes

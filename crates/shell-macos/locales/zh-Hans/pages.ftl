@@ -41,3 +41,6 @@ pages-https-only-title = 无法使用安全连接
 pages-https-only-message = 无法通过安全连接（HTTPS）打开 { $host }。
 pages-https-only-warning = 使用 HTTP 时，你与此网站收发的内容可能会被网络中的其他人读取或篡改。
 pages-https-only-continue = 继续使用 HTTP
+pages-https-only-not-sent-title = 未发送表单
+pages-https-only-not-sent-message = 无法通过安全连接（HTTPS）发送到 { $host }，因此未发送表单。
+pages-https-only-not-sent-warning = 通过 HTTP，你在此网站上发送和接收的内容可能会被网络上的其他人读取或更改。继续将通过 HTTP 打开页面，但不会发送表单；如需发送，请返回并重新发送。

@@ -41,3 +41,6 @@ pages-https-only-title = Secure connection not available
 pages-https-only-message = { $host } can’t be opened over a secure connection (HTTPS).
 pages-https-only-warning = Over HTTP, what you send and receive on this site can be read or changed by others on the network.
 pages-https-only-continue = Continue with HTTP
+pages-https-only-not-sent-title = Form not sent
+pages-https-only-not-sent-message = The form wasn’t sent to { $host } because it can’t be sent over a secure connection (HTTPS).
+pages-https-only-not-sent-warning = Over HTTP, what you send and receive on this site can be read or changed by others on the network. Continuing opens the page over HTTP without sending the form; to send it, go back and send it again.
