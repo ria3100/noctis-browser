@@ -215,20 +215,6 @@ pub(crate) fn answer_dialog(
 /// A dialog of a tab that is not shown, held until the tab is shown.
 pub(crate) struct HeldDialog(Rc<OpenDialog>);
 
-/// The tab a page dialog comes from.
-#[derive(Clone, Copy)]
-enum DialogTab {
-    Shown,
-    AgentOperated,
-    Hidden,
-}
-
-/// Whether a page dialog waits: shown at once for shown tabs and agent-operated tabs, otherwise
-/// once its tab is shown, so that it never appears over another site's page.
-fn holds_dialog(tab: DialogTab) -> bool {
-    matches!(tab, DialogTab::Hidden)
-}
-
 /// The title of a page dialog: the calling frame's host, if it has one.
 fn page_dialog_title(host: &str) -> String {
     if host.is_empty() {
@@ -249,8 +235,9 @@ fn frame_host(frame: &WKFrameInfo) -> String {
 }
 
 impl WindowController {
-    /// Shows a page dialog from `frame` of `web_view`, or holds it until the tab is shown.
-    /// Agents can answer it either way.
+    /// Shows a page dialog from `frame` of `web_view`, or holds it until the tab is shown, so that
+    /// it never appears over another page (also for tabs an agent operates, which answers it with
+    /// handle_dialog).
     pub(crate) fn page_dialog(
         &self,
         web_view: &WKWebView,
@@ -263,20 +250,13 @@ impl WindowController {
         if open.is_answered() {
             return;
         }
-        let tab = if self.shows_web_view(web_view) {
-            DialogTab::Shown
-        } else if self.is_agent_operated(web_view) {
-            DialogTab::AgentOperated
+        if self.shows_web_view(web_view) {
+            self.present_page_dialog(&open);
         } else {
-            DialogTab::Hidden
-        };
-        if holds_dialog(tab) {
             self.ivars()
                 .held_dialogs
                 .borrow_mut()
                 .push(HeldDialog(open));
-        } else {
-            self.present_page_dialog(&open);
         }
     }
 
@@ -661,13 +641,6 @@ pub(crate) fn forwarding_target<T: objc2::Message>(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn dialogs_of_hidden_tabs_wait() {
-        assert!(!holds_dialog(DialogTab::Shown));
-        assert!(holds_dialog(DialogTab::Hidden));
-        assert!(!holds_dialog(DialogTab::AgentOperated), "as before");
-    }
 
     #[test]
     fn dialog_titles_name_the_host() {
