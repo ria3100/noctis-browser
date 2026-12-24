@@ -245,6 +245,55 @@
 		const d = doc.doctype;
 		return (d ? `<!DOCTYPE ${d.name}${d.publicId ? ` PUBLIC "${d.publicId}"` : ""}${d.systemId ? ` "${d.systemId}"` : ""}>\n` : "") + doc.documentElement.outerHTML;
 	};
+	/**
+	* The selector as CSS reads it outside strings: comments removed and escapes (`\76 alue`, `\v`)
+	* decoded, which could hide an attribute name. Strings are kept as written, so comment markers or
+	* escapes inside them do not shift what counts as code. An escaped quote outside a string stays
+	* a plain character.
+	*/
+	const decodeCss = (selector) => {
+		let out = "";
+		let quote = null;
+		let i = 0;
+		while (i < selector.length) {
+			const c = selector.charAt(i);
+			if (quote) {
+				if (c === "\\") {
+					out += selector.slice(i, i + 2);
+					i += 2;
+					continue;
+				}
+				if (c === quote || c === "\n") quote = null;
+				out += c;
+				i += 1;
+			} else if (c === "\"" || c === "'") {
+				quote = c;
+				out += c;
+				i += 1;
+			} else if (selector.startsWith("/*", i)) {
+				const end = selector.indexOf("*/", i + 2);
+				i = end < 0 ? selector.length : end + 2;
+			} else if (c === "\\") {
+				const hex = /^[0-9a-f]{1,6}\s?/i.exec(selector.slice(i + 1, i + 8));
+				if (hex) {
+					const code = Number.parseInt(hex[0], 16);
+					const decoded = String.fromCodePoint(Math.min(code, 1114111) || 65533);
+					out += decoded === "\"" || decoded === "'" ? "_" : decoded;
+					i += 1 + hex[0].length;
+				} else {
+					const next = selector.charAt(i + 1);
+					out += next === "\"" || next === "'" ? "_" : next;
+					i += 2;
+				}
+			} else {
+				out += c;
+				i += 1;
+			}
+		}
+		return out;
+	};
+	/** Whether a selector tests the value attribute. */
+	const testsValueAttribute = (selector) => /\[\s*(?:[\w*-]*\|)?value\s*(?:[~|^$*]?=|\])/i.test(decodeCss(selector));
 	// src/devtools/analysis.ts
 	const TOP = 10;
 	const HEAP_FIELDS = 4;
@@ -469,6 +518,65 @@
 		}
 		return archive;
 	};
+	// src/devtools/console.ts
+	const MAX_TEXT = 4e3;
+	const MAX_STACK_FRAMES = 5;
+	const LEVELS = { warning: "warn" };
+	const previewText = (object) => {
+		const properties = object.preview?.properties ?? [];
+		const more = object.preview?.overflow ? ", …" : "";
+		if (object.subtype === "array") return `[${properties.map((p) => p.value ?? p.subtype ?? p.type ?? "").join(", ")}${more}]`;
+		const fields = properties.map((p) => `${p.name}: ${p.value ?? p.subtype ?? p.type ?? ""}`).join(", ");
+		return `${object.description && object.description !== "Object" ? `${object.description} ` : ""}{${fields}${more}}`;
+	};
+	const stringValue = (object) => typeof object.value === "string" ? object.value : "";
+	/** One logged value as text, like the console shows it collapsed. */
+	const remoteText = (object) => {
+		if (object.type === "string") return stringValue(object);
+		if (object.type === "undefined") return "undefined";
+		if (object.type !== "object") return object.description ?? String(object.value);
+		if (object.subtype === "null") return "null";
+		if (object.preview && object.subtype !== "error") return previewText(object);
+		return object.description ?? object.className ?? "Object";
+	};
+	/** Fills `%s`, `%d`, `%i`, `%f`, `%o` and `%O` with the following values; `%c` styles are dropped. */
+	const formatted = (values) => {
+		const [first, ...rest] = values;
+		if (!first || first.type !== "string") return values.map(remoteText);
+		const template = stringValue(first);
+		if (!/%[sdifoOc]/.test(template)) return values.map(remoteText);
+		const queue = [...rest];
+		return [template.replace(/%([sdifoOc%])/g, (match, kind) => {
+			if (kind === "%") return "%";
+			const next = queue.shift();
+			if (!next) return match;
+			if (kind === "c") return "";
+			if (kind === "d" || kind === "i") return String(Math.trunc(Number(next.value)));
+			if (kind === "f") return String(Number(next.value));
+			return remoteText(next);
+		}), ...queue.map(remoteText)];
+	};
+	const frames = (trace) => (Array.isArray(trace) ? trace : trace?.callFrames ?? []).filter((f) => f.url);
+	const at = (url, line, column) => url ? `${url}${line ? `:${line}` : ""}${line && column ? `:${column}` : ""}` : void 0;
+	/** A protocol console message as an entry. */
+	const consoleEntry = (message, time) => {
+		const values = message.parameters ?? [];
+		let text = message.source === "console-api" && values.length ? formatted(values).join(" ") : message.text ?? "";
+		const level = message.level ?? "log";
+		if (level === "error") {
+			const stack = frames(message.stackTrace).slice(0, MAX_STACK_FRAMES).map((f) => `    at ${f.functionName || "(anonymous)"} (${at(f.url, f.lineNumber, f.columnNumber)})`);
+			if (stack.length) text += `\n${stack.join("\n")}`;
+		}
+		const entry = {
+			level: LEVELS[level] ?? level,
+			time: time.toISOString(),
+			text: text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}… (cut)` : text
+		};
+		if (message.source && message.source !== "console-api") entry.source = message.source;
+		const location = at(message.url, message.line, message.column);
+		if (location) entry.location = location;
+		return entry;
+	};
 	// src/devtools/events.ts
 	const WITHHELD = "(withheld)";
 	const BODY_WITHHELD = "(withheld; read bodies with network_response)";
@@ -554,9 +662,83 @@
 		if (VALUE_DOMAINS.has(domain)) return withhold(params, false);
 		return params;
 	};
+	// src/devtools/styles.ts
+	const MAX_RULES = 50;
+	const MAX_INHERITED_RULES = 20;
+	const MAX_ANCESTORS = 10;
+	const MAX_DECLARATIONS = 80;
+	const ORIGINS = { regular: "author" };
+	const declarations = (style, keep) => {
+		const all = (style?.cssProperties ?? []).filter((p) => !p.implicit && p.status !== "style");
+		return (all.some((p) => p.text) ? all.filter((p) => p.text) : all).filter((p) => keep(p.name)).slice(0, MAX_DECLARATIONS).map((p) => {
+			const out = {
+				name: p.name,
+				value: p.value
+			};
+			if (p.priority === "important") out.important = true;
+			if (p.status && p.status !== "active") out.status = p.status;
+			return out;
+		});
+	};
+	const condition = ({ type = "", text }) => {
+		if (!text) return null;
+		const at = type.replace(/-rule$/, "").replace(/^media-import$/, "media");
+		return at === "style" ? text : `@${at} ${text}`;
+	};
+	/** Shortens matched styles; `ancestors` labels the inherited entries, parent first. */
+	const shortenStyles = (matched, inline, inheritedProperties, ancestors, hideValueRules) => {
+		let withheld = 0;
+		const rule = (match, keep) => {
+			const { rule: r } = match;
+			const all = r.selectorList?.selectors ?? [];
+			if (hideValueRules && testsValueAttribute(r.selectorList?.text ?? all.map((s) => s.text).join())) {
+				withheld += 1;
+				return null;
+			}
+			const chosen = (match.matchingSelectors ?? []).map((i) => all[i]?.text).filter(Boolean);
+			const out = {
+				selector: chosen.length ? chosen.join(", ") : r.selectorList?.text ?? "",
+				origin: ORIGINS[r.origin ?? ""] ?? r.origin ?? "author",
+				declarations: declarations(r.style, keep)
+			};
+			if (r.sourceURL) out.source = `${r.sourceURL}:${(r.sourceLine ?? 0) + 1}`;
+			const conditions = (r.groupings ?? []).map(condition).filter((c) => c !== null);
+			if (conditions.length) out.conditions = conditions;
+			return out;
+		};
+		const rules = (matches, keep, max) => (matches ?? []).toReversed().map((m) => rule(m, keep)).filter((r) => r !== null && r.declarations.length > 0).slice(0, max);
+		const own = () => true;
+		const inherits = (name) => inheritedProperties.has(name) || name.startsWith("--");
+		const styleRule = (selector, origin, style, keep = own) => {
+			const list = declarations(style, keep);
+			return list.length ? [{
+				selector,
+				origin,
+				declarations: list
+			}] : [];
+		};
+		const result = { rules: [
+			...styleRule("style attribute", "inline", inline.inlineStyle),
+			...rules(matched.matchedCSSRules, own, MAX_RULES),
+			...styleRule("presentational attributes", "attribute", inline.attributesStyle)
+		] };
+		const pseudo = (matched.pseudoElements ?? []).map((p) => ({
+			pseudo: p.pseudoId,
+			rules: rules(p.matches, own, MAX_INHERITED_RULES)
+		})).filter((p) => p.rules.length);
+		if (pseudo.length) result.pseudo_elements = pseudo;
+		const inherited = (matched.inherited ?? []).map((entry, i) => ({
+			from: ancestors[i] ?? `ancestor ${i + 1}`,
+			rules: [...styleRule("style attribute", "inline", entry.inlineStyle, inherits), ...rules(entry.matchedCSSRules, inherits, MAX_INHERITED_RULES)]
+		})).filter((entry) => entry.rules.length).slice(0, MAX_ANCESTORS);
+		if (inherited.length) result.inherited = inherited;
+		if (withheld) result.withheld_rules = withheld;
+		return result;
+	};
 	// src/entries/devtools.ts
 	const MAX_EVENTS = 1e3;
 	const MAX_EVENT_CHARS = 2e3;
+	const MAX_CONSOLE = 1e3;
 	const install = () => {
 		const rules = [];
 		let nextRule = 1;
@@ -664,11 +846,47 @@
 		const events = [];
 		let droppedEvents = 0;
 		let timeline = null;
+		const consoleEntries = [];
+		let droppedConsole = 0;
+		let consoleAttached = false;
+		let replaying = false;
+		const keepConsole = (entry) => {
+			consoleEntries.push(entry);
+			if (consoleEntries.length > MAX_CONSOLE) {
+				consoleEntries.shift();
+				droppedConsole += 1;
+			}
+		};
+		const recordConsole = (message) => {
+			const params = message.params ?? {};
+			switch (message.method) {
+				case "Console.messageAdded":
+					keepConsole(consoleEntry(params.message, /* @__PURE__ */ new Date()));
+					return replaying;
+				case "Console.messageRepeatCountUpdated": {
+					const last = consoleEntries.at(-1);
+					if (last && typeof params.count === "number") last.repeated = params.count;
+					return false;
+				}
+				case "Page.frameNavigated": {
+					const frame = params.frame;
+					if (frame && !frame.parentId) keepConsole({
+						level: "info",
+						time: (/* @__PURE__ */ new Date()).toISOString(),
+						text: "(the page navigated)",
+						navigated_to: frame.url ?? ""
+					});
+					return false;
+				}
+				default: return false;
+			}
+		};
 		const connection = InspectorBackend.Connection.prototype;
 		const originalDispatch = connection._dispatchEvent;
 		connection._dispatchEvent = function(message) {
 			const [domain = ""] = message.method.split(".");
 			if (timeline && message.method === "Timeline.eventRecorded") timeline.push(message.params.record);
+			if (recordConsole(message)) return void 0;
 			if (watched.has(domain)) {
 				events.push({
 					method: message.method,
@@ -705,6 +923,56 @@
 				droppedEvents = 0;
 			}
 			return result;
+		};
+		const attach = async () => {
+			if (consoleAttached) return true;
+			consoleAttached = true;
+			const agent = agentFor("Console");
+			consoleEntries.length = 0;
+			replaying = true;
+			try {
+				await command(agent, "disable").invoke({});
+				await command(agent, "enable").invoke({});
+			} finally {
+				replaying = false;
+			}
+			return true;
+		};
+		const readConsole = async (clear) => {
+			await attach();
+			const result = {
+				dropped: droppedConsole,
+				entries: consoleEntries.slice()
+			};
+			if (clear) {
+				consoleEntries.length = 0;
+				droppedConsole = 0;
+			}
+			return result;
+		};
+		let inheritedProperties = null;
+		const matchedStyles = async ({ path, ancestors, hide_value_rules }) => {
+			const css = agentFor("CSS");
+			const dom = agentFor("DOM");
+			await command(css, "enable").invoke({}).catch(() => {});
+			if (!inheritedProperties) {
+				const supported = await command(css, "getSupportedCSSProperties").invoke({});
+				inheritedProperties = new Set((supported.cssProperties ?? []).filter((p) => p.inherited).map((p) => p.name));
+			}
+			const root = WI.domManager ? await new Promise((resolve) => WI.domManager?.requestDocument(resolve)) : { id: (await command(dom, "getDocument").invoke({})).root.nodeId };
+			if (!root) throw new Error("the page's document is not available");
+			const { nodeId } = await command(dom, "querySelector").invoke({
+				nodeId: root.id,
+				selector: path
+			});
+			if (!nodeId) throw new Error("the element is no longer on the page");
+			const matched = await command(css, "getMatchedStylesForNode").invoke({
+				nodeId,
+				includePseudo: true,
+				includeInherited: true
+			});
+			const inline = await command(css, "getInlineStylesForNode").invoke({ nodeId }).catch(() => ({}));
+			return shortenStyles(matched, inline, inheritedProperties, ancestors, hide_value_rules);
 		};
 		const describe = (rule) => {
 			const { spec } = rule;
@@ -960,6 +1228,8 @@
 			})) await overrides({ [key]: value }).catch(() => {});
 			watched.clear();
 			events.length = 0;
+			consoleEntries.length = 0;
+			droppedConsole = 0;
 			return true;
 		};
 		const call = (c) => {
@@ -979,6 +1249,9 @@
 				case "heap_snapshot": return heapSnapshot(c.args.class_name);
 				case "gc": return command(agentFor("Heap"), "gc").invoke({});
 				case "responses": return responses(c.args);
+				case "attach": return attach();
+				case "console": return readConsole(c.args.clear);
+				case "matched_styles": return matchedStyles(c.args);
 				case "reset": return reset();
 				default: throw new Error(`unknown call: ${JSON.stringify(c)}`);
 			}

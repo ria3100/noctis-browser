@@ -28,6 +28,7 @@ use super::exec::{Call, find_tab, parse_result};
 use crate::cocoa::WebViewExt;
 use crate::scripts::{
     self, Appearance, DevtoolsCall, MockModify, MockSpec, Overrides, PageCall, ResponseQuery,
+    StyleQuery,
 };
 use crate::window::responsive::{ViewportRequest, device_names};
 use crate::window::{AgentTab, WindowController};
@@ -411,6 +412,124 @@ fn performance(call: Call, tab: &AgentTab) {
     });
 }
 
+/// Attaches the tab's inspector the first time the session uses the tab, so that its network
+/// traffic and console messages are recorded from then on. `ready` runs once the inspector is
+/// ready, at once if it already was, or when it cannot be attached.
+pub(super) fn touch(
+    session: SessionId,
+    key: u64,
+    web_view: &WKWebView,
+    ready: impl FnOnce() + 'static,
+) {
+    if attached(session, key) {
+        return ready();
+    }
+    with_inspector(session, key, web_view, move |frontend| {
+        if let Ok(frontend) = frontend {
+            call_frontend(&frontend, &DevtoolsCall::Attach, |_| {});
+        }
+        ready();
+    });
+}
+
+/// console_logs (read-only): messages since the session first used the tab, across navigations.
+pub(super) fn console(call: Call, tab: &AgentTab) {
+    let clear = call.arguments["clear"] == true;
+    with_inspector(call.session, tab.id.raw(), &tab.web_view, move |frontend| {
+        let frontend = match frontend {
+            Ok(frontend) => frontend,
+            Err(message) => return call.finish(Err(message)),
+        };
+        call_frontend(
+            &frontend,
+            &DevtoolsCall::Console { clear },
+            move |result| match result {
+                Ok(value) => {
+                    let minimum = call.arguments["level"].as_str().map_or(0, level_rank);
+                    call.text(&console_result(&value, minimum));
+                }
+                Err(message) => call.finish(Err(message)),
+            },
+        );
+    });
+}
+
+/// Console severity rank; entries at or above the requested rank are returned.
+fn level_rank(level: &str) -> u8 {
+    match level {
+        "debug" => 0,
+        "warn" => 2,
+        "error" => 3,
+        _ => 1,
+    }
+}
+
+/// The entries at `minimum` or above; navigation marks are always kept.
+fn console_result(value: &Value, minimum: u8) -> Value {
+    let entries: Vec<Value> = value["entries"].as_array().map_or_default(|entries| {
+        entries
+            .iter()
+            .filter(|e| {
+                e.get("navigated_to").is_some()
+                    || level_rank(e["level"].as_str().unwrap_or_default()) >= minimum
+            })
+            .cloned()
+            .collect()
+    });
+    let mut out = json!({ "entries": entries });
+    if value["dropped"].as_u64().is_some_and(|n| n > 0) {
+        out["dropped_older"] = value["dropped"].clone();
+    }
+    out
+}
+
+/// Adds the element's matched CSS rules to an inspect_element result, which carries what the
+/// inspector needs in `__style`.
+pub(super) fn matched_styles(
+    session: SessionId,
+    tab: &AgentTab,
+    mut value: Value,
+    done: impl FnOnce(Value) + 'static,
+) {
+    let style = value.as_object_mut().and_then(|o| o.remove("__style"));
+    let query = style.and_then(|style| {
+        Some(StyleQuery {
+            path: style["path"].as_str()?.to_owned(),
+            ancestors: style["ancestors"].as_array().map_or_default(|list| {
+                list.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            }),
+            hide_value_rules: style["hide_value_rules"] != false,
+        })
+    });
+    let Some(query) = query else {
+        value["matched_styles"] = json!("not available for elements in frames or shadow roots");
+        return done(value);
+    };
+    with_inspector(session, tab.id.raw(), &tab.web_view, move |frontend| {
+        let frontend = match frontend {
+            Ok(frontend) => frontend,
+            Err(message) => {
+                value["matched_styles"] = json!(format!("not available: {message}"));
+                return done(value);
+            }
+        };
+        call_frontend(
+            &frontend,
+            &DevtoolsCall::MatchedStyles(query),
+            move |result| {
+                value["matched_styles"] = match result {
+                    Ok(styles) => styles,
+                    Err(message) => json!(format!("not available: {message}")),
+                };
+                done(value);
+            },
+        );
+    });
+}
+
 /// Whether the session has attached the tab's inspector; traffic before that is not recorded.
 fn attached(session: SessionId, key: u64) -> bool {
     CHANGED.with(|all| {
@@ -709,6 +828,40 @@ fn save_har(call: &Call, host: &str, har: &str) -> Result<PathBuf, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn levels_are_ordered() {
+        assert!(level_rank("error") > level_rank("warn"), "error > warn");
+        assert!(level_rank("warn") > level_rank("info"), "warn > info");
+        assert_eq!(level_rank("info"), level_rank("log"), "info = log");
+        assert!(level_rank("log") > level_rank("debug"), "log > debug");
+    }
+
+    #[test]
+    fn console_level_filter_keeps_navigations() {
+        let value = json!({
+            "dropped": 3,
+            "entries": [
+                { "level": "log", "text": "a" },
+                { "level": "info", "text": "(the page navigated)", "navigated_to": "https://b.test/" },
+                { "level": "error", "text": "b" },
+            ],
+        });
+        let out = console_result(&value, level_rank("warn"));
+        let texts: Vec<&str> = out["entries"]
+            .as_array()
+            .expect("entries")
+            .iter()
+            .filter_map(|e| e["text"].as_str())
+            .collect();
+        assert_eq!(texts, ["(the page navigated)", "b"]);
+        assert_eq!(out["dropped_older"], 3);
+        assert!(
+            console_result(&json!({ "entries": [] }), 0)
+                .get("dropped_older")
+                .is_none()
+        );
+    }
 
     fn reason(method: &str, params: &Value) -> Result<Option<String>, String> {
         command_reason(&json!({ "method": method, "params": params }))

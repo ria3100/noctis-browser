@@ -21,7 +21,10 @@ import {
   textReplaceScript,
   withoutScreenshots,
 } from "../devtools/analysis.ts";
+import { type ConsoleEntry, type ConsoleMessage, consoleEntry } from "../devtools/console.ts";
 import { eventParams } from "../devtools/events.ts";
+import { type InlineStyles, type MatchedStyles, shortenStyles } from "../devtools/styles.ts";
+import type { StyleQuery } from "../generated/StyleQuery.ts";
 
 interface Rule {
   id: string;
@@ -44,6 +47,7 @@ interface RecordedEvent {
 const MAX_EVENTS = 1000;
 const MAX_EVENT_CHARS = 2000;
 const MAX_RESPONSES = 200;
+const MAX_CONSOLE = 1000;
 
 const install = () => {
   const rules: Rule[] = [];
@@ -180,6 +184,46 @@ const install = () => {
   const events: RecordedEvent[] = [];
   let droppedEvents = 0;
   let timeline: unknown[] | null = null;
+  // Console messages since attaching, across navigations, newest last.
+  const consoleEntries: ConsoleEntry[] = [];
+  let droppedConsole = 0;
+  let consoleAttached = false;
+  // While the backend sends its stored messages again for us, the frontend has seen them already.
+  let replaying = false;
+  const keepConsole = (entry: ConsoleEntry) => {
+    consoleEntries.push(entry);
+    if (consoleEntries.length > MAX_CONSOLE) {
+      consoleEntries.shift();
+      droppedConsole += 1;
+    }
+  };
+  const recordConsole = (message: InspectorMessage): boolean => {
+    const params = (message.params ?? {}) as Record<string, unknown>;
+    switch (message.method) {
+      case "Console.messageAdded":
+        keepConsole(consoleEntry(params.message as ConsoleMessage, new Date()));
+        return replaying;
+      case "Console.messageRepeatCountUpdated": {
+        const last = consoleEntries.at(-1);
+        if (last && typeof params.count === "number") last.repeated = params.count;
+        return false;
+      }
+      case "Page.frameNavigated": {
+        const frame = params.frame as { parentId?: string; url?: string } | undefined;
+        if (frame && !frame.parentId) {
+          keepConsole({
+            level: "info",
+            time: new Date().toISOString(),
+            text: "(the page navigated)",
+            navigated_to: frame.url ?? "",
+          });
+        }
+        return false;
+      }
+      default:
+        return false;
+    }
+  };
   const connection = InspectorBackend.Connection.prototype;
   // oxlint-disable-next-line typescript/unbound-method -- called below with the connection as receiver
   const originalDispatch = connection._dispatchEvent;
@@ -188,6 +232,7 @@ const install = () => {
     if (timeline && message.method === "Timeline.eventRecorded") {
       timeline.push((message.params as { record: unknown }).record);
     }
+    if (recordConsole(message)) return undefined;
     if (watched.has(domain)) {
       events.push({ method: message.method, params: message.params, time: performance.now() });
       if (events.length > MAX_EVENTS) {
@@ -222,6 +267,75 @@ const install = () => {
       droppedEvents = 0;
     }
     return result;
+  };
+
+  // Asks the backend to send the page's stored console messages again, so that those logged
+  // before this script was installed are kept too.
+  const attach = async () => {
+    if (consoleAttached) return true;
+    consoleAttached = true;
+    const agent = agentFor("Console");
+    consoleEntries.length = 0;
+    replaying = true;
+    try {
+      await command(agent, "disable").invoke({});
+      await command(agent, "enable").invoke({});
+    } finally {
+      replaying = false;
+    }
+    return true;
+  };
+
+  const readConsole = async (clear: boolean) => {
+    await attach();
+    const result = { dropped: droppedConsole, entries: consoleEntries.slice() };
+    if (clear) {
+      consoleEntries.length = 0;
+      droppedConsole = 0;
+    }
+    return result;
+  };
+
+  let inheritedProperties: Set<string> | null = null;
+
+  const matchedStyles = async ({ path, ancestors, hide_value_rules }: StyleQuery) => {
+    const css = agentFor("CSS");
+    const dom = agentFor("DOM");
+    await command(css, "enable")
+      .invoke({})
+      .catch(() => {});
+    if (!inheritedProperties) {
+      const supported = (await command(css, "getSupportedCSSProperties").invoke({})) as {
+        cssProperties?: { name: string; inherited?: boolean }[];
+      };
+      inheritedProperties = new Set(
+        (supported.cssProperties ?? []).filter((p) => p.inherited).map((p) => p.name),
+      );
+    }
+    // Through the frontend's DOM manager, so the node ids stay the ones it knows.
+    const root = WI.domManager
+      ? await new Promise<{ id: number } | null>((resolve) =>
+          WI.domManager?.requestDocument(resolve),
+        )
+      : {
+          id: ((await command(dom, "getDocument").invoke({})) as { root: { nodeId: number } }).root
+            .nodeId,
+        };
+    if (!root) throw new Error("the page's document is not available");
+    const { nodeId } = (await command(dom, "querySelector").invoke({
+      nodeId: root.id,
+      selector: path,
+    })) as { nodeId?: number };
+    if (!nodeId) throw new Error("the element is no longer on the page");
+    const matched = (await command(css, "getMatchedStylesForNode").invoke({
+      nodeId,
+      includePseudo: true,
+      includeInherited: true,
+    })) as MatchedStyles;
+    const inline = (await command(css, "getInlineStylesForNode")
+      .invoke({ nodeId })
+      .catch(() => ({}))) as InlineStyles;
+    return shortenStyles(matched, inline, inheritedProperties, ancestors, hide_value_rules);
   };
 
   const describe = (rule: Rule) => {
@@ -536,6 +650,8 @@ const install = () => {
     }
     watched.clear();
     events.length = 0;
+    consoleEntries.length = 0;
+    droppedConsole = 0;
     return true;
   };
 
@@ -571,6 +687,12 @@ const install = () => {
         return command(agentFor("Heap"), "gc").invoke({});
       case "responses":
         return responses(c.args);
+      case "attach":
+        return attach();
+      case "console":
+        return readConsole(c.args.clear);
+      case "matched_styles":
+        return matchedStyles(c.args);
       case "reset":
         return reset();
       default: {

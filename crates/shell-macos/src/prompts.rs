@@ -7,14 +7,17 @@
 //! WebKit's completion handlers must be called exactly once: never calling hangs the page,
 //! calling twice makes WebKit throw.
 
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
 use block2::RcBlock;
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::Bool;
 use objc2::{DefinedClass, MainThreadOnly};
 use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSModalResponse, NSModalResponseOK,
-    NSOpenPanel, NSSecureTextField, NSStackView, NSTextField, NSUserInterfaceLayoutOrientation,
-    NSView,
+    NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSModalResponse, NSModalResponseAbort,
+    NSModalResponseOK, NSOpenPanel, NSSecureTextField, NSStackView, NSTextField,
+    NSUserInterfaceLayoutOrientation, NSView, NSWindow,
 };
 use objc2_foundation::{
     NSArray, NSPoint, NSRect, NSSize, NSString, NSURL, NSURLAuthenticationChallenge,
@@ -48,24 +51,169 @@ pub(crate) enum PageDialog {
     },
 }
 
-impl PageDialog {
-    /// Answers as if the user cancelled.
-    fn cancel(self) {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DialogKind {
+    Alert,
+    Confirm,
+    Prompt,
+}
+
+impl DialogKind {
+    pub(crate) fn name(self) -> &'static str {
         match self {
-            Self::Alert(done) => done.call(()),
-            Self::Confirm(done) => done.call((Bool::NO,)),
-            Self::Prompt { done, .. } => done.call((std::ptr::null_mut(),)),
+            Self::Alert => "alert",
+            Self::Confirm => "confirm",
+            Self::Prompt => "prompt",
         }
     }
 }
 
-/// A dialog of a tab that is not shown, held until the tab is shown.
-pub(crate) struct HeldDialog {
-    web_view: Weak<WKWebView>,
-    host: String,
-    message: Retained<NSString>,
-    dialog: PageDialog,
+/// What an open page dialog shows, for agents.
+#[derive(Clone, Debug)]
+pub(crate) struct DialogInfo {
+    /// Unique for the app's lifetime.
+    pub(crate) id: u64,
+    pub(crate) kind: DialogKind,
+    pub(crate) message: String,
+    pub(crate) default_text: Option<String>,
+    /// The calling frame's host ("" for none).
+    pub(crate) host: String,
 }
+
+/// What answering a dialog does with its sheet.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SheetAction {
+    /// Answered elsewhere: close the sheet.
+    Close,
+    /// Answered on the sheet, which is closing.
+    Leave,
+}
+
+/// A page dialog until it is answered, by the user on its sheet or by an agent.
+pub(crate) struct OpenDialog {
+    info: DialogInfo,
+    web_view: Weak<WKWebView>,
+    dialog: RefCell<Option<PageDialog>>,
+    /// The sheet showing the dialog, once presented.
+    sheet: RefCell<Option<Retained<NSWindow>>>,
+}
+
+thread_local! {
+    static OPEN_DIALOGS: RefCell<Vec<Rc<OpenDialog>>> = const { RefCell::new(Vec::new()) };
+    static LAST_DIALOG_ID: Cell<u64> = const { Cell::new(0) };
+}
+
+impl OpenDialog {
+    fn new(web_view: &WKWebView, host: String, message: String, dialog: PageDialog) -> Rc<Self> {
+        let (kind, default_text) = match &dialog {
+            PageDialog::Alert(_) => (DialogKind::Alert, None),
+            PageDialog::Confirm(_) => (DialogKind::Confirm, None),
+            PageDialog::Prompt { default_text, .. } => (
+                DialogKind::Prompt,
+                default_text.as_ref().map(ToString::to_string),
+            ),
+        };
+        let id = LAST_DIALOG_ID.with(|last| {
+            last.set(last.get() + 1);
+            last.get()
+        });
+        let open = Rc::new(Self {
+            info: DialogInfo {
+                id,
+                kind,
+                message,
+                default_text,
+                host,
+            },
+            web_view: Weak::new(web_view),
+            dialog: RefCell::new(Some(dialog)),
+            sheet: RefCell::new(None),
+        });
+        OPEN_DIALOGS.with(|all| all.borrow_mut().push(open.clone()));
+        open
+    }
+
+    fn is_answered(&self) -> bool {
+        self.dialog.borrow().is_none()
+    }
+
+    /// Calls WebKit's completion handler, unless the dialog was answered already. `text` is the
+    /// prompt's answer (its default text when `None`).
+    fn answer(&self, accept: bool, text: Option<Retained<NSString>>, sheet_action: SheetAction) {
+        let sheet = self.sheet.borrow_mut().take();
+        let Some(dialog) = self.dialog.borrow_mut().take() else {
+            return;
+        };
+        OPEN_DIALOGS.with(|all| {
+            all.borrow_mut()
+                .retain(|d| !std::ptr::eq(Rc::as_ptr(d), std::ptr::from_ref(self)));
+        });
+        match dialog {
+            PageDialog::Alert(done) => done.call(()),
+            PageDialog::Confirm(done) => done.call((Bool::new(accept),)),
+            PageDialog::Prompt { default_text, done } => {
+                let answer = accept.then(|| text.or(default_text).unwrap_or_else(|| ns("")));
+                done.call((answer
+                    .as_ref()
+                    .map_or(std::ptr::null_mut(), |a| Retained::as_ptr(a).cast_mut()),));
+            }
+        }
+        if sheet_action == SheetAction::Close
+            && let Some(sheet) = sheet
+            && let Some(parent) = sheet.sheetParent()
+        {
+            parent.endSheet_returnCode(&sheet, NSModalResponseAbort);
+        }
+    }
+
+    /// Answers as if the user cancelled.
+    fn cancel(&self) {
+        self.answer(false, None, SheetAction::Close);
+    }
+}
+
+/// The unanswered dialog of the page in `web_view`, if any.
+pub(crate) fn open_dialog(web_view: &WKWebView) -> Option<DialogInfo> {
+    OPEN_DIALOGS.with(|all| {
+        all.borrow()
+            .iter()
+            .find(|d| {
+                d.web_view
+                    .load()
+                    .is_some_and(|w| crate::ui::is_same_object(&*w, web_view))
+            })
+            .map(|d| d.info.clone())
+    })
+}
+
+/// Answers the dialog `id` of `web_view` for an agent and closes its sheet; false if it is no
+/// longer open. `text` is the prompt's answer; without it, the prompt's default text.
+pub(crate) fn answer_dialog(
+    web_view: &WKWebView,
+    id: u64,
+    accept: bool,
+    text: Option<&str>,
+) -> bool {
+    let open = OPEN_DIALOGS.with(|all| {
+        all.borrow()
+            .iter()
+            .find(|d| {
+                d.info.id == id
+                    && d.web_view
+                        .load()
+                        .is_some_and(|w| crate::ui::is_same_object(&*w, web_view))
+            })
+            .cloned()
+    });
+    let Some(open) = open else {
+        return false;
+    };
+    open.answer(accept, text.map(ns), SheetAction::Close);
+    true
+}
+
+/// A dialog of a tab that is not shown, held until the tab is shown.
+pub(crate) struct HeldDialog(Rc<OpenDialog>);
 
 /// The tab a page dialog comes from.
 #[derive(Clone, Copy)]
@@ -102,6 +250,7 @@ fn frame_host(frame: &WKFrameInfo) -> String {
 
 impl WindowController {
     /// Shows a page dialog from `frame` of `web_view`, or holds it until the tab is shown.
+    /// Agents can answer it either way.
     pub(crate) fn page_dialog(
         &self,
         web_view: &WKWebView,
@@ -109,7 +258,11 @@ impl WindowController {
         message: &NSString,
         dialog: PageDialog,
     ) {
-        let host = frame_host(frame);
+        let open = OpenDialog::new(web_view, frame_host(frame), message.to_string(), dialog);
+        crate::agent::page_dialog_opened(web_view);
+        if open.is_answered() {
+            return;
+        }
         let tab = if self.shows_web_view(web_view) {
             DialogTab::Shown
         } else if self.is_agent_operated(web_view) {
@@ -118,14 +271,12 @@ impl WindowController {
             DialogTab::Hidden
         };
         if holds_dialog(tab) {
-            self.ivars().held_dialogs.borrow_mut().push(HeldDialog {
-                web_view: Weak::new(web_view),
-                host,
-                message: ns(&message.to_string()),
-                dialog,
-            });
+            self.ivars()
+                .held_dialogs
+                .borrow_mut()
+                .push(HeldDialog(open));
         } else {
-            self.present_page_dialog(&host, message, dialog);
+            self.present_page_dialog(&open);
         }
     }
 
@@ -138,14 +289,17 @@ impl WindowController {
     }
 
     /// Shows the held dialogs whose tabs are now shown, and cancels those whose tabs left this
-    /// window.
+    /// window. Dialogs an agent answered are dropped.
     pub(crate) fn present_held_dialogs(&self) {
         let mut ready = Vec::new();
         let mut gone = Vec::new();
         {
             let mut held = self.ivars().held_dialogs.borrow_mut();
             for dialog in std::mem::take(&mut *held) {
-                match dialog.web_view.load() {
+                if dialog.0.is_answered() {
+                    continue;
+                }
+                match dialog.0.web_view.load() {
                     Some(w) if self.shows_web_view(&w) => ready.push(dialog),
                     Some(w) if self.tab_of(&w).is_some() => held.push(dialog),
                     _ => gone.push(dialog),
@@ -153,10 +307,10 @@ impl WindowController {
             }
         }
         for held in gone {
-            held.dialog.cancel();
+            held.0.cancel();
         }
         for held in ready {
-            self.present_page_dialog(&held.host, &held.message, held.dialog);
+            self.present_page_dialog(&held.0);
         }
     }
 
@@ -166,7 +320,7 @@ impl WindowController {
         let cancelled: Vec<HeldDialog> = {
             let mut held = self.ivars().held_dialogs.borrow_mut();
             let (cancelled, kept) = std::mem::take(&mut *held).into_iter().partition(|d| {
-                d.web_view
+                d.0.web_view
                     .load()
                     .is_none_or(|w| crate::ui::is_same_object(&*w, web_view))
             });
@@ -174,72 +328,44 @@ impl WindowController {
             cancelled
         };
         for held in cancelled {
-            held.dialog.cancel();
+            held.0.cancel();
         }
     }
 
-    fn present_page_dialog(&self, host: &str, message: &NSString, dialog: PageDialog) {
-        match dialog {
-            PageDialog::Alert(done) => self.present_alert(host, message, done),
-            PageDialog::Confirm(done) => self.present_confirm(host, message, done),
-            PageDialog::Prompt { default_text, done } => {
-                self.present_text_input(host, message, default_text.as_deref(), done);
-            }
-        }
-    }
-
-    fn present_alert(&self, host: &str, message: &NSString, done: RcBlock<dyn Fn()>) {
-        self.alert_sheet(
-            host,
-            &message.to_string(),
-            &[tr!("privacy-ok")],
-            None,
-            move |_| done.call(()),
-        );
-    }
-
-    fn present_confirm(&self, host: &str, message: &NSString, done: RcBlock<dyn Fn(Bool)>) {
-        let buttons = [tr!("privacy-ok"), tr!("privacy-cancel")];
-        self.alert_sheet(host, &message.to_string(), &buttons, None, move |ok| {
-            done.call((Bool::new(ok),));
+    fn present_page_dialog(&self, open: &Rc<OpenDialog>) {
+        let info = &open.info;
+        let field = (info.kind == DialogKind::Prompt).then(|| {
+            let field = NSTextField::textFieldWithString(
+                &ns(info.default_text.as_deref().unwrap_or_default()),
+                self.mtm(),
+            );
+            field.setFrame(NSRect::new(
+                NSPoint::new(0.0, 0.0),
+                NSSize::new(260.0, 24.0),
+            ));
+            field
         });
-    }
-
-    fn present_text_input(
-        &self,
-        host: &str,
-        prompt: &NSString,
-        default_text: Option<&NSString>,
-        done: RcBlock<dyn Fn(*mut NSString)>,
-    ) {
-        let field = NSTextField::textFieldWithString(
-            default_text
-                .map(std::string::ToString::to_string)
-                .as_deref()
-                .map(ns)
-                .as_deref()
-                .unwrap_or(&ns("")),
-            self.mtm(),
-        );
-        field.setFrame(NSRect::new(
-            NSPoint::new(0.0, 0.0),
-            NSSize::new(260.0, 24.0),
-        ));
+        let buttons = if info.kind == DialogKind::Alert {
+            vec![tr!("privacy-ok")]
+        } else {
+            vec![tr!("privacy-ok"), tr!("privacy-cancel")]
+        };
+        let answered = open.clone();
         let field_for_handler = field.clone();
-        self.alert_sheet(
-            host,
-            &prompt.to_string(),
-            &[tr!("privacy-ok"), tr!("privacy-cancel")],
-            Some(&field),
+        let sheet = self.alert_sheet(
+            &info.host,
+            &info.message,
+            &buttons,
+            field.as_deref().map(|f| &***f),
             move |ok| {
-                if ok {
-                    let value = field_for_handler.stringValue();
-                    done.call((Retained::as_ptr(&value).cast_mut(),));
-                } else {
-                    done.call((std::ptr::null_mut(),));
-                }
+                let text = field_for_handler.as_ref().map(|f| f.stringValue());
+                answered.answer(ok, text, SheetAction::Leave);
             },
         );
+        // Closed already when there is no window to show it on.
+        if !open.is_answered() {
+            *open.sheet.borrow_mut() = Some(sheet);
+        }
     }
 
     pub(crate) fn present_open_panel(
@@ -441,7 +567,7 @@ impl WindowController {
         buttons: &[impl AsRef<str>],
         accessory: Option<&NSView>,
         on_close: impl Fn(bool) + 'static,
-    ) {
+    ) -> Retained<NSWindow> {
         self.alert_sheet_titled(
             &page_dialog_title(host),
             message,
@@ -449,11 +575,12 @@ impl WindowController {
             accessory.map(|view| (view, view)),
             Grant::No,
             on_close,
-        );
+        )
     }
 
     /// Like `alert_sheet`, with a title; `accessory` is the accessory view and the view to focus.
     /// With `Grant::Yes`, the first button grants something and Return does not press it.
+    /// Returns the sheet.
     fn alert_sheet_titled(
         &self,
         title: &str,
@@ -462,7 +589,7 @@ impl WindowController {
         accessory: Option<(&NSView, &NSView)>,
         grant: Grant,
         on_close: impl Fn(bool) + 'static,
-    ) {
+    ) -> Retained<NSWindow> {
         let alert = NSAlert::new(self.mtm());
         alert.setAlertStyle(NSAlertStyle::Informational);
         alert.setMessageText(&ns(title));
@@ -492,6 +619,7 @@ impl WindowController {
             let _ = &keys;
             on_close(response == NSAlertFirstButtonReturn);
         });
+        alert.window()
     }
 }
 

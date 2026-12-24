@@ -917,7 +917,7 @@
 		if (el.isContentEditable && el.parentElement && !el.parentElement.isContentEditable) return "textbox";
 		return null;
 	};
-	const label = (el) => {
+	const label$1 = (el) => {
 		const aria = el.getAttribute("aria-label");
 		if (aria) return clean(aria);
 		const by = el.getAttribute("aria-labelledby");
@@ -958,7 +958,7 @@
 		return text;
 	};
 	const describe = (el, r, tag) => {
-		let line = `[${remember(el)}] ${r} "${label(el)}"`;
+		let line = `[${remember(el)}] ${r} "${label$1(el)}"`;
 		if (r === "link") {
 			const href = el.getAttribute("href");
 			if (href && !href.startsWith("javascript:")) line += ` -> ${clean(href, 120)}`;
@@ -1002,7 +1002,7 @@
 					const r = role(el);
 					if ((r !== null && DIALOG_ROLES.has(r) || tag === "dialog" && el.hasAttribute("open")) && visible(el)) {
 						const modal = el.getAttribute("aria-modal") === "true" || el.matches(":modal");
-						lines.push(`${modal ? "modal " : ""}dialog "${label(el) || clean(el.innerText, 60)}":`);
+						lines.push(`${modal ? "modal " : ""}dialog "${label$1(el) || clean(el.innerText, 60)}":`);
 						count++;
 					} else if (r && INTERACTIVE_ROLES.has(r) && visible(el) && !el.closest("[aria-hidden=true]")) {
 						count++;
@@ -1064,6 +1064,30 @@
 			parts.unshift(part);
 		}
 		return parts.join(" > ");
+	};
+	/** A selector matching only `el`, from the document root; null inside a shadow root. */
+	const rootPath = (el) => {
+		if (el.getRootNode() !== document) return null;
+		const parts = [];
+		for (let node = el; node; node = node.parentElement) {
+			const parent = node.parentElement;
+			if (!parent) {
+				parts.unshift(":root");
+				break;
+			}
+			parts.unshift(`:nth-child(${Array.prototype.indexOf.call(parent.children, node) + 1})`);
+		}
+		return parts.join(" > ");
+	};
+	const label = (el) => {
+		const id = el.id ? `#${el.id}` : "";
+		const classes = Array.from(el.classList).slice(0, 3).map((c) => `.${c}`).join("");
+		return clean(`${el.tagName.toLowerCase()}${id}${classes}`, 80);
+	};
+	const ancestors = (el) => {
+		const list = [];
+		for (let node = el.parentElement; node; node = node.parentElement) list.push(label(node));
+		return list;
 	};
 	const secret = (el, name) => name === "value" && isSecretField(el);
 	const KEY_ATTRIBUTES = [
@@ -1149,7 +1173,12 @@
 			styles,
 			children: el.children.length,
 			text: clean(el.innerText || el.textContent, 300),
-			outer_html: outer.length > 2e3 ? outer.slice(0, 2e3) + "…" : outer
+			outer_html: outer.length > 2e3 ? outer.slice(0, 2e3) + "…" : outer,
+			__style: {
+				path: rootPath(el),
+				ancestors: ancestors(el),
+				hide_value_rules: Array.from(document.querySelectorAll("input[value]")).some(isSecretField)
+			}
 		};
 	};
 	const network = (filter, kind, limit) => {
@@ -1235,7 +1264,7 @@
 		const el = element(ref);
 		return {
 			role: role(el),
-			name: label(el) || null,
+			name: label$1(el) || null,
 			selector: cssPath(el),
 			text: clean(el.innerText, 60) || null
 		};
@@ -1246,7 +1275,7 @@
 		if (locator.selector) checkSelector(locator.selector);
 		if (locator.role) {
 			const name = locator.name ?? "";
-			const matches = candidates().filter((el) => role(el) === locator.role && label(el) === name);
+			const matches = candidates().filter((el) => role(el) === locator.role && label$1(el) === name);
 			const [first] = matches;
 			if (first && (matches.length === 1 || !locator.selector)) return remember(first);
 			if (matches.length > 1 && locator.selector) {
@@ -2018,7 +2047,7 @@
 			list = (c.selector ? list : Array.from(document.querySelectorAll(CANDIDATES))).filter((el) => {
 				const html = el;
 				const tag = el.tagName.toLowerCase();
-				return (role(html) ?? (/^h[1-6]$/.test(tag) ? "heading" : tag === "img" ? "img" : null)) === wanted && (!name || label(html).toLowerCase().includes(name));
+				return (role(html) ?? (/^h[1-6]$/.test(tag) ? "heading" : tag === "img" ? "img" : null)) === wanted && (!name || label$1(html).toLowerCase().includes(name));
 			});
 		}
 		return list;

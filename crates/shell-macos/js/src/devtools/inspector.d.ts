@@ -95,6 +95,7 @@ declare const WI: {
   NetworkObserver: { prototype: InspectorNetworkObserver };
   networkManager: { frames: InspectorFrame[] };
   HARBuilder: { buildArchive(resources: InspectorResource[]): Promise<unknown> };
+  domManager?: { requestDocument(callback: (document: { id: number } | null) => void): void };
 };
 
 declare const InspectorBackend: {

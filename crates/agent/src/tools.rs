@@ -398,7 +398,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "inspect_element",
         kind: ToolKind::Read,
-        description: "Inspect one element like the Web Inspector: attributes, a CSS path, box position and size, key computed styles, and the start of its outerHTML.",
+        description: "Inspect one element like the Web Inspector: attributes, a CSS path, box position and size, key computed styles, the start of its outerHTML, and matched_styles: the CSS rules that match it (selector, origin such as author or user-agent, stylesheet location, @media and other conditions, declarations), winning rule first, with the inline style, pseudo-elements and the inherited properties from each ancestor. Matched styles are not available for elements in frames or shadow roots; rules that test the value attribute are left out on pages with password, card or one-time-code fields.",
         params: &[
             p(
                 "ref",
@@ -424,7 +424,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "console_logs",
         kind: ToolKind::Read,
-        description: "Read console messages (log, info, warn, error, debug), uncaught errors and unhandled promise rejections of the page. Capturing starts the first time you call this on a page and must be started again after the page navigates or reloads, so call it once first, then make the page do the thing you want to observe, then call it again.",
+        description: "Read the tab's console messages (log, info, warn, error, debug), uncaught errors, failed resource loads and other messages the Web Inspector shows, newest last. Messages are kept from the first time you use the tab (with those the current page logged before that) across navigations and reloads, which are marked by entries with navigated_to; for a tab you opened with open_tab, from its first load. Up to the last 1000 are kept.",
         params: &[
             p(
                 "level",
@@ -743,7 +743,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "har_export",
         kind: ToolKind::Read,
-        description: "Save the tab's network traffic as a HAR file in the space's working folder (har/). Traffic is recorded only after the first call: the first call starts recording; reproduce the requests (e.g. reload), then call again to save.",
+        description: "Save the tab's network traffic as a HAR file in the space's working folder (har/). Traffic is recorded from the first time you use the tab with any tool (for a tab you opened with open_tab, from its first load); if this is the first tool you use on the tab, it starts recording, so reproduce the requests (e.g. reload) and call again.",
         params: &[p(
             "filter",
             "string",
@@ -755,7 +755,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "network_response",
         kind: ToolKind::Read,
-        description: "Get recorded requests of the tab in full: request and response headers, request body, status, timing and, with body, the response body. Traffic is recorded only after the first call to this tool, har_export or another developer tool; reproduce the requests (e.g. reload), then call again. Without all or request_id, returns the latest matching request.",
+        description: "Get recorded requests of the tab in full: request and response headers, request body, status, timing and, with body, the response body. Traffic is recorded from the first time you use the tab with any tool (for a tab you opened with open_tab, from its first load); if this is the first tool you use on the tab, it starts recording, so reproduce the requests (e.g. reload) and call again. Without all or request_id, returns the latest matching request.",
         params: &[
             p(
                 "url",
@@ -936,6 +936,26 @@ pub const TOOLS: &[Tool] = &[
                 false,
             ),
             p("reset", "boolean", "Undo all emulation in the tab.", false),
+        ],
+        takes_tab: TabParam::Optional,
+    },
+    Tool {
+        name: "handle_dialog",
+        kind: ToolKind::Action,
+        description: "Answer the alert, confirm or prompt dialog the page in the tab shows. While a dialog is open the page is paused, so other tools on the tab return the dialog's text instead of running, and list_tabs shows it; the user can also answer it on screen. Answering OK to a confirm, or entering text in a prompt, asks the user every time.",
+        params: &[
+            p(
+                "accept",
+                "boolean",
+                "true presses OK, false presses Cancel (an alert has only OK; either closes it).",
+                true,
+            ),
+            p(
+                "text",
+                "string",
+                "prompt: the text to enter (default: the prompt's default text).",
+                false,
+            ),
         ],
         takes_tab: TabParam::Optional,
     },

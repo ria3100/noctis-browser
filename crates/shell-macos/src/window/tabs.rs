@@ -21,7 +21,7 @@ use url::Url;
 use crate::app::save_all_sessions;
 use crate::space::{DataScope, ProfileId, Scope, SpaceId, data_scope};
 use crate::ui::tokens::radius;
-use crate::webkit::{load, private_configuration, show_error_page, space_configuration};
+use crate::webkit::{private_configuration, show_error_page, space_configuration};
 use crate::window::page_web_view::PageWebView;
 use crate::window::{OBSERVED_KEYS, Tab, TabId, WindowController};
 use crate::{notifications, session, space};
@@ -682,7 +682,12 @@ impl WindowController {
     }
 
     /// Opens `url` without selecting it; a `hidden` tab is also left out of the sidebar.
-    pub(crate) fn open_background_tab(&self, space: &SpaceId, url: &Url, hidden: bool) -> TabId {
+    /// Adds an empty tab for an agent, which loads the page itself.
+    pub(crate) fn open_background_tab(
+        &self,
+        space: &SpaceId,
+        hidden: bool,
+    ) -> (TabId, Retained<WKWebView>) {
         let scope = Scope::Space(space.clone());
         let configuration = self.configuration_for(&scope);
         // An agent's load, not shown before it commits.
@@ -698,9 +703,7 @@ impl WindowController {
             },
             Placement::End,
         );
-        load(&web_view, url);
-        save_all_sessions();
-        id
+        (id, web_view)
     }
 
     /// Marks a tab as operated by the agent. While operated, it stays layered under the active tab so it

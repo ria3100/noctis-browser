@@ -2,10 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Inspector-like tools: HTML, element search and inspection, console, network, JavaScript.
+//! Inspector-like tools: HTML, element search and inspection, network, JavaScript.
 //!
 //! Elements and network are read in a world hidden from the page, like the other tools.
-//! Console capture and JavaScript execution must run in the page world.
+//! JavaScript execution must run in the page world.
 
 use std::cell::Cell;
 
@@ -18,9 +18,10 @@ use objc2_foundation::{NSData, NSError, NSString};
 use objc2_web_kit::{WKContentWorld, WKWebView};
 use serde_json::{Value, json};
 
-use super::exec::{Call, evaluate, number, parse_result, run_page_function};
+use super::exec::{Call, number, parse_result, run_page_function};
 use crate::cocoa::WebViewExt;
 use crate::scripts::PageCall;
+use crate::window::AgentTab;
 
 const DEFAULT_HTML_CHARS: u32 = 30_000;
 
@@ -54,19 +55,6 @@ pub(super) fn run(call: Call, web_view: &WKWebView) {
             let find = PageCall::Find { selector, limit };
             run_page_function(web_view, &find, move |result| reply(call, result));
         }
-        "inspect_element" => {
-            let styles = call.arguments["styles"].as_array().map_or_default(|list| {
-                list.iter()
-                    .map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_owned))
-                    .collect()
-            });
-            let inspect = PageCall::Inspect {
-                reference: optional("ref"),
-                selector: optional("selector"),
-                styles,
-            };
-            run_page_function(web_view, &inspect, move |result| reply(call, result));
-        }
         "network_requests" => {
             let network = PageCall::Network {
                 filter: optional("filter"),
@@ -75,12 +63,38 @@ pub(super) fn run(call: Call, web_view: &WKWebView) {
             };
             run_page_function(web_view, &network, move |result| reply(call, result));
         }
-        "console_logs" => console_logs(call, web_view),
         other => {
             let message = format!("unknown tool {other}");
             call.finish(Err(message));
         }
     }
+}
+
+/// inspect_element: the page script's details, then the matched CSS rules from the inspector.
+pub(super) fn inspect_element(call: Call, tab: AgentTab) {
+    let optional = |name: &str| call.arguments[name].as_str().map(str::to_owned);
+    let styles = call.arguments["styles"].as_array().map_or_default(|list| {
+        list.iter()
+            .map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_owned))
+            .collect()
+    });
+    let in_frame = optional("ref").is_some_and(|r| super::frames::split_ref(&r).is_some());
+    let inspect = PageCall::Inspect {
+        reference: optional("ref"),
+        selector: optional("selector"),
+        styles,
+    };
+    let web_view = tab.web_view.clone();
+    run_page_function(&web_view, &inspect, move |result| {
+        let mut value = match result {
+            Ok(value) => value,
+            Err(message) => return call.finish(Err(message)),
+        };
+        if in_frame && let Some(object) = value.as_object_mut() {
+            object.remove("__style");
+        }
+        super::devtools::matched_styles(call.session, &tab, value, move |value| call.text(&value));
+    });
 }
 
 fn reply(call: Call, result: Result<Value, String>) {
@@ -150,48 +164,6 @@ fn slice(text: &str, url: &str, offset: u64, max: u64) -> Value {
     value
 }
 
-/// Console severity rank; entries at or above the requested rank are returned.
-fn level_rank(level: &str) -> u8 {
-    match level {
-        "debug" => 0,
-        "warn" => 2,
-        "error" => 3,
-        _ => 1,
-    }
-}
-
-fn console_logs(call: Call, web_view: &WKWebView) {
-    let clear = call.arguments["clear"] == true;
-    let capture = crate::scripts::CONSOLE_CAPTURE;
-    let script = format!(
-        "(() => {{ const started = {capture}; const buffer = window.__noctisConsole; \
-         const entries = buffer.slice(); if ({clear}) buffer.length = 0; \
-         return JSON.stringify({{ ok: {{ started_now: started, entries }} }}); }})()"
-    );
-    let world = page_world(web_view);
-    evaluate(web_view, &script, &world, move |result| {
-        let value = match result {
-            Ok(value) => value,
-            Err(message) => return call.finish(Err(message)),
-        };
-        let minimum = call.arguments["level"].as_str().map_or(0, level_rank);
-        let entries: Vec<Value> = value["entries"].as_array().map_or_default(|entries| {
-            entries
-                .iter()
-                .filter(|e| level_rank(e["level"].as_str().unwrap_or_default()) >= minimum)
-                .cloned()
-                .collect()
-        });
-        let mut out = json!({ "entries": entries });
-        if value["started_now"] == true {
-            out["note"] = json!(
-                "Capturing started just now; earlier messages are not available. Make the page do the thing you want to observe, then call console_logs again. Navigating or reloading stops capturing."
-            );
-        }
-        call.text(&out);
-    });
-}
-
 /// Runs JavaScript in the page world; call only after user confirmation.
 pub(super) fn run_javascript(call: Call, web_view: &WKWebView) {
     if super::exec::shows_internal_page(web_view) {
@@ -209,22 +181,24 @@ pub(super) fn run_javascript(call: Call, web_view: &WKWebView) {
          catch (e) {{ return JSON.stringify({{ error: String(e) + (e && /\\d/.test(e.stack || '') ? '\\n' + e.stack : '') }}); }}"
     );
     let world = page_world(web_view);
-    let call = Cell::new(Some(call));
+    let finish = move |result: Result<Value, String>| match result {
+        Ok(value) => {
+            let mut text = serde_json::to_string_pretty(&value).unwrap_or_default();
+            if text.chars().count() > MAX_SCRIPT_RESULT_CHARS {
+                text = text.chars().take(MAX_SCRIPT_RESULT_CHARS).collect();
+                text.push_str("\n… (cut)");
+            }
+            call.finish(Ok(vec![Content::Text(text)]));
+        }
+        Err(message) => call.finish(Err(message)),
+    };
+    let Some(pending) = super::exec::in_flight(web_view, finish) else {
+        return;
+    };
     let completion = RcBlock::new(move |result: *mut AnyObject, error: *mut NSError| {
-        let Some(call) = call.take() else { return };
         // SAFETY: WebKit calls this on the main thread with a result (or nil) and an error (or nil).
         let (result, error) = unsafe { (result.as_ref(), error.as_ref()) };
-        match parse_result(result, error) {
-            Ok(value) => {
-                let mut text = serde_json::to_string_pretty(&value).unwrap_or_default();
-                if text.chars().count() > MAX_SCRIPT_RESULT_CHARS {
-                    text = text.chars().take(MAX_SCRIPT_RESULT_CHARS).collect();
-                    text.push_str("\n… (cut)");
-                }
-                call.finish(Ok(vec![Content::Text(text)]));
-            }
-            Err(message) => call.finish(Err(message)),
-        }
+        super::exec::complete(&pending, parse_result(result, error));
     });
     // SAFETY: Passes a function body, no arguments, the main frame (nil), a world and a correctly typed completion handler.
     unsafe {
@@ -256,13 +230,5 @@ mod tests {
         assert!(value.get("next_offset").is_none(), "no next offset at end");
         let value = slice("abc", "u", 10, 10);
         assert_eq!(value["content"], "", "offset past end");
-    }
-
-    #[test]
-    fn levels_are_ordered() {
-        assert!(level_rank("error") > level_rank("warn"), "error > warn");
-        assert!(level_rank("warn") > level_rank("info"), "warn > info");
-        assert_eq!(level_rank("info"), level_rank("log"), "info = log");
-        assert!(level_rank("log") > level_rank("debug"), "log > debug");
     }
 }

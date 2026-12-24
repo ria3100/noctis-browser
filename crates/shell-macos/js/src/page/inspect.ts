@@ -60,6 +60,36 @@ const cssPath = (el: Element): string => {
   return parts.join(" > ");
 };
 
+/** A selector matching only `el`, from the document root; null inside a shadow root. */
+const rootPath = (el: Element): string | null => {
+  if (el.getRootNode() !== document) return null;
+  const parts: string[] = [];
+  for (let node: Element | null = el; node; node = node.parentElement) {
+    const parent = node.parentElement;
+    if (!parent) {
+      parts.unshift(":root");
+      break;
+    }
+    parts.unshift(`:nth-child(${Array.prototype.indexOf.call(parent.children, node) + 1})`);
+  }
+  return parts.join(" > ");
+};
+
+const label = (el: Element): string => {
+  const id = el.id ? `#${el.id}` : "";
+  const classes = Array.from(el.classList)
+    .slice(0, 3)
+    .map((c) => `.${c}`)
+    .join("");
+  return clean(`${el.tagName.toLowerCase()}${id}${classes}`, 80);
+};
+
+const ancestors = (el: Element): string[] => {
+  const list: string[] = [];
+  for (let node = el.parentElement; node; node = node.parentElement) list.push(label(node));
+  return list;
+};
+
 const secret = (el: Element, name: string): boolean => name === "value" && isSecretField(el);
 
 const KEY_ATTRIBUTES = [
@@ -150,6 +180,12 @@ export const inspect = (ref: string | null, selector: string | null, extra: stri
     children: el.children.length,
     text: clean(el.innerText || el.textContent, 300),
     outer_html: outer.length > 2000 ? outer.slice(0, 2000) + "…" : outer,
+    // For the matched styles, which Rust reads through the inspector and removes from the result.
+    __style: {
+      path: rootPath(el),
+      ancestors: ancestors(el),
+      hide_value_rules: Array.from(document.querySelectorAll("input[value]")).some(isSecretField),
+    },
   };
 };
 

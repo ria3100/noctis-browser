@@ -29,8 +29,6 @@ pub(crate) const DEVTOOLS: &str = include_str!("../js/dist/devtools.js");
 pub(crate) const COOKIE_CONSENT: &str = include_str!("../js/dist/cookie-consent.js");
 pub(crate) const FAVICON_WATCH: &str = include_str!("../js/dist/favicon-watch.js");
 pub(crate) const PASSWORD_WATCH: &str = include_str!("../js/dist/password-watch.js");
-/// Evaluates to whether capturing started now (false if already running).
-pub(crate) const CONSOLE_CAPTURE: &str = expression!("console-capture.js");
 /// Evaluates to the page's favicon URL.
 pub(crate) const FAVICON: &str = expression!("favicon.js");
 /// Evaluates to whether there was a video to toggle Picture in Picture for.
@@ -406,7 +404,27 @@ pub(crate) enum DevtoolsCall {
     },
     Gc,
     Responses(ResponseQuery),
+    /// Starts keeping the page's console messages, including those logged before.
+    Attach,
+    /// Console messages kept since attaching, across navigations.
+    Console {
+        clear: bool,
+    },
+    /// The CSS rules matching an element of the main frame, and the inherited ones.
+    MatchedStyles(StyleQuery),
     Reset,
+}
+
+/// The element whose matched styles are read, found by the page script.
+#[derive(Serialize, TS)]
+#[ts(export)]
+pub(crate) struct StyleQuery {
+    /// A selector that matches only the element, from the document root.
+    pub(crate) path: String,
+    /// Descriptions of the element's ancestors, parent first.
+    pub(crate) ancestors: Vec<String>,
+    /// Leave out rules whose selectors test the value attribute (see `checkSelector`).
+    pub(crate) hide_value_rules: bool,
 }
 
 /// Which recorded requests network_response returns.

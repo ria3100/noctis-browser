@@ -15,7 +15,6 @@ const sideEffect = [
   "downloads-page",
 ];
 const valued = [
-  "console-capture",
   "favicon",
   "selection",
   "translation-collect",

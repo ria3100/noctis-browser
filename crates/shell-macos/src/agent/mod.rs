@@ -679,6 +679,12 @@ fn release_closed_tab(id: SessionId, key: TabKey) {
     });
 }
 
+/// A page opened an alert, confirm or prompt: agent calls waiting for its scripts end now
+/// instead of waiting for the answer.
+pub(crate) fn page_dialog_opened(web_view: &objc2_web_kit::WKWebView) {
+    exec::fail_in_flight(web_view);
+}
+
 /// The user clicked or typed in a tab: stop the agent operating it and tell the chat.
 pub(crate) fn user_interacted(key: TabKey) {
     let id = SESSIONS.with(|sessions| {

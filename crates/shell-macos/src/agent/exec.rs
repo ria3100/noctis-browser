@@ -17,7 +17,7 @@ use block2::RcBlock;
 use noctis_agent::mcp::{self, Content};
 use noctis_agent::tools::{self, ToolKind};
 use objc2::MainThreadMarker;
-use objc2::rc::Retained;
+use objc2::rc::{Retained, Weak};
 use objc2::runtime::AnyObject;
 use objc2_foundation::{NSError, NSString};
 use objc2_web_kit::{WKContentWorld, WKFrameInfo, WKWebView};
@@ -65,8 +65,104 @@ thread_local! {
     /// Tabs (by session) with an action waiting for the user's answer; the session's other actions
     /// on the tab are refused meanwhile, so they cannot change what the user is shown.
     static AWAITING: RefCell<HashSet<(SessionId, u64)>> = RefCell::new(HashSet::new());
+    /// Completions of scripts running in pages, ended early when their page opens a dialog.
+    static IN_FLIGHT: RefCell<Vec<(Weak<WKWebView>, std::rc::Weak<Pending>)>> = const { RefCell::new(Vec::new()) };
     /// Sites where a conversation may run scripts without asking; kept in memory only.
     static SCRIPT_GRANTS: RefCell<HashSet<ScriptGrant>> = RefCell::new(HashSet::new());
+}
+
+/// A page script's completion, taken by whichever comes first: the script or a dialog.
+pub(super) type Pending = Cell<Option<Box<dyn FnOnce(Result<Value, String>)>>>;
+
+/// Keeps `done` for a script about to run in `web_view`. When the page shows a dialog, `done`
+/// gets the dialog's error at once (and `None` is returned) or once it opens.
+pub(super) fn in_flight(
+    web_view: &WKWebView,
+    done: impl FnOnce(Result<Value, String>) + 'static,
+) -> Option<Rc<Pending>> {
+    if let Some(dialog) = crate::prompts::open_dialog(web_view) {
+        done(Err(dialog_error(&dialog, false)));
+        return None;
+    }
+    let pending: Rc<Pending> = Rc::new(Cell::new(Some(Box::new(done))));
+    IN_FLIGHT.with(|all| {
+        let mut all = all.borrow_mut();
+        all.retain(|(_, p)| p.strong_count() > 0);
+        all.push((Weak::new(web_view), Rc::downgrade(&pending)));
+    });
+    Some(pending)
+}
+
+/// Passes a script's result to its completion, unless a dialog ended it already.
+pub(super) fn complete(pending: &Pending, result: Result<Value, String>) {
+    if let Some(done) = pending.take() {
+        done(result);
+    }
+}
+
+/// Ends the scripts running in `web_view`, whose page opened a dialog and waits for it.
+pub(super) fn fail_in_flight(web_view: &WKWebView) {
+    let Some(dialog) = crate::prompts::open_dialog(web_view) else {
+        return;
+    };
+    let ended: Vec<Rc<Pending>> = IN_FLIGHT.with(|all| {
+        let mut ended = Vec::new();
+        all.borrow_mut().retain(|(page, pending)| {
+            let Some(pending) = pending.upgrade() else {
+                return false;
+            };
+            if page
+                .load()
+                .is_none_or(|page| crate::ui::is_same_object(&*page, web_view))
+            {
+                ended.push(pending);
+                false
+            } else {
+                true
+            }
+        });
+        ended
+    });
+    for pending in ended {
+        complete(&pending, Err(dialog_error(&dialog, true)));
+    }
+}
+
+/// How a page dialog is described to agents.
+fn dialog_description(dialog: &crate::prompts::DialogInfo) -> String {
+    let from = if dialog.host.is_empty() {
+        String::new()
+    } else {
+        format!(" from {}", dialog.host)
+    };
+    let default = dialog
+        .default_text
+        .as_ref()
+        .map_or_default(|text| format!(" (default text {})", json!(text)));
+    let article = if dialog.kind == crate::prompts::DialogKind::Alert {
+        "an"
+    } else {
+        "a"
+    };
+    format!(
+        "{article} {} dialog{from}: {}{default}",
+        dialog.kind.name(),
+        json!(dialog.message)
+    )
+}
+
+/// The error for a call on a page that shows a dialog; `during` when it opened while the call ran.
+fn dialog_error(dialog: &crate::prompts::DialogInfo, during: bool) -> String {
+    let description = dialog_description(dialog);
+    if during {
+        format!(
+            "the page opened {description}, and it is paused until the dialog is answered. Answer it with handle_dialog (accept or dismiss); the user can also answer it on screen. What this call did before the dialog opened has taken effect, so read the page again after answering"
+        )
+    } else {
+        format!(
+            "the page shows {description}, and it is paused until the dialog is answered, so nothing was done. Answer it with handle_dialog (accept or dismiss) first; the user can also answer it on screen"
+        )
+    }
 }
 
 #[derive(PartialEq, Eq, Hash)]
@@ -83,6 +179,46 @@ const MAX_SHOWN_SCRIPT_CHARS: usize = 20_000;
 /// Arguments holding the elements the risk check found, compared when the action resolves its
 /// point; set only by Noctis.
 const TARGET_ARGUMENTS: [&str; 2] = ["__target", "__to_target"];
+
+/// Argument holding the id of the dialog handle_dialog was approved for; set only by Noctis.
+const DIALOG_ARGUMENT: &str = "__dialog";
+
+/// Characters of a dialog's message and text shown in a confirmation.
+const MAX_SHOWN_DIALOG_CHARS: usize = 500;
+
+fn shown_dialog_text(text: &str) -> String {
+    let mut shown: String = text.chars().take(MAX_SHOWN_DIALOG_CHARS).collect();
+    if text.chars().count() > MAX_SHOWN_DIALOG_CHARS {
+        shown.push('…');
+    }
+    shown
+}
+
+/// Confirmation reason for handle_dialog: answering OK to a confirm, or entering text in a
+/// prompt, can make the page do what it asked about.
+fn dialog_reason(
+    dialog: &crate::prompts::DialogInfo,
+    accept: bool,
+    text: Option<&str>,
+) -> Option<String> {
+    use crate::prompts::DialogKind;
+    if !accept {
+        return None;
+    }
+    let message = shown_dialog_text(&dialog.message);
+    match dialog.kind {
+        DialogKind::Alert => None,
+        DialogKind::Confirm => Some(tr!("agent-risk-dialog-confirm", message = message)),
+        DialogKind::Prompt => {
+            let text = text.or(dialog.default_text.as_deref()).unwrap_or_default();
+            Some(tr!(
+                "agent-risk-dialog-prompt",
+                message = message,
+                text = shown_dialog_text(text)
+            ))
+        }
+    }
+}
 
 fn set_awaiting(session: SessionId, key: u64, awaiting: bool) {
     AWAITING.with(|all| {
@@ -336,6 +472,12 @@ fn list_tabs(call: Call) {
                 if tab.hidden {
                     entry["hidden"] = json!(true);
                 }
+                if let Some(dialog) = crate::prompts::open_dialog(&tab.web_view) {
+                    entry["dialog"] = json!({
+                        "type": dialog.kind.name(),
+                        "message": dialog.message,
+                    });
+                }
                 list.push(entry);
             }
         }
@@ -407,7 +549,19 @@ fn with_tab(call: Call, f: fn(Call, &WindowController, AgentTab)) {
     };
     match find_tab(key) {
         Some((_, tab)) if is_internal_page(&tab.url) => call.finish(Err(INTERNAL_PAGE.into())),
-        Some((controller, tab)) => f(call, &controller, tab),
+        Some((_, tab))
+            if !matches!(call.tool.as_str(), "handle_dialog" | "close_tab")
+                && let Some(dialog) = crate::prompts::open_dialog(&tab.web_view) =>
+        {
+            call.finish(Err(dialog_error(&dialog, false)));
+        }
+        Some((controller, tab)) => {
+            // These two report that recording started when they attach the inspector themselves.
+            if !matches!(call.tool.as_str(), "network_response" | "har_export") {
+                super::devtools::touch(call.session, key, &tab.web_view, || {});
+            }
+            f(call, &controller, tab);
+        }
         None => call.finish(Err("the tab has been closed".into())),
     }
 }
@@ -471,6 +625,12 @@ fn page_tool(call: Call, controller: &WindowController, tab: AgentTab) {
     match call.tool.as_str() {
         "har_export" => return super::devtools::har_export(call, &tab),
         "network_response" | "devtools_events" => return super::devtools::read(call, &tab),
+        "console_logs" => return super::devtools::console(call, &tab),
+        "inspect_element" => {
+            return when_loaded(tab.web_view.clone(), LOAD_TIMEOUT, move |_| {
+                super::inspect::inspect_element(call, tab);
+            });
+        }
         _ => {}
     }
     let web_view = tab.web_view;
@@ -505,7 +665,7 @@ fn page_tool(call: Call, controller: &WindowController, tab: AgentTab) {
                 },
             );
         }
-        "page_html" | "find_elements" | "inspect_element" | "console_logs" | "network_requests" => {
+        "page_html" | "find_elements" | "network_requests" => {
             when_loaded(web_view, LOAD_TIMEOUT, move |web_view| {
                 super::inspect::run(call, &web_view);
             });
@@ -576,6 +736,7 @@ fn action_on_tab(call: Call, _controller: &WindowController, tab: AgentTab) {
         for name in TARGET_ARGUMENTS {
             arguments.remove(name);
         }
+        arguments.remove(DIALOG_ARGUMENT);
     }
     // Check first whether the action may be irreversible, and ask with a reason if so.
     let checks = risk_calls(&call);
@@ -619,6 +780,7 @@ fn action_on_tab(call: Call, _controller: &WindowController, tab: AgentTab) {
             let reason = super::devtools::performance_reason(&call);
             return approve_action(call, key, site.as_deref(), reason, None);
         }
+        "handle_dialog" => return approve_dialog(call, key, site.as_deref(), &tab),
         "upload_image" => {
             return match super::capture::upload_image_reason(&call) {
                 Ok(reason) => approve_action(call, key, site.as_deref(), Some(reason), None),
@@ -652,6 +814,21 @@ fn action_on_tab(call: Call, _controller: &WindowController, tab: AgentTab) {
             );
         }),
     );
+}
+
+/// Answering OK to a confirm or a prompt is always confirmed, showing the question; the answer
+/// goes only to the dialog that was asked about.
+fn approve_dialog(mut call: Call, key: u64, site: Option<&str>, tab: &AgentTab) {
+    let Some(dialog) = crate::prompts::open_dialog(&tab.web_view) else {
+        return call.finish(Err("no dialog is open in this tab".into()));
+    };
+    call.arguments[DIALOG_ARGUMENT] = json!(dialog.id);
+    let reason = dialog_reason(
+        &dialog,
+        call.arguments["accept"] == true,
+        call.arguments["text"].as_str(),
+    );
+    approve_action(call, key, site, reason, None);
 }
 
 /// Asks before a script runs: every time for scripts `script_risk` flags, and otherwise once per
@@ -1032,6 +1209,7 @@ fn run_action_now(call: Call, key: u64) {
             web_view.reload_page();
             settle(call, web_view, "reloaded".into());
         }
+        "handle_dialog" => answer_dialog(call, web_view),
         "close_tab" => {
             super::release_closed_tab(call.session, key);
             controller.close_tab_by_id(tab.id);
@@ -1039,6 +1217,24 @@ fn run_action_now(call: Call, key: u64) {
             call.text(&closed);
         }
         other => call.finish(Err(format!("unknown action {other}"))),
+    }
+}
+
+fn answer_dialog(call: Call, web_view: Retained<WKWebView>) {
+    let accept = call.arguments["accept"] == true;
+    let id = call.arguments[DIALOG_ARGUMENT].as_u64().unwrap_or_default();
+    let kind = crate::prompts::open_dialog(&web_view)
+        .filter(|d| d.id == id)
+        .map(|d| d.kind);
+    let text = call.arguments["text"].as_str().map(str::to_owned);
+    match kind {
+        Some(kind) if crate::prompts::answer_dialog(&web_view, id, accept, text.as_deref()) => {
+            let verb = if accept { "accepted" } else { "dismissed" };
+            settle(call, web_view, format!("{verb} the {} dialog", kind.name()));
+        }
+        _ => call.finish(Err(
+            "the dialog was answered or closed meanwhile, so it was not answered; read the page again".into(),
+        )),
     }
 }
 
@@ -1059,6 +1255,12 @@ pub(super) fn settle(call: Call, web_view: Retained<WKWebView>, done: String) {
             }
             if shows_internal_page(&web_view) {
                 return call.finish(Err(format!("{done}, but {INTERNAL_PAGE}")));
+            }
+            if let Some(dialog) = crate::prompts::open_dialog(&web_view) {
+                return call.finish(Ok(vec![Content::Text(format!(
+                    "Done: {done}.\n\nThen the page opened {}, and it is paused until the dialog is answered. Answer it with handle_dialog (accept or dismiss); the user can also answer it on screen.",
+                    dialog_description(&dialog)
+                ))]));
             }
             // Attach the new page outline so the agent can continue without calling page_snapshot again.
             let target = web_view.clone();
@@ -1169,7 +1371,7 @@ fn open_tab(call: Call) {
             let Some(controller) = controller else {
                 return call.finish(Err("no browser window is open".into()));
             };
-            let id = controller.open_background_tab(&space, &url, hidden);
+            let (id, web_view) = controller.open_background_tab(&space, hidden);
             let handle = with_session(session, |s| {
                 s.scope.handle_for(id.raw(), &Scope::Space(space.clone()))
             })
@@ -1181,18 +1383,20 @@ fn open_tab(call: Call) {
             if let Err(message) = super::lock_tab(session, id.raw()) {
                 return call.finish(Err(message));
             }
-            let web_view = find_tab(id.raw()).map(|(_, tab)| tab.web_view);
-            match web_view {
-                Some(web_view) => settle(
+            // Recording starts before the first load, so it includes that load's traffic.
+            let target = web_view.clone();
+            super::devtools::touch(session, id.raw(), &target, move || {
+                crate::webkit::load(&web_view, &url);
+                crate::app::save_all_sessions();
+                settle(
                     call,
                     web_view,
                     format!(
                         "opened {url} in a new {} tab {handle}",
                         if hidden { "hidden" } else { "background" }
                     ),
-                ),
-                None => call.text(&json!({ "tab": handle })),
-            }
+                );
+            });
         }),
     );
 }
@@ -1366,12 +1570,13 @@ pub(super) fn run_page_function_async(
          catch (e) {{ return JSON.stringify({{ error: String((e && e.message) || e) }}); }}"
     );
     let world = agent_world(web_view);
-    let done = Cell::new(Some(done));
+    let Some(pending) = in_flight(web_view, done) else {
+        return;
+    };
     let completion = RcBlock::new(move |result: *mut AnyObject, error: *mut NSError| {
-        let Some(done) = done.take() else { return };
         // SAFETY: WebKit calls this on the main thread with a result or nil and an error or nil.
         let (result, error) = unsafe { (result.as_ref(), error.as_ref()) };
-        done(parse_result(result, error));
+        complete(&pending, parse_result(result, error));
     });
     let frame = frame.map(|f| f.info);
     // SAFETY: Passes the function body, no arguments, the frame (nil for the main frame), the
@@ -1424,12 +1629,13 @@ fn evaluate_in(
     if shows_internal_page(web_view) {
         return done(Err(INTERNAL_PAGE.into()));
     }
-    let done = Cell::new(Some(done));
+    let Some(pending) = in_flight(web_view, done) else {
+        return;
+    };
     let completion = RcBlock::new(move |result: *mut AnyObject, error: *mut NSError| {
-        let Some(done) = done.take() else { return };
         // SAFETY: WebKit calls this on the main thread with a result or nil and an error or nil.
         let (result, error) = unsafe { (result.as_ref(), error.as_ref()) };
-        done(parse_result(result, error));
+        complete(&pending, parse_result(result, error));
     });
     // SAFETY: Passes the source, the frame (nil for the main frame), the world and a correctly
     // typed handler.
@@ -1494,6 +1700,68 @@ pub(super) fn parse_result(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn dialog(
+        kind: crate::prompts::DialogKind,
+        default_text: Option<&str>,
+    ) -> crate::prompts::DialogInfo {
+        crate::prompts::DialogInfo {
+            id: 1,
+            kind,
+            message: "Delete everything?".into(),
+            default_text: default_text.map(str::to_owned),
+            host: "example.com".into(),
+        }
+    }
+
+    #[test]
+    fn only_answering_ok_to_a_confirm_or_prompt_is_confirmed() {
+        use crate::prompts::DialogKind;
+        let confirm = dialog(DialogKind::Confirm, None);
+        let reason = dialog_reason(&confirm, true, None).expect("OK to a confirm is confirmed");
+        assert!(reason.contains("Delete everything?"), "{reason}");
+        assert_eq!(dialog_reason(&confirm, false, None), None, "cancel");
+        let alert = dialog(DialogKind::Alert, None);
+        assert_eq!(dialog_reason(&alert, true, None), None, "alert");
+        let prompt = dialog(DialogKind::Prompt, Some("yes"));
+        let reason = dialog_reason(&prompt, true, None).expect("entering text is confirmed");
+        assert!(
+            reason.contains("yes"),
+            "the default text is shown: {reason}"
+        );
+        let reason =
+            dialog_reason(&prompt, true, Some("typed")).expect("entering text is confirmed");
+        assert!(
+            reason.contains("typed"),
+            "the given text is shown: {reason}"
+        );
+        assert_eq!(dialog_reason(&prompt, false, Some("typed")), None, "cancel");
+    }
+
+    #[test]
+    fn dialog_errors_quote_the_dialog() {
+        let confirm = dialog(crate::prompts::DialogKind::Prompt, Some("a \"b\""));
+        for during in [false, true] {
+            let error = dialog_error(&confirm, during);
+            assert!(
+                error.contains("a prompt dialog from example.com"),
+                "{error}"
+            );
+            assert!(error.contains("\"Delete everything?\""), "{error}");
+            assert!(error.contains(r#"(default text "a \"b\"")"#), "{error}");
+            assert!(error.contains("handle_dialog"), "{error}");
+        }
+        assert!(dialog_error(&confirm, false).contains("nothing was done"));
+    }
+
+    #[test]
+    fn long_dialog_text_is_cut_in_confirmations() {
+        let long = "x".repeat(MAX_SHOWN_DIALOG_CHARS + 10);
+        let shown = shown_dialog_text(&long);
+        assert_eq!(shown.chars().count(), MAX_SHOWN_DIALOG_CHARS + 1);
+        assert!(shown.ends_with('…'));
+        assert_eq!(shown_dialog_text("short"), "short");
+    }
 
     #[test]
     fn lost_results_of_submitting_actions_are_flagged() {

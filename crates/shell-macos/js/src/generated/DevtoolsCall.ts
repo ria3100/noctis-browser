@@ -3,8 +3,9 @@ import type { Appearance } from "./Appearance";
 import type { MockSpec } from "./MockSpec";
 import type { Overrides } from "./Overrides";
 import type { ResponseQuery } from "./ResponseQuery";
+import type { StyleQuery } from "./StyleQuery";
 
 /**
  * A call to the agent developer tools (`__noctisDevtools.call`).
  */
-export type DevtoolsCall = { "fn": "ready" } | { "fn": "command", "args": { method: string, params: Record<string, unknown>, } } | { "fn": "add_mock", "args": MockSpec } | { "fn": "remove_mock", "args": { id: string, } } | { "fn": "list_mocks" } | { "fn": "clear_mocks" } | { "fn": "har", "args": { filter: string | null, } } | { "fn": "appearance", "args": Appearance } | { "fn": "overrides", "args": Overrides } | { "fn": "events", "args": { prefix: string | null, limit: number, clear: boolean, } } | { "fn": "timeline_start" } | { "fn": "timeline_stop" } | { "fn": "heap_snapshot", "args": { class_name: string | null, } } | { "fn": "gc" } | { "fn": "responses", "args": ResponseQuery } | { "fn": "reset" };
+export type DevtoolsCall = { "fn": "ready" } | { "fn": "command", "args": { method: string, params: Record<string, unknown>, } } | { "fn": "add_mock", "args": MockSpec } | { "fn": "remove_mock", "args": { id: string, } } | { "fn": "list_mocks" } | { "fn": "clear_mocks" } | { "fn": "har", "args": { filter: string | null, } } | { "fn": "appearance", "args": Appearance } | { "fn": "overrides", "args": Overrides } | { "fn": "events", "args": { prefix: string | null, limit: number, clear: boolean, } } | { "fn": "timeline_start" } | { "fn": "timeline_stop" } | { "fn": "heap_snapshot", "args": { class_name: string | null, } } | { "fn": "gc" } | { "fn": "responses", "args": ResponseQuery } | { "fn": "attach" } | { "fn": "console", "args": { clear: boolean, } } | { "fn": "matched_styles", "args": StyleQuery } | { "fn": "reset" };

@@ -463,10 +463,16 @@ impl<'a> Mouse<'a> {
     }
 }
 
-/// Calls `f` once WebKit has passed the mouse events to the page.
+/// Calls `f` once WebKit has passed the mouse events to the page, or once the page opens a
+/// dialog, which keeps WebKit from reporting that until it is answered.
 fn after_mouse_events(web_view: &WKWebView, f: impl FnOnce() + 'static) {
     if crate::webkit::can_wait_for_mouse_events(web_view) {
-        crate::webkit::after_pending_mouse_events(web_view, f);
+        let Some(pending) = super::exec::in_flight(web_view, move |_| f()) else {
+            return;
+        };
+        crate::webkit::after_pending_mouse_events(web_view, move || {
+            super::exec::complete(&pending, Ok(serde_json::Value::Null));
+        });
     } else {
         after(MOUSE_DELAY, f);
     }

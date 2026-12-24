@@ -378,23 +378,23 @@ fn execute(web_view: &WKWebView, body: &str, done: impl FnOnce(Result<Value, Str
         return done(Err(super::exec::INTERNAL_PAGE.into()));
     }
     let mtm = MainThreadMarker::from(web_view);
-    let done = Cell::new(Some(done));
+    let Some(pending) = super::exec::in_flight(web_view, done) else {
+        return;
+    };
     let completion = RcBlock::new(move |result: *mut AnyObject, error: *mut NSError| {
-        let Some(done) = done.take() else { return };
         // SAFETY: WebKit calls this on the main thread with a result or nil and an error or nil.
         let (result, error) = unsafe { (result.as_ref(), error.as_ref()) };
         let text = result
             .and_then(|r| r.downcast_ref::<NSString>())
             .map(ToString::to_string);
-        match (text, error) {
-            (Some(text), _) => done(
-                serde_json::from_str(&text)
-                    .map_err(|_| "the program returned something that is not JSON".to_owned()),
-            ),
+        let result = match (text, error) {
+            (Some(text), _) => serde_json::from_str(&text)
+                .map_err(|_| "the program returned something that is not JSON".to_owned()),
             (None, error) => {
-                done(parse_result(None, error).and(Err("the program did not return".to_owned())));
+                parse_result(None, error).and(Err("the program did not return".to_owned()))
             }
-        }
+        };
+        super::exec::complete(&pending, result);
     });
     // SAFETY: Passes the function body, no arguments, the main frame (nil), the page world and a correctly typed handler.
     unsafe {
