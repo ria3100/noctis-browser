@@ -725,29 +725,77 @@ fn request_approval(
         done(Answer::Denied);
         return;
     }
-    // Risky actions (e.g. irreversible ones) are always asked once, regardless of auto-approve or site permission.
-    if let Some(reason) = reason {
-        ask_approval(id, tab, tool, site.unwrap_or_default(), Some(reason), done);
-        return;
-    }
-    // Nothing to protect without a site (e.g. a blank page).
-    let Some(site) = site else {
-        done(Answer::Allowed);
-        return;
-    };
-    if crate::window::settings::agent_confirms_risky_only() {
-        done(Answer::Allowed);
-        return;
-    }
-    let recorded = crate::site_permissions::agent_allowed(&space, site);
-    if auto || recorded.is_some() {
-        if recorded == Some(true) {
-            crate::site_permissions::touch_agent(&space, site);
+    let recorded = site.and_then(|site| crate::site_permissions::agent_allowed(&space, site));
+    let step = approval_step(&ApprovalFacts {
+        recorded,
+        has_site: site.is_some(),
+        has_reason: reason.is_some(),
+        risky_only: crate::window::settings::agent_confirms_risky_only(),
+        auto,
+    });
+    match step {
+        ApprovalStep::Deny => done(Answer::Denied),
+        ApprovalStep::Allow => done(Answer::Allowed),
+        ApprovalStep::AllowRecorded => {
+            if let Some(site) = site {
+                crate::site_permissions::touch_agent(&space, site);
+            }
+            done(Answer::Allowed);
         }
-        done(Answer::from_allowed(auto || recorded == Some(true)));
-        return;
+        ApprovalStep::Ask => ask_approval(id, tab, tool, site.unwrap_or_default(), reason, done),
     }
-    ask_approval(id, tab, tool, site, None, done);
+}
+
+/// What is known when an agent action needs approval.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about one action, compared in tests"
+)]
+struct ApprovalFacts {
+    /// The user's recorded choice for agent actions on the site.
+    recorded: Option<bool>,
+    /// False on pages without a site (e.g. a blank page), where there is nothing to protect.
+    has_site: bool,
+    /// The action is risky (e.g. irreversible) and is asked every time.
+    has_reason: bool,
+    /// Settings confirm only hard-to-undo actions.
+    risky_only: bool,
+    /// The conversation does not confirm page actions.
+    auto: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum ApprovalStep {
+    Deny,
+    Allow,
+    /// Allowed by the user's recorded choice for the site.
+    AllowRecorded,
+    Ask,
+}
+
+/// A site the user set to Don't Allow is refused before anything else; otherwise risky actions
+/// are asked every time, and the settings, the conversation and the recorded choice decide.
+fn approval_step(facts: &ApprovalFacts) -> ApprovalStep {
+    let &ApprovalFacts {
+        recorded,
+        has_site,
+        has_reason,
+        risky_only,
+        auto,
+    } = facts;
+    if has_site && recorded == Some(false) {
+        ApprovalStep::Deny
+    } else if has_reason {
+        ApprovalStep::Ask
+    } else if !has_site || risky_only {
+        ApprovalStep::Allow
+    } else if recorded == Some(true) {
+        ApprovalStep::AllowRecorded
+    } else if auto {
+        ApprovalStep::Allow
+    } else {
+        ApprovalStep::Ask
+    }
 }
 
 fn ask_approval(
@@ -1256,5 +1304,84 @@ pub(crate) fn start_debug_session() {
             }
             send_prompt(id, text, &[]);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ApprovalFacts, ApprovalStep, approval_step};
+
+    #[expect(
+        clippy::fn_params_excessive_bools,
+        reason = "the facts compared in these tests"
+    )]
+    fn step(
+        recorded: Option<bool>,
+        has_reason: bool,
+        risky_only: bool,
+        auto: bool,
+    ) -> ApprovalStep {
+        approval_step(&ApprovalFacts {
+            recorded,
+            has_site: true,
+            has_reason,
+            risky_only,
+            auto,
+        })
+    }
+
+    #[test]
+    fn sites_set_to_dont_allow_are_refused_in_every_mode() {
+        for has_reason in [false, true] {
+            for risky_only in [false, true] {
+                for auto in [false, true] {
+                    assert_eq!(
+                        step(Some(false), has_reason, risky_only, auto),
+                        ApprovalStep::Deny,
+                        "reason {has_reason}, risky only {risky_only}, auto {auto}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn first_script_on_a_denied_site_is_refused_with_risky_only_or_auto() {
+        // run_javascript on a denied site goes through like other actions (no reason).
+        assert_eq!(step(Some(false), false, true, false), ApprovalStep::Deny);
+        assert_eq!(step(Some(false), false, false, true), ApprovalStep::Deny);
+    }
+
+    #[test]
+    fn other_actions_keep_their_rules() {
+        assert_eq!(
+            step(None, true, true, true),
+            ApprovalStep::Ask,
+            "risky, asked every time"
+        );
+        assert_eq!(step(Some(true), true, false, false), ApprovalStep::Ask);
+        assert_eq!(
+            step(None, false, true, false),
+            ApprovalStep::Allow,
+            "risky only"
+        );
+        assert_eq!(
+            step(Some(true), false, false, false),
+            ApprovalStep::AllowRecorded
+        );
+        assert_eq!(
+            step(Some(true), false, false, true),
+            ApprovalStep::AllowRecorded
+        );
+        assert_eq!(step(None, false, false, true), ApprovalStep::Allow, "auto");
+        assert_eq!(step(None, false, false, false), ApprovalStep::Ask);
+        let blank = ApprovalFacts {
+            recorded: None,
+            has_site: false,
+            has_reason: false,
+            risky_only: false,
+            auto: false,
+        };
+        assert_eq!(approval_step(&blank), ApprovalStep::Allow, "no site");
     }
 }
