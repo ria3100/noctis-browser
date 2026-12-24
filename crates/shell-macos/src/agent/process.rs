@@ -298,6 +298,10 @@ fn run(session: SessionId, serial: u64, kind: AgentKind, args: &[String], cwd: &
         // Don't inherit variables set when Noctis itself was launched from Claude Code.
         .env_remove("CLAUDECODE")
         .env_remove("CLAUDE_CODE_ENTRYPOINT");
+    if kind == AgentKind::ClaudeCode {
+        // Page titles and text reach the user message, where `@path` would attach local files.
+        command.env("CLAUDE_CODE_DISABLE_ATTACHMENTS", "1");
+    }
     if let Some(path) = login_path() {
         command.env("PATH", path);
     }
