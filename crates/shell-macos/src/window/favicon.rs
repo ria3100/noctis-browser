@@ -19,7 +19,6 @@ use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};
 use objc2_foundation::{
     NSData, NSError, NSObject, NSObjectProtocol, NSOperationQueue, NSString, NSURL, NSURLResponse,
-    NSURLSession, NSURLSessionConfiguration,
 };
 use objc2_web_kit::{
     WKContentWorld, WKScriptMessage, WKScriptMessageHandler, WKUserContentController, WKUserScript,
@@ -188,14 +187,11 @@ impl WindowController {
                         .map(|u| u.to_string()),
                 )
         };
-        // SAFETY: An ephemeral session without a delegate; completion handlers run on the main queue, so main-thread-only objects may be touched.
-        let session = self.ivars().favicon_session.get_or_init(|| unsafe {
-            NSURLSession::sessionWithConfiguration_delegate_delegateQueue(
-                &NSURLSessionConfiguration::ephemeralSessionConfiguration(),
-                None,
-                Some(&NSOperationQueue::mainQueue()),
-            )
-        });
+        // Completion handlers run on the main queue, so main-thread-only objects may be touched.
+        let session = self
+            .ivars()
+            .favicon_session
+            .get_or_init(|| crate::cocoa::stateless_session(Some(&NSOperationQueue::mainQueue())));
         let this = self.retain();
         let handler =
             RcBlock::new(

@@ -12,7 +12,10 @@ use objc2_app_kit::{
     NSButton, NSControl, NSEventModifierFlags, NSMenuItem, NSPasteboardType,
     NSPasteboardTypeString, NSPopUpButton, NSTextField, NSToolbarItem, NSWindow,
 };
-use objc2_foundation::{NSError, NSString, NSURL, NSURLRequest, NSURLResponse};
+use objc2_foundation::{
+    NSError, NSHTTPCookieAcceptPolicy, NSOperationQueue, NSString, NSURL, NSURLRequest,
+    NSURLRequestCachePolicy, NSURLResponse, NSURLSession, NSURLSessionConfiguration,
+};
 use objc2_web_kit::{
     WKContentWorld, WKNavigation, WKNavigationAction, WKNavigationResponse, WKNavigationType,
     WKWebView,
@@ -333,6 +336,34 @@ impl NavigationResponseExt for WKNavigationResponse {
 }
 
 /// Calls `f` once on the main thread after `seconds`.
+/// A session that keeps no cookies, cache or credentials, for requests made outside any profile
+/// (icons, search suggestions, filter lists), so servers cannot link them across profiles or
+/// across a clearing of browsing data. Completion handlers run on `queue`, or on a background
+/// queue when it is `None`.
+pub(crate) fn stateless_session(queue: Option<&NSOperationQueue>) -> Retained<NSURLSession> {
+    let configuration = NSURLSessionConfiguration::ephemeralSessionConfiguration();
+    configuration.setHTTPShouldSetCookies(false);
+    configuration.setHTTPCookieAcceptPolicy(NSHTTPCookieAcceptPolicy::Never);
+    configuration.setHTTPCookieStorage(None);
+    configuration.setURLCache(None);
+    configuration.setURLCredentialStorage(None);
+    configuration.setRequestCachePolicy(NSURLRequestCachePolicy::ReloadIgnoringLocalCacheData);
+    // SAFETY: A session without a delegate, so nothing is called back but completion handlers.
+    unsafe {
+        NSURLSession::sessionWithConfiguration_delegate_delegateQueue(&configuration, None, queue)
+    }
+}
+
+thread_local! {
+    static BACKGROUND_SESSION: std::cell::OnceCell<Retained<NSURLSession>> =
+        const { std::cell::OnceCell::new() };
+}
+
+/// The thread's [`stateless_session`] whose completion handlers run on a background queue.
+pub(crate) fn background_session() -> Retained<NSURLSession> {
+    BACKGROUND_SESSION.with(|cell| cell.get_or_init(|| stateless_session(None)).clone())
+}
+
 pub(crate) fn after(seconds: f64, f: impl FnOnce() + 'static) {
     let f = std::cell::Cell::new(Some(f));
     let block = block2::RcBlock::new(
@@ -347,5 +378,19 @@ pub(crate) fn after(seconds: f64, f: impl FnOnce() + 'static) {
         objc2_foundation::NSTimer::scheduledTimerWithTimeInterval_repeats_block(
             seconds, false, &block,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::stateless_session;
+
+    #[test]
+    fn stateless_sessions_keep_no_cookies_cache_or_credentials() {
+        let configuration = stateless_session(None).configuration();
+        assert!(!configuration.HTTPShouldSetCookies());
+        assert!(configuration.HTTPCookieStorage().is_none());
+        assert!(configuration.URLCache().is_none());
+        assert!(configuration.URLCredentialStorage().is_none());
     }
 }

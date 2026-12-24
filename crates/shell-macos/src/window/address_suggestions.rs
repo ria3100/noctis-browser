@@ -14,7 +14,7 @@ use objc2::runtime::Sel;
 use objc2::{DefinedClass, MainThreadOnly, sel};
 use objc2_app_kit::{NSEventModifierFlags, NSTextInputClient, NSTextView};
 use objc2_foundation::{
-    NSData, NSError, NSHTTPURLResponse, NSRange, NSString, NSURL, NSURLResponse, NSURLSession,
+    NSData, NSError, NSHTTPURLResponse, NSRange, NSString, NSURL, NSURLResponse,
 };
 use url::Url;
 
@@ -319,7 +319,7 @@ impl WindowController {
         );
         // SAFETY: The handler hops to the main thread before touching AppKit.
         let task = unsafe {
-            NSURLSession::sharedSession().dataTaskWithURL_completionHandler(&address, &handler)
+            crate::cocoa::background_session().dataTaskWithURL_completionHandler(&address, &handler)
         };
         task.resume();
     }

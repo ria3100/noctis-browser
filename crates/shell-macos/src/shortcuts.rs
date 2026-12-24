@@ -18,7 +18,7 @@ use objc2::rc::Retained;
 use objc2_app_kit::NSImage;
 use objc2_foundation::{
     NSData, NSDataBase64DecodingOptions, NSDataBase64EncodingOptions, NSError, NSOperationQueue,
-    NSString, NSURL, NSURLResponse, NSURLSession, NSURLSessionConfiguration,
+    NSString, NSURL, NSURLResponse, NSURLSession,
 };
 use serde_json::{Value, json};
 
@@ -179,14 +179,7 @@ fn try_icon(space: SpaceId, url: String, candidates: Vec<String>, index: usize) 
     let session = SESSION.with(|cell| {
         cell.borrow_mut()
             .get_or_insert_with(|| {
-                // SAFETY: An ephemeral session without a delegate; completion handlers run on the main queue.
-                unsafe {
-                    NSURLSession::sessionWithConfiguration_delegate_delegateQueue(
-                        &NSURLSessionConfiguration::ephemeralSessionConfiguration(),
-                        None,
-                        Some(&NSOperationQueue::mainQueue()),
-                    )
-                }
+                crate::cocoa::stateless_session(Some(&NSOperationQueue::mainQueue()))
             })
             .clone()
     });

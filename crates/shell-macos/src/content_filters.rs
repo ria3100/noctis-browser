@@ -20,7 +20,7 @@ use objc2::rc::Retained;
 use objc2::{MainThreadMarker, Message};
 use objc2_foundation::{
     NSData, NSError, NSHTTPURLResponse, NSOperationQueue, NSString, NSTimer, NSURL, NSURLResponse,
-    NSURLSession, NSUserDefaults,
+    NSUserDefaults,
 };
 use objc2_web_kit::{WKContentRuleList, WKContentRuleListStore};
 
@@ -261,7 +261,7 @@ fn download(name: &'static str, url: &'static str) {
     );
     // SAFETY: The handler captures only String (Send) and 'static values, so any thread may call it.
     let task = unsafe {
-        NSURLSession::sharedSession().dataTaskWithURL_completionHandler(&address, &handler)
+        crate::cocoa::background_session().dataTaskWithURL_completionHandler(&address, &handler)
     };
     task.resume();
 }
