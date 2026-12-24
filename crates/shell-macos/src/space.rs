@@ -102,6 +102,29 @@ fn working_home() -> Option<PathBuf> {
     }
 }
 
+/// Makes the folder holding the working folders (`~/.noctis`) readable by the user only,
+/// creating it if needed: page captures and clips are saved below it.
+pub(crate) fn secure_working_root() {
+    if let Some(home) = working_home() {
+        secure_folder(&home.join(noctis_core::working_folder::ROOT));
+    }
+}
+
+/// Creates `folder` with mode 0700, or sets an existing folder to it. A symbolic link is left
+/// alone, and a folder of another user cannot be changed.
+fn secure_folder(folder: &std::path::Path) {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    match std::fs::symlink_metadata(folder) {
+        Ok(meta) if meta.is_dir() && meta.permissions().mode() & 0o077 != 0 => {
+            let _ = std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o700));
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            let _ = std::fs::DirBuilder::new().mode(0o700).create(folder);
+        }
+        _ => {}
+    }
+}
+
 /// The space's working folder (`~/.noctis/<profile key>/<space key>`), which may not exist yet.
 pub(crate) fn working_folder(space: &SpaceId) -> Option<PathBuf> {
     let home = working_home()?;
@@ -592,6 +615,36 @@ pub(crate) fn scope_for_data(scope: &DataScope, preferred: Option<&SpaceId>) -> 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn working_root_is_made_private_and_links_are_left_alone() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = std::env::temp_dir().join(format!("noctis-root-{}", std::process::id()));
+        std::fs::create_dir_all(&base).expect("base");
+        let mode = |path: &std::path::Path| {
+            std::fs::symlink_metadata(path)
+                .expect("metadata")
+                .permissions()
+                .mode()
+                & 0o777
+        };
+        let created = base.join("new");
+        super::secure_folder(&created);
+        assert_eq!(mode(&created), 0o700);
+        let open = base.join("open");
+        std::fs::create_dir(&open).expect("open");
+        std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        super::secure_folder(&open);
+        assert_eq!(mode(&open), 0o700);
+        let target = base.join("target");
+        std::fs::create_dir(&target).expect("target");
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        let link = base.join("link");
+        std::os::unix::fs::symlink(&target, &link).expect("link");
+        super::secure_folder(&link);
+        assert_eq!(mode(&target), 0o755);
+        std::fs::remove_dir_all(&base).expect("cleanup");
+    }
+
     use super::*;
 
     #[test]

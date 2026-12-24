@@ -132,6 +132,7 @@ pub(super) fn save_output(
     data: &[u8],
 ) -> Result<PathBuf, String> {
     let folder = work_folder(call)?.join(folder);
+    crate::space::secure_working_root();
     std::fs::create_dir_all(&folder)
         .map_err(|e| format!("cannot create {}: {e}", folder.display()))?;
     let stamp = std::time::SystemTime::now()

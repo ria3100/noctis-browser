@@ -166,6 +166,7 @@ pub(crate) fn fill_space_folders() {
 pub(crate) fn prepare_space_folder(space_id: &SpaceId) -> Option<PathBuf> {
     let space = crate::space::get(space_id)?;
     let dir = crate::space::working_folder(space_id)?;
+    crate::space::secure_working_root();
     if let Err(error) = std::fs::create_dir_all(&dir) {
         eprintln!("noctis: could not create the space's work folder: {error}");
         return None;
