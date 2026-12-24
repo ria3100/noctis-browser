@@ -107,6 +107,7 @@ define_class!(
             let mtm = self.mtm();
             // Purge removed extensions' data before WebKit starts using the data stores.
             crate::extensions::purge::run();
+            crate::user_profile::remove_orphaned_data(mtm);
             crate::sleep_guard::start();
             // Apply the saved theme before any window opens.
             Theme::load().apply(mtm);

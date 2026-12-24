@@ -48,7 +48,7 @@ pub(crate) fn run() {
 }
 
 /// ~/Library/WebKit/<bundle ID>
-fn webkit_directory() -> Option<PathBuf> {
+pub(crate) fn webkit_directory() -> Option<PathBuf> {
     let bundle = NSBundle::mainBundle().bundleIdentifier()?.to_string();
     let home = std::env::var_os("HOME")?;
     Some(PathBuf::from(home).join("Library/WebKit").join(bundle))
@@ -116,7 +116,7 @@ fn looks_like_id(text: &str) -> bool {
     store || uuid
 }
 
-fn subdirectories(path: &Path) -> Vec<PathBuf> {
+pub(crate) fn subdirectories(path: &Path) -> Vec<PathBuf> {
     std::fs::read_dir(path).map_or_default(|entries| {
         entries
             .filter_map(Result::ok)
