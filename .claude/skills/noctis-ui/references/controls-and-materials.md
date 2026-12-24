@@ -93,7 +93,7 @@ for confirming a sheet or panel, use text buttons. Emphasize at most one button 
 | `window/toolbar_button.rs` toolbar buttons | `IconButton` (no Glass base) | — |
 | `window/address_bar.rs` address bar | No Glass. An `NSBox` (`style_address_plate`: rounded corners, same fill as the active tab row in the sidebar; purple in private windows). The other pane's capsule in Split View (`PeerAddress`) is the same | — |
 | `find_bar.rs` find-in-page bar | `ui::FloatingGlass` (`Regular`, capsule) | — |
-| `link_status.rs` link URL (bottom left of the page) | `ui::FloatingGlass` (`Regular`, capsule, 26pt tall). Receives updates via the private delegate method `_webView:mouseDidMoveOverElement:withFlags:userInfo:` | — |
+| `link_status.rs` link URL (bottom left of the page) | `ui::FloatingGlass` (`Regular`, capsule, 26pt tall). Receives updates via the private delegate method `_webView:mouseDidMoveOverElement:withFlags:userInfo:`; the text is `noctis_core::link_display` in a `HostElidingLabel` (tail truncation, host elided from its start) | — |
 | `suggestions.rs` address bar suggestions | `NSVisualEffectView` (`Menu`) in a child window, `radius::PANEL` corners (rows `radius::ROW`, 4pt inset) | Same as above |
 
 ## 5. Color

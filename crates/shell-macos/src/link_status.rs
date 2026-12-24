@@ -5,10 +5,10 @@
 //! Liquid Glass overlay at the bottom left of the page showing the hovered link's URL.
 
 use crate::ui::FloatingGlass;
-use crate::ui::tokens::{radius, spacing};
+use crate::ui::tokens::{color, radius, spacing, text};
 use objc2::rc::Retained;
 use objc2::{MainThreadMarker, MainThreadOnly};
-use objc2_app_kit::{NSLineBreakMode, NSTextField, NSView};
+use objc2_app_kit::{NSFont, NSLineBreakMode, NSTextField, NSView};
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
 /// Height in points.
@@ -17,7 +17,7 @@ pub const HEIGHT: f64 = 26.0;
 /// Inset from the page's bottom-left corner.
 pub const MARGIN: f64 = spacing::STANDARD;
 
-/// Maximum width as a fraction of the page width; longer URLs are truncated in the middle.
+/// Maximum width as a fraction of the page width; longer URLs are cut (`elide_host`).
 pub const MAX_WIDTH_RATIO: f64 = 0.6;
 
 const PADDING: f64 = spacing::MEDIUM;
@@ -41,9 +41,11 @@ impl LinkStatus {
         let content = NSView::initWithFrame(NSView::alloc(mtm), frame);
         glass.glass.setContentView(Some(&content));
 
-        let label = crate::ui::caption_label(mtm, "");
-        // Keep the domain and the tail visible.
-        label.setLineBreakMode(NSLineBreakMode::ByTruncatingMiddle);
+        let label = crate::window::HostElidingLabel::label(mtm);
+        label.setFont(Some(&NSFont::systemFontOfSize(text::caption())));
+        label.setTextColor(Some(&color::secondary_text()));
+        // A host that does not fit loses its start, never its registrable domain.
+        label.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
         label.setTranslatesAutoresizingMaskIntoConstraints(false);
         content.addSubview(&label);
         for constraint in [

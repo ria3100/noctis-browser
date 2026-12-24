@@ -88,6 +88,7 @@ mod translation;
 pub(crate) mod user_activity;
 mod widget_drag;
 
+pub(crate) use address_bar::HostElidingLabel;
 pub(crate) use browser_import::{
     detect_sources, import_everything, open_full_disk_access, source_name,
 };
@@ -1350,13 +1351,7 @@ define_class!(
                 })
                 .and_then(|url| url.absoluteString());
             self.ivars().hovered_link.replace(link.as_ref().map(ToString::to_string));
-            let url = link
-                .map(|url| {
-                    // Decode percent-escapes such as %E3%81%82 for display.
-                    url.stringByRemovingPercentEncoding()
-                        .unwrap_or(url)
-                        .to_string()
-                });
+            let url = link.map(|url| noctis_core::link_display::link_display(&url.to_string()));
             self.show_link_status(url.as_deref());
         }
 
