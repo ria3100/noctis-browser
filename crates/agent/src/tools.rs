@@ -830,7 +830,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "cookies",
         kind: ToolKind::Action,
-        description: "Read or change the cookies of the tab's site, including HttpOnly cookies. Only cookies of the tab's site (its domain and parent domains) can be reached; they belong to the space's profile, so other spaces that share it see the same cookies. The user is asked every time.",
+        description: "Read or change the cookies of the tab's site, including HttpOnly cookies. Only cookies the tab's host is sent can be reached (host-only cookies of the host itself, and cookies of the host or a parent domain set with a leading dot such as .example.com); they belong to the space's profile, so other spaces that share it see the same cookies. The user is asked every time.",
         params: &[
             p(
                 "action",
@@ -847,7 +847,7 @@ pub const TOOLS: &[Tool] = &[
             p(
                 "cookie",
                 "object",
-                "set: {\"name\", \"value\", \"domain\", \"path\", \"expires\" (Unix seconds), \"http_only\", \"secure\", \"same_site\" (\"Lax\", \"Strict\" or \"None\")}. domain defaults to the tab's host, path to /.",
+                "set: {\"name\", \"value\", \"domain\", \"path\", \"expires\" (Unix seconds), \"http_only\", \"secure\", \"same_site\" (\"Lax\", \"Strict\" or \"None\")}. domain defaults to the tab's host (a host-only cookie); write .example.com for a cookie of a parent domain; path defaults to /.",
                 false,
             ),
         ],

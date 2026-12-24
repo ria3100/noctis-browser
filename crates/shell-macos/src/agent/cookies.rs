@@ -4,8 +4,9 @@
 
 //! The cookies tool: reads and changes the cookies of the tab's site in its data store.
 //!
-//! Only cookies whose domain matches the tab's host (the host itself or a parent domain) are
-//! reached, so an agent cannot read other sites' sign-ins through one tab.
+//! Only cookies the tab's host would be sent are reached (host-only cookies of the host itself and
+//! domain cookies of it or a parent domain), so an agent cannot read other sites' sign-ins
+//! through one tab.
 
 use std::cell::Cell;
 use std::ptr::NonNull;
@@ -28,12 +29,14 @@ use super::exec::Call;
 /// Values longer than this are cut in results.
 const MAX_VALUE_CHARS: usize = 4000;
 
-/// The cookie's domain is the host or one of its parent domains.
+/// A cookie of `domain` would be sent to `host`: a domain without a leading dot is host-only and
+/// matches the host alone; one with a dot also matches its subdomains.
 fn domain_matches(domain: &str, host: &str) -> bool {
+    let host_only = !domain.starts_with('.');
     let domain = domain.trim_start_matches('.').to_ascii_lowercase();
     let host = host.to_ascii_lowercase();
     // IP addresses have no parent domains.
-    let parent_allowed = host.parse::<std::net::IpAddr>().is_err();
+    let parent_allowed = !host_only && host.parse::<std::net::IpAddr>().is_err();
     !domain.is_empty()
         && (host == domain || (parent_allowed && host.ends_with(&format!(".{domain}"))))
 }
@@ -61,7 +64,7 @@ pub(super) fn reason(call: &Call, url: &str) -> Result<String, String> {
         && !domain_matches(domain, &host)
     {
         return Err(format!(
-            "{domain} is not the tab's site ({host}) or a parent domain of it"
+            "{domain} is not the tab's site ({host}) or a parent domain of it (write a parent domain with a leading dot, as in .example.com)"
         ));
     }
     Ok(if action == "get" {
@@ -186,7 +189,7 @@ fn make_cookie(spec: &Value, host: &str) -> Result<Retained<NSHTTPCookie>, Strin
     let domain = spec["domain"].as_str().unwrap_or(host);
     if !domain_matches(domain, host) {
         return Err(format!(
-            "{domain} is not the tab's site ({host}) or a parent domain of it"
+            "{domain} is not the tab's site ({host}) or a parent domain of it (write a parent domain with a leading dot, as in .example.com)"
         ));
     }
     let path = spec["path"].as_str().unwrap_or("/");
@@ -246,5 +249,14 @@ mod tests {
         assert!(!domain_matches("www.example.com", "example.com"));
         assert!(!domain_matches("0.1", "127.0.0.1"));
         assert!(domain_matches("127.0.0.1", "127.0.0.1"));
+        assert!(!domain_matches(".0.0.1", "127.0.0.1"));
+    }
+
+    #[test]
+    fn host_only_cookies_match_their_host_alone() {
+        assert!(!domain_matches("example.com", "www.example.com"));
+        assert!(!domain_matches("example.com", "evil.example.com"));
+        assert!(domain_matches("www.example.com", "www.example.com"));
+        assert!(domain_matches("WWW.Example.com", "www.example.com"));
     }
 }
