@@ -866,15 +866,6 @@ define_class!(
                 decision_handler.call((WKNavigationActionPolicy::Cancel,));
                 return;
             }
-            // Files load only as the top page, so a page from a file can't show other files in
-            // frames, where agents would read them under the page's approval.
-            let is_file = navigation_action.request_url()
-                .and_then(|url| url.scheme())
-                .is_some_and(|scheme| scheme.to_string().eq_ignore_ascii_case("file"));
-            if is_file && !navigation_action.targets_main_frame() {
-                decision_handler.call((WKNavigationActionPolicy::Cancel,));
-                return;
-            }
             // Shift-clicked links open in the link preview.
             if crate::webkit::is_peek_click(navigation_action)
                 && let Some(url) = navigation_action.request_url()
