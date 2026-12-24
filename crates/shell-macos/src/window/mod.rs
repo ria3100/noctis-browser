@@ -996,6 +996,7 @@ define_class!(
             security::navigation_changed(web_view, navigation);
             self.cancel_held_dialogs(web_view);
             crate::page_url::did_commit(web_view);
+            crate::agent::page_committed(web_view);
             self.forget_restoring_on_commit(web_view, navigation);
             reader::page_committed_for_reader(web_view);
             self.page_url_settled(web_view);
@@ -1077,7 +1078,13 @@ define_class!(
                 link_new_tab_disposition(navigation_action).unwrap_or(Activation::Foreground);
             self.allows_popup(web_view, navigation_action).then(|| {
                 let scope = self.scope_of(web_view);
-                self.insert_tab_after_active(scope, configuration, activation)
+                let created = self.insert_tab_after_active(scope, configuration, activation);
+                // SAFETY: sourceFrame and securityOrigin are getters without arguments.
+                let origin = unsafe { navigation_action.sourceFrame().map(|f| f.securityOrigin()) };
+                if let Some(origin) = origin {
+                    crate::page_url::set_opener(&created, site_permissions::origin_key(&origin));
+                }
+                created
             })
         }
 

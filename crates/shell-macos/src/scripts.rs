@@ -200,6 +200,8 @@ pub(crate) enum PageCall {
         headers: std::collections::BTreeMap<String, String>,
         body: Option<String>,
         max: u32,
+        /// Follow redirects; otherwise a redirect is reported as `redirect_blocked`.
+        follow: bool,
     },
     Upload {
         #[serde(rename = "ref")]

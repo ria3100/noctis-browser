@@ -122,6 +122,28 @@ impl<N: PartialEq> PageUrl<N> {
 
 thread_local! {
     static STATES: RefCell<Vec<(Weak<WKWebView>, PageUrl)>> = const { RefCell::new(Vec::new()) };
+    /// The origin of the page that opened each web view (window.open, target=_blank).
+    static OPENERS: RefCell<Vec<(Weak<WKWebView>, String)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Records the origin of the page that opened `web_view`, which can write into its blank page.
+pub(crate) fn set_opener(web_view: &WKWebView, origin: String) {
+    OPENERS.with(|openers| {
+        let mut openers = openers.borrow_mut();
+        openers.retain(|(view, _)| view.load().is_some());
+        openers.push((Weak::new(web_view), origin));
+    });
+}
+
+/// The origin of the page that opened `web_view`, if a page did.
+pub(crate) fn opener(web_view: &WKWebView) -> Option<String> {
+    OPENERS.with(|openers| {
+        openers.borrow().iter().find_map(|(view, origin)| {
+            view.load()
+                .is_some_and(|v| std::ptr::eq(&raw const *v, web_view))
+                .then(|| origin.clone())
+        })
+    })
 }
 
 /// The web view's URL as the user knows it (the `http` URL for the HTTPS-only warning page).

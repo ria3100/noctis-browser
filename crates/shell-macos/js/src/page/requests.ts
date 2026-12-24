@@ -10,7 +10,8 @@ import { element, target } from "./refs.ts";
 
 /**
  * Fetch with the page's cookies and CORS rules; the body is returned only for text responses, with
- * secret values withheld as in network reads.
+ * secret values withheld as in network reads. Without `follow`, a redirect is not followed but
+ * reported, since it may lead to another origin.
  */
 export const request = async (
   url: string,
@@ -18,14 +19,16 @@ export const request = async (
   headers: Partial<Record<string, string>>,
   body: string | null,
   max: number,
+  follow: boolean,
 ) => {
   const response = await fetch(new URL(url, location.href).href, {
     method,
     headers: headers as Record<string, string>,
     body: body ?? undefined,
     credentials: "include",
-    redirect: "follow",
+    redirect: follow ? "follow" : "manual",
   });
+  if (response.type === "opaqueredirect") return { redirect_blocked: true };
   const type = response.headers.get("content-type") || "";
   const textual =
     !type ||

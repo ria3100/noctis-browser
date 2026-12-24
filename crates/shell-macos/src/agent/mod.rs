@@ -700,6 +700,14 @@ fn release_closed_tab(id: SessionId, key: TabKey) {
     });
 }
 
+/// A tab's page committed. On Noctis and extension pages the inspector agents attached stops
+/// recording.
+pub(crate) fn page_committed(web_view: &objc2_web_kit::WKWebView) {
+    if exec::shows_internal_page(web_view) {
+        devtools::detach(web_view);
+    }
+}
+
 /// A page opened an alert, confirm or prompt: agent calls waiting for its scripts end now
 /// instead of waiting for the answer.
 pub(crate) fn page_dialog_opened(web_view: &objc2_web_kit::WKWebView) {

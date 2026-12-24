@@ -477,7 +477,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "fetch",
         kind: ToolKind::Action,
-        description: "Send an HTTP request from the page, with the page's cookies (like fetch() in the page; the page's CORS rules apply). Use it to call the site's own API directly. GET and HEAD run without asking; other methods ask the user every time. Text responses are returned (binary ones only by type).",
+        description: "Send an HTTP request from the page, with the page's cookies (like fetch() in the page; the page's CORS rules apply). Use it to call the site's own API directly. GET and HEAD to the page's own origin run without asking and do not follow redirects (following one asks the user); requests to other origins and other methods ask the user every time, showing the URL, headers and body. Text responses are returned (binary ones only by type).",
         params: &[
             p(
                 "url",

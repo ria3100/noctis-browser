@@ -40,7 +40,7 @@ const TEMPORARY_REGISTRY_EXTENSION: &str = "json.tmp";
 const UNREADABLE_REGISTRY_EXTENSION: &str = "json.unreadable";
 
 /// Extension pages are served from `webkit-extension://<extension id>/`.
-const EXTENSION_SCHEME: &str = "webkit-extension";
+pub(crate) const EXTENSION_SCHEME: &str = "webkit-extension";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Source {

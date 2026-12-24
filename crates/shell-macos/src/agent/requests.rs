@@ -4,7 +4,8 @@
 
 //! Cookie-bearing `fetch`, `upload_file` into file inputs, and `batch`.
 //!
-//! - fetch: sent from the page (same cookies and CORS). GET/HEAD are not confirmed; other methods always are, showing the body.
+//! - fetch: sent from the page (same cookies and CORS). GET/HEAD to the page's origin are not
+//!   confirmed; other requests always are, showing the whole request.
 //! - upload_file: only files inside the space's work folder; always confirmed, showing the file names.
 //! - batch: runs calls in order, each through its own confirmation; stops at the first error.
 
@@ -26,9 +27,6 @@ use crate::scripts::{ActionDone, PageCall, UploadFile};
 /// Default response length returned by fetch, in characters.
 const DEFAULT_FETCH_CHARS: u32 = 20_000;
 
-/// Maximum body characters shown on the confirmation card.
-const REASON_BODY_CHARS: usize = 200;
-
 /// Per-call limits for upload_file: file count and total bytes.
 const MAX_UPLOAD_FILES: usize = 10;
 const MAX_UPLOAD_BYTES: u64 = 20 * 1024 * 1024;
@@ -36,7 +34,7 @@ const MAX_UPLOAD_BYTES: u64 = 20 * 1024 * 1024;
 const MAX_BATCH_CALLS: usize = 20;
 
 /// Uppercased; defaults to GET.
-fn method(call: &Call) -> String {
+pub(super) fn method(call: &Call) -> String {
     call.arguments["method"]
         .as_str()
         .unwrap_or("GET")
@@ -44,40 +42,60 @@ fn method(call: &Call) -> String {
         .to_ascii_uppercase()
 }
 
-/// Confirmation reason for fetch; `None` for GET/HEAD.
-pub(super) fn fetch_reason(call: &Call) -> Option<String> {
-    let method = method(call);
-    if matches!(method.as_str(), "GET" | "HEAD") {
-        return None;
+/// The absolute URL a fetch from the page at `base` goes to; only http(s).
+pub(super) fn resolve_url(text: &str, base: Option<&str>) -> Result<url::Url, String> {
+    let url = match base.and_then(|base| url::Url::parse(base).ok()) {
+        Some(base) => base.join(text),
+        None => url::Url::parse(text),
     }
-    let url = call.arguments["url"].as_str().unwrap_or_default();
-    let body = call.arguments["body"].as_str().unwrap_or_default();
-    let mut reason = tr!("agent-risk-fetch", method = method, url = url);
-    if !body.is_empty() {
-        let shown: String = body.chars().take(REASON_BODY_CHARS).collect();
-        let more = if body.chars().count() > REASON_BODY_CHARS {
-            "…"
-        } else {
-            ""
-        };
-        reason.push('\n');
-        reason.push_str(&tr!(
-            "agent-risk-fetch-body",
-            body = format!("{shown}{more}")
-        ));
+    .map_err(|_| format!("not a valid URL: {text}"))?;
+    if matches!(url.scheme(), "http" | "https") {
+        Ok(url)
+    } else {
+        Err("fetch sends requests to http and https URLs only".into())
     }
-    Some(reason)
 }
 
-pub(super) fn run_fetch(call: Call, web_view: &WKWebView) {
+/// The confirmation for a fetch: the method and resolved URL, the headers the agent set and the
+/// body, shown whole up to the same length as scripts.
+pub(super) fn fetch_reason(call: &Call, url: &url::Url) -> String {
+    let mut reason = tr!(
+        "agent-risk-fetch",
+        method = method(call),
+        url = url.as_str()
+    );
+    let headers = string_map(&call.arguments["headers"]);
+    if !headers.is_empty() {
+        let lines: Vec<String> = headers
+            .iter()
+            .map(|(name, value)| format!("{name}: {value}"))
+            .collect();
+        reason.push('\n');
+        reason.push_str(&tr!("agent-risk-fetch-headers", count = headers.len()));
+        reason.push('\n');
+        reason.push_str(&super::exec::shown_in_confirmation(&lines.join("\n")));
+    }
+    let body = call.arguments["body"].as_str().unwrap_or_default();
+    if !body.is_empty() {
+        reason.push('\n');
+        reason.push_str(&tr!("agent-risk-fetch-body", length = body.chars().count()));
+        reason.push('\n');
+        reason.push_str(&super::exec::shown_in_confirmation(body));
+    }
+    reason
+}
+
+pub(super) fn run_fetch(call: Call, key: u64, web_view: &WKWebView) {
     let request = PageCall::Request {
         url: text_argument(&call.arguments, "url"),
         method: method(&call),
         headers: string_map(&call.arguments["headers"]),
         body: call.arguments["body"].as_str().map(str::to_owned),
         max: number(&call.arguments["max_chars"], DEFAULT_FETCH_CHARS).max(1),
+        follow: super::exec::follows_redirects(&call),
     };
     run_page_function_async(web_view, &request, move |result| match result {
+        Ok(value) if value["redirect_blocked"] == true => super::exec::approve_redirect(call, key),
         Ok(value) => call.text(&value),
         Err(message) => call.finish(Err(format!("the request failed: {message}"))),
     });
@@ -340,6 +358,43 @@ mod tests {
         let (contents, failed) = parse_tool_result(&text);
         assert!(failed);
         assert!(matches!(&contents[..], [Content::Text(t)] if t == "hi"));
+    }
+
+    #[test]
+    fn fetch_urls_are_resolved_against_the_page() {
+        let url = resolve_url("/api?x=1", Some("https://a.com/p/q")).unwrap();
+        assert_eq!(url.as_str(), "https://a.com/api?x=1");
+        let url = resolve_url("https://b.com/", Some("https://a.com/")).unwrap();
+        assert_eq!(url.origin().ascii_serialization(), "https://b.com");
+        assert!(resolve_url("javascript:alert(1)", Some("https://a.com/")).is_err());
+        assert!(
+            resolve_url("/x", None).is_err(),
+            "nothing to resolve against"
+        );
+    }
+
+    #[test]
+    fn fetch_confirmations_show_the_whole_request() {
+        let body = format!("{}evil=1", "a".repeat(300));
+        let call = Call::nested(
+            super::super::exec::Origin {
+                session: super::super::SessionId::from_raw(1),
+                connection: 0,
+                stops: 0,
+            },
+            "fetch".into(),
+            json!({
+                "method": "post",
+                "headers": { "X-HTTP-Method-Override": "DELETE" },
+                "body": body,
+            }),
+            Box::new(|_| {}),
+        );
+        let url = url::Url::parse("https://a.com/api").unwrap();
+        let reason = fetch_reason(&call, &url);
+        assert!(reason.contains("POST") && reason.contains("https://a.com/api"));
+        assert!(reason.contains("X-HTTP-Method-Override: DELETE"), "headers");
+        assert!(reason.contains("evil=1"), "the end of a long body");
     }
 
     #[test]

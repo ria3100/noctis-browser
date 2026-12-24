@@ -70,7 +70,7 @@ const handlers: Handlers = {
   safe_source: (a) => safeHtmlSource(a.text),
   inspect: (a) => inspect(a.ref, a.selector, a.styles),
   network: (a) => network(a.filter, a.type, a.limit),
-  request: (a) => request(a.url, a.method, a.headers, a.body, a.max),
+  request: (a) => request(a.url, a.method, a.headers, a.body, a.max, a.follow),
   upload: (a) => upload(a.ref, a.files),
 };
 

@@ -75,7 +75,15 @@ agent-risk-form = Enviar o formulário “{ $label }” (pode ser irreversível,
 agent-risk-button = Pressionar “{ $label }” (pode ser irreversível, como uma compra ou exclusão)
 agent-risk-frame = Clicar ou pressionar Return dentro de um quadro incorporado cujo conteúdo não pôde ser verificado
 agent-risk-fetch = Enviar uma solicitação { $method } com cookies ({ $url })
-agent-risk-fetch-body = Conteúdo: { $body }
+agent-risk-fetch-body = { $length ->
+        [one] Conteúdo (1 caractere):
+       *[other] Conteúdo ({ $length } caracteres):
+    }
+agent-risk-fetch-headers = { $count ->
+        [one] Cabeçalho adicionado pelo agente:
+       *[other] Cabeçalhos adicionados pelo agente ({ $count }):
+    }
+agent-risk-fetch-redirect = Seguir um redirecionamento desta solicitação, cujo destino não é conhecido de antemão
 agent-risk-upload = Passar arquivos da pasta de trabalho para a página ({ $files })
 agent-risk-devtools = Executar o comando { $method } do Inspetor da Web (pode ler e gravar cookies e dados armazenados, executar scripts ou interceptar solicitações)
 agent-risk-script = Executar um script que pode ler cookies e dados armazenados, comunicar-se com outros sites, ou clicar em botões e enviar formulários
@@ -90,6 +98,9 @@ agent-risk-network-mock = Alterar as solicitações ou respostas de URLs que cor
 agent-risk-init-script = Executar este script antes dos scripts da página em todas as páginas e todos os sites que a aba abrir a partir de agora, até que seja removido
 agent-risk-text-replace = Substituir texto nesta página e em todas as páginas que a aba abrir a partir de agora, até que seja interrompido:
 agent-risk-text-replace-pair = “{ $from }” → “{ $to }”
+agent-risk-file-page = Agir em um arquivo deste Mac ({ $url }), ao qual as permissões de sites não se aplicam
+agent-risk-file-read = Ler um arquivo deste Mac ({ $url }), ao qual as permissões de sites não se aplicam
+agent-risk-unknown-page = Agir em uma página sem site ({ $url }), à qual as permissões de sites não se aplicam
 agent-risk-cookies-read = Ler os cookies de { $site } (incluindo os de login)
 agent-risk-cookies-change = Alterar os cookies de { $site }
 agent-risk-heap-snapshot = Salvar um instantâneo da memória da página na pasta de trabalho (pode conter dados da página)

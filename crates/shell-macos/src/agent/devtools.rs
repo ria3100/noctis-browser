@@ -16,9 +16,9 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use block2::RcBlock;
-use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
+use objc2::{MainThreadMarker, Message};
 use objc2_foundation::{NSData, NSDataBase64EncodingOptions, NSError, NSString, NSTimer};
 use objc2_web_kit::{WKContentWorld, WKWebView};
 use serde_json::{Value, json};
@@ -109,13 +109,41 @@ pub(super) fn release(session: SessionId) {
             unsafe { tab.web_view.setCustomUserAgent(None) };
         }
         if changed.inspector {
-            let web_view = tab.web_view.clone();
-            if let Some(frontend) = crate::webkit::connect_inspector_frontend(&web_view) {
-                call_frontend(&frontend, &DevtoolsCall::Reset, move |_| {
-                    crate::webkit::close_hidden_inspector(&web_view);
-                });
+            reset_inspector(&tab.web_view);
+        }
+    }
+}
+
+/// Reverts what agents changed through the inspector and closes it unless the user shows it.
+fn reset_inspector(web_view: &WKWebView) {
+    let web_view = web_view.retain();
+    if let Some(frontend) = crate::webkit::connect_inspector_frontend(&web_view) {
+        call_frontend(&frontend, &DevtoolsCall::Reset, move |_| {
+            crate::webkit::close_hidden_inspector(&web_view);
+        });
+    }
+}
+
+/// The tab of `web_view` now shows a Noctis or extension page: the inspector agents attached
+/// stops recording and drops what it recorded. It is attached again when an agent next uses the
+/// tab on another page.
+pub(super) fn detach(web_view: &WKWebView) {
+    let detached = CHANGED.with(|all| {
+        let mut detached = false;
+        for tabs in all.borrow_mut().values_mut() {
+            for (key, changed) in tabs.iter_mut() {
+                if changed.inspector
+                    && find_tab(*key).is_some_and(|(_, tab)| &*tab.web_view == web_view)
+                {
+                    changed.inspector = false;
+                    detached = true;
+                }
             }
         }
+        detached
+    });
+    if detached {
+        reset_inspector(web_view);
     }
 }
 
@@ -418,6 +446,9 @@ fn performance(call: Call, tab: &AgentTab) {
     let saves = matches!(action.as_str(), "stop" | "heap_snapshot");
     with_inspector(call.session, key, &tab.web_view, move |frontend| {
         let frontend = match frontend {
+            Ok(_) if !super::exec::still_on_page(&call, key) => {
+                return call.finish(Err(INSPECTOR_MOVED.into()));
+            }
             Ok(frontend) => frontend,
             Err(message) => return call.finish(Err(message)),
         };
@@ -465,8 +496,12 @@ pub(super) fn touch(
 /// console_logs (read-only): messages since the session first used the tab, across navigations.
 pub(super) fn console(call: Call, tab: &AgentTab) {
     let clear = call.arguments["clear"] == true;
+    let page = tab.web_view.clone();
     with_inspector(call.session, tab.id.raw(), &tab.web_view, move |frontend| {
         let frontend = match frontend {
+            Ok(_) if super::exec::shows_internal_page(&page) => {
+                return call.finish(Err(super::exec::INTERNAL_PAGE.into()));
+            }
             Ok(frontend) => frontend,
             Err(message) => return call.finish(Err(message)),
         };
@@ -594,8 +629,12 @@ pub(super) fn read(call: Call, tab: &AgentTab) {
         }
     };
     let network = call.tool == "network_response";
+    let page = tab.web_view.clone();
     with_inspector(session, key, &tab.web_view, move |frontend| {
         let frontend = match frontend {
+            Ok(_) if super::exec::shows_internal_page(&page) => {
+                return call.finish(Err(super::exec::INTERNAL_PAGE.into()));
+            }
             Ok(frontend) => frontend,
             Err(message) => return call.finish(Err(message)),
         };
@@ -612,12 +651,18 @@ pub(super) fn read(call: Call, tab: &AgentTab) {
     });
 }
 
+/// The inspector started while the tab moved to another page or to a Noctis or extension page.
+const INSPECTOR_MOVED: &str = "the tab moved to another page while the web inspector was starting, so the command was not sent; read the page again and retry if it is still needed";
+
 fn with_frontend_call(call: Call, key: u64, web_view: &WKWebView, request: DevtoolsCall) {
     with_inspector(
         call.session,
         key,
         web_view,
         move |frontend| match frontend {
+            Ok(_) if !super::exec::still_on_page(&call, key) => {
+                call.finish(Err(INSPECTOR_MOVED.into()));
+            }
             Ok(frontend) => {
                 call_frontend(&frontend, &request, move |result| match result {
                     Ok(value) => call.text(&value),
@@ -717,6 +762,9 @@ fn emulate(call: Call, controller: &WindowController, tab: &AgentTab) {
                     if !wants_overrides {
                         return call.text(&json!({ "done": done }));
                     }
+                    if !super::exec::still_on_page(&call, key) {
+                        return call.finish(Err(INSPECTOR_MOVED.into()));
+                    }
                     call_frontend(
                         &target,
                         &DevtoolsCall::Overrides(overrides),
@@ -737,6 +785,9 @@ fn emulate(call: Call, controller: &WindowController, tab: &AgentTab) {
                 };
                 if !wants_appearance {
                     return apply_overrides(done, call);
+                }
+                if !super::exec::still_on_page(&call, key) {
+                    return call.finish(Err(INSPECTOR_MOVED.into()));
                 }
                 call_frontend(&frontend, &appearance, move |result| match result {
                     Ok(_) => {
@@ -814,8 +865,12 @@ pub(super) fn har_export(call: Call, tab: &AgentTab) {
         .url()
         .and_then(|u| u.host())
         .map_or_else(|| "page".to_owned(), |h| h.to_string());
+    let page = tab.web_view.clone();
     with_inspector(session, key, &tab.web_view, move |frontend| {
         let frontend = match frontend {
+            Ok(_) if super::exec::shows_internal_page(&page) => {
+                return call.finish(Err(super::exec::INTERNAL_PAGE.into()));
+            }
             Ok(frontend) => frontend,
             Err(message) => return call.finish(Err(message)),
         };

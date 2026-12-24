@@ -75,7 +75,15 @@ agent-risk-form = Envoi du formulaire « { $label } » (peut être irréversib
 agent-risk-button = Clic sur « { $label } » (peut être irréversible, comme un achat ou une suppression)
 agent-risk-frame = Clic ou appui sur Entrée dans un cadre intégré dont le contenu n’a pas pu être vérifié
 agent-risk-fetch = Envoi d’une requête { $method } avec les cookies ({ $url })
-agent-risk-fetch-body = Contenu : { $body }
+agent-risk-fetch-body = { $length ->
+        [one] Contenu (1 caractère) :
+       *[other] Contenu ({ $length } caractères) :
+    }
+agent-risk-fetch-headers = { $count ->
+        [one] En-tête ajouté par l’agent :
+       *[other] En-têtes ajoutés par l’agent ({ $count }) :
+    }
+agent-risk-fetch-redirect = Suivi d’une redirection de cette requête, dont la destination n’est pas connue à l’avance
 agent-risk-upload = Transmission de fichiers du dossier de travail à la page ({ $files })
 agent-risk-devtools = Exécution de la commande { $method } de l’inspecteur web (peut lire et modifier les cookies et les données stockées, exécuter des scripts ou intercepter des requêtes)
 agent-risk-script = Exécution d’un script pouvant lire les cookies et les données stockées, communiquer avec d’autres sites, ou cliquer sur des boutons et envoyer des formulaires
@@ -90,6 +98,9 @@ agent-risk-network-mock = Modification des requêtes ou des réponses des URL co
 agent-risk-init-script = Exécution de ce script avant les scripts de la page sur chaque page et chaque site que l’onglet ouvrira désormais, jusqu’à sa suppression
 agent-risk-text-replace = Remplacement de texte sur cette page et sur chaque page que l’onglet ouvrira désormais, jusqu’à son arrêt :
 agent-risk-text-replace-pair = « { $from } » → « { $to } »
+agent-risk-file-page = Action dans un fichier de ce Mac ({ $url }), auquel les autorisations des sites ne s’appliquent pas
+agent-risk-file-read = Lecture d’un fichier de ce Mac ({ $url }), auquel les autorisations des sites ne s’appliquent pas
+agent-risk-unknown-page = Action sur une page sans site ({ $url }), à laquelle les autorisations des sites ne s’appliquent pas
 agent-risk-cookies-read = Lire les cookies de { $site } (y compris les cookies de connexion)
 agent-risk-cookies-change = Modifier les cookies de { $site }
 agent-risk-heap-snapshot = Enregistrer un instantané de la mémoire de la page dans le dossier de travail (il peut contenir des données de la page)

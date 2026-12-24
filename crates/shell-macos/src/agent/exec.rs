@@ -80,7 +80,7 @@ pub(super) fn in_flight(
     web_view: &WKWebView,
     done: impl FnOnce(Result<Value, String>) + 'static,
 ) -> Option<Rc<Pending>> {
-    if let Some(dialog) = crate::prompts::open_dialog(web_view) {
+    if let Some(dialog) = agent_dialog(web_view) {
         done(Err(dialog_error(&dialog, false)));
         return None;
     }
@@ -102,7 +102,7 @@ pub(super) fn complete(pending: &Pending, result: Result<Value, String>) {
 
 /// Ends the scripts running in `web_view`, whose page opened a dialog and waits for it.
 pub(super) fn fail_in_flight(web_view: &WKWebView) {
-    let Some(dialog) = crate::prompts::open_dialog(web_view) else {
+    let Some(dialog) = agent_dialog(web_view) else {
         return;
     };
     let ended: Vec<Rc<Pending>> = IN_FLIGHT.with(|all| {
@@ -129,6 +129,17 @@ pub(super) fn fail_in_flight(web_view: &WKWebView) {
 }
 
 /// How a page dialog is described to agents.
+/// The tab's open dialog as agents see it: without its text on pages that need a confirmation to
+/// read (local files) or that agents cannot use.
+fn agent_dialog(web_view: &WKWebView) -> Option<crate::prompts::DialogInfo> {
+    let mut dialog = crate::prompts::open_dialog(web_view)?;
+    if shows_internal_page(web_view) || matches!(web_view_site(web_view), PageSite::File(_)) {
+        "(not shown on this page)".clone_into(&mut dialog.message);
+        dialog.default_text = None;
+    }
+    Some(dialog)
+}
+
 fn dialog_description(dialog: &crate::prompts::DialogInfo) -> String {
     let from = if dialog.host.is_empty() {
         String::new()
@@ -182,6 +193,9 @@ const TARGET_ARGUMENTS: [&str; 2] = ["__target", "__to_target"];
 
 /// Argument holding the id of the dialog handle_dialog was approved for; set only by Noctis.
 const DIALOG_ARGUMENT: &str = "__dialog";
+
+/// Argument letting a fetch the user confirmed follow redirects; set only by Noctis.
+const FOLLOW_ARGUMENT: &str = "__follow";
 
 /// Characters of a dialog's message and text shown in a confirmation.
 const MAX_SHOWN_DIALOG_CHARS: usize = 500;
@@ -352,6 +366,9 @@ pub(super) struct Call {
     reply: Reply,
     /// The session's stop count when the outermost call started (see `super::is_stopped`).
     stops: u64,
+    /// The tab's page an action was decided for (`None` for navigate and reads), checked again
+    /// right before steps that start later.
+    pub(super) page: Option<PageSite>,
 }
 
 impl Call {
@@ -370,6 +387,7 @@ impl Call {
             arguments,
             reply: Reply::Callback(done),
             stops: parent.stops,
+            page: None,
         }
     }
 
@@ -445,6 +463,7 @@ pub(super) fn call(
         arguments,
         reply,
         stops: super::stop_count(session),
+        page: None,
     });
 }
 
@@ -507,7 +526,7 @@ fn list_tabs(call: Call) {
                 if tab.hidden {
                     entry["hidden"] = json!(true);
                 }
-                if let Some(dialog) = crate::prompts::open_dialog(&tab.web_view) {
+                if let Some(dialog) = agent_dialog(&tab.web_view) {
                     entry["dialog"] = json!({
                         "type": dialog.kind.name(),
                         "message": dialog.message,
@@ -586,7 +605,7 @@ fn with_tab(call: Call, f: fn(Call, &WindowController, AgentTab)) {
         Some((_, tab)) if is_internal_page(&tab.url) => call.finish(Err(INTERNAL_PAGE.into())),
         Some((_, tab))
             if !matches!(call.tool.as_str(), "handle_dialog" | "close_tab")
-                && let Some(dialog) = crate::prompts::open_dialog(&tab.web_view) =>
+                && let Some(dialog) = agent_dialog(&tab.web_view) =>
         {
             call.finish(Err(dialog_error(&dialog, false)));
         }
@@ -602,11 +621,15 @@ fn with_tab(call: Call, f: fn(Call, &WindowController, AgentTab)) {
 }
 
 pub(super) const INTERNAL_PAGE: &str =
-    "this tab shows a Noctis page, which agents cannot use; use another tab";
+    "this tab shows a Noctis page or an extension's page, which agents cannot use; use another tab";
 
-/// Noctis's own pages (e.g. downloads) reach privileged handlers and show data of every space.
+/// Noctis's own pages (e.g. downloads) reach privileged handlers and show data of every space;
+/// extension pages can use the extension's access to every site.
 fn is_internal_page(url: &str) -> bool {
-    url::Url::parse(url).is_ok_and(|url| url.scheme() == crate::window::downloads_page::SCHEME)
+    url::Url::parse(url).is_ok_and(|url| {
+        url.scheme() == crate::window::downloads_page::SCHEME
+            || url.scheme() == crate::extensions::EXTENSION_SCHEME
+    })
 }
 
 /// Whether `web_view` shows, or is loading, one of Noctis's own pages. Checked right before
@@ -654,6 +677,42 @@ pub(super) fn find_tab(key: u64) -> Option<(Retained<WindowController>, AgentTab
 }
 
 fn page_tool(call: Call, controller: &WindowController, tab: AgentTab) {
+    match tab_site(&tab) {
+        PageSite::File(url) => approve_file_read(call, &tab, url),
+        _ => read_page(call, controller, tab),
+    }
+}
+
+/// Reads of a local file are confirmed every time: site permissions do not cover files, and the
+/// file can show others in frames.
+fn approve_file_read(call: Call, tab: &AgentTab, url: String) {
+    let key = tab.id.raw();
+    let reason = tr!("agent-risk-file-read", url = url.as_str());
+    let page = PageSite::File(url);
+    let session = call.session;
+    let tool = call.tool.clone();
+    super::request_approval(
+        session,
+        Some(key),
+        &tool,
+        None,
+        Some(reason),
+        Box::new(move |answer| {
+            if answer != super::Answer::Allowed {
+                return call.finish(Err(answer.refusal("reading this file")));
+            }
+            match find_tab(key) {
+                Some((controller, tab)) if tab_site(&tab) == page => {
+                    read_page(call, &controller, tab);
+                }
+                Some(_) => call.finish(Err(MOVED_AWAY.into())),
+                None => call.finish(Err("the tab has been closed".into())),
+            }
+        }),
+    );
+}
+
+fn read_page(call: Call, controller: &WindowController, tab: AgentTab) {
     if tab.pending {
         controller.load_pending_tab(tab.id);
     }
@@ -719,18 +778,131 @@ pub(super) fn set_operating(key: u64, operating: bool) {
     }
 }
 
-/// Site (origin) for confirmation; `None` for non-http(s) pages, which have no site to protect.
+/// What a page is, for approving agent actions on it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum PageSite {
+    /// An http(s) origin, which site permissions cover.
+    Site(String),
+    /// A blank page that no page opened: actions need no confirmation.
+    Blank,
+    /// A local file (its URL): reads and actions are confirmed every time.
+    File(String),
+    /// A page without a known http(s) origin (its URL), such as a data: URL or a blank page that
+    /// a page without one opened: actions are confirmed every time.
+    Unknown(String),
+}
+
+impl PageSite {
+    /// The origin looked up in site permissions.
+    pub(super) fn origin(&self) -> Option<&str> {
+        match self {
+            Self::Site(origin) => Some(origin),
+            _ => None,
+        }
+    }
+
+    /// Why every action on the page is confirmed, if it is.
+    fn note(&self) -> Option<String> {
+        match self {
+            Self::File(url) => Some(tr!("agent-risk-file-page", url = url.as_str())),
+            Self::Unknown(url) => {
+                Some(tr!("agent-risk-unknown-page", url = shown_dialog_text(url)))
+            }
+            Self::Site(_) | Self::Blank => None,
+        }
+    }
+}
+
+/// Site (origin) of an http(s) URL.
 fn site_of(url: &str) -> Option<String> {
     let url = url::Url::parse(url).ok()?;
     matches!(url.scheme(), "http" | "https").then(|| url.origin().ascii_serialization())
 }
 
-/// Site of the page on screen in `tab`, not of a load in flight (the saved URL while it sleeps).
-fn tab_site(tab: &AgentTab) -> Option<String> {
+/// What the page at `url` is. A blank page belongs to `opener`, the origin of the page that
+/// opened the tab (which can write into it), if there is one.
+fn page_site(url: &str, opener: Option<&str>) -> PageSite {
+    let blank = || match opener {
+        None => PageSite::Blank,
+        Some(origin) => match page_site(origin, None) {
+            site @ (PageSite::Site(_) | PageSite::File(_)) => site,
+            PageSite::Blank | PageSite::Unknown(_) => PageSite::Unknown("about:blank".into()),
+        },
+    };
+    if url.is_empty() {
+        return blank();
+    }
+    let Ok(parsed) = url::Url::parse(url) else {
+        return PageSite::Unknown(url.to_owned());
+    };
+    match parsed.scheme() {
+        "http" | "https" => PageSite::Site(parsed.origin().ascii_serialization()),
+        // A blob: URL belongs to the origin that made it.
+        "blob" => match parsed.origin() {
+            origin @ url::Origin::Tuple(..) if site_of(&origin.ascii_serialization()).is_some() => {
+                PageSite::Site(origin.ascii_serialization())
+            }
+            _ => PageSite::Unknown(url.to_owned()),
+        },
+        "file" => PageSite::File(url.to_owned()),
+        "about" if matches!(parsed.path(), "blank" | "srcdoc") => blank(),
+        _ => PageSite::Unknown(url.to_owned()),
+    }
+}
+
+/// The page on screen in `tab`, not a load in flight (the saved URL while it sleeps).
+pub(super) fn tab_site(tab: &AgentTab) -> PageSite {
     if tab.pending {
-        site_of(&tab.url)
+        page_site(&tab.url, None)
     } else {
-        site_of(&crate::page_url::committed(&tab.web_view)?)
+        web_view_site(&tab.web_view)
+    }
+}
+
+/// The page `web_view` shows, not a load in flight.
+fn web_view_site(web_view: &WKWebView) -> PageSite {
+    let url = crate::page_url::committed(web_view).unwrap_or_default();
+    page_site(&url, crate::page_url::opener(web_view).as_deref())
+}
+
+/// What an action is approved for.
+struct Target {
+    /// The tab's page when the action was asked for, which the tab must still show once it is
+    /// allowed; `None` for navigate, which leaves it.
+    page: Option<PageSite>,
+    /// The site looked up in permissions and shown when it is not the page's: navigate's
+    /// destination, or the frame a ref is in.
+    site: Option<String>,
+}
+
+impl Target {
+    fn page(page: PageSite) -> Self {
+        Self {
+            page: Some(page),
+            site: None,
+        }
+    }
+
+    fn site(&self) -> Option<String> {
+        self.site.clone().or_else(|| {
+            self.page
+                .as_ref()
+                .and_then(PageSite::origin)
+                .map(str::to_owned)
+        })
+    }
+
+    /// The reason to ask, with the page's note when the page has no site to look up.
+    fn reason(&self, reason: Option<String>) -> Option<String> {
+        let note = if self.site().is_none() {
+            self.page.as_ref().and_then(PageSite::note)
+        } else {
+            None
+        };
+        match (note, reason) {
+            (Some(note), Some(reason)) => Some(format!("{note}\n{reason}")),
+            (note, reason) => note.or(reason),
+        }
     }
 }
 
@@ -752,13 +924,17 @@ fn web_url(call: &Call) -> Result<url::Url, String> {
 )]
 fn action_on_tab(call: Call, _controller: &WindowController, tab: AgentTab) {
     let key = tab.id.raw();
-    let site = if call.tool == "navigate" {
+    let page = tab_site(&tab);
+    let target = if call.tool == "navigate" {
         match web_url(&call) {
-            Ok(url) => site_of(url.as_str()),
+            Ok(url) => Target {
+                page: None,
+                site: site_of(url.as_str()),
+            },
             Err(message) => return call.finish(Err(message)),
         }
     } else {
-        tab_site(&tab)
+        Target::page(page.clone())
     };
     if let Err(message) = super::lock_tab(call.session, key) {
         return call.finish(Err(message));
@@ -772,63 +948,59 @@ fn action_on_tab(call: Call, _controller: &WindowController, tab: AgentTab) {
             arguments.remove(name);
         }
         arguments.remove(DIALOG_ARGUMENT);
+        arguments.remove(FOLLOW_ARGUMENT);
     }
+    call.page = target.page.clone();
     // Check first whether the action may be irreversible, and ask with a reason if so.
     let checks = risk_calls(&call);
     match call.tool.as_str() {
-        // GET/HEAD are not confirmed, like reads; other methods always are, showing the body.
-        "fetch" => {
-            return match super::requests::fetch_reason(&call) {
-                None => run_action(call, key),
-                Some(reason) => approve_action(call, key, site.as_deref(), Some(reason), None),
-            };
-        }
+        "fetch" => return approve_fetch(call, key, &tab, page),
         // Always confirmed, except a few harmless commands, which are confirmed per site.
         "devtools_command" => {
             return match super::devtools::command_reason(&call.arguments) {
-                Ok(reason) => approve_action(call, key, site.as_deref(), reason, None),
+                Ok(reason) => approve_action(call, key, target, reason, None),
                 Err(message) => call.finish(Err(message)),
             };
         }
         // Validate the files first and always confirm, showing their names.
         "upload_file" => {
             return match super::requests::upload_reason(&call) {
-                Ok(reason) => approve_action(call, key, site.as_deref(), Some(reason), None),
+                Ok(reason) => approve_action(call, key, target, Some(reason), None),
                 Err(message) => call.finish(Err(message)),
             };
         }
         "cookies" => {
             return match super::cookies::reason(&call, &tab.url) {
-                Ok(reason) => approve_action(call, key, site.as_deref(), Some(reason), None),
+                Ok(reason) => approve_action(call, key, target, Some(reason), None),
                 Err(message) => call.finish(Err(message)),
             };
         }
         "network_mock" => {
             let reason = super::devtools::mock_reason(&call);
-            return approve_action(call, key, site.as_deref(), reason, None);
+            return approve_action(call, key, target, reason, None);
         }
         "emulate" => {
             let reason = super::devtools::emulate_reason(&call);
-            return approve_action(call, key, site.as_deref(), reason, None);
+            return approve_action(call, key, target, reason, None);
         }
         "performance" => {
             let reason = super::devtools::performance_reason(&call);
-            return approve_action(call, key, site.as_deref(), reason, None);
+            return approve_action(call, key, target, reason, None);
         }
-        "handle_dialog" => return approve_dialog(call, key, site.as_deref(), &tab),
+        "handle_dialog" => return approve_dialog(call, key, target, &tab),
         "upload_image" => {
             return match super::capture::upload_image_reason(&call) {
-                Ok(reason) => approve_action(call, key, site.as_deref(), Some(reason), None),
+                Ok(reason) => approve_action(call, key, target, Some(reason), None),
                 Err(message) => call.finish(Err(message)),
             };
         }
         _ => {}
     }
     if call.tool == "run_javascript" {
-        return approve_script(call, key, site.as_deref());
+        return approve_script(call, key, target);
     }
     if checks.is_empty() {
-        return approve_action(call, key, site.as_deref(), None, None);
+        return approve_action(call, key, target, None, None);
     }
     let found = Checked {
         reason: None,
@@ -844,20 +1016,90 @@ fn action_on_tab(call: Call, _controller: &WindowController, tab: AgentTab) {
                 Err(message) => return call.finish(Err(message)),
             };
             let reason = checked.reason.clone();
-            approve_action(
-                call,
-                key,
-                site.as_deref(),
-                reason,
-                Some(After::Recheck(checked)),
-            );
+            approve_action(call, key, target, reason, Some(After::Recheck(checked)));
         }),
     );
 }
 
+/// fetch: a GET or HEAD to the origin of the tab's page is not confirmed, like reads, and does
+/// not follow redirects (see [`approve_redirect`]); other requests are always confirmed, showing
+/// the whole request. A destination or page set to Don't Allow is refused.
+fn approve_fetch(mut call: Call, key: u64, tab: &AgentTab, page: PageSite) {
+    let base = crate::page_url::committed(&tab.web_view);
+    let text = text_argument(&call.arguments, "url");
+    let url = match super::requests::resolve_url(&text, base.as_deref()) {
+        Ok(url) => url,
+        Err(message) => return call.finish(Err(message)),
+    };
+    call.arguments["url"] = json!(url.as_str());
+    let destination = url.origin().ascii_serialization();
+    let space = with_session(call.session, |s| s.space().clone());
+    let denied = |site: Option<&str>| {
+        site.zip(space.as_ref()).is_some_and(|(site, space)| {
+            crate::site_permissions::agent_allowed(space, site) == Some(false)
+        })
+    };
+    if denied(Some(&destination)) || denied(page.origin()) {
+        return call.finish(Err(super::Answer::Denied.refusal("this request")));
+    }
+    let method = super::requests::method(&call);
+    if matches!(method.as_str(), "GET" | "HEAD") && page.origin() == Some(destination.as_str()) {
+        return run_action(call, key);
+    }
+    call.arguments[FOLLOW_ARGUMENT] = json!(true);
+    let reason = super::requests::fetch_reason(&call, &url);
+    let target = Target {
+        page: Some(page),
+        site: Some(destination),
+    };
+    approve_action(call, key, target, Some(reason), None);
+}
+
+/// A fetch sent without confirmation got a redirect, which may lead to another origin: following
+/// it is confirmed, showing the request.
+pub(super) fn approve_redirect(mut call: Call, key: u64) {
+    let Some((_, tab)) = find_tab(key) else {
+        return call.finish(Err("the tab has been closed".into()));
+    };
+    let page = tab_site(&tab);
+    if call.page.as_ref() != Some(&page) {
+        return call.finish(Err(MOVED_AWAY.into()));
+    }
+    let Ok(url) = url::Url::parse(&text_argument(&call.arguments, "url")) else {
+        return call.finish(Err("not a valid URL".into()));
+    };
+    call.arguments[FOLLOW_ARGUMENT] = json!(true);
+    let reason = format!(
+        "{}\n{}",
+        tr!("agent-risk-fetch-redirect"),
+        super::requests::fetch_reason(&call, &url)
+    );
+    approve_action(call, key, Target::page(page), Some(reason), None);
+}
+
+/// Whether a fetch the user confirmed may follow redirects.
+pub(super) fn follows_redirects(call: &Call) -> bool {
+    call.arguments[FOLLOW_ARGUMENT] == true
+}
+
+/// The tab left the page an action was decided for before a later step of it.
+pub(super) const MOVED_AWAY: &str = "the tab moved to another page before the action was done, so it was not done; read the page again and retry if it is still needed";
+
+/// Whether the tab still shows the page `call` was decided for, and not a Noctis or extension
+/// page.
+pub(super) fn still_on_page(call: &Call, key: u64) -> bool {
+    find_tab(key).is_some_and(|(_, tab)| {
+        !shows_internal_page(&tab.web_view)
+            && call
+                .page
+                .as_ref()
+                .is_none_or(|page| tab_site(&tab) == *page)
+    })
+}
+
 /// Answering OK to a confirm or a prompt is always confirmed, showing the question; the answer
 /// goes only to the dialog that was asked about.
-fn approve_dialog(mut call: Call, key: u64, site: Option<&str>, tab: &AgentTab) {
+fn approve_dialog(mut call: Call, key: u64, target: Target, tab: &AgentTab) {
     let Some(dialog) = crate::prompts::open_dialog(&tab.web_view) else {
         return call.finish(Err("no dialog is open in this tab".into()));
     };
@@ -867,12 +1109,14 @@ fn approve_dialog(mut call: Call, key: u64, site: Option<&str>, tab: &AgentTab) 
         call.arguments["accept"] == true,
         call.arguments["text"].as_str(),
     );
-    approve_action(call, key, site, reason, None);
+    approve_action(call, key, target, reason, None);
 }
 
 /// Asks before a script runs: every time for scripts `script_risk` flags, and otherwise once per
 /// conversation, space and site, whatever the site permission and confirmation settings.
-fn approve_script(call: Call, key: u64, site: Option<&str>) {
+fn approve_script(call: Call, key: u64, target: Target) {
+    let site = target.site();
+    let site = site.as_deref();
     let code = call.arguments["code"].as_str().unwrap_or_default();
     let shown = script_for_confirmation(code);
     let risk = script_risk(code);
@@ -892,16 +1136,16 @@ fn approve_script(call: Call, key: u64, site: Option<&str>) {
     match script_step(risk.is_some(), grant.is_some(), denied, granted) {
         ScriptStep::AskEveryTime => {
             let reason = format!("{}\n{shown}", risk.unwrap_or_default());
-            approve_action(call, key, site, Some(reason), None);
+            approve_action(call, key, target, Some(reason), None);
         }
-        ScriptStep::AsOtherActions => approve_action(call, key, site, None, None),
+        ScriptStep::AsOtherActions => approve_action(call, key, target, None, None),
         ScriptStep::Run => run_action(call, key),
         ScriptStep::AskFirst => {
             let reason = format!(
                 "{}\n{shown}",
                 tr!("agent-risk-script-first", site = site.unwrap_or_default())
             );
-            approve_action(call, key, site, Some(reason), grant.map(After::Grant));
+            approve_action(call, key, target, Some(reason), grant.map(After::Grant));
         }
     }
 }
@@ -974,20 +1218,20 @@ enum After {
 fn approve_action(
     call: Call,
     key: u64,
-    site: Option<&str>,
+    target: Target,
     reason: Option<String>,
     then: Option<After>,
 ) {
     let session = call.session;
     let tool = call.tool.clone();
-    // navigate is approved for its destination; everything else for the site the tab shows.
-    let approved = (tool != "navigate").then(|| site.map(str::to_owned));
+    let site = target.site();
+    let reason = target.reason(reason);
     set_awaiting(session, key, true);
     super::request_approval(
         session,
         Some(key),
         &tool,
-        site,
+        site.as_deref(),
         reason,
         Box::new(move |answer| {
             if answer != super::Answer::Allowed {
@@ -995,8 +1239,8 @@ fn approve_action(
                 return call.finish(Err(answer.refusal("this action")));
             }
             let tab = find_tab(key).map(|(_, tab)| tab);
-            if let Some(approved) = approved
-                && tab.as_ref().map(tab_site) != Some(approved)
+            if let Some(approved) = &target.page
+                && tab.as_ref().map(tab_site).as_ref() != Some(approved)
             {
                 set_awaiting(session, key, false);
                 return call.finish(Err(
@@ -1234,7 +1478,7 @@ fn run_action_now(call: Call, key: u64) {
     let tool = call.tool.clone();
     match tool.as_str() {
         "run_javascript" => super::inspect::run_javascript(call, &web_view),
-        "fetch" => super::requests::run_fetch(call, &web_view),
+        "fetch" => super::requests::run_fetch(call, key, &web_view),
         "upload_file" => super::requests::run_upload(call, web_view),
         "upload_image" => super::capture::run_upload_image(call, web_view),
         "navigate" => match web_url(&call) {
@@ -1304,7 +1548,7 @@ pub(super) fn settle(call: Call, web_view: Retained<WKWebView>, done: String) {
             if shows_internal_page(&web_view) {
                 return call.finish(Err(format!("{done}, but {INTERNAL_PAGE}")));
             }
-            if let Some(dialog) = crate::prompts::open_dialog(&web_view) {
+            if let Some(dialog) = agent_dialog(&web_view) {
                 return call.finish(Ok(vec![Content::Text(format!(
                     "Done: {done}.\n\nThen the page opened {}, and it is paused until the dialog is answered. Answer it with handle_dialog (accept or dismiss); the user can also answer it on screen.",
                     dialog_description(&dialog)
@@ -1878,8 +2122,63 @@ mod tests {
     }
 
     #[test]
+    fn pages_are_approved_for_their_real_origin() {
+        let site = |origin: &str| PageSite::Site(origin.to_owned());
+        assert_eq!(page_site("https://a.com/x?y", None), site("https://a.com"));
+        assert_eq!(
+            page_site("blob:https://a.com/1234", None),
+            site("https://a.com"),
+            "a blob: URL belongs to the origin that made it"
+        );
+        assert!(matches!(
+            page_site("blob:null/1234", None),
+            PageSite::Unknown(_)
+        ));
+        assert!(matches!(
+            page_site("file:///Users/a/b.html", None),
+            PageSite::File(_)
+        ));
+        assert!(matches!(
+            page_site("data:text/html,hi", None),
+            PageSite::Unknown(_)
+        ));
+        assert_eq!(page_site("about:blank", None), PageSite::Blank);
+        assert_eq!(page_site("", None), PageSite::Blank, "a new tab");
+        assert_eq!(
+            page_site("about:blank", Some("https://a.com")),
+            site("https://a.com"),
+            "a blank page belongs to the page that opened it"
+        );
+        assert!(matches!(page_site("", Some("file://")), PageSite::File(_)));
+        assert!(matches!(
+            page_site("about:blank", Some("://")),
+            PageSite::Unknown(_)
+        ));
+    }
+
+    #[test]
+    fn pages_without_a_site_say_why_they_are_asked() {
+        let file = Target::page(PageSite::File("file:///a.html".into()));
+        let reason = file.reason(None).expect("asked every time");
+        assert!(reason.contains("file:///a.html"));
+        let both = file.reason(Some("risky".into())).unwrap();
+        assert!(both.starts_with(&reason) && both.ends_with("risky"));
+        assert_eq!(Target::page(PageSite::Blank).reason(None), None);
+        assert_eq!(
+            Target::page(PageSite::Site("https://a.com".into())).reason(None),
+            None
+        );
+        let frame = Target {
+            page: Some(PageSite::Unknown("data:,".into())),
+            site: Some("https://b.com".into()),
+        };
+        assert_eq!(frame.reason(None), None, "looked up for its own site");
+    }
+
+    #[test]
     fn noctis_pages_are_internal() {
         assert!(is_internal_page("noctis://downloads"));
+        assert!(is_internal_page("webkit-extension://ABC/options.html"));
         assert!(!is_internal_page("https://example.com/"));
         assert!(!is_internal_page(""), "blank tab");
     }

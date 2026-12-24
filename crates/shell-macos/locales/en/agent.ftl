@@ -75,7 +75,15 @@ agent-risk-form = Submitting the “{ $label }” form (it may be irreversible, 
 agent-risk-button = Pressing “{ $label }” (it may be irreversible, such as a purchase or deletion)
 agent-risk-frame = Clicking or pressing Return inside an embedded frame whose content could not be checked
 agent-risk-fetch = Sending a { $method } request with cookies ({ $url })
-agent-risk-fetch-body = Content: { $body }
+agent-risk-fetch-body = { $length ->
+        [one] Content (1 character):
+       *[other] Content ({ $length } characters):
+    }
+agent-risk-fetch-headers = { $count ->
+        [one] Header added by the agent:
+       *[other] Headers added by the agent ({ $count }):
+    }
+agent-risk-fetch-redirect = Following a redirect of this request, whose destination is not known beforehand
 agent-risk-upload = Passing files from the work folder to the page ({ $files })
 agent-risk-devtools = Running the Web Inspector command { $method } (it can read and write cookies and stored data, run scripts, or intercept requests)
 agent-risk-script = Running a script that can read cookies and stored data, communicate with other sites, or click buttons and submit forms
@@ -90,6 +98,9 @@ agent-risk-network-mock = Changing the requests or responses of URLs matching { 
 agent-risk-init-script = Running this script before the page’s own scripts on every page and every site this tab opens from now on, until it is removed
 agent-risk-text-replace = Replacing text on this page and on every page this tab opens from now on, until it is stopped:
 agent-risk-text-replace-pair = “{ $from }” → “{ $to }”
+agent-risk-file-page = Acting on a file on this Mac ({ $url }), which site permissions do not cover
+agent-risk-file-read = Reading a file on this Mac ({ $url }), which site permissions do not cover
+agent-risk-unknown-page = Acting on a page without a site ({ $url }), which site permissions do not cover
 agent-risk-cookies-read = Reading the cookies of { $site } (including sign-in cookies)
 agent-risk-cookies-change = Changing the cookies of { $site }
 agent-risk-heap-snapshot = Saving a memory snapshot of the page to the work folder (it can contain the page’s data)
