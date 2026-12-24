@@ -406,17 +406,32 @@ fn with_tab(call: Call, f: fn(Call, &WindowController, AgentTab)) {
         None => return call.finish(Err("this session has ended".into())),
     };
     match find_tab(key) {
-        Some((_, tab)) if is_internal_page(&tab.url) => call.finish(Err(
-            "this tab shows a Noctis page, which agents cannot use; use another tab".into(),
-        )),
+        Some((_, tab)) if is_internal_page(&tab.url) => call.finish(Err(INTERNAL_PAGE.into())),
         Some((controller, tab)) => f(call, &controller, tab),
         None => call.finish(Err("the tab has been closed".into())),
     }
 }
 
+pub(super) const INTERNAL_PAGE: &str =
+    "this tab shows a Noctis page, which agents cannot use; use another tab";
+
 /// Noctis's own pages (e.g. downloads) reach privileged handlers and show data of every space.
 fn is_internal_page(url: &str) -> bool {
     url::Url::parse(url).is_ok_and(|url| url.scheme() == crate::window::downloads_page::SCHEME)
+}
+
+/// Whether `web_view` shows, or is loading, one of Noctis's own pages. Checked right before
+/// every read, since the tab may have moved to one after the call started.
+pub(super) fn shows_internal_page(web_view: &WKWebView) -> bool {
+    let loading = web_view
+        .url()
+        .and_then(|u| u.absoluteString())
+        .map(|u| u.to_string());
+    let committed = crate::page_url::committed(web_view);
+    [loading, committed]
+        .iter()
+        .flatten()
+        .any(|url| is_internal_page(url))
 }
 
 fn default_tab(session: &mut super::Session) -> Result<u64, String> {
@@ -1042,6 +1057,9 @@ pub(super) fn settle(call: Call, web_view: Retained<WKWebView>, done: String) {
                     "{done}, but Noctis stopped the page: the site's certificate could not be verified, so the page may not be from the real site. Only the user can choose to show it anyway (on the warning page shown in the tab, then in Noctis's confirmation); tell the user if the page is needed"
                 )));
             }
+            if shows_internal_page(&web_view) {
+                return call.finish(Err(format!("{done}, but {INTERNAL_PAGE}")));
+            }
             // Attach the new page outline so the agent can continue without calling page_snapshot again.
             let target = web_view.clone();
             super::frames::snapshot(&target, move |result| {
@@ -1334,6 +1352,9 @@ pub(super) fn run_page_function_async(
     call: &PageCall,
     done: impl FnOnce(Result<Value, String>) + 'static,
 ) {
+    if shows_internal_page(web_view) {
+        return done(Err(INTERNAL_PAGE.into()));
+    }
     let (frame, call) = match super::frames::route(web_view, call) {
         Ok(routed) => routed,
         Err(message) => return done(Err(message)),
@@ -1400,6 +1421,9 @@ fn evaluate_in(
     world: &WKContentWorld,
     done: impl FnOnce(Result<Value, String>) + 'static,
 ) {
+    if shows_internal_page(web_view) {
+        return done(Err(INTERNAL_PAGE.into()));
+    }
     let done = Cell::new(Some(done));
     let completion = RcBlock::new(move |result: *mut AnyObject, error: *mut NSError| {
         let Some(done) = done.take() else { return };

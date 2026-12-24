@@ -9,7 +9,7 @@
 //! it receives the whole list on every change and posts actions to the `noctisDownloads` handler,
 //! which only accepts them from the main frame of a `noctis://downloads` page.
 
-use objc2::rc::Retained;
+use objc2::rc::{Retained, Weak};
 use objc2::runtime::ProtocolObject;
 use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSImage};
@@ -19,8 +19,9 @@ use objc2_foundation::{
     NSURLErrorDomain, NSURLErrorFileDoesNotExist,
 };
 use objc2_web_kit::{
-    WKContentWorld, WKScriptMessage, WKScriptMessageHandler, WKURLSchemeHandler, WKURLSchemeTask,
-    WKUserContentController, WKWebView, WKWebViewConfiguration, WKWebsiteDataStore,
+    WKContentWorld, WKNavigationAction, WKNavigationType, WKScriptMessage, WKScriptMessageHandler,
+    WKURLSchemeHandler, WKURLSchemeTask, WKUserContentController, WKWebView,
+    WKWebViewConfiguration, WKWebsiteDataStore,
 };
 use url::Url;
 
@@ -141,6 +142,78 @@ pub(crate) fn install(mtm: MainThreadMarker, configuration: &WKWebViewConfigurat
                 );
         });
     }
+}
+
+thread_local! {
+    /// Web views where Noctis itself is about to open one of its pages.
+    static APP_LOADS: RefCell<Vec<Weak<WKWebView>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Who started a main-frame navigation to one of Noctis's pages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AppPageOpener {
+    /// Noctis (the address bar, menus, restoring tabs).
+    App,
+    /// One of Noctis's pages.
+    AppPage,
+    /// Back, forward or reload.
+    History,
+    /// A web page (a link, a script, a form or a redirect).
+    WebPage,
+}
+
+fn may_open(opener: AppPageOpener) -> bool {
+    opener != AppPageOpener::WebPage
+}
+
+fn is_app_url(url: &str) -> bool {
+    Url::parse(url).is_ok_and(|url| url.scheme() == SCHEME)
+}
+
+/// Noctis is about to load `url` in `web_view` itself (`load_request`, restoring a tab).
+pub(crate) fn expect_app_load(web_view: &WKWebView, url: &str) {
+    if is_app_url(url) {
+        APP_LOADS.with(|loads| {
+            let mut loads = loads.borrow_mut();
+            loads.retain(|w| w.load().is_some());
+            loads.push(Weak::from(web_view));
+        });
+    }
+}
+
+/// Takes the mark `expect_app_load` left for `web_view`.
+fn take_app_load(web_view: &WKWebView) -> bool {
+    APP_LOADS.with(|loads| {
+        let mut loads = loads.borrow_mut();
+        let found = loads
+            .iter()
+            .position(|w| w.load().is_some_and(|w| is_same_object(&*w, web_view)));
+        found.map(|index| loads.swap_remove(index)).is_some()
+    })
+}
+
+/// Whether a main-frame navigation to one of Noctis's pages may go ahead: web pages can't open
+/// them, so that they never see Noctis's data or run while the app treats the tab as its page.
+pub(crate) fn may_open_app_page(web_view: &WKWebView, action: &WKNavigationAction) -> bool {
+    // SAFETY: No-argument getters of the action WebKit passed to the delegate.
+    let (navigation_type, source) = unsafe { (action.navigationType(), action.sourceFrame()) };
+    let from_app_page = source.is_some_and(|frame| {
+        // SAFETY: No-argument getters of a live WKFrameInfo.
+        unsafe { frame.securityOrigin().protocol().to_string() == SCHEME }
+    });
+    let opener = if take_app_load(web_view) {
+        AppPageOpener::App
+    } else if from_app_page {
+        AppPageOpener::AppPage
+    } else if matches!(
+        navigation_type,
+        WKNavigationType::BackForward | WKNavigationType::Reload
+    ) {
+        AppPageOpener::History
+    } else {
+        AppPageOpener::WebPage
+    };
+    may_open(opener)
 }
 
 /// Whether `url` is the downloads page.
@@ -499,10 +572,7 @@ impl WindowController {
             .iter()
             .filter(|tab| tab.pending.is_none())
             .filter(|tab| {
-                tab.web_view
-                    .url()
-                    .and_then(|u| u.absoluteString())
-                    .is_some_and(|u| is_downloads_url(&u.to_string()))
+                crate::page_url::committed(&tab.web_view).is_some_and(|u| is_downloads_url(&u))
             })
             .map(|tab| tab.web_view.clone())
             .collect()
@@ -522,7 +592,18 @@ fn tab_url(tab: &super::Tab) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::is_downloads_url;
+    use super::{AppPageOpener, is_app_url, is_downloads_url, may_open};
+
+    #[test]
+    fn web_pages_cannot_open_app_pages() {
+        assert!(may_open(AppPageOpener::App));
+        assert!(may_open(AppPageOpener::AppPage));
+        assert!(may_open(AppPageOpener::History));
+        assert!(!may_open(AppPageOpener::WebPage));
+        assert!(is_app_url("noctis://downloads"));
+        assert!(is_app_url("NOCTIS://downloads"));
+        assert!(!is_app_url("https://noctis.example/"));
+    }
 
     #[test]
     fn recognizes_the_downloads_url() {

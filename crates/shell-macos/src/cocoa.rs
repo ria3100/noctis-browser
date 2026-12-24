@@ -165,6 +165,9 @@ impl WebViewExt for WKWebView {
         unsafe { self.title() }
     }
     fn load_request(&self, request: &NSURLRequest) -> Option<Retained<WKNavigation>> {
+        if let Some(url) = request.URL().and_then(|u| u.absoluteString()) {
+            crate::window::downloads_page::expect_app_load(self, &url.to_string());
+        }
         // SAFETY: Passes a valid NSURLRequest.
         unsafe { self.loadRequest(request) }
     }

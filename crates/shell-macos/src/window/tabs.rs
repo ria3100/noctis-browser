@@ -666,6 +666,7 @@ impl WindowController {
             match &pending.state {
                 Some(state) => {
                     crate::page_url::restoring(&web_view, &pending.url);
+                    super::downloads_page::expect_app_load(&web_view, &pending.url);
                     // SAFETY: Restores the saved interactionState (NSData) into a web view that has not loaded yet.
                     unsafe { web_view.setInteractionState(Some(state)) };
                 }

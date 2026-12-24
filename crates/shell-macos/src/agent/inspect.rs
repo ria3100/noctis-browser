@@ -194,6 +194,9 @@ fn console_logs(call: Call, web_view: &WKWebView) {
 
 /// Runs JavaScript in the page world; call only after user confirmation.
 pub(super) fn run_javascript(call: Call, web_view: &WKWebView) {
+    if super::exec::shows_internal_page(web_view) {
+        return call.finish(Err(super::exec::INTERNAL_PAGE.into()));
+    }
     let Some(code) = call.arguments["code"].as_str().map(str::to_owned) else {
         return call.finish(Err("code is required".into()));
     };

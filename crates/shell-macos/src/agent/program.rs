@@ -374,6 +374,9 @@ fn when_ready(
 }
 
 fn execute(web_view: &WKWebView, body: &str, done: impl FnOnce(Result<Value, String>) + 'static) {
+    if super::exec::shows_internal_page(web_view) {
+        return done(Err(super::exec::INTERNAL_PAGE.into()));
+    }
     let mtm = MainThreadMarker::from(web_view);
     let done = Cell::new(Some(done));
     let completion = RcBlock::new(move |result: *mut AnyObject, error: *mut NSError| {

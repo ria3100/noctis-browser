@@ -836,11 +836,15 @@ define_class!(
                 }
                 return;
             }
-            // App pages load only as the top page, never inside another page's frame.
+            // App pages load only as the top page, never inside another page's frame, and web pages
+            // can't open them.
             let is_app_page = navigation_action.request_url()
                 .and_then(|url| url.scheme())
                 .is_some_and(|scheme| scheme.to_string().eq_ignore_ascii_case(downloads_page::SCHEME));
-            if is_app_page && !navigation_action.targets_main_frame() {
+            if is_app_page
+                && (!navigation_action.targets_main_frame()
+                    || !downloads_page::may_open_app_page(web_view, navigation_action))
+            {
                 decision_handler.call((WKNavigationActionPolicy::Cancel,));
                 return;
             }

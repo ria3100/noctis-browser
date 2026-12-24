@@ -468,6 +468,9 @@ fn finish(call: Call, image: Result<Retained<NSBitmapImageRep>, String>) {
 
 /// Snapshot of the visible area, or of `rect` (in the view's coordinates) within it.
 fn snapshot(web_view: &WKWebView, rect: Option<NSRect>, done: ImageDone) {
+    if super::exec::shows_internal_page(web_view) {
+        return done(Err(super::exec::INTERNAL_PAGE.into()));
+    }
     let mtm = MainThreadMarker::from(web_view);
     // SAFETY: Creates a configuration and sets a rect in the view's coordinates.
     let configuration = unsafe {
@@ -498,6 +501,9 @@ fn snapshot(web_view: &WKWebView, rect: Option<NSRect>, done: ImageDone) {
 
 /// The whole page, rendered from a PDF of it.
 fn full_page(web_view: &WKWebView, done: ImageDone) {
+    if super::exec::shows_internal_page(web_view) {
+        return done(Err(super::exec::INTERNAL_PAGE.into()));
+    }
     let scale = web_view.window().map_or(2.0, |w| w.backingScaleFactor());
     let done = Cell::new(Some(done));
     let completion = RcBlock::new(move |data: *mut NSData, error: *mut NSError| {
