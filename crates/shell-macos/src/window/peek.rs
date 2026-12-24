@@ -164,7 +164,8 @@ define_class!(
                     }
                     crate::https_only::Decision::Upgrade(upgraded) => {
                         decision_handler.call((WKNavigationActionPolicy::Cancel,));
-                        let navigation = web_view.load_url(&upgraded);
+                        let request = crate::https_only::upgraded_request(action, &upgraded);
+                        let navigation = web_view.load_request(&request);
                         if let Some(from) = &url {
                             crate::page_url::replaced(
                                 web_view,

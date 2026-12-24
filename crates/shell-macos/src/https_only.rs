@@ -17,7 +17,10 @@ use std::ptr::NonNull;
 use block2::RcBlock;
 
 use objc2::rc::{Retained, Weak};
-use objc2_foundation::{NSError, NSString, NSTimer, NSURL, NSURLErrorCancelled, NSUserDefaults};
+use objc2_foundation::{
+    NSError, NSMutableCopying, NSString, NSTimer, NSURL, NSURLErrorCancelled, NSURLRequest,
+    NSURLRequestCachePolicy, NSUserDefaults,
+};
 
 use objc2_web_kit::{WKFrameInfo, WKNavigation, WKNavigationAction, WKNavigationType, WKWebView};
 use url::Url;
@@ -243,6 +246,36 @@ pub(crate) fn decide(
     });
     give_up_later(web_view, serial);
     Decision::Upgrade(https)
+}
+
+/// The request that loads `https` for `action`: a copy of the action's own request with only the
+/// URL (and the main document URL, which is the same for a page) changed, so that WebKit still
+/// knows which page started it and keeps cross-site cookies out. Headers such as Referer stay, as
+/// in WebKit's own upgrade. Only GET requests without a body are upgraded (`plan`); anything else
+/// gets a new GET request for `https`.
+pub(crate) fn upgraded_request(
+    action: &WKNavigationAction,
+    https: &NSURL,
+) -> Retained<NSURLRequest> {
+    let original = action.url_request();
+    let is_get = original
+        .HTTPMethod()
+        .is_none_or(|method| method.to_string().eq_ignore_ascii_case("GET"));
+    if !is_get || original.HTTPBody().is_some() || original.HTTPBodyStream().is_some() {
+        return NSURLRequest::requestWithURL(https);
+    }
+    let request = original.mutableCopy();
+    let was_main_document = original
+        .URL()
+        .zip(original.mainDocumentURL())
+        .is_some_and(|(url, main)| url.absoluteString() == main.absoluteString());
+    request.setURL(Some(https));
+    // The cache policies of back/forward and reload do not carry over to the new load.
+    request.setCachePolicy(NSURLRequestCachePolicy::UseProtocolCachePolicy);
+    if was_main_document {
+        request.setMainDocumentURL(Some(https));
+    }
+    objc2::rc::Retained::into_super(request)
 }
 
 /// Shows the warning if upgrade `serial` has not committed after `UPGRADE_TIMEOUT`.
