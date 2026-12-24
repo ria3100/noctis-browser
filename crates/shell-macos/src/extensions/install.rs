@@ -232,9 +232,12 @@ pub(crate) fn from_file(
     let copied = if file.is_dir() {
         pending_path("")
             .ok_or_else(|| tr!("extensions-error-temporary-folder"))
-            .and_then(|to| {
-                copy_dir(file, &to).map_err(|e| e.to_string())?;
-                Ok(to)
+            .and_then(|to| match copy_folder(file, &to) {
+                Ok(()) => Ok(to),
+                Err(error) => {
+                    remove_path(&to);
+                    Err(error.message())
+                }
             })
     } else {
         std::fs::read(file)
@@ -256,15 +259,93 @@ pub(crate) fn from_file(
     }
 }
 
-fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+/// Why a folder could not be copied; names are relative to the chosen folder.
+#[derive(Debug)]
+enum CopyError {
+    Io(std::io::Error),
+    /// A link that resolves outside the chosen folder.
+    LinkOutside(PathBuf),
+    /// A link to a folder that contains it.
+    LinkLoop(PathBuf),
+    /// Neither a file nor a folder (a named pipe, a socket, a device).
+    NotFile(PathBuf),
+}
+
+impl From<std::io::Error> for CopyError {
+    fn from(error: std::io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+impl CopyError {
+    fn message(&self) -> String {
+        match self {
+            Self::Io(error) => error.to_string(),
+            Self::LinkOutside(name) => {
+                tr!(
+                    "extensions-error-link-outside",
+                    name = name.display().to_string()
+                )
+            }
+            Self::LinkLoop(name) => {
+                tr!(
+                    "extensions-error-link-loop",
+                    name = name.display().to_string()
+                )
+            }
+            Self::NotFile(name) => {
+                tr!(
+                    "extensions-error-not-file",
+                    name = name.display().to_string()
+                )
+            }
+        }
+    }
+}
+
+/// Copies the folder `from` to `to`. Links are followed only to files and folders inside `from`;
+/// anything else stops the copy, leaving `to` for the caller to remove.
+fn copy_folder(from: &Path, to: &Path) -> Result<(), CopyError> {
+    let root = std::fs::canonicalize(from)?;
+    copy_dir(&root, &root, to, &mut vec![root.clone()])
+}
+
+/// Copies the folder `dir` (canonical, inside `root`) to `to`; `ancestors` are the canonical
+/// folders being copied, `dir` last.
+fn copy_dir(
+    root: &Path,
+    dir: &Path,
+    to: &Path,
+    ancestors: &mut Vec<PathBuf>,
+) -> Result<(), CopyError> {
     std::fs::create_dir_all(to)?;
-    for entry in std::fs::read_dir(from)? {
+    for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
+        let path = entry.path();
+        let name = || path.strip_prefix(root).unwrap_or(&path).to_owned();
         let target = to.join(entry.file_name());
-        if entry.file_type()?.is_dir() {
-            copy_dir(&entry.path(), &target)?;
+        let kind = entry.file_type()?;
+        let (source, metadata) = if kind.is_symlink() {
+            let resolved = std::fs::canonicalize(&path)?;
+            if !resolved.starts_with(root) {
+                return Err(CopyError::LinkOutside(name()));
+            }
+            let metadata = std::fs::metadata(&resolved)?;
+            (resolved, metadata)
         } else {
-            std::fs::copy(entry.path(), target)?;
+            (path.clone(), entry.metadata()?)
+        };
+        if metadata.is_dir() {
+            if ancestors.contains(&source) {
+                return Err(CopyError::LinkLoop(name()));
+            }
+            ancestors.push(source.clone());
+            copy_dir(root, &source, &target, ancestors)?;
+            ancestors.pop();
+        } else if metadata.is_file() {
+            std::fs::copy(&source, &target)?;
+        } else {
+            return Err(CopyError::NotFile(name()));
         }
     }
     Ok(())
@@ -557,6 +638,74 @@ mod tests {
             None
         );
         assert_eq!(store_id("not an id"), None);
+    }
+
+    /// A new empty folder in the temporary folder.
+    fn scratch(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("noctis-copy-test-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn folder_copy_follows_links_inside() {
+        let base = scratch("inside");
+        let from = base.join("extension");
+        std::fs::create_dir_all(from.join("icons")).unwrap();
+        std::fs::write(from.join("manifest.json"), "{}").unwrap();
+        std::fs::write(from.join("icons/a.png"), "png").unwrap();
+        std::os::unix::fs::symlink("icons/a.png", from.join("b.png")).unwrap();
+        std::os::unix::fs::symlink("icons", from.join("images")).unwrap();
+        let to = base.join("copy");
+        copy_folder(&from, &to).unwrap();
+        assert_eq!(std::fs::read_to_string(to.join("b.png")).unwrap(), "png");
+        assert_eq!(
+            std::fs::read_to_string(to.join("images/a.png")).unwrap(),
+            "png"
+        );
+        assert!(!to.join("b.png").is_symlink());
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn folder_copy_refuses_links_outside() {
+        let base = scratch("outside");
+        let from = base.join("extension");
+        std::fs::create_dir_all(&from).unwrap();
+        std::fs::write(base.join("secret"), "secret").unwrap();
+        std::os::unix::fs::symlink("../secret", from.join("data.txt")).unwrap();
+        let error = copy_folder(&from, &base.join("copy")).unwrap_err();
+        assert!(matches!(error, CopyError::LinkOutside(name) if name == Path::new("data.txt")));
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn folder_copy_refuses_link_loops() {
+        let base = scratch("loop");
+        let from = base.join("extension");
+        std::fs::create_dir_all(from.join("a")).unwrap();
+        std::os::unix::fs::symlink("..", from.join("a/up")).unwrap();
+        let error = copy_folder(&from, &base.join("copy")).unwrap_err();
+        assert!(matches!(error, CopyError::LinkLoop(name) if name == Path::new("a/up")));
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn folder_copy_refuses_named_pipes() {
+        let base = scratch("pipe");
+        let from = base.join("extension");
+        std::fs::create_dir_all(&from).unwrap();
+        let made = std::process::Command::new("/usr/bin/mkfifo")
+            .arg(from.join("pipe"))
+            .status()
+            .unwrap();
+        assert!(made.success());
+        std::os::unix::fs::symlink("pipe", from.join("link")).unwrap();
+        let error = copy_folder(&from, &base.join("copy")).unwrap_err();
+        assert!(matches!(error, CopyError::NotFile(_)));
+        std::fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]
