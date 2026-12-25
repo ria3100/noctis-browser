@@ -1,0 +1,75 @@
+_This document is removed when the migration of the UI to Swift is complete; the rules that stay are then moved to the permanent documents._
+
+# Swift UI architecture
+
+The UI layer moves from AppKit-in-Rust to SwiftUI. The executable stays the Rust one and links the Swift screens as static libraries, so screens move one at a time behind `NOCTIS_SWIFT_UI=1` until they replace the AppKit ones.
+
+## Who owns what
+
+- **Rust** keeps all state and decisions: tabs, spaces, settings, sessions, `WKWebView` and its delegates, policy, agent, downloads, extensions, the terminal surface, and the event entry (`NoctisApplication`, the window class, `sendEvent`).
+- **Swift** owns what is drawn and how it is interacted with: views, layout, focus inside a view, animation, hover and text being edited.
+- Web views and the terminal surface stay AppKit views owned by Rust. Swift never re-parents, clips or recreates them.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `crates/shell-macos/swift/DesignSystem/` | Tokens, styles and components (`DESIGN.md`) |
+| `crates/shell-macos/swift/UI/Sources/` | Screens (module `NoctisUI`) and the bridge |
+| `crates/shell-macos/swift/UI/Bridge/` | C header of the functions Rust exports to Swift |
+| `crates/shell-macos/swift/UI/Generated/Contract.swift` | Generated from `src/swift_ui/contract.rs` by `cargo test`; committed |
+| `crates/shell-macos/src/swift_ui/` | Bridge, contract and one Rust file per screen |
+
+`build.rs` compiles both modules with Xcode's `swiftc` (Swift 6, main-actor isolation by default) and rebuilds a module only when a hash of its inputs and flags changes.
+
+## Bridge rules
+
+1. **Values in, actions out.** Rust sends a snapshot (a plain value) to make or update a screen. Swift sends typed actions. Both are JSON in the shapes declared once in `contract.rs`; the same macro emits the serde types and the Swift `Codable` types, so the two sides cannot drift apart.
+2. **Actions never run inside Swift's call.** `noctis_ui_action` only queues; the queue is drained on a later turn of the main run loop, one action at a time with no borrow held. Swift may therefore send from anywhere, including from layout, focus changes or while Rust is updating it.
+3. **Rust calls Swift only through `defer_to_swift`**, which also runs on a later turn. The one synchronous call is creating a view, which happens before the view is in any window and touches no Rust state. Code that holds a `RefCell` borrow must not call into Swift in any other way.
+4. **Requests are numbered and answered exactly once.** `ask` gives a request number; the first `Answer` for it runs the callback and later ones are ignored. When the Swift view goes away (`noctis_ui_view_closed`), every request it still holds is answered as denied.
+5. **Panics stop at the boundary.** Every `extern "C"` function and every queued action runs inside `catch_unwind`; a panic is logged and the call returns its fallback (no action, an empty string, a null view). An action that cannot be decoded is logged and dropped. Swift-side traps are not recoverable, so Swift code decodes with `try?` and never force-unwraps data from Rust.
+6. **Strings come from Fluent.** `build.rs` turns `locales/en/*.ftl` into a Swift `L10n` enum: a property per message, a function with one parameter per Fluent variable. A missing key fails the Swift build. Lookups go through `noctis_ui_text`, so all ten languages and their fallbacks behave as in the AppKit UI. Text that combines several values arrives from Rust already formatted.
+7. **Pass views, not controllers.** Objects defined with `define_class!` cross only as `NSView`/`NSObject`; Swift never sees `WindowController`.
+8. **Menu commands stay in Rust.** Menu items have no target: the responder chain reaches the window's controller, or the app controller, which forwards to the front window's controller. Swift views do not implement those selectors, so focus in a SwiftUI view does not change who answers them. Editing commands (copy, paste, undo) are left to the responder chain and the focused field.
+9. **Glass and appearance.** Glass inside an `NSHostingView` keeps the look it was first drawn with when the appearance changes. A screen that uses glass sets `rebuildsOnAppearance` on its `SwiftScreenHost`, which makes the hosting view again on an appearance change; state lives in the screen's model, outside the hosting view, so nothing is lost. Screens without glass leave it off.
+10. **Height follows width.** `SwiftScreenHost` measures its content at the width AppKit gives it, so wrapped text gets the height it needs inside AppKit stacks.
+
+## Requirements the Swift screens keep
+
+These are what the AppKit UI does today; a Swift screen that takes over a surface must do the same.
+
+Confirmations
+
+- Irreversible confirmations: Return and Esc both cancel; the confirming button has no key equivalent and is marked destructive.
+- Granting sheets (site permission, extension install, agent connection): Return and Enter do nothing, Esc denies, and initial focus is never on Allow.
+- A confirmation shows all of what is approved. If it does not fit, that surface does not offer Allow and leads to one that shows it all; it is measured after layout and again when the size changes.
+- Scrolling confirmation text shows a visible scroll bar and a mark that more follows.
+- A new question on the page bar takes no input for 0.6 s.
+- A button answers the question it was drawn with, never "the current one". A menu item acts on the site and extension it names.
+- Every request is answered exactly once, also when the sheet has no window, the tab closes or the page goes away; the answer is then cancel or deny.
+- Shortened text says so: long pastes state how much more there is and show the end.
+
+Pages and tabs
+
+- Page dialogs and login sheets are shown only over the visible tab (or Split View partner) they belong to, wait otherwise, and are dropped when the page changes.
+- Each dialog names the site that asked; from the second dialog the user can stop the page from showing more.
+- A question about a hidden agent tab offers Show Tab.
+- Names, titles, realms and manifest text pass `untrusted_line` before any native label.
+
+Address display
+
+- The address field, lock, preview header and permission controls use the committed address, never `WKWebView.url`.
+- The end of the host always stays visible; the shortened form is drawing only.
+- When editing ends or the page changes, the field shows the page's address again.
+- A blank window a page opened is not shown as the new tab page.
+
+Focus and input
+
+- Focus moves to the page only after the Return key event has ended. Only a real click or key switches Split View panes.
+- The window sees each real mouse and key event before WebKit and reports it, so the agent stops when the user takes over. The agent's own events are told apart.
+- The web view's position and scale stay known to the agent's input code; overlays do not cover the page unnoticed.
+
+Private windows
+
+- Closing the last private window clears what belongs to it. Private windows have no saved state, recent list, suggestions, terminal or agent features.
