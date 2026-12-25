@@ -131,7 +131,7 @@ struct PaletteScreen: View {
         } else {
             ListRow(
                 row.title, symbol: row.symbol, detail: row.detail,
-                label: "\(row.title), \(row.detail)", isSelected: selected
+                label: L10n.windowRowLabel(title: row.title, detail: row.detail), isSelected: selected
             ) { model.run(index) }
         }
     }
