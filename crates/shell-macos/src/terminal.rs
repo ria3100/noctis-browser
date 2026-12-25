@@ -23,9 +23,9 @@ use objc2::{
     AllocAnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send,
 };
 use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSAutoresizingMaskOptions, NSCursor, NSEvent,
-    NSEventModifierFlags, NSEventPhase, NSPasteboard, NSPasteboardTypeString, NSResponder,
-    NSTextInputClient, NSTrackingArea, NSTrackingAreaOptions, NSView,
+    NSAutoresizingMaskOptions, NSCursor, NSEvent, NSEventModifierFlags, NSEventPhase, NSPasteboard,
+    NSPasteboardTypeString, NSResponder, NSTextInputClient, NSTrackingArea, NSTrackingAreaOptions,
+    NSView,
 };
 use objc2_foundation::{
     NSArray, NSAttributedString, NSNotFound, NSNumber, NSObject, NSObjectProtocol,
@@ -522,7 +522,6 @@ unsafe extern "C" fn confirm_read_clipboard(
         }
         let surface = view.ivars().surface.get();
         let state = state as *mut c_void;
-        let alert = NSAlert::new(view.mtm());
         // A program asking for the clipboard (OSC 52, OSC 5522) gets it sent, not pasted.
         let program_reads = matches!(
             request,
@@ -530,31 +529,8 @@ unsafe extern "C" fn confirm_read_clipboard(
                 | gt::GHOSTTY_CLIPBOARD_REQUEST_KITTY_READ
                 | gt::GHOSTTY_CLIPBOARD_REQUEST_LIST
         );
-        let (title, warning, confirm, cancel) = if program_reads {
-            (
-                tr!("terminal-clipboard-read-title"),
-                tr!("terminal-clipboard-read-warning"),
-                tr!("terminal-clipboard-read-allow"),
-                tr!("terminal-clipboard-read-deny"),
-            )
-        } else {
-            (
-                tr!("terminal-paste-title"),
-                tr!("terminal-paste-warning"),
-                tr!("terminal-paste"),
-                tr!("terminal-cancel"),
-            )
-        };
-        alert.setMessageText(&NSString::from_str(&title));
-        alert.setInformativeText(&NSString::from_str(&format!(
-            "{warning}\n\n{}",
-            paste_preview(&text)
-        )));
-        let paste = alert.addButtonWithTitle(&NSString::from_str(&confirm));
-        let cancel = alert.addButtonWithTitle(&NSString::from_str(&cancel));
-        let escape = crate::ui::cancel_by_default(&alert, &paste, &cancel);
-        let paste = alert.runModal() == NSAlertFirstButtonReturn;
-        drop(escape);
+        let confirmation = clipboard_confirmation(&text, program_reads);
+        let paste = crate::sheet::ask_now(view.mtm(), &confirmation).confirmed;
         // The shell may have exited while the dialog was up; check again.
         if !is_same_surface() {
             return;
@@ -566,6 +542,29 @@ unsafe extern "C" fn confirm_read_clipboard(
             unsafe { gt::ghostty_surface_deny_clipboard_request(surface, state) };
         }
     });
+}
+
+/// Pasting `text`, or with `program_reads` sending it to a program that asked for the clipboard;
+/// either takes choosing the button, as Return and Esc cancel.
+fn clipboard_confirmation(text: &str, program_reads: bool) -> crate::sheet::Confirmation {
+    let (title, warning, confirm, cancel) = if program_reads {
+        (
+            tr!("terminal-clipboard-read-title"),
+            tr!("terminal-clipboard-read-warning"),
+            tr!("terminal-clipboard-read-allow"),
+            tr!("terminal-clipboard-read-deny"),
+        )
+    } else {
+        (
+            tr!("terminal-paste-title"),
+            tr!("terminal-paste-warning"),
+            tr!("terminal-paste"),
+            tr!("terminal-cancel"),
+        )
+    };
+    crate::sheet::Confirmation::new(crate::sheet::Kind::Destructive, title, confirm, cancel)
+        .message(warning)
+        .lines(vec![paste_preview(text)])
 }
 
 unsafe extern "C" fn write_clipboard(
@@ -1927,6 +1926,15 @@ fn paste_preview(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn risky_pastes_show_the_text_and_default_to_cancel() {
+        let c = super::clipboard_confirmation("rm -rf build\nls", false);
+        assert_eq!(c.kind, crate::sheet::Kind::Destructive);
+        assert_eq!(c.lines, vec!["rm -rf build\nls".to_owned()]);
+        let read = super::clipboard_confirmation("secret", true);
+        assert_eq!(read.title, tr!("terminal-clipboard-read-title"));
+    }
+
     use super::*;
     use std::path::{Path, PathBuf};
 

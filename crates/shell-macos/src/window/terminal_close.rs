@@ -7,8 +7,6 @@
 
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadMarker, Message};
-use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSAlertStyle};
-use objc2_foundation::NSString;
 
 use super::WindowController;
 use crate::sheet::{Confirmation, Kind};
@@ -105,17 +103,14 @@ fn confirm_ending_all(mtm: MainThreadMarker, title: &str, confirm: &str) -> bool
     if count == 0 {
         return true;
     }
-    let alert = NSAlert::new(mtm);
-    alert.setAlertStyle(NSAlertStyle::Warning);
-    alert.setMessageText(&NSString::from_str(title));
-    alert.setInformativeText(&NSString::from_str(&tr!(
-        "terminal-close-running-message",
-        count = count
-    )));
-    let confirm = alert.addButtonWithTitle(&NSString::from_str(confirm));
-    let cancel = alert.addButtonWithTitle(&NSString::from_str(&tr!("terminal-cancel")));
-    let _escape = crate::ui::cancel_by_default(&alert, &confirm, &cancel);
-    alert.runModal() == NSAlertFirstButtonReturn
+    let confirmation = crate::sheet::Confirmation::new(
+        crate::sheet::Kind::Destructive,
+        title.to_owned(),
+        confirm.to_owned(),
+        tr!("terminal-cancel"),
+    )
+    .message(tr!("terminal-close-running-message", count = count));
+    crate::sheet::ask_now(mtm, &confirmation).confirmed
 }
 
 /// For applicationShouldTerminate: asks once for all windows; returns whether to quit.

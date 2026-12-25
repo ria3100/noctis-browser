@@ -25,10 +25,7 @@ use block2::RcBlock;
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};
-use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSImage, NSModalResponse, NSModalResponseOK,
-    NSSavePanel, NSWorkspace,
-};
+use objc2_app_kit::{NSImage, NSModalResponse, NSModalResponseOK, NSSavePanel, NSWorkspace};
 use objc2_foundation::{
     NSArray, NSByteCountFormatter, NSByteCountFormatterCountStyle, NSData, NSDictionary,
     NSDistributedNotificationCenter, NSError, NSObject, NSObjectProtocol, NSProgress,
@@ -1469,6 +1466,11 @@ pub(crate) fn may_quit(mtm: MainThreadMarker) -> bool {
     if count == 0 && private == 0 {
         return true;
     }
+    crate::sheet::ask_now(mtm, &quit_confirmation(count, private)).confirmed
+}
+
+/// Quitting with `count` downloads running and `private` unfinished ones from private windows.
+fn quit_confirmation(count: usize, private: usize) -> crate::sheet::Confirmation {
     let mut message = Vec::new();
     if count > 0 {
         message.push(tr!("downloads-quit-message", count = count));
@@ -1476,14 +1478,13 @@ pub(crate) fn may_quit(mtm: MainThreadMarker) -> bool {
     if private > 0 {
         message.push(tr!("downloads-quit-private", count = private));
     }
-    let alert = NSAlert::new(mtm);
-    alert.setAlertStyle(NSAlertStyle::Warning);
-    alert.setMessageText(&NSString::from_str(&tr!("downloads-quit-title")));
-    alert.setInformativeText(&NSString::from_str(&message.join(" ")));
-    let quit = alert.addButtonWithTitle(&NSString::from_str(&tr!("downloads-quit")));
-    let cancel = alert.addButtonWithTitle(&NSString::from_str(&tr!("downloads-quit-cancel")));
-    let _escape = crate::ui::cancel_by_default(&alert, &quit, &cancel);
-    alert.runModal() == NSAlertFirstButtonReturn
+    crate::sheet::Confirmation::new(
+        crate::sheet::Kind::Destructive,
+        tr!("downloads-quit-title"),
+        tr!("downloads-quit"),
+        tr!("downloads-quit-cancel"),
+    )
+    .message(message.join(" "))
 }
 
 /// Marks a finished download as coming from the web, so Gatekeeper checks it when it is first opened,
@@ -1686,6 +1687,18 @@ pub(crate) fn byte_count(bytes: i64) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn quitting_with_downloads_running_defaults_to_cancel() {
+        let c = super::quit_confirmation(2, 1);
+        assert_eq!(c.kind, crate::sheet::Kind::Destructive);
+        assert!(
+            c.message
+                .contains(&tr!("downloads-quit-private", count = 1)),
+            "{}",
+            c.message
+        );
+    }
+
     use super::{Record, Route, ScopeState, State, Trigger, route, sanitized_name, unused_path};
 
     #[test]

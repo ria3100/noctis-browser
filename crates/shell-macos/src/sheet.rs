@@ -20,8 +20,10 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use objc2::rc::Retained;
-use objc2::{DefinedClass, MainThreadOnly};
-use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSButton, NSWindow};
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly};
+use objc2_app_kit::{
+    NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSApplication, NSButton, NSWindow,
+};
 use objc2_foundation::NSString;
 
 use crate::swift_ui::Answered;
@@ -333,7 +335,27 @@ fn present_alert(
     confirmation: &Confirmation,
     on_reply: impl FnOnce(Reply) + 'static,
 ) -> Retained<NSWindow> {
-    let alert = NSAlert::new(parent.mtm());
+    let (alert, read) = build_alert(parent.mtm(), confirmation);
+    let on_reply = Cell::new(Some(on_reply));
+    let handler = block2::RcBlock::new(move |response: objc2_app_kit::NSModalResponse| {
+        if let Some(on_reply) = on_reply.take() {
+            on_reply(read(response));
+        }
+    });
+    alert.beginSheetModalForWindow_completionHandler(parent, Some(&handler));
+    alert.window()
+}
+
+/// An `NSAlert` for `confirmation`, and what turns its response into the reply (keep it until
+/// the alert is answered: it holds the alert's key monitor).
+fn build_alert(
+    mtm: MainThreadMarker,
+    confirmation: &Confirmation,
+) -> (
+    Retained<NSAlert>,
+    impl Fn(objc2_app_kit::NSModalResponse) -> Reply + 'static,
+) {
+    let alert = NSAlert::new(mtm);
     alert.setMessageText(&NSString::from_str(&confirmation.title));
     let mut text = confirmation.message.clone();
     for line in &confirmation.lines {
@@ -372,10 +394,7 @@ fn present_alert(
         }
     }
     let field = confirmation.field.as_ref().map(|text| {
-        let field = objc2_app_kit::NSTextField::textFieldWithString(
-            &NSString::from_str(text),
-            parent.mtm(),
-        );
+        let field = objc2_app_kit::NSTextField::textFieldWithString(&NSString::from_str(text), mtm);
         field.setFrame(objc2_foundation::NSRect::new(
             objc2_foundation::NSPoint::new(0.0, 0.0),
             objc2_foundation::NSSize::new(FIELD_WIDTH, FIELD_HEIGHT),
@@ -387,12 +406,11 @@ fn present_alert(
     });
     let kind = confirmation.kind;
     let monitor = alert_keys(&alert, kind, &confirm, &cancel);
-    let on_reply = Cell::new(Some(on_reply));
     let suppression = alert.suppressionButton();
-    let handler = block2::RcBlock::new(move |response: objc2_app_kit::NSModalResponse| {
+    let read = move |response: objc2_app_kit::NSModalResponse| {
         let _ = &monitor;
         let confirmed = response == NSAlertFirstButtonReturn && kind != Kind::Notice;
-        let reply = Reply {
+        Reply {
             confirmed,
             alternate: has_alternate && response == objc2_app_kit::NSAlertSecondButtonReturn,
             checked: suppression
@@ -402,13 +420,37 @@ fn present_alert(
                 .as_ref()
                 .filter(|_| confirmed)
                 .map(|f| f.stringValue().to_string()),
-        };
-        if let Some(on_reply) = on_reply.take() {
-            on_reply(reply);
         }
-    });
-    alert.beginSheetModalForWindow_completionHandler(parent, Some(&handler));
-    alert.window()
+    };
+    (alert, read)
+}
+
+/// Asks with `confirmation` in a window of its own, modal for the whole app, and returns the
+/// answer: for questions not tied to one window (quitting, a program connecting).
+pub(crate) fn ask_now(mtm: MainThreadMarker, confirmation: &Confirmation) -> Reply {
+    if !crate::swift_ui::enabled() {
+        let (alert, read) = build_alert(mtm, confirmation);
+        return read(alert.runModal());
+    }
+    let answered: Rc<RefCell<Option<Answered>>> = Rc::default();
+    let view = crate::swift_ui::register_view(crate::swift_ui::CommandOwner::nowhere(), |_| {});
+    let request = {
+        let answered = answered.clone();
+        crate::swift_ui::ask(view, move |answer| {
+            answered.replace(answer);
+            crate::swift_ui::close_view(view);
+            NSApplication::sharedApplication(mtm).stopModal();
+        })
+    };
+    let Some(window) = crate::swift_ui::make_sheet_window(view, &confirmation.sheet(request))
+    else {
+        crate::swift_ui::cancel(request);
+        return Reply::CANCELLED;
+    };
+    window.center();
+    NSApplication::sharedApplication(mtm).runModalForWindow(&window);
+    window.orderOut(None);
+    Reply::from_answer(answered.take())
 }
 
 /// Sets the keys of an alert whose first button confirms and second cancels; keep the returned
