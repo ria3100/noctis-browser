@@ -55,6 +55,93 @@ private struct SettingsRowStyle: LabeledContentStyle {
                 .fixedSize()
         }
         .padding(.vertical, Spacing.medium)
-        .padding(.horizontal, Spacing.large)
+        .padding(.horizontal, Spacing.formInset)
+    }
+}
+
+/// A form row that opens something: a title with an optional detail at the trailing edge. Its
+/// text starts where the text of `SettingsRow`s does.
+public struct FormLinkRow: View {
+    let title: String
+    let detail: String?
+    let action: () -> Void
+
+    public init(_ title: String, detail: String? = nil, action: @escaping () -> Void) {
+        self.title = title
+        self.detail = detail
+        self.action = action
+    }
+
+    public var body: some View {
+        Button(action: action) {
+            HStack(spacing: Spacing.large) {
+                Text(title)
+                    .textRole(.body)
+                    .foregroundStyle(ColorRole.text)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let detail {
+                    Text(detail)
+                        .textRole(.caption)
+                        .foregroundStyle(ColorRole.secondaryText)
+                        .lineLimit(1)
+                }
+                Image(systemName: "chevron.forward")
+                    .font(TextRole.caption.font())
+                    .foregroundStyle(ColorRole.tertiaryText)
+            }
+            .padding(.vertical, Spacing.medium)
+            .padding(.horizontal, Spacing.formInset)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.row(selected: false))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(detail.map { "\(title), \($0)" } ?? title)
+        .accessibilityAddTraits(.isButton)
+    }
+}
+
+extension Toggle {
+    /// A switch whose track is filled with `Fill.on` when on, so on and off differ by more than the
+    /// knob's position, in the key window or not, without the accent color. The row it sits in
+    /// gives its name; VoiceOver gets a standard switch.
+    public func formSwitch() -> some View {
+        toggleStyle(FormSwitchStyle())
+    }
+}
+
+struct FormSwitchStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        FormSwitch(configuration: configuration)
+    }
+}
+
+private struct FormSwitch: View {
+    let configuration: ToggleStyleConfiguration
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        let isOn = configuration.isOn
+        Button {
+            configuration.isOn.toggle()
+        } label: {
+            Capsule()
+                .fill(isOn ? AnyShapeStyle(Fill.on) : AnyShapeStyle(Fill.selected))
+                .overlay { Capsule().strokeBorder(Fill.border) }
+                .overlay(alignment: isOn ? .trailing : .leading) {
+                    Circle()
+                        .fill(ColorRole.knob)
+                        .overlay { Circle().strokeBorder(Fill.border) }
+                        .shadow(color: .black.opacity(0.2), radius: 1, y: 0.5)
+                        .padding(Sizing.switchKnobInset)
+                }
+                .frame(width: Sizing.switchWidth, height: Sizing.switchHeight)
+                .contentShape(.capsule)
+                .animation(.slide, value: isOn)
+        }
+        .buttonStyle(.plain)
+        .opacity(isEnabled ? 1 : Sizing.disabledOpacity)
+        .accessibilityRepresentation {
+            Toggle(isOn: configuration.$isOn) { configuration.label }
+        }
     }
 }

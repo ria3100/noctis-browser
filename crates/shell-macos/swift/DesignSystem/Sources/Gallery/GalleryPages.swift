@@ -72,7 +72,7 @@ private struct FoundationsPage: View {
     private static let colors: [(String, Color)] = [
         ("text", ColorRole.text), ("secondaryText", ColorRole.secondaryText),
         ("tertiaryText", ColorRole.tertiaryText), ("window", ColorRole.window),
-        ("page", ColorRole.page), ("accent", ColorRole.accent), ("focusRing", ColorRole.focusRing),
+        ("page", ColorRole.page), ("knob", ColorRole.knob), ("accent", ColorRole.accent), ("focusRing", ColorRole.focusRing),
         ("danger", ColorRole.danger), ("warning", ColorRole.warning), ("success", ColorRole.success),
     ]
 
@@ -297,7 +297,8 @@ private struct FormsPage: View {
                 }
                 Badge("A badge with a much longer label than usual")
             }
-            GallerySection("Form section", note: "Standard controls (Toggle, Picker, Divider) are used as they are.") {
+            GallerySection("Form section", note: "Standard controls (Picker, Divider) are used as they are; switches take formSwitch(). The page title, headings and row text start at Spacing.formInset.") {
+                FormTitle("General")
                 FormSection("Appearance", description: "How windows look.") {
                     SettingsRow("Theme") {
                         Picker("Theme", selection: $choice) {
@@ -311,17 +312,24 @@ private struct FormsPage: View {
                         description: "Tabs and spaces on the leading side.",
                         help: Help(label: "Help for Show the sidebar", text: "A longer explanation goes behind the question mark: its tooltip, and a popover when pressed. Esc closes only the popover.")
                     ) {
-                        Toggle("Show the sidebar", isOn: $toggle).toggleStyle(.switch)
+                        Toggle("Show the sidebar", isOn: $toggle).formSwitch()
                     }
                     SettingsRow("A setting with a long name that wraps onto a second line in narrow windows", description: "And a description that is longer than one short line should be.") {
                         Button("Choose…") {}.buttonStyle(.normal)
                     }
+                    SettingsRow("A switch that is off") {
+                        Toggle("A switch that is off", isOn: .constant(false)).formSwitch()
+                    }
+                }
+                FormSection("Results") {
+                    FormLinkRow("Put unused tabs to sleep", detail: "Behavior") {}
+                    FormLinkRow("Open the agent", detail: "New Tab") {}
                 }
             }
             GallerySection("Card with free content") {
                 Card(padded: true) {
                     VStack(alignment: .leading, spacing: Spacing.tight) {
-                        SectionHeader("Inside a card").padding(.horizontal, -Spacing.large)
+                        SectionHeader("Inside a card").padding(.horizontal, -Spacing.formInset)
                         Text("Cards hold rows or free content on a page.")
                             .textRole(.caption)
                             .foregroundStyle(ColorRole.secondaryText)

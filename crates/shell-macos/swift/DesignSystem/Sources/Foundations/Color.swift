@@ -19,6 +19,8 @@ public enum ColorRole {
     public static let window = Color(nsColor: .windowBackgroundColor)
     /// Content surfaces: forms, documents.
     public static let page = Color(nsColor: .textBackgroundColor)
+    /// The knob of a switch: white in both themes, as the system's.
+    public static let knob = Color(nsColor: .white)
     /// Only a switch that is on and notification dots.
     public static let accent = Color(nsColor: .controlAccentColor)
     /// The keyboard focus ring.
@@ -42,13 +44,20 @@ public enum Fill: ShapeStyle, CaseIterable, Sendable {
     case selected
     /// Borders and separators.
     case border
+    /// The track of a switch that is on. Strong enough to tell from off at a glance, but not so
+    /// strong in dark that the light knob disappears into it.
+    case on
 
     public nonisolated func alpha(dark: Bool, increasedContrast: Bool) -> Double {
+        if self == .on {
+            return increasedContrast ? (dark ? 0.65 : 1) : (dark ? 0.5 : 0.8)
+        }
         let base: Double = switch self {
         case .card: dark ? 0.045 : 0.025
         case .hover: dark ? 0.09 : 0.05
         case .selected: dark ? 0.18 : 0.10
         case .border: 0.14
+        case .on: 0
         }
         return min(increasedContrast ? base * 2 : base, 1)
     }
@@ -81,6 +90,7 @@ extension Fill {
         case .hover: "Hover"
         case .selected: "Selected"
         case .border: "Border"
+        case .on: "On"
         }
     }
 }

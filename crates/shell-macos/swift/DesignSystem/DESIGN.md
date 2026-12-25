@@ -27,6 +27,8 @@ The look is monochrome. Character comes from glass and motion, not from color: t
 
 The closer two things are related, the narrower the gap.
 
+`formInset` (16, the same as `large`) is where text starts in a form, measured from the edge of the cards: the page title (`FormTitle`), section headings and the text of every row start there, so their left edges line up.
+
 ### Radius (`Radius`)
 
 | Step | Value | Use |
@@ -64,6 +66,7 @@ The system font only; monospaced only for code. Set text apart by color first (t
 | `icon` | 16: icons in rows |
 | `focusRing` | 3 |
 | `disabledOpacity` / `pressedOpacity` | 0.4 / 0.75 |
+| `switchWidth` / `switchHeight` | 44 / 24: a switch's track (`switchKnobInset` 2 around the knob) |
 | `tile` / `tileIcon` | 120 / 56: a shortcut tile's width and its icon square |
 | `helpText` | 260: the text of a help popover |
 | `formField` | 240: a field in a form row |
@@ -82,7 +85,8 @@ Each role is a system semantic color, so it follows the theme, the accent color 
 | `tertiaryText` | tertiary label | text that can go unread: placeholders, hints |
 | `window` | window background | the window's frame; the layer under reading glass |
 | `page` | text background | content surfaces; the title of a primary button |
-| `accent` | control accent | a switch that is on, notification dots |
+| `knob` | white | the knob of a switch, in both themes as the system's |
+| `accent` | control accent | notification dots |
 | `focusRing` | keyboard focus indicator | the focus ring |
 | `danger` / `warning` / `success` | system red / orange / green | errors and deleting / needs a look / done |
 
@@ -94,8 +98,9 @@ The fills are the text color at an alpha, used as shape styles (`.background(Fil
 | `hover` | 0.05 | 0.09 | under the pointer; the faint fill of fields |
 | `selected` | 0.10 | 0.18 | selected, current, pressed, on |
 | `border` | 0.14 | 0.14 | borders and separators |
+| `on` | 0.80 | 0.50 | the track of a switch that is on |
 
-With Increase Contrast every fill is twice as strong.
+With Increase Contrast every fill is twice as strong, except `on`, which goes to 1.0 in light and 0.65 in dark so the white knob stays visible on it.
 
 Selection, toggles that are on, progress and highlights use the text color and the fills, not the accent. A selected row keeps the text color on the selected fill.
 
@@ -114,7 +119,9 @@ Every part has these states, each visible without color: normal; hover; pressed;
 | `SearchField` | searching a list as you type | `.large` for a screen built around one search; it searches on Return. `onCommand` sees keys first (arrows through results, Esc on an empty field to leave); `onMake` hands over the field to focus it |
 | `TextInput` | the base of fields, for fields a part draws itself | AppKit's field editor, so input methods, undo and services behave as in any Mac field; Return, Esc and arrows reach `onCommand` only when no text is being composed |
 | `Badge` | a count or a status beside something | status badges add a symbol in the status color |
-| `Card`, `SectionHeader`, `FormSection`, `SettingsRow` | settings and other forms | a heading, then a card of rows with lines between them; the heading starts where the row titles start |
+| `FormTitle`, `Card`, `SectionHeader`, `FormSection`, `SettingsRow` | settings and other forms | a page title, then headings each over a card of rows with lines between them; the title, headings and row text start at `formInset` |
+| `FormLinkRow` | a row in a form card that opens something (a search result, a sub-page) | title, detail and a chevron; its text starts where `SettingsRow` text does |
+| `Toggle(…).formSwitch()` | an on/off setting in a form row | the track is `Fill.on` when on and `Fill.selected` when off, in the key window or not, so on reads at a glance without the accent; VoiceOver gets a standard switch; the row gives its name |
 | `HelpButton` (`Help`) | a longer explanation of a setting | a muted "?" after the name; tooltip and, when pressed, a popover `helpText` wide that Esc closes on its own; VoiceOver reads its label |
 | `ListRow` | a clickable row in a list | one button for VoiceOver, named with the title and the detail |
 | `FloatingList` | suggestions or results floating under the control they belong to | reading glass; see "Lists in floating parts" |
@@ -125,7 +132,7 @@ Parts pressed with the pointer react the same way: the pressed look appears at o
 
 ### When to use the system's controls
 
-Use the system control, without wrapping it, whenever it exists: `Toggle` (`.switch` for settings that apply at once), `Picker`, menus, `.help` tooltips, `Divider`, alerts, sheets and their standard buttons, text selection. A part is drawn here only when the look a screen needs has no system control, and it must keep the behaviors listed in the principles.
+Use the system control, without wrapping it, whenever it exists: `Toggle` (with `formSwitch()` for settings that apply at once: the system switch shows on only by the knob's position outside the key window and takes the accent color in it), `Picker`, menus, `.help` tooltips, `Divider`, alerts, sheets and their standard buttons, text selection. A part is drawn here only when the look a screen needs has no system control, and it must keep the behaviors listed in the principles.
 
 ## Glass
 

@@ -47,8 +47,26 @@ public struct SectionHeader: View {
                     .foregroundStyle(ColorRole.secondaryText)
             }
         }
-        .padding(.horizontal, Spacing.large)
+        .padding(.horizontal, Spacing.formInset)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// The title of a form page. It starts where the section headings and the text of rows start.
+public struct FormTitle: View {
+    let title: String
+
+    public init(_ title: String) {
+        self.title = title
+    }
+
+    public var body: some View {
+        Text(title)
+            .textRole(.title, weight: .bold)
+            .foregroundStyle(ColorRole.text)
+            .accessibilityAddTraits(.isHeader)
+            .padding(.horizontal, Spacing.formInset)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

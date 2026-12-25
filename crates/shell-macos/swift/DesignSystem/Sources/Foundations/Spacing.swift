@@ -19,6 +19,10 @@ public enum Spacing {
     /// Sections.
     public static let section: CGFloat = 24
 
+    /// Where text starts in a form: the page title, section headings and the text of rows, measured
+    /// from the edge of the cards.
+    public static let formInset: CGFloat = large
+
     static let all: [(String, CGFloat)] = [
         ("tight", tight), ("small", small), ("standard", standard),
         ("medium", medium), ("large", large), ("section", section),

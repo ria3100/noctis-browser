@@ -45,6 +45,11 @@ public enum Sizing {
     public static let focusRing: CGFloat = 3
     /// Opacity of a disabled part.
     public static let disabledOpacity: Double = 0.4
+    /// A switch's track.
+    public static let switchWidth: CGFloat = 44
+    public static let switchHeight: CGFloat = 24
+    /// The gap between a switch's knob and its track.
+    public static let switchKnobInset: CGFloat = 2
     /// Opacity of a pressed primary button.
     public static let pressedOpacity: Double = 0.75
 
@@ -52,7 +57,7 @@ public enum Sizing {
         ("control", control), ("controlLarge", controlLarge), ("field", field),
         ("fieldLarge", fieldLarge), ("floatingBar", floatingBar), ("row", row),
         ("iconButton", iconButton), ("toolbarButton", toolbarButton), ("icon", icon),
-        ("tile", tile), ("tileIcon", tileIcon),
+        ("tile", tile), ("tileIcon", tileIcon), ("switchWidth", switchWidth), ("switchHeight", switchHeight),
     ]
 
     static let widths: [(String, CGFloat)] = [
