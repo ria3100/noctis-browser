@@ -47,6 +47,8 @@ spaces-delete-title = 「{ $name }」を削除しますか？
 spaces-delete-description = このスペースのタブを閉じ、実行中のターミナルを終了し、会話とレシピを削除します。プロファイル「{ $profile }」も、Cookie・サイトのデータ・履歴・ブックマークとともに削除します。作業フォルダは残ります。この操作は取り消せません。
 spaces-delete-description-keep-data = このスペースのタブを閉じ、実行中のターミナルを終了し、会話とレシピを削除します。Cookie・サイトのデータ・履歴・ブックマークはほかのスペースと共有しているため、削除しません。作業フォルダは残ります。この操作は取り消せません。
 spaces-delete = 削除
+spaces-delete-changed-title = 「{ $name }」は削除していません
+spaces-delete-changed-message = 確認している間に内容が変わりました。もう一度削除を選ぶと、今の内容を確かめられます。
 
 spaces-show-working-folder = 作業フォルダを Finder で表示
 spaces-profile-menu = プロファイル

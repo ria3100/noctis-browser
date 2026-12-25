@@ -28,7 +28,8 @@ use objc2_foundation::NSString;
 
 use crate::swift_ui::Answered;
 use crate::swift_ui::contract::{
-    Sheet, SheetButton, SheetCondition, SheetItem, SheetKeys, SheetRadio, SheetRadioGroup,
+    Action, Sheet, SheetButton, SheetCondition, SheetHelp, SheetItem, SheetKeys, SheetRadio,
+    SheetRadioGroup, SheetState, SheetValue,
 };
 use crate::window::WindowController;
 
@@ -83,6 +84,10 @@ pub(crate) struct Confirmation {
     pub(crate) columns: bool,
     /// The field (counting fields only) focus starts in.
     pub(crate) focus_field: usize,
+    /// "?" buttons beside fields, as (item, label, text). The `NSAlert` form shows none.
+    pub(crate) helps: Vec<(usize, String, String)>,
+    /// Checks the form as it is filled in; only the Swift sheet calls it.
+    pub(crate) live: Option<Live>,
     /// Shown beside the title (an extension's icon).
     pub(crate) icon: Option<Retained<objc2_app_kit::NSImage>>,
 }
@@ -109,6 +114,27 @@ pub(crate) enum Item {
     /// A heading for the items after it.
     Heading(String),
     Radios(Radios),
+    /// Text in a field's place, labeled like one.
+    Text {
+        label: String,
+        text: String,
+    },
+}
+
+impl Item {
+    /// The value the Swift sheet starts the item with.
+    fn value(&self) -> String {
+        match self {
+            Self::Field(field) => field.text.clone(),
+            Self::Choice { selected, .. } => selected.to_string(),
+            Self::Toggle { on, .. } => if *on { "1" } else { "0" }.to_owned(),
+            Self::Radios(radios) => radios
+                .groups
+                .first()
+                .map_or_default(|group| group.selected.to_string()),
+            Self::Heading(_) | Self::Text { .. } => String::new(),
+        }
+    }
 }
 
 /// Radio buttons whose titles may follow a choice.
@@ -161,6 +187,75 @@ pub(crate) enum Autofill {
     Password,
 }
 
+/// How a checked form looks after its values changed.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct FormState {
+    /// Values to fill in, as (item, value).
+    pub(crate) set: Vec<(usize, String)>,
+    /// Problems shown under fields, as (item, text).
+    pub(crate) errors: Vec<(usize, String)>,
+    pub(crate) hidden: Vec<usize>,
+    pub(crate) can_confirm: bool,
+    pub(crate) focus: Option<usize>,
+}
+
+/// What [`Confirmation::live`] calls with the form's values and the item the user changed
+/// (`None` before the first change).
+type Check = dyn Fn(&[String], Option<usize>) -> FormState;
+
+#[derive(Clone)]
+pub(crate) struct Live {
+    values: Vec<String>,
+    check: Rc<Check>,
+}
+
+impl std::fmt::Debug for Live {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Live")
+            .field("values", &self.values)
+            .finish_non_exhaustive()
+    }
+}
+
+fn index(item: usize) -> u32 {
+    u32::try_from(item).unwrap_or_default()
+}
+
+fn sheet_state(state: FormState) -> SheetState {
+    let values = |values: Vec<(usize, String)>| {
+        values
+            .into_iter()
+            .map(|(item, value)| SheetValue {
+                item: index(item),
+                value,
+            })
+            .collect()
+    };
+    SheetState {
+        set: values(state.set),
+        errors: values(state.errors),
+        hidden: state.hidden.into_iter().map(index).collect(),
+        can_confirm: state.can_confirm,
+        focus: state.focus.map(index),
+    }
+}
+
+/// Answers a Swift sheet's changes with the form's new state.
+fn check_changes(window: &RefCell<Option<Retained<NSWindow>>>, live: &Live, action: Action) {
+    let Action::SheetChanged { values, edited, .. } = action else {
+        return;
+    };
+    let state = sheet_state((live.check)(&values, usize::try_from(edited).ok()));
+    let host = window
+        .borrow()
+        .as_ref()
+        .and_then(|window| window.contentView())
+        .and_then(|content| content.subviews().firstObject());
+    if let Some(host) = host {
+        crate::swift_ui::update_host(host, &state);
+    }
+}
+
 /// How a confirmation was answered.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub(crate) struct Reply {
@@ -173,6 +268,8 @@ pub(crate) struct Reply {
     pub(crate) texts: Vec<String>,
     pub(crate) choices: Vec<usize>,
     pub(crate) toggles: Vec<bool>,
+    /// Every item's value in order, from the Swift sheet only.
+    pub(crate) values: Vec<String>,
 }
 
 impl Reply {
@@ -190,6 +287,7 @@ impl Reply {
         texts: Vec::new(),
         choices: Vec::new(),
         toggles: Vec::new(),
+        values: Vec::new(),
     };
 
     /// Reads `answer` to a sheet whose form is `items`.
@@ -203,6 +301,7 @@ impl Reply {
                 ..Self::CANCELLED
             };
             if confirmed {
+                reply.values.clone_from(&answer.values);
                 reply.read_values(items, answer.values);
             }
             reply
@@ -224,7 +323,7 @@ impl Reply {
                 Item::Toggle { .. } => self.toggles.push(value == "1"),
                 // An unreadable answer chooses nothing.
                 Item::Radios(_) => self.choices.push(value.parse().unwrap_or(usize::MAX)),
-                Item::Heading(_) => {}
+                Item::Heading(_) | Item::Text { .. } => {}
             }
         }
     }
@@ -286,6 +385,10 @@ fn sheet_item(item: &Item) -> SheetItem {
             on: *on,
         },
         Item::Heading(text) => SheetItem::Heading { text: text.clone() },
+        Item::Text { label, text } => SheetItem::Text {
+            label: label.clone(),
+            text: text.clone(),
+        },
         Item::Radios(radios) => SheetItem::Radios {
             label: radios.label.clone(),
             groups: radios.groups.iter().map(sheet_radios).collect(),
@@ -327,6 +430,8 @@ impl Confirmation {
             items: Vec::new(),
             columns: false,
             focus_field: 0,
+            helps: Vec::new(),
+            live: None,
             icon: None,
         }
     }
@@ -447,6 +552,14 @@ impl Confirmation {
         self
     }
 
+    /// Describes the content of the last field while it is empty.
+    pub(crate) fn placeholder(mut self, placeholder: String) -> Self {
+        if let Some(Item::Field(field)) = self.items.last_mut() {
+            field.placeholder = placeholder;
+        }
+        self
+    }
+
     /// The last field must not be blank to confirm.
     pub(crate) fn required(mut self) -> Self {
         if let Some(Item::Field(field)) = self.items.last_mut() {
@@ -523,6 +636,30 @@ impl Confirmation {
             multiline: false,
             required: false,
         }));
+        self
+    }
+
+    pub(crate) fn text_line(mut self, label: String, text: String) -> Self {
+        self.items.push(Item::Text { label, text });
+        self
+    }
+
+    /// Puts a "?" beside the item added last.
+    pub(crate) fn help(mut self, label: String, text: String) -> Self {
+        self.helps
+            .push((self.items.len().saturating_sub(1), label, text));
+        self
+    }
+
+    /// Has `check` follow the form as it is filled in, starting from the items' own values.
+    pub(crate) fn checked(
+        mut self,
+        check: impl Fn(&[String], Option<usize>) -> FormState + 'static,
+    ) -> Self {
+        self.live = Some(Live {
+            values: self.items.iter().map(Item::value).collect(),
+            check: Rc::new(check),
+        });
         self
     }
 
@@ -606,6 +743,19 @@ impl Confirmation {
             items: self.items.iter().map(sheet_item).collect(),
             columns: self.columns,
             focus_field: u32::try_from(self.focus_field).unwrap_or_default(),
+            helps: self
+                .helps
+                .iter()
+                .map(|(item, label, text)| SheetHelp {
+                    item: index(*item),
+                    label: label.clone(),
+                    text: text.clone(),
+                })
+                .collect(),
+            live: self
+                .live
+                .as_ref()
+                .map(|live| sheet_state((live.check)(&live.values, None))),
             icon: self
                 .icon
                 .as_ref()
@@ -678,7 +828,15 @@ fn present_in_swift(
     on_reply: impl FnOnce(Reply) + 'static,
 ) -> Option<Rc<Shown>> {
     let shown: Rc<RefCell<Option<Retained<NSWindow>>>> = Rc::default();
-    let view = crate::swift_ui::register_view(crate::swift_ui::CommandOwner::nowhere(), |_| {});
+    let live = confirmation.live.clone();
+    let view = {
+        let shown = shown.clone();
+        crate::swift_ui::register_view(crate::swift_ui::CommandOwner::nowhere(), move |action| {
+            if let Some(live) = &live {
+                check_changes(&shown, live, action);
+            }
+        })
+    };
     let request = {
         let shown = shown.clone();
         let items = confirmation.items.clone();
@@ -952,6 +1110,10 @@ fn alert_control(mtm: MainThreadMarker, item: &Item) -> Control {
         Item::Radios(_) => {
             Control::Heading(NSTextField::labelWithString(&NSString::from_str(""), mtm))
         }
+        Item::Text { label, text } => Control::Heading(NSTextField::labelWithString(
+            &NSString::from_str(&format!("{label} {text}")),
+            mtm,
+        )),
         Item::Heading(text) => {
             let heading = NSTextField::labelWithString(&NSString::from_str(text), mtm);
             heading.setFont(Some(&objc2_app_kit::NSFont::boldSystemFontOfSize(
@@ -1049,6 +1211,8 @@ mod tests {
             items: Vec::new(),
             columns: false,
             focus_field: 0,
+            helps: Vec::new(),
+            live: None,
             icon: None,
         }
     }

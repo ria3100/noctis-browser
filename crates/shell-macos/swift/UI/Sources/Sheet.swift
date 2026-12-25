@@ -16,12 +16,30 @@ enum SheetLayout {
     static let width: CGFloat = 420
     /// A form with its labels in a column.
     static let columnsWidth: CGFloat = 480
-    /// Fits the longest label of the forms in every language.
+    /// The least width of the label column, which widens to fit its longest label.
     static let labelColumn: CGFloat = 110
+
+    @MainActor
+    static func labelColumn(_ sheet: Sheet) -> CGFloat {
+        let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+        let widths = sheet.items.map { item -> CGFloat in
+            let label: String? = switch item {
+            case let .field(label, _, _, _, true, _, _, _): label
+            case let .choice(label, _, _, true, _, _): label
+            case let .text(label, _): label
+            default: nil
+            }
+            return label.map { ceil(($0 as NSString).size(withAttributes: [.font: font]).width) + Spacing.small } ?? 0
+        }
+        return max(labelColumn, widths.max() ?? 0)
+    }
     /// Lines a note up with the radio buttons' titles.
     static let radioIndent: CGFloat = 20
 
-    static func width(_ sheet: Sheet) -> CGFloat { sheet.columns ? columnsWidth : width }
+    @MainActor
+    static func width(_ sheet: Sheet) -> CGFloat {
+        sheet.columns ? columnsWidth + labelColumn(sheet) - labelColumn : width
+    }
     static let icon: CGFloat = 48
     /// The list is never cut shorter than this.
     static let linesMinHeight: CGFloat = 120
@@ -37,8 +55,16 @@ final class SheetModel: ObservableObject {
     @Published var linesLimit: CGFloat?
     /// A value for each item of the form (see `Action.answer`).
     @Published var values: [String]
+    /// How Rust says a checked form looks now.
+    @Published var state: SheetState?
+    /// The fields' errors, by item.
+    var errors: [Int: String] {
+        Dictionary((state?.errors ?? []).map { (Int($0.item), $0.value) }, uniquingKeysWith: { first, _ in first })
+    }
     let icon: NSImage?
     private(set) var answered = false
+    /// Set by the sheet's window, which follows a new state's height and focus.
+    var follow: ((SheetState) -> Void)?
 
     init(sheet: Sheet, rust: RustBridge) {
         self.sheet = sheet
@@ -48,12 +74,13 @@ final class SheetModel: ObservableObject {
             case let .field(_, text, _, _, _, _, _, _): text
             case let .choice(_, _, selected, _, _, _): String(selected)
             case let .toggle(_, on): on ? "1" : "0"
-            case .heading: ""
+            case .heading, .text: ""
             case let .radios(_, groups, follows, _):
                 String(groups[Self.group(groups, follows, sheet.items)].selected)
             }
         }
         icon = sheet.icon.flatMap { Data(base64Encoded: $0) }.flatMap { NSImage(data: $0) }
+        if let start = sheet.live { receive(start) }
     }
 
     /// The group shown before any choice changes.
@@ -70,6 +97,34 @@ final class SheetModel: ObservableObject {
         return groups[min(max(index, 0), groups.count - 1)]
     }
 
+    /// Takes the form's new state.
+    func receive(_ new: SheetState) {
+        for filled in new.set where values.indices.contains(Int(filled.item)) {
+            values[Int(filled.item)] = filled.value
+        }
+        state = new
+    }
+
+    /// The user changed item `index`.
+    func change(_ index: Int, to value: String) {
+        guard values.indices.contains(index), values[index] != value else { return }
+        values[index] = value
+        if sheet.live != nil {
+            rust.send(.sheetChanged(request: sheet.request, values: values, edited: UInt32(index)))
+        }
+    }
+
+    func isHidden(_ index: Int) -> Bool {
+        state?.hidden.contains(UInt32(index)) ?? false
+    }
+
+    /// The number, among the fields shown, of item `item`.
+    func fieldNumber(of item: Int) -> Int {
+        sheet.items.indices.prefix(item).filter { index in
+            if case .field = sheet.items[index] { !isHidden(index) } else { false }
+        }.count
+    }
+
     /// Answers with the button whose choice is `choice`.
     func press(_ choice: UInt32) {
         guard !answered, sheet.buttons.contains(where: { $0.choice == choice }), canPress(choice) else { return }
@@ -80,6 +135,7 @@ final class SheetModel: ObservableObject {
     /// Confirming needs every required field filled in.
     func canPress(_ choice: UInt32) -> Bool {
         guard choice == confirmChoice else { return true }
+        if state?.canConfirm == false { return false }
         return zip(sheet.items, values).allSatisfy { item, value in
             if case .field(_, _, _, _, _, _, _, true) = item {
                 return !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -164,11 +220,30 @@ final class SheetWindow: NSPanel {
 
     /// Focus starts in the field Rust chose, if the sheet has fields.
     func focusField() {
+        guard let field = field(Int(model.sheet.focusField)) else { return }
+        initialFirstResponder = field
+    }
+
+    /// Takes the height of the form as it is now, then moves focus where the state says.
+    func follow(_ state: SheetState) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            let height = sheetHeight(model: self.model)
+            if abs(height - self.frame.height) > 0.5 {
+                self.host.needsLayout = true
+                self.setContentSize(NSSize(width: SheetLayout.width(self.model.sheet), height: height))
+                self.layoutIfNeeded()
+            }
+            if let item = state.focus, let field = self.field(self.model.fieldNumber(of: Int(item))) {
+                self.makeFirstResponder(field)
+            }
+        }
+    }
+
+    private func field(_ number: Int) -> NSTextField? {
         var fields: [NSTextField] = []
         Self.collectFields(in: host, into: &fields)
-        let index = Int(model.sheet.focusField)
-        guard index < fields.count else { return }
-        initialFirstResponder = fields[index]
+        return fields.indices.contains(number) ? fields[number] : nil
     }
 
     /// Editable fields in view order (top to bottom, as the sheet lays them out).
@@ -314,6 +389,7 @@ struct SheetScreen: View {
     private var rows: [[Int]] {
         var rows: [[Int]] = []
         for (index, item) in sheet.items.enumerated() {
+            if model.isHidden(index) { continue }
             if case .choice(_, _, _, _, true, _) = item, !rows.isEmpty {
                 rows[rows.count - 1].append(index)
             } else {
@@ -329,6 +405,7 @@ struct SheetScreen: View {
         switch item {
         case let .field(label, _, _, _, true, _, _, _): return label
         case let .choice(label, _, _, true, _, _): return label
+        case let .text(label, _): return label
         default: return nil
         }
     }
@@ -336,7 +413,7 @@ struct SheetScreen: View {
     @ViewBuilder
     private func formRow(_ row: [Int]) -> some View {
         let controls = ForEach(row, id: \.self) { index in
-            formItem(sheet.items[index], value: $model.values[index])
+            formItem(index, value: Binding { model.values[index] } set: { model.change(index, to: $0) })
                 .disabled(!model.isEnabled(sheet.items[index]))
         }
         if let first = row.first, let label = columnLabel(sheet.items[first]) {
@@ -344,7 +421,7 @@ struct SheetScreen: View {
                 Text(label)
                     .textRole(.body)
                     .multilineTextAlignment(.trailing)
-                    .frame(width: SheetLayout.labelColumn, alignment: .trailing)
+                    .frame(width: SheetLayout.labelColumn(sheet), alignment: .trailing)
                     .accessibilityHidden(true)
                 HStack(spacing: Spacing.standard) { controls }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -357,8 +434,8 @@ struct SheetScreen: View {
     }
 
     @ViewBuilder
-    private func formItem(_ item: SheetItem, value: Binding<String>) -> some View {
-        switch item {
+    private func formItem(_ index: Int, value: Binding<String>) -> some View {
+        switch sheet.items[index] {
         case let .field(label, _, placeholder, secure, titled, autofill, multiline, _):
             let contentType: NSTextContentType? = switch autofill {
             case "username": .username
@@ -382,7 +459,17 @@ struct SheetScreen: View {
                     InputField(label, text: value, placeholder: placeholder, secure: secure, contentType: contentType)
                 }
             } else {
-                InputField(label, text: value, placeholder: placeholder, secure: secure, contentType: contentType)
+                HStack(alignment: .top, spacing: Spacing.standard) {
+                    InputField(label, text: value, placeholder: placeholder, secure: secure, contentType: contentType, error: model.errors[index])
+                    if !sheet.helps.isEmpty {
+                        let help = sheet.helps.first { $0.item == UInt32(index) }
+                        HelpButton(Help(label: help?.label ?? "", text: help?.text ?? ""))
+                            .frame(height: Sizing.field)
+                            .opacity(help == nil ? 0 : 1)
+                            .disabled(help == nil)
+                            .accessibilityHidden(help == nil)
+                    }
+                }
             }
         case let .choice(label, options, _, titled, _, _):
             let picker = Picker(label, selection: Binding { Int(value.wrappedValue) ?? 0 } set: { value.wrappedValue = String($0) }) {
@@ -402,6 +489,10 @@ struct SheetScreen: View {
                 .toggleStyle(.checkbox)
         case let .radios(label, groups, follows, note):
             radios(label, model.radioGroup(groups, follows), note: note, value: value)
+        case let .text(_, text):
+            Text(text)
+                .textRole(.body)
+                .lineLimit(1)
         case let .heading(text):
             Text(text)
                 .textRole(.body, weight: .semibold)
@@ -461,8 +552,13 @@ private func linesLimit(for sheet: Sheet) -> CGFloat? {
 private func sheetHeight(_ sheet: Sheet, linesLimit: CGFloat?) -> CGFloat {
     let model = SheetModel(sheet: sheet, rust: RustBridge(view: 0))
     model.linesLimit = linesLimit
+    return sheetHeight(model: model)
+}
+
+@MainActor
+private func sheetHeight(model: SheetModel) -> CGFloat {
     let controller = NSHostingController(rootView: SheetScreen(model: model))
-    return controller.sizeThatFits(in: CGSize(width: SheetLayout.width(sheet), height: .greatestFiniteMagnitude)).height
+    return controller.sizeThatFits(in: CGSize(width: SheetLayout.width(model.sheet), height: .greatestFiniteMagnitude)).height
 }
 
 @_cdecl("noctis_ui_sheet_window")
@@ -470,10 +566,15 @@ public func noctisUISheetWindow(_ view: UInt64, _ json: UnsafePointer<UInt8>?, _
     guard let sheet = decode(Sheet.self, json, len) else { return nil }
     let model = SheetModel(sheet: sheet, rust: RustBridge(view: view))
     model.linesLimit = linesLimit(for: sheet)
-    let host = SwiftScreenHost(viewID: view, model: model, rebuildsOnAppearance: false, apply: { _, _, _ in }, content: {
+    let host = SwiftScreenHost(viewID: view, model: model, rebuildsOnAppearance: false, apply: { model, json, len in
+        guard let state = decode(SheetState.self, json, len) else { return }
+        model.receive(state)
+        model.follow?(state)
+    }, content: {
         AnyView(SheetScreen(model: $0).accessibilityPreview(debugAccessibility))
     })
     let window = SheetWindow(model: model, host: host)
+    model.follow = { [weak window] state in window?.follow(state) }
     window.setContentSize(host.fittingSize)
     window.layoutIfNeeded()
     window.focusField()

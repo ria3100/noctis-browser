@@ -48,6 +48,8 @@ spaces-delete-title = Eliminare “{ $name }”?
 spaces-delete-description = I pannelli di questo spazio vengono chiusi, i suoi terminali in esecuzione terminati e le sue conversazioni e ricette eliminate. Viene eliminato anche il profilo “{ $profile }”, con cookie, dati dei siti, cronologia e preferiti. La cartella di lavoro viene mantenuta. Questa azione non può essere annullata.
 spaces-delete-description-keep-data = I pannelli di questo spazio vengono chiusi, i suoi terminali in esecuzione terminati e le sue conversazioni e ricette eliminate. Cookie, dati dei siti, cronologia e preferiti vengono mantenuti, perché altri spazi li condividono. La cartella di lavoro viene mantenuta. Questa azione non può essere annullata.
 spaces-delete = Elimina
+spaces-delete-changed-title = «{ $name }» non è stato eliminato
+spaces-delete-changed-message = È cambiato mentre decidevi. Elimina di nuovo per vedere com’è adesso.
 
 spaces-show-working-folder = Mostra cartella di lavoro nel Finder
 spaces-profile-menu = Profilo

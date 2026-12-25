@@ -362,6 +362,24 @@ mod ffi {
     }
 }
 
+/// Sends `snapshot` to the Swift screen whose host view is `host`.
+pub(crate) fn update_host(host: Retained<NSView>, snapshot: &impl serde::Serialize) {
+    let Ok(json) = serde_json::to_vec(snapshot) else {
+        return;
+    };
+    defer_to_swift(move || {
+        // SAFETY: `host` is a host view Swift made, kept alive by this closure; `json` outlives
+        // the call.
+        unsafe {
+            ffi::noctis_ui_update(
+                Retained::as_ptr(&host).cast_mut().cast(),
+                json.as_ptr(),
+                json.len(),
+            );
+        }
+    });
+}
+
 /// A Swift view placed in an AppKit hierarchy. Dropping it closes the view: whatever owns it
 /// (a pane, a tab, a window) drops it when what it shows goes away.
 pub(crate) struct SwiftView {
@@ -383,21 +401,7 @@ impl SwiftView {
 
     /// Sends a new snapshot; Swift applies it on a later turn.
     pub(crate) fn update(&self, snapshot: &impl serde::Serialize) {
-        let Ok(json) = serde_json::to_vec(snapshot) else {
-            return;
-        };
-        let view = self.view.clone();
-        defer_to_swift(move || {
-            // SAFETY: `view` is the host Swift made, kept alive by this closure; `json` outlives
-            // the call.
-            unsafe {
-                ffi::noctis_ui_update(
-                    Retained::as_ptr(&view).cast_mut().cast(),
-                    json.as_ptr(),
-                    json.len(),
-                );
-            }
-        });
+        update_host(self.view.clone(), snapshot);
     }
 }
 

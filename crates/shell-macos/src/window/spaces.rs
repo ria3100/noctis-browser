@@ -4,6 +4,9 @@
 
 //! Space headers in the sidebar, and creating, editing and deleting spaces.
 
+mod deletion;
+mod editor_sheet;
+
 use std::cell::{Cell, RefCell};
 
 use objc2::rc::{Retained, Weak};
@@ -118,6 +121,57 @@ enum Edited {
     Profile(Profile),
 }
 
+/// The key is accepted if unchanged, or valid and unused in `profile`. A changed key of an
+/// existing space must not name an existing folder, which the rename would refuse.
+fn space_key_problem(edited: &Edited, profile: Option<&ProfileId>, key: &str) -> Option<String> {
+    let edited = match edited {
+        Edited::Space(space) => Some(space),
+        _ => None,
+    };
+    if edited.is_some_and(|s| s.key == key) {
+        None
+    } else if let Some(message) = space::key_problem_message(key) {
+        Some(message)
+    } else if space::key_taken(profile, key, edited.map(|s| &s.id)) {
+        Some(tr!("spaces-editor-key-taken"))
+    } else if edited
+        .is_some_and(|s| space::working_folder_with_key(&s.id, key).is_some_and(|dir| dir.exists()))
+    {
+        Some(tr!("spaces-editor-key-folder-exists"))
+    } else {
+        None
+    }
+}
+
+/// As for spaces; a new or changed profile key must not name an existing folder either.
+fn profile_key_problem(edited: &Edited, key: &str) -> Option<String> {
+    let edited = match edited {
+        Edited::Profile(profile) => Some(profile),
+        _ => None,
+    };
+    if edited.is_some_and(|p| p.key == key) {
+        None
+    } else if let Some(message) = space::key_problem_message(key) {
+        Some(message)
+    } else if space::profile_key_taken(key, edited.map(|p| &p.id)) {
+        Some(tr!("spaces-profile-key-taken"))
+    } else if space::profile_folder_with_key(key).is_some_and(|dir| dir.exists()) {
+        Some(tr!("spaces-profile-key-folder-exists"))
+    } else {
+        None
+    }
+}
+
+/// What a confirmed editor sheet holds.
+struct Filled {
+    edited: Edited,
+    /// The space's name and key; absent in the profile sheet.
+    space: Option<(String, String)>,
+    /// The profile's name and key: the profile sheet's, or a new profile's.
+    profile: Option<(String, String)>,
+    new_tab_agent: NewTabChoice,
+}
+
 /// Controls of an open create/edit sheet.
 struct Editor {
     alert: Weak<NSAlert>,
@@ -159,45 +213,12 @@ impl Editor {
         )
     }
 
-    /// The key is accepted if unchanged, or valid and unused in the profile. A changed key of an
-    /// existing space must not name an existing folder, which the rename would refuse.
     fn space_key_problem(&self, key: &str) -> Option<String> {
-        let edited = match &self.edited {
-            Edited::Space(space) => Some(space),
-            _ => None,
-        };
-        if edited.is_some_and(|s| s.key == key) {
-            None
-        } else if let Some(message) = space::key_problem_message(key) {
-            Some(message)
-        } else if space::key_taken(self.space_profile(), key, edited.map(|s| &s.id)) {
-            Some(tr!("spaces-editor-key-taken"))
-        } else if edited.is_some_and(|s| {
-            space::working_folder_with_key(&s.id, key).is_some_and(|dir| dir.exists())
-        }) {
-            Some(tr!("spaces-editor-key-folder-exists"))
-        } else {
-            None
-        }
+        space_key_problem(&self.edited, self.space_profile(), key)
     }
 
-    /// As for spaces; a new or changed profile key must not name an existing folder either.
     fn profile_key_problem(&self, key: &str) -> Option<String> {
-        let edited = match &self.edited {
-            Edited::Profile(profile) => Some(profile),
-            _ => None,
-        };
-        if edited.is_some_and(|p| p.key == key) {
-            None
-        } else if let Some(message) = space::key_problem_message(key) {
-            Some(message)
-        } else if space::profile_key_taken(key, edited.map(|p| &p.id)) {
-            Some(tr!("spaces-profile-key-taken"))
-        } else if space::profile_folder_with_key(key).is_some_and(|dir| dir.exists()) {
-            Some(tr!("spaces-profile-key-folder-exists"))
-        } else {
-            None
-        }
+        profile_key_problem(&self.edited, key)
     }
 
     /// Whether the sheet can be confirmed as filled in.
@@ -1138,10 +1159,7 @@ impl WindowController {
 
     pub(crate) fn show_working_folder_of(&self, space: &SpaceId) {
         let Some(folder) = crate::window::terminals::prepare_space_folder(space) else {
-            let alert = NSAlert::new(self.mtm());
-            alert.setAlertStyle(NSAlertStyle::Warning);
-            alert.setMessageText(&NSString::from_str(&tr!("spaces-working-folder-failed")));
-            self.present_alert_sheet(&alert, |_| {});
+            self.notify(&tr!("spaces-working-folder-failed"), "");
             return;
         };
         let url = NSURL::fileURLWithPath(&NSString::from_str(&folder.to_string_lossy()));
@@ -1151,17 +1169,20 @@ impl WindowController {
     /// Tells the user why a key was not changed. Shown after the editor sheet closes.
     fn show_key_change_error(&self, error: &crate::user_profile::KeyChangeError) {
         eprintln!("noctis: could not change the key: {error:?}");
-        let alert = NSAlert::new(self.mtm());
-        alert.setAlertStyle(NSAlertStyle::Warning);
-        alert.setMessageText(&NSString::from_str(&tr!("spaces-key-change-failed")));
-        alert.setInformativeText(&NSString::from_str(&error.message()));
+        let message = error.message();
         let this = self.retain();
-        crate::cocoa::after(0.0, move || this.present_alert_sheet(&alert, |_| {}));
+        crate::cocoa::after(0.0, move || {
+            this.notify(&tr!("spaces-key-change-failed"), &message);
+        });
     }
 
     /// The New Space, Edit Space or Edit Profile sheet. Changes are applied only with non-empty
     /// names and accepted keys.
     fn present_editor(&self, edited: Edited) {
+        if crate::swift_ui::enabled() {
+            self.present_editor_sheet(&edited);
+            return;
+        }
         let mtm = self.mtm();
         let several = space::has_several_profiles();
         let (title, confirm, description) = match &edited {
@@ -1238,7 +1259,12 @@ impl WindowController {
             if response != NSAlertFirstButtonReturn || !editor.accepted() {
                 return;
             }
-            this.apply_editor(&editor);
+            this.apply_editor(&Filled {
+                space: editor.space_fields.as_ref().map(|f| (f.name(), f.key())),
+                profile: editor.profile_fields.as_ref().map(|f| (f.name(), f.key())),
+                new_tab_agent: editor.new_tab_agent_choice(),
+                edited: editor.edited,
+            });
         });
     }
 
@@ -1338,22 +1364,22 @@ impl WindowController {
     }
 
     /// Saves what a confirmed editor sheet holds.
-    fn apply_editor(&self, editor: &Editor) {
-        match &editor.edited {
+    fn apply_editor(&self, filled: &Filled) {
+        let new_tab_agent = filled.new_tab_agent;
+        match &filled.edited {
             Edited::NewSpace { profile } => {
-                let Some(fields) = &editor.space_fields else {
+                let Some((name, key)) = &filled.space else {
                     return;
                 };
-                let target = match (profile, &editor.profile_fields) {
+                let target = match (profile, &filled.profile) {
                     (Some(profile), _) => NewSpaceProfile::Existing(profile.clone()),
-                    (None, Some(new)) => NewSpaceProfile::New {
-                        name: new.name(),
-                        key: new.key(),
+                    (None, Some((name, key))) => NewSpaceProfile::New {
+                        name: name.clone(),
+                        key: key.clone(),
                     },
                     (None, None) => return,
                 };
-                let new_tab_agent = editor.new_tab_agent_choice();
-                match space::add(target, &fields.name(), &fields.key(), new_tab_agent) {
+                match space::add(target, name, key, new_tab_agent) {
                     Ok(created) => {
                         spaces_changed();
                         self.new_tab_in_space(&created);
@@ -1362,35 +1388,32 @@ impl WindowController {
                 }
             }
             Edited::Space(original) => {
-                let Some(fields) = &editor.space_fields else {
+                let Some((name, key)) = &filled.space else {
                     return;
                 };
                 let _ = space::update(&Space {
-                    name: fields.name(),
-                    new_tab_agent: editor.new_tab_agent_choice(),
+                    name: name.clone(),
+                    new_tab_agent,
                     ..original.clone()
                 });
-                let key = fields.key();
-                if key != original.key {
+                if *key != original.key {
                     let owner = crate::user_profile::KeyOwner::Space(&original.id);
-                    if let Err(error) = crate::user_profile::change_key(&owner, &key) {
+                    if let Err(error) = crate::user_profile::change_key(&owner, key) {
                         self.show_key_change_error(&error);
                     }
                 }
                 spaces_changed();
             }
             Edited::Profile(original) => {
-                let Some(fields) = &editor.profile_fields else {
+                let Some((name, key)) = &filled.profile else {
                     return;
                 };
-                let name = fields.name();
-                if name != original.name {
-                    let _ = space::rename_profile(&original.id, &name);
+                if *name != original.name {
+                    let _ = space::rename_profile(&original.id, name);
                 }
-                let key = fields.key();
-                if key != original.key {
+                if *key != original.key {
                     let owner = crate::user_profile::KeyOwner::Profile(&original.id);
-                    if let Err(error) = crate::user_profile::change_key(&owner, &key) {
+                    if let Err(error) = crate::user_profile::change_key(&owner, key) {
                         self.show_key_change_error(&error);
                     }
                 }
@@ -1468,76 +1491,6 @@ impl WindowController {
             help,
             key_follows_name: true,
         }
-    }
-
-    /// After confirmation, deletes the space, and its profile's site data, history and bookmarks if
-    /// no other space uses the profile.
-    pub(crate) fn confirm_delete_space(&self, target: Space) {
-        if space::all().len() <= 1 {
-            let alert = NSAlert::new(self.mtm());
-            alert.setMessageText(&NSString::from_str(&tr!("spaces-delete-last")));
-            self.present_alert_sheet(&alert, |_| {});
-            return;
-        }
-        let description = if space::is_last_of_profile(&target.id) {
-            tr!(
-                "spaces-delete-description",
-                profile = space::profile_name(&target.profile)
-            )
-        } else {
-            tr!("spaces-delete-description-keep-data")
-        };
-        let title = tr!("spaces-delete-title", name = target.name.as_str());
-        let mtm = self.mtm();
-        self.confirm_deletion(&title, &description, move || delete_space(mtm, &target));
-    }
-
-    /// After confirmation, deletes the profile with all its spaces and data. The last profile
-    /// cannot be deleted.
-    pub(crate) fn confirm_delete_profile(&self, profile: &ProfileId) {
-        let Some(profile) = space::profile(profile) else {
-            return;
-        };
-        if !space::has_several_profiles() {
-            let alert = NSAlert::new(self.mtm());
-            alert.setMessageText(&NSString::from_str(&tr!("spaces-profile-delete-last")));
-            self.present_alert_sheet(&alert, |_| {});
-            return;
-        }
-        let names: Vec<String> = space::spaces_of(&profile.id)
-            .into_iter()
-            .map(|s| s.name)
-            .collect();
-        let title = tr!("spaces-profile-delete-title", name = profile.name.as_str());
-        let description = tr!(
-            "spaces-profile-delete-description",
-            spaces = space::list_text(&names),
-            count = names.len()
-        );
-        let mtm = self.mtm();
-        self.confirm_deletion(&title, &description, move || {
-            delete_profile(mtm, &profile.id);
-        });
-    }
-
-    /// A warning sheet with Delete and Cancel, where Cancel is the default.
-    fn confirm_deletion(&self, title: &str, description: &str, delete: impl FnOnce() + 'static) {
-        let alert = NSAlert::new(self.mtm());
-        alert.setAlertStyle(NSAlertStyle::Warning);
-        alert.setMessageText(&NSString::from_str(title));
-        alert.setInformativeText(&NSString::from_str(description));
-        let delete_button = alert.addButtonWithTitle(&NSString::from_str(&tr!("spaces-delete")));
-        let cancel = alert.addButtonWithTitle(&NSString::from_str(&tr!("spaces-cancel")));
-        let escape = crate::ui::cancel_by_default(&alert, &delete_button, &cancel);
-        let delete = Cell::new(Some(delete));
-        self.present_alert_sheet(&alert, move |response: NSModalResponse| {
-            let _ = &escape;
-            if response == NSAlertFirstButtonReturn
-                && let Some(delete) = delete.take()
-            {
-                delete();
-            }
-        });
     }
 
     /// Closes the tabs of space `id`, first moving to `fallback` if given; a window left without
@@ -1685,13 +1638,7 @@ fn new_tab_choice_popup(
     app_wide: bool,
 ) -> Retained<NSPopUpButton> {
     let popup = NSPopUpButton::new(mtm);
-    let app_wide = if app_wide { "open" } else { "dont-open" };
-    for option in NewTabChoice::ALL {
-        let title = match option {
-            NewTabChoice::Default => tr!("spaces-new-tab-default", setting = app_wide),
-            NewTabChoice::Open => tr!("spaces-new-tab-open"),
-            NewTabChoice::DontOpen => tr!("spaces-new-tab-dont-open"),
-        };
+    for title in new_tab_choice_titles(app_wide) {
         crate::cocoa::add_popup_item(&popup, &title);
     }
     let index = NewTabChoice::ALL
@@ -1700,6 +1647,19 @@ fn new_tab_choice_popup(
         .unwrap_or(0);
     popup.selectItemAtIndex(isize::try_from(index).unwrap_or(0));
     popup
+}
+
+/// The titles of the new tab choices, in `NewTabChoice::ALL` order.
+fn new_tab_choice_titles(app_wide: bool) -> Vec<String> {
+    let app_wide = if app_wide { "open" } else { "dont-open" };
+    NewTabChoice::ALL
+        .iter()
+        .map(|option| match option {
+            NewTabChoice::Default => tr!("spaces-new-tab-default", setting = app_wide),
+            NewTabChoice::Open => tr!("spaces-new-tab-open"),
+            NewTabChoice::DontOpen => tr!("spaces-new-tab-dont-open"),
+        })
+        .collect()
 }
 
 /// The first user-perceived character of `name` (a whole emoji or a letter with its marks).

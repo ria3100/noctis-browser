@@ -575,6 +575,34 @@ contract! {
         room: f64,
         /// Shown beside the title (an extension's icon), as base64 PNG.
         icon: Option<String>,
+        /// "?" buttons beside fields.
+        helps: Vec<SheetHelp>,
+        /// Set for a form Rust checks as it is filled in: how it starts. Each change by the user
+        /// is sent as `SheetChanged` and answered with the new state.
+        live: Option<SheetState>,
+    }
+
+    /// The "?" beside item `item`; `label` is what VoiceOver calls it.
+    struct SheetHelp {
+        item: u32,
+        label: String,
+        text: String,
+    }
+
+    /// A text for item `item`.
+    struct SheetValue {
+        item: u32,
+        value: String,
+    }
+
+    /// How a checked form looks: the values Rust fills in, the problems under fields, the items
+    /// not shown, whether the confirming button can be pressed, and the item focus moves to.
+    struct SheetState {
+        set: Vec<SheetValue>,
+        errors: Vec<SheetValue>,
+        hidden: Vec<u32>,
+        can_confirm: bool,
+        focus: Option<u32>,
     }
 
     struct NewTabSnapshot {
@@ -959,6 +987,8 @@ contract! {
         },
         /// A heading for the items after it.
         Heading { text: String },
+        /// Text in a field's place, labeled like one.
+        Text { label: String, text: String },
     }
 
     enum Command {
@@ -1351,6 +1381,8 @@ contract! {
         /// The answer to a request: the chosen button, and a value for each item of its form
         /// (a field's text, a choice's index, "1" or "0" for a checkbox, "" for a heading).
         Answer { request: u64, choice: u32, values: Vec<String> },
+        /// The user changed item `edited` of a checked form, which now holds `values`.
+        SheetChanged { request: u64, values: Vec<String>, edited: u32 },
         /// Measures a round trip; does nothing.
         Ping { sequence: u64 },
     }

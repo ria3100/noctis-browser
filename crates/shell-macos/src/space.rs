@@ -288,11 +288,6 @@ pub(crate) fn read_registry<R>(f: impl FnOnce(&Registry) -> R) -> R {
     with_registry(|r| f(r))
 }
 
-/// Whether deleting `space` also deletes its profile and the profile's site data.
-pub(crate) fn is_last_of_profile(space: &SpaceId) -> bool {
-    with_registry(|r| r.is_last_of_profile(space))
-}
-
 /// Names as a list in the display language ("Work, Home and Personal").
 pub(crate) fn list_text(names: &[String]) -> String {
     let names: Vec<Retained<NSString>> = names.iter().map(|n| NSString::from_str(n)).collect();

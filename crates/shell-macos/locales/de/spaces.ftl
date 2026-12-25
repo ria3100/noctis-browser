@@ -48,6 +48,8 @@ spaces-delete-title = „{ $name }“ löschen?
 spaces-delete-description = Die Tabs in diesem Space werden geschlossen, laufende Terminals beendet und seine Gespräche und Rezepte gelöscht. Das Profil „{ $profile }“ wird mit seinen Cookies, Website-Daten, seinem Verlauf und seinen Lesezeichen ebenfalls gelöscht. Der Arbeitsordner bleibt erhalten. Dies kann nicht widerrufen werden.
 spaces-delete-description-keep-data = Die Tabs in diesem Space werden geschlossen, laufende Terminals beendet und seine Gespräche und Rezepte gelöscht. Cookies, Website-Daten, Verlauf und Lesezeichen bleiben erhalten, da andere Spaces sie teilen. Der Arbeitsordner bleibt erhalten. Dies kann nicht widerrufen werden.
 spaces-delete = Löschen
+spaces-delete-changed-title = „{ $name }“ wurde nicht gelöscht
+spaces-delete-changed-message = Während der Entscheidung hat sich etwas geändert. Lösche erneut, um den aktuellen Stand zu sehen.
 
 spaces-show-working-folder = Arbeitsordner im Finder zeigen
 spaces-profile-menu = Profil

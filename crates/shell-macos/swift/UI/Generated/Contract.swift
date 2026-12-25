@@ -556,8 +556,10 @@ nonisolated public struct Sheet: Codable, Hashable, Sendable {
     public var focusField: UInt32
     public var room: Double
     public var icon: String?
+    public var helps: [SheetHelp]
+    public var live: SheetState?
 
-    public init(request: UInt64, title: String, message: String, lines: [String], code: Bool, buttons: [SheetButton], keys: SheetKeys, checkbox: String?, items: [SheetItem], columns: Bool, focusField: UInt32, room: Double, icon: String?) {
+    public init(request: UInt64, title: String, message: String, lines: [String], code: Bool, buttons: [SheetButton], keys: SheetKeys, checkbox: String?, items: [SheetItem], columns: Bool, focusField: UInt32, room: Double, icon: String?, helps: [SheetHelp], live: SheetState?) {
         self.request = request
         self.title = title
         self.message = message
@@ -571,6 +573,46 @@ nonisolated public struct Sheet: Codable, Hashable, Sendable {
         self.focusField = focusField
         self.room = room
         self.icon = icon
+        self.helps = helps
+        self.live = live
+    }
+}
+
+nonisolated public struct SheetHelp: Codable, Hashable, Sendable {
+    public var item: UInt32
+    public var label: String
+    public var text: String
+
+    public init(item: UInt32, label: String, text: String) {
+        self.item = item
+        self.label = label
+        self.text = text
+    }
+}
+
+nonisolated public struct SheetValue: Codable, Hashable, Sendable {
+    public var item: UInt32
+    public var value: String
+
+    public init(item: UInt32, value: String) {
+        self.item = item
+        self.value = value
+    }
+}
+
+nonisolated public struct SheetState: Codable, Hashable, Sendable {
+    public var set: [SheetValue]
+    public var errors: [SheetValue]
+    public var hidden: [UInt32]
+    public var canConfirm: Bool
+    public var focus: UInt32?
+
+    public init(set: [SheetValue], errors: [SheetValue], hidden: [UInt32], canConfirm: Bool, focus: UInt32?) {
+        self.set = set
+        self.errors = errors
+        self.hidden = hidden
+        self.canConfirm = canConfirm
+        self.focus = focus
     }
 }
 
@@ -1469,6 +1511,7 @@ nonisolated public enum SheetItem: Codable, Hashable, Sendable {
     case toggle(title: String, on: Bool)
     case radios(label: String, groups: [SheetRadioGroup], follows: UInt32?, note: String)
     case heading(text: String)
+    case text(label: String, text: String)
 
     private enum CodingKeys: String, CodingKey {
         case type, autofill, enabledFor, follows, groups, inline, label, multiline, note, on, options, placeholder, required, secure, selected, text, title, titled
@@ -1487,6 +1530,8 @@ nonisolated public enum SheetItem: Codable, Hashable, Sendable {
             self = .radios(label: try container.decode(String.self, forKey: .label), groups: try container.decode([SheetRadioGroup].self, forKey: .groups), follows: try container.decodeIfPresent(UInt32.self, forKey: .follows), note: try container.decode(String.self, forKey: .note))
         case "heading":
             self = .heading(text: try container.decode(String.self, forKey: .text))
+        case "text":
+            self = .text(label: try container.decode(String.self, forKey: .label), text: try container.decode(String.self, forKey: .text))
         case let other:
             throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
         }
@@ -1525,6 +1570,10 @@ nonisolated public enum SheetItem: Codable, Hashable, Sendable {
             try container.encode(note, forKey: .note)
         case let .heading(text):
             try container.encode("heading", forKey: .type)
+            try container.encode(text, forKey: .text)
+        case let .text(label, text):
+            try container.encode("text", forKey: .type)
+            try container.encode(label, forKey: .label)
             try container.encode(text, forKey: .text)
         }
     }
@@ -3002,10 +3051,11 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
     case sidebar(action: SidebarAction)
     case run(command: Command)
     case answer(request: UInt64, choice: UInt32, values: [String])
+    case sheetChanged(request: UInt64, values: [String], edited: UInt32)
     case ping(sequence: UInt64)
 
     private enum CodingKeys: String, CodingKey {
-        case type, action, choice, client, code, command, deny, domain, engine, family, host, id, key, limited, megabytes, minutes, name, on, origin, pane, path, permission, points, profile, request, sequence, source, space, theme, values, zoom
+        case type, action, choice, client, code, command, deny, domain, edited, engine, family, host, id, key, limited, megabytes, minutes, name, on, origin, pane, path, permission, points, profile, request, sequence, source, space, theme, values, zoom
     }
 
     public init(from decoder: any Decoder) throws {
@@ -3163,6 +3213,8 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
             self = .run(command: try container.decode(Command.self, forKey: .command))
         case "answer":
             self = .answer(request: try container.decode(UInt64.self, forKey: .request), choice: try container.decode(UInt32.self, forKey: .choice), values: try container.decode([String].self, forKey: .values))
+        case "sheetChanged":
+            self = .sheetChanged(request: try container.decode(UInt64.self, forKey: .request), values: try container.decode([String].self, forKey: .values), edited: try container.decode(UInt32.self, forKey: .edited))
         case "ping":
             self = .ping(sequence: try container.decode(UInt64.self, forKey: .sequence))
         case let other:
@@ -3399,6 +3451,11 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
             try container.encode(request, forKey: .request)
             try container.encode(choice, forKey: .choice)
             try container.encode(values, forKey: .values)
+        case let .sheetChanged(request, values, edited):
+            try container.encode("sheetChanged", forKey: .type)
+            try container.encode(request, forKey: .request)
+            try container.encode(values, forKey: .values)
+            try container.encode(edited, forKey: .edited)
         case let .ping(sequence):
             try container.encode("ping", forKey: .type)
             try container.encode(sequence, forKey: .sequence)

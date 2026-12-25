@@ -379,6 +379,7 @@ fn perform(mtm: MainThreadMarker, controller: &WindowController, action: Action)
         | Action::Sidebar { .. }
         | Action::Run { .. }
         | Action::Answer { .. }
+        | Action::SheetChanged { .. }
         | Action::Ping { .. }
         | Action::TourContinue
         | Action::TourBack

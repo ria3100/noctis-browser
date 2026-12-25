@@ -48,6 +48,8 @@ spaces-delete-title = ¿Eliminar “{ $name }”?
 spaces-delete-description = Se cerrarán las pestañas y las terminales en ejecución de este espacio, y se eliminarán sus conversaciones y recetas. También se eliminará el perfil “{ $profile }”, con sus cookies, datos de sitios, historial y marcadores. La carpeta de trabajo se conserva. Esta acción no se puede deshacer.
 spaces-delete-description-keep-data = Se cerrarán las pestañas y las terminales en ejecución de este espacio, y se eliminarán sus conversaciones y recetas. Las cookies, los datos de sitios, el historial y los marcadores se conservan, porque otros espacios los comparten. La carpeta de trabajo se conserva. Esta acción no se puede deshacer.
 spaces-delete = Eliminar
+spaces-delete-changed-title = «{ $name }» no se ha eliminado
+spaces-delete-changed-message = Ha cambiado mientras decidías. Vuelve a eliminar para ver cómo está ahora.
 
 spaces-show-working-folder = Mostrar carpeta de trabajo en el Finder
 spaces-profile-menu = Perfil

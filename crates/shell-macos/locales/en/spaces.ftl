@@ -51,6 +51,8 @@ spaces-delete-title = Delete “{ $name }”?
 spaces-delete-description = The tabs in this space are closed, its running terminals quit, and its conversations and recipes are deleted. The profile “{ $profile }” is deleted too, with its cookies, site data, history and bookmarks. The working folder is kept. This cannot be undone.
 spaces-delete-description-keep-data = The tabs in this space are closed, its running terminals quit, and its conversations and recipes are deleted. Cookies, site data, history and bookmarks are kept, as other spaces share them. The working folder is kept. This cannot be undone.
 spaces-delete = Delete
+spaces-delete-changed-title = “{ $name }” was not deleted
+spaces-delete-changed-message = It changed while you were deciding. Delete it again to see it as it is now.
 
 spaces-show-working-folder = Show Working Folder in Finder
 spaces-profile-menu = Profile
