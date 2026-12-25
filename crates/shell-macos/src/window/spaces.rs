@@ -1314,7 +1314,8 @@ impl WindowController {
             }
             Edited::Space(_) => {}
             Edited::Profile(profile) => {
-                let fields = self.named_key_fields(&profile.name, &profile.key, "", true);
+                let mut fields = self.named_key_fields(&profile.name, &profile.key, "", true);
+                fields.key_follows_name = false;
                 push_named_key(
                     &mut rows,
                     &fields,
