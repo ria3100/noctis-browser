@@ -133,7 +133,7 @@ impl Pane {
     pub(crate) fn in_swift(self) -> bool {
         matches!(
             self,
-            Self::General | Self::Appearance | Self::Tabs | Self::Browsing
+            Self::General | Self::Appearance | Self::Tabs | Self::Browsing | Self::Terminal
         )
     }
 

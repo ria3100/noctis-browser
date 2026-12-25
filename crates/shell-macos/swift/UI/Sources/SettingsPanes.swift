@@ -12,7 +12,7 @@ enum SettingsPanes {
     /// Whether Swift draws `pane`; Rust's `Pane::in_swift` says the same.
     static func builtIn(_ pane: SettingsPane) -> Bool {
         switch pane {
-        case .general, .appearance, .tabs, .browsing: true
+        case .general, .appearance, .tabs, .browsing, .terminal: true
         default: false
         }
     }
@@ -23,6 +23,7 @@ enum SettingsPanes {
             .appearance: appearance(model),
             .tabs: tabs(model),
             .browsing: browsing(model),
+            .terminal: terminal(model),
         ]
     }
 
@@ -306,6 +307,109 @@ enum SettingsPanes {
         ]
     }
 
+    // MARK: Terminal
+
+    private static func terminal(_ model: SettingsModel) -> [SettingsSection] {
+        let snapshot = model.snapshot.terminal
+        let main = SettingsSectionKey(pane: .terminal, id: "terminal", heading: nil)
+        let appearance = SettingsSectionKey(pane: .terminal, id: "appearance", heading: L10n.settingsHeadingTerminalAppearance)
+        let behavior = SettingsSectionKey(pane: .terminal, id: "behavior", heading: L10n.settingsHeadingBehavior)
+        let themes: [(TerminalThemeChoice, String)] = [
+            (.system, L10n.settingsTerminalThemeSystem),
+            (.light, L10n.settingsTerminalThemeLight),
+            (.dark, L10n.settingsTerminalThemeDark),
+        ]
+        let points = { (size: UInt32) in size == 0 ? L10n.settingsTerminalFromGhostty : L10n.settingsTerminalPoints(size: Int(size)) }
+        let megabytes = { (size: UInt32) in size == 0 ? L10n.settingsTerminalFromGhostty : L10n.settingsTerminalMegabytes(size: Int(size)) }
+        let toggle = { (title: String, path: WritableKeyPath<SettingsSnapshot, Bool>, action: @escaping (Bool) -> Action) in
+            Toggle(title, isOn: binding(model, path, action: action)).formSwitch()
+        }
+        return [
+            SettingsSection(key: main, items: [
+                SettingsItem(
+                    "use",
+                    in: main,
+                    title: L10n.settingsUseTerminal,
+                    description: L10n.settingsUseTerminalNote,
+                    help: L10n.settingsUseTerminalDescription
+                ) {
+                    toggle(L10n.settingsUseTerminal, \.terminal.enabled) { .setTerminalEnabled(on: $0) }
+                },
+            ]),
+            SettingsSection(key: appearance, items: [
+                SettingsItem(
+                    "theme",
+                    in: appearance,
+                    title: L10n.settingsTerminalTheme,
+                    help: L10n.settingsTerminalThemeDescription,
+                    choices: themes.map(\.1)
+                ) {
+                    Picker(L10n.settingsTerminalTheme, selection: binding(model, \.terminal.theme) { .setTerminalTheme(theme: $0) }) {
+                        ForEach(themes, id: \.0) { theme, title in
+                            Text(title).tag(theme)
+                        }
+                    }
+                },
+                SettingsItem(
+                    "theme-name",
+                    in: appearance,
+                    title: L10n.settingsTerminalThemeName,
+                    help: L10n.settingsTerminalThemeNameDescription
+                ) {
+                    SavingField(L10n.settingsTerminalThemeName, value: snapshot.themeName) { model.rust.send(.setTerminalThemeName(name: $0)) }
+                },
+                SettingsItem("font", in: appearance, title: L10n.settingsTerminalFont) {
+                    SavingField(L10n.settingsTerminalFont, value: snapshot.fontFamily) { model.rust.send(.setTerminalFont(family: $0)) }
+                },
+                SettingsItem(
+                    "font-size",
+                    in: appearance,
+                    title: L10n.settingsTerminalFontSize,
+                    choices: snapshot.fontSizes.map(points)
+                ) {
+                    Picker(L10n.settingsTerminalFontSize, selection: binding(model, \.terminal.fontSize) { .setTerminalFontSize(points: $0) }) {
+                        ForEach(snapshot.fontSizes, id: \.self) { size in
+                            Text(points(size)).tag(size)
+                        }
+                    }
+                },
+            ]),
+            SettingsSection(key: behavior, items: [
+                SettingsItem(
+                    "scrollback",
+                    in: behavior,
+                    title: L10n.settingsTerminalScrollback,
+                    description: L10n.settingsTerminalScrollbackDescription,
+                    choices: snapshot.scrollbackSizes.map(megabytes)
+                ) {
+                    Picker(L10n.settingsTerminalScrollback, selection: binding(model, \.terminal.scrollbackMegabytes) { .setTerminalScrollback(megabytes: $0) }) {
+                        ForEach(snapshot.scrollbackSizes, id: \.self) { size in
+                            Text(megabytes(size)).tag(size)
+                        }
+                    }
+                },
+                SettingsItem("option-as-meta", in: behavior, title: L10n.settingsTerminalOptionAsMeta, help: L10n.settingsTerminalOptionAsMetaDescription) {
+                    toggle(L10n.settingsTerminalOptionAsMeta, \.terminal.optionAsMeta) { .setTerminalOptionAsMeta(on: $0) }
+                },
+                SettingsItem("notify", in: behavior, title: L10n.settingsTerminalNotify, help: L10n.settingsTerminalNotifyDescription) {
+                    toggle(L10n.settingsTerminalNotify, \.terminal.notifyFinished) { .setTerminalNotify(on: $0) }
+                },
+                SettingsItem(
+                    "restore-content",
+                    in: behavior,
+                    title: L10n.settingsTerminalRestoreContent,
+                    description: L10n.settingsTerminalRestoreContentNote,
+                    help: L10n.settingsTerminalRestoreContentDescription
+                ) {
+                    toggle(L10n.settingsTerminalRestoreContent, \.terminal.restoreContent) { .setTerminalRestoreContent(on: $0) }
+                },
+                SettingsItem("prevent-sleep", in: behavior, title: L10n.settingsTerminalPreventSleep, help: L10n.settingsTerminalPreventSleepDescription) {
+                    toggle(L10n.settingsTerminalPreventSleep, \.terminal.preventSleep) { .setTerminalPreventSleep(on: $0) }
+                },
+            ]),
+        ]
+    }
+
     /// A control's value in the snapshot: set at once there, and sent to Rust as `action`.
     private static func binding<Value>(
         _ model: SettingsModel,
@@ -318,5 +422,31 @@ enum SettingsPanes {
             model.snapshot[keyPath: path] = value
             model.rust.send(action(value))
         }
+    }
+}
+
+/// A form field that saves on Return or when it loses focus; empty shows that the Ghostty config's
+/// value is kept. It takes Rust's value again whenever that changes.
+private struct SavingField: View {
+    let label: String
+    let value: String
+    let save: (String) -> Void
+    @State private var text: String
+
+    init(_ label: String, value: String, save: @escaping (String) -> Void) {
+        self.label = label
+        self.value = value
+        self.save = save
+        _text = State(initialValue: value)
+    }
+
+    var body: some View {
+        InputField(label, text: $text, placeholder: L10n.settingsTerminalFromGhostty, onSubmit: commit, onEndEditing: commit)
+            .frame(width: Sizing.formField)
+            .onChange(of: value) { _, newValue in text = newValue }
+    }
+
+    private func commit() {
+        if text != value { save(text) }
     }
 }

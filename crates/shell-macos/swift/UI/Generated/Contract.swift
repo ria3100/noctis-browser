@@ -118,6 +118,36 @@ nonisolated public struct BrowsingSnapshot: Codable, Hashable, Sendable {
     }
 }
 
+nonisolated public struct TerminalSnapshot: Codable, Hashable, Sendable {
+    public var enabled: Bool
+    public var theme: TerminalThemeChoice
+    public var themeName: String
+    public var fontFamily: String
+    public var fontSize: UInt32
+    public var fontSizes: [UInt32]
+    public var scrollbackMegabytes: UInt32
+    public var scrollbackSizes: [UInt32]
+    public var optionAsMeta: Bool
+    public var notifyFinished: Bool
+    public var restoreContent: Bool
+    public var preventSleep: Bool
+
+    public init(enabled: Bool, theme: TerminalThemeChoice, themeName: String, fontFamily: String, fontSize: UInt32, fontSizes: [UInt32], scrollbackMegabytes: UInt32, scrollbackSizes: [UInt32], optionAsMeta: Bool, notifyFinished: Bool, restoreContent: Bool, preventSleep: Bool) {
+        self.enabled = enabled
+        self.theme = theme
+        self.themeName = themeName
+        self.fontFamily = fontFamily
+        self.fontSize = fontSize
+        self.fontSizes = fontSizes
+        self.scrollbackMegabytes = scrollbackMegabytes
+        self.scrollbackSizes = scrollbackSizes
+        self.optionAsMeta = optionAsMeta
+        self.notifyFinished = notifyFinished
+        self.restoreContent = restoreContent
+        self.preventSleep = preventSleep
+    }
+}
+
 nonisolated public struct SettingsReveal: Codable, Hashable, Sendable {
     public var section: String
     public var nonce: UInt64
@@ -136,8 +166,9 @@ nonisolated public struct SettingsSnapshot: Codable, Hashable, Sendable {
     public var appearance: AppearanceSnapshot
     public var tabs: TabsSnapshot
     public var browsing: BrowsingSnapshot
+    public var terminal: TerminalSnapshot
 
-    public init(pane: SettingsPane, navWidth: Double, reveal: SettingsReveal?, general: GeneralSnapshot, appearance: AppearanceSnapshot, tabs: TabsSnapshot, browsing: BrowsingSnapshot) {
+    public init(pane: SettingsPane, navWidth: Double, reveal: SettingsReveal?, general: GeneralSnapshot, appearance: AppearanceSnapshot, tabs: TabsSnapshot, browsing: BrowsingSnapshot, terminal: TerminalSnapshot) {
         self.pane = pane
         self.navWidth = navWidth
         self.reveal = reveal
@@ -145,6 +176,7 @@ nonisolated public struct SettingsSnapshot: Codable, Hashable, Sendable {
         self.appearance = appearance
         self.tabs = tabs
         self.browsing = browsing
+        self.terminal = terminal
     }
 }
 
@@ -423,6 +455,42 @@ nonisolated public enum SettingsPane: Codable, Hashable, Sendable {
     }
 }
 
+nonisolated public enum TerminalThemeChoice: Codable, Hashable, Sendable {
+    case system
+    case light
+    case dark
+
+    private enum CodingKeys: String, CodingKey {
+        case type
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .type) {
+        case "system":
+            self = .system
+        case "light":
+            self = .light
+        case "dark":
+            self = .dark
+        case let other:
+            throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .system:
+            try container.encode("system", forKey: .type)
+        case .light:
+            try container.encode("light", forKey: .type)
+        case .dark:
+            try container.encode("dark", forKey: .type)
+        }
+    }
+}
+
 nonisolated public enum TranslationEngineChoice: Codable, Hashable, Sendable {
     case system
     case claudeCode
@@ -511,6 +579,16 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
     case setTranslationModel(id: String)
     case setDefaultZoom(zoom: Double)
     case setAutoPictureInPicture(on: Bool)
+    case setTerminalEnabled(on: Bool)
+    case setTerminalTheme(theme: TerminalThemeChoice)
+    case setTerminalThemeName(name: String)
+    case setTerminalFont(family: String)
+    case setTerminalFontSize(points: UInt32)
+    case setTerminalScrollback(megabytes: UInt32)
+    case setTerminalOptionAsMeta(on: Bool)
+    case setTerminalNotify(on: Bool)
+    case setTerminalRestoreContent(on: Bool)
+    case setTerminalPreventSleep(on: Bool)
     case makeDefaultBrowser
     case setLanguage(code: String?)
     case restart
@@ -521,7 +599,7 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
     case ping(sequence: UInt64)
 
     private enum CodingKeys: String, CodingKey {
-        case type, choice, code, command, engine, id, key, minutes, on, pane, request, sequence, theme, zoom
+        case type, choice, code, command, engine, family, id, key, megabytes, minutes, name, on, pane, points, request, sequence, theme, zoom
     }
 
     public init(from decoder: any Decoder) throws {
@@ -557,6 +635,26 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
             self = .setDefaultZoom(zoom: try container.decode(Double.self, forKey: .zoom))
         case "setAutoPictureInPicture":
             self = .setAutoPictureInPicture(on: try container.decode(Bool.self, forKey: .on))
+        case "setTerminalEnabled":
+            self = .setTerminalEnabled(on: try container.decode(Bool.self, forKey: .on))
+        case "setTerminalTheme":
+            self = .setTerminalTheme(theme: try container.decode(TerminalThemeChoice.self, forKey: .theme))
+        case "setTerminalThemeName":
+            self = .setTerminalThemeName(name: try container.decode(String.self, forKey: .name))
+        case "setTerminalFont":
+            self = .setTerminalFont(family: try container.decode(String.self, forKey: .family))
+        case "setTerminalFontSize":
+            self = .setTerminalFontSize(points: try container.decode(UInt32.self, forKey: .points))
+        case "setTerminalScrollback":
+            self = .setTerminalScrollback(megabytes: try container.decode(UInt32.self, forKey: .megabytes))
+        case "setTerminalOptionAsMeta":
+            self = .setTerminalOptionAsMeta(on: try container.decode(Bool.self, forKey: .on))
+        case "setTerminalNotify":
+            self = .setTerminalNotify(on: try container.decode(Bool.self, forKey: .on))
+        case "setTerminalRestoreContent":
+            self = .setTerminalRestoreContent(on: try container.decode(Bool.self, forKey: .on))
+        case "setTerminalPreventSleep":
+            self = .setTerminalPreventSleep(on: try container.decode(Bool.self, forKey: .on))
         case "makeDefaultBrowser":
             self = .makeDefaultBrowser
         case "setLanguage":
@@ -622,6 +720,36 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
             try container.encode(zoom, forKey: .zoom)
         case let .setAutoPictureInPicture(on):
             try container.encode("setAutoPictureInPicture", forKey: .type)
+            try container.encode(on, forKey: .on)
+        case let .setTerminalEnabled(on):
+            try container.encode("setTerminalEnabled", forKey: .type)
+            try container.encode(on, forKey: .on)
+        case let .setTerminalTheme(theme):
+            try container.encode("setTerminalTheme", forKey: .type)
+            try container.encode(theme, forKey: .theme)
+        case let .setTerminalThemeName(name):
+            try container.encode("setTerminalThemeName", forKey: .type)
+            try container.encode(name, forKey: .name)
+        case let .setTerminalFont(family):
+            try container.encode("setTerminalFont", forKey: .type)
+            try container.encode(family, forKey: .family)
+        case let .setTerminalFontSize(points):
+            try container.encode("setTerminalFontSize", forKey: .type)
+            try container.encode(points, forKey: .points)
+        case let .setTerminalScrollback(megabytes):
+            try container.encode("setTerminalScrollback", forKey: .type)
+            try container.encode(megabytes, forKey: .megabytes)
+        case let .setTerminalOptionAsMeta(on):
+            try container.encode("setTerminalOptionAsMeta", forKey: .type)
+            try container.encode(on, forKey: .on)
+        case let .setTerminalNotify(on):
+            try container.encode("setTerminalNotify", forKey: .type)
+            try container.encode(on, forKey: .on)
+        case let .setTerminalRestoreContent(on):
+            try container.encode("setTerminalRestoreContent", forKey: .type)
+            try container.encode(on, forKey: .on)
+        case let .setTerminalPreventSleep(on):
+            try container.encode("setTerminalPreventSleep", forKey: .type)
             try container.encode(on, forKey: .on)
         case .makeDefaultBrowser:
             try container.encode("makeDefaultBrowser", forKey: .type)

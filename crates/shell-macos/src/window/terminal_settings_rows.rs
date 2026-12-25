@@ -186,44 +186,32 @@ fn is_on(sender: &NSSwitch) -> bool {
 
 pub(super) fn theme_changed(sender: &NSPopUpButton) {
     if let Some(&theme) = Theme::ALL.get(index(sender)) {
-        settings::set_theme(theme);
-        crate::terminal::apply_settings();
+        set_theme(theme);
     }
 }
 
 pub(super) fn theme_name_changed(sender: &NSTextField) {
-    let value = sender.stringValue().to_string();
-    if value.trim() != settings::theme_name() {
-        settings::set_theme_name(&value);
-        crate::terminal::apply_settings();
-    }
+    set_theme_name(&sender.stringValue().to_string());
 }
 
 pub(super) fn font_changed(sender: &NSTextField) {
-    let value = sender.stringValue().to_string();
-    if value.trim() != settings::font_family() {
-        settings::set_font_family(&value);
-        crate::terminal::apply_settings();
-    }
+    set_font_family(&sender.stringValue().to_string());
 }
 
 pub(super) fn font_size_changed(sender: &NSPopUpButton) {
     if let Some(&size) = FONT_SIZES.get(index(sender)) {
-        settings::set_font_size(size);
-        crate::terminal::apply_settings();
+        set_font_size(size);
     }
 }
 
 pub(super) fn scrollback_changed(sender: &NSPopUpButton) {
     if let Some(&size) = SCROLLBACK_SIZES.get(index(sender)) {
-        settings::set_scrollback_megabytes(size);
-        crate::terminal::apply_settings();
+        set_scrollback(size);
     }
 }
 
 pub(super) fn option_as_meta_changed(sender: &NSSwitch) {
-    settings::set_option_as_meta(is_on(sender));
-    crate::terminal::apply_settings();
+    set_option_as_meta(is_on(sender));
 }
 
 pub(super) fn notify_changed(sender: &NSSwitch) {
@@ -231,13 +219,64 @@ pub(super) fn notify_changed(sender: &NSSwitch) {
 }
 
 pub(super) fn restore_content_changed(sender: &NSSwitch) {
-    settings::set_restore_content(is_on(sender));
-    if !is_on(sender) {
+    set_restore_content(is_on(sender));
+}
+
+pub(super) fn prevent_sleep_changed(sender: &NSSwitch) {
+    set_prevent_sleep(is_on(sender));
+}
+
+// The changes, from either settings screen; each applies to open terminals at once.
+
+pub(crate) fn set_theme(theme: Theme) {
+    settings::set_theme(theme);
+    crate::terminal::apply_settings();
+}
+
+pub(crate) fn set_theme_name(value: &str) {
+    if value.trim() != settings::theme_name() {
+        settings::set_theme_name(value);
+        crate::terminal::apply_settings();
+    }
+}
+
+pub(crate) fn set_font_family(value: &str) {
+    if value.trim() != settings::font_family() {
+        settings::set_font_family(value);
+        crate::terminal::apply_settings();
+    }
+}
+
+/// Ignores sizes that are not one of `FONT_SIZES`.
+pub(crate) fn set_font_size(size: u32) {
+    if FONT_SIZES.contains(&size) {
+        settings::set_font_size(size);
+        crate::terminal::apply_settings();
+    }
+}
+
+/// Ignores sizes that are not one of `SCROLLBACK_SIZES`.
+pub(crate) fn set_scrollback(megabytes: u32) {
+    if SCROLLBACK_SIZES.contains(&megabytes) {
+        settings::set_scrollback_megabytes(megabytes);
+        crate::terminal::apply_settings();
+    }
+}
+
+pub(crate) fn set_option_as_meta(on: bool) {
+    settings::set_option_as_meta(on);
+    crate::terminal::apply_settings();
+}
+
+/// Turning it off also removes what was saved.
+pub(crate) fn set_restore_content(on: bool) {
+    settings::set_restore_content(on);
+    if !on {
         crate::terminal_restore::remove_saved();
     }
 }
 
-pub(super) fn prevent_sleep_changed(sender: &NSSwitch) {
-    settings::set_prevent_sleep(is_on(sender));
+pub(crate) fn set_prevent_sleep(on: bool) {
+    settings::set_prevent_sleep(on);
     crate::sleep_guard::refresh();
 }

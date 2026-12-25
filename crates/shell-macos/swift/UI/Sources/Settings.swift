@@ -79,7 +79,7 @@ struct SettingsItem: Identifiable {
     ) {
         id = "\(section.pane)/\(section.id)/\(key)"
         pane = section.pane
-        heading = section.heading
+        heading = section.heading ?? section.pane.title
         self.title = title
         self.description = description
         self.help = help
@@ -104,7 +104,8 @@ struct SettingsItem: Identifiable {
 struct SettingsSectionKey {
     let pane: SettingsPane
     let id: String
-    let heading: String
+    /// None for a pane's first section when it needs no heading.
+    let heading: String?
 }
 
 struct SettingsSection: Identifiable {

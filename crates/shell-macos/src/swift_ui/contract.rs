@@ -286,6 +286,22 @@ contract! {
         auto_picture_in_picture: bool,
     }
 
+    struct TerminalSnapshot {
+        enabled: bool,
+        theme: TerminalThemeChoice,
+        /// Empty leaves the Ghostty config's, as do the zero sizes below.
+        theme_name: String,
+        font_family: String,
+        font_size: u32,
+        font_sizes: Vec<u32>,
+        scrollback_megabytes: u32,
+        scrollback_sizes: Vec<u32>,
+        option_as_meta: bool,
+        notify_finished: bool,
+        restore_content: bool,
+        prevent_sleep: bool,
+    }
+
     /// Scrolls to a section of the shown pane (a `noctis://settings/<pane>#<section>` link).
     /// `nonce` changes for each request, so the same section can be revealed again.
     struct SettingsReveal {
@@ -303,6 +319,7 @@ contract! {
         appearance: AppearanceSnapshot,
         tabs: TabsSnapshot,
         browsing: BrowsingSnapshot,
+        terminal: TerminalSnapshot,
     }
     }
 
@@ -362,6 +379,12 @@ contract! {
         SitePermissions,
     }
 
+    enum TerminalThemeChoice {
+        System,
+        Light,
+        Dark,
+    }
+
     enum TranslationEngineChoice {
         System,
         ClaudeCode,
@@ -391,6 +414,16 @@ contract! {
         SetTranslationModel { id: String },
         SetDefaultZoom { zoom: f64 },
         SetAutoPictureInPicture { on: bool },
+        SetTerminalEnabled { on: bool },
+        SetTerminalTheme { theme: TerminalThemeChoice },
+        SetTerminalThemeName { name: String },
+        SetTerminalFont { family: String },
+        SetTerminalFontSize { points: u32 },
+        SetTerminalScrollback { megabytes: u32 },
+        SetTerminalOptionAsMeta { on: bool },
+        SetTerminalNotify { on: bool },
+        SetTerminalRestoreContent { on: bool },
+        SetTerminalPreventSleep { on: bool },
         MakeDefaultBrowser,
         SetLanguage { code: Option<String> },
         Restart,

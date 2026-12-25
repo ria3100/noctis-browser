@@ -82,7 +82,7 @@ mod tabs;
 pub(crate) mod terminal_attention;
 pub(crate) mod terminal_close;
 mod terminal_notify;
-mod terminal_settings_rows;
+pub(crate) mod terminal_settings_rows;
 mod terminal_strip;
 pub(crate) mod terminals;
 mod toolbar;

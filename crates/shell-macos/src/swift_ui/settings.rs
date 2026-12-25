@@ -14,11 +14,13 @@ use objc2::rc::Weak;
 use super::contract::{
     Action, AppearanceSnapshot, BrowsingSnapshot, GeneralSnapshot, LanguageChoice, ModelChoice,
     SearchEngineChoice, SettingsPane, SettingsReveal, SettingsSnapshot, SiteZoom, TabsSnapshot,
-    ThemeChoice, TranslationEngineChoice,
+    TerminalSnapshot, TerminalThemeChoice, ThemeChoice, TranslationEngineChoice,
 };
 use super::{CommandOwner, SwiftView, ffi, make_view, register_view};
+use crate::terminal_settings::{self, FONT_SIZES, SCROLLBACK_SIZES};
 use crate::window::settings::{self, Theme, TranslationEngine};
 use crate::window::settings_window::Pane;
+use crate::window::terminal_settings_rows as terminal_rows;
 use crate::window::{
     WindowController, all_controllers, picture_in_picture, site_stacks, site_zoom, tab_sleep,
 };
@@ -48,6 +50,28 @@ pub(crate) fn snapshot(
         },
         tabs: tabs(),
         browsing: browsing(),
+        terminal: terminal(),
+    }
+}
+
+fn terminal() -> TerminalSnapshot {
+    TerminalSnapshot {
+        enabled: settings::terminal_enabled(),
+        theme: match terminal_settings::theme() {
+            terminal_settings::Theme::System => TerminalThemeChoice::System,
+            terminal_settings::Theme::Light => TerminalThemeChoice::Light,
+            terminal_settings::Theme::Dark => TerminalThemeChoice::Dark,
+        },
+        theme_name: terminal_settings::theme_name(),
+        font_family: terminal_settings::font_family(),
+        font_size: terminal_settings::font_size(),
+        font_sizes: FONT_SIZES.to_vec(),
+        scrollback_megabytes: terminal_settings::scrollback_megabytes(),
+        scrollback_sizes: SCROLLBACK_SIZES.to_vec(),
+        option_as_meta: terminal_settings::option_as_meta(),
+        notify_finished: terminal_settings::notify_finished(),
+        restore_content: terminal_settings::restore_content(),
+        prevent_sleep: terminal_settings::prevent_sleep(),
     }
 }
 
@@ -218,6 +242,31 @@ fn perform(mtm: MainThreadMarker, controller: &WindowController, action: Action)
             settings::set_new_tab_opens_agent(on);
             refresh_all();
         }
+        Action::SetSearchEngine { .. }
+        | Action::SetSearchSuggestions { .. }
+        | Action::ChooseDownloadFolder
+        | Action::SetAskWhereToSave { .. }
+        | Action::SetTranslationEngine { .. }
+        | Action::SetTranslationModel { .. }
+        | Action::SetDefaultZoom { .. }
+        | Action::SetAutoPictureInPicture { .. } => perform_browsing(controller, action),
+        Action::SetTerminalEnabled { .. }
+        | Action::SetTerminalTheme { .. }
+        | Action::SetTerminalThemeName { .. }
+        | Action::SetTerminalFont { .. }
+        | Action::SetTerminalFontSize { .. }
+        | Action::SetTerminalScrollback { .. }
+        | Action::SetTerminalOptionAsMeta { .. }
+        | Action::SetTerminalNotify { .. }
+        | Action::SetTerminalRestoreContent { .. }
+        | Action::SetTerminalPreventSleep { .. } => perform_terminal(mtm, action),
+        // The bridge runs commands in the view's window and answers requests itself.
+        Action::Run { .. } | Action::Answer { .. } | Action::Ping { .. } => {}
+    }
+}
+
+fn perform_browsing(controller: &WindowController, action: Action) {
+    match action {
         Action::SetSearchEngine { key } => {
             if let Some(engine) = noctis_core::SearchEngine::ALL
                 .iter()
@@ -262,8 +311,59 @@ fn perform(mtm: MainThreadMarker, controller: &WindowController, action: Action)
             picture_in_picture::set_auto_enabled(on);
             refresh_all();
         }
-        // The bridge runs commands in the view's window and answers requests itself.
-        Action::Run { .. } | Action::Answer { .. } | Action::Ping { .. } => {}
+        _ => {}
+    }
+}
+
+fn perform_terminal(mtm: MainThreadMarker, action: Action) {
+    match action {
+        Action::SetTerminalEnabled { on } => {
+            if on || crate::window::terminal_close::terminal_may_turn_off(mtm) {
+                settings::set_terminal_enabled(on);
+            }
+            refresh_all();
+        }
+        Action::SetTerminalTheme { theme } => {
+            terminal_rows::set_theme(match theme {
+                TerminalThemeChoice::System => terminal_settings::Theme::System,
+                TerminalThemeChoice::Light => terminal_settings::Theme::Light,
+                TerminalThemeChoice::Dark => terminal_settings::Theme::Dark,
+            });
+            refresh_all();
+        }
+        Action::SetTerminalThemeName { name } => {
+            terminal_rows::set_theme_name(&name);
+            refresh_all();
+        }
+        Action::SetTerminalFont { family } => {
+            terminal_rows::set_font_family(&family);
+            refresh_all();
+        }
+        Action::SetTerminalFontSize { points } => {
+            terminal_rows::set_font_size(points);
+            refresh_all();
+        }
+        Action::SetTerminalScrollback { megabytes } => {
+            terminal_rows::set_scrollback(megabytes);
+            refresh_all();
+        }
+        Action::SetTerminalOptionAsMeta { on } => {
+            terminal_rows::set_option_as_meta(on);
+            refresh_all();
+        }
+        Action::SetTerminalNotify { on } => {
+            terminal_settings::set_notify_finished(on);
+            refresh_all();
+        }
+        Action::SetTerminalRestoreContent { on } => {
+            terminal_rows::set_restore_content(on);
+            refresh_all();
+        }
+        Action::SetTerminalPreventSleep { on } => {
+            terminal_rows::set_prevent_sleep(on);
+            refresh_all();
+        }
+        _ => {}
     }
 }
 
@@ -320,6 +420,20 @@ pub(crate) fn sample_snapshot() -> SettingsSnapshot {
                 zoom: 1.25,
             }],
             auto_picture_in_picture: false,
+        },
+        terminal: TerminalSnapshot {
+            enabled: true,
+            theme: TerminalThemeChoice::System,
+            theme_name: String::new(),
+            font_family: "Menlo".to_owned(),
+            font_size: 0,
+            font_sizes: FONT_SIZES.to_vec(),
+            scrollback_megabytes: 10,
+            scrollback_sizes: SCROLLBACK_SIZES.to_vec(),
+            option_as_meta: true,
+            notify_finished: false,
+            restore_content: true,
+            prevent_sleep: false,
         },
     }
 }
