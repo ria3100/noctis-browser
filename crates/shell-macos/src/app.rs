@@ -293,12 +293,17 @@ define_class!(
         }
 
         /// No new windows while the first-launch tour is shown; the browser window opens after it.
+        /// Commands are validated by the window they are forwarded to, and are off without one.
         #[unsafe(method(validateMenuItem:))]
         fn validate_menu_item(&self, item: &objc2_app_kit::NSMenuItem) -> bool {
             let opens_window = [sel!(newWindow:), sel!(newPrivateWindow:)]
                 .iter()
                 .any(|a| item.action() == Some(*a));
-            !(opens_window && crate::tour::first_launch_active())
+            if item.action() == Some(sel!(performCommand:)) {
+                front_controller().is_some_and(|c| c.validate_command_item(item))
+            } else {
+                !(opens_window && crate::tour::first_launch_active())
+            }
         }
 
         /// Routes menu actions (⌘T etc.) to the front browser window even when a history or settings
