@@ -61,7 +61,14 @@ public struct TextInput: NSViewRepresentable {
 
     public func updateNSView(_ field: NSTextField, context: Context) {
         context.coordinator.parent = self
-        field.isEnabled = enabled
+        // A disabled NSTextField draws its value fainter than the placeholder; the field stays
+        // enabled and stops taking input instead, and the container dims both alike.
+        field.isEditable = enabled
+        field.isSelectable = enabled
+        field.setAccessibilityEnabled(enabled)
+        if !enabled, field.currentEditor() != nil {
+            field.window?.makeFirstResponder(nil)
+        }
         apply(to: field, coordinator: context.coordinator)
         // The text is left alone while an input method is composing, so the marked text survives.
         let composing = (field.currentEditor() as? NSTextView)?.hasMarkedText() ?? false
