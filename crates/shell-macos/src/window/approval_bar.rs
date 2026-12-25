@@ -36,6 +36,10 @@ const SYMBOL: &str = "hand.raised.fill";
 /// Seconds the buttons ignore clicks after a confirmation appears in the bar, so a click meant
 /// for the previous one (or for the page) cannot answer it unseen.
 const INPUT_DELAY: f64 = 0.6;
+const _: () = assert!(
+    INPUT_DELAY >= 0.5,
+    "a click meant for the page must not answer"
+);
 
 /// A confirmation waiting for an answer, for the tab the action targets.
 struct Pending {
@@ -388,16 +392,5 @@ fn make(mtm: MainThreadMarker, target: &WindowController) -> ApprovalBar {
         shown: Rc::new(RefCell::new(None)),
         per_site: Cell::new(false),
         cut_off: Cell::new(false),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn the_buttons_wait_before_taking_a_click() {
-        assert!(
-            super::INPUT_DELAY >= 0.5,
-            "a click meant for the page must not answer"
-        );
     }
 }
