@@ -244,6 +244,8 @@ pub(crate) struct SettingsUi {
     lines: RefCell<Vec<(String, String, Retained<NSView>)>>,
     /// Whether the filter list section shows each list.
     filter_list_details: Cell<bool>,
+    /// The shown pane's SwiftUI view, with `NOCTIS_SWIFT_UI=1`.
+    swift_pane: RefCell<Option<crate::swift_ui::SwiftView>>,
 }
 
 /// The site permissions pane: title, defaults card and table.
@@ -417,6 +419,7 @@ impl WindowController {
             sections: RefCell::new(Vec::new()),
             lines: RefCell::new(Vec::new()),
             filter_list_details: Cell::new(false),
+            swift_pane: RefCell::new(None),
         }
     }
 
@@ -704,6 +707,12 @@ impl WindowController {
         if !self.settings_visible() || ui.pane.get() != pane || ui.search_state.is_active() {
             return;
         }
+        if pane == Pane::General
+            && let Some(swift) = ui.swift_pane.borrow().as_ref()
+        {
+            swift.update(&crate::swift_ui::general::snapshot());
+            return;
+        }
         let origin = ui.scroll.contentView().bounds().origin;
         self.show_settings_pane(pane);
         ui.document.layoutSubtreeIfNeeded();
@@ -744,6 +753,16 @@ impl WindowController {
             page.holder.setHidden(true);
         }
         let stack = self.settings_pane_stack(&pane.title());
+        ui.swift_pane.replace(None);
+        if pane == Pane::General
+            && crate::swift_ui::enabled()
+            && let Some(swift) = crate::swift_ui::general::make(self.mtm())
+        {
+            Self::add_settings_card(&stack, &swift.view);
+            ui.swift_pane.replace(Some(swift));
+            Self::show_settings_document(ui, &stack);
+            return;
+        }
         for section in self.settings_sections(pane) {
             let view = self.settings_section_view(&section);
             Self::add_settings_card(&stack, &view);

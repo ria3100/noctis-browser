@@ -1,0 +1,4 @@
+module NoctisUIBridge {
+    header "noctis_ui.h"
+    export *
+}

@@ -47,6 +47,7 @@ mod site_permissions_window;
 mod sleep_guard;
 mod space;
 mod suggestions;
+mod swift_ui;
 mod swipe;
 mod swipe_shadow;
 mod terminal;
