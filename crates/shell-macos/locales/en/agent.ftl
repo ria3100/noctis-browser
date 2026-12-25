@@ -266,6 +266,7 @@ agent-client-create-space = Create a Space for Agents ({ $space })
 agent-client-create-space-note = Keeps them apart from your own tabs. Sign-ins are shared with the other spaces of the same profile.
 agent-client-space-failed-title = “{ $name }” was not connected
 agent-client-space-failed-message = The space for the connection could not be created or saved. Connect again to choose once more.
+agent-client-changed-message = The program or the spaces changed while you were choosing. Connect again to choose once more.
 agent-client-create-connect-message =
     { $path }
 

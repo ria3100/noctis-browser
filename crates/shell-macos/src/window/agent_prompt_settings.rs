@@ -64,6 +64,89 @@ fn delete_prompt(id: &str) {
     }
 }
 
+/// The quick prompt the editor's texts and chosen indices describe; `None` if the name or text
+/// is empty. Its ID is new: saving an edit keeps the old one.
+fn prompt_from(name: &str, text: &str, target: usize, delivery: usize) -> Option<QuickPrompt> {
+    let (name, text) = (name.trim(), text.trim());
+    if name.is_empty() || text.is_empty() {
+        return None;
+    }
+    Some(QuickPrompt {
+        id: agent_prompts::new_id(),
+        name: name.to_owned(),
+        text: text.to_owned(),
+        target: PromptTarget::ALL
+            .get(target)
+            .copied()
+            .unwrap_or(PromptTarget::Page),
+        delivery: PromptDelivery::ALL
+            .get(delivery)
+            .copied()
+            .unwrap_or(PromptDelivery::Send),
+    })
+}
+
+/// The editor as a sheet with a form; `prompt_reply` reads its answer.
+fn editor_confirmation(title: &str, confirm: &str, prompt: &QuickPrompt) -> Confirmation {
+    Confirmation::new(
+        Kind::Plain,
+        title.to_owned(),
+        confirm.to_owned(),
+        tr!("agent-cancel"),
+    )
+    .message(tr!("agent-prompts-editor-message"))
+    .columns()
+    .field(
+        tr!("agent-prompts-name-label"),
+        prompt.name.clone(),
+        tr!("agent-prompts-name-placeholder"),
+    )
+    .titled()
+    .required()
+    .multiline_field(
+        tr!("agent-prompts-text-label"),
+        prompt.text.clone(),
+        tr!("agent-prompts-text-placeholder"),
+    )
+    .required()
+    .choice(
+        tr!("agent-prompts-target-label"),
+        PromptTarget::ALL
+            .map(PromptTarget::title)
+            .iter()
+            .map(ToString::to_string)
+            .collect(),
+        PromptTarget::ALL
+            .iter()
+            .position(|t| *t == prompt.target)
+            .unwrap_or(0),
+    )
+    .choice(
+        tr!("agent-prompts-delivery-label"),
+        PromptDelivery::ALL
+            .map(PromptDelivery::title)
+            .iter()
+            .map(ToString::to_string)
+            .collect(),
+        PromptDelivery::ALL
+            .iter()
+            .position(|d| *d == prompt.delivery)
+            .unwrap_or(0),
+    )
+}
+
+/// The quick prompt of a confirmed `editor_confirmation`.
+fn prompt_reply(reply: &crate::sheet::Reply) -> Option<QuickPrompt> {
+    let ([name, text], [target, delivery]) = (reply.texts.as_slice(), reply.choices.as_slice())
+    else {
+        return None;
+    };
+    reply
+        .confirmed
+        .then(|| prompt_from(name, text, *target, *delivery))
+        .flatten()
+}
+
 struct EditorFields {
     form: Retained<NSView>,
     name: Retained<NSTextField>,
@@ -281,6 +364,15 @@ impl WindowController {
         prompt: &QuickPrompt,
         done: impl Fn(QuickPrompt) + 'static,
     ) {
+        if crate::swift_ui::enabled() {
+            let confirmation = editor_confirmation(title, confirm, prompt);
+            self.confirm(&confirmation, move |reply| {
+                if let Some(prompt) = prompt_reply(&reply) {
+                    done(prompt);
+                }
+            });
+            return;
+        }
         let mtm = self.mtm();
         let alert = NSAlert::new(mtm);
         alert.setAlertStyle(NSAlertStyle::Informational);
@@ -305,25 +397,17 @@ impl WindowController {
             if response != NSAlertFirstButtonReturn {
                 return;
             }
-            let name = name.stringValue().to_string().trim().to_owned();
-            if name.is_empty() || text.stringValue().to_string().trim().is_empty() {
-                return;
-            }
             let index =
                 |popup: &NSPopUpButton| usize::try_from(popup.indexOfSelectedItem()).unwrap_or(0);
-            done(QuickPrompt {
-                id: agent_prompts::new_id(),
-                name,
-                text: text.stringValue().to_string().trim().to_owned(),
-                target: PromptTarget::ALL
-                    .get(index(&target))
-                    .copied()
-                    .unwrap_or(PromptTarget::Page),
-                delivery: PromptDelivery::ALL
-                    .get(index(&delivery))
-                    .copied()
-                    .unwrap_or(PromptDelivery::Send),
-            });
+            let saved = prompt_from(
+                &name.stringValue().to_string(),
+                &text.stringValue().to_string(),
+                index(&target),
+                index(&delivery),
+            );
+            if let Some(saved) = saved {
+                done(saved);
+            }
         });
     }
 }
@@ -442,7 +526,10 @@ fn delete_confirmation(title: &str, message: &str) -> Confirmation {
 
 #[cfg(test)]
 mod tests {
-    use super::{delete_confirmation, truncate};
+    use super::{
+        PromptDelivery, PromptTarget, delete_confirmation, editor_confirmation, prompt_from,
+        prompt_reply, truncate,
+    };
     use crate::sheet::Kind;
 
     #[test]
@@ -451,6 +538,30 @@ mod tests {
         assert_eq!(c.kind, Kind::Destructive);
         assert!(c.title.contains("Daily news"), "{}", c.title);
         assert_eq!(c.message, "m");
+    }
+
+    #[test]
+    fn the_editor_sheet_answers_with_the_prompt_and_needs_a_name_and_a_text() {
+        let current = prompt_from("Name", "Text", 1, 1).unwrap();
+        let c = editor_confirmation("t", "c", &current);
+        let fields = c.fields();
+        assert!(fields.iter().all(|f| f.required && f.titled));
+        assert!(!fields[0].multiline && fields[1].multiline);
+        let reply = |texts: [&str; 2]| crate::sheet::Reply {
+            confirmed: true,
+            texts: texts.map(str::to_owned).to_vec(),
+            choices: vec![1, 1],
+            ..Default::default()
+        };
+        let saved = prompt_reply(&reply([" New ", "a\nb\n"])).unwrap();
+        assert_eq!((saved.name.as_str(), saved.text.as_str()), ("New", "a\nb"));
+        assert_eq!(
+            (saved.target, saved.delivery),
+            (PromptTarget::ALL[1], PromptDelivery::ALL[1])
+        );
+        assert!(prompt_reply(&reply(["", "x"])).is_none());
+        assert!(prompt_reply(&reply(["x", " "])).is_none());
+        assert!(prompt_reply(&crate::sheet::Reply::default()).is_none());
     }
 
     #[test]

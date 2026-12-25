@@ -48,6 +48,8 @@ spaces-delete-title = 要刪除「{ $name }」嗎？
 spaces-delete-description = 此空間的標籤頁會關閉，執行中的終端機會結束，對話和配方會刪除。設定檔「{ $profile }」也會連同其 Cookie、網站資料、瀏覽記錄和書籤一起刪除。工作資料夾會保留。此動作無法復原。
 spaces-delete-description-keep-data = 此空間的標籤頁會關閉，執行中的終端機會結束，對話和配方會刪除。Cookie、網站資料、瀏覽記錄和書籤由其他空間共用，因此會保留。工作資料夾會保留。此動作無法復原。
 spaces-delete = 刪除
+spaces-delete-changed-title = 未刪除「{ $name }」
+spaces-delete-changed-message = 確認期間內容發生了變化。再次刪除即可查看目前內容。
 
 spaces-show-working-folder = 在 Finder 中顯示工作資料夾
 spaces-profile-menu = 設定檔

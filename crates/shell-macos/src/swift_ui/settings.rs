@@ -280,6 +280,7 @@ pub(crate) fn make(controller: &WindowController, slow: &mut SlowValues) -> Opti
     )
 }
 
+#[expect(clippy::too_many_lines, reason = "one arm for every action")]
 fn perform(mtm: MainThreadMarker, controller: &WindowController, action: Action) {
     match action {
         Action::SelectSettingsPane { pane } => controller.show_settings_pane(window_pane(&pane)),
@@ -367,6 +368,14 @@ fn perform(mtm: MainThreadMarker, controller: &WindowController, action: Action)
         // tour's, the library windows' and the new tab pages' own actions go to them.
         Action::Library { .. }
         | Action::NewTab { .. }
+        | Action::Palette { .. }
+        | Action::FindBar { .. }
+        | Action::Downloads { .. }
+        | Action::Chat { .. }
+        | Action::Approval { .. }
+        | Action::Peek { .. }
+        | Action::Explain { .. }
+        | Action::TerminalStrip { .. }
         | Action::Sidebar { .. }
         | Action::SpaceStrip { .. }
         | Action::Toolbar { .. }
@@ -374,6 +383,7 @@ fn perform(mtm: MainThreadMarker, controller: &WindowController, action: Action)
         | Action::PrivateNewTab { .. }
         | Action::Run { .. }
         | Action::Answer { .. }
+        | Action::SheetChanged { .. }
         | Action::Ping { .. }
         | Action::TourContinue
         | Action::TourBack

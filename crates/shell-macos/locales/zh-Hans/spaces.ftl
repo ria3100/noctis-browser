@@ -48,6 +48,8 @@ spaces-delete-title = 要删除“{ $name }”吗？
 spaces-delete-description = 此空间的标签页将被关闭，运行中的终端将退出，对话和配方将被删除。配置文件“{ $profile }”也将连同其 Cookie、网站数据、历史记录和书签一起删除。工作文件夹会保留。此操作无法撤销。
 spaces-delete-description-keep-data = 此空间的标签页将被关闭，运行中的终端将退出，对话和配方将被删除。Cookie、网站数据、历史记录和书签由其他空间共享，因此会保留。工作文件夹会保留。此操作无法撤销。
 spaces-delete = 删除
+spaces-delete-changed-title = 未删除“{ $name }”
+spaces-delete-changed-message = 确认期间内容发生了变化。再次删除即可查看当前内容。
 
 spaces-show-working-folder = 在访达中显示工作文件夹
 spaces-profile-menu = 配置文件

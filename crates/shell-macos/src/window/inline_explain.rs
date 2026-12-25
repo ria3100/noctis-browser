@@ -16,9 +16,9 @@ use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyObject, NSObjectProtocol, ProtocolObject};
 use objc2::{DefinedClass, MainThreadOnly, Message, sel};
 use objc2_app_kit::{
-    NSFont, NSLayoutConstraintOrientation, NSPopover, NSPopoverBehavior, NSProgressIndicator,
-    NSProgressIndicatorStyle, NSStackView, NSTextField, NSUserInterfaceLayoutOrientation, NSView,
-    NSViewController, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
+    NSAutoresizingMaskOptions, NSFont, NSLayoutConstraintOrientation, NSPopover, NSPopoverBehavior,
+    NSProgressIndicator, NSProgressIndicatorStyle, NSStackView, NSTextField,
+    NSUserInterfaceLayoutOrientation, NSView, NSViewController, NSVisualEffectView,
 };
 use objc2_foundation::{
     NSEdgeInsets, NSError, NSNotification, NSNotificationCenter, NSPoint, NSRect, NSRectEdge,
@@ -27,8 +27,11 @@ use objc2_foundation::{
 use objc2_web_kit::WKWebView;
 
 use super::WindowController;
+use super::downloads_button::popover_background;
 use crate::assistant;
 use crate::cocoa::{WebViewExt, button};
+use crate::swift_ui::SwiftView;
+use crate::swift_ui::contract::{Action, ExplainAction, ExplainSnapshot};
 use crate::ui::tokens::spacing;
 
 /// Popover content width and padding, in points.
@@ -47,6 +50,41 @@ fn instructions() -> String {
          without Markdown symbols (such as ** or #).",
         assistant::output_language()
     )
+}
+
+/// What the popover shows the explanation in.
+enum Content {
+    AppKit {
+        label: Retained<NSTextField>,
+        spinner: Retained<NSProgressIndicator>,
+        background: Retained<NSVisualEffectView>,
+        popover: Retained<NSPopover>,
+    },
+    Swift(SwiftView),
+}
+
+impl Content {
+    /// Replaces "explaining" with `text`.
+    fn show(&self, text: &str) {
+        match self {
+            Self::AppKit {
+                label,
+                spinner,
+                background,
+                popover,
+            } => {
+                // SAFETY: Stops the animation; takes no arguments.
+                unsafe { spinner.stopAnimation(None) };
+                spinner.setHidden(true);
+                label.setStringValue(&NSString::from_str(text));
+                popover.setContentSize(background.fittingSize());
+            }
+            Self::Swift(view) => view.update(&ExplainSnapshot {
+                text: text.to_owned(),
+                busy: false,
+            }),
+        }
+    }
 }
 
 struct Selection {
@@ -75,6 +113,100 @@ impl WindowController {
     }
 
     fn show_inline_explanation(&self, web_view: &WKWebView, selection: &Selection) {
+        let mtm = self.mtm();
+        let popover = NSPopover::new(mtm);
+        popover.setBehavior(NSPopoverBehavior::Transient);
+        let content = match self.make_swift_explanation(&popover) {
+            Some(content) => content,
+            None => self.make_appkit_explanation(&popover),
+        };
+        // Below the selection: MaxY in a flipped view, MinY otherwise.
+        let below = if web_view.isFlipped() {
+            NSRectEdge::MaxY
+        } else {
+            NSRectEdge::MinY
+        };
+        popover.showRelativeToRect_ofView_preferredEdge(selection.rect, web_view, below);
+
+        let quoted: String = selection.text.chars().take(MAX_CHARS).collect();
+        self.ivars()
+            .inline_explanation
+            .replace(Some((popover.clone(), quoted.clone())));
+        // Kept until the popover closes.
+        self.forget_explanation_on_close(&popover, content.clone());
+        if let Err(reason) = assistant::availability() {
+            content.show(&tr!("agent-explain-unavailable", reason = reason.message()));
+            return;
+        }
+        let title = web_view.page_title().map_or_default(|t| t.to_string());
+        let prompt = format!("Page title: {title}\n\nSelected passage:\n{quoted}");
+        assistant::respond(&instructions(), &prompt, move |result| {
+            let text = match result {
+                Ok(text) => plain_text(&text, &tr!("agent-explain-bullet")),
+                Err(message) => tr!("agent-explain-failed", error = message),
+            };
+            content.show(&text);
+        });
+    }
+
+    /// Sets up `popover` with the content in Swift, or `None` to use the AppKit one.
+    fn make_swift_explanation(&self, popover: &NSPopover) -> Option<Rc<Content>> {
+        if !crate::swift_ui::enabled() {
+            return None;
+        }
+        let this = Weak::from(self);
+        let shown = Weak::from(popover);
+        let view = crate::swift_ui::make_explain_view(
+            &ExplainSnapshot {
+                text: tr!("agent-explain-working"),
+                busy: true,
+            },
+            move |action| {
+                let (Some(this), Some(shown), Action::Explain { action }) =
+                    (this.load(), shown.load(), action)
+                else {
+                    return;
+                };
+                match action {
+                    ExplainAction::ContinueInChat => {
+                        // Only the popover whose selection is still held continues it.
+                        let current = this
+                            .ivars()
+                            .inline_explanation
+                            .borrow()
+                            .as_ref()
+                            .is_some_and(|(popover, _)| {
+                                crate::ui::is_same_object(&**popover, &*shown)
+                            });
+                        if current {
+                            this.continue_inline_explanation();
+                        }
+                    }
+                    ExplainAction::Resized { height } => {
+                        if height > 0.0 && height.is_finite() {
+                            shown.setContentSize(NSSize::new(POPOVER_WIDTH, height));
+                        }
+                    }
+                }
+            },
+        )?;
+        let mtm = self.mtm();
+        let size = view.view.frame().size;
+        let background = popover_background(mtm);
+        background.setFrameSize(size);
+        view.view.setAutoresizingMask(
+            NSAutoresizingMaskOptions::ViewWidthSizable
+                | NSAutoresizingMaskOptions::ViewHeightSizable,
+        );
+        background.addSubview(&view.view);
+        let controller = NSViewController::new(mtm);
+        controller.setView(&background);
+        popover.setContentViewController(Some(&controller));
+        popover.setContentSize(size);
+        Some(Rc::new(Content::Swift(view)))
+    }
+
+    fn make_appkit_explanation(&self, popover: &NSPopover) -> Rc<Content> {
         let mtm = self.mtm();
         let label = NSTextField::wrappingLabelWithString(
             &NSString::from_str(&tr!("agent-explain-working")),
@@ -116,9 +248,7 @@ impl WindowController {
             .setActive(true);
 
         // Popover material background keeps the text readable regardless of page colors.
-        let background = NSVisualEffectView::new(mtm);
-        background.setMaterial(NSVisualEffectMaterial::Popover);
-        background.setState(NSVisualEffectState::Active);
+        let background = popover_background(mtm);
         stack.setTranslatesAutoresizingMaskIntoConstraints(false);
         background.addSubview(&stack);
         for constraint in [
@@ -139,47 +269,17 @@ impl WindowController {
         }
         let controller = NSViewController::new(mtm);
         controller.setView(&background);
-        let popover = NSPopover::new(mtm);
-        popover.setBehavior(NSPopoverBehavior::Transient);
         popover.setContentViewController(Some(&controller));
-        // Below the selection: MaxY in a flipped view, MinY otherwise.
-        let below = if web_view.isFlipped() {
-            NSRectEdge::MaxY
-        } else {
-            NSRectEdge::MinY
-        };
-        popover.showRelativeToRect_ofView_preferredEdge(selection.rect, web_view, below);
-
-        let quoted: String = selection.text.chars().take(MAX_CHARS).collect();
-        self.ivars()
-            .inline_explanation
-            .replace(Some((popover.clone(), quoted.clone())));
-        self.forget_explanation_on_close(&popover);
-        if let Err(reason) = assistant::availability() {
-            spinner.setHidden(true);
-            label.setStringValue(&NSString::from_str(&tr!(
-                "agent-explain-unavailable",
-                reason = reason.message()
-            )));
-            return;
-        }
-        let title = web_view.page_title().map_or_default(|t| t.to_string());
-        let prompt = format!("Page title: {title}\n\nSelected passage:\n{quoted}");
-        assistant::respond(&instructions(), &prompt, move |result| {
-            // SAFETY: Stops the animation; takes no arguments.
-            unsafe { spinner.stopAnimation(None) };
-            spinner.setHidden(true);
-            let text = match result {
-                Ok(text) => plain_text(&text, &tr!("agent-explain-bullet")),
-                Err(message) => tr!("agent-explain-failed", error = message),
-            };
-            label.setStringValue(&NSString::from_str(&text));
-            popover.setContentSize(background.fittingSize());
-        });
+        Rc::new(Content::AppKit {
+            label,
+            spinner,
+            background,
+            popover: popover.retain(),
+        })
     }
 
     /// Clears `inline_explanation` when `popover`, if still the one it holds, closes.
-    fn forget_explanation_on_close(&self, popover: &NSPopover) {
+    fn forget_explanation_on_close(&self, popover: &NSPopover, content: Rc<Content>) {
         type Observer = Retained<ProtocolObject<dyn NSObjectProtocol>>;
         let observer: Rc<Cell<Option<Observer>>> = Rc::default();
         let this = Weak::from(self);
@@ -187,6 +287,8 @@ impl WindowController {
         let slot = observer.clone();
         let center = NSNotificationCenter::defaultCenter();
         let block = RcBlock::new(move |_: NonNull<NSNotification>| {
+            // Released with the observer, which this block removes.
+            let _keep = &content;
             if let (Some(this), Some(shown)) = (this.load(), shown.load()) {
                 let mut current = this.ivars().inline_explanation.borrow_mut();
                 if current

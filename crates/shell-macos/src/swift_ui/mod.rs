@@ -32,6 +32,7 @@ use std::sync::LazyLock;
 
 use block2::RcBlock;
 use objc2::rc::Retained;
+use objc2_app_kit::NSTextField;
 use objc2_app_kit::NSView;
 use objc2_core_foundation::{CFRunLoop, kCFRunLoopCommonModes};
 
@@ -303,6 +304,61 @@ mod ffi {
         ) -> *mut c_void;
         pub(super) fn noctis_ui_sheet_window(view: u64, json: *const u8, len: usize)
         -> *mut c_void;
+        pub(super) fn noctis_ui_find_bar_view(
+            view: u64,
+            json: *const u8,
+            len: usize,
+        ) -> *mut c_void;
+        pub(super) fn noctis_ui_link_status_view(
+            view: u64,
+            json: *const u8,
+            len: usize,
+        ) -> *mut c_void;
+        pub(super) fn noctis_ui_notice_view(view: u64, json: *const u8, len: usize) -> *mut c_void;
+        pub(super) fn noctis_ui_download_ring_view(
+            view: u64,
+            json: *const u8,
+            len: usize,
+        ) -> *mut c_void;
+        pub(super) fn noctis_ui_downloads_view(
+            view: u64,
+            json: *const u8,
+            len: usize,
+        ) -> *mut c_void;
+        pub(super) fn noctis_ui_chat_header_view(
+            view: u64,
+            json: *const u8,
+            len: usize,
+        ) -> *mut c_void;
+        pub(super) fn noctis_ui_chat_composer_view(
+            view: u64,
+            json: *const u8,
+            len: usize,
+        ) -> *mut c_void;
+        pub(super) fn noctis_ui_approval_bar_view(
+            view: u64,
+            json: *const u8,
+            len: usize,
+        ) -> *mut c_void;
+        pub(super) fn noctis_ui_peek_controls_view(
+            view: u64,
+            json: *const u8,
+            len: usize,
+        ) -> *mut c_void;
+        pub(super) fn noctis_ui_explain_view(view: u64, json: *const u8, len: usize)
+        -> *mut c_void;
+        pub(super) fn noctis_ui_terminal_strip_view(
+            view: u64,
+            json: *const u8,
+            len: usize,
+        ) -> *mut c_void;
+        pub(super) fn noctis_ui_palette_view(view: u64, json: *const u8, len: usize)
+        -> *mut c_void;
+        pub(super) fn noctis_ui_switcher_view(
+            view: u64,
+            json: *const u8,
+            len: usize,
+        ) -> *mut c_void;
         pub(super) fn noctis_ui_toolbar_view(view: u64, json: *const u8, len: usize)
         -> *mut c_void;
         pub(super) fn noctis_ui_suggestions_view(
@@ -329,6 +385,24 @@ mod ffi {
     }
 }
 
+/// Sends `snapshot` to the Swift screen whose host view is `host`.
+pub(crate) fn update_host(host: Retained<NSView>, snapshot: &impl serde::Serialize) {
+    let Ok(json) = serde_json::to_vec(snapshot) else {
+        return;
+    };
+    defer_to_swift(move || {
+        // SAFETY: `host` is a host view Swift made, kept alive by this closure; `json` outlives
+        // the call.
+        unsafe {
+            ffi::noctis_ui_update(
+                Retained::as_ptr(&host).cast_mut().cast(),
+                json.as_ptr(),
+                json.len(),
+            );
+        }
+    });
+}
+
 /// A Swift view placed in an AppKit hierarchy. Dropping it closes the view: whatever owns it
 /// (a pane, a tab, a window) drops it when what it shows goes away.
 pub(crate) struct SwiftView {
@@ -343,23 +417,14 @@ impl Drop for SwiftView {
 }
 
 impl SwiftView {
+    /// For a part that Rust places by setting its frame.
+    fn placed_by_frame(&self) {
+        self.view.setTranslatesAutoresizingMaskIntoConstraints(true);
+    }
+
     /// Sends a new snapshot; Swift applies it on a later turn.
     pub(crate) fn update(&self, snapshot: &impl serde::Serialize) {
-        let Ok(json) = serde_json::to_vec(snapshot) else {
-            return;
-        };
-        let view = self.view.clone();
-        defer_to_swift(move || {
-            // SAFETY: `view` is the host Swift made, kept alive by this closure; `json` outlives
-            // the call.
-            unsafe {
-                ffi::noctis_ui_update(
-                    Retained::as_ptr(&view).cast_mut().cast(),
-                    json.as_ptr(),
-                    json.len(),
-                );
-            }
-        });
+        update_host(self.view.clone(), snapshot);
     }
 }
 
@@ -399,6 +464,124 @@ pub(crate) fn make_sidebar_view(
 ) -> Option<SwiftView> {
     let id = register_view(owner, handler);
     make_view(id, snapshot, ffi::noctis_ui_sidebar_view)
+}
+
+/// The command palette's content; its actions go to `handler`.
+pub(crate) fn make_palette_view(
+    snapshot: &contract::PaletteSnapshot,
+    handler: impl Fn(Action) + 'static,
+) -> Option<SwiftView> {
+    let id = register_view(CommandOwner::nowhere(), handler);
+    make_view(id, snapshot, ffi::noctis_ui_palette_view)
+}
+
+/// The list of the tab switcher. It takes no actions: the keys stay with the switcher.
+pub(crate) fn make_switcher_view(snapshot: &contract::SwitcherSnapshot) -> Option<SwiftView> {
+    let id = register_view(CommandOwner::nowhere(), |_| {});
+    make_view(id, snapshot, ffi::noctis_ui_switcher_view)
+}
+
+/// The find bar; its actions go to `handler`.
+pub(crate) fn make_find_bar_view(
+    snapshot: &contract::FindBarSnapshot,
+    handler: impl Fn(Action) + 'static,
+) -> Option<SwiftView> {
+    let id = register_view(CommandOwner::nowhere(), handler);
+    make_view(id, snapshot, ffi::noctis_ui_find_bar_view).inspect(SwiftView::placed_by_frame)
+}
+
+/// The URL of the link under the pointer. It takes no actions.
+pub(crate) fn make_link_status_view(snapshot: &contract::LinkStatusSnapshot) -> Option<SwiftView> {
+    let id = register_view(CommandOwner::nowhere(), |_| {});
+    make_view(id, snapshot, ffi::noctis_ui_link_status_view).inspect(SwiftView::placed_by_frame)
+}
+
+/// A short notice over the page. It takes no actions.
+pub(crate) fn make_notice_view(snapshot: &contract::NoticeSnapshot) -> Option<SwiftView> {
+    let id = register_view(CommandOwner::nowhere(), |_| {});
+    make_view(id, snapshot, ffi::noctis_ui_notice_view).inspect(SwiftView::placed_by_frame)
+}
+
+/// The ring on the downloads button. It takes no actions.
+pub(crate) fn make_download_ring_view(
+    snapshot: &contract::DownloadRingSnapshot,
+) -> Option<SwiftView> {
+    let id = register_view(CommandOwner::nowhere(), |_| {});
+    make_view(id, snapshot, ffi::noctis_ui_download_ring_view).inspect(SwiftView::placed_by_frame)
+}
+
+/// The downloads popover's content, sized to fit; its actions go to `handler`.
+pub(crate) fn make_downloads_view(
+    snapshot: &contract::DownloadsSnapshot,
+    handler: impl Fn(Action) + 'static,
+) -> Option<SwiftView> {
+    let id = register_view(CommandOwner::nowhere(), handler);
+    make_view(id, snapshot, ffi::noctis_ui_downloads_view).inspect(SwiftView::placed_by_frame)
+}
+
+/// The bar above the agent column's conversation; its actions go to `handler`.
+pub(crate) fn make_chat_header_view(
+    snapshot: &contract::ChatHeaderSnapshot,
+    handler: impl Fn(Action) + 'static,
+) -> Option<SwiftView> {
+    let id = register_view(CommandOwner::nowhere(), handler);
+    make_view(id, snapshot, ffi::noctis_ui_chat_header_view)
+}
+
+/// The box of the agent column's message input; its actions go to `handler`.
+pub(crate) fn make_chat_composer_view(
+    snapshot: &contract::ChatComposerSnapshot,
+    handler: impl Fn(Action) + 'static,
+) -> Option<SwiftView> {
+    let id = register_view(CommandOwner::nowhere(), handler);
+    make_view(id, snapshot, ffi::noctis_ui_chat_composer_view)
+}
+
+/// The confirmation bar at the top of the page; its actions go to `handler`.
+pub(crate) fn make_approval_bar_view(
+    snapshot: &contract::ApprovalBarSnapshot,
+    handler: impl Fn(Action) + 'static,
+) -> Option<SwiftView> {
+    let id = register_view(CommandOwner::nowhere(), handler);
+    make_view(id, snapshot, ffi::noctis_ui_approval_bar_view).inspect(SwiftView::placed_by_frame)
+}
+
+/// The link preview's header buttons, sized to fit; their actions go to `handler`.
+pub(crate) fn make_peek_controls_view(
+    snapshot: &contract::PeekControlsSnapshot,
+    handler: impl Fn(Action) + 'static,
+) -> Option<SwiftView> {
+    let id = register_view(CommandOwner::nowhere(), handler);
+    make_view(id, snapshot, ffi::noctis_ui_peek_controls_view).inspect(SwiftView::placed_by_frame)
+}
+
+/// The explanation popover's content, sized to fit; its actions go to `handler`.
+pub(crate) fn make_explain_view(
+    snapshot: &contract::ExplainSnapshot,
+    handler: impl Fn(Action) + 'static,
+) -> Option<SwiftView> {
+    let id = register_view(CommandOwner::nowhere(), handler);
+    make_view(id, snapshot, ffi::noctis_ui_explain_view).inspect(SwiftView::placed_by_frame)
+}
+
+/// The strip above the bottom terminal; its actions go to `handler`.
+pub(crate) fn make_terminal_strip_view(
+    snapshot: &contract::TerminalStripSnapshot,
+    handler: impl Fn(Action) + 'static,
+) -> Option<SwiftView> {
+    let id = register_view(CommandOwner::nowhere(), handler);
+    make_view(id, snapshot, ffi::noctis_ui_terminal_strip_view)
+}
+
+/// The editable text field under `view`, such as the field of a Swift screen once laid out.
+pub(crate) fn text_field(view: &NSView) -> Option<Retained<NSTextField>> {
+    view.subviews()
+        .iter()
+        .find_map(|child| match child.downcast::<NSTextField>() {
+            Ok(field) if field.isEditable() => Some(field),
+            Ok(field) => text_field(&field),
+            Err(child) => text_field(&child),
+        })
 }
 
 /// A window's row of space dots; its actions go to `handler`.

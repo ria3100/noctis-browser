@@ -126,6 +126,7 @@ Every part has these states, each visible without color: normal; hover; pressed;
 | `.controlSize(.large)` | large buttons | 32 tall instead of 24 |
 | `IconButton` | an action shown as a symbol | always has a label (VoiceOver and tooltip; `tooltip` replaces the latter when it says more, such as a shortcut); `isOn` shows the selected fill and the filled symbol; `.toolbar` size in toolbars |
 | `InputField` | a line of text | `error:` turns the border red and shows the reason below with a symbol |
+| `TextArea` | longer text | Return starts a line, Tab moves on; the window decides ⌘Return |
 | `SearchField` | searching a list as you type | `.large` for a screen built around one search; it searches on Return. `onCommand` sees keys first (arrows through results, Esc on an empty field to leave); `onMake` hands over the field to focus it |
 | `TextInput` | the base of fields, for fields a part draws itself | AppKit's field editor, so input methods, undo and services behave as in any Mac field; Return, Esc and arrows reach `onCommand` only when no text is being composed |
 | `Badge` | a count or a status beside something | status badges add a symbol in the status color |
@@ -135,7 +136,7 @@ Every part has these states, each visible without color: normal; hover; pressed;
 | `FormLinkRow` | a row in a form card that opens something (a search result, a sub-page) | title, detail and a chevron; its text starts where `SettingsRow` text does |
 | `Toggle(…).formSwitch()` | an on/off setting in a form row | the track is `Fill.on` when on and `Fill.selected` when off, in the key window or not, so on reads at a glance without the accent; VoiceOver gets a standard switch; the row gives its name |
 | `HelpButton` (`Help`) | a longer explanation of a setting | a muted "?" after the name; tooltip and, when pressed, a popover `helpText` wide that Esc closes on its own; VoiceOver reads its label |
-| `ListRow` | a clickable row in a list | one button for VoiceOver, named with the title and the detail |
+| `ListRow` | a clickable row in a list; a detail that does not fit beside the title keeps up to a third of the row, and the title truncates | one button for VoiceOver, named with the title and the detail |
 | `FloatingList` | suggestions or results floating under the control they belong to | reading glass; see "Lists in floating parts" |
 | `Tile` | a page to open with one click, in a grid of shortcuts | the site's icon, else the title's first letter; `symbol:` for an add tile |
 | `EmptyState` | an empty list or page | what is missing, how to fill it, and the actions that do |
@@ -160,7 +161,7 @@ Use the system's glass (`glassEffect`, `GlassEffectContainer`); do not imitate i
 | Role | For | Treatment |
 |---|---|---|
 | `.control` | something acted on, not read: a bar being edited, a round button | regular glass, interactive (reacts to the pointer) |
-| `.reading` | a part whose text is read or which asks for a decision: suggestions, palettes, confirmation and find bars | regular glass over a layer of the window color: 0.6 in light, 0.8 in dark (dark glass picks up more of the page's color) |
+| `.reading` | a part whose text is read or which asks for a decision: suggestions, palettes, confirmation and find bars | regular glass over a layer of the window color: 0.6 in light, 0.8 in dark (dark glass picks up more of the page's color), with an edge in both themes |
 
 A part that rests on the window and floats only while active (an address bar at rest in a toolbar, glass while edited) passes `isActive:`; at rest the glass is `.identity` and the part draws a surface instead. Glass over a plain toolbar only looks like a grey capsule, so toolbars stay surfaces.
 
@@ -190,6 +191,8 @@ Shapes in one `GlassEffectContainer` melt together when they come within the con
 - **Reduce Transparency**: glass becomes the opaque window surface with a border (`.identity` glass), keeping its shape and position.
 - **Increase Contrast**: reading glass carries more window color (+0.2), glass shapes get a border, the fills double and placeholders darken.
 - **Light theme**: glass gets the same border, since against a white page it has no edge of its own.
+- **Dark theme**: reading glass gets it too, since its layer matches a dark page.
+- **Secondary text on reading glass**: `.readableSecondary` (white at 0.78 in dark, black at 0.65 in light), which is `secondaryText` everywhere else. The system color falls below 4.5:1 there.
 - **Theme**: everything follows the system's appearance. Small glass parts may switch between light and dark glass on their own to stand out from what is behind them; text inside follows.
 - **Theme changes while running**: glass in an `NSHostingView` keeps the look it was first drawn with when the window's appearance changes, while colors around it follow. A host that holds glass watches its window's `effectiveAppearance` and makes its SwiftUI view again when the name changes; keep the view's state outside it so nothing is lost.
 

@@ -4,9 +4,13 @@
 
 //! In-page find bar, floating in Liquid Glass at the page's top right. Behavior lives in WindowController.
 
-use crate::cocoa::TargetAction;
+use crate::cocoa::{TargetAction, select_all_text};
+use crate::ui::is_same_object;
+use std::cell::{Cell, RefCell};
 use std::fmt::Write;
 
+use crate::swift_ui::SwiftView;
+use crate::swift_ui::contract::FindBarSnapshot;
 use crate::ui::FloatingGlass;
 use crate::ui::icon_button::{self, IconButton};
 use crate::ui::tokens::{color, radius, spacing};
@@ -14,8 +18,8 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{MainThreadMarker, MainThreadOnly, sel};
 use objc2_app_kit::{
-    NSFont, NSLayoutAttribute, NSSearchField, NSSearchFieldDelegate, NSStackView, NSTextField,
-    NSUserInterfaceLayoutOrientation, NSView,
+    NSControl, NSFont, NSLayoutAttribute, NSSearchField, NSSearchFieldDelegate, NSStackView,
+    NSTextField, NSUserInterfaceLayoutOrientation, NSView, NSWindow,
 };
 use objc2_foundation::{NSArray, NSEdgeInsets, NSPoint, NSRect, NSSize, NSString};
 
@@ -31,13 +35,123 @@ const COUNT_WIDTH: f64 = 64.0;
 pub const NOT_FOUND_LABEL: &str = "Not found";
 
 pub struct FindBar {
-    pub glass: FloatingGlass,
     pub view: Retained<NSView>,
-    pub field: Retained<NSSearchField>,
+    content: Content,
+}
+
+enum Content {
+    AppKit(Box<Controls>),
+    /// The Swift bar (`NOCTIS_SWIFT_UI=1`), with the text of its field.
+    Swift {
+        swift: SwiftView,
+        query: RefCell<String>,
+        revision: Cell<u64>,
+    },
+}
+
+struct Controls {
+    glass: FloatingGlass,
+    field: Retained<NSSearchField>,
     /// e.g. "3 / 12" or "Not found".
-    pub count: Retained<NSTextField>,
+    count: Retained<NSTextField>,
     /// Match case toggle.
-    pub case_sensitive: Retained<IconButton>,
+    case_sensitive: Retained<IconButton>,
+}
+
+impl FindBar {
+    /// A bar drawn by `swift`.
+    pub(crate) fn swift(swift: SwiftView) -> Self {
+        swift.view.setHidden(true);
+        Self {
+            view: swift.view.clone(),
+            content: Content::Swift {
+                swift,
+                query: RefCell::new(String::new()),
+                revision: Cell::new(0),
+            },
+        }
+    }
+
+    pub(crate) fn query(&self) -> String {
+        match &self.content {
+            Content::AppKit(controls) => controls.field.stringValue().to_string(),
+            Content::Swift { query, .. } => query.borrow().clone(),
+        }
+    }
+
+    /// Takes the text typed in the Swift field.
+    pub(crate) fn typed(&self, text: String) {
+        if let Content::Swift { query, .. } = &self.content {
+            query.replace(text);
+        }
+    }
+
+    /// Puts `text` in the field, in place of what is typed there.
+    pub(crate) fn set_query(&self, text: &str) {
+        match &self.content {
+            Content::AppKit(controls) => {
+                controls.field.setStringValue(&NSString::from_str(text));
+            }
+            Content::Swift {
+                query, revision, ..
+            } => {
+                text.clone_into(&mut query.borrow_mut());
+                revision.set(revision.get() + 1);
+            }
+        }
+    }
+
+    /// Focuses the field with its text selected. The bar is shown.
+    pub(crate) fn focus(&self, window: &NSWindow) {
+        let field = match &self.content {
+            Content::AppKit(controls) => Some(Retained::into_super(controls.field.clone())),
+            Content::Swift { .. } => {
+                // The field is made at layout.
+                self.view.layoutSubtreeIfNeeded();
+                crate::swift_ui::text_field(&self.view)
+            }
+        };
+        let Some(field) = field else {
+            return;
+        };
+        window.makeFirstResponder(Some(&field));
+        select_all_text(&field);
+    }
+
+    /// Whether `control` is the AppKit bar's field, whose keys the window handles.
+    pub(crate) fn is_field(&self, control: &NSControl) -> bool {
+        matches!(&self.content, Content::AppKit(controls) if is_same_object(&*controls.field, control))
+    }
+
+    pub(crate) fn refresh_theme(&self) {
+        if let Content::AppKit(controls) = &self.content {
+            controls.glass.refresh_theme();
+        }
+    }
+
+    /// Shows the count and the Match Case state. When nothing matched, `not_found` is what the
+    /// Swift bar shows for it.
+    pub(crate) fn show(&self, count: &str, not_found: Option<String>, case_sensitive: bool) {
+        match &self.content {
+            Content::AppKit(controls) => {
+                controls.count.setStringValue(&NSString::from_str(count));
+                set_case_sensitive(&controls.case_sensitive, case_sensitive);
+            }
+            Content::Swift {
+                swift,
+                query,
+                revision,
+            } => {
+                let snapshot = FindBarSnapshot {
+                    query: query.borrow().clone(),
+                    revision: revision.get(),
+                    count: not_found.unwrap_or_else(|| count.to_owned()),
+                    case_sensitive,
+                };
+                swift.update(&snapshot);
+            }
+        }
+    }
 }
 
 /// Controls call `findFieldChanged:` / `findCaseSensitiveChanged:` / `findPrevious:` / `findNext:` /
@@ -137,15 +251,17 @@ pub fn make(
         .setActive(true);
     view.setHidden(true);
     FindBar {
-        glass,
         view,
-        field,
-        count,
-        case_sensitive,
+        content: Content::AppKit(Box::new(Controls {
+            glass,
+            field,
+            count,
+            case_sensitive,
+        })),
     }
 }
 
-pub fn set_case_sensitive(button: &IconButton, on: bool) {
+fn set_case_sensitive(button: &IconButton, on: bool) {
     button.setState(if on {
         objc2_app_kit::NSControlStateValueOn
     } else {

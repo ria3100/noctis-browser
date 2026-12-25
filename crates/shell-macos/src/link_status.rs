@@ -4,6 +4,10 @@
 
 //! Liquid Glass overlay at the bottom left of the page showing the hovered link's URL.
 
+use std::cell::RefCell;
+
+use crate::swift_ui::SwiftView;
+use crate::swift_ui::contract::LinkStatusSnapshot;
 use crate::ui::FloatingGlass;
 use crate::ui::tokens::{color, radius, spacing, text};
 use objc2::rc::Retained;
@@ -25,14 +29,33 @@ const PADDING: f64 = spacing::MEDIUM;
 /// Capsule shape, matching the find bar.
 const CORNER_RADIUS: f64 = radius::capsule(HEIGHT);
 
+/// Room Swift's text may need beyond what AppKit measures.
+const SLACK: f64 = 2.0;
+
 pub struct LinkStatus {
-    pub glass: FloatingGlass,
     pub view: Retained<NSView>,
-    label: Retained<NSTextField>,
+    content: Content,
+}
+
+enum Content {
+    AppKit {
+        glass: FloatingGlass,
+        label: Retained<NSTextField>,
+    },
+    /// The Swift view (`NOCTIS_SWIFT_UI=1`). It draws what fits; the cutting stays here.
+    Swift {
+        swift: SwiftView,
+        url: RefCell<String>,
+        /// Measures text; never shown.
+        measure: Retained<NSTextField>,
+    },
 }
 
 impl LinkStatus {
     pub fn new(mtm: MainThreadMarker) -> Self {
+        if let Some(status) = Self::swift(mtm) {
+            return status;
+        }
         let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(HEIGHT, HEIGHT));
         // Only the glass's contentView is guaranteed to render inside the glass, so the label goes there.
         let glass = FloatingGlass::new(mtm, frame, CORNER_RADIUS);
@@ -61,27 +84,83 @@ impl LinkStatus {
         ] {
             constraint.setActive(true);
         }
-        Self { glass, view, label }
+        Self {
+            view,
+            content: Content::AppKit { glass, label },
+        }
+    }
+
+    fn swift(mtm: MainThreadMarker) -> Option<Self> {
+        if !crate::swift_ui::enabled() {
+            return None;
+        }
+        let swift = crate::swift_ui::make_link_status_view(&LinkStatusSnapshot {
+            text: String::new(),
+        })?;
+        swift.view.setHidden(true);
+        let measure = NSTextField::labelWithString(&NSString::from_str(""), mtm);
+        measure.setFont(Some(&NSFont::systemFontOfSize(text::caption())));
+        Some(Self {
+            view: swift.view.clone(),
+            content: Content::Swift {
+                swift,
+                url: RefCell::new(String::new()),
+                measure,
+            },
+        })
     }
 
     pub fn set_url(&self, url: Option<&str>) {
-        match url {
-            Some(url) => {
-                self.label
-                    .setStringValue(&NSString::from_str(&crate::ui::display_text(url)));
+        let Some(url) = url else {
+            self.view.setHidden(true);
+            return;
+        };
+        let shown = crate::ui::display_text(url);
+        match &self.content {
+            Content::AppKit { glass, label } => {
+                label.setStringValue(&NSString::from_str(&shown));
                 if self.view.isHidden() {
-                    self.glass.refresh_theme();
+                    glass.refresh_theme();
                 }
-                self.view.setHidden(false);
             }
-            None => self.view.setHidden(true),
+            Content::Swift { url, .. } => {
+                url.replace(shown.into_owned());
+            }
+        }
+        self.view.setHidden(false);
+    }
+
+    pub fn refresh_theme(&self) {
+        if let Content::AppKit { glass, .. } = &self.content {
+            glass.refresh_theme();
         }
     }
 
     /// Places the view at the bottom left of `area`, sized to the text up to the width limit.
     pub fn layout(&self, area: NSRect) {
-        let text_width = self.label.intrinsicContentSize().width;
         let max_width = (area.size.width * MAX_WIDTH_RATIO).max(HEIGHT);
+        let text_width = match &self.content {
+            Content::AppKit { label, .. } => label.intrinsicContentSize().width,
+            Content::Swift {
+                swift,
+                url,
+                measure,
+            } => {
+                if self.view.isHidden() {
+                    return;
+                }
+                let width = |text: &str| {
+                    measure.setStringValue(&NSString::from_str(text));
+                    measure.intrinsicContentSize().width + SLACK
+                };
+                let url = url.borrow();
+                let fits = |text: &str| width(text) <= max_width - 2.0 * PADDING;
+                let text = crate::window::elide_host(&url, fits).unwrap_or_else(|| url.clone());
+                let needed = width(&text);
+                swift.update(&LinkStatusSnapshot { text });
+                needed
+            }
+        };
         let width = (text_width + 2.0 * PADDING).clamp(HEIGHT, max_width);
         self.view.setFrame(NSRect::new(
             NSPoint::new(area.origin.x + MARGIN, area.origin.y + MARGIN),

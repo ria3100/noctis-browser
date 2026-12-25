@@ -48,6 +48,8 @@ spaces-delete-title = ‘{ $name }’을(를) 삭제하겠습니까?
 spaces-delete-description = 이 스페이스의 탭이 닫히고, 실행 중인 터미널이 종료되며, 대화와 레시피가 삭제됩니다. 프로필 ‘{ $profile }’도 쿠키, 사이트 데이터, 방문 기록, 책갈피와 함께 삭제됩니다. 작업 폴더는 유지됩니다. 이 작업은 실행 취소할 수 없습니다.
 spaces-delete-description-keep-data = 이 스페이스의 탭이 닫히고, 실행 중인 터미널이 종료되며, 대화와 레시피가 삭제됩니다. 쿠키, 사이트 데이터, 방문 기록, 책갈피는 다른 스페이스와 공유하므로 유지됩니다. 작업 폴더는 유지됩니다. 이 작업은 실행 취소할 수 없습니다.
 spaces-delete = 삭제
+spaces-delete-changed-title = ‘{ $name }’을(를) 삭제하지 않았습니다
+spaces-delete-changed-message = 결정하는 동안 내용이 변경되었습니다. 다시 삭제를 선택하면 현재 내용을 확인할 수 있습니다.
 
 spaces-show-working-folder = Finder에서 작업 폴더 보기
 spaces-profile-menu = 프로필

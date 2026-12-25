@@ -27,7 +27,10 @@ use objc2_app_kit::{
 use objc2_foundation::NSString;
 
 use crate::swift_ui::Answered;
-use crate::swift_ui::contract::{Sheet, SheetButton, SheetItem, SheetKeys};
+use crate::swift_ui::contract::{
+    Action, Sheet, SheetButton, SheetCondition, SheetHelp, SheetItem, SheetKeys, SheetRadio,
+    SheetRadioGroup, SheetState, SheetValue,
+};
 use crate::window::WindowController;
 
 /// Added to the answer's choice while the sheet's checkbox is on (see `Sheet`).
@@ -77,8 +80,14 @@ pub(crate) struct Confirmation {
     pub(crate) checkbox: Option<String>,
     /// The form, in order.
     pub(crate) items: Vec<Item>,
+    /// Labels titled items in a column beside their controls.
+    pub(crate) columns: bool,
     /// The field (counting fields only) focus starts in.
     pub(crate) focus_field: usize,
+    /// "?" buttons beside fields, as (item, label, text). The `NSAlert` form shows none.
+    pub(crate) helps: Vec<(usize, String, String)>,
+    /// Checks the form as it is filled in; only the Swift sheet calls it.
+    pub(crate) live: Option<Live>,
     /// Shown beside the title (an extension's icon).
     pub(crate) icon: Option<Retained<objc2_app_kit::NSImage>>,
 }
@@ -93,6 +102,10 @@ pub(crate) enum Item {
         options: Vec<String>,
         selected: usize,
         titled: bool,
+        /// On the row of the item before.
+        inline: bool,
+        /// Disabled unless the choice at this item has one of these options.
+        enabled_for: Option<(usize, Vec<usize>)>,
     },
     Toggle {
         title: String,
@@ -100,10 +113,54 @@ pub(crate) enum Item {
     },
     /// A heading for the items after it.
     Heading(String),
+    Radios(Radios),
+    /// Text in a field's place, labeled like one.
+    Text {
+        label: String,
+        text: String,
+    },
+}
+
+impl Item {
+    /// The value the Swift sheet starts the item with.
+    fn value(&self) -> String {
+        match self {
+            Self::Field(field) => field.text.clone(),
+            Self::Choice { selected, .. } => selected.to_string(),
+            Self::Toggle { on, .. } => if *on { "1" } else { "0" }.to_owned(),
+            Self::Radios(radios) => radios
+                .groups
+                .first()
+                .map_or_default(|group| group.selected.to_string()),
+            Self::Heading(_) | Self::Text { .. } => String::new(),
+        }
+    }
+}
+
+/// Radio buttons whose titles may follow a choice.
+#[derive(Clone, Debug)]
+pub(crate) struct Radios {
+    /// What VoiceOver reads for the group.
+    pub(crate) label: String,
+    /// One group for each option of the choice at item `follows`.
+    pub(crate) groups: Vec<RadioGroup>,
+    pub(crate) follows: Option<usize>,
+    pub(crate) note: String,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct RadioGroup {
+    /// Each button's title and whether it can be chosen.
+    pub(crate) options: Vec<(String, bool)>,
+    pub(crate) selected: usize,
 }
 
 /// A text field of a sheet.
 #[derive(Clone, Debug)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent traits of a field"
+)]
 pub(crate) struct Field {
     /// What VoiceOver reads.
     pub(crate) label: String,
@@ -115,6 +172,10 @@ pub(crate) struct Field {
     pub(crate) titled: bool,
     /// Lets the system offer a saved user name and password.
     pub(crate) autofill: Autofill,
+    /// Takes new lines.
+    pub(crate) multiline: bool,
+    /// Confirming needs it not blank.
+    pub(crate) required: bool,
 }
 
 /// What the system may fill in a field.
@@ -124,6 +185,75 @@ pub(crate) enum Autofill {
     Nothing,
     UserName,
     Password,
+}
+
+/// How a checked form looks after its values changed.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct FormState {
+    /// Values to fill in, as (item, value).
+    pub(crate) set: Vec<(usize, String)>,
+    /// Problems shown under fields, as (item, text).
+    pub(crate) errors: Vec<(usize, String)>,
+    pub(crate) hidden: Vec<usize>,
+    pub(crate) can_confirm: bool,
+    pub(crate) focus: Option<usize>,
+}
+
+/// What [`Confirmation::live`] calls with the form's values and the item the user changed
+/// (`None` before the first change).
+type Check = dyn Fn(&[String], Option<usize>) -> FormState;
+
+#[derive(Clone)]
+pub(crate) struct Live {
+    values: Vec<String>,
+    check: Rc<Check>,
+}
+
+impl std::fmt::Debug for Live {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Live")
+            .field("values", &self.values)
+            .finish_non_exhaustive()
+    }
+}
+
+fn index(item: usize) -> u32 {
+    u32::try_from(item).unwrap_or_default()
+}
+
+fn sheet_state(state: FormState) -> SheetState {
+    let values = |values: Vec<(usize, String)>| {
+        values
+            .into_iter()
+            .map(|(item, value)| SheetValue {
+                item: index(item),
+                value,
+            })
+            .collect()
+    };
+    SheetState {
+        set: values(state.set),
+        errors: values(state.errors),
+        hidden: state.hidden.into_iter().map(index).collect(),
+        can_confirm: state.can_confirm,
+        focus: state.focus.map(index),
+    }
+}
+
+/// Answers a Swift sheet's changes with the form's new state.
+fn check_changes(window: &RefCell<Option<Retained<NSWindow>>>, live: &Live, action: Action) {
+    let Action::SheetChanged { values, edited, .. } = action else {
+        return;
+    };
+    let state = sheet_state((live.check)(&values, usize::try_from(edited).ok()));
+    let host = window
+        .borrow()
+        .as_ref()
+        .and_then(|window| window.contentView())
+        .and_then(|content| content.subviews().firstObject());
+    if let Some(host) = host {
+        crate::swift_ui::update_host(host, &state);
+    }
 }
 
 /// How a confirmation was answered.
@@ -138,6 +268,8 @@ pub(crate) struct Reply {
     pub(crate) texts: Vec<String>,
     pub(crate) choices: Vec<usize>,
     pub(crate) toggles: Vec<bool>,
+    /// Every item's value in order, from the Swift sheet only.
+    pub(crate) values: Vec<String>,
 }
 
 impl Reply {
@@ -155,6 +287,7 @@ impl Reply {
         texts: Vec::new(),
         choices: Vec::new(),
         toggles: Vec::new(),
+        values: Vec::new(),
     };
 
     /// Reads `answer` to a sheet whose form is `items`.
@@ -168,6 +301,7 @@ impl Reply {
                 ..Self::CANCELLED
             };
             if confirmed {
+                reply.values.clone_from(&answer.values);
                 reply.read_values(items, answer.values);
             }
             reply
@@ -187,9 +321,25 @@ impl Reply {
                         .unwrap_or_default(),
                 ),
                 Item::Toggle { .. } => self.toggles.push(value == "1"),
-                Item::Heading(_) => {}
+                // An unreadable answer chooses nothing.
+                Item::Radios(_) => self.choices.push(value.parse().unwrap_or(usize::MAX)),
+                Item::Heading(_) | Item::Text { .. } => {}
             }
         }
+    }
+}
+
+fn sheet_radios(group: &RadioGroup) -> SheetRadioGroup {
+    SheetRadioGroup {
+        options: group
+            .options
+            .iter()
+            .map(|(title, enabled)| SheetRadio {
+                title: title.clone(),
+                enabled: *enabled,
+            })
+            .collect(),
+        selected: u32::try_from(group.selected).unwrap_or_default(),
     }
 }
 
@@ -206,23 +356,45 @@ fn sheet_item(item: &Item) -> SheetItem {
                 Autofill::UserName => "username".to_owned(),
                 Autofill::Password => "password".to_owned(),
             },
+            multiline: f.multiline,
+            required: f.required,
         },
         Item::Choice {
             label,
             options,
             selected,
             titled,
+            inline,
+            enabled_for,
         } => SheetItem::Choice {
             label: label.clone(),
             options: options.clone(),
             selected: u32::try_from(*selected).unwrap_or_default(),
             titled: *titled,
+            inline: *inline,
+            enabled_for: enabled_for.as_ref().map(|(item, selected)| SheetCondition {
+                item: u32::try_from(*item).unwrap_or_default(),
+                selected: selected
+                    .iter()
+                    .filter_map(|i| u32::try_from(*i).ok())
+                    .collect(),
+            }),
         },
         Item::Toggle { title, on } => SheetItem::Toggle {
             title: title.clone(),
             on: *on,
         },
         Item::Heading(text) => SheetItem::Heading { text: text.clone() },
+        Item::Text { label, text } => SheetItem::Text {
+            label: label.clone(),
+            text: text.clone(),
+        },
+        Item::Radios(radios) => SheetItem::Radios {
+            label: radios.label.clone(),
+            groups: radios.groups.iter().map(sheet_radios).collect(),
+            follows: radios.follows.and_then(|item| u32::try_from(item).ok()),
+            note: radios.note.clone(),
+        },
     }
 }
 
@@ -256,7 +428,10 @@ impl Confirmation {
             alternate: None,
             checkbox: None,
             items: Vec::new(),
+            columns: false,
             focus_field: 0,
+            helps: Vec::new(),
+            live: None,
             icon: None,
         }
     }
@@ -301,6 +476,8 @@ impl Confirmation {
             secure: false,
             titled: false,
             autofill: Autofill::Nothing,
+            multiline: false,
+            required: false,
         }));
         self
     }
@@ -323,6 +500,8 @@ impl Confirmation {
             secure: false,
             titled: true,
             autofill: Autofill::Nothing,
+            multiline: false,
+            required: false,
         }));
         self
     }
@@ -334,6 +513,8 @@ impl Confirmation {
             options,
             selected,
             titled: true,
+            inline: false,
+            enabled_for: None,
         });
         self
     }
@@ -350,12 +531,79 @@ impl Confirmation {
             options,
             selected,
             titled: false,
+            inline: false,
+            enabled_for: None,
         });
+        self
+    }
+
+    /// A titled field taking new lines.
+    pub(crate) fn multiline_field(
+        mut self,
+        label: String,
+        text: String,
+        placeholder: String,
+    ) -> Self {
+        self = self.field(label, text, placeholder);
+        if let Some(Item::Field(field)) = self.items.last_mut() {
+            field.titled = true;
+            field.multiline = true;
+        }
+        self
+    }
+
+    /// Describes the content of the last field while it is empty.
+    pub(crate) fn placeholder(mut self, placeholder: String) -> Self {
+        if let Some(Item::Field(field)) = self.items.last_mut() {
+            field.placeholder = placeholder;
+        }
+        self
+    }
+
+    /// The last field must not be blank to confirm.
+    pub(crate) fn required(mut self) -> Self {
+        if let Some(Item::Field(field)) = self.items.last_mut() {
+            field.required = true;
+        }
+        self
+    }
+
+    /// Shows the last field's label.
+    pub(crate) fn titled(mut self) -> Self {
+        if let Some(Item::Field(field)) = self.items.last_mut() {
+            field.titled = true;
+        }
+        self
+    }
+
+    /// Puts the last choice on the row of the item before.
+    pub(crate) fn inline(mut self) -> Self {
+        if let Some(Item::Choice { inline, .. }) = self.items.last_mut() {
+            *inline = true;
+        }
+        self
+    }
+
+    /// Disables the last choice unless the choice at `item` has one of the `selected` options.
+    pub(crate) fn enabled_for(mut self, item: usize, selected: &[usize]) -> Self {
+        if let Some(Item::Choice { enabled_for, .. }) = self.items.last_mut() {
+            *enabled_for = Some((item, selected.to_vec()));
+        }
+        self
+    }
+
+    pub(crate) fn columns(mut self) -> Self {
+        self.columns = true;
         self
     }
 
     pub(crate) fn toggle(mut self, title: String, on: bool) -> Self {
         self.items.push(Item::Toggle { title, on });
+        self
+    }
+
+    pub(crate) fn radios(mut self, radios: Radios) -> Self {
+        self.items.push(Item::Radios(radios));
         self
     }
 
@@ -385,7 +633,33 @@ impl Confirmation {
             secure: true,
             titled: false,
             autofill: Autofill::Password,
+            multiline: false,
+            required: false,
         }));
+        self
+    }
+
+    pub(crate) fn text_line(mut self, label: String, text: String) -> Self {
+        self.items.push(Item::Text { label, text });
+        self
+    }
+
+    /// Puts a "?" beside the item added last.
+    pub(crate) fn help(mut self, label: String, text: String) -> Self {
+        self.helps
+            .push((self.items.len().saturating_sub(1), label, text));
+        self
+    }
+
+    /// Has `check` follow the form as it is filled in, starting from the items' own values.
+    pub(crate) fn checked(
+        mut self,
+        check: impl Fn(&[String], Option<usize>) -> FormState + 'static,
+    ) -> Self {
+        self.live = Some(Live {
+            values: self.items.iter().map(Item::value).collect(),
+            check: Rc::new(check),
+        });
         self
     }
 
@@ -467,7 +741,21 @@ impl Confirmation {
             keys: self.keys(),
             checkbox: self.checkbox.clone(),
             items: self.items.iter().map(sheet_item).collect(),
+            columns: self.columns,
             focus_field: u32::try_from(self.focus_field).unwrap_or_default(),
+            helps: self
+                .helps
+                .iter()
+                .map(|(item, label, text)| SheetHelp {
+                    item: index(*item),
+                    label: label.clone(),
+                    text: text.clone(),
+                })
+                .collect(),
+            live: self
+                .live
+                .as_ref()
+                .map(|live| sheet_state((live.check)(&live.values, None))),
             icon: self
                 .icon
                 .as_ref()
@@ -540,7 +828,15 @@ fn present_in_swift(
     on_reply: impl FnOnce(Reply) + 'static,
 ) -> Option<Rc<Shown>> {
     let shown: Rc<RefCell<Option<Retained<NSWindow>>>> = Rc::default();
-    let view = crate::swift_ui::register_view(crate::swift_ui::CommandOwner::nowhere(), |_| {});
+    let live = confirmation.live.clone();
+    let view = {
+        let shown = shown.clone();
+        crate::swift_ui::register_view(crate::swift_ui::CommandOwner::nowhere(), move |action| {
+            if let Some(live) = &live {
+                check_changes(&shown, live, action);
+            }
+        })
+    };
     let request = {
         let shown = shown.clone();
         let items = confirmation.items.clone();
@@ -771,6 +1067,7 @@ fn alert_control(mtm: MainThreadMarker, item: &Item) -> Control {
             options,
             selected,
             titled,
+            ..
         } => {
             let popup = NSPopUpButton::new(mtm);
             objc2_app_kit::NSAccessibility::setAccessibilityLabel(
@@ -809,6 +1106,14 @@ fn alert_control(mtm: MainThreadMarker, item: &Item) -> Control {
             });
             Control::Toggle(button)
         }
+        // Sheets with radio buttons build their own alert.
+        Item::Radios(_) => {
+            Control::Heading(NSTextField::labelWithString(&NSString::from_str(""), mtm))
+        }
+        Item::Text { label, text } => Control::Heading(NSTextField::labelWithString(
+            &NSString::from_str(&format!("{label} {text}")),
+            mtm,
+        )),
         Item::Heading(text) => {
             let heading = NSTextField::labelWithString(&NSString::from_str(text), mtm);
             heading.setFont(Some(&objc2_app_kit::NSFont::boldSystemFontOfSize(
@@ -904,7 +1209,10 @@ mod tests {
             alternate: None,
             checkbox: None,
             items: Vec::new(),
+            columns: false,
             focus_field: 0,
+            helps: Vec::new(),
+            live: None,
             icon: None,
         }
     }
@@ -994,6 +1302,8 @@ mod tests {
             secure: false,
             titled: false,
             autofill: Autofill::Nothing,
+            multiline: false,
+            required: false,
         })];
         assert_eq!(
             Reply::from_answer(Some(text(CONFIRM)), &field).text(),

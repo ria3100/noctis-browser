@@ -625,7 +625,7 @@ impl DownloadManager {
             .borrow()
             .iter()
             .rev()
-            .filter(|item| private || !item.private)
+            .filter(|item| listed_in(item.private, private))
             .map(entry_of)
             .collect()
     }
@@ -647,7 +647,7 @@ impl DownloadManager {
         self.ensure_loaded();
         let since = now().saturating_sub(TOOLBAR_RECENT_SECONDS);
         let items = self.ivars().items.borrow();
-        let listed = || items.iter().filter(|item| private || !item.private);
+        let listed = || items.iter().filter(|item| listed_in(item.private, private));
         let running: Vec<(i64, i64)> = listed()
             .filter_map(|item| item.download.as_deref())
             .map(progress_of)
@@ -1577,6 +1577,12 @@ unsafe extern "C" {
     ) -> i32;
 }
 
+/// Downloads of private windows are listed only in private windows.
+#[expect(clippy::fn_params_excessive_bools, reason = "two independent facts")]
+fn listed_in(private_download: bool, private_window: bool) -> bool {
+    private_window || !private_download
+}
+
 fn entry_of(item: &Item) -> Entry {
     let record = &item.record;
     let status = match (record.state, item.download.as_deref()) {
@@ -1700,6 +1706,14 @@ mod tests {
     }
 
     use super::{Record, Route, ScopeState, State, Trigger, route, sanitized_name, unused_path};
+
+    #[test]
+    fn private_downloads_are_listed_only_in_private_windows() {
+        assert!(!super::listed_in(true, false));
+        assert!(super::listed_in(true, true));
+        assert!(super::listed_in(false, false));
+        assert!(super::listed_in(false, true));
+    }
 
     #[test]
     fn suggested_names_cannot_leave_the_folder_or_hide() {

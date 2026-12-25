@@ -247,6 +247,7 @@ agent-client-create-space = 에이전트용 스페이스 만들기({ $space })
 agent-client-create-space-note = 내 탭과 분리할 수 있습니다. 로그인 상태는 같은 프로필의 스페이스와 공유됩니다.
 agent-client-space-failed-title = ‘{ $name }’을(를) 연결하지 못했습니다
 agent-client-space-failed-message = 연결할 스페이스를 만들거나 저장하지 못했습니다. 다시 연결하면 다시 선택할 수 있습니다.
+agent-client-changed-message = 선택하는 동안 프로그램이나 스페이스가 변경되었습니다. 다시 연결하면 다시 선택할 수 있습니다.
 agent-client-create-connect-message =
     { $path }
 

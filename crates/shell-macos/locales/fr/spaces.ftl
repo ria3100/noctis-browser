@@ -48,6 +48,8 @@ spaces-delete-title = Supprimer « { $name } » ?
 spaces-delete-description = Les onglets de cet espace sont fermés, ses terminaux en cours sont quittés, et ses conversations et recettes sont supprimées. Le profil « { $profile } » est aussi supprimé, avec ses cookies, ses données de sites, son historique et ses signets. Le dossier de travail est conservé. Cette action est irréversible.
 spaces-delete-description-keep-data = Les onglets de cet espace sont fermés, ses terminaux en cours sont quittés, et ses conversations et recettes sont supprimées. Les cookies, données de sites, historique et signets sont conservés, car d’autres espaces les partagent. Le dossier de travail est conservé. Cette action est irréversible.
 spaces-delete = Supprimer
+spaces-delete-changed-title = « { $name } » n’a pas été supprimé
+spaces-delete-changed-message = Le contenu a changé pendant votre choix. Supprimez de nouveau pour voir son état actuel.
 
 spaces-show-working-folder = Afficher le dossier de travail dans le Finder
 spaces-profile-menu = Profil

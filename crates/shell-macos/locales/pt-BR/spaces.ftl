@@ -48,6 +48,8 @@ spaces-delete-title = Apagar “{ $name }”?
 spaces-delete-description = As abas deste espaço serão fechadas, seus terminais em execução encerrados e suas conversas e receitas apagadas. O perfil “{ $profile }” também será apagado, com seus cookies, dados de sites, histórico e favoritos. A pasta de trabalho é mantida. Esta ação não pode ser desfeita.
 spaces-delete-description-keep-data = As abas deste espaço serão fechadas, seus terminais em execução encerrados e suas conversas e receitas apagadas. Cookies, dados de sites, histórico e favoritos são mantidos, pois outros espaços os compartilham. A pasta de trabalho é mantida. Esta ação não pode ser desfeita.
 spaces-delete = Apagar
+spaces-delete-changed-title = “{ $name }” não foi apagado
+spaces-delete-changed-message = Algo mudou enquanto você decidia. Apague novamente para ver como está agora.
 
 spaces-show-working-folder = Mostrar Pasta de Trabalho no Finder
 spaces-profile-menu = Perfil

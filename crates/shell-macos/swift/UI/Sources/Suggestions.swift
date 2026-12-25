@@ -58,7 +58,7 @@ private struct SuggestionRowView: View {
             Image(systemName: row.symbol)
                 .font(.system(size: SuggestionLayout.symbolSize))
                 .foregroundStyle(ColorRole.secondaryText)
-                .sidebarInk()
+                .materialInk()
                 .frame(width: SuggestionLayout.icon, height: SuggestionLayout.icon)
                 .padding(.leading, SuggestionLayout.iconLeading)
                 .padding(.trailing, SuggestionLayout.iconGap)
@@ -70,7 +70,7 @@ private struct SuggestionRowView: View {
                 if !row.detail.isEmpty {
                     Text(row.detail)
                         .foregroundStyle(ColorRole.secondaryText)
-                        .sidebarInk()
+                        .materialInk()
                 }
             }
             .font(.system(size: SuggestionLayout.textSize))

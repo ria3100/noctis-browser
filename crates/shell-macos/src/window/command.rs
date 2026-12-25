@@ -247,7 +247,7 @@ impl WindowController {
             }
             Command::DeleteSpace { space } => {
                 if let Some(space) = self.named_space(space.as_ref()) {
-                    self.confirm_delete_space(space);
+                    self.confirm_delete_space(&space);
                 }
             }
             Command::ShowWorkingFolder { space } => {

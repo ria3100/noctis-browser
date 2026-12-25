@@ -246,6 +246,7 @@ agent-client-create-space = エージェント用のスペースを作る（{ $s
 agent-client-create-space-note = 自分のタブと分けられます。ログイン状態は同じプロファイルのスペースと共有します。
 agent-client-space-failed-title = 「{ $name }」を接続できませんでした
 agent-client-space-failed-message = 接続先のスペースを作成または保存できませんでした。もう一度接続すると、選び直せます。
+agent-client-changed-message = 選んでいる間にプログラムかスペースが変わりました。もう一度接続すると、選び直せます。
 agent-client-create-connect-message =
     { $path }
 

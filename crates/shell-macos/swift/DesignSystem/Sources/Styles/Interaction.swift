@@ -23,6 +23,9 @@ extension EnvironmentValues {
     /// Shows a part in a fixed state, for the gallery (pointer and focus states cannot be produced
     /// there otherwise).
     @Entry var forcedInteraction: Interaction?
+    /// Whether rows fill under the pointer. Off where a second fill would hide which row Return
+    /// acts on.
+    @Entry public var rowHover = true
 }
 
 /// What a part looks like right now: the real pointer, press and focus, or the forced state.

@@ -266,6 +266,7 @@ agent-client-create-space = Créer un espace pour les agents ({ $space })
 agent-client-create-space-note = Les sépare de vos propres onglets. Les connexions sont partagées avec les autres espaces du même profil.
 agent-client-space-failed-title = « { $name } » n’a pas été connecté
 agent-client-space-failed-message = L’espace de la connexion n’a pas pu être créé ou enregistré. Connectez-vous de nouveau pour choisir encore.
+agent-client-changed-message = Le programme ou les espaces ont changé pendant votre choix. Connectez-vous de nouveau pour choisir encore.
 agent-client-create-connect-message =
     { $path }
 

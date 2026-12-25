@@ -515,6 +515,23 @@ contract! {
         icon: Option<String>,
     }
 
+    struct SheetRadio {
+        title: String,
+        enabled: bool,
+    }
+
+    /// One set of radio buttons; `selected` is chosen when the chosen one is disabled here.
+    struct SheetRadioGroup {
+        options: Vec<SheetRadio>,
+        selected: u32,
+    }
+
+    /// The choice at `item` has one of the `selected` options.
+    struct SheetCondition {
+        item: u32,
+        selected: Vec<u32>,
+    }
+
     /// A button of a confirmation sheet, which answers with `choice`. Buttons are listed in the
     /// order they are shown, the default last.
     struct SheetButton {
@@ -550,12 +567,42 @@ contract! {
         keys: SheetKeys,
         checkbox: Option<String>,
         items: Vec<SheetItem>,
+        /// Labels titled items in a column beside their controls.
+        columns: bool,
         focus_field: u32,
         /// The most height the sheet may take: its parent's, or the screen's; the list of
         /// `lines` grows until the sheet reaches it.
         room: f64,
         /// Shown beside the title (an extension's icon), as base64 PNG.
         icon: Option<String>,
+        /// "?" buttons beside fields.
+        helps: Vec<SheetHelp>,
+        /// Set for a form Rust checks as it is filled in: how it starts. Each change by the user
+        /// is sent as `SheetChanged` and answered with the new state.
+        live: Option<SheetState>,
+    }
+
+    /// The "?" beside item `item`; `label` is what VoiceOver calls it.
+    struct SheetHelp {
+        item: u32,
+        label: String,
+        text: String,
+    }
+
+    /// A text for item `item`.
+    struct SheetValue {
+        item: u32,
+        value: String,
+    }
+
+    /// How a checked form looks: the values Rust fills in, the problems under fields, the items
+    /// not shown, whether the confirming button can be pressed, and the item focus moves to.
+    struct SheetState {
+        set: Vec<SheetValue>,
+        errors: Vec<SheetValue>,
+        hidden: Vec<u32>,
+        can_confirm: bool,
+        focus: Option<u32>,
     }
 
     struct NewTabSnapshot {
@@ -669,6 +716,151 @@ contract! {
         site_permissions: SitePermissionsSnapshot,
     }
 
+    struct SwitcherRow {
+        id: u64,
+        title: String,
+        /// The favicon as base64 PNG; none for a page without one.
+        icon: Option<String>,
+    }
+
+    /// The tabs listed while ⌃ is held, most recently used first.
+    struct SwitcherSnapshot {
+        rows: Vec<SwitcherRow>,
+        selected: u64,
+        max_rows: u32,
+    }
+
+    struct FindBarSnapshot {
+        /// The text searched for, put in the field when `revision` changes (⌘E).
+        query: String,
+        revision: u64,
+        count: String,
+        case_sensitive: bool,
+    }
+
+    /// The progress ring on the downloads button; none while nothing runs.
+    struct DownloadRingSnapshot {
+        fraction: Option<f64>,
+    }
+
+    /// `status` is already formatted, `icon` base64 PNG; `dimmed` when the file is gone or was
+    /// never finished.
+    struct DownloadRow {
+        id: u64,
+        name: String,
+        status: String,
+        icon: Option<String>,
+        dimmed: bool,
+        can_open: bool,
+        running: bool,
+        fraction: Option<f64>,
+        controls: Vec<DownloadControl>,
+    }
+
+    struct DownloadsSnapshot {
+        rows: Vec<DownloadRow>,
+    }
+
+    /// A tab attached to the next message.
+    struct ChatChip {
+        key: u64,
+        title: String,
+        tooltip: String,
+    }
+
+    /// The bar above the conversation.
+    struct ChatHeaderSnapshot {
+        title: String,
+        /// No conversation is shown yet.
+        empty: bool,
+        /// The hidden tabs button's label; `None` while there are none.
+        hidden_tabs: Option<String>,
+    }
+
+    /// The box around the message input, which AppKit draws.
+    struct ChatComposerSnapshot {
+        /// The conversation shown, so a press names the one it was made for.
+        session: Option<u64>,
+        /// Conversations of external agents take no input.
+        read_only: bool,
+        busy: bool,
+        has_text: bool,
+        chips: Vec<ChatChip>,
+    }
+
+    /// The confirmation shown in the bar at the top of the page.
+    struct ApprovalBarSnapshot {
+        /// Changes with every confirmation put in the bar; presses and reports name it.
+        shown: u64,
+        text: String,
+        /// Allowing records a site permission.
+        per_site: bool,
+        /// Rust found that the text does not fit, so the second button cannot allow.
+        cut_off: bool,
+        /// The wait before the buttons take a click has passed.
+        armed: bool,
+    }
+
+    /// The buttons of the link preview's header.
+    struct PeekControlsSnapshot {
+        /// The header's height, which the buttons are centered in.
+        height: f64,
+    }
+
+    /// The popover that explains the selected text.
+    struct ExplainSnapshot {
+        /// The explanation, or why there is none.
+        text: String,
+        busy: bool,
+    }
+
+    /// A terminal of the space, in the strip above the bottom terminal.
+    struct TerminalStripItem {
+        id: u64,
+        title: String,
+        tooltip: String,
+        selected: bool,
+        working: bool,
+        attention: bool,
+    }
+
+    struct TerminalStripSnapshot {
+        items: Vec<TerminalStripItem>,
+        /// Whether there is a space to add a terminal to.
+        can_add: bool,
+    }
+
+    struct LinkStatusSnapshot {
+        /// The link's URL, already cut to fit.
+        text: String,
+    }
+
+    struct NoticeSnapshot {
+        symbol: String,
+        tone: NoticeTone,
+        text: String,
+    }
+
+    /// One result of the command palette. `id` is new for every list of results.
+    struct PaletteRow {
+        id: u64,
+        symbol: String,
+        title: String,
+        detail: String,
+    }
+
+    struct PaletteSnapshot {
+        /// Changes with every list of results, so an action names the list it was made from.
+        generation: u64,
+        /// The text the results are for.
+        query: String,
+        /// The field's icon, which shows the scope.
+        symbol: String,
+        rows: Vec<PaletteRow>,
+        /// Whether a result opens a page, so the modifiers for opening are shown.
+        opens_pages: bool,
+    }
+
     /// The row of space dots at the bottom of the sidebar, with the line naming the current
     /// space's profile above it (`profile`, while there are several profiles) and New Space after
     /// it (`shows_add`). `shown` is false in a private window and in the narrow sidebar.
@@ -754,13 +946,98 @@ contract! {
     }
 
     enums {
+    enum FindBarAction {
+        Query { text: String },
+        Next { backward: bool },
+        ToggleCase,
+        Close,
+    }
+
+    enum DownloadControl {
+        Open,
+        Reveal,
+        Cancel,
+        Pause,
+        Resume,
+        Retry,
+    }
+
+    /// What the user did in the downloads popover, and the height its content wants.
+    enum DownloadsAction {
+        Press { id: u64, control: DownloadControl },
+        ShowAll,
+        Resized { height: f64 },
+    }
+
+    /// A menu of the agent column, which Rust builds when it is opened.
+    enum ChatMenu {
+        Sessions,
+        NewChat,
+        HiddenTabs,
+        More,
+        Attach,
+    }
+
+    /// `x` and `y` are where the menu opens, from the view's top left.
+    enum ChatAction {
+        Menu { menu: ChatMenu, x: f64, y: f64 },
+        Send { session: Option<u64> },
+        Stop { session: u64 },
+        Detach { key: u64 },
+    }
+
+    enum ApprovalChoice {
+        Deny,
+        Allow,
+        /// Opens the confirmation in the agent column.
+        Read,
+    }
+
+    enum ApprovalAction {
+        Press { shown: u64, choice: ApprovalChoice },
+        /// Whether the whole text is on screen in a bar of `width` by `height`.
+        Fit { shown: u64, width: f64, height: f64, fits: bool },
+    }
+
+    enum PeekAction {
+        OpenInTab,
+        Close,
+    }
+
+    /// What the user did in the explanation popover, and the height its content wants.
+    enum ExplainAction {
+        ContinueInChat,
+        Resized { height: f64 },
+    }
+
+    enum TerminalStripAction {
+        Select { id: u64 },
+        Close { id: u64 },
+        New,
+    }
+
+    enum NoticeTone {
+        Done,
+        Hint,
+        Failed,
+    }
+
+    enum PaletteAction {
+        Query { text: String },
+        /// Runs the row `row` of list `generation`, or, with no row, the first result for
+        /// `query`, typed since the shown list was made.
+        Run { generation: u64, row: Option<u64>, query: String, shift: bool, option: bool, command: bool },
+        Close,
+    }
+
     /// What a menu item, button or palette row asks a window to do. Targets are named by ID,
     /// never by their position in a list, which may change before the command runs.
     /// A control of a sheet's form, in order.
     enum SheetItem {
         /// A text field; `label` is what VoiceOver reads, and shown above it with `titled`;
         /// `secure` hides the text; `autofill` is what the system may fill in ("username",
-        /// "password", or "" for nothing).
+        /// "password", or "" for nothing). A `multiline` field takes new lines with Return and
+        /// leaves the sheet's Return to ⌘Return; a `required` one must not be blank to confirm.
         Field {
             label: String,
             text: String,
@@ -768,12 +1045,33 @@ contract! {
             secure: bool,
             titled: bool,
             autofill: String,
+            multiline: bool,
+            required: bool,
         },
         /// A pop-up menu; `label` is what VoiceOver reads, and shown beside it with `titled`.
-        Choice { label: String, options: Vec<String>, selected: u32, titled: bool },
+        /// `inline` puts it on the row of the item before. It is disabled unless `enabled_for`
+        /// is met.
+        Choice {
+            label: String,
+            options: Vec<String>,
+            selected: u32,
+            titled: bool,
+            inline: bool,
+            enabled_for: Option<SheetCondition>,
+        },
         Toggle { title: String, on: bool },
+        /// Radio buttons, showing the group numbered by the choice at item `follows` (the first
+        /// group without one), with `note` below them.
+        Radios {
+            label: String,
+            groups: Vec<SheetRadioGroup>,
+            follows: Option<u32>,
+            note: String,
+        },
         /// A heading for the items after it.
         Heading { text: String },
+        /// Text in a field's place, labeled like one.
+        Text { label: String, text: String },
     }
 
     enum Command {
@@ -1186,12 +1484,30 @@ contract! {
         Library { action: LibraryAction },
         /// An action of a new tab page.
         NewTab { action: NewTabAction },
+        /// An action of the find bar.
+        FindBar { action: FindBarAction },
+        /// An action of the downloads popover.
+        Downloads { action: DownloadsAction },
+        /// An action of the agent column.
+        Chat { action: ChatAction },
+        /// An action of the page's confirmation bar.
+        Approval { action: ApprovalAction },
+        /// An action of the link preview's header.
+        Peek { action: PeekAction },
+        /// An action of the explanation popover.
+        Explain { action: ExplainAction },
+        /// An action of the terminal strip.
+        TerminalStrip { action: TerminalStripAction },
+        /// An action of the command palette.
+        Palette { action: PaletteAction },
         /// An action of a window's sidebar.
         Sidebar { action: SidebarAction },
         Run { command: Command },
         /// The answer to a request: the chosen button, and a value for each item of its form
         /// (a field's text, a choice's index, "1" or "0" for a checkbox, "" for a heading).
         Answer { request: u64, choice: u32, values: Vec<String> },
+        /// The user changed item `edited` of a checked form, which now holds `values`.
+        SheetChanged { request: u64, values: Vec<String>, edited: u32 },
         /// Measures a round trip; does nothing.
         Ping { sequence: u64 },
         /// An action of a window's row of space dots.

@@ -27,6 +27,24 @@ enum ReadingBacking {
     }
 }
 
+nonisolated extension EnvironmentValues {
+    /// Whether the view is on reading glass.
+    @Entry var onReadingGlass = false
+}
+
+/// The color of secondary text. On reading glass it is stronger than the system's secondary
+/// color: what shows through the glass would take that one below 4.5:1.
+nonisolated public struct ReadableSecondary: ShapeStyle {
+    public func resolve(in environment: EnvironmentValues) -> Color {
+        guard environment.onReadingGlass else { return Color(nsColor: .secondaryLabelColor) }
+        return environment.colorScheme == .dark ? .white.opacity(0.78) : .black.opacity(0.65)
+    }
+}
+
+extension ShapeStyle where Self == ReadableSecondary {
+    public nonisolated static var readableSecondary: ReadableSecondary { ReadableSecondary() }
+}
+
 private struct FloatingGlassModifier<S: Shape>: ViewModifier {
     let role: GlassRole
     let shape: S
@@ -38,6 +56,10 @@ private struct FloatingGlassModifier<S: Shape>: ViewModifier {
     func body(content: Content) -> some View {
         let increased = contrast == .increased
         content
+            .environment(\.onReadingGlass, role == .reading && isActive)
+            .glassEffect(glass, in: shape)
+            // Behind the glass, not on it: a small piece of glass otherwise turns light or dark
+            // with the page below, whatever the theme.
             .background {
                 if isActive {
                     if reduceTransparency {
@@ -47,11 +69,11 @@ private struct FloatingGlassModifier<S: Shape>: ViewModifier {
                     }
                 }
             }
-            .glassEffect(glass, in: shape)
             .overlay {
-                // Glass has no edge of its own against a similar page, which in light is most
-                // pages; Increase Contrast and Reduce Transparency draw one in both themes.
-                if isActive, increased || reduceTransparency || scheme == .light {
+                // Glass has no edge of its own against a similar page: in light that is most
+                // pages, and in dark a reading part's layer matches a dark one. Increase
+                // Contrast and Reduce Transparency draw it on every part.
+                if isActive, increased || reduceTransparency || scheme == .light || role == .reading {
                     shape.stroke(Fill.border, lineWidth: 1).allowsHitTesting(false)
                 }
             }

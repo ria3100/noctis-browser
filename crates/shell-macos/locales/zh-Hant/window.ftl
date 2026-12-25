@@ -115,6 +115,7 @@ window-agent-approval-title = 代理程式確認
 window-agent-approval-site = { $agent } 想在 { $site } 上「{ $action }」
 window-agent-approval-risk = { $agent } 想執行以下操作：{ $reason }
 window-find-case-sensitive = 區分大小寫
+window-find-not-found = 找不到
 window-copied-page-url = 已拷貝頁面 URL
 window-copied-markdown-link = 已拷貝 Markdown 連結
 screenshot-select-hint = 拖移以選擇區域。按下 Esc 取消。

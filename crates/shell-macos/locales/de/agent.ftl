@@ -266,6 +266,7 @@ agent-client-create-space = Space für Agenten erstellen ({ $space })
 agent-client-create-space-note = Trennt sie von deinen eigenen Tabs. Anmeldungen werden mit den anderen Spaces desselben Profils geteilt.
 agent-client-space-failed-title = „{ $name }“ wurde nicht verbunden
 agent-client-space-failed-message = Der Space für die Verbindung konnte nicht erstellt oder gesichert werden. Verbinde dich erneut, um noch einmal zu wählen.
+agent-client-changed-message = Während der Auswahl haben sich das Programm oder die Spaces geändert. Verbinde dich erneut, um noch einmal zu wählen.
 agent-client-create-connect-message =
     { $path }
 

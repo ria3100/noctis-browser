@@ -8,8 +8,8 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use objc2::rc::Retained;
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, sel};
+use objc2::rc::{Retained, Weak};
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, sel};
 use objc2_app_kit::{
     NSButton, NSFont, NSImageView, NSLayoutAttribute, NSLineBreakMode, NSStackView, NSTextField,
     NSUserInterfaceLayoutOrientation, NSView,
@@ -18,6 +18,7 @@ use objc2_foundation::{NSArray, NSEdgeInsets, NSPoint, NSRect, NSSize, NSString}
 
 use super::WindowController;
 use crate::agent::SessionId;
+use crate::swift_ui::SwiftView;
 use crate::ui::FloatingGlass;
 use crate::ui::button::{Kind as ButtonKind, button as ui_button};
 use crate::ui::tokens::{color, radius, spacing};
@@ -51,6 +52,8 @@ struct Pending {
     per_site: bool,
 }
 
+mod swift;
+
 thread_local! {
     static PENDING: RefCell<Vec<Pending>> = const { RefCell::new(Vec::new()) };
 }
@@ -63,11 +66,21 @@ pub(crate) struct ApprovalBar {
     allow: Retained<NSButton>,
     /// The confirmation shown, which the buttons answer.
     shown: Rc<RefCell<Option<(SessionId, String)>>>,
+    /// The wait before the buttons take a click.
+    hold: InputHold,
+    /// Counts the confirmations put in the bar, so the Swift bar can name the one it drew.
+    confirmation: Cell<u64>,
+    /// The second button read "Read in Agent Column" when last looked at.
+    reading: Reading,
     /// Whether allowing records a site permission, for the shown confirmation.
     per_site: Cell<bool>,
     /// The label cannot show the whole confirmation in `MAX_LINES` lines: the second button
     /// opens it in the agent column instead of allowing, so nothing is allowed unread.
     cut_off: Cell<bool>,
+    /// Drawn instead of the AppKit bar, which stays hidden and only measures the text.
+    swift: Option<SwiftView>,
+    /// Whether the Swift bar showed the whole text, when it last said.
+    report: Cell<Option<swift::Report>>,
 }
 
 /// Shows a confirmation on `tab`'s page until it is answered or withdrawn.
@@ -117,9 +130,13 @@ fn refresh_all() {
 impl WindowController {
     fn approval_bar(&self) -> &ApprovalBar {
         self.ivars().approval_bar.get_or_init(|| {
-            let bar = make(self.mtm(), self);
+            let mut bar = make(self.mtm(), self);
+            bar.swift = self.make_swift_approval_bar();
             if let Some(root) = self.ivars().window.get().and_then(|w| w.contentView()) {
                 root.addSubview(&bar.glass.view);
+                if let Some(swift) = &bar.swift {
+                    root.addSubview(&swift.view);
+                }
             }
             bar
         })
@@ -145,7 +162,9 @@ impl WindowController {
         let changed = *bar.shown.borrow() != key;
         bar.shown.replace(key.clone());
         if changed && key.is_some() {
-            bar.hold_input(key);
+            bar.confirmation.set(bar.confirmation.get() + 1);
+            bar.reading.forget();
+            self.hold_approval_input();
         }
         match current {
             Some((_, _, text, per_site)) => {
@@ -153,10 +172,10 @@ impl WindowController {
                 bar.label.setToolTip(Some(&NSString::from_str(&text)));
                 bar.per_site.set(per_site);
                 bar.glass.refresh_theme();
-                bar.glass.view.setHidden(false);
+                bar.set_hidden(false);
                 self.layout_approval_bar(self.page_area());
             }
-            None => bar.glass.view.setHidden(true),
+            None => bar.set_hidden(true),
         }
     }
 
@@ -174,11 +193,41 @@ impl WindowController {
                 ),
                 NSSize::new(width, height),
             ));
+            if let Some(swift) = &bar.swift {
+                swift.view.setFrame(bar.glass.view.frame());
+            }
         };
         place(height);
         if bar.check_fit() {
             let lines = bar.lines_at(bar.label.frame().size.width).min(MAX_LINES);
             place(bar.height_for(lines, bar.label.frame().size.width));
+        }
+        self.wait_again_if_allow_appeared();
+        self.update_swift_approval_bar();
+    }
+
+    /// Starts the wait before the bar's buttons take a click.
+    fn hold_approval_input(&self) {
+        let Some(bar) = self.ivars().approval_bar.get() else {
+            return;
+        };
+        let this = Weak::from_retained(&self.retain());
+        bar.hold_input(move || {
+            if let Some(this) = this.load() {
+                this.update_swift_approval_bar();
+            }
+        });
+    }
+
+    /// When the second button turns from reading into allowing, a click meant for reading must
+    /// not allow, so the wait starts over.
+    pub(super) fn wait_again_if_allow_appeared(&self) {
+        let Some(bar) = self.ivars().approval_bar.get() else {
+            return;
+        };
+        if bar.reading.ended(bar.is_reading()) {
+            self.hold_approval_input();
+            self.update_swift_approval_bar();
         }
     }
 
@@ -188,7 +237,16 @@ impl WindowController {
         }
     }
 
+    /// The answer of an AppKit button.
     pub(super) fn answer_approval_bar(&self, allow: bool) {
+        if self
+            .ivars()
+            .approval_bar
+            .get()
+            .is_none_or(|bar| !bar.hold.armed())
+        {
+            return;
+        }
         let shown = self
             .ivars()
             .approval_bar
@@ -210,6 +268,18 @@ impl WindowController {
 }
 
 impl ApprovalBar {
+    /// Whether the second button reads "Read in Agent Column", by either side's finding.
+    fn is_reading(&self) -> bool {
+        self.cut_off.get() || self.swift_finds_cut_off()
+    }
+
+    fn set_hidden(&self, hidden: bool) {
+        match &self.swift {
+            Some(swift) => swift.view.setHidden(hidden),
+            None => self.glass.view.setHidden(hidden),
+        }
+    }
+
     /// Wraps the text to the room the bar of `width` leaves it, titles the second button for
     /// whether it fits in `MAX_LINES` lines, and returns the bar's height.
     fn fit_label(&self, width: f64) -> f64 {
@@ -296,18 +366,64 @@ impl ApprovalBar {
         true
     }
 
-    /// Disables the buttons for `INPUT_DELAY`, then enables them if `key` is still shown.
-    fn hold_input(&self, key: Option<(SessionId, String)>) {
+    /// Disables the buttons for `INPUT_DELAY`, then enables them if nothing else was shown
+    /// meanwhile.
+    fn hold_input(&self, then: impl Fn() + 'static) {
         for button in [&self.deny, &self.allow] {
             button.setEnabled(false);
         }
-        let (deny, allow, shown) = (self.deny.clone(), self.allow.clone(), self.shown.clone());
+        let (deny, allow, hold) = (self.deny.clone(), self.allow.clone(), self.hold.clone());
+        let wait = hold.restart();
         crate::cocoa::after(INPUT_DELAY, move || {
-            if *shown.borrow() == key {
+            if hold.end(wait) {
                 deny.setEnabled(true);
                 allow.setEnabled(true);
+                then();
             }
         });
+    }
+}
+
+/// Whether the second button read "Read in Agent Column" when last looked at.
+#[derive(Default)]
+struct Reading(Cell<bool>);
+
+impl Reading {
+    /// Forgets the last confirmation's button.
+    fn forget(&self) {
+        self.0.set(false);
+    }
+
+    /// Notes how the button reads now; `true` if it just turned from reading into allowing.
+    fn ended(&self, reading: bool) -> bool {
+        self.0.replace(reading) && !reading
+    }
+}
+
+/// The wait for the confirmation now shown. Each confirmation put in the bar starts a new one,
+/// also one that was there before, so an older timer cannot cut it short.
+#[derive(Clone, Default)]
+struct InputHold(Rc<Cell<(u64, bool)>>);
+
+impl InputHold {
+    /// Starts a wait and returns its number.
+    fn restart(&self) -> u64 {
+        let wait = self.0.get().0 + 1;
+        self.0.set((wait, false));
+        wait
+    }
+
+    fn armed(&self) -> bool {
+        self.0.get().1
+    }
+
+    /// Ends wait `wait`; `false` if a later one has started.
+    fn end(&self, wait: u64) -> bool {
+        let current = self.0.get().0 == wait;
+        if current {
+            self.0.set((wait, true));
+        }
+        current
     }
 }
 
@@ -390,7 +506,40 @@ fn make(mtm: MainThreadMarker, target: &WindowController) -> ApprovalBar {
         deny,
         allow,
         shown: Rc::new(RefCell::new(None)),
+        hold: InputHold::default(),
+        confirmation: Cell::new(0),
+        reading: Reading::default(),
         per_site: Cell::new(false),
         cut_off: Cell::new(false),
+        swift: None,
+        report: Cell::new(None),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{InputHold, Reading};
+
+    #[test]
+    fn the_wait_starts_over_only_when_reading_turns_into_allowing() {
+        let button = Reading::default();
+        assert!(!button.ended(false));
+        assert!(!button.ended(true));
+        assert!(!button.ended(true));
+        assert!(button.ended(false));
+        assert!(!button.ended(false));
+        assert!(!button.ended(true));
+        button.forget();
+        assert!(!button.ended(false), "another confirmation waits anyway");
+    }
+
+    #[test]
+    fn an_older_timer_does_not_end_a_later_wait() {
+        let hold = InputHold::default();
+        let first = hold.restart();
+        hold.restart();
+        let third = hold.restart();
+        assert!(!hold.end(first));
+        assert!(hold.end(third));
     }
 }
