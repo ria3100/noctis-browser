@@ -115,7 +115,7 @@ fn exception(web_view: &WKWebView, host: &str) -> Option<Vec<u8>> {
     })
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum State {
     /// Not a website (new tab, file, ...).
     None,
@@ -382,11 +382,8 @@ pub(crate) fn state(web_view: &WKWebView) -> State {
     if is_error_page {
         return State::CertificateError;
     }
-    if url.starts_with("http://") {
-        return State::NotEncrypted;
-    }
-    if !url.starts_with("https://") {
-        return State::None;
+    if let Some(state) = scheme_state(&url) {
+        return state;
     }
     if host_key(&url).is_some_and(|host| exception(web_view, &host).is_some()) {
         return State::CertificateError;
@@ -396,6 +393,18 @@ pub(crate) fn state(web_view: &WKWebView) -> State {
         State::Secure
     } else {
         State::MixedContent
+    }
+}
+
+/// The state decided by the scheme alone: only `https` pages need a closer look (`None`); Noctis's
+/// own pages, files and blank pages are not websites and show no lock.
+fn scheme_state(url: &str) -> Option<State> {
+    if url.starts_with("http://") {
+        Some(State::NotEncrypted)
+    } else if url.starts_with("https://") {
+        None
+    } else {
+        Some(State::None)
     }
 }
 
@@ -526,6 +535,26 @@ impl WindowController {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_websites_get_a_lock_or_a_warning() {
+        for url in [
+            "noctis://settings",
+            "noctis://settings/privacy",
+            "about:blank",
+            "file:///Users/me/a.html",
+            "blob:https://example.com/1",
+            "data:text/html,hi",
+        ] {
+            assert_eq!(scheme_state(url), Some(State::None), "{url}");
+        }
+        assert_eq!(
+            scheme_state("http://example.com/"),
+            Some(State::NotEncrypted)
+        );
+        assert_eq!(scheme_state("https://example.com/"), None);
+        assert!(symbol(State::None).is_none());
+    }
 
     #[test]
     fn only_the_warning_page_load_keeps_the_error() {
