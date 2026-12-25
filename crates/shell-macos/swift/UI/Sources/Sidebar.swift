@@ -300,6 +300,9 @@ final class SidebarModel {
     /// The spaces in the list's order.
     @ObservationIgnored private var spaceOrder: [String] = []
     let header = SidebarHeaderDragState()
+    /// Whether the current press started a header drag, so releasing it is not a click even back
+    /// where it began. Cleared when the next press goes down.
+    @ObservationIgnored var pressStartedHeaderDrag = false
     /// The dragged header's profile's spaces when the drag began, and where it was among them.
     @ObservationIgnored private var headerOrder: [String] = []
     @ObservationIgnored private var headerFrom = 0
@@ -651,6 +654,7 @@ final class SidebarModel {
         header.marker = nil
         header.cancelling = false
         header.space = space
+        pressStartedHeaderDrag = true
         state(.space(space)).dragged = true
     }
 
@@ -1098,6 +1102,13 @@ private struct TabRow: View {
         .accessibilityAction(named: content.pinned ? SidebarText.unpinTab : SidebarText.closeTab) {
             model.rust.sidebar(content.pinned ? .unpinTab(id: content.id) : .closeTab(id: content.id))
         }
+        .accessibilityActions {
+            if content.muted || content.playing {
+                Button(content.muted ? SidebarText.unmute : SidebarText.mute) {
+                    model.rust.sidebar(.toggleMute(id: content.id))
+                }
+            }
+        }
     }
 
     @ViewBuilder private func favicon(_ content: SidebarTab) -> some View {
@@ -1279,7 +1290,7 @@ private struct SpaceHeaderRow: View {
         .gesture(
             DragGesture(minimumDistance: 0).onEnded { value in
                 let moved = hypot(value.translation.width, value.translation.height)
-                guard collapsible, moved <= SidebarLayout.clickSlop, state.hovered else { return }
+                guard collapsible, moved <= SidebarLayout.clickSlop, state.hovered, !model.pressStartedHeaderDrag else { return }
                 model.toggle(.toggleSpace(space: space))
             }
         )
@@ -1567,6 +1578,7 @@ final class SidebarHostingView: NSHostingView<SidebarList>, SnapshotReceiver {
             showMenu(for: event)
             return
         }
+        model.pressStartedHeaderDrag = false
         // Before the press's selection reaches Rust and comes back.
         let previous = model.activeTab
         super.mouseDown(with: event)
