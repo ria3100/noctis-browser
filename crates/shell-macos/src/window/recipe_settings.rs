@@ -125,11 +125,6 @@ fn describe(recipe: &Recipe) -> String {
     )
 }
 
-/// Converts a row count to f64 for layout; counts are small, so no precision is lost.
-fn row_count(count: usize) -> f64 {
-    f64::from(u32::try_from(count).unwrap_or(u32::MAX))
-}
-
 /// A selection of -1 maps to 0.
 fn selected(popup: &NSPopUpButton) -> usize {
     usize::try_from(popup.indexOfSelectedItem()).unwrap_or(0)
@@ -546,60 +541,56 @@ impl WindowController {
         variables: &[(String, String)],
         done: impl Fn(Vec<(String, String)>) + 'static,
     ) {
-        let mtm = self.mtm();
-        let alert = NSAlert::new(mtm);
-        alert.setMessageText(&NSString::from_str(&tr!(
-            "recipes-variables-title",
-            name = recipe.name.as_str()
-        )));
-        alert.setInformativeText(&NSString::from_str(&tr!("recipes-variables-message")));
-        alert.addButtonWithTitle(&NSString::from_str(&tr!("recipes-run")));
-        crate::ui::add_cancel_button(&alert, &tr!("recipes-cancel"));
-        let height = EDITOR_ROW_HEIGHT * row_count(variables.len());
-        let form = NSView::initWithFrame(
-            NSView::alloc(mtm),
-            NSRect::new(
-                NSPoint::new(0.0, 0.0),
-                NSSize::new(EDITOR_LABEL_WIDTH + 8.0 + EDITOR_FIELD_WIDTH, height),
-            ),
+        let names: Vec<String> = variables.iter().map(|(name, _)| name.clone()).collect();
+        self.confirm(
+            &variables_confirmation(&recipe.name, variables),
+            move |reply| {
+                if reply.confirmed {
+                    done(names.iter().cloned().zip(reply.texts).collect());
+                }
+            },
         );
-        let mut fields = Vec::new();
-        for (index, (name, default)) in variables.iter().enumerate() {
-            let y = height - EDITOR_ROW_HEIGHT * (row_count(index) + 1.0);
-            add_label(
-                &form,
-                &tr!("recipes-variable-label", name = name.as_str()),
-                y,
-            );
-            let field = crate::ui::field::text_field(mtm, default);
-            field.setFrame(NSRect::new(
-                NSPoint::new(EDITOR_LABEL_WIDTH + 8.0, y + 2.0),
-                NSSize::new(EDITOR_FIELD_WIDTH, 24.0),
-            ));
-            form.addSubview(&field);
-            fields.push((name.clone(), field));
-        }
-        alert.setAccessoryView(Some(&form));
-        alert.layout();
-        if let Some((_, first)) = fields.first() {
-            alert.window().setInitialFirstResponder(Some(first));
-        }
-        self.present_alert_sheet(&alert, move |response: NSModalResponse| {
-            if response == NSAlertFirstButtonReturn {
-                done(
-                    fields
-                        .iter()
-                        .map(|(name, field)| (name.clone(), field.stringValue().to_string()))
-                        .collect(),
-                );
-            }
-        });
     }
+}
+
+/// The values of `variables` (names and defaults) of recipe `name`, one titled field apiece;
+/// Return runs it.
+fn variables_confirmation(
+    name: &str,
+    variables: &[(String, String)],
+) -> crate::sheet::Confirmation {
+    variables.iter().fold(
+        crate::sheet::Confirmation::new(
+            crate::sheet::Kind::Plain,
+            tr!("recipes-variables-title", name = name),
+            tr!("recipes-run"),
+            tr!("recipes-cancel"),
+        )
+        .message(tr!("recipes-variables-message")),
+        |confirmation, (variable, default)| {
+            confirmation.titled_field(
+                tr!("recipes-variable-label", name = variable.as_str()),
+                default.clone(),
+            )
+        },
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn variables_get_a_titled_field_each_with_the_default() {
+        let c = variables_confirmation(
+            "Digest",
+            &[("topic".into(), "rust".into()), ("days".into(), "7".into())],
+        );
+        let fields = c.fields();
+        assert_eq!(fields.len(), 2);
+        assert!(fields.iter().all(|f| f.titled));
+        assert_eq!(fields[0].text, "rust");
+    }
 
     #[test]
     fn schedule_popup_round_trip() {

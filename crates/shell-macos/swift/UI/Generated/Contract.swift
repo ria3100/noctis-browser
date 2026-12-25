@@ -500,20 +500,6 @@ nonisolated public struct SheetButton: Codable, Hashable, Sendable {
     }
 }
 
-nonisolated public struct SheetField: Codable, Hashable, Sendable {
-    public var label: String
-    public var text: String
-    public var placeholder: String
-    public var secure: Bool
-
-    public init(label: String, text: String, placeholder: String, secure: Bool) {
-        self.label = label
-        self.text = text
-        self.placeholder = placeholder
-        self.secure = secure
-    }
-}
-
 nonisolated public struct SheetKeys: Codable, Hashable, Sendable {
     public var onReturn: UInt32?
     public var onEscape: UInt32
@@ -535,11 +521,11 @@ nonisolated public struct Sheet: Codable, Hashable, Sendable {
     public var buttons: [SheetButton]
     public var keys: SheetKeys
     public var checkbox: String?
-    public var fields: [SheetField]
+    public var items: [SheetItem]
     public var focusField: UInt32
     public var icon: String?
 
-    public init(request: UInt64, title: String, message: String, lines: [String], code: Bool, buttons: [SheetButton], keys: SheetKeys, checkbox: String?, fields: [SheetField], focusField: UInt32, icon: String?) {
+    public init(request: UInt64, title: String, message: String, lines: [String], code: Bool, buttons: [SheetButton], keys: SheetKeys, checkbox: String?, items: [SheetItem], focusField: UInt32, icon: String?) {
         self.request = request
         self.title = title
         self.message = message
@@ -548,7 +534,7 @@ nonisolated public struct Sheet: Codable, Hashable, Sendable {
         self.buttons = buttons
         self.keys = keys
         self.checkbox = checkbox
-        self.fields = fields
+        self.items = items
         self.focusField = focusField
         self.icon = icon
     }
@@ -669,6 +655,58 @@ nonisolated public struct SettingsSnapshot: Codable, Hashable, Sendable {
         self.agent = agent
         self.extensions = extensions
         self.sitePermissions = sitePermissions
+    }
+}
+
+nonisolated public enum SheetItem: Codable, Hashable, Sendable {
+    case field(label: String, text: String, placeholder: String, secure: Bool, titled: Bool)
+    case choice(label: String, options: [String], selected: UInt32)
+    case toggle(title: String, on: Bool)
+    case heading(text: String)
+
+    private enum CodingKeys: String, CodingKey {
+        case type, label, on, options, placeholder, secure, selected, text, title, titled
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .type) {
+        case "field":
+            self = .field(label: try container.decode(String.self, forKey: .label), text: try container.decode(String.self, forKey: .text), placeholder: try container.decode(String.self, forKey: .placeholder), secure: try container.decode(Bool.self, forKey: .secure), titled: try container.decode(Bool.self, forKey: .titled))
+        case "choice":
+            self = .choice(label: try container.decode(String.self, forKey: .label), options: try container.decode([String].self, forKey: .options), selected: try container.decode(UInt32.self, forKey: .selected))
+        case "toggle":
+            self = .toggle(title: try container.decode(String.self, forKey: .title), on: try container.decode(Bool.self, forKey: .on))
+        case "heading":
+            self = .heading(text: try container.decode(String.self, forKey: .text))
+        case let other:
+            throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .field(label, text, placeholder, secure, titled):
+            try container.encode("field", forKey: .type)
+            try container.encode(label, forKey: .label)
+            try container.encode(text, forKey: .text)
+            try container.encode(placeholder, forKey: .placeholder)
+            try container.encode(secure, forKey: .secure)
+            try container.encode(titled, forKey: .titled)
+        case let .choice(label, options, selected):
+            try container.encode("choice", forKey: .type)
+            try container.encode(label, forKey: .label)
+            try container.encode(options, forKey: .options)
+            try container.encode(selected, forKey: .selected)
+        case let .toggle(title, on):
+            try container.encode("toggle", forKey: .type)
+            try container.encode(title, forKey: .title)
+            try container.encode(on, forKey: .on)
+        case let .heading(text):
+            try container.encode("heading", forKey: .type)
+            try container.encode(text, forKey: .text)
+        }
     }
 }
 
@@ -1740,11 +1778,11 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
     case library(action: LibraryAction)
     case newTab(action: NewTabAction)
     case run(command: Command)
-    case answer(request: UInt64, choice: UInt32, texts: [String])
+    case answer(request: UInt64, choice: UInt32, values: [String])
     case ping(sequence: UInt64)
 
     private enum CodingKeys: String, CodingKey {
-        case type, action, choice, client, code, command, deny, domain, engine, family, host, id, key, limited, megabytes, minutes, name, on, origin, pane, path, permission, points, profile, request, sequence, source, space, texts, theme, zoom
+        case type, action, choice, client, code, command, deny, domain, engine, family, host, id, key, limited, megabytes, minutes, name, on, origin, pane, path, permission, points, profile, request, sequence, source, space, theme, values, zoom
     }
 
     public init(from decoder: any Decoder) throws {
@@ -1883,7 +1921,7 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
         case "run":
             self = .run(command: try container.decode(Command.self, forKey: .command))
         case "answer":
-            self = .answer(request: try container.decode(UInt64.self, forKey: .request), choice: try container.decode(UInt32.self, forKey: .choice), texts: try container.decode([String].self, forKey: .texts))
+            self = .answer(request: try container.decode(UInt64.self, forKey: .request), choice: try container.decode(UInt32.self, forKey: .choice), values: try container.decode([String].self, forKey: .values))
         case "ping":
             self = .ping(sequence: try container.decode(UInt64.self, forKey: .sequence))
         case let other:
@@ -2088,11 +2126,11 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
         case let .run(command):
             try container.encode("run", forKey: .type)
             try container.encode(command, forKey: .command)
-        case let .answer(request, choice, texts):
+        case let .answer(request, choice, values):
             try container.encode("answer", forKey: .type)
             try container.encode(request, forKey: .request)
             try container.encode(choice, forKey: .choice)
-            try container.encode(texts, forKey: .texts)
+            try container.encode(values, forKey: .values)
         case let .ping(sequence):
             try container.encode("ping", forKey: .type)
             try container.encode(sequence, forKey: .sequence)

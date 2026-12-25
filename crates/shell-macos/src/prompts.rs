@@ -708,11 +708,11 @@ mod tests {
             empty.title
         );
         assert_eq!(empty.kind, Kind::Plain);
-        assert_eq!(empty.fields.len(), 2);
-        assert!(!empty.fields[0].secure && empty.fields[1].secure);
+        assert_eq!(empty.fields().len(), 2);
+        assert!(!empty.fields()[0].secure && empty.fields()[1].secure);
         assert_eq!(empty.focus_field, 0);
         let known = login_confirmation("intranet.example.com", String::new(), "ria".into());
-        assert_eq!(known.fields[0].text, "ria");
+        assert_eq!(known.fields()[0].text, "ria");
         assert_eq!(known.focus_field, 1);
     }
 
@@ -729,12 +729,12 @@ mod tests {
         assert_eq!(alert.kind, Kind::Notice);
         assert!(alert.title.contains("forms.example.com"), "{}", alert.title);
         assert_eq!(alert.message, "Leave?\nChanges are lost.");
-        assert!(alert.checkbox.is_none() && alert.fields.is_empty());
+        assert!(alert.checkbox.is_none() && alert.fields().is_empty());
         let confirm = page_dialog_confirmation(&info(DialogKind::Confirm), true);
         assert_eq!(confirm.kind, Kind::Plain);
         assert_eq!(confirm.checkbox, Some(tr!("privacy-page-dialog-stop")));
         let prompt = page_dialog_confirmation(&info(DialogKind::Prompt), false);
-        assert_eq!(prompt.fields[0].text, "draft");
+        assert_eq!(prompt.fields()[0].text, "draft");
     }
 
     #[test]

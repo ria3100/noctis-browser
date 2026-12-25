@@ -14,8 +14,7 @@ use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::{MainThreadOnly, Message, sel};
 use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSButton, NSMenu, NSModalResponse, NSModalResponseOK,
-    NSOpenPanel, NSPopUpButton, NSStackView, NSSwitch, NSTextField,
+    NSButton, NSMenu, NSModalResponse, NSModalResponseOK, NSOpenPanel, NSPopUpButton, NSSwitch,
     NSUserInterfaceItemIdentification, NSView,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
@@ -35,10 +34,8 @@ const MANIFEST_NAME_MAX_CHARS: usize = 60;
 const MANIFEST_VERSION_MAX_CHARS: usize = 30;
 const MANIFEST_ITEM_MAX_CHARS: usize = 100;
 
-/// Width of the Chrome Web Store URL field.
-const STORE_FIELD_WIDTH: f64 = 320.0;
-
-const STORE_FIELD_HEIGHT: f64 = 24.0;
+/// The example address in the store field.
+const STORE_PLACEHOLDER: &str = "https://chromewebstore.google.com/detail/…";
 
 /// Identifier kinds for per-extension switches and buttons.
 const KIND_SPACE: &str = "space";
@@ -271,50 +268,20 @@ impl WindowController {
         let Some(entry) = extensions::installed().into_iter().find(|e| e.id == id) else {
             return;
         };
-        let mtm = self.mtm();
-        let alert = NSAlert::new(mtm);
-        alert.setMessageText(&NSString::from_str(&tr!(
-            "extensions-profiles-title",
-            name = extension_name(&entry)
-        )));
-        alert.addButtonWithTitle(&NSString::from_str(&tr!("extensions-spaces-apply")));
-        crate::ui::add_cancel_button(&alert, &tr!("extensions-cancel"));
         let profiles = crate::space::profiles();
-        let list = NSStackView::new(mtm);
-        list.setOrientation(objc2_app_kit::NSUserInterfaceLayoutOrientation::Vertical);
-        list.setAlignment(objc2_app_kit::NSLayoutAttribute::Leading);
-        let boxes: Vec<(DataScope, Retained<NSButton>)> = profiles
-            .into_iter()
+        let rows: Vec<(String, bool)> = profiles
+            .iter()
             .map(|profile| {
-                // SAFETY: A checkbox without a target or action.
-                let check = unsafe {
-                    NSButton::checkboxWithTitle_target_action(
-                        &NSString::from_str(&crate::space::profile_name(&profile)),
-                        None,
-                        None,
-                        mtm,
-                    )
-                };
-                let scope = DataScope::Profile(profile);
-                check.setState(if entry.is_enabled(&scope) {
-                    objc2_app_kit::NSControlStateValueOn
-                } else {
-                    objc2_app_kit::NSControlStateValueOff
-                });
-                list.addArrangedSubview(&check);
-                (scope, check)
+                let on = entry.is_enabled(&DataScope::Profile(profile.clone()));
+                (crate::space::profile_name(profile), on)
             })
             .collect();
-        list.setFrameSize(list.fittingSize());
-        alert.setAccessoryView(Some(&list));
+        let confirmation = spaces_confirmation(&extension_name(&entry), &rows);
         let id = id.to_owned();
         let this = self.retain();
-        self.present_alert_sheet(&alert, move |response| {
-            if response == NSAlertFirstButtonReturn {
-                for (scope, check) in &boxes {
-                    let on = check.state() == objc2_app_kit::NSControlStateValueOn;
-                    extensions::set_enabled(&id, scope, on);
-                }
+        self.confirm(&confirmation, move |reply| {
+            for (profile, on) in profiles.into_iter().zip(&reply.toggles) {
+                extensions::set_enabled(&id, &DataScope::Profile(profile), *on);
             }
             this.refresh_extension_settings();
         });
@@ -485,30 +452,24 @@ impl WindowController {
 
     pub(crate) fn add_extension_from_store(&self) {
         let mtm = self.mtm();
-        let alert = NSAlert::new(mtm);
-        alert.setMessageText(&NSString::from_str(&tr!("extensions-store-title")));
-        alert.setInformativeText(&NSString::from_str(&tr!("extensions-store-message")));
-        alert.addButtonWithTitle(&NSString::from_str(&tr!("extensions-add-confirm")));
-        crate::ui::add_cancel_button(&alert, &tr!("extensions-cancel"));
-        let field = NSTextField::initWithFrame(
-            NSTextField::alloc(mtm),
-            NSRect::new(
-                NSPoint::new(0.0, 0.0),
-                NSSize::new(STORE_FIELD_WIDTH, STORE_FIELD_HEIGHT),
-            ),
+        let confirmation = crate::sheet::Confirmation::new(
+            crate::sheet::Kind::Plain,
+            tr!("extensions-store-title"),
+            tr!("extensions-add-confirm"),
+            tr!("extensions-cancel"),
+        )
+        .message(tr!("extensions-store-message"))
+        .field(
+            tr!("extensions-store-title"),
+            String::new(),
+            STORE_PLACEHOLDER.to_owned(),
         );
-        field.setPlaceholderString(Some(&NSString::from_str(
-            "https://chromewebstore.google.com/detail/…",
-        )));
-        alert.setAccessoryView(Some(&field));
-        alert.layout();
-        alert.window().setInitialFirstResponder(Some(&field));
         let this = self.retain();
-        self.present_alert_sheet(&alert, move |response| {
-            if response != NSAlertFirstButtonReturn {
+        self.confirm(&confirmation, move |reply| {
+            let Some(input) = reply.text() else {
                 return;
-            }
-            let input = field.stringValue().to_string();
+            };
+            let input = input.to_owned();
             let this_for_done = this.clone();
             install::from_store(mtm, &input, move |result| {
                 this_for_done.confirm_install(result);
@@ -876,6 +837,20 @@ fn install_confirmation(
     .lines(lines)
 }
 
+/// Turning extension `name` on or off per profile: `profiles` are the names and whether it is on
+/// in each, one checkbox apiece. Return applies, Esc cancels.
+fn spaces_confirmation(name: &str, profiles: &[(String, bool)]) -> crate::sheet::Confirmation {
+    profiles.iter().fold(
+        crate::sheet::Confirmation::new(
+            crate::sheet::Kind::Plain,
+            tr!("extensions-profiles-title", name = name),
+            tr!("extensions-spaces-apply"),
+            tr!("extensions-cancel"),
+        ),
+        |confirmation, (profile, on)| confirmation.toggle(profile.clone(), *on),
+    )
+}
+
 /// Removing the extension `name` (its name and version as listed).
 fn remove_confirmation(name: &str) -> crate::sheet::Confirmation {
     let name =
@@ -891,6 +866,14 @@ fn remove_confirmation(name: &str) -> crate::sheet::Confirmation {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn choosing_profiles_has_a_checkbox_per_profile() {
+        let profiles = vec![("Personal".to_owned(), true), ("Work".to_owned(), false)];
+        let c = super::spaces_confirmation("Reader", &profiles);
+        assert_eq!(c.kind, crate::sheet::Kind::Plain);
+        assert_eq!(c.items.len(), 2);
+    }
+
     #[test]
     fn updates_asking_for_more_access_list_it_and_need_a_click() {
         let sites = vec!["https://mail.example.com/*".to_owned()];

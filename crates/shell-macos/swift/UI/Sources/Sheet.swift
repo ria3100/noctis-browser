@@ -23,14 +23,22 @@ final class SheetModel: ObservableObject {
     let sheet: Sheet
     let rust: RustBridge
     @Published var checked = false
-    @Published var texts: [String]
+    /// A value for each item of the form (see `Action.answer`).
+    @Published var values: [String]
     let icon: NSImage?
     private(set) var answered = false
 
     init(sheet: Sheet, rust: RustBridge) {
         self.sheet = sheet
         self.rust = rust
-        texts = sheet.fields.map(\.text)
+        values = sheet.items.map { item in
+            switch item {
+            case let .field(_, text, _, _, _): text
+            case let .choice(_, _, selected): String(selected)
+            case let .toggle(_, on): on ? "1" : "0"
+            case .heading: ""
+            }
+        }
         icon = sheet.icon.flatMap { Data(base64Encoded: $0) }.flatMap { NSImage(data: $0) }
     }
 
@@ -38,7 +46,7 @@ final class SheetModel: ObservableObject {
     func press(_ choice: UInt32) {
         guard !answered, sheet.buttons.contains(where: { $0.choice == choice }) else { return }
         answered = true
-        rust.send(.answer(request: sheet.request, choice: choice + (checked ? checkedFlag : 0), texts: texts))
+        rust.send(.answer(request: sheet.request, choice: choice + (checked ? checkedFlag : 0), values: values))
     }
 }
 
@@ -101,7 +109,7 @@ final class SheetWindow: NSPanel {
         var fields: [NSTextField] = []
         Self.collectFields(in: host, into: &fields)
         let index = Int(model.sheet.focusField)
-        guard !model.sheet.fields.isEmpty, index < fields.count else { return }
+        guard index < fields.count else { return }
         initialFirstResponder = fields[index]
     }
 
@@ -153,8 +161,8 @@ struct SheetScreen: View {
             if !sheet.lines.isEmpty {
                 lines
             }
-            ForEach(Array(sheet.fields.enumerated()), id: \.offset) { index, field in
-                InputField(field.label, text: $model.texts[index], placeholder: field.placeholder, secure: field.secure)
+            ForEach(Array(sheet.items.enumerated()), id: \.offset) { index, item in
+                formItem(item, value: $model.values[index])
             }
             if let checkbox = sheet.checkbox {
                 Toggle(checkbox, isOn: $model.checked)
@@ -172,7 +180,7 @@ struct SheetScreen: View {
         }
         .padding(Spacing.section)
         .frame(width: SheetLayout.width, alignment: .leading)
-        .defaultFocus($focus, sheet.fields.isEmpty ? sheet.keys.focus : nil)
+        .defaultFocus($focus, hasFields ? nil : sheet.keys.focus)
     }
 
     /// Shown whole: the list scrolls with a visible scroll bar, and fades where more follows.
@@ -198,6 +206,47 @@ struct SheetScreen: View {
     }
 
     /// The button Return presses looks like the default one; a destructive one never does.
+    private var hasFields: Bool {
+        sheet.items.contains { if case .field = $0 { true } else { false } }
+    }
+
+    @ViewBuilder
+    private func formItem(_ item: SheetItem, value: Binding<String>) -> some View {
+        switch item {
+        case let .field(label, _, placeholder, secure, titled):
+            if titled {
+                VStack(alignment: .leading, spacing: Spacing.small) {
+                    Text(label)
+                        .textRole(.body)
+                        .accessibilityHidden(true)
+                    InputField(label, text: value, placeholder: placeholder, secure: secure)
+                }
+            } else {
+                InputField(label, text: value, placeholder: placeholder, secure: secure)
+            }
+        case let .choice(label, options, _):
+            let picker = Picker(label, selection: Binding { Int(value.wrappedValue) ?? 0 } set: { value.wrappedValue = String($0) }) {
+                ForEach(Array(options.enumerated()), id: \.offset) { index, option in
+                    Text(option).tag(index)
+                }
+            }
+            .pickerStyle(.menu)
+            .fixedSize()
+            if label.isEmpty {
+                picker.labelsHidden()
+            } else {
+                picker
+            }
+        case let .toggle(title, _):
+            Toggle(title, isOn: Binding { value.wrappedValue == "1" } set: { value.wrappedValue = $0 ? "1" : "0" })
+                .toggleStyle(.checkbox)
+        case let .heading(text):
+            Text(text)
+                .textRole(.body, weight: .semibold)
+                .accessibilityAddTraits(.isHeader)
+        }
+    }
+
     private func style(_ button: SheetButton) -> TextButtonStyle {
         if button.destructive { return .destructive }
         return sheet.keys.onReturn == button.choice ? .primary : .normal

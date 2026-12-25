@@ -12,25 +12,15 @@ use std::rc::Rc;
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::{MainThreadMarker, MainThreadOnly, Message};
-use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSButton, NSControlStateValueOff,
-    NSControlStateValueOn, NSModalResponse, NSPopUpButton, NSView, NSWindow,
-};
-use objc2_foundation::{NSDate, NSMutableSet, NSPoint, NSRect, NSSet, NSSize, NSString};
+use objc2_app_kit::NSWindow;
+use objc2_foundation::{NSDate, NSMutableSet, NSSet, NSString};
 use objc2_web_kit::{
     WKWebsiteDataStore, WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeFetchCache,
     WKWebsiteDataTypeMemoryCache, WKWebsiteDataTypeOfflineWebApplicationCache,
 };
 
 use crate::space::{ProfileId, SpaceId};
-use crate::ui::tokens::spacing;
 use crate::window::WindowController;
-
-const ACCESSORY_WIDTH: f64 = 280.0;
-const ROW_HEIGHT: f64 = 24.0;
-const POPUP_HEIGHT: f64 = 26.0;
-/// Space between the checkboxes and the period.
-const GAP: f64 = spacing::STANDARD;
 
 /// What to clear; the dialog starts with these checked.
 #[derive(Clone, Copy)]
@@ -92,7 +82,7 @@ fn data_types(mtm: MainThreadMarker, selection: Selection) -> Retained<NSSet<NSS
 }
 
 /// Start of the period chosen at `index` in the period popup (Unix seconds); `None` for all time.
-fn period_start(index: isize) -> Option<i64> {
+fn period_start(index: usize) -> Option<i64> {
     match index {
         0 => Some(crate::library::now() - 60 * 60),
         1 => Some(crate::library::start_of_day(0)),
@@ -101,64 +91,61 @@ fn period_start(index: isize) -> Option<i64> {
     }
 }
 
-fn checkbox(mtm: MainThreadMarker, title: &str, checked: bool, y: f64) -> Retained<NSButton> {
-    // SAFETY: No target or action; the state is only read later.
-    let button = unsafe {
-        NSButton::checkboxWithTitle_target_action(&NSString::from_str(title), None, None, mtm)
-    };
-    button.setState(if checked {
-        NSControlStateValueOn
+/// The period chosen at first: today.
+const PERIOD_TODAY: usize = 1;
+
+impl Selection {
+    /// The checkboxes of `clear_confirmation`, in order; `None` unless all five are there.
+    fn from_toggles(toggles: &[bool]) -> Option<Self> {
+        let [history, site_data, cache, terminal, downloads] = *toggles else {
+            return None;
+        };
+        Some(Self {
+            history,
+            site_data,
+            cache,
+            terminal,
+            downloads,
+        })
+    }
+}
+
+/// Clearing browsing data: what (checked as in `initial`), the period and, with several
+/// `profiles` (their names), from which. Return and Esc cancel.
+fn clear_confirmation(initial: Selection, profiles: &[String]) -> crate::sheet::Confirmation {
+    let several = profiles.len() > 1;
+    let mut confirmation = crate::sheet::Confirmation::new(
+        crate::sheet::Kind::Destructive,
+        tr!("privacy-clear-browsing-data-title"),
+        tr!("privacy-clear"),
+        tr!("privacy-cancel"),
+    )
+    .message(if several {
+        tr!("privacy-clear-browsing-data-message-profiles")
     } else {
-        NSControlStateValueOff
-    });
-    button.setFrame(NSRect::new(
-        NSPoint::new(0.0, y),
-        NSSize::new(ACCESSORY_WIDTH, ROW_HEIGHT),
-    ));
-    button
-}
-
-/// The period to clear, at `y` (above the profile menu if there is one).
-fn period_popup(mtm: MainThreadMarker, y: f64) -> Retained<NSPopUpButton> {
-    let periods = NSPopUpButton::initWithFrame_pullsDown(
-        NSPopUpButton::alloc(mtm),
-        NSRect::new(
-            NSPoint::new(0.0, y),
-            NSSize::new(ACCESSORY_WIDTH, POPUP_HEIGHT),
-        ),
-        false,
+        tr!("privacy-clear-browsing-data-message")
+    })
+    .toggle(tr!("privacy-clear-history-option"), initial.history)
+    .toggle(tr!("settings-site-data"), initial.site_data)
+    .toggle(tr!("settings-cache"), initial.cache)
+    .toggle(tr!("privacy-clear-terminal-option"), initial.terminal)
+    .toggle(tr!("privacy-clear-downloads-option"), initial.downloads)
+    .choice(
+        String::new(),
+        vec![
+            tr!("library-clear-last-hour"),
+            tr!("library-clear-today"),
+            tr!("library-clear-today-yesterday"),
+            tr!("privacy-clear-all-time"),
+        ],
+        PERIOD_TODAY,
     );
-    for title in [
-        tr!("library-clear-last-hour"),
-        tr!("library-clear-today"),
-        tr!("library-clear-today-yesterday"),
-        tr!("privacy-clear-all-time"),
-    ] {
-        periods.addItemWithTitle(&NSString::from_str(&title));
+    if several {
+        let mut scopes = vec![tr!("privacy-clear-all-profiles")];
+        scopes.extend(profiles.iter().cloned());
+        confirmation = confirmation.choice(String::new(), scopes, 0);
     }
-    periods.selectItemAtIndex(1);
-    periods
-}
-
-/// All Profiles, then each profile in `profiles`.
-fn scope_popup(mtm: MainThreadMarker, profiles: &[ProfileId]) -> Retained<NSPopUpButton> {
-    let scope = NSPopUpButton::initWithFrame_pullsDown(
-        NSPopUpButton::alloc(mtm),
-        NSRect::new(
-            NSPoint::new(0.0, 0.0),
-            NSSize::new(ACCESSORY_WIDTH, POPUP_HEIGHT),
-        ),
-        false,
-    );
-    crate::cocoa::add_popup_item(&scope, &tr!("privacy-clear-all-profiles"));
-    for profile in profiles {
-        crate::cocoa::add_popup_item(&scope, &crate::space::profile_name(profile));
-    }
-    scope
-}
-
-fn is_checked(button: &NSButton) -> bool {
-    button.state() == NSControlStateValueOn
+    confirmation
 }
 
 impl WindowController {
@@ -170,91 +157,23 @@ impl WindowController {
         initial: Selection,
     ) {
         let mtm = self.mtm();
-        let alert = NSAlert::new(mtm);
-        alert.setAlertStyle(NSAlertStyle::Warning);
-        alert.setMessageText(&NSString::from_str(&tr!(
-            "privacy-clear-browsing-data-title"
-        )));
-        let several = crate::space::has_several_profiles();
-        let message = if several {
-            tr!("privacy-clear-browsing-data-message-profiles")
-        } else {
-            tr!("privacy-clear-browsing-data-message")
-        };
-        alert.setInformativeText(&NSString::from_str(&message));
-
-        let popups = if several { 2.0 } else { 1.0 };
-        let height = 5.0 * ROW_HEIGHT + GAP + popups * POPUP_HEIGHT + GAP;
-        let accessory = NSView::initWithFrame(
-            NSView::alloc(mtm),
-            NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(ACCESSORY_WIDTH, height)),
-        );
-        let history = checkbox(
-            mtm,
-            &tr!("privacy-clear-history-option"),
-            initial.history,
-            height - ROW_HEIGHT,
-        );
-        let site_data = checkbox(
-            mtm,
-            &tr!("settings-site-data"),
-            initial.site_data,
-            height - 2.0 * ROW_HEIGHT,
-        );
-        let cache = checkbox(
-            mtm,
-            &tr!("settings-cache"),
-            initial.cache,
-            height - 3.0 * ROW_HEIGHT,
-        );
-        let terminal = checkbox(
-            mtm,
-            &tr!("privacy-clear-terminal-option"),
-            initial.terminal,
-            height - 4.0 * ROW_HEIGHT,
-        );
-        let downloads = checkbox(
-            mtm,
-            &tr!("privacy-clear-downloads-option"),
-            initial.downloads,
-            height - 5.0 * ROW_HEIGHT,
-        );
-        for button in [&history, &site_data, &cache, &terminal, &downloads] {
-            accessory.addSubview(button);
-        }
-        let periods = period_popup(mtm, (popups - 1.0) * (POPUP_HEIGHT + GAP));
         let profiles = crate::space::profiles();
-        let scope = scope_popup(mtm, &profiles);
-        if several {
-            accessory.addSubview(&scope);
-        }
-        accessory.addSubview(&periods);
-        alert.setAccessoryView(Some(&accessory));
-
-        let clear = alert.addButtonWithTitle(&NSString::from_str(&tr!("privacy-clear")));
-        let cancel = alert.addButtonWithTitle(&NSString::from_str(&tr!("privacy-cancel")));
-        let escape = crate::ui::cancel_by_default(&alert, &clear, &cancel);
+        let names: Vec<String> = profiles.iter().map(crate::space::profile_name).collect();
+        let confirmation = clear_confirmation(initial, &names);
         let window = window_for_sheet.retain();
-        let handler = RcBlock::new(move |response: NSModalResponse| {
-            let _ = &escape;
-            if response != NSAlertFirstButtonReturn {
+        crate::sheet::present(Some(window_for_sheet), &confirmation, move |reply| {
+            let Some(selection) = Selection::from_toggles(&reply.toggles) else {
                 return;
-            }
-            let selection = Selection {
-                history: is_checked(&history),
-                site_data: is_checked(&site_data),
-                cache: is_checked(&cache),
-                terminal: is_checked(&terminal),
-                downloads: is_checked(&downloads),
             };
-            let since = period_start(periods.indexOfSelectedItem());
-            // Item 0 is All Profiles, also chosen while the menu is not shown.
-            let profile = usize::try_from(scope.indexOfSelectedItem() - 1)
-                .ok()
+            let since = period_start(reply.choices.first().copied().unwrap_or(PERIOD_TODAY));
+            // Choice 0 is All Profiles; with one profile there is no choice.
+            let profile = reply
+                .choices
+                .get(1)
+                .and_then(|i| i.checked_sub(1))
                 .and_then(|i| profiles.get(i));
             clear_browsing_data(mtm, selection, since, profile, &window);
         });
-        alert.beginSheetModalForWindow_completionHandler(window_for_sheet, Some(&handler));
     }
 }
 
@@ -356,5 +275,24 @@ fn clear_browsing_data(
         unsafe {
             store.removeDataOfTypes_modifiedSince_completionHandler(&types, &date, &done);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PERIOD_TODAY, Selection, clear_confirmation};
+
+    #[test]
+    fn clearing_defaults_to_cancel_and_reads_back_each_checkbox() {
+        let one = clear_confirmation(Selection::HISTORY, &["Personal".into()]);
+        assert_eq!(one.kind, crate::sheet::Kind::Destructive);
+        assert_eq!(one.items.len(), 6, "five checkboxes and the period");
+        let several = clear_confirmation(Selection::HISTORY, &["Personal".into(), "Work".into()]);
+        assert_eq!(several.items.len(), 7, "and the profile");
+        let read = Selection::from_toggles(&[true, false, true, false, true]).expect("five");
+        assert!(read.history && !read.site_data && read.cache && !read.terminal && read.downloads);
+        assert!(Selection::from_toggles(&[true]).is_none());
+        assert!(super::period_start(PERIOD_TODAY).is_some());
+        assert!(super::period_start(3).is_none(), "all time");
     }
 }

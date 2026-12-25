@@ -524,14 +524,6 @@ contract! {
         destructive: bool,
     }
 
-    /// A text field of a sheet: `label` is what VoiceOver reads, `secure` hides the text.
-    struct SheetField {
-        label: String,
-        text: String,
-        placeholder: String,
-        secure: bool,
-    }
-
     /// Which button (by its choice) the keys answer. Rust decides them for each kind of sheet;
     /// Swift only follows them.
     struct SheetKeys {
@@ -546,8 +538,8 @@ contract! {
     /// A confirmation shown as a sheet on a browser window, answered once through `request`.
     /// The answer's `choice` is the button's, plus `SHEET_CHECKED` while `checkbox` is on.
     /// `lines` are shown whole, one per line; text from pages or programs is already cut to one
-    /// line, and in a fixed-width font with `code`. Focus starts in `fields[focus_field]` when
-    /// there are fields.
+    /// line, and in a fixed-width font with `code`. `items` is the form; focus starts in its
+    /// field number `focus_field` when it has fields.
     struct Sheet {
         request: u64,
         title: String,
@@ -557,7 +549,7 @@ contract! {
         buttons: Vec<SheetButton>,
         keys: SheetKeys,
         checkbox: Option<String>,
-        fields: Vec<SheetField>,
+        items: Vec<SheetItem>,
         focus_field: u32,
         /// Shown beside the title (an extension's icon), as base64 PNG.
         icon: Option<String>,
@@ -637,6 +629,18 @@ contract! {
     enums {
     /// What a menu item, button or palette row asks a window to do. Targets are named by ID,
     /// never by their position in a list, which may change before the command runs.
+    /// A control of a sheet's form, in order.
+    enum SheetItem {
+        /// A text field; `label` is what VoiceOver reads, and shown above it with `titled`;
+        /// `secure` hides the text.
+        Field { label: String, text: String, placeholder: String, secure: bool, titled: bool },
+        /// A pop-up menu with a visible label (none when empty).
+        Choice { label: String, options: Vec<String>, selected: u32 },
+        Toggle { title: String, on: bool },
+        /// A heading for the items after it.
+        Heading { text: String },
+    }
+
     enum Command {
         /// Asks first while a program runs in it.
         CloseTerminal { terminal: u64 },
@@ -898,8 +902,9 @@ contract! {
         /// An action of a new tab page.
         NewTab { action: NewTabAction },
         Run { command: Command },
-        /// The answer to a request: the chosen button, and the text of each of its fields.
-        Answer { request: u64, choice: u32, texts: Vec<String> },
+        /// The answer to a request: the chosen button, and a value for each item of its form
+        /// (a field's text, a choice's index, "1" or "0" for a checkbox, "" for a heading).
+        Answer { request: u64, choice: u32, values: Vec<String> },
         /// Measures a round trip; does nothing.
         Ping { sequence: u64 },
     }

@@ -9,26 +9,15 @@ use std::path::{Path, PathBuf};
 
 use noctis_storage::import::{self, Family, ImportError, Source};
 use noctis_storage::{Bookmark, HistoryEntry};
-use objc2::MainThreadOnly;
-use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSButton, NSControlStateValueOn, NSModalResponse,
-    NSPopUpButton, NSTextAlignment, NSTextField, NSView, NSWorkspace,
-};
+use objc2_app_kit::NSWorkspace;
 use objc2_foundation::{
-    NSArray, NSData, NSDictionary, NSPoint, NSPropertyListReadOptions, NSPropertyListSerialization,
-    NSRect, NSSize, NSString, NSURL,
+    NSArray, NSData, NSDictionary, NSPropertyListReadOptions, NSPropertyListSerialization,
+    NSString, NSURL,
 };
 
 use super::WindowController;
-use super::agent_prompt_settings::choice_popup;
 use crate::space::SpaceId;
-
-/// Sheet layout: label column width, field width, row height.
-const LABEL_WIDTH: f64 = 90.0;
-const FIELD_WIDTH: f64 = 280.0;
-const ROW_HEIGHT: f64 = 30.0;
 
 const FULL_DISK_ACCESS_URL: &str =
     "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles";
@@ -186,34 +175,31 @@ fn display_name(source: &Source) -> String {
     }
 }
 
-fn add_label(form: &NSView, text: &str, y: f64) {
-    let label = NSTextField::labelWithString(&NSString::from_str(text), form.mtm());
-    label.setAlignment(NSTextAlignment::Right);
-    label.setFrame(NSRect::new(
-        NSPoint::new(0.0, y + 4.0),
-        NSSize::new(LABEL_WIDTH, 20.0),
-    ));
-    form.addSubview(&label);
-}
-
-/// Checkbox, initially checked.
-fn checkbox(form: &NSView, title: &str, x: f64, y: f64) -> Retained<NSButton> {
-    // SAFETY: No target or action; the state is only read later.
-    let button = unsafe {
-        NSButton::checkboxWithTitle_target_action(
-            &NSString::from_str(title),
-            None,
-            None,
-            form.mtm(),
-        )
-    };
-    button.setState(NSControlStateValueOn);
-    button.setFrame(NSRect::new(
-        NSPoint::new(x, y + 2.0),
-        NSSize::new(120.0, 22.0),
-    ));
-    form.addSubview(&button);
-    button
+/// Importing from one of the browsers named `sources`: which items and, given `targets` (the
+/// names and the one chosen first), into which profile. Return imports, Esc cancels.
+fn import_confirmation(
+    sources: Vec<String>,
+    targets: Option<(Vec<String>, usize)>,
+) -> crate::sheet::Confirmation {
+    let mut confirmation = crate::sheet::Confirmation::new(
+        crate::sheet::Kind::Plain,
+        tr!("library-import-title"),
+        tr!("library-import-confirm"),
+        tr!("library-cancel"),
+    )
+    .message(if targets.is_some() {
+        tr!("library-import-message-profiles")
+    } else {
+        tr!("library-import-message")
+    })
+    .choice(tr!("library-import-field-browser"), sources, 0)
+    .heading(tr!("library-import-field-items"))
+    .toggle(tr!("library-bookmarks"), true)
+    .toggle(tr!("library-history"), true);
+    if let Some((names, selected)) = targets {
+        confirmation = confirmation.choice(tr!("library-import-field-profile"), names, selected);
+    }
+    confirmation
 }
 
 /// Browsers with data to import (for the tour).
@@ -266,7 +252,6 @@ impl WindowController {
     /// Shows the sheet for choosing the source browser, items and (with several profiles) the
     /// destination profile.
     pub(crate) fn import_from_browser(&self) {
-        let mtm = self.mtm();
         let sources = home().map_or_default(|h| import::detect(&h));
         if sources.is_empty() {
             self.notify(
@@ -275,74 +260,35 @@ impl WindowController {
             );
             return;
         }
-        let alert = NSAlert::new(mtm);
-        alert.setMessageText(&NSString::from_str(&tr!("library-import-title")));
-        let several = crate::space::has_several_profiles();
-        let message = if several {
-            tr!("library-import-message-profiles")
-        } else {
-            tr!("library-import-message")
-        };
-        alert.setInformativeText(&NSString::from_str(&message));
-        alert.addButtonWithTitle(&NSString::from_str(&tr!("library-import-confirm")));
-        crate::ui::add_cancel_button(&alert, &tr!("library-cancel"));
-        let height = ROW_HEIGHT * if several { 4.0 } else { 3.0 };
-        let form = NSView::initWithFrame(
-            NSView::alloc(mtm),
-            NSRect::new(
-                NSPoint::new(0.0, 0.0),
-                NSSize::new(LABEL_WIDTH + 8.0 + FIELD_WIDTH, height),
-            ),
-        );
-        let x = LABEL_WIDTH + 8.0;
-        let row = |n: f64| height - ROW_HEIGHT * n;
-        add_label(&form, &tr!("library-import-field-browser"), row(1.0));
-        add_label(&form, &tr!("library-import-field-items"), row(2.0));
-        if several {
-            add_label(&form, &tr!("library-import-field-profile"), row(4.0));
-        }
-        let popup_frame = |n: f64| {
-            NSRect::new(
-                NSPoint::new(x - 3.0, row(n)),
-                NSSize::new(FIELD_WIDTH + 6.0, 26.0),
-            )
-        };
         let names: Vec<String> = sources.iter().map(display_name).collect();
-        let names: Vec<&str> = names.iter().map(String::as_str).collect();
-        let browser: Retained<NSPopUpButton> = choice_popup(mtm, &names, 0, popup_frame(1.0));
-        form.addSubview(&browser);
-        let bookmarks = checkbox(&form, &tr!("library-bookmarks"), x, row(2.0));
-        let history = checkbox(&form, &tr!("library-history"), x, row(3.0));
         let current = self.current_space().unwrap_or_else(crate::space::first_id);
         let targets = crate::space::profile_targets(Some(&current));
-        let names: Vec<&str> = targets.iter().map(|(n, _)| n.as_str()).collect();
+        let target_names: Vec<String> = targets.iter().map(|(n, _)| n.clone()).collect();
         let selected = targets
             .iter()
             .position(|(_, id)| *id == current)
             .unwrap_or(0);
-        let space = choice_popup(mtm, &names, selected, popup_frame(4.0));
-        if several {
-            form.addSubview(&space);
-        }
-        alert.setAccessoryView(Some(&form));
-        alert.layout();
+        let several = crate::space::has_several_profiles();
+        let confirmation = import_confirmation(names, several.then_some((target_names, selected)));
         let this = objc2::Message::retain(self);
-        self.present_alert_sheet(&alert, move |response: NSModalResponse| {
-            if response != NSAlertFirstButtonReturn {
-                return;
-            }
-            let index =
-                |popup: &NSPopUpButton| usize::try_from(popup.indexOfSelectedItem()).unwrap_or(0);
-            let Some(source) = sources.get(index(&browser)).cloned() else {
+        self.confirm(&confirmation, move |reply| {
+            let (Some(&browser), &[bookmarks, history]) =
+                (reply.choices.first(), reply.toggles.as_slice())
+            else {
                 return;
             };
-            let Some((_, space_id)) = targets.get(index(&space)).cloned() else {
+            let Some(source) = sources.get(browser).cloned() else {
                 return;
             };
-            let choice = Choice {
-                bookmarks: bookmarks.state() == NSControlStateValueOn,
-                history: history.state() == NSControlStateValueOn,
+            let target = if several {
+                reply.choices.get(1).copied().unwrap_or(selected)
+            } else {
+                selected
             };
+            let Some((_, space_id)) = targets.get(target).cloned() else {
+                return;
+            };
+            let choice = Choice { bookmarks, history };
             if !choice.bookmarks && !choice.history {
                 return;
             }
@@ -400,5 +346,20 @@ impl WindowController {
                 });
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn importing_offers_items_and_the_profile_only_with_several() {
+        let one = super::import_confirmation(vec!["Safari".into()], None);
+        assert_eq!(one.kind, crate::sheet::Kind::Plain);
+        assert_eq!(one.items.len(), 4, "browser, heading, two checkboxes");
+        let several = super::import_confirmation(
+            vec!["Safari".into()],
+            Some((vec!["Personal".into(), "Work".into()], 1)),
+        );
+        assert_eq!(several.items.len(), 5);
     }
 }

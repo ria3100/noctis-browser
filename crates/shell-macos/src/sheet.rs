@@ -27,7 +27,7 @@ use objc2_app_kit::{
 use objc2_foundation::NSString;
 
 use crate::swift_ui::Answered;
-use crate::swift_ui::contract::{Sheet, SheetButton, SheetField, SheetKeys};
+use crate::swift_ui::contract::{Sheet, SheetButton, SheetItem, SheetKeys};
 use crate::window::WindowController;
 
 /// Added to the answer's choice while the sheet's checkbox is on (see `Sheet`).
@@ -41,7 +41,6 @@ const ICON_PIXELS: f64 = 128.0;
 const ALTERNATE: u32 = 2;
 /// The size of the alert's text field without the Swift UI.
 const FIELD_WIDTH: f64 = 260.0;
-const FIELD_HEIGHT: f64 = 24.0;
 const CONFIRM: u32 = 1;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,12 +71,30 @@ pub(crate) struct Confirmation {
     /// A third button that neither confirms nor cancels.
     pub(crate) alternate: Option<String>,
     pub(crate) checkbox: Option<String>,
-    /// Text fields, in order.
-    pub(crate) fields: Vec<Field>,
-    /// The field focus starts in.
+    /// The form, in order.
+    pub(crate) items: Vec<Item>,
+    /// The field (counting fields only) focus starts in.
     pub(crate) focus_field: usize,
     /// Shown beside the title (an extension's icon).
     pub(crate) icon: Option<Retained<objc2_app_kit::NSImage>>,
+}
+
+/// A control of a sheet's form.
+#[derive(Clone, Debug)]
+pub(crate) enum Item {
+    Field(Field),
+    /// A pop-up menu with a visible label.
+    Choice {
+        label: String,
+        options: Vec<String>,
+        selected: usize,
+    },
+    Toggle {
+        title: String,
+        on: bool,
+    },
+    /// A heading for the items after it.
+    Heading(String),
 }
 
 /// A text field of a sheet.
@@ -89,6 +106,8 @@ pub(crate) struct Field {
     pub(crate) placeholder: String,
     /// Hides the text (passwords).
     pub(crate) secure: bool,
+    /// Shows `label` above the field.
+    pub(crate) titled: bool,
 }
 
 /// How a confirmation was answered.
@@ -98,8 +117,11 @@ pub(crate) struct Reply {
     /// The third button was pressed.
     pub(crate) alternate: bool,
     pub(crate) checked: bool,
-    /// The text of each field, when the sheet was confirmed (empty otherwise).
+    /// When the sheet was confirmed (empty otherwise): the text of each field, the chosen index
+    /// of each choice and the state of each checkbox of the form, in order.
     pub(crate) texts: Vec<String>,
+    pub(crate) choices: Vec<usize>,
+    pub(crate) toggles: Vec<bool>,
 }
 
 impl Reply {
@@ -115,18 +137,69 @@ impl Reply {
         alternate: false,
         checked: false,
         texts: Vec::new(),
+        choices: Vec::new(),
+        toggles: Vec::new(),
     };
 
-    fn from_answer(answer: Option<Answered>) -> Self {
+    /// Reads `answer` to a sheet whose form is `items`.
+    fn from_answer(answer: Option<Answered>, items: &[Item]) -> Self {
         answer.map_or(Self::CANCELLED, |answer| {
             let confirmed = answer.choice & !CHECKED == CONFIRM;
-            Self {
+            let mut reply = Self {
                 confirmed,
                 alternate: answer.choice & !CHECKED == ALTERNATE,
                 checked: answer.choice & CHECKED != 0,
-                texts: if confirmed { answer.texts } else { Vec::new() },
+                ..Self::CANCELLED
+            };
+            if confirmed {
+                reply.read_values(items, answer.values);
             }
+            reply
         })
+    }
+
+    /// Sorts each item's value into the texts, choices and checkboxes.
+    fn read_values(&mut self, items: &[Item], values: Vec<String>) {
+        for (item, value) in items.iter().zip(values) {
+            match item {
+                Item::Field(_) => self.texts.push(value),
+                Item::Choice { options, .. } => self.choices.push(
+                    value
+                        .parse::<usize>()
+                        .ok()
+                        .filter(|i| *i < options.len())
+                        .unwrap_or_default(),
+                ),
+                Item::Toggle { .. } => self.toggles.push(value == "1"),
+                Item::Heading(_) => {}
+            }
+        }
+    }
+}
+
+fn sheet_item(item: &Item) -> SheetItem {
+    match item {
+        Item::Field(f) => SheetItem::Field {
+            label: f.label.clone(),
+            text: f.text.clone(),
+            placeholder: f.placeholder.clone(),
+            secure: f.secure,
+            titled: f.titled,
+        },
+        Item::Choice {
+            label,
+            options,
+            selected,
+        } => SheetItem::Choice {
+            label: label.clone(),
+            options: options.clone(),
+            selected: u32::try_from(*selected).unwrap_or_default(),
+        },
+        Item::Toggle { title, on } => SheetItem::Toggle {
+            title: title.clone(),
+            on: *on,
+        },
+        Item::Heading(text) => SheetItem::Heading { text: text.clone() },
     }
 }
 
@@ -159,7 +232,7 @@ impl Confirmation {
             cancel,
             alternate: None,
             checkbox: None,
-            fields: Vec::new(),
+            items: Vec::new(),
             focus_field: 0,
             icon: None,
         }
@@ -198,23 +271,69 @@ impl Confirmation {
 
     /// A text field with its initial text; VoiceOver reads `label`.
     pub(crate) fn field(mut self, label: String, text: String, placeholder: String) -> Self {
-        self.fields.push(Field {
+        self.items.push(Item::Field(Field {
             label,
             text,
             placeholder,
             secure: false,
+            titled: false,
+        }));
+        self
+    }
+
+    /// A text field with `label` shown above it.
+    pub(crate) fn titled_field(mut self, label: String, text: String) -> Self {
+        self.items.push(Item::Field(Field {
+            label,
+            text,
+            placeholder: String::new(),
+            secure: false,
+            titled: true,
+        }));
+        self
+    }
+
+    /// A pop-up menu titled `label` (untitled when empty) with `options`, `selected` chosen.
+    pub(crate) fn choice(mut self, label: String, options: Vec<String>, selected: usize) -> Self {
+        self.items.push(Item::Choice {
+            label,
+            options,
+            selected,
         });
         self
     }
 
+    pub(crate) fn toggle(mut self, title: String, on: bool) -> Self {
+        self.items.push(Item::Toggle { title, on });
+        self
+    }
+
+    pub(crate) fn heading(mut self, text: String) -> Self {
+        self.items.push(Item::Heading(text));
+        self
+    }
+
+    /// The text fields of the form, in order.
+    #[cfg(test)]
+    pub(crate) fn fields(&self) -> Vec<&Field> {
+        self.items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Field(field) => Some(field),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// A field whose text is hidden (a password).
     pub(crate) fn secure_field(mut self, label: String, placeholder: String) -> Self {
-        self.fields.push(Field {
+        self.items.push(Item::Field(Field {
             label,
             text: String::new(),
             placeholder,
             secure: true,
-        });
+            titled: false,
+        }));
         self
     }
 
@@ -294,16 +413,7 @@ impl Confirmation {
             buttons: self.buttons(),
             keys: self.keys(),
             checkbox: self.checkbox.clone(),
-            fields: self
-                .fields
-                .iter()
-                .map(|f| SheetField {
-                    label: f.label.clone(),
-                    text: f.text.clone(),
-                    placeholder: f.placeholder.clone(),
-                    secure: f.secure,
-                })
-                .collect(),
+            items: self.items.iter().map(sheet_item).collect(),
             focus_field: u32::try_from(self.focus_field).unwrap_or_default(),
             icon: self
                 .icon
@@ -380,6 +490,7 @@ fn present_in_swift(
     let view = crate::swift_ui::register_view(crate::swift_ui::CommandOwner::nowhere(), |_| {});
     let request = {
         let shown = shown.clone();
+        let items = confirmation.items.clone();
         crate::swift_ui::ask(view, move |answer| {
             if let Some(sheet) = shown.borrow_mut().take()
                 && let Some(parent) = sheet.sheetParent()
@@ -387,7 +498,7 @@ fn present_in_swift(
                 parent.endSheet(&sheet);
             }
             crate::swift_ui::close_view(view);
-            on_reply(Reply::from_answer(answer));
+            on_reply(Reply::from_answer(answer, &items));
         })
     };
     let Some(sheet) = crate::swift_ui::make_sheet_window(view, &confirmation.sheet(request)) else {
@@ -470,64 +581,111 @@ fn build_alert(
             button.setTitle(&NSString::from_str(checkbox));
         }
     }
-    let fields = alert_fields(mtm, &confirmation.fields);
-    if !fields.is_empty() {
+    let controls: Vec<Control> = confirmation
+        .items
+        .iter()
+        .map(|item| alert_control(mtm, item))
+        .collect();
+    if !controls.is_empty() {
         let stack = objc2_app_kit::NSStackView::new(mtm);
         stack.setOrientation(objc2_app_kit::NSUserInterfaceLayoutOrientation::Vertical);
+        stack.setAlignment(objc2_app_kit::NSLayoutAttribute::Leading);
         stack.setSpacing(crate::ui::tokens::spacing::STANDARD);
-        for field in &fields {
-            stack.addArrangedSubview(field);
+        for control in &controls {
+            stack.addArrangedSubview(control.view());
         }
-        #[expect(clippy::cast_precision_loss, reason = "a few fields")]
-        let count = fields.len() as f64;
+        let height = stack.fittingSize().height;
         stack.setFrame(objc2_foundation::NSRect::new(
             objc2_foundation::NSPoint::new(0.0, 0.0),
-            objc2_foundation::NSSize::new(
-                FIELD_WIDTH,
-                count * FIELD_HEIGHT + (count - 1.0) * crate::ui::tokens::spacing::STANDARD,
-            ),
+            objc2_foundation::NSSize::new(FIELD_WIDTH, height),
         ));
         alert.setAccessoryView(Some(&stack));
         alert.layout();
+        let fields: Vec<&Retained<objc2_app_kit::NSTextField>> = controls
+            .iter()
+            .filter_map(|c| match c {
+                Control::Field(f, _) => Some(f),
+                _ => None,
+            })
+            .collect();
         let focus = fields.get(confirmation.focus_field).or(fields.first());
         alert
             .window()
-            .setInitialFirstResponder(focus.map(|f| &**f as &objc2_app_kit::NSView));
+            .setInitialFirstResponder(focus.map(|f| &***f as &objc2_app_kit::NSView));
     }
+    let items = confirmation.items.clone();
     let kind = confirmation.kind;
     let monitor = alert_keys(&alert, kind, &confirm, &cancel);
     let suppression = alert.suppressionButton();
     let read = move |response: objc2_app_kit::NSModalResponse| {
         let _ = &monitor;
         let confirmed = response == NSAlertFirstButtonReturn && kind != Kind::Notice;
-        Reply {
+        let mut reply = Reply {
             confirmed,
             alternate: has_alternate && response == objc2_app_kit::NSAlertSecondButtonReturn,
             checked: suppression
                 .as_ref()
                 .is_some_and(|b| b.state() == objc2_app_kit::NSControlStateValueOn),
-            texts: if confirmed {
-                fields.iter().map(|f| f.stringValue().to_string()).collect()
-            } else {
-                Vec::new()
-            },
+            ..Reply::CANCELLED
+        };
+        if confirmed {
+            reply.read_values(&items, controls.iter().map(Control::value).collect());
         }
+        reply
     };
     (alert, read)
 }
 
-/// Text fields for an alert's accessory.
-fn alert_fields(
-    mtm: MainThreadMarker,
-    fields: &[Field],
-) -> Vec<Retained<objc2_app_kit::NSTextField>> {
-    fields
-        .iter()
-        .map(|f| {
-            let field: Retained<objc2_app_kit::NSTextField> = if f.secure {
-                Retained::into_super(objc2_app_kit::NSSecureTextField::new(mtm))
+/// A control of an alert's form.
+enum Control {
+    /// The field, and the view holding it with its title, if titled.
+    Field(
+        Retained<objc2_app_kit::NSTextField>,
+        Option<Retained<objc2_app_kit::NSStackView>>,
+    ),
+    Choice(
+        Retained<objc2_app_kit::NSStackView>,
+        Retained<objc2_app_kit::NSPopUpButton>,
+    ),
+    Toggle(Retained<NSButton>),
+    Heading(Retained<objc2_app_kit::NSTextField>),
+}
+
+impl Control {
+    fn view(&self) -> &objc2_app_kit::NSView {
+        match self {
+            Self::Field(_, Some(titled)) => titled,
+            Self::Field(f, None) | Self::Heading(f) => f,
+            Self::Choice(row, _) => row,
+            Self::Toggle(b) => b,
+        }
+    }
+
+    /// The value an answer carries for it (see `Action::Answer`).
+    fn value(&self) -> String {
+        match self {
+            Self::Field(f, _) => f.stringValue().to_string(),
+            Self::Choice(_, popup) => popup.indexOfSelectedItem().max(0).to_string(),
+            Self::Toggle(b) => {
+                if b.state() == objc2_app_kit::NSControlStateValueOn {
+                    "1".to_owned()
+                } else {
+                    "0".to_owned()
+                }
+            }
+            Self::Heading(_) => String::new(),
+        }
+    }
+}
+
+fn alert_control(mtm: MainThreadMarker, item: &Item) -> Control {
+    use objc2_app_kit::{NSPopUpButton, NSSecureTextField, NSStackView, NSTextField};
+    match item {
+        Item::Field(f) => {
+            let field: Retained<NSTextField> = if f.secure {
+                Retained::into_super(NSSecureTextField::new(mtm))
             } else {
-                objc2_app_kit::NSTextField::new(mtm)
+                NSTextField::new(mtm)
             };
             field.setStringValue(&NSString::from_str(&f.text));
             field.setPlaceholderString(Some(&NSString::from_str(&f.placeholder)));
@@ -539,9 +697,66 @@ fn alert_fields(
                 .widthAnchor()
                 .constraintEqualToConstant(FIELD_WIDTH)
                 .setActive(true);
-            field
-        })
-        .collect()
+            let titled = f.titled.then(|| {
+                let stack = NSStackView::new(mtm);
+                stack.setOrientation(objc2_app_kit::NSUserInterfaceLayoutOrientation::Vertical);
+                stack.setAlignment(objc2_app_kit::NSLayoutAttribute::Leading);
+                stack.setSpacing(crate::ui::tokens::spacing::SMALL);
+                stack.addArrangedSubview(&NSTextField::labelWithString(
+                    &NSString::from_str(&f.label),
+                    mtm,
+                ));
+                stack.addArrangedSubview(&field);
+                stack
+            });
+            Control::Field(field, titled)
+        }
+        Item::Choice {
+            label,
+            options,
+            selected,
+        } => {
+            let popup = NSPopUpButton::new(mtm);
+            for option in options {
+                popup.addItemWithTitle(&NSString::from_str(option));
+            }
+            popup.selectItemAtIndex(isize::try_from(*selected).unwrap_or_default());
+            let row = NSStackView::new(mtm);
+            row.setSpacing(crate::ui::tokens::spacing::STANDARD);
+            if !label.is_empty() {
+                row.addArrangedSubview(&NSTextField::labelWithString(
+                    &NSString::from_str(label),
+                    mtm,
+                ));
+            }
+            row.addArrangedSubview(&popup);
+            Control::Choice(row, popup)
+        }
+        Item::Toggle { title, on } => {
+            // SAFETY: A checkbox without a target or action.
+            let button = unsafe {
+                NSButton::checkboxWithTitle_target_action(
+                    &NSString::from_str(title),
+                    None,
+                    None,
+                    mtm,
+                )
+            };
+            button.setState(if *on {
+                objc2_app_kit::NSControlStateValueOn
+            } else {
+                objc2_app_kit::NSControlStateValueOff
+            });
+            Control::Toggle(button)
+        }
+        Item::Heading(text) => {
+            let heading = NSTextField::labelWithString(&NSString::from_str(text), mtm);
+            heading.setFont(Some(&objc2_app_kit::NSFont::boldSystemFontOfSize(
+                objc2_app_kit::NSFont::systemFontSize(),
+            )));
+            Control::Heading(heading)
+        }
+    }
 }
 
 /// Selectable fixed-width text for an alert's accessory.
@@ -588,7 +803,7 @@ pub(crate) fn ask_now(mtm: MainThreadMarker, confirmation: &Confirmation) -> Rep
     window.center();
     NSApplication::sharedApplication(mtm).runModalForWindow(&window);
     window.orderOut(None);
-    Reply::from_answer(answered.take())
+    Reply::from_answer(answered.take(), &confirmation.items)
 }
 
 /// Sets the keys of an alert whose first button confirms and second cancels; keep the returned
@@ -609,7 +824,7 @@ fn alert_keys(
 
 #[cfg(test)]
 mod tests {
-    use super::{ALTERNATE, CANCEL, CHECKED, CONFIRM, Confirmation, Kind, Reply};
+    use super::{ALTERNATE, CANCEL, CHECKED, CONFIRM, Confirmation, Field, Item, Kind, Reply};
 
     fn confirmation(kind: Kind) -> Confirmation {
         Confirmation {
@@ -622,7 +837,7 @@ mod tests {
             cancel: "x".into(),
             alternate: None,
             checkbox: None,
-            fields: Vec::new(),
+            items: Vec::new(),
             focus_field: 0,
             icon: None,
         }
@@ -670,8 +885,8 @@ mod tests {
         assert_eq!(choices, vec![CANCEL, ALTERNATE, CONFIRM]);
         assert_ne!(sheet.keys.on_escape, ALTERNATE);
         assert_ne!(sheet.keys.focus, ALTERNATE);
-        assert!(Reply::from_answer(Some(answer(ALTERNATE))).alternate);
-        assert!(!Reply::from_answer(Some(answer(ALTERNATE))).confirmed);
+        assert!(Reply::from_answer(Some(answer(ALTERNATE)), &[]).alternate);
+        assert!(!Reply::from_answer(Some(answer(ALTERNATE)), &[]).confirmed);
     }
 
     #[test]
@@ -683,7 +898,7 @@ mod tests {
         assert_eq!(choices, vec![ALTERNATE, 0]);
         assert_eq!(sheet.keys.on_return, Some(0));
         assert_eq!(sheet.keys.on_escape, 0);
-        assert!(Reply::from_answer(Some(answer(ALTERNATE))).alternate);
+        assert!(Reply::from_answer(Some(answer(ALTERNATE)), &[]).alternate);
     }
 
     #[test]
@@ -696,7 +911,7 @@ mod tests {
     fn answer(choice: u32) -> crate::swift_ui::Answered {
         crate::swift_ui::Answered {
             choice,
-            texts: Vec::new(),
+            values: Vec::new(),
         }
     }
 
@@ -704,26 +919,33 @@ mod tests {
     fn only_a_confirmed_answer_carries_the_fields_text() {
         let text = |choice| crate::swift_ui::Answered {
             choice,
-            texts: vec!["typed".into()],
+            values: vec!["typed".into()],
         };
+        let field = [Item::Field(Field {
+            label: String::new(),
+            text: String::new(),
+            placeholder: String::new(),
+            secure: false,
+            titled: false,
+        })];
         assert_eq!(
-            Reply::from_answer(Some(text(CONFIRM))).text(),
+            Reply::from_answer(Some(text(CONFIRM)), &field).text(),
             Some("typed")
         );
-        assert_eq!(Reply::from_answer(Some(text(CANCEL))).text(), None);
+        assert_eq!(Reply::from_answer(Some(text(CANCEL)), &field).text(), None);
     }
 
     #[test]
     fn answers_carry_the_button_and_the_checkbox() {
-        assert_eq!(Reply::from_answer(None), Reply::default());
-        assert!(Reply::from_answer(Some(answer(CONFIRM))).confirmed);
-        assert!(!Reply::from_answer(Some(answer(CANCEL))).confirmed);
-        let checked = Reply::from_answer(Some(answer(CANCEL + CHECKED)));
+        assert_eq!(Reply::from_answer(None, &[]), Reply::default());
+        assert!(Reply::from_answer(Some(answer(CONFIRM)), &[]).confirmed);
+        assert!(!Reply::from_answer(Some(answer(CANCEL)), &[]).confirmed);
+        let checked = Reply::from_answer(Some(answer(CANCEL + CHECKED)), &[]);
         assert!(!checked.confirmed && checked.checked);
-        let both = Reply::from_answer(Some(answer(CONFIRM + CHECKED)));
+        let both = Reply::from_answer(Some(answer(CONFIRM + CHECKED)), &[]);
         assert!(both.confirmed && both.checked);
         assert!(
-            !Reply::from_answer(Some(answer(7))).confirmed,
+            !Reply::from_answer(Some(answer(7)), &[]).confirmed,
             "an unknown button confirmed"
         );
     }

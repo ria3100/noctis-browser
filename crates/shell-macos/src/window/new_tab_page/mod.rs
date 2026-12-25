@@ -937,10 +937,10 @@ mod tests {
     #[test]
     fn shortcuts_start_in_the_address_when_added_and_the_name_when_edited() {
         let added = super::shortcut_confirmation(None);
-        assert_eq!(added.fields.len(), 2);
+        assert_eq!(added.fields().len(), 2);
         assert_eq!(added.focus_field, 1);
         let edited = super::shortcut_confirmation(Some(("Docs", "https://docs.example.com/")));
-        assert_eq!(edited.fields[1].text, "https://docs.example.com/");
+        assert_eq!(edited.fields()[1].text, "https://docs.example.com/");
         assert_eq!(edited.focus_field, 0);
     }
 }
