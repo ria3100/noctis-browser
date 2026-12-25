@@ -72,6 +72,100 @@ fn whole_points(rect: NSRect) -> NSRect {
     )
 }
 
+/// What the panels' placement depends on, read from the window's state.
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct PanelState {
+    /// The content view's size.
+    width: f64,
+    height: f64,
+    /// Height hidden under the toolbar.
+    top: f64,
+    sidebar_hidden: bool,
+    /// The sidebar's width when shown (narrow or as dragged).
+    sidebar_width: f64,
+    /// 0 when the agent column is closed.
+    chat_width: f64,
+    terminal_visible: bool,
+    /// The terminal's height as last set, before clamping.
+    terminal_height: f64,
+}
+
+/// Where the panels go for a `PanelState`.
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct PanelFrames {
+    /// The sidebar, off the left edge when hidden so the change can animate.
+    sidebar: NSRect,
+    /// Left edge of the page and terminal.
+    left: f64,
+    /// Right edge of the chat column, or the page without it.
+    right: f64,
+    /// Height of the terminal when open, which its frame animates to.
+    full_terminal_height: f64,
+    /// 0 when closed.
+    terminal_height: f64,
+    /// Bottom of the page and chat column.
+    above_terminal: f64,
+    /// Height of the page and chat column.
+    upper_height: f64,
+    page: NSRect,
+}
+
+/// Page, chat and terminal are rounded panels with margins between them and the window edges.
+/// The sidebar's own padding suffices, so the left margin applies only when it is hidden.
+fn panel_frames(state: PanelState) -> PanelFrames {
+    let below_toolbar = state.height - state.top;
+    let shown_sidebar = if state.sidebar_hidden {
+        0.0
+    } else {
+        state.sidebar_width
+    };
+    let sidebar = NSRect::new(
+        NSPoint::new(
+            if state.sidebar_hidden {
+                -state.sidebar_width
+            } else {
+                0.0
+            },
+            0.0,
+        ),
+        NSSize::new(state.sidebar_width, below_toolbar),
+    );
+    let full_terminal_height = clamped_terminal_height(state.terminal_height, below_toolbar);
+    let terminal_height = if state.terminal_visible {
+        full_terminal_height
+    } else {
+        0.0
+    };
+    let left = shown_sidebar
+        + if state.sidebar_hidden {
+            PAGE_MARGIN
+        } else {
+            0.0
+        };
+    let right = state.width - PAGE_MARGIN;
+    let above_terminal = PAGE_MARGIN + terminal_height + terminal_height.min(PAGE_MARGIN);
+    let upper_height = (below_toolbar - above_terminal).max(0.0);
+    let page_right = if state.chat_width > 0.0 {
+        right - state.chat_width - PAGE_MARGIN
+    } else {
+        right
+    };
+    let page = whole_points(NSRect::new(
+        NSPoint::new(left, above_terminal),
+        NSSize::new((page_right - left).max(0.0), upper_height),
+    ));
+    PanelFrames {
+        sidebar,
+        left,
+        right,
+        full_terminal_height,
+        terminal_height,
+        above_terminal,
+        upper_height,
+        page,
+    }
+}
+
 impl WindowController {
     pub(crate) fn layout_content(&self) {
         let ivars = self.ivars();
@@ -99,13 +193,18 @@ impl WindowController {
             ivars.sidebar_width.get()
         };
         let sidebar_width = if hidden { 0.0 } else { full_width };
-        let chat_width = self.chat_column_width();
+        let frames = panel_frames(PanelState {
+            width: bounds.size.width,
+            height: bounds.size.height,
+            top,
+            sidebar_hidden: hidden,
+            sidebar_width: full_width,
+            chat_width: self.chat_column_width(),
+            terminal_visible: ivars.terminal_visible.get(),
+            terminal_height: ivars.terminal_height.get(),
+        });
         if let Some(sidebar) = ivars.sidebar.get() {
-            // Hidden sidebars slide off the left edge so the change can animate.
-            sidebar.setFrame(NSRect::new(
-                NSPoint::new(if hidden { -full_width } else { 0.0 }, 0.0),
-                NSSize::new(full_width, bounds.size.height - top),
-            ));
+            sidebar.setFrame(frames.sidebar);
             sidebar.layoutSubtreeIfNeeded();
         }
         if let Some(divider) = ivars.sidebar_divider.get() {
@@ -118,31 +217,14 @@ impl WindowController {
                 window.invalidateCursorRectsForView(divider);
             }
         }
-        // The frame height animates between 0 (closed) and this full height.
-        let full_terminal_height =
-            clamped_terminal_height(ivars.terminal_height.get(), bounds.size.height - top);
-        let terminal_height = if ivars.terminal_visible.get() {
-            full_terminal_height
-        } else {
-            0.0
-        };
-        // Page, chat and terminal are rounded panels with margins between them and the window
-        // edges. The sidebar's own padding suffices, so the left margin applies only when it is hidden.
-        let left = sidebar_width + if hidden { PAGE_MARGIN } else { 0.0 };
-        let right = bounds.size.width - PAGE_MARGIN;
-        let above_terminal = PAGE_MARGIN + terminal_height + terminal_height.min(PAGE_MARGIN);
-        let upper_height = (bounds.size.height - top - above_terminal).max(0.0);
-        self.layout_chat(right, above_terminal, upper_height);
-        self.layout_terminal(left, right, terminal_height, full_terminal_height);
-        let page_right = if chat_width > 0.0 {
-            right - chat_width - PAGE_MARGIN
-        } else {
-            right
-        };
-        let page = whole_points(NSRect::new(
-            NSPoint::new(left, above_terminal),
-            NSSize::new((page_right - left).max(0.0), upper_height),
-        ));
+        self.layout_chat(frames.right, frames.above_terminal, frames.upper_height);
+        self.layout_terminal(
+            frames.left,
+            frames.right,
+            frames.terminal_height,
+            frames.full_terminal_height,
+        );
+        let page = frames.page;
         self.layout_frame_backdrop(bounds, top, sidebar_width);
         if let Some(container) = ivars.container.get() {
             container.setFrame(page);
@@ -524,4 +606,66 @@ fn place_page(host: &NSView, web_view: &WKWebView, responsive: Option<Emulation>
     frame.origin.y += area.origin.y;
     web_view.setFrame(frame);
     super::responsive::set_fit_scale(web_view, responsive, fit);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PAGE_MARGIN, PanelState, TERMINAL_MIN_HEIGHT, panel_frames};
+
+    const STATE: PanelState = PanelState {
+        width: 1200.0,
+        height: 800.0,
+        top: 40.0,
+        sidebar_hidden: false,
+        sidebar_width: 240.0,
+        chat_width: 0.0,
+        terminal_visible: false,
+        terminal_height: 280.0,
+    };
+
+    #[test]
+    fn the_page_fills_the_right_of_the_sidebar_below_the_toolbar() {
+        let frames = panel_frames(STATE);
+        assert_eq!(frames.sidebar.origin.x, 0.0);
+        assert_eq!(frames.sidebar.size.height, 760.0);
+        assert_eq!(frames.page.origin.x, 240.0);
+        assert_eq!(frames.page.size.width, 1200.0 - PAGE_MARGIN - 240.0);
+        assert_eq!(frames.page.size.height, 760.0 - PAGE_MARGIN);
+        assert_eq!(frames.terminal_height, 0.0);
+    }
+
+    #[test]
+    fn a_hidden_sidebar_slides_off_and_leaves_a_margin() {
+        let frames = panel_frames(PanelState {
+            sidebar_hidden: true,
+            ..STATE
+        });
+        assert_eq!(frames.sidebar.origin.x, -240.0);
+        assert_eq!(frames.page.origin.x, PAGE_MARGIN);
+    }
+
+    #[test]
+    fn the_chat_column_and_terminal_take_room_from_the_page() {
+        let frames = panel_frames(PanelState {
+            chat_width: 360.0,
+            terminal_visible: true,
+            ..STATE
+        });
+        assert_eq!(
+            frames.page.size.width,
+            1200.0 - PAGE_MARGIN - 240.0 - 360.0 - PAGE_MARGIN
+        );
+        assert_eq!(frames.terminal_height, 280.0);
+        assert_eq!(frames.above_terminal, 2.0 * PAGE_MARGIN + 280.0);
+    }
+
+    #[test]
+    fn a_closed_terminal_keeps_its_height_to_open_to() {
+        let frames = panel_frames(PanelState {
+            terminal_height: 10.0,
+            ..STATE
+        });
+        assert_eq!(frames.terminal_height, 0.0);
+        assert_eq!(frames.full_terminal_height, TERMINAL_MIN_HEIGHT);
+    }
 }
