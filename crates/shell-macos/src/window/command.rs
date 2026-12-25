@@ -306,6 +306,10 @@ impl WindowController {
                 }
             }
             Command::DeleteProfile { .. } => CommandState::enabled(space::has_several_profiles()),
+            // A test build leaves the user's agent configuration alone.
+            Command::RegisterAgentClient { .. } | Command::UnregisterAgentClient { .. } => {
+                CommandState::enabled(!crate::profile::is_test_build())
+            }
             _ => CommandState::enabled(true),
         }
     }

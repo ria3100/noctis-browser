@@ -72,51 +72,11 @@ impl WindowController {
             control: self.settings_popup(&names, selected, sel!(agentDefaultSpaceChanged:)),
         });
         rows.push(self.connect_space_row(&default_space));
-        rows.extend(Client::ALL.iter().map(|client| {
-            let registered = client_config::registered(*client);
-            let (description, help, title, kind) = match &registered {
-                Some(path) if Some(path) == bridge.as_ref() => {
-                    return Row {
-                        title: client.title().into(),
-                        description: None,
-                        help: Some(tr!("agent-clients-registered", file = client.location())),
-                        reveal: false,
-                        control: self.registered_client_control(*client),
-                    };
-                }
-                Some(_) => (
-                    Some(tr!(
-                        "agent-clients-registered-elsewhere",
-                        file = client.location()
-                    )),
-                    None,
-                    tr!("agent-clients-reregister"),
-                    ButtonKind::Normal,
-                ),
-                None => (
-                    None,
-                    Some(tr!(
-                        "agent-clients-not-registered",
-                        file = client.location()
-                    )),
-                    tr!("agent-clients-register"),
-                    ButtonKind::Normal,
-                ),
-            };
-            Row {
-                title: client.title().into(),
-                description,
-                help,
-                reveal: false,
-                control: self.command_button(
-                    &title,
-                    kind,
-                    &Command::RegisterAgentClient {
-                        client: client_key(*client),
-                    },
-                ),
-            }
-        }));
+        rows.extend(
+            Client::ALL
+                .iter()
+                .map(|client| self.client_row(*client, bridge.as_ref())),
+        );
         for approved in clients::approved() {
             let space = spaces.iter().find(|s| s.id == approved.space).map_or_else(
                 || tr!("agent-clients-unknown-space"),
@@ -142,6 +102,62 @@ impl WindowController {
             });
         }
         Section::new("clients", Some(tr!("agent-clients")), rows)
+    }
+
+    /// A client's row: registered here, registered by another copy, or not registered.
+    fn client_row(&self, client: Client, bridge: Option<&String>) -> Row {
+        let registered = client_config::registered(client);
+        let (description, help, title, kind) = match &registered {
+            Some(path) if Some(path) == bridge => {
+                return Row {
+                    title: client.title().into(),
+                    description: None,
+                    help: Some(tr!("agent-clients-registered", file = client.location())),
+                    reveal: false,
+                    control: self.registered_client_control(client),
+                };
+            }
+            Some(_) => (
+                Some(tr!(
+                    "agent-clients-registered-elsewhere",
+                    file = client.location()
+                )),
+                None,
+                tr!("agent-clients-reregister"),
+                ButtonKind::Normal,
+            ),
+            None => (
+                None,
+                Some(tr!(
+                    "agent-clients-not-registered",
+                    file = client.location()
+                )),
+                tr!("agent-clients-register"),
+                ButtonKind::Normal,
+            ),
+        };
+        let control = self.command_button(
+            &title,
+            kind,
+            &Command::RegisterAgentClient {
+                client: client_key(client),
+            },
+        );
+        let test_build = crate::profile::is_test_build();
+        if test_build && let Some(button) = control.downcast_ref::<objc2_app_kit::NSButton>() {
+            button.setEnabled(false);
+        }
+        Row {
+            title: client.title().into(),
+            description: if test_build {
+                Some(tr!("agent-clients-test-build"))
+            } else {
+                description
+            },
+            help,
+            reveal: false,
+            control,
+        }
     }
 
     /// The `NOCTIS_CONNECT_SPACE` line for a chosen space, to copy into an agent's environment;
@@ -390,6 +406,10 @@ impl WindowController {
     }
 
     pub(super) fn change_agent_client(&self, client: Client, register: bool) {
+        // A test build leaves the user's agent configuration alone.
+        if crate::profile::is_test_build() {
+            return;
+        }
         let result = if register {
             client_config::register(client)
         } else {
