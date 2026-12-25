@@ -17,6 +17,8 @@ enum SheetLayout {
     /// A form with its labels in a column.
     static let columnsWidth: CGFloat = 460
     static let labelColumn: CGFloat = 90
+    /// Lines a note up with the radio buttons' titles.
+    static let radioIndent: CGFloat = 20
 
     static func width(_ sheet: Sheet) -> CGFloat { sheet.columns ? columnsWidth : width }
     static let icon: CGFloat = 48
@@ -46,9 +48,25 @@ final class SheetModel: ObservableObject {
             case let .choice(_, _, selected, _, _, _): String(selected)
             case let .toggle(_, on): on ? "1" : "0"
             case .heading: ""
+            case let .radios(_, groups, follows, _):
+                String(groups[Self.group(groups, follows, sheet.items)].selected)
             }
         }
         icon = sheet.icon.flatMap { Data(base64Encoded: $0) }.flatMap { NSImage(data: $0) }
+    }
+
+    /// The group shown before any choice changes.
+    private static func group(_ groups: [SheetRadioGroup], _ follows: UInt32?, _ items: [SheetItem]) -> Int {
+        guard let follows, items.indices.contains(Int(follows)),
+              case let .choice(_, _, selected, _, _, _) = items[Int(follows)]
+        else { return 0 }
+        return min(Int(selected), groups.count - 1)
+    }
+
+    /// The group the choice at item `follows` shows.
+    func radioGroup(_ groups: [SheetRadioGroup], _ follows: UInt32?) -> SheetRadioGroup {
+        let index = follows.flatMap { values.indices.contains(Int($0)) ? Int(values[Int($0)]) : nil } ?? 0
+        return groups[min(max(index, 0), groups.count - 1)]
     }
 
     /// Answers with the button whose choice is `choice`.
@@ -161,6 +179,35 @@ final class SheetWindow: NSPanel {
         for child in view.subviews {
             collectFields(in: child, into: &fields)
         }
+    }
+}
+
+/// A system radio button, which SwiftUI's picker cannot disable one at a time.
+private struct RadioButton: NSViewRepresentable {
+    let title: String
+    let selected: Bool
+    let choose: () -> Void
+    @Environment(\.isEnabled) private var enabled
+
+    func makeNSView(context: Context) -> NSButton {
+        NSButton(radioButtonWithTitle: title, target: context.coordinator, action: #selector(Coordinator.chosen))
+    }
+
+    func updateNSView(_ button: NSButton, context: Context) {
+        context.coordinator.choose = choose
+        button.title = title
+        button.state = selected ? .on : .off
+        button.isEnabled = enabled
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(choose: choose) }
+
+    final class Coordinator: NSObject {
+        var choose: () -> Void
+
+        init(choose: @escaping () -> Void) { self.choose = choose }
+
+        @MainActor @objc func chosen() { choose() }
     }
 }
 
@@ -352,10 +399,38 @@ struct SheetScreen: View {
         case let .toggle(title, _):
             Toggle(title, isOn: Binding { value.wrappedValue == "1" } set: { value.wrappedValue = $0 ? "1" : "0" })
                 .toggleStyle(.checkbox)
+        case let .radios(label, groups, follows, note):
+            radios(label, model.radioGroup(groups, follows), note: note, value: value)
         case let .heading(text):
             Text(text)
                 .textRole(.body, weight: .semibold)
                 .accessibilityAddTraits(.isHeader)
+        }
+    }
+
+    private func radios(_ label: String, _ group: SheetRadioGroup, note: String, value: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.standard) {
+            ForEach(Array(group.options.enumerated()), id: \.offset) { index, option in
+                RadioButton(title: option.title, selected: value.wrappedValue == String(index)) {
+                    value.wrappedValue = String(index)
+                }
+                // Its own size: an AppKit button would otherwise take all the height offered.
+                .fixedSize()
+                .disabled(!option.enabled)
+            }
+            Text(note)
+                .textRole(.caption)
+                .foregroundStyle(ColorRole.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.leading, SheetLayout.radioIndent)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(label)
+        // A button disabled in the group now shown is not left chosen.
+        .onChange(of: group.options.map(\.enabled), initial: false) {
+            if let chosen = Int(value.wrappedValue), group.options.indices.contains(chosen), !group.options[chosen].enabled {
+                value.wrappedValue = String(group.selected)
+            }
         }
     }
 

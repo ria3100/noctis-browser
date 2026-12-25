@@ -375,9 +375,16 @@ pub(super) struct Client {
     key: String,
     name: String,
     path: String,
+    /// The relay the program started, to check the program is still the same later.
+    process: i32,
 }
 
 impl Client {
+    /// Whether the program that asked is still there and still the same.
+    pub(super) fn still_running(&self) -> bool {
+        identify_relay(self.process).is_some_and(|now| now.key == self.key)
+    }
+
     pub(super) fn key(&self) -> &str {
         &self.key
     }
@@ -623,7 +630,12 @@ fn interpreter(file: &str) -> Option<&'static Syntax> {
 
 /// Identifies the connecting program from the socket peer. Runs on the connection thread.
 pub(super) fn identify(stream: &UnixStream) -> Option<Client> {
-    let mut parent = parent_pid(peer_pid(stream)?)?;
+    identify_relay(peer_pid(stream)?)
+}
+
+/// Identifies the program that started the relay with process id `process`.
+fn identify_relay(process: i32) -> Option<Client> {
+    let mut parent = parent_pid(process)?;
     let mut path = executable(parent)?;
     for _ in 0..MAX_ANCESTORS {
         let file = path.rsplit('/').next().unwrap_or(&path);
@@ -650,6 +662,7 @@ pub(super) fn identify(stream: &UnixStream) -> Option<Client> {
         key,
         name,
         path: crate::ui::untrusted_line(&shown, MAX_SHOWN_COMMAND_CHARS),
+        process,
     })
 }
 
@@ -1178,9 +1191,12 @@ fn offer(client: &Client, reply: &mpsc::Sender<Authorization>) {
 /// Makes the chosen space if needed, saves it as the space for external agents and approves the
 /// program there; on failure leaves nothing behind and tells the user.
 fn connect_chosen(client: &Client, answer: &super::space_offer::Answer) -> Authorization {
-    let resolved = crate::space::read_registry(|r| {
-        noctis_core::agent_space::resolve(r, &answer.profile, &answer.choice)
-    });
+    let running = client.still_running();
+    let resolved = crate::space::read_registry(|r| answer.still_stands(r, running));
+    if resolved.is_none() {
+        super::space_offer::show_changed(&client.name);
+        return Err(Refusal::SpaceFailed);
+    }
     connect_resolved(client, resolved, true)
 }
 
@@ -1344,11 +1360,30 @@ mod tests {
     }
 
     #[test]
+    fn a_program_that_left_or_changed_is_not_the_one_that_asked() {
+        // Any process with a parent stands for the relay.
+        let relay = i32::try_from(std::process::id()).unwrap();
+        let asked = super::identify_relay(relay).unwrap();
+        assert!(asked.still_running());
+        let other = super::Client {
+            key: "another".into(),
+            ..asked.clone()
+        };
+        assert!(!other.still_running());
+        let gone = super::Client {
+            process: -1,
+            ..asked
+        };
+        assert!(!gone.still_running());
+    }
+
+    #[test]
     fn connecting_names_the_program_its_command_and_the_space() {
         let client = super::Client {
             key: "k".into(),
             name: "Helper".into(),
             path: "/usr/local/bin/helper --serve".into(),
+            process: 0,
         };
         let c = super::connect_confirmation(&client, "Work");
         assert_eq!(c.kind, crate::sheet::Kind::Granting);

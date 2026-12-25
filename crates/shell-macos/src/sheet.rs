@@ -27,7 +27,9 @@ use objc2_app_kit::{
 use objc2_foundation::NSString;
 
 use crate::swift_ui::Answered;
-use crate::swift_ui::contract::{Sheet, SheetButton, SheetCondition, SheetItem, SheetKeys};
+use crate::swift_ui::contract::{
+    Sheet, SheetButton, SheetCondition, SheetItem, SheetKeys, SheetRadio, SheetRadioGroup,
+};
 use crate::window::WindowController;
 
 /// Added to the answer's choice while the sheet's checkbox is on (see `Sheet`).
@@ -106,6 +108,25 @@ pub(crate) enum Item {
     },
     /// A heading for the items after it.
     Heading(String),
+    Radios(Radios),
+}
+
+/// Radio buttons whose titles may follow a choice.
+#[derive(Clone, Debug)]
+pub(crate) struct Radios {
+    /// What VoiceOver reads for the group.
+    pub(crate) label: String,
+    /// One group for each option of the choice at item `follows`.
+    pub(crate) groups: Vec<RadioGroup>,
+    pub(crate) follows: Option<usize>,
+    pub(crate) note: String,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct RadioGroup {
+    /// Each button's title and whether it can be chosen.
+    pub(crate) options: Vec<(String, bool)>,
+    pub(crate) selected: usize,
 }
 
 /// A text field of a sheet.
@@ -201,9 +222,25 @@ impl Reply {
                         .unwrap_or_default(),
                 ),
                 Item::Toggle { .. } => self.toggles.push(value == "1"),
+                // An unreadable answer chooses nothing.
+                Item::Radios(_) => self.choices.push(value.parse().unwrap_or(usize::MAX)),
                 Item::Heading(_) => {}
             }
         }
+    }
+}
+
+fn sheet_radios(group: &RadioGroup) -> SheetRadioGroup {
+    SheetRadioGroup {
+        options: group
+            .options
+            .iter()
+            .map(|(title, enabled)| SheetRadio {
+                title: title.clone(),
+                enabled: *enabled,
+            })
+            .collect(),
+        selected: u32::try_from(group.selected).unwrap_or_default(),
     }
 }
 
@@ -249,6 +286,12 @@ fn sheet_item(item: &Item) -> SheetItem {
             on: *on,
         },
         Item::Heading(text) => SheetItem::Heading { text: text.clone() },
+        Item::Radios(radios) => SheetItem::Radios {
+            label: radios.label.clone(),
+            groups: radios.groups.iter().map(sheet_radios).collect(),
+            follows: radios.follows.and_then(|item| u32::try_from(item).ok()),
+            note: radios.note.clone(),
+        },
     }
 }
 
@@ -443,6 +486,11 @@ impl Confirmation {
 
     pub(crate) fn toggle(mut self, title: String, on: bool) -> Self {
         self.items.push(Item::Toggle { title, on });
+        self
+    }
+
+    pub(crate) fn radios(mut self, radios: Radios) -> Self {
+        self.items.push(Item::Radios(radios));
         self
     }
 
@@ -899,6 +947,10 @@ fn alert_control(mtm: MainThreadMarker, item: &Item) -> Control {
                 objc2_app_kit::NSControlStateValueOff
             });
             Control::Toggle(button)
+        }
+        // Sheets with radio buttons build their own alert.
+        Item::Radios(_) => {
+            Control::Heading(NSTextField::labelWithString(&NSString::from_str(""), mtm))
         }
         Item::Heading(text) => {
             let heading = NSTextField::labelWithString(&NSString::from_str(text), mtm);

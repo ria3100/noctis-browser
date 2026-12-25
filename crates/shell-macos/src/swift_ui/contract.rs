@@ -515,6 +515,17 @@ contract! {
         icon: Option<String>,
     }
 
+    struct SheetRadio {
+        title: String,
+        enabled: bool,
+    }
+
+    /// One set of radio buttons; `selected` is chosen when the chosen one is disabled here.
+    struct SheetRadioGroup {
+        options: Vec<SheetRadio>,
+        selected: u32,
+    }
+
     /// The choice at `item` has one of the `selected` options.
     struct SheetCondition {
         item: u32,
@@ -938,6 +949,14 @@ contract! {
             enabled_for: Option<SheetCondition>,
         },
         Toggle { title: String, on: bool },
+        /// Radio buttons, showing the group numbered by the choice at item `follows` (the first
+        /// group without one), with `note` below them.
+        Radios {
+            label: String,
+            groups: Vec<SheetRadioGroup>,
+            follows: Option<u32>,
+            note: String,
+        },
         /// A heading for the items after it.
         Heading { text: String },
     }

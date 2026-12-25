@@ -266,6 +266,7 @@ agent-client-create-space = Criar um Espaço para Agentes ({ $space })
 agent-client-create-space-note = Mantém os agentes separados das suas abas. Os logins são compartilhados com os outros espaços do mesmo perfil.
 agent-client-space-failed-title = “{ $name }” não foi conectado
 agent-client-space-failed-message = Não foi possível criar ou salvar o espaço da conexão. Conecte novamente para escolher outra vez.
+agent-client-changed-message = O programa ou os espaços mudaram enquanto você escolhia. Conecte novamente para escolher outra vez.
 agent-client-create-connect-message =
     { $path }
 

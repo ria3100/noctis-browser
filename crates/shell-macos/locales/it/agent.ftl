@@ -266,6 +266,7 @@ agent-client-create-space = Crea uno spazio per gli agenti ({ $space })
 agent-client-create-space-note = Li separa dai tuoi pannelli. Gli accessi sono condivisi con gli altri spazi dello stesso profilo.
 agent-client-space-failed-title = «{ $name }» non è stato collegato
 agent-client-space-failed-message = Non è stato possibile creare o salvare lo spazio della connessione. Collegati di nuovo per scegliere ancora.
+agent-client-changed-message = Il programma o gli spazi sono cambiati mentre sceglievi. Collegati di nuovo per scegliere ancora.
 agent-client-create-connect-message =
     { $path }
 

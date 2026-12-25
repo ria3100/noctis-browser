@@ -488,6 +488,26 @@ nonisolated public struct NewTabClosedTab: Codable, Hashable, Sendable {
     }
 }
 
+nonisolated public struct SheetRadio: Codable, Hashable, Sendable {
+    public var title: String
+    public var enabled: Bool
+
+    public init(title: String, enabled: Bool) {
+        self.title = title
+        self.enabled = enabled
+    }
+}
+
+nonisolated public struct SheetRadioGroup: Codable, Hashable, Sendable {
+    public var options: [SheetRadio]
+    public var selected: UInt32
+
+    public init(options: [SheetRadio], selected: UInt32) {
+        self.options = options
+        self.selected = selected
+    }
+}
+
 nonisolated public struct SheetCondition: Codable, Hashable, Sendable {
     public var item: UInt32
     public var selected: [UInt32]
@@ -1447,10 +1467,11 @@ nonisolated public enum SheetItem: Codable, Hashable, Sendable {
     case field(label: String, text: String, placeholder: String, secure: Bool, titled: Bool, autofill: String, multiline: Bool, required: Bool)
     case choice(label: String, options: [String], selected: UInt32, titled: Bool, inline: Bool, enabledFor: SheetCondition?)
     case toggle(title: String, on: Bool)
+    case radios(label: String, groups: [SheetRadioGroup], follows: UInt32?, note: String)
     case heading(text: String)
 
     private enum CodingKeys: String, CodingKey {
-        case type, autofill, enabledFor, inline, label, multiline, on, options, placeholder, required, secure, selected, text, title, titled
+        case type, autofill, enabledFor, follows, groups, inline, label, multiline, note, on, options, placeholder, required, secure, selected, text, title, titled
     }
 
     public init(from decoder: any Decoder) throws {
@@ -1462,6 +1483,8 @@ nonisolated public enum SheetItem: Codable, Hashable, Sendable {
             self = .choice(label: try container.decode(String.self, forKey: .label), options: try container.decode([String].self, forKey: .options), selected: try container.decode(UInt32.self, forKey: .selected), titled: try container.decode(Bool.self, forKey: .titled), inline: try container.decode(Bool.self, forKey: .inline), enabledFor: try container.decodeIfPresent(SheetCondition.self, forKey: .enabledFor))
         case "toggle":
             self = .toggle(title: try container.decode(String.self, forKey: .title), on: try container.decode(Bool.self, forKey: .on))
+        case "radios":
+            self = .radios(label: try container.decode(String.self, forKey: .label), groups: try container.decode([SheetRadioGroup].self, forKey: .groups), follows: try container.decodeIfPresent(UInt32.self, forKey: .follows), note: try container.decode(String.self, forKey: .note))
         case "heading":
             self = .heading(text: try container.decode(String.self, forKey: .text))
         case let other:
@@ -1494,6 +1517,12 @@ nonisolated public enum SheetItem: Codable, Hashable, Sendable {
             try container.encode("toggle", forKey: .type)
             try container.encode(title, forKey: .title)
             try container.encode(on, forKey: .on)
+        case let .radios(label, groups, follows, note):
+            try container.encode("radios", forKey: .type)
+            try container.encode(label, forKey: .label)
+            try container.encode(groups, forKey: .groups)
+            try container.encodeIfPresent(follows, forKey: .follows)
+            try container.encode(note, forKey: .note)
         case let .heading(text):
             try container.encode("heading", forKey: .type)
             try container.encode(text, forKey: .text)

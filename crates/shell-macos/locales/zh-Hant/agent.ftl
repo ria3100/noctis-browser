@@ -247,6 +247,7 @@ agent-client-create-space = 建立代理程式專用空間（{ $space }）
 agent-client-create-space-note = 可與你自己的標籤頁分開。登入狀態與同一設定檔的其他空間共用。
 agent-client-space-failed-title = 未能連線「{ $name }」
 agent-client-space-failed-message = 無法建立或儲存連線所用的空間。再次連線即可重新選擇。
+agent-client-changed-message = 選擇期間程式或空間發生了變化。再次連線即可重新選擇。
 agent-client-create-connect-message =
     { $path }
 

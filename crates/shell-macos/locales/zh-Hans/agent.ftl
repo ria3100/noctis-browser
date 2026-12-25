@@ -247,6 +247,7 @@ agent-client-create-space = 创建智能体专用空间（{ $space }）
 agent-client-create-space-note = 可与你自己的标签页分开。登录状态与同一配置文件的其他空间共享。
 agent-client-space-failed-title = 未能连接“{ $name }”
 agent-client-space-failed-message = 无法创建或保存连接所用的空间。再次连接即可重新选择。
+agent-client-changed-message = 选择期间程序或空间发生了变化。再次连接即可重新选择。
 agent-client-create-connect-message =
     { $path }
 
