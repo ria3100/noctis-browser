@@ -258,6 +258,28 @@ contract! {
         /// An approved external agent, by its key and the space it was approved for.
         RevokeAgentClient { client: String, space: String },
         ResetSiteZoom { host: String },
+        NewTab,
+        ShowRecipeSettings,
+        /// Runs the action of the extension installed as `id` on the current tab.
+        PerformExtensionAction { id: String },
+        ToggleExtensionPinned { id: String },
+        /// Grants extension `id` access to `host`, the active page's host when the item was made.
+        AllowExtensionOnSite { id: String, host: String },
+        // Spaces. `space: None` means the window's space, as from the menu bar.
+        /// The New Space sheet, for the profile of `space`.
+        NewSpace { space: Option<String> },
+        SwitchToSpace { space: String },
+        SelectAdjacentSpace { next: bool },
+        NewTabInSpace { space: Option<String> },
+        NewFolderInSpace { space: Option<String> },
+        EditSpace { space: Option<String> },
+        DeleteSpace { space: Option<String> },
+        ShowWorkingFolder { space: Option<String> },
+        MoveSpace { space: Option<String>, up: bool },
+        /// Lists one space or all spaces of the profile of `space` in the sidebar.
+        ToggleAllSpaces { space: Option<String> },
+        EditProfile { space: Option<String> },
+        DeleteProfile { space: Option<String> },
     }
 
     /// What the user did in a Swift screen.

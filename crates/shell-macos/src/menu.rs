@@ -5,6 +5,7 @@
 //! The main menu bar.
 
 use crate::cocoa::menu_item;
+use crate::window::command::{Command, command_of};
 use std::cell::OnceCell;
 
 use objc2::rc::Retained;
@@ -249,6 +250,18 @@ fn item(
     menu_item(mtm, title, action, key)
 }
 
+/// A menu bar item that runs `command` in the front window.
+fn command(
+    mtm: MainThreadMarker,
+    title: &str,
+    command: &Command,
+    key: &str,
+) -> Retained<NSMenuItem> {
+    let item = menu_item(mtm, title, None, key);
+    crate::window::command::set_menu_bar_command(&item, command);
+    item
+}
+
 fn with_modifiers(item: Retained<NSMenuItem>, mask: NSEventModifierFlags) -> Retained<NSMenuItem> {
     item.setKeyEquivalentModifierMask(mask);
     item
@@ -465,10 +478,10 @@ fn sidebar_items(mtm: MainThreadMarker) -> [Retained<NSMenuItem>; 3] {
             Some(sel!(toggleCompactSidebar:)),
             "",
         ),
-        item(
+        command(
             mtm,
             &tr!("menu-show-all-spaces"),
-            Some(sel!(toggleSidebarMode:)),
+            &Command::ToggleAllSpaces { space: None },
             "",
         ),
     ]
@@ -608,68 +621,92 @@ fn page_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     )
 }
 
-/// Edit, move and delete act on the current tab's space and its profile. Tag -1 distinguishes these items from the
-/// sidebar context menu's. The list of spaces follows Next Space (see [`refresh_space_menu`]).
+/// Edit, move and delete act on the current tab's space and its profile. The list of spaces
+/// follows Next Space (see [`refresh_space_menu`]).
 fn space_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     let control_command = NSEventModifierFlags::Control | NSEventModifierFlags::Command;
+    let current = || None;
     let items = [
-        item(mtm, &tr!("menu-new-space"), Some(sel!(newSpace:)), ""),
+        command(
+            mtm,
+            &tr!("menu-new-space"),
+            &Command::NewSpace { space: current() },
+            "",
+        ),
         NSMenuItem::separatorItem(mtm),
         with_modifiers(
-            item(
+            command(
                 mtm,
                 &tr!("menu-previous-space"),
-                Some(sel!(selectPreviousSpace:)),
+                &Command::SelectAdjacentSpace { next: false },
                 "[",
             ),
             control_command,
         ),
         with_modifiers(
-            item(
+            command(
                 mtm,
                 &tr!("menu-next-space"),
-                Some(sel!(selectNextSpace:)),
+                &Command::SelectAdjacentSpace { next: true },
                 "]",
             ),
             control_command,
         ),
         NSMenuItem::separatorItem(mtm),
         NSMenuItem::separatorItem(mtm),
-        item(mtm, &tr!("menu-edit-space"), Some(sel!(editSpace:)), ""),
-        item(
+        command(
+            mtm,
+            &tr!("menu-edit-space"),
+            &Command::EditSpace { space: current() },
+            "",
+        ),
+        command(
             mtm,
             &tr!("spaces-show-working-folder"),
-            Some(sel!(showWorkingFolder:)),
+            &Command::ShowWorkingFolder { space: current() },
             "",
         ),
         recipes_menu_item(mtm),
         NSMenuItem::separatorItem(mtm),
-        item(
+        command(
             mtm,
             &tr!("menu-move-space-up"),
-            Some(sel!(moveSpaceUp:)),
+            &Command::MoveSpace {
+                space: current(),
+                up: true,
+            },
             "",
         ),
-        item(
+        command(
             mtm,
             &tr!("menu-move-space-down"),
-            Some(sel!(moveSpaceDown:)),
+            &Command::MoveSpace {
+                space: current(),
+                up: false,
+            },
             "",
         ),
         NSMenuItem::separatorItem(mtm),
-        item(mtm, &tr!("menu-edit-profile"), Some(sel!(editProfile:)), ""),
+        command(
+            mtm,
+            &tr!("menu-edit-profile"),
+            &Command::EditProfile { space: current() },
+            "",
+        ),
         NSMenuItem::separatorItem(mtm),
-        item(mtm, &tr!("menu-delete-space"), Some(sel!(deleteSpace:)), ""),
-        item(
+        command(
+            mtm,
+            &tr!("menu-delete-space"),
+            &Command::DeleteSpace { space: current() },
+            "",
+        ),
+        command(
             mtm,
             &tr!("menu-delete-profile"),
-            Some(sel!(deleteProfile:)),
+            &Command::DeleteProfile { space: current() },
             "",
         ),
     ];
-    for menu_item in &items {
-        menu_item.setTag(-1);
-    }
     let space = submenu(mtm, &tr!("menu-space"), &items);
     if let Some(menu) = space.submenu() {
         fill_space_list(&menu, mtm);
@@ -681,10 +718,11 @@ fn space_menu(mtm: MainThreadMarker) -> Retained<NSMenuItem> {
 }
 
 /// Puts the spaces, under their profile's name when there are several, after Next Space and its
-/// separator. Each item's tag is the space index.
+/// separator.
 fn fill_space_list(menu: &NSMenu, mtm: MainThreadMarker) {
-    let listed =
-        |item: &NSMenuItem| item.action() == Some(sel!(switchToSpace:)) || item.isSectionHeader();
+    let listed = |item: &NSMenuItem| {
+        matches!(command_of(item), Some(Command::SwitchToSpace { .. })) || item.isSectionHeader()
+    };
     for item in menu.itemArray() {
         if listed(&item) {
             menu.removeItem(&item);
@@ -693,14 +731,14 @@ fn fill_space_list(menu: &NSMenu, mtm: MainThreadMarker) {
     let Some(next) = menu
         .itemArray()
         .iter()
-        .position(|item| item.action() == Some(sel!(selectNextSpace:)))
+        .position(|item| command_of(&item) == Some(Command::SelectAdjacentSpace { next: true }))
     else {
         return;
     };
     let mut at = next + 2;
     let several = crate::space::has_several_profiles();
     let mut profile = None;
-    for (index, space) in crate::space::all().into_iter().enumerate() {
+    for space in crate::space::all() {
         if several && profile.as_ref() != Some(&space.profile) {
             let header = NSMenuItem::sectionHeaderWithTitle(
                 &NSString::from_str(&crate::space::profile_name(&space.profile)),
@@ -710,8 +748,14 @@ fn fill_space_list(menu: &NSMenu, mtm: MainThreadMarker) {
             at += 1;
             profile = Some(space.profile.clone());
         }
-        let entry = item(mtm, &space.name, Some(sel!(switchToSpace:)), "");
-        entry.setTag(isize::try_from(index).unwrap_or(isize::MAX));
+        let entry = command(
+            mtm,
+            &space.name,
+            &Command::SwitchToSpace {
+                space: space.id.as_str().to_owned(),
+            },
+            "",
+        );
         menu.insertItem_atIndex(&entry, isize::try_from(at).unwrap_or(isize::MAX));
         at += 1;
     }

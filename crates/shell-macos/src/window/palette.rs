@@ -659,6 +659,12 @@ impl Palette {
                 }
             }
             Action::Menu(item) => {
+                if let Some(command) = super::command::command_of(&item) {
+                    if let Some(owner) = &owner {
+                        owner.perform(command);
+                    }
+                    return;
+                }
                 if let Some(owner) = &owner
                     && let Some(window) = owner.ivars().window.get()
                 {

@@ -7,7 +7,7 @@
 use std::cell::{Cell, RefCell};
 
 use objc2::rc::{Retained, Weak};
-use objc2::runtime::{AnyObject, ProtocolObject, Sel};
+use objc2::runtime::ProtocolObject;
 use objc2::{
     ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel,
 };
@@ -20,7 +20,7 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURL};
 
-use crate::cocoa::{TargetAction, menu_item, set_represented_object};
+use crate::cocoa::{TargetAction, menu_item};
 use crate::library;
 use crate::space::{
     self, NewSpaceProfile, NewTabChoice, Profile, ProfileId, Scope, Space, SpaceId,
@@ -29,6 +29,7 @@ use crate::ui::hover::{pointer_over, track_hover};
 use crate::ui::row;
 use crate::ui::tokens::{color, radius, spacing, text};
 use crate::ui::{is_same_object, symbol_image};
+use crate::window::command::{Command, command_item, set_item_command};
 use crate::window::sidebar::FAVICON_SIZE;
 use crate::window::tabs::Teardown;
 use crate::window::{Tab, tab_groups};
@@ -802,40 +803,43 @@ impl WindowController {
 
     /// Menu for empty space in the tab list. Rows and headers have their own menus.
     pub(crate) fn tab_list_context_menu(&self) -> Retained<NSMenu> {
-        let mtm = self.mtm();
-        let menu = NSMenu::new(mtm);
-        let mut groups = vec![vec![(tr!("menu-new-tab"), sel!(newTab:))]];
-        if !self.is_private() {
-            groups.push(vec![
-                (tr!("sidebar-folder-new"), sel!(newFolderInCurrentSpace:)),
-                (tr!("menu-new-space"), sel!(newSpace:)),
-            ]);
+        let menu = self.new_tab_row_menu(self.current_space().as_ref());
+        if let Some(first) = menu.itemAtIndex(0) {
+            set_item_command(&first, self, &Command::NewTab);
         }
-        add_groups(&menu, self, &groups, None);
         menu
     }
 
-    /// The menu of `space`'s New Tab row: the empty list's menu, acting on that space.
+    /// The menu of `space`'s New Tab row, and of the list's empty part for the current space.
     pub(crate) fn new_tab_row_menu(&self, space: Option<&SpaceId>) -> Retained<NSMenu> {
-        let index = space.and_then(|space| space::all().iter().position(|s| s.id == *space));
-        let Some(index) = index else {
-            return self.tab_list_context_menu();
+        let new_tab = |space: Option<String>| MenuLine::Command {
+            title: tr!("menu-new-tab"),
+            command: match space {
+                Some(space) => Command::NewTabInSpace { space: Some(space) },
+                None => Command::NewTab,
+            },
         };
-        let menu = NSMenu::new(self.mtm());
-        let groups = [
-            vec![(tr!("menu-new-tab"), sel!(newTabInSpace:))],
-            vec![
-                (tr!("sidebar-folder-new"), sel!(newFolderInSpace:)),
-                (tr!("menu-new-space"), sel!(newSpace:)),
-            ],
-        ];
-        add_groups(&menu, self, &groups, isize::try_from(index).ok());
-        if let Some(space) = space {
-            for item in menu.itemArray() {
-                set_represented_object(&item, &NSString::from_str(space.as_str()));
-            }
-        }
-        menu
+        let space = space
+            .filter(|_| !self.is_private())
+            .and_then(space::get)
+            .map(|s| s.id.as_str().to_owned());
+        let Some(space) = space else {
+            return self.menu_from_lines(&[new_tab(None)]);
+        };
+        self.menu_from_lines(&[
+            new_tab(Some(space.clone())),
+            MenuLine::Separator,
+            MenuLine::Command {
+                title: tr!("sidebar-folder-new"),
+                command: Command::NewFolderInSpace {
+                    space: Some(space.clone()),
+                },
+            },
+            MenuLine::Command {
+                title: tr!("menu-new-space"),
+                command: Command::NewSpace { space: Some(space) },
+            },
+        ])
     }
 
     /// The menu of a space's header, or with `on_dot` of its dot, which adds the items for the
@@ -879,19 +883,13 @@ impl WindowController {
         for line in lines {
             match line {
                 MenuLine::Separator => menu.addItem(&NSMenuItem::separatorItem(mtm)),
-                MenuLine::Item { title, action, id } => {
+                MenuLine::Disabled { title } => {
                     let item = menu_item(mtm, title, None, "");
-                    match action {
-                        Some(action) => item.set_target_action(self, *action),
-                        None => item.setEnabled(false),
-                    }
-                    if let Some(id) = id {
-                        set_represented_object(&item, &NSString::from_str(id));
-                    }
+                    item.setEnabled(false);
                     menu.addItem(&item);
                 }
                 MenuLine::Command { title, command } => {
-                    menu.addItem(&super::command::command_item(mtm, title, self, command));
+                    menu.addItem(&command_item(mtm, title, self, command));
                 }
                 MenuLine::Submenu { title, lines } => {
                     let item = menu_item(mtm, title, None, "");
@@ -1100,32 +1098,6 @@ impl WindowController {
             header.initial.setAlphaValue(1.0 - alpha);
             header.title.setAlphaValue(alpha);
             header.chevron.setAlphaValue(alpha);
-        }
-    }
-
-    /// The space a menu item or button stands for: by the space ID it carries, else by its tag
-    /// as an index, else the window's space (the menu bar).
-    pub(crate) fn space_for_sender(&self, sender: Option<&AnyObject>) -> Option<Space> {
-        if let Some(item) = sender.and_then(|s| s.downcast_ref::<NSMenuItem>()) {
-            return self.space_for_item(item);
-        }
-        self.space_at(super::sender_tag(sender))
-    }
-
-    pub(crate) fn space_for_item(&self, item: &NSMenuItem) -> Option<Space> {
-        if let Some(id) = item
-            .representedObject()
-            .and_then(|object| object.downcast::<NSString>().ok())
-        {
-            return space::get(&SpaceId::new(id.to_string()));
-        }
-        self.space_at((item.tag() >= 0).then_some(item.tag()))
-    }
-
-    fn space_at(&self, tag: Option<isize>) -> Option<Space> {
-        match tag.and_then(|tag| usize::try_from(tag).ok()) {
-            Some(index) => space::all().into_iter().nth(index),
-            None => space::get(&self.library_space()),
         }
     }
 
@@ -1844,21 +1816,10 @@ fn note_height(note: &NSTextField) -> f64 {
 /// One line of a menu described as a value, so what a menu lists can be tested without AppKit.
 #[derive(Debug, PartialEq)]
 pub(crate) enum MenuLine {
-    /// `action` `None` is a disabled item; `id` is the space or recipe the item acts on.
-    Item {
-        title: String,
-        action: Option<Sel>,
-        id: Option<String>,
-    },
-    Command {
-        title: String,
-        command: super::command::Command,
-    },
+    Command { title: String, command: Command },
+    Disabled { title: String },
     Separator,
-    Submenu {
-        title: String,
-        lines: Vec<MenuLine>,
-    },
+    Submenu { title: String, lines: Vec<MenuLine> },
 }
 
 /// What a space's context menu depends on.
@@ -1874,88 +1835,90 @@ pub(crate) struct SpaceMenuState<'a> {
 /// The lines of a space's context menu. Items carry the space's or recipe's ID, so what they
 /// do does not depend on positions when the menu was made.
 pub(crate) fn space_menu_lines(state: &SpaceMenuState<'_>) -> Vec<MenuLine> {
-    let item = |title: String, action: Sel| MenuLine::Item {
-        title,
-        action: Some(action),
-        id: Some(state.space.to_owned()),
-    };
+    let space = || Some(state.space.to_owned());
+    let item = |title: String, command: Command| MenuLine::Command { title, command };
     let mut recipes: Vec<MenuLine> = state
         .recipes
         .iter()
-        .map(|(id, name)| MenuLine::Command {
-            title: name.clone(),
-            command: super::command::Command::RunRecipe { recipe: id.clone() },
-        })
+        .map(|(id, name)| item(name.clone(), Command::RunRecipe { recipe: id.clone() }))
         .collect();
     if recipes.is_empty() {
-        recipes.push(MenuLine::Item {
+        recipes.push(MenuLine::Disabled {
             title: tr!("recipes-menu-none"),
-            action: None,
-            id: None,
         });
     }
     recipes.push(MenuLine::Separator);
-    recipes.push(MenuLine::Item {
-        title: tr!("recipes-menu-manage"),
-        action: Some(sel!(showRecipeSettings:)),
-        id: None,
-    });
+    recipes.push(item(
+        tr!("recipes-menu-manage"),
+        Command::ShowRecipeSettings,
+    ));
     let mut lines = vec![
-        item(tr!("menu-new-tab"), sel!(newTabInSpace:)),
+        item(
+            tr!("menu-new-tab"),
+            Command::NewTabInSpace { space: space() },
+        ),
         MenuLine::Submenu {
             title: tr!("menu-run-recipe"),
             lines: recipes,
         },
         MenuLine::Separator,
-        item(tr!("menu-edit-space"), sel!(editSpace:)),
-        item(tr!("spaces-show-working-folder"), sel!(showWorkingFolder:)),
+        item(
+            tr!("menu-edit-space"),
+            Command::EditSpace { space: space() },
+        ),
+        item(
+            tr!("spaces-show-working-folder"),
+            Command::ShowWorkingFolder { space: space() },
+        ),
         MenuLine::Separator,
-        item(tr!("menu-move-space-up"), sel!(moveSpaceUp:)),
-        item(tr!("menu-move-space-down"), sel!(moveSpaceDown:)),
+        item(
+            tr!("menu-move-space-up"),
+            Command::MoveSpace {
+                space: space(),
+                up: true,
+            },
+        ),
+        item(
+            tr!("menu-move-space-down"),
+            Command::MoveSpace {
+                space: space(),
+                up: false,
+            },
+        ),
     ];
     if state.on_dot {
         lines.push(MenuLine::Separator);
-        lines.push(item(tr!("menu-new-space"), sel!(newSpace:)));
+        lines.push(item(
+            tr!("menu-new-space"),
+            Command::NewSpace { space: space() },
+        ));
         lines.push(item(
             tr!("menu-show-all-spaces"),
-            sel!(toggleProfileSidebarMode:),
+            Command::ToggleAllSpaces { space: space() },
         ));
         if state.several_profiles {
             lines.push(MenuLine::Separator);
             lines.push(MenuLine::Submenu {
                 title: tr!("spaces-profile-menu"),
                 lines: vec![
-                    item(tr!("menu-edit-profile"), sel!(editProfile:)),
-                    item(tr!("menu-delete-profile"), sel!(deleteProfile:)),
+                    item(
+                        tr!("menu-edit-profile"),
+                        Command::EditProfile { space: space() },
+                    ),
+                    item(
+                        tr!("menu-delete-profile"),
+                        Command::DeleteProfile { space: space() },
+                    ),
                 ],
             });
         }
     }
     lines.push(MenuLine::Separator);
-    lines.push(item(tr!("menu-delete-space"), sel!(deleteSpace:)));
+    lines.push(item(
+        tr!("menu-delete-space"),
+        Command::DeleteSpace { space: space() },
+    ));
     lines
-}
-
-pub(super) fn add_groups(
-    menu: &NSMenu,
-    target: &WindowController,
-    groups: &[Vec<(String, Sel)>],
-    tag: Option<isize>,
-) {
-    let mtm = target.mtm();
-    for (index, group) in groups.iter().enumerate() {
-        if index > 0 {
-            menu.addItem(&NSMenuItem::separatorItem(mtm));
-        }
-        for (title, action) in group {
-            let item = menu_item(mtm, title, None, "");
-            item.set_target_action(target, *action);
-            if let Some(tag) = tag {
-                item.setTag(tag);
-            }
-            menu.addItem(&item);
-        }
-    }
 }
 
 #[cfg(test)]
@@ -2029,37 +1992,31 @@ mod tests {
 
     #[test]
     fn space_menu_items_act_on_the_space_by_its_id() {
-        fn ids(lines: &[super::MenuLine], out: &mut Vec<(objc2::runtime::Sel, Option<String>)>) {
+        fn commands(lines: &[super::MenuLine], out: &mut Vec<serde_json::Value>) {
             for line in lines {
                 match line {
-                    super::MenuLine::Item {
-                        action: Some(action),
-                        id,
-                        ..
-                    } => out.push((*action, id.clone())),
-                    super::MenuLine::Submenu { lines, .. } => ids(lines, out),
+                    super::MenuLine::Command { command, .. } => {
+                        out.push(serde_json::to_value(command).unwrap());
+                    }
+                    super::MenuLine::Submenu { lines, .. } => commands(lines, out),
                     _ => {}
                 }
             }
         }
         let lines = super::space_menu_lines(&super::SpaceMenuState {
             space: "work",
-            recipes: &[],
+            recipes: &[("r1".to_owned(), "Digest".to_owned())],
             several_profiles: true,
             on_dot: true,
         });
-        let mut items = Vec::new();
-        ids(&lines, &mut items);
-        let space_items: Vec<_> = items
+        let mut all = Vec::new();
+        commands(&lines, &mut all);
+        let (recipes, spaces): (Vec<_>, Vec<_>) = all
             .iter()
-            .filter(|(action, _)| *action != objc2::sel!(showRecipeSettings:))
-            .collect();
-        assert!(space_items.len() > 5);
-        assert!(
-            space_items
-                .iter()
-                .all(|(_, id)| id.as_deref() == Some("work"))
-        );
+            .partition(|c| c["type"] == "runRecipe" || c["type"] == "showRecipeSettings");
+        assert_eq!(recipes.len(), 2);
+        assert!(spaces.len() > 5);
+        assert!(spaces.iter().all(|c| c["space"] == "work"), "{spaces:?}");
     }
 
     /// Two spaces in the all-spaces view: header, tab, New Tab, header, tab, New Tab.

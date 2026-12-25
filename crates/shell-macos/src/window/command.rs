@@ -7,7 +7,7 @@
 
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2::{MainThreadMarker, sel};
+use objc2::{DefinedClass, MainThreadMarker, sel};
 use objc2_app_kit::{NSControl, NSMenuItem};
 use objc2_foundation::NSString;
 
@@ -16,6 +16,15 @@ use crate::cocoa::{TargetAction, menu_item, set_represented_object};
 pub(crate) use crate::swift_ui::contract::Command;
 
 use super::WindowController;
+use crate::space::{self, Direction, Space, SpaceId};
+
+fn direction(next: bool) -> Direction {
+    if next {
+        Direction::Next
+    } else {
+        Direction::Previous
+    }
+}
 
 fn encode(command: &Command) -> Retained<NSString> {
     NSString::from_str(&serde_json::to_string(command).unwrap_or_default())
@@ -88,9 +97,6 @@ fn client(key: &str) -> Option<Client> {
 /// starts agents or terminals, or reads the user's spaces, is not available there.
 fn allowed_in_private(command: &Command) -> bool {
     match command {
-        Command::CloseTerminal { .. }
-        | Command::ReopenClosedTerminal { .. }
-        | Command::RunRecipe { .. } => false,
         Command::EditRecipe { .. }
         | Command::DeleteRecipe { .. }
         | Command::EditQuickPrompt { .. }
@@ -101,13 +107,51 @@ fn allowed_in_private(command: &Command) -> bool {
         | Command::ShowAgentClientContent { .. }
         | Command::RevealAgentClientConfig { .. }
         | Command::RevokeAgentClient { .. }
-        | Command::ResetSiteZoom { .. } => true,
+        | Command::ResetSiteZoom { .. }
+        | Command::NewTab
+        | Command::ShowRecipeSettings
+        // A window's extensions are those of its own data; the actions check that list.
+        | Command::PerformExtensionAction { .. }
+        | Command::ToggleExtensionPinned { .. }
+        | Command::AllowExtensionOnSite { .. } => true,
+        Command::CloseTerminal { .. }
+        | Command::ReopenClosedTerminal { .. }
+        | Command::RunRecipe { .. }
+        // Private windows have no spaces.
+        | Command::NewSpace { .. }
+        | Command::SwitchToSpace { .. }
+        | Command::SelectAdjacentSpace { .. }
+        | Command::NewTabInSpace { .. }
+        | Command::NewFolderInSpace { .. }
+        | Command::EditSpace { .. }
+        | Command::DeleteSpace { .. }
+        | Command::ShowWorkingFolder { .. }
+        | Command::MoveSpace { .. }
+        | Command::ToggleAllSpaces { .. }
+        | Command::EditProfile { .. }
+        | Command::DeleteProfile { .. } => false,
+    }
+}
+
+/// How a menu item for a command shows: whether it is enabled, and its checkmark if it has one.
+pub(crate) struct CommandState {
+    pub(crate) enabled: bool,
+    pub(crate) checked: Option<bool>,
+}
+
+impl CommandState {
+    fn enabled(enabled: bool) -> Self {
+        Self {
+            enabled,
+            checked: None,
+        }
     }
 }
 
 impl WindowController {
     /// The one entry for commands from menus, buttons, the palette and Swift screens; does
     /// nothing when `command_enabled` says no.
+    #[expect(clippy::too_many_lines, reason = "one arm per command")]
     pub(crate) fn perform(&self, command: Command) {
         if !self.command_enabled(&command) {
             return;
@@ -147,12 +191,155 @@ impl WindowController {
                 self.revoke_agent_client(&client, &space);
             }
             Command::ResetSiteZoom { host } => super::site_zoom::reset_site(&host),
+            Command::NewTab => {
+                // Brings this window to the front even if another one (History) is in front.
+                if let Some(window) = self.ivars().window.get() {
+                    window.makeKeyAndOrderFront(None);
+                }
+                self.open_blank_tab();
+                self.select_address_bar();
+            }
+            Command::ShowRecipeSettings => {
+                self.open_settings_at(super::settings_window::Pane::Agent, Some("recipes"));
+            }
+            Command::PerformExtensionAction { id } => {
+                self.perform_extension_action(&id);
+            }
+            Command::ToggleExtensionPinned { id } => {
+                WindowController::toggle_extension_pinned(&id);
+            }
+            Command::AllowExtensionOnSite { id, host } => {
+                self.allow_extension_on_site(&id, &host);
+            }
+            Command::NewSpace { space } => {
+                let profile = space
+                    .as_ref()
+                    .and_then(|_| self.named_space(space.as_ref()));
+                self.present_new_space(profile.map(|s| s.profile));
+            }
+            Command::SwitchToSpace { space } => {
+                if let Some(space) = space::get(&SpaceId::new(space)) {
+                    self.switch_space_with_slide(&space.id);
+                }
+            }
+            Command::SelectAdjacentSpace { next } => self.step_space(direction(next)),
+            Command::NewTabInSpace { space } => {
+                if let Some(space) = self.named_space(space.as_ref()) {
+                    self.new_tab_in_space(&space);
+                }
+            }
+            Command::NewFolderInSpace { space } => {
+                if let Some(space) = self.named_space(space.as_ref()) {
+                    self.new_folder(space.id, None);
+                }
+            }
+            Command::EditSpace { space } => {
+                if let Some(space) = self.named_space(space.as_ref()) {
+                    self.present_edit_space(&space);
+                }
+            }
+            Command::DeleteSpace { space } => {
+                if let Some(space) = self.named_space(space.as_ref()) {
+                    self.confirm_delete_space(space);
+                }
+            }
+            Command::ShowWorkingFolder { space } => {
+                if let Some(space) = self.named_space(space.as_ref()) {
+                    self.show_working_folder_of(&space.id);
+                }
+            }
+            Command::MoveSpace { space, up } => {
+                if let Some(space) = self.named_space(space.as_ref()) {
+                    super::space_order::move_space_by(&space.id, direction(!up));
+                }
+            }
+            Command::ToggleAllSpaces { space } => {
+                if let Some(space) = self.all_spaces_target(space.as_ref()) {
+                    self.toggle_sidebar_mode(&space);
+                }
+            }
+            Command::EditProfile { space } => {
+                if let Some(space) = self.named_space(space.as_ref()) {
+                    self.present_edit_profile(&space.profile);
+                }
+            }
+            Command::DeleteProfile { space } => {
+                if let Some(space) = self.named_space(space.as_ref()) {
+                    self.confirm_delete_profile(&space.profile);
+                }
+            }
         }
     }
 
     /// Whether `command` can run in this window; menu items for it are enabled only then.
     pub(crate) fn command_enabled(&self, command: &Command) -> bool {
-        !self.is_private() || allowed_in_private(command)
+        self.command_state(command).enabled
+    }
+
+    pub(crate) fn command_state(&self, command: &Command) -> CommandState {
+        if self.is_private() && !allowed_in_private(command) {
+            return CommandState::enabled(false);
+        }
+        match command {
+            Command::SwitchToSpace { space } => CommandState {
+                enabled: space::get(&SpaceId::new(space.clone())).is_some(),
+                checked: Some(self.current_space().is_some_and(|c| c.as_str() == space)),
+            },
+            Command::SelectAdjacentSpace { next } => {
+                CommandState::enabled(self.space_step_target(direction(*next)).is_some())
+            }
+            Command::MoveSpace { space, up } => CommandState::enabled(
+                self.named_space(space.as_ref())
+                    .is_some_and(|s| super::space_order::can_move(&s.id, direction(!*up))),
+            ),
+            Command::ToggleAllSpaces { space } => {
+                let target = self.all_spaces_target(space.as_ref());
+                let checked = match space {
+                    None => self.shows_all_spaces(),
+                    Some(_) => target
+                        .as_ref()
+                        .is_some_and(|s| space::sidebar_mode(s) == space::SidebarMode::AllSpaces),
+                };
+                CommandState {
+                    enabled: target.as_ref().is_some_and(space::can_show_all),
+                    checked: Some(checked),
+                }
+            }
+            Command::DeleteProfile { .. } => CommandState::enabled(space::has_several_profiles()),
+            _ => CommandState::enabled(true),
+        }
+    }
+
+    /// Enables and checks a menu item carrying a command.
+    pub(crate) fn validate_command_item(&self, item: &NSMenuItem) -> bool {
+        let Some(command) = command_of(item) else {
+            return false;
+        };
+        let state = self.command_state(&command);
+        if let Some(checked) = state.checked {
+            item.setState(if checked {
+                objc2_app_kit::NSControlStateValueOn
+            } else {
+                objc2_app_kit::NSControlStateValueOff
+            });
+        }
+        state.enabled
+    }
+
+    /// The space a command names, or the window's space (the one the menu bar acts on).
+    fn named_space(&self, space: Option<&String>) -> Option<Space> {
+        match space {
+            Some(id) => space::get(&SpaceId::new(id.clone())),
+            None => space::get(&self.library_space()),
+        }
+    }
+
+    /// Show All Spaces acts on the shown space's profile when no space is named.
+    fn all_spaces_target(&self, space: Option<&String>) -> Option<SpaceId> {
+        match space {
+            Some(id) => space::get(&SpaceId::new(id.clone())).map(|s| s.id),
+            None => self.current_space(),
+        }
     }
 }
 
@@ -167,8 +354,31 @@ mod tests {
             Command::CloseTerminal { terminal: 1 },
             Command::ReopenClosedTerminal { closed: 1 },
             Command::RunRecipe { recipe: id() },
+            Command::NewSpace { space: None },
+            Command::SwitchToSpace { space: id() },
+            Command::SelectAdjacentSpace { next: true },
+            Command::NewTabInSpace { space: None },
+            Command::NewFolderInSpace { space: None },
+            Command::EditSpace { space: None },
+            Command::DeleteSpace { space: None },
+            Command::ShowWorkingFolder { space: None },
+            Command::MoveSpace {
+                space: None,
+                up: true,
+            },
+            Command::ToggleAllSpaces { space: None },
+            Command::EditProfile { space: None },
+            Command::DeleteProfile { space: None },
         ];
         let private = [
+            Command::PerformExtensionAction { id: id() },
+            Command::ToggleExtensionPinned { id: id() },
+            Command::AllowExtensionOnSite {
+                id: id(),
+                host: id(),
+            },
+            Command::NewTab,
+            Command::ShowRecipeSettings,
             Command::EditRecipe { recipe: id() },
             Command::DeleteRecipe { recipe: id() },
             Command::EditQuickPrompt { prompt: id() },

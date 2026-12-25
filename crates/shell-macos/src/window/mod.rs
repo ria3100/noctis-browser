@@ -438,7 +438,6 @@ pub(crate) struct Ivars {
     extensions_item: OnceCell<Retained<NSToolbarItem>>,
     extension_buttons: RefCell<Vec<(String, Retained<NSButton>)>>,
     /// Extension IDs referenced by button/menu tags, in order of extensions enabled in the current space.
-    extension_ids: RefCell<Vec<String>>,
     chat_button: OnceCell<Retained<IconButton>>,
     /// Hidden while there are no recent downloads.
     downloads_item: OnceCell<Retained<NSToolbarItem>>,
@@ -1533,12 +1532,7 @@ define_class!(
 
         #[unsafe(method(newTab:))]
         fn new_tab(&self, _sender: Option<&AnyObject>) {
-            // Bring this window to the front even if another window (e.g. History) is in front.
-            if let Some(window) = self.ivars().window.get() {
-                window.makeKeyAndOrderFront(None);
-            }
-            self.open_blank_tab();
-            self.select_address_bar();
+            self.perform(command::Command::NewTab);
         }
 
         /// Exports the active page as a paginated PDF (in place of printing).
@@ -1712,21 +1706,6 @@ define_class!(
             self.show_extensions_menu(sender);
         }
 
-        /// Extension button or extension menu item; the tag is the list index.
-        #[unsafe(method(performExtensionAction:))]
-        fn perform_extension_action_action(&self, sender: Option<&AnyObject>) {
-            if let Some(tag) = extension_toolbar::sender_tag(sender) {
-                self.perform_extension_action(tag);
-            }
-        }
-
-        #[unsafe(method(toggleExtensionPinned:))]
-        fn toggle_extension_pinned_action(&self, sender: Option<&AnyObject>) {
-            if let Some(tag) = extension_toolbar::sender_tag(sender) {
-                self.toggle_extension_pinned(tag);
-            }
-        }
-
         #[unsafe(method(showExtensionSettings:))]
         fn show_extension_settings_action(&self, _sender: Option<&AnyObject>) {
             self.show_extension_settings();
@@ -1763,11 +1742,6 @@ define_class!(
         #[unsafe(method(extensionSiteAccessChanged:))]
         fn extension_site_access_changed_action(&self, sender: &objc2_app_kit::NSPopUpButton) {
             Self::extension_site_access_changed(sender);
-        }
-
-        #[unsafe(method(allowExtensionOnSite:))]
-        fn allow_extension_on_site_action(&self, sender: &NSMenuItem) {
-            self.allow_extension_on_site(sender);
         }
 
         #[unsafe(method(extensionButtonPressed:))]
@@ -2220,55 +2194,6 @@ define_class!(
             }
         }
 
-        /// The tag is the space index.
-        #[unsafe(method(newFolderInSpace:))]
-        fn new_folder_in_space(&self, sender: Option<&AnyObject>) {
-            if let Some(space) = self.space_for_sender(sender) {
-                self.new_folder(space.id, None);
-            }
-        }
-
-        #[unsafe(method(newFolderInCurrentSpace:))]
-        fn new_folder_in_current_space(&self, _sender: Option<&AnyObject>) {
-            if let Some(space) = self.current_space() {
-                self.new_folder(space, None);
-            }
-        }
-
-        #[unsafe(method(newSpace:))]
-        fn new_space(&self, _sender: Option<&AnyObject>) {
-            self.present_new_space(None);
-        }
-
-        /// The New Space sheet with the profile of the space whose index is the tag.
-        #[unsafe(method(newSpaceInProfile:))]
-        fn new_space_in_profile(&self, sender: Option<&AnyObject>) {
-            if let Some(space) = self.space_for_sender(sender) {
-                self.present_new_space(Some(space.profile));
-            }
-        }
-
-        /// The tag is the space index.
-        #[unsafe(method(switchToSpace:))]
-        fn switch_to_space(&self, sender: Option<&AnyObject>) {
-            let target = sender_tag(sender)
-                .and_then(|tag| usize::try_from(tag).ok())
-                .and_then(|index| space::all().into_iter().nth(index));
-            if let Some(target) = target {
-                self.switch_space_with_slide(&target.id);
-            }
-        }
-
-        #[unsafe(method(selectPreviousSpace:))]
-        fn select_previous_space(&self, _sender: Option<&AnyObject>) {
-            self.step_space(space::Direction::Previous);
-        }
-
-        #[unsafe(method(selectNextSpace:))]
-        fn select_next_space(&self, _sender: Option<&AnyObject>) {
-            self.step_space(space::Direction::Next);
-        }
-
         /// An icon in the sidebar's row of spaces; the tag is the space index.
         #[unsafe(method(spaceStripPressed:))]
         fn space_strip_pressed_action(&self, sender: &NSButton) {
@@ -2277,91 +2202,10 @@ define_class!(
             }
         }
 
-        /// Lists one space or all the current profile's spaces in the sidebar.
-        #[unsafe(method(toggleSidebarMode:))]
-        fn toggle_sidebar_mode_action(&self, _sender: Option<&AnyObject>) {
-            if let Some(current) = self.current_space() {
-                self.toggle_sidebar_mode(&current);
-            }
-        }
-
-        /// The same for the profile of the space whose index is the tag.
-        #[unsafe(method(toggleProfileSidebarMode:))]
-        fn toggle_profile_sidebar_mode_action(&self, sender: Option<&AnyObject>) {
-            if let Some(space) = self.space_for_sender(sender) {
-                self.toggle_sidebar_mode(&space.id);
-            }
-        }
-
-        /// Moves the space whose index is the tag (the current space from the menu bar) one
-        /// place toward the start of its profile's spaces.
-        #[unsafe(method(moveSpaceUp:))]
-        fn move_space_up(&self, sender: Option<&AnyObject>) {
-            if let Some(space) = self.space_for_sender(sender).filter(|_| !self.is_private()) {
-                space_order::move_space_by(&space.id, space::Direction::Previous);
-            }
-        }
-
-        /// The same toward the end.
-        #[unsafe(method(moveSpaceDown:))]
-        fn move_space_down(&self, sender: Option<&AnyObject>) {
-            if let Some(space) = self.space_for_sender(sender).filter(|_| !self.is_private()) {
-                space_order::move_space_by(&space.id, space::Direction::Next);
-            }
-        }
-
-        /// The tag is the space index.
-        #[unsafe(method(newTabInSpace:))]
-        fn new_tab_in_space_action(&self, sender: Option<&AnyObject>) {
-            if let Some(space) = self.space_for_sender(sender) {
-                self.new_tab_in_space(&space);
-            }
-        }
-
-        /// From the menu bar, edits the active tab's space.
-        #[unsafe(method(editSpace:))]
-        fn edit_space(&self, sender: Option<&AnyObject>) {
-            if let Some(space) = self.space_for_sender(sender) {
-                self.present_edit_space(&space);
-            }
-        }
-
-        /// From the menu bar, deletes the active tab's space.
-        #[unsafe(method(deleteSpace:))]
-        fn delete_space(&self, sender: Option<&AnyObject>) {
-            if let Some(space) = self.space_for_sender(sender) {
-                self.confirm_delete_space(space);
-            }
-        }
-
-        /// From the menu bar, edits the profile of the active tab's space.
-        #[unsafe(method(editProfile:))]
-        fn edit_profile(&self, sender: Option<&AnyObject>) {
-            if let Some(space) = self.space_for_sender(sender) {
-                self.present_edit_profile(&space.profile);
-            }
-        }
-
-        /// From the menu bar, deletes the profile of the active tab's space.
-        #[unsafe(method(deleteProfile:))]
-        fn delete_profile(&self, sender: Option<&AnyObject>) {
-            if let Some(space) = self.space_for_sender(sender) {
-                self.confirm_delete_profile(&space.profile);
-            }
-        }
-
         /// The New Space sheet's profile choice changed.
         #[unsafe(method(spaceEditorProfileChanged:))]
         fn space_editor_profile_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
             spaces::editor_profile_changed(sender);
-        }
-
-        /// Opens the space's working folder in Finder, creating it first if needed.
-        #[unsafe(method(showWorkingFolder:))]
-        fn show_working_folder(&self, sender: Option<&AnyObject>) {
-            if let Some(space) = self.space_for_sender(sender) {
-                self.show_working_folder_of(&space.id);
-            }
         }
 
         #[unsafe(method(showBlockedPopups:))]
@@ -2685,7 +2529,7 @@ define_class!(
 
         #[unsafe(method(showRecipeSettings:))]
         fn show_recipe_settings(&self, _sender: Option<&AnyObject>) {
-            self.open_settings_at(settings_window::Pane::Agent, Some("recipes"));
+            self.perform(command::Command::ShowRecipeSettings);
         }
 
         #[unsafe(method(addRecipe:))]
@@ -2721,7 +2565,7 @@ define_class!(
             // Written as one expression: no early bool return inside define_class!.
             let action = item.action();
             // Private windows have no spaces.
-            let is_space = [sel!(newSpace:), sel!(newSpaceInProfile:), sel!(editSpace:), sel!(deleteSpace:), sel!(showWorkingFolder:), sel!(editProfile:), sel!(toggleChat:), sel!(toggleTerminal:), sel!(newTerminal:)]
+            let is_space = [sel!(toggleChat:), sel!(toggleTerminal:), sel!(newTerminal:)]
                 .iter()
                 .any(|a| action == Some(*a));
             // AI items need a normal window with an active tab.
@@ -2731,8 +2575,6 @@ define_class!(
             if is_ai_page {
                 self.refresh_page_agent_item(item);
             }
-            // The last profile cannot be deleted.
-            let is_delete_profile = action == Some(sel!(deleteProfile:));
             let is_translate = action == Some(sel!(translatePage:));
             let is_reader = action == Some(sel!(toggleReader:));
             if is_reader {
@@ -2817,11 +2659,7 @@ define_class!(
                 item.setTitle(&NSString::from_str(&title));
             }
             if action == Some(sel!(performCommand:)) {
-                command::command_of(item).is_some_and(|command| self.command_enabled(&command))
-            } else if let Some(enabled) = self.validate_space_item(item) {
-                enabled
-            } else if is_delete_profile {
-                !self.is_private() && space::has_several_profiles()
+                self.validate_command_item(item)
             } else if is_space_only {
                 !self.is_private()
             } else if is_ai_page || is_clip {
@@ -3467,18 +3305,6 @@ impl WindowController {
             .borrow_mut()
             .retain(|w| !is_same_object(&**w, web_view));
     }
-}
-
-/// Tag of the sending menu item or button (`None` otherwise). Menu bar items have tag 0, so
-/// space menu bar items use -1 to tell them apart.
-pub(super) fn sender_tag(sender: Option<&AnyObject>) -> Option<isize> {
-    let sender = sender?;
-    let tag = if let Some(item) = sender.downcast_ref::<NSMenuItem>() {
-        item.tag()
-    } else {
-        sender.downcast_ref::<NSButton>()?.tag()
-    };
-    (tag >= 0).then_some(tag)
 }
 
 impl WindowController {

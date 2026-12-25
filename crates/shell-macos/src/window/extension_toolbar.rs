@@ -6,16 +6,16 @@
 //! current space, preceded by buttons for pinned extensions. The menu bar shows the same list.
 
 use objc2::rc::Retained;
-use objc2::runtime::AnyObject;
 use objc2::{DefinedClass, MainThreadOnly, sel};
 use objc2_app_kit::{
-    NSButton, NSControlStateValueOff, NSControlStateValueOn, NSImage, NSMenu, NSMenuItem,
-    NSStackView, NSToolbarItem, NSUserInterfaceLayoutOrientation, NSView,
+    NSControlStateValueOff, NSControlStateValueOn, NSImage, NSMenu, NSMenuItem, NSStackView,
+    NSToolbarItem, NSUserInterfaceLayoutOrientation, NSView,
 };
 use objc2_foundation::{NSRectEdge, NSSize, NSString, NSURL};
 use objc2_web_kit::{WKWebExtensionAction, WKWebExtensionContext};
 
 use super::WindowController;
+use super::command::{Command, command_item, set_control_command};
 use super::extension_bridge::tab_object;
 use super::toolbar::toolbar_symbol;
 use super::toolbar_button::{ButtonToolbarItem, TOOLBAR_BUTTON_HEIGHT, toolbar_button};
@@ -128,7 +128,7 @@ impl WindowController {
             item.setHidden(current.is_empty());
         }
         let mut buttons = Vec::new();
-        for (index, (entry, context)) in current.iter().enumerate() {
+        for (entry, context) in &current {
             if !entry.pinned {
                 continue;
             }
@@ -148,9 +148,15 @@ impl WindowController {
                 self.extension_icon(context).as_deref(),
                 &tip,
                 self,
-                sel!(performExtensionAction:),
+                sel!(performCommand:),
             );
-            button.setTag(isize::try_from(index).unwrap_or(0));
+            set_control_command(
+                &button,
+                self,
+                &Command::PerformExtensionAction {
+                    id: entry.id.clone(),
+                },
+            );
             // Extension icons are colored, so don't tint them.
             button.setContentTintColor(None);
             stack.insertArrangedSubview_atIndex(
@@ -160,7 +166,6 @@ impl WindowController {
             buttons.push((entry.id.clone(), Retained::into_super(button)));
         }
         *self.ivars().extension_buttons.borrow_mut() = buttons;
-        *self.ivars().extension_ids.borrow_mut() = current.into_iter().map(|(e, _)| e.id).collect();
         self.refresh_extension_site_mark();
     }
 
@@ -177,17 +182,13 @@ impl WindowController {
         Some((url, host))
     }
 
-    /// Indexes into `current_extensions()` of extensions asking for the active site.
-    fn extensions_wanting_site(&self) -> Vec<usize> {
-        let Some((url, _)) = self.active_site() else {
-            return Vec::new();
-        };
-        self.current_extensions()
-            .iter()
-            .enumerate()
-            .filter(|(_, (entry, _))| extensions::wants_site(entry, &url))
-            .map(|(index, _)| index)
-            .collect()
+    /// Whether an extension asks for the active site.
+    fn any_extension_wants_site(&self) -> bool {
+        self.active_site().is_some_and(|(url, _)| {
+            self.current_extensions()
+                .iter()
+                .any(|(entry, _)| extensions::wants_site(entry, &url))
+        })
     }
 
     /// Fills the puzzle button while an extension asks for the active site.
@@ -195,7 +196,7 @@ impl WindowController {
         let Some(button) = self.ivars().extensions_button.get() else {
             return;
         };
-        let wanting = !self.extensions_wanting_site().is_empty();
+        let wanting = self.any_extension_wants_site();
         let label = if wanting {
             tr!("extensions-toolbar-wants-site")
         } else {
@@ -211,17 +212,7 @@ impl WindowController {
     }
 
     /// Grants exactly the extension and host the clicked item named.
-    pub(crate) fn allow_extension_on_site(&self, item: &NSMenuItem) {
-        let Some(target) = item
-            .representedObject()
-            .and_then(|o| o.downcast::<NSString>().ok())
-            .map(|t| t.to_string())
-        else {
-            return;
-        };
-        let Some((id, host)) = target.split_once('\n') else {
-            return;
-        };
+    pub(crate) fn allow_extension_on_site(&self, id: &str, host: &str) {
         if !self.current_extensions().iter().any(|(e, _)| e.id == id) {
             return;
         }
@@ -242,7 +233,7 @@ impl WindowController {
             empty.setEnabled(false);
             menu.addItem(&empty);
         }
-        for (index, (_, context)) in current.iter().enumerate() {
+        for (entry, context) in &current {
             let (name, badge) = self.extension_label(context);
             let title = if badge.is_empty() {
                 name
@@ -253,37 +244,32 @@ impl WindowController {
                     badge = badge.as_str()
                 )
             };
-            let item = menu_item(mtm, &title, None, "");
-            item.set_target_action(self, sel!(performExtensionAction:));
-            item.setTag(isize::try_from(index).unwrap_or(0));
+            let command = Command::PerformExtensionAction {
+                id: entry.id.clone(),
+            };
+            let item = command_item(mtm, &title, self, &command);
             item.setImage(self.extension_icon(context).as_deref());
             menu.addItem(&item);
         }
-        let wanting = self.extensions_wanting_site();
-        if let (false, Some((_, host))) = (wanting.is_empty(), self.active_site()) {
-            menu.addItem(&NSMenuItem::separatorItem(mtm));
-            for index in wanting {
-                let Some((entry, context)) = current.get(index) else {
-                    continue;
-                };
-                let item = menu_item(
-                    mtm,
-                    &tr!(
-                        "extensions-allow-on-site",
-                        name = extension_name(context),
-                        host = host.as_str()
-                    ),
-                    None,
-                    "",
+        if let Some((url, host)) = self.active_site() {
+            let wanting: Vec<_> = current
+                .iter()
+                .filter(|(entry, _)| extensions::wants_site(entry, &url))
+                .collect();
+            if !wanting.is_empty() {
+                menu.addItem(&NSMenuItem::separatorItem(mtm));
+            }
+            for (entry, context) in wanting {
+                let title = tr!(
+                    "extensions-allow-on-site",
+                    name = extension_name(context),
+                    host = host.as_str()
                 );
-                item.set_target_action(self, sel!(allowExtensionOnSite:));
-                // SAFETY: An NSString is a valid object for representedObject.
-                unsafe {
-                    item.setRepresentedObject(Some(&NSString::from_str(&format!(
-                        "{}\n{host}",
-                        entry.id
-                    ))));
-                }
+                let command = Command::AllowExtensionOnSite {
+                    id: entry.id.clone(),
+                    host: host.clone(),
+                };
+                let item = command_item(mtm, &title, self, &command);
                 item.setImage(self.extension_icon(context).as_deref());
                 menu.addItem(&item);
             }
@@ -291,11 +277,12 @@ impl WindowController {
         if !current.is_empty() {
             menu.addItem(&NSMenuItem::separatorItem(mtm));
             let pinned = NSMenu::new(mtm);
-            for (index, (entry, context)) in current.iter().enumerate() {
-                let item = menu_item(mtm, &extension_name(context), None, "");
+            for (entry, context) in &current {
+                let command = Command::ToggleExtensionPinned {
+                    id: entry.id.clone(),
+                };
+                let item = command_item(mtm, &extension_name(context), self, &command);
                 item.setImage(self.extension_icon(context).as_deref());
-                item.set_target_action(self, sel!(toggleExtensionPinned:));
-                item.setTag(isize::try_from(index).unwrap_or(0));
                 item.setState(if entry.pinned {
                     NSControlStateValueOn
                 } else {
@@ -311,7 +298,6 @@ impl WindowController {
         let settings = menu_item(mtm, &tr!("extensions-menu-settings"), None, "");
         settings.set_target_action(self, sel!(showExtensionSettings:));
         menu.addItem(&settings);
-        *self.ivars().extension_ids.borrow_mut() = current.into_iter().map(|(e, _)| e.id).collect();
     }
 
     pub(crate) fn show_extensions_menu(&self, sender: &NSView) {
@@ -329,16 +315,8 @@ impl WindowController {
         menu.popUpMenuPositioningItem_atLocation_inView(None, point, Some(sender));
     }
 
-    fn extension_id_at(&self, tag: isize) -> Option<String> {
-        let index = usize::try_from(tag).ok()?;
-        self.ivars().extension_ids.borrow().get(index).cloned()
-    }
-
     /// Runs the extension's action on the current tab.
-    pub(crate) fn perform_extension_action(&self, tag: isize) {
-        let Some(id) = self.extension_id_at(tag) else {
-            return;
-        };
+    pub(crate) fn perform_extension_action(&self, id: &str) {
         let Some((_, context)) = self
             .current_extensions()
             .into_iter()
@@ -351,14 +329,15 @@ impl WindowController {
         unsafe { context.performActionForTab(tab.as_deref()) };
     }
 
-    pub(crate) fn toggle_extension_pinned(&self, tag: isize) {
-        let Some(id) = self.extension_id_at(tag) else {
+    pub(crate) fn toggle_extension_pinned(id: &str) {
+        let Some(pinned) = extensions::installed()
+            .iter()
+            .find(|e| e.id == id)
+            .map(|e| e.pinned)
+        else {
             return;
         };
-        let pinned = extensions::installed()
-            .iter()
-            .any(|e| e.id == id && e.pinned);
-        extensions::set_pinned(&id, !pinned);
+        extensions::set_pinned(id, !pinned);
     }
 
     /// Shows the extension popup under its toolbar button, or under the puzzle button.
@@ -389,14 +368,6 @@ impl WindowController {
         };
         popover.showRelativeToRect_ofView_preferredEdge(anchor.bounds(), &anchor, edge);
     }
-}
-
-pub(crate) fn sender_tag(sender: Option<&AnyObject>) -> Option<isize> {
-    let sender = sender?;
-    if let Some(item) = sender.downcast_ref::<NSMenuItem>() {
-        return Some(item.tag());
-    }
-    sender.downcast_ref::<NSButton>().map(|b| b.tag())
 }
 
 /// The name an extension was installed under, for items that change its access or settings (its

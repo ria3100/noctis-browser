@@ -11,7 +11,6 @@
 
 use noctis_core::sidebar_rows;
 use objc2::DefinedClass;
-use objc2_app_kit::{NSControlStateValueOff, NSControlStateValueOn, NSMenuItem};
 
 use super::tabs::Teardown;
 use super::{Tab, TabId, WindowController};
@@ -165,56 +164,6 @@ impl WindowController {
         space::set_sidebar_mode(&profile, mode);
         for controller in super::all_controllers() {
             controller.refresh_tab_list();
-        }
-    }
-
-    /// Enables and checks the space switching items; `None` for other items.
-    pub(crate) fn validate_space_item(&self, item: &NSMenuItem) -> Option<bool> {
-        let action = item.action()?;
-        let state = |on: bool| {
-            item.setState(if on {
-                NSControlStateValueOn
-            } else {
-                NSControlStateValueOff
-            });
-        };
-        if action == objc2::sel!(selectPreviousSpace:) {
-            Some(self.space_step_target(Direction::Previous).is_some())
-        } else if action == objc2::sel!(selectNextSpace:) {
-            Some(self.space_step_target(Direction::Next).is_some())
-        } else if action == objc2::sel!(switchToSpace:) {
-            let target = usize::try_from(item.tag())
-                .ok()
-                .and_then(|index| space::all().into_iter().nth(index));
-            state(target.as_ref().map(|s| &s.id) == self.current_space().as_ref());
-            Some(!self.is_private() && target.is_some())
-        } else if action == objc2::sel!(moveSpaceUp:) || action == objc2::sel!(moveSpaceDown:) {
-            let direction = if action == objc2::sel!(moveSpaceUp:) {
-                Direction::Previous
-            } else {
-                Direction::Next
-            };
-            let space = self.space_for_item(item);
-            Some(
-                !self.is_private()
-                    && space.is_some_and(|s| super::space_order::can_move(&s.id, direction)),
-            )
-        } else if action == objc2::sel!(toggleSidebarMode:) {
-            state(self.shows_all_spaces());
-            Some(
-                self.current_space()
-                    .is_some_and(|current| space::can_show_all(&current)),
-            )
-        } else if action == objc2::sel!(toggleProfileSidebarMode:) {
-            let space = self.space_for_item(item);
-            state(
-                space
-                    .as_ref()
-                    .is_some_and(|s| space::sidebar_mode(&s.id) == SidebarMode::AllSpaces),
-            );
-            Some(space.is_some_and(|s| space::can_show_all(&s.id)))
-        } else {
-            None
         }
     }
 }

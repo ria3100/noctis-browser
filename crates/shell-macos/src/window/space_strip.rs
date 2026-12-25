@@ -12,11 +12,13 @@
 
 use noctis_core::space_nav::StripEntry;
 use objc2::rc::{Retained, Weak};
-use objc2::runtime::Sel;
+
+use super::command::{Command, set_control_command};
+use super::spaces::MenuLine;
 use objc2::{DefinedClass, MainThreadOnly, Message, sel};
 use objc2_app_kit::{
     NSAccessibility, NSApplication, NSLayoutConstraint, NSLayoutConstraintOrientation,
-    NSLineBreakMode, NSMenu, NSMenuItem, NSScrollView, NSStackView, NSTextField,
+    NSLineBreakMode, NSMenu, NSScrollView, NSStackView, NSTextField,
     NSUserInterfaceLayoutOrientation, NSView, NSWindow,
 };
 use objc2_foundation::NSString;
@@ -27,7 +29,6 @@ use std::collections::HashSet;
 use super::space_dot::SpaceDot;
 use super::tab_activity::{self, Dot};
 use super::{TabId, WindowController, all_controllers};
-use crate::cocoa::{TargetAction, menu_item};
 use crate::space::{self, ProfileId, Space, SpaceId};
 use crate::ui::icon_button::IconButton;
 use crate::ui::tokens::spacing;
@@ -202,9 +203,7 @@ impl WindowController {
         scroll.setDocumentView(Some(&document));
         scroll.setTranslatesAutoresizingMaskIntoConstraints(false);
         scroll.setAccessibilityLabel(Some(&NSString::from_str(&tr!("spaces-strip"))));
-        let label = tr!("menu-new-space");
-        let add = IconButton::new(mtm, &label, self, sel!(newSpace:));
-        add.setImage(crate::ui::symbol_image("plus", &label).as_deref());
+        let add = self.new_space_button();
         let menu = self.space_strip_menu();
         // SAFETY: The views retain the menu; item targets reference the controller weakly.
         unsafe {
@@ -567,18 +566,24 @@ impl WindowController {
     /// The menu of a profile's dot and name; its items act on the profile's first space.
     pub(crate) fn profile_context_menu(&self, profile: &ProfileId) -> Option<Retained<NSMenu>> {
         let first = space::spaces_of(profile).into_iter().next()?;
-        let item = |title: String, action: Sel| super::spaces::MenuLine::Item {
-            title,
-            action: Some(action),
-            id: Some(first.id.as_str().to_owned()),
-        };
+        let space = || Some(first.id.as_str().to_owned());
+        let item = |title: String, command: Command| MenuLine::Command { title, command };
         Some(self.menu_from_lines(&[
-            item(tr!("menu-new-space"), sel!(newSpaceInProfile:)),
-            item(tr!("menu-show-all-spaces"), sel!(toggleProfileSidebarMode:)),
-            super::spaces::MenuLine::Separator,
-            item(tr!("menu-edit-profile"), sel!(editProfile:)),
-            super::spaces::MenuLine::Separator,
-            item(tr!("menu-delete-profile"), sel!(deleteProfile:)),
+            item(tr!("menu-new-space"), Command::NewSpace { space: space() }),
+            item(
+                tr!("menu-show-all-spaces"),
+                Command::ToggleAllSpaces { space: space() },
+            ),
+            MenuLine::Separator,
+            item(
+                tr!("menu-edit-profile"),
+                Command::EditProfile { space: space() },
+            ),
+            MenuLine::Separator,
+            item(
+                tr!("menu-delete-profile"),
+                Command::DeleteProfile { space: space() },
+            ),
         ]))
     }
 
@@ -696,23 +701,26 @@ impl WindowController {
         }
     }
 
-    /// Show All Spaces, for the current profile (`toggleSidebarMode:`) or the profile of the space
-    /// whose index is `tag` (`toggleProfileSidebarMode:`); checked by `validate_space_item`.
-    fn show_all_spaces_item(&self, action: Sel, tag: isize) -> Retained<NSMenuItem> {
-        let item = menu_item(self.mtm(), &tr!("menu-show-all-spaces"), None, "");
-        item.set_target_action(self, action);
-        item.setTag(tag);
-        item
+    fn new_space_button(&self) -> Retained<IconButton> {
+        let label = tr!("menu-new-space");
+        let add = IconButton::new(self.mtm(), &label, self, sel!(performCommand:));
+        set_control_command(&add, self, &Command::NewSpace { space: None });
+        add.setImage(crate::ui::symbol_image("plus", &label).as_deref());
+        add
     }
 
     /// The menu of the row's empty part and of New Space.
     fn space_strip_menu(&self) -> Retained<NSMenu> {
-        let menu = NSMenu::new(self.mtm());
-        let new_space = menu_item(self.mtm(), &tr!("menu-new-space"), None, "");
-        new_space.set_target_action(self, sel!(newSpace:));
-        menu.addItem(&new_space);
-        menu.addItem(&self.show_all_spaces_item(sel!(toggleSidebarMode:), 0));
-        menu
+        self.menu_from_lines(&[
+            MenuLine::Command {
+                title: tr!("menu-new-space"),
+                command: Command::NewSpace { space: None },
+            },
+            MenuLine::Command {
+                title: tr!("menu-show-all-spaces"),
+                command: Command::ToggleAllSpaces { space: None },
+            },
+        ])
     }
 
     fn reveal_current_in_strip(&self, strip: &SpaceStrip) {
