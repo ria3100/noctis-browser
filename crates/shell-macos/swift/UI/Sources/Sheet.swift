@@ -9,9 +9,16 @@ import SwiftUI
 
 /// Added to the answer's choice while the checkbox is on (`sheet::CHECKED` in Rust).
 private let checkedFlag: UInt32 = 256
+/// The confirming button's choice (`sheet::CONFIRM` in Rust).
+private let confirmChoice: UInt32 = 1
 
 enum SheetLayout {
     static let width: CGFloat = 420
+    /// A form with its labels in a column.
+    static let columnsWidth: CGFloat = 460
+    static let labelColumn: CGFloat = 90
+
+    static func width(_ sheet: Sheet) -> CGFloat { sheet.columns ? columnsWidth : width }
     static let icon: CGFloat = 48
     /// The list is never cut shorter than this.
     static let linesMinHeight: CGFloat = 120
@@ -35,8 +42,8 @@ final class SheetModel: ObservableObject {
         self.rust = rust
         values = sheet.items.map { item in
             switch item {
-            case let .field(_, text, _, _, _, _): text
-            case let .choice(_, _, selected, _): String(selected)
+            case let .field(_, text, _, _, _, _, _, _): text
+            case let .choice(_, _, selected, _, _, _): String(selected)
             case let .toggle(_, on): on ? "1" : "0"
             case .heading: ""
             }
@@ -46,9 +53,27 @@ final class SheetModel: ObservableObject {
 
     /// Answers with the button whose choice is `choice`.
     func press(_ choice: UInt32) {
-        guard !answered, sheet.buttons.contains(where: { $0.choice == choice }) else { return }
+        guard !answered, sheet.buttons.contains(where: { $0.choice == choice }), canPress(choice) else { return }
         answered = true
         rust.send(.answer(request: sheet.request, choice: choice + (checked ? checkedFlag : 0), values: values))
+    }
+
+    /// Confirming needs every required field filled in.
+    func canPress(_ choice: UInt32) -> Bool {
+        guard choice == confirmChoice else { return true }
+        return zip(sheet.items, values).allSatisfy { item, value in
+            if case .field(_, _, _, _, _, _, _, true) = item {
+                return !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            }
+            return true
+        }
+    }
+
+    func isEnabled(_ item: SheetItem) -> Bool {
+        guard case let .choice(_, _, _, _, _, condition?) = item else { return true }
+        let index = Int(condition.item)
+        guard values.indices.contains(index), let selected = UInt32(values[index]) else { return true }
+        return condition.selected.contains(selected)
     }
 }
 
@@ -66,7 +91,7 @@ final class SheetWindow: NSPanel {
     init(model: SheetModel, host: SwiftScreenHost<SheetModel, AnyView>) {
         self.model = model
         self.host = host
-        super.init(contentRect: NSRect(x: 0, y: 0, width: SheetLayout.width, height: 160), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+        super.init(contentRect: NSRect(x: 0, y: 0, width: SheetLayout.width(model.sheet), height: 160), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
         titleVisibility = .hidden
         titlebarAppearsTransparent = true
         isReleasedWhenClosed = false
@@ -77,7 +102,7 @@ final class SheetWindow: NSPanel {
             host.trailingAnchor.constraint(equalTo: content.trailingAnchor),
             host.topAnchor.constraint(equalTo: content.topAnchor),
             host.bottomAnchor.constraint(equalTo: content.bottomAnchor),
-            host.widthAnchor.constraint(equalToConstant: SheetLayout.width),
+            host.widthAnchor.constraint(equalToConstant: SheetLayout.width(model.sheet)),
         ])
         contentView = content
     }
@@ -98,6 +123,10 @@ final class SheetWindow: NSPanel {
             }
             switch event.keyCode {
             case KeyCode.returnKey, KeyCode.enter:
+                // In a field of several lines, Return starts a line and ⌘Return answers.
+                if (firstResponder as? NSTextView)?.delegate is TextAreaField, !event.modifierFlags.contains(.command) {
+                    break
+                }
                 if !event.isARepeat, let button = model.sheet.keys.onReturn { model.press(button) }
                 return
             case KeyCode.escape:
@@ -172,8 +201,8 @@ struct SheetScreen: View {
                 lines
                 linesCount
             }
-            ForEach(Array(sheet.items.enumerated()), id: \.offset) { index, item in
-                formItem(item, value: $model.values[index])
+            ForEach(rows, id: \.first) { row in
+                formRow(row)
             }
             if let checkbox = sheet.checkbox {
                 Toggle(checkbox, isOn: $model.checked)
@@ -185,12 +214,13 @@ struct SheetScreen: View {
                     Button(button.title) { model.press(button.choice) }
                         .buttonStyle(style(button))
                         .focused($focus, equals: button.choice)
+                        .disabled(!model.canPress(button.choice))
                 }
             }
             .padding(.top, Spacing.small)
         }
         .padding(Spacing.section)
-        .frame(width: SheetLayout.width, alignment: .leading)
+        .frame(width: SheetLayout.width(sheet), alignment: .leading)
         .defaultFocus($focus, hasFields ? nil : sheet.keys.focus)
     }
 
@@ -232,16 +262,71 @@ struct SheetScreen: View {
         sheet.items.contains { if case .field = $0 { true } else { false } }
     }
 
+    /// The items' indices, row by row.
+    private var rows: [[Int]] {
+        var rows: [[Int]] = []
+        for (index, item) in sheet.items.enumerated() {
+            if case .choice(_, _, _, _, true, _) = item, !rows.isEmpty {
+                rows[rows.count - 1].append(index)
+            } else {
+                rows.append([index])
+            }
+        }
+        return rows
+    }
+
+    /// An item's label when it has a column of its own.
+    private func columnLabel(_ item: SheetItem) -> String? {
+        guard sheet.columns else { return nil }
+        switch item {
+        case let .field(label, _, _, _, true, _, _, _): return label
+        case let .choice(label, _, _, true, _, _): return label
+        default: return nil
+        }
+    }
+
+    @ViewBuilder
+    private func formRow(_ row: [Int]) -> some View {
+        let controls = ForEach(row, id: \.self) { index in
+            formItem(sheet.items[index], value: $model.values[index])
+                .disabled(!model.isEnabled(sheet.items[index]))
+        }
+        if let first = row.first, let label = columnLabel(sheet.items[first]) {
+            HStack(alignment: .firstTextBaseline, spacing: Spacing.standard) {
+                Text(label)
+                    .textRole(.body)
+                    .multilineTextAlignment(.trailing)
+                    .frame(width: SheetLayout.labelColumn, alignment: .trailing)
+                    .accessibilityHidden(true)
+                HStack(spacing: Spacing.standard) { controls }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        } else if row.count > 1 {
+            HStack(spacing: Spacing.standard) { controls }
+        } else {
+            controls
+        }
+    }
+
     @ViewBuilder
     private func formItem(_ item: SheetItem, value: Binding<String>) -> some View {
         switch item {
-        case let .field(label, _, placeholder, secure, titled, autofill):
+        case let .field(label, _, placeholder, secure, titled, autofill, multiline, _):
             let contentType: NSTextContentType? = switch autofill {
             case "username": .username
             case "password": .password
             default: nil
             }
-            if titled {
+            if multiline {
+                VStack(alignment: .leading, spacing: Spacing.small) {
+                    if titled, !sheet.columns {
+                        Text(label)
+                            .textRole(.body)
+                            .accessibilityHidden(true)
+                    }
+                    TextArea(label, text: value, placeholder: placeholder)
+                }
+            } else if titled, !sheet.columns {
                 VStack(alignment: .leading, spacing: Spacing.small) {
                     Text(label)
                         .textRole(.body)
@@ -251,7 +336,7 @@ struct SheetScreen: View {
             } else {
                 InputField(label, text: value, placeholder: placeholder, secure: secure, contentType: contentType)
             }
-        case let .choice(label, options, _, titled):
+        case let .choice(label, options, _, titled, _, _):
             let picker = Picker(label, selection: Binding { Int(value.wrappedValue) ?? 0 } set: { value.wrappedValue = String($0) }) {
                 ForEach(Array(options.enumerated()), id: \.offset) { index, option in
                     Text(option).tag(index)
@@ -259,7 +344,7 @@ struct SheetScreen: View {
             }
             .pickerStyle(.menu)
             .fixedSize()
-            if !titled {
+            if !titled || sheet.columns {
                 picker.labelsHidden()
             } else {
                 picker
@@ -301,7 +386,7 @@ private func sheetHeight(_ sheet: Sheet, linesLimit: CGFloat?) -> CGFloat {
     let model = SheetModel(sheet: sheet, rust: RustBridge(view: 0))
     model.linesLimit = linesLimit
     let controller = NSHostingController(rootView: SheetScreen(model: model))
-    return controller.sizeThatFits(in: CGSize(width: SheetLayout.width, height: .greatestFiniteMagnitude)).height
+    return controller.sizeThatFits(in: CGSize(width: SheetLayout.width(sheet), height: .greatestFiniteMagnitude)).height
 }
 
 @_cdecl("noctis_ui_sheet_window")

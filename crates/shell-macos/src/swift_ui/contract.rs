@@ -515,6 +515,12 @@ contract! {
         icon: Option<String>,
     }
 
+    /// The choice at `item` has one of the `selected` options.
+    struct SheetCondition {
+        item: u32,
+        selected: Vec<u32>,
+    }
+
     /// A button of a confirmation sheet, which answers with `choice`. Buttons are listed in the
     /// order they are shown, the default last.
     struct SheetButton {
@@ -550,6 +556,8 @@ contract! {
         keys: SheetKeys,
         checkbox: Option<String>,
         items: Vec<SheetItem>,
+        /// Labels titled items in a column beside their controls.
+        columns: bool,
         focus_field: u32,
         /// The most height the sheet may take: its parent's, or the screen's; the list of
         /// `lines` grows until the sheet reaches it.
@@ -906,7 +914,8 @@ contract! {
     enum SheetItem {
         /// A text field; `label` is what VoiceOver reads, and shown above it with `titled`;
         /// `secure` hides the text; `autofill` is what the system may fill in ("username",
-        /// "password", or "" for nothing).
+        /// "password", or "" for nothing). A `multiline` field takes new lines with Return and
+        /// leaves the sheet's Return to ⌘Return; a `required` one must not be blank to confirm.
         Field {
             label: String,
             text: String,
@@ -914,9 +923,20 @@ contract! {
             secure: bool,
             titled: bool,
             autofill: String,
+            multiline: bool,
+            required: bool,
         },
         /// A pop-up menu; `label` is what VoiceOver reads, and shown beside it with `titled`.
-        Choice { label: String, options: Vec<String>, selected: u32, titled: bool },
+        /// `inline` puts it on the row of the item before. It is disabled unless `enabled_for`
+        /// is met.
+        Choice {
+            label: String,
+            options: Vec<String>,
+            selected: u32,
+            titled: bool,
+            inline: bool,
+            enabled_for: Option<SheetCondition>,
+        },
         Toggle { title: String, on: bool },
         /// A heading for the items after it.
         Heading { text: String },

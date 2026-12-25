@@ -272,6 +272,8 @@ private struct FieldsPage: View {
                         .frame(width: 280)
                     InputField("Name", text: .constant("Work"), error: "This name is already used by another space in this profile")
                         .frame(width: 280)
+                    TextArea("Prompt", text: .constant("Summarize the open tabs.\nThen list what changed since yesterday."))
+                        .frame(width: 280)
                 }
             }
         }

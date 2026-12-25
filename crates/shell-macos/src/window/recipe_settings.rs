@@ -142,45 +142,212 @@ struct EditorFields {
     minute: Retained<NSPopUpButton>,
 }
 
-impl EditorFields {
-    /// Returns `None` if the name or prompt is empty. Keeps `base`'s ID and last-run slot.
-    fn recipe(&self, base: &Recipe, spaces: &[SpaceId]) -> Option<Recipe> {
-        let name = self.name.stringValue().to_string().trim().to_owned();
-        let prompt = self.prompt.stringValue().to_string().trim().to_owned();
-        if name.is_empty() || prompt.is_empty() {
-            return None;
-        }
-        let minute = u32::try_from(
-            selected(&self.hour) * 60 + selected(&self.minute) * MINUTE_STEP as usize,
-        )
-        .unwrap_or(0);
-        let schedule = schedule_from(
-            selected(&self.schedule),
-            u32::try_from(selected(&self.weekday)).unwrap_or(0),
-            minute,
-        );
-        // When the schedule changes, mark the current slot as done so it doesn't run right after saving.
-        let last_slot = if schedule == base.schedule && base.last_slot.is_some() {
-            base.last_slot
-        } else {
-            schedule.slot(LocalNow::current())
-        };
-        Some(Recipe {
-            id: base.id.clone(),
-            name,
-            prompt,
-            space: spaces
-                .get(selected(&self.space))
-                .cloned()
-                .unwrap_or_else(|| base.space.clone()),
-            kind: KINDS
-                .get(selected(&self.kind))
-                .copied()
-                .unwrap_or(AgentKind::ClaudeCode),
-            schedule,
-            last_slot,
-        })
+/// What the editor holds: the texts, and the chosen index of each pop-up button.
+struct RecipeForm {
+    name: String,
+    prompt: String,
+    space: usize,
+    kind: usize,
+    schedule: usize,
+    weekday: usize,
+    hour: usize,
+    minute: usize,
+}
+
+/// The recipe `form` describes, keeping `base`'s ID; `None` if the name or prompt is empty.
+fn recipe_from(base: &Recipe, form: &RecipeForm, spaces: &[SpaceId]) -> Option<Recipe> {
+    let name = form.name.trim().to_owned();
+    let prompt = form.prompt.trim().to_owned();
+    if name.is_empty() || prompt.is_empty() {
+        return None;
     }
+    let minute = u32::try_from(form.hour * 60 + form.minute * MINUTE_STEP as usize).unwrap_or(0);
+    let schedule = schedule_from(
+        form.schedule,
+        u32::try_from(form.weekday).unwrap_or(0),
+        minute,
+    );
+    // When the schedule changes, mark the current slot as done so it doesn't run right after saving.
+    let last_slot = if schedule == base.schedule && base.last_slot.is_some() {
+        base.last_slot
+    } else {
+        schedule.slot(LocalNow::current())
+    };
+    Some(Recipe {
+        id: base.id.clone(),
+        name,
+        prompt,
+        space: spaces
+            .get(form.space)
+            .cloned()
+            .unwrap_or_else(|| base.space.clone()),
+        kind: KINDS
+            .get(form.kind)
+            .copied()
+            .unwrap_or(AgentKind::ClaudeCode),
+        schedule,
+        last_slot,
+    })
+}
+
+impl EditorFields {
+    fn form(&self) -> RecipeForm {
+        RecipeForm {
+            name: self.name.stringValue().to_string(),
+            prompt: self.prompt.stringValue().to_string(),
+            space: selected(&self.space),
+            kind: selected(&self.kind),
+            schedule: selected(&self.schedule),
+            weekday: selected(&self.weekday),
+            hour: selected(&self.hour),
+            minute: selected(&self.minute),
+        }
+    }
+}
+
+/// `list` with `saved` added when `new`, else in place of the recipe with its ID; `None` if that
+/// one was deleted meanwhile, which keeps it deleted.
+fn with_recipe(mut list: Vec<Recipe>, saved: Recipe, new: bool) -> Option<Vec<Recipe>> {
+    match list.iter_mut().find(|r| r.id == saved.id) {
+        Some(slot) if !new => *slot = saved,
+        None if !new => return None,
+        _ => list.push(saved),
+    }
+    Some(list)
+}
+
+/// Saves what the editor opened on `recipe` holds.
+fn save_recipe(recipe: &Recipe, form: &RecipeForm, spaces: &[SpaceId], new: bool) {
+    let list = agent_recipes::recipes();
+    // The scheduler may have run the recipe since the sheet opened.
+    let mut base = recipe.clone();
+    if !new && let Some(stored) = list.iter().find(|r| r.id == base.id) {
+        base.last_slot = stored.last_slot;
+    }
+    let Some(saved) = recipe_from(&base, form, spaces) else {
+        return;
+    };
+    if saved.schedule != Schedule::None {
+        crate::notifications::request_authorization();
+    }
+    if let Some(list) = with_recipe(list, saved, new) {
+        agent_recipes::save(list);
+        recipes_changed();
+    }
+}
+
+/// The hour and minute of day, and the weekday, the editor shows for `recipe`.
+fn shown_time(recipe: &Recipe) -> (u32, u32) {
+    match recipe.schedule {
+        Schedule::Daily { minute } => (1, minute),
+        Schedule::Weekly { weekday, minute } => (weekday, minute),
+        _ => (1, 9 * 60),
+    }
+}
+
+fn hour_titles() -> Vec<String> {
+    (0..24).map(|h| tr!("recipes-hour", hour = h)).collect()
+}
+
+fn minute_titles() -> Vec<String> {
+    (0..60 / MINUTE_STEP)
+        .map(|m| tr!("recipes-minute", minute = format!("{:02}", m * MINUTE_STEP)))
+        .collect()
+}
+
+/// The editor as a sheet with a form; `recipe_reply` reads its answer.
+fn editor_confirmation(
+    title: &str,
+    confirm: &str,
+    recipe: &Recipe,
+    spaces: &[(SpaceId, String)],
+) -> crate::sheet::Confirmation {
+    let (weekday, minute) = shown_time(recipe);
+    let daily = schedule_index(Schedule::Daily { minute: 0 });
+    let weekly = schedule_index(Schedule::Weekly {
+        weekday: 0,
+        minute: 0,
+    });
+    // The index of the schedule's item: after the two fields, the space and the agent.
+    let schedule_item = 4;
+    crate::sheet::Confirmation::new(
+        crate::sheet::Kind::Plain,
+        title.to_owned(),
+        confirm.to_owned(),
+        tr!("recipes-cancel"),
+    )
+    .message(tr!("recipes-editor-message"))
+    .columns()
+    .field(
+        tr!("recipes-field-name"),
+        recipe.name.clone(),
+        tr!("recipes-name-placeholder"),
+    )
+    .titled()
+    .required()
+    .multiline_field(
+        tr!("recipes-field-prompt"),
+        recipe.prompt.clone(),
+        tr!("recipes-prompt-placeholder"),
+    )
+    .required()
+    .choice(
+        tr!("recipes-field-space"),
+        spaces.iter().map(|(_, name)| name.clone()).collect(),
+        spaces
+            .iter()
+            .position(|(id, _)| *id == recipe.space)
+            .unwrap_or(0),
+    )
+    .choice(
+        tr!("recipes-field-agent"),
+        KINDS.map(AgentKind::title).map(str::to_owned).to_vec(),
+        KINDS.iter().position(|k| *k == recipe.kind).unwrap_or(0),
+    )
+    .choice(
+        tr!("recipes-field-schedule"),
+        schedule_titles(),
+        schedule_index(recipe.schedule),
+    )
+    .choice(
+        tr!("recipes-field-weekday"),
+        agent_recipes::weekday_names(),
+        weekday as usize,
+    )
+    .enabled_for(schedule_item, &[weekly])
+    .choice(
+        tr!("recipes-field-time"),
+        hour_titles(),
+        (minute / 60) as usize,
+    )
+    .enabled_for(schedule_item, &[daily, weekly])
+    .untitled_choice(
+        tr!("recipes-field-time"),
+        minute_titles(),
+        ((minute % 60) / MINUTE_STEP) as usize,
+    )
+    .inline()
+    .enabled_for(schedule_item, &[daily, weekly])
+}
+
+/// The form of a confirmed `editor_confirmation`.
+fn recipe_reply(reply: &crate::sheet::Reply) -> Option<RecipeForm> {
+    let [name, prompt] = reply.texts.as_slice() else {
+        return None;
+    };
+    let [space, kind, schedule, weekday, hour, minute] = *reply.choices.as_slice() else {
+        return None;
+    };
+    reply.confirmed.then(|| RecipeForm {
+        name: name.clone(),
+        prompt: prompt.clone(),
+        space,
+        kind,
+        schedule,
+        weekday,
+        hour,
+        minute,
+    })
 }
 
 fn add_label(form: &NSView, text: &str, y: f64) {
@@ -229,11 +396,7 @@ fn time_popups(
 ) -> [Retained<NSPopUpButton>; 3] {
     let mtm = objc2::MainThreadMarker::new().expect("settings open on the main thread");
     let full = EDITOR_FIELD_WIDTH + 6.0;
-    let (weekday_value, minute_value) = match recipe.schedule {
-        Schedule::Daily { minute } => (1, minute),
-        Schedule::Weekly { weekday, minute } => (weekday, minute),
-        _ => (1, 9 * 60),
-    };
+    let (weekday_value, minute_value) = shown_time(recipe);
     let weekdays = agent_recipes::weekday_names();
     let weekdays: Vec<&str> = weekdays.iter().map(String::as_str).collect();
     let weekday = choice_popup(
@@ -242,7 +405,7 @@ fn time_popups(
         weekday_value as usize,
         popup_frame(4.0, 0.0, full),
     );
-    let hours: Vec<String> = (0..24).map(|h| tr!("recipes-hour", hour = h)).collect();
+    let hours = hour_titles();
     let hours: Vec<&str> = hours.iter().map(String::as_str).collect();
     let half = (full - 8.0) / 2.0;
     let hour = choice_popup(
@@ -251,9 +414,7 @@ fn time_popups(
         (minute_value / 60) as usize,
         popup_frame(5.0, 0.0, half),
     );
-    let minutes: Vec<String> = (0..60 / MINUTE_STEP)
-        .map(|m| tr!("recipes-minute", minute = format!("{:02}", m * MINUTE_STEP)))
-        .collect();
+    let minutes = minute_titles();
     let minutes: Vec<&str> = minutes.iter().map(String::as_str).collect();
     let minute = choice_popup(
         mtm,
@@ -486,16 +647,26 @@ impl WindowController {
 
     /// Appends to the list when `new`.
     fn edit_recipe_sheet(&self, title: &str, confirm: &str, recipe: Recipe, new: bool) {
+        let spaces: Vec<(SpaceId, String)> = crate::space::all()
+            .into_iter()
+            .map(|s| (s.id.clone(), crate::space::space_label(&s)))
+            .collect();
+        let space_ids: Vec<SpaceId> = spaces.iter().map(|(id, _)| id.clone()).collect();
+        if crate::swift_ui::enabled() {
+            let confirmation = editor_confirmation(title, confirm, &recipe, &spaces);
+            self.confirm(&confirmation, move |reply| {
+                if let Some(form) = recipe_reply(&reply) {
+                    save_recipe(&recipe, &form, &space_ids, new);
+                }
+            });
+            return;
+        }
         let alert = NSAlert::new(self.mtm());
         alert.setAlertStyle(NSAlertStyle::Informational);
         alert.setMessageText(&NSString::from_str(title));
         alert.setInformativeText(&NSString::from_str(&tr!("recipes-editor-message")));
         let confirm = alert.addButtonWithTitle(&NSString::from_str(confirm));
         crate::ui::add_cancel_button(&alert, &tr!("recipes-cancel"));
-        let spaces: Vec<(SpaceId, String)> = crate::space::all()
-            .into_iter()
-            .map(|s| (s.id.clone(), crate::space::space_label(&s)))
-            .collect();
         let fields = make_editor_fields(&recipe, &spaces);
         fields
             .schedule
@@ -505,32 +676,11 @@ impl WindowController {
         alert.setAccessoryView(Some(&fields.form));
         alert.layout();
         alert.window().setInitialFirstResponder(Some(&fields.name));
-        let space_ids: Vec<SpaceId> = spaces.into_iter().map(|(id, _)| id).collect();
         self.present_alert_sheet(&alert, move |response: NSModalResponse| {
             let _ = &watch;
-            if response != NSAlertFirstButtonReturn {
-                return;
+            if response == NSAlertFirstButtonReturn {
+                save_recipe(&recipe, &fields.form(), &space_ids, new);
             }
-            let mut list = agent_recipes::recipes();
-            // The scheduler may have run the recipe since the sheet opened.
-            let mut base = recipe.clone();
-            if !new && let Some(stored) = list.iter().find(|r| r.id == base.id) {
-                base.last_slot = stored.last_slot;
-            }
-            let Some(saved) = fields.recipe(&base, &space_ids) else {
-                return;
-            };
-            if saved.schedule != Schedule::None {
-                crate::notifications::request_authorization();
-            }
-            match list.iter_mut().find(|r| r.id == saved.id) {
-                Some(slot) if !new => *slot = saved,
-                // Deleted elsewhere while the sheet was open: stays deleted.
-                None if !new => return,
-                _ => list.push(saved),
-            }
-            agent_recipes::save(list);
-            recipes_changed();
         });
     }
 
@@ -590,6 +740,87 @@ mod tests {
         assert_eq!(fields.len(), 2);
         assert!(fields.iter().all(|f| f.titled));
         assert_eq!(fields[0].text, "rust");
+    }
+
+    fn recipe(id: &str) -> Recipe {
+        Recipe {
+            id: id.into(),
+            name: "Digest".into(),
+            prompt: "Summarize".into(),
+            space: SpaceId::new("a"),
+            kind: AgentKind::ClaudeCode,
+            schedule: Schedule::None,
+            last_slot: None,
+        }
+    }
+
+    fn form() -> RecipeForm {
+        RecipeForm {
+            name: " Weekly ".into(),
+            prompt: "Read\nthe news".into(),
+            space: 1,
+            kind: 1,
+            schedule: 2,
+            weekday: 3,
+            hour: 9,
+            minute: 1,
+        }
+    }
+
+    #[test]
+    fn the_editor_makes_the_recipe_and_needs_a_name_and_a_prompt() {
+        let spaces = [SpaceId::new("a"), SpaceId::new("b")];
+        let saved = recipe_from(&recipe("r"), &form(), &spaces).unwrap();
+        assert_eq!((saved.id.as_str(), saved.name.as_str()), ("r", "Weekly"));
+        assert_eq!(saved.space, spaces[1]);
+        assert_eq!(saved.kind, KINDS[1]);
+        assert_eq!(
+            saved.schedule,
+            Schedule::Weekly {
+                weekday: 3,
+                minute: 545
+            }
+        );
+        for blank in [
+            RecipeForm {
+                name: " ".into(),
+                ..form()
+            },
+            RecipeForm {
+                prompt: "\n".into(),
+                ..form()
+            },
+        ] {
+            assert!(recipe_from(&recipe("r"), &blank, &spaces).is_none());
+        }
+    }
+
+    #[test]
+    fn a_recipe_deleted_while_edited_stays_deleted() {
+        assert!(with_recipe(vec![recipe("other")], recipe("r"), false).is_none());
+        assert_eq!(with_recipe(Vec::new(), recipe("r"), true).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn the_editor_sheet_answers_with_the_form() {
+        let spaces = [(SpaceId::new("a"), "A".to_owned())];
+        let c = editor_confirmation("t", "c", &recipe("r"), &spaces);
+        assert!(matches!(
+            &c.items[4],
+            crate::sheet::Item::Choice { options, .. } if options.len() == SCHEDULE_CHOICES
+        ));
+        let fields = c.fields();
+        assert!(fields.iter().all(|f| f.required && f.titled));
+        assert!(!fields[0].multiline && fields[1].multiline);
+        let reply = crate::sheet::Reply {
+            confirmed: true,
+            texts: vec!["n".into(), "p".into()],
+            choices: vec![0, 1, 2, 3, 4, 5],
+            ..Default::default()
+        };
+        let form = recipe_reply(&reply).unwrap();
+        assert_eq!((form.schedule, form.hour, form.minute), (2, 4, 5));
+        assert!(recipe_reply(&crate::sheet::Reply::default()).is_none());
     }
 
     #[test]

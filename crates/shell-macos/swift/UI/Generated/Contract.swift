@@ -488,6 +488,16 @@ nonisolated public struct NewTabClosedTab: Codable, Hashable, Sendable {
     }
 }
 
+nonisolated public struct SheetCondition: Codable, Hashable, Sendable {
+    public var item: UInt32
+    public var selected: [UInt32]
+
+    public init(item: UInt32, selected: [UInt32]) {
+        self.item = item
+        self.selected = selected
+    }
+}
+
 nonisolated public struct SheetButton: Codable, Hashable, Sendable {
     public var choice: UInt32
     public var title: String
@@ -522,11 +532,12 @@ nonisolated public struct Sheet: Codable, Hashable, Sendable {
     public var keys: SheetKeys
     public var checkbox: String?
     public var items: [SheetItem]
+    public var columns: Bool
     public var focusField: UInt32
     public var room: Double
     public var icon: String?
 
-    public init(request: UInt64, title: String, message: String, lines: [String], code: Bool, buttons: [SheetButton], keys: SheetKeys, checkbox: String?, items: [SheetItem], focusField: UInt32, room: Double, icon: String?) {
+    public init(request: UInt64, title: String, message: String, lines: [String], code: Bool, buttons: [SheetButton], keys: SheetKeys, checkbox: String?, items: [SheetItem], columns: Bool, focusField: UInt32, room: Double, icon: String?) {
         self.request = request
         self.title = title
         self.message = message
@@ -536,6 +547,7 @@ nonisolated public struct Sheet: Codable, Hashable, Sendable {
         self.keys = keys
         self.checkbox = checkbox
         self.items = items
+        self.columns = columns
         self.focusField = focusField
         self.room = room
         self.icon = icon
@@ -1432,22 +1444,22 @@ nonisolated public enum PaletteAction: Codable, Hashable, Sendable {
 }
 
 nonisolated public enum SheetItem: Codable, Hashable, Sendable {
-    case field(label: String, text: String, placeholder: String, secure: Bool, titled: Bool, autofill: String)
-    case choice(label: String, options: [String], selected: UInt32, titled: Bool)
+    case field(label: String, text: String, placeholder: String, secure: Bool, titled: Bool, autofill: String, multiline: Bool, required: Bool)
+    case choice(label: String, options: [String], selected: UInt32, titled: Bool, inline: Bool, enabledFor: SheetCondition?)
     case toggle(title: String, on: Bool)
     case heading(text: String)
 
     private enum CodingKeys: String, CodingKey {
-        case type, autofill, label, on, options, placeholder, secure, selected, text, title, titled
+        case type, autofill, enabledFor, inline, label, multiline, on, options, placeholder, required, secure, selected, text, title, titled
     }
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         switch try container.decode(String.self, forKey: .type) {
         case "field":
-            self = .field(label: try container.decode(String.self, forKey: .label), text: try container.decode(String.self, forKey: .text), placeholder: try container.decode(String.self, forKey: .placeholder), secure: try container.decode(Bool.self, forKey: .secure), titled: try container.decode(Bool.self, forKey: .titled), autofill: try container.decode(String.self, forKey: .autofill))
+            self = .field(label: try container.decode(String.self, forKey: .label), text: try container.decode(String.self, forKey: .text), placeholder: try container.decode(String.self, forKey: .placeholder), secure: try container.decode(Bool.self, forKey: .secure), titled: try container.decode(Bool.self, forKey: .titled), autofill: try container.decode(String.self, forKey: .autofill), multiline: try container.decode(Bool.self, forKey: .multiline), required: try container.decode(Bool.self, forKey: .required))
         case "choice":
-            self = .choice(label: try container.decode(String.self, forKey: .label), options: try container.decode([String].self, forKey: .options), selected: try container.decode(UInt32.self, forKey: .selected), titled: try container.decode(Bool.self, forKey: .titled))
+            self = .choice(label: try container.decode(String.self, forKey: .label), options: try container.decode([String].self, forKey: .options), selected: try container.decode(UInt32.self, forKey: .selected), titled: try container.decode(Bool.self, forKey: .titled), inline: try container.decode(Bool.self, forKey: .inline), enabledFor: try container.decodeIfPresent(SheetCondition.self, forKey: .enabledFor))
         case "toggle":
             self = .toggle(title: try container.decode(String.self, forKey: .title), on: try container.decode(Bool.self, forKey: .on))
         case "heading":
@@ -1460,7 +1472,7 @@ nonisolated public enum SheetItem: Codable, Hashable, Sendable {
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch self {
-        case let .field(label, text, placeholder, secure, titled, autofill):
+        case let .field(label, text, placeholder, secure, titled, autofill, multiline, required):
             try container.encode("field", forKey: .type)
             try container.encode(label, forKey: .label)
             try container.encode(text, forKey: .text)
@@ -1468,12 +1480,16 @@ nonisolated public enum SheetItem: Codable, Hashable, Sendable {
             try container.encode(secure, forKey: .secure)
             try container.encode(titled, forKey: .titled)
             try container.encode(autofill, forKey: .autofill)
-        case let .choice(label, options, selected, titled):
+            try container.encode(multiline, forKey: .multiline)
+            try container.encode(required, forKey: .required)
+        case let .choice(label, options, selected, titled, inline, enabledFor):
             try container.encode("choice", forKey: .type)
             try container.encode(label, forKey: .label)
             try container.encode(options, forKey: .options)
             try container.encode(selected, forKey: .selected)
             try container.encode(titled, forKey: .titled)
+            try container.encode(inline, forKey: .inline)
+            try container.encodeIfPresent(enabledFor, forKey: .enabledFor)
         case let .toggle(title, on):
             try container.encode("toggle", forKey: .type)
             try container.encode(title, forKey: .title)

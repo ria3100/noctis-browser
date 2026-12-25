@@ -27,7 +27,7 @@ use objc2_app_kit::{
 use objc2_foundation::NSString;
 
 use crate::swift_ui::Answered;
-use crate::swift_ui::contract::{Sheet, SheetButton, SheetItem, SheetKeys};
+use crate::swift_ui::contract::{Sheet, SheetButton, SheetCondition, SheetItem, SheetKeys};
 use crate::window::WindowController;
 
 /// Added to the answer's choice while the sheet's checkbox is on (see `Sheet`).
@@ -77,6 +77,8 @@ pub(crate) struct Confirmation {
     pub(crate) checkbox: Option<String>,
     /// The form, in order.
     pub(crate) items: Vec<Item>,
+    /// Labels titled items in a column beside their controls.
+    pub(crate) columns: bool,
     /// The field (counting fields only) focus starts in.
     pub(crate) focus_field: usize,
     /// Shown beside the title (an extension's icon).
@@ -93,6 +95,10 @@ pub(crate) enum Item {
         options: Vec<String>,
         selected: usize,
         titled: bool,
+        /// On the row of the item before.
+        inline: bool,
+        /// Disabled unless the choice at this item has one of these options.
+        enabled_for: Option<(usize, Vec<usize>)>,
     },
     Toggle {
         title: String,
@@ -104,6 +110,10 @@ pub(crate) enum Item {
 
 /// A text field of a sheet.
 #[derive(Clone, Debug)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent traits of a field"
+)]
 pub(crate) struct Field {
     /// What VoiceOver reads.
     pub(crate) label: String,
@@ -115,6 +125,10 @@ pub(crate) struct Field {
     pub(crate) titled: bool,
     /// Lets the system offer a saved user name and password.
     pub(crate) autofill: Autofill,
+    /// Takes new lines.
+    pub(crate) multiline: bool,
+    /// Confirming needs it not blank.
+    pub(crate) required: bool,
 }
 
 /// What the system may fill in a field.
@@ -206,17 +220,29 @@ fn sheet_item(item: &Item) -> SheetItem {
                 Autofill::UserName => "username".to_owned(),
                 Autofill::Password => "password".to_owned(),
             },
+            multiline: f.multiline,
+            required: f.required,
         },
         Item::Choice {
             label,
             options,
             selected,
             titled,
+            inline,
+            enabled_for,
         } => SheetItem::Choice {
             label: label.clone(),
             options: options.clone(),
             selected: u32::try_from(*selected).unwrap_or_default(),
             titled: *titled,
+            inline: *inline,
+            enabled_for: enabled_for.as_ref().map(|(item, selected)| SheetCondition {
+                item: u32::try_from(*item).unwrap_or_default(),
+                selected: selected
+                    .iter()
+                    .filter_map(|i| u32::try_from(*i).ok())
+                    .collect(),
+            }),
         },
         Item::Toggle { title, on } => SheetItem::Toggle {
             title: title.clone(),
@@ -256,6 +282,7 @@ impl Confirmation {
             alternate: None,
             checkbox: None,
             items: Vec::new(),
+            columns: false,
             focus_field: 0,
             icon: None,
         }
@@ -301,6 +328,8 @@ impl Confirmation {
             secure: false,
             titled: false,
             autofill: Autofill::Nothing,
+            multiline: false,
+            required: false,
         }));
         self
     }
@@ -323,6 +352,8 @@ impl Confirmation {
             secure: false,
             titled: true,
             autofill: Autofill::Nothing,
+            multiline: false,
+            required: false,
         }));
         self
     }
@@ -334,6 +365,8 @@ impl Confirmation {
             options,
             selected,
             titled: true,
+            inline: false,
+            enabled_for: None,
         });
         self
     }
@@ -350,7 +383,61 @@ impl Confirmation {
             options,
             selected,
             titled: false,
+            inline: false,
+            enabled_for: None,
         });
+        self
+    }
+
+    /// A titled field taking new lines.
+    pub(crate) fn multiline_field(
+        mut self,
+        label: String,
+        text: String,
+        placeholder: String,
+    ) -> Self {
+        self = self.field(label, text, placeholder);
+        if let Some(Item::Field(field)) = self.items.last_mut() {
+            field.titled = true;
+            field.multiline = true;
+        }
+        self
+    }
+
+    /// The last field must not be blank to confirm.
+    pub(crate) fn required(mut self) -> Self {
+        if let Some(Item::Field(field)) = self.items.last_mut() {
+            field.required = true;
+        }
+        self
+    }
+
+    /// Shows the last field's label.
+    pub(crate) fn titled(mut self) -> Self {
+        if let Some(Item::Field(field)) = self.items.last_mut() {
+            field.titled = true;
+        }
+        self
+    }
+
+    /// Puts the last choice on the row of the item before.
+    pub(crate) fn inline(mut self) -> Self {
+        if let Some(Item::Choice { inline, .. }) = self.items.last_mut() {
+            *inline = true;
+        }
+        self
+    }
+
+    /// Disables the last choice unless the choice at `item` has one of the `selected` options.
+    pub(crate) fn enabled_for(mut self, item: usize, selected: &[usize]) -> Self {
+        if let Some(Item::Choice { enabled_for, .. }) = self.items.last_mut() {
+            *enabled_for = Some((item, selected.to_vec()));
+        }
+        self
+    }
+
+    pub(crate) fn columns(mut self) -> Self {
+        self.columns = true;
         self
     }
 
@@ -385,6 +472,8 @@ impl Confirmation {
             secure: true,
             titled: false,
             autofill: Autofill::Password,
+            multiline: false,
+            required: false,
         }));
         self
     }
@@ -467,6 +556,7 @@ impl Confirmation {
             keys: self.keys(),
             checkbox: self.checkbox.clone(),
             items: self.items.iter().map(sheet_item).collect(),
+            columns: self.columns,
             focus_field: u32::try_from(self.focus_field).unwrap_or_default(),
             icon: self
                 .icon
@@ -771,6 +861,7 @@ fn alert_control(mtm: MainThreadMarker, item: &Item) -> Control {
             options,
             selected,
             titled,
+            ..
         } => {
             let popup = NSPopUpButton::new(mtm);
             objc2_app_kit::NSAccessibility::setAccessibilityLabel(
@@ -904,6 +995,7 @@ mod tests {
             alternate: None,
             checkbox: None,
             items: Vec::new(),
+            columns: false,
             focus_field: 0,
             icon: None,
         }
@@ -994,6 +1086,8 @@ mod tests {
             secure: false,
             titled: false,
             autofill: Autofill::Nothing,
+            multiline: false,
+            required: false,
         })];
         assert_eq!(
             Reply::from_answer(Some(text(CONFIRM)), &field).text(),
