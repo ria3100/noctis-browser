@@ -517,17 +517,19 @@ nonisolated public struct Sheet: Codable, Hashable, Sendable {
     public var title: String
     public var message: String
     public var lines: [String]
+    public var code: Bool
     public var buttons: [SheetButton]
     public var keys: SheetKeys
     public var checkbox: String?
     public var field: String?
     public var icon: String?
 
-    public init(request: UInt64, title: String, message: String, lines: [String], buttons: [SheetButton], keys: SheetKeys, checkbox: String?, field: String?, icon: String?) {
+    public init(request: UInt64, title: String, message: String, lines: [String], code: Bool, buttons: [SheetButton], keys: SheetKeys, checkbox: String?, field: String?, icon: String?) {
         self.request = request
         self.title = title
         self.message = message
         self.lines = lines
+        self.code = code
         self.buttons = buttons
         self.keys = keys
         self.checkbox = checkbox

@@ -176,6 +176,7 @@ struct SheetScreen: View {
                 ForEach(Array(sheet.lines.enumerated()), id: \.offset) { _, line in
                     Text(line)
                         .textRole(.body)
+                        .monospaced(sheet.code)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)

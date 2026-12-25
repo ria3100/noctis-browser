@@ -330,11 +330,11 @@ fn clear_browsing_data(
     let remaining = Rc::new(Cell::new(stores.len()));
     let window = window.retain();
     let report = move || {
-        let alert = NSAlert::new(mtm);
-        alert.setMessageText(&NSString::from_str(&tr!(
-            "privacy-clear-browsing-data-done"
-        )));
-        alert.beginSheetModalForWindow_completionHandler(&window, None);
+        let notice = crate::sheet::Confirmation::notice(
+            tr!("privacy-clear-browsing-data-done"),
+            tr!("window-ok"),
+        );
+        crate::sheet::present(Some(&window), &notice, |_| {});
     };
     if stores.is_empty() {
         report();

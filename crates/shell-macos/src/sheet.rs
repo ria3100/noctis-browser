@@ -33,6 +33,8 @@ use crate::window::WindowController;
 /// Added to the answer's choice while the sheet's checkbox is on (see `Sheet`).
 pub(crate) const CHECKED: u32 = 256;
 const CANCEL: u32 = 0;
+/// The width of code shown in an alert.
+const CODE_WIDTH: f64 = 420.0;
 /// The icon beside a sheet's title, in pixels (two per point).
 const ICON_PIXELS: f64 = 128.0;
 /// A third button, between cancelling and confirming (keeping an extension's current version).
@@ -62,6 +64,7 @@ pub(crate) struct Confirmation {
     pub(crate) title: String,
     pub(crate) message: String,
     pub(crate) lines: Vec<String>,
+    pub(crate) code: bool,
     /// A verb for what happens ("Delete", "Allow").
     pub(crate) confirm: String,
     /// "Cancel", or the denying button of a granting sheet ("Don't Allow").
@@ -131,6 +134,7 @@ impl Confirmation {
             title,
             message: String::new(),
             lines: Vec::new(),
+            code: false,
             confirm,
             cancel,
             alternate: None,
@@ -161,6 +165,13 @@ impl Confirmation {
 
     pub(crate) fn lines(mut self, lines: Vec<String>) -> Self {
         self.lines = lines;
+        self
+    }
+
+    /// Lines of code or configuration, shown in a fixed-width font.
+    pub(crate) fn code(mut self, lines: Vec<String>) -> Self {
+        self.lines = lines;
+        self.code = true;
         self
     }
 
@@ -209,7 +220,13 @@ impl Confirmation {
             destructive,
         };
         if self.kind == Kind::Notice {
-            return vec![button(0, &self.confirm, false)];
+            let mut buttons: Vec<_> = self
+                .alternate
+                .iter()
+                .map(|alternate| button(ALTERNATE, alternate, false))
+                .collect();
+            buttons.push(button(0, &self.confirm, false));
+            return buttons;
         }
         let mut buttons = vec![button(CANCEL, &self.cancel, false)];
         if let Some(alternate) = &self.alternate {
@@ -229,6 +246,7 @@ impl Confirmation {
             title: self.title.clone(),
             message: self.message.clone(),
             lines: self.lines.clone(),
+            code: self.code,
             buttons: self.buttons(),
             keys: self.keys(),
             checkbox: self.checkbox.clone(),
@@ -358,13 +376,18 @@ fn build_alert(
     let alert = NSAlert::new(mtm);
     alert.setMessageText(&NSString::from_str(&confirmation.title));
     let mut text = confirmation.message.clone();
-    for line in &confirmation.lines {
-        if !text.is_empty() {
-            text.push('\n');
+    if !confirmation.code {
+        for line in &confirmation.lines {
+            if !text.is_empty() {
+                text.push('\n');
+            }
+            text.push_str(line);
         }
-        text.push_str(line);
     }
     alert.setInformativeText(&NSString::from_str(&text));
+    if confirmation.code {
+        alert.setAccessoryView(Some(&code_view(mtm, &confirmation.lines.join("\n"))));
+    }
     if confirmation.kind == Kind::Destructive {
         alert.setAlertStyle(NSAlertStyle::Warning);
     }
@@ -425,6 +448,25 @@ fn build_alert(
     (alert, read)
 }
 
+/// Selectable fixed-width text for an alert's accessory.
+fn code_view(mtm: MainThreadMarker, text: &str) -> Retained<objc2_app_kit::NSView> {
+    use objc2_app_kit::{NSFont, NSTextField};
+    use objc2_foundation::{NSPoint, NSRect, NSSize};
+    let field = NSTextField::wrappingLabelWithString(&NSString::from_str(text), mtm);
+    field.setSelectable(true);
+    field.setFont(Some(&NSFont::monospacedSystemFontOfSize_weight(
+        NSFont::smallSystemFontSize(),
+        0.0,
+    )));
+    field.setPreferredMaxLayoutWidth(CODE_WIDTH);
+    let height = field.sizeThatFits(NSSize::new(CODE_WIDTH, f64::MAX)).height;
+    field.setFrame(NSRect::new(
+        NSPoint::new(0.0, 0.0),
+        NSSize::new(CODE_WIDTH, height),
+    ));
+    Retained::into_super(Retained::into_super(field))
+}
+
 /// Asks with `confirmation` in a window of its own, modal for the whole app, and returns the
 /// answer: for questions not tied to one window (quitting, a program connecting).
 pub(crate) fn ask_now(mtm: MainThreadMarker, confirmation: &Confirmation) -> Reply {
@@ -479,6 +521,7 @@ mod tests {
             title: "t".into(),
             message: String::new(),
             lines: Vec::new(),
+            code: false,
             confirm: "c".into(),
             cancel: "x".into(),
             alternate: None,
@@ -532,6 +575,18 @@ mod tests {
         assert_ne!(sheet.keys.focus, ALTERNATE);
         assert!(Reply::from_answer(Some(answer(ALTERNATE))).alternate);
         assert!(!Reply::from_answer(Some(answer(ALTERNATE))).confirmed);
+    }
+
+    #[test]
+    fn a_notice_can_offer_a_second_button_that_no_key_presses() {
+        let sheet = Confirmation::notice("Saved".into(), "OK".into())
+            .alternate("Show in Finder".into())
+            .sheet(1);
+        let choices: Vec<u32> = sheet.buttons.iter().map(|b| b.choice).collect();
+        assert_eq!(choices, vec![ALTERNATE, 0]);
+        assert_eq!(sheet.keys.on_return, Some(0));
+        assert_eq!(sheet.keys.on_escape, 0);
+        assert!(Reply::from_answer(Some(answer(ALTERNATE))).alternate);
     }
 
     #[test]

@@ -14,8 +14,8 @@ use objc2::rc::Retained;
 use objc2::sel;
 use objc2::{DefinedClass, MainThreadOnly};
 use objc2_app_kit::{
-    NSAccessibility, NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSFont, NSPasteboard,
-    NSPasteboardTypeString, NSPopUpButton, NSStackView, NSTextField, NSView, NSWorkspace,
+    NSAccessibility, NSFont, NSPasteboard, NSPasteboardTypeString, NSPopUpButton, NSStackView,
+    NSTextField, NSView, NSWorkspace,
 };
 use objc2_foundation::{NSArray, NSPoint, NSRect, NSSize, NSString, NSURL};
 
@@ -32,9 +32,6 @@ const CONNECT_LINE_SPACING: f64 = spacing::STANDARD;
 
 /// Shown before "Registered".
 const REGISTERED_SYMBOL: &str = "checkmark.circle";
-
-/// Width of the text showing what registering adds.
-const SNIPPET_WIDTH: f64 = 420.0;
 
 /// Redraws any open agent settings pane.
 pub(crate) fn refresh() {
@@ -344,22 +341,10 @@ impl WindowController {
             self.change_agent_client(client, true);
             return;
         };
-        let alert = NSAlert::new(self.mtm());
-        alert.setMessageText(&NSString::from_str(&tr!(
-            "agent-clients-confirm-title",
-            client = client.title()
-        )));
-        alert.setInformativeText(&NSString::from_str(&if client == Client::ClaudeCode {
-            tr!("agent-clients-confirm-command")
-        } else {
-            tr!("agent-clients-confirm-file", file = client.location())
-        }));
-        alert.setAccessoryView(Some(&snippet_view(self, &client.snippet(&bridge))));
-        alert.addButtonWithTitle(&NSString::from_str(&tr!("agent-clients-register")));
-        crate::ui::add_cancel_button(&alert, &tr!("agent-cancel"));
+        let confirmation = register_confirmation(client, &client.snippet(&bridge));
         let this = objc2::Message::retain(self);
-        self.present_alert_sheet(&alert, move |response| {
-            if response == NSAlertFirstButtonReturn {
+        self.confirm(&confirmation, move |reply| {
+            if reply.confirmed {
                 this.change_agent_client(client, true);
             }
         });
@@ -370,13 +355,12 @@ impl WindowController {
         let Some(bridge) = crate::agent::bridge_path() else {
             return;
         };
-        let alert = NSAlert::new(self.mtm());
-        alert.setMessageText(&NSString::from_str(&tr!(
-            "agent-clients-content-title",
-            client = client.title()
-        )));
-        alert.setInformativeText(&NSString::from_str(&client_config_location(client)));
-        self.present_snippet(&alert, client.snippet(&bridge));
+        let title = tr!("agent-clients-content-title", client = client.title());
+        self.present_snippet(
+            title,
+            client_config_location(client),
+            client.snippet(&bridge),
+        );
     }
 
     pub(super) fn reveal_agent_client_config(client: Client) {
@@ -388,13 +372,18 @@ impl WindowController {
             .activateFileViewerSelectingURLs(&NSArray::from_retained_slice(&[url]));
     }
 
-    /// An alert showing `snippet` with Copy and Close buttons.
-    fn present_snippet(&self, alert: &NSAlert, snippet: String) {
-        alert.setAccessoryView(Some(&snippet_view(self, &snippet)));
-        alert.addButtonWithTitle(&NSString::from_str(&tr!("agent-clients-copy")));
-        crate::ui::add_cancel_button(alert, &tr!("agent-clients-close"));
-        self.present_alert_sheet(alert, move |response| {
-            if response == NSAlertFirstButtonReturn {
+    /// A sheet showing `snippet`, with Copy (Return) and Close (Esc).
+    fn present_snippet(&self, title: String, message: String, snippet: String) {
+        let confirmation = crate::sheet::Confirmation::new(
+            crate::sheet::Kind::Plain,
+            title,
+            tr!("agent-clients-copy"),
+            tr!("agent-clients-close"),
+        )
+        .message(message)
+        .code(vec![snippet.clone()]);
+        self.confirm(&confirmation, move |reply| {
+            if reply.confirmed {
                 let pasteboard = NSPasteboard::generalPasteboard();
                 pasteboard.clearContents();
                 // SAFETY: Reads an AppKit-defined constant.
@@ -423,9 +412,6 @@ impl WindowController {
                 self.notify(&title, &error);
                 return;
             };
-            let alert = NSAlert::new(self.mtm());
-            alert.setAlertStyle(NSAlertStyle::Warning);
-            alert.setMessageText(&NSString::from_str(&title));
             let manual = if client == Client::ClaudeCode {
                 tr!("agent-clients-manual-command", client = client.title())
             } else {
@@ -435,8 +421,11 @@ impl WindowController {
                     client = client.title()
                 )
             };
-            alert.setInformativeText(&NSString::from_str(&format!("{error}\n\n{manual}")));
-            self.present_snippet(&alert, client.snippet(&bridge));
+            self.present_snippet(
+                title,
+                format!("{error}\n\n{manual}"),
+                client.snippet(&bridge),
+            );
         } else if register {
             self.notify(
                 &tr!("agent-clients-registered-title", client = client.title()),
@@ -470,22 +459,20 @@ fn client_config_location(client: Client) -> String {
 }
 
 /// Selectable monospaced text.
-fn snippet_view(controller: &WindowController, text: &str) -> Retained<NSView> {
-    let field = NSTextField::wrappingLabelWithString(&NSString::from_str(text), controller.mtm());
-    field.setSelectable(true);
-    field.setFont(Some(&NSFont::monospacedSystemFontOfSize_weight(
-        NSFont::smallSystemFontSize(),
-        0.0,
-    )));
-    field.setPreferredMaxLayoutWidth(SNIPPET_WIDTH);
-    let height = field
-        .sizeThatFits(NSSize::new(SNIPPET_WIDTH, f64::MAX))
-        .height;
-    field.setFrame(NSRect::new(
-        NSPoint::new(0.0, 0.0),
-        NSSize::new(SNIPPET_WIDTH, height),
-    ));
-    Retained::into_super(Retained::into_super(field))
+/// Registering with `client`: where it is added and the `snippet` added; Return registers.
+fn register_confirmation(client: Client, snippet: &str) -> crate::sheet::Confirmation {
+    crate::sheet::Confirmation::new(
+        crate::sheet::Kind::Plain,
+        tr!("agent-clients-confirm-title", client = client.title()),
+        tr!("agent-clients-register"),
+        tr!("agent-cancel"),
+    )
+    .message(if client == Client::ClaudeCode {
+        tr!("agent-clients-confirm-command")
+    } else {
+        tr!("agent-clients-confirm-file", file = client.location())
+    })
+    .code(vec![snippet.to_owned()])
 }
 
 /// Taking back an external agent's approval.
@@ -501,6 +488,14 @@ fn revoke_confirmation(name: &str) -> crate::sheet::Confirmation {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn registering_shows_where_and_what_is_added_and_return_registers() {
+        let c = super::register_confirmation(super::Client::ClaudeCode, "{\"noctis\": {}}");
+        assert_eq!(c.kind, crate::sheet::Kind::Plain);
+        assert!(c.code);
+        assert_eq!(c.lines, vec!["{\"noctis\": {}}".to_owned()]);
+    }
+
     #[test]
     fn revoking_an_agent_names_the_program() {
         let c = super::revoke_confirmation("node");

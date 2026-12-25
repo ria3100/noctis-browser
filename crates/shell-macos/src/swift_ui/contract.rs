@@ -538,12 +538,14 @@ contract! {
     /// A confirmation shown as a sheet on a browser window, answered once through `request`.
     /// The answer's `choice` is the button's, plus `SHEET_CHECKED` while `checkbox` is on.
     /// `lines` are shown whole, one per line; text from pages or programs is already cut to one
-    /// line. With `field` (its initial text), the sheet has a text field, which focus starts in.
+    /// line, and in a fixed-width font with `code`. With `field` (its initial text), the sheet has
+    /// a text field, which focus starts in.
     struct Sheet {
         request: u64,
         title: String,
         message: String,
         lines: Vec<String>,
+        code: bool,
         buttons: Vec<SheetButton>,
         keys: SheetKeys,
         checkbox: Option<String>,

@@ -8,7 +8,7 @@ use objc2::rc::Retained;
 use objc2::runtime::Sel;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, msg_send, sel};
 use objc2_app_kit::{
-    NSAlert, NSBox, NSBoxType, NSButton, NSColor, NSControlSize, NSControlStateValueOff,
+    NSBox, NSBoxType, NSButton, NSColor, NSControlSize, NSControlStateValueOff,
     NSControlStateValueOn, NSFont, NSImageView, NSLayoutAttribute, NSPopUpButton,
     NSProgressIndicator, NSProgressIndicatorStyle, NSStackView, NSTextAlignment, NSTextField,
     NSTitlePosition, NSUserInterfaceLayoutOrientation, NSView,
@@ -773,13 +773,12 @@ impl TourController {
         if let Err(error) = result
             && let Some(window) = self.window()
         {
-            let alert = NSAlert::new(self.mtm());
-            alert.setMessageText(&NSString::from_str(&tr!(
-                "agent-clients-change-failed",
-                client = client.title()
-            )));
-            alert.setInformativeText(&NSString::from_str(&error));
-            alert.beginSheetModalForWindow_completionHandler(&window, None);
+            let notice = crate::sheet::Confirmation::notice(
+                tr!("agent-clients-change-failed", client = client.title()),
+                tr!("window-ok"),
+            )
+            .message(error);
+            crate::sheet::present(Some(&window), &notice, |_| {});
         }
     }
 

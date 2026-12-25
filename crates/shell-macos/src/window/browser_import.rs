@@ -359,14 +359,10 @@ impl WindowController {
     }
 
     fn finish_import(&self, source: &Source, space: &SpaceId, choice: Choice) {
-        let alert = NSAlert::new(self.mtm());
         match run_import(source, space, choice) {
             Ok(imported) => {
                 crate::library::imported();
-                alert.setMessageText(&NSString::from_str(&tr!(
-                    "library-import-done",
-                    browser = display_name(source)
-                )));
+                let title = tr!("library-import-done", browser = display_name(source));
                 let summary = match (choice.bookmarks, choice.history) {
                     (true, true) => tr!(
                         "library-import-done-both",
@@ -381,21 +377,24 @@ impl WindowController {
                     }
                     (false, _) => tr!("library-import-done-history", history = imported.history),
                 };
-                alert.setInformativeText(&NSString::from_str(&summary));
-                self.present_alert_sheet(&alert, |_| {});
+                self.notify(&title, &summary);
             }
             Err(error) => {
-                alert.setMessageText(&NSString::from_str(&tr!("library-import-failed")));
-                alert.setInformativeText(&NSString::from_str(&error_message(source, &error)));
-                let permission = matches!(error, ImportError::NoPermission);
-                if permission {
-                    alert.addButtonWithTitle(&NSString::from_str(&tr!(
-                        "library-import-open-settings"
-                    )));
-                    crate::ui::add_cancel_button(&alert, &tr!("library-import-close"));
+                let title = tr!("library-import-failed");
+                let message = error_message(source, &error);
+                if !matches!(error, ImportError::NoPermission) {
+                    self.notify(&title, &message);
+                    return;
                 }
-                self.present_alert_sheet(&alert, move |response| {
-                    if permission && response == NSAlertFirstButtonReturn {
+                let confirmation = crate::sheet::Confirmation::new(
+                    crate::sheet::Kind::Plain,
+                    title,
+                    tr!("library-import-open-settings"),
+                    tr!("library-import-close"),
+                )
+                .message(message);
+                self.confirm(&confirmation, |reply| {
+                    if reply.confirmed {
                         open_full_disk_access();
                     }
                 });

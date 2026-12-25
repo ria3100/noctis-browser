@@ -11,7 +11,7 @@
 use objc2::rc::Retained;
 use objc2::runtime::NSObjectProtocol;
 use objc2::{ClassType, DefinedClass, MainThreadOnly, Message};
-use objc2_app_kit::{NSAlert, NSAutoresizingMaskOptions, NSWorkspace};
+use objc2_app_kit::{NSAutoresizingMaskOptions, NSWorkspace};
 use objc2_foundation::{NSString, NSURL};
 use objc2_web_kit::WKWebView;
 
@@ -182,22 +182,18 @@ impl WindowController {
     }
 
     fn show_saved_clip(&self, path: &std::path::Path) {
-        let alert = NSAlert::new(self.mtm());
-        alert.setMessageText(&NSString::from_str(&tr!("pages-reader-saved")));
         let name = path
             .file_name()
             .map_or_default(|n| n.to_string_lossy().into_owned());
-        alert.setInformativeText(&NSString::from_str(&tr!(
-            "pages-reader-saved-message",
-            path = format!("{}/{name}", reader::CLIPS_DIR)
-        )));
-        let ok = alert.addButtonWithTitle(&NSString::from_str(&tr!("pages-ok")));
-        alert.addButtonWithTitle(&NSString::from_str(&tr!("pages-show-in-finder")));
-        let escape = crate::ui::close_on_escape(&alert, &ok);
+        let notice = crate::sheet::Confirmation::notice(tr!("pages-reader-saved"), tr!("pages-ok"))
+            .message(tr!(
+                "pages-reader-saved-message",
+                path = format!("{}/{name}", reader::CLIPS_DIR)
+            ))
+            .alternate(tr!("pages-show-in-finder"));
         let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
-        self.present_alert_sheet(&alert, move |response| {
-            let _ = &escape;
-            if response == objc2_app_kit::NSAlertSecondButtonReturn {
+        self.confirm(&notice, move |reply| {
+            if reply.alternate {
                 NSWorkspace::sharedWorkspace().activateFileViewerSelectingURLs(
                     &objc2_foundation::NSArray::from_slice(&[&*url]),
                 );
