@@ -12,7 +12,7 @@ enum SettingsPanes {
     /// Whether Swift draws `pane`; Rust's `Pane::in_swift` says the same.
     static func builtIn(_ pane: SettingsPane) -> Bool {
         switch pane {
-        case .general, .appearance, .tabs, .browsing, .terminal, .privacy: true
+        case .general, .appearance, .tabs, .browsing, .terminal, .privacy, .agent: true
         default: false
         }
     }
@@ -25,6 +25,7 @@ enum SettingsPanes {
             .browsing: browsing(model),
             .terminal: terminal(model),
             .privacy: privacy(model),
+            .agent: agent(model),
         ]
     }
 
@@ -495,6 +496,204 @@ enum SettingsPanes {
         ]
     }
 
+    // MARK: Agent
+
+    private static func agent(_ model: SettingsModel) -> [SettingsSection] {
+        let snapshot = model.snapshot.agent
+        let safety = SettingsSectionKey(pane: .agent, id: "safety", heading: L10n.settingsHeadingSafety)
+        let clients = SettingsSectionKey(pane: .agent, id: "clients", heading: L10n.agentClients)
+        let prompts = SettingsSectionKey(pane: .agent, id: "prompts", heading: L10n.agentPrompts)
+        let recipes = SettingsSectionKey(pane: .agent, id: "recipes", heading: L10n.recipesHeading)
+        let confirmChoices: [(Bool, String)] = [(false, L10n.settingsAgentConfirmSite), (true, L10n.settingsAgentConfirmRisky)]
+        let run = { (command: Command) in model.rust.send(.run(command: command)) }
+        return [
+            SettingsSection(key: safety, items: [
+                SettingsItem(
+                    "confirm",
+                    in: safety,
+                    title: L10n.settingsAgentConfirm,
+                    description: L10n.settingsAgentConfirmNote,
+                    help: L10n.settingsAgentConfirmDescription,
+                    choices: confirmChoices.map(\.1)
+                ) {
+                    Picker(L10n.settingsAgentConfirm, selection: binding(model, \.agent.confirmsRiskyOnly) { .setAgentConfirmsRiskyOnly(on: $0) }) {
+                        ForEach(confirmChoices, id: \.0) { value, title in
+                            Text(title).tag(value)
+                        }
+                    }
+                },
+            ]),
+            SettingsSection(key: clients, items: clientItems(model, in: clients, run: run)),
+            SettingsSection(key: prompts, items: promptItems(model, in: prompts, run: run)),
+            SettingsSection(key: recipes, items: recipeItems(model, in: recipes, run: run)),
+        ]
+    }
+
+    private static func clientItems(_ model: SettingsModel, in section: SettingsSectionKey, run: @escaping (Command) -> Void) -> [SettingsItem] {
+        let snapshot = model.snapshot.agent
+        let targetTitle = { (row: ConnectTargetRow) -> String in
+            switch row.target {
+            case let .space(label): label
+            case let .createAgents(space, profileName):
+                L10n.agentClientsCreateOnConnect(space: profileName.map { L10n.spacesSpaceInProfile(space: space, profile: $0) } ?? space)
+            }
+        }
+        var items = [
+            SettingsItem(
+                "allow-connections",
+                in: section,
+                title: L10n.agentClientsAllowConnections,
+                description: L10n.agentClientsAllowConnectionsNote,
+                help: L10n.agentClientsAllowConnectionsDescription
+            ) {
+                Toggle(L10n.agentClientsAllowConnections, isOn: binding(model, \.agent.connectionsAllowed) { .setAgentConnections(on: $0) })
+                    .formSwitch()
+            },
+            SettingsItem(
+                "default-space",
+                in: section,
+                title: L10n.agentClientsDefaultSpace,
+                help: L10n.agentClientsDefaultSpaceDescription,
+                choices: snapshot.spaces.map(\.label)
+            ) {
+                Picker(L10n.agentClientsDefaultSpace, selection: binding(model, \.agent.defaultSpace) { .setAgentDefaultSpace(space: $0) }) {
+                    ForEach(snapshot.spaces, id: \.id) { space in
+                        Text(space.label).tag(space.id)
+                    }
+                }
+            },
+            SettingsItem(
+                "connect-space",
+                in: section,
+                title: L10n.agentClientsConnectSpace,
+                help: L10n.agentClientsConnectSpaceDescription,
+                choices: snapshot.connectTargets.map(targetTitle)
+            ) {
+                ConnectSpaceControl(model: model, title: targetTitle)
+            },
+        ]
+        items += snapshot.clients.map { client in
+            switch client.state {
+            case .registered:
+                return SettingsItem("client-\(client.key)", in: section, title: client.title, help: L10n.agentClientsRegistered(file: client.location)) {
+                    HStack(spacing: Spacing.standard) {
+                        Label(L10n.agentClientsRegisteredStatus, systemImage: "checkmark.circle")
+                            .textRole(.body)
+                            .foregroundStyle(ColorRole.secondaryText)
+                        Menu("…") {
+                            Button(L10n.agentClientsShowContent) { run(.showAgentClientContent(client: client.key)) }
+                            Button(L10n.agentClientsShowInFinder) { run(.revealAgentClientConfig(client: client.key)) }
+                            Button(L10n.agentClientsUnregister) { run(.unregisterAgentClient(client: client.key)) }
+                        }
+                        .menuStyle(.button)
+                        .fixedSize()
+                        .help(L10n.agentClientsMore)
+                        .accessibilityLabel(L10n.agentClientsMore)
+                    }
+                }
+            case .registeredElsewhere, .notRegistered:
+                let elsewhere = client.state == .registeredElsewhere
+                return SettingsItem(
+                    "client-\(client.key)",
+                    in: section,
+                    title: client.title,
+                    description: snapshot.testBuild ? L10n.agentClientsTestBuild : (elsewhere ? L10n.agentClientsRegisteredElsewhere(file: client.location) : nil),
+                    help: elsewhere ? nil : L10n.agentClientsNotRegistered(file: client.location)
+                ) {
+                    Button(elsewhere ? L10n.agentClientsReregister : L10n.agentClientsRegister) { run(.registerAgentClient(client: client.key)) }
+                        .buttonStyle(.normal)
+                        .disabled(snapshot.testBuild)
+                }
+            }
+        }
+        items += snapshot.approved.map { approved in
+            SettingsItem(
+                "approved-\(approved.key)-\(approved.space)",
+                in: section,
+                title: L10n.agentClientsApproved(name: approved.name, space: approved.spaceLabel ?? L10n.agentClientsUnknownSpace),
+                description: approved.path,
+                reveals: true
+            ) {
+                Button(L10n.agentClientsRevoke) { run(.revokeAgentClient(client: approved.key, space: approved.space)) }
+                    .buttonStyle(.destructive)
+            }
+        }
+        return items
+    }
+
+    private static func promptItems(_ model: SettingsModel, in section: SettingsSectionKey, run: @escaping (Command) -> Void) -> [SettingsItem] {
+        let rows = model.snapshot.agent.prompts
+        var items = rows.enumerated().map { index, prompt in
+            SettingsItem(
+                "prompt-\(prompt.id)",
+                in: section,
+                title: prompt.name,
+                description: L10n.agentPromptsRowDescription(text: shortened(prompt.text), target: prompt.target.title, delivery: prompt.delivery.title),
+                reveals: true
+            ) {
+                HStack(spacing: Spacing.standard) {
+                    IconButton(L10n.agentPromptsMoveUp, symbol: "chevron.up") { run(.moveQuickPrompt(prompt: prompt.id, up: true)) }
+                        .disabled(index == 0)
+                    IconButton(L10n.agentPromptsMoveDown, symbol: "chevron.down") { run(.moveQuickPrompt(prompt: prompt.id, up: false)) }
+                        .disabled(index == rows.count - 1)
+                    Button(L10n.agentPromptsEditButton) { run(.editQuickPrompt(prompt: prompt.id)) }
+                        .buttonStyle(.normal)
+                    Button(L10n.agentPromptsDeleteAsk) { run(.deleteQuickPrompt(prompt: prompt.id)) }
+                        .buttonStyle(.destructive)
+                }
+            }
+        }
+        items.append(SettingsItem("add-prompt", in: section, title: L10n.agentPromptsAdd, help: L10n.agentPromptsAddDescription) {
+            Button(L10n.agentPromptsAddButton) { model.rust.send(.addQuickPrompt) }
+                .buttonStyle(.normal)
+        })
+        return items
+    }
+
+    private static func recipeItems(_ model: SettingsModel, in section: SettingsSectionKey, run: @escaping (Command) -> Void) -> [SettingsItem] {
+        let time = { (minute: UInt32) in "\(minute / 60):" + String(format: "%02d", minute % 60) }
+        var items = model.snapshot.agent.recipes.map { recipe in
+            let space = recipe.spaceLabel ?? L10n.recipesSpaceRemoved
+            let schedule: String? = switch recipe.schedule {
+            case .none: nil
+            case let .daily(minute): L10n.recipesScheduleDailyAt(time: time(minute))
+            case let .weekly(weekdayName, minute): L10n.recipesScheduleWeeklyAt(weekday: weekdayName, time: time(minute))
+            case let .every(hours): L10n.recipesScheduleEvery(hours: Int(hours))
+            }
+            let summary = schedule.map { L10n.recipesSummaryScheduled(space: space, agent: recipe.agent, schedule: $0) }
+                ?? L10n.recipesSummary(space: space, agent: recipe.agent)
+            return SettingsItem(
+                "recipe-\(recipe.id)",
+                in: section,
+                title: recipe.name,
+                description: "\(summary)\n\(shortened(recipe.prompt))",
+                reveals: true
+            ) {
+                HStack(spacing: Spacing.standard) {
+                    Button(recipe.asksVariables ? L10n.recipesRunAsk : L10n.recipesRun) { run(.runRecipe(recipe: recipe.id)) }
+                        .buttonStyle(.normal)
+                    Button(L10n.recipesEdit) { run(.editRecipe(recipe: recipe.id)) }
+                        .buttonStyle(.normal)
+                    Button(L10n.recipesDeleteAsk) { run(.deleteRecipe(recipe: recipe.id)) }
+                        .buttonStyle(.destructive)
+                }
+            }
+        }
+        items.append(SettingsItem("add-recipe", in: section, title: L10n.recipesAdd, help: L10n.recipesAddDescription) {
+            Button(L10n.recipesAddButton) { model.rust.send(.addRecipe) }
+                .buttonStyle(.normal)
+        })
+        return items
+    }
+
+    /// The start of a prompt on one line, as the rows show it.
+    private static func shortened(_ text: String) -> String {
+        let flat = text.replacingOccurrences(of: "\n", with: " ")
+        return flat.count <= promptPreviewLength ? flat : String(flat.prefix(promptPreviewLength)) + "…"
+    }
+
+    private static let promptPreviewLength = 60
+
     /// A control's value in the snapshot: set at once there, and sent to Rust as `action`.
     private static func binding<Value>(
         _ model: SettingsModel,
@@ -533,5 +732,59 @@ private struct SavingField: View {
 
     private func commit() {
         if text != value { save(text) }
+    }
+}
+
+extension QuickPromptTarget {
+    var title: String {
+        switch self {
+        case .page: L10n.agentPromptTargetPage
+        case .pageAndOther: L10n.agentPromptTargetPageAndOther
+        case .spaceTabs: L10n.agentPromptTargetSpaceTabs
+        case .none: L10n.agentPromptTargetNone
+        }
+    }
+}
+
+extension QuickPromptDelivery {
+    var title: String {
+        switch self {
+        case .send: L10n.agentPromptDeliverySend
+        case .insert: L10n.agentPromptDeliveryInsert
+        }
+    }
+}
+
+/// Choosing a space shows its `NOCTIS_CONNECT_SPACE` line, with Copy; it changes no setting.
+private struct ConnectSpaceControl: View {
+    @Bindable var model: SettingsModel
+    let title: (ConnectTargetRow) -> String
+
+    var body: some View {
+        let targets = model.snapshot.agent.connectTargets
+        let selected = min(model.connectTarget ?? Int(model.snapshot.agent.connectTarget), max(targets.count - 1, 0))
+        VStack(alignment: .trailing, spacing: Spacing.standard) {
+            Picker(L10n.agentClientsConnectSpace, selection: Binding { selected } set: { model.connectTarget = $0 }) {
+                ForEach(targets.indices, id: \.self) { index in
+                    Text(title(targets[index])).tag(index)
+                }
+            }
+            .frame(maxWidth: Sizing.formField)
+            .help(targets.indices.contains(selected) ? title(targets[selected]) : "")
+            if targets.indices.contains(selected) {
+                let line = targets[selected].line
+                HStack(spacing: Spacing.standard) {
+                    Text(line)
+                        .codeText()
+                        .foregroundStyle(ColorRole.text)
+                        .textSelection(.enabled)
+                    Button(L10n.agentClientsCopy) {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(line, forType: .string)
+                    }
+                    .buttonStyle(.normal)
+                }
+            }
+        }
     }
 }

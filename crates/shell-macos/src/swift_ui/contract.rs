@@ -329,6 +329,74 @@ contract! {
         filter_lists_downloading: bool,
     }
 
+    /// A space to choose, with its label (its name, and its profile's when there are several).
+    struct SpaceChoice {
+        id: String,
+        label: String,
+    }
+
+    /// A choice for the `NOCTIS_CONNECT_SPACE` line, and the line to copy.
+    struct ConnectTargetRow {
+        target: ConnectTargetKind,
+        line: String,
+    }
+
+    struct AgentClientRow {
+        key: String,
+        /// The program's name (a proper name).
+        title: String,
+        /// The file Noctis is registered in.
+        location: String,
+        state: AgentClientState,
+    }
+
+    /// A program approved to connect to a space.
+    struct ApprovedClientRow {
+        key: String,
+        name: String,
+        path: String,
+        space: String,
+        /// None when the space no longer exists.
+        space_label: Option<String>,
+    }
+
+    struct QuickPromptRow {
+        id: String,
+        name: String,
+        text: String,
+        target: QuickPromptTarget,
+        delivery: QuickPromptDelivery,
+    }
+
+    struct RecipeRow {
+        id: String,
+        name: String,
+        prompt: String,
+        /// None when the space was removed.
+        space_label: Option<String>,
+        /// The agent's name (a proper name).
+        agent: String,
+        schedule: RecipeSchedule,
+        /// Running asks for the prompt's variables first.
+        asks_variables: bool,
+    }
+
+    struct AgentSettingsSnapshot {
+        confirms_risky_only: bool,
+        connections_allowed: bool,
+        spaces: Vec<SpaceChoice>,
+        default_space: String,
+        connect_targets: Vec<ConnectTargetRow>,
+        /// The index of the default space among `connect_targets`.
+        connect_target: u32,
+        /// Registering is off in test builds, so the user's agents keep their settings.
+        test_build: bool,
+        clients: Vec<AgentClientRow>,
+        approved: Vec<ApprovedClientRow>,
+        prompts: Vec<QuickPromptRow>,
+        recipes: Vec<RecipeRow>,
+    }
+
     /// Scrolls to a section of the shown pane (a `noctis://settings/<pane>#<section>` link).
     /// `nonce` changes for each request, so the same section can be revealed again.
     struct SettingsReveal {
@@ -348,6 +416,7 @@ contract! {
         browsing: BrowsingSnapshot,
         terminal: TerminalSnapshot,
         privacy: PrivacySnapshot,
+        agent: AgentSettingsSnapshot,
     }
     }
 
@@ -407,6 +476,42 @@ contract! {
         SitePermissions,
     }
 
+    enum ConnectTargetKind {
+        Space { label: String },
+        /// Creates the Agents space (`space` is its name) on the first connection; the profile's
+        /// name is set when there are several.
+        CreateAgents { space: String, profile_name: Option<String> },
+    }
+
+    enum AgentClientState {
+        /// Registered with this copy of Noctis.
+        Registered,
+        /// Registered with another copy.
+        RegisteredElsewhere,
+        NotRegistered,
+    }
+
+    enum QuickPromptTarget {
+        Page,
+        PageAndOther,
+        SpaceTabs,
+        None,
+    }
+
+    enum QuickPromptDelivery {
+        Send,
+        Insert,
+    }
+
+    enum RecipeSchedule {
+        None,
+        /// `minute` is minutes after midnight.
+        Daily { minute: u32 },
+        /// `weekday_name` in the UI language.
+        Weekly { weekday_name: String, minute: u32 },
+        Every { hours: u32 },
+    }
+
     enum TerminalThemeChoice {
         System,
         Light,
@@ -458,6 +563,11 @@ contract! {
         BlockSiteAgain { profile: String, domain: String },
         UpdateFilterLists,
         ClearBrowsingData,
+        SetAgentConfirmsRiskyOnly { on: bool },
+        SetAgentConnections { on: bool },
+        SetAgentDefaultSpace { space: String },
+        AddQuickPrompt,
+        AddRecipe,
         MakeDefaultBrowser,
         SetLanguage { code: Option<String> },
         Restart,

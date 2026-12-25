@@ -9,6 +9,7 @@ mod address_bar;
 mod address_suggestions;
 pub(crate) mod agent_client_settings;
 mod agent_prompt_settings;
+pub(crate) mod agent_settings_snapshot;
 pub(crate) mod approval_bar;
 mod bookmarks;
 mod browser_import;

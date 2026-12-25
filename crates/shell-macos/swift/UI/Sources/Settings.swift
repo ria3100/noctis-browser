@@ -19,6 +19,9 @@ final class SettingsModel {
     var highlighted: String?
     /// Whether Privacy lists each filter list's status.
     var filterListDetailsShown = false
+    /// The space whose `NOCTIS_CONNECT_SPACE` line is shown (an index into `connectTargets`);
+    /// choosing one changes no setting.
+    var connectTarget: Int?
     let rust: RustBridge
     private var lastReveal: UInt64?
 

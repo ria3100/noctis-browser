@@ -194,6 +194,120 @@ nonisolated public struct PrivacySnapshot: Codable, Hashable, Sendable {
     }
 }
 
+nonisolated public struct SpaceChoice: Codable, Hashable, Sendable {
+    public var id: String
+    public var label: String
+
+    public init(id: String, label: String) {
+        self.id = id
+        self.label = label
+    }
+}
+
+nonisolated public struct ConnectTargetRow: Codable, Hashable, Sendable {
+    public var target: ConnectTargetKind
+    public var line: String
+
+    public init(target: ConnectTargetKind, line: String) {
+        self.target = target
+        self.line = line
+    }
+}
+
+nonisolated public struct AgentClientRow: Codable, Hashable, Sendable {
+    public var key: String
+    public var title: String
+    public var location: String
+    public var state: AgentClientState
+
+    public init(key: String, title: String, location: String, state: AgentClientState) {
+        self.key = key
+        self.title = title
+        self.location = location
+        self.state = state
+    }
+}
+
+nonisolated public struct ApprovedClientRow: Codable, Hashable, Sendable {
+    public var key: String
+    public var name: String
+    public var path: String
+    public var space: String
+    public var spaceLabel: String?
+
+    public init(key: String, name: String, path: String, space: String, spaceLabel: String?) {
+        self.key = key
+        self.name = name
+        self.path = path
+        self.space = space
+        self.spaceLabel = spaceLabel
+    }
+}
+
+nonisolated public struct QuickPromptRow: Codable, Hashable, Sendable {
+    public var id: String
+    public var name: String
+    public var text: String
+    public var target: QuickPromptTarget
+    public var delivery: QuickPromptDelivery
+
+    public init(id: String, name: String, text: String, target: QuickPromptTarget, delivery: QuickPromptDelivery) {
+        self.id = id
+        self.name = name
+        self.text = text
+        self.target = target
+        self.delivery = delivery
+    }
+}
+
+nonisolated public struct RecipeRow: Codable, Hashable, Sendable {
+    public var id: String
+    public var name: String
+    public var prompt: String
+    public var spaceLabel: String?
+    public var agent: String
+    public var schedule: RecipeSchedule
+    public var asksVariables: Bool
+
+    public init(id: String, name: String, prompt: String, spaceLabel: String?, agent: String, schedule: RecipeSchedule, asksVariables: Bool) {
+        self.id = id
+        self.name = name
+        self.prompt = prompt
+        self.spaceLabel = spaceLabel
+        self.agent = agent
+        self.schedule = schedule
+        self.asksVariables = asksVariables
+    }
+}
+
+nonisolated public struct AgentSettingsSnapshot: Codable, Hashable, Sendable {
+    public var confirmsRiskyOnly: Bool
+    public var connectionsAllowed: Bool
+    public var spaces: [SpaceChoice]
+    public var defaultSpace: String
+    public var connectTargets: [ConnectTargetRow]
+    public var connectTarget: UInt32
+    public var testBuild: Bool
+    public var clients: [AgentClientRow]
+    public var approved: [ApprovedClientRow]
+    public var prompts: [QuickPromptRow]
+    public var recipes: [RecipeRow]
+
+    public init(confirmsRiskyOnly: Bool, connectionsAllowed: Bool, spaces: [SpaceChoice], defaultSpace: String, connectTargets: [ConnectTargetRow], connectTarget: UInt32, testBuild: Bool, clients: [AgentClientRow], approved: [ApprovedClientRow], prompts: [QuickPromptRow], recipes: [RecipeRow]) {
+        self.confirmsRiskyOnly = confirmsRiskyOnly
+        self.connectionsAllowed = connectionsAllowed
+        self.spaces = spaces
+        self.defaultSpace = defaultSpace
+        self.connectTargets = connectTargets
+        self.connectTarget = connectTarget
+        self.testBuild = testBuild
+        self.clients = clients
+        self.approved = approved
+        self.prompts = prompts
+        self.recipes = recipes
+    }
+}
+
 nonisolated public struct SettingsReveal: Codable, Hashable, Sendable {
     public var section: String
     public var nonce: UInt64
@@ -214,8 +328,9 @@ nonisolated public struct SettingsSnapshot: Codable, Hashable, Sendable {
     public var browsing: BrowsingSnapshot
     public var terminal: TerminalSnapshot
     public var privacy: PrivacySnapshot
+    public var agent: AgentSettingsSnapshot
 
-    public init(pane: SettingsPane, navWidth: Double, reveal: SettingsReveal?, general: GeneralSnapshot, appearance: AppearanceSnapshot, tabs: TabsSnapshot, browsing: BrowsingSnapshot, terminal: TerminalSnapshot, privacy: PrivacySnapshot) {
+    public init(pane: SettingsPane, navWidth: Double, reveal: SettingsReveal?, general: GeneralSnapshot, appearance: AppearanceSnapshot, tabs: TabsSnapshot, browsing: BrowsingSnapshot, terminal: TerminalSnapshot, privacy: PrivacySnapshot, agent: AgentSettingsSnapshot) {
         self.pane = pane
         self.navWidth = navWidth
         self.reveal = reveal
@@ -225,6 +340,7 @@ nonisolated public struct SettingsSnapshot: Codable, Hashable, Sendable {
         self.browsing = browsing
         self.terminal = terminal
         self.privacy = privacy
+        self.agent = agent
     }
 }
 
@@ -503,6 +619,193 @@ nonisolated public enum SettingsPane: Codable, Hashable, Sendable {
     }
 }
 
+nonisolated public enum ConnectTargetKind: Codable, Hashable, Sendable {
+    case space(label: String)
+    case createAgents(space: String, profileName: String?)
+
+    private enum CodingKeys: String, CodingKey {
+        case type, label, profileName, space
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .type) {
+        case "space":
+            self = .space(label: try container.decode(String.self, forKey: .label))
+        case "createAgents":
+            self = .createAgents(space: try container.decode(String.self, forKey: .space), profileName: try container.decodeIfPresent(String.self, forKey: .profileName))
+        case let other:
+            throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .space(label):
+            try container.encode("space", forKey: .type)
+            try container.encode(label, forKey: .label)
+        case let .createAgents(space, profileName):
+            try container.encode("createAgents", forKey: .type)
+            try container.encode(space, forKey: .space)
+            try container.encodeIfPresent(profileName, forKey: .profileName)
+        }
+    }
+}
+
+nonisolated public enum AgentClientState: Codable, Hashable, Sendable {
+    case registered
+    case registeredElsewhere
+    case notRegistered
+
+    private enum CodingKeys: String, CodingKey {
+        case type
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .type) {
+        case "registered":
+            self = .registered
+        case "registeredElsewhere":
+            self = .registeredElsewhere
+        case "notRegistered":
+            self = .notRegistered
+        case let other:
+            throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .registered:
+            try container.encode("registered", forKey: .type)
+        case .registeredElsewhere:
+            try container.encode("registeredElsewhere", forKey: .type)
+        case .notRegistered:
+            try container.encode("notRegistered", forKey: .type)
+        }
+    }
+}
+
+nonisolated public enum QuickPromptTarget: Codable, Hashable, Sendable {
+    case page
+    case pageAndOther
+    case spaceTabs
+    case none
+
+    private enum CodingKeys: String, CodingKey {
+        case type
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .type) {
+        case "page":
+            self = .page
+        case "pageAndOther":
+            self = .pageAndOther
+        case "spaceTabs":
+            self = .spaceTabs
+        case "none":
+            self = .none
+        case let other:
+            throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .page:
+            try container.encode("page", forKey: .type)
+        case .pageAndOther:
+            try container.encode("pageAndOther", forKey: .type)
+        case .spaceTabs:
+            try container.encode("spaceTabs", forKey: .type)
+        case .none:
+            try container.encode("none", forKey: .type)
+        }
+    }
+}
+
+nonisolated public enum QuickPromptDelivery: Codable, Hashable, Sendable {
+    case send
+    case insert
+
+    private enum CodingKeys: String, CodingKey {
+        case type
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .type) {
+        case "send":
+            self = .send
+        case "insert":
+            self = .insert
+        case let other:
+            throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .send:
+            try container.encode("send", forKey: .type)
+        case .insert:
+            try container.encode("insert", forKey: .type)
+        }
+    }
+}
+
+nonisolated public enum RecipeSchedule: Codable, Hashable, Sendable {
+    case none
+    case daily(minute: UInt32)
+    case weekly(weekdayName: String, minute: UInt32)
+    case every(hours: UInt32)
+
+    private enum CodingKeys: String, CodingKey {
+        case type, hours, minute, weekdayName
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .type) {
+        case "none":
+            self = .none
+        case "daily":
+            self = .daily(minute: try container.decode(UInt32.self, forKey: .minute))
+        case "weekly":
+            self = .weekly(weekdayName: try container.decode(String.self, forKey: .weekdayName), minute: try container.decode(UInt32.self, forKey: .minute))
+        case "every":
+            self = .every(hours: try container.decode(UInt32.self, forKey: .hours))
+        case let other:
+            throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .none:
+            try container.encode("none", forKey: .type)
+        case let .daily(minute):
+            try container.encode("daily", forKey: .type)
+            try container.encode(minute, forKey: .minute)
+        case let .weekly(weekdayName, minute):
+            try container.encode("weekly", forKey: .type)
+            try container.encode(weekdayName, forKey: .weekdayName)
+            try container.encode(minute, forKey: .minute)
+        case let .every(hours):
+            try container.encode("every", forKey: .type)
+            try container.encode(hours, forKey: .hours)
+        }
+    }
+}
+
 nonisolated public enum TerminalThemeChoice: Codable, Hashable, Sendable {
     case system
     case light
@@ -643,6 +946,11 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
     case blockSiteAgain(profile: String, domain: String)
     case updateFilterLists
     case clearBrowsingData
+    case setAgentConfirmsRiskyOnly(on: Bool)
+    case setAgentConnections(on: Bool)
+    case setAgentDefaultSpace(space: String)
+    case addQuickPrompt
+    case addRecipe
     case makeDefaultBrowser
     case setLanguage(code: String?)
     case restart
@@ -653,7 +961,7 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
     case ping(sequence: UInt64)
 
     private enum CodingKeys: String, CodingKey {
-        case type, choice, code, command, domain, engine, family, id, key, megabytes, minutes, name, on, pane, points, profile, request, sequence, theme, zoom
+        case type, choice, code, command, domain, engine, family, id, key, megabytes, minutes, name, on, pane, points, profile, request, sequence, space, theme, zoom
     }
 
     public init(from decoder: any Decoder) throws {
@@ -721,6 +1029,16 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
             self = .updateFilterLists
         case "clearBrowsingData":
             self = .clearBrowsingData
+        case "setAgentConfirmsRiskyOnly":
+            self = .setAgentConfirmsRiskyOnly(on: try container.decode(Bool.self, forKey: .on))
+        case "setAgentConnections":
+            self = .setAgentConnections(on: try container.decode(Bool.self, forKey: .on))
+        case "setAgentDefaultSpace":
+            self = .setAgentDefaultSpace(space: try container.decode(String.self, forKey: .space))
+        case "addQuickPrompt":
+            self = .addQuickPrompt
+        case "addRecipe":
+            self = .addRecipe
         case "makeDefaultBrowser":
             self = .makeDefaultBrowser
         case "setLanguage":
@@ -834,6 +1152,19 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
             try container.encode("updateFilterLists", forKey: .type)
         case .clearBrowsingData:
             try container.encode("clearBrowsingData", forKey: .type)
+        case let .setAgentConfirmsRiskyOnly(on):
+            try container.encode("setAgentConfirmsRiskyOnly", forKey: .type)
+            try container.encode(on, forKey: .on)
+        case let .setAgentConnections(on):
+            try container.encode("setAgentConnections", forKey: .type)
+            try container.encode(on, forKey: .on)
+        case let .setAgentDefaultSpace(space):
+            try container.encode("setAgentDefaultSpace", forKey: .type)
+            try container.encode(space, forKey: .space)
+        case .addQuickPrompt:
+            try container.encode("addQuickPrompt", forKey: .type)
+        case .addRecipe:
+            try container.encode("addRecipe", forKey: .type)
         case .makeDefaultBrowser:
             try container.encode("makeDefaultBrowser", forKey: .type)
         case let .setLanguage(code):

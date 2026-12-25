@@ -139,6 +139,7 @@ impl Pane {
                 | Self::Browsing
                 | Self::Terminal
                 | Self::Privacy
+                | Self::Agent
         )
     }
 

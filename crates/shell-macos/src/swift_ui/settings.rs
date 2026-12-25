@@ -17,6 +17,12 @@ use super::contract::{
     SettingsSnapshot, SiteZoom, TabsSnapshot, TerminalSnapshot, TerminalThemeChoice, ThemeChoice,
     TranslationEngineChoice, UnblockedSite,
 };
+#[cfg(test)]
+use super::contract::{
+    AgentClientRow, AgentClientState, AgentSettingsSnapshot, ApprovedClientRow, ConnectTargetKind,
+    ConnectTargetRow, QuickPromptDelivery, QuickPromptRow, QuickPromptTarget, RecipeRow,
+    RecipeSchedule, SpaceChoice,
+};
 use super::{CommandOwner, SwiftView, ffi, make_view, register_view};
 use crate::terminal_settings::{self, FONT_SIZES, SCROLLBACK_SIZES};
 use crate::window::settings::{self, Theme, TranslationEngine};
@@ -54,6 +60,7 @@ pub(crate) fn snapshot(
         browsing: browsing(),
         terminal: terminal(),
         privacy: privacy(),
+        agent: crate::window::agent_settings_snapshot::snapshot(),
     }
 }
 
@@ -301,31 +308,17 @@ fn perform(mtm: MainThreadMarker, controller: &WindowController, action: Action)
         | Action::SetTerminalNotify { .. }
         | Action::SetTerminalRestoreContent { .. }
         | Action::SetTerminalPreventSleep { .. } => perform_terminal(mtm, action),
-        Action::SetContentBlocking { on } => {
-            crate::content_blocker::set_enabled(on);
-            refresh_all();
-        }
-        Action::SetCookieConsent { on } => {
-            crate::window::cookie_consent::set_enabled(on);
-            refresh_all();
-        }
-        Action::SetHttpsOnly { on } => {
-            crate::https_only::set_enabled(on);
-            refresh_all();
-        }
-        Action::BlockSiteAgain { profile, domain } => {
-            WindowController::block_again(&profile, &domain);
-        }
-        Action::UpdateFilterLists => {
-            crate::content_filters::update_now();
-            refresh_all();
-        }
-        Action::ClearBrowsingData => {
-            if let Some(window) = controller.window() {
-                controller
-                    .confirm_clear_browsing_data(window, crate::site_data::Selection::DEFAULT);
-            }
-        }
+        Action::SetContentBlocking { .. }
+        | Action::SetCookieConsent { .. }
+        | Action::SetHttpsOnly { .. }
+        | Action::BlockSiteAgain { .. }
+        | Action::UpdateFilterLists
+        | Action::ClearBrowsingData
+        | Action::SetAgentConfirmsRiskyOnly { .. }
+        | Action::SetAgentConnections { .. }
+        | Action::SetAgentDefaultSpace { .. }
+        | Action::AddQuickPrompt
+        | Action::AddRecipe => perform_privacy_and_agent(controller, action),
         // The bridge runs commands in the view's window and answers requests itself.
         Action::Run { .. } | Action::Answer { .. } | Action::Ping { .. } => {}
     }
@@ -433,6 +426,56 @@ fn perform_terminal(mtm: MainThreadMarker, action: Action) {
     }
 }
 
+fn perform_privacy_and_agent(controller: &WindowController, action: Action) {
+    match action {
+        Action::SetContentBlocking { on } => {
+            crate::content_blocker::set_enabled(on);
+            refresh_all();
+        }
+        Action::SetCookieConsent { on } => {
+            crate::window::cookie_consent::set_enabled(on);
+            refresh_all();
+        }
+        Action::SetHttpsOnly { on } => {
+            crate::https_only::set_enabled(on);
+            refresh_all();
+        }
+        Action::BlockSiteAgain { profile, domain } => {
+            WindowController::block_again(&profile, &domain);
+        }
+        Action::UpdateFilterLists => {
+            crate::content_filters::update_now();
+            refresh_all();
+        }
+        Action::SetAgentConfirmsRiskyOnly { on } => {
+            settings::set_agent_confirms_risky_only(on);
+            refresh_all();
+        }
+        Action::SetAgentConnections { on } => {
+            settings::set_agent_connections_allowed(on);
+            refresh_all();
+        }
+        Action::SetAgentDefaultSpace { space } => {
+            if let Some(space) = crate::space::all()
+                .into_iter()
+                .find(|s| s.id.as_str() == space)
+            {
+                crate::agent::clients::set_default_space(&space.id);
+            }
+            refresh_all();
+        }
+        Action::AddQuickPrompt => controller.add_agent_prompt(),
+        Action::AddRecipe => controller.add_recipe(),
+        Action::ClearBrowsingData => {
+            if let Some(window) = controller.window() {
+                controller
+                    .confirm_clear_browsing_data(window, crate::site_data::Selection::DEFAULT);
+            }
+        }
+        _ => {}
+    }
+}
+
 /// Sends every open settings screen its current values.
 fn refresh_all() {
     for controller in all_controllers() {
@@ -519,6 +562,61 @@ pub(crate) fn sample_snapshot() -> SettingsSnapshot {
             filter_lists_updated: Some("Dec 25, 2026 at 10:00".to_owned()),
             filter_lists_downloading: false,
         },
+        agent: sample_agent(),
+    }
+}
+
+#[cfg(test)]
+fn sample_agent() -> AgentSettingsSnapshot {
+    AgentSettingsSnapshot {
+        confirms_risky_only: true,
+        connections_allowed: true,
+        spaces: vec![SpaceChoice {
+            id: "space".to_owned(),
+            label: "Space".to_owned(),
+        }],
+        default_space: "space".to_owned(),
+        connect_targets: vec![ConnectTargetRow {
+            target: ConnectTargetKind::CreateAgents {
+                space: "Agents".to_owned(),
+                profile_name: None,
+            },
+            line: "NOCTIS_CONNECT_SPACE=agents".to_owned(),
+        }],
+        connect_target: 0,
+        test_build: true,
+        clients: vec![AgentClientRow {
+            key: "ClaudeCode".to_owned(),
+            title: "Claude Code".to_owned(),
+            location: "~/.claude.json".to_owned(),
+            state: AgentClientState::NotRegistered,
+        }],
+        approved: vec![ApprovedClientRow {
+            key: "k".to_owned(),
+            name: "node".to_owned(),
+            path: "/usr/bin/node".to_owned(),
+            space: "gone".to_owned(),
+            space_label: None,
+        }],
+        prompts: vec![QuickPromptRow {
+            id: "p".to_owned(),
+            name: "Summarize".to_owned(),
+            text: "Summarize this page".to_owned(),
+            target: QuickPromptTarget::Page,
+            delivery: QuickPromptDelivery::Send,
+        }],
+        recipes: vec![RecipeRow {
+            id: "r".to_owned(),
+            name: "Morning".to_owned(),
+            prompt: "News for {topic}".to_owned(),
+            space_label: Some("Space".to_owned()),
+            agent: "Claude Code".to_owned(),
+            schedule: RecipeSchedule::Weekly {
+                weekday_name: "Monday".to_owned(),
+                minute: 540,
+            },
+            asks_variables: true,
+        }],
     }
 }
 
