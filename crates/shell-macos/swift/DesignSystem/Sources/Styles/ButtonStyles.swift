@@ -154,9 +154,10 @@ private struct RowButtonBody: View {
     @Environment(\.isEnabled) private var enabled
     @Environment(\.isFocused) private var focused
     @Environment(\.forcedInteraction) private var forced
+    @Environment(\.rowHover) private var rowHover
 
     var body: some View {
-        let state = InteractionState(hovered: hovered, pressed: configuration.isPressed, focused: focused, enabled: enabled, forced: forced)
+        let state = InteractionState(hovered: hovered && rowHover, pressed: configuration.isPressed, focused: focused, enabled: enabled, forced: forced)
         // Concentric with the panel the row sits in; the row radius when it sits on no panel.
         let shape = ConcentricRectangle(corners: .concentric(minimum: .fixed(Radius.row)), isUniform: true)
         configuration.label

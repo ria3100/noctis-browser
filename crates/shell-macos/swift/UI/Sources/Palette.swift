@@ -109,6 +109,7 @@ struct PaletteScreen: View {
                 }
                 .padding(.horizontal, Spacing.standard)
                 .padding(.bottom, Spacing.standard)
+                .environment(\.rowHover, false)
             }
             if model.snapshot.opensPages {
                 Text(L10n.windowPaletteOpenHint)
