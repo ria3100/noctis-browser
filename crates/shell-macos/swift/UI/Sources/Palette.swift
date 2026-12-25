@@ -18,7 +18,12 @@ extension RustBridge {
 @MainActor @Observable
 final class PaletteModel {
     private(set) var snapshot: PaletteSnapshot
-    var query = ""
+    /// Sent as it changes, so that it reaches Rust before a Return typed right after it.
+    var query = "" {
+        didSet {
+            if query != oldValue { rust.palette(.query(text: query)) }
+        }
+    }
     private(set) var highlighted = 0
     let rust: RustBridge
 
@@ -117,7 +122,6 @@ struct PaletteScreen: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .containerShape(.rounded(Radius.floatingLarge))
         .floatingGlass(.reading, in: .rounded(Radius.floatingLarge))
-        .onChange(of: model.query) { model.rust.palette(.query(text: model.query)) }
     }
 
     @ViewBuilder private func item(_ row: PaletteRow, index: Int) -> some View {
