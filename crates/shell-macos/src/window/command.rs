@@ -89,7 +89,7 @@ pub(crate) fn client_key(client: Client) -> String {
     format!("{client:?}")
 }
 
-fn client(key: &str) -> Option<Client> {
+pub(crate) fn client(key: &str) -> Option<Client> {
     Client::ALL.into_iter().find(|c| client_key(*c) == key)
 }
 

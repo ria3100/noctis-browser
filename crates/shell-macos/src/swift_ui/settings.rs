@@ -91,11 +91,7 @@ pub(crate) fn snapshot(
         }),
         general: general(),
         appearance: AppearanceSnapshot {
-            theme: match Theme::load() {
-                Theme::System => ThemeChoice::System,
-                Theme::Light => ThemeChoice::Light,
-                Theme::Dark => ThemeChoice::Dark,
-            },
+            theme: theme_choice(),
         },
         tabs: tabs(),
         browsing: browsing(),
@@ -202,13 +198,7 @@ fn browsing() -> BrowsingSnapshot {
     let engine = settings::translation_engine();
     let models = engine.agent().map(|kind| (kind, kind.models()));
     BrowsingSnapshot {
-        search_engines: noctis_core::SearchEngine::ALL
-            .iter()
-            .map(|engine| SearchEngineChoice {
-                key: engine.key().to_owned(),
-                name: engine.name().to_owned(),
-            })
-            .collect(),
+        search_engines: search_engine_choices(),
         search_engine: settings::search_engine().key().to_owned(),
         search_suggestions: settings::search_suggestions_enabled(),
         download_folder: objc2_foundation::NSString::from_str(&folder.to_string_lossy())
@@ -312,12 +302,7 @@ fn perform(mtm: MainThreadMarker, controller: &WindowController, action: Action)
         }
         Action::ShowTour => crate::tour::show(mtm, crate::tour::Launch::Later),
         Action::SetTheme { theme } => {
-            let theme = match theme {
-                ThemeChoice::System => Theme::System,
-                ThemeChoice::Light => Theme::Light,
-                ThemeChoice::Dark => Theme::Dark,
-            };
-            crate::window::choose_theme(mtm, theme);
+            set_theme(mtm, &theme);
             refresh_all();
         }
         Action::SetTabSleep { minutes } => {
@@ -378,22 +363,24 @@ fn perform(mtm: MainThreadMarker, controller: &WindowController, action: Action)
         | Action::ShowPermissionsOfSpace { .. }
         | Action::SetSitePermission { .. }
         | Action::ForgetSitePermissions { .. } => perform_permissions(controller, action),
-        // The bridge runs commands in the view's window and answers requests itself.
-        Action::Run { .. } | Action::Answer { .. } | Action::Ping { .. } => {}
+        // The bridge runs commands in the view's window and answers requests itself; the
+        // tour's own actions go to the tour.
+        Action::Run { .. }
+        | Action::Answer { .. }
+        | Action::Ping { .. }
+        | Action::TourContinue
+        | Action::TourBack
+        | Action::TourEnd
+        | Action::TourImport { .. }
+        | Action::TourOpenFullDiskAccess
+        | Action::TourRegisterClient { .. } => {}
     }
 }
 
 fn perform_browsing(controller: &WindowController, action: Action) {
     match action {
         Action::SetSearchEngine { key } => {
-            if let Some(engine) = noctis_core::SearchEngine::ALL
-                .iter()
-                .find(|engine| engine.key() == key)
-            {
-                settings::save_search_engine(*engine);
-                // The new tab page's placeholder names the engine.
-                crate::window::shortcuts_changed();
-            }
+            set_search_engine(&key);
             refresh_all();
         }
         Action::SetSearchSuggestions { on } => {
@@ -436,9 +423,7 @@ fn perform_browsing(controller: &WindowController, action: Action) {
 fn perform_terminal(mtm: MainThreadMarker, action: Action) {
     match action {
         Action::SetTerminalEnabled { on } => {
-            if on || crate::window::terminal_close::terminal_may_turn_off(mtm) {
-                settings::set_terminal_enabled(on);
-            }
+            set_terminal_enabled(mtm, on);
             refresh_all();
         }
         Action::SetTerminalTheme { theme } => {
@@ -580,6 +565,54 @@ fn perform_privacy_and_agent(controller: &WindowController, action: Action) {
 }
 
 /// Sends every open settings screen its current values.
+/// Settings the tour also changes go through these, as the settings screen's do.
+pub(crate) fn set_theme(mtm: MainThreadMarker, theme: &ThemeChoice) {
+    crate::window::choose_theme(
+        mtm,
+        match theme {
+            ThemeChoice::System => Theme::System,
+            ThemeChoice::Light => Theme::Light,
+            ThemeChoice::Dark => Theme::Dark,
+        },
+    );
+}
+
+pub(crate) fn set_search_engine(key: &str) {
+    if let Some(engine) = noctis_core::SearchEngine::ALL
+        .iter()
+        .find(|engine| engine.key() == key)
+    {
+        settings::save_search_engine(*engine);
+        // The new tab page's placeholder names the engine.
+        crate::window::shortcuts_changed();
+    }
+}
+
+/// Turning the terminal off asks first while terminals are running.
+pub(crate) fn set_terminal_enabled(mtm: MainThreadMarker, on: bool) {
+    if on || crate::window::terminal_close::terminal_may_turn_off(mtm) {
+        settings::set_terminal_enabled(on);
+    }
+}
+
+pub(crate) fn theme_choice() -> ThemeChoice {
+    match Theme::load() {
+        Theme::System => ThemeChoice::System,
+        Theme::Light => ThemeChoice::Light,
+        Theme::Dark => ThemeChoice::Dark,
+    }
+}
+
+pub(crate) fn search_engine_choices() -> Vec<SearchEngineChoice> {
+    noctis_core::SearchEngine::ALL
+        .iter()
+        .map(|engine| SearchEngineChoice {
+            key: engine.key().to_owned(),
+            name: engine.name().to_owned(),
+        })
+        .collect()
+}
+
 pub(crate) fn refresh_all() {
     for controller in all_controllers() {
         controller.refresh_swift_settings();

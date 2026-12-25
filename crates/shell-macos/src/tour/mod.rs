@@ -10,6 +10,7 @@
 
 mod pages;
 mod preview;
+mod swift;
 
 use std::cell::{Cell, OnceCell, RefCell};
 
@@ -192,6 +193,11 @@ pub(crate) struct Ivars {
     pub(crate) clients: RefCell<Vec<ClientRow>>,
     /// Set once the window starts closing, so ending happens once.
     ended: Cell<bool>,
+    /// With `NOCTIS_SWIFT_UI=1`, the Swift screen that shows the pages instead of the views
+    /// above, and the state it is drawn from.
+    swift: OnceCell<crate::swift_ui::SwiftView>,
+    found: RefCell<Option<Vec<bool>>>,
+    import_status: RefCell<Option<crate::swift_ui::contract::TourImportStatus>>,
 }
 
 define_class!(
@@ -421,6 +427,15 @@ impl TourController {
         window.setContentView(Some(&root));
         let _ = self.ivars().window.set(window.clone());
 
+        if crate::swift_ui::enabled() && self.build_swift(&root) {
+            detect_agents();
+            self.show_step(debug_first_step());
+            window.center();
+            window.makeKeyAndOrderFront(None);
+            window.makeFirstResponder(Some(&root));
+            NSApplication::sharedApplication(mtm).activate();
+            return;
+        }
         self.make_dots(&root);
         let page_frame = NSRect::new(
             NSPoint::new(0.0, TOP_HEIGHT),
@@ -440,11 +455,7 @@ impl TourController {
         self.make_bar(&root);
         detect_agents();
 
-        let first_step = std::env::var(DEBUG_TOUR_ENV)
-            .ok()
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(0);
-        self.show_step(first_step);
+        self.show_step(debug_first_step());
         window.center();
         window.makeKeyAndOrderFront(None);
         window.makeFirstResponder(Some(&root));
@@ -552,6 +563,10 @@ impl TourController {
             return;
         };
         let previous = ivars.step.replace(index);
+        if ivars.swift.get().is_some() {
+            self.update_swift();
+            return;
+        }
         let pages = ivars.pages.borrow();
         for (i, page) in pages.iter().enumerate() {
             page.setHidden(i != index);
@@ -580,6 +595,14 @@ impl TourController {
     pub(crate) fn window(&self) -> Option<Retained<NSWindow>> {
         self.ivars().window.get().cloned()
     }
+}
+
+/// The step `NOCTIS_DEBUG_TOUR` names, or the welcome page.
+fn debug_first_step() -> usize {
+    std::env::var(DEBUG_TOUR_ENV)
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0)
 }
 
 /// Whether "Use terminal" was ever saved (it is on when unset).

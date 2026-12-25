@@ -427,6 +427,44 @@ contract! {
         has_options: bool,
     }
 
+    struct TourImportSource {
+        name: String,
+    }
+
+    /// A chat agent and whether its program was found; None while still looking.
+    struct TourChatAgent {
+        title: String,
+        found: Option<bool>,
+    }
+
+    struct TourClient {
+        key: String,
+        title: String,
+        location: String,
+        registered: bool,
+    }
+
+    /// The tour's step and the values its controls show. Import summaries and failures come as
+    /// text made by the importer, which settings share.
+    struct TourSnapshot {
+        /// Shown instead of the first browser window.
+        first: bool,
+        step: u32,
+        steps: u32,
+        sources: Vec<TourImportSource>,
+        /// The profiles to import into, when there are several.
+        profiles: Vec<String>,
+        import_status: Option<TourImportStatus>,
+        theme: ThemeChoice,
+        engines: Vec<SearchEngineChoice>,
+        engine: String,
+        content_blocking: bool,
+        cookie_consent: bool,
+        chat_agents: Vec<TourChatAgent>,
+        clients: Vec<TourClient>,
+        terminal_enabled: bool,
+    }
+
     struct PermissionDefaultRow {
         permission: PermissionKind,
         deny: bool,
@@ -541,6 +579,12 @@ contract! {
         Privacy,
         Extensions,
         SitePermissions,
+    }
+
+    enum TourImportStatus {
+        Importing,
+        Done { browser: String, summary: String },
+        Failed { message: String, needs_permission: bool },
     }
 
     enum PermissionKind {
@@ -664,6 +708,13 @@ contract! {
         SetAgentDefaultSpace { space: String },
         AddQuickPrompt,
         AddRecipe,
+        TourContinue,
+        TourBack,
+        TourEnd,
+        /// Imports from source `source` into profile `profile` (indices into the snapshot).
+        TourImport { source: u32, profile: u32 },
+        TourOpenFullDiskAccess,
+        TourRegisterClient { client: String },
         SetPermissionDefault { permission: PermissionKind, deny: bool },
         ShowPermissionsOfSpace { space: String },
         /// Changes one decision of `origin` in `space` (agent actions) or its profile.

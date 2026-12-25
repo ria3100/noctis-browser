@@ -354,6 +354,72 @@ nonisolated public struct ExtensionRow: Codable, Hashable, Sendable {
     }
 }
 
+nonisolated public struct TourImportSource: Codable, Hashable, Sendable {
+    public var name: String
+
+    public init(name: String) {
+        self.name = name
+    }
+}
+
+nonisolated public struct TourChatAgent: Codable, Hashable, Sendable {
+    public var title: String
+    public var found: Bool?
+
+    public init(title: String, found: Bool?) {
+        self.title = title
+        self.found = found
+    }
+}
+
+nonisolated public struct TourClient: Codable, Hashable, Sendable {
+    public var key: String
+    public var title: String
+    public var location: String
+    public var registered: Bool
+
+    public init(key: String, title: String, location: String, registered: Bool) {
+        self.key = key
+        self.title = title
+        self.location = location
+        self.registered = registered
+    }
+}
+
+nonisolated public struct TourSnapshot: Codable, Hashable, Sendable {
+    public var first: Bool
+    public var step: UInt32
+    public var steps: UInt32
+    public var sources: [TourImportSource]
+    public var profiles: [String]
+    public var importStatus: TourImportStatus?
+    public var theme: ThemeChoice
+    public var engines: [SearchEngineChoice]
+    public var engine: String
+    public var contentBlocking: Bool
+    public var cookieConsent: Bool
+    public var chatAgents: [TourChatAgent]
+    public var clients: [TourClient]
+    public var terminalEnabled: Bool
+
+    public init(first: Bool, step: UInt32, steps: UInt32, sources: [TourImportSource], profiles: [String], importStatus: TourImportStatus?, theme: ThemeChoice, engines: [SearchEngineChoice], engine: String, contentBlocking: Bool, cookieConsent: Bool, chatAgents: [TourChatAgent], clients: [TourClient], terminalEnabled: Bool) {
+        self.first = first
+        self.step = step
+        self.steps = steps
+        self.sources = sources
+        self.profiles = profiles
+        self.importStatus = importStatus
+        self.theme = theme
+        self.engines = engines
+        self.engine = engine
+        self.contentBlocking = contentBlocking
+        self.cookieConsent = cookieConsent
+        self.chatAgents = chatAgents
+        self.clients = clients
+        self.terminalEnabled = terminalEnabled
+    }
+}
+
 nonisolated public struct PermissionDefaultRow: Codable, Hashable, Sendable {
     public var permission: PermissionKind
     public var deny: Bool
@@ -727,6 +793,46 @@ nonisolated public enum SettingsPane: Codable, Hashable, Sendable {
             try container.encode("extensions", forKey: .type)
         case .sitePermissions:
             try container.encode("sitePermissions", forKey: .type)
+        }
+    }
+}
+
+nonisolated public enum TourImportStatus: Codable, Hashable, Sendable {
+    case importing
+    case done(browser: String, summary: String)
+    case failed(message: String, needsPermission: Bool)
+
+    private enum CodingKeys: String, CodingKey {
+        case type, browser, message, needsPermission, summary
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .type) {
+        case "importing":
+            self = .importing
+        case "done":
+            self = .done(browser: try container.decode(String.self, forKey: .browser), summary: try container.decode(String.self, forKey: .summary))
+        case "failed":
+            self = .failed(message: try container.decode(String.self, forKey: .message), needsPermission: try container.decode(Bool.self, forKey: .needsPermission))
+        case let other:
+            throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .importing:
+            try container.encode("importing", forKey: .type)
+        case let .done(browser, summary):
+            try container.encode("done", forKey: .type)
+            try container.encode(browser, forKey: .browser)
+            try container.encode(summary, forKey: .summary)
+        case let .failed(message, needsPermission):
+            try container.encode("failed", forKey: .type)
+            try container.encode(message, forKey: .message)
+            try container.encode(needsPermission, forKey: .needsPermission)
         }
     }
 }
@@ -1225,6 +1331,12 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
     case setAgentDefaultSpace(space: String)
     case addQuickPrompt
     case addRecipe
+    case tourContinue
+    case tourBack
+    case tourEnd
+    case tourImport(source: UInt32, profile: UInt32)
+    case tourOpenFullDiskAccess
+    case tourRegisterClient(client: String)
     case setPermissionDefault(permission: PermissionKind, deny: Bool)
     case showPermissionsOfSpace(space: String)
     case setSitePermission(space: String, origin: String, permission: PermissionKind, choice: PermissionChoice)
@@ -1251,7 +1363,7 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
     case ping(sequence: UInt64)
 
     private enum CodingKeys: String, CodingKey {
-        case type, choice, code, command, deny, domain, engine, family, host, id, key, limited, megabytes, minutes, name, on, origin, pane, path, permission, points, profile, request, sequence, space, theme, zoom
+        case type, choice, client, code, command, deny, domain, engine, family, host, id, key, limited, megabytes, minutes, name, on, origin, pane, path, permission, points, profile, request, sequence, source, space, theme, zoom
     }
 
     public init(from decoder: any Decoder) throws {
@@ -1329,6 +1441,18 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
             self = .addQuickPrompt
         case "addRecipe":
             self = .addRecipe
+        case "tourContinue":
+            self = .tourContinue
+        case "tourBack":
+            self = .tourBack
+        case "tourEnd":
+            self = .tourEnd
+        case "tourImport":
+            self = .tourImport(source: try container.decode(UInt32.self, forKey: .source), profile: try container.decode(UInt32.self, forKey: .profile))
+        case "tourOpenFullDiskAccess":
+            self = .tourOpenFullDiskAccess
+        case "tourRegisterClient":
+            self = .tourRegisterClient(client: try container.decode(String.self, forKey: .client))
         case "setPermissionDefault":
             self = .setPermissionDefault(permission: try container.decode(PermissionKind.self, forKey: .permission), deny: try container.decode(Bool.self, forKey: .deny))
         case "showPermissionsOfSpace":
@@ -1487,6 +1611,21 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
             try container.encode("addQuickPrompt", forKey: .type)
         case .addRecipe:
             try container.encode("addRecipe", forKey: .type)
+        case .tourContinue:
+            try container.encode("tourContinue", forKey: .type)
+        case .tourBack:
+            try container.encode("tourBack", forKey: .type)
+        case .tourEnd:
+            try container.encode("tourEnd", forKey: .type)
+        case let .tourImport(source, profile):
+            try container.encode("tourImport", forKey: .type)
+            try container.encode(source, forKey: .source)
+            try container.encode(profile, forKey: .profile)
+        case .tourOpenFullDiskAccess:
+            try container.encode("tourOpenFullDiskAccess", forKey: .type)
+        case let .tourRegisterClient(client):
+            try container.encode("tourRegisterClient", forKey: .type)
+            try container.encode(client, forKey: .client)
         case let .setPermissionDefault(permission, deny):
             try container.encode("setPermissionDefault", forKey: .type)
             try container.encode(permission, forKey: .permission)

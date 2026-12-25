@@ -83,6 +83,11 @@ impl CommandOwner {
         }))
     }
 
+    /// For screens outside a browser window (the tour), which run no commands.
+    pub(crate) fn nowhere() -> Self {
+        Self(Rc::new(|_| {}))
+    }
+
     /// For tests: commands go to `run`.
     #[cfg(test)]
     fn new(run: impl Fn(Command) + 'static) -> Self {
@@ -278,6 +283,7 @@ mod ffi {
             json: *const u8,
             len: usize,
         ) -> *mut c_void;
+        pub(super) fn noctis_ui_tour_view(view: u64, json: *const u8, len: usize) -> *mut c_void;
         pub(super) fn noctis_ui_update(host: *mut c_void, json: *const u8, len: usize);
         #[cfg(test)]
         pub(super) fn noctis_ui_ping(view: u64, json: *const u8, len: usize);
@@ -321,6 +327,15 @@ impl SwiftView {
 }
 
 /// Makes a view from a Swift constructor taking a view id and a JSON snapshot.
+/// Makes the tour screen; `handler` gets its actions.
+pub(crate) fn make_tour_view(
+    snapshot: &contract::TourSnapshot,
+    handler: impl Fn(Action) + 'static,
+) -> Option<SwiftView> {
+    let id = register_view(CommandOwner::nowhere(), handler);
+    make_view(id, snapshot, ffi::noctis_ui_tour_view)
+}
+
 fn make_view(
     id: ViewId,
     snapshot: &impl serde::Serialize,

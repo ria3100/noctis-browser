@@ -715,6 +715,11 @@ impl TourController {
     }
 
     pub(super) fn show_agents_found(&self, found: &[bool]) {
+        if self.ivars().swift.get().is_some() {
+            self.ivars().found.replace(Some(found.to_vec()));
+            self.update_swift();
+            return;
+        }
         for (status, found) in self.ivars().agent_status.borrow().iter().zip(found) {
             let (text, color) = if *found {
                 (tr!("tour-agent-found"), color::success())
@@ -760,6 +765,7 @@ impl TourController {
         };
         let result = client_config::register(client);
         self.refresh_clients();
+        self.update_swift();
         crate::window::agent_client_settings::refresh();
         if let Err(error) = result
             && let Some(window) = self.window()
