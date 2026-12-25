@@ -515,6 +515,7 @@ mod tests {
     /// (each a nested run loop in its own mode) runs inside it, in order and once.
     #[test]
     fn work_goes_on_inside_nested_run_loops() {
+        const IDLE_TICK: f64 = 0.02;
         use objc2_core_foundation::CFString;
         use objc2_foundation::{NSDate, NSDefaultRunLoopMode, NSRunLoop, NSString, NSTimer};
         fn run(mode: &NSString, seconds: f64) {
@@ -523,11 +524,12 @@ mod tests {
         }
         let run_loop = CFRunLoop::current().unwrap();
         let modes = ["NSModalPanelRunLoopMode", "NSEventTrackingRunLoopMode"];
-        // A timer that never fires keeps each mode from being empty, as AppKit's sources do;
-        // a nested run in an empty mode would return at once.
+        // A timer that does nothing keeps each mode from being empty, as AppKit's sources do (a
+        // nested run in an empty mode would return at once), and wakes the loop often enough
+        // that each run notices its deadline.
         let idle = RcBlock::new(|_: std::ptr::NonNull<NSTimer>| {});
         // SAFETY: A block taking the timer.
-        let timer = unsafe { NSTimer::timerWithTimeInterval_repeats_block(1e6, false, &idle) };
+        let timer = unsafe { NSTimer::timerWithTimeInterval_repeats_block(IDLE_TICK, true, &idle) };
         for mode in modes {
             // AppKit adds its modes to the main run loop's common modes.
             run_loop.add_common_mode(Some(&CFString::from_static_str(mode)));
