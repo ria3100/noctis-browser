@@ -49,9 +49,9 @@ private struct FloatingGlassModifier<S: Shape>: ViewModifier {
             }
             .glassEffect(glass, in: shape)
             .overlay {
-                // Glass has no edge of its own against a similar page; Increase Contrast and
-                // Reduce Transparency draw one.
-                if isActive, increased || reduceTransparency {
+                // Glass has no edge of its own against a similar page, which in light is most
+                // pages; Increase Contrast and Reduce Transparency draw one in both themes.
+                if isActive, increased || reduceTransparency || scheme == .light {
                     shape.stroke(Fill.border, lineWidth: 1).allowsHitTesting(false)
                 }
             }
