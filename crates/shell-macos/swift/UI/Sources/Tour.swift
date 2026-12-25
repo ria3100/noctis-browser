@@ -476,6 +476,8 @@ private struct AgentsPage: View {
                         }
                     }
                 }
+                // Each column reads through before the next.
+                .accessibilityElement(children: .contain)
                 FormSection(L10n.tourAgentsExternal) {
                     ForEach(snapshot.clients, id: \.key) { client in
                         SettingsRow(
@@ -492,6 +494,7 @@ private struct AgentsPage: View {
                         }
                     }
                 }
+                .accessibilityElement(children: .contain)
             }
         }
     }

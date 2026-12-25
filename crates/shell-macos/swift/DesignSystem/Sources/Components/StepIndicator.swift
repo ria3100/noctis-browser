@@ -28,5 +28,6 @@ public struct StepIndicator: View {
         .animation(.fade, value: current)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
+        .accessibilityAddTraits(.isStaticText)
     }
 }
