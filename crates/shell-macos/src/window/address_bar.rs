@@ -245,14 +245,14 @@ pub(crate) const BOOKMARK_BUTTON_INSET: f64 = spacing::SMALL;
 const TRAILING_BUTTON_SPACING: f64 = spacing::SMALL;
 
 /// Shown only on pages with a password field.
-const PASSWORD_SYMBOL: &str = "key";
+pub(super) const PASSWORD_SYMBOL: &str = "key";
 
 /// Tinted with the accent color while translated.
-const TRANSLATE_SYMBOL: &str = "translate";
+pub(super) const TRANSLATE_SYMBOL: &str = "translate";
 
 /// Ad blocking active / disabled for this site.
-const BLOCKER_ON_SYMBOL: &str = "shield.lefthalf.filled";
-const BLOCKER_OFF_SYMBOL: &str = "shield.slash";
+pub(super) const BLOCKER_ON_SYMBOL: &str = "shield.lefthalf.filled";
+pub(super) const BLOCKER_OFF_SYMBOL: &str = "shield.slash";
 
 impl WindowController {
     fn make_address_field(&self) -> Retained<NSTextField> {
@@ -408,6 +408,17 @@ impl WindowController {
             address_bar.setPlaceholderString(Some(&NSString::from_str(&tr!(
                 "window-address-placeholder-private"
             ))));
+        }
+        if self.add_swift_address_content(&address_box, &address_bar) {
+            address_box
+                .heightAnchor()
+                .constraintEqualToConstant(ADDRESS_BAR_HEIGHT)
+                .setActive(true);
+            let holder = self.make_address_holder(&address_box);
+            let _ = ivars.address_holder.set(holder);
+            let _ = ivars.address_box.set(address_box);
+            let _ = ivars.address_bar.set(address_bar);
+            return;
         }
         let content = AddressBarContent::new(mtm);
         address_box.setContentView(Some(&content));

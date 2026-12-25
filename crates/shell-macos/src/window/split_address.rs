@@ -276,7 +276,8 @@ impl WindowController {
     /// Syncs per-page buttons with history and loading state; hides the toolbar's
     /// back/forward/reload during Split View.
     fn refresh_pane_buttons(&self, holder: &AddressHolder, split: bool) {
-        if let Some(stack) = self.ivars().navigation_stack.get() {
+        if self.set_swift_navigation_split(split) {
+        } else if let Some(stack) = self.ivars().navigation_stack.get() {
             // The first item is the sidebar button, which stays.
             for button in stack.arrangedSubviews().iter().skip(1) {
                 button.setHidden(split);
@@ -370,19 +371,26 @@ impl WindowController {
             let frame = view.convertRect_toView(view.bounds(), None);
             (frame.origin.x, frame.origin.x + frame.size.width)
         };
+        let (navigation, chat): (Option<Retained<NSView>>, Option<Retained<NSView>>) = match self
+            .swift_toolbar_edges()
+        {
+            Some((navigation, chat)) => (Some(navigation), chat),
+            None => (
+                self.ivars()
+                    .navigation_stack
+                    .get()
+                    .map(|stack| Retained::into_super(stack.clone())),
+                self.ivars().chat_button.get().map(|button| {
+                    Retained::into_super(Retained::into_super(Retained::into_super(button.clone())))
+                }),
+            ),
+        };
         // During Split View only the sidebar button remains on the left.
-        let start = self
-            .ivars()
-            .navigation_stack
-            .get()
-            .map_or(0.0, |stack| edges(stack).0 + TOOLBAR_BUTTON_SIZE);
-        let end = self
-            .ivars()
-            .chat_button
-            .get()
-            .filter(|button| button.window().is_some())
-            .map_or(window_width - TOOLBAR_TRAILING_RESERVE, |button| {
-                edges(button).0
+        let start = navigation.map_or(0.0, |view| edges(&view).0 + TOOLBAR_BUTTON_SIZE);
+        let end = chat
+            .filter(|view| view.window().is_some())
+            .map_or(window_width - TOOLBAR_TRAILING_RESERVE, |view| {
+                edges(&view).0
             });
         (
             start + SPLIT_ADDRESS_BUTTON_MARGIN,

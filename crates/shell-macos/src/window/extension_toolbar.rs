@@ -25,7 +25,7 @@ use crate::ui::tokens::spacing;
 
 pub(crate) const ITEM_EXTENSIONS: &str = "noctis.extensions";
 
-const EXTENSIONS_SYMBOL: &str = "puzzlepiece.extension";
+pub(super) const EXTENSIONS_SYMBOL: &str = "puzzlepiece.extension";
 /// While an extension limited to allowed sites asks for the current site.
 const EXTENSIONS_WANT_SITE_SYMBOL: &str = "puzzlepiece.extension.fill";
 
@@ -74,13 +74,16 @@ impl WindowController {
     }
 
     /// Extensions enabled for the current tab, in install order.
-    fn current_extensions(&self) -> Vec<(Installed, Retained<WKWebExtensionContext>)> {
+    pub(super) fn current_extensions(&self) -> Vec<(Installed, Retained<WKWebExtensionContext>)> {
         crate::space::data_scope(&self.current_scope())
             .map_or_default(|scope| extensions::contexts(&scope))
     }
 
     /// The extension's action icon for the current tab.
-    fn extension_icon(&self, context: &WKWebExtensionContext) -> Option<Retained<NSImage>> {
+    pub(super) fn extension_icon(
+        &self,
+        context: &WKWebExtensionContext,
+    ) -> Option<Retained<NSImage>> {
         let size = NSSize::new(EXTENSION_ICON_SIZE, EXTENSION_ICON_SIZE);
         let tab = self.active_tab().map(tab_object);
         // SAFETY: Only reads values from a loaded context.
@@ -109,8 +112,37 @@ impl WindowController {
         }
     }
 
+    /// An extension button's tooltip: its name, with its badge.
+    pub(super) fn extension_tooltip(&self, context: &WKWebExtensionContext) -> String {
+        let (name, badge) = self.extension_label(context);
+        if badge.is_empty() {
+            name
+        } else {
+            tr!(
+                "extensions-label-badge",
+                name = name.as_str(),
+                badge = badge.as_str()
+            )
+        }
+    }
+
+    /// The puzzle button's symbol and label: filled while an extension asks for the site.
+    pub(super) fn extensions_menu_symbol(&self) -> (&'static str, String) {
+        if self.any_extension_wants_site() {
+            (
+                EXTENSIONS_WANT_SITE_SYMBOL,
+                tr!("extensions-toolbar-wants-site"),
+            )
+        } else {
+            (EXTENSIONS_SYMBOL, tr!("extensions-toolbar"))
+        }
+    }
+
     /// Rebuilds the extension buttons for the current space.
     pub(crate) fn refresh_extension_buttons(&self) {
+        if self.refresh_swift_extension_buttons() {
+            return;
+        }
         let (Some(stack), Some(menu_button)) = (
             self.ivars().extensions_stack.get(),
             self.ivars().extensions_button.get(),
@@ -132,16 +164,7 @@ impl WindowController {
             if !entry.pinned {
                 continue;
             }
-            let (name, badge) = self.extension_label(context);
-            let tip = if badge.is_empty() {
-                name.clone()
-            } else {
-                tr!(
-                    "extensions-label-badge",
-                    name = name.as_str(),
-                    badge = badge.as_str()
-                )
-            };
+            let tip = self.extension_tooltip(context);
             let button = toolbar_button(
                 self.mtm(),
                 ITEM_EXTENSIONS,
@@ -193,20 +216,13 @@ impl WindowController {
 
     /// Fills the puzzle button while an extension asks for the active site.
     pub(crate) fn refresh_extension_site_mark(&self) {
+        if self.refresh_swift_extension_buttons() {
+            return;
+        }
         let Some(button) = self.ivars().extensions_button.get() else {
             return;
         };
-        let wanting = self.any_extension_wants_site();
-        let label = if wanting {
-            tr!("extensions-toolbar-wants-site")
-        } else {
-            tr!("extensions-toolbar")
-        };
-        let symbol = if wanting {
-            EXTENSIONS_WANT_SITE_SYMBOL
-        } else {
-            EXTENSIONS_SYMBOL
-        };
+        let (symbol, label) = self.extensions_menu_symbol();
         button.setImage(toolbar_symbol(symbol, &label).as_deref());
         button.setToolTip(Some(&NSString::from_str(&label)));
     }
@@ -342,19 +358,20 @@ impl WindowController {
 
     /// Shows the extension popup under its toolbar button, or under the puzzle button.
     pub(crate) fn present_extension_popup(&self, action: &WKWebExtensionAction, id: &str) {
-        let anchor: Option<Retained<NSView>> = self
-            .ivars()
-            .extension_buttons
-            .borrow()
-            .iter()
-            .find(|(button_id, _)| button_id == id)
-            .map(|(_, button)| Retained::into_super(Retained::into_super(button.clone())))
-            .or_else(|| {
-                self.ivars()
-                    .extensions_button
-                    .get()
-                    .map(|b| Retained::into_super(Retained::into_super(b.clone())))
-            });
+        let anchor: Option<Retained<NSView>> = self.swift_extension_anchor(id).or_else(|| {
+            self.ivars()
+                .extension_buttons
+                .borrow()
+                .iter()
+                .find(|(button_id, _)| button_id == id)
+                .map(|(_, button)| Retained::into_super(Retained::into_super(button.clone())))
+                .or_else(|| {
+                    self.ivars()
+                        .extensions_button
+                        .get()
+                        .map(|b| Retained::into_super(Retained::into_super(b.clone())))
+                })
+        });
         // SAFETY: Only fetches the popover WebKit prepared.
         let popover = unsafe { action.popupPopover() };
         let (Some(anchor), Some(popover)) = (anchor, popover) else {

@@ -694,6 +694,42 @@ contract! {
         gap: bool,
         drags: bool,
     }
+
+    /// A row of toolbar buttons (one toolbar item).
+    struct ToolbarButtons {
+        buttons: Vec<ToolbarButton>,
+        /// Between buttons, unless a button sets its own `space_after`.
+        spacing: f64,
+    }
+
+    /// A toolbar button: an SF Symbol (`symbol`) or an image (`icon`, PNG in base64, not
+    /// tinted). `label` is what VoiceOver reads, `tooltip` the tooltip.
+    struct ToolbarButton {
+        id: String,
+        symbol: Option<String>,
+        icon: Option<String>,
+        label: String,
+        tooltip: String,
+        enabled: bool,
+        on: bool,
+        hidden: bool,
+        space_after: Option<f64>,
+    }
+
+    /// The address bar's content around its text field: the lock (`security`) and the buttons
+    /// at the trailing end, in order.
+    struct AddressBar {
+        security: Option<AddressIcon>,
+        buttons: Vec<AddressIcon>,
+    }
+
+    struct AddressIcon {
+        id: String,
+        symbol: String,
+        label: String,
+        tooltip: String,
+        tint: AddressTint,
+    }
     }
 
     enums {
@@ -1039,6 +1075,18 @@ contract! {
         MoveSpace { space: String, position: u32, order: Vec<String> },
     }
 
+    enum AddressTint {
+        Secondary,
+        Text,
+        Accent,
+        Yellow,
+    }
+
+    enum ToolbarAction {
+        /// The button `id` at `x`, `width` in its view (top-left origin) was clicked.
+        Press { id: String, x: f64, width: f64 },
+    }
+
     /// What the user did in a Swift screen.
     enum Action {
         SelectSettingsPane { pane: SettingsPane },
@@ -1121,6 +1169,8 @@ contract! {
         Ping { sequence: u64 },
         /// An action of a window's row of space dots.
         SpaceStrip { action: SpaceStripAction },
+        /// A toolbar or address bar button was clicked.
+        Toolbar { action: ToolbarAction },
     }
     }
 }

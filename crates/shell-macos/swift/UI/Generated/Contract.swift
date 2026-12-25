@@ -760,6 +760,66 @@ nonisolated public struct StripDot: Codable, Hashable, Sendable {
     }
 }
 
+nonisolated public struct ToolbarButtons: Codable, Hashable, Sendable {
+    public var buttons: [ToolbarButton]
+    public var spacing: Double
+
+    public init(buttons: [ToolbarButton], spacing: Double) {
+        self.buttons = buttons
+        self.spacing = spacing
+    }
+}
+
+nonisolated public struct ToolbarButton: Codable, Hashable, Sendable {
+    public var id: String
+    public var symbol: String?
+    public var icon: String?
+    public var label: String
+    public var tooltip: String
+    public var enabled: Bool
+    public var on: Bool
+    public var hidden: Bool
+    public var spaceAfter: Double?
+
+    public init(id: String, symbol: String?, icon: String?, label: String, tooltip: String, enabled: Bool, on: Bool, hidden: Bool, spaceAfter: Double?) {
+        self.id = id
+        self.symbol = symbol
+        self.icon = icon
+        self.label = label
+        self.tooltip = tooltip
+        self.enabled = enabled
+        self.on = on
+        self.hidden = hidden
+        self.spaceAfter = spaceAfter
+    }
+}
+
+nonisolated public struct AddressBar: Codable, Hashable, Sendable {
+    public var security: AddressIcon?
+    public var buttons: [AddressIcon]
+
+    public init(security: AddressIcon?, buttons: [AddressIcon]) {
+        self.security = security
+        self.buttons = buttons
+    }
+}
+
+nonisolated public struct AddressIcon: Codable, Hashable, Sendable {
+    public var id: String
+    public var symbol: String
+    public var label: String
+    public var tooltip: String
+    public var tint: AddressTint
+
+    public init(id: String, symbol: String, label: String, tooltip: String, tint: AddressTint) {
+        self.id = id
+        self.symbol = symbol
+        self.label = label
+        self.tooltip = tooltip
+        self.tint = tint
+    }
+}
+
 nonisolated public enum SheetItem: Codable, Hashable, Sendable {
     case field(label: String, text: String, placeholder: String, secure: Bool, titled: Bool, autofill: String)
     case choice(label: String, options: [String], selected: UInt32, titled: Bool)
@@ -2315,6 +2375,76 @@ nonisolated public enum SpaceStripAction: Codable, Hashable, Sendable {
     }
 }
 
+nonisolated public enum AddressTint: Codable, Hashable, Sendable {
+    case secondary
+    case text
+    case accent
+    case yellow
+
+    private enum CodingKeys: String, CodingKey {
+        case type
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .type) {
+        case "secondary":
+            self = .secondary
+        case "text":
+            self = .text
+        case "accent":
+            self = .accent
+        case "yellow":
+            self = .yellow
+        case let other:
+            throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .secondary:
+            try container.encode("secondary", forKey: .type)
+        case .text:
+            try container.encode("text", forKey: .type)
+        case .accent:
+            try container.encode("accent", forKey: .type)
+        case .yellow:
+            try container.encode("yellow", forKey: .type)
+        }
+    }
+}
+
+nonisolated public enum ToolbarAction: Codable, Hashable, Sendable {
+    case press(id: String, x: Double, width: Double)
+
+    private enum CodingKeys: String, CodingKey {
+        case type, id, width, x
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .type) {
+        case "press":
+            self = .press(id: try container.decode(String.self, forKey: .id), x: try container.decode(Double.self, forKey: .x), width: try container.decode(Double.self, forKey: .width))
+        case let other:
+            throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .press(id, x, width):
+            try container.encode("press", forKey: .type)
+            try container.encode(id, forKey: .id)
+            try container.encode(x, forKey: .x)
+            try container.encode(width, forKey: .width)
+        }
+    }
+}
+
 nonisolated public enum Action: Codable, Hashable, Sendable {
     case selectSettingsPane(pane: SettingsPane)
     case closeSettings
@@ -2386,6 +2516,7 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
     case answer(request: UInt64, choice: UInt32, values: [String])
     case ping(sequence: UInt64)
     case spaceStrip(action: SpaceStripAction)
+    case toolbar(action: ToolbarAction)
 
     private enum CodingKeys: String, CodingKey {
         case type, action, choice, client, code, command, deny, domain, engine, family, host, id, key, limited, megabytes, minutes, name, on, origin, pane, path, permission, points, profile, request, sequence, source, space, theme, values, zoom
@@ -2534,6 +2665,8 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
             self = .ping(sequence: try container.decode(UInt64.self, forKey: .sequence))
         case "spaceStrip":
             self = .spaceStrip(action: try container.decode(SpaceStripAction.self, forKey: .action))
+        case "toolbar":
+            self = .toolbar(action: try container.decode(ToolbarAction.self, forKey: .action))
         case let other:
             throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
         }
@@ -2749,6 +2882,9 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
             try container.encode(sequence, forKey: .sequence)
         case let .spaceStrip(action):
             try container.encode("spaceStrip", forKey: .type)
+            try container.encode(action, forKey: .action)
+        case let .toolbar(action):
+            try container.encode("toolbar", forKey: .type)
             try container.encode(action, forKey: .action)
         }
     }

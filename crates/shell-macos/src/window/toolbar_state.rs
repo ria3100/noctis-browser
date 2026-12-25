@@ -102,14 +102,22 @@ impl WindowController {
         {
             self.draw_bookmark_button(snapshot.bookmark);
         }
+        self.draw_swift_address_bar(&snapshot);
         *self.ivars().toolbar_shown.borrow_mut() = Some(ToolbarShown { seq, snapshot });
     }
 
     /// Records a part drawn on its own (outside `draw_toolbar`), so the next diff compares with
     /// what is on screen.
     pub(super) fn note_toolbar_drawn(&self, update: impl FnOnce(&mut ToolbarSnapshot)) {
-        if let Some(shown) = self.ivars().toolbar_shown.borrow_mut().as_mut() {
-            update(&mut shown.snapshot);
+        let snapshot = {
+            let mut shown = self.ivars().toolbar_shown.borrow_mut();
+            shown.as_mut().map(|shown| {
+                update(&mut shown.snapshot);
+                shown.snapshot.clone()
+            })
+        };
+        if let Some(snapshot) = snapshot {
+            self.draw_swift_address_bar(&snapshot);
         }
     }
 }
