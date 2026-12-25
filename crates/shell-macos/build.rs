@@ -17,14 +17,39 @@ const SWIFT_TARGET: &str = "arm64-apple-macos26.0";
 
 fn main() {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let plist = manifest.join("Info.plist");
-    println!("cargo:rerun-if-changed={}", plist.display());
+    let plist = embedded_info_plist(manifest);
     println!(
         "cargo:rustc-link-arg-bins=-Wl,-sectcreate,__TEXT,__info_plist,{}",
         plist.display()
     );
     build_swift(manifest);
     list_locales(manifest);
+}
+
+/// Info.plist, with `NOCTIS_BUNDLE_ID` (set by `scripts/bundle.sh --test`) as the bundle ID if set.
+fn embedded_info_plist(manifest: &Path) -> std::path::PathBuf {
+    let plist = manifest.join("Info.plist");
+    println!("cargo:rerun-if-changed={}", plist.display());
+    println!("cargo:rerun-if-env-changed=NOCTIS_BUNDLE_ID");
+    let Ok(id) = std::env::var("NOCTIS_BUNDLE_ID") else {
+        return plist;
+    };
+    assert!(
+        !id.is_empty()
+            && id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-'),
+        "NOCTIS_BUNDLE_ID is not a bundle ID: {id}"
+    );
+    let text = std::fs::read_to_string(&plist).expect("Info.plist is readable");
+    let text = text.replacen(
+        "<dict>",
+        &format!("<dict>\n\t<key>CFBundleIdentifier</key>\n\t<string>{id}</string>"),
+        1,
+    );
+    let out = Path::new(&std::env::var("OUT_DIR").expect("cargo sets OUT_DIR")).join("Info.plist");
+    std::fs::write(&out, text).expect("OUT_DIR is writable");
+    out
 }
 
 /// Writes `$OUT_DIR/locales.rs`: for each language directory, its `.ftl` files as `include_str!`.
