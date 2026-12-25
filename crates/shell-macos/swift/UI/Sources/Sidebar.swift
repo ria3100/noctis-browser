@@ -420,16 +420,22 @@ private extension View {
     }
 }
 
-/// A press that acts when the button goes down, as AppKit rows do; ⌃-click is left for the menu.
-private struct PressGesture: Gesture {
+/// A press that acts once when the button goes down, as AppKit rows do; ⌃-click is left for the
+/// menu.
+private struct PressModifier: ViewModifier {
     let action: () -> Void
+    @GestureState private var pressed = false
 
-    var body: some Gesture {
-        DragGesture(minimumDistance: 0)
-            .onChanged { value in
-                guard value.translation == .zero, !NSEvent.modifierFlags.contains(.control) else { return }
-                action()
-            }
+    func body(content: Content) -> some View {
+        content.gesture(
+            DragGesture(minimumDistance: 0)
+                .updating($pressed) { _, pressed, _ in
+                    guard !pressed else { return }
+                    pressed = true
+                    guard !NSEvent.modifierFlags.contains(.control) else { return }
+                    action()
+                }
+        )
     }
 }
 
@@ -446,6 +452,10 @@ private struct SidebarInk: ViewModifier {
 private extension View {
     func sidebarInk() -> some View {
         modifier(SidebarInk())
+    }
+
+    func onPress(_ action: @escaping () -> Void) -> some View {
+        modifier(PressModifier(action: action))
     }
 }
 
@@ -466,7 +476,7 @@ private struct TabRow: View {
         ZStack(alignment: .leading) {
             Color.clear
                 .contentShape(Rectangle())
-                .gesture(PressGesture { model.rust.sidebar(.selectTab(id: content.id)) })
+                .onPress { model.rust.sidebar(.selectTab(id: content.id)) }
             HStack(spacing: SidebarLayout.titleGap) {
                 favicon(content)
                 if !compact {
@@ -815,7 +825,7 @@ private struct HeaderRowLayout<Icon: View, Title: View, Detail: View>: View {
         .contentShape(Rectangle())
         .rowFill(hovered: state.hovered)
         .clipped()
-        .gesture(PressGesture(action: toggle))
+        .onPress(toggle)
         .accessibilityElement(children: .ignore)
         .accessibilityHint(collapsed ? SidebarText.expand : SidebarText.collapse)
         .accessibilityAddTraits(.isButton)
