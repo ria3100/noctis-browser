@@ -96,6 +96,8 @@ window-responsive-rotate = 회전
 window-responsive-scale = 화면 배율(devicePixelRatio)
 window-responsive-iphone-user-agent = iPhone 사용자 에이전트
 window-responsive-done = 완료
+window-responsive-width = 너비
+window-responsive-height = 높이
 window-responsive-custom = 사용자 설정
 
 window-theme-system = 시스템 설정과 일치

@@ -381,6 +381,7 @@ fn perform(mtm: MainThreadMarker, controller: &WindowController, action: Action)
         | Action::Toolbar { .. }
         | Action::OpenSuggestion { .. }
         | Action::PrivateNewTab { .. }
+        | Action::Responsive { .. }
         | Action::Run { .. }
         | Action::Answer { .. }
         | Action::SheetChanged { .. }

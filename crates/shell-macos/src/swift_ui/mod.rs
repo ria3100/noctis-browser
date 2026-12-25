@@ -347,6 +347,11 @@ mod ffi {
         ) -> *mut c_void;
         pub(super) fn noctis_ui_explain_view(view: u64, json: *const u8, len: usize)
         -> *mut c_void;
+        pub(super) fn noctis_ui_responsive_view(
+            view: u64,
+            json: *const u8,
+            len: usize,
+        ) -> *mut c_void;
         pub(super) fn noctis_ui_terminal_strip_view(
             view: u64,
             json: *const u8,
@@ -562,6 +567,17 @@ pub(crate) fn make_explain_view(
 ) -> Option<SwiftView> {
     let id = register_view(CommandOwner::nowhere(), handler);
     make_view(id, snapshot, ffi::noctis_ui_explain_view).inspect(SwiftView::placed_by_frame)
+}
+
+/// The responsive design bar, placed by frame; its actions go to `handler`.
+pub(crate) fn make_responsive_view(
+    snapshot: &contract::ResponsiveSnapshot,
+    handler: impl Fn(Action) + 'static,
+) -> Option<SwiftView> {
+    let id = register_view(CommandOwner::nowhere(), handler);
+    let view = make_view(id, snapshot, ffi::noctis_ui_responsive_view)?;
+    view.placed_by_frame();
+    Some(view)
 }
 
 /// The strip above the bottom terminal; its actions go to `handler`.
