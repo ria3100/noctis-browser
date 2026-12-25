@@ -8,6 +8,8 @@
 //! centered, with matching user agent and devicePixelRatio. Devices larger than the area are shrunk with
 //! the private `_setViewScale:` while keeping the device's layout width.
 
+mod swift;
+
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadOnly, sel};
 use objc2_app_kit::{
@@ -147,13 +149,23 @@ impl Emulation {
 
 pub(crate) struct Bar {
     view: Retained<NSView>,
+    content: Content,
+    /// Background around the device.
+    canvas: Retained<NSBox>,
+}
+
+enum Content {
+    AppKit(Box<Controls>),
+    /// The Swift bar (`NOCTIS_SWIFT_UI=1`) inside `view`.
+    Swift(swift::SwiftBar),
+}
+
+struct Controls {
     devices: Retained<NSPopUpButton>,
     width: Retained<NSTextField>,
     height: Retained<NSTextField>,
     scales: Retained<NSPopUpButton>,
     user_agent: Retained<NSButton>,
-    /// Background around the device.
-    canvas: Retained<NSBox>,
 }
 
 impl WindowController {
@@ -229,19 +241,19 @@ impl WindowController {
     }
 
     pub(crate) fn responsive_size_entered(&self) {
-        let Some(bar) = self.ivars().responsive_bar.get() else {
+        let Some(Content::AppKit(bar)) = self.ivars().responsive_bar.get().map(|b| &b.content)
+        else {
             return;
         };
-        let read = |field: &NSTextField| {
-            field
-                .stringValue()
-                .to_string()
-                .trim()
-                .parse::<f64>()
-                .ok()
-                .map(|v| v.round().clamp(MIN_SIZE, MAX_SIZE))
-        };
-        let (width, height) = (read(&bar.width), read(&bar.height));
+        self.set_responsive_size(
+            &bar.width.stringValue().to_string(),
+            &bar.height.stringValue().to_string(),
+        );
+    }
+
+    /// Takes the size fields' text. A field that is not a number keeps its size.
+    fn set_responsive_size(&self, width: &str, height: &str) {
+        let (width, height) = (entered_size(width), entered_size(height));
         self.update_emulation(|e| {
             if let Some(width) = width {
                 e.width = width;
@@ -282,6 +294,15 @@ impl WindowController {
         let Some(emulation) = emulation else {
             return;
         };
+        let bar = match &bar.content {
+            Content::AppKit(controls) => controls,
+            Content::Swift(swift) => {
+                if let Some(tab) = self.active_tab() {
+                    swift.update(tab, &emulation);
+                }
+                return;
+            }
+        };
         match emulation.device {
             Some(index) => {
                 bar.devices
@@ -313,7 +334,9 @@ impl WindowController {
     fn responsive_bar(&self) -> &Bar {
         let ivars = self.ivars();
         ivars.responsive_bar.get_or_init(|| {
-            let bar = self.make_responsive_bar();
+            let bar = self
+                .make_swift_responsive_bar()
+                .unwrap_or_else(|| self.make_responsive_bar());
             if let (Some(root), Some(container)) = (
                 ivars.window.get().and_then(|w| w.contentView()),
                 ivars.container.get(),
@@ -335,12 +358,7 @@ impl WindowController {
 
     fn make_responsive_bar(&self) -> Bar {
         let mtm = self.mtm();
-        let canvas = NSBox::new(mtm);
-        canvas.setBoxType(NSBoxType::Custom);
-        canvas.setTitlePosition(NSTitlePosition::NoTitle);
-        canvas.setBorderWidth(0.0);
-        canvas.setCornerRadius(radius::PANEL);
-        canvas.setFillColor(&color::page());
+        let canvas = make_canvas(mtm);
 
         let devices = device_popup(mtm);
         devices.set_target_action(self, sel!(responsiveDeviceSelected:));
@@ -432,14 +450,15 @@ impl WindowController {
             .centerYAnchor()
             .constraintEqualToAnchor(&view.centerYAnchor())
             .setActive(true);
-        round_corners(&canvas, radius::PANEL);
         Bar {
             view,
-            devices,
-            width,
-            height,
-            scales,
-            user_agent,
+            content: Content::AppKit(Box::new(Controls {
+                devices,
+                width,
+                height,
+                scales,
+                user_agent,
+            })),
             canvas,
         }
     }
@@ -479,6 +498,26 @@ impl WindowController {
         );
         (NSRect::new(origin, shown), fit)
     }
+}
+
+fn make_canvas(mtm: objc2::MainThreadMarker) -> Retained<NSBox> {
+    let canvas = NSBox::new(mtm);
+    canvas.setBoxType(NSBoxType::Custom);
+    canvas.setTitlePosition(NSTitlePosition::NoTitle);
+    canvas.setBorderWidth(0.0);
+    canvas.setCornerRadius(radius::PANEL);
+    canvas.setFillColor(&color::page());
+    round_corners(&canvas, radius::PANEL);
+    canvas
+}
+
+/// The size a field asks for, within the limits; `None` when it is not a number.
+fn entered_size(text: &str) -> Option<f64> {
+    text.trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|v| !v.is_nan())
+        .map(|v| v.round().clamp(MIN_SIZE, MAX_SIZE))
 }
 
 /// Tags are indices into DEVICES; separators divide iPhone, iPad and Mac.
@@ -625,5 +664,27 @@ pub(crate) fn set_fit_scale(web_view: &WKWebView, emulation: Option<Emulation>, 
         set_view_scale(web_view, fit);
         // Shrinking also lowers devicePixelRatio by the same factor, so compensate.
         set_device_scale_override(web_view, emulation.scale / fit);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn entered_sizes_are_rounded_and_limited() {
+        for (text, size) in [
+            (" 390 ", Some(390.0)),
+            ("390.6", Some(391.0)),
+            ("1", Some(MIN_SIZE)),
+            ("-5", Some(MIN_SIZE)),
+            ("99999", Some(MAX_SIZE)),
+            ("inf", Some(MAX_SIZE)),
+            ("", None),
+            ("wide", None),
+            ("NaN", None),
+        ] {
+            assert_eq!(entered_size(text), size, "{text:?}");
+        }
     }
 }

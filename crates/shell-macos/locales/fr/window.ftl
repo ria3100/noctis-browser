@@ -96,6 +96,8 @@ window-responsive-rotate = Faire pivoter
 window-responsive-scale = Échelle d’écran (devicePixelRatio)
 window-responsive-iphone-user-agent = User agent iPhone
 window-responsive-done = Terminé
+window-responsive-width = Largeur
+window-responsive-height = Hauteur
 window-responsive-custom = Personnalisé
 
 window-theme-system = Comme le système

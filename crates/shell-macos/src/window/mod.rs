@@ -1032,6 +1032,7 @@ define_class!(
         #[unsafe(method(webView:didCommitNavigation:))]
         fn did_commit_navigation(&self, web_view: &WKWebView, navigation: Option<&WKNavigation>) {
             security::navigation_changed(web_view, navigation);
+            security::forget_security_sheet(web_view);
             self.cancel_held_dialogs(web_view);
             crate::prompts::forget_page_dialogs(web_view);
             crate::page_url::did_commit(web_view);
@@ -3282,6 +3283,7 @@ impl WindowController {
             host.removeFromSuperview();
         }
         web_view.removeFromSuperview();
+        security::forget_security_sheet(web_view);
         crate::swipe::notify(web_view, &crate::swipe::Event::Closed);
         security::forget(web_view);
         self.cancel_held_dialogs(web_view);

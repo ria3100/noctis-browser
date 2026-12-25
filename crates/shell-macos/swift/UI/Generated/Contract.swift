@@ -976,6 +976,42 @@ nonisolated public struct TerminalStripSnapshot: Codable, Hashable, Sendable {
     }
 }
 
+nonisolated public struct ResponsiveDevice: Codable, Hashable, Sendable {
+    public var label: String
+    public var group: UInt32
+
+    public init(label: String, group: UInt32) {
+        self.label = label
+        self.group = group
+    }
+}
+
+nonisolated public struct ResponsiveSnapshot: Codable, Hashable, Sendable {
+    public var tab: UInt64
+    public var revision: UInt64
+    public var devices: [ResponsiveDevice]
+    public var custom: String
+    public var device: UInt32?
+    public var width: String
+    public var height: String
+    public var scales: [String]
+    public var scale: UInt32
+    public var mobile: Bool
+
+    public init(tab: UInt64, revision: UInt64, devices: [ResponsiveDevice], custom: String, device: UInt32?, width: String, height: String, scales: [String], scale: UInt32, mobile: Bool) {
+        self.tab = tab
+        self.revision = revision
+        self.devices = devices
+        self.custom = custom
+        self.device = device
+        self.width = width
+        self.height = height
+        self.scales = scales
+        self.scale = scale
+        self.mobile = mobile
+    }
+}
+
 nonisolated public struct LinkStatusSnapshot: Codable, Hashable, Sendable {
     public var text: String
 
@@ -3315,6 +3351,61 @@ nonisolated public enum ToolbarAction: Codable, Hashable, Sendable {
     }
 }
 
+nonisolated public enum ResponsiveAction: Codable, Hashable, Sendable {
+    case device(index: UInt32)
+    case size(width: String, height: String)
+    case rotate
+    case scale(index: UInt32)
+    case mobile
+    case done
+
+    private enum CodingKeys: String, CodingKey {
+        case type, height, index, width
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .type) {
+        case "device":
+            self = .device(index: try container.decode(UInt32.self, forKey: .index))
+        case "size":
+            self = .size(width: try container.decode(String.self, forKey: .width), height: try container.decode(String.self, forKey: .height))
+        case "rotate":
+            self = .rotate
+        case "scale":
+            self = .scale(index: try container.decode(UInt32.self, forKey: .index))
+        case "mobile":
+            self = .mobile
+        case "done":
+            self = .done
+        case let other:
+            throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .device(index):
+            try container.encode("device", forKey: .type)
+            try container.encode(index, forKey: .index)
+        case let .size(width, height):
+            try container.encode("size", forKey: .type)
+            try container.encode(width, forKey: .width)
+            try container.encode(height, forKey: .height)
+        case .rotate:
+            try container.encode("rotate", forKey: .type)
+        case let .scale(index):
+            try container.encode("scale", forKey: .type)
+            try container.encode(index, forKey: .index)
+        case .mobile:
+            try container.encode("mobile", forKey: .type)
+        case .done:
+            try container.encode("done", forKey: .type)
+        }
+    }
+}
+
 nonisolated public enum Action: Codable, Hashable, Sendable {
     case selectSettingsPane(pane: SettingsPane)
     case closeSettings
@@ -3398,9 +3489,10 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
     case toolbar(action: ToolbarAction)
     case openSuggestion(index: UInt32)
     case privateNewTab(action: PrivateNewTabAction)
+    case responsive(tab: UInt64, action: ResponsiveAction)
 
     private enum CodingKeys: String, CodingKey {
-        case type, action, choice, client, code, command, deny, domain, edited, engine, family, host, id, index, key, limited, megabytes, minutes, name, on, origin, pane, path, permission, points, profile, request, sequence, source, space, theme, values, zoom
+        case type, action, choice, client, code, command, deny, domain, edited, engine, family, host, id, index, key, limited, megabytes, minutes, name, on, origin, pane, path, permission, points, profile, request, sequence, source, space, tab, theme, values, zoom
     }
 
     public init(from decoder: any Decoder) throws {
@@ -3570,6 +3662,8 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
             self = .openSuggestion(index: try container.decode(UInt32.self, forKey: .index))
         case "privateNewTab":
             self = .privateNewTab(action: try container.decode(PrivateNewTabAction.self, forKey: .action))
+        case "responsive":
+            self = .responsive(tab: try container.decode(UInt64.self, forKey: .tab), action: try container.decode(ResponsiveAction.self, forKey: .action))
         case let other:
             throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
         }
@@ -3823,6 +3917,10 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
             try container.encode(index, forKey: .index)
         case let .privateNewTab(action):
             try container.encode("privateNewTab", forKey: .type)
+            try container.encode(action, forKey: .action)
+        case let .responsive(tab, action):
+            try container.encode("responsive", forKey: .type)
+            try container.encode(tab, forKey: .tab)
             try container.encode(action, forKey: .action)
         }
     }

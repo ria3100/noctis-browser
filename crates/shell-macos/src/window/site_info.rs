@@ -14,6 +14,7 @@ use objc2_foundation::{NSPoint, NSRect, NSString};
 use objc2_web_kit::WKWebView;
 
 use super::WindowController;
+use crate::sheet::{Confirmation, FormState};
 use crate::site_permissions::{self, Permission};
 use crate::space::{DataScope, ProfileId};
 use crate::ui::form;
@@ -88,24 +89,65 @@ pub(crate) fn choose(item: &NSMenuItem) {
     let Some((profile, origin)) = target.split_once('\n') else {
         return;
     };
-    let profile = ProfileId::new(profile);
+    apply(&ProfileId::new(profile), permission, origin, choice);
+}
+
+fn apply(profile: &ProfileId, permission: Permission, origin: &str, choice: Option<bool>) {
     match choice {
-        Some(allowed) => site_permissions::set(&profile, permission, origin, allowed),
-        None => site_permissions::forget(&profile, permission, origin),
+        Some(allowed) => site_permissions::set(profile, permission, origin, allowed),
+        None => site_permissions::forget(profile, permission, origin),
     }
 }
 
+/// The permission and choice a change of item `edited` asks for, from the form's `values`.
+fn edited_choice(values: &[String], edited: usize) -> Option<(Permission, Option<bool>)> {
+    let choice = values.get(edited)?.parse::<usize>().ok()?;
+    Some((*PERMISSIONS.get(edited)?, *CHOICES.get(choice)?))
+}
+
+/// Adds a choice per permission for `origin` to a security info sheet; each applies as made.
+pub(crate) fn with_permission_choices(
+    mut confirmation: Confirmation,
+    profile: ProfileId,
+    origin: String,
+) -> Confirmation {
+    for permission in PERMISSIONS {
+        let current = site_permissions::get(&profile, permission, &origin);
+        let selected = CHOICES.iter().position(|&c| c == current).unwrap_or(0);
+        let titles = CHOICES.iter().map(|&c| choice_title(c)).collect();
+        confirmation = confirmation.choice(permission.title(), titles, selected);
+    }
+    confirmation.columns().checked(move |values, edited| {
+        if let Some((permission, choice)) = edited.and_then(|i| edited_choice(values, i)) {
+            apply(&profile, permission, &origin, choice);
+        }
+        FormState {
+            can_confirm: true,
+            ..FormState::default()
+        }
+    })
+}
+
 impl WindowController {
+    /// The profile and origin the page's permissions are kept under; `None` in private windows
+    /// and for pages without an http(s) origin.
+    pub(crate) fn site_permission_target(
+        &self,
+        web_view: &WKWebView,
+    ) -> Option<(ProfileId, String)> {
+        let Some(DataScope::Profile(profile)) = self.data_scope_of(web_view) else {
+            return None;
+        };
+        Some((profile, origin_of(web_view)?))
+    }
+
     /// Rows with a choice per permission for the page's site; `None` in private windows and for
     /// pages without an http(s) origin.
     pub(crate) fn site_permission_controls(
         &self,
         web_view: &WKWebView,
     ) -> Option<Retained<NSView>> {
-        let Some(DataScope::Profile(profile)) = self.data_scope_of(web_view) else {
-            return None;
-        };
-        let origin = origin_of(web_view)?;
+        let (profile, origin) = self.site_permission_target(web_view)?;
         let mtm = self.mtm();
         let list = NSStackView::new(mtm);
         list.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
@@ -146,5 +188,27 @@ impl WindowController {
         let size = list.fittingSize();
         list.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), size));
         Some(Retained::into_super(list))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_change_names_one_permission_and_choice() {
+        let values: Vec<String> = ["0", "1", "2", "9", ""].map(str::to_owned).to_vec();
+        assert_eq!(edited_choice(&values, 0), Some((Permission::Camera, None)));
+        assert_eq!(
+            edited_choice(&values, 1),
+            Some((Permission::Microphone, Some(true)))
+        );
+        assert_eq!(
+            edited_choice(&values, 2),
+            Some((Permission::Geolocation, Some(false)))
+        );
+        for edited in [3, 4, 5] {
+            assert_eq!(edited_choice(&values, edited), None);
+        }
     }
 }

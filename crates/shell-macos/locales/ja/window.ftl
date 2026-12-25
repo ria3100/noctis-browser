@@ -92,6 +92,8 @@ window-responsive-rotate = 縦横を切り替える
 window-responsive-scale = 画面の倍率（devicePixelRatio）
 window-responsive-iphone-user-agent = iPhone の User Agent
 window-responsive-done = 終了
+window-responsive-width = 幅
+window-responsive-height = 高さ
 window-responsive-custom = カスタム
 
 window-theme-system = システムに合わせる
