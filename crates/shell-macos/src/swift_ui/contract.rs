@@ -504,11 +504,11 @@ contract! {
         icon: Option<String>,
     }
 
-    /// A recently closed tab on the new tab page: `position` in the window's closed tabs, the
-    /// title (else the URL) and the URL cut for showing, `time` already formatted, `icon` the
-    /// favicon as base64 PNG.
+    /// A recently closed tab on the new tab page: the ID it got when it closed, the title (else
+    /// the URL) and the URL cut for showing, `time` already formatted, `icon` the favicon as
+    /// base64 PNG.
     struct NewTabClosedTab {
-        position: u32,
+        closed: u64,
         title: String,
         url: String,
         time: String,
@@ -593,6 +593,10 @@ contract! {
         /// Asks first while a program runs in it.
         CloseTerminal { terminal: u64 },
         ReopenClosedTerminal { closed: u64 },
+        /// A closed tab of the window, by the ID it got when it closed.
+        ReopenClosedTab { closed: u64 },
+        /// A closed window, by the ID it got when it closed.
+        ReopenClosedWindow { closed: u64 },
         RunRecipe { recipe: String },
         EditRecipe { recipe: String },
         DeleteRecipe { recipe: String },
@@ -762,15 +766,15 @@ contract! {
         SaveColumns { columns: String },
     }
 
-    /// Shortcuts are named by their index and URL, closed tabs by their index in the list and
-    /// their position; the action is dropped if that place now holds another page.
+    /// Shortcuts are named by their index and URL, and the action is dropped if that place now
+    /// holds another page; closed tabs by their ID.
     enum NewTabAction {
         Search { text: String },
         OpenShortcut { index: u32, url: String },
         AddShortcut,
         EditShortcut { index: u32, url: String },
         DeleteShortcut { index: u32, url: String },
-        ReopenClosedTab { index: u32, position: u32 },
+        ReopenClosedTab { closed: u64 },
     }
 
     /// What the user did in a Swift screen.

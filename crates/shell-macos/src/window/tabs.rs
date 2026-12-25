@@ -585,6 +585,7 @@ impl WindowController {
         if let Some(saved) = snapshot_tab(&tab) {
             let mut closed = self.ivars().closed_tabs.borrow_mut();
             closed.push(super::recently_closed::ClosedTab {
+                id: super::recently_closed::next_id(),
                 index,
                 saved,
                 favicon: tab.favicon.clone(),

@@ -473,14 +473,14 @@ nonisolated public struct NewTabShortcut: Codable, Hashable, Sendable {
 }
 
 nonisolated public struct NewTabClosedTab: Codable, Hashable, Sendable {
-    public var position: UInt32
+    public var closed: UInt64
     public var title: String
     public var url: String
     public var time: String
     public var icon: String?
 
-    public init(position: UInt32, title: String, url: String, time: String, icon: String?) {
-        self.position = position
+    public init(closed: UInt64, title: String, url: String, time: String, icon: String?) {
+        self.closed = closed
         self.title = title
         self.url = url
         self.time = time
@@ -609,6 +609,8 @@ nonisolated public struct SettingsSnapshot: Codable, Hashable, Sendable {
 nonisolated public enum Command: Codable, Hashable, Sendable {
     case closeTerminal(terminal: UInt64)
     case reopenClosedTerminal(closed: UInt64)
+    case reopenClosedTab(closed: UInt64)
+    case reopenClosedWindow(closed: UInt64)
     case runRecipe(recipe: String)
     case editRecipe(recipe: String)
     case deleteRecipe(recipe: String)
@@ -650,6 +652,10 @@ nonisolated public enum Command: Codable, Hashable, Sendable {
             self = .closeTerminal(terminal: try container.decode(UInt64.self, forKey: .terminal))
         case "reopenClosedTerminal":
             self = .reopenClosedTerminal(closed: try container.decode(UInt64.self, forKey: .closed))
+        case "reopenClosedTab":
+            self = .reopenClosedTab(closed: try container.decode(UInt64.self, forKey: .closed))
+        case "reopenClosedWindow":
+            self = .reopenClosedWindow(closed: try container.decode(UInt64.self, forKey: .closed))
         case "runRecipe":
             self = .runRecipe(recipe: try container.decode(String.self, forKey: .recipe))
         case "editRecipe":
@@ -721,6 +727,12 @@ nonisolated public enum Command: Codable, Hashable, Sendable {
             try container.encode(terminal, forKey: .terminal)
         case let .reopenClosedTerminal(closed):
             try container.encode("reopenClosedTerminal", forKey: .type)
+            try container.encode(closed, forKey: .closed)
+        case let .reopenClosedTab(closed):
+            try container.encode("reopenClosedTab", forKey: .type)
+            try container.encode(closed, forKey: .closed)
+        case let .reopenClosedWindow(closed):
+            try container.encode("reopenClosedWindow", forKey: .type)
             try container.encode(closed, forKey: .closed)
         case let .runRecipe(recipe):
             try container.encode("runRecipe", forKey: .type)
@@ -1542,10 +1554,10 @@ nonisolated public enum NewTabAction: Codable, Hashable, Sendable {
     case addShortcut
     case editShortcut(index: UInt32, url: String)
     case deleteShortcut(index: UInt32, url: String)
-    case reopenClosedTab(index: UInt32, position: UInt32)
+    case reopenClosedTab(closed: UInt64)
 
     private enum CodingKeys: String, CodingKey {
-        case type, index, position, text, url
+        case type, closed, index, text, url
     }
 
     public init(from decoder: any Decoder) throws {
@@ -1562,7 +1574,7 @@ nonisolated public enum NewTabAction: Codable, Hashable, Sendable {
         case "deleteShortcut":
             self = .deleteShortcut(index: try container.decode(UInt32.self, forKey: .index), url: try container.decode(String.self, forKey: .url))
         case "reopenClosedTab":
-            self = .reopenClosedTab(index: try container.decode(UInt32.self, forKey: .index), position: try container.decode(UInt32.self, forKey: .position))
+            self = .reopenClosedTab(closed: try container.decode(UInt64.self, forKey: .closed))
         case let other:
             throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
         }
@@ -1588,10 +1600,9 @@ nonisolated public enum NewTabAction: Codable, Hashable, Sendable {
             try container.encode("deleteShortcut", forKey: .type)
             try container.encode(index, forKey: .index)
             try container.encode(url, forKey: .url)
-        case let .reopenClosedTab(index, position):
+        case let .reopenClosedTab(closed):
             try container.encode("reopenClosedTab", forKey: .type)
-            try container.encode(index, forKey: .index)
-            try container.encode(position, forKey: .position)
+            try container.encode(closed, forKey: .closed)
         }
     }
 }

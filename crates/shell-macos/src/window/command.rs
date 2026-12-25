@@ -7,7 +7,7 @@
 
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2::{DefinedClass, MainThreadMarker, sel};
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, sel};
 use objc2_app_kit::{NSControl, NSMenuItem};
 use objc2_foundation::NSString;
 
@@ -116,6 +116,9 @@ fn allowed_in_private(command: &Command) -> bool {
         | Command::AllowExtensionOnSite { .. } => true,
         Command::CloseTerminal { .. }
         | Command::ReopenClosedTerminal { .. }
+        // Private windows keep no closed tabs or windows of their own in the menu.
+        | Command::ReopenClosedTab { .. }
+        | Command::ReopenClosedWindow { .. }
         | Command::RunRecipe { .. }
         // Private windows have no spaces.
         | Command::NewSpace { .. }
@@ -159,6 +162,10 @@ impl WindowController {
         match command {
             Command::CloseTerminal { terminal } => self.close_terminal_by_id(terminal),
             Command::ReopenClosedTerminal { closed } => self.reopen_closed_terminal(closed),
+            Command::ReopenClosedTab { closed } => self.reopen_closed_tab_by_id(closed),
+            Command::ReopenClosedWindow { closed } => {
+                super::recently_closed::reopen_window(self.mtm(), closed);
+            }
             Command::RunRecipe { recipe } => self.run_recipe(&recipe),
             Command::EditRecipe { recipe } => self.edit_recipe(&recipe),
             Command::DeleteRecipe { recipe } => self.confirm_delete_recipe(&recipe),
@@ -357,6 +364,8 @@ mod tests {
         let not_private = [
             Command::CloseTerminal { terminal: 1 },
             Command::ReopenClosedTerminal { closed: 1 },
+            Command::ReopenClosedTab { closed: 1 },
+            Command::ReopenClosedWindow { closed: 1 },
             Command::RunRecipe { recipe: id() },
             Command::NewSpace { space: None },
             Command::SwitchToSpace { space: id() },

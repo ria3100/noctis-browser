@@ -82,7 +82,7 @@ impl NewTabPage {
             .iter()
             .take(MAX_RECENT)
             .map(|tab| NewTabClosedTab {
-                position: u32::try_from(tab.position).unwrap_or(u32::MAX),
+                closed: tab.id,
                 title: crate::ui::display_text(if tab.title.trim().is_empty() {
                     &tab.url
                 } else {
@@ -131,15 +131,9 @@ impl NewTabPage {
                     shortcuts::remove(&space, index);
                 }
             }
-            NewTabAction::ReopenClosedTab { index, position } => {
-                let entry = usize::try_from(index)
-                    .ok()
-                    .and_then(|index| self.ivars().recent_tabs.borrow().get(index).cloned())
-                    .filter(|(listed, _)| u32::try_from(*listed).ok() == Some(position));
-                if let (Some((position, url)), Some(controller)) =
-                    (entry, crate::window::controller_for_view(self.view()))
-                {
-                    controller.reopen_closed_tab_from_new_tab_page(position, &url);
+            NewTabAction::ReopenClosedTab { closed } => {
+                if let Some(controller) = crate::window::controller_for_view(self.view()) {
+                    controller.reopen_closed_tab_from_new_tab_page(closed);
                 }
             }
         }

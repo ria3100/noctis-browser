@@ -1639,20 +1639,6 @@ define_class!(
             }
         }
 
-        #[unsafe(method(reopenClosedTabFromMenu:))]
-        fn reopen_closed_tab_from_menu(&self, sender: Option<&AnyObject>) {
-            if let Some(position) = recently_closed::position(sender) {
-                self.reopen_closed_tab_at(position);
-            }
-        }
-
-        #[unsafe(method(reopenClosedWindowFromMenu:))]
-        fn reopen_closed_window_from_menu(&self, sender: Option<&AnyObject>) {
-            if let Some(position) = recently_closed::position(sender) {
-                self.reopen_closed_window_at(position);
-            }
-        }
-
         #[unsafe(method(toggleTabMute:))]
         fn toggle_tab_mute(&self, sender: &NSButton) {
             let Some(id) = TabId::from_tag(sender.tag()) else {

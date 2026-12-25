@@ -74,9 +74,6 @@ const EDITOR_KEY_NOTE_GAP: f64 = spacing::SMALL;
 const EDITOR_HELP_SIZE: f64 = 16.0;
 const EDITOR_HELP_GAP: f64 = spacing::STANDARD;
 
-/// Tag of the New Profile item in the profile pop-up of the New Space sheet.
-const NEW_PROFILE_TAG: isize = -1;
-
 /// Name and key fields; while creating, the key follows the name until the key is edited.
 struct NamedKey {
     name: Retained<NSTextField>,
@@ -440,12 +437,12 @@ pub(super) fn editor_profile_changed(popup: &NSPopUpButton) {
                 .as_ref()
                 .is_some_and(|p| is_same_object(&**p, popup))
         })?;
-        let tag = popup
+        let profile = popup
             .selectedItem()
-            .map_or(NEW_PROFILE_TAG, |item| item.tag());
-        let profile = usize::try_from(tag)
-            .ok()
-            .and_then(|index| space::profiles().into_iter().nth(index));
+            .and_then(|item| item.representedObject())
+            .and_then(|object| object.downcast::<NSString>().ok())
+            .map(|id| ProfileId::new(id.to_string()))
+            .filter(|id| space::profile(id).is_some());
         let new_profile = profile.is_none();
         editor.edited = Edited::NewSpace { profile };
         editor.suggest_space_key();
@@ -1399,23 +1396,29 @@ impl WindowController {
         let mtm = self.mtm();
         let popup = NSPopUpButton::new(mtm);
         let profiles = space::all_profiles();
-        for (index, profile) in profiles.iter().enumerate() {
+        // Items carry the profile's ID, so a profile added or removed meanwhile does not shift
+        // the choice; the new profile item carries none.
+        for profile in &profiles {
             crate::cocoa::add_popup_item(&popup, &profile.name);
             if let Some(item) = popup.lastItem() {
-                item.setTag(isize::try_from(index).unwrap_or(isize::MAX));
+                crate::cocoa::set_represented_object(
+                    &item,
+                    &NSString::from_str(profile.id.as_str()),
+                );
+                if selected == Some(&profile.id) {
+                    popup.selectItem(Some(&item));
+                }
             }
         }
         if let Some(menu) = popup.menu() {
             menu.addItem(&objc2_app_kit::NSMenuItem::separatorItem(mtm));
         }
         crate::cocoa::add_popup_item(&popup, &tr!("spaces-new-profile"));
-        if let Some(item) = popup.lastItem() {
-            item.setTag(NEW_PROFILE_TAG);
+        if !selected.is_some_and(|id| profiles.iter().any(|p| p.id == *id))
+            && let Some(item) = popup.lastItem()
+        {
+            popup.selectItem(Some(&item));
         }
-        let index = selected
-            .and_then(|id| profiles.iter().position(|p| p.id == *id))
-            .map_or(NEW_PROFILE_TAG, |i| isize::try_from(i).unwrap_or(0));
-        popup.selectItemWithTag(index);
         popup.set_target_action(self, sel!(spaceEditorProfileChanged:));
         popup
     }

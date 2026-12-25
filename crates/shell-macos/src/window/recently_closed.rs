@@ -5,16 +5,16 @@
 //! History > Recently Closed: closed tabs of the front normal window and closed normal windows.
 
 use noctis_core::tab_layout::Placement;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use objc2::rc::Retained;
-use objc2::runtime::AnyObject;
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, sel};
+use objc2::{DefinedClass, MainThreadMarker};
 use objc2_app_kit::{NSImage, NSMenu, NSMenuItem};
 use objc2_foundation::{NSCopying, NSSize, NSString};
 
+use super::command::{Command, command_item, set_item_command};
 use super::{WindowController, WindowKind};
-use crate::cocoa::{TargetAction, menu_item};
+use crate::cocoa::menu_item;
 use crate::session::{SavedTab, SavedWindow};
 use crate::space::SpaceId;
 
@@ -27,15 +27,32 @@ const ICON_SIZE: f64 = 16.0;
 
 /// A closed tab with its former index, reopened with ⇧⌘T or from the menu.
 pub(crate) struct ClosedTab {
+    /// Names it in menus and on the new tab page while the list changes.
+    pub(crate) id: u64,
     pub(crate) index: usize,
     pub(crate) saved: SavedTab,
     pub(crate) favicon: Option<Retained<NSImage>>,
     pub(crate) closed_at: Retained<objc2_foundation::NSDate>,
 }
 
+struct ClosedWindow {
+    id: u64,
+    saved: SavedWindow,
+}
+
 thread_local! {
     /// Newest last.
-    static CLOSED_WINDOWS: RefCell<Vec<SavedWindow>> = const { RefCell::new(Vec::new()) };
+    static CLOSED_WINDOWS: RefCell<Vec<ClosedWindow>> = const { RefCell::new(Vec::new()) };
+    static NEXT_ID: Cell<u64> = const { Cell::new(1) };
+}
+
+/// A new ID for a closed tab or window.
+pub(crate) fn next_id() -> u64 {
+    NEXT_ID.with(|next| {
+        let id = next.get();
+        next.set(id + 1);
+        id
+    })
 }
 
 /// Forgets closed tabs and windows of `space` (every space when `None`); a closed window keeps
@@ -44,7 +61,7 @@ pub(crate) fn forget(space: Option<&SpaceId>) {
     let matches =
         |tab: &crate::session::SavedTab| space.is_none_or(|s| tab.space.as_ref() == Some(s));
     CLOSED_WINDOWS.with_borrow_mut(|windows| {
-        for window in windows.iter_mut() {
+        for ClosedWindow { saved: window, .. } in windows.iter_mut() {
             let kept: Vec<bool> = window.tabs.iter().map(|tab| !matches(tab)).collect();
             let mut index = 0;
             window.tabs.retain(|_| {
@@ -73,7 +90,7 @@ pub(crate) fn forget(space: Option<&SpaceId>) {
                 .open_terminals
                 .retain(|id| space.is_some_and(|s| s != id));
         }
-        windows.retain(|window| !window.tabs.is_empty());
+        windows.retain(|window| !window.saved.tabs.is_empty());
     });
     for controller in super::all_controllers() {
         controller
@@ -110,7 +127,10 @@ pub(crate) fn remember_window(saved: SavedWindow) {
         return;
     }
     CLOSED_WINDOWS.with_borrow_mut(|windows| {
-        windows.push(saved);
+        windows.push(ClosedWindow {
+            id: next_id(),
+            saved,
+        });
         if windows.len() > MAX_CLOSED_WINDOWS {
             windows.remove(0);
         }
@@ -145,10 +165,13 @@ pub(crate) fn fill_menu(menu: &NSMenu, mtm: MainThreadMarker) {
     let mut any = false;
     if let Some(controller) = &controller {
         let closed = controller.ivars().closed_tabs.borrow();
-        for (position, tab) in closed.iter().enumerate().rev().take(MENU_TABS) {
-            let item = menu_item(mtm, &short(&tab.saved.title, &tab.saved.url), None, "");
-            item.set_target_action(controller, sel!(reopenClosedTabFromMenu:));
-            item.setTag(isize::try_from(position).unwrap_or(isize::MAX));
+        for tab in closed.iter().rev().take(MENU_TABS) {
+            let item = command_item(
+                mtm,
+                &short(&tab.saved.title, &tab.saved.url),
+                controller,
+                &Command::ReopenClosedTab { closed: tab.id },
+            );
             item.setToolTip(Some(&NSString::from_str(&tab.saved.url)));
             let icon = tab
                 .favicon
@@ -164,10 +187,10 @@ pub(crate) fn fill_menu(menu: &NSMenu, mtm: MainThreadMarker) {
             any = true;
         }
     }
-    let windows: Vec<(String, usize)> = CLOSED_WINDOWS.with_borrow(|windows| {
+    let windows: Vec<(u64, String, usize)> = CLOSED_WINDOWS.with_borrow(|windows| {
         windows
             .iter()
-            .map(|w| {
+            .map(|ClosedWindow { id, saved: w }| {
                 let active = w
                     .selected
                     .iter()
@@ -175,7 +198,7 @@ pub(crate) fn fill_menu(menu: &NSMenu, mtm: MainThreadMarker) {
                     .find(|t| t.space == w.current)
                     .or_else(|| w.tabs.first());
                 let title = active.map_or_else(String::new, |t| short(&t.title, &t.url));
-                (title, w.tabs.len())
+                (*id, title, w.tabs.len())
             })
             .collect()
     });
@@ -183,7 +206,7 @@ pub(crate) fn fill_menu(menu: &NSMenu, mtm: MainThreadMarker) {
         if any {
             menu.addItem(&NSMenuItem::separatorItem(mtm));
         }
-        for (position, (title, count)) in windows.iter().enumerate().rev() {
+        for (id, title, count) in windows.iter().rev() {
             let item = menu_item(
                 mtm,
                 &tr!("menu-closed-window", title = title.as_str(), count = *count),
@@ -191,9 +214,12 @@ pub(crate) fn fill_menu(menu: &NSMenu, mtm: MainThreadMarker) {
                 "",
             );
             if let Some(controller) = &controller {
-                item.set_target_action(controller, sel!(reopenClosedWindowFromMenu:));
+                set_item_command(
+                    &item,
+                    controller,
+                    &Command::ReopenClosedWindow { closed: *id },
+                );
             }
-            item.setTag(isize::try_from(position).unwrap_or(isize::MAX));
             menu.addItem(&item);
             any = true;
         }
@@ -244,20 +270,29 @@ impl WindowController {
         }
     }
 
-    pub(crate) fn reopen_closed_window_at(&self, position: usize) {
-        let saved = CLOSED_WINDOWS.with_borrow_mut(|windows| {
-            (position < windows.len()).then(|| windows.remove(position))
-        });
-        if let Some(saved) = saved {
-            crate::app::open_browser_window(self.mtm(), Some(saved), None, WindowKind::Normal);
+    /// Reopens the closed tab `id` if this window still has it.
+    pub(crate) fn reopen_closed_tab_by_id(&self, id: u64) {
+        let position = self
+            .ivars()
+            .closed_tabs
+            .borrow()
+            .iter()
+            .position(|closed| closed.id == id);
+        if let Some(position) = position {
+            self.reopen_closed_tab_at(position);
         }
     }
 }
 
-/// Position from a menu item's tag.
-pub(crate) fn position(sender: Option<&AnyObject>) -> Option<usize> {
-    let item = sender?.downcast_ref::<NSMenuItem>()?;
-    usize::try_from(item.tag()).ok()
+/// Reopens the closed window `id` if it is still kept.
+pub(crate) fn reopen_window(mtm: MainThreadMarker, id: u64) {
+    let saved = CLOSED_WINDOWS.with_borrow_mut(|windows| {
+        let position = windows.iter().position(|w| w.id == id)?;
+        Some(windows.remove(position).saved)
+    });
+    if let Some(saved) = saved {
+        crate::app::open_browser_window(mtm, Some(saved), None, WindowKind::Normal);
+    }
 }
 
 #[cfg(test)]

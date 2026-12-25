@@ -72,8 +72,8 @@ const ADD_TAG: isize = -1;
 
 /// A recently closed tab listed on the page.
 pub(crate) struct RecentTab {
-    /// Position in the window's `closed_tabs`.
-    pub(crate) position: usize,
+    /// The ID it got when it closed.
+    pub(crate) id: u64,
     pub(crate) url: String,
     pub(crate) title: String,
     pub(crate) favicon: Option<Retained<NSImage>>,
@@ -89,8 +89,8 @@ pub(crate) struct NewTabPageIvars {
     grid: OnceCell<Retained<FlippedView>>,
     recent_heading: OnceCell<Retained<NSTextField>>,
     recent: OnceCell<Retained<FlippedView>>,
-    /// Position and URL of each listed closed tab, by the row's tag.
-    recent_tabs: RefCell<Vec<(usize, String)>>,
+    /// The ID of each listed closed tab, by the row's tag.
+    recent_tabs: RefCell<Vec<u64>>,
     time_formatter: OnceCell<Retained<NSDateFormatter>>,
     /// `None` in private windows, which show no shortcuts.
     space: RefCell<Option<SpaceId>>,
@@ -138,13 +138,13 @@ define_class!(
 
         #[unsafe(method(reopenClosedTab:))]
         fn reopen_closed_tab(&self, sender: &NSButton) {
-            let entry = usize::try_from(sender.tag())
+            let id = usize::try_from(sender.tag())
                 .ok()
-                .and_then(|index| self.ivars().recent_tabs.borrow().get(index).cloned());
-            if let Some((position, url)) = entry
+                .and_then(|index| self.ivars().recent_tabs.borrow().get(index).copied());
+            if let Some(id) = id
                 && let Some(controller) = controller_for_view(self.view())
             {
-                controller.reopen_closed_tab_from_new_tab_page(position, &url);
+                controller.reopen_closed_tab_from_new_tab_page(id);
             }
         }
 
@@ -265,13 +265,9 @@ impl NewTabPage {
     }
 
     fn remember_recent(&self, recent: &[RecentTab]) {
-        self.ivars().recent_tabs.replace(
-            recent
-                .iter()
-                .take(MAX_RECENT)
-                .map(|tab| (tab.position, tab.url.clone()))
-                .collect(),
-        );
+        self.ivars()
+            .recent_tabs
+            .replace(recent.iter().take(MAX_RECENT).map(|tab| tab.id).collect());
     }
 
     fn show_recent(&self, recent: &[RecentTab]) {
@@ -843,12 +839,11 @@ impl WindowController {
             .closed_tabs
             .borrow()
             .iter()
-            .enumerate()
             .rev()
-            .filter(|(_, closed)| closed.saved.space.as_ref() == space)
+            .filter(|closed| closed.saved.space.as_ref() == space)
             .take(MAX_RECENT)
-            .map(|(position, closed)| RecentTab {
-                position,
+            .map(|closed| RecentTab {
+                id: closed.id,
                 url: closed.saved.url.clone(),
                 title: closed.saved.title.clone(),
                 favicon: closed.favicon.clone(),
@@ -857,18 +852,18 @@ impl WindowController {
             .collect()
     }
 
-    /// Reopens the closed tab at `position` if it is still `url`, in place of the empty tab
+    /// Reopens the closed tab `id` if this window still has it, in place of the empty tab
     /// showing the page unless that tab is in Split View.
-    pub(crate) fn reopen_closed_tab_from_new_tab_page(&self, position: usize, url: &str) {
-        let current = self
+    pub(crate) fn reopen_closed_tab_from_new_tab_page(&self, id: u64) {
+        let position = self
             .ivars()
             .closed_tabs
             .borrow()
-            .get(position)
-            .is_some_and(|closed| closed.saved.url == url);
-        if !current {
+            .iter()
+            .position(|closed| closed.id == id);
+        let Some(position) = position else {
             return;
-        }
+        };
         let blank = self
             .ivars()
             .new_tab_page_tab

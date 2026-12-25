@@ -134,7 +134,7 @@ struct NewTabScreen: View {
                             label: L10n.windowNewTabPageClosedTab(title: tab.title, time: tab.time),
                             tooltip: tab.url
                         ) {
-                            model.rust.newTab(.reopenClosedTab(index: UInt32(index), position: tab.position))
+                            model.rust.newTab(.reopenClosedTab(closed: tab.closed))
                         }
                     }
                 }
