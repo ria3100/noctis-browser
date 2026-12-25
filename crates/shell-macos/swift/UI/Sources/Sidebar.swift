@@ -1073,6 +1073,12 @@ private struct TabRow: View {
                     .frame(width: Sizing.iconButton)
                 }
                 .padding(.trailing, SidebarLayout.closeTrailing)
+            } else if busy {
+                // Centered on the favicon's trailing edge.
+                BlinkingDot(color: Color(nsColor: .systemYellow))
+                    .frame(width: Sizing.icon)
+                    .padding(.leading, SidebarLayout.iconLeading + Sizing.icon / 2)
+                    .allowsHitTesting(false)
             }
             if compact && hovered && !content.pinned {
                 CompactCloseBadge { model.rust.sidebar(.closeTab(id: content.id)) }
