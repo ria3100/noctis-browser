@@ -126,3 +126,7 @@ screenshot-file-name = Captura de pantalla { $date } a las { $time }
 window-search-field-clear = Borrar
 window-row-label = { $title }{ ", " }{ $detail }
 window-ok = Aceptar
+window-sheet-lines-count = { $count ->
+    [one] { $count } elemento en total; desplázate para ver el resto
+   *[other] { $count } elementos en total; desplázate para ver el resto
+}

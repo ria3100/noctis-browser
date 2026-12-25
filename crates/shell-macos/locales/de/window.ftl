@@ -126,3 +126,7 @@ screenshot-file-name = Bildschirmfoto { $date } um { $time }
 window-search-field-clear = Löschen
 window-row-label = { $title }{ ", " }{ $detail }
 window-ok = OK
+window-sheet-lines-count = { $count ->
+    [one] { $count } Eintrag insgesamt – scrollen, um den Rest zu sehen
+   *[other] { $count } Einträge insgesamt – scrollen, um den Rest zu sehen
+}

@@ -33,6 +33,10 @@ use crate::window::WindowController;
 /// Added to the answer's choice while the sheet's checkbox is on (see `Sheet`).
 pub(crate) const CHECKED: u32 = 256;
 const CANCEL: u32 = 0;
+/// Room kept between a sheet and the edges of its window or screen.
+const SHEET_MARGIN: f64 = 80.0;
+/// The room a sheet gets when there is no screen to measure.
+const MIN_ROOM: f64 = 400.0;
 /// The width of code shown in an alert.
 const CODE_WIDTH: f64 = 420.0;
 /// The icon beside a sheet's title, in pixels (two per point).
@@ -423,9 +427,10 @@ impl Confirmation {
         buttons
     }
 
-    fn sheet(&self, request: u64) -> Sheet {
+    fn sheet(&self, request: u64, room: f64) -> Sheet {
         Sheet {
             request,
+            room,
             title: self.title.clone(),
             message: self.message.clone(),
             lines: self.lines.clone(),
@@ -521,7 +526,9 @@ fn present_in_swift(
             on_reply(Reply::from_answer(answer, &items));
         })
     };
-    let Some(sheet) = crate::swift_ui::make_sheet_window(view, &confirmation.sheet(request)) else {
+    let room = parent.frame().size.height - SHEET_MARGIN;
+    let Some(sheet) = crate::swift_ui::make_sheet_window(view, &confirmation.sheet(request, room))
+    else {
         crate::swift_ui::cancel(request);
         return None;
     };
@@ -820,7 +827,10 @@ pub(crate) fn ask_now(mtm: MainThreadMarker, confirmation: &Confirmation) -> Rep
             NSApplication::sharedApplication(mtm).stopModal();
         })
     };
-    let Some(window) = crate::swift_ui::make_sheet_window(view, &confirmation.sheet(request))
+    let room = objc2_app_kit::NSScreen::mainScreen(mtm).map_or(MIN_ROOM, |screen| {
+        screen.visibleFrame().size.height - SHEET_MARGIN
+    });
+    let Some(window) = crate::swift_ui::make_sheet_window(view, &confirmation.sheet(request, room))
     else {
         crate::swift_ui::cancel(request);
         return Reply::CANCELLED;
@@ -849,7 +859,9 @@ fn alert_keys(
 
 #[cfg(test)]
 mod tests {
-    use super::{ALTERNATE, CANCEL, CHECKED, CONFIRM, Confirmation, Field, Item, Kind, Reply};
+    use super::{
+        ALTERNATE, CANCEL, CHECKED, CONFIRM, Confirmation, Field, Item, Kind, MIN_ROOM, Reply,
+    };
 
     fn confirmation(kind: Kind) -> Confirmation {
         Confirmation {
@@ -874,7 +886,7 @@ mod tests {
         assert_eq!(keys.on_return, Some(CANCEL));
         assert_eq!(keys.on_escape, CANCEL);
         assert_eq!(keys.focus, CANCEL);
-        let sheet = confirmation(Kind::Destructive).sheet(1);
+        let sheet = confirmation(Kind::Destructive).sheet(1, MIN_ROOM);
         assert!(sheet.buttons[1].destructive);
         assert!(!sheet.buttons[0].destructive);
     }
@@ -885,7 +897,7 @@ mod tests {
         assert_eq!(keys.on_return, None);
         assert_eq!(keys.on_escape, CANCEL);
         assert_eq!(keys.focus, CANCEL);
-        let sheet = confirmation(Kind::Granting).sheet(1);
+        let sheet = confirmation(Kind::Granting).sheet(1, MIN_ROOM);
         assert!(sheet.buttons.iter().all(|b| !b.destructive));
     }
 
@@ -897,7 +909,7 @@ mod tests {
             (keys.on_return, keys.on_escape, keys.focus),
             (Some(0), 0, 0)
         );
-        let sheet = c.sheet(1);
+        let sheet = c.sheet(1, MIN_ROOM);
         assert_eq!(sheet.buttons.len(), 1);
         assert_eq!(sheet.buttons[0].title, "OK");
     }
@@ -905,7 +917,7 @@ mod tests {
     #[test]
     fn a_third_button_sits_between_cancel_and_confirm_without_a_key() {
         let c = confirmation(Kind::Granting).alternate("Keep".into());
-        let sheet = c.sheet(1);
+        let sheet = c.sheet(1, MIN_ROOM);
         let choices: Vec<u32> = sheet.buttons.iter().map(|b| b.choice).collect();
         assert_eq!(choices, vec![CANCEL, ALTERNATE, CONFIRM]);
         assert_ne!(sheet.keys.on_escape, ALTERNATE);
@@ -918,7 +930,7 @@ mod tests {
     fn a_notice_can_offer_a_second_button_that_no_key_presses() {
         let sheet = Confirmation::notice("Saved".into(), "OK".into())
             .alternate("Show in Finder".into())
-            .sheet(1);
+            .sheet(1, MIN_ROOM);
         let choices: Vec<u32> = sheet.buttons.iter().map(|b| b.choice).collect();
         assert_eq!(choices, vec![ALTERNATE, 0]);
         assert_eq!(sheet.keys.on_return, Some(0));
@@ -980,7 +992,7 @@ mod tests {
         let mut c = confirmation(Kind::Granting);
         c.lines = vec!["example.com".into()];
         c.checkbox = Some("k".into());
-        let sheet = c.sheet(9);
+        let sheet = c.sheet(9, MIN_ROOM);
         assert_eq!(sheet.request, 9);
         assert_eq!(sheet.lines, vec!["example.com".to_owned()]);
         assert_eq!(sheet.buttons[0].title, "x");

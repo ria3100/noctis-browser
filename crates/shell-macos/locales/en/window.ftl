@@ -129,3 +129,8 @@ window-search-field-clear = Clear
 window-row-label = { $title }{ ", " }{ $detail }
 # The only button of a notice sheet.
 window-ok = OK
+# Below a sheet's list that does not fit: how many items it has.
+window-sheet-lines-count = { $count ->
+    [one] { $count } item in all; scroll to see the rest
+   *[other] { $count } items in all; scroll to see the rest
+}

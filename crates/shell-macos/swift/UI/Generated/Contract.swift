@@ -523,9 +523,10 @@ nonisolated public struct Sheet: Codable, Hashable, Sendable {
     public var checkbox: String?
     public var items: [SheetItem]
     public var focusField: UInt32
+    public var room: Double
     public var icon: String?
 
-    public init(request: UInt64, title: String, message: String, lines: [String], code: Bool, buttons: [SheetButton], keys: SheetKeys, checkbox: String?, items: [SheetItem], focusField: UInt32, icon: String?) {
+    public init(request: UInt64, title: String, message: String, lines: [String], code: Bool, buttons: [SheetButton], keys: SheetKeys, checkbox: String?, items: [SheetItem], focusField: UInt32, room: Double, icon: String?) {
         self.request = request
         self.title = title
         self.message = message
@@ -536,6 +537,7 @@ nonisolated public struct Sheet: Codable, Hashable, Sendable {
         self.checkbox = checkbox
         self.items = items
         self.focusField = focusField
+        self.room = room
         self.icon = icon
     }
 }

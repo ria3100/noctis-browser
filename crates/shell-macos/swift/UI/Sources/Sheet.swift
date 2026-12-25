@@ -13,8 +13,8 @@ private let checkedFlag: UInt32 = 256
 enum SheetLayout {
     static let width: CGFloat = 420
     static let icon: CGFloat = 48
-    /// The list of what a sheet applies to scrolls beyond this height.
-    static let linesHeight: CGFloat = 220
+    /// The list is never cut shorter than this.
+    static let linesMinHeight: CGFloat = 120
 }
 
 /// The state of one confirmation sheet: answered at most once.
@@ -23,6 +23,8 @@ final class SheetModel: ObservableObject {
     let sheet: Sheet
     let rust: RustBridge
     @Published var checked = false
+    /// The list's height limit, set when the whole list does not fit in the sheet's room.
+    @Published var linesLimit: CGFloat?
     /// A value for each item of the form (see `Action.answer`).
     @Published var values: [String]
     let icon: NSImage?
@@ -167,6 +169,7 @@ struct SheetScreen: View {
             }
             if !sheet.lines.isEmpty {
                 lines
+                linesCount
             }
             ForEach(Array(sheet.items.enumerated()), id: \.offset) { index, item in
                 formItem(item, value: $model.values[index])
@@ -206,10 +209,21 @@ struct SheetScreen: View {
             .padding(Spacing.standard)
         }
         .scrollIndicators(.visible)
+        .scrollIndicatorsFlash(onAppear: true)
         .fadingScrollEdges(length: Spacing.section)
-        .frame(maxHeight: SheetLayout.linesHeight)
+        .frame(maxHeight: model.linesLimit ?? .infinity)
         .fixedSize(horizontal: false, vertical: true)
         .surface(.field, in: .rounded(Radius.row))
+    }
+
+    /// Under a list cut short: how many items it has, and that it scrolls.
+    @ViewBuilder
+    private var linesCount: some View {
+        if model.linesLimit != nil {
+            Text(L10n.windowSheetLinesCount(count: sheet.lines.count))
+                .textRole(.caption)
+                .foregroundStyle(ColorRole.secondaryText)
+        }
     }
 
     /// The button Return presses looks like the default one; a destructive one never does.
@@ -262,10 +276,33 @@ struct SheetScreen: View {
 
 /// Makes the window of a confirmation sheet for view `view` from a JSON `Sheet`; returns a +1
 /// retained NSWindow, or null if the sheet cannot be read.
+/// The list's height limit: none if the sheet fits in its room with the list whole, else what
+/// leaves the rest of the sheet in the room (not below `linesMinHeight`).
+@MainActor
+private func linesLimit(for sheet: Sheet) -> CGFloat? {
+    guard !sheet.lines.isEmpty else { return nil }
+    let room = CGFloat(sheet.room)
+    let whole = sheetHeight(sheet, linesLimit: nil)
+    guard whole > room else { return nil }
+    // The rest of the sheet: measured with the list at its least, and the count shown.
+    let rest = sheetHeight(sheet, linesLimit: 0)
+    return max(SheetLayout.linesMinHeight, room - rest)
+}
+
+/// The height of `sheet` drawn on its own, which sends nothing.
+@MainActor
+private func sheetHeight(_ sheet: Sheet, linesLimit: CGFloat?) -> CGFloat {
+    let model = SheetModel(sheet: sheet, rust: RustBridge(view: 0))
+    model.linesLimit = linesLimit
+    let controller = NSHostingController(rootView: SheetScreen(model: model))
+    return controller.sizeThatFits(in: CGSize(width: SheetLayout.width, height: .greatestFiniteMagnitude)).height
+}
+
 @_cdecl("noctis_ui_sheet_window")
 public func noctisUISheetWindow(_ view: UInt64, _ json: UnsafePointer<UInt8>?, _ len: Int) -> UnsafeMutableRawPointer? {
     guard let sheet = decode(Sheet.self, json, len) else { return nil }
     let model = SheetModel(sheet: sheet, rust: RustBridge(view: view))
+    model.linesLimit = linesLimit(for: sheet)
     let host = SwiftScreenHost(viewID: view, model: model, rebuildsOnAppearance: false, apply: { _, _, _ in }, content: {
         AnyView(SheetScreen(model: $0).accessibilityPreview(debugAccessibility))
     })

@@ -551,6 +551,9 @@ contract! {
         checkbox: Option<String>,
         items: Vec<SheetItem>,
         focus_field: u32,
+        /// The most height the sheet may take: its parent's, or the screen's; the list of
+        /// `lines` grows until the sheet reaches it.
+        room: f64,
         /// Shown beside the title (an extension's icon), as base64 PNG.
         icon: Option<String>,
     }

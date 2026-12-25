@@ -122,3 +122,4 @@ screenshot-file-name = スクリーンショット { $date } { $time }
 window-search-field-clear = 消去
 window-row-label = { $title }、{ $detail }
 window-ok = OK
+window-sheet-lines-count = 全 { $count } 件（スクロールで続きを表示）
