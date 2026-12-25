@@ -1,0 +1,94 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import SwiftUI
+
+/// Glass parts over a light, a dark and a saturated page, in both themes.
+struct GlassPage: View {
+    let settings: GallerySettings
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.section) {
+            Text("Control glass is plain and reacts to the pointer; reading glass carries the window color so its text stays readable. Glass is only for parts that float over content, never stacked.")
+                .textRole(.caption)
+                .foregroundStyle(ColorRole.secondaryText)
+                .padding(.horizontal, Spacing.large)
+            ForEach(GlassBackdrop.allCases, id: \.self) { backdrop in
+                VStack(alignment: .leading, spacing: Spacing.standard) {
+                    Text(backdrop.name)
+                        .textRole(.body, weight: .semibold)
+                        .foregroundStyle(ColorRole.text)
+                        .padding(.horizontal, Spacing.large)
+                    HStack(spacing: 0) {
+                        ForEach([false, true], id: \.self) { dark in
+                            AppearanceScope(dark: dark, settings: settings) {
+                                GlassSample()
+                                    .padding(Spacing.large)
+                                    .frame(maxWidth: .infinity)
+                                    .background { backdrop.view }
+                                    .clipped()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct GlassSample: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.medium) {
+            HStack(spacing: Spacing.medium) {
+                HStack(spacing: Spacing.standard) {
+                    Image(systemName: "magnifyingglass")
+                        .font(TextRole.caption.font(.medium))
+                        .foregroundStyle(ColorRole.secondaryText)
+                    Text("example.com/glass")
+                        .textRole(.body)
+                        .foregroundStyle(ColorRole.text)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, Spacing.medium)
+                .frame(width: 220, height: Sizing.floatingBar)
+                .floatingGlass(.control, in: Capsule())
+                Image(systemName: "text.magnifyingglass")
+                    .font(TextRole.body.font(.medium))
+                    .foregroundStyle(ColorRole.text)
+                    .frame(width: Sizing.floatingBar, height: Sizing.floatingBar)
+                    .floatingGlass(.control, in: Circle())
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Search or enter address")
+                    .textRole(.body)
+                    .foregroundStyle(ColorRole.tertiaryText)
+                    .padding(.horizontal, Spacing.standard)
+                    .frame(height: Sizing.row)
+                ListRow("Liquid - Reference", symbol: "clock", detail: "example.org/liquid") {}
+                ListRow("Glass - Reference", symbol: "clock", detail: "example.org/glass", isSelected: true) {}
+            }
+            .padding(Spacing.standard)
+            .frame(width: 300)
+            .containerShape(.rounded(Radius.floating))
+            .floatingGlass(.reading, in: .rounded(Radius.floating))
+            HStack(spacing: Spacing.medium) {
+                VStack(alignment: .leading, spacing: Spacing.tight) {
+                    Text("Allow example.com to use your camera?")
+                        .textRole(.body, weight: .semibold)
+                        .foregroundStyle(ColorRole.text)
+                    Text("A request that needs a decision.")
+                        .textRole(.caption)
+                        .foregroundStyle(ColorRole.secondaryText)
+                }
+                Spacer(minLength: 0)
+                Button("Don't Allow") {}.buttonStyle(.normal)
+                Button("Allow") {}.buttonStyle(.primary)
+            }
+            .padding(Spacing.medium)
+            .frame(width: 460)
+            .floatingGlass(.reading, in: .rounded(Radius.floating))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}

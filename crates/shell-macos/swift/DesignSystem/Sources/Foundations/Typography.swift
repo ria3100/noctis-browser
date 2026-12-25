@@ -1,0 +1,56 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import SwiftUI
+
+/// Text sizes by role. Set text apart by color first (text, secondary, tertiary), then by weight,
+/// and only then by size; at most three sizes on one screen. 11 and 13 are the system's small and
+/// regular sizes.
+public enum TextRole: CaseIterable, Sendable {
+    /// Notes and descriptions.
+    case caption
+    /// Body text and controls.
+    case body
+    /// Rows of a sidebar list.
+    case listRow
+    /// Headings and large search fields.
+    case heading
+    /// Page titles.
+    case title
+
+    public var size: CGFloat {
+        switch self {
+        case .caption: 11
+        case .body: 13
+        case .listRow: 14
+        case .heading: 17
+        case .title: 22
+        }
+    }
+
+    public func font(_ weight: Font.Weight = .regular) -> Font {
+        .system(size: size, weight: weight)
+    }
+
+    public func nsFont(_ weight: NSFont.Weight = .regular) -> NSFont {
+        .systemFont(ofSize: size, weight: weight)
+    }
+
+    var name: String {
+        switch self {
+        case .caption: "Caption"
+        case .body: "Body"
+        case .listRow: "List row"
+        case .heading: "Heading"
+        case .title: "Title"
+        }
+    }
+}
+
+extension View {
+    /// Sets the font to a text role.
+    public func textRole(_ role: TextRole, weight: Font.Weight = .regular) -> some View {
+        font(role.font(weight))
+    }
+}

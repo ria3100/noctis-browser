@@ -1,0 +1,216 @@
+# DesignSystem
+
+A SwiftUI design system for Mac apps on macOS 26 and later: the values every screen is built from, the parts, and the rules for Liquid Glass and motion. It knows nothing about any one app; parts that only make sense in one app (an address bar, a tab row) are built in that app from these.
+
+The look is monochrome. Character comes from glass and motion, not from color: there is no brand color and no per-item color.
+
+## Principles
+
+1. **Content first.** Controls stay quiet. Glass is only for controls that float over content.
+2. **Standard controls first.** A system control follows OS updates and the user's settings by itself. Draw a part only when no system control gives the look a screen needs, and keep the system's behavior: keyboard focus, Return and Esc, VoiceOver, the disabled look.
+3. **Every value is a named step.** Pick by role and write the name, never the number.
+4. **State never rests on color alone.** On and off, selected, errors and status also differ by fill, symbol, weight or text.
+5. **The user's settings win.** Reduce Motion, Reduce Transparency, Increase Contrast and the theme change how parts look and move; each rule below says how.
+
+## Values
+
+### Spacing (`Spacing`)
+
+| Step | Value | Use |
+|---|---|---|
+| `tight` | 2 | a label and its description; buttons in a cluster |
+| `small` | 4 | a small mark and its owner |
+| `standard` | 8 | an icon and its text; controls; rows; the inset of floating panels |
+| `medium` | 12 | padding of panels and form rows |
+| `large` | 16 | groups, window margins, indents |
+| `section` | 24 | sections |
+
+The closer two things are related, the narrower the gap.
+
+### Radius (`Radius`)
+
+| Step | Value | Use |
+|---|---|---|
+| `button` | 6 | small buttons, icon buttons |
+| `row` | 8 | rows, inputs, selection |
+| `panel` | 10 | panels and cards on a surface |
+| `floating` | 16 | glass panels: suggestions, confirmation bars |
+| `floatingLarge` | 22 | large glass panels: a command palette |
+| capsule | half the height | floating bars, search fields, badges (`Capsule()`) |
+
+Corners inside a rounded container are concentric with it: rows use `ConcentricRectangle` with the row radius as the minimum, and the container sets `.containerShape(.rounded(…))`. With the standard inset of 8, a row inside a `floating` panel comes out at 8.
+
+### Text (`TextRole`)
+
+| Role | Size | Use |
+|---|---|---|
+| `caption` | 11 | notes, descriptions, details |
+| `body` | 13 | body text and controls |
+| `listRow` | 14 | rows of a sidebar list |
+| `heading` | 17 | headings, large search fields, a palette's field |
+| `title` | 22 | page titles |
+
+The system font only; monospaced only for code. Set text apart by color first (text, secondary, tertiary), then weight, then size; at most three sizes on one screen. Text that can be cut off truncates (titles at the end, addresses in the middle) and shows the whole text in a tooltip.
+
+### Sizing (`Sizing`)
+
+| Name | Value |
+|---|---|
+| `control` / `controlLarge` | 24 / 32: buttons |
+| `field` / `fieldLarge` | 28 / 48: fields and search fields |
+| `floatingBar` | 28: bars in a toolbar (address, find) |
+| `row` | 32: list rows |
+| `iconButton` / `toolbarButton` | 22 / 28 |
+| `icon` | 16: icons in rows |
+| `focusRing` | 3 |
+| `disabledOpacity` / `pressedOpacity` | 0.4 / 0.75 |
+| `tile` / `tileIcon` | 120 / 56: a shortcut tile's width and its icon square |
+| `formField` | 240: a field in a form row |
+| `sidebar` | 240: a sidebar, or a list of categories beside content |
+| `searchWidth` | 640: the column of a screen built around one search |
+| `formWidth` | 720: the widest a form grows, centered in wider space |
+
+### Color (`ColorRole`, `Fill`)
+
+Each role is a system semantic color, so it follows the theme, the accent color and Increase Contrast. Never write a color value.
+
+| Role | System color | Use |
+|---|---|---|
+| `text` | label | body, titles, primary symbols, the selected row's text |
+| `secondaryText` | secondary label | descriptions, details, subdued symbols |
+| `tertiaryText` | tertiary label | text that can go unread: placeholders, hints |
+| `window` | window background | the window's frame; the layer under reading glass |
+| `page` | text background | content surfaces; the title of a primary button |
+| `accent` | control accent | a switch that is on, notification dots |
+| `focusRing` | keyboard focus indicator | the focus ring |
+| `danger` / `warning` / `success` | system red / orange / green | errors and deleting / needs a look / done |
+
+The fills are the text color at an alpha, used as shape styles (`.background(Fill.hover, in: shape)`); AppKit drawing uses `Fill.nsColor(for:)` at draw time.
+
+| Fill | Light | Dark | Use |
+|---|---|---|---|
+| `card` | 0.025 | 0.045 | the surface of a card |
+| `hover` | 0.05 | 0.09 | under the pointer; the faint fill of fields |
+| `selected` | 0.10 | 0.18 | selected, current, pressed, on |
+| `border` | 0.14 | 0.14 | borders and separators |
+
+With Increase Contrast every fill is twice as strong.
+
+Selection, toggles that are on, progress and highlights use the text color and the fills, not the accent. A selected row keeps the text color on the selected fill.
+
+## Parts
+
+Every part has these states, each visible without color: normal; hover; pressed; focused (a ring in the focus color around the part's shape); disabled (the whole part at 40% and it does not react). Rows also have selected. The gallery shows every part in every state.
+
+| Part | Use it for | Notes |
+|---|---|---|
+| `Button("…").buttonStyle(.primary)` | the one action a screen leads to | at most one per screen; filled with the text color |
+| `.buttonStyle(.normal)` | every other action | the hover fill; the selected fill under the pointer |
+| `.buttonStyle(.destructive)` | deleting or removing | red title on the normal fill; an irreversible action still asks first |
+| `.controlSize(.large)` | large buttons | 32 tall instead of 24 |
+| `IconButton` | an action shown as a symbol | always has a label (VoiceOver and tooltip); `isOn` shows the selected fill and the filled symbol; `.toolbar` size in toolbars |
+| `InputField` | a line of text | `error:` turns the border red and shows the reason below with a symbol |
+| `SearchField` | searching a list as you type | `.large` for a screen built around one search; it searches on Return. `onCommand` sees keys first (arrows through results, Esc on an empty field to leave); `onMake` hands over the field to focus it |
+| `TextInput` | the base of fields, for fields a part draws itself | AppKit's field editor, so input methods, undo and services behave as in any Mac field; Return, Esc and arrows reach `onCommand` only when no text is being composed |
+| `Badge` | a count or a status beside something | status badges add a symbol in the status color |
+| `Card`, `SectionHeader`, `FormSection`, `SettingsRow` | settings and other forms | a heading, then a card of rows with lines between them; the heading starts where the row titles start |
+| `ListRow` | a clickable row in a list | one button for VoiceOver, named with the title and the detail |
+| `FloatingList` | suggestions or results floating under the control they belong to | reading glass; see "Lists in floating parts" |
+| `Tile` | a page to open with one click, in a grid of shortcuts | the site's icon, else the title's first letter; `symbol:` for an add tile |
+| `EmptyState` | an empty list or page | what is missing, how to fill it, and the actions that do |
+
+Parts pressed with the pointer react the same way: the pressed look appears at once and goes back with the `press` motion; hover fills fade in and out with the `hover` motion. Parts have no decorative motion.
+
+### When to use the system's controls
+
+Use the system control, without wrapping it, whenever it exists: `Toggle` (`.switch` for settings that apply at once), `Picker`, menus, `.help` tooltips, `Divider`, alerts, sheets and their standard buttons, text selection. A part is drawn here only when the look a screen needs has no system control, and it must keep the behaviors listed in the principles.
+
+## Glass
+
+Two layers, never mixed:
+
+- **Surfaces** (`.surface(.window / .page / .card / .field, in:)`) are the window itself: its frame, content, cards, fields at rest. They are opaque or faint fills.
+- **Glass** (`.floatingGlass(_:in:)`) is only for controls that float over content: bars while they are edited, suggestions, palettes, confirmation bars, find bars. Never on content, never on list rows, never on top of other glass.
+
+Use the system's glass (`glassEffect`, `GlassEffectContainer`); do not imitate it with blurs.
+
+### Roles
+
+| Role | For | Treatment |
+|---|---|---|
+| `.control` | something acted on, not read: a bar being edited, a round button | regular glass, interactive (reacts to the pointer) |
+| `.reading` | a part whose text is read or which asks for a decision: suggestions, palettes, confirmation and find bars | regular glass over a layer of the window color: 0.6 in light, 0.8 in dark (dark glass picks up more of the page's color) |
+
+A part that rests on the window and floats only while active (an address bar at rest in a toolbar, glass while edited) passes `isActive:`; at rest the glass is `.identity` and the part draws a surface instead. Glass over a plain toolbar only looks like a grey capsule, so toolbars stay surfaces.
+
+### Legibility
+
+Reading glass was chosen by measuring text contrast over a light, a dark and a saturated page, in both themes. The numbers are WCAG ratios of the text color (glyph cores) against what is behind it in window captures; the lowest over the three pages:
+
+| Theme | Text | Secondary | Tertiary |
+|---|---|---|---|
+| Light | 7.6 | 3.7 | 1.9 |
+| Dark | 11.7 | 4.7 | 2.7 |
+
+Secondary text in light stays under 4.5:1 even on an opaque surface, because the system's secondary label color itself is about 3.9:1 on white; tertiary text is meant to be skippable. Do not put text that must be read in the tertiary color, and do not put a decision only in secondary text.
+
+### Containers
+
+Shapes in one `GlassEffectContainer` melt together when they come within the container's spacing, and only shapes in one container can turn into each other. So:
+
+1. Put parts in one container only if they turn into each other or belong to one control: an address bar, its suggestions and the palette it turns into.
+2. Give every other floating part its own container: a find bar, a confirmation bar.
+3. Keep the container spacing at or below the gap between its parts at rest (`Spacing.standard` for a bar and the list hanging from it), so they do not merge until they are meant to.
+4. Shapes that turn into each other share one `glassEffectID` in one namespace. Without Reduce Motion they change shape; with it, they get no shared identity and fade in place.
+5. When two floating parts would overlap, one steps aside (hides) while the other floats: glass never lies on glass.
+
+### Settings
+
+- **Reduce Transparency**: glass becomes the opaque window surface with a border (`.identity` glass), keeping its shape and position.
+- **Increase Contrast**: reading glass carries more window color (+0.2), glass shapes get a border, and the fills double.
+- **Theme**: everything follows the system's appearance. Small glass parts may switch between light and dark glass on their own to stand out from what is behind them; text inside follows.
+- **Theme changes while running**: glass in an `NSHostingView` keeps the look it was first drawn with when the window's appearance changes, while colors around it follow. A host that holds glass watches its window's `effectiveAppearance` and makes its SwiftUI view again when the name changes; keep the view's state outside it so nothing is lost.
+
+### Lists in floating parts
+
+A scrolling list stops at a row boundary (`n × Sizing.row`) and gets the same inset on all four sides. `.fadingScrollEdges()` fades out the row at an edge while more rows lie beyond it, so the list says it continues without cutting text through. Keyboard selection keeps one row of context ahead of it, so the selected row never sits on a faded one.
+
+## Screens
+
+Two screens show how the parts make a whole window; the prototype app on the `swift-ui-prototype` branch has both.
+
+- **Settings**: the categories where the sidebar is (`Sizing.sidebar`): a heading with a close button, a `SearchField`, then a `ListRow` per category. The chosen category fills the page panel on the page surface: its title in `title`, then `FormSection`s `section` apart, at most `formWidth` wide and centered, starting two `section`s from the top. Rows hold system controls (`Toggle` as a switch, `Picker`), text buttons, or an `InputField` `formField` wide whose error shows under it. Typing in the search field replaces the category with the matching rows of every category, each section named with its category; with none, an `EmptyState`. An irreversible action (clearing data) asks in a system alert whose default button (Return and Esc) is Cancel.
+- **New tab**: a large `SearchField` `searchWidth` wide, 18% of the way down (two `section`s at least); under it a grid of `Tile`s and the recently closed tabs as `ListRow`s under a `SectionHeader`. With text in the field, a `FloatingList` hangs from the field's bottom edge and grows down from it (the only glass on the page); the first row opens or searches for the text, Return opens the highlighted one. With no shortcuts and no closed tabs, an `EmptyState` with the action that adds one.
+
+## Motion (`Motion`)
+
+| Role | Normal | Reduce Motion | Use |
+|---|---|---|---|
+| `hover` | ease out, 0.15 s | the same (color only) | hover fills, color changes |
+| `press` | spring, 0.15 s, no bounce | at once | release after a press |
+| `fade` | ease in and out, 0.15 s | the same | content appearing in place |
+| `slide` | ease in and out, 0.25 s | at once | rows sliding, a sidebar opening |
+| `morph` | spring, 0.25 s, bounce 0.15 | ease in and out, 0.15 s, without moving | glass shapes turning into each other; floating parts showing and hiding |
+
+Apply a role with `.animation(.morph, value:)` (it follows Reduce Motion by itself) or `withMotion(_:reduceMotion:)` from code. `moves(reduceMotion:)` says whether a role still moves things; when it does not, parts swap with a fade instead of changing shape.
+
+Rules:
+
+1. Motion explains where something comes from. A part grows out of the control that opened it, from the same edge or corner: a find bar opens as a circle in the corner under its button and widens away from it; a palette grows out of the address bar.
+2. Interrupting is always allowed. Changes go through springs or animatable geometry, so reversing midway changes direction from where the shape is, without a jump.
+3. Fixed edges stay fixed. A shape anchored at a corner keeps that corner still while it grows and shrinks.
+4. No decorative motion: nothing moves that does not show a change.
+5. `EnvironmentValues.motionSlowdown` slows every role, for checking motion frame by frame.
+
+## Exceptions
+
+When a screen needs something these rules do not cover:
+
+1. Use a system control if one exists.
+2. Otherwise build it from the parts and steps here.
+3. If it still needs its own value, keep it as a named constant where it is used, with a comment saying why, and leave the scale alone.
+4. If the same need comes up in a second place, make it a step or a part and describe it here.
+
+## Gallery
+
+`DesignGallery` shows every part in every state, in light and dark side by side, with glass over a light, a dark and a saturated background, and switches for Increase Contrast, Reduce Transparency and Reduce Motion. `GalleryWindowController.export(to:)` writes one image per page and setting (`<page>.png`, `<page>-contrast.png`, `<page>-opaque.png`) for regression checks; it captures a window kept behind the others.

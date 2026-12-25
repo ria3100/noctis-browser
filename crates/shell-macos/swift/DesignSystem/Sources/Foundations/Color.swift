@@ -1,0 +1,86 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import AppKit
+import SwiftUI
+
+/// Colors by role. Each is a system semantic color, so it follows the theme, the accent color the
+/// user chose and Increase Contrast. Everything that is not a role here is monochrome: the text
+/// color and the fills.
+public enum ColorRole {
+    /// Body, titles, primary symbols, the selected row's text.
+    public static let text = Color(nsColor: .labelColor)
+    /// Descriptions, details, subdued symbols.
+    public static let secondaryText = Color(nsColor: .secondaryLabelColor)
+    /// Text that can go unread: placeholders, hints.
+    public static let tertiaryText = Color(nsColor: .tertiaryLabelColor)
+    /// The window's own surfaces: sidebar, toolbar.
+    public static let window = Color(nsColor: .windowBackgroundColor)
+    /// Content surfaces: forms, documents.
+    public static let page = Color(nsColor: .textBackgroundColor)
+    /// Only a switch that is on and notification dots.
+    public static let accent = Color(nsColor: .controlAccentColor)
+    /// The keyboard focus ring.
+    public static let focusRing = Color(nsColor: .keyboardFocusIndicatorColor)
+    /// Deleting, errors.
+    public static let danger = Color(nsColor: .systemRed)
+    /// Something that needs a look or a decision.
+    public static let warning = Color(nsColor: .systemOrange)
+    /// Done.
+    public static let success = Color(nsColor: .systemGreen)
+}
+
+/// The fills: the text color at an alpha that depends on the theme, twice as strong with Increase
+/// Contrast. Usable wherever a shape style is, e.g. `.background(Fill.hover, in: shape)`.
+public enum Fill: ShapeStyle, CaseIterable, Sendable {
+    /// The surface of a card.
+    case card
+    /// Under the pointer, and the faint fill of fields.
+    case hover
+    /// Selected, current or pressed.
+    case selected
+    /// Borders and separators.
+    case border
+
+    public nonisolated func alpha(dark: Bool, increasedContrast: Bool) -> Double {
+        let base: Double = switch self {
+        case .card: dark ? 0.045 : 0.025
+        case .hover: dark ? 0.09 : 0.05
+        case .selected: dark ? 0.18 : 0.10
+        case .border: 0.14
+        }
+        return min(increasedContrast ? base * 2 : base, 1)
+    }
+
+    public nonisolated func resolve(in environment: EnvironmentValues) -> Color.Resolved {
+        var color = Color.primary.resolve(in: environment)
+        color.opacity = Float(alpha(
+            dark: environment.colorScheme == .dark,
+            increasedContrast: environment.colorSchemeContrast == .increased
+        ))
+        return color
+    }
+
+    /// Replaces the system's Increase Contrast for AppKit drawing (checks only).
+    @MainActor public static var increasedContrastOverride: Bool?
+
+    /// The fill for AppKit drawing, fixed to the given appearance (call at draw time).
+    @MainActor public func nsColor(for appearance: NSAppearance) -> NSColor {
+        let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let contrast = Self.increasedContrastOverride ?? NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        return NSColor.labelColor.withAlphaComponent(alpha(dark: dark, increasedContrast: contrast))
+    }
+}
+
+extension Fill {
+    /// Display names for the gallery.
+    var name: String {
+        switch self {
+        case .card: "Card"
+        case .hover: "Hover"
+        case .selected: "Selected"
+        case .border: "Border"
+        }
+    }
+}
