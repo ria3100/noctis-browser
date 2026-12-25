@@ -776,6 +776,22 @@ nonisolated public struct ChatComposerSnapshot: Codable, Hashable, Sendable {
     }
 }
 
+nonisolated public struct ApprovalBarSnapshot: Codable, Hashable, Sendable {
+    public var wait: UInt64
+    public var text: String
+    public var perSite: Bool
+    public var cutOff: Bool
+    public var armed: Bool
+
+    public init(wait: UInt64, text: String, perSite: Bool, cutOff: Bool, armed: Bool) {
+        self.wait = wait
+        self.text = text
+        self.perSite = perSite
+        self.cutOff = cutOff
+        self.armed = armed
+    }
+}
+
 nonisolated public struct LinkStatusSnapshot: Codable, Hashable, Sendable {
     public var text: String
 
@@ -1048,6 +1064,79 @@ nonisolated public enum ChatAction: Codable, Hashable, Sendable {
         case let .detach(key):
             try container.encode("detach", forKey: .type)
             try container.encode(key, forKey: .key)
+        }
+    }
+}
+
+nonisolated public enum ApprovalChoice: Codable, Hashable, Sendable {
+    case deny
+    case allow
+    case read
+
+    private enum CodingKeys: String, CodingKey {
+        case type
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .type) {
+        case "deny":
+            self = .deny
+        case "allow":
+            self = .allow
+        case "read":
+            self = .read
+        case let other:
+            throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .deny:
+            try container.encode("deny", forKey: .type)
+        case .allow:
+            try container.encode("allow", forKey: .type)
+        case .read:
+            try container.encode("read", forKey: .type)
+        }
+    }
+}
+
+nonisolated public enum ApprovalAction: Codable, Hashable, Sendable {
+    case press(wait: UInt64, choice: ApprovalChoice)
+    case fit(wait: UInt64, width: Double, height: Double, fits: Bool)
+
+    private enum CodingKeys: String, CodingKey {
+        case type, choice, fits, height, wait, width
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .type) {
+        case "press":
+            self = .press(wait: try container.decode(UInt64.self, forKey: .wait), choice: try container.decode(ApprovalChoice.self, forKey: .choice))
+        case "fit":
+            self = .fit(wait: try container.decode(UInt64.self, forKey: .wait), width: try container.decode(Double.self, forKey: .width), height: try container.decode(Double.self, forKey: .height), fits: try container.decode(Bool.self, forKey: .fits))
+        case let other:
+            throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .press(wait, choice):
+            try container.encode("press", forKey: .type)
+            try container.encode(wait, forKey: .wait)
+            try container.encode(choice, forKey: .choice)
+        case let .fit(wait, width, height, fits):
+            try container.encode("fit", forKey: .type)
+            try container.encode(wait, forKey: .wait)
+            try container.encode(width, forKey: .width)
+            try container.encode(height, forKey: .height)
+            try container.encode(fits, forKey: .fits)
         }
     }
 }
@@ -2254,6 +2343,7 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
     case findBar(action: FindBarAction)
     case downloads(action: DownloadsAction)
     case chat(action: ChatAction)
+    case approval(action: ApprovalAction)
     case palette(action: PaletteAction)
     case run(command: Command)
     case answer(request: UInt64, choice: UInt32, values: [String])
@@ -2402,6 +2492,8 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
             self = .downloads(action: try container.decode(DownloadsAction.self, forKey: .action))
         case "chat":
             self = .chat(action: try container.decode(ChatAction.self, forKey: .action))
+        case "approval":
+            self = .approval(action: try container.decode(ApprovalAction.self, forKey: .action))
         case "palette":
             self = .palette(action: try container.decode(PaletteAction.self, forKey: .action))
         case "run":
@@ -2617,6 +2709,9 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
             try container.encode(action, forKey: .action)
         case let .chat(action):
             try container.encode("chat", forKey: .type)
+            try container.encode(action, forKey: .action)
+        case let .approval(action):
+            try container.encode("approval", forKey: .type)
             try container.encode(action, forKey: .action)
         case let .palette(action):
             try container.encode("palette", forKey: .type)

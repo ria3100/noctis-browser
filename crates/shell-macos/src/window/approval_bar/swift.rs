@@ -1,0 +1,218 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The confirmation bar drawn in Swift (`NOCTIS_SWIFT_UI=1`). The wait, whether allowing is
+//! offered and what a press does are decided in Rust; the AppKit bar stays hidden to measure the
+//! text.
+
+use objc2::rc::Weak;
+use objc2::{DefinedClass, Message};
+
+use crate::swift_ui::SwiftView;
+use crate::swift_ui::contract::{Action, ApprovalAction, ApprovalBarSnapshot, ApprovalChoice};
+use crate::window::WindowController;
+
+/// What the Swift bar said about the text of the confirmation of one wait.
+#[derive(Clone, Copy)]
+pub(super) struct Report {
+    wait: u64,
+    width: f64,
+    height: f64,
+    fits: bool,
+}
+
+/// What the bar knows when a button is pressed.
+struct State {
+    wait: u64,
+    armed: bool,
+    cut_off: bool,
+    report: Option<Report>,
+    width: f64,
+    height: f64,
+}
+
+impl State {
+    /// Allowing also needs Swift to have said, for this confirmation and this size, that the whole
+    /// text is on screen.
+    fn whole_text_shown(&self) -> bool {
+        !self.cut_off
+            && self.report.is_some_and(|report| {
+                report.fits
+                    && report.wait == self.wait
+                    && (report.width - self.width).abs() < 0.5
+                    && (report.height - self.height).abs() < 0.5
+            })
+    }
+
+    /// Whether a press of `choice`, drawn for wait `wait`, is taken.
+    fn takes(&self, wait: u64, choice: &ApprovalChoice) -> bool {
+        wait == self.wait
+            && self.armed
+            && match choice {
+                ApprovalChoice::Deny | ApprovalChoice::Read => true,
+                ApprovalChoice::Allow => self.whole_text_shown(),
+            }
+    }
+}
+
+impl WindowController {
+    /// The Swift bar, or `None` to use the AppKit one.
+    pub(super) fn make_swift_approval_bar(&self) -> Option<SwiftView> {
+        if !crate::swift_ui::enabled() {
+            return None;
+        }
+        let controller = Weak::from_retained(&self.retain());
+        let empty = ApprovalBarSnapshot {
+            wait: 0,
+            text: String::new(),
+            per_site: false,
+            cut_off: true,
+            armed: false,
+        };
+        crate::swift_ui::make_approval_bar_view(&empty, move |action| {
+            if let (Some(controller), Action::Approval { action }) = (controller.load(), action) {
+                controller.perform_approval(action);
+            }
+        })
+    }
+
+    pub(super) fn update_swift_approval_bar(&self) {
+        let Some(bar) = self.ivars().approval_bar.get() else {
+            return;
+        };
+        let Some(view) = &bar.swift else {
+            return;
+        };
+        view.update(&ApprovalBarSnapshot {
+            wait: bar.hold.current(),
+            text: bar.label.stringValue().to_string(),
+            per_site: bar.per_site.get(),
+            cut_off: bar.cut_off.get(),
+            armed: bar.hold.armed(),
+        });
+    }
+
+    fn perform_approval(&self, action: ApprovalAction) {
+        let Some(bar) = self.ivars().approval_bar.get() else {
+            return;
+        };
+        match action {
+            ApprovalAction::Fit {
+                wait,
+                width,
+                height,
+                fits,
+            } => bar.report.set(Some(Report {
+                wait,
+                width,
+                height,
+                fits,
+            })),
+            ApprovalAction::Press { wait, choice } => {
+                let size = bar.glass.view.frame().size;
+                let state = State {
+                    wait: bar.hold.current(),
+                    armed: bar.hold.armed(),
+                    cut_off: bar.cut_off.get(),
+                    report: bar.report.get(),
+                    width: size.width,
+                    height: size.height,
+                };
+                let shown = bar.shown.borrow().clone();
+                let Some((session, approval)) = shown else {
+                    return;
+                };
+                if !state.takes(wait, &choice) {
+                    return;
+                }
+                match choice {
+                    ApprovalChoice::Deny => {
+                        crate::agent::resolve_approval(session, &approval, false);
+                    }
+                    ApprovalChoice::Allow => {
+                        crate::agent::resolve_approval(session, &approval, true);
+                    }
+                    ApprovalChoice::Read => crate::chat::reveal(session),
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Report, State};
+    use crate::swift_ui::contract::ApprovalChoice;
+
+    fn ready() -> State {
+        State {
+            wait: 2,
+            armed: true,
+            cut_off: false,
+            report: Some(Report {
+                wait: 2,
+                width: 600.0,
+                height: 40.0,
+                fits: true,
+            }),
+            width: 600.0,
+            height: 40.0,
+        }
+    }
+
+    #[test]
+    fn no_press_is_taken_before_the_wait_or_for_another_confirmation() {
+        for choice in [
+            ApprovalChoice::Deny,
+            ApprovalChoice::Allow,
+            ApprovalChoice::Read,
+        ] {
+            assert!(ready().takes(2, &choice));
+            assert!(!ready().takes(1, &choice));
+            let waiting = State {
+                armed: false,
+                ..ready()
+            };
+            assert!(!waiting.takes(2, &choice));
+        }
+    }
+
+    #[test]
+    fn allowing_needs_both_sides_to_find_that_the_text_fits() {
+        let report = ready().report.unwrap();
+        let refused = [
+            State {
+                cut_off: true,
+                ..ready()
+            },
+            State {
+                report: None,
+                ..ready()
+            },
+            State {
+                report: Some(Report {
+                    fits: false,
+                    ..report
+                }),
+                ..ready()
+            },
+            State {
+                report: Some(Report { wait: 1, ..report }),
+                ..ready()
+            },
+            State {
+                width: 400.0,
+                ..ready()
+            },
+            State {
+                height: 56.0,
+                ..ready()
+            },
+        ];
+        for state in refused {
+            assert!(!state.takes(2, &ApprovalChoice::Allow));
+            assert!(state.takes(2, &ApprovalChoice::Deny));
+        }
+    }
+}

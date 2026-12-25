@@ -697,6 +697,19 @@ contract! {
         chips: Vec<ChatChip>,
     }
 
+    /// The confirmation shown in the bar at the top of the page.
+    struct ApprovalBarSnapshot {
+        /// Changes with every confirmation put in the bar; presses and reports name it.
+        wait: u64,
+        text: String,
+        /// Allowing records a site permission.
+        per_site: bool,
+        /// Rust found that the text does not fit, so the second button cannot allow.
+        cut_off: bool,
+        /// The wait before the buttons take a click has passed.
+        armed: bool,
+    }
+
     struct LinkStatusSnapshot {
         /// The link's URL, already cut to fit.
         text: String,
@@ -768,6 +781,19 @@ contract! {
         Send { session: Option<u64> },
         Stop { session: u64 },
         Detach { key: u64 },
+    }
+
+    enum ApprovalChoice {
+        Deny,
+        Allow,
+        /// Opens the confirmation in the agent column.
+        Read,
+    }
+
+    enum ApprovalAction {
+        Press { wait: u64, choice: ApprovalChoice },
+        /// Whether the whole text is on screen in a bar of `width` by `height`.
+        Fit { wait: u64, width: f64, height: f64, fits: bool },
     }
 
     enum NoticeTone {
@@ -1064,6 +1090,8 @@ contract! {
         Downloads { action: DownloadsAction },
         /// An action of the agent column.
         Chat { action: ChatAction },
+        /// An action of the page's confirmation bar.
+        Approval { action: ApprovalAction },
         /// An action of the command palette.
         Palette { action: PaletteAction },
         Run { command: Command },

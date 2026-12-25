@@ -371,6 +371,7 @@ fn perform(mtm: MainThreadMarker, controller: &WindowController, action: Action)
         | Action::FindBar { .. }
         | Action::Downloads { .. }
         | Action::Chat { .. }
+        | Action::Approval { .. }
         | Action::Run { .. }
         | Action::Answer { .. }
         | Action::Ping { .. }

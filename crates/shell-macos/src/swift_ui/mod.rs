@@ -328,6 +328,11 @@ mod ffi {
             json: *const u8,
             len: usize,
         ) -> *mut c_void;
+        pub(super) fn noctis_ui_approval_bar_view(
+            view: u64,
+            json: *const u8,
+            len: usize,
+        ) -> *mut c_void;
         pub(super) fn noctis_ui_palette_view(view: u64, json: *const u8, len: usize)
         -> *mut c_void;
         pub(super) fn noctis_ui_switcher_view(
@@ -479,6 +484,15 @@ pub(crate) fn make_chat_composer_view(
 ) -> Option<SwiftView> {
     let id = register_view(CommandOwner::nowhere(), handler);
     make_view(id, snapshot, ffi::noctis_ui_chat_composer_view)
+}
+
+/// The confirmation bar at the top of the page; its actions go to `handler`.
+pub(crate) fn make_approval_bar_view(
+    snapshot: &contract::ApprovalBarSnapshot,
+    handler: impl Fn(Action) + 'static,
+) -> Option<SwiftView> {
+    let id = register_view(CommandOwner::nowhere(), handler);
+    make_view(id, snapshot, ffi::noctis_ui_approval_bar_view).inspect(SwiftView::placed_by_frame)
 }
 
 /// The editable text field under `view`, such as the field of a Swift screen once laid out.

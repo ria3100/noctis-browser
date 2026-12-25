@@ -8,8 +8,8 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use objc2::rc::Retained;
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, sel};
+use objc2::rc::{Retained, Weak};
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, sel};
 use objc2_app_kit::{
     NSButton, NSFont, NSImageView, NSLayoutAttribute, NSLineBreakMode, NSStackView, NSTextField,
     NSUserInterfaceLayoutOrientation, NSView,
@@ -18,6 +18,7 @@ use objc2_foundation::{NSArray, NSEdgeInsets, NSPoint, NSRect, NSSize, NSString}
 
 use super::WindowController;
 use crate::agent::SessionId;
+use crate::swift_ui::SwiftView;
 use crate::ui::FloatingGlass;
 use crate::ui::button::{Kind as ButtonKind, button as ui_button};
 use crate::ui::tokens::{color, radius, spacing};
@@ -51,6 +52,8 @@ struct Pending {
     per_site: bool,
 }
 
+mod swift;
+
 thread_local! {
     static PENDING: RefCell<Vec<Pending>> = const { RefCell::new(Vec::new()) };
 }
@@ -70,6 +73,10 @@ pub(crate) struct ApprovalBar {
     /// The label cannot show the whole confirmation in `MAX_LINES` lines: the second button
     /// opens it in the agent column instead of allowing, so nothing is allowed unread.
     cut_off: Cell<bool>,
+    /// Drawn instead of the AppKit bar, which stays hidden and only measures the text.
+    swift: Option<SwiftView>,
+    /// Whether the Swift bar showed the whole text, when it last said.
+    report: Cell<Option<swift::Report>>,
 }
 
 /// Shows a confirmation on `tab`'s page until it is answered or withdrawn.
@@ -119,9 +126,13 @@ fn refresh_all() {
 impl WindowController {
     fn approval_bar(&self) -> &ApprovalBar {
         self.ivars().approval_bar.get_or_init(|| {
-            let bar = make(self.mtm(), self);
+            let mut bar = make(self.mtm(), self);
+            bar.swift = self.make_swift_approval_bar();
             if let Some(root) = self.ivars().window.get().and_then(|w| w.contentView()) {
                 root.addSubview(&bar.glass.view);
+                if let Some(swift) = &bar.swift {
+                    root.addSubview(&swift.view);
+                }
             }
             bar
         })
@@ -147,7 +158,12 @@ impl WindowController {
         let changed = *bar.shown.borrow() != key;
         bar.shown.replace(key.clone());
         if changed && key.is_some() {
-            bar.hold_input();
+            let this = Weak::from_retained(&self.retain());
+            bar.hold_input(move || {
+                if let Some(this) = this.load() {
+                    this.update_swift_approval_bar();
+                }
+            });
         }
         match current {
             Some((_, _, text, per_site)) => {
@@ -155,10 +171,10 @@ impl WindowController {
                 bar.label.setToolTip(Some(&NSString::from_str(&text)));
                 bar.per_site.set(per_site);
                 bar.glass.refresh_theme();
-                bar.glass.view.setHidden(false);
+                bar.set_hidden(false);
                 self.layout_approval_bar(self.page_area());
             }
-            None => bar.glass.view.setHidden(true),
+            None => bar.set_hidden(true),
         }
     }
 
@@ -176,12 +192,16 @@ impl WindowController {
                 ),
                 NSSize::new(width, height),
             ));
+            if let Some(swift) = &bar.swift {
+                swift.view.setFrame(bar.glass.view.frame());
+            }
         };
         place(height);
         if bar.check_fit() {
             let lines = bar.lines_at(bar.label.frame().size.width).min(MAX_LINES);
             place(bar.height_for(lines, bar.label.frame().size.width));
         }
+        self.update_swift_approval_bar();
     }
 
     pub(super) fn refresh_approval_bar_theme(&self) {
@@ -190,7 +210,16 @@ impl WindowController {
         }
     }
 
+    /// The answer of an AppKit button.
     pub(super) fn answer_approval_bar(&self, allow: bool) {
+        if self
+            .ivars()
+            .approval_bar
+            .get()
+            .is_none_or(|bar| !bar.hold.armed())
+        {
+            return;
+        }
         let shown = self
             .ivars()
             .approval_bar
@@ -212,6 +241,13 @@ impl WindowController {
 }
 
 impl ApprovalBar {
+    fn set_hidden(&self, hidden: bool) {
+        match &self.swift {
+            Some(swift) => swift.view.setHidden(hidden),
+            None => self.glass.view.setHidden(hidden),
+        }
+    }
+
     /// Wraps the text to the room the bar of `width` leaves it, titles the second button for
     /// whether it fits in `MAX_LINES` lines, and returns the bar's height.
     fn fit_label(&self, width: f64) -> f64 {
@@ -300,7 +336,7 @@ impl ApprovalBar {
 
     /// Disables the buttons for `INPUT_DELAY`, then enables them if nothing else was shown
     /// meanwhile.
-    fn hold_input(&self) {
+    fn hold_input(&self, then: impl Fn() + 'static) {
         for button in [&self.deny, &self.allow] {
             button.setEnabled(false);
         }
@@ -310,6 +346,7 @@ impl ApprovalBar {
             if hold.end(wait) {
                 deny.setEnabled(true);
                 allow.setEnabled(true);
+                then();
             }
         });
     }
@@ -326,6 +363,14 @@ impl InputHold {
         let wait = self.0.get().0 + 1;
         self.0.set((wait, false));
         wait
+    }
+
+    fn current(&self) -> u64 {
+        self.0.get().0
+    }
+
+    fn armed(&self) -> bool {
+        self.0.get().1
     }
 
     /// Ends wait `wait`; `false` if a later one has started.
@@ -420,6 +465,8 @@ fn make(mtm: MainThreadMarker, target: &WindowController) -> ApprovalBar {
         hold: InputHold::default(),
         per_site: Cell::new(false),
         cut_off: Cell::new(false),
+        swift: None,
+        report: Cell::new(None),
     }
 }
 
