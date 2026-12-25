@@ -6,6 +6,7 @@
 //! read and written through the same functions as the AppKit panes, and every open settings screen
 //! gets a new snapshot after a change.
 
+use crate::window::site_permissions_settings as permissions;
 use std::cell::Cell;
 
 use objc2::MainThreadMarker;
@@ -21,7 +22,8 @@ use super::contract::{
 use super::contract::{
     AgentClientRow, AgentClientState, AgentSettingsSnapshot, ApprovedClientRow, ConnectTargetKind,
     ConnectTargetRow, ExtensionProfiles, ExtensionRow, ExtensionSource, ExtensionsSnapshot,
-    QuickPromptDelivery, QuickPromptRow, QuickPromptTarget, RecipeRow, RecipeSchedule, SpaceChoice,
+    PermissionChoice, PermissionKind, QuickPromptDelivery, QuickPromptRow, QuickPromptTarget,
+    RecipeRow, RecipeSchedule, SitePermissionRow, SitePermissionsSnapshot, SpaceChoice,
 };
 use super::{CommandOwner, SwiftView, ffi, make_view, register_view};
 use crate::terminal_settings::{self, FONT_SIZES, SCROLLBACK_SIZES};
@@ -62,6 +64,7 @@ pub(crate) fn snapshot(
         privacy: privacy(),
         agent: crate::window::agent_settings_snapshot::snapshot(),
         extensions: crate::window::extension_settings::swift_snapshot(),
+        site_permissions: crate::window::site_permissions_settings::snapshot(controller),
     }
 }
 
@@ -332,6 +335,10 @@ fn perform(mtm: MainThreadMarker, controller: &WindowController, action: Action)
         | Action::SetExtensionSiteAccess { .. }
         | Action::RemoveExtensionSite { .. }
         | Action::OpenExtensionOptions { .. } => perform_extensions(controller, action),
+        Action::SetPermissionDefault { .. }
+        | Action::ShowPermissionsOfSpace { .. }
+        | Action::SetSitePermission { .. }
+        | Action::ForgetSitePermissions { .. } => perform_permissions(action),
         // The bridge runs commands in the view's window and answers requests itself.
         Action::Run { .. } | Action::Answer { .. } | Action::Ping { .. } => {}
     }
@@ -439,6 +446,29 @@ fn perform_terminal(mtm: MainThreadMarker, action: Action) {
     }
 }
 
+fn perform_permissions(action: Action) {
+    match action {
+        Action::SetPermissionDefault { permission, deny } => {
+            permissions::set_default(&permission, deny);
+            refresh_all();
+        }
+        Action::ShowPermissionsOfSpace { space } => {
+            permissions::show_space(&space);
+            refresh_all();
+        }
+        Action::SetSitePermission {
+            space,
+            origin,
+            permission,
+            choice,
+        } => permissions::set_permission(&space, &origin, &permission, choice),
+        Action::ForgetSitePermissions { space, origin } => {
+            permissions::forget_site(&space, &origin);
+        }
+        _ => {}
+    }
+}
+
 /// Each change names the extension (and host) the row was drawn for.
 fn perform_extensions(controller: &WindowController, action: Action) {
     use crate::window::extension_settings as panes;
@@ -514,7 +544,7 @@ fn perform_privacy_and_agent(controller: &WindowController, action: Action) {
 }
 
 /// Sends every open settings screen its current values.
-fn refresh_all() {
+pub(crate) fn refresh_all() {
     for controller in all_controllers() {
         controller.refresh_swift_settings();
     }
@@ -600,25 +630,8 @@ pub(crate) fn sample_snapshot() -> SettingsSnapshot {
             filter_lists_downloading: false,
         },
         agent: sample_agent(),
-        extensions: ExtensionsSnapshot {
-            extensions: vec![ExtensionRow {
-                id: "ext".into(),
-                name: Some("Example".into()),
-                version: "1.0".into(),
-                description: None,
-                icon_png: None,
-                source: ExtensionSource::File,
-                load_error: None,
-                unsupported: Vec::new(),
-                held_update: None,
-                profiles: ExtensionProfiles::Single { enabled: true },
-                in_private: false,
-                allowed_sites: Some(vec!["example.com".into()]),
-                pinned: true,
-                has_options: false,
-            }],
-            safari: Vec::new(),
-        },
+        extensions: sample_extensions(),
+        site_permissions: sample_site_permissions(),
     }
 }
 
@@ -672,6 +685,46 @@ fn sample_agent() -> AgentSettingsSnapshot {
                 minute: 540,
             },
             asks_variables: true,
+        }],
+    }
+}
+
+#[cfg(test)]
+fn sample_extensions() -> ExtensionsSnapshot {
+    ExtensionsSnapshot {
+        extensions: vec![ExtensionRow {
+            id: "ext".into(),
+            name: Some("Example".into()),
+            version: "1.0".into(),
+            description: None,
+            icon_png: None,
+            source: ExtensionSource::File,
+            load_error: None,
+            unsupported: Vec::new(),
+            held_update: None,
+            profiles: ExtensionProfiles::Single { enabled: true },
+            in_private: false,
+            allowed_sites: Some(vec!["example.com".into()]),
+            pinned: true,
+            has_options: false,
+        }],
+        safari: Vec::new(),
+    }
+}
+
+#[cfg(test)]
+fn sample_site_permissions() -> SitePermissionsSnapshot {
+    SitePermissionsSnapshot {
+        defaults: Vec::new(),
+        spaces: Vec::new(),
+        space: "space".into(),
+        space_name: "Space".into(),
+        kinds: vec![PermissionKind::Camera],
+        sites: vec![SitePermissionRow {
+            origin: "https://example.com".into(),
+            last_used: None,
+            last_used_text: None,
+            choices: vec![PermissionChoice::Allow],
         }],
     }
 }

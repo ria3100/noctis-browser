@@ -36,6 +36,10 @@ privacy-forget = 제거
 privacy-forget-tooltip = 선택한 사이트의 모든 기록을 제거합니다
 privacy-site-permissions-note = ‘묻기’를 선택하면 사이트가 다음에 요청할 때 다시 묻습니다
 privacy-space-label = 스페이스:
+privacy-space = 스페이스
+privacy-sort-by = 정렬 기준
+privacy-sort-reverse = 역순으로 정렬
+privacy-last-used-on = 마지막 사용: { $date }
 privacy-site-permissions-empty = 기록된 사이트 권한이 없습니다
 
 privacy-clear = 지우기

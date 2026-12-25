@@ -36,6 +36,10 @@ privacy-forget = Supprimer
 privacy-forget-tooltip = Supprimer tous les enregistrements des sites sélectionnés
 privacy-site-permissions-note = Avec « Demander », la question est reposée la prochaine fois qu’un site en fait la demande
 privacy-space-label = Espace :
+privacy-space = Espace
+privacy-sort-by = Trier par
+privacy-sort-reverse = Inverser l’ordre
+privacy-last-used-on = Dernière utilisation : { $date }
 privacy-site-permissions-empty = Aucune autorisation de site n’est enregistrée
 
 privacy-clear = Effacer

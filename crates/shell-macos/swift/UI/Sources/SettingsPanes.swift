@@ -12,7 +12,7 @@ enum SettingsPanes {
     /// Whether Swift draws `pane`; Rust's `Pane::in_swift` says the same.
     static func builtIn(_ pane: SettingsPane) -> Bool {
         switch pane {
-        case .general, .appearance, .tabs, .browsing, .terminal, .privacy, .agent, .extensions: true
+        case .general, .appearance, .tabs, .browsing, .terminal, .privacy, .agent, .extensions, .sitePermissions: true
         default: false
         }
     }
@@ -27,6 +27,7 @@ enum SettingsPanes {
             .privacy: privacy(model),
             .agent: agent(model),
             .extensions: extensions(model),
+            .sitePermissions: sitePermissions(model),
         ]
     }
 
@@ -497,6 +498,94 @@ enum SettingsPanes {
         ]
     }
 
+    // MARK: Site permissions
+
+    private static func sitePermissions(_ model: SettingsModel) -> [SettingsSection] {
+        let snapshot = model.snapshot.sitePermissions
+        let defaults = SettingsSectionKey(pane: .sitePermissions, id: "defaults", heading: L10n.settingsPermissionDefaults)
+        let sites = SettingsSectionKey(pane: .sitePermissions, id: "sites", heading: L10n.privacyColumnSite)
+        let space = snapshot.space
+        var siteItems = [
+            SettingsItem(
+                "space",
+                in: sites,
+                title: L10n.privacySpace,
+                description: L10n.privacySitePermissionsNote,
+                choices: snapshot.spaces.map(\.label)
+            ) {
+                Picker(L10n.privacySpace, selection: Binding { space } set: { model.rust.send(.showPermissionsOfSpace(space: $0)) }) {
+                    ForEach(snapshot.spaces, id: \.id) { choice in
+                        Text(choice.label).tag(choice.id)
+                    }
+                }
+            },
+        ]
+        if snapshot.sites.isEmpty {
+            siteItems.append(SettingsItem("empty", in: sites, title: L10n.privacySitePermissionsEmpty) { EmptyView() })
+        } else {
+            siteItems.append(SettingsItem(
+                "order",
+                in: sites,
+                title: L10n.privacySortBy,
+                choices: [L10n.privacyColumnSite, L10n.privacyColumnLastUsed]
+            ) {
+                SiteOrderControl(model: model)
+            })
+            let kinds = snapshot.kinds.enumerated().map { KindCell(id: $0.offset, kind: $0.element) }
+            let caption = { (cell: KindCell) in cell.kind.title(space: snapshot.spaceName) }
+            siteItems += orderedSites(model).map { site in
+                let origin = site.origin
+                return SettingsItem(
+                    "site/\(origin)",
+                    in: sites,
+                    title: origin,
+                    description: site.lastUsedText.map { L10n.privacyLastUsedOn(date: $0) }
+                ) {
+                    Button(L10n.privacyForget) { model.rust.send(.forgetSitePermissions(space: space, origin: origin)) }
+                        .buttonStyle(.normal)
+                        .help(L10n.privacyForgetRecord)
+                }
+                .with(detail: ChoiceGrid(kinds, caption: caption) { cell in
+                    let current = site.choices.indices.contains(cell.id) ? site.choices[cell.id] : .ask
+                    Picker(caption(cell), selection: Binding { current } set: {
+                        model.rust.send(.setSitePermission(space: space, origin: origin, permission: cell.kind, choice: $0))
+                    }) {
+                        Text(L10n.privacyChoiceAsk).tag(PermissionChoice.ask)
+                        Text(L10n.privacyAllow).tag(PermissionChoice.allow)
+                        Text(L10n.privacyDeny).tag(PermissionChoice.deny)
+                    }
+                    .accessibilityLabel(L10n.privacyPermissionForSite(permission: caption(cell), site: origin))
+                })
+            }
+        }
+        return [
+            SettingsSection(key: defaults, items: snapshot.defaults.map { row in
+                let title = row.permission.title(space: snapshot.spaceName)
+                return SettingsItem(
+                    "default/\(title)",
+                    in: defaults,
+                    title: title,
+                    choices: [L10n.privacyChoiceAsk, L10n.privacyDeny]
+                ) {
+                    Picker(title, selection: Binding { row.deny } set: { model.rust.send(.setPermissionDefault(permission: row.permission, deny: $0)) }) {
+                        Text(L10n.privacyChoiceAsk).tag(false)
+                        Text(L10n.privacyDeny).tag(true)
+                    }
+                }
+            }),
+            SettingsSection(key: sites, items: siteItems),
+        ]
+    }
+
+    private static func orderedSites(_ model: SettingsModel) -> [SitePermissionRow] {
+        let sites = model.snapshot.sitePermissions.sites
+        let ordered = switch model.siteOrder {
+        case .site: sites
+        case .lastUsed: sites.sorted { ($0.lastUsed ?? 0) > ($1.lastUsed ?? 0) }
+        }
+        return model.siteOrderReversed ? ordered.reversed() : ordered
+    }
+
     // MARK: Extensions
 
     private static func extensions(_ model: SettingsModel) -> [SettingsSection] {
@@ -923,5 +1012,43 @@ extension ExtensionRow {
     var icon: Image? {
         guard let iconPng, let data = Data(base64Encoded: iconPng), let image = NSImage(data: data) else { return nil }
         return Image(nsImage: image)
+    }
+}
+
+private struct KindCell: Identifiable {
+    let id: Int
+    let kind: PermissionKind
+}
+
+extension PermissionKind {
+    /// Agent actions are kept per space, so their title names it.
+    func title(space: String) -> String {
+        switch self {
+        case .notifications: L10n.privacyPermissionNotifications
+        case .camera: L10n.privacyPermissionCamera
+        case .microphone: L10n.privacyPermissionMicrophone
+        case .geolocation: L10n.privacyPermissionLocation
+        case .agentActions: L10n.privacyPermissionAgentActionsInSpace(space: space)
+        case .popups: L10n.privacyPermissionPopups
+        case .insecureHttp: L10n.privacyPermissionInsecureHttp
+        }
+    }
+}
+
+private struct SiteOrderControl: View {
+    @Bindable var model: SettingsModel
+
+    var body: some View {
+        HStack(spacing: Spacing.standard) {
+            Picker(L10n.privacySortBy, selection: $model.siteOrder) {
+                Text(L10n.privacyColumnSite).tag(SiteOrder.site)
+                Text(L10n.privacyColumnLastUsed).tag(SiteOrder.lastUsed)
+            }
+            .labelsHidden()
+            .fixedSize()
+            IconButton(L10n.privacySortReverse, symbol: "arrow.up.arrow.down", isOn: model.siteOrderReversed) {
+                model.siteOrderReversed.toggle()
+            }
+        }
     }
 }

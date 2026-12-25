@@ -354,6 +354,48 @@ nonisolated public struct ExtensionRow: Codable, Hashable, Sendable {
     }
 }
 
+nonisolated public struct PermissionDefaultRow: Codable, Hashable, Sendable {
+    public var permission: PermissionKind
+    public var deny: Bool
+
+    public init(permission: PermissionKind, deny: Bool) {
+        self.permission = permission
+        self.deny = deny
+    }
+}
+
+nonisolated public struct SitePermissionRow: Codable, Hashable, Sendable {
+    public var origin: String
+    public var lastUsed: Int64?
+    public var lastUsedText: String?
+    public var choices: [PermissionChoice]
+
+    public init(origin: String, lastUsed: Int64?, lastUsedText: String?, choices: [PermissionChoice]) {
+        self.origin = origin
+        self.lastUsed = lastUsed
+        self.lastUsedText = lastUsedText
+        self.choices = choices
+    }
+}
+
+nonisolated public struct SitePermissionsSnapshot: Codable, Hashable, Sendable {
+    public var defaults: [PermissionDefaultRow]
+    public var spaces: [SpaceChoice]
+    public var space: String
+    public var spaceName: String
+    public var kinds: [PermissionKind]
+    public var sites: [SitePermissionRow]
+
+    public init(defaults: [PermissionDefaultRow], spaces: [SpaceChoice], space: String, spaceName: String, kinds: [PermissionKind], sites: [SitePermissionRow]) {
+        self.defaults = defaults
+        self.spaces = spaces
+        self.space = space
+        self.spaceName = spaceName
+        self.kinds = kinds
+        self.sites = sites
+    }
+}
+
 nonisolated public struct SafariExtension: Codable, Hashable, Sendable {
     public var name: String
     public var path: String
@@ -396,8 +438,9 @@ nonisolated public struct SettingsSnapshot: Codable, Hashable, Sendable {
     public var privacy: PrivacySnapshot
     public var agent: AgentSettingsSnapshot
     public var extensions: ExtensionsSnapshot
+    public var sitePermissions: SitePermissionsSnapshot
 
-    public init(pane: SettingsPane, navWidth: Double, reveal: SettingsReveal?, general: GeneralSnapshot, appearance: AppearanceSnapshot, tabs: TabsSnapshot, browsing: BrowsingSnapshot, terminal: TerminalSnapshot, privacy: PrivacySnapshot, agent: AgentSettingsSnapshot, extensions: ExtensionsSnapshot) {
+    public init(pane: SettingsPane, navWidth: Double, reveal: SettingsReveal?, general: GeneralSnapshot, appearance: AppearanceSnapshot, tabs: TabsSnapshot, browsing: BrowsingSnapshot, terminal: TerminalSnapshot, privacy: PrivacySnapshot, agent: AgentSettingsSnapshot, extensions: ExtensionsSnapshot, sitePermissions: SitePermissionsSnapshot) {
         self.pane = pane
         self.navWidth = navWidth
         self.reveal = reveal
@@ -409,6 +452,7 @@ nonisolated public struct SettingsSnapshot: Codable, Hashable, Sendable {
         self.privacy = privacy
         self.agent = agent
         self.extensions = extensions
+        self.sitePermissions = sitePermissions
     }
 }
 
@@ -683,6 +727,98 @@ nonisolated public enum SettingsPane: Codable, Hashable, Sendable {
             try container.encode("extensions", forKey: .type)
         case .sitePermissions:
             try container.encode("sitePermissions", forKey: .type)
+        }
+    }
+}
+
+nonisolated public enum PermissionKind: Codable, Hashable, Sendable {
+    case notifications
+    case camera
+    case microphone
+    case geolocation
+    case agentActions
+    case popups
+    case insecureHttp
+
+    private enum CodingKeys: String, CodingKey {
+        case type
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .type) {
+        case "notifications":
+            self = .notifications
+        case "camera":
+            self = .camera
+        case "microphone":
+            self = .microphone
+        case "geolocation":
+            self = .geolocation
+        case "agentActions":
+            self = .agentActions
+        case "popups":
+            self = .popups
+        case "insecureHttp":
+            self = .insecureHttp
+        case let other:
+            throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .notifications:
+            try container.encode("notifications", forKey: .type)
+        case .camera:
+            try container.encode("camera", forKey: .type)
+        case .microphone:
+            try container.encode("microphone", forKey: .type)
+        case .geolocation:
+            try container.encode("geolocation", forKey: .type)
+        case .agentActions:
+            try container.encode("agentActions", forKey: .type)
+        case .popups:
+            try container.encode("popups", forKey: .type)
+        case .insecureHttp:
+            try container.encode("insecureHttp", forKey: .type)
+        }
+    }
+}
+
+nonisolated public enum PermissionChoice: Codable, Hashable, Sendable {
+    case ask
+    case allow
+    case deny
+
+    private enum CodingKeys: String, CodingKey {
+        case type
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .type) {
+        case "ask":
+            self = .ask
+        case "allow":
+            self = .allow
+        case "deny":
+            self = .deny
+        case let other:
+            throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .ask:
+            try container.encode("ask", forKey: .type)
+        case .allow:
+            try container.encode("allow", forKey: .type)
+        case .deny:
+            try container.encode("deny", forKey: .type)
         }
     }
 }
@@ -1089,6 +1225,10 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
     case setAgentDefaultSpace(space: String)
     case addQuickPrompt
     case addRecipe
+    case setPermissionDefault(permission: PermissionKind, deny: Bool)
+    case showPermissionsOfSpace(space: String)
+    case setSitePermission(space: String, origin: String, permission: PermissionKind, choice: PermissionChoice)
+    case forgetSitePermissions(space: String, origin: String)
     case addExtensionFromStore
     case addExtensionFromFile
     case addSafariExtension(path: String)
@@ -1111,7 +1251,7 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
     case ping(sequence: UInt64)
 
     private enum CodingKeys: String, CodingKey {
-        case type, choice, code, command, domain, engine, family, host, id, key, limited, megabytes, minutes, name, on, pane, path, points, profile, request, sequence, space, theme, zoom
+        case type, choice, code, command, deny, domain, engine, family, host, id, key, limited, megabytes, minutes, name, on, origin, pane, path, permission, points, profile, request, sequence, space, theme, zoom
     }
 
     public init(from decoder: any Decoder) throws {
@@ -1189,6 +1329,14 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
             self = .addQuickPrompt
         case "addRecipe":
             self = .addRecipe
+        case "setPermissionDefault":
+            self = .setPermissionDefault(permission: try container.decode(PermissionKind.self, forKey: .permission), deny: try container.decode(Bool.self, forKey: .deny))
+        case "showPermissionsOfSpace":
+            self = .showPermissionsOfSpace(space: try container.decode(String.self, forKey: .space))
+        case "setSitePermission":
+            self = .setSitePermission(space: try container.decode(String.self, forKey: .space), origin: try container.decode(String.self, forKey: .origin), permission: try container.decode(PermissionKind.self, forKey: .permission), choice: try container.decode(PermissionChoice.self, forKey: .choice))
+        case "forgetSitePermissions":
+            self = .forgetSitePermissions(space: try container.decode(String.self, forKey: .space), origin: try container.decode(String.self, forKey: .origin))
         case "addExtensionFromStore":
             self = .addExtensionFromStore
         case "addExtensionFromFile":
@@ -1339,6 +1487,23 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
             try container.encode("addQuickPrompt", forKey: .type)
         case .addRecipe:
             try container.encode("addRecipe", forKey: .type)
+        case let .setPermissionDefault(permission, deny):
+            try container.encode("setPermissionDefault", forKey: .type)
+            try container.encode(permission, forKey: .permission)
+            try container.encode(deny, forKey: .deny)
+        case let .showPermissionsOfSpace(space):
+            try container.encode("showPermissionsOfSpace", forKey: .type)
+            try container.encode(space, forKey: .space)
+        case let .setSitePermission(space, origin, permission, choice):
+            try container.encode("setSitePermission", forKey: .type)
+            try container.encode(space, forKey: .space)
+            try container.encode(origin, forKey: .origin)
+            try container.encode(permission, forKey: .permission)
+            try container.encode(choice, forKey: .choice)
+        case let .forgetSitePermissions(space, origin):
+            try container.encode("forgetSitePermissions", forKey: .type)
+            try container.encode(space, forKey: .space)
+            try container.encode(origin, forKey: .origin)
         case .addExtensionFromStore:
             try container.encode("addExtensionFromStore", forKey: .type)
         case .addExtensionFromFile:

@@ -22,6 +22,8 @@ final class SettingsModel {
     /// The space whose `NOCTIS_CONNECT_SPACE` line is shown (an index into `connectTargets`);
     /// choosing one changes no setting.
     var connectTarget: Int?
+    var siteOrder = SiteOrder.site
+    var siteOrderReversed = false
     let rust: RustBridge
     private var lastReveal: UInt64?
 
@@ -71,6 +73,8 @@ struct SettingsItem: Identifiable {
     /// A row of a list whose control shows on hover or focus.
     var reveals = false
     let control: AnyView
+    /// Full-width content under the row (a `ChoiceGrid`).
+    var detail: AnyView?
 
     init(
         _ key: String,
@@ -91,6 +95,12 @@ struct SettingsItem: Identifiable {
         self.choices = choices
         self.reveals = reveals
         self.control = AnyView(control())
+    }
+
+    func with(detail: some View) -> SettingsItem {
+        var item = self
+        item.detail = AnyView(detail)
+        return item
     }
 
     var helpButton: Help? {
@@ -339,8 +349,13 @@ private struct SettingsItemRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        SettingsRow(item.title, description: item.description, help: item.helpButton, revealsControl: item.reveals) {
-            item.control
+        VStack(spacing: 0) {
+            SettingsRow(item.title, description: item.description, help: item.helpButton, revealsControl: item.reveals) {
+                item.control
+            }
+            if let detail = item.detail {
+                detail
+            }
         }
         .background {
             if highlighted {
@@ -361,4 +376,10 @@ public func noctisUISettingsView(_ view: UInt64, _ json: UnsafePointer<UInt8>?, 
         if let snapshot = decode(SettingsSnapshot.self, json, len) { model.apply(snapshot) }
     }, content: { SettingsScreen(model: $0).accessibilityPreview(debugAccessibility) })
     return Unmanaged.passRetained(host as NSView).toOpaque()
+}
+
+/// How the site permissions list is ordered: by origin (A to Z), or most recently used first.
+enum SiteOrder: Hashable {
+    case site
+    case lastUsed
 }

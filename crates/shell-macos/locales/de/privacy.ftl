@@ -36,6 +36,10 @@ privacy-forget = Entfernen
 privacy-forget-tooltip = Alle Einträge der ausgewählten Websites entfernen
 privacy-site-permissions-note = Bei „Fragen“ wird erneut gefragt, wenn eine Website die Berechtigung das nächste Mal anfordert
 privacy-space-label = Space:
+privacy-space = Space
+privacy-sort-by = Sortieren nach
+privacy-sort-reverse = Reihenfolge umkehren
+privacy-last-used-on = Zuletzt verwendet: { $date }
 privacy-site-permissions-empty = Keine Website-Berechtigungen gespeichert
 
 privacy-clear = Löschen

@@ -141,6 +141,7 @@ impl Pane {
                 | Self::Privacy
                 | Self::Agent
                 | Self::Extensions
+                | Self::SitePermissions
         )
     }
 

@@ -36,6 +36,10 @@ privacy-forget = 移除
 privacy-forget-tooltip = 移除所选网站的全部记录
 privacy-site-permissions-note = 选择“询问”后，网站下次请求时会再次询问
 privacy-space-label = 空间：
+privacy-space = 空间
+privacy-sort-by = 排序方式
+privacy-sort-reverse = 倒序排列
+privacy-last-used-on = 上次使用：{ $date }
 privacy-site-permissions-empty = 没有记录的网站权限
 
 privacy-clear = 清除

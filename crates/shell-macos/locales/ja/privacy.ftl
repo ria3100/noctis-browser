@@ -35,6 +35,10 @@ privacy-forget = 削除
 privacy-forget-tooltip = 選んだサイトの記録をすべて削除する
 privacy-site-permissions-note = 「確認する」にすると、次に求められたときにまた尋ねます
 privacy-space-label = スペース:
+privacy-space = スペース
+privacy-sort-by = 並べ替え
+privacy-sort-reverse = 逆順にする
+privacy-last-used-on = 最終使用 { $date }
 privacy-site-permissions-empty = 記録したサイトの許可はありません
 
 privacy-clear = 消去

@@ -115,9 +115,11 @@ fn each_page(f: impl Fn(&SitePermissionsWindow)) {
 /// Called when permission records change (including after a prompt).
 pub(crate) fn permissions_changed() {
     each_page(SitePermissionsWindow::reload);
+    crate::swift_ui::settings::refresh_all();
 }
 
 pub(crate) fn spaces_changed() {
+    crate::swift_ui::settings::refresh_all();
     each_page(|page| {
         let current = page
             .ivars()

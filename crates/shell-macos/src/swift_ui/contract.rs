@@ -427,6 +427,30 @@ contract! {
         has_options: bool,
     }
 
+    struct PermissionDefaultRow {
+        permission: PermissionKind,
+        deny: bool,
+    }
+
+    /// One origin's decisions, in the order of `SitePermissionsSnapshot::kinds`.
+    struct SitePermissionRow {
+        origin: String,
+        /// UNIX seconds, for sorting.
+        last_used: Option<i64>,
+        last_used_text: Option<String>,
+        choices: Vec<PermissionChoice>,
+    }
+
+    /// The site permissions of the chosen space's profile, and the space's own agent permissions.
+    struct SitePermissionsSnapshot {
+        defaults: Vec<PermissionDefaultRow>,
+        spaces: Vec<SpaceChoice>,
+        space: String,
+        space_name: String,
+        kinds: Vec<PermissionKind>,
+        sites: Vec<SitePermissionRow>,
+    }
+
     /// A Safari extension found in an installed app.
     struct SafariExtension {
         name: String,
@@ -459,6 +483,7 @@ contract! {
         privacy: PrivacySnapshot,
         agent: AgentSettingsSnapshot,
         extensions: ExtensionsSnapshot,
+        site_permissions: SitePermissionsSnapshot,
     }
     }
 
@@ -516,6 +541,22 @@ contract! {
         Privacy,
         Extensions,
         SitePermissions,
+    }
+
+    enum PermissionKind {
+        Notifications,
+        Camera,
+        Microphone,
+        Geolocation,
+        AgentActions,
+        Popups,
+        InsecureHttp,
+    }
+
+    enum PermissionChoice {
+        Ask,
+        Allow,
+        Deny,
     }
 
     enum ExtensionSource {
@@ -623,6 +664,12 @@ contract! {
         SetAgentDefaultSpace { space: String },
         AddQuickPrompt,
         AddRecipe,
+        SetPermissionDefault { permission: PermissionKind, deny: bool },
+        ShowPermissionsOfSpace { space: String },
+        /// Changes one decision of `origin` in `space` (agent actions) or its profile.
+        SetSitePermission { space: String, origin: String, permission: PermissionKind, choice: PermissionChoice },
+        /// Removes every record of `origin` in `space` and its profile.
+        ForgetSitePermissions { space: String, origin: String },
         AddExtensionFromStore,
         AddExtensionFromFile,
         AddSafariExtension { path: String },
