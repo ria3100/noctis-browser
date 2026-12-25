@@ -12,13 +12,15 @@ use objc2::MainThreadMarker;
 use objc2::rc::Weak;
 
 use super::contract::{
-    Action, AppearanceSnapshot, BrowsingSnapshot, GeneralSnapshot, LanguageChoice, ModelChoice,
-    SearchEngineChoice, SettingsPane, SettingsReveal, SettingsSnapshot, SiteZoom, TabsSnapshot,
-    TerminalSnapshot, TerminalThemeChoice, ThemeChoice, TranslationEngineChoice,
+    Action, AppearanceSnapshot, BrowsingSnapshot, FilterListStatus, GeneralSnapshot,
+    LanguageChoice, ModelChoice, PrivacySnapshot, SearchEngineChoice, SettingsPane, SettingsReveal,
+    SettingsSnapshot, SiteZoom, TabsSnapshot, TerminalSnapshot, TerminalThemeChoice, ThemeChoice,
+    TranslationEngineChoice, UnblockedSite,
 };
 use super::{CommandOwner, SwiftView, ffi, make_view, register_view};
 use crate::terminal_settings::{self, FONT_SIZES, SCROLLBACK_SIZES};
 use crate::window::settings::{self, Theme, TranslationEngine};
+use crate::window::settings_panes::filter_list_date;
 use crate::window::settings_window::Pane;
 use crate::window::terminal_settings_rows as terminal_rows;
 use crate::window::{
@@ -51,6 +53,45 @@ pub(crate) fn snapshot(
         tabs: tabs(),
         browsing: browsing(),
         terminal: terminal(),
+        privacy: privacy(),
+    }
+}
+
+fn privacy() -> PrivacySnapshot {
+    let several = crate::space::has_several_profiles();
+    let lists = crate::content_filters::statuses();
+    PrivacySnapshot {
+        content_blocking: crate::content_blocker::enabled(),
+        cookie_consent: crate::window::cookie_consent::enabled(),
+        https_only: crate::https_only::enabled(),
+        unblocked: crate::space::profiles()
+            .into_iter()
+            .flat_map(|profile| {
+                let name = several.then(|| crate::space::profile_name(&profile));
+                crate::content_blocker::exceptions_of(&profile)
+                    .into_iter()
+                    .map(move |domain| UnblockedSite {
+                        profile: profile.to_string(),
+                        profile_name: name.clone(),
+                        domain,
+                    })
+            })
+            .collect(),
+        filter_lists_updated: lists
+            .iter()
+            .filter_map(|list| list.updated)
+            .max()
+            .map(filter_list_date),
+        filter_lists: lists
+            .into_iter()
+            .map(|list| FilterListStatus {
+                name: list.name.to_owned(),
+                updated: list.updated.map(filter_list_date),
+                downloading: list.downloading,
+                failed: list.failed,
+            })
+            .collect(),
+        filter_lists_downloading: crate::content_filters::is_downloading(),
     }
 }
 
@@ -260,6 +301,31 @@ fn perform(mtm: MainThreadMarker, controller: &WindowController, action: Action)
         | Action::SetTerminalNotify { .. }
         | Action::SetTerminalRestoreContent { .. }
         | Action::SetTerminalPreventSleep { .. } => perform_terminal(mtm, action),
+        Action::SetContentBlocking { on } => {
+            crate::content_blocker::set_enabled(on);
+            refresh_all();
+        }
+        Action::SetCookieConsent { on } => {
+            crate::window::cookie_consent::set_enabled(on);
+            refresh_all();
+        }
+        Action::SetHttpsOnly { on } => {
+            crate::https_only::set_enabled(on);
+            refresh_all();
+        }
+        Action::BlockSiteAgain { profile, domain } => {
+            WindowController::block_again(&profile, &domain);
+        }
+        Action::UpdateFilterLists => {
+            crate::content_filters::update_now();
+            refresh_all();
+        }
+        Action::ClearBrowsingData => {
+            if let Some(window) = controller.window() {
+                controller
+                    .confirm_clear_browsing_data(window, crate::site_data::Selection::DEFAULT);
+            }
+        }
         // The bridge runs commands in the view's window and answers requests itself.
         Action::Run { .. } | Action::Answer { .. } | Action::Ping { .. } => {}
     }
@@ -434,6 +500,24 @@ pub(crate) fn sample_snapshot() -> SettingsSnapshot {
             notify_finished: false,
             restore_content: true,
             prevent_sleep: false,
+        },
+        privacy: PrivacySnapshot {
+            content_blocking: true,
+            cookie_consent: false,
+            https_only: false,
+            unblocked: vec![UnblockedSite {
+                profile: "default".to_owned(),
+                profile_name: Some("Work".to_owned()),
+                domain: "example.com".to_owned(),
+            }],
+            filter_lists: vec![FilterListStatus {
+                name: "EasyList".to_owned(),
+                updated: Some("Dec 25, 2026 at 10:00".to_owned()),
+                downloading: false,
+                failed: true,
+            }],
+            filter_lists_updated: Some("Dec 25, 2026 at 10:00".to_owned()),
+            filter_lists_downloading: false,
         },
     }
 }

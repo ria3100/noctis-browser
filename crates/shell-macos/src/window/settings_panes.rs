@@ -345,6 +345,11 @@ impl WindowController {
         let Some((profile, domain)) = identifier.split_once(UNBLOCKED_SEPARATOR) else {
             return;
         };
+        Self::block_again(profile, domain);
+    }
+
+    /// Removes `domain`'s exception in `profile`, if it still has one.
+    pub(crate) fn block_again(profile: &str, domain: &str) {
         let profile = crate::space::ProfileId::new(profile);
         if crate::content_blocker::exceptions_of(&profile)
             .iter()
@@ -361,16 +366,7 @@ impl WindowController {
 
     /// The last update and Update Now, then each list's status under Details when expanded.
     fn filter_list_section(&self) -> Section {
-        let formatter = NSDateFormatter::new();
-        formatter.setDateStyle(NSDateFormatterStyle::MediumStyle);
-        formatter.setTimeStyle(NSDateFormatterStyle::ShortStyle);
-        formatter.setLocale(Some(&super::sidebar_widgets::clock_locale()));
-        #[expect(clippy::cast_precision_loss, reason = "UNIX seconds")]
-        let date = |seconds: i64| {
-            formatter
-                .stringFromDate(&NSDate::dateWithTimeIntervalSince1970(seconds as f64))
-                .to_string()
-        };
+        let date = filter_list_date;
         let status = |updated: Option<i64>, failed: bool, downloading: bool| {
             if downloading {
                 tr!("settings-filter-list-updating")
@@ -653,4 +649,15 @@ impl WindowController {
         let selected = Theme::ALL.iter().position(|t| *t == current).unwrap_or(0);
         self.settings_popup(&items, selected, sel!(themeChanged:))
     }
+}
+
+/// When a filter list was updated (UNIX seconds), as the settings show it in the UI language.
+pub(crate) fn filter_list_date(seconds: i64) -> String {
+    let formatter = NSDateFormatter::new();
+    formatter.setDateStyle(NSDateFormatterStyle::MediumStyle);
+    formatter.setTimeStyle(NSDateFormatterStyle::ShortStyle);
+    formatter.setLocale(Some(&super::sidebar_widgets::clock_locale()));
+    #[expect(clippy::cast_precision_loss, reason = "UNIX seconds")]
+    let date = NSDate::dateWithTimeIntervalSince1970(seconds as f64);
+    formatter.stringFromDate(&date).to_string()
 }

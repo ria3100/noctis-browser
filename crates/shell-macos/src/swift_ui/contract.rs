@@ -302,6 +302,33 @@ contract! {
         prevent_sleep: bool,
     }
 
+    /// A site where blocking was turned off, in the profile it belongs to.
+    struct UnblockedSite {
+        profile: String,
+        /// Set when there are several profiles.
+        profile_name: Option<String>,
+        domain: String,
+    }
+
+    struct FilterListStatus {
+        name: String,
+        /// When it was last downloaded, formatted for the UI language.
+        updated: Option<String>,
+        downloading: bool,
+        failed: bool,
+    }
+
+    struct PrivacySnapshot {
+        content_blocking: bool,
+        cookie_consent: bool,
+        https_only: bool,
+        unblocked: Vec<UnblockedSite>,
+        filter_lists: Vec<FilterListStatus>,
+        /// The latest update of any list, formatted.
+        filter_lists_updated: Option<String>,
+        filter_lists_downloading: bool,
+    }
+
     /// Scrolls to a section of the shown pane (a `noctis://settings/<pane>#<section>` link).
     /// `nonce` changes for each request, so the same section can be revealed again.
     struct SettingsReveal {
@@ -320,6 +347,7 @@ contract! {
         tabs: TabsSnapshot,
         browsing: BrowsingSnapshot,
         terminal: TerminalSnapshot,
+        privacy: PrivacySnapshot,
     }
     }
 
@@ -424,6 +452,12 @@ contract! {
         SetTerminalNotify { on: bool },
         SetTerminalRestoreContent { on: bool },
         SetTerminalPreventSleep { on: bool },
+        SetContentBlocking { on: bool },
+        SetCookieConsent { on: bool },
+        SetHttpsOnly { on: bool },
+        BlockSiteAgain { profile: String, domain: String },
+        UpdateFilterLists,
+        ClearBrowsingData,
         MakeDefaultBrowser,
         SetLanguage { code: Option<String> },
         Restart,

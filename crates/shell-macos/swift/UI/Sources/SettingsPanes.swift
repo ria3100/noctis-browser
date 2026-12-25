@@ -12,7 +12,7 @@ enum SettingsPanes {
     /// Whether Swift draws `pane`; Rust's `Pane::in_swift` says the same.
     static func builtIn(_ pane: SettingsPane) -> Bool {
         switch pane {
-        case .general, .appearance, .tabs, .browsing, .terminal: true
+        case .general, .appearance, .tabs, .browsing, .terminal, .privacy: true
         default: false
         }
     }
@@ -24,6 +24,7 @@ enum SettingsPanes {
             .tabs: tabs(model),
             .browsing: browsing(model),
             .terminal: terminal(model),
+            .privacy: privacy(model),
         ]
     }
 
@@ -406,6 +407,90 @@ enum SettingsPanes {
                 SettingsItem("prevent-sleep", in: behavior, title: L10n.settingsTerminalPreventSleep, help: L10n.settingsTerminalPreventSleepDescription) {
                     toggle(L10n.settingsTerminalPreventSleep, \.terminal.preventSleep) { .setTerminalPreventSleep(on: $0) }
                 },
+            ]),
+        ]
+    }
+
+    // MARK: Privacy
+
+    private static func privacy(_ model: SettingsModel) -> [SettingsSection] {
+        let snapshot = model.snapshot.privacy
+        let protection = SettingsSectionKey(pane: .privacy, id: "protection", heading: L10n.settingsHeadingProtection)
+        let unblocked = SettingsSectionKey(pane: .privacy, id: "unblocked", heading: L10n.settingsUnblockedSites)
+        let filters = SettingsSectionKey(pane: .privacy, id: "filter-lists", heading: L10n.settingsFilterLists)
+        let data = SettingsSectionKey(pane: .privacy, id: "browsing-data", heading: L10n.settingsBrowsingData)
+        let status = { (updated: String?, failed: Bool, downloading: Bool) -> String in
+            if downloading { return L10n.settingsFilterListUpdating }
+            guard let updated else { return L10n.settingsFilterListNever }
+            return failed ? L10n.settingsFilterListFailed(date: updated) : L10n.settingsFilterListUpdated(date: updated)
+        }
+        var filterItems = [
+            SettingsItem(
+                "last-update",
+                in: filters,
+                title: L10n.settingsFilterListsLastUpdate,
+                description: status(snapshot.filterListsUpdated, snapshot.filterLists.contains(where: \.failed), snapshot.filterListsDownloading),
+                help: L10n.settingsFilterListsDescription
+            ) {
+                Button(L10n.settingsFilterListsUpdate) { model.rust.send(.updateFilterLists) }
+                    .buttonStyle(.normal)
+                    .disabled(!snapshot.contentBlocking || snapshot.filterListsDownloading)
+            },
+            SettingsItem("details", in: filters, title: L10n.settingsFilterListsDetails) {
+                IconButton(
+                    L10n.settingsFilterListsDetails,
+                    symbol: model.filterListDetailsShown ? "chevron.down" : "chevron.right",
+                    isOn: model.filterListDetailsShown
+                ) {
+                    model.filterListDetailsShown.toggle()
+                }
+            },
+        ]
+        if model.filterListDetailsShown {
+            filterItems += snapshot.filterLists.map { list in
+                SettingsItem("list-\(list.name)", in: filters, title: list.name) {
+                    Text(status(list.updated, list.failed, list.downloading))
+                        .textRole(.caption)
+                        .foregroundStyle(ColorRole.secondaryText)
+                }
+            }
+        }
+        let toggle = { (title: String, path: WritableKeyPath<SettingsSnapshot, Bool>, action: @escaping (Bool) -> Action) in
+            Toggle(title, isOn: binding(model, path, action: action)).formSwitch()
+        }
+        return [
+            SettingsSection(key: protection, items: [
+                SettingsItem("content-blocking", in: protection, title: L10n.settingsContentBlocking, help: L10n.settingsContentBlockingDescription) {
+                    toggle(L10n.settingsContentBlocking, \.privacy.contentBlocking) { .setContentBlocking(on: $0) }
+                },
+                SettingsItem("cookie-consent", in: protection, title: L10n.privacyCookieConsent, help: L10n.privacyCookieConsentDescription) {
+                    toggle(L10n.privacyCookieConsent, \.privacy.cookieConsent) { .setCookieConsent(on: $0) }
+                },
+                SettingsItem("https-only", in: protection, title: L10n.settingsHttpsOnly, help: L10n.settingsHttpsOnlyDescription) {
+                    toggle(L10n.settingsHttpsOnly, \.privacy.httpsOnly) { .setHttpsOnly(on: $0) }
+                },
+            ]),
+            SettingsSection(
+                key: unblocked,
+                description: snapshot.unblocked.isEmpty ? L10n.settingsUnblockedNone : nil,
+                items: snapshot.unblocked.map { site in
+                    SettingsItem("\(site.profile)/\(site.domain)", in: unblocked, title: site.domain, description: site.profileName, reveals: true) {
+                        Button(L10n.settingsBlockAgain) { model.rust.send(.blockSiteAgain(profile: site.profile, domain: site.domain)) }
+                            .buttonStyle(.normal)
+                    }
+                }
+            ),
+            SettingsSection(key: filters, items: filterItems),
+            SettingsSection(key: data, items: [
+                SettingsItem(
+                    "clear",
+                    in: data,
+                    title: L10n.settingsClearBrowsingData,
+                    description: L10n.settingsClearBrowsingDataDescription
+                ) {
+                    Button(L10n.settingsClear) { model.rust.send(.clearBrowsingData) }
+                        .buttonStyle(.destructive)
+                }
             ]),
         ]
     }

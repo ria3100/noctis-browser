@@ -148,6 +148,52 @@ nonisolated public struct TerminalSnapshot: Codable, Hashable, Sendable {
     }
 }
 
+nonisolated public struct UnblockedSite: Codable, Hashable, Sendable {
+    public var profile: String
+    public var profileName: String?
+    public var domain: String
+
+    public init(profile: String, profileName: String?, domain: String) {
+        self.profile = profile
+        self.profileName = profileName
+        self.domain = domain
+    }
+}
+
+nonisolated public struct FilterListStatus: Codable, Hashable, Sendable {
+    public var name: String
+    public var updated: String?
+    public var downloading: Bool
+    public var failed: Bool
+
+    public init(name: String, updated: String?, downloading: Bool, failed: Bool) {
+        self.name = name
+        self.updated = updated
+        self.downloading = downloading
+        self.failed = failed
+    }
+}
+
+nonisolated public struct PrivacySnapshot: Codable, Hashable, Sendable {
+    public var contentBlocking: Bool
+    public var cookieConsent: Bool
+    public var httpsOnly: Bool
+    public var unblocked: [UnblockedSite]
+    public var filterLists: [FilterListStatus]
+    public var filterListsUpdated: String?
+    public var filterListsDownloading: Bool
+
+    public init(contentBlocking: Bool, cookieConsent: Bool, httpsOnly: Bool, unblocked: [UnblockedSite], filterLists: [FilterListStatus], filterListsUpdated: String?, filterListsDownloading: Bool) {
+        self.contentBlocking = contentBlocking
+        self.cookieConsent = cookieConsent
+        self.httpsOnly = httpsOnly
+        self.unblocked = unblocked
+        self.filterLists = filterLists
+        self.filterListsUpdated = filterListsUpdated
+        self.filterListsDownloading = filterListsDownloading
+    }
+}
+
 nonisolated public struct SettingsReveal: Codable, Hashable, Sendable {
     public var section: String
     public var nonce: UInt64
@@ -167,8 +213,9 @@ nonisolated public struct SettingsSnapshot: Codable, Hashable, Sendable {
     public var tabs: TabsSnapshot
     public var browsing: BrowsingSnapshot
     public var terminal: TerminalSnapshot
+    public var privacy: PrivacySnapshot
 
-    public init(pane: SettingsPane, navWidth: Double, reveal: SettingsReveal?, general: GeneralSnapshot, appearance: AppearanceSnapshot, tabs: TabsSnapshot, browsing: BrowsingSnapshot, terminal: TerminalSnapshot) {
+    public init(pane: SettingsPane, navWidth: Double, reveal: SettingsReveal?, general: GeneralSnapshot, appearance: AppearanceSnapshot, tabs: TabsSnapshot, browsing: BrowsingSnapshot, terminal: TerminalSnapshot, privacy: PrivacySnapshot) {
         self.pane = pane
         self.navWidth = navWidth
         self.reveal = reveal
@@ -177,6 +224,7 @@ nonisolated public struct SettingsSnapshot: Codable, Hashable, Sendable {
         self.tabs = tabs
         self.browsing = browsing
         self.terminal = terminal
+        self.privacy = privacy
     }
 }
 
@@ -589,6 +637,12 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
     case setTerminalNotify(on: Bool)
     case setTerminalRestoreContent(on: Bool)
     case setTerminalPreventSleep(on: Bool)
+    case setContentBlocking(on: Bool)
+    case setCookieConsent(on: Bool)
+    case setHttpsOnly(on: Bool)
+    case blockSiteAgain(profile: String, domain: String)
+    case updateFilterLists
+    case clearBrowsingData
     case makeDefaultBrowser
     case setLanguage(code: String?)
     case restart
@@ -599,7 +653,7 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
     case ping(sequence: UInt64)
 
     private enum CodingKeys: String, CodingKey {
-        case type, choice, code, command, engine, family, id, key, megabytes, minutes, name, on, pane, points, request, sequence, theme, zoom
+        case type, choice, code, command, domain, engine, family, id, key, megabytes, minutes, name, on, pane, points, profile, request, sequence, theme, zoom
     }
 
     public init(from decoder: any Decoder) throws {
@@ -655,6 +709,18 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
             self = .setTerminalRestoreContent(on: try container.decode(Bool.self, forKey: .on))
         case "setTerminalPreventSleep":
             self = .setTerminalPreventSleep(on: try container.decode(Bool.self, forKey: .on))
+        case "setContentBlocking":
+            self = .setContentBlocking(on: try container.decode(Bool.self, forKey: .on))
+        case "setCookieConsent":
+            self = .setCookieConsent(on: try container.decode(Bool.self, forKey: .on))
+        case "setHttpsOnly":
+            self = .setHttpsOnly(on: try container.decode(Bool.self, forKey: .on))
+        case "blockSiteAgain":
+            self = .blockSiteAgain(profile: try container.decode(String.self, forKey: .profile), domain: try container.decode(String.self, forKey: .domain))
+        case "updateFilterLists":
+            self = .updateFilterLists
+        case "clearBrowsingData":
+            self = .clearBrowsingData
         case "makeDefaultBrowser":
             self = .makeDefaultBrowser
         case "setLanguage":
@@ -751,6 +817,23 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
         case let .setTerminalPreventSleep(on):
             try container.encode("setTerminalPreventSleep", forKey: .type)
             try container.encode(on, forKey: .on)
+        case let .setContentBlocking(on):
+            try container.encode("setContentBlocking", forKey: .type)
+            try container.encode(on, forKey: .on)
+        case let .setCookieConsent(on):
+            try container.encode("setCookieConsent", forKey: .type)
+            try container.encode(on, forKey: .on)
+        case let .setHttpsOnly(on):
+            try container.encode("setHttpsOnly", forKey: .type)
+            try container.encode(on, forKey: .on)
+        case let .blockSiteAgain(profile, domain):
+            try container.encode("blockSiteAgain", forKey: .type)
+            try container.encode(profile, forKey: .profile)
+            try container.encode(domain, forKey: .domain)
+        case .updateFilterLists:
+            try container.encode("updateFilterLists", forKey: .type)
+        case .clearBrowsingData:
+            try container.encode("clearBrowsingData", forKey: .type)
         case .makeDefaultBrowser:
             try container.encode("makeDefaultBrowser", forKey: .type)
         case let .setLanguage(code):

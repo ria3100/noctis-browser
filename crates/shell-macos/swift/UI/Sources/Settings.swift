@@ -17,6 +17,8 @@ final class SettingsModel {
     var scrollTarget: String?
     /// The row highlighted after search or a link opened it.
     var highlighted: String?
+    /// Whether Privacy lists each filter list's status.
+    var filterListDetailsShown = false
     let rust: RustBridge
     private var lastReveal: UInt64?
 
@@ -110,7 +112,14 @@ struct SettingsSectionKey {
 
 struct SettingsSection: Identifiable {
     let key: SettingsSectionKey
+    var description: String?
     let items: [SettingsItem]
+
+    init(key: SettingsSectionKey, description: String? = nil, items: [SettingsItem]) {
+        self.key = key
+        self.description = description
+        self.items = items
+    }
 
     var id: String { Self.anchor(key.id) }
 
@@ -257,10 +266,17 @@ private struct SettingsPage: View {
                     } else {
                         title(model.snapshot.pane.title)
                         ForEach(sections[model.snapshot.pane] ?? []) { section in
-                            FormSection(section.key.heading) {
-                                ForEach(section.items) { item in
-                                    SettingsItemRow(item: item, highlighted: model.highlighted == item.id)
-                                        .id(item.id)
+                            Group {
+                                if section.items.isEmpty {
+                                    // A list with nothing in it: the heading and what fills it.
+                                    SectionHeader(section.key.heading ?? "", description: section.description)
+                                } else {
+                                    FormSection(section.key.heading, description: section.description) {
+                                        ForEach(section.items) { item in
+                                            SettingsItemRow(item: item, highlighted: model.highlighted == item.id)
+                                                .id(item.id)
+                                        }
+                                    }
                                 }
                             }
                             .id(section.id)

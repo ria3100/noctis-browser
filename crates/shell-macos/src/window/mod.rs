@@ -50,7 +50,7 @@ mod registry;
 pub(crate) mod responsive;
 mod screenshot;
 pub(crate) mod settings;
-mod settings_panes;
+pub(crate) mod settings_panes;
 mod settings_search;
 pub(crate) mod settings_window;
 mod sidebar;
