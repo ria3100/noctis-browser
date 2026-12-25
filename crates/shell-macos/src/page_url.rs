@@ -280,8 +280,11 @@ pub(crate) fn shown(web_view: &WKWebView) -> Option<String> {
 /// What the address bar shows for `web_view`: nothing for a blank page Noctis opened (the new tab
 /// page), but `about:blank` for one a page opened, which that page can still write into.
 pub(crate) fn address(web_view: &WKWebView) -> String {
-    let opened_by_page = opener(web_view).is_some();
-    match shown(web_view) {
+    address_of(shown(web_view), opener(web_view).is_some())
+}
+
+fn address_of(shown: Option<String>, opened_by_page: bool) -> String {
+    match shown {
         Some(url) if opened_by_page || url != "about:blank" => url,
         _ if opened_by_page => "about:blank".to_owned(),
         _ => String::new(),
@@ -379,6 +382,27 @@ mod tests {
             save_from(false, Some("about:blank"), Some("https://a.example/")),
             SaveFrom::Loading
         );
+    }
+
+    #[test]
+    fn a_blank_page_another_page_opened_is_not_the_new_tab_page() {
+        let blank = || Some("about:blank".to_owned());
+        assert_eq!(address_of(blank(), true), "about:blank");
+        assert_eq!(address_of(None, true), "about:blank");
+        assert_eq!(address_of(blank(), false), "");
+        assert_eq!(address_of(None, false), "");
+        let page = || Some("https://a.example/".to_owned());
+        assert_eq!(address_of(page(), true), "https://a.example/");
+        assert_eq!(address_of(page(), false), "https://a.example/");
+    }
+
+    #[test]
+    fn only_empty_and_about_blank_are_blank() {
+        assert!(is_blank(""));
+        assert!(is_blank("about:blank"));
+        assert!(!is_blank("about:blank#x"));
+        assert!(!is_blank("about:srcdoc"));
+        assert!(!is_blank("https://a.example/"));
     }
 
     fn committed_at(url: &str) -> PageUrl<usize> {

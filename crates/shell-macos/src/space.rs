@@ -616,6 +616,21 @@ pub(crate) fn scope_for_data(scope: &DataScope, preferred: Option<&SpaceId>) -> 
 #[cfg(test)]
 mod tests {
     #[test]
+    fn the_working_root_is_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("noctis-test-root-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let mode =
+            |path: &std::path::Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        super::secure_folder(&root);
+        assert_eq!(mode(&root), 0o700, "created private");
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o755)).unwrap();
+        super::secure_folder(&root);
+        assert_eq!(mode(&root), 0o700, "made private again");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
     fn working_root_is_made_private_and_links_are_left_alone() {
         use std::os::unix::fs::PermissionsExt;
         let base = std::env::temp_dir().join(format!("noctis-root-{}", std::process::id()));

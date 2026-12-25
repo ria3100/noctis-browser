@@ -133,7 +133,16 @@ pub(super) fn save_output(
 ) -> Result<PathBuf, String> {
     let folder = work_folder(call)?.join(folder);
     crate::space::secure_working_root();
-    std::fs::create_dir_all(&folder)
+    write_output(&folder, name, extension, data)
+}
+
+fn write_output(
+    folder: &Path,
+    name: &str,
+    extension: &str,
+    data: &[u8],
+) -> Result<PathBuf, String> {
+    std::fs::create_dir_all(folder)
         .map_err(|e| format!("cannot create {}: {e}", folder.display()))?;
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -211,10 +220,14 @@ pub(super) fn file_name(path: &Path) -> String {
 /// `path` (inside the work folder) as the confirmation shows it: relative to the work folder.
 pub(super) fn shown_path(call: &Call, path: &Path) -> String {
     let folder = work_folder(call).and_then(|f| f.canonicalize().map_err(|e| e.to_string()));
+    path_in(folder.ok().as_deref(), path)
+}
+
+/// `path` relative to `folder` when inside it, else in full.
+fn path_in(folder: Option<&Path>, path: &Path) -> String {
     folder
-        .ok()
-        .and_then(|folder| path.strip_prefix(folder).ok().map(Path::to_path_buf))
-        .unwrap_or_else(|| path.to_path_buf())
+        .and_then(|folder| path.strip_prefix(folder).ok())
+        .unwrap_or(path)
         .to_string_lossy()
         .into_owned()
 }
@@ -365,6 +378,62 @@ pub(super) fn parse_tool_result(text: &str) -> (Vec<Content>, bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("noctis-test-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.canonicalize().unwrap()
+    }
+
+    #[test]
+    fn uploads_come_only_from_the_working_folder() {
+        let root = scratch("uploads");
+        let folder = root.join("work");
+        std::fs::create_dir_all(folder.join("sub")).unwrap();
+        std::fs::write(folder.join("sub/a.txt"), b"abc").unwrap();
+        std::fs::write(root.join("secret.txt"), b"x").unwrap();
+        std::os::unix::fs::symlink(root.join("secret.txt"), folder.join("link.txt")).unwrap();
+        let (path, size) = file_in(&folder, "sub/a.txt").unwrap();
+        assert_eq!((path, size), (folder.join("sub/a.txt"), 3));
+        assert!(file_in(&folder, "../secret.txt").is_err());
+        assert!(file_in(&folder, "sub/../../secret.txt").is_err());
+        assert!(file_in(&folder, root.join("secret.txt").to_str().unwrap()).is_err());
+        assert!(
+            file_in(&folder, "link.txt").is_err(),
+            "a link out of the folder"
+        );
+        assert!(file_in(&folder, "sub").is_err(), "a folder");
+        assert!(file_in(&folder, "missing.txt").is_err());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn uploads_are_named_by_their_path_in_the_folder() {
+        let folder = Path::new("/w/space");
+        assert_eq!(
+            path_in(Some(folder), Path::new("/w/space/sub/a.txt")),
+            "sub/a.txt"
+        );
+        assert_eq!(
+            path_in(Some(folder), Path::new("/elsewhere/a.txt")),
+            "/elsewhere/a.txt"
+        );
+        assert_eq!(path_in(None, Path::new("/w/space/a.txt")), "/w/space/a.txt");
+    }
+
+    #[test]
+    fn outputs_are_written_into_their_folder() {
+        let root = scratch("outputs");
+        let folder = root.join("screenshots");
+        let path = write_output(&folder, "screenshot", "png", b"png").unwrap();
+        assert_eq!(path.parent(), Some(folder.as_path()));
+        let name = path.file_stem().unwrap().to_str().unwrap();
+        assert!(name.starts_with("screenshot-"));
+        assert_eq!(path.extension().unwrap(), "png");
+        assert_eq!(std::fs::read(&path).unwrap(), b"png");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 
     #[test]
     fn reads_tool_results() {

@@ -227,14 +227,22 @@ fn edit_text(client: Client, change: impl FnOnce(&str) -> Option<String>) -> Res
     let path = client
         .path()
         .ok_or_else(|| tr!("agent-client-home-missing"))?;
+    edit_file(path, &client.location(), change)
+}
+
+/// [`edit_text`] on the file at `path`, named `location` in messages.
+fn edit_file(
+    path: std::path::PathBuf,
+    location: &str,
+    change: impl FnOnce(&str) -> Option<String>,
+) -> Result<(), String> {
     let path = std::fs::canonicalize(&path).unwrap_or(path);
     let before = match std::fs::read_to_string(&path) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(error) => return Err(error.to_string()),
     };
-    let after =
-        change(&before).ok_or_else(|| tr!("agent-client-unreadable", file = client.location()))?;
+    let after = change(&before).ok_or_else(|| tr!("agent-client-unreadable", file = location))?;
     if after == before {
         return Ok(());
     }
@@ -328,6 +336,69 @@ fn codex_with(text: &str, bridge: Option<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "noctis-test-client-config-{name}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn editing_follows_links_and_keeps_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = scratch("link");
+        let target = dir.join("real.json");
+        std::fs::write(&target, "{}").unwrap();
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let link = dir.join("config.json");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        edit_file(link.clone(), "config.json", |_| {
+            Some("{\"a\":1}".to_owned())
+        })
+        .unwrap();
+        assert!(
+            std::fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "{\"a\":1}");
+        let mode = std::fs::metadata(&target).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_unreadable_file_is_left_alone() {
+        let dir = scratch("unreadable");
+        let path = dir.join("config.json");
+        std::fs::write(&path, "{ // comment").unwrap();
+        assert!(edit_file(path.clone(), "config.json", |_| None).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{ // comment");
+        assert_eq!(
+            std::fs::read_dir(&dir).unwrap().count(),
+            1,
+            "a temporary file was left"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_missing_file_is_created() {
+        let dir = scratch("missing");
+        let path = dir.join("sub/config.json");
+        edit_file(path.clone(), "config.json", |before| {
+            assert_eq!(before, "");
+            Some("x".to_owned())
+        })
+        .unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "x");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn codex_adds_and_replaces_table() {

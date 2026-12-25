@@ -431,6 +431,35 @@ mod tests {
     use super::*;
 
     #[test]
+    fn private_exceptions_stay_in_memory() {
+        assert_eq!(exceptions_file(&DataScope::Private), None);
+        assert_ne!(
+            suffix(&DataScope::Private),
+            suffix(&DataScope::Profile(ProfileId::new("p"))),
+            "private windows share a rule list with a profile"
+        );
+        save_exceptions(&DataScope::Private, vec!["a.example".to_owned()]);
+        assert!(is_exception(&DataScope::Private, "www.a.example"));
+    }
+
+    #[test]
+    fn the_private_list_compiles_in_a_new_temporary_folder() {
+        let first = private_store_folder().expect("folder");
+        let second = private_store_folder().expect("folder");
+        assert_ne!(first, second);
+        for folder in [&first, &second] {
+            assert!(folder.starts_with(std::env::temp_dir()));
+            assert!(
+                std::fs::read_dir(folder)
+                    .expect("readable")
+                    .next()
+                    .is_none()
+            );
+            std::fs::remove_dir(folder).expect("removable");
+        }
+    }
+
+    #[test]
     fn rules_are_valid_json_with_exceptions_last() {
         let json: serde_json::Value =
             serde_json::from_str(&rules_json(&["example.com".to_owned()])).expect("json");

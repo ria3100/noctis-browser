@@ -1357,11 +1357,6 @@ impl DownloadManager {
     fn unique_destination(&self, suggested: &str) -> PathBuf {
         let dir = crate::window::settings::download_folder();
         let _ = std::fs::create_dir_all(&dir);
-        let name = sanitized_name(suggested);
-        let (stem, extension) = match name.rfind('.') {
-            Some(dot) if dot > 0 => (name[..dot].to_owned(), name[dot..].to_owned()),
-            _ => (name.clone(), String::new()),
-        };
         let reserved: Vec<PathBuf> = self
             .ivars()
             .items
@@ -1371,18 +1366,7 @@ impl DownloadManager {
             .filter(|i| i.download.is_some() || i.resume_data.is_some())
             .filter_map(|i| i.record.path.clone())
             .collect();
-        // First the original name, then "name 2.ext" and so on.
-        for n in 1.. {
-            let path = if n == 1 {
-                dir.join(&name)
-            } else {
-                dir.join(format!("{stem} {n}{extension}"))
-            };
-            if !path.exists() && !reserved.contains(&path) {
-                return path;
-            }
-        }
-        unreachable!("an unused name is always found eventually")
+        unused_path(&dir, suggested, &reserved)
     }
 
     /// Refreshes progress periodically, only while downloads are running.
@@ -1413,6 +1397,27 @@ impl DownloadManager {
         }
         self.changed(false);
     }
+}
+
+/// A path in `dir` for `suggested` that neither exists nor is `reserved` by another download:
+/// first the original name, then "name 2.ext" and so on.
+fn unused_path(dir: &Path, suggested: &str, reserved: &[PathBuf]) -> PathBuf {
+    let name = sanitized_name(suggested);
+    let (stem, extension) = match name.rfind('.') {
+        Some(dot) if dot > 0 => (name[..dot].to_owned(), name[dot..].to_owned()),
+        _ => (name.clone(), String::new()),
+    };
+    for n in 1.. {
+        let path = if n == 1 {
+            dir.join(&name)
+        } else {
+            dir.join(format!("{stem} {n}{extension}"))
+        };
+        if !path.exists() && !reserved.contains(&path) {
+            return path;
+        }
+    }
+    unreachable!("an unused name is always found eventually")
 }
 
 /// `suggested` with path separators and other characters that can't appear in a file name
@@ -1681,7 +1686,43 @@ pub(crate) fn byte_count(bytes: i64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Record, Route, ScopeState, State, Trigger, route};
+    use super::{Record, Route, ScopeState, State, Trigger, route, sanitized_name, unused_path};
+
+    #[test]
+    fn suggested_names_cannot_leave_the_folder_or_hide() {
+        assert_eq!(sanitized_name("../../evil.sh"), "_.._evil.sh");
+        assert_eq!(sanitized_name("a/b:c"), "a_b_c");
+        assert_eq!(sanitized_name("line\nbreak\u{7}.txt"), "line_break_.txt");
+        assert_eq!(sanitized_name("  .hidden"), "hidden");
+        assert_eq!(sanitized_name("...profile"), "profile");
+        for empty in ["", "   ", "...", "."] {
+            let name = sanitized_name(empty);
+            assert!(
+                !name.is_empty() && !name.starts_with('.'),
+                "{empty:?} gave {name:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn downloads_never_overwrite() {
+        let dir =
+            std::env::temp_dir().join(format!("noctis-test-downloads-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let first = unused_path(&dir, "report.pdf", &[]);
+        assert_eq!(first, dir.join("report.pdf"));
+        std::fs::write(&first, b"x").unwrap();
+        let second = unused_path(&dir, "report.pdf", &[]);
+        assert_eq!(second, dir.join("report 2.pdf"));
+        // A running download's file may not exist yet.
+        let third = unused_path(&dir, "report.pdf", std::slice::from_ref(&second));
+        assert_eq!(third, dir.join("report 3.pdf"));
+        assert_eq!(
+            unused_path(&dir, "../report.pdf", &[]).parent(),
+            Some(dir.as_path())
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn downloads_go_on_only_with_their_own_site_data() {

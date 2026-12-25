@@ -1037,7 +1037,10 @@ impl Target {
 
 /// Only http(s); URLs that open other apps are rejected.
 fn web_url(call: &Call) -> Result<url::Url, String> {
-    let text = call.arguments["url"].as_str().unwrap_or_default();
+    web_url_of(call.arguments["url"].as_str().unwrap_or_default())
+}
+
+fn web_url_of(text: &str) -> Result<url::Url, String> {
     let url = url::Url::parse(text).map_err(|_| format!("not a valid URL: {text}"))?;
     if matches!(url.scheme(), "http" | "https") {
         Ok(url)
@@ -2231,6 +2234,24 @@ pub(super) fn parse_result(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn agents_open_only_web_urls() {
+        assert!(web_url_of("https://a.example/x").is_ok());
+        assert!(web_url_of("http://a.example/").is_ok());
+        for other in [
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "noctis://settings",
+            "mailto:a@example.com",
+            "data:text/html,x",
+            "about:blank",
+            "a.example",
+            "",
+        ] {
+            assert!(web_url_of(other).is_err(), "{other} was accepted");
+        }
+    }
 
     fn dialog(
         kind: crate::prompts::DialogKind,
