@@ -6,7 +6,7 @@
 
 import Foundation
 
-nonisolated public struct LanguageChoice: Codable, Equatable, Sendable {
+nonisolated public struct LanguageChoice: Codable, Hashable, Sendable {
     public var code: String
     public var name: String
 
@@ -16,7 +16,7 @@ nonisolated public struct LanguageChoice: Codable, Equatable, Sendable {
     }
 }
 
-nonisolated public struct GeneralSnapshot: Codable, Equatable, Sendable {
+nonisolated public struct GeneralSnapshot: Codable, Hashable, Sendable {
     public var isDefaultBrowser: Bool
     public var languageEditable: Bool
     public var chosenLanguage: String?
@@ -34,7 +34,59 @@ nonisolated public struct GeneralSnapshot: Codable, Equatable, Sendable {
     }
 }
 
-nonisolated public enum Command: Codable, Equatable, Sendable {
+nonisolated public struct AppearanceSnapshot: Codable, Hashable, Sendable {
+    public var theme: ThemeChoice
+
+    public init(theme: ThemeChoice) {
+        self.theme = theme
+    }
+}
+
+nonisolated public struct TabsSnapshot: Codable, Hashable, Sendable {
+    public var sleepMinutes: UInt64
+    public var sleepChoices: [UInt64]
+    public var siteStacks: Bool
+    public var neverStacked: [String]
+    public var newTabOpensAgent: Bool
+
+    public init(sleepMinutes: UInt64, sleepChoices: [UInt64], siteStacks: Bool, neverStacked: [String], newTabOpensAgent: Bool) {
+        self.sleepMinutes = sleepMinutes
+        self.sleepChoices = sleepChoices
+        self.siteStacks = siteStacks
+        self.neverStacked = neverStacked
+        self.newTabOpensAgent = newTabOpensAgent
+    }
+}
+
+nonisolated public struct SettingsReveal: Codable, Hashable, Sendable {
+    public var section: String
+    public var nonce: UInt64
+
+    public init(section: String, nonce: UInt64) {
+        self.section = section
+        self.nonce = nonce
+    }
+}
+
+nonisolated public struct SettingsSnapshot: Codable, Hashable, Sendable {
+    public var pane: SettingsPane
+    public var navWidth: Double
+    public var reveal: SettingsReveal?
+    public var general: GeneralSnapshot
+    public var appearance: AppearanceSnapshot
+    public var tabs: TabsSnapshot
+
+    public init(pane: SettingsPane, navWidth: Double, reveal: SettingsReveal?, general: GeneralSnapshot, appearance: AppearanceSnapshot, tabs: TabsSnapshot) {
+        self.pane = pane
+        self.navWidth = navWidth
+        self.reveal = reveal
+        self.general = general
+        self.appearance = appearance
+        self.tabs = tabs
+    }
+}
+
+nonisolated public enum Command: Codable, Hashable, Sendable {
     case closeTerminal(terminal: UInt64)
     case reopenClosedTerminal(closed: UInt64)
     case runRecipe(recipe: String)
@@ -243,7 +295,116 @@ nonisolated public enum Command: Codable, Equatable, Sendable {
     }
 }
 
-nonisolated public enum Action: Codable, Equatable, Sendable {
+nonisolated public enum SettingsPane: Codable, Hashable, Sendable {
+    case general
+    case appearance
+    case tabs
+    case browsing
+    case terminal
+    case agent
+    case privacy
+    case extensions
+    case sitePermissions
+
+    private enum CodingKeys: String, CodingKey {
+        case type
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .type) {
+        case "general":
+            self = .general
+        case "appearance":
+            self = .appearance
+        case "tabs":
+            self = .tabs
+        case "browsing":
+            self = .browsing
+        case "terminal":
+            self = .terminal
+        case "agent":
+            self = .agent
+        case "privacy":
+            self = .privacy
+        case "extensions":
+            self = .extensions
+        case "sitePermissions":
+            self = .sitePermissions
+        case let other:
+            throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .general:
+            try container.encode("general", forKey: .type)
+        case .appearance:
+            try container.encode("appearance", forKey: .type)
+        case .tabs:
+            try container.encode("tabs", forKey: .type)
+        case .browsing:
+            try container.encode("browsing", forKey: .type)
+        case .terminal:
+            try container.encode("terminal", forKey: .type)
+        case .agent:
+            try container.encode("agent", forKey: .type)
+        case .privacy:
+            try container.encode("privacy", forKey: .type)
+        case .extensions:
+            try container.encode("extensions", forKey: .type)
+        case .sitePermissions:
+            try container.encode("sitePermissions", forKey: .type)
+        }
+    }
+}
+
+nonisolated public enum ThemeChoice: Codable, Hashable, Sendable {
+    case system
+    case light
+    case dark
+
+    private enum CodingKeys: String, CodingKey {
+        case type
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .type) {
+        case "system":
+            self = .system
+        case "light":
+            self = .light
+        case "dark":
+            self = .dark
+        case let other:
+            throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .system:
+            try container.encode("system", forKey: .type)
+        case .light:
+            try container.encode("light", forKey: .type)
+        case .dark:
+            try container.encode("dark", forKey: .type)
+        }
+    }
+}
+
+nonisolated public enum Action: Codable, Hashable, Sendable {
+    case selectSettingsPane(pane: SettingsPane)
+    case closeSettings
+    case setTheme(theme: ThemeChoice)
+    case setTabSleep(minutes: UInt64)
+    case setSiteStacks(on: Bool)
+    case clearNeverStacked
+    case setNewTabOpensAgent(on: Bool)
     case makeDefaultBrowser
     case setLanguage(code: String?)
     case restart
@@ -254,12 +415,26 @@ nonisolated public enum Action: Codable, Equatable, Sendable {
     case ping(sequence: UInt64)
 
     private enum CodingKeys: String, CodingKey {
-        case type, choice, code, command, on, request, sequence
+        case type, choice, code, command, minutes, on, pane, request, sequence, theme
     }
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         switch try container.decode(String.self, forKey: .type) {
+        case "selectSettingsPane":
+            self = .selectSettingsPane(pane: try container.decode(SettingsPane.self, forKey: .pane))
+        case "closeSettings":
+            self = .closeSettings
+        case "setTheme":
+            self = .setTheme(theme: try container.decode(ThemeChoice.self, forKey: .theme))
+        case "setTabSleep":
+            self = .setTabSleep(minutes: try container.decode(UInt64.self, forKey: .minutes))
+        case "setSiteStacks":
+            self = .setSiteStacks(on: try container.decode(Bool.self, forKey: .on))
+        case "clearNeverStacked":
+            self = .clearNeverStacked
+        case "setNewTabOpensAgent":
+            self = .setNewTabOpensAgent(on: try container.decode(Bool.self, forKey: .on))
         case "makeDefaultBrowser":
             self = .makeDefaultBrowser
         case "setLanguage":
@@ -284,6 +459,25 @@ nonisolated public enum Action: Codable, Equatable, Sendable {
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch self {
+        case let .selectSettingsPane(pane):
+            try container.encode("selectSettingsPane", forKey: .type)
+            try container.encode(pane, forKey: .pane)
+        case .closeSettings:
+            try container.encode("closeSettings", forKey: .type)
+        case let .setTheme(theme):
+            try container.encode("setTheme", forKey: .type)
+            try container.encode(theme, forKey: .theme)
+        case let .setTabSleep(minutes):
+            try container.encode("setTabSleep", forKey: .type)
+            try container.encode(minutes, forKey: .minutes)
+        case let .setSiteStacks(on):
+            try container.encode("setSiteStacks", forKey: .type)
+            try container.encode(on, forKey: .on)
+        case .clearNeverStacked:
+            try container.encode("clearNeverStacked", forKey: .type)
+        case let .setNewTabOpensAgent(on):
+            try container.encode("setNewTabOpensAgent", forKey: .type)
+            try container.encode(on, forKey: .on)
         case .makeDefaultBrowser:
             try container.encode("makeDefaultBrowser", forKey: .type)
         case let .setLanguage(code):

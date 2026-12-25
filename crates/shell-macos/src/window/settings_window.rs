@@ -89,7 +89,7 @@ pub(crate) enum Pane {
 }
 
 impl Pane {
-    pub(super) const ALL: [Self; 9] = [
+    pub(crate) const ALL: [Self; 9] = [
         Self::General,
         Self::Appearance,
         Self::Tabs,
@@ -127,6 +127,11 @@ impl Pane {
             Self::Extensions => "puzzlepiece.extension",
             Self::SitePermissions => "checkmark.shield",
         }
+    }
+
+    /// Whether the SwiftUI screen draws this pane (with `NOCTIS_SWIFT_UI=1`).
+    pub(crate) fn in_swift(self) -> bool {
+        matches!(self, Self::General | Self::Appearance | Self::Tabs)
     }
 
     /// Pane name in the URL (`noctis://settings/<slug>`).
@@ -244,8 +249,11 @@ pub(crate) struct SettingsUi {
     lines: RefCell<Vec<(String, String, Retained<NSView>)>>,
     /// Whether the filter list section shows each list.
     filter_list_details: Cell<bool>,
-    /// The shown pane's SwiftUI view, with `NOCTIS_SWIFT_UI=1`.
-    swift_pane: RefCell<Option<crate::swift_ui::SwiftView>>,
+    /// With `NOCTIS_SWIFT_UI=1`, the SwiftUI screen over the whole overlay: the category column
+    /// and the panes built in Swift. The others are shown in `plate_box` above it.
+    swift_screen: RefCell<Option<crate::swift_ui::SwiftView>>,
+    plate_box: Retained<NSBox>,
+    nav_column: Retained<NSView>,
 }
 
 /// The site permissions pane: title, defaults card and table.
@@ -419,7 +427,9 @@ impl WindowController {
             sections: RefCell::new(Vec::new()),
             lines: RefCell::new(Vec::new()),
             filter_list_details: Cell::new(false),
-            swift_pane: RefCell::new(None),
+            swift_screen: RefCell::new(None),
+            plate_box,
+            nav_column,
         }
     }
 
@@ -574,7 +584,7 @@ impl WindowController {
         self.open_settings_at(location.pane, location.section.as_deref());
     }
 
-    pub(super) fn settings_pane(&self) -> Pane {
+    pub(crate) fn settings_pane(&self) -> Pane {
         self.ivars()
             .settings_ui
             .get()
@@ -606,6 +616,7 @@ impl WindowController {
             self.refresh_chrome_backdrop_for_settings();
             window.makeFirstResponder(Some(&*ui.overlay));
         }
+        self.add_swift_settings(ui);
         self.refresh_active_tab_info(super::tabs::AddressText::Replace);
         self.show_settings_pane(pane.unwrap_or_else(|| ui.pane.get()));
     }
@@ -699,18 +710,58 @@ impl WindowController {
         self.refresh_settings_pane(Pane::Extensions);
     }
 
+    /// The SwiftUI screen, made once and kept for the window, over the overlay's backdrop.
+    fn add_swift_settings(&self, ui: &SettingsUi) {
+        if !crate::swift_ui::enabled() || ui.swift_screen.borrow().is_some() {
+            return;
+        }
+        let Some(swift) = crate::swift_ui::settings::make(self) else {
+            return;
+        };
+        ui.overlay.addSubview_positioned_relativeTo(
+            &swift.view,
+            NSWindowOrderingMode::Above,
+            Some(&ui.backdrop),
+        );
+        pin(&swift.view, &ui.overlay, (0.0, 0.0, 0.0, 0.0));
+        ui.nav_column.setHidden(true);
+        ui.swift_screen.replace(Some(swift));
+    }
+
+    /// The category column's width.
+    pub(crate) fn settings_nav_width(&self) -> f64 {
+        self.ivars()
+            .settings_ui
+            .get()
+            .map_or(SIDEBAR_WIDTH, |ui| ui.nav_width.constant())
+    }
+
+    /// Sends the SwiftUI settings screen, if any, the current values.
+    pub(crate) fn refresh_swift_settings(&self) {
+        self.update_swift_settings(None);
+    }
+
+    fn update_swift_settings(&self, reveal: Option<&str>) -> bool {
+        let Some(ui) = self.ivars().settings_ui.get() else {
+            return false;
+        };
+        let screen = ui.swift_screen.borrow();
+        let Some(swift) = screen.as_ref() else {
+            return false;
+        };
+        swift.update(&crate::swift_ui::settings::snapshot(self, reveal));
+        true
+    }
+
     /// Rebuilds `pane` if it is shown, keeping the scroll position.
     pub(crate) fn refresh_settings_pane(&self, pane: Pane) {
         let Some(ui) = self.ivars().settings_ui.get() else {
             return;
         };
-        if !self.settings_visible() || ui.pane.get() != pane || ui.search_state.is_active() {
+        if pane.in_swift() && self.update_swift_settings(None) {
             return;
         }
-        if pane == Pane::General
-            && let Some(swift) = ui.swift_pane.borrow().as_ref()
-        {
-            swift.update(&crate::swift_ui::general::snapshot());
+        if !self.settings_visible() || ui.pane.get() != pane || ui.search_state.is_active() {
             return;
         }
         let origin = ui.scroll.contentView().bounds().origin;
@@ -734,7 +785,7 @@ impl WindowController {
         }
     }
 
-    pub(super) fn show_settings_pane(&self, pane: Pane) {
+    pub(crate) fn show_settings_pane(&self, pane: Pane) {
         let Some(ui) = self.ivars().settings_ui.get() else {
             return;
         };
@@ -743,6 +794,12 @@ impl WindowController {
         self.show_settings_address();
         self.highlight_settings_nav(Some(pane));
         Self::forget_settings_views(ui);
+        if self.update_swift_settings(None) {
+            ui.plate_box.setHidden(pane.in_swift());
+            if pane.in_swift() {
+                return;
+            }
+        }
         let permissions = pane == Pane::SitePermissions;
         ui.scroll.setHidden(permissions);
         if permissions {
@@ -753,19 +810,6 @@ impl WindowController {
             page.holder.setHidden(true);
         }
         let stack = self.settings_pane_stack(&pane.title());
-        ui.swift_pane.replace(None);
-        if pane == Pane::General
-            && crate::swift_ui::enabled()
-            && let Some(swift) = crate::swift_ui::general::make(
-                self.mtm(),
-                crate::swift_ui::CommandOwner::window(self),
-            )
-        {
-            Self::add_settings_card(&stack, &swift.view);
-            ui.swift_pane.replace(Some(swift));
-            Self::show_settings_document(ui, &stack);
-            return;
-        }
         for section in self.settings_sections(pane) {
             let view = self.settings_section_view(&section);
             Self::add_settings_card(&stack, &view);
@@ -1050,6 +1094,9 @@ impl WindowController {
         let Some(ui) = self.ivars().settings_ui.get() else {
             return;
         };
+        if ui.pane.get().in_swift() && self.update_swift_settings(Some(section)) {
+            return;
+        }
         let line = row.and_then(|title| {
             ui.lines
                 .borrow()

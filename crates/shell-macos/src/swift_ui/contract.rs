@@ -62,7 +62,7 @@ fn camel(name: &str) -> String {
 
 #[cfg(test)]
 fn swift_struct(name: &str, fields: &[(&str, String)]) -> String {
-    let mut out = format!("nonisolated public struct {name}: Codable, Equatable, Sendable {{\n");
+    let mut out = format!("nonisolated public struct {name}: Codable, Hashable, Sendable {{\n");
     for (field, ty) in fields {
         let _ = writeln!(out, "    public var {}: {ty}", camel(field));
     }
@@ -83,7 +83,7 @@ fn swift_struct(name: &str, fields: &[(&str, String)]) -> String {
 /// (`{"type": "variantName", "field": …}`).
 #[cfg(test)]
 fn swift_enum(name: &str, variants: &[(&str, Vec<(&str, String)>)]) -> String {
-    let mut out = format!("nonisolated public enum {name}: Codable, Equatable, Sendable {{\n");
+    let mut out = format!("nonisolated public enum {name}: Codable, Hashable, Sendable {{\n");
     for (variant, fields) in variants {
         let case = camel(variant);
         if fields.is_empty() {
@@ -236,6 +236,38 @@ contract! {
         restart_needed: bool,
         close_window_shortcut: bool,
     }
+
+    struct AppearanceSnapshot {
+        theme: ThemeChoice,
+    }
+
+    struct TabsSnapshot {
+        /// 0 is never.
+        sleep_minutes: u64,
+        sleep_choices: Vec<u64>,
+        site_stacks: bool,
+        /// Sites never grouped, in the order they were added.
+        never_stacked: Vec<String>,
+        new_tab_opens_agent: bool,
+    }
+
+    /// Scrolls to a section of the shown pane (a `noctis://settings/<pane>#<section>` link).
+    /// `nonce` changes for each request, so the same section can be revealed again.
+    struct SettingsReveal {
+        section: String,
+        nonce: u64,
+    }
+
+    /// The settings screen: the shown pane and the values of every pane built in Swift.
+    struct SettingsSnapshot {
+        pane: SettingsPane,
+        /// The category column's width: the sidebar's when settings opened.
+        nav_width: f64,
+        reveal: Option<SettingsReveal>,
+        general: GeneralSnapshot,
+        appearance: AppearanceSnapshot,
+        tabs: TabsSnapshot,
+    }
     }
 
     enums {
@@ -282,8 +314,33 @@ contract! {
         DeleteProfile { space: Option<String> },
     }
 
+    enum SettingsPane {
+        General,
+        Appearance,
+        Tabs,
+        Browsing,
+        Terminal,
+        Agent,
+        Privacy,
+        Extensions,
+        SitePermissions,
+    }
+
+    enum ThemeChoice {
+        System,
+        Light,
+        Dark,
+    }
+
     /// What the user did in a Swift screen.
     enum Action {
+        SelectSettingsPane { pane: SettingsPane },
+        CloseSettings,
+        SetTheme { theme: ThemeChoice },
+        SetTabSleep { minutes: u64 },
+        SetSiteStacks { on: bool },
+        ClearNeverStacked,
+        SetNewTabOpensAgent { on: bool },
         MakeDefaultBrowser,
         SetLanguage { code: Option<String> },
         Restart,

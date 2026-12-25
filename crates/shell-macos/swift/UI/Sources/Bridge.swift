@@ -56,7 +56,7 @@ nonisolated private struct AnyEncodable: Encodable {
 /// Measures a round trip: decodes a snapshot from Rust, encodes an action and sends it back.
 @_cdecl("noctis_ui_ping")
 nonisolated public func noctisUIPing(_ view: UInt64, _ json: UnsafePointer<UInt8>?, _ len: Int) {
-    guard decode(GeneralSnapshot.self, json, len) != nil,
+    guard decode(SettingsSnapshot.self, json, len) != nil,
           let action = try? JSONEncoder().encode(Action.ping(sequence: view)) else { return }
     action.withUnsafeBytes { bytes in
         noctis_ui_action(view, bytes.baseAddress?.assumingMemoryBound(to: UInt8.self), bytes.count)

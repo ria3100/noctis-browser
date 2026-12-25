@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import AppKit
+import DesignSystem
 import NoctisUIBridge
 import SwiftUI
 
@@ -12,6 +13,9 @@ import SwiftUI
 ///   changes: glass inside an `NSHostingView` keeps the look it was first drawn with while colors
 ///   around it follow. Screens without glass leave it off. The screen's state lives in its
 ///   model, outside the hosting view, so nothing is lost.
+/// - With `measures`, its height follows the content at the width AppKit gives it. That makes a
+///   second copy of the content, so only small screens without side effects measure; screens that
+///   fill the space Rust gives them (and long lists) do not.
 /// - When Rust releases it, Rust is told, so the screen's pending requests are denied.
 final class SwiftScreenHost<Model: AnyObject, Content: View>: NSView, SnapshotReceiver {
     let viewID: UInt64
@@ -19,6 +23,7 @@ final class SwiftScreenHost<Model: AnyObject, Content: View>: NSView, SnapshotRe
     private let content: (Model) -> Content
     private let apply: (Model, UnsafePointer<UInt8>?, Int) -> Void
     private let rebuildsOnAppearance: Bool
+    private let measures: Bool
     private var hosting: NSHostingView<Content>?
     /// Measures the content at a given width (`NSHostingView` has no such call). It is a second
     /// copy of the content, so hosts are only for small screens without side effects when made.
@@ -32,6 +37,7 @@ final class SwiftScreenHost<Model: AnyObject, Content: View>: NSView, SnapshotRe
         viewID: UInt64,
         model: Model,
         rebuildsOnAppearance: Bool,
+        measures: Bool = true,
         apply: @escaping (Model, UnsafePointer<UInt8>?, Int) -> Void,
         content: @escaping (Model) -> Content
     ) {
@@ -40,10 +46,11 @@ final class SwiftScreenHost<Model: AnyObject, Content: View>: NSView, SnapshotRe
         self.content = content
         self.apply = apply
         self.rebuildsOnAppearance = rebuildsOnAppearance
+        self.measures = measures
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         makeHosting()
-        height.isActive = true
+        height.isActive = measures
     }
 
     @available(*, unavailable)
@@ -86,6 +93,9 @@ final class SwiftScreenHost<Model: AnyObject, Content: View>: NSView, SnapshotRe
         // out again; its height comes from `layout`.
         view.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
         view.setContentHuggingPriority(.defaultLow, for: .vertical)
+        if !measures {
+            view.sizingOptions = []
+        }
         addSubview(view)
         NSLayoutConstraint.activate([
             view.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -94,10 +104,16 @@ final class SwiftScreenHost<Model: AnyObject, Content: View>: NSView, SnapshotRe
             view.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
         hosting = view
-        measure = NSHostingController(rootView: content(model))
+        if measures {
+            measure = NSHostingController(rootView: content(model))
+        }
         if focused { window?.makeFirstResponder(view) }
     }
 }
+
+/// `NOCTIS_DEBUG_ACCESSIBILITY` (`contrast`, `opaque`, `still`): screens look as with those
+/// accessibility settings on, for checking them without changing the system's.
+let debugAccessibility = AccessibilityPreview(ProcessInfo.processInfo.environment["NOCTIS_DEBUG_ACCESSIBILITY"])
 
 /// A host that takes new snapshots from Rust.
 protocol SnapshotReceiver: AnyObject {

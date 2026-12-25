@@ -58,7 +58,7 @@ mod sidebar_hover;
 mod sidebar_order;
 mod sidebar_widgets;
 pub(crate) mod site_info;
-mod site_stacks;
+pub(crate) mod site_stacks;
 pub(crate) mod site_zoom;
 mod snapshot;
 mod space_dot;

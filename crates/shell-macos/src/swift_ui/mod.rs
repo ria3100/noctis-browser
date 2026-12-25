@@ -21,7 +21,7 @@
 //!   `extern "C"` function. A panicking action is dropped and logged; the app keeps running.
 
 pub(crate) mod contract;
-pub(crate) mod general;
+pub(crate) mod settings;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
@@ -273,8 +273,11 @@ mod ffi {
     use std::ffi::c_void;
 
     unsafe extern "C" {
-        pub(super) fn noctis_ui_general_view(view: u64, json: *const u8, len: usize)
-        -> *mut c_void;
+        pub(super) fn noctis_ui_settings_view(
+            view: u64,
+            json: *const u8,
+            len: usize,
+        ) -> *mut c_void;
         pub(super) fn noctis_ui_update(host: *mut c_void, json: *const u8, len: usize);
         #[cfg(test)]
         pub(super) fn noctis_ui_ping(view: u64, json: *const u8, len: usize);
@@ -731,7 +734,7 @@ mod tests {
     /// encodes an action and hands it back. Compared with a bare C call each way.
     #[test]
     fn round_trip_cost() {
-        let snapshot = general::sample_snapshot();
+        let snapshot = settings::sample_snapshot();
         let json = serde_json::to_vec(&snapshot).unwrap();
         let rounds: u32 = 2000;
         let before = PINGS.get();
