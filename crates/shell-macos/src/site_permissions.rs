@@ -126,17 +126,41 @@ pub(crate) const WITH_DEFAULT: [Permission; 4] = [
 
 /// Whether sites without their own decision are denied `permission` without being asked.
 pub(crate) fn deny_by_default(permission: Permission) -> bool {
-    NSUserDefaults::standardUserDefaults().boolForKey(&NSString::from_str(&format!(
-        "{DEFAULTS_DENY_PREFIX}{}",
-        permission.key()
-    )))
+    NSUserDefaults::standardUserDefaults().boolForKey(&NSString::from_str(&deny_key(permission)))
 }
 
 pub(crate) fn set_deny_by_default(permission: Permission, deny: bool) {
-    NSUserDefaults::standardUserDefaults().setBool_forKey(
-        deny,
-        &NSString::from_str(&format!("{DEFAULTS_DENY_PREFIX}{}", permission.key())),
-    );
+    NSUserDefaults::standardUserDefaults()
+        .setBool_forKey(deny, &NSString::from_str(&deny_key(permission)));
+}
+
+fn deny_key(permission: Permission) -> String {
+    format!("{DEFAULTS_DENY_PREFIX}{}", permission.key())
+}
+
+/// How a permission request is answered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Answer {
+    Allow,
+    Deny,
+    Ask,
+}
+
+/// The answer to a request for one or more permissions (camera and microphone together) from
+/// the saved decisions, `None` where nothing may be saved (private windows, origins without a
+/// host). A saved denial of any wins, all must be allowed to allow, and otherwise the "deny by
+/// default" setting answers before the user is asked.
+pub(crate) fn answer(saved: Option<&[Option<bool>]>, denied_by_default: bool) -> Answer {
+    let saved = saved.unwrap_or_default();
+    if saved.contains(&Some(false)) {
+        Answer::Deny
+    } else if !saved.is_empty() && saved.iter().all(|s| *s == Some(true)) {
+        Answer::Allow
+    } else if denied_by_default {
+        Answer::Deny
+    } else {
+        Answer::Ask
+    }
 }
 
 /// Whether decisions for an `origin_key` may be saved and reused: not for origins without a host
@@ -157,6 +181,11 @@ pub(crate) fn origin_key(origin: &WKSecurityOrigin) -> String {
             origin.port(),
         )
     };
+    key_of(&protocol, &host, port)
+}
+
+/// WebKit reports 0 for the scheme's default port.
+fn key_of(protocol: &str, host: &str, port: isize) -> String {
     if port == 0 {
         format!("{protocol}://{host}")
     } else {
@@ -261,14 +290,16 @@ pub(crate) fn clear_last_used(profile: Option<&ProfileId>, since: Option<i64>) {
         let holders = std::iter::once(Holder::Profile(each))
             .chain(spaces.into_iter().map(|space| Holder::Space(space.id)));
         for holder in holders {
-            with_holder(&holder, |permissions| {
-                permissions
-                    .last_used
-                    .retain(|_, used| since.is_some_and(|since| *used < since));
-            });
+            with_holder(&holder, |permissions| clear_used_since(permissions, since));
             save(&holder);
         }
     }
+}
+
+fn clear_used_since(permissions: &mut Permissions, since: Option<i64>) {
+    permissions
+        .last_used
+        .retain(|_, used| since.is_some_and(|since| *used < since));
 }
 
 /// Drops the cached permissions of a deleted profile.
@@ -356,18 +387,20 @@ fn with_holder<R>(holder: &Holder, f: impl FnOnce(&mut Permissions) -> R) -> R {
 }
 
 fn load(holder: &Holder) -> Permissions {
-    let mut permissions = Permissions::default();
-    let Some(data) = holder
+    holder
         .path()
         .and_then(|path| crate::profile::read_json(&path, FORMAT_VERSION))
-    else {
-        return permissions;
-    };
+        .map_or_default(|data| parse(&data, matches!(holder, Holder::Space(_))))
+}
+
+/// A space's file holds only agent permissions, a profile's only the others.
+fn parse(data: &Value, for_space: bool) -> Permissions {
+    let mut permissions = Permissions::default();
     if let Some(decisions) = data["decisions"].as_object() {
         for (key, allowed) in decisions {
             if let Some((kind, origin)) = key.split_once(' ')
                 && let Some(permission) = Permission::from_key(kind)
-                && (permission == Permission::AgentActions) == matches!(holder, Holder::Space(_))
+                && (permission == Permission::AgentActions) == for_space
                 && let Some(allowed) = allowed.as_bool()
             {
                 permissions
@@ -386,24 +419,26 @@ fn load(holder: &Holder) -> Permissions {
     permissions
 }
 
+fn to_json(permissions: &Permissions) -> Value {
+    let decisions: serde_json::Map<String, Value> = permissions
+        .decisions
+        .iter()
+        .map(|((permission, origin), allowed)| {
+            (
+                format!("{} {origin}", permission.key()),
+                Value::Bool(*allowed),
+            )
+        })
+        .collect();
+    json!({ "decisions": decisions, "lastUsed": permissions.last_used })
+}
+
 fn save(holder: &Holder) {
     crate::site_permissions_window::permissions_changed();
     let Some(path) = holder.path() else {
         return;
     };
-    let data = with_holder(holder, |permissions| {
-        let decisions: serde_json::Map<String, Value> = permissions
-            .decisions
-            .iter()
-            .map(|((permission, origin), allowed)| {
-                (
-                    format!("{} {origin}", permission.key()),
-                    Value::Bool(*allowed),
-                )
-            })
-            .collect();
-        json!({ "decisions": decisions, "lastUsed": permissions.last_used })
-    });
+    let data = with_holder(holder, |permissions| to_json(permissions));
     crate::profile::write_json(&path, FORMAT_VERSION, &data);
 }
 
@@ -418,5 +453,107 @@ mod tests {
         assert!(!is_rememberable("://"), "opaque origin");
         assert!(!is_rememberable("file://"), "local file");
         assert!(!is_rememberable("https://:443"));
+    }
+
+    #[test]
+    fn site_and_agent_permissions_stay_in_their_own_files() {
+        let data = json!({
+            "decisions": {
+                "camera https://a.example": true,
+                "agent https://a.example": true,
+                "popups https://b.example": false,
+            },
+            "lastUsed": { "https://a.example": 5 },
+        });
+        let profile = parse(&data, false);
+        assert_eq!(profile.decisions.len(), 2);
+        assert!(
+            !profile
+                .decisions
+                .contains_key(&(Permission::AgentActions, "https://a.example".into()))
+        );
+        let space = parse(&data, true);
+        assert_eq!(
+            space.decisions.keys().collect::<Vec<_>>(),
+            vec![&(Permission::AgentActions, "https://a.example".to_owned())]
+        );
+        let again = parse(&to_json(&profile), false);
+        assert_eq!(again.decisions, profile.decisions);
+        assert_eq!(again.last_used, profile.last_used);
+    }
+
+    #[test]
+    fn clearing_data_clears_when_sites_last_used_permissions() {
+        let mut permissions = parse(
+            &json!({
+                "decisions": { "camera https://a.example": true },
+                "lastUsed": { "https://a.example": 10, "https://b.example": 30 },
+            }),
+            false,
+        );
+        clear_used_since(&mut permissions, Some(20));
+        assert_eq!(
+            permissions.last_used.keys().collect::<Vec<_>>(),
+            vec!["https://a.example"]
+        );
+        clear_used_since(&mut permissions, None);
+        assert!(permissions.last_used.is_empty());
+        assert_eq!(permissions.decisions.len(), 1, "decisions stay");
+    }
+
+    #[test]
+    fn keys_are_scheme_host_and_port() {
+        assert_eq!(key_of("https", "example.com", 0), "https://example.com");
+        assert_eq!(
+            key_of("https", "example.com", 8443),
+            "https://example.com:8443"
+        );
+        let keys = [
+            key_of("https", "example.com", 0),
+            key_of("http", "example.com", 0),
+            key_of("https", "example.com", 8443),
+            key_of("https", "a.example.com", 0),
+        ];
+        for (i, a) in keys.iter().enumerate() {
+            for b in &keys[i + 1..] {
+                assert_ne!(a, b, "two origins share a key");
+            }
+        }
+    }
+
+    #[test]
+    fn saved_denials_win_and_all_must_be_allowed() {
+        let ask = |saved: &[Option<bool>]| answer(Some(saved), false);
+        assert_eq!(ask(&[Some(true)]), Answer::Allow);
+        assert_eq!(ask(&[Some(false)]), Answer::Deny);
+        assert_eq!(ask(&[None]), Answer::Ask);
+        assert_eq!(ask(&[Some(true), Some(false)]), Answer::Deny);
+        assert_eq!(ask(&[Some(true), None]), Answer::Ask);
+        assert_eq!(ask(&[None, Some(false)]), Answer::Deny);
+        assert_eq!(ask(&[Some(true), Some(true)]), Answer::Allow);
+    }
+
+    #[test]
+    fn deny_by_default_answers_without_asking() {
+        assert_eq!(answer(Some(&[None]), true), Answer::Deny);
+        assert_eq!(answer(Some(&[Some(true), None]), true), Answer::Deny);
+        assert_eq!(answer(None, true), Answer::Deny);
+        // A site's own decision still applies.
+        assert_eq!(answer(Some(&[Some(true)]), true), Answer::Allow);
+    }
+
+    #[test]
+    fn nothing_saved_means_asking_every_time() {
+        assert_eq!(answer(None, false), Answer::Ask);
+        assert_eq!(answer(Some(&[]), false), Answer::Ask);
+    }
+
+    #[test]
+    fn deny_by_default_is_kept_per_permission() {
+        let keys: Vec<String> = WITH_DEFAULT.into_iter().map(deny_key).collect();
+        assert_eq!(keys[0], "PermissionDenyByDefault.notifications");
+        for (i, a) in keys.iter().enumerate() {
+            assert!(!keys[i + 1..].contains(a));
+        }
     }
 }

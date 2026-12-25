@@ -228,7 +228,7 @@ use url::Url;
 
 use crate::app::{open_browser_window, save_all_sessions};
 use crate::pdf::write_pdf;
-use crate::site_permissions::{self, Permission};
+use crate::site_permissions::{self, Answer, Permission};
 use crate::space::{DataScope, Scope, SpaceId};
 use crate::ui::tokens::radius;
 use crate::ui::{self, FlippedView, is_same_object};
@@ -1311,18 +1311,16 @@ define_class!(
                 return;
             }
             site_permissions::touch(&profile, &key);
-            if let Some(allowed) = site_permissions::get(&profile, Permission::Notifications, &key) {
-                done.call((objc2::runtime::Bool::new(allowed),));
-                return;
+            let saved = [site_permissions::get(&profile, Permission::Notifications, &key)];
+            let denied_by_default = site_permissions::deny_by_default(Permission::Notifications);
+            match site_permissions::answer(Some(&saved), denied_by_default) {
+                Answer::Allow => done.call((objc2::runtime::Bool::YES,)),
+                Answer::Deny => done.call((objc2::runtime::Bool::NO,)),
+                Answer::Ask => self.present_notification_permission(origin, move |allowed| {
+                    notifications::set_permission(&profile, &key, allowed);
+                    done.call((objc2::runtime::Bool::new(allowed),));
+                }),
             }
-            if site_permissions::deny_by_default(Permission::Notifications) {
-                done.call((objc2::runtime::Bool::NO,));
-                return;
-            }
-            self.present_notification_permission(origin, move |allowed| {
-                notifications::set_permission(&profile, &key, allowed);
-                done.call((objc2::runtime::Bool::new(allowed),));
-            });
         }
 
         /// Private delegate: shows the hovered link's URL at the bottom left.
@@ -3576,10 +3574,10 @@ impl WindowController {
             _ => None,
         };
         let Some(profile) = profile else {
-            if denied_by_default {
-                done(false);
-            } else {
-                self.present_permission(origin, what, false, done);
+            match site_permissions::answer(None, denied_by_default) {
+                Answer::Allow => done(true),
+                Answer::Deny => done(false),
+                Answer::Ask => self.present_permission(origin, what, false, done),
             }
             return;
         };
@@ -3588,17 +3586,16 @@ impl WindowController {
             .iter()
             .map(|p| site_permissions::get(&profile, *p, &key))
             .collect();
-        if saved.contains(&Some(false)) {
-            done(false);
-            return;
-        }
-        if saved.iter().all(|s| *s == Some(true)) {
-            done(true);
-            return;
-        }
-        if denied_by_default {
-            done(false);
-            return;
+        match site_permissions::answer(Some(&saved), denied_by_default) {
+            Answer::Allow => {
+                done(true);
+                return;
+            }
+            Answer::Deny => {
+                done(false);
+                return;
+            }
+            Answer::Ask => {}
         }
         let permissions = permissions.to_vec();
         self.present_permission(origin, what, true, move |granted| {
