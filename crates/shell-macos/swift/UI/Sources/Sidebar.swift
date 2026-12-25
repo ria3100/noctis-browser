@@ -54,6 +54,7 @@ enum SidebarLayout {
     /// Releasing farther than this outside the list's scroll view cancels a header drag.
     static let cancelDistance: CGFloat = 40
     static let escapeKeyCode: UInt16 = 53
+    static let slideFrameInterval: TimeInterval = 1.0 / 120
 }
 
 /// UI strings the rows use, looked up once.
@@ -116,6 +117,128 @@ final class SidebarDragState {
     var id: UInt64?
     /// The copy's top in the list.
     var top: CGFloat = 0
+}
+
+/// Lists sliding beside the sidebar's own while the space changes: their offsets from the list's
+/// place and their opacity. The list itself is offset by `x`.
+@MainActor @Observable
+final class SidebarSlide {
+    var x: CGFloat = 0
+    var opacity: Double = 1
+    private(set) var panes: [SidebarSlidePane] = []
+    /// Following the fingers: moves place the panes beside the list.
+    @ObservationIgnored private var following = false
+    /// Bumped by every change, so a running animation stops for a newer one.
+    @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var timer: Timer?
+
+    func begin(previous: SidebarModel?, next: SidebarModel?, width: CGFloat) {
+        generation += 1
+        timer?.invalidate()
+        following = true
+        x = 0
+        opacity = 1
+        panes = [
+            previous.map { SidebarSlidePane(model: $0, beside: -width) },
+            next.map { SidebarSlidePane(model: $0, beside: width) },
+        ].compactMap(\.self)
+    }
+
+    func move(to offset: CGFloat) {
+        guard following else { return }
+        place(offset)
+    }
+
+    /// The fingers lifted: back into place, or with `old` (the list before the space switched) on
+    /// to `to` while the new list comes in from where its image was.
+    func settle(from: CGFloat, to: CGFloat, old: SidebarModel?, duration: Double) {
+        guard following else { return }
+        following = false
+        generation += 1
+        guard let old else {
+            animate(duration) { [self] progress in place(from + (to - from) * progress) }
+            return
+        }
+        let pane = SidebarSlidePane(model: old, beside: 0)
+        panes = [pane]
+        x = from - to
+        pane.x = from
+        animate(duration) { [self] progress in
+            x = (from - to) * (1 - progress)
+            pane.x = from + (to - from) * progress
+        }
+    }
+
+    /// The space changed in one step: `old` moves `distance` and fades out while the list comes
+    /// in from the other side.
+    func short(old: SidebarModel, by distance: CGFloat, duration: Double) {
+        generation += 1
+        following = false
+        let pane = SidebarSlidePane(model: old, beside: 0)
+        panes = [pane]
+        animate(duration) { [self] progress in
+            x = -distance * (1 - progress)
+            opacity = progress
+            pane.x = distance * progress
+            pane.opacity = 1 - progress
+        }
+    }
+
+    func end() {
+        generation += 1
+        following = false
+        clear()
+    }
+
+    private func place(_ offset: CGFloat) {
+        x = offset
+        for pane in panes {
+            pane.x = offset + pane.beside
+        }
+    }
+
+    /// Calls `step` with the eased progress from 0 to 1 on every frame for `duration`, then
+    /// clears the slide; a newer change stops it.
+    private func animate(_ duration: Double, _ step: @escaping @MainActor (CGFloat) -> Void) {
+        step(0)
+        let generation = generation
+        let start = CACurrentMediaTime()
+        timer?.invalidate()
+        let timer = Timer(timeInterval: SidebarLayout.slideFrameInterval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.generation == generation else { return }
+                let t = duration > 0 ? min((CACurrentMediaTime() - start) / duration, 1) : 1
+                step(t < 0.5 ? 2 * t * t : 1 - pow(2 - 2 * t, 2) / 2)
+                if t >= 1 { self.clear() }
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    private func clear() {
+        timer?.invalidate()
+        timer = nil
+        x = 0
+        opacity = 1
+        panes = []
+    }
+}
+
+/// Another space's list, or the list before a switch, drawn `x` from the list's place.
+@MainActor @Observable
+final class SidebarSlidePane: Identifiable {
+    let model: SidebarModel
+    /// Its offset from the list while following the fingers.
+    let beside: CGFloat
+    var x: CGFloat
+    var opacity: Double = 1
+
+    init(model: SidebarModel, beside: CGFloat) {
+        self.model = model
+        self.beside = beside
+        x = beside
+    }
 }
 
 /// Where the dragged space header's copy and the marker are, read only by them.
@@ -186,9 +309,17 @@ final class SidebarModel {
     @ObservationIgnored private var animatesUntil: TimeInterval = 0
     let rust: RustBridge
 
-    init(snapshot: SidebarSnapshot, rust: RustBridge) {
+    let slide = SidebarSlide()
+
+    /// `icons` are the favicons known so far, for a copy of the list that a slide draws.
+    init(snapshot: SidebarSnapshot, rust: RustBridge, icons: [UInt64: Image] = [:]) {
         self.rust = rust
+        self.icons = icons
         applyFull(snapshot)
+    }
+
+    private func copy(_ snapshot: SidebarSnapshot) -> SidebarModel {
+        SidebarModel(snapshot: snapshot, rust: rust, icons: icons)
     }
 
     func apply(_ update: SidebarUpdate) {
@@ -208,6 +339,18 @@ final class SidebarModel {
             for tab in change.tabs {
                 tabs[tab.id]?.tab = tab
             }
+        case let .slideBegin(previous, next, width):
+            hover(at: nil)
+            slide.begin(previous: previous.map(copy), next: next.map(copy), width: width)
+        case let .slideMove(offset):
+            slide.move(to: offset)
+        case let .slideSettle(from, to, old, duration):
+            slide.settle(from: from, to: to, old: old.map(copy), duration: duration)
+        case let .slideShort(old, sign, distance, duration):
+            hover(at: nil)
+            slide.short(old: copy(old), by: sign * distance, duration: duration)
+        case .slideEnd:
+            slide.end()
         }
     }
 
@@ -609,6 +752,19 @@ struct SidebarList: View {
     let model: SidebarModel
 
     var body: some View {
+        SidebarRows(model: model)
+            .overlay(alignment: .topLeading) { DraggedTabRow(model: model, drag: model.drag) }
+            .overlay(alignment: .topLeading) { DraggedSpaceHeader(model: model, drag: model.header) }
+            .modifier(SlideOffset(slide: model.slide))
+            .overlay(alignment: .topLeading) { SlidePanes(slide: model.slide) }
+            .accessibilityPreview(debugAccessibility)
+    }
+}
+
+private struct SidebarRows: View {
+    let model: SidebarModel
+
+    var body: some View {
         SidebarStack {
             ForEach(model.items) { item in
                 SidebarItemView(model: model, item: item)
@@ -619,9 +775,37 @@ struct SidebarList: View {
         }
         // Rows narrower than their content (in the compact sidebar) never widen the list.
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .topLeading)
-        .overlay(alignment: .topLeading) { DraggedTabRow(model: model, drag: model.drag) }
-        .overlay(alignment: .topLeading) { DraggedSpaceHeader(model: model, drag: model.header) }
-        .accessibilityPreview(debugAccessibility)
+    }
+}
+
+/// Moves the list with a slide; only this reads the offset, so the rows are not rebuilt.
+private struct SlideOffset: ViewModifier {
+    let slide: SidebarSlide
+
+    func body(content: Content) -> some View {
+        content.offset(x: slide.x).opacity(slide.opacity)
+    }
+}
+
+private struct SlidePanes: View {
+    let slide: SidebarSlide
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(slide.panes) { pane in
+                SlidePaneView(pane: pane)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+private struct SlidePaneView: View {
+    let pane: SidebarSlidePane
+
+    var body: some View {
+        SidebarRows(model: pane.model).offset(x: pane.x).opacity(pane.opacity)
     }
 }
 

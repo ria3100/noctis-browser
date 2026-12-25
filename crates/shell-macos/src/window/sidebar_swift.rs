@@ -39,7 +39,7 @@ pub(crate) struct SidebarSwift {
 
 /// Favicons by image, with the key Swift knows each by. The images are kept so a key never names
 /// another image at the same address.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Icons {
     next: u64,
     keys: HashMap<usize, (Retained<NSImage>, u64)>,
@@ -116,6 +116,36 @@ impl WindowController {
         swift.icons.borrow_mut().keep(&used);
         swift.view.update(&SidebarUpdate::Full { snapshot: full });
         self.show_sidebar_snapshot(snapshot);
+    }
+
+    pub(super) fn update_swift_sidebar(&self, update: &SidebarUpdate) {
+        if let Some(swift) = self.ivars().sidebar_swift.get() {
+            swift.view.update(update);
+        }
+    }
+
+    /// The list for a slide: the current one, or `space`'s as if it were current, with the tab it
+    /// would select highlighted. Favicons Swift lacks come with it without counting as sent, since
+    /// only the slide's copy receives them.
+    pub(super) fn swift_slide_snapshot(
+        &self,
+        space: Option<&SpaceId>,
+    ) -> Option<crate::swift_ui::contract::SidebarSnapshot> {
+        let swift = self.ivars().sidebar_swift.get()?;
+        let mut icons = swift.icons.borrow().clone();
+        let Some(space) = space else {
+            let snapshot = self.sidebar_snapshot();
+            return Some(self.swift_sidebar_snapshot(&snapshot, &mut icons).0);
+        };
+        let selected = self.space_selection(space).map(tab_key);
+        let (mut full, _) = self.with_listed_space(space, || {
+            let snapshot = self.sidebar_snapshot();
+            self.swift_sidebar_snapshot(&snapshot, &mut icons)
+        });
+        for tab in &mut full.tabs {
+            tab.active = Some(tab.id) == selected;
+        }
+        Some(full)
     }
 
     /// Sends the tab rows whose content changed, or the whole list if its rows may have.

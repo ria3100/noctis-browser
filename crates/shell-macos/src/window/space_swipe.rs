@@ -30,6 +30,7 @@ use objc2_foundation::{NSPoint, NSRect};
 use super::sidebar::SIDEBAR_PADDING;
 use super::{WindowController, controller_for_view};
 use crate::space::{self, SpaceId};
+use crate::swift_ui::contract::SidebarUpdate;
 use crate::ui;
 use crate::ui::tokens::motion;
 
@@ -62,6 +63,8 @@ pub(crate) struct SpaceSwipe {
     preview: RefCell<Option<SpaceId>>,
     /// Bumped when a slide ends, so a finished animation leaves a newer one alone.
     generation: Cell<u64>,
+    /// The Swift list draws the slide that follows the fingers.
+    swift: Cell<bool>,
 }
 
 pub(crate) enum SwipeAction {
@@ -329,6 +332,19 @@ impl WindowController {
         let Some(scroll) = self.tab_list_scroll() else {
             return;
         };
+        if self.sidebar_in_swift() {
+            let (previous, next) = self.ivars().space_swipe.targets.borrow().clone();
+            let preview = |space: Option<SpaceId>| {
+                space.and_then(|space| self.swift_slide_snapshot(Some(&space)))
+            };
+            self.update_swift_sidebar(&SidebarUpdate::SlideBegin {
+                previous: preview(previous),
+                next: preview(next),
+                width: scroll.frame().size.width,
+            });
+            self.ivars().space_swipe.swift.set(true);
+            return;
+        }
         let Some(current) = snapshot(&scroll) else {
             return;
         };
@@ -340,6 +356,9 @@ impl WindowController {
 
     /// Moves the list by `offset`, with its neighbors' images beside it.
     fn move_space_slide(&self, offset: f64) {
+        if self.ivars().space_swipe.swift.get() {
+            self.update_swift_sidebar(&SidebarUpdate::SlideMove { offset });
+        }
         if let Some(slide) = &*self.ivars().space_swipe.slide.borrow() {
             place(slide, offset, false);
         }
@@ -361,6 +380,10 @@ impl WindowController {
             let tracker = swipe.tracker.borrow();
             (tracker.shown_offset(), tracker.settled_offset(direction))
         };
+        if swipe.swift.replace(false) {
+            self.settle_swift_slide(target.as_ref(), shown, settled);
+            return;
+        }
         let Some(target) = target else {
             self.animate_slide(SETTLE_DURATION, move |slide| place(slide, settled, true));
             return;
@@ -382,6 +405,27 @@ impl WindowController {
                 .animator()
                 .setFrameOrigin(NSPoint::new(settled, 0.0));
             shift_list(&slide.edges, 0.0, true);
+        });
+    }
+
+    /// Switches to `target` if any, while the Swift list settles from `shown` to `settled`.
+    fn settle_swift_slide(&self, target: Option<&SpaceId>, shown: f64, settled: f64) {
+        let old = target.and_then(|_| self.swift_slide_snapshot(None));
+        if let Some(target) = target {
+            self.switch_space(target);
+        }
+        self.update_swift_sidebar(&SidebarUpdate::SlideSettle {
+            from: shown,
+            to: settled,
+            old,
+            duration: SETTLE_DURATION,
+        });
+        let generation = self.ivars().space_swipe.generation.get();
+        let this = self.retain();
+        crate::cocoa::after(SETTLE_DURATION, move || {
+            if this.ivars().space_swipe.generation.get() == generation {
+                this.end_space_slide();
+            }
         });
     }
 
@@ -416,6 +460,9 @@ impl WindowController {
         swipe.generation.set(swipe.generation.get() + 1);
         swipe.tracker.borrow_mut().cancel();
         swipe.held.borrow_mut().clear();
+        if swipe.swift.replace(false) {
+            self.update_swift_sidebar(&SidebarUpdate::SlideEnd);
+        }
         let slide = swipe.slide.borrow_mut().take();
         if let Some(slide) = slide {
             slide.overlay.removeFromSuperview();
@@ -442,12 +489,20 @@ impl WindowController {
         let scroll = self
             .tab_list_scroll()
             .filter(|scroll| !reduce_motion() && !scroll.isHiddenOrHasHiddenAncestor());
-        let old = scroll.as_ref().and_then(|scroll| snapshot(scroll));
+        let swift = self.sidebar_in_swift();
+        let swift_old = scroll
+            .as_ref()
+            .filter(|_| swift)
+            .and_then(|_| self.swift_slide_snapshot(None));
+        let old = scroll
+            .as_ref()
+            .filter(|_| !swift)
+            .and_then(|scroll| snapshot(scroll));
         self.switch_space(target);
         if self.shown_spaces() == before {
             return;
         }
-        let (Some(scroll), Some(old), Some(from)) = (scroll, old, from) else {
+        let Some(from) = from else {
             return;
         };
         let spaces = space::all();
@@ -456,6 +511,18 @@ impl WindowController {
             -1.0
         } else {
             1.0
+        };
+        if let Some(old) = swift_old {
+            self.update_swift_sidebar(&SidebarUpdate::SlideShort {
+                old,
+                sign,
+                distance: SHORT_SLIDE_DISTANCE,
+                duration: SHORT_SLIDE_DURATION,
+            });
+            return;
+        }
+        let (Some(scroll), Some(old)) = (scroll, old) else {
+            return;
         };
         scroll.layoutSubtreeIfNeeded();
         self.show_slide(&scroll, &old, None, None);

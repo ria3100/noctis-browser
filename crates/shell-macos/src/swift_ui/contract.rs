@@ -922,9 +922,21 @@ contract! {
     }
 
     /// What Rust sends the sidebar's list after it is made.
+    /// The slides: while a space swipe follows the fingers, the lists of the spaces before and
+    /// after the current one are drawn `width` to its left and right and move with it, `offset`
+    /// to the right of its place. When the fingers lift the list goes from `from` to `to`; with
+    /// `old` (the list before) the space switched, so `old` moves from `from` to `to` while the
+    /// new list comes in from where its image was. A short slide, when the space changes from a
+    /// dot, a menu or the keyboard, moves `old` by `distance` toward `sign` as it fades out, while
+    /// the new list fades in from the other side.
     enum SidebarUpdate {
         Full { snapshot: SidebarSnapshot },
         Tabs { change: SidebarTabsChange },
+        SlideBegin { previous: Option<SidebarSnapshot>, next: Option<SidebarSnapshot>, width: f64 },
+        SlideMove { offset: f64 },
+        SlideSettle { from: f64, to: f64, old: Option<SidebarSnapshot>, duration: f64 },
+        SlideShort { old: SidebarSnapshot, sign: f64, distance: f64, duration: f64 },
+        SlideEnd,
     }
 
     enum SidebarDot {
