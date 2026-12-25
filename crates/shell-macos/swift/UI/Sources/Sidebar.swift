@@ -1005,26 +1005,10 @@ private struct PressModifier: ViewModifier {
     }
 }
 
-/// Blends text and symbols with the sidebar's backdrop as AppKit's vibrant labels and images do,
-/// so they are as dark (in the light theme) or as light (in the dark theme) as theirs.
-struct SidebarInk: ViewModifier {
-    @Environment(\.colorScheme) private var scheme
-
-    func body(content: Content) -> some View {
-        content.blendMode(scheme == .dark ? .plusLighter : .plusDarker)
-    }
-}
-
-extension View {
-    func sidebarInk() -> some View {
-        modifier(SidebarInk())
-    }
-}
-
 private extension View {
     @ViewBuilder
-    func sidebarInk(unless plain: Bool) -> some View {
-        if plain { self } else { sidebarInk() }
+    func materialInk(unless plain: Bool) -> some View {
+        if plain { self } else { materialInk() }
     }
 
     func onPress(_ action: @escaping () -> Void) -> some View {
@@ -1260,7 +1244,7 @@ private struct SpaceHeaderRow: View {
                 Text(initial)
                     .textRole(.body, weight: .semibold)
                     .foregroundStyle(color)
-                    .sidebarInk(unless: emphasized)
+                    .materialInk(unless: emphasized)
                     .frame(width: Sizing.icon)
                     .overlay(alignment: .topTrailing) {
                         if mark != .none {
@@ -1273,7 +1257,7 @@ private struct SpaceHeaderRow: View {
                     Text(name)
                         .textRole(.body)
                         .foregroundStyle(color)
-                        .sidebarInk(unless: emphasized)
+                        .materialInk(unless: emphasized)
                         .lineLimit(1)
                         .truncationMode(.tail)
                     if collapsible {

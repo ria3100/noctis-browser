@@ -243,7 +243,7 @@ struct SpaceStripView: View {
                 Text(profile)
                     .textRole(.caption)
                     .foregroundStyle(ColorRole.secondaryText)
-                    .sidebarInk()
+                    .materialInk()
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .padding(.horizontal, StripLayout.leading + SidebarLayout.iconLeading)
