@@ -118,6 +118,7 @@ private struct ToolbarButtonBody: View {
     let configuration: ButtonStyleConfiguration
     @State private var hovered = false
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.isFocused) private var focused
 
     var body: some View {
         let shape = RoundedRectangle.rounded(Radius.button)
@@ -140,6 +141,12 @@ private struct ToolbarButtonBody: View {
                 }
             }
             .contentShape(shape)
+            .overlay {
+                // Inside the shape, so the titlebar does not clip it.
+                if focused {
+                    shape.strokeBorder(ColorRole.focusRing, lineWidth: Sizing.focusRing)
+                }
+            }
             .onHover { self.hovered = $0 }
             .focusEffectDisabled()
     }
