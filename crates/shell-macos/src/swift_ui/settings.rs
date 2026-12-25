@@ -372,6 +372,7 @@ fn perform(mtm: MainThreadMarker, controller: &WindowController, action: Action)
         | Action::Downloads { .. }
         | Action::Chat { .. }
         | Action::Approval { .. }
+        | Action::Peek { .. }
         | Action::Run { .. }
         | Action::Answer { .. }
         | Action::Ping { .. }

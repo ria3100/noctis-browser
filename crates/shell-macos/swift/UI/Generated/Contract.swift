@@ -792,6 +792,14 @@ nonisolated public struct ApprovalBarSnapshot: Codable, Hashable, Sendable {
     }
 }
 
+nonisolated public struct PeekControlsSnapshot: Codable, Hashable, Sendable {
+    public var height: Double
+
+    public init(height: Double) {
+        self.height = height
+    }
+}
+
 nonisolated public struct LinkStatusSnapshot: Codable, Hashable, Sendable {
     public var text: String
 
@@ -1137,6 +1145,37 @@ nonisolated public enum ApprovalAction: Codable, Hashable, Sendable {
             try container.encode(width, forKey: .width)
             try container.encode(height, forKey: .height)
             try container.encode(fits, forKey: .fits)
+        }
+    }
+}
+
+nonisolated public enum PeekAction: Codable, Hashable, Sendable {
+    case openInTab
+    case close
+
+    private enum CodingKeys: String, CodingKey {
+        case type
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .type) {
+        case "openInTab":
+            self = .openInTab
+        case "close":
+            self = .close
+        case let other:
+            throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .openInTab:
+            try container.encode("openInTab", forKey: .type)
+        case .close:
+            try container.encode("close", forKey: .type)
         }
     }
 }
@@ -2344,6 +2383,7 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
     case downloads(action: DownloadsAction)
     case chat(action: ChatAction)
     case approval(action: ApprovalAction)
+    case peek(action: PeekAction)
     case palette(action: PaletteAction)
     case run(command: Command)
     case answer(request: UInt64, choice: UInt32, values: [String])
@@ -2494,6 +2534,8 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
             self = .chat(action: try container.decode(ChatAction.self, forKey: .action))
         case "approval":
             self = .approval(action: try container.decode(ApprovalAction.self, forKey: .action))
+        case "peek":
+            self = .peek(action: try container.decode(PeekAction.self, forKey: .action))
         case "palette":
             self = .palette(action: try container.decode(PaletteAction.self, forKey: .action))
         case "run":
@@ -2712,6 +2754,9 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
             try container.encode(action, forKey: .action)
         case let .approval(action):
             try container.encode("approval", forKey: .type)
+            try container.encode(action, forKey: .action)
+        case let .peek(action):
+            try container.encode("peek", forKey: .type)
             try container.encode(action, forKey: .action)
         case let .palette(action):
             try container.encode("palette", forKey: .type)

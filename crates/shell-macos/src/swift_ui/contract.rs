@@ -710,6 +710,12 @@ contract! {
         armed: bool,
     }
 
+    /// The buttons of the link preview's header.
+    struct PeekControlsSnapshot {
+        /// The header's height, which the buttons are centered in.
+        height: f64,
+    }
+
     struct LinkStatusSnapshot {
         /// The link's URL, already cut to fit.
         text: String,
@@ -794,6 +800,11 @@ contract! {
         Press { wait: u64, choice: ApprovalChoice },
         /// Whether the whole text is on screen in a bar of `width` by `height`.
         Fit { wait: u64, width: f64, height: f64, fits: bool },
+    }
+
+    enum PeekAction {
+        OpenInTab,
+        Close,
     }
 
     enum NoticeTone {
@@ -1092,6 +1103,8 @@ contract! {
         Chat { action: ChatAction },
         /// An action of the page's confirmation bar.
         Approval { action: ApprovalAction },
+        /// An action of the link preview's header.
+        Peek { action: PeekAction },
         /// An action of the command palette.
         Palette { action: PaletteAction },
         Run { command: Command },
