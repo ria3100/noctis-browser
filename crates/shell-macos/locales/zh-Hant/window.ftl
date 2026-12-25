@@ -123,3 +123,4 @@ screenshot-copied = 已拷貝截圖
 screenshot-failed = 無法截圖
 # File name of a screenshot; date and time come as 2026-12-19 and 16.40.12.
 screenshot-file-name = 截圖 { $date } { $time }
+window-search-field-clear = 清除

@@ -85,7 +85,7 @@ struct NewTabScreen: View {
 
     private var search: some View {
         let placeholder = L10n.windowNewTabPagePlaceholder(engine: model.snapshot.engine)
-        return SearchField(placeholder, text: $model.query, placeholder: placeholder, size: .large, onSubmit: model.submit)
+        return SearchField(placeholder, text: $model.query, clearLabel: L10n.windowSearchFieldClear, placeholder: placeholder, size: .large, onSubmit: model.submit)
     }
 
     /// Up to five columns, fewer when the page is narrow or there are fewer tiles.

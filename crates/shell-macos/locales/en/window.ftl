@@ -123,3 +123,5 @@ screenshot-copied = Copied the screenshot
 screenshot-failed = Couldn’t take a screenshot
 # File name of a screenshot; date and time come as 2026-12-19 and 16.40.12.
 screenshot-file-name = Screenshot { $date } at { $time }
+# The button that empties a search field.
+window-search-field-clear = Clear

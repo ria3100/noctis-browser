@@ -14,6 +14,7 @@ public struct SearchField: View {
 
     let label: String
     @Binding var text: String
+    let clearLabel: String
     let placeholder: String
     let size: Size
     let onSubmit: () -> Void
@@ -24,12 +25,14 @@ public struct SearchField: View {
     @Environment(\.forcedInteraction) private var forced
 
     /// - Parameters:
+    ///   - clearLabel: The clear button's tooltip and VoiceOver name, in the app's language.
     ///   - onCommand: Sees keys first (arrows to move through results, Esc on an empty field);
     ///     returns whether it handled them.
     ///   - onMake: Gets the AppKit field once it exists, to focus it.
     public init(
         _ label: String,
         text: Binding<String>,
+        clearLabel: String,
         placeholder: String = "",
         size: Size = .standard,
         onSubmit: @escaping () -> Void = {},
@@ -38,6 +41,7 @@ public struct SearchField: View {
     ) {
         self.label = label
         _text = text
+        self.clearLabel = clearLabel
         self.placeholder = placeholder
         self.size = size
         self.onSubmit = onSubmit
@@ -81,8 +85,8 @@ public struct SearchField: View {
                         .foregroundStyle(ColorRole.tertiaryText)
                 }
                 .buttonStyle(.plain)
-                .help("Clear")
-                .accessibilityLabel("Clear")
+                .help(clearLabel)
+                .accessibilityLabel(clearLabel)
             }
         }
         .padding(.horizontal, large ? Spacing.large : Spacing.standard + Spacing.tight)

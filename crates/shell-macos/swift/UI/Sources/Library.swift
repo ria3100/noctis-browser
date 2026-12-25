@@ -107,6 +107,7 @@ struct LibraryScreen: View {
                 SearchField(
                     history ? L10n.librarySearchHistory : L10n.librarySearchBookmarks,
                     text: $model.query,
+                    clearLabel: L10n.windowSearchFieldClear,
                     placeholder: history ? L10n.librarySearchHistory : L10n.librarySearchBookmarks,
                     onMake: { field in
                         if model.searchField == nil {

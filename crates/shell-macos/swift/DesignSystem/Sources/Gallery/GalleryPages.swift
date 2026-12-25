@@ -260,10 +260,10 @@ private struct FieldsPage: View {
             }
             GallerySection("Search fields") {
                 StateGrid(states: Self.states, rows: [
-                    ("Standard", { AnyView(SearchField("Search", text: .constant(""), placeholder: "Search").frame(width: 150)) }),
-                    ("With text", { AnyView(SearchField("Search", text: .constant("glass"), placeholder: "Search").frame(width: 150)) }),
+                    ("Standard", { AnyView(SearchField("Search", text: .constant(""), clearLabel: "Clear", placeholder: "Search").frame(width: 150)) }),
+                    ("With text", { AnyView(SearchField("Search", text: .constant("glass"), clearLabel: "Clear", placeholder: "Search").frame(width: 150)) }),
                 ])
-                SearchField("Search", text: .constant(""), placeholder: "Search or enter address", size: .large)
+                SearchField("Search", text: .constant(""), clearLabel: "Clear", placeholder: "Search or enter address", size: .large)
                     .frame(width: 420)
             }
             GallerySection("Long text") {

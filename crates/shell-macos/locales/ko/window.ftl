@@ -123,3 +123,4 @@ screenshot-copied = 스크린샷을 복사했습니다
 screenshot-failed = 스크린샷을 찍을 수 없습니다
 # File name of a screenshot; date and time come as 2026-12-19 and 16.40.12.
 screenshot-file-name = 스크린샷 { $date } { $time }
+window-search-field-clear = 지우기

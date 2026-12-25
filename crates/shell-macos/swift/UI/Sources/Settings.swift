@@ -229,6 +229,7 @@ private struct SettingsCategories: View {
             SearchField(
                 L10n.settingsSearchPlaceholder,
                 text: $model.query,
+                clearLabel: L10n.windowSearchFieldClear,
                 placeholder: L10n.settingsSearchPlaceholder,
                 onSubmit: {
                     if let first = found.first { model.open(first) }
