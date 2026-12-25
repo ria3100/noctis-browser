@@ -8,6 +8,8 @@
 //! the space's recently closed tabs. Built from AppKit views rather than a web page so pages
 //! cannot reach it.
 
+mod swift;
+
 use std::cell::{Cell, OnceCell, RefCell};
 
 use block2::RcBlock;
@@ -94,6 +96,10 @@ pub(crate) struct NewTabPageIvars {
     space: RefCell<Option<SpaceId>>,
     /// Number of shortcuts, excluding the add button.
     count: Cell<usize>,
+    /// The Swift screen, which then fills the page instead of the AppKit views.
+    swift: OnceCell<crate::swift_ui::SwiftView>,
+    /// The last snapshot sent to the Swift screen.
+    sent: RefCell<Option<crate::swift_ui::contract::NewTabSnapshot>>,
 }
 
 define_class!(
@@ -107,19 +113,8 @@ define_class!(
     impl NewTabPage {
         #[unsafe(method(search:))]
         fn search(&self, sender: &NSTextField) {
-            let text = sender.stringValue().to_string();
-            if let Some(location) = super::settings_window::parse_settings_url(&text)
-                && let Some(controller) = controller_for_view(self.view())
-            {
+            if self.submit(&sender.stringValue().to_string()) {
                 sender.setStringValue(&NSString::from_str(""));
-                controller.open_settings_location(&location);
-                return;
-            }
-            if let Some(url) = noctis_core::resolve_location(&text, crate::window::search_engine())
-                && let Some(controller) = controller_for_view(self.view())
-            {
-                sender.setStringValue(&NSString::from_str(""));
-                controller.open_from_new_tab_page(&url);
             }
         }
 
@@ -133,16 +128,11 @@ define_class!(
             let Some(space) = self.ivars().space.borrow().clone() else {
                 return;
             };
-            let Some(shortcut) = usize::try_from(tag)
+            if let Some(shortcut) = usize::try_from(tag)
                 .ok()
                 .and_then(|index| shortcuts::list(&space).into_iter().nth(index))
-            else {
-                return;
-            };
-            if let Ok(url) = url::Url::parse(&shortcut.url)
-                && let Some(controller) = controller_for_view(self.view())
             {
-                controller.open_from_new_tab_page(&url);
+                self.open_url(&shortcut.url);
             }
         }
 
@@ -191,11 +181,39 @@ impl NewTabPage {
         self.ivars().root.get().expect("built in new")
     }
 
+    /// Opens what was typed in the search field; false if it is neither a location nor a search.
+    fn submit(&self, text: &str) -> bool {
+        let Some(controller) = controller_for_view(self.view()) else {
+            return false;
+        };
+        if let Some(location) = super::settings_window::parse_settings_url(text) {
+            controller.open_settings_location(&location);
+            return true;
+        }
+        if let Some(url) = noctis_core::resolve_location(text, crate::window::search_engine()) {
+            controller.open_from_new_tab_page(&url);
+            return true;
+        }
+        false
+    }
+
+    fn open_url(&self, url: &str) {
+        if let Ok(url) = url::Url::parse(url)
+            && let Some(controller) = controller_for_view(self.view())
+        {
+            controller.open_from_new_tab_page(&url);
+        }
+    }
+
     fn build(&self) {
         let mtm = self.mtm();
         // Same backdrop as the chat column: tinted desktop blur whose density follows the window's active state.
         let root = crate::ui::chrome_backdrop(mtm);
         crate::ui::round_corners(&root, radius::PANEL);
+        if crate::swift_ui::enabled() && self.build_swift(&root) {
+            let _ = self.ivars().root.set(root);
+            return;
+        }
         // Scrolls when the page is too short for its content.
         let scroll = NSScrollView::new(mtm);
         scroll.setDrawsBackground(false);
@@ -237,8 +255,23 @@ impl NewTabPage {
     /// Rebuilds the shortcuts for `space` (`None` shows none) and lists `recent`.
     pub(crate) fn show_space(&self, space: Option<&SpaceId>, recent: &[RecentTab]) {
         self.ivars().space.replace(space.cloned());
+        if self.ivars().swift.get().is_some() {
+            self.remember_recent(recent);
+            self.update_swift(recent);
+            return;
+        }
         self.show_recent(recent);
         self.rebuild();
+    }
+
+    fn remember_recent(&self, recent: &[RecentTab]) {
+        self.ivars().recent_tabs.replace(
+            recent
+                .iter()
+                .take(MAX_RECENT)
+                .map(|tab| (tab.position, tab.url.clone()))
+                .collect(),
+        );
     }
 
     fn show_recent(&self, recent: &[RecentTab]) {
@@ -281,13 +314,7 @@ impl NewTabPage {
             ))));
             list.addSubview(&row);
         }
-        ivars.recent_tabs.replace(
-            recent
-                .iter()
-                .take(MAX_RECENT)
-                .map(|tab| (tab.position, tab.url.clone()))
-                .collect(),
-        );
+        self.remember_recent(recent);
     }
 
     /// The time alone for today, else the day and the time.

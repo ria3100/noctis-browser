@@ -364,8 +364,9 @@ fn perform(mtm: MainThreadMarker, controller: &WindowController, action: Action)
         | Action::SetSitePermission { .. }
         | Action::ForgetSitePermissions { .. } => perform_permissions(controller, action),
         // The bridge runs commands in the view's window and answers requests itself; the
-        // tour's and the library windows' own actions go to them.
+        // tour's, the library windows' and the new tab pages' own actions go to them.
         Action::Library { .. }
+        | Action::NewTab { .. }
         | Action::Run { .. }
         | Action::Answer { .. }
         | Action::Ping { .. }

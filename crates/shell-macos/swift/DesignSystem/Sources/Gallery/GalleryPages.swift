@@ -373,6 +373,7 @@ private struct RowsPage: View {
                 StateGrid(rows: [
                     ("Row", { AnyView(ListRow("Docs", symbol: "globe", detail: "2m") {}.frame(width: 96)) }),
                     ("Selected", { AnyView(ListRow("Docs", symbol: "globe", detail: "2m", isSelected: true) {}.frame(width: 96)) }),
+                    ("Site icon", { AnyView(ListRow("Docs", image: Image(systemName: "swift"), detail: "2m") {}.frame(width: 96)) }),
                 ])
             }
             GallerySection("Tiles", note: "A shortcut in a grid: its icon, else the title's first letter; a symbol for an add tile.") {

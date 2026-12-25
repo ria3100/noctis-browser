@@ -496,6 +496,36 @@ contract! {
         columns: Option<String>,
     }
 
+    /// A shortcut on the new tab page. `icon` is the site's icon file as base64, in a format
+    /// NSImage reads.
+    struct NewTabShortcut {
+        title: String,
+        url: String,
+        icon: Option<String>,
+    }
+
+    /// A recently closed tab on the new tab page: `position` in the window's closed tabs, the
+    /// title (else the URL) and the URL cut for showing, `time` already formatted, `icon` the
+    /// favicon as base64 PNG.
+    struct NewTabClosedTab {
+        position: u32,
+        title: String,
+        url: String,
+        time: String,
+        icon: Option<String>,
+    }
+
+    struct NewTabSnapshot {
+        /// The default search engine's name, for the field's placeholder.
+        engine: String,
+        /// False in private windows, which show only the search field.
+        has_space: bool,
+        shortcuts: Vec<NewTabShortcut>,
+        /// Room for another shortcut.
+        can_add: bool,
+        closed: Vec<NewTabClosedTab>,
+    }
+
     struct PermissionDefaultRow {
         permission: PermissionKind,
         deny: bool,
@@ -732,6 +762,17 @@ contract! {
         SaveColumns { columns: String },
     }
 
+    /// Shortcuts are named by their index and URL, closed tabs by their index in the list and
+    /// their position; the action is dropped if that place now holds another page.
+    enum NewTabAction {
+        Search { text: String },
+        OpenShortcut { index: u32, url: String },
+        AddShortcut,
+        EditShortcut { index: u32, url: String },
+        DeleteShortcut { index: u32, url: String },
+        ReopenClosedTab { index: u32, position: u32 },
+    }
+
     /// What the user did in a Swift screen.
     enum Action {
         SelectSettingsPane { pane: SettingsPane },
@@ -802,6 +843,8 @@ contract! {
         ShowTour,
         /// An action of the History or Bookmarks window.
         Library { action: LibraryAction },
+        /// An action of a new tab page.
+        NewTab { action: NewTabAction },
         Run { command: Command },
         /// The answer to a request: the index of the chosen button.
         Answer { request: u64, choice: u32 },

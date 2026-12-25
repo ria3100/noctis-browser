@@ -11,12 +11,15 @@ public struct Tile: View {
     let title: String
     let image: Image?
     let symbol: String?
+    let tooltip: String?
     let action: () -> Void
 
-    public init(_ title: String, image: Image? = nil, symbol: String? = nil, action: @escaping () -> Void) {
+    /// - Parameter tooltip: Shown under the pointer in place of the title (a shortcut's URL).
+    public init(_ title: String, image: Image? = nil, symbol: String? = nil, tooltip: String? = nil, action: @escaping () -> Void) {
         self.title = title
         self.image = image
         self.symbol = symbol
+        self.tooltip = tooltip
         self.action = action
     }
 
@@ -35,7 +38,7 @@ public struct Tile: View {
             .padding(.vertical, Spacing.medium)
             .padding(.horizontal, Spacing.standard)
             .frame(width: Sizing.tile)
-            .help(title)
+            .help(tooltip ?? title)
         }
         .buttonStyle(TileButtonStyle())
         .accessibilityLabel(title)

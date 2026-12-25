@@ -93,7 +93,7 @@ A screen built around one search (the new tab page) uses the large size: 48 tall
 
 Clickable rows in lists: clear at rest, the hover fill under the pointer, the selected fill when selected or current, and both added together for a selected row under the pointer. Radius 8. Text stays the normal text color in every state.
 
-A list row (`ui::list_row`) is such a row as one button, 32 tall: a 16 icon, the title, and a detail at the trailing end (a time, a count) in the caption size and the secondary text color. The pressed row takes the selected fill. VoiceOver reads it as one button named with the title and the detail.
+A list row (`ui::list_row`) is such a row as one button, 32 tall: a 16 icon, the title, and a detail at the trailing end (a time, a count) in the caption size and the secondary text color. The pressed row takes the selected fill. The icon is a symbol or a site's own icon. VoiceOver reads it as one button named with the title and the detail, joined as the language joins them.
 
 ### Switches and popups
 

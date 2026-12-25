@@ -363,7 +363,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
 - View > Show Downloads, the sidebar widget and the toolbar panel switch to an existing downloads tab in the current space or open one.
 - Row links: Pause / Stop while running, Resume / Stop while paused, Retry when failed, Show in Finder when finished.
 
-### New tab page (`window/new_tab_page.rs`)
+### New tab page (`window/new_tab_page/`)
 
 - Overlays tabs with nothing loaded (no URL or about:blank, not loading, not awaiting restore).
   Built from AppKit components rather than a web page (so page scripts cannot touch it).
@@ -378,6 +378,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   Shortcuts are edited or deleted via the context menu and added with the final "Add Shortcut" (「ショートカットを追加」). Icons are the site's
   apple-touch-icon or favicon.ico, fetched in a session that keeps no cookies, falling back to a globe symbol.
 - Private windows show only the search field.
+- With `NOCTIS_SWIFT_UI=1` the content is the Swift screen (`new_tab_page/swift.rs`, `swift/UI/Sources/NewTab.swift`) on the page surface; the backdrop, placement, opening, the shortcut sheet and the checks that a shortcut or closed tab is still there stay in Rust. It never takes the focus, so ⌘T leaves it in the address bar.
 - Opening a new tab focuses the address bar, not this field, so typing at once goes there.
 
 ## 6. Auxiliary windows, sheets, and popovers

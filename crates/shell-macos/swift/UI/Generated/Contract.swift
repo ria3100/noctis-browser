@@ -460,6 +460,50 @@ nonisolated public struct LibrarySnapshot: Codable, Hashable, Sendable {
     }
 }
 
+nonisolated public struct NewTabShortcut: Codable, Hashable, Sendable {
+    public var title: String
+    public var url: String
+    public var icon: String?
+
+    public init(title: String, url: String, icon: String?) {
+        self.title = title
+        self.url = url
+        self.icon = icon
+    }
+}
+
+nonisolated public struct NewTabClosedTab: Codable, Hashable, Sendable {
+    public var position: UInt32
+    public var title: String
+    public var url: String
+    public var time: String
+    public var icon: String?
+
+    public init(position: UInt32, title: String, url: String, time: String, icon: String?) {
+        self.position = position
+        self.title = title
+        self.url = url
+        self.time = time
+        self.icon = icon
+    }
+}
+
+nonisolated public struct NewTabSnapshot: Codable, Hashable, Sendable {
+    public var engine: String
+    public var hasSpace: Bool
+    public var shortcuts: [NewTabShortcut]
+    public var canAdd: Bool
+    public var closed: [NewTabClosedTab]
+
+    public init(engine: String, hasSpace: Bool, shortcuts: [NewTabShortcut], canAdd: Bool, closed: [NewTabClosedTab]) {
+        self.engine = engine
+        self.hasSpace = hasSpace
+        self.shortcuts = shortcuts
+        self.canAdd = canAdd
+        self.closed = closed
+    }
+}
+
 nonisolated public struct PermissionDefaultRow: Codable, Hashable, Sendable {
     public var permission: PermissionKind
     public var deny: Bool
@@ -1492,6 +1536,66 @@ nonisolated public enum LibraryAction: Codable, Hashable, Sendable {
     }
 }
 
+nonisolated public enum NewTabAction: Codable, Hashable, Sendable {
+    case search(text: String)
+    case openShortcut(index: UInt32, url: String)
+    case addShortcut
+    case editShortcut(index: UInt32, url: String)
+    case deleteShortcut(index: UInt32, url: String)
+    case reopenClosedTab(index: UInt32, position: UInt32)
+
+    private enum CodingKeys: String, CodingKey {
+        case type, index, position, text, url
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .type) {
+        case "search":
+            self = .search(text: try container.decode(String.self, forKey: .text))
+        case "openShortcut":
+            self = .openShortcut(index: try container.decode(UInt32.self, forKey: .index), url: try container.decode(String.self, forKey: .url))
+        case "addShortcut":
+            self = .addShortcut
+        case "editShortcut":
+            self = .editShortcut(index: try container.decode(UInt32.self, forKey: .index), url: try container.decode(String.self, forKey: .url))
+        case "deleteShortcut":
+            self = .deleteShortcut(index: try container.decode(UInt32.self, forKey: .index), url: try container.decode(String.self, forKey: .url))
+        case "reopenClosedTab":
+            self = .reopenClosedTab(index: try container.decode(UInt32.self, forKey: .index), position: try container.decode(UInt32.self, forKey: .position))
+        case let other:
+            throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .search(text):
+            try container.encode("search", forKey: .type)
+            try container.encode(text, forKey: .text)
+        case let .openShortcut(index, url):
+            try container.encode("openShortcut", forKey: .type)
+            try container.encode(index, forKey: .index)
+            try container.encode(url, forKey: .url)
+        case .addShortcut:
+            try container.encode("addShortcut", forKey: .type)
+        case let .editShortcut(index, url):
+            try container.encode("editShortcut", forKey: .type)
+            try container.encode(index, forKey: .index)
+            try container.encode(url, forKey: .url)
+        case let .deleteShortcut(index, url):
+            try container.encode("deleteShortcut", forKey: .type)
+            try container.encode(index, forKey: .index)
+            try container.encode(url, forKey: .url)
+        case let .reopenClosedTab(index, position):
+            try container.encode("reopenClosedTab", forKey: .type)
+            try container.encode(index, forKey: .index)
+            try container.encode(position, forKey: .position)
+        }
+    }
+}
+
 nonisolated public enum Action: Codable, Hashable, Sendable {
     case selectSettingsPane(pane: SettingsPane)
     case closeSettings
@@ -1557,6 +1661,7 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
     case setCloseWindowShortcut(on: Bool)
     case showTour
     case library(action: LibraryAction)
+    case newTab(action: NewTabAction)
     case run(command: Command)
     case answer(request: UInt64, choice: UInt32)
     case ping(sequence: UInt64)
@@ -1696,6 +1801,8 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
             self = .showTour
         case "library":
             self = .library(action: try container.decode(LibraryAction.self, forKey: .action))
+        case "newTab":
+            self = .newTab(action: try container.decode(NewTabAction.self, forKey: .action))
         case "run":
             self = .run(command: try container.decode(Command.self, forKey: .command))
         case "answer":
@@ -1897,6 +2004,9 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
             try container.encode("showTour", forKey: .type)
         case let .library(action):
             try container.encode("library", forKey: .type)
+            try container.encode(action, forKey: .action)
+        case let .newTab(action):
+            try container.encode("newTab", forKey: .type)
             try container.encode(action, forKey: .action)
         case let .run(command):
             try container.encode("run", forKey: .type)
