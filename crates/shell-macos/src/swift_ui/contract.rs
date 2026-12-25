@@ -716,6 +716,13 @@ contract! {
         height: f64,
     }
 
+    /// The popover that explains the selected text.
+    struct ExplainSnapshot {
+        /// The explanation, or why there is none.
+        text: String,
+        busy: bool,
+    }
+
     struct LinkStatusSnapshot {
         /// The link's URL, already cut to fit.
         text: String,
@@ -805,6 +812,12 @@ contract! {
     enum PeekAction {
         OpenInTab,
         Close,
+    }
+
+    /// What the user did in the explanation popover, and the height its content wants.
+    enum ExplainAction {
+        ContinueInChat,
+        Resized { height: f64 },
     }
 
     enum NoticeTone {
@@ -1105,6 +1118,8 @@ contract! {
         Approval { action: ApprovalAction },
         /// An action of the link preview's header.
         Peek { action: PeekAction },
+        /// An action of the explanation popover.
+        Explain { action: ExplainAction },
         /// An action of the command palette.
         Palette { action: PaletteAction },
         Run { command: Command },

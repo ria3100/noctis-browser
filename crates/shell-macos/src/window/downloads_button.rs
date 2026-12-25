@@ -490,7 +490,7 @@ impl WindowController {
 }
 
 /// Popover material, always drawn as active, keeps the text readable over any page.
-fn popover_background(mtm: MainThreadMarker) -> Retained<NSVisualEffectView> {
+pub(super) fn popover_background(mtm: MainThreadMarker) -> Retained<NSVisualEffectView> {
     let background = NSVisualEffectView::new(mtm);
     background.setMaterial(NSVisualEffectMaterial::Popover);
     background.setState(NSVisualEffectState::Active);
