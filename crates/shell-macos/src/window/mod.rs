@@ -13,6 +13,7 @@ pub(crate) mod approval_bar;
 mod bookmarks;
 mod browser_import;
 mod chat_column;
+pub(crate) mod command;
 mod context_menu;
 pub(crate) mod cookie_consent;
 mod copy_notice;
@@ -1980,49 +1981,12 @@ define_class!(
             self.add_agent_prompt();
         }
 
-        #[unsafe(method(editAgentPrompt:))]
-        fn edit_agent_prompt_action(&self, sender: &NSButton) {
-            self.edit_agent_prompt(sender.tag());
-        }
-
-        #[unsafe(method(deleteAgentPrompt:))]
-        fn delete_agent_prompt_action(&self, sender: &NSButton) {
-            self.confirm_delete_agent_prompt(sender.tag());
-        }
-
-        #[unsafe(method(agentPromptMoveUp:))]
-        fn agent_prompt_move_up(&self, sender: &NSButton) {
-            agent_prompt_settings::move_prompt(sender.tag(), true);
-        }
-
-        #[unsafe(method(agentPromptMoveDown:))]
-        fn agent_prompt_move_down(&self, sender: &NSButton) {
-            agent_prompt_settings::move_prompt(sender.tag(), false);
-        }
-
-        #[unsafe(method(registerAgentClient:))]
-        fn register_agent_client_action(&self, sender: &NSButton) {
-            self.confirm_register_agent_client(sender.tag());
-        }
-
-        #[unsafe(method(unregisterAgentClient:))]
-        fn unregister_agent_client_action(&self, sender: &NSMenuItem) {
-            self.change_agent_client(sender.tag(), false);
-        }
-
-        #[unsafe(method(showAgentClientContent:))]
-        fn show_agent_client_content_action(&self, sender: &NSMenuItem) {
-            self.show_agent_client_content(sender.tag());
-        }
-
-        #[unsafe(method(revealAgentClientConfig:))]
-        fn reveal_agent_client_config_action(&self, sender: &NSMenuItem) {
-            Self::reveal_agent_client_config(sender.tag());
-        }
-
-        #[unsafe(method(revokeAgentClient:))]
-        fn revoke_agent_client_action(&self, sender: &NSButton) {
-            self.revoke_agent_client(sender.tag());
+        /// A menu item or button carrying a `Command`.
+        #[unsafe(method(performCommand:))]
+        fn perform_command(&self, sender: &AnyObject) {
+            if let Some(command) = command::command_of(sender) {
+                self.perform(command);
+            }
         }
 
         #[unsafe(method(sidebarWidgetRowClicked:))]
@@ -2604,11 +2568,6 @@ define_class!(
             site_zoom::choose_default(sender.indexOfSelectedItem());
         }
 
-        #[unsafe(method(resetSiteZoom:))]
-        fn reset_site_zoom(&self, sender: &NSButton) {
-            site_zoom::reset_site(sender.tag());
-        }
-
         #[unsafe(method(clearNeverStack:))]
         fn clear_never_stack(&self, _sender: Option<&AnyObject>) {
             site_stacks::clear_never_stacked();
@@ -2719,14 +2678,6 @@ define_class!(
             self.toggle_bilingual_translation();
         }
 
-        /// From the menu bar and the sidebar header context menu.
-        #[unsafe(method(runRecipe:))]
-        fn run_recipe_action(&self, sender: Option<&NSMenuItem>) {
-            if let Some(id) = sender.and_then(recipes::recipe_id_of) {
-                self.run_recipe(&id);
-            }
-        }
-
         #[unsafe(method(importFromBrowser:))]
         fn import_from_browser_action(&self, _sender: Option<&AnyObject>) {
             self.import_from_browser();
@@ -2742,26 +2693,9 @@ define_class!(
             self.add_recipe();
         }
 
-        #[unsafe(method(runRecipeAt:))]
-        fn run_recipe_at(&self, sender: &NSButton) {
-            if let Some(id) = Self::recipe_id_at(sender.tag()) {
-                self.run_recipe(&id);
-            }
-        }
-
-        #[unsafe(method(editRecipe:))]
-        fn edit_recipe_action(&self, sender: &NSButton) {
-            self.edit_recipe(sender.tag());
-        }
-
         #[unsafe(method(recipeScheduleChanged:))]
         fn recipe_schedule_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
             recipe_settings::schedule_changed(sender);
-        }
-
-        #[unsafe(method(deleteRecipe:))]
-        fn delete_recipe_action(&self, sender: &NSButton) {
-            self.confirm_delete_recipe(sender.tag());
         }
 
         #[unsafe(method(toggleReader:))]
@@ -2787,7 +2721,7 @@ define_class!(
             // Written as one expression: no early bool return inside define_class!.
             let action = item.action();
             // Private windows have no spaces.
-            let is_space = [sel!(newSpace:), sel!(newSpaceInProfile:), sel!(editSpace:), sel!(deleteSpace:), sel!(showWorkingFolder:), sel!(editProfile:), sel!(toggleChat:), sel!(toggleTerminal:), sel!(newTerminal:), sel!(reopenClosedTerminal:)]
+            let is_space = [sel!(newSpace:), sel!(newSpaceInProfile:), sel!(editSpace:), sel!(deleteSpace:), sel!(showWorkingFolder:), sel!(editProfile:), sel!(toggleChat:), sel!(toggleTerminal:), sel!(newTerminal:)]
                 .iter()
                 .any(|a| action == Some(*a));
             // AI items need a normal window with an active tab.
@@ -2810,7 +2744,7 @@ define_class!(
             }
             let is_clip = action == Some(sel!(saveMarkdownClip:));
             // Available without a page, but not in private windows.
-            let is_space_only = action == Some(sel!(runRecipe:)) || action == Some(sel!(importFromBrowser:));
+            let is_space_only = action == Some(sel!(importFromBrowser:));
             // Bilingual translation only when not translated; reverting is done via "Show original".
             let is_bilingual = action == Some(sel!(translatePageBilingual:));
             let is_site_blocking = action == Some(sel!(toggleSiteContentBlocking:));
@@ -2882,7 +2816,9 @@ define_class!(
                 };
                 item.setTitle(&NSString::from_str(&title));
             }
-            if let Some(enabled) = self.validate_space_item(item) {
+            if action == Some(sel!(performCommand:)) {
+                command::command_of(item).is_some_and(|command| self.command_enabled(&command))
+            } else if let Some(enabled) = self.validate_space_item(item) {
                 enabled
             } else if is_delete_profile {
                 !self.is_private() && space::has_several_profiles()
@@ -3054,13 +2990,6 @@ define_class!(
             self.show_downloads_page();
         }
 
-        #[unsafe(method(reopenClosedTerminal:))]
-        fn reopen_closed_terminal_action(&self, sender: &NSMenuItem) {
-            if let Ok(index) = usize::try_from(sender.tag()) {
-                self.reopen_closed_terminal(index);
-            }
-        }
-
         #[unsafe(method(nextAttentionTerminal:))]
         fn next_attention_terminal(&self, _sender: Option<&AnyObject>) {
             self.show_next_attention_terminal();
@@ -3069,20 +2998,6 @@ define_class!(
         #[unsafe(method(newTerminal:))]
         fn new_terminal_action(&self, _sender: Option<&AnyObject>) {
             self.new_terminal();
-        }
-
-        #[unsafe(method(closeTerminalButton:))]
-        fn close_terminal_button(&self, sender: &NSButton) {
-            if let Ok(index) = usize::try_from(sender.tag()) {
-                self.close_terminal_confirming(index);
-            }
-        }
-
-        #[unsafe(method(closeTerminal:))]
-        fn close_terminal_action(&self, sender: &NSMenuItem) {
-            if let Ok(index) = usize::try_from(sender.tag()) {
-                self.close_terminal_confirming(index);
-            }
         }
 
         #[unsafe(method(toggleTerminal:))]

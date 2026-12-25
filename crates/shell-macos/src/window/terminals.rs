@@ -282,9 +282,9 @@ impl WindowController {
     }
 
     /// Develop > Recently Closed Terminals: reopens one in the current space.
-    pub(crate) fn reopen_closed_terminal(&self, index: usize) {
+    pub(crate) fn reopen_closed_terminal(&self, closed: u64) {
         if self.can_open_terminal()
-            && let Some(restore) = crate::terminal_restore::take_closed(index)
+            && let Some(restore) = crate::terminal_restore::take_closed(closed)
         {
             self.open_new_terminal(None, Some(restore));
         }
@@ -427,13 +427,13 @@ impl WindowController {
     }
 
     /// The current space's `index`-th terminal.
-    pub(super) fn terminal_at(&self, index: usize) -> Option<Retained<TerminalView>> {
+    pub(super) fn terminal_with_id(&self, id: u64) -> Option<Retained<TerminalView>> {
         let space = self.terminal_space()?;
         self.ivars()
             .terminals
             .borrow()
             .get(&space)
-            .and_then(|e| e.views.get(index).cloned())
+            .and_then(|e| e.views.iter().find(|v| v.id() == id).cloned())
     }
 
     /// Strip context menu "Close Terminal": ends `view`'s shell if it is still in the strip.

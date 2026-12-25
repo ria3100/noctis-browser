@@ -69,8 +69,9 @@ impl WindowController {
     }
 
     /// Strip "Close Terminal", asking first if the terminal runs a program.
-    pub(crate) fn close_terminal_confirming(&self, index: usize) {
-        let Some(view) = self.terminal_at(index) else {
+    /// Closes terminal `id` of the shown space, asking first while a program runs in it.
+    pub(crate) fn close_terminal_by_id(&self, id: u64) {
+        let Some(view) = self.terminal_with_id(id) else {
             return;
         };
         if view.is_running_program() {

@@ -20,6 +20,7 @@ use super::agent_prompt_settings::{
     EDITOR_FIELD_WIDTH, EDITOR_LABEL_WIDTH, EDITOR_ROW_HEIGHT, EDITOR_TEXT_HEIGHT, choice_popup,
     truncate,
 };
+use super::command::{Command, set_control_command};
 use super::recipes::recipes_changed;
 use super::settings_window::{Row, Section};
 use crate::agent::{self, SessionId};
@@ -356,13 +357,12 @@ impl WindowController {
     pub(super) fn recipe_settings_section(&self) -> Section {
         let mut rows: Vec<Row> = agent_recipes::recipes()
             .iter()
-            .enumerate()
-            .map(|(index, recipe)| Row {
+            .map(|recipe| Row {
                 title: recipe.name.clone(),
                 description: Some(describe(recipe)),
                 help: None,
                 reveal: true,
-                control: self.recipe_controls(index, recipe),
+                control: self.recipe_controls(recipe),
             })
             .collect();
         rows.push(Row {
@@ -375,40 +375,45 @@ impl WindowController {
         Section::new("recipes", Some(tr!("recipes-heading")), rows)
     }
 
-    /// Run, edit and delete buttons for one row; tag is the recipe index. Run asks for the
-    /// prompt's variables first when it has any.
-    fn recipe_controls(&self, index: usize, recipe: &Recipe) -> Retained<NSView> {
+    /// Run, edit and delete buttons for one row. Run asks for the prompt's variables first when
+    /// it has any.
+    fn recipe_controls(&self, recipe: &Recipe) -> Retained<NSView> {
         let run = if agent_recipes::variables(&recipe.prompt).is_empty() {
             tr!("recipes-run")
         } else {
             tr!("recipes-run-ask")
         };
         let mtm = self.mtm();
-        let tag = isize::try_from(index).unwrap_or(0);
         let controls = NSStackView::new(mtm);
         controls.setSpacing(spacing::STANDARD);
-        for (kind, title, action) in [
-            (ButtonKind::Normal, run, sel!(runRecipeAt:)),
-            (ButtonKind::Normal, tr!("recipes-edit"), sel!(editRecipe:)),
+        let id = recipe.id.clone();
+        for (kind, title, command) in [
+            (
+                ButtonKind::Normal,
+                run,
+                Command::RunRecipe { recipe: id.clone() },
+            ),
+            (
+                ButtonKind::Normal,
+                tr!("recipes-edit"),
+                Command::EditRecipe { recipe: id.clone() },
+            ),
             (
                 ButtonKind::Destructive,
                 tr!("recipes-delete-ask"),
-                sel!(deleteRecipe:),
+                Command::DeleteRecipe { recipe: id },
             ),
         ] {
-            let control = ui_button(mtm, kind, &title, self, action);
-            control.setTag(tag);
+            let control = ui_button(mtm, kind, &title, self, sel!(performCommand:));
+            set_control_command(&control, self, &command);
             controls.addArrangedSubview(&control);
         }
         Retained::into_super(controls)
     }
 
     /// Asks before deleting the recipe at `tag`; Cancel is the default.
-    pub(crate) fn confirm_delete_recipe(&self, tag: isize) {
-        let Some(recipe) = usize::try_from(tag)
-            .ok()
-            .and_then(|i| agent_recipes::recipes().get(i).cloned())
-        else {
+    pub(crate) fn confirm_delete_recipe(&self, id: &str) {
+        let Some(recipe) = agent_recipes::recipes().into_iter().find(|r| r.id == id) else {
             return;
         };
         let id = recipe.id;
@@ -417,11 +422,6 @@ impl WindowController {
             &tr!("recipes-delete-message"),
             move || delete_recipe(&id),
         );
-    }
-
-    pub(crate) fn recipe_id_at(tag: isize) -> Option<String> {
-        let index = usize::try_from(tag).ok()?;
-        agent_recipes::recipes().get(index).map(|r| r.id.clone())
     }
 
     pub(crate) fn add_recipe(&self) {
@@ -443,11 +443,8 @@ impl WindowController {
         );
     }
 
-    pub(crate) fn edit_recipe(&self, tag: isize) {
-        let Some(current) = usize::try_from(tag)
-            .ok()
-            .and_then(|i| agent_recipes::recipes().get(i).cloned())
-        else {
+    pub(crate) fn edit_recipe(&self, id: &str) {
+        let Some(current) = agent_recipes::recipes().into_iter().find(|r| r.id == id) else {
             return;
         };
         self.edit_recipe_sheet(

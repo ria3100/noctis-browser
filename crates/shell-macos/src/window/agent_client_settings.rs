@@ -11,7 +11,6 @@
 //! with comments), the addition is shown to copy and add by hand.
 
 use objc2::rc::Retained;
-use objc2::runtime::Sel;
 use objc2::sel;
 use objc2::{DefinedClass, MainThreadOnly};
 use objc2_app_kit::{
@@ -21,11 +20,11 @@ use objc2_app_kit::{
 use objc2_foundation::{NSArray, NSPoint, NSRect, NSSize, NSString, NSURL};
 
 use super::WindowController;
+use super::command::{Command, client_key, set_control_command, set_item_command};
 use super::settings_panes::{POPUP_MAX_WIDTH, POPUP_WIDTH};
 use super::settings_window::{Pane, Row, Section};
 use crate::agent::client_config::{self, Client};
 use crate::agent::clients;
-use crate::cocoa::TargetAction as _;
 use crate::ui::button::{Kind as ButtonKind, button as ui_button};
 use crate::ui::tokens::{color, spacing};
 
@@ -73,16 +72,16 @@ impl WindowController {
             control: self.settings_popup(&names, selected, sel!(agentDefaultSpaceChanged:)),
         });
         rows.push(self.connect_space_row(&default_space));
-        rows.extend(Client::ALL.iter().enumerate().map(|(index, client)| {
+        rows.extend(Client::ALL.iter().map(|client| {
             let registered = client_config::registered(*client);
-            let (description, help, title, action) = match &registered {
+            let (description, help, title, kind) = match &registered {
                 Some(path) if Some(path) == bridge.as_ref() => {
                     return Row {
                         title: client.title().into(),
                         description: None,
                         help: Some(tr!("agent-clients-registered", file = client.location())),
                         reveal: false,
-                        control: self.registered_client_control(index),
+                        control: self.registered_client_control(*client),
                     };
                 }
                 Some(_) => (
@@ -92,7 +91,7 @@ impl WindowController {
                     )),
                     None,
                     tr!("agent-clients-reregister"),
-                    sel!(registerAgentClient:),
+                    ButtonKind::Normal,
                 ),
                 None => (
                     None,
@@ -101,7 +100,7 @@ impl WindowController {
                         file = client.location()
                     )),
                     tr!("agent-clients-register"),
-                    sel!(registerAgentClient:),
+                    ButtonKind::Normal,
                 ),
             };
             Row {
@@ -109,10 +108,16 @@ impl WindowController {
                 description,
                 help,
                 reveal: false,
-                control: self.tagged_button(&title, action, index),
+                control: self.command_button(
+                    &title,
+                    kind,
+                    &Command::RegisterAgentClient {
+                        client: client_key(*client),
+                    },
+                ),
             }
         }));
-        for (index, approved) in clients::approved().iter().enumerate() {
+        for approved in clients::approved() {
             let space = spaces.iter().find(|s| s.id == approved.space).map_or_else(
                 || tr!("agent-clients-unknown-space"),
                 crate::space::space_label,
@@ -126,10 +131,13 @@ impl WindowController {
                 description: Some(approved.path.clone()),
                 help: None,
                 reveal: true,
-                control: self.tagged_button(
+                control: self.command_button(
                     &tr!("agent-clients-revoke"),
-                    sel!(revokeAgentClient:),
-                    index,
+                    ButtonKind::Destructive,
+                    &Command::RevokeAgentClient {
+                        client: approved.key.clone(),
+                        space: approved.space.as_str().to_owned(),
+                    },
                 ),
             });
         }
@@ -253,7 +261,7 @@ impl WindowController {
     }
 
     /// "Registered" with a check mark, then the "…" menu.
-    fn registered_client_control(&self, index: usize) -> Retained<NSView> {
+    fn registered_client_control(&self, client: Client) -> Retained<NSView> {
         let mtm = self.mtm();
         let status = tr!("agent-clients-registered-status");
         let mark = objc2_app_kit::NSImageView::new(mtm);
@@ -266,12 +274,12 @@ impl WindowController {
         stack.addArrangedSubview(&mark);
         stack.addArrangedSubview(&label);
         stack.setCustomSpacing_afterView(spacing::STANDARD, &label);
-        stack.addArrangedSubview(&self.registered_client_menu(index));
+        stack.addArrangedSubview(&self.registered_client_menu(client));
         Retained::into_super(stack)
     }
 
-    /// The "…" menu of a registered client; items carry `index` in their tags.
-    fn registered_client_menu(&self, index: usize) -> Retained<NSView> {
+    /// The "…" menu of a registered client.
+    fn registered_client_menu(&self, client: Client) -> Retained<NSView> {
         let mtm = self.mtm();
         let popup = NSPopUpButton::initWithFrame_pullsDown(
             NSPopUpButton::alloc(mtm),
@@ -280,49 +288,44 @@ impl WindowController {
         );
         // In a pull-down menu the first item is the button title.
         popup.addItemWithTitle(&NSString::from_str("…"));
-        for (title, action) in [
+        let key = client_key(client);
+        for (title, command) in [
             (
                 tr!("agent-clients-show-content"),
-                sel!(showAgentClientContent:),
+                Command::ShowAgentClientContent {
+                    client: key.clone(),
+                },
             ),
             (
                 tr!("agent-clients-show-in-finder"),
-                sel!(revealAgentClientConfig:),
+                Command::RevealAgentClientConfig {
+                    client: key.clone(),
+                },
             ),
             (
                 tr!("agent-clients-unregister"),
-                sel!(unregisterAgentClient:),
+                Command::UnregisterAgentClient { client: key },
             ),
         ] {
             popup.addItemWithTitle(&NSString::from_str(&title));
             if let Some(item) = popup.lastItem() {
-                item.setTag(isize::try_from(index).unwrap_or(0));
-                item.set_target_action(self, action);
+                set_item_command(&item, self, &command);
             }
         }
         popup.setToolTip(Some(&NSString::from_str(&tr!("agent-clients-more"))));
         Retained::into_super(Retained::into_super(Retained::into_super(popup)))
     }
 
-    /// Text button carrying `index` in its tag.
-    fn tagged_button(&self, title: &str, action: Sel, index: usize) -> Retained<NSView> {
-        let kind = if action == sel!(revokeAgentClient:) {
-            ButtonKind::Destructive
-        } else {
-            ButtonKind::Normal
-        };
-        let button = ui_button(self.mtm(), kind, title, self, action);
-        button.setTag(isize::try_from(index).unwrap_or(0));
+    fn command_button(&self, title: &str, kind: ButtonKind, command: &Command) -> Retained<NSView> {
+        let button = ui_button(self.mtm(), kind, title, self, sel!(performCommand:));
+        set_control_command(&button, self, command);
         Retained::into_super(Retained::into_super(button))
     }
 
     /// Register: shows the file and what is added, and registers if confirmed.
-    pub(super) fn confirm_register_agent_client(&self, index: isize) {
-        let Some(client) = client_at(index) else {
-            return;
-        };
+    pub(super) fn confirm_register_agent_client(&self, client: Client) {
         let Some(bridge) = crate::agent::bridge_path() else {
-            self.change_agent_client(index, true);
+            self.change_agent_client(client, true);
             return;
         };
         let alert = NSAlert::new(self.mtm());
@@ -341,14 +344,14 @@ impl WindowController {
         let this = objc2::Message::retain(self);
         self.present_alert_sheet(&alert, move |response| {
             if response == NSAlertFirstButtonReturn {
-                this.change_agent_client(index, true);
+                this.change_agent_client(client, true);
             }
         });
     }
 
     /// Shows what registering added, with a Copy button.
-    pub(super) fn show_agent_client_content(&self, index: isize) {
-        let (Some(client), Some(bridge)) = (client_at(index), crate::agent::bridge_path()) else {
+    pub(super) fn show_agent_client_content(&self, client: Client) {
+        let Some(bridge) = crate::agent::bridge_path() else {
             return;
         };
         let alert = NSAlert::new(self.mtm());
@@ -360,8 +363,8 @@ impl WindowController {
         self.present_snippet(&alert, client.snippet(&bridge));
     }
 
-    pub(super) fn reveal_agent_client_config(index: isize) {
-        let Some(path) = client_at(index).and_then(Client::path) else {
+    pub(super) fn reveal_agent_client_config(client: Client) {
+        let Some(path) = client.path() else {
             return;
         };
         let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
@@ -386,10 +389,7 @@ impl WindowController {
         });
     }
 
-    pub(super) fn change_agent_client(&self, index: isize, register: bool) {
-        let Some(client) = client_at(index) else {
-            return;
-        };
+    pub(super) fn change_agent_client(&self, client: Client, register: bool) {
         let result = if register {
             client_config::register(client)
         } else {
@@ -434,10 +434,11 @@ impl WindowController {
         }
     }
 
-    pub(super) fn revoke_agent_client(&self, index: isize) {
-        let Some(approved) = usize::try_from(index)
-            .ok()
-            .and_then(|i| clients::approved().get(i).cloned())
+    /// Asks before revoking the approval of agent `key` for space `space`.
+    pub(super) fn revoke_agent_client(&self, key: &str, space: &str) {
+        let Some(approved) = clients::approved()
+            .into_iter()
+            .find(|a| a.key == key && a.space.as_str() == space)
         else {
             return;
         };
@@ -458,12 +459,6 @@ impl WindowController {
             }
         });
     }
-}
-
-fn client_at(index: isize) -> Option<Client> {
-    usize::try_from(index)
-        .ok()
-        .and_then(|i| Client::ALL.get(i).copied())
 }
 
 /// The config file's full path, or its short form if HOME is unknown.

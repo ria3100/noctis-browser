@@ -183,15 +183,19 @@ impl WindowController {
             reveal: false,
             control: self.settings_popup(&items, selected, sel!(defaultZoomChanged:)),
         }];
-        for (index, (host, zoom)) in sites().into_iter().enumerate() {
+        for (host, zoom) in sites() {
             let button = crate::ui::button::button(
                 self.mtm(),
                 crate::ui::button::Kind::Normal,
                 &tr!("settings-site-zoom-reset"),
                 self,
-                sel!(resetSiteZoom:),
+                sel!(performCommand:),
             );
-            button.setTag(isize::try_from(index).unwrap_or(isize::MAX));
+            super::command::set_control_command(
+                &button,
+                self,
+                &super::command::Command::ResetSiteZoom { host: host.clone() },
+            );
             rows.push(Row {
                 title: host,
                 description: Some(percent(zoom)),
@@ -205,13 +209,9 @@ impl WindowController {
 }
 
 /// Handles the reset button whose tag indexes `sites()`.
-pub(crate) fn reset_site(tag: isize) {
-    let host = usize::try_from(tag)
-        .ok()
-        .and_then(|i| sites().into_iter().nth(i))
-        .map(|(host, _)| host);
-    if let Some(host) = host {
-        forget_site(&host);
+pub(crate) fn reset_site(host: &str) {
+    if sites().iter().any(|(h, _)| h == host) {
+        forget_site(host);
         for controller in all_controllers() {
             controller.refresh_settings_pane(Pane::Browsing);
         }

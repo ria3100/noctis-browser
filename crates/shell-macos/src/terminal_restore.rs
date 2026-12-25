@@ -15,11 +15,10 @@ use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 
 use objc2::MainThreadMarker;
-use objc2::sel;
 use objc2_app_kit::NSMenu;
 use objc2_foundation::NSString;
 
-use crate::cocoa::{TargetAction as _, menu_item};
+use crate::cocoa::menu_item;
 use crate::session::SavedTerminal;
 use crate::space::SpaceId;
 use crate::terminal::TerminalView;
@@ -53,6 +52,8 @@ impl Restore {
 }
 
 struct Closed {
+    /// Unique within this run; the menu names the terminal by it.
+    id: u64,
     title: String,
     /// Space the terminal belonged to, so deleting the space drops it.
     space: Option<SpaceId>,
@@ -209,6 +210,7 @@ pub(crate) fn remember_closed(view: &TerminalView, space: Option<&SpaceId>) {
         recent.insert(
             0,
             Closed {
+                id: next_closed_id(),
                 title,
                 space,
                 restore,
@@ -229,6 +231,7 @@ pub(crate) fn remember_restored(saved: &SavedTerminal, space: Option<&SpaceId>) 
     RECENT.with_borrow_mut(|recent| {
         if recent.len() < MAX_RECENT {
             recent.push(Closed {
+                id: next_closed_id(),
                 title: String::new(),
                 space: space.cloned(),
                 restore,
@@ -247,8 +250,18 @@ pub(crate) fn forget_space(space: &SpaceId) {
     RECENT.with_borrow_mut(|recent| recent.retain(|closed| closed.space.as_ref() != Some(space)));
 }
 
-pub(crate) fn take_closed(index: usize) -> Option<Restore> {
-    RECENT.with_borrow_mut(|recent| (index < recent.len()).then(|| recent.remove(index).restore))
+fn next_closed_id() -> u64 {
+    thread_local! {
+        static NEXT: std::cell::Cell<u64> = const { std::cell::Cell::new(1) };
+    }
+    NEXT.with(|next| next.replace(next.get() + 1))
+}
+
+pub(crate) fn take_closed(id: u64) -> Option<Restore> {
+    RECENT.with_borrow_mut(|recent| {
+        let index = recent.iter().position(|closed| closed.id == id)?;
+        Some(recent.remove(index).restore)
+    })
 }
 
 /// Rebuilds Develop > Recently Closed Terminals right before it opens.
@@ -256,7 +269,7 @@ pub(crate) fn fill_menu(menu: &NSMenu, mtm: MainThreadMarker) {
     menu.removeAllItems();
     let controller = crate::window::front_controller().filter(|c| !c.is_private());
     RECENT.with_borrow(|recent| {
-        for (index, closed) in recent.iter().enumerate() {
+        for closed in recent {
             let folder = closed.restore.folder().map(|d| d.display().to_string());
             let title = if closed.title.is_empty() {
                 folder.clone().unwrap_or_default()
@@ -265,9 +278,12 @@ pub(crate) fn fill_menu(menu: &NSMenu, mtm: MainThreadMarker) {
             };
             let item = menu_item(mtm, &shorten(&title), None, "");
             if let Some(controller) = &controller {
-                item.set_target_action(controller, sel!(reopenClosedTerminal:));
+                crate::window::command::set_item_command(
+                    &item,
+                    controller,
+                    &crate::window::command::Command::ReopenClosedTerminal { closed: closed.id },
+                );
             }
-            item.setTag(isize::try_from(index).unwrap_or(isize::MAX));
             if let Some(folder) = folder {
                 item.setToolTip(Some(&NSString::from_str(&folder)));
             }

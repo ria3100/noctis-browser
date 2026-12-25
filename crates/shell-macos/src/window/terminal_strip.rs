@@ -140,6 +140,8 @@ impl StripItem {
 
 struct ItemSpec {
     tag: isize,
+    /// `TerminalView::id`, which closing names.
+    terminal: u64,
     title: String,
     tooltip: String,
     selected: bool,
@@ -193,6 +195,7 @@ impl WindowController {
         for (index, view) in views.iter().enumerate() {
             items.push(ItemSpec {
                 tag: isize::try_from(index).unwrap_or(isize::MAX),
+                terminal: view.id(),
                 title: view.shell_title().unwrap_or_else(|| {
                     if count > 1 {
                         format!("{space_name} {}", index + 1)
@@ -298,7 +301,7 @@ impl WindowController {
         title.setTranslatesAutoresizingMaskIntoConstraints(false);
         let accessory = NSView::new(mtm);
         accessory.setTranslatesAutoresizingMaskIntoConstraints(false);
-        let close = self.make_strip_close_button(spec.tag);
+        let close = self.make_strip_close_button(spec.terminal);
         accessory.addSubview(&close);
         let busy = super::tab_activity::make_busy_dot(&accessory, &close);
 
@@ -353,17 +356,22 @@ impl WindowController {
         let _ = item.ivars().accessory_width.set(accessory_width);
         item.update_accessories();
 
-        self.attach_strip_item_events(&item, spec.tag);
+        self.attach_strip_item_events(&item, spec.terminal);
         item
     }
 
-    fn make_strip_close_button(&self, tag: isize) -> Retained<NSButton> {
+    fn make_strip_close_button(&self, terminal: u64) -> Retained<NSButton> {
         let close = secondary_symbol_button(
             self.mtm(),
             "xmark",
             &tr!("terminal-close"),
             self,
-            sel!(closeTerminalButton:),
+            sel!(performCommand:),
+        );
+        super::command::set_control_command(
+            &close,
+            self,
+            &super::command::Command::CloseTerminal { terminal },
         );
         close.setSymbolConfiguration(Some(
             &NSImageSymbolConfiguration::configurationWithPointSize_weight(
@@ -373,12 +381,11 @@ impl WindowController {
             ),
         ));
         close.setToolTip(Some(&NSString::from_str(&tr!("terminal-close"))));
-        close.setTag(tag);
         close.setHidden(true);
         close
     }
 
-    fn attach_strip_item_events(&self, item: &StripItem, tag: isize) {
+    fn attach_strip_item_events(&self, item: &StripItem, terminal: u64) {
         // Keeps the visible rect, and with it the tracked area, inside the item.
         item.setClipsToBounds(true);
         // SAFETY: The owner is the item itself, which also owns the tracking area, so it never outlives the owner.
@@ -398,15 +405,12 @@ impl WindowController {
         // Terminals can also be closed from the context menu (or by exiting the shell).
         {
             let menu = NSMenu::new(self.mtm());
-            let menu_item = crate::cocoa::menu_item(
+            menu.addItem(&super::command::command_item(
                 self.mtm(),
                 &tr!("terminal-close"),
-                Some(sel!(closeTerminal:)),
-                "",
-            );
-            menu_item.setTag(tag);
-            crate::cocoa::TargetAction::set_target_action(&*menu_item, self, sel!(closeTerminal:));
-            menu.addItem(&menu_item);
+                self,
+                &super::command::Command::CloseTerminal { terminal },
+            ));
             // SAFETY: The item retains the menu; menu item targets (the controller) are weak.
             unsafe { item.setMenu(Some(&menu)) };
         }

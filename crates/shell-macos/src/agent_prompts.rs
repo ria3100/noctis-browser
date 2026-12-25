@@ -73,6 +73,8 @@ impl PromptDelivery {
 
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) struct QuickPrompt {
+    /// Saved with the prompt; prompts saved without one get a new one when read.
+    pub(crate) id: String,
     pub(crate) name: String,
     pub(crate) text: String,
     pub(crate) target: PromptTarget,
@@ -93,7 +95,11 @@ impl QuickPrompt {
         let delivery = text_of("delivery")
             .and_then(|key| PromptDelivery::ALL.into_iter().find(|d| d.key() == key))
             .unwrap_or(PromptDelivery::Send);
+        let id = text_of("id")
+            .filter(|id| !id.is_empty())
+            .map_or_else(new_id, str::to_owned);
         Some(Self {
+            id,
             name,
             text,
             target,
@@ -103,6 +109,7 @@ impl QuickPrompt {
 
     fn to_json(&self) -> Value {
         json!({
+            "id": self.id,
             "name": self.name,
             "text": self.text,
             "target": self.target.key(),
@@ -111,22 +118,37 @@ impl QuickPrompt {
     }
 }
 
+/// A new prompt ID, unique within this run and across runs.
+pub(crate) fn new_id() -> String {
+    thread_local! {
+        static NEXT: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    }
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let n = NEXT.with(|next| next.replace(next.get() + 1));
+    format!("p{nanos:x}-{n}")
+}
+
 /// The prompts used until the user saves a list, in the UI language.
 fn default_prompts() -> Vec<QuickPrompt> {
     vec![
         QuickPrompt {
+            id: new_id(),
             name: tr!("agent-prompt-default-summarize-name"),
             text: tr!("agent-prompt-default-summarize-text"),
             target: PromptTarget::Page,
             delivery: PromptDelivery::Send,
         },
         QuickPrompt {
+            id: new_id(),
             name: tr!("agent-prompt-default-explain-name"),
             text: tr!("agent-prompt-default-explain-text"),
             target: PromptTarget::Page,
             delivery: PromptDelivery::Send,
         },
         QuickPrompt {
+            id: new_id(),
             name: tr!("agent-prompt-default-compare-name"),
             text: tr!("agent-prompt-default-compare-text"),
             target: PromptTarget::PageAndOther,
@@ -181,8 +203,12 @@ pub(crate) fn save(prompts: Vec<QuickPrompt>) {
     PROMPTS.with(|cell| *cell.borrow_mut() = Some(prompts));
 }
 
-/// Swaps item `index` with its neighbour above (`up`) or below; unchanged at the ends.
-pub(crate) fn moved(mut prompts: Vec<QuickPrompt>, index: usize, up: bool) -> Vec<QuickPrompt> {
+/// Swaps prompt `id` with its neighbour above (`up`) or below; unchanged at the ends or if
+/// there is no such prompt.
+pub(crate) fn moved(mut prompts: Vec<QuickPrompt>, id: &str, up: bool) -> Vec<QuickPrompt> {
+    let Some(index) = prompts.iter().position(|p| p.id == id) else {
+        return prompts;
+    };
     let other = if up {
         index.checked_sub(1)
     } else {
@@ -213,24 +239,29 @@ mod tests {
     fn skips_broken_entries() {
         let saved = r#"[{"name":"A","text":"a","target":"spaceTabs","delivery":"insert"},
             {"name":"","text":"x"},{"text":"no name"},{"name":"B","text":"b","target":"?"}]"#;
+        let parsed = parse_prompts(saved).unwrap();
+        let without_ids: Vec<_> = parsed
+            .iter()
+            .map(|p| (p.name.as_str(), p.text.as_str(), p.target, p.delivery))
+            .collect();
         assert_eq!(
-            parse_prompts(saved),
-            Some(vec![
-                QuickPrompt {
-                    name: "A".into(),
-                    text: "a".into(),
-                    target: PromptTarget::SpaceTabs,
-                    delivery: PromptDelivery::Insert,
-                },
-                QuickPrompt {
-                    name: "B".into(),
-                    text: "b".into(),
-                    target: PromptTarget::Page,
-                    delivery: PromptDelivery::Send,
-                },
-            ])
+            without_ids,
+            [
+                ("A", "a", PromptTarget::SpaceTabs, PromptDelivery::Insert),
+                ("B", "b", PromptTarget::Page, PromptDelivery::Send),
+            ]
         );
         assert_eq!(parse_prompts("not json"), None);
+    }
+
+    #[test]
+    fn prompts_keep_their_ids_and_get_one_when_saved_without() {
+        let saved = r#"[{"id":"p1","name":"A","text":"a"},{"name":"B","text":"b"},{"name":"C","text":"c"}]"#;
+        let parsed = parse_prompts(saved).unwrap();
+        assert_eq!(parsed[0].id, "p1");
+        assert_ne!(parsed[1].id, "");
+        assert_ne!(parsed[1].id, parsed[2].id);
+        assert_eq!(parse_prompts(&format_prompts(&parsed)), Some(parsed));
     }
 
     #[test]
@@ -238,9 +269,11 @@ mod tests {
         let names = |p: &[QuickPrompt]| p.iter().map(|q| q.name.clone()).collect::<Vec<_>>();
         let prompts = default_prompts();
         let first = names(&prompts);
-        assert_eq!(names(&moved(prompts.clone(), 0, true)), first);
-        assert_eq!(names(&moved(prompts.clone(), 2, false)), first);
-        let swapped = moved(prompts, 0, false);
+        let id = |index: usize| prompts[index].id.clone();
+        assert_eq!(names(&moved(prompts.clone(), &id(0), true)), first);
+        assert_eq!(names(&moved(prompts.clone(), &id(2), false)), first);
+        assert_eq!(names(&moved(prompts.clone(), "missing", false)), first);
+        let swapped = moved(prompts.clone(), &id(0), false);
         assert_eq!(swapped[0].name, first[1]);
         assert_eq!(swapped[1].name, first[0]);
     }

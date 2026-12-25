@@ -838,9 +838,8 @@ impl WindowController {
         menu
     }
 
-    /// The menu of space `index`'s header, or with `on_dot` of its dot, which adds the items for
-    /// the profile and all its spaces.
-    /// The menu of a space's header (`on_dot` false) or dot, made from the state when it opens.
+    /// The menu of a space's header, or with `on_dot` of its dot, which adds the items for the
+    /// profile and all its spaces; made from the state when it opens.
     pub(crate) fn live_space_menu(
         &self,
         space: &SpaceId,
@@ -890,6 +889,9 @@ impl WindowController {
                         set_represented_object(&item, &NSString::from_str(id));
                     }
                     menu.addItem(&item);
+                }
+                MenuLine::Command { title, command } => {
+                    menu.addItem(&super::command::command_item(mtm, title, self, command));
                 }
                 MenuLine::Submenu { title, lines } => {
                     let item = menu_item(mtm, title, None, "");
@@ -1848,6 +1850,10 @@ pub(crate) enum MenuLine {
         action: Option<Sel>,
         id: Option<String>,
     },
+    Command {
+        title: String,
+        command: super::command::Command,
+    },
     Separator,
     Submenu {
         title: String,
@@ -1876,10 +1882,9 @@ pub(crate) fn space_menu_lines(state: &SpaceMenuState<'_>) -> Vec<MenuLine> {
     let mut recipes: Vec<MenuLine> = state
         .recipes
         .iter()
-        .map(|(id, name)| MenuLine::Item {
+        .map(|(id, name)| MenuLine::Command {
             title: name.clone(),
-            action: Some(sel!(runRecipe:)),
-            id: Some(id.clone()),
+            command: super::command::Command::RunRecipe { recipe: id.clone() },
         })
         .collect();
     if recipes.is_empty() {
@@ -1972,11 +1977,10 @@ mod tests {
             .into_iter()
             .flatten()
             .filter_map(|line| match line {
-                super::MenuLine::Item {
+                super::MenuLine::Command {
                     title,
-                    action: Some(action),
-                    id,
-                } if *action == objc2::sel!(runRecipe:) => Some((title.clone(), id.clone())),
+                    command: super::super::command::Command::RunRecipe { recipe },
+                } => Some((title.clone(), Some(recipe.clone()))),
                 _ => None,
             })
             .collect()

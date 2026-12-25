@@ -14,7 +14,7 @@ const SERVER_NAME: &str = "noctis";
 
 const CODEX_TABLE: &str = "[mcp_servers.noctis]";
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Client {
     ClaudeCode,
     ClaudeDesktop,

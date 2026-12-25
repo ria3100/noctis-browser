@@ -239,6 +239,27 @@ contract! {
     }
 
     enums {
+    /// What a menu item, button or palette row asks a window to do. Targets are named by ID,
+    /// never by their position in a list, which may change before the command runs.
+    enum Command {
+        /// Asks first while a program runs in it.
+        CloseTerminal { terminal: u64 },
+        ReopenClosedTerminal { closed: u64 },
+        RunRecipe { recipe: String },
+        EditRecipe { recipe: String },
+        DeleteRecipe { recipe: String },
+        EditQuickPrompt { prompt: String },
+        DeleteQuickPrompt { prompt: String },
+        MoveQuickPrompt { prompt: String, up: bool },
+        RegisterAgentClient { client: String },
+        UnregisterAgentClient { client: String },
+        ShowAgentClientContent { client: String },
+        RevealAgentClientConfig { client: String },
+        /// An approved external agent, by its key and the space it was approved for.
+        RevokeAgentClient { client: String, space: String },
+        ResetSiteZoom { host: String },
+    }
+
     /// What the user did in a Swift screen.
     enum Action {
         MakeDefaultBrowser,
@@ -246,6 +267,7 @@ contract! {
         Restart,
         SetCloseWindowShortcut { on: bool },
         ShowTour,
+        Run { command: Command },
         /// The answer to a request: the index of the chosen button.
         Answer { request: u64, choice: u32 },
         /// Measures a round trip; does nothing.

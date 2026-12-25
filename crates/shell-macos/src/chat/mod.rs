@@ -116,8 +116,8 @@ pub(crate) struct ChatPanelIvars {
     session: Cell<Option<SessionId>>,
     /// Scripts cannot run until chat.html has loaded.
     loaded: Cell<bool>,
-    /// Quick prompt index and active tab key while the user picks a tab to compare with.
-    pending_compare: Cell<Option<(usize, u64)>>,
+    /// Quick prompt ID and active tab key while the user picks a tab to compare with.
+    pending_compare: RefCell<Option<(String, u64)>>,
 }
 
 define_class!(
@@ -197,8 +197,8 @@ define_class!(
         #[unsafe(method(compareWithTab:))]
         fn compare_with_tab(&self, sender: Option<&NSMenuItem>) {
             let other = sender.and_then(|item| u64::try_from(item.tag()).ok());
-            if let (Some((index, active)), Some(other)) = (self.ivars().pending_compare.take(), other) {
-                self.send_quick_prompt(index, &[active, other]);
+            if let (Some((prompt, active)), Some(other)) = (self.ivars().pending_compare.take(), other) {
+                self.send_quick_prompt(&prompt, &[active, other]);
             }
         }
 
@@ -930,7 +930,7 @@ impl ChatPanel {
                 if let Some(partner) = controller.split_partner() {
                     vec![active.id.raw(), partner.raw()]
                 } else {
-                    self.choose_compare_tab(index, active.id.raw());
+                    self.choose_compare_tab(&prompt.id, active.id.raw());
                     return;
                 }
             }
@@ -945,11 +945,14 @@ impl ChatPanel {
             }
             PromptTarget::None => Vec::new(),
         };
-        self.send_quick_prompt(index, &keys);
+        self.send_quick_prompt(&prompt.id, &keys);
     }
 
-    fn send_quick_prompt(&self, index: usize, keys: &[u64]) {
-        let Some(prompt) = crate::agent_prompts::prompts().get(index).cloned() else {
+    fn send_quick_prompt(&self, id: &str, keys: &[u64]) {
+        let Some(prompt) = crate::agent_prompts::prompts()
+            .into_iter()
+            .find(|p| p.id == id)
+        else {
             return;
         };
         let Some(space) = self.prompt_space() else {
@@ -968,7 +971,7 @@ impl ChatPanel {
     }
 
     /// Shows a menu of other tabs in the active tab's space at the cursor.
-    fn choose_compare_tab(&self, index: usize, active: u64) {
+    fn choose_compare_tab(&self, prompt: &str, active: u64) {
         let mtm = self.mtm();
         let space = self.prompt_space();
         let menu = NSMenu::new(mtm);
@@ -1003,7 +1006,9 @@ impl ChatPanel {
             item.setTag(isize::try_from(tab.id.raw()).unwrap_or(-1));
             menu.addItem(&item);
         }
-        self.ivars().pending_compare.set(Some((index, active)));
+        self.ivars()
+            .pending_compare
+            .replace(Some((prompt.to_owned(), active)));
         menu.popUpMenuPositioningItem_atLocation_inView(None, NSEvent::mouseLocation(), None);
     }
 

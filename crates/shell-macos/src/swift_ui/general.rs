@@ -52,6 +52,11 @@ fn perform(mtm: MainThreadMarker, action: Action) {
             settings::set_close_window_shortcut_enabled(on);
         }
         Action::ShowTour => crate::tour::show(mtm, crate::tour::Launch::Later),
+        Action::Run { command } => {
+            if let Some(controller) = crate::window::front_controller() {
+                controller.perform(command);
+            }
+        }
         Action::Answer { .. } | Action::Ping { .. } => {}
     }
 }

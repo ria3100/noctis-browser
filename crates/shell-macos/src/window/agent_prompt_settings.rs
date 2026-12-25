@@ -8,12 +8,13 @@ use objc2::MainThreadOnly;
 use objc2::rc::Retained;
 use objc2::sel;
 use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSModalResponse, NSPopUpButton, NSStackView,
-    NSTextAlignment, NSTextField, NSView,
+    NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSControl, NSModalResponse, NSPopUpButton,
+    NSStackView, NSTextAlignment, NSTextField, NSView,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
 use super::WindowController;
+use super::command::{Command, set_control_command};
 use super::settings_window::{Pane, Row, Section};
 use crate::agent_prompts::{self, PromptDelivery, PromptTarget, QuickPrompt};
 use crate::ui::button::{Kind as ButtonKind, button as ui_button};
@@ -47,18 +48,16 @@ fn prompts_changed() {
     }
 }
 
-pub(crate) fn move_prompt(tag: isize, up: bool) {
-    if let Ok(index) = usize::try_from(tag) {
-        agent_prompts::save(agent_prompts::moved(agent_prompts::prompts(), index, up));
-        prompts_changed();
-    }
+pub(crate) fn move_prompt(id: &str, up: bool) {
+    agent_prompts::save(agent_prompts::moved(agent_prompts::prompts(), id, up));
+    prompts_changed();
 }
 
-/// Removes the prompt at `index` if it is still named `name`.
-fn delete_prompt(index: usize, name: &str) {
+fn delete_prompt(id: &str) {
     let mut prompts = agent_prompts::prompts();
-    if prompts.get(index).is_some_and(|p| p.name == name) {
-        prompts.remove(index);
+    let before = prompts.len();
+    prompts.retain(|p| p.id != id);
+    if prompts.len() != before {
         agent_prompts::save(prompts);
         prompts_changed();
     }
@@ -90,7 +89,7 @@ impl WindowController {
                 )),
                 help: None,
                 reveal: true,
-                control: self.agent_prompt_controls(index, last),
+                control: self.agent_prompt_controls(&prompt.id, index, last),
             })
             .collect();
         rows.push(Row {
@@ -126,17 +125,19 @@ impl WindowController {
         ]
     }
 
-    /// Up, down, edit and delete buttons for a row; the tag is the prompt index.
-    fn agent_prompt_controls(&self, index: usize, last: usize) -> Retained<NSView> {
+    /// Up, down, edit and delete buttons for prompt `id`, the `index`th of `last + 1`.
+    fn agent_prompt_controls(&self, id: &str, index: usize, last: usize) -> Retained<NSView> {
         let mtm = self.mtm();
-        let tag = isize::try_from(index).unwrap_or(0);
+        let command = |command: Command, control: &NSControl| {
+            set_control_command(control, self, &command);
+        };
         let controls = NSStackView::new(mtm);
         controls.setSpacing(spacing::STANDARD);
         let up = IconButton::new(
             mtm,
             &tr!("agent-prompts-move-up"),
             self,
-            sel!(agentPromptMoveUp:),
+            sel!(performCommand:),
         );
         up.setImage(
             crate::ui::symbol_image("chevron.up", &tr!("agent-prompts-move-up")).as_deref(),
@@ -145,13 +146,19 @@ impl WindowController {
             side.constraintEqualToConstant(crate::ui::icon_button::SIZE)
                 .setActive(true);
         }
-        up.setTag(tag);
+        command(
+            Command::MoveQuickPrompt {
+                prompt: id.to_owned(),
+                up: true,
+            },
+            &up,
+        );
         up.setEnabled(index > 0);
         let down = IconButton::new(
             mtm,
             &tr!("agent-prompts-move-down"),
             self,
-            sel!(agentPromptMoveDown:),
+            sel!(performCommand:),
         );
         down.setImage(
             crate::ui::symbol_image("chevron.down", &tr!("agent-prompts-move-down")).as_deref(),
@@ -160,24 +167,40 @@ impl WindowController {
             side.constraintEqualToConstant(crate::ui::icon_button::SIZE)
                 .setActive(true);
         }
-        down.setTag(tag);
+        command(
+            Command::MoveQuickPrompt {
+                prompt: id.to_owned(),
+                up: false,
+            },
+            &down,
+        );
         down.setEnabled(index < last);
         let edit = ui_button(
             mtm,
             ButtonKind::Normal,
             &tr!("agent-prompts-edit-button"),
             self,
-            sel!(editAgentPrompt:),
+            sel!(performCommand:),
         );
-        edit.setTag(tag);
+        command(
+            Command::EditQuickPrompt {
+                prompt: id.to_owned(),
+            },
+            &edit,
+        );
         let delete = ui_button(
             mtm,
             ButtonKind::Destructive,
             &tr!("agent-prompts-delete-ask"),
             self,
-            sel!(deleteAgentPrompt:),
+            sel!(performCommand:),
         );
-        delete.setTag(tag);
+        command(
+            Command::DeleteQuickPrompt {
+                prompt: id.to_owned(),
+            },
+            &delete,
+        );
         for view in [&*up, &*down] {
             controls.addArrangedSubview(view);
         }
@@ -189,6 +212,7 @@ impl WindowController {
 
     pub(crate) fn add_agent_prompt(&self) {
         let blank = QuickPrompt {
+            id: agent_prompts::new_id(),
             name: String::new(),
             text: String::new(),
             target: PromptTarget::Page,
@@ -206,38 +230,36 @@ impl WindowController {
         });
     }
 
-    pub(crate) fn edit_agent_prompt(&self, tag: isize) {
-        let Some(index) = usize::try_from(tag).ok() else {
-            return;
-        };
-        let Some(current) = agent_prompts::prompts().get(index).cloned() else {
+    pub(crate) fn edit_agent_prompt(&self, id: &str) {
+        let Some(current) = agent_prompts::prompts().into_iter().find(|p| p.id == id) else {
             return;
         };
         let (title, confirm) = (tr!("agent-prompts-edit-title"), tr!("agent-prompts-save"));
-        let name = current.name.clone();
+        let id = id.to_owned();
         self.edit_agent_prompt_sheet(&title, &confirm, &current, move |prompt| {
             let mut prompts = agent_prompts::prompts();
-            // Skipped if the list changed so that `index` is another prompt.
-            if let Some(slot) = prompts.get_mut(index).filter(|p| p.name == name) {
-                *slot = prompt;
+            // Skipped if the prompt was deleted meanwhile.
+            if let Some(slot) = prompts.iter_mut().find(|p| p.id == id) {
+                *slot = QuickPrompt {
+                    id: id.clone(),
+                    ..prompt
+                };
                 agent_prompts::save(prompts);
                 prompts_changed();
             }
         });
     }
 
-    /// Asks before deleting the prompt at `tag`; Cancel is the default.
-    pub(crate) fn confirm_delete_agent_prompt(&self, tag: isize) {
-        let Some((index, name)) = usize::try_from(tag)
-            .ok()
-            .and_then(|i| agent_prompts::prompts().get(i).map(|p| (i, p.name.clone())))
-        else {
+    /// Asks before deleting prompt `id`; Cancel is the default.
+    pub(crate) fn confirm_delete_agent_prompt(&self, id: &str) {
+        let Some(prompt) = agent_prompts::prompts().into_iter().find(|p| p.id == id) else {
             return;
         };
+        let id = prompt.id;
         self.confirm_delete(
-            &tr!("agent-prompts-delete-title", name = name.as_str()),
+            &tr!("agent-prompts-delete-title", name = prompt.name.as_str()),
             &tr!("agent-prompts-delete-message"),
-            move || delete_prompt(index, &name),
+            move || delete_prompt(&id),
         );
     }
 
@@ -297,6 +319,7 @@ impl WindowController {
             let index =
                 |popup: &NSPopUpButton| usize::try_from(popup.indexOfSelectedItem()).unwrap_or(0);
             done(QuickPrompt {
+                id: agent_prompts::new_id(),
                 name,
                 text: text.stringValue().to_string().trim().to_owned(),
                 target: PromptTarget::ALL

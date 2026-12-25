@@ -622,6 +622,8 @@ unsafe extern "C" fn close_surface(userdata: *mut c_void, _process_alive: bool) 
 
 #[derive(Default)]
 pub struct TerminalIvars {
+    /// Unique within this run; commands name the terminal by it.
+    id: Cell<u64>,
     surface: Cell<gt::ghostty_surface_t>,
     /// Incremented per surface, to recognize requests from a replaced surface.
     surface_generation: Cell<u64>,
@@ -643,6 +645,13 @@ pub struct TerminalIvars {
     title: RefCell<String>,
     /// Reported by the shell (OSC 7).
     pwd: RefCell<Option<std::path::PathBuf>>,
+}
+
+fn next_terminal_id() -> u64 {
+    thread_local! {
+        static NEXT: Cell<u64> = const { Cell::new(1) };
+    }
+    NEXT.with(|next| next.replace(next.get() + 1))
 }
 
 /// Without a progress report for this long, the program counts as idle.
@@ -958,10 +967,15 @@ define_class!(
 );
 
 impl TerminalView {
+    pub(crate) fn id(&self) -> u64 {
+        self.ivars().id.get()
+    }
+
     fn new(mtm: MainThreadMarker, frame: NSRect) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(TerminalIvars::default());
         // SAFETY: Calls NSView's initWithFrame: once on a freshly allocated instance.
         let this: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
+        this.ivars().id.set(next_terminal_id());
         // Track mouse movement for link highlighting and mouse-aware programs.
         // SAFETY: The view owns the tracking area, so the area can't outlive its owner.
         let tracking = unsafe {

@@ -21,7 +21,7 @@ use objc2_foundation::{NSString, NSTimer};
 use super::{WindowController, all_controllers};
 use crate::agent::{self, SessionId};
 use crate::agent_recipes::{self, LocalNow, Recipe};
-use crate::cocoa::{menu_item, set_represented_object};
+use crate::cocoa::menu_item;
 use crate::space::SpaceId;
 
 /// Interval in seconds for checking schedules and running recipes.
@@ -177,8 +177,8 @@ pub(crate) fn recipes_changed() {
     }
 }
 
-/// Fills `menu` with recipes (only those of `space` when given). Items use the runRecipe:
-/// action with the recipe ID as representedObject.
+/// Fills `menu` with recipes (only those of `space` when given); items carry
+/// `Command::RunRecipe`.
 pub(crate) fn fill_recipe_menu(menu: &NSMenu, space: Option<&SpaceId>, mtm: MainThreadMarker) {
     menu.removeAllItems();
     let recipes: Vec<Recipe> = agent_recipes::recipes()
@@ -191,8 +191,11 @@ pub(crate) fn fill_recipe_menu(menu: &NSMenu, space: Option<&SpaceId>, mtm: Main
         menu.addItem(&item);
     }
     for recipe in recipes {
-        let item = menu_item(mtm, &recipe.name, Some(objc2::sel!(runRecipe:)), "");
-        set_represented_object(&item, &NSString::from_str(&recipe.id));
+        let item = menu_item(mtm, &recipe.name, None, "");
+        super::command::set_menu_bar_command(
+            &item,
+            &super::command::Command::RunRecipe { recipe: recipe.id },
+        );
         menu.addItem(&item);
     }
     menu.addItem(&NSMenuItem::separatorItem(mtm));
@@ -202,12 +205,6 @@ pub(crate) fn fill_recipe_menu(menu: &NSMenu, space: Option<&SpaceId>, mtm: Main
         Some(objc2::sel!(showRecipeSettings:)),
         "",
     ));
-}
-
-pub(crate) fn recipe_id_of(item: &NSMenuItem) -> Option<String> {
-    item.representedObject()
-        .and_then(|object| object.downcast::<NSString>().ok())
-        .map(|s| s.to_string())
 }
 
 impl WindowController {
