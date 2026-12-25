@@ -750,10 +750,12 @@ nonisolated public struct ChatChip: Codable, Hashable, Sendable {
 
 nonisolated public struct ChatHeaderSnapshot: Codable, Hashable, Sendable {
     public var title: String
+    public var empty: Bool
     public var hiddenTabs: String?
 
-    public init(title: String, hiddenTabs: String?) {
+    public init(title: String, empty: Bool, hiddenTabs: String?) {
         self.title = title
+        self.empty = empty
         self.hiddenTabs = hiddenTabs
     }
 }

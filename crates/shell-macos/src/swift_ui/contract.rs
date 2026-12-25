@@ -680,6 +680,8 @@ contract! {
     /// The bar above the conversation.
     struct ChatHeaderSnapshot {
         title: String,
+        /// No conversation is shown yet.
+        empty: bool,
         /// The hidden tabs button's label; `None` while there are none.
         hidden_tabs: Option<String>,
     }

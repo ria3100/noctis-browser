@@ -167,13 +167,16 @@ impl ChatPanel {
 
     fn header_snapshot(&self) -> ChatHeaderSnapshot {
         let current = self.ivars().session.get();
-        let title = agent::sessions()
+        let shown = agent::sessions()
             .into_iter()
             .find(|s| Some(s.id) == current)
-            .map_or_else(|| tr!("agent-chat-new"), |s| menu_title(s.kind, &s.title));
+            .map(|s| menu_title(s.kind, &s.title));
+        let empty = shown.is_none();
+        let title = shown.unwrap_or_else(|| tr!("agent-chat-new"));
         let count = self.ivars().hidden_tab_count.get();
         ChatHeaderSnapshot {
             title,
+            empty,
             hidden_tabs: (count > 0).then(|| tr!("agent-chat-hidden-tabs-header", count = count)),
         }
     }

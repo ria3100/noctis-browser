@@ -54,7 +54,7 @@ struct ChatHeaderScreen: View {
                                 .textRole(.caption)
                                 .accessibilityHidden(true)
                         }
-                        .foregroundStyle(ColorRole.text)
+                        .foregroundStyle(model.snapshot.empty ? ColorRole.tertiaryText : ColorRole.text)
                         .materialInk()
                         .contentShape(.rect)
                     }
