@@ -9,6 +9,7 @@ import SwiftUI
 
 private enum ResponsiveLayout {
     static let sizeField: CGFloat = 56
+    static let tightSizeField: CGFloat = 46
 }
 
 @MainActor
@@ -43,54 +44,113 @@ final class ResponsiveModel: ObservableObject {
 struct ResponsiveScreen: View {
     @ObservedObject var model: ResponsiveModel
 
+    /// What moves into the "…" menu when the bar is narrow, in the order it goes.
+    private enum Item: Int {
+        case userAgent, scale, rotate
+    }
+
     var body: some View {
-        let snapshot = model.snapshot
-        HStack(spacing: Spacing.standard) {
-            Picker(selection: Binding { snapshot.device.map { Int($0) } ?? -1 } set: {
-                if $0 >= 0 { model.send(.device(index: UInt32($0))) }
-            }) {
-                ForEach(groups, id: \.self) { group in
-                    Section {
-                        ForEach(Array(snapshot.devices.enumerated()).filter { $0.element.group == group }, id: \.offset) { index, device in
-                            Text(device.label).tag(index)
-                        }
-                    }
-                }
-                Section {
-                    Text(snapshot.custom).tag(-1).selectionDisabled()
-                }
-            } label: {
-                EmptyView()
-            }
-            .fixedSize()
-            size($model.width, label: L10n.windowResponsiveWidth)
+        // The first row that fits; in the last one the device picker also shrinks.
+        ViewThatFits(in: .horizontal) {
+            row(folded: 0)
+            row(folded: 1)
+            row(folded: 2)
+            row(folded: 3)
+            row(folded: 3, tight: true)
+        }
+        .controlSize(.small)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func row(folded: Int, tight: Bool = false) -> some View {
+        let shows = { (item: Item) in item.rawValue >= folded }
+        return HStack(spacing: tight ? Spacing.small : Spacing.standard) {
+            devicePicker
+                .fixedSize(horizontal: !tight, vertical: true)
+                .frame(minWidth: 0)
+            size($model.width, label: L10n.windowResponsiveWidth, tight: tight)
             Text("×")
                 .textRole(.body)
                 .foregroundStyle(ColorRole.secondaryText)
                 .accessibilityHidden(true)
-            size($model.height, label: L10n.windowResponsiveHeight)
-            IconButton(L10n.windowResponsiveRotate, symbol: "rotate.right", tooltip: L10n.windowResponsiveRotate) {
-                model.send(.rotate)
-            }
-            Picker(selection: Binding { Int(snapshot.scale) } set: { model.send(.scale(index: UInt32($0))) }) {
-                ForEach(Array(snapshot.scales.enumerated()), id: \.offset) { index, scale in
-                    Text(scale).tag(index)
+            size($model.height, label: L10n.windowResponsiveHeight, tight: tight)
+            if shows(.rotate) {
+                IconButton(L10n.windowResponsiveRotate, symbol: "rotate.right", tooltip: L10n.windowResponsiveRotate) {
+                    model.send(.rotate)
                 }
-            } label: {
-                EmptyView()
             }
-            .fixedSize()
-            .help(L10n.windowResponsiveScale)
-            .accessibilityLabel(L10n.windowResponsiveScale)
-            Toggle(L10n.windowResponsiveIphoneUserAgent, isOn: Binding { snapshot.mobile } set: { _ in model.send(.mobile) })
-                .toggleStyle(.checkbox)
-                .fixedSize()
+            if shows(.scale) {
+                scalePicker
+                    .labelsHidden()
+                    .fixedSize()
+                    .help(L10n.windowResponsiveScale)
+            }
+            if shows(.userAgent) {
+                userAgent
+                    .toggleStyle(.checkbox)
+                    .fixedSize()
+            }
+            if folded > 0 {
+                more(shows)
+            }
             Button(L10n.windowResponsiveDone) { model.send(.done) }
                 .buttonStyle(.normal)
                 .fixedSize()
+                .layoutPriority(1)
         }
-        .controlSize(.small)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func more(_ shows: (Item) -> Bool) -> some View {
+        Menu {
+            if !shows(.rotate) {
+                Button(L10n.windowResponsiveRotate) { model.send(.rotate) }
+            }
+            if !shows(.scale) {
+                scalePicker
+            }
+            if !shows(.userAgent) {
+                userAgent
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+        }
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(L10n.windowMore)
+        .accessibilityLabel(L10n.windowMore)
+    }
+
+    private var devicePicker: some View {
+        let snapshot = model.snapshot
+        return Picker(selection: Binding { snapshot.device.map { Int($0) } ?? -1 } set: {
+            if $0 >= 0 { model.send(.device(index: UInt32($0))) }
+        }) {
+            ForEach(groups, id: \.self) { group in
+                Section {
+                    ForEach(Array(snapshot.devices.enumerated()).filter { $0.element.group == group }, id: \.offset) { index, device in
+                        Text(device.label).tag(index)
+                    }
+                }
+            }
+            Section {
+                Text(snapshot.custom).tag(-1).selectionDisabled()
+            }
+        } label: {
+            EmptyView()
+        }
+        .labelsHidden()
+    }
+
+    private var scalePicker: some View {
+        Picker(L10n.windowResponsiveScale, selection: Binding { Int(model.snapshot.scale) } set: { model.send(.scale(index: UInt32($0))) }) {
+            ForEach(Array(model.snapshot.scales.enumerated()), id: \.offset) { index, scale in
+                Text(scale).tag(index)
+            }
+        }
+    }
+
+    private var userAgent: some View {
+        Toggle(L10n.windowResponsiveIphoneUserAgent, isOn: Binding { model.snapshot.mobile } set: { _ in model.send(.mobile) })
     }
 
     private var groups: [UInt32] {
@@ -99,10 +159,10 @@ struct ResponsiveScreen: View {
         }
     }
 
-    private func size(_ text: Binding<String>, label: String) -> some View {
+    private func size(_ text: Binding<String>, label: String, tight: Bool) -> some View {
         InputField(label, text: text, onSubmit: model.enterSize)
             .monospacedDigit()
-            .frame(width: ResponsiveLayout.sizeField)
+            .frame(width: tight ? ResponsiveLayout.tightSizeField : ResponsiveLayout.sizeField)
     }
 }
 

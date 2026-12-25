@@ -468,10 +468,14 @@ impl WindowController {
         let ivars = self.ivars();
         if let Some(bar) = ivars.responsive_bar.get() {
             bar.canvas.setFrame(page);
-            bar.view.setFrame(NSRect::new(
-                NSPoint::new(page.origin.x, page.origin.y + page.size.height - BAR_HEIGHT),
-                NSSize::new(page.size.width, BAR_HEIGHT),
-            ));
+            // The Swift bar folds what does not fit, so it takes the active side of Split View.
+            let side = match bar.content {
+                Content::AppKit(_) => None,
+                Content::Swift(_) => self
+                    .active_tab()
+                    .and_then(|id| self.split_frame(id, page.size)),
+            };
+            bar.view.setFrame(bar_frame(page, side));
         }
     }
 
@@ -498,6 +502,18 @@ impl WindowController {
         );
         (NSRect::new(origin, shown), fit)
     }
+}
+
+/// The bar's strip along the top of `page`, or of `side` (relative to `page`).
+fn bar_frame(page: NSRect, side: Option<NSRect>) -> NSRect {
+    let (x, width) = side.map_or((0.0, page.size.width), |r| (r.origin.x, r.size.width));
+    NSRect::new(
+        NSPoint::new(
+            page.origin.x + x,
+            page.origin.y + page.size.height - BAR_HEIGHT,
+        ),
+        NSSize::new(width, BAR_HEIGHT),
+    )
 }
 
 fn make_canvas(mtm: objc2::MainThreadMarker) -> Retained<NSBox> {
@@ -670,6 +686,16 @@ pub(crate) fn set_fit_scale(web_view: &WKWebView, emulation: Option<Emulation>, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_bar_lies_along_the_top_of_the_page_or_of_one_side() {
+        let rect = |x, y, w, h| NSRect::new(NSPoint::new(x, y), NSSize::new(w, h));
+        let page = rect(100.0, 8.0, 600.0, 500.0);
+        let top = 508.0 - BAR_HEIGHT;
+        assert_eq!(bar_frame(page, None), rect(100.0, top, 600.0, BAR_HEIGHT));
+        let right = Some(rect(308.0, 0.0, 292.0, 500.0));
+        assert_eq!(bar_frame(page, right), rect(408.0, top, 292.0, BAR_HEIGHT));
+    }
 
     #[test]
     fn entered_sizes_are_rounded_and_limited() {
