@@ -670,6 +670,31 @@ contract! {
         rows: Vec<DownloadRow>,
     }
 
+    /// A tab attached to the next message.
+    struct ChatChip {
+        key: u64,
+        title: String,
+        tooltip: String,
+    }
+
+    /// The bar above the conversation.
+    struct ChatHeaderSnapshot {
+        title: String,
+        /// The hidden tabs button's label; `None` while there are none.
+        hidden_tabs: Option<String>,
+    }
+
+    /// The box around the message input, which AppKit draws.
+    struct ChatComposerSnapshot {
+        /// The conversation shown, so a press names the one it was made for.
+        session: Option<u64>,
+        /// Conversations of external agents take no input.
+        read_only: bool,
+        busy: bool,
+        has_text: bool,
+        chips: Vec<ChatChip>,
+    }
+
     struct LinkStatusSnapshot {
         /// The link's URL, already cut to fit.
         text: String,
@@ -724,6 +749,23 @@ contract! {
         Press { id: u64, control: DownloadControl },
         ShowAll,
         Resized { height: f64 },
+    }
+
+    /// A menu of the agent column, which Rust builds when it is opened.
+    enum ChatMenu {
+        Sessions,
+        NewChat,
+        HiddenTabs,
+        More,
+        Attach,
+    }
+
+    /// `x` and `y` are where the menu opens, from the view's top left.
+    enum ChatAction {
+        Menu { menu: ChatMenu, x: f64, y: f64 },
+        Send { session: Option<u64> },
+        Stop { session: u64 },
+        Detach { key: u64 },
     }
 
     enum NoticeTone {
@@ -1018,6 +1060,8 @@ contract! {
         FindBar { action: FindBarAction },
         /// An action of the downloads popover.
         Downloads { action: DownloadsAction },
+        /// An action of the agent column.
+        Chat { action: ChatAction },
         /// An action of the command palette.
         Palette { action: PaletteAction },
         Run { command: Command },

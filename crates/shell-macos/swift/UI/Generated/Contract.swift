@@ -736,6 +736,44 @@ nonisolated public struct DownloadsSnapshot: Codable, Hashable, Sendable {
     }
 }
 
+nonisolated public struct ChatChip: Codable, Hashable, Sendable {
+    public var key: UInt64
+    public var title: String
+    public var tooltip: String
+
+    public init(key: UInt64, title: String, tooltip: String) {
+        self.key = key
+        self.title = title
+        self.tooltip = tooltip
+    }
+}
+
+nonisolated public struct ChatHeaderSnapshot: Codable, Hashable, Sendable {
+    public var title: String
+    public var hiddenTabs: String?
+
+    public init(title: String, hiddenTabs: String?) {
+        self.title = title
+        self.hiddenTabs = hiddenTabs
+    }
+}
+
+nonisolated public struct ChatComposerSnapshot: Codable, Hashable, Sendable {
+    public var session: UInt64?
+    public var readOnly: Bool
+    public var busy: Bool
+    public var hasText: Bool
+    public var chips: [ChatChip]
+
+    public init(session: UInt64?, readOnly: Bool, busy: Bool, hasText: Bool, chips: [ChatChip]) {
+        self.session = session
+        self.readOnly = readOnly
+        self.busy = busy
+        self.hasText = hasText
+        self.chips = chips
+    }
+}
+
 nonisolated public struct LinkStatusSnapshot: Codable, Hashable, Sendable {
     public var text: String
 
@@ -915,6 +953,99 @@ nonisolated public enum DownloadsAction: Codable, Hashable, Sendable {
         case let .resized(height):
             try container.encode("resized", forKey: .type)
             try container.encode(height, forKey: .height)
+        }
+    }
+}
+
+nonisolated public enum ChatMenu: Codable, Hashable, Sendable {
+    case sessions
+    case newChat
+    case hiddenTabs
+    case more
+    case attach
+
+    private enum CodingKeys: String, CodingKey {
+        case type
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .type) {
+        case "sessions":
+            self = .sessions
+        case "newChat":
+            self = .newChat
+        case "hiddenTabs":
+            self = .hiddenTabs
+        case "more":
+            self = .more
+        case "attach":
+            self = .attach
+        case let other:
+            throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .sessions:
+            try container.encode("sessions", forKey: .type)
+        case .newChat:
+            try container.encode("newChat", forKey: .type)
+        case .hiddenTabs:
+            try container.encode("hiddenTabs", forKey: .type)
+        case .more:
+            try container.encode("more", forKey: .type)
+        case .attach:
+            try container.encode("attach", forKey: .type)
+        }
+    }
+}
+
+nonisolated public enum ChatAction: Codable, Hashable, Sendable {
+    case menu(menu: ChatMenu, x: Double, y: Double)
+    case send(session: UInt64?)
+    case stop(session: UInt64)
+    case detach(key: UInt64)
+
+    private enum CodingKeys: String, CodingKey {
+        case type, key, menu, session, x, y
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .type) {
+        case "menu":
+            self = .menu(menu: try container.decode(ChatMenu.self, forKey: .menu), x: try container.decode(Double.self, forKey: .x), y: try container.decode(Double.self, forKey: .y))
+        case "send":
+            self = .send(session: try container.decodeIfPresent(UInt64.self, forKey: .session))
+        case "stop":
+            self = .stop(session: try container.decode(UInt64.self, forKey: .session))
+        case "detach":
+            self = .detach(key: try container.decode(UInt64.self, forKey: .key))
+        case let other:
+            throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .menu(menu, x, y):
+            try container.encode("menu", forKey: .type)
+            try container.encode(menu, forKey: .menu)
+            try container.encode(x, forKey: .x)
+            try container.encode(y, forKey: .y)
+        case let .send(session):
+            try container.encode("send", forKey: .type)
+            try container.encodeIfPresent(session, forKey: .session)
+        case let .stop(session):
+            try container.encode("stop", forKey: .type)
+            try container.encode(session, forKey: .session)
+        case let .detach(key):
+            try container.encode("detach", forKey: .type)
+            try container.encode(key, forKey: .key)
         }
     }
 }
@@ -2120,6 +2251,7 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
     case newTab(action: NewTabAction)
     case findBar(action: FindBarAction)
     case downloads(action: DownloadsAction)
+    case chat(action: ChatAction)
     case palette(action: PaletteAction)
     case run(command: Command)
     case answer(request: UInt64, choice: UInt32, values: [String])
@@ -2266,6 +2398,8 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
             self = .findBar(action: try container.decode(FindBarAction.self, forKey: .action))
         case "downloads":
             self = .downloads(action: try container.decode(DownloadsAction.self, forKey: .action))
+        case "chat":
+            self = .chat(action: try container.decode(ChatAction.self, forKey: .action))
         case "palette":
             self = .palette(action: try container.decode(PaletteAction.self, forKey: .action))
         case "run":
@@ -2478,6 +2612,9 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
             try container.encode(action, forKey: .action)
         case let .downloads(action):
             try container.encode("downloads", forKey: .type)
+            try container.encode(action, forKey: .action)
+        case let .chat(action):
+            try container.encode("chat", forKey: .type)
             try container.encode(action, forKey: .action)
         case let .palette(action):
             try container.encode("palette", forKey: .type)

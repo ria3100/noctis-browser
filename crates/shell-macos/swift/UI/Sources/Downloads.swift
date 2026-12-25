@@ -49,18 +49,22 @@ struct DownloadsScreen: View {
         VStack(alignment: .leading, spacing: Spacing.standard) {
             Text(L10n.downloadsRecent)
                 .textRole(.body, weight: .semibold)
+                .materialInk()
                 .accessibilityAddTraits(.isHeader)
             if model.snapshot.rows.isEmpty {
                 Text(L10n.downloadsRecentEmpty)
                     .textRole(.body)
                     .foregroundStyle(ColorRole.secondaryText)
+                    .materialInk()
             }
             ForEach(model.snapshot.rows, id: \.id) { row in
                 DownloadRowView(row: row, rust: rust)
             }
             Divider()
-            Button(L10n.downloadsShowAll) { rust.downloads(.showAll) }
-                .buttonStyle(.normal)
+            Button { rust.downloads(.showAll) } label: {
+                Text(L10n.downloadsShowAll).materialInk()
+            }
+            .buttonStyle(.normal)
         }
         .padding(Spacing.medium)
         .frame(width: panelWidth, alignment: .leading)
@@ -88,6 +92,7 @@ private struct DownloadRowView: View {
                         .textRole(.body)
                         .lineLimit(1)
                         .truncationMode(.middle)
+                        .materialInk()
                 }
                 .buttonStyle(.plain)
                 .disabled(!row.canOpen)
@@ -108,10 +113,12 @@ private struct DownloadRowView: View {
                     .textRole(.caption)
                     .foregroundStyle(ColorRole.secondaryText)
                     .lineLimit(1)
+                    .materialInk()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             ForEach(row.controls, id: \.self) { control in
                 IconButton(label(control), symbol: symbol(control)) { press(control) }
+                    .materialInk()
             }
         }
     }

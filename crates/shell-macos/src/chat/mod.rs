@@ -20,8 +20,9 @@ use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_se
 use objc2_app_kit::{
     NSAccessibility, NSApplication, NSAutoresizingMaskOptions, NSBox, NSBoxType, NSButton, NSColor,
     NSControlStateValueOff, NSControlStateValueOn, NSEvent, NSEventModifierFlags, NSFont, NSImage,
-    NSImageSymbolConfiguration, NSLayoutConstraint, NSMenu, NSMenuItem, NSPopUpButton, NSStackView,
-    NSTextDelegate, NSTextField, NSTextView, NSTextViewDelegate, NSView, NSVisualEffectView,
+    NSImageSymbolConfiguration, NSLayoutConstraint, NSMenu, NSMenuItem, NSPopUpButton,
+    NSScrollView, NSStackView, NSTextDelegate, NSTextField, NSTextView, NSTextViewDelegate, NSView,
+    NSVisualEffectView,
 };
 use objc2_foundation::{
     NSArray, NSNotification, NSNumber, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize,
@@ -99,6 +100,8 @@ const CHAT_LANG_MARKER: &str = "/*LANG*/";
 /// Separates the agent and space id in a new-chat menu item's represented value.
 const NEW_CHAT_SEPARATOR: char = '\u{1f}';
 
+mod swift;
+
 #[derive(Default)]
 pub(crate) struct ChatPanelIvars {
     root: OnceCell<Retained<NSVisualEffectView>>,
@@ -109,6 +112,9 @@ pub(crate) struct ChatPanelIvars {
     send: OnceCell<Retained<NSButton>>,
     /// Lists the window's hidden tabs; shown only while there are any.
     hidden_tabs: OnceCell<Retained<IconButton>>,
+    /// Set instead of the AppKit header and input box when they are drawn in Swift.
+    swift: OnceCell<swift::Parts>,
+    hidden_tab_count: Cell<usize>,
     attach: OnceCell<Retained<IconButton>>,
     chips: OnceCell<Retained<NSStackView>>,
     /// Tab keys to attach to the next message.
@@ -453,6 +459,9 @@ impl ChatPanel {
         ui::round_corners(&root, radius::PANEL);
         root.setAutoresizingMask(NSAutoresizingMaskOptions::ViewHeightSizable);
         root.setClipsToBounds(true);
+        if self.build_swift(&root) {
+            return;
+        }
 
         // Top: session picker, new chat and more actions.
         let popup =
@@ -517,30 +526,8 @@ impl ChatPanel {
         input_box.addSubview(&input_fill);
         input_box.setTranslatesAutoresizingMaskIntoConstraints(false);
         root.addSubview(&input_box);
-        let scroll = NSTextView::scrollableTextView(mtm);
-        scroll.setDrawsBackground(false);
-        scroll.setTranslatesAutoresizingMaskIntoConstraints(false);
-        let input = scroll
-            .documentView()
-            .and_then(|view| view.downcast::<NSTextView>().ok())
-            .expect("scrollableTextView holds an NSTextView");
-        input.setRichText(false);
-        input.setAllowsUndo(true);
-        input.setDrawsBackground(false);
-        input.setFont(Some(&NSFont::systemFontOfSize(NSFont::systemFontSize())));
-        input.setTextContainerInset(NSSize::new(0.0, INPUT_TEXT_INSET - 2.0));
-        // Writing Tools from the context menu only, without the floating button.
-        input.setWritingToolsBehavior(objc2_app_kit::NSWritingToolsBehavior::Limited);
-        input.setAccessibilityLabel(Some(&NSString::from_str(&tr!("agent-chat-message"))));
-        // The delegate is weak; WindowController keeps the ChatPanel alive until the window closes.
-        input.setDelegate(Some(ProtocolObject::from_ref(self)));
+        let (scroll, input, placeholder) = self.make_input();
         input_box.addSubview(&scroll);
-        let placeholder = NSTextField::labelWithString(
-            &NSString::from_str(&tr!("agent-chat-message-placeholder")),
-            mtm,
-        );
-        placeholder.setTextColor(Some(&NSColor::placeholderTextColor()));
-        placeholder.setTranslatesAutoresizingMaskIntoConstraints(false);
         input_box.addSubview(&placeholder);
         let send = secondary_symbol_button(
             mtm,
@@ -644,21 +631,6 @@ impl ChatPanel {
             input_box
                 .heightAnchor()
                 .constraintEqualToConstant(INPUT_HEIGHT),
-            scroll
-                .topAnchor()
-                .constraintEqualToAnchor_constant(&input_box.topAnchor(), 2.0),
-            // Text left edge = scroll view left edge + lineFragmentPadding (5 pt).
-            scroll.leadingAnchor().constraintEqualToAnchor_constant(
-                &input_box.leadingAnchor(),
-                INPUT_TEXT_INSET - 5.0,
-            ),
-            scroll
-                .trailingAnchor()
-                .constraintEqualToAnchor_constant(&input_box.trailingAnchor(), -4.0),
-            scroll.bottomAnchor().constraintEqualToAnchor_constant(
-                &input_box.bottomAnchor(),
-                -INPUT_BOTTOM_ROW_HEIGHT,
-            ),
             attach
                 .leadingAnchor()
                 .constraintEqualToAnchor_constant(&input_box.leadingAnchor(), 3.0),
@@ -674,22 +646,13 @@ impl ChatPanel {
             chips
                 .trailingAnchor()
                 .constraintLessThanOrEqualToAnchor_constant(&send.leadingAnchor(), -6.0),
-            // The label has a 2 pt inset before its text, so shift it left by that.
-            placeholder
-                .leadingAnchor()
-                .constraintEqualToAnchor_constant(
-                    &input_box.leadingAnchor(),
-                    INPUT_TEXT_INSET - 2.0,
-                ),
-            placeholder
-                .topAnchor()
-                .constraintEqualToAnchor_constant(&input_box.topAnchor(), INPUT_TEXT_INSET),
             send.trailingAnchor()
                 .constraintEqualToAnchor_constant(&input_box.trailingAnchor(), -7.0),
             send.bottomAnchor()
                 .constraintEqualToAnchor_constant(&input_box.bottomAnchor(), -7.0),
         ];
         NSLayoutConstraint::activateConstraints(&NSArray::from_retained_slice(&constraints));
+        place_input(&input_box, &scroll, &placeholder);
 
         let ivars = self.ivars();
         let _ = ivars.root.set(root);
@@ -702,6 +665,41 @@ impl ChatPanel {
         let _ = ivars.attach.set(attach);
         let _ = ivars.chips.set(chips);
         web_view.load_html(&chat_html(), None);
+    }
+
+    /// The message input and its placeholder, which go in the input box.
+    fn make_input(
+        &self,
+    ) -> (
+        Retained<NSScrollView>,
+        Retained<NSTextView>,
+        Retained<NSTextField>,
+    ) {
+        let mtm = self.mtm();
+        let scroll = NSTextView::scrollableTextView(mtm);
+        scroll.setDrawsBackground(false);
+        scroll.setTranslatesAutoresizingMaskIntoConstraints(false);
+        let input = scroll
+            .documentView()
+            .and_then(|view| view.downcast::<NSTextView>().ok())
+            .expect("scrollableTextView holds an NSTextView");
+        input.setRichText(false);
+        input.setAllowsUndo(true);
+        input.setDrawsBackground(false);
+        input.setFont(Some(&NSFont::systemFontOfSize(NSFont::systemFontSize())));
+        input.setTextContainerInset(NSSize::new(0.0, INPUT_TEXT_INSET - 2.0));
+        // Writing Tools from the context menu only, without the floating button.
+        input.setWritingToolsBehavior(objc2_app_kit::NSWritingToolsBehavior::Limited);
+        input.setAccessibilityLabel(Some(&NSString::from_str(&tr!("agent-chat-message"))));
+        // The delegate is weak; WindowController keeps the ChatPanel alive until the window closes.
+        input.setDelegate(Some(ProtocolObject::from_ref(self)));
+        let placeholder = NSTextField::labelWithString(
+            &NSString::from_str(&tr!("agent-chat-message-placeholder")),
+            mtm,
+        );
+        placeholder.setTextColor(Some(&NSColor::placeholderTextColor()));
+        placeholder.setTranslatesAutoresizingMaskIntoConstraints(false);
+        (scroll, input, placeholder)
     }
 
     /// Sends, or stops while a reply is in progress.
@@ -810,15 +808,17 @@ impl ChatPanel {
 
     /// Rebuilds the attached-tab row, dropping closed tabs.
     fn refresh_chips(&self) {
-        let Some(chips) = self.ivars().chips.get() else {
-            return;
-        };
         let tabs: Vec<_> = all_controllers()
             .into_iter()
             .flat_map(|c| c.agent_tabs())
             .collect();
         let mut attached = self.ivars().attached.borrow_mut();
         attached.retain(|key| tabs.iter().any(|t| t.id.raw() == *key));
+        let Some(chips) = self.ivars().chips.get() else {
+            drop(attached);
+            self.update_swift_composer();
+            return;
+        };
         for view in chips.arrangedSubviews() {
             chips.removeArrangedSubview(&view);
             view.removeFromSuperview();
@@ -1094,8 +1094,16 @@ impl ChatPanel {
 
     fn refresh_sessions(&self) {
         let Some(popup) = self.ivars().popup.get() else {
+            self.update_swift_header();
             return;
         };
+        popup.setMenu(Some(&self.session_menu()));
+        let tag = self.ivars().session.get().map_or(0, SessionId::tag);
+        popup.selectItemWithTag(tag);
+    }
+
+    /// The conversations of all spaces, grouped by space.
+    fn session_menu(&self) -> Retained<NSMenu> {
         let mtm = self.mtm();
         let menu = NSMenu::new(mtm);
         let sessions = agent::sessions();
@@ -1116,11 +1124,7 @@ impl ChatPanel {
                 mtm,
             ));
             for session in in_space.into_iter().rev() {
-                let title = if session.kind == AgentKind::External && session.title.is_empty() {
-                    tr!("agent-chat-external-session")
-                } else {
-                    session_title(&session.title)
-                };
+                let title = menu_title(session.kind, &session.title);
                 let item = menu_item(mtm, &title, Some(sel!(selectSession:)), "");
                 item.set_target_action(self, sel!(selectSession:));
                 item.setTag(session.id.tag());
@@ -1131,9 +1135,7 @@ impl ChatPanel {
                 menu.addItem(&item);
             }
         }
-        popup.setMenu(Some(&menu));
-        let tag = current.map_or(0, SessionId::tag);
-        popup.selectItemWithTag(tag);
+        menu
     }
 
     /// Per space, choose an agent.
@@ -1390,6 +1392,7 @@ impl ChatPanel {
             };
             send.setContentTintColor(Some(&color));
         }
+        self.update_swift_composer();
         if ivars.loaded.get() {
             self.run_script(&format!("noctis.setBusy({busy})"));
         }
@@ -1426,6 +1429,15 @@ impl ChatPanel {
     }
 }
 
+/// A conversation's title in the picker.
+fn menu_title(kind: AgentKind, title: &str) -> String {
+    if kind == AgentKind::External && title.is_empty() {
+        tr!("agent-chat-external-session")
+    } else {
+        session_title(title)
+    }
+}
+
 /// Truncates long titles; empty becomes the new-chat placeholder title.
 fn session_title(title: &str) -> String {
     let title = title.lines().next().unwrap_or_default().trim();
@@ -1452,6 +1464,33 @@ fn copy_to_pasteboard(text: &str) {
     // SAFETY: Reads an immutable AppKit-defined constant.
     let kind = unsafe { objc2_app_kit::NSPasteboardTypeString };
     pasteboard.setString_forType(&NSString::from_str(text), kind);
+}
+
+/// Places the message input and its placeholder in `input_box`, above its bottom row.
+fn place_input(input_box: &NSView, scroll: &NSScrollView, placeholder: &NSTextField) {
+    let constraints = [
+        scroll
+            .topAnchor()
+            .constraintEqualToAnchor_constant(&input_box.topAnchor(), 2.0),
+        // Text left edge = scroll view left edge + lineFragmentPadding (5 pt).
+        scroll
+            .leadingAnchor()
+            .constraintEqualToAnchor_constant(&input_box.leadingAnchor(), INPUT_TEXT_INSET - 5.0),
+        scroll
+            .trailingAnchor()
+            .constraintEqualToAnchor_constant(&input_box.trailingAnchor(), -4.0),
+        scroll
+            .bottomAnchor()
+            .constraintEqualToAnchor_constant(&input_box.bottomAnchor(), -INPUT_BOTTOM_ROW_HEIGHT),
+        // The label has a 2 pt inset before its text, so shift it left by that.
+        placeholder
+            .leadingAnchor()
+            .constraintEqualToAnchor_constant(&input_box.leadingAnchor(), INPUT_TEXT_INSET - 2.0),
+        placeholder
+            .topAnchor()
+            .constraintEqualToAnchor_constant(&input_box.topAnchor(), INPUT_TEXT_INSET),
+    ];
+    NSLayoutConstraint::activateConstraints(&NSArray::from_retained_slice(&constraints));
 }
 
 fn separator(mtm: MainThreadMarker) -> Retained<NSBox> {
@@ -1756,7 +1795,9 @@ impl ChatPanel {
     }
 
     fn refresh_hidden_tabs(&self, count: usize) {
+        self.ivars().hidden_tab_count.set(count);
         let Some(button) = self.ivars().hidden_tabs.get() else {
+            self.update_swift_header();
             return;
         };
         button.setHidden(count == 0);
