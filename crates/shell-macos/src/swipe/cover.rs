@@ -99,7 +99,9 @@ thread_local! {
 }
 
 pub(super) fn notify(web_view: &WKWebView, event: &Event) {
-    let update = STATE.with_borrow_mut(|state| {
+    // A link preview dropped while the thread's locals are destroyed at exit has nothing to undo.
+    let Ok(update) = STATE.try_with(|state| {
+        let state = &mut *state.borrow_mut();
         state.swipes.retain(|s| s.web_view.load().is_some());
         let index = state.swipes.iter().position(|s| {
             s.web_view
@@ -127,7 +129,9 @@ pub(super) fn notify(web_view: &WKWebView, event: &Event) {
         let swipe = &mut state.swipes[index];
         swipe.gesture = gesture;
         (!swipe.waiting).then_some((swipe.id, gesture))
-    });
+    }) else {
+        return;
+    };
     let Some((id, gesture)) = update else {
         return;
     };

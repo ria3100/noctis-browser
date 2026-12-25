@@ -220,8 +220,11 @@ pub(super) fn forget_all() {
     });
 }
 
+/// Also runs from drops while the thread's locals are destroyed at exit, when there is nothing
+/// left to forget.
 fn forget(web_view: &WKWebView) {
-    STATE.with_borrow_mut(|state| {
+    let _ = STATE.try_with(|state| {
+        let state = &mut *state.borrow_mut();
         let Some(owner) = state.owner(web_view) else {
             return;
         };

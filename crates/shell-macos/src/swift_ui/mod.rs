@@ -173,9 +173,16 @@ pub(crate) fn close_view(view: ViewId) {
     enqueue(Queued::Closed(view));
 }
 
+/// While the thread's locals are destroyed at exit, views and windows freed then still close their
+/// views here; `item` is dropped, as no later turn would run it.
 fn enqueue(item: Queued) {
-    QUEUE.with_borrow_mut(|queue| queue.push_back(item));
-    if !DRAIN_SCHEDULED.replace(true) {
+    if QUEUE
+        .try_with(|queue| queue.borrow_mut().push_back(item))
+        .is_err()
+    {
+        return;
+    }
+    if DRAIN_SCHEDULED.try_with(|scheduled| !scheduled.replace(true)) == Ok(true) {
         schedule_drain();
     }
 }
@@ -921,6 +928,26 @@ mod tests {
         noctis_ui_view_closed(view.0);
         drain();
         assert_eq!(*answers.borrow(), vec![Some(1)]);
+    }
+
+    #[test]
+    fn closing_a_view_after_the_queue_is_destroyed_does_nothing() {
+        struct ClosesOnDrop;
+        impl Drop for ClosesOnDrop {
+            fn drop(&mut self) {
+                close_view(ViewId(1));
+                noctis_ui_view_closed(2);
+            }
+        }
+        thread_local! {
+            static CLOSES: ClosesOnDrop = const { ClosesOnDrop };
+        }
+        // Thread locals are destroyed in the reverse order of first use, so the queue goes first.
+        let thread = std::thread::spawn(|| {
+            CLOSES.with(|_| {});
+            close_view(ViewId(3));
+        });
+        assert!(thread.join().is_ok());
     }
 
     #[test]
