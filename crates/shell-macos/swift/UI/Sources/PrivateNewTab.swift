@@ -51,7 +51,7 @@ struct PrivateNewTabView: View {
                     .opacity(model.row.compact ? 0 : 1)
             }
             .foregroundStyle(ColorRole.secondaryText)
-            .sidebarInk()
+            .materialInk()
             .clipped()
             .background {
                 if model.hovered {
