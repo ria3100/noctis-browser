@@ -376,6 +376,7 @@ fn perform(mtm: MainThreadMarker, controller: &WindowController, action: Action)
         | Action::Peek { .. }
         | Action::Explain { .. }
         | Action::TerminalStrip { .. }
+        | Action::Sidebar { .. }
         | Action::Run { .. }
         | Action::Answer { .. }
         | Action::Ping { .. }

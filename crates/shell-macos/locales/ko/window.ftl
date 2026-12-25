@@ -127,3 +127,4 @@ screenshot-file-name = 스크린샷 { $date } { $time }
 window-search-field-clear = 지우기
 window-row-label = { $title }{ ", " }{ $detail }
 window-ok = 확인
+window-sheet-lines-count = 총 { $count }개 – 스크롤하여 나머지 보기

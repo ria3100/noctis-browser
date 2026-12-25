@@ -127,3 +127,4 @@ screenshot-file-name = 截屏 { $date } { $time }
 window-search-field-clear = 清除
 window-row-label = { $title }，{ $detail }
 window-ok = 好
+window-sheet-lines-count = 共 { $count } 项，滚动查看其余内容

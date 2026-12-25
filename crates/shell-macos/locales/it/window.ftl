@@ -127,3 +127,7 @@ screenshot-file-name = Istantanea { $date } alle { $time }
 window-search-field-clear = Cancella
 window-row-label = { $title }{ ", " }{ $detail }
 window-ok = OK
+window-sheet-lines-count = { $count ->
+    [one] { $count } elemento in totale; scorri per vedere il resto
+   *[other] { $count } elementi in totale; scorri per vedere il resto
+}

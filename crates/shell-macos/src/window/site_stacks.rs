@@ -402,6 +402,18 @@ impl WindowController {
             .map(|h| h.chevron.clone())
     }
 
+    /// Collapses or expands the site group of `host` in `space`, in this window.
+    pub(crate) fn toggle_stack(&self, space: SpaceId, host: String) {
+        {
+            let mut stacks = self.ivars().site_stacks.borrow_mut();
+            let key = (space, host);
+            if !stacks.collapsed.remove(&key) {
+                stacks.collapsed.insert(key);
+            }
+        }
+        self.refresh_tab_list();
+    }
+
     /// Called for headers that are not folder headers; returns true if a group was found.
     pub(crate) fn toggle_stack_of_header(&self, view: &FolderHeaderView) -> bool {
         let key = {
@@ -412,16 +424,10 @@ impl WindowController {
                 .find(|h| is_same_object(&*h.view, view))
                 .map(|h| (h.space.clone(), h.host.clone()))
         };
-        let Some(key) = key else {
+        let Some((space, host)) = key else {
             return false;
         };
-        {
-            let mut stacks = self.ivars().site_stacks.borrow_mut();
-            if !stacks.collapsed.remove(&key) {
-                stacks.collapsed.insert(key);
-            }
-        }
-        self.refresh_tab_list();
+        self.toggle_stack(space, host);
         true
     }
 
@@ -637,6 +643,23 @@ impl WindowController {
         ] {
             constraint.setActive(true);
         }
+        let menu = self.stack_menu(space, host);
+        // SAFETY: Only sets the header view's context menu, which the view retains.
+        unsafe { view.setMenu(Some(&menu)) };
+        StackHeader {
+            space: space.clone(),
+            host: host.to_owned(),
+            view,
+            icon,
+            title,
+            count,
+            chevron,
+        }
+    }
+
+    /// The menu of a site group's header.
+    pub(crate) fn stack_menu(&self, space: &SpaceId, host: &str) -> Retained<NSMenu> {
+        let mtm = self.mtm();
         let menu = NSMenu::new(mtm);
         let groups = [
             vec![
@@ -659,17 +682,7 @@ impl WindowController {
                 menu.addItem(&item);
             }
         }
-        // SAFETY: Only sets the header view's context menu, which the view retains.
-        unsafe { view.setMenu(Some(&menu)) };
-        StackHeader {
-            space: space.clone(),
-            host: host.to_owned(),
-            view,
-            icon,
-            title,
-            count,
-            chevron,
-        }
+        menu
     }
 }
 

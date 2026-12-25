@@ -551,6 +551,9 @@ contract! {
         checkbox: Option<String>,
         items: Vec<SheetItem>,
         focus_field: u32,
+        /// The most height the sheet may take: its parent's, or the screen's; the list of
+        /// `lines` grows until the sheet reaches it.
+        room: f64,
         /// Shown beside the title (an extension's icon), as base64 PNG.
         icon: Option<String>,
     }
@@ -564,6 +567,47 @@ contract! {
         /// Room for another shortcut.
         can_add: bool,
         closed: Vec<NewTabClosedTab>,
+    }
+
+    /// One tab row of the sidebar.
+    struct SidebarTab {
+        id: u64,
+        /// The title, without the site group's name when it is in one.
+        label: String,
+        active: bool,
+        /// The key of its favicon in `SidebarIcon`s sent so far; 0 for the default icon.
+        icon: u64,
+        pinned: bool,
+        /// An agent operates it or its conversation is working: shows the blinking dot.
+        busy: bool,
+        muted: bool,
+        playing: bool,
+        /// The favicon's leading inset (tabs in folders and site groups are indented).
+        indent: f64,
+    }
+
+    /// A favicon, sent once; rows refer to it by `key`.
+    struct SidebarIcon {
+        key: u64,
+        /// 32 pixels wide, as base64 PNG.
+        png: String,
+    }
+
+    /// What the sidebar's list shows: its rows in order, and the content of each tab row.
+    struct SidebarSnapshot {
+        seq: u64,
+        rows: Vec<SidebarRow>,
+        tabs: Vec<SidebarTab>,
+        /// Favicons not sent before. A full snapshot is followed by dropping keys no row uses.
+        icons: Vec<SidebarIcon>,
+        compact: bool,
+    }
+
+    /// Tab rows whose content changed; the rows and their order did not.
+    struct SidebarTabsChange {
+        seq: u64,
+        tabs: Vec<SidebarTab>,
+        icons: Vec<SidebarIcon>,
     }
 
     struct PermissionDefaultRow {
@@ -861,8 +905,16 @@ contract! {
     /// A control of a sheet's form, in order.
     enum SheetItem {
         /// A text field; `label` is what VoiceOver reads, and shown above it with `titled`;
-        /// `secure` hides the text.
-        Field { label: String, text: String, placeholder: String, secure: bool, titled: bool },
+        /// `secure` hides the text; `autofill` is what the system may fill in ("username",
+        /// "password", or "" for nothing).
+        Field {
+            label: String,
+            text: String,
+            placeholder: String,
+            secure: bool,
+            titled: bool,
+            autofill: String,
+        },
         /// A pop-up menu; `label` is what VoiceOver reads, and shown beside it with `titled`.
         Choice { label: String, options: Vec<String>, selected: u32, titled: bool },
         Toggle { title: String, on: bool },
@@ -1058,6 +1110,114 @@ contract! {
         ReopenClosedTab { closed: u64 },
     }
 
+    /// A row of the sidebar's list. Hidden rows (in a collapsed space, folder or group) are sent
+    /// too, so opening them can animate.
+    ///
+    /// A space header: `initial` is the name's first character, shown in the compact sidebar
+    /// with `mark` beside it; `collapsible` when clicking collapses it (one of several spaces the
+    /// all-spaces view lists); `current` names the current space of the all-spaces view in
+    /// brighter text; `dot` is the terminal dot beside the name; `gap` is the space above it;
+    /// `profile` is the profile it belongs to, among whose spaces a collapsible header can be
+    /// dragged.
+    /// A group's `icon` is its first tab's favicon key. A tab's `split` is 1 for the left tab of
+    /// the Split View pair, 2 for the right one, else 0. A New Tab row's `space` is empty for a
+    /// private window's top row.
+    enum SidebarRow {
+        Space {
+            space: String,
+            name: String,
+            initial: String,
+            collapsible: bool,
+            collapsed: bool,
+            current: bool,
+            dot: SidebarDot,
+            mark: SidebarDot,
+            hidden: bool,
+            gap: f64,
+            profile: String,
+        },
+        Folder { space: String, folder: String, name: String, collapsed: bool, hidden: bool },
+        Group {
+            space: String,
+            host: String,
+            name: String,
+            count: u32,
+            icon: u64,
+            collapsed: bool,
+            hidden: bool,
+        },
+        Tab { id: u64, hidden: bool, split: u32 },
+        NewTab { space: String, name: String, hidden: bool },
+    }
+
+    /// What Rust sends the sidebar's list after it is made.
+    /// The slides: while a space swipe follows the fingers, the lists of the spaces before and
+    /// after the current one are drawn `width` to its left and right and move with it, `offset`
+    /// to the right of its place. When the fingers lift the list goes from `from` to `to`; with
+    /// `old` (the list before) the space switched, so `old` moves from `from` to `to` while the
+    /// new list comes in from where its image was. A short slide, when the space changes from a
+    /// dot, a menu or the keyboard, moves `old` by `distance` toward `sign` as it fades out, while
+    /// the new list fades in from the other side.
+    enum SidebarUpdate {
+        Full { snapshot: SidebarSnapshot },
+        Tabs { change: SidebarTabsChange },
+        SlideBegin { previous: Option<SidebarSnapshot>, next: Option<SidebarSnapshot>, width: f64 },
+        SlideMove { offset: f64 },
+        SlideSettle { from: f64, to: f64, old: Option<SidebarSnapshot>, duration: f64 },
+        SlideShort { old: SidebarSnapshot, sign: f64, distance: f64, duration: f64 },
+        SlideEnd,
+    }
+
+    enum SidebarDot {
+        None,
+        Busy,
+        Attention,
+        Unread,
+    }
+
+    /// What a right-click or VoiceOver's Show Menu was on.
+    enum SidebarTarget {
+        Tab { id: u64 },
+        Space { space: String },
+        Folder { space: String, folder: String },
+        Group { space: String, host: String },
+        NewTab { space: String },
+        /// Empty space in the list.
+        List,
+    }
+
+    enum SidebarAction {
+        /// Pressed (on mouse down) or chosen with VoiceOver.
+        SelectTab { id: u64 },
+        CloseTab { id: u64 },
+        UnpinTab { id: u64 },
+        ToggleMute { id: u64 },
+        ToggleSpace { space: String },
+        ToggleFolder { space: String, folder: String },
+        ToggleGroup { space: String, host: String },
+        NewTab { space: String },
+        /// Opens the menu of `target` at `x`, `y` in the list (top-left origin).
+        Menu { target: SidebarTarget, x: f64, y: f64 },
+        /// Moves the dragged tab to `target` while the drag goes on.
+        MoveTab { id: u64, target: SidebarDrop },
+        /// The dragged tab is outside the list, at `x`, `y` in the window (bottom-left origin):
+        /// over a page edge it can form a Split View with the tab shown before the drag.
+        DragTabOutside { id: u64, x: f64, y: f64 },
+        /// The drag ended: `merge` (0 for none) is the row it was dropped onto the middle of;
+        /// `outside` says it ended outside the list, at `x`, `y` in the window.
+        DropTab { id: u64, merge: u64, outside: bool, x: f64, y: f64 },
+        /// Moves `space` to `position` among its profile's spaces, if they are still `order`.
+        MoveSpace { space: String, position: u32, order: Vec<String> },
+    }
+
+    /// Where a dragged tab moves: before or after another tab's row (whichever side it came from),
+    /// to the top of a folder, or to the end of its space.
+    enum SidebarDrop {
+        Row { id: u64 },
+        Folder { folder: String },
+        End,
+    }
+
     /// What the user did in a Swift screen.
     enum Action {
         SelectSettingsPane { pane: SettingsPane },
@@ -1146,6 +1306,8 @@ contract! {
         TerminalStrip { action: TerminalStripAction },
         /// An action of the command palette.
         Palette { action: PaletteAction },
+        /// An action of a window's sidebar.
+        Sidebar { action: SidebarAction },
         Run { command: Command },
         /// The answer to a request: the chosen button, and a value for each item of its form
         /// (a field's text, a choice's index, "1" or "0" for a checkbox, "" for a heading).

@@ -50,7 +50,7 @@ fn login_confirmation(host: &str, message: String, user: String) -> Confirmation
         tr!("privacy-cancel"),
     )
     .message(message)
-    .field(
+    .user_name_field(
         tr!("privacy-login-user-name"),
         user,
         tr!("privacy-login-user-name"),
@@ -710,6 +710,8 @@ mod tests {
         assert_eq!(empty.kind, Kind::Plain);
         assert_eq!(empty.fields().len(), 2);
         assert!(!empty.fields()[0].secure && empty.fields()[1].secure);
+        assert_eq!(empty.fields()[0].autofill, crate::sheet::Autofill::UserName);
+        assert_eq!(empty.fields()[1].autofill, crate::sheet::Autofill::Password);
         assert_eq!(empty.focus_field, 0);
         let known = login_confirmation("intranet.example.com", String::new(), "ria".into());
         assert_eq!(known.fields()[0].text, "ria");

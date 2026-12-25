@@ -13,8 +13,8 @@ private let checkedFlag: UInt32 = 256
 enum SheetLayout {
     static let width: CGFloat = 420
     static let icon: CGFloat = 48
-    /// The list of what a sheet applies to scrolls beyond this height.
-    static let linesHeight: CGFloat = 220
+    /// The list is never cut shorter than this.
+    static let linesMinHeight: CGFloat = 120
 }
 
 /// The state of one confirmation sheet: answered at most once.
@@ -23,6 +23,8 @@ final class SheetModel: ObservableObject {
     let sheet: Sheet
     let rust: RustBridge
     @Published var checked = false
+    /// The list's height limit, set when the whole list does not fit in the sheet's room.
+    @Published var linesLimit: CGFloat?
     /// A value for each item of the form (see `Action.answer`).
     @Published var values: [String]
     let icon: NSImage?
@@ -33,7 +35,7 @@ final class SheetModel: ObservableObject {
         self.rust = rust
         values = sheet.items.map { item in
             switch item {
-            case let .field(_, text, _, _, _): text
+            case let .field(_, text, _, _, _, _): text
             case let .choice(_, _, selected, _): String(selected)
             case let .toggle(_, on): on ? "1" : "0"
             case .heading: ""
@@ -51,11 +53,14 @@ final class SheetModel: ObservableObject {
 }
 
 /// The sheet's window. Return, Enter and Esc press the buttons Rust chose for them, whatever has
-/// focus (except while an input method is composing text in the field), and keys pressed before
-/// the sheet appeared are dropped.
+/// focus (except while an input method is composing text in the field). Keys pressed before the
+/// sheet could take them (it became key) are dropped, and a held-down Return, Enter or Esc presses
+/// nothing, so a Return typed into the page does not answer a dialog that appears meanwhile.
+/// Other keys repeat as usual in the fields.
 final class SheetWindow: NSPanel {
     private let model: SheetModel
-    private let shownAt = ProcessInfo.processInfo.systemUptime
+    /// When the sheet first became key; until then every key is dropped.
+    private var shownAt = TimeInterval.infinity
     private let host: SwiftScreenHost<SheetModel, AnyView>
 
     init(model: SheetModel, host: SwiftScreenHost<SheetModel, AnyView>) {
@@ -79,6 +84,11 @@ final class SheetWindow: NSPanel {
 
     override var canBecomeKey: Bool { true }
 
+    override func becomeKey() {
+        super.becomeKey()
+        if shownAt == .infinity { shownAt = ProcessInfo.processInfo.systemUptime }
+    }
+
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown {
             if event.timestamp < shownAt { return }
@@ -88,10 +98,10 @@ final class SheetWindow: NSPanel {
             }
             switch event.keyCode {
             case KeyCode.returnKey, KeyCode.enter:
-                if let button = model.sheet.keys.onReturn { model.press(button) }
+                if !event.isARepeat, let button = model.sheet.keys.onReturn { model.press(button) }
                 return
             case KeyCode.escape:
-                model.press(model.sheet.keys.onEscape)
+                if !event.isARepeat { model.press(model.sheet.keys.onEscape) }
                 return
             default:
                 break
@@ -160,6 +170,7 @@ struct SheetScreen: View {
             }
             if !sheet.lines.isEmpty {
                 lines
+                linesCount
             }
             ForEach(Array(sheet.items.enumerated()), id: \.offset) { index, item in
                 formItem(item, value: $model.values[index])
@@ -199,10 +210,21 @@ struct SheetScreen: View {
             .padding(Spacing.standard)
         }
         .scrollIndicators(.visible)
+        .scrollIndicatorsFlash(onAppear: true)
         .fadingScrollEdges(length: Spacing.section)
-        .frame(maxHeight: SheetLayout.linesHeight)
+        .frame(maxHeight: model.linesLimit ?? .infinity)
         .fixedSize(horizontal: false, vertical: true)
         .surface(.field, in: .rounded(Radius.row))
+    }
+
+    /// Under a list cut short: how many items it has, and that it scrolls.
+    @ViewBuilder
+    private var linesCount: some View {
+        if model.linesLimit != nil {
+            Text(L10n.windowSheetLinesCount(count: sheet.lines.count))
+                .textRole(.caption)
+                .foregroundStyle(ColorRole.secondaryText)
+        }
     }
 
     /// The button Return presses looks like the default one; a destructive one never does.
@@ -213,16 +235,21 @@ struct SheetScreen: View {
     @ViewBuilder
     private func formItem(_ item: SheetItem, value: Binding<String>) -> some View {
         switch item {
-        case let .field(label, _, placeholder, secure, titled):
+        case let .field(label, _, placeholder, secure, titled, autofill):
+            let contentType: NSTextContentType? = switch autofill {
+            case "username": .username
+            case "password": .password
+            default: nil
+            }
             if titled {
                 VStack(alignment: .leading, spacing: Spacing.small) {
                     Text(label)
                         .textRole(.body)
                         .accessibilityHidden(true)
-                    InputField(label, text: value, placeholder: placeholder, secure: secure)
+                    InputField(label, text: value, placeholder: placeholder, secure: secure, contentType: contentType)
                 }
             } else {
-                InputField(label, text: value, placeholder: placeholder, secure: secure)
+                InputField(label, text: value, placeholder: placeholder, secure: secure, contentType: contentType)
             }
         case let .choice(label, options, _, titled):
             let picker = Picker(label, selection: Binding { Int(value.wrappedValue) ?? 0 } set: { value.wrappedValue = String($0) }) {
@@ -255,10 +282,33 @@ struct SheetScreen: View {
 
 /// Makes the window of a confirmation sheet for view `view` from a JSON `Sheet`; returns a +1
 /// retained NSWindow, or null if the sheet cannot be read.
+/// The list's height limit: none if the sheet fits in its room with the list whole, else what
+/// leaves the rest of the sheet in the room (not below `linesMinHeight`).
+@MainActor
+private func linesLimit(for sheet: Sheet) -> CGFloat? {
+    guard !sheet.lines.isEmpty else { return nil }
+    let room = CGFloat(sheet.room)
+    let whole = sheetHeight(sheet, linesLimit: nil)
+    guard whole > room else { return nil }
+    // The rest of the sheet: measured with the list at its least, and the count shown.
+    let rest = sheetHeight(sheet, linesLimit: 0)
+    return max(SheetLayout.linesMinHeight, room - rest)
+}
+
+/// The height of `sheet` drawn on its own, which sends nothing.
+@MainActor
+private func sheetHeight(_ sheet: Sheet, linesLimit: CGFloat?) -> CGFloat {
+    let model = SheetModel(sheet: sheet, rust: RustBridge(view: 0))
+    model.linesLimit = linesLimit
+    let controller = NSHostingController(rootView: SheetScreen(model: model))
+    return controller.sizeThatFits(in: CGSize(width: SheetLayout.width, height: .greatestFiniteMagnitude)).height
+}
+
 @_cdecl("noctis_ui_sheet_window")
 public func noctisUISheetWindow(_ view: UInt64, _ json: UnsafePointer<UInt8>?, _ len: Int) -> UnsafeMutableRawPointer? {
     guard let sheet = decode(Sheet.self, json, len) else { return nil }
     let model = SheetModel(sheet: sheet, rust: RustBridge(view: view))
+    model.linesLimit = linesLimit(for: sheet)
     let host = SwiftScreenHost(viewID: view, model: model, rebuildsOnAppearance: false, apply: { _, _, _ in }, content: {
         AnyView(SheetScreen(model: $0).accessibilityPreview(debugAccessibility))
     })

@@ -57,6 +57,7 @@ pub(crate) mod settings_window;
 mod sidebar;
 mod sidebar_hover;
 mod sidebar_order;
+mod sidebar_swift;
 mod sidebar_widgets;
 pub(crate) mod site_info;
 pub(crate) mod site_permissions_settings;
@@ -506,6 +507,8 @@ pub(crate) struct Ivars {
     snapshots: snapshot::Sequence,
     /// What the tab list last drew.
     sidebar_shown: RefCell<Option<sidebar::SidebarShown>>,
+    /// The tab list drawn in Swift, when the Swift UI is on.
+    sidebar_swift: OnceCell<sidebar_swift::SidebarSwift>,
     /// What the window title and the address bar's buttons last showed.
     toolbar_shown: RefCell<Option<toolbar_state::ToolbarShown>>,
     /// What the address suggestions last showed.
@@ -1647,17 +1650,7 @@ define_class!(
             let Some(id) = TabId::from_tag(sender.tag()) else {
                 return;
             };
-            let web_view = self
-                .ivars()
-                .tabs
-                .borrow()
-                .iter()
-                .find(|t| t.id == id)
-                .map(|t| t.web_view.clone());
-            if let Some(web_view) = web_view {
-                set_muted(&web_view, !is_muted(&web_view));
-                self.refresh_tab_list();
-            }
+            self.toggle_mute(id);
         }
 
         #[unsafe(method(togglePictureInPicture:))]
