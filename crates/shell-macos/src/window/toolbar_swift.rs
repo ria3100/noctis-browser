@@ -10,6 +10,7 @@ use std::cell::{Cell, OnceCell, RefCell};
 
 use objc2::rc::{Retained, Weak};
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
+use objc2_app_kit::NSResponder;
 use objc2_app_kit::{NSMenu, NSTextField, NSToolbarItem, NSView};
 use objc2_foundation::{NSObject, NSPoint, NSRect, NSSize, NSString};
 
@@ -70,10 +71,31 @@ pub(crate) struct ToolbarSwift {
     address: OnceCell<SwiftView>,
     address_shown: RefCell<Option<AddressBar>>,
     /// Placed over the clicked button for menus and popovers.
-    anchor: OnceCell<Retained<NSView>>,
+    anchor: OnceCell<Retained<ToolbarAnchor>>,
     /// Whether Split View hides back, forward and reload.
     split: Cell<bool>,
 }
+
+define_class!(
+    /// Marks where a menu or popover opens over a Swift button. It takes no clicks and is not an
+    /// accessibility element, so it can stay in place after the menu closes.
+    #[unsafe(super(NSView, NSResponder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "NoctisToolbarAnchor"]
+    struct ToolbarAnchor;
+
+    impl ToolbarAnchor {
+        #[unsafe(method_id(hitTest:))]
+        fn hit_test(&self, _point: NSPoint) -> Option<Retained<NSView>> {
+            None
+        }
+
+        #[unsafe(method(isAccessibilityElement))]
+        fn is_accessibility_element(&self) -> bool {
+            false
+        }
+    }
+);
 
 define_class!(
     /// Toolbar item hosting a Swift row; validating it refreshes back, forward and reload.
@@ -418,11 +440,10 @@ impl WindowController {
 
     /// An anchor view over `width` points from `x` in `host` (top-left origin).
     fn toolbar_anchor(&self, host: &NSView, x: f64, width: f64) -> Retained<NSView> {
-        let anchor = self
-            .ivars()
-            .toolbar_swift
-            .anchor
-            .get_or_init(|| NSView::new(self.mtm()));
+        let anchor = self.ivars().toolbar_swift.anchor.get_or_init(|| {
+            // SAFETY: Calls NSView's init.
+            unsafe { msg_send![ToolbarAnchor::alloc(self.mtm()), init] }
+        });
         anchor.removeFromSuperview();
         let height = host.bounds().size.height;
         anchor.setFrame(NSRect::new(
@@ -430,7 +451,7 @@ impl WindowController {
             NSSize::new(width, height),
         ));
         host.addSubview(anchor);
-        anchor.clone()
+        Retained::into_super(anchor.clone())
     }
 
     /// Sends this controller's action method `action` with no sender, as a menu item would.

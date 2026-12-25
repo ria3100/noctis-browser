@@ -166,6 +166,9 @@ final class ToolbarHostingView: NSHostingView<ToolbarView>, SnapshotReceiver {
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
+    /// Lives in the titlebar; a click presses a button rather than moving the window.
+    override var mouseDownCanMoveWindow: Bool { false }
+
     func receive(_ json: UnsafePointer<UInt8>?, _ len: Int) {
         guard let row = decode(ToolbarButtons.self, json, len) else { return }
         model.apply(row)
@@ -208,6 +211,13 @@ final class AddressBarModel {
 
     func apply(_ bar: AddressBar) {
         self.bar = bar
+        let ids = Set(currentIDs)
+        frames = frames.filter { ids.contains($0.key) }
+    }
+
+    /// The icons shown now.
+    var currentIDs: [String] {
+        (bar.security.map { [$0.id] } ?? []) + bar.buttons.map(\.id)
     }
 
     func press(_ icon: AddressIcon) {
@@ -319,6 +329,8 @@ final class AddressBarHostingView: NSHostingView<AddressBarView>, SnapshotReceiv
         noctis_ui_view_closed(viewID)
     }
 
+    override var mouseDownCanMoveWindow: Bool { false }
+
     /// Clicks in the empty space around the text, above or below it, go to the field, so the
     /// whole plate is clickable; the lock and the buttons keep theirs.
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -330,7 +342,7 @@ final class AddressBarHostingView: NSHostingView<AddressBarView>, SnapshotReceiv
         let local = convert(point, from: superview)
         guard bounds.contains(local) else { return hit }
         let text = field.convert(field.bounds, to: self)
-        let icons = model.frames.values.map { frame in
+        let icons = model.currentIDs.compactMap { model.frames[$0] }.map { frame in
             CGRect(x: frame.minX, y: isFlipped ? frame.minY : bounds.height - frame.maxY, width: frame.width, height: frame.height)
         }
         if icons.contains(where: { $0.insetBy(dx: -AddressLayout.gap / 2, dy: -bounds.height).contains(local) }) {
