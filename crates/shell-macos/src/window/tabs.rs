@@ -924,24 +924,22 @@ impl WindowController {
     pub(crate) fn refresh_active_tab_info(&self, address_text: AddressText) {
         self.refresh_new_tab_page();
         self.refresh_responsive_bar();
-        self.refresh_blocker_button();
-        self.refresh_translate_button();
-        self.refresh_password_button();
-        self.refresh_popup_button();
-        self.refresh_store_button();
+        if let Some(tab) = self.active_tab() {
+            self.check_page_language(tab);
+        }
         self.refresh_extension_site_mark();
         self.refresh_approval_bar();
         let Some(web_view) = self.active_web_view() else {
+            // The parts that don't need a page.
+            self.refresh_blocker_button();
+            self.refresh_translate_button();
+            self.refresh_password_button();
+            self.refresh_popup_button();
+            self.refresh_store_button();
             return;
         };
-        let title = web_view
-            .page_title()
-            .map(|t| t.to_string())
-            .filter(|t| !t.is_empty());
-        if let Some(window) = self.ivars().window.get() {
-            window.setTitle(&NSString::from_str(&crate::ui::display_text(
-                title.as_deref().unwrap_or(crate::app::APP_NAME),
-            )));
+        if let Some(snapshot) = self.toolbar_snapshot() {
+            self.draw_toolbar(self.ivars().snapshots.next(), snapshot);
         }
         if self.settings_visible() {
             self.show_settings_address();
@@ -950,8 +948,6 @@ impl WindowController {
         } else {
             self.show_page_address();
         }
-        self.refresh_bookmark_button();
-        self.refresh_security_button();
         self.refresh_split_address();
     }
 

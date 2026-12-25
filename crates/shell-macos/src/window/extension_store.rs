@@ -23,8 +23,18 @@ impl WindowController {
     }
 
     pub(crate) fn refresh_store_button(&self) {
+        let shown = self.store_button_shown();
+        self.draw_store_button(shown);
+        self.note_toolbar_drawn(|s| s.store = shown);
+    }
+
+    pub(super) fn store_button_shown(&self) -> bool {
+        self.active_store_id().is_some()
+    }
+
+    pub(super) fn draw_store_button(&self, shown: bool) {
         if let Some(button) = self.ivars().store_button.get() {
-            button.setHidden(self.active_store_id().is_none());
+            button.setHidden(!shown);
         }
     }
 

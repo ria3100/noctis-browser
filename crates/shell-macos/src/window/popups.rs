@@ -141,10 +141,19 @@ impl WindowController {
     }
 
     pub(crate) fn refresh_popup_button(&self) {
-        let Some(button) = self.ivars().popup_button.get() else {
-            return;
-        };
-        button.setHidden(self.active_blocked_popups().is_none() || self.settings_visible());
+        let shown = self.popup_button_shown();
+        self.draw_popup_button(shown);
+        self.note_toolbar_drawn(|s| s.popup = shown);
+    }
+
+    pub(super) fn popup_button_shown(&self) -> bool {
+        self.active_blocked_popups().is_some() && !self.settings_visible()
+    }
+
+    pub(super) fn draw_popup_button(&self, shown: bool) {
+        if let Some(button) = self.ivars().popup_button.get() {
+            button.setHidden(!shown);
+        }
     }
 
     pub(super) fn show_blocked_popups(&self, sender: &NSView) {

@@ -86,6 +86,7 @@ mod terminal_strip;
 pub(crate) mod terminals;
 mod toolbar;
 mod toolbar_button;
+mod toolbar_state;
 mod translation;
 pub(crate) mod user_activity;
 mod widget_drag;
@@ -500,6 +501,8 @@ pub(crate) struct Ivars {
     snapshots: snapshot::Sequence,
     /// What the tab list last drew.
     sidebar_shown: RefCell<Option<sidebar::SidebarShown>>,
+    /// What the window title and the address bar's buttons last showed.
+    toolbar_shown: RefCell<Option<toolbar_state::ToolbarShown>>,
     approval_bar: OnceCell<approval_bar::ApprovalBar>,
     copy_notice: OnceCell<copy_notice::CopyNotice>,
     /// Incremented per notice so an earlier timer does not hide a later one.

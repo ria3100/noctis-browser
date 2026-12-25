@@ -506,19 +506,21 @@ impl WindowController {
             .is_some_and(|f| is_same_object(&*f.field, control))
     }
 
-    pub(crate) fn refresh_security_button(&self) {
+    /// The lock's symbol and label, if shown (not while settings are shown).
+    pub(super) fn security_button_state(&self) -> Option<(&'static str, String)> {
+        self.active_web_view()
+            .filter(|_| !self.settings_visible())
+            .and_then(|web_view| security::symbol(security::state(&web_view)))
+    }
+
+    pub(super) fn draw_security_button(&self, symbol: Option<&(&'static str, String)>) {
         let Some((button, leading_plain, leading_with_icon)) = self.ivars().security_button.get()
         else {
             return;
         };
-        // No page lock while settings are shown.
-        let symbol = self
-            .active_web_view()
-            .filter(|_| !self.settings_visible())
-            .and_then(|web_view| security::symbol(security::state(&web_view)));
         if let Some((name, label)) = symbol {
-            button.setImage(symbol_image(name, &label).as_deref());
-            button.setToolTip(Some(&NSString::from_str(&label)));
+            button.setImage(symbol_image(name, label).as_deref());
+            button.setToolTip(Some(&NSString::from_str(label)));
             button.setHidden(false);
             leading_plain.setActive(false);
             leading_with_icon.setActive(true);
@@ -530,20 +532,45 @@ impl WindowController {
     }
 }
 
+/// The translate button: whether it is shown, and the page's translation.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct TranslateButton {
+    pub(super) shown: bool,
+    pub(super) translation: super::translation::Translation,
+}
+
+/// The shown ad blocking button: the site's domain and whether blocking is off there.
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct BlockerButton {
+    pub(super) domain: String,
+    pub(super) excepted: bool,
+}
+
 impl WindowController {
     /// Shown on web pages in another language than the user's, and while translating or
     /// translated (`page_language`).
     pub(crate) fn refresh_translate_button(&self) {
-        let Some(button) = self.ivars().translate_button.get() else {
-            return;
-        };
         if let Some(tab) = self.active_tab() {
             self.check_page_language(tab);
         }
+        let state = self.translate_button_state();
+        self.draw_translate_button(state);
+        self.note_toolbar_drawn(|shown| shown.translate = state);
+    }
+
+    pub(super) fn translate_button_state(&self) -> TranslateButton {
         let translation = self.active_translation();
         let shown = self.active_host().is_some()
             && !self.settings_visible()
             && super::page_language::shows_button(translation, self.active_page_language());
+        TranslateButton { shown, translation }
+    }
+
+    pub(super) fn draw_translate_button(&self, state: TranslateButton) {
+        let Some(button) = self.ivars().translate_button.get() else {
+            return;
+        };
+        let TranslateButton { shown, translation } = state;
         if button.isHidden() == shown {
             button.setHidden(!shown);
         }
@@ -566,9 +593,13 @@ impl WindowController {
     /// Shown on web pages where an ad was blocked (`ad_blocks`), and on sites where blocking is
     /// off so it can be turned back on; hidden when ad blocking can't apply.
     pub(crate) fn refresh_blocker_button(&self) {
-        let Some(button) = self.ivars().blocker_button.get() else {
-            return;
-        };
+        let state = self.blocker_button_state();
+        self.draw_blocker_button(state.as_ref());
+        self.note_toolbar_drawn(|shown| shown.blocker = state);
+    }
+
+    /// The site's domain and whether blocking is off there, if the button is shown.
+    pub(super) fn blocker_button_state(&self) -> Option<BlockerButton> {
         let host = self.active_host();
         let usable =
             crate::content_blocker::enabled() && host.is_some() && !self.settings_visible();
@@ -577,14 +608,25 @@ impl WindowController {
                 .is_some_and(|scope| crate::content_blocker::is_exception(&scope, host))
         });
         let shown = usable && (excepted || self.active_page_blocked_ads());
+        host.filter(|_| shown).map(|host| BlockerButton {
+            domain: crate::content_blocker::site_domain(&host),
+            excepted,
+        })
+    }
+
+    pub(super) fn draw_blocker_button(&self, state: Option<&BlockerButton>) {
+        let Some(button) = self.ivars().blocker_button.get() else {
+            return;
+        };
+        let shown = state.is_some();
         if button.isHidden() == shown {
             button.setHidden(!shown);
         }
-        let Some(host) = host.filter(|_| shown) else {
+        let Some(BlockerButton { domain, excepted }) = state else {
             return;
         };
-        let domain = crate::content_blocker::site_domain(&host);
-        let (symbol, tip) = if excepted {
+        let domain = domain.clone();
+        let (symbol, tip) = if *excepted {
             (
                 BLOCKER_OFF_SYMBOL,
                 tr!("window-blocker-off", domain = domain),

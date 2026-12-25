@@ -19,20 +19,31 @@ use crate::window::sidebar::default_favicon;
 impl WindowController {
     /// Updates the address bar star for whether the current page is bookmarked.
     pub(crate) fn refresh_bookmark_button(&self) {
-        let Some(button) = self.ivars().bookmark_button.get() else {
-            return;
-        };
+        let state = self.bookmark_button_state();
+        self.draw_bookmark_button(state);
+        self.note_toolbar_drawn(|s| s.bookmark = state);
+    }
+
+    /// Whether the page is bookmarked, if it can be.
+    pub(super) fn bookmark_button_state(&self) -> Option<bool> {
         let url = self
             .current_page()
             .map(|(url, _)| url)
-            .filter(|url| library::is_bookmarkable(url) && !self.settings_visible());
-        let Some(url) = url else {
+            .filter(|url| library::is_bookmarkable(url) && !self.settings_visible())?;
+        Some(
+            self.library_profile()
+                .is_some_and(|profile| library::is_bookmarked(&profile, &url)),
+        )
+    }
+
+    pub(super) fn draw_bookmark_button(&self, state: Option<bool>) {
+        let Some(button) = self.ivars().bookmark_button.get() else {
+            return;
+        };
+        let Some(bookmarked) = state else {
             button.setHidden(true);
             return;
         };
-        let bookmarked = self
-            .library_profile()
-            .is_some_and(|profile| library::is_bookmarked(&profile, &url));
         let (symbol, label) = if bookmarked {
             ("star.fill", tr!("sidebar-bookmark-remove"))
         } else {

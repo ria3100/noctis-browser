@@ -135,16 +135,23 @@ impl WindowController {
     }
 
     pub(crate) fn refresh_password_button(&self) {
-        let Some(button) = self.ivars().password_button.get() else {
-            return;
-        };
+        let shown = self.password_button_shown();
+        self.draw_password_button(shown);
+        self.note_toolbar_drawn(|s| s.password = shown);
+    }
+
+    pub(super) fn password_button_shown(&self) -> bool {
         let active = self.active_tab();
-        let found = self
-            .ivars()
+        self.ivars()
             .tabs
             .borrow()
             .iter()
-            .any(|t| Some(t.id) == active && t.has_password_field);
-        button.setHidden(!found);
+            .any(|t| Some(t.id) == active && t.has_password_field)
+    }
+
+    pub(super) fn draw_password_button(&self, shown: bool) {
+        if let Some(button) = self.ivars().password_button.get() {
+            button.setHidden(!shown);
+        }
     }
 }
