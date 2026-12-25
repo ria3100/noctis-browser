@@ -325,6 +325,14 @@ private struct FormsPage: View {
                     FormLinkRow("Put unused tabs to sleep", detail: "Behavior") {}
                     FormLinkRow("Open the agent", detail: "New Tab") {}
                 }
+                FormSection("An Installed Item  1.2", description: "Its own description, under a heading with its icon.", icon: Image(systemName: "puzzlepiece.extension")) {
+                    SettingsRow("Source", description: "Added from a file") {
+                        Button("Remove…") {}.buttonStyle(.destructive)
+                    }
+                    SettingsRow("Copy this line") {
+                        Text("NAME=value").codeText().textSelection(.enabled)
+                    }
+                }
             }
             GallerySection("Card with free content") {
                 Card(padded: true) {

@@ -24,23 +24,34 @@ public struct Card<Content: View>: View {
     }
 }
 
-/// A group's heading, with an optional description. It starts where the titles of the rows in the
-/// card below start.
+/// A group's heading, with an optional description and an icon (`Sizing.icon`) before it, as an
+/// installed item's picture. It starts where the titles of the rows in the card below start.
 public struct SectionHeader: View {
     let title: String
     let description: String?
+    let icon: Image?
 
-    public init(_ title: String, description: String? = nil) {
+    public init(_ title: String, description: String? = nil, icon: Image? = nil) {
         self.title = title
         self.description = description
+        self.icon = icon
     }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: Spacing.tight) {
-            Text(title)
-                .textRole(.body, weight: .semibold)
-                .foregroundStyle(ColorRole.text)
-                .accessibilityAddTraits(.isHeader)
+            HStack(spacing: Spacing.standard) {
+                if let icon {
+                    icon
+                        .resizable()
+                        .interpolation(.high)
+                        .frame(width: Sizing.icon, height: Sizing.icon)
+                        .accessibilityHidden(true)
+                }
+                Text(title)
+                    .textRole(.body, weight: .semibold)
+                    .foregroundStyle(ColorRole.text)
+                    .accessibilityAddTraits(.isHeader)
+            }
             if let description {
                 Text(description)
                     .textRole(.caption)
@@ -75,18 +86,20 @@ public struct FormTitle: View {
 public struct FormSection<Content: View>: View {
     let title: String?
     let description: String?
+    let icon: Image?
     let content: Content
 
-    public init(_ title: String?, description: String? = nil, @ViewBuilder content: () -> Content) {
+    public init(_ title: String?, description: String? = nil, icon: Image? = nil, @ViewBuilder content: () -> Content) {
         self.title = title
         self.description = description
+        self.icon = icon
         self.content = content()
     }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: Spacing.standard) {
             if let title {
-                SectionHeader(title, description: description)
+                SectionHeader(title, description: description, icon: icon)
             }
             Card {
                 Group(subviews: content) { rows in
