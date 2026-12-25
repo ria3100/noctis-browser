@@ -12,6 +12,7 @@ public struct InputField: View {
     let placeholder: String
     let error: String?
     let onSubmit: () -> Void
+    let onEndEditing: () -> Void
     @State private var focused = false
     @Environment(\.isEnabled) private var enabled
     @Environment(\.forcedInteraction) private var forced
@@ -20,12 +21,15 @@ public struct InputField: View {
     ///   - label: What VoiceOver reads; the visible label is the form row's.
     ///   - placeholder: Describes the content, not an instruction.
     ///   - error: What to change, shown below the field.
-    public init(_ label: String, text: Binding<String>, placeholder: String = "", error: String? = nil, onSubmit: @escaping () -> Void = {}) {
+    /// - Parameter onEndEditing: Called when the field loses focus, for fields that save then
+    ///   (form fields) as well as on Return.
+    public init(_ label: String, text: Binding<String>, placeholder: String = "", error: String? = nil, onSubmit: @escaping () -> Void = {}, onEndEditing: @escaping () -> Void = {}) {
         self.label = label
         _text = text
         self.placeholder = placeholder
         self.error = error
         self.onSubmit = onSubmit
+        self.onEndEditing = onEndEditing
     }
 
     public var body: some View {
@@ -41,7 +45,10 @@ public struct InputField: View {
                     onSubmit()
                     return true
                 },
-                onFocusChange: { focused = $0 }
+                onFocusChange: { isFocused in
+                    focused = isFocused
+                    if !isFocused { onEndEditing() }
+                }
             )
             .padding(.horizontal, Spacing.standard)
             .frame(height: Sizing.field)

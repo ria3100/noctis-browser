@@ -70,13 +70,14 @@ public struct FormTitle: View {
     }
 }
 
-/// A heading and a card of rows with lines between them, the unit forms are made of.
+/// A heading and a card of rows with lines between them, the unit forms are made of. A pane's
+/// first section may go without a heading.
 public struct FormSection<Content: View>: View {
-    let title: String
+    let title: String?
     let description: String?
     let content: Content
 
-    public init(_ title: String, description: String? = nil, @ViewBuilder content: () -> Content) {
+    public init(_ title: String?, description: String? = nil, @ViewBuilder content: () -> Content) {
         self.title = title
         self.description = description
         self.content = content()
@@ -84,7 +85,9 @@ public struct FormSection<Content: View>: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: Spacing.standard) {
-            SectionHeader(title, description: description)
+            if let title {
+                SectionHeader(title, description: description)
+            }
             Card {
                 Group(subviews: content) { rows in
                     VStack(spacing: 0) {
