@@ -290,6 +290,7 @@ User-visible behaviour of the current AppKit UI. Paths are relative to `crates/s
 - [ ] ⌘F shows the bar and selects its text; searches on each keystroke from the top — w/find.rs, w/mod.rs
 - [ ] Return next, ⇧Return previous; ⌘G and ⇧⌘G — find_bar.rs, menu.rs
 - [ ] Count "n / m" or "Not found"; at least 1 when WebKit found a match the count missed **(subtle)** — w/find.rs
+- [ ] "Not found" is localized in all 10 languages (the AppKit bar has it in code as English) — find_bar.rs
 - [ ] Results of older searches are dropped so index and selection stay in step **(subtle)** — w/find.rs, e2c2e91
 - [ ] Match Case toggles and searches again — w/find.rs, 40d4f43
 - [ ] ⌘E uses the selection in a text field or the page and opens the bar — w/find.rs
