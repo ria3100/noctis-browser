@@ -27,12 +27,20 @@ impl TourController {
         }) else {
             return false;
         };
-        swift.view.setFrame(root.bounds());
-        swift.view.setAutoresizingMask(
-            objc2_app_kit::NSAutoresizingMaskOptions::ViewWidthSizable
-                | objc2_app_kit::NSAutoresizingMaskOptions::ViewHeightSizable,
-        );
-        root.addSubview(&swift.view);
+        let view = &swift.view;
+        view.setTranslatesAutoresizingMaskIntoConstraints(false);
+        root.addSubview(view);
+        for constraint in [
+            view.leadingAnchor()
+                .constraintEqualToAnchor(&root.leadingAnchor()),
+            view.trailingAnchor()
+                .constraintEqualToAnchor(&root.trailingAnchor()),
+            view.topAnchor().constraintEqualToAnchor(&root.topAnchor()),
+            view.bottomAnchor()
+                .constraintEqualToAnchor(&root.bottomAnchor()),
+        ] {
+            constraint.setActive(true);
+        }
         let _ = self.ivars().swift.set(swift);
         true
     }

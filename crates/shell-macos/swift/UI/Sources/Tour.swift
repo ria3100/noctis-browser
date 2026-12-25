@@ -64,6 +64,7 @@ struct TourScreen: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(ColorRole.window)
+        .ignoresSafeArea()
     }
 
     @ViewBuilder private func page(_ step: TourStep) -> some View {
@@ -79,21 +80,30 @@ struct TourScreen: View {
     private func bar(_ step: TourStep) -> some View {
         HStack(spacing: Spacing.medium) {
             if step.rawValue > 1 {
-                Button(L10n.tourBack) { model.rust.send(.tourBack) }
+                BarButton(title: L10n.tourBack) { model.rust.send(.tourBack) }
                     .buttonStyle(.normal)
-                    .frame(minWidth: Sizing.barButton)
             }
             Spacer()
-            Button(model.snapshot.first ? L10n.tourSkip : L10n.tourClose) { model.rust.send(.tourEnd) }
+            BarButton(title: model.snapshot.first ? L10n.tourSkip : L10n.tourClose) { model.rust.send(.tourEnd) }
                 .buttonStyle(.normal)
-                .frame(minWidth: Sizing.barButton)
-            Button(L10n.tourContinue) { model.rust.send(.tourContinue) }
+            BarButton(title: L10n.tourContinue) { model.rust.send(.tourContinue) }
                 .buttonStyle(.primary)
                 .keyboardShortcut(.defaultAction)
-                .frame(minWidth: Sizing.barButton)
         }
         .padding(.horizontal, Spacing.section)
         .frame(height: TourLayout.bottom)
+    }
+}
+
+/// A button of the bar of steps, at least `Sizing.barButton` wide so the three line up.
+private struct BarButton: View {
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title).frame(minWidth: Sizing.barButton - 2 * Sizing.buttonPadding)
+        }
     }
 }
 
@@ -134,12 +144,17 @@ private struct HeadedPage<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            TourHeader(title: title, message: message)
-            content
-                .padding(.horizontal, Spacing.page)
-                .padding(.top, TourLayout.content)
+        ScrollView {
+            ZStack(alignment: .topLeading) {
+                TourHeader(title: title, message: message)
+                content
+                    .padding(.horizontal, Spacing.page)
+                    .padding(.top, TourLayout.content)
+                    .padding(.bottom, Spacing.large)
+            }
+            .frame(maxWidth: .infinity, alignment: .topLeading)
         }
+        .scrollBounceBehavior(.basedOnSize)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }
@@ -159,11 +174,12 @@ private struct LargeButton: View {
     let action: () -> Void
 
     var body: some View {
-        Button(title, action: action)
-            .buttonStyle(.primary)
-            .controlSize(.large)
-            .keyboardShortcut(.defaultAction)
-            .frame(minWidth: Sizing.largeButton)
+        Button(action: action) {
+            Text(title).frame(minWidth: Sizing.largeButton - 2 * Sizing.buttonPadding)
+        }
+        .buttonStyle(.primary)
+        .controlSize(.large)
+        .keyboardShortcut(.defaultAction)
     }
 }
 
