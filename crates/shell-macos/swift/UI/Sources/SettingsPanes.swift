@@ -76,7 +76,7 @@ enum SettingsPanes {
                     help: L10n.settingsCloseWindowShortcutDescription
                 ) {
                     Toggle(L10n.settingsCloseWindowShortcut, isOn: binding(model, \.general.closeWindowShortcut) { .setCloseWindowShortcut(on: $0) })
-                        .toggleStyle(.switch)
+                        .formSwitch()
                 },
                 SettingsItem("tour", in: shortcuts, title: L10n.settingsTour) {
                     Button(L10n.settingsTourShow) { model.rust.send(.showTour) }
@@ -146,7 +146,7 @@ enum SettingsPanes {
                 help: L10n.sidebarSiteStacksDescription
             ) {
                 Toggle(L10n.sidebarSiteStacks, isOn: binding(model, \.tabs.siteStacks) { .setSiteStacks(on: $0) })
-                    .toggleStyle(.switch)
+                    .formSwitch()
             },
         ]
         if !snapshot.neverStacked.isEmpty {
@@ -170,7 +170,7 @@ enum SettingsPanes {
                     help: L10n.settingsNewTabAgentDescription
                 ) {
                     Toggle(L10n.settingsNewTabAgent, isOn: binding(model, \.tabs.newTabOpensAgent) { .setNewTabOpensAgent(on: $0) })
-                        .toggleStyle(.switch)
+                        .formSwitch()
                 },
             ]),
         ]

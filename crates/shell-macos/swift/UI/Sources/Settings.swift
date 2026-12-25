@@ -213,8 +213,8 @@ private struct SettingsCategories: View {
             .padding(.bottom, Spacing.small)
             VStack(spacing: 0) {
                 ForEach(SettingsPane.all, id: \.self) { pane in
-                    let shown = !searching || found.contains(where: { $0.pane == pane })
-                    if pane == .sitePermissions, shown {
+                    let shown = isShown(pane, searching: searching)
+                    if pane == .sitePermissions, shown, SettingsPane.all.contains(where: { $0 != pane && isShown($0, searching: searching) }) {
                         Divider().padding(.vertical, Spacing.small)
                     }
                     if shown {
@@ -228,6 +228,10 @@ private struct SettingsCategories: View {
         }
         .padding(.horizontal, Spacing.standard)
         .padding(.bottom, Spacing.standard)
+    }
+
+    private func isShown(_ pane: SettingsPane, searching: Bool) -> Bool {
+        !searching || found.contains(where: { $0.pane == pane })
     }
 }
 
@@ -284,10 +288,7 @@ private struct SettingsPage: View {
     }
 
     private func title(_ text: String) -> some View {
-        Text(text)
-            .textRole(.title, weight: .bold)
-            .foregroundStyle(ColorRole.text)
-            .accessibilityAddTraits(.isHeader)
+        FormTitle(text)
     }
 
     @ViewBuilder private var results: some View {
@@ -298,7 +299,7 @@ private struct SettingsPage: View {
             ForEach(SettingsPane.all.filter { pane in found.contains { $0.pane == pane } }, id: \.self) { pane in
                 FormSection(pane.title) {
                     ForEach(found.filter { $0.pane == pane }) { item in
-                        ListRow(item.title, detail: item.heading) { model.open(item) }
+                        FormLinkRow(item.title, detail: item.heading) { model.open(item) }
                     }
                 }
             }
