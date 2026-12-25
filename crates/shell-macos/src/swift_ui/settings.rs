@@ -371,6 +371,7 @@ fn perform(mtm: MainThreadMarker, controller: &WindowController, action: Action)
         | Action::SpaceStrip { .. }
         | Action::Toolbar { .. }
         | Action::OpenSuggestion { .. }
+        | Action::PrivateNewTab { .. }
         | Action::Run { .. }
         | Action::Answer { .. }
         | Action::Ping { .. }

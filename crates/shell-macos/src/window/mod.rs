@@ -508,6 +508,8 @@ pub(crate) struct Ivars {
     sidebar_shown: RefCell<Option<sidebar::SidebarShown>>,
     /// The tab list drawn in Swift, when the Swift UI is on.
     sidebar_swift: OnceCell<sidebar_swift::SidebarSwift>,
+    /// A private window's New Tab row drawn in Swift, when the Swift UI is on.
+    private_new_tab_swift: RefCell<Option<sidebar_swift::PrivateNewTabSwift>>,
     /// What the window title and the address bar's buttons last showed.
     toolbar_shown: RefCell<Option<toolbar_state::ToolbarShown>>,
     /// What the address suggestions last showed.

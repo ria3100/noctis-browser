@@ -745,6 +745,12 @@ contract! {
         title: String,
         detail: String,
     }
+
+    /// The New Tab row at the top of a private window's sidebar; `compact` hides its title.
+    struct PrivateNewTab {
+        title: String,
+        compact: bool,
+    }
     }
 
     enums {
@@ -1097,6 +1103,12 @@ contract! {
         Yellow,
     }
 
+    enum PrivateNewTabAction {
+        Press,
+        /// Opens the row's menu at `x`, `y` in its view (top-left origin).
+        Menu { x: f64, y: f64 },
+    }
+
     enum ToolbarAction {
         /// The button `id` at `x`, `width` in its view (top-left origin) was clicked.
         Press { id: String, x: f64, width: f64 },
@@ -1188,6 +1200,8 @@ contract! {
         Toolbar { action: ToolbarAction },
         /// The address bar suggestion at `index` was clicked.
         OpenSuggestion { index: u32 },
+        /// An action of a private window's New Tab row.
+        PrivateNewTab { action: PrivateNewTabAction },
     }
     }
 }

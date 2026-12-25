@@ -844,6 +844,16 @@ nonisolated public struct SuggestionRow: Codable, Hashable, Sendable {
     }
 }
 
+nonisolated public struct PrivateNewTab: Codable, Hashable, Sendable {
+    public var title: String
+    public var compact: Bool
+
+    public init(title: String, compact: Bool) {
+        self.title = title
+        self.compact = compact
+    }
+}
+
 nonisolated public enum SheetItem: Codable, Hashable, Sendable {
     case field(label: String, text: String, placeholder: String, secure: Bool, titled: Bool, autofill: String)
     case choice(label: String, options: [String], selected: UInt32, titled: Bool)
@@ -2440,6 +2450,39 @@ nonisolated public enum AddressTint: Codable, Hashable, Sendable {
     }
 }
 
+nonisolated public enum PrivateNewTabAction: Codable, Hashable, Sendable {
+    case press
+    case menu(x: Double, y: Double)
+
+    private enum CodingKeys: String, CodingKey {
+        case type, x, y
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .type) {
+        case "press":
+            self = .press
+        case "menu":
+            self = .menu(x: try container.decode(Double.self, forKey: .x), y: try container.decode(Double.self, forKey: .y))
+        case let other:
+            throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .press:
+            try container.encode("press", forKey: .type)
+        case let .menu(x, y):
+            try container.encode("menu", forKey: .type)
+            try container.encode(x, forKey: .x)
+            try container.encode(y, forKey: .y)
+        }
+    }
+}
+
 nonisolated public enum ToolbarAction: Codable, Hashable, Sendable {
     case press(id: String, x: Double, width: Double)
 
@@ -2542,6 +2585,7 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
     case spaceStrip(action: SpaceStripAction)
     case toolbar(action: ToolbarAction)
     case openSuggestion(index: UInt32)
+    case privateNewTab(action: PrivateNewTabAction)
 
     private enum CodingKeys: String, CodingKey {
         case type, action, choice, client, code, command, deny, domain, engine, family, host, id, index, key, limited, megabytes, minutes, name, on, origin, pane, path, permission, points, profile, request, sequence, source, space, theme, values, zoom
@@ -2694,6 +2738,8 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
             self = .toolbar(action: try container.decode(ToolbarAction.self, forKey: .action))
         case "openSuggestion":
             self = .openSuggestion(index: try container.decode(UInt32.self, forKey: .index))
+        case "privateNewTab":
+            self = .privateNewTab(action: try container.decode(PrivateNewTabAction.self, forKey: .action))
         case let other:
             throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
         }
@@ -2916,6 +2962,9 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
         case let .openSuggestion(index):
             try container.encode("openSuggestion", forKey: .type)
             try container.encode(index, forKey: .index)
+        case let .privateNewTab(action):
+            try container.encode("privateNewTab", forKey: .type)
+            try container.encode(action, forKey: .action)
         }
     }
 }

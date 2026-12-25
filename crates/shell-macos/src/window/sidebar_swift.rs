@@ -14,6 +14,7 @@ use objc2::{DefinedClass, Message};
 use objc2_app_kit::{NSImage, NSMenu, NSView};
 use objc2_foundation::NSPoint;
 
+use super::sidebar::{SIDEBAR_PADDING, TAB_ROW_HEIGHT};
 use super::sidebar::{SidebarSnapshot, TabRowContent};
 use super::snapshot::Change;
 use super::spaces::{ListView, first_character, gaps_after};
@@ -21,8 +22,8 @@ use super::tab_activity::Dot;
 use super::{TabId, WindowController, space_order, tab_groups};
 use crate::space::{self, SpaceId};
 use crate::swift_ui::contract::{
-    Action, SidebarAction, SidebarDot, SidebarIcon, SidebarRow, SidebarTab, SidebarTabsChange,
-    SidebarTarget, SidebarUpdate,
+    Action, PrivateNewTab, PrivateNewTabAction, SidebarAction, SidebarDot, SidebarIcon, SidebarRow,
+    SidebarTab, SidebarTabsChange, SidebarTarget, SidebarUpdate,
 };
 use crate::swift_ui::{CommandOwner, SwiftView};
 
@@ -480,6 +481,100 @@ pub(super) fn tab_key(id: TabId) -> u64 {
 
 fn tab_of_key(key: u64) -> Option<TabId> {
     TabId::from_tag(isize::try_from(key).ok()?)
+}
+
+/// A private window's New Tab row and what it last showed.
+pub(super) struct PrivateNewTabSwift {
+    view: SwiftView,
+    shown: PrivateNewTab,
+}
+
+impl WindowController {
+    fn private_new_tab_row(&self) -> PrivateNewTab {
+        PrivateNewTab {
+            title: tr!("menu-new-tab"),
+            compact: self.ivars().sidebar_compact.get(),
+        }
+    }
+
+    /// Puts the Swift New Tab row at the top of a private window's `sidebar`; None without
+    /// `NOCTIS_SWIFT_UI=1` or if it could not be made.
+    pub(super) fn add_swift_private_new_tab_row(
+        &self,
+        sidebar: &NSView,
+    ) -> Option<Retained<NSView>> {
+        if !crate::swift_ui::enabled() {
+            return None;
+        }
+        let row = self.private_new_tab_row();
+        let window = Weak::from(self);
+        let view = crate::swift_ui::make_private_new_tab_view(
+            CommandOwner::window(self),
+            &row,
+            move |action| {
+                if let (Some(window), Action::PrivateNewTab { action }) = (window.load(), action) {
+                    window.perform_private_new_tab(&action);
+                }
+            },
+        )?;
+        let ns_view = view.view.clone();
+        sidebar.addSubview(&ns_view);
+        for constraint in [
+            ns_view
+                .topAnchor()
+                .constraintEqualToAnchor_constant(&sidebar.topAnchor(), SIDEBAR_PADDING),
+            ns_view
+                .leadingAnchor()
+                .constraintEqualToAnchor_constant(&sidebar.leadingAnchor(), SIDEBAR_PADDING),
+            ns_view
+                .trailingAnchor()
+                .constraintEqualToAnchor_constant(&sidebar.trailingAnchor(), -SIDEBAR_PADDING),
+            ns_view
+                .heightAnchor()
+                .constraintEqualToConstant(TAB_ROW_HEIGHT),
+        ] {
+            constraint.setActive(true);
+        }
+        *self.ivars().private_new_tab_swift.borrow_mut() =
+            Some(PrivateNewTabSwift { view, shown: row });
+        Some(ns_view)
+    }
+
+    /// Hides the private window's New Tab title in the narrow sidebar.
+    pub(super) fn refresh_swift_private_new_tab_row(&self) {
+        let row = self.private_new_tab_row();
+        let mut shown = self.ivars().private_new_tab_swift.borrow_mut();
+        if let Some(swift) = shown.as_mut()
+            && swift.shown != row
+        {
+            swift.view.update(&row);
+            swift.shown = row;
+        }
+    }
+
+    fn perform_private_new_tab(&self, action: &PrivateNewTabAction) {
+        match action {
+            PrivateNewTabAction::Press => self.open_blank_tab(),
+            PrivateNewTabAction::Menu { x, y } => {
+                let Some(view) = self
+                    .ivars()
+                    .private_new_tab_swift
+                    .borrow()
+                    .as_ref()
+                    .map(|swift| swift.view.view.clone())
+                else {
+                    return;
+                };
+                let menu = self.new_tab_row_menu(None);
+                let point = if view.isFlipped() {
+                    NSPoint::new(*x, *y)
+                } else {
+                    NSPoint::new(*x, view.bounds().size.height - y)
+                };
+                menu.popUpMenuPositioningItem_atLocation_inView(None, point, Some(&view));
+            }
+        }
+    }
 }
 
 #[cfg(test)]

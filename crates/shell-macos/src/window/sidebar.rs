@@ -401,6 +401,9 @@ impl WindowController {
 
     /// The New Tab row at the top of a private window's sidebar.
     fn add_new_tab_row(&self, sidebar: &NSView) -> Retained<NSView> {
+        if let Some(view) = self.add_swift_private_new_tab_row(sidebar) {
+            return view;
+        }
         let row = self.make_new_tab_row(None);
         sidebar.addSubview(&row.view);
         for constraint in [
@@ -723,6 +726,7 @@ impl WindowController {
         if self.sidebar_in_swift() {
             self.layout_content();
             self.refresh_swift_sidebar();
+            self.refresh_swift_private_new_tab_row();
             self.refresh_space_strip();
             self.refresh_split_address();
             self.refresh_hidden_tabs_button();
