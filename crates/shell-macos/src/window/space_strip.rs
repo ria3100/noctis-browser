@@ -748,17 +748,28 @@ impl WindowController {
     /// current space if it is in the profile, else the profile's last used space. In the
     /// all-spaces view the list then scrolls to that space's header.
     pub(crate) fn space_strip_pressed(&self, position: usize) {
-        let entry = self.strip_entry(position);
+        let entry = self
+            .ivars()
+            .space_strip
+            .get()
+            .and_then(|strip| strip.items.borrow().get(position).map(|i| i.entry.clone()));
+        if let Some(entry) = entry {
+            self.strip_entry_pressed(entry);
+        }
+    }
+
+    /// A dot was clicked: see [`Self::space_strip_pressed`].
+    pub(super) fn strip_entry_pressed(&self, entry: StripEntry) {
         let current = self.current_space();
         let target = match entry {
-            Some(StripEntry::Space(space)) => Some(space),
-            Some(StripEntry::Profile(profile)) => current
+            StripEntry::Space(space) => Some(space),
+            StripEntry::Profile(profile) => current
                 .filter(|c| space::profile_of(c).as_ref() == Some(&profile))
                 .or_else(|| {
                     let recent = self.ivars().tabs.borrow().layout().recent_spaces();
                     space::space_in_profile(&profile, &recent)
                 }),
-            _ => None,
+            StripEntry::Separator => None,
         };
         let Some(target) = target else {
             return;

@@ -297,9 +297,16 @@ impl WindowController {
         match action {
             SidebarAction::SelectTab { id } => {
                 if let Some(id) = tab(id) {
-                    self.press_swift_tab(id);
+                    self.activate_tab(id);
                 }
             }
+            SidebarAction::BeginTabDrag { id, previous } => {
+                if let Some(id) = tab(id) {
+                    self.begin_swift_tab_drag(id, tab(previous).filter(|_| previous != 0));
+                }
+            }
+            // The tab may be gone already.
+            SidebarAction::CancelTabDrag { id } => self.cancel_swift_tab_drag(id),
             SidebarAction::CloseTab { id } => {
                 if let Some(id) = tab(id) {
                     self.close_tab_by_id(id);

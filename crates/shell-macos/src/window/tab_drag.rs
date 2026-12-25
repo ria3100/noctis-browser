@@ -465,6 +465,9 @@ impl WindowController {
             return false;
         };
         highlight.removeFromSuperview();
+        if !self.can_pair(previous, drag.id) {
+            return false;
+        }
         let pair = if right {
             (previous, drag.id)
         } else {
@@ -476,19 +479,36 @@ impl WindowController {
         true
     }
 
-    /// A press on a tab in the Swift list: it may become a drag, which pairs with the tab shown
-    /// before it on a page edge.
-    pub(crate) fn press_swift_tab(&self, id: TabId) {
-        self.ivars().tab_drag.replace(Some(TabDrag {
+    /// A drag of tab `id` began in the Swift list; on a page edge it pairs with `previous`, the
+    /// tab shown when it was pressed.
+    pub(crate) fn begin_swift_tab_drag(&self, id: TabId, previous: Option<TabId>) {
+        let old = self.ivars().tab_drag.replace(Some(TabDrag {
             id,
             start_y: 0.0,
             snapshot: None,
             grab_offset: 0.0,
             merge: None,
-            previous: self.active_tab().filter(|active| *active != id),
+            previous: previous.filter(|previous| *previous != id),
             edge: None,
         }));
-        self.activate_tab(id);
+        if let Some((_, highlight)) = old.and_then(|old| old.edge) {
+            highlight.removeFromSuperview();
+        }
+    }
+
+    /// The drag of the tab Swift knows as `key` ended without a drop.
+    pub(crate) fn cancel_swift_tab_drag(&self, key: u64) {
+        let drag = {
+            let mut guard = self.ivars().tab_drag.borrow_mut();
+            if guard.as_ref().is_some_and(|d| tab_key(d.id) == key) {
+                guard.take()
+            } else {
+                None
+            }
+        };
+        if let Some((_, highlight)) = drag.and_then(|drag| drag.edge) {
+            highlight.removeFromSuperview();
+        }
     }
 
     /// Moves a tab dragged in the Swift list, after checking the target is one the drag allows.
@@ -532,6 +552,9 @@ impl WindowController {
             && self.move_dragged_tab(id, from, &target)
         {
             self.refresh_tab_list();
+        } else {
+            // Swift waits for a list after each move it asks for.
+            self.refresh_swift_sidebar();
         }
     }
 

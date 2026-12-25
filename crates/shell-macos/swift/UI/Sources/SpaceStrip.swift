@@ -104,19 +104,19 @@ final class SpaceStripModel {
 
     func apply(_ strip: SpaceStrip) {
         let current = self.strip.dots.first(where: \.current)?.key
-        if drag?.dropped == true || drag.map({ !self.strip.dots.indices.contains($0.index) }) == true {
+        // Indices name other dots once the row changes, so what holds one ends.
+        if strip.dots.map(\.key) != self.strip.dots.map(\.key) || drag?.dropped == true {
             drag = nil
-        }
-        if let drag, groupKeys(drag.group, in: strip) != groupKeys(drag.group, in: self.strip) {
-            self.drag = nil
+            pressed = nil
+            hovered = nil
         }
         if self.strip != strip { self.strip = strip }
-        if hovered.map({ !strip.dots.indices.contains($0) }) == true { hovered = nil }
         if strip.dots.first(where: \.current)?.key != current { reveal() }
     }
 
-    private func groupKeys(_ group: [Int], in strip: SpaceStrip) -> [String] {
-        group.map { strip.dots.indices.contains($0) ? strip.dots[$0].key : "" }
+    /// The index of the dot with `key`, if the row still has it.
+    func index(of key: String) -> Int? {
+        strip.dots.firstIndex { $0.key == key }
     }
 
     var layout: StripDotLayout {
@@ -142,7 +142,10 @@ final class SpaceStripModel {
     /// order with the dragged dot at `to` gives it.
     func x(of index: Int) -> CGFloat {
         let places = places
-        guard let drag, let slot = drag.group.firstIndex(of: index) else { return places[index] }
+        guard places.indices.contains(index) else { return 0 }
+        guard let drag, let slot = drag.group.firstIndex(of: index),
+              drag.group.allSatisfy(places.indices.contains), drag.group.indices.contains(drag.from),
+              drag.group.indices.contains(drag.to) else { return places[index] }
         var order = drag.group
         order.insert(order.remove(at: drag.from), at: drag.to)
         return places[drag.group[order.firstIndex(of: index) ?? slot]]
@@ -166,6 +169,7 @@ final class SpaceStripModel {
     }
 
     func beginDrag(_ index: Int, pressedAt x: CGFloat) {
+        guard strip.dots.indices.contains(index) else { return }
         let dot = strip.dots[index]
         let group = strip.dots.indices.filter { strip.dots[$0].group == dot.group && !strip.dots[$0].profileDot }
         guard dot.drags, let from = group.firstIndex(of: index) else { return }
@@ -179,6 +183,8 @@ final class SpaceStripModel {
     func continueDrag(at x: CGFloat, cancelling: Bool) {
         guard var drag else { return }
         let half = layout.cell / 2
+        let places = places
+        guard drag.group.allSatisfy(places.indices.contains) else { return }
         let centers = drag.group.map { places[$0] + half }
         guard let low = centers.min(), let high = centers.max() else { return }
         drag.leading = min(max(x - drag.grab, low - half), high - half)
@@ -200,6 +206,12 @@ final class SpaceStripModel {
             withAnimation(reduceMotion ? nil : .easeInOut(duration: Motion.short)) { self.drag = nil }
             return
         }
+        let places = places
+        guard drag.group.allSatisfy(strip.dots.indices.contains), strip.dots.indices.contains(drag.index),
+              drag.group.indices.contains(drag.to) else {
+            self.drag = nil
+            return
+        }
         drag.dropped = true
         drag.leading = places[drag.group[drag.to]]
         self.drag = drag
@@ -211,8 +223,12 @@ final class SpaceStripModel {
         withAnimation(reduceMotion ? nil : .easeInOut(duration: Motion.short)) { drag = nil }
     }
 
-    func press(_ index: Int) {
-        rust.spaceStrip(.press(position: UInt32(index)))
+    func press(_ dot: StripDot) {
+        rust.spaceStrip(.press(key: dot.key, profile: dot.profileDot))
+    }
+
+    func showMenu(of dot: StripDot, at x: CGFloat, y: CGFloat) {
+        rust.spaceStrip(.menu(target: .dot(key: dot.key, profile: dot.profileDot), x: x, y: y))
     }
 
     private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
@@ -307,10 +323,10 @@ private struct StripDotCell: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(dot.label)
             .accessibilityAddTraits(dot.current ? [.isButton, .isSelected] : .isButton)
-            .accessibilityAction { model.press(index) }
+            .accessibilityAction { model.press(dot) }
             .accessibilityAction(.showMenu) {
-                let x = StripLayout.leading + model.x(of: index) - model.scrollX + layout.cell / 2
-                model.rust.spaceStrip(.menu(target: .dot(position: UInt32(index)), x: x, y: 0))
+                let x = model.index(of: dot.key).map { StripLayout.leading + model.x(of: $0) - model.scrollX + layout.cell / 2 }
+                model.showMenu(of: dot, at: x ?? StripLayout.leading, y: 0)
             }
     }
 }
@@ -362,7 +378,8 @@ private struct StripDotMark: View {
 final class SpaceStripHostingView: NSHostingView<SpaceStripView>, SnapshotReceiver {
     let viewID: UInt64
     let model: SpaceStripModel
-    private var press: (index: Int, x: CGFloat)?
+    /// The dot a press went down on, by key, and where.
+    private var press: (key: String, x: CGFloat)?
     private var escapeMonitor: Any?
     private var observers: [NSObjectProtocol] = []
 
@@ -397,7 +414,13 @@ final class SpaceStripHostingView: NSHostingView<SpaceStripView>, SnapshotReceiv
 
     func receive(_ json: UnsafePointer<UInt8>?, _ len: Int) {
         guard let strip = decode(SpaceStrip.self, json, len) else { return }
+        let keys = model.strip.dots.map(\.key)
         model.apply(strip)
+        // A press or drag on a row that changed under it ends.
+        if strip.dots.map(\.key) != keys {
+            press = nil
+            stopWatchingEscape()
+        }
         DispatchQueue.main.async { [weak self] in self?.refreshHover() }
     }
 
@@ -493,7 +516,7 @@ final class SpaceStripHostingView: NSHostingView<SpaceStripView>, SnapshotReceiv
             super.mouseDown(with: event)
             return
         }
-        press = (index, contentX(point))
+        press = (model.strip.dots[index].key, contentX(point))
         model.pressed = index
     }
 
@@ -504,11 +527,17 @@ final class SpaceStripHostingView: NSHostingView<SpaceStripView>, SnapshotReceiv
         }
         let point = topLeft(event)
         if model.drag == nil {
-            guard abs(contentX(point) - press.x) >= StripLayout.clickSlop, model.strip.dots[press.index].drags else {
-                model.pressed = dot(at: point) == press.index ? press.index : nil
+            guard let index = model.index(of: press.key) else {
+                self.press = nil
+                model.pressed = nil
                 return
             }
-            model.beginDrag(press.index, pressedAt: press.x)
+            guard abs(contentX(point) - press.x) >= StripLayout.clickSlop, model.strip.dots[index].drags else {
+                model.pressed = dot(at: point) == index ? index : nil
+                return
+            }
+            model.beginDrag(index, pressedAt: press.x)
+            guard model.drag != nil else { return }
             watchEscape()
         }
         scrollAtEnds(point)
@@ -526,8 +555,8 @@ final class SpaceStripHostingView: NSHostingView<SpaceStripView>, SnapshotReceiv
         if model.drag != nil {
             stopWatchingEscape()
             model.endDrag(cancelling: farFromRow(point))
-        } else if dot(at: point) == press.index {
-            model.press(press.index)
+        } else if let index = dot(at: point), model.strip.dots[index].key == press.key {
+            model.press(model.strip.dots[index])
         }
         refreshHover()
     }
@@ -573,7 +602,8 @@ final class SpaceStripHostingView: NSHostingView<SpaceStripView>, SnapshotReceiv
         let point = topLeft(event)
         let target: StripTarget
         if let index = dot(at: point) {
-            target = .dot(position: UInt32(index))
+            let dot = model.strip.dots[index]
+            target = .dot(key: dot.key, profile: dot.profileDot)
         } else if model.strip.profile != nil && point.y < bounds.height - StripLayout.rowHeight {
             target = .profile
         } else {

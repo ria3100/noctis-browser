@@ -1007,6 +1007,10 @@ contract! {
         DropTab { id: u64, merge: u64, outside: bool, x: f64, y: f64 },
         /// Moves `space` to `position` among its profile's spaces, if they are still `order`.
         MoveSpace { space: String, position: u32, order: Vec<String> },
+        /// A drag of tab `id` began; `previous` (0 for none) is the tab shown when it was pressed.
+        BeginTabDrag { id: u64, previous: u64 },
+        /// The drag of tab `id` ended without a drop: the tab or the list went away.
+        CancelTabDrag { id: u64 },
     }
 
     /// Where a dragged tab moves: before or after another tab's row (whichever side it came from),
@@ -1017,16 +1021,17 @@ contract! {
         End,
     }
 
-    /// What a right-click on the row was on: a dot, the profile line, or the rest (with New Space).
+    /// What a right-click on the row was on: a dot (by its `key`, a profile's with `profile`), the
+    /// profile line, or the rest (with New Space).
     enum StripTarget {
-        Dot { position: u32 },
+        Dot { key: String, profile: bool },
         Profile,
         Empty,
     }
 
     enum SpaceStripAction {
-        /// The dot at `position` was clicked.
-        Press { position: u32 },
+        /// The dot with `key` (a profile's with `profile`) was clicked.
+        Press { key: String, profile: bool },
         /// Opens the menu of `target` at `x`, `y` in the row's view (top-left origin).
         Menu { target: StripTarget, x: f64, y: f64 },
         NewSpace,

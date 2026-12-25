@@ -2079,9 +2079,11 @@ nonisolated public enum SidebarAction: Codable, Hashable, Sendable {
     case dragTabOutside(id: UInt64, x: Double, y: Double)
     case dropTab(id: UInt64, merge: UInt64, outside: Bool, x: Double, y: Double)
     case moveSpace(space: String, position: UInt32, order: [String])
+    case beginTabDrag(id: UInt64, previous: UInt64)
+    case cancelTabDrag(id: UInt64)
 
     private enum CodingKeys: String, CodingKey {
-        case type, folder, host, id, merge, order, outside, position, space, target, x, y
+        case type, folder, host, id, merge, order, outside, position, previous, space, target, x, y
     }
 
     public init(from decoder: any Decoder) throws {
@@ -2113,6 +2115,10 @@ nonisolated public enum SidebarAction: Codable, Hashable, Sendable {
             self = .dropTab(id: try container.decode(UInt64.self, forKey: .id), merge: try container.decode(UInt64.self, forKey: .merge), outside: try container.decode(Bool.self, forKey: .outside), x: try container.decode(Double.self, forKey: .x), y: try container.decode(Double.self, forKey: .y))
         case "moveSpace":
             self = .moveSpace(space: try container.decode(String.self, forKey: .space), position: try container.decode(UInt32.self, forKey: .position), order: try container.decode([String].self, forKey: .order))
+        case "beginTabDrag":
+            self = .beginTabDrag(id: try container.decode(UInt64.self, forKey: .id), previous: try container.decode(UInt64.self, forKey: .previous))
+        case "cancelTabDrag":
+            self = .cancelTabDrag(id: try container.decode(UInt64.self, forKey: .id))
         case let other:
             throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
         }
@@ -2173,6 +2179,13 @@ nonisolated public enum SidebarAction: Codable, Hashable, Sendable {
             try container.encode(space, forKey: .space)
             try container.encode(position, forKey: .position)
             try container.encode(order, forKey: .order)
+        case let .beginTabDrag(id, previous):
+            try container.encode("beginTabDrag", forKey: .type)
+            try container.encode(id, forKey: .id)
+            try container.encode(previous, forKey: .previous)
+        case let .cancelTabDrag(id):
+            try container.encode("cancelTabDrag", forKey: .type)
+            try container.encode(id, forKey: .id)
         }
     }
 }
@@ -2216,19 +2229,19 @@ nonisolated public enum SidebarDrop: Codable, Hashable, Sendable {
 }
 
 nonisolated public enum StripTarget: Codable, Hashable, Sendable {
-    case dot(position: UInt32)
+    case dot(key: String, profile: Bool)
     case profile
     case empty
 
     private enum CodingKeys: String, CodingKey {
-        case type, position
+        case type, key, profile
     }
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         switch try container.decode(String.self, forKey: .type) {
         case "dot":
-            self = .dot(position: try container.decode(UInt32.self, forKey: .position))
+            self = .dot(key: try container.decode(String.self, forKey: .key), profile: try container.decode(Bool.self, forKey: .profile))
         case "profile":
             self = .profile
         case "empty":
@@ -2241,9 +2254,10 @@ nonisolated public enum StripTarget: Codable, Hashable, Sendable {
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch self {
-        case let .dot(position):
+        case let .dot(key, profile):
             try container.encode("dot", forKey: .type)
-            try container.encode(position, forKey: .position)
+            try container.encode(key, forKey: .key)
+            try container.encode(profile, forKey: .profile)
         case .profile:
             try container.encode("profile", forKey: .type)
         case .empty:
@@ -2253,20 +2267,20 @@ nonisolated public enum StripTarget: Codable, Hashable, Sendable {
 }
 
 nonisolated public enum SpaceStripAction: Codable, Hashable, Sendable {
-    case press(position: UInt32)
+    case press(key: String, profile: Bool)
     case menu(target: StripTarget, x: Double, y: Double)
     case newSpace
     case moveSpace(space: String, position: UInt32, order: [String])
 
     private enum CodingKeys: String, CodingKey {
-        case type, order, position, space, target, x, y
+        case type, key, order, position, profile, space, target, x, y
     }
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         switch try container.decode(String.self, forKey: .type) {
         case "press":
-            self = .press(position: try container.decode(UInt32.self, forKey: .position))
+            self = .press(key: try container.decode(String.self, forKey: .key), profile: try container.decode(Bool.self, forKey: .profile))
         case "menu":
             self = .menu(target: try container.decode(StripTarget.self, forKey: .target), x: try container.decode(Double.self, forKey: .x), y: try container.decode(Double.self, forKey: .y))
         case "newSpace":
@@ -2281,9 +2295,10 @@ nonisolated public enum SpaceStripAction: Codable, Hashable, Sendable {
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch self {
-        case let .press(position):
+        case let .press(key, profile):
             try container.encode("press", forKey: .type)
-            try container.encode(position, forKey: .position)
+            try container.encode(key, forKey: .key)
+            try container.encode(profile, forKey: .profile)
         case let .menu(target, x, y):
             try container.encode("menu", forKey: .type)
             try container.encode(target, forKey: .target)

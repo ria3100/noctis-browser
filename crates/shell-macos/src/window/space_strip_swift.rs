@@ -6,8 +6,6 @@
 //! switches and moves spaces and opens the menus; Swift lays out the dots, scrolls them and
 //! follows drags.
 
-use std::cell::RefCell;
-
 use noctis_core::space_nav::StripEntry;
 use objc2::rc::{Retained, Weak};
 use objc2::{DefinedClass, Message};
@@ -21,15 +19,13 @@ use super::space_strip::{
     shown_entries,
 };
 use super::{WindowController, space_order};
-use crate::space::{self, SpaceId};
+use crate::space::{self, ProfileId, SpaceId};
 use crate::swift_ui::contract::{Action, SpaceStrip, SpaceStripAction, StripDot, StripTarget};
 use crate::swift_ui::{CommandOwner, SwiftView};
 
 pub(crate) struct SpaceStripSwift {
     view: SwiftView,
     height: Retained<NSLayoutConstraint>,
-    /// What each dot stands for, by position.
-    entries: RefCell<Vec<StripEntry>>,
 }
 
 impl WindowController {
@@ -44,7 +40,7 @@ impl WindowController {
         if !crate::swift_ui::enabled() {
             return None;
         }
-        let (strip, entries) = self.swift_space_strip();
+        let strip = self.swift_space_strip();
         let window = Weak::from(self);
         let view = crate::swift_ui::make_space_strip_view(
             CommandOwner::window(self),
@@ -75,11 +71,10 @@ impl WindowController {
             constraint.setActive(true);
         }
         ns_view.setHidden(!strip.shown);
-        let _ = self.ivars().space_strip_swift.set(SpaceStripSwift {
-            view,
-            height,
-            entries: RefCell::new(entries),
-        });
+        let _ = self
+            .ivars()
+            .space_strip_swift
+            .set(SpaceStripSwift { view, height });
         Some(ns_view)
     }
 
@@ -88,11 +83,10 @@ impl WindowController {
         let Some(swift) = self.ivars().space_strip_swift.get() else {
             return false;
         };
-        let (strip, entries) = self.swift_space_strip();
+        let strip = self.swift_space_strip();
         swift.height.setConstant(self.swift_strip_height(&strip));
         swift.view.view.setHidden(!strip.shown);
         swift.view.update(&strip);
-        swift.entries.replace(entries);
         true
     }
 
@@ -107,20 +101,10 @@ impl WindowController {
         }
     }
 
-    /// What the dot at `position` stands for.
-    pub(super) fn strip_entry(&self, position: usize) -> Option<StripEntry> {
-        if let Some(swift) = self.ivars().space_strip_swift.get() {
-            return swift.entries.borrow().get(position).cloned();
-        }
-        let strip = self.ivars().space_strip.get()?;
-        strip.items.borrow().get(position).map(|i| i.entry.clone())
-    }
-
-    fn swift_space_strip(&self) -> (SpaceStrip, Vec<StripEntry>) {
+    fn swift_space_strip(&self) -> SpaceStrip {
         let spaces = space::all();
         let current = self.current_space();
         let mut dots = Vec::new();
-        let mut entries = Vec::new();
         let mut gap = false;
         for entry in shown_entries(space::strip_entries()) {
             let (key, group, profile_dot, label) = match &entry {
@@ -161,10 +145,9 @@ impl WindowController {
                 label: dot_description(&label, mark),
                 current: current.as_ref().is_some_and(|c| entry_has(&entry, c)),
                 mark: swift_dot(mark),
-                gap: std::mem::take(&mut gap) && !entries.is_empty(),
+                gap: std::mem::take(&mut gap) && !dots.is_empty(),
                 drags,
             });
-            entries.push(entry);
         }
         let shown = !self.is_private() && !self.ivars().sidebar_compact.get();
         let profile = current
@@ -175,21 +158,20 @@ impl WindowController {
         let profile_label = profile.as_deref().map_or_else(String::new, |name| {
             tr!("spaces-profile-name-accessibility", name = name)
         });
-        let strip = SpaceStrip {
+        SpaceStrip {
             dots,
             profile,
             profile_label,
             shows_add: shown,
             shown,
-        };
-        (strip, entries)
+        }
     }
 
     fn perform_space_strip(&self, action: SpaceStripAction) {
         match action {
-            SpaceStripAction::Press { position } => {
-                if let Ok(position) = usize::try_from(position) {
-                    self.space_strip_pressed(position);
+            SpaceStripAction::Press { key, profile } => {
+                if let Some(entry) = shown_strip_entry(key, profile) {
+                    self.strip_entry_pressed(entry);
                 }
             }
             SpaceStripAction::Menu { target, x, y } => {
@@ -212,13 +194,11 @@ impl WindowController {
 
     fn space_strip_target_menu(&self, target: &StripTarget) -> Option<Retained<NSMenu>> {
         match target {
-            StripTarget::Dot { position } => {
-                match self.strip_entry(usize::try_from(*position).ok()?)? {
-                    StripEntry::Space(space) => self.space_context_menu(&space, true),
-                    StripEntry::Profile(profile) => self.profile_context_menu(&profile),
-                    StripEntry::Separator => None,
-                }
-            }
+            StripTarget::Dot { key, profile } => match shown_strip_entry(key.clone(), *profile)? {
+                StripEntry::Space(space) => self.space_context_menu(&space, true),
+                StripEntry::Profile(profile) => self.profile_context_menu(&profile),
+                StripEntry::Separator => None,
+            },
             StripTarget::Profile => {
                 let profile = self.current_space().as_ref().and_then(space::profile_of)?;
                 self.profile_context_menu(&profile)
@@ -244,4 +224,16 @@ impl WindowController {
         };
         menu.popUpMenuPositioningItem_atLocation_inView(None, NSPoint::new(x, y), Some(&view));
     }
+}
+
+/// The entry the row shows for a dot's key, looked up again in case the row changed.
+fn shown_strip_entry(key: String, profile: bool) -> Option<StripEntry> {
+    let entry = if profile {
+        StripEntry::Profile(ProfileId::new(key))
+    } else {
+        StripEntry::Space(SpaceId::new(key))
+    };
+    shown_entries(space::strip_entries())
+        .contains(&entry)
+        .then_some(entry)
 }
