@@ -445,8 +445,9 @@ pub(crate) struct Ivars {
     downloads_item: OnceCell<Retained<NSToolbarItem>>,
     downloads_button: OnceCell<Retained<IconButton>>,
     downloads_ring: OnceCell<Retained<downloads_button::DownloadRing>>,
-    /// The open downloads popover and its content.
-    downloads_panel: RefCell<Option<(Retained<objc2_app_kit::NSPopover>, Retained<NSStackView>)>>,
+    /// The ring drawn in Swift (`NOCTIS_SWIFT_UI=1`).
+    downloads_ring_swift: OnceCell<crate::swift_ui::SwiftView>,
+    downloads_panel: RefCell<Option<downloads_button::Panel>>,
     /// The (left, right) tabs in Split View.
     split: Cell<Option<(TabId, TabId)>>,
     /// Background and border drawn behind the two Split View rows in the sidebar.

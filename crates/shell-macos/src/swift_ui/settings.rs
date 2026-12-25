@@ -369,6 +369,7 @@ fn perform(mtm: MainThreadMarker, controller: &WindowController, action: Action)
         | Action::NewTab { .. }
         | Action::Palette { .. }
         | Action::FindBar { .. }
+        | Action::Downloads { .. }
         | Action::Run { .. }
         | Action::Answer { .. }
         | Action::Ping { .. }

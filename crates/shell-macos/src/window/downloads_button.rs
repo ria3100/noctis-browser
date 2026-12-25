@@ -8,7 +8,10 @@
 //! for overall progress. Clicking it shows a popover with recent downloads and a button that
 //! opens the downloads page.
 
+mod swift;
+
 use std::cell::Cell;
+use std::rc::Rc;
 
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
@@ -27,6 +30,7 @@ use super::WindowController;
 use super::toolbar::toolbar_symbol;
 use super::toolbar_button::{ButtonToolbarItem, toolbar_button};
 use crate::downloads::{self, Entry};
+use crate::swift_ui::SwiftView;
 use crate::ui::button::{Kind as ButtonKind, button as ui_button};
 use crate::ui::tokens::{color, spacing};
 
@@ -65,6 +69,19 @@ const ROW_CANCEL: &str = "cancel";
 const ROW_PAUSE: &str = "pause";
 const ROW_RESUME: &str = "resume";
 const ROW_RETRY: &str = "retry";
+
+/// The open downloads popover.
+#[derive(Clone)]
+pub(crate) struct Panel {
+    popover: Retained<NSPopover>,
+    content: Content,
+}
+
+#[derive(Clone)]
+enum Content {
+    AppKit(Retained<NSStackView>),
+    Swift(Rc<SwiftView>),
+}
 
 define_class!(
     /// Progress ring drawn over the toolbar button; lets clicks through.
@@ -160,6 +177,11 @@ impl WindowController {
         ] {
             constraint.setActive(true);
         }
+        if let Some(view) = swift::make_ring() {
+            view.view.setFrame(ring.bounds());
+            ring.addSubview(&view.view);
+            let _ = self.ivars().downloads_ring_swift.set(view);
+        }
         let item = ButtonToolbarItem::new(mtm, identifier, &button);
         item.setLabel(&NSString::from_str(&label));
         let ivars = self.ivars();
@@ -186,11 +208,14 @@ impl WindowController {
         let label = tr!("downloads-toolbar");
         let symbol = if running { RUNNING_SYMBOL } else { IDLE_SYMBOL };
         button.setImage(toolbar_symbol(symbol, &label).as_deref());
-        ring.set_fraction(
-            state
-                .filter(|s| s.running)
-                .map(|s| s.fraction.unwrap_or(UNKNOWN_FRACTION)),
-        );
+        let fraction = state
+            .filter(|s| s.running)
+            .map(|s| s.fraction.unwrap_or(UNKNOWN_FRACTION));
+        if let Some(swift) = ivars.downloads_ring_swift.get() {
+            swift::update_ring(swift, fraction);
+        } else {
+            ring.set_fraction(fraction);
+        }
         if item.isHidden() {
             self.close_downloads_panel();
         } else {
@@ -205,7 +230,7 @@ impl WindowController {
             .downloads_panel
             .borrow()
             .as_ref()
-            .map(|(p, _)| p.isShown());
+            .map(|panel| panel.popover.isShown());
         if shown.is_some() {
             self.close_downloads_panel();
             if shown == Some(true) {
@@ -215,6 +240,29 @@ impl WindowController {
         let Some(button) = self.ivars().downloads_button.get() else {
             return;
         };
+        let popover = NSPopover::new(self.mtm());
+        popover.setBehavior(NSPopoverBehavior::Transient);
+        let controller = NSViewController::new(self.mtm());
+        popover.setContentViewController(Some(&controller));
+        let content = if let Some(swift) = self.make_swift_downloads_panel() {
+            controller.setView(&swift.view);
+            popover.setContentSize(swift.view.frame().size);
+            Content::Swift(Rc::new(swift))
+        } else {
+            Content::AppKit(self.make_appkit_downloads_panel(&controller))
+        };
+        let panel = Panel {
+            popover: popover.clone(),
+            content,
+        };
+        self.ivars().downloads_panel.replace(Some(panel.clone()));
+        if let Content::AppKit(content) = &panel.content {
+            self.fill_downloads_panel(&popover, content);
+        }
+        popover.showRelativeToRect_ofView_preferredEdge(button.bounds(), button, NSRectEdge::MaxY);
+    }
+
+    fn make_appkit_downloads_panel(&self, controller: &NSViewController) -> Retained<NSStackView> {
         let mtm = self.mtm();
         let content = NSStackView::new(mtm);
         content.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
@@ -252,32 +300,26 @@ impl WindowController {
         ] {
             constraint.setActive(true);
         }
-        let controller = NSViewController::new(mtm);
         controller.setView(&background);
-        let popover = NSPopover::new(mtm);
-        popover.setBehavior(NSPopoverBehavior::Transient);
-        popover.setContentViewController(Some(&controller));
-        self.ivars()
-            .downloads_panel
-            .replace(Some((popover.clone(), content.clone())));
-        self.fill_downloads_panel(&popover, &content);
-        popover.showRelativeToRect_ofView_preferredEdge(button.bounds(), button, NSRectEdge::MaxY);
+        content
     }
 
     pub(crate) fn close_downloads_panel(&self) {
         let panel = self.ivars().downloads_panel.take();
-        if let Some((popover, _)) = panel {
+        if let Some(panel) = panel {
             // SAFETY: Closes the popover; takes no arguments.
-            unsafe { popover.performClose(None) };
+            unsafe { panel.popover.performClose(None) };
         }
     }
 
     fn refresh_downloads_panel(&self) {
         let panel = self.ivars().downloads_panel.borrow().clone();
-        if let Some((popover, content)) = panel
-            && popover.isShown()
-        {
-            self.fill_downloads_panel(&popover, &content);
+        let Some(panel) = panel.filter(|panel| panel.popover.isShown()) else {
+            return;
+        };
+        match &panel.content {
+            Content::AppKit(content) => self.fill_downloads_panel(&panel.popover, content),
+            Content::Swift(swift) => self.update_swift_downloads_panel(swift),
         }
     }
 
@@ -416,20 +458,27 @@ impl WindowController {
         let Ok(id) = u64::try_from(button.tag()) else {
             return;
         };
+        if let Some(identifier) = button.identifier() {
+            self.act_on_download(&identifier.to_string(), id);
+        }
+    }
+
+    /// Does what the panel's button `identifier` does to download `id`.
+    fn act_on_download(&self, identifier: &str, id: u64) {
         let manager = downloads::manager(self.mtm());
-        match button.identifier().map(|i| i.to_string()).as_deref() {
-            Some(ROW_OPEN) => {
+        match identifier {
+            ROW_OPEN => {
                 self.close_downloads_panel();
                 manager.open(id);
             }
-            Some(ROW_REVEAL) => {
+            ROW_REVEAL => {
                 self.close_downloads_panel();
                 manager.reveal(id);
             }
-            Some(ROW_CANCEL) => manager.cancel(id),
-            Some(ROW_PAUSE) => manager.pause(id),
-            Some(ROW_RESUME) => manager.resume(id),
-            Some(ROW_RETRY) => manager.retry(id),
+            ROW_CANCEL => manager.cancel(id),
+            ROW_PAUSE => manager.pause(id),
+            ROW_RESUME => manager.resume(id),
+            ROW_RETRY => manager.retry(id),
             _ => {}
         }
     }
@@ -462,6 +511,17 @@ fn row_actions(entry: &Entry) -> Vec<(&'static str, &'static str, String)> {
         )]
     } else {
         Vec::new()
+    }
+}
+
+/// Whether the row of `entry` has the button `identifier`.
+fn offers(entry: &Entry, identifier: &str) -> bool {
+    if identifier == ROW_OPEN {
+        entry.existing_file().is_some()
+    } else {
+        row_actions(entry)
+            .iter()
+            .any(|action| action.0 == identifier)
     }
 }
 
@@ -562,6 +622,15 @@ mod tests {
             exists: false,
         };
         assert_eq!(offered(gone, url), [] as [&str; 0]);
+    }
+
+    #[test]
+    fn a_press_counts_only_for_a_button_the_row_has() {
+        let failed = entry(Status::Failed, "https://example.com/file.zip");
+        assert!(super::offers(&failed, super::ROW_RETRY));
+        assert!(!super::offers(&failed, super::ROW_OPEN));
+        assert!(!super::offers(&failed, super::ROW_REVEAL));
+        assert!(!super::offers(&failed, super::ROW_CANCEL));
     }
 
     #[test]

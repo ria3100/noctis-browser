@@ -647,6 +647,29 @@ contract! {
         case_sensitive: bool,
     }
 
+    /// The progress ring on the downloads button; none while nothing runs.
+    struct DownloadRingSnapshot {
+        fraction: Option<f64>,
+    }
+
+    /// `status` is already formatted, `icon` base64 PNG; `dimmed` when the file is gone or was
+    /// never finished.
+    struct DownloadRow {
+        id: u64,
+        name: String,
+        status: String,
+        icon: Option<String>,
+        dimmed: bool,
+        can_open: bool,
+        running: bool,
+        fraction: Option<f64>,
+        controls: Vec<DownloadControl>,
+    }
+
+    struct DownloadsSnapshot {
+        rows: Vec<DownloadRow>,
+    }
+
     struct LinkStatusSnapshot {
         /// The link's URL, already cut to fit.
         text: String,
@@ -685,6 +708,22 @@ contract! {
         Next { backward: bool },
         ToggleCase,
         Close,
+    }
+
+    enum DownloadControl {
+        Open,
+        Reveal,
+        Cancel,
+        Pause,
+        Resume,
+        Retry,
+    }
+
+    /// What the user did in the downloads popover, and the height its content wants.
+    enum DownloadsAction {
+        Press { id: u64, control: DownloadControl },
+        ShowAll,
+        Resized { height: f64 },
     }
 
     enum NoticeTone {
@@ -977,6 +1016,8 @@ contract! {
         NewTab { action: NewTabAction },
         /// An action of the find bar.
         FindBar { action: FindBarAction },
+        /// An action of the downloads popover.
+        Downloads { action: DownloadsAction },
         /// An action of the command palette.
         Palette { action: PaletteAction },
         Run { command: Command },

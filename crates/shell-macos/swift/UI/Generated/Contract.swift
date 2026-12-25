@@ -696,6 +696,46 @@ nonisolated public struct FindBarSnapshot: Codable, Hashable, Sendable {
     }
 }
 
+nonisolated public struct DownloadRingSnapshot: Codable, Hashable, Sendable {
+    public var fraction: Double?
+
+    public init(fraction: Double?) {
+        self.fraction = fraction
+    }
+}
+
+nonisolated public struct DownloadRow: Codable, Hashable, Sendable {
+    public var id: UInt64
+    public var name: String
+    public var status: String
+    public var icon: String?
+    public var dimmed: Bool
+    public var canOpen: Bool
+    public var running: Bool
+    public var fraction: Double?
+    public var controls: [DownloadControl]
+
+    public init(id: UInt64, name: String, status: String, icon: String?, dimmed: Bool, canOpen: Bool, running: Bool, fraction: Double?, controls: [DownloadControl]) {
+        self.id = id
+        self.name = name
+        self.status = status
+        self.icon = icon
+        self.dimmed = dimmed
+        self.canOpen = canOpen
+        self.running = running
+        self.fraction = fraction
+        self.controls = controls
+    }
+}
+
+nonisolated public struct DownloadsSnapshot: Codable, Hashable, Sendable {
+    public var rows: [DownloadRow]
+
+    public init(rows: [DownloadRow]) {
+        self.rows = rows
+    }
+}
+
 nonisolated public struct LinkStatusSnapshot: Codable, Hashable, Sendable {
     public var text: String
 
@@ -785,6 +825,96 @@ nonisolated public enum FindBarAction: Codable, Hashable, Sendable {
             try container.encode("toggleCase", forKey: .type)
         case .close:
             try container.encode("close", forKey: .type)
+        }
+    }
+}
+
+nonisolated public enum DownloadControl: Codable, Hashable, Sendable {
+    case open
+    case reveal
+    case cancel
+    case pause
+    case resume
+    case retry
+
+    private enum CodingKeys: String, CodingKey {
+        case type
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .type) {
+        case "open":
+            self = .open
+        case "reveal":
+            self = .reveal
+        case "cancel":
+            self = .cancel
+        case "pause":
+            self = .pause
+        case "resume":
+            self = .resume
+        case "retry":
+            self = .retry
+        case let other:
+            throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .open:
+            try container.encode("open", forKey: .type)
+        case .reveal:
+            try container.encode("reveal", forKey: .type)
+        case .cancel:
+            try container.encode("cancel", forKey: .type)
+        case .pause:
+            try container.encode("pause", forKey: .type)
+        case .resume:
+            try container.encode("resume", forKey: .type)
+        case .retry:
+            try container.encode("retry", forKey: .type)
+        }
+    }
+}
+
+nonisolated public enum DownloadsAction: Codable, Hashable, Sendable {
+    case press(id: UInt64, control: DownloadControl)
+    case showAll
+    case resized(height: Double)
+
+    private enum CodingKeys: String, CodingKey {
+        case type, control, height, id
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .type) {
+        case "press":
+            self = .press(id: try container.decode(UInt64.self, forKey: .id), control: try container.decode(DownloadControl.self, forKey: .control))
+        case "showAll":
+            self = .showAll
+        case "resized":
+            self = .resized(height: try container.decode(Double.self, forKey: .height))
+        case let other:
+            throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .press(id, control):
+            try container.encode("press", forKey: .type)
+            try container.encode(id, forKey: .id)
+            try container.encode(control, forKey: .control)
+        case .showAll:
+            try container.encode("showAll", forKey: .type)
+        case let .resized(height):
+            try container.encode("resized", forKey: .type)
+            try container.encode(height, forKey: .height)
         }
     }
 }
@@ -1989,6 +2119,7 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
     case library(action: LibraryAction)
     case newTab(action: NewTabAction)
     case findBar(action: FindBarAction)
+    case downloads(action: DownloadsAction)
     case palette(action: PaletteAction)
     case run(command: Command)
     case answer(request: UInt64, choice: UInt32, values: [String])
@@ -2133,6 +2264,8 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
             self = .newTab(action: try container.decode(NewTabAction.self, forKey: .action))
         case "findBar":
             self = .findBar(action: try container.decode(FindBarAction.self, forKey: .action))
+        case "downloads":
+            self = .downloads(action: try container.decode(DownloadsAction.self, forKey: .action))
         case "palette":
             self = .palette(action: try container.decode(PaletteAction.self, forKey: .action))
         case "run":
@@ -2342,6 +2475,9 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
             try container.encode(action, forKey: .action)
         case let .findBar(action):
             try container.encode("findBar", forKey: .type)
+            try container.encode(action, forKey: .action)
+        case let .downloads(action):
+            try container.encode("downloads", forKey: .type)
             try container.encode(action, forKey: .action)
         case let .palette(action):
             try container.encode("palette", forKey: .type)

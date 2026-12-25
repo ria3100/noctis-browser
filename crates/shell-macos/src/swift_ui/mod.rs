@@ -308,6 +308,16 @@ mod ffi {
             len: usize,
         ) -> *mut c_void;
         pub(super) fn noctis_ui_notice_view(view: u64, json: *const u8, len: usize) -> *mut c_void;
+        pub(super) fn noctis_ui_download_ring_view(
+            view: u64,
+            json: *const u8,
+            len: usize,
+        ) -> *mut c_void;
+        pub(super) fn noctis_ui_downloads_view(
+            view: u64,
+            json: *const u8,
+            len: usize,
+        ) -> *mut c_void;
         pub(super) fn noctis_ui_palette_view(view: u64, json: *const u8, len: usize)
         -> *mut c_void;
         pub(super) fn noctis_ui_switcher_view(
@@ -424,6 +434,23 @@ pub(crate) fn make_link_status_view(snapshot: &contract::LinkStatusSnapshot) -> 
 pub(crate) fn make_notice_view(snapshot: &contract::NoticeSnapshot) -> Option<SwiftView> {
     let id = register_view(CommandOwner::nowhere(), |_| {});
     make_view(id, snapshot, ffi::noctis_ui_notice_view).inspect(SwiftView::placed_by_frame)
+}
+
+/// The ring on the downloads button. It takes no actions.
+pub(crate) fn make_download_ring_view(
+    snapshot: &contract::DownloadRingSnapshot,
+) -> Option<SwiftView> {
+    let id = register_view(CommandOwner::nowhere(), |_| {});
+    make_view(id, snapshot, ffi::noctis_ui_download_ring_view).inspect(SwiftView::placed_by_frame)
+}
+
+/// The downloads popover's content, sized to fit; its actions go to `handler`.
+pub(crate) fn make_downloads_view(
+    snapshot: &contract::DownloadsSnapshot,
+    handler: impl Fn(Action) + 'static,
+) -> Option<SwiftView> {
+    let id = register_view(CommandOwner::nowhere(), handler);
+    make_view(id, snapshot, ffi::noctis_ui_downloads_view).inspect(SwiftView::placed_by_frame)
 }
 
 /// The editable text field under `view`, such as the field of a Swift screen once laid out.

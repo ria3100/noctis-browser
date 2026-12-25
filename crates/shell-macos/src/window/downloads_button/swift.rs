@@ -1,0 +1,137 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The downloads button's ring and popover drawn in Swift (`NOCTIS_SWIFT_UI=1`). The button, the
+//! popover and what may be done to a download stay in Rust.
+
+use objc2::rc::Weak;
+use objc2::{DefinedClass, MainThreadOnly, Message};
+use objc2_foundation::NSSize;
+
+use super::{
+    Content, PANEL_WIDTH, ROW_CANCEL, ROW_OPEN, ROW_PAUSE, ROW_RESUME, ROW_RETRY, ROW_REVEAL,
+    offers, row_actions,
+};
+use crate::downloads::{self, Entry};
+use crate::swift_ui::SwiftView;
+use crate::swift_ui::contract::{
+    Action, DownloadControl, DownloadRingSnapshot, DownloadRow, DownloadsAction, DownloadsSnapshot,
+};
+use crate::window::WindowController;
+
+/// The file icon is shown 32 points wide, on a screen of up to twice the density.
+const ICON_PIXELS: f64 = 64.0;
+
+pub(super) fn make_ring() -> Option<SwiftView> {
+    if !crate::swift_ui::enabled() {
+        return None;
+    }
+    crate::swift_ui::make_download_ring_view(&DownloadRingSnapshot { fraction: None })
+}
+
+pub(super) fn update_ring(view: &SwiftView, fraction: Option<f64>) {
+    view.update(&DownloadRingSnapshot { fraction });
+}
+
+impl WindowController {
+    /// The Swift popover content, or `None` to use the AppKit one.
+    pub(super) fn make_swift_downloads_panel(&self) -> Option<SwiftView> {
+        if !crate::swift_ui::enabled() {
+            return None;
+        }
+        let controller = Weak::from_retained(&self.retain());
+        crate::swift_ui::make_downloads_view(&self.downloads_snapshot(), move |action| {
+            if let (Some(controller), Action::Downloads { action }) = (controller.load(), action) {
+                controller.perform_downloads(action);
+            }
+        })
+    }
+
+    pub(super) fn update_swift_downloads_panel(&self, view: &SwiftView) {
+        view.update(&self.downloads_snapshot());
+    }
+
+    fn downloads_snapshot(&self) -> DownloadsSnapshot {
+        let entries = downloads::manager(self.mtm()).recent_entries(self.is_private());
+        DownloadsSnapshot {
+            rows: entries.iter().map(row).collect(),
+        }
+    }
+
+    fn perform_downloads(&self, action: DownloadsAction) {
+        match action {
+            DownloadsAction::Press { id, control } => {
+                // The download may have changed, or left the list, since it was drawn.
+                let entry = downloads::manager(self.mtm())
+                    .recent_entries(self.is_private())
+                    .into_iter()
+                    .find(|entry| entry.id == id);
+                let identifier = identifier(&control);
+                if entry.is_some_and(|entry| offers(&entry, identifier)) {
+                    self.act_on_download(identifier, id);
+                }
+            }
+            DownloadsAction::ShowAll => {
+                self.close_downloads_panel();
+                self.show_downloads_page();
+            }
+            DownloadsAction::Resized { height } => {
+                let panel = self.ivars().downloads_panel.borrow().clone();
+                if let Some(panel) = panel
+                    && matches!(panel.content, Content::Swift(_))
+                {
+                    panel
+                        .popover
+                        .setContentSize(NSSize::new(PANEL_WIDTH, height));
+                }
+            }
+        }
+    }
+}
+
+fn row(entry: &Entry) -> DownloadRow {
+    let unavailable = entry.existing_file().is_none();
+    DownloadRow {
+        id: entry.id,
+        name: entry.name.clone(),
+        status: entry.status_text(),
+        icon: crate::cocoa::png_data(&entry.icon(), ICON_PIXELS)
+            .map(|png| crate::swift_ui::base64(&png)),
+        dimmed: unavailable && !entry.is_running() && !entry.is_paused(),
+        can_open: !unavailable,
+        running: entry.is_running(),
+        fraction: entry.fraction(),
+        controls: row_actions(entry)
+            .iter()
+            .filter_map(|action| control(action.0))
+            .collect(),
+    }
+}
+
+const CONTROLS: [(DownloadControl, &str); 6] = [
+    (DownloadControl::Open, ROW_OPEN),
+    (DownloadControl::Reveal, ROW_REVEAL),
+    (DownloadControl::Cancel, ROW_CANCEL),
+    (DownloadControl::Pause, ROW_PAUSE),
+    (DownloadControl::Resume, ROW_RESUME),
+    (DownloadControl::Retry, ROW_RETRY),
+];
+
+fn control(identifier: &str) -> Option<DownloadControl> {
+    CONTROLS
+        .iter()
+        .find(|(_, name)| *name == identifier)
+        .map(|(control, _)| control.clone())
+}
+
+fn identifier(control: &DownloadControl) -> &'static str {
+    match control {
+        DownloadControl::Open => ROW_OPEN,
+        DownloadControl::Reveal => ROW_REVEAL,
+        DownloadControl::Cancel => ROW_CANCEL,
+        DownloadControl::Pause => ROW_PAUSE,
+        DownloadControl::Resume => ROW_RESUME,
+        DownloadControl::Retry => ROW_RETRY,
+    }
+}
