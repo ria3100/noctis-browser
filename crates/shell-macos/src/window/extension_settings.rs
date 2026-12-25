@@ -9,15 +9,14 @@
 //! Per-extension controls encode their target in the identifier as `kind:extension id[:detail]`.
 
 use std::path::PathBuf;
-use std::rc::Rc;
 
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::{MainThreadOnly, Message, sel};
 use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSAlertSecondButtonReturn, NSButton, NSMenu,
-    NSModalResponse, NSModalResponseOK, NSOpenPanel, NSPopUpButton, NSStackView, NSSwitch,
-    NSTextField, NSUserInterfaceItemIdentification, NSView,
+    NSAlert, NSAlertFirstButtonReturn, NSButton, NSMenu, NSModalResponse, NSModalResponseOK,
+    NSOpenPanel, NSPopUpButton, NSStackView, NSSwitch, NSTextField,
+    NSUserInterfaceItemIdentification, NSView,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
@@ -445,50 +444,13 @@ impl WindowController {
         let name = extensions::extension(id)
             .and_then(|e| unsafe { e.displayName() })
             .map_or_else(|| tr!("extensions-unnamed"), |n| n.to_string());
-        let alert = NSAlert::new(self.mtm());
-        // A Safari extension's app has already updated it; until allowed, it runs without the
-        // added access.
-        let (title, message, allow, keep) = if in_place {
-            (
-                tr!(
-                    "extensions-access-added-title",
-                    name = name.as_str(),
-                    version = version.as_str()
-                ),
-                tr!("extensions-access-added-message"),
-                tr!("extensions-access-added-allow"),
-                tr!("extensions-access-added-keep"),
-            )
-        } else {
-            (
-                tr!(
-                    "extensions-update-title",
-                    name = name.as_str(),
-                    version = version.as_str()
-                ),
-                tr!("extensions-update-message"),
-                tr!("extensions-update-allow"),
-                tr!("extensions-update-keep"),
-            )
-        };
-        alert.setMessageText(&NSString::from_str(&title));
-        let mut lines = vec![message];
-        lines.extend(access_lines(&sites, &permissions));
-        alert.setInformativeText(&NSString::from_str(&lines.join("\n\n")));
-        let allow = alert.addButtonWithTitle(&NSString::from_str(&allow));
-        let keep = alert.addButtonWithTitle(&NSString::from_str(&keep));
-        let cancel = alert.addButtonWithTitle(&NSString::from_str(&tr!("extensions-cancel")));
-        // Granting the added access takes a deliberate click. Keeping the current version is not
-        // offered again, so Esc only closes without deciding.
-        let keys = crate::ui::no_default_button(&alert, &allow, &cancel, &cancel);
-        keep.setKeyEquivalent(&NSString::from_str(""));
+        let confirmation = update_confirmation(&name, &version, &sites, &permissions, in_place);
         let id = id.to_owned();
         let mtm = self.mtm();
-        self.present_alert_sheet(&alert, move |response| {
-            let _ = &keys;
-            if response == NSAlertFirstButtonReturn {
+        self.confirm(&confirmation, move |reply| {
+            if reply.confirmed {
                 extensions::accept_update(mtm, &id);
-            } else if response == NSAlertSecondButtonReturn {
+            } else if reply.alternate {
                 extensions::decline_update(&id);
             }
         });
@@ -633,42 +595,16 @@ impl WindowController {
             permissions,
             sites: patterns,
         } = extensions::requested_access(extension);
-        let mut lines = access_lines(&patterns, &permissions);
-        let unsupported = extensions::unsupported_permissions(extension);
-        if !unsupported.is_empty() {
-            lines.push(tr!(
-                "extensions-install-unsupported",
-                permissions = join_list(&manifest_items(&unsupported))
-            ));
-        }
-        lines.push(tr!("extensions-install-all-spaces"));
-        let alert = NSAlert::new(self.mtm());
-        let title = if version.is_empty() {
-            tr!("extensions-install-title-unversioned", name = name)
-        } else {
-            tr!("extensions-install-title", name = name, version = version)
-        };
-        alert.setMessageText(&NSString::from_str(&title));
-        alert.setInformativeText(&NSString::from_str(&lines.join("\n\n")));
+        let unsupported = manifest_items(&extensions::unsupported_permissions(extension));
+        let mut confirmation =
+            install_confirmation(&name, &version, &patterns, &permissions, &unsupported);
         // SAFETY: Reads the loaded extension's icon to use as the sheet icon.
-        unsafe {
-            if let Some(icon) = extension.iconForSize(NSSize::new(64.0, 64.0)) {
-                alert.setIcon(Some(&icon));
-            }
+        if let Some(icon) = unsafe { extension.iconForSize(NSSize::new(64.0, 64.0)) } {
+            confirmation = confirmation.icon(icon);
         }
-        let add = alert.addButtonWithTitle(&NSString::from_str(&tr!("extensions-add-confirm")));
-        let cancel = crate::ui::add_cancel_button(&alert, &tr!("extensions-cancel"));
-        // Granting every site and permission takes a deliberate click.
-        let keys = crate::ui::no_default_button(&alert, &add, &cancel, &cancel);
-        // The completion handler is a reusable Fn, so take the pending install only once.
-        let pending = Rc::new(std::cell::RefCell::new(Some(pending)));
         let this = self.retain();
-        self.present_alert_sheet(&alert, move |response| {
-            let _ = &keys;
-            let Some(pending) = pending.borrow_mut().take() else {
-                return;
-            };
-            if response != NSAlertFirstButtonReturn {
+        self.confirm(&confirmation, move |reply| {
+            if !reply.confirmed {
                 pending.discard();
                 return;
             }
@@ -861,6 +797,85 @@ fn join_list(items: &[String]) -> String {
     items.join(&tr!("extensions-list-separator"))
 }
 
+/// An update of extension `name` to `version` that asks for more access (`in_place`: the
+/// extension's app already updated it, and it runs without the added access until allowed).
+/// Granting takes a deliberate click; keeping the current version is not offered again, so Esc
+/// only closes without deciding.
+fn update_confirmation(
+    name: &str,
+    version: &str,
+    sites: &[String],
+    permissions: &[String],
+    in_place: bool,
+) -> crate::sheet::Confirmation {
+    let name = crate::ui::untrusted_line(name, MANIFEST_NAME_MAX_CHARS);
+    let version = crate::ui::untrusted_line(version, MANIFEST_VERSION_MAX_CHARS);
+    let (title, message, allow, keep) = if in_place {
+        (
+            tr!(
+                "extensions-access-added-title",
+                name = name.as_str(),
+                version = version.as_str()
+            ),
+            tr!("extensions-access-added-message"),
+            tr!("extensions-access-added-allow"),
+            tr!("extensions-access-added-keep"),
+        )
+    } else {
+        (
+            tr!(
+                "extensions-update-title",
+                name = name.as_str(),
+                version = version.as_str()
+            ),
+            tr!("extensions-update-message"),
+            tr!("extensions-update-allow"),
+            tr!("extensions-update-keep"),
+        )
+    };
+    crate::sheet::Confirmation::new(
+        crate::sheet::Kind::Granting,
+        title,
+        allow,
+        tr!("extensions-cancel"),
+    )
+    .message(message)
+    .lines(access_lines(sites, permissions))
+    .alternate(keep)
+}
+
+/// Adding extension `name` (already on one line): every site and permission it asks for, the
+/// permissions it asks for that are not supported, and that it applies to every space. Granting
+/// all of it takes a deliberate click.
+fn install_confirmation(
+    name: &str,
+    version: &str,
+    sites: &[String],
+    permissions: &[String],
+    unsupported: &[String],
+) -> crate::sheet::Confirmation {
+    let mut lines = access_lines(sites, permissions);
+    if !unsupported.is_empty() {
+        lines.push(tr!(
+            "extensions-install-unsupported",
+            permissions = join_list(unsupported)
+        ));
+    }
+    lines.push(tr!("extensions-install-all-spaces"));
+    let title = if version.is_empty() {
+        tr!("extensions-install-title-unversioned", name = name)
+    } else {
+        tr!("extensions-install-title", name = name, version = version)
+    };
+    crate::sheet::Confirmation::new(
+        crate::sheet::Kind::Granting,
+        title,
+        tr!("extensions-add-confirm"),
+        tr!("extensions-cancel"),
+    )
+    .lines(lines)
+}
+
 /// Removing the extension `name` (its name and version as listed).
 fn remove_confirmation(name: &str) -> crate::sheet::Confirmation {
     let name =
@@ -876,6 +891,39 @@ fn remove_confirmation(name: &str) -> crate::sheet::Confirmation {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn updates_asking_for_more_access_list_it_and_need_a_click() {
+        let sites = vec!["https://mail.example.com/*".to_owned()];
+        let c = super::update_confirmation("Mail\u{202E}Tool", "2.0", &sites, &[], false);
+        assert_eq!(c.kind, crate::sheet::Kind::Granting);
+        assert!(
+            c.title.contains("MailTool") && c.title.contains("2.0"),
+            "{}",
+            c.title
+        );
+        assert!(
+            c.lines.iter().any(|l| l.contains("mail.example.com")),
+            "{:?}",
+            c.lines
+        );
+        assert!(c.alternate.is_some());
+    }
+
+    #[test]
+    fn installs_list_every_site_and_permission() {
+        let sites = vec!["<all_urls>".to_owned()];
+        let permissions = vec!["cookies".to_owned()];
+        let c = super::install_confirmation("Reader", "1.0", &sites, &permissions, &[]);
+        assert_eq!(c.kind, crate::sheet::Kind::Granting);
+        assert!(c.title.contains("Reader"), "{}", c.title);
+        let all = c.lines.join("\n");
+        assert!(
+            all.contains("<all_urls>") && all.contains("cookies"),
+            "{all}"
+        );
+        assert_eq!(c.lines.last(), Some(&tr!("extensions-install-all-spaces")));
+    }
+
     #[test]
     fn removing_an_extension_names_it_on_one_line() {
         let c = super::remove_confirmation("Reader\nHelper 1.2");

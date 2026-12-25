@@ -14,9 +14,7 @@ use block2::DynBlock;
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::ProtocolObject;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};
-use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSApplication, NSMenu, NSMenuItem, NSWindowStyleMask,
-};
+use objc2_app_kit::{NSApplication, NSMenu, NSMenuItem, NSWindowStyleMask};
 use objc2_foundation::{
     NSArray, NSDate, NSError, NSObject, NSObjectProtocol, NSRect, NSSet, NSString, NSURL,
 };
@@ -686,20 +684,32 @@ fn ask_permission(
     // SAFETY: Reads the extension name of a loaded context.
     let name = unsafe { context.webExtension().displayName() }
         .map_or_else(|| tr!("extensions-unnamed"), |n| n.to_string());
-    let alert = NSAlert::new(controller.mtm());
-    alert.setMessageText(&NSString::from_str(&tr!(
-        "extensions-permission-title",
-        name = name
-    )));
-    alert.setInformativeText(&NSString::from_str(&names.join("\n")));
-    let allow = alert.addButtonWithTitle(&NSString::from_str(&tr!("extensions-permission-allow")));
-    let deny = alert.addButtonWithTitle(&NSString::from_str(&tr!("extensions-permission-deny")));
-    // Granting takes a deliberate click; Esc denies.
-    let keys = crate::ui::no_default_button(&alert, &allow, &deny, &deny);
-    controller.present_alert_sheet(&alert, move |response| {
-        let _ = &keys;
-        done(response == NSAlertFirstButtonReturn);
+    controller.confirm(&permission_confirmation(&name, names), move |reply| {
+        done(reply.confirmed);
     });
+}
+
+/// Most characters of an extension's name, and of each permission, site or pattern it asks for.
+const NAME_MAX_CHARS: usize = 60;
+const ITEM_MAX_CHARS: usize = 100;
+
+/// An extension asking for more permissions later; granting takes a deliberate click, Esc denies.
+fn permission_confirmation(name: &str, names: &[String]) -> crate::sheet::Confirmation {
+    crate::sheet::Confirmation::new(
+        crate::sheet::Kind::Granting,
+        tr!(
+            "extensions-permission-title",
+            name = crate::ui::untrusted_line(name, NAME_MAX_CHARS)
+        ),
+        tr!("extensions-permission-allow"),
+        tr!("extensions-permission-deny"),
+    )
+    .lines(
+        names
+            .iter()
+            .map(|n| crate::ui::untrusted_line(n, ITEM_MAX_CHARS))
+            .collect(),
+    )
 }
 
 impl WindowController {
@@ -874,4 +884,19 @@ pub(crate) enum WindowEvent {
     Opened,
     Focused,
     Closed,
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn later_permission_requests_list_each_item_on_one_line() {
+        let names = vec!["tabs".to_owned(), "https://a.example.com/*\nx".to_owned()];
+        let c = super::permission_confirmation("Clipper", &names);
+        assert_eq!(c.kind, crate::sheet::Kind::Granting);
+        assert!(c.title.contains("Clipper"), "{}", c.title);
+        assert_eq!(
+            c.lines,
+            vec!["tabs".to_owned(), "https://a.example.com/* x".to_owned()]
+        );
+    }
 }

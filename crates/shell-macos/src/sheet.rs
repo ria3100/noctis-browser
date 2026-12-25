@@ -31,6 +31,10 @@ use crate::window::WindowController;
 /// Added to the answer's choice while the sheet's checkbox is on (see `Sheet`).
 pub(crate) const CHECKED: u32 = 256;
 const CANCEL: u32 = 0;
+/// The icon beside a sheet's title, in pixels (two per point).
+const ICON_PIXELS: f64 = 128.0;
+/// A third button, between cancelling and confirming (keeping an extension's current version).
+const ALTERNATE: u32 = 2;
 /// The size of the alert's text field without the Swift UI.
 const FIELD_WIDTH: f64 = 260.0;
 const FIELD_HEIGHT: f64 = 24.0;
@@ -60,15 +64,21 @@ pub(crate) struct Confirmation {
     pub(crate) confirm: String,
     /// "Cancel", or the denying button of a granting sheet ("Don't Allow").
     pub(crate) cancel: String,
+    /// A third button that neither confirms nor cancels.
+    pub(crate) alternate: Option<String>,
     pub(crate) checkbox: Option<String>,
     /// A text field and its initial text (a page's prompt).
     pub(crate) field: Option<String>,
+    /// Shown beside the title (an extension's icon).
+    pub(crate) icon: Option<Retained<objc2_app_kit::NSImage>>,
 }
 
 /// How a confirmation was answered.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub(crate) struct Reply {
     pub(crate) confirmed: bool,
+    /// The third button was pressed.
+    pub(crate) alternate: bool,
     pub(crate) checked: bool,
     /// The field's text, when the sheet has a field and was confirmed.
     pub(crate) text: Option<String>,
@@ -77,6 +87,7 @@ pub(crate) struct Reply {
 impl Reply {
     const CANCELLED: Self = Self {
         confirmed: false,
+        alternate: false,
         checked: false,
         text: None,
     };
@@ -86,6 +97,7 @@ impl Reply {
             let confirmed = answer.choice & !CHECKED == CONFIRM;
             Self {
                 confirmed,
+                alternate: answer.choice & !CHECKED == ALTERNATE,
                 checked: answer.choice & CHECKED != 0,
                 text: answer.text.filter(|_| confirmed),
             }
@@ -119,9 +131,21 @@ impl Confirmation {
             lines: Vec::new(),
             confirm,
             cancel,
+            alternate: None,
             checkbox: None,
             field: None,
+            icon: None,
         }
+    }
+
+    pub(crate) fn icon(mut self, icon: Retained<objc2_app_kit::NSImage>) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    pub(crate) fn alternate(mut self, title: String) -> Self {
+        self.alternate = Some(title);
+        self
     }
 
     pub(crate) fn notice(title: String, ok: String) -> Self {
@@ -133,7 +157,6 @@ impl Confirmation {
         self
     }
 
-    #[expect(dead_code, reason = "used once the extension sheets are moved")]
     pub(crate) fn lines(mut self, lines: Vec<String>) -> Self {
         self.lines = lines;
         self
@@ -176,32 +199,43 @@ impl Confirmation {
         }
     }
 
+    /// In the order shown: cancel, the third button, confirm.
+    fn buttons(&self) -> Vec<SheetButton> {
+        let button = |choice, title: &String, destructive| SheetButton {
+            choice,
+            title: title.clone(),
+            destructive,
+        };
+        if self.kind == Kind::Notice {
+            return vec![button(0, &self.confirm, false)];
+        }
+        let mut buttons = vec![button(CANCEL, &self.cancel, false)];
+        if let Some(alternate) = &self.alternate {
+            buttons.push(button(ALTERNATE, alternate, false));
+        }
+        buttons.push(button(
+            CONFIRM,
+            &self.confirm,
+            self.kind == Kind::Destructive,
+        ));
+        buttons
+    }
+
     fn sheet(&self, request: u64) -> Sheet {
         Sheet {
             request,
             title: self.title.clone(),
             message: self.message.clone(),
             lines: self.lines.clone(),
-            buttons: if self.kind == Kind::Notice {
-                vec![SheetButton {
-                    title: self.confirm.clone(),
-                    destructive: false,
-                }]
-            } else {
-                vec![
-                    SheetButton {
-                        title: self.cancel.clone(),
-                        destructive: false,
-                    },
-                    SheetButton {
-                        title: self.confirm.clone(),
-                        destructive: self.kind == Kind::Destructive,
-                    },
-                ]
-            },
+            buttons: self.buttons(),
             keys: self.keys(),
             checkbox: self.checkbox.clone(),
             field: self.field.clone(),
+            icon: self
+                .icon
+                .as_ref()
+                .and_then(|icon| crate::cocoa::png_data(icon, ICON_PIXELS))
+                .map(|png| crate::swift_ui::base64(&png)),
         }
     }
 }
@@ -312,12 +346,25 @@ fn present_alert(
     if confirmation.kind == Kind::Destructive {
         alert.setAlertStyle(NSAlertStyle::Warning);
     }
+    if let Some(icon) = &confirmation.icon {
+        // SAFETY: The alert only retains the image to draw it.
+        unsafe { alert.setIcon(Some(icon)) };
+    }
     let confirm = alert.addButtonWithTitle(&NSString::from_str(&confirmation.confirm));
+    let alternate = confirmation
+        .alternate
+        .as_ref()
+        .map(|title| alert.addButtonWithTitle(&NSString::from_str(title)));
     let cancel = if confirmation.kind == Kind::Notice {
         confirm.clone()
     } else {
         crate::ui::add_cancel_button(&alert, &confirmation.cancel)
     };
+    // Only Return's and Esc's buttons have keys.
+    if let Some(alternate) = &alternate {
+        alternate.setKeyEquivalent(&NSString::from_str(""));
+    }
+    let has_alternate = alternate.is_some();
     if let Some(checkbox) = &confirmation.checkbox {
         alert.setShowsSuppressionButton(true);
         if let Some(button) = alert.suppressionButton() {
@@ -347,6 +394,7 @@ fn present_alert(
         let confirmed = response == NSAlertFirstButtonReturn && kind != Kind::Notice;
         let reply = Reply {
             confirmed,
+            alternate: has_alternate && response == objc2_app_kit::NSAlertSecondButtonReturn,
             checked: suppression
                 .as_ref()
                 .is_some_and(|b| b.state() == objc2_app_kit::NSControlStateValueOn),
@@ -381,7 +429,7 @@ fn alert_keys(
 
 #[cfg(test)]
 mod tests {
-    use super::{CANCEL, CHECKED, CONFIRM, Confirmation, Kind, Reply};
+    use super::{ALTERNATE, CANCEL, CHECKED, CONFIRM, Confirmation, Kind, Reply};
 
     fn confirmation(kind: Kind) -> Confirmation {
         Confirmation {
@@ -391,8 +439,10 @@ mod tests {
             lines: Vec::new(),
             confirm: "c".into(),
             cancel: "x".into(),
+            alternate: None,
             checkbox: None,
             field: None,
+            icon: None,
         }
     }
 
@@ -403,8 +453,8 @@ mod tests {
         assert_eq!(keys.on_escape, CANCEL);
         assert_eq!(keys.focus, CANCEL);
         let sheet = confirmation(Kind::Destructive).sheet(1);
-        assert!(sheet.buttons[CONFIRM as usize].destructive);
-        assert!(!sheet.buttons[CANCEL as usize].destructive);
+        assert!(sheet.buttons[1].destructive);
+        assert!(!sheet.buttons[0].destructive);
     }
 
     #[test]
@@ -428,6 +478,18 @@ mod tests {
         let sheet = c.sheet(1);
         assert_eq!(sheet.buttons.len(), 1);
         assert_eq!(sheet.buttons[0].title, "OK");
+    }
+
+    #[test]
+    fn a_third_button_sits_between_cancel_and_confirm_without_a_key() {
+        let c = confirmation(Kind::Granting).alternate("Keep".into());
+        let sheet = c.sheet(1);
+        let choices: Vec<u32> = sheet.buttons.iter().map(|b| b.choice).collect();
+        assert_eq!(choices, vec![CANCEL, ALTERNATE, CONFIRM]);
+        assert_ne!(sheet.keys.on_escape, ALTERNATE);
+        assert_ne!(sheet.keys.focus, ALTERNATE);
+        assert!(Reply::from_answer(Some(answer(ALTERNATE))).alternate);
+        assert!(!Reply::from_answer(Some(answer(ALTERNATE))).confirmed);
     }
 
     #[test]
@@ -477,8 +539,8 @@ mod tests {
         let sheet = c.sheet(9);
         assert_eq!(sheet.request, 9);
         assert_eq!(sheet.lines, vec!["example.com".to_owned()]);
-        assert_eq!(sheet.buttons[CANCEL as usize].title, "x");
-        assert_eq!(sheet.buttons[CONFIRM as usize].title, "c");
+        assert_eq!(sheet.buttons[0].title, "x");
+        assert_eq!(sheet.buttons[1].title, "c");
         assert_eq!(sheet.checkbox.as_deref(), Some("k"));
     }
 }

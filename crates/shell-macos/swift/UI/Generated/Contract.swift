@@ -489,10 +489,12 @@ nonisolated public struct NewTabClosedTab: Codable, Hashable, Sendable {
 }
 
 nonisolated public struct SheetButton: Codable, Hashable, Sendable {
+    public var choice: UInt32
     public var title: String
     public var destructive: Bool
 
-    public init(title: String, destructive: Bool) {
+    public init(choice: UInt32, title: String, destructive: Bool) {
+        self.choice = choice
         self.title = title
         self.destructive = destructive
     }
@@ -519,8 +521,9 @@ nonisolated public struct Sheet: Codable, Hashable, Sendable {
     public var keys: SheetKeys
     public var checkbox: String?
     public var field: String?
+    public var icon: String?
 
-    public init(request: UInt64, title: String, message: String, lines: [String], buttons: [SheetButton], keys: SheetKeys, checkbox: String?, field: String?) {
+    public init(request: UInt64, title: String, message: String, lines: [String], buttons: [SheetButton], keys: SheetKeys, checkbox: String?, field: String?, icon: String?) {
         self.request = request
         self.title = title
         self.message = message
@@ -529,6 +532,7 @@ nonisolated public struct Sheet: Codable, Hashable, Sendable {
         self.keys = keys
         self.checkbox = checkbox
         self.field = field
+        self.icon = icon
     }
 }
 

@@ -515,15 +515,17 @@ contract! {
         icon: Option<String>,
     }
 
-    /// A button of a confirmation sheet; its index in `Sheet::buttons` is the answer's `choice`.
+    /// A button of a confirmation sheet, which answers with `choice`. Buttons are listed in the
+    /// order they are shown, the default last.
     struct SheetButton {
+        choice: u32,
         title: String,
         /// Drawn as an action that cannot be undone.
         destructive: bool,
     }
 
-    /// Which button the keys answer. Rust decides them for each kind of sheet; Swift only
-    /// follows them.
+    /// Which button (by its choice) the keys answer. Rust decides them for each kind of sheet;
+    /// Swift only follows them.
     struct SheetKeys {
         /// The button Return and Enter press; `None` when they do nothing.
         on_return: Option<u32>,
@@ -534,7 +536,7 @@ contract! {
     }
 
     /// A confirmation shown as a sheet on a browser window, answered once through `request`.
-    /// The answer's `choice` is the button's index, plus `SHEET_CHECKED` while `checkbox` is on.
+    /// The answer's `choice` is the button's, plus `SHEET_CHECKED` while `checkbox` is on.
     /// `lines` are shown whole, one per line; text from pages or programs is already cut to one
     /// line. With `field` (its initial text), the sheet has a text field, which focus starts in.
     struct Sheet {
@@ -546,6 +548,8 @@ contract! {
         keys: SheetKeys,
         checkbox: Option<String>,
         field: Option<String>,
+        /// Shown beside the title (an extension's icon), as base64 PNG.
+        icon: Option<String>,
     }
 
     struct NewTabSnapshot {

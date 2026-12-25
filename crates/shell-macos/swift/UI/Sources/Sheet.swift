@@ -12,6 +12,7 @@ private let checkedFlag: UInt32 = 256
 
 enum SheetLayout {
     static let width: CGFloat = 420
+    static let icon: CGFloat = 48
     /// The list of what a sheet applies to scrolls beyond this height.
     static let linesHeight: CGFloat = 220
 }
@@ -23,18 +24,21 @@ final class SheetModel: ObservableObject {
     let rust: RustBridge
     @Published var checked = false
     @Published var text: String
+    let icon: NSImage?
     private(set) var answered = false
 
     init(sheet: Sheet, rust: RustBridge) {
         self.sheet = sheet
         self.rust = rust
         text = sheet.field ?? ""
+        icon = sheet.icon.flatMap { Data(base64Encoded: $0) }.flatMap { NSImage(data: $0) }
     }
 
-    func press(_ button: UInt32) {
-        guard !answered, Int(button) < sheet.buttons.count else { return }
+    /// Answers with the button whose choice is `choice`.
+    func press(_ choice: UInt32) {
+        guard !answered, sheet.buttons.contains(where: { $0.choice == choice }) else { return }
         answered = true
-        rust.send(.answer(request: sheet.request, choice: button + (checked ? checkedFlag : 0), text: sheet.field == nil ? nil : text))
+        rust.send(.answer(request: sheet.request, choice: choice + (checked ? checkedFlag : 0), text: sheet.field == nil ? nil : text))
     }
 }
 
@@ -121,10 +125,19 @@ struct SheetScreen: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.medium) {
-            Text(sheet.title)
-                .textRole(.heading, weight: .semibold)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
+            HStack(alignment: .top, spacing: Spacing.medium) {
+                if let icon = model.icon {
+                    Image(nsImage: icon)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: SheetLayout.icon, height: SheetLayout.icon)
+                        .accessibilityHidden(true)
+                }
+                Text(sheet.title)
+                    .textRole(.heading, weight: .semibold)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+            }
             if !sheet.message.isEmpty {
                 Text(sheet.message)
                     .textRole(.body)
@@ -143,11 +156,10 @@ struct SheetScreen: View {
             }
             HStack(spacing: Spacing.standard) {
                 Spacer(minLength: 0)
-                ForEach(Array(sheet.buttons.enumerated()), id: \.offset) { index, button in
-                    let index = UInt32(index)
-                    Button(button.title) { model.press(index) }
-                        .buttonStyle(style(index, button))
-                        .focused($focus, equals: index)
+                ForEach(sheet.buttons, id: \.choice) { button in
+                    Button(button.title) { model.press(button.choice) }
+                        .buttonStyle(style(button))
+                        .focused($focus, equals: button.choice)
                 }
             }
             .padding(.top, Spacing.small)
@@ -179,9 +191,9 @@ struct SheetScreen: View {
     }
 
     /// The button Return presses looks like the default one; a destructive one never does.
-    private func style(_ index: UInt32, _ button: SheetButton) -> TextButtonStyle {
+    private func style(_ button: SheetButton) -> TextButtonStyle {
         if button.destructive { return .destructive }
-        return sheet.keys.onReturn == index ? .primary : .normal
+        return sheet.keys.onReturn == button.choice ? .primary : .normal
     }
 }
 
