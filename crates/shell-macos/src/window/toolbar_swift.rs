@@ -67,16 +67,19 @@ impl ToolbarRow {
     }
 }
 
-/// The width of `row`'s shown buttons and the spaces between them, as Swift lays them out.
+/// The width of all of `row`'s buttons and the spaces between them, as Swift lays them out.
+/// Hidden buttons keep their room, so hiding back, forward and reload in Split View does not let
+/// the toolbar move the sidebar button.
 fn row_width(row: &ToolbarButtons) -> f64 {
-    let shown: Vec<&ToolbarButton> = row.buttons.iter().filter(|b| !b.hidden).collect();
-    let spaces: f64 = shown
+    let count = row.buttons.len();
+    let spaces: f64 = row
+        .buttons
         .iter()
-        .take(shown.len().saturating_sub(1))
+        .take(count.saturating_sub(1))
         .map(|b| b.space_after.unwrap_or(row.spacing))
         .sum();
     #[expect(clippy::cast_precision_loss, reason = "a handful of buttons")]
-    let buttons = shown.len() as f64 * BUTTON_SIDE;
+    let buttons = count as f64 * BUTTON_SIDE;
     buttons + spaces
 }
 
