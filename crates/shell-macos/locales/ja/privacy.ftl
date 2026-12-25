@@ -72,4 +72,6 @@ privacy-notification-request-message = 許可すると、このサイトから�
 privacy-cookie-consent = Cookie の同意を拒否する
 privacy-cookie-consent-description = 主な同意管理ツール（OneTrust・Didomi・Cookiebot・Usercentrics）のバナーに、すべて拒否すると答えます。すでに選んだサイトと、ブロックを止めたサイトでは答えません。
 privacy-clear-all-profiles = すべてのプロファイル
+privacy-clear-period = 期間
+privacy-clear-profile = プロファイル
 privacy-clear-browsing-data-message-profiles = チェックしたデータを、選んだ期間とプロファイルについて消去します。Cookie とサイトのデータを消去すると、サイトからログアウトされます。

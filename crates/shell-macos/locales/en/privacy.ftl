@@ -74,4 +74,8 @@ privacy-notification-request-message = If you allow it, notifications from this 
 privacy-cookie-consent = Reject cookie consent
 privacy-cookie-consent-description = Answers “reject all” on banners of the major consent management tools (OneTrust, Didomi, Cookiebot, Usercentrics). Sites where you already chose, and sites where blocking is turned off, are left alone.
 privacy-clear-all-profiles = All Profiles
+# What VoiceOver reads for the period menu of Clear Browsing Data.
+privacy-clear-period = Period
+# What VoiceOver reads for the profile menu of Clear Browsing Data.
+privacy-clear-profile = Profile
 privacy-clear-browsing-data-message-profiles = Clears the checked data for the chosen period from the chosen profiles. Clearing cookies and site data signs you out of sites.

@@ -634,8 +634,8 @@ contract! {
         /// A text field; `label` is what VoiceOver reads, and shown above it with `titled`;
         /// `secure` hides the text.
         Field { label: String, text: String, placeholder: String, secure: bool, titled: bool },
-        /// A pop-up menu with a visible label (none when empty).
-        Choice { label: String, options: Vec<String>, selected: u32 },
+        /// A pop-up menu; `label` is what VoiceOver reads, and shown beside it with `titled`.
+        Choice { label: String, options: Vec<String>, selected: u32, titled: bool },
         Toggle { title: String, on: bool },
         /// A heading for the items after it.
         Heading { text: String },

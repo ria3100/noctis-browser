@@ -34,7 +34,7 @@ final class SheetModel: ObservableObject {
         values = sheet.items.map { item in
             switch item {
             case let .field(_, text, _, _, _): text
-            case let .choice(_, _, selected): String(selected)
+            case let .choice(_, _, selected, _): String(selected)
             case let .toggle(_, on): on ? "1" : "0"
             case .heading: ""
             }
@@ -224,7 +224,7 @@ struct SheetScreen: View {
             } else {
                 InputField(label, text: value, placeholder: placeholder, secure: secure)
             }
-        case let .choice(label, options, _):
+        case let .choice(label, options, _, titled):
             let picker = Picker(label, selection: Binding { Int(value.wrappedValue) ?? 0 } set: { value.wrappedValue = String($0) }) {
                 ForEach(Array(options.enumerated()), id: \.offset) { index, option in
                     Text(option).tag(index)
@@ -232,7 +232,7 @@ struct SheetScreen: View {
             }
             .pickerStyle(.menu)
             .fixedSize()
-            if label.isEmpty {
+            if !titled {
                 picker.labelsHidden()
             } else {
                 picker

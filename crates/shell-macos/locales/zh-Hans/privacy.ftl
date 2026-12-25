@@ -74,4 +74,6 @@ privacy-notification-request-message = 如果允许，此网站的通知会以 m
 privacy-cookie-consent = 拒绝 Cookie 同意请求
 privacy-cookie-consent-description = 在主要同意管理工具（OneTrust、Didomi、Cookiebot、Usercentrics）的横幅上选择“全部拒绝”。已做过选择的网站和已关闭拦截的网站不受影响。
 privacy-clear-all-profiles = 所有配置文件
+privacy-clear-period = 时间范围
+privacy-clear-profile = 配置文件
 privacy-clear-browsing-data-message-profiles = 从所选配置文件中清除所选时间段内勾选的数据。清除 Cookie 和网站数据会让你退出网站登录。

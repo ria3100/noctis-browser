@@ -130,8 +130,8 @@ fn clear_confirmation(initial: Selection, profiles: &[String]) -> crate::sheet::
     .toggle(tr!("settings-cache"), initial.cache)
     .toggle(tr!("privacy-clear-terminal-option"), initial.terminal)
     .toggle(tr!("privacy-clear-downloads-option"), initial.downloads)
-    .choice(
-        String::new(),
+    .untitled_choice(
+        tr!("privacy-clear-period"),
         vec![
             tr!("library-clear-last-hour"),
             tr!("library-clear-today"),
@@ -143,7 +143,7 @@ fn clear_confirmation(initial: Selection, profiles: &[String]) -> crate::sheet::
     if several {
         let mut scopes = vec![tr!("privacy-clear-all-profiles")];
         scopes.extend(profiles.iter().cloned());
-        confirmation = confirmation.choice(String::new(), scopes, 0);
+        confirmation = confirmation.untitled_choice(tr!("privacy-clear-profile"), scopes, 0);
     }
     confirmation
 }
@@ -289,6 +289,12 @@ mod tests {
         assert_eq!(one.items.len(), 6, "five checkboxes and the period");
         let several = clear_confirmation(Selection::HISTORY, &["Personal".into(), "Work".into()]);
         assert_eq!(several.items.len(), 7, "and the profile");
+        let menus = several
+            .items
+            .iter()
+            .filter(|item| matches!(item, crate::sheet::Item::Choice { label, titled: false, .. } if !label.is_empty()))
+            .count();
+        assert_eq!(menus, 2, "both menus have a name for VoiceOver");
         let read = Selection::from_toggles(&[true, false, true, false, true]).expect("five");
         assert!(read.history && !read.site_data && read.cache && !read.terminal && read.downloads);
         assert!(Selection::from_toggles(&[true]).is_none());

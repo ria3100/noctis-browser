@@ -74,4 +74,6 @@ privacy-notification-request-message = Se lo consenti, le notifiche di questo si
 privacy-cookie-consent = Rifiuta consenso ai cookie
 privacy-cookie-consent-description = Risponde “rifiuta tutto” sui banner dei principali strumenti di gestione del consenso (OneTrust, Didomi, Cookiebot, Usercentrics). I siti in cui hai già scelto e quelli in cui il blocco è disattivato non vengono toccati.
 privacy-clear-all-profiles = Tutti i profili
+privacy-clear-period = Periodo
+privacy-clear-profile = Profilo
 privacy-clear-browsing-data-message-profiles = Cancella i dati selezionati per il periodo scelto dai profili scelti. Cancellare cookie e dati dei siti ti disconnette dai siti.

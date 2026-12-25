@@ -660,7 +660,7 @@ nonisolated public struct SettingsSnapshot: Codable, Hashable, Sendable {
 
 nonisolated public enum SheetItem: Codable, Hashable, Sendable {
     case field(label: String, text: String, placeholder: String, secure: Bool, titled: Bool)
-    case choice(label: String, options: [String], selected: UInt32)
+    case choice(label: String, options: [String], selected: UInt32, titled: Bool)
     case toggle(title: String, on: Bool)
     case heading(text: String)
 
@@ -674,7 +674,7 @@ nonisolated public enum SheetItem: Codable, Hashable, Sendable {
         case "field":
             self = .field(label: try container.decode(String.self, forKey: .label), text: try container.decode(String.self, forKey: .text), placeholder: try container.decode(String.self, forKey: .placeholder), secure: try container.decode(Bool.self, forKey: .secure), titled: try container.decode(Bool.self, forKey: .titled))
         case "choice":
-            self = .choice(label: try container.decode(String.self, forKey: .label), options: try container.decode([String].self, forKey: .options), selected: try container.decode(UInt32.self, forKey: .selected))
+            self = .choice(label: try container.decode(String.self, forKey: .label), options: try container.decode([String].self, forKey: .options), selected: try container.decode(UInt32.self, forKey: .selected), titled: try container.decode(Bool.self, forKey: .titled))
         case "toggle":
             self = .toggle(title: try container.decode(String.self, forKey: .title), on: try container.decode(Bool.self, forKey: .on))
         case "heading":
@@ -694,11 +694,12 @@ nonisolated public enum SheetItem: Codable, Hashable, Sendable {
             try container.encode(placeholder, forKey: .placeholder)
             try container.encode(secure, forKey: .secure)
             try container.encode(titled, forKey: .titled)
-        case let .choice(label, options, selected):
+        case let .choice(label, options, selected, titled):
             try container.encode("choice", forKey: .type)
             try container.encode(label, forKey: .label)
             try container.encode(options, forKey: .options)
             try container.encode(selected, forKey: .selected)
+            try container.encode(titled, forKey: .titled)
         case let .toggle(title, on):
             try container.encode("toggle", forKey: .type)
             try container.encode(title, forKey: .title)

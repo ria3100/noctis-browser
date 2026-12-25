@@ -83,11 +83,12 @@ pub(crate) struct Confirmation {
 #[derive(Clone, Debug)]
 pub(crate) enum Item {
     Field(Field),
-    /// A pop-up menu with a visible label.
+    /// A pop-up menu; VoiceOver reads `label`, which is shown beside it when `titled`.
     Choice {
         label: String,
         options: Vec<String>,
         selected: usize,
+        titled: bool,
     },
     Toggle {
         title: String,
@@ -190,10 +191,12 @@ fn sheet_item(item: &Item) -> SheetItem {
             label,
             options,
             selected,
+            titled,
         } => SheetItem::Choice {
             label: label.clone(),
             options: options.clone(),
             selected: u32::try_from(*selected).unwrap_or_default(),
+            titled: *titled,
         },
         Item::Toggle { title, on } => SheetItem::Toggle {
             title: title.clone(),
@@ -293,12 +296,29 @@ impl Confirmation {
         self
     }
 
-    /// A pop-up menu titled `label` (untitled when empty) with `options`, `selected` chosen.
+    /// A pop-up menu titled `label` with `options`, `selected` chosen.
     pub(crate) fn choice(mut self, label: String, options: Vec<String>, selected: usize) -> Self {
         self.items.push(Item::Choice {
             label,
             options,
             selected,
+            titled: true,
+        });
+        self
+    }
+
+    /// A pop-up menu without a visible title; VoiceOver reads `label`.
+    pub(crate) fn untitled_choice(
+        mut self,
+        label: String,
+        options: Vec<String>,
+        selected: usize,
+    ) -> Self {
+        self.items.push(Item::Choice {
+            label,
+            options,
+            selected,
+            titled: false,
         });
         self
     }
@@ -715,15 +735,20 @@ fn alert_control(mtm: MainThreadMarker, item: &Item) -> Control {
             label,
             options,
             selected,
+            titled,
         } => {
             let popup = NSPopUpButton::new(mtm);
+            objc2_app_kit::NSAccessibility::setAccessibilityLabel(
+                &*popup,
+                Some(&NSString::from_str(label)),
+            );
             for option in options {
                 popup.addItemWithTitle(&NSString::from_str(option));
             }
             popup.selectItemAtIndex(isize::try_from(*selected).unwrap_or_default());
             let row = NSStackView::new(mtm);
             row.setSpacing(crate::ui::tokens::spacing::STANDARD);
-            if !label.is_empty() {
+            if *titled {
                 row.addArrangedSubview(&NSTextField::labelWithString(
                     &NSString::from_str(label),
                     mtm,

@@ -74,4 +74,6 @@ privacy-notification-request-message = Wenn du es erlaubst, erscheinen Mitteilun
 privacy-cookie-consent = Cookie-Zustimmung ablehnen
 privacy-cookie-consent-description = Wählt in Bannern der gängigen Consent-Management-Tools (OneTrust, Didomi, Cookiebot, Usercentrics) „Alle ablehnen“. Websites, auf denen du bereits gewählt hast oder das Blockieren deaktiviert ist, bleiben unberührt.
 privacy-clear-all-profiles = Alle Profile
+privacy-clear-period = Zeitraum
+privacy-clear-profile = Profil
 privacy-clear-browsing-data-message-profiles = Löscht die ausgewählten Daten für den gewählten Zeitraum aus den gewählten Profilen. Wenn du Cookies und Website-Daten löschst, wirst du von Websites abgemeldet.
