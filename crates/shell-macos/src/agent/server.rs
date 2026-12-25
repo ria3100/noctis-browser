@@ -27,6 +27,8 @@ const ACCEPTED: &str = "noctis-agent-accepted";
 /// First line sent before closing a refused connection, followed by a space and a `Refusal` code,
 /// so the relay can tell the agent why.
 const REFUSED: &str = "noctis-agent-refused";
+/// Under the temporary folder, for a test build.
+const TEST_SOCKET_FOLDER: &str = "noctis-agent";
 
 /// Why a connection was refused; the codes are shared with the relay.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -194,7 +196,12 @@ pub(super) fn remove_socket() {
     }
 }
 
+/// The sockets' folder, where `noctis-agent` looks for them. A test build's are elsewhere, so the
+/// installed app's agents never reach it.
 fn directory() -> Option<PathBuf> {
+    if crate::profile::is_test_build() {
+        return Some(std::env::temp_dir().join(TEST_SOCKET_FOLDER));
+    }
     let home = std::env::var_os("HOME")?;
     Some(PathBuf::from(home).join("Library/Application Support/noctis/agent"))
 }
