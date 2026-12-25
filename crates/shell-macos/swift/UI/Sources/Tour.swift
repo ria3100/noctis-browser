@@ -136,7 +136,7 @@ private struct TourHeader: View {
 
 /// A page with a heading, then its content. The heading's text starts at `Spacing.formInset`
 /// inside the content's edge, where section headings and the text of rows start. Content taller
-/// than the page scrolls, with the system's soft edge at the bottom.
+/// than the page scrolls, its edges fading while more lies beyond them.
 private struct HeadedPage<Content: View>: View {
     let title: String
     let message: String
@@ -144,16 +144,15 @@ private struct HeadedPage<Content: View>: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.section) {
+            VStack(alignment: .leading, spacing: Spacing.large) {
                 TourHeader(title: title, message: message)
                 content
             }
             .padding(.horizontal, Spacing.page)
-            .padding(.top, Spacing.standard)
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .scrollEdgeEffectStyle(.soft, for: .bottom)
+        .fadingScrollEdges()
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }
