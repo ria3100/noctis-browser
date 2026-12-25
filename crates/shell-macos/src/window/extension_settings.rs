@@ -513,9 +513,10 @@ impl WindowController {
         let allow = alert.addButtonWithTitle(&NSString::from_str(&allow));
         let keep = alert.addButtonWithTitle(&NSString::from_str(&keep));
         let cancel = alert.addButtonWithTitle(&NSString::from_str(&tr!("extensions-cancel")));
-        // Granting the added access takes a deliberate click; Esc keeps the current version.
-        let keys = crate::ui::no_default_button(&alert, &allow, &keep, &keep);
-        cancel.setKeyEquivalent(&NSString::from_str(""));
+        // Granting the added access takes a deliberate click. Keeping the current version is not
+        // offered again, so Esc only closes without deciding.
+        let keys = crate::ui::no_default_button(&alert, &allow, &cancel, &cancel);
+        keep.setKeyEquivalent(&NSString::from_str(""));
         let id = id.to_owned();
         let mtm = self.mtm();
         self.present_alert_sheet(&alert, move |response| {
