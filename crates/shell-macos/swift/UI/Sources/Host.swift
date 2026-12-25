@@ -20,7 +20,8 @@ final class SwiftScreenHost<Model: AnyObject, Content: View>: NSView, SnapshotRe
     private let apply: (Model, UnsafePointer<UInt8>?, Int) -> Void
     private let rebuildsOnAppearance: Bool
     private var hosting: NSHostingView<Content>?
-    /// Measures the content at a given width (`NSHostingView` has no such call).
+    /// Measures the content at a given width (`NSHostingView` has no such call). It is a second
+    /// copy of the content, so hosts are only for small screens without side effects when made.
     private var measure: NSHostingController<Content>?
     private var appearanceName: NSAppearance.Name?
     /// The content's height at the current width: AppKit gives the width, SwiftUI wraps text in

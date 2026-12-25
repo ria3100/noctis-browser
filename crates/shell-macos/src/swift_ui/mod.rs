@@ -11,7 +11,12 @@
 //!   turn of the main run loop, when no `RefCell` borrow can still be held. The one synchronous
 //!   call makes a view, and Swift does not call back into Rust from it except for pure lookups.
 //! - Swift sends typed [`Action`]s. `noctis_ui_action` only queues them; they run on a later turn.
-//! - A [request](ask) gets exactly one answer. If its view goes away first, it is denied.
+//! - Queued work runs in every common run loop mode, so it keeps going inside a modal alert, menu
+//!   tracking or a live resize that an earlier action started (the main operation queue would wait
+//!   for those to end). Work runs in the order it was queued, each item once.
+//! - A [request](ask) gets exactly one answer, only from the view it was asked through. Rust closes
+//!   a view ([`close_view`], or dropping its [`SwiftView`]) when what it showed goes away; its
+//!   requests are then denied. Swift reporting the view gone is the last resort.
 //! - Entry points catch panics, which would otherwise abort the app when they leave an
 //!   `extern "C"` function. A panicking action is dropped and logged; the app keeps running.
 
@@ -28,7 +33,7 @@ use std::sync::LazyLock;
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2_app_kit::NSView;
-use objc2_foundation::NSOperationQueue;
+use objc2_core_foundation::{CFRunLoop, kCFRunLoopCommonModes};
 
 pub(crate) use contract::Action;
 
@@ -48,6 +53,8 @@ pub(crate) struct ViewId(u64);
 enum Queued {
     Action(ViewId, Action),
     Closed(ViewId),
+    Cancelled(u64),
+    Call(Box<dyn FnOnce()>),
 }
 
 struct Pending {
@@ -101,35 +108,92 @@ pub(crate) fn ask(view: ViewId, answer: impl FnOnce(Option<u32>) + 'static) -> u
     id
 }
 
-/// Answers a request once; later answers to the same id are ignored.
-fn answer(request: u64, choice: Option<u32>) {
-    let pending = REQUESTS.with_borrow_mut(|requests| requests.remove(&request));
+/// Answers a request once; later answers to the same id are ignored, and so are answers from a
+/// view other than the one it was asked through (`None` is Rust's own denial).
+fn answer(request: u64, from: Option<ViewId>, choice: Option<u32>) {
+    let pending = REQUESTS.with_borrow_mut(|requests| {
+        let asked_through = requests.get(&request)?.view;
+        if from.is_some_and(|view| view != asked_through) {
+            eprintln!("swift_ui: ignored an answer to request {request} from another view");
+            return None;
+        }
+        requests.remove(&request)
+    });
     if let Some(pending) = pending {
         (pending.answer)(choice);
     }
 }
 
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "used once a Swift screen asks for a confirmation")
+)]
+/// Withdraws a request (its page or tab went away); it is denied on a later turn.
+pub(crate) fn cancel(request: u64) {
+    enqueue(Queued::Cancelled(request));
+}
+
+/// Closes a view from Rust: its actions are ignored from now on and its requests are denied on a
+/// later turn.
+pub(crate) fn close_view(view: ViewId) {
+    enqueue(Queued::Closed(view));
+}
+
 fn enqueue(item: Queued) {
     QUEUE.with_borrow_mut(|queue| queue.push_back(item));
-    // Tests have no main run loop and drain by hand.
-    if cfg!(not(test)) && !DRAIN_SCHEDULED.replace(true) {
-        on_main_later(|| {
-            DRAIN_SCHEDULED.set(false);
-            drain();
-        });
+    if !DRAIN_SCHEDULED.replace(true) {
+        schedule_drain();
     }
 }
 
-/// Runs the queued actions, each with no borrow of the queue held.
+/// The run loop queued work runs on: the main one in the app, the test thread's in tests.
+fn run_loop() -> Option<objc2_core_foundation::CFRetained<CFRunLoop>> {
+    if cfg!(test) {
+        CFRunLoop::current()
+    } else {
+        CFRunLoop::main()
+    }
+}
+
+fn schedule_drain() {
+    let Some(run_loop) = run_loop() else {
+        DRAIN_SCHEDULED.set(false);
+        return;
+    };
+    let block = RcBlock::new(|| {
+        // Cleared first, so work queued by an item that runs a nested run loop schedules a drain
+        // that runs inside it.
+        DRAIN_SCHEDULED.set(false);
+        drain();
+    });
+    // SAFETY: The run loop belongs to this thread and runs the block there; common modes include
+    // the modal, event tracking and default modes.
+    unsafe {
+        let modes = kCFRunLoopCommonModes.map(|modes| &**modes);
+        run_loop.perform_block(modes, Some(&block));
+    }
+    run_loop.wake_up();
+}
+
+/// Runs the queued work, each item with no borrow of the queue held.
 fn drain() {
-    while let Some(item) = QUEUE.with_borrow_mut(VecDeque::pop_front) {
-        guarded("action", (), || handle(item));
+    while let Some((item, more)) = QUEUE.with_borrow_mut(|queue| {
+        let item = queue.pop_front()?;
+        Some((item, !queue.is_empty()))
+    }) {
+        // If this item runs a nested run loop, the rest of the queue runs inside it.
+        if more && !DRAIN_SCHEDULED.replace(true) {
+            schedule_drain();
+        }
+        guarded("queued work", (), || handle(item));
     }
 }
 
 fn handle(item: Queued) {
     match item {
-        Queued::Action(_, Action::Answer { request, choice }) => answer(request, Some(choice)),
+        Queued::Action(view, Action::Answer { request, choice }) => {
+            answer(request, Some(view), Some(choice));
+        }
         Queued::Action(_, Action::Ping { .. }) => PINGS.set(PINGS.get() + 1),
         Queued::Action(view, action) => {
             let handler = HANDLERS.with_borrow(|handlers| handlers.get(&view).cloned());
@@ -147,9 +211,11 @@ fn handle(item: Queued) {
                     .collect()
             });
             for request in denied {
-                answer(request, None);
+                answer(request, None, None);
             }
         }
+        Queued::Cancelled(request) => answer(request, None, None),
+        Queued::Call(call) => call(),
     }
 }
 
@@ -161,20 +227,10 @@ fn guarded<R>(what: &str, fallback: R, f: impl FnOnce() -> R) -> R {
     })
 }
 
-fn on_main_later(work: impl FnOnce() + 'static) {
-    let work = Cell::new(Some(work));
-    let block = RcBlock::new(move || {
-        if let Some(work) = work.take() {
-            work();
-        }
-    });
-    // SAFETY: Called on the main thread, and the main queue runs the block there, once.
-    unsafe { NSOperationQueue::mainQueue().addOperationWithBlock(&block) };
-}
-
-/// The only way Rust calls into Swift after a view exists: on a later turn of the main run loop.
+/// The only way Rust calls into Swift after a view exists: on a later turn of the main run loop,
+/// in order with the queued actions.
 pub(crate) fn defer_to_swift(call: impl FnOnce() + 'static) {
-    on_main_later(move || guarded("a call into Swift", (), call));
+    enqueue(Queued::Call(Box::new(call)));
 }
 
 mod ffi {
@@ -191,9 +247,17 @@ mod ffi {
     }
 }
 
-/// A Swift view placed in an AppKit hierarchy.
+/// A Swift view placed in an AppKit hierarchy. Dropping it closes the view: whatever owns it
+/// (a pane, a tab, a window) drops it when what it shows goes away.
 pub(crate) struct SwiftView {
+    id: ViewId,
     pub(crate) view: Retained<NSView>,
+}
+
+impl Drop for SwiftView {
+    fn drop(&mut self) {
+        close_view(self.id);
+    }
 }
 
 impl SwiftView {
@@ -223,13 +287,18 @@ fn make_view(
     snapshot: &impl serde::Serialize,
     constructor: unsafe extern "C" fn(u64, *const u8, usize) -> *mut c_void,
 ) -> Option<SwiftView> {
-    let json = serde_json::to_vec(snapshot).ok()?;
-    // SAFETY: Swift returns a +1 retained NSView, or null.
-    let view = unsafe {
-        let raw = constructor(id.0, json.as_ptr(), json.len());
-        Retained::from_raw(raw.cast::<NSView>())
-    }?;
-    Some(SwiftView { view })
+    let view = serde_json::to_vec(snapshot).ok().and_then(|json| {
+        // SAFETY: Swift returns a +1 retained NSView, or null.
+        unsafe {
+            let raw = constructor(id.0, json.as_ptr(), json.len());
+            Retained::from_raw(raw.cast::<NSView>())
+        }
+    });
+    let Some(view) = view else {
+        close_view(id);
+        return None;
+    };
+    Some(SwiftView { id, view })
 }
 
 // Entry points Swift calls (swift/UI/Bridge/noctis_ui.h).
@@ -386,6 +455,170 @@ mod tests {
         );
         drain();
         assert_eq!(answers.borrow().len(), 2);
+    }
+
+    #[test]
+    fn answers_come_only_from_the_asking_view() {
+        let view = register_view(|_| {});
+        let other = register_view(|_| {});
+        let answers = Rc::new(RefCell::new(Vec::new()));
+        let log = answers.clone();
+        let request = ask(view, move |choice| log.borrow_mut().push(choice));
+        queue_from_swift(other, &Action::Answer { request, choice: 0 });
+        drain();
+        assert!(answers.borrow().is_empty(), "another view answered");
+        queue_from_swift(view, &Action::Answer { request, choice: 1 });
+        drain();
+        assert_eq!(*answers.borrow(), vec![Some(1)]);
+    }
+
+    /// Rust ends a view or a request itself (tab closed, page changed) without waiting for
+    /// Swift to release the view.
+    #[test]
+    fn rust_closes_views_and_withdraws_requests() {
+        let ran = Rc::new(Cell::new(0));
+        let count = ran.clone();
+        let view = register_view(move |_| count.set(count.get() + 1));
+        let answers = Rc::new(RefCell::new(Vec::new()));
+        let log = answers.clone();
+        let withdrawn = ask(view, move |choice| {
+            log.borrow_mut().push(("withdrawn", choice));
+        });
+        let log = answers.clone();
+        let open = ask(view, move |choice| log.borrow_mut().push(("open", choice)));
+        cancel(withdrawn);
+        drain();
+        assert_eq!(*answers.borrow(), vec![("withdrawn", None)]);
+        queue_from_swift(
+            view,
+            &Action::Answer {
+                request: withdrawn,
+                choice: 0,
+            },
+        );
+        close_view(view);
+        queue_from_swift(view, &Action::ShowTour);
+        queue_from_swift(
+            view,
+            &Action::Answer {
+                request: open,
+                choice: 0,
+            },
+        );
+        drain();
+        assert_eq!(*answers.borrow(), vec![("withdrawn", None), ("open", None)]);
+        assert_eq!(ran.get(), 0, "an action of a closed view ran");
+        assert!(REQUESTS.with_borrow(HashMap::is_empty));
+    }
+
+    /// Work queued while an earlier action runs a modal alert, tracks a menu or resizes a window
+    /// (each a nested run loop in its own mode) runs inside it, in order and once.
+    #[test]
+    fn work_goes_on_inside_nested_run_loops() {
+        use objc2_core_foundation::CFString;
+        use objc2_foundation::{NSDate, NSDefaultRunLoopMode, NSRunLoop, NSString, NSTimer};
+        fn run(mode: &NSString, seconds: f64) {
+            NSRunLoop::currentRunLoop()
+                .runMode_beforeDate(mode, &NSDate::dateWithTimeIntervalSinceNow(seconds));
+        }
+        let run_loop = CFRunLoop::current().unwrap();
+        let modes = ["NSModalPanelRunLoopMode", "NSEventTrackingRunLoopMode"];
+        // A timer that never fires keeps each mode from being empty, as AppKit's sources do;
+        // a nested run in an empty mode would return at once.
+        let idle = RcBlock::new(|_: std::ptr::NonNull<NSTimer>| {});
+        // SAFETY: A block taking the timer.
+        let timer = unsafe { NSTimer::timerWithTimeInterval_repeats_block(1e6, false, &idle) };
+        for mode in modes {
+            // AppKit adds its modes to the main run loop's common modes.
+            run_loop.add_common_mode(Some(&CFString::from_static_str(mode)));
+            // SAFETY: The run loop retains the timer.
+            unsafe {
+                NSRunLoop::currentRunLoop().addTimer_forMode(&timer, &NSString::from_str(mode));
+            }
+        }
+        let log = Rc::new(RefCell::new(Vec::<String>::new()));
+        let seen = log.clone();
+        let view = Rc::new(Cell::new(None));
+        let me = view.clone();
+        let id = register_view(move |action| {
+            let Action::SetLanguage { code: Some(code) } = action else {
+                return;
+            };
+            seen.borrow_mut().push(code.clone());
+            let Some(mode) = code.strip_prefix("open ") else {
+                return;
+            };
+            let me = me.get().unwrap();
+            queue_from_swift(
+                me,
+                &Action::SetLanguage {
+                    code: Some(format!("inside {mode}")),
+                },
+            );
+            let call_log = seen.clone();
+            let mode_name = mode.to_owned();
+            defer_to_swift(move || {
+                call_log
+                    .borrow_mut()
+                    .push(format!("call inside {mode_name}"));
+            });
+            run(&NSString::from_str(mode), 0.2);
+            seen.borrow_mut().push(format!("closed {mode}"));
+        });
+        view.set(Some(id));
+        for mode in modes {
+            queue_from_swift(
+                id,
+                &Action::SetLanguage {
+                    code: Some(format!("open {mode}")),
+                },
+            );
+        }
+        // SAFETY: Reads a Foundation constant.
+        run(unsafe { NSDefaultRunLoopMode }, 0.5);
+        // Queue order throughout: the second action, queued before the first one's work, runs
+        // first, inside the first nested loop; each nested loop finishes its work before the
+        // action that opened it returns.
+        let [modal, tracking] = modes;
+        let expected = [
+            format!("open {modal}"),
+            format!("open {tracking}"),
+            format!("inside {modal}"),
+            format!("call inside {modal}"),
+            format!("inside {tracking}"),
+            format!("call inside {tracking}"),
+            format!("closed {tracking}"),
+            format!("closed {modal}"),
+        ];
+        assert_eq!(*log.borrow(), expected);
+    }
+
+    /// Work queued before an action that opens a nested run loop runs inside it, even when
+    /// nothing new is queued meanwhile.
+    #[test]
+    fn queued_work_runs_inside_a_nested_loop_it_waits_behind() {
+        use objc2_foundation::{NSDate, NSDefaultRunLoopMode, NSRunLoop};
+        fn run(seconds: f64) {
+            // SAFETY: Reads a Foundation constant.
+            let mode = unsafe { NSDefaultRunLoopMode };
+            NSRunLoop::currentRunLoop()
+                .runMode_beforeDate(mode, &NSDate::dateWithTimeIntervalSinceNow(seconds));
+        }
+        let log = Rc::new(RefCell::new(Vec::new()));
+        let seen = log.clone();
+        let id = register_view(move |action| match action {
+            Action::ShowTour => {
+                seen.borrow_mut().push("open");
+                run(0.2);
+                seen.borrow_mut().push("closed");
+            }
+            Action::Restart => seen.borrow_mut().push("next"),
+            _ => {}
+        });
+        queue_from_swift(id, &Action::ShowTour);
+        queue_from_swift(id, &Action::Restart);
+        run(0.5);
+        assert_eq!(*log.borrow(), vec!["open", "next", "closed"]);
     }
 
     #[test]
