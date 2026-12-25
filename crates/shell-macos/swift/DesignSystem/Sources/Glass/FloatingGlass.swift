@@ -38,6 +38,9 @@ private struct FloatingGlassModifier<S: Shape>: ViewModifier {
     func body(content: Content) -> some View {
         let increased = contrast == .increased
         content
+            .glassEffect(glass, in: shape)
+            // Behind the glass, not on it: a small piece of glass otherwise turns light or dark
+            // with the page below, whatever the theme.
             .background {
                 if isActive {
                     if reduceTransparency {
@@ -47,11 +50,11 @@ private struct FloatingGlassModifier<S: Shape>: ViewModifier {
                     }
                 }
             }
-            .glassEffect(glass, in: shape)
             .overlay {
-                // Glass has no edge of its own against a similar page, which in light is most
-                // pages; Increase Contrast and Reduce Transparency draw one in both themes.
-                if isActive, increased || reduceTransparency || scheme == .light {
+                // Glass has no edge of its own against a similar page: in light that is most
+                // pages, and in dark a reading part's layer matches a dark one. Increase
+                // Contrast and Reduce Transparency draw it on every part.
+                if isActive, increased || reduceTransparency || scheme == .light || role == .reading {
                     shape.stroke(Fill.border, lineWidth: 1).allowsHitTesting(false)
                 }
             }

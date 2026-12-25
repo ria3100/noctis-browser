@@ -3032,7 +3032,6 @@ impl WindowController {
         let link_status = link_status::LinkStatus::new(mtm);
         root.addSubview(&link_status.view);
         let _ = ivars.link_status.set(link_status);
-        self.prepare_swift_notice(&root);
 
         let _ = ivars.window.set(window.clone());
         // Track toolbar height changes (e.g. full screen) to relayout the sidebar and page.

@@ -80,7 +80,7 @@ struct FindBarScreen: View {
         }
         .padding(.horizontal, Spacing.standard)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .floatingGlass(.control, in: Capsule())
+        .floatingGlass(.reading, in: Capsule())
     }
 }
 

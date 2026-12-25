@@ -60,11 +60,6 @@ enum Content {
 }
 
 impl CopyNotice {
-    fn view_superview(&self) -> Option<Retained<NSView>> {
-        // SAFETY: Reads the superview, on the main thread.
-        unsafe { self.view.superview() }
-    }
-
     fn show(&self, kind: Notice, text: &str) {
         match &self.content {
             Content::AppKit {
@@ -181,16 +176,6 @@ impl WindowController {
         self.show_notice(Notice::Done, text);
     }
 
-    /// Makes the Swift notice with the window: its glass, made later, stays light in the dark
-    /// theme.
-    pub(super) fn prepare_swift_notice(&self, root: &NSView) {
-        if let Some(notice) = make_swift(self.mtm(), Notice::Done, "") {
-            notice.view.setHidden(true);
-            root.addSubview(&notice.view);
-            let _ = self.ivars().copy_notice.set(notice);
-        }
-    }
-
     pub(super) fn show_notice(&self, kind: Notice, text: &str) {
         let notice = self.ivars().copy_notice.get_or_init(|| {
             let notice = make_swift(self.mtm(), kind, text).unwrap_or_else(|| make(self.mtm()));
@@ -199,10 +184,6 @@ impl WindowController {
             }
             notice
         });
-        // Over whatever was added to the window since.
-        if let (Content::Swift { .. }, Some(root)) = (&notice.content, notice.view_superview()) {
-            root.addSubview(&notice.view);
-        }
         notice.show(kind, text);
         self.layout_copy_notice(self.page_area());
         let generation = self.ivars().copy_notice_generation.get() + 1;

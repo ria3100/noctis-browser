@@ -160,7 +160,7 @@ Use the system's glass (`glassEffect`, `GlassEffectContainer`); do not imitate i
 | Role | For | Treatment |
 |---|---|---|
 | `.control` | something acted on, not read: a bar being edited, a round button | regular glass, interactive (reacts to the pointer) |
-| `.reading` | a part whose text is read or which asks for a decision: suggestions, palettes, confirmation and find bars | regular glass over a layer of the window color: 0.6 in light, 0.8 in dark (dark glass picks up more of the page's color) |
+| `.reading` | a part whose text is read or which asks for a decision: suggestions, palettes, confirmation and find bars | regular glass over a layer of the window color: 0.6 in light, 0.8 in dark (dark glass picks up more of the page's color), with an edge in both themes |
 
 A part that rests on the window and floats only while active (an address bar at rest in a toolbar, glass while edited) passes `isActive:`; at rest the glass is `.identity` and the part draws a surface instead. Glass over a plain toolbar only looks like a grey capsule, so toolbars stay surfaces.
 
@@ -190,6 +190,7 @@ Shapes in one `GlassEffectContainer` melt together when they come within the con
 - **Reduce Transparency**: glass becomes the opaque window surface with a border (`.identity` glass), keeping its shape and position.
 - **Increase Contrast**: reading glass carries more window color (+0.2), glass shapes get a border, the fills double and placeholders darken.
 - **Light theme**: glass gets the same border, since against a white page it has no edge of its own.
+- **Dark theme**: reading glass gets it too, since its layer matches a dark page.
 - **Theme**: everything follows the system's appearance. Small glass parts may switch between light and dark glass on their own to stand out from what is behind them; text inside follows.
 - **Theme changes while running**: glass in an `NSHostingView` keeps the look it was first drawn with when the window's appearance changes, while colors around it follow. A host that holds glass watches its window's `effectiveAppearance` and makes its SwiftUI view again when the name changes; keep the view's state outside it so nothing is lost.
 
