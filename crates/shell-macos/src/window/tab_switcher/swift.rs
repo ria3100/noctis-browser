@@ -101,18 +101,25 @@ pub(super) fn show() {
         }
         Some(swift)
     };
-    SWITCH.with_borrow_mut(|s| {
-        let Some(s) = s else { return };
-        if let Some(swift) = made {
+    // Taken out of the switch while Swift is called, and then put back.
+    let swift =
+        made.or_else(|| SWITCH.with_borrow_mut(|s| s.as_mut().and_then(|s| s.swift.take())));
+    let Some(swift) = swift else { return };
+    if shown {
+        swift.update(&snapshot);
+    }
+    swift.view.setFrame(frame);
+    let ended = SWITCH.with_borrow_mut(|s| match s {
+        Some(s) => {
             s.swift = Some(swift);
-        } else if let Some(swift) = &s.swift {
-            swift.update(&snapshot);
+            s.swift_rows = snapshot.rows;
+            None
         }
-        if let Some(swift) = &s.swift {
-            swift.view.setFrame(frame);
-        }
-        s.swift_rows = snapshot.rows;
+        None => Some(swift),
     });
+    if let Some(swift) = ended {
+        swift.view.removeFromSuperview();
+    }
 }
 
 #[cfg(test)]
