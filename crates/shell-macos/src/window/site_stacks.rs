@@ -127,7 +127,7 @@ fn title_candidates(title: &str) -> Vec<&str> {
 /// 1. A title part equal to part of the host, excluding the TLD (github.com → "GitHub").
 /// 2. A first or last title part shared by every tab; parts shared by only some tabs
 ///    (e.g. "Pull requests") are not necessarily the site name.
-fn stack_name(titles: &[String], host: &str) -> String {
+pub(super) fn stack_name(titles: &[String], host: &str) -> String {
     let labels: Vec<String> = {
         let parts: Vec<&str> = host.split('.').collect();
         parts[..parts.len().saturating_sub(1)]
@@ -261,7 +261,7 @@ pub(super) fn tab_url(tab: &Tab) -> String {
 }
 
 /// Uses the saved title while the tab sleeps.
-fn tab_title(tab: &Tab) -> String {
+pub(super) fn tab_title(tab: &Tab) -> String {
     match &tab.pending {
         Some(pending) => pending.title.clone(),
         None => crate::webkit::tab_label(&tab.web_view),

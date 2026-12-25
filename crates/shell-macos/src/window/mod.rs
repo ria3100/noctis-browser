@@ -59,6 +59,7 @@ mod sidebar_widgets;
 pub(crate) mod site_info;
 mod site_stacks;
 pub(crate) mod site_zoom;
+mod snapshot;
 mod space_dot;
 mod space_order;
 mod space_strip;
@@ -126,12 +127,17 @@ pub(crate) fn show_hidden_tab(key: u64) {
 /// Updates owed to web view property changes.
 #[derive(Clone, Copy, Default)]
 struct PageRefresh {
+    /// A tab row's content changed.
     tab_list: bool,
+    /// A change that can move tab rows (a site group can form or end).
+    tab_order: bool,
     active_tab: bool,
 }
 
 /// Web view properties shown in the sidebar's tab rows.
-const TAB_ROW_KEYS: [&str; 4] = ["title", "URL", "loading", "_isPlayingAudio"];
+const TAB_ROW_KEYS: [&str; 3] = ["title", "loading", "_isPlayingAudio"];
+/// Web view properties that can move tab rows.
+const TAB_ORDER_KEYS: [&str; 1] = ["URL"];
 
 /// Reinstalls ad/tracker rules in every window's tabs.
 pub(crate) fn refresh_content_blocking() {
@@ -491,6 +497,9 @@ pub(crate) struct Ivars {
     terminals: RefCell<std::collections::HashMap<SpaceId, terminals::Terminals>>,
     find_bar: OnceCell<find_bar::FindBar>,
     state: state::WindowState,
+    snapshots: snapshot::Sequence,
+    /// What the tab list last drew.
+    sidebar_shown: RefCell<Option<sidebar::SidebarShown>>,
     approval_bar: OnceCell<approval_bar::ApprovalBar>,
     copy_notice: OnceCell<copy_notice::CopyNotice>,
     /// Incremented per notice so an earlier timer does not hide a later one.
@@ -1234,6 +1243,7 @@ define_class!(
                 let key = key_path.map(std::string::ToString::to_string);
                 let owed = PageRefresh {
                     tab_list: key.as_deref().is_some_and(|k| TAB_ROW_KEYS.contains(&k)),
+                    tab_order: key.as_deref().is_some_and(|k| TAB_ORDER_KEYS.contains(&k)),
                     active_tab: self.active_tab() == Some(tab),
                 };
                 self.schedule_page_refresh(owed);
@@ -1261,8 +1271,10 @@ define_class!(
             if let Some(toolbar) = self.ivars().toolbar.get() {
                 toolbar.validateVisibleItems();
             }
-            if owed.tab_list {
+            if owed.tab_order {
                 self.refresh_tab_list();
+            } else if owed.tab_list {
+                self.refresh_tab_rows();
             }
             if owed.active_tab {
                 self.refresh_active_tab_info(AddressText::KeepWhileEditing);
@@ -3684,6 +3696,7 @@ impl WindowController {
         if let Some(tab) = self.tab_of(web_view) {
             self.schedule_page_refresh(PageRefresh {
                 tab_list: true,
+                tab_order: true,
                 active_tab: self.active_tab() == Some(tab),
             });
         }
@@ -3693,6 +3706,7 @@ impl WindowController {
         let pending = self.ivars().page_refresh.take();
         let merged = pending.map_or(owed, |p| PageRefresh {
             tab_list: p.tab_list || owed.tab_list,
+            tab_order: p.tab_order || owed.tab_order,
             active_tab: p.active_tab || owed.active_tab,
         });
         self.ivars().page_refresh.set(Some(merged));

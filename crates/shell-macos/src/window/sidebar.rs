@@ -7,6 +7,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
+use super::snapshot::Change;
 use crate::cocoa::TargetAction;
 use crate::ui::is_same_object;
 use objc2::AllocAnyThread;
@@ -705,7 +706,6 @@ impl WindowController {
             tab_list.removeArrangedSubview(&row.background);
             row.background.removeFromSuperview();
         }
-        let active = self.active_tab();
         let compact = self.ivars().sidebar_compact.get();
         let text_alpha = if compact { 0.0 } else { 1.0 };
         if let Some(new_tab) = self.ivars().private_new_tab_row.get() {
@@ -714,11 +714,12 @@ impl WindowController {
         drop(rows);
         self.arrange_tab_list(tab_list);
         self.set_space_header_text_alpha(text_alpha);
-        let contents = self.tab_row_contents(active, compact);
+        let snapshot = self.sidebar_snapshot();
         let rows: Vec<TabRow> = self.ivars().tab_rows.borrow().clone();
-        for (content, row) in contents.iter().zip(rows.iter()) {
+        for ((_, content), row) in snapshot.rows.iter().zip(rows.iter()) {
             self.apply_tab_row(content, row, text_alpha);
         }
+        self.show_sidebar_snapshot(snapshot);
         self.refresh_space_strip();
         self.refresh_split_address();
         self.refresh_hidden_tabs_button();
@@ -726,11 +727,29 @@ impl WindowController {
         self.refresh_sidebar_hover();
     }
 
-    /// What each tab row shows, read while `tabs` is borrowed; the views are set afterward.
-    fn tab_row_contents(&self, active: Option<TabId>, compact: bool) -> Vec<TabRowContent> {
-        let tabs = self.ivars().tabs.borrow();
+    /// The tab list's snapshot, read from the window's state; the views are set afterward.
+    fn sidebar_snapshot(&self) -> SidebarSnapshot {
+        let active = self.active_tab();
+        let compact = self.ivars().sidebar_compact.get();
         let split = self.ivars().split.get();
-        tabs.iter()
+        let rows = self.sidebar_rows(false);
+        let tabs = self.ivars().tabs.borrow();
+        let group_names = rows
+            .iter()
+            .filter_map(|row| match row {
+                noctis_core::sidebar_rows::Row::Group { host, members, .. } => {
+                    let titles: Vec<String> = members
+                        .iter()
+                        .filter_map(|id| tabs.find(*id))
+                        .map(super::site_stacks::tab_title)
+                        .collect();
+                    Some(super::site_stacks::stack_name(&titles, host))
+                }
+                _ => None,
+            })
+            .collect();
+        let read: Vec<_> = tabs
+            .iter()
             .map(|tab| {
                 let label = match &tab.pending {
                     Some(pending) if !pending.title.is_empty() => {
@@ -747,17 +766,75 @@ impl WindowController {
                 } else {
                     row_indent(&tabs, tab, split, compact)
                 };
-                TabRowContent {
+                let content = TabRowContent {
                     close: RowClose::of(tab),
                     label,
                     active: active == Some(tab.id),
                     favicon: tab.favicon.clone(),
                     indent,
-                    web_view: tab.web_view.clone(),
-                    loaded: tab.pending.is_none(),
-                }
+                    muted: false,
+                    playing: false,
+                };
+                (content, tab.web_view.clone(), tab.pending.is_none())
             })
-            .collect()
+            .collect();
+        drop(tabs);
+        let rows_content = read
+            .into_iter()
+            .map(|(mut content, web_view, loaded)| {
+                content.muted = is_muted(&web_view);
+                content.playing = loaded && is_playing_audio(&web_view);
+                (content.close.id, content)
+            })
+            .collect();
+        SidebarSnapshot {
+            seq: self.ivars().snapshots.next(),
+            structure: SidebarStructure {
+                rows,
+                group_names,
+                compact,
+                split,
+            },
+            rows: rows_content,
+        }
+    }
+
+    /// Sets the rows whose content changed since the tab list was last drawn, or redraws the
+    /// whole list if its rows or their order may have changed.
+    pub(crate) fn refresh_tab_rows(&self) {
+        let snapshot = self.sidebar_snapshot();
+        let change = self
+            .ivars()
+            .sidebar_shown
+            .borrow()
+            .as_ref()
+            .map(|shown| shown.change(snapshot.seq, &snapshot.structure, &snapshot.rows));
+        let changed = match change {
+            Some(Change::Stale) => return,
+            Some(Change::Items(changed)) => changed,
+            Some(Change::Structure) | None => {
+                self.refresh_tab_list();
+                return;
+            }
+        };
+        let rows: Vec<TabRow> = self.ivars().tab_rows.borrow().clone();
+        let text_alpha = if snapshot.structure.compact { 0.0 } else { 1.0 };
+        for (index, (id, content)) in snapshot.rows.iter().enumerate() {
+            if changed.contains(id)
+                && let Some(row) = rows.get(index)
+            {
+                self.apply_tab_row(content, row, text_alpha);
+            }
+        }
+        self.show_sidebar_snapshot(snapshot);
+    }
+
+    fn show_sidebar_snapshot(&self, snapshot: SidebarSnapshot) {
+        *self.ivars().sidebar_shown.borrow_mut() = Some(SidebarShown::new(
+            snapshot.seq,
+            snapshot.structure,
+            snapshot.rows,
+        ));
     }
 
     fn apply_tab_row(&self, content: &TabRowContent, row: &TabRow, text_alpha: f64) {
@@ -779,8 +856,7 @@ impl WindowController {
         row.title.setAlphaValue(text_alpha);
         row.close.setAlphaValue(text_alpha);
         row.indent.setConstant(content.indent);
-        let muted = is_muted(&content.web_view);
-        let playing = content.loaded && is_playing_audio(&content.web_view);
+        let (muted, playing) = (content.muted, content.playing);
         row.audio.setHidden(!(muted || playing));
         row.audio.setAlphaValue(text_alpha);
         row.audio.setTag(id.tag());
@@ -920,7 +996,7 @@ impl WindowController {
 /// Favicon leading inset. Tabs in folders are indented; both Split View tabs follow the left tab's
 /// folder. No indentation in compact mode.
 /// What a row's close button, pin and busy dot depend on.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct RowClose {
     pub(crate) id: TabId,
     pub(crate) pinned: bool,
@@ -938,15 +1014,51 @@ impl RowClose {
     }
 }
 
-struct TabRowContent {
+/// What one tab row shows.
+pub(super) struct TabRowContent {
     close: RowClose,
     label: String,
     active: bool,
     favicon: Option<Retained<NSImage>>,
     indent: f64,
-    web_view: Retained<objc2_web_kit::WKWebView>,
-    /// Not a tab restored without loading.
-    loaded: bool,
+    muted: bool,
+    playing: bool,
+}
+
+impl PartialEq for TabRowContent {
+    fn eq(&self, other: &Self) -> bool {
+        let same_favicon = match (&self.favicon, &other.favicon) {
+            (Some(a), Some(b)) => is_same_object(&**a, &**b),
+            (None, None) => true,
+            _ => false,
+        };
+        self.close == other.close
+            && self.label == other.label
+            && self.active == other.active
+            && same_favicon
+            && self.indent.to_bits() == other.indent.to_bits()
+            && self.muted == other.muted
+            && self.playing == other.playing
+    }
+}
+
+/// What decides the tab list's rows and their order, apart from each row's content.
+#[derive(PartialEq)]
+pub(super) struct SidebarStructure {
+    rows: Vec<noctis_core::sidebar_rows::Row<TabId>>,
+    /// Site groups' names, which come from their tabs' titles.
+    group_names: Vec<String>,
+    compact: bool,
+    split: Option<(TabId, TabId)>,
+}
+
+pub(super) type SidebarShown = super::snapshot::Shown<SidebarStructure, TabId, TabRowContent>;
+
+/// The tab list's snapshot: its sequence number, structure and rows in tab order.
+struct SidebarSnapshot {
+    seq: u64,
+    structure: SidebarStructure,
+    rows: Vec<(TabId, TabRowContent)>,
 }
 
 fn row_indent(
