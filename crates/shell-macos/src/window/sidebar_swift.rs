@@ -112,11 +112,25 @@ impl WindowController {
         let Some(swift) = self.ivars().sidebar_swift.get() else {
             return;
         };
+        let restore = if self.is_private() {
+            None
+        } else {
+            self.list_position_to_restore()
+        };
         let snapshot = self.sidebar_snapshot();
         let (full, used) = self.swift_sidebar_snapshot(&snapshot, &mut swift.icons.borrow_mut());
         swift.icons.borrow_mut().keep(&used);
         swift.view.update(&SidebarUpdate::Full { snapshot: full });
         self.show_sidebar_snapshot(snapshot);
+        if let Some(y) = restore {
+            // After Swift has the new rows, which reach it on a later turn.
+            let window = Weak::from(self);
+            crate::swift_ui::defer_to_swift(move || {
+                if let Some(window) = window.load() {
+                    window.scroll_list_to(y);
+                }
+            });
+        }
     }
 
     pub(super) fn update_swift_sidebar(&self, update: &SidebarUpdate) {
