@@ -20,7 +20,7 @@ use std::sync::mpsc;
 
 use noctis_agent::adapter::AgentKind;
 use objc2::MainThreadMarker;
-use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSApplication};
+use objc2_app_kit::NSApplication;
 use objc2_foundation::NSString;
 use serde_json::{Value, json};
 
@@ -1310,22 +1310,24 @@ fn ask(client: &Client, space: &SpaceId) -> bool {
         return false;
     };
     let space = crate::space::label_of(space).unwrap_or_default();
-    let alert = NSAlert::new(mtm);
-    alert.setAlertStyle(NSAlertStyle::Warning);
-    alert.setMessageText(&NSString::from_str(&tr!(
-        "agent-client-connect-title",
-        name = client.name.as_str()
-    )));
-    alert.setInformativeText(&NSString::from_str(&tr!(
+    NSApplication::sharedApplication(mtm).activate();
+    crate::sheet::ask_now(mtm, &connect_confirmation(client, &space)).confirmed
+}
+
+/// A program asking to connect to `space`: its name, the command that runs it and the space.
+/// Allowing takes a deliberate click; Esc denies.
+fn connect_confirmation(client: &Client, space: &str) -> crate::sheet::Confirmation {
+    crate::sheet::Confirmation::new(
+        crate::sheet::Kind::Granting,
+        tr!("agent-client-connect-title", name = client.name.as_str()),
+        tr!("agent-client-allow"),
+        tr!("agent-client-deny"),
+    )
+    .message(tr!(
         "agent-client-connect-message",
         path = client.path.as_str(),
         space = space
-    )));
-    let allow = alert.addButtonWithTitle(&NSString::from_str(&tr!("agent-client-allow")));
-    let deny = alert.addButtonWithTitle(&NSString::from_str(&tr!("agent-client-deny")));
-    let _keys = crate::ui::no_default_button(&alert, &allow, &deny, &deny);
-    NSApplication::sharedApplication(mtm).activate();
-    alert.runModal() == NSAlertFirstButtonReturn
+    ))
 }
 
 #[cfg(test)]
@@ -1339,6 +1341,19 @@ mod tests {
             space: SpaceId::new(space),
             session: format!("session-{key}-{space}"),
         }
+    }
+
+    #[test]
+    fn connecting_names_the_program_its_command_and_the_space() {
+        let client = super::Client {
+            key: "k".into(),
+            name: "Helper".into(),
+            path: "/usr/local/bin/helper --serve".into(),
+        };
+        let c = super::connect_confirmation(&client, "Work");
+        assert_eq!(c.kind, crate::sheet::Kind::Granting);
+        assert!(c.title.contains("Helper"), "{}", c.title);
+        assert!(c.message.contains("/usr/local/bin/helper --serve") && c.message.contains("Work"));
     }
 
     #[test]

@@ -225,23 +225,25 @@ pub(super) fn ask_create(name: &str, path: &str, profile: &str) -> bool {
     let Some(mtm) = MainThreadMarker::new() else {
         return false;
     };
-    let alert = NSAlert::new(mtm);
-    alert.setAlertStyle(NSAlertStyle::Warning);
-    alert.setMessageText(&NSString::from_str(&tr!(
-        "agent-client-connect-title",
-        name = name
-    )));
-    alert.setInformativeText(&NSString::from_str(&tr!(
+    NSApplication::sharedApplication(mtm).activate();
+    crate::sheet::ask_now(mtm, &create_confirmation(name, path, profile)).confirmed
+}
+
+/// Making `profile`'s space for agents and connecting the program to it; allowing takes a
+/// deliberate click, Esc denies.
+fn create_confirmation(name: &str, path: &str, profile: &str) -> crate::sheet::Confirmation {
+    crate::sheet::Confirmation::new(
+        crate::sheet::Kind::Granting,
+        tr!("agent-client-connect-title", name = name),
+        tr!("agent-client-create-allow"),
+        tr!("agent-client-deny"),
+    )
+    .message(tr!(
         "agent-client-create-connect-message",
         path = path,
         profile = profile,
         space = AGENTS_SPACE_NAME
-    )));
-    let allow = alert.addButtonWithTitle(&NSString::from_str(&tr!("agent-client-create-allow")));
-    let deny = alert.addButtonWithTitle(&NSString::from_str(&tr!("agent-client-deny")));
-    let _keys = crate::ui::no_default_button(&alert, &allow, &deny, &deny);
-    NSApplication::sharedApplication(mtm).activate();
-    alert.runModal() == NSAlertFirstButtonReturn
+    ))
 }
 
 /// Tells the user the program was not connected because its space could not be made or saved.
@@ -249,14 +251,20 @@ pub(super) fn show_failure(name: &str) {
     let Some(mtm) = MainThreadMarker::new() else {
         return;
     };
-    let alert = NSAlert::new(mtm);
-    alert.setAlertStyle(NSAlertStyle::Warning);
-    alert.setMessageText(&NSString::from_str(&tr!(
-        "agent-client-space-failed-title",
-        name = name
-    )));
-    alert.setInformativeText(&NSString::from_str(&tr!(
-        "agent-client-space-failed-message"
-    )));
-    alert.runModal();
+    let notice = crate::sheet::Confirmation::notice(
+        tr!("agent-client-space-failed-title", name = name),
+        tr!("window-ok"),
+    )
+    .message(tr!("agent-client-space-failed-message"));
+    crate::sheet::ask_now(mtm, &notice);
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn making_the_agents_space_names_the_program_and_the_profile() {
+        let c = super::create_confirmation("Helper", "/usr/bin/helper", "Personal");
+        assert_eq!(c.kind, crate::sheet::Kind::Granting);
+        assert!(c.message.contains("/usr/bin/helper") && c.message.contains("Personal"));
+    }
 }
