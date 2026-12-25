@@ -26,7 +26,8 @@ Colors are named by role, and each role is a system semantic color, so they foll
 |---|---|---|
 | Text | `labelColor` | body, titles, primary symbols, the selected row's text |
 | Secondary text | `secondaryLabelColor` | descriptions, details, subdued symbols |
-| Tertiary text | `tertiaryLabelColor` | text that can go unread: placeholders, hints |
+| Tertiary text | `tertiaryLabelColor` | marks that can go unread: a field's clear button |
+| Placeholder | `labelColor` at 0.6 (0.66 with Increase Contrast) | placeholders, which can say what a field does: at least 4.5:1 on a field in both themes |
 | Window | `windowBackgroundColor` | the window's own surfaces: sidebar, toolbar |
 | Page | `textBackgroundColor` | content surfaces: forms, documents |
 | Floating | the menu material | lists and panels that float over the window: suggestions, palettes |
@@ -79,7 +80,7 @@ A symbol without a border, in the secondary text color and the text color under 
 ### Input fields
 
 - Radius 8, the hover fill and a border at the border fill; text inset 8 from the edges; 28 tall.
-- Placeholders in the tertiary text color describe the content, not an instruction.
+- Placeholders describe the content, not an instruction.
 - An error turns the border red and shows the reason below the field in the caption size and red. The reason says what to change.
 - The system field editor is kept, so input methods, the focus ring, undo and services work as in any field. Return commits, Esc cancels.
 

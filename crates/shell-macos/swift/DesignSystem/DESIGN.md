@@ -91,7 +91,8 @@ Each role is a system semantic color, so it follows the theme, the accent color 
 |---|---|---|
 | `text` | label | body, titles, primary symbols, the selected row's text |
 | `secondaryText` | secondary label | descriptions, details, subdued symbols |
-| `tertiaryText` | tertiary label | text that can go unread: placeholders (instructions and hints use `secondaryText`) |
+| `tertiaryText` | tertiary label | marks that can go unread: a field's clear button (instructions and hints use `secondaryText`) |
+| `placeholder(increasedContrast:)` | label at 0.6, 0.66 with Increase Contrast | a field's placeholder: at least 4.5:1 on a field in both themes, lighter than typed text |
 | `window` | window background | the window's frame; the layer under reading glass |
 | `page` | text background | content surfaces; the title of a primary button |
 | `knob` | white | the knob of a switch, in both themes as the system's |
@@ -187,7 +188,8 @@ Shapes in one `GlassEffectContainer` melt together when they come within the con
 ### Settings
 
 - **Reduce Transparency**: glass becomes the opaque window surface with a border (`.identity` glass), keeping its shape and position.
-- **Increase Contrast**: reading glass carries more window color (+0.2), glass shapes get a border, and the fills double.
+- **Increase Contrast**: reading glass carries more window color (+0.2), glass shapes get a border, the fills double and placeholders darken.
+- **Light theme**: glass gets the same border, since against a white page it has no edge of its own.
 - **Theme**: everything follows the system's appearance. Small glass parts may switch between light and dark glass on their own to stand out from what is behind them; text inside follows.
 - **Theme changes while running**: glass in an `NSHostingView` keeps the look it was first drawn with when the window's appearance changes, while colors around it follow. A host that holds glass watches its window's `effectiveAppearance` and makes its SwiftUI view again when the name changes; keep the view's state outside it so nothing is lost.
 

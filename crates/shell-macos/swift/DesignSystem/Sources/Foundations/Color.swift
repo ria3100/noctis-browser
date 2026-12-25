@@ -13,7 +13,8 @@ public enum ColorRole {
     public static let text = Color(nsColor: .labelColor)
     /// Descriptions, details, subdued symbols.
     public static let secondaryText = Color(nsColor: .secondaryLabelColor)
-    /// Text that can go unread: placeholders. Instructions use `secondaryText`.
+    /// Marks that can go unread (a field's clear button). Instructions use `secondaryText`,
+    /// placeholders `placeholder(increasedContrast:)`.
     public static let tertiaryText = Color(nsColor: .tertiaryLabelColor)
     /// The window's own surfaces: sidebar, toolbar.
     public static let window = Color(nsColor: .windowBackgroundColor)
@@ -31,6 +32,24 @@ public enum ColorRole {
     public static let warning = Color(nsColor: .systemOrange)
     /// Done.
     public static let success = Color(nsColor: .systemGreen)
+
+    /// A field's placeholder: the text color, light enough to tell from typed text yet readable,
+    /// since it can say what the field does (which search engine searches). At least 4.5:1 on a
+    /// field in both themes; darker with Increase Contrast, whose fields are lighter.
+    public static func placeholder(increasedContrast: Bool) -> NSColor {
+        let alpha = placeholderAlpha(increasedContrast: increasedContrast)
+        return NSColor(name: nil) { appearance in
+            var color = NSColor.labelColor
+            appearance.performAsCurrentDrawingAppearance {
+                color = NSColor.labelColor.usingColorSpace(.sRGB) ?? .labelColor
+            }
+            return color.withAlphaComponent(alpha)
+        }
+    }
+
+    public nonisolated static func placeholderAlpha(increasedContrast: Bool) -> Double {
+        increasedContrast ? 0.66 : 0.6
+    }
 }
 
 /// The fills: the text color at an alpha that depends on the theme, twice as strong with Increase

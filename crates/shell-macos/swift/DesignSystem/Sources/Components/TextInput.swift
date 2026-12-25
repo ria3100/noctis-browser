@@ -17,6 +17,7 @@ public struct TextInput: NSViewRepresentable {
     let onFocusChange: (Bool) -> Void
     let onMake: (NSTextField) -> Void
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.colorSchemeContrast) private var contrast
 
     /// - Parameters:
     ///   - label: What VoiceOver reads for the field.
@@ -72,23 +73,25 @@ public struct TextInput: NSViewRepresentable {
     /// Sets the font, placeholder and label when they differ from what the field last got. A
     /// font change is skipped while text is being composed.
     private func apply(to field: NSTextField, coordinator: Coordinator) {
-        let appearance = Appearance(label: label, placeholder: placeholder, role: role)
+        let increased = contrast == .increased
+        let appearance = Appearance(label: label, placeholder: placeholder, role: role, increasedContrast: increased)
         guard coordinator.appearance != appearance else { return }
         let composing = (field.currentEditor() as? NSTextView)?.hasMarkedText() ?? false
         if coordinator.appearance?.role != role, !composing {
             field.font = role.nsFont()
         }
-        if coordinator.appearance?.placeholder != placeholder || coordinator.appearance?.role != role {
+        if coordinator.appearance?.placeholder != placeholder || coordinator.appearance?.role != role
+            || coordinator.appearance?.increasedContrast != increased {
             field.placeholderAttributedString = NSAttributedString(
                 string: placeholder,
-                attributes: [.foregroundColor: NSColor.tertiaryLabelColor, .font: role.nsFont()]
+                attributes: [.foregroundColor: ColorRole.placeholder(increasedContrast: increased), .font: role.nsFont()]
             )
         }
         if coordinator.appearance?.label != label {
             field.setAccessibilityLabel(label)
         }
         coordinator.appearance = composing && coordinator.appearance?.role != role
-            ? Appearance(label: label, placeholder: placeholder, role: coordinator.appearance?.role ?? role)
+            ? Appearance(label: label, placeholder: placeholder, role: coordinator.appearance?.role ?? role, increasedContrast: increased)
             : appearance
     }
 
@@ -96,6 +99,7 @@ public struct TextInput: NSViewRepresentable {
         var label: String
         var placeholder: String
         var role: TextRole
+        var increasedContrast: Bool
     }
 
     public func makeCoordinator() -> Coordinator { Coordinator(parent: self) }

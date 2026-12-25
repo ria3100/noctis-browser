@@ -38,6 +38,7 @@ struct GlassPage: View {
 }
 
 private struct GlassSample: View {
+    @Environment(\.colorSchemeContrast) private var contrast
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.medium) {
             HStack(spacing: Spacing.medium) {
@@ -62,7 +63,7 @@ private struct GlassSample: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text("Search or enter address")
                     .textRole(.body)
-                    .foregroundStyle(ColorRole.tertiaryText)
+                    .foregroundStyle(Color(nsColor: ColorRole.placeholder(increasedContrast: contrast == .increased)))
                     .padding(.horizontal, Spacing.standard)
                     .frame(height: Sizing.row)
                 ListRow("Liquid - Reference", symbol: "clock", detail: "example.org/liquid") {}
