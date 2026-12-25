@@ -66,6 +66,28 @@ pub(super) struct Item {
     width: Retained<NSLayoutConstraint>,
     /// The tooltip last set, which names the mark.
     description: RefCell<String>,
+    /// The look last drawn.
+    shown: RefCell<Option<DotLook>>,
+}
+
+/// What a dot shows apart from its mark.
+#[derive(Clone, PartialEq)]
+struct DotLook {
+    /// Its position in the row, the buttons' tag.
+    position: usize,
+    current: bool,
+    /// `DotLayout::cell`, compared by bits.
+    cell: u64,
+    large: bool,
+    /// The space or profile whose menu it has: the index of the space, or of the profile's first.
+    menu: DotMenu,
+    label: String,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DotMenu {
+    Space(usize),
+    Profile(usize),
 }
 
 pub(crate) struct SpaceStrip {
@@ -390,6 +412,7 @@ impl WindowController {
             dot,
             width,
             description: RefCell::default(),
+            shown: RefCell::default(),
         }
     }
 
@@ -422,23 +445,15 @@ impl WindowController {
         let layout = dot_layout(width, strip.items.borrow().len(), gaps);
         let current = self.current_space();
         for (position, item) in strip.items.borrow().iter().enumerate() {
-            item.width.setConstant(layout.cell);
-            item.dot
-                .button
-                .setTag(isize::try_from(position).unwrap_or(isize::MAX));
             let is_current = current
                 .as_ref()
                 .is_some_and(|current| entry_has(&item.entry, current));
-            match &item.entry {
-                StripEntry::Space(id) => {
-                    if let Some(index) = spaces.iter().position(|s| s.id == *id) {
-                        self.refresh_strip_item(item, &spaces[index], index, is_current, layout);
-                    }
-                }
-                StripEntry::Profile(profile) => {
-                    self.refresh_profile_item(item, profile, &spaces, is_current, layout);
-                }
-                StripEntry::Separator => {}
+            let look = dot_look(&item.entry, &spaces, position, is_current, layout);
+            if item.shown.borrow().as_ref() != look.as_ref()
+                && let Some(look) = look
+            {
+                self.draw_dot(item, &look);
+                item.shown.replace(Some(look));
             }
         }
         // Only when the current space or the row's width changes, so it does not undo scrolling.
@@ -525,34 +540,25 @@ impl WindowController {
         }
     }
 
-    fn refresh_strip_item(
-        &self,
-        item: &Item,
-        space: &Space,
-        index: usize,
-        is_current: bool,
-        layout: DotLayout,
-    ) {
-        let label = space::space_label(space);
-        let menu = self.space_context_menu(index, true);
-        self.finish_strip_item(item, &menu, is_current, layout, &label);
-    }
-
-    /// A profile's dot.
-    fn refresh_profile_item(
-        &self,
-        item: &Item,
-        profile: &ProfileId,
-        spaces: &[Space],
-        is_current: bool,
-        layout: DotLayout,
-    ) {
-        let Some(first) = spaces.iter().position(|s| s.profile == *profile) else {
-            return;
+    fn draw_dot(&self, item: &Item, look: &DotLook) {
+        item.width.setConstant(f64::from_bits(look.cell));
+        item.dot
+            .button
+            .setTag(isize::try_from(look.position).unwrap_or(isize::MAX));
+        let menu = match look.menu {
+            DotMenu::Space(index) => self.space_context_menu(index, true),
+            DotMenu::Profile(first) => self.profile_context_menu(first),
         };
-        let menu = self.profile_context_menu(first);
-        let label = profile_label(profile, spaces);
-        self.finish_strip_item(item, &menu, is_current, layout, &label);
+        self.finish_strip_item(
+            item,
+            &menu,
+            look.current,
+            DotLayout {
+                cell: f64::from_bits(look.cell),
+                large: look.large,
+            },
+            &look.label,
+        );
     }
 
     /// The menu of a profile's dot and header; `first` is the index of its first space.
@@ -769,6 +775,35 @@ impl WindowController {
             header.view.scrollRectToVisible(header.view.bounds());
         }
     }
+}
+
+/// The look of the dot for `entry`; `None` for a separator or an entry no longer there.
+fn dot_look(
+    entry: &StripEntry,
+    spaces: &[Space],
+    position: usize,
+    current: bool,
+    layout: DotLayout,
+) -> Option<DotLook> {
+    let (menu, label) = match entry {
+        StripEntry::Space(id) => {
+            let index = spaces.iter().position(|s| s.id == *id)?;
+            (DotMenu::Space(index), space::space_label(&spaces[index]))
+        }
+        StripEntry::Profile(profile) => {
+            let first = spaces.iter().position(|s| s.profile == *profile)?;
+            (DotMenu::Profile(first), profile_label(profile, spaces))
+        }
+        StripEntry::Separator => return None,
+    };
+    Some(DotLook {
+        position,
+        current,
+        cell: layout.cell.to_bits(),
+        large: layout.large,
+        menu,
+        label,
+    })
 }
 
 #[cfg(test)]
